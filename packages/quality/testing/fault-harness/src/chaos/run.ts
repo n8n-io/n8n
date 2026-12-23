@@ -5,7 +5,7 @@ import { sleep } from '@n8n/utils/sleep';
 
 import type { AppliedFault } from './execute';
 import { runSchedule } from './execute';
-import type { Fault, FaultKind, ScheduledFault, Upstream } from './schedule';
+import type { Fault, FaultKind, MenuOptions, ScheduledFault, Upstream } from './schedule';
 import { generateSchedule } from './schedule';
 import { hitCount, hook } from '../hooks/control';
 import type { HookSpec } from '../hooks/spec';
@@ -53,7 +53,7 @@ export interface ChaosOptions {
 	kinds: FaultKind[];
 	settleMs: number;
 	outDir?: string;
-	/** n8n image; the stack falls back to TEST_IMAGE_N8N. */
+	/** The TEST_IMAGE_N8N value, kept for the replay command and record.json; the stack reads the variable itself. */
 	image?: string;
 }
 
@@ -67,20 +67,19 @@ export interface ChaosResult {
 	violations: Violation[];
 }
 
-export function chaosSchedule(options: ChaosOptions): ScheduledFault[] {
+export function chaosMenu(options: Pick<ChaosOptions, 'workers' | 'kinds'>): MenuOptions {
 	const workers = Array.from({ length: options.workers }, (_, i) => `worker-${i + 1}`);
-	return generateSchedule(
-		options.seed,
-		{
-			targets: ['main', ...workers],
-			restartTargets: workers,
-			hookTargets: workers,
-			kinds: options.kinds,
-			hookPoints: CHAOS_HOOKS.map((h) => h.point),
-		},
-		options.faults,
-		options.durationMs,
-	);
+	return {
+		targets: ['main', ...workers],
+		restartTargets: workers,
+		hookTargets: workers,
+		kinds: options.kinds,
+		hookPoints: CHAOS_HOOKS.map((h) => h.point),
+	};
+}
+
+export function chaosSchedule(options: ChaosOptions): ScheduledFault[] {
+	return generateSchedule(options.seed, chaosMenu(options), options.faults, options.durationMs);
 }
 
 /** Applies chaos faults to a harness stack; each fault heals itself when its time is up. */
@@ -153,7 +152,6 @@ export async function chaosRun(
 		name: `chaos-${options.seed}`,
 		workers: options.workers,
 		runners: 'internal',
-		image: options.image,
 		scale: SCALE,
 		hooks: CHAOS_HOOKS,
 	});
@@ -168,7 +166,7 @@ export async function chaosRun(
 		if (remaining > 0) await sleep(remaining);
 		const requests = await workload.stop();
 		await heal(harness);
-		const record = await workload.record(requests, options.settleMs);
+		const record = await workload.record(requests, LONG_JOB_MS + options.settleMs);
 		if (options.outDir) {
 			const dir = join(options.outDir, `seed-${options.seed}-${Date.now()}`);
 			mkdirSync(dir, { recursive: true });

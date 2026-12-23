@@ -18,7 +18,9 @@ export function random(seed: number) {
 }
 
 const upstream = z.enum(['postgres', 'redis']);
-const ms = z.number().int().nonnegative();
+export const MAX_TIMER_MS = 2_147_483_647;
+
+const ms = z.number().int().nonnegative().max(MAX_TIMER_MS);
 const target = z.string().min(1);
 
 const faultSchema = z.discriminatedUnion('kind', [
@@ -63,16 +65,21 @@ const usableKinds = (menu: MenuOptions) =>
 
 const maxFaultMs = (menu: MenuOptions) => menu.maxFaultMs ?? 8_000;
 
+const targetsFor = (menu: MenuOptions, kind: FaultKind): string[] =>
+	kind === 'kill' || kind === 'stop'
+		? (menu.restartTargets ?? menu.targets)
+		: kind === 'hook'
+			? (menu.hookTargets ?? menu.targets)
+			: menu.targets;
+
+const allows = (menu: MenuOptions, fault: Fault): boolean =>
+	targetsFor(menu, fault.kind).includes(fault.target) &&
+	(fault.kind !== 'hook' || (menu.hookPoints ?? []).includes(fault.point));
+
 function faultFrom(rng: ReturnType<typeof random>, menu: MenuOptions): Fault {
 	const maxMs = maxFaultMs(menu);
 	const kind = rng.pick(usableKinds(menu));
-	const pool =
-		kind === 'kill' || kind === 'stop'
-			? (menu.restartTargets ?? menu.targets)
-			: kind === 'hook'
-				? (menu.hookTargets ?? menu.targets)
-				: menu.targets;
-	const target = rng.pick(pool);
+	const target = rng.pick(targetsFor(menu, kind));
 	const forMs = rng.int(1_000, maxMs);
 	const to = rng.pick(['postgres', 'redis'] as const);
 	switch (kind) {
@@ -123,8 +130,16 @@ export function generateSchedule(
 	return schedule.sort((a, b) => a.atMs - b.atMs);
 }
 
-export const parseSchedule = (json: string): ScheduledFault[] =>
-	scheduleSchema.parse(JSON.parse(json));
+/** Reads a saved schedule and rejects a fault that the menu would never generate. */
+export function parseSchedule(json: string, menu: MenuOptions): ScheduledFault[] {
+	const schedule = scheduleSchema.parse(JSON.parse(json));
+	const outside = schedule.filter(({ fault }) => !allows(menu, fault));
+	if (outside.length > 0)
+		throw new Error(
+			`faults outside the fault menu: ${outside.map(({ fault }) => describeFault(fault)).join('; ')}`,
+		);
+	return schedule;
+}
 
 export const describeFault = (fault: Fault): string =>
 	Object.entries(fault)

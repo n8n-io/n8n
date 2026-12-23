@@ -50,4 +50,13 @@ describe('replayCommand', () => {
 		const replayed = parseChaosArgs(flags, Math.random, env.replace('TEST_IMAGE_N8N=', ''));
 		expect({ ...replayed, outDir: args.outDir }).toEqual(args);
 	});
+
+	it('quotes a schedule path that has a space', () => {
+		const args = parseChaosArgs(
+			['--schedule', '/tmp/my runs/s.json'],
+			Math.random,
+			'n8nio/n8n:2.42.2',
+		);
+		expect(replayCommand(args)).toContain("--schedule '/tmp/my runs/s.json'");
+	});
 });

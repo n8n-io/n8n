@@ -1,4 +1,5 @@
-import { readResponse, STARTING_UP } from './workload';
+import type { HarnessStack } from './stack';
+import { readResponse, STARTING_UP, Workload } from './workload';
 
 describe('readResponse', () => {
 	it('accept a 200 and take its body as the execution id', () => {
@@ -21,5 +22,32 @@ describe('readResponse', () => {
 		expect(readResponse(503, STARTING_UP)).toEqual({ accepted: false, executionId: undefined });
 		expect(readResponse(0, 'fetch failed')).toEqual({ accepted: false, executionId: undefined });
 		expect(readResponse(500, '42')).toEqual({ accepted: false, executionId: undefined });
+	});
+});
+
+describe('Workload', () => {
+	beforeEach(() => vi.useFakeTimers());
+	afterEach(() => vi.useRealTimers());
+
+	it.each([4, 50])('sends one long job each 2.5 s at %i requests a second', async (rate) => {
+		const holds: number[] = [];
+		const harness = {
+			db: { sql: async () => await Promise.resolve('') },
+			redis: {},
+			api: {
+				createCredential: async () => await Promise.resolve('credential'),
+				createWorkflow: async () => await Promise.resolve('workflow'),
+				waitForWebhook: async () => await Promise.resolve(),
+				webhookInBackground: (_path: string, payload: { holdSeconds: number }) => {
+					holds.push(payload.holdSeconds);
+					return { result: Promise.resolve({ status: 200, body: '1', ms: 1 }), abort: () => {} };
+				},
+			},
+		} as unknown as Pick<HarnessStack, 'api' | 'db' | 'redis'>;
+		const workload = await Workload.setup(harness);
+		workload.start(rate, 20_000);
+		vi.advanceTimersByTime(10_000);
+		await workload.stop();
+		expect(holds.filter((seconds) => seconds === 20)).toHaveLength(4);
 	});
 });

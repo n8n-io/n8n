@@ -86,12 +86,27 @@ describe('generateSchedule', () => {
 describe('parseSchedule', () => {
 	it('reads back a generated schedule', () => {
 		const schedule = generateSchedule(7, menu, 6, 60_000);
-		expect(parseSchedule(JSON.stringify(schedule))).toEqual(schedule);
+		expect(parseSchedule(JSON.stringify(schedule), menu)).toEqual(schedule);
 	});
 
 	it('rejects a fault of an unknown kind', () => {
 		expect(() =>
-			parseSchedule(JSON.stringify([{ atMs: 0, fault: { kind: 'boom', target: 'main' } }])),
+			parseSchedule(JSON.stringify([{ atMs: 0, fault: { kind: 'boom', target: 'main' } }]), menu),
 		).toThrow();
+	});
+
+	it('rejects a time that Node cannot wait', () => {
+		const fault = { kind: 'freeze', target: 'worker-1', forMs: 3_000_000_000 };
+		expect(() => parseSchedule(JSON.stringify([{ atMs: 0, fault }]), menu)).toThrow();
+	});
+
+	it.each([
+		{ kind: 'kill', target: 'main' },
+		{ kind: 'freeze', target: 'worker-3', forMs: 1_000 },
+		{ kind: 'hook', target: 'worker-1', point: 'unknown', forMs: 1_000 },
+	])('rejects a fault the menu does not allow: %j', (fault) => {
+		expect(() => parseSchedule(JSON.stringify([{ atMs: 0, fault }]), menu)).toThrow(
+			'outside the fault menu',
+		);
 	});
 });

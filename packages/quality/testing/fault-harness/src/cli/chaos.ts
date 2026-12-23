@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { chaosRun, chaosSchedule } from '../chaos/run';
+import { chaosMenu, chaosRun, chaosSchedule } from '../chaos/run';
 import { describeFault, parseSchedule } from '../chaos/schedule';
 import { shrink } from '../chaos/shrink';
 import { parseChaosArgs, replayCommand, USAGE } from './chaos-args';
@@ -17,7 +17,7 @@ async function main(): Promise<number> {
 	if (!args.image) throw new Error(`set TEST_IMAGE_N8N\n${USAGE}`);
 
 	const schedule = args.scheduleFile
-		? parseSchedule(readFileSync(args.scheduleFile, 'utf8'))
+		? parseSchedule(readFileSync(args.scheduleFile, 'utf8'), chaosMenu(args))
 		: chaosSchedule(args);
 	console.log(`seed ${args.seed}: ${schedule.length} faults over ${args.durationMs / 1000} s`);
 	for (const { atMs, fault } of schedule) console.log(`  +${atMs} ms ${describeFault(fault)}`);

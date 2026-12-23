@@ -22,7 +22,7 @@ export interface Effect {
 
 const TABLE = 'fault_harness_effects';
 
-const LONG_JOB_EVERY = 10;
+const LONG_JOB_INTERVAL_MS = 2_500;
 
 /** The body n8n sends with status 200 while its database migrates, before any webhook route runs. */
 export const STARTING_UP = 'n8n is starting up. Please wait';
@@ -45,9 +45,7 @@ export class Workload {
 
 	private readonly inFlight = new Map<Promise<void>, () => void>();
 
-	private timer?: NodeJS.Timeout;
-
-	private fired = 0;
+	private timers: NodeJS.Timeout[] = [];
 
 	private constructor(
 		private readonly harness: Pick<HarnessStack, 'api' | 'db' | 'redis'>,
@@ -85,8 +83,7 @@ export class Workload {
 	private fire(longJobMs: number) {
 		const requestId = nanoid(10);
 		const sentAt = Date.now();
-		this.fired += 1;
-		const holdSeconds = this.fired % LONG_JOB_EVERY === 0 ? longJobMs / 1000 : 0;
+		const holdSeconds = longJobMs / 1000;
 		const { result, abort } = this.harness.api.webhookInBackground(this.path, {
 			requestId,
 			holdSeconds,
@@ -102,15 +99,17 @@ export class Workload {
 		return this.requests.length;
 	}
 
-	/** Sends `perSecond` requests a second until stopped; every tenth execution runs for `longJobMs`. */
+	/** Sends `perSecond` requests a second until stopped, plus one that runs for `longJobMs` each 2.5 s when it is above 0. */
 	start(perSecond: number, longJobMs = 0) {
-		if (this.timer) throw new Error('workload already running');
-		this.timer = setInterval(() => this.fire(longJobMs), Math.max(1, Math.round(1000 / perSecond)));
+		if (this.timers.length > 0) throw new Error('workload already running');
+		this.timers.push(setInterval(() => this.fire(0), Math.max(1, Math.round(1000 / perSecond))));
+		if (longJobMs > 0)
+			this.timers.push(setInterval(() => this.fire(longJobMs), LONG_JOB_INTERVAL_MS));
 	}
 
 	async stop(timeoutMs = 30_000): Promise<WorkloadRequest[]> {
-		clearInterval(this.timer);
-		this.timer = undefined;
+		for (const timer of this.timers) clearInterval(timer);
+		this.timers = [];
 		const aborter = setTimeout(() => {
 			for (const abort of this.inFlight.values()) abort();
 		}, timeoutMs);

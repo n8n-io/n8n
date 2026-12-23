@@ -4,6 +4,7 @@ import { parseArgs } from 'node:util';
 
 import type { ChaosOptions } from '../chaos/run';
 import type { FaultKind } from '../chaos/schedule';
+import { MAX_TIMER_MS } from '../chaos/schedule';
 
 export const USAGE = `Usage: TEST_IMAGE_N8N=n8nio/n8n:<tag> pnpm chaos [--seed N] [--faults N] [--duration S]
        [--rate N] [--workers N] [--kinds kill,stop,freeze,delay,cut,hook] [--settle S]
@@ -35,8 +36,6 @@ const count = (name: string, value: string, min = 1) => {
 		throw new Error(`--${name} must be an integer of ${min} or more\n${USAGE}`);
 	return n;
 };
-
-const MAX_TIMER_MS = 2_147_483_647;
 
 const timer = (name: string, ms: number) => {
 	if (ms > MAX_TIMER_MS)
@@ -99,6 +98,9 @@ export function parseChaosArgs(
 	};
 }
 
+const shellWord = (word: string): string =>
+	/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+
 /** The command that runs the same schedule and workload again. */
 export function replayCommand(args: ChaosArgs): string {
 	const flags = [
@@ -109,7 +111,7 @@ export function replayCommand(args: ChaosArgs): string {
 		`--workers ${args.workers}`,
 		`--kinds ${args.kinds.join(',')}`,
 		`--settle ${args.settleMs / 1000}`,
-		...(args.scheduleFile ? [`--schedule ${args.scheduleFile}`] : []),
+		...(args.scheduleFile ? [`--schedule ${shellWord(args.scheduleFile)}`] : []),
 	];
-	return `TEST_IMAGE_N8N=${args.image} pnpm chaos ${flags.join(' ')}`;
+	return `TEST_IMAGE_N8N=${shellWord(args.image ?? '')} pnpm chaos ${flags.join(' ')}`;
 }
