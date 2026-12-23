@@ -301,4 +301,26 @@ describe('buildAxiosConfigFromLegacyRequest', () => {
 			},
 		);
 	});
+
+	describe('abortSignal forwarding', () => {
+		test('should forward abortSignal to axiosConfig.signal', async () => {
+			const controller = new AbortController();
+			const axiosOptions = await buildAxiosConfigFromLegacyRequest({
+				method: 'GET',
+				url: 'https://example.com/slow',
+				abortSignal: controller.signal,
+			});
+
+			expect(axiosOptions.signal).toBe(controller.signal);
+		});
+
+		test('should leave axiosConfig.signal undefined when abortSignal is omitted', async () => {
+			const axiosOptions = await buildAxiosConfigFromLegacyRequest({
+				method: 'GET',
+				url: 'https://example.com/slow',
+			});
+
+			expect(axiosOptions.signal).toBeUndefined();
+		});
+	});
 });

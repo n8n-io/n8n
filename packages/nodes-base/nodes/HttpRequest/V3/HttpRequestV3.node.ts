@@ -367,6 +367,7 @@ export class HttpRequestV3 implements INodeType {
 
 				// Stop sending requests when the execution is cancelled
 				throwIfExecutionCancelled(this);
+				const executionCancelSignal = this.getExecutionCancelSignal();
 
 				if (itemIndex > 0 && batchSize >= 0 && batchInterval > 0) {
 					if (itemIndex % batchSize === 0) {
@@ -386,6 +387,7 @@ export class HttpRequestV3 implements INodeType {
 					sendCredentialsOnCrossOriginRedirect:
 						sendCredentialsOnCrossOriginRedirect ?? defaultSendCredentialsOnCrossOriginRedirect,
 					allowedDomains,
+					...(executionCancelSignal ? { abortSignal: executionCancelSignal } : {}),
 				};
 
 				if (requestOptions.method !== 'GET' && nodeVersion >= 4.1) {
@@ -908,6 +910,7 @@ export class HttpRequestV3 implements INodeType {
 				const { responseFileName } = requests[itemIndex];
 
 				if (responseData!.status !== 'fulfilled') {
+					throwIfExecutionCancelled(this);
 					if (responseData.reason.statusCode === 429) {
 						responseData.reason.message =
 							"Try spacing your requests out using the batching settings under 'Options'";
@@ -1207,6 +1210,7 @@ export class HttpRequestV3 implements INodeType {
 					}
 				}
 			} catch (error) {
+				throwIfExecutionCancelled(this);
 				if (!this.continueOnFail()) throw error;
 
 				returnItems.push({

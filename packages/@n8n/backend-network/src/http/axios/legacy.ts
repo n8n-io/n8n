@@ -331,6 +331,10 @@ export async function buildAxiosConfigFromLegacyRequest(
 			(status >= 200 && status < 300) || acceptedStatusCodes.includes(status);
 	}
 
+	if (requestObject.abortSignal) {
+		axiosConfig.signal = requestObject.abortSignal;
+	}
+
 	applyDefaultOutboundUserAgent(axiosConfig);
 
 	/**
