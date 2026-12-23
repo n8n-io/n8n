@@ -22,7 +22,6 @@ import {
 	type TransactionRunner,
 } from '@n8n/db';
 import type { SecurityContext } from '@n8n/permissions';
-import { Container } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -61,7 +60,6 @@ import { AgentModificationTelemetryService } from '@/modules/agents/agent-modifi
 import { AgentPublishService } from '@/modules/agents/agent-publish.service';
 import { AgentSaveCompletionService } from '@/modules/agents/agent-save-completion.service';
 import type { AgentSkillVersionTelemetryService } from '@/modules/agents/agent-skill-version-telemetry.service';
-import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import type { AgentSetupCompletionService } from '@/modules/agents/agent-setup-completion.service';
 import { AgentSkillsService } from '@/modules/agents/agent-skills.service';
 import type { AgentUpdateBroadcaster } from '@/modules/agents/agent-update-broadcaster';
@@ -260,7 +258,6 @@ describe('McpAgentToolsService', () => {
 
 	const useRealCustomToolPersistence = (agent: ProjectAgent) => {
 		const agentRepository = mock<AgentRepository>();
-		const runtimeCacheService = mock<AgentRuntimeCacheService>();
 		const lifecycleTelemetry = mock<TelemetryProxy>();
 		const modificationTelemetry = new AgentModificationTelemetryService(
 			lifecycleTelemetry,
@@ -293,7 +290,6 @@ describe('McpAgentToolsService', () => {
 		);
 		const transactionRunner = mock<TransactionRunner>();
 		transactionRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
-		Container.set(AgentRuntimeCacheService, runtimeCacheService);
 		const customToolsService = new AgentCustomToolsService(
 			mockLogger(),
 			agentRepository,

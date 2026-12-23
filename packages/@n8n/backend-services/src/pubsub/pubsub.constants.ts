@@ -63,7 +63,6 @@ export const IMMEDIATE_COMMANDS = new Set<PubSub.Command['command']>([
 	'agent-chat-integration-changed',
 	// Agent invalidations carry an agent ID. A debounce by command name would drop
 	// the message for the first agent when two agents change within the window.
-	'agent-config-changed',
 	'agent-tasks-changed',
 	'reload-agents-settings',
 	'agent-queue-available',
