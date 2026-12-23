@@ -11,7 +11,7 @@ for a file take precedence over the checked-in snapshot.
 If no specs match, the job skips E2E. The `force-e2e` label requests the full suite
 for an empty selection. It does not expand a nonempty selection.
 
-DevHub chooses up to 20 runners. Each runner uses one Playwright process and claims
+DevHub chooses up to 25 runners. Each runner uses one Playwright process and claims
 batches from the same queue. Compatible batches reuse the worker and container stack.
 The adapter uses the private Playwright 1.66.0 dispatcher. Run the compatibility tests
 in `scripts/scheduled-playwright.test.mjs` before you update Playwright.
