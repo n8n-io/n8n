@@ -1685,6 +1685,34 @@ describe('EvalExecutionService', () => {
 			});
 		});
 
+		it('synthesizes a URL when the placeholder hint is itself a URL', async () => {
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(
+				makeWorkflowEntity({
+					nodes: [
+						makeStartNode(),
+						{
+							id: 'node-2',
+							name: 'Place Order',
+							type: 'n8n-nodes-base.httpRequest',
+							typeVersion: 1,
+							position: [200, 0],
+							parameters: {
+								url: placeholderValue(
+									'https://api.<region>.example.com/users/current/accounts/<accountId>/trade',
+								),
+							},
+						} as INode,
+					],
+				}) as never,
+			);
+
+			await service.executeWithLlmMock('wf-1', makeUser());
+			const runArg = workflowRunner.run.mock.calls[0][0];
+			const orderNode = runArg.workflowData.nodes.find((node) => node.name === 'Place Order');
+
+			expect(orderNode?.parameters.url).toBe('https://eval-mock.invalid/');
+		});
+
 		it('fills empty required fields of run-mocked nodes but records no config issue, like pinned nodes', async () => {
 			const sendEmail = {
 				id: 'node-2',

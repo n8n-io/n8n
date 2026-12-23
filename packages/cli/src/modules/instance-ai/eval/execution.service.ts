@@ -2045,6 +2045,8 @@ const PLACEHOLDER_SUFFIX = '__>';
 
 function synthesizePlaceholderValue(hint: string): string {
 	const h = hint.toLowerCase();
+	// An example URL can contain words such as "account", so check it first.
+	if (/^https?:\/\//.test(h)) return 'https://eval-mock.invalid/';
 	if (h.includes('email')) return 'eval-mock@example.com';
 	if (h.includes('url') || h.includes('endpoint') || h.includes('webhook')) {
 		return 'https://eval-mock.invalid/';

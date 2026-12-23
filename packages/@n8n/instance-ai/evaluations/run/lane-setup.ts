@@ -4,7 +4,7 @@
 // workflow snapshot. Plus the end-of-run per-lane artifact cleanup.
 // ---------------------------------------------------------------------------
 
-import type { Lane } from './build-orchestrator';
+import { instanceHealthy, type Lane } from './build-orchestrator';
 import { cleanupLaneUsers, deleteTeamBuildProjects, LaneUserPool } from './lane-users';
 import type { CliArgs } from '../cli/args';
 import { N8nClient } from '../clients/n8n-client';
@@ -92,7 +92,9 @@ export async function setupLanes(args: CliArgs, logger: EvalLogger): Promise<Lan
 
 /** Per-lane cleanup: each lane only holds the workflows built/fetched on it,
  *  so delete them via that lane's own client (multi-lane MCP builds spread
- *  workflows across lanes; a single-lane cleanup would 404 on the rest). */
+ *  workflows across lanes; a single-lane cleanup would 404 on the rest).
+ *  A lane that does not respond is skipped: each delete would wait for the full
+ *  request timeout. */
 export async function cleanupLanes(
 	lanes: Lane[],
 	cleanup: { workflows: boolean; buildUsers: boolean },
@@ -100,6 +102,10 @@ export async function cleanupLanes(
 ): Promise<void> {
 	await Promise.all(
 		lanes.map(async (lane) => {
+			if (!(await instanceHealthy(lane.baseUrl))) {
+				logger.warn(`Skipped cleanup of ${lane.baseUrl}: the instance does not respond`);
+				return;
+			}
 			if (cleanup.workflows && lane.workflowIdsToDelete.size > 0) {
 				await cleanupPrebuiltWorkflows(lane.client, lane.workflowIdsToDelete, logger);
 			}

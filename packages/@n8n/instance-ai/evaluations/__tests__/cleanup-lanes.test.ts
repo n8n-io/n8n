@@ -29,6 +29,39 @@ function laneWithPool() {
 }
 
 describe('cleanupLanes', () => {
+	beforeEach(() => {
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
+	});
+
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('skips a lane that does not respond and still cleans up the others', async () => {
+		const hung = laneWithPool();
+		const healthy = laneWithPool();
+		await hung.buildUserPool.claim();
+		await healthy.buildUserPool.claim();
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) => {
+				if (url.startsWith('http://hung.test')) throw new Error('timeout');
+				return await Promise.resolve({ ok: true });
+			}),
+		);
+		const warn = vi.fn();
+
+		await cleanupLanes(
+			[{ ...hung.lane, baseUrl: 'http://hung.test' }, healthy.lane],
+			{ workflows: true, buildUsers: true },
+			{ ...silentLogger, warn },
+		);
+
+		expect(hung.deleteUser).not.toHaveBeenCalled();
+		expect(healthy.deleteUser).toHaveBeenCalledTimes(3);
+		expect(warn).toHaveBeenCalledWith(
+			'Skipped cleanup of http://hung.test: the instance does not respond',
+		);
+	});
+
 	it('deletes every invited build user, claimed or not, when workflows are throwaway', async () => {
 		const { lane, buildUserPool, deleteUser } = laneWithPool();
 		await buildUserPool.claim();

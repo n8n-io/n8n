@@ -415,15 +415,19 @@ async function buildWorkflowViaMcpOnLane(config: {
 }
 
 // Direct fetch (not N8nClient) so a hung lane can't stall the probe.
-export async function laneHealthy(lane: LaneState): Promise<boolean> {
+export async function instanceHealthy(baseUrl: string): Promise<boolean> {
 	try {
-		const res = await fetch(`${lane.runner.baseUrl}/healthz/readiness`, {
+		const res = await fetch(`${baseUrl}/healthz/readiness`, {
 			signal: AbortSignal.timeout(5_000),
 		});
 		return res.ok;
 	} catch {
 		return false;
 	}
+}
+
+export async function laneHealthy(lane: LaneState): Promise<boolean> {
+	return await instanceHealthy(lane.runner.baseUrl);
 }
 
 export interface CachedBuild {
