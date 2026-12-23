@@ -135,6 +135,9 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		findStaleSettledSteps: vi.fn(),
 		renewSettledStep: vi.fn(),
 		acknowledgeSettledStep: vi.fn(),
+		findStaleRoundSteps: vi.fn(),
+		renewRoundStep: vi.fn(),
+		acknowledgeStartedRound: vi.fn(),
 		failStep: vi.fn(),
 		failWaitingStep: vi.fn(),
 		cancelStep: vi.fn(),
@@ -164,7 +167,7 @@ function makeHandler(stepStore: StepStore, executionStore: ExecutionStore = make
 }
 
 describe('RoundRecordedHandler', () => {
-	it('creates one queued spawned step for each action of the round and announces each', async () => {
+	it('creates one queued spawned step for each action of the round, announces each, then acknowledges the started round', async () => {
 		const stepStore = makeStepStore();
 		const executionStore = makeExecutionStore();
 		const { handler, stepQueue } = makeHandler(stepStore, executionStore);
@@ -184,6 +187,10 @@ describe('RoundRecordedHandler', () => {
 			[{ type: 'step:ready', executionId: 'exec-1', stepId: 'step-s0' }],
 			[{ type: 'step:ready', executionId: 'exec-1', stepId: 'step-s1' }],
 		]);
+		expect(stepStore.acknowledgeStartedRound).toHaveBeenCalledExactlyOnceWith('step-agent', 1);
+		expect(stepQueue.publish.mock.invocationCallOrder[1]).toBeLessThan(
+			vi.mocked(stepStore.acknowledgeStartedRound).mock.invocationCallOrder[0],
+		);
 		expect(executionStore.refreshLiveStatus).toHaveBeenCalledExactlyOnceWith('exec-1');
 		expect(stepQueue.publish.mock.invocationCallOrder[1]).toBeLessThan(
 			vi.mocked(executionStore.refreshLiveStatus).mock.invocationCallOrder[0],

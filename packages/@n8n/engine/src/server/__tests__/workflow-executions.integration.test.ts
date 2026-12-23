@@ -1097,17 +1097,26 @@ describe('GET /api/workflow-executions/:id/progress (integration)', () => {
 		type Body = { steps: Array<Record<string, unknown>>; subExecutions: unknown[] };
 		const { steps: fullSteps, subExecutions } = full.body as Body;
 		const progressBody = progress.body as Body;
-		// The graph steps only: neither read reports the spawned step yet (CET-1296).
+		// The full read also reports the spawned step. The progress read reports
+		// the graph steps only, because it has no workflow to name a tool from.
+		// The steps can have the same creation time, so do not examine the order
+		// of the graph steps against the spawned step.
+		expect(fullSteps.map(({ kind }) => kind).sort()).toEqual([
+			...Array(7).fill('graph'),
+			'spawned',
+		]);
 		expect(progressBody.steps).toHaveLength(7);
 		expect(progressBody.steps).toEqual(
-			fullSteps.map(({ id, nodeId, iteration, status, createdAt, updatedAt }) => ({
-				id,
-				nodeId,
-				iteration,
-				status,
-				createdAt,
-				updatedAt,
-			})),
+			fullSteps
+				.filter(({ kind }) => kind === 'graph')
+				.map(({ id, nodeId, iteration, status, createdAt, updatedAt }) => ({
+					id,
+					nodeId,
+					iteration,
+					status,
+					createdAt,
+					updatedAt,
+				})),
 		);
 		expect(progressBody.subExecutions).toEqual(subExecutions);
 	});

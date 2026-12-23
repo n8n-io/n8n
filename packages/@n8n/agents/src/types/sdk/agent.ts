@@ -298,6 +298,8 @@ export interface ExecutionOptions {
 	 * streaming raw provider events that nothing consumes.
 	 */
 	recoverUsageOnAbort?: boolean;
+	/** Keep web citations in the streamed reply and report the public links to the host. */
+	onWebSources?: (sources: Array<{ url: string; title?: string }>) => void;
 	/**
 	 * Max silence in milliseconds between model stream chunks (after the turn
 	 * has streamed content) before the turn fails with a stall error. Healthy

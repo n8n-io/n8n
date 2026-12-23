@@ -12,6 +12,7 @@ import {
 	type CreateCodeSandboxOptions,
 } from '@n8n/sandbox-client';
 
+import type { TaskMetrics } from './task-metrics';
 import {
 	CodeTaskOutcomeUnknownError,
 	readTaskOutcome,
@@ -71,6 +72,7 @@ export class CodeSandboxClient {
 		sandboxId: string,
 		taskId: string,
 		taskInput: Buffer,
+		metrics: TaskMetrics,
 		signal?: AbortSignal,
 	): Promise<CodeTaskOutcome> {
 		let events: AsyncIterable<CodeTaskEvent>;
@@ -92,7 +94,7 @@ export class CodeSandboxClient {
 			throw error;
 		}
 
-		const event = await readTaskOutcome(events, signal);
+		const event = await readTaskOutcome(events, metrics, signal);
 		return event.type === 'done' ? await this.collectResult(sandboxId, event, signal) : event;
 	}
 

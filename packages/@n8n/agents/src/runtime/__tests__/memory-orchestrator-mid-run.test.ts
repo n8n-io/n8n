@@ -669,6 +669,8 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 	);
 
 	it('moves the cursor past empty results so a new run reads only new messages', async () => {
+		// Both runs share one millisecond, so only the keyset orders the messages.
+		vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
 		const store = new InMemoryMemory();
 		const inputs: ObservationLogObserverInput[] = [];
 		const observe = vi.fn(async (input: ObservationLogObserverInput) => {

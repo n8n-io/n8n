@@ -14,7 +14,13 @@ import {
 	TransferCredentialPublicDto,
 } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
-import { EventService, CredentialsFinderService, loginOf } from '@n8n/backend-services';
+import {
+	EventService,
+	CredentialsFinderService,
+	loginOf,
+	encodeNextCursor,
+	resolveOffsetPagination,
+} from '@n8n/backend-services';
 import type { AuthenticatedRequest, CredentialsEntity, ICredentialsDb, User } from '@n8n/db';
 import {
 	ApiDescription,
@@ -54,10 +60,6 @@ import {
 	validateCredentialData,
 } from '@/public-api/v1/handlers/credentials/credentials.utils';
 import { toDependencyListPublicDto } from '@/public-api/v1/shared/dependency.mapper';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
 import type { PublicApiRequest } from '@/public-api/public-api-client';
 
 /**

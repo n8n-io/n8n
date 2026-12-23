@@ -208,19 +208,15 @@ describe('v2/components/Select', () => {
 
 			await userEvent.click(wrapper.getByTestId('start-validation'));
 
-			await waitFor(() => {
-				expect(trigger).toHaveAttribute('aria-describedby', 'select-error');
-				expect(trigger).toHaveAttribute('aria-invalid', 'true');
-				expect(trigger).toHaveClass('is-invalid');
-			});
+			await waitFor(() => expect(trigger).toHaveAttribute('aria-invalid', 'true'));
+			expect(trigger).toHaveAttribute('aria-describedby', 'select-error');
+			expect(trigger).toHaveClass('is-invalid');
 
 			await userEvent.click(wrapper.getByTestId('clear-validation'));
 
-			await waitFor(() => {
-				expect(trigger).not.toHaveAttribute('aria-describedby');
-				expect(trigger).not.toHaveAttribute('aria-invalid');
-				expect(trigger).not.toHaveClass('is-invalid');
-			});
+			await waitFor(() => expect(trigger).not.toHaveAttribute('aria-invalid'));
+			expect(trigger).not.toHaveAttribute('aria-describedby');
+			expect(trigger).not.toHaveClass('is-invalid');
 		});
 	});
 

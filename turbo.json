@@ -96,30 +96,16 @@
 		},
 		// A build can clean dist or restore it from cache. Run the package's check after
 		// its build so that neither task overwrites the other's incremental state.
-		// Packages that run `vize check` load their config from `@n8n/oxlint-config/vize-check`.
 		"typecheck": {
-			"dependsOn": [
-				"build",
-				"^build",
-				"@n8n/vitest-config#build:test-tooling",
-				"@n8n/oxlint-config#build:lint-config"
-			]
+			"dependsOn": ["build", "^build", "@n8n/vitest-config#build:test-tooling"]
 		},
-		// Vize checks the editor source without the Vite build output.
+		// The type check reads the editor source without the Vite build output.
 		"n8n-editor-ui#typecheck": {
-			"dependsOn": [
-				"^build",
-				"@n8n/vitest-config#build:test-tooling",
-				"@n8n/oxlint-config#build:lint-config"
-			]
+			"dependsOn": ["^build", "@n8n/vitest-config#build:test-tooling"]
 		},
 		// Storybook opts out of the workspace build.
 		"@n8n/storybook#typecheck": {
-			"dependsOn": [
-				"^build",
-				"@n8n/vitest-config#build:test-tooling",
-				"@n8n/oxlint-config#build:lint-config"
-			]
+			"dependsOn": ["^build", "@n8n/vitest-config#build:test-tooling"]
 		},
 		"n8n-playwright#typecheck": {
 			"dependsOn": [
@@ -206,6 +192,16 @@
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
 		},
+		"@n8n/fault-harness#test": {
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
+			"passThroughEnv": ["CHANGED_FILES"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/packages/quality/testing/playwright/tests/infrastructure/fault-harness/**"
+			]
+		},
 		"@n8n/oxlint-config#test": {
 			"dependsOn": ["^build:lint-config", "build:lint-config", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
@@ -246,6 +242,16 @@
 			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
+		},
+		"@n8n/fault-harness#test:unit": {
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
+			"passThroughEnv": ["CHANGED_FILES"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/packages/quality/testing/playwright/tests/infrastructure/fault-harness/**"
+			]
 		},
 		"@n8n/oxlint-config#test:unit": {
 			"dependsOn": ["^build:lint-config", "build:lint-config", "//#test-inputs"],

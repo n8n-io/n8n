@@ -255,7 +255,7 @@ describe('McpServerToolsService node tool reads and edits', () => {
 		const { service, tools } = setup([toolRow()]);
 
 		await expect(
-			service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'other_name' }, ACTOR),
+			service.updateTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'other_name' }, ACTOR),
 		).rejects.toThrow(BadRequestError);
 		expect(tools.updateInVersion).not.toHaveBeenCalled();
 	});

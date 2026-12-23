@@ -147,6 +147,7 @@ export function toExecutionSnapshot(
 					steps: record.steps.map(toStepDetail),
 					parentWorkflowId: record.parentWorkflowId,
 					subExecutions: record.subExecutions,
+					journal: record.journal,
 				}
 			: {}),
 	};
@@ -157,6 +158,11 @@ function toStepDetail(record: StepView): StepDetail {
 		id: record.id,
 		nodeId: record.nodeId,
 		iteration: record.iteration,
+		kind: record.kind,
+		declaringStepId: record.declaringStepId,
+		round: record.round,
+		position: record.position,
+		actionContext: record.actionContext,
 		status: record.status,
 		outputs: record.outputs,
 		outputSources: record.outputSources,

@@ -255,19 +255,12 @@ jobs:
           name: nightly-full-coverage
           fail_ci_if_error: false
 
-      # Codecov needs ~60-90s to finish indexing the fresh upload before its
-      # report API will return the new flag data. Without this wait the
-      # gap-analysis step that follows runs into 503s and bails.
-      - name: Wait for Codecov to index upload
-        if: always()
-        shell: bash
-        run: sleep 60
-
       # Advisory only: a Codecov API hiccup (e.g. a 503) must not red the whole
       # nightly nor block the impact-map refresh, which runs off the built map.
       - name: Analyse Coverage Gaps
         if: always()
         continue-on-error: true
+        timeout-minutes: 2
         env:
           CODECOV_API_TOKEN: ${{ secrets.CODECOV_API_TOKEN }}
         run: |
@@ -276,6 +269,7 @@ jobs:
 
       - name: Upload Coverage Gap Report
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: coverage-gap-report

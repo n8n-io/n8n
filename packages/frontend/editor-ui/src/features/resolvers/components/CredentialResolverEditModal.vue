@@ -27,6 +27,7 @@ import {
 	createCredentialResolver,
 	updateCredentialResolver,
 } from '@n8n/rest-api-client';
+import ResolverDeleteDialog from '@/features/resolvers/components/ResolverDeleteDialog.vue';
 import { useCredentialResolvers } from '@/features/resolvers/composables/useCredentialResolvers';
 import type {
 	INodeProperties,
@@ -60,6 +61,7 @@ const rootStore = useRootStore();
 const activeTab = ref('configuration');
 const isLoading = ref(false);
 const isSaving = ref(false);
+const showDeleteDialog = ref(false);
 const resolverName = ref('');
 const resolverType = ref('');
 const resolverConfig = ref<Record<string, unknown>>({});
@@ -75,12 +77,8 @@ const originalResolverConfig = ref<Record<string, unknown>>({});
 // Track if user has ever made a non-name change (stays true even if reverted)
 const hasEverMadeNonNameChange = ref(false);
 
-const {
-	resolverTypes: availableTypes,
-	fetchResolverTypes: loadResolverTypes,
-	deleteResolver: deleteResolverFromComposable,
-	isDeleting,
-} = useCredentialResolvers();
+const { resolverTypes: availableTypes, fetchResolverTypes: loadResolverTypes } =
+	useCredentialResolvers();
 
 const isEditMode = computed(() => !!props.data?.resolverId);
 
@@ -390,29 +388,11 @@ const onTabSelect = (tabId: string) => {
 	activeTab.value = tabId;
 };
 
-const deleteResolver = async () => {
-	if (!props.data?.resolverId) return;
-
-	// Create a resolver object for the composable
-	const resolver: CredentialResolver = {
-		id: props.data.resolverId,
-		name: resolverName.value,
-		type: resolverType.value,
-		config: JSON.stringify(resolverConfig.value),
-		createdAt: new Date(),
-		updatedAt: new Date(),
-	};
-
-	const deleted = await deleteResolverFromComposable(resolver);
-
-	if (deleted) {
-		hasUnsavedChanges.value = false;
-		if (props.data?.onDelete) {
-			props.data.onDelete(props.data.resolverId);
-		}
-		closeDialog();
-	}
-};
+function onResolverDeleted(resolverId: string) {
+	hasUnsavedChanges.value = false;
+	props.data?.onDelete?.(resolverId);
+	closeDialog();
+}
 
 onMounted(async () => {
 	isLoading.value = true;
@@ -477,9 +457,8 @@ onMounted(async () => {
 						:title="i18n.baseText('credentialResolverEdit.delete')"
 						icon="trash-2"
 						:disabled="isSaving"
-						:loading="isDeleting"
 						data-test-id="credential-resolver-delete-button"
-						@click="deleteResolver"
+						@click="showDeleteDialog = true"
 					/>
 					<SaveButton
 						:saved="false"
@@ -589,6 +568,14 @@ onMounted(async () => {
 			</N8nDialogBody>
 		</template>
 	</N8nDialog>
+	<ResolverDeleteDialog
+		v-if="showDeleteDialog && props.data?.resolverId"
+		:resolver-id="props.data.resolverId"
+		:resolver-name="resolverName"
+		stacked
+		@close="showDeleteDialog = false"
+		@deleted="onResolverDeleted"
+	/>
 </template>
 
 <style module lang="scss">

@@ -11,7 +11,6 @@ import { DataSource } from '@n8n/typeorm';
 
 import { CredentialTypes } from '@/credential-types';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
-import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
 import { AgentUpdateBroadcaster } from '@/modules/agents/agent-update-broadcaster';
 import { AgentHistory } from '@/modules/agents/entities/agent-history.entity';
@@ -43,7 +42,6 @@ import { ExportVersionPolicy, type ImportConflictPolicy } from '../n8n-packages.
 import type { SerializedVersionedSkill } from '../spec/serialized/skill-snapshot.schema';
 
 mockInstance(TelemetryProxy);
-mockInstance(AgentRuntimeCacheService);
 mockInstance(AgentUpdateBroadcaster);
 mockInstance(CredentialTypes).recognizes.mockReturnValue(true);
 const license = new LicenseMocker();

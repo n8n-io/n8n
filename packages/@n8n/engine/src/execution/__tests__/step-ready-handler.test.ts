@@ -200,6 +200,9 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		findStaleSettledSteps: vi.fn().mockResolvedValue([]),
 		renewSettledStep: vi.fn(),
 		acknowledgeSettledStep: vi.fn(),
+		findStaleRoundSteps: vi.fn(),
+		renewRoundStep: vi.fn(),
+		acknowledgeStartedRound: vi.fn(),
 		failWaitingStep: vi.fn().mockResolvedValue(true),
 		recordRound: vi.fn().mockResolvedValue(true),
 		hasRounds: vi.fn().mockResolvedValue(false),
@@ -1205,7 +1208,7 @@ describe('StepReadyHandler', () => {
 	 * Context validation runs only after the claim (the execution status has
 	 * to be checked post-claim, and the context load comes with it), so the
 	 * handler throws with the step left `running` for reconciliation
-	 * (CAT-2938) or internal consistency checks (CAT-3930) to resolve.
+	 * (CAT-2938) or internal consistency checks (CET-316) to resolve.
 	 */
 	it.each([
 		{
@@ -1250,7 +1253,7 @@ describe('StepReadyHandler', () => {
 	 * the claim, so the handler throws and leaves the step `running` — such a
 	 * graph should never have been admitted, making this a bug, not a case to
 	 * record. Reconciliation (CAT-2938) or internal consistency checks
-	 * (CAT-3930) will resolve these.
+	 * (CET-316) will resolve these.
 	 */
 	it.each([
 		{

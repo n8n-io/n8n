@@ -78,6 +78,7 @@ const {
 	sandboxConfigured: isSandboxConfigured,
 	searchCredential,
 	searchState,
+	nativeSearchWarning,
 } = useInstanceAiConfiguration();
 
 const {
@@ -95,6 +96,8 @@ const permissionEnvReasonId = (groupId: string) => `${permissionEnvReasonIdPrefi
 const { isEnabled: isCloudBrowserExperimentEnabled } = useInstanceAiCloudBrowserExperiment();
 
 const DOCS_URL = 'https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant';
+const VIRTUAL_BROWSER_DOCS_URL =
+	'https://docs.n8n.io/build/ways-of-building-workflows/n8n-assistant/virtual-browser';
 const DATA_SHARING_DOCS_URL =
 	'https://docs.n8n.io/build/ways-of-building-workflows/use-the-ai-assistant#ai-usage-settings';
 
@@ -113,6 +116,18 @@ const showCloudBrowserRow = computed(
 		settingsStore.isAiGatewayEnabled &&
 		settingsStore.isAiGatewayCloudUbbEnabled &&
 		!settingsStore.isMultiMain,
+);
+// Next to the virtual browser row, the browser use row is named "Local browser".
+const browserUseText = computed(() =>
+	showCloudBrowserRow.value
+		? {
+				label: i18n.baseText('settings.n8nAgent.localBrowser.label'),
+				description: i18n.baseText('settings.n8nAgent.localBrowser.description'),
+			}
+		: {
+				label: i18n.baseText('settings.n8nAgent.browserUse.label'),
+				description: i18n.baseText('settings.n8nAgent.browserUse.description'),
+			},
 );
 const isCloudBrowserOn = computed(
 	() => !isOff.value && (store.settings?.cloudBrowserEnabled ?? true),
@@ -190,9 +205,22 @@ const modelSectionWarning = computed(
 	() => showModelConnectionRows.value && !isModelConfigured.value,
 );
 
+const nativeSearch = computed(() => isSelfManaged.value && searchState.value === 'native');
+const searchDescription = computed(() => {
+	const envDescription = i18n.baseText('settings.n8nAgent.search.env.description');
+	if (!nativeSearch.value) {
+		return isSearchEnvManaged.value
+			? envDescription
+			: i18n.baseText('settings.n8nAgent.search.description');
+	}
+	if (nativeSearchWarning.value) return i18n.baseText(nativeSearchWarning.value);
+	const description = i18n.baseText('settings.n8nAgent.search.nativeDescription');
+	return isSearchEnvManaged.value ? `${description} ${envDescription}` : description;
+});
 const searchValue = computed(() => {
-	if (isSearchEnvManaged.value) return i18n.baseText('instanceAi.onboarding.foundOnServer');
+	if (nativeSearch.value) return i18n.baseText('instanceAi.onboarding.search.nativeValue');
 	if (searchState.value === 'disabled') return i18n.baseText('instanceAi.onboarding.disabled');
+	if (isSearchEnvManaged.value) return i18n.baseText('instanceAi.onboarding.foundOnServer');
 	return searchCredential.value ? credentialTypeLabel(searchCredential.value.type) : '';
 });
 
@@ -221,7 +249,7 @@ const PERMISSION_OPTIONS: InstanceAiPermissionMode[] = [
 	'blocked',
 ];
 
-const PREFERENCE_PERMISSION_OPTIONS: InstanceAiPermissionMode[] = ['always_allow', 'blocked'];
+const ALLOW_OR_BLOCK_OPTIONS: InstanceAiPermissionMode[] = ['always_allow', 'blocked'];
 
 const PERMISSION_OPTION_LABEL: Record<InstanceAiPermissionMode, BaseTextKey> = {
 	require_approval: 'settings.n8nAgent.permissions.needsApproval',
@@ -327,7 +355,7 @@ function groupSummary(group: PermissionGroup) {
 	// against `require_approval` counts an untouched Preferences group, whose
 	// default is `always_allow`, as an exception.
 	const exceptions = group.keys.filter(
-		(key) => store.getPermission(key) !== DEFAULT_INSTANCE_AI_PERMISSIONS[key],
+		(key) => effectivePermission(key) !== DEFAULT_INSTANCE_AI_PERMISSIONS[key],
 	).length;
 	if (exceptions === 0) return i18n.baseText('settings.n8nAgent.permissions.group.default');
 	if (exceptions === 1) return i18n.baseText('settings.n8nAgent.permissions.group.exception');
@@ -336,8 +364,17 @@ function groupSummary(group: PermissionGroup) {
 	});
 }
 
+function effectivePermission(key: keyof InstanceAiPermissions) {
+	const mode = store.getPermission(key);
+	// Native search cannot ask for approval. Do not change the saved permission.
+	if (key === 'webSearch' && nativeSearch.value && mode === 'require_approval') return 'blocked';
+	return mode;
+}
+
 function permissionOptionsFor(key: keyof InstanceAiPermissions) {
-	if (key === 'createPreference') return PREFERENCE_PERMISSION_OPTIONS;
+	if (key === 'createPreference' || (key === 'webSearch' && nativeSearch.value)) {
+		return ALLOW_OR_BLOCK_OPTIONS;
+	}
 	return PERMISSION_OPTIONS;
 }
 
@@ -835,11 +872,7 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 								</N8nBadge>
 							</span>
 							<N8nText size="small" color="text-light">
-								{{
-									searchState === 'env'
-										? i18n.baseText('settings.n8nAgent.search.env.description')
-										: i18n.baseText('settings.n8nAgent.search.description')
-								}}
+								{{ searchDescription }}
 							</N8nText>
 						</template>
 						<template v-if="!isOff" #action>
@@ -877,8 +910,8 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 					/>
 
 					<LockableSwitchSettingsRow
-						:title="i18n.baseText('settings.n8nAgent.browserUse.label')"
-						:description="i18n.baseText('settings.n8nAgent.browserUse.description')"
+						:title="browserUseText.label"
+						:description="browserUseText.description"
 						:enabled="!isOff && (store.settings?.browserUseEnabled ?? true)"
 						:disabled="store.isSaving || isOff"
 						:lock-reason="isOff ? undefined : envManagedReason('browserUseEnabled')"
@@ -892,6 +925,8 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 						:class="{ [$style.dim]: isOff }"
 						:title="i18n.baseText('settings.n8nAgent.cloudBrowser.label')"
 						:description="i18n.baseText('settings.n8nAgent.cloudBrowser.description')"
+						preview
+						:docs-url="VIRTUAL_BROWSER_DOCS_URL"
 						:enabled="!isOff && (store.settings?.cloudBrowserEnabled ?? true)"
 						:disabled="store.isSaving || isOff"
 						:lock-reason="isOff ? undefined : envManagedReason('cloudBrowserEnabled')"
@@ -964,7 +999,7 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 										>
 											<N8nSelect2
 												:items="permissionItems(key)"
-												:model-value="store.getPermission(key)"
+												:model-value="effectivePermission(key)"
 												size="small"
 												:disabled="
 													store.isSaving ||

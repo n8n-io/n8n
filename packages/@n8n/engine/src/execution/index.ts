@@ -60,6 +60,7 @@ export type {
 	ExecutionListFilter,
 	ExecutionProgressView,
 	StepProgressView,
+	StepJournalEntryView,
 	StepView,
 } from './execution-view-store';
 export { StepNotFoundError } from './step-store';
@@ -75,6 +76,7 @@ export type {
 	SpawnedStepOutcome,
 	StaleQueuedStep,
 	StaleRunningStep,
+	StaleRoundStep,
 	StaleSettledStep,
 	GraphStepRecord,
 	SpawnedStepRecord,

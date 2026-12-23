@@ -303,6 +303,40 @@ describe('resumePaused', () => {
 		});
 	});
 
+	it('returns the card that the answer resumed', async () => {
+		const { backgroundRunner, runner, jobService, jobRepository, context, suspension } =
+			prepare(true);
+		const waiting: AgentBackgroundJob = { ...job, status: 'suspended', pauseRequestId: null };
+		jobRepository.findById.mockResolvedValue(waiting);
+		jobService.resume.mockResolvedValue(true);
+		jobService.getOpenSuspension.mockResolvedValue({
+			...suspension,
+			kind: 'approval',
+			token: 'token-1',
+			expiresAt: new Date(Date.now() + 60_000),
+			pending: {
+				toolCallId: 'gate',
+				toolName: 'browser_start_session',
+				suspended: true,
+				suspendPayload: { type: 'approval' },
+			},
+		} as NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>);
+		runner.resumeForeground.mockImplementation(async (_request, runContext) => {
+			await runContext.beforeResume?.();
+			await runContext.onResumeClaimed?.();
+			return completedRunResult();
+		});
+
+		await expect(
+			backgroundRunner.resume(
+				waiting,
+				{ token: 'token-1', resumeData: { approved: true } },
+				context,
+			),
+		).resolves.toEqual({ toolName: 'browser_start_session', suspendPayload: { type: 'approval' } });
+		await flushDetachedRun();
+	});
+
 	it.each([
 		['approval', 'background approval'],
 		['userAction', 'background task'],

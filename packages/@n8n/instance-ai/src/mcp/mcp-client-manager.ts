@@ -99,7 +99,8 @@ function buildNativeMcpConfigs(
 				: [server.toolPermissions];
 		const baseConfig: NativeMcpServerConfig = {
 			name: server.name,
-			configureTools: (tools) => compileStricterMcpToolPermissions(policies, tools),
+			configureTools: (tools) =>
+				compileStricterMcpToolPermissions(policies, tools, { serverName: server.name }),
 		};
 		if (onToolCallSettled) {
 			baseConfig.onToolCallSettled = ({ toolName, success }) =>

@@ -421,6 +421,7 @@ export class ImportOrchestrator {
 	): Promise<ImportPlan[]> {
 		const plans: ImportPlan[] = [];
 		for (const input of inputs) plans.push(await this.planScope(input, mode));
+		this.reconcileCredentialStubs(plans);
 		if (!plans.some((plan) => plan.agentPlan)) return plans;
 		this.reconcileSkillWrites(plans);
 
@@ -432,6 +433,30 @@ export class ImportOrchestrator {
 			scope.blockingIssues.push(...scope.agentPlan.issues);
 		}
 		return plans;
+	}
+
+	/**
+	 * Under `id-only`, a created credential gets the source id, and an id exists once on the
+	 * instance. A missing credential that several project scopes use would need one owner and a
+	 * share, which the package does not describe. The import blocks before the first write.
+	 */
+	private reconcileCredentialStubs(plans: ImportPlan[]): void {
+		const taken = new Set<string>();
+		for (const { credentialPlan, input, blockingIssues } of plans) {
+			if (input.credentialRequest.matchingMode !== 'id-only') continue;
+			for (const [sourceId] of credentialPlan.stubIds) {
+				if (!taken.has(sourceId)) {
+					taken.add(sourceId);
+					continue;
+				}
+				blockingIssues.push(
+					toCredentialBlockingIssue(
+						{ kind: 'not_found', reason: 'used-in-several-projects', sourceId },
+						input.credentialRequest,
+					),
+				);
+			}
+		}
 	}
 
 	/** Applies the skill checks that span the project scopes of one package. */
@@ -556,6 +581,7 @@ export class ImportOrchestrator {
 			actor,
 			mode,
 		);
+
 		const refusedStubs = await this.credentialSavePolicyGate.refusedStubs(
 			credentialRequest,
 			credentialPlan,

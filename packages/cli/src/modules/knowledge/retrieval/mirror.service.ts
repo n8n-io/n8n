@@ -241,10 +241,16 @@ export class KnowledgeMirrorService {
 	 *
 	 * `assertWritable` rejects when the consumer no longer accepts knowledge
 	 * writes, for example while the agents module deletes the project.
+	 * `shouldSync` returns false to skip the pre-warm.
 	 */
-	syncMirrorInBackground(scope: KnowledgeConsumerScope, assertWritable: () => Promise<void>): void {
+	syncMirrorInBackground(
+		scope: KnowledgeConsumerScope,
+		assertWritable: () => Promise<void>,
+		shouldSync: () => Promise<boolean> = async () => true,
+	): void {
 		void (async () => {
 			await assertWritable();
+			if (!(await shouldSync())) return;
 			try {
 				const references = await this.loadKnowledgeFileLookup(scope);
 				const runtime = await this.acquireKnowledgeRuntime(scope);

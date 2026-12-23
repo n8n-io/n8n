@@ -36,7 +36,6 @@ import {
 	type AgentConfigSetting,
 } from '../agent-modification-telemetry.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
-import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentSetupCompletionService } from '../agent-setup-completion.service';
 import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
@@ -59,6 +58,7 @@ import {
 	createAgentSkillRefsService,
 	type AgentFixtureOverrides,
 } from './test-utils/stored-agent-config';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 vi.mock('../integrations/integrations-sync', () => ({ syncAgentIntegrations: vi.fn() }));
 
@@ -115,7 +115,6 @@ function makeService() {
 	const agentRepository = mock<AgentRepository>();
 	const agentTaskRepository = mock<AgentTaskRepository>();
 	const skillRefs = createAgentSkillRefsService();
-	const runtimeCacheService = mock<AgentRuntimeCacheService>();
 	const credentialsService = mock<CredentialsService>();
 	const workflowRepository = mock<WorkflowRepository>();
 	const nodeToolAiGatewayService = mock<NodeToolAiGatewayService>();
@@ -150,7 +149,6 @@ function makeService() {
 
 	const transactionRunner = mock<TransactionRunner>();
 	transactionRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
-	Container.set(AgentRuntimeCacheService, runtimeCacheService);
 	Container.set(WorkflowFinderService, workflowFinderService);
 	Container.set(AgentTaskService, mock<AgentTaskService>());
 	Container.set(AgentPolicyService, agentPolicyService);
@@ -188,6 +186,7 @@ function makeService() {
 		chatIntegrationRegistry,
 		mock<AgentDefinitionService>(),
 		skillVersionTelemetry,
+		mock<CustomFieldValuesProxyService>(),
 	);
 
 	return {
@@ -200,7 +199,6 @@ function makeService() {
 		agentTaskRepository,
 		skillRefs,
 		skillVersionTelemetry,
-		runtimeCacheService,
 		credentialsService,
 		workflowRepository,
 		nodeToolAiGatewayService,
@@ -1184,7 +1182,7 @@ describe('AgentConfigService', () => {
 		});
 
 		it('preserves omitted stored fields but clears explicitly empty integrations', async () => {
-			const { service, agentRepository, credentialsService, runtimeCacheService } = makeService();
+			const { service, agentRepository, credentialsService } = makeService();
 			const agent = makeAgent({
 				schema: {
 					...baseConfig,
@@ -1226,7 +1224,6 @@ describe('AgentConfigService', () => {
 			);
 			saved = agentRepository.saveDraftFenced.mock.calls.at(-1)?.[0] as ProjectAgent;
 			expect(saved.integrations).toEqual([]);
-			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 		});
 
 		describe('platform with one connection per agent', () => {
@@ -1630,8 +1627,7 @@ describe('AgentConfigService', () => {
 		});
 
 		it('removes config refs and stored bodies that no longer have matching definitions', async () => {
-			const { service, agentRepository, agentTaskRepository, skillRefs, runtimeCacheService } =
-				makeService();
+			const { service, agentRepository, agentTaskRepository, skillRefs } = makeService();
 			const agent = makeAgent({
 				tools: {
 					tool_1: {
@@ -1694,7 +1690,6 @@ describe('AgentConfigService', () => {
 			expect(saved.schema?.tasks).toEqual([{ type: 'task', id: 'task-1', enabled: true }]);
 			expect(Object.keys(saved.tools)).toEqual(['tool_1']);
 			expect(agentTaskRepository.deleteForAgent).toHaveBeenCalledWith(agentId, ['task-2'], {});
-			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 		});
 
 		it('retains missing references when reactivating saved capabilities', async () => {
@@ -2049,14 +2044,8 @@ describe('AgentConfigService', () => {
 		});
 
 		it('surfaces a lost revision fence as a retryable conflict without side effects', async () => {
-			const {
-				service,
-				agentRepository,
-				telemetry,
-				eventService,
-				runtimeCacheService,
-				agentUpdateBroadcaster,
-			} = makeService();
+			const { service, agentRepository, telemetry, eventService, agentUpdateBroadcaster } =
+				makeService();
 			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
 			// A concurrent publish/unpublish/edit bumped `revision` between this
 			// request's load and its save.
@@ -2074,7 +2063,6 @@ describe('AgentConfigService', () => {
 
 			expect(telemetry.track).not.toHaveBeenCalled();
 			expect(eventService.emit).not.toHaveBeenCalled();
-			expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
 			expect(agentUpdateBroadcaster.notify).not.toHaveBeenCalled();
 		});
 	});

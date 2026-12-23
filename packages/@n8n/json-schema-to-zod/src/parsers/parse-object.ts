@@ -1,10 +1,11 @@
-import * as z from 'zod/v3';
+import * as z from 'zod';
 
 import { parseAllOf } from './parse-all-of';
 import { parseAnyOf } from './parse-any-of';
 import { parseOneOf } from './parse-one-of';
 import { parseSchema } from './parse-schema';
 import type { JsonSchemaObject, Refs } from '../types';
+import { intersection } from '../utils/intersection';
 import { its } from '../utils/its';
 
 function parseObjectProperties(objectSchema: JsonSchemaObject & { type: 'object' }, refs: Refs) {
@@ -17,7 +18,7 @@ function parseObjectProperties(objectSchema: JsonSchemaObject & { type: 'object'
 		return z.object({});
 	}
 
-	const properties: Record<string, z.ZodTypeAny> = {};
+	const properties: Record<string, z.ZodType> = {};
 
 	for (const key of propertyKeys) {
 		const propJsonSchema = objectSchema.properties[key];
@@ -41,16 +42,35 @@ function parseObjectProperties(objectSchema: JsonSchemaObject & { type: 'object'
 	return z.object(properties);
 }
 
+/**
+ * An object with `additionalProperties: false`. The object can end up in an intersection, through
+ * its own `anyOf`, `oneOf` or `allOf` or a parent `allOf`. A zod 4 intersection drops the
+ * unknown-key issue of one side when the other side accepts the key, so this object reports
+ * unknown keys as a custom issue.
+ */
+const closedObject = (shape: Record<string, z.ZodType>) =>
+	z.strictObject(shape).check((payload) => {
+		payload.issues.forEach((issue, index) => {
+			if (issue.code === 'unrecognized_keys' && !issue.path?.length) {
+				payload.issues[index] = {
+					code: 'custom',
+					message: `Unrecognized key(s) in object: ${issue.keys.join(', ')}`,
+					input: issue.input,
+					path: [],
+				};
+			}
+		});
+	});
+
 export function parseObject(
 	objectSchema: JsonSchemaObject & { type: 'object' },
 	refs: Refs,
-): z.ZodTypeAny {
+): z.ZodType {
 	const hasPatternProperties = Object.keys(objectSchema.patternProperties ?? {}).length > 0;
 
-	const propertiesSchema:
-		| z.ZodObject<Record<string, z.ZodTypeAny>, 'strip', z.ZodTypeAny>
-		| undefined = parseObjectProperties(objectSchema, refs);
-	let zodSchema: z.ZodTypeAny | undefined = propertiesSchema;
+	const propertiesSchema: z.ZodObject<Record<string, z.ZodType>> | undefined =
+		parseObjectProperties(objectSchema, refs);
+	let zodSchema: z.ZodType | undefined = propertiesSchema;
 
 	const additionalProperties =
 		objectSchema.additionalProperties !== undefined
@@ -77,11 +97,11 @@ export function parseObject(
 		if (propertiesSchema) {
 			if (additionalProperties) {
 				zodSchema = propertiesSchema.catchall(
-					z.union([...patternPropertyValues, additionalProperties] as [z.ZodTypeAny, z.ZodTypeAny]),
+					z.union([...patternPropertyValues, additionalProperties] as [z.ZodType, z.ZodType]),
 				);
 			} else if (Object.keys(parsedPatternProperties).length > 1) {
 				zodSchema = propertiesSchema.catchall(
-					z.union(patternPropertyValues as [z.ZodTypeAny, z.ZodTypeAny]),
+					z.union(patternPropertyValues as [z.ZodType, z.ZodType]),
 				);
 			} else {
 				zodSchema = propertiesSchema.catchall(patternPropertyValues[0]);
@@ -89,17 +109,20 @@ export function parseObject(
 		} else {
 			if (additionalProperties) {
 				zodSchema = z.record(
-					z.union([...patternPropertyValues, additionalProperties] as [z.ZodTypeAny, z.ZodTypeAny]),
+					z.string(),
+					z.union([...patternPropertyValues, additionalProperties] as [z.ZodType, z.ZodType]),
 				);
 			} else if (patternPropertyValues.length > 1) {
-				zodSchema = z.record(z.union(patternPropertyValues as [z.ZodTypeAny, z.ZodTypeAny]));
+				zodSchema = z.record(z.string(), z.union(patternPropertyValues as [z.ZodType, z.ZodType]));
 			} else {
-				zodSchema = z.record(patternPropertyValues[0]);
+				zodSchema = z.record(z.string(), patternPropertyValues[0]);
 			}
 		}
 
 		const objectPropertyKeys = new Set(Object.keys(objectSchema.properties ?? {}));
-		zodSchema = zodSchema.superRefine((value: Record<string, unknown>, ctx) => {
+		zodSchema = zodSchema.superRefine((input, ctx) => {
+			// The record or object schema above has already checked that the input is an object.
+			const value = input as Record<string, unknown>;
 			for (const key in value) {
 				let wasMatched = objectPropertyKeys.has(key);
 
@@ -110,7 +133,7 @@ export function parseObject(
 						const result = parsedPatternProperties[patternPropertyKey].safeParse(value[key]);
 						if (!result.success) {
 							ctx.addIssue({
-								path: [...ctx.path, key],
+								path: [key],
 								code: 'custom',
 								message: `Invalid input: Key matching regex /${key}/ must match schema`,
 								params: {
@@ -125,7 +148,7 @@ export function parseObject(
 					const result = additionalProperties.safeParse(value[key]);
 					if (!result.success) {
 						ctx.addIssue({
-							path: [...ctx.path, key],
+							path: [key],
 							code: 'custom',
 							message: 'Invalid input: must match catchall schema',
 							params: {
@@ -138,15 +161,26 @@ export function parseObject(
 		});
 	}
 
-	let output: z.ZodTypeAny;
+	// LangChain makes every nested zod 4 object strict in the JSON Schema for the model.
+	// `meta` keeps an open object open there, with the JSON Schema of its catchall
+	// (`{}` for `true`, like zod 3).
+	const keepOpen = (object: z.ZodObject) => {
+		const { $schema, ...catchallJsonSchema } = z.toJSONSchema(object._zod.def.catchall!, {
+			io: 'input',
+			unrepresentable: 'any',
+		});
+		return object.meta({ additionalProperties: catchallJsonSchema });
+	};
+
+	let output: z.ZodType;
 	if (propertiesSchema) {
 		if (hasPatternProperties) {
-			output = zodSchema!;
+			output = keepOpen(zodSchema as z.ZodObject);
 		} else if (additionalProperties) {
 			if (additionalProperties instanceof z.ZodNever) {
-				output = propertiesSchema.strict();
+				output = closedObject(propertiesSchema.shape);
 			} else {
-				output = propertiesSchema.catchall(additionalProperties);
+				output = keepOpen(propertiesSchema.catchall(additionalProperties));
 			}
 		} else {
 			output = zodSchema!;
@@ -155,14 +189,15 @@ export function parseObject(
 		if (hasPatternProperties) {
 			output = zodSchema!;
 		} else if (additionalProperties) {
-			output = z.record(additionalProperties);
+			output = z.record(z.string(), additionalProperties);
 		} else {
-			output = z.record(z.any());
+			output = z.record(z.string(), z.any());
 		}
 	}
 
 	if (its.an.anyOf(objectSchema)) {
-		output = output.and(
+		output = intersection(
+			output,
 			parseAnyOf(
 				{
 					...objectSchema,
@@ -180,7 +215,8 @@ export function parseObject(
 	}
 
 	if (its.a.oneOf(objectSchema)) {
-		output = output.and(
+		output = intersection(
+			output,
 			parseOneOf(
 				{
 					...objectSchema,
@@ -198,7 +234,8 @@ export function parseObject(
 	}
 
 	if (its.an.allOf(objectSchema)) {
-		output = output.and(
+		output = intersection(
+			output,
 			parseAllOf(
 				{
 					...objectSchema,
