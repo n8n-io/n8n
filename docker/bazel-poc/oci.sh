@@ -37,7 +37,7 @@ case "$mode" in
     ' "$file" > "$recipe"
     key > "$RUNNER_TEMP/key"
     "${bake[@]}" n8n --set "n8n.dockerfile=$recipe" --set n8n.target=bindings \
-      --set n8n.no-cache-filter=native-builder --set "n8n.output=type=oci,dest=$archive"
+      --set "n8n.output=type=oci,dest=$archive"
     manifest=$(tar -xOf "$archive" index.json | jq -er '.manifests | select(length == 1) | .[0].digest')
     echo "digest=$manifest" | tee -a "$GITHUB_OUTPUT"
     echo "key=$(cat "$RUNNER_TEMP/key")" >> "$GITHUB_OUTPUT"
@@ -62,11 +62,16 @@ case "$mode" in
     ' "$file" > "$recipe"
     bake+=(--set "n8n.dockerfile=$recipe" --set "n8n.contexts.bindings=oci-layout://$layout@$DIGEST")
     ;;
-  full) bake+=(--set n8n.no-cache-filter=native-builder) ;;
-  kafka)
-    # Change only the last RUN cache key. Do not change the compiler flags.
-    awk '/^RUN BUILD_LIBRDKAFKA=0 / { sub(/^RUN /, "RUN :; "); found++ }
-      { print } END { if (found != 1) exit 1 }' "$file" > "$recipe"
+  full|kafka)
+    # Change only the RUN cache keys, not compiler flags. The shared builder
+    # can still return cached RUN steps with Bake's no-cache-filter.
+    awk -v mode="$mode" '
+      /^RUN (BUILD_LIBRDKAFKA=0 )?node "\$NODE_GYP" rebuild/ && (mode == "full" || /BUILD_LIBRDKAFKA/) {
+        sub(/^RUN /, "RUN : " mode "; "); changed++
+      }
+      { print }
+      END { if (changed != (mode == "full" ? 3 : 1)) exit 1 }
+    ' "$file" > "$recipe"
     bake+=(--set "n8n.dockerfile=$recipe")
     ;;
   normal) ;;
@@ -82,4 +87,16 @@ done
 if [[ $mode == oci ]]; then
   grep -F 'COPY --from=bindings' "$RUNNER_TEMP/bake.log"
   if grep -F 'native-builder ' "$RUNNER_TEMP/bake.log"; then exit 1; fi
+fi
+# The build can succeed despite a cache hit. Reject mislabeled trials.
+case "$mode" in
+  full) expected=3 ;;
+  kafka) expected=1 ;;
+  normal|oci) expected=0 ;;
+esac
+actual=$(grep -cE 'COPY Release/(confluent-kafka-javascript|node_sqlite3|isolated_vm)\.node' "$RUNNER_TEMP/bake.log" || true)
+if [[ $mode == kafka ]]; then grep -F 'COPY Release/confluent-kafka-javascript.node' "$RUNNER_TEMP/bake.log"; fi
+if [[ $actual != "$expected" ]]; then
+  echo "Expected $expected native compilations for $mode, got $actual." >&2
+  exit 1
 fi
