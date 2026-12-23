@@ -197,7 +197,13 @@ describe('TypeORMAgentMemory', () => {
 		expect(threadRepo.find).toHaveBeenCalledWith({
 			where: { resourceId: expect.anything() },
 		});
-		expect(resourceRepo.delete).toHaveBeenCalledTimes(2);
+		expect(resourceRepo.deleteByIds.mock.calls).toEqual([
+			[['instance-ai-subagent:00000000-0000-4000-8000-000000000001:builder'], {}],
+			[['thread:00000000-0000-4000-8000-000000000002'], {}],
+		]);
+		expect(resourceRepo.deleteByIds.mock.invocationCallOrder[1]).toBeLessThan(
+			threadRepo.delete.mock.invocationCallOrder[0],
+		);
 		expect(threadRepo.delete).toHaveBeenCalledWith({ id: expect.anything() });
 	});
 
@@ -383,7 +389,6 @@ describe('TypeORMAgentMemory', () => {
 					{ id: 'sub-thread-1', resourceId: subAgentResourceId } as InstanceAiThread,
 				]);
 			threadRepo.delete.mockResolvedValue({ affected: 2, raw: [] });
-			resourceRepo.delete.mockResolvedValue({ affected: 3, raw: [] });
 
 			const { memory } = createMemory({ threadRepo, resourceRepo });
 
@@ -392,8 +397,12 @@ describe('TypeORMAgentMemory', () => {
 			expect(deleted).toBe(1);
 			// Resources have no FK to threads, so the user resource, both thread
 			// resources, and the sub-agent's own resource are removed explicitly.
-			expect(findOperatorValue(resourceRepo.delete.mock.calls[0][0]).sort()).toEqual(
-				['user-1', `thread:${ownerThreadId}`, subAgentResourceId, 'thread:sub-thread-1'].sort(),
+			expect(resourceRepo.deleteByIds).toHaveBeenCalledExactlyOnceWith(
+				['user-1', `thread:${ownerThreadId}`, subAgentResourceId, 'thread:sub-thread-1'],
+				{},
+			);
+			expect(resourceRepo.deleteByIds.mock.invocationCallOrder[0]).toBeLessThan(
+				threadRepo.delete.mock.invocationCallOrder[0],
 			);
 			// Threads cascade to their downstream rows; owner + sub-agent are deleted.
 			expect(findOperatorValue(threadRepo.delete.mock.calls[0][0]).sort()).toEqual(
@@ -413,7 +422,7 @@ describe('TypeORMAgentMemory', () => {
 			expect(deleted).toBe(0);
 			// Only the owner-thread query runs; no sub-agent lookup without threads.
 			expect(threadRepo.find).toHaveBeenCalledTimes(1);
-			expect(findOperatorValue(resourceRepo.delete.mock.calls[0][0])).toEqual(['user-1']);
+			expect(resourceRepo.deleteByIds).toHaveBeenCalledExactlyOnceWith(['user-1'], {});
 			expect(threadRepo.delete).not.toHaveBeenCalled();
 		});
 	});

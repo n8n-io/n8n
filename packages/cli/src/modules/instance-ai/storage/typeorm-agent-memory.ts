@@ -374,10 +374,11 @@ export class TypeORMAgentMemory
 		const threadIds = threads.map((thread) => thread.id);
 		const resourceIds = Array.from(new Set(threads.map((thread) => thread.resourceId)));
 
-		await this.resourceRepo.delete({ id: In(resourceIds) });
-		await this.resourceRepo.delete({
-			id: In(threadIds.map((threadId) => `thread:${threadId}`)),
-		});
+		await this.resourceRepo.deleteByIds(resourceIds, {});
+		await this.resourceRepo.deleteByIds(
+			threadIds.map((threadId) => `thread:${threadId}`),
+			{},
+		);
 		await this.threadRepo.delete({ id: In(threadIds) });
 	}
 
@@ -417,7 +418,7 @@ export class TypeORMAgentMemory
 			}
 		}
 
-		await this.resourceRepo.delete({ id: In([...resourceIdsToDelete]) });
+		await this.resourceRepo.deleteByIds([...resourceIdsToDelete], {});
 		if (threadIdsToDelete.length > 0) {
 			await this.threadRepo.delete({ id: In(threadIdsToDelete) });
 		}
@@ -517,7 +518,7 @@ export class TypeORMAgentMemory
 		resourceId: string;
 		scope: 'resource' | 'thread';
 	}): Promise<string | null> {
-		const resource = await this.resourceRepo.findOneBy({ id: workingMemoryKey(params) });
+		const resource = await this.resourceRepo.findById(workingMemoryKey(params), {});
 		return resource?.workingMemory ?? null;
 	}
 
@@ -526,20 +527,13 @@ export class TypeORMAgentMemory
 		content: string,
 	): Promise<void> {
 		const id = workingMemoryKey(params);
-		const existing = await this.resourceRepo.findOneBy({ id });
+		const existing = await this.resourceRepo.findById(id, {});
 		if (existing) {
-			existing.workingMemory = content;
-			await this.resourceRepo.save(existing);
+			await this.resourceRepo.saveExistingWorkingMemory(existing, content, {});
 			return;
 		}
 
-		await this.resourceRepo.save(
-			this.resourceRepo.create({
-				id,
-				workingMemory: content,
-				metadata: { scope: params.scope },
-			}),
-		);
+		await this.resourceRepo.createWithWorkingMemory(id, content, params.scope, {});
 	}
 
 	async commitObservationLogBatch(
