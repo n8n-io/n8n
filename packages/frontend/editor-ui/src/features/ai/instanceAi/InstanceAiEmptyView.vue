@@ -784,13 +784,16 @@ const canAutoSubmit = computed(
 const OPENING_PROMPT_TIMEOUT_MS = 5 * TIME.SECOND;
 const [DefinePromptNotice, PromptNotice] = createReusableTemplate();
 const onboardingNotice = shallowRef<{ kind: 'retry' | 'history'; action: () => void }>();
+const AGENT_NAVIGATION_GRACE_MS = 10 * TIME.SECOND;
+const editPendingPrompt = shallowRef<() => void>();
 const visibleNotice = computed(() => {
 	if (onboardingNotice.value?.kind === 'retry' && chatInputRef.value?.isDirty()) return undefined;
 	return onboardingNotice.value;
 });
 type AutoBuild = {
 	recoverDraft?: () => boolean;
-	navigating?: boolean;
+	navigatingToSentThread?: boolean;
+	discardPendingAgentMessage?: () => boolean;
 	isViewActive: () => boolean;
 	isCurrent: () => boolean;
 	isSameOwner: () => boolean;
@@ -814,6 +817,7 @@ function showBuildHistoryNotice() {
 }
 
 function revealComposer() {
+	editPendingPrompt.value = undefined;
 	isOpeningOnboardingPrompt.value = false;
 	void nextTick(() => chatInputRef.value?.focus());
 }
@@ -857,9 +861,9 @@ function handleOpeningTimeout(attempt: AutoBuild, retry: () => void) {
 		return;
 	}
 
-	// Supersede a stalled navigation before returning control to the user.
-	if (attempt.navigating) void router.replace(route.fullPath);
-	if (attempt.recoverDraft?.()) return;
+	if (attempt.navigatingToSentThread) void router.replace(route.fullPath);
+	const canRecover = attempt.discardPendingAgentMessage?.() ?? true;
+	if (canRecover && attempt.recoverDraft?.()) return;
 
 	// Delivery is uncertain. Keep the late acceptance callback, not the draft.
 	onboardingTracking.value = undefined;
@@ -895,9 +899,16 @@ function openOnboardingPrompt(id: string) {
 	// A late flag evaluation can remount the composer and discard the owner's edits.
 	onboardingProactiveStarter.value = showProactiveStarter.value;
 	let timer: ReturnType<typeof setTimeout>;
+	let currentAttempt: AutoBuild | undefined;
 	function cancel() {
 		active = false;
 		clearTimeout(timer);
+		// On a successful route change the thread still needs the pending message.
+		if (!isSameOwner() || route.name !== INSTANCE_AI_THREAD_VIEW) {
+			currentAttempt?.discardPendingAgentMessage?.();
+		}
+		currentAttempt = undefined;
+		editPendingPrompt.value = undefined;
 		isOpeningOnboardingPrompt.value = false;
 		onboardingNotice.value = undefined;
 		onboardingTracking.value = undefined;
@@ -909,18 +920,31 @@ function openOnboardingPrompt(id: string) {
 	async function load(allowAutoSubmit: boolean) {
 		onboardingNotice.value = undefined;
 		isOpeningOnboardingPrompt.value = true;
-		let timedOut = false;
-		const isCurrent = () => !timedOut && isActive();
+		const isCurrent = (): boolean => currentAttempt === attempt && isActive();
 		const attempt: AutoBuild = { isViewActive: isActive, isCurrent, isSameOwner };
-		// One deadline covers project lookup, the Cloud claim, and opening the thread.
-		timer = setTimeout(() => {
+		currentAttempt = attempt;
+
+		function stopWaiting() {
 			if (!isCurrent()) return;
-			timedOut = true;
+			currentAttempt = undefined;
+			clearTimeout(timer);
 			revealComposer();
 			// A retry can recover the text, but must never send it automatically.
 			handleOpeningTimeout(attempt, () => {
 				void load(false);
 			});
+		}
+
+		timer = setTimeout(() => {
+			if (!isCurrent()) return;
+			// The agent sends the message only after the thread opens. Give a slow route
+			// time to load, and let the owner return to the draft during that time.
+			if (!attempt.discardPendingAgentMessage) {
+				stopWaiting();
+				return;
+			}
+			editPendingPrompt.value = stopWaiting;
+			timer = setTimeout(stopWaiting, AGENT_NAVIGATION_GRACE_MS);
 		}, OPENING_PROMPT_TIMEOUT_MS);
 
 		try {
@@ -951,6 +975,7 @@ function openOnboardingPrompt(id: string) {
 			if (expired) void router.replace({ hash: '' });
 		} finally {
 			if (isCurrent()) {
+				currentAttempt = undefined;
 				clearTimeout(timer);
 				revealComposer();
 			}
@@ -1199,7 +1224,7 @@ async function submitMessage(
 	try {
 		// Experiment cleanup (162_onboarding_builds_prompt)
 		if (autoBuild && !autoBuild.isCurrent()) return;
-		if (autoBuild) autoBuild.navigating = true;
+		if (autoBuild) autoBuild.navigatingToSentThread = true;
 		// EOF Experiment cleanup
 		const failure = await router.replace({
 			name: INSTANCE_AI_THREAD_VIEW,
@@ -1284,9 +1309,18 @@ async function startAssistantAgentThread(
 	}
 	// Experiment cleanup (162_onboarding_builds_prompt)
 	if (autoBuild) {
-		autoBuild.navigating = true;
-		autoBuild.recoverDraft = () => discardPending() && restoreDraft();
+		autoBuild.discardPendingAgentMessage = discardPending;
+		autoBuild.recoverDraft = restoreDraft;
 	}
+	// Check after the route loads. Block only this thread if the build was cancelled.
+	const removeGuard =
+		autoBuild &&
+		router.beforeResolve((to) => {
+			if (to.name === INSTANCE_AI_THREAD_VIEW && to.params.threadId === pendingMessage.threadId) {
+				return autoBuild.isCurrent();
+			}
+			return true;
+		});
 	// EOF Experiment cleanup
 	try {
 		const failure = await router.push({
@@ -1303,6 +1337,8 @@ async function startAssistantAgentThread(
 		if (!failure) return;
 	} catch (error) {
 		if (!autoBuild || autoBuild.isCurrent()) toast.showError(error, i18n.baseText('generic.error'));
+	} finally {
+		removeGuard?.(); // Experiment cleanup (162_onboarding_builds_prompt)
 	}
 	if (discardPending() && (!autoBuild || autoBuild.isCurrent())) {
 		restoreDraftAfterFailedSubmit(restoreDraft);
@@ -1366,9 +1402,14 @@ async function handleWorkflowPreviewExampleUse(
 				</template>
 			</N8nCallout>
 		</DefinePromptNotice>
-		<div v-if="isOpeningOnboardingPrompt" :class="$style.openingPrompt" role="status">
-			<N8nSpinner type="brand" size="xxlarge" aria-hidden="true" />
-			<N8nText>{{ i18n.baseText('experiments.onboardingBuildsPrompt.opening') }}</N8nText>
+		<div v-if="isOpeningOnboardingPrompt" :class="$style.openingPrompt">
+			<div :class="$style.openingStatus" role="status">
+				<N8nSpinner type="brand" size="xxlarge" aria-hidden="true" />
+				<N8nText>{{ i18n.baseText('experiments.onboardingBuildsPrompt.opening') }}</N8nText>
+			</div>
+			<N8nButton v-if="editPendingPrompt" variant="ghost" @click="editPendingPrompt()">
+				{{ i18n.baseText('experiments.onboardingBuildsPrompt.editInstead') }}
+			</N8nButton>
 		</div>
 		<!-- EOF Experiment cleanup -->
 		<!-- Keep the composer mounted so it can submit the Cloud prompt. -->
@@ -1581,8 +1622,15 @@ async function handleWorkflowPreviewExampleUse(
 .openingPrompt {
 	display: flex;
 	flex: 1;
-	align-items: center;
+	flex-direction: column;
 	justify-content: center;
+	align-items: center;
+	gap: var(--spacing--lg);
+}
+
+.openingStatus {
+	display: flex;
+	align-items: center;
 	gap: var(--spacing--xs);
 }
 // EOF Experiment cleanup

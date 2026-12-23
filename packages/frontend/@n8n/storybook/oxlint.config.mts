@@ -6,9 +6,8 @@ export default defineConfig({
 	options: { typeAware: true },
 	overrides: [
 		{
-			// Storybook entry and config files and the `vize check` config are build tooling, so they
-			// may import devDependencies.
-			files: ['.storybook/**', 'vize-check.config.mjs'],
+			// Storybook entry and config files are build tooling, so they may import devDependencies.
+			files: ['.storybook/**'],
 			jsPlugins: ['@n8n/oxlint-config/import-x-alias'],
 			rules: {
 				'import-x-alias/no-extraneous-dependencies': [

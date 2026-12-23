@@ -1,7 +1,17 @@
 <script setup lang="ts" generic="T = string, D = never">
 import { useDebounceFn } from '@vueuse/core';
-import { inject, nextTick, onBeforeUnmount, ref, useId, watch, watchPostEffect } from 'vue';
+import {
+	computed,
+	inject,
+	nextTick,
+	onBeforeUnmount,
+	ref,
+	useId,
+	watch,
+	watchPostEffect,
+} from 'vue';
 
+import { useDeferredLoading } from '../../composables/useDeferredLoading';
 import { useScrollEdges } from '../../composables/useScrollEdges';
 import {
 	DropdownMenuExternalNavigationKey,
@@ -27,6 +37,7 @@ defineOptions({ name: 'N8nDropdownMenuSearchableContent' });
 const props = withDefaults(
 	defineProps<{
 		open: boolean;
+		loading?: boolean;
 		items: Array<DropdownMenuItemProps<T, D>>;
 		searchPlaceholder?: string;
 		searchDebounce?: number;
@@ -41,6 +52,7 @@ const props = withDefaults(
 		highlightFirstItemOnOpen?: boolean;
 	}>(),
 	{
+		loading: false,
 		searchPlaceholder: 'Search...',
 		searchDebounce: 0,
 		searchMode: 'internal',
@@ -61,6 +73,7 @@ const emit = defineEmits<{
 const slots = defineSlots<
 	Pick<DropdownMenuSlots<T, D>, 'search-prefix' | 'search-suffix' | 'footer'> & {
 		default?: (props: {
+			showLoading: boolean;
 			highlightedIndex: number;
 			openSubMenuIndex: number;
 			onSubMenuOpenChange: (index: number, open: boolean) => void;
@@ -81,6 +94,12 @@ const externalNavigation = inject(DropdownMenuExternalNavigationKey, null);
 let searchSequence = 0;
 let unregisterExternalNavigation: (() => void) | undefined;
 
+const { showLoading } = useDeferredLoading({
+	loading: () => props.loading,
+	hasItems: () => props.items.length > 0,
+});
+// Only visible rows can take the highlight. The footer stays available during loading.
+const navigableItems = computed(() => (showLoading.value ? [] : props.items));
 const highlightedIndex = ref(-1);
 const {
 	footer: footerRef,
@@ -121,14 +140,14 @@ const navigate = async (direction: 'up' | 'down') => {
 		if (nextAction) {
 			activeFooterAction.value = nextAction;
 		} else if (direction === 'up') {
-			const lastItem = props.items.findLastIndex(isNavigableItem);
+			const lastItem = navigableItems.value.findLastIndex(isNavigableItem);
 			if (lastItem >= 0) {
 				activeFooterAction.value = undefined;
 				highlightedIndex.value = lastItem;
 			}
 		}
 	} else {
-		const nextIndex = getNextValidIndex(props.items, highlightedIndex.value, step);
+		const nextIndex = getNextValidIndex(navigableItems.value, highlightedIndex.value, step);
 		if (direction === 'down' && nextIndex === highlightedIndex.value && footerActions.value[0]) {
 			highlightedIndex.value = -1;
 			activeFooterAction.value = footerActions.value[0];
@@ -144,7 +163,7 @@ const navigate = async (direction: 'up' | 'down') => {
 const openHighlightedSubMenu = (): boolean => {
 	if (highlightedIndex.value < 0) return false;
 
-	const item = props.items[highlightedIndex.value];
+	const item = navigableItems.value[highlightedIndex.value];
 	if (item && !item.disabled && hasSubMenu(item)) {
 		handleSubMenuOpenChange(highlightedIndex.value, true);
 		return true;
@@ -197,7 +216,7 @@ const resetNavigation = () => {
 };
 
 const highlightFirstItem = () => {
-	highlightedIndex.value = getNextValidIndex(props.items, -1, 1);
+	highlightedIndex.value = getNextValidIndex(navigableItems.value, -1, 1);
 	activeFooterAction.value = highlightedIndex.value < 0 ? footerActions.value[0] : undefined;
 };
 
@@ -207,7 +226,7 @@ const highlightFirstItemWhenAvailable = () => {
 };
 
 const handleSubMenuOpenChange = (index: number, open: boolean) => {
-	const item = props.items[index];
+	const item = navigableItems.value[index];
 	if (item) {
 		emit('submenu:toggle', item.id, open);
 	}
@@ -233,7 +252,7 @@ const selectHighlightedItem = (): boolean => {
 
 	if (highlightedIndex.value < 0) return false;
 
-	const item = props.items[highlightedIndex.value];
+	const item = navigableItems.value[highlightedIndex.value];
 	if (!isNavigableItem(item)) return false;
 
 	if (hasSubMenu(item) && !item.selectable) {
@@ -253,7 +272,7 @@ const closeOpenSubMenu = () => {
 };
 
 const handleItemHover = (index: number) => {
-	const item = props.items[index];
+	const item = navigableItems.value[index];
 	if (!isNavigableItem(item)) return;
 
 	firstItemHighlightPending = false;
@@ -295,7 +314,7 @@ watchPostEffect(() => {
 		return;
 	}
 
-	const item = props.items[index];
+	const item = navigableItems.value[index];
 	const id = getItemDomId(index);
 	if (!item || !hasSubMenu(item)) {
 		activeDescendantId.value = item ? id : undefined;
@@ -361,7 +380,7 @@ const handleExternalKeydown = (event: KeyboardEvent): boolean => {
 
 	switch (event.key) {
 		case 'ArrowDown':
-			if (!footerActions.value.length && !props.items.some(isNavigableItem)) return false;
+			if (!footerActions.value.length && !navigableItems.value.some(isNavigableItem)) return false;
 			event.preventDefault();
 			void navigate('down');
 			return true;
@@ -443,13 +462,10 @@ watch(activeDescendantId, () => {
 	}
 });
 
-watch(
-	() => props.items,
-	(newItems, oldItems) => {
-		updateHighlightedItem(newItems, oldItems);
-		if (firstItemHighlightPending && highlightedIndex.value < 0) highlightFirstItemWhenAvailable();
-	},
-);
+watch(navigableItems, (newItems, oldItems) => {
+	updateHighlightedItem(newItems, oldItems);
+	if (firstItemHighlightPending && highlightedIndex.value < 0) highlightFirstItemWhenAvailable();
+});
 
 onBeforeUnmount(unregisterNavigation);
 
@@ -481,6 +497,7 @@ defineExpose({ resetNavigation, highlightFirstItem });
 
 		<div ref="itemsContainerRef" :class="$style.items" v-bind="scrollMaskAttrs">
 			<slot
+				:show-loading="showLoading"
 				:highlighted-index="highlightedIndex"
 				:open-sub-menu-index="openSubMenuIndex"
 				:on-sub-menu-open-change="handleSubMenuOpenChange"
@@ -508,15 +525,26 @@ defineExpose({ resetNavigation, highlightFirstItem });
 	flex-direction: column;
 	min-height: 0;
 	max-height: inherit;
+
+	// The first row is empty when the search input is external.
+	&:has(> .footer) {
+		display: grid;
+		grid-template-rows: auto minmax(var(--height--2xl), 1fr) auto;
+	}
 }
 
 /** Match the items inset, and divide the footer from the list across the full width **/
 .footer {
+	grid-row: 3;
 	padding: var(--spacing--4xs);
+	overflow-y: auto;
+	overscroll-behavior: contain;
 	border-top: var(--border);
+	@include scrollbar-mixins.hoverable-scroll-bar;
 }
 
 .items {
+	grid-row: 2;
 	min-height: 0;
 	overflow-y: auto;
 	scrollbar-width: none;

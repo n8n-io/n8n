@@ -171,6 +171,8 @@ jobs:
       # rebuild via build-n8n-docker (manual/scheduled runs usually rebuild).
       - name: Load n8n Docker image
         uses: ./.github/actions/load-n8n-docker
+        with:
+          include-runners: 'false'
 
       - name: Start n8n lanes
         id: lanes

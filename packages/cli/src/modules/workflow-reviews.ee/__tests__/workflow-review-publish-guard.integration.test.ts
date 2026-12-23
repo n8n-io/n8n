@@ -820,6 +820,10 @@ describe('changing the project review settings', () => {
 	);
 
 	test('records one audit event when Require approval changes for a project', async () => {
+		await ownerAgent
+			.patch(`/workflow-review-settings/projects/${teamProject.id}`)
+			.send({ requiredByInstance: true })
+			.expect(200);
 		const eventService = Container.get(EventService);
 		const events: unknown[] = [];
 		const listener = (event: unknown) => events.push(event);
@@ -844,14 +848,22 @@ describe('changing the project review settings', () => {
 
 		expect(events).toEqual([
 			{
-				user: expect.objectContaining({ id: owner.id }),
+				user: expect.objectContaining({
+					id: owner.id,
+					role: expect.objectContaining({ slug: 'global:owner' }),
+				}),
 				projectId: teamProject.id,
 				requiredByProject: true,
+				requiredByInstance: true,
 			},
 			{
-				user: expect.objectContaining({ id: owner.id }),
+				user: expect.objectContaining({
+					id: owner.id,
+					role: expect.objectContaining({ slug: 'global:owner' }),
+				}),
 				projectId: teamProject.id,
 				requiredByProject: false,
+				requiredByInstance: true,
 			},
 		]);
 	});

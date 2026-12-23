@@ -23,7 +23,6 @@ import PromotionProjectEnvironmentsView from './PromotionProjectEnvironmentsView
 const api = vi.hoisted(() => ({
 	fetchPromotionEnvironments: vi.fn<typeof PromotionsApi.fetchPromotionEnvironments>(),
 	deletePromotionEnvironment: vi.fn<typeof PromotionsApi.deletePromotionEnvironment>(),
-	deleteProviderIfUnused: vi.fn<typeof PromotionsApi.deleteProviderIfUnused>(),
 	linkProjectToPromotionEnvironment:
 		vi.fn<typeof PromotionsApi.linkProjectToPromotionEnvironment>(),
 	unlinkProjectFromPromotionEnvironment:
@@ -561,7 +560,6 @@ describe('PromotionProjectEnvironmentsView', () => {
 
 		await waitFor(() => expect(screen.queryByText('Spare')).not.toBeInTheDocument());
 		expect(screen.queryByTestId('promotion-environment-remove-dialog')).not.toBeInTheDocument();
-		expect(api.deleteProviderIfUnused).toHaveBeenCalledWith(expect.anything(), 'provider-git');
 		expect(showMessage).toHaveBeenCalledWith({
 			title: 'Environment Spare removed',
 			message: 'Linked any instances? Update their environments too.',

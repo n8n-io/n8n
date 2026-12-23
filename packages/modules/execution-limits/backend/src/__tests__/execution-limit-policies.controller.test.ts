@@ -4,6 +4,15 @@ import { Container } from '@n8n/di';
 
 import { ExecutionLimitPoliciesController } from '../execution-limit-policies.controller';
 
+const scopeByHandler: Record<string, string> = {
+	listPolicies: 'executionLimit:read',
+	getPolicy: 'executionLimit:read',
+	createPolicy: 'executionLimit:update',
+	updatePolicy: 'executionLimit:update',
+	deletePolicy: 'executionLimit:update',
+	duplicatePolicy: 'executionLimit:update',
+};
+
 describe('ExecutionLimitPoliciesController route metadata', () => {
 	const metadata = Container.get(ControllerRegistryMetadata).getControllerMetadata(
 		ExecutionLimitPoliciesController as never,
@@ -13,9 +22,11 @@ describe('ExecutionLimitPoliciesController route metadata', () => {
 		route,
 	}));
 
-	it('mounts at /execution-limits/policies with listPolicies', () => {
+	it('mounts at /execution-limits/policies with the policy routes', () => {
 		expect(metadata.basePath).toBe('/execution-limits/policies');
-		expect(routeCases.map(({ handlerName }) => handlerName).sort()).toEqual(['listPolicies']);
+		expect(routeCases.map(({ handlerName }) => handlerName).sort()).toEqual(
+			Object.keys(scopeByHandler).sort(),
+		);
 	});
 
 	it.each(routeCases)(
@@ -26,10 +37,10 @@ describe('ExecutionLimitPoliciesController route metadata', () => {
 	);
 
 	it.each(routeCases)(
-		'$handlerName is gated by the global-only executionLimit:read RBAC scope',
-		({ route }) => {
+		'$handlerName is gated by its global-only RBAC scope',
+		({ handlerName, route }) => {
 			expect(route.accessScope).toEqual({
-				scope: 'executionLimit:read',
+				scope: scopeByHandler[handlerName],
 				globalOnly: true,
 			});
 		},

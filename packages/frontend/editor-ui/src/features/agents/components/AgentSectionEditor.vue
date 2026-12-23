@@ -150,7 +150,7 @@ watch([() => props.sectionPath, () => props.pickKeys], () => {
 <template>
 	<div :class="$style.wrapper" data-testid="agent-section-editor">
 		<div :class="$style.buttonWrapper">
-			<N8nTooltip content="Copy to clipboard">
+			<N8nTooltip :content="i18n.baseText('agents.builder.editor.copy')">
 				<slot>
 					<N8nIconButton
 						:icon="copied ? 'check' : 'copy'"
