@@ -334,7 +334,6 @@ describe('WorkflowIndexService Integration', () => {
 			expect(getDependencyKeys(publishedDeps, 'webhookPath')).toContain('my-webhook');
 		});
 
-		// IAM-2171
 		it('should stop listing a workflow under its old credential after publishing the draft', async () => {
 			const nodeWithCredential = (id: string): INode => ({
 				...httpRequestNode,
@@ -529,6 +528,7 @@ describe('WorkflowIndexService Integration', () => {
 				expect(deps.some((d) => d.dependencyKey === oldCredentialId)).toBe(true);
 			});
 
+			const published = { ...workflow };
 			await workflowRepository.update(workflow.id, { active: false, activeVersionId: null });
 			workflow.active = false;
 			workflow.activeVersionId = null;
@@ -552,6 +552,14 @@ describe('WorkflowIndexService Integration', () => {
 			await retryUntil(async () => {
 				expect(await credentialKeys(workflow.id)).toEqual([newCredentialId]);
 			});
+
+			// A delayed publish event must not restore the old credential after unpublish.
+			await workflowIndexService.updateIndexForPublished(
+				published,
+				publishedVersionId,
+				published.nodes,
+			);
+			expect(await credentialKeys(workflow.id)).toEqual([newCredentialId]);
 		});
 	});
 

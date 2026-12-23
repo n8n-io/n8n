@@ -361,8 +361,8 @@ export class WorkflowDependencyRepository {
 		});
 
 		// Publishing can change the active version without increasing the draft counter.
-		if (dependencies.publishedVersionId && workflow?.activeVersionId) {
-			if (dependencies.publishedVersionId !== workflow.activeVersionId) return false;
+		if (dependencies.publishedVersionId) {
+			if (dependencies.publishedVersionId !== workflow?.activeVersionId) return false;
 
 			await tx.delete(WorkflowDependency, {
 				workflowId,

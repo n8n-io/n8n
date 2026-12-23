@@ -1,6 +1,8 @@
 import {
 	testDb,
 	createActiveWorkflow,
+	createWorkflowHistory,
+	setActiveVersion,
 	createWorkflow,
 	createTeamProject,
 	linkUserToProject,
@@ -389,10 +391,10 @@ describe('WorkflowDependencyRepository', () => {
 
 	describe('findWorkflowCalls()', () => {
 		it('should return the workflow calls of the given callers only', async () => {
-			const caller = await createWorkflow({ versionId: 'v1', nodes: [] });
-			const other = await createWorkflow({ versionId: 'v1', nodes: [] });
-			const add = async (workflowId: string, dependencyKey: string) => {
-				const dependencies = new WorkflowDependencies(workflowId, 1, 'current-version');
+			const caller = await createActiveWorkflow({ nodes: [] });
+			const other = await createActiveWorkflow({ nodes: [] });
+			const add = async (workflow: typeof caller, dependencyKey: string) => {
+				const dependencies = new WorkflowDependencies(workflow.id, 1, workflow.versionId);
 				dependencies.add({ dependencyType: 'workflowCall', dependencyKey, dependencyInfo: null });
 				dependencies.add({
 					dependencyType: 'credentialId',
@@ -400,13 +402,13 @@ describe('WorkflowDependencyRepository', () => {
 					dependencyInfo: null,
 				});
 				await workflowDependencyRepository.updateDependenciesForWorkflow(
-					workflowId,
+					workflow.id,
 					dependencies,
 					{},
 				);
 			};
-			await add(caller.id, 'child');
-			await add(other.id, 'other-child');
+			await add(caller, 'child');
+			await add(other, 'other-child');
 
 			expect(await workflowDependencyRepository.findWorkflowCalls([caller.id], {})).toEqual([
 				{ callerWorkflowId: caller.id, calledWorkflowId: 'child' },
@@ -466,6 +468,7 @@ describe('WorkflowDependencyRepository', () => {
 		it('should ignore published rows of a version that is not the current published version', async () => {
 			const workflow = await createActiveWorkflow({ name: 'Stale', nodes: [] }, project);
 			await addAgentCalls(workflow.id, workflow.activeVersionId, ['agent-1']);
+			// Seed a stale row directly because the indexer rejects old versions.
 			await rawRepository.update(
 				{ workflowId: workflow.id, publishedVersionId: workflow.versionId },
 				{ publishedVersionId: 'old-version' },
@@ -546,14 +549,16 @@ describe('WorkflowDependencyRepository', () => {
 	describe('isCalledBy()', () => {
 		it('should match workflow calls of the given published versions only', async () => {
 			const workflow = await createWorkflow({ versionId: 'v1', nodes: [] });
+			// Seed all three versions directly because indexing removes old publications.
 			const add = async (dependencyKey: string, publishedVersionId: string | null) => {
-				const dependencies = new WorkflowDependencies(workflow.id, 1, publishedVersionId);
-				dependencies.add({ dependencyType: 'workflowCall', dependencyKey, dependencyInfo: null });
-				await workflowDependencyRepository.updateDependenciesForWorkflow(
-					workflow.id,
-					dependencies,
-					{},
-				);
+				await rawRepository.insert({
+					workflowId: workflow.id,
+					workflowVersionId: 1,
+					publishedVersionId,
+					dependencyType: 'workflowCall',
+					dependencyKey,
+					indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
+				});
 			};
 			await add('old-child', 'old-version');
 			await add('draft-child', null);
@@ -571,7 +576,7 @@ describe('WorkflowDependencyRepository', () => {
 		});
 
 		it('should skip other dependency types', async () => {
-			const workflow = await createWorkflow({ versionId: 'v1', nodes: [] });
+			const workflow = await createActiveWorkflow({ versionId: 'current-version', nodes: [] });
 			const dependencies = new WorkflowDependencies(workflow.id, 1, 'current-version');
 			dependencies.add({
 				dependencyType: 'credentialId',
@@ -592,7 +597,7 @@ describe('WorkflowDependencyRepository', () => {
 
 	describe('removePublishedDependenciesForUnpublishedWorkflow()', () => {
 		it('should remove the published rows of an unpublished workflow and keep its draft rows', async () => {
-			const workflow = await createWorkflow({ versionId: 'v1', nodes: [] });
+			const workflow = await createActiveWorkflow({ versionId: 'v1', nodes: [] });
 			const draft = new WorkflowDependencies(workflow.id, 1);
 			draft.add({
 				dependencyType: 'credentialId',
@@ -607,6 +612,7 @@ describe('WorkflowDependencyRepository', () => {
 			});
 			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow.id, draft, {});
 			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow.id, published, {});
+			await Container.get(WorkflowRepository).updateActiveState(workflow.id, false);
 
 			const result =
 				await workflowDependencyRepository.removePublishedDependenciesForUnpublishedWorkflow(
@@ -655,7 +661,7 @@ describe('WorkflowDependencyRepository', () => {
 			it('should wait for the update instead of deadlocking', async () => {
 				const dataSource = Container.get(DataSource);
 				const table = dataSource.driver.escape(rawRepository.metadata.tableName);
-				const workflow = await createWorkflow({ versionId: 'v1', nodes: [] });
+				const workflow = await createActiveWorkflow({ versionId: 'v1', nodes: [] });
 
 				const oldPublished = new WorkflowDependencies(workflow.id, 1, 'v1');
 				oldPublished.add({
@@ -688,7 +694,8 @@ describe('WorkflowDependencyRepository', () => {
 						)
 						.toBeGreaterThanOrEqual(1);
 
-				const newPublished = new WorkflowDependencies(workflow.id, 2, 'v2');
+				// Cleanup must wait for the writer, then leave the active publication intact.
+				const newPublished = new WorkflowDependencies(workflow.id, 2, workflow.versionId);
 				newPublished.add({
 					dependencyType: 'credentialId',
 					dependencyKey: 'cred-z',
@@ -725,7 +732,7 @@ describe('WorkflowDependencyRepository', () => {
 
 					const [writerResult, cleanupResult] = await Promise.allSettled([writer, cleanup]);
 					expect(writerResult).toEqual({ status: 'fulfilled', value: true });
-					expect(cleanupResult).toEqual({ status: 'fulfilled', value: true });
+					expect(cleanupResult).toEqual({ status: 'fulfilled', value: false });
 				} finally {
 					await barrier.query('SELECT pg_advisory_unlock_all()');
 					await Promise.allSettled([writer, cleanup]);
@@ -737,7 +744,7 @@ describe('WorkflowDependencyRepository', () => {
 				const remaining = await rawRepository.find({
 					where: { workflowId: workflow.id },
 				});
-				expect(remaining).toHaveLength(0);
+				expect(remaining).toMatchObject([{ dependencyKey: 'cred-z', publishedVersionId: 'v1' }]);
 			}, 20_000);
 		});
 	});
@@ -807,7 +814,7 @@ describe('WorkflowDependencyRepository', () => {
 	describe('transaction participation', () => {
 		it('should share an active TransactionRunner transaction across writes and reads', async () => {
 			const transactionRunner = Container.get(TransactionRunner);
-			const workflow = await createWorkflow({ versionId: 'v1', nodes: [] });
+			const workflow = await createActiveWorkflow({ versionId: 'pub-v1', nodes: [] });
 			const dependencies = new WorkflowDependencies(workflow.id, 1, 'pub-v1');
 			dependencies.add({
 				dependencyType: 'workflowCall',
@@ -986,7 +993,9 @@ describe('WorkflowDependencyRepository node usage', () => {
 			const workflow = await seedWorkflow(project, [ANTHROPIC]);
 			// A published snapshot of the same workflow, which must not double-count or override
 			// what the draft says the workflow currently contains.
-			const published = new WorkflowDependencies(workflow.id, 2, 'published-version-id');
+			await createWorkflowHistory(workflow);
+			await setActiveVersion(workflow.id, workflow.versionId);
+			const published = new WorkflowDependencies(workflow.id, 2, workflow.versionId);
 			published.add({ dependencyType: 'nodeType', dependencyKey: OPENAI, dependencyInfo: null });
 			await repository.updateDependenciesForWorkflow(workflow.id, published, {});
 
