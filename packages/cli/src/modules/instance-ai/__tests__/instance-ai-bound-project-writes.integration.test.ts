@@ -33,7 +33,7 @@ import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
 describe('Instance AI writes outside the bound project (integration)', () => {
 	mockInstance(ActiveWorkflowManager);
 	mockInstance(TelemetryProxy);
-	mockInstance(Push, new Push(mock(), mock(), mock(), mock(), mock()));
+	mockInstance(Push, new Push(mock(), mock(), mock(), mock(), mock(), mock()));
 	const workflowRunner = mockInstance(WorkflowRunner);
 
 	let member: User;

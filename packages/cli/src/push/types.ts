@@ -22,6 +22,13 @@ export type PushResponse = Response & {
 	flush: () => void;
 };
 
+/** The login session that a push connection belongs to. */
+export interface PushSession {
+	/** Hashed browser id from the auth cookie. Absent when the login had no browser id. */
+	browserId?: string;
+	expiresAt: Date;
+}
+
 export interface OnPushMessage {
 	pushRef: string;
 	userId: User['id'];

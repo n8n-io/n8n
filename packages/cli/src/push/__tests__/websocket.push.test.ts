@@ -65,6 +65,57 @@ describe('WebSocketPush', () => {
 		expect(mockWebSocket1.listenerCount('message')).toBe(1);
 	});
 
+	describe('when the session of a connection expires', () => {
+		const inOneHour = () => new Date(Date.now() + 60 * 60 * 1000);
+
+		it('closes the connection and stops using it', async () => {
+			const push = new WebSocketPush(mock<Logger>(), mock<ErrorReporter>());
+			const socket = createMockWebSocket();
+			const onMessage = vi.fn();
+			push.on('message', onMessage);
+			push.add(pushRef1, userId, socket, { expiresAt: inOneHour() });
+
+			await vi.advanceTimersByTimeAsync(60 * 60 * 1000 - 1);
+			expect(socket.close).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+
+			expect(socket.close).toHaveBeenCalledTimes(1);
+
+			// The client did not confirm the close yet
+			push.sendToAll(pushMessage);
+			socket.emit('message', Buffer.from(JSON.stringify({ type: 'test' })));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(socket.send).not.toHaveBeenCalled();
+			expect(onMessage).not.toHaveBeenCalled();
+		});
+
+		it('keeps a newer connection with the same push ref', () => {
+			const push = new WebSocketPush(mock<Logger>(), mock<ErrorReporter>());
+			const newSocket = createMockWebSocket();
+			push.add(pushRef1, userId, createMockWebSocket(), { expiresAt: inOneHour() });
+			push.add(pushRef1, userId, newSocket, {
+				expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
+			});
+
+			vi.advanceTimersByTime(60 * 60 * 1000);
+
+			expect(newSocket.close).not.toHaveBeenCalled();
+			expect(push.hasPushRef(pushRef1)).toBe(true);
+		});
+
+		it('keeps a connection open when the session lasts longer than the timer limit', () => {
+			const push = new WebSocketPush(mock<Logger>(), mock<ErrorReporter>());
+			const socket = createMockWebSocket();
+			push.add(pushRef1, userId, socket, {
+				expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+			});
+
+			vi.advanceTimersByTime(1000);
+
+			expect(socket.close).not.toHaveBeenCalled();
+		});
+	});
+
 	it('closes a connection', () => {
 		webSocketPush.add(pushRef1, userId, mockWebSocket1);
 

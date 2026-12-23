@@ -14,6 +14,7 @@ import type { StringValue as TimeUnitValue } from 'ms';
 import { AUTH_COOKIE_NAME, RESPONSE_ERROR_MESSAGES } from '@/constants';
 import { AuthError, ForbiddenError } from '@n8n/errors';
 import type { AuthRequestRejectionReason } from '@/events/maps/relay.event-map';
+import type { PushSession } from '@/push/types';
 import type { UserLike } from '@/types/user-like.types';
 import { getRoutePattern } from '@/utils/route-pattern';
 import { License } from '@/license';
@@ -341,13 +342,28 @@ export class AuthService {
 		// and a session for a different user overrides them on the form pages.
 	}
 
+	/** Describes the session of a request that already passed the auth middleware. */
+	getSession(req: AuthenticatedRequest): PushSession | undefined {
+		const token = this.getCookieToken(req);
+		const payload: unknown = token && this.jwtService.decodeUnverified(token);
+		if (!isIssuedJWT(payload)) return undefined;
+		return { browserId: payload.browserId, expiresAt: new Date(payload.exp * 1000) };
+	}
+
+	/** Whether the session of a request ended after the request passed the auth middleware. */
+	async hasSessionEnded(req: AuthenticatedRequest): Promise<boolean> {
+		const token = this.getCookieToken(req);
+		return token !== undefined && (await this.invalidAuthTokenRepository.existsByToken(token, {}));
+	}
+
 	async invalidateToken(req: AuthenticatedRequest) {
 		const token = req.cookies[AUTH_COOKIE_NAME];
 		if (!token) return;
 		try {
-			const { exp } = this.jwtService.decodeUnverified(token);
+			const { id, exp, browserId } = this.jwtService.decodeUnverified(token);
 			if (exp) {
 				await this.invalidAuthTokenRepository.insertToken(token, new Date(exp * 1000), {});
+				this.eventService.emit('user-session-ended', { userId: id, browserId });
 			}
 		} catch (e) {
 			this.logger.warn('failed to invalidate auth token', { error: (e as Error).message });

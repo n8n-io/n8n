@@ -33,7 +33,7 @@ import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
 describe('Instance AI execution read scope (integration)', () => {
 	mockInstance(ActiveWorkflowManager);
 	mockInstance(TelemetryProxy);
-	mockInstance(Push, new Push(mock(), mock(), mock(), mock(), mock()));
+	mockInstance(Push, new Push(mock(), mock(), mock(), mock(), mock(), mock()));
 
 	const MARKER = 'RUNTIME-MARKER-42';
 

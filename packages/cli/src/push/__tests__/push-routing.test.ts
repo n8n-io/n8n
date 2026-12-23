@@ -1,6 +1,6 @@
 import type { PushMessage } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import type { Publisher } from '@n8n/backend-services';
+import { EventService, type Publisher } from '@n8n/backend-services';
 import { Container } from '@n8n/di';
 import { EventEmitter } from 'events';
 import type { InstanceSettings } from 'n8n-core';
@@ -39,6 +39,7 @@ describe('Push routing', () => {
 
 	const logger = mock<Logger>();
 	const publisher = mock<Publisher>();
+	const eventService = new EventService();
 	let backend: WebSocketPush;
 
 	const createPush = (flags: { isWorker: boolean; isMultiMain: boolean }) =>
@@ -48,10 +49,12 @@ describe('Push routing', () => {
 			logger,
 			mock(),
 			publisher,
+			eventService,
 		);
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		eventService.removeAllListeners();
 		logger.scoped.mockReturnValue(logger);
 		backend = new WebSocketPush(mock(), mock());
 		Container.set(WebSocketPush, backend);
@@ -68,6 +71,49 @@ describe('Push routing', () => {
 				payload: expect.objectContaining({ pushRef: PUSH_REF }),
 			}),
 		);
+	});
+
+	it('tells the other mains when a session ends', () => {
+		publisher.publishCommand.mockResolvedValueOnce();
+		createPush({ isWorker: false, isMultiMain: true });
+
+		eventService.emit('user-session-ended', { userId: USER_A, browserId: 'browser-1' });
+
+		expect(publisher.publishCommand).toHaveBeenCalledWith({
+			command: 'close-push-connections',
+			payload: { userId: USER_A, browserId: 'browser-1' },
+		});
+	});
+
+	it('logs a warning when it cannot tell the other mains that a session ended', async () => {
+		createPush({ isWorker: false, isMultiMain: true });
+		publisher.publishCommand.mockRejectedValueOnce(new Error('Connection is closed.'));
+
+		eventService.emit('user-session-ended', { userId: USER_A, browserId: 'browser-1' });
+
+		await vi.waitFor(() =>
+			expect(logger.warn).toHaveBeenCalledWith(expect.any(String), {
+				error: 'Connection is closed.',
+			}),
+		);
+	});
+
+	it('closes only the connections of the ended session when another main reports it', () => {
+		const expiresAt = new Date(Date.now() + 60_000);
+		const socket = createMockWebSocket();
+		const otherBrowserSocket = createMockWebSocket();
+		const otherUserSocket = createMockWebSocket();
+		backend.add('ref-1', USER_A, socket, { browserId: 'browser-1', expiresAt });
+		backend.add('ref-2', USER_A, otherBrowserSocket, { browserId: 'browser-2', expiresAt });
+		backend.add('ref-3', USER_B, otherUserSocket, { browserId: 'browser-1', expiresAt });
+		const push = createPush({ isWorker: false, isMultiMain: true });
+
+		push.handleClosePushConnections({ userId: USER_A, browserId: 'browser-1' });
+
+		expect(socket.close).toHaveBeenCalledTimes(1);
+		expect(otherBrowserSocket.close).not.toHaveBeenCalled();
+		expect(otherUserSocket.close).not.toHaveBeenCalled();
+		expect(publisher.publishCommand).not.toHaveBeenCalled();
 	});
 
 	it('relays every message on a worker', () => {

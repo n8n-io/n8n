@@ -5,6 +5,7 @@ import { UnexpectedError } from '@n8n/errors';
 import type WebSocket from 'ws';
 
 import { AbstractPush } from './abstract.push';
+import type { PushSession } from './types';
 
 function heartbeat(this: WebSocket) {
 	this.isAlive = true;
@@ -12,11 +13,11 @@ function heartbeat(this: WebSocket) {
 
 @Service()
 export class WebSocketPush extends AbstractPush<WebSocket> {
-	add(pushRef: string, userId: User['id'], connection: WebSocket) {
+	add(pushRef: string, userId: User['id'], connection: WebSocket, session?: PushSession) {
 		connection.isAlive = true;
 		connection.on('pong', heartbeat);
 
-		super.add(pushRef, userId, connection);
+		super.add(pushRef, userId, connection, session);
 
 		const onMessage = async (data: WebSocket.RawData) => {
 			try {
@@ -34,6 +35,9 @@ export class WebSocketPush extends AbstractPush<WebSocket> {
 				if (await this.isClientHeartbeat(msg)) {
 					return;
 				}
+
+				// Messages can still arrive while a removed connection closes.
+				if (this.getConnection(pushRef, userId) !== connection) return;
 
 				this.onMessageReceived(pushRef, userId, msg);
 			} catch (error) {

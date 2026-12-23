@@ -1,9 +1,10 @@
 import type { PushMessage } from '@n8n/api-types';
 import { inProduction, Logger, TypedEmitter } from '@n8n/backend-common';
 import type { PushSender } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import type { AuthenticatedRequest, User } from '@n8n/db';
 import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { toMb } from '@n8n/utils/number/bytes';
 import type { Application } from 'express';
 import { ServerResponse } from 'http';
@@ -14,7 +15,7 @@ import { Server as WSServer } from 'ws';
 
 import { AuthService } from '@/auth/auth.service';
 import { BadRequestError, InternalServerError } from '@n8n/errors';
-import { MAX_PUBSUB_PAYLOAD_BYTES, Publisher } from '@n8n/backend-services';
+import { EventService, MAX_PUBSUB_PAYLOAD_BYTES, Publisher } from '@n8n/backend-services';
 import { routedPath } from '@/utils/request-path';
 
 import { validateSseOrigin, validateWebSocketOrigin } from './origin-validator';
@@ -55,11 +56,14 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 		private readonly logger: Logger,
 		private readonly authService: AuthService,
 		private readonly publisher: Publisher,
+		eventService: EventService,
 	) {
 		super();
 		this.logger = this.logger.scoped('push');
 
 		if (this.useWebSockets) this.backend.on('message', (msg) => this.emit('message', msg));
+
+		eventService.on('user-session-ended', (session) => this.onSessionEnded(session));
 	}
 
 	getBackend() {
@@ -155,10 +159,22 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 			throw new BadRequestError(connectionError);
 		}
 
+		const session = this.authService.getSession(req);
+
 		if (req.ws) {
-			(this.backend as WebSocketPush).add(pushRef, user.id, req.ws);
+			const backend = this.backend as WebSocketPush;
+			const connection = req.ws;
+			backend.add(pushRef, user.id, connection, session);
+			void this.closeIfSessionEnded(req, () =>
+				backend.closeConnection(pushRef, user.id, connection),
+			);
 		} else if (!this.useWebSockets) {
-			(this.backend as SSEPush).add(pushRef, user.id, { req, res });
+			const backend = this.backend as SSEPush;
+			const connection = { req, res };
+			backend.add(pushRef, user.id, connection, session);
+			void this.closeIfSessionEnded(req, () =>
+				backend.closeConnection(pushRef, user.id, connection),
+			);
 		} else {
 			res.status(401).send('Unauthorized');
 			return;
@@ -209,6 +225,46 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 	@OnShutdown()
 	onShutdown() {
 		this.backend.closeAllConnections();
+	}
+
+	/**
+	 * A session can end after the auth middleware and before the connection is
+	 * registered. `onSessionEnded` does not find the connection then, so check
+	 * again after the registration.
+	 */
+	private async closeIfSessionEnded(req: AuthenticatedRequest, close: () => void) {
+		try {
+			if (await this.authService.hasSessionEnded(req)) close();
+		} catch (error) {
+			this.logger.warn('Could not check the session of a push connection', {
+				error: ensureError(error).message,
+			});
+			// The client connects again, which repeats the check.
+			close();
+		}
+	}
+
+	private onSessionEnded({ userId, browserId }: { userId: User['id']; browserId?: string }) {
+		this.backend.closeSession(userId, browserId);
+
+		// Each main holds its own connections.
+		if (this.instanceSettings.isMultiMain) {
+			void this.publisher
+				.publishCommand({
+					command: 'close-push-connections',
+					payload: { userId, browserId },
+				})
+				.catch((error) => {
+					this.logger.warn('Could not tell the other mains to close push connections', {
+						error: ensureError(error).message,
+					});
+				});
+		}
+	}
+
+	@OnPubSubEvent('close-push-connections', { instanceType: 'main' })
+	handleClosePushConnections({ userId, browserId }: { userId: User['id']; browserId?: string }) {
+		this.backend.closeSession(userId, browserId);
 	}
 
 	/**

@@ -43,7 +43,7 @@ import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
 describe('Instance AI execution redaction (integration)', () => {
 	mockInstance(ActiveWorkflowManager);
 	mockInstance(TelemetryProxy);
-	mockInstance(Push, new Push(mock(), mock(), mock(), mock(), mock()));
+	mockInstance(Push, new Push(mock(), mock(), mock(), mock(), mock(), mock()));
 	const redactionFloor = mockInstance(InstanceRedactionEnforcementService);
 
 	const SECRET_OUTPUT = { email: 'alice@example.com', token: 'tok_secret' };
