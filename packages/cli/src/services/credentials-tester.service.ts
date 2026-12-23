@@ -245,6 +245,10 @@ export class CredentialsTester {
 		if (credentialsDecrypted.data) {
 			// Keep all credentials data keys which have a secret value
 			credentialsDataSecretKeys = getExternalSecretExpressionPaths(credentialsDecrypted.data);
+			await this.credentialsHelper.limitExternalSecretProvidersToCredentialProject(
+				baseAdditionalData,
+				credentialsDecrypted.id,
+			);
 			credentialsDecrypted.data = await this.credentialsHelper.applyDefaultsAndOverwrites(
 				baseAdditionalData,
 				credentialsDecrypted.data,
