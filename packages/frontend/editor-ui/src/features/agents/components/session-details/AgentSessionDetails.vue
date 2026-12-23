@@ -82,6 +82,11 @@ const price = computed(() => {
 const totalTokens = computed(() =>
 	compactTokenFormatter.format(props.metadata.totalTokens).toUpperCase(),
 );
+
+/** Only the saved turns, so the heading matches the breakdown under it. **/
+const usageTotalTokens = computed(() =>
+	compactTokenFormatter.format(props.metadata.usage?.totalTokens ?? 0).toUpperCase(),
+);
 </script>
 
 <template>
@@ -119,7 +124,7 @@ const totalTokens = computed(() =>
 			>
 				<template #action>
 					<N8nText step="sm" data-testid="agent-session-details-usage-total">
-						{{ totalTokens }}
+						{{ usageTotalTokens }}
 					</N8nText>
 				</template>
 				<AgentSessionUsageBreakdown
