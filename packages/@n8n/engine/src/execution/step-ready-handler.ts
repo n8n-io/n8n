@@ -216,7 +216,6 @@ export class StepReadyHandler {
 			}
 		} catch (error) {
 			const stepError = toStepError(error);
-			if (error instanceof InvalidWaitDeclarationError) stepError.origin = 'engine';
 			const continued = continueOutputsOf(error);
 			if (continued === undefined) return { kind: 'error', error: stepError };
 			if (continued.returned) stepError.returnedOutputs = true;
@@ -243,16 +242,10 @@ export class StepReadyHandler {
 			const declared = run.kind === 'wait' ? 'a wait' : 'a sub-execution';
 			run = {
 				kind: 'error',
-				error: {
-					...toStepError(
-						new StepInvariantError(
-							execution,
-							step,
-							`declares ${declared} after it declared actions`,
-						),
-					),
-					origin: 'engine',
-				},
+				error: toStepError(
+					new StepInvariantError(execution, step, `declares ${declared} after it declared actions`),
+					'engine',
+				),
 			};
 		}
 
@@ -277,7 +270,7 @@ export class StepReadyHandler {
 			const started = await this.handleDetachedSubExecution(step, execution, subExecution);
 			run =
 				started.kind === 'error'
-					? { kind: 'error', error: { ...toStepError(started.error), origin: 'engine' } }
+					? { kind: 'error', error: toStepError(started.error, 'engine') }
 					: { kind: 'outputs', outputs: subExecution.outputs, outputSources: null };
 		}
 
@@ -370,7 +363,7 @@ export class StepReadyHandler {
 		const started = await this.startSubExecution(step, execution, subExecution);
 		if (started.kind === 'started') return;
 
-		const error: StepError = { ...toStepError(started.error), origin: 'engine' };
+		const error = toStepError(started.error, 'engine');
 		const failed = await this.stepStore.failWaitingStep(step.id, error);
 		if (!failed) return;
 		await announceStepFailed(this.orchestrationQueue, execution, step);
@@ -797,17 +790,20 @@ function missingOutcomeReason(spawned: SpawnedStepOutcome | undefined): string {
 	return `is ${spawned.status}, not settled`;
 }
 
-function toStepError(error: unknown): StepError {
-	if (error instanceof Error) {
-		const details = stepErrorDetails(error);
-		return {
-			name: error.name,
-			message: error.message,
-			stack: error.stack,
-			...(details === undefined ? {} : { details }),
-		};
+/** `origin` defaults to the origin that the error class declares. */
+function toStepError(error: unknown, origin?: StepError['origin']): StepError {
+	if (!(error instanceof Error)) {
+		return { name: 'Error', message: String(error), ...(origin ? { origin } : {}) };
 	}
-	return { name: 'Error', message: String(error) };
+	origin ??= error instanceof InvalidWaitDeclarationError ? error.origin : undefined;
+	const details = stepErrorDetails(error);
+	return {
+		name: error.name,
+		message: error.message,
+		stack: error.stack,
+		...(details === undefined ? {} : { details }),
+		...(origin ? { origin } : {}),
+	};
 }
 
 /**
@@ -834,7 +830,9 @@ function recordedOutputs(step: StepRecord, cause: ReplayCause): StepSlots {
  * A wait declaration the engine cannot act on. The engine finds it, so the step
  * does not run again: another run declares the same wait.
  */
-class InvalidWaitDeclarationError extends UnexpectedError {}
+class InvalidWaitDeclarationError extends UnexpectedError {
+	readonly origin = 'engine';
+}
 
 /**
  * Rejects a declaration that would strand the execution. Throwing records the
