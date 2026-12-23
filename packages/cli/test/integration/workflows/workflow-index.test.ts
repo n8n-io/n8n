@@ -334,6 +334,45 @@ describe('WorkflowIndexService Integration', () => {
 			expect(getDependencyKeys(publishedDeps, 'webhookPath')).toContain('my-webhook');
 		});
 
+		// IAM-2171
+		it('should stop listing a workflow under its old credential after publishing the draft', async () => {
+			const nodeWithCredential = (id: string): INode => ({
+				...httpRequestNode,
+				parameters: { authentication: 'headerAuth' },
+				credentials: { httpHeaderAuth: { id, name: id } },
+			});
+			const credentialUsage = async (credentialId: string) =>
+				await workflowDependencyRepository.findDependenciesForResources(
+					[credentialId],
+					['credentialId'],
+					false,
+					{},
+				);
+
+			const workflow = await createWorkflow({ nodes: [nodeWithCredential('old-credential')] });
+			await createWorkflowHistory(workflow);
+			await setActiveVersion(workflow.id, workflow.versionId);
+
+			// Rebuild the index while the published version still uses the old credential.
+			await workflowRepository.update(workflow.id, {
+				versionId: uuid(),
+				nodes: [nodeWithCredential('new-credential')],
+			});
+			const draft = await workflowRepository.findOneByOrFail({ id: workflow.id });
+			await createWorkflowHistory(draft);
+			await workflowIndexService.buildIndex();
+			expect(await credentialUsage('old-credential')).toMatchObject([{ workflowId: workflow.id }]);
+
+			await setActiveVersion(workflow.id, draft.versionId);
+			const published = await workflowRepository.findOneByOrFail({ id: workflow.id });
+			await workflowIndexService.updateIndexForPublished(published, draft.versionId, draft.nodes);
+
+			expect(await credentialUsage('new-credential')).toContainEqual(
+				expect.objectContaining({ workflowId: workflow.id, publishedVersionId: draft.versionId }),
+			);
+			expect(await credentialUsage('old-credential')).toEqual([]);
+		});
+
 		it('should remove published dependencies of unpublished workflows', async () => {
 			const publishedWorkflow = await createWorkflow({ nodes: [httpRequestNode] });
 			await createWorkflowHistory(publishedWorkflow);
