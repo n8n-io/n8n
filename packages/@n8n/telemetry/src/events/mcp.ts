@@ -23,19 +23,6 @@ const nudgeSurface = z
 	);
 
 export const MCP_TELEMETRY = defineTelemetryEvents({
-	WORKFLOW_CREATE_ATTEMPTED: {
-		name: 'MCP workflow create attempted',
-		description:
-			'The instance MCP server received a create_workflow_from_code call in the workflow preview experiment. This includes calls with invalid arguments. Registration does not confirm that the client displayed the preview.',
-		properties: z.object({
-			user_id: z.string(),
-			client_brand: clientBrand,
-			client_type: clientType,
-			variant: z.enum(['control', 'test']),
-			'$feature/179_mcp_workflow_preview': z.enum(['control', 'test']),
-			preview_registered: z.boolean(),
-		}),
-	},
 	OAUTH_FLOW_SUMMARY: {
 		name: 'MCP server recorded OAuth flow summary',
 		description:

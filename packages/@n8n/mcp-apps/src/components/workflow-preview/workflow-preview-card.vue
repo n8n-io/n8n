@@ -20,7 +20,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
 	open: [];
-	canvasRendered: [];
 	frameBlocked: [];
 	previewCrash: [message?: string];
 	previewError: [message: string];
@@ -33,12 +32,10 @@ const { t } = useI18n();
 const PREVIEW_READY_TIMEOUT_MS = 8000;
 const iframeRef = ref<HTMLIFrameElement>();
 let previewReadyTimeout: ReturnType<typeof setTimeout> | undefined;
-let previewRequestId: string | undefined;
 
 watch(
 	() => [props.previewUrl, props.workflow] as const,
 	() => {
-		previewRequestId = undefined;
 		emit('previewSentChange', false);
 		clearPreviewReadyTimeout();
 
@@ -57,12 +54,9 @@ function clearPreviewReadyTimeout() {
 }
 
 function sendWorkflowToPreview(frame: Window, previewOrigin: string) {
-	// A host without randomUUID can still show the preview without confirming it.
-	previewRequestId = crypto.randomUUID?.();
 	frame.postMessage(
 		JSON.stringify({
 			command: 'openWorkflow',
-			previewRequestId,
 			workflow: props.workflow,
 			canOpenNDV: false,
 			hideNodeIssues: true,
@@ -92,12 +86,7 @@ function handlePreviewMessage(event: MessageEvent) {
 		if (previewReadyTimeout === undefined) return;
 		clearPreviewReadyTimeout();
 		sendWorkflowToPreview(frame, event.origin);
-	} else if (message.command === 'workflowRendered') {
-		if (!previewRequestId || message.previewRequestId !== previewRequestId) return;
-		previewRequestId = undefined;
-		emit('canvasRendered');
 	} else if (message.command === 'error') {
-		previewRequestId = undefined;
 		emit('previewCrash', getPreviewErrorMessage(message));
 	}
 }

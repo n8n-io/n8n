@@ -88,6 +88,7 @@ import {
 	MCP_PREVIEW_RENDER_REQUESTED_EVENT,
 	MCP_INSTANCE_READ_ONLY_ERROR_MESSAGE,
 	MCP_SKILLS_EXTENSION_FLAG,
+	USER_CALLED_MCP_TOOL_EVENT,
 } from '../mcp.constants';
 import { McpService, type McpFeatureFlags } from '../mcp.service';
 import { executeWorkflow } from '../tools/execute-workflow.tool';
@@ -2043,7 +2044,6 @@ describe('McpService', () => {
 
 		describe('MCP Apps integration', () => {
 			const flags = mcpFeatureFlags();
-			const createAttempt = TELEMETRY_EVENT.MCP.WORKFLOW_CREATE_ATTEMPTED;
 			type BuildServiceOpts = {
 				appsEnabled?: boolean;
 				builderEnabled?: boolean;
@@ -2134,13 +2134,22 @@ describe('McpService', () => {
 				(registerWorkflowPreviewApp as Mock).mockClear();
 			});
 
-			const callWithoutArgs = async (server: McpServer, name = 'create_workflow_from_code') => {
+			const callCreate = async (server: McpServer) => {
 				const [client, transport] = InMemoryTransport.createLinkedPair();
 				await server.connect(transport);
 				const response = new Promise<unknown>((resolve) => {
 					client.onmessage = resolve;
 				});
-				await client.send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name } });
+				// Reach the create handler without saving a workflow: folderId requires a projectId.
+				await client.send({
+					jsonrpc: '2.0',
+					id: 1,
+					method: 'tools/call',
+					params: {
+						name: 'create_workflow_from_code',
+						arguments: { code: '', folderId: 'folder' },
+					},
+				});
 				await expect(response).resolves.toMatchObject({ result: { isError: true } });
 				await client.close();
 			};
@@ -2148,40 +2157,27 @@ describe('McpService', () => {
 			it.each([
 				{ variant: 'control', registered: false },
 				{ variant: 'test', registered: true },
-			])('tracks $variant when code is missing', async ({ variant, registered }) => {
+			])('records $variant on the create tool event', async ({ variant, registered }) => {
 				const postHogClient = mock<PostHogClient>();
 				postHogClient.getFeatureFlagForInstance.mockResolvedValue(variant);
 				const telemetry = mock<TelemetryProxy>();
 				const service = buildService({ postHogClient, telemetry });
-				const server = await service.getServer(mcpUser(), flags, {
-					name: 'Claude Code',
-					version: '1.0',
-				});
+				const server = await service.getServer(mcpUser(), flags);
 
 				expect(registerWorkflowPreviewApp).toHaveBeenCalledTimes(registered ? 1 : 0);
 				expect(registeredCreateTool(server)?._meta?.ui).toEqual(
 					registered ? { resourceUri: WORKFLOW_PREVIEW_APP_URI } : undefined,
 				);
 				expect(telemetry.track).not.toHaveBeenCalled();
-				await callWithoutArgs(server);
-				expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(createAttempt, {
-					user_id: 'user-1',
-					client_brand: 'claude',
-					client_type: 'cli',
-					variant,
-					'$feature/179_mcp_workflow_preview': variant,
-					preview_registered: registered,
-				});
-			});
-
-			it('does not count calls to other tools as create attempts', async () => {
-				const postHogClient = mock<PostHogClient>();
-				postHogClient.getFeatureFlagForInstance.mockResolvedValue('test');
-				const telemetry = mock<TelemetryProxy>();
-				const service = buildService({ postHogClient, telemetry });
-
-				await callWithoutArgs(await service.getServer(mcpUser(), flags), 'get_workflow_details');
-				expect(telemetry.track).not.toHaveBeenCalledWith(createAttempt, expect.anything());
+				await callCreate(server);
+				expect(telemetry.track).toHaveBeenCalledWith(
+					USER_CALLED_MCP_TOOL_EVENT,
+					expect.objectContaining({
+						tool_name: 'create_workflow_from_code',
+						variant,
+						'$feature/179_mcp_workflow_preview': variant,
+					}),
+				);
 			});
 
 			it.each([false, 'unexpected', new Error('Flags unavailable')])(
@@ -2195,9 +2191,12 @@ describe('McpService', () => {
 					const service = buildService({ postHogClient, telemetry });
 					const server = await service.getServer(mcpUser(), flags);
 
-					await callWithoutArgs(server);
+					await callCreate(server);
 					expect(registerWorkflowPreviewApp).toHaveBeenCalledTimes(1);
-					expect(telemetry.track).not.toHaveBeenCalledWith(createAttempt, expect.anything());
+					expect(telemetry.track).toHaveBeenCalledWith(
+						USER_CALLED_MCP_TOOL_EVENT,
+						expect.not.objectContaining({ variant: expect.anything() }),
+					);
 				},
 			);
 
@@ -2241,13 +2240,10 @@ describe('McpService', () => {
 			it('does not inject write key or telemetry URLs when diagnostics are disabled', async () => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 				const postHogClient = mock<PostHogClient>();
-				const telemetry = mock<TelemetryProxy>();
-				const service = buildService({ diagnosticsEnabled: false, postHogClient, telemetry });
+				const service = buildService({ diagnosticsEnabled: false, postHogClient });
 
-				const server = await service.getServer(user, flags);
-				await callWithoutArgs(server);
+				await service.getServer(user, flags);
 				expect(postHogClient.getFeatureFlagForInstance).not.toHaveBeenCalled();
-				expect(telemetry.track).not.toHaveBeenCalledWith(createAttempt, expect.anything());
 
 				const [, appOptions] = (registerWorkflowPreviewApp as Mock).mock.calls[0] as [
 					unknown,
@@ -2311,15 +2307,13 @@ describe('McpService', () => {
 			])('keeps create without the preview: %o', async ({ appsEnabled, grantedScopes }) => {
 				const postHogClient = mock<PostHogClient>();
 				postHogClient.getFeatureFlagForInstance.mockResolvedValue('test');
-				const telemetry = mock<TelemetryProxy>();
-				const service = buildService({ appsEnabled, postHogClient, telemetry });
+				const service = buildService({ appsEnabled, postHogClient });
 				const server = await service.getServer(mcpUser(), flags, undefined, { grantedScopes });
 
-				await callWithoutArgs(server);
 				expect(registerWorkflowPreviewApp).not.toHaveBeenCalled();
+				expect(registeredCreateTool(server)).toBeTruthy();
 				expect(registeredCreateTool(server)?._meta).toBeUndefined();
 				expect(postHogClient.getFeatureFlagForInstance).not.toHaveBeenCalled();
-				expect(telemetry.track).not.toHaveBeenCalledWith(createAttempt, expect.anything());
 			});
 
 			it.each([

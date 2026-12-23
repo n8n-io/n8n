@@ -1,7 +1,6 @@
 export const WORKFLOW_PREVIEW_APP_SLUG = 'workflow-preview';
 
 export const WORKFLOW_PREVIEW_TELEMETRY_EVENTS = {
-	CANVAS_RENDERED: 'MCP preview rendered workflow canvas',
 	PREVIEW_CRASHED: 'workflow-preview app crashed',
 	PREVIEW_RENDERED_SUCCESSFULLY: 'workflow-preview app rendered successfully',
 	PREVIEW_RENDER_FAILED: 'workflow-preview app render failed',

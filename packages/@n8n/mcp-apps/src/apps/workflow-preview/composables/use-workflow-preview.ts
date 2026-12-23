@@ -238,13 +238,6 @@ export function useWorkflowPreview({
 		return 'fallback';
 	}
 
-	function handleCanvasRendered() {
-		telemetry.track(
-			WORKFLOW_PREVIEW_TELEMETRY_EVENTS.CANVAS_RENDERED,
-			getPreviewTelemetryPayload(),
-		);
-	}
-
 	function handleFrameBlocked() {
 		setPreviewError(
 			t('workflowPreview.error.previewUnavailable'),
@@ -437,7 +430,6 @@ export function useWorkflowPreview({
 		ariaLabel,
 		isPreviewVisible,
 		nodeCountLabel,
-		handleCanvasRendered,
 		handlePreviewCrash,
 		handleFrameBlocked,
 		handlePreviewError,

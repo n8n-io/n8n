@@ -102,19 +102,15 @@ The instance flag `179_mcp_workflow_preview` assigns `control` (no app) or
 `test` (preview). An unassigned instance keeps its current preview setting.
 `N8N_MCP_APPS_ENABLED=false` takes precedence. Other apps do not use this flag.
 
-Start each instance's seven-day window at its first `MCP workflow create
-attempted` event, even if validation fails. Only calls with create and read
-access and an assigned variant count. Check the split and `preview_registered`.
-Use `User called mcp tool` for successful `create_workflow_from_code` calls
-and workflow IDs. Compare successful runs and publishing by original group
-and client brand, including instances without client events.
+Use the first `User called mcp tool` event for `create_workflow_from_code`
+with an assigned `variant` per instance. The event includes failures in the
+handler, but not requests that the SDK rejects before it calls the handler.
+Compare successful runs of the created workflows within seven days by original
+group. Include instances without client events.
 
-For delivery, join events by instance and workflow ID. Count each workflow once.
-The original `workflow-preview app rendered successfully` event only means the
-app sent the workflow. `MCP preview rendered workflow canvas` requires the
-editor to confirm the current request after it fits the nodes. The preview
-service must run an editor version that sends this confirmation. Treat missing
-confirmation without a failure event as unknown, not as a failed render.
+Use the instance and workflow IDs to check delivery separately. The event
+`workflow-preview app rendered successfully` means the editor was ready and
+the app sent the workflow. It does not confirm that the canvas drew the nodes.
 
 ## Internationalization
 

@@ -1,7 +1,6 @@
 import { nextTick, ref, type ShallowRef } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { useRoute } from 'vue-router';
-import { validate as isUuid } from 'uuid';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import type { ExecutionStatus, ExecutionSummary } from 'n8n-workflow';
 import { useToast } from '@n8n/composables/useToast';
@@ -63,7 +62,6 @@ export function usePostMessageHandler({ currentWorkflowDocumentStore }: PostMess
 	const workflowsStore = useWorkflowsStore();
 	const { resetWorkspace, openExecution, fitView } = useCanvasOperations();
 	const { importWorkflowExact } = useWorkflowImport(currentWorkflowDocumentStore);
-	let workspaceVersion = 0;
 
 	function emitPostMessageReady() {
 		if (window.parent) {
@@ -129,43 +127,6 @@ export function usePostMessageHandler({ currentWorkflowDocumentStore }: PostMess
 		if (json.tidyUp === true) {
 			canvasEventBus.emit('tidyUp', { source: 'import-workflow-data' });
 		}
-	}
-
-	function confirmPreviewOnFit(
-		{ origin, source }: MessageEvent,
-		previewRequestId: string,
-		nodes: WorkflowDataUpdate['nodes'],
-		version: number,
-	) {
-		if (
-			!isUuid(previewRequestId) ||
-			!nodes?.length ||
-			version !== workspaceVersion ||
-			route.name !== VIEWS.DEMO ||
-			window === window.parent ||
-			source !== window.parent ||
-			(origin !== 'null' && !/^https?:\/\//.test(origin))
-		) {
-			return;
-		}
-
-		// Add the callback to the pending demo fit only after the import succeeds.
-		// Demo imports reuse the workflow ID, so check the request and the rendered nodes.
-		canvasEventBus.emit('fitView:onNodesInit', {
-			onFitted: (nodeIds) => {
-				if (
-					version === workspaceVersion &&
-					nodes.length === nodeIds.size &&
-					nodes.every(({ id }) => nodeIds.has(id))
-				) {
-					// Opaque parents can only receive '*'. Echo only their request ID.
-					window.parent.postMessage(
-						JSON.stringify({ command: 'workflowRendered', previewRequestId }),
-						origin === 'null' ? '*' : origin,
-					);
-				}
-			},
-		});
 	}
 
 	async function handleOpenExecution(json: {
@@ -282,17 +243,12 @@ export function usePostMessageHandler({ currentWorkflowDocumentStore }: PostMess
 			const json = JSON.parse(messageEvent.data);
 			if (json && json.command === 'openWorkflow') {
 				try {
-					const version = ++workspaceVersion;
 					await handleOpenWorkflow(json);
-					if (json.previewRequestId) {
-						confirmPreviewOnFit(messageEvent, json.previewRequestId, json.workflow.nodes, version);
-					}
 				} catch (e) {
 					reportErrorToParent(i18n.baseText('openWorkflow.workflowImportError'));
 					toast.showError(e, i18n.baseText('openWorkflow.workflowImportError'));
 				}
 			} else if (json && json.command === 'openExecution') {
-				workspaceVersion++;
 				try {
 					await handleOpenExecution(json);
 				} catch (e) {
@@ -304,7 +260,6 @@ export function usePostMessageHandler({ currentWorkflowDocumentStore }: PostMess
 					});
 				}
 			} else if (json && json.command === 'openExecutionPreview') {
-				workspaceVersion++;
 				try {
 					await handleOpenExecutionPreview(json);
 				} catch (e) {
@@ -316,7 +271,6 @@ export function usePostMessageHandler({ currentWorkflowDocumentStore }: PostMess
 					});
 				}
 			} else if (json?.command === 'resetWorkflow') {
-				workspaceVersion++;
 				resetWorkspace();
 			} else if (json?.command === 'setActiveExecution') {
 				executionsStore.activeExecution = (await executionsStore.fetchExecution(
@@ -346,7 +300,6 @@ export function usePostMessageHandler({ currentWorkflowDocumentStore }: PostMess
 	}
 
 	function cleanup() {
-		workspaceVersion++;
 		window.removeEventListener('message', onPostMessageReceived);
 		canOpenNDV.value = true;
 	}

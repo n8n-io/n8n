@@ -89,41 +89,30 @@ describe('workflow preview app', () => {
 		);
 	});
 
-	it('confirms only the current request from the preview window and origin, once', async () => {
-		const previewRequestId = '82007555-d0cb-410c-9da9-78672df01349';
-		vi.spyOn(crypto, 'randomUUID').mockReturnValue(previewRequestId);
+	it('sends the workflow only to the ready preview and keeps it visible', async () => {
+		vi.useFakeTimers();
 		await mountPreview([WORKFLOW_PREVIEW_ORIGIN]);
 		const frame = root.querySelector('iframe')!.contentWindow!;
 		const post = vi.spyOn(frame, 'postMessage').mockImplementation(() => {});
-		function receive(data: object, source = frame, origin = WORKFLOW_PREVIEW_ORIGIN) {
-			window.dispatchEvent(
-				new MessageEvent('message', { source, origin, data: JSON.stringify(data) }),
-			);
+		function ready(source = frame, origin = WORKFLOW_PREVIEW_ORIGIN) {
+			const data = JSON.stringify({ command: 'n8nReady' });
+			window.dispatchEvent(new MessageEvent('message', { source, origin, data }));
 		}
-		receive({ command: 'n8nReady' });
-		await nextTick();
-		await nextTick();
-		expect(post).toHaveBeenCalledWith(
-			expect.stringContaining(previewRequestId),
+		ready(window);
+		ready(frame, 'https://other.example');
+		expect(post).not.toHaveBeenCalled();
+		ready();
+		violation('enforce');
+		await vi.advanceTimersByTimeAsync(8000);
+		expect(post).toHaveBeenCalledExactlyOnceWith(
+			expect.stringContaining('"command":"openWorkflow"'),
 			WORKFLOW_PREVIEW_ORIGIN,
 		);
-		const confirmation = { command: 'workflowRendered', previewRequestId };
-		receive(confirmation, window);
-		receive(confirmation, frame, 'https://other.example');
-		receive({ ...confirmation, previewRequestId: 'stale' });
-		const confirmations = () =>
-			vi.mocked(telemetry.track).mock.calls.filter(([name]) => name === events.CANVAS_RENDERED);
-		expect(confirmations()).toHaveLength(0);
-		receive(confirmation);
-		receive(confirmation);
-		expect(confirmations()).toEqual([
-			[
-				events.CANVAS_RENDERED,
-				expect.objectContaining({ workflow_id: 'wf', mcp_client_name: 'host' }),
-			],
-		]);
-		violation('enforce');
-		await nextTick();
+		expect(post.mock.calls[0][0]).not.toContain('previewRequestId');
+		expect(telemetry.track).toHaveBeenCalledWith(
+			events.PREVIEW_RENDERED_SUCCESSFULLY,
+			expect.objectContaining({ workflow_id: 'wf' }),
+		);
 		expect(root.querySelector('iframe')).not.toBeNull();
 		expect(sendSizeChanged).not.toHaveBeenCalled();
 	});

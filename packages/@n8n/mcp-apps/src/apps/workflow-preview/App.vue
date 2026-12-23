@@ -64,7 +64,6 @@ const {
 	ariaLabel,
 	isPreviewVisible,
 	nodeCountLabel,
-	handleCanvasRendered,
 	handlePreviewCrash,
 	handleFrameBlocked,
 	handlePreviewError,
@@ -94,7 +93,6 @@ const {
 			:preview-sent="previewSent"
 			:preview-theme="previewTheme"
 			@open="handleOpenWorkflow(WORKFLOW_PREVIEW_OPEN_IN_N8N_SOURCES.PREVIEW_HEADER)"
-			@canvas-rendered="handleCanvasRendered"
 			@preview-crash="handlePreviewCrash"
 			@frame-blocked="handleFrameBlocked"
 			@preview-error="handlePreviewError"

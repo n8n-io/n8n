@@ -306,9 +306,7 @@ export type CanvasNodeEventBusEvents = {
 };
 
 /** Options of a fit. Without a duration, the view jumps to the fitted view. */
-export type CanvasFitViewOptions =
-	| { duration?: number; onFitted?: (nodeIds: ReadonlySet<string>) => void }
-	| undefined;
+export type CanvasFitViewOptions = { duration?: number } | undefined;
 
 export type CanvasEventBusEvents = {
 	fitView: CanvasFitViewOptions;
