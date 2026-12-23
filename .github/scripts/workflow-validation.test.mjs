@@ -794,6 +794,20 @@ describe('test-e2e-reusable.yml', () => {
 	const cancelStep = stepNamed(workflow, 'test', 'Cancel Currents run if workflow is cancelled');
 	const revokeStep = stepNamed(workflow, 'test', 'Revoke Currents OIDC credential');
 
+	it('loads n8n during scheduled image pulls and waits for both before running tests', () => {
+		const steps = workflow.jobs.test.steps;
+		const index = (name) => steps.indexOf(stepNamed(workflow, 'test', name));
+		const start = index('Pre-pull Test Container Images');
+		const load = index('Load n8n image from cache');
+		const finish = index('Wait for scheduled image pulls');
+		assert.ok(index('Setup Environment') < start);
+		assert.ok(start < load && load < finish && finish < index('Run Tests'));
+		for (const scheduler of ['', 'scheduled']) {
+			const inputs = resolveInputs(workflow, { scheduler });
+			assert.equal(evaluateStepCondition(steps[finish].if, { inputs }), scheduler !== '');
+		}
+	});
+
 	describe('skip-shard-upload-when-recording input', () => {
 		it('is an optional boolean that defaults to false', () => {
 			const { 'skip-shard-upload-when-recording': skipUpload } =

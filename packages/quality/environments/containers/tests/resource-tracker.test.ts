@@ -27,6 +27,44 @@ describe('ResourceTracker', () => {
 		expect(lateContainer.stop).toHaveBeenCalledTimes(1);
 	});
 
+	test.each([
+		{ options: undefined, beforeRelease: ['worker', 'database'] },
+		{ options: { timeout: 30_000 }, beforeRelease: ['worker'] },
+	])(
+		'waits for all containers before removing the network (options: $options)',
+		async ({ options, beforeRelease }) => {
+			const tracker = new ResourceTracker();
+			const order: string[] = [];
+			let release!: () => void;
+			const worker = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			tracker.trackNetwork({ stop: async () => order.push('network') } as never);
+			tracker.trackContainer(
+				container(
+					'database',
+					vi.fn(async () => order.push('database')),
+				) as never,
+			);
+			tracker.trackContainer(
+				container(
+					'worker',
+					vi.fn(async () => {
+						order.push('worker');
+						await worker;
+					}),
+				) as never,
+			);
+
+			const cleanup = tracker.dispose(options);
+			const started = [...order];
+			release();
+			await expect(cleanup).resolves.toEqual({ failures: [], remaining: [] });
+			expect(started).toEqual(beforeRelease);
+			expect(order).toEqual(['worker', 'database', 'network']);
+		},
+	);
+
 	test('reports cleanup failures and keeps the original resource', async () => {
 		const stop = vi.fn().mockRejectedValue(new Error('daemon refused to stop'));
 		const tracker = new ResourceTracker();
