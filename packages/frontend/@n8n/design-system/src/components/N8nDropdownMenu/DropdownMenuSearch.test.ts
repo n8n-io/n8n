@@ -20,6 +20,16 @@ describe('N8nDropdownMenuSearch', () => {
 			});
 
 			expect(container.firstElementChild).toMatchSnapshot();
+			expect(container.querySelector('input')).toHaveAttribute(
+			'placeholder',
+			'Type to filter...',
+		);
+		});
+
+		it('should use the localized placeholder by default', () => {
+			const { container } = render(DropdownMenuSearch);
+
+			expect(container.querySelector('input')).toHaveAttribute('placeholder', 'Search...');
 		});
 
 		it('should render with value', () => {

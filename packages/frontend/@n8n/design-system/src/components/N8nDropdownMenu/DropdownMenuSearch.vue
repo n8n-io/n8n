@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref, useCssModule } from 'vue';
+import { computed, ref, useCssModule } from 'vue';
+
+import { useI18n } from '../../composables/useI18n';
 
 defineOptions({ name: 'N8nDropdownMenuSearch' });
 
-withDefaults(
+const props = withDefaults(
 	defineProps<{
 		modelValue?: string;
 		placeholder?: string;
@@ -12,9 +14,11 @@ withDefaults(
 	}>(),
 	{
 		modelValue: '',
-		placeholder: 'Search...',
 	},
 );
+
+const { t } = useI18n();
+const placeholder = computed(() => props.placeholder ?? t('dropdownMenu.searchPlaceholder'));
 
 const emit = defineEmits<{
 	'update:modelValue': [value: string];

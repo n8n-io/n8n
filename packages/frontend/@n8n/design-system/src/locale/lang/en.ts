@@ -87,6 +87,7 @@ export default {
 	'selectedItemsInfo.selectedMany': '{count} rows selected',
 	'selectedItemsInfo.clearSelection': 'Clear selection',
 	'contextMenu.noItems': 'No items',
+	'dropdownMenu.searchPlaceholder': 'Search...',
 	'codeDiff.couldNotReplace': 'Could not replace code',
 	'codeDiff.codeReplaced': 'Code replaced',
 	'codeDiff.replaceMyCode': 'Replace my code',
