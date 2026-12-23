@@ -426,6 +426,28 @@ describe('CommunityPackagesService', () => {
 		});
 	});
 
+	describe('assertPackageChangesAllowed()', () => {
+		test('should allow changes when community packages are enabled and loading is allowed', () => {
+			expect(() => communityPackagesService.assertPackageChangesAllowed()).not.toThrow();
+		});
+
+		test('should reject changes when community packages are disabled', () => {
+			config.enabled = false;
+
+			expect(() => communityPackagesService.assertPackageChangesAllowed()).toThrow(
+				'Community packages are disabled on this instance',
+			);
+		});
+
+		test('should reject changes when package loading is disabled', () => {
+			config.preventLoading = true;
+
+			expect(() => communityPackagesService.assertPackageChangesAllowed()).toThrow(
+				'Community package loading is disabled on this instance',
+			);
+		});
+	});
+
 	describe('updatePackage', () => {
 		const PACKAGE_NAME = 'n8n-nodes-test';
 		const installedPackageForUpdateTest = mock<InstalledPackages>({

@@ -14,6 +14,12 @@ import {
 	type SupplyData,
 } from 'n8n-workflow';
 
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
+
 import type { OpenAICompatibleCredential } from '../../../types/types';
 import { openAiFailedAttemptHandler } from '../../vendors/OpenAi/helpers/error-handling';
 
@@ -247,12 +253,18 @@ export class LmChatNvidia implements INodeType {
 		};
 
 		const timeout = options.timeout;
+		// Explicit, so the client does not read a base URL from the host environment
+		const baseURL = credentials.url || 'https://integrate.api.nvidia.com/v1';
 		const configuration: ClientOptions = {
-			baseURL: credentials.url,
-			fetch: aiClientFetch,
+			baseURL,
+			fetch: withoutHostEnvHeaders(
+				aiClientFetch,
+				bearerAuthHeaders(credentials.apiKey || 'unused'),
+			),
+			...getOpenAiClientIdentity(),
 			fetchOptions: {
 				dispatcher: getProxyAgent(
-					credentials.url,
+					baseURL,
 					{
 						headersTimeout: timeout,
 						bodyTimeout: timeout,
