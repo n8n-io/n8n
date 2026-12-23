@@ -201,7 +201,7 @@ export const properties: INodeProperties[] = [
 						value: "grpc"
 					},
 					{
-						name: "Http Protobuf",
+						name: "HTTP Protobuf",
 						value: "http/protobuf"
 					}
 				],
@@ -515,7 +515,7 @@ export const properties: INodeProperties[] = [
 						value: "grpc"
 					},
 					{
-						name: "Http Protobuf",
+						name: "HTTP Protobuf",
 						value: "http/protobuf"
 					}
 				],

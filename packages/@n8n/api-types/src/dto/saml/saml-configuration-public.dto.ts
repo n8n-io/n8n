@@ -171,7 +171,7 @@ const updateSignatureConfigSchema = z
 	})
 	.strict()
 	.meta({
-		description: 'Configuration for the signature in SAML requests and responses.',
+		description: 'Configuration for the signature in SAML requests and responses',
 	});
 
 const updateSamlConfigurationPublicSchema = z
@@ -189,31 +189,31 @@ const updateSamlConfigurationPublicSchema = z
 				'URL to fetch identity provider metadata from. Use an empty string to clear a stored URL.',
 		}),
 		ignoreSSL: z.boolean().meta({
-			description: 'Whether to ignore SSL certificate errors when fetching metadata from a URL.',
+			description: 'Whether to ignore SSL certificate errors when fetching metadata from a URL',
 			example: false,
 		}),
 		loginBinding: samlBindingSchema.meta({
-			description: 'SAML login request binding.',
+			description: 'SAML login request binding',
 			example: 'redirect',
 		}),
 		loginEnabled: z.boolean().meta({
-			description: 'Whether SAML login is enabled.',
+			description: 'Whether SAML login is enabled',
 			example: false,
 		}),
 		loginLabel: z.string().meta({
-			description: 'Label shown on the SAML login button.',
+			description: 'Label shown on the SAML login button',
 			example: 'SAML',
 		}),
 		authnRequestsSigned: z.boolean().meta({
-			description: 'Whether authentication requests are signed.',
+			description: 'Whether authentication requests are signed',
 			example: false,
 		}),
 		wantAssertionsSigned: z.boolean().meta({
-			description: 'Whether signed assertions are required.',
+			description: 'Whether signed assertions are required',
 			example: true,
 		}),
 		wantMessageSigned: z.boolean().meta({
-			description: 'Whether signed SAML messages are required.',
+			description: 'Whether signed SAML messages are required',
 			example: true,
 		}),
 		emailVerifiedRequired: z.boolean().meta({
@@ -230,7 +230,7 @@ const updateSamlConfigurationPublicSchema = z
 				'PEM-encoded certificate containing the public key matching the signing private key. Use an empty string when unused or to clear an existing certificate.',
 		}),
 		acsBinding: samlBindingSchema.meta({
-			description: 'Assertion Consumer Service binding.',
+			description: 'Assertion Consumer Service binding',
 			example: 'post',
 		}),
 		signatureConfig: updateSignatureConfigSchema,
@@ -239,11 +239,13 @@ const updateSamlConfigurationPublicSchema = z
 			example: 'https://n8n.example.com',
 		}),
 		entityID: z.string().optional().meta({
+			readOnly: true,
 			description:
 				'Service provider entity ID. Returned by GET for convenience; ignored on write so a GET response can be sent back as a PUT body.',
 			example: 'https://n8n.example.com/rest/sso/saml/metadata',
 		}),
 		returnUrl: z.string().optional().meta({
+			readOnly: true,
 			description:
 				'Assertion Consumer Service return URL. Returned by GET for convenience; ignored on write so a GET response can be sent back as a PUT body.',
 			example: 'https://n8n.example.com/rest/sso/saml/acs',

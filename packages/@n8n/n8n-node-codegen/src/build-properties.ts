@@ -33,7 +33,7 @@ const LIMIT_DESCRIPTION = 'Max number of results to return';
 
 const OFFSET_PAGE_SIZE = 100;
 
-const ID_WORD = /\b[iI]d(s?)\b/g;
+const ACRONYM = /\b(acs|ai|ca|dn|dsn|http|id|json|ldap|rp|tcp|tls|udp|url)(s?)\b/gi;
 
 const CAMEL_CASE_BOUNDARY = /([a-z0-9])([A-Z])/g;
 
@@ -43,10 +43,14 @@ const PATH_PARAMETER = /\{(\w+)\}/g;
 
 const QUOTED_KEY = /^(\t*)"([A-Za-z_$][\w$]*)":/gm;
 
-// The n8n node lint rules need names in title case, with ID in upper case.
+// The n8n node lint rules need names in title case, with acronyms in upper case.
 // Before: add a column to a data table id
 // After:  Add a Column to a Data Table ID
-const titleOf = (text: string) => titleCase(text).replace(ID_WORD, 'ID$1');
+const titleOf = (text: string) =>
+	titleCase(text).replace(
+		ACRONYM,
+		(_, acronym: string, plural: string) => acronym.toUpperCase() + plural,
+	);
 
 const displayNameOf = (text: string) =>
 	titleOf(text.replace(CAMEL_CASE_BOUNDARY, '$1 $2').replace(WORD_SEPARATORS, ' '));
