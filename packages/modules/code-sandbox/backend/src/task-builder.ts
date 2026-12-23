@@ -82,6 +82,7 @@ function toTaskData(request: CodeTaskRequest): unknown {
 function selectTaskData(input: CodeTaskInput, analysis: CodeAnalysis): CodeTaskInput['data'] {
 	const { data, nodeMode } = input;
 	if (analysis.fallbackReason) return data;
+
 	const names = new Set(analysis.neededNodeNames);
 	if (analysis.needs$prevNode) {
 		const previous = data.connectionInputSource?.main?.[0]?.previousNode;
@@ -91,6 +92,7 @@ function selectTaskData(input: CodeTaskInput, analysis: CodeAnalysis): CodeTaskI
 	function selectNodes<T>(entries: Record<string, T>) {
 		return Object.fromEntries(Object.entries(entries).filter(([name]) => names.has(name)));
 	}
+
 	const { workflow, runExecutionData, envProviderState } = data;
 	const { resultData } = runExecutionData;
 	// The runtime uses the input length to count iterations for unchunked per-item tasks.
