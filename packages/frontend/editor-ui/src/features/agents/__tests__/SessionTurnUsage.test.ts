@@ -49,7 +49,7 @@ describe('SessionTurnUsage', () => {
 		expect(detail).not.toContain('agentSessions.timeline.usage.cacheHitRate');
 		// Cache write: 31,920. Not cached: 126,800 - 94,830 - 31,920 = 50. Output: 808.
 		expect(detail).toContain('25%');
-		expect(detail).toContain('0%');
+		expect(detail).toContain('<1%');
 		expect(detail).toContain('1%');
 	});
 

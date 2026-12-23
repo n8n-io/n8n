@@ -305,7 +305,7 @@ const PERSON_REQUEST_TYPES: readonly HitlRequestType[] = ['approval', 'interacti
  * | `background-task`, `failed`                      | `error`       | Task title              | Fix with Assistant           |
  * | `background-task`, `suspended`                   | `approval`    | Task title              | Status: pending              |
  * | Tool, node or workflow call with an error        | `error`       | Tool name               | Fix with Assistant           |
- * | `suspension` for `approval` or `interaction`     | `approval`    | Request name            | Status: response, or pending |
+ * | `suspension` for `approval` or `interaction`     | `approval`    | Tool name               | Status: response, or pending |
  *
  * Not alerts: `wait` suspensions, `hitl-response` (it is the status of its
  * request), and all other kinds. To add an alert, add a kind to
@@ -334,10 +334,14 @@ function sessionAlertOf(
 			kind: 'approval',
 			label: item.backgroundTask.title,
 			status: i18n.baseText('agentSessions.details.pending'),
+			pending: true,
 		};
 	}
 	if (isErroredTimelineItem(item)) {
-		return { kind: 'error', label: linkedToolDisplayName(item, i18n) };
+		return {
+			kind: 'error',
+			label: linkedToolDisplayName(item, i18n) || i18n.baseText('agentSessions.details.toolFailed'),
+		};
 	}
 	/** Legacy requests without a type are interactions. */
 	if (
@@ -348,8 +352,12 @@ function sessionAlertOf(
 		const status = response ? timelineItemStatus(response) : undefined;
 		return {
 			kind: 'approval',
-			label: hitlTimelineName(item, i18n),
+			/** The pulse dot shows that it is a request, so the label is only the tool name. */
+			label:
+				linkedToolDisplayName(item, i18n) ||
+				i18n.baseText(hitlRequestLabelKey(item.hitlRequestType)),
 			status: i18n.baseText(status?.labelKey ?? 'agentSessions.details.pending'),
+			pending: !response,
 		};
 	}
 	return undefined;

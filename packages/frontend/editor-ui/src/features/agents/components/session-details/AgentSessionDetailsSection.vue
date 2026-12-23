@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nText } from '@n8n/design-system';
+import { N8nScrollArea, N8nText } from '@n8n/design-system';
 
 /** One group of the session details. The container draws a line between groups. **/
 const props = defineProps<{
@@ -23,15 +23,19 @@ defineSlots<{
 				<slot name="action" />
 			</span>
 		</div>
-		<slot />
+		<N8nScrollArea type="hover" edge-fade="y" :class="$style.body">
+			<slot />
+		</N8nScrollArea>
 	</section>
 </template>
 
 <style module lang="scss">
+/** Shrinks with the card. The body then scrolls, and the header stays. **/
 .section {
 	position: relative;
 	display: flex;
 	flex-direction: column;
+	min-height: 0;
 	padding: var(--spacing--2xs);
 
 	&:first-child {
@@ -52,7 +56,14 @@ defineSlots<{
 	}
 }
 
+.body {
+	flex: 1 1 auto;
+	min-height: 0;
+	height: auto;
+}
+
 .header {
+	flex-shrink: 0;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;

@@ -1678,12 +1678,12 @@ describe('sessionAlertsOf', () => {
 			{ kind: 'error', label: 'agentSessions.timeline.executionFailed', status: undefined },
 			{
 				kind: 'approval',
-				label: 'agentSessions.timeline.approvalRequestForTool',
+				label: 'Delete row',
 				status: 'agentSessions.timeline.approved',
 			},
 			{
 				kind: 'approval',
-				label: 'agentSessions.timeline.approvalRequestForTool',
+				label: 'Delete row',
 				status: 'agentSessions.details.pending',
 			},
 		]);

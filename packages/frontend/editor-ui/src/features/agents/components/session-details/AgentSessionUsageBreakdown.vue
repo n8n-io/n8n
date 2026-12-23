@@ -91,6 +91,14 @@ function isDimmed(key: string): boolean {
 function share(part: number): number {
 	return props.usage.totalTokens > 0 ? part / props.usage.totalTokens : 0;
 }
+
+/** Keeps the legend true to the meter: a visible part never reads 0%, and a part next to others never reads 100%. **/
+function shareLabel(part: number): string {
+	const value = share(part);
+	if (part > 0 && value < 0.005) return '<1%';
+	if (part < props.usage.totalTokens && value >= 0.995) return percentFormatter.format(0.99);
+	return percentFormatter.format(value);
+}
 </script>
 
 <template>
@@ -128,7 +136,7 @@ function share(part: number): number {
 						@mouseenter="onHover(segment)"
 						@mouseleave="hoveredKey = undefined"
 					>
-						{{ percentFormatter.format(share(segment.value)) }}
+						{{ shareLabel(segment.value) }}
 					</dd>
 				</N8nTooltip>
 			</template>

@@ -46,6 +46,8 @@ export interface SessionAlert {
 	label: string;
 	/** The state of a request to a person: its response, or pending without one. */
 	status?: string;
+	/** A request that still waits for a person. */
+	pending?: boolean;
 }
 
 /** Where the tokens of a turn or a thread went. */

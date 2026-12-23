@@ -18,6 +18,7 @@ vi.mock('@n8n/design-system', () => ({
 	N8nText: { template: '<span><slot /></span>' },
 	N8nIcon: { template: '<i :data-icon="icon"></i>', props: ['icon'] },
 	N8nTooltip: { template: '<span><slot /></span>' },
+	N8nScrollArea: { template: '<div><slot /></div>' },
 	N8nIconButton: {
 		template: '<button v-bind="$attrs" @click="$emit(\'click\')" />',
 		emits: ['click'],

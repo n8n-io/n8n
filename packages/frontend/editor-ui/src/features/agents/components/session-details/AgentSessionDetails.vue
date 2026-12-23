@@ -30,12 +30,22 @@ const props = defineProps<{
 const i18n = useI18n();
 const fixErrors = inject(SESSION_TIMELINE_FIX_ERRORS_KEY, undefined);
 
-const alertIcons: Record<SessionAlertKind, { icon: IconName; color: IconColor }> = {
+/** Approvals show the pulse dot of the timeline approval card, not an icon. **/
+const alertIcons: Record<
+	Exclude<SessionAlertKind, 'approval'>,
+	{ icon: IconName; color: IconColor }
+> = {
 	error: { icon: 'circle-alert', color: 'danger' },
 	guardrail: { icon: 'shield', color: 'warning' },
 	interrupted: { icon: 'circle-pause', color: 'text-light' },
-	approval: { icon: 'user-check', color: 'text-light' },
 };
+
+/** Shows the full label on hover, only when the row cuts it off. **/
+function titleIfTruncated(event: MouseEvent, label: string) {
+	if (!(event.currentTarget instanceof HTMLElement)) return;
+	const element = event.currentTarget;
+	element.title = element.scrollWidth > element.clientWidth ? label : '';
+}
 
 const alerts = computed(() => sessionAlertsOf(props.items, i18n));
 
@@ -75,7 +85,7 @@ const totalTokens = computed(() =>
 						<N8nIcon color="text-light" :icon="props.metadata.trigger.icon" />
 						<N8nText step="sm">{{ props.metadata.trigger.label }}</N8nText>
 					</AgentSessionDetailsListItem>
-					<AgentSessionDetailsListItem data-testid="agent-session-details-tokens">
+					<AgentSessionDetailsListItem v-if="price" data-testid="agent-session-details-tokens">
 						<N8nIcon color="text-light" icon="circle-dollar-sign" />
 						<N8nTooltip
 							:content="
@@ -96,7 +106,7 @@ const totalTokens = computed(() =>
 				</AgentSessionDetailsList>
 			</AgentSessionDetailsSection>
 			<AgentSessionDetailsSection
-				v-if="props.metadata.usage?.turns"
+				v-if="props.metadata.usage?.turns && props.metadata.usage.totalTokens > 0"
 				:header="i18n.baseText('agentSessions.details.usage')"
 			>
 				<template #action>
@@ -120,8 +130,17 @@ const totalTokens = computed(() =>
 						:key="alert.key"
 						:data-testid="`agent-session-details-alert-${alert.kind}`"
 					>
-						<N8nIcon v-bind="alertIcons[alert.kind]" />
-						<N8nText step="sm">{{ alert.label }}</N8nText>
+						<span v-if="alert.kind === 'approval'" :class="$style.dotContainer">
+							<span
+								:class="[$style.dot, alert.pending && $style.pulse]"
+								aria-hidden="true"
+								data-testid="agent-session-details-alert-dot"
+							/>
+						</span>
+						<N8nIcon v-else v-bind="alertIcons[alert.kind]" />
+						<N8nText step="sm" @mouseenter="titleIfTruncated($event, alert.label)">
+							{{ alert.label }}
+						</N8nText>
 						<template v-if="alert.status" #action>
 							<N8nText step="sm" color="text-light">{{ alert.status }}</N8nText>
 						</template>
@@ -147,22 +166,52 @@ const totalTokens = computed(() =>
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/motion';
+
 .panel {
 	width: 280px;
 	flex-shrink: 0;
 	display: flex;
 	flex-direction: column;
 	padding: var(--spacing--sm);
-	overflow-y: auto;
 	max-height: 100%;
 }
 
+/**
+ * Each section scrolls on its own when the card reaches its height limit. Grid rows of
+ * `minmax(0, auto)` share the height equally up to each content height, so short sections
+ * keep their full height and long sections scroll.
+ **/
 .group {
+	display: grid;
+	grid-auto-rows: minmax(0, auto);
+	min-height: 0;
+	max-height: 75dvh;
 	border: var(--border);
 	border-radius: var(--radius--xl);
 	background: var(--background--surface);
 	box-shadow: var(--shadow--xs);
 	overflow: hidden;
+}
+
+/** The same dot as the approval card in the timeline. **/
+.dotContainer {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--spacing--sm);
+	flex-shrink: 0;
+}
+
+.dot {
+	width: var(--height--5xs);
+	height: var(--height--5xs);
+	border-radius: 50%;
+	background-color: var(--color--purple-700);
+}
+
+.pulse {
+	@include motion.pulse;
 }
 
 .alertActionButton {
