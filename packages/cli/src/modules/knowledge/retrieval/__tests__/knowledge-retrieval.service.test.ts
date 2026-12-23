@@ -31,17 +31,17 @@ describe('KnowledgeRetrievalService', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		ownFileReader.has.mockResolvedValue(false);
+		ownFileReader.hasFiles.mockResolvedValue(false);
 		collectionSourceService.hasSearchableCollection.mockResolvedValue(false);
 		collectionSourceService.hasSearchableCollectionFile.mockResolvedValue(false);
 	});
 
 	it('answers that the scope has files from its own files, without a collection check', async () => {
-		ownFileReader.has.mockResolvedValue(true);
+		ownFileReader.hasFiles.mockResolvedValue(true);
 
 		await expect(service.hasFiles(scope)).resolves.toBe(true);
 
-		expect(ownFileReader.has).toHaveBeenCalledWith(scope);
+		expect(ownFileReader.hasFiles).toHaveBeenCalledWith(scope.agentId);
 		expect(collectionSourceService.hasSearchableCollection).not.toHaveBeenCalled();
 	});
 
@@ -58,7 +58,7 @@ describe('KnowledgeRetrievalService', () => {
 	});
 
 	it('warms the sandbox when the scope has files', async () => {
-		ownFileReader.has.mockResolvedValue(true);
+		ownFileReader.hasFiles.mockResolvedValue(true);
 
 		await service.warmSandbox(scope);
 
@@ -85,7 +85,7 @@ describe('KnowledgeRetrievalService', () => {
 	});
 
 	it('does not warm the sandbox of an agent over its storage limit, and does not destroy it', async () => {
-		ownFileReader.has.mockResolvedValue(true);
+		ownFileReader.hasFiles.mockResolvedValue(true);
 		storageUsage.isOverLimit.mockResolvedValue(true);
 
 		await service.warmSandbox(scope);
@@ -96,7 +96,7 @@ describe('KnowledgeRetrievalService', () => {
 	});
 
 	it('warms the sandbox of an agent exactly at its storage limit', async () => {
-		ownFileReader.has.mockResolvedValue(true);
+		ownFileReader.hasFiles.mockResolvedValue(true);
 		storageUsage.isOverLimit.mockResolvedValue(false);
 
 		await service.warmSandbox(scope);
@@ -114,7 +114,7 @@ describe('KnowledgeRetrievalService', () => {
 		await service.destroySandbox(scope);
 
 		expect(sandboxProviderProxy.destroy).toHaveBeenCalledExactlyOnceWith(scope);
-		expect(ownFileReader.has).not.toHaveBeenCalled();
+		expect(ownFileReader.hasFiles).not.toHaveBeenCalled();
 		expect(collectionSourceService.hasSearchableCollection).not.toHaveBeenCalled();
 	});
 
@@ -136,7 +136,7 @@ describe('KnowledgeRetrievalService', () => {
 		});
 
 		it('keeps the sandbox of a scope with files of its own, without a collection check', async () => {
-			ownFileReader.has.mockResolvedValue(true);
+			ownFileReader.hasFiles.mockResolvedValue(true);
 
 			await service.destroySandboxWithoutFiles(scope);
 

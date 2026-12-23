@@ -66,7 +66,7 @@ export class KnowledgeRetrievalService implements KnowledgeRetriever {
 	}
 
 	private async hasOwnFiles(scope: KnowledgeConsumerScope): Promise<boolean> {
-		return await this.ownFileReader.has(scope);
+		return await this.ownFileReader.hasFiles(scope.agentId);
 	}
 
 	/** Deletes the sandbox of the scope. Reads no file row, so it also runs while the module is off. Never throws. */

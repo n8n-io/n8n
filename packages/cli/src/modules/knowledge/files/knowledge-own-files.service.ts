@@ -180,7 +180,7 @@ export class KnowledgeOwnFilesService {
 
 				await this.knowledgeFileService.refreshMirrorAfterDelete(
 					scope,
-					await this.ownFileReader.has(scope),
+					await this.ownFileReader.hasFiles(scope.agentId),
 					writeFence,
 				);
 				return true;

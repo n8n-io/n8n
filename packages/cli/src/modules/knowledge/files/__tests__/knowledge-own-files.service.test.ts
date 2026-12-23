@@ -86,7 +86,7 @@ describe('KnowledgeOwnFilesService with collections on', () => {
 		} = makeService();
 		collectionRepository.findPrivateByAgentId.mockResolvedValue(privateCollection);
 		collectionFileService.deletePrivateFile.mockResolvedValue(true);
-		ownFileReader.has.mockResolvedValue(filesLeft);
+		ownFileReader.hasFiles.mockResolvedValue(filesLeft);
 
 		await expect((await service.ownFiles(scope)).delete('file-1', writeFence)).resolves.toBe(true);
 

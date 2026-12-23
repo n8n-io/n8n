@@ -1,12 +1,21 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 
-import type { KnowledgeConsumerScope } from '../knowledge-consumer-scope';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
 import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
 import { KnowledgeFileRepository } from '../repositories/knowledge-file.repository';
 import type { KnowledgeFileReference } from '../retrieval/retrieval-schemas';
 import { tryKnowledgeContentFileName } from './storage-naming';
+
+/** A row of `agent_files` or of the private collection, as `toReferences` reads it. */
+type OwnFile = Pick<
+	KnowledgeFileReference,
+	'storedAt' | 'storageKey' | 'mimeType' | 'fileSizeBytes'
+> & {
+	id: string;
+	name: string;
+	createdAt: Date;
+};
 
 /**
  * Reads the own files of an agent for retrieval. They are in the private
@@ -28,7 +37,7 @@ export class KnowledgeOwnFileReaderService {
 		this.logger = logger.scoped('knowledge');
 	}
 
-	async has({ agentId }: KnowledgeConsumerScope): Promise<boolean> {
+	async hasFiles(agentId: string): Promise<boolean> {
 		if (await this.fileRepository.hasFilesForAgent(agentId, {})) {
 			return true;
 		}
@@ -42,12 +51,10 @@ export class KnowledgeOwnFileReaderService {
 	}
 
 	/**
-	 * The files as the sandbox mirror reads them, all at the root of the mirror. The uploads
-	 * refuse a name that the agent already has, but two uploads during a change of the
-	 * collections flag can store the same name in both places. The mirror needs unique paths,
-	 * so it then gets only the file of the private collection.
+	 * Lists the files that the agent reads when it runs.
+	 * When a name is in both places, it keeps only the file of the private collection.
 	 */
-	async references({ agentId }: KnowledgeConsumerScope): Promise<KnowledgeFileReference[]> {
+	async listAgentReferences(agentId: string): Promise<KnowledgeFileReference[]> {
 		const agentFiles = await this.fileRepository.findByAgentId(agentId, {});
 		const references = this.toReferences(
 			agentId,
@@ -76,22 +83,12 @@ export class KnowledgeOwnFileReaderService {
 		return [...uniqueReferences, ...collectionReferences];
 	}
 
-	/** Skips a file whose name cannot be a file name, with a warning. */
-	private toReferences(
-		agentId: string,
-		files: (Pick<
-			KnowledgeFileReference,
-			'storedAt' | 'storageKey' | 'mimeType' | 'fileSizeBytes'
-		> & {
-			id: string;
-			name: string;
-			createdAt: Date;
-		})[],
-	): KnowledgeFileReference[] {
+	/** Gives the mirror path of each file. A file without a valid file name gets no path. */
+	private toReferences(agentId: string, files: OwnFile[]): KnowledgeFileReference[] {
 		return files.flatMap((file) => {
 			const name = tryKnowledgeContentFileName(file.name);
 			if (name === undefined) {
-				this.logger.warn('Skipped an agent knowledge file whose name cannot be a file name', {
+				this.logger.warn('Skipped an agent knowledge file with an invalid name', {
 					agentId,
 					fileId: file.id,
 				});

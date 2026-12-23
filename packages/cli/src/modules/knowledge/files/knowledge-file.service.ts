@@ -259,7 +259,11 @@ export class KnowledgeFileService {
 			});
 
 		// The agent can also have files in its private collection.
-		await this.refreshMirrorAfterDelete(scope, await this.ownFileReader.has(scope), writeFence);
+		await this.refreshMirrorAfterDelete(
+			scope,
+			await this.ownFileReader.hasFiles(scope.agentId),
+			writeFence,
+		);
 
 		return true;
 	}

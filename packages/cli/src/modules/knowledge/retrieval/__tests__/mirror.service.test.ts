@@ -51,7 +51,7 @@ function makeAgentFile({
 /** The mirror gets the own files of the scope from the own file reader. */
 function makeOwnFiles(): ReturnType<typeof mock<KnowledgeOwnFileReaderService>> {
 	const ownFiles = mock<KnowledgeOwnFileReaderService>();
-	ownFiles.references.mockResolvedValue([]);
+	ownFiles.listAgentReferences.mockResolvedValue([]);
 	return ownFiles;
 }
 
@@ -217,7 +217,7 @@ describe('KnowledgeMirrorService', () => {
 			.mockResolvedValueOnce(undefined)
 			.mockRejectedValueOnce(new Error('project is being deleted'));
 		const ownFiles = makeOwnFiles();
-		ownFiles.references.mockResolvedValue([makeAgentFile()]);
+		ownFiles.listAgentReferences.mockResolvedValue([makeAgentFile()]);
 		const service = makeService({ sandboxProviderProxy, ownFiles });
 		service.syncMirrorInBackground(scope, assertWritable);
 		await vi.waitFor(() => expect(sandboxProviderProxy.destroy).toHaveBeenCalledWith(scope));
@@ -229,6 +229,24 @@ describe('KnowledgeMirrorService', () => {
 		expect(sandbox.executeCommand.mock.invocationCallOrder[syncIndex]).toBeLessThan(
 			sandboxProviderProxy.destroy.mock.invocationCallOrder[0],
 		);
+	});
+
+	it('does not start a sandbox when the scope has no file to mirror', async () => {
+		const ownFiles = makeOwnFiles();
+		const service = makeService({ sandboxProviderProxy, ownFiles });
+		service.syncMirrorInBackground(scope, async () => {});
+		await vi.waitFor(() => expect(ownFiles.listAgentReferences).toHaveBeenCalled());
+		expect(sandboxProviderProxy.acquire).not.toHaveBeenCalled();
+		expect(sandboxProviderProxy.destroy).not.toHaveBeenCalled();
+	});
+
+	it('removes the sandbox when the last file is deleted during the sync', async () => {
+		const ownFiles = makeOwnFiles();
+		ownFiles.listAgentReferences.mockResolvedValueOnce([makeAgentFile()]).mockResolvedValueOnce([]);
+		const service = makeService({ sandboxProviderProxy, ownFiles });
+		service.syncMirrorInBackground(scope, async () => {});
+		await vi.waitFor(() => expect(sandboxProviderProxy.destroy).toHaveBeenCalledWith(scope));
+		expect(sandboxProviderProxy.acquire).toHaveBeenCalledOnce();
 	});
 
 	describe('findFiles', () => {
@@ -243,7 +261,7 @@ describe('KnowledgeMirrorService', () => {
 			files: KnowledgeFileReference[] = fixtureFiles,
 		): KnowledgeMirrorService {
 			const ownFiles = makeOwnFiles();
-			ownFiles.references.mockResolvedValue(files);
+			ownFiles.listAgentReferences.mockResolvedValue(files);
 			return makeService({ sandboxProviderProxy, ownFiles });
 		}
 
@@ -330,7 +348,7 @@ describe('KnowledgeMirrorService', () => {
 
 	it('returns an empty search without acquiring a sandbox when no files exist', async () => {
 		const ownFiles = makeOwnFiles();
-		ownFiles.references.mockResolvedValue([]);
+		ownFiles.listAgentReferences.mockResolvedValue([]);
 		const service = makeService({ sandboxProviderProxy, ownFiles });
 
 		const result = await service.searchText(scope, { pattern: 'anything' });
@@ -371,7 +389,7 @@ describe('KnowledgeMirrorService', () => {
 				makeCommandResult(isManifestReadCommand(command) ? manifestState : ''),
 			);
 			const ownFiles = makeOwnFiles();
-			ownFiles.references.mockResolvedValue([
+			ownFiles.listAgentReferences.mockResolvedValue([
 				makeMirrorFile('file-1', 'doc1.txt'),
 				makeMirrorFile('file-2', 'doc2.txt'),
 			]);
@@ -417,7 +435,7 @@ describe('KnowledgeMirrorService', () => {
 			sandbox.executeCommand.mockClear();
 			fileStore.readAsBuffer.mockClear();
 			filesystem.writeFile.mockClear();
-			ownFiles.references.mockResolvedValue([
+			ownFiles.listAgentReferences.mockResolvedValue([
 				makeMirrorFile('file-1-replacement', 'doc1.txt'),
 				makeMirrorFile('file-2', 'doc2.txt'),
 			]);
@@ -436,7 +454,7 @@ describe('KnowledgeMirrorService', () => {
 				makeCommandResult(isManifestReadCommand(command) ? 'file-id\tfile.txt\n' : '0\t1\thello\n'),
 			);
 			const ownFiles = makeOwnFiles();
-			ownFiles.references.mockResolvedValue([makeAgentFile()]);
+			ownFiles.listAgentReferences.mockResolvedValue([makeAgentFile()]);
 			const service = makeMirrorService({ ownFiles });
 
 			const result = await service.readFile(scope, { file: 'file.txt' });
@@ -459,7 +477,7 @@ describe('KnowledgeMirrorService', () => {
 				return makeCommandResult();
 			});
 			const ownFiles = makeOwnFiles();
-			ownFiles.references
+			ownFiles.listAgentReferences
 				.mockResolvedValueOnce([makeMirrorFile('file-1', 'doc1.txt')])
 				.mockResolvedValueOnce([
 					makeMirrorFile('file-1', 'doc1.txt'),
@@ -490,7 +508,7 @@ describe('KnowledgeMirrorService', () => {
 			filesystem = mock<WorkspaceFilesystem>();
 			sandboxProviderProxy = makeSandboxProviderProxy(makeSandboxHandle(sandbox, filesystem));
 			const ownFiles = makeOwnFiles();
-			ownFiles.references.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
+			ownFiles.listAgentReferences.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
 			const service = makeMirrorService({ ownFiles });
 
 			await service.searchText(scope, { pattern: 'foo' });
@@ -519,7 +537,7 @@ describe('KnowledgeMirrorService', () => {
 					.mockResolvedValueOnce(makeSandboxHandle(staleSandbox, staleFilesystem))
 					.mockResolvedValueOnce(makeSandboxHandle(replacementSandbox, replacementFilesystem));
 				const ownFiles = makeOwnFiles();
-				ownFiles.references.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
+				ownFiles.listAgentReferences.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
 				const service = makeMirrorService({ ownFiles });
 
 				await service.searchText(scope, { pattern: 'first' });
@@ -538,7 +556,7 @@ describe('KnowledgeMirrorService', () => {
 					: makeCommandResult(),
 			);
 			const ownFiles = makeOwnFiles();
-			ownFiles.references.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
+			ownFiles.listAgentReferences.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
 			const service = makeMirrorService({ ownFiles });
 
 			const error = await service
@@ -554,7 +572,7 @@ describe('KnowledgeMirrorService', () => {
 			const providerError = new Error('provider write failed');
 			filesystem.writeFile.mockRejectedValue(providerError);
 			const ownFiles = makeOwnFiles();
-			ownFiles.references.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
+			ownFiles.listAgentReferences.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
 			const service = makeMirrorService({ ownFiles });
 
 			await expect(service.searchText(scope, { pattern: 'foo' })).rejects.toBe(providerError);
@@ -572,7 +590,7 @@ describe('KnowledgeMirrorService', () => {
 				isMirrorSyncCommand(command) ? makeCommandResult('', 'disk full', 1) : makeCommandResult(),
 			);
 			const ownFiles = makeOwnFiles();
-			ownFiles.references.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
+			ownFiles.listAgentReferences.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
 			const service = makeMirrorService({ ownFiles });
 
 			await expect(service.searchText(scope, { pattern: 'foo' })).rejects.toThrow(
@@ -583,7 +601,7 @@ describe('KnowledgeMirrorService', () => {
 		it('retries a knowledge file on the next sync after its first load fails', async () => {
 			sandbox.executeCommand.mockResolvedValue(makeCommandResult());
 			const ownFiles = makeOwnFiles();
-			ownFiles.references.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
+			ownFiles.listAgentReferences.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
 			const fileStore = makeKnowledgeFileStore();
 			fileStore.readAsBuffer.mockRejectedValueOnce(new Error('missing on disk'));
 			const logger = mock<Logger>();
@@ -616,7 +634,7 @@ describe('KnowledgeMirrorService', () => {
 
 			function makeWaitService(files = [makeMirrorFile('file-1', 'doc1.txt')]) {
 				const ownFiles = makeOwnFiles();
-				ownFiles.references.mockResolvedValue(files);
+				ownFiles.listAgentReferences.mockResolvedValue(files);
 				return makeMirrorService({ ownFiles });
 			}
 
@@ -819,7 +837,7 @@ describe('KnowledgeMirrorService', () => {
 			fileStore?: KnowledgeFileStore;
 		} = {}): KnowledgeMirrorService {
 			const ownFilesMock = makeOwnFiles();
-			ownFilesMock.references.mockResolvedValue(ownFiles);
+			ownFilesMock.listAgentReferences.mockResolvedValue(ownFiles);
 			return makeService({
 				sandboxProviderProxy,
 				ownFiles: ownFilesMock,

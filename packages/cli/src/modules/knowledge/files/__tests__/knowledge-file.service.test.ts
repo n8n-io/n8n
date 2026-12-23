@@ -251,8 +251,8 @@ describe('KnowledgeFileService', () => {
 		collectionSourceService.hasSearchableCollectionFile.mockResolvedValue(false);
 		// With collections off, the agent has own files only in `agent_files`.
 		ownFileReader = mock<KnowledgeOwnFileReaderService>();
-		ownFileReader.has.mockImplementation(
-			async ({ agentId: id }) => await fileRepository.hasFilesForAgent(id),
+		ownFileReader.hasFiles.mockImplementation(
+			async (id) => await fileRepository.hasFilesForAgent(id),
 		);
 		logger = mock<Logger>();
 		logger.scoped.mockReturnValue(logger);
@@ -953,11 +953,11 @@ describe('KnowledgeFileService', () => {
 
 	it('keeps the sandbox after the final file is deleted when the agent has own files in its private collection', async () => {
 		await fileRepository.save(makeAgentFile({ id: 'file-1' }));
-		ownFileReader.has.mockResolvedValue(true);
+		ownFileReader.hasFiles.mockResolvedValue(true);
 
 		await expect(service.deleteFile(scope, 'file-1', writeFence)).resolves.toBe(true);
 
-		expect(ownFileReader.has).toHaveBeenCalledWith(scope);
+		expect(ownFileReader.hasFiles).toHaveBeenCalledWith(scope.agentId);
 		expect(sandboxProviderProxy.destroy).not.toHaveBeenCalled();
 		expect(mirrorService.syncMirrorInBackground).toHaveBeenCalledExactlyOnceWith(
 			scope,

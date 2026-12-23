@@ -86,8 +86,8 @@ describe('KnowledgeOwnFileReaderService', () => {
 	it('reads no files for an agent without a private collection', async () => {
 		const { reader, collectionFileRepository } = makeReader();
 
-		await expect(reader.has(scope)).resolves.toBe(false);
-		await expect(reader.references(scope)).resolves.toEqual([]);
+		await expect(reader.hasFiles(scope.agentId)).resolves.toBe(false);
+		await expect(reader.listAgentReferences(scope.agentId)).resolves.toEqual([]);
 		expect(collectionFileRepository.existsByCollectionId).not.toHaveBeenCalled();
 	});
 
@@ -100,11 +100,13 @@ describe('KnowledgeOwnFileReaderService', () => {
 			makeCollectionFile('file-1', 'guide.txt'),
 		]);
 
-		await expect(reader.has(scope)).resolves.toBe(true);
-		await expect(reader.references(scope)).resolves.toEqual([collectionFileReference]);
+		await expect(reader.hasFiles(scope.agentId)).resolves.toBe(true);
+		await expect(reader.listAgentReferences(scope.agentId)).resolves.toEqual([
+			collectionFileReference,
+		]);
 		expect(collectionFileRepository.existsByCollectionId).toHaveBeenCalledWith('private-1', {});
 		expect(logger.warn).toHaveBeenCalledWith(
-			'Skipped an agent knowledge file whose name cannot be a file name',
+			'Skipped an agent knowledge file with an invalid name',
 			{ agentId: 'agent-1', fileId: 'file-bad' },
 		);
 	});
@@ -114,8 +116,8 @@ describe('KnowledgeOwnFileReaderService', () => {
 		fileRepository.hasFilesForAgent.mockResolvedValue(true);
 		fileRepository.findByAgentId.mockResolvedValue([agentFile]);
 
-		await expect(reader.has(scope)).resolves.toBe(true);
-		await expect(reader.references(scope)).resolves.toEqual([agentFileReference]);
+		await expect(reader.hasFiles(scope.agentId)).resolves.toBe(true);
+		await expect(reader.listAgentReferences(scope.agentId)).resolves.toEqual([agentFileReference]);
 		expect(fileRepository.hasFilesForAgent).toHaveBeenCalledWith('agent-1', {});
 	});
 
@@ -129,8 +131,8 @@ describe('KnowledgeOwnFileReaderService', () => {
 			makeCollectionFile('file-1', 'guide.txt'),
 		]);
 
-		await expect(reader.has(scope)).resolves.toBe(true);
-		await expect(reader.references(scope)).resolves.toEqual([
+		await expect(reader.hasFiles(scope.agentId)).resolves.toBe(true);
+		await expect(reader.listAgentReferences(scope.agentId)).resolves.toEqual([
 			agentFileReference,
 			collectionFileReference,
 		]);
@@ -145,7 +147,7 @@ describe('KnowledgeOwnFileReaderService', () => {
 			makeCollectionFile('file-1', 'notes.md'),
 		]);
 
-		const references = await reader.references(scope);
+		const references = await reader.listAgentReferences(scope.agentId);
 
 		expect(references.map(({ file, fileId }) => ({ file, fileId }))).toEqual([
 			{ file: 'notes.md', fileId: 'file-1' },
