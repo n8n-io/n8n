@@ -1,5 +1,5 @@
 import type { GraphEdge, StoredWorkflowGraph, WorkflowGraph, WorkflowLoop } from '../graph';
-import { stepKeyId, isDecidedStatus, type StepKey, type StepKeyId } from './execution.types';
+import { stepKeyId, isEndedStepStatus, type StepKey, type StepKeyId } from './execution.types';
 import { classifyEdge, sourceRow, targetKey, type EdgeClass } from './iteration-mapping';
 import { isTerminalStep } from './loop-ledger';
 import type { StepSummary } from './step-store';
@@ -12,15 +12,15 @@ import type { StepSummary } from './step-store';
  * Settlement rules (design: CAT-2874):
  *
  * 1. Every step the execution creates eventually settles: completed, failed,
- *    skipped, or cancelled. Every status but `failed` is decided, and does not
- *    change again. A `failed` step can get another run, so planning treats it
- *    as undecided until its handler decides. The execution completes when
+ *    skipped, or cancelled. Every status but `failed` has ended, and does not
+ *    change again. A `failed` step can get another run, so planning waits for
+ *    its handler to decide what happens to it. The execution completes when
  *    every graph step it owes is completed or skipped
  *    (`FINISHED_STEP_STATUSES`).
  * 2. An edge is live iff its source completed and filled the edge's output
- *    slot; it is dead if the source was decided any other way, or left the
- *    slot null. An edge whose source is undecided is neither yet.
- * 3. A step is decidable once every step its incoming edges read is decided.
+ *    slot; it is dead if the source ended any other way, or left the slot
+ *    null. An edge whose source has not ended is neither yet.
+ * 3. A step is decidable once every step its incoming edges read has ended.
  *    Decidable with at least one live incoming edge -> it runs (queued).
  *    Decidable with none -> it is skipped: settled at birth, its own out-edges
  *    all dead.
@@ -145,7 +145,7 @@ function decideNodeFate(
 
 		applicable += 1;
 		const sourceStep = steps[stepKeyId(source.key)];
-		if (!sourceStep || !isDecidedStatus(sourceStep.status)) return 'undecidable';
+		if (!sourceStep || !isEndedStepStatus(sourceStep.status)) return 'undecidable';
 		if (isLive(sourceStep, edge)) live = true;
 	}
 
