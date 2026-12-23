@@ -10,6 +10,9 @@ export type TypeViolationSubject = {
 	readonly label: string;
 };
 
+/** The id of the save check for node types, also used for violations reported outside a save. */
+export const NODE_TYPE_CHECK_ID = 'node-type-availability';
+
 export const NODE_TYPE_SUBJECT: TypeViolationSubject = {
 	kind: POLICY_VIOLATION_KIND.nodeTypeUnavailable,
 	subjectType: POLICY_VIOLATION_SUBJECT_TYPE.nodeType,

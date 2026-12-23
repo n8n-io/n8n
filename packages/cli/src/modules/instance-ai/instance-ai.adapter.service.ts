@@ -25,7 +25,7 @@ import {
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	GATEWAY_CREDITS_ADOPTION_NUDGES_FLAG,
 } from '@n8n/api-types';
-import type { AiGatewayConfigDto, AppResponse } from '@n8n/api-types';
+import type { AiGatewayConfigDto, AppResponse, PolicyViolation } from '@n8n/api-types';
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import {
@@ -4638,7 +4638,7 @@ export class InstanceAiAdapterService {
 			await this.getNodesFromCache();
 		// Discovery uses the thread project. Reading a shared workflow does not mean we will edit it.
 		// Save checks the policy of the workflow owner.
-		let restrictions: Promise<ReadonlyMap<string, string>> | undefined;
+		let restrictions: Promise<ReadonlyMap<string, PolicyViolation>> | undefined;
 		const getRestrictions = async () => {
 			restrictions ??= getAllNodes()
 				.then(async (nodes) => {
@@ -4655,7 +4655,7 @@ export class InstanceAiAdapterService {
 					this.logger.warn('Failed to read node type policies; node search is unfiltered', {
 						error: ensureError(error).message,
 					});
-					return new Map<string, string>();
+					return new Map<string, PolicyViolation>();
 				});
 			return await restrictions;
 		};
@@ -4668,7 +4668,7 @@ export class InstanceAiAdapterService {
 		};
 		const getUnavailableNotice = async (nodeType: string) =>
 			getModuleDisabledNotice(Container.get(ModuleRegistry), nodeType) ??
-			(await getRestrictions()).get(nodeType);
+			(await getRestrictions()).get(nodeType)?.message;
 		const getGatewayConfig = async () => await this.getGatewayConfigOrNull();
 		const buildMeta = (config: AiGatewayConfigDto | null, nodeName: string) =>
 			this.buildAiGatewayNodeMeta(config, nodeName);
@@ -4734,11 +4734,11 @@ export class InstanceAiAdapterService {
 				const seen = new Set<string>();
 				const restricted = [];
 				for (const { name, displayName, gatewayAction } of await getAllNodes()) {
-					const reason = blocked.get(name);
+					const violation = blocked.get(name);
 					// Discovery never offers an action, so a blocked action is not reported.
-					if (!reason || gatewayAction || disabled.has(name) || seen.has(name)) continue;
+					if (!violation || gatewayAction || disabled.has(name) || seen.has(name)) continue;
 					seen.add(name);
-					restricted.push({ name, displayName, reason });
+					restricted.push({ name, displayName, violation });
 				}
 				return restricted;
 			},

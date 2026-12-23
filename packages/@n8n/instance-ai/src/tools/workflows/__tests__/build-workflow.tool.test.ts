@@ -4038,6 +4038,47 @@ describe('createBuildWorkflowTool', () => {
 		});
 	});
 
+	it('returns the violations of a save that a policy refused', async () => {
+		const { context, filePath } = makeContext({ source: 'workflow source' });
+		const violation = {
+			kind: 'node-type-unavailable',
+			checkId: 'node-type-availability',
+			message: 'Node type "n8n-nodes-base.gmailTrigger" is blocked by an instance policy',
+			subject: 'n8n-nodes-base.gmailTrigger',
+			subjectType: 'nodeType',
+			scope: 'instance',
+		};
+		vi.mocked(context.workflowService.createFromWorkflowJSON).mockRejectedValue(
+			Object.assign(new Error('Blocked by policy'), {
+				isPolicyRefusal: true,
+				violations: [violation],
+			}),
+		);
+
+		const result = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+			filePath,
+		});
+
+		expect(result).toMatchObject({
+			success: false,
+			remediation: { reason: 'policy_refusal' },
+			violations: [violation],
+		});
+	});
+
+	it('returns no violations for a save failure that is not a policy refusal', async () => {
+		const { context, filePath } = makeContext({ source: 'workflow source' });
+		vi.mocked(context.workflowService.createFromWorkflowJSON).mockRejectedValue(
+			new Error('This instance is read-only'),
+		);
+
+		const result = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+			filePath,
+		});
+
+		expect(result).not.toHaveProperty('violations');
+	});
+
 	it('blocks read-only save failures', async () => {
 		const { context, filePath } = makeContext({ source: 'workflow source' });
 		vi.mocked(context.workflowService.createFromWorkflowJSON).mockRejectedValue(

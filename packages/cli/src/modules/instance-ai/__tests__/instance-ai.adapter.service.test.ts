@@ -2576,18 +2576,30 @@ describe('createNodeAdapter', () => {
 			});
 		});
 
+		const blockedBy = (name: string, scope: 'instance' | 'project') => ({
+			kind: 'node-type-unavailable',
+			checkId: 'node-type-availability',
+			message: `Node type "${name}" is blocked by ${scope === 'instance' ? 'an instance' : 'a project'} policy`,
+			subject: name,
+			subjectType: 'nodeType',
+			scope,
+			projectId: 'project-1',
+			optInAvailable: false,
+		});
+
 		it('keeps project restrictions out of the shared node catalog', async () => {
 			const { service, mockUser } = createNodeAdapterServiceForTests(gatedNodes);
 			const restricted = service.createContext(mockUser, { projectId: 'restricted' }).nodeService;
 			const open = service.createContext(mockUser, { projectId: 'open' }).nodeService;
 			activeModules = ['agents'];
-			const reason = 'Node type "n8n-nodes-base.set" is blocked by a project policy';
+			const violation = blockedBy('n8n-nodes-base.set', 'project');
+			const reason = violation.message;
 			vi.spyOn(
 				Container.get(RestrictedNodeTypesProviderProxy),
 				'getNodeTypeRestrictions',
 			).mockImplementation(async (projectId, names) =>
 				projectId === 'restricted' && names.includes('n8n-nodes-base.set')
-					? new Map([['n8n-nodes-base.set', reason]])
+					? new Map([['n8n-nodes-base.set', violation]])
 					: new Map(),
 			);
 
@@ -2604,27 +2616,24 @@ describe('createNodeAdapter', () => {
 			expect((await open.listSearchable()).map((n) => n.name)).toContain('n8n-nodes-base.set');
 		});
 
-		it('reports each policy restriction once and omits nodes from disabled modules', async () => {
+		it('reports each policy restriction once, with its violation, and omits nodes from disabled modules', async () => {
 			const { nodeService } = createNodeAdapterServiceForTests([
 				...gatedNodes,
 				{ ...gatedNodes[1], version: 2 },
 			]);
+			const violation = blockedBy('n8n-nodes-base.set', 'project');
 			vi.spyOn(
 				Container.get(RestrictedNodeTypesProviderProxy),
 				'getNodeTypeRestrictions',
 			).mockResolvedValue(
 				new Map([
-					['n8n-nodes-base.set', 'Blocked by a project policy'],
-					['n8n-nodes-base.messageAnAgent', 'Blocked by an instance policy'],
+					['n8n-nodes-base.set', violation],
+					['n8n-nodes-base.messageAnAgent', blockedBy('n8n-nodes-base.messageAnAgent', 'instance')],
 				]),
 			);
 
 			expect(await nodeService.listRestrictedNodes?.()).toEqual([
-				{
-					name: 'n8n-nodes-base.set',
-					displayName: 'Edit Fields',
-					reason: 'Blocked by a project policy',
-				},
+				{ name: 'n8n-nodes-base.set', displayName: 'Edit Fields', violation },
 			]);
 		});
 
@@ -2642,8 +2651,8 @@ describe('createNodeAdapter', () => {
 				'getNodeTypeRestrictions',
 			).mockResolvedValue(
 				new Map([
-					['n8n-nodes-base.set', 'Blocked by a project policy'],
-					[action.name, 'Blocked by an instance policy'],
+					['n8n-nodes-base.set', blockedBy('n8n-nodes-base.set', 'project')],
+					[action.name, blockedBy(action.name, 'instance')],
 				]),
 			);
 
@@ -2656,10 +2665,11 @@ describe('createNodeAdapter', () => {
 			const { service, mockUser } = createNodeAdapterServiceForTests(gatedNodes);
 			const nodeService = service.createContext(mockUser, { projectId: 'restricted' }).nodeService;
 			activeModules = ['agents'];
-			const reason = 'Node type "n8n-nodes-base.set" is blocked by a project policy';
 			vi.spyOn(Container.get(RestrictedNodeTypesProviderProxy), 'getNodeTypeRestrictions')
 				.mockRejectedValueOnce(new Error('policy read failed'))
-				.mockResolvedValue(new Map([['n8n-nodes-base.set', reason]]));
+				.mockResolvedValue(
+					new Map([['n8n-nodes-base.set', blockedBy('n8n-nodes-base.set', 'project')]]),
+				);
 
 			expect((await nodeService.listSearchable()).map((n) => n.name)).toContain(
 				'n8n-nodes-base.set',

@@ -1,3 +1,4 @@
+import type { PolicyViolation } from '@n8n/api-types';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 
 import type { WorkflowSourceCompileFailureReason } from './workflow-source-compiler';
@@ -77,6 +78,26 @@ export function createSaveFailureRemediation(
 	error: unknown,
 	hasBoundWorkflowId: boolean,
 ): RemediationMetadata {
+	return saveFailureRemediation(error, hasBoundWorkflowId, parsePolicyRefusal(error));
+}
+
+export interface SaveFailure {
+	remediation: RemediationMetadata;
+	/** `null` when the save was not refused by a policy. */
+	violations: PolicyViolation[] | null;
+}
+
+/** For a failed save: the remediation for the model and the policy violations for the chat. */
+export function describeSaveFailure(error: unknown, hasBoundWorkflowId: boolean): SaveFailure {
+	const violations = parsePolicyRefusal(error);
+	return { remediation: saveFailureRemediation(error, hasBoundWorkflowId, violations), violations };
+}
+
+function saveFailureRemediation(
+	error: unknown,
+	hasBoundWorkflowId: boolean,
+	policyViolations: PolicyViolation[] | null,
+): RemediationMetadata {
 	if (error instanceof WorkflowSaveConflictError) {
 		return createWorkflowModifiedExternallyRemediation();
 	}
@@ -95,7 +116,6 @@ export function createSaveFailureRemediation(
 		});
 	}
 
-	const policyViolations = parsePolicyRefusal(error);
 	if (policyViolations) {
 		return createRemediation({
 			category: 'code_fixable',

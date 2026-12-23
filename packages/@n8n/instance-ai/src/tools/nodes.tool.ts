@@ -19,6 +19,7 @@ import {
 	instanceAiApprovalResumeSchema,
 	instanceAiConfirmationSeveritySchema,
 	NODE_RESOURCE_GRANT_FALLBACK_KEYS,
+	type PolicyViolation,
 } from '@n8n/api-types';
 import { validateNodeConfig } from '@n8n/workflow-sdk';
 import { isToolType } from 'n8n-workflow';
@@ -345,27 +346,31 @@ async function resolveNodeTypeDefinitions(
 		return { definitions };
 	}
 	const blocked = await readPolicyBlockedNodeTypes(context);
-	return {
-		definitions: definitions.map((definition) =>
-			'unavailable' in definition && definition.unavailable && blocked.has(definition.nodeType)
-				? {
-						nodeType: definition.nodeType,
-						content: '',
-						unavailable: definition.unavailable,
-						nextStep: askUser ? RESTRICTED_NODE_TYPE_NEXT_STEP : RESTRICTED_NODE_TYPE_REPORT_STEP,
-					}
-				: definition,
-		),
-	};
+	const violations: PolicyViolation[] = [];
+	const resolved = definitions.map((definition) => {
+		if (!('unavailable' in definition) || !definition.unavailable) return definition;
+		const violation = blocked.get(definition.nodeType);
+		if (!violation) return definition;
+		violations.push(violation);
+		return {
+			nodeType: definition.nodeType,
+			content: '',
+			unavailable: definition.unavailable,
+			nextStep: askUser ? RESTRICTED_NODE_TYPE_NEXT_STEP : RESTRICTED_NODE_TYPE_REPORT_STEP,
+		};
+	});
+	return { definitions: resolved, ...(violations.length ? { violations } : {}) };
 }
 
 /** A failed read blocks no type, so that `get_node_types` still answers. Save still enforces the policy. */
-async function readPolicyBlockedNodeTypes(context: InstanceAiContext): Promise<Set<string>> {
+async function readPolicyBlockedNodeTypes(
+	context: InstanceAiContext,
+): Promise<Map<string, PolicyViolation>> {
 	try {
 		const restricted = (await context.nodeService.listRestrictedNodes?.()) ?? [];
-		return new Set(restricted.map(({ name }) => name));
+		return new Map(restricted.map(({ name, violation }) => [name, violation]));
 	} catch {
-		return new Set();
+		return new Map();
 	}
 }
 
@@ -754,7 +759,11 @@ export function createSearchNodesTool(
 					...enriched,
 					...(restrictedMatches?.length
 						? {
-								restrictedMatches,
+								restrictedMatches: restrictedMatches.map(({ name, displayName }) => ({
+									name,
+									displayName,
+								})),
+								violations: restrictedMatches.map(({ violation }) => violation),
 								nextStep: askUser ? RESTRICTED_MATCHES_NEXT_STEP : RESTRICTED_MATCHES_REPORT_STEP,
 							}
 						: {}),

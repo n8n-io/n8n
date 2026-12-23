@@ -117,7 +117,12 @@ describe('TypeAvailabilityPoliciesModule', () => {
 	}, 30_000);
 
 	it('answers the node type restrictions proxy from its restricted node types provider on init', async () => {
-		const restrictions = new Map([['n8n-nodes-base.slack', 'blocked']]);
+		const restrictions = new Map([
+			[
+				'n8n-nodes-base.slack',
+				{ kind: 'node-type-unavailable', checkId: 'node-type-availability', message: 'blocked' },
+			],
+		]);
 		restrictedNodeTypesProvider.getNodeTypeRestrictions.mockResolvedValue(restrictions);
 		const module = new TypeAvailabilityPoliciesModule();
 

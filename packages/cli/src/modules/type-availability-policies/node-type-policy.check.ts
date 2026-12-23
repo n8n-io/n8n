@@ -15,7 +15,7 @@ import { PolicyCheck } from '@n8n/decorators';
 
 import { NODE_TYPES_KIND } from './constants';
 import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
-import { NODE_TYPE_SUBJECT, toTypeViolation } from './type-violation';
+import { NODE_TYPE_CHECK_ID, NODE_TYPE_SUBJECT, toTypeViolation } from './type-violation';
 
 const NO_VIOLATIONS: PolicyCheckResult = { violations: [] };
 
@@ -35,7 +35,7 @@ function distinctTypes(nodes: PolicedWorkflow['nodes']): string[] {
  */
 @PolicyCheck()
 export class NodeTypePolicyCheck implements RegisteredPolicyCheck {
-	readonly id = 'node-type-availability';
+	readonly id = NODE_TYPE_CHECK_ID;
 
 	constructor(
 		private readonly service: TypeAvailabilityPolicyService,

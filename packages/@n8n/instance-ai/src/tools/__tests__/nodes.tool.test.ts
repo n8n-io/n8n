@@ -77,6 +77,24 @@ function createMockContext(overrides: Partial<InstanceAiContext> = {}): Instance
 	} as unknown as InstanceAiContext;
 }
 
+/** A node type that a policy blocks, as `listRestrictedNodes` reports it. */
+function restrictedNode(name: string, displayName: string, scope: 'instance' | 'project') {
+	return {
+		name,
+		displayName,
+		violation: {
+			kind: 'node-type-unavailable',
+			checkId: 'node-type-availability',
+			message: `Node type "${name}" is blocked by ${scope === 'instance' ? 'an instance' : 'a project'} policy`,
+			subject: name,
+			subjectType: 'nodeType',
+			scope,
+			projectId: 'project-1',
+			optInAvailable: false,
+		},
+	};
+}
+
 describe('nodes tools', () => {
 	describe('search_nodes', () => {
 		it('should search nodes by query and reuse the searchable node list reference', async () => {
@@ -300,22 +318,20 @@ describe('nodes tools', () => {
 
 		it('explains named restrictions without recommending blocked nodes', async () => {
 			const context = createMockContext();
-			const slack = {
-				name: 'n8n-nodes-base.slack',
-				displayName: 'Slack',
-				reason: 'Slack is blocked by a project policy',
-			};
+			const slack = restrictedNode('n8n-nodes-base.slack', 'Slack', 'project');
 			context.nodeService.listRestrictedNodes = async () => [slack];
 			const tool = createSearchNodesTool(context);
 
 			expect(await executeTool(tool, { query: ' SLACK ' })).toEqual({
 				results: [],
 				totalResults: 0,
-				restrictedMatches: [slack],
+				restrictedMatches: [{ name: 'n8n-nodes-base.slack', displayName: 'Slack' }],
+				violations: [slack.violation],
 				nextStep: expect.stringContaining('ask_user'),
 			});
 			const partial = await executeTool(tool, { query: 'slac' });
 			expect(partial).not.toHaveProperty('restrictedMatches');
+			expect(partial).not.toHaveProperty('violations');
 			expect(partial).not.toHaveProperty('nextStep');
 			expect(await executeTool(tool, { categories: ['notification'] })).not.toHaveProperty(
 				'restrictedMatches',
@@ -325,16 +341,16 @@ describe('nodes tools', () => {
 			);
 		});
 
-		const blockedSheetsTool = {
-			name: 'n8n-nodes-base.googleSheetsTool',
-			displayName: 'Google Sheets Tool',
-			reason: 'Blocked by a project policy',
-		};
-		const blockedGmailTrigger = {
-			name: 'n8n-nodes-base.gmailTrigger',
-			displayName: 'Gmail Trigger',
-			reason: 'Node type "n8n-nodes-base.gmailTrigger" is blocked by an instance policy',
-		};
+		const blockedSheetsTool = restrictedNode(
+			'n8n-nodes-base.googleSheetsTool',
+			'Google Sheets Tool',
+			'project',
+		);
+		const blockedGmailTrigger = restrictedNode(
+			'n8n-nodes-base.gmailTrigger',
+			'Gmail Trigger',
+			'instance',
+		);
 		it.each([
 			['Google Sheets', 'agent_tool', blockedSheetsTool],
 			['googleSheets', 'agent_tool', blockedSheetsTool],
@@ -351,7 +367,8 @@ describe('nodes tools', () => {
 				expect(await executeTool(tool, { query, scope })).toEqual({
 					results: [],
 					totalResults: 0,
-					restrictedMatches: [blocked],
+					restrictedMatches: [{ name: blocked.name, displayName: blocked.displayName }],
+					violations: [blocked.violation],
 					nextStep: expect.stringContaining('ask_user'),
 				});
 				expect(await executeTool(tool, { query: query.slice(0, -1), scope })).not.toHaveProperty(
@@ -365,11 +382,7 @@ describe('nodes tools', () => {
 
 		it('keeps restricted matches separate from usable results in a batch', async () => {
 			const context = createMockContext();
-			const blocked = {
-				name: 'n8n-nodes-base.set',
-				displayName: 'Edit Fields',
-				reason: 'Blocked by an instance policy',
-			};
+			const blocked = restrictedNode('n8n-nodes-base.set', 'Edit Fields', 'instance');
 			context.nodeService.listRestrictedNodes = async () => [blocked];
 			vi.mocked(context.nodeService.listSearchable).mockResolvedValue([
 				{
@@ -387,7 +400,8 @@ describe('nodes tools', () => {
 			expect(result).toMatchObject({
 				results: [{ name: 'n8n-nodes-base.gmail' }],
 				totalResults: 1,
-				restrictedMatches: [blocked],
+				restrictedMatches: [{ name: 'n8n-nodes-base.set', displayName: 'Edit Fields' }],
+				violations: [blocked.violation],
 			});
 		});
 
@@ -744,7 +758,7 @@ describe('nodes tools', () => {
 	describe('get_node_types unavailable notice', () => {
 		const contextWith = (
 			definition: Record<string, unknown>,
-			restricted: Array<{ name: string; displayName: string; reason: string }> = [],
+			restricted: Array<ReturnType<typeof restrictedNode>> = [],
 		) =>
 			createMockContext({
 				nodeService: {
@@ -763,7 +777,12 @@ describe('nodes tools', () => {
 				{} as never,
 			);
 
-		const reason = 'Node type "n8n-nodes-base.gmailTrigger" is blocked by an instance policy';
+		const blockedGmailTrigger = restrictedNode(
+			'n8n-nodes-base.gmailTrigger',
+			'Gmail Trigger',
+			'instance',
+		);
+		const reason = blockedGmailTrigger.violation.message;
 		const gmailTrigger = {
 			content: 'export interface GmailTriggerV14Params {}',
 			version: 'v14',
@@ -773,7 +792,7 @@ describe('nodes tools', () => {
 		it('sends a node type that a policy blocks without its definition, with the step to ask the user', async () => {
 			const context = contextWith(
 				{ ...gmailTrigger, builderHint: 'Mark each email read.', polling: true },
-				[{ name: 'n8n-nodes-base.gmailTrigger', displayName: 'Gmail Trigger', reason }],
+				[blockedGmailTrigger],
 			);
 
 			expect(await getDefinitions(context, 'n8n-nodes-base.gmailTrigger')).toEqual({
@@ -785,6 +804,7 @@ describe('nodes tools', () => {
 						nextStep: expect.stringContaining('ask_user'),
 					},
 				],
+				violations: [blockedGmailTrigger.violation],
 			});
 		});
 

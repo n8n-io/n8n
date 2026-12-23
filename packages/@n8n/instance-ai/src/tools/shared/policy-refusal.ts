@@ -35,7 +35,10 @@ const NO_QUIET_REPLACEMENT =
 
 export const RESTRICTED_NODE_TYPE_NEXT_STEP = `A policy restricts this node type. ${NO_QUIET_REPLACEMENT} ${RESTRICTED_TYPE_GUIDANCE}`;
 
-export const RESTRICTED_MATCHES_NEXT_STEP = `A policy restricts the node types in \`restrictedMatches\`. If the task needs one of them: ${NO_QUIET_REPLACEMENT} ${RESTRICTED_TYPE_GUIDANCE}`;
+const RESTRICTED_MATCHES =
+	'A policy restricts the node types in `restrictedMatches`. `violations` gives the reason for each type.';
+
+export const RESTRICTED_MATCHES_NEXT_STEP = `${RESTRICTED_MATCHES} If the task needs one of them: ${NO_QUIET_REPLACEMENT} ${RESTRICTED_TYPE_GUIDANCE}`;
 
 const REPORT_RESTRICTION =
 	'Do not use it, and do not use another node type in its place. ' +
@@ -43,7 +46,7 @@ const REPORT_RESTRICTION =
 
 export const RESTRICTED_NODE_TYPE_REPORT_STEP = `A policy restricts this node type. ${REPORT_RESTRICTION}`;
 
-export const RESTRICTED_MATCHES_REPORT_STEP = `A policy restricts the node types in \`restrictedMatches\`. If the task needs one of them: ${REPORT_RESTRICTION}`;
+export const RESTRICTED_MATCHES_REPORT_STEP = `${RESTRICTED_MATCHES} If the task needs one of them: ${REPORT_RESTRICTION}`;
 
 const RESTRICTED_TYPE_KINDS = new Set<string>([
 	POLICY_VIOLATION_KIND.nodeTypeUnavailable,
