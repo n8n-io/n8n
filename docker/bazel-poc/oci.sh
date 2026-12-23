@@ -26,7 +26,11 @@ case "$mode" in
   seed)
     # Export only the three binaries, from the actual production compiler stage.
     awk '
-      /^FROM node-source AS npm-runtime/ { print "FROM scratch AS bindings"; stop=1 }
+      /^FROM node-source AS npm-runtime/ {
+        # Without the runtime COPY, BuildKit omits the targets of pnpm symlinks.
+        print "RUN --mount=type=bind,source=compiled/node_modules,target=/store test -d /store/.pnpm"
+        print "FROM scratch AS bindings"; stop=1
+      }
       !stop { print }
       /^COPY --from=native-builder / { print "COPY --from=native-builder " $3 " /"; copies++ }
       END { if (!stop || copies != 3) exit 1 }
