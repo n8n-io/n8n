@@ -22,26 +22,16 @@ export type ExtractResult = {
 	credentialFileCount: number;
 	keyCount: number;
 	conflicts: Array<TranslationConflict & { file: string }>;
-	/** The keys of an English file that the file of another language does not have. */
 	missingKeys: Array<{ file: string; keys: string[] }>;
-	/** The files of an English file that another language does not have. */
 	missingFiles: string[];
-	/** The files of other languages that match no node and no credential type. */
 	unmatchedFiles: string[];
-	/** The files of other languages that the command cannot read. */
 	unreadableFiles: Array<{ file: string; reason: string }>;
-	/** The credential types that the nodes use and that the package does not declare. */
 	externalCredentials: Array<{ node: string; credential: string }>;
 };
 
 type EnglishFile = { kind: Kind; name: string; content: Record<string, unknown> };
 
-/**
- * Writes the English translation file of each node and credential type of the package to
- * `translations/en`, and compares the files of the other languages with them. The command owns
- * the English folder: it deletes each English file that matches no type. It never changes the
- * files of the other languages.
- */
+/** Deletes the English files of removed types. Never changes the files of other languages. */
 export async function extractTranslations(packageDir: string): Promise<ExtractResult> {
 	const { nodes, credentials, externalCredentials } = await loadPackageTypes(packageDir);
 
@@ -51,7 +41,6 @@ export async function extractTranslations(packageDir: string): Promise<ExtractRe
 		}
 	}
 
-	// The key rules are in a plain JavaScript file, which the script in scripts/i18n also uses.
 	const { buildNodeTranslationFile, buildCredentialTranslationFile } = await import(
 		'./translation-keys.mjs'
 	);
@@ -116,7 +105,6 @@ async function writeEnglishFiles(englishDir: string, files: EnglishFile[]) {
 	}
 }
 
-/** The keys of a file. A key of a node file starts with its section, for example `nodeView.`. */
 function toKeys({ kind, content }: Pick<EnglishFile, 'kind' | 'content'>): string[] {
 	if (kind === 'credentials') return Object.keys(content);
 

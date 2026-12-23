@@ -516,7 +516,7 @@ describe('dev utils', () => {
 			expect(onChange).toHaveBeenCalledTimes(2);
 		});
 
-		it('should react to a translation file change', () => {
+		it('should react to a change in the translations folder', () => {
 			const onChange = vi.fn();
 			mockTopLevel(['nodes', 'translations']);
 			vi.mocked(watch).mockImplementation(() => createFakeWatcher() as unknown as FSWatcher);
@@ -526,7 +526,6 @@ describe('dev utils', () => {
 			listenerFor(path.join(process.cwd(), 'translations'))('change', 'es/nodes/example.json');
 			expect(onChange).toHaveBeenCalledTimes(1);
 
-			// A renamed language folder names only the folder.
 			listenerFor(path.join(process.cwd(), 'translations'))('rename', 'pt-BR');
 			expect(onChange).toHaveBeenCalledTimes(2);
 

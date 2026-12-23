@@ -32,7 +32,7 @@ export default class TranslationsExtract extends Command {
 
 		let result: ExtractResult;
 		try {
-			// n8n-workflow is slow to load, and the other commands do not need it.
+			// Each command loads at startup. A static import makes each command load n8n-workflow.
 			const { extractTranslations } = await import('../../translations/extract-translations.js');
 			result = await extractTranslations(process.cwd());
 		} catch (error) {

@@ -1,6 +1,6 @@
 import type { ICredentialType, INodeTypeDescription } from 'n8n-workflow';
 
-/** A key that has more than one English text and no key can keep the texts apart. */
+/** A key with different English texts in different places that no specific key can separate. */
 export type TranslationConflict = { key: string; englishTexts: string[] };
 
 export type NodeTranslationContent = {
@@ -10,13 +10,11 @@ export type NodeTranslationContent = {
 
 export type CredentialTranslationContent = Record<string, string>;
 
-/** Builds the English file of one node from the descriptions of all its versions. */
 export function buildNodeTranslationFile(versions: INodeTypeDescription[]): {
 	content: NodeTranslationContent;
 	conflicts: TranslationConflict[];
 };
 
-/** Builds the English file of one credential type. */
 export function buildCredentialTranslationFile(credential: ICredentialType): {
 	content: CredentialTranslationContent;
 	conflicts: TranslationConflict[];

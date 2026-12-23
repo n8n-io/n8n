@@ -115,11 +115,6 @@ export const commonDeclarativeNodeOptionParameters: INodeProperties = {
 	],
 };
 
-/**
- * Adds the parameters that n8n gives a node when it loads the node: the poll times of a polling
- * node, the allowed origins of a webhook node with CORS support, and the request options of a
- * declarative node. The node packages do not declare these parameters.
- */
 export function applySpecialNodeParameters(nodeType: INodeType): void {
 	const { properties, polling, supportsCORS } = nodeType.description;
 	if (polling) {
@@ -199,9 +194,8 @@ export const CUSTOM_API_CALL_KEY = '__CUSTOM_API_CALL__';
 const PROXY_AUTH_BASE_TYPES = ['oAuth2Api', 'googleOAuth2Api', 'oAuth1Api'];
 
 /**
- * Adds a `Custom API Call` option to the `resource` and `operation` parameters of the newest
- * version of each node that supports proxy auth: a node with a credential type that has
- * `authenticate`, or that extends an OAuth base type.
+ * Inject a `Custom API Call` option into `resource` and `operation`
+ * parameters in a latest-version node that supports proxy auth.
  *
  * @param onUnknownCredential Called for a credential type of a node that `credentials` does not have.
  */
@@ -212,7 +206,12 @@ export function injectCustomApiCallOptions(
 ): void {
 	const findCredential = (name: string) => credentials.find((type) => type.name === name);
 
-	/** Walks the `extends` chain transitively, since a credential can extend a vendor intermediate type. */
+	/**
+	 * Whether a credential type reaches one of the OAuth base types through its
+	 * `extends` chain. Walks the chain transitively (cycle-guarded), since OAuth
+	 * credentials often extend a vendor intermediate (e.g. `atlassianOAuth2Api`)
+	 * rather than a base type directly.
+	 */
 	const extendsProxyAuthBaseType = (
 		credential: ICredentialType,
 		seen = new Set<string>(),

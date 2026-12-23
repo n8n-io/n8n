@@ -691,7 +691,6 @@ export async function triggerReload(baseUrl: string): Promise<Result<void, strin
 	}
 }
 
-// Each change below `translations` counts, because a renamed language folder names only the folder.
 const STATIC_ASSET_PATTERN = /\.(png|svg)$|__schema__[\\/].*\.json$|^translations[\\/]/;
 
 /**
@@ -728,7 +727,6 @@ export function watchStaticFiles(onChange: () => void): () => void {
 			return false;
 		}
 
-		// `filename` is relative to `target`. The pattern of a translation file needs the directory.
 		const watcher = watch(target, { recursive: true }, (_event, filename) => {
 			if (!filename) return;
 			if (!STATIC_ASSET_PATTERN.test(path.join(dir, filename))) return;

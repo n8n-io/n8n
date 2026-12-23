@@ -15,21 +15,13 @@ import path from 'node:path';
 import { getPackageJson } from '../utils/package';
 
 export type PackageTypes = {
-	/** The descriptions of each version of a node, by node name. */
 	nodes: Map<string, INodeTypeDescription[]>;
 	credentials: Map<string, ICredentialType>;
-	/**
-	 * The credential types that the nodes use and that the package does not declare. n8n can add
-	 * a `Custom API Call` option for them, and only the instance knows these types.
-	 */
+	/** Credential types from other packages. Only n8n knows if it adds `Custom API Call` for them. */
 	externalCredentials: Array<{ node: string; credential: string }>;
 };
 
-/**
- * Loads the compiled node and credential types that `package.json` lists in `n8n.nodes` and
- * `n8n.credentials`. The descriptions are the same as the descriptions that n8n serves: n8n adds
- * parameters and options when it loads the types, and so does this function.
- */
+/** Makes the same changes as n8n makes when it loads the types, so the descriptions match. */
 export async function loadPackageTypes(packageDir: string): Promise<PackageTypes> {
 	const packageJson = await getPackageJson(packageDir);
 	const requireFromPackage = createRequire(path.resolve(packageDir, 'package.json'));

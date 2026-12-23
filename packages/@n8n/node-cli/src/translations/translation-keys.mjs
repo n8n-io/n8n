@@ -1,6 +1,6 @@
-// These rules copy the key rules of packages/cli/src/services/locales/node-translations.ts.
-// The file has no imports, so scripts/i18n/extract-node-translations runs it without a build.
-// Keep these rules the same as the reader.
+// A copy of the key rules of packages/cli/src/services/locales/node-translations.ts.
+// Keep both the same. This file has no imports, because
+// scripts/i18n/extract-node-translations runs it with plain node, without a build.
 
 const PARAMETER_TEXT_FIELDS = ['description', 'placeholder', 'hint'];
 const OPTION_TEXT_FIELDS = ['description', 'action'];
