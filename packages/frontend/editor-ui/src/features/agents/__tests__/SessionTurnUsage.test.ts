@@ -66,6 +66,33 @@ describe('SessionTurnUsage', () => {
 		]);
 	});
 
+	it('fades the other parts when one part is hovered', async () => {
+		const detail = mountUsage().get('[data-testid="session-turn-usage-detail"]');
+		const isDimmed = (element: { classes: () => string[] }) =>
+			element.classes().some((name) => name.includes('dimmed'));
+
+		await detail.findAll('dt')[0].trigger('mouseenter');
+
+		expect(detail.findAll('dt').map(isDimmed)).toEqual([false, true, true, true]);
+		expect(detail.findAll('dd').map(isDimmed)).toEqual([false, true, true, true]);
+
+		await detail.findAll('dt')[0].trigger('mouseleave');
+
+		expect(detail.findAll('dt').some(isDimmed)).toBe(false);
+	});
+
+	it('does not fade the other parts when a part without tokens is hovered', async () => {
+		const detail = mountUsage({ cacheWriteTokens: 0 }).get(
+			'[data-testid="session-turn-usage-detail"]',
+		);
+
+		await detail.findAll('dt')[1].trigger('mouseenter');
+
+		expect(
+			detail.findAll('dt').some((dt) => dt.classes().some((name) => name.includes('dimmed'))),
+		).toBe(false);
+	});
+
 	it('shows the cost', () => {
 		const detail = mountUsage().get('[data-testid="session-turn-usage-detail"]').text();
 

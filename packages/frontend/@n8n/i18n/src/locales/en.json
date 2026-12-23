@@ -2352,7 +2352,7 @@
 	"agentSessions.timeline.usage.cost": "Cost",
 	"agentSessions.timeline.usage.noCacheData": "The model reported no prompt cache data for this turn.",
 	"agentSessions.timeline.usage.sessionNoCacheData": "Not every turn in this session reported prompt cache data.",
-	"agentSessions.details.context": "Context",
+	"agentSessions.details.usage": "Usage",
 	"agentSessions.details.tokenCount": "{count}t",
 	"agentSessions.timeline.user": "User",
 	"agentSessions.timeline.assistant": "Assistant",

@@ -75,7 +75,7 @@ const totalTokens = computed(() =>
 			</AgentSessionDetailsSection>
 			<AgentSessionDetailsSection
 				v-if="props.metadata.usage?.turns"
-				:header="i18n.baseText('agentSessions.details.context')"
+				:header="i18n.baseText('agentSessions.details.usage')"
 			>
 				<template #action>
 					<N8nText step="sm" data-testid="agent-session-details-usage-total">

@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 import type { TimelineTokenBreakdown } from '../../session-timeline.types';
 
@@ -76,6 +76,18 @@ function tokenCount(value: number): string {
 	});
 }
 
+/** The part under the pointer, in the meter or the legend. The other parts fade. **/
+const hoveredKey = ref<string>();
+
+/** A part without tokens has no bar to point at, so it does not highlight. **/
+function onHover(segment: { key: string; value: number }) {
+	if (segment.value > 0) hoveredKey.value = segment.key;
+}
+
+function isDimmed(key: string): boolean {
+	return hoveredKey.value !== undefined && hoveredKey.value !== key;
+}
+
 function share(part: number): number {
 	return props.usage.totalTokens > 0 ? part / props.usage.totalTokens : 0;
 }
@@ -89,22 +101,35 @@ function share(part: number): number {
 		</div>
 
 		<div :class="$style.meter" role="presentation">
-			<span
-				v-for="segment in segments"
-				:key="segment.key"
-				:class="[$style.segment, $style[segment.key]]"
-				:style="{ width: `${share(segment.value) * 100}%` }"
-			/>
+			<template v-for="segment in segments" :key="segment.key">
+				<span
+					v-if="segment.value > 0"
+					:class="[$style.segment, $style[segment.key], isDimmed(segment.key) && $style.dimmed]"
+					:style="{ flexGrow: segment.value }"
+					@mouseenter="onHover(segment)"
+					@mouseleave="hoveredKey = undefined"
+				/>
+			</template>
 		</div>
 
 		<dl :class="$style.legend">
 			<template v-for="segment in segments" :key="segment.key">
-				<dt>
+				<dt
+					:class="isDimmed(segment.key) && $style.dimmed"
+					@mouseenter="onHover(segment)"
+					@mouseleave="hoveredKey = undefined"
+				>
 					<span :class="[$style.dot, $style[segment.key]]" />
 					{{ segment.label }}
 				</dt>
 				<N8nTooltip as-child :content="tokenCount(segment.value)" placement="left">
-					<dd :class="$style.share">{{ percentFormatter.format(share(segment.value)) }}</dd>
+					<dd
+						:class="[$style.share, isDimmed(segment.key) && $style.dimmed]"
+						@mouseenter="onHover(segment)"
+						@mouseleave="hoveredKey = undefined"
+					>
+						{{ percentFormatter.format(share(segment.value)) }}
+					</dd>
 				</N8nTooltip>
 			</template>
 		</dl>
@@ -132,14 +157,26 @@ function share(part: number): number {
 
 .meter {
 	display: flex;
+	gap: 1px;
 	height: var(--spacing--2xs);
 	overflow: hidden;
 	border-radius: var(--radius--full);
-	background-color: var(--background--hover);
 }
 
 .segment {
-	flex-shrink: 0;
+	flex-basis: 0;
+	min-width: 4px;
+}
+
+.segment,
+.legend dt,
+.legend dd {
+	transition: opacity var(--duration--snappy) var(--easing--ease-out);
+	user-select: none;
+}
+
+.dimmed {
+	opacity: 0.5;
 }
 
 .dot {
@@ -148,7 +185,7 @@ function share(part: number): number {
 	width: var(--spacing--2xs);
 	height: var(--spacing--2xs);
 	margin-right: var(--spacing--3xs);
-	border-radius: var(--radius--full);
+	border-radius: var(--radius--4xs);
 }
 
 .cacheRead {
@@ -194,7 +231,6 @@ function share(part: number): number {
 		font-family: var(--font-family--monospace);
 		font-variant-numeric: tabular-nums;
 		text-align: right;
-		user-select: none;
 	}
 }
 
