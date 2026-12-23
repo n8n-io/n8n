@@ -1046,7 +1046,7 @@ describe('HeldActionCommitService', () => {
 		const service = new HeldActionCommitService(
 			mock<Logger>(),
 			simulationSessions,
-			mock<AgentRuntimeCacheService>(),
+			mock<AgentRuntimeLoaderService>(),
 			mock<TelemetryProxy>(),
 		);
 
