@@ -39,7 +39,6 @@ import { TarPackageReader } from '../io/tar/tar-package-reader';
 import { PackageImportConfig } from '../n8n-packages.config';
 import { N8nPackagesService } from '../n8n-packages.service';
 import { ExportVersionPolicy, type ImportConflictPolicy } from '../n8n-packages.types';
-import type { SerializedVersionedSkill } from '../spec/serialized/skill-snapshot.schema';
 
 mockInstance(TelemetryProxy);
 mockInstance(AgentUpdateBroadcaster);
@@ -195,8 +194,8 @@ describe('Skills: only the versions that the selected Agents need travel', () =>
 
 		const { manifest, skills } = await readPackage(await exportAgents([follower, pinned]));
 
-		expect(manifest.packageFormatVersion).toBe('3');
-		const [file] = skills as SerializedVersionedSkill[];
+		expect(manifest.packageFormatVersion).toBe('1');
+		const [file] = skills;
 		expect(file.currentVersionId).toBe(skill.versions[4]);
 		expect(
 			file.snapshots
@@ -217,11 +216,12 @@ describe('Skills: only the versions that the selected Agents need travel', () =>
 		const { manifest, skills } = await readPackage(await exportAgents([follower]));
 
 		expect(manifest.packageFormatVersion).toBe('1');
-		expect(skills).toEqual([
-			expect.objectContaining({
+		expect(skills).toMatchObject([
+			{
 				id: skill.id,
-				skill: expect.objectContaining({ instructions: 'Instructions 3.' }),
-			}),
+				currentVersionId: skill.versions[2],
+				snapshots: [{ versionId: skill.versions[2], skill: { instructions: 'Instructions 3.' } }],
+			},
 		]);
 	});
 
@@ -271,7 +271,7 @@ describe('Skills: only the versions that the selected Agents need travel', () =>
 
 		const packageBuffer = await exportAgents([agent], ExportVersionPolicy.PublishedStrict);
 
-		const [file] = (await readPackage(packageBuffer)).skills as SerializedVersionedSkill[];
+		const [file] = (await readPackage(packageBuffer)).skills;
 		expect(file.snapshots.map(({ versionId }) => versionId)).toEqual([skill.versions[1]]);
 		await clearAgentsAndSkills();
 		await importInto(packageBuffer);

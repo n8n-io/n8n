@@ -8,10 +8,8 @@ import {
 } from '@/modules/n8n-packages/entities/agent/agent-import.types';
 import {
 	requiredSkillSelectionScopes,
-	type SharedSkillWrite,
 	type SkillSelectionPlan,
 } from '@/modules/n8n-packages/entities/skill/skill-import.types';
-import { requiredSharedSkillScopes } from '@/modules/n8n-packages/engine/import-gates';
 
 import { resolvePublicApiRoutes, scopesInRequirement } from '../../public-api-route-resolver';
 
@@ -36,15 +34,14 @@ describe('Public API scope parity', () => {
 			}),
 		);
 		for (const scope of plannedScopes) consumed.add(scope);
-		const createAndUpdate = [
-			{ base: undefined },
-			{ base: { skillHash: 'hash', versionId: 'version' } },
-		] as SharedSkillWrite[];
-		for (const scope of requiredSharedSkillScopes([{ shared: createAndUpdate }])) {
-			consumed.add(scope);
-		}
+		const items = [null, 'version'].map((expectedVersionId) =>
+			mock<NonNullable<SkillSelectionPlan['snapshots']>['items'][number]>({
+				input: mock({ expectedVersionId }),
+				preview: mock({ addedSnapshots: [mock()] }),
+			}),
+		);
 		for (const scope of requiredSkillSelectionScopes(
-			mock<SkillSelectionPlan>({ removals: [mock()] }),
+			mock<SkillSelectionPlan>({ removals: [mock()], snapshots: mock({ items }) }),
 		)) {
 			consumed.add(scope);
 		}

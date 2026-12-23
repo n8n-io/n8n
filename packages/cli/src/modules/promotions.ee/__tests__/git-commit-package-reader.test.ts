@@ -5,7 +5,7 @@ import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schem
 import { commitFileSource, GitCommitPackageReader } from '../git-commit-package-reader';
 
 const files = new Map([
-	['manifest.json', Buffer.from(JSON.stringify({ packageFormatVersion: '1', projects: [] }))],
+	['manifest.json', Buffer.from(JSON.stringify({ packageFormatVersion: '3', projects: [] }))],
 	['projects/alpha-p1/project.json', Buffer.from('{"id":"p1","name":"Alpha"}')],
 ]);
 
