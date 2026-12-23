@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ArtifactToolCall, ArtifactTurn } from '../artifactTurns';
-import { collectRestrictedTypeViolations } from '../restrictedTypes';
+import type { ArtifactToolCall, ArtifactTurn } from '@/features/ai/instanceAi/artifactTurns';
+import { collectRestrictedTypeViolations } from '@/features/ai/instanceAi/restrictedTypes';
 
 const gmailTrigger = {
 	kind: 'node-type-unavailable',
