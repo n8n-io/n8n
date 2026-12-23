@@ -15,8 +15,8 @@ import {
 	ExecutionFileCleanup,
 	ExecutionQueryService,
 	ExecutionStartHandler,
-	neverRetry,
 	OrchestrationWorker,
+	retryByNodePolicy,
 	ResumeRequestService,
 	RoundRecordedHandler,
 	StartExecutionService,
@@ -117,7 +117,7 @@ export interface EngineRuntimeOptions {
 	resumeSecret?: string;
 	/** How often to fire waits whose deadline has passed. Defaults to a minute. */
 	waitSweepIntervalMs?: number;
-	/** Decides if a failed step runs again, and when. Defaults to never. */
+	/** Decides if a failed step runs again, and when. Defaults to the retry policy of its node. */
 	decideRetry?: RetryDecision;
 	/**
 	 * How long a row can stay `queued` or `running` before the engine treats it
@@ -174,7 +174,7 @@ export function createEngineRuntime({
 	externalDependencies,
 	resumeSecret: givenResumeSecret,
 	waitSweepIntervalMs,
-	decideRetry = neverRetry,
+	decideRetry = retryByNodePolicy,
 	workQueueFactory,
 	concurrency = {},
 	staleness,
