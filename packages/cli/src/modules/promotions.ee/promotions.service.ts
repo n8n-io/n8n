@@ -77,7 +77,6 @@ import {
 	appendMissingDependencies,
 	buildInstancePromotionCommitMessage,
 	buildProjectLeaveCommitMessage,
-	buildProjectRemovalCommitMessage,
 	buildSelectionPromotionCommitMessage,
 	type NamedRef,
 } from './promotion-commit-message';
@@ -537,7 +536,7 @@ export class PromotionsService {
 				project,
 				actor,
 				signal,
-				buildProjectRemovalCommitMessage(project),
+				buildProjectLeaveCommitMessage(project),
 			);
 			return pushed && { instanceEnvironmentId: input.environmentId, commitSha: pushed.commitSha };
 		} catch (error) {
