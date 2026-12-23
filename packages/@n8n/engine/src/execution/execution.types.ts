@@ -387,14 +387,17 @@ export type SubExecutionOutcome =
 	| { status: 'failed' | 'cancelled'; error: StepError };
 
 /**
- * What ended a step's wait, recorded on the row when it resumed. A deadline
- * carries nothing: the declaration already holds the outputs to emit, or, for
- * a retry wait, says to run the node again. A request carries the outputs the
- * node's resume path produced where the request arrived, and the engine emits
- * them unread. A request and the deadline of an executor's wait run no node
- * code. The deadline of a retry wait does. A sub-execution resume does too,
- * see `SubExecutionResumeCause`, and so does a round resume: every action of
- * `round` settled, and the node runs again with the continuation.
+ * What ended a step's wait, recorded on the row when it resumed.
+ *
+ * - `deadline`: carries nothing. After an executor's wait, the engine emits the
+ *   outputs in the declaration, and no node code runs. After a retry wait, the
+ *   node runs again.
+ * - `request`: carries the outputs that the node's resume path produced where
+ *   the request arrived. The engine emits them unread, and no node code runs.
+ * - `round`: every action of `round` settled. The node runs again with the
+ *   continuation.
+ * - `subExecution`: the sub-execution ended. The node runs again, see
+ *   `SubExecutionResumeCause`.
  */
 export type ResumeCause =
 	| { kind: 'deadline' }
@@ -434,6 +437,8 @@ export interface StepError {
 	 * `engine` when the engine wrote the error itself and the node did not
 	 * throw it: the worker of the step stopped, or a sub-execution could not
 	 * start. Such a step never runs again.
+	 *
+	 * TODO(BLOX-7161): replace this with better error information.
 	 */
 	origin?: 'engine';
 }
