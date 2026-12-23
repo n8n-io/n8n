@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from '../../composables/useI18n';
 import type { WorkflowSuggestion } from '../../types/assistant';
 
 interface Props {
@@ -6,6 +7,8 @@ interface Props {
 	disabled?: boolean;
 	streaming?: boolean;
 }
+
+const { t } = useI18n();
 
 const emit = defineEmits<{
 	suggestionClick: [suggestion: WorkflowSuggestion];
@@ -35,7 +38,7 @@ function onSuggestionClick(suggestion: WorkflowSuggestion) {
 			v-if="suggestions.length > 0 && !streaming"
 			:class="$style.pillsContainer"
 			role="group"
-			aria-label="Workflow suggestions"
+			:aria-label="t('promptInputSuggestions.label')"
 		>
 			<button
 				v-for="suggestion in suggestions"

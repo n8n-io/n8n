@@ -11,6 +11,7 @@ import {
 } from 'reka-ui';
 import { computed, inject, nextTick, onBeforeUnmount, ref, useCssModule, watch } from 'vue';
 
+import { useI18n } from '../../composables/useI18n';
 import { useScrollEdges } from '../../composables/useScrollEdges';
 import Icon from '../N8nIcon/Icon.vue';
 import N8nLoading from '../N8nLoading';
@@ -30,6 +31,8 @@ import DropdownMenuSearchableContent from './DropdownMenuSearchableContent.vue';
 import N8nText from '../N8nText/Text.vue';
 
 defineOptions({ name: 'N8nDropdownMenuItem', inheritAttrs: false });
+
+const { t } = useI18n();
 
 const props = withDefaults(
 	defineProps<
@@ -451,7 +454,7 @@ onBeforeUnmount(() => {
 									/>
 								</div>
 							</template>
-							<div v-else :class="$style['empty-state']">No items</div>
+							<div v-else :class="$style['empty-state']">{{ t('dropdownMenu.noItems') }}</div>
 						</template>
 					</DropdownMenuSearchableContent>
 
