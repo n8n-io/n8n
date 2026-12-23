@@ -484,6 +484,19 @@ describe('LeaseClaimer', () => {
 			await expect(txRunner.run.mock.results[0].value).rejects.toThrow('Lease claim timed out');
 		});
 
+		it('halves the batch after a claim that times out and doubles it again after one that commits', async () => {
+			leases.hasClaimableWithoutLocking.mockResolvedValue(true);
+			leases.lockAndFetchClaimable
+				.mockResolvedValueOnce([row('a'), row('b')])
+				.mockResolvedValueOnce([row('a')]);
+			leases.assignToSession.mockReturnValueOnce(new Promise(() => {}));
+
+			await startAndPoll('session-1', POLL_MS * 2 + CHECK_TIMEOUT_MS);
+
+			const limits = leases.lockAndFetchClaimable.mock.calls.map(([, limit]) => limit);
+			expect(limits).toEqual([BATCH, BATCH / 2, BATCH]);
+		});
+
 		it('bounds a held lease by its own session time left and fails it once the session changes', async () => {
 			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
 			leases.limitFencedTransaction.mockResolvedValue();

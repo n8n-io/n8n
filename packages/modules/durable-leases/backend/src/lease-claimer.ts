@@ -106,7 +106,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private lastSuccessfulCheckStartMs = 0;
 
-	constructor(private readonly deps: LeaseClaimerDeps) {}
+	/** Shrinks after a failed round, so that a database too slow for a full batch still commits a smaller one. */
+	private claimBatch: number;
+
+	constructor(private readonly deps: LeaseClaimerDeps) {
+		this.claimBatch = deps.config.claimBatch;
+	}
 
 	onSessionStarted(_sessionId: string): void {
 		this.lastSuccessfulCheckStartMs = this.deps.clock.monotonicMs();
@@ -320,6 +325,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			let batchFull = true;
 			while (batchFull && !this.stopped) batchFull = await this.claimRound();
 		} catch (error) {
+			this.claimBatch = Math.max(1, Math.floor(this.claimBatch / 2));
 			this.deps.logger.warn('Lease claim round failed', { kind: this.deps.kind, error });
 			this.deps.metrics.recordError(this.deps.kind, 'claim-round');
 		}
@@ -330,12 +336,14 @@ export class LeaseClaimer implements LeaseSessionListener {
 		const sessionId = session.currentSessionId;
 		if (sessionId === undefined) return false;
 
+		const batch = this.claimBatch;
 		// The database timeout cannot end a claim on a dead connection, so the round also gives up on its own.
 		const claimed = await withTimeout(
-			this.claimLeases(sessionId),
+			this.claimLeases(sessionId, batch),
 			config.heldLeaseCheckTimeoutMs,
 			() => new OperationalError('Lease claim timed out'),
 		);
+		this.claimBatch = Math.min(config.claimBatch, batch * 2);
 
 		// Counts every committed claim, also one not started because the claimer stopped or the session changed.
 		if (claimed.length > 0) metrics.recordClaims(kind, claimed.length);
@@ -347,11 +355,11 @@ export class LeaseClaimer implements LeaseSessionListener {
 		// Every round with a session writes the gauges, because the host drops writes until its metrics start.
 		metrics.setLeasesHeld(kind, this.heldCount);
 		metrics.setLeasesReady(kind, this.readyCount);
-		return claimed.length === config.claimBatch;
+		return claimed.length === batch;
 	}
 
-	/** Claims up to one batch for the session and returns the claimed leases once the claim committed. */
-	private async claimLeases(sessionId: string): Promise<ClaimedLease[]> {
+	/** Claims up to `batch` leases for the session and returns the claimed leases once the claim committed. */
+	private async claimLeases(sessionId: string, batch: number): Promise<ClaimedLease[]> {
 		const { kind, config, leases, kinds, sessions, txRunner, clock } = this.deps;
 		const timeoutMs = config.heldLeaseCheckTimeoutMs;
 		const startedMs = clock.monotonicMs();
@@ -368,7 +376,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			// The session can expire while the claim waits for the kind lock.
 			if (!(await sessions.existsUnexpired(sessionId, ctx))) return [];
 			const lockReadAtMs = clock.monotonicMs();
-			const rows = await leases.lockAndFetchClaimable(filter, config.claimBatch, ctx);
+			const rows = await leases.lockAndFetchClaimable(filter, batch, ctx);
 			// `advanceTokenCounter` rejects a count of zero.
 			if (rows.length === 0) return [];
 			await kinds.advanceTokenCounter(kind, rows.length, ctx);
