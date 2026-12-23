@@ -88,8 +88,14 @@ describe('AgentSessionDetails metadata', () => {
 		expect(tokensRow(mountDetails({ totalCost })).text()).toContain(`$${expected}`);
 	});
 
-	it('shows no price when the cost is unknown', () => {
+	it('shows the token count instead of a price when the cost is unknown', () => {
 		const wrapper = mountDetails({ totalCost: null });
+
+		expect(tokensRow(wrapper).text()).toBe('agentSessions.details.tokenCount:{"count":"1.3K"}');
+	});
+
+	it('shows no token row when the cost is unknown and there are no tokens', () => {
+		const wrapper = mountDetails({ totalCost: null, totalTokens: 0 });
 
 		expect(wrapper.find('[data-testid="agent-session-details-tokens"]').exists()).toBe(false);
 	});
@@ -140,10 +146,10 @@ describe('AgentSessionDetails context', () => {
 		expect(detail.text()).toContain('98%');
 	});
 
-	it('shows the session total in the section header', () => {
+	it('shows the saved session total in the section header', () => {
 		const total = mountDetails({ usage }).get('[data-testid="agent-session-details-usage-total"]');
 
-		expect(total.text()).toBe('1.3K');
+		expect(total.text()).toBe('26.4K');
 	});
 
 	it('hides the context when the session has no saved turns', () => {
