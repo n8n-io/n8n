@@ -17,15 +17,6 @@ import {
 } from './mcp-servers.constants';
 import { McpServersModule } from './mcp-servers.module';
 
-const waitForFlags = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('@n8n/stores/posthog.store', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@n8n/stores/posthog.store')>()),
-	waitForFeatureFlagsWithTimeout: waitForFlags,
-}));
-
-/** The value of the PostHog flag. A test can change it while a guard waits. */
-const flags = { customMcpServers: false };
-
 const stub = { render: () => null };
 
 const route = (name: string) => {
@@ -79,8 +70,7 @@ function setUp({
 } = {}) {
 	useSettingsStore().moduleSettings = { 'mcp-servers': { enabled } };
 	useRBACStore().setGlobalScopes(globalScopes);
-	flags.customMcpServers = flag;
-	capabilityRegistry.provide(capabilities.customMcpServersEnabled, () => flags.customMcpServers);
+	capabilityRegistry.provide(capabilities.customMcpServersEnabled, () => flag);
 	capabilityRegistry.provide(capabilities.projectPermissions, {
 		scopesFor: () => scopes,
 		isReadOnly: () => false,
@@ -90,7 +80,6 @@ function setUp({
 describe('McpServersModule', () => {
 	afterEach(() => {
 		capabilityRegistry.clear();
-		vi.clearAllMocks();
 	});
 
 	it('has the id of the backend module', () => {
@@ -173,6 +162,24 @@ describe('McpServersModule', () => {
 	});
 
 	describe('routes', () => {
+		it('makes the shell wait for late feature flags before each route guard', () => {
+			const guarded = (McpServersModule.routes ?? []).filter(
+				(candidate) => 'beforeEnter' in candidate,
+			);
+
+			expect(guarded.map((candidate) => candidate.name)).toEqual([
+				MCP_SERVERS_SETTINGS_VIEW,
+				MCP_SERVERS_LIST_VIEW,
+				PROJECT_MCP_SERVERS,
+				MCP_SERVER_VIEW,
+				MCP_SERVER_CONNECTIONS_VIEW,
+				MCP_SERVER_LOGS_VIEW,
+			]);
+			for (const candidate of guarded) {
+				expect(candidate.meta?.waitForFeatureFlags).toBe(true);
+			}
+		});
+
 		it('opens the settings route when the flag is on, even while the admin switch is off', async () => {
 			setUp({ flag: true, enabled: false });
 			const router = createTestRouter();
@@ -290,48 +297,6 @@ describe('McpServersModule', () => {
 			await router.push('/projects/project-1/mcp-servers/server-1');
 
 			expect(router.currentRoute.value.name).toBe(VIEWS.PROJECTS_WORKFLOWS);
-		});
-	});
-
-	describe('flags that arrive after the page opens', () => {
-		it.each([
-			['/settings/mcp-servers', MCP_SERVERS_SETTINGS_VIEW],
-			['/home/mcp-servers', MCP_SERVERS_LIST_VIEW],
-			['/projects/project-1/mcp-servers', PROJECT_MCP_SERVERS],
-			['/projects/project-1/mcp-servers/server-1', MCP_SERVER_VIEW],
-			['/projects/project-1/mcp-servers/server-1/access', MCP_SERVER_CONNECTIONS_VIEW],
-			['/projects/project-1/mcp-servers/server-1/logs', MCP_SERVER_LOGS_VIEW],
-		])('opens %s when the flag arrives while the guard waits', async (path, name) => {
-			setUp({ flag: false, scopes: ['mcpServer:list', 'mcpServer:read'] });
-			waitForFlags.mockImplementationOnce(async () => {
-				flags.customMcpServers = true;
-			});
-			const router = createTestRouter();
-
-			await router.push(path);
-
-			expect(waitForFlags).toHaveBeenCalledWith(expect.anything(), 3000);
-			expect(router.currentRoute.value.name).toBe(name);
-		});
-
-		it('redirects when the flag is still off after the wait', async () => {
-			setUp({ flag: false });
-			const router = createTestRouter();
-
-			await router.push('/home/mcp-servers');
-
-			expect(waitForFlags).toHaveBeenCalledTimes(1);
-			expect(router.currentRoute.value.name).toBe(VIEWS.WORKFLOWS);
-		});
-
-		it('does not wait when the flag is already on', async () => {
-			setUp({ scopes: ['mcpServer:read'] });
-			const router = createTestRouter();
-
-			await router.push('/projects/project-1/mcp-servers/server-1');
-
-			expect(waitForFlags).not.toHaveBeenCalled();
-			expect(router.currentRoute.value.name).toBe(MCP_SERVER_VIEW);
 		});
 	});
 });
