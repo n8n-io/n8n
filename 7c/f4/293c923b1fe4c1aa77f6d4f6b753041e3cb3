@@ -1,0 +1,16 @@
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCard.test.ts
+  h_9b272a633435fb 19-29,420
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.test.ts
+  h_9b272a633435fb 35-45,268
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7cf4293c923b1fe4c1aa77f6d4f6b753041e3cb3",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

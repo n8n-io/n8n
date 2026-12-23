@@ -1,0 +1,19 @@
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.test.ts
+  s_083f010a6d6c62::t_bd406a2726a4aa 712-715
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bc17ce46ef17d0b2db79f83b1fe3bfbee7805d46",
+  "prompts": {},
+  "sessions": {
+    "s_083f010a6d6c62": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c75fd2d9-d005-4f93-b1d0-18e974151286",
+        "model": "unknown"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
