@@ -16,13 +16,14 @@ const parser = new N8nPackageParser(
 );
 const manifest = { sourceId: 'source', sourceN8nVersion: '3.6.0' };
 
-it.each(['1', '2', '3'])('keeps production format %s available', async (packageFormatVersion) => {
+it('reads the current format', async () => {
+	const packageFormatVersion = '3';
 	const reader = mock<PackageReader>();
 	reader.readManifest.mockResolvedValue({ ...manifest, packageFormatVersion });
 	await expect(parser.getManifest(reader)).resolves.toEqual({ ...manifest, packageFormatVersion });
 });
 
-it.each(['4', '99', '999999'])(
+it.each(['1', '2', '4', '99', '999999'])(
 	'rejects unsupported format %s before reading any entity',
 	async (packageFormatVersion) => {
 		const reader = mock<PackageReader>();
@@ -35,7 +36,7 @@ it.each(['4', '99', '999999'])(
 			'getProjects',
 		] as const) {
 			await expect(parser[method](reader)).rejects.toThrow(
-				`Package format ${packageFormatVersion} is not supported. Update the destination n8n instance`,
+				`Package format ${packageFormatVersion} is not supported. Expected format 3.`,
 			);
 		}
 		expect(reader.readFile).not.toHaveBeenCalled();
@@ -59,23 +60,3 @@ it.each([undefined, null, 3, '', 'v3', '03', {}, []])(
 		await expect(parser.getManifest(reader)).rejects.toThrow('Package manifest failed validation');
 	},
 );
-
-it('rejects snapshot payloads mislabeled as format 2', async () => {
-	const reader = mock<PackageReader>();
-	reader.readManifest.mockResolvedValue({
-		...manifest,
-		packageFormatVersion: '2',
-		selectedSkillIds: ['skill'],
-		skills: [{ id: 'skill', name: 'Skill', target: 'skills/skill' }],
-	});
-	reader.readFile.mockResolvedValue(
-		Buffer.from(
-			JSON.stringify({
-				id: 'skill',
-				scope: 'project',
-				snapshots: [{ versionId: 'a3f66800-1111-4111-8111-000000000001' }],
-			}),
-		),
-	);
-	await expect(parser.getSkills(reader)).rejects.toThrow('failed schema validation');
-});

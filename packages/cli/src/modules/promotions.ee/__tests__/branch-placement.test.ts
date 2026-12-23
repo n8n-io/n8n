@@ -3,7 +3,7 @@ import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schem
 import { containerMoves, staleWorkflowTargets } from '../branch-placement';
 
 const baseMetadata = {
-	packageFormatVersion: '1' as const,
+	packageFormatVersion: '3' as const,
 	sourceN8nVersion: '1.0.0',
 	sourceId: 'instance-1',
 };

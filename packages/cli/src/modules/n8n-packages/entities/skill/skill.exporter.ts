@@ -1,6 +1,5 @@
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { UnexpectedError } from '@n8n/errors';
 
 import {
 	SkillAccessService,
@@ -14,8 +13,8 @@ import {
 import { projectScopedDirectory, writeManifestEntry } from '../../io/manifest-entry';
 import type { PackageWriter } from '../../io/package-writer';
 import type { ManifestEntry } from '../../spec/manifest.schema';
-import { serializedSkillSchema, type PackageSkill } from '../../spec/serialized/skill.schema';
 import {
+	packageSkillName,
 	serializedVersionedSkillSchema,
 	type SerializedSkillSnapshot,
 } from '../../spec/serialized/skill-snapshot.schema';
@@ -30,7 +29,7 @@ export interface SkillExportRequest {
 	skillIds?: string[];
 	/** Project package targets. Without them, every skill goes to the top-level `skills/`. */
 	projectTargetsById?: Map<string, string>;
-	/** Writes the n8n Assistant and MCP client availability of each Skill. This needs format 3. */
+	/** Writes the n8n Assistant and MCP client availability of each Skill. */
 	includeAvailability?: boolean;
 }
 
@@ -41,12 +40,7 @@ type SelectedSkill = {
 	snapshots: Map<string, SerializedSkillSnapshot>;
 };
 
-/**
- * Writes only the saved versions that the selection needs. Snapshots (format 3) are needed
- * only when an exported Agent pins a Skill version or the caller asks for Skill availability.
- * Otherwise each Skill is written at its current version in the format 1 and 2 shape, so older
- * destinations can still import it.
- */
+/** Writes only the saved versions that the selection needs. */
 @Service()
 export class SkillExporter {
 	constructor(
@@ -62,11 +56,7 @@ export class SkillExporter {
 		const entries: ManifestEntry[] = [];
 		const snapshotIds = new Map<string, string>();
 		const includeAvailability = request.includeAvailability === true;
-		const withSnapshots =
-			refs.length > 0 &&
-			(includeAvailability ||
-				request.agents.some(({ skills }) => skills.some(({ versionId }) => versionId)));
-		if (refs.length === 0) return { entries, snapshotIds, withSnapshots };
+		if (refs.length === 0) return { entries, snapshotIds };
 		const { latest, pinned } = await this.skillService.findForExport(
 			[...new Set(refs.filter((ref) => !ref.versionId).map(({ id }) => id))],
 			[...new Set(refs.flatMap(({ versionId }) => versionId ?? []))],
@@ -114,7 +104,7 @@ export class SkillExporter {
 			skills.set(id, skill);
 		}
 		for (const [id, skill] of skills) {
-			const serialized = serializeSkill(id, skill, withSnapshots, includeAvailability);
+			const serialized = serializeSkill(id, skill, includeAvailability);
 			const ownerProjectId = skill.target.projectId ?? undefined;
 			if (
 				request.skillIds?.includes(id) &&
@@ -138,45 +128,22 @@ export class SkillExporter {
 					directory,
 					{
 						id,
-						name: (
-							skill.snapshots.get(skill.currentVersionId ?? '') ?? [...skill.snapshots.values()][0]
-						).skill.name,
+						name: packageSkillName(serialized),
 					},
 					serialized,
 				),
 			);
 		}
-		return { entries, snapshotIds, withSnapshots };
+		return { entries, snapshotIds };
 	}
 }
 
-function serializeSkill(
-	id: string,
-	skill: SelectedSkill,
-	withSnapshots: boolean,
-	includeAvailability: boolean,
-): PackageSkill {
-	const scope = skillScopeOf(skill.target);
-	if (withSnapshots) {
-		return serializedVersionedSkillSchema.parse({
-			id,
-			scope,
-			currentVersionId: skill.currentVersionId,
-			snapshots: [...skill.snapshots.values()],
-			...(includeAvailability ? skill.availability : {}),
-		});
-	}
-	// Without pins, every reference is a follower or a direct selection of the current version.
-	const current = skill.snapshots.get(skill.currentVersionId ?? '');
-	if (!current) {
-		throw new UnexpectedError('A Skill without pins has no current version to export', {
-			extra: { skillId: id },
-		});
-	}
-	return serializedSkillSchema.parse({
+function serializeSkill(id: string, skill: SelectedSkill, includeAvailability: boolean) {
+	return serializedVersionedSkillSchema.parse({
 		id,
-		scope,
-		skill: current.skill,
-		frontmatter: current.frontmatter,
+		scope: skillScopeOf(skill.target),
+		currentVersionId: skill.currentVersionId,
+		snapshots: [...skill.snapshots.values()],
+		...(includeAvailability ? skill.availability : {}),
 	});
 }

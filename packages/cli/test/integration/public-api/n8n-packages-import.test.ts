@@ -83,7 +83,7 @@ async function buildImportPackage(
 	writer.writeFile(
 		'manifest.json',
 		JSON.stringify({
-			packageFormatVersion: '1',
+			packageFormatVersion: '3',
 			sourceN8nVersion: '1.0.0',
 			sourceId: 'http-integration-source',
 			workflows: [{ id: wfId, name: 'HTTP Imported', target: `workflows/${wfId}` }],

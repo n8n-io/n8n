@@ -1,4 +1,4 @@
-import { snapshotPackageManifestSchema, packageManifestSchema } from '../manifest.schema';
+import { packageManifestSchema } from '../manifest.schema';
 import {
 	serializedSkillSnapshotSchema,
 	serializedVersionedSkillSchema,
@@ -140,7 +140,6 @@ it.each([
 });
 
 it('accepts format 3 in the production manifest schema', () => {
-	expect(snapshotPackageManifestSchema.parse(manifest)).toEqual(manifest);
 	expect(packageManifestSchema.parse(manifest)).toEqual(manifest);
 });
 
@@ -151,5 +150,5 @@ it.each([
 	{ ...manifest, selectedSkillIds: ['missing'] },
 	{ ...manifest, skills: [{ ...manifest.skills[0], target: '../support' }] },
 ])('rejects malformed or incompatible snapshot manifests', (input) => {
-	expect(snapshotPackageManifestSchema.safeParse(input).success).toBe(false);
+	expect(packageManifestSchema.safeParse(input).success).toBe(false);
 });

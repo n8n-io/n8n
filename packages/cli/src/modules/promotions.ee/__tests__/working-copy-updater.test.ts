@@ -27,7 +27,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 import type { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
-import { serializedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill.schema';
+import { serializedVersionedSkillSchema } from '@/modules/n8n-packages';
 
 import type { BranchLayout } from '../branch-placement';
 import { PromotionsWorkflowsMovedCrossProjectError } from '../promotions-selective-push.error';
@@ -35,7 +35,7 @@ import { WorkingCopyUpdater } from '../working-copy-updater';
 import type { SelectivePushOptions } from '../working-copy-updater';
 
 const baseMetadata = {
-	packageFormatVersion: '1' as const,
+	packageFormatVersion: '3' as const,
 	sourceN8nVersion: '1.0.0',
 	sourceId: 'inst-1',
 };
@@ -621,15 +621,22 @@ describe('WorkingCopyUpdater', () => {
 			const agentFile = JSON.stringify({ id: 'a1', name: 'Agent' });
 			const metadata = JSON.stringify({ versionId: 'v1', publishedVersionId: 'v1' });
 			const agentFolder = JSON.stringify({ id: 'f1', name: 'Sales', resourceType: 'agent' });
-			const skill = serializedSkillSchema.parse({
+			const currentVersionId = '11111111-1111-4111-8111-111111111111';
+			const skill = serializedVersionedSkillSchema.parse({
 				id: 'skill_triage',
 				scope: 'project',
-				skill: {
-					name: 'Triage',
-					description: 'Triage support requests',
-					instructions: 'Read requests.',
-				},
-				frontmatter: null,
+				currentVersionId,
+				snapshots: [
+					{
+						versionId: currentVersionId,
+						skill: {
+							name: 'Triage',
+							description: 'Triage support requests',
+							instructions: 'Read requests.',
+						},
+						frontmatter: null,
+					},
+				],
 			});
 			const skillFile = JSON.stringify(skill);
 			const renamed = { ...alpha, name: 'Renamed', target: 'projects/renamed' };

@@ -5,7 +5,7 @@ import type { z } from 'zod';
 import { entityFilePath } from '../io/manifest-entry';
 import type { PackageReader } from '../io/package-reader';
 import {
-	snapshotPackageManifestSchema,
+	packageManifestSchema,
 	type ManifestEntry,
 	type PackageManifest,
 } from '../spec/manifest.schema';
@@ -20,7 +20,7 @@ import {
 
 /** Validate snapshot identities and Agent references before planning writes. */
 export async function parseSkillSnapshotPackage(reader: PackageReader) {
-	const parsedManifest = snapshotPackageManifestSchema.safeParse(await reader.readManifest());
+	const parsedManifest = packageManifestSchema.safeParse(await reader.readManifest());
 	if (!parsedManifest.success) {
 		throw BadRequestError.wrap(
 			'Package snapshot manifest failed validation.',

@@ -28,7 +28,7 @@ import {
 import { commitFileSource } from '../git-commit-package-reader';
 
 const header: DerivedPackageHeader = {
-	packageFormatVersion: '1',
+	packageFormatVersion: '3',
 	sourceN8nVersion: '1.99.0',
 	sourceId: 'inst-1',
 };
@@ -166,7 +166,7 @@ function makeReader(instanceId = 'inst-test'): DerivedPackageReader {
 describe('derivePackage', () => {
 	it('omits empty entity lists and requirements', () => {
 		expect(derivePackage(emptyInventory(), header, extractors)).toEqual({
-			packageFormatVersion: '1',
+			packageFormatVersion: '3',
 			sourceN8nVersion: '1.99.0',
 			sourceId: 'inst-1',
 		});
@@ -480,7 +480,7 @@ describe('canonicalizeManifest', () => {
 
 	it('adds no keys that the input does not have', () => {
 		const input: PackageManifest = {
-			packageFormatVersion: '1',
+			packageFormatVersion: '3',
 			sourceN8nVersion: '1.99.0',
 			sourceId: 'inst-1',
 			workflows: [{ id: 'w1', name: 'A', target: 'workflows/a-w1', isArchived: false }],
@@ -661,6 +661,7 @@ describe('DerivedPackageReader', () => {
 			{ id: 'w1', name: 'Root', target: 'projects/alpha-p1/workflows/root-w1', isArchived: false },
 		]);
 		expect(result?.manifest.sourceId).toBe('inst-test');
+		expect(result?.manifest.packageFormatVersion).toBe('3');
 		expect(result?.manifest).not.toEqual(
 			expect.objectContaining({
 				projects: [{ id: 'stale', name: 'Stale', target: 'projects/stale' }],
@@ -938,7 +939,7 @@ describe('freezeDerivedPackage', () => {
 		expect(() =>
 			freezeDerivedPackage({
 				inventory: emptyInventory({ workflows: [workflow] }),
-				manifest: { packageFormatVersion: '1', sourceN8nVersion: '1', sourceId: 'i' },
+				manifest: { packageFormatVersion: '3', sourceN8nVersion: '1', sourceId: 'i' },
 			}),
 		).toThrow('projects/p/workflows/deep-w1/workflow.json is nested too deeply');
 	});
@@ -954,7 +955,7 @@ describe('freezeDerivedPackage', () => {
 				inventory: emptyInventory({
 					credentials: [credential as unknown as PackageDirectoryInventory['credentials'][number]],
 				}),
-				manifest: { packageFormatVersion: '1', sourceN8nVersion: '1', sourceId: 'i' },
+				manifest: { packageFormatVersion: '3', sourceN8nVersion: '1', sourceId: 'i' },
 			});
 
 		expect(freeze).toThrow(UserError);

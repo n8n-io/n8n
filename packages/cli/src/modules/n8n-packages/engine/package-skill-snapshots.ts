@@ -21,7 +21,7 @@ import {
 } from '../entities/skill/skill-snapshot-plan';
 import type { ImportRequest } from '../n8n-packages.types';
 import type { PackageManifest } from '../spec/manifest.schema';
-import type { PackageSkill } from '../spec/serialized/skill.schema';
+import type { SerializedVersionedSkill } from '../spec/serialized/skill-snapshot.schema';
 
 type SkillSnapshotImportResult = Awaited<ReturnType<SkillService['importSnapshots']>>;
 
@@ -40,27 +40,24 @@ export class PackageSkillSnapshots {
 	async plan(
 		request: ImportRequest,
 		manifest: PackageManifest,
-		skills: PackageSkill[],
-		selected: Array<{ skill: PackageSkill; projectId: string | null }>,
+		skills: SerializedVersionedSkill[],
+		selected: Array<{ skill: SerializedVersionedSkill; projectId: string | null }>,
 		deletedIds: string[],
 		plans: ImportPlan[],
 		options: { pendingProjectIds?: Set<string>; allowedProjectIds: Set<string> },
 	): Promise<SkillSelectionPlan> {
 		const { pendingProjectIds } = options;
-		const plan = await this.importer.planSelected(
-			request.user,
-			[],
-			deletedIds,
-			request.conflictPolicy,
-			options,
-		);
+		const plan = await this.importer.planRemovals(request.user, deletedIds, options);
 		plan.snapshotDependenciesOnly = selected.length === 0 && deletedIds.length === 0;
 		const selections = new Map<
 			string,
 			Omit<SnapshotSkillSelection, 'localId'> & { dependency: boolean }
 		>();
-		const add = (skill: PackageSkill, projectId: string | null, dependency: boolean) => {
-			if (!('snapshots' in skill)) throw new BadRequestError('Format 3 requires Skill snapshots.');
+		const add = (
+			skill: SerializedVersionedSkill,
+			projectId: string | null,
+			dependency: boolean,
+		) => {
 			if (!dependency && !skill.currentVersionId)
 				throw new BadRequestError('A selected Skill requires a current snapshot.');
 			const target = { projectId: skill.scope === 'instance' ? null : projectId };
@@ -151,7 +148,7 @@ export class PackageSkillSnapshots {
 	}
 
 	async apply(
-		request: ImportRequest,
+		request: Pick<ImportRequest, 'user'>,
 		plan: SkillSnapshotPlan,
 		scopes: ImportPlan[],
 	): Promise<AppliedSkillSelection> {

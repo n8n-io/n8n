@@ -27,7 +27,7 @@ describe('commitFileSource', () => {
 describe('GitCommitPackageReader', () => {
 	it('returns the manifest that it was given, not the committed manifest.json', async () => {
 		const derived: PackageManifest = {
-			packageFormatVersion: '1',
+			packageFormatVersion: '3',
 			sourceN8nVersion: '1.0.0',
 			sourceId: 'inst-1',
 			projects: [{ id: 'p1', name: 'Alpha', target: 'projects/alpha-p1' }],

@@ -1,7 +1,7 @@
 import { mock } from 'vitest-mock-extended';
 
 import type { PackageReader } from '../../io/package-reader';
-import type { SnapshotPackageManifest } from '../../spec/manifest.schema';
+import type { PackageManifest } from '../../spec/manifest.schema';
 import type { SerializedVersionedSkill } from '../../spec/serialized/skill-snapshot.schema';
 import type { SerializedVersionedAgent } from '../../spec/serialized/versioned-agent.schema';
 import { parseSkillSnapshotPackage } from '../skill-snapshot-package-parser';
@@ -34,7 +34,7 @@ function fixture() {
 			skills: [{ type: 'skill', id: skill.id, versionId: historicalId }],
 		},
 	};
-	const manifest: SnapshotPackageManifest = {
+	const manifest: PackageManifest = {
 		packageFormatVersion: '3',
 		sourceId: 'source',
 		sourceN8nVersion: '3.6.0',

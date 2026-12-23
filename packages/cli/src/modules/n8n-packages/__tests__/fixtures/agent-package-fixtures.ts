@@ -6,7 +6,7 @@ import type {
 	serializedAgentSchema,
 	SerializedAgentTool,
 } from '../../spec/serialized/agent.schema';
-import type { SerializedSkill } from '../../spec/serialized/skill.schema';
+import type { SerializedVersionedSkill } from '../../spec/serialized/skill-snapshot.schema';
 
 export interface AgentPackageFixture {
 	manifest: PackageManifest & { agents: ManifestEntry[]; skills: ManifestEntry[] };
@@ -21,18 +21,31 @@ function agentSkillFile(entry: ManifestEntry): {
 	const id = `${entry.id}_skill`;
 	const name = `${entry.name} reference`;
 	const target = entry.target.replace(/agents\/[^/]+$/, `skills/${id}`);
-	const skill: SerializedSkill = {
+	const versionId =
+		entry.id === 'support_source'
+			? '11111111-1111-4111-8111-111111111111'
+			: '22222222-2222-4222-8222-222222222222';
+	const skill: SerializedVersionedSkill = {
 		id,
 		scope: 'project',
-		skill: {
-			name,
-			description: 'Use the support reference.',
-			instructions: 'Read references/guide.md.',
-			references: [
-				{ path: 'references/guide.md', content: `# ${entry.name}\nKeep this reference text.\n` },
-			],
-		},
-		frontmatter: { license: 'MIT' },
+		currentVersionId: versionId,
+		snapshots: [
+			{
+				versionId,
+				skill: {
+					name,
+					description: 'Use the support reference.',
+					instructions: 'Read references/guide.md.',
+					references: [
+						{
+							path: 'references/guide.md',
+							content: `# ${entry.name}\nKeep this reference text.\n`,
+						},
+					],
+				},
+				frontmatter: { license: 'MIT' },
+			},
+		],
 	};
 	return { entry: { id, name, target }, files: { [`${target}/skill.json`]: skill } };
 }
@@ -97,7 +110,7 @@ export function looseAgentsFixture(): AgentPackageFixture {
 	];
 	return {
 		manifest: {
-			packageFormatVersion: '1',
+			packageFormatVersion: '3',
 			sourceN8nVersion: '2.0.0',
 			sourceId: 'source-instance',
 			agents,
