@@ -600,6 +600,7 @@ patchedDependencies:
   '@types/ws@8.18.1': patches/@types__ws@8.18.1.patch
   ics: patches/ics.patch
   minifaker: patches/minifaker.patch
+  monocart-coverage-reports@2.12.12: patches/monocart-coverage-reports@2.12.12.patch
   multer@2.5.0: patches/multer@2.5.0.patch
   z-vue-scan: patches/z-vue-scan.patch
   '@lezer/highlight': patches/@lezer__highlight.patch

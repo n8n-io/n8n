@@ -157,10 +157,11 @@ export const BACKEND_BY_SPEC_DIR = backendBySpecDir();
  */
 export const BACKEND_BOOT_DIR = `${BACKEND_BY_SPEC_DIR}/_boot`;
 
-/** Spec id = project-relative path — the id the runner and impact map key on.
- *  Shared by the frontend and backend per-spec coverage fixtures. */
+/** Keep each case in its own coverage directory for this experiment. */
 export function specId(testInfo: TestInfo): string {
-	return relative(process.cwd(), testInfo.file).split('\\').join('/');
+	return process.env.PER_TEST_REPLAY === '1'
+		? testInfo.testId
+		: relative(process.cwd(), testInfo.file).split('\\').join('/');
 }
 
 /** Filesystem-safe slug for a spec id (per-spec coverage directory name). */

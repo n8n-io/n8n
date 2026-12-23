@@ -1,0 +1,32 @@
+diff --git a/lib/converter/ast-visitor.js b/lib/converter/ast-visitor.js
+index b25fb5bed9a7fa52d3c07411eebde5cc0c8950cd..b104ad7d1072f38ab5ef12560c49764bf525ff78 100644
+--- a/lib/converter/ast-visitor.js
++++ b/lib/converter/ast-visitor.js
+@@ -35,7 +35,7 @@ const getParentCount = (reverseParents, functionCount) => {
+ const getFunctionRange = (start, end, type, coverageInfo) => {
+ 
+     const {
+-        functionMap, functionNameMap, functionStaticRanges, functionUncoveredRanges
++        functionMap, functionNameMap, functionStaticRanges
+     } = coverageInfo;
+ 
+     // exact matched in functionMap
+@@ -56,8 +56,6 @@ const getFunctionRange = (start, end, type, coverageInfo) => {
+         }
+     }
+ 
+-    // find in uncoveredRanges
+-    return Util.findInRanges(start, end, functionUncoveredRanges, 'startOffset', 'endOffset');
+ };
+ 
+ const getFunctionBlock = (start, end, functionState) => {
+@@ -731,7 +729,8 @@ const findFunctionRange = (item, coverageInfo) => {
+ 
+     }
+ 
+-
++    // Check every method offset before falling back to an uncovered enclosing range.
++    return Util.findInRanges(start, end, coverageInfo.functionUncoveredRanges, 'startOffset', 'endOffset');
+ };
+ 
+ const collectAstInfo = (ast, coverageInfo) => {

@@ -144,6 +144,9 @@ export default defineQualityConfig({
 
 	reporter: [
 		...qualityReporters(),
+		...(process.env.PER_TEST_REPLAY === '1'
+			? ([['./scripts/per-test-reporter.cjs']] as const)
+			: []),
 		...(process.env.PLAYWRIGHT_A11Y_REPORT ? ([['./reporters/a11y-reporter.ts']] as const) : []),
 		...(process.env.LANGSMITH_API_KEY ? ([['./reporters/langsmith-eval.ts']] as const) : []),
 	],

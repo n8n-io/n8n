@@ -28,6 +28,7 @@ const sh = (cmd, args, env = {}) =>
 // heap (NODE_OPTIONS is unset for this job). Playwright forks workers with the
 // parent env, so setting it here reaches them.
 const test = sh('pnpm', ['test:container:coverage', ...forwarded], {
+	PER_TEST_REPLAY: '1',
 	NODE_OPTIONS: '--max-old-space-size=8192',
 });
 
@@ -41,13 +42,8 @@ try {
 	execFileSync('rm', ['-rf', 'img-dist']);
 	execFileSync('docker', ['cp', `${cid}:/usr/local/lib/node_modules/n8n`, './img-dist']);
 	execFileSync('docker', ['rm', cid], { stdio: 'ignore' });
-	sh('pnpm', ['coverage:emit-shard'], {
-		IMAGE_DIST_ROOT: `${process.cwd()}/img-dist`,
-		N8N_COVERAGE_DIR: `${process.cwd()}/coverage/.backend-v8`,
-		// monocart's generate() is memory-hungry; containers are stopped, RAM is free.
-		NODE_OPTIONS: '--max-old-space-size=12288',
-	});
-	sh('pnpm', ['coverage:emit-spec-lcovs']);
+	// Skip the shard-wide report. Its generator cleans the case manifest directory.
+	sh('pnpm', ['coverage:emit-spec-lcovs'], { NODE_OPTIONS: '--max-old-space-size=8192' });
 	// Per-spec BACKEND lcovs (DEVP-370) — needs the image dist for dist→.ts resolution.
 	sh('pnpm', ['coverage:emit-spec-backend-lcovs'], {
 		IMAGE_DIST_ROOT: `${process.cwd()}/img-dist`,

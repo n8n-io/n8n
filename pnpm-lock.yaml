@@ -1241,6 +1241,7 @@ patchedDependencies:
   imapflow@1.7.1: 9a2144a656c11ce1dbc8a0400e46e4fb575dc28be8b461e612cecf31be6f8025
   lodash@4.18.1: e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322
   minifaker: bc707e2c34a2464da2c9c93ead33e80fd9883a00434ef64907ddc45208a08b33
+  monocart-coverage-reports@2.12.12: ba1b9761f8636b6953f26507ea4cf8128f60d3de2e002edd8b9a6659c1426af1
   multer@2.5.0: 1e0d32774abe65ea5bd9f2b3eb1950d22dd6e9ce84aa58778d9167124c91a22c
   pdf-parse@2.4.5: 3827ce0d19ea8a667a03b05afe753b3d8a7a5a837ccfc4b8f5516e738e6cea82
   pkce-challenge@5.0.0: 651e785d0b7bbf5be9210e1e895c39a16dc3ce8a5a3843b4819565fb6e175b90
@@ -11573,7 +11574,7 @@ importers:
         version: 5.15.0(supports-color@8.1.1)
       monocart-coverage-reports:
         specifier: ^2.12.0
-        version: 2.12.12
+        version: 2.12.12(patch_hash=ba1b9761f8636b6953f26507ea4cf8128f60d3de2e002edd8b9a6659c1426af1)
       n8n:
         specifier: workspace:*
         version: link:../../../cli
@@ -11618,7 +11619,7 @@ importers:
     dependencies:
       monocart-coverage-reports:
         specifier: ^2.12.0
-        version: 2.12.12
+        version: 2.12.12(patch_hash=ba1b9761f8636b6953f26507ea4cf8128f60d3de2e002edd8b9a6659c1426af1)
     devDependencies:
       '@n8n/eslint-config':
         specifier: workspace:*
@@ -41305,7 +41306,7 @@ snapshots:
       '@aws-sdk/credential-providers': 3.1192.0
       socks: 2.8.9
 
-  monocart-coverage-reports@2.12.12:
+  monocart-coverage-reports@2.12.12(patch_hash=ba1b9761f8636b6953f26507ea4cf8128f60d3de2e002edd8b9a6659c1426af1):
     dependencies:
       acorn: 8.16.0
       acorn-loose: 8.5.2
