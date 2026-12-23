@@ -5,10 +5,23 @@ set -euo pipefail
 cd docker/bazel-poc
 bazel=(pnpm dlx @bazel/bazelisk@1.28.1)
 log="$RUNNER_TEMP/bazel-actions.json"
+events=$(mktemp)
+trap 'rm -f "$events"' EXIT
 sha256sum runtime.tar cli.tar
 
 time "${bazel[@]}" build //:n8n //:load --output_groups=+digest,+root_blob \
-  --execution_log_json_file="$log" --noremote_cache_async
+  --execution_log_json_file="$log" --build_event_json_file="$events" --noremote_cache_async
+
+# Do not print the endpoint or headers. They can contain credentials.
+jq -c '
+  select(.structuredCommandLine.commandLineLabel == "canonical") |
+  [.structuredCommandLine.sections[]?.optionList.option[]? | {key: .optionName, value: .optionValue}] | from_entries |
+  {endpoint: ((.remote_cache // "") != ""),
+   reads: ((.remote_accept_cached // "1") | IN("1", "true")),
+   uploads: ((.remote_upload_local_results // "1") | IN("1", "true"))}
+' "$events"
+jq -c 'select(.mnemonic == "LayerCompress" or .mnemonic == "ImageManifest") |
+  {targetLabel, runner, cacheable, remoteCacheable, action: .digest.hash}' "$log"
 
 digest=$(cat bazel-bin/n8n_digest)
 echo "digest=$digest" >> "$GITHUB_OUTPUT"
