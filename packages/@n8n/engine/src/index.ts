@@ -164,7 +164,9 @@ export {
 } from './queue';
 
 export {
+	attachContinueOutputs,
 	attachStepErrorDetails,
+	continueOutputsOf,
 	ExecutionNotFoundError,
 	InvalidParentLinkError,
 	STEP_KINDS,

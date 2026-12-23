@@ -25,7 +25,7 @@ import {
 	type WaitDeclaration,
 } from '../execution.types';
 import { InvalidParentLinkError, type StartExecutionService } from '../start-execution.service';
-import { attachStepErrorDetails } from '../step-error-details';
+import { attachContinueOutputs, attachStepErrorDetails } from '../step-error-details';
 import type { StepJournalStore } from '../step-journal-store';
 import { resolveInputReads, StepReadyHandler } from '../step-ready-handler';
 import type {
@@ -205,6 +205,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		acknowledgeStartedRound: vi.fn(),
 		failWaitingStep: vi.fn().mockResolvedValue(true),
 		scheduleRetry: vi.fn(),
+		continueStep: vi.fn(),
 		recordRound: vi.fn().mockResolvedValue(0),
 		hasRounds: vi.fn().mockResolvedValue(false),
 		loadRound: vi.fn().mockResolvedValue(null),
@@ -3240,6 +3241,29 @@ describe('StepReadyHandler retries', () => {
 				message: expect.stringContaining('retry wait') as string,
 				origin: 'engine',
 			}),
+		);
+	});
+
+	it.each([
+		['throws', false, {}],
+		['returns outputs as a failure', true, { returnedOutputs: true }],
+	])('records the outputs to continue with when the executor %s', async (_, returned, marker) => {
+		const outputs: StepSlots = [[{ json: { passed: 'through' } }]];
+		const stepStore = makeStepStore();
+		const failure = attachContinueOutputs(new Error('boom'), outputs, { returned });
+		const handler = makeHandler(makeExecutionStore(), stepStore, makeQueue(), {
+			v1StepExecutor: { execute: vi.fn().mockRejectedValue(failure) },
+		});
+
+		await handler.handle(event);
+
+		expect(stepStore.failStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			returned
+				? expect.objectContaining({ message: 'boom', ...marker })
+				: expect.not.objectContaining({ returnedOutputs: true }),
+			outputs,
 		);
 	});
 });

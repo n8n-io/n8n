@@ -177,6 +177,8 @@ export interface StepProgressView {
 	nodeId: string;
 	iteration: number;
 	status: StepStatus;
+	/** Whether the step holds an error: a failed step, or one the execution went on past. */
+	hasError: boolean;
 	/** True when the step is `waiting` only for the actions of its round. It still runs. */
 	awaitsActions: boolean;
 	createdAt: string;

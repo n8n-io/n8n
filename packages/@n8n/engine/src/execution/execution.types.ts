@@ -443,6 +443,12 @@ export interface StepError {
 	 * TODO(BLOX-7161): replace this with better error information.
 	 */
 	origin?: 'engine';
+	/**
+	 * True when the node did not throw, and the executor reported its outputs
+	 * as a failure so that the engine can run the node again. If the engine
+	 * continues past the failure, the step completes without this error.
+	 */
+	returnedOutputs?: true;
 }
 
 export interface StepKey {

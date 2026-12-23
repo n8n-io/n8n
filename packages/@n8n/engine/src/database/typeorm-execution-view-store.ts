@@ -263,6 +263,7 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 							'nodeId', step.node_id,
 							'iteration', step.iteration,
 							'status', step.status,
+							'hasError', step.error IS NOT NULL,
 							'awaitsActions', ${AWAITS_ACTIONS},
 							'createdAt', step.created_at,
 							'updatedAt', step.updated_at

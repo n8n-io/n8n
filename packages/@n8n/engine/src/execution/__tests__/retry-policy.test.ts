@@ -1,10 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
 import type { GraphNode, RetryPolicy } from '../../graph';
-import { nextRunAt, retryByNodePolicy, shouldRetry } from '../retry-policy';
+import {
+	continuesPastFailure,
+	type FailedRun,
+	nextRunAt,
+	retryByNodePolicy,
+	shouldRetry,
+} from '../retry-policy';
 import type { StepRecord } from '../step-store';
 
 const policy: RetryPolicy = { retryOn: 'any-error', stopAfter: { attempts: 3 } };
+const run = (overrides: Partial<FailedRun> = {}): FailedRun => ({
+	attempt: 1,
+	error: { name: 'Error', message: 'boom' },
+	resumeCause: null,
+	outputs: [[{ json: { passed: 'through' } }]],
+	...overrides,
+});
 
 describe('shouldRetry', () => {
 	it('retries while the step has attempts left', () => {
@@ -18,6 +31,51 @@ describe('shouldRetry', () => {
 		const later = { ...policy, retryOn: 'safe-errors' } as unknown as RetryPolicy;
 
 		expect(shouldRetry(later, 1)).toBe(false);
+	});
+});
+
+describe('continuesPastFailure', () => {
+	const continuing: RetryPolicy = { ...policy, onExhausted: 'continue' };
+
+	it('goes on past the failure when the policy says so', () => {
+		expect(continuesPastFailure(continuing, run())).toBe(true);
+	});
+
+	it('fails without a policy, or when the policy fails after the last run', () => {
+		expect(continuesPastFailure(undefined, run())).toBe(false);
+		expect(continuesPastFailure(policy, run())).toBe(false);
+		expect(continuesPastFailure({ ...policy, onExhausted: 'fail' }, run())).toBe(false);
+	});
+
+	it('never goes on past an error that the engine wrote itself', () => {
+		expect(
+			continuesPastFailure(
+				continuing,
+				run({ error: { name: 'Error', message: 'gone', origin: 'engine' } }),
+			),
+		).toBe(false);
+	});
+
+	it('ends the execution when the failure has no outputs to continue with', () => {
+		// The node never ran, for example because its type is not installed.
+		expect(continuesPastFailure(continuing, run({ outputs: null }))).toBe(false);
+	});
+
+	it('goes on past a failure that the node returned, as v1 accepts its last try', () => {
+		const returned = run({ error: { name: 'Error', message: 'item', returnedOutputs: true } });
+
+		expect(continuesPastFailure(policy, returned)).toBe(true);
+	});
+
+	it('goes on past a step whose sub-execution was cancelled', () => {
+		const resumeCause = {
+			kind: 'subExecution',
+			executionId: 'child',
+			status: 'cancelled',
+			error: { name: 'Error', message: 'child cancelled' },
+		} as const;
+
+		expect(continuesPastFailure(continuing, run({ resumeCause }))).toBe(true);
 	});
 });
 

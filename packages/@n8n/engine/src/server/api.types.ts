@@ -140,6 +140,11 @@ export interface StepProgressDetail {
 	iteration: number;
 	status: StepStatus;
 	/**
+	 * Whether the step holds an error: a failed step, or one the execution went
+	 * on past. Absent from a data plane that predates it.
+	 */
+	hasError?: boolean;
+	/**
 	 * True when the step is `waiting` only for the actions of its round, such as
 	 * the tool calls of an agent. The step still runs.
 	 */

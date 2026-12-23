@@ -1,5 +1,9 @@
 import type { RetryPolicy } from '../graph';
 import type { RetryDecision } from './retry-decision';
+import type { StepRecord } from './step-store';
+
+/** The facts of a failed step that decide if the execution goes on past it. */
+export type FailedRun = Pick<StepRecord, 'attempt' | 'error' | 'resumeCause' | 'outputs'>;
 
 /**
  * Whether a failed step runs again under `policy`. The step runs again while
@@ -8,6 +12,25 @@ import type { RetryDecision } from './retry-decision';
  */
 export function shouldRetry(policy: RetryPolicy, attempt: number): boolean {
 	return retries(policy) && attempt < policy.stopAfter.attempts;
+}
+
+/**
+ * Whether the execution goes on past a failed step that does not run again.
+ *
+ * - An error that the engine wrote itself always ends the execution.
+ * - A failure with no outputs to continue with ends the execution. The
+ *   executor attaches them when the node ran, so their absence means the node
+ *   never ran, for example because its type is not installed.
+ * - A failure that the node returned, and did not throw, goes on past the last
+ *   run, as v1 accepts the output of its last try.
+ * - Otherwise the policy decides. A step whose sub-execution was cancelled does
+ *   not run again, but the execution can go on past it.
+ */
+export function continuesPastFailure(policy: RetryPolicy | undefined, run: FailedRun): boolean {
+	if (run.error?.origin === 'engine') return false;
+	if (run.outputs === null) return false;
+	if (run.error?.returnedOutputs) return true;
+	return policy?.onExhausted === 'continue';
 }
 
 /** When the next run of a failed step starts, as ISO-8601. */
