@@ -15,6 +15,7 @@ import { GlobalConfig, SsrfProtectionConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import type { AuthenticatedRequest, CredentialsEntity, ICredentialsDb, User } from '@n8n/db';
 import { CredentialsRepository } from '@n8n/db';
+import Csrf from 'csrf';
 import type { Request, Response } from 'express';
 import { Credentials } from 'n8n-core';
 import type {
@@ -1499,6 +1500,42 @@ describe('OauthService', () => {
 			await expect(service.resolveCredential(req)).rejects.toThrow(
 				'The OAuth callback state is invalid!',
 			);
+		});
+
+		it('should resolve the callback data with only the secret providers of the credential project', async () => {
+			const csrfSecret = new Csrf().secretSync();
+			const state = { token: new Csrf().create(csrfSecret), createdAt: timestamp };
+			const req = mock<OAuthRequest.OAuth2Credential.Callback>({
+				query: { state: Buffer.from(JSON.stringify(state)).toString('base64') },
+				user: mock<User>({ id: 'user-id' }),
+			});
+			cacheService.get.mockResolvedValue({
+				csrfSecret,
+				stateData: { cid: 'credential-id', userId: 'user-id', origin: 'static-credential' },
+			});
+			credentialsFinderService.findCredentialForUser.mockResolvedValue(
+				mock<CredentialsEntity>({ id: 'credential-id' }),
+			);
+			vi.mocked(WorkflowExecuteAdditionalData.getBase).mockResolvedValue(
+				{} as IWorkflowExecuteAdditionalData,
+			);
+			credentialsHelper.getDecrypted.mockResolvedValue({ clientSecret: 'stored' });
+			credentialsHelper.limitExternalSecretProvidersToCredentialProject.mockImplementationOnce(
+				async (additionalData, credentialId) => {
+					additionalData.externalSecretProviderKeysAccessibleByCredential = new Set([
+						`${credentialId}-vault`,
+					]);
+				},
+			);
+			const providersSeenOnResolve: Array<Set<string> | undefined> = [];
+			credentialsHelper.applyDefaultsAndOverwrites.mockImplementationOnce(async (base, data) => {
+				providersSeenOnResolve.push(base.externalSecretProviderKeysAccessibleByCredential);
+				return data;
+			});
+
+			await service.resolveCredential(req);
+
+			expect(providersSeenOnResolve).toEqual([new Set(['credential-id-vault'])]);
 		});
 
 		describe('managed app version', () => {

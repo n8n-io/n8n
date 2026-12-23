@@ -25,6 +25,7 @@ import { EventService } from '@n8n/backend-services';
 import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError, PaymentRequiredError } from '@n8n/errors';
+import { isDeepStrictEqual } from 'node:util';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
@@ -619,15 +620,22 @@ export class McpServerToolsService {
 
 	/** The names of these workflows of the project, with no check. Unknown IDs are left out. */
 	async workflowNames(
+		user: User,
 		projectId: string,
 		workflowIds: string[],
 	): Promise<Array<{ workflowId: string; name: string }>> {
+		await this.assertCanAddWorkflows(user, projectId);
 		const workflows = await this.workflows.list(projectId, workflowIds);
 		return workflows.map(({ workflowId, name }) => ({ workflowId, name }));
 	}
 
 	/** Every workflow that the project owns, with the reason when it cannot be a tool of this server. */
-	async listCandidates(projectId: string, serverId: string): Promise<McpServerToolCandidate[]> {
+	async listCandidates(
+		user: User,
+		projectId: string,
+		serverId: string,
+	): Promise<McpServerToolCandidate[]> {
+		await this.assertCanAddWorkflows(user, projectId);
 		const server = await this.findServer(projectId, serverId);
 		const [workflows, tools] = await Promise.all([
 			this.workflows.list(projectId),
@@ -649,10 +657,12 @@ export class McpServerToolsService {
 	 * Without `includeUnusable`, the page has only the workflows that can be a tool.
 	 */
 	async findCandidates(
+		user: User,
 		projectId: string,
 		serverId: string,
 		{ query, limit, includeUnusable = false }: McpServerToolCandidateQuery,
 	): Promise<McpServerToolCandidatePage> {
+		await this.assertCanAddWorkflows(user, projectId);
 		const server = await this.findServer(projectId, serverId);
 		const [workflows, tools] = await Promise.all([
 			this.workflows.list(projectId),
@@ -722,6 +732,7 @@ export class McpServerToolsService {
 	 * before publishing it. If one workflow cannot be a tool, nothing is saved.
 	 */
 	async addWorkflowTools(
+		user: User,
 		projectId: string,
 		serverId: string,
 		workflowIds: string[],
@@ -740,6 +751,7 @@ export class McpServerToolsService {
 			actor,
 			{ serverId, toolKind: 'workflow' },
 			async () => {
+				await this.assertCanAddWorkflows(user, projectId);
 				const server = await this.findServer(projectId, serverId);
 				const existing = await this.tools.listByVersion(server.versionId);
 				const added = targetIdsOf(existing, 'workflow');
@@ -1031,6 +1043,7 @@ export class McpServerToolsService {
 	 * A change of only the input settings keeps `draftSource`, because it is not the tool text.
 	 */
 	async updateTool(
+		user: User,
 		projectId: string,
 		serverId: string,
 		toolId: string,
@@ -1053,10 +1066,10 @@ export class McpServerToolsService {
 			const { inputs, draftVersionId, ...textChanges } = changes;
 			const textChanged =
 				textChanges.toolName !== undefined || textChanges.description !== undefined;
-			const toolData =
-				inputs && Object.keys(inputs).length > 0
-					? await this.inputSettingsChange(projectId, tool, inputs)
-					: undefined;
+			let toolData: WorkflowToolData | undefined;
+			if (inputs && Object.keys(inputs).length > 0) {
+				toolData = await this.inputSettingsChange(user, projectId, tool, inputs);
+			}
 			const fields: McpServerToolUpdatedField[] = [
 				...(textChanges.toolName !== undefined ? (['tool_name'] as const) : []),
 				...(textChanges.description !== undefined ? (['description'] as const) : []),
@@ -1101,6 +1114,7 @@ export class McpServerToolsService {
 	 * declared trigger input type. Other inputs keep their settings.
 	 */
 	private async inputSettingsChange(
+		user: User,
 		projectId: string,
 		tool: McpServerTool,
 		inputs: NonNullable<UpdateMcpServerToolDto['inputs']>,
@@ -1108,6 +1122,7 @@ export class McpServerToolsService {
 		if (tool.kind !== 'workflow' || !tool.targetId) {
 			throw new BadRequestError('Only a workflow tool has input settings.');
 		}
+		await this.assertCanAddWorkflows(user, projectId);
 		const declared = new Map(
 			(await this.workflows.listInputs(projectId, tool.targetId)).map((field) => [
 				field.name,
@@ -1155,6 +1170,7 @@ export class McpServerToolsService {
 			throw new McpServerNodeToolTextFixedError();
 		}
 		if (tool.kind === 'agent') await this.assertCanAddAgents(user, projectId);
+		if (tool.kind === 'workflow') await this.assertCanAddWorkflows(user, projectId);
 		const startedAt = Date.now();
 		const track = (status: McpServerToolDraftStatus) =>
 			this.events.emit('mcp-server-tool-drafted', {
@@ -1359,6 +1375,7 @@ export class McpServerToolsService {
 		},
 		actor: McpServerActor,
 	): Promise<McpServerWorkflowToolDraftResponse> {
+		await this.assertCanAddWorkflows(user, projectId);
 		const server = await this.findServer(projectId, serverId);
 		const startedAt = Date.now();
 		const track = (status: McpServerToolDraftStatus) =>
@@ -1675,10 +1692,18 @@ export class McpServerToolsService {
 		}
 	}
 
+	private async assertCanAddWorkflows(user: User, projectId: string): Promise<void> {
+		if (!(await this.workflows.canAddWorkflows(user, projectId))) {
+			throw new ForbiddenError(
+				'You need the permission to list, read, and execute the workflows of this project.',
+			);
+		}
+	}
+
 	/**
-	 * Refuses a restore that adds an agent to the draft when the user cannot add agents. Runs before
-	 * the save transaction, because the scope check reads on its own connection. The save then
-	 * refuses the restore when the draft is no longer `draftVersionId`.
+	 * A restore needs the same permissions as adding an agent or workflow tool or changing its
+	 * workflow inputs. Text-only changes need no extra permissions. Check before the transaction,
+	 * because scope checks use a separate connection. The save then checks `draftVersionId`.
 	 */
 	async assertCanRestoreAgents(
 		user: User,
@@ -1689,17 +1714,30 @@ export class McpServerToolsService {
 			draftVersionId,
 		}: { projectId: string; serverId: string; versionId: string; draftVersionId: string },
 	): Promise<void> {
-		const agentsOf = async (id: string) =>
-			(await this.tools.listByVersionAndKind(id, 'agent')).filter(
-				(tool) => tool.serverId === serverId,
+		const toolsOf = async (id: string) =>
+			(await this.tools.listByVersion(id)).filter(
+				(tool) => tool.serverId === serverId && (tool.kind === 'agent' || tool.kind === 'workflow'),
 			);
-		const restored = await agentsOf(versionId);
+		const restored = await toolsOf(versionId);
 		if (restored.length === 0) return;
 
-		const currentIds = targetIdsOf(await agentsOf(draftVersionId), 'agent');
-		if (restored.some((tool) => !currentIds.has(tool.targetId))) {
+		const current = await toolsOf(draftVersionId);
+		const currentAgentIds = targetIdsOf(current, 'agent');
+		if (restored.some((tool) => tool.kind === 'agent' && !currentAgentIds.has(tool.targetId))) {
 			await this.assertCanAddAgents(user, projectId);
 		}
+
+		const currentByKey = new Map(current.map((tool) => [tool.key, tool]));
+		const needsWorkflowPermission = restored.some((tool) => {
+			if (tool.kind !== 'workflow') return false;
+			const before = currentByKey.get(tool.key);
+			return (
+				before?.kind !== 'workflow' ||
+				before.targetId !== tool.targetId ||
+				!isDeepStrictEqual(readInputSettings(before.toolData), readInputSettings(tool.toolData))
+			);
+		});
+		if (needsWorkflowPermission) await this.assertCanAddWorkflows(user, projectId);
 	}
 
 	private async assertCanAddAgents(user: User, projectId: string): Promise<void> {
