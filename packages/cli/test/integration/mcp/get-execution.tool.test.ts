@@ -48,7 +48,8 @@ const licenseState = mockInstance(LicenseState, {
 
 const SECRET = 'super-secret-value';
 
-const runExecutionData = (): IRunExecutionData => ({
+/** With `error`, the node run and the execution hold that error, as after a failed run. */
+const runExecutionData = (error?: ExecutionError): IRunExecutionData => ({
 	...createEmptyRunExecutionData(),
 	resultData: {
 		runData: {
@@ -57,12 +58,14 @@ const runExecutionData = (): IRunExecutionData => ({
 					startTime: Date.now(),
 					executionIndex: 0,
 					executionTime: 1,
-					executionStatus: 'success',
+					executionStatus: error ? 'error' : 'success',
 					source: [],
 					data: { main: [[{ json: { secret: SECRET } }]] },
+					...(error && { error }),
 				},
 			],
 		},
+		...(error && { lastNodeExecuted: 'HTTP Request', error }),
 	},
 });
 
@@ -230,27 +233,6 @@ describe('get_workflow_execution reports the failed node of a failed execution',
 		httpCode: '401',
 	} as unknown as ExecutionError;
 
-	const failedRunExecutionData = (): IRunExecutionData => ({
-		...createEmptyRunExecutionData(),
-		resultData: {
-			runData: {
-				'HTTP Request': [
-					{
-						startTime: Date.now(),
-						executionIndex: 0,
-						executionTime: 1,
-						executionStatus: 'error',
-						source: [],
-						data: { main: [[{ json: { secret: SECRET } }]] },
-						error: nodeError,
-					},
-				],
-			},
-			lastNodeExecuted: 'HTTP Request',
-			error: nodeError,
-		},
-	});
-
 	const setupFailedExecution = async ({
 		redact = false,
 		jsonSizeBytes,
@@ -266,7 +248,7 @@ describe('get_workflow_execution reports the failed node of a failed execution',
 			owner,
 		);
 		const execution = await createExecution(
-			{ status: 'error', data: stringify(failedRunExecutionData()), jsonSizeBytes },
+			{ status: 'error', data: stringify(runExecutionData(nodeError)), jsonSizeBytes },
 			workflow,
 		);
 

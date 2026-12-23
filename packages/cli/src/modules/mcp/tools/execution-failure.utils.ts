@@ -5,7 +5,7 @@ import type { INode, IRunExecutionData, ITaskData } from 'n8n-workflow';
 
 const MAX_ERROR_LENGTH = 4_000;
 
-export type FailedNode = {
+type FailedNode = {
 	name?: string;
 	type?: string;
 	error: string;
@@ -23,9 +23,8 @@ export function findFailedNode(
 	resultData: IRunExecutionData['resultData'],
 	nodes: INode[],
 ): FailedNode | undefined {
-	const runData = resultData.runData ?? {};
+	const { runData, lastNodeExecuted } = resultData;
 	const nodesByName = new Map(nodes.map((node) => [node.name, node]));
-	const { lastNodeExecuted } = resultData;
 
 	// The engine stops at the node that fails the execution, so that node goes
 	// first. A node before it can also hold an error, for example a tool of an
@@ -35,9 +34,11 @@ export function findFailedNode(
 
 	for (const name of nodeNames) {
 		const node = nodesByName.get(name);
-		if (continuesOnError(node) || !Object.hasOwn(runData, name)) continue;
+		if (!Object.hasOwn(runData, name)) continue;
 
-		const failedRun = runData[name].find(hasError);
+		const failedRun = runData[name].find(
+			(run) => hasError(run) && (!continuesOnError(node) || isCrashError(run)),
+		);
 		if (failedRun) return toFailedNode(failedRun, name, node);
 	}
 
@@ -53,6 +54,12 @@ export function findFailedNode(
 
 function hasError(source: ErrorSource): boolean {
 	return source.error !== undefined || source.redactedError !== undefined;
+}
+
+function isCrashError(source: ErrorSource): boolean {
+	return (
+		source.redactedError?.type === 'NodeCrashedError' || source.error?.name === 'NodeCrashedError'
+	);
 }
 
 /** The engine keeps the error on the run of such a node, but the execution continues. */

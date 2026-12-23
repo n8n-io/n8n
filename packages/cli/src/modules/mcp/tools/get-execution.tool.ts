@@ -141,12 +141,7 @@ export const createGetExecutionTool = (
 					...(loadData && { maxDataSizeBytes }),
 				});
 
-			let execution = await findExecution(withData);
-			// The status is known only after the first read. `failedNode` needs the
-			// data, so only a failed execution gets a second read.
-			const hasFailed = execution?.status === 'error' || execution?.status === 'crashed';
-			if (hasFailed && !withData) execution = await findExecution(true);
-
+			const execution = await findExecution(withData);
 			if (!execution) {
 				throw new WorkflowAccessError(
 					`Execution '${executionId}' not found for workflow '${workflowId}'`,
@@ -154,12 +149,26 @@ export const createGetExecutionTool = (
 				);
 			}
 
+			// The status is known only after the first read. `failedNode` needs the
+			// data, so only a failed execution gets a second read.
+			const hasFailed = execution.status === 'error' || execution.status === 'crashed';
+			let executionWithData = withData ? execution : undefined;
+			if (hasFailed && !withData) {
+				try {
+					executionWithData = await findExecution(true);
+				} catch {
+					// Keep the metadata response when the execution data cannot be loaded.
+				}
+			}
+
 			// The loader skips data above `maxDataSizeBytes` and returns empty run data.
 			const dataTooLargeToDisplay =
-				'dataTooLargeToDisplay' in execution && execution.dataTooLargeToDisplay === true;
+				executionWithData !== undefined &&
+				'dataTooLargeToDisplay' in executionWithData &&
+				executionWithData.dataTooLargeToDisplay === true;
 			const loadedExecution =
-				(withData || hasFailed) && 'data' in execution && !dataTooLargeToDisplay
-					? execution
+				executionWithData && 'data' in executionWithData && !dataTooLargeToDisplay
+					? executionWithData
 					: undefined;
 			// Redacts in place, modifying execution internally. This must run before
 			// the tool reads the data or an error.
@@ -174,10 +183,7 @@ export const createGetExecutionTool = (
 
 			const failedNode =
 				hasFailed && loadedExecution?.data
-					? findFailedNode(
-							loadedExecution.data.resultData,
-							loadedExecution.workflowData?.nodes ?? [],
-						)
+					? findFailedNode(loadedExecution.data.resultData, loadedExecution.workflowData.nodes)
 					: undefined;
 
 			const executionMeta = {
