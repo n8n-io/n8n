@@ -260,9 +260,13 @@ export class SimulationSession {
 		}
 	}
 
-	/** The next tool call tells the user, then calls `onShown`. A message that already waits stays. */
+	/**
+	 * The next tool call tells the user, then calls `onShown`. A message that already waits stays,
+	 * and `onShown` is then not called, because the user does not see `detail`.
+	 */
 	noteLostWorld(detail: string, onShown: () => void): void {
-		this.lostWorldDetail ??= detail;
+		if (this.lostWorldDetail) return;
+		this.lostWorldDetail = detail;
 		this.onLostWorldShown = onShown;
 	}
 

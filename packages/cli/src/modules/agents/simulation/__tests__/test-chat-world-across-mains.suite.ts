@@ -1780,6 +1780,26 @@ export function describeTestChatAcrossMains(
 				},
 			);
 
+			it('tells the user about a dropped save after a message about a lost world that still waited', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await lockedTurn(mainA, testChatId, 'Send_Slack');
+				await store.delete(keyOf(testChatId));
+				// Main B starts a new world. Its message waits, because this turn calls no tool.
+				const waiting = await startTurn(mainB, testChatId);
+				await waiting.saveWorld();
+				const dropped = await startTurn(startMain('main-c'), testChatId);
+				await waiting.saveWorld();
+				await callTool(dropped, 'Send_Slack');
+				await dropped.saveWorld();
+
+				const next = await lockedTurn(mainB, testChatId, 'Read_Slack');
+				const after = await lockedTurn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(next.session, next.toolCallId)).toBe(LOST_WORLD_DETAILS.world_missing);
+				expect(detailOf(after.session, after.toolCallId)).toBe(SAVE_LOST_DETAIL);
+			});
+
 			it('does not tell the user about a save that a reset dropped', async () => {
 				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
 				const testChatId = newTestChat();
