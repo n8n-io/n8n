@@ -7,7 +7,11 @@ import N8nIconButton from '../N8nIconButton';
 
 export default {
 	title: 'Areas/Assistant/ChatMessage',
+	tags: ['visual'],
 	component: N8nChatMessage,
+	// The user bubble measures its text width when it mounts. Load the font first, so the
+	// width does not depend on whether the font was ready.
+	loaders: [async () => await document.fonts.load('1em Geist')],
 	argTypes: {
 		role: {
 			control: 'select',

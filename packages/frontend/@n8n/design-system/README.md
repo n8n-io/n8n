@@ -309,7 +309,9 @@ export const Clock: Story = {
 Make each story deterministic. Use fixed data, not random values. The tests turn off
 transitions, animations, and the text caret. They also fix `Date` at `2026-01-01T12:00:00Z`, so
 `new Date()` and `Date.now()` give the same value on each run. Timers such as `setTimeout` stay
-real.
+real. Before each story, they move the pointer to the bottom-right corner, so no hover state
+stays from an earlier test. They give a bare `code`, `kbd`, `pre` and `samp` the design system's
+monospace font, because the generic `monospace` font can change from run to run.
 
 #### Add states with `parameters.visual`
 
