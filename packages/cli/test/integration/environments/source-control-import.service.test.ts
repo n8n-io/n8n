@@ -1525,6 +1525,33 @@ describe('SourceControlImportService', () => {
 	});
 
 	describe('importCredentialsFromWorkFolder()', () => {
+		it('gives a team credential to the importing user when Git names a personal owner', async () => {
+			const importingUser = await getGlobalOwner();
+			const project = await createTeamProject('Team');
+			const { id, type } = await createCredentials(undefined, project);
+			const stub: ExportableCredential = {
+				id,
+				type,
+				name: 'Updated credential',
+				data: {},
+				ownedBy: { type: 'personal', personalEmail: (await createMember()).email },
+			};
+			vi.mocked(readFile).mockResolvedValue(JSON.stringify(stub));
+			cipher.encryptV2.mockResolvedValue('some-encrypted-data');
+
+			await service.importCredentialsFromWorkFolder(
+				[mock<SourceControlledFile>({ id })],
+				importingUser.id,
+			);
+
+			await expect(credentialsRepository.findOneByOrFail({ id })).resolves.toMatchObject({
+				name: 'Updated credential',
+			});
+			await expect(
+				sharedCredentialsRepository.findBy({ credentialsId: id, role: 'credential:owner' }),
+			).resolves.toMatchObject([{ projectId: (await getPersonalProject(importingUser)).id }]);
+		});
+
 		describe('if user email specified by `ownedBy` exists at target instance', () => {
 			it('should assign credential ownership to original user', async () => {
 				const [importingUser, member] = await Promise.all([getGlobalOwner(), createMember()]);
@@ -2610,6 +2637,75 @@ describe('SourceControlImportService', () => {
 				});
 				expect(sharing?.projectId).toBe(personalProject.id);
 			});
+		});
+
+		it.each(['personal', 'team'] as const)(
+			'uses the same project for preview and import with a %s owner',
+			async (ownerType) => {
+				const importingUser = await getGlobalOwner();
+				const member = await createMember();
+				const project = await getPersonalProject(member);
+				const { id } = await createWorkflowWithHistory({ name: 'Local workflow' }, member);
+				const incomingTeam = ownerType === 'team' ? await createTeamProject() : undefined;
+				const expectedProject = incomingTeam ?? project;
+				const file = putWorkflowFile(id, {
+					...makeWorkflowImport({ id, name: 'Updated workflow' }),
+					owner: incomingTeam
+						? { type: 'team', teamId: incomingTeam.id, teamName: incomingTeam.name }
+						: { type: 'personal', personalEmail: (await createMember()).email },
+				});
+				const status = mock<SourceControlledFile>({
+					id,
+					file,
+					type: 'workflow',
+					status: 'modified',
+					owner: { type: 'personal', projectId: project.id, projectName: project.name },
+				});
+				mockPolicyEnforcementService.evaluateContentImport.mockResolvedValue({ violations: [] });
+
+				await service.previewContentImportPolicy([status], importingUser.id);
+				await service.importWorkflowFromWorkFolder([status], importingUser.id);
+
+				await expect(workflowRepository.findOneByOrFail({ id })).resolves.toMatchObject({
+					name: 'Updated workflow',
+				});
+				await expect(sharedWorkflowRepository.getWorkflowOwningProjectId(id)).resolves.toBe(
+					expectedProject.id,
+				);
+				expect(mockPolicyEnforcementService.evaluateContentImport).toHaveBeenLastCalledWith(
+					expect.objectContaining({ projectId: expectedProject.id }),
+				);
+				expect(mockPolicyEnforcementService.enforceContentImport).toHaveBeenLastCalledWith(
+					expect.objectContaining({ projectId: expectedProject.id }),
+					{ kind: 'user', user: { id: importingUser.id } },
+				);
+			},
+		);
+
+		it.each([
+			['keeps a folder of the same project', true],
+			['drops a folder of another project', false],
+		])('%s', async (_, sameProject) => {
+			const importingUser = await getGlobalOwner();
+			const [project, otherProject] = await Promise.all([
+				createTeamProject('Team'),
+				createTeamProject('Other team'),
+			]);
+			const folder = await createFolder(sameProject ? project : otherProject, { name: 'Folder' });
+			const id = generateNanoId();
+			const file = putWorkflowFile(id, {
+				...makeWorkflowImport({ id, parentFolderId: folder.id }),
+				owner: { type: 'team', teamId: project.id, teamName: project.name },
+			});
+			const status = mock<SourceControlledFile>({ id, file, type: 'workflow', status: 'created' });
+
+			await service.importWorkflowFromWorkFolder([status], importingUser.id);
+
+			const workflow = await workflowRepository.findOneOrFail({
+				where: { id },
+				relations: { parentFolder: true },
+			});
+			expect(workflow.parentFolder?.id ?? null).toBe(sameProject ? folder.id : null);
 		});
 
 		describe('archived workflows', () => {

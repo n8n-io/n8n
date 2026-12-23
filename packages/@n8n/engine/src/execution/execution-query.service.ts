@@ -5,6 +5,8 @@ import type {
 	ExecutionListFilter,
 	ExecutionListQuery,
 	ExecutionProgressView,
+	StepJournalEntryView,
+	StepJournalFilter,
 } from './execution-view-store';
 
 /**
@@ -69,5 +71,17 @@ export class ExecutionQueryService {
 	 */
 	async getExecutionProgress(id: string): Promise<ExecutionProgressView> {
 		return await this.viewStore.loadExecutionProgressView(id);
+	}
+
+	/**
+	 * The journal entries of one step that match `filter`, in the order of the
+	 * writes. Empty when none match.
+	 */
+	async getStepJournal(
+		executionId: string,
+		stepId: string,
+		filter: StepJournalFilter,
+	): Promise<StepJournalEntryView[]> {
+		return await this.viewStore.loadStepJournal(executionId, stepId, filter);
 	}
 }

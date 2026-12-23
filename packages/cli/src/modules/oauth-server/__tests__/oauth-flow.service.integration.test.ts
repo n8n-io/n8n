@@ -7,7 +7,7 @@ import { GlobalConfig } from '@n8n/config';
 import type { Person } from '@n8n/db';
 import { WebhookRepository, WorkflowHistoryRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, type Repository } from '@n8n/typeorm';
 import {
 	JwkSchema,
 	LocalAuthorizationServer,
@@ -37,9 +37,12 @@ import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source
 import { createOwner, createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
+import { AccessToken } from '../database/entities/oauth-access-token.entity';
 import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
+import { RefreshTokenRepository } from '../database/repositories/oauth-refresh-token.repository';
 import { OAuthAuthorizationCodeService } from '../oauth-authorization-code.service';
-import { encodeRefreshGrant, OAuth2FlowService } from '../oauth-flow.service';
+import { decodeRefreshGrant, encodeRefreshGrant, OAuth2FlowService } from '../oauth-flow.service';
+import { OAuthServerConfig } from '../oauth-server.config';
 import { OAuthServerService } from '../oauth-server.service';
 import { OAuthTokenService } from '../oauth-token.service';
 
@@ -824,6 +827,15 @@ describe('complete against a registered source', () => {
 });
 
 describe('refresh', () => {
+	let refreshTokens: Repository<RefreshToken>;
+	let accessTokens: Repository<AccessToken>;
+
+	beforeAll(() => {
+		const dataSource = Container.get(DataSource);
+		refreshTokens = dataSource.getRepository(RefreshToken);
+		accessTokens = dataSource.getRepository(AccessToken);
+	});
+
 	/** Complete a flow and hand back the refresh token it issued. */
 	const grantFor = async (resourceUrl: string, userId = owner.id) => {
 		const { code, state } = await authorizeAndMintCode(resourceUrl, userId);
@@ -832,6 +844,15 @@ describe('refresh', () => {
 		// The internal server always grants one.
 		if (!result.refreshToken) throw new Error('expected a refresh token');
 		return { ...result, refreshToken: result.refreshToken };
+	};
+
+	/** The stored refresh-token row behind a grant the flow handed out. */
+	const storedRow = async (grant: string) => {
+		const decoded = decodeRefreshGrant(grant);
+		if (!decoded) throw new Error('expected an encoded refresh grant');
+		return await refreshTokens.findOneByOrFail({
+			token: decoded.refreshToken,
+		});
 	};
 
 	test('rotates into a fresh pair bound to the same grant', async () => {
@@ -850,7 +871,7 @@ describe('refresh', () => {
 		}
 	});
 
-	// Rotation deletes only the refresh row, so a message already in flight with the
+	// Rotation changes only the refresh row, so a message already in flight with the
 	// previous access token must still be accepted.
 	test('leaves the previous access token usable', async () => {
 		const resourceUrl = await createProtectedFormWorkflow();
@@ -863,18 +884,430 @@ describe('refresh', () => {
 		).resolves.toMatchObject({ user: { id: owner.id } });
 	});
 
-	// The loser of a concurrent rotation presents a token `deleteValidByToken` already
-	// consumed. It must surface on the union, never as a silent reuse.
-	test('refuses a refresh token that was already consumed', async () => {
+	// A client can send a refresh token that an earlier request already rotated. Within
+	// the grace period it gets the refresh token of that rotation, so every holder of
+	// the grant ends on the same one.
+	test('returns the current refresh token and a new access token when a consumed refresh token is presented again within the grace period', async () => {
 		const resourceUrl = await createProtectedFormWorkflow();
 		const granted = await grantFor(resourceUrl);
 
 		const first = await flow.refresh(granted.refreshToken, resourceUrl);
-		expect(first.valid).toBe(true);
+		if (!first.valid) throw new Error(`rotation failed: ${first.reason}`);
 
-		const replay = await flow.refresh(granted.refreshToken, resourceUrl);
+		const repeated = await flow.refresh(granted.refreshToken, resourceUrl);
 
-		expect(replay).toEqual({ valid: false, reason: 'invalid_grant' });
+		if (!repeated.valid) throw new Error(`repeated request failed: ${repeated.reason}`);
+		expect(repeated.refreshToken).toBe(first.refreshToken);
+		expect(repeated.token).not.toBe(first.token);
+		await expect(
+			tokenService.verifyOAuthAccessToken(repeated.token, resourceUrl),
+		).resolves.toMatchObject({ user: { id: owner.id } });
+		const { familyId } = await storedRow(first.refreshToken);
+		await expect(refreshTokens.findBy({ familyId })).resolves.toHaveLength(2);
+	});
+
+	test('refuses a consumed refresh token and revokes the family when the grace period is 0', async () => {
+		const config = Container.get(OAuthServerConfig);
+		const previousGraceSeconds = config.refreshTokenReuseGraceSeconds;
+		config.refreshTokenReuseGraceSeconds = 0;
+		try {
+			const resourceUrl = await createProtectedFormWorkflow();
+			const granted = await grantFor(resourceUrl);
+			const first = await flow.refresh(granted.refreshToken, resourceUrl);
+			if (!first.valid) throw new Error(`rotation failed: ${first.reason}`);
+
+			const repeated = await flow.refresh(granted.refreshToken, resourceUrl);
+
+			expect(repeated).toEqual({ valid: false, reason: 'invalid_grant' });
+			await expect(flow.refresh(first.refreshToken, resourceUrl)).resolves.toEqual({
+				valid: false,
+				reason: 'invalid_grant',
+			});
+		} finally {
+			config.refreshTokenReuseGraceSeconds = previousGraceSeconds;
+		}
+	});
+
+	test('keeps the rotated refresh token usable after the previous one is presented again within the grace period', async () => {
+		const resourceUrl = await createProtectedChatWorkflow();
+		const granted = await grantFor(resourceUrl);
+		const first = await flow.refresh(granted.refreshToken, resourceUrl);
+		if (!first.valid) throw new Error(`rotation failed: ${first.reason}`);
+
+		await flow.refresh(granted.refreshToken, resourceUrl);
+		const next = await flow.refresh(first.refreshToken, resourceUrl);
+
+		expect(next.valid).toBe(true);
+	});
+
+	// The rows of the other sign-in and of the other user are stored first. Only the
+	// family tells them apart from the row that the request must get.
+	test('returns the refresh token of the same family when the user holds several for one client', async () => {
+		const resourceUrl = await createProtectedChatWorkflow();
+		const other = await grantFor(resourceUrl);
+		const otherUser = await grantFor(resourceUrl, member.id);
+		const granted = await grantFor(resourceUrl);
+		const first = await flow.refresh(granted.refreshToken, resourceUrl);
+		if (!first.valid) throw new Error(`rotation failed: ${first.reason}`);
+
+		const repeated = await flow.refresh(granted.refreshToken, resourceUrl);
+
+		if (!repeated.valid) throw new Error(`repeated request failed: ${repeated.reason}`);
+		expect(repeated.refreshToken).toBe(first.refreshToken);
+		const { familyId } = await storedRow(granted.refreshToken);
+		await expect(storedRow(repeated.refreshToken)).resolves.toMatchObject({ familyId });
+		await expect(storedRow(other.refreshToken)).resolves.toMatchObject({ consumedAt: null });
+		await expect(storedRow(otherUser.refreshToken)).resolves.toMatchObject({ consumedAt: null });
+	});
+
+	test('returns the newest refresh token when a token from two rotations back is presented within the grace period', async () => {
+		const resourceUrl = await createProtectedChatWorkflow();
+		const granted = await grantFor(resourceUrl);
+		const first = await flow.refresh(granted.refreshToken, resourceUrl);
+		if (!first.valid) throw new Error(`rotation failed: ${first.reason}`);
+		const second = await flow.refresh(first.refreshToken, resourceUrl);
+		if (!second.valid) throw new Error(`rotation failed: ${second.reason}`);
+
+		const repeated = await flow.refresh(granted.refreshToken, resourceUrl);
+
+		if (!repeated.valid) throw new Error(`repeated request failed: ${repeated.reason}`);
+		expect(repeated.refreshToken).toBe(second.refreshToken);
+		expect(repeated.refreshToken).not.toBe(first.refreshToken);
+	});
+
+	test.each([
+		[
+			'has expired',
+			async (token: string) => {
+				await refreshTokens.update({ token }, { expiresAt: Date.now() - 1000 });
+			},
+			2,
+		],
+		[
+			'was deleted',
+			async (token: string) => {
+				await refreshTokens.delete({ token });
+			},
+			1,
+		],
+	])(
+		'refuses a consumed refresh token within the grace period when the current refresh token %s',
+		async (_state, makeUnusable, familyRows) => {
+			const resourceUrl = await createProtectedChatWorkflow();
+			const granted = await grantFor(resourceUrl);
+			const first = await flow.refresh(granted.refreshToken, resourceUrl);
+			if (!first.valid) throw new Error(`rotation failed: ${first.reason}`);
+			const { token, familyId } = await storedRow(first.refreshToken);
+			await makeUnusable(token);
+			const accessRows = await accessTokens.countBy({ clientId: resourceUrl });
+
+			const repeated = await flow.refresh(granted.refreshToken, resourceUrl);
+
+			expect(repeated).toEqual({ valid: false, reason: 'invalid_grant' });
+			await expect(accessTokens.countBy({ clientId: resourceUrl })).resolves.toBe(accessRows);
+			// A refusal within the grace period does not revoke the family.
+			await expect(refreshTokens.countBy({ familyId })).resolves.toBe(familyRows);
+		},
+	);
+
+	describe('after the grace period', () => {
+		/** Moves the rotation of a consumed refresh token to before the grace period. */
+		const ageRotation = async (grant: string) => {
+			const { token } = await storedRow(grant);
+			await refreshTokens.update({ token }, { consumedAt: Date.now() - 60_000 });
+		};
+
+		test('revokes the family when a rotated refresh token is presented again', async () => {
+			const resourceUrl = await createProtectedChatWorkflow();
+			const granted = await grantFor(resourceUrl);
+			const rotated = await flow.refresh(granted.refreshToken, resourceUrl);
+			if (!rotated.valid) throw new Error(`rotation failed: ${rotated.reason}`);
+			await ageRotation(granted.refreshToken);
+			const { familyId } = await storedRow(rotated.refreshToken);
+
+			const repeated = await flow.refresh(granted.refreshToken, resourceUrl);
+
+			expect(repeated).toEqual({ valid: false, reason: 'invalid_grant' });
+			await expect(flow.refresh(rotated.refreshToken, resourceUrl)).resolves.toEqual({
+				valid: false,
+				reason: 'invalid_grant',
+			});
+			await expect(refreshTokens.findBy({ familyId })).resolves.toHaveLength(0);
+			await expect(
+				tokenService.verifyOAuthAccessToken(rotated.token, resourceUrl),
+			).resolves.toMatchObject({ user: null });
+		});
+
+		test('leaves the refresh tokens of another sign-in usable', async () => {
+			const resourceUrl = await createProtectedChatWorkflow();
+			const granted = await grantFor(resourceUrl);
+			const otherBrowser = await grantFor(resourceUrl);
+			const rotated = await flow.refresh(granted.refreshToken, resourceUrl);
+			if (!rotated.valid) throw new Error(`rotation failed: ${rotated.reason}`);
+			await ageRotation(granted.refreshToken);
+
+			const repeated = await flow.refresh(granted.refreshToken, resourceUrl);
+
+			expect(repeated).toEqual({ valid: false, reason: 'invalid_grant' });
+			await expect(flow.refresh(otherBrowser.refreshToken, resourceUrl)).resolves.toMatchObject({
+				valid: true,
+			});
+		});
+
+		test('keeps the family when revocation is turned off', async () => {
+			const config = Container.get(OAuthServerConfig);
+			const previousRevocationEnabled = config.refreshTokenReuseRevocationEnabled;
+			config.refreshTokenReuseRevocationEnabled = false;
+			try {
+				const resourceUrl = await createProtectedChatWorkflow();
+				const granted = await grantFor(resourceUrl);
+				const rotated = await flow.refresh(granted.refreshToken, resourceUrl);
+				if (!rotated.valid) throw new Error(`rotation failed: ${rotated.reason}`);
+				await ageRotation(granted.refreshToken);
+
+				const repeated = await flow.refresh(granted.refreshToken, resourceUrl);
+
+				expect(repeated).toEqual({ valid: false, reason: 'invalid_grant' });
+				await expect(flow.refresh(rotated.refreshToken, resourceUrl)).resolves.toMatchObject({
+					valid: true,
+				});
+			} finally {
+				config.refreshTokenReuseRevocationEnabled = previousRevocationEnabled;
+			}
+		});
+
+		test('revokes the family when a refresh token from an earlier rotation is presented after a later rotation', async () => {
+			const resourceUrl = await createProtectedChatWorkflow();
+			const granted = await grantFor(resourceUrl);
+			const first = await flow.refresh(granted.refreshToken, resourceUrl);
+			if (!first.valid) throw new Error(`rotation failed: ${first.reason}`);
+			const second = await flow.refresh(first.refreshToken, resourceUrl);
+			if (!second.valid) throw new Error(`rotation failed: ${second.reason}`);
+			// Only the first rotation is past the grace period. The second one is recent.
+			await ageRotation(granted.refreshToken);
+			const { familyId } = await storedRow(granted.refreshToken);
+
+			const repeated = await flow.refresh(granted.refreshToken, resourceUrl);
+
+			expect(repeated).toEqual({ valid: false, reason: 'invalid_grant' });
+			await expect(flow.refresh(second.refreshToken, resourceUrl)).resolves.toEqual({
+				valid: false,
+				reason: 'invalid_grant',
+			});
+			await expect(refreshTokens.findBy({ familyId })).resolves.toHaveLength(0);
+		});
+
+		test('keeps the access tokens of other users and other clients when a family is revoked', async () => {
+			const resourceUrl = await createProtectedChatWorkflow();
+			const otherResourceUrl = await createProtectedChatWorkflow();
+			const granted = await grantFor(resourceUrl);
+			const otherBrowser = await grantFor(resourceUrl);
+			const otherUser = await grantFor(resourceUrl, member.id);
+			const otherClient = await grantFor(otherResourceUrl);
+			const rotated = await flow.refresh(granted.refreshToken, resourceUrl);
+			if (!rotated.valid) throw new Error(`rotation failed: ${rotated.reason}`);
+			await ageRotation(granted.refreshToken);
+
+			const repeated = await flow.refresh(granted.refreshToken, resourceUrl);
+
+			expect(repeated).toEqual({ valid: false, reason: 'invalid_grant' });
+			await expect(
+				tokenService.verifyOAuthAccessToken(otherUser.token, resourceUrl),
+			).resolves.toMatchObject({ user: { id: member.id } });
+			await expect(
+				tokenService.verifyOAuthAccessToken(otherClient.token, otherResourceUrl),
+			).resolves.toMatchObject({ user: { id: owner.id } });
+			// An access token has no family, so the revocation removes all access tokens
+			// that the user holds for the client. The other family keeps its refresh token.
+			await expect(
+				tokenService.verifyOAuthAccessToken(otherBrowser.token, resourceUrl),
+			).resolves.toMatchObject({ user: null });
+			await expect(flow.refresh(otherBrowser.refreshToken, resourceUrl)).resolves.toMatchObject({
+				valid: true,
+			});
+		});
+	});
+
+	test('rotates a refresh token once and answers both requests when it is presented twice at the same time', async () => {
+		const resourceUrl = await createProtectedChatWorkflow();
+		const granted = await grantFor(resourceUrl);
+		const consume = vi.spyOn(Container.get(RefreshTokenRepository), 'consumeValidByToken');
+
+		const [first, second] = await Promise.all([
+			flow.refresh(granted.refreshToken, resourceUrl),
+			flow.refresh(granted.refreshToken, resourceUrl),
+		]);
+		const rowsChanged = consume.mock.settledResults.map((result) =>
+			result.type === 'fulfilled' ? result.value : result.type,
+		);
+		consume.mockRestore();
+
+		if (!first.valid || !second.valid) throw new Error('expected both requests to succeed');
+		// One request changes the row. The other one changes no row, or does not try
+		// because it reads the row after the rotation.
+		expect([[1], [1, 0], [0, 1]]).toContainEqual(rowsChanged);
+		expect(second.refreshToken).toBe(first.refreshToken);
+		const { familyId } = await storedRow(first.refreshToken);
+		const rows = await refreshTokens.findBy({ familyId });
+		expect(rows).toHaveLength(2);
+		expect(rows.filter((row) => row.consumedAt === null)).toHaveLength(1);
+		await expect(flow.refresh(first.refreshToken, resourceUrl)).resolves.toMatchObject({
+			valid: true,
+		});
+	});
+
+	// The first read returns the unused state of the row. This is what a request reads
+	// immediately before a different request rotates the token.
+	test('answers with the current tokens when the refresh token is consumed between the read and the rotation', async () => {
+		const resourceUrl = await createProtectedChatWorkflow();
+		const granted = await grantFor(resourceUrl);
+		const repository = Container.get(RefreshTokenRepository);
+		const stale = await storedRow(granted.refreshToken);
+		const first = await flow.refresh(granted.refreshToken, resourceUrl);
+		if (!first.valid) throw new Error(`rotation failed: ${first.reason}`);
+		const find = vi.spyOn(repository, 'findByToken').mockResolvedValueOnce(stale);
+		const consume = vi.spyOn(repository, 'consumeValidByToken');
+
+		try {
+			const repeated = await flow.refresh(granted.refreshToken, resourceUrl);
+
+			if (!repeated.valid) throw new Error(`repeated request failed: ${repeated.reason}`);
+			expect(repeated.refreshToken).toBe(first.refreshToken);
+			expect(consume.mock.settledResults).toEqual([{ type: 'fulfilled', value: 0 }]);
+			await expect(refreshTokens.findBy({ familyId: stale.familyId })).resolves.toHaveLength(2);
+		} finally {
+			find.mockRestore();
+			consume.mockRestore();
+		}
+	});
+
+	test('revokes the whole family when its current refresh token is revoked', async () => {
+		const resourceUrl = await createProtectedChatWorkflow();
+		const granted = await grantFor(resourceUrl);
+		const otherBrowser = await grantFor(resourceUrl);
+		const rotated = await flow.refresh(granted.refreshToken, resourceUrl);
+		if (!rotated.valid) throw new Error(`rotation failed: ${rotated.reason}`);
+		const { token, familyId } = await storedRow(rotated.refreshToken);
+
+		await expect(tokenService.revokeRefreshToken(token, resourceUrl)).resolves.toBe(true);
+
+		await expect(refreshTokens.findBy({ familyId })).resolves.toHaveLength(0);
+		await expect(flow.refresh(otherBrowser.refreshToken, resourceUrl)).resolves.toMatchObject({
+			valid: true,
+		});
+	});
+
+	test('revokes the whole family when a consumed refresh token is revoked', async () => {
+		const resourceUrl = await createProtectedChatWorkflow();
+		const granted = await grantFor(resourceUrl);
+		const rotated = await flow.refresh(granted.refreshToken, resourceUrl);
+		if (!rotated.valid) throw new Error(`rotation failed: ${rotated.reason}`);
+		const { token, familyId } = await storedRow(granted.refreshToken);
+
+		await expect(tokenService.revokeRefreshToken(token, resourceUrl)).resolves.toBe(true);
+
+		await expect(refreshTokens.findBy({ familyId })).resolves.toHaveLength(0);
+		await expect(flow.refresh(rotated.refreshToken, resourceUrl)).resolves.toEqual({
+			valid: false,
+			reason: 'invalid_grant',
+		});
+		await expect(
+			tokenService.verifyOAuthAccessToken(rotated.token, resourceUrl),
+		).resolves.toMatchObject({ user: null });
+	});
+
+	test('keeps a rotated refresh token as consumed, in the same family as its successor', async () => {
+		const resourceUrl = await createProtectedChatWorkflow();
+		const granted = await grantFor(resourceUrl);
+		const before = Date.now();
+
+		const refreshed = await flow.refresh(granted.refreshToken, resourceUrl);
+		if (!refreshed.valid) throw new Error(`rotation failed: ${refreshed.reason}`);
+
+		const previous = await storedRow(granted.refreshToken);
+		const current = await storedRow(refreshed.refreshToken);
+		expect(previous.consumedAt).toBeGreaterThanOrEqual(before);
+		expect(current.consumedAt).toBeNull();
+		expect(current.familyId).toBe(previous.familyId);
+	});
+
+	test('starts a new token family for each sign-in', async () => {
+		const resourceUrl = await createProtectedChatWorkflow();
+
+		const first = await grantFor(resourceUrl);
+		const second = await grantFor(resourceUrl);
+
+		const [a, b] = await Promise.all([
+			storedRow(first.refreshToken),
+			storedRow(second.refreshToken),
+		]);
+		expect(a.familyId).not.toBe(b.familyId);
+	});
+
+	test('removes expired refresh tokens of the grant on rotation', async () => {
+		const resourceUrl = await createProtectedChatWorkflow();
+		const granted = await grantFor(resourceUrl);
+		const repository = Container.get(RefreshTokenRepository);
+		const { clientId, userId, scope, resource } = await storedRow(granted.refreshToken);
+		await repository.insertToken(
+			{
+				token: 'expired-refresh-token',
+				clientId,
+				userId,
+				expiresAt: Date.now() - 1000,
+				scope,
+				resource,
+				familyId: randomUUID(),
+			},
+			{},
+		);
+
+		const refreshed = await flow.refresh(granted.refreshToken, resourceUrl);
+
+		expect(refreshed.valid).toBe(true);
+		await expect(refreshTokens.findOneBy({ token: 'expired-refresh-token' })).resolves.toBeNull();
+	});
+
+	test('keeps the expired refresh tokens of other users and other clients on rotation', async () => {
+		const resourceUrl = await createProtectedChatWorkflow();
+		const otherResourceUrl = await createProtectedChatWorkflow();
+		const granted = await grantFor(resourceUrl);
+		// This sign-in stores the client row that the token of the other client refers to.
+		await grantFor(otherResourceUrl);
+		const { clientId, userId, scope, resource } = await storedRow(granted.refreshToken);
+		const expired = { expiresAt: Date.now() - 1000, scope, resource, consumedAt: null };
+		await refreshTokens.insert([
+			{
+				...expired,
+				token: 'expired-for-other-user',
+				clientId,
+				userId: member.id,
+				familyId: randomUUID(),
+			},
+			{
+				...expired,
+				token: 'expired-for-other-client',
+				clientId: otherResourceUrl,
+				userId,
+				resource: otherResourceUrl,
+				familyId: randomUUID(),
+			},
+			{
+				...expired,
+				token: 'expired-and-consumed',
+				clientId,
+				userId,
+				familyId: randomUUID(),
+				consumedAt: Date.now() - 2000,
+			},
+		]);
+
+		const refreshed = await flow.refresh(granted.refreshToken, resourceUrl);
+
+		expect(refreshed.valid).toBe(true);
+		await expect(refreshTokens.countBy({ token: 'expired-for-other-user' })).resolves.toBe(1);
+		await expect(refreshTokens.countBy({ token: 'expired-for-other-client' })).resolves.toBe(1);
+		await expect(refreshTokens.countBy({ token: 'expired-and-consumed' })).resolves.toBe(0);
 	});
 
 	test('refuses an unknown refresh token', async () => {
@@ -884,6 +1317,22 @@ describe('refresh', () => {
 		const result = await flow.refresh('not-a-refresh-token', resourceUrl);
 
 		expect(result).toEqual({ valid: false, reason: 'invalid_grant' });
+	});
+
+	test('refuses an expired refresh token and leaves it unused', async () => {
+		const resourceUrl = await createProtectedChatWorkflow();
+		const granted = await grantFor(resourceUrl);
+		const { token, familyId } = await storedRow(granted.refreshToken);
+		await refreshTokens.update({ token }, { expiresAt: Date.now() - 1000 });
+		const accessRows = await accessTokens.countBy({ clientId: resourceUrl });
+
+		const result = await flow.refresh(granted.refreshToken, resourceUrl);
+
+		expect(result).toEqual({ valid: false, reason: 'invalid_grant' });
+		await expect(refreshTokens.findBy({ familyId })).resolves.toEqual([
+			expect.objectContaining({ token, consumedAt: null }),
+		]);
+		await expect(accessTokens.countBy({ clientId: resourceUrl })).resolves.toBe(accessRows);
 	});
 
 	// The grant's own resource bounds every later token request on it (RFC 8707 §2.2).
@@ -917,8 +1366,8 @@ describe('refresh', () => {
 	});
 
 	// A page that refreshes for hours must not accumulate live refresh rows: the AS
-	// deletes the one it consumes, so the grant always holds exactly one.
-	test('keeps exactly one refresh row across repeated rotations', async () => {
+	// consumes the one it rotates, so the grant always holds exactly one usable row.
+	test('keeps exactly one unconsumed refresh row across repeated rotations', async () => {
 		const resourceUrl = await createProtectedChatWorkflow();
 		let current = (await grantFor(resourceUrl)).refreshToken;
 
@@ -928,9 +1377,9 @@ describe('refresh', () => {
 			current = refreshed.refreshToken;
 		}
 
-		await expect(
-			Container.get(DataSource).getRepository(RefreshToken).countBy({ clientId: resourceUrl }),
-		).resolves.toBe(1);
+		const rows = await refreshTokens.findBy({ clientId: resourceUrl });
+		expect(rows.filter((row) => row.consumedAt === null)).toHaveLength(1);
+		expect(rows).toHaveLength(4);
 	});
 });
 

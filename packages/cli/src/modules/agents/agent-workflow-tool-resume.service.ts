@@ -11,6 +11,7 @@ import { isTerminalExecutionStatus } from 'n8n-workflow';
 import { Publisher } from '@n8n/backend-services';
 import { collectResultData } from '@/workflows/callable/callable-workflow-result';
 
+import { AgentClusterService } from './agent-cluster.service';
 import { AgentTurnAlreadyRunningError } from './agent-turn-already-running.error';
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
 import { AgentExecutionOrchestratorService } from './agent-execution-orchestrator.service';
@@ -26,9 +27,15 @@ import {
 	settlementStatusForExecution,
 } from './background/agent-background-job.service';
 import { ChatIntegrationService } from './integrations/chat-integration.service';
-import { readIntegrationMessageContext } from './integrations/integration-message-context';
+import {
+	parseIntegrationConnectionId,
+	readIntegrationMessageContext,
+} from './integrations/integration-message-context';
 import { IntegrationMessageContextService } from './integrations/integration-message-context.service';
 import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
+import { AgentTurnDispatcher } from './queue/agent-turn-dispatcher.service';
+import { AgentTurnHandlers } from './queue/agent-turn-handlers.service';
+import { AgentTurnPlacement } from './queue/agent-turn-placement.service';
 
 /**
  * Wakes the agent tool call a finished sub-execution belongs to, from the
@@ -51,14 +58,25 @@ export class AgentWorkflowToolResumeService {
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly agentExecutionOrchestratorService: AgentExecutionOrchestratorService,
 		private readonly agentRepository: AgentRepository,
+		private readonly cluster: AgentClusterService,
+		private readonly placement: AgentTurnPlacement,
+		private readonly dispatcher: AgentTurnDispatcher,
+		handlers: AgentTurnHandlers,
 	) {
 		this.logger = this.logger.scoped('agents');
+		handlers.handle('workflow-tool-resume', {
+			mode: 'detached',
+			run: async ({ agentRun, status }) => await this.resumeSafely(agentRun, status),
+		});
 	}
 
 	@OnLifecycleEvent('workflowExecuteAfter')
 	async handleWorkflowExecuteAfter(ctx: WorkflowExecuteAfterContext): Promise<void> {
 		const agentRun = ctx.runData.data.parentAgentRun;
 		if (!agentRun) return; // Not a sub-execution started by an agent workflow tool.
+		// In queue mode the process that enqueued the run gets this hook too. Only
+		// the process that ran it settles and resumes, so the resume runs once.
+		if (!ctx.executedInThisProcess) return;
 		// Parked at a Wait node, so the workflow has not finished.
 		if (ctx.runData.status === 'waiting') return;
 
@@ -75,16 +93,24 @@ export class AgentWorkflowToolResumeService {
 		const checkpoint = await this.checkpointStorage.getStatus(agentRun.runId, agentRun.agentId);
 		if (checkpoint.status !== 'active' || checkpoint.checkpoint?.status !== 'suspended') return;
 
+		// In agent queue mode, an agent worker runs the resume.
+		const status = ctx.runData.status;
+		const workerCapable = this.canRunOnWorker(agentRun);
+		if (workerCapable && (await this.dispatcher.goesToWorker())) {
+			await this.startResume(agentRun, status, true);
+			return;
+		}
+
 		// In queue mode this runs on a worker, which holds no chat connections.
 		if (this.instanceSettings.isWorker) {
 			await this.publisher.publishCommand({
 				command: 'resume-agent-workflow-tool',
-				payload: { agentRun, status: ctx.runData.status },
+				payload: { agentRun, status },
 			});
 			return;
 		}
 
-		await this.resumeSafely(agentRun, ctx.runData.status);
+		await this.startResume(agentRun, status, false);
 	}
 
 	@OnPubSubEvent('resume-agent-workflow-tool', { instanceType: 'main' })
@@ -95,7 +121,39 @@ export class AgentWorkflowToolResumeService {
 		agentRun: RelatedAgentRun;
 		status: string;
 	}): Promise<void> {
-		await this.resumeSafely(agentRun, status);
+		const workerCapable = this.placement.dispatchEnabled && this.canRunOnWorker(agentRun);
+		// Every main gets this command. Only the leader sends the job, so the
+		// resume runs once.
+		if (workerCapable && !this.cluster.isLeader) return;
+		await this.startResume(agentRun, status, workerCapable);
+	}
+
+	/**
+	 * Start the resume on an agent worker or in this process. A resume is never
+	 * rejected: the turn already started. In this process it waits until there
+	 * is room.
+	 */
+	private async startResume(
+		agentRun: RelatedAgentRun,
+		status: string,
+		workerCapable: boolean,
+	): Promise<void> {
+		await this.dispatcher
+			.detached({ kind: 'workflow-tool-resume', agentRun, status }, { workerCapable })
+			.catch((error: unknown) => {
+				this.logger.warn('Failed to start the resume of an agent workflow tool', {
+					runId: agentRun.runId,
+					error,
+				});
+			});
+	}
+
+	/** Chat platforms that need a live ingress connection stay on mains. */
+	private canRunOnWorker(agentRun: RelatedAgentRun): boolean {
+		if (agentRun.publishedN8nChat === true) return true;
+		if (agentRun.integrationType === N8N_CHAT_INTEGRATION_TYPE) return true;
+		if (!agentRun.integrationType) return false;
+		return this.placement.isWorkerKind('integration', agentRun.integrationType);
 	}
 
 	/**
@@ -206,12 +264,13 @@ export class AgentWorkflowToolResumeService {
 		);
 		if (!route) return;
 		const { integrationType, credentialId, messageContext, allowLegacyThreadId } = route;
-		const bridge = this.chatIntegrationService.getBridge(
+		const lease = await this.chatIntegrationService.leaseReplyBridge(
 			agentRun.agentId,
+			agentRun.projectId,
 			integrationType,
 			credentialId,
 		);
-		if (!bridge) {
+		if (!lease) {
 			// The checkpoint stays suspended and the suspension card stays clickable,
 			// so the run is recoverable once the integration reconnects.
 			this.logger.warn('No live chat bridge to resume the agent run into', {
@@ -223,13 +282,17 @@ export class AgentWorkflowToolResumeService {
 			return;
 		}
 
-		await bridge.resumeInAgentThread(
-			agentRun.threadId,
-			agentRun.runId,
-			agentRun.toolCallId,
-			resumeData,
-			{ messageContext, allowLegacyThreadId },
-		);
+		try {
+			await lease.bridge.resumeInAgentThread(
+				agentRun.threadId,
+				agentRun.runId,
+				agentRun.toolCallId,
+				resumeData,
+				{ messageContext, allowLegacyThreadId },
+			);
+		} finally {
+			lease.release();
+		}
 	}
 
 	private async resumeTask(agentRun: RelatedAgentRun, resumeData: unknown): Promise<void> {
@@ -370,7 +433,9 @@ export class AgentWorkflowToolResumeService {
 		if (messageContext === undefined) {
 			messageContext = await this.loadLegacyMessageContext(persistence.threadId, agentRun.runId);
 		}
-		const [platform, credentialId] = messageContext?.integrationConnectionId.split(':') ?? [];
+		const { platform, credentialId } = parseIntegrationConnectionId(
+			messageContext?.integrationConnectionId,
+		);
 		if (allowLegacyThreadId) {
 			if (messageContext?.platform === integrationType && platform === integrationType) {
 				return { integrationType, credentialId, messageContext, allowLegacyThreadId };
