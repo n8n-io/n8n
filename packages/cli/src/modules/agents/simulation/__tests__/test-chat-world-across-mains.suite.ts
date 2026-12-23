@@ -1548,16 +1548,36 @@ export function describeTestChatAcrossMains(
 				}
 			}
 
+			/** A main that records when it asks for, holds and gives back the lock of a chat. */
+			const watchLock = (name: string, events: string[]) =>
+				startMain(name, undefined, store, (connection) =>
+					delegateTo(connection, {
+						withChatLock: async (key, fn, options) => {
+							events.push(`${name} asks`);
+							const watched = async (signal: AbortSignal) => {
+								events.push(`${name} holds`);
+								try {
+									return await fn(signal);
+								} finally {
+									events.push(`${name} releases`);
+								}
+							};
+							return await connection.withChatLock(key, watched, options);
+						},
+					}),
+				);
+
 			it('keeps the held action and the changes of a turn when a Run on another main starts during the turn', async () => {
-				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const events: string[] = [];
+				const [mainA, mainB] = [watchLock('main-a', events), watchLock('main-b', events)];
 				const testChatId = newTestChat();
 				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
 				const hold = await mainA.sessions.holdTestChat(ownerOf(testChatId));
 				const second = await startTurn(mainA, testChatId);
+				events.length = 0;
 
 				const run = commitOn(mainB, testChatId, [first.toolCallId]);
-				// Without the lock the Run ends and saves in this time, before the turn saves.
-				await Promise.race([run, new Promise((resolve) => setTimeout(resolve, 100))]);
+				await vi.waitFor(() => expect(events).toContain('main-b asks'));
 				const post = await callTool(second, 'Send_Slack');
 				await second.saveWorld();
 				await hold.release();
@@ -1565,6 +1585,12 @@ export function describeTestChatAcrossMains(
 				await expect(run).resolves.toMatchObject({
 					results: [{ actionId: first.toolCallId, status: 'done' }],
 				});
+				expect(events).toEqual([
+					'main-b asks',
+					'main-a releases',
+					'main-b holds',
+					'main-b releases',
+				]);
 				const read = await lockedTurn(startMain('main-c'), testChatId, 'Read_Slack');
 				expect(countOf(read.output)).toBe(2);
 				const later = await commitOn(mainA, testChatId, [post.toolCallId]);
@@ -1574,9 +1600,11 @@ export function describeTestChatAcrossMains(
 			});
 
 			it('keeps the commit of a Run when a turn on another main starts during the Run', async () => {
-				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const events: string[] = [];
+				const [mainA, mainB] = [watchLock('main-a', events), watchLock('main-b', events)];
 				const testChatId = newTestChat();
 				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
+				events.length = 0;
 				let open!: () => void;
 				const gate = new Promise<void>((resolve) => (open = resolve));
 				mainB.replay.mockImplementationOnce(async () => {
@@ -1587,12 +1615,21 @@ export function describeTestChatAcrossMains(
 				const run = commitOn(mainB, testChatId, [first.toolCallId]);
 				await vi.waitFor(() => expect(mainB.replay).toHaveBeenCalled());
 				const turnOnA = lockedTurn(mainA, testChatId, 'Send_Slack');
+				await vi.waitFor(() => expect(events).toContain('main-a asks'));
 				open();
 
 				await expect(run).resolves.toMatchObject({
 					results: [{ actionId: first.toolCallId, status: 'done' }],
 				});
 				const post = await turnOnA;
+				expect(events).toEqual([
+					'main-b asks',
+					'main-b holds',
+					'main-a asks',
+					'main-b releases',
+					'main-a holds',
+					'main-a releases',
+				]);
 				const mainC = startMain('main-c');
 				const again = await commitOn(mainC, testChatId, [first.toolCallId, post.toolCallId]);
 				expect(again.results.map((result) => result.status)).toEqual(['already_committed', 'done']);
