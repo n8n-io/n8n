@@ -20,7 +20,7 @@ import {
 } from '@n8n/instance-ai';
 import type { ErrorReporter } from 'n8n-core';
 import { lowercaseUuidSchema } from '@n8n/api-types';
-import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { nanoid } from 'nanoid';
 import { v5 as uuidv5, validate as isUuid } from 'uuid';
 
@@ -34,21 +34,10 @@ import { normalizeSandboxProvider, requireN8nSandboxServiceUrl } from '../sandbo
 
 const SANDBOX_NAME_MAX_LEN = 63;
 const SANDBOX_LABEL_MAX_LEN = 63;
-const NAME_PREFIX_SLUG_MAX_LEN = 24;
 /** Marks the names of sandboxes without outbound network access. */
 const NO_EGRESS_NAME_SUFFIX = '-noegress';
-const UUID_LENGTH = 36;
 /** Starts the names of v1 sandboxes without egress: `instance-ai-thread-<threadId>-noegress` is too long. */
 const V1_NO_EGRESS_NAME_START = 'instance-ai-';
-/** The longest prefix that fits in front of the name of a sandbox without egress, for each scheme. */
-const NO_EGRESS_NAME_PREFIX_MAX_LEN: Record<SandboxIdentityScheme, number> = {
-	assistant:
-		SANDBOX_NAME_MAX_LEN - ('assistant-'.length + UUID_LENGTH + NO_EGRESS_NAME_SUFFIX.length) - 1,
-	'instance-ai':
-		SANDBOX_NAME_MAX_LEN -
-		(V1_NO_EGRESS_NAME_START.length + UUID_LENGTH + NO_EGRESS_NAME_SUFFIX.length) -
-		1,
-};
 const DEFAULT_SANDBOX_TTL_MS = 15 * 60 * 1000;
 
 /** Cached runtime sandbox + workspace pair for a single thread. */
@@ -131,76 +120,26 @@ function getThreadScopedSandboxName(
 	return `instance-ai-thread-${threadId}`;
 }
 
-/**
- * Returns an error message when the name prefix does not fit in front of the
- * name of a sandbox without egress. The prefix and the thread id are never cut.
- * Startup checks the Agents runtime limit. The v1 limit is shorter and is checked
- * only when a v1 sandbox is created: v1 with a prefix and without egress is rare.
- */
-export function getNoEgressNamePrefixError(
-	namePrefix: string,
-	scheme: SandboxIdentityScheme = 'assistant',
-): string | null {
-	const maxLength = NO_EGRESS_NAME_PREFIX_MAX_LEN[scheme];
-	const prefixSlug = slugifySandboxName(namePrefix, Number.MAX_SAFE_INTEGER);
-	if (prefixSlug.length <= maxLength) return null;
-	const runtime = scheme === 'assistant' ? 'Assistant' : 'Assistant v1';
-	return `N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX can have at most ${maxLength} characters when outbound network access from ${runtime} sandboxes is off. Use a shorter prefix.`;
-}
-
 function buildThreadScopedSandboxName(
 	threadId: string,
-	namePrefix: string | undefined,
 	scheme: SandboxIdentityScheme,
 	noEgress: boolean,
 ): string {
+	// These names are already valid and are never cut.
 	if (scheme === 'assistant' || noEgress) {
-		return buildUncutSandboxName(threadId, namePrefix, scheme, noEgress);
+		return getThreadScopedSandboxName(threadId, scheme, noEgress);
 	}
 
-	const parts: string[] = [];
-	if (namePrefix) {
-		const prefixSlug = slugifySandboxName(namePrefix, NAME_PREFIX_SLUG_MAX_LEN);
-		if (prefixSlug) parts.push(prefixSlug);
-	}
-	const threadSlug = slugifySandboxName(
+	const name = slugifySandboxName(
 		getThreadScopedSandboxName(threadId, 'instance-ai'),
 		SANDBOX_NAME_MAX_LEN,
 	);
-	if (threadSlug) parts.push(threadSlug);
-	const name = slugifySandboxName(parts.join('-'), SANDBOX_NAME_MAX_LEN);
 	if (!name) throw new UnexpectedError('Failed to build thread-scoped sandbox name');
 	return name;
 }
 
-/**
- * The base name is already a valid name, and it stays complete. When the name
- * is too long, shorten the prefix: it is the same for all threads of the
- * instance, so a shorter prefix cannot make two threads share a name.
- */
-function buildUncutSandboxName(
-	threadId: string,
-	namePrefix: string | undefined,
-	scheme: SandboxIdentityScheme,
-	noEgress: boolean,
-): string {
-	if (noEgress && namePrefix) {
-		const prefixError = getNoEgressNamePrefixError(namePrefix, scheme);
-		// An admin setting causes this, and a retry does not fix it.
-		if (prefixError) throw new UserError(prefixError);
-	}
-	const baseName = getThreadScopedSandboxName(threadId, scheme, noEgress);
-	const prefixBudget = Math.min(
-		NAME_PREFIX_SLUG_MAX_LEN,
-		SANDBOX_NAME_MAX_LEN - baseName.length - 1,
-	);
-	const prefixSlug = namePrefix ? slugifySandboxName(namePrefix, prefixBudget) : '';
-	return prefixSlug ? `${prefixSlug}-${baseName}` : baseName;
-}
-
 function buildThreadScopedSandboxLabels(
 	threadId: string,
-	namePrefix: string | undefined,
 	scheme: SandboxIdentityScheme,
 	noEgress: boolean,
 ): Record<string, string> {
@@ -210,7 +149,6 @@ function buildThreadScopedSandboxLabels(
 		thread_id: slugifySandboxLabel(threadId, SANDBOX_LABEL_MAX_LEN),
 	};
 	if (noEgress) labels.egress = 'none';
-	if (namePrefix) labels.name_prefix = slugifySandboxLabel(namePrefix, SANDBOX_LABEL_MAX_LEN);
 	return labels;
 }
 
@@ -250,13 +188,13 @@ function withThreadScopedSandboxIdentity(
 		return { ...config, id: buildThreadScopedSandboxUuid(threadId, scheme, noEgress) };
 	}
 
-	const name = buildThreadScopedSandboxName(threadId, config.namePrefix, scheme, noEgress);
+	const name = buildThreadScopedSandboxName(threadId, scheme, noEgress);
 	return {
 		...config,
 		id: name,
 		name,
 		labels: {
-			...buildThreadScopedSandboxLabels(threadId, config.namePrefix, scheme, noEgress),
+			...buildThreadScopedSandboxLabels(threadId, scheme, noEgress),
 			...config.labels,
 		},
 	};
@@ -366,7 +304,6 @@ export class InstanceAiSandboxService {
 			sandboxImage,
 			sandboxSnapshot,
 			sandboxTimeout,
-			sandboxNamePrefix,
 			sandboxEphemeral,
 			sandboxSharedVolumeEnabled,
 			sandboxAutoStopMinutes,
@@ -397,7 +334,6 @@ export class InstanceAiSandboxService {
 				snapshot: sandboxSnapshot || undefined,
 				n8nVersion: getN8nVersion() || undefined,
 				timeout: sandboxTimeout,
-				namePrefix: sandboxNamePrefix || undefined,
 				ephemeral: sandboxEphemeral,
 				autoStopInterval: sandboxAutoStopMinutes,
 				autoArchiveInterval: sandboxAutoArchiveMinutes,

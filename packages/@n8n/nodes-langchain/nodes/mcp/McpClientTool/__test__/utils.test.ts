@@ -1,7 +1,7 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { mock } from 'vitest-mock-extended';
 import type { JSONSchema7 } from 'json-schema';
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { convertJsonSchemaToZod } from '@utils/schemaParsing';
 
@@ -13,7 +13,8 @@ import {
 	mcpToolToDynamicTool,
 } from '../utils';
 
-vi.mock('@utils/schemaParsing', () => ({
+vi.mock('@utils/schemaParsing', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@utils/schemaParsing')>()),
 	convertJsonSchemaToZod: vi.fn(),
 }));
 

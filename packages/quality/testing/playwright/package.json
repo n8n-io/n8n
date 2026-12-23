@@ -74,6 +74,7 @@
     "@currents/playwright": "catalog:e2e",
     "@n8n/eslint-config": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
+    "@n8n/typescript-config": "workspace:*",
     "@types/debug": "^4.1.12",
     "@memlab/api": "2.0.0",
     "@memlab/heap-analysis": "2.0.0",

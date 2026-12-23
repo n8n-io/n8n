@@ -6,7 +6,7 @@ import {
 	RoleService,
 	JwtService,
 	PostHogClient,
-	loginIdOf,
+	loginOf,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type { AuthIdentity, OperationContext, Person, PublicUser } from '@n8n/db';
@@ -39,6 +39,7 @@ import {
 import type { IUserSettings } from 'n8n-workflow';
 import { validate as uuidValidate } from 'uuid';
 
+import { LocalesService } from './locales/locales.service';
 import { OwnershipService } from './ownership.service';
 import { ProjectService } from './project.service.ee';
 import { PublicApiKeyService } from './public-api-key.service';
@@ -109,6 +110,7 @@ export class UserService {
 		private readonly scimSwitchReader: ScimSwitchReader,
 		private readonly txRunner: TransactionRunner,
 		private readonly serviceAccountUsage: ServiceAccountUsageProxy,
+		private readonly localesService: LocalesService,
 	) {}
 
 	/** Updates the profile or password of a person. A service account id is a no-op. */
@@ -147,6 +149,23 @@ export class UserService {
 		await this.userRepository.save(account);
 
 		return account.settings;
+	}
+
+	/** Multi-language support is a feature for OEM partners only. The partners maintain the translations. */
+	async changeLocale(userId: string, locale: string | null) {
+		const account = await this.userRepository.findOneBy({ id: userId });
+		if (!account) throw new NotFoundError('User not found');
+
+		const settings = { ...account.settings };
+		delete settings.locale;
+		if (locale !== null) {
+			const code = this.localesService.toAvailableCode(locale);
+			if (code === undefined) throw new BadRequestError(`The locale "${locale}" is not available`);
+			settings.locale = code;
+		}
+
+		account.settings = settings;
+		await this.userRepository.save(account);
 	}
 
 	async findUserWithAuthIdentities(userId: string): Promise<Person> {
@@ -312,7 +331,7 @@ export class UserService {
 						publicApi,
 						emailSent: result.emailSent,
 						inviteeRole: role, // same role for all invited users
-						loginId: loginIdOf(ctx),
+						...loginOf(ctx),
 					});
 				} catch (e) {
 					if (e instanceof Error) {
@@ -320,7 +339,7 @@ export class UserService {
 							user: owner,
 							messageType: 'New user invite',
 							publicApi,
-							loginId: loginIdOf(ctx),
+							...loginOf(ctx),
 						});
 						// Do not log inviteAcceptUrl: it contains a live JWT that must not appear in logs
 						this.logger.error('Failed to send email', {
@@ -836,6 +855,17 @@ export class UserService {
 		// Module work that must wait for the commit, such as a file delete outside the database.
 		await afterUserDeleted();
 
+		// The cascade deletes the variables of the personal project. Refresh the cache so they
+		// no longer count against the variables limit.
+		try {
+			await (await this.getVariablesService()).updateCache();
+		} catch (error) {
+			this.logger.warn('Failed to refresh the variables cache on user delete', {
+				userId: idToDelete,
+				error: error instanceof Error ? error.message : error,
+			});
+		}
+
 		this.eventService.emit('user-deleted', {
 			// No user acts in a system deletion, so the event names the system.
 			user: actorUser,
@@ -846,7 +876,7 @@ export class UserService {
 			targetUserKind: userToDelete.kind,
 			migrationStrategy: transferId ? 'transfer_data' : 'delete_data',
 			migrationUserId: transfereeId,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		// The cloud hooks are for people. A service account has its own audit event.
@@ -924,6 +954,13 @@ export class UserService {
 	private async getWorkflowService() {
 		const { WorkflowService } = await import('@/workflows/workflow.service.js');
 		return Container.get(WorkflowService);
+	}
+
+	private async getVariablesService() {
+		const { VariablesService } = await import(
+			'@/environments.ee/variables/variables.service.ee.js'
+		);
+		return Container.get(VariablesService);
 	}
 
 	private async getCredentialsService() {

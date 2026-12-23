@@ -28,6 +28,7 @@ env:
   # Labels for the pin PRs, comma-separated. For example, add `Backport to Beta`
   # to send a fix to the release branches. The PRs merge only on master today.
   PR_LABELS: ''
+  TRIVY_VERSION: v0.77.0
 
 concurrency:
   group: sec-base-image-refresh
@@ -53,21 +54,19 @@ jobs:
         with:
           persist-credentials: false
 
-      # Trivy reads the registry logins from the Docker config. The Docker Hub
-      # login also raises the pull rate limit.
-      - name: Login to Docker registries
+      # Trivy reads the Docker config. The login raises the pull rate limit.
+      - name: Login to Docker Hub
         uses: ./.github/actions/docker-registry-login
         with:
           login-ghcr: 'false'
           login-dockerhub: 'true'
-          login-dhi: 'true'
           dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.76.2
+          version: ${{ env.TRIVY_VERSION }}
           cache: true
 
       - name: Install cosign
@@ -94,12 +93,10 @@ jobs:
             fi
           done
 
-      # A manual run skips the 24-hour gate. A digest that it lets through gets no auto-merge.
+      # A manual run skips the 72-hour gate for upstream digests. These exceptions require review.
       - name: Find candidate digests
         env:
           EVENT: ${{ github.event_name }}
-          # Reads the DHI log on GitHub when a DHI signature has no Rekor entry.
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
           args=(--out base-image-candidates.json --earlier earlier-candidates)
           if [ "$EVENT" = workflow_dispatch ]; then args+=(--skip-gate); fi
@@ -301,7 +298,7 @@ jobs:
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.76.2
+          version: ${{ env.TRIVY_VERSION }}
           cache: true
 
       - name: Download candidates
@@ -333,7 +330,7 @@ jobs:
           node .github/scripts/slack/notify.mjs --channel '#updates-security' \
             --text "<${RUN_URL}|The Trivy report of the released images failed>. Check which steps of the run completed."
 
-  # Builds n8nio/base again when a package that it installs has a fix in the DHI repository.
+  # Build n8nio/base again when an OS repository has a fix for a package that the base installs.
   rebuild:
     name: Rebuild the base images for patched packages
     needs: refresh
@@ -352,24 +349,23 @@ jobs:
         with:
           persist-credentials: false
 
-      # The package check runs the DHI images, and Trivy scans the bases.
-      - name: Login to Docker registries
+      # The package check runs the upstream images, and Trivy scans the bases.
+      - name: Login to Docker Hub
         uses: ./.github/actions/docker-registry-login
         with:
           login-ghcr: 'false'
           login-dockerhub: 'true'
-          login-dhi: 'true'
           dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
-      # The package check runs the arm64 DHI images too.
+      # The package check also runs the arm64 images.
       - name: Set up QEMU
         uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
 
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.76.2
+          version: ${{ env.TRIVY_VERSION }}
           cache: true
 
       - name: Download candidates

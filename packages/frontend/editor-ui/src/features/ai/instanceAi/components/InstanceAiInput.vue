@@ -16,17 +16,25 @@ import { convertFileToBinaryData } from '@/app/utils/fileUtils';
 import {
 	base64EncodedSize,
 	EXTENDED_PROMPT_MAX_LENGTH,
+	MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE,
 	type InstanceAiAttachment,
 	type InstanceAiResourceAttachment,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
+import { withoutImageMarkers } from '@n8n/utils/chat-tokens';
 import AssistantAtMentionPicker from '@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue';
 import { useAssistantAtMentions } from '@/features/ai/assistant-at-mentions/composables/useAssistantAtMentions';
 import { useAssistantMentionAttachments } from '@/features/ai/assistant-at-mentions/composables/useAssistantMentionAttachments';
+import { useMentionGatewayActions } from '@/features/ai/instanceAi/composables/useMentionGatewayActions';
+import {
+	toGatewayActionAttachment,
+	type GatewayActionChip,
+} from '@/features/ai/instanceAi/gatewayActionsOffer';
 import { useAssistantMentionAvailability } from '@/features/ai/assistant-at-mentions/composables/useAssistantMentionAvailability';
 import { useAssistantAtMentionsTelemetry } from '@/features/ai/assistant-at-mentions/assistantAtMentions.telemetry';
 import type {
 	AssistantMentionCounts,
+	AssistantMentionPickMetrics,
 	AssistantMentionSelection,
 	WorkflowArtifactReference,
 } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
@@ -195,7 +203,7 @@ watch(
 	},
 );
 
-const { previewUrl } = useAttachmentPreviews(() => attachedFiles.value);
+const { previewUrl, inlineImages } = useAttachmentPreviews(() => attachedFiles.value);
 const fileIds = new WeakMap<File, number>();
 let nextFileId = 0;
 
@@ -386,6 +394,7 @@ const mentionAvailability = useAssistantMentionAvailability({
 	enabled: shouldShowStagedMentions,
 	projectId: () => props.mentionProjectId,
 	artifacts: () => props.mentionArtifacts,
+	offersGatewayActions: true,
 });
 const canUseStagedMentions = computed(
 	() =>
@@ -433,10 +442,7 @@ async function selectStagedMention(selection: AssistantMentionSelection): Promis
 			: props.mentionArtifacts.find((artifact) => artifact.id === item.workflowId);
 	const result = mentionAttachments.select(selection);
 	if (result.status === 'limit') {
-		toast.showError(
-			new Error(i18n.baseText('instanceAi.mentions.attachmentLimitMessage')),
-			i18n.baseText('instanceAi.mentions.attachmentLimitTitle'),
-		);
+		showAttachmentLimitError();
 		return;
 	}
 	// A duplicate pick stages nothing, but it is still the pick that ends this open.
@@ -456,6 +462,7 @@ const inlineMentions = useAssistantAgentMentions({
 	threadId: () => props.currentThreadId || undefined,
 	projectId: () => props.mentionProjectId,
 	enabled: () => props.inlineMentions && shouldShowMentions.value,
+	offersGatewayActions: true,
 	draft: inputText,
 	composer: () => ({
 		getInputElement: () => chatInputRef.value?.getEditorElement(),
@@ -490,6 +497,8 @@ interface ComposerMentionMode {
 	handleTextChange: (text: string, caret?: number) => void;
 	handleMenuOpenChange: (open: boolean) => void;
 	handleSelect: (selection: AssistantMentionSelection) => void;
+	/** Returns false for a refused pick. */
+	selectGatewayAction: (action: GatewayActionChip, metrics: AssistantMentionPickMetrics) => boolean;
 	saveSelection: () => void;
 	handleCaretMove: () => void;
 	/** Keys while the picker is open: arrows and Enter move through it, so Enter does not send. */
@@ -516,6 +525,7 @@ const stagedMentionMode: ComposerMentionMode = {
 	handleSelect: (selection) => {
 		void selectStagedMention(selection);
 	},
+	selectGatewayAction: selectStagedGatewayAction,
 	saveSelection: stagedMentions.saveSelection,
 	handleCaretMove: () => {
 		void stagedMentions.handleCaretMove();
@@ -528,11 +538,15 @@ const stagedMentionMode: ComposerMentionMode = {
 		event.preventDefault();
 		event.stopPropagation();
 	},
-	submission: () => ({
-		attachments: [],
-		counts: mentionAttachments.snapshotCounts(),
-		workflowIds: [...mentionAttachments.snapshotMentionedWorkflowIds()],
-	}),
+	submission: (_text, staged) => {
+		const counts = mentionAttachments.snapshotCounts();
+		const actionCount = staged.filter(({ type }) => type === 'gateway-action').length;
+		return {
+			attachments: [],
+			counts: { ...counts, gateway_action: actionCount, total: counts.total + actionCount },
+			workflowIds: [...mentionAttachments.snapshotMentionedWorkflowIds()],
+		};
+	},
 	handleSent: () => {},
 };
 
@@ -545,13 +559,14 @@ const inlineMentionMode: ComposerMentionMode = {
 		reference: inlineMentions.menuAnchor.value ?? composerRef.value,
 		inputElement: chatInputRef.value?.getEditorElement() ?? null,
 	}),
-	tokens: () => inlineMentions.tokenOptions.value,
+	tokens: () => ({ ...inlineMentions.tokenOptions.value, images: inlineImages }),
 	close: () => inlineMentions.close(),
 	handleTextChange: (text) => {
 		inputText.value = text;
 	},
 	handleMenuOpenChange: inlineMentions.handleMenuOpenChange,
 	handleSelect: inlineMentions.handleSelect,
+	selectGatewayAction: inlineMentions.handleGatewayActionSelect,
 	saveSelection: () => {},
 	handleCaretMove: () => {},
 	// Only keys from the editor go to the picker, so a focused button keeps its own Enter.
@@ -575,6 +590,56 @@ const inlineMentionMode: ComposerMentionMode = {
 
 const mentionMode = computed(() => (props.inlineMentions ? inlineMentionMode : stagedMentionMode));
 const mentionPicker = computed(() => mentionMode.value.picker());
+
+const stagedGatewayActionSlugs = computed(() =>
+	attachedResources.value.flatMap((a) => (a.type === 'gateway-action' ? [a.slug] : [])),
+);
+const gatewayActionSlugs = computed(() => [
+	...stagedGatewayActionSlugs.value,
+	...inlineMentions.gatewayActionSlugs.value,
+]);
+const mentionGatewayActions = useMentionGatewayActions({
+	menuOpen: () => mentionPicker.value.open,
+	attachedSlugs: gatewayActionSlugs,
+});
+
+function selectStagedGatewayAction(
+	action: GatewayActionChip,
+	metrics: AssistantMentionPickMetrics,
+): boolean {
+	if (!stagedGatewayActionSlugs.value.includes(action.slug)) {
+		const attachmentCount =
+			attachedFiles.value.length + attachedResources.value.length + props.reservedAttachmentCount;
+		if (attachmentCount >= MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE) {
+			showAttachmentLimitError();
+			return false;
+		}
+		attachedResources.value = [...attachedResources.value, toGatewayActionAttachment(action)];
+	}
+	mentionTelemetry.trackGatewayActionSelected(metrics);
+	void stagedMentions.clearActiveRange();
+	return true;
+}
+
+function handleGatewayActionMention(
+	action: GatewayActionChip,
+	metrics: AssistantMentionPickMetrics,
+): void {
+	if (!mentionMode.value.selectGatewayAction(action, metrics)) return;
+	if (!instanceAiStore.menuGatewayActionSlugs.includes(action.slug)) {
+		instanceAiStore.setMenuGatewayActionSlugs([
+			...instanceAiStore.menuGatewayActionSlugs,
+			action.slug,
+		]);
+	}
+}
+
+function showAttachmentLimitError(): void {
+	toast.showError(
+		new Error(i18n.baseText('instanceAi.mentions.attachmentLimitMessage')),
+		i18n.baseText('instanceAi.mentions.attachmentLimitTitle'),
+	);
+}
 
 const canSubmit = computed(() =>
 	canSubmitMessage(
@@ -683,6 +748,7 @@ function resetDraftComposer() {
 	inputText.value = '';
 	attachedFiles.value = [];
 	attachedResources.value = [];
+	instanceAiStore.setMenuGatewayActionSlugs([]);
 }
 
 /** The single submission gate — `canSubmit` is this predicate over the draft. */
@@ -713,7 +779,8 @@ function restoreSubmittedDraft(
 		// Dirty only because something was attached after the send: the text slot is
 		// still free, so give the draft back and leave the new attachments alone.
 		if (inputText.value.trim()) return false;
-		inputText.value = message;
+		const imageCount = files.filter((file) => file.type.startsWith('image/')).length;
+		inputText.value = props.inlineMentions ? withoutImageMarkers(message, imageCount) : message;
 		restorePrefill();
 		return true;
 	}
@@ -754,12 +821,16 @@ function submitComposerMessage(
 	const mentionedWorkflowIds =
 		draftSnapshot?.mentionedWorkflowIds ?? mentionAttachments.snapshotMentionedWorkflowIds();
 	const restoreMentions = mentionAttachments.detachSubmission(draftSnapshot?.mentionRecordIds);
+	// The reset clears the @-picked actions. A refused send restores their chips, so
+	// it restores this list too, or removing a restored chip would offer it again.
+	const submittedMenuActionSlugs = [...instanceAiStore.menuGatewayActionSlugs];
 	emitSubmittedMessage(
 		message,
 		attachments,
 		() => {
 			const restored = restoreSubmittedDraft(message, submittedFiles, submittedResources, prefill);
 			restoreMentions();
+			if (restored) instanceAiStore.setMenuGatewayActionSlugs(submittedMenuActionSlugs);
 			return restored;
 		},
 		resolveAuthorship(message, prefill),
@@ -833,6 +904,9 @@ async function handleSubmit() {
 }
 
 function removeResource(index: number) {
+	if (attachedResources.value[index]?.type === 'gateway-action') {
+		mentionTelemetry.trackMentionRemoved('gateway_action');
+	}
 	mentionAttachments.removeResource(index);
 }
 
@@ -873,6 +947,16 @@ watch(
 );
 
 onBeforeUnmount(() => instanceAiStore.setComposerElementAppId(null));
+
+// The offer row leaves out the actions that are already in the composer.
+watch(gatewayActionSlugs, (slugs) => instanceAiStore.setComposerGatewayActionSlugs(slugs), {
+	immediate: true,
+});
+
+onBeforeUnmount(() => {
+	instanceAiStore.setComposerGatewayActionSlugs([]);
+	instanceAiStore.setMenuGatewayActionSlugs([]);
+});
 
 function handleStop() {
 	mentionMode.value.close();
@@ -916,7 +1000,9 @@ function handleTabAutocomplete() {
 }
 
 function handleFilesSelected(files: File[]) {
+	const previousCount = inlineImages().length;
 	attachedFiles.value.push(...files);
+	chatInputRef.value?.getTokenEditor()?.insertImages(inlineImages().length - previousCount);
 }
 
 function handleFilesRejected(files: File[]) {
@@ -1143,8 +1229,10 @@ const resizable = computed(() => {
 					:input-element="mentionPicker.inputElement"
 					:reference="mentionPicker.reference"
 					:disabled="mentionPicker.disabled"
+					:gateway-actions="mentionGatewayActions"
 					@update:model-value="mentionMode.handleMenuOpenChange"
 					@select="mentionMode.handleSelect"
+					@select-gateway-action="handleGatewayActionMention"
 					@empty-search="handleMentionEmptySearch"
 				/>
 			</template>

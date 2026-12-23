@@ -1,5 +1,5 @@
 import { CanvasKey, CanvasNodeHandleKey, CanvasNodeKey } from '@/app/constants';
-import { computed, ref } from 'vue';
+import { camelize, computed, defineComponent, h, ref, toHandlerKey, type Component } from 'vue';
 import type {
 	CanvasGroupNode,
 	CanvasGroupNodeData,
@@ -25,7 +25,8 @@ import {
 } from '@/features/workflows/canvas/stores/canvasNodeGroups.constants';
 import type { NodeConnectionType } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
-import type { GraphEdge, GraphNode, ViewportTransform } from '@vue-flow/core';
+import { setupVueFlow } from '@xyflow/vue';
+import type { Edge, InternalNode, Viewport, VueFlowProps, XYPosition } from '@xyflow/vue';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createEventBus } from '@n8n/utils/event-bus';
 
@@ -107,28 +108,24 @@ export function createCanvasGroupElement({
 }
 
 /**
- * Graph-node form of a group chip (the runtime VueFlow node), as opposed to the
+ * Internal-node form of a group chip (the measured VueFlow node), as opposed to the
  * plain input element from {@link createCanvasGroupElement}.
  */
 export function createCanvasGraphGroupNode(
 	options: Parameters<typeof createCanvasGroupElement>[0] = {},
-): GraphNode<CanvasGroupNodeData> {
+): InternalNode<CanvasGroupNode> {
 	const element = createCanvasGroupElement(options);
-	const data = element.data!; // createCanvasGroupElement always populates data
+	const node = { ...element, dragging: false, selected: false, resizing: false };
 	return {
-		id: element.id,
-		type: CANVAS_NODE_GROUP_TYPE,
-		label: data.group.name,
-		position: element.position,
-		computedPosition: { ...element.position, z: 0 },
-		dimensions: { width: GROUP_HEADER_WIDTH_COLLAPSED, height: GROUP_HEADER_HEIGHT },
-		dragging: false,
-		isParent: false,
-		selected: false,
-		resizing: false,
-		handleBounds: { source: null, target: null },
-		events: {},
-		data,
+		...node,
+		measured: { width: GROUP_HEADER_WIDTH_COLLAPSED, height: GROUP_HEADER_HEIGHT },
+		internals: {
+			positionAbsolute: { ...element.position },
+			z: 0,
+			userNode: node,
+			handleBounds: { source: null, target: null },
+			isParent: false,
+		},
 	};
 }
 
@@ -158,25 +155,32 @@ export function createCanvasGraphNode({
 	data,
 	...rest
 }: Partial<
-	Omit<GraphNode<CanvasNodeData>, 'data'> & { label: string; data: Partial<CanvasNodeData> }
-> = {}): GraphNode<CanvasNodeData> {
-	return {
+	Omit<CanvasNode, 'data' | 'measured'> & {
+		label: string;
+		dimensions: { width: number; height: number };
+		data: Partial<CanvasNodeData>;
+	}
+> = {}): InternalNode<CanvasNode> {
+	const node: CanvasNode = {
 		id,
 		type,
 		position,
-		computedPosition: { ...position, z: 0 },
-		dimensions,
 		dragging: false,
-		isParent: false,
 		selected: false,
 		resizing: false,
-		handleBounds: {
-			source: null,
-			target: null,
-		},
-		events: {},
 		data: createCanvasNodeData({ id, type, label, ...data }),
 		...rest,
+	};
+	return {
+		...node,
+		measured: dimensions,
+		internals: {
+			positionAbsolute: { ...position },
+			z: 0,
+			userNode: node,
+			handleBounds: { source: null, target: null },
+			isParent: false,
+		},
 	};
 }
 
@@ -210,7 +214,7 @@ export function createCanvasProvide({
 	initialized?: boolean;
 	isExecuting?: boolean;
 	connectingHandle?: ConnectStartEvent;
-	viewport?: ViewportTransform;
+	viewport?: Viewport;
 } = {}) {
 	return {
 		[String(CanvasKey)]: {
@@ -314,30 +318,67 @@ export function createCanvasConnection(
 }
 
 export function createCanvasGraphEdge(
-	nodeA: GraphNode,
-	nodeB: GraphNode,
+	nodeA: { id: string; position: XYPosition },
+	nodeB: { id: string; position: XYPosition },
 	{
 		sourceIndex = 0,
 		targetIndex = 0,
 		sourceType = NodeConnectionTypes.Main as NodeConnectionType,
 		targetType = NodeConnectionTypes.Main as NodeConnectionType,
 	} = {},
-): GraphEdge {
+): Edge {
 	return {
 		id: `${nodeA.id}-${nodeB.id}`,
 		source: nodeA.id,
 		target: nodeB.id,
-		sourceX: nodeA.position.x,
-		sourceY: nodeA.position.y,
-		targetX: nodeB.position.x,
-		targetY: nodeB.position.y,
 		type: 'default',
 		selected: false,
-		sourceNode: nodeA,
-		targetNode: nodeB,
 		data: {},
-		events: {},
 		sourceHandle: `outputs/${sourceType}/${sourceIndex}`,
 		targetHandle: `inputs/${targetType}/${targetIndex}`,
 	};
+}
+
+// The id of the Vue Flow store that `withVueFlowProvider` creates
+const TEST_VUE_FLOW_ID = 'canvas';
+
+/**
+ * Wraps a component in a host that owns a Vue Flow store, as WorkflowCanvas.vue does, so that the
+ * component can call `useVueFlow()`. The host passes its attributes and slots on, and emits the
+ * events of the component again, so that the tests can read them with `emitted()`. It has the
+ * props and events of the component, so it is typed as the component.
+ *
+ * `options` seed the store, for example with the nodes that the component looks up.
+ */
+export function withVueFlowProvider<T extends Component>(component: T, options: VueFlowProps = {}) {
+	const eventNames = (component as { emits?: string[] }).emits ?? [];
+	const host = defineComponent({
+		inheritAttrs: false,
+		emits: eventNames,
+		setup(_, { attrs, emit, slots }) {
+			setupVueFlow({ id: TEST_VUE_FLOW_ID, ...options });
+			const listeners = Object.fromEntries(
+				eventNames.map((name) => [
+					toHandlerKey(camelize(name)),
+					(...args: unknown[]) => emit(name, ...args),
+				]),
+			);
+			return () => h(component, { ...attrs, ...listeners }, slots);
+		},
+	});
+	return host as unknown as T;
+}
+
+// jsdom measures every element as 0 x 0. Vue Flow 2 draws the edges of a node only after it
+// has measured the node, so give the nodes a size.
+const MEASURED_NODE_SIZE = 100;
+
+export function mockMeasuredNodeSize() {
+	for (const property of ['offsetWidth', 'offsetHeight'] as const) {
+		vi.spyOn(HTMLElement.prototype, property, 'get').mockImplementation(function (
+			this: HTMLElement,
+		) {
+			return this.classList.contains('vue-flow__node') ? MEASURED_NODE_SIZE : 0;
+		});
+	}
 }

@@ -209,10 +209,10 @@ it('keeps new skills reviewable without import permission', async () => {
 	expect(view.getByTestId('skill-source-select-all')).toBeDisabled();
 	expect(view.getByTestId('skill-updates-accept')).toBeDisabled();
 	expect(
-		view.getAllByText("You don't have permission to import skills into this scope"),
+		view.getAllByText("You don't have permission to import skills into this location"),
 	).toHaveLength(2);
 	expect(view.getByTestId('skill-source-skill-reason')).toHaveTextContent(
-		"You don't have permission to import skills into this scope",
+		"You don't have permission to import skills into this location",
 	);
 	expect(view.getByTestId('skill-source-file')).toHaveTextContent('SKILL.md');
 	expect(view.getByTestId('skill-new-hide')).toBeEnabled();

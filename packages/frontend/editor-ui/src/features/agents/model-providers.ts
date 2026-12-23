@@ -1,5 +1,7 @@
 import {
 	AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES,
+	type AgentChatModelNode,
+	type AgentCatalogModel,
 	type AgentModelProvider,
 	type AgentModelsUnavailableReason,
 } from '@n8n/api-types';
@@ -20,6 +22,8 @@ export interface AgentModelOption {
 		functionCalling: boolean;
 		available: boolean;
 	};
+	/** The catalog entry: prices, context window and modalities, when known. */
+	details?: AgentCatalogModel;
 }
 
 export interface AgentModelsForProvider {
@@ -75,3 +79,34 @@ export function getProviderCredentialTypes(
 ): readonly [string, ...string[]] {
 	return AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES[provider];
 }
+
+/** The model prefix of an installed chat model node. The credential of the agent selects the node. */
+export const CHAT_MODEL_NODE_PROVIDER = 'community';
+
+/** An installed chat model node in the model picker, with the models of its selected credential. */
+export type InstalledChatModelGroup = AgentChatModelNode & {
+	credentialId: string | null;
+	/** The credentials of the node that the agent can use. */
+	credentials: Array<{ id: string; name: string }>;
+	models: Array<{ id: string; name: string }>;
+	isLoading: boolean;
+	/** The node could not list its models, as opposed to listing none. */
+	unavailable: boolean;
+};
+
+/** Menu and picker ids of an installed chat model node start with this prefix and the node type. */
+export const INSTALLED_PROVIDER_PREFIX = 'installed:';
+
+/** The node type of an installed provider id, or `undefined` for a built-in provider. */
+export function installedNodeTypeOf(provider: string): string | undefined {
+	return provider.startsWith(INSTALLED_PROVIDER_PREFIX)
+		? provider.slice(INSTALLED_PROVIDER_PREFIX.length)
+		: undefined;
+}
+
+export type InstalledChatModelSelection = {
+	/** `null` when the saved credential is gone, so its type cannot select the node. */
+	nodeType: string | null;
+	model: string;
+	credentialId: string;
+};

@@ -1,4 +1,4 @@
-import { formatBytes, formatMbOrGb, toGb, toMb } from './bytes';
+import { formatBytes, formatMbOrGb, formatStorageSize, toGb, toMb } from './bytes';
 
 describe('formatBytes', () => {
 	test.each([
@@ -53,5 +53,31 @@ describe('formatMbOrGb', () => {
 		[2000 * 1024 * 1024, '1.95 GB'],
 	])('formats %i bytes as %s', (input, expected) => {
 		expect(formatMbOrGb(input)).toBe(expected);
+	});
+});
+
+describe('formatStorageSize', () => {
+	test.each([
+		[0, '0 MB'],
+		[125, '1 KB'],
+		[600 * 1024, '600 KB'],
+		[1024 * 1024 - 1, '1023 KB'],
+		[4 * 1024 * 1024, '4 MB'],
+		[9.5 * 1024 * 1024, '9.5 MB'],
+		[10 * 1024 * 1024 - 1, '9.9 MB'],
+		[10 * 1024 * 1024, '10 MB'],
+		[1536 * 1024 * 1024 - 1, '1.49 GB'],
+		[1536 * 1024 * 1024, '1.5 GB'],
+	])('formats %i bytes as %s', (input, expected) => {
+		expect(formatStorageSize(input)).toBe(expected);
+	});
+
+	test.each([
+		[1025, '2 KB'],
+		[10.04 * 1024 * 1024, '10.1 MB'],
+		[10 * 1024 * 1024, '10 MB'],
+		[1536 * 1024 * 1024 + 1, '1.51 GB'],
+	])('rounds %i bytes up to %s on request', (input, expected) => {
+		expect(formatStorageSize(input, { roundUp: true })).toBe(expected);
 	});
 });

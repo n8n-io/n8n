@@ -351,7 +351,7 @@ async function toggleMCPAccess(enabled: boolean) {
 						button, so keyboard and screen reader users get the reason too.
 					-->
 						<N8nIconButton
-							icon="message-circle"
+							icon="message-circle-plus"
 							variant="ghost"
 							size="medium"
 							:href="isTalkToAgentDisabled ? undefined : agentChatHref(agent.id)"

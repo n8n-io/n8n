@@ -8,6 +8,7 @@ import type { ResizeData } from '../../types';
 export default {
 	title: 'Core/ResizeWrapper',
 	component: N8nResizeWrapper,
+	tags: ['visual'],
 
 	parameters: {
 		docs: {

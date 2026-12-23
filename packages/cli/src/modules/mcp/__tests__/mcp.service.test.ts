@@ -6,7 +6,7 @@ import { createListTagsTool } from '../tools/list-tags.tool';
 // EOF Experiment cleanup
 
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore `type McpServer`; keep createMcpHandler.
-import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
+import { createMcpHandler, InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
 import { LicenseState, ModuleRegistry, type Logger } from '@n8n/backend-common';
 import {
 	EventService,
@@ -37,6 +37,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { SecurityContext } from '@n8n/permissions';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { InstanceSettings } from 'n8n-core';
 import type { IRun } from 'n8n-workflow';
 import {
@@ -87,6 +88,7 @@ import {
 	MCP_PREVIEW_RENDER_REQUESTED_EVENT,
 	MCP_INSTANCE_READ_ONLY_ERROR_MESSAGE,
 	MCP_SKILLS_EXTENSION_FLAG,
+	USER_CALLED_MCP_TOOL_EVENT,
 } from '../mcp.constants';
 import { McpService, type McpFeatureFlags } from '../mcp.service';
 import { executeWorkflow } from '../tools/execute-workflow.tool';
@@ -584,18 +586,6 @@ describe('McpService', () => {
 	});
 
 	describe('getServer', () => {
-		it('should create MCP server with registered tools', async () => {
-			const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
-
-			const server = await mcpService.getServer(user, mcpFeatureFlags());
-
-			expect(server).toBeDefined();
-			// Verify server has expected MCP server methods
-			expect(typeof server.connect).toBe('function');
-			expect(typeof server.close).toBe('function');
-			expect(typeof server.registerTool).toBe('function');
-		});
-
 		it.each([true, false])(
 			'registers the preference tools only while the MCP Preferences switch is %s',
 			async (preferencesEnabled) => {
@@ -618,6 +608,27 @@ describe('McpService', () => {
 			},
 		);
 
+		it('keeps telemetry failures separate from transport failures', async () => {
+			const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			const server = await mcpService.getServer(user, mcpFeatureFlags());
+			const [client, transport] = InMemoryTransport.createLinkedPair();
+			const received: unknown[] = [];
+			client.onmessage = (message) => received.push(message);
+			await server.connect(transport);
+			const track = vi.mocked(Container.get(TelemetryProxy).track);
+			track.mockImplementationOnce(() => {
+				throw new Error('Telemetry failed');
+			});
+			const response = { jsonrpc: '2.0', id: 1, result: { tools: [] } } as const;
+
+			await transport.send(response);
+			expect(received).toEqual([response]);
+
+			await client.close();
+			await expect(transport.send(response)).rejects.toThrow('Not connected');
+			expect(track).toHaveBeenCalledTimes(1);
+		});
+
 		describe('protocol serving through createMcpHandler', () => {
 			const sseData = (text: string): Array<Record<string, unknown>> =>
 				text
@@ -625,10 +636,14 @@ describe('McpService', () => {
 					.filter((line) => line.startsWith('data: '))
 					.map((line) => JSON.parse(line.slice(6)) as Record<string, unknown>);
 
-			const buildHandler = async (flags = mcpFeatureFlags(), auth?: McpAuthContext) => {
+			const buildHandler = async (
+				flags = mcpFeatureFlags(),
+				auth?: McpAuthContext,
+				clientInfo?: McpClientInfo,
+			) => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 				return createMcpHandler(
-					async () => await mcpService.getServer(user, flags, undefined, auth),
+					async () => await mcpService.getServer(user, flags, clientInfo, auth),
 					{ legacy: 'stateless' },
 				);
 			};
@@ -738,6 +753,77 @@ describe('McpService', () => {
 				},
 			);
 
+			it.each([
+				{ name: 'get_user_preferences', reported: 'get_user_preferences', modern: true },
+				{ name: 'private_tool_name', reported: 'unknown', modern: false },
+			])(
+				'tracks an unavailable tool without sending client input (modern: $modern)',
+				async ({ name, reported, modern }) => {
+					const clientInfo = modern ? { name: 'ChatGPT', version: '1.0.0' } : undefined;
+					const handler = await buildHandler(
+						mcpFeatureFlags(),
+						{ grantedScopes: ['workflow:read'] },
+						clientInfo,
+					);
+					const meta = modern
+						? {
+								'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+								'io.modelcontextprotocol/clientCapabilities': {},
+								'io.modelcontextprotocol/clientInfo': clientInfo,
+							}
+						: undefined;
+					const response = await handler.fetch(
+						new Request('http://n8n.local/mcp-server/http', {
+							method: 'POST',
+							headers: {
+								'content-type': 'application/json',
+								accept: 'application/json, text/event-stream',
+								...(modern && {
+									'mcp-method': 'tools/call',
+									'mcp-name': name,
+									'mcp-protocol-version': '2026-07-28',
+								}),
+							},
+							body: JSON.stringify({
+								jsonrpc: '2.0',
+								id: 1,
+								method: 'tools/call',
+								params: { name, arguments: { query: 'private input' }, _meta: meta },
+							}),
+						}),
+					);
+					const text = await response.text();
+					const reply = modern ? (JSON.parse(text) as Record<string, unknown>) : sseData(text)[0];
+					expect(reply.error).toMatchObject({ code: -32602, message: `Tool ${name} not found` });
+					expect(Container.get(TelemetryProxy).track).toHaveBeenCalledExactlyOnceWith(
+						TELEMETRY_EVENT.MCP.UNAVAILABLE_TOOL_REQUESTED,
+						{
+							user_id: 'user-1',
+							tool_name: reported,
+							client_brand: modern ? 'openai' : null,
+							client_type: modern ? 'assistant' : null,
+						},
+					);
+				},
+			);
+
+			it('does not count other invalid params errors as missing tools', async () => {
+				const handler = await buildHandler();
+				const response = await handler.fetch(
+					new Request('http://n8n.local/mcp-server/http', {
+						method: 'POST',
+						headers: {
+							'content-type': 'application/json',
+							accept: 'application/json, text/event-stream',
+						},
+						body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {} }),
+					}),
+				);
+
+				expect(sseData(await response.text())[0].error).toMatchObject({ code: -32602 });
+				expect(Container.get(TelemetryProxy).track).not.toHaveBeenCalled();
+			});
+
 			it('serves tools/list to a 2026-07-28 client with bridged JSON schemas', async () => {
 				const handler = await buildHandler();
 
@@ -773,6 +859,16 @@ describe('McpService', () => {
 					};
 				};
 				expect(body.result.resultType).toBe('complete');
+
+				expect(Container.get(TelemetryProxy).track).toHaveBeenCalledExactlyOnceWith(
+					TELEMETRY_EVENT.MCP.TOOLS_LISTED,
+					{
+						user_id: 'user-1',
+						client_brand: null,
+						client_type: null,
+						tool_count: body.result.tools.length,
+					},
+				);
 
 				const toolNames = body.result.tools.map((tool) => tool.name);
 				expect(toolNames).toContain('search_workflows');
@@ -1526,7 +1622,10 @@ describe('McpService', () => {
 
 		describe('login id of the caller', () => {
 			const loginCtx = (): OperationContext => ({
-				security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
+				security: mock<SecurityContext>({
+					subIdentityId: 'login-1',
+					subjectClaim: { sourceId: 'source-1', issuer: 'https://idp.example', subject: 'bot' },
+				}),
 			});
 
 			it('should pass the operation context to the registrar', async () => {
@@ -1567,18 +1666,25 @@ describe('McpService', () => {
 						throw new Error('boom');
 					},
 				],
-			])('should emit `mcp-tool-called` with the login id when a tool %s', async (_, impl) => {
-				const server = await mcpService.getServer(mcpUser(), mcpFeatureFlags());
+			])(
+				'should emit `mcp-tool-called` with the login and its source when a tool %s',
+				async (_, impl) => {
+					const server = await mcpService.getServer(mcpUser(), mcpFeatureFlags());
 
-				await registerAndInvoke(server, 'my_tool', impl, {}, { ctx: loginCtx() }).catch(
-					() => undefined,
-				);
+					await registerAndInvoke(server, 'my_tool', impl, {}, { ctx: loginCtx() }).catch(
+						() => undefined,
+					);
 
-				expect(eventService.emit).toHaveBeenCalledWith(
-					'mcp-tool-called',
-					expect.objectContaining({ toolName: 'my_tool', loginId: 'login-1' }),
-				);
-			});
+					expect(eventService.emit).toHaveBeenCalledWith(
+						'mcp-tool-called',
+						expect.objectContaining({
+							toolName: 'my_tool',
+							loginId: 'login-1',
+							loginSourceId: 'source-1',
+						}),
+					);
+				},
+			);
 
 			it('should emit `mcp-tool-called` without a login id when there is no context', async () => {
 				const server = await mcpService.getServer(mcpUser(), mcpFeatureFlags());
@@ -1592,6 +1698,7 @@ describe('McpService', () => {
 					.mock.calls.find(([name]) => name === 'mcp-tool-called')!;
 				expect(payload).toMatchObject({ toolName: 'my_tool' });
 				expect((payload as { loginId?: string }).loginId).toBeUndefined();
+				expect(payload).not.toHaveProperty('loginSourceId');
 			});
 		});
 
@@ -2027,6 +2134,72 @@ describe('McpService', () => {
 				(registerWorkflowPreviewApp as Mock).mockClear();
 			});
 
+			const callCreate = async (server: McpServer) => {
+				const [client, transport] = InMemoryTransport.createLinkedPair();
+				await server.connect(transport);
+				const response = new Promise<unknown>((resolve) => {
+					client.onmessage = resolve;
+				});
+				// Reach the create handler without saving a workflow: folderId requires a projectId.
+				await client.send({
+					jsonrpc: '2.0',
+					id: 1,
+					method: 'tools/call',
+					params: {
+						name: 'create_workflow_from_code',
+						arguments: { code: '', folderId: 'folder' },
+					},
+				});
+				await expect(response).resolves.toMatchObject({ result: { isError: true } });
+				await client.close();
+			};
+
+			it.each([
+				{ variant: 'control', registered: false },
+				{ variant: 'variant', registered: true },
+			])('records $variant on the create tool event', async ({ variant, registered }) => {
+				const postHogClient = mock<PostHogClient>();
+				postHogClient.getFeatureFlagForInstance.mockResolvedValue(variant);
+				const telemetry = mock<TelemetryProxy>();
+				const service = buildService({ postHogClient, telemetry });
+				const server = await service.getServer(mcpUser(), flags);
+
+				expect(registerWorkflowPreviewApp).toHaveBeenCalledTimes(registered ? 1 : 0);
+				expect(registeredCreateTool(server)?._meta?.ui).toEqual(
+					registered ? { resourceUri: WORKFLOW_PREVIEW_APP_URI } : undefined,
+				);
+				expect(telemetry.track).not.toHaveBeenCalled();
+				await callCreate(server);
+				expect(telemetry.track).toHaveBeenCalledWith(
+					USER_CALLED_MCP_TOOL_EVENT,
+					expect.objectContaining({
+						tool_name: 'create_workflow_from_code',
+						variant,
+						'$feature/179_mcp_workflow_preview': variant,
+					}),
+				);
+			});
+
+			it.each([false, 'test', new Error('Flags unavailable')])(
+				'keeps the preview without assigning a group for %s',
+				async (flag) => {
+					const postHogClient = mock<PostHogClient>();
+					const resolveFlag = postHogClient.getFeatureFlagForInstance;
+					if (flag instanceof Error) resolveFlag.mockRejectedValue(flag);
+					else resolveFlag.mockResolvedValue(flag);
+					const telemetry = mock<TelemetryProxy>();
+					const service = buildService({ postHogClient, telemetry });
+					const server = await service.getServer(mcpUser(), flags);
+
+					await callCreate(server);
+					expect(registerWorkflowPreviewApp).toHaveBeenCalledTimes(1);
+					expect(telemetry.track).toHaveBeenCalledWith(
+						USER_CALLED_MCP_TOOL_EVENT,
+						expect.not.objectContaining({ variant: expect.anything() }),
+					);
+				},
+			);
+
 			it('registers the preview app and marks the create tool with the app resource', async () => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 				const postHogClient = mockInstance(PostHogClient);
@@ -2058,15 +2231,19 @@ describe('McpService', () => {
 					ui: { resourceUri: WORKFLOW_PREVIEW_APP_URI },
 				});
 
-				// The service trusts the caller's resolution and never falls back to PostHog.
+				expect(postHogClient.getFeatureFlagForInstance).toHaveBeenCalledWith(
+					'179_mcp_workflow_preview',
+				);
 				expect(postHogClient.getFeatureFlags).not.toHaveBeenCalled();
 			});
 
 			it('does not inject write key or telemetry URLs when diagnostics are disabled', async () => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
-				const service = buildService({ diagnosticsEnabled: false });
+				const postHogClient = mock<PostHogClient>();
+				const service = buildService({ diagnosticsEnabled: false, postHogClient });
 
 				await service.getServer(user, flags);
+				expect(postHogClient.getFeatureFlagForInstance).not.toHaveBeenCalled();
 
 				const [, appOptions] = (registerWorkflowPreviewApp as Mock).mock.calls[0] as [
 					unknown,
@@ -2087,7 +2264,7 @@ describe('McpService', () => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 				const service = buildService({ instanceBaseUrl: 'not-a-url' });
 
-				await expect(service.getServer(user, flags)).resolves.toBeDefined();
+				await service.getServer(user, flags);
 
 				const [, appOptions] = (registerWorkflowPreviewApp as Mock).mock.calls[0] as [
 					unknown,
@@ -2124,22 +2301,33 @@ describe('McpService', () => {
 				});
 			});
 
-			it('registers the create tool without the preview app when N8N_MCP_APPS_ENABLED is false', async () => {
-				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
-
-				const server = await buildService({ appsEnabled: false }).getServer(user, flags);
+			it.each([
+				{ appsEnabled: false, grantedScopes: undefined },
+				{ appsEnabled: true, grantedScopes: ['workflow:write'] },
+			])('keeps create without the preview: %o', async ({ appsEnabled, grantedScopes }) => {
+				const postHogClient = mock<PostHogClient>();
+				postHogClient.getFeatureFlagForInstance.mockResolvedValue('variant');
+				const service = buildService({ appsEnabled, postHogClient });
+				const server = await service.getServer(mcpUser(), flags, undefined, { grantedScopes });
 
 				expect(registerWorkflowPreviewApp).not.toHaveBeenCalled();
-				expect(registeredCreateTool(server)).toBeDefined();
+				expect(registeredCreateTool(server)).toBeTruthy();
 				expect(registeredCreateTool(server)?._meta).toBeUndefined();
+				expect(postHogClient.getFeatureFlagForInstance).not.toHaveBeenCalled();
 			});
 
-			it('does not register the preview app when builder is disabled', async () => {
+			it.each([
+				{ builderEnabled: false, grantedScopes: undefined },
+				{ builderEnabled: true, grantedScopes: ['workflow:read'] },
+			])('skips ineligible grants: %o', async ({ builderEnabled, grantedScopes }) => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+				const postHogClient = mock<PostHogClient>();
+				const service = buildService({ builderEnabled, postHogClient });
+				const server = await service.getServer(user, flags, undefined, { grantedScopes });
 
-				await buildService({ builderEnabled: false }).getServer(user, flags);
-
+				expect(registeredCreateTool(server)).toBeUndefined();
 				expect(registerWorkflowPreviewApp).not.toHaveBeenCalled();
+				expect(postHogClient.getFeatureFlagForInstance).not.toHaveBeenCalled();
 			});
 		});
 	});

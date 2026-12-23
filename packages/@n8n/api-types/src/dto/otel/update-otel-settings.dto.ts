@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
@@ -15,7 +13,7 @@ export const exporterEndpointSchema = z
 	.trim()
 	.regex(/^https?:\/\//i, 'Endpoint must start with http:// or https://. The scheme selects TLS.')
 	// zod-to-openapi 9 writes the `i` flag into the pattern, which then never matches.
-	.openapi({ pattern: '^https?:\\/\\/' });
+	.meta({ pattern: '^https?:\\/\\/' });
 
 export class UpdateOtelSettingsDto extends Z.class({
 	enabled: z.boolean(),

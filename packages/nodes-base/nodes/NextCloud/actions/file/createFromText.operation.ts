@@ -4,14 +4,7 @@ import { NodeApiError, NodeOperationError, requestPath } from 'n8n-workflow';
 
 import { updateDisplayOptions } from '@utils/utilities';
 
-import {
-	ITEM_PROPFIND_BODY,
-	nextCloudApiRequest,
-	outputPath,
-	readMultistatus,
-	toWebDavItem,
-	webDavPath,
-} from '../../GenericFunctions';
+import { nextCloudApiRequest, outputPath, readItem, webDavPath } from '../../GenericFunctions';
 
 const properties: INodeProperties[] = [
 	{
@@ -181,16 +174,7 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<IData
 	let item: IDataObject;
 	try {
 		// A PUT response has no body, so read the new file's metadata separately
-		const [response] = await readMultistatus(
-			await nextCloudApiRequest.call(
-				this,
-				'PROPFIND',
-				requestPath`${folder}/${writtenName}`,
-				ITEM_PROPFIND_BODY,
-				{ 'Content-Type': 'application/xml', Depth: '0' },
-			),
-		);
-		item = response ? toWebDavItem(response) : {};
+		item = await readItem.call(this, `${parentFolder}/${writtenName}`);
 	} catch (error) {
 		throw new NodeOperationError(this.getNode(), readError, {
 			itemIndex: i,

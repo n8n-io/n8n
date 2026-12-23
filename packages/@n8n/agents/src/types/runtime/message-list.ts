@@ -5,6 +5,8 @@ export interface SerializedMessageList {
 	historyIds: string[];
 	inputIds: string[];
 	responseIds: string[];
+	/** Settled tool calls that the next model request still needs. */
+	unseenToolHostIds?: string[];
 	/** Model context for settling a resumed tool call. Keep it across checkpoints only. */
 	toolContinuation?: { toolCallId: string; instruction?: string; ready?: true };
 	/** Skills loaded in thread messages that the list does not hold. */

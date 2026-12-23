@@ -110,10 +110,7 @@ describe('components', () => {
 			);
 
 			await userEvent.click(wrapper.getByRole('combobox'));
-
-			await waitFor(async () => {
-				await userEvent.click(wrapper.getByRole('option', { name: 'All' }));
-			});
+			await userEvent.click(await wrapper.findByRole('option', { name: 'All' }));
 
 			await waitFor(() => {
 				expect(wrapper.emitted('update:rowsPerPage')?.[0]).toEqual([PAGINATION_ALL_ITEMS_PER_PAGE]);

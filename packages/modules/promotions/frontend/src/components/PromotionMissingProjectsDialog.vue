@@ -12,6 +12,7 @@ import {
 	N8nDialogFooter,
 	N8nDialogHeader,
 	N8nDialogTitle,
+	N8nIcon,
 	N8nLink,
 	N8nText,
 	N8nUserSelect,
@@ -38,6 +39,7 @@ const props = defineProps<{
 	open: boolean;
 	environmentName: string;
 	projects: PromotionMissingProject[];
+	preselected?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -54,7 +56,9 @@ const rolesStore = useRolesStore();
 const usersStore = useUsersStore();
 const { next: nextSearch } = useLatestFetch();
 
-const selected = reactive(new Set<string>());
+const selected = reactive(
+	new Set<string>(props.preselected ? props.projects.map(({ id }) => id) : []),
+);
 const states = reactive(new Map<string, RowState>());
 /** The user picked as project admin, by project ID. */
 const admins = reactive(new Map<string, string>());
@@ -336,6 +340,15 @@ async function submit() {
 							</td>
 							<td>
 								<div :class="$style.project">
+									<N8nText v-if="project.icon?.type === 'emoji'" color="text-dark">
+										{{ project.icon.value }}
+									</N8nText>
+									<!-- A project without an icon shows the default team project icon. -->
+									<N8nIcon
+										v-else
+										:icon="project.icon?.value ?? 'layers'"
+										:color="project.icon?.color ?? 'text-dark'"
+									/>
 									<N8nLink
 										v-if="hasProject(project.id)"
 										:to="{ name: VIEWS.PROJECTS_WORKFLOWS, params: { projectId: project.id } }"

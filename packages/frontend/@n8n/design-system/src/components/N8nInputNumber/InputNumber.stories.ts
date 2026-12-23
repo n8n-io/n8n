@@ -9,6 +9,7 @@ import N8nText from '../N8nText/Text.vue';
 
 const meta = {
 	title: 'Core/InputNumber',
+	tags: ['visual'],
 	component: InputNumber,
 	parameters: {
 		docs: {
@@ -72,6 +73,14 @@ export const Default = {
 		},
 		template: '<InputNumber v-bind="args" v-model="value" />',
 	}),
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: 'input' },
+				{ name: 'focus', action: 'focus', selector: 'input' },
+			],
+		},
+	},
 } satisfies Story;
 
 const InputNumberControlledUncontrolledDemo = defineComponent({
@@ -439,4 +448,23 @@ export const CustomButtons = {
 		controls: true,
 		controlsPosition: 'both',
 	},
+} satisfies Story;
+
+export const SuffixAlignEnd = {
+	name: 'Suffix and end alignment',
+	render: (args) => ({
+		components: { InputNumber },
+		setup() {
+			const value = ref(args.modelValue);
+			return { value };
+		},
+		template: `
+		<div style="max-width: 240px;">
+			<InputNumber v-model="value" align="end" :use-grouping="true" :controls="false">
+				<template #suffix>per month</template>
+			</InputNumber>
+		</div>
+		`,
+	}),
+	args: { modelValue: 1433 },
 } satisfies Story;

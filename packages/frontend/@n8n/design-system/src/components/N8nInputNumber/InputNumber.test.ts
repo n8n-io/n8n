@@ -352,9 +352,21 @@ describe('components/N8nInputNumber', () => {
 	});
 
 	describe('slots', () => {
-		it('should not render a prefix by default', () => {
+		it('should not render a prefix or a suffix by default', () => {
 			const wrapper = render(InputNumber);
 			expect(wrapper.container.querySelector('.prefix')).not.toBeInTheDocument();
+			expect(wrapper.container.querySelector('.suffix')).not.toBeInTheDocument();
+		});
+
+		it('should render suffix slot content after the input', () => {
+			const wrapper = render(InputNumber, {
+				slots: {
+					suffix: 'per month',
+				},
+			});
+			const suffix = wrapper.getByText('per month');
+			const input = wrapper.container.querySelector('input');
+			expect(input?.compareDocumentPosition(suffix)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 		});
 
 		it('should render prefix slot content', () => {
@@ -394,6 +406,16 @@ describe('components/N8nInputNumber', () => {
 			});
 			expect(wrapper.getByTestId('custom-decrement')).toBeInTheDocument();
 			expect(wrapper.getByText('DOWN')).toBeInTheDocument();
+		});
+	});
+
+	describe('align', () => {
+		test.each([
+			[undefined, false],
+			['end' as const, true],
+		])('align %s should set the end alignment class: %s', (align, expected) => {
+			const wrapper = render(InputNumber, { props: { align } });
+			expect(wrapper.getByTestId('input-number').className.includes('alignEnd')).toBe(expected);
 		});
 	});
 

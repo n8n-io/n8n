@@ -7,6 +7,7 @@ import type { IMenuItem } from '../../types';
 const meta = {
 	title: 'Core/MenuItem',
 	component: N8nMenuItem,
+	tags: ['visual'],
 	argTypes: {
 		active: { control: 'boolean' },
 		compact: { control: 'boolean' },
@@ -37,6 +38,11 @@ const baseItem: IMenuItem = {
 };
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [{ name: 'hover', action: 'hover', selector: '[role="menuitem"]' }],
+		},
+	},
 	render: (args) => ({
 		components: { N8nMenuItem },
 		setup() {
@@ -49,6 +55,10 @@ export const Default: Story = {
 		active: false,
 		compact: false,
 	},
+};
+
+export const WithCount: Story = {
+	args: { item: { id: 'inbox', label: 'Inbox', icon: 'inbox' }, count: 3 },
 };
 
 export const Active: Story = {

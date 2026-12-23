@@ -16,10 +16,15 @@ export class KnowledgeModule implements ModuleInterface {
 	 * limit shows up as the friendly client message and not as a server error.
 	 * `collectionsEnabled` is the operator override of the collections flag.
 	 * `sandboxConfigured` tells the editor whether agents can search collections.
+	 * `collectionsSwitchEnabled` and `collectionsManagedByEnv` describe the admin switch.
 	 */
 	async settings() {
 		const { KnowledgeConfig } = await import('./knowledge.config.js');
+		const { KnowledgeCollectionsSettingsService } = await import(
+			'./collections/knowledge-collections-settings.service.js'
+		);
 		const config = Container.get(KnowledgeConfig);
+		const collectionsSettings = Container.get(KnowledgeCollectionsSettingsService);
 
 		return {
 			limits: {
@@ -28,6 +33,8 @@ export class KnowledgeModule implements ModuleInterface {
 				maxTotalSizeBytes: config.maxTotalSizeBytes,
 			},
 			collectionsEnabled: config.collectionsEnabled,
+			collectionsSwitchEnabled: await collectionsSettings.isEnabled(),
+			collectionsManagedByEnv: collectionsSettings.isManagedByEnv,
 			sandboxConfigured: await this.isSandboxConfigured(),
 		} satisfies FrontendModuleSettings['knowledge'];
 	}
@@ -61,12 +68,18 @@ export class KnowledgeModule implements ModuleInterface {
 			knowledgeFileStore: Container.get(KnowledgeFileStore),
 		});
 
+		const { KnowledgeCollectionsSettingsService } = await import(
+			'./collections/knowledge-collections-settings.service.js'
+		);
+		await Container.get(KnowledgeCollectionsSettingsService).init();
+
 		const { registerUserDeletionHandler } = await import('./register-user-deletion-handler.js');
 		registerUserDeletionHandler();
 
 		await import('./collections/knowledge-collections.controller.js');
 		await import('./collections/knowledge-collection-files.controller.js');
 		await import('./collections/knowledge-collection-list.controller.js');
+		await import('./collections/knowledge-collections-settings.controller.js');
 	}
 
 	async entities(): Promise<EntityClass[]> {
@@ -75,6 +88,7 @@ export class KnowledgeModule implements ModuleInterface {
 			KnowledgeCollection,
 			SharedKnowledgeCollection,
 			KnowledgeFile,
+			KnowledgeMcpServerFile,
 			KnowledgeVectorStore,
 			AgentKnowledgeDependency,
 		} = await import('./entities/index.js');
@@ -84,6 +98,7 @@ export class KnowledgeModule implements ModuleInterface {
 			KnowledgeCollection,
 			SharedKnowledgeCollection,
 			KnowledgeFile,
+			KnowledgeMcpServerFile,
 			KnowledgeVectorStore,
 			AgentKnowledgeDependency,
 		];

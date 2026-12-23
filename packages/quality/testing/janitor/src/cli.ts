@@ -50,7 +50,7 @@ import {
 	findWorkspaceRoot,
 } from './core/affected-packages-analyzer.js';
 import { matchesSinkPackage } from './core/global-triggers.js';
-import { parseTestRunArgs, runTestRun, spawnDryRun, spawnRun } from './core/test-run.js';
+import { parseTestRunArgs, runTestRun, testCommands } from './core/test-run.js';
 import {
 	LOCKFILE,
 	formatLockfileImpact,
@@ -601,8 +601,7 @@ function runTestRunCmd(options: CliOptions): void {
 		changedFiles?.filter(matchesSinkPackage) ?? null,
 	);
 	const exitCode = runTestRun(args, {
-		dryRun: spawnDryRun(rootDir),
-		run: spawnRun(rootDir),
+		...testCommands(rootDir, args.fullTask, changedFiles),
 		decide: (task) =>
 			computeScope({
 				packageDir: task.directory,

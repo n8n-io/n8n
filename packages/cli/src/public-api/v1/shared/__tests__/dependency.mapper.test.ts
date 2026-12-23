@@ -1,6 +1,6 @@
 import type { ResolvedDependenciesResult } from '@n8n/api-types';
 
-import { decodeCursor } from '../services/pagination.service';
+import { decodeCursor } from '@n8n/backend-services';
 import { toDependencyListPublicDto } from '../dependency.mapper';
 
 describe('toDependencyListPublicDto', () => {

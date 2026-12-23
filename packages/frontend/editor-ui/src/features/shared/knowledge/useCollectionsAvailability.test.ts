@@ -36,7 +36,7 @@ describe('useIsCollectionsEnabled', () => {
 		flagValues.clear();
 		activeModules.clear();
 		activeModules.add('agents');
-		settingsState.moduleSettings = {};
+		settingsState.moduleSettings = { knowledge: { limits, collectionsSwitchEnabled: true } };
 	});
 
 	it('is on with the flag on and the knowledge module active', () => {
@@ -54,7 +54,9 @@ describe('useIsCollectionsEnabled', () => {
 
 	it('is on with the operator override and the flag off', () => {
 		activeModules.add('knowledge');
-		settingsState.moduleSettings = { knowledge: { limits, collectionsEnabled: true } };
+		settingsState.moduleSettings = {
+			knowledge: { limits, collectionsEnabled: true, collectionsSwitchEnabled: true },
+		};
 
 		expect(useIsCollectionsEnabled().value).toBe(true);
 	});
@@ -81,7 +83,7 @@ describe('useCollectionsAvailability', () => {
 		activeModules.clear();
 		activeModules.add('knowledge');
 		activeModules.add('agents');
-		settingsState.moduleSettings = {};
+		settingsState.moduleSettings = { knowledge: { limits, collectionsSwitchEnabled: true } };
 		flagValues.set(KNOWLEDGE_COLLECTIONS_FLAG, true);
 	});
 
@@ -90,6 +92,19 @@ describe('useCollectionsAvailability', () => {
 	});
 
 	it('is agentsOff while an admin has Agents off', () => {
+		turnAgentsOff();
+
+		expect(useCollectionsAvailability().value).toBe('agentsOff');
+	});
+
+	it('is switchOff while an admin has the collections switch off', () => {
+		settingsState.moduleSettings = { knowledge: { limits, collectionsSwitchEnabled: false } };
+
+		expect(useCollectionsAvailability().value).toBe('switchOff');
+	});
+
+	it('is agentsOff while Agents and the collections switch are both off', () => {
+		settingsState.moduleSettings = { knowledge: { limits, collectionsSwitchEnabled: false } };
 		turnAgentsOff();
 
 		expect(useCollectionsAvailability().value).toBe('agentsOff');

@@ -19,3 +19,10 @@ ESLint/Oxlint, Vize, Stylelint, and Vitest — rely on them.
 - **Security Fix Hygiene & confidentiality (public repo):** never expose attack
   vectors, vulnerability classes, or exploit paths in branch names, commits,
   PRs, comments, or tests, and never mention customer names.
+- **Governance:** new code that saves, publishes, starts, imports, transfers,
+  admits or decrypts a workflow or credential goes through the policy
+  enforcement points in `packages/cli/src/policy/` (details:
+  `packages/cli/src/modules/type-availability-policies/README.md`). A new node
+  or credential picker shows the restricted state; the shared components are
+  in `packages/modules/type-availability-policies/frontend/README.md`. What
+  the review agent flags here is in the root `REVIEW.md`.

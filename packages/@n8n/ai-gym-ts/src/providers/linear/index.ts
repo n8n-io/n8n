@@ -1,6 +1,6 @@
 import type { ProviderDefinition } from '../../core/provider';
 
-/** Linear: the GraphQL API of the Linear node. */
+/** Linear: the GraphQL API of the Linear node and the Linear MCP server. */
 export const linearProvider: ProviderDefinition = {
 	id: 'linear',
 	title: 'Linear',
@@ -8,7 +8,7 @@ export const linearProvider: ProviderDefinition = {
 	services: [
 		{
 			slug: 'linear',
-			hosts: ['api.linear.app'],
+			hosts: ['mcp.linear.app', 'api.linear.app'],
 			auth: { header: 'authorization', prefix: 'Bearer ' },
 		},
 	],
@@ -22,6 +22,7 @@ export const linearProvider: ProviderDefinition = {
 			linearApi: { service: 'linear' },
 			linearOAuth2Api: { service: 'linear' },
 		},
+		mcpServers: { 'https://mcp.linear.app/mcp': 'linear' },
 	},
 	async load() {
 		// Loaded on the first use, so a Gym that serves no Linear call never loads the code.

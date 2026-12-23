@@ -1,5 +1,6 @@
 import { retryWithExponentialBackoff, type ProviderOptions } from '@ai-sdk/provider-utils';
 import type { OpenAiModel } from '@n8n/ai-utilities';
+import type { ModelUsageCredential } from '@n8n/ai-utilities/model-usage';
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
 import type { EgressFilter } from '@n8n/ai-utilities/http-proxy-agent';
 import { isRecord } from '@n8n/utils/is-record';
@@ -10,6 +11,7 @@ import pickBy from 'lodash/pickBy';
 
 import { loadAi } from './lazy-ai';
 import { buildOpenAiCompatible, statelessResponses, type FetchFn } from './model-factory';
+import { withModelUsageReporting } from './model-usage-middleware';
 
 type RequestBody = Record<string, unknown>;
 
@@ -337,11 +339,14 @@ export async function createOpenAiConfigModel(
 		id,
 		assertAllowedUrl,
 		onSkippedProviderTools,
+		modelUsageCredential,
 	}: {
 		wrapFetch?: (transport: FetchFn) => FetchFn;
 		id?: string;
 		assertAllowedUrl?: (url: string) => void;
 		onSkippedProviderTools?: (names: string[]) => void;
+		/** The credential that pays for the model's calls, for model usage records. */
+		modelUsageCredential?: ModelUsageCredential;
 	} = {},
 ): Promise<LanguageModel> {
 	const { createProxyFetch } = await import('@n8n/ai-utilities/http-proxy-agent');
@@ -404,7 +409,14 @@ export async function createOpenAiConfigModel(
 			n8nDefaultFailedAttemptHandler,
 		]),
 	];
-	return wrapLanguageModel({ model, middleware, ...(id !== undefined && reportedId(id)) });
+	const configModel = wrapLanguageModel({
+		model,
+		middleware,
+		...(id !== undefined && reportedId(id)),
+	});
+	// Wrapped here, because only here the credential is known. The model factory then leaves the
+	// model as it is: it never wraps a model twice.
+	return withModelUsageReporting(configModel, undefined, modelUsageCredential);
 }
 
 function reportedId(id: string): { providerId: string; modelId: string } {

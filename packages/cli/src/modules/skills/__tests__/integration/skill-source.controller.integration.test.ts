@@ -3,6 +3,7 @@ import {
 	SKILL_CATALOG,
 	RECOMMENDED_SKILLS_FLAG,
 	RECOMMENDED_SKILLS_VARIANTS,
+	SKILLS_DISCOVER_FLAG,
 	type SkillSourceConnectResponse,
 	type SkillSourceDiscovery,
 	type SkillSourceListItem,
@@ -107,7 +108,7 @@ describe('SkillSourceController', () => {
 		// Deleting a skill deletes its link. A source stays until it is deleted.
 		await Container.get(DataSource).manager.delete(SkillSourceConnection, {});
 		postHog.getFeatureFlags.mockResolvedValue({
-			[RECOMMENDED_SKILLS_FLAG]: RECOMMENDED_SKILLS_VARIANTS.discovery,
+			[SKILLS_DISCOVER_FLAG]: 'variant',
 		});
 		// The budget counts in memory for the whole file, so only its own tests let it count.
 		toolBudget = vi.spyOn(Container.get(SkillSourceToolBudget), 'take').mockReturnValue();
@@ -195,10 +196,10 @@ describe('SkillSourceController', () => {
 		it.each([
 			{
 				skillSyncOn: false,
-				flags: { [RECOMMENDED_SKILLS_FLAG]: RECOMMENDED_SKILLS_VARIANTS.discovery },
+				flags: { [SKILLS_DISCOVER_FLAG]: 'variant' },
 			},
 			{ skillSyncOn: true, flags: {} },
-			{ skillSyncOn: true, flags: { [RECOMMENDED_SKILLS_FLAG]: 'control' } },
+			{ skillSyncOn: true, flags: { [SKILLS_DISCOVER_FLAG]: 'control' } },
 			{ skillSyncOn: true, flags: { [RECOMMENDED_SKILLS_FLAG]: 'variant' } },
 		])(
 			'requires Skill Sync and the discovery flag before serving a file ($skillSyncOn)',
@@ -1501,8 +1502,8 @@ describe('SkillSourceController', () => {
 		};
 		const attributed = {
 			...attribution,
-			variant: RECOMMENDED_SKILLS_VARIANTS.discovery,
-			'$feature/143_recommended_skills': RECOMMENDED_SKILLS_VARIANTS.discovery,
+			variant: 'variant',
+			'$feature/178_skills_discover': 'variant',
 		};
 		let connectedSource: MockInstance<SkillsTelemetry['connectedSource']>;
 		let created: MockInstance<SkillsTelemetry['created']>;
@@ -1559,9 +1560,9 @@ describe('SkillSourceController', () => {
 			);
 		});
 
-		it('imports normally without experiment attribution in control', async () => {
+		it('imports normally without Discover attribution when only recommendations are on', async () => {
 			postHog.getFeatureFlags.mockResolvedValue({
-				[RECOMMENDED_SKILLS_FLAG]: 'control',
+				[RECOMMENDED_SKILLS_FLAG]: RECOMMENDED_SKILLS_VARIANTS.variant,
 			});
 			const { data } = await connectPdf(owner, { scope: 'instance', telemetry: attribution });
 			expect(data.imported).toHaveLength(1);
@@ -2172,7 +2173,7 @@ describe('SkillSourceController', () => {
 			await stop(editor, plain, 404);
 		});
 
-		it('refuses a viewer, hides the skill from an outsider, and answers 404 with Skill Sync off', async () => {
+		it('refuses a viewer, hides the skill from an outsider, and still lets an editor stop syncing with Skill Sync off', async () => {
 			const skillId = await importPdf(editor, { scope: 'project', projectId: team.id });
 
 			const { body } = await viewer.get(`/skills/${skillId}`).expect(200);
@@ -2180,14 +2181,22 @@ describe('SkillSourceController', () => {
 			await stop(viewer, skillId, 403);
 			await stop(member, skillId, 404);
 			vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(false);
-			await stop(editor, skillId, 404);
-			// With Skill Sync off, no surface offers an action that the route refuses.
+			await stop(viewer, skillId, 403);
 			const { body: detail } = await editor.get(`/skills/${skillId}`).expect(200);
 			const { body: list } = await editor.get('/skills').expect(200);
-			expect(detail.data.syncedFrom).toMatchObject({ canStopSyncing: false });
-			expect(list.data.data.find((skill: { id: string }) => skill.id === skillId)).toMatchObject({
-				canStopSyncing: false,
+			expect(detail.data).toMatchObject({
+				canEdit: false,
+				canStopSyncing: true,
+				syncedFrom: expect.objectContaining({ canStopSyncing: true }),
 			});
+			expect(list.data.data.find((skill: { id: string }) => skill.id === skillId)).toMatchObject({
+				canEdit: false,
+				canStopSyncing: true,
+			});
+
+			await stop(editor, skillId, 200);
+			const { body: after } = await editor.get(`/skills/${skillId}`).expect(200);
+			expect(after.data).toMatchObject({ canEdit: true, canStopSyncing: false, syncedFrom: null });
 		});
 	});
 

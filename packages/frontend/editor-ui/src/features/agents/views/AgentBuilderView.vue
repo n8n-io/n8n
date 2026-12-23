@@ -2,7 +2,7 @@
 import { hasAgentUnpublishedChanges } from '../utils/agentPublication';
 import AgentFolderDialog, { type AgentFolderAction } from '../components/AgentFolderDialog.vue';
 import { useAgentPromptInspiration } from '../composables/useAgentPromptInspiration';
-import { useAgentSetupHeaderExperiment } from '@/experiments/agentSetupHeader/useAgentSetupHeaderExperiment';
+import { useAgentRunSidePane } from '../composables/useAgentRunSidePane';
 import { useAgentBuilderFullWidthAiPanelExperiment } from '@/experiments/agentBuilderFullWidthAiPanel/useAgentBuilderFullWidthAiPanelExperiment';
 import { useAgentsInvocationStepExperiment } from '@/experiments/agentsInvocationStep/useAgentsInvocationStepExperiment';
 import {
@@ -15,7 +15,12 @@ import {
 	provide,
 	useTemplateRef,
 } from 'vue';
-import { useElementSize, useEventListener, useLocalStorage, useStorage } from '@vueuse/core';
+import {
+	StorageSerializers,
+	useElementSize,
+	useEventListener,
+	useLocalStorage,
+} from '@vueuse/core';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import {
 	N8nCanvasPill,
@@ -44,6 +49,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
 import { useAgentAttentionFlags } from '@/features/agents/composables/useAgentAttentionFlags';
+import { useShownTestChat } from '@/features/agents/composables/useTestWorldNodeParameterLists';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
@@ -70,6 +76,7 @@ import {
 	updateAgentSkill,
 } from '../composables/useAgentApi';
 import { useAgentKnowledge } from '../composables/useAgentKnowledge';
+import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useCollectionsAvailability';
 import { useAgentIntegrationsCatalog } from '../composables/useAgentIntegrationsCatalog';
 import { useN8nChatChannel } from '../channels/n8nChat/useN8nChatChannel';
 import type {
@@ -129,6 +136,7 @@ import {
 	PENDING_AGENT_ID_STATE,
 	PENDING_AGENT_STARTER_STATE,
 	PENDING_ASSISTANT_HANDOFF_STATE,
+	PENDING_BUDGET_FOCUS_STATE,
 } from '../constants';
 import { unsavedAgentIds } from '../composables/useCreateAgent';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
@@ -167,7 +175,11 @@ import AgentBuilderIntro from '../components/AgentBuilderIntro.vue';
 import AgentAssistantPanelEmptyState from '@/experiments/agentBuilderFullWidthAiPanel/components/AgentAssistantPanelEmptyState.vue';
 import type { SetupTask } from '../components/AgentSetupTasks/agentSetupTasks.registry';
 import AgentTestHeader from '../components/AgentTestHeader.vue';
+import AgentSessionFilesDropdown from '../components/AgentSessionFilesDropdown.vue';
+import { useAgentSandboxFilesFlag } from '../composables/useAgentSandboxFilesFlag';
+import { useAgentSessionFiles } from '../composables/useAgentSessionFiles';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
+import AgentRunSidePane from '../components/AgentRunSidePane.vue';
 import AgentTestDock from '../components/AgentTestDock.vue';
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
 import AgentTestChatSentStatus from '@/features/agents/components/chatMode/AgentTestChatSentStatus.vue';
@@ -296,6 +308,7 @@ const AGENT_BUILDER_EDITOR_MIN_WIDTH = 480;
 // PROVIDER=daytona) OR AI Assistant proxy availability. The Knowledge tab and
 // vector store management are always available regardless of this flag.
 const isKnowledgeBaseEnabled = computed(() => settingsStore.isAgentsKnowledgeBaseFeatureEnabled);
+const isCollectionsEnabled = useIsCollectionsEnabled();
 const documentTitle = useDocumentTitle();
 const { showError, showMessage } = useToast();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
@@ -350,6 +363,21 @@ function clearPendingAssistantHandoff() {
 	routerHistory.replace(routerHistory.location, { [PENDING_ASSISTANT_HANDOFF_STATE]: null });
 	pendingAssistantHandoff.value = null;
 }
+function readPendingBudgetFocusFromHistory(): boolean {
+	const state: unknown = history.state;
+	return isRecord(state) && state[PENDING_BUDGET_FOCUS_STATE] === true;
+}
+/** Focus request nonce: 0 is off, each request mints a new value so repeats re-focus. */
+const pendingBudgetFocus = ref(readPendingBudgetFocusFromHistory() ? Date.now() : 0);
+if (pendingBudgetFocus.value) {
+	// One-shot marker: clear it so a later back/forward does not focus again.
+	const routerHistory = router.options.history;
+	routerHistory.replace(routerHistory.location, { [PENDING_BUDGET_FOCUS_STATE]: null });
+}
+function onBudgetFocusRequested(event: { agentId: string }) {
+	if (event.agentId === agentId.value) pendingBudgetFocus.value = Date.now();
+}
+agentsEventBus.on('budgetFocusRequested', onBudgetFocusRequested);
 const routePendingAgentId = ref(readPendingAgentIdFromHistory());
 const routePendingStarter = ref<AgentStarter | null>(readPendingStarterFromHistory());
 const pendingStarterMessage = ref<PendingFirstMessage | null>(null);
@@ -391,10 +419,7 @@ function clearPendingStarterFromHistory() {
 }
 armStarterGate();
 const isAgentPending = computed(() => props.artifactAgentPending || isRouteAgentPending.value);
-const previewOpenStorageKey = computed(function getPreviewOpenStorageKey() {
-	return `N8N_AGENT_PREVIEW_OPEN:${projectId.value}:${agentId.value}`;
-});
-const persistedPreviewOpen = useStorage(previewOpenStorageKey, false);
+const previewOpen = ref(false);
 const resizedPreviewDockWidth = ref<number>();
 const previewDockWidth = computed({
 	get: () => resizedPreviewDockWidth.value ?? defaultPanelWidth.value,
@@ -431,7 +456,13 @@ watch(showConfiguration, async (visible) => {
 	mobileNavigation.value?.querySelector('button')?.focus();
 });
 function closeBuilderChat() {
-	if (compactChatLayout.value) showConfiguration.value = true;
+	if (compactChatLayout.value) {
+		showConfiguration.value = true;
+	} else {
+		if (chatModeBusy.value) return;
+		isAiPanelOpen.value = false;
+		setAiPanelFullWidth(false);
+	}
 }
 const hasSentBuilderMessage = useLocalStorage(
 	computed(() => `N8N_AGENT_BUILDER_CHAT_STARTED:${projectId.value}:${agentId.value}`),
@@ -441,6 +472,10 @@ let previewRequest = 0;
 async function setChatMode(mode: 'build' | 'test') {
 	if (mode === 'test') return await onOpenPreview();
 	if (chatModeBusy.value) return false;
+	if (!isArtifactMode.value && instanceAiReady.value && !isAiPanelOpen.value) {
+		isAiPanelOpen.value = true;
+		setAiPanelFullWidth(false);
+	}
 	closePreviewDock();
 	return true;
 }
@@ -464,7 +499,7 @@ const defaultPanelWidth = computed(() => {
 	return clampPanelWidth(builderContainerWidth.value * AGENT_DEFAULT_PANEL_WIDTH_RATIO);
 });
 const isPreviewDockOpen = computed(function isPreviewDockOpen() {
-	return !isStandalonePreview.value && persistedPreviewOpen.value;
+	return !isStandalonePreview.value && previewOpen.value;
 });
 const taskPreviewPrompt = ref<AgentPreviewPrompt>();
 const isPreviewActive = computed(function isPreviewActive() {
@@ -482,6 +517,7 @@ const templateApplied = ref(false);
 watch([projectId, agentId], () => {
 	// A Preview that was still opening belongs to the previous agent.
 	previewRequest++;
+	if (!isArtifactMode.value) previewOpen.value = false;
 	taskPreviewPrompt.value = undefined;
 	showConfiguration.value = false;
 });
@@ -496,6 +532,20 @@ watch(agentId, () => {
 	openedForPendingAgent.value = isRouteAgentPending.value;
 	templateApplied.value = false;
 	armStarterGate();
+});
+const aiPanelOpenStorageKey = computed(function getAiPanelOpenStorageKey() {
+	return `N8N_AGENT_AI_PANEL_OPEN:${projectId.value}:${agentId.value}`;
+});
+const storedAiPanelOpen = useLocalStorage<boolean | null>(aiPanelOpenStorageKey, null, {
+	serializer: StorageSerializers.boolean,
+	writeDefaults: false,
+	flush: 'sync',
+});
+const isAiPanelOpen = computed({
+	get: () => storedAiPanelOpen.value ?? true,
+	set: (value: boolean) => {
+		storedAiPanelOpen.value = value;
+	},
 });
 const showAiPanel = computed(() => wideChat.value && chatPanelLayout.value.showAssistant);
 const aiThreadId = computed(() =>
@@ -564,6 +614,10 @@ async function handoffToAssistantPanel(
 	if (isArtifactMode.value || !instanceAiReady.value) return false;
 	const targetAgentId = agentId.value;
 	const targetProjectId = projectId.value;
+	if (!isAiPanelOpen.value) {
+		isAiPanelOpen.value = true;
+		setAiPanelFullWidth(false);
+	}
 	await nextTick();
 	if (disposed || agentId.value !== targetAgentId || projectId.value !== targetProjectId)
 		return false;
@@ -644,7 +698,7 @@ const chatPanelLayout = computed(() => {
 		previewDockWidth.value,
 		Math.max(
 			AGENT_MIN_PANEL_WIDTH,
-			containerWidth - AGENT_CONFIG_MIN_WIDTH - AGENT_MIN_PANEL_WIDTH,
+			containerWidth - AGENT_CONFIG_MIN_WIDTH - (isAiPanelOpen.value ? AGENT_MIN_PANEL_WIDTH : 0),
 		),
 	);
 	const resizeOffset = wideChat.value && isPreviewDockOpen.value ? preview : 0;
@@ -660,9 +714,10 @@ const chatPanelLayout = computed(() => {
 		),
 		defaultWidth: defaultChatWidth.value - resizeOffset,
 		showAssistant:
-			!isPreviewDockOpen.value ||
-			containerWidth === 0 ||
-			containerWidth >= AGENT_CONFIG_MIN_WIDTH + AGENT_MIN_PANEL_WIDTH * 2,
+			(compactChatLayout.value || isAiPanelOpen.value || chatModeBusy.value) &&
+			(!isPreviewDockOpen.value ||
+				containerWidth === 0 ||
+				containerWidth >= AGENT_CONFIG_MIN_WIDTH + AGENT_MIN_PANEL_WIDTH * 2),
 	};
 });
 const renderedSidePanelWidths = computed(function getRenderedSidePanelWidths() {
@@ -691,9 +746,32 @@ function toggleAiPanel() {
 		return;
 	}
 	if (wideChat.value) {
+		if (isAiPanelFullWidth.value) {
+			setAiPanelFullWidth(false);
+			return;
+		}
+		if (showAiPanel.value) {
+			if (chatModeBusy.value) return;
+			isAiPanelOpen.value = false;
+			setAiPanelFullWidth(false);
+			return;
+		}
+		isAiPanelOpen.value = true;
 		setAiPanelFullWidth(false);
 		showConfiguration.value = false;
-		closePreviewDock();
+		if (
+			isPreviewDockOpen.value &&
+			builderContainerWidth.value > 0 &&
+			builderContainerWidth.value < AGENT_CONFIG_MIN_WIDTH + AGENT_MIN_PANEL_WIDTH * 2
+		) {
+			closePreviewDock();
+		}
+		telemetry.track('Instance AI opened from editor', {
+			source: 'agent_builder_page',
+			agent_id: agentId.value,
+			workflow_id: null,
+			execution_id: null,
+		});
 		return;
 	}
 	// Setup isn't finished — send the user to the assistant, where onboarding
@@ -769,7 +847,7 @@ watch(
 	() => props.artifactPreviewOpen,
 	(open) => {
 		if (!isArtifactMode.value || open === undefined) return;
-		persistedPreviewOpen.value = open;
+		previewOpen.value = open;
 	},
 	{ immediate: true },
 );
@@ -945,6 +1023,19 @@ function onSessionPick(sessionId: string) {
 	selectSession(sessionId);
 }
 
+/** The standalone preview page has no dock, so its header shows the session files. **/
+const standalonePreviewStreaming = ref(false);
+const sessionFilesFlag = useAgentSandboxFilesFlag();
+const standaloneSessionFiles = useAgentSessionFiles({
+	projectId,
+	agentId,
+	channel: 'chat',
+	threadId: effectiveSessionId,
+	enabled: computed(() => isStandalonePreview.value && sessionFilesFlag.value),
+	isNewSession: currentSessionIsEphemeral,
+	isStreaming: standalonePreviewStreaming,
+});
+
 const { dismissedToolCallIds: dismissedFixToolCallIds, trackAcceptedFixHandoff: trackFixHandoff } =
 	useFixWithAssistantCalloutDismissal(effectiveSessionId);
 trackAcceptedFixHandoff = trackFixHandoff;
@@ -1021,7 +1112,6 @@ const setupChecklistContext = computed(() => {
 });
 const { tasks: setupTasks, isVisible: isSetupChecklistVisible } =
 	useAgentSetupTasks(setupChecklistContext);
-const { isEnabled: isSetupHeaderEnabled } = useAgentSetupHeaderExperiment();
 const areSetupTasksVisible = computed(
 	() =>
 		isSetupChecklistVisible.value &&
@@ -1062,11 +1152,23 @@ const isSafeTestingEnabled = useAgentSafeTestingFlag();
 const panelChatMode = computed<'test' | undefined>(() =>
 	isSafeTestingEnabled.value ? 'test' : undefined,
 );
+/** Test scenarios are cached for each saved agent version. */
+const testScenariosVersionKey = computed(() => agent.value?.versionId ?? configHash.value ?? null);
 const heldActionsState = useAgentHeldActions({
 	projectId,
 	agentId,
 	sessionId: effectiveSessionId,
 });
+// While a test chat shows, the node setting lists of the node tools come from its test world.
+useShownTestChat(() =>
+	panelChatMode.value === 'test' && isPreviewActive.value && projectId.value && agentId.value
+		? {
+				projectId: projectId.value,
+				agentId: agentId.value,
+				testChatId: effectiveSessionId.value,
+			}
+		: null,
+);
 
 const previewDock = useTemplateRef<InstanceType<typeof AgentTestDock>>('previewDock');
 const executionsCount = computed(() => sessionsStore.threads.length);
@@ -1233,7 +1335,12 @@ const {
 	agentFilesLoading,
 	agentFilesUploading,
 	deletingAgentFileId,
+	agentCollections,
+	agentCollectionsLoading,
+	storage: knowledgeStorage,
 	fetchAgentFiles,
+	fetchAgentCollections,
+	setCollectionMembership: onSetCollectionMembership,
 	uploadFiles: onUploadAgentFiles,
 	deleteFile: onDeleteAgentFile,
 	loadFileContent: loadAgentFileContent,
@@ -1246,10 +1353,13 @@ const {
 	initialized,
 	isUnsaved,
 	isKnowledgeBaseEnabled,
+	isCollectionsEnabled,
 	isStaleAgentTarget,
 	ensureAgentPersisted,
 	telemetry: builderTelemetry,
 });
+
+const isOverStorageLimit = computed(() => knowledgeStorage.value.state === 'over');
 
 async function refreshAgentAfterIntegrationChange(
 	targetProjectId: string = projectId.value,
@@ -1274,7 +1384,7 @@ async function openPreview(preferredSessionId?: string) {
 	} else {
 		activeChatSessionId.value = sessionIdForPreview() ?? null;
 	}
-	persistedPreviewOpen.value = true;
+	previewOpen.value = true;
 }
 
 function openArtifactPreview(preferredSessionId?: string) {
@@ -1283,7 +1393,7 @@ function openArtifactPreview(preferredSessionId?: string) {
 	} else {
 		bindPreviewSession();
 	}
-	persistedPreviewOpen.value = true;
+	previewOpen.value = true;
 }
 
 function viewPreviewTrace() {
@@ -1439,9 +1549,31 @@ function returnToBuilderFromPreview() {
 	void router.push(agentBuilderHref.value);
 }
 
+// A run from a comparison opens read-only in the side pane. The pane opens for it and closes again
+// when the run closes, if it was closed before.
+const sidePane = useAgentRunSidePane();
+let previewWasOpenBeforeRun: boolean | null = null;
+watch(
+	() => sidePane.openRun.value,
+	(run) => {
+		if (run && previewWasOpenBeforeRun === null) {
+			previewWasOpenBeforeRun = previewOpen.value;
+			previewOpen.value = true;
+		}
+	},
+);
+function closeRunSidePane() {
+	sidePane.close();
+	if (previewWasOpenBeforeRun === false) previewOpen.value = false;
+	previewWasOpenBeforeRun = null;
+}
+onBeforeUnmount(() => sidePane.close());
+
 function closePreviewDock() {
+	sidePane.close();
+	previewWasOpenBeforeRun = null;
 	previewRequest++;
-	persistedPreviewOpen.value = false;
+	previewOpen.value = false;
 	showConfiguration.value = false;
 	if (!isArtifactMode.value) closePreviewRoute();
 }
@@ -3209,6 +3341,7 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 			connectedTriggers.value = (localConfig.value.integrations ?? []).map(({ type }) => type);
 			agent.value = draftAgentResource(localConfig.value.personalisation);
 			agentName.value = agent.value.name;
+			void fetchAgentCollections(targetProjectId, targetAgentId);
 			if (currentStarter() && isCurrentInitialization()) {
 				await settlePendingStarter();
 			}
@@ -3217,6 +3350,7 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 				fetchAgent(targetProjectId, targetAgentId, probedAgent ?? undefined),
 				fetchConfig(targetProjectId, targetAgentId),
 				fetchAgentFiles(targetProjectId, targetAgentId),
+				fetchAgentCollections(targetProjectId, targetAgentId),
 				refreshConfigValidation(targetProjectId, targetAgentId),
 			]);
 			if (!isCurrentInitialization()) return;
@@ -3282,11 +3416,11 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 		})();
 
 		if (!isArtifactMode.value && route.query[NEW_SESSION_PARAM] === 'true') {
-			persistedPreviewOpen.value = true;
+			previewOpen.value = true;
 			onNewChat();
 		} else {
 			if (!isArtifactMode.value && route.query[OPEN_PREVIEW_PARAM] === 'true') {
-				persistedPreviewOpen.value = true;
+				previewOpen.value = true;
 			}
 			if (isPreviewActive.value) bindPreviewSession();
 		}
@@ -3327,7 +3461,7 @@ watch(
 			return;
 		}
 
-		persistedPreviewOpen.value = props.artifactPreviewOpen ?? false;
+		previewOpen.value = props.artifactPreviewOpen ?? false;
 		activeChatSessionId.value = null;
 	},
 );
@@ -3372,6 +3506,7 @@ onBeforeUnmount(async () => {
 	agentsEventBus.off('agentUpdated', onExternalAgentUpdated);
 	agentsEventBus.off('credentialHelpRequested', onCredentialHelpRequested);
 	agentsEventBus.off('workflowPublishHelpRequested', onWorkflowPublishHelpRequested);
+	agentsEventBus.off('budgetFocusRequested', onBudgetFocusRequested);
 	removeAgentUpdateListener();
 	pushConnectionStore.pushDisconnect();
 	clearTimeout(externalRefreshTimer);
@@ -3408,7 +3543,6 @@ watch(previewSessionsLoading, (isLoading, wasLoading) => {
 watch(
 	[isPreviewActive, initialized],
 	([open, isInitialized]) => {
-		if (open) persistedPreviewOpen.value = true;
 		if (open && isInitialized && !previewSessionsLoading.value) bindPreviewSession();
 	},
 	{ immediate: true },
@@ -3552,8 +3686,8 @@ async function onContinueLoaded({ sessionId, count }: AgentContinueLoadedEvent) 
 
 function onSwitchAgent(nextAgentId: string) {
 	if (!nextAgentId || nextAgentId === agentId.value) return;
-	// The assistant thread is bound to this agent; the next agent gets its own.
-	const { [ASSISTANT_THREAD_PARAM]: _assistantThread, ...query } = route.query;
+	// The Assistant thread and Test session belong to the current agent.
+	const { [ASSISTANT_THREAD_PARAM]: _assistantThread, ...query } = getBuilderQuery();
 	void router.push({
 		name: isStandalonePreview.value ? AGENT_PREVIEW_VIEW : AGENT_BUILDER_VIEW,
 		params: { projectId: projectId.value, agentId: nextAgentId },
@@ -3617,7 +3751,16 @@ useKeybindings({
 			@new-session="startNewPreviewSession"
 			@session-select="pickPreviewSession"
 			@view-trace="viewPreviewTrace"
-		/>
+		>
+			<template #actions>
+				<AgentSessionFilesDropdown
+					v-if="standaloneSessionFiles.files.value.length > 0"
+					:files="standaloneSessionFiles.files.value"
+					:file-href="standaloneSessionFiles.fileHref"
+					size="medium"
+				/>
+			</template>
+		</AgentTestHeader>
 		<AgentBuilderHeader
 			v-else
 			v-show="!compactChatLayout || showConfiguration"
@@ -3636,11 +3779,8 @@ useKeybindings({
 			:config-validation-status="configValidation?.status ?? null"
 			:config-validation-issues="configValidation?.issues ?? []"
 			:before-publish="refreshValidationBeforePublish"
-			:tasks="
-				areSetupTasksVisible && !isSetupHeaderEnabled && !isAiPanelFullWidth
-					? setupTasks
-					: undefined
-			"
+			:is-over-storage-limit="isOverStorageLimit"
+			:tasks="areSetupTasksVisible && !isAiPanelFullWidth ? setupTasks : undefined"
 			@setup-task-action="onSetupTaskAction"
 			@header-action="onHeaderAction"
 			@open-publish-timeline="onOpenVersionHistory('timeline')"
@@ -3764,7 +3904,7 @@ useKeybindings({
 					<InstanceAiChatPanel
 						ref="aiPanelRef"
 						:visible="!(compactChatLayout && showConfiguration)"
-						:closable="!isAiPanelFullWidth && compactChatLayout"
+						:closable="!isAiPanelFullWidth && (compactChatLayout || !chatModeBusy)"
 						:show-open-full-assistant="false"
 						@message-sent="hasSentBuilderMessage = true"
 						:placeholder-preview="promptInspiration.placeholder"
@@ -3840,20 +3980,32 @@ useKeybindings({
 					@initial-consumed="taskPreviewPrompt = undefined"
 					@schedule-test-run-again="onRunScheduleTestAgain"
 					@schedule-test-chat="startNewPreviewSession"
+					@update:streaming="standalonePreviewStreaming = $event"
 				>
-					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt, simulationBackend }">
 						<AgentTestRunEmptyState
 							:agent-config="localConfig"
-							:agent-name="localConfig?.name || agentName"
+							:project-id="projectId"
+							:agent-id="agentId"
+							:version-key="testScenariosVersionKey"
+							:before-generate="beforeTestScenariosGenerate"
+							:simulation-backend="simulationBackend"
 							@select-prompt="sendPrompt"
 						/>
 					</template>
-					<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
+					<template
+						v-if="isSafeTestingEnabled"
+						#after-reply="{ groupId, toolCalls, complete, streaming }"
+					>
+						<!-- A Run while a reply streams can make that reply lose its simulated world. -->
 						<AgentHeldActionsTray
+							:agent-id="agentId"
+							:reply-id="groupId"
 							:actions="extractHeldActions(toolCalls)"
 							:committed="heldActionsState.committedByReply.value[groupId]"
 							:busy="heldActionsState.committingReplyId.value === groupId"
-							:run-disabled="!complete || !effectiveSessionId"
+							:complete="complete"
+							:run-disabled="!complete || streaming || !effectiveSessionId"
 							@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
 						/>
 					</template>
@@ -3866,7 +4018,6 @@ useKeybindings({
 					v-model:active-main-tab="activeMainTab"
 					:class="[$style.editorColumn, { [$style.editorColumnCovered]: isAiPanelFullWidth }]"
 					:inert="isAiPanelFullWidth || undefined"
-					:chat-first="wideChat"
 					:embedded-ai-building="embeddedAiBuilding"
 					:local-config="localConfig"
 					:agent="agent"
@@ -3875,6 +4026,9 @@ useKeybindings({
 					:agent-files="agentFiles"
 					:agent-files-loading="agentFilesLoading"
 					:agent-files-uploading="agentFilesUploading"
+					:agent-collections="agentCollections"
+					:agent-collections-loading="agentCollectionsLoading"
+					:knowledge-storage="knowledgeStorage"
 					:knowledge-base-enabled="isKnowledgeBaseEnabled"
 					:deleting-agent-file-id="deletingAgentFileId"
 					:load-agent-file-content="loadAgentFileContent"
@@ -3884,11 +4038,6 @@ useKeybindings({
 					:can-execute-agent="canExecuteAgent"
 					:agent-available-in-mcp="agentAvailableInMcp"
 					:tasks-reload-key="tasksReloadKey"
-					:tasks="
-						areSetupTasksVisible && isSetupHeaderEnabled && !isAgentArchived
-							? setupTasks
-							: undefined
-					"
 					:main-tab-options="mainTabOptions"
 					:agent-unsaved="isUnsaved"
 					:ensure-agent-persisted="ensureAgentPersisted"
@@ -3900,6 +4049,7 @@ useKeybindings({
 					:is-preview-open="isPreviewDockOpen"
 					:prevent-scroll="isPreviewDockResizing"
 					:config-validation-issues="configValidation?.issues ?? []"
+					:focus-budget="pendingBudgetFocus"
 					:publish-ready="isPublishReady"
 					:preview-disabled-reason="previewDisabledReason"
 					@update:config="onConfigFieldUpdate"
@@ -3911,6 +4061,8 @@ useKeybindings({
 					@add-skill="caps.onOpenAddSkillModal"
 					@upload-files="onUploadAgentFiles"
 					@delete-file="onDeleteAgentFile"
+					@set-collection-membership="onSetCollectionMembership"
+					@reload-collections="() => fetchAgentCollections()"
 					@add-vector-store="onOpenAddVectorStoreModal"
 					@edit-vector-store="onOpenEditVectorStoreModal"
 					@remove-vector-store="onRemoveVectorStore"
@@ -3929,7 +4081,6 @@ useKeybindings({
 					@open-preview="onOpenPreview"
 					@close-preview="closePreviewDock"
 					@publish-agent="onSetupTaskPublishAgent"
-					@setup-task-action="onSetupTaskAction"
 				/>
 
 				<AgentVersionHistoryPanel
@@ -3943,6 +4094,7 @@ useKeybindings({
 					:agent-name="agent?.name ?? agentName"
 					:editing-locked="isEditingLocked"
 					:before-publish="flushBeforePublish"
+					:is-over-storage-limit="isOverStorageLimit"
 					@close="onCloseVersionHistory"
 					@reverted="onReverted"
 					@published="onPublished"
@@ -3974,7 +4126,17 @@ useKeybindings({
 						@resize="onPreviewDockResize"
 						@resizeend="isPreviewDockResizing = false"
 					>
+						<AgentRunSidePane
+							v-if="sidePane.openRun.value"
+							:project-id="projectId"
+							:agent-id="agentId"
+							:thread-id="sidePane.openRun.value.threadId"
+							:title="sidePane.openRun.value.title"
+							:agent-name="localConfig?.name || agentName"
+							@close="closeRunSidePane"
+						/>
 						<AgentTestDock
+							v-show="!sidePane.openRun.value"
 							ref="previewDock"
 							:overlay="!!props.artifactPreviewChatTarget"
 							@message-sent="hasSentBuilderMessage = true"
@@ -4017,22 +4179,36 @@ useKeybindings({
 							@schedule-test-run-again="onRunScheduleTestAgain"
 							@schedule-test-chat="startNewPreviewSession"
 						>
-							<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+							<template
+								v-if="isSafeTestingEnabled"
+								#empty-state="{ sendPrompt, simulationBackend }"
+							>
 								<AgentTestRunEmptyState
 									:agent-config="localConfig"
-									:agent-name="localConfig?.name || agentName"
+									:project-id="projectId"
+									:agent-id="agentId"
+									:version-key="testScenariosVersionKey"
+									:before-generate="beforeTestScenariosGenerate"
+									:simulation-backend="simulationBackend"
 									@select-prompt="sendPrompt"
 								/>
 							</template>
 							<template v-if="isSafeTestingEnabled" #header-actions>
 								<AgentTestChatSentStatus :sent-count="heldActionsState.sentCount.value" />
 							</template>
-							<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
+							<template
+								v-if="isSafeTestingEnabled"
+								#after-reply="{ groupId, toolCalls, complete, streaming }"
+							>
+								<!-- A Run while a reply streams can make that reply lose its simulated world. -->
 								<AgentHeldActionsTray
+									:agent-id="agentId"
+									:reply-id="groupId"
 									:actions="extractHeldActions(toolCalls)"
 									:committed="heldActionsState.committedByReply.value[groupId]"
 									:busy="heldActionsState.committingReplyId.value === groupId"
-									:run-disabled="!complete || !effectiveSessionId"
+									:complete="complete"
+									:run-disabled="!complete || streaming || !effectiveSessionId"
 									@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
 								/>
 							</template>
@@ -4049,6 +4225,7 @@ useKeybindings({
 			:error="heldActionsState.commitError.value"
 			@confirm="heldActionsState.confirmCommit"
 			@cancel="heldActionsState.cancelConfirmModal"
+			@close-auto-focus="heldActionsState.onConfirmModalCloseAutoFocus"
 		/>
 	</div>
 </template>
@@ -4222,6 +4399,11 @@ useKeybindings({
 }
 
 .aiDockFullWidth {
+	// Restore the default conversation max-width inside the full-width dock
+	// so the empty state and chat do not stretch across wide viewports.
+	--instance-ai-chat-max-width: initial;
+	--instance-ai-input-max-width: initial;
+	--agent-chat-max-width: initial;
 	width: 100%;
 	border-right-color: transparent;
 }

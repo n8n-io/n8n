@@ -62,6 +62,44 @@ describe('validate-workflow-code MCP tool', () => {
 	const createTool = (maxWorkflowCodeLength?: number) =>
 		createValidateWorkflowCodeTool(user, telemetry, nodeTypes, maxWorkflowCodeLength);
 
+	describe('HTTP Request credentials', () => {
+		it('warns without rejecting a workflow when the credential blocks HTTP Request', async () => {
+			mockParseAndValidate.mockResolvedValue({
+				workflow: {
+					nodes: [
+						{
+							name: 'Get title',
+							type: 'n8n-nodes-base.httpRequest',
+							typeVersion: 4.2,
+							parameters: {
+								authentication: 'predefinedCredentialType',
+								nodeCredentialType: 'googleSheetsOAuth2Api',
+								url: '={{ $json.url }}',
+							},
+							credentials: { googleSheetsOAuth2Api: { id: 'sheets', name: 'Sheets' } },
+						},
+					],
+					connections: {},
+				},
+				warnings: [],
+			});
+			const tool = createValidateWorkflowCodeTool(
+				user,
+				telemetry,
+				nodeTypes,
+				undefined,
+				async () => ({ mode: 'none' }),
+			);
+
+			const result = await tool.handler({ code: 'workflow' }, {} as never);
+
+			expect(parseResult(result)).toMatchObject({
+				valid: true,
+				warnings: [{ nodeName: 'Get title', code: 'HTTP_REQUEST_CREDENTIAL_BLOCKED' }],
+			});
+		});
+	});
+
 	describe('smoke tests', () => {
 		test('creates tool with correct name and readOnlyHint=true', () => {
 			const tool = createTool();

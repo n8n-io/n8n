@@ -15,6 +15,8 @@ export class PromotionLocalGitError extends BadRequestError {}
 /** The remote does not hold the branch that the operation reads. */
 export class PromotionRemoteBranchMissingError extends BadRequestError {
 	constructor(branchName: string) {
-		super(`Remote branch does not exist: ${branchName}`);
+		super(
+			`Remote branch does not exist: ${branchName}. Create the branch in the repository first, then try again.`,
+		);
 	}
 }

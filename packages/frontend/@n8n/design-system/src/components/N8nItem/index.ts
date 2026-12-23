@@ -11,4 +11,5 @@ export type {
 	ItemProps,
 	ItemSize,
 	ItemSlots,
+	ItemStackBelow,
 } from './Item.types';

@@ -49,6 +49,7 @@ erDiagram
   uuid userId FK
 }
 "public.user" {
+  uuid analyticsUserId
   timestamp_3__with_time_zone createdAt
   boolean disabled
   varchar_255_ email

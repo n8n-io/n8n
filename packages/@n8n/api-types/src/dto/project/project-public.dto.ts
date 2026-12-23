@@ -1,10 +1,9 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	createdProjectFieldDocs,
+	createProjectFieldDocs,
 	createProjectReadOnlyFieldDocs,
 	projectFieldDocs,
 	projectIconOpenApi,
@@ -25,9 +24,8 @@ import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 
 // `icon` is a JSON column, so a strict schema would strip a stored `color` and answer 500 for a
-// legacy shape. Check only the basic type, and let `.openapi()` document the shape.
-const projectIconPublicSchema =
-	nullableObjectGuardSchema<ProjectIcon>().openapi(projectIconOpenApi);
+// legacy shape. Check only the basic type, and let `.meta()` document the shape.
+const projectIconPublicSchema = nullableObjectGuardSchema<ProjectIcon>().meta(projectIconOpenApi);
 
 const projectCustomTelemetryTagPublicSchema = z.object({
 	key: z.string(),
@@ -36,15 +34,15 @@ const projectCustomTelemetryTagPublicSchema = z.object({
 
 /** The project as the Public API publishes it, on its own routes and inside another resource. */
 export const projectPublicSchema = z.object({
-	id: z.string().openapi(projectFieldDocs.id),
-	name: z.string().openapi(projectFieldDocs.name),
-	type: projectTypeSchema.openapi(projectFieldDocs.type),
+	id: z.string().meta(projectFieldDocs.id),
+	name: z.string().meta(projectFieldDocs.name),
+	type: projectTypeSchema.meta(projectFieldDocs.type),
 	icon: projectIconPublicSchema,
-	description: z.string().nullable().openapi(projectFieldDocs.description),
+	description: z.string().nullable().meta(projectFieldDocs.description),
 	customTelemetryTags: z.array(projectCustomTelemetryTagPublicSchema),
-	creatorId: z.string().nullable().openapi(projectFieldDocs.creatorId),
-	createdAt: isoDateTime().openapi(projectFieldDocs.createdAt),
-	updatedAt: isoDateTime().openapi(projectFieldDocs.updatedAt),
+	creatorId: z.string().nullable().meta(projectFieldDocs.creatorId),
+	createdAt: isoDateTime().meta(projectFieldDocs.createdAt),
+	updatedAt: isoDateTime().meta(projectFieldDocs.updatedAt),
 });
 
 export type ProjectPublic = z.infer<typeof projectPublicSchema>;
@@ -53,29 +51,28 @@ export class ProjectPublicDto extends Z.class(projectPublicSchema.shape) {}
 
 export class ProjectListPublicDto extends Z.class({
 	data: z.array(projectPublicSchema),
-	nextCursor: z.string().nullable().openapi(projectListFieldDocs.nextCursor),
+	nextCursor: z.string().nullable().meta(projectListFieldDocs.nextCursor),
 }) {}
 
 export class CreatedProjectPublicDto extends Z.class({
 	...projectPublicSchema.shape,
-	role: z.string().openapi(createdProjectFieldDocs.role),
-	scopes: z.array(z.string()).openapi(createdProjectFieldDocs.scopes),
+	role: z.string().meta(createdProjectFieldDocs.role),
+	scopes: z.array(z.string()).meta(createdProjectFieldDocs.scopes),
 }) {}
 
 export class CreateProjectPublicDto extends Z.class(
 	{
-		name: projectNameSchema.openapi(projectFieldDocs.name),
-		id: n8nIdSchema.optional().openapi({
+		name: projectNameSchema.meta(projectFieldDocs.name),
+		id: n8nIdSchema.optional().meta({
 			description:
 				'Project ID. The server generates an ID when omitted. An ID that is in use returns HTTP 409.',
 			example: projectFieldDocs.id.example,
 		}),
-		icon: projectIconSchema.nullable().optional(),
-		description: projectDescriptionSchema
-			.nullable()
+		icon: projectIconSchema.nullable().optional().meta(createProjectFieldDocs.icon),
+		description: projectDescriptionSchema.nullable().optional().meta(projectFieldDocs.description),
+		customTelemetryTags: projectCustomTelemetryTagsSchema
 			.optional()
-			.openapi(projectFieldDocs.description),
-		customTelemetryTags: projectCustomTelemetryTagsSchema.optional(),
+			.meta(createProjectFieldDocs.customTelemetryTags),
 		type: readOnlyPublicSchema(createProjectReadOnlyFieldDocs.type),
 	},
 	{ strict: true },
@@ -83,7 +80,7 @@ export class CreateProjectPublicDto extends Z.class(
 
 export class UpdateProjectPublicDto extends Z.class(
 	{
-		name: projectNameSchema.openapi(projectFieldDocs.name),
+		name: projectNameSchema.meta(projectFieldDocs.name),
 		id: readOnlyPublicSchema(createProjectReadOnlyFieldDocs.id),
 		type: readOnlyPublicSchema(createProjectReadOnlyFieldDocs.type),
 	},

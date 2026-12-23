@@ -442,6 +442,61 @@ describe('Public API /ai-preferences', () => {
 			}
 		});
 
+		test('accepts null for an ID that the scope does not use', async () => {
+			const bodies = [
+				{ content: 'null ids for me', scope: 'user', userId: null, projectId: null },
+				{
+					content: 'null user for the project',
+					scope: 'project',
+					projectId: editorProject.id,
+					userId: null,
+				},
+				{ content: 'null ids for everyone', scope: 'instance', userId: null, projectId: null },
+			];
+
+			for (const body of bodies) {
+				const response = await testServer
+					.publicApiAgentFor(owner)
+					.post('/ai-preferences')
+					.send(body);
+
+				expect(response.statusCode).toBe(201);
+				expect(response.body).toMatchObject({ content: body.content, scope: body.scope });
+			}
+		});
+
+		test('refuses an ID that the scope does not use', async () => {
+			const bodies = [
+				{ content: 'stray project', scope: 'user', projectId: editorProject.id },
+				{ content: 'stray user', scope: 'instance', userId: member.id },
+				{ content: 'stray user', scope: 'project', projectId: editorProject.id, userId: member.id },
+			];
+
+			for (const body of bodies) {
+				const response = await testServer
+					.publicApiAgentFor(owner)
+					.post('/ai-preferences')
+					.send(body);
+
+				expect(response.statusCode).toBe(400);
+			}
+			expect(await repository().countBy({ content: 'stray project' })).toBe(0);
+			expect(await repository().countBy({ content: 'stray user' })).toBe(0);
+		});
+
+		test('refuses null in the project ID of a project preference', async () => {
+			const response = await testServer
+				.publicApiAgentFor(owner)
+				.post('/ai-preferences')
+				.send({ content: 'no project', scope: 'project', projectId: null });
+
+			expect(response.statusCode).toBe(400);
+			expect(response.body.message).toBe(
+				'request/body/projectId Invalid input: expected string, received null',
+			);
+			expect(await repository().countBy({ content: 'no project' })).toBe(0);
+		});
+
 		test('refuses an instance preference from a member', async () => {
 			const response = await testServer
 				.publicApiAgentFor(member)
@@ -589,6 +644,46 @@ describe('Public API /ai-preferences', () => {
 				userId: null,
 				projectId: editorProject.id,
 			});
+		});
+
+		test('accepts the fields that a GET returns for a project preference', async () => {
+			const row = await seed({ content: 'project round trip', projectId: editorProject.id });
+			const fetched = await testServer.publicApiAgentFor(member).get(`/ai-preferences/${row.id}`);
+			const { content, scope, userId, projectId } = fetched.body;
+
+			const response = await testServer
+				.publicApiAgentFor(member)
+				.put(`/ai-preferences/${row.id}`)
+				.send({ content: `${content} again`, scope, userId, projectId });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body).toMatchObject({
+				content: 'project round trip again',
+				scope: 'project',
+				userId: null,
+				projectId: editorProject.id,
+			});
+		});
+
+		test('refuses null in the ID that the scope requires', async () => {
+			const row = await seed({ content: 'stay', userId: member.id });
+			const bodies = [
+				{ body: { content: 'changed', scope: 'user', userId: null }, field: 'userId' },
+				{ body: { content: 'changed', scope: 'project', projectId: null }, field: 'projectId' },
+			];
+
+			for (const { body, field } of bodies) {
+				const response = await testServer
+					.publicApiAgentFor(member)
+					.put(`/ai-preferences/${row.id}`)
+					.send(body);
+
+				expect(response.statusCode).toBe(400);
+				expect(response.body.message).toBe(
+					`request/body/${field} Invalid input: expected string, received null`,
+				);
+			}
+			expect((await repository().findOneByOrFail({ id: row.id })).content).toBe('stay');
 		});
 
 		test('refuses a body without a scope', async () => {

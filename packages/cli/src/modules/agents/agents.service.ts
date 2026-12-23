@@ -20,6 +20,7 @@ import {
 	type AgentN8nChatThreadSummary,
 	type AgentN8nChatThreadsResponse,
 	type AgentSkill,
+	type CustomFieldValuesInput,
 	type ListAgentsOptions,
 } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
@@ -45,6 +46,7 @@ import { v4 as uuid } from 'uuid';
 // eslint-disable-next-line import-x/no-cycle
 import { CredentialsService } from '@/credentials/credentials.service';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
+import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 import { TagService } from '@/services/tag.service';
 import {
 	BadRequestError,
@@ -68,7 +70,6 @@ import { AgentChatAttachmentService } from './agent-chat-attachment.service';
 import { AgentExecutionService } from './agent-execution.service';
 import { AgentKnowledgeService } from './agent-knowledge.service';
 import { AgentPolicyService } from './agent-policy.service';
-import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import { AgentSkillVersionTelemetryService } from './agent-skill-version-telemetry.service';
 import { AgentTestChatService } from './agent-test-chat.service';
@@ -96,7 +97,6 @@ import { createAgentCredentialProvider } from './utils/agent-credential-provider
 import type {
 	CompleteAgentDefinition,
 	AgentDefinitionMetadata,
-	AgentSkillWriter,
 	PlannedAgentDestinations,
 } from './utils/agent-definition';
 import {
@@ -114,7 +114,6 @@ type CreateAgentOptions =
 			user: User;
 			metadata?: AgentDefinitionMetadata;
 			plannedDestinations?: PlannedAgentDestinations;
-			writeSkills?: AgentSkillWriter;
 			/** Context of the request, for the audit event. */
 			ctx?: OperationContext;
 	  };
@@ -132,6 +131,8 @@ type DraftAgentCreateOptions = {
 	/** Product surface responsible for the insert. Internal seeds omit it. */
 	createdBy?: AgentActor;
 	pushRef?: string;
+	/** Written in the insert transaction. */
+	customFields?: CustomFieldValuesInput;
 	/** Create with this config instead of the empty draft, so eval thread seeding
 	 *  can recreate an already-built agent in one insert. */
 	schema?: AgentJsonConfig;
@@ -180,7 +181,6 @@ export class AgentsService {
 		private readonly projectRepository: ProjectRepository,
 		private readonly agentChatAttachmentService: AgentChatAttachmentService,
 		private readonly agentKnowledgeService: AgentKnowledgeService,
-		private readonly runtimeCacheService: AgentRuntimeCacheService,
 		private readonly testChatService: AgentTestChatService,
 		private readonly agentTaskRepository: AgentTaskRepository,
 		private readonly subAgentCleanupService: SubAgentCleanupService,
@@ -203,6 +203,7 @@ export class AgentsService {
 		private readonly licenseState: LicenseState,
 		private readonly agentServiceAccount: AgentServiceAccountService,
 		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
+		private readonly customFieldValues: CustomFieldValuesProxyService,
 	) {}
 
 	/**
@@ -394,6 +395,11 @@ export class AgentsService {
 			if (options.tagIds !== undefined) {
 				await this.agentRepository.overwriteTagMappings(agent.id, options.tagIds, ctx);
 			}
+			if (options.customFields) {
+				await this.customFieldValues.write('agent', agent.id, options.customFields, ctx, {
+					isNew: true,
+				});
+			}
 			if (options.config !== undefined) {
 				await this.agentSkillRefs.replaceDraftRefs(agent, skillRefs, ctx);
 				await this.definitionService.captureVersion(
@@ -546,7 +552,6 @@ export class AgentsService {
 				if (isUniqueConstraintError(error)) throw new ConflictError('Agent already exists');
 				throw error;
 			}
-			await options.writeSkills?.(ctx);
 			const savedRefs = await this.agentSkillRefs.replaceAllDraftRefs(agent, skillRefs, ctx);
 			await this.agentTaskRepository.replaceForAgent(id, definition.tasks, ctx);
 			await this.definitionService.captureVersion(agent, user, ctx);
@@ -607,8 +612,8 @@ export class AgentsService {
 		return { schemaConfig, integrations: draftIntegrations };
 	}
 
-	async findByProjectId(projectId: string): Promise<Agent[]> {
-		return await this.agentRepository.findByProjectId(projectId);
+	async findByProjectId(projectId: string, ctx?: OperationContext): Promise<Agent[]> {
+		return await this.agentRepository.findByProjectId(projectId, ctx);
 	}
 
 	async findByProjectIdPaginated(
@@ -673,15 +678,23 @@ export class AgentsService {
 		}
 	}
 
+	async existsByIdAndProjectId(agentId: string, projectId: string): Promise<boolean> {
+		return await this.agentRepository.existsByIdAndProjectId(agentId, projectId);
+	}
+
 	/**
 	 * With `projectId`: scoped lookup (internal REST). Without it the agent is
 	 * resolved by ID alone in Public API, where `@ProjectScope` has already
 	 * authorized the user against the agent's project. Returns no instance agent
 	 */
-	async findById(agentId: string, projectId?: string): Promise<ProjectAgent | null> {
+	async findById(
+		agentId: string,
+		projectId?: string,
+		ctx?: OperationContext,
+	): Promise<ProjectAgent | null> {
 		return projectId
-			? await this.agentRepository.findByIdAndProjectId(agentId, projectId)
-			: await this.agentRepository.findById(agentId);
+			? await this.agentRepository.findByIdAndProjectId(agentId, projectId, ctx)
+			: await this.agentRepository.findById(agentId, ctx);
 	}
 
 	/** Keep an import's Agent state stable while its Skill dependencies are committed. */
@@ -1103,12 +1116,12 @@ export class AgentsService {
 				await chatIntegrationService.disconnectChannel(agentId, integration);
 			}
 
+			await this.cancelDeletedAgentWakeups(agentId);
+
 			await this.agentExecutionService.deleteExecutionLogsForAgent(agentId);
 
 			await this.agentExecutionService.deleteMemoryThreadsForAgent(agentId);
 		});
-
-		this.runtimeCacheService.clearRuntimes(agentId);
 
 		await this.removeDeletedAgentIntegrations(agent, actor);
 
@@ -1275,6 +1288,20 @@ export class AgentsService {
 			await Container.get(AgentTaskService).requestReconcile(agentId);
 		} catch (error) {
 			this.logger.warn('Failed to stop tasks on agent delete', {
+				agentId,
+				error: error instanceof Error ? error.message : error,
+			});
+		}
+	}
+
+	private async cancelDeletedAgentWakeups(agentId: string): Promise<void> {
+		try {
+			const { AgentWakeupTimerService } = await import(
+				'./scheduling/agent-wakeup-timer.service.js'
+			);
+			await Container.get(AgentWakeupTimerService).cancelAllForAgent(agentId);
+		} catch (error) {
+			this.logger.warn('Failed to cancel wakeup timers on agent delete', {
 				agentId,
 				error: error instanceof Error ? error.message : error,
 			});

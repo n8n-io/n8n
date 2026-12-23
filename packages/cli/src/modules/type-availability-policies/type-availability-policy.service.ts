@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type {
 	InstanceTypeAccess,
 	InstanceTypeAccessResponse,
+	NodeTypeAvailability,
 	NodeTypeAvailabilityScope,
 	ProjectPolicyEffectiveCounts,
 	ProjectPolicyKindSummary,
@@ -11,7 +12,7 @@ import type {
 	TypeProjectAccessResponse,
 	TypeProjectPoliciesResponse,
 } from '@n8n/api-types';
-import { EventService, loginIdOf, ProjectNotFoundError } from '@n8n/backend-services';
+import { EventService, loginOf, ProjectNotFoundError } from '@n8n/backend-services';
 import { ProjectRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { Service } from '@n8n/di';
@@ -30,8 +31,8 @@ import { TypeAvailabilityPolicyScopeRepository } from './database/repositories/t
 import { TypeAvailabilityPolicyRepository } from './database/repositories/type-availability-policy.repository';
 import type { TypeAvailabilityPolicy } from './database/entities/type-availability-policy.entity';
 import type { TypeAvailabilityPolicyScope } from './database/entities/type-availability-policy-scope.entity';
-import { toTeamProjectTypeAccess } from './availability-entry';
-import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND } from './constants';
+import { toAvailabilityEntry, toTeamProjectTypeAccess } from './availability-entry';
+import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND, UNPOLICED_NODE_TYPES } from './constants';
 import {
 	toEffectivePolicy,
 	unconfiguredScope,
@@ -478,7 +479,7 @@ export class TypeAvailabilityPolicyService {
 			policyId: policy.id,
 			origin: 'document-api',
 			after: { rules: policy.rules, version: policy.version },
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return { policy, warnings };
@@ -575,7 +576,7 @@ export class TypeAvailabilityPolicyService {
 			origin: 'document-api',
 			before: { rules: result.existing.rules, version: result.existing.version },
 			after: { rules: result.updated.rules, version: result.updated.version },
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return { policy: result.updated, warnings };
@@ -622,7 +623,7 @@ export class TypeAvailabilityPolicyService {
 			kind: existing.kind,
 			policyId,
 			before: { rules: existing.rules, version: existing.version },
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 
@@ -687,7 +688,7 @@ export class TypeAvailabilityPolicyService {
 					version: scope.version,
 					attachments: result.attachmentsByScope.get(scope.id) ?? [],
 				},
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 		}
 	}
@@ -812,7 +813,7 @@ export class TypeAvailabilityPolicyService {
 			scopeId,
 			before: { attachments: result.before, version: result.versionBefore },
 			after: { attachments: result.after, version: result.versionAfter },
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return { attachments: orderedAttachments(result.after), version: result.versionAfter };
@@ -1008,7 +1009,7 @@ export class TypeAvailabilityPolicyService {
 			scopeId: result.scopeId,
 			before: result.scopeBefore,
 			after: result.scopeAfter,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		if (result.documentCreated) {
@@ -1018,7 +1019,7 @@ export class TypeAvailabilityPolicyService {
 				policyId: result.policyId,
 				origin: 'composed-save',
 				after: result.documentAfter,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 		} else {
 			this.eventService.emit('node-type-policy-document-updated', {
@@ -1028,7 +1029,7 @@ export class TypeAvailabilityPolicyService {
 				origin: 'composed-save',
 				before: result.documentBefore ?? { rules: [], version: UNCONFIGURED_VERSION },
 				after: result.documentAfter,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 		}
 
@@ -1155,7 +1156,7 @@ export class TypeAvailabilityPolicyService {
 				scopeId: scope.id,
 				before: null,
 				after,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 
 			this.eventService.emit('node-type-policy-saved', {
@@ -1251,7 +1252,8 @@ export class TypeAvailabilityPolicyService {
 
 	/**
 	 * The access of one type in every team project, plus the instance access. Reads what
-	 * enforcement reads (the snapshot once loaded), so the result matches what n8n enforces.
+	 * enforcement reads (the snapshot once loaded), so the result matches what n8n enforces,
+	 * except for `UNPOLICED_NODE_TYPES`, which this read still decides.
 	 * Team projects without a project scope get the result of an unconfigured project scope.
 	 * Throws `NotFoundError` when no loaded type of `kind` has this name.
 	 */
@@ -1402,6 +1404,19 @@ export class TypeAvailabilityPolicyService {
 	}
 
 	/**
+	 * The availability of every known type of the kind in one project, as the builder reads it,
+	 * except `UNPOLICED_NODE_TYPES`.
+	 * Reads the known-types registries, not the type descriptions: those are released from memory
+	 * after startup, and availability needs nothing but the names.
+	 */
+	async availabilityFor(kind: string, projectId: string): Promise<NodeTypeAvailability[]> {
+		const typeNames = knownTypeNamesFor(kind, this.loadNodesAndCredentials);
+		const verdicts = await this.evaluateComposedTypes(kind, projectId, typeNames);
+
+		return verdicts.map(toAvailabilityEntry);
+	}
+
+	/**
 	 * Same composition as `evaluateComposedTypes`, plus the versions of the scopes it read, for
 	 * a caller that has to report which policy decided — a policy check writing
 	 * `policyVersions` on its result.
@@ -1418,7 +1433,7 @@ export class TypeAvailabilityPolicyService {
 		const { instance, project } = await this.readComposedScopes(kind, projectId);
 
 		return {
-			verdicts: this.verdictComposer(kind, typeNames)(instance, project),
+			verdicts: this.verdictComposer(kind, this.policedNames(kind, typeNames))(instance, project),
 			versions: [
 				{ scope: 'instance', version: instance.version },
 				...(projectId === null ? [] : [{ scope: 'project' as const, version: project.version }]),
@@ -1431,7 +1446,14 @@ export class TypeAvailabilityPolicyService {
 		kind: string,
 		typeNames: readonly string[],
 	): Promise<AllProjectsEvaluation> {
-		return await this.composeForAllProjects(kind, typeNames);
+		return await this.composeForAllProjects(kind, this.policedNames(kind, typeNames));
+	}
+
+	/** Admin reads skip this: they list every type, and `getTypeProjectAccess` reads by position. */
+	private policedNames(kind: string, typeNames: readonly string[]): readonly string[] {
+		if (kind !== NODE_TYPES_KIND) return typeNames;
+
+		return typeNames.filter((name) => !UNPOLICED_NODE_TYPES.has(name));
 	}
 
 	/** `evaluateComposedTypesForAllProjects`, plus the instance scope it composed with. */

@@ -35,7 +35,7 @@ export async function generate(config: GenerateConfig): Promise<GenerateResult> 
 			subject: 'the overrides',
 		}),
 	]);
-	const { rows, errors } = resolveOperations(spec, overrides, defaultResource);
+	const { rows, errors } = resolveOperations(spec, overrides, config.spec, defaultResource);
 	const resourceIds = [...new Set(rows.map((row) => row.resource.id))].sort();
 	const inNode = rows
 		.filter((row) => row.excludeReason === undefined)
@@ -45,6 +45,6 @@ export async function generate(config: GenerateConfig): Promise<GenerateResult> 
 		report: formatReport(rows),
 		errors,
 		properties,
-		files: renderNodeFiles(properties, resourceIds, path.basename(config.outputFile)),
+		files: renderNodeFiles(properties, resourceIds, path.basename(config.outputFile), inNode),
 	};
 }

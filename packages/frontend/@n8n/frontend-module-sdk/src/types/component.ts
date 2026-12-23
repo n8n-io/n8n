@@ -257,6 +257,11 @@ export type SlotResourcesListLayoutProps<ResourceType> = {
 	uiConfig?: { searchEnabled: boolean; showFiltersDropdown: boolean; sortEnabled: boolean };
 	tabKey?: SlotResourcesListTabKey;
 	persistKeyExclusions?: string[];
+	/**
+	 * Filters that a callout on the page explains. When these are the only applied filters,
+	 * the list does not show its "may be hidden" tip.
+	 */
+	filtersExplainedByCallout?: string[];
 };
 
 export type SlotAgentModalMultiStepProps = {
@@ -274,6 +279,11 @@ export type SlotAgentModalMultiStepProps = {
 	headerDivider?: boolean;
 	headerDividerTone?: 'default' | 'warning';
 	bodyFlush?: boolean;
+	/**
+	 * Whether the body scrolls. Absent: the body scrolls on all steps but the picker steps.
+	 * Set it to false when the content has its own scrolling panes, such as a sidebar.
+	 */
+	bodyScrollable?: boolean;
 	fixedSize?: boolean;
 	stableHeight?: boolean;
 	busy?: boolean;

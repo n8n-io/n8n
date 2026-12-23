@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { toSdkCode } from '../compile/to-sdk';
 import { generatedCaseArb, parityCaseArb } from './arbitrary';
 import { getEntry, outputCount } from './catalog';
+import { blockSize, lowerBlock, newLowerState } from './combinators';
 import type { Block } from './combinators';
 import type { ParityCase } from './ir';
 import { ruleSets } from './rules';
@@ -18,7 +19,8 @@ function portsInRange({ ir }: ParityCase): boolean {
 		const from = nodes.get(edge.from);
 		const to = nodes.get(edge.to);
 		if (!from || !to) return false;
-		const outputs = outputCount(getEntry(from.catalogId), from.params);
+		const outputs =
+			outputCount(getEntry(from.catalogId), from.params) + (from.flags?.onError ? 1 : 0);
 		const inputs = getEntry(to.catalogId).inputs;
 		return edge.out >= 0 && edge.out < outputs && edge.in >= 0 && edge.in < inputs;
 	});
@@ -46,29 +48,77 @@ function referencedNodes(params: unknown): string[] {
 }
 
 describe('grammar', () => {
+	it('compiles the error handler on the output after the regular outputs', () => {
+		const cases = sample('errorOutputs');
+		expect(cases.every(portsInRange)).toBe(true);
+		let handlers = 0;
+		for (const { ir, workflow } of cases) {
+			for (const node of ir.nodes.filter(({ via }) => via === 'errorOutput')) {
+				const compiled = workflow.nodes.find(({ name }) => name === node.key);
+				expect(compiled?.onError).toBe('continueErrorOutput');
+				const port = outputCount(getEntry(node.catalogId), node.params);
+				const handler = ir.edges.find((edge) => edge.from === node.key && edge.out === port);
+				if (!handler) continue;
+				handlers++;
+				expect(workflow.connections[node.key].main[port]?.[0].node).toBe(handler.to);
+			}
+		}
+		expect(handlers).toBeGreaterThan(0);
+	});
+
 	it('gives the same workflow JSON for the same seed', () => {
-		const first = sample('smoke', 7, 20).map((parityCase) => JSON.stringify(parityCase.workflow));
-		const second = sample('smoke', 7, 20).map((parityCase) => JSON.stringify(parityCase.workflow));
+		const first = sample('branching', 7, 20).map((parityCase) =>
+			JSON.stringify(parityCase.workflow),
+		);
+		const second = sample('branching', 7, 20).map((parityCase) =>
+			JSON.stringify(parityCase.workflow),
+		);
 
 		expect(second).toEqual(first);
 	});
 
-	it.each(['smoke'])('makes eligible workflows with valid ports for the "%s" rule set', (name) => {
-		const cases = sample(name);
-		// The combinators make every shape eligible, so one rejected case is a bug.
-		const rejected = cases
-			.map((parityCase) => checkEngineV2Eligibility(parityCase.workflow))
-			.filter((result) => !result.eligible);
+	it.each(['smoke', 'branching', 'loops', 'code'])(
+		'makes eligible workflows with valid ports for the "%s" rule set',
+		(name) => {
+			const cases = sample(name);
+			// The combinators make every shape eligible, so one rejected case is a bug.
+			const rejected = cases
+				.map((parityCase) => checkEngineV2Eligibility(parityCase.workflow))
+				.filter((result) => !result.eligible);
 
-		expect(cases.every(portsInRange)).toBe(true);
-		expect(rejected).toEqual([]);
-	});
+			expect(cases.every(portsInRange)).toBe(true);
+			expect(rejected).toEqual([]);
+		},
+	);
 
 	it('keeps each case within the node limit', () => {
 		const { limits } = ruleSets.smoke;
 		for (const parityCase of sample('smoke')) {
 			expect(parityCase.workflow.nodes.length).toBeLessThanOrEqual(limits.nodes);
 		}
+	});
+
+	it('prints branching workflows with Switch nodes as SDK code', () => {
+		const cases = sample('branching').filter(({ ir }) =>
+			ir.nodes.some((node) => node.via === 'switch'),
+		);
+
+		expect(cases.length).toBeGreaterThan(0);
+		for (const { ir } of cases) expect(toSdkCode(ir)).toContain('n8n-nodes-base.switch');
+	});
+
+	it('counts only the Switch arms that get an output', () => {
+		const arm: Block = { kind: 'node', node: { catalogId: 'noOp', params: {} } };
+		const block: Block = {
+			kind: 'switch',
+			node: { catalogId: 'switch.expression', params: { numberOutputs: 2 } },
+			cases: [arm, arm, arm, arm],
+		};
+		const state = newLowerState();
+		lowerBlock(block, { ends: [], upstream: [] }, state);
+
+		expect(blockSize(block)).toBe(3);
+		expect(blockSize(block)).toBe(state.nodes.length);
 	});
 
 	it('uses only the nodes that the rules allow', () => {
@@ -133,8 +183,19 @@ describe('grammar', () => {
 		expect([...modes].sort()).toEqual([false, true]);
 	});
 
-	it('makes cases that the SDK can print as code', () => {
-		for (const parityCase of sample('smoke', 3, 20)) {
+	it('keeps upstream reads but excludes batch input methods in each-item Code nodes', () => {
+		const scripts = sample('code')
+			.flatMap(({ ir }) => ir.nodes)
+			.filter(({ catalogId }) => catalogId === 'code.eachItem')
+			.map(({ params }) => params.jsCode)
+			.join('\n');
+
+		expect(scripts).toMatch(/\$\(".+"\)\.(first|last|all)\(/);
+		expect(scripts).not.toMatch(/\$input\.(first|last|all)\(/);
+	});
+
+	it.each(['loops', 'code'])('makes "%s" cases that the SDK can print as code', (name) => {
+		for (const parityCase of sample(name, 3, 20)) {
 			expect(toSdkCode(parityCase.ir)).toContain("workflow('parity'");
 		}
 	});

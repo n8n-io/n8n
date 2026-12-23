@@ -44,7 +44,6 @@ const props = withDefaults(defineProps<DropdownMenuProps<T, D>>(), {
 	loadingMore: false,
 	searchable: false,
 	searchMode: 'internal',
-	searchPlaceholder: 'Search...',
 	searchDebounce: 0,
 	emptyText: 'No items',
 	width: '24rem',
@@ -95,7 +94,10 @@ const contentRef = ref<InstanceType<typeof DropdownMenuContent> | null>(null);
 const listRef = ref<HTMLElement | null>(null);
 const { scrollMaskAttrs } = useScrollEdges(listRef, { axis: 'vertical' });
 const triggerRef = ref<InstanceType<typeof DropdownMenuTrigger> | null>(null);
-const searchableContentRef = ref<{ highlightFirstItem: () => void } | null>(null);
+const searchableContentRef = ref<{
+	highlightFirstItem: () => void;
+	resetNavigation: () => void;
+} | null>(null);
 const generatedContentId = `n8n-dropdown-menu-${useId()}`;
 const contentId = computed(() => props.id ?? generatedContentId);
 const externalNavigationControllers: DropdownMenuExternalNavigationController[] = [];
@@ -121,7 +123,6 @@ const contentContainerStyle = computed(() => {
 	const maxHeightStyle = props.maxHeight
 		? {
 				maxHeight: typeof props.maxHeight === 'number' ? `${props.maxHeight}px` : props.maxHeight,
-				overflowY: 'auto',
 			}
 		: {};
 
@@ -227,6 +228,33 @@ const handleContentFocusIn = (event: FocusEvent) => {
 	focusExternalTarget();
 };
 
+function getFocusableControls(container: HTMLElement) {
+	return [...container.querySelectorAll<HTMLElement>('*')].filter(
+		(element) => element.tabIndex >= 0 && !element.matches(':disabled'),
+	);
+}
+
+/**
+ * Keeps Tab and Enter on controls inside item slots, such as a trailing button.
+ * Without this, the menu takes Tab and Enter: Tab closes it and Enter selects the item.
+ * Tab closes the menu only when no control is left in that direction.
+ */
+function handleContentKeydown(event: KeyboardEvent) {
+	const content = event.currentTarget;
+	const { target } = event;
+	if (!(content instanceof HTMLElement) || !(target instanceof HTMLElement)) return;
+	if (target === content || target.closest('[data-menu-content]') !== content) return;
+
+	if (event.key === 'Tab') {
+		const controls = getFocusableControls(content);
+		const index = controls.indexOf(target);
+		if (index >= 0 && controls[index + (event.shiftKey ? -1 : 1)]) event.stopPropagation();
+		return;
+	}
+
+	if (event.key === 'Enter' && target.closest('button')) event.stopPropagation();
+}
+
 const handleOpenChange = (open: boolean) => {
 	internalOpen.value = open;
 	emit('update:modelValue', open);
@@ -246,12 +274,12 @@ const handleSubMenuOpenChange = (index: number, open: boolean) => {
 		openSubMenuIndex.value = index;
 	} else if (openSubMenuIndex.value === index) {
 		openSubMenuIndex.value = -1;
-		void nextTick(() => {
-			const contentEl = contentRef.value?.$el as HTMLElement | undefined;
-			const menuItems = contentEl?.querySelectorAll('[role="menuitem"]');
-			const targetItem = menuItems?.[index] as HTMLElement | undefined;
-			targetItem?.focus();
-		});
+		// Find the trigger by its open state, not by `index`: headers and checkbox items are not `menuitem` elements.
+		const contentEl = contentRef.value?.$el as HTMLElement | undefined;
+		const trigger = contentEl?.querySelector<HTMLElement>(
+			'[role="menuitem"][aria-expanded="true"]',
+		);
+		void nextTick(() => trigger?.focus());
 	}
 };
 
@@ -330,6 +358,10 @@ const closeMenu = (restoreExternalFocus: boolean) => {
 
 const close = () => {
 	closeMenu(true);
+};
+
+const resetNavigation = () => {
+	searchableContentRef.value?.resetNavigation();
 };
 
 const highlightFirstItem = () => {
@@ -452,7 +484,14 @@ watch(internalOpen, (isOpen, _oldValue, onCleanup) => {
 	});
 });
 
-defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrigger });
+defineExpose({
+	open,
+	close,
+	resetNavigation,
+	highlightFirstItem,
+	handleExternalKeydown,
+	focusTrigger,
+});
 </script>
 
 <template>
@@ -507,6 +546,7 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 				@mouseenter="cancelHoverClose"
 				@mouseleave="triggerHoverLeave"
 				@focusin.capture="handleContentFocusIn"
+				@keydown.capture="handleContentKeydown"
 				@interact-outside="handleContentInteractOutside"
 			>
 				<slot v-if="slots.content" name="content" />
@@ -516,6 +556,8 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 						ref="searchableContentRef"
 						:open="internalOpen"
 						:items="items"
+						:loading="loading"
+						:menu-id="contentId"
 						:search-placeholder="searchPlaceholder"
 						:search-debounce="searchDebounce"
 						:search-mode="searchMode"
@@ -530,12 +572,15 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 						<template v-if="slots['search-suffix']" #search-suffix>
 							<slot name="search-suffix" />
 						</template>
+						<template v-if="slots.footer" #footer>
+							<slot name="footer" />
+						</template>
 						<template #default="searchableContent">
 							<DropdownMenuItems
 								:items="items"
-								:loading="loading"
+								:loading="searchableContent.showLoading"
 								:loading-item-count="loadingItemCount"
-								:has-more="hasMore"
+								:has-more="hasMore && !loading"
 								:loading-more="loadingMore"
 								:empty-text="emptyText"
 								:highlighted-index="searchableContent.highlightedIndex"
@@ -606,10 +651,10 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 								<slot name="item-trailing" v-bind="slotProps" />
 							</template>
 						</DropdownMenuItems>
-						<slot v-if="slots.footer" name="footer" />
 					</div>
-					<!-- A searchable list scrolls inside its own content, so the footer stays below it. -->
-					<slot v-if="searchable && slots.footer" name="footer" />
+					<div v-if="!searchable && slots.footer" :class="$style.footer">
+						<slot name="footer" />
+					</div>
 				</template>
 			</DropdownMenuContent>
 		</DropdownMenuPortal>
@@ -650,6 +695,12 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 		overflow-y: hidden;
 	}
 
+	// Keep one item visible before the footer starts to scroll.
+	&:has(> .footer) {
+		display: grid;
+		grid-template-rows: minmax(var(--height--2xl), 1fr) auto;
+	}
+
 	&[data-state='open'] {
 		@include motion.popover-in;
 	}
@@ -665,6 +716,15 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 	overflow-y: auto;
 	@include scrollbar-mixins.hoverable-scroll-bar;
 	@include scrollbar-mixins.scroll-mask-when-y;
+}
+
+/** Match the items inset, and divide the footer from the list across the full width **/
+.footer {
+	padding: var(--spacing--4xs);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	border-top: var(--border);
+	@include scrollbar-mixins.hoverable-scroll-bar;
 }
 
 .content[data-state='open'][data-side='top'] {

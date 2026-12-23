@@ -28,16 +28,21 @@ import {
 	N8nTooltip,
 	type IconName,
 	N8nChatScrollArea,
+	N8nScrollArea,
 	type ChatInputTokenQueryEnd,
 	type ChatScrollAreaExposed,
 	type N8nChatInputTokenOptions,
 } from '@n8n/design-system';
-import { createReusableTemplate, useDocumentVisibility, useIntervalFn } from '@vueuse/core';
+import {
+	createReusableTemplate,
+	useDocumentVisibility,
+	useIntervalFn,
+	useLocalStorage,
+} from '@vueuse/core';
 import { useI18n } from '@n8n/i18n';
 import {
 	type AgentChatMode,
 	type AgentChatQueueItem,
-	type AgentSessionFile,
 	type AgentBuilderOpenSuspension,
 	type AgentSseEvent,
 	type AgentConfigValidationIssue,
@@ -51,10 +56,13 @@ import {
 	acceptedMimeTypesFromCapabilities,
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
 	AI_GATEWAY_MANAGED_TAG,
+	agentUserActionSuspendSchema,
+	type AgentBackgroundJobDto,
 } from '@n8n/api-types';
 import LowBalanceChatCard from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue';
 import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { useToast } from '@n8n/composables/useToast';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import ChatInputBase from '@/features/ai/shared/components/ChatInputBase.vue';
@@ -75,10 +83,12 @@ import {
 	AGENTS_CHAT_INTERACTION_EXTENSIONS,
 	type AgentsChatInteractionExtension,
 } from '@/features/ai/shared/agentsChat/interactionRegistry';
+import AgentChatBusyNotice from './AgentChatBusyNotice.vue';
 import AgentChatEmptyState from './AgentChatEmptyState.vue';
 import AgentNewTestRunButton from './AgentNewTestRunButton.vue';
 import AgentTestRunToolsNotice from './AgentTestRunToolsNotice.vue';
 import type {
+	ApprovalCardResume,
 	ChatMessage,
 	ChatMessageAttachment,
 	ToolCall,
@@ -90,7 +100,6 @@ import InteractiveCard from './interactive/InteractiveCard.vue';
 import AgentChatPlan from './AgentChatPlan.vue';
 import AgentChatTaskStopNotice from './AgentChatTaskStopNotice.vue';
 import AgentScheduleTestNotice from './AgentScheduleTestNotice.vue';
-import SessionFilesList from './SessionFilesList.vue';
 import { isRetryableChatError } from '../utils/errors';
 import { formatAgentElapsedTime } from '../utils/agent-elapsed-time';
 import {
@@ -115,16 +124,17 @@ import {
 	type BudgetAmountField,
 } from '../utils/budget-config';
 import { TIME } from '@/app/constants/durations';
+import { LOCAL_STORAGE_AGENT_SCHEDULE_TEST_NOTICE_DISMISSED } from '@/app/constants/localStorage';
 import { useAgentChatTaskControls } from '../composables/useAgentChatTaskControls';
 import {
 	getChatAttachmentUrl,
-	getSessionFiles,
 	resetAgentTestRun,
 	type AgentChatChannel,
 } from '../composables/useAgentApi';
 import { useAgentTestRunTools } from '@/features/agents/composables/useAgentTestRunTools';
+import type { AgentTestSimulationBackend } from '@/features/agents/components/chatMode/testSimulationBackend';
 import { useAgentSafeTestingFlag } from '@/features/agents/composables/useAgentSafeTestingFlag';
-import { AGENT_ATTACHMENT_URL_KEY } from './agentChatInjectionKeys';
+import { AGENT_ATTACHMENT_URL_KEY, AGENT_PENDING_WAKEUP_IDS_KEY } from './agentChatInjectionKeys';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
 
 const IME_COMPOSITION_KEYCODE = 229;
@@ -156,11 +166,6 @@ const props = withDefaults(
 		beforeSend?: (message: AgentChatSend) => Promise<void> | void;
 		inputDraft?: string;
 		backgroundJobsActive?: boolean;
-		/**
-		 * Shows the session files list. Set it when the backend gives this agent
-		 * sandbox files, so that the list can show the files the agent made.
-		 */
-		sessionFilesEnabled?: boolean;
 		/** `'chat'` (default) talks to the builder's draft/test chat; `'n8n-chat'` talks to the published n8n Chat channel; `'system'` talks to a system agent, such as the n8n Assistant. */
 		channel?: AgentChatChannel;
 		/** Safe-testing execution mode for preview chats (`'test'` or `'live'`). Omitted when the flag is off. */
@@ -186,7 +191,7 @@ const props = withDefaults(
 		 */
 		clientContext?: (message: { text: string }) => Record<string, unknown> | undefined;
 		/**
-		 * Turns on inline tokens in the composer, such as @-mentions. A token stays
+		 * Enables @-mentions in addition to inline images. A token stays
 		 * in the message text as `[@label](n8n-resource://…)`, and the sent message
 		 * shows it in place.
 		 */
@@ -321,8 +326,11 @@ const emit = defineEmits<{
 }>();
 
 defineSlots<{
-	/** Replaces the default empty state. */
-	'empty-state'?: () => unknown;
+	/**
+	 * Replaces the default empty state. `simulationBackend` is the simulator of a
+	 * safe test chat, or `undefined` while the server does not report it.
+	 */
+	'empty-state'?: (props: { simulationBackend: AgentTestSimulationBackend | undefined }) => unknown;
 	/** Content between the transcript and the composer, for example offers. */
 	'inline-offers'?: () => unknown;
 	/** Content docked above the composer, for example a checklist. */
@@ -350,8 +358,17 @@ defineSlots<{
 	 * `executionId` is the agent execution of the turn, when it is known.
 	 */
 	'message-actions'?: (props: { message: ChatMessage; executionId?: string }) => unknown;
-	/** Content rendered directly below an assistant reply that executed tool calls. */
-	'after-reply'?: (props: { groupId: string; toolCalls: ToolCall[]; complete: boolean }) => unknown;
+	/**
+	 * Content rendered directly below an assistant reply that executed tool calls.
+	 * `streaming` is true while a reply of this chat streams or a send waits to start,
+	 * also below a complete reply.
+	 */
+	'after-reply'?: (props: {
+		groupId: string;
+		toolCalls: ToolCall[];
+		complete: boolean;
+		streaming: boolean;
+	}) => unknown;
 	/** Content below the composer. */
 	'input-footer'?: () => unknown;
 	/** The `references` of a user message, for example mentioned workflows. */
@@ -365,6 +382,7 @@ defineSlots<{
 const locale = useI18n();
 const { isMacOs } = useDeviceSupport();
 const rootStore = useRootStore();
+const usersStore = useUsersStore();
 const agentTelemetry = useAgentTelemetry();
 const toast = useToast();
 
@@ -400,6 +418,8 @@ const {
 	resume,
 	cancelAndSteer,
 	dismissFatalError,
+	serverBusy,
+	dismissServerBusy,
 	dismissWarning,
 	clearBudgetNotices,
 	sessionTestTaskId,
@@ -647,6 +667,10 @@ const {
 	canStopBackgroundJobs,
 	backgroundStoppingIds,
 	backgroundStopLabel,
+	pendingWakeups,
+	showPendingWakeups,
+	cancellingWakeups,
+	cancelWakeups,
 	tasksStopping,
 	stopDisabled,
 	stopNotice,
@@ -667,8 +691,25 @@ const {
 	focusInput,
 });
 
+provide(
+	AGENT_PENDING_WAKEUP_IDS_KEY,
+	computed(() => new Set(pendingWakeups.value.map((timer) => timer.id))),
+);
+
+/**
+ * The user took control of the job's browser without a request. The job waits for them to give
+ * it back, but nothing asks them for anything, so it shows as running.
+ */
+function isUserTakeover(job: Pick<AgentBackgroundJobDto, 'status' | 'userAction'>): boolean {
+	return (
+		job.status === 'suspended' &&
+		agentUserActionSuspendSchema.safeParse(job.userAction?.suspendPayload).data?.requestedBy ===
+			'user'
+	);
+}
 const backgroundRunningCount = computed(
-	() => backgroundJobs.value.filter((job) => job.status === 'running').length,
+	() =>
+		backgroundJobs.value.filter((job) => job.status === 'running' || isUserTakeover(job)).length,
 );
 const backgroundInProgress = computed(
 	() => backgroundRunningCount.value > 0 || backgroundStoppingIds.value.size > 0,
@@ -683,7 +724,13 @@ const backgroundTitle = computed(() => {
 		});
 	}
 
-	if (backgroundJobs.value.some((job) => job.status === 'suspended')) {
+	const suspended = backgroundJobs.value.filter(
+		(job) => job.status === 'suspended' && !isUserTakeover(job),
+	);
+	if (suspended.some((job) => job.userAction)) {
+		return locale.baseText('agents.chat.backgroundTasks.status.waitingForYou');
+	}
+	if (suspended.length > 0) {
 		return locale.baseText('agents.chat.backgroundTasks.status.suspended');
 	}
 
@@ -731,6 +778,10 @@ const backgroundJobStatuses = computed(() => ({
 	suspended: {
 		icon: 'circle-pause',
 		label: locale.baseText('agents.chat.backgroundTasks.status.suspended'),
+	},
+	waitingForYou: {
+		icon: 'circle-pause',
+		label: locale.baseText('agents.chat.backgroundTasks.status.waitingForYou'),
 	},
 }));
 
@@ -785,7 +836,7 @@ const pendingBackgroundResponses = ref(new Set<string>());
 
 async function respondToBackgroundApproval(
 	approval: AgentBuilderOpenSuspension,
-	resumeData: { approved: boolean },
+	resumeData: ApprovalCardResume,
 ) {
 	if (pendingBackgroundResponses.value.has(approval.toolCallId)) return;
 	pendingBackgroundResponses.value.add(approval.toolCallId);
@@ -821,6 +872,9 @@ const backgroundJobRows = computed(() =>
 		else if (stopped) indicator = backgroundJobStatuses.value.paused;
 		else if (job.kind === 'workflow' && job.status === 'running')
 			indicator = backgroundJobStatuses.value.waiting;
+		else if (isUserTakeover(job)) indicator = backgroundJobStatuses.value.running;
+		else if (job.status === 'suspended' && job.userAction)
+			indicator = backgroundJobStatuses.value.waitingForYou;
 		return {
 			...job,
 			stopping,
@@ -849,7 +903,7 @@ const { pause: pauseTimer, resume: resumeTimer } = useIntervalFn(
 watch(
 	() =>
 		props.backgroundJobsActive &&
-		backgroundInProgress.value &&
+		(backgroundInProgress.value || showPendingWakeups.value) &&
 		documentVisibility.value === 'visible',
 	(active) => {
 		if (active) {
@@ -868,11 +922,63 @@ const backgroundElapsed = computed(() => {
 	return formatAgentElapsedTime(end - start);
 });
 
+function formatWakeupCountdown(wakeAtIso: string, currentMs: number): string {
+	const targetMs = Date.parse(wakeAtIso);
+	if (!Number.isFinite(targetMs)) return '0:00';
+	const remainingMs = Math.max(0, targetMs - currentMs);
+	const days = Math.floor(remainingMs / TIME.DAY);
+	if (days >= 1) {
+		const remainderMs = remainingMs % TIME.DAY;
+		return `${days}d ${formatAgentElapsedTime(remainderMs)}`;
+	}
+	return formatAgentElapsedTime(remainingMs);
+}
+
+const nextPendingWakeup = computed(() => pendingWakeups.value[0] ?? null);
+const wakeupRemainingMs = computed(() => {
+	if (!nextPendingWakeup.value) return 0;
+	const targetMs = Date.parse(nextPendingWakeup.value.wakeAt);
+	return Number.isFinite(targetMs) ? Math.max(0, targetMs - now.value) : 0;
+});
+const wakeupTitle = computed(() => {
+	const count = pendingWakeups.value.length;
+	if (count === 1 && wakeupRemainingMs.value <= 0) {
+		return locale.baseText('agents.chat.wakeups.wakingSoon');
+	}
+	return locale.baseText('agents.chat.wakeups.waitingCount', {
+		adjustToNumber: count,
+		interpolate: { count },
+	});
+});
+const wakeupCountdown = computed(() =>
+	nextPendingWakeup.value ? formatWakeupCountdown(nextPendingWakeup.value.wakeAt, now.value) : '',
+);
+const wakeupStopLabel = computed(() =>
+	cancellingWakeups.value
+		? locale.baseText('agents.chat.wakeups.stopping')
+		: locale.baseText('agents.chat.wakeups.stop', {
+				adjustToNumber: pendingWakeups.value.length,
+			}),
+);
+const wakeupRows = computed(() =>
+	pendingWakeups.value.map((timer) => ({
+		id: timer.id,
+		reason: timer.reason,
+		isNewSession: timer.mode === 'new_session',
+		countdown: formatWakeupCountdown(timer.wakeAt, now.value),
+	})),
+);
+
 const attachedFiles = ref<File[]>([]);
 /** Files and chip ids whose card plays its removal. */
 const removingAttachments = ref(new Set<File | string>());
 
-const { previewUrl } = useAttachmentPreviews(() => attachedFiles.value);
+const { previewUrl, inlineImages } = useAttachmentPreviews(() => attachedFiles.value);
+const composerTokens = computed(() => ({
+	imagesOnly: !props.inlineTokens,
+	...props.inlineTokens,
+	images: inlineImages,
+}));
 const draftFileKeys = new WeakMap<File, number>();
 let nextDraftFileKey = 0;
 
@@ -909,6 +1015,10 @@ const attachmentGroupRef =
 const backgroundJobCard = useTemplateRef<HTMLDivElement>('backgroundJobCard');
 const backgroundJobStopButton =
 	useTemplateRef<InstanceType<typeof N8nButton>>('backgroundJobStopButton');
+const pendingWakeupsCard = useTemplateRef<HTMLDivElement>('pendingWakeupsCard');
+const pendingWakeupsStopButton = useTemplateRef<InstanceType<typeof N8nButton>>(
+	'pendingWakeupsStopButton',
+);
 const approvalCards = useTemplateRef<HTMLDivElement>('approvalCards');
 
 function focusInput(options?: FocusOptions) {
@@ -960,6 +1070,8 @@ watch(
 	[
 		showBackgroundJobs,
 		canStopBackgroundJobs,
+		showPendingWakeups,
+		cancellingWakeups,
 		hasDockedCard,
 		() => props.projectId,
 		() => props.agentId,
@@ -967,8 +1079,15 @@ watch(
 		() => props.visible,
 	],
 	async (
-		[shown, stopShown, approvalsShown, ...target],
-		[wasShown, stopWasShown, approvalsWereShown, ...previousTarget],
+		[shown, stopShown, wakeupsShown, wakeupsCancelling, approvalsShown, ...target],
+		[
+			wasShown,
+			stopWasShown,
+			wakeupsWereShown,
+			wakeupsWereCancelling,
+			approvalsWereShown,
+			...previousTarget
+		],
 		onCleanup,
 	) => {
 		const removedFocusedControl =
@@ -976,6 +1095,12 @@ watch(
 			(!stopShown &&
 				stopWasShown &&
 				backgroundJobStopButton.value?.$el === document.activeElement) ||
+			(!wakeupsShown &&
+				wakeupsWereShown &&
+				pendingWakeupsCard.value?.contains(document.activeElement)) ||
+			(wakeupsCancelling &&
+				!wakeupsWereCancelling &&
+				pendingWakeupsStopButton.value?.$el === document.activeElement) ||
 			(!approvalsShown &&
 				approvalsWereShown &&
 				approvalCards.value?.contains(document.activeElement));
@@ -1027,6 +1152,12 @@ const acceptedMimeTypes = computed(() => {
 });
 
 function handleFilesSelected(files: File[]) {
+	const previousCount = inlineImages().length;
+	stageFiles(files);
+	getTokenEditor()?.insertImages(inlineImages().length - previousCount);
+}
+
+function stageFiles(files: File[]) {
 	for (const file of files) {
 		if (attachedFiles.value.length >= MAX_AGENT_CHAT_ATTACHMENTS_PER_MESSAGE) {
 			toast.showMessage({
@@ -1101,6 +1232,11 @@ const hasDraft = computed(
 	() => inputText.value.trim().length > 0 || attachedFiles.value.length > 0,
 );
 const isPreparingToSend = ref(false);
+const isScheduleTestNoticeDismissed = useLocalStorage(
+	() => LOCAL_STORAGE_AGENT_SCHEDULE_TEST_NOTICE_DISMISSED(usersStore.currentUserId ?? ''),
+	false,
+	{ writeDefaults: false },
+);
 /** A schedule test runs once, like the scheduled run, so its session takes no typed input. */
 const isInputLocked = computed(() => props.disabled || !!sessionTestTaskId.value);
 function runScheduleTestAgain() {
@@ -1199,6 +1335,8 @@ const hasBudgetStop = computed(() =>
 const canIncreaseBudget = computed(() => props.increaseBudget !== undefined);
 const budgetIncreasePending = ref(false);
 const isRetrying = ref(false);
+// A send starts a turn before the stream opens: while the host saves, and while the request is in flight.
+const isReplyStarting = computed(() => isPreparingToSend.value || isSubmitting.value);
 const isSubmissionBlocked = computed(
 	() =>
 		removingAttachments.value.size > 0 ||
@@ -1447,7 +1585,7 @@ watch(
 	{ flush: 'pre' },
 );
 
-watch(isStreaming, (v) => emit('update:streaming', v));
+watch(isStreaming, (v) => emit('update:streaming', v), { immediate: true });
 
 // Only the builder test chat shows the card. The credits stop notice already
 // covers an empty balance, so the card only warns early.
@@ -1706,6 +1844,7 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 					agentId: props.agentId,
 					status: props.agentStatus,
 					agentConfig: fingerprint,
+					chatMode: props.chatMode,
 				});
 			}
 			queueExpanded.value = false;
@@ -1720,7 +1859,10 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 			consumeQueuedExternalMessage(text);
 		};
 		emitMessageSending({ text, files, clientContext });
-		const sending = sendMessage(text, sentFiles, onAccepted, clientContext, scheduleTest);
+		// A host send tells the stream that its text is not in the composer.
+		const sending = fromComposer
+			? sendMessage(text, sentFiles, onAccepted, clientContext, scheduleTest)
+			: sendMessage(text, sentFiles, onAccepted, clientContext, scheduleTest, false);
 		isPreparingToSend.value = false;
 		const result = await sending;
 		// A send the server never accepted (busy, failed, lost) won't bring the real
@@ -1797,7 +1939,7 @@ function sendMessageFromOutside(
 	// Staged as the composer's own attachments, with the same count and size checks
 	// as a picked file: `onSubmit` reads `attachedFiles`, so they ride along with
 	// every retry `submitQueuedExternalMessage` makes while blocked.
-	if (files?.length) handleFilesSelected(files);
+	if (files?.length) stageFiles(files);
 	handoffPreview = previewFirstMessage(message, attachedFiles.value);
 	// A previewed message already shows as a bubble; `submitQueuedExternalMessage` fills
 	// the composer itself right before it submits.
@@ -1887,15 +2029,12 @@ function openFilePicker() {
 	chatInput.value?.openFilePicker();
 }
 
-/**
- * Returns the element of the composer that takes the text while it is mounted:
- * the textarea, or the rich editor with `inlineTokens`. For example to anchor a picker.
- */
+/** Returns the mounted editor element, for example to anchor a picker. */
 function getInputElement(): HTMLElement | undefined {
 	return chatInput.value?.getEditorElement();
 }
 
-/** The token commands of the composer, while `inlineTokens` is set. */
+/** The token commands of the mounted composer. */
 function getTokenEditor() {
 	return chatInput.value?.getTokenEditor();
 }
@@ -1953,11 +2092,6 @@ function handleChipRemove(id: string) {
 	emit('composer-attachment-removed', id);
 }
 
-// Session files: every channel has the list route. The host decides if the agent has them.
-const showSessionFilesToggle = computed(
-	() => props.sessionFilesEnabled && Boolean(props.continueSessionId),
-);
-
 const safeTestingFlag = useAgentSafeTestingFlag();
 const isSafeTestingEnabled = computed(() => props.channel === 'chat' && safeTestingFlag.value);
 const testRunConfigKey = computed(() => {
@@ -1968,7 +2102,11 @@ const testRunConfigKey = computed(() => {
 		webSearch: props.agentConfig.config?.webSearch?.enabled ?? false,
 	});
 });
-const { tools: testRunTools, refresh: refreshTestRunTools } = useAgentTestRunTools({
+const {
+	tools: testRunTools,
+	backend: testRunBackend,
+	refresh: refreshTestRunTools,
+} = useAgentTestRunTools({
 	projectId: toRef(props, 'projectId'),
 	agentId: toRef(props, 'agentId'),
 	enabled: isSafeTestingEnabled,
@@ -2000,6 +2138,7 @@ async function onNewTestRun() {
 		props.projectId === target.projectId &&
 		props.agentId === target.agentId &&
 		props.continueSessionId === target.sessionId;
+	const hadMessages = messages.value.length > 0;
 	try {
 		// A simulated world belongs to a chat session, so a chat without one has no world.
 		if (target.sessionId) {
@@ -2012,9 +2151,10 @@ async function onNewTestRun() {
 			if (!isCurrentTarget()) return;
 			emit('new-test-run');
 		} else {
-			await clearHistory();
-			if (!isCurrentTarget()) return;
+			// A failed clear shows its own error and starts no new test run.
+			if (!(await clearHistory()) || !isCurrentTarget()) return;
 		}
+		agentTelemetry.trackStartedNewTestRun({ agentId: target.agentId, hadMessages });
 		void refreshTestRunTools();
 	} catch (error) {
 		if (isCurrentTarget()) toast.showError(error, locale.baseText('agents.testRun.reset.error'));
@@ -2022,64 +2162,6 @@ async function onNewTestRun() {
 		if (request === testRunResetRequest) isResettingTestRun.value = false;
 	}
 }
-const sessionFilesOpen = ref(false);
-const sessionFiles = ref<AgentSessionFile[]>([]);
-const sessionFilesLoading = ref(false);
-const sessionFilesError = ref(false);
-
-function sessionFileHref(fileId: string) {
-	return getChatAttachmentUrl(
-		rootStore.restApiContext,
-		props.projectId,
-		props.agentId,
-		fileId,
-		props.channel,
-		props.continueSessionId,
-	);
-}
-
-async function loadSessionFiles() {
-	const threadId = props.continueSessionId;
-	const { channel } = props;
-	if (!threadId) return;
-	sessionFilesLoading.value = true;
-	sessionFilesError.value = false;
-	try {
-		const { files } = await getSessionFiles(
-			rootStore.restApiContext,
-			props.projectId,
-			props.agentId,
-			threadId,
-			channel,
-		);
-		if (props.continueSessionId === threadId) sessionFiles.value = files;
-	} catch {
-		// A response for a previous session must not change the state of the open one.
-		if (props.continueSessionId === threadId) sessionFilesError.value = true;
-	} finally {
-		if (props.continueSessionId === threadId) sessionFilesLoading.value = false;
-	}
-}
-
-async function toggleSessionFiles() {
-	sessionFilesOpen.value = !sessionFilesOpen.value;
-	if (sessionFilesOpen.value) await loadSessionFiles();
-}
-
-// A turn stores its sandbox files before it ends, so reload when the stream stops.
-watch(isStreaming, async (streaming) => {
-	if (!streaming && sessionFilesOpen.value) await loadSessionFiles();
-});
-watch(
-	() => props.continueSessionId,
-	() => {
-		sessionFilesOpen.value = false;
-		sessionFiles.value = [];
-		sessionFilesError.value = false;
-		sessionFilesLoading.value = false;
-	},
-);
-
 defineExpose({
 	focusInput,
 	getConversationMarkdown,
@@ -2099,6 +2181,7 @@ defineExpose({
 	messages: readonly(messages),
 	/** The chips staged with `addComposerAttachment`, until the message that sends them is accepted. */
 	composerAttachments: readonly(composerAttachments),
+	draftImageCount: computed(() => inlineImages().length),
 	isStreaming: computed(() => isStreaming.value),
 	/**
 	 * A live stream delivers the events of the run. `isStreaming` is also true for a run
@@ -2121,6 +2204,8 @@ defineExpose({
 		() => isStreaming.value || isSubmissionBlocked.value || hasOpenInteraction.value,
 	),
 	isLoadingHistory: computed(() => isLoadingHistory.value),
+	/** The background jobs of the thread. Empty while `backgroundJobsActive` is off. */
+	backgroundJobs: computed(() => backgroundJobs.value),
 });
 
 onMounted(() => {
@@ -2144,13 +2229,6 @@ onBeforeUnmount(() => {
 		<DefineInput>
 			<div :class="$style.inputArea">
 				<slot name="above-input" />
-				<SessionFilesList
-					v-if="sessionFilesOpen"
-					:files="sessionFiles"
-					:file-href="sessionFileHref"
-					:loading="sessionFilesLoading"
-					:error="sessionFilesError"
-				/>
 				<div
 					v-if="showBackgroundJobs"
 					ref="backgroundJobCard"
@@ -2247,6 +2325,82 @@ onBeforeUnmount(() => {
 						</div>
 					</N8nAiActivityStepGroup>
 				</div>
+				<div
+					v-if="showPendingWakeups"
+					ref="pendingWakeupsCard"
+					:class="$style.backgroundJobs"
+					data-testid="agent-wakeup-timers"
+				>
+					<N8nAiActivityStepGroup
+						:key="`wakeups-${continueSessionId}`"
+						:label="wakeupTitle"
+						full-width
+						content-position="above"
+					>
+						<template #prefix>
+							<N8nSpinner type="dots" size="small" :class="$style.jobSpinner" aria-hidden="true" />
+						</template>
+						<template #header-trailing>
+							<span
+								:class="$style.jobTimer"
+								aria-live="off"
+								data-testid="agent-wakeup-timers-countdown"
+								>{{ wakeupCountdown }}</span
+							>
+						</template>
+						<div :class="$style.backgroundJobDetails">
+							<ul :class="$style.backgroundJobList">
+								<li v-for="wakeup in wakeupRows" :key="wakeup.id">
+									<span :class="$style.jobStatus" aria-hidden="true">
+										<N8nSpinner type="dots" size="small" :class="$style.jobSpinner" />
+									</span>
+									<span :class="$style.jobLabel">{{ wakeup.reason }}</span>
+									<N8nText
+										:class="$style.jobProgress"
+										size="small"
+										color="text-light"
+										aria-live="off"
+									>
+										{{
+											wakeup.isNewSession
+												? `${locale.baseText('agents.chat.wakeups.newSession')} · ${wakeup.countdown}`
+												: wakeup.countdown
+										}}
+									</N8nText>
+								</li>
+							</ul>
+							<div :class="$style.backgroundJobActions">
+								<N8nLink
+									v-if="continueSessionId && capabilities.traceLinks"
+									:to="backgroundTraceRoute"
+									theme="text"
+									size="small"
+									underline
+									data-testid="agent-wakeup-timers-trace"
+								>
+									<span :class="$style.jobTraceLabel">
+										<N8nIcon icon="arrow-right" size="small" aria-hidden="true" />
+										{{ locale.baseText('agents.chat.backgroundTasks.viewTrace') }}
+									</span>
+								</N8nLink>
+								<N8nButton
+									ref="pendingWakeupsStopButton"
+									variant="ghost"
+									size="small"
+									:class="$style.jobStopButton"
+									:disabled="cancellingWakeups"
+									data-testid="agent-wakeup-timers-stop"
+									@click="cancelWakeups"
+								>
+									<span :class="$style.jobTraceLabel">
+										<N8nIcon icon="filled-square" size="small" aria-hidden="true" />
+										{{ wakeupStopLabel }}
+									</span>
+								</N8nButton>
+							</div>
+						</div>
+					</N8nAiActivityStepGroup>
+				</div>
 				<div v-if="$slots['composer-header']" ref="composerHeader" :class="$style.composerHeader">
 					<slot name="composer-header" />
 				</div>
@@ -2262,49 +2416,56 @@ onBeforeUnmount(() => {
 						@stop="stopTasks"
 					/>
 					<!-- Approvals in Test Run follow the same card flow: resume keeps the thread's SimulationSession so approved calls stay simulated. -->
-					<div ref="approvalCards" :class="$style.approvalCards" data-testid="agent-chat-approvals">
-						<ToolApprovalCard
-							v-if="pendingApproval"
-							:key="pendingApproval.toolCallId"
-							:input="pendingApproval.input"
-							:agent-name="agentConfig?.name"
-							:tools="agentConfig?.tools"
-							@submit="
-								resume({
-									runId: pendingApproval.runId,
-									toolCallId: pendingApproval.toolCallId,
-									resumeData: $event,
-								})
-							"
-						/>
-						<InteractiveCard
-							v-else-if="composerCard"
-							:key="composerCard.toolCallId"
-							:payload="composerCard"
-							@submit="resumeComposerCard"
-						/>
-						<ToolApprovalCard
-							v-else-if="backgroundApproval"
-							:key="`${backgroundApproval.id}:${backgroundApproval.approval.toolCallId}`"
-							:input="backgroundApproval.input"
-							:task-title="backgroundApproval.title"
-							:agent-name="agentConfig?.name"
-							:tools="agentConfig?.tools"
-							:disabled="pendingBackgroundResponses.has(backgroundApproval.approval.toolCallId)"
-							@submit="respondToBackgroundApproval(backgroundApproval.approval, $event)"
-						/>
-					</div>
+					<N8nScrollArea as-child edge-fade="y" max-height="60vh" :class="$style.approvalScroll">
+						<div
+							ref="approvalCards"
+							:class="$style.approvalCards"
+							data-testid="agent-chat-approvals"
+						>
+							<ToolApprovalCard
+								v-if="pendingApproval"
+								:key="pendingApproval.toolCallId"
+								:input="pendingApproval.input"
+								:agent-name="agentConfig?.name"
+								:tools="agentConfig?.tools"
+								@submit="
+									resume({
+										runId: pendingApproval.runId,
+										toolCallId: pendingApproval.toolCallId,
+										resumeData: $event,
+									})
+								"
+							/>
+							<InteractiveCard
+								v-else-if="composerCard"
+								:key="composerCard.toolCallId"
+								:payload="composerCard"
+								@submit="resumeComposerCard"
+							/>
+							<ToolApprovalCard
+								v-else-if="backgroundApproval"
+								:key="`${backgroundApproval.id}:${backgroundApproval.approval.toolCallId}`"
+								:input="backgroundApproval.input"
+								:task-title="backgroundApproval.title"
+								:agent-name="agentConfig?.name"
+								:tools="agentConfig?.tools"
+								:disabled="pendingBackgroundResponses.has(backgroundApproval.approval.toolCallId)"
+								@submit="respondToBackgroundApproval(backgroundApproval.approval, $event)"
+							/>
+						</div>
+					</N8nScrollArea>
 				</div>
 				<slot v-else-if="$slots['composer-replacement']" name="composer-replacement" />
 				<div v-else :class="$style.composer">
 					<AgentScheduleTestNotice
-						v-if="sessionTestTaskId"
+						v-if="sessionTestTaskId && !isScheduleTestNoticeDismissed"
 						:class="$style.scheduleTestNotice"
 						:run-again-disabled-reason="scheduleTestDisabledReason"
 						:run-again-validation-issues="scheduleTestValidationIssues"
 						:run-again-loading="scheduleTestRunning"
 						@run-again="runScheduleTestAgain"
 						@chat="emit('schedule-test-chat')"
+						@dismiss="isScheduleTestNoticeDismissed = true"
 					/>
 					<ChatInputBase
 						ref="chatInput"
@@ -2318,7 +2479,7 @@ onBeforeUnmount(() => {
 						"
 						:composer-height="composerHeight"
 						:max-length="maxLength"
-						:tokens="inlineTokens"
+						:tokens="composerTokens"
 						:is-streaming="false"
 						:show-stop-button="showStop"
 						show-voice
@@ -2418,23 +2579,8 @@ onBeforeUnmount(() => {
 									@click.stop="chatInput?.openFilePicker()"
 								/>
 							</N8nTooltip>
-							<!-- Before the files toggle: a host menu such as the Assistant "+" menu replaces the attach button. -->
+							<!-- A host menu such as the Assistant "+" menu replaces the attach button. -->
 							<slot name="footer-start" :disabled="isComposerBlocked" />
-							<N8nTooltip
-								v-if="showSessionFilesToggle"
-								:content="locale.baseText('agents.chat.sessionFiles.title')"
-								placement="top"
-							>
-								<N8nIconButton
-									variant="ghost"
-									:icon="sessionFilesOpen ? 'folder-open' : 'folder'"
-									icon-size="large"
-									:aria-label="locale.baseText('agents.chat.sessionFiles.title')"
-									:aria-expanded="sessionFilesOpen"
-									data-test-id="agent-session-files-toggle"
-									@click.stop="toggleSessionFiles"
-								/>
-							</N8nTooltip>
 						</template>
 						<template v-if="$slots['composer-actions'] || isSafeTestingEnabled" #right-actions>
 							<AgentNewTestRunButton
@@ -2511,8 +2657,12 @@ onBeforeUnmount(() => {
 			</N8nCallout>
 		</div>
 
+		<div v-if="serverBusy" :class="$style.warningBanner">
+			<AgentChatBusyNotice :notice="serverBusy" @dismiss="dismissServerBusy" />
+		</div>
+
 		<template v-if="isCenteredEmpty">
-			<slot name="empty-state">
+			<slot name="empty-state" :simulation-backend="testRunBackend">
 				<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 			</slot>
 			<div v-if="isSafeTestingEnabled && testRunTools.length > 0" :class="$style.testRunNotices">
@@ -2539,7 +2689,7 @@ onBeforeUnmount(() => {
 				"
 			>
 				<div :class="isSafeTestingEnabled ? $style.testRunEmpty : $style.emptyPassthrough">
-					<slot name="empty-state">
+					<slot name="empty-state" :simulation-backend="testRunBackend">
 						<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 					</slot>
 					<div
@@ -2553,6 +2703,7 @@ onBeforeUnmount(() => {
 			<AgentChatMessageList
 				v-else
 				:messages="displayedMessages"
+				:images-only="composerTokens.imagesOnly"
 				:preparing-summary="preparingSummary"
 				:summary-missing="summaryMissing"
 				:messaging-state="displayedMessagingState"
@@ -2586,7 +2737,11 @@ onBeforeUnmount(() => {
 					<slot name="message-actions" v-bind="actionProps" />
 				</template>
 				<template v-if="$slots['after-reply']" #after-reply="replyProps">
-					<slot name="after-reply" v-bind="replyProps" />
+					<slot
+						name="after-reply"
+						v-bind="replyProps"
+						:streaming="isReplyStarting || isStreaming"
+					/>
 				</template>
 				<template
 					v-if="$slots['user-message-references']"
@@ -2727,8 +2882,18 @@ onBeforeUnmount(() => {
 	border-bottom-style: dashed;
 }
 
+.approvalScroll {
+	width: auto;
+	height: auto;
+	margin: calc(-1 * var(--spacing--4xs));
+}
+
 .approvalCards {
 	position: relative;
+	/* The padding keeps the card shadow visible in the scroll box. */
+	padding: var(--spacing--4xs);
+	/* Approval details scroll on their own. Keep room for the card header and up to 3 options. */
+	--approval-card--body--max-height: calc(60vh - var(--height--lg) * 6);
 }
 
 .backgroundJobList {
@@ -2759,6 +2924,7 @@ onBeforeUnmount(() => {
 .jobProgress {
 	flex-shrink: 0;
 	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
 }
 
 .jobStatus {

@@ -6,7 +6,7 @@ import { Service } from '@n8n/di';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import type { InstalledTypeRestrictionsProvider } from '@n8n/backend-services';
 
-import { NODE_TYPES_KIND } from './constants';
+import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND } from './constants';
 import {
 	TypeAvailabilityPolicyService,
 	type ComposedTypeVerdict,
@@ -41,7 +41,7 @@ export function toRestrictedTypes(
 }
 
 @Service()
-export class NodeTypePolicyInstalledTypeRestrictionsProvider
+export class TypeAvailabilityPolicyInstalledTypeRestrictionsProvider
 	implements InstalledTypeRestrictionsProvider
 {
 	constructor(
@@ -52,8 +52,10 @@ export class NodeTypePolicyInstalledTypeRestrictionsProvider
 
 	async describeRestrictions({
 		nodeTypes,
+		credentialTypes,
 	}: {
 		nodeTypes: readonly string[];
+		credentialTypes: readonly string[];
 	}): Promise<PackagePolicyRestrictions | null> {
 		if (
 			!this.licenseState.isLicensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES) ||
@@ -64,11 +66,24 @@ export class NodeTypePolicyInstalledTypeRestrictionsProvider
 		) {
 			return null;
 		}
-		if (nodeTypes.length === 0) return { nodeTypes: [] };
+
+		const [restrictedNodeTypes, restrictedCredentialTypes] = await Promise.all([
+			this.restrictedTypes(NODE_TYPES_KIND, nodeTypes),
+			this.restrictedTypes(CREDENTIAL_TYPES_KIND, credentialTypes),
+		]);
+
+		return { nodeTypes: restrictedNodeTypes, credentialTypes: restrictedCredentialTypes };
+	}
+
+	private async restrictedTypes(
+		kind: string,
+		names: readonly string[],
+	): Promise<RestrictedPackageType[]> {
+		if (names.length === 0) return [];
 
 		const { withoutProjectPolicy, byProject } =
-			await this.service.evaluateComposedTypesForAllProjects(NODE_TYPES_KIND, nodeTypes);
+			await this.service.evaluateComposedTypesForAllProjects(kind, names);
 
-		return { nodeTypes: toRestrictedTypes(withoutProjectPolicy, byProject) };
+		return toRestrictedTypes(withoutProjectPolicy, byProject);
 	}
 }

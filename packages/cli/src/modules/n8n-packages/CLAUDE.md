@@ -116,7 +116,7 @@ The in-tree addition of `idPolicy` is the canonical example — it landed
 in the module types + importer, the DTO (+ form-fields list), the handler, and
 the CLI. Grep `idPolicy` to see every site a new import knob must touch.
 
-### Skill snapshot planning (format 3)
+### Skill snapshot planning (format 1)
 
 `SkillSnapshotPlanner.plan` takes scoped local IDs from package matching. Reuse copy IDs.
 Explicit current choices override policy. Keeping current content imports only snapshots required
@@ -129,8 +129,21 @@ in ID order, rechecks the plan, and writes the Skill batch in one transaction. I
 source pins to local UUIDs before commit. Pass the returned Agent refs to
 `ImportOrchestrator.apply`. The Skill apply step does not change the preview plan.
 A later Agent failure reports committed Skill results. Refresh consumers only after commit. Reused snapshots require read access but no write.
-Format 3 uses the strict snapshot schemas. Formats 1 and 2 keep their existing behavior.
+Only format 1 is supported. Reject other formats before any writes.
 Results include local version mappings, all added UUIDs, the preservation UUID, the current UUID,
 and the independent-copy policy. Successful Agent results include their committed draft refs.
-Workflow mentions in Skill snapshots keep their source IDs. The exporter still writes legacy
-formats; use synthetic format-3 fixtures to test snapshot imports.
+All exports use format 1. Select Agent definitions before collecting Skill versions.
+Pins include their exact saved content. Direct selections and followers include current content.
+Export identities use `originVersionId ?? id`. Synced Skills
+use saved content without source access. Workflow mentions in Skill snapshots keep their source IDs.
+
+With `includeSkillAvailability`, each Skill file also carries `availableToAssistant` and
+`availableToMCP`. Import sets them when it uses the package content: a kept destination keeps its
+switches, and `fail` blocks a switch change. A switch change alone is an update without a new
+version.
+
+`N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS` (`agent-skill-promotions-flag.ts`) gates pins and
+`includeSkillAvailability`. Without it, the export drops pins, as before: each Agent follows the
+latest version. The export also rejects
+`includeSkillAvailability`, and the import rejects Skill files with the switches. Until the flag
+goes away, the CLI flag stays hidden, and the public docs describe the export without the flag.

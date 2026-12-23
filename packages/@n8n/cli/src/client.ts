@@ -911,6 +911,8 @@ export class N8nClient {
 			body.includePreferences = fields.includePreferences;
 		if (fields.skillIds?.length) body.skillIds = fields.skillIds;
 		if (fields.includeSkills) body.includeSkills = true;
+		// Only sent when set, so an older server without this field in its schema never sees it.
+		if (fields.includeSkillAvailability) body.includeSkillAvailability = true;
 		if (fields.agentIds?.length) body.agentIds = fields.agentIds;
 		if (fields.workflowIds?.length) body.workflowIds = fields.workflowIds;
 		if (fields.folderIds?.length) body.folderIds = fields.folderIds;

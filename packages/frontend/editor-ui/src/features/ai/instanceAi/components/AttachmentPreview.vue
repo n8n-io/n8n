@@ -3,7 +3,10 @@ import type { InstanceAiAttachment, InstanceAiNodesAttachment } from '@n8n/api-t
 import { useAttachmentPreviews } from '@/features/ai/shared/composables/useAttachmentPreviews';
 import { N8nAttachment, type IconName } from '@n8n/design-system';
 import { computed } from 'vue';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { elementAttachmentLabel } from '../utils/elementAttachment';
+import NodeChip from './NodeChip.vue';
 import NodesAttachmentChips from './NodesAttachmentChips.vue';
 
 const props = defineProps<{
@@ -24,6 +27,18 @@ const { previewUrl } = useAttachmentPreviews(() => (props.file ? [props.file] : 
 
 const nodesAttachment = computed(() =>
 	props.attachment?.type === 'nodes' ? props.attachment : undefined,
+);
+const nodeTypesStore = useNodeTypesStore();
+const gatewayActionAttachment = computed(() =>
+	props.attachment?.type === 'gateway-action' ? props.attachment : undefined,
+);
+// An action is a node type, so its chip shows the node's own icon. Startup does
+// not wait for the node types, so the chip loads them.
+if (props.attachment?.type === 'gateway-action') useNodeTypesLoad();
+const gatewayActionNodeType = computed(() =>
+	gatewayActionAttachment.value
+		? nodeTypesStore.getNodeType(gatewayActionAttachment.value.nodeTypeName)
+		: null,
 );
 /** Workflows, agents and page elements show as attachments, with an icon in place of a preview. */
 const resourceCard = computed((): { name: string; icon: IconName; testId: string } | undefined => {
@@ -70,6 +85,14 @@ const thumbnailSrc = computed(() => {
 		:is-removable="isRemovable ?? false"
 		@update:attachment="emit('update:attachment', $event)"
 		@remove-all="emit('remove-resource')"
+	/>
+	<NodeChip
+		v-else-if="gatewayActionAttachment"
+		:label="gatewayActionAttachment.title"
+		:node-type="gatewayActionNodeType"
+		:removable="isRemovable ?? false"
+		testid="attachment-preview-gateway-action"
+		@remove="emit('remove-resource')"
 	/>
 	<N8nAttachment
 		v-else-if="resourceCard"

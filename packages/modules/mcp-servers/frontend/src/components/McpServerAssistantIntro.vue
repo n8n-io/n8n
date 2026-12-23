@@ -7,6 +7,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, watch } from 'vue';
 
 import { listToolCandidates } from '../mcp-servers.api';
+import { getMcpServerPermissions } from '../mcp-servers.permissions';
 
 /**
  * Welcome state of a new Assistant thread started on a custom MCP server:
@@ -25,6 +26,8 @@ const i18n = useI18n();
 const rootStore = useRootStore();
 const latestFetch = useLatestFetch();
 
+const canAddWorkflows = computed(() => getMcpServerPermissions(props.projectId).canAddWorkflows);
+
 /** A workflow of the project that needs the trigger before it can be a tool. */
 const workflowWithoutTrigger = ref<string>();
 const candidatesLoaded = ref(false);
@@ -42,6 +45,7 @@ async function loadCandidates() {
 	const isLatest = latestFetch.next();
 	workflowWithoutTrigger.value = undefined;
 	candidatesLoaded.value = false;
+	if (!canAddWorkflows.value) return;
 	try {
 		const candidates = await listToolCandidates(
 			rootStore.restApiContext,
@@ -59,7 +63,9 @@ async function loadCandidates() {
 	}
 }
 
-watch([() => props.projectId, () => props.serverId], loadCandidates, { immediate: true });
+watch([() => props.projectId, () => props.serverId, canAddWorkflows], loadCandidates, {
+	immediate: true,
+});
 
 function onSuggestion() {
 	emit('select', { text: suggestion.value, prefillType: 'mcp_server_suggestion' });

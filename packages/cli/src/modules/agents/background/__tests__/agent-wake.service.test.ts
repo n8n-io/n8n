@@ -38,6 +38,9 @@ import {
 	REPLACED_PAUSE_GROUP_NOTICE,
 	WAKE_RESULT_TEXT_MAX_CHARS,
 } from '../background-job-messages';
+import { testCluster } from '../../__tests__/test-utils/cluster';
+import { testTurns } from '../../__tests__/test-utils/turns';
+import type { AgentTurnPlacement } from '../../queue/agent-turn-placement.service';
 
 vi.mock('@/permissions.ee/check-access', () => ({
 	userHasScopes: vi.fn().mockResolvedValue(true),
@@ -73,13 +76,18 @@ function makeJob(overrides: Partial<AgentBackgroundJob> = {}): AgentBackgroundJo
 	} as AgentBackgroundJob;
 }
 
-function setup(options: { worker?: boolean } = {}) {
+/**
+ * `followerWithWorkers`: a follower main in agent queue mode while an agent
+ * worker is up. It leaves wakes to the leader.
+ */
+function setup(options: { worker?: boolean; followerWithWorkers?: boolean } = {}) {
 	const jobRepository = mock<AgentBackgroundJobRepository>();
 	const backgroundJobService = mock<AgentBackgroundJobService>();
 	const planService = mock<AgentPlanService>();
 	planService.findActivePlan.mockResolvedValue(null);
 	backgroundJobService.markMailConsumed.mockImplementation(
-		async (...args) => await jobRepository.markMailConsumed(...args),
+		async (parentThreadId, ids, includePauseReports = false) =>
+			await jobRepository.markMailConsumed(parentThreadId, ids, includePauseReports, {}),
 	);
 	const executionRepository = mock<AgentExecutionRepository>();
 	const agentRepository = mock<AgentRepository>();
@@ -111,6 +119,19 @@ function setup(options: { worker?: boolean } = {}) {
 	cancellations.findPendingStopReports.mockResolvedValue([]);
 	const systemAgents = new SystemAgentRegistry();
 	const systemAgentExecution = mock<SystemAgentExecutionService>();
+	const placement = options.followerWithWorkers
+		? mock<AgentTurnPlacement>({
+				dispatchEnabled: true,
+				isWorkerKind: () => true,
+				workersAvailable: async () => true,
+			})
+		: mock<AgentTurnPlacement>({ dispatchEnabled: false });
+	const cluster = options.followerWithWorkers
+		? testCluster({ queue: true, multipleMains: true, isLeader: false })
+		: options.worker
+			? testCluster({ queue: true, instanceType: 'worker', isLeader: false })
+			: testCluster();
+	const turns = testTurns({ cluster, placement });
 	const service = new AgentWakeService(
 		cancellations,
 		jobRepository,
@@ -127,6 +148,10 @@ function setup(options: { worker?: boolean } = {}) {
 		planService,
 		systemAgents,
 		systemAgentExecution,
+		cluster,
+		placement,
+		turns.dispatcher,
+		turns.handlers,
 	);
 
 	return {
@@ -186,7 +211,7 @@ describe('AgentWakeService', () => {
 
 			expect(planService.findActivePlan).toHaveBeenCalledWith('thread-1', {});
 			expect(
-				orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal.isFinal === true,
+				orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal?.isFinal === true,
 			).toBe(['done', 'failed', 'cancelled'].includes(status));
 		},
 	);
@@ -201,7 +226,9 @@ describe('AgentWakeService', () => {
 
 		await service.attemptWake('thread-1');
 
-		expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal.isFinal).not.toBe(true);
+		expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal?.isFinal).not.toBe(
+			true,
+		);
 	});
 
 	it('delivers the results without the final marker when the plan lookup fails', async () => {
@@ -211,7 +238,9 @@ describe('AgentWakeService', () => {
 		await service.attemptWake('thread-1');
 
 		expect(orchestrator.executeForWake).toHaveBeenCalledTimes(1);
-		expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal.isFinal).not.toBe(true);
+		expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal?.isFinal).not.toBe(
+			true,
+		);
 	});
 
 	it.each(['running', 'suspended', 'paused', 'completed', 'failed', 'cancelled'] as const)(
@@ -227,7 +256,7 @@ describe('AgentWakeService', () => {
 			await service.attemptWake('thread-1');
 
 			expect(
-				orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal.isFinal === true,
+				orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal?.isFinal === true,
 			).toBe(['completed', 'failed', 'cancelled'].includes(status));
 		},
 	);
@@ -243,7 +272,7 @@ describe('AgentWakeService', () => {
 
 			await service.attemptWake('thread-1');
 
-			expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal.isFinal).not.toBe(
+			expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal?.isFinal).not.toBe(
 				true,
 			);
 
@@ -255,7 +284,7 @@ describe('AgentWakeService', () => {
 
 			await service.attemptWake('thread-1');
 
-			expect(orchestrator.executeForWake.mock.calls[1][0].backgroundJobSignal.isFinal).toBe(true);
+			expect(orchestrator.executeForWake.mock.calls[1][0].backgroundJobSignal?.isFinal).toBe(true);
 		},
 	);
 
@@ -363,6 +392,7 @@ describe('AgentWakeService', () => {
 			'thread-1',
 			['job-1', 'job-2', 'job-3', 'job-4', 'job-5', 'workflow'],
 			true,
+			{},
 		);
 		await service.attemptWake('thread-1');
 		expect(orchestrator.executeForWake).toHaveBeenCalledOnce();
@@ -447,6 +477,55 @@ describe('AgentWakeService', () => {
 		expect(lockService.withLease).not.toHaveBeenCalled();
 	});
 
+	it('routes follow-up wakes through pubsub after a worker delivers results', async () => {
+		vi.useFakeTimers();
+		try {
+			const { service, publisher, lockService, orchestrator } = setup({ worker: true });
+			orchestrator.executeForWake.mockResolvedValue(undefined);
+
+			await service.attemptWake('thread-1');
+			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+
+			expect(publisher.publishCommand).toHaveBeenCalledExactlyOnceWith({
+				command: 'wake-agent-background-job',
+				payload: { threadId: 'thread-1' },
+			});
+			expect(lockService.withLease).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('routes follow-up wakes through pubsub after a worker delivers an approval', async () => {
+		vi.useFakeTimers();
+		try {
+			const { service, publisher, lockService, jobRepository, backgroundJobService } = setup({
+				worker: true,
+			});
+			jobRepository.findWakeableUnconsumed.mockResolvedValue([
+				makeJob({ id: 'waiting', status: 'suspended', settledAt: null }),
+			]);
+			backgroundJobService.getOpenSuspension.mockResolvedValue(
+				mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
+					kind: 'approval',
+					runId: 'child-run',
+					serializedState: 'checkpoint',
+				}),
+			);
+
+			await service.attemptWake('thread-1');
+			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+
+			expect(publisher.publishCommand).toHaveBeenCalledExactlyOnceWith({
+				command: 'wake-agent-background-job',
+				payload: { threadId: 'thread-1' },
+			});
+			expect(lockService.withLease).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('schedules a wake when a main instance receives the pubsub request', async () => {
 		vi.useFakeTimers();
 		try {
@@ -464,6 +543,46 @@ describe('AgentWakeService', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	describe('on a follower main while an agent worker is up', () => {
+		it('sends a wake that it requested itself to the leader', async () => {
+			vi.useFakeTimers();
+			try {
+				const { service, publisher, lockService } = setup({ followerWithWorkers: true });
+
+				await service.requestWake('thread-1');
+				await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+
+				expect(publisher.publishCommand).toHaveBeenCalledOnce();
+				expect(publisher.publishCommand).toHaveBeenCalledWith({
+					command: 'wake-agent-background-job',
+					payload: { threadId: 'thread-1' },
+				});
+				expect(lockService.withLease).not.toHaveBeenCalled();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('leaves a wake that every main got to the leader without sending it again', async () => {
+			vi.useFakeTimers();
+			try {
+				const { service, publisher, lockService, jobRepository } = setup({
+					followerWithWorkers: true,
+				});
+				jobRepository.findThreadsWithUnconsumedMail.mockResolvedValue(['thread-2']);
+
+				service.handleWakeRelay({ threadId: 'thread-1' });
+				await service.drainUnconsumed();
+				await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+
+				expect(publisher.publishCommand).not.toHaveBeenCalled();
+				expect(lockService.withLease).not.toHaveBeenCalled();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
 	});
 
 	it('schedules a wake for each thread with pending results', async () => {
@@ -634,10 +753,12 @@ describe('AgentWakeService', () => {
 
 	it('delivers pending job results and marks them as delivered', async () => {
 		const { service, orchestrator, jobRepository, backgroundJobService } = setup();
-		backgroundJobService.markMailConsumed.mockImplementation(async (...args) => {
-			expect(service.isWakeActive('thread-1')).toBe(false);
-			return await jobRepository.markMailConsumed(...args);
-		});
+		backgroundJobService.markMailConsumed.mockImplementation(
+			async (parentThreadId, ids, includePauseReports = false) => {
+				expect(service.isWakeActive('thread-1')).toBe(false);
+				return await jobRepository.markMailConsumed(parentThreadId, ids, includePauseReports, {});
+			},
+		);
 
 		await service.attemptWake('thread-1');
 
@@ -649,7 +770,7 @@ describe('AgentWakeService', () => {
 				identity: expect.objectContaining({ type: 'draft', principalHash }),
 			}),
 		);
-		expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+		expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 	});
 
 	it('delivers results that arrive during a wake and stops after the queue is empty', async () => {
@@ -681,12 +802,14 @@ describe('AgentWakeService', () => {
 				'thread-1',
 				['job-1'],
 				false,
+				{},
 			);
 			expect(jobRepository.markMailConsumed).toHaveBeenNthCalledWith(
 				2,
 				'thread-1',
 				['job-2'],
 				false,
+				{},
 			);
 
 			jobRepository.findWakeableUnconsumed.mockResolvedValue([]);
@@ -717,7 +840,7 @@ describe('AgentWakeService', () => {
 					memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
 				}),
 			);
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 
 			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
 			expect(lockService.withLease).toHaveBeenCalledTimes(2);
@@ -744,11 +867,17 @@ describe('AgentWakeService', () => {
 		try {
 			const { service, backgroundJobService, jobRepository } = setup();
 			jobRepository.findWakeableUnconsumed.mockResolvedValue([]);
-			jobRepository.findUnconsumedSettledApprovals.mockResolvedValue([
-				makeJob({ kind: 'approval' }),
-			]);
+			jobRepository.findUnconsumedSettledApprovals.mockImplementation(async (parent) =>
+				parent && 'threadId' in parent && parent.threadId === 'thread-1'
+					? [makeJob({ kind: 'approval' })]
+					: [],
+			);
 			await service.onParentTurnFinished('thread-1');
 			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+			expect(jobRepository.findUnconsumedSettledApprovals).toHaveBeenCalledWith(
+				{ threadId: 'thread-1' },
+				{},
+			);
 			expect(backgroundJobService.reconcileSettledApprovals).toHaveBeenCalledWith({
 				threadId: 'thread-1',
 				signal: expect.any(AbortSignal),
@@ -768,7 +897,7 @@ describe('AgentWakeService', () => {
 		await service.attemptWake('thread-1');
 
 		expect(orchestrator.executeForWake).toHaveBeenCalledOnce();
-		expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+		expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 	});
 
 	it.each(['running', 'suspended'])(
@@ -789,9 +918,9 @@ describe('AgentWakeService', () => {
 				parentStatus === 'suspended' ? mock() : null,
 			);
 			const approval = mock<
-				NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>
-			>({ runId: 'child-run', serializedState: 'checkpoint' });
-			backgroundJobService.getApproval.mockResolvedValue(approval);
+				NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>
+			>({ kind: 'approval', runId: 'child-run', serializedState: 'checkpoint' });
+			backgroundJobService.getOpenSuspension.mockResolvedValue(approval);
 			await service.attemptWake('thread-1');
 			expect(orchestrator.deliverBackgroundApproval).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -805,6 +934,7 @@ describe('AgentWakeService', () => {
 				job.id,
 				'child-run',
 				'checkpoint',
+				{},
 			);
 			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
 		},
@@ -817,8 +947,9 @@ describe('AgentWakeService', () => {
 		const completed = makeJob({ id: 'completed' });
 		jobRepository.findWakeableUnconsumed.mockResolvedValue([failed, waiting, completed]);
 		jobRepository.findByParentThread.mockResolvedValue([failed, waiting, completed]);
-		backgroundJobService.getApproval.mockResolvedValue(
-			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>({
+		backgroundJobService.getOpenSuspension.mockResolvedValue(
+			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
+				kind: 'approval',
 				runId: 'child-run',
 				serializedState: 'checkpoint',
 			}),
@@ -829,6 +960,7 @@ describe('AgentWakeService', () => {
 			waiting.id,
 			'child-run',
 			'checkpoint',
+			{},
 		);
 		expect(orchestrator.executeForWake).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
@@ -843,6 +975,7 @@ describe('AgentWakeService', () => {
 			'thread-1',
 			[completed.id],
 			false,
+			{},
 		);
 	});
 
@@ -1119,8 +1252,9 @@ describe('AgentWakeService', () => {
 				'thread-1',
 				['job-1'],
 				expect.any(String),
+				{},
 			);
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 		});
 
 		it('consumes the results when recording fails after the agent started', async () => {
@@ -1130,7 +1264,7 @@ describe('AgentWakeService', () => {
 			await service.attemptWake('thread-1');
 
 			expect(jobRepository.releaseWakeClaim).not.toHaveBeenCalled();
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], true);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], true, {});
 		});
 
 		it('does not run the agent again when the consumption update fails', async () => {
@@ -1144,7 +1278,12 @@ describe('AgentWakeService', () => {
 			await service.attemptWake('thread-1');
 
 			expect(orchestrator.executeForWake).toHaveBeenCalledTimes(1);
-			expect(jobRepository.markMailConsumed).toHaveBeenLastCalledWith('thread-1', ['job-1'], true);
+			expect(jobRepository.markMailConsumed).toHaveBeenLastCalledWith(
+				'thread-1',
+				['job-1'],
+				true,
+				{},
+			);
 		});
 
 		it('wakes for a newly settled result while consuming a received one', async () => {
@@ -1156,9 +1295,14 @@ describe('AgentWakeService', () => {
 
 			await service.attemptWake('thread-1');
 
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], true);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], true, {});
 			expect(orchestrator.executeForWake).toHaveBeenCalledTimes(1);
-			expect(jobRepository.markMailConsumed).toHaveBeenLastCalledWith('thread-1', ['job-2'], false);
+			expect(jobRepository.markMailConsumed).toHaveBeenLastCalledWith(
+				'thread-1',
+				['job-2'],
+				false,
+				{},
+			);
 		});
 
 		it.each([
@@ -1173,6 +1317,7 @@ describe('AgentWakeService', () => {
 			expect(jobRepository.releaseWakeClaim).toHaveBeenCalledWith(
 				'thread-1',
 				jobRepository.claimForWake.mock.calls[0][2],
+				{},
 			);
 			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
 		});
@@ -1211,6 +1356,7 @@ describe('AgentWakeService', () => {
 				expect(jobRepository.releaseWakeClaim).toHaveBeenCalledWith(
 					'thread-1',
 					jobRepository.claimForWake.mock.calls[0][2],
+					{},
 				);
 			expect(jobRepository.markMailConsumed).not.toHaveBeenCalled();
 		});
@@ -1228,6 +1374,7 @@ describe('AgentWakeService', () => {
 			context.systemAgents.register({
 				agentId: 'system-agent-1',
 				name: 'System Agent',
+				visibility: 'user',
 				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),
@@ -1259,41 +1406,49 @@ describe('AgentWakeService', () => {
 					tasks: [{ id: 'job-1', title: 'Research', kind: 'subagent', status: 'completed' }],
 				},
 			});
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 			expect(orchestrator.executeForWake).not.toHaveBeenCalled();
 		});
 
-		/** A job that waits for the user to answer an approval. */
-		function suspendWithApproval(context: ReturnType<typeof setupSystemAgent>) {
+		/** A job that waits for the user to answer an approval, or to do a user action. */
+		function suspendWithApproval(
+			context: ReturnType<typeof setupSystemAgent>,
+			kind: 'approval' | 'userAction' = 'approval',
+		) {
 			const suspended = makeJob({ ...job, status: 'suspended', settledAt: null });
 			context.jobRepository.findWakeableUnconsumed.mockResolvedValue([suspended]);
-			context.backgroundJobService.getApproval.mockResolvedValue(
-				mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>({
+			context.backgroundJobService.getOpenSuspension.mockResolvedValue(
+				mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
+					kind,
 					runId: 'child-run',
 					serializedState: 'checkpoint',
 				}),
 			);
 		}
 
-		it('marks the approval of a job as delivered when the user can still use the chat', async () => {
-			const context = setupSystemAgent();
-			suspendWithApproval(context);
+		it.each(['approval', 'userAction'] as const)(
+			'marks the %s of a job as delivered when the user can still use the chat',
+			async (kind) => {
+				const context = setupSystemAgent();
+				suspendWithApproval(context, kind);
 
-			await context.service.attemptWake('thread-1');
+				await context.service.attemptWake('thread-1');
 
-			expect(context.cancellations.findOwnedById).toHaveBeenCalledWith(
-				'system-agent-1',
-				user.id,
-				'thread-1',
-			);
-			expect(context.jobRepository.markApprovalDelivered).toHaveBeenCalledWith(
-				'job-1',
-				'child-run',
-				'checkpoint',
-			);
-			expect(context.orchestrator.deliverBackgroundApproval).not.toHaveBeenCalled();
-			expect(context.logger.warn).not.toHaveBeenCalled();
-		});
+				expect(context.cancellations.findOwnedById).toHaveBeenCalledWith(
+					'system-agent-1',
+					user.id,
+					'thread-1',
+				);
+				expect(context.jobRepository.markApprovalDelivered).toHaveBeenCalledWith(
+					'job-1',
+					'child-run',
+					'checkpoint',
+					{},
+				);
+				expect(context.orchestrator.deliverBackgroundApproval).not.toHaveBeenCalled();
+				expect(context.logger.warn).not.toHaveBeenCalled();
+			},
+		);
 
 		it('leaves the approval of a job pending when the user can no longer use the chat', async () => {
 			const context = setupSystemAgent();
@@ -1326,7 +1481,7 @@ describe('AgentWakeService', () => {
 			await service.attemptWake('thread-1');
 
 			expect(systemAgentExecution.sendMessage).not.toHaveBeenCalled();
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 		});
 
 		it('leaves the results pending when the provider fails', async () => {
@@ -1358,7 +1513,59 @@ describe('AgentWakeService', () => {
 			await service.attemptWake('thread-1');
 
 			expect(systemAgentExecution.sendMessage).not.toHaveBeenCalled();
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
+		});
+
+		it('tells the provider which results are consumed after it queues the message', async () => {
+			const onBackgroundJobsConsumed = vi.fn();
+			const { service, systemAgentExecution, jobRepository } = setupSystemAgent({
+				onBackgroundJobsConsumed,
+			});
+
+			await service.attemptWake('thread-1');
+
+			expect(onBackgroundJobsConsumed).toHaveBeenCalledWith({ jobs: [job] });
+			expect(systemAgentExecution.sendMessage.mock.invocationCallOrder[0]).toBeLessThan(
+				onBackgroundJobsConsumed.mock.invocationCallOrder[0],
+			);
+			expect(jobRepository.markMailConsumed.mock.invocationCallOrder[0]).toBeLessThan(
+				onBackgroundJobsConsumed.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('tells the provider which results are consumed when it drops them', async () => {
+			const onBackgroundJobsConsumed = vi.fn();
+			const { service } = setupSystemAgent({ onBackgroundJobsConsumed });
+			vi.mocked(userHasScopes).mockResolvedValue(false);
+
+			await service.attemptWake('thread-1');
+
+			expect(onBackgroundJobsConsumed).toHaveBeenCalledWith({ jobs: [job] });
+		});
+
+		it('does not tell the provider about results that stay pending', async () => {
+			const onBackgroundJobsConsumed = vi.fn();
+			const { service, systemAgentExecution } = setupSystemAgent({ onBackgroundJobsConsumed });
+			systemAgentExecution.sendMessage.mockRejectedValue(new Error('failed'));
+
+			await service.attemptWake('thread-1');
+
+			expect(onBackgroundJobsConsumed).not.toHaveBeenCalled();
+		});
+
+		it('does not count a delivery as failed when the consumed hook fails', async () => {
+			const onBackgroundJobsConsumed = vi.fn(() => {
+				throw new Error('failed');
+			});
+			const { service, jobRepository, logger } = setupSystemAgent({ onBackgroundJobsConsumed });
+
+			await service.attemptWake('thread-1');
+
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledTimes(1);
+			expect(logger.warn).not.toHaveBeenCalledWith(
+				'Failed to deliver background job results to the parent agent',
+				expect.anything(),
+			);
 		});
 
 		it('drops the results when the thread no longer exists', async () => {
@@ -1368,7 +1575,7 @@ describe('AgentWakeService', () => {
 			await service.attemptWake('thread-1');
 
 			expect(systemAgentExecution.sendMessage).not.toHaveBeenCalled();
-			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
 		});
 	});
 
@@ -1391,6 +1598,7 @@ describe('AgentWakeService', () => {
 			'thread-1',
 			['job-1'],
 			false,
+			{},
 		);
 	});
 
@@ -1423,6 +1631,11 @@ describe('AgentWakeService', () => {
 		try {
 			const { service, jobRepository, lockService, publisher } = setup({ worker: true });
 			jobRepository.findWakeableUnconsumed.mockResolvedValue([]);
+			jobRepository.findUnconsumedSettledApprovals.mockImplementation(async (parent) =>
+				parent && 'threadId' in parent && parent.threadId === 'thread-1'
+					? []
+					: [makeJob({ kind: 'approval', parentThreadId: 'other-thread' })],
+			);
 
 			await service.onParentTurnFinished('thread-1');
 			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
@@ -1466,8 +1679,9 @@ describe('AgentWakeService', () => {
 			completed,
 			makeJob({ id: 'waiting', status: 'suspended', settledAt: null }),
 		]);
-		backgroundJobService.getApproval.mockResolvedValue(
-			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>({
+		backgroundJobService.getOpenSuspension.mockResolvedValue(
+			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
+				kind: 'approval',
 				runId: 'child-run',
 				serializedState: 'checkpoint',
 			}),
@@ -1483,6 +1697,7 @@ describe('AgentWakeService', () => {
 			'thread-1',
 			[completed.id],
 			false,
+			{},
 		);
 	});
 });

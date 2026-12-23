@@ -1,11 +1,9 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { promotionDisplayNameSchema } from './promotion-common.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 
 export const promotionProviderTypeSchema = z.enum(['git', 'gitlab']);
@@ -156,7 +154,7 @@ export const promotionGitSshKeyAuthUpdateSchema = z
 export const promotionGitTokenAuthInputSchema = z
 	.object({
 		authType: z.literal('token'),
-		username: promotionUsernameSchema.optional().openapi({
+		username: promotionUsernameSchema.optional().meta({
 			description:
 				'Required for plain Git token authentication. For GitLab, the service ignores this field and uses n8n for Git transport.',
 		}),
@@ -164,17 +162,18 @@ export const promotionGitTokenAuthInputSchema = z
 	})
 	.strict();
 
-const promotionGitTokenAuthVariant =
-	promotionGitTokenAuthInputSchema.openapi('PromotionGitTokenAuth');
+const promotionGitTokenAuthVariant = promotionGitTokenAuthInputSchema.meta({
+	id: 'PromotionGitTokenAuth',
+});
 
 export const promotionProviderAuthInputSchema = z.discriminatedUnion('authType', [
-	promotionGitSshKeyAuthInputSchema.openapi('PromotionGitSshKeyAuth'),
+	promotionGitSshKeyAuthInputSchema.meta({ id: 'PromotionGitSshKeyAuth' }),
 	promotionGitTokenAuthVariant,
 ]);
 export type PromotionProviderAuthInput = z.infer<typeof promotionProviderAuthInputSchema>;
 
 export const promotionProviderAuthUpdateSchema = z.discriminatedUnion('authType', [
-	promotionGitSshKeyAuthUpdateSchema.openapi('PromotionGitSshKeyAuthUpdate'),
+	promotionGitSshKeyAuthUpdateSchema.meta({ id: 'PromotionGitSshKeyAuthUpdate' }),
 	promotionGitTokenAuthVariant,
 ]);
 export type PromotionProviderAuthUpdate = z.infer<typeof promotionProviderAuthUpdateSchema>;
@@ -218,7 +217,7 @@ const updatePromotionProviderSchema = z
 			message: 'At least one field is required',
 		},
 	)
-	.openapi({ minProperties: 1 });
+	.meta({ minProperties: 1 });
 
 type UpdatePromotionProvider = z.infer<typeof updatePromotionProviderSchema>;
 
@@ -235,8 +234,8 @@ export class UpdatePromotionProviderDto implements UpdatePromotionProvider {
 		Object.assign(this, updatePromotionProviderSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updatePromotionProviderSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updatePromotionProviderSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {

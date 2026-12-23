@@ -1,5 +1,5 @@
 import type { McpServerSkillContent, McpServerSkillScope } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 
 /**
  * Whether a server of the project can serve a skill. `moved`: another project owns the skill
@@ -46,6 +46,12 @@ export abstract class SkillPort {
 		skillIds: string[],
 		reader?: User,
 	): Promise<Map<string, SkillCheck>>;
+
+	/**
+	 * The id of the latest version of each skill, keyed by skill id. A server serves that version,
+	 * so the publish event records it. A deleted skill has no entry.
+	 */
+	abstract liveVersionIds(skillIds: string[], ctx: OperationContext): Promise<Map<string, string>>;
 
 	/**
 	 * The skills of the project and the instance skills in name order, at most `limit`. Only the

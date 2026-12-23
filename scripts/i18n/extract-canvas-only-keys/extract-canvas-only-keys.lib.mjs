@@ -15,6 +15,7 @@ import { readSourceFile } from './read-source.mjs';
 
 /**
  * Finds the keys of `en.json` that a user of the canvas-only editor can see.
+ * `catalog` must be flat. See `flattenCatalog` in `../shared/flatten-catalog.mjs`.
  *
  * 1. Start with the files in `config.entries`, such as the canvas, the tabs and the error pages.
  * 2. Read each file. Then read the files that it imports, and so on.

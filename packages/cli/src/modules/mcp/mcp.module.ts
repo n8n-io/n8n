@@ -12,6 +12,8 @@ import { Container } from '@n8n/di';
  */
 @BackendModule({ name: 'mcp', instanceTypes: ['main'] })
 export class McpModule implements ModuleInterface {
+	private unsubscribe?: () => void;
+
 	async init() {
 		await import('./mcp.controller.js');
 		const { McpSettingsController } = await import('./mcp.settings.controller.js');
@@ -26,23 +28,23 @@ export class McpModule implements ModuleInterface {
 		const { ProtectedResourceRegistry } = await import('@n8n/backend-services/auth');
 		const { McpProtectedResource } = await import('./mcp-protected-resource.js');
 		Container.get(ProtectedResourceRegistry).register(Container.get(McpProtectedResource));
+
+		const { McpConnectionTelemetry } = await import('./mcp-connection-telemetry.service.js');
+		this.unsubscribe ??= Container.get(McpConnectionTelemetry).subscribe();
 	}
 
-	/**
-	 * Settings exposed to the frontend under `/rest/module-settings`.
-	 *
-	 * The response shape will be
-	 * `{ mcp: { mcpAccessEnabled: boolean, mcpManagedByEnv: boolean, serverUrl: string, autoExposeNewWorkflows: boolean, preferencesEnabled: boolean } }`.
-	 */
+	/** Settings exposed to the frontend under `/rest/module-settings`. */
 	async settings() {
 		const { McpSettingsService } = await import('./mcp.settings.service.js');
 		const { McpProtectedResource } = await import('./mcp-protected-resource.js');
 		const mcpSettingsService = Container.get(McpSettingsService);
-		const [mcpAccessEnabled, autoExposeNewWorkflows, preferencesEnabled] = await Promise.all([
-			mcpSettingsService.getEnabled(),
-			mcpSettingsService.getAutoExposeNewWorkflows(),
-			mcpSettingsService.getPreferencesEnabled(),
-		]);
+		const [mcpAccessEnabled, autoExposeNewWorkflows, preferencesEnabled, skillsEnabled] =
+			await Promise.all([
+				mcpSettingsService.getEnabled(),
+				mcpSettingsService.getAutoExposeNewWorkflows(),
+				mcpSettingsService.getPreferencesEnabled(),
+				mcpSettingsService.getSkillsEnabled(),
+			]);
 		const { mcpManagedByEnv } = Container.get(InstanceSettingsLoaderConfig);
 		// Canonical resource URL, so the UI shows the URL clients must actually
 		// use when a dedicated MCP base URL is configured.
@@ -53,9 +55,13 @@ export class McpModule implements ModuleInterface {
 			serverUrl,
 			autoExposeNewWorkflows,
 			preferencesEnabled,
+			skillsEnabled,
 		};
 	}
 
 	@OnShutdown()
-	async shutdown() {}
+	async shutdown() {
+		this.unsubscribe?.();
+		this.unsubscribe = undefined;
+	}
 }

@@ -222,6 +222,8 @@ describe('OutboundHttp.requests requestLegacy', () => {
 			['http://example.test', 'https://example.test:8443', undefined],
 			['https://example.test', 'https://sub.example.test', undefined],
 			['https://example.test', 'https://sub.example.test', false],
+			['http://example.test', 'https://example.test', undefined],
+			['http://example.test', 'https://example.test', false],
 		])(
 			'does not forward credential headers on a redirect from %s to %s when sendCredentialsOnCrossOriginRedirect is %s',
 			async (fromOrigin, toOrigin, sendCredentialsOnCrossOriginRedirect) => {
@@ -247,32 +249,6 @@ describe('OutboundHttp.requests requestLegacy', () => {
 				expect(forwardedHeaders.authorization).toBeUndefined();
 				expect(forwardedHeaders.cookie).toBeUndefined();
 				expect(forwardedHeaders['x-other-header']).toBe('otherHeaderContent');
-			},
-		);
-
-		it.each([[undefined], [false]])(
-			'forwards credential headers on a redirect from http to https on the same host when sendCredentialsOnCrossOriginRedirect is %s',
-			async (sendCredentialsOnCrossOriginRedirect) => {
-				nock('http://example.test')
-					.get('/redirect')
-					.reply(301, '', { Location: 'https://example.test/test' });
-				nock('https://example.test').get('/test').reply(200, reflectHeaders);
-				const client = makeFacade().requests({ useDefaultSsrfPolicy: 'unsafe' });
-
-				const response = (await client.requestLegacy({
-					url: 'http://example.test/redirect',
-					headers: {
-						authorization: 'Bearer secret',
-						Cookie: 'session=secret',
-					},
-					resolveWithFullResponse: true,
-					sendCredentialsOnCrossOriginRedirect,
-				})) as { statusCode: number; body: string };
-
-				expect(response.statusCode).toBe(200);
-				const forwardedHeaders = jsonParse<Record<string, string>>(response.body);
-				expect(forwardedHeaders.authorization).toBe('Bearer secret');
-				expect(forwardedHeaders.cookie).toBe('session=secret');
 			},
 		);
 

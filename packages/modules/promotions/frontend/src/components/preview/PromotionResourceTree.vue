@@ -251,15 +251,24 @@ function onToggle(resource: PromotionResource) {
 					data-test-id="promotion-preview-tree-row"
 					:data-resource-key="item.id"
 				>
-					<N8nCheckbox
+					<N8nTooltip
 						v-if="selectable"
-						:model-value="check.checked"
-						:indeterminate="check.indeterminate"
-						:disabled="check.disabled || !!item.locked"
-						:aria-label="selectLabel(resource)"
-						data-test-id="promotion-preview-tree-checkbox"
-						@update:model-value="onToggle(resource)"
-					/>
+						:disabled="!check.disabled || !marker.blocked"
+						placement="top"
+						as-child
+					>
+						<template #content>{{ marker.blocked }}</template>
+						<span :class="$style.checkboxHint" data-test-id="promotion-preview-tree-checkbox-hint">
+							<N8nCheckbox
+								:model-value="check.checked"
+								:indeterminate="check.indeterminate"
+								:disabled="check.disabled || !!item.locked"
+								:aria-label="selectLabel(resource)"
+								data-test-id="promotion-preview-tree-checkbox"
+								@update:model-value="onToggle(resource)"
+							/>
+						</span>
+					</N8nTooltip>
 					<button
 						type="button"
 						:class="[$style.name, { [$style.muted]: selectable && check.disabled }]"
@@ -386,6 +395,21 @@ function onToggle(resource: PromotionResource) {
 .inspected,
 .inspected:hover {
 	background-color: var(--background--active);
+}
+
+/* The wrapper is the tooltip trigger, because a disabled checkbox does not get pointer events in
+   all browsers. */
+.checkboxHint {
+	display: flex;
+	align-items: center;
+
+	[data-disabled] {
+		pointer-events: none;
+	}
+
+	&:has([data-disabled]) {
+		cursor: not-allowed;
+	}
 }
 
 .heading {

@@ -43,6 +43,7 @@ import {
 	instanceAiEvalSeedAgentSchema,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
 	findSeedKnowledgeFileIssues,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES,
 	instanceAiAttachmentSchema,
 	instanceAiHandoffContextSchema,
@@ -122,8 +123,8 @@ describe('Instance AI prompt version requests', () => {
 		const base = { message: 'Build a workflow', timeZone: 'UTC' };
 		expect(InstanceAiSendMessageRequest.safeParse(base).success).toBe(true);
 		expect(
-			InstanceAiSendMessageRequest.parse({ ...base, promptVersion: ' concise@1 ' }).promptVersion,
-		).toBe('concise@1');
+			InstanceAiSendMessageRequest.parse({ ...base, promptVersion: ' default@1 ' }).promptVersion,
+		).toBe('default@1');
 		for (const promptVersion of ['', '   ', 'x'.repeat(129)]) {
 			expect(InstanceAiSendMessageRequest.safeParse({ ...base, promptVersion }).success).toBe(
 				false,
@@ -1363,6 +1364,28 @@ describe('findSeedKnowledgeFileIssues', () => {
 	});
 });
 
+describe('InstanceAiEvalRestoreThreadRequest knowledge collections', () => {
+	const rooms = {
+		name: 'Rooms',
+		description: 'Room types and prices',
+		files: [{ name: 'rooms.md', content: 'Double room: 120 EUR.' }],
+		agentIds: ['agentOne0001'],
+	};
+	it('limits the number of collections in the restore request', () => {
+		const tooMany = Array.from(
+			{ length: INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT + 1 },
+			(_, index) => ({ ...rooms, name: `Collection ${index}` }),
+		);
+		const result = InstanceAiEvalRestoreThreadRequest.safeParse({
+			threadId: '6f1f2f8e-3a0b-4c8e-9f0a-1b2c3d4e5f60',
+			messages: [],
+			knowledgeCollections: tooMany,
+		});
+
+		expect(result.success).toBe(false);
+	});
+});
+
 describe('instanceAiFileAttachmentSchema size bound', () => {
 	function attachmentWithEncodedSize(bytes: number) {
 		return {
@@ -1632,6 +1655,25 @@ describe('instanceAiAttachmentSchema — nodes attachment', () => {
 	it('is also accepted by instanceAiResourceAttachmentSchema', () => {
 		const result = instanceAiResourceAttachmentSchema.safeParse(nodesAttachment());
 		expect(result.success).toBe(true);
+	});
+});
+
+describe('instanceAiAttachmentSchema — Gateway credits action attachment', () => {
+	const action = {
+		type: 'gateway-action',
+		slug: 'n8n-connect-search-the-web',
+		nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb',
+		title: 'Search the web',
+	};
+
+	it('accepts an action the user chose from the offer', () => {
+		expect(instanceAiResourceAttachmentSchema.safeParse(action).success).toBe(true);
+		expect(instanceAiAttachmentSchema.safeParse(action).success).toBe(true);
+	});
+
+	it.each(['slug', 'nodeTypeName', 'title'])('rejects an action without %s', (field) => {
+		const { [field as keyof typeof action]: _omitted, ...rest } = action;
+		expect(instanceAiResourceAttachmentSchema.safeParse(rest).success).toBe(false);
 	});
 });
 
@@ -1930,5 +1972,59 @@ describe('instanceAiEvalAgentRunOptionsSchema pinned clock', () => {
 		{ now: '2027-09-13T09:00:00Z', timezone: '+05:00' },
 	])('rejects %o', (options) => {
 		expect(instanceAiEvalAgentRunOptionsSchema.safeParse(options).success).toBe(false);
+	});
+});
+
+describe('model connection target', () => {
+	const connection = { type: 'openAiApi', data: { apiKey: 'k' } };
+
+	it.each([
+		// Older clients send no target
+		{},
+		{ id: null },
+		{ id: 'credential-id' },
+		{ id: null, name: 'EU production', use: false },
+		{ id: 'credential-id', use: true },
+	])('accepts the target %o on a save and on a check', (target) => {
+		const modelConnection = { ...connection, ...target };
+
+		expect(
+			InstanceAiAdminSettingsUpdateRequest.safeParse({ modelConnection }).data?.modelConnection,
+		).toEqual(modelConnection);
+		expect(
+			InstanceAiVerifyModelRequest.safeParse({ connection: modelConnection }).data?.connection,
+		).toEqual(modelConnection);
+	});
+
+	it('trims the name of a connection', () => {
+		const modelConnection = { ...connection, name: '  EU production  ' };
+
+		expect(
+			InstanceAiAdminSettingsUpdateRequest.safeParse({ modelConnection }).data?.modelConnection
+				?.name,
+		).toBe('EU production');
+	});
+
+	it.each([
+		['a name of two characters after the trim', { name: ' EU ' }],
+		['a name of 129 characters', { name: 'a'.repeat(129) }],
+		['an empty target', { id: '' }],
+	])('rejects %s', (_case, target) => {
+		expect(
+			InstanceAiAdminSettingsUpdateRequest.safeParse({
+				modelConnection: { ...connection, ...target },
+			}).success,
+		).toBe(false);
+	});
+
+	it('keeps the target fields off the sandbox and search connections', () => {
+		const result = InstanceAiAdminSettingsUpdateRequest.safeParse({
+			searchConnection: { type: 'braveSearchApi', data: { apiKey: 'k' }, id: 'credential-id' },
+		});
+
+		expect(result.data?.searchConnection).toEqual({
+			type: 'braveSearchApi',
+			data: { apiKey: 'k' },
+		});
 	});
 });

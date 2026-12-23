@@ -6,7 +6,7 @@ import { CanvasConnectionMode } from '@/features/workflows/canvas/canvas.types';
 import type { MaybeRef } from 'vue';
 import { computed, unref } from 'vue';
 import { NodeConnectionTypes } from 'n8n-workflow';
-import type { Connection } from '@vue-flow/core';
+import type { IsValidConnection } from '@xyflow/vue';
 import { parseCanvasConnectionHandleString } from '@/features/workflows/canvas/canvas.utils';
 
 export function useNodeConnections({
@@ -58,7 +58,8 @@ export function useNodeConnections({
 	 * Connection validation
 	 */
 
-	function isValidConnection(connection: Connection) {
+	// Vue Flow 2 also gives an edge, which has optional handles
+	function isValidConnection(connection: Parameters<IsValidConnection>[0]) {
 		const { type: sourceType, mode: sourceMode } = parseCanvasConnectionHandleString(
 			connection.sourceHandle,
 		);
