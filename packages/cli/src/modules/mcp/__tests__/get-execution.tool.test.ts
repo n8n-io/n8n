@@ -1610,6 +1610,30 @@ describe('get-execution MCP tool', () => {
 				expect(response.failedNode?.name).toBe('HTTP Request');
 			});
 
+			test('reports the failed node when its run data has an empty slot before the failed run', async () => {
+				// A sub-node can start at a later run index. The earlier slot is stored as `null`.
+				const data = createRunExecutionData({
+					resultData: {
+						runData: {
+							'HTTP Request': [null as unknown as ITaskData, failedRun(authError)],
+						},
+						lastNodeExecuted: 'HTTP Request',
+					},
+				});
+				storeExecution('error', data);
+
+				const { response } = await getExecution();
+
+				expect(response).toEqual({
+					execution: reportedMeta('error'),
+					failedNode: {
+						name: 'HTTP Request',
+						type: 'n8n-nodes-base.httpRequest',
+						error: 'Authorization failed - please check your credentials — Invalid API key',
+					},
+				});
+			});
+
 			test.each(['continueRegularOutput', 'continueErrorOutput'] as const)(
 				'does not report a node that has onError set to %s',
 				async (onError) => {

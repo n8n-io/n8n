@@ -36,8 +36,10 @@ export function findFailedNode(
 		const node = nodesByName.get(name);
 		if (!Object.hasOwn(runData, name)) continue;
 
+		// A sub-node can have empty slots before its first run.
 		const failedRun = runData[name].find(
-			(run) => hasError(run) && (!continuesOnError(node) || isCrashError(run)),
+			(run: ITaskData | null | undefined) =>
+				run && hasError(run) && (!continuesOnError(node) || isCrashError(run)),
 		);
 		if (failedRun) return toFailedNode(failedRun, name, node);
 	}

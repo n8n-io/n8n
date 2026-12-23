@@ -152,8 +152,10 @@ export const createGetExecutionTool = (
 			// The status is known only after the first read. `failedNode` needs the
 			// data, so only a failed execution gets a second read.
 			const hasFailed = execution.status === 'error' || execution.status === 'crashed';
-			let executionWithData = withData ? execution : undefined;
-			if (hasFailed && !withData) {
+			let executionWithData: Awaited<ReturnType<typeof findExecution>>;
+			if (withData) {
+				executionWithData = execution;
+			} else if (hasFailed) {
 				try {
 					executionWithData = await findExecution(true);
 				} catch {
