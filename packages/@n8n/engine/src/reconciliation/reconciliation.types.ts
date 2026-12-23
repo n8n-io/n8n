@@ -9,6 +9,7 @@ export type Finding =
 	| { kind: 'step-queued-no-message'; stepId: string; executionId: string; staleAfter: Date }
 	| { kind: 'step-running-no-worker'; stepId: string; staleAfter: Date }
 	| { kind: 'step-settled-no-message'; stepId: string; executionId: string; staleAfter: Date }
+	| { kind: 'round-not-started'; stepId: string; executionId: string; staleAfter: Date }
 	| { kind: 'execution-error-workflow-pending'; executionId: string; dueAt: Date };
 
 /** Finds rows in one stuck state. Writes nothing. */

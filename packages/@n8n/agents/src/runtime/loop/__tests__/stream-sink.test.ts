@@ -1,4 +1,5 @@
-import { convertArrayToReadableStream, MockLanguageModelV3 } from 'ai/test';
+import { convertArrayToReadableStream, MockLanguageModelV3, MockLanguageModelV4 } from 'ai/test';
+import { mock } from 'vitest-mock-extended';
 
 import type { StreamWriterGuard } from '../../streaming/stream-writer-guard';
 import type { RunServices } from '../run-output-sink';
@@ -30,6 +31,64 @@ function makeTextTurn(text: string): MockStreamResult {
 }
 
 describe('StreamSink', () => {
+	it.each([true, false])('keeps native URL citations only when requested (%s)', async (enabled) => {
+		const source = {
+			type: 'source',
+			sourceType: 'url',
+			id: 'provider-id',
+			url: 'https://example.org/docs',
+			title: 'Docs',
+			providerMetadata: { example: { index: 'private' } },
+		} as const;
+		const text = 'See [Docs](https://example.org/docs).';
+		const model = new MockLanguageModelV4({
+			doStream: {
+				stream: convertArrayToReadableStream([
+					{ type: 'stream-start', warnings: [] },
+					{ ...source, url: 'https://unused.example.org' },
+					{ type: 'text-start', id: 'txt' },
+					{ type: 'text-delta', id: 'txt', delta: text },
+					{
+						type: 'text-end',
+						id: 'txt',
+						citations: [
+							{ source, citedText: 'private' },
+							{ source: { ...source, url: 'https://example.net/a(b)', title: 'Other' } },
+							{ source: { ...source, url: 'file:///other' } },
+						],
+					},
+					{ type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage: USAGE },
+				]),
+			},
+		});
+		const reported: Array<{ url: string; title?: string }> = [];
+		const guard = mock<StreamWriterGuard>();
+		const sink = new StreamSink(guard, { modelId: 'mock/scripted' } as RunServices, {
+			onWebSources: enabled ? (links) => reported.push(...links) : undefined,
+		});
+		await sink.callModel({
+			model,
+			system: [],
+			messages: [{ role: 'user', content: 'hello' }],
+			abortSignal: new AbortController().signal,
+			hasTools: false,
+			aiTools: {},
+			aiSdkOptions: {},
+		});
+		const output = guard.write.mock.calls
+			.map(([c]) => (c.type === 'text-delta' ? c.delta : ''))
+			.join('');
+		expect(output).toBe(enabled ? `${text} [example.net](<https://example.net/a(b)>)` : text);
+		expect(reported).toEqual(
+			enabled
+				? [
+						{ url: 'https://example.org/docs', title: 'Docs' },
+						{ url: 'https://example.net/a(b)', title: 'Other' },
+					]
+				: [],
+		);
+	});
+
 	it('emits model input and output check lifecycle chunks', async () => {
 		const write = vi.fn<StreamWriterGuard['write']>().mockResolvedValue(undefined);
 		const sink = new StreamSink(

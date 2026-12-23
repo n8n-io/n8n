@@ -121,6 +121,24 @@ describe('EngineDataPlaneProxyService', () => {
 		expect(provider.getExecution).toHaveBeenCalledWith(executionId, { includeSteps: true });
 	});
 
+	it('reads no journal entries when no provider is registered', async () => {
+		await expect(proxy.getStepJournal(executionId, 'step-a', { attempt: 1 })).resolves.toEqual([]);
+	});
+
+	it('forwards a journal read to the provider', async () => {
+		const provider = mock<EngineDataPlaneProvider>();
+		provider.getStepJournal.mockResolvedValue([]);
+		proxy.registerProvider(provider);
+
+		await expect(
+			proxy.getStepJournal(executionId, 'step-a', { attempt: 2, round: 1 }),
+		).resolves.toEqual([]);
+		expect(provider.getStepJournal).toHaveBeenCalledWith(executionId, 'step-a', {
+			attempt: 2,
+			round: 1,
+		});
+	});
+
 	it('reports no execution to cancel without a provider', async () => {
 		await expect(proxy.cancelExecution(executionId)).resolves.toBeUndefined();
 	});

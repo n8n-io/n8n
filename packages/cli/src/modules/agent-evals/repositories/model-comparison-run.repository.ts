@@ -34,9 +34,14 @@ export const FINISHED_RUN_STATUSES: ReadonlyArray<ModelComparisonRunStatus> = [
 	'cancelled',
 ];
 
+/** A run in one of these states has numbers: a row of the model shows them. */
+const RUN_STATUSES_WITH_NUMBERS: ReadonlyArray<ModelComparisonRunStatus> = ['completed', 'failed'];
+
 export interface RunCounts {
 	total: number;
 	finished: number;
+	/** The models with at least one completed or failed run. */
+	modelKeysWithRuns: string[];
 }
 
 /** Keeps one INSERT below the bound-parameter limit of SQLite (each row has about 30 columns). */
@@ -76,6 +81,20 @@ export class ModelComparisonRunRepository {
 		});
 	}
 
+	/** Deletes the runs of the tried models on these cases. The runs of the baseline stay. */
+	async deleteCandidateRuns(
+		comparisonId: string,
+		goldCaseIds: string[],
+		ctx: OperationContext = {},
+	): Promise<void> {
+		if (goldCaseIds.length === 0) return;
+		await this.table.managerFor(ctx).delete(AgentModelComparisonRun, {
+			comparisonId,
+			isBaseline: false,
+			goldCaseId: In(goldCaseIds),
+		});
+	}
+
 	async update(id: string, patch: RunPatch, ctx: OperationContext = {}): Promise<void> {
 		await this.table.managerFor(ctx).update(AgentModelComparisonRun, { id }, patch);
 	}
@@ -90,19 +109,36 @@ export class ModelComparisonRunRepository {
 			.managerFor(ctx)
 			.createQueryBuilder(AgentModelComparisonRun, 'run')
 			.select('run.comparisonId', 'comparisonId')
+			.addSelect('run.modelKey', 'modelKey')
 			.addSelect('COUNT(*)', 'total')
 			.addSelect('SUM(CASE WHEN run.status IN (:...finished) THEN 1 ELSE 0 END)', 'finished')
+			.addSelect('SUM(CASE WHEN run.status IN (:...withNumbers) THEN 1 ELSE 0 END)', 'withNumbers')
 			.where('run.comparisonId IN (:...comparisonIds)', { comparisonIds })
 			.setParameter('finished', FINISHED_RUN_STATUSES)
+			.setParameter('withNumbers', RUN_STATUSES_WITH_NUMBERS)
 			.groupBy('run.comparisonId')
-			.getRawMany<{ comparisonId: string; total: number | string; finished: number | string }>();
-		// Postgres gives the counts as strings.
-		return new Map(
-			rows.map((row) => [
-				row.comparisonId,
-				{ total: Number(row.total), finished: Number(row.finished) },
-			]),
-		);
+			.addGroupBy('run.modelKey')
+			.getRawMany<{
+				comparisonId: string;
+				modelKey: string;
+				total: number | string;
+				finished: number | string;
+				withNumbers: number | string;
+			}>();
+		const counts = new Map<string, RunCounts>();
+		for (const row of rows) {
+			const entry = counts.get(row.comparisonId) ?? {
+				total: 0,
+				finished: 0,
+				modelKeysWithRuns: [],
+			};
+			// Postgres gives the counts as strings.
+			entry.total += Number(row.total);
+			entry.finished += Number(row.finished);
+			if (Number(row.withNumbers) > 0) entry.modelKeysWithRuns.push(row.modelKey);
+			counts.set(row.comparisonId, entry);
+		}
+		return counts;
 	}
 
 	async listByComparison(comparisonId: string, ctx: OperationContext = {}): Promise<RunRow[]> {

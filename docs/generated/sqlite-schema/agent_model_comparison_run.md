@@ -113,9 +113,12 @@ erDiagram
   varchar id PK
   TEXT models
   INTEGER repeats
+  datetime_3_ replayedAt
   TEXT skipped
+  REAL spendCapUsd
   datetime_3_ startedAt
   varchar_16_ status
+  varchar_16_ trigger
   datetime_3_ updatedAt
 }
 "agent_gold_case" {

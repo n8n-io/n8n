@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { Container } from '@n8n/di';
-import { Cipher, EncryptionKeyProxy, InstanceSettings } from 'n8n-core';
+import { EncryptionKeyProxy } from 'n8n-core/dist/encryption/encryption-key-proxy';
 
 // The cipher has no fallback path: every encrypt/decrypt needs a key provider.
 // Production wires one in `BaseCommand.init()`; the test harness has no equivalent,
@@ -12,6 +12,8 @@ import { Cipher, EncryptionKeyProxy, InstanceSettings } from 'n8n-core';
 // does nothing for suites that never encrypt. A suite that needs a different
 // provider (rotation, key-not-found) overwrites this by calling `setProvider`.
 const legacyDescriptor = async () => {
+	// Only load the core entry point when a test needs the key.
+	const { Cipher, InstanceSettings } = await vi.importActual<typeof import('n8n-core')>('n8n-core');
 	const cipher = Container.get(Cipher);
 	const { encryptionKey } = Container.get(InstanceSettings);
 	return {

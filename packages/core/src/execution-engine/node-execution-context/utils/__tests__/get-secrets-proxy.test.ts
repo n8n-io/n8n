@@ -76,6 +76,24 @@ describe('getSecretsProxy', () => {
 			expect((provider[keys[0]] as IDataObject).password).toBe('secret-value');
 			expect((provider[keys[1]] as IDataObject).production).toBe('nested-value');
 		});
+
+		it('should list only the providers that the credential can use', () => {
+			externalSecretsProxy.listProviders.mockReturnValue(['vault', 'aws', 'gcp']);
+			additionalData.externalSecretProviderKeysAccessibleByCredential = new Set(['aws']);
+
+			const proxy = getSecretsProxy(additionalData);
+
+			expect(Object.getOwnPropertyNames(proxy)).toEqual(['aws']);
+		});
+
+		it('should list all providers when the credential has no provider limit', () => {
+			externalSecretsProxy.listProviders.mockReturnValue(['vault', 'aws']);
+			additionalData.externalSecretProviderKeysAccessibleByCredential = undefined;
+
+			const proxy = getSecretsProxy(additionalData);
+
+			expect(Object.getOwnPropertyNames(proxy)).toEqual(['vault', 'aws']);
+		});
 	});
 
 	describe('get()', () => {

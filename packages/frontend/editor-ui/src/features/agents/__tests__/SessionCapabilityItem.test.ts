@@ -17,10 +17,14 @@ vi.mock('@/app/utils/formatters/dateFormatter', () => ({
 	convertToDisplayDate: () => ({ time: '00:00' }),
 }));
 
-vi.mock('../utils/toolDisplayName', () => ({
-	formatToolNameForDisplay: (name: string) => name,
-	resolveToolNameForDisplay: (name: string) => name,
-}));
+vi.mock('../utils/toolDisplayName', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../utils/toolDisplayName')>();
+	return {
+		...actual,
+		formatToolNameForDisplay: (name: string) => name,
+		resolveToolNameForDisplay: (name: string) => name,
+	};
+});
 
 // Reads useRootStore for download URLs; shows the file ids and thread instead.
 vi.mock('../components/AgentChatMessageAttachments.vue', () => ({
@@ -46,7 +50,12 @@ function item(overrides: Partial<TimelineItem> = {}): TimelineItem {
 
 function renderItem(
 	overrides: Partial<TimelineItem> = {},
-	scope: { projectId?: string; agentId?: string; threadId?: string } = {},
+	scope: {
+		projectId?: string;
+		agentId?: string;
+		threadId?: string;
+		pendingWakeupIds?: ReadonlySet<string>;
+	} = {},
 ) {
 	return mount(SessionCapabilityItem, {
 		props: { item: item(overrides), selected: false, ...scope },
@@ -142,5 +151,44 @@ describe('SessionCapabilityItem output files', () => {
 		const files = wrapper.get('[data-test-id="timeline-tool-output-files"]');
 		expect(files.text()).toBe('f-1');
 		expect(files.attributes('data-thread-id')).toBe('child');
+	});
+});
+
+describe('SessionCapabilityItem wakeup timer spinner', () => {
+	it('shows a grid spinner only while the scheduled wakeup timer is still pending', () => {
+		const futureWakeAt = new Date(Date.now() + 30 * 60_000).toISOString();
+		const wakeupItem: Partial<TimelineItem> = {
+			kind: 'tool',
+			toolName: 'wakeup_timers',
+			activityStatus: 'completed',
+			toolOutput: {
+				status: 'scheduled',
+				timerId: 'timer-1',
+				wakeAt: futureWakeAt,
+			},
+		};
+
+		const pendingWrapper = renderItem(wakeupItem, {
+			pendingWakeupIds: new Set(['timer-1']),
+		});
+		expect(pendingWrapper.getComponent(N8nSpinner).props('type')).toBe('grid');
+
+		const cancelledWrapper = renderItem(wakeupItem, {
+			pendingWakeupIds: new Set(),
+		});
+		expect(cancelledWrapper.findComponent(N8nSpinner).exists()).toBe(false);
+
+		const overduePendingWrapper = renderItem(
+			{
+				...wakeupItem,
+				toolOutput: JSON.stringify({
+					status: 'scheduled',
+					timerId: 'timer-2',
+					wakeAt: new Date(Date.now() - 5_000).toISOString(),
+				}),
+			},
+			{ pendingWakeupIds: new Set(['timer-2']) },
+		);
+		expect(overduePendingWrapper.getComponent(N8nSpinner).props('type')).toBe('grid');
 	});
 });

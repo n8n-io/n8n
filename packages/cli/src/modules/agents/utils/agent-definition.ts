@@ -1,5 +1,4 @@
 import type { AgentJsonConfig, AgentSkill, AgentTaskConfig } from '@n8n/api-types';
-import type { OperationContext } from '@n8n/db';
 
 import type { AgentHistory } from '../entities/agent-history.entity';
 import type { Agent } from '../entities/agent.entity';
@@ -27,13 +26,6 @@ export interface CompleteAgentDefinition extends Pick<Agent, 'name' | 'tools'> {
 	config: AgentJsonConfig | null;
 	tasks: ReadonlyMap<string, AgentTaskConfig>;
 }
-
-/**
- * Writes the skills that belong to one Agent. A complete save calls it in the Agent's
- * transaction, after the Agent row exists and before the skill refs are saved. A caller
- * passes it only when the save changes a skill that the Agent uses.
- */
-export type AgentSkillWriter = (ctx: OperationContext) => Promise<void>;
 
 /** Omitted metadata stays unchanged on ordinary saves and version restoration. */
 export interface AgentDefinitionMetadata {

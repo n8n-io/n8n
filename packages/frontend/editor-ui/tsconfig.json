@@ -1,5 +1,6 @@
 {
 	"extends": "@n8n/typescript-config/tsconfig.frontend.json",
+	"contentMappers": [{ "package": "vize", "extensions": [".vue"] }],
 	"compilerOptions": {
 		"moduleResolution": "bundler",
 		"rootDirs": [
@@ -85,24 +86,11 @@
 			"@n8n/api-types*": ["../../@n8n/api-types/src*"],
 			"@n8n/utils*": ["../../@n8n/utils/src*"],
 			"@n8n/expression-runtime": ["./vite/expression-runtime-stub.ts"],
-			// `vize check` walks the runtime modules of `element-plus` and needs about 16 GB for them.
-			// These entries point it at the declaration files that the `types` conditions of the
-			// package name, so TypeScript resolves the same files. Remove them when Vize stops the walk
-			// or the repository no longer uses `element-plus`.
-			"element-plus": ["./node_modules/element-plus/es/index.d.ts"],
-			"element-plus/es/*": [
-				"./node_modules/element-plus/es/*.d.ts",
-				"./node_modules/element-plus/es/*/index.d.ts"
-			],
-			"element-plus/lib/*": [
-				"./node_modules/element-plus/lib/*.d.ts",
-				"./node_modules/element-plus/lib/*/index.d.ts"
-			],
-			// `vize check` reads `@n8n/tournament` from its source files and not from its declaration
-			// files, and then reports a directive in that source as unused (TS2578). These entries
-			// point it at the declaration files that the `types` conditions of the package name. The
-			// subpath entry is necessary too: `n8n-workflow` imports `@n8n/tournament/transform`. The
-			// entries use the real path of the package and not the `node_modules` link, because
+			// Vize 0.715.0 read `@n8n/tournament` from its source files and not from its declaration
+			// files, and then reported a directive in that source as unused (TS2578). These entries
+			// point the type check at the declaration files that the `types` conditions of the package
+			// name. The subpath entry is necessary too: `n8n-workflow` imports `@n8n/tournament/transform`.
+			// The entries use the real path of the package and not the `node_modules` link, because
 			// `n8n-workflow` reads it through the real path. Two paths give two copies of `Tournament`.
 			"@n8n/tournament": ["../../@n8n/tournament/dist/index.d.ts"],
 			"@n8n/tournament/*": ["../../@n8n/tournament/dist/*.d.ts"]
@@ -110,8 +98,7 @@
 		// TODO: remove all options below this line
 		"useUnknownInCatchVariables": false
 	},
-	// design-system's ambient shims are in `include` and not in `types`: `vize check` cannot
-	// resolve a relative `types` entry (TS2688).
+	// design-system's ambient shims are in `include`: no import adds them to the program.
 	"include": [
 		"src/**/*.ts",
 		"src/**/*.d.ts",

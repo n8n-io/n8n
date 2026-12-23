@@ -112,7 +112,7 @@ describe('workflow package export — with credentials', () => {
 		expect(credentialFile!.content.toString()).not.toContain('secret');
 	});
 
-	it('omits the credential name from the workflow JSON so a rename cannot go stale', async () => {
+	it('writes the credential name that the node holds into the workflow JSON', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Project A', owner);
 		const credential = await saveCredential(
@@ -130,21 +130,23 @@ describe('workflow package export — with credentials', () => {
 
 		const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
 		const { manifest, entries } = await readExport(stream);
-		const wf = parseEntry<{ nodes: Array<{ credentials: Record<string, { id: string }> }> }>(
-			entries,
-			`${manifest.workflows![0].target}/workflow.json`,
-		);
+		const wf = parseEntry<{
+			nodes: Array<{ credentials: Record<string, { id: string; name: string }> }>;
+		}>(entries, `${manifest.workflows![0].target}/workflow.json`);
 		const cred = parseEntry<{ name: string }>(
 			entries,
 			`${manifest.credentials![0].target}/credential.json`,
 		);
 
-		// Only the id in the workflow; the current name lives in the credential file.
-		expect(wf.nodes[0].credentials.httpHeaderAuth).toEqual({ id: credential.id });
+		// The workflow keeps the name from its last save. The credential file has the current name.
+		expect(wf.nodes[0].credentials.httpHeaderAuth).toEqual({
+			id: credential.id,
+			name: 'Old credential name',
+		});
 		expect(cred.name).toBe('Renamed credential');
 	});
 
-	it('omits the credential name from an inline sub-workflow in the workflow JSON', async () => {
+	it('writes the credential name of an inline sub-workflow into the workflow JSON', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Project A', owner);
 		const credential = await saveCredential(
@@ -184,11 +186,14 @@ describe('workflow package export — with credentials', () => {
 			entries,
 			`${manifest.workflows![0].target}/workflow.json`,
 		);
-		const inlineWf = jsonParse<{ nodes: Array<{ credentials: Record<string, { id: string }> }> }>(
-			wf.nodes[0].parameters.workflowJson,
-		);
+		const inlineWf = jsonParse<{
+			nodes: Array<{ credentials: Record<string, { id: string; name: string }> }>;
+		}>(wf.nodes[0].parameters.workflowJson);
 
-		expect(inlineWf.nodes[0].credentials.httpHeaderAuth).toEqual({ id: credential.id });
+		expect(inlineWf.nodes[0].credentials.httpHeaderAuth).toEqual({
+			id: credential.id,
+			name: 'Old credential name',
+		});
 	});
 
 	it('bundles expression values from credential data under expressions-and-settings', async () => {

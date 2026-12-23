@@ -1928,6 +1928,7 @@ export function createThreadRuntime(
 		latestSetupWorkflowId,
 		workflowDrafts,
 		contextualSuggestion,
+		actionableConfirmations,
 		pendingConfirmations,
 		isAwaitingConfirmation,
 		isAwaitingUserInput,

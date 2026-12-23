@@ -12,8 +12,8 @@ import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { AssignableProjectRole } from '@n8n/permissions';
 import { DataSource } from '@n8n/typeorm';
-import type { MockInstance } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import type { MockInstance } from 'vitest';
 
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 import { RefreshToken } from '@/modules/oauth-server/database/entities/oauth-refresh-token.entity';

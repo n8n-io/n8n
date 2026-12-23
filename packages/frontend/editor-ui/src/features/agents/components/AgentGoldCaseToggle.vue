@@ -15,7 +15,8 @@ import AgentGoldMedalIcon from '@/features/agents/components/AgentGoldMedalIcon.
 const props = withDefaults(
 	defineProps<{
 		state: GoldCaseUiState;
-		variant: 'icon' | 'pill';
+		/** `thumb`: the Sessions list, where your own thumbs up keeps an example. */
+		variant: 'icon' | 'pill' | 'thumb';
 		disabled?: boolean;
 	}>(),
 	{ disabled: false },
@@ -57,7 +58,20 @@ const ariaLabel = computed(() => i18n.baseText(ARIA_KEYS[props.state]));
 <template>
 	<N8nTooltip placement="bottom">
 		<N8nIconButton
-			v-if="props.variant === 'icon'"
+			v-if="props.variant === 'thumb'"
+			variant="ghost"
+			size="small"
+			icon="thumbs-up"
+			:class="[$style.thumb, { [$style.kept]: isGold }]"
+			:disabled="props.disabled"
+			:aria-label="ariaLabel"
+			:aria-pressed="isGold"
+			:data-state="props.state"
+			data-test-id="agent-gold-case-toggle"
+			@click.stop="emit('toggle')"
+		/>
+		<N8nIconButton
+			v-else-if="props.variant === 'icon'"
 			variant="ghost"
 			size="small"
 			:class="[$style.toggle, $style.icon, { [$style.gold]: isGold }]"
@@ -117,6 +131,27 @@ const ariaLabel = computed(() => i18n.baseText(ARIA_KEYS[props.state]));
 
 .toggle.gold {
 	--button--color: var(--color--warning);
+}
+
+// Your own thumbs up: quiet when off, a dark disc when it keeps the example.
+.thumb {
+	--button--color: var(--text-color--subtler);
+	--button--font-size: var(--font-size--lg);
+
+	&:hover:not(:disabled) {
+		--button--color: var(--text-color);
+	}
+}
+
+.thumb.kept {
+	--button--color: var(--text-color--inverse);
+	--button--color--background: var(--background--inverse);
+	border-radius: var(--radius--full);
+
+	&:hover:not(:disabled) {
+		--button--color: var(--text-color--inverse);
+		--button--color--background: var(--background--inverse);
+	}
 }
 
 // The Figma pill: a dark gold fill and a gold border around the medal and the label.

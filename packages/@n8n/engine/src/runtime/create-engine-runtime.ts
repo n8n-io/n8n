@@ -53,6 +53,8 @@ import {
 	ReconciliationSweeper,
 	RunningStepDetector,
 	RunningStepRepair,
+	RoundStepDetector,
+	RoundStepRepair,
 	SettledStepDetector,
 	SettledStepRepair,
 } from '../reconciliation';
@@ -271,6 +273,7 @@ export function createEngineRuntime({
 				reconciliationIntervalMs,
 				DEFAULT_RECONCILIATION_BATCH_SIZE,
 			),
+			new RoundStepDetector(stepStore, reconciliationIntervalMs, DEFAULT_RECONCILIATION_BATCH_SIZE),
 			new PendingErrorWorkflowDetector(
 				executionStore,
 				reconciliationIntervalMs,
@@ -290,6 +293,7 @@ export function createEngineRuntime({
 				orchestrationPublisher,
 			),
 			'step-settled-no-message': new SettledStepRepair(stepStore, orchestrationPublisher),
+			'round-not-started': new RoundStepRepair(stepStore, orchestrationPublisher),
 			'execution-error-workflow-pending': new PendingErrorWorkflowRepair(
 				executionStore,
 				errorWorkflowStarter,
@@ -364,6 +368,7 @@ export function createEngineRuntime({
 					executionStore,
 					stepStore,
 					stepPublisher,
+					orchestrationPublisher,
 					lifecycleEventPublisherFactory,
 				),
 			),

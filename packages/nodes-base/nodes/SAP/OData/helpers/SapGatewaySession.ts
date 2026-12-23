@@ -17,6 +17,7 @@ import { SAP_GATEWAY_SESSION_TIMEOUT, SAP_GATEWAY_CSRF_TIMEOUT } from '../consta
  * @property {string[]} cookies - Array of session cookies in "name=value" format
  * @property {number} lastActivity - Timestamp of last session activity (ms since epoch)
  * @property {number} expiresAt - Session expiration timestamp (ms since epoch)
+ * @property {boolean} csrfNotIssued - The service answered a token fetch without a token
  *
  */
 export interface ISapGatewaySession {
@@ -24,6 +25,7 @@ export interface ISapGatewaySession {
 	cookies: string[];
 	lastActivity: number;
 	expiresAt: number;
+	csrfNotIssued?: boolean;
 }
 
 /**
@@ -116,11 +118,15 @@ export class SapGatewaySessionManager {
 		const now = Date.now();
 
 		// Merge with existing session
+		const csrfToken = session.csrfToken || existingSession?.csrfToken || '';
 		const updatedSession: ISapGatewaySession = {
-			csrfToken: session.csrfToken || existingSession?.csrfToken || '',
+			csrfToken,
 			cookies: session.cookies || existingSession?.cookies || [],
 			lastActivity: now,
 			expiresAt: now + this.DEFAULT_SESSION_TIMEOUT,
+			// A token, once issued, ends the "no token" state
+			csrfNotIssued:
+				!csrfToken && (session.csrfNotIssued ?? existingSession?.csrfNotIssued ?? false),
 		};
 
 		sessions[sessionKey] = updatedSession;
@@ -148,6 +154,30 @@ export class SapGatewaySessionManager {
 		}
 
 		return session.csrfToken || null;
+	}
+
+	/**
+	 * Whether the service answered a token fetch of this session without a
+	 * token. Ends with the session, on the same timeout as a cached token, and
+	 * when a 403 with x-csrf-token: Required clears the session.
+	 */
+	static isCsrfNotIssued(
+		context: IExecuteFunctions | ILoadOptionsFunctions,
+		host: string,
+		servicePath: string,
+	): boolean {
+		const session = this.getSession(context, host, servicePath);
+		if (!session?.csrfNotIssued) return false;
+		return Date.now() - session.lastActivity <= this.DEFAULT_CSRF_TIMEOUT;
+	}
+
+	/** Remember that the service issued no CSRF token on fetch */
+	static markCsrfNotIssued(
+		context: IExecuteFunctions | ILoadOptionsFunctions,
+		host: string,
+		servicePath: string,
+	): void {
+		this.setSession(context, host, servicePath, { csrfNotIssued: true });
 	}
 
 	/**

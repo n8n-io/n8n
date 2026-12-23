@@ -121,6 +121,7 @@ describe('Source Control (Public API)', () => {
 				expect.objectContaining({ id: owner.id }),
 				expect.anything(),
 				'other',
+				expect.arrayContaining(['sourceControl:pull']),
 			);
 			expect(emitSpy).toHaveBeenCalledWith(
 				'source-control-user-pulled-api',

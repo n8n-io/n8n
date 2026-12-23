@@ -12,13 +12,7 @@ type CachedMetricQueryOpts<T extends JsonValue> = {
 	isDatabaseConnected: () => boolean;
 };
 
-/**
- * Converts a query result to a gauge value. An unavailable result becomes `NaN`,
- * which Prometheus reads as an unknown value.
- */
-export function toGaugeValue<T>(value: T | undefined, select: (value: T) => number): number {
-	return value === undefined ? NaN : select(value);
-}
+export { toGaugeValue } from '@n8n/backend-common';
 
 /**
  * Serves a cached query result, refreshing on cache miss and caching the fresh

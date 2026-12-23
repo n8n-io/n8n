@@ -5,6 +5,7 @@ import Loading from './Loading.vue';
 
 const meta = {
 	title: 'Experimental/Loading',
+	tags: ['visual'],
 	component: Loading,
 	parameters: {
 		docs: {

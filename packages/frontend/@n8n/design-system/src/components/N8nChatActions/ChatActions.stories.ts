@@ -7,6 +7,7 @@ import N8nChatActions from './ChatActions.vue';
 
 const meta = {
 	title: 'Areas/Assistant/ChatActions',
+	tags: ['visual'],
 	component: N8nChatActions,
 	argTypes: {
 		content: { control: 'text' },
