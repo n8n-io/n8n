@@ -54,7 +54,7 @@ const not = (value: unknown): boolean => {
 
 const DOT_SEGMENT = /(^|[/\\])\.{1,2}([/\\]|$)/;
 
-function toPathSegment(input: unknown): string {
+function encodePathSegment(input: unknown): string {
 	if (input === null || input === undefined) {
 		throw new ExpressionExtensionError('Invalid identifier: a value is required');
 	}
@@ -65,6 +65,18 @@ function toPathSegment(input: unknown): string {
 	}
 
 	return encodeURIComponent(value);
+}
+
+function toPathSegment(input: unknown): string {
+	try {
+		return encodePathSegment(input);
+	} catch (error) {
+		if (error instanceof ExpressionExtensionError) throw error;
+		// DIVERGENCE from packages/workflow/src/extensions/extended-functions.ts:
+		// the host wrapper passes on the native message. The isolate E() handler
+		// rethrows only expression errors, so no other error must leave this helper.
+		throw new ExpressionExtensionError('Invalid identifier: the value cannot be encoded');
+	}
 }
 
 function ifEmpty<T, V>(value: V, defaultValue: T) {

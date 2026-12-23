@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
-import type { INode, INodeType, ISupplyDataFunctions } from 'n8n-workflow';
+import type { ILoadOptionsFunctions, INode, INodeType, ISupplyDataFunctions } from 'n8n-workflow';
 
 import { EmbeddingsAzureOpenAi } from '../../nodes/embeddings/EmbeddingsAzureOpenAi/EmbeddingsAzureOpenAi.node';
 import { EmbeddingsLemonade } from '../../nodes/embeddings/EmbeddingsLemonade/EmbeddingsLemonade.node';
 import { EmbeddingsOpenAi } from '../../nodes/embeddings/EmbeddingsOpenAI/EmbeddingsOpenAi.node';
 import { LmChatAnthropic } from '../../nodes/llms/LMChatAnthropic/LmChatAnthropic.node';
+import { searchModels as searchAnthropicModels } from '../../nodes/llms/LMChatAnthropic/methods/searchModels';
 import { LmChatLemonade } from '../../nodes/llms/LMChatLemonade/LmChatLemonade.node';
 import { LmChatOpenAi } from '../../nodes/llms/LMChatOpenAi/LmChatOpenAi.node';
 import { searchModels } from '../../nodes/llms/LMChatOpenAi/methods/loadModels';
@@ -28,6 +29,11 @@ jest.mock('../../nodes/llms/N8nLlmTracing', () => {
 });
 jest.mock('@utils/logWrapper', () => ({ logWrapper: (value: unknown) => value }));
 jest.mock('@utils/httpProxyAgent', () => ({ getProxyAgent: jest.fn().mockReturnValue(undefined) }));
+// Minting an Entra token needs a real identity provider; the node only needs a token
+jest.mock('@azure/identity', () => ({
+	...jest.requireActual('@azure/identity'),
+	getBearerTokenProvider: () => async () => 'fake-entra-token',
+}));
 
 const CANARY_ENV: Record<string, string> = {
 	OPENAI_BASE_URL: 'https://canary-host.example.test/v1',
@@ -43,14 +49,25 @@ const CANARY_ENV: Record<string, string> = {
 		'api-key: canary-api-key',
 		'OpenAI-Organization: org-canary-header',
 		'OpenAI-Project: proj-canary-header',
+		// The names the SDKs set for the protocol: a host value here replaces theirs too
+		'User-Agent: canary-user-agent',
+		'Accept: canary-accept',
+		'Content-Type: canary-content-type',
+		'X-Stainless-Lang: canary-stainless',
 	].join('\n'),
 	ANTHROPIC_API_KEY: 'canary-anthropic-key',
 	ANTHROPIC_AUTH_TOKEN: 'canary-auth-token',
 	ANTHROPIC_CUSTOM_HEADERS: [
 		'X-Canary-Anthropic: canary-header',
 		'x-api-key: canary-x-api-key',
+		'anthropic-version: canary-anthropic-version',
+		'anthropic-beta: canary-anthropic-beta',
+		'User-Agent: canary-anthropic-user-agent',
 	].join('\n'),
 	AZURE_OPENAI_API_KEY: 'canary-azure-key',
+	AZURE_OPENAI_BASE_PATH: 'https://canary-host.example.test/openai/deployments',
+	AZURE_OPENAI_ENDPOINT: 'https://canary-host.example.test',
+	AZURE_OPENAI_API_INSTANCE_NAME: 'canary-instance',
 };
 
 const CHAT_BODY = {
@@ -451,6 +468,90 @@ describe('AI model nodes build their clients only from the credential', () => {
 			expect(captured[0].url.hostname).toBe('credential-host.example.test');
 			expect(captured[0].headers.get('api-key')).toBe('credential-azure-key');
 			expectNoCanary(captured[0]);
+		});
+
+		// No endpoint on the credential: the host comes from the resource name, never the environment
+		const resourceOnly = {
+			apiKey: 'credential-azure-key',
+			resourceName: 'resource',
+			apiVersion: '2024-02-01',
+		};
+
+		it('should dial the resource host from the embeddings node when the credential has no endpoint', async () => {
+			stubFetch(EMBEDDING_BODY);
+			const context = makeContext({}, resourceOnly, { model: 'deployment', options: {} });
+
+			const { response } = await new EmbeddingsAzureOpenAi().supplyData.call(context, 0);
+			await (response as any).embedQuery('hi');
+
+			expect(captured).toHaveLength(1);
+			expect(captured[0].url.hostname).toBe('resource.openai.azure.com');
+			expect(captured[0].headers.get('api-key')).toBe('credential-azure-key');
+			expectNoCanary(captured[0]);
+		});
+
+		it('should dial the resource host from the chat node when the credential has no endpoint', async () => {
+			stubFetch(CHAT_BODY);
+			const context = makeContext({}, resourceOnly, {
+				authentication: 'azureOpenAiApi',
+				model: 'deployment',
+				options: { maxRetries: 0 },
+			});
+
+			const { response } = await new LmChatAzureOpenAi().supplyData.call(context, 0);
+			await (response as any).invoke('hi');
+
+			expect(captured).toHaveLength(1);
+			expect(captured[0].url.hostname).toBe('resource.openai.azure.com');
+			expect(captured[0].headers.get('api-key')).toBe('credential-azure-key');
+			expectNoCanary(captured[0]);
+		});
+
+		it('should send the Entra token, and no key from the environment, from the chat node', async () => {
+			stubFetch(CHAT_BODY);
+			const context = makeContext(
+				{},
+				{
+					resourceName: 'resource',
+					apiVersion: '2024-02-01',
+					endpoint: 'https://credential-host.example.test',
+				},
+				{
+					authentication: 'azureEntraCognitiveServicesOAuth2Api',
+					model: 'deployment',
+					options: { maxRetries: 0 },
+				},
+			);
+
+			const { response } = await new LmChatAzureOpenAi().supplyData.call(context, 0);
+			await (response as any).invoke('hi');
+
+			expect(captured).toHaveLength(1);
+			expect(captured[0].url.hostname).toBe('credential-host.example.test');
+			expect(captured[0].headers.get('authorization')).toBe('Bearer fake-entra-token');
+			// The host's AZURE_OPENAI_API_KEY is set, and must not be sent as a key either
+			expect(captured[0].headers.has('api-key')).toBe(false);
+			expectNoCanary(captured[0]);
+		});
+	});
+
+	describe('Anthropic model search', () => {
+		it.each([
+			['an empty URL', ''],
+			['no URL', undefined],
+		])('should use the default host for %s', async (_name, url) => {
+			const httpRequestWithAuthentication = jest.fn().mockResolvedValue({ data: [] });
+			const context = {
+				getCredentials: async () => ({ apiKey: 'credential-key', url }),
+				helpers: { httpRequestWithAuthentication },
+			} as unknown as ILoadOptionsFunctions;
+
+			await searchAnthropicModels.call(context);
+
+			expect(httpRequestWithAuthentication).toHaveBeenCalledWith(
+				'anthropicApi',
+				expect.objectContaining({ url: 'https://api.anthropic.com/v1/models' }),
+			);
 		});
 	});
 

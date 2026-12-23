@@ -20,7 +20,7 @@ export interface ExportableCredential {
 	isGlobal?: boolean;
 }
 
-export type StatusExportableCredential = ExportableCredential & {
+export type StatusExportableCredential = Omit<ExportableCredential, 'ownedBy'> & {
 	filename: string;
 	ownedBy?: StatusResourceOwner;
 };

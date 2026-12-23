@@ -17,7 +17,8 @@ export async function searchModels(
 ): Promise<INodeListSearchResult> {
 	const credentials = await this.getCredentials<{ url?: string }>('anthropicApi');
 
-	const baseURL = credentials.url ?? 'https://api.anthropic.com';
+	// `||` as in the node: a cleared URL field is stored as '' and must still reach the default host
+	const baseURL = credentials.url || 'https://api.anthropic.com';
 	const response = (await this.helpers.httpRequestWithAuthentication.call(this, 'anthropicApi', {
 		url: `${baseURL}/v1/models`,
 		headers: {

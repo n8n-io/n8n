@@ -1,4 +1,4 @@
-import { AzureChatOpenAI } from '@langchain/openai';
+import { AzureChatOpenAI, type ClientOptions } from '@langchain/openai';
 import {
 	NodeOperationError,
 	NodeConnectionTypes,
@@ -8,6 +8,7 @@ import {
 	type SupplyData,
 } from 'n8n-workflow';
 
+import { createEntraAzureClient } from '@utils/azure-entra-client';
 import { getProxyAgent } from '@utils/httpProxyAgent';
 import { azureAuthHeaders, getOpenAiClientIdentity, guardedFetch } from '@utils/host-env-guard';
 
@@ -104,6 +105,27 @@ export class LmChatAzureOpenAi implements INodeType {
 
 			this.logger.info(`Instantiating AzureChatOpenAI model with deployment: ${modelName}`);
 
+			const timeout = options.timeout ?? 60000;
+
+			// One resolved host for the client. Passing it explicitly also stops LangChain falling
+			// back to AZURE_OPENAI_ENDPOINT. `||` not `??`: a cleared Endpoint field stores ''.
+			const azureOpenAIEndpoint =
+				modelConfig.azureOpenAIEndpoint ||
+				`https://${modelConfig.azureOpenAIApiInstanceName}.openai.azure.com`;
+
+			const configuration: ClientOptions = {
+				fetch: guardedFetch(
+					azureAuthHeaders({
+						apiKey: modelConfig.azureOpenAIApiKey,
+						tokenProvider: modelConfig.azureADTokenProvider,
+					}),
+				),
+				...getOpenAiClientIdentity(),
+				fetchOptions: {
+					dispatcher: getProxyAgent(),
+				},
+			};
+
 			// Create and return the model
 			const model = new AzureChatOpenAI({
 				// Model name is required so logs are correct
@@ -112,21 +134,17 @@ export class LmChatAzureOpenAi implements INodeType {
 				azureOpenAIApiDeploymentName: modelName,
 				...modelConfig,
 				...options,
-				timeout: options.timeout ?? 60000,
+				// Set after options so nothing can unset it. An explicit '' keeps LangChain from
+				// reading AZURE_OPENAI_API_KEY when Entra ID is used
+				azureOpenAIApiKey: modelConfig.azureOpenAIApiKey ?? '',
+				azureOpenAIEndpoint,
+				// Always derived from the endpoint above, so AZURE_OPENAI_BASE_PATH in the host
+				// environment is never used. LangChain appends the deployment name to it.
+				azureOpenAIBasePath: `${azureOpenAIEndpoint.replace(/\/+$/, '')}/openai/deployments`,
+				timeout,
 				maxRetries: options.maxRetries ?? 2,
 				callbacks: [new N8nLlmTracing(this)],
-				configuration: {
-					fetch: guardedFetch(
-						azureAuthHeaders({
-							apiKey: modelConfig.azureOpenAIApiKey,
-							tokenProvider: modelConfig.azureADTokenProvider,
-						}),
-					),
-					...getOpenAiClientIdentity(),
-					fetchOptions: {
-						dispatcher: getProxyAgent(),
-					},
-				},
+				configuration,
 				modelKwargs: options.responseFormat
 					? {
 							response_format: { type: options.responseFormat },
@@ -134,6 +152,24 @@ export class LmChatAzureOpenAi implements INodeType {
 					: undefined,
 				onFailedAttempt: makeN8nLlmFailedAttemptHandler(this),
 			});
+
+			if (modelConfig.azureADTokenProvider) {
+				// Built here so the client gets no API key, not the one in AZURE_OPENAI_API_KEY
+				const client = createEntraAzureClient({
+					endpoint: azureOpenAIEndpoint,
+					deployment: modelName,
+					apiVersion: modelConfig.azureOpenAIApiVersion,
+					tokenProvider: modelConfig.azureADTokenProvider,
+					timeout,
+					configuration,
+				});
+				const delegates = model as unknown as {
+					completions: { client: unknown };
+					responses: { client: unknown };
+				};
+				delegates.completions.client = client;
+				delegates.responses.client = client;
+			}
 
 			this.logger.info(`Azure OpenAI client initialized for deployment: ${modelName}`);
 

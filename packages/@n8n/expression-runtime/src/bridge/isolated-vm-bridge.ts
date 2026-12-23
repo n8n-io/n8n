@@ -1,3 +1,4 @@
+import { withOwnViewBytes } from './view-bytes';
 import type ivm from 'isolated-vm';
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
@@ -19,6 +20,23 @@ function getIvm(): IsolatedVm {
 		_ivm = require('isolated-vm') as IsolatedVm;
 	}
 	return _ivm;
+}
+
+/**
+ * Build the callback that gives the isolate the result of a host read.
+ *
+ * A thrown error goes across as a sentinel. A binary view goes across with
+ * only the bytes that it shows, because the isolate copies the whole buffer
+ * of a view.
+ */
+function hostCallback<Args extends unknown[]>(read: (...args: Args) => unknown): ivm.Callback {
+	return new (getIvm().Callback)((...args: Args) => {
+		try {
+			return withOwnViewBytes(read(...args));
+		} catch (error) {
+			return withOwnViewBytes(serializeError(error));
+		}
+	});
 }
 
 const BUNDLE_RELATIVE_PATH = path.join('dist', 'bundle', 'runtime.iife.js');
@@ -298,7 +316,7 @@ export class IsolatedVmBridge implements RuntimeBridge {
 	 * @private
 	 */
 	private createGetValueAtPathRef(data: WorkflowData): ivm.Callback {
-		return new (getIvm().Callback)((path: string[]) => {
+		return hostCallback((path: string[]) => {
 			try {
 				// Navigate to value
 				// Special-case: paths starting with ['$item', index] call data.$item(index)
@@ -376,7 +394,7 @@ export class IsolatedVmBridge implements RuntimeBridge {
 	 * @private
 	 */
 	private createGetArrayElementRef(data: WorkflowData): ivm.Callback {
-		return new (getIvm().Callback)((path: string[], index: number) => {
+		return hostCallback((path: string[], index: number) => {
 			try {
 				// Navigate to array
 				// Special-case: paths starting with ['$item', index] call data.$item(index)
@@ -766,9 +784,8 @@ export class IsolatedVmBridge implements RuntimeBridge {
 		// release() to call in `finally`.
 		const getValueAtPath = this.createGetValueAtPathRef(data);
 		const getArrayElement = this.createGetArrayElementRef(data);
-		const Callback = getIvm().Callback;
-		const callHost = new Callback(this.createCallHost(data));
-		const callHostTransferSafe = new Callback(this.createCallHostTransferSafe(data));
+		const callHost = hostCallback(this.createCallHost(data));
+		const callHostTransferSafe = hostCallback(this.createCallHostTransferSafe(data));
 
 		try {
 			const timezone = options?.timezone ? safeStringify(options.timezone) : 'undefined';

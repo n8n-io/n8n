@@ -1,6 +1,7 @@
 import type { CommunityNodeType } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { mock } from 'jest-mock-extended';
+import { UserError } from 'n8n-workflow';
 
 import { BadRequestError } from '@/errors/response-errors/bad-request.error';
 
@@ -59,6 +60,18 @@ describe('CommunityPackagesController', () => {
 			communityPackagesService.installPackage.mockResolvedValue(
 				mock<InstalledPackages>({ installedNodes: [] }),
 			);
+		});
+
+		it('should reject an install when package changes are not allowed', async () => {
+			communityPackagesService.assertPackageChangesAllowed.mockImplementationOnce(() => {
+				throw new UserError('Community packages are disabled on this instance');
+			});
+
+			await expect(
+				controller.installPackage(req, undefined, { name: 'n8n-nodes-test', version: '1.0.0' }),
+			).rejects.toThrow('Community packages are disabled on this instance');
+
+			expect(communityPackagesService.installPackage).not.toHaveBeenCalled();
 		});
 
 		it('should throw error if package is not vetted in verified-only mode', async () => {
@@ -212,6 +225,18 @@ describe('CommunityPackagesController', () => {
 		beforeEach(() => {
 			communityPackagesService.findInstalledPackage.mockResolvedValue(previouslyInstalledPackage);
 			communityPackagesService.updatePackage.mockResolvedValue(newInstalledPackage);
+		});
+
+		it('should reject an update when package changes are not allowed', async () => {
+			communityPackagesService.assertPackageChangesAllowed.mockImplementationOnce(() => {
+				throw new UserError('Community packages are disabled on this instance');
+			});
+
+			await expect(
+				controller.updatePackage(req, undefined, { name: 'n8n-nodes-test', version: '2.0.0' }),
+			).rejects.toThrow('Community packages are disabled on this instance');
+
+			expect(communityPackagesService.updatePackage).not.toHaveBeenCalled();
 		});
 
 		it('should update to the requested vetted version with its checksum', async () => {

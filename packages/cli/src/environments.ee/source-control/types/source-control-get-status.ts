@@ -8,6 +8,8 @@ function booleanFromString(value: string | boolean): boolean {
 }
 
 export class SourceControlGetStatus {
+	apiKeyScopes?: string[];
+
 	@IsString()
 	@IsOptional()
 	direction: 'push' | 'pull';
