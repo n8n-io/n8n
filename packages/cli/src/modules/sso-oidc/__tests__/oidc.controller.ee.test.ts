@@ -791,6 +791,10 @@ describe('OidcController', () => {
 			oidcService.generateEndSessionUrl.mockResolvedValueOnce(
 				new URL('https://idp.example.com/logout?id_token_hint=raw-id-token'),
 			);
+			vi.mocked(authService.getSession).mockReturnValueOnce({
+				browserId: 'browser-1',
+				expiresAt: new Date(),
+			});
 
 			const result = await controller.logout(req, res);
 
@@ -800,7 +804,10 @@ describe('OidcController', () => {
 				redirectUrl: 'https://idp.example.com/logout?id_token_hint=raw-id-token',
 			});
 			expect(eventService.emit).toHaveBeenCalledTimes(1);
-			expect(eventService.emit).toHaveBeenCalledWith('user-logged-out', { user: person });
+			expect(eventService.emit).toHaveBeenCalledWith('user-logged-out', {
+				user: person,
+				browserId: 'browser-1',
+			});
 		});
 
 		test('Should return a null redirect URL when the session was not established through OIDC', async () => {

@@ -63,7 +63,9 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 
 		if (this.useWebSockets) this.backend.on('message', (msg) => this.emit('message', msg));
 
-		eventService.on('user-session-ended', (session) => this.onSessionEnded(session));
+		eventService.on('user-logged-out', ({ user, browserId }) =>
+			this.onSessionEnded({ userId: user.id, browserId }),
+		);
 	}
 
 	getBackend() {

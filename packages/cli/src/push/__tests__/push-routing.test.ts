@@ -77,7 +77,7 @@ describe('Push routing', () => {
 		publisher.publishCommand.mockResolvedValueOnce();
 		createPush({ isWorker: false, isMultiMain: true });
 
-		eventService.emit('user-session-ended', { userId: USER_A, browserId: 'browser-1' });
+		eventService.emit('user-logged-out', { user: { id: USER_A }, browserId: 'browser-1' });
 
 		expect(publisher.publishCommand).toHaveBeenCalledWith({
 			command: 'close-push-connections',
@@ -89,7 +89,7 @@ describe('Push routing', () => {
 		createPush({ isWorker: false, isMultiMain: true });
 		publisher.publishCommand.mockRejectedValueOnce(new Error('Connection is closed.'));
 
-		eventService.emit('user-session-ended', { userId: USER_A, browserId: 'browser-1' });
+		eventService.emit('user-logged-out', { user: { id: USER_A }, browserId: 'browser-1' });
 
 		await vi.waitFor(() =>
 			expect(logger.warn).toHaveBeenCalledWith(expect.any(String), {

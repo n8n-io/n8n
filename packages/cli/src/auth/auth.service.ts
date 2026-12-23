@@ -360,10 +360,9 @@ export class AuthService {
 		const token = req.cookies[AUTH_COOKIE_NAME];
 		if (!token) return;
 		try {
-			const { id, exp, browserId } = this.jwtService.decodeUnverified(token);
+			const { exp } = this.jwtService.decodeUnverified(token);
 			if (exp) {
 				await this.invalidAuthTokenRepository.insertToken(token, new Date(exp * 1000), {});
-				this.eventService.emit('user-session-ended', { userId: id, browserId });
 			}
 		} catch (e) {
 			this.logger.warn('failed to invalidate auth token', { error: (e as Error).message });
