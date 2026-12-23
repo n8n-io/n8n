@@ -1,0 +1,4 @@
+module(name = "n8n_image_poc")
+
+bazel_dep(name = "rules_img", version = "0.3.28")
+bazel_dep(name = "platforms", version = "1.1.0")

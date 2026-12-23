@@ -1,0 +1,72 @@
+name: 'Docker: Bazel cache PoC'
+
+on:
+  push:
+    branches: [poc/blacksmith-rules-img]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  seed:
+    runs-on: blacksmith-8vcpu-ubuntu-2204
+    timeout-minutes: 60
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+      version: ${{ steps.inputs.outputs.version }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: pnpm build:n8n
+          enable-docker-cache: true
+          docker-cache-key: n8n-io/n8n
+      - name: Export runtime and CLI inputs from Bake
+        id: inputs
+        run: |
+          echo "version=$(jq -r .version compiled/package.json)" >> "$GITHUB_OUTPUT"
+          time bash docker/bazel-poc/prepare.sh
+      - name: Build, load and smoke test
+        id: image
+        env:
+          EXPECTED_VERSION: ${{ steps.inputs.outputs.version }}
+        run: bash docker/bazel-poc/measure.sh
+      # Transfer the source tars only. The second runner has no Bazel outputs.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: bazel-inputs-${{ github.run_attempt }}
+          path: |
+            docker/bazel-poc/runtime.tar
+            docker/bazel-poc/cli.tar
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 1
+
+  replay:
+    needs: seed
+    runs-on: blacksmith-8vcpu-ubuntu-2204
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-nodejs
+        with:
+          install-command: ''
+          build-command: ''
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.seed.outputs.artifact }}
+          path: docker/bazel-poc
+      - name: Require the same digest and three remote hits on a fresh runner
+        env:
+          EXPECTED_VERSION: ${{ needs.seed.outputs.version }}
+          EXPECTED_DIGEST: ${{ needs.seed.outputs.digest }}
+        run: |
+          test -n "$EXPECTED_DIGEST"
+          bash docker/bazel-poc/measure.sh

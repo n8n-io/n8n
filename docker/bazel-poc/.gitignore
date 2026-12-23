@@ -1,0 +1,3 @@
+/bazel-*
+/*.tar
+/inputs.Dockerfile

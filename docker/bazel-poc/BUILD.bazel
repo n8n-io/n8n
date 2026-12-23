@@ -1,0 +1,49 @@
+load("@rules_img//img:image.bzl", "image_manifest")
+load("@rules_img//img:layer.bzl", "layer_from_tar")
+load("@rules_img//img:load.bzl", "image_load")
+
+layer_from_tar(
+    name = "runtime",
+    src = "runtime.tar",
+    compress = "gzip",
+)
+
+layer_from_tar(
+    name = "cli",
+    src = "cli.tar",
+    compress = "gzip",
+)
+
+platform(
+    name = "linux_arm64",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:arm64",
+    ],
+)
+
+image_manifest(
+    name = "n8n",
+    entrypoint = ["tini", "--", "/docker-entrypoint.sh"],
+    env = {
+        "MAGICK_CODER_STABILITY": "PRIMARY",
+        "N8N_RELEASE_TYPE": "dev",
+        "NODE_ENV": "production",
+        "NODE_PATH": "/usr/local/lib/node_modules",
+        "NPM_CONFIG_UPDATE_NOTIFIER": "false",
+        "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "SHELL": "/bin/sh",
+    },
+    layers = [
+        ":runtime",
+        ":cli",
+    ],
+    user = "node",
+    working_dir = "/home/node",
+)
+
+image_load(
+    name = "load",
+    image = ":n8n",
+    tag = "docker.io/local/n8n:rules-img-poc",
+)
