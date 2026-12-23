@@ -13680,6 +13680,7 @@
 	"promotions.preview.tree.selectAll": "Select all",
 	"promotions.preview.tree.section.workflows": "Workflows",
 	"promotions.preview.tree.section.workflowDependencies": "Workflow dependencies",
+	"promotions.preview.tree.section.missingWorkflowDependencies": "Missing workflow dependencies",
 	"promotions.preview.tree.otherProjects": "Other projects",
 	"promotions.preview.tree.ownPersonalProject": "Your personal project",
 	"promotions.preview.tree.group.select": "Select {group}",

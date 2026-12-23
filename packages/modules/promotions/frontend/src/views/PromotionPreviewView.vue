@@ -228,7 +228,9 @@ const tree = computed(() =>
 				{
 					workflows: i18n.baseText('promotions.preview.tree.section.workflows'),
 					workflowDependencies: i18n.baseText(
-						'promotions.preview.tree.section.workflowDependencies',
+						props.direction === 'promote'
+							? 'promotions.preview.tree.section.missingWorkflowDependencies'
+							: 'promotions.preview.tree.section.workflowDependencies',
 					),
 					otherProjects: i18n.baseText('promotions.preview.tree.otherProjects'),
 					ownPersonalProject: i18n.baseText('promotions.preview.tree.ownPersonalProject'),
@@ -237,6 +239,8 @@ const tree = computed(() =>
 				// Promote lists every dependency that it cannot carry, not only those of the selection.
 				props.direction === 'promote' ? (preview.value.missingDependencies ?? []) : [],
 				preview.value.warnings ?? [],
+				// Promote knows which workflows of other projects the branch lacks, so it lists only those.
+				{ missingOnly: props.direction === 'promote' },
 			)
 		: [],
 );

@@ -149,6 +149,45 @@ describe('promotion preview tree', () => {
 			['workflow:w10', 'other-project'],
 			['workflow:w9', undefined],
 		]);
+
+		const missing = buildPreviewTree(
+			named,
+			labels,
+			[
+				{
+					...outsideAccessWorkflow,
+					id: 'w10',
+					name: 'Close ledger',
+					group: 'other-project',
+					accessible: true,
+					project: { id: 'p7', name: 'Finance' },
+				},
+			],
+			[],
+			{ missingOnly: true },
+		);
+		const missingRow = missing.find((item) => item.id === 'section:workflowDependencies')
+			?.children?.[0];
+		expect(missingRow?.children?.map((child) => child.id)).toEqual(['workflow:w10']);
+	});
+
+	it('should leave out the section when every workflow of another project is on the branch, when asked', () => {
+		const preview = billingPreview();
+		const named = {
+			...preview,
+			resources: preview.resources.map((entry) =>
+				entry.key === 'workflow:w9'
+					? { ...entry, ownerProject: { id: 'p7', name: 'Finance' } }
+					: entry,
+			),
+		};
+
+		const missing = buildPreviewTree(named, labels, [], [], { missingOnly: true });
+
+		expect(missing.some((item) => item.id === 'section:workflowDependencies')).toBe(false);
+		// The workflow does not move back to the workflows of the project.
+		const workflows = missing.find((item) => item.id === 'section:workflows');
+		expect(workflows?.children?.map((item) => item.id)).toEqual(['project:p1']);
 	});
 
 	it('should place a sub-workflow of the personal project of the user under its own row', () => {

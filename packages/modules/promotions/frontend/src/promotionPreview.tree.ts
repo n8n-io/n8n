@@ -13,8 +13,9 @@ import type { ResourceKey } from './promotionPreview.selection';
  * The resource tree of the promotion preview pages. Projects, folders and workflows follow the
  * project hierarchy: under the heading "Workflows" when the project has workflows, and as a plain
  * project row when it has none. The workflows of other projects that listed workflows use have
- * their own section, "Workflow dependencies", grouped by project. The other dependencies are grouped
- * by type and appear once, however many workflows use them.
+ * their own section, grouped by project. Promote names it "Missing workflow dependencies" and lists
+ * only the workflows that the branch does not hold. The other dependencies are grouped by type and
+ * appear once, however many workflows use them.
  */
 
 export type PreviewTreeGroup = 'credential' | 'dataTable' | 'variable' | 'tag';
@@ -40,7 +41,7 @@ export type PreviewTreeItem = {
 	 */
 	plain?: 'project' | 'ownPersonalProject' | 'otherProjects';
 	/**
-	 * A row of the section "Workflow dependencies". Users never select these workflows or their
+	 * A row of the section of the workflows of other projects. Users never select these workflows or their
 	 * project rows, so the rows have no checkbox.
 	 */
 	outside?: true;
@@ -180,7 +181,7 @@ type OutsideWorkflow = {
  * The workflows of other projects. One that belongs to a project that the user may know is under a
  * row with the name of the project. The others share one row, "Other projects", which comes last.
  * The tree never shows an owner. A workflow that the check lists is locked. One that the branch
- * already holds is not missing, so it has no lock, but it still shows under its project.
+ * already holds is not missing, so it has no lock. With `missingOnly`, it does not show.
  */
 function outsideWorkflowRows(
 	resources: readonly PromotionResource[],
@@ -188,6 +189,7 @@ function outsideWorkflowRows(
 	known: ReadonlySet<ResourceKey>,
 	otherProjectsLabel: string,
 	ownPersonalProjectLabel?: string,
+	missingOnly = false,
 ): PreviewTreeItem[] {
 	const dependencyOf = new Map<string, (typeof dependencies)[number]>(
 		dependencies.flatMap((entry) =>
@@ -195,22 +197,25 @@ function outsideWorkflowRows(
 		),
 	);
 	const outside: OutsideWorkflow[] = [
-		...resources.map((resource): OutsideWorkflow => {
+		...resources.flatMap((resource): OutsideWorkflow[] => {
 			const entry = dependencyOf.get(resource.key);
 			const ownPersonal = resource.ownPersonalProject === true;
 			if (!entry) {
-				return { item: toItem(resource), project: resource.ownerProject, ownPersonal };
+				if (missingOnly) return [];
+				return [{ item: toItem(resource), project: resource.ownerProject, ownPersonal }];
 			}
-			return {
-				item: toItem(resource, undefined, {
-					kind: entry.kind,
-					group: entry.group,
-					accessible: entry.accessible,
+			return [
+				{
+					item: toItem(resource, undefined, {
+						kind: entry.kind,
+						group: entry.group,
+						accessible: entry.accessible,
+						project: entry.project,
+					}),
 					project: entry.project,
-				}),
-				project: entry.project,
-				ownPersonal,
-			};
+					ownPersonal,
+				},
+			];
 		}),
 		...dependencies
 			.filter(
@@ -297,6 +302,10 @@ export function buildPreviewTree(
 	dependencies: readonly PromotionMissingDependency[] = [],
 	/** The dependencies that listed workflows use and that no longer exist on the source. */
 	warnings: readonly PromotionDependencyWarning[] = [],
+	options: {
+		/** Show only the workflows of other projects that the dependencies list as missing. */
+		missingOnly?: boolean;
+	} = {},
 ): PreviewTreeItem[] {
 	// A deleted sub-workflow has no project. The Issues tab lists it, so the tree does not show it
 	// as a workflow of another project.
@@ -308,9 +317,8 @@ export function buildPreviewTree(
 	const groups = new Map<PreviewTreeGroup, PromotionResource[]>();
 	for (const resource of preview.resources) {
 		const group = groupOf(resource);
-		// Every workflow of another project goes to "Workflow dependencies": the missing ones and
-		// those that the branch already holds, so users see all that the workflows use. A workflow
-		// that users can select keeps its checkbox, so it stays with the workflows.
+		// Every workflow of another project goes to its own section. A workflow that users can
+		// select keeps its checkbox, so it stays with the workflows.
 		if (isOutsideWorkflow(resource) && !resource.selectable) {
 			if (!deleted.has(resource.key)) outsideResources.push(resource);
 		} else if (group === null) hierarchy.push(resource);
@@ -329,6 +337,7 @@ export function buildPreviewTree(
 		known,
 		labels.otherProjects,
 		labels.ownPersonalProject,
+		options.missingOnly,
 	);
 	if (hierarchy.some(({ type }) => type === 'workflow')) {
 		sections.push({
