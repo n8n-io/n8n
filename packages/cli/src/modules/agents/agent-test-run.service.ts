@@ -38,7 +38,10 @@ import {
 	telemetryBackend,
 } from './simulation/safe-testing-telemetry';
 import type { SimulationSession } from './simulation/simulation-session';
-import { SimulationSessionService } from './simulation/simulation-session.service';
+import {
+	SimulationSessionService,
+	type TestChatHold,
+} from './simulation/simulation-session.service';
 import { findPendingStandardApproval, parseStandardApprovalSuspension } from './standard-approval';
 import type { AgentExecutionStreamChunk } from './types/agent-steering';
 import { draftChatMemoryResourceId, publicApiMemoryResourceId } from './utils/agent-memory-scope';
@@ -520,12 +523,12 @@ export class AgentTestRunService {
 	) {
 		let resolved: SimulationSession | undefined;
 		let admittedBefore = 0;
-		let release: (() => Promise<void>) | undefined;
+		let hold: TestChatHold | undefined;
 		const { user } = execution;
 		return {
 			resolve: async (threadId: string) => {
 				// A Run of held actions on another main must not save the world during the turn.
-				release ??= await this.simulationSessions.holdTestChat({
+				hold ??= await this.simulationSessions.holdTestChat({
 					user,
 					agentId: execution.agentId,
 					projectId: execution.projectId,
@@ -545,7 +548,7 @@ export class AgentTestRunService {
 			},
 			session: () => resolved,
 			turnAdmitted: () => resolved !== undefined && resolved.admittedTurns() > admittedBefore,
-			release: async () => await release?.(),
+			release: async () => await hold?.release(),
 		};
 	}
 

@@ -27,7 +27,10 @@ const user = mock<User>({ id: 'user-1' });
 function sessionsWithClaims() {
 	const sessions = mock<SimulationSessionService>();
 	sessions.claimHeldAction.mockResolvedValue({ token: 'claim-1' });
-	sessions.holdTestChat.mockResolvedValue(async () => {});
+	sessions.holdTestChat.mockResolvedValue({
+		signal: new AbortController().signal,
+		release: async () => {},
+	});
 	return sessions;
 }
 const slackNode = mock<INode>({ type: 'n8n-nodes-base.slack', name: 'Slack' });
@@ -1038,7 +1041,10 @@ describe('HeldActionCommitService', () => {
 	it('holds the lock of the test chat during the Run and gives it back when the Run fails', async () => {
 		const simulationSessions = sessionsWithClaims();
 		const release = vi.fn(async () => {});
-		simulationSessions.holdTestChat.mockResolvedValue(release);
+		simulationSessions.holdTestChat.mockResolvedValue({
+			signal: new AbortController().signal,
+			release,
+		});
 		simulationSessions.getSession.mockImplementation(async () => {
 			expect(release).not.toHaveBeenCalled();
 			return undefined;
@@ -1132,6 +1138,29 @@ describe('HeldActionCommitService', () => {
 			);
 			expect(simulationSessions.releaseHeldAction).not.toHaveBeenCalled();
 			expect(saveWorld).toHaveBeenCalledTimes(1);
+		});
+
+		it('starts nothing and leaves the saved world alone when the lock is lost before the replay', async () => {
+			const { session, realSlack, saveWorld, simulationSessions, commit } = await heldSession();
+			simulationSessions.holdTestChat.mockResolvedValue({
+				signal: AbortSignal.abort(),
+				release: async () => {},
+			});
+
+			await expect(commit()).resolves.toMatchObject({
+				results: [
+					{ actionId: 'tc-1', status: 'failed', error: expect.stringContaining('did not run') },
+				],
+			});
+
+			expect(realSlack).not.toHaveBeenCalled();
+			expect(saveWorld).not.toHaveBeenCalled();
+			expect(simulationSessions.releaseHeldAction).toHaveBeenCalledWith(
+				expect.objectContaining({ testChatId: 'chat-1' }),
+				'tc-1',
+				{ token: 'claim-1' },
+			);
+			expect(session.beginCommitAction('tc-1').status).toBe('ready');
 		});
 
 		it('gives the shared claim back when the tool is gone, as nothing was sent', async () => {

@@ -205,7 +205,7 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 
 	async withChatLock<T>(
 		key: string,
-		fn: () => Promise<T>,
+		fn: (signal: AbortSignal) => Promise<T>,
 		options: { waitTimeoutMs: number; leaseTtlMs: number },
 	): Promise<T> {
 		return await this.locks.withLease(LockNamespace.AGENT_TEST_CHAT, key, fn, options);

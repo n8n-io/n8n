@@ -99,6 +99,18 @@ export const TEST_CHAT_BUSY =
 export const SAVE_LOST_DETAIL =
 	'The test world of this chat could not keep the changes of an earlier reply or Run, because another request changed the chat at the same time. Those changes and their held actions are gone.';
 
+/** The hold of a test chat by a turn or a Run. */
+export interface TestChatHold {
+	/**
+	 * Aborts when the lock ends: this main lost it, or the hold reached its longest time. Then
+	 * another main can work on the chat, so a Run must not start more real actions. A turn goes
+	 * on: it sends no real writes, and its save checks the revision of the world.
+	 */
+	signal: AbortSignal;
+	/** Gives the lock back. */
+	release: () => Promise<void>;
+}
+
 /** The claim of a held action replay. `token` is absent when the mains share no store. */
 export interface HeldActionClaim {
 	token?: string;
@@ -226,30 +238,32 @@ export class SimulationSessionService {
 
 	/**
 	 * Holds the lock of the test chat for a turn or a Run of held actions, so that only one of
-	 * them works on the saved world at a time. Returns the function that gives the lock back.
-	 * Without a store each main keeps its worlds to itself, so it needs no lock.
+	 * them works on the saved world at a time. Without a store each main keeps its worlds to
+	 * itself, so it needs no lock.
 	 */
-	async holdTestChat(owner: SessionOwner): Promise<() => Promise<void>> {
+	async holdTestChat(owner: SessionOwner): Promise<TestChatHold> {
 		const store = this.worldStore;
-		if (!store) return async () => {};
+		const withoutLock = { signal: new AbortController().signal, release: async () => {} };
+		if (!store) return withoutLock;
 		let release!: () => void;
 		const released = new Promise<void>((resolve) => (release = resolve));
-		let acquired!: () => void;
-		const held = new Promise<void>((resolve) => (acquired = resolve));
+		let acquired!: (signal: AbortSignal) => void;
+		const held = new Promise<AbortSignal>((resolve) => (acquired = resolve));
 		const cap = setTimeout(() => release(), TEST_CHAT_MAX_HOLD_MS);
 		cap.unref();
 		const lease = store.withChatLock(
 			sessionKey(owner),
-			async () => {
-				acquired();
+			async (signal) => {
+				acquired(signal);
 				await released;
 			},
 			{ waitTimeoutMs: this.testChatLockWaitMs, leaseTtlMs: TEST_CHAT_LOCK_LEASE_MS },
 		);
 		// A lease that fails after the race must not be an unhandled rejection.
 		void lease.catch(() => undefined);
+		let signal: AbortSignal;
 		try {
-			await Promise.race([held, lease]);
+			signal = await Promise.race([held, lease.then(async () => await held)]);
 		} catch (error) {
 			clearTimeout(cap);
 			if (error instanceof LockAcquisitionTimeoutError && error.sawContention) {
@@ -259,12 +273,15 @@ export class SimulationSessionService {
 			this.logger.warn('[SafeTesting] Failed to lock the test chat, so it runs without the lock', {
 				error: error instanceof Error ? error.message : String(error),
 			});
-			return async () => {};
+			return withoutLock;
 		}
-		return async () => {
-			clearTimeout(cap);
-			release();
-			await lease.catch(() => undefined);
+		return {
+			signal,
+			release: async () => {
+				clearTimeout(cap);
+				release();
+				await lease.catch(() => undefined);
+			},
 		};
 	}
 

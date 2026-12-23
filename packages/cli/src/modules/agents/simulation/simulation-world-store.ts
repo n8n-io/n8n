@@ -68,11 +68,12 @@ export interface SimulationWorldStore {
 	 * Runs `fn` while this main holds the lock of the chat. A turn and a Run of held actions
 	 * hold it, so only one of them works on the saved world at a time. Fails with a
 	 * `LockAcquisitionTimeoutError` when the lock stays held for `waitTimeoutMs`. The lock
-	 * of a main that stops expires `leaseTtlMs` after its last renewal.
+	 * of a main that stops expires `leaseTtlMs` after its last renewal. The signal of `fn` aborts
+	 * when this main loses the lock while `fn` runs.
 	 */
 	withChatLock<T>(
 		key: string,
-		fn: () => Promise<T>,
+		fn: (signal: AbortSignal) => Promise<T>,
 		options: { waitTimeoutMs: number; leaseTtlMs: number },
 	): Promise<T>;
 
@@ -181,7 +182,7 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 
 	async withChatLock<T>(
 		key: string,
-		fn: () => Promise<T>,
+		fn: (signal: AbortSignal) => Promise<T>,
 		options: { waitTimeoutMs: number; leaseTtlMs: number },
 	): Promise<T> {
 		return await this.locks.withLease(LockNamespace.AGENT_TEST_CHAT, key, fn, options);

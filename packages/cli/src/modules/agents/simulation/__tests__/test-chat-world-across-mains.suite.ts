@@ -1538,11 +1538,11 @@ export function describeTestChatAcrossMains(
 
 			/** A whole turn that holds the lock of the chat, as a draft run does. */
 			async function lockedTurn(main: Main, testChatId: string, name: ToolName) {
-				const release = await main.sessions.holdTestChat(ownerOf(testChatId));
+				const hold = await main.sessions.holdTestChat(ownerOf(testChatId));
 				try {
 					return await turn(main, testChatId, name);
 				} finally {
-					await release();
+					await hold.release();
 				}
 			}
 
@@ -1550,7 +1550,7 @@ export function describeTestChatAcrossMains(
 				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
 				const testChatId = newTestChat();
 				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
-				const release = await mainA.sessions.holdTestChat(ownerOf(testChatId));
+				const hold = await mainA.sessions.holdTestChat(ownerOf(testChatId));
 				const second = await startTurn(mainA, testChatId);
 
 				const run = commitOn(mainB, testChatId, [first.toolCallId]);
@@ -1558,7 +1558,7 @@ export function describeTestChatAcrossMains(
 				await Promise.race([run, new Promise((resolve) => setTimeout(resolve, 100))]);
 				const post = await callTool(second, 'Send_Slack');
 				await second.saveWorld();
-				await release();
+				await hold.release();
 
 				await expect(run).resolves.toMatchObject({
 					results: [{ actionId: first.toolCallId, status: 'done' }],
@@ -1604,14 +1604,14 @@ export function describeTestChatAcrossMains(
 				const mainB = startMain('main-b', { testChatLockWaitMs: 50 });
 				const testChatId = newTestChat();
 				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
-				const release = await mainA.sessions.holdTestChat(ownerOf(testChatId));
+				const hold = await mainA.sessions.holdTestChat(ownerOf(testChatId));
 
 				await expect(commitOn(mainB, testChatId, [first.toolCallId])).rejects.toThrow(
 					TEST_CHAT_BUSY,
 				);
 				expect(mainB.replay).not.toHaveBeenCalled();
 
-				await release();
+				await hold.release();
 				await expect(commitOn(mainB, testChatId, [first.toolCallId])).resolves.toMatchObject({
 					results: [{ actionId: first.toolCallId, status: 'done' }],
 				});
@@ -1630,6 +1630,43 @@ export function describeTestChatAcrossMains(
 				await expect(commitOn(mainB, testChatId, [first.toolCallId])).resolves.toMatchObject({
 					results: [{ actionId: first.toolCallId, status: 'done' }],
 				});
+			});
+
+			it('starts no more held actions after a Run loses the lock, and keeps what it did', async () => {
+				const lost = new AbortController();
+				const mainA = startMain('main-a');
+				const mainB = startMain('main-b', undefined, store, (connection) =>
+					delegateTo(connection, {
+						withChatLock: async (key, fn, options) =>
+							await connection.withChatLock(key, async () => await fn(lost.signal), options),
+					}),
+				);
+				const testChatId = newTestChat();
+				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
+				const second = await lockedTurn(mainA, testChatId, 'Send_Slack');
+				const actionIds = [first.toolCallId, second.toolCallId];
+				// The lock goes while the first action runs. That action cannot be undone.
+				mainB.replay.mockImplementationOnce(async () => {
+					lost.abort();
+					return { ok: true };
+				});
+
+				const run = await commitOn(mainB, testChatId, actionIds);
+
+				expect(mainB.replay).toHaveBeenCalledTimes(1);
+				expect(run.results).toEqual([
+					{ actionId: first.toolCallId, toolName: 'Send_Slack', status: 'done' },
+					{
+						actionId: second.toolCallId,
+						toolName: 'Send_Slack',
+						status: 'failed',
+						error:
+							'This action did not run, because the test chat may have changed during the Run. Try again.',
+					},
+				]);
+				const again = await commitOn(mainA, testChatId, actionIds);
+				expect(again.results.map((result) => result.status)).toEqual(['already_committed', 'done']);
+				expect(mainA.replay).toHaveBeenCalledTimes(1);
 			});
 
 			it('tells the user once on the next turn when a main dropped its save', async () => {

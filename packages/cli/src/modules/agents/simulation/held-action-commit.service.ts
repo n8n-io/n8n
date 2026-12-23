@@ -33,6 +33,9 @@ const DEFAULT_ERROR_MESSAGE = 'Action execution failed.';
 const ALREADY_FAILED_PREFIX =
 	'This action failed earlier and did not run again, because the service may have received it.';
 
+const LOCK_LOST_MESSAGE =
+	'This action did not run, because the test chat may have changed during the Run. Try again.';
+
 export interface CommitHeldActionsInput {
 	agentId: string;
 	projectId: string;
@@ -80,17 +83,18 @@ export class HeldActionCommitService {
 		};
 		// A turn on another main can save the world of the chat at the same time. The lock makes
 		// the Run wait for the turn, so neither drops the changes of the other.
-		const release = await this.simulationSessions.holdTestChat(owner);
+		const hold = await this.simulationSessions.holdTestChat(owner);
 		try {
-			return await this.commitWhileHeld(input, owner);
+			return await this.commitWhileHeld(input, owner, hold.signal);
 		} finally {
-			await release();
+			await hold.release();
 		}
 	}
 
 	private async commitWhileHeld(
 		input: CommitHeldActionsInput,
 		owner: Pick<CommitHeldActionsInput, 'user' | 'projectId' | 'agentId' | 'testChatId'>,
+		lockLost: AbortSignal,
 	): Promise<AgentTestRunCommitResponse> {
 		const session = await this.simulationSessions.getSession(owner);
 		if (!session) {
@@ -212,6 +216,7 @@ export class HeldActionCommitService {
 				throw error;
 			}
 
+			let started = false;
 			try {
 				let toolsByName: Map<string, BuiltTool>;
 				try {
@@ -252,7 +257,7 @@ export class HeldActionCommitService {
 						continue;
 					}
 
-					let guardrailError: string | undefined;
+					let notRunError: string | undefined;
 					try {
 						const stopCode = await firstBeforeToolStop(guardrailHooks, {
 							toolCallId: action.actionId,
@@ -260,22 +265,26 @@ export class HeldActionCommitService {
 							input: action.input,
 							runId: input.executionId ?? action.actionId,
 						});
-						if (stopCode) guardrailError = `Tool call stopped by guardrail: ${stopCode}`;
+						if (stopCode) notRunError = `Tool call stopped by guardrail: ${stopCode}`;
 					} catch (error) {
-						guardrailError = toSafeErrorMessage(error);
+						notRunError = toSafeErrorMessage(error);
 					}
+					// Another main can work on the chat now, so start no more real actions. An action
+					// that already runs cannot be undone: it ends, and its result is saved.
+					if (lockLost.aborted) notRunError = LOCK_LOST_MESSAGE;
 					// Nothing was sent, so release the claim.
-					if (guardrailError !== undefined) {
+					if (notRunError !== undefined) {
 						await release(action.actionId);
 						results[index] = {
 							actionId: action.actionId,
 							toolName: action.toolName,
 							status: 'failed',
-							error: guardrailError,
+							error: notRunError,
 						};
 						continue;
 					}
 
+					started = true;
 					try {
 						const output = await tool.handler(action.input, {
 							toolCallId: action.actionId,
@@ -328,8 +337,9 @@ export class HeldActionCommitService {
 				}
 			} finally {
 				await this.runtimeLoader.closeRuntime(runtime.agent, input.agentId);
-				// Another main can run the next commit, so it must see which actions ran.
-				await session.saveWorld();
+				// Another main can run the next commit, so it must see which actions ran. After a lost
+				// lock with no action started, a save adds nothing and can drop the turn of that main.
+				if (started || !lockLost.aborted) await session.saveWorld();
 			}
 		}
 

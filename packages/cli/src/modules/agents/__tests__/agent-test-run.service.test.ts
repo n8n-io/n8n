@@ -807,8 +807,11 @@ describe('AgentTestRunService', () => {
 			});
 			simulationSessions.holdTestChat.mockImplementation(async () => {
 				order.push('hold');
-				return async () => {
-					order.push('release');
+				return {
+					signal: new AbortController().signal,
+					release: async () => {
+						order.push('release');
+					},
 				};
 			});
 			simulationSessions.openForDraftRun.mockImplementation(async () => {
@@ -827,7 +830,10 @@ describe('AgentTestRunService', () => {
 		it('gives back the lock of the test chat when the turn fails', async () => {
 			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
 			const release = vi.fn(async () => {});
-			simulationSessions.holdTestChat.mockResolvedValue(release);
+			simulationSessions.holdTestChat.mockResolvedValue({
+				signal: new AbortController().signal,
+				release,
+			});
 			simulationSessions.openForDraftRun.mockResolvedValue(
 				mock<SimulationSession>({ worldId: 'world-1' }),
 			);
