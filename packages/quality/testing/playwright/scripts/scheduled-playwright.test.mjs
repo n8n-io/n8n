@@ -70,6 +70,8 @@ it('keeps a compatible worker across claims and reports only the two owned files
 	const logs = events.filter((e) => e.pid);
 	expect(logs.map((e) => e.file)).toEqual(['b.spec.js', 'c.spec.js', 'c.spec.js']);
 	expect(logs[0].pid).toBe(logs[1].pid);
+	expect(output).toMatch(/DevHub: claim=\d+ms specs=1 worker=initial/);
+	expect(output).toMatch(/DevHub: claim=\d+ms specs=1 worker=reused/);
 	expect(events.filter((e) => e.spec).map((e) => [e.machine, e.spec.split('/').pop()])).toEqual([
 		['runner-2', 'b.spec.js'],
 		['runner-2', 'c.spec.js'],
@@ -89,6 +91,6 @@ it('keeps a compatible worker across claims and reports only the two owned files
 it('fails rather than running unclaimed tests when the broker loses the run', () => {
 	const { status, events, output } = probe('lost');
 	expect(status, output).toBe(1);
-	expect(output).toContain('DevHub scheduler next: HTTP 400');
+	expect(output).toContain('DevHub scheduler next: HTTP 400 (Unknown run)');
 	expect(events.filter((e) => e.pid).map((e) => e.file)).toEqual(['b.spec.js']);
 }, 20000);

@@ -3,6 +3,25 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const endpoint = 'https://devhub.services.n8n.cloud/api/v1/ci/scheduler';
 
+const schedulerErrors = new Set([
+	'Unknown run',
+	'Incompatible scheduler policy',
+	'Invalid scheduler plan',
+	'Metrics must match selected specs',
+	'Runner limit reached',
+	'Scheduler unavailable',
+	'Invalid manifest',
+	'Different manifest',
+	'Duplicate test IDs',
+	'Expired or stale claim',
+	'Unknown claim',
+	'Missing or invalid test IDs',
+	'Stale runner',
+	'Runner capacity reached',
+	'Scheduler plan limit reached',
+	'Scheduler workflow not authorized',
+]);
+
 // A runner can outlive several GitHub identity tokens. Keep the token in this process only.
 export function schedulerClient() {
 	let token;
@@ -40,7 +59,10 @@ export function schedulerClient() {
 				});
 				status = response.status;
 				if (response.ok) return await response.json();
-				throw Error('DevHub scheduler ' + action + ': HTTP ' + status);
+				const detail = await response.json().catch(() => null);
+				// Do not print an arbitrary response body in a public workflow log.
+				const reason = schedulerErrors.has(detail?.error) ? ' (' + detail.error + ')' : '';
+				throw Error('DevHub scheduler ' + action + ': HTTP ' + status + reason);
 			} catch (error) {
 				// Never create a second plan. An exchange retry uses the same completion ID.
 				if (action === 'plan' || attempt >= 2 || (status < 500 && status !== 401 && status !== 429))
@@ -52,7 +74,7 @@ export function schedulerClient() {
 	};
 }
 
-export async function planRun(specs, maxRunners) {
+export async function planRun(specs, maxRunners, metrics) {
 	if (
 		!specs.length ||
 		!process.env.ACTIONS_ID_TOKEN_REQUEST_URL ||
@@ -65,6 +87,9 @@ export async function planRun(specs, maxRunners) {
 		plan = await schedulerClient()('plan', {
 			changedFiles: [],
 			maxRunners,
+			metrics: Object.fromEntries(
+				specs.filter(({ path }) => metrics[path]).map(({ path }) => [path, metrics[path]]),
+			),
 			specs: specs.map(({ path, fixturePools }) => ({ path, fixturePools })),
 		});
 	} catch (error) {

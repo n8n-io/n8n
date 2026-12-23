@@ -5,7 +5,9 @@ Fixture-pool-aware test distribution across CI shards.
 ## PR scheduling
 
 Janitor selects the specs in n8n. Playwright lists the runnable files and fixture pools.
-The matrix job removes quarantined files and sends only the selection to DevHub.
+The matrix job removes quarantined files. It sends DevHub the selected files, their
+fixture pools, and available Currents durations and flake rates. Live measurements
+for a file take precedence over the checked-in snapshot.
 If no specs match, the job skips E2E. The `force-e2e` label requests the full suite
 for an empty selection. It does not expand a nonempty selection.
 
@@ -14,11 +16,14 @@ batches from the same queue. Compatible batches reuse the worker and container s
 The adapter uses the private Playwright 1.66.0 dispatcher. Run the compatibility tests
 in `scripts/scheduled-playwright.test.mjs` before you update Playwright.
 Each batch has its own Currents reporter. A runner does not report unclaimed tests.
+At the end of each batch, the runner logs the claim time and the Playwright worker
+index. Compare `worker=reused`, `worker=pool-change` and `worker=restarted` with
+`Stack ready` to separate queue latency from container startup.
 
 If GitHub cannot issue an OIDC token, DevHub is unavailable during planning, or a file
-uses multiple fixture pools, CI uses static shards. Only static shards use the Currents
-duration snapshot. After a dynamic run starts, CI requires all runners to pass and
-DevHub to confirm completion. If DevHub restarts or a dynamic job fails, use
+uses multiple fixture pools, CI uses static shards with the same durations.
+After a dynamic run starts, CI requires all runners to pass and DevHub to confirm
+completion. If the queue is lost or a dynamic job fails, use
 **Re-run all jobs**. A new attempt cannot use the previous queue.
 
 ## Static shard distribution

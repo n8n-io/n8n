@@ -206,9 +206,17 @@ function loadMetrics(metricsPath, rootDir) {
 	const file = path.resolve(rootDir, metricsPath);
 	try {
 		const { specs = {} } = JSON.parse(readFileSync(file, 'utf8'));
-		return Object.fromEntries(
-			Object.entries(specs).map(([specPath, data]) => [specPath, data?.avgDuration]),
-		);
+		const metrics = {};
+		for (const [spec, data] of Object.entries(specs)) {
+			const { avgDuration, flakyRate } = data ?? {};
+			// DevHub accepts positive millisecond durations up to one day.
+			if (!Number.isSafeInteger(avgDuration) || avgDuration <= 0 || avgDuration > 86_400_000)
+				continue;
+			metrics[spec] = { avgDuration };
+			if (Number.isFinite(flakyRate) && flakyRate >= 0 && flakyRate <= 1)
+				metrics[spec].flakyRate = flakyRate;
+		}
+		return metrics;
 	} catch (error) {
 		console.error(`Warning: Cannot read metrics file ${file}: ${String(error)}`);
 		return {};
@@ -343,8 +351,12 @@ async function orchestrate() {
 		)
 		// The order of the specs changes the packing.
 		.sort((a, b) => a.path.localeCompare(b.path));
+	const metrics = {
+		...loadMetrics(orchestration.metricsPath, rootDir),
+		...loadMetrics(process.env.PLAYWRIGHT_LIVE_METRICS, rootDir),
+	};
 	if (matrixMode && args.includes('--devhub')) {
-		const plan = await planRun(specs, shards);
+		const plan = await planRun(specs, shards, metrics);
 		if (plan) {
 			// Write the selected files once, not once per matrix entry. Any runner can claim any file.
 			const scheduler = JSON.stringify({ run: plan.run, specs: plan.specs });
@@ -353,7 +365,12 @@ async function orchestrate() {
 				specs.flatMap((s) => s.capabilities),
 				specs.flatMap((s) => s.services),
 			).join(' ');
-			console.error('DevHub: %d specs on %d runners', specs.length, plan.shardCount);
+			console.error(
+				'DevHub: %d specs on %d runners, %d missing timings',
+				specs.length,
+				plan.shardCount,
+				plan.missingTimings,
+			);
 			return {
 				matrix: Array.from({ length: plan.shardCount }, (_, i) => ({
 					shard: i + 1,
@@ -363,11 +380,10 @@ async function orchestrate() {
 			};
 		}
 	}
-	const metrics = {
-		...loadMetrics(orchestration.metricsPath, rootDir),
-		...loadMetrics(process.env.PLAYWRIGHT_LIVE_METRICS, rootDir),
-	};
-	return distributeShards(specs, shards, metrics, orchestration);
+	const durations = Object.fromEntries(
+		Object.entries(metrics).map(([path, data]) => [path, data.avgDuration]),
+	);
+	return distributeShards(specs, shards, durations, orchestration);
 }
 
 if (selectImpactMode) {

@@ -86,28 +86,49 @@ Dispatcher.prototype.run = async function (groups, env) {
 	if (recording && !reporter) throw Error('Batch reporter did not start');
 
 	const send = schedulerClient();
-	let batch, timer, error;
+	let batch, timer, error, claimMs, lastWorker, lastPool;
 	async function nextGroups() {
 		clearInterval(timer);
 		let completed;
 		if (batch) {
 			const worker = dispatcher._workerSlots[0].worker;
+			const batchTests = batch.specs.flatMap(tests);
+			const attempts = batchTests.flatMap((test) => test.results).filter((r) => r.workerIndex >= 0);
+			const firstWorker = attempts[0]?.workerIndex;
+			let transition = 'initial';
+			if (firstWorker === undefined) transition = 'skipped';
+			else if (lastWorker !== undefined) {
+				if (firstWorker === lastWorker) transition = 'reused';
+				else transition = lastPool === batch.pool ? 'restarted' : 'pool-change';
+			}
+			console.error(
+				'DevHub: claim=%dms specs=%d worker=%s index=%s',
+				claimMs,
+				batch.specs.length,
+				transition,
+				firstWorker ?? '-',
+			);
+			if (attempts.length) {
+				lastWorker = attempts.at(-1).workerIndex;
+				lastPool = batch.pool;
+			}
 			// DevHub validates the IDs, but the runner exit code determines success.
 			completed = {
 				id: batch.id,
-				results: batch.specs
-					.flatMap(tests)
+				results: batchTests
 					.filter((t) => t.results.length && t.results.at(-1).status !== 'interrupted')
 					.map((t) => ({ id: t.id, status: t.outcome() })),
 				workerStopped: !worker || worker.didSendStop() || worker.hash() !== batch.pool,
 			};
 		}
+		const started = performance.now();
 		const reply = await send('next', {
 			run,
 			runner,
 			manifest: batch ? undefined : manifest,
 			completed,
 		});
+		claimMs = Math.round(performance.now() - started);
 		batch = reply.batch;
 		if (batch !== null) {
 			if (

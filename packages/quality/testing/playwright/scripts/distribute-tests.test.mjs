@@ -265,13 +265,24 @@ describe('Shard matrix from one Playwright list pass', () => {
 			]);
 			return Response.json(
 				options.body
-					? { strategy: 'dynamic', specs: selected, run, shardCount: 2 }
+					? { strategy: 'dynamic', specs: selected, run, shardCount: 2, missingTimings: 0 }
 					: { value: 'job-identity' },
 			);
 		});
 		vi.stubEnv(
 			'PLAYWRIGHT_IMPACT_SELECTION',
 			JSON.stringify({ mode: 'scoped', specs: [...selected, DISCOVERED[4].path] }),
+		);
+		vi.stubEnv('PLAYWRIGHT_LIVE_METRICS', join(tempDir, 'live.json'));
+		writeFileSync(
+			join(tempDir, 'live.json'),
+			JSON.stringify({
+				specs: {
+					'tests/e2e/a-vault.spec.ts': { avgDuration: 12_000, flakyRate: 0.02, testCount: 3 },
+					'tests/e2e/m-slow.spec.ts': { avgDuration: 86_400_001 },
+					'tests/e2e/z-proxy.spec.ts': { avgDuration: 50_000 },
+				},
+			}),
 		);
 		const matrix = await matrixFor(['--from-impact', '--devhub'], DISCOVERED);
 		expect(calls).toEqual([
@@ -286,6 +297,10 @@ describe('Shard matrix from one Playwright list pass', () => {
 				{
 					changedFiles: [],
 					maxRunners: 4,
+					metrics: {
+						'tests/e2e/a-vault.spec.ts': { avgDuration: 12_000, flakyRate: 0.02 },
+						'tests/e2e/m-slow.spec.ts': { avgDuration: 90_000 },
+					},
 					specs: selected.map((path) => ({ path, fixturePools: ['pool:' + path] })),
 				},
 			],
@@ -296,6 +311,12 @@ describe('Shard matrix from one Playwright list pass', () => {
 				schedulerAttempt: '1',
 				images: 'caddy n8n postgres redis taskRunner vault',
 			})),
+		);
+		expect(console.error).toHaveBeenCalledWith(
+			'DevHub: %d specs on %d runners, %d missing timings',
+			2,
+			2,
+			0,
 		);
 		expect(readFileSync(output, 'utf8').trim()).toBe(
 			'scheduler=' + JSON.stringify({ run, specs: selected }),
