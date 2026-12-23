@@ -1,3 +1,13 @@
+## [3.8.1](https://github.com/n8n-io/n8n/compare/n8n@3.8.0...n8n@3.8.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ai-builder:** Keep onboarding prompts queued while the Assistant opens ([#48529](https://github.com/n8n-io/n8n/issues/48529)) ([4bec8ec](https://github.com/n8n-io/n8n/commit/4bec8ec568d78b6ec696705d45c6f897fd7b7b7d))
+* **core:** Show execution data when a sub-workflow uses a team project credential ([#48482](https://github.com/n8n-io/n8n/issues/48482)) ([dc7215c](https://github.com/n8n-io/n8n/commit/dc7215c903ec2b27a93dc3b80568e2223b2d53d1))
+* **core:** Support overriding sandbox files PH FF on self-hosted with env var ([#48452](https://github.com/n8n-io/n8n/issues/48452)) ([a6562cd](https://github.com/n8n-io/n8n/commit/a6562cd6a9dd1221afe5aee3faed6d4bb0834439))
+
+
 # [3.8.0](https://github.com/n8n-io/n8n/compare/n8n@3.7.0...n8n@3.8.0) (2026-12-22)
 
 
