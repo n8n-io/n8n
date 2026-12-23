@@ -23,6 +23,11 @@ const SLACK_MESSAGE_READS = new Set(['channel:history', 'channel:replies', 'mess
 const LIST_ONLY_READS = new Set(['channel:history', 'message:search']);
 /** Google Calendar operations whose items are events. */
 const CALENDAR_EVENT_READS = new Set(['event:getAll', 'event:get']);
+/** The Gmail lists that can count without text: threads, or messages. */
+const GMAIL_LIST_ONLY_READS = new Set(['thread:getAll', 'message:getAll']);
+
+const GMAIL = 'n8n-nodes-base.gmail';
+const GOOGLE_CALENDAR = 'n8n-nodes-base.googleCalendar';
 
 const isObject = (value: unknown): value is Json =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -162,6 +167,34 @@ export function slimCalendarEvent(event: Json): Json {
 	});
 }
 
+/**
+ * A Google Calendar event without its text, for counting meetings before the read
+ * screen: title, time and series. The description and attachments go.
+ */
+export function listCalendarEvent(event: Json): Json {
+	return compact({
+		id: event.id,
+		summary: event.summary,
+		start: timeOf(event.start),
+		recurringEventId: event.recurringEventId,
+		status: event.status,
+	});
+}
+
+/**
+ * A Gmail thread or message without its text, for counting the threads the user
+ * replied to before the read screen: IDs, labels and the time. The snippet, subject,
+ * sender and body go.
+ */
+export function listGmailItem(item: Json): Json {
+	return compact({
+		id: item.id,
+		threadId: item.threadId,
+		labelIds: item.labelIds,
+		internalDate: item.internalDate,
+	});
+}
+
 const isSlack = (nodeType: string) => nodeType === 'n8n-nodes-base.slack';
 const readKey = (parameters: Record<string, unknown>) =>
 	`${String(parameters.resource)}:${String(parameters.operation)}`;
@@ -171,23 +204,30 @@ export function checkListOnly(
 	nodeType: string,
 	parameters: Record<string, unknown>,
 ): string | undefined {
-	return isSlack(nodeType) && LIST_ONLY_READS.has(readKey(parameters))
-		? undefined
-		: '`listOnly` works only for Slack channel history and message search. Leave it out for other reads.';
+	const key = readKey(parameters);
+	if (isSlack(nodeType) && LIST_ONLY_READS.has(key)) return undefined;
+	if (nodeType === GMAIL && GMAIL_LIST_ONLY_READS.has(key)) return undefined;
+	if (nodeType === GOOGLE_CALENDAR && key === 'event:getAll') return undefined;
+	return '`listOnly` works only for Slack channel history and message search, Gmail thread and message lists, and Google Calendar event lists. Leave it out for other reads.';
 }
 
 /**
  * The function that slims each item of this read, or `undefined` when the read keeps
  * its items whole. Slack message and Google Calendar event reads are slimmed; Gmail and
- * Notion have their own simplified output. `listOnly` drops the Slack text as well.
+ * Notion have their own simplified output. `listOnly` drops the text of Slack messages,
+ * Gmail threads and messages, and Calendar events, for counting.
  */
 export function slimItemFor(
 	nodeType: string,
 	parameters: Record<string, unknown>,
 	listOnly = false,
 ): ((json: Json) => Json) | undefined {
-	if (nodeType === 'n8n-nodes-base.googleCalendar') {
-		return CALENDAR_EVENT_READS.has(readKey(parameters)) ? slimCalendarEvent : undefined;
+	if (nodeType === GOOGLE_CALENDAR) {
+		if (!CALENDAR_EVENT_READS.has(readKey(parameters))) return undefined;
+		return listOnly ? listCalendarEvent : slimCalendarEvent;
+	}
+	if (nodeType === GMAIL) {
+		return listOnly && GMAIL_LIST_ONLY_READS.has(readKey(parameters)) ? listGmailItem : undefined;
 	}
 	if (!isSlack(nodeType) || !SLACK_MESSAGE_READS.has(readKey(parameters))) return undefined;
 	return listOnly ? listSlackMessage : slimSlackMessage;

@@ -1,6 +1,8 @@
 import {
 	SLIM_TEXT_MAX_CHARS,
 	checkListOnly,
+	listCalendarEvent,
+	listGmailItem,
 	listSlackMessage,
 	slimCalendarEvent,
 	slimItemFor,
@@ -98,11 +100,11 @@ describe('slimSlackMessage', () => {
 			ts: '1.0',
 			user: 'U1',
 			text: 'hi',
-			channel: { id: 'C1', name: 'team-growth', is_private: false },
+			channel: { id: 'C1', name: 'support', is_private: false },
 			permalink: 'https://n8n.slack.com/archives/C1/p1',
 		});
 		expect(slim).toMatchObject({
-			channel: { id: 'C1', name: 'team-growth' },
+			channel: { id: 'C1', name: 'support' },
 			permalink: 'https://n8n.slack.com/archives/C1/p1',
 		});
 	});
@@ -152,23 +154,23 @@ describe('listOnly', () => {
 				user: 'U123',
 				text: 'my message',
 				permalink: 'https://example.slack.com/archives/C1/p2',
-				channel: { id: 'C1', name: 'team-growth', is_private: false },
+				channel: { id: 'C1', name: 'support', is_private: false },
 			}),
-		).toEqual({ ts: '2.0', user: 'U123', channel: { id: 'C1', name: 'team-growth' } });
+		).toEqual({ ts: '2.0', user: 'U123', channel: { id: 'C1', name: 'support' } });
 		expect(slimItemFor(SLACK, { resource: 'message', operation: 'search' }, true)).toBe(
 			listSlackMessage,
 		);
 	});
 
-	it('applies only to Slack channel history and message search', () => {
+	it('applies only to reads that can count', () => {
 		expect(checkListOnly(SLACK, { resource: 'channel', operation: 'history' })).toBeUndefined();
 		expect(checkListOnly(SLACK, { resource: 'message', operation: 'search' })).toBeUndefined();
 		expect(checkListOnly(SLACK, { resource: 'channel', operation: 'replies' })).toEqual(
 			expect.any(String),
 		);
-		expect(
-			checkListOnly('n8n-nodes-base.gmail', { resource: 'thread', operation: 'getAll' }),
-		).toEqual(expect.any(String));
+		expect(checkListOnly('n8n-nodes-base.gmail', { resource: 'thread', operation: 'get' })).toEqual(
+			expect.any(String),
+		);
 	});
 });
 
@@ -252,5 +254,61 @@ describe('slimCalendarEvent', () => {
 		expect(
 			slimItemFor(calendar, { resource: 'calendar', operation: 'availability' }),
 		).toBeUndefined();
+	});
+});
+
+describe('listOnly for Gmail and Google Calendar', () => {
+	const GMAIL = 'n8n-nodes-base.gmail';
+	const CALENDAR = 'n8n-nodes-base.googleCalendar';
+
+	it('counts Gmail threads without the snippet, subject or sender', () => {
+		const listed = listGmailItem({
+			id: 't1',
+			threadId: 't1',
+			snippet: 'Hi, could you send me the numbers',
+			Subject: 'Numbers',
+			From: 'someone@example.com',
+			labelIds: ['SENT'],
+			internalDate: '1797331122000',
+		});
+
+		expect(listed).toEqual({
+			id: 't1',
+			threadId: 't1',
+			labelIds: ['SENT'],
+			internalDate: '1797331122000',
+		});
+		expect(slimItemFor(GMAIL, { resource: 'thread', operation: 'getAll' }, true)).toBe(
+			listGmailItem,
+		);
+		expect(slimItemFor(GMAIL, { resource: 'thread', operation: 'getAll' })).toBeUndefined();
+		expect(checkListOnly(GMAIL, { resource: 'thread', operation: 'getAll' })).toBeUndefined();
+		expect(checkListOnly(GMAIL, { resource: 'thread', operation: 'get' })).toEqual(
+			expect.any(String),
+		);
+	});
+
+	it('counts calendar events without the description', () => {
+		const listed = listCalendarEvent({
+			id: 'e1',
+			summary: 'Weekly sync',
+			start: { dateTime: '2026-12-10T14:00:00Z' },
+			recurringEventId: 'series1',
+			status: 'confirmed',
+			description: 'Agenda: numbers from the dashboard',
+			attachments: [{ title: 'Notes', mimeType: 'application/vnd.google-apps.document' }],
+		});
+
+		expect(listed).toEqual({
+			id: 'e1',
+			summary: 'Weekly sync',
+			start: '2026-12-10T14:00:00Z',
+			recurringEventId: 'series1',
+			status: 'confirmed',
+		});
+		expect(slimItemFor(CALENDAR, { resource: 'event', operation: 'getAll' }, true)).toBe(
+			listCalendarEvent,
+		);
+		expect(checkListOnly(CALENDAR, { resource: 'event', operation: 'getAll' })).toBeUndefined();
 	});
 });

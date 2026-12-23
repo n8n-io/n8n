@@ -48,8 +48,8 @@ For every record that might count as human work:
      habit.
    - Split each record into the part that stays the same and the part that
      changes. Only the part that changes can be the person's work.
-   - When the maker fields do not settle it, ask the user once per shape at
-     the shape check (SKILL.md step 4). Until they answer, the card shows a
+   - When the maker fields do not settle it, ask the user once per shape in
+     the steering round (SKILL.md step 5). Until they answer, the card shows a
      best guess with its reason.
 
    **Dates inside the text.** When a record carries a date in its text,
@@ -112,7 +112,8 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
 ## Gmail
 
 - **Read:** `thread` → `getAll` with a search query to list conversations
-  cheaply; then `thread` → `get` with simplified output on for each
+  cheaply (with `listOnly: true` when you only count them, before the read
+  screen); then `thread` → `get` with simplified output on for each
   conversation, and read the conversation, not the list's snippet. For
   "Conversations I replied to", query `newer_than:30d in:sent -in:drafts`;
   a thread you find this way holds what arrived and what the user answered.
@@ -188,6 +189,8 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
   or later, with `timeMin` and `timeMax` as ISO dates over the window. A
   recurring meeting comes back as one event per occurrence, each with its
   `recurringEventId`. Credential: `googleCalendarOAuth2Api`.
+- **Count:** before the read screen, read with `listOnly: true`: title,
+  start and series only, no description or attachments.
 - **Slim events:** `read_node` returns each event as `id`, `summary`,
   `start`, `end`, `recurringEventId`, `recurrence`, `eventType`, `status`,
   `organizer` (`you` or a display name), `attendees_count`, `your_response`,
@@ -205,6 +208,6 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
 `read_node` runs the read operations of any n8n node (operations named get,
 getAll, list, search, read, history, replies and a few more), so a trail to
 another connected tool, such as Jira or Google Sheets, can be read after the
-user agrees at the shape check. Read the node with `get_node_types` first and
+user agrees in the steering round. Read the node with `get_node_types` first and
 set `resource` and `operation`. It never runs HTTP Request, Code, database or
 community nodes. Never read a tool with `execute_node`.

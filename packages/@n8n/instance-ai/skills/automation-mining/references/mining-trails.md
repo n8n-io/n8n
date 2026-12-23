@@ -1,7 +1,7 @@
 ---
 name: mining-trails
 description: >-
-  Load during automation mining at the shape check, to name the trails that
+  Load during automation mining when writing the cards, to name the trails that
   point from a source already read to a tool not yet read, and what each one
   confirms or opens.
 ---
@@ -20,7 +20,7 @@ Each trail can be followed two ways:
 - **Verify and mine**: the same whole read the first source got, in this
   tool's own unit. New cards come from here.
 
-Then one merged shape check.
+Then deepen its cards before the proposals, with no second steering round.
 
 ## Bot posts and workflow output
 
