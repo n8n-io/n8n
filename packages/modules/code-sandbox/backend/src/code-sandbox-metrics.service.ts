@@ -1,25 +1,23 @@
+import { DURATION_BUCKETS_SECONDS } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
-import { CodeExecutionConfig, PrometheusMetricsConfig } from '@n8n/config';
+import { PrometheusMetricsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
+import type {
+	PrometheusMetricsCollector,
+	PrometheusMetricsCollectorOptions,
+} from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import promClient from 'prom-client';
-
-import type { PrometheusMetricsCollector } from './base';
-import { DURATION_BUCKETS_SECONDS } from './constant';
 
 @Service()
 export class PrometheusCodeSandboxMetricsService implements PrometheusMetricsCollector {
+	readonly enabled = true;
+
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
-		private readonly codeExecution: CodeExecutionConfig,
 		private readonly eventService: EventService,
 	) {}
 
-	get enabled(): boolean {
-		return this.codeExecution.backend === 'sandbox';
-	}
-
-	init() {
+	init({ promClient }: PrometheusMetricsCollectorOptions) {
 		const prefix = `${this.config.prefix}code_sandbox_`;
 		const tasks = new promClient.Counter({
 			name: `${prefix}tasks_total`,
