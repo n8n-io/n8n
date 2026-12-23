@@ -37,6 +37,7 @@ import {
 	AGENT_TOOLS,
 	BUILDER_TOOLS,
 	COMMUNITY_PACKAGE_TOOLS,
+	CREDENTIAL_SETUP_TOOLS,
 	CUSTOM_MCP_SERVER_TOOLS,
 	getAllowedToolNames,
 	INSTANCE_CONTEXT_TOOLS,
@@ -449,6 +450,7 @@ describe('McpService scope enforcement', () => {
 				!SKILL_TOOLS.has(name) &&
 				!CUSTOM_MCP_SERVER_TOOLS.has(name) &&
 				!COMMUNITY_PACKAGE_TOOLS.has(name) &&
+				!CREDENTIAL_SETUP_TOOLS.has(name) &&
 				!INSTANCE_CONTEXT_TOOLS.has(name) &&
 				!MIGRATION_REPORT_TOOLS.has(name),
 		);

@@ -56,6 +56,7 @@ function createHarness(
 	vi.mocked(useWorkflowSetupItems).mockReturnValue({
 		credentialsAvailable: computed(() => true),
 		workflowNodes: computed(() => undefined),
+		usedCredentials: ref([]),
 		savedWorkflowChecksum: computed(() => undefined),
 		isCheckingOAuthCredentials: computed(() => false),
 		isWorkflowAvailable: computed(() => available.value),
@@ -72,6 +73,7 @@ function createHarness(
 		isRefreshingWorkflow: refreshing,
 		getNodeByName: vi.fn(),
 		refreshWorkflow,
+		refreshCredentials: vi.fn().mockResolvedValue(undefined),
 	});
 
 	const thread: SetupPanelThreadSource = reactive({

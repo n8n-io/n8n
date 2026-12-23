@@ -18,6 +18,7 @@ import {
 	MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_SAVE_USER_PREFERENCE_TOOL_NAME,
 	MCP_SET_MIGRATION_FINDING_STATUS_TOOL_NAME,
+	MCP_SETUP_CREDENTIALS_TOOL_NAME,
 	MCP_UNDO_USER_PREFERENCE_TOOL_NAME,
 	MCP_UNPUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME,
@@ -66,6 +67,8 @@ export const TOOLS_BY_SCOPE: Record<McpScope, readonly string[]> = {
 		'publish_workflow',
 		'unpublish_workflow',
 		'move_workflows_to_folder',
+		// Only links to the connect page. The user adds the credentials there with their own session.
+		MCP_SETUP_CREDENTIALS_TOOL_NAME,
 		// Builder support tools, so a write-only grant can still build
 		'search_nodes',
 		'get_node_types',
@@ -244,6 +247,11 @@ export const BUILDER_TOOLS: ReadonlySet<string> = new Set([
  * by `isCommunityNodeInstallAvailable` in mcp-tool-availability.test.ts.
  */
 export const COMMUNITY_PACKAGE_TOOLS: ReadonlySet<string> = new Set(['install_community_node']);
+
+/** Registered only with the builder and while the `177_mcp_credential_setup` flag is on. */
+export const CREDENTIAL_SETUP_TOOLS: ReadonlySet<string> = new Set([
+	MCP_SETUP_CREDENTIALS_TOOL_NAME,
+]);
 
 /** Context tools that also require the instance-ai module and the activity log. */
 export const ACTIVITY_LOG_TOOLS: ReadonlySet<string> = new Set([

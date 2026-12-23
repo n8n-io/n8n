@@ -17,6 +17,7 @@ import { SkillsGate, SkillSyncGate } from '@/modules/skills';
 import {
 	ACTIVITY_LOG_TOOLS,
 	BUILDER_TOOLS,
+	CREDENTIAL_SETUP_TOOLS,
 	FOLDER_FEATURE_TOOLS,
 	SKILL_SOURCE_TOOLS,
 	TOOLS_BY_SCOPE,
@@ -27,6 +28,7 @@ import {
 	areCustomMcpServerToolsAvailable,
 	canReadMigrationReport,
 	isCommunityNodeInstallAvailable,
+	isCredentialSetupAvailable,
 	areMcpPreferencesAvailable,
 	isMigrationReportAvailable,
 } from './mcp-tool-availability';
@@ -127,6 +129,8 @@ export class McpProtectedResource implements ProtectedResource {
 		const workflowFormsAvailable =
 			this.mcpConfig.workflowFormsEnabled && this.globalConfig.endpoints.mcpAppsEnabled;
 
+		const credentialSetupAvailable = await isCredentialSetupAvailable(this.globalConfig);
+
 		return Object.fromEntries(
 			Object.entries(TOOLS_BY_SCOPE)
 				.filter(([scope]) => supportedScopes.has(scope))
@@ -138,7 +142,8 @@ export class McpProtectedResource implements ProtectedResource {
 							(foldersLicensed || !FOLDER_FEATURE_TOOLS.has(tool)) &&
 							(instanceContextAvailable || !ACTIVITY_LOG_TOOLS.has(tool)) &&
 							(skillSourcesAvailable || !SKILL_SOURCE_TOOLS.has(tool)) &&
-							(workflowFormsAvailable || !WORKFLOW_FORM_TOOLS.has(tool)),
+							(workflowFormsAvailable || !WORKFLOW_FORM_TOOLS.has(tool)) &&
+							(credentialSetupAvailable || !CREDENTIAL_SETUP_TOOLS.has(tool)),
 					),
 				]),
 		);

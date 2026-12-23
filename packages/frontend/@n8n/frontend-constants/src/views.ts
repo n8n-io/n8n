@@ -95,6 +95,7 @@ export enum VIEWS {
 	AI_SETTINGS = 'AISettingsView',
 	AI_GATEWAY_SETTINGS = 'AIGatewaySettingsView',
 	OAUTH_CONSENT = 'OAuthConsent',
+	CONNECT_ACCOUNTS = 'ConnectAccounts',
 	MIGRATION_REPORT = 'MigrationReport',
 	MIGRATION_RULE_REPORT = 'MigrationRuleReport',
 	RESOLVERS = 'Resolvers',

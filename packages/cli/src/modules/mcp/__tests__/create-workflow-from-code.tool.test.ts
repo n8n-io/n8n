@@ -340,6 +340,109 @@ describe('create-workflow-from-code MCP tool', () => {
 			expect(result.isError).toBeUndefined();
 		});
 
+		test('gives the connect page link with the missing credentials', async () => {
+			nodeTypes.getByNameAndVersion.mockReturnValue({
+				description: { group: ['transform'], properties: [], credentials: [{ name: 'slackApi' }] },
+			} as never);
+			const credentialSetup = { getDisplayName: () => 'Slack API', isOneClick: () => true };
+
+			const response = parseResult(
+				await callHandler({ code: 'const wf = ...' }, createTool(undefined, { credentialSetup })),
+			);
+
+			expect(response.missingCredentials).toMatchObject([{ credentialType: 'slackApi' }]);
+			expect(response.connectUrl).toBe('https://n8n.example.com/connect/wf-saved-1?user=user-1');
+		});
+
+		describe('with credential setup', () => {
+			const credentialSetup = {
+				getDisplayName: (type: string) => type,
+				isOneClick: (type: string) => type === 'slackOAuth2Api',
+			};
+
+			beforeEach(() => {
+				nodeTypes.getByNameAndVersion.mockReturnValue({
+					description: {
+						group: ['transform'],
+						properties: [
+							{
+								displayName: 'Authentication',
+								name: 'authentication',
+								type: 'options',
+								options: [
+									{ name: 'Token', value: 'accessToken' },
+									{ name: 'OAuth2', value: 'oAuth2' },
+								],
+								default: 'accessToken',
+							},
+						],
+						credentials: [
+							{ name: 'slackApi', displayOptions: { show: { authentication: ['accessToken'] } } },
+							{
+								name: 'slackOAuth2Api',
+								displayOptions: { show: { authentication: ['oAuth2'] } },
+							},
+						],
+					},
+				} as never);
+				mockParseAndValidate.mockResolvedValue({
+					workflow: {
+						...mockWorkflowJson,
+						nodes: [{ ...mockNodes[1], name: 'Slack', parameters: {} }],
+					},
+					warnings: [],
+				});
+				// The first pass finds no token. The second pass sees the OAuth method.
+				mockAutoPopulateNodeCredentials
+					.mockResolvedValueOnce({
+						assignments: [],
+						skippedHttpNodes: [],
+						outcomes: [{ nodeName: 'Slack', credentialType: 'slackApi', source: 'none' }],
+					})
+					.mockImplementationOnce(async ({ nodes }: { nodes: INode[] }) => {
+						nodes[0].credentials = { slackOAuth2Api: { id: 'saved-1', name: 'My Slack' } };
+						return {
+							assignments: [
+								{ nodeName: 'Slack', credentialName: 'My Slack', credentialType: 'slackOAuth2Api' },
+							],
+							skippedHttpNodes: [],
+							outcomes: [{ nodeName: 'Slack', credentialType: 'slackOAuth2Api', source: 'user' }],
+						};
+					});
+				vi.mocked(credentialsService.getCredentialsAUserCanUseInAWorkflow).mockResolvedValue([
+					{ id: 'saved-1', name: 'My Slack', type: 'slackOAuth2Api' },
+				] as never);
+			});
+
+			afterEach(() => {
+				mockAutoPopulateNodeCredentials.mockReset();
+				vi.mocked(credentialsService.getCredentialsAUserCanUseInAWorkflow).mockResolvedValue([]);
+			});
+
+			test('uses a saved account of another method, and does not ask for a new one', async () => {
+				const response = parseResult(
+					await callHandler({ code: 'const wf = ...' }, createTool(undefined, { credentialSetup })),
+				);
+
+				expect(response).not.toHaveProperty('missingCredentials');
+				expect(response.autoAssignedCredentials).toEqual([
+					{ nodeName: 'Slack', credentialName: 'My Slack', credentialType: 'slackOAuth2Api' },
+				]);
+				expect(mockTrackAutoassignOutcomes.mock.calls[0][3]).toEqual([
+					{ nodeName: 'Slack', credentialType: 'slackOAuth2Api', source: 'user' },
+				]);
+			});
+
+			test('lists a saved account whose sign-in is not complete', async () => {
+				const tool = createTool(undefined, { credentialSetup, isConnected: async () => false });
+				const response = parseResult(await callHandler({ code: 'const wf = ...' }, tool));
+
+				expect(response.missingCredentials).toMatchObject([
+					{ credentialType: 'slackOAuth2Api', nodeNames: ['Slack'] },
+				]);
+			});
+		});
+
 		test('surfaces validation warnings in the response', async () => {
 			const warning = {
 				code: 'INVALID_OUTPUT_INDEX',

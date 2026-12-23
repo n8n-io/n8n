@@ -23,7 +23,10 @@ import {
 } from '@/features/credentials/credentials.store';
 import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
 import { hasOAuthTokenData } from '@/features/credentials/composables/oauthCallback';
-import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
+import type {
+	ICredentialsResponse,
+	IUsedCredential,
+} from '@/features/credentials/credentials.types';
 import {
 	createWorkflowDocumentId,
 	deriveHomeProject,
@@ -127,6 +130,11 @@ export function useWorkflowSetupItems(
 	 * placeholders, which would read as an empty (but "available") workflow.
 	 */
 	const fetchedWorkflow = ref<IWorkflowDb>();
+	/**
+	 * The stored credentials that the workflow uses, also those the user cannot see. A deleted
+	 * credential is not in the list. A save does not return the list, so only a read sets it.
+	 */
+	const usedCredentials = ref<IUsedCredential[]>([]);
 	const isRefreshingWorkflow = ref(false);
 	let workflowFetchVersion = 0;
 	onScopeDispose(() => {
@@ -149,7 +157,10 @@ export function useWorkflowSetupItems(
 			for (let attempt = 0; attempt < 2 && isCurrentRequest(); attempt++) {
 				try {
 					const workflow = await workflowsListStore.fetchWorkflow(id);
-					if (isCurrentRequest()) fetchedWorkflow.value = workflow;
+					if (isCurrentRequest()) {
+						fetchedWorkflow.value = workflow;
+						usedCredentials.value = workflow.usedCredentials ?? [];
+					}
 					return;
 				} catch {
 					// Keep the current rows if both attempts fail.
@@ -194,14 +205,15 @@ export function useWorkflowSetupItems(
 	// Refetch this workflow's scope, not the store's last one: the slice is
 	// last-writer-wins and another view may have re-anchored it elsewhere.
 	function refreshUsableSlice() {
+		void refreshCredentials().catch(() => {});
+	}
+
+	/** Rejects when the list cannot load, for a host that shows the error. */
+	async function refreshCredentials() {
 		const id = toValue(workflowId);
-		if (id)
-			void credentialsStore
-				.fetchUsableCredentials(usableCredentialsScope(id))
-				.then(() => {
-					if (toValue(workflowId) === id) credentialsLoadedForWorkflow.value = id;
-				})
-				.catch(() => {});
+		if (!id) return;
+		await credentialsStore.fetchUsableCredentials(usableCredentialsScope(id));
+		if (toValue(workflowId) === id) credentialsLoadedForWorkflow.value = id;
 	}
 	listenForCredentialChanges({
 		store: credentialsStore,
@@ -500,6 +512,7 @@ export function useWorkflowSetupItems(
 	return {
 		credentialsAvailable,
 		workflowNodes,
+		usedCredentials,
 		savedWorkflowChecksum: computed(() => fetchedWorkflow.value?.checksum),
 		isCheckingOAuthCredentials,
 		isWorkflowAvailable,
@@ -514,5 +527,6 @@ export function useWorkflowSetupItems(
 		isRefreshingWorkflow,
 		getNodeByName,
 		refreshWorkflow,
+		refreshCredentials,
 	};
 }

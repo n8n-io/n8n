@@ -64,6 +64,7 @@ const RESTRICTED_TYPE_SURFACES = [
 	'node_credentials',
 	'credential_card',
 	'credential_edit',
+	'connect_accounts',
 	'transfer_dialog',
 	'workflow_list',
 ] as const;

@@ -56,6 +56,8 @@ const ErrorView = async () => await import('@/app/views/ErrorView.vue');
 const EntityNotFound = async () => await import('@/app/views/EntityNotFound.vue');
 const EntityUnAuthorised = async () => await import('@/app/views/EntityUnAuthorised.vue');
 const OAuthConsentView = async () => await import('@/app/views/OAuthConsentView.vue');
+const ConnectAccountsView = async () =>
+	await import('@/features/credentials/views/ConnectAccountsView.vue');
 const ForgotMyPasswordView = async () =>
 	await import('@/features/core/auth/views/ForgotMyPasswordView.vue');
 
@@ -587,6 +589,16 @@ export const routes: RouteRecordRaw[] = [
 		component: OAuthConsentView,
 		meta: {
 			// Standalone authorization screen, rendered without the app sidebar.
+			layout: 'auth',
+			middleware: ['authenticated'],
+		},
+	},
+	{
+		path: '/connect/:workflowId',
+		name: VIEWS.CONNECT_ACCOUNTS,
+		component: ConnectAccountsView,
+		meta: {
+			// Opened from an MCP client, so it is rendered without the app sidebar.
 			layout: 'auth',
 			middleware: ['authenticated'],
 		},

@@ -1,5 +1,6 @@
 import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
+import { PostHogClient } from '@n8n/backend-services';
 import type { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { hasGlobalScope, type AuthPrincipal } from '@n8n/permissions';
@@ -8,6 +9,7 @@ import type { CommunityPackagesConfig } from '@/modules/community-packages/commu
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 
 import type { McpConfig } from './mcp.config';
+import { MCP_CREDENTIAL_SETUP_FLAG } from './mcp.constants';
 
 /**
  * Whether this instance has a migration report to serve: a target version is
@@ -58,6 +60,14 @@ export async function areCustomMcpServerToolsAvailable(
 	if (!moduleRegistry.isActive('mcp-servers')) return false;
 	const { CustomMcpServersGate } = await import('@n8n/backend-module-mcp-servers');
 	return await Container.get(CustomMcpServersGate).isEnabled();
+}
+
+/** Whether `setup_credentials` is available: the builder and the instance PostHog flag are on. */
+export async function isCredentialSetupAvailable(globalConfig: GlobalConfig): Promise<boolean> {
+	if (!globalConfig.endpoints.mcpBuilderEnabled) return false;
+	const flag =
+		await Container.get(PostHogClient).getFeatureFlagForInstance(MCP_CREDENTIAL_SETUP_FLAG);
+	return flag === true;
 }
 
 /**
