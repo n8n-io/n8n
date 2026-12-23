@@ -65,6 +65,30 @@ function parseNumericParameter(value: unknown, parameterName: string, node: INod
 	return parsedValue;
 }
 
+const gmTextOperationParameters: Record<string, string[]> = {
+	border: ['borderColor'],
+	composite: ['operator'],
+	create: ['backgroundColor'],
+	draw: ['color'],
+	rotate: ['backgroundColor'],
+	text: ['fontColor'],
+	transparent: ['color'],
+};
+
+// GraphicsMagick does not pass these characters through as literal argument text.
+// No color or compose operator that GraphicsMagick accepts contains them.
+const DISALLOWED_GM_CHARACTERS = /[@*?[\]{}]/;
+
+function assertValidGmText(value: unknown, parameterName: string, node: INode): void {
+	// Check the text form: the process receives non-string values (e.g. arrays) as strings
+	if (DISALLOWED_GM_CHARACTERS.test(String(value))) {
+		throw new NodeOperationError(
+			node,
+			`The value of "${parameterName}" contains a character that is not allowed: @ * ? [ ] { }`,
+		);
+	}
+}
+
 const VALID_IMAGE_FORMATS = new Set(['bmp', 'gif', 'jpeg', 'png', 'tiff', 'tif', 'webp']);
 
 function validateImageFormat(format: unknown, node: INode): string {
@@ -1260,6 +1284,10 @@ export class EditImage implements INodeType {
 							parameterName,
 							node,
 						);
+					}
+
+					for (const parameterName of gmTextOperationParameters[operationName] ?? []) {
+						assertValidGmText(operationData[parameterName], parameterName, node);
 					}
 				}
 

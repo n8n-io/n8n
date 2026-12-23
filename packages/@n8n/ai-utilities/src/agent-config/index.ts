@@ -24,8 +24,10 @@ export {
 	classifyMcpTool,
 	compileMcpToolPermissions,
 	compileStricterMcpToolPermissions,
+	findUnmatchedMcpToolKeys,
 	resolveMcpToolPermission,
 	type CompiledMcpToolPermissions,
 	type McpToolAnnotations,
 	type McpToolDescriptor,
+	type McpToolPermissionOptions,
 } from './mcp-tool-permissions';

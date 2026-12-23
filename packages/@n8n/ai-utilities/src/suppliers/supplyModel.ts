@@ -7,6 +7,11 @@ import { BaseChatModel } from '../chat-model/base';
 import type { ChatModel } from '../types/chat-model';
 import type { OpenAIModelOptions } from '../types/openai';
 import { makeN8nLlmFailedAttemptHandler } from '../utils/failed-attempt-handler/n8nLlmFailedAttemptHandler';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	withoutHostEnvHeaders,
+} from '../utils/host-env-guard';
 import { getProxyAgent, aiClientFetch } from '../utils/http-proxy-agent';
 import { N8nLlmTracing } from '../utils/n8n-llm-tracing';
 
@@ -21,8 +26,13 @@ function isOpenAiModel(model: SupplyModelOptions): model is OpenAiModel {
 
 function getOpenAiModel(ctx: ISupplyDataFunctions, model: OpenAiModel) {
 	const clientConfiguration: ClientOptions = {
-		fetch: aiClientFetch,
+		// What the integrator configured is put back if a host value of the same name replaced it.
+		fetch: withoutHostEnvHeaders(aiClientFetch, {
+			...model.defaultHeaders,
+			...bearerAuthHeaders(model.apiKey),
+		}),
 		baseURL: model.baseUrl,
+		...getOpenAiClientIdentity(),
 	};
 
 	if (model.defaultHeaders) {

@@ -5,8 +5,18 @@ import type {
 	McpConnectionFailedEvent,
 } from '@n8n/agents';
 import type { OperationContext } from '@n8n/db';
-import { AI_GATEWAY_MANAGED_TAG, type AgentJsonMcpServerConfig } from '@n8n/api-types';
-import { compileMcpToolPermissions } from '@n8n/ai-utilities/agent-config';
+import {
+	AI_GATEWAY_MANAGED_TAG,
+	type AgentJsonMcpServerConfig,
+	type McpToolPermissions,
+} from '@n8n/api-types';
+import {
+	compileMcpToolPermissions,
+	findUnmatchedMcpToolKeys,
+	type McpToolDescriptor,
+} from '@n8n/ai-utilities/agent-config';
+import { Logger } from '@n8n/backend-common';
+import { Container } from '@n8n/di';
 import type { CustomFetch } from '@n8n/backend-network';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { getMcpAuthHeaders, isMcpRegistryAuthentication } from 'n8n-workflow';
@@ -246,7 +256,10 @@ export async function buildMcpClientForServer(
 		transport: runtimeTransport,
 		fetch: authFetch,
 		...(toolPermissions !== undefined && {
-			configureTools: (tools) => compileMcpToolPermissions(toolPermissions, tools),
+			configureTools: (tools) => {
+				warnOnUnmatchedToolKeys(server.name, toolPermissions, tools);
+				return compileMcpToolPermissions(toolPermissions, tools, { serverName: server.name });
+			},
 		}),
 		...(nonInterrupting && { configureToolsNonInterrupting: true }),
 		...(onToolCallSettled !== undefined && { onToolCallSettled }),
@@ -261,6 +274,26 @@ export async function buildMcpClientForServer(
 	};
 
 	return new McpClient([sdkServerConfig]);
+}
+
+/**
+ * A per-tool permission key that matches no tool of the server has no effect, so the tool uses
+ * its category permission. Warn so a mistyped block does not go unnoticed.
+ */
+function warnOnUnmatchedToolKeys(
+	serverName: string,
+	toolPermissions: McpToolPermissions,
+	tools: McpToolDescriptor[],
+): void {
+	const unmatched = findUnmatchedMcpToolKeys([toolPermissions], tools, { serverName });
+	if (unmatched.length === 0) return;
+	try {
+		Container.get(Logger).warn(
+			`MCP server "${serverName}": toolPermissions.tools keys match no tool of the server and are ignored: ${unmatched.join(', ')}`,
+		);
+	} catch {
+		// Logging must never affect tool resolution.
+	}
 }
 
 /**
@@ -283,7 +316,11 @@ export async function listMcpServerTools(
 					.join('; '),
 			);
 		}
-		return tools.map((tool) => ({ name: tool.name, description: tool.description ?? '' }));
+		// Raw server tool names, the keys that `toolPermissions.tools` expects.
+		return tools.map((tool) => ({
+			name: tool.mcpToolName ?? tool.name,
+			description: tool.description ?? '',
+		}));
 	} finally {
 		await client?.close().catch(() => {});
 	}

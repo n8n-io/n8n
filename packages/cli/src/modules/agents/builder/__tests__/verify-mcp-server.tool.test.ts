@@ -178,6 +178,46 @@ describe('buildVerifyMcpServerTool', () => {
 		});
 	});
 
+	it('rejects toolPermissions keys that match no tool of the server', async () => {
+		buildMcpClientForServerMock.mockResolvedValue(
+			makeMcpClient({
+				listTools: vi
+					.fn()
+					.mockResolvedValue([
+						{ name: 'Linear_Prod_list_issues', mcpToolName: 'list_issues', description: 'd' },
+					]),
+			}),
+		);
+		const tool = buildVerifyMcpServerTool(makeDeps());
+		const permissions = (tools: Record<string, 'blocked'>) => ({
+			categories: { read: 'always_allow' as const, write: 'always_allow' as const },
+			tools,
+		});
+
+		const rejected = await tool.handler!(
+			{
+				name: 'Linear Prod',
+				url: 'https://example.test/mcp',
+				toolPermissions: permissions({ list_isues: 'blocked' }),
+			},
+			{} as never,
+		);
+		const accepted = await tool.handler!(
+			{
+				name: 'Linear Prod',
+				url: 'https://example.test/mcp',
+				toolPermissions: permissions({ Linear_Prod_list_issues: 'blocked' }),
+			},
+			{} as never,
+		);
+
+		expect(rejected).toMatchObject({ ok: false, error: expect.stringContaining('list_isues') });
+		expect(rejected).toMatchObject({
+			error: expect.stringContaining('Valid tool names: list_issues'),
+		});
+		expect(accepted).toMatchObject({ ok: true });
+	});
+
 	it('uses an empty string when a tool has no description', async () => {
 		const mcpClient = makeMcpClient({
 			listTools: vi.fn().mockResolvedValue([{ name: 'silent-tool', description: undefined }]),
@@ -467,7 +507,11 @@ describe('buildVerifyMcpServerTool', () => {
 			{} as never,
 		);
 
-		expect(applyCredentialToMcpServer).toHaveBeenCalledWith('notion', 'cred-42');
+		expect(applyCredentialToMcpServer).toHaveBeenCalledWith(
+			'notion',
+			'cred-42',
+			expect.objectContaining({ url: 'https://example.test/mcp' }),
+		);
 		expect(result).toEqual({
 			ok: true,
 			tools: [{ name: 'echo', description: 'Echo the input', category: 'write' }],
@@ -577,6 +621,69 @@ describe('buildVerifyMcpServerTool', () => {
 		await tool.handler!({ name: 'notion', url: 'https://example.test/mcp' }, {} as never);
 
 		expect(applyCredentialToMcpServer).not.toHaveBeenCalled();
+	});
+
+	it('does not call the credential callback when authentication is none', async () => {
+		const applyCredentialToMcpServer = vi.fn();
+		const mcpClient = makeMcpClient({
+			listTools: vi.fn().mockResolvedValue([{ name: 'echo', description: 'Echo the input' }]),
+		});
+		buildMcpClientForServerMock.mockResolvedValue(mcpClient);
+
+		const tool = buildVerifyMcpServerTool(
+			makeDeps({
+				agentId: 'agent-1',
+				applyCredentialToMcpServer,
+			}),
+		);
+		const result = await tool.handler!(
+			{
+				name: 'notion',
+				url: 'https://example.test/mcp',
+				authentication: 'none',
+				credential: 'cred-42',
+			},
+			{} as never,
+		);
+
+		expect(applyCredentialToMcpServer).not.toHaveBeenCalled();
+		expect(result).toEqual({
+			ok: true,
+			tools: [{ name: 'echo', description: 'Echo the input', category: 'write' }],
+		});
+	});
+
+	it('passes the full verified endpoint to the credential callback', async () => {
+		const applyCredentialToMcpServer = vi.fn().mockResolvedValue({ applied: false });
+		const mcpClient = makeMcpClient({
+			listTools: vi.fn().mockResolvedValue([{ name: 'echo', description: 'Echo the input' }]),
+		});
+		buildMcpClientForServerMock.mockResolvedValue(mcpClient);
+
+		const tool = buildVerifyMcpServerTool(
+			makeDeps({
+				agentId: 'agent-1',
+				applyCredentialToMcpServer,
+			}),
+		);
+		await tool.handler!(
+			{
+				name: 'notion',
+				url: 'https://example.test/mcp',
+				transport: 'sse',
+				authentication: 'bearerAuth',
+				credential: 'cred-42',
+				metadata: { nodeTypeName: 'registry.node' },
+			},
+			{} as never,
+		);
+
+		expect(applyCredentialToMcpServer).toHaveBeenCalledWith('notion', 'cred-42', {
+			url: 'https://example.test/mcp',
+			transport: 'sse',
+			authentication: 'bearerAuth',
+			nodeTypeName: 'registry.node',
+		});
 	});
 });
 
