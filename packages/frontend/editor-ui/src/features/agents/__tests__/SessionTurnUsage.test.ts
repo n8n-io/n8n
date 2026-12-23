@@ -1,4 +1,5 @@
-import { enableAutoUnmount, mount } from '@vue/test-utils';
+import type { N8nTooltip } from '@n8n/design-system';
+import { enableAutoUnmount, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import SessionTurnUsage from '../components/timeline-items/SessionTurnUsage.vue';
@@ -54,7 +55,7 @@ describe('SessionTurnUsage', () => {
 	});
 
 	it('shows the full token count of each part in a tooltip', () => {
-		const tooltips = mountUsage()
+		const tooltips: Array<VueWrapper<InstanceType<typeof N8nTooltip>>> = mountUsage()
 			.get('[data-testid="session-turn-usage-detail"]')
 			.findAllComponents({ name: 'N8nTooltip' });
 

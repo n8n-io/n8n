@@ -3,7 +3,7 @@ import { N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 
-import type { TimelineTokenBreakdown } from '../../session-timeline.types';
+import type { TimelineTokenBreakdown } from '@/features/agents/session-timeline.types';
 
 /**
  * Where the tokens of a turn or a session went, as a stacked meter with a legend:

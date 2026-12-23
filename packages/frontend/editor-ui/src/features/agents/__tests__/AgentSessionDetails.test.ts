@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { computed } from 'vue';
 
-import { SESSION_TIMELINE_FIX_ERRORS_KEY } from '../components/agentChatInjectionKeys';
-import AgentSessionDetails from '../components/session-details/AgentSessionDetails.vue';
-import type { TimelineItem } from '../session-timeline.types';
-import type { SessionTimelineMetadata } from '../types';
+import { SESSION_TIMELINE_FIX_ERRORS_KEY } from '@/features/agents/components/agentChatInjectionKeys';
+import AgentSessionDetails from '@/features/agents/components/session-details/AgentSessionDetails.vue';
+import type { TimelineItem } from '@/features/agents/session-timeline.types';
+import type { SessionTimelineMetadata } from '@/features/agents/types';
 
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({
