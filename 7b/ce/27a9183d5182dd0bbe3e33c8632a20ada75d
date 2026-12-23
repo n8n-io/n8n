@@ -1,0 +1,20 @@
+packages/cli/src/modules/agents/agents.module.ts
+  h_8a472ace01776f 43-44
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-simulator-flag.test.ts
+  h_8a472ace01776f 35-36,39-41,45-46,48-49,51,54-55,57-58,79-82,84-86
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym-test-chat.test.ts
+  h_8a472ace01776f 186
+packages/cli/src/modules/agents/simulation/test-chat-simulator-flag.ts
+  h_8a472ace01776f 24-26,46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7bce27a9183d5182dd0bbe3e33c8632a20ada75d",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
