@@ -19,7 +19,7 @@ export const exportPackageRequestFieldDocs = {
 	},
 	includeSkillAvailability: {
 		description:
-			'Preview. Only instances with the preview turned on accept this option. It writes each exported Skill with its n8n Assistant and MCP client availability, without changing the package format (3). Defaults to false.',
+			'Preview. Only instances with the preview turned on accept this option. It writes each exported Skill with its n8n Assistant and MCP client availability, without changing the package format. Defaults to false.',
 		example: true,
 	},
 	agentIds: {

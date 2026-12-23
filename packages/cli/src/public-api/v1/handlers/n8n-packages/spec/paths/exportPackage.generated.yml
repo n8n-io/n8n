@@ -66,7 +66,7 @@ requestBody:
             description: Include all Skills owned by the selected projects. Requires projectIds and Skill read access.
           includeSkillAvailability:
             type: boolean
-            description: Preview. Only instances with the preview turned on accept this option. It writes each exported Skill with its n8n Assistant and MCP client availability, without changing the package format (3). Defaults to false.
+            description: Preview. Only instances with the preview turned on accept this option. It writes each exported Skill with its n8n Assistant and MCP client availability, without changing the package format. Defaults to false.
             example: true
           agentIds:
             type: array

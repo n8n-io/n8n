@@ -567,7 +567,12 @@ it.each(['project', 'instance'] as const)(
 /** Turns the first Agent's skill into a shared skill that both Agents use. */
 function shareSkill(input: AgentPackageFixture, scope: 'project' | 'instance') {
 	const skill = packageSkill(input);
-	skill.scope = scope;
+	if (scope === 'instance') {
+		const entry = input.manifest.skills[0];
+		delete input.files[`${entry.target}/skill.json`];
+		entry.target = `skills/${entry.id}`;
+		input.files[`${entry.target}/skill.json`] = skill;
+	}
 	source(input, 1).config!.skills = [{ type: 'skill', id: skill.id }];
 	return skill;
 }
@@ -1710,12 +1715,12 @@ describe('Skill snapshot packages', () => {
 	const oldVersionId = '11111111-1111-4111-8111-111111111111';
 	const currentVersionId = '22222222-2222-4222-8222-222222222222';
 
-	function snapshotsFixture(input = fixture()) {
-		const target = `${input.manifest.projects?.[0]?.target ? `${input.manifest.projects[0].target}/` : ''}skills/shared`;
+	function snapshotsFixture(input = fixture(), scope: 'project' | 'instance' = 'project') {
+		const projectTarget = input.manifest.projects?.[0]?.target ?? 'project';
+		const target = scope === 'instance' ? 'skills/shared' : `${projectTarget}/skills/shared`;
 		input.manifest.skills = [{ id: 'shared', name: 'Reference', target }];
 		input.files[`${target}/skill.json`] = {
 			id: 'shared',
-			scope: 'project',
 			currentVersionId,
 			snapshots: [oldVersionId, currentVersionId].map((versionId) => ({
 				versionId,
@@ -1734,10 +1739,9 @@ describe('Skill snapshot packages', () => {
 
 	function twoSkillsFixture() {
 		const input = snapshotsFixture();
-		input.manifest.skills.push({ id: 'extra', name: 'Extra', target: 'skills/extra' });
-		input.files['skills/extra/skill.json'] = {
+		input.manifest.skills.push({ id: 'extra', name: 'Extra', target: 'project/skills/extra' });
+		input.files['project/skills/extra/skill.json'] = {
 			id: 'extra',
-			scope: 'project',
 			currentVersionId: '44444444-4444-4444-8444-444444444444',
 			snapshots: [
 				{
@@ -1967,7 +1971,6 @@ describe('Skill snapshot packages', () => {
 		const lookups = vi.spyOn(Container.get(SkillService), 'findLatest');
 		const plan = await Container.get(PackageSkillSnapshots).plan(
 			request(),
-			input.manifest,
 			skills,
 			[],
 			[],
@@ -2083,9 +2086,11 @@ describe('Skill snapshot packages', () => {
 
 	it('imports distinct pins into one new Skill without a source current version', async () => {
 		const input = snapshotsFixture();
-		const skill = serializedVersionedSkillSchema.parse(input.files['skills/shared/skill.json']);
+		const skill = serializedVersionedSkillSchema.parse(
+			input.files['project/skills/shared/skill.json'],
+		);
 		delete skill.currentVersionId;
-		input.files['skills/shared/skill.json'] = skill;
+		input.files['project/skills/shared/skill.json'] = skill;
 		source(input, 1).config!.skills = [
 			{ type: 'skill', id: 'shared', versionId: currentVersionId },
 		];
@@ -2193,10 +2198,12 @@ describe('Skill snapshot packages', () => {
 		async (state) => {
 			const input = snapshotsFixture();
 			input.manifest.agents = input.manifest.agents.slice(0, 1);
-			const skill = serializedVersionedSkillSchema.parse(input.files['skills/shared/skill.json']);
+			const skill = serializedVersionedSkillSchema.parse(
+				input.files['project/skills/shared/skill.json'],
+			);
 			delete skill.currentVersionId;
 			skill.snapshots = skill.snapshots.slice(0, 1);
-			input.files['skills/shared/skill.json'] = skill;
+			input.files['project/skills/shared/skill.json'] = skill;
 			const createCurrent = async () =>
 				await createSkill({
 					id: 'shared',
@@ -2233,12 +2240,9 @@ describe('Skill snapshot packages', () => {
 	it.each(['project', 'instance'] as const)(
 		'imports %s snapshots before capturing published Agent pins',
 		async (scope) => {
-			const input = snapshotsFixture(publishableFixture(true));
+			const input = snapshotsFixture(publishableFixture(true), scope);
 			const entry = input.manifest.skills[0];
 			const skill = serializedVersionedSkillSchema.parse(input.files[`${entry.target}/skill.json`]);
-			skill.scope = scope;
-			if (scope === 'instance') entry.target = 'skills/shared';
-			input.files[`${entry.target}/skill.json`] = skill;
 			input.manifest.projects!.push({
 				id: 'other_project',
 				name: 'Other',
@@ -2246,7 +2250,7 @@ describe('Skill snapshot packages', () => {
 			});
 			input.files['projects/other/project.json'] = { id: 'other_project', name: 'Other' };
 			input.manifest.skills.unshift({ id: 'unused', name: 'Unused', target: 'skills/unused' });
-			input.files['skills/unused/skill.json'] = { ...skill, id: 'unused', scope: 'instance' };
+			input.files['skills/unused/skill.json'] = { ...skill, id: 'unused' };
 
 			const { result } = await Container.get(ProjectPackageImporter).import(
 				request({ projectId: undefined, publishingPolicy: 'match-source' }),
@@ -2474,12 +2478,9 @@ describe('Skill snapshot packages', () => {
 	it.each(['project', 'instance'] as const)(
 		'imports a selected %s Skill through the archive service',
 		async (scope) => {
-			const input = snapshotsFixture();
+			const input = snapshotsFixture(fixture(), scope);
 			input.manifest.agents = [];
 			input.manifest.selectedSkillIds = ['shared'];
-			const skill = serializedVersionedSkillSchema.parse(input.files['skills/shared/skill.json']);
-			skill.scope = scope;
-			input.files['skills/shared/skill.json'] = skill;
 			const writer = new TarPackageWriter();
 			await writeAgentPackageFixture(writer, input);
 			const inputRequest = importPackageRequest({
@@ -2535,11 +2536,13 @@ describe('Skill snapshot packages', () => {
 			await importSelected(snapshotsFixture());
 			const before = await readSkillTables();
 			const input = snapshotsFixture();
-			const skill = serializedVersionedSkillSchema.parse(input.files['skills/shared/skill.json']);
+			const skill = serializedVersionedSkillSchema.parse(
+				input.files['project/skills/shared/skill.json'],
+			);
 			skill.currentVersionId = skill.snapshots[1].versionId =
 				'33333333-3333-4333-8333-333333333333';
 			skill.snapshots[1].skill.instructions = 'New source instructions.';
-			input.files['skills/shared/skill.json'] = skill;
+			input.files['project/skills/shared/skill.json'] = skill;
 			const applier = Container.get(PackageSkillSnapshots);
 			const apply = applier.apply.bind(applier);
 			vi.spyOn(applier, 'apply').mockImplementationOnce(async (...args) => {
@@ -2575,10 +2578,12 @@ describe('Skill snapshot packages', () => {
 		await importSelected(snapshotsFixture());
 		const before = await readSkillTables();
 		const input = snapshotsFixture();
-		const skill = serializedVersionedSkillSchema.parse(input.files['skills/shared/skill.json']);
+		const skill = serializedVersionedSkillSchema.parse(
+			input.files['project/skills/shared/skill.json'],
+		);
 		const versionId = '33333333-3333-4333-8333-333333333333';
 		skill.snapshots[0].versionId = versionId;
-		input.files['skills/shared/skill.json'] = skill;
+		input.files['project/skills/shared/skill.json'] = skill;
 		source(input, 0).config!.skills = [{ type: 'skill', id: 'shared', versionId }];
 		const { result } = await importSelected(input, { conflictPolicy: 'skip' });
 		expect(await readSkillTables()).toEqual(before);
@@ -2626,13 +2631,10 @@ describe('Skill snapshot packages', () => {
 	])(
 		'reports snapshot writes across removals (workflow: $workflow, failure: $fail)',
 		async ({ workflow, fail }) => {
-			const input = snapshotsFixture();
+			const input = snapshotsFixture(fixture(), 'instance');
 			if (workflow) addWorkflowTool(input);
 			input.manifest.agents = [];
 			input.manifest.selectedSkillIds = ['shared'];
-			const skill = serializedVersionedSkillSchema.parse(input.files['skills/shared/skill.json']);
-			skill.scope = 'instance';
-			input.files['skills/shared/skill.json'] = skill;
 			await createSkill({ id: 'removed', projectId: null, content: { name: 'Removed' } });
 			if (fail)
 				vi.spyOn(Container.get(SkillService), 'deleteChecked').mockRejectedValueOnce(
@@ -2726,9 +2728,11 @@ describe('Skill snapshot packages', () => {
 	it('requires a current snapshot when the request directly selects a pinned-only Skill', async () => {
 		const input = snapshotsFixture();
 		input.manifest.agents = input.manifest.agents.slice(0, 1);
-		const skill = serializedVersionedSkillSchema.parse(input.files['skills/shared/skill.json']);
+		const skill = serializedVersionedSkillSchema.parse(
+			input.files['project/skills/shared/skill.json'],
+		);
 		delete skill.currentVersionId;
-		input.files['skills/shared/skill.json'] = skill;
+		input.files['project/skills/shared/skill.json'] = skill;
 		await expect(importSelected(input, { skillIds: ['shared'] })).rejects.toThrow(
 			'A selected Skill requires a current snapshot.',
 		);
@@ -2779,30 +2783,36 @@ describe('Skill snapshot packages', () => {
 		},
 	);
 
-	it('rejects a project Skill referenced from another package project', async () => {
-		const input = snapshotsFixture(fixture(true));
-		const entry = input.manifest.skills[0];
-		const skill = input.files[`${entry.target}/skill.json`];
-		input.manifest.projects!.push({ id: 'foreign', name: 'Foreign', target: 'projects/foreign' });
-		input.files['projects/foreign/project.json'] = { id: 'foreign', name: 'Foreign' };
-		entry.target = 'projects/foreign/skills/shared';
-		input.files[`${entry.target}/skill.json`] = skill;
-		await expect(
-			Container.get(ProjectPackageImporter).import(
-				request({ projectId: undefined }),
-				await readerFor(input),
-				input.manifest,
-				'package-import',
-			),
-		).rejects.toThrow('another package project');
-		expect(await findSkillIds()).toEqual([]);
-	});
+	it.each([false, true])(
+		'rejects a project Skill referenced from another package project (includes pins: %s)',
+		async (includesPins) => {
+			const input = includesPins ? snapshotsFixture(fixture(true)) : fixture(true);
+			const entry = input.manifest.skills[0];
+			const skill = input.files[`${entry.target}/skill.json`];
+			input.manifest.projects!.push({ id: 'foreign', name: 'Foreign', target: 'projects/foreign' });
+			input.files['projects/foreign/project.json'] = { id: 'foreign', name: 'Foreign' };
+			delete input.files[`${entry.target}/skill.json`];
+			entry.target = `projects/foreign/skills/${entry.id}`;
+			input.files[`${entry.target}/skill.json`] = skill;
+			await expect(
+				Container.get(ProjectPackageImporter).import(
+					request({ projectId: undefined }),
+					await readerFor(input),
+					input.manifest,
+					'package-import',
+				),
+			).rejects.toThrow('another package project');
+			expect(await findSkillIds()).toEqual([]);
+		},
+	);
 
 	it('rejects an absent pinned snapshot before writing', async () => {
 		const input = snapshotsFixture();
-		const skill = serializedVersionedSkillSchema.parse(input.files['skills/shared/skill.json']);
+		const skill = serializedVersionedSkillSchema.parse(
+			input.files['project/skills/shared/skill.json'],
+		);
 		skill.snapshots.shift();
-		input.files['skills/shared/skill.json'] = skill;
+		input.files['project/skills/shared/skill.json'] = skill;
 		const before = await readSkillTables();
 		await expect(importSelected(input)).rejects.toThrow('missing snapshot');
 		expect(await readSkillTables()).toEqual(before);

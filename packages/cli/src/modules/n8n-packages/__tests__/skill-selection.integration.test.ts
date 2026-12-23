@@ -109,9 +109,14 @@ afterAll(async () => {
 type SkillFixture = Pick<SerializedVersionedSkill, 'id' | 'scope'> &
 	Omit<SerializedSkillSnapshot, 'versionId'>;
 
-function versioned({ id, scope, skill, frontmatter }: SkillFixture): SerializedVersionedSkill {
+function versioned({ id, skill, frontmatter }: SkillFixture) {
 	const versionId = randomUUID();
-	return { id, scope, currentVersionId: versionId, snapshots: [{ versionId, skill, frontmatter }] };
+	return { id, currentVersionId: versionId, snapshots: [{ versionId, skill, frontmatter }] };
+}
+
+function skillEntry({ id, scope, skill }: SkillFixture) {
+	const target = scope === 'project' ? `project/skills/${id}` : `skills/${id}`;
+	return { id, name: skill.name, target };
 }
 
 async function review(
@@ -121,15 +126,9 @@ async function review(
 	conflictPolicy: 'skip' | 'new-version' = 'new-version',
 ) {
 	const request = importPackageRequest({ user, packageBuffer: Buffer.alloc(0), conflictPolicy });
-	const skills = selected.map(versioned);
+	const skills = selected.map((skill) => ({ ...versioned(skill), scope: skill.scope }));
 	const plan = await Container.get(PackageSkillSnapshots).plan(
 		request,
-		{
-			packageFormatVersion: '1',
-			sourceN8nVersion: '2.0.0',
-			sourceId: 'source',
-			skills: selected.map(({ id, skill }) => ({ id, name: skill.name, target: `skills/${id}` })),
-		},
 		skills,
 		skills.map((skill) => ({
 			skill,
@@ -144,8 +143,11 @@ async function review(
 
 async function archive(skills: SkillFixture[], version = '1', agentSkillIds?: string[]) {
 	const writer = new TarPackageWriter();
-	for (const skill of skills)
-		writer.writeFile(`skills/${skill.id}/skill.json`, JSON.stringify(versioned(skill)));
+	const entries = skills.map((skill) => {
+		const entry = skillEntry(skill);
+		writer.writeFile(`${entry.target}/skill.json`, JSON.stringify(versioned(skill)));
+		return entry;
+	});
 	if (agentSkillIds) {
 		writer.writeFile(
 			'agents/imported/agent-metadata.json',
@@ -174,7 +176,7 @@ async function archive(skills: SkillFixture[], version = '1', agentSkillIds?: st
 			packageFormatVersion: version,
 			sourceN8nVersion: '2.0.0',
 			sourceId: 'source',
-			skills: skills.map(({ id, skill }) => ({ id, name: skill.name, target: `skills/${id}` })),
+			skills: entries,
 			...(agentSkillIds
 				? { agents: [{ id: 'imported-agent', name: 'Imported agent', target: 'agents/imported' }] }
 				: {}),
@@ -226,7 +228,13 @@ it.each(['project', 'instance'] as const)(
 		const packageBuffer = await streamToBuffer(exported.stream);
 		expect(exported.counts.skills).toBe(1);
 		const reader = new TarPackageReader(packageBuffer, new PackageImportConfig());
-		expect(await Container.get(N8nPackageParser).getManifest(reader)).toMatchObject({
+		const manifest = await Container.get(N8nPackageParser).getManifest(reader);
+		const target = manifest.skills![0].target;
+		expect(target).toMatch(scope === 'project' ? /^project\/skills\/[^/]+$/ : /^skills\/[^/]+$/);
+		expect(
+			JSON.parse((await reader.readFile(`${target}/skill.json`)).toString()),
+		).not.toHaveProperty('scope');
+		expect(manifest).toMatchObject({
 			packageFormatVersion: '1',
 			selectedSkillIds: [id],
 		});
@@ -1414,6 +1422,42 @@ it('exports project Skills without Agents and retains an explicit empty collecti
 		selectedSkillIds: [],
 	});
 });
+
+it.each([false, true])(
+	'previews and applies same-name project and instance Skills (include availability: %s)',
+	async (includeSkillAvailability) => {
+		process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
+		const project = await createTeamProject('Skills', owner);
+		const local = await createSkill({ projectId: project.id, content });
+		const global = await createSkill({ projectId: null, content });
+		const skillIds = [local.id, global.id];
+		const exported = await service.exportPackage({
+			user: owner,
+			projectIds: [project.id],
+			skillIds,
+			includeSkillAvailability,
+		});
+		const packageBuffer = await streamToBuffer(exported.stream);
+		await deleteAllSkills();
+		const plan = await service.planPackageSelection(
+			importPackageRequest({ user: owner, packageBuffer, conflictPolicy: 'new-version' }),
+			new TarPackageReader(packageBuffer, new PackageImportConfig()),
+			{ selectedProjectId: project.id, selectedWorkflowIds: [], selectedSkillIds: skillIds },
+			'check',
+		);
+		expect(plan.issues).toEqual([]);
+		expect(plan.skillPlan?.outcomes).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ localId: local.id, projectId: project.id }),
+				expect.objectContaining({ localId: global.id, projectId: null }),
+			]),
+		);
+		expect(await findSkillIds()).toEqual([]);
+		await service.applyPackagePlan(plan);
+		expect(await findSkill(local.id)).toMatchObject({ projectId: project.id });
+		expect(await findSkill(global.id)).toMatchObject({ projectId: null });
+	},
+);
 
 it('previews a project Skill selection without changing unselected Skills', async () => {
 	const project = await createTeamProject('Selected Skills', owner);
