@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomUUID } from 'node:crypto';
 
 import {
 	DELEGATE_SUB_AGENT_TOOL_NAME,
@@ -199,9 +198,6 @@ export class SimulationSession {
 
 	private lostWorldDetail: string | undefined;
 
-	// A cached runtime keeps this session's hooks, so a replacement session needs its own runtime.
-	private readonly instanceId = randomUUID();
-
 	private readonly activeCalls = new AsyncLocalStorage<ActiveToolCall>();
 
 	private readonly decisions = new Map<string, ToolCallSimulation>();
@@ -246,10 +242,6 @@ export class SimulationSession {
 	 */
 	async saveWorld(): Promise<void> {
 		await this.saveWorldFn?.();
-	}
-
-	get runtimeCacheKey(): string {
-		return `simulation:${this.testChatId}:${this.instanceId}`;
 	}
 
 	/** For example after the agent's tools changed mid-chat. */
