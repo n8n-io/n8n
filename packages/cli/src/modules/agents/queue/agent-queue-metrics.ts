@@ -42,7 +42,8 @@ export type AgentQueueMetricEvent =
 	| { type: 'intake-rejected' }
 	/** A main rejected an agent turn with a busy error. */
 	| { type: 'turn-rejected'; reason: AgentTurnRejectReason }
-	| { type: 'relay-dropped'; channel: 'execution-update' | 'agent-update' | 'stream' };
+	| { type: 'relay-dropped'; channel: 'execution-update' | 'agent-update' | 'stream' }
+	| { type: 'turn-timed-out' };
 
 export interface AgentQueueGauges {
 	/** Agent turns that run in this process now. */

@@ -44,6 +44,8 @@ These limits are fixed:
 - One main keeps at most 200 live chat streams. Over that, the chat loads the reply when it is ready.
 - Above `N8N_MEMORY_GUARD_HOLD_LEVEL` (default `0.8`), a main starts no new turns and opens no new live streams. This check runs even when the memory guard is off.
 
+`N8N_AGENTS_TURN_TIMEOUT` stops a turn that runs longer than the given number of seconds. The default of `0` means no limit.
+
 Use database or S3 storage for binary data, so that workers can read agent files.
 
 ## Sizing
