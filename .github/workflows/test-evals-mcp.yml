@@ -269,6 +269,8 @@ jobs:
           # Build model rides claude's native env var (no CLI flag): the eval CLI
           # reads it, pins a default when unset, and records it as build_model.
           ANTHROPIC_MODEL: ${{ inputs.build-model }}
+          CLAUDE_CODE_EFFORT_LEVEL: 'medium'
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: '128000'
           N8N_INSTANCE_AI_MODEL_API_KEY: ${{ secrets.EVALS_ANTHROPIC_KEY }}
           LANGSMITH_TRACING: 'true'
           LANGSMITH_ENDPOINT: ${{ secrets.EVALS_LANGSMITH_ENDPOINT }}
