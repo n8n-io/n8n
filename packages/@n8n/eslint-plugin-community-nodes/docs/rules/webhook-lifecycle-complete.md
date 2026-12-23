@@ -47,7 +47,18 @@ the rule can't read a value that is computed or that a later spread can replace.
 
 Do not add `checkExists`, `create`, and `delete` methods that do nothing.
 When `checkExists` returns `false`, n8n calls `create` each time the workflow
-is activated.
+is activated. Do not register or delete the webhook on the service from other
+code, such as `trigger()`: n8n does not call `delete` for these webhooks, so the
+service continues to send events after the workflow is deactivated.
+
+n8n can't create a secret for a webhook that the user registers by hand, so
+anyone who has the URL can send requests to it. If the service signs its
+requests, put the signing secret in a credential and verify the signature in
+`webhook()` before you return the payload. Compute the signature from the raw
+body (`req.rawBody`), not from the parsed body, and compare with
+`timingSafeEqual`. If the service signs a token that holds a hash of the body
+(for example a JWT with a `sha256` claim), verify the token, then compare the
+hash of the raw body with the claim.
 
 ## Examples
 
@@ -114,12 +125,16 @@ export class MyTrigger implements INodeType {
 }
 ```
 
-A webhook that the user registers on the service by hand:
+A webhook that the user registers on the service by hand, with a signature
+check on each request:
 
 ```typescript
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
 export class MyTrigger implements INodeType {
   description: INodeTypeDescription = {
     // ...
+    credentials: [{ name: 'myServiceApi', required: true }],
     webhooks: [
       {
         name: 'default',
@@ -141,7 +156,21 @@ export class MyTrigger implements INodeType {
   };
 
   async webhook(this: IWebhookFunctions): Promise<IWebhookResponseData> {
-    // Verify the request signature, then return the payload.
+    const { signingSecret } = await this.getCredentials<{ signingSecret: string }>(
+      'myServiceApi',
+    );
+    const req = this.getRequestObject();
+
+    const received = Buffer.from(req.header('x-signature') ?? '');
+    const expected = Buffer.from(
+      createHmac('sha256', signingSecret).update(req.rawBody).digest('hex'),
+    );
+    if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
+      this.getResponseObject().status(401).send('Invalid signature');
+      return { noWebhookResponse: true };
+    }
+
+    return { workflowData: [this.helpers.returnJsonArray(this.getBodyData())] };
   }
 }
 ```
