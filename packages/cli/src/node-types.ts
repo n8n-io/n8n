@@ -76,7 +76,7 @@ export class NodeTypes implements INodeTypes {
 		}
 
 		// A given version is checked as it is, so a version that the node does not declare is
-		// deprecated when the node has a listed version.
+		// deprecated when the node declares a listed version.
 		return this.nodeSoftExclude.isVersionDeprecatedByAdmin(
 			nodeTypeName,
 			version ?? resolvedVersion,

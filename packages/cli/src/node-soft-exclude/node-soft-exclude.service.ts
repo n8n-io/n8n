@@ -108,14 +108,15 @@ export class NodeSoftExcludeService {
 	}
 
 	/**
-	 * True for a listed version. With `declared`, also true for a version that the node does
-	 * not declare, when the node has a listed version.
+	 * True for a listed version. With `declared`, a version that the node does not declare is
+	 * deprecated when the node declares a listed version.
 	 */
 	isVersionDeprecatedByAdmin(nodeType: string, version: number, declared?: number[]): boolean {
 		const listed = this.adminDeprecated.get(nodeType);
 		if (!listed) return false;
 		const numericVersion = Number(version);
-		return listed.has(numericVersion) || declared?.includes(numericVersion) === false;
+		if (!declared || declared.includes(numericVersion)) return listed.has(numericVersion);
+		return declared.some((v) => listed.has(v));
 	}
 
 	/**

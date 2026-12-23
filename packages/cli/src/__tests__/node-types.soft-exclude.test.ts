@@ -164,7 +164,7 @@ describe('NodeTypes with soft exclude', () => {
 			);
 		});
 
-		it('treats a version that the node does not declare as deprecated when the node has a listed version', async () => {
+		it('treats a version that the node does not declare as deprecated when the node declares a listed version', async () => {
 			await setUp([], withList('n8n-nodes-base.plain@1'));
 			expect(
 				nodeTypes.getByNameAndVersion('n8n-nodes-base.plain', 0.5).description.deprecated,
@@ -173,6 +173,15 @@ describe('NodeTypes with soft exclude', () => {
 			await setUp([], withList());
 			expect(
 				nodeTypes.getByNameAndVersion('n8n-nodes-base.plain', 0.5).description.deprecated,
+			).toBeUndefined();
+
+			// The node does not declare the listed version.
+			await setUp([], withList('n8n-nodes-base.plain@9'));
+			expect(
+				nodeTypes.getByNameAndVersion('n8n-nodes-base.plain', 0.5).description.deprecated,
+			).toBeUndefined();
+			expect(
+				nodeTypes.getByNameAndVersion('n8n-nodes-base.plain', 9).description.deprecated,
 			).toBeUndefined();
 		});
 
