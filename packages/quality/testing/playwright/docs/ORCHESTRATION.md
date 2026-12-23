@@ -2,7 +2,26 @@
 
 Fixture-pool-aware test distribution across CI shards.
 
-## How It Works
+## PR scheduling
+
+Janitor selects the specs in n8n. Playwright lists the runnable files and fixture pools.
+The matrix job removes quarantined files and sends only the selection to DevHub.
+If no specs match, the job skips E2E. The `force-e2e` label requests the full suite
+for an empty selection. It does not expand a nonempty selection.
+
+DevHub chooses up to 20 runners. Each runner uses one Playwright process and claims
+batches from the same queue. Compatible batches reuse the worker and container stack.
+The adapter uses the private Playwright 1.66.0 dispatcher. Run the compatibility tests
+in `scripts/scheduled-playwright.test.mjs` before you update Playwright.
+Each batch has its own Currents reporter. A runner does not report unclaimed tests.
+
+If GitHub cannot issue an OIDC token, DevHub is unavailable during planning, or a file
+uses multiple fixture pools, CI uses static shards. Only static shards use the Currents
+duration snapshot. After a dynamic run starts, CI requires all runners to pass and
+DevHub to confirm completion. If DevHub restarts or a dynamic job fails, use
+**Re-run all jobs**. A new attempt cannot use the previous queue.
+
+## Static shard distribution
 
 | Step | What Happens |
 |------|--------------|
@@ -23,8 +42,8 @@ define these groups. They select filters, reports, and Docker image pre-pulls.
 
 ### Why the Shard Count Has a Limit
 
-Each shard pays about 3.4 minutes of fixed setup: checkout, Setup Environment,
-browser install, and image load. This cost does not change with the size of the
+The Docker build runs once. Each shard still needs checkout, environment setup,
+browser installation and an image load. This cost does not change with the size of the
 workload. An impact-scoped PR selects only a few specs. Without a limit, the
 packer distributes those few minutes of tests over many runners, and each runner
 pays the full setup cost.
@@ -132,7 +151,7 @@ test.describe('Feature', () => {
 
 ## Attempt-Aware Retry Filtering
 
-When a shard fails in CI and the user clicks **Re-run failed jobs**, GitHub re-runs the full shard manifest. `janitor filter-shard` shrinks that to just the specs that failed in the previous attempt.
+When a static shard fails in CI and the user clicks **Re-run failed jobs**, GitHub re-runs the full shard manifest. `janitor filter-shard` shrinks that to just the specs that failed in the previous attempt.
 
 ```bash
 echo "$MATRIX_SPECS" | janitor filter-shard
@@ -174,7 +193,7 @@ the test time that a shard uses in CI. Use `Total test time` and
 `Expected wall-clock` to compare the shards with each other. Do not use them as
 absolute predictions. `targetShardDuration` uses these same units.
 
-## Architecture
+## Static shard architecture
 
 ```
 playwright test --list                @n8n/test-impact              distribute-tests.mjs
@@ -194,7 +213,7 @@ capabilities, and services. `distribute-tests.mjs` reads `orchestration` setting
 `distributeShards` from `@n8n/test-impact` directly. It uses capabilities and services only
 to select the Docker images for each shard.
 
-In PR CI, `Install & Build` runs impact selection with `--select-impact` before it requests a Docker image. If no product E2E specs match, CI skips the product E2E matrix and shards. Engine E2E and performance tests can still request the image. Otherwise, the matrix job passes the saved selection to `--from-impact` and runs Playwright discovery and shard packing while the image builds.
+In PR CI, `Install & Build` runs impact selection with `--select-impact` before it requests a Docker image. If no product E2E specs match, CI skips the product E2E matrix and shards. Engine E2E and performance tests can still request the image. Otherwise, the matrix job passes the saved selection to `--from-impact --devhub` and plans the run while the image builds.
 
 ## Scripts
 
