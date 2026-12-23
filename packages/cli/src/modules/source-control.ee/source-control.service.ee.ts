@@ -535,9 +535,10 @@ export class SourceControlService {
 		user: User,
 		options: PullWorkFolderRequestDto,
 		publicApi: PublicApiCaller = false,
+		apiKeyScopes?: string[],
 	): Promise<{ statusCode: number; statusResult: SourceControlledFile[] }> {
 		return await this.workfolderMutex(
-			async () => await this.pullWorkfolderWithoutLock(user, options, publicApi),
+			async () => await this.pullWorkfolderWithoutLock(user, options, publicApi, apiKeyScopes),
 		);
 	}
 
@@ -545,11 +546,13 @@ export class SourceControlService {
 		user: User,
 		options: PullWorkFolderRequestDto,
 		publicApi: PublicApiCaller,
+		apiKeyScopes?: string[],
 	): Promise<{ statusCode: number; statusResult: SourceControlledFile[] }> {
 		await this.sanityCheck();
 
 		const statusResult = await this.sourceControlStatusService.getStatus(user, {
 			direction: 'pull',
+			apiKeyScopes,
 			verbose: false,
 			preferLocalVersion: false,
 			publicApi,

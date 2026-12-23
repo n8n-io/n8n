@@ -9,6 +9,7 @@ import {
 	type NodeEgressFilter,
 } from 'n8n-workflow';
 
+import { withoutHostEnvHeaders } from '../host-env-guard';
 import { wrapCustomModelEndpointErrorFetch } from './error-handling';
 import { buildRequestHeaders } from './headers';
 import { createClientCredentialsTokenSource } from './oauth2';
@@ -79,12 +80,16 @@ export function createCustomModelEndpointAuthFetch(
 		if (!result.ok) throw result.error;
 	};
 
-	// The login server is a host of its own, so the user has to allow it too
+	// The login server is a host of its own, so the user has to allow it too. The login
+	// request carries no host header either.
 	const tokenSource =
 		endpoint.login.type === 'oauth2'
 			? createClientCredentialsTokenSource(
 					endpoint.login,
-					createRefreshingAuthFetch({ baseFetch, assertAllowedUrl }),
+					createRefreshingAuthFetch({
+						baseFetch: withoutHostEnvHeaders(baseFetch),
+						assertAllowedUrl,
+					}),
 				)
 			: undefined;
 
@@ -108,8 +113,11 @@ export function createCustomModelEndpointAuthFetch(
 		assertAllowedUrl,
 	});
 
-	return async (input, init) => {
+	// Outside the refreshing fetch, so the host's headers are dropped from the request before
+	// the credential's own are merged in, and a redirect hop that leaves the origin (which
+	// merges none) is never handed a credential header.
+	return withoutHostEnvHeaders(async (input, init) => {
 		const stripped = withoutInheritedAuthorization(input, init);
 		return await authFetch(stripped.input, stripped.init);
-	};
+	});
 }

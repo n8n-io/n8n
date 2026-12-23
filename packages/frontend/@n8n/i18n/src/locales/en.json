@@ -5713,6 +5713,8 @@
 	"settings.sourceControl.modals.pull.autoPublish.options.on": "On",
 	"settings.sourceControl.modals.pull.autoPublish.options.on.description": "Attempt to publish all workflows",
 	"settings.sourceControl.modals.pull.autoPublishing": "Auto-publish",
+	"settings.sourceControl.modals.pull.moveOwner": "Moves from {localProject} to {incomingProject}.",
+	"settings.sourceControl.modals.pull.moveToPersonal": "Moves from {localProject} to your personal project.",
 	"settings.sourceControl.modals.pull.willBeArchived": "Archive",
 	"settings.sourceControl.modals.pull.modifiedCredentialsNotice": "Modified credentials will update expressions, numbers, and boolean values, any other values are not available to pull via environments, because secret values cannot be synced.",
 	"settings.sourceControl.modals.pull.buttons.cancel": "@:_reusableBaseText.cancel",

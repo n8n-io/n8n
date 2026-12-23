@@ -112,6 +112,9 @@ responses:
                   - type
                   - projectId
                   - projectName
+              transferTo:
+                type: string
+                nullable: true
               publishingError:
                 type: string
               publishingErrorDetails:
@@ -279,6 +282,9 @@ responses:
                   - type
                   - projectId
                   - projectName
+              transferTo:
+                type: string
+                nullable: true
               publishingError:
                 type: string
               publishingErrorDetails:

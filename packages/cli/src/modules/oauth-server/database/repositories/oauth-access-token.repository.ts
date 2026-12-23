@@ -20,6 +20,11 @@ export class AccessTokenRepository extends BaseRepository<AccessToken> {
 		await this.managerFor(ctx).insert(AccessToken, token);
 	}
 
+	/** Deletes every access token a user holds for a client. */
+	async deleteForGrant(clientId: string, userId: string, ctx: OperationContext): Promise<void> {
+		await this.managerFor(ctx).delete(AccessToken, { clientId, userId });
+	}
+
 	/** A token is active while its row exists; revocation deletes the row. */
 	async isActive(token: string): Promise<boolean> {
 		return await this.existsBy({ token });

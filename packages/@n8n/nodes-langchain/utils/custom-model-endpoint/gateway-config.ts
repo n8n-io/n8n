@@ -4,6 +4,7 @@ import type { ICredentialDataDecryptedObject, INode } from 'n8n-workflow';
 
 import type { CustomModelEndpointFetchContext } from './auth-fetch';
 import { createCustomModelEndpointAuthFetch, createEndpointBaseFetch } from './auth-fetch';
+import { getOpenAiClientIdentity } from '../host-env-guard';
 import { readCustomModelEndpointCredential, readOpenAiCredential } from './credential-data';
 import type { EndpointCredential } from './types';
 
@@ -86,6 +87,7 @@ export function createCustomModelEndpointConfig(
 		configuration: {
 			baseURL: endpoint.baseUrl,
 			fetch: authFetch,
+			...getOpenAiClientIdentity(),
 		},
 	};
 }

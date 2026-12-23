@@ -1876,6 +1876,169 @@ describe('EditImage Node', () => {
 		});
 	});
 
+	describe('color and operator parameters', () => {
+		const testCases: Array<{
+			operation: string;
+			parameterName: string;
+			parameters: IDataObject;
+		}> = [
+			{
+				operation: 'border',
+				parameterName: 'borderColor',
+				parameters: { borderColor: '#000000', borderWidth: 10, borderHeight: 10 },
+			},
+			{
+				operation: 'create',
+				parameterName: 'backgroundColor',
+				parameters: { backgroundColor: '#ffffff', width: 100, height: 100 },
+			},
+			{
+				operation: 'draw',
+				parameterName: 'color',
+				parameters: {
+					color: '#000000',
+					primitive: 'line',
+					startPositionX: 0,
+					startPositionY: 0,
+					endPositionX: 10,
+					endPositionY: 10,
+				},
+			},
+			{
+				operation: 'rotate',
+				parameterName: 'backgroundColor',
+				parameters: { backgroundColor: '#ffffff', rotate: 90 },
+			},
+			{
+				operation: 'text',
+				parameterName: 'fontColor',
+				parameters: {
+					fontColor: '#000000',
+					fontSize: 18,
+					lineLength: 80,
+					positionX: 0,
+					positionY: 0,
+					text: 'Text',
+				},
+			},
+			{
+				operation: 'transparent',
+				parameterName: 'color',
+				parameters: { color: '#ffffff' },
+			},
+			{
+				operation: 'composite',
+				parameterName: 'operator',
+				parameters: {
+					dataPropertyNameComposite: 'overlay',
+					operator: 'Over',
+					positionX: 0,
+					positionY: 0,
+				},
+			},
+		];
+
+		const mockParameters = (operation: string, parameters: IDataObject) => {
+			const testBuffer = createTestBuffer();
+			const binary = { data: testBuffer.toString('base64'), mimeType: 'image/png' };
+			mockExecuteFunctions.getInputData.mockReturnValue([
+				{ json: {}, binary: { data: binary, overlay: binary } },
+			]);
+			mockExecuteFunctions.getNodeParameter.mockImplementation((paramName: string) => {
+				if (paramName === 'operation') return operation;
+				if (paramName === 'dataPropertyName') return 'data';
+				if (paramName === 'options') return {};
+				if (paramName in parameters) return parameters[paramName];
+				throw new Error(`Unexpected parameter: ${paramName}`);
+			});
+			mockExecuteFunctions.helpers.getBinaryDataBuffer.mockResolvedValue(testBuffer);
+			mockExecuteFunctions.helpers.prepareBinaryData.mockResolvedValue(binary);
+		};
+
+		it.each(testCases)(
+			'should reject a disallowed character in $parameterName for the $operation operation',
+			async ({ operation, parameterName, parameters }) => {
+				mockParameters(operation, { ...parameters, [parameterName]: 'a@b' });
+
+				await expect(editImageNode.execute.call(mockExecuteFunctions)).rejects.toThrow(
+					`The value of "${parameterName}" contains a character that is not allowed`,
+				);
+			},
+		);
+
+		it.each(['red*', '#fff?', 'gray[5]', '{red}', 'a@b'])('should reject "%s"', async (value) => {
+			mockParameters('border', { borderColor: value, borderWidth: 1, borderHeight: 1 });
+
+			await expect(editImageNode.execute.call(mockExecuteFunctions)).rejects.toThrow(
+				'The value of "borderColor" contains a character that is not allowed',
+			);
+			expect(mockGmInstance.borderColor).not.toHaveBeenCalled();
+		});
+
+		it('should check the text form of a non-string value', async () => {
+			mockParameters('border', { borderColor: ['a@b'], borderWidth: 1, borderHeight: 1 });
+
+			await expect(editImageNode.execute.call(mockExecuteFunctions)).rejects.toThrow(
+				'The value of "borderColor" contains a character that is not allowed',
+			);
+			expect(mockGmInstance.borderColor).not.toHaveBeenCalled();
+		});
+
+		// Values that GraphicsMagick accepts, so existing workflows keep working
+		it.each([
+			'#fff',
+			'#00FF00',
+			'#00ff00aa',
+			'#0000ffff0000ffff',
+			'red',
+			'AliceBlue',
+			'gray50',
+			'none',
+			'transparent',
+			'rgb(255, 0, 0)',
+			'rgb( 255 , 0 , 0 )',
+			'rgba(255,0,0,0.5)',
+			'rgb(100%, 0%, 0%)',
+			' red',
+			'#fff ',
+			'',
+		])('should pass the color "%s" to GraphicsMagick unchanged', async (color) => {
+			mockParameters('border', { borderColor: color, borderWidth: 1, borderHeight: 1 });
+
+			await editImageNode.execute.call(mockExecuteFunctions);
+
+			expect(mockGmInstance.borderColor).toHaveBeenCalledWith(color);
+		});
+
+		it.each(['over', 'HardLight'])(
+			'should accept the composite operator "%s"',
+			async (operator) => {
+				mockParameters('composite', { ...testCases.at(-1)!.parameters, operator });
+
+				await editImageNode.execute.call(mockExecuteFunctions);
+
+				expect(mockGmInstance.compose).toHaveBeenCalledWith(operator);
+			},
+		);
+
+		it('should check colors in multiStep operations', async () => {
+			mockParameters('multiStep', {
+				operations: {
+					operations: [
+						{ operation: 'blur', blur: 1, sigma: 1 },
+						{ operation: 'border', borderColor: 'red*', borderWidth: 1, borderHeight: 1 },
+					],
+				},
+			});
+
+			await expect(editImageNode.execute.call(mockExecuteFunctions)).rejects.toThrow(
+				'The value of "borderColor" contains a character that is not allowed',
+			);
+			expect(mockGmInstance.blur).not.toHaveBeenCalled();
+			expect(mockGmInstance.borderColor).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('multiStep operation', () => {
 		it('should process multiple operations in sequence', async () => {
 			const testBuffer = createTestBuffer();
