@@ -32,10 +32,13 @@ import { createOwnerWithApiKey, createUser } from '@test-integration/db/users';
 import { createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
+import { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
 import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
+import { DerivedPackageReader } from '../derived-package';
+import { commitFileSource } from '../git-commit-package-reader';
 import { PromotionChangeService } from '../promotion-change.service';
 import { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
@@ -101,7 +104,7 @@ afterAll(async () => {
 async function disconnectEnvironments() {
 	await Container.get(PromotionRunRepository).delete({});
 	await Container.get(PromotionEnvironmentProjectRepository).delete({});
-	await Container.get(PromotionEnvironmentRepository).delete({});
+	await Container.get(DataSource).getRepository(PromotionEnvironment).delete({});
 	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 }
 
@@ -110,14 +113,17 @@ async function connectNewRemote(name: string) {
 	const remoteUrl = path.join(remoteRoot, `${name}.git`);
 	await cp(emptyRemoteSeed, remoteUrl, { recursive: true });
 	const provider = await insertTokenProvider({ name });
-	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-		name,
-		scope: 'instance',
-		providerId: provider.id,
-		remote: { schemaVersion: 1, remoteUrl },
-		direction: 'promote',
-		settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
-	});
+	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+		{
+			name,
+			scope: 'instance',
+			providerId: provider.id,
+			remote: { schemaVersion: 1, remoteUrl },
+			direction: 'promote',
+			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+		},
+		{},
+	);
 	await Container.get(PromotionsService).clone(environment.id, owner);
 	return { remoteUrl, environment };
 }
@@ -152,8 +158,21 @@ type RawManifest = {
 	};
 };
 
+/** The package derived from the files on `main`. A promotion commits no `manifest.json`. */
 async function branchManifest(remoteUrl: string): Promise<RawManifest> {
-	return jsonParse<RawManifest>(await branchFile(remoteUrl, 'n8n/manifest.json'));
+	const entries = (
+		await createFixtureGit(remoteUrl).raw(['ls-tree', '-r', '--name-only', 'main', '--', 'n8n/'])
+	)
+		.split('\n')
+		.filter((entry) => entry.length > 0);
+	expect(entries).not.toContain('n8n/manifest.json');
+	const files = new Map<string, Buffer>();
+	for (const entry of entries) {
+		files.set(entry.replace(/^n8n\//, ''), Buffer.from(await branchFile(remoteUrl, entry)));
+	}
+	const derived = await Container.get(DerivedPackageReader).read(commitFileSource(files));
+	if (!derived) throw new Error('No package on the branch');
+	return derived.manifest;
 }
 
 /** The commit, the uncommitted changes and the entries of the checkout of an environment. */
@@ -878,14 +897,17 @@ describe('Missing dependencies of an instance Promote', () => {
 		const { environment } = await connectNewRemote('branch');
 		const projectEnvironment = await Container.get(
 			PromotionEnvironmentRepository,
-		).insertEnvironment({
-			name: 'Project',
-			scope: 'projects',
-			providerId: environment.providerId,
-			remote: environment.remote,
-			direction: 'promote',
-			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
-		});
+		).insertEnvironment(
+			{
+				name: 'Project',
+				scope: 'projects',
+				providerId: environment.providerId,
+				remote: environment.remote,
+				direction: 'promote',
+				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+			},
+			{},
+		);
 
 		await server.publicApiAgentFor(owner).get(checkPath(projectEnvironment.id)).expect(400);
 	}, 60_000);

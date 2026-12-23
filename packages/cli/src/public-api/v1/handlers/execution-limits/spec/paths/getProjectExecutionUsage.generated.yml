@@ -41,6 +41,7 @@ responses:
                 - day
                 - week
                 - month
+                - null
               description: The period of the policy of the project. Null when the project has no policy.
               example: month
             periodStart:

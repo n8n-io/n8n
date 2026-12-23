@@ -3,15 +3,13 @@ import type { N8NStartupDiagnostics } from 'n8n-containers';
 import { consumeStartupFailure } from 'n8n-containers';
 import type { N8NStack } from 'n8n-containers/stack';
 
-import type { Sut } from './sut';
+import type { EnvironmentWorkerFixtures } from './environment';
 
 export type ObservabilityTestFixtures = {
 	autoAttachLogs: undefined;
 };
 
-export type ObservabilityWorkerFixtures = {
-	sut: Pick<Sut, 'stack'>;
-};
+type ObservabilityWorkerFixtures = Pick<EnvironmentWorkerFixtures, 'environment'>;
 
 /**
  * `stack.services` is a Proxy whose factory throws when a service isn't in the
@@ -167,14 +165,11 @@ async function attachMetricsOnFailure(stack: N8NStack, testInfo: TestInfo): Prom
  * Auto-attaches container logs and metrics on test failure.
  * Import exports locally with scripts/import-victoria-data.mjs
  */
-export const observabilityFixtures: Fixtures<
-	ObservabilityTestFixtures,
-	ObservabilityWorkerFixtures
-> = {
+export const observabilityFixtures = {
 	autoAttachLogs: [
-		async ({ sut }, use, testInfo) => {
+		async ({ environment }, use, testInfo) => {
 			await use(undefined);
-			const n8nContainer = sut.stack;
+			const n8nContainer = environment.stack;
 
 			const isFailure = testInfo.status !== testInfo.expectedStatus;
 			const alwaysAttach = shouldAlwaysAttachStartup(testInfo);
@@ -212,4 +207,4 @@ export const observabilityFixtures: Fixtures<
 		},
 		{ auto: true },
 	],
-};
+} satisfies Fixtures<ObservabilityTestFixtures, ObservabilityWorkerFixtures>;

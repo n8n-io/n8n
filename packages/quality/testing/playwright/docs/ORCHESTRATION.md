@@ -146,16 +146,23 @@ echo "$MATRIX_SPECS" | janitor filter-shard
 
 ## Refreshing Metrics
 
+For internal PRs, the matrix job fetches seven days of `multi-main:e2e` durations once for all shards.
+It uses the checked-in timings for missing specs, fork PRs, or a failed request.
+The fetch has a five-second limit across all pages. The job writes only to the runner's temporary directory.
+
+To refresh the fallback file, set `CURRENTS_API_KEY` in your environment and run:
+
 ```bash
-CURRENTS_API_KEY=<key> node packages/quality/testing/playwright/scripts/fetch-currents-metrics.mjs --project=nHHLA5
+node packages/quality/testing/playwright/scripts/fetch-currents-metrics.mjs --project=nHHLA5
 ```
 
-This fetches the last 7 days of test durations from Currents, aggregates by spec, and writes to `.github/test-metrics/playwright.json`. The PR-CI project is `nHHLA5` (n8n-ci); the legacy `LRxcNt` project still backs the nightly e2e workflows.
+The snapshot in `.github/test-metrics/playwright.json` contains only measured durations for specs that still exist.
+The planner assigns its default duration (60 seconds) when neither source has a measurement.
+Use `nHHLA5` (n8n-ci) for PRs and `LRxcNt` for the legacy nightly E2E workflows.
 
 **When to refresh:**
 - Weekly (recommended)
 - After significant test changes
-- When adding new specs (optional - they get 60s default)
 
 Stale metrics do not cause an obvious failure. The packer still reports balanced
 shards, because it balances against the durations in the file. The real spread is
@@ -186,6 +193,8 @@ capabilities, and services. `distribute-tests.mjs` reads `orchestration` setting
 `janitor.config.mjs` and spec durations from the metrics file, filters the specs, and calls
 `distributeShards` from `@n8n/test-impact` directly. It uses capabilities and services only
 to select the Docker images for each shard.
+
+In PR CI, `Install & Build` runs impact selection with `--select-impact` before it requests a Docker image. If no product E2E specs match, CI skips the product E2E matrix and shards. Engine E2E and performance tests can still request the image. Otherwise, the matrix job passes the saved selection to `--from-impact` and runs Playwright discovery and shard packing while the image builds.
 
 ## Scripts
 

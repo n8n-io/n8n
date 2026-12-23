@@ -40,6 +40,11 @@ type WorkflowHistoryVersionInput = {
 	versionMetadata?: { name?: string; description?: string };
 };
 
+/** A source whose saves stay disposable when it names them, because it names every save. */
+export function savesDisposableVersions(source?: WorkflowActionSource): boolean {
+	return source === 'n8n-mcp';
+}
+
 @Service()
 export class WorkflowHistoryService {
 	constructor(
@@ -281,6 +286,7 @@ export class WorkflowHistoryService {
 			workflowId,
 			autosaved,
 			settings: pickVersionedSettings(workflow.settings),
+			isDisposable: savesDisposableVersions(source),
 			...(versionMetadata?.name ? { name: versionMetadata.name } : {}),
 			...(versionMetadata?.description ? { description: versionMetadata.description } : {}),
 		};
@@ -312,9 +318,15 @@ export class WorkflowHistoryService {
 			throw new WorkflowHistoryVersionNotFoundError('');
 		}
 
-		await this.updateVersion(workflowId, versionId, updateData);
+		const namesVersion = updateData.name !== undefined || updateData.description !== undefined;
+		const keepsVersion = namesVersion && !savesDisposableVersions(source);
+		await this.updateVersion(
+			workflowId,
+			versionId,
+			keepsVersion ? { ...updateData, isDisposable: false } : updateData,
+		);
 
-		if (updateData.name !== undefined || updateData.description !== undefined) {
+		if (namesVersion) {
 			this.eventService.emit('workflow-version-updated', {
 				user: toUserLike(user),
 				workflowId: workflow.id,

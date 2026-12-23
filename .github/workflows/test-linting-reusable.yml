@@ -31,6 +31,9 @@ env:
   TURBO_SCM_BASE: ${{ inputs.affectedBase }}
   TURBO_SCM_HEAD: ${{ inputs.affectedHead || 'HEAD' }}
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Lint (${{ matrix.name }})

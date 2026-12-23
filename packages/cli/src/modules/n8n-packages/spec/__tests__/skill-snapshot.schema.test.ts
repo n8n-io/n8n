@@ -139,9 +139,9 @@ it.each([
 	expect(serializedVersionedAgentSchema.safeParse({ ...agent, config }).success).toBe(false);
 });
 
-it('keeps format 3 separate from the production manifest schema', () => {
+it('accepts format 3 in the production manifest schema', () => {
 	expect(snapshotPackageManifestSchema.parse(manifest)).toEqual(manifest);
-	expect(packageManifestSchema.safeParse(manifest).success).toBe(false);
+	expect(packageManifestSchema.parse(manifest)).toEqual(manifest);
 });
 
 it.each([

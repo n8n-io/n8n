@@ -137,6 +137,7 @@ interface RenderProps {
 	configValidationStatus?: 'valid' | 'invalid' | null;
 	configValidationIssues?: AgentConfigValidationIssue[];
 	beforePublish?: () => Promise<boolean>;
+	isOverStorageLimit?: boolean;
 }
 
 const blockingIssue: AgentConfigValidationIssue = {
@@ -624,6 +625,77 @@ describe('AgentPublishButton', () => {
 			expect(dot.exists()).toBe(true);
 			expect(dot.classes().some((c) => c.includes('indicatorChanges'))).toBe(true);
 			expect(dot.classes().some((c) => c.includes('indicatorPublished'))).toBe(false);
+		});
+	});
+
+	describe('knowledge storage limit', () => {
+		it('disables Publish with the storage tooltip when the agent is over its limit', async () => {
+			const wrapper = await renderComponent({
+				agent: createAgent({ activeVersionId: null }),
+				isOverStorageLimit: true,
+			});
+
+			expect(
+				wrapper.find('[data-testid="publish-agent-button"]').attributes('disabled'),
+			).toBeDefined();
+			expect(wrapper.get('[data-action="publish"]').attributes('disabled')).toBeDefined();
+			const tooltip = wrapper.find('[data-testid="stub-tooltip"]');
+			expect(tooltip.attributes('data-disabled')).toBe('false');
+			expect(tooltip.attributes('data-content')).toBe(
+				'agents.publish.button.overStorageLimitTooltip',
+			);
+		});
+
+		it('describes the disabled Publish button with the storage reason', async () => {
+			const wrapper = await renderComponent({
+				agent: createAgent({ activeVersionId: null }),
+				isOverStorageLimit: true,
+			});
+
+			const describedBy = wrapper
+				.find('[data-testid="publish-agent-button"]')
+				.attributes('aria-describedby');
+			expect(describedBy).toBeTruthy();
+			expect(wrapper.get(`[id="${describedBy}"]`).text()).toBe(
+				'agents.publish.button.overStorageLimitTooltip',
+			);
+		});
+
+		it('keeps Publish enabled, with no tooltip, when the agent is not over its limit', async () => {
+			const wrapper = await renderComponent({
+				agent: createAgent({ activeVersionId: null }),
+				isOverStorageLimit: false,
+			});
+
+			expect(
+				wrapper.find('[data-testid="publish-agent-button"]').attributes('disabled'),
+			).toBeUndefined();
+			expect(wrapper.find('[data-testid="stub-tooltip"]').attributes('data-disabled')).toBe('true');
+			expect(
+				wrapper.find('[data-testid="publish-agent-button"]').attributes('aria-describedby'),
+			).toBeUndefined();
+		});
+
+		it('shows the refusal of the server with the storage message', async () => {
+			const { publishAgent } = await import('../composables/useAgentApi');
+			const { useToast } = await import('@n8n/composables/useToast');
+			vi.mocked(publishAgent).mockRejectedValue(
+				Object.assign(new Error('over'), {
+					meta: { limit: 'storage', scope: 'agentOverLimit', limitBytes: 100, usedBytes: 200 },
+				}),
+			);
+			const wrapper = await renderComponent({
+				agent: createAgent({ activeVersionId: null }),
+				configValidationStatus: 'valid',
+			});
+
+			await wrapper.find('[data-testid="publish-agent-button"]').trigger('click');
+			await flushPromises();
+
+			expect(useToast().showError).toHaveBeenCalledWith(
+				new Error('agents.builder.storage.refusal.agentOverLimit.message'),
+				'agents.builder.storage.refusal.agentOverLimit.title',
+			);
 		});
 	});
 

@@ -4,20 +4,22 @@ import { MCPModule } from '@n8n/frontend-module-mcp/mcp.module';
 import { ChatModule } from '@/features/ai/chatHub/module.descriptor';
 import { InstanceAiModule } from '@/features/ai/instanceAi/module.descriptor';
 import { AgentsModule } from '@/features/agents/module.descriptor';
-import { InboxModule } from '@n8n/frontend-module-inbox';
-import { InstanceRegistryModule } from '@n8n/frontend-module-instance-registry';
-import { OtelModule } from '@n8n/frontend-module-otel';
+import { InboxModule } from '@n8n/frontend-module-inbox/inbox.module';
+import { InstanceRegistryModule } from '@n8n/frontend-module-instance-registry/instance-registry.module';
+import { OtelModule } from '@n8n/frontend-module-otel/otel.module';
 import { InsightsModule } from '@n8n/frontend-module-insights/insights.module';
 import { PromotionsModule } from '@n8n/frontend-module-promotions/promotions.module';
 import { ContextModule } from '@/features/settings/context/module.descriptor';
 import { LogStreamingModule } from '@n8n/frontend-module-log-streaming/log-streaming.module';
-import { TypeAvailabilityPoliciesModule } from '@n8n/frontend-module-type-availability-policies';
-import { AppsModule } from '@n8n/frontend-module-apps';
-import { EngineV2Module } from '@n8n/frontend-module-engine-v2';
-import { HtmlDisplayModeModule } from '@n8n/frontend-module-html-display-mode';
-import { McpServersModule } from '@n8n/frontend-module-mcp-servers';
+import { TypeAvailabilityPoliciesModule } from '@n8n/frontend-module-type-availability-policies/type-availability-policies.module';
+import { AppsModule } from '@n8n/frontend-module-apps/apps.module';
+import { EngineV2Module } from '@n8n/frontend-module-engine-v2/engine-v2.module';
+import { ExecutionLimitsModule } from '@n8n/frontend-module-execution-limits/execution-limits.module';
+import { HtmlDisplayModeModule } from '@n8n/frontend-module-html-display-mode/html-display-mode.module';
+import { McpServersModule } from '@n8n/frontend-module-mcp-servers/mcp-servers.module';
 import { ApiKeysModule } from '@n8n/frontend-module-api-keys/api-keys.module';
 import { RolesModule } from '@n8n/frontend-module-roles/roles.module';
+import { ModelUsageModule } from '@n8n/frontend-module-model-usage/model-usage.module';
 
 /**
  * The static list is the design, not a placeholder (design §9). n8n self-hosted
@@ -51,8 +53,10 @@ export const modules: FrontendModuleDescription[] = [
 	LogStreamingModule,
 	AppsModule,
 	EngineV2Module,
+	ExecutionLimitsModule,
 	HtmlDisplayModeModule,
 	McpServersModule,
 	ApiKeysModule,
 	RolesModule,
+	ModelUsageModule,
 ];

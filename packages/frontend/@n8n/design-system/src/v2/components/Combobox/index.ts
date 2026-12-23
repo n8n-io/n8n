@@ -4,6 +4,8 @@ export type {
 	ComboboxEmits,
 	ComboboxGroupItem,
 	ComboboxItem,
+	ComboboxItemOverflow,
+	ComboboxMenuWidth,
 	ComboboxItemSlots,
 	ComboboxOptionBase,
 	ComboboxProps,

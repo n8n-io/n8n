@@ -276,7 +276,7 @@ describe('PACKAGE_JSON', () => {
 
 		expect(packageJson.dependencies['@n8n/workflow-sdk']).toBeDefined();
 		expect(packageJson.dependencies.tsx).toBeDefined();
-		expect(packageJson.dependencies.typescript).toBe('7.0.2');
+		expect(packageJson.dependencies.typescript).toBe('7.1.2');
 	});
 
 	it('should omit the registry SDK dependency when workspace SDK linking is enabled', async () => {
@@ -284,7 +284,7 @@ describe('PACKAGE_JSON', () => {
 
 		expect(packageJson.dependencies).not.toHaveProperty('@n8n/workflow-sdk');
 		expect(packageJson.dependencies.tsx).toBeDefined();
-		expect(packageJson.dependencies.typescript).toBe('7.0.2');
+		expect(packageJson.dependencies.typescript).toBe('7.1.2');
 	});
 
 	it('should use local tarballs for snapshot workspace packages', async () => {
@@ -310,7 +310,7 @@ describe('PACKAGE_JSON', () => {
 			'@n8n/utils': 'file:.n8n-packages/n8n-utils-1.55.0.tgz',
 			'@n8n/workflow-sdk': 'file:.n8n-packages/n8n-workflow-sdk-0.41.0.tgz',
 			tsx: expect.any(String),
-			typescript: '7.0.2',
+			typescript: '7.1.2',
 		});
 		expect(packageJson.overrides).toEqual({
 			'@n8n/utils': 'file:.n8n-packages/n8n-utils-1.55.0.tgz',
@@ -1165,6 +1165,32 @@ describe('setupSandboxWorkspace', () => {
 			'npm install --ignore-scripts --no-audit --no-fund --prefer-online',
 		]);
 		expect(context.logger.warn).not.toHaveBeenCalled();
+	});
+
+	it('fails before writing files when the assistant volume does not match and the sandbox has no egress', async () => {
+		const fixture = createVolumeSandboxFixture({
+			schemaVersion: 1,
+			workspaceFilesHash: 'stale-workspace-hash',
+		});
+
+		await expect(
+			fixture.setup(fixture.workspace, createSetupContext(), { noEgress: true }),
+		).rejects.toMatchObject({
+			step: 'install-dependencies',
+			message: expect.stringContaining('outbound network access from the sandbox is off'),
+		});
+
+		expect(installCommandsFrom(fixture.runInSandbox)).toEqual([]);
+		expect(fixture.writeFiles).not.toHaveBeenCalled();
+	});
+
+	it('sets up the workspace from a matching assistant volume when the sandbox has no egress', async () => {
+		const context = createSetupContext();
+		const { fixture } = await createVolumeCopyFixture(PORTABLE_WORKSPACE_ROOT, context);
+
+		await expect(fixture.setup(fixture.workspace, context, { noEgress: true })).resolves.toBe(true);
+
+		expect(installCommandsFrom(fixture.runInSandbox)).toEqual([]);
 	});
 
 	it('falls back to npm install without warning when reading the assistant volume manifest fails', async () => {

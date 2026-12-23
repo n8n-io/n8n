@@ -23,6 +23,7 @@ describe('installNewPackage', () => {
 				nodeTypes: [
 					{ type: 'n8n-nodes-example.example', blockedOn: 'instance', optInAvailable: false },
 				],
+				credentialTypes: [],
 			},
 		};
 		axiosRequest.mockResolvedValueOnce({ data: { data: installedPackage } });

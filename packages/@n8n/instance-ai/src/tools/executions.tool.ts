@@ -35,6 +35,8 @@ import {
 	workflowFilesOf,
 } from './shared/workflow-files';
 
+type ActionSchema = z.ZodObject<{ action: z.ZodType } & z.core.$ZodShape, z.core.$ZodObjectConfig>;
+
 // ── Constants ──────────────────────────────────────────────────────────────
 
 const MAX_TIMEOUT_MS = 600_000;
@@ -84,7 +86,7 @@ const runAction = z.object({
 	action: z.literal('run').describe('Execute a workflow and wait for completion'),
 	approvalSummary: approvalSummarySchema,
 	workflowId: z.string().describe('Workflow ID'),
-	inputData: z.record(z.unknown()).optional().describe(TRIGGER_INPUT_DATA_DESCRIPTION),
+	inputData: z.record(z.string(), z.unknown()).optional().describe(TRIGGER_INPUT_DATA_DESCRIPTION),
 	triggerNodeName: z.string().optional().describe(TRIGGER_NODE_NAME_DESCRIPTION),
 	timeout: z
 		.number()
@@ -113,7 +115,7 @@ const MOCK_INPUT_DESCRIPTION =
 	'question. This does not make a write node safe: the node still runs for ' +
 	'real, only its input is invented.';
 
-const mockInputItem = z.object({ json: z.record(z.unknown()) });
+const mockInputItem = z.object({ json: z.record(z.string(), z.unknown()) });
 
 // Only when the host can pass files to runs. See `actionSchemaFor`.
 const mockInputItemWithFiles = mockInputItem.extend({ files: inputItemFilesSchema });
@@ -148,7 +150,7 @@ const runStepAction = z.object({
 		),
 	mockInput: z.array(mockInputItemWithFiles).optional().describe(MOCK_INPUT_DESCRIPTION),
 	toolArguments: z
-		.union([z.string(), z.record(z.unknown())])
+		.union([z.string(), z.record(z.string(), z.unknown())])
 		.optional()
 		.describe(
 			'Only for a tool node: the arguments an agent would pass it. Keys are the ' +
@@ -247,7 +249,7 @@ const ACTION_SCHEMAS = {
 	'get-node-output': getNodeOutputAction,
 	'get-resolved-node-parameters': getResolvedNodeParametersAction,
 	stop: stopAction,
-} as const satisfies Record<ExecutionToolAction, z.ZodDiscriminatedUnionOption<'action'>>;
+} as const satisfies Record<ExecutionToolAction, ActionSchema>;
 
 type Input = z.infer<(typeof ACTION_SCHEMAS)[ExecutionToolAction]>;
 
@@ -634,10 +636,7 @@ const neverSuspend = async (): Promise<never> => {
 };
 
 /** The input schema of an action, without the file fields when the host cannot store files. */
-function actionSchemaFor(
-	context: InstanceAiContext,
-	action: ExecutionToolAction,
-): z.ZodDiscriminatedUnionOption<'action'> {
+function actionSchemaFor(context: InstanceAiContext, action: ExecutionToolAction): ActionSchema {
 	if (workflowFilesOf(context)) return ACTION_SCHEMAS[action];
 	if (action === 'run') return runAction.omit({ files: true });
 	if (action === 'get-node-output') return getNodeOutputAction.omit({ storeFiles: true });

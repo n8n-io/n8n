@@ -50,6 +50,13 @@ export class CanvasPage extends BasePage {
 		return this.page.locator(`[data-test-id="canvas-node"][data-node-name="${nodeName}"]`);
 	}
 
+	/** Focuses the element of a node, as keyboard navigation does. */
+	async focusNode(nodeName: string): Promise<void> {
+		const node = this.nodeByName(nodeName).locator('xpath=..');
+		await node.focus();
+		await expect(node).toBeFocused();
+	}
+
 	nodeOverflowButton(nodeName: string): Locator {
 		return this.nodeByName(nodeName).getByTestId('overflow-node-button');
 	}
@@ -319,6 +326,11 @@ export class CanvasPage extends BasePage {
 		await responsePromise;
 	}
 
+	async openUnpublishModal(): Promise<void> {
+		await this.clickByTestId('version-menu-button');
+		await this.clickByTestId('version-menu-item-unpublish');
+	}
+
 	async openShareModal(): Promise<void> {
 		await this.clickByTestId('workflow-menu');
 		await this.clickByTestId('workflow-menu-item-share');
@@ -558,12 +570,6 @@ export class CanvasPage extends BasePage {
 		return this.getProductionChecklistActionItem('Test reliability of AI steps');
 	}
 
-	getProductionChecklistActionCompletedIcon(index = 0): Locator {
-		return this.getProductionChecklistActionItem()
-			.nth(index)
-			.locator('svg[data-icon="circle-check"]');
-	}
-
 	async duplicateNode(nodeName: string): Promise<void> {
 		await this.nodeByName(nodeName).click({ button: 'right' });
 		await this.clickContextMenuAction('duplicate');
@@ -787,17 +793,6 @@ export class CanvasPage extends BasePage {
 		await this.page.keyboard.press(keyMap[direction]);
 	}
 
-	/**
-	 * Visit the workflow page with a specific timestamp for NPS survey testing.
-	 * Uses Playwright's clock API to set a fixed time.
-	 */
-	async visitWithTimestamp(timestamp: number): Promise<void> {
-		// Set fixed time using Playwright's clock API
-		await this.page.clock.setFixedTime(timestamp);
-
-		await this.openNewWorkflow();
-	}
-
 	async openNewWorkflow() {
 		await this.page.goto(ROUTES.NEW_WORKFLOW_PAGE);
 	}
@@ -820,6 +815,10 @@ export class CanvasPage extends BasePage {
 
 	async rightClickCanvas(): Promise<void> {
 		await this.canvasBody().click({ button: 'right' });
+	}
+
+	getNodeMenuItem(itemId: string): Locator {
+		return this.page.getByTestId(`canvas-node-menu-item-${itemId}`);
 	}
 
 	getContextMenuItem(itemId: string): Locator {
@@ -911,12 +910,16 @@ export class CanvasPage extends BasePage {
 		return this.manualChat.get();
 	}
 
+	getNodeInputHandleByType(nodeName: string, endpointType: string): Locator {
+		return this.page.locator(
+			`[data-test-id="canvas-node-input-handle"][data-connection-type="${endpointType}"][data-node-name="${nodeName}"]`,
+		);
+	}
+
 	// Input plus endpoints (to add supplemental nodes to parent inputs)
 	getInputPlusEndpointByType(nodeName: string, endpointType: string) {
-		return this.page
-			.locator(
-				`[data-test-id="canvas-node-input-handle"][data-connection-type="${endpointType}"][data-node-name="${nodeName}"] [data-test-id="canvas-handle-plus"]`,
-			)
+		return this.getNodeInputHandleByType(nodeName, endpointType)
+			.getByTestId('canvas-handle-plus')
 			.first();
 	}
 
@@ -992,9 +995,7 @@ export class CanvasPage extends BasePage {
 	 */
 	async getCanvasZoomLevel(): Promise<number> {
 		return await this.page.evaluate(() => {
-			const canvasViewport = document.querySelector(
-				'.vue-flow__transformationpane.vue-flow__container',
-			);
+			const canvasViewport = document.querySelector('.vue-flow__viewport');
 			if (canvasViewport) {
 				const transform = window.getComputedStyle(canvasViewport).transform;
 				if (transform && transform !== 'none') {
@@ -1021,7 +1022,7 @@ export class CanvasPage extends BasePage {
 	async waitForCanvasZoomSettled(stableFrames = 5): Promise<void> {
 		await this.page.waitForFunction(
 			(needed) => {
-				const el = document.querySelector('.vue-flow__transformationpane.vue-flow__container');
+				const el = document.querySelector('.vue-flow__viewport');
 				if (!el) return false;
 				const transform = getComputedStyle(el).transform;
 				const w = window as unknown as { n8nZoomSettle?: { last: string; count: number } };

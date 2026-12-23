@@ -369,7 +369,7 @@ function collectReferences(item: AgentPlanItem, scope: AgentImportBindingScope):
 	}
 	for (const [index, tool] of (item.config?.tools ?? []).entries()) {
 		if (tool.type !== 'node') continue;
-		const node = { type: tool.node.nodeType, parameters: tool.node.nodeParameters };
+		const node = { type: tool.node.nodeType, parameters: tool.node.nodeParameters ?? {} };
 		const id = getStaticSubworkflowId(node);
 		if (id)
 			refs.push({

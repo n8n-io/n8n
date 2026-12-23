@@ -16,7 +16,7 @@ import {
 	type WorkflowToolRunContext,
 } from './workflow-tool-factory';
 
-/** The check runs before every covered tool call, so it gets a tighter budget than a tool execution. */
+/** The check can run before and after a tool call, so it gets a tighter budget than a tool execution. */
 const GUARDRAIL_WORKFLOW_TIMEOUT_MS = 30_000;
 
 /** Metadata key that marks an execution as a guardrail check, for the re-entry guard in `executeAgent`. */
@@ -29,7 +29,11 @@ type WorkflowGuardrailConfig = Extract<AgentToolGuardrailConfig, { kind: 'workfl
  * schema mismatch, an error status, or a timeout all report an execution
  * failure, which stops the covered call like any other guardrail trip.
  */
-export type WorkflowGuardrailCheck = (toolName: string, input: unknown) => Promise<GuardrailResult>;
+export type WorkflowGuardrailCheck = (
+	toolName: string,
+	input: unknown,
+	stage?: 'before' | 'after',
+) => Promise<GuardrailResult>;
 
 export function createWorkflowGuardrailCheck(
 	guardrail: WorkflowGuardrailConfig,
@@ -37,7 +41,7 @@ export function createWorkflowGuardrailCheck(
 ): WorkflowGuardrailCheck {
 	const guardrailName = guardrail.name ?? guardrail.id;
 
-	return async (toolName, input) => {
+	return async (toolName, input, stage = 'before') => {
 		try {
 			// Reload on every call, like the workflow tools: a fixed or removed
 			// check workflow surfaces as a failure on the next call, not a stale one.
@@ -99,6 +103,7 @@ export function createWorkflowGuardrailCheck(
 					toolName,
 					description: guardrailName,
 					toolInput: input,
+					stage,
 					requestedAt: new Date().toISOString(),
 				};
 			} else {
@@ -107,6 +112,7 @@ export function createWorkflowGuardrailCheck(
 					toolName,
 					input,
 					guardrailName,
+					stage,
 				});
 			}
 

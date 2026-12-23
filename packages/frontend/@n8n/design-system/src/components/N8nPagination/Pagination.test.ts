@@ -288,10 +288,7 @@ describe('components/N8nPagination', () => {
 			});
 
 			await userEvent.click(wrapper.getByRole('combobox'));
-
-			await waitFor(async () => {
-				await userEvent.click(wrapper.getByRole('option', { name: 'All' }));
-			});
+			await userEvent.click(await wrapper.findByRole('option', { name: 'All' }));
 
 			await waitFor(() => {
 				expect(wrapper.emitted('update:itemsPerPage')?.[0]).toEqual([
@@ -310,10 +307,7 @@ describe('components/N8nPagination', () => {
 			});
 
 			await userEvent.click(wrapper.getByRole('combobox'));
-
-			await waitFor(async () => {
-				await userEvent.click(wrapper.getByRole('option', { name: '20/page' }));
-			});
+			await userEvent.click(await wrapper.findByRole('option', { name: '20/page' }));
 
 			await waitFor(() => {
 				expect(wrapper.emitted('update:itemsPerPage')?.[0]).toEqual([20]);
@@ -330,10 +324,7 @@ describe('components/N8nPagination', () => {
 			});
 
 			await userEvent.click(wrapper.getByRole('combobox'));
-
-			await waitFor(async () => {
-				await userEvent.click(wrapper.getByRole('option', { name: '20/page' }));
-			});
+			await userEvent.click(await wrapper.findByRole('option', { name: '20/page' }));
 
 			await waitFor(() => {
 				expect(wrapper.emitted('update:itemsPerPage')?.[0]).toEqual([20]);
@@ -359,10 +350,7 @@ describe('components/N8nPagination', () => {
 			});
 
 			await userEvent.click(wrapper.getByRole('combobox'));
-
-			await waitFor(async () => {
-				await userEvent.click(wrapper.getByRole('option', { name: '20/page' }));
-			});
+			await userEvent.click(await wrapper.findByRole('option', { name: '20/page' }));
 
 			await waitFor(() => {
 				expect(wrapper.getByRole('combobox')).toHaveTextContent('20/page');
@@ -380,10 +368,7 @@ describe('components/N8nPagination', () => {
 			});
 
 			await userEvent.click(wrapper.getByRole('combobox'));
-
-			await waitFor(async () => {
-				await userEvent.click(wrapper.getByRole('option', { name: '20/page' }));
-			});
+			await userEvent.click(await wrapper.findByRole('option', { name: '20/page' }));
 
 			await waitFor(() => {
 				expect(wrapper.emitted('update:page')?.[0]).toEqual([1]);

@@ -67,6 +67,12 @@ describe('execution start (integration)', () => {
 		const { executionStore, stepStore } = stores();
 		const orchestrationQueue = new InMemoryWorkQueue<OrchestrationMessage>();
 		const stepQueue = new InMemoryWorkQueue<StepMessage>();
+		const roundHandler = new RoundRecordedHandler(
+			executionStore,
+			stepStore,
+			stepQueue,
+			lifecycleEventPublisherFactory,
+		);
 		const worker = new OrchestrationWorker(
 			orchestrationQueue,
 			new ExecutionStartHandler(
@@ -86,12 +92,7 @@ describe('execution start (integration)', () => {
 				{ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 				{ startAfterFailure: vi.fn() } as unknown as ErrorWorkflowStarter,
 			),
-			new RoundRecordedHandler(
-				executionStore,
-				stepStore,
-				stepQueue,
-				lifecycleEventPublisherFactory,
-			),
+			roundHandler,
 		);
 		worker.start();
 		const startExecution = new StartExecutionService(

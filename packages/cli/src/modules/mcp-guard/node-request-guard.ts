@@ -56,8 +56,24 @@ function toBody(options: IHttpRequestOptions, headers: Record<string, string>): 
 	if (typeof body === 'string') return Buffer.from(body);
 	if (body instanceof URLSearchParams) return Buffer.from(body.toString());
 	if (typeof body !== 'object' || 'getHeaders' in body) return undefined;
+	// A legacy `form` body arrives as an object with the form type. Its bytes must match that type.
+	if (/^application\/x-www-form-urlencoded\b/i.test(headers['content-type'] ?? '')) {
+		return Buffer.from(formEncoded(body).toString());
+	}
 	headers['content-type'] ??= 'application/json';
 	return Buffer.from(JSON.stringify(body));
+}
+
+/** The fields of a form object. An array repeats its field, an object field becomes JSON. */
+function formEncoded(body: object): URLSearchParams {
+	const form = new URLSearchParams();
+	for (const [key, value] of Object.entries(body)) {
+		for (const item of Array.isArray(value) ? value : [value]) {
+			if (item === undefined || item === null) continue;
+			form.append(key, typeof item === 'object' ? JSON.stringify(item) : String(item));
+		}
+	}
+	return form;
 }
 
 const isBinary = (value: unknown): boolean => Buffer.isBuffer(value) || isStream(value);

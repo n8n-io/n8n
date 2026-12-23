@@ -13,7 +13,7 @@ import { deepCopy } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 import type { IBinaryData, IBinaryKeyData, IDataObject, INodeExecutionData } from 'n8n-workflow';
 import { posix } from 'node:path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 

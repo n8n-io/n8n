@@ -116,10 +116,17 @@ const items = computed<SlotNodeConnectionItem[]>(() =>
 const isHttpRequest = computed(() =>
 	MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(initialNode.value?.type ?? ''),
 );
-const fromAiDisabledParameters = computed(() => (isHttpRequest.value ? ['url'] : []));
-const hasUrlIssue = computed(() =>
+const fromAiDisabledParameters = computed(() => (isHttpRequest.value ? ['url', 'baseUrl'] : []));
+const hasLegacyUrlIssue = computed(() =>
 	isMcpServerNodeToolUrlExpression(draftNode.value?.type ?? '', draftNode.value?.parameters.url),
 );
+const hasBaseUrlIssue = computed(() =>
+	isMcpServerNodeToolUrlExpression(
+		draftNode.value?.type ?? '',
+		draftNode.value?.parameters.baseUrl,
+	),
+);
+const hasUrlIssue = computed(() => hasLegacyUrlIssue.value || hasBaseUrlIssue.value);
 const hasRouteIssue = computed(() =>
 	isMcpServerNodeToolVariableRoute(
 		draftNode.value?.type ?? '',
@@ -129,8 +136,11 @@ const hasRouteIssue = computed(() =>
 const parameterIssues = computed(() => {
 	const issues: Record<string, string[]> = {};
 	if (submitCount.value === 0) return issues;
-	if (hasUrlIssue.value) {
+	if (hasLegacyUrlIssue.value) {
 		issues.url = [i18n.baseText('mcpServers.tools.node.urlExpression')];
+	}
+	if (hasBaseUrlIssue.value) {
+		issues.baseUrl = [i18n.baseText('mcpServers.tools.node.urlExpression')];
 	}
 	if (hasRouteIssue.value) {
 		issues.options = [i18n.baseText('mcpServers.tools.node.variableRoute')];

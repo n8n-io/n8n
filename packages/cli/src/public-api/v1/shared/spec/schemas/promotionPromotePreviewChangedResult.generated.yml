@@ -1,0 +1,13 @@
+type: object
+properties:
+  status:
+    type: string
+    enum:
+      - preview-changed
+  environmentId:
+    type: string
+    minLength: 1
+    maxLength: 36
+required:
+  - status
+  - environmentId

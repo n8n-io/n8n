@@ -1,5 +1,4 @@
 import type { PublicApiRateLimitSettings } from '@n8n/api-types';
-import type { useI18n } from '@n8n/i18n';
 
 export const PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG = '131_public_api_rate_limit_settings';
 
@@ -100,49 +99,5 @@ export function exceedsAllEndpointsLimit(
 	return endpointLimit > globalLimit && Number(endpoint.window) <= Number(global.window);
 }
 
-export function summarizeLimits(
-	settings: PublicApiRateLimitSettings,
-	group: RateLimitGroup,
-	i18n: ReturnType<typeof useI18n>,
-): string {
-	const { read, write } = RATE_LIMIT_GROUPS[group];
-	const plural = (key: 'reads' | 'writes' | 'window', count: number) =>
-		i18n.baseText(`settings.security.rateLimits.summary.${key}`, {
-			adjustToNumber: count,
-			interpolate: { count: count.toLocaleString() },
-		});
-
-	const readLimit = settings[limitField(read)];
-	const writeLimit = settings[limitField(write)];
-	const readWindow = settings[windowField(read)];
-	const writeWindow = settings[windowField(write)];
-	const reads = plural('reads', readLimit);
-	const writes = plural('writes', writeLimit);
-
-	if (readLimit === 0 && writeLimit === 0) {
-		return i18n.baseText('settings.security.rateLimits.summary.noLimit');
-	}
-	if (writeLimit === 0) {
-		return i18n.baseText('settings.security.rateLimits.summary.readsOnly', {
-			interpolate: { reads, window: plural('window', readWindow) },
-		});
-	}
-	if (readLimit === 0) {
-		return i18n.baseText('settings.security.rateLimits.summary.writesOnly', {
-			interpolate: { writes, window: plural('window', writeWindow) },
-		});
-	}
-	if (readWindow === writeWindow) {
-		return i18n.baseText('settings.security.rateLimits.summary.sameWindow', {
-			interpolate: { reads, writes, window: plural('window', readWindow) },
-		});
-	}
-	return i18n.baseText('settings.security.rateLimits.summary.differentWindows', {
-		interpolate: {
-			reads,
-			readWindow: plural('window', readWindow),
-			writes,
-			writeWindow: plural('window', writeWindow),
-		},
-	});
-}
+export const countActiveLimits = (settings: PublicApiRateLimitSettings): number =>
+	settings.enabled ? RATE_LIMIT_ROW_KEYS.filter((key) => settings[limitField(key)] > 0).length : 0;

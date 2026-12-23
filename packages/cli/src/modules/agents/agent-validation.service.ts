@@ -6,10 +6,12 @@ import {
 	AGENT_DECISION_TRIGGER_NODE_TYPE,
 	AI_GATEWAY_MANAGED_TAG,
 	agentTaskSchema,
+	findReservedToolCatalogNameCollisions,
 	findToolGuardrailRefIssues,
 	findVectorStoreToolNameCollisions,
 	getAgentModelProviderCredentialTypes,
 	getGuardrailCheckWorkflowIncompatibilityReason,
+	getVectorStoreToolName,
 	getWorkflowToolIncompatibilityReason,
 	isDraftAgentConfig,
 	integrationNeedsCredential,
@@ -56,6 +58,10 @@ import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { AgentDefinitionService } from './agent-definition.service';
 import { AgentPolicyService } from './agent-policy.service';
+import {
+	findReservedToolNameCollisions,
+	findReservedVectorStoreToolNameCollisions,
+} from './tools/reserved-tool-names';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import {
 	getAgentDefinitionContent,
@@ -404,6 +410,7 @@ export class AgentValidationService {
 			await this.prefetchReferenceLookups(ctx, skillWorkflowTools);
 
 		this.collectCoreIssues(config, issues);
+		this.collectReservedToolNameIssues(config, issues, scope);
 		this.collectVectorStoreIssues(config, issues);
 		// Tool guardrails ride the approvals module: with it off, stale guardrails
 		// stay inert at run time and must not block publish or run with issues.
@@ -443,6 +450,7 @@ export class AgentValidationService {
 		if (toolGuardrailsEnabled) {
 			this.collectGuardrailWorkflowIssues(config, guardrailWorkflowsById, issues, scope);
 			await this.collectGuardrailReviewIssues(ctx, issues, scope);
+			await this.collectBudgetAlertReviewIssues(ctx, issues, scope);
 		}
 		await this.collectMcpServerIssues(config, findCredential, issues);
 		await this.collectHumanReviewIssues(ctx, findCredential, issues, scope);
@@ -626,7 +634,16 @@ export class AgentValidationService {
 			AgentModelSchema.safeParse(model).success &&
 			!this.credentialSupportsModel(credential.type, model)
 		) {
-			issues.push(agentIssue('incompatible_credential', 'credential'));
+			issues.push(
+				getProviderPrefix(model) === CHAT_MODEL_NODE_PROVIDER
+					? issue(
+							'incompatible_credential',
+							'credential',
+							{ kind: 'agent' },
+							'chat_model_node_not_installed',
+						)
+					: agentIssue('incompatible_credential', 'credential'),
+			);
 		}
 
 		if (scope === 'publish') {
@@ -737,6 +754,45 @@ export class AgentValidationService {
 	}
 
 	/**
+	 * Publish rejects every built-in tool name. Runtime keeps only the catalog names,
+	 * so agents saved before the wider check still run.
+	 */
+	private collectReservedToolNameIssues(
+		config: AgentJsonConfig,
+		issues: AgentConfigValidationIssue[],
+		scope: AgentValidationScope,
+	) {
+		const collisions =
+			scope === 'publish'
+				? findReservedToolNameCollisions(config)
+				: findReservedToolCatalogNameCollisions(config);
+		for (const collision of collisions) {
+			const path =
+				collision.toolType === 'custom'
+					? `tools.${collision.index}.id`
+					: `tools.${collision.index}.name`;
+			issues.push(
+				issue('invalid_value', path, {
+					kind: 'tool',
+					id: collision.name,
+					index: collision.index,
+					toolType: collision.toolType,
+				}),
+			);
+		}
+		if (scope !== 'publish') return;
+		for (const { index, storeName } of findReservedVectorStoreToolNameCollisions(config)) {
+			issues.push(
+				issue('invalid_value', `vectorStores.${index}.name`, {
+					kind: 'vectorStore',
+					id: storeName,
+					index,
+				}),
+			);
+		}
+	}
+
+	/**
 	 * A vector store registers a `search_<sanitized-name>` tool at runtime; a
 	 * collision with a configured tool name only fails once the agent is built.
 	 * The write gate (AgentConfigService.validateConfig) checks this too — this
@@ -748,7 +804,7 @@ export class AgentValidationService {
 		const stores = config.vectorStores ?? [];
 		for (let index = 0; index < stores.length; index++) {
 			const store = stores[index];
-			if (!collisions.has(`search_${store.name.replace(/-/g, '_')}`)) continue;
+			if (!collisions.has(getVectorStoreToolName(store.name))) continue;
 			issues.push(
 				issue('invalid_value', `vectorStores.${index}.name`, {
 					kind: 'vectorStore',
@@ -1083,6 +1139,59 @@ export class AgentValidationService {
 					);
 				}
 			}
+		}
+	}
+
+	/**
+	 * The monthly budget alert's review destination must be able to receive the
+	 * alert, mirroring `collectGuardrailReviewIssues`. A missing or channel
+	 * configuration is reported; a workflow configuration must be usable. The
+	 * alert informs only, so a dangling reference does not block saving the
+	 * draft, but it blocks publish and preview like the guardrail review does.
+	 */
+	private async collectBudgetAlertReviewIssues(
+		ctx: ConfigurationValidationContext,
+		issues: AgentConfigValidationIssue[],
+		scope: AgentValidationScope,
+	): Promise<void> {
+		const budget = ctx.config.config?.guardrails?.budget;
+		const configurationId = budget?.alertConfigurationId;
+		// A disabled budget does not fire the alert, so a leftover review
+		// reference must not block publish.
+		if (
+			budget?.enabled !== true ||
+			budget.alertThresholdPercent === undefined ||
+			configurationId === undefined
+		) {
+			return;
+		}
+
+		const path = 'config.guardrails.budget.alertConfigurationId';
+		const capability: AgentConfigValidationIssue['capability'] = {
+			kind: 'guardrail',
+			id: 'budget',
+		};
+		const configuration = (ctx.config.hitlConfigurations ?? []).find(
+			(entry) => entry.id === configurationId,
+		);
+		if (!configuration) {
+			issues.push(issue('missing_reference', path, capability));
+			return;
+		}
+		if (configuration.method === 'channel') {
+			issues.push(issue('incompatible_reference', path, capability, 'review_channel_unsupported'));
+			return;
+		}
+		const problem = await this.findReviewWorkflowProblem(ctx.projectId, configuration, scope);
+		if (problem) {
+			issues.push(
+				issue(
+					problem.code,
+					path,
+					capability,
+					problem.reason === undefined ? undefined : `review_${problem.reason}`,
+				),
+			);
 		}
 	}
 

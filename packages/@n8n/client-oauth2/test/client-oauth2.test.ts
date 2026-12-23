@@ -304,6 +304,75 @@ describe('ClientOAuth2', () => {
 			expect(result.body).toEqual('Redirected');
 		});
 
+		it.each([
+			{
+				label: 'a known RFC error code in JSON',
+				contentType: 'application/json',
+				rawBody: JSON.stringify({ error: 'invalid_client' }),
+				expectedMessage: ERROR_RESPONSES.invalid_client,
+				expectedBody: { error: 'invalid_client' },
+				expectedFromErrorObject: false,
+			},
+			{
+				label: 'a custom error code with an empty error_description',
+				contentType: 'application/json',
+				rawBody: JSON.stringify({ error: 'invalid_code', error_description: '' }),
+				expectedMessage: 'invalid_code',
+				expectedBody: { error: 'invalid_code', error_description: '' },
+				expectedFromErrorObject: false,
+			},
+			{
+				label: 'a form-urlencoded OAuth2 error',
+				contentType: 'application/x-www-form-urlencoded',
+				rawBody: 'error=invalid_grant&error_description=Expired+code',
+				expectedMessage: ERROR_RESPONSES.invalid_grant,
+				expectedBody: { error: 'invalid_grant', error_description: 'Expired code' },
+				expectedFromErrorObject: false,
+			},
+			{
+				label: 'a nested error object in JSON',
+				contentType: 'application/json',
+				rawBody: JSON.stringify({ error: { message: 'Invalid verification code' } }),
+				expectedMessage: 'Invalid verification code',
+				expectedBody: { error: { message: 'Invalid verification code' } },
+				expectedFromErrorObject: true,
+			},
+		])(
+			'should reject HTTP 200 responses containing $label',
+			async ({ contentType, rawBody, expectedMessage, expectedBody, expectedFromErrorObject }) => {
+				mockTokenResponse({
+					status: 200,
+					headers: { 'Content-Type': contentType },
+					body: rawBody,
+				});
+
+				const result = await makeTokenCall().catch((err) => err);
+				expect(result).toBeInstanceOf(AuthError);
+				expect(result.message).toBe(expectedMessage);
+				expect(result.body).toEqual(expectedBody);
+				expect(result.fromErrorObject).toBe(expectedFromErrorObject);
+			},
+		);
+
+		it.each([
+			['null error', { access_token: config.accessToken, error: null }],
+			['empty string error', { access_token: config.accessToken, error: '' }],
+			[
+				'access_token and non-empty error_description',
+				{ access_token: config.accessToken, error_description: 'note' },
+			],
+			['access_token and empty error object', { access_token: config.accessToken, error: {} }],
+		])('should return token data for HTTP 200 responses with %s', async (_, payload) => {
+			mockTokenResponse({
+				status: 200,
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(payload),
+			});
+
+			const response = await makeTokenCall();
+			expect(response).toEqual(payload);
+		});
+
 		describe('ignoreSSLIssues', () => {
 			const PROXY_ENV_VARS = ['HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy'] as const;
 			let savedProxyEnv: Record<string, string | undefined>;

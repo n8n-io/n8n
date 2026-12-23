@@ -87,7 +87,9 @@ describe('Custom MCP servers admin switch', () => {
 		expect(settingsResponse.body.data).toEqual({ enabled: true });
 
 		const moduleSettingsResponse = await owner.get('/module-settings').expect(200);
-		expect(moduleSettingsResponse.body.data['mcp-servers']).toEqual({ enabled: true });
+		expect(moduleSettingsResponse.body.data['mcp-servers']).toEqual({
+			enabled: true,
+		});
 	});
 
 	describe('at startup with no saved value', () => {
@@ -138,7 +140,9 @@ describe('Custom MCP servers admin switch', () => {
 			.expect(200);
 
 		expect(updateResponse.body.data).toEqual({ enabled: false });
-		expect(Container.get(ModuleRegistry).settings.get('mcp-servers')).toEqual({ enabled: false });
+		expect(Container.get(ModuleRegistry).settings.get('mcp-servers')).toEqual({
+			enabled: false,
+		});
 		expect(publisher.publishCommand).toHaveBeenCalledWith({
 			command: 'reload-mcp-servers-settings',
 		});

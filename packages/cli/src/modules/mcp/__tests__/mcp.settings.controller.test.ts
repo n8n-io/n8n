@@ -316,13 +316,29 @@ describe('McpSettingsController', () => {
 			});
 		});
 
+		test('changes only Skills and refreshes MCP settings on all main processes', async () => {
+			const req = createReq({ skillsEnabled: false }, { user: createPerson() });
+			const dto = UpdateMcpSettingsDto.parse({ skillsEnabled: false });
+			mcpSettingsService.getPreferencesEnabled.mockResolvedValue(true);
+			mcpSettingsService.getSkillsEnabled.mockResolvedValue(false);
+
+			const result = await controller.updateSettings(req, createRes(), dto);
+
+			expect(mcpSettingsService.setSkillsEnabled).toHaveBeenCalledWith(false);
+			expect(mcpSettingsService.setPreferencesEnabled).not.toHaveBeenCalled();
+			expect(mcpSettingsService.setEnabled).not.toHaveBeenCalled();
+			expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('mcp');
+			expect(publisher.publishCommand).toHaveBeenCalledWith({ command: 'reload-mcp-settings' });
+			expect(result).toMatchObject({ preferencesEnabled: true, skillsEnabled: false });
+		});
+
 		test('rejects an empty body', () => {
 			const result = UpdateMcpSettingsDto.safeParse({});
 
 			expect(result.success).toBe(false);
 			if (!result.success) {
-				expect(result.error.errors[0].message).toBe(
-					'Provide at least one of mcpAccessEnabled, autoExposeNewWorkflows or preferencesEnabled',
+				expect(result.error.issues[0].message).toBe(
+					'Provide at least one of mcpAccessEnabled, autoExposeNewWorkflows, preferencesEnabled or skillsEnabled',
 				);
 			}
 			expect(mcpSettingsService.setEnabled).not.toHaveBeenCalled();

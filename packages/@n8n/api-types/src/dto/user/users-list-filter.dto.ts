@@ -82,7 +82,8 @@ const filterValidatorSchema = z
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 const userExpandSchema = z.array(z.enum(['projectRelations']));
 

@@ -1,6 +1,6 @@
 import type { AIMessage } from '@langchain/core/messages';
 import type { IDataObject, GenericValue } from 'n8n-workflow';
-import type { ZodType } from 'zod';
+import type { ZodType } from 'zod/v3';
 
 /**
  * Represents a tool call request from an LLM.
@@ -238,6 +238,11 @@ export function isThinkingBlock(block: unknown): block is ThinkingContentBlock {
 		typeof block.signature === 'string'
 	);
 }
+
+/**
+ * Placeholder tool call ID used when a streaming model does not return one.
+ */
+export const UNKNOWN_TOOL_CALL_ID = 'unknown';
 
 /**
  * Internal key used to stash user arguments that collide with engine metadata.

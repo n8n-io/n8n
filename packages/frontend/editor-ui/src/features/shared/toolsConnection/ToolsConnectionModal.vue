@@ -14,6 +14,7 @@ import type { DialogSize, TabOptions } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { useDebounceFn } from '@vueuse/core';
 import { partitionLast } from '@n8n/utils/sort/partition-last';
+import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@/app/constants/durations';
 import ToolRow from './ToolRow.vue';
@@ -205,12 +206,7 @@ const hasActiveSearch = computed(() => normalizedSearchQuery.value.length > 0);
 const isGroupedSearch = computed(() => props.groupSearchResults && hasActiveSearch.value);
 
 function matchesQuery(item: ToolConnectionItem): boolean {
-	if (!normalizedSearchQuery.value) return true;
-	const query = normalizedSearchQuery.value.toLowerCase();
-	return (
-		item.title.toLowerCase().includes(query) ||
-		(item.description ?? '').toLowerCase().includes(query)
-	);
+	return matchesAllTerms(normalizedSearchQuery.value, [item.title, item.description]);
 }
 
 const hasConnectedTab = computed(() => props.categories.includes('connected'));

@@ -208,6 +208,7 @@ function pythonVersion(image) {
 async function buildWithPodman(platform) {
 	const builderImage = await bakeVariable('BUILDER_IMAGE');
 	const alpineImage = ['ALPINE_IMAGE', await bakeVariable('ALPINE_IMAGE')];
+	const uvVersion = ['UV_VERSION', await bakeVariable('UV_VERSION')];
 	const podmanTargets = [
 		{
 			dockerfile: 'docker/images/n8n/Dockerfile',
@@ -220,24 +221,29 @@ async function buildWithPodman(platform) {
 		},
 		{
 			dockerfile: 'docker/images/runners/Dockerfile',
+			target: 'alpine',
 			tag: `${runnersImageBaseName}:${imageTag}`,
 			args: [
 				['NODE_IMAGE', builderImage],
 				['PYTHON_IMAGE', await bakeVariable('PYTHON_IMAGE')],
 				alpineImage,
+				uvVersion,
 			],
 		},
 	];
 	if (withDistroless) {
 		const debianPythonImage = await bakeVariable('DEBIAN_PYTHON_IMAGE');
 		podmanTargets.push({
-			dockerfile: 'docker/images/runners/Dockerfile.distroless',
+			dockerfile: 'docker/images/runners/Dockerfile',
+			target: 'distroless',
 			tag: `${runnersImageBaseName}:${imageTag}-distroless`,
 			args: [
 				['NODE_IMAGE', await bakeVariable('DEBIAN_BUILDER_IMAGE')],
 				['PYTHON_IMAGE', debianPythonImage],
 				['PYTHON_VERSION', pythonVersion(debianPythonImage)],
+				['UV_LIBC', 'gnu'],
 				alpineImage,
+				uvVersion,
 				['DISTROLESS_BASE_IMAGE', await bakeVariable('DISTROLESS_BASE_IMAGE')],
 			],
 		});
@@ -245,11 +251,11 @@ async function buildWithPodman(platform) {
 
 	echo(chalk.yellow('INFO: docker buildx bake unavailable - building with podman...'));
 
-	for (const { dockerfile, tag, args } of podmanTargets) {
+	for (const { dockerfile, target, tag, args } of podmanTargets) {
 		const buildArgs = args.flatMap(([name, value]) => ['--build-arg', `${name}=${value}`]);
 		await $({
 			verbose: true,
-		})`podman build --platform ${platform} --build-arg TARGETPLATFORM=${platform} ${buildArgs} ${noCache ? ['--no-cache'] : []} -t ${tag} -f ${path.join(rootDir, dockerfile)} ${rootDir}`;
+		})`podman build --platform ${platform} ${target ? ['--target', target] : []} --build-arg TARGETPLATFORM=${platform} ${buildArgs} ${noCache ? ['--no-cache'] : []} -t ${tag} -f ${path.join(rootDir, dockerfile)} ${rootDir}`;
 	}
 
 	return podmanTargets.map(({ tag }) => tag);
@@ -318,6 +324,25 @@ async function main() {
 	}
 
 	const buildDurationMs = Date.now() - startTime;
+	// CI prepares these once on the image builder and caches them with the archives.
+	if (
+		!usePodman &&
+		!tarballDir &&
+		!process.env.CI &&
+		imageNames.includes('n8nio/n8n:local') &&
+		process.env.N8N_TEST_DISABLE_TEMPLATE_DB !== '1' &&
+		!process.env.TEST_IMAGE_POSTGRES &&
+		!process.env.TEST_IMAGE_N8N &&
+		!process.env.N8N_DOCKER_IMAGE
+	) {
+		try {
+			await $({ verbose: true })`pnpm --filter n8n-containers stack:prepare`;
+		} catch {
+			echo(
+				chalk.yellow('Could not prepare stack templates. Stacks will run migrations on startup.'),
+			);
+		}
+	}
 
 	const images = [];
 	for (const imageName of imageNames) {

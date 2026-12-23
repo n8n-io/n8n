@@ -12,6 +12,8 @@ import {
 	createAgentSkillRefsService,
 	storedAgentConfig,
 } from '../../__tests__/test-utils/stored-agent-config';
+import { AgentWakeService } from '../../background/agent-wake.service';
+import { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
 import { Agent } from '../../entities/agent.entity';
 import { createAgentCredentialProvider } from '../../utils/agent-credential-provider';
 import { AgentEvaluationService } from '../agent-evaluation.service';
@@ -52,6 +54,10 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 	const backgroundJobRepository = mock<Dependencies[10]>();
 	const chatAttachments = mock<Dependencies[11]>();
 	const executionLogs = mock<Dependencies[12]>();
+	const knowledgeStorageUsage = mock<Dependencies[13]>();
+	knowledgeStorageUsage.getOverLimitMessage.mockResolvedValue(undefined);
+	const knowledgeAvailability = mock<Dependencies[14]>();
+	knowledgeAvailability.isModuleActive.mockReturnValue(true);
 	const txCtx = { transaction: mock() } as unknown as Parameters<
 		Parameters<Dependencies[8]['run']>[1]
 	>[0];
@@ -82,7 +88,11 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 			backgroundJobRepository,
 			chatAttachments,
 			executionLogs,
+			knowledgeStorageUsage,
+			knowledgeAvailability,
 		),
+		knowledgeStorageUsage,
+		knowledgeAvailability,
 		settings,
 		executions,
 		repository,
@@ -126,6 +136,35 @@ describe('AgentEvaluationService', () => {
 			),
 		});
 		expect(repository.findByIdAndProjectId).not.toHaveBeenCalled();
+	});
+
+	it('lists knowledge as skipped with the reason while the agent is over its storage limit', async () => {
+		const { service, knowledgeStorageUsage } = setup();
+		const reason = 'Knowledge is off: this agent is over its 1.5 GB storage limit.';
+		knowledgeStorageUsage.getOverLimitMessage.mockResolvedValue(reason);
+
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+
+		expect(knowledgeStorageUsage.getOverLimitMessage).toHaveBeenCalledWith('agent-1', {});
+		expect(preparation?.skippedFeatures).toContainEqual({ feature: 'knowledge', reason });
+	});
+
+	it('does not list knowledge as skipped while the agent is within its storage limit', async () => {
+		const { service } = setup();
+
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+
+		expect(preparation?.skippedFeatures.map(({ feature }) => feature)).not.toContain('knowledge');
+	});
+
+	it('does not read the storage of the agent while the knowledge module is off', async () => {
+		const { service, knowledgeStorageUsage, knowledgeAvailability } = setup();
+		knowledgeAvailability.isModuleActive.mockReturnValue(false);
+
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+
+		expect(knowledgeStorageUsage.getOverLimitMessage).not.toHaveBeenCalled();
+		expect(preparation?.skippedFeatures.map(({ feature }) => feature)).not.toContain('knowledge');
 	});
 
 	it.each(['missing', 'configless'])('reports an unavailable draft: %s', async (failure) => {
@@ -642,6 +681,74 @@ describe('AgentEvaluationService', () => {
 				'user-1',
 				txCtx,
 			);
+		});
+	});
+
+	describe('eval background jobs', () => {
+		const job = (overrides: Partial<AgentBackgroundJob>) =>
+			Object.assign(new AgentBackgroundJob(), {
+				id: 'job-1',
+				kind: 'subagent',
+				title: 'Market size',
+				status: 'completed',
+				result: 'The market is large.',
+				error: null,
+				pauseRequestId: null,
+				...overrides,
+			});
+
+		it('counts running and suspended jobs and lists the results the parent did not receive', async () => {
+			const { service, backgroundJobs, backgroundJobRepository } = setup();
+			backgroundJobs.listForThread.mockResolvedValue([
+				job({ id: 'job-1', status: 'completed' }),
+				job({ id: 'job-2', status: 'running' }),
+				job({ id: 'job-3', status: 'suspended' }),
+			]);
+			backgroundJobRepository.findWakeableUnconsumed.mockResolvedValue([
+				job({ id: 'job-1', status: 'completed' }),
+				job({ id: 'job-3', status: 'suspended' }),
+			]);
+
+			const state = await service.evalBackgroundJobs('thread-1');
+
+			expect(backgroundJobs.listForThread).toHaveBeenCalledWith('thread-1');
+			expect(backgroundJobRepository.findWakeableUnconsumed).toHaveBeenCalledWith('thread-1', {});
+			expect(state).toEqual({
+				running: 1,
+				awaitingApproval: 1,
+				unreceived: [{ id: 'job-1', title: 'Market size', status: 'completed' }],
+				wakeMessage: expect.stringContaining('The market is large.'),
+			});
+		});
+
+		it('has no wake message when every result was received', async () => {
+			const { service, backgroundJobs, backgroundJobRepository } = setup();
+			backgroundJobs.listForThread.mockResolvedValue([]);
+			backgroundJobRepository.findWakeableUnconsumed.mockResolvedValue([]);
+
+			const state = await service.evalBackgroundJobs('thread-1');
+
+			expect(state).toEqual({ running: 0, awaitingApproval: 0, unreceived: [] });
+		});
+
+		it('runs an eval wake as an active wake of the thread', async () => {
+			const { service } = setup();
+			const wakes = mock<AgentWakeService>();
+			wakes.runAsActiveWake.mockImplementation(async (_threadId, run) => await run());
+			Container.set(AgentWakeService, wakes);
+
+			const result = await service.runEvalWake('thread-1', async () => 'reply');
+
+			expect(result).toBe('reply');
+			expect(wakes.runAsActiveWake).toHaveBeenCalledWith('thread-1', expect.any(Function));
+		});
+
+		it('marks delivered results as received', async () => {
+			const { service, backgroundJobs } = setup();
+
+			await service.consumeEvalBackgroundResults('thread-1', ['job-1']);
+
+			expect(backgroundJobs.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1']);
 		});
 	});
 

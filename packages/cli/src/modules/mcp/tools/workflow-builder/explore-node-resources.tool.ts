@@ -45,7 +45,7 @@ const inputSchema = {
 		.optional()
 		.describe('Pagination token from a previous call to fetch the next page (listSearch only).'),
 	currentNodeParameters: z
-		.record(z.unknown())
+		.record(z.string(), z.unknown())
 		.optional()
 		.describe(
 			'Current node parameters for dependent lookups. Some methods require prior selections — ' +

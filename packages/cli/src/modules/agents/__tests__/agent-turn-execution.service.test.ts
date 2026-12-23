@@ -1,4 +1,5 @@
 import type { EventService } from '@n8n/backend-services';
+import { getModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type {
 	AgentDbMessage,
 	Agent as RuntimeAgent,
@@ -16,6 +17,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
 import type { AgentChatExecutionService } from '../agent-chat-execution.service';
+import { AgentExecutionInterruptedError } from '../agent-execution-interrupted.error';
 import type { AgentExecutionService, RecordMessageParams } from '../agent-execution.service';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { AgentMessageSteeringService } from '../agent-message-steering.service';
@@ -27,6 +29,7 @@ import { EXECUTION_METADATA_KEY } from '../types/agent-queued-message';
 import type { AgentExecutionStreamChunk } from '../types/agent-steering';
 import type { AgentTurnFinalizeOutcome } from '../types/agent-turn-outcome';
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
+import type { AgentChatSurface } from '../utils/agent-thread-access';
 
 it('ends a preview turn stopped during preparation without recording an error', async () => {
 	const executions = mock<AgentExecutionService>();
@@ -388,6 +391,25 @@ describe('onBeforeFinalize', () => {
 		},
 	);
 
+	it('throws why this process interrupted the turn, not the plain abort of the runtime', async () => {
+		const controller = new AbortController();
+		const interrupted = new AgentExecutionInterruptedError(
+			'Agent execution stopped because n8n shut down',
+		);
+		const { executions } = await runTurn([], {
+			abortController: controller,
+			beforeStream: () => controller.abort(interrupted),
+			streamError: new DOMException('This operation was aborted', 'AbortError'),
+			expectedError: interrupted,
+		});
+
+		// The reason is for the reply text only. The turn still ends as cancelled.
+		expect(executions.finalizeExecution.mock.calls[0][1].record).toMatchObject({
+			finishReason: 'cancelled',
+			error: null,
+		});
+	});
+
 	it('records a caller cancellation without emitting a chat stop event', async () => {
 		const controller = new AbortController();
 		const { onBeforeFinalize, chunks } = await runTurn([], {
@@ -441,6 +463,75 @@ describe('onBeforeFinalize', () => {
 			});
 		},
 	);
+
+	it('reports the interrupt reason instead of the abort chunk of a turn cut off mid-stream', async () => {
+		const controller = new AbortController();
+		const interrupted = new AgentExecutionInterruptedError('Shutting down');
+		const abortChunk = new Error('Agent run was aborted');
+		abortChunk.name = 'AbortError';
+		const { chunks } = await runTurn(
+			[
+				{ type: 'error', error: abortChunk },
+				{ type: 'finish', finishReason: 'error' },
+			],
+			{ abortController: controller, beforeStream: () => controller.abort(interrupted) },
+		);
+
+		expect(chunks).toContainEqual({ type: 'error', error: interrupted });
+	});
+
+	describe('a turn interrupted mid-stream keeps its cancelled outcome', () => {
+		async function runInterruptedTurn() {
+			const controller = new AbortController();
+			const abortChunk = new Error('Agent run was aborted');
+			abortChunk.name = 'AbortError';
+			return await runTurn(
+				[
+					{ type: 'error', error: abortChunk },
+					{ type: 'finish', finishReason: 'error' },
+				],
+				{
+					abortController: controller,
+					beforeStream: () => controller.abort(new AgentExecutionInterruptedError('Shutting down')),
+				},
+			);
+		}
+
+		it('gives the host a cancelled outcome on shutdown, not an error', async () => {
+			const { onBeforeFinalize } = await runInterruptedTurn();
+
+			expect(onBeforeFinalize).toHaveBeenCalledExactlyOnceWith({
+				executionId: 'exec-1',
+				status: 'cancelled',
+			});
+		});
+
+		it('stores the turn as cancelled without an error when its final write gets through', async () => {
+			const { executions } = await runInterruptedTurn();
+
+			expect(executions.finalizeExecution.mock.calls[0][1].record).toMatchObject({
+				finishReason: 'cancelled',
+				error: null,
+			});
+		});
+	});
+
+	it('keeps a real failure that arrives after an interrupt', async () => {
+		const controller = new AbortController();
+		const failure = new Error('model failed');
+		const { chunks } = await runTurn(
+			[
+				{ type: 'error', error: failure },
+				{ type: 'finish', finishReason: 'error' },
+			],
+			{
+				abortController: controller,
+				beforeStream: () => controller.abort(new AgentExecutionInterruptedError('Shutting down')),
+			},
+		);
+
+		expect(chunks).toContainEqual({ type: 'error', error: failure });
+	});
 
 	it('stores the turn when the hook fails', async () => {
 		const { executions } = await runTurn([{ type: 'finish', finishReason: 'stop' }], {
@@ -1052,5 +1143,108 @@ describe('run identity', () => {
 		const options = await runTurn({ type: 'start', options: {} }, { ctx });
 
 		expect(options.hostContext).toBe(ctx);
+	});
+});
+
+describe('model usage call scope', () => {
+	/** Runs one turn to its end and returns the model call context its model saw. */
+	async function modelCallContextOfTurn(
+		chatSurface?: AgentChatSurface,
+		modelCallContext?: { workflowId: string; executionId: string },
+	) {
+		const executions = mock<AgentExecutionService>();
+		executions.finalizeExecution.mockResolvedValue('exec-1');
+		executions.getAbortSignal.mockReturnValue(new AbortController().signal);
+		// A chat turn runs under the turn lock of its thread.
+		const chatExecutions = mock<AgentChatExecutionService>();
+		chatExecutions.withTurnLock.mockImplementation(
+			async (_threadId, action) => await action(new AbortController().signal),
+		);
+		const service = new AgentTurnExecutionService(
+			mock<Logger>(),
+			executions,
+			chatExecutions,
+			mock<AgentMessageQueueService>(),
+			mock<AgentMessageSteeringService>(),
+			mock<AgentToolApprovalService>(),
+			mock<AgentKnowledgeUsageTracker>(),
+			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
+		);
+		let callContext: ModelCallContext | undefined;
+		const agentInstance = mock<RuntimeAgent>();
+		agentInstance.stream.mockImplementation(async () => {
+			callContext = getModelCallContext();
+			return {
+				stream: new ReadableStream<StreamChunk>({
+					start(controller) {
+						controller.enqueue({ type: 'finish', finishReason: 'stop' });
+						controller.close();
+					},
+				}),
+			} as never;
+		});
+		const context = { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' };
+		const turn = {
+			type: 'start',
+			input: 'hello',
+			options: { abortSignal: new AbortController().signal },
+			recording: {
+				...context,
+				telemetry: { userId: 'user-1' },
+				access: { accessScope: 'user', ownerId: 'user-1' },
+			},
+		} as unknown as AgentTurnRequest;
+
+		for await (const _chunk of service.execute({
+			admittedExecution: { executionId: 'exec-1', startedAt: new Date(), inputMessageIds: [] },
+			agentInstance,
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+			context,
+			...(chatSurface ? { chatSurface } : {}),
+			...(modelCallContext ? { modelCallContext } : {}),
+			prepare: async () => turn,
+		})) {
+			// Read the stream to the end.
+		}
+		return callContext;
+	}
+
+	it('runs the turn in a scope with the agent, thread, project, execution and user', async () => {
+		expect(await modelCallContextOfTurn()).toEqual({
+			callerType: 'agent',
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			threadId: 'thread-1',
+			executionId: 'exec-1',
+			userId: 'user-1',
+		});
+	});
+
+	it('records a turn of the system chat as an Assistant call of its system agent', async () => {
+		expect(await modelCallContextOfTurn('system')).toEqual({
+			callerType: 'instance-ai',
+			credential: { managedBy: 'assistant' },
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			threadId: 'thread-1',
+			executionId: 'exec-1',
+			userId: 'user-1',
+		});
+	});
+
+	it('records the workflow execution that the host gives for the turn', async () => {
+		expect(
+			await modelCallContextOfTurn('system', {
+				workflowId: 'workflow-1',
+				executionId: 'workflow-execution-1',
+			}),
+		).toMatchObject({
+			callerType: 'instance-ai',
+			agentId: 'agent-1',
+			workflowId: 'workflow-1',
+			executionId: 'workflow-execution-1',
+		});
 	});
 });

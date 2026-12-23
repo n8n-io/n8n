@@ -867,7 +867,11 @@ export async function isSandboxWorkspaceInitialized(workspace: SandboxWorkspace)
 export async function setupSandboxWorkspace(
 	workspace: SandboxWorkspace,
 	context: InstanceAiContext,
-	options: { verifiedBundles?: VerifiedWorkspaceBundles } = {},
+	options: {
+		verifiedBundles?: VerifiedWorkspaceBundles;
+		/** The sandbox has no outbound network access, so `npm install` cannot run. */
+		noEgress?: boolean;
+	} = {},
 ): Promise<boolean> {
 	return await traceSandboxOperation(
 		'initialize-workspace',
@@ -965,6 +969,15 @@ export async function setupSandboxWorkspace(
 				});
 				initializedFreshSandboxes.add(sandbox);
 				return true;
+			}
+
+			if (options.noEgress) {
+				// Fail before the writes: without the npm registry the install cannot succeed.
+				await setupStep('install-dependencies', async () => {
+					throw new Error(
+						'The workspace needs packages from npm, but outbound network access from the sandbox is off. Use the shared volume (n8n-sandbox) or the prebuilt snapshot (Daytona) for this n8n version.',
+					);
+				});
 			}
 
 			// ── Write workspace files ──────────────────────────────────────────────

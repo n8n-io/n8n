@@ -1,4 +1,5 @@
 import { createModel } from '@n8n/agents';
+import { getModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
 import type { User } from '@n8n/db';
@@ -108,6 +109,23 @@ describe('TextDraftAdapter', () => {
 		expect(generateTextMock).toHaveBeenCalledWith(
 			expect.objectContaining({ prompt: 'Write a draft.', maxOutputTokens: 1_000 }),
 		);
+	});
+
+	it('records the model call as an Assistant call of the person', async () => {
+		const { adapter, user } = setup();
+		let callContext: unknown;
+		generateTextMock.mockImplementationOnce((async () => {
+			callContext = getModelCallContext();
+			return { text: 'draft', usage: {} };
+		}) as never);
+
+		await adapter.draft(user, 'Write a draft.');
+
+		expect(callContext).toEqual({
+			callerType: 'instance-ai',
+			credential: { managedBy: 'assistant' },
+			userId: 'user-1',
+		});
 	});
 
 	it('claims the credits of the model call for the person', async () => {

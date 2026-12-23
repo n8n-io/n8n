@@ -3,10 +3,10 @@
  * Prepares the next pin PR of a base image chain, after master published our
  * own images.
  *
- * A refresh PR that changes DHI_REF or DEBIAN_DHI_REF makes master publish a
- * new n8nio/base, and a second PR pins it (see docker/AGENTS.md). The Node PR
- * also changes NODE_VERSION, so master also publishes n8nio/node-pc and
- * n8nio/node-patched. The script reads the images that the publishing commit
+ * A refresh PR that changes ALPINE_IMAGE or DEBIAN_IMAGE makes master publish
+ * new base and builder images. A second PR pins the images of each workflow
+ * (see docker/AGENTS.md). The Node PR changes NODE_VERSION, which sets the
+ * tags of both bases and all builders. The script reads the images that master
  * tagged, and updates their pins in docker/docker-bake.hcl. For the Node PR, one
  * PR pins the images of both workflows when both published, so the Alpine and
  * the Debian images move to the new Node together.
@@ -25,27 +25,35 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { readNodeVersion } from '../resolve-node-version.mjs';
-import { readPin } from './base-image-candidates.mjs';
+import { distroOf, readPin } from './base-image-candidates.mjs';
 import { GROUPS, autoMergeOutput, renderAutoMerge, updatePins } from './base-image-pin-pr.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
 
-/** The bake file's dhi_node_version(): dhi.io/node:26.13.0-alpine3.24-dev@... -> 26.13.0 */
-const dhiNodeVersion = (ref) => /^dhi\.io\/node:([0-9.]+)-/.exec(ref)[1];
+/**
+ * Older builds took the Node version in the base tag from the runtime pin.
+ * Their Alpine and Debian pins were for other stages, not the runtime.
+ */
+export function baseSourcePin(hcl, source) {
+	const tags = source === 'DEBIAN_IMAGE' ? 'BASE_DEBIAN_TAGS' : 'BASE_TAGS';
+	const legacy = new RegExp(`tags\\(${tags},[^\\n]*_version\\((\\w+)\\)`).exec(hcl)?.[1];
+	const name = legacy ?? source;
+	return hcl.includes(`variable "${name}"`) ? readPin(hcl, name) : null;
+}
+
+/** Trivy uses this hint only when it cannot detect the OS in the image. */
+export function baseDistro(hcl, source) {
+	const pin = baseSourcePin(hcl, source);
+	return pin ? distroOf(`${pin.repository}:${pin.tag.replace(/-dev$/, '')}`) : null;
+}
 
 /** For each publishing workflow, the PR title and the pins of the images it tagged. */
 export const CHAIN = {
 	'build-base-image.yml': {
 		title: 'build: Pin the base images that master published',
 		pins: (hcl, sha) => [
-			{
-				name: 'RUNTIME_IMAGE',
-				tag: `n8nio/base:${dhiNodeVersion(readPin(hcl, 'DHI_REF').ref)}-${sha}`,
-			},
-			{
-				name: 'DEBIAN_RUNTIME_IMAGE',
-				tag: `n8nio/base:${dhiNodeVersion(readPin(hcl, 'DEBIAN_DHI_REF').ref)}-debian-${sha}`,
-			},
+			{ name: 'RUNTIME_IMAGE', tag: `n8nio/base:${readNodeVersion(hcl)}-${sha}` },
+			{ name: 'DEBIAN_RUNTIME_IMAGE', tag: `n8nio/base:${readNodeVersion(hcl)}-debian-${sha}` },
 		],
 	},
 	'build-node-pc-image.yml': {

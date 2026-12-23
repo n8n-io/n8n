@@ -27,6 +27,9 @@ on:
         type: boolean
         default: true
 
+permissions:
+  contents: read
+
 jobs:
   determine-version-info:
     name: Determine publishing track
@@ -67,6 +70,9 @@ jobs:
     name: Create release PR
     needs: [determine-version-info]
     if: needs.determine-version-info.outputs.should_create_pr == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
     uses: ./.github/workflows/release-create-pr.yml
     secrets: inherit
     with:

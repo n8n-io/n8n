@@ -14,7 +14,11 @@ interface SuggestedAction {
 	title: string;
 	description: string;
 	moreInfoLink?: string;
+	/** Text of a link after the description. Clicking it emits `action-click`, as the item does. */
+	actionLabel?: string;
 	completed?: boolean;
+	/** `warning` replaces the empty checkbox with a warning icon, for an item that needs attention. */
+	variant?: 'default' | 'warning';
 }
 
 export interface SuggestedActionsProps {
@@ -114,6 +118,12 @@ const handleIgnoreClick = (actionId: string) => {
 				>
 					<div :class="$style.checkboxContainer">
 						<N8nIcon v-if="action.completed" icon="circle-check" color="success" />
+						<N8nIcon
+							v-else-if="action.variant === 'warning'"
+							icon="triangle-alert"
+							color="warning"
+							data-test-id="suggested-action-warning-icon"
+						/>
 						<N8nIcon v-else icon="circle" color="foreground-dark" />
 					</div>
 					<div :class="$style.actionItemBody">
@@ -134,6 +144,16 @@ const handleIgnoreClick = (actionId: string) => {
 								>
 									{{ t('generic.moreInfo') }}
 								</N8nLink>
+								<!-- A button that looks like a link: it runs the action and opens no page. -->
+								<button
+									v-if="action.actionLabel"
+									type="button"
+									:class="$style.actionLabel"
+									data-test-id="suggested-action-label"
+									@click.stop="handleActionClick(action)"
+								>
+									{{ action.actionLabel }}
+								</button>
 							</N8nText>
 						</div>
 					</div>
@@ -163,6 +183,20 @@ const handleIgnoreClick = (actionId: string) => {
 </template>
 
 <style lang="scss" module>
+.actionLabel {
+	padding: 0;
+	border: none;
+	background: none;
+	font: inherit;
+	color: var(--color--text);
+	text-decoration: underline;
+	cursor: pointer;
+
+	&:hover {
+		color: var(--color--primary);
+	}
+}
+
 .triggerContainer {
 	display: inline-block;
 	position: relative;

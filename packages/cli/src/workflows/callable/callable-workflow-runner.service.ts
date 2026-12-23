@@ -1,7 +1,9 @@
 import type { SupportedCustomMcpWorkflowTrigger } from '@n8n/api-types';
+import { InstanceWriteAccessService } from '@n8n/backend-services';
 import { GlobalConfig, WorkflowsConfig } from '@n8n/config';
-import type { WorkflowEntity } from '@n8n/db';
+import type { OperationContext, WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ForbiddenError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { DistributiveOmit } from '@n8n/utils/types';
@@ -14,6 +16,7 @@ import {
 	type IPinData,
 	type IRun,
 	type IRunExecutionData,
+	type IWorkflowBase,
 	type IWorkflowExecutionDataProcess,
 } from 'n8n-workflow';
 
@@ -91,13 +94,21 @@ export type CallableWorkflowDescription =
 	| { callable: false; reason: CallableWorkflowRefusal };
 
 export interface CallableWorkflowDescribeOptions extends CallableWorkflowTriggerOptions {
+	ctx?: OperationContext;
 	/** Fall back to the saved draft when the workflow has no published version. */
 	allowDraft?: boolean;
+	/** Describe the saved draft (the current version), also for a published workflow. */
+	draft?: boolean;
 }
 
 export interface CallableWorkflowRunOptions extends CallableWorkflowTriggerOptions {
 	/** How long the call waits for the run, in milliseconds. After that the run goes on, and the result has status `running`. */
 	waitMs: number;
+	/**
+	 * Run the saved draft (the current version) as a manual run of this person, as a test run.
+	 * A manual run does not count as a production execution.
+	 */
+	draft?: { userId: string };
 }
 
 export type CallableWorkflowRunStatus = 'running' | 'waiting' | 'canceled' | 'unknown';
@@ -159,15 +170,17 @@ export class CallableWorkflowRunner {
 		private readonly webhookResponseRelay: WebhookResponseRelay,
 		private readonly binaryDataService: BinaryDataService,
 		private readonly binaryDataAccessService: BinaryDataAccessService,
+		private readonly instanceWriteAccess: InstanceWriteAccessService,
 	) {}
 
 	async check(
 		projectId: string,
 		workflowId: string,
-		options?: CallableWorkflowTriggerOptions,
+		options?: CallableWorkflowTriggerOptions & { ctx?: OperationContext },
 	): Promise<CallableWorkflowCheck> {
 		const checked = await this.load(projectId, workflowId, {
 			preview: true,
+			ctx: options?.ctx,
 			supportedTriggers: options?.supportedTriggers,
 		});
 		// The entity stays in the runner, so a caller cannot hand it to its module.
@@ -182,7 +195,9 @@ export class CallableWorkflowRunner {
 	): Promise<CallableWorkflowDescription> {
 		const checked = await this.load(projectId, workflowId, {
 			preview: true,
+			ctx: options?.ctx,
 			allowDraft: options?.allowDraft,
+			draft: options?.draft,
 			supportedTriggers: options?.supportedTriggers,
 		});
 		if ('reason' in checked) return { callable: false, reason: checked.reason };
@@ -202,7 +217,8 @@ export class CallableWorkflowRunner {
 
 	/**
 	 * Runs the published version as the project, in the mode `integrated`. In
-	 * queue mode, a worker runs it. The workflow uses its own credentials.
+	 * queue mode, a worker runs it. The workflow uses its own credentials. With
+	 * `draft`, runs the saved draft as a manual run of that person.
 	 */
 	async run(
 		projectId: string,
@@ -210,8 +226,15 @@ export class CallableWorkflowRunner {
 		input: unknown,
 		options: CallableWorkflowRunOptions,
 	): Promise<CallableWorkflowRunResult> {
+		// A draft run is a manual run of a person, and a protected instance refuses manual runs.
+		if (options.draft && this.instanceWriteAccess.isReadOnly()) {
+			throw new ForbiddenError(
+				'Cannot run workflows manually on a protected instance. This instance is in read-only mode.',
+			);
+		}
 		const checked = await this.load(projectId, workflowId, {
 			preview: false,
+			draft: options.draft !== undefined,
 			supportedTriggers: options.supportedTriggers,
 		});
 		if ('reason' in checked) return { status: 'refused', reason: checked.reason };
@@ -262,17 +285,12 @@ export class CallableWorkflowRunner {
 			);
 		}
 
+		const runData = toRunData(workflow, projectId, trigger.node, pinData, options.draft);
 		let executionId: string;
 		try {
 			executionId = responsePromise
-				? await this.workflowRunner.run(
-						toRunData(workflow, projectId, trigger.node, pinData),
-						undefined,
-						undefined,
-						undefined,
-						responsePromise,
-					)
-				: await this.workflowRunner.run(toRunData(workflow, projectId, trigger.node, pinData));
+				? await this.workflowRunner.run(runData, undefined, undefined, undefined, responsePromise)
+				: await this.workflowRunner.run(runData);
 		} catch (error) {
 			release();
 			throw error;
@@ -379,21 +397,26 @@ export class CallableWorkflowRunner {
 	}
 
 	/**
-	 * Loads the published version and runs every check that does not need the input. A preview
-	 * (`check`, `describe`) does not log a policy denial, because nothing runs. When a workflow
-	 * is not published, a preview also checks the draft so a draft without a supported trigger
-	 * reports `no_supported_trigger` rather than `not_published`.
+	 * Loads the published version (or the saved draft with `draft`) and runs every check that
+	 * does not need the input. A preview (`check`, `describe`) does not log a policy denial,
+	 * because nothing runs. When a workflow is not published, a preview also checks the draft so
+	 * a draft without a supported trigger reports `no_supported_trigger` rather than
+	 * `not_published`.
 	 */
 	private async load(
 		projectId: string,
 		workflowId: string,
 		{
 			preview,
+			ctx,
 			allowDraft = false,
+			draft = false,
 			supportedTriggers,
 		}: {
 			preview: boolean;
+			ctx?: OperationContext;
 			allowDraft?: boolean;
+			draft?: boolean;
 			supportedTriggers?: readonly SupportedCustomMcpWorkflowTrigger[];
 		},
 	): Promise<
@@ -402,24 +425,16 @@ export class CallableWorkflowRunner {
 	> {
 		let workflow: WorkflowEntity | null;
 		let published = true;
-		try {
+		if (draft) {
 			workflow = await this.workflowLoader.loadWorkflow(
 				projectId,
 				{ workflowId, workflowName: '' },
-				{ usePublishedVersion: true },
+				{ ctx },
 			);
-		} catch (error) {
-			if (!(error instanceof CallableWorkflowUnavailableError)) throw error;
-			if (error.reason !== 'not_published') return { reason: 'not_found' };
-			// Ownership comes first, so only a workflow of the project reports "not published".
-			const draft = await this.workflowLoader.loadWorkflow(projectId, {
-				workflowId,
-				workflowName: '',
-			});
-			if (!draft || !isOwnedBy(draft, projectId)) return { reason: 'not_found' };
-			if (!preview) return { reason: 'not_published' };
-			workflow = draft;
-			published = false;
+		} else {
+			const loaded = await this.loadPublished(projectId, workflowId, preview, ctx);
+			if ('reason' in loaded) return loaded;
+			({ workflow, published } = loaded);
 		}
 		if (!workflow || !isOwnedBy(workflow, projectId)) return { reason: 'not_found' };
 
@@ -427,7 +442,7 @@ export class CallableWorkflowRunner {
 		if (incompatibility) return { reason: incompatibility };
 
 		if (preview) {
-			if (!(await this.subworkflowPolicyChecker.isCallableByProject(workflow, projectId))) {
+			if (!this.subworkflowPolicyChecker.isCallableByProject(workflow, projectId)) {
 				return { reason: 'not_callable' };
 			}
 			if (!published && !allowDraft) return { reason: 'not_published' };
@@ -444,6 +459,54 @@ export class CallableWorkflowRunner {
 		if (!trigger) return { reason: 'no_supported_trigger' };
 		return { workflow, trigger, published };
 	}
+
+	/**
+	 * The published version. For a workflow with no published version, a preview gets the draft
+	 * with `published: false`, and a run gets `not_published`.
+	 */
+	private async loadPublished(
+		projectId: string,
+		workflowId: string,
+		preview: boolean,
+		ctx?: OperationContext,
+	): Promise<
+		{ workflow: WorkflowEntity | null; published: boolean } | { reason: CallableWorkflowRefusal }
+	> {
+		let workflow: WorkflowEntity | null;
+		let published = true;
+		try {
+			workflow = await this.workflowLoader.loadWorkflow(
+				projectId,
+				{ workflowId, workflowName: '' },
+				{ usePublishedVersion: true, ctx },
+			);
+		} catch (error) {
+			if (!(error instanceof CallableWorkflowUnavailableError)) throw error;
+			if (error.reason !== 'not_published') return { reason: 'not_found' };
+			// Ownership comes first, so only a workflow of the project reports "not published".
+			const draft = await this.workflowLoader.loadWorkflow(
+				projectId,
+				{ workflowId, workflowName: '' },
+				{ ctx },
+			);
+			if (!draft || !isOwnedBy(draft, projectId)) return { reason: 'not_found' };
+			if (!preview) return { reason: 'not_published' };
+			workflow = draft;
+			published = false;
+		}
+		return { workflow, published };
+	}
+}
+
+/**
+ * A draft run starts at the pinned trigger in the mode `manual`. Engine v2 cannot start a run at a
+ * pinned node, so the run uses engine v1, as an `integrated` run does. Only the copy for this run
+ * changes: the saved workflow keeps its setting.
+ */
+function onEngineV1(workflow: WorkflowEntity): IWorkflowBase {
+	if (workflow.settings?.engineType === undefined) return workflow;
+	const { engineType: _engineType, ...settings } = workflow.settings;
+	return { ...workflow, settings };
 }
 
 function toRunData(
@@ -451,18 +514,24 @@ function toRunData(
 	projectId: string,
 	triggerNode: INode,
 	pinData: IPinData,
+	draft?: { userId: string },
 ): IWorkflowExecutionDataProcess {
 	return {
-		executionMode: 'integrated',
+		// A draft runs as a test run of the person, so it does not count as a production execution.
+		executionMode: draft ? 'manual' : 'integrated',
+		// In queue mode, only an `integrated` run gets the full run data back from the worker by
+		// default, and the worker reads the person of a manual run from `manualData`.
+		...(draft && { userId: draft.userId, forceFullExecutionData: true }),
 		// Queue mode sends the job to the worker pool of the project, and lifecycle events name it.
 		projectId,
 		// The owner's save settings stay. A failed run that is not saved and that ends before the
 		// wait reads back as `unknown`.
-		workflowData: workflow,
+		workflowData: draft ? onEngineV1(workflow) : workflow,
 		startNodes: [{ name: triggerNode.name, sourceData: null }],
 		pinData,
 		executionData: createRunExecutionData({
 			startData: {},
+			...(draft && { manualData: { userId: draft.userId } }),
 			resultData: { pinData, runData: {} },
 			executionData: {
 				contextData: {},

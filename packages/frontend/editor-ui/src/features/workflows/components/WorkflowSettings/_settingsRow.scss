@@ -2,47 +2,29 @@
 // and the row has no props for that yet. Move these to the design system when it has them.
 //
 // `[data-layout]` is on the row root. It makes these rules win over the row's own classes.
-// `> :first-child` is the title area of the row, and `> :first-child > *` is its text box.
+// `> [data-orientation]` is the `N8nItem` that holds the content and the control of the row.
 
 // One setting: 56px high, with a tighter narrow layout.
 @mixin settings-row {
-	&[data-layout] {
+	&[data-layout] > [data-orientation] {
 		min-height: var(--height--3xl);
 	}
 
-	&[data-layout='horizontal'] > :first-child {
-		min-height: var(--height--3xl);
-	}
-
-	&[data-layout='vertical'] {
+	&[data-layout='vertical'] > [data-orientation] {
+		--n8n-item--spacing-block: 0;
 		gap: var(--spacing--3xs);
 		padding-block: var(--spacing--xs);
 	}
-
-	&[data-layout='vertical'] > :first-child > * {
-		padding-block: 0;
-	}
 }
 
-// A row with no title. The empty title area keeps the content in the control column.
-// In the narrow layout, the content uses the full width.
+// A row with no title. `N8nItem` keeps the control at the end of the row.
+// In the narrow layout, the control uses the full width.
 @mixin settings-control-row {
 	@include settings-row;
 
-	&[data-layout] {
+	&[data-layout] > [data-orientation] {
+		--n8n-item--spacing-block: 0;
 		padding-block: var(--spacing--xs);
-	}
-
-	&[data-layout] > :first-child {
-		min-height: 0;
-	}
-
-	&[data-layout] > :first-child > * {
-		padding-block: 0;
-	}
-
-	&[data-layout='vertical'] > :first-child {
-		display: none;
 	}
 }
 
@@ -50,9 +32,9 @@
 @mixin settings-hint-row {
 	@include settings-control-row;
 
-	&[data-layout] {
+	&[data-layout] > [data-orientation] {
 		min-height: 0;
-		padding-top: 0;
+		padding-block-start: 0;
 	}
 }
 

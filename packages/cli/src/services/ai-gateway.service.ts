@@ -32,7 +32,7 @@ import {
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { OwnershipService } from '@/services/ownership.service';
 import { UrlService } from '@n8n/backend-services';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // A malformed optional field is dropped, so that the balance still loads.
 const walletResponseSchema = z.object({
@@ -78,6 +78,13 @@ interface GatewayUrlContext {
 	instanceAiTaskId?: string;
 }
 
+function toRegistryProvider({
+	name,
+	websiteUrl,
+}: NonNullable<AiGatewayMcpServer['provider']>): NonNullable<McpRegistryServer['provider']> {
+	return { name, ...(websiteUrl ? { websiteUrl } : {}) };
+}
+
 /**
  * Maps an AI Gateway MCP server to a registry row. The row slug has a reserved
  * prefix, so it cannot replace a registry row; the URL keeps the gateway's own
@@ -116,6 +123,8 @@ function toAiGatewayRegistryServer(server: AiGatewayMcpServer, baseUrl: string):
 		status: 'active',
 		requiredCapabilities: [AI_GATEWAY_MCP_CAPABILITY],
 		...(server.tags ? { tags: server.tags } : {}),
+		...(server.kind === 'action' ? { aiGatewayKind: 'action' as const } : {}),
+		...(server.provider ? { provider: toRegistryProvider(server.provider) } : {}),
 	};
 }
 
@@ -722,7 +731,8 @@ export class AiGatewayService {
 	async fetchAiGatewayMcpServers(signal?: AbortSignal): Promise<McpRegistryServer[]> {
 		const baseUrl = this.requireBaseUrl();
 		const data = await this.gatewayRequest<unknown>(
-			{ method: 'GET', url: `${baseUrl}/v1/gateway/mcp-servers`, signal },
+			// The AI Gateway lists actions only for clients that ask, so older n8n versions never get them.
+			{ method: 'GET', url: `${baseUrl}/v1/gateway/mcp-servers?actions=true`, signal },
 			'Failed to fetch Gateway credits MCP servers',
 		);
 		const parsed = AiGatewayMcpServersResponse.safeParse(data);

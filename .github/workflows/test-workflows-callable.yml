@@ -20,6 +20,8 @@ on:
 env:
   NODE_OPTIONS: --max-old-space-size=3072
 
+permissions: {}
+
 jobs:
   run_workflow_tests:
     name: Run Workflow Tests with Snapshots

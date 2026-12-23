@@ -1,4 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
+import { getModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { User } from '@n8n/db';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -184,5 +185,27 @@ describe('judgeAgentAnswer', () => {
 
 		expect(verdict.status).toBe('error');
 		expect(criteriaRunMock).not.toHaveBeenCalled();
+	});
+
+	it('records the model calls of the judge as eval calls of the agent', async () => {
+		let callContext: unknown;
+		criteriaRunMock.mockImplementation(async () => {
+			callContext = getModelCallContext();
+			return { pass: true, reasoning: 'Satisfies the rule.' };
+		});
+
+		await judgeAgentAnswer(
+			deps,
+			{ input: 'q', output: 'a', criteria: 'Refuses politely', expectedOutput: null },
+			ctx,
+		);
+
+		expect(callContext).toEqual({
+			callerType: 'agent',
+			executionMode: 'evaluation',
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			userId: 'user-1',
+		});
 	});
 });

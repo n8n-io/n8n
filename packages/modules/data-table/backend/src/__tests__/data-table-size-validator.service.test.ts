@@ -220,6 +220,180 @@ describe('DataTableSizeValidator', () => {
 			await validator.validateSize(fetchSizeFn, time2);
 			expect(fetchSizeFn).toHaveBeenCalledTimes(2);
 		});
+
+		it('does not cache a measurement that started before a reset', async () => {
+			let finishMeasurement: (value: { totalBytes: number; dataTables: object }) => void = () => {};
+			fetchSizeFn.mockImplementationOnce(
+				async () => await new Promise((resolve) => (finishMeasurement = resolve)),
+			);
+			const time1 = new Date('2024-01-01T00:00:00Z');
+			const owner = validator.getCachedSizeData(fetchSizeFn, time1);
+			const waiter = validator.getCachedSizeData(fetchSizeFn, time1);
+
+			validator.reset();
+			finishMeasurement({ totalBytes: 100 * 1024 * 1024, dataTables: {} });
+			await expect(owner).resolves.toMatchObject({ totalBytes: 100 * 1024 * 1024 });
+			await expect(waiter).resolves.toMatchObject({ totalBytes: 100 * 1024 * 1024 });
+
+			fetchSizeFn.mockResolvedValueOnce({ totalBytes: 10 * 1024 * 1024, dataTables: {} });
+			const time2 = new Date('2024-01-01T00:00:00.500Z');
+			await expect(validator.getCachedSizeData(fetchSizeFn, time2)).resolves.toMatchObject({
+				totalBytes: 10 * 1024 * 1024,
+			});
+			expect(fetchSizeFn).toHaveBeenCalledTimes(2);
+		});
+	});
+
+	describe('recordGrowth', () => {
+		const MB = 1024 * 1024;
+		const time1 = new Date('2024-01-01T00:00:00Z');
+		const time2 = new Date('2024-01-01T00:00:00.500Z');
+
+		const sizeData = (totalBytes: number, measurement: 'allocated' | 'used') => ({
+			totalBytes,
+			measurement,
+			dataTables: {
+				dt1: { id: 'dt1', name: 'Table', projectId: 'p1', projectName: 'P', sizeBytes: totalBytes },
+			},
+		});
+
+		it('measures again after a write when the cache holds allocated storage', async () => {
+			fetchSizeFn
+				.mockResolvedValueOnce(sizeData(50 * MB, 'allocated'))
+				.mockResolvedValueOnce(sizeData(51 * MB, 'allocated'));
+			await validator.getCachedSizeData(fetchSizeFn, time1);
+
+			validator.recordGrowth('dt1', 1 * MB);
+
+			await expect(validator.getCachedSizeData(fetchSizeFn, time2)).resolves.toMatchObject({
+				totalBytes: 51 * MB,
+			});
+			expect(fetchSizeFn).toHaveBeenCalledTimes(2);
+		});
+
+		it('adds the estimate to cached used storage, so fast writes cannot pass the limit', async () => {
+			fetchSizeFn.mockResolvedValueOnce(sizeData(95 * MB, 'used'));
+			await validator.validateSize(fetchSizeFn, time1);
+
+			validator.recordGrowth('dt1', 3 * MB);
+			await expect(validator.validateSize(fetchSizeFn, time2)).resolves.toBeUndefined();
+			validator.recordGrowth('dt1', 2 * MB);
+
+			await expect(validator.validateSize(fetchSizeFn, time2)).rejects.toThrow(
+				'Data table size limit exceeded: 100MB used, limit is 100MB',
+			);
+			await expect(validator.getCachedSizeData(fetchSizeFn, time2)).resolves.toMatchObject({
+				totalBytes: 100 * MB,
+				dataTables: { dt1: { sizeBytes: 100 * MB } },
+			});
+			expect(fetchSizeFn).toHaveBeenCalledTimes(1);
+		});
+
+		it('replaces the estimate with the next scan after the cache duration', async () => {
+			fetchSizeFn
+				.mockResolvedValueOnce(sizeData(95 * MB, 'used'))
+				.mockResolvedValueOnce(sizeData(96 * MB, 'used'));
+			await validator.getCachedSizeData(fetchSizeFn, time1);
+			validator.recordGrowth('dt1', 3 * MB);
+
+			const afterCacheDuration = new Date('2024-01-01T00:00:01.001Z');
+			await expect(
+				validator.getCachedSizeData(fetchSizeFn, afterCacheDuration),
+			).resolves.toMatchObject({ totalBytes: 96 * MB });
+		});
+	});
+
+	describe('recordGrowth during a measurement', () => {
+		const MB = 1024 * 1024;
+		const time1 = new Date('2024-01-01T00:00:00Z');
+		const afterCacheDuration = new Date('2024-01-01T00:00:01.001Z');
+		const withinCacheDuration = new Date('2024-01-01T00:00:01.500Z');
+
+		const sizeData = (totalBytes: number, measurement: 'allocated' | 'used') => ({
+			totalBytes,
+			measurement,
+			dataTables: {
+				dt1: { id: 'dt1', name: 'Table', projectId: 'p1', projectName: 'P', sizeBytes: totalBytes },
+			},
+		});
+
+		const startSlowMeasurement = () => {
+			let finish: (value: ReturnType<typeof sizeData>) => void = () => {};
+			fetchSizeFn.mockImplementationOnce(
+				async () => await new Promise((resolve) => (finish = resolve)),
+			);
+			const measurement = validator.getCachedSizeData(fetchSizeFn, afterCacheDuration);
+			return { measurement, finish: (value: ReturnType<typeof sizeData>) => finish(value) };
+		};
+
+		it('adds growth recorded during the measurement to its result', async () => {
+			fetchSizeFn.mockResolvedValueOnce(sizeData(90 * MB, 'used'));
+			await validator.getCachedSizeData(fetchSizeFn, time1);
+			const { measurement, finish } = startSlowMeasurement();
+
+			validator.recordGrowth('dt1', 1 * MB);
+			finish(sizeData(92 * MB, 'used'));
+
+			await expect(measurement).resolves.toMatchObject({
+				totalBytes: 93 * MB,
+				dataTables: { dt1: { sizeBytes: 93 * MB } },
+			});
+			await expect(
+				validator.getCachedSizeData(fetchSizeFn, withinCacheDuration),
+			).resolves.toMatchObject({ totalBytes: 93 * MB });
+			expect(fetchSizeFn).toHaveBeenCalledTimes(2);
+		});
+
+		it('keeps the result of a measurement while writes finish during it', async () => {
+			fetchSizeFn.mockResolvedValueOnce(sizeData(50 * MB, 'allocated'));
+			await validator.getCachedSizeData(fetchSizeFn, time1);
+			const { measurement, finish } = startSlowMeasurement();
+
+			validator.recordGrowth('dt1', 1 * MB);
+			finish(sizeData(60 * MB, 'used'));
+			await measurement;
+
+			await expect(
+				validator.getCachedSizeData(fetchSizeFn, withinCacheDuration),
+			).resolves.toMatchObject({ totalBytes: 61 * MB });
+			expect(fetchSizeFn).toHaveBeenCalledTimes(2);
+		});
+	});
+
+	describe('recordRowsDeleted', () => {
+		const time1 = new Date('2024-01-01T00:00:00Z');
+		const time2 = new Date('2024-01-01T00:00:00.500Z');
+
+		it.each([
+			['keeps a cached used storage scan', 'used', 1],
+			['measures again when the cache holds allocated storage', 'allocated', 2],
+		] as const)('%s', async (_, measurement, expectedFetches) => {
+			fetchSizeFn.mockResolvedValue({ totalBytes: 50, dataTables: {}, measurement });
+			await validator.getCachedSizeData(fetchSizeFn, time1);
+
+			validator.recordRowsDeleted();
+			await validator.getCachedSizeData(fetchSizeFn, time2);
+
+			expect(fetchSizeFn).toHaveBeenCalledTimes(expectedFetches);
+		});
+	});
+
+	describe('time between used storage scans', () => {
+		it('waits 20 times the last scan duration when that is longer than the cache duration', async () => {
+			fetchSizeFn.mockResolvedValue({
+				totalBytes: 50,
+				dataTables: {},
+				measurement: 'used',
+				scanDurationMs: 100,
+			});
+			await validator.getCachedSizeData(fetchSizeFn, new Date('2024-01-01T00:00:00Z'));
+
+			await validator.getCachedSizeData(fetchSizeFn, new Date('2024-01-01T00:00:01.999Z'));
+			expect(fetchSizeFn).toHaveBeenCalledTimes(1);
+
+			await validator.getCachedSizeData(fetchSizeFn, new Date('2024-01-01T00:00:02Z'));
+			expect(fetchSizeFn).toHaveBeenCalledTimes(2);
+		});
 	});
 
 	describe('edge case: DB becomes full after initial check', () => {

@@ -6,6 +6,7 @@ import {
 	addEditFields,
 	installWasmProbe,
 	readWasmProbe,
+	recordDownloadedScripts,
 	recordPageErrors,
 } from './quickjs-engine-helpers';
 
@@ -77,6 +78,7 @@ test.describe(
 			// second, blank one in the same context, and sees none of this traffic.
 			const page = n8n.page;
 
+			const scripts = await recordDownloadedScripts(page);
 			await installWasmProbe(page);
 			// The fixture already loaded the app, so the init script needs a fresh load.
 			await page.reload();
@@ -92,6 +94,12 @@ test.describe(
 			expect(wasmInstantiations, 'the page instantiated the QuickJS wasm module').toBeGreaterThan(
 				0,
 			);
+
+			expect(scripts.getUrls().length, 'the page downloaded scripts').toBeGreaterThan(0);
+			expect(
+				scripts.getUrlsWithFunctionEvaluator(),
+				'the page did not download the function evaluator',
+			).toEqual([]);
 		});
 
 		test('resolves $json with n8n extensions, and the backend agrees', async ({ n8n }) => {

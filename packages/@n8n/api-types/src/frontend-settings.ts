@@ -76,6 +76,7 @@ export interface IEnterpriseSettings {
 	};
 	customRoles: boolean;
 	personalSpacePolicy: boolean;
+	executionLimits: boolean;
 	dataRedaction: boolean;
 	otelCustomSpanAttributes: boolean;
 	workflowReviews: boolean;
@@ -152,6 +153,19 @@ export interface FrontendSettings {
 	};
 	personalizationSurveyEnabled: boolean;
 	defaultLocale: string;
+	/** The languages that the instance offers. English is always the first entry. */
+	availableLocales: Array<{
+		code: string;
+		/**
+		 * URL of the UI translations, relative to the n8n base URL. Absent for English, which is
+		 * built in, and for a language whose folder has no usable `ui.json`. Such a language shows
+		 * English text.
+		 *
+		 * @see `Server.serveLocaleCatalogs` in `packages/cli/src/server.ts`, which serves the file
+		 * that this URL points to.
+		 */
+		uiCatalogUrl?: string;
+	}>;
 	userManagement: IUserManagementSettings;
 	sso: {
 		managedByEnv: boolean;
@@ -365,6 +379,7 @@ export type FrontendModuleSettings = {
 		/** Whether newly created workflows are auto-exposed to MCP. */
 		autoExposeNewWorkflows: boolean;
 		preferencesEnabled: boolean;
+		skillsEnabled: boolean;
 	};
 
 	/**
@@ -372,6 +387,24 @@ export type FrontendModuleSettings = {
 	 */
 	'mcp-servers'?: {
 		/** Whether an instance admin allows custom MCP servers on this instance. */
+		enabled: boolean;
+	};
+
+	/**
+	 * Client settings for the model usage module. Present only when the module is active.
+	 */
+	'model-usage'?: {
+		/** Whether n8n records the AI model calls of this instance. */
+		enabled: boolean;
+		/** How many days n8n keeps the recorded calls. A read range can be at most this long. */
+		retentionDays: number;
+	};
+
+	/**
+	 * Client settings for the custom fields module.
+	 */
+	'custom-fields'?: {
+		/** Whether `N8N_ENV_FEAT_CUSTOM_FIELDS` turns on custom fields on this instance. */
 		enabled: boolean;
 	};
 
@@ -539,6 +572,13 @@ export type FrontendModuleSettings = {
 		 * PostHog flag `KNOWLEDGE_COLLECTIONS_FLAG`.
 		 */
 		collectionsEnabled?: boolean;
+		/**
+		 * Whether the admin collections switch is on. Off by default on the
+		 * Enterprise plan, on for other plans.
+		 */
+		collectionsSwitchEnabled?: boolean;
+		/** Whether environment variables control the collections switch. */
+		collectionsManagedByEnv?: boolean;
 		/**
 		 * Whether the sandbox is on and has a connection, so agents can search
 		 * knowledge files and collections.

@@ -8,19 +8,16 @@ import type {
 import type {
 	IExecutionFlattedResponse,
 	IExecutionResponse,
-	IExecutionsCurrentSummaryExtended,
 } from '@/features/execution/executions/executions.types';
 import { DEFAULT_NEW_WORKFLOW_NAME, DEFAULT_SETTINGS } from '@/app/constants';
 import { isEmpty } from '@/app/utils/typesUtils';
-import type { CallableSubworkflowsResponse, ExecutionRedactionQueryDto } from '@n8n/api-types';
-import type { IRestApiContext } from '@n8n/rest-api-client';
 import type {
-	ExecutionFilters,
-	ExecutionOptions,
-	ExecutionSummary,
-	IDataObject,
-	IWorkflowSettings,
-} from 'n8n-workflow';
+	CallableSubworkflowsResponse,
+	ExecutionRedactionQueryDto,
+	WorkflowExecutionBlockCounts,
+} from '@n8n/api-types';
+import type { IRestApiContext } from '@n8n/rest-api-client';
+import type { IDataObject, IWorkflowSettings } from 'n8n-workflow';
 import { getFullApiResponse, makeRestApiRequest } from '@n8n/rest-api-client';
 
 export async function getNewWorkflow(context: IRestApiContext, data?: IDataObject) {
@@ -111,7 +108,11 @@ export async function getWorkflowsAndFolders(
 	includeFolders?: boolean,
 	onlySharedWithMe?: boolean,
 ) {
-	return await getFullApiResponse<WorkflowListResource[]>(context, 'GET', '/workflows', {
+	// With the "Won't execute" filter, the list also counts the workflows of each selected cause.
+	return await getFullApiResponse<
+		WorkflowListResource[],
+		{ executionBlockedCounts?: WorkflowExecutionBlockCounts }
+	>(context, 'GET', '/workflows', {
 		includeScopes: true,
 		includeFolders,
 		onlySharedWithMe,
@@ -135,24 +136,6 @@ export async function getCallableSubworkflows(
 
 export async function getActiveWorkflows(context: IRestApiContext) {
 	return await makeRestApiRequest<string[]>(context, 'GET', '/active-workflows');
-}
-
-export async function getActiveExecutions(context: IRestApiContext, filter: IDataObject) {
-	const output = await makeRestApiRequest<{
-		results: ExecutionSummary[];
-		count: number;
-		estimated: boolean;
-	}>(context, 'GET', '/executions', { filter });
-
-	return output.results;
-}
-
-export async function getExecutions(
-	context: IRestApiContext,
-	filter?: ExecutionFilters,
-	options?: ExecutionOptions,
-): Promise<{ count: number; results: IExecutionsCurrentSummaryExtended[]; estimated: boolean }> {
-	return await makeRestApiRequest(context, 'GET', '/executions', { filter, ...options });
 }
 
 export async function getExecutionData(
@@ -184,31 +167,5 @@ export async function getWorkflowWriteLock(context: IRestApiContext, workflowId:
 		context,
 		'GET',
 		`/workflows/${workflowId}/collaboration/write-lock`,
-	);
-}
-
-export async function activateWorkflow(
-	context: IRestApiContext,
-	workflowId: string,
-	data: { versionId: string; name?: string; description?: string },
-): Promise<IWorkflowDb> {
-	return await makeRestApiRequest<IWorkflowDb>(
-		context,
-		'POST',
-		`/workflows/${workflowId}/activate`,
-		data,
-	);
-}
-
-export async function deactivateWorkflow(
-	context: IRestApiContext,
-	workflowId: string,
-	expectedChecksum?: string,
-): Promise<IWorkflowDb> {
-	return await makeRestApiRequest<IWorkflowDb>(
-		context,
-		'POST',
-		`/workflows/${workflowId}/deactivate`,
-		{ expectedChecksum },
 	);
 }

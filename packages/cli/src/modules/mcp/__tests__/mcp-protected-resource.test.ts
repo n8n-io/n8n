@@ -34,7 +34,7 @@ import { CustomMcpServersGate } from '@n8n/backend-module-mcp-servers';
 import { Container } from '@n8n/di';
 
 import { CommunityPackagesConfig } from '@/modules/community-packages/community-packages.config';
-import { SkillsGate, SkillSyncFlagGate } from '@/modules/skills';
+import { SkillsGate, SkillSyncGate } from '@/modules/skills';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 
 import { ACTIVITY_LOG_TOOLS, INSTANCE_CONTEXT_TOOLS } from '../mcp-scopes';
@@ -89,7 +89,7 @@ describe('McpProtectedResource', () => {
 			mock<CommunityPackagesConfig>({ enabled: true, verifiedEnabled: true }),
 		);
 		Container.set(SkillsGate, mock<SkillsGate>({ isEnabled: true }));
-		Container.set(SkillSyncFlagGate, mock<SkillSyncFlagGate>({ isAvailable: true }));
+		Container.set(SkillSyncGate, mock<SkillSyncGate>({ isEnabled: true }));
 		Container.set(
 			AiPreferenceSettingsService,
 			mock<AiPreferenceSettingsService>({ isEnabled: true }),
@@ -155,7 +155,7 @@ describe('McpProtectedResource', () => {
 		});
 
 		it('withholds the skill source tools while Skill Sync is off for the instance', async () => {
-			Container.set(SkillSyncFlagGate, mock<SkillSyncFlagGate>({ isAvailable: false }));
+			Container.set(SkillSyncGate, mock<SkillSyncGate>({ isEnabled: false }));
 
 			const scopeTools = await resource.getScopeTools();
 
@@ -344,6 +344,8 @@ describe('McpProtectedResource', () => {
 					'list_custom_mcp_servers',
 					'get_custom_mcp_server',
 					'create_custom_mcp_server',
+					'publish_custom_mcp_server',
+					'unpublish_custom_mcp_server',
 					'add_custom_mcp_server_workflow_tools',
 				]),
 			);

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { jsonValueSchema } from '../common';
 import { MAX_SLOT_INDEX } from '../graph';

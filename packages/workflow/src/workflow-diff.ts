@@ -324,6 +324,7 @@ function skipDifferentVersionedSettings(
 export const RULES = {
 	mergeAdditiveChanges,
 	makeMergeDependingOnSizeRule,
+	makeMergeShortTimeSpan,
 };
 
 export const SKIP_RULES = {

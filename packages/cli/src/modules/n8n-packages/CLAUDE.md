@@ -123,5 +123,29 @@ Explicit current choices override policy. Keeping current content imports only s
 by Agent pins. It can also append a preservation copy to keep the destination content current.
 Copies are unsynced. Apply items in plan order. Call `recheck` in the apply transaction before
 writes; it locks all existing Skills, including reused Skills. Writers still recheck each Skill.
-The caller locks Agents, checks Agent/API-key access, and resolves workflow references (CONTEXT-627).
-CONTEXT-670 connects apply and results. Production imports still reject format 3.
+The caller locks Agents and checks Agent and API-key access.
+`PackageSkillSnapshots` connects this plan to archive and project imports. It locks existing Agents
+in ID order, rechecks the plan, and writes the Skill batch in one transaction. It resolves
+source pins to local UUIDs before commit. Pass the returned Agent refs to
+`ImportOrchestrator.apply`. The Skill apply step does not change the preview plan.
+A later Agent failure reports committed Skill results. Refresh consumers only after commit. Reused snapshots require read access but no write.
+Format 3 uses the strict snapshot schemas. Formats 1 and 2 keep their existing behavior.
+Results include local version mappings, all added UUIDs, the preservation UUID, the current UUID,
+and the independent-copy policy. Successful Agent results include their committed draft refs.
+Only an exported Agent pin (a manual pin or a published Agent) or `includeSkillAvailability` makes
+an export use Skill snapshots and format 3. Select Agent definitions before collecting Skill
+versions. Pins include their exact saved content; direct selections and followers include current
+content. Without pins, Skills keep the format 1 and 2 shape at their current version, so older
+destinations can import the package. Export identities use `originVersionId ?? id`. Synced Skills
+use saved content without source access. Workflow mentions in Skill snapshots keep their source IDs.
+
+With `includeSkillAvailability`, each Skill file also carries `availableToAssistant` and
+`availableToMCP`. Import sets them when it uses the package content: a kept destination keeps its
+switches, and `fail` blocks a switch change. A switch change alone is an update without a new
+version.
+
+`N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS` (`agent-skill-promotions-flag.ts`) gates pins and
+`includeSkillAvailability`. Without it, the export drops pins, as before: each Agent follows the
+latest version, and Skills keep the format 1 and 2 shape. The export also rejects
+`includeSkillAvailability`, and the import rejects Skill files with the switches. Until the flag
+goes away, the CLI flag stays hidden, and the public docs describe the export without the flag.

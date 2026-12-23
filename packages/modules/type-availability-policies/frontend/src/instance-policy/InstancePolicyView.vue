@@ -166,8 +166,4 @@ onMounted(() => {
 .layout.layout {
 	@include settings-subpage.full-width;
 }
-
-.layout {
-	@include settings-subpage.layout;
-}
 </style>

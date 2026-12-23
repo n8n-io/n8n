@@ -10,10 +10,14 @@ import type { WorkflowFinderService } from '@/workflows/workflow-finder.service'
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import { WorkflowAccessError } from '../mcp.errors';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
-import { createLimitSchema } from './schemas';
+import { createLimitSchema, isoDateTimeSchema } from './schemas';
 import { getMcpWorkflow } from './workflow-validation.utils';
 
-const MAX_RESULTS = 200;
+/**
+ * One search of engine v2 executions returns at most 100, and it refuses a larger
+ * limit. The executions list of the editor has the same limit.
+ */
+const MAX_RESULTS = 100;
 
 const inputSchema = {
 	workflowId: z.string().optional().describe('Filter executions by workflow ID'),
@@ -21,14 +25,10 @@ const inputSchema = {
 		.array(z.enum(ExecutionStatusList))
 		.optional()
 		.describe('Filter by execution status(es)'),
-	startedAfter: z
-		.string()
-		.datetime({ offset: true })
+	startedAfter: isoDateTimeSchema({ offset: true })
 		.optional()
 		.describe('ISO 8601 timestamp — only return executions that started after this time'),
-	startedBefore: z
-		.string()
-		.datetime({ offset: true })
+	startedBefore: isoDateTimeSchema({ offset: true })
 		.optional()
 		.describe('ISO 8601 timestamp — only return executions that started before this time'),
 	limit: createLimitSchema(MAX_RESULTS),

@@ -17,7 +17,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the user.
+    description: The ID of the user
     name: userId
     in: path
 responses:

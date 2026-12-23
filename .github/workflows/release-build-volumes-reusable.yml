@@ -1,0 +1,46 @@
+name: 'Release: Build volumes'
+
+on:
+  workflow_call:
+    inputs:
+      recipe:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      input-artifact:
+        required: false
+        type: string
+      source-image:
+        description: 'Optional runtime image pinned by digest.'
+        required: false
+        type: string
+    outputs:
+      amd64-artifact:
+        value: ${{ jobs.build-amd64.outputs.artifact }}
+      arm64-artifact:
+        value: ${{ jobs.build-arm64.outputs.artifact }}
+
+permissions:
+  contents: read
+
+jobs:
+  build-amd64:
+    name: Build (AMD64)
+    uses: ./.github/workflows/release-build-volume-reusable.yml
+    with:
+      recipe: ${{ inputs.recipe }}
+      version: ${{ inputs.version }}
+      source-image: ${{ inputs.source-image }}
+      input-artifact: ${{ inputs.input-artifact }}
+
+  build-arm64:
+    name: Build (ARM64)
+    uses: ./.github/workflows/release-build-volume-reusable.yml
+    with:
+      recipe: ${{ inputs.recipe }}
+      version: ${{ inputs.version }}
+      architecture: arm64
+      source-image: ${{ inputs.source-image }}
+      input-artifact: ${{ inputs.input-artifact }}

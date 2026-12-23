@@ -89,7 +89,7 @@ export const POST_BUILD_FLOW_CUES: ContextCueSet = {
 		// Setup
 		{
 			id: 'setup-required-first-action',
-			text: 'On `<workflow-setup-required>`, the first action is `setup_workflow` with the payload `workflowId`: no message, no question, no verification first.',
+			text: 'On `<workflow-setup-required>`, the first action is `setup_workflow` with the payload `workflowId`: no message, no question, no verification first. If your earlier reply already covered the build and the test, reply afterwards only about the setup state, in one or two sentences.',
 			appliesWhen: 'The current message contains a workflow-setup-required block.',
 		},
 		{

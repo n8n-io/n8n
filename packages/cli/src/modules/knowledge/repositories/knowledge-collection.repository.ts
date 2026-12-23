@@ -66,6 +66,15 @@ export class KnowledgeCollectionRepository {
 		return dependencies.map(({ agentId }) => agentId);
 	}
 
+	/** The ids of the agents that use any collection. */
+	async findAgentIdsWithCollections(ctx: OperationContext): Promise<string[]> {
+		const dependencies = await this.table.managerFor(ctx).find(AgentKnowledgeDependency, {
+			select: ['agentId'],
+		});
+
+		return [...new Set(dependencies.map(({ agentId }) => agentId))];
+	}
+
 	/** The ids of the collections that the agent uses. */
 	async findAgentCollectionIds(agentId: string, ctx: OperationContext): Promise<string[]> {
 		const dependencies = await this.table.managerFor(ctx).find(AgentKnowledgeDependency, {
@@ -85,6 +94,57 @@ export class KnowledgeCollectionRepository {
 			projectId,
 			kind: 'shared',
 		});
+	}
+
+	/** Returns up to `limit` shared collections that have a home project, sorted by id, after `afterId`. */
+	async findSharedSnapshotPage(
+		afterId: string | null,
+		limit: number,
+		ctx: OperationContext,
+	): Promise<{ id: string; projectId: string }[]> {
+		const query = this.table
+			.managerFor(ctx)
+			.createQueryBuilder(KnowledgeCollection, 'collection')
+			.select(['collection.id', 'collection.projectId'])
+			.where('collection.kind = :kind', { kind: 'shared' })
+			.andWhere('collection.projectId IS NOT NULL')
+			.orderBy('collection.id', 'ASC')
+			.limit(limit);
+
+		if (afterId) {
+			query.andWhere('collection.id > :afterId', { afterId });
+		}
+
+		const collections = await query.getMany();
+
+		return collections.flatMap(({ id, projectId }) => (projectId ? [{ id, projectId }] : []));
+	}
+
+	/** The ids of the collections that each agent uses. An agent without collections is not in the map. */
+	async findCollectionIdsByAgentIds(
+		agentIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string[]>> {
+		const collectionIdsByAgentId = new Map<string, string[]>();
+		if (agentIds.length === 0) {
+			return collectionIdsByAgentId;
+		}
+
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(AgentKnowledgeDependency, 'dependency')
+			.select('dependency.agentId', 'agentId')
+			.addSelect('dependency.knowledgeCollectionId', 'collectionId')
+			.where('dependency.agentId IN (:...agentIds)', { agentIds })
+			.getRawMany<{ agentId: string; collectionId: string }>();
+
+		for (const { agentId, collectionId } of rows) {
+			const collectionIds = collectionIdsByAgentId.get(agentId) ?? [];
+			collectionIds.push(collectionId);
+			collectionIdsByAgentId.set(agentId, collectionIds);
+		}
+
+		return collectionIdsByAgentId;
 	}
 
 	/** Returns whether the call added the link. `affected` counts an ignored duplicate as 0 on Postgres and SQLite. */
@@ -126,6 +186,10 @@ export class KnowledgeCollectionRepository {
 		return (result.affected ?? 0) > 0;
 	}
 
+	async hasAny(): Promise<boolean> {
+		return await this.table.managerFor({}).exists(KnowledgeCollection);
+	}
+
 	async existsBySlug(slug: string, ctx: OperationContext): Promise<boolean> {
 		return await this.table.managerFor(ctx).existsBy(KnowledgeCollection, { slug });
 	}
@@ -149,6 +213,15 @@ export class KnowledgeCollectionRepository {
 		ctx: OperationContext,
 	): Promise<boolean> {
 		return await this.searchableByAgentQuery(agentId, projectId, ctx).getExists();
+	}
+
+	/** Same rule as `findSearchableByAgent`, as a count. */
+	async countSearchableByAgent(
+		agentId: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<number> {
+		return await this.searchableByAgentQuery(agentId, projectId, ctx).getCount();
 	}
 
 	/** Same rule as `findSearchableByAgent`, with at least one file. */

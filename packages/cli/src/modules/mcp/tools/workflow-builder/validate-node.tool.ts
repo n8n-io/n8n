@@ -14,10 +14,10 @@ const nodeInputSchema = z.object({
 	type: z
 		.string()
 		.describe('Full node type, e.g. "n8n-nodes-base.set" or "@n8n/n8n-nodes-langchain.agent".'),
-	typeVersion: z.number().positive().default(1).describe('Node type version. Defaults to 1.'),
+	typeVersion: z.number().positive().prefault(1).describe('Node type version. Defaults to 1.'),
 	parameters: z
-		.record(z.unknown())
-		.default({})
+		.record(z.string(), z.unknown())
+		.prefault({})
 		.describe('Node parameters object — same shape as workflow JSON.'),
 	subnodes: z
 		.unknown()

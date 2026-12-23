@@ -18,6 +18,7 @@ import { hasGlobalScope } from '@n8n/permissions';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
+import { z } from 'zod';
 
 import { createAiProxyFetch, createWebSearchFetch } from '@/utils/ai-proxy-fetch';
 
@@ -129,7 +130,7 @@ export class InstanceAiVerificationService {
 		let provider: string | null = null;
 		try {
 			const connection = request.connection
-				? await this.settingsService.resolveModelConnectionForVerification(request.connection)
+				? await this.settingsService.resolveModelConnectionForVerification(request.connection, user)
 				: undefined;
 			const modelConfig = connection
 				? this.settingsService.buildModelConfigForConnection(
@@ -242,6 +243,56 @@ export class InstanceAiVerificationService {
 		assertCanCheckDraft(user, request.connection);
 		let provider: string | null = null;
 		try {
+			const environmentProvider = this.settingsService.environmentSearchProvider;
+			if (environmentProvider === 'disabled') throw new Error('Web search is disabled');
+			if (
+				environmentProvider &&
+				(request.connection || (request.native && environmentProvider !== 'native'))
+			) {
+				throw new Error('The environment sets the web search provider');
+			}
+			if (
+				environmentProvider === 'native' &&
+				!(await this.settingsService.isNativeSearchEnabled())
+			) {
+				throw new Error('Native web search is not enabled');
+			}
+			if (request.native || environmentProvider === 'native') {
+				if (request.connection) throw new Error('Select only one web search option');
+				const model = await this.settingsService.resolveNativeSearchModel();
+				if (!model) throw new Error('The selected model does not support native web search');
+				provider = modelProviderOf(model);
+				const { createModel, providerTools } = await import('@n8n/agents');
+				const { generateText } = await import('ai');
+				const search =
+					provider === 'anthropic'
+						? providerTools.anthropicWebSearch({ maxUses: 1 })
+						: providerTools.openaiWebSearch({ searchContextSize: 'low' });
+				const result = await generateText({
+					model: createModel(model, createAiProxyFetch(this.outboundHttp)),
+					tools: {
+						web_search: {
+							type: 'provider',
+							id: search.name,
+							args: search.args,
+							inputSchema: z.unknown(),
+							isProviderExecuted: true,
+						},
+					},
+					toolChoice: { type: 'tool', toolName: 'web_search' },
+					prompt: 'Search the web once for n8n workflow automation and cite one result.',
+					maxRetries: 0,
+					abortSignal: AbortSignal.timeout(VERIFICATION_TIMEOUT_MS),
+				});
+				if (
+					!result.toolResults.some(
+						(tool) => tool.toolName === 'web_search' && tool.providerExecuted,
+					)
+				) {
+					throw new Error('The provider did not complete a web search');
+				}
+				return { ok: true, resultCount: result.sources.length };
+			}
 			const connection = request.connection
 				? await this.settingsService.resolveSearchConnectionForVerification(request.connection)
 				: undefined;
@@ -305,8 +356,9 @@ export class InstanceAiVerificationService {
 				provider: 'daytona',
 				daytonaApiUrl:
 					connectionString(connection, 'apiUrl') ?? saved?.apiUrl ?? instanceAi.daytonaApiUrl,
-				daytonaApiKey:
-					connectionString(connection, 'apiKey') ?? saved?.apiKey ?? instanceAi.daytonaApiKey,
+				daytonaApiKey: connection
+					? connectionString(connection, 'apiKey')
+					: (saved?.apiKey ?? instanceAi.daytonaApiKey),
 				image: instanceAi.sandboxImage,
 				timeout: instanceAi.sandboxTimeout,
 				ephemeral: true,
@@ -319,9 +371,9 @@ export class InstanceAiVerificationService {
 			provider: 'n8n-sandbox',
 			serviceUrl: request.serviceUrl ?? saved?.serviceUrl ?? instanceAi.n8nSandboxServiceUrl,
 			apiKey:
-				connectionString(connection, 'value') ??
-				saved?.apiKey ??
-				instanceAi.n8nSandboxServiceApiKey,
+				connection || request.serviceUrl
+					? connectionString(connection, 'value')
+					: (saved?.apiKey ?? instanceAi.n8nSandboxServiceApiKey),
 			timeout: instanceAi.sandboxTimeout,
 			ephemeral: true,
 		};

@@ -145,6 +145,25 @@ describe('InstanceAiCloudBrowsersCard', () => {
 		expect(thread.cancelBackgroundTask).toHaveBeenCalledWith('task-1');
 	});
 
+	it('stops a task through the handler of the view when the view provides one', async () => {
+		const stopCloudBrowserTask = vi.fn();
+		const { getByTestId } = renderComponent({
+			global: {
+				provide: {
+					[CloudBrowserTasksKey as symbol]: computed(() => [makeTask()]),
+					stopCloudBrowserTask,
+				},
+			},
+		});
+
+		await fireEvent.click(getByTestId('instance-ai-cloud-browser-stop'));
+
+		expect(stopCloudBrowserTask).toHaveBeenCalledWith('task-1');
+		// The Assistant agent view has no v1 thread to read.
+		expect(useThread).not.toHaveBeenCalled();
+		expect(thread.cancelBackgroundTask).not.toHaveBeenCalled();
+	});
+
 	it('says the task needs the user while it waits for them', () => {
 		const { getByTestId } = render(makeTask({ userAction: { reason: 'Log in, please' } }), {
 			status: 'live',
@@ -155,17 +174,42 @@ describe('InstanceAiCloudBrowsersCard', () => {
 		expect(getByTestId('instance-ai-cloud-browser-status')).toHaveTextContent('Needs you');
 	});
 
-	it('says the user has control after they take over the task that needs them', () => {
-		const { getByTestId } = render(makeTask({ userAction: { reason: 'Log in, please' } }), {
-			status: 'live',
-			liveViewUrl: 'https://live.example.com/1',
-			windowId: 'window-1',
-			userHasTakenOver: true,
-		});
-
-		expect(getByTestId('instance-ai-cloud-browser-status')).toHaveTextContent(
-			'You have control of the browser',
+	it('asks the user to take over, without a spinner, while the task waits for them', () => {
+		const { getByTestId, queryByTestId } = render(
+			makeTask({ userAction: { reason: 'Log in, please' } }),
+			{ status: 'live', liveViewUrl: 'https://live.example.com/1', windowId: 'window-1' },
+			vi.fn(),
 		);
+
+		expect(getByTestId('instance-ai-cloud-browser-open')).toHaveTextContent('Take over');
+		expect(queryByTestId('instance-ai-cloud-browser-spinner')).not.toBeInTheDocument();
+	});
+
+	it('offers to open the browser when the request comes with control', () => {
+		const { getByTestId } = render(
+			makeTask({ userAction: { reason: 'Log in, please', userHasControl: true } }),
+			{ status: 'live', liveViewUrl: 'https://live.example.com/1', windowId: 'window-1' },
+			vi.fn(),
+		);
+
+		expect(getByTestId('instance-ai-cloud-browser-status')).toHaveTextContent('Needs you');
+		expect(getByTestId('instance-ai-cloud-browser-open')).toHaveTextContent('Open browser');
+	});
+
+	it('still says the task needs the user, and offers to open the browser, once they have control', () => {
+		const { getByTestId } = render(
+			makeTask({ userAction: { reason: 'Log in, please' } }),
+			{
+				status: 'live',
+				liveViewUrl: 'https://live.example.com/1',
+				windowId: 'window-1',
+				userHasTakenOver: true,
+			},
+			vi.fn(),
+		);
+
+		expect(getByTestId('instance-ai-cloud-browser-status')).toHaveTextContent('Needs you');
+		expect(getByTestId('instance-ai-cloud-browser-open')).toHaveTextContent('Open browser');
 	});
 
 	it('says the user has control after they took over', () => {

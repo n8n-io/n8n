@@ -1,5 +1,5 @@
 import { withPromptSizeBreakdown, type TokenUsage } from '@n8n/agents';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // ── Schema (source of truth) ────────────────────────────────────────────────
 

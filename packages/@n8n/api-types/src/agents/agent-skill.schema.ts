@@ -42,7 +42,7 @@ export const agentSkillReferencePathSchema = z
 		);
 	}, 'Use a relative file path within the skill folder');
 
-const base64Schema = z.string().base64();
+const base64Schema = z.base64();
 
 export const agentSkillReferenceSchema = z
 	.object({
@@ -59,7 +59,7 @@ export const agentSkillReferenceSchema = z
 		if (content.length > maximum) {
 			ctx.addIssue({
 				code: 'too_big',
-				type: 'string',
+				origin: 'string',
 				maximum,
 				inclusive: true,
 				path: ['content'],

@@ -10,18 +10,21 @@ parameters:
         - schemas
       description: Include additional data. Use "schemas" to inline request body schemas per endpoint, eliminating the need to fetch the full OpenAPI spec.
     required: false
+    description: Include additional data. Use "schemas" to inline request body schemas per endpoint, eliminating the need to fetch the full OpenAPI spec.
     name: include
     in: query
   - schema:
       type: string
       description: Filter to a specific resource (e.g. "workflow", "tags", "credential").
     required: false
+    description: Filter to a specific resource (e.g. "workflow", "tags", "credential").
     name: resource
     in: query
   - schema:
       type: string
       description: Filter to endpoints with a specific operation (e.g. "read", "create", "list").
     required: false
+    description: Filter to endpoints with a specific operation (e.g. "read", "create", "list").
     name: operation
     in: query
 responses:

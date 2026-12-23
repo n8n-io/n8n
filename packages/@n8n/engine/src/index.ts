@@ -34,6 +34,8 @@ export type {
 	ExecutionSnapshot,
 	ExecutionProgressSnapshot,
 	StepDetail,
+	StepJournalEntryDetail,
+	StepJournalResponse,
 	StepProgressDetail,
 	SubExecutionDetail,
 } from './server';
@@ -127,6 +129,7 @@ export type {
 	StepExecutionRequest,
 	StepInputSources,
 	StepExecutionResult,
+	StepJournalAppender,
 	SubExecutionDeclaration,
 	SubExecutionMode,
 } from './dependencies';
@@ -200,6 +203,8 @@ export type {
 	StepOutputSources,
 	StepStatus,
 	StepStore,
+	StepJournalEntryView,
+	StepJournalFilter,
 	StepView,
 	SeededSteps,
 	TriggerOutputs,
@@ -207,7 +212,11 @@ export type {
 	WaitDeclaration,
 	WorkflowDocument,
 	ActionDeclaration,
+	ActionInput,
+	ActionOutcome,
 	ActionsDeclaration,
+	Continuation,
+	ContinuationRound,
 } from './execution';
 
 export { retentionPolicyFromHours } from './retention';

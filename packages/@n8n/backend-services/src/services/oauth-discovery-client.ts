@@ -11,21 +11,61 @@ const MIN_TTL_SECONDS = 60;
 const DEFAULT_TTL_SECONDS = 3600;
 const MAX_TTL_SECONDS = 86_400;
 
+/**
+ * The network rules of a fetch. `strict` is the default: https only, and the SSRF policy always
+ * applies. `sso-login` also allows http and internal hosts, as the SSO login does. Use it only for
+ * a URL from the SSO settings, or for a URL that a document fetched from such a URL names.
+ */
+export type DiscoveryNetworkRules = 'strict' | 'sso-login';
+
+export type DiscoveryFetchOptions = { network?: DiscoveryNetworkRules };
+
 // An admin-supplied endpoint is fetched server-side, so it must be https.
 const HttpsUrl = z
 	.url()
 	.refine((url) => url.startsWith('https://'), { message: 'must be an https URL' });
 
+// The SSO login accepts an internal http identity provider.
+const HttpOrHttpsUrl = z
+	.url()
+	.refine((url) => url.startsWith('https://') || url.startsWith('http://'), {
+		message: 'must be an http or https URL',
+	});
+
 /** RFC 8414 fields. OIDC Discovery documents carry the same core fields, so one schema reads both. */
-export const AuthorizationServerMetadataSchema = z
-	.object({
-		issuer: z.string().min(1),
-		jwks_uri: HttpsUrl.optional(),
-		authorization_endpoint: HttpsUrl.optional(),
-		token_endpoint: HttpsUrl.optional(),
-	})
-	.loose();
+const metadataSchemaWith = (url: typeof HttpsUrl) =>
+	z
+		.object({
+			issuer: z.string().min(1),
+			jwks_uri: url.optional(),
+			authorization_endpoint: url.optional(),
+			token_endpoint: url.optional(),
+		})
+		.loose();
+
+export const AuthorizationServerMetadataSchema = metadataSchemaWith(HttpsUrl);
 export type AuthorizationServerMetadata = z.infer<typeof AuthorizationServerMetadataSchema>;
+
+/** The URL schemes and the metadata schema of each set of rules. The constructor sets the SSRF policy. */
+const RULES: Record<
+	DiscoveryNetworkRules,
+	{
+		protocols: readonly string[];
+		schemes: string;
+		metadataSchema: typeof AuthorizationServerMetadataSchema;
+	}
+> = {
+	strict: {
+		protocols: ['https:'],
+		schemes: 'https',
+		metadataSchema: AuthorizationServerMetadataSchema,
+	},
+	'sso-login': {
+		protocols: ['https:', 'http:'],
+		schemes: 'http or https',
+		metadataSchema: metadataSchemaWith(HttpOrHttpsUrl),
+	},
+};
 
 export const JwkSchema = z
 	.object({
@@ -70,32 +110,25 @@ const BASE64URL = /^[A-Za-z0-9_-]+=*$/;
 
 type FetchedJson = { body: unknown; ttlSeconds: number };
 
-function parseIssuer(issuer: string): URL {
-	let url: URL;
-	try {
-		url = new URL(issuer);
-	} catch {
-		throw new UserError(`Issuer "${issuer}" is not a valid URL`);
-	}
-	if (url.protocol !== 'https:') {
-		throw new UserError(`Issuer "${issuer}" must use https`);
-	}
-	if (url.search !== '' || url.hash !== '') {
-		throw new UserError(`Issuer "${issuer}" must not have a query string or fragment`);
-	}
-	return url;
-}
-
-function assertHttpsUrl(url: string, label: string): void {
+function parseUrl(url: string, label: string, network: DiscoveryNetworkRules): URL {
 	let parsed: URL;
 	try {
 		parsed = new URL(url);
 	} catch {
 		throw new UserError(`${label} "${url}" is not a valid URL`);
 	}
-	if (parsed.protocol !== 'https:') {
-		throw new UserError(`${label} "${url}" must use https`);
+	if (!RULES[network].protocols.includes(parsed.protocol)) {
+		throw new UserError(`${label} "${url}" must use ${RULES[network].schemes}`);
 	}
+	return parsed;
+}
+
+function parseIssuer(issuer: string, network: DiscoveryNetworkRules): URL {
+	const url = parseUrl(issuer, 'Issuer', network);
+	if (url.search !== '' || url.hash !== '') {
+		throw new UserError(`Issuer "${issuer}" must not have a query string or fragment`);
+	}
+	return url;
 }
 
 function parseMaxAge(cacheControl: string | null): number | undefined {
@@ -161,23 +194,36 @@ function toSigningKey(raw: unknown): { key: Jwk } | { skipped: SkippedJwk } {
 
 @Service()
 export class OAuthDiscoveryClient {
-	private readonly fetch: typeof globalThis.fetch;
+	private readonly fetchers: Record<DiscoveryNetworkRules, typeof globalThis.fetch>;
 
 	constructor(outboundHttp: OutboundHttp) {
-		// Admin-supplied URLs are a server-side fetch: the guard runs even when the instance flag is off.
-		this.fetch = outboundHttp.transport({ useDefaultSsrfPolicy: 'enforced' }).asCustomFetch();
+		this.fetchers = {
+			// Admin-supplied URLs are a server-side fetch: the guard runs even when the instance flag is off.
+			strict: outboundHttp.transport({ useDefaultSsrfPolicy: 'enforced' }).asCustomFetch(),
+			// The same transport as the SSO login, which may use an internal identity provider.
+			'sso-login': outboundHttp.transport({ useDefaultSsrfPolicy: 'unsafe' }).asCustomFetch(),
+		};
 	}
 
-	/** `undefined` when the issuer answers 404: the document is not offered, which is not an error. */
+	/**
+	 * `undefined` when the issuer answers 404: the document is not offered, which is not an error.
+	 * With `url`, the document comes from that URL and not from the well-known path of the issuer.
+	 */
 	async fetchOpenIdConfiguration(
 		issuer: string,
+		{ url, network = 'strict' }: DiscoveryFetchOptions & { url?: string } = {},
 	): Promise<Fetched<AuthorizationServerMetadata> | undefined> {
-		parseIssuer(issuer);
+		parseIssuer(issuer, network);
+		if (url !== undefined) {
+			parseUrl(url, 'Discovery URL', network);
+			return await this.fetchMetadata(issuer, url, network);
+		}
 		// OIDC Discovery appends to the issuer; only one slash may separate the two parts.
-		const url = `${issuer.replace(/\/$/, '')}/.well-known/openid-configuration`;
-		return await this.fetchMetadata(issuer, url);
+		const wellKnown = `${issuer.replace(/\/$/, '')}/.well-known/openid-configuration`;
+		return await this.fetchMetadata(issuer, wellKnown, network);
 	}
 
+	/** Always the strict rules: the SSO settings give no URL that this fetch reads. */
 	async fetchOAuth2ServerMetadata({
 		issuer,
 		url,
@@ -185,22 +231,26 @@ export class OAuthDiscoveryClient {
 		issuer: string;
 		url?: string;
 	}): Promise<Fetched<AuthorizationServerMetadata> | undefined> {
-		const issuerUrl = parseIssuer(issuer);
+		const issuerUrl = parseIssuer(issuer, 'strict');
 		if (url !== undefined) {
-			assertHttpsUrl(url, 'Metadata URL');
-			return await this.fetchMetadata(issuer, url);
+			parseUrl(url, 'Metadata URL', 'strict');
+			return await this.fetchMetadata(issuer, url, 'strict');
 		}
 		// RFC 8414 inserts the well-known segment between the host and the issuer path.
 		const path = issuerUrl.pathname === '/' ? '' : issuerUrl.pathname.replace(/\/$/, '');
 		return await this.fetchMetadata(
 			issuer,
 			`${issuerUrl.origin}/.well-known/oauth-authorization-server${path}`,
+			'strict',
 		);
 	}
 
-	async fetchJwks(url: string): Promise<FetchedJwks> {
-		assertHttpsUrl(url, 'JWKS URL');
-		const fetched = await this.fetchJson(url);
+	async fetchJwks(
+		url: string,
+		{ network = 'strict' }: DiscoveryFetchOptions = {},
+	): Promise<FetchedJwks> {
+		parseUrl(url, 'JWKS URL', network);
+		const fetched = await this.fetchJson(url, network);
 		if (fetched === undefined) {
 			throw new OperationalError(`Request to "${url}" failed: HTTP 404`);
 		}
@@ -234,11 +284,12 @@ export class OAuthDiscoveryClient {
 	private async fetchMetadata(
 		issuer: string,
 		url: string,
+		network: DiscoveryNetworkRules,
 	): Promise<Fetched<AuthorizationServerMetadata> | undefined> {
-		const fetched = await this.fetchJson(url);
+		const fetched = await this.fetchJson(url, network);
 		if (fetched === undefined) return undefined;
 
-		const parsed = AuthorizationServerMetadataSchema.safeParse(fetched.body);
+		const parsed = RULES[network].metadataSchema.safeParse(fetched.body);
 		if (!parsed.success) {
 			throw new OperationalError(
 				`Response from "${url}" is not a valid metadata document: ${formatIssues(parsed.error)}`,
@@ -256,10 +307,13 @@ export class OAuthDiscoveryClient {
 	}
 
 	/** `undefined` on 404 so each caller decides whether a missing document is an error. */
-	private async fetchJson(url: string): Promise<FetchedJson | undefined> {
+	private async fetchJson(
+		url: string,
+		network: DiscoveryNetworkRules,
+	): Promise<FetchedJson | undefined> {
 		let response: Response;
 		try {
-			response = await this.fetch(url, {
+			response = await this.fetchers[network](url, {
 				method: 'GET',
 				headers: { accept: 'application/json' },
 				redirect: 'error',

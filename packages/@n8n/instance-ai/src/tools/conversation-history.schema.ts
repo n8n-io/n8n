@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // Canonical shapes for conversation-history results. The service types in
 // `../types` are inferred from these schemas, and the tool's output schemas

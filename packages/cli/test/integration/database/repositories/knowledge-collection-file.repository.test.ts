@@ -184,6 +184,31 @@ describe('Knowledge collection repositories', () => {
 			});
 		});
 
+		describe('countSearchableByAgent', () => {
+			it('counts only the shared collections that the project of the agent owns', async () => {
+				const agent = await createAgent({ projectId });
+				const otherProjectId = (await createTeamProject()).id;
+				const firstId = await createCollection();
+				const secondId = await createCollection();
+				const foreignId = await createCollection({ projectId: otherProjectId });
+				const privateId = await createPrivateCollection(agent.id);
+				await dependencyTable.insert(
+					[firstId, secondId, foreignId, privateId].map((knowledgeCollectionId) => ({
+						agentId: agent.id,
+						knowledgeCollectionId,
+					})),
+				);
+
+				expect(await collectionRepo.countSearchableByAgent(agent.id, projectId, {})).toBe(2);
+			});
+
+			it('is zero for an agent without links', async () => {
+				const agent = await createAgent({ projectId });
+
+				expect(await collectionRepo.countSearchableByAgent(agent.id, projectId, {})).toBe(0);
+			});
+		});
+
 		describe('hasSearchableFileByAgent', () => {
 			it('is true only when a linked collection of the project has a file', async () => {
 				const agent = await createAgent({ projectId });

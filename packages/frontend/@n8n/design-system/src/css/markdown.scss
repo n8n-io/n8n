@@ -1,20 +1,10 @@
-@use 'sass:meta';
+@use './mixins/code-theme';
 
-@include meta.load-css('highlight.js/styles/github.css');
-
-@mixin hljs-dark-theme {
-	@include meta.load-css('highlight.js/styles/github-dark-dimmed.css');
+:root {
+	@include code-theme.tokens;
 }
 
-[data-theme='dark'] {
-	@include hljs-dark-theme;
-}
-
-@media (prefers-color-scheme: dark) {
-	body:not([data-theme]) {
-		@include hljs-dark-theme;
-	}
-}
+@include code-theme.scopes;
 
 .n8n-markdown {
 	--n8n-markdown--spacing: calc(var(--n8n-markdown--font-size--base, var(--font-size--md)) / 2);
@@ -321,7 +311,7 @@
 	.n8n-markdown-table-container:not(:where(.not-prose, .not-prose *)) {
 		width: 100%;
 		overflow-x: auto;
-		border: 1px solid var(--border-color);
+		border: var(--border);
 		border-radius: var(--n8n-markdown--radius);
 		background-color: var(--background--surface);
 		box-shadow: var(--shadow--xs);
@@ -343,7 +333,7 @@
 		table-layout: auto;
 		border-collapse: separate;
 		border-spacing: 0;
-		border: 1px solid var(--border-color);
+		border: var(--border);
 		background-clip: padding-box;
 		border-radius: var(--n8n-markdown--radius);
 		background-color: var(--background--surface);
@@ -355,12 +345,22 @@
 	}
 
 	thead:not(:where(.not-prose, .not-prose *)) {
-		background: var(--background--subtle);
 		font-size: inherit;
+	}
+
+	/* The table does not clip its cells, so each header cell rounds its own outer corner and
+	   paints its own background. Else the background covers the rounded border of the table. */
+	thead tr:first-child > :first-child:not(:where(.not-prose, .not-prose *)) {
+		border-start-start-radius: calc(var(--n8n-markdown--radius) - var(--border-width));
+	}
+
+	thead tr:first-child > :last-child:not(:where(.not-prose, .not-prose *)) {
+		border-start-end-radius: calc(var(--n8n-markdown--radius) - var(--border-width));
 	}
 
 	thead th:not(:where(.not-prose, .not-prose *)) {
 		color: var(--color--text--shade-1);
+		background: var(--background--subtle);
 		font-weight: var(--font-weight--medium);
 		vertical-align: bottom;
 		padding: var(--spacing--xs) var(--spacing--sm);

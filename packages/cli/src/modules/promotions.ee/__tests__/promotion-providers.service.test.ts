@@ -499,6 +499,7 @@ describe('PromotionProvidersService', () => {
 
 			await service.delete('prov2', actor, ctx);
 
+			expect(environmentRepository.countByProviderId).toHaveBeenCalledWith('prov2', {});
 			expect(eventService.emit).toHaveBeenCalledWith('promotion-provider-deleted', {
 				user: actor,
 				providerId: 'prov2',
@@ -526,6 +527,7 @@ describe('PromotionProvidersService', () => {
 
 			await expect(service.delete('prov1', actor)).rejects.toThrow(ConflictError);
 
+			expect(environmentRepository.countByProviderId).toHaveBeenCalledWith('prov1', {});
 			expect(providerRepository.deleteProvider).not.toHaveBeenCalled();
 			expect(eventService.emit).not.toHaveBeenCalled();
 		});

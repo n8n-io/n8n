@@ -4,12 +4,14 @@ import {
 	type InstanceAiEvalAgentPinnedClock,
 	type InstanceAiEvalAgentRunOptions,
 } from '@n8n/api-types';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import { ExecutionsConfig } from '@n8n/config';
 import { TransactionRunner, type User } from '@n8n/db';
 import { UserError } from '@n8n/errors';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
+import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { AgentChatAttachmentService } from '../agent-chat-attachment.service';
@@ -26,6 +28,7 @@ import { AgentsSettingsService } from '../agents-settings.service';
 import { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import { budgetChargeOptions, withBudgetGuardrail } from '../budget-guardrail';
 import { AgentExecutionLogStore } from '../execution-log/agent-execution-log-store';
+import { formatWakeMessage } from '../background/background-job-messages';
 import { Agent, type ProjectAgent } from '../entities/agent.entity';
 import { sanitizeToolName } from '../json-config/agent-config-composition';
 import { fromAgentDocument, toAgentDocument } from '../json-config/agent-document';
@@ -37,6 +40,7 @@ import { withToolGuardrails } from '../tool-guardrails';
 import { environmentTimeZone } from '../tools/environment-tool';
 import { createAgentCredentialProvider } from '../utils/agent-credential-provider';
 import type {
+	AgentEvaluationBackgroundJobs,
 	AgentRuntimeInstrumentation,
 	AgentEvaluationPreparationResult,
 	AgentEvaluationRuntime,
@@ -53,6 +57,10 @@ function evalRunOptions(runtime: ReconstructedAgentRuntime): AgentEvaluationRunt
 			sessionId: scope.sessionId,
 			agentId: scope.agentId,
 			...(runtime.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			...(runtime.budget?.alertConfigurationId
+				? { alertConfigurationId: runtime.budget.alertConfigurationId }
+				: {}),
+			...(runtime.guardrailApproval ? { approvalContext: runtime.guardrailApproval } : {}),
 		};
 		return withToolGuardrails(withBudgetGuardrail(options, budgetInput), {
 			toolGuardrails: runtime.toolGuardrails,
@@ -87,6 +95,8 @@ export class AgentEvaluationService {
 		private readonly backgroundJobRepository: AgentBackgroundJobRepository,
 		private readonly chatAttachments: AgentChatAttachmentService,
 		private readonly executionLogs: AgentExecutionLogStore,
+		private readonly knowledgeStorageUsage: KnowledgeStorageUsageService,
+		private readonly knowledgeAvailability: KnowledgeAvailabilityService,
 	) {}
 
 	/** The zone that `get_environment` reports to an Agent run with this clock. */
@@ -193,6 +203,36 @@ export class AgentEvaluationService {
 		if (refs.length > 0) await this.executionLogs.delete(refs);
 	}
 
+	/**
+	 * The background jobs of an eval thread. Production wakes cannot run for an
+	 * eval thread, so the eval harness waits on this state and runs the wake
+	 * turns itself on its instrumented runtime.
+	 */
+	async evalBackgroundJobs(threadId: string): Promise<AgentEvaluationBackgroundJobs> {
+		// Settles orphaned rows first, so a lost run does not look like a running job.
+		const jobs = await this.backgroundJobs.listForThread(threadId);
+		const unreceived = (
+			await this.backgroundJobRepository.findWakeableUnconsumed(threadId, {})
+		).filter((job) => job.status !== 'suspended');
+		return {
+			running: jobs.filter((job) => job.status === 'running').length,
+			awaitingApproval: jobs.filter((job) => job.status === 'suspended').length,
+			unreceived: unreceived.map(({ id, title, status }) => ({ id, title, status })),
+			...(unreceived.length > 0 ? { wakeMessage: formatWakeMessage(unreceived) } : {}),
+		};
+	}
+
+	/** Run an eval wake turn as an active wake of the thread, so it gets no duplicate cues. */
+	async runEvalWake<T>(threadId: string, run: () => Promise<T>): Promise<T> {
+		const { AgentWakeService } = await import('../background/agent-wake.service.js');
+		return await Container.get(AgentWakeService).runAsActiveWake(threadId, run);
+	}
+
+	/** Mark background results as received after an eval wake turn delivered them. */
+	async consumeEvalBackgroundResults(threadId: string, jobIds: string[]): Promise<void> {
+		await this.backgroundJobs.markMailConsumed(threadId, jobIds);
+	}
+
 	private async collectThreadLineage(
 		rootThreadId: string,
 		rootAgentId: string,
@@ -282,6 +322,13 @@ export class AgentEvaluationService {
 				reason:
 					'Chat integrations are not attached in eval runs — the harness drives the agent directly.',
 			});
+		}
+		// The knowledge tools still run and give the model this error, so the result says why scores drop.
+		const knowledgeOffReason = this.knowledgeAvailability.isModuleActive()
+			? await this.knowledgeStorageUsage.getOverLimitMessage(agentId, {})
+			: undefined;
+		if (knowledgeOffReason) {
+			skippedFeatures.push({ feature: 'knowledge', reason: knowledgeOffReason });
 		}
 		const detached = Object.assign(new Agent(), saved, { schema: pruned.config, integrations: [] });
 		return {

@@ -10,6 +10,7 @@ import { AgentExecutionStatistics } from './agent-execution-statistics';
 import { AgentEvalRating, type AgentEvalVote } from './agent-eval-rating.ee';
 import { AgentEvalResult, type AgentEvalResultStatus } from './agent-eval-result.ee';
 import { AgentEvalRun, type AgentEvalRunStatus } from './agent-eval-run.ee';
+import { AgentCustomFieldValue } from './agent-custom-field-value';
 import { AgentTagMapping } from './agent-tag-mapping';
 import { AiBuilderTemporaryWorkflow } from './ai-builder-temporary-workflow';
 import { AiPreference } from './ai-preference';
@@ -25,6 +26,14 @@ import {
 	type CredentialDependencyType,
 } from './credential-dependency-entity';
 import { CredentialsEntity, type CredentialUsageScope } from './credentials-entity';
+import {
+	CustomFieldDefinition,
+	customFieldResourceTypes,
+	customFieldTypes,
+	type CustomFieldResourceType,
+	type CustomFieldType,
+} from './custom-field-definition';
+import { CustomFieldOption } from './custom-field-option';
 import {
 	DeploymentKey,
 	OAUTH_JWE_PRIVATE_KEY_TYPE,
@@ -92,6 +101,7 @@ import { User, type UserKind } from './user';
 import { Variables } from './variables';
 import { WebhookEntity } from './webhook-entity';
 import {
+	type CredentialDependencyInfo,
 	WorkflowDependency,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 } from './workflow-dependency-entity';
@@ -104,6 +114,7 @@ import {
 	WorkflowPublicationReason,
 } from './workflow-publication-outbox';
 import { WorkflowPublicationRetryState } from './workflow-publication-retry-state';
+import { WorkflowTriggerRegistration } from './workflow-trigger-registration';
 import {
 	WorkflowPublicationTriggerStatus,
 	type WorkflowPublicationTriggerStatusType,
@@ -123,6 +134,7 @@ import {
 	WorkflowReviewRequestState,
 	WorkflowReviewRequestStateList,
 } from './workflow-review-request.ee';
+import { WorkflowCustomFieldValue } from './workflow-custom-field-value';
 import { WorkflowStatistics } from './workflow-statistics';
 import { WorkflowTagMapping } from './workflow-tag-mapping';
 
@@ -147,6 +159,14 @@ export {
 	AgentEvalRating,
 	type AgentEvalVote,
 	AgentTagMapping,
+	AgentCustomFieldValue,
+	CustomFieldDefinition,
+	customFieldResourceTypes,
+	customFieldTypes,
+	type CustomFieldResourceType,
+	type CustomFieldType,
+	CustomFieldOption,
+	WorkflowCustomFieldValue,
 	IdempotencyKey,
 	idempotencyKeyStatuses,
 	IDEMPOTENCY_KEY_TTL_MS,
@@ -201,6 +221,7 @@ export {
 	SharedWorkflow,
 	TagEntity,
 	User,
+	type CredentialDependencyInfo,
 	WorkflowDependency,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 	WorkflowEntity,
@@ -214,6 +235,7 @@ export {
 	WorkflowPublicationReason,
 	UNPUBLISH_VERSION_SENTINEL,
 	WorkflowPublicationRetryState,
+	WorkflowTriggerRegistration,
 	WorkflowPublicationTriggerStatus,
 	type WorkflowPublicationTriggerStatusType,
 	type WorkflowPublicationTriggerKind,
@@ -252,6 +274,10 @@ export const entities = {
 	AgentEvalResult,
 	AgentEvalRating,
 	AgentTagMapping,
+	AgentCustomFieldValue,
+	CustomFieldDefinition,
+	CustomFieldOption,
+	WorkflowCustomFieldValue,
 	IdempotencyKey,
 	InvalidAuthToken,
 	InstanceCredentialAssignment,
@@ -295,6 +321,7 @@ export const entities = {
 	WorkflowHistory,
 	WorkflowPublicationOutbox,
 	WorkflowPublicationRetryState,
+	WorkflowTriggerRegistration,
 	WorkflowPublicationTriggerStatus,
 	WorkflowPublishedVersion,
 	WorkflowPublishHistory,

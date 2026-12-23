@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 /** Bump with the `playwright` catalog version, then run `test:visual -u`. */
 const PLAYWRIGHT_IMAGE =
-	'mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e';
+	'mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe';
 const CONTAINER_LABEL = 'n8n.visual-tests=1';
 /** Finds this run's container, also one that `docker run` made while a signal stopped it. */
 const RUN_LABEL = `n8n.visual-tests.run=${randomUUID()}`;

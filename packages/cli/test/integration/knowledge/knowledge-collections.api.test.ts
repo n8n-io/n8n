@@ -12,6 +12,7 @@ import { StorageConfig } from 'n8n-core';
 import type { MockInstance } from 'vitest';
 
 import { AgentSandboxRuntimeService } from '@/modules/agents/agent-sandbox-runtime.service';
+import { AgentsSettingsService } from '@/modules/agents/agents-settings.service';
 import { Agent } from '@/modules/agents/entities/agent.entity';
 import {
 	AgentKnowledgeDependency,
@@ -250,6 +251,7 @@ describe('knowledge collection routes', () => {
 					name: 'Billing',
 					description: 'How we handle returns and refunds',
 					fileCount: 0,
+					totalSizeBytes: 0,
 					usedByAgent: false,
 				},
 				{
@@ -257,6 +259,7 @@ describe('knowledge collection routes', () => {
 					name: 'Zebra',
 					description: 'How we handle returns and refunds',
 					fileCount: 0,
+					totalSizeBytes: 0,
 					usedByAgent: false,
 				},
 			]);
@@ -423,6 +426,20 @@ describe('knowledge collection routes', () => {
 			Container.get(KnowledgeConfig).collectionsEnabled = false;
 
 			expect((await list(editor)).status).toBe(404);
+		});
+
+		it('answers 404 while an admin has Agents off, and lists again when Agents are on', async () => {
+			await createOrFail(editor, 'Docs collection');
+			const agentsSettings = Container.get(AgentsSettingsService);
+
+			try {
+				await agentsSettings.setEnabled(false);
+				expect((await list(editor)).status).toBe(404);
+			} finally {
+				await agentsSettings.setEnabled(true);
+			}
+
+			expect(names(await list(editor))).toEqual(['Docs collection']);
 		});
 	});
 

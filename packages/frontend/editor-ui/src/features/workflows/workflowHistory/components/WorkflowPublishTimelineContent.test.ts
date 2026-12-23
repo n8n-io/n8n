@@ -564,8 +564,7 @@ describe('WorkflowPublishTimelineContent', () => {
 			});
 			const retryButton = await findByRole('button', { name: 'Retry' });
 			expect(queryByText('This workflow has no publish history yet.')).not.toBeInTheDocument();
-			fireEvent.click(retryButton);
-			fireEvent.click(retryButton);
+			await Promise.all([fireEvent.click(retryButton), fireEvent.click(retryButton)]);
 			expect(workflowHistoryStore.getPublishTimeline).toHaveBeenCalledTimes(2);
 			pending.resolve([buildEvent()]);
 			expect(await findByText('Published')).toBeInTheDocument();

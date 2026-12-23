@@ -14,7 +14,18 @@ const HTTP_REQUEST_TOOL_NODE_TYPE = `${HTTP_REQUEST_NODE_TYPE}Tool`;
 export interface HttpRequestToolUrlFromAiViolation {
 	toolIndex: number;
 	toolName: string;
-	path: `tools.${number}.node.nodeParameters.url`;
+	path: `tools.${number}.node.nodeParameters.${'url' | 'baseUrl'}`;
+}
+
+function hasFromAiViolation(value: unknown): boolean {
+	if (typeof value !== 'string') return false;
+
+	try {
+		return extractFromAICalls(value).length > 0;
+	} catch {
+		// A malformed $fromAI call is still unsafe in this field.
+		return true;
+	}
 }
 
 export function findHttpRequestToolUrlFromAiViolations(
@@ -29,22 +40,19 @@ export function findHttpRequestToolUrlFromAiViolations(
 			return [];
 		}
 
-		const url = tool.node.nodeParameters?.url;
-		if (typeof url !== 'string') return [];
+		const violations: HttpRequestToolUrlFromAiViolation[] = [];
 
-		try {
-			if (extractFromAICalls(url).length === 0) return [];
-		} catch {
-			// A malformed $fromAI call is still unsafe in this field.
+		for (const field of ['url', 'baseUrl'] as const) {
+			if (hasFromAiViolation(tool.node.nodeParameters?.[field])) {
+				violations.push({
+					toolIndex,
+					toolName: tool.name,
+					path: `tools.${toolIndex}.node.nodeParameters.${field}` as const,
+				});
+			}
 		}
 
-		return [
-			{
-				toolIndex,
-				toolName: tool.name,
-				path: `tools.${toolIndex}.node.nodeParameters.url` as const,
-			},
-		];
+		return violations;
 	});
 }
 

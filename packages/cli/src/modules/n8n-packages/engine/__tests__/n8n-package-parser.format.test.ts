@@ -16,13 +16,13 @@ const parser = new N8nPackageParser(
 );
 const manifest = { sourceId: 'source', sourceN8nVersion: '3.6.0' };
 
-it.each(['1', '2'])('keeps production format %s available', async (packageFormatVersion) => {
+it.each(['1', '2', '3'])('keeps production format %s available', async (packageFormatVersion) => {
 	const reader = mock<PackageReader>();
 	reader.readManifest.mockResolvedValue({ ...manifest, packageFormatVersion });
 	await expect(parser.getManifest(reader)).resolves.toEqual({ ...manifest, packageFormatVersion });
 });
 
-it.each(['3', '99', '999999'])(
+it.each(['4', '99', '999999'])(
 	'rejects unsupported format %s before reading any entity',
 	async (packageFormatVersion) => {
 		const reader = mock<PackageReader>();

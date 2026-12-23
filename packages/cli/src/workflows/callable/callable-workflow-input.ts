@@ -6,7 +6,7 @@ import {
 import type { WorkflowEntity } from '@n8n/db';
 import type { IDataObject, INode } from 'n8n-workflow';
 import { EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { CallableWorkflowUnavailableError } from './callable-workflow-unavailable.error';
 
