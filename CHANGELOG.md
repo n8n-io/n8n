@@ -1,3 +1,14 @@
+## [2.50.19](https://github.com/n8n-io/n8n/compare/n8n@2.50.18...n8n@2.50.19) (2026-12-23)
+
+
+### Bug Fixes
+
+* **Calendly Node:** Use PKCE for OAuth2 connections ([#48486](https://github.com/n8n-io/n8n/issues/48486)) ([49c61a9](https://github.com/n8n-io/n8n/commit/49c61a9abb0575d1f0f11c68bc3e9b19169cfe57))
+* **core:** Show execution data when a sub-workflow uses a team project credential ([#48484](https://github.com/n8n-io/n8n/issues/48484)) ([45b51e3](https://github.com/n8n-io/n8n/commit/45b51e3214b0eaa4828cd589007c5f62c42dff67))
+* **editor:** Hide Insights on Shared with you pages ([#48163](https://github.com/n8n-io/n8n/issues/48163)) ([3029c05](https://github.com/n8n-io/n8n/commit/3029c05093067cecce33a0e457ae66ff562e8b44))
+* **editor:** Open the delete dialog for credential resolvers used by ([#48515](https://github.com/n8n-io/n8n/issues/48515)) ([8ae9490](https://github.com/n8n-io/n8n/commit/8ae9490bc60aeecd901e16841392a33eaf89fc93))
+
+
 ## [2.50.18](https://github.com/n8n-io/n8n/compare/n8n@2.50.17...n8n@2.50.18) (2026-12-22)
 
 
