@@ -198,6 +198,8 @@ export class SimulationSession {
 
 	private lostWorldDetail: string | undefined;
 
+	private onLostWorldShown: (() => void) | undefined;
+
 	private readonly activeCalls = new AsyncLocalStorage<ActiveToolCall>();
 
 	private readonly decisions = new Map<string, ToolCallSimulation>();
@@ -258,9 +260,10 @@ export class SimulationSession {
 		}
 	}
 
-	/** The next tool call tells the user. A message that already waits stays. */
-	noteLostWorld(detail: string): void {
+	/** The next tool call tells the user, then calls `onShown`. A message that already waits stays. */
+	noteLostWorld(detail: string, onShown: () => void): void {
 		this.lostWorldDetail ??= detail;
+		this.onLostWorldShown = onShown;
 	}
 
 	/** The first tool call after a lost world tells the user, so the chat never goes on silently. */
@@ -268,6 +271,8 @@ export class SimulationSession {
 		const lost = this.lostWorldDetail;
 		if (!lost) return decision;
 		this.lostWorldDetail = undefined;
+		this.onLostWorldShown?.();
+		this.onLostWorldShown = undefined;
 		return { ...decision, detail: decision.detail ? `${lost} ${decision.detail}` : lost };
 	}
 

@@ -78,13 +78,17 @@ export interface SimulationWorldStore {
 	): Promise<T>;
 
 	/**
-	 * Records that a main dropped its save of the chat, for `ttlMs`. The next turn of the
-	 * chat, on any main, takes the mark and tells the user.
+	 * Records that a main dropped its save of the chat, for `ttlMs`. The mark stays until a turn
+	 * of the chat, on any main, tells the user. It belongs to the reset generation of the
+	 * dropped world, so a world from after a reset never finds it.
 	 */
-	markSaveLost(key: string, ttlMs: number): Promise<void>;
+	markSaveLost(key: string, generation: number, ttlMs: number): Promise<void>;
 
-	/** Removes the mark of a dropped save. Returns `true` when the mark was there. */
-	takeSaveLost(key: string): Promise<boolean>;
+	/** True while the mark of a dropped save is there. */
+	hasSaveLost(key: string, generation: number): Promise<boolean>;
+
+	/** Removes the mark of a dropped save, after a turn told the user. */
+	clearSaveLost(key: string, generation: number): Promise<void>;
 }
 
 /**
@@ -188,14 +192,19 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 		return await this.locks.withLease(LockNamespace.AGENT_TEST_CHAT, key, fn, options);
 	}
 
-	async markSaveLost(key: string, ttlMs: number): Promise<void> {
-		this.lostSaves.set(key, this.now() + ttlMs);
+	async markSaveLost(key: string, generation: number, ttlMs: number): Promise<void> {
+		const now = this.now();
+		for (const [other, until] of this.lostSaves) if (until <= now) this.lostSaves.delete(other);
+		this.lostSaves.set(saveLostKeyOf(key, generation), now + ttlMs);
 	}
 
-	async takeSaveLost(key: string): Promise<boolean> {
-		const until = this.lostSaves.get(key);
-		this.lostSaves.delete(key);
+	async hasSaveLost(key: string, generation: number): Promise<boolean> {
+		const until = this.lostSaves.get(saveLostKeyOf(key, generation));
 		return until !== undefined && until > this.now();
+	}
+
+	async clearSaveLost(key: string, generation: number): Promise<void> {
+		this.lostSaves.delete(saveLostKeyOf(key, generation));
 	}
 
 	private live(key: string) {
@@ -222,6 +231,10 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 			if (until <= now) this.claims.delete(claimKey);
 		}
 	}
+}
+
+function saveLostKeyOf(key: string, generation: number): string {
+	return `${key}\u0000${generation}`;
 }
 
 function claimKeyOf(key: string, actionId: string): string {

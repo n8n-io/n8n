@@ -285,32 +285,28 @@ export class SimulationSessionService {
 		};
 	}
 
-	private async markSaveLost(
-		store: SimulationWorldStore,
-		key: string,
-		generation: number,
-		ttlMs: number,
-	): Promise<void> {
-		try {
-			if ((await store.generation(key)) === generation) await store.markSaveLost(key, ttlMs);
-		} catch (error) {
-			this.logger.warn('[SafeTesting] Failed to mark the dropped save of a test chat', {
-				error: error instanceof Error ? error.message : String(error),
-			});
-		}
-	}
-
-	/** Tells the user when a main dropped the save of an earlier turn or Run. Never fails the turn. */
+	/**
+	 * Tells the user when a main dropped the save of an earlier turn or Run. The mark stays in the
+	 * store until a tool call shows the message, because a turn can end without a tool call and
+	 * another main can run the next one. Never fails the turn.
+	 */
 	private async tellLostSave(owner: SessionOwner, session: SimulationSession): Promise<void> {
-		if (!this.worldStore || session.worldId === undefined) return;
+		const store = this.worldStore;
+		const key = sessionKey(owner);
+		const generation = this.sessions.get(key)?.generation;
+		if (!store || session.worldId === undefined || generation === undefined) return;
+		const warn = (message: string) => (error: unknown) =>
+			this.logger.warn(message, { error: error instanceof Error ? error.message : String(error) });
 		try {
-			if (await this.worldStore.takeSaveLost(sessionKey(owner))) {
-				session.noteLostWorld(SAVE_LOST_DETAIL);
+			if (await store.hasSaveLost(key, generation)) {
+				session.noteLostWorld(SAVE_LOST_DETAIL, () => {
+					void store
+						.clearSaveLost(key, generation)
+						.catch(warn('[SafeTesting] Failed to clear the lost save mark of a test chat'));
+				});
 			}
 		} catch (error) {
-			this.logger.warn('[SafeTesting] Failed to read the lost save mark of a test chat', {
-				error: error instanceof Error ? error.message : String(error),
-			});
+			warn('[SafeTesting] Failed to read the lost save mark of a test chat')(error);
 		}
 	}
 
@@ -891,8 +887,12 @@ export class SimulationSessionService {
 					{ worldId },
 				);
 				// The changes of this turn or Run are gone, so the next turn on any main tells the
-				// user. Not after a reset: the user asked for a new world.
-				await this.markSaveLost(store, key, generation, ttlMs);
+				// user. After a reset no world has this generation, so nobody reads the mark.
+				await store.markSaveLost(key, generation, ttlMs).catch((error: unknown) =>
+					this.logger.warn('[SafeTesting] Failed to mark the dropped save of a test chat', {
+						error: error instanceof Error ? error.message : String(error),
+					}),
+				);
 				// Its revision is old, so each later save would fail too. Not `dropSession`: the
 				// saved world is newer, or the reset already cleared it.
 				if (this.sessions.get(key) === entry) {

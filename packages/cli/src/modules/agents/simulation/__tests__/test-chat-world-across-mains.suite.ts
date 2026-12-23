@@ -209,7 +209,8 @@ function delegateTo(
 		releaseAction: async (...args) => await connection.releaseAction(...args),
 		withChatLock: async (...args) => await connection.withChatLock(...args),
 		markSaveLost: async (...args) => await connection.markSaveLost(...args),
-		takeSaveLost: async (...args) => await connection.takeSaveLost(...args),
+		hasSaveLost: async (...args) => await connection.hasSaveLost(...args),
+		clearSaveLost: async (...args) => await connection.clearSaveLost(...args),
 		...overrides,
 	};
 }
@@ -1213,7 +1214,8 @@ export function describeTestChatAcrossMains(
 					releaseAction: down,
 					withChatLock: down,
 					markSaveLost: down,
-					takeSaveLost: down,
+					hasSaveLost: down,
+					clearSaveLost: down,
 				};
 			};
 
@@ -1669,15 +1671,45 @@ export function describeTestChatAcrossMains(
 				expect(mainA.replay).toHaveBeenCalledTimes(1);
 			});
 
-			it('tells the user once on the next turn when a main dropped its save', async () => {
-				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
-				const testChatId = newTestChat();
+			/** Main A drops the save of a turn, because a Run on main B saved the chat first. */
+			async function dropSave(mainA: Main, mainB: Main, testChatId: string) {
 				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
 				// A turn without the lock, as when the store did not answer for the lock.
 				const second = await startTurn(mainA, testChatId);
 				await commitOn(mainB, testChatId, [first.toolCallId]);
 				await callTool(second, 'Send_Slack');
 				await second.saveWorld();
+			}
+
+			it('tells the user on another main when the turn after a dropped save calls no tool', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await dropSave(mainA, mainB, testChatId);
+				const textOnly = await startTurn(mainA, testChatId);
+				await textOnly.saveWorld();
+
+				const next = await lockedTurn(mainB, testChatId, 'Read_Slack');
+				const after = await lockedTurn(mainA, testChatId, 'Read_Slack');
+
+				expect(detailOf(next.session, next.toolCallId)).toBe(SAVE_LOST_DETAIL);
+				expect(detailOf(after.session, after.toolCallId)).toBeUndefined();
+			});
+
+			it('does not tell the user about a dropped save of a world from before a reset', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await dropSave(mainA, mainB, testChatId);
+				await reset(testChatId, [mainA, mainB]);
+
+				const next = await lockedTurn(mainA, testChatId, 'Read_Slack');
+
+				expect(detailOf(next.session, next.toolCallId)).toBeUndefined();
+			});
+
+			it('tells the user once on the next turn when a main dropped its save', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await dropSave(mainA, mainB, testChatId);
 
 				const next = await lockedTurn(mainB, testChatId, 'Read_Slack');
 				const after = await lockedTurn(mainB, testChatId, 'Read_Slack');

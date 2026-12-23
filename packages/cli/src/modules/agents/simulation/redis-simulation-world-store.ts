@@ -81,13 +81,6 @@ if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 return redis.call('DEL', KEYS[1])
 `;
 
-/** Deletes the mark of a dropped save. Returns 1 when the mark was there. */
-const TAKE_SCRIPT = `
-if redis.call('GET', KEYS[1]) == false then return 0 end
-redis.call('DEL', KEYS[1])
-return 1
-`;
-
 /**
  * A `SimulationWorldStore` in the Redis of n8n. One hash for each test chat holds the saved data
  * and its revision. Each claim of a held action is a key of its own. The session key of the chat
@@ -112,9 +105,9 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 		return `${this.prefix}:agent-test-world-claim:{${key}}:${actionId}`;
 	}
 
-	/** The Redis key of the mark of a dropped save. */
-	saveLostKey(key: string): string {
-		return `${this.prefix}:agent-test-world-save-lost:{${key}}`;
+	/** The Redis key of the mark of a dropped save, for one reset generation of the chat. */
+	saveLostKey(key: string, generation: number): string {
+		return `${this.prefix}:agent-test-world-save-lost:{${key}}:${generation}`;
 	}
 
 	/** The Redis key of the reset generation of a chat. Absent until the first reset. */
@@ -211,12 +204,16 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 		return await this.locks.withLease(LockNamespace.AGENT_TEST_CHAT, key, fn, options);
 	}
 
-	async markSaveLost(key: string, ttlMs: number): Promise<void> {
-		await this.client.set(this.saveLostKey(key), '1', 'PX', toPositiveMs(ttlMs));
+	async markSaveLost(key: string, generation: number, ttlMs: number): Promise<void> {
+		await this.client.set(this.saveLostKey(key, generation), '1', 'PX', toPositiveMs(ttlMs));
 	}
 
-	async takeSaveLost(key: string): Promise<boolean> {
-		return (await this.client.eval(TAKE_SCRIPT, 1, this.saveLostKey(key))) === 1;
+	async hasSaveLost(key: string, generation: number): Promise<boolean> {
+		return (await this.client.get(this.saveLostKey(key, generation))) !== null;
+	}
+
+	async clearSaveLost(key: string, generation: number): Promise<void> {
+		await this.client.del(this.saveLostKey(key, generation));
 	}
 }
 
