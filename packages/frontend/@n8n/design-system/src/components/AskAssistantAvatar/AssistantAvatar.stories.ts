@@ -4,6 +4,7 @@ import AssistantAvatar from './AssistantAvatar.vue';
 
 export default {
 	title: 'Areas/Assistant/AssistantAvatar',
+	tags: ['visual'],
 	component: AssistantAvatar,
 	argTypes: {},
 };

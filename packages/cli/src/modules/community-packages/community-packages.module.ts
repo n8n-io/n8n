@@ -1,3 +1,4 @@
+import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import type { EntityClass, ModuleInterface } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
@@ -34,13 +35,27 @@ export class CommunityPackagesModule implements ModuleInterface {
 
 	async nodeLoaders() {
 		const { CommunityPackagesConfig } = await import('./community-packages.config.js');
-		if (Container.get(CommunityPackagesConfig).preventLoading) return [];
+		const { enabled, preventLoading } = Container.get(CommunityPackagesConfig);
 
 		const dir = path.join(Container.get(InstanceSettings).nodesDownloadDir, 'node_modules');
 		const { nodes } = Container.get(GlobalConfig);
-		return await scanDirectoryForPackages(dir, {
+		const loaders = await scanDirectoryForPackages(dir, {
 			excludeNodes: nodes.exclude,
 			includeNodes: nodes.include,
 		});
+
+		if (enabled && !preventLoading) return loaders;
+
+		if (loaders.length > 0) {
+			const setting = enabled
+				? 'N8N_COMMUNITY_PACKAGES_PREVENT_LOADING'
+				: 'N8N_COMMUNITY_PACKAGES_ENABLED';
+			const packageNames = loaders.map((loader) => loader.packageName).join(', ');
+			Container.get(Logger).warn(
+				`Community packages are not loaded because of ${setting}. Workflows that use nodes from these installed packages will fail: ${packageNames}`,
+			);
+		}
+
+		return [];
 	}
 }

@@ -3,6 +3,7 @@ import type { IPinData, IConnections, INode, IWorkflowSettings } from 'n8n-workf
 import { z } from 'zod';
 
 import { invalidTypeError } from '../../utils/invalid-type-error';
+import { customFieldValuesInputSchema } from '../custom-fields/custom-field-values.schema';
 
 export const WORKFLOW_NAME_MAX_LENGTH = 128;
 
@@ -134,6 +135,8 @@ export const baseWorkflowShape = {
 			return val as string[];
 		})
 		.optional(),
+
+	customFields: customFieldValuesInputSchema.optional(),
 
 	// UI context and builder metadata
 	uiContext: z.string().optional(),

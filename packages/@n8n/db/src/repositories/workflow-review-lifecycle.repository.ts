@@ -34,10 +34,18 @@ function isReviewable(row: OpenRequestWorkflowRow): boolean {
 	return row.owningProjectId === null || row.owningProjectId === row.requestProjectId;
 }
 
-@Service()
-export class WorkflowReviewLifecycleRepository extends BaseRepository<WorkflowReviewRequest> {
+class WorkflowReviewLifecycleTable extends BaseRepository<WorkflowReviewRequest> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(WorkflowReviewRequest, dataSource.manager, transactionRunner);
+	}
+}
+
+@Service()
+export class WorkflowReviewLifecycleRepository {
+	private readonly table: WorkflowReviewLifecycleTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new WorkflowReviewLifecycleTable(dataSource, transactionRunner);
 	}
 
 	/**
@@ -51,7 +59,8 @@ export class WorkflowReviewLifecycleRepository extends BaseRepository<WorkflowRe
 		if (workflowIds.length === 0) return [];
 
 		const state: WorkflowReviewRequestState = 'open';
-		const { entities, raw } = await this.managerFor(ctx)
+		const { entities, raw } = await this.table
+			.managerFor(ctx)
 			.createQueryBuilder(WorkflowReviewRequest, 'request')
 			.innerJoin(
 				WorkflowReviewRequestWorkflow,
@@ -99,14 +108,15 @@ export class WorkflowReviewLifecycleRepository extends BaseRepository<WorkflowRe
 	 * returned requests with the same transaction context.
 	 */
 	async findUnreviewableOpenRequestIds(
+		candidateRequestIds: string[] | undefined,
 		ctx: OperationContext,
-		candidateRequestIds?: string[],
 	): Promise<string[]> {
 		if (candidateRequestIds?.length === 0) return [];
 
 		const openState: WorkflowReviewRequestState = 'open';
 		const ownerRole: WorkflowSharingRole = 'workflow:owner';
-		const qb = this.managerFor(ctx)
+		const qb = this.table
+			.managerFor(ctx)
 			.createQueryBuilder(WorkflowReviewRequest, 'review')
 			.select('review.id', 'requestId')
 			.addSelect('review.projectId', 'requestProjectId')

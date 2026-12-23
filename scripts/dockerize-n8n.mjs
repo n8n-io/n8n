@@ -12,6 +12,7 @@
  *   IMAGE_BASE_NAME, IMAGE_TAG, RUNNERS_IMAGE_BASE_NAME - image naming
  *   NODE_VERSION, BUILDER_IMAGE, RUNTIME_IMAGE          - read by bake directly
  *   DOCKER_PLATFORM                                     - cross-platform builds
+ *   DOCKER_BUILD_TARGET - build only n8n or runners (Bake only). Default: both.
  *   DOCKER_BUILD_NO_CACHE, DOCKER_BUILD_BASE_IMAGE, DOCKER_BUILD_DISTROLESS,
  *   DOCKER_BUILD_DEBIAN
  *   DOCKER_BUILD_TARBALL_DIR - write per-target docker-archives here instead of
@@ -20,6 +21,7 @@
  */
 
 import { $, echo, fs, chalk, os } from 'zx';
+import { dockerBuildTargets } from './production-closure.mjs';
 import { useGitBashPaths } from './zx-git-bash-paths.mjs';
 import { fileURLToPath } from 'url';
 import path from 'path';
@@ -40,6 +42,7 @@ const withBaseImage = process.env.DOCKER_BUILD_BASE_IMAGE === 'true';
 const withDistroless = process.env.DOCKER_BUILD_DISTROLESS === 'true';
 // Opt-in: also build the Debian (glibc) n8n and runners images, tagged with a -debian suffix.
 const withDebian = process.env.DOCKER_BUILD_DEBIAN === 'true';
+const { app, runners, deployApp } = dockerBuildTargets(process.env.DOCKER_BUILD_TARGET, withDebian);
 // Build n8n on the pointer-compressed bases. The pins live in the bake file.
 const pointerCompressed = process.env.DOCKER_BUILD_PC === 'true';
 
@@ -50,7 +53,7 @@ const imageTag = process.env.IMAGE_TAG || 'local';
 // Push directly when the name has a registry host. This avoids the slow
 // --load export and import.
 const hasRegistryHost = (name) => name.split('/').length > 2;
-const shouldPush = hasRegistryHost(imageBaseName);
+const shouldPush = hasRegistryHost(app ? imageBaseName : runnersImageBaseName);
 // CI needs a tarball, not images in the daemon. BuildKit writes it directly.
 // This removes the dockerd import and the `docker save` that follows it.
 const tarballDir = process.env.DOCKER_BUILD_TARBALL_DIR;
@@ -58,18 +61,17 @@ const tarballDir = process.env.DOCKER_BUILD_TARBALL_DIR;
 const compiledAppDir = path.join(rootDir, 'compiled');
 const compiledTaskRunnerDir = path.join(rootDir, 'dist', 'task-runner-javascript');
 
-/**
- * Which bake targets to build. n8n and runners are always built; the base image,
- * the distroless runners and the Debian images are opt-in.
- * @returns {string[]}
- */
+/** @returns {string[]} */
 function selectTargets() {
 	// The pc target only differs by its base images, so it keeps the plain name -
 	// downstream jobs load `n8nio/n8n:local` either way.
-	const targets = [pointerCompressed ? 'n8n-pc' : 'n8n', 'runners'];
-	if (withDistroless) targets.push('runners-distroless');
-	if (withDebian) targets.push('n8n-debian', 'runners-debian');
-	if (withBaseImage) targets.unshift('base');
+	const targets = [];
+	if (app) targets.push(pointerCompressed ? 'n8n-pc' : 'n8n');
+	if (runners) targets.push('runners');
+	if (runners && withDistroless) targets.push('runners-distroless');
+	if (app && withDebian) targets.push('n8n-debian');
+	if (runners && withDebian) targets.push('runners-debian');
+	if (app && withBaseImage) targets.unshift('base');
 	return targets;
 }
 
@@ -134,13 +136,13 @@ async function getImageSize(imageName) {
 }
 
 async function checkPrerequisites() {
-	if (!(await fs.pathExists(compiledAppDir))) {
+	if (deployApp && !(await fs.pathExists(compiledAppDir))) {
 		echo(chalk.red(`Error: Compiled app directory not found at ${compiledAppDir}`));
 		echo(chalk.yellow('Please run build-n8n.mjs first!'));
 		process.exit(1);
 	}
 
-	if (!(await fs.pathExists(compiledTaskRunnerDir))) {
+	if (runners && !(await fs.pathExists(compiledTaskRunnerDir))) {
 		echo(chalk.red(`Error: Task runner directory not found at ${compiledTaskRunnerDir}`));
 		echo(chalk.yellow('Please run build-n8n.mjs first!'));
 		process.exit(1);
@@ -279,6 +281,7 @@ async function main() {
 	// building something different from what was asked for.
 	if (usePodman) {
 		const unsupported = [
+			process.env.DOCKER_BUILD_TARGET && 'DOCKER_BUILD_TARGET',
 			withBaseImage && 'DOCKER_BUILD_BASE_IMAGE',
 			pointerCompressed && 'DOCKER_BUILD_PC',
 			withDebian && 'DOCKER_BUILD_DEBIAN',
@@ -293,7 +296,7 @@ async function main() {
 	// --push applies to every target in the bake call. If only the n8n name
 	// carries a registry, the runners target would push to its Docker Hub
 	// default instead - a 401 at best, a tag in the official repo at worst.
-	if (shouldPush && !hasRegistryHost(runnersImageBaseName)) {
+	if (app && runners && shouldPush && !hasRegistryHost(runnersImageBaseName)) {
 		echo(
 			chalk.red(
 				`Error: IMAGE_BASE_NAME (${imageBaseName}) has a registry host but ` +

@@ -26,6 +26,8 @@ const props = defineProps<{
 	// that can only fail with 409/423.
 	editingLocked?: boolean;
 	beforePublish?: () => Promise<boolean>;
+	// The agent is over its knowledge storage limit, so publishing a version is blocked.
+	isOverStorageLimit?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -78,7 +80,10 @@ const actions = computed<Array<UserAction<IUser>>>(() => {
 		result.push({
 			label: i18n.baseText('agents.versionHistory.item.actions.publish'),
 			value: 'publish',
-			disabled: Boolean(props.editingLocked),
+			disabled: Boolean(props.editingLocked) || Boolean(props.isOverStorageLimit),
+			tooltip: props.isOverStorageLimit
+				? i18n.baseText('agents.publish.button.overStorageLimitTooltip')
+				: undefined,
 		});
 	}
 
@@ -141,7 +146,7 @@ watch(
 async function onAction({ action, versionId }: { action: AgentVersionAction; versionId: string }) {
 	if (props.editingLocked) return;
 	if ((action === 'revert' || action === 'edit') && !canUpdate.value) return;
-	if (action === 'publish' && !canPublish.value) return;
+	if (action === 'publish' && (!canPublish.value || props.isOverStorageLimit)) return;
 	if (action === 'unpublish' && !canUnpublish.value) return;
 	// Acquire the write lock before any mutating version action — the lock
 	// is lazy (acquired on first edit, released on inactivity), matching

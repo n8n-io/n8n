@@ -21,6 +21,7 @@ export class ExecutionLimitsModule implements ModuleInterface {
 	/** Loaded even when unlicensed so an unlicensed instance returns 403 instead of 404. */
 	private async registerApi() {
 		await import('./execution-limits.controller.js');
+		await import('./execution-limit-policies.controller.js');
 	}
 
 	private async followProjectChanges() {

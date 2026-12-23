@@ -7,6 +7,7 @@ import type { IHttpRequestOptions } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { CacheService } from '@n8n/backend-services';
+import type { InstanceSettings } from 'n8n-core';
 
 import { IdentifierValidationError } from '../identifier-interface';
 import { OAuth2MetadataHttpClient } from '../oauth2-metadata-http-client';
@@ -21,6 +22,7 @@ describe('OAuth2UserInfoIdentifier', () => {
 	const request = vi.fn();
 	const outboundHttp = mock<OutboundHttp>();
 	let identifier: OAuth2UserInfoIdentifier;
+	const instanceSettings = mock<InstanceSettings>({ hmacSignatureSecret: 'instance-secret' });
 
 	const validOptions = {
 		metadataUri: 'https://auth.example.com/.well-known/openid-configuration',
@@ -87,7 +89,7 @@ describe('OAuth2UserInfoIdentifier', () => {
 		vi.clearAllMocks();
 		outboundHttp.requests.mockReturnValue(mock<HttpRequestClient>({ request }));
 		const httpClient = new OAuth2MetadataHttpClient(logger, cache, outboundHttp);
-		identifier = new OAuth2UserInfoIdentifier(logger, cache, httpClient);
+		identifier = new OAuth2UserInfoIdentifier(logger, cache, httpClient, instanceSettings);
 		cache.get.mockResolvedValue(undefined);
 		cache.set.mockResolvedValue();
 	});
@@ -379,6 +381,127 @@ describe('OAuth2UserInfoIdentifier', () => {
 			const secondKey = cache.set.mock.calls.find((call) => call[0].includes(':subject:'))![0];
 
 			expect(secondKey).not.toBe(firstKey);
+		});
+	});
+
+	describe('Subject cache shared between resolvers', () => {
+		let store: Map<string, unknown>;
+
+		/** Drops cached metadata, so the next call reads the metadata document again. */
+		const expireMetadata = () => {
+			for (const key of store.keys()) {
+				if (key.includes(':metadata:')) store.delete(key);
+			}
+		};
+
+		beforeEach(() => {
+			store = new Map<string, unknown>();
+			cache.get.mockImplementation(async (key: string) => store.get(key) as never);
+			cache.set.mockImplementation(async (key: string, value: unknown) => {
+				store.set(key, value);
+			});
+		});
+
+		test.each([
+			{
+				change: 'userinfo endpoint',
+				options: validOptions,
+				metadata: {
+					...validMetadata,
+					userinfo_endpoint: 'https://auth.example.com/tenant-b/oauth/userinfo',
+				},
+			},
+			{
+				change: 'key set URL',
+				options: boundOptions,
+				metadata: {
+					...validMetadata,
+					jwks_uri: 'https://auth.example.com/tenant-b/jwks.json',
+				},
+			},
+		])('should resolve again when the $change differs', async ({ options, metadata }) => {
+			let currentMetadata: unknown = validMetadata;
+			request.mockImplementation(async (req: IHttpRequestOptions) => {
+				if (req.url === validOptions.metadataUri) return { statusCode: 200, body: currentMetadata };
+				if (req.url === validMetadata.jwks_uri) return { statusCode: 200, body: jwks };
+				if (req.url === validMetadata.userinfo_endpoint) {
+					return { statusCode: 200, body: validUserInfoResponse };
+				}
+				// The new endpoints know neither the token nor its signing key.
+				if (req.url === metadata.jwks_uri) return { statusCode: 200, body: { keys: [] } };
+				return { statusCode: 401, body: { error: 'invalid_token' } };
+			});
+			const token = await signToken({ sub: 'user-123', aud: AUDIENCE });
+			const context = { ...mockContext, identity: token };
+			await expect(identifier.resolve(context, options)).resolves.toBe('user-123');
+
+			expireMetadata();
+			currentMetadata = metadata;
+
+			await expect(identifier.resolve(context, options)).rejects.toThrow(IdentifierValidationError);
+		});
+
+		test('should not share a cached subject between metadata URLs', async () => {
+			const otherMetadataUri = 'https://auth.example.com/tenant-b/.well-known/openid-configuration';
+			request.mockImplementation(async (req: IHttpRequestOptions) =>
+				req.url === validOptions.metadataUri || req.url === otherMetadataUri
+					? { statusCode: 200, body: validMetadata }
+					: { statusCode: 200, body: validUserInfoResponse },
+			);
+
+			await identifier.resolve(mockContext, validOptions);
+			await identifier.resolve(mockContext, { ...validOptions, metadataUri: otherMetadataUri });
+
+			const subjectKeys = [...store.keys()].filter((key) => key.includes(':subject:'));
+			expect(subjectKeys).toHaveLength(2);
+		});
+
+		test('should not serve a subject cached under another subject claim', async () => {
+			stubEndpoints();
+			await identifier.resolve(mockContext, validOptions);
+
+			await expect(
+				identifier.resolve(mockContext, { ...validOptions, subjectClaim: 'email' }),
+			).resolves.toBe('user@example.com');
+		});
+
+		test('should key cached subjects with the instance secret', async () => {
+			stubEndpoints();
+			const otherInstance = new OAuth2UserInfoIdentifier(
+				logger,
+				cache,
+				new OAuth2MetadataHttpClient(logger, cache, outboundHttp),
+				mock<InstanceSettings>({ hmacSignatureSecret: 'other-instance-secret' }),
+			);
+
+			await identifier.resolve(mockContext, validOptions);
+			await otherInstance.resolve(mockContext, validOptions);
+
+			const subjectKeys = [...store.keys()].filter((key) => key.includes(':subject:'));
+			expect(subjectKeys).toHaveLength(2);
+		});
+
+		test('should keep subject claim and audience apart in the cache key', async () => {
+			// Joined with a separator, both configurations produce the input "org:sub:aud".
+			stubEndpoints();
+			const token = await signToken({ 'org:sub': 'admin-principal', org: 'acme', aud: 'aud' });
+			const context = { ...mockContext, identity: token };
+
+			await expect(
+				identifier.resolve(context, {
+					...validOptions,
+					subjectClaim: 'org:sub',
+					expectedAudience: 'aud',
+				}),
+			).resolves.toBe('admin-principal');
+
+			await expect(
+				identifier.resolve(context, {
+					...validOptions,
+					subjectClaim: 'org',
+					expectedAudience: 'sub:aud',
+				}),
+			).rejects.toThrow('Token was not issued for the expected audience');
 		});
 	});
 

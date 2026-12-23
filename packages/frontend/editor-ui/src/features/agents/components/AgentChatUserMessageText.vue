@@ -7,6 +7,7 @@ import { computed, inject } from 'vue';
 import { AGENT_ATTACHMENT_URL_KEY } from './agentChatInjectionKeys';
 import type { ChatMessageAttachment } from '@/features/ai/shared/agentsChat/types';
 import { useAttachmentPreviews } from '@/features/ai/shared/composables/useAttachmentPreviews';
+import { useChatTokenLogo } from '@/features/ai/shared/composables/useChatTokenLogo';
 import { chatResourceTokenIcon } from '@/features/ai/shared/utils/chatResourceTokens';
 
 /** The text of a user message, with each inline token, such as an @-mention, as a chip in place. */
@@ -29,6 +30,7 @@ const thumbnails = computed(() =>
 		fileId && attachmentUrl ? attachmentUrl(fileId) : file && previewUrl(file),
 	),
 );
+const tokenLogo = useChatTokenLogo(() => props.text);
 const segments = computed(() => splitChatTokens(props.text, images.value.length, props.imagesOnly));
 </script>
 
@@ -39,6 +41,7 @@ const segments = computed(() => splitChatTokens(props.text, images.value.length,
 				v-if="segment.type === 'token'"
 				:label="segment.label"
 				:icon="chatResourceTokenIcon(segment.href)"
+				:icon-url="tokenLogo(segment.href)"
 				data-testid="agent-chat-message-token"
 			/>
 			<template v-else-if="segment.type === 'image'">
