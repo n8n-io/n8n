@@ -41,9 +41,14 @@ import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 
 import type { AgentRuntime, AgentRuntimeLoaderService } from '../../agent-runtime-loader.service';
+import type { AgentExecutionOrchestratorService } from '../../agent-execution-orchestrator.service';
+import type { AgentExecutionService } from '../../agent-execution.service';
 import type { AgentSkillRefsService } from '../../agent-skill-refs.service';
+import { AgentTestRunService } from '../../agent-test-run.service';
+import type { AgentValidationService } from '../../agent-validation.service';
 import type { ProjectAgent } from '../../entities/agent.entity';
 import type { ChatIntegrationRegistry } from '../../integrations/agent-chat-integration';
+import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
 import type {
 	AgentExecutionThreadRepository,
 	TestChatState,
@@ -1651,6 +1656,54 @@ export function describeTestChatAcrossMains(
 
 				// Main B did not see the chat before. The thread in the database marks it.
 				await expect(needsLock(mainB, false)).resolves.toBe(true);
+			});
+
+			it('saves nothing when a turn opened the chat before the lock and then finds it busy', async () => {
+				const mainA = startMain('main-a');
+				const mainB = startMain('main-b', { testChatLockWaitMs: 50 });
+				const testChatId = newTestChat();
+				await lockedTurn(mainA, testChatId, 'Send_Slack');
+				const hold = await mainA.sessions.holdTestChat(ownerOf(testChatId));
+				const running = await startTurn(mainA, testChatId);
+				const post = await callTool(running, 'Send_Slack');
+				const revision = await store.revision(keyOf(testChatId));
+
+				const orchestrator = mock<AgentExecutionOrchestratorService>();
+				orchestrator.executeForChat.mockImplementation(async function* (config) {
+					await config.simulation?.(config.memory.threadId);
+					yield* [];
+				});
+				const draftRuns = new AgentTestRunService(
+					mock<AgentExecutionService>(),
+					mock<AgentValidationService>(),
+					orchestrator,
+					mock<N8NCheckpointStorage>(),
+					mainB.sessions,
+					mock<TelemetryProxy>(),
+					logger,
+				);
+				// The check ran before main A marked the chat.
+				vi.spyOn(mainB.sessions, 'needsTestChatLock').mockResolvedValueOnce(false);
+				await expect(
+					draftRuns.executePreparedDraftRun({
+						agentId: 'agent-1',
+						projectId: 'project-1',
+						user,
+						sessionId: testChatId,
+						sessionMode: 'existing',
+						message: 'Post it again',
+					}),
+				).rejects.toThrow(TEST_CHAT_BUSY);
+
+				await expect(store.revision(keyOf(testChatId))).resolves.toBe(revision);
+				await running.saveWorld();
+				await hold.release();
+				// Main B still caches the world from before the busy lock. Its next turn replaces it.
+				const read = await lockedTurn(mainB, testChatId, 'Read_Slack');
+				expect(countOf(read.output)).toBe(2);
+				await expect(commitOn(mainB, testChatId, [post.toolCallId])).resolves.toMatchObject({
+					results: [{ actionId: post.toolCallId, status: 'done' }],
+				});
 			});
 
 			it('fails a Run with a clear error when a turn holds the chat past the wait limit', async () => {

@@ -539,13 +539,15 @@ export class AgentTestRunService {
 				if (await this.simulationSessions.needsTestChatLock({ ...chat, testRunRequested })) {
 					hold ??= await this.simulationSessions.holdTestChat(chat);
 				}
-				resolved = await open();
+				let opened = await open();
 				// The chat became a test chat after the check. Open it again under the lock, because a
 				// Run could save the world between the first open and the lock.
-				if (resolved && !hold) {
+				if (opened && !hold) {
 					hold = await this.simulationSessions.holdTestChat(chat);
-					resolved = await open();
+					opened = await open();
 				}
+				// Only now: a turn that fails to get the lock must not save the session it opened first.
+				resolved = opened;
 				// A chat keeps its session, so earlier turns are already in the count.
 				admittedBefore = resolved?.admittedTurns() ?? 0;
 				return resolved;
