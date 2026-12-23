@@ -437,6 +437,37 @@ describe('GET /workflows', () => {
 		expect(secondPage.body.nextCursor).toBeNull();
 	});
 
+	test('should return only workflows updated at or after `updatedAfter`', async () => {
+		const updatedAfter = '2024-06-01T12:00:00.000Z';
+		await createWorkflowWithHistory(
+			{ name: 'Before', updatedAt: new Date('2024-06-01T11:59:59.999Z') },
+			member,
+		);
+		await createWorkflowWithHistory({ name: 'At', updatedAt: new Date(updatedAfter) }, member);
+		await createWorkflowWithHistory(
+			{ name: 'After', updatedAt: new Date('2024-06-02T00:00:00.000Z') },
+			member,
+		);
+
+		const response = await authMemberAgent
+			.get('/workflows')
+			.query({ updatedAfter, sortBy: 'updatedAt' });
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.map((workflow: { name: string }) => workflow.name)).toEqual([
+			'At',
+			'After',
+		]);
+	});
+
+	test('should reject an `updatedAfter` value without a time zone', async () => {
+		const response = await authMemberAgent
+			.get('/workflows')
+			.query({ updatedAfter: '2024-06-01T12:00:00' });
+
+		expect(response.statusCode).toBe(400);
+	});
+
 	test('should reject an invalid isArchived value', async () => {
 		const response = await authMemberAgent.get('/workflows?isArchived=yes');
 

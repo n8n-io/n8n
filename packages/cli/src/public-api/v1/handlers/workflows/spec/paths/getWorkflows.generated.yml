@@ -46,6 +46,15 @@ parameters:
     in: query
   - schema:
       type: string
+      format: date-time
+      description: Only return workflows that were updated at or after this time
+      example: 2024-01-01T00:00:00.000Z
+    required: false
+    description: Only return workflows that were updated at or after this time
+    name: updatedAfter
+    in: query
+  - schema:
+      type: string
       enum:
         - 'true'
         - 'false'

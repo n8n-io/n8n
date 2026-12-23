@@ -338,6 +338,11 @@ export const isArchivedFilterOpenApi: ZodOpenAPIMetadata = {
 		'Whether the workflows are archived. Leave this parameter unset to return archived and non-archived workflows.',
 };
 
+export const updatedAfterFilterOpenApi: ZodOpenAPIMetadata = {
+	description: 'Only return workflows that were updated at or after this time',
+	example: '2024-01-01T00:00:00.000Z',
+};
+
 export const workflowListSortByOpenApi: ZodOpenAPIMetadata = {
 	description:
 		'Workflow field to sort by. The default is the workflow ID. Sorting by `name` ignores letter case.',

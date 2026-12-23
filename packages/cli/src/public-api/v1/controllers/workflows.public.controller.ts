@@ -351,6 +351,7 @@ export class WorkflowsPublicController {
 					isArchived: query.isArchived,
 					tagNames: query.tags ? parseTagNames(query.tags) : undefined,
 					projectId: query.projectId,
+					updatedAfter: query.updatedAfter,
 				},
 				offset,
 				limit,

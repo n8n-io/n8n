@@ -3,10 +3,12 @@ import { z } from 'zod';
 import {
 	includeParentFolderOpenApi,
 	isArchivedFilterOpenApi,
+	updatedAfterFilterOpenApi,
 	workflowListSortByOpenApi,
 	workflowListSortOrderOpenApi,
 } from './workflow-public.openapi';
 import { booleanFromString } from '../../schemas/boolean-from-string';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 
@@ -69,6 +71,7 @@ export class ListWorkflowsQueryDto extends Z.class({
 	tags: z.string().optional(),
 	name: z.string().optional(),
 	projectId: z.string().optional(),
+	updatedAfter: isoDateTime({ offset: true }).optional().meta(updatedAfterFilterOpenApi),
 	excludePinnedData: booleanFromString.prefault('false'),
 	includeParentFolder: booleanFromString.prefault('false').meta(includeParentFolderOpenApi),
 	sortBy: sortByValidator,

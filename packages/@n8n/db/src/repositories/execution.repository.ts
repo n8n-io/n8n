@@ -166,7 +166,7 @@ export type ExecutionDeletionCriteria = {
 	};
 };
 
-function toDateQueryParameter(date: Date, dbType: DatabaseConfig['type']) {
+export function toDateQueryParameter(date: Date, dbType: DatabaseConfig['type']) {
 	// SQLite compares stored UTC text. PostgreSQL needs the timezone that the
 	// driver includes for Date values, otherwise it applies the session timezone.
 	return dbType === 'sqlite' ? DateUtils.mixedDateToUtcDatetimeString(date) : date;

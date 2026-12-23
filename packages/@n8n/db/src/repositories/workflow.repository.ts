@@ -20,6 +20,7 @@ import { UnexpectedError, UserError } from '@n8n/errors';
 
 import type { ActivityProjectScope } from './activity-event.repository';
 import { BaseRepository } from './base-repository';
+import { toDateQueryParameter } from './execution.repository';
 import { FolderRepository } from './folder.repository';
 import { SharedWorkflowRepository } from './shared-workflow.repository';
 import { runWorkflowContentWrite } from './workflow-content-write-context';
@@ -1809,6 +1810,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		this.applyNameFilter(qb, filter);
 		this.applyActiveFilter(qb, filter);
 		this.applyIsArchivedFilter(qb, filter);
+		this.applyUpdatedAfterFilter(qb, filter);
 		this.applyTagsFilter(qb, filter);
 		this.applyProjectFilter(qb, filter);
 		this.applyParentFolderFilter(qb, filter);
@@ -1993,6 +1995,20 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	): void {
 		if (typeof filter?.isArchived === 'boolean') {
 			qb.andWhere('workflow.isArchived = :isArchived', { isArchived: filter.isArchived });
+		}
+	}
+
+	private applyUpdatedAfterFilter(
+		qb: SelectQueryBuilder<WorkflowEntity>,
+		filter: WorkflowListQueryOptions['filter'],
+	): void {
+		if (typeof filter?.updatedAfter === 'string') {
+			qb.andWhere('workflow.updatedAt >= :updatedAfter', {
+				updatedAfter: toDateQueryParameter(
+					new Date(filter.updatedAfter),
+					this.globalConfig.database.type,
+				),
+			});
 		}
 	}
 
