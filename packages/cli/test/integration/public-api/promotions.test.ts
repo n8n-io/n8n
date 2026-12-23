@@ -2216,10 +2216,10 @@ describe('Promotions in Public API', () => {
 		const emit = vi.spyOn(Container.get(EventService), 'emit');
 		onTestFinished(() => emit.mockRestore());
 
-		expect((await agent.delete(`/promotions/environments/${applyId}`)).status).toBe(204);
+		expect((await agent.delete(`/promotions/environments/${applyId}`)).status).toBe(200);
 		const inUse = await agent.delete(`/promotions/providers/${providerId}`);
 		const remaining = await agent.get(`/promotions/environments/${promoteId}`);
-		expect((await agent.delete(`/promotions/environments/${promoteId}`)).status).toBe(204);
+		expect((await agent.delete(`/promotions/environments/${promoteId}`)).status).toBe(200);
 
 		expect(inUse.status).toBe(409);
 		expect(remaining.body.provider.id).toBe(providerId);
