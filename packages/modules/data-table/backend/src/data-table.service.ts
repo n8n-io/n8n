@@ -919,7 +919,7 @@ export class DataTableService {
 		const validationResult = validateFieldType(key, cell, fieldType, {
 			strict: false, // Allow type coercion (e.g., string numbers to numbers)
 			parseStrings: false,
-			defaultZone: options.defaultZone,
+			defaultZone: options.defaultZone ?? getGlobalState().defaultTimezone,
 		});
 
 		if (!validationResult.valid) {

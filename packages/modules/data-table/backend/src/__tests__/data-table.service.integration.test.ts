@@ -154,6 +154,63 @@ describe('dataTable', () => {
 		});
 	});
 
+	describe('row write timezone', () => {
+		const previousGlobalState = getGlobalState();
+		const previousZone = Settings.defaultZone;
+
+		beforeEach(() => {
+			setGlobalState({ ...previousGlobalState, defaultTimezone: 'America/New_York' });
+		});
+
+		afterEach(() => {
+			setGlobalState(previousGlobalState);
+			Settings.defaultZone = previousZone;
+		});
+
+		const readStartsAt = async (dataTableId: string) => {
+			const { data } = await dataTableService.getManyRowsAndCount(dataTableId, project1.id, {});
+			return data.map((row) => new Date(row.startsAt as string).toISOString());
+		};
+
+		it('reads insert, update, and upsert dates without an offset in the instance timezone', async () => {
+			const { id } = await dataTableService.createDataTable(project1.id, {
+				name: 'row write timezone',
+				columns: [
+					{ name: 'name', type: 'string' },
+					{ name: 'startsAt', type: 'date' },
+				],
+			});
+
+			for (const zone of ['Asia/Kolkata', 'UTC']) {
+				Settings.defaultZone = zone;
+				await dataTableService.insertRows(id, project1.id, [
+					{ name: `insert-${zone}`, startsAt: '2026-02-01 09:00' },
+				]);
+			}
+
+			Settings.defaultZone = 'UTC';
+			await dataTableService.updateRows(id, project1.id, {
+				filter: {
+					type: 'and',
+					filters: [{ columnName: 'name', condition: 'eq', value: 'insert-UTC' }],
+				},
+				data: { startsAt: '2026-02-01 10:00' },
+			});
+			await dataTableService.upsertRow(id, project1.id, {
+				filter: {
+					type: 'and',
+					filters: [{ columnName: 'name', condition: 'eq', value: 'insert-Asia/Kolkata' }],
+				},
+				data: { name: 'insert-Asia/Kolkata', startsAt: '2026-02-01 11:00' },
+			});
+
+			expect(await readStartsAt(id)).toEqual([
+				'2026-02-01T16:00:00.000Z',
+				'2026-02-01T15:00:00.000Z',
+			]);
+		});
+	});
+
 	describe('CSV export', () => {
 		it('streams keyset pages and excludes rows inserted after export starts', async () => {
 			const { id: dataTableId } = await dataTableService.createDataTable(project1.id, {
