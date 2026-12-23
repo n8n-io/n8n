@@ -13,7 +13,6 @@ import {
 
 import { useDeferredLoading } from '../../composables/useDeferredLoading';
 import { useScrollEdges } from '../../composables/useScrollEdges';
-import { useI18n } from '../../composables/useI18n';
 import {
 	DropdownMenuExternalNavigationKey,
 	type DropdownMenuExternalNavigationController,
@@ -60,11 +59,6 @@ const props = withDefaults(
 		isSubMenu: false,
 		highlightFirstItemOnOpen: false,
 	},
-);
-
-const { t } = useI18n();
-const searchPlaceholder = computed(
-	() => props.searchPlaceholder ?? t('dropdownMenu.searchPlaceholder'),
 );
 
 const emit = defineEmits<{

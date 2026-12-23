@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, useCssModule } from 'vue';
+import { ref, useCssModule } from 'vue';
 
 import { useI18n } from '../../composables/useI18n';
 
 defineOptions({ name: 'N8nDropdownMenuSearch' });
 
-const props = withDefaults(
+withDefaults(
 	defineProps<{
 		modelValue?: string;
 		placeholder?: string;
@@ -18,7 +18,6 @@ const props = withDefaults(
 );
 
 const { t } = useI18n();
-const placeholder = computed(() => props.placeholder ?? t('dropdownMenu.searchPlaceholder'));
 
 const emit = defineEmits<{
 	'update:modelValue': [value: string];
@@ -61,7 +60,7 @@ defineExpose({ focus, inputRef });
 			ref="inputRef"
 			type="text"
 			:class="$style['search-input']"
-			:placeholder="placeholder"
+			:placeholder="placeholder ?? t('dropdownMenu.searchPlaceholder')"
 			:value="modelValue"
 			:aria-activedescendant="ariaActiveDescendant"
 			:aria-controls="ariaControls"

@@ -10,7 +10,6 @@ import {
 import { computed, nextTick, onBeforeUnmount, provide, ref, useCssModule, useId, watch } from 'vue';
 
 import { useScrollEdges } from '../../composables/useScrollEdges';
-import { useI18n } from '../../composables/useI18n';
 
 import { isAlign, isSide } from './DropdownMenu.typeguards';
 import {
@@ -49,11 +48,6 @@ const props = withDefaults(defineProps<DropdownMenuProps<T, D>>(), {
 	emptyText: 'No items',
 	width: '24rem',
 });
-
-const { t } = useI18n();
-const searchPlaceholder = computed(
-	() => props.searchPlaceholder ?? t('dropdownMenu.searchPlaceholder'),
-);
 
 const emit = defineEmits<{
 	'update:modelValue': [open: boolean];
