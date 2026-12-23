@@ -3,24 +3,19 @@ import {
 	N8nBreadcrumbs,
 	N8nButton,
 	N8nDropdownMenu,
-	N8nHoverCard,
 	N8nIcon,
 	N8nIconButton,
-	N8nText,
 	N8nTooltip,
 	type DropdownMenuItemProps,
 	type IconOrEmoji,
 	type PathItem,
 } from '@n8n/design-system';
 
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import type { SessionTimelineMetadata } from '@/features/agents/types';
-import { compactTokenFormatter } from '@/features/agents/utils/token-count';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import type { GoldCaseUiState } from '@/features/agents/agentGoldCases.store';
 import AgentGoldCaseToggle from './AgentGoldCaseToggle.vue';
-import SessionUsageBreakdown from './timeline-items/SessionUsageBreakdown.vue';
 
 interface SessionDropdownData {
 	date: string;
@@ -34,7 +29,6 @@ const props = defineProps<{
 	sessionOptions: Array<DropdownMenuItemProps<string, SessionDropdownData>>;
 	showLangsmithExport: boolean;
 	langsmithExportLoading: boolean;
-	metadata?: SessionTimelineMetadata;
 	hasSession?: boolean;
 	canDeleteSession?: boolean;
 	isDeletingSession?: boolean;
@@ -98,34 +92,6 @@ function onMenuSelect(action: string) {
 		emit('delete-session');
 	}
 }
-
-const costFormatter = new Intl.NumberFormat('en-US', {
-	maximumFractionDigits: 4,
-});
-
-const creditsFormatter = new Intl.NumberFormat('en-US', {
-	maximumFractionDigits: 2,
-});
-
-const isUsageOpen = ref(false);
-const hasUsageBreakdown = computed(() => (props.metadata?.usage?.turns ?? 0) > 0);
-
-/** Credits where the Assistant pays with them, else the cost in dollars. */
-const usagePrice = computed(() => {
-	const metadata = props.metadata;
-	if (!metadata) return undefined;
-	if (metadata.totalCredits !== undefined) {
-		return {
-			label: i18n.baseText('agentSessions.timeline.usage.credits'),
-			value: creditsFormatter.format(metadata.totalCredits),
-		};
-	}
-	if (metadata.totalCost === null) return undefined;
-	return {
-		label: i18n.baseText('agentSessions.timeline.usage.cost'),
-		value: `$${costFormatter.format(metadata.totalCost)}`,
-	};
-});
 </script>
 
 <template>
@@ -174,80 +140,6 @@ const usagePrice = computed(() => {
 			</N8nBreadcrumbs>
 		</div>
 		<div :class="$style.topBarRight">
-			<ul
-				v-if="metadata"
-				:class="$style.descriptionList"
-				data-testid="agent-session-timeline-metadata"
-			>
-				<li v-if="metadata.trigger.label">
-					<N8nIcon color="text-light" :icon="metadata.trigger.icon" />
-					<N8nText step="xs" bold>{{ metadata.trigger.label }}</N8nText>
-				</li>
-				<li :class="$style.numericMetadata">
-					<N8nHoverCard
-						v-model:open="isUsageOpen"
-						:open-delay="200"
-						:close-delay="100"
-						:disabled="!hasUsageBreakdown"
-						side="bottom"
-						align="end"
-						:side-offset="6"
-						max-width="22rem"
-					>
-						<template #trigger>
-							<!-- A session without saved turns has no breakdown, so its count is plain text. -->
-							<component
-								:is="hasUsageBreakdown ? 'button' : 'span'"
-								:type="hasUsageBreakdown ? 'button' : undefined"
-								:class="[$style.usageTrigger, hasUsageBreakdown && $style.interactive]"
-								data-testid="agent-session-timeline-usage"
-								@click="isUsageOpen = hasUsageBreakdown && !isUsageOpen"
-							>
-								<N8nIcon color="text-light" icon="hash" />
-								<N8nText step="xs" bold>
-									{{ compactTokenFormatter.format(metadata.totalTokens).toUpperCase() }}
-									<span
-										v-if="metadata.totalCredits !== undefined"
-										:class="$style.innerLabel"
-										data-testid="agent-session-timeline-credits"
-										>({{
-											i18n.baseText('agentSessions.timeline.credits', {
-												// Only a total shown as exactly 1 is singular, not 0.5 or 1.01.
-												adjustToNumber: Math.round(metadata.totalCredits * 100) === 100 ? 1 : 2,
-												interpolate: { count: creditsFormatter.format(metadata.totalCredits) },
-											})
-										}})</span
-									>
-									<span v-else-if="metadata.totalCost !== null" :class="$style.innerLabel"
-										>(${{ costFormatter.format(metadata.totalCost) }})</span
-									>
-								</N8nText>
-							</component>
-						</template>
-						<template v-if="hasUsageBreakdown && metadata.usage" #content>
-							<SessionUsageBreakdown
-								:usage="metadata.usage"
-								:title="i18n.baseText('agentSessions.timeline.usage.sessionTitle')"
-								:meta="
-									i18n.baseText('agentSessions.timeline.usage.turns', {
-										adjustToNumber: metadata.usage.turns,
-										interpolate: { count: String(metadata.usage.turns) },
-									})
-								"
-								:price="usagePrice"
-								:no-cache-data-text="
-									i18n.baseText('agentSessions.timeline.usage.sessionNoCacheData')
-								"
-								data-testid="agent-session-timeline-usage-detail"
-							/>
-						</template>
-					</N8nHoverCard>
-				</li>
-				<li :class="$style.numericMetadata">
-					<N8nIcon color="text-light" icon="clock" />
-					<N8nText step="xs" bold>{{ metadata.durationLabel }}</N8nText>
-				</li>
-			</ul>
 			<AgentGoldCaseToggle
 				v-if="props.goldCaseState"
 				variant="pill"
@@ -305,8 +197,6 @@ const usagePrice = computed(() => {
 </template>
 
 <style module lang="scss">
-@use '@n8n/design-system/css/mixins/utils';
-
 .topBar {
 	display: flex;
 	flex-wrap: wrap;
@@ -410,66 +300,5 @@ const usagePrice = computed(() => {
 	text-align: right;
 	white-space: nowrap;
 	margin-left: auto;
-}
-.numericMetadata {
-	font-variant-numeric: tabular-nums;
-}
-
-.usageTrigger {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	min-width: 0;
-	padding: 0;
-	border: none;
-	background: transparent;
-	color: inherit;
-	font: inherit;
-}
-
-.interactive {
-	cursor: pointer;
-
-	&:hover,
-	&:focus-visible {
-		color: var(--text-color);
-	}
-}
-
-.descriptionList {
-	display: flex;
-	flex-wrap: wrap;
-	flex-direction: row;
-	gap: var(--spacing--sm);
-
-	.innerLabel {
-		color: var(--text-color--subtler);
-	}
-
-	li {
-		min-width: 0;
-		display: flex;
-		justify-content: flex-start;
-		align-items: center;
-		gap: var(--spacing--2xs);
-		height: var(--height--sm);
-		font-size: var(--font-size--sm);
-		padding-inline: var(--spacing--xs);
-		margin-inline: calc(var(--spacing--xs) * -1);
-		background-color: transparent;
-		border-radius: var(--radius);
-		user-select: none;
-
-		:global(.n8n-icon) {
-			flex-shrink: 0;
-			height: auto;
-		}
-
-		:global(.n8n-text) {
-			flex: 1;
-			padding-top: var(--spacing--5xs);
-			@include utils.utils-ellipsis;
-		}
-	}
 }
 </style>

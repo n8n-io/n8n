@@ -14,6 +14,7 @@ import { useRouter } from 'vue-router';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import AgentSessionTimelineHeader from '@/features/agents/components/AgentSessionTimelineHeader.vue';
 import AgentSessionTimelinePanel from '@/features/agents/components/AgentSessionTimelinePanel.vue';
+import AgentSessionDetails from '@/features/agents/components/session-details/AgentSessionDetails.vue';
 import { SESSION_TIMELINE_SHOW_COST_KEY } from '@/features/agents/components/agentChatInjectionKeys';
 import { getSystemAgentThread } from '@/features/agents/composables/useAgentApi';
 import { useAgentExecutionUpdates } from '@/features/agents/composables/useAgentExecutionUpdates';
@@ -225,7 +226,6 @@ const closeTimeline = useBackOrFallback(threadRoute);
 			:session-options="sessionOptions"
 			:show-langsmith-export="false"
 			:langsmith-export-loading="false"
-			:metadata="hasLoadedThread ? sessionMetadata : undefined"
 			:has-session="hasLoadedThread"
 			@copy-link="copySessionLink"
 			@breadcrumb-select="router.push(threadRoute)"
@@ -252,6 +252,7 @@ const closeTimeline = useBackOrFallback(threadRoute);
 			<div v-else :class="$style.status">
 				<N8nSpinner />
 			</div>
+			<AgentSessionDetails v-if="summary && hasLoadedThread" :metadata="sessionMetadata" />
 		</div>
 	</div>
 </template>
