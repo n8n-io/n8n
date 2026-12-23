@@ -22,17 +22,18 @@ function allVersions(type: INodeType | IVersionedNodeType): number[] {
 	return Array.isArray(version) ? [...version] : [version];
 }
 
+type VersionMarks = { deprecated: true; hidden?: true };
+
 /**
- * A copy of the node type whose description is marked deprecated and hidden. The loaded node type
- * stays as it is, because several versions can share one description object.
+ * A copy of the node type whose description has the marks. The loaded node type stays as it is,
+ * because several versions can share one description object.
  */
-function markBlocked(nodeType: INodeType): INodeType {
+function withMarks(nodeType: INodeType, marks: VersionMarks | undefined): INodeType {
+	if (!marks) return nodeType;
 	const { description } = nodeType;
-	const mark = { value: true, enumerable: true, writable: true, configurable: true };
 	const marked = Object.create(Object.getPrototypeOf(description) as object, {
 		...Object.getOwnPropertyDescriptors(description),
-		deprecated: mark,
-		hidden: mark,
+		...Object.getOwnPropertyDescriptors(marks),
 	}) as INodeTypeDescription;
 	return Object.create(nodeType, { description: { value: marked } }) as INodeType;
 }
@@ -52,15 +53,16 @@ export class NodeTypes implements INodeTypes {
 	) {}
 
 	/**
-	 * Throws for a soft-excluded node version, as for a version that does not exist. Returns
-	 * whether the version is blocked. The caller then marks it as deprecated and hidden, so the
-	 * deprecated-node checks freeze it.
+	 * Throws for a soft-excluded node version, as for a version that does not exist. Returns the
+	 * marks that the caller sets on the description, so the deprecated-node checks freeze the
+	 * version: deprecated and hidden for a version that soft exclude blocks, deprecated for a
+	 * version of `N8N_DEPRECATED_NODE_VERSIONS`.
 	 */
-	private applySoftExclude(
+	private versionMarks(
 		nodeTypeName: string,
 		type: INodeType | IVersionedNodeType,
 		version: number | undefined,
-	): boolean {
+	): VersionMarks | undefined {
 		const resolvedVersion = resolveVersion(type, version);
 		if (this.nodeSoftExclude.isVersionExcluded(nodeTypeName, resolvedVersion)) {
 			const available = allVersions(type).filter(
@@ -69,7 +71,19 @@ export class NodeTypes implements INodeTypes {
 			throw new NodeVersionNotFoundError(nodeTypeName, resolvedVersion, available);
 		}
 
-		return this.nodeSoftExclude.getBlockReason(nodeTypeName, resolvedVersion) !== undefined;
+		if (this.nodeSoftExclude.getBlockReason(nodeTypeName, resolvedVersion) !== undefined) {
+			return { deprecated: true, hidden: true };
+		}
+
+		// A given version is checked as it is, so a version that the node does not declare is
+		// deprecated when the node has a listed version.
+		return this.nodeSoftExclude.isVersionDeprecatedByAdmin(
+			nodeTypeName,
+			version ?? resolvedVersion,
+			allVersions(type),
+		)
+			? { deprecated: true }
+			: undefined;
 	}
 
 	/**
@@ -104,10 +118,7 @@ export class NodeTypes implements INodeTypes {
 		const nodeType = this.loadNodesAndCredentials.getNode(nodeTypeName);
 		const { description } = NodeHelpers.getVersionedNodeType(nodeType.type, version);
 		const descriptionCopy = { ...description };
-		if (this.applySoftExclude(nodeTypeName, nodeType.type, version)) {
-			descriptionCopy.deprecated = true;
-			descriptionCopy.hidden = true;
-		}
+		Object.assign(descriptionCopy, this.versionMarks(nodeTypeName, nodeType.type, version));
 
 		return {
 			description: descriptionCopy,
@@ -162,15 +173,13 @@ export class NodeTypes implements INodeTypes {
 		if (nodeType.endsWith('Tool') && !isSyntheticTool) {
 			const node = this.loadNodesAndCredentials.getNode(nodeType);
 			const toolNodeType = NodeHelpers.getVersionedNodeType(node.type, version);
-			const blocked = this.applySoftExclude(nodeType, node.type, version);
-			return blocked ? markBlocked(toolNodeType) : toolNodeType;
+			return withMarks(toolNodeType, this.versionMarks(nodeType, node.type, version));
 		}
 
 		const node = this.loadNodesAndCredentials.getNode(baseName);
 		const versionedNodeType = NodeHelpers.getVersionedNodeType(node.type, version);
 		// Checked on the base node. A synthetic tool gets the mark of its base node.
-		const blocked = this.applySoftExclude(baseName, node.type, version);
-		const withMark = (type: INodeType) => (blocked ? markBlocked(type) : type);
+		const marks = this.versionMarks(baseName, node.type, version);
 		if (isSyntheticTool && typeof versionedNodeType.supplyData === 'function') {
 			throw new UnexpectedError('Node already has a `supplyData` method', {
 				extra: { nodeType: baseName },
@@ -185,14 +194,14 @@ export class NodeTypes implements INodeTypes {
 			};
 		}
 
-		if (!isSyntheticTool) return withMark(versionedNodeType);
+		if (!isSyntheticTool) return withMarks(versionedNodeType, marks);
 
 		// Cache key must include the version: a base node can be usable as a tool
 		// at several versions (e.g. Notion v2 vs v3), and they must not collide.
 		const cacheKey = `${origType}?version=${version ?? 'default'}`;
 		const { loadedNodes } = this.loadNodesAndCredentials;
 		if (cacheKey in loadedNodes) {
-			return withMark(loadedNodes[cacheKey].type as INodeType);
+			return withMarks(loadedNodes[cacheKey].type as INodeType, marks);
 		}
 
 		const isHitlTool = isHitlToolType(origType);
@@ -216,7 +225,7 @@ export class NodeTypes implements INodeTypes {
 		const tool = isHitlTool ? convertNodeToHitlTool(clonedNode) : convertNodeToAiTool(clonedNode);
 
 		loadedNodes[cacheKey] = { sourcePath: '', type: tool };
-		return withMark(tool);
+		return withMarks(tool, marks);
 	}
 
 	getKnownTypes() {
@@ -320,10 +329,7 @@ export class NodeTypes implements INodeTypes {
 			const descriptionCopy = isSyntheticTool
 				? this.buildSyntheticToolDescription(nodeTypeName, description)
 				: { ...description };
-			if (this.applySoftExclude(baseName, nodeType.type, nodeTypeVersion)) {
-				descriptionCopy.deprecated = true;
-				descriptionCopy.hidden = true;
-			}
+			Object.assign(descriptionCopy, this.versionMarks(baseName, nodeType.type, nodeTypeVersion));
 
 			// TODO: do we still need this?
 			descriptionCopy.name = descriptionCopy.name.startsWith('n8n-nodes')

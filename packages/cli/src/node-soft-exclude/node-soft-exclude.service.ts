@@ -5,6 +5,8 @@ import { Container, Service } from '@n8n/di';
 import { latestWins } from '@n8n/utils/promise/latest-wins';
 import type { INodeTypeDescription } from 'n8n-workflow';
 
+import { parseNodeTypeIdentifier } from '@/utils';
+
 import type {
 	NodeSoftExcludeSource,
 	SoftExcludeEntry,
@@ -63,7 +65,8 @@ function baseNodeType(nodeType: string): string[] {
 
 /**
  * Applies node entries from registered sources to the node registry, at runtime and on every
- * instance type. It knows nothing about where the entries come from.
+ * instance type. It knows nothing about where the entries come from. It also holds the versions
+ * of `N8N_DEPRECATED_NODE_VERSIONS`, which are not source entries.
  */
 @Service()
 export class NodeSoftExcludeService {
@@ -74,10 +77,86 @@ export class NodeSoftExcludeService {
 
 	private state: SoftExcludeState = emptyState();
 
+	/**
+	 * The versions of `N8N_DEPRECATED_NODE_VERSIONS`, by exact node type name. They are not soft
+	 * exclude: the sources, `state` and `N8N_OVERRIDE_SOFT_EXCLUDE` have no effect on them.
+	 */
+	private readonly adminDeprecated = new Map<string, Set<number>>();
+
+	private readonly reportedUnknownEntries = new Set<string>();
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly nodesConfig: NodesConfig,
-	) {}
+	) {
+		// The list has an effect only while n8n refuses deprecated nodes.
+		if (!nodesConfig.blockDeprecated) return;
+
+		for (const rawEntry of nodesConfig.deprecatedNodeVersions) {
+			const entry = rawEntry.trim();
+			const parsed = parseNodeTypeIdentifier(entry);
+			if (!parsed) {
+				logger.warn(
+					'Ignored an entry of N8N_DEPRECATED_NODE_VERSIONS. Use the format <nodeType>@<version>.',
+					{ entry },
+				);
+				continue;
+			}
+			const versions = this.adminDeprecated.get(parsed.name) ?? new Set<number>();
+			this.adminDeprecated.set(parsed.name, versions.add(parsed.version));
+		}
+	}
+
+	/**
+	 * True for a listed version. With `declared`, also true for a version that the node does
+	 * not declare, when the node has a listed version.
+	 */
+	isVersionDeprecatedByAdmin(nodeType: string, version: number, declared?: number[]): boolean {
+		const listed = this.adminDeprecated.get(nodeType);
+		if (!listed) return false;
+		const numericVersion = Number(version);
+		return listed.has(numericVersion) || declared?.includes(numericVersion) === false;
+	}
+
+	/**
+	 * Marks the listed versions as deprecated, on copies. A description that covers several
+	 * versions is split when only some of them are listed. Run this before the tool variants are
+	 * generated, so that each variant gets the mark of its base node.
+	 */
+	markDeprecatedVersions(descriptions: INodeTypeDescription[]): INodeTypeDescription[] {
+		const matched = new Set<string>();
+
+		const result = descriptions.flatMap((description): INodeTypeDescription[] => {
+			const versions = Array.isArray(description.version)
+				? description.version
+				: [description.version];
+			const listed = versions.filter((v) => this.isVersionDeprecatedByAdmin(description.name, v));
+			if (listed.length === 0) return [description];
+
+			for (const version of listed) matched.add(`${description.name}@${version}`);
+			if (listed.length === versions.length) return [{ ...description, deprecated: true }];
+
+			const open = versions.filter((v) => !listed.includes(v));
+			return [
+				{ ...description, version: open },
+				{ ...description, version: listed, deprecated: true },
+			];
+		});
+
+		for (const [nodeType, versions] of this.adminDeprecated) {
+			for (const version of versions) {
+				const entry = `${nodeType}@${version}`;
+				if (matched.has(entry) || this.reportedUnknownEntries.has(entry)) continue;
+				this.reportedUnknownEntries.add(entry);
+				this.logger.warn(
+					'Ignored an entry of N8N_DEPRECATED_NODE_VERSIONS. No loaded node has this type and version. For a tool variant, list the base node.',
+					{ entry },
+				);
+			}
+		}
+
+		return result;
+	}
 
 	registerSource(source: NodeSoftExcludeSource) {
 		this.sources.set(source.id, source);

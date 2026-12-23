@@ -774,6 +774,8 @@ export class LoadNodesAndCredentials {
 		this.loaded = loaded;
 		this.types = types;
 
+		// Marked before the tool variants are generated, so each variant gets the mark of its base node.
+		this.types.nodes = this.nodeSoftExclude.markDeprecatedVersions(this.types.nodes);
 		createAiTools(this.types, this.known);
 		createHitlTools(this.types, this.known);
 

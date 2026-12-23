@@ -171,7 +171,8 @@ export class DeprecatedNodesValidationService {
 
 	private deprecatedDescription(node: INode): INodeTypeDescription | undefined {
 		try {
-			const { description } = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
+			// A node without a version is checked as version 0, which no node declares.
+			const { description } = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion ?? 0);
 			return description.deprecated === true ? description : undefined;
 		} catch {
 			// Unknown node types can't be deprecated by us; they're handled elsewhere.
