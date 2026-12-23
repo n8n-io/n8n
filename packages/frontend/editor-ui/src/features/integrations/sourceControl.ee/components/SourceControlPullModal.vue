@@ -430,6 +430,17 @@ const otherFilesText = computed(() => {
 	return parts.join(', ');
 });
 
+function getTransferText(file: SourceControlledFile) {
+	const localProject = file.owner?.projectName ?? '';
+	return file.transferTo === null
+		? i18n.baseText('settings.sourceControl.modals.pull.moveToPersonal', {
+				interpolate: { localProject },
+			})
+		: i18n.baseText('settings.sourceControl.modals.pull.moveOwner', {
+				interpolate: { localProject, incomingProject: file.transferTo ?? '' },
+			});
+}
+
 function close() {
 	// Clear the store here. router.back() drops the query that opened this
 	// dialog when that history entry exists. A deep link has no entry to pop.
@@ -645,6 +656,7 @@ onMounted(() => {
 													: row.count,
 											row.id,
 											row.depth,
+											row.type === 'file' ? row.file.transferTo : undefined,
 										]"
 										:data-index="index"
 									>
@@ -748,6 +760,13 @@ onMounted(() => {
 														{{ i18n.baseText('settings.sourceControl.modals.pull.willBeArchived') }}
 													</N8nText>
 												</div>
+												<N8nText
+													v-if="row.file.transferTo !== undefined && !isBlockedByPolicy(row.file)"
+													color="text-light"
+													step="2xs"
+												>
+													{{ getTransferText(row.file) }}
+												</N8nText>
 											</div>
 											<span :class="[$style.badges]">
 												<N8nHoverCard

@@ -102,6 +102,10 @@ export class LinearTrigger implements INodeType {
 				type: 'multiOptions',
 				options: [
 					{
+						name: 'Attachment',
+						value: 'attachment',
+					},
+					{
 						name: 'Comment Reaction',
 						value: 'reaction',
 					},
@@ -109,11 +113,14 @@ export class LinearTrigger implements INodeType {
 						name: 'Cycle',
 						value: 'cycle',
 					},
-					/* It's still on Alpha stage
 					{
-						name: 'Issue Attachment',
-						value: 'attachment',
-					},*/
+						name: 'Document',
+						value: 'document',
+					},
+					{
+						name: 'Initiative',
+						value: 'initiative',
+					},
 					{
 						name: 'Issue',
 						value: 'issue',
@@ -165,6 +172,7 @@ export class LinearTrigger implements INodeType {
 				for (const node of nodes) {
 					if (node.url === webhookUrl && node.enabled === true) {
 						webhookData.webhookId = node.id as string;
+						webhookData.webhookSecret = node.secret as string;
 						return true;
 					}
 				}
@@ -189,6 +197,7 @@ export class LinearTrigger implements INodeType {
 								webhook {
 									id
 									enabled
+									secret
 								}
 							}
 						}`,
@@ -203,15 +212,19 @@ export class LinearTrigger implements INodeType {
 					data: {
 						webhookCreate: {
 							success,
-							webhook: { id },
+							webhook: { id, secret },
 						},
 					},
-				} = await linearApiRequest.call(this, body);
+				} = (await linearApiRequest.call(this, body)) as {
+					data: { webhookCreate: { success: boolean; webhook: { id: string; secret: string } } };
+				};
 
 				if (!success) {
 					return false;
 				}
-				webhookData.webhookId = id as string;
+				webhookData.webhookId = id;
+				// Linear signs deliveries with this secret, so no manual setup is necessary
+				webhookData.webhookSecret = secret;
 
 				return true;
 			},
@@ -240,6 +253,7 @@ export class LinearTrigger implements INodeType {
 					// Remove from the static workflow data so that it is clear
 					// that no webhooks are registered anymore
 					delete webhookData.webhookId;
+					delete webhookData.webhookSecret;
 				}
 				return true;
 			},
@@ -247,7 +261,8 @@ export class LinearTrigger implements INodeType {
 	};
 
 	async webhook(this: IWebhookFunctions): Promise<IWebhookResponseData> {
-		const isSignatureValid = await verifySignature.call(this);
+		const webhookSecret = this.getWorkflowStaticData('node').webhookSecret as string | undefined;
+		const isSignatureValid = await verifySignature.call(this, webhookSecret);
 		if (!isSignatureValid) {
 			const res = this.getResponseObject();
 			res.status(401).send('Unauthorized').end();

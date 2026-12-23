@@ -4654,6 +4654,7 @@ describe('LogStreamingEventRelay', () => {
 					user: reviewer,
 					projectId: 'project-1',
 					requiredByProject,
+					requiredByInstance: !requiredByProject,
 				});
 
 				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
@@ -4678,6 +4679,7 @@ describe('LogStreamingEventRelay', () => {
 			eventService.emit('project-workflow-review-required-by-instance-updated', {
 				user: reviewer,
 				projectId: 'project-1',
+				requiredByProject: !requiredByInstance,
 				requiredByInstance,
 			});
 
@@ -4837,8 +4839,8 @@ describe('LogStreamingEventRelay', () => {
 					lastName: 'Admin',
 					role: { slug: 'global:admin' },
 				},
-				before: { whoCanApply: 'instanceAdmins' },
-				after: { whoCanApply: 'projectAdmins' },
+				before: { requireApproval: 'whenConfigured' },
+				after: { requireApproval: 'alwaysRequired' },
 			};
 
 			eventService.emit('promotion-settings-updated', event);
@@ -4851,8 +4853,8 @@ describe('LogStreamingEventRelay', () => {
 					_firstName: 'Eighth',
 					_lastName: 'Admin',
 					globalRole: 'global:admin',
-					before: { whoCanApply: 'instanceAdmins' },
-					after: { whoCanApply: 'projectAdmins' },
+					before: { requireApproval: 'whenConfigured' },
+					after: { requireApproval: 'alwaysRequired' },
 				},
 			});
 		});

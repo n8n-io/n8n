@@ -76,7 +76,6 @@ export class AgentSaveCompletionService {
 		pushRef: string | undefined,
 		emitSetupCompleted: (() => Promise<void>) | null,
 	): Promise<void> {
-		await this.clearRuntimes(event.agent.id);
 		this.eventService.emit('agent-saved', { agentId: event.agent.id });
 		await this.notify(event, pushRef);
 		await emitSetupCompleted?.();
@@ -87,7 +86,6 @@ export class AgentSaveCompletionService {
 		pushRef?: string,
 		recordTelemetry = true,
 	): Promise<void> {
-		await this.clearRuntimes(event.agent.id);
 		await this.notify(event, pushRef, recordTelemetry);
 	}
 
@@ -118,10 +116,5 @@ export class AgentSaveCompletionService {
 			event.config?.skills,
 		);
 		return draftSkillPinState ? { ...event, draftSkillPinState } : event;
-	}
-
-	private async clearRuntimes(agentId: string): Promise<void> {
-		const { AgentRuntimeCacheService } = await import('./agent-runtime-cache.service.js');
-		Container.get(AgentRuntimeCacheService).clearRuntimes(agentId);
 	}
 }

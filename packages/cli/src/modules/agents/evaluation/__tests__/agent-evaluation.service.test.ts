@@ -54,6 +54,10 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 	const backgroundJobRepository = mock<Dependencies[10]>();
 	const chatAttachments = mock<Dependencies[11]>();
 	const executionLogs = mock<Dependencies[12]>();
+	const knowledgeStorageUsage = mock<Dependencies[13]>();
+	knowledgeStorageUsage.getOverLimitMessage.mockResolvedValue(undefined);
+	const knowledgeAvailability = mock<Dependencies[14]>();
+	knowledgeAvailability.isModuleActive.mockReturnValue(true);
 	const txCtx = { transaction: mock() } as unknown as Parameters<
 		Parameters<Dependencies[8]['run']>[1]
 	>[0];
@@ -84,7 +88,11 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 			backgroundJobRepository,
 			chatAttachments,
 			executionLogs,
+			knowledgeStorageUsage,
+			knowledgeAvailability,
 		),
+		knowledgeStorageUsage,
+		knowledgeAvailability,
 		settings,
 		executions,
 		repository,
@@ -128,6 +136,35 @@ describe('AgentEvaluationService', () => {
 			),
 		});
 		expect(repository.findByIdAndProjectId).not.toHaveBeenCalled();
+	});
+
+	it('lists knowledge as skipped with the reason while the agent is over its storage limit', async () => {
+		const { service, knowledgeStorageUsage } = setup();
+		const reason = 'Knowledge is off: this agent is over its 1.5 GB storage limit.';
+		knowledgeStorageUsage.getOverLimitMessage.mockResolvedValue(reason);
+
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+
+		expect(knowledgeStorageUsage.getOverLimitMessage).toHaveBeenCalledWith('agent-1', {});
+		expect(preparation?.skippedFeatures).toContainEqual({ feature: 'knowledge', reason });
+	});
+
+	it('does not list knowledge as skipped while the agent is within its storage limit', async () => {
+		const { service } = setup();
+
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+
+		expect(preparation?.skippedFeatures.map(({ feature }) => feature)).not.toContain('knowledge');
+	});
+
+	it('does not read the storage of the agent while the knowledge module is off', async () => {
+		const { service, knowledgeStorageUsage, knowledgeAvailability } = setup();
+		knowledgeAvailability.isModuleActive.mockReturnValue(false);
+
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+
+		expect(knowledgeStorageUsage.getOverLimitMessage).not.toHaveBeenCalled();
+		expect(preparation?.skippedFeatures.map(({ feature }) => feature)).not.toContain('knowledge');
 	});
 
 	it.each(['missing', 'configless'])('reports an unavailable draft: %s', async (failure) => {
@@ -405,6 +442,41 @@ describe('AgentEvaluationService', () => {
 		expect(result.preparation.skippedFeatures.map(({ feature }) => feature)).toContain(
 			'subAgent child-1: memory',
 		);
+	});
+
+	it('shares one eval wakeup timer store across turns and binds it to the pinned clock', async () => {
+		const { service, reconstruction } = setup();
+		const result = await service.prepare(user, 'proj-1', 'agent-1');
+		if (!result.preparation) throw new Error('Expected evaluation preparation');
+		reconstruction.reconstructFromAgentEntity.mockResolvedValue({
+			agent: mock(),
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+		});
+
+		const pinnedClock = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
+		const driftedMemoryClock = () => new Date('2027-09-13T09:00:25+02:00');
+		await result.preparation.buildRuntime({ pinnedClock, memoryClock: driftedMemoryClock });
+		await result.preparation.buildRuntime({ pinnedClock, memoryClock: driftedMemoryClock });
+
+		const firstWakeup = reconstruction.reconstructFromAgentEntity.mock.calls[0][5]?.wakeupTimers;
+		const secondWakeup = reconstruction.reconstructFromAgentEntity.mock.calls[1][5]?.wakeupTimers;
+		expect(firstWakeup?.now?.()).toEqual(new Date('2027-09-13T09:00:00+02:00'));
+
+		const scheduled = await firstWakeup!.service.scheduleWakeup({
+			threadId: 'eval-thread-1',
+			agentId: 'agent-1',
+			projectId: 'proj-1',
+			resourceId: 'eval-user-1',
+			principalHash: null,
+			executionId: null,
+			wakeAt: new Date('2027-09-13T09:00:30+02:00'),
+			reason: 'Follow up in 30 seconds',
+			mode: 'same_session',
+		});
+
+		const listed = await secondWakeup!.service.listPendingForThread('eval-thread-1');
+		expect(listed).toEqual([scheduled]);
 	});
 
 	it.each(['queue', 'disabled', 'denied'])(

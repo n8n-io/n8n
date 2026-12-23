@@ -1,10 +1,10 @@
 import type { CallToolResult, InputRequiredResult } from '@modelcontextprotocol/server';
 import type { WorkflowPublishBlockedReason } from '@n8n/api-types';
-import type { AuthenticatedRequest, UserKind } from '@n8n/db';
+import type { AuthenticatedRequest } from '@n8n/db';
 import type { INode } from 'n8n-workflow';
 import type z from 'zod';
 
-import type { Mcpauth_type, McpCallerAuth } from '@n8n/backend-services/auth';
+import type { McpCallerAuth } from '@n8n/backend-services/auth';
 
 import type { SUPPORTED_PRODUCTION_MCP_TRIGGERS } from './mcp.constants';
 import type { WorkflowDetailsOutputSchema } from './tools/get-workflow-details.tool';
@@ -163,6 +163,8 @@ export type McpClientInfo = {
  */
 export type McpAuthenticatedRequest = AuthenticatedRequest & {
 	mcpCaller?: McpCallerAuth;
+	/** Only set after admission by the local OAuth server. Not a telemetry property. */
+	mcpTokenId?: string;
 	/** `undefined` = not scope-bearing (API key) → full tool access. */
 	mcpScopes?: string[];
 };
@@ -181,24 +183,6 @@ export type McpAuthContext = {
 	 */
 	grantedScopes: string[] | undefined;
 	caller?: McpCallerAuth;
-};
-
-// Telemetry payloads
-export type UserConnectedToMCPEventPayload = {
-	user_id?: string;
-	/** Whether the caller is a person or a service account. Absent when no user is known. */
-	user_kind?: UserKind;
-	client_name?: string;
-	client_version?: string;
-	/** Protocol revision the client declared in its `_meta` envelope (2026-07-28+). */
-	protocol_version?: string;
-	auth_type?: Mcpauth_type;
-	mcp_connection_status: 'success' | 'error';
-	/** Status the server answered a failed handshake with; unset on success. */
-	http_status?: number;
-	'$feature/140_mcp_empty_preferences_note'?: string;
-	'$feature/166_minified_mcp_server_instructions'?: string;
-	error?: string;
 };
 
 export type ExecuteWorkflowsInputMeta = {

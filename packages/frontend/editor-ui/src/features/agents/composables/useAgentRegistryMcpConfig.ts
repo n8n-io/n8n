@@ -71,7 +71,7 @@ function toMcpServerTool(tool: {
 	};
 }
 
-function applyDiscoveredConnection(
+export function applyDiscoveredConnection(
 	server: AgentRegistryMcpDraft,
 	connection: Extract<McpRegistryDiscoveryResponse, { status: 'connected' }>['connection'],
 ): AgentJsonMcpServerConfig {
@@ -132,6 +132,8 @@ export function useAgentRegistryMcpConfig(
 	const draftServer = ref<AgentRegistryMcpDraft | null>(null);
 	const persistedServer = ref<AgentRegistryMcpDraft | null>(null);
 	const discovery = ref<McpRegistryDiscoveryResponse | { status: 'connecting' } | null>(null);
+	/** Why the form has no server to show: the catalog has no such server, or its request failed. */
+	const loadFailure = ref<'unavailable' | 'request-failed' | null>(null);
 	const { invalidate, next } = useLatestFetch();
 	const title = computed(() => draftServer.value?.name ?? data.value?.mcpServer.name ?? '');
 	const normalizedTitle = computed(() => title.value.trim());
@@ -180,6 +182,7 @@ export function useAgentRegistryMcpConfig(
 				server.isOfficial || server.websiteUrl
 					? { name: server.title, url: server.websiteUrl }
 					: undefined,
+			provider: server.provider,
 			version: server.version,
 		};
 	});
@@ -212,14 +215,29 @@ export function useAgentRegistryMcpConfig(
 		const isCurrent = next();
 		draftServer.value = { ...modalData.mcpServer };
 		persistedServer.value = modalData.isNew ? null : { ...modalData.mcpServer };
+		catalogServer.value = null;
+		loadFailure.value = null;
 		discovery.value = { status: 'connecting' };
-		const [catalog] = await Promise.all([fetchCatalog(), preloadCredentials()]);
+		const loaded = await Promise.all([fetchCatalog(), preloadCredentials()]).catch(() => null);
 		if (!isCurrent()) return;
+		if (!loaded) {
+			loadFailure.value = 'request-failed';
+			return;
+		}
+		const [catalog] = loaded;
 		catalogServer.value =
 			catalog.find(
 				(server) => server.nodeTypeName === modalData.mcpServer.metadata?.nodeTypeName,
 			) ?? null;
+		if (!catalogServer.value) {
+			loadFailure.value = 'unavailable';
+			return;
+		}
 		await discover();
+	}
+
+	async function reload() {
+		if (data.value) await initialize(data.value);
 	}
 
 	watch(
@@ -233,6 +251,7 @@ export function useAgentRegistryMcpConfig(
 			catalogServer.value = null;
 			draftServer.value = null;
 			persistedServer.value = null;
+			loadFailure.value = null;
 			discovery.value = null;
 		},
 		{ immediate: true },
@@ -319,6 +338,8 @@ export function useAgentRegistryMcpConfig(
 		credentialAdapter,
 		discover,
 		item,
+		loadFailure,
+		reload,
 		save,
 		selectCredential,
 		title,

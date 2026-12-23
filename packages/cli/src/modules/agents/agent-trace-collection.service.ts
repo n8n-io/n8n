@@ -70,10 +70,6 @@ export class AgentTraceCollectionService {
 			input.enabled,
 		);
 		if (!updated) throw new NotFoundError(`Agent "${input.agentId}" not found`);
-		// The runtime attaches `send_feedback` only while collection is on. Loaded lazily:
-		// the runtime depends on this service to decide that.
-		const { AgentRuntimeCacheService } = await import('./agent-runtime-cache.service.js');
-		Container.get(AgentRuntimeCacheService).clearRuntimes(input.agentId);
 	}
 
 	/** Best effort: a failed export is logged and never reaches the run. */

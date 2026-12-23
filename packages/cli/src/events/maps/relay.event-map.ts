@@ -1957,9 +1957,6 @@ export type RelayEventMap = ModuleEventMap & {
 		  }
 		| {
 				settingName:
-					| 'promotions_who_can_promote'
-					| 'promotions_who_can_approve'
-					| 'promotions_who_can_apply'
 					| 'promotions_reviews_enabled'
 					| 'promotions_require_approval'
 					| 'promotions_project_environments';
@@ -2003,11 +2000,13 @@ export type RelayEventMap = ModuleEventMap & {
 		user: UserLike;
 		projectId: string;
 		requiredByProject: boolean;
+		requiredByInstance: boolean;
 	};
 
 	'project-workflow-review-required-by-instance-updated': {
 		user: UserLike;
 		projectId: string;
+		requiredByProject: boolean;
 		requiredByInstance: boolean;
 	};
 

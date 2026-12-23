@@ -113,7 +113,7 @@ function setup({ dependsOnConnections = true }: { dependsOnConnections?: boolean
 	const threadRepository = mock<AgentExecutionThreadRepository>();
 	threadRepository.findTestChatState.mockImplementation(async (id) => {
 		const thread = threads.get(id);
-		return thread ? { testChat: thread.testChat, simulator: null } : undefined;
+		return thread ? { testChat: thread.testChat, simulator: null, hadWorld: false } : undefined;
 	});
 	threadRepository.markTestChat.mockImplementation(async (id, simulator) => {
 		const thread = threads.get(id);
@@ -246,7 +246,6 @@ describe('SimulationSessionService connection binding', () => {
 				'world-3',
 			]);
 			expect(new Set([first, second, third]).size).toBe(3);
-			expect(new Set([first, second, third].map((s) => s?.runtimeCacheKey)).size).toBe(3);
 		});
 
 		it.each([
@@ -262,6 +261,32 @@ describe('SimulationSessionService connection binding', () => {
 			await turn();
 
 			expect(opened).toHaveLength(2);
+		});
+
+		it('should open a new world with the server when its transport changes from SSE to streamable HTTP', async () => {
+			const { turn, opened, draft } = setup();
+			const toolNames = (index: number) => opened[index].agent.tools.map((tool) => tool.toolName);
+			draft.current = draftWith([{ ...serverA, transport: 'sse' }]);
+
+			const first = await turn();
+			draft.current = draftWith([{ ...serverA, transport: 'streamableHttp' }]);
+			const second = await turn();
+
+			// n8n blocks an SSE server, so the first world opens without it.
+			expect(toolNames(0)).not.toContain('tracker');
+			expect(opened).toHaveLength(2);
+			expect(second).not.toBe(first);
+			expect(toolNames(1)).toContain('tracker');
+		});
+
+		it('should reuse the world when a server without a transport gets the default one', async () => {
+			const { turn, opened, draft } = setup();
+
+			await turn();
+			draft.current = draftWith([{ ...serverA, transport: 'streamableHttp' }]);
+			await turn();
+
+			expect(opened).toHaveLength(1);
 		});
 
 		it('should open a new world when a server is added or removed', async () => {

@@ -1324,31 +1324,9 @@
 		"packages/cli/src/executions/execution-data/db-store.ts": [
 			{
 				"rule": "typeorm-persistence-boundary",
-				"line": 1,
-				"message": "packages/cli imports the TypeORM re-export `In` from @n8n/db.",
-				"hash": "c19615f89980"
-			},
-			{
-				"rule": "typeorm-persistence-boundary",
 				"line": 2,
 				"message": "packages/cli imports the TypeORM re-export `EntityManager` from @n8n/db.",
 				"hash": "47398e9fd892"
-			}
-		],
-		"packages/cli/src/instance-settings-loader/loaders/log-streaming.instance-settings-loader.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 3,
-				"message": "packages/cli imports the TypeORM re-export `EntityManager` from @n8n/db.",
-				"hash": "b6baaab2dc92"
-			}
-		],
-		"packages/cli/src/modules/agents/agent-publish.service.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 15,
-				"message": "Business logic imports TypeORM directly.",
-				"hash": "9857b27c5bb1"
 			}
 		],
 		"packages/cli/src/modules/agents/agent-task.service.ts": [
@@ -1365,14 +1343,6 @@
 				"line": 18,
 				"message": "packages/cli imports the TypeORM re-export `In` from @n8n/db.",
 				"hash": "e893390cf6b7"
-			}
-		],
-		"packages/cli/src/modules/agents/instance-ai-builder-delegate.adapter.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 13,
-				"message": "Business logic imports TypeORM directly.",
-				"hash": "a2f27310e801"
 			}
 		],
 		"packages/cli/src/modules/breaking-changes/breaking-changes.service.ts": [
@@ -1479,22 +1449,6 @@
 				"hash": "afbc7f6b5ec7"
 			}
 		],
-		"packages/cli/src/modules/instance-ai/suspended-thread-persistence.service.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 3,
-				"message": "Business logic imports TypeORM directly.",
-				"hash": "5f8f9db2966f"
-			}
-		],
-		"packages/cli/src/modules/log-streaming.ee/log-streaming-destination.service.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 5,
-				"message": "Business logic imports TypeORM directly.",
-				"hash": "f31366dabfeb"
-			}
-		],
 		"packages/cli/src/modules/mcp/mcp-api-key.service.ts": [
 			{
 				"rule": "typeorm-persistence-boundary",
@@ -1531,14 +1485,6 @@
 				"line": 16,
 				"message": "Business logic imports TypeORM directly.",
 				"hash": "d060301c09ad"
-			}
-		],
-		"packages/cli/src/modules/provisioning.ee/role-resolver.service.ee.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 4,
-				"message": "Business logic imports TypeORM directly.",
-				"hash": "15464f0f7a2a"
 			}
 		],
 		"packages/cli/src/modules/source-control.ee/source-control-context.factory.ts": [
@@ -1593,22 +1539,6 @@
 				"line": 17,
 				"message": "Business logic imports TypeORM directly.",
 				"hash": "27681e00a358"
-			}
-		],
-		"packages/cli/src/scheduling/poll-trigger-node/poll-trigger-job-registrar.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 4,
-				"message": "packages/cli imports the TypeORM re-export `EntityManager` from @n8n/db.",
-				"hash": "faaf4ec6e197"
-			}
-		],
-		"packages/cli/src/scheduling/schedule-trigger-node/schedule-trigger-job-registrar.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 4,
-				"message": "packages/cli imports the TypeORM re-export `EntityManager` from @n8n/db.",
-				"hash": "795cfafd58f5"
 			}
 		],
 		"packages/cli/src/workflows/workflow-history/workflow-history.service.ts": [

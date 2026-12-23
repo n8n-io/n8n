@@ -18,7 +18,7 @@ import { redactText } from '@n8n/utils/redaction/redact-text';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { isPolicyRefusal } from '@/policy/policy-violation.error';
 
-import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
+import { AgentRuntimeLoaderService } from '../agent-runtime-loader.service';
 import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
 import { withToolGuardrails } from '../tool-guardrails';
 import { draftChatMemoryResourceId } from '../utils/agent-memory-scope';
@@ -62,7 +62,7 @@ export class HeldActionCommitService {
 	constructor(
 		private readonly logger: Logger,
 		private readonly simulationSessions: SimulationSessionService,
-		private readonly runtimeCache: AgentRuntimeCacheService,
+		private readonly runtimeLoader: AgentRuntimeLoaderService,
 		private readonly telemetry: TelemetryProxy,
 	) {}
 
@@ -180,8 +180,8 @@ export class HeldActionCommitService {
 		if (pending.length > 0) {
 			let runtime;
 			try {
-				// Build or lease the live draft runtime without simulation hooks.
-				runtime = await this.runtimeCache.getRuntime({
+				// Build the live draft runtime without simulation hooks.
+				runtime = await this.runtimeLoader.loadRuntime({
 					agentId: input.agentId,
 					projectId: input.projectId,
 					user: input.user,
@@ -313,7 +313,7 @@ export class HeldActionCommitService {
 					}
 				}
 			} finally {
-				this.runtimeCache.releaseRuntimeLease(runtime.agent);
+				await this.runtimeLoader.closeRuntime(runtime.agent, input.agentId);
 				// Another main can run the next commit, so it must see which actions ran.
 				await session.saveWorld();
 			}

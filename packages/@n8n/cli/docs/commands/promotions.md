@@ -24,27 +24,27 @@ Requires the Promotions feature to be licensed. The API key scopes are:
 - `promotions:readProviders`: list and get providers
 - `promotions:manageEnvironments`: create, update and delete environments,
   connect and disconnect them, link projects, and get and update the
-  promotion settings
+  promotion settings. Deleting the last environment of a provider also deletes
+  the provider
 - `promotions:readEnvironments`: list and get environments, their projects and
   their missing projects
 - `promotions:promote`: preview and promote. Every member can add it to a key.
   The key promotes only the projects where the role of its owner can promote:
-  instance owners and admins in every project, project admins and editors as
-  the `promotion-settings` option `--who-can-promote` allows, and custom
-  project roles with this scope. Only instance owners and admins can promote
-  all team projects
+  instance owners and admins in every project, project admins and editors in
+  their projects, and custom project roles with this scope. Only instance
+  owners and admins can promote all team projects
 - `promotions:apply`: preview, apply and continue. Every member can add it to a
   key. The key applies only into the projects where the role of its owner can
   apply: instance owners and admins in every project, project admins and
-  editors as the `promotion-settings` option `--who-can-apply` allows, and
-  custom project roles with this scope. Apply also needs the folder and
-  workflow scopes in the project for each folder and workflow that it creates
-  or changes. Only instance owners and admins can apply the whole instance or
-  create missing projects
+  editors in their projects, and custom project roles with this scope. Apply
+  also needs the folder and workflow scopes in the project for each folder and
+  workflow that it creates or changes. Only instance owners and admins can
+  apply the whole instance or create missing projects
 - `promotions:readReviews`: list and get promotion reviews. Every member can
   add it to a key. The key reads the reviews that the Inbox of its owner shows:
   instance owners and admins see every review, other users see the reviews of
-  the projects where their project role can read reviews. Only instance owners
+  the projects where their project role can read reviews: project admins and
+  editors, and custom project roles with this scope. Only instance owners
   and admins see a review of a whole-instance promotion. Reviews without a
   recorded project, including legacy reviews and reviews of deleted projects,
   are visible only to instance owners and admins
@@ -257,7 +257,7 @@ n8n-cli promotion-environment create --file=promote.json
 |-------|-------------|
 | `name` | Display name. |
 | `scope` | `instance` covers the whole instance. `projects` covers the linked projects. The instance can have one environment for each direction. |
-| `providerId` | The provider to use. |
+| `providerId` | The provider to use. The two `instance` environments can share a provider. A `projects` environment needs its own provider, which no other environment can use. |
 | `remote.remoteUrl` | The SSH or HTTP(S) remote URL. Do not put credentials in the URL. For `gitlab`, use a `remoteUrl` from `promotion-provider list-repositories`. |
 | `direction` | `promote` or `apply`. |
 | `settings.branchName` | For `apply`: the branch to import from. |
@@ -285,6 +285,9 @@ n8n-cli promotion-environment delete env-1
 `update` takes `name`, `providerId`, `remote`, `settings`, or a combination. The
 direction and the scope cannot change. `settings` replaces the whole saved
 settings and must match the direction, so send every setting you want to keep.
+No environment can change to the provider of a `projects` environment, and a
+`projects` environment cannot change to a provider that another environment
+uses.
 A new provider type or repository closes the open promotion reviews of the
 environment in n8n. Their merge requests stay open on the Git host.
 
@@ -293,8 +296,9 @@ echo '{"settings":{"schemaVersion":1,"baseBranchName":"main","createBranchOnProm
   | n8n-cli promotion-environment update env-1 --stdin
 ```
 
-`delete` also removes the project links and the local checkout. The provider
-stays. Nothing in the Git repository changes. The open promotion reviews of the
+`delete` also removes the project links and the local checkout. It deletes the
+provider and its credentials too, unless another environment uses the provider.
+Nothing in the Git repository changes. The open promotion reviews of the
 environment close in n8n. Their merge requests stay open on the Git host.
 Open promotion reviews that hold a linked project stop the delete of a Promote
 environment.
@@ -1277,24 +1281,15 @@ returns "not found".
 
 ## `promotion-settings get` / `update`
 
-Decide who can promote, approve, and apply in their own projects, and whether
-every promote needs a review. Instance owners and admins can always promote,
-approve, and apply.
+Decide whether every promote needs a review. Instance owners and admins can
+always approve. Project admins and editors can promote and apply in their
+projects, read the reviews of their projects, and approve the reviews of their
+projects in which they made no promotion run.
 
 ```bash
 n8n-cli promotion-settings get
-n8n-cli promotion-settings update --who-can-promote=projectAdmins
-n8n-cli promotion-settings update --who-can-approve=projectAdminsAndEditors --who-can-apply=instanceAdmins
 n8n-cli promotion-settings update --require-approval=alwaysRequired
 ```
-
-Each who-can setting takes one of these values:
-
-| Value | Who can do it in their projects |
-|-------|---------------------------------|
-| `instanceAdmins` | Nobody below instance admin (default) |
-| `projectAdmins` | Project admins |
-| `projectAdminsAndEditors` | Project admins and editors |
 
 `--require-approval` takes one of these values:
 
@@ -1303,6 +1298,4 @@ Each who-can setting takes one of these values:
 | `whenConfigured` | Each Promote environment uses its own `createBranchOnPromotion` setting (default) |
 | `alwaysRequired` | Every promote pushes a new branch. With a `gitlab` provider, it also opens a merge request. With a `git` provider, n8n cannot see the review and cannot stop direct pushes |
 
-A setting that you leave out keeps its value. The who-can settings change the
-project admin and project editor roles. Custom project roles keep their own
-scopes.
+A setting that you leave out keeps its value.

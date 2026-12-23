@@ -2,6 +2,9 @@ import { CredentialsFinderService } from '@n8n/backend-services';
 import { SharedCredentialsRepository, type CredentialsEntity, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError } from '@n8n/errors';
+import { hasGlobalScope } from '@n8n/permissions';
+
+import type { SideIndex } from './promotion-preview';
 
 /**
  * Decides which credentials of a project a user can promote on their own. A project owns a
@@ -59,6 +62,27 @@ export class PromotionCredentialSelectionService {
 		if (credentialIds.some((id) => !readable.has(id))) {
 			throw new ForbiddenError('You cannot read one of the selected credentials');
 		}
+	}
+
+	/** Only users who can update a credential can see its values in a preview or review. */
+	async findUpdatableIds(
+		user: User,
+		keys: readonly string[],
+		primary: SideIndex,
+		fallback: SideIndex,
+	): Promise<Set<string>> {
+		const ids = keys.flatMap((key) => {
+			const resource = primary.get(key) ?? fallback.get(key);
+			return resource?.type === 'credential' ? [resource.id] : [];
+		});
+		// Global access also covers credentials that exist only on the branch.
+		if (hasGlobalScope(user, ['credential:read', 'credential:update'], { mode: 'allOf' })) {
+			return new Set(ids);
+		}
+		return await this.credentialsFinder.findCredentialIdsWithScopeForUser(ids, user, [
+			'credential:read',
+			'credential:update',
+		]);
 	}
 
 	/**

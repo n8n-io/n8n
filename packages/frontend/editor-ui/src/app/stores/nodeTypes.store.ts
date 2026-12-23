@@ -17,12 +17,15 @@ import { omit } from '@/app/utils/typesUtils';
 import type {
 	INode,
 	INodeInputConfiguration,
+	INodeListSearchResult,
 	INodeOutputConfiguration,
+	INodePropertyOptions,
 	INodeType,
 	INodeTypeDescription,
 	INodeTypeNameVersion,
 	INodeTypes,
 	NodeConnectionType,
+	ResourceMapperFields,
 } from 'n8n-workflow';
 import { ERROR_TRIGGER_NODE_TYPE, NodeConnectionTypes, NodeHelpers } from 'n8n-workflow';
 import { defineStore } from 'pinia';
@@ -40,6 +43,17 @@ import { UnexpectedError } from '@n8n/errors';
 import type { WorkflowObjectAccessors } from '../types';
 
 export type NodeTypesStore = ReturnType<typeof useNodeTypesStore>;
+
+/** Answers the node setting lists (dropdowns, resource locators, resource mappers). */
+export interface NodeParameterListSource {
+	getOptions: (sendData: OptionsRequestDto) => Promise<INodePropertyOptions[]>;
+	getResourceLocatorResults: (
+		sendData: ResourceLocatorRequestDto,
+	) => Promise<INodeListSearchResult>;
+	getResourceMapperFields: (
+		sendData: ResourceMapperFieldsRequestDto,
+	) => Promise<ResourceMapperFields>;
+}
 
 export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 	// The catalog is immutable and only ever wholesale-replaced, so skip deep
@@ -471,16 +485,41 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		}
 	};
 
+	const parameterListSource = shallowRef<NodeParameterListSource | null>(null);
+
+	/**
+	 * True while a source answers the node setting lists. These lists do not come from the real
+	 * service, so the editor must not reset saved values or the saved schema against them.
+	 */
+	const isParameterListSourceActive = computed(() => parameterListSource.value !== null);
+
+	/**
+	 * Lets the source answer the node setting lists until the returned function runs. An agent
+	 * test chat uses it, so its lists come from the test world.
+	 */
+	const setParameterListSource = (source: NodeParameterListSource) => {
+		parameterListSource.value = source;
+		return () => {
+			if (parameterListSource.value === source) parameterListSource.value = null;
+		};
+	};
+
 	const getNodeParameterOptions = async (sendData: OptionsRequestDto) => {
+		const source = parameterListSource.value;
+		if (source) return await source.getOptions(sendData);
 		return await nodeTypesApi.getNodeParameterOptions(rootStore.restApiContext, sendData);
 	};
 
 	const getResourceLocatorResults = async (sendData: ResourceLocatorRequestDto) => {
+		const source = parameterListSource.value;
+		if (source) return await source.getResourceLocatorResults(sendData);
 		return await nodeTypesApi.getResourceLocatorResults(rootStore.restApiContext, sendData);
 	};
 
 	const getResourceMapperFields = async (sendData: ResourceMapperFieldsRequestDto) => {
 		try {
+			const source = parameterListSource.value;
+			if (source) return await source.getResourceMapperFields(sendData);
 			return await nodeTypesApi.getResourceMapperFields(rootStore.restApiContext, sendData);
 		} catch (error) {
 			return null;
@@ -613,6 +652,8 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		getNodeParameterActionResult,
 		getResourceLocatorResults,
 		getNodeParameterOptions,
+		setParameterListSource,
+		isParameterListSourceActive,
 		getNodesInformation,
 		getFullNodesProperties,
 		getNodeTypes,
