@@ -1,3 +1,4 @@
+import type { CodeAnalysis } from '@n8n/code-analyzer-js';
 import { UserError } from '@n8n/errors';
 import type { CodeTaskErrorEvent } from '@n8n/sandbox-client';
 
@@ -15,8 +16,15 @@ type Outcome =
 	| { outcome: 'success' | 'cancelled' }
 	| { outcome: 'user_error' | 'system_error'; errorCode: ErrorCode };
 
+interface TaskInputMetrics {
+	selection: NonNullable<CodeAnalysis['fallbackReason']> | 'missing_source' | 'selected';
+	bytes?: number;
+	rejected: boolean;
+}
+
 export interface CodeSandboxMetricsEventMap {
 	'code-sandbox-task-finished': Outcome & {
+		input?: TaskInputMetrics;
 		durationMs: number;
 		phasesMs: Partial<Record<Phase, number>>;
 		retries: number;
@@ -60,8 +68,13 @@ export class TaskMetrics {
 		started: this.started,
 	};
 	private readonly phasesMs: Partial<Record<Phase, number>> = {};
+	private input?: TaskInputMetrics;
 	private retries = 0;
 	private retryAfter429Pending = false;
+
+	recordInput(input: TaskInputMetrics) {
+		this.input = input;
+	}
 
 	stop(now = performance.now()) {
 		if (!this.activePhase) return;
@@ -106,6 +119,7 @@ export class TaskMetrics {
 		this.stop(now);
 		return {
 			...outcome,
+			input: this.input,
 			durationMs: now - this.started,
 			phasesMs: this.phasesMs,
 			retries: this.retries,
