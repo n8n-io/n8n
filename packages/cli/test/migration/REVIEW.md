@@ -1,7 +1,8 @@
 # Migration integration tests
 
 Applies to: migration tests in this directory. Check the data and schema on
-both Postgres and SQLite. Do not apply the unit test ban on real databases.
+each engine that runs the migration. For common migrations, check both
+Postgres and SQLite. Do not apply the unit test ban on real databases.
 
 - Flag a test that depends on state from another test. Each case must work
   on its own.

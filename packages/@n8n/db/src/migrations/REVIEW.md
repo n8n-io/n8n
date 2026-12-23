@@ -41,8 +41,9 @@ or ask for generated migration indexes.
   for documented loss of new fields or values outside the old type's range
   during rollback.
 - Flag a data migration without an integration test in
-  `packages/cli/test/migration/` that covers both engines and, if reversible,
-  rollback. A missing test for a schema-only change is not a blocker.
+  `packages/cli/test/migration/` for each engine that runs the migration.
+  Require rollback coverage for reversible data migrations. A missing test
+  for a schema-only change is not a blocker.
 
 ## Database compatibility
 
