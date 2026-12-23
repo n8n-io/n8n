@@ -30,7 +30,6 @@ import type { PrometheusSchedulerMetricsService } from '../prometheus/scheduler-
 import type { PrometheusSsrfMetricsService } from '../prometheus/ssrf-metrics.service';
 import type { PrometheusExecutionLedgerMetricsService } from '../prometheus/execution-ledger-metrics.service';
 import type { PrometheusExecutionLimitsMetricsService } from '../prometheus/execution-limits-metrics.service';
-import type { PrometheusLeaseMetricsService } from '../prometheus/lease-metrics.service';
 import type { PrometheusLicenseMetricsService } from '../prometheus/license-metrics.service';
 import type { PrometheusSsoLoginMetricsService } from '../prometheus/sso-login-metrics.service';
 import type { PrometheusModelUsageMetricsService } from '../prometheus/model-usage-metrics.service';
@@ -89,7 +88,6 @@ describe('PrometheusMetricsService', () => {
 	let memoryGuard: Mocked<PrometheusMemoryGuardMetricsService>;
 	let executionLedger: Mocked<PrometheusExecutionLedgerMetricsService>;
 	let executionLimits: Mocked<PrometheusExecutionLimitsMetricsService>;
-	let lease: Mocked<PrometheusLeaseMetricsService>;
 	let license: Mocked<PrometheusLicenseMetricsService>;
 	let ssoLogin: Mocked<PrometheusSsoLoginMetricsService>;
 	let modelUsage: Mocked<PrometheusModelUsageMetricsService>;
@@ -133,7 +131,6 @@ describe('PrometheusMetricsService', () => {
 			memoryGuard,
 			executionLedger,
 			executionLimits,
-			lease,
 			license,
 			ssoLogin,
 			modelUsage,
@@ -183,7 +180,6 @@ describe('PrometheusMetricsService', () => {
 		memoryGuard = mock<PrometheusMemoryGuardMetricsService>({ enabled: true });
 		executionLedger = mock<PrometheusExecutionLedgerMetricsService>({ enabled: true });
 		executionLimits = mock<PrometheusExecutionLimitsMetricsService>({ enabled: true });
-		lease = mock<PrometheusLeaseMetricsService>({ enabled: true });
 		license = mock<PrometheusLicenseMetricsService>({ enabled: true });
 		ssoLogin = mock<PrometheusSsoLoginMetricsService>({ enabled: true });
 		modelUsage = mock<PrometheusModelUsageMetricsService>({ enabled: true });
@@ -234,7 +230,6 @@ describe('PrometheusMetricsService', () => {
 			expect(memoryGuard.init).toHaveBeenCalledWith(options);
 			expect(executionLedger.init).toHaveBeenCalledWith(options);
 			expect(executionLimits.init).toHaveBeenCalledWith(options);
-			expect(lease.init).toHaveBeenCalledWith(options);
 			expect(license.init).toHaveBeenCalledWith(options);
 			expect(ssoLogin.init).toHaveBeenCalledWith(options);
 			expect(modelUsage.init).toHaveBeenCalledWith(options);
@@ -245,14 +240,12 @@ describe('PrometheusMetricsService', () => {
 			vi.spyOn(cache, 'enabled', 'get').mockReturnValue(false);
 			vi.spyOn(queue, 'enabled', 'get').mockReturnValue(false);
 			vi.spyOn(pss, 'enabled', 'get').mockReturnValue(false);
-			vi.spyOn(lease, 'enabled', 'get').mockReturnValue(false);
 
 			await service.init(app);
 
 			expect(cache.init).not.toHaveBeenCalled();
 			expect(queue.init).not.toHaveBeenCalled();
 			expect(pss.init).not.toHaveBeenCalled();
-			expect(lease.init).not.toHaveBeenCalled();
 
 			// Still call enabled ones
 			expect(version.init).toHaveBeenCalledWith({ app, promClient });

@@ -8452,6 +8452,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      prom-client:
+        specifier: 'catalog:'
+        version: 15.1.3
       typescript:
         specifier: catalog:typescript
         version: 7.1.2
