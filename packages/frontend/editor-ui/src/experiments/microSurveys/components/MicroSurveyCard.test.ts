@@ -17,7 +17,7 @@ const store = vi.hoisted(() => ({
 		respondChoice: ReturnType<typeof vi.fn>;
 		submitText: ReturnType<typeof vi.fn>;
 		skipStep: ReturnType<typeof vi.fn>;
-		openBooking: ReturnType<typeof vi.fn>;
+		linkOpened: ReturnType<typeof vi.fn>;
 		optOut: ReturnType<typeof vi.fn>;
 		dismiss: ReturnType<typeof vi.fn>;
 	},
@@ -72,7 +72,7 @@ describe('MicroSurveyCard', () => {
 			respondChoice: vi.fn(),
 			submitText: vi.fn(),
 			skipStep: vi.fn(),
-			openBooking: vi.fn(),
+			linkOpened: vi.fn(),
 			optOut: vi.fn(),
 			dismiss: vi.fn(),
 		});
@@ -135,7 +135,6 @@ describe('MicroSurveyCard', () => {
 		const { getByTestId, getByPlaceholderText } = renderComponent();
 
 		expect(getByTestId('micro-survey-send')).toHaveTextContent('Next');
-		expect(getByTestId('micro-survey-send')).toBeDisabled();
 
 		await userEvent.click(getByTestId('micro-survey-skip'));
 		expect(store.state!.skipStep).toHaveBeenCalled();
@@ -153,6 +152,52 @@ describe('MicroSurveyCard', () => {
 		expect(getByTestId('micro-survey-send')).toHaveTextContent('Send');
 	});
 
+	it('says what is missing when the user sends an empty answer, and moves focus to the answer box', async () => {
+		showStep(textStep);
+		const { getByTestId, queryByTestId, getByPlaceholderText } = renderComponent();
+		const answerBox = getByPlaceholderText('Tell us what happened');
+
+		await userEvent.type(answerBox, '   ');
+		await userEvent.click(getByTestId('micro-survey-send'));
+
+		const missing = getByTestId('micro-survey-missing-answer');
+		expect(missing).toHaveTextContent('Write an answer first.');
+		expect(store.state!.submitText).not.toHaveBeenCalled();
+		expect(document.activeElement).toBe(answerBox);
+		expect(getByTestId('micro-survey-feedback')).toHaveAttribute('aria-invalid', 'true');
+		expect(getByTestId('micro-survey-feedback')).toHaveAttribute(
+			'aria-describedby',
+			`${missing.id} ${getByTestId('micro-survey-feedback-hint').id}`,
+		);
+
+		await userEvent.type(answerBox, 'Credentials');
+		expect(queryByTestId('micro-survey-missing-answer')).not.toBeInTheDocument();
+		expect(getByTestId('micro-survey-feedback')).not.toHaveAttribute('aria-invalid');
+	});
+
+	it('clears the missing answer message on the next step', async () => {
+		showStep(textStep);
+		const { getByTestId, queryByTestId } = renderComponent();
+
+		await userEvent.click(getByTestId('micro-survey-send'));
+		expect(getByTestId('micro-survey-missing-answer')).toBeInTheDocument();
+
+		store.state!.stepIndex = 2;
+		showStep({ ...textStep, question: 'Anything else?' });
+		await vi.waitFor(() =>
+			expect(queryByTestId('micro-survey-missing-answer')).not.toBeInTheDocument(),
+		);
+	});
+
+	it('puts Skip before Send, so the main button is last in the row', () => {
+		showStep(textStep);
+		const { getByTestId } = renderComponent();
+
+		expect(
+			getByTestId('micro-survey-skip').compareDocumentPosition(getByTestId('micro-survey-send')),
+		).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+	});
+
 	it('offers a call with only a heading and a button when the survey sets no text', async () => {
 		showStep(callStep, true);
 		const { getByTestId, getByText, queryByTestId } = renderComponent();
@@ -160,9 +205,56 @@ describe('MicroSurveyCard', () => {
 		expect(getByText('Want to talk it through with us?')).toBeInTheDocument();
 		expect(queryByTestId('micro-survey-call-body')).not.toBeInTheDocument();
 		expect(getByTestId('micro-survey-link')).toHaveTextContent('Pick a time');
+	});
 
-		await userEvent.click(getByTestId('micro-survey-link'));
-		expect(store.state!.openBooking).toHaveBeenCalled();
+	describe('link of a call or link step', () => {
+		// The test page cannot leave, so stop the browser from following the link.
+		function stopNavigation(event: Event) {
+			event.preventDefault();
+		}
+		beforeEach(() => {
+			vi.useFakeTimers({ shouldAdvanceTime: true });
+			document.addEventListener('click', stopNavigation);
+		});
+		afterEach(() => {
+			document.removeEventListener('click', stopNavigation);
+			vi.useRealTimers();
+		});
+
+		it('is a real link that opens in a new tab', () => {
+			showStep(callStep, true);
+			const link = renderComponent().getByTestId('micro-survey-link');
+
+			expect(link.tagName).toBe('A');
+			expect(link).toHaveAttribute('href', 'https://calendly.com/acme/20min');
+			expect(link).toHaveAttribute('target', '_blank');
+			expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+		});
+
+		it('moves on only after the browser follows the link', () => {
+			showStep(callStep, true);
+			const { getByTestId } = renderComponent();
+
+			// A plain click, so no fake time passes during it.
+			getByTestId('micro-survey-link').click();
+			expect(store.state!.linkOpened).not.toHaveBeenCalled();
+			vi.advanceTimersByTime(0);
+			expect(store.state!.linkOpened).toHaveBeenCalledTimes(1);
+		});
+
+		it('counts a middle-click, but not a right-click', async () => {
+			showStep(callStep, true);
+			const { getByTestId } = renderComponent();
+			const link = getByTestId('micro-survey-link');
+
+			link.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 2 }));
+			vi.advanceTimersByTime(0);
+			expect(store.state!.linkOpened).not.toHaveBeenCalled();
+
+			link.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+			vi.advanceTimersByTime(0);
+			expect(store.state!.linkOpened).toHaveBeenCalledTimes(1);
+		});
 	});
 
 	it('shows the call text the survey sets, and nothing more', () => {
@@ -199,9 +291,7 @@ describe('MicroSurveyCard', () => {
 		expect(getByText('Join our webinar')).toBeInTheDocument();
 		expect(getByTestId('micro-survey-call-body')).toHaveTextContent(/^Thursday at 5 pm CET\.$/);
 		expect(getByTestId('micro-survey-link')).toHaveTextContent('Learn more');
-
-		await userEvent.click(getByTestId('micro-survey-link'));
-		expect(store.state!.openBooking).toHaveBeenCalled();
+		expect(getByTestId('micro-survey-link')).toHaveAttribute('href', 'https://example.com/w');
 	});
 
 	it('shows the general opt-out text for a CS message', () => {
@@ -315,10 +405,17 @@ describe('MicroSurveyCard', () => {
 			const { getByTestId, getByText, queryByTestId } = renderComponent();
 
 			expect(getByText('Pick all that apply')).toBeInTheDocument();
-			expect(getByTestId('micro-survey-send')).toBeDisabled();
 			expect(queryByTestId('micro-survey-skip')).not.toBeInTheDocument();
 
+			await userEvent.click(getByTestId('micro-survey-send'));
+			expect(getByTestId('micro-survey-missing-answer')).toHaveTextContent(
+				'Pick at least one option first.',
+			);
+			expect(store.state!.respondChoice).not.toHaveBeenCalled();
+			expect(document.activeElement).toBe(getByTestId('micro-survey-choice-0'));
+
 			await userEvent.click(getByTestId('micro-survey-choice-2'));
+			expect(queryByTestId('micro-survey-missing-answer')).not.toBeInTheDocument();
 			await userEvent.click(getByTestId('micro-survey-choice-0'));
 			await userEvent.click(getByTestId('micro-survey-send'));
 

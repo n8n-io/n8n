@@ -13,29 +13,41 @@ import {
 	useMicroSurveysStore,
 } from '@/experiments/microSurveys/stores/microSurveys.store';
 
-const { posthogState, uiState, track, windowOpen, trackListeners, usersState, updateUserSettings } =
-	vi.hoisted(() => ({
-		posthogState: {
-			variant: true as unknown,
-			payload: undefined as unknown,
-			flags: {} as Record<string, unknown>,
+const {
+	posthogState,
+	uiState,
+	track,
+	trackListeners,
+	usersState,
+	updateUserSettings,
+	loginCurrentUser,
+} = vi.hoisted(() => ({
+	posthogState: {
+		variant: true as unknown,
+		payload: undefined as unknown,
+		flags: {} as Record<string, unknown>,
+	},
+	uiState: { isAnyModalOpen: false, npsOpen: false },
+	track: vi.fn(),
+	trackListeners: [] as Array<(eventName: string, properties: Record<string, unknown>) => void>,
+	usersState: {
+		currentUser: { id: 'user-1', settings: null } as {
+			id: string;
+			createdAt?: string | undefined;
+			role?: string | undefined;
+			settings: Record<string, unknown> | null;
 		},
-		uiState: { isAnyModalOpen: false, npsOpen: false },
-		track: vi.fn(),
-		windowOpen: vi.fn(),
-		trackListeners: [] as Array<(eventName: string, properties: Record<string, unknown>) => void>,
-		usersState: {
-			currentUser: { id: 'user-1', settings: null } as {
-				id: string;
-				createdAt?: string | undefined;
-				role?: string | undefined;
-				settings: Record<string, unknown> | null;
-			},
-		},
-		updateUserSettings: vi.fn(
-			async (_settings: { microSurveys: { shown: Record<string, number> } }) => {},
-		),
-	}));
+	},
+	updateUserSettings: vi.fn(
+		async (_settings: { microSurveys: { shown: Record<string, number> } }) => {},
+	),
+	/** The user as saved on the server: the history that other tabs saved. */
+	loginCurrentUser: vi.fn(
+		async (): Promise<{ id: string; settings: Record<string, unknown> | null } | null> => null,
+	),
+}));
+
+vi.mock('@n8n/rest-api-client/api/users', () => ({ loginCurrentUser }));
 
 vi.mock('@/app/plugins/telemetry/trackListeners', () => ({
 	onTelemetryTrack: vi.fn((listener: (typeof trackListeners)[number]) => {
@@ -138,7 +150,12 @@ describe('useMicroSurveysStore', () => {
 		vi.useFakeTimers({ now: 1_800_000_000_000 });
 		vi.clearAllMocks();
 		usersState.currentUser = { id: 'user-1', settings: null };
-		window.open = windowOpen;
+		// By default, the server has what this tab saved last.
+		loginCurrentUser.mockImplementation(async () =>
+			usersState.currentUser
+				? { id: usersState.currentUser.id, settings: usersState.currentUser.settings }
+				: null,
+		);
 		posthogState.variant = true;
 		posthogState.payload = { surveys: [survey] };
 		posthogState.flags = {};
@@ -313,12 +330,7 @@ describe('useMicroSurveysStore', () => {
 		expect(store.currentStep?.type).toBe('call');
 		expect(store.isLastStep).toBe(true);
 
-		store.openBooking();
-		expect(windowOpen).toHaveBeenCalledWith(
-			'https://example.com/book',
-			'_blank',
-			'noopener,noreferrer',
-		);
+		store.linkOpened();
 		expect(lastTrackedOf(EVENTS.USER_CLICKED_MICRO_SURVEY_LINK)).toEqual({
 			survey_id: 'publish-ease-1',
 			trigger: 'workflow_published',
@@ -528,7 +540,7 @@ describe('useMicroSurveysStore', () => {
 			lastShownBy: { research: 1_800_000_001_000 },
 		};
 		expect(usersState.currentUser.settings).toEqual({ microSurveys: expected });
-		expect(updateUserSettings).toHaveBeenCalledWith({ microSurveys: expected });
+		expect(updateUserSettings.mock.calls[0]?.[0]).toStrictEqual({ microSurveys: expected });
 	});
 
 	it('keeps the history inside the server limits, dropping the oldest entries', async () => {
@@ -560,6 +572,8 @@ describe('useMicroSurveysStore', () => {
 		await vi.advanceTimersByTimeAsync(0);
 
 		expect(updateUserSettings).toHaveBeenCalledTimes(1);
+		// It does not even read the saved history for the next user.
+		expect(loginCurrentUser).toHaveBeenCalledTimes(1);
 	});
 
 	it('shows a test send only on the listed instances', () => {
@@ -855,7 +869,7 @@ describe('useMicroSurveysStore', () => {
 			openSurvey();
 			store.respond(1);
 			store.skipStep();
-			store.openBooking();
+			store.linkOpened();
 
 			expect(lastTrackedOf(EVENTS.USER_COMPLETED_MICRO_SURVEY)).toMatchObject({ steps_seen: 3 });
 		});
@@ -989,13 +1003,8 @@ describe('useMicroSurveysStore', () => {
 		openSurvey();
 		expect(store.currentStep?.type).toBe('link');
 
-		store.openBooking();
+		store.linkOpened();
 
-		expect(windowOpen).toHaveBeenCalledWith(
-			'https://example.com/webinar',
-			'_blank',
-			'noopener,noreferrer',
-		);
 		expect(lastTrackedOf(EVENTS.USER_CLICKED_MICRO_SURVEY_LINK)).toBeDefined();
 		expect(lastTrackedOf(EVENTS.USER_COMPLETED_MICRO_SURVEY)).toMatchObject({ steps_seen: 1 });
 		expect(store.stage).toBe('thanks');
@@ -1093,6 +1102,97 @@ describe('useMicroSurveysStore', () => {
 		expect(updateUserSettings).not.toHaveBeenCalled();
 	});
 
+	it('saves nothing when the user opts out in test mode', async () => {
+		posthogState.payload = { testMode: true, surveys: [survey] };
+		openSurvey();
+		store.optOut();
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(store.stage).toBe('opted_out');
+		expect(usersState.currentUser.settings).toBeNull();
+		expect(updateUserSettings).not.toHaveBeenCalled();
+	});
+
+	describe('history saved from another tab', () => {
+		it('keeps an opt-out and a shown survey that another tab saved', async () => {
+			loginCurrentUser.mockResolvedValueOnce({
+				id: 'user-1',
+				settings: { microSurveys: { shown: { 'other-1': 5 }, optedOutBy: { cs: 7 } } },
+			});
+			store.trigger('workflow_published');
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(updateUserSettings.mock.calls[0]?.[0]).toStrictEqual({
+				microSurveys: {
+					shown: { 'other-1': 5, 'publish-ease-1': 1_800_000_001_000 },
+					lastShownBy: { research: 1_800_000_001_000 },
+					optedOutBy: { cs: 7 },
+				},
+			});
+		});
+
+		it('keeps the later time when both copies have the same entry', async () => {
+			loginCurrentUser.mockResolvedValueOnce({
+				id: 'user-1',
+				settings: {
+					microSurveys: {
+						shown: { 'publish-ease-1': 1_900_000_000_000 },
+						lastShownBy: { research: 5 },
+					},
+				},
+			});
+			store.trigger('workflow_published');
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(updateUserSettings.mock.calls[0]?.[0]).toStrictEqual({
+				microSurveys: {
+					shown: { 'publish-ease-1': 1_900_000_000_000 },
+					lastShownBy: { research: 1_800_000_001_000 },
+				},
+			});
+		});
+
+		it('saves the history of this tab when the server has no settings yet', async () => {
+			loginCurrentUser.mockResolvedValueOnce({ id: 'user-1', settings: null });
+			store.trigger('workflow_published');
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(updateUserSettings.mock.calls[0]?.[0]).toStrictEqual({
+				microSurveys: {
+					shown: { 'publish-ease-1': 1_800_000_001_000 },
+					lastShownBy: { research: 1_800_000_001_000 },
+				},
+			});
+		});
+
+		it('does not save when the server finds no signed-in user', async () => {
+			loginCurrentUser.mockResolvedValueOnce(null);
+			store.trigger('workflow_published');
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(updateUserSettings).not.toHaveBeenCalled();
+		});
+
+		it('does not save when the server has another user', async () => {
+			loginCurrentUser.mockResolvedValueOnce({ id: 'user-2', settings: null });
+			store.trigger('workflow_published');
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(updateUserSettings).not.toHaveBeenCalled();
+		});
+
+		it('does not save when the user signs out while the history loads', async () => {
+			loginCurrentUser.mockImplementationOnce(async () => {
+				usersState.currentUser = { id: 'user-2', settings: null };
+				return { id: 'user-1', settings: null };
+			});
+			store.trigger('workflow_published');
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(updateUserSettings).not.toHaveBeenCalled();
+		});
+	});
+
 	it('ignores test mode outside development builds', () => {
 		vi.stubEnv('DEV', false);
 		posthogState.payload = { testMode: true, surveys: [survey] };
@@ -1173,7 +1273,7 @@ describe('useMicroSurveysStore', () => {
 			store.respondChoice(['A report']);
 			store.submitText('Hi');
 			store.skipStep();
-			store.openBooking();
+			store.linkOpened();
 		}
 
 		it('do nothing when no survey is open', () => {
@@ -1184,7 +1284,6 @@ describe('useMicroSurveysStore', () => {
 				store.interact();
 			}).not.toThrow();
 			expect(track).not.toHaveBeenCalled();
-			expect(windowOpen).not.toHaveBeenCalled();
 			expect(usersState.currentUser.settings).toBeNull();
 			expect(store.isLastStep).toBe(false);
 		});
@@ -1195,9 +1294,8 @@ describe('useMicroSurveysStore', () => {
 			store.respondChoice(['A report']);
 			store.submitText('Hi');
 			store.skipStep();
-			store.openBooking();
+			store.linkOpened();
 			expect(track).not.toHaveBeenCalled();
-			expect(windowOpen).not.toHaveBeenCalled();
 			expect(store.stepIndex).toBe(0);
 
 			store.respond(1);
@@ -1205,7 +1303,7 @@ describe('useMicroSurveysStore', () => {
 			track.mockClear();
 			store.respond(2);
 			store.respondChoice(['A report']);
-			store.openBooking();
+			store.linkOpened();
 			expect(track).not.toHaveBeenCalled();
 			expect(store.currentStep?.type).toBe('text');
 		});

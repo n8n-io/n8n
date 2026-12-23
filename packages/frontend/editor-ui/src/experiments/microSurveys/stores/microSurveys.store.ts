@@ -2,6 +2,7 @@ import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { STORES } from '@n8n/stores';
 import type { MicroSurveysState } from 'n8n-workflow';
+import { loginCurrentUser } from '@n8n/rest-api-client/api/users';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -101,6 +102,35 @@ function fitServerLimits(history: MicroSurveyHistory): MicroSurveyHistory {
 	};
 }
 
+/** Keeps every key of both lists, with the later time where both have one. */
+function latestOf(
+	a: Record<string, number> | undefined,
+	b: Record<string, number> | undefined,
+): Record<string, number> | undefined {
+	if (!a || !b) return a ?? b;
+	const merged = { ...a };
+	for (const [key, time] of Object.entries(b)) merged[key] = Math.max(merged[key] ?? time, time);
+	return merged;
+}
+
+/**
+ * Adds the history that is saved on the server to the history of this tab. Another
+ * tab can save a change after this tab loaded, for example an opt-out. Without the
+ * merge, this tab would replace that change with its older copy.
+ */
+export function mergeHistories(
+	saved: MicroSurveysState | undefined,
+	next: MicroSurveyHistory,
+): MicroSurveyHistory {
+	const lastShownBy = latestOf(saved?.lastShownBy, next.lastShownBy);
+	const optedOutBy = latestOf(saved?.optedOutBy, next.optedOutBy);
+	return {
+		shown: latestOf(saved?.shown, next.shown) ?? {},
+		...(lastShownBy && { lastShownBy }),
+		...(optedOutBy && { optedOutBy }),
+	};
+}
+
 export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS, () => {
 	const posthog = usePostHog();
 	const rootStore = useRootStore();
@@ -183,10 +213,15 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 
 		// One request at a time, so an older write never lands after a newer one.
 		// A write that waits past a sign-out must not land on the next user.
+		// Each write first reads the saved history, so a change from another tab stays.
 		writeQueue = writeQueue
 			.then(async () => {
 				if (usersStore.currentUserId !== user.id) return;
-				await usersStore.updateUserSettings({ microSurveys: history });
+				const saved = await loginCurrentUser(rootStore.restApiContext);
+				// Stryker disable next-line OptionalChaining: with no user, saved.id throws, and the catch also skips the save.
+				if (usersStore.currentUserId !== user.id || saved?.id !== user.id) return;
+				const merged = fitServerLimits(mergeHistories(saved.settings?.microSurveys, history));
+				await usersStore.updateUserSettings({ microSurveys: merged });
 			})
 			.catch(warnSaveFailed);
 	}
@@ -534,16 +569,16 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 	}
 
 	/**
-	 * Opens the link of a call or link step in a new tab, so no third party loads
-	 * inside n8n before the user chooses to go there.
+	 * The user opened the link of a call or link step. The card shows a real link
+	 * that opens in a new tab, so the browser handles the navigation, and
+	 * Cmd/Ctrl-click and middle-click work. This only records it and moves on.
 	 */
-	function openBooking() {
+	function linkOpened() {
 		const ctx = context();
 		const step = currentStep.value;
 		if (!ctx || (step?.type !== 'call' && step?.type !== 'link')) return;
 
 		trackMicroSurveyLinkClicked(ctx, stepIndex.value + 1, lastScore());
-		window.open(step.url, '_blank', 'noopener,noreferrer');
 		advance();
 	}
 
@@ -555,11 +590,14 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		if (!ctx || !telemetry || !survey) return;
 
 		trackMicroSurveyOptedOut(ctx, telemetry, stepIndex.value + 1);
-		const history = readHistory();
-		writeHistory({
-			...history,
-			optedOutBy: { ...history.optedOutBy, [survey.sender]: Date.now() },
-		});
+		// Test mode saves nothing, so trying the opt-out does not stop real surveys.
+		if (!isTestMode()) {
+			const history = readHistory();
+			writeHistory({
+				...history,
+				optedOutBy: { ...history.optedOutBy, [survey.sender]: Date.now() },
+			});
+		}
 		finish('opted_out');
 	}
 
@@ -616,7 +654,7 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		respondChoice,
 		submitText,
 		skipStep,
-		openBooking,
+		linkOpened,
 		optOut,
 		dismiss,
 		reset,

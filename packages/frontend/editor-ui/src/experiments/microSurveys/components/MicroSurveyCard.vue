@@ -110,17 +110,56 @@ const answerHintId = useId();
 const pickAllHintId = useId();
 /** Options picked so far on a choice step that takes several. */
 const picked = ref<string[]>([]);
+/** True after Send or Next with no answer, until the user answers. */
+const showMissingAnswer = ref(false);
+const missingAnswerId = useId();
 /** Set once per step, so a shuffled order stays the same while the step shows. */
 const choiceOptions = ref<ChoiceOption[]>(choiceOptionsFor(step.value));
 watch([survey, () => store.stepIndex, () => store.stage], () => {
 	answer.value = '';
 	picked.value = [];
+	showMissingAnswer.value = false;
 	choiceOptions.value = choiceOptionsFor(step.value);
 });
 
 function togglePick(value: string, checked: boolean) {
 	const others = picked.value.filter((choice) => choice !== value);
 	picked.value = checked ? [...others, value] : others;
+}
+
+// Send and Next stay active. With no answer, a message says what is missing, and
+// focus goes to the answer, so keyboard and screen reader users learn it too.
+watch([answer, picked], () => (showMissingAnswer.value = false));
+
+function focusAnswer(selector: string) {
+	surfaceRef.value?.querySelector<HTMLElement>(selector)?.focus();
+}
+
+async function sendText() {
+	if (!answer.value.trim()) {
+		showMissingAnswer.value = true;
+		await nextTick();
+		focusAnswer('textarea');
+		return;
+	}
+	store.submitText(answer.value);
+}
+
+async function sendPicks() {
+	if (picked.value.length === 0) {
+		showMissingAnswer.value = true;
+		await nextTick();
+		focusAnswer('[data-test-id^="micro-survey-choice-"]');
+		return;
+	}
+	store.respondChoice(picked.value);
+}
+
+// The browser follows the link, so Cmd/Ctrl-click and middle-click work. The step
+// moves on after that, so the link is still on the page when the browser follows it.
+function onLinkOpened(event: MouseEvent) {
+	if (event.type === 'auxclick' && event.button !== 1) return;
+	setTimeout(store.linkOpened, 0);
 }
 
 // When the user moves to the next step, focus its first control, so keyboard users
@@ -243,12 +282,12 @@ const surfaceStyle = computed(() =>
 		@pointerdown="store.interact"
 		@focusin="onFocusIn"
 	>
-		<N8nCard>
+		<N8nCard :class="$style.card">
 			<template #header>
 				<div :class="$style.header">
 					<N8nText
 						tag="p"
-						size="medium"
+						step="sm"
 						bold
 						:class="$style.heading"
 						:data-test-id="store.stage === 'opted_out' ? 'micro-survey-opted-out' : undefined"
@@ -289,8 +328,8 @@ const surfaceStyle = computed(() =>
 						/>
 					</div>
 					<div v-if="step.lowLabel || step.highLabel" :class="$style.labels">
-						<N8nText size="small" color="text-base">{{ step.lowLabel }}</N8nText>
-						<N8nText size="small" color="text-base">{{ step.highLabel }}</N8nText>
+						<N8nText step="2xs" color="text-base">{{ step.lowLabel }}</N8nText>
+						<N8nText step="2xs" color="text-base">{{ step.highLabel }}</N8nText>
 					</div>
 				</div>
 
@@ -302,34 +341,35 @@ const surfaceStyle = computed(() =>
 						:maxlength="MICRO_SURVEY_FEEDBACK_MAX_LENGTH"
 						:placeholder="step.placeholder ?? i18n.baseText('microSurvey.text.placeholder')"
 						:class="$style.answer"
-						:aria-describedby="answerHintId"
+						:aria-invalid="showMissingAnswer || undefined"
+						:aria-describedby="
+							showMissingAnswer ? `${missingAnswerId} ${answerHintId}` : answerHintId
+						"
 						data-test-id="micro-survey-feedback"
 					/>
 					<!-- Answers go to analytics as typed, so ask for no personal data. -->
 					<N8nText
 						:id="answerHintId"
 						tag="p"
-						size="small"
+						step="2xs"
 						color="text-light"
 						:class="$style.hint"
 						data-test-id="micro-survey-feedback-hint"
 					>
 						{{ i18n.baseText('microSurvey.text.hint') }}
 					</N8nText>
-					<!-- Send stays off until there is text: Skip is the way past an empty answer.
-						Design review choice; the UI rules prefer validation on submit. -->
+					<N8nText
+						v-if="showMissingAnswer"
+						:id="missingAnswerId"
+						tag="p"
+						step="2xs"
+						color="danger"
+						:class="$style.missing"
+						data-test-id="micro-survey-missing-answer"
+					>
+						{{ i18n.baseText('microSurvey.text.missing') }}
+					</N8nText>
 					<div :class="$style.actions">
-						<N8nButton
-							variant="solid"
-							size="small"
-							:label="
-								store.isLastStep ? i18n.baseText('microSurvey.send') : i18n.baseText('generic.next')
-							"
-							:disabled="!answer.trim()"
-							data-test-id="micro-survey-send"
-							data-attr="micro-survey-send"
-							@click="store.submitText(answer)"
-						/>
 						<N8nButton
 							v-if="!step.required"
 							variant="ghost"
@@ -338,6 +378,16 @@ const surfaceStyle = computed(() =>
 							data-test-id="micro-survey-skip"
 							data-attr="micro-survey-skip"
 							@click="store.skipStep"
+						/>
+						<N8nButton
+							variant="solid"
+							size="small"
+							:label="
+								store.isLastStep ? i18n.baseText('microSurvey.send') : i18n.baseText('generic.next')
+							"
+							data-test-id="micro-survey-send"
+							data-attr="micro-survey-send"
+							@click="sendText"
 						/>
 					</div>
 				</template>
@@ -363,14 +413,16 @@ const surfaceStyle = computed(() =>
 						/>
 					</div>
 					<template v-else>
-						<N8nText :id="pickAllHintId" size="small" color="text-light" :class="$style.choiceHint">
+						<N8nText :id="pickAllHintId" step="2xs" color="text-light" :class="$style.choiceHint">
 							{{ i18n.baseText('microSurvey.choice.pickAll') }}
 						</N8nText>
 						<div
 							:class="$style.choices"
 							role="group"
 							:aria-label="step.question"
-							:aria-describedby="pickAllHintId"
+							:aria-describedby="
+								showMissingAnswer ? `${missingAnswerId} ${pickAllHintId}` : pickAllHintId
+							"
 						>
 							<N8nCheckbox
 								v-for="(option, index) in choiceOptions"
@@ -382,21 +434,19 @@ const surfaceStyle = computed(() =>
 								@update:model-value="togglePick(option.value, $event)"
 							/>
 						</div>
+						<N8nText
+							v-if="showMissingAnswer"
+							:id="missingAnswerId"
+							tag="p"
+							step="2xs"
+							color="danger"
+							:class="$style.missing"
+							data-test-id="micro-survey-missing-answer"
+						>
+							{{ i18n.baseText('microSurvey.choice.missing') }}
+						</N8nText>
 					</template>
-					<!-- Send stays off until something is picked, like on the open question. -->
 					<div v-if="step.multiple || !step.required" :class="$style.actions">
-						<N8nButton
-							v-if="step.multiple"
-							variant="solid"
-							size="small"
-							:label="
-								store.isLastStep ? i18n.baseText('microSurvey.send') : i18n.baseText('generic.next')
-							"
-							:disabled="picked.length === 0"
-							data-test-id="micro-survey-send"
-							data-attr="micro-survey-send"
-							@click="store.respondChoice(picked)"
-						/>
 						<N8nButton
 							v-if="!step.required"
 							variant="ghost"
@@ -406,6 +456,17 @@ const surfaceStyle = computed(() =>
 							data-attr="micro-survey-skip"
 							@click="store.skipStep"
 						/>
+						<N8nButton
+							v-if="step.multiple"
+							variant="solid"
+							size="small"
+							:label="
+								store.isLastStep ? i18n.baseText('microSurvey.send') : i18n.baseText('generic.next')
+							"
+							data-test-id="micro-survey-send"
+							data-attr="micro-survey-send"
+							@click="sendPicks"
+						/>
 					</div>
 				</template>
 
@@ -413,7 +474,7 @@ const surfaceStyle = computed(() =>
 					<N8nText
 						v-if="linkBody"
 						tag="p"
-						size="small"
+						step="2xs"
 						color="text-base"
 						:class="$style.body"
 						data-test-id="micro-survey-call-body"
@@ -424,9 +485,12 @@ const surfaceStyle = computed(() =>
 						<N8nButton
 							variant="solid"
 							size="small"
+							:href="step.url"
+							target="_blank"
 							data-test-id="micro-survey-link"
 							data-attr="micro-survey-link"
-							@click="store.openBooking"
+							@click="onLinkOpened"
+							@auxclick="onLinkOpened"
 						>
 							{{ linkLabel }}
 							<N8nIcon icon="external-link" size="small" />
@@ -473,13 +537,15 @@ const surfaceStyle = computed(() =>
 	// Appears the way design system popovers do, growing from the bottom right corner.
 	--animation--popover-in--translate-y: var(--spacing--5xs);
 
-	position: fixed;
-	z-index: var(--micro-survey--z);
 	// Bottom right, above the logs bar, so it never covers the canvas Execute button.
-	bottom: max(
+	--micro-survey--bottom: max(
 		var(--spacing--2xl),
 		calc(var(--micro-survey--toasts-height, 0px) + var(--spacing--xs))
 	);
+
+	position: fixed;
+	z-index: var(--micro-survey--z);
+	bottom: var(--micro-survey--bottom);
 	right: var(--spacing--md);
 	// The width of n8n's toasts, so both line up in the same corner. No size token has it.
 	width: min(330px, calc(100vw - 2 * var(--spacing--md)));
@@ -487,6 +553,26 @@ const surfaceStyle = computed(() =>
 	transition: bottom var(--duration--snappy) var(--easing--ease-out);
 
 	@include motion.popover-in;
+}
+
+// A long survey, a high zoom or toasts below can make the card taller than the
+// space above it. Then the card scrolls, and its top stays on the screen.
+.card {
+	max-height: calc(100dvh - var(--micro-survey--bottom) - var(--spacing--md));
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	align-items: flex-start;
+}
+
+// The heading row stays at the top while the card scrolls, so the close button is
+// always visible. It covers the card padding above it, so nothing shows through.
+.card :has(> .header) {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	margin-top: calc(-1 * var(--card--padding, var(--spacing--sm)));
+	padding-top: var(--card--padding, var(--spacing--sm));
+	background-color: var(--background--surface);
 }
 
 .header {
@@ -505,7 +591,8 @@ const surfaceStyle = computed(() =>
 
 .heading,
 .body,
-.hint {
+.hint,
+.missing {
 	margin: 0;
 }
 
@@ -577,10 +664,9 @@ const surfaceStyle = computed(() =>
 	margin: calc(-1 * var(--spacing--3xs)) 0 0;
 }
 
-// The answer buttons start under the answer box, where the eye already is.
-// Design review choice; the layout rules put actions at the end of a row.
 .actions {
 	display: flex;
+	justify-content: flex-end;
 	gap: var(--spacing--2xs);
 }
 
