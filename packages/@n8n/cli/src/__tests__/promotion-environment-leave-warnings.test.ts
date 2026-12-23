@@ -13,7 +13,7 @@ interface CommandInternals {
 	exit: (code: number) => void;
 }
 
-const WARNING = 'The repository still holds the project.';
+const WARNING = 'The files of the project are still in the repository.';
 
 const COMMANDS = [
 	{

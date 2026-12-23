@@ -379,9 +379,10 @@ Key points:
 - `remove-project` and `delete` with a Promote environment first remove the
   linked project from the base branch of its repository with a commit, when the
   repository holds the project. When that commit fails, n8n still unlinks the
-  project or deletes the environment and warns that the repository still holds
-  the project, so remove it there by hand. The table output prints the warning
-  on stderr, `--json` keeps it under `warnings`, and `--quiet` prints nothing.
+  project or deletes the environment and warns that the files of the project
+  are still in the repository, so remove them by hand if needed. The table
+  output prints the warning on stderr, `--json` keeps it under `warnings`, and
+  `--quiet` prints nothing.
   With an Apply environment they change nothing in Git. n8n refuses the unlink
   while project environments are off, and when you cannot update the project. A
   project that is linked to another environment of that direction stops the

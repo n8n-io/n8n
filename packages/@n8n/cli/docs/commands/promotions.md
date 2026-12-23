@@ -301,12 +301,12 @@ provider and its credentials too, unless another environment uses the provider.
 For a Promote environment with a linked project, n8n first removes the project
 from the base branch of its repository with a commit, when the repository holds
 the project. When that commit fails, n8n still deletes the environment and
-prints a warning on stderr: the repository still holds the project, so remove
-it there by hand. `--json` keeps the warnings in the output, and `--quiet`
-prints nothing. For other environments, nothing in the Git repository changes.
-The open promotion reviews of the environment close in n8n. Their merge requests
-stay open on the Git host. Open promotion reviews that hold a linked project
-stop the delete of a Promote environment.
+prints a warning on stderr: the files of the project are still in the
+repository, so remove them by hand if needed. `--json` keeps the warnings in the
+output, and `--quiet` prints nothing. For other environments, nothing in the Git
+repository changes. The open promotion reviews of the environment close in n8n.
+Their merge requests stay open on the Git host. Open promotion reviews that hold
+a linked project stop the delete of a Promote environment.
 
 ## `promotion-environment connect` / `disconnect`
 
@@ -1260,14 +1260,14 @@ link. Another operation on the project environment also stops it.
 `remove-project` with a Promote environment first removes the project from the
 base branch of its repository with a commit, when the repository holds the
 project. When that commit fails, n8n still unlinks the project and prints a
-warning on stderr: the repository still holds the project, so remove it there by
-hand. `--json` keeps the warnings in the output, and `--quiet` prints nothing.
-With an Apply environment it changes nothing in Git. n8n refuses the unlink
-while project environments are off, and when you cannot update the project. A
-project that is linked to another environment of that direction stops the
-unlink. Open promotion reviews of a Promote environment that hold the project
-stop the unlink. Close them first. Another operation on a Promote environment
-also stops its unlink: try again when it finishes.
+warning on stderr: the files of the project are still in the repository, so
+remove them by hand if needed. `--json` keeps the warnings in the output, and
+`--quiet` prints nothing. With an Apply environment it changes nothing in Git.
+n8n refuses the unlink while project environments are off, and when you cannot
+update the project. A project that is linked to another environment of that
+direction stops the unlink. Open promotion reviews of a Promote environment that
+hold the project stop the unlink. Close them first. Another operation on a
+Promote environment also stops its unlink: try again when it finishes.
 
 ## `promotion-review list` / `get`
 
