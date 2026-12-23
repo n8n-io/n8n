@@ -1,0 +1,58 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_20d23a2daecd40::t_6c5889a3b4bc3a 2356-2357
+packages/frontend/editor-ui/src/features/agents/views/AgentSessionTimelineView.vue
+  s_20d23a2daecd40::t_2431832c4edd9f 507-509
+  s_20d23a2daecd40::t_dd8c4f02c39350 55,140,505,510
+  s_20d23a2daecd40::t_4daae7def027d5 506
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantAgentSessionView.vue
+  s_20d23a2daecd40::t_dd8c4f02c39350 12,89,247,261-262
+  s_20d23a2daecd40::t_2431832c4edd9f 258-260
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionDetails.test.ts
+  s_20d23a2daecd40::t_0e9b2c59b869e4 198-199,201,203-206
+  s_20d23a2daecd40::t_834023c0339aec 3,5,7,21-24,37-39
+  s_20d23a2daecd40::t_d199b28e7b8232 146-153,155-156,158-173,175-179,182-187,189-197,207-214
+  s_20d23a2daecd40::t_e4b657b138ba23 154,157,174,180-181,188,200,202
+packages/frontend/editor-ui/src/features/agents/session-timeline.types.ts
+  s_20d23a2daecd40::t_6d9a6fc93cd4eb 36-50
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionTimelinePanel.vue
+  s_20d23a2daecd40::t_02d3bb32cf25bf 83-84,205-206
+packages/frontend/editor-ui/src/features/agents/components/session-details/AgentSessionDetails.vue
+  s_20d23a2daecd40::t_66f0a349115c89 11,13,26-27,31-32,39
+  s_20d23a2daecd40::t_62d39ed51e09f2 33-34,37-38,123
+  s_20d23a2daecd40::t_229fa250fb7b2a 2-9
+  s_20d23a2daecd40::t_ca48b92b08549d 14-15
+  s_20d23a2daecd40::t_c9d6ba5ba6b1b3 113-122,124,126-127,129-133,135-136,138-144
+  s_20d23a2daecd40::t_16a099df280840 40
+  s_20d23a2daecd40::t_e59b3547d774d5 125,128
+  s_20d23a2daecd40::t_16a7072d4e6677 35-36
+  s_20d23a2daecd40::t_7fc6e27d815b02 134
+  s_20d23a2daecd40::t_eebedecb898d6c 137
+  s_20d23a2daecd40::t_be340642a3ca55 167-170
+packages/frontend/editor-ui/src/features/agents/session-timeline.utils.ts
+  s_20d23a2daecd40::t_f5824039fe5b02 16,292-298,309-369
+  s_20d23a2daecd40::t_72cdd22c85d8bd 299-308
+  s_20d23a2daecd40::t_06c3fa9e3bef42 370
+packages/frontend/editor-ui/src/features/agents/__tests__/session-timeline.utils.spec.ts
+  s_20d23a2daecd40::t_8e25179a364134 2
+  s_20d23a2daecd40::t_b71ad43bafd5f5 1677
+  s_20d23a2daecd40::t_4e8de58fdf64f5 22,1637-1676,1678-1730
+  s_20d23a2daecd40::t_568336e3c8abd3 1731
+packages/frontend/editor-ui/src/features/agents/components/session-details/AgentSessionUsageBreakdown.vue
+  s_20d23a2daecd40::t_b2c76cab689a66 163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0a1e176a139b8a0c0edb4d65f9042f56cd5a1d16",
+  "prompts": {},
+  "sessions": {
+    "s_20d23a2daecd40": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2a267-d907-757f-9ae2-250c589ddd04",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
