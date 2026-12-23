@@ -10,6 +10,10 @@ inputs:
     description: 'SHA for the image cache key. Empty = github.sha. Override when testing a ref other than the triggering commit (e.g. a PR head resolved at dispatch time) so the restore matches the code under test instead of a stale image (cache miss => rebuild from the checkout).'
     required: false
     default: ''
+  runners-digest:
+    description: 'Expected runners image config digest from prepare-docker.'
+    required: false
+    default: ''
   include-runners:
     description: 'Load the external task runners image as well.'
     required: false
@@ -26,8 +30,22 @@ runs:
         cache-sha: ${{ inputs.cache-sha }}
         load: 'true'
 
+    # Tag by full image ID. A stale :local tag must not count as a hit.
+    - name: Reuse the prepared runners image
+      if: inputs.include-runners == 'true' && inputs.runners-digest != ''
+      id: reuse
+      shell: bash
+      env:
+        DIGEST: ${{ inputs.runners-digest }}
+      run: |
+        if [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]] && docker tag "sha256:$DIGEST" n8nio/runners:local 2>/dev/null; then
+          docker tag "sha256:$DIGEST" "n8nio/runners:ci-$DIGEST"
+          echo "Reusing runners sha256:$DIGEST without downloading the archive"
+          echo 'hit=true' >> "$GITHUB_OUTPUT"
+        fi
+
     - name: Load runners
-      if: inputs.include-runners == 'true'
+      if: inputs.include-runners == 'true' && steps.reuse.outputs.hit != 'true'
       uses: ./.github/actions/build-n8n-docker
       with:
         target: runners

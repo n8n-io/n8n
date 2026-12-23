@@ -57,6 +57,10 @@ on:
         required: false
         default: 'e2e'
         type: string
+      runners-digest:
+        description: 'Runners image config digest from prepare-docker.'
+        required: false
+        type: string
       build-variant:
         description: 'Build variant for docker-artifact mode. Must match the variant used by prepare-docker (standard, coverage, or pc).'
         required: false
@@ -131,6 +135,7 @@ jobs:
         uses: ./.github/actions/load-n8n-docker
         with:
           build-variant: ${{ inputs.build-variant }}
+          runners-digest: ${{ inputs.runners-digest }}
 
       - name: Pre-pull Test Container Images
         if: ${{ !contains(inputs.test-command, 'test:local') }}

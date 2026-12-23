@@ -51,7 +51,8 @@ runs:
       with:
         key: ${{ steps.runners.outputs.key || format('n8n-docker-image-v4-{0}-{1}', inputs.build-variant, inputs.cache-sha || github.sha) }}
         path: /tmp/n8n-images/${{ inputs.target }}
-        lookup-only: ${{ inputs.load != 'true' }}
+        # Read the runners manifest once on the builder instead of on every shard.
+        lookup-only: ${{ inputs.load != 'true' && inputs.target != 'runners' }}
 
     - name: Build Docker image
       if: steps.cache-check.outputs.cache-hit != 'true'
