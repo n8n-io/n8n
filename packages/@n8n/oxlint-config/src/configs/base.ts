@@ -5,7 +5,13 @@ const require = createRequire(import.meta.url);
 
 // Oxlint uses `tsrs-lint` for type-aware rules when `tsrs` is installed. Keep
 // `oxlint-tsgolint` until the packages pass with `tsrs-lint`, then remove this.
-process.env.OXLINT_TSGOLINT_PATH ??= require.resolve('oxlint-tsgolint/bin/tsgolint.js');
+// Oxlint starts this path itself, and Windows cannot start `bin/tsgolint.js`, so
+// use the program that this script starts.
+const requireFromTsgolint = createRequire(require.resolve('oxlint-tsgolint/package.json'));
+const tsgolintProgram = process.platform === 'win32' ? 'tsgolint.exe' : 'tsgolint';
+process.env.OXLINT_TSGOLINT_PATH ??= requireFromTsgolint.resolve(
+	`@oxlint-tsgolint/${process.platform}-${process.arch}/${tsgolintProgram}`,
+);
 
 const localRulesPlugin = {
 	name: 'n8n-local-rules',
