@@ -38,6 +38,9 @@ export class BuiltInsParser {
 			{
 				CallExpression: this.visitCallExpression,
 				Identifier: this.visitIdentifier,
+				ThisExpression: (_node, state) => {
+					state.indirect = true;
+				},
 			},
 			undefined,
 			accessedBuiltIns,
@@ -109,7 +112,7 @@ export class BuiltInsParser {
 		}
 
 		if (typeof firstArg.value !== 'string') {
-			// $items(123): Static value, but not a string --> unsupported code --> ignore
+			state.indirect = true;
 			return;
 		}
 
@@ -127,7 +130,6 @@ export class BuiltInsParser {
 		const directParent = ancestors[ancestors.length - 2];
 		if (isMemberExpression(directParent)) {
 			const accessedProperty = directParent.property;
-
 			if (directParent.computed) {
 				// $("node")["item"], ["pairedItem"] or ["itemMatching"]
 				if (isLiteral(accessedProperty)) {
@@ -139,6 +141,8 @@ export class BuiltInsParser {
 				// $("node")[variable]
 				else if (isIdentifier(accessedProperty)) {
 					state.markNeedsAllNodes();
+				} else {
+					state.indirect = true;
 				}
 			}
 			// $("node").item, .pairedItem or .itemMatching
@@ -159,7 +163,38 @@ export class BuiltInsParser {
 		}
 	}
 
-	private visitIdentifier = (node: Identifier, state: BuiltInsParserState) => {
+	private visitIdentifier = (node: Identifier, state: BuiltInsParserState, ancestors: Node[]) => {
+		// Preserve the runner flags, but report indirect reads to callers that must send all task data.
+		const parent = ancestors[ancestors.length - 2];
+		if (node.name === '$' || node.name === '$items') {
+			if (!('callee' in parent) || parent.type !== 'CallExpression' || parent.callee !== node) {
+				state.indirect = true;
+			}
+		} else if (node.name === '$input') {
+			if (
+				!isMemberExpression(parent) ||
+				parent.computed ||
+				!isIdentifier(parent.property) ||
+				!['all', 'first', 'last', 'item'].includes(parent.property.name)
+			) {
+				state.indirect = true;
+			}
+		} else if (
+			[
+				'globalThis',
+				'global',
+				'eval',
+				'Function',
+				'$evaluateExpression',
+				'$parameter',
+				'$binary',
+				'$data',
+				'$thisItem',
+			].includes(node.name)
+		) {
+			state.indirect = true;
+		}
+
 		if (node.name === '$env') {
 			state.markEnvAsNeeded();
 		} else if (node.name === '$item') {
