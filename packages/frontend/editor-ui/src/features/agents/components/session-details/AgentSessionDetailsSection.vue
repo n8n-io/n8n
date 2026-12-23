@@ -49,9 +49,8 @@ defineSlots<{
 	& + &::before {
 		content: '';
 		position: absolute;
-		top: 0;
-		left: 0;
-		right: 0;
+		inset-block-start: 0;
+		inset-inline: 0;
 		border-top: var(--border-width) var(--border-style) var(--border-color--subtle);
 	}
 }
@@ -79,7 +78,7 @@ defineSlots<{
 .action {
 	display: flex;
 	align-items: center;
-	margin-left: auto;
+	margin-inline-start: auto;
 	font-variant-numeric: tabular-nums;
 }
 </style>

@@ -17,7 +17,7 @@ vi.mock('@n8n/i18n', () => ({
 vi.mock('@n8n/design-system', () => ({
 	N8nText: { template: '<span><slot /></span>' },
 	N8nIcon: { template: '<i :data-icon="icon"></i>', props: ['icon'] },
-	N8nTooltip: { template: '<span><slot /></span>' },
+	N8nTooltip: { template: '<span :data-content="content"><slot /></span>', props: ['content'] },
 	N8nScrollArea: { template: '<div><slot /></div>' },
 	N8nIconButton: {
 		template: '<button v-bind="$attrs" @click="$emit(\'click\')" />',
@@ -44,6 +44,10 @@ function tokensRow(wrapper: ReturnType<typeof mountDetails>) {
 	return wrapper.get('[data-testid="agent-session-details-tokens"]');
 }
 
+function tokenCount(wrapper: ReturnType<typeof mountDetails>) {
+	return tokensRow(wrapper).get('[data-content]').attributes('data-content');
+}
+
 describe('AgentSessionDetails metadata', () => {
 	it('displays the trigger, tokens, cost, and duration', () => {
 		const wrapper = mountDetails();
@@ -52,7 +56,8 @@ describe('AgentSessionDetails metadata', () => {
 		expect(list.findAll('li')).toHaveLength(3);
 		expect(list.find('[data-icon="message-circle"]').exists()).toBe(true);
 		expect(list.text()).toContain('Slack');
-		expect(tokensRow(wrapper).text()).toBe('1.3K$0.012');
+		expect(tokensRow(wrapper).text()).toBe('$0.012');
+		expect(tokenCount(wrapper)).toBe('agentSessions.details.tokenCount:{"count":"1.3K"}');
 		expect(list.text()).toContain('12 seconds');
 	});
 
@@ -70,7 +75,9 @@ describe('AgentSessionDetails metadata', () => {
 		[1250, '1.3K'],
 		[1000000, '1M'],
 	])('formats %i tokens as %s', (totalTokens, expected) => {
-		expect(tokensRow(mountDetails({ totalTokens })).text()).toBe(`${expected}$0.012`);
+		expect(tokenCount(mountDetails({ totalTokens }))).toBe(
+			`agentSessions.details.tokenCount:{"count":"${expected}"}`,
+		);
 	});
 
 	it.each([
@@ -84,12 +91,12 @@ describe('AgentSessionDetails metadata', () => {
 	it('shows no price when the cost is unknown', () => {
 		const wrapper = mountDetails({ totalCost: null });
 
-		expect(wrapper.find('[data-testid="agent-session-details-price"]').exists()).toBe(false);
+		expect(wrapper.find('[data-testid="agent-session-details-tokens"]').exists()).toBe(false);
 	});
 
 	it('shows credits instead of the cost when the session used Assistant credits', () => {
 		const price = mountDetails({ totalCredits: 3.456 }).get(
-			'[data-testid="agent-session-details-price"]',
+			'[data-testid="agent-session-details-tokens"]',
 		);
 
 		expect(price.text()).toBe('agentSessions.timeline.credits:{"count":"3.46"}');
@@ -108,7 +115,8 @@ describe('AgentSessionDetails metadata', () => {
 		});
 
 		expect(wrapper.text()).toContain('Schedule');
-		expect(tokensRow(wrapper).text()).toBe('1M$0.5');
+		expect(tokensRow(wrapper).text()).toBe('$0.5');
+		expect(tokenCount(wrapper)).toBe('agentSessions.details.tokenCount:{"count":"1M"}');
 		expect(wrapper.text()).toContain('1 minute');
 		expect(wrapper.text()).not.toContain('Slack');
 	});

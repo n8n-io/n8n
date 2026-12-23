@@ -71,10 +71,13 @@ describe('SessionTurnUsage', () => {
 		const isDimmed = (element: { classes: () => string[] }) =>
 			element.classes().some((name) => name.includes('dimmed'));
 
+		/** The first 4 rows are the parts. The last row is the cost. **/
+		const parts = (tag: string) => detail.findAll(tag).slice(0, 4);
+
 		await detail.findAll('dt')[0].trigger('mouseenter');
 
-		expect(detail.findAll('dt').map(isDimmed)).toEqual([false, true, true, true]);
-		expect(detail.findAll('dd').map(isDimmed)).toEqual([false, true, true, true]);
+		expect(parts('dt').map(isDimmed)).toEqual([false, true, true, true]);
+		expect(parts('dd').map(isDimmed)).toEqual([false, true, true, true]);
 
 		await detail.findAll('dt')[0].trigger('mouseleave');
 

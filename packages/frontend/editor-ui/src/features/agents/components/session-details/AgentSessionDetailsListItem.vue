@@ -31,6 +31,7 @@ defineSlots<{
 	font-size: var(--font-size--sm);
 	line-height: 1;
 	color: var(--text-color);
+	font-variant-numeric: tabular-nums;
 	user-select: none;
 }
 
@@ -41,11 +42,14 @@ defineSlots<{
 	gap: var(--spacing--2xs);
 	min-width: 0;
 
-	:global(.n8n-icon) {
+	> * {
 		flex-shrink: 0;
 	}
 
-	:global(.n8n-text) {
+	/** The label is last. It shrinks and cuts off with an ellipsis. **/
+	> :last-child {
+		flex-shrink: 1;
+		min-width: 0;
 		@include utils.utils-ellipsis;
 	}
 }
@@ -54,8 +58,7 @@ defineSlots<{
 	display: flex;
 	flex-shrink: 0;
 	align-items: center;
-	margin-left: auto;
+	margin-inline-start: auto;
 	color: var(--text-color--subtler);
-	font-variant-numeric: tabular-nums;
 }
 </style>

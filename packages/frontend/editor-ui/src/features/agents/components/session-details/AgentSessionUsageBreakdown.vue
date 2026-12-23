@@ -140,6 +140,11 @@ function shareLabel(part: number): string {
 					</dd>
 				</N8nTooltip>
 			</template>
+
+			<template v-if="props.price">
+				<dt>{{ props.price.label }}</dt>
+				<dd>{{ props.price.value }}</dd>
+			</template>
 		</dl>
 
 		<N8nText v-if="!hasCacheData" step="xs" color="text-light">
@@ -192,7 +197,7 @@ function shareLabel(part: number): string {
 	vertical-align: middle;
 	width: var(--spacing--2xs);
 	height: var(--spacing--2xs);
-	margin-right: var(--spacing--3xs);
+	margin-inline-end: var(--spacing--3xs);
 	border-radius: var(--radius--4xs);
 }
 
@@ -238,7 +243,7 @@ function shareLabel(part: number): string {
 		/** Monospace font is OK for UI if numeric values **/
 		font-family: var(--font-family--monospace);
 		font-variant-numeric: tabular-nums;
-		text-align: right;
+		text-align: end;
 	}
 }
 

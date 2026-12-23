@@ -141,6 +141,8 @@ const totalTokens = computed(() =>
 						<span
 							v-if="alert.status === 'pending'"
 							:class="$style.dotContainer"
+							role="img"
+							:aria-label="i18n.baseText('agentSessions.details.pending')"
 							:title="i18n.baseText('agentSessions.details.pending')"
 						>
 							<span
@@ -210,6 +212,7 @@ const totalTokens = computed(() =>
 	border-radius: var(--radius--xl);
 	background: var(--background--surface);
 	box-shadow: var(--shadow--xs);
+	background-clip: padding-box;
 	overflow: hidden;
 }
 
@@ -226,7 +229,7 @@ const totalTokens = computed(() =>
 	width: var(--height--5xs);
 	height: var(--height--5xs);
 	border-radius: 50%;
-	background-color: var(--color--purple-700);
+	background-color: light-dark(var(--color--purple-700), var(--color--purple-400));
 }
 
 .pulse {

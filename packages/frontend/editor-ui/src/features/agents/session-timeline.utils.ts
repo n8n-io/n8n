@@ -313,7 +313,7 @@ const PERSON_REQUEST_TYPES: readonly HitlRequestType[] = ['approval', 'interacti
  */
 function sessionAlertOf(
 	item: TimelineItem,
-	responses: Map<string | undefined, TimelineItem>,
+	responses: Map<string, TimelineItem>,
 	i18n: TimelineI18n,
 ): Omit<SessionAlert, 'key'> | undefined {
 	if (item.kind === 'execution-error') {
@@ -347,7 +347,7 @@ function sessionAlertOf(
 		item.kind === 'suspension' &&
 		PERSON_REQUEST_TYPES.includes(item.hitlRequestType ?? 'interaction')
 	) {
-		const response = responses.get(item.toolCallId);
+		const response = item.toolCallId ? responses.get(item.toolCallId) : undefined;
 		return {
 			kind: 'approval',
 			/** The pulse dot shows that it is a request, so the label is only the tool name. */
@@ -362,11 +362,12 @@ function sessionAlertOf(
 
 /** The alerts of a session, in timeline order. See `sessionAlertOf` for the rules. */
 export function sessionAlertsOf(items: TimelineItem[], i18n: TimelineI18n): SessionAlert[] {
-	const responses = new Map(
-		items
-			.filter((item) => item.kind === 'hitl-response' && item.toolCallId)
-			.map((item) => [item.toolCallId, item]),
-	);
+	const responses = new Map<string, TimelineItem>();
+	for (const item of items) {
+		if (item.kind === 'hitl-response' && item.toolCallId) {
+			responses.set(item.toolCallId, item);
+		}
+	}
 	return items.flatMap((item) => {
 		const alert = sessionAlertOf(item, responses, i18n);
 		return alert ? [{ key: timelineItemKey(item), ...alert }] : [];
