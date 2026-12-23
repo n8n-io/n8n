@@ -1,0 +1,16 @@
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 376-377,1393,5504,8192,14640-14641,30905
+pnpm-workspace.yaml
+  h_8fb27e0cdf6d1e 327
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3d5e74d88411544618f2623d032e3ebebe3ab878",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

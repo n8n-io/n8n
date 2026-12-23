@@ -1,0 +1,19 @@
+.context/ligo-1688-prototype/promote-moved-workflow.html
+  s_083f010a6d6c62::t_7e15e810073a7b 1-460
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "878235dc93109f412b3ece9701cb3da9fa60166b",
+  "prompts": {},
+  "sessions": {
+    "s_083f010a6d6c62": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c75fd2d9-d005-4f93-b1d0-18e974151286",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
