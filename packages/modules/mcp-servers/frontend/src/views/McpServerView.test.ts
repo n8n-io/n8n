@@ -8,6 +8,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { computed, defineComponent } from 'vue';
+import type { NavigationGuardWithThis, RouteLocationNormalized } from 'vue-router';
 
 import { useCreateMcpServerDialog } from '../composables/useCreateMcpServerDialog';
 import {
@@ -54,6 +55,8 @@ const route = vi.hoisted(() => ({
 /** The same route, reactive, so a test can move it to another server. */
 const liveRoute = vi.hoisted(() => ({ current: undefined as typeof route | undefined }));
 const push = vi.hoisted(() => vi.fn());
+/** The guards that the page gives to `onBeforeRouteUpdate`. The page has no real router here. */
+const routeUpdateGuards = vi.hoisted(() => [] as Array<NavigationGuardWithThis<undefined>>);
 vi.mock('vue-router', async (importOriginal) => {
 	const { reactive } = await import('vue');
 	liveRoute.current = reactive(route);
@@ -61,8 +64,19 @@ vi.mock('vue-router', async (importOriginal) => {
 		...(await importOriginal()),
 		useRoute: () => liveRoute.current,
 		useRouter: () => ({ push, resolve: () => ({ href: '/home/mcp-servers' }) }),
+		onBeforeRouteUpdate: (guard: NavigationGuardWithThis<undefined>) => {
+			routeUpdateGuards.push(guard);
+		},
 	};
 });
+
+/** Runs the update guard of the page for a move to `params`, as Vue Router does. */
+function updateRoute(name: string, params: Record<string, string>) {
+	const to = { name, params } as unknown as RouteLocationNormalized;
+	const guard = routeUpdateGuards.at(-1);
+	if (!guard) throw new Error('The page registered no update guard');
+	return guard.call(undefined, to, to, () => {});
+}
 
 const server: McpServerDetailResponse = {
 	id: '0190a8d6-4a2e-7000-8000-000000000001',
@@ -219,6 +233,44 @@ describe('McpServerView', () => {
 		useCreateMcpServerDialog().close();
 		capabilityRegistry.clear();
 		vi.clearAllMocks();
+		routeUpdateGuards.length = 0;
+	});
+
+	describe('move to a server in another project', () => {
+		const OTHER_PROJECT = 'project-2';
+		const otherServer = { projectId: OTHER_PROJECT, serverId: 'server-in-project-2' };
+
+		beforeEach(() => {
+			capabilityRegistry.provide(capabilities.customMcpServersEnabled, () => true);
+		});
+
+		/** The page opens in `project-1`. `otherScopes` apply in `project-2`. */
+		async function renderInProject1(otherScopes: Scope[]) {
+			capabilityRegistry.provide(capabilities.projectPermissions, {
+				scopesFor: (projectId: string) => (projectId === OTHER_PROJECT ? otherScopes : BUILDER),
+				isReadOnly: () => false,
+			});
+			renderComponent();
+			await screen.findByTestId('mcp-server-name');
+		}
+
+		it.each([MCP_SERVER_VIEW, MCP_SERVER_CONNECTIONS_VIEW, MCP_SERVER_LOGS_VIEW])(
+			'sends a person without mcpServer:read in the new project to its workflows (%s)',
+			async (name) => {
+				await renderInProject1(['workflow:list', 'mcpServer:list']);
+
+				expect(updateRoute(name, otherServer)).toEqual({
+					name: VIEWS.PROJECTS_WORKFLOWS,
+					params: { projectId: OTHER_PROJECT },
+				});
+			},
+		);
+
+		it('opens the server for a person with mcpServer:read in the new project', async () => {
+			await renderInProject1(VIEWER);
+
+			expect(updateRoute(MCP_SERVER_VIEW, otherServer)).toBe(true);
+		});
 	});
 
 	describe('Assistant', () => {
@@ -363,6 +415,12 @@ describe('McpServerView', () => {
 				expect(screen.queryByTestId('mcp-server-connection-block') !== null).toBe(shown);
 			},
 		);
+
+		it('does not check the server permission when the route of the Assistant changes', async () => {
+			await renderArtifact();
+
+			expect(updateRoute('InstanceAiThread', { threadId: 'thread-2' })).toBe(true);
+		});
 
 		it('hides breadcrumbs and Assistant hand-off controls', async () => {
 			provideAssistant();
