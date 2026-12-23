@@ -46,21 +46,6 @@ const { OAUTH2_CREDENTIAL_TEST_SUCCEEDED, OAUTH2_CREDENTIAL_TEST_FAILED } = RESP
 
 export type CredentialConnectionTestKind = 'live' | 'token_only' | 'none';
 
-async function oauth2CredTest(
-	this: ICredentialTestFunctions,
-	cred: ICredentialsDecrypted,
-): Promise<INodeCredentialTestResult> {
-	return CredentialsTester.hasAccessToken(cred)
-		? {
-				status: 'OK',
-				message: OAUTH2_CREDENTIAL_TEST_SUCCEEDED,
-			}
-		: {
-				status: 'Error',
-				message: OAUTH2_CREDENTIAL_TEST_FAILED,
-			};
-}
-
 // Covers TLS/SSL, protocol, and remaining network error codes not included in
 // @n8n/backend-network's isTransportFailure / isDnsFailure sets.
 const TLS_OR_PROTOCOL_ERROR_CODE_RE =
@@ -132,10 +117,25 @@ export class CredentialsTester {
 		return 'access_token' in oauthTokenData;
 	}
 
+	private static async oauth2CredTest(
+		this: ICredentialTestFunctions,
+		cred: ICredentialsDecrypted,
+	): Promise<INodeCredentialTestResult> {
+		return CredentialsTester.hasAccessToken(cred)
+			? {
+					status: 'OK',
+					message: OAUTH2_CREDENTIAL_TEST_SUCCEEDED,
+				}
+			: {
+					status: 'Error',
+					message: OAUTH2_CREDENTIAL_TEST_FAILED,
+				};
+	}
+
 	getConnectionTestKind(credentialType: string): CredentialConnectionTestKind {
 		const testFn = this.getCredentialTestFunction(credentialType);
 		if (testFn === undefined) return 'none';
-		if (testFn === oauth2CredTest) return 'token_only';
+		if (testFn === CredentialsTester.oauth2CredTest) return 'token_only';
 		return 'live';
 	}
 
@@ -186,7 +186,7 @@ export class CredentialsTester {
 						(this.credentialTypes.getParentTypes(name).includes('oAuth2Api') ||
 							name === 'oAuth2Api')
 					) {
-						return oauth2CredTest;
+						return CredentialsTester.oauth2CredTest;
 					}
 
 					if (name === credentialType && !!testedBy) {
