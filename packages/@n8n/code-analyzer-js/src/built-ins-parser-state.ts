@@ -1,6 +1,3 @@
-import type { BrokerMessage } from '@/message-types';
-import type { InputDataChunkDefinition } from '@/runner-types';
-
 /**
  * Class to keep track of which built-in variables are accessed in the code
  */
@@ -8,6 +5,8 @@ export class BuiltInsParserState {
 	neededNodeNames: Set<string> = new Set();
 
 	needsAllNodes = false;
+
+	indirect = false;
 
 	needs$env = false;
 
@@ -52,20 +51,6 @@ export class BuiltInsParserState {
 
 	markPrevNodeAsNeeded() {
 		this.needs$prevNode = true;
-	}
-
-	toDataRequestParams(
-		chunk?: InputDataChunkDefinition,
-	): BrokerMessage.ToRequester.TaskDataRequest['requestParams'] {
-		return {
-			dataOfNodes: this.needsAllNodes ? 'all' : Array.from(this.neededNodeNames),
-			env: this.needs$env,
-			input: {
-				include: this.needs$input,
-				chunk,
-			},
-			prevNode: this.needs$prevNode,
-		};
 	}
 
 	static newNeedsAllDataState() {
