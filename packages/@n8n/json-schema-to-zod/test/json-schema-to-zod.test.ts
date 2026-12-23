@@ -343,9 +343,9 @@ describe('local $ref resolution', () => {
 
 		expect(schema.safeParse(validRequest).success).toBe(true);
 		expect(schema.safeParse({ request: {} }).success).toBe(false);
-		expect(schema.safeParse({ request: { customer_id: 'c', period: { start: 'x' } } }).success).toBe(
-			false,
-		);
+		expect(
+			schema.safeParse({ request: { customer_id: 'c', period: { start: 'x' } } }).success,
+		).toBe(false);
 		expect(schema.safeParse({}).success).toBe(false);
 	});
 
@@ -467,6 +467,120 @@ describe('local $ref resolution', () => {
 
 		expect(schema.safeParse({ v: 3 }).success).toBe(true);
 		expect(schema.safeParse({ v: 'x' }).success).toBe(false);
+	});
+
+	test('resolves a ref that points inside a definition', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: {
+				shipping: { $ref: '#/$defs/Order/properties/address' },
+				billing: { $ref: '#/definitions/Order/properties/address' },
+			},
+			required: ['shipping', 'billing'],
+			$defs: {
+				Order: {
+					type: 'object',
+					properties: {
+						address: {
+							type: 'object',
+							properties: { city: { type: 'string' } },
+							required: ['city'],
+						},
+					},
+				},
+			},
+			definitions: {
+				Order: { type: 'object', properties: { address: { type: 'integer' } } },
+			},
+		} as unknown as JSONSchema7Definition);
+
+		expect(schema.safeParse({ shipping: { city: 'Pune' }, billing: 4 }).success).toBe(true);
+		expect(schema.safeParse({ shipping: {}, billing: 4 }).success).toBe(false);
+		expect(schema.safeParse({ shipping: { city: 'Pune' }, billing: 'x' }).success).toBe(false);
+	});
+
+	test('resolves a ref to a local pointer outside $defs/definitions', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: {
+				a: { type: 'integer' },
+				b: { $ref: '#/properties/a' },
+			},
+			required: ['b'],
+		} as unknown as JSONSchema7Definition);
+
+		expect(schema.safeParse({ b: 3 }).success).toBe(true);
+		expect(schema.safeParse({ b: 'x' }).success).toBe(false);
+	});
+
+	test('decodes ~0 and escapes in a deeper pointer', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: {
+				tilde: { $ref: '#/$defs/c~0d' },
+				nested: { $ref: '#/$defs/a~1b/properties/x~1y' },
+			},
+			required: ['tilde', 'nested'],
+			$defs: {
+				'a/b': { type: 'object', properties: { 'x/y': { type: 'boolean' } } },
+				'c~d': { type: 'integer' },
+			},
+		} as unknown as JSONSchema7Definition);
+
+		expect(schema.safeParse({ tilde: 1, nested: true }).success).toBe(true);
+		expect(schema.safeParse({ tilde: 'x', nested: true }).success).toBe(false);
+		expect(schema.safeParse({ tilde: 1, nested: 'x' }).success).toBe(false);
+	});
+
+	test('merges keywords next to the $ref with the target (properties, required, description)', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: {
+				item: {
+					$ref: '#/$defs/Base',
+					description: 'sibling wins',
+					properties: { extra: { type: 'string' } },
+					required: ['extra'],
+				},
+			},
+			required: ['item'],
+			$defs: {
+				Base: {
+					type: 'object',
+					description: 'base description',
+					properties: { id: { type: 'integer' } },
+					required: ['id'],
+				},
+			},
+		} as unknown as JSONSchema7Definition) as z.ZodObject;
+
+		expect(schema.safeParse({ item: { id: 1, extra: 'x' } }).success).toBe(true);
+		expect(schema.safeParse({ item: { extra: 'x' } }).success).toBe(false);
+		expect(schema.safeParse({ item: { id: 1 } }).success).toBe(false);
+		expect(schema.safeParse({ item: { id: 'x', extra: 'x' } }).success).toBe(false);
+		expect(schema.safeParse({ item: { id: 1, extra: 2 } }).success).toBe(false);
+		expect(schema.shape.item.description).toBe('sibling wins');
+	});
+
+	test('keeps arguments named $defs or definitions but not the root sections', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: {
+				$defs: { type: 'string', description: 'a real argument' },
+				definitions: { type: 'array', items: { type: 'integer' } },
+				ref: { $ref: '#/$defs/Name' },
+			},
+			required: ['$defs'],
+			$defs: { Name: { type: 'string' } },
+			definitions: { Other: { type: 'integer' } },
+		} as unknown as JSONSchema7Definition) as z.ZodObject;
+
+		expect(Object.keys(schema.shape).sort()).toEqual(['$defs', 'definitions', 'ref']);
+		expect(schema.safeParse({ $defs: 'x', definitions: [1], ref: 'y' }).success).toBe(true);
+		expect(schema.safeParse({ definitions: [1] }).success).toBe(false);
+		expect(schema.safeParse({ $defs: 1 }).success).toBe(false);
+		expect(schema.safeParse({ $defs: 'x', definitions: ['a'] }).success).toBe(false);
+		expect(schema.safeParse({ $defs: 'x', ref: 1 }).success).toBe(false);
 	});
 
 	test('a schema without $defs/definitions converts exactly as before', () => {
