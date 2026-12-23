@@ -1247,7 +1247,9 @@ describe('A project leaves a Promote environment whose repository does not take 
 
 			expect(failed.status, JSON.stringify(failed.body)).toBe(400);
 			expect(await head(ownRemote)).toBe(before);
-			expect(await linkRows()).toContainEqual(expect.objectContaining({ environmentId: ownPromote.id }));
+			expect(await linkRows()).toContainEqual(
+				expect.objectContaining({ environmentId: ownPromote.id }),
+			);
 			expect(unlinkedEvents()).toEqual([]);
 
 			const retried = await run();

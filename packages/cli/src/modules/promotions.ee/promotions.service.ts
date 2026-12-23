@@ -569,7 +569,6 @@ export class PromotionsService {
 		return outcome;
 	}
 
-	/** Empty when the base branch does not exist yet or does not hold the project. */
 	private async pushProjectRemoval(
 		input: PromotionOperationInput,
 		project: NamedRef,
