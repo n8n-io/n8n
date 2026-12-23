@@ -13,8 +13,8 @@ import type { ResourceKey } from './promotionPreview.selection';
  * The resource tree of the promotion preview pages. Projects, folders and workflows follow the
  * project hierarchy: under the heading "Workflows" when the project has workflows, and as a plain
  * project row when it has none. The workflows of other projects that listed workflows use have
- * their own section, grouped by project. Promote names it "Missing workflow dependencies" and lists
- * only the workflows that the branch does not hold. The other dependencies are grouped by type and
+ * their own section "Workflows used from other projects", grouped by project. Promote lists only
+ * the workflows that the branch does not hold. The other dependencies are grouped by type and
  * appear once, however many workflows use them.
  */
 

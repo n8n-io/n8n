@@ -228,9 +228,7 @@ const tree = computed(() =>
 				{
 					workflows: i18n.baseText('promotions.preview.tree.section.workflows'),
 					workflowDependencies: i18n.baseText(
-						props.direction === 'promote'
-							? 'promotions.preview.tree.section.missingWorkflowDependencies'
-							: 'promotions.preview.tree.section.workflowDependencies',
+						'promotions.preview.tree.section.workflowDependencies',
 					),
 					otherProjects: i18n.baseText('promotions.preview.tree.otherProjects'),
 					ownPersonalProject: i18n.baseText('promotions.preview.tree.ownPersonalProject'),

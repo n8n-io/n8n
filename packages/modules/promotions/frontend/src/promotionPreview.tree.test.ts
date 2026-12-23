@@ -10,7 +10,7 @@ import { buildPreviewTree, cardOrder, type PreviewTreeItem } from './promotionPr
 
 const labels = {
 	workflows: 'workflows',
-	workflowDependencies: 'Workflow dependencies',
+	workflowDependencies: 'Workflows used from other projects',
 	otherProjects: 'Other projects',
 	group: (id: string) => id,
 };
@@ -108,7 +108,7 @@ describe('promotion preview tree', () => {
 		const withProject = buildPreviewTree(named, labels);
 
 		const section = withProject.find((item) => item.id === 'section:workflowDependencies');
-		expect(section).toMatchObject({ label: 'Workflow dependencies', kind: 'section' });
+		expect(section).toMatchObject({ label: 'Workflows used from other projects', kind: 'section' });
 		expect(section?.memberKeys).toBeUndefined();
 		const row = section?.children?.[0];
 		expect(row).toMatchObject({ id: 'locked-project:p7', label: 'Finance', plain: 'project' });

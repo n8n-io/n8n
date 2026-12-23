@@ -27,7 +27,7 @@ import PromotionResourceTree from './PromotionResourceTree.vue';
 const graph = buildSelectionGraph(billingPreview(), 'promote');
 const tree = buildPreviewTree(billingPreview(), {
 	workflows: 'workflows',
-	workflowDependencies: 'Workflow dependencies',
+	workflowDependencies: 'Workflows used from other projects',
 	otherProjects: 'Other projects',
 	group: (id) => id,
 });
@@ -128,7 +128,7 @@ describe('PromotionResourceTree', () => {
 			props: {
 				tree: buildPreviewTree(preview, {
 					workflows: 'workflows',
-					workflowDependencies: 'Workflow dependencies',
+					workflowDependencies: 'Workflows used from other projects',
 					otherProjects: 'Other projects',
 					group: (id) => id,
 				}),
@@ -169,7 +169,7 @@ describe('PromotionResourceTree', () => {
 			props: {
 				tree: buildPreviewTree(preview, {
 					workflows: 'workflows',
-					workflowDependencies: 'Workflow dependencies',
+					workflowDependencies: 'Workflows used from other projects',
 					otherProjects: 'Other projects',
 					group: (id) => id,
 				}),
@@ -292,7 +292,7 @@ describe('PromotionResourceTree', () => {
 			billingPreview(),
 			{
 				workflows: 'workflows',
-				workflowDependencies: 'Workflow dependencies',
+				workflowDependencies: 'Workflows used from other projects',
 				otherProjects: 'Other projects',
 				group: (id) => id,
 			},
@@ -506,7 +506,7 @@ describe('PromotionResourceTree', () => {
 				props: {
 					tree: buildPreviewTree(preview, {
 						workflows: 'workflows',
-						workflowDependencies: 'Workflow dependencies',
+						workflowDependencies: 'Workflows used from other projects',
 						otherProjects: 'Other projects',
 						group: (id) => id,
 					}),
