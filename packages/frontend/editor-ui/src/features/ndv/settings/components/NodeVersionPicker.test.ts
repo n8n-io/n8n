@@ -5,7 +5,7 @@ import NodeVersionPicker from './NodeVersionPicker.vue';
 
 const OLDER_DISABLED =
 	"You can't switch to an older version here. To go back, use Undo or Version History.";
-const DEPRECATED_DISABLED = "Deprecated versions are greyed out. You can't move a node to them.";
+const DEPRECATED_DISABLED = "Deprecated versions are grayed out. You can't move a node to them.";
 const DEPRECATED_TOOLTIP = "This version is deprecated. You can't move the node to it.";
 const UNDO_TEXT =
 	'You can undo the update until you publish. Undoing also removes any edits made after updating.';

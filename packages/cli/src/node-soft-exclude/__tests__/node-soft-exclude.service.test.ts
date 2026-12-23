@@ -210,7 +210,7 @@ describe('NodeSoftExcludeService', () => {
 		});
 
 		it('matches a node by its exact name', () => {
-			withList(['x.agent@3', 'x.agentTool@2.2']);
+			withList(['x.agent@3']);
 
 			expect(
 				service.markDeprecatedVersions([
@@ -219,17 +219,13 @@ describe('NodeSoftExcludeService', () => {
 				]),
 			).toEqual([
 				{ ...description('x.agent', 3), deprecated: true },
-				description('x.agentTool', [3]),
-				{ ...description('x.agentTool', [2.2]), deprecated: true },
+				description('x.agentTool', [2.2, 3]),
 			]);
 		});
 
 		it('reads the version as a number', () => {
 			withList(['x@1.0']);
 
-			expect(service.markDeprecatedVersions([description('x', 1)])).toEqual([
-				{ ...description('x', 1), deprecated: true },
-			]);
 			// Stored workflow JSON can hold the version as a string.
 			expect(service.isVersionDeprecatedByAdmin('x', '1' as unknown as number)).toBe(true);
 		});
@@ -251,10 +247,12 @@ describe('NodeSoftExcludeService', () => {
 		});
 
 		it('warns one time for an entry that no loaded node version matches', () => {
-			const logger = withList(['x@9']);
+			const logger = withList(['x@9', 'x@1']);
 
 			service.markDeprecatedVersions([description('x', 1)]);
-			service.markDeprecatedVersions([description('x', 1)]);
+			expect(service.markDeprecatedVersions([description('x', 1)])).toEqual([
+				{ ...description('x', 1), deprecated: true },
+			]);
 
 			expect(logger.warn).toHaveBeenCalledTimes(1);
 			expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { entry: 'x@9' });

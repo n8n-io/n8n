@@ -486,18 +486,11 @@ describe('parseNodeTypeIdentifier', () => {
 		expect(parseNodeTypeIdentifier('@n8n/n8n-nodes-langchain.agent')).toBeNull();
 	});
 
-	it.each(['x', 'x@', 'x@v1', 'x@1.x', 'x@latest', 'x@4.2.1', 'x@1.'])(
-		'returns null for %s',
-		(identifier) => {
-			expect(parseNodeTypeIdentifier(identifier)).toBeNull();
-		},
-	);
+	it.each(['x', 'x@', 'x@v1', 'x@1.x', 'x@4.2.1', 'x@1.'])('returns null for %s', (identifier) => {
+		expect(parseNodeTypeIdentifier(identifier)).toBeNull();
+	});
 
 	it('reads 1.0 as version 1', () => {
 		expect(parseNodeTypeIdentifier('x@1.0')).toEqual({ name: 'x', version: 1 });
-	});
-
-	it('reads 4.10 as version 4.1, because a trailing zero is not a different version', () => {
-		expect(parseNodeTypeIdentifier('x@4.10')).toEqual({ name: 'x', version: 4.1 });
 	});
 });

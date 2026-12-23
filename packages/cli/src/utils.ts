@@ -31,7 +31,7 @@ export function satisfiesToolCapability(syntheticToolName: string, nodeType: INo
 
 /**
  * Parse a node type identifier string (name@version) into name and version
- * @param identifier - e.g., "n8n-nodes-base.httpRequest@4.2"
+ * @param identifier - for example "n8n-nodes-base.httpRequest@4.2". The version is <major> or <major>.<minor>.
  * @returns { name, version } or null if invalid
  */
 export function parseNodeTypeIdentifier(

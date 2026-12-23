@@ -77,33 +77,32 @@ export class NodeSoftExcludeService {
 
 	private state: SoftExcludeState = emptyState();
 
-	/**
-	 * The versions of `N8N_DEPRECATED_NODE_VERSIONS`, by exact node type name. They are not soft
-	 * exclude: the sources, `state` and `N8N_OVERRIDE_SOFT_EXCLUDE` have no effect on them.
-	 */
+	/** The listed versions by exact node type name. `N8N_OVERRIDE_SOFT_EXCLUDE` has no effect on them. */
 	private readonly adminDeprecated = new Map<string, Set<number>>();
 
-	private readonly reportedUnknownEntries = new Set<string>();
+	/** The list entries that no loaded node version matched yet. Empty after the first check. */
+	private readonly unverified = new Set<string>();
 
 	constructor(
 		private readonly logger: Logger,
 		private readonly nodesConfig: NodesConfig,
 	) {
 		// The list has an effect only while n8n refuses deprecated nodes.
-		if (!nodesConfig.blockDeprecated) return;
-
-		for (const rawEntry of nodesConfig.deprecatedNodeVersions) {
-			const entry = rawEntry.trim();
-			const parsed = parseNodeTypeIdentifier(entry);
-			if (!parsed) {
-				logger.warn(
-					'Ignored an entry of N8N_DEPRECATED_NODE_VERSIONS. Use the format <nodeType>@<version>.',
-					{ entry },
-				);
-				continue;
+		if (nodesConfig.blockDeprecated) {
+			for (const rawEntry of nodesConfig.deprecatedNodeVersions) {
+				const entry = rawEntry.trim();
+				const parsed = parseNodeTypeIdentifier(entry);
+				if (!parsed) {
+					logger.warn(
+						'Ignored an entry of N8N_DEPRECATED_NODE_VERSIONS. Use the format <nodeType>@<version>.',
+						{ entry },
+					);
+					continue;
+				}
+				const versions = this.adminDeprecated.get(parsed.name) ?? new Set<number>();
+				this.adminDeprecated.set(parsed.name, versions.add(parsed.version));
+				this.unverified.add(`${parsed.name}@${parsed.version}`);
 			}
-			const versions = this.adminDeprecated.get(parsed.name) ?? new Set<number>();
-			this.adminDeprecated.set(parsed.name, versions.add(parsed.version));
 		}
 	}
 
@@ -121,20 +120,15 @@ export class NodeSoftExcludeService {
 
 	/**
 	 * Marks the listed versions as deprecated, on copies. A description that covers several
-	 * versions is split when only some of them are listed. Run this before the tool variants are
-	 * generated, so that each variant gets the mark of its base node.
+	 * versions is split when only some of them are listed.
 	 */
 	markDeprecatedVersions(descriptions: INodeTypeDescription[]): INodeTypeDescription[] {
-		const matched = new Set<string>();
-
 		const result = descriptions.flatMap((description): INodeTypeDescription[] => {
-			const versions = Array.isArray(description.version)
-				? description.version
-				: [description.version];
+			const versions = [description.version].flat();
 			const listed = versions.filter((v) => this.isVersionDeprecatedByAdmin(description.name, v));
 			if (listed.length === 0) return [description];
 
-			for (const version of listed) matched.add(`${description.name}@${version}`);
+			for (const version of listed) this.unverified.delete(`${description.name}@${version}`);
 			if (listed.length === versions.length) return [{ ...description, deprecated: true }];
 
 			const open = versions.filter((v) => !listed.includes(v));
@@ -144,17 +138,13 @@ export class NodeSoftExcludeService {
 			];
 		});
 
-		for (const [nodeType, versions] of this.adminDeprecated) {
-			for (const version of versions) {
-				const entry = `${nodeType}@${version}`;
-				if (matched.has(entry) || this.reportedUnknownEntries.has(entry)) continue;
-				this.reportedUnknownEntries.add(entry);
-				this.logger.warn(
-					'Ignored an entry of N8N_DEPRECATED_NODE_VERSIONS. No loaded node has this type and version. For a tool variant, list the base node.',
-					{ entry },
-				);
-			}
+		for (const entry of this.unverified) {
+			this.logger.warn(
+				'Ignored an entry of N8N_DEPRECATED_NODE_VERSIONS. No loaded node has this type and version. For a tool variant, list the base node.',
+				{ entry },
+			);
 		}
+		this.unverified.clear();
 
 		return result;
 	}

@@ -25,8 +25,9 @@ function allVersions(type: INodeType | IVersionedNodeType): number[] {
 type VersionMarks = { deprecated: true; hidden?: true };
 
 /**
- * A copy of the node type whose description has the marks. The loaded node type stays as it is,
- * because several versions can share one description object.
+ * Returns the node type as it is when there are no marks, else a copy whose description has the
+ * marks. The loaded node type stays as it is, because several versions can share one description
+ * object.
  */
 function withMarks(nodeType: INodeType, marks: VersionMarks | undefined): INodeType {
 	if (!marks) return nodeType;
@@ -58,7 +59,7 @@ export class NodeTypes implements INodeTypes {
 	 * version: deprecated and hidden for a version that soft exclude blocks, deprecated for a
 	 * version of `N8N_DEPRECATED_NODE_VERSIONS`.
 	 */
-	private versionMarks(
+	private getVersionMarks(
 		nodeTypeName: string,
 		type: INodeType | IVersionedNodeType,
 		version: number | undefined,
@@ -118,7 +119,7 @@ export class NodeTypes implements INodeTypes {
 		const nodeType = this.loadNodesAndCredentials.getNode(nodeTypeName);
 		const { description } = NodeHelpers.getVersionedNodeType(nodeType.type, version);
 		const descriptionCopy = { ...description };
-		Object.assign(descriptionCopy, this.versionMarks(nodeTypeName, nodeType.type, version));
+		Object.assign(descriptionCopy, this.getVersionMarks(nodeTypeName, nodeType.type, version));
 
 		return {
 			description: descriptionCopy,
@@ -173,13 +174,13 @@ export class NodeTypes implements INodeTypes {
 		if (nodeType.endsWith('Tool') && !isSyntheticTool) {
 			const node = this.loadNodesAndCredentials.getNode(nodeType);
 			const toolNodeType = NodeHelpers.getVersionedNodeType(node.type, version);
-			return withMarks(toolNodeType, this.versionMarks(nodeType, node.type, version));
+			return withMarks(toolNodeType, this.getVersionMarks(nodeType, node.type, version));
 		}
 
 		const node = this.loadNodesAndCredentials.getNode(baseName);
 		const versionedNodeType = NodeHelpers.getVersionedNodeType(node.type, version);
 		// Checked on the base node. A synthetic tool gets the mark of its base node.
-		const marks = this.versionMarks(baseName, node.type, version);
+		const marks = this.getVersionMarks(baseName, node.type, version);
 		if (isSyntheticTool && typeof versionedNodeType.supplyData === 'function') {
 			throw new UnexpectedError('Node already has a `supplyData` method', {
 				extra: { nodeType: baseName },
@@ -198,7 +199,7 @@ export class NodeTypes implements INodeTypes {
 
 		// Cache key must include the version: a base node can be usable as a tool
 		// at several versions (e.g. Notion v2 vs v3), and they must not collide.
-		const cacheKey = `${origType}?version=${version ?? 'default'}`;
+		const cacheKey = `${origType}?version=${version || 'default'}`;
 		const { loadedNodes } = this.loadNodesAndCredentials;
 		if (cacheKey in loadedNodes) {
 			return withMarks(loadedNodes[cacheKey].type as INodeType, marks);
@@ -329,7 +330,10 @@ export class NodeTypes implements INodeTypes {
 			const descriptionCopy = isSyntheticTool
 				? this.buildSyntheticToolDescription(nodeTypeName, description)
 				: { ...description };
-			Object.assign(descriptionCopy, this.versionMarks(baseName, nodeType.type, nodeTypeVersion));
+			Object.assign(
+				descriptionCopy,
+				this.getVersionMarks(baseName, nodeType.type, nodeTypeVersion),
+			);
 
 			// TODO: do we still need this?
 			descriptionCopy.name = descriptionCopy.name.startsWith('n8n-nodes')

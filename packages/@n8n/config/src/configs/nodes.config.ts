@@ -62,11 +62,9 @@ export class NodesConfig {
 	/**
 	 * Node versions to treat as deprecated on this instance, as a JSON array of
 	 * `<nodeType>@<version>` entries, for example `["n8n-nodes-base.httpRequest@1"]`.
-	 * n8n handles a listed version the same way as a deprecated node, which
-	 * `N8N_DEPRECATED_NODES_BLOCK` describes, so saved workflows keep running but you
-	 * can't add or change a node on that version. The list has no effect when
-	 * `N8N_DEPRECATED_NODES_BLOCK` is `false`, and if you list the newest version of a
-	 * node you can't add that node.
+	 * n8n applies the rules of `N8N_DEPRECATED_NODES_BLOCK` to a listed version, so saved
+	 * workflows keep running but you can't add or change a node on that version. The list
+	 * has no effect when `N8N_DEPRECATED_NODES_BLOCK` is `false`.
 	 */
 	@Env('N8N_DEPRECATED_NODE_VERSIONS', deprecatedNodeVersionsSchema)
 	deprecatedNodeVersions: string[] = [];
