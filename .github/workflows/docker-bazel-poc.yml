@@ -1,4 +1,4 @@
-name: 'Docker: Bazel cache PoC'
+name: 'Docker: OCI bindings benchmark'
 
 on:
   push:
@@ -8,64 +8,78 @@ on:
 permissions:
   contents: read
 
+env:
+  INCLUDE_TEST_CONTROLLER: 'true'
+
 jobs:
   seed:
     runs-on: blacksmith-4vcpu-bmi-n8n
     timeout-minutes: 30
     outputs:
       digest: ${{ steps.native.outputs.digest }}
+      key: ${{ steps.native.outputs.key }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
-          persist-credentials: false
+          fetch-depth: 1
       - uses: ./.github/actions/setup-nodejs
         with:
           build-command: pnpm build:n8n
           enable-docker-cache: true
           docker-cache-key: n8n-io/n8n
-      - name: Prepare native sources and compiler
-        run: bash docker/bazel-poc/tools.sh
-      - name: Compile three native addons with an empty cache
+      - name: Build a scratch OCI image with the three bindings
         id: native
-        run: bash docker/bazel-poc/native.sh
+        run: bash docker/bazel-poc/oci.sh seed
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
-          name: native-cache-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/native-cache
-          compression-level: 1
+          name: native-oci-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bindings.tar
+          compression-level: 0
           if-no-files-found: error
           retention-days: 1
-      - name: Assemble and smoke test the cold image
-        run: |
-          bash docker/bazel-poc/prepare.sh
-          EXPECTED_VERSION=$(jq -r .version compiled/package.json) bash docker/bazel-poc/measure.sh
 
-  replay:
+  prepare:
     needs: seed
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        trial: [1, 2, 3]
+        mode: [normal, full, kafka, oci]
     runs-on: blacksmith-4vcpu-bmi-n8n
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
-          persist-credentials: false
+          fetch-depth: 1
       - uses: ./.github/actions/setup-nodejs
         with:
           build-command: pnpm build:n8n
           enable-docker-cache: true
           docker-cache-key: n8n-io/n8n
-      - name: Prepare native sources and compiler
-        run: bash docker/bazel-poc/tools.sh
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download OCI layout
+        if: matrix.mode == 'oci'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.seed.outputs.artifact }}
-          path: ${{ runner.temp }}/native-cache
-      - name: Require three native cache hits and identical binaries
+          path: ${{ runner.temp }}
+      - name: Build and export both CI images
         env:
-          EXPECTED_NATIVE_DIGEST: ${{ needs.seed.outputs.digest }}
-        run: bash docker/bazel-poc/native.sh
-      - name: Assemble and smoke test the warm image
+          MODE: ${{ matrix.mode }}
+          DIGEST: ${{ needs.seed.outputs.digest }}
+          EXPECTED_KEY: ${{ needs.seed.outputs.key }}
+        run: bash docker/bazel-poc/oci.sh "$MODE"
+      - name: Prepare stack database templates
+        env:
+          N8N_STACK_TEMPLATE_DIR: /tmp/n8n-images/stack-templates
         run: |
-          bash docker/bazel-poc/prepare.sh
-          EXPECTED_VERSION=$(jq -r .version compiled/package.json) bash docker/bazel-poc/measure.sh
+          docker load -i /tmp/n8n-images/n8n.tar
+          pnpm --filter n8n-containers stack:prepare
+      - name: Test runtime bindings outside the timed path
+        run: |
+          for check in native-addons kafka-native; do
+            docker run --rm --pull=never --network none -i --entrypoint node n8nio/n8n:local \
+              --input-type=module < ".github/scripts/docker/$check-smoke-check.mjs"
+          done

@@ -1,8 +1,30 @@
-# Blacksmith native cache experiment
+# Blacksmith native bindings benchmark
 
-How much time does a fresh runner save if Bazel restores the native bindings?
-Push `poc/blacksmith-rules-img` to run `Docker: Bazel cache PoC`. The two
-4-vCPU Linux jobs build the application independently. They do not publish an image.
+Push `poc/blacksmith-rules-img` to run `Docker: OCI bindings benchmark`.
+The workflow does not publish an image or write to the PR image cache.
+
+1. The producer compiles the three addons with the production Dockerfile.
+   It exports only the binaries as an OCI image and uploads the archive for one day.
+2. Three trials each use four fresh 4-vCPU Linux runners: normal Docker caching,
+   a forced native stage rebuild, a changed Kafka command, and the OCI image.
+   Check the BuildKit logs for actual misses. A normal build can miss too.
+3. The OCI consumer checks the source hashes, Dockerfile, platform and base
+   pins. It uses the producer manifest digest as a Bake context. It does not
+   start a compiler or Bazel. The runtime COPY destinations stay the same.
+4. Each job exports both CI tarballs, loads n8n and prepares the database
+   templates. The last step tests all three addons outside the timed path.
+
+Measure from checkout through database preparation. Also compare the interval
+from the OCI download (or Bake for controls) through image export. Exclude the
+one-time producer only if the bindings already exist. This test does not time
+registry pulls, the final PR image cache save, or E2E shards. It covers only
+the standard Alpine image. The digest identifies the actual compiler output;
+the input check does not track changes in live Alpine package repositories.
+
+## Earlier Bazel experiment
+
+The previous workflow at `b8ebadccb14` compares a Bazel disk cache restore
+with a cold build. Both Linux jobs build the application independently.
 
 1. Bake builds a compiler from the pinned Node builder and the n8n Dockerfile.
    The cache key includes the builder pin, toolchain recipe, architecture, installed
