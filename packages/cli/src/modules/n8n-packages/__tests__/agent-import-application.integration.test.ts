@@ -663,7 +663,7 @@ it('reuses destination IDs, replaces removed content, skips writes and preserves
 	// The skill save captures no Agent version. The Agent save captures one.
 	expect(await history.count()).toBe(2);
 	expect(
-		await Container.get(AgentTaskSnapshotRepository).findByVersionId(promoted.versionId!),
+		await Container.get(AgentTaskSnapshotRepository).findByVersionId(promoted.versionId!, {}),
 	).toMatchObject([{ taskId: task.id, objective: 'Promoted task objective' }]);
 	const promotedSkills = await skillRefs.readDraft(initial, {});
 	expect(promotedSkills.skillRefs).toEqual(initialSkills.skillRefs);
@@ -807,7 +807,7 @@ it('publishes workflows before an Agent cycle and snapshots the committed defini
 	vi.spyOn(Container.get(AgentTaskService), 'requestReconcile').mockImplementation(async (id) => {
 		const saved = await agents.findById(id);
 		const published = saved?.activeVersionId
-			? await snapshots.findByVersionId(saved.activeVersionId)
+			? await snapshots.findByVersionId(saved.activeVersionId, {})
 			: [];
 		reconciledTasks.set(
 			id,
@@ -842,7 +842,7 @@ it('publishes workflows before an Agent cycle and snapshots the committed defini
 		);
 		const [task] = await tasks.findByAgentId(applied.id);
 		expect(reconciledTasks.get(applied.id)).toEqual([task.id]);
-		expect(await snapshots.findByVersionId(applied.versionId!)).toMatchObject([
+		expect(await snapshots.findByVersionId(applied.versionId!, {})).toMatchObject([
 			{
 				taskId: task.id,
 				enabled: true,

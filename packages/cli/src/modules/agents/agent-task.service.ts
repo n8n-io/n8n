@@ -408,6 +408,7 @@ export class AgentTaskService {
 
 		const snapshots = await this.taskSnapshotRepository.findEnabledByVersionId(
 			agent.activeVersionId,
+			{},
 		);
 		const enabledIds = new Set(snapshots.map((snapshot) => snapshot.taskId));
 
@@ -494,7 +495,7 @@ export class AgentTaskService {
 		// reflect publish time rather than live draft edits.
 		const agent = await this.agentRepository.findOne({ where: { id: agentId } });
 		const snapshot = agent?.activeVersionId
-			? await this.taskSnapshotRepository.findByVersionAndTaskId(agent.activeVersionId, taskId)
+			? await this.taskSnapshotRepository.findByVersionAndTaskId(agent.activeVersionId, taskId, {})
 			: null;
 		if (!agent?.activeVersionId || !snapshot?.enabled || !isProjectAgent(agent)) {
 			this.logger.warn('[AgentTaskService] Task fired but is no longer published and enabled', {

@@ -17,6 +17,7 @@ import { AgentVersionSkillDependency } from '@/modules/agents/entities/agent-ver
 import type { Agent } from '@/modules/agents/entities/agent.entity';
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
 import { AgentHistory } from '@/modules/agents/entities/agent-history.entity';
+import { AgentTaskSnapshot } from '@/modules/agents/entities/agent-task-snapshot.entity';
 import { AgentTaskSnapshotRepository } from '@/modules/agents/repositories/agent-task-snapshot.repository';
 import { AgentTaskRepository } from '@/modules/agents/repositories/agent-task.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
@@ -78,7 +79,9 @@ async function readSourceRecords() {
 			.getRepository(AgentHistory)
 			.find({ order: { versionId: 'ASC' } }),
 		taskRepository.find({ order: { id: 'ASC' } }),
-		taskSnapshotRepository.find({ order: { versionId: 'ASC', taskId: 'ASC' } }),
+		Container.get(DataSource)
+			.getRepository(AgentTaskSnapshot)
+			.find({ order: { versionId: 'ASC', taskId: 'ASC' } }),
 		// The skill rows of the agents, so an export that changes them fails too.
 		readSkillTables(),
 		manager.find(AgentSkillDependency, { order: { agentId: 'ASC', skillId: 'ASC' } }),
@@ -176,6 +179,7 @@ beforeAll(async () => {
 				...task,
 				timezone: task.timezone ?? null,
 			})),
+			{},
 		);
 		await agentRepository.setActiveVersionFenced(
 			agent.id,
