@@ -271,7 +271,7 @@ describe('createWakeupTimersTool', () => {
 		expect(wakeupTimerService.scheduleWakeup).not.toHaveBeenCalled();
 	});
 
-	it('allows eval resourceIds and computes delaySeconds from the injected clock when enabled', async () => {
+	it('allows plain and eval resourceIds and computes delaySeconds from the injected clock when enabled', async () => {
 		const pinnedNow = new Date('2027-09-13T09:00:00.000Z');
 		const expectedWakeAt = new Date('2027-09-13T09:30:00.000Z');
 		wakeupTimerService.scheduleWakeup.mockResolvedValue({
@@ -289,13 +289,13 @@ describe('createWakeupTimersTool', () => {
 			allowEvalResourceId: true,
 		});
 
-		const result = await invoke(
+		const evalResult = await invoke(
 			tool,
 			{ action: 'schedule', delaySeconds: 1800, reason: 'Poll build status' },
 			makeCtx({ threadId: 'eval-thread-1', resourceId: 'eval-user-abc' }),
 		);
 
-		expect(result).toEqual({
+		expect(evalResult).toEqual({
 			status: 'scheduled',
 			timerId: 'eval-timer-1',
 			wakeAt: '2027-09-13T09:30:00.000Z',
@@ -310,14 +310,27 @@ describe('createWakeupTimersTool', () => {
 			}),
 		);
 
-		const unknownResult = await invoke(
+		const plainResult = await invoke(
+			tool,
+			{ action: 'schedule', delaySeconds: 1800, reason: 'Poll build status' },
+			makeCtx({ threadId: 'eval-thread-2', resourceId: 'user-a' }),
+		);
+		expect(plainResult).toEqual({
+			status: 'scheduled',
+			timerId: 'eval-timer-1',
+			wakeAt: '2027-09-13T09:30:00.000Z',
+			reason: 'Poll build status',
+			mode: 'same_session',
+		});
+
+		const taskResult = await invoke(
 			tool,
 			{ action: 'schedule', delaySeconds: 600, reason: 'Check back' },
-			makeCtx({ threadId: 'other-thread', resourceId: 'public-api:user-1' }),
+			makeCtx({ threadId: 'task-thread-1', resourceId: 'task:task-1' }),
 		);
-		expect(unknownResult).toEqual({
+		expect(taskResult).toEqual({
 			status: 'rejected',
-			note: 'Wakeup timers are not available in this session type.',
+			note: 'Wakeup timers are not available inside scheduled task sessions.',
 		});
 	});
 

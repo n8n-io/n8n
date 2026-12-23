@@ -35,7 +35,7 @@ export interface WakeupTimersToolService {
 }
 
 function isSupportedWakeupResourceId(resourceId: string, allowEvalResourceId = false): boolean {
-	if (allowEvalResourceId && resourceId.startsWith('eval-')) return true;
+	if (allowEvalResourceId) return true;
 
 	return Boolean(
 		userIdFromDraftChatMemoryResourceId(resourceId) ??

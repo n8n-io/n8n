@@ -1675,10 +1675,10 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 
 		const wakeupTool = builtAgent.tool.mock.calls
 			.flatMap(([arg]) => (Array.isArray(arg) ? arg : [arg]))
-			.find((t: BuiltTool) => t.name === 'wakeup_timers');
+			.find((t) => (t as BuiltTool).name === 'wakeup_timers') as BuiltTool | undefined;
 
-		expect(wakeupTool?.handler).toBeDefined();
-		const result = await wakeupTool!.handler!(
+		if (!wakeupTool?.handler) throw new Error('Expected wakeup_timers tool');
+		const result = await wakeupTool.handler(
 			{ action: 'schedule', delaySeconds: 1800, reason: 'Check deployment' },
 			{ persistence: { threadId: 'eval-thread-1', resourceId: 'eval-user-1' } },
 		);

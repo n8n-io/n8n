@@ -455,8 +455,9 @@ describe('AgentEvaluationService', () => {
 		});
 
 		const pinnedClock = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
-		await result.preparation.buildRuntime({ pinnedClock });
-		await result.preparation.buildRuntime({ pinnedClock });
+		const driftedMemoryClock = () => new Date('2027-09-13T09:00:25+02:00');
+		await result.preparation.buildRuntime({ pinnedClock, memoryClock: driftedMemoryClock });
+		await result.preparation.buildRuntime({ pinnedClock, memoryClock: driftedMemoryClock });
 
 		const firstWakeup = reconstruction.reconstructFromAgentEntity.mock.calls[0][5]?.wakeupTimers;
 		const secondWakeup = reconstruction.reconstructFromAgentEntity.mock.calls[1][5]?.wakeupTimers;
@@ -469,8 +470,8 @@ describe('AgentEvaluationService', () => {
 			resourceId: 'eval-user-1',
 			principalHash: null,
 			executionId: null,
-			wakeAt: new Date('2027-09-14T09:00:00+02:00'),
-			reason: 'Follow up tomorrow morning',
+			wakeAt: new Date('2027-09-13T09:00:30+02:00'),
+			reason: 'Follow up in 30 seconds',
 			mode: 'same_session',
 		});
 

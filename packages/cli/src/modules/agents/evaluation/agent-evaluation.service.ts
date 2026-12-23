@@ -400,8 +400,7 @@ export class AgentEvaluationService {
 	): AgentRuntimeInstrumentation {
 		const pinnedNow = instrumentation.pinnedClock?.now;
 		const wakeupNow =
-			instrumentation.memoryClock ??
-			(pinnedNow !== undefined ? () => new Date(pinnedNow) : undefined);
+			pinnedNow !== undefined ? () => new Date(pinnedNow) : instrumentation.memoryClock;
 
 		return {
 			...instrumentation,
