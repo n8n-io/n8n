@@ -11,6 +11,7 @@ import type { AgentQueuedTestStreamService } from '../agent-queued-test-stream.s
 import type { FlushableResponse } from '../agent-sse-stream';
 import type { AgentChatAttachment } from '../entities/agent-chat-attachment.entity';
 import type { AgentTurnGate } from '../queue/agent-turn-gate.service';
+import type { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
 
 import { sendStreamToResponse } from '@/response-helper';
 
@@ -55,6 +56,7 @@ describe('AgentChatRelayService', () => {
 		mock<AgentMessageQueueService>(),
 		mock<AgentQueuedTestStreamService>(),
 		attachmentService,
+		mock<AgentTurnPlacement>(),
 		mock<AgentTurnGate>(),
 	);
 
@@ -75,6 +77,7 @@ describe('AgentChatRelayService', () => {
 			const subscription = {
 				accepted: vi.fn(),
 				close: vi.fn(),
+				lastEventAt: vi.fn(() => Date.now()),
 				done: Promise.resolve(),
 			};
 			streams.subscribe.mockReturnValue(subscription);
@@ -89,11 +92,14 @@ describe('AgentChatRelayService', () => {
 				messageQueue,
 				streams,
 				mock<AgentChatAttachmentService>(),
+				mock<AgentTurnPlacement>({
+					goesToWorker: async () => true,
+					queueFull: async () => queueFull,
+					retryAfterSeconds: async () => 42,
+				}),
 				mock<AgentTurnGate>({
 					enterIntake: async () => (intakeFree ? leaveIntake : undefined),
 					openStream: () => (mayOpenStream ? closeStream : undefined),
-					waiting: () => (queueFull ? Number.MAX_SAFE_INTEGER : 0),
-					retryAfterSeconds: () => 42,
 				}),
 			);
 			return { service, streams, subscription, messageQueue, closeStream, leaveIntake };
@@ -169,6 +175,7 @@ describe('AgentChatRelayService', () => {
 			const subscription = {
 				accepted: vi.fn(),
 				close: vi.fn(),
+				lastEventAt: vi.fn(() => Date.now()),
 				done: new Promise<void>((resolve) => {
 					finish = resolve;
 				}),
@@ -178,6 +185,7 @@ describe('AgentChatRelayService', () => {
 				mock<AgentMessageQueueService>(),
 				streams,
 				mock<AgentChatAttachmentService>(),
+				mock<AgentTurnPlacement>(),
 				mock<AgentTurnGate>(),
 			);
 			const writes: string[] = [];
