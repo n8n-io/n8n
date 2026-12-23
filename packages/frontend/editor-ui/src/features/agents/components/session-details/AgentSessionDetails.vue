@@ -7,11 +7,15 @@ import {
 	type IconColor,
 	type IconName,
 } from '@n8n/design-system';
-import { useI18n } from '@n8n/i18n';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, inject } from 'vue';
 
 import { SESSION_TIMELINE_FIX_ERRORS_KEY } from '@/features/agents/components/agentChatInjectionKeys';
-import type { SessionAlertKind, TimelineItem } from '@/features/agents/session-timeline.types';
+import type {
+	SessionAlertKind,
+	SessionAlertStatus,
+	TimelineItem,
+} from '@/features/agents/session-timeline.types';
 import { sessionAlertsOf } from '@/features/agents/session-timeline.utils';
 import type { SessionTimelineMetadata } from '@/features/agents/types';
 import { compactTokenFormatter } from '@/features/agents/utils/token-count';
@@ -30,14 +34,18 @@ const props = defineProps<{
 const i18n = useI18n();
 const fixErrors = inject(SESSION_TIMELINE_FIX_ERRORS_KEY, undefined);
 
-/** Approvals show the pulse dot of the timeline approval card, not an icon. **/
-const alertIcons: Record<
-	Exclude<SessionAlertKind, 'approval'>,
-	{ icon: IconName; color: IconColor }
-> = {
+/** A pending request shows the pulse dot of the timeline approval card instead. **/
+const alertIcons: Record<SessionAlertKind, { icon: IconName; color: IconColor }> = {
 	error: { icon: 'circle-alert', color: 'danger' },
 	guardrail: { icon: 'shield', color: 'warning' },
 	interrupted: { icon: 'circle-pause', color: 'text-light' },
+	approval: { icon: 'user-check', color: 'text-light' },
+};
+
+const answeredLabelKeys: Record<Exclude<SessionAlertStatus, 'pending'>, BaseTextKey> = {
+	approved: 'agentSessions.timeline.approved',
+	declined: 'agentSessions.timeline.declined',
+	responded: 'agentSessions.details.responded',
 };
 
 /** Shows the full label on hover, only when the row cuts it off. **/
@@ -130,9 +138,13 @@ const totalTokens = computed(() =>
 						:key="alert.key"
 						:data-testid="`agent-session-details-alert-${alert.kind}`"
 					>
-						<span v-if="alert.kind === 'approval'" :class="$style.dotContainer">
+						<span
+							v-if="alert.status === 'pending'"
+							:class="$style.dotContainer"
+							:title="i18n.baseText('agentSessions.details.pending')"
+						>
 							<span
-								:class="[$style.dot, alert.pending && $style.pulse]"
+								:class="[$style.dot, $style.pulse]"
 								aria-hidden="true"
 								data-testid="agent-session-details-alert-dot"
 							/>
@@ -141,8 +153,14 @@ const totalTokens = computed(() =>
 						<N8nText step="sm" @mouseenter="titleIfTruncated($event, alert.label)">
 							{{ alert.label }}
 						</N8nText>
-						<template v-if="alert.status" #action>
-							<N8nText step="sm" color="text-light">{{ alert.status }}</N8nText>
+						<template v-if="alert.status && alert.status !== 'pending'" #action>
+							<N8nText
+								step="sm"
+								color="text-light"
+								data-testid="agent-session-details-alert-status"
+							>
+								{{ i18n.baseText(answeredLabelKeys[alert.status]) }}
+							</N8nText>
 						</template>
 						<template v-else-if="alert.kind === 'error' && fixErrors?.isAvailable.value" #action>
 							<N8nTooltip :content="i18n.baseText('agents.builder.preview.fixWithAssistant')">
@@ -184,6 +202,7 @@ const totalTokens = computed(() =>
  **/
 .group {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	grid-auto-rows: minmax(0, auto);
 	min-height: 0;
 	max-height: 75dvh;

@@ -2355,6 +2355,7 @@
 	"agentSessions.details.usage": "Usage",
 	"agentSessions.details.alerts": "Alerts",
 	"agentSessions.details.pending": "Pending",
+	"agentSessions.details.responded": "Responded",
 	"agentSessions.details.toolFailed": "Tool call failed",
 	"agentSessions.details.tokenCount": "{count}t",
 	"agentSessions.timeline.user": "User",

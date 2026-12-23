@@ -186,8 +186,35 @@ describe('AgentSessionDetails alerts', () => {
 			'agent-session-details-alert-error',
 			'agent-session-details-alert-approval',
 		]);
-		expect(rows[1].text()).toContain('agentSessions.details.pending');
+		expect(rows[1].find('[data-testid="agent-session-details-alert-dot"]').exists()).toBe(true);
+		expect(rows[1].find('[data-testid="agent-session-details-alert-status"]').exists()).toBe(false);
 	});
+
+	it.each([
+		['approved', 'agentSessions.timeline.approved'],
+		['declined', 'agentSessions.timeline.declined'],
+		['responded', 'agentSessions.details.responded'],
+	] as const)(
+		'shows a request that was %s with its status and no pulse dot',
+		(hitlResponseStatus, label) => {
+			const wrapper = mountWithItems([
+				pendingRequest,
+				{
+					kind: 'hitl-response',
+					executionId: 'e-2',
+					toolCallId: 'tc-1',
+					hitlRequestType: 'approval',
+					hitlResponseStatus,
+					timestamp: 300,
+				},
+			]);
+			const row = wrapper.get('[data-testid="agent-session-details-alert-approval"]');
+
+			expect(row.find('[data-icon="user-check"]').exists()).toBe(true);
+			expect(row.find('[data-testid="agent-session-details-alert-dot"]').exists()).toBe(false);
+			expect(row.get('[data-testid="agent-session-details-alert-status"]').text()).toBe(label);
+		},
+	);
 
 	it('fixes the errors with the Assistant when the host allows it', async () => {
 		const fixErrors = vi.fn();

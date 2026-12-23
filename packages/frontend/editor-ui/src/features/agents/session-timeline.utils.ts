@@ -333,8 +333,7 @@ function sessionAlertOf(
 		return {
 			kind: 'approval',
 			label: item.backgroundTask.title,
-			status: i18n.baseText('agentSessions.details.pending'),
-			pending: true,
+			status: 'pending',
 		};
 	}
 	if (isErroredTimelineItem(item)) {
@@ -349,15 +348,13 @@ function sessionAlertOf(
 		PERSON_REQUEST_TYPES.includes(item.hitlRequestType ?? 'interaction')
 	) {
 		const response = responses.get(item.toolCallId);
-		const status = response ? timelineItemStatus(response) : undefined;
 		return {
 			kind: 'approval',
 			/** The pulse dot shows that it is a request, so the label is only the tool name. */
 			label:
 				linkedToolDisplayName(item, i18n) ||
 				i18n.baseText(hitlRequestLabelKey(item.hitlRequestType)),
-			status: i18n.baseText(status?.labelKey ?? 'agentSessions.details.pending'),
-			pending: !response,
+			status: response ? (response.hitlResponseStatus ?? 'responded') : 'pending',
 		};
 	}
 	return undefined;

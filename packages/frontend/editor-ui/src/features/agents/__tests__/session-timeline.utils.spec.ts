@@ -1679,12 +1679,12 @@ describe('sessionAlertsOf', () => {
 			{
 				kind: 'approval',
 				label: 'Delete row',
-				status: 'agentSessions.timeline.approved',
+				status: 'approved',
 			},
 			{
 				kind: 'approval',
 				label: 'Delete row',
-				status: 'agentSessions.details.pending',
+				status: 'pending',
 			},
 		]);
 	});
@@ -1725,7 +1725,7 @@ describe('sessionAlertsOf', () => {
 
 		expect(alerts.map(({ kind, label, status }) => ({ kind, label, status }))).toEqual([
 			{ kind: 'error', label: 'Task failed', status: undefined },
-			{ kind: 'approval', label: 'Task suspended', status: 'agentSessions.details.pending' },
+			{ kind: 'approval', label: 'Task suspended', status: 'pending' },
 		]);
 	});
 });

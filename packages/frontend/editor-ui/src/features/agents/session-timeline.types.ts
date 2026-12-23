@@ -44,11 +44,11 @@ export interface SessionAlert {
 	key: string;
 	kind: SessionAlertKind;
 	label: string;
-	/** The state of a request to a person: its response, or pending without one. */
-	status?: string;
-	/** A request that still waits for a person. */
-	pending?: boolean;
+	/** The state of a request to a person: its response, or `pending` without one. */
+	status?: SessionAlertStatus;
 }
+
+export type SessionAlertStatus = HitlResponseStatus | 'pending';
 
 /** Where the tokens of a turn or a thread went. */
 export interface TimelineTokenBreakdown {
