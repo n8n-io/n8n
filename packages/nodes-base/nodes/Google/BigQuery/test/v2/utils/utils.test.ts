@@ -334,28 +334,6 @@ describe('Google BigQuery v2 Utils', () => {
 		]);
 	});
 
-	it('should keep numDmlAffectedRows as a string on version 2.3 when it is larger than a safe integer', () => {
-		const thisArg = mock<IExecuteFunctions>({
-			getNode: () => ({ typeVersion: 2.3 }) as INode,
-			helpers: mock({ constructExecutionMetaData }),
-		});
-
-		expect(
-			prepareOutput.call(
-				thisArg,
-				{ rows: [], schema: {}, numDmlAffectedRows: '9007199254740993', jobComplete: true },
-				0,
-				false,
-				false,
-			),
-		).toEqual([
-			{
-				json: { success: true, numDmlAffectedRows: '9007199254740993' },
-				pairedItem: { item: 0 },
-			},
-		]);
-	});
-
 	it('should return simplified rows on version 2.3 when rows are non-empty even if numDmlAffectedRows is present', () => {
 		const thisArg = mock<IExecuteFunctions>({
 			getNode: () => ({ typeVersion: 2.3 }) as INode,

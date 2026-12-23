@@ -91,14 +91,13 @@ export function prepareOutput(
 			numDmlAffectedRows !== undefined &&
 			numDmlAffectedRows !== null
 		) {
-			// BigQuery sends the count as an int64 string. Keep the string when a number cannot hold it exactly.
-			const affectedRows = Number(numDmlAffectedRows);
 			// DML responses usually have an empty schema object, which gives no data to the user
 			const hasSchema =
 				typeof schema === 'object' && schema !== null && Object.keys(schema).length > 0;
 			responseData = {
 				success: true,
-				numDmlAffectedRows: Number.isSafeInteger(affectedRows) ? affectedRows : numDmlAffectedRows,
+				// BigQuery sends the count as an int64 string
+				numDmlAffectedRows: Number(numDmlAffectedRows),
 				...(hasSchema && includeSchema ? { _schema: schema } : {}),
 			};
 		} else if (rows !== undefined && schema !== undefined) {
