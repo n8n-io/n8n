@@ -65,7 +65,7 @@ const readNodeInputSchema = z.object({
 		.boolean()
 		.optional()
 		.describe(
-			'Slack channel history only: return each message without its text (ts, thread_ts, reply_count, user or bot_id, subtype), to count threads before handing a channel to helpers',
+			"Slack channel history and message search only: return each message without its text (ts, thread_ts, reply_count, user or bot_id, subtype, and the channel for a search), to count threads or the user's own messages per channel without reading them",
 		),
 	timeoutMs: z
 		.number()
@@ -81,7 +81,7 @@ const READ_NODE_DESCRIPTION =
 	'Only operations with a read name run (get, getAll, list, search, read, history, replies and a few more); ' +
 	'HTTP Request, Code, database and community nodes never run. Set `operation` (and `resource`) explicitly. ' +
 	'Slack message reads (channel history and replies, message search) return slim messages: ts, thread_ts, user or bot, text, reply counts, file names. ' +
-	'Set `listOnly` on Slack channel history to count threads without their text. ' +
+	'Set `listOnly` on Slack channel history or message search to count without the text. ' +
 	'Slack time filters (`oldest`, `latest`) take ISO dates such as 2026-12-14T00:00:00Z, never Unix timestamps. ' +
 	"Read the node with `get_node_types` first. Use it to read the user's tools for " +
 	'automation mining; it never posts, sends, updates or deletes.';

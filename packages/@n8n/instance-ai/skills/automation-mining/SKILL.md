@@ -25,8 +25,8 @@ proposal is a candidate for the user to judge; it is not proof of demand,
 feasibility, time saved, or business value. The loop:
 
 1. Take stock of what you can read
-2. Ask where to read
-3. Read the most useful source whole, in its own units, into a ledger of candidate tasks
+2. Count where the user is active, say what you will read, ask three optional questions
+3. Read every place on the list whole, in its own units, into a ledger of candidate tasks
 4. Shape check with the user
 5. Deepen survivors: list the instances, then try to kill each candidate
 6. Keep the report, started at the shape check
@@ -81,14 +81,17 @@ The method below is yours to adapt. These seven are not:
 6. **Pointers, not payloads.** In the chat, refer to records by title, sender
    role and date. Never paste message bodies, email addresses, phone numbers,
    full names of people other than the user, or credentials into your reply.
-7. **The where-to-read question is asked, and its answer is the consent.** Read no
-   content before the answer, and nothing outside what it covers. If the user
-   dismisses it, read nothing. Skip it only when the thread already answers
-   it. Their answer is also the lens.
+7. **Say what you will read before you read it.** Before the read screen
+   (step 2), only count: names, counts and times, never message, email or
+   page text. Then state the read list and let the user change it. Read
+   only what the list holds, plus what the user adds, minus what they skip;
+   a skipped question means "read the list as stated". If the user says to
+   stop or not now, read nothing. Their answers on tedious work and lost
+   time are the lens.
 
 ## When to talk to the user
 
-Batch what is knowable up front into the where-to-read question. Then mine silently:
+Batch what is knowable up front into the read screen. Then mine silently:
 no questions and no progress reports while reading. A cut-off read, a failed
 call, or a source that shows little so far is yours to handle, not news for
 the user: read again, narrower, and go on. Talk again only where being wrong turns
@@ -125,22 +128,21 @@ Check, do not assume:
   holds only this instance's workflows: the user may automate elsewhere (an
   other n8n instance, Zapier, a tool's own rules). When it is empty, say "I
   can see only this instance's workflows" rather than "nothing is automated".
-- Check access before asking where to read, with listing reads only, which
+- Check access before the read screen, with listing reads only, which
   return names and never content: Slack `channel` → `getAll`, Gmail `label` →
   `getAll`, Notion `dataSource` → `search` with no text and `simple` on
   (database names and URLs only). Do not run Notion `page` → `search` before
-  the answer: it also returns database rows, with their property values. Use
+  the read screen: it also returns database rows, with their property values. Use
   `read_node` with a small limit. A credential that exists but cannot list (for example
   "insufficient scope") is reported as not readable, with the reconnect it
-  needs. Read no message, email or page content before the user answers the
-  where-to-read question.
+  needs. Read no message, email or page content before the read screen.
 
 Tell the user in one or two sentences what you can and cannot read: which of
 the six are connected and which are not.
 
 **Offer to connect.** When any of the six is not connected, or the user named
 a tool in their request that is not connected, make ONE `ask_user` call
-before the where-to-read question: a `multi` question "Which tools should I
+before the read screen: a `multi` question "Which tools should I
 connect?" with one option per tool not connected (each with what it adds, for
 example `Google Calendar: your recurring meetings`), the option `None, use
 what is connected` when at least one is, and `freeTextLabel` set to `Other
@@ -162,67 +164,80 @@ with an OAuth2 credential, set the node's `authentication` parameter to
 `oAuth2` (Gmail uses OAuth2 by default), or the node looks for the token
 credential and fails.
 
-### 2. Ask where to read
+### 2. Count, state the read list, ask three optional questions
 
-Ask where to look, never what to automate: the user came because they do not
-know what is repetitive, so do not ask them to name it. Make ONE `ask_user`
-call before reading anything, with one question per tool that is connected
-and passed the access check, and none for a tool that is not:
+Do not ask where to read: everyone picks the places where they are most
+active. Count those places yourself, say what you will read, and ask only
+what the counts cannot see. Never ask the user to type a name you already
+counted, and never ask what to automate: the user came because they do not
+know.
 
-- **Slack**: a `multi` question "Which channels should I read?" with first
-  the option `The channels where I post most` (the default). Do not fill the
-  options from the channel listing: it holds every public channel in the
-  workspace, not the user's own. Set `freeTextLabel` to `Name channels`. Find
-  the IDs of the channels the user names as the Slack section of
-  [mining sources](references/mining-sources.md) says, after the answer. Leave
-  direct messages out. When the user picks the first option, rank their
-  channels after the answer, then confirm (below) before reading any.
-- **Gmail**: a `single` question "Which mail should I read?" with
-  "Conversations I replied to" (default) and "Only one label". Drafts, spam
-  and trash are excluded in both. Most mail sent to a person is notifications;
-  the threads they replied to are where their work is.
-- **Notion**: a `multi` question "Which pages or databases should I read?"
-  with the databases the access check listed, and an option to name pages.
-  A long running page (a daily log, a meeting notes page) is often the best
-  source; ask the user to name one. Search pages by that name only after the
-  answer.
-- **Google Drive**: a `text` question "Which meeting notes or transcripts
-  should I read? Name a folder or a meeting series." Search Drive only after
-  the answer.
-- **Google Calendar**: a `single` question "Should I read your calendar for
-  the window?" with "Yes: meeting titles, times, recurrence and attendee
-  count" (default) and "No". It shows the rituals (recurring meetings) and
-  when writing around them happens; it never shows what was said.
-- **Linear**: a `single` question "Should I open the Linear issues your
-  messages link to?" with "Yes" (default) and "No". Say in the question that
-  you can read an issue (title, state, who made it), not projects, project
-  updates or comments.
-- **Optional, last**: a `text` question "Anything you already find tedious?
-  (optional)". A skipped or empty answer changes nothing; read as chosen
-  above.
+**Count first, without reading text.** Over the window (the last 30 days
+unless the user named another), for each connected tool that passed the
+access check:
 
-The window is the last 30 days unless the user picks another. The answer is
-the user's consent to the scope: read only what it covers. If the user
-dismisses the question, read nothing. Say in one sentence what you would read
-and that you will start when they choose, then stop.
+- **Slack**: the user's own messages per channel, with `message` → `search`,
+  query `from:me after:<day before window> before:<day after window>`,
+  `listOnly: true`, paged by week until every message is counted (a cut-off
+  search is not a count). Each result carries `channel.id` and
+  `channel.name`; keep the IDs. Leave direct messages out of the count.
+- **Gmail**: the threads the user replied to, with `thread` → `getAll`,
+  query `in:sent after:<window start>`. Count threads; do not read snippets.
+- **Google Calendar**: the events in the window with `event` → `getAll`;
+  count the recurring series (`recurringEventId`) and their meetings.
+- **Notion**: the databases from the access check, newest edited first.
+- **Google Drive**: transcript and notes files modified in the window, by
+  name only (see [mining sources](references/mining-sources.md)).
+- **Linear**: nothing to count; it is read through links in the other tools.
+- **Automations**: the user's workflows on this instance (step 1).
 
-**Confirm the Slack channels.** When the user picked "The channels where I
-post most", count their own messages per channel over the window with
-`message` → `search` (`from:me`), page by week until every message is counted
-(a cut-off search is not a count), and keep the channel IDs. Then make one
-more `ask_user` call before reading: a `multi` question "These are the
-channels where you post most. Which should I read?" with the top eight as
-options, each with its count, for example `#support (22)`, and
-`freeTextLabel` set to `Add channels`. Read what the user keeps and adds. This
-question counts as part of the where-to-read question, not as a question while
-reading.
+**The read screen: one message, then ONE `ask_user` call.** First the read
+list, as a statement, one line per tool, never Linear mixed into the Slack
+line:
 
-### 3. First pass: one source, read whole, in its own unit
+```
+Here's where you're most active in the last 30 days. I'll read these:
+Slack: #team-growth (48), #mission-user-research (21), #team-product-design (17)
+Gmail: 12 threads you replied to
+Calendar: 6 recurring meetings
+Notion: Experiment notes, Team actions
+Linear: the issues your messages link to
+Not read: direct messages, channels with fewer than 3 of your messages
+```
 
-Start at the source where work is requested, not announced: the channel or
-mailbox where people ask each other to do things, usually the one the user's
-answer names. Read it whole before considering another, every unit in the
-window, top to bottom. Say what you read and what you could not. Sampling is
+Take up to eight Slack channels, most of the user's messages first, and drop
+a channel with fewer than three. A tool with nothing in the window gets "none
+in the window". Keep the full ranked count per tool for the report.
+
+Then the `ask_user` call, all three questions optional:
+
+1. `text` "Anywhere else I should look, or skip?", for places the counts
+   cannot see (a quiet channel where people ask the user for things, a Notion
+   page, a mail label), a place on the list to leave out, or direct messages
+   in. Find the ID of a channel the user names as the Slack section of
+   [mining sources](references/mining-sources.md) says.
+2. `text` "What feels tedious?": boring work, even when it is quick.
+3. `multi` "Where do you lose the most time?" with four or five kinds of work
+   and `freeTextLabel` set to `Other`. Pick the kinds the list makes likely,
+   in the user's words, never generic buckets: "Posting the same update in
+   more than one place" (several channels, a bot in one of them), "Writing up
+   calls or meetings" (recurring meetings, transcripts), "Sending data or IDs
+   to someone" (threads with an analyst or a support channel), "Chasing people
+   for answers or reviews" (many threads the user started), "Copying things
+   into a tracker" (Notion databases, Linear links).
+
+Answered or skipped, then read: the list, plus what the user added, minus
+what they skipped. Tedious work and lost time steer the ranking (step 7) and
+the kill tests. When both are skipped, say in the report that the ranking
+fell back to volume, which finds the busiest work, not the most painful.
+
+### 3. First pass: every place on the list, read whole, in its own unit
+
+Read every place on the read list, through helpers, before the shape check:
+the list is what the user agreed to, so do not hold a listed tool back as a
+trail. Start with the places where work is requested, not announced: the
+channels or mail where people ask each other to do things. Read each whole,
+every unit in the window, top to bottom. Say what you read and what you could not. Sampling is
 what makes a miner miss tasks; if a source exceeds what you can read, split it
 by channel or by week, never skim. How to read each tool, and how to page:
 [mining sources](references/mining-sources.md).
@@ -310,7 +325,7 @@ with `delegate_subagent` (subAgentId `inline`), at most five at once. If `delega
 to look for one pattern will find it. A helper starts with a fresh context and
 only read tools (`read_node`, `get_node_types`, `list_credentials`); it cannot
 write, build, or ask the user anything, and it never sees this conversation.
-So the call carries everything: the brief, the user's answer verbatim, the
+So the call carries everything: the brief, the read list and the user's answers verbatim, the
 slice, the credential id and name, the window, and the ledger format. Brief
 and ledger format: [mining worker brief](references/mining-worker-brief.md).
 Each helper returns its ledger as its final answer. Merge in the same turn,
@@ -424,7 +439,7 @@ or fewer across all tools.
 ### 6. The report
 
 Keep one report in this thread, started at the shape check and completed
-before the proposals: date, the user's answer, tools read with windows and unit
+before the proposals: date, the read list with every tool's full ranked count, the user's answers (and, when tedious work and lost time were both skipped, that the ranking fell back to volume), tools read with windows and unit
 counts, how many helpers read which slices, the cards as shown and the user's
 steer, the ledger with every instance list and every strike named
 (machine-made and user drops included), the ranked list below the line (step 7b),
@@ -436,8 +451,10 @@ later thread can read past conversations, it looks for it there first.
 
 Choose from the survivors. Five is a maximum; an empty result is valid; do
 not fill the list. Do not rank by volume: the loudest stream is usually
-acknowledgements or bot posts. Rank by supported need and how easy the
-workflow is to try first; prefer one that runs on tools already connected.
+acknowledgements or bot posts. Rank first by the user's own answers: a
+survivor that matches what they called tedious or where they lose time comes
+first. Then by supported need and how easy the workflow is to try first;
+prefer one that runs on tools already connected.
 Two survivors that write the same record on the same trigger are one
 proposal.
 

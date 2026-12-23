@@ -18,6 +18,9 @@ const SLIM_ATTACHMENT_TEXT_MAX_CHARS = 2_000;
 
 /** Slack operations whose items are messages. */
 const SLACK_MESSAGE_READS = new Set(['channel:history', 'channel:replies', 'message:search']);
+
+/** The Slack reads that can count without text: a channel's threads, or the user's own messages. */
+const LIST_ONLY_READS = new Set(['channel:history', 'message:search']);
 /** Google Calendar operations whose items are events. */
 const CALENDAR_EVENT_READS = new Set(['event:getAll', 'event:get']);
 
@@ -108,6 +111,7 @@ export function slimSlackMessage(message: Json): Json {
  * helpers: which thread, how many replies, a person or a bot. About 80 characters.
  */
 export function listSlackMessage(message: Json): Json {
+	const channel = isObject(message.channel) ? message.channel : undefined;
 	return compact({
 		ts: message.ts,
 		thread_ts: message.thread_ts,
@@ -115,6 +119,8 @@ export function listSlackMessage(message: Json): Json {
 		user: message.user,
 		bot_id: message.bot_id,
 		subtype: message.subtype,
+		// Search results name the channel, so a search counts the user's messages per channel.
+		channel: channel ? compact({ id: channel.id, name: channel.name }) : undefined,
 	});
 }
 
@@ -165,9 +171,9 @@ export function checkListOnly(
 	nodeType: string,
 	parameters: Record<string, unknown>,
 ): string | undefined {
-	return isSlack(nodeType) && readKey(parameters) === 'channel:history'
+	return isSlack(nodeType) && LIST_ONLY_READS.has(readKey(parameters))
 		? undefined
-		: '`listOnly` works only for Slack channel history. Leave it out for other reads.';
+		: '`listOnly` works only for Slack channel history and message search. Leave it out for other reads.';
 }
 
 /**

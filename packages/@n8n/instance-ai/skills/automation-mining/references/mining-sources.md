@@ -71,11 +71,12 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
   ISO dates, such as `2026-12-14T00:00:00Z`: the node reads them as dates, and
   a Unix timestamp fails with `invalid_ts_latest`; `channel` → `replies` for the
   threads you open; `message` → `search` for the user's own messages
-  (`from:me`) only to rank channels and find IDs, never as the read.
+  (`from:me`, with `listOnly: true`) only to count them per channel and find
+  IDs, never as the read.
 - **Channel IDs:** `history` and `replies` need a channel ID; a name returns
   `channel_not_found`. The node takes no channel names. Never page through
   `channel` → `getAll` to find an ID: a company workspace has thousands of
-  channels and Slack rate-limits the listing. After the user answers, find
+  channels and Slack rate-limits the listing. For a channel the user names, find
   each named channel's ID with `message` → `search`, query `in:#<name>`,
   limit 1: each result carries `channel.id`. The search with `from:me` that
   ranks the user's channels gives their IDs the same way. Private channels
@@ -86,7 +87,10 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
 - **Count without text:** `listOnly: true` on `channel` → `history` returns
   each message as `ts`, `thread_ts`, `reply_count`, `user` or `bot_id`, and
   `subtype`, about 80 bytes, so a month of a busy channel fits one read. Use
-  it to count before handing a channel to helpers; it works for history only.
+  it to count before handing a channel to helpers. On `message` → `search` it
+  also keeps `channel.id` and `channel.name`, so a `from:me` search counts the
+  user's messages per channel without their text. It works for these two
+  reads only.
 - **Slim messages:** `read_node` returns each Slack message slim: `ts`,
   `thread_ts`, `user` or `username`, `bot_id`, `bot_name`, `app_id`,
   `subtype`, `text` (up to 4,000 characters, then marked shortened; taken from
@@ -154,8 +158,9 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
   Drive `file` → `download`: it returns a file, not text you can read.
   Credentials: `googleDriveOAuth2Api` and `googleDocsOAuth2Api`, with the
   node's `authentication` set to `oAuth2`.
-- **Before the answer:** do not search Drive. Ask which folder or which
-  meeting series to read; search only after the answer.
+- **Before the read screen:** list transcript and notes files by name and
+  date only, never their text; the user can add a folder or a meeting series
+  in "Anywhere else I should look".
 - **Unit:** one meeting: one transcript or notes document, keyed by its file
   ID and date. Read the meetings in the window, newest first.
 - **Maker:** a transcript or notes document a recorder (Gemini, a note-taker

@@ -145,8 +145,24 @@ describe('listOnly', () => {
 		);
 	});
 
-	it('applies only to Slack channel history', () => {
+	it('keeps the channel of a search result, to count messages per channel', () => {
+		expect(
+			listSlackMessage({
+				ts: '2.0',
+				user: 'U123',
+				text: 'my message',
+				permalink: 'https://example.slack.com/archives/C1/p2',
+				channel: { id: 'C1', name: 'team-growth', is_private: false },
+			}),
+		).toEqual({ ts: '2.0', user: 'U123', channel: { id: 'C1', name: 'team-growth' } });
+		expect(slimItemFor(SLACK, { resource: 'message', operation: 'search' }, true)).toBe(
+			listSlackMessage,
+		);
+	});
+
+	it('applies only to Slack channel history and message search', () => {
 		expect(checkListOnly(SLACK, { resource: 'channel', operation: 'history' })).toBeUndefined();
+		expect(checkListOnly(SLACK, { resource: 'message', operation: 'search' })).toBeUndefined();
 		expect(checkListOnly(SLACK, { resource: 'channel', operation: 'replies' })).toEqual(
 			expect.any(String),
 		);
