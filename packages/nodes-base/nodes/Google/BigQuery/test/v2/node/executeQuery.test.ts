@@ -261,6 +261,33 @@ describe('Test Google BigQuery V2, executeQuery DML output', () => {
 		]);
 	});
 
+	it('should return numDmlAffectedRows when schema is absent and Return Integers as Numbers is enabled', async () => {
+		const { executeFunctions } = createExecuteFunctions({
+			sqlQuery: 'DELETE FROM dataset.target WHERE id = 1',
+			options: { returnAsNumbers: true },
+			jobResponse: {
+				kind: 'bigquery#job',
+				jobReference: { projectId: 'test-project', jobId: 'job_dml_numbers', location: 'US' },
+				status: { state: 'DONE' },
+			},
+			queryResponse: {
+				kind: 'bigquery#getQueryResultsResponse',
+				jobReference: { projectId: 'test-project', jobId: 'job_dml_numbers', location: 'US' },
+				jobComplete: true,
+				numDmlAffectedRows: '1',
+			},
+		});
+
+		const result = await execute.call(executeFunctions);
+
+		expect(result).toEqual([
+			{
+				json: { success: true, numDmlAffectedRows: 1 },
+				pairedItem: { item: 0 },
+			},
+		]);
+	});
+
 	it('should still return zero items for a SELECT query with no matching rows', async () => {
 		const { executeFunctions, requestOAuth2 } = createExecuteFunctions({
 			sqlQuery: 'SELECT id, val FROM dataset.target WHERE 1 = 0',
@@ -328,7 +355,7 @@ describe('Test Google BigQuery V2, executeQuery DML output', () => {
 		]);
 	});
 
-	it('should include _schema on DML output when Include Schema in Output is enabled', async () => {
+	it('should not add an empty _schema to DML output when Include Schema in Output is enabled', async () => {
 		const { executeFunctions, requestOAuth2 } = createExecuteFunctions({
 			sqlQuery: "UPDATE dataset.target SET val = 'x' WHERE id = 1",
 			options: { includeSchema: true },
@@ -357,7 +384,6 @@ describe('Test Google BigQuery V2, executeQuery DML output', () => {
 				json: {
 					success: true,
 					numDmlAffectedRows: 1,
-					_schema: {},
 				},
 				pairedItem: { item: 0 },
 			},

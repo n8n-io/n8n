@@ -301,7 +301,7 @@ describe('Google BigQuery v2 Utils', () => {
 		).toEqual([{ json: { success: true, numDmlAffectedRows: 3 }, pairedItem: { item: 2 } }]);
 	});
 
-	it('should include _schema on version 2.3 DML output when includeSchema is true', () => {
+	it('should include _schema on version 2.3 DML output only when the schema is not empty', () => {
 		const thisArg = mock<IExecuteFunctions>({
 			getNode: () => ({ typeVersion: 2.3 }) as INode,
 			helpers: mock({ constructExecutionMetaData }),
@@ -315,9 +315,42 @@ describe('Google BigQuery v2 Utils', () => {
 				false,
 				true,
 			),
+		).toEqual([{ json: { success: true, numDmlAffectedRows: 2 }, pairedItem: { item: 0 } }]);
+
+		const schema = { fields: [{ name: 'id', type: 'INTEGER' }] };
+		expect(
+			prepareOutput.call(
+				thisArg,
+				{ rows: [], schema, numDmlAffectedRows: '2', jobComplete: true },
+				0,
+				false,
+				true,
+			),
 		).toEqual([
 			{
-				json: { success: true, numDmlAffectedRows: 2, _schema: {} },
+				json: { success: true, numDmlAffectedRows: 2, _schema: schema },
+				pairedItem: { item: 0 },
+			},
+		]);
+	});
+
+	it('should keep numDmlAffectedRows as a string on version 2.3 when it is larger than a safe integer', () => {
+		const thisArg = mock<IExecuteFunctions>({
+			getNode: () => ({ typeVersion: 2.3 }) as INode,
+			helpers: mock({ constructExecutionMetaData }),
+		});
+
+		expect(
+			prepareOutput.call(
+				thisArg,
+				{ rows: [], schema: {}, numDmlAffectedRows: '9007199254740993', jobComplete: true },
+				0,
+				false,
+				false,
+			),
+		).toEqual([
+			{
+				json: { success: true, numDmlAffectedRows: '9007199254740993' },
 				pairedItem: { item: 0 },
 			},
 		]);
