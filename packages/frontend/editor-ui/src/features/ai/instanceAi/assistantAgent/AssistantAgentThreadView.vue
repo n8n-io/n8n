@@ -54,6 +54,7 @@ import type { WorkflowArtifactReference } from '@/features/ai/assistant-at-menti
 
 import { provideArtifactAgentTargets } from '../artifactAgentTargets';
 import { provideArtifactThread } from '../artifactThread';
+import { useRestrictedTypes } from '../restrictedTypes';
 import { useAssistantCreditsStore } from '../assistantCredits.store';
 import ApprovalModeSelector from '../components/ApprovalModeSelector.vue';
 import AttachmentPreview from '../components/AttachmentPreview.vue';
@@ -781,9 +782,11 @@ provideOpenResource({
 	open: preview.openTab,
 });
 // Links to the resources of the thread open in the preview, as in the current Assistant.
+const restrictedTypes = useRestrictedTypes(() => thread.artifactTurns);
 provide(AGENT_CHAT_MARKDOWN_HOST_KEY, {
 	resources: () => [...thread.resourceNameIndex.values()],
 	linkableResources: () => [...thread.producedArtifacts.values()],
+	restrictedTypes: () => restrictedTypes.value,
 	artifactLinks: useArtifactLinks(),
 });
 watch(

@@ -2,9 +2,16 @@
 import type { useArtifactLinks } from '@/features/ai/instanceAi/artifactLinks';
 import { N8nCodeBlock, N8nMarkdown } from '@n8n/design-system';
 import ChatResourceLink from './ChatResourceLink.vue';
+import ChatRestrictedTypeMarker from './ChatRestrictedTypeMarker.vue';
 import { computed } from 'vue';
 import type { PluginSimple } from 'markdown-it';
-import { decorateResourceNames, type ChatResource } from './ChatMarkdown.utils';
+import {
+	decorateResourceNames,
+	decorateRestrictedTypeMentions,
+	parseRestrictedTypeHref,
+	type ChatResource,
+	type ChatRestrictedType,
+} from './ChatMarkdown.utils';
 import type { AgentTestTarget } from '@/features/agents/utils/agentTestUrl';
 import { useChatMarkdownOptions, type ChatMarkdownOptions } from './useChatMarkdownOptions';
 
@@ -18,6 +25,8 @@ const props = withDefaults(
 		filterInternalBlocks?: boolean;
 		resources?: readonly ChatResource[];
 		linkableResources?: readonly ChatResource[];
+		/** The types that a policy blocks. A mention of one gets the restriction marker. */
+		restrictedTypes?: readonly ChatRestrictedType[];
 		agentPreviewTarget?: AgentTestTarget;
 		openWorkflowPreview?: (id: string) => boolean;
 		openDataTablePreview?: (id: string, projectId: string) => boolean;
@@ -42,7 +51,9 @@ const processedContent = computed(() => {
 				)
 				.trim()
 		: props.content;
-	return props.streaming ? content : decorateResourceNames(content, props.linkableResources ?? []);
+	if (props.streaming) return content;
+	const marked = decorateRestrictedTypeMentions(content, props.restrictedTypes ?? []);
+	return decorateResourceNames(marked, props.linkableResources ?? []);
 });
 const markdown = useChatMarkdownOptions(() => props.options);
 </script>
@@ -56,7 +67,14 @@ const markdown = useChatMarkdownOptions(() => props.options);
 		:plugins="[...markdown.plugins.value, ...(props.plugins ?? [])]"
 	>
 		<template #link="link">
+			<ChatRestrictedTypeMarker
+				v-if="parseRestrictedTypeHref(link.href) !== undefined"
+				:label="link.label"
+				:href="link.href"
+				:restricted-types="props.restrictedTypes ?? []"
+			/>
 			<ChatResourceLink
+				v-else
 				v-bind="link"
 				:resources="props.resources"
 				:agent-preview-target="props.agentPreviewTarget"
