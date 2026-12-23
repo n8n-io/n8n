@@ -231,12 +231,15 @@ export class AgentTurnExecutionService {
 				return;
 			}
 
-			// The runtime throws a plain abort error when this process interrupts the
-			// turn, for example at shutdown. Throw the reason instead, so callers can
-			// tell the user that the turn was interrupted, also from a worker.
+			// The runtime throws a plain abort error when this process stops the turn
+			// (for example on shutdown, lost heartbeat, or the turn time limit). Throw
+			// the reason instead, so callers report the real cause, also from a worker.
 			const reason: unknown = turn?.options.abortSignal?.reason;
 			const thrown =
-				isAgentExecutionInterrupted(reason) && !isAgentExecutionInterrupted(error) ? reason : error;
+				(isAgentExecutionInterrupted(reason) && !isAgentExecutionInterrupted(error)) ||
+				(reason instanceof AgentTurnTimeoutError && isAbortError(error))
+					? reason
+					: error;
 			state.executionError = thrown;
 			const formatted = await config.formatError?.(thrown);
 			recorder.record({ type: 'error', error: formatted?.message ?? thrown });
@@ -387,14 +390,15 @@ export class AgentTurnExecutionService {
 			}
 
 			// The runtime reports an abort mid-stream as a plain abort error chunk. When
-			// shutdown or a lost heartbeat interrupted the turn, report that reason
-			// instead, so the chat replies show the "send it again" text.
+			// shutdown, a lost heartbeat, or the turn time limit stopped the turn, report
+			// that reason instead, so callers see the real cause.
 			const abortReason = turn.options.abortSignal?.reason;
 			if (
 				chunk.type === 'error' &&
 				turn.options.abortSignal?.aborted &&
-				isAgentExecutionInterrupted(abortReason) &&
-				!isAgentExecutionInterrupted(chunk.error)
+				((isAgentExecutionInterrupted(abortReason) && !isAgentExecutionInterrupted(chunk.error)) ||
+					(abortReason instanceof AgentTurnTimeoutError &&
+						!(chunk.error instanceof AgentTurnTimeoutError)))
 			) {
 				const { isAbortError } = await import('@n8n/agents');
 				if (isAbortError(chunk.error)) chunk = { ...chunk, error: abortReason };
@@ -525,13 +529,19 @@ export class AgentTurnExecutionService {
 	): Promise<boolean> {
 		if (state.executionError !== undefined) {
 			const { isAbortError } = await import('@n8n/agents');
-			// An interrupted turn reports the interrupt reason in place of its abort
-			// error, for the reply text only. It still ends as cancelled.
-			if (!isAbortError(state.executionError) && !isAgentExecutionInterrupted(state.executionError))
+			// An interrupted or timed-out turn reports its reason in place of the
+			// runtime's abort error for the reply text only. It still finalizes as
+			// cancelled so `withTimeoutOutcome` records timeouts cleanly.
+			if (
+				!isAbortError(state.executionError) &&
+				!isAgentExecutionInterrupted(state.executionError) &&
+				!(state.executionError instanceof AgentTurnTimeoutError)
+			)
 				return false;
 		}
 		const signal = turn.options.abortSignal;
-		const completedOrSuspended = state.receivedFinish || recorder.suspended;
+		const completedOrSuspended =
+			(state.receivedFinish && state.executionError === undefined) || recorder.suspended;
 		if (
 			signal?.aborted === true &&
 			!(completedOrSuspended && signal.reason instanceof AgentTurnTimeoutError)
