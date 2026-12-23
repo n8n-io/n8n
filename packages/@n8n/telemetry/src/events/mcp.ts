@@ -1,3 +1,4 @@
+import { MCP_SERVER_OAUTH_OUTCOMES, MCP_SERVER_OAUTH_STEPS } from '@n8n/api-types';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
@@ -22,6 +23,73 @@ const nudgeSurface = z
 	);
 
 export const MCP_TELEMETRY = defineTelemetryEvents({
+	OAUTH_FLOW_SUMMARY: {
+		name: 'MCP server recorded OAuth flow summary',
+		description:
+			'Counts OAuth outcomes for the instance MCP server each time the telemetry buffer flushes. An unavailable authorization means that instance MCP access was off.',
+		userIdOptional: true,
+		properties: z.object({
+			steps: z.array(
+				z.object({
+					step: z.enum(MCP_SERVER_OAUTH_STEPS),
+					outcome: z.enum(MCP_SERVER_OAUTH_OUTCOMES),
+					count: z.number().int().positive(),
+				}),
+			),
+			refreshed_tokens_accepted: z
+				.number()
+				.int()
+				.nonnegative()
+				.optional()
+				.describe(
+					'Refreshed tokens that authenticated a POST within five minutes. Each token counts once, even if the RPC fails. Omitted on multi-main instances.',
+				),
+			matched_refresh_handshakes: z
+				.number()
+				.int()
+				.nonnegative()
+				.optional()
+				.describe(
+					'First successful handshakes within five minutes of refresh. They can overlap with accepted tokens from this or the previous interval. Omitted on multi-main instances.',
+				),
+			matched_handshakes: z
+				.number()
+				.int()
+				.nonnegative()
+				.optional()
+				.describe(
+					'First successful handshakes within five minutes of code exchange. The exchange can fall in the previous interval. Omitted on multi-main instances.',
+				),
+		}),
+	},
+	USER_CONNECTED_TO_MCP_SERVER: {
+		name: 'User connected to MCP server',
+		description:
+			'The instance MCP server accepted or rejected a handshake, or rejected a request before authentication. A signed-out probe does not indicate an OAuth attempt.',
+		userIdOptional: true,
+		properties: z.object({
+			request_category: z.enum(['get_probe', 'initialize', 'discover', 'other']),
+			mcp_connection_status: z.enum(['success', 'error']),
+			user_id: z.string().optional(),
+			user_kind: z.enum(['person', 'service']).optional(),
+			client_name: z
+				.enum([...clientBrand.unwrap().options, 'codex', 'antigravity', 'n8n', 'other'])
+				.optional()
+				.describe('Known client family or other. Absent when the client gives no name.'),
+			client_version: z
+				.string()
+				.optional()
+				.describe('Major and minor version of a recognized client.'),
+			protocol_version: z.string().optional(),
+			auth_type: z.enum(['oauth', 'api_key', 'unknown']).optional(),
+			http_status: z.number().int().optional(),
+			error: z.string().optional(),
+			error_details: z.string().optional(),
+			reason: z.string().optional(),
+			'$feature/140_mcp_empty_preferences_note': z.string().optional(),
+			'$feature/166_minified_mcp_server_instructions': z.string().optional(),
+		}),
+	},
 	UNAVAILABLE_TOOL_REQUESTED: {
 		name: 'MCP client requested unavailable tool',
 		description:

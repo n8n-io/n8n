@@ -325,19 +325,47 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Identify the Knip scan
+        id: identity
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          PR_NUMBER: ${{ github.event.number }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          if [[ -n "$WORKFLOW_SHA" && -n "${ImageVersion:-}" && -n "${ImageOS:-}" ]]; then
+            echo "scan=Run knip (PR $PR_NUMBER, $(git rev-parse HEAD), $WORKFLOW_SHA, $ImageOS/$RUNNER_ARCH/$ImageVersion)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Find an earlier successful scan
+        id: prior
+        if: >-
+          steps.identity.outputs.scan != '' && github.run_attempt == '1' &&
+          contains(fromJSON('["edited","labeled","unlabeled"]'), github.event.action)
+        continue-on-error: true
+        uses: ./.github/actions/run-workflow-script
+        with:
+          script: .github/scripts/quality/find-knip-result.mjs
+          github-token: ${{ github.token }}
+        env:
+          KNIP_SCAN_STEP: ${{ steps.identity.outputs.scan }}
 
       - name: Setup Node.js
+        if: steps.prior.outputs.result == ''
         uses: ./.github/actions/setup-nodejs
         with:
           # knip loads every vite, vitest, eslint and stylelint config file. These
           # import the shared config packages from `dist`, so build those first.
           build-command: pnpm turbo run build build:lint-config build:test-tooling --filter=@n8n/vitest-config --filter=@n8n/oxlint-config --filter=@n8n/eslint-config --filter=@n8n/stylelint-config --filter=@n8n/frontend-vite-config --filter=@n8n/eslint-plugin-community-nodes --filter=@n8n/node-cli
 
-      - name: Run knip
+      - name: ${{ steps.identity.outputs.scan || 'Run knip' }}
+        if: steps.prior.outputs.result == ''
         run: pnpm knip
 
   check-do-not-merge:

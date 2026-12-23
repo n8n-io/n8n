@@ -1,6 +1,6 @@
 {
   "name": "@n8n/cli",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Client CLI for n8n — manage workflows, executions, and credentials from the terminal",
   "license": "LicenseRef-n8n-sustainable-use",
   "bin": {
@@ -99,7 +99,7 @@
     "@types/node": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
-    "tsdown": "catalog:typescript",
+    "tsdown": "catalog:",
     "typescript": "catalog:typescript",
     "vitest": "catalog:"
   }

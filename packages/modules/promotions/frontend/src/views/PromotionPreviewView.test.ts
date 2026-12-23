@@ -305,7 +305,8 @@ describe('PromotionPreviewView', () => {
 		},
 	);
 
-	it('explains blockers instead of asking to select a change when every Apply change is blocked', async () => {
+	// A variable that the branch needs is not on this instance, so it blocks both workflows.
+	function mockEveryApplyChangeBlocked() {
 		const preview = previewWithCheck(
 			check({ missingBindings: [{ ...variable, consumers: consumers('w1', 'w3') }] }),
 		);
@@ -317,18 +318,38 @@ describe('PromotionPreviewView', () => {
 			],
 			dependencies: [],
 		});
+	}
 
-		const { getByTestId, findByRole, queryByTestId, queryByText } = await renderApply();
+	it('explains blockers instead of asking to select a change when every Apply change is blocked', async () => {
+		mockEveryApplyChangeBlocked();
+
+		const { getByRole, getByTestId, findByRole, queryByText } = await renderApply();
 		const submit = getByTestId('promotion-preview-submit');
+		const reason = getByTestId('promotion-preview-submit-blocked');
+		expect(getByRole('tab', { name: /Changes/ })).toHaveAttribute('aria-selected', 'true');
 		expect(submit).toHaveAttribute('aria-disabled', 'true');
-		expect(queryByTestId('promotion-preview-submit-blocked')).not.toBeInTheDocument();
+		// Users see the reason without the tooltip, and the button is described by it.
+		expect(reason).toHaveTextContent('Resolve the issues to apply the changes.');
+		expect(submit).toHaveAttribute('aria-describedby', reason.id);
+		expect(submit).toHaveAccessibleDescription(/^Resolve the issues to apply the changes\./);
 
 		await userEvent.hover(submit);
-		const tooltip = await findByRole('tooltip', { hidden: true });
-		expect(tooltip).toHaveTextContent('Resolve the blockers to apply the changes.');
-		expect(submit).toHaveAttribute('aria-describedby', tooltip.id);
-		expect(submit).toHaveAccessibleDescription('Resolve the blockers to apply the changes.');
+		expect(await findByRole('tooltip', { hidden: true })).toHaveTextContent(
+			'Resolve the issues to apply the changes.',
+		);
 		expect(queryByText('Select at least one change to apply.')).not.toBeInTheDocument();
+	});
+
+	it('opens the Issues tab from the marker on a card, and moves focus to the tab', async () => {
+		mockEveryApplyChangeBlocked();
+
+		const { getAllByTestId, getByRole } = await renderApply();
+		card(getAllByTestId, 'workflow:w1').getByTestId('promotion-preview-card-blocker').focus();
+		await userEvent.keyboard('{Enter}');
+
+		const issues = getByRole('tab', { name: /Issues/ });
+		expect(issues).toHaveAttribute('aria-selected', 'true');
+		await waitFor(() => expect(issues).toHaveFocus());
 	});
 
 	it('explains moved workflows instead of asking to select a change when every Promote change moved projects', async () => {
@@ -3409,7 +3430,7 @@ describe('PromotionPreviewView', () => {
 			await userEvent.hover(getByTestId('promotion-preview-submit'));
 
 			expect(
-				(await findAllByText('Resolve the blockers to apply the changes.')).length,
+				(await findAllByText('Resolve the issues to apply the changes.')).length,
 			).toBeGreaterThan(0);
 		});
 

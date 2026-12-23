@@ -5,6 +5,8 @@ import {
 	type ICredentialsDecrypted,
 	type ICredentialTestFunctions,
 	type IDataObject,
+	ExecutionBaseError,
+	type INode,
 	type INodeCredentialTestResult,
 	type INodeExecutionData,
 	type INodeType,
@@ -28,6 +30,15 @@ import {
 	updateOperation,
 } from './GenericFunctions';
 import type { ITables } from './interfaces';
+
+function toQueryError(node: INode, error: Error, itemIndex?: number) {
+	if (error instanceof ExecutionBaseError) return error;
+
+	const nodeError = new NodeOperationError(node, error, { itemIndex });
+	// The constructor replaces a message that contains a Node.js error code, e.g. EEXIST in the table name TableExists
+	nodeError.message = error.message;
+	return nodeError;
+}
 
 export class MicrosoftSql implements INodeType {
 	description: INodeTypeDescription = {
@@ -327,7 +338,7 @@ export class MicrosoftSql implements INodeType {
 						continue;
 					}
 					await pool.close();
-					throw error;
+					throw toQueryError(this.getNode(), error, i);
 				}
 			}
 
@@ -403,7 +414,7 @@ export class MicrosoftSql implements INodeType {
 				responseData = items;
 			} else {
 				await pool.close();
-				throw error;
+				throw toQueryError(this.getNode(), error);
 			}
 		}
 

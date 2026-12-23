@@ -12,6 +12,7 @@ import { AbstractServer } from '@/abstract-server';
 import { DatabaseIndependentRoutes } from '@/services/database-independent-routes.service';
 
 import { PrometheusActiveWorkflowMetricsService } from '../active-workflow-metrics.service';
+import type { PrometheusAgentQueueMetricsService } from '../agent-queue-metrics.service';
 import type { PrometheusCacheMetricsService } from '../cache-metrics.service';
 import { CachedMetricQueryFactory } from '../cached-metric-query';
 import { DatabaseMetricQueryService } from '../database-metric-query.service';
@@ -22,7 +23,6 @@ import type { PrometheusEncryptionMetricsService } from '../encryption-metrics.s
 import type { PrometheusEventBusMetricsService } from '../event-bus-metrics.service';
 import type { PrometheusExecutionDataMetricsService } from '../execution-data-metrics.service';
 import type { PrometheusAgentMetricsService } from '../agent-metrics.service';
-import type { PrometheusInstanceAiMetricsService } from '../instance-ai-metrics.service';
 import type { PrometheusInstanceRoleMetricsService } from '../instance-role-metrics.service';
 import type { PrometheusMcpPostSaveMetricsService } from '../mcp-post-save-metrics.service';
 import type { PrometheusPollTriggerMetricsService } from '../poll-trigger-metrics.service';
@@ -78,7 +78,6 @@ describe('database pool metrics exposition', () => {
 		dnsCache: mock<PrometheusDnsCacheMetricsService>({ enabled: false }),
 		webhook: mock<PrometheusWebhookAndFormMetricsService>({ enabled: false }),
 		workflowInfo: mock<PrometheusWorkflowInfoMetricsService>({ enabled: false }),
-		instanceAi: mock<PrometheusInstanceAiMetricsService>({ enabled: false }),
 		agent: mock<PrometheusAgentMetricsService>({ enabled: false }),
 		mcpPostSave: mock<PrometheusMcpPostSaveMetricsService>({ enabled: false }),
 		workflowPublication: mock<PrometheusWorkflowPublicationMetricsService>({ enabled: false }),
@@ -94,6 +93,7 @@ describe('database pool metrics exposition', () => {
 		ssoLogin: mock<PrometheusSsoLoginMetricsService>({ enabled: false }),
 		modelUsage: mock<PrometheusModelUsageMetricsService>({ enabled: false }),
 		codeSandbox: mock<PrometheusCodeSandboxMetricsService>({ enabled: false }),
+		agentQueue: mock<PrometheusAgentQueueMetricsService>({ enabled: false }),
 	};
 	let config: GlobalConfig;
 	let metrics: DbConnectionMetrics;
@@ -160,7 +160,6 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.dnsCache,
 			disabledCollectors.webhook,
 			disabledCollectors.workflowInfo,
-			disabledCollectors.instanceAi,
 			disabledCollectors.agent,
 			disabledCollectors.mcpPostSave,
 			poolMetrics,
@@ -177,6 +176,7 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.ssoLogin,
 			disabledCollectors.modelUsage,
 			disabledCollectors.codeSandbox,
+			disabledCollectors.agentQueue,
 			Container.get(DatabaseIndependentRoutes),
 			Container.get(ModuleRegistry),
 		);

@@ -9,7 +9,7 @@ import { AGENT_APPROVAL_MODULE, LEGACY_AGENT_APPROVAL_MODULE } from '@n8n/consta
 import type { ModuleInterface, SystemTaskClass } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { InstanceSettings } from 'n8n-core';
+import { BinaryDataConfig, InstanceSettings } from 'n8n-core';
 
 @BackendModule({ name: 'agents' })
 export class AgentsModule implements ModuleInterface {
@@ -59,6 +59,7 @@ export class AgentsModule implements ModuleInterface {
 		await import('./agents-catalog.controller.js');
 		await import('./agent-threads.controller.js');
 		await import('./agent-attention-flags.controller.js');
+		await import('./agent-wakeups.controller.js');
 		await import('./agents.controller.js');
 		await import('./agents-settings.controller.js');
 		await import('./agents-config.controller.js');
@@ -90,6 +91,16 @@ export class AgentsModule implements ModuleInterface {
 
 		const { AgentExecutionService } = await import('./agent-execution.service.js');
 		Container.get(AgentExecutionService);
+
+		// Loaded for its shutdown hook. Turns can run on every instance type.
+		await import('./agent-shutdown-drain.service.js');
+
+		// Registers itself with the execution service, so chat platform users
+		// learn when their turn is interrupted.
+		const { AgentInterruptedReplyNotifier } = await import(
+			'./integrations/agent-interrupted-reply-notifier.service.js'
+		);
+		Container.get(AgentInterruptedReplyNotifier);
 
 		const { registerUserDeletionHandler } = await import('./register-user-deletion-handler.js');
 		registerUserDeletionHandler();
@@ -131,9 +142,6 @@ export class AgentsModule implements ModuleInterface {
 
 		const { registerAgentUsageProvider } = await import('./register-agent-usage-provider.js');
 		registerAgentUsageProvider();
-
-		const { AgentRuntimeCacheService } = await import('./agent-runtime-cache.service.js');
-		Container.get(AgentRuntimeCacheService);
 
 		const { AgentHistoryRepository } = await import('./repositories/agent-history.repository.js');
 		Container.get(AgentHistoryRepository);
@@ -206,10 +214,26 @@ export class AgentsModule implements ModuleInterface {
 		const taskService = Container.get(AgentTaskService);
 		const logger = Container.get(Logger);
 		const instanceSettings = Container.get(InstanceSettings);
+
+		const { AgentClusterService } = await import('./agent-cluster.service.js');
+		const { warnIfAgentFilesAreLocal } = await import('./agent-storage-check.js');
+		warnIfAgentFilesAreLocal(
+			Container.get(AgentClusterService),
+			Container.get(BinaryDataConfig),
+			logger,
+		);
+
 		if (instanceSettings.instanceType === 'main') {
 			const { AgentMessageQueueConsumer } = await import(
 				'./agent-message-queue-consumer.service.js'
 			);
+			// Open the agent queue before the first scan, so that the scan can send drain jobs.
+			const { AgentQueueLifecycle } = await import('./queue/agent-queue-lifecycle.service.js');
+			try {
+				await Container.get(AgentQueueLifecycle).startOnMain();
+			} catch (error) {
+				logger.error('[Agents] Failed to open the agent queue. Mains run agent turns.', { error });
+			}
 			Container.get(AgentMessageQueueConsumer).start();
 			// Loaded for its pubsub decorator
 			const { AgentBackgroundJobService } = await import(
@@ -239,12 +263,11 @@ export class AgentsModule implements ModuleInterface {
 				});
 		}
 
-		// Workers never receive inbound platform events: no webhook route, no polling
-		// loop. Holding channels there would connect adapters nothing reads and, now
-		// that startups are reported, publish status rows for a process that cannot
-		// serve the channel either way. Webhook instances do serve the agent webhook
-		// route, so they keep their channels.
-		if (instanceSettings.instanceType !== 'worker') {
+		// Only mains receive inbound platform events. The agent webhook route lives on
+		// an agents controller, and webhook processes do not mount controllers, so
+		// neither workers nor webhook processes can serve a channel. Holding channels
+		// there would connect adapters nothing reads and publish misleading status rows.
+		if (instanceSettings.instanceType === 'main') {
 			channelReconciler.init();
 		}
 
@@ -300,6 +323,19 @@ export class AgentsModule implements ModuleInterface {
 					error: error instanceof Error ? error.message : String(error),
 				});
 			}
+		}
+	}
+
+	/** A worker pulls agent turns only once it can run them. */
+	async ready() {
+		if (Container.get(InstanceSettings).instanceType !== 'worker') return;
+		const { AgentQueueLifecycle } = await import('./queue/agent-queue-lifecycle.service.js');
+		try {
+			await Container.get(AgentQueueLifecycle).startOnWorker();
+		} catch (error) {
+			Container.get(Logger).error('[Agents] Failed to start running agent turns on this worker', {
+				error,
+			});
 		}
 	}
 

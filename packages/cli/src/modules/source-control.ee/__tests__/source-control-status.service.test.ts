@@ -126,6 +126,148 @@ describe('getStatus', () => {
 		vi.spyOn(sourceControlHelper, 'sourceControlFoldersExistCheck').mockReturnValue(true);
 	});
 
+	it('checks the API key before a credential transfer and reports the destination', async () => {
+		const owner = { type: 'team' as const, projectId: 'old', projectName: 'Old' };
+		const incomingOwner = { type: 'team' as const, projectId: 'new', projectName: 'New' };
+		const credential = { id: 'cred', name: 'Test', type: 'test', data: {}, filename: 'cred.json' };
+		sourceControlImportService.getLocalCredentialsFromDb.mockResolvedValue([
+			{ ...credential, ownedBy: owner },
+		]);
+		sourceControlImportService.getRemoteCredentialsFromFiles.mockResolvedValue([
+			{ ...credential, ownedBy: incomingOwner },
+		]);
+		const options = {
+			direction: 'pull',
+			preferLocalVersion: false,
+			verbose: false,
+			publicApi: 'other',
+		} as const;
+		await expect(
+			sourceControlStatusService.getStatus(globalAdminUser, {
+				...options,
+				apiKeyScopes: ['sourceControl:pull'],
+			}),
+		).rejects.toThrow(ForbiddenError);
+		const status = await sourceControlStatusService.getStatus(globalAdminUser, {
+			...options,
+			apiKeyScopes: ['sourceControl:pull', 'credential:move', 'credential:create'],
+		});
+		expect(status).toContainEqual(
+			expect.objectContaining({
+				id: 'cred',
+				status: 'modified',
+				conflict: true,
+				owner,
+				transferTo: 'New',
+			}),
+		);
+	});
+
+	describe('data table transfers during pull', () => {
+		const table = {
+			id: 'table',
+			name: 'Orders',
+			columns: [],
+			createdAt: '2024-01-01',
+			updatedAt: '2024-01-01',
+		};
+		const owner = { type: 'personal' as const, projectId: 'original', projectName: 'Alex' };
+		const options = { direction: 'pull', verbose: false, preferLocalVersion: false } as const;
+		const transferScopes = ['dataTable:update', 'dataTable:create', 'dataTableRow:read'];
+
+		beforeEach(() => {
+			sourceControlImportService.getLocalDataTablesFromDb.mockResolvedValue([
+				{ ...table, filename: 'table.json', ownedBy: owner },
+			]);
+			sourceControlImportService.getRemoteDataTablesFromFiles.mockResolvedValue([
+				{ ...table, ownedBy: { type: 'team', teamId: 'sales', teamName: 'Sales' } },
+			]);
+		});
+
+		it.each(transferScopes)('requires %s on the API key for a move', async (missing) => {
+			await expect(
+				sourceControlStatusService.getStatus(globalAdminUser, {
+					...options,
+					publicApi: 'other',
+					apiKeyScopes: ['sourceControl:pull', ...transferScopes.filter((s) => s !== missing)],
+				}),
+			).rejects.toThrow(ForbiddenError);
+		});
+
+		it('requires the user to have permission to read the rows', async () => {
+			const user = mock<User>({
+				role: {
+					...GLOBAL_ADMIN_ROLE,
+					scopes: GLOBAL_ADMIN_ROLE.scopes.filter((scope) => scope.slug !== 'dataTable:readRow'),
+				},
+			});
+			await expect(sourceControlStatusService.getStatus(user, options)).rejects.toThrow(
+				ForbiddenError,
+			);
+		});
+
+		it('allows a move to a new team with the required API key scopes', async () => {
+			const status = await sourceControlStatusService.getStatus(globalAdminUser, {
+				...options,
+				publicApi: 'other',
+				apiKeyScopes: ['sourceControl:pull', ...transferScopes],
+			});
+			expect(status).toContainEqual(
+				expect.objectContaining({ id: 'table', owner, transferTo: 'Sales' }),
+			);
+		});
+
+		it('allows a rename in the same team with only the pull scope', async () => {
+			sourceControlImportService.getLocalDataTablesFromDb.mockResolvedValue([
+				{
+					...table,
+					name: 'Old name',
+					filename: 'table.json',
+					ownedBy: { type: 'team', projectId: 'sales', projectName: 'Sales' },
+				},
+			]);
+			const status = await sourceControlStatusService.getStatus(globalAdminUser, {
+				...options,
+				publicApi: 'other',
+				apiKeyScopes: ['sourceControl:pull'],
+			});
+			expect(status).toMatchObject([{ id: 'table', name: 'Orders', status: 'modified' }]);
+			expect(status[0]).not.toHaveProperty('transferTo');
+		});
+
+		it('shows the current owner and the local name of the destination team', async () => {
+			const team = mock<Project>({ id: 'sales', type: 'team', name: 'Local Sales' });
+			sourceControlContextFactory.createContext.mockResolvedValueOnce(
+				new SourceControlContext(globalAdminUser, [team], []),
+			);
+			const status = await sourceControlStatusService.getStatus(globalAdminUser, options);
+
+			expect(status).toContainEqual(
+				expect.objectContaining({
+					type: 'datatable',
+					status: 'modified',
+					owner,
+					transferTo: 'Local Sales',
+				}),
+			);
+		});
+	});
+
+	it('reports a transfer to the person who pulls when Git removes the team owner', async () => {
+		const owner = { type: 'team' as const, projectId: 'team', projectName: 'Team' };
+		const workflow = { id: 'wf', filename: 'wf.json', versionId: 'v1', parentFolderId: null };
+		sourceControlImportService.getLocalVersionIdsFromDb.mockResolvedValue([{ ...workflow, owner }]);
+		sourceControlImportService.getRemoteVersionIdsFromFiles.mockResolvedValue([workflow]);
+		const status = await sourceControlStatusService.getStatus(globalAdminUser, {
+			direction: 'pull',
+			preferLocalVersion: false,
+			verbose: false,
+		});
+		expect(status).toContainEqual(
+			expect.objectContaining({ id: 'wf', owner, transferTo: null, status: 'modified' }),
+		);
+	});
+
 	it('ensure updatedAt field for last deleted tag', async () => {
 		// ARRANGE
 		const user = globalAdminUser;
@@ -1000,6 +1142,44 @@ describe('getStatus', () => {
 		});
 
 		describe('folder paths', () => {
+			it('only offers a folder move for workflows in the folder project on pull', async () => {
+				const folder = {
+					id: 'folder1',
+					name: 'Reports',
+					parentFolderId: null,
+					homeProjectId: 'puller',
+					createdAt: '2023-01-01',
+					updatedAt: '2023-01-01',
+				};
+				sourceControlImportService.getLocalFoldersAndMappingsFromDb.mockResolvedValue({
+					folders: [folder],
+				});
+				sourceControlImportService.getRemoteFoldersAndMappingsFromFile.mockResolvedValue({
+					folders: [{ ...folder, homeProjectId: 'remote-personal' }],
+				});
+				const workflows = ['other', 'puller'].map((projectId) =>
+					createWorkflow({
+						id: projectId,
+						owner: { type: 'personal', projectId, projectName: projectId },
+						parentFolderId: null,
+					}),
+				);
+				sourceControlImportService.getLocalVersionIdsFromDb.mockResolvedValue(workflows);
+				sourceControlImportService.getRemoteVersionIdsFromFiles.mockResolvedValue(
+					workflows.map((workflow) => ({ ...workflow, parentFolderId: folder.id })),
+				);
+
+				const result = await sourceControlStatusService.getStatus(user, {
+					direction: 'pull',
+					verbose: false,
+					preferLocalVersion: false,
+				});
+
+				expect(result.filter((file) => file.type === 'workflow')).toMatchObject([
+					{ id: 'puller', status: 'modified', parentFolderId: folder.id },
+				]);
+			});
+
 			it('includes folderPath for remote-only workflow', async () => {
 				const remote = createWorkflow({
 					id: 'wf-remote-foldered',

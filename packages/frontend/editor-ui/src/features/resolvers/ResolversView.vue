@@ -14,11 +14,13 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { usePrefetchModals } from '@/app/composables/usePrefetchModals';
 import dateformat from 'dateformat';
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { CREDENTIAL_RESOLVER_EDIT_MODAL_KEY, END_USER_CREDENTIALS_DOCS_URL } from '@/app/constants';
+import ResolverDeleteDialog from '@/features/resolvers/components/ResolverDeleteDialog.vue';
 import { useCredentialResolvers } from './composables/useCredentialResolvers';
 
 const i18n = useI18n();
+const resolverToDelete = ref<CredentialResolver>();
 
 const {
 	resolvers,
@@ -26,7 +28,6 @@ const {
 	isLoading,
 	fetchResolvers,
 	fetchResolverTypes,
-	deleteResolver,
 	openCreateModal,
 	openEditModal,
 } = useCredentialResolvers();
@@ -69,20 +70,13 @@ function editResolver(resolver: CredentialResolver) {
 	openEditModal(resolver.id);
 }
 
-async function handleDeleteResolver(resolver: CredentialResolver) {
-	const deleted = await deleteResolver(resolver);
-	if (deleted) {
-		void fetchResolvers();
-	}
-}
-
-async function onAction(action: string, resolver: CredentialResolver) {
+function onAction(action: string, resolver: CredentialResolver) {
 	switch (action) {
 		case RESOLVER_LIST_ITEM_ACTIONS.EDIT:
 			editResolver(resolver);
 			break;
 		case RESOLVER_LIST_ITEM_ACTIONS.DELETE:
-			await handleDeleteResolver(resolver);
+			resolverToDelete.value = resolver;
 			break;
 	}
 }
@@ -183,6 +177,13 @@ async function onAction(action: string, resolver: CredentialResolver) {
 				</template>
 			</N8nCard>
 		</div>
+		<ResolverDeleteDialog
+			v-if="resolverToDelete"
+			:resolver-id="resolverToDelete.id"
+			:resolver-name="resolverToDelete.name"
+			@close="resolverToDelete = undefined"
+			@deleted="fetchResolvers()"
+		/>
 	</div>
 </template>
 

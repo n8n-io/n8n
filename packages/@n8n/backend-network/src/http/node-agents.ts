@@ -6,7 +6,11 @@ import type { LookupFunction } from 'node:net';
 import { installConnectionGuard, installProxyConnectionGuard } from './connection-guards';
 import { EnvProxyHttpAgent } from './env-proxy-http-agent';
 import { EnvProxyHttpsAgent } from './env-proxy-https-agent';
-import { createProxiedHttpAgent, createProxiedHttpsAgent } from '../proxy/proxied-agents';
+import {
+	CONNECTION_OPTION_KEYS,
+	createProxiedHttpAgent,
+	createProxiedHttpsAgent,
+} from '../proxy/proxied-agents';
 import type { SsrfBridge } from '../ssrf';
 
 export interface NodeAgents {
@@ -81,14 +85,8 @@ export type NodeAgentOptions = https.AgentOptions;
  * A pre-request check does not pin an address to the socket, so a target the proxy
  * resolves stays open to a rebind between the check and the connection.
  *
- * The `lookup` is owned by this builder: it is derived from the SSRF policy and
- * always overrides anything in `agentOptions`. Passing `agentOptions.lookup`
- * therefore has no effect and is rejected to avoid a false sense of control over
- * DNS resolution.
- *
- * `agentOptions.socketPath` is rejected for a related reason: it replaces the
- * connection target, leaving the request's host and port unused, so nothing the
- * policy decides applies to the socket that opens.
+ * `agentOptions` accepts only the keys in {@link SUPPORTED_AGENT_OPTION_KEYS} and
+ * throws on any other key. The agents get a copy that holds only those keys.
  *
  * `agentOptions` describes the connection to the **target**. Behind a proxy its TLS
  * options travel with the tunnelled session rather than the proxy handshake
@@ -99,26 +97,15 @@ export function buildNodeAgents(
 	ssrf: SsrfOption,
 	agentOptions?: NodeAgentOptions,
 ): NodeAgents {
-	if (agentOptions?.lookup) {
-		throw new UserError(
-			'`agentOptions.lookup` is not supported: DNS resolution is managed by the SSRF policy. Remove it from `agentOptions`.',
-		);
-	}
-
-	if (agentOptions !== undefined && 'socketPath' in agentOptions && agentOptions.socketPath) {
-		throw new UserError(
-			'`agentOptions.socketPath` is not supported. Remove it from `agentOptions`.',
-		);
-	}
-
+	const options = pickSupportedAgentOptions(agentOptions);
 	const lookup: LookupFunction | undefined =
 		ssrf !== 'disabled' ? ssrf.createSecureLookup() : undefined;
 
 	if (proxy === false) {
 		return applyConnectionGuard(
 			{
-				httpAgent: new http.Agent({ ...agentOptions, lookup }),
-				httpsAgent: new https.Agent({ ...agentOptions, lookup }),
+				httpAgent: new http.Agent({ ...options, lookup }),
+				httpsAgent: new https.Agent({ ...options, lookup }),
 			},
 			ssrf,
 		);
@@ -127,8 +114,8 @@ export function buildNodeAgents(
 	if (proxy === 'env') {
 		return applyConnectionGuard(
 			{
-				httpAgent: new EnvProxyHttpAgent(lookup, agentOptions),
-				httpsAgent: new EnvProxyHttpsAgent(lookup, agentOptions),
+				httpAgent: new EnvProxyHttpAgent(lookup, options),
+				httpsAgent: new EnvProxyHttpsAgent(lookup, options),
 			},
 			ssrf,
 		);
@@ -136,14 +123,72 @@ export function buildNodeAgents(
 
 	// Explicit proxy URL. No direct path, so the lookup only guards the proxy host.
 	const agents = {
-		httpAgent: createProxiedHttpAgent(proxy, { ...agentOptions, lookup }),
-		httpsAgent: createProxiedHttpsAgent(proxy, { ...agentOptions, lookup }),
+		httpAgent: createProxiedHttpAgent(proxy, { ...options, lookup }),
+		httpsAgent: createProxiedHttpsAgent(proxy, { ...options, lookup }),
 	};
 	if (ssrf !== 'disabled') {
 		installProxyConnectionGuard(agents.httpAgent, ssrf);
 		installProxyConnectionGuard(agents.httpsAgent, ssrf);
 	}
 	return agents;
+}
+
+/**
+ * The client TLS options for the target that a caller can set. Each one holds data for
+ * the TLS session only: certificates and keys, the trust settings, the protocol and
+ * cipher limits, and the peer check.
+ */
+const TARGET_TLS_OPTION_KEYS = [
+	'ca',
+	'cert',
+	'key',
+	'passphrase',
+	'pfx',
+	'crl',
+	'servername',
+	'rejectUnauthorized',
+	'checkServerIdentity',
+	'allowPartialTrustChain',
+	'minVersion',
+	'maxVersion',
+	'secureProtocol',
+	'secureOptions',
+	'ciphers',
+	'sigalgs',
+	'ecdhCurve',
+	'dhparam',
+	'minDHSize',
+	'honorCipherOrder',
+	'sessionTimeout',
+	'ALPNProtocols',
+] as const satisfies ReadonlyArray<keyof NodeAgentOptions>;
+
+/**
+ * The `agentOptions` keys that a caller can set:
+ * - the connection and pool options, except `lookup`: the SSRF policy owns DNS resolution
+ * - the client TLS options for the target in {@link TARGET_TLS_OPTION_KEYS}
+ */
+const SUPPORTED_AGENT_OPTION_KEYS: ReadonlySet<string> = new Set([
+	...CONNECTION_OPTION_KEYS.filter((key) => key !== 'lookup'),
+	...TARGET_TLS_OPTION_KEYS,
+]);
+
+/**
+ * Copies the supported keys of `agentOptions` into a new object.
+ * Throws on a key outside {@link SUPPORTED_AGENT_OPTION_KEYS} that has a value.
+ */
+function pickSupportedAgentOptions(agentOptions: NodeAgentOptions = {}): NodeAgentOptions {
+	const options: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(agentOptions)) {
+		if (value === undefined) continue;
+		if (!SUPPORTED_AGENT_OPTION_KEYS.has(key)) {
+			throw new UserError(
+				`\`agentOptions.${key}\` is not supported. Remove it from \`agentOptions\`.`,
+			);
+		}
+		options[key] = value;
+	}
+	return options;
 }
 
 /**

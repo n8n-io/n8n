@@ -334,7 +334,7 @@ describe('McpServerToolsService with skills', () => {
 			tools.findInVersion.mockResolvedValue(row);
 
 			await expect(
-				service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { description: 'New' }, actor),
+				service.updateTool(user, PROJECT_ID, SERVER_ID, TOOL_ID, { description: 'New' }, actor),
 			).rejects.toThrow(BadRequestError);
 		});
 	});

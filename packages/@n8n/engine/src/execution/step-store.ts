@@ -29,8 +29,18 @@ export type NewStepRecord = { nodeId: string; iteration: number } & (
 );
 
 /**
- * The spawned steps of one round to persist, one for each action. Each step
- * runs the target node of its action, at the iteration of the declaring step.
+ * A spawned step to persist: `queued` to run its target node, or `completed`
+ * with the seeded outputs of that node, as `NewStepRecord`.
+ */
+export type NewSpawnedStep = { nodeId: string } & (
+	| { status: Extract<StepStatus, 'queued'>; outputs?: never }
+	| { status: Extract<StepStatus, 'completed'>; outputs: StepSlots }
+);
+
+/**
+ * The spawned steps of one round to persist, one for each action, at the
+ * iteration of the declaring step. Each step runs the target node of its
+ * action, or is `completed` with the seeded outputs of that node.
  */
 export interface NewSpawnedSteps {
 	executionId: string;
@@ -38,8 +48,8 @@ export interface NewSpawnedSteps {
 	/** The iteration of the declaring step. */
 	iteration: number;
 	round: number;
-	/** The target node of each action, in declared order. The index is the position. */
-	nodeIds: string[];
+	/** One step for each action, in declared order. The index is the position. */
+	steps: NewSpawnedStep[];
 }
 
 /**
@@ -166,6 +176,13 @@ export interface StaleSettledStep {
 	staleAfter: Date;
 }
 
+/** A step that waits on a round whose spawned steps the orchestrator has not created yet. */
+export interface StaleRoundStep {
+	id: string;
+	executionId: string;
+	staleAfter: Date;
+}
+
 /**
  * Persistence interface for step records.
  *
@@ -175,6 +192,9 @@ export interface StaleSettledStep {
  * Every transition into `completed`, `failed` or `skipped` records when the
  * engine treats the `step:settled` message of the step as lost. That time
  * stays on the row until `acknowledgeSettledStep` clears it.
+ *
+ * `recordRound` records when the engine treats the `round:recorded` message as
+ * lost. That time stays on the row until `acknowledgeStartedRound` clears it.
  *
  * Every other transition clears the time.
  *
@@ -257,10 +277,32 @@ export interface StepStore {
 	 * with `attempt` gets no round, so a repeated write adds no row. In an ended
 	 * execution, no round is written and the step is cancelled as in
 	 * `suspendStep`.
+	 *
+	 * Returns the number of the round it wrote, or `null` when it wrote no round.
 	 */
-	recordRound(id: string, attempt: number, round: ActionsDeclaration): Promise<boolean>;
+	recordRound(id: string, attempt: number, round: ActionsDeclaration): Promise<number | null>;
 
 	hasRounds(id: string): Promise<boolean>;
+
+	/**
+	 * The steps that are `waiting` and whose `stale_after` time is `at` or
+	 * earlier, oldest first, at most `limit`. Only `recordRound` gives a waiting
+	 * step that time. A plain read: it locks no row.
+	 */
+	findStaleRoundSteps(at: Date, limit: number): Promise<StaleRoundStep[]>;
+
+	/**
+	 * Gives a waiting step a new `stale_after` time. A compare-and-set on the
+	 * `staleAfter` value that the caller read, as `renewQueuedStep`.
+	 */
+	renewRoundStep(id: string, staleAfter: Date): Promise<boolean>;
+
+	/**
+	 * Clears the `stale_after` time of a step that waits on `round`. The
+	 * orchestration worker calls this after it created the spawned steps of the
+	 * round. A step that waits on another round is not changed.
+	 */
+	acknowledgeStartedRound(id: string, round: number): Promise<void>;
 
 	/** Load a round of a step, or `null` when the step has no such round. */
 	loadRound(stepId: string, round: number): Promise<RoundRecord | null>;
@@ -274,8 +316,8 @@ export interface StepStore {
 	loadAction(stepId: string, round: number, position: number): Promise<JsonValue | null>;
 
 	/**
-	 * Persist the spawned steps of a round as `queued`, one for each action.
-	 * Returns the rows actually created, in the order of their positions.
+	 * Persist the spawned steps of a round, one for each action. Returns the
+	 * rows actually created, in the order of their positions.
 	 *
 	 * A step that already exists for a `(declaringStepId, round, position)` is
 	 * skipped and not returned, so a repeated call creates nothing and the caller
@@ -305,6 +347,8 @@ export interface StepStore {
 	 * of the round and return the step to `queued`, as `resumeStep`. A
 	 * compare-and-set on `waiting` and on a wait on `round`, so a step that runs
 	 * or waits on a later round is not woken again. The `attempt` stays.
+	 * Does not wake a step of an ended execution, so a late result of a
+	 * spawned step changes no row of its declaring step.
 	 */
 	resumeAfterRound(id: string, round: number): Promise<boolean>;
 
