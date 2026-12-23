@@ -160,7 +160,7 @@ function share(part: number): number {
 	gap: 1px;
 	height: var(--spacing--2xs);
 	overflow: hidden;
-	border-radius: var(--radius--full);
+	border-radius: var(--radius--4xs);
 }
 
 .segment {

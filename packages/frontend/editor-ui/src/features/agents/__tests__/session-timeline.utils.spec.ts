@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import type { AgentBackgroundJobDto } from '@n8n/api-types';
 import {
 	builtinToolLabelKey,
 	timelineItemKey,
@@ -18,6 +19,7 @@ import {
 	executionErrorLabel,
 	executionErrorMessage,
 	threadTokenBreakdownOf,
+	sessionAlertsOf,
 } from '../session-timeline.utils';
 import type { TimelineItem } from '../session-timeline.types';
 
@@ -1630,5 +1632,100 @@ describe('guardrail stop copy', () => {
 
 		expect(executionErrorLabel(stop, i18n)).toBe('agentSessions.timeline.guardrailStop.label');
 		expect(executionErrorMessage(stop, i18n)).toBe(messageKey);
+	});
+});
+
+describe('sessionAlertsOf', () => {
+	const i18n = { baseText: (key: string) => key } as Parameters<typeof sessionAlertsOf>[1];
+
+	const failedExecution: TimelineItem = item({
+		kind: 'execution-error',
+		executionStatus: 'error',
+		timestamp: 100,
+	});
+	const failedTool: TimelineItem = item({
+		kind: 'tool',
+		toolName: 'send_email',
+		toolCallId: 'tc-error',
+		toolOutcome: 'error',
+		timestamp: 50,
+	});
+	const request = (toolCallId: string, overrides: Partial<TimelineItem> = {}): TimelineItem =>
+		item({
+			kind: 'suspension',
+			toolCallId,
+			hitlRequestType: 'approval',
+			hitlToolDisplayName: 'Delete row',
+			timestamp: 200,
+			...overrides,
+		});
+	const approved: TimelineItem = item({
+		kind: 'hitl-response',
+		toolCallId: 'tc-approved',
+		hitlRequestType: 'approval',
+		hitlResponseStatus: 'approved',
+		timestamp: 300,
+	});
+
+	it('lists errors and requests to a person in timeline order', () => {
+		const alerts = sessionAlertsOf(
+			[failedTool, failedExecution, request('tc-approved'), approved, request('tc-pending')],
+			i18n,
+		);
+
+		expect(alerts.map(({ kind, label, status }) => ({ kind, label, status }))).toEqual([
+			{ kind: 'error', label: 'Send email', status: undefined },
+			{ kind: 'error', label: 'agentSessions.timeline.executionFailed', status: undefined },
+			{
+				kind: 'approval',
+				label: 'agentSessions.timeline.approvalRequestForTool',
+				status: 'agentSessions.timeline.approved',
+			},
+			{
+				kind: 'approval',
+				label: 'agentSessions.timeline.approvalRequestForTool',
+				status: 'agentSessions.details.pending',
+			},
+		]);
+	});
+
+	it('gives guardrail stops and interrupted turns their own kind', () => {
+		const alerts = sessionAlertsOf(
+			[
+				{ ...failedExecution, guardrailCode: 'budget.session' },
+				{ ...failedExecution, executionStatus: 'interrupted' },
+			],
+			i18n,
+		);
+
+		expect(alerts.map(({ kind, label }) => ({ kind, label }))).toEqual([
+			{ kind: 'guardrail', label: 'agentSessions.timeline.guardrailStop.session' },
+			{ kind: 'interrupted', label: 'agentSessions.timeline.executionInterrupted' },
+		]);
+	});
+
+	it('leaves out requests that wait for a workflow, not a person', () => {
+		expect(sessionAlertsOf([request('tc-wait', { hitlRequestType: 'wait' })], i18n)).toEqual([]);
+	});
+
+	it('counts a request without a type as a request to a person', () => {
+		const alerts = sessionAlertsOf([request('tc-legacy', { hitlRequestType: undefined })], i18n);
+
+		expect(alerts.map(({ kind }) => kind)).toEqual(['approval']);
+	});
+
+	it('shows failed and suspended background tasks', () => {
+		const task = (status: AgentBackgroundJobDto['status']): TimelineItem =>
+			item({
+				kind: 'background-task',
+				backgroundTask: { title: `Task ${status}`, status } as AgentBackgroundJobDto,
+			});
+
+		const alerts = sessionAlertsOf([task('failed'), task('suspended'), task('completed')], i18n);
+
+		expect(alerts.map(({ kind, label, status }) => ({ kind, label, status }))).toEqual([
+			{ kind: 'error', label: 'Task failed', status: undefined },
+			{ kind: 'approval', label: 'Task suspended', status: 'agentSessions.details.pending' },
+		]);
 	});
 });

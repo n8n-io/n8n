@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { enableAutoUnmount, mount } from '@vue/test-utils';
+import { computed } from 'vue';
 
+import { SESSION_TIMELINE_FIX_ERRORS_KEY } from '../components/agentChatInjectionKeys';
 import AgentSessionDetails from '../components/session-details/AgentSessionDetails.vue';
+import type { TimelineItem } from '../session-timeline.types';
 import type { SessionTimelineMetadata } from '../types';
 
 vi.mock('@n8n/i18n', () => ({
@@ -15,6 +18,10 @@ vi.mock('@n8n/design-system', () => ({
 	N8nText: { template: '<span><slot /></span>' },
 	N8nIcon: { template: '<i :data-icon="icon"></i>', props: ['icon'] },
 	N8nTooltip: { template: '<span><slot /></span>' },
+	N8nIconButton: {
+		template: '<button v-bind="$attrs" @click="$emit(\'click\')" />',
+		emits: ['click'],
+	},
 }));
 
 const metadata: SessionTimelineMetadata = {
@@ -27,7 +34,9 @@ const metadata: SessionTimelineMetadata = {
 enableAutoUnmount(afterEach);
 
 function mountDetails(overrides: Partial<SessionTimelineMetadata> = {}) {
-	return mount(AgentSessionDetails, { props: { metadata: { ...metadata, ...overrides } } });
+	return mount(AgentSessionDetails, {
+		props: { metadata: { ...metadata, ...overrides }, items: [] },
+	});
 }
 
 function tokensRow(wrapper: ReturnType<typeof mountDetails>) {
@@ -132,5 +141,74 @@ describe('AgentSessionDetails context', () => {
 		const wrapper = mountDetails({ usage: { ...usage, turns: 0 } });
 
 		expect(wrapper.find('[data-testid="agent-session-details-usage"]').exists()).toBe(false);
+	});
+});
+
+describe('AgentSessionDetails alerts', () => {
+	const failedExecution: TimelineItem = {
+		kind: 'execution-error',
+		executionId: 'e-1',
+		executionStatus: 'error',
+		timestamp: 100,
+	};
+	const pendingRequest: TimelineItem = {
+		kind: 'suspension',
+		executionId: 'e-2',
+		toolCallId: 'tc-1',
+		hitlRequestType: 'approval',
+		hitlToolDisplayName: 'Delete row',
+		timestamp: 200,
+	};
+
+	function mountWithItems(items: TimelineItem[], fixErrors?: () => void) {
+		return mount(AgentSessionDetails, {
+			props: { metadata, items },
+			global: {
+				provide: fixErrors
+					? { [SESSION_TIMELINE_FIX_ERRORS_KEY]: { isAvailable: computed(() => true), fixErrors } }
+					: {},
+			},
+		});
+	}
+
+	it('hides the alerts when the session has none', () => {
+		const wrapper = mountWithItems([{ kind: 'agent', executionId: 'e-1', timestamp: 0 }]);
+
+		expect(wrapper.find('[data-testid="agent-session-details-alerts"]').exists()).toBe(false);
+	});
+
+	it('shows each alert with its kind and the status of a request', () => {
+		const wrapper = mountWithItems([failedExecution, pendingRequest]);
+		const rows = wrapper.get('[data-testid="agent-session-details-alerts"]').findAll('li');
+
+		expect(rows.map((row) => row.attributes('data-testid'))).toEqual([
+			'agent-session-details-alert-error',
+			'agent-session-details-alert-approval',
+		]);
+		expect(rows[1].text()).toContain('agentSessions.details.pending');
+	});
+
+	it('fixes the errors with the Assistant when the host allows it', async () => {
+		const fixErrors = vi.fn();
+		const wrapper = mountWithItems([failedExecution], fixErrors);
+
+		await wrapper.get('[data-testid="agent-session-details-fix-error"]').trigger('click');
+
+		expect(fixErrors).toHaveBeenCalledOnce();
+	});
+
+	it('shows no fix button for alerts that are not errors', () => {
+		const wrapper = mountWithItems(
+			[{ ...failedExecution, guardrailCode: 'budget.session' }, pendingRequest],
+			vi.fn(),
+		);
+
+		expect(wrapper.find('[data-testid="agent-session-details-fix-error"]').exists()).toBe(false);
+	});
+
+	it('shows no fix button when the host does not allow it', () => {
+		const wrapper = mountWithItems([failedExecution]);
+
+		expect(wrapper.find('[data-testid="agent-session-details-fix-error"]').exists()).toBe(false);
 	});
 });

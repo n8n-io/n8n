@@ -13,6 +13,7 @@ import type { ThinkingSegment } from '@/features/ai/shared/agentsChat/types';
 import type {
 	EventKind,
 	HitlRequestType,
+	SessionAlert,
 	HitlResponseStatus,
 	TimelineActivityStatus,
 	MemoryAction,
@@ -286,6 +287,85 @@ export function timelineItemStatus(item: TimelineItem): TimelineItemStatus | und
 		};
 	}
 	return undefined;
+}
+
+/** Requests that a person must answer. A `wait` request resumes from its workflow. */
+const PERSON_REQUEST_TYPES: readonly HitlRequestType[] = ['approval', 'interaction'];
+
+/**
+ * The alert of one event, or `undefined` when the event is not an alert.
+ * The checks run in this order, and the first match wins:
+ *
+ * | Event                                            | Alert         | Label                   | Action                       |
+ * | ------------------------------------------------ | ------------- | ----------------------- | ---------------------------- |
+ * | `execution-error` with a `guardrailCode`         | `guardrail`   | Guardrail stop message  | None                         |
+ * | `execution-error`, `interrupted`                 | `interrupted` | "Execution interrupted" | None                         |
+ * | `execution-error`, other                         | `error`       | "Execution failed"      | Fix with Assistant           |
+ * | Tool, node or workflow call stopped by guardrail | `guardrail`   | Tool name               | None                         |
+ * | `background-task`, `failed`                      | `error`       | Task title              | Fix with Assistant           |
+ * | `background-task`, `suspended`                   | `approval`    | Task title              | Status: pending              |
+ * | Tool, node or workflow call with an error        | `error`       | Tool name               | Fix with Assistant           |
+ * | `suspension` for `approval` or `interaction`     | `approval`    | Request name            | Status: response, or pending |
+ *
+ * Not alerts: `wait` suspensions, `hitl-response` (it is the status of its
+ * request), and all other kinds. To add an alert, add a kind to
+ * `SessionAlertKind`, a check here, and an icon in `AgentSessionDetails.vue`.
+ */
+function sessionAlertOf(
+	item: TimelineItem,
+	responses: Map<string | undefined, TimelineItem>,
+	i18n: TimelineI18n,
+): Omit<SessionAlert, 'key'> | undefined {
+	if (item.kind === 'execution-error') {
+		if (item.guardrailCode) {
+			return { kind: 'guardrail', label: executionErrorMessage(item, i18n) };
+		}
+		const kind = item.executionStatus === 'interrupted' ? 'interrupted' : 'error';
+		return { kind, label: executionErrorLabel(item, i18n) };
+	}
+	if (timelineItemGuardrailStop(item)) {
+		return { kind: 'guardrail', label: linkedToolDisplayName(item, i18n) };
+	}
+	if (item.backgroundTask?.status === 'failed') {
+		return { kind: 'error', label: item.backgroundTask.title };
+	}
+	if (item.backgroundTask?.status === 'suspended') {
+		return {
+			kind: 'approval',
+			label: item.backgroundTask.title,
+			status: i18n.baseText('agentSessions.details.pending'),
+		};
+	}
+	if (isErroredTimelineItem(item)) {
+		return { kind: 'error', label: linkedToolDisplayName(item, i18n) };
+	}
+	/** Legacy requests without a type are interactions. */
+	if (
+		item.kind === 'suspension' &&
+		PERSON_REQUEST_TYPES.includes(item.hitlRequestType ?? 'interaction')
+	) {
+		const response = responses.get(item.toolCallId);
+		const status = response ? timelineItemStatus(response) : undefined;
+		return {
+			kind: 'approval',
+			label: hitlTimelineName(item, i18n),
+			status: i18n.baseText(status?.labelKey ?? 'agentSessions.details.pending'),
+		};
+	}
+	return undefined;
+}
+
+/** The alerts of a session, in timeline order. See `sessionAlertOf` for the rules. */
+export function sessionAlertsOf(items: TimelineItem[], i18n: TimelineI18n): SessionAlert[] {
+	const responses = new Map(
+		items
+			.filter((item) => item.kind === 'hitl-response' && item.toolCallId)
+			.map((item) => [item.toolCallId, item]),
+	);
+	return items.flatMap((item) => {
+		const alert = sessionAlertOf(item, responses, i18n);
+		return alert ? [{ key: timelineItemKey(item), ...alert }] : [];
+	});
 }
 
 export function itemFilterKey(item: TimelineItem): string {

@@ -9,6 +9,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { truncate } from '@n8n/utils/string/truncate';
 import { formatThreadTitle } from '@/features/agents/utils/thread-title';
 import { computed, provide, ref, watch } from 'vue';
+import type { TimelineItem } from '@/features/agents/session-timeline.types';
 import { useRouter } from 'vue-router';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
@@ -85,6 +86,7 @@ const threadId = computed(() => props.threadId);
 // Populated by the panel's `loaded` event, so the header does not fetch the thread again.
 const thread = ref<AgentExecutionThread | null>(null);
 const executions = ref<AgentExecution[]>([]);
+const timelineItems = ref<TimelineItem[]>([]);
 const hasLoadedThread = computed(() => thread.value?.id === props.threadId);
 
 function onPanelLoaded(detail: ThreadDetail | null) {
@@ -242,6 +244,7 @@ const closeTimeline = useBackOrFallback(threadRoute);
 				:agent-name="thread?.agentName"
 				channel="system"
 				@loaded="onPanelLoaded"
+				@items-change="timelineItems = $event"
 			/>
 			<div v-else-if="lookupFailed" :class="$style.status" role="alert">
 				<N8nText>{{ i18n.baseText('instanceAi.thread.loadError') }}</N8nText>
@@ -252,7 +255,11 @@ const closeTimeline = useBackOrFallback(threadRoute);
 			<div v-else :class="$style.status">
 				<N8nSpinner />
 			</div>
-			<AgentSessionDetails v-if="summary && hasLoadedThread" :metadata="sessionMetadata" />
+			<AgentSessionDetails
+				v-if="summary && hasLoadedThread"
+				:metadata="sessionMetadata"
+				:items="timelineItems"
+			/>
 		</div>
 	</div>
 </template>

@@ -52,6 +52,7 @@ import type { SessionTimelineMetadata } from '@/features/agents/types';
 import { useI18n } from '@n8n/i18n';
 import type { DropdownMenuItemProps, IconName, PathItem } from '@n8n/design-system';
 import { computed, onScopeDispose, provide, ref, watch } from 'vue';
+import type { TimelineItem } from '@/features/agents/session-timeline.types';
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 
 const i18n = useI18n();
@@ -136,6 +137,7 @@ async function deleteSession() {
 // title/metrics/trigger without a second fetch of the same thread.
 const thread = ref<AgentExecutionThread | null>(null);
 const executions = ref<AgentExecution[]>([]);
+const timelineItems = ref<TimelineItem[]>([]);
 const pendingWakeups = ref<AgentWakeupTimerDto[]>([]);
 
 const triggerSource = computed((): string | null => {
@@ -500,8 +502,13 @@ async function onIncreaseBudget(payload: {
 				:personalisation="localConfig?.personalisation"
 				:tools="localConfig?.tools"
 				@loaded="onPanelLoaded"
+				@items-change="timelineItems = $event"
 			/>
-			<AgentSessionDetails v-if="hasLoadedThread" :metadata="sessionMetadata" />
+			<AgentSessionDetails
+				v-if="hasLoadedThread"
+				:metadata="sessionMetadata"
+				:items="timelineItems"
+			/>
 		</div>
 	</div>
 </template>
