@@ -30,7 +30,7 @@ import {
 import { Container } from '@n8n/di';
 import { ConflictError, NotFoundError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, type Repository } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { INode } from 'n8n-workflow';
 import { randomUUID } from 'node:crypto';
@@ -57,6 +57,7 @@ import { WorkflowSuggestionEventRelay } from '../../workflow-suggestions/workflo
 import { WorkflowSuggestionActionsService } from '../../workflow-suggestions/workflow-suggestion-actions.service';
 import { WorkflowSuggestionService } from '../../workflow-suggestions/workflow-suggestion.service';
 import { SelfHealingResultRepository } from '../database/self-healing-result.repository';
+import { SelfHealingInvestigation } from '../database/self-healing-investigation.entity';
 import { SelfHealingInvestigationRepository } from '../database/self-healing-investigation.repository';
 import type { SelfHealingRunResult } from '../self-healing-run';
 import { SelfHealingExecutionReferenceService } from '../self-healing-execution-reference.service';
@@ -117,6 +118,7 @@ let suggestionService: WorkflowSuggestionService;
 let actions: WorkflowSuggestionActionsService;
 let workflows: WorkflowRepository;
 let investigations: SelfHealingInvestigationRepository;
+let investigationRows: Repository<SelfHealingInvestigation>;
 
 beforeAll(async () => {
 	await initNodeTypes();
@@ -130,6 +132,7 @@ beforeAll(async () => {
 	actions = Container.get(WorkflowSuggestionActionsService);
 	workflows = Container.get(WorkflowRepository);
 	investigations = Container.get(SelfHealingInvestigationRepository);
+	investigationRows = Container.get(DataSource).getRepository(SelfHealingInvestigation);
 });
 
 beforeEach(() => {
@@ -154,7 +157,7 @@ beforeEach(() => {
 
 afterEach(async () => {
 	vi.restoreAllMocks();
-	await investigations.createQueryBuilder().delete().execute();
+	await investigationRows.createQueryBuilder().delete().execute();
 	await results.createQueryBuilder().delete().execute();
 	await Container.get(DataSource).getRepository(WorkflowSuggestionActivity).clear();
 	await suggestions.createQueryBuilder().delete().execute();
@@ -371,7 +374,7 @@ it.each(['same', 'different'] as const)(
 			]);
 			expect(first).toEqual(second);
 			expect(first?.kind).toBe('investigation');
-			expect(await investigations.count()).toBe(1);
+			expect(await investigationRows.count()).toBe(1);
 			await vi.waitFor(() => expect(runtime.startInternalTurn).toHaveBeenCalledTimes(1));
 			expect(await results.count()).toBe(0);
 			expect(await suggestions.count()).toBe(0);
@@ -461,7 +464,7 @@ describe('investigation eligibility after a result', () => {
 		now.mockReturnValue(expiresAt - 1);
 		await expect(producer.start(await nextFailure(input))).resolves.toBeNull();
 		expect(await results.findOneByOrFail({ id: result.id })).toEqual(result);
-		expect(await investigations.count()).toBe(1);
+		expect(await investigationRows.count()).toBe(1);
 		expect(await results.count()).toBe(1);
 		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 
@@ -545,7 +548,7 @@ describe('investigation eligibility after a result', () => {
 		expect(admitted[0]).toMatchObject({ kind: 'investigation' });
 		expect(admitted[1]).toEqual(admitted[0]);
 		expect(runtime.startInternalTurn).toHaveBeenCalledTimes(1);
-		expect(await investigations.count()).toBe(2);
+		expect(await investigationRows.count()).toBe(2);
 	});
 
 	it('retains the cooldown after execution pruning and same-version republication', async () => {
@@ -811,7 +814,7 @@ it.each(['preparation', 'transaction'] as const)(
 		expect(await Container.get(DataSource).getRepository(WorkflowSuggestionActivity).count()).toBe(
 			0,
 		);
-		expect(await investigations.findOneByOrFail({ id: investigation.id })).toMatchObject({
+		expect(await investigationRows.findOneByOrFail({ id: investigation.id })).toMatchObject({
 			resultId: null,
 			finishedAt: null,
 		});
@@ -865,12 +868,12 @@ it('rolls back all completion writes and releases the claim on failure', async (
 	if (!started || started.kind !== 'investigation') throw new Error('Expected an investigation.');
 	await vi.waitFor(() => expect(completedRun).toBeDefined());
 	await expect(completedRun).rejects.toThrow('Completion unavailable.');
-	const investigation = await investigations.findOneByOrFail({ id: started.investigationId });
+	const investigation = await investigationRows.findOneByOrFail({ id: started.investigationId });
 	expect(await results.count()).toBe(0);
 	expect(await suggestions.count()).toBe(0);
 	expect(await Container.get(DataSource).getRepository(WorkflowSuggestionActivity).count()).toBe(0);
 	await vi.waitFor(async () => {
-		expect(await investigations.findOneByOrFail({ id: investigation.id })).toMatchObject({
+		expect(await investigationRows.findOneByOrFail({ id: investigation.id })).toMatchObject({
 			resultId: null,
 			finishedAt: expect.any(Date),
 		});
@@ -885,7 +888,7 @@ it('rejects a changed baseline when saving a completed report', async () => {
 		service.complete({ investigationId: investigation.id, ...completion }),
 	).rejects.toThrow('baseline');
 	expect(await results.count()).toBe(0);
-	expect((await investigations.findOneByOrFail({ id: investigation.id })).finishedAt).toBeNull();
+	expect((await investigationRows.findOneByOrFail({ id: investigation.id })).finishedAt).toBeNull();
 });
 
 it('rejects a baseline from another investigation', async () => {
@@ -919,7 +922,7 @@ it.each([
 			await fixture(outcome, withSuggestion);
 		expect(result.executionId).toBe(investigation.executionId);
 		expect(Boolean(suggestionId)).toBe(withSuggestion);
-		expect(await investigations.findOneByOrFail({ id: investigation.id })).toMatchObject({
+		expect(await investigationRows.findOneByOrFail({ id: investigation.id })).toMatchObject({
 			resultId: result.id,
 			finishedAt: expect.any(Date),
 		});
@@ -964,7 +967,7 @@ it('preserves a needs_you report when the candidate has no changes', async () =>
 	});
 	expect(await results.count()).toBe(1);
 	expect(await suggestions.count()).toBe(0);
-	expect(await investigations.findOneByOrFail({ id: investigation.id })).toMatchObject({
+	expect(await investigationRows.findOneByOrFail({ id: investigation.id })).toMatchObject({
 		resultId: result.id,
 		finishedAt: expect.any(Date),
 	});

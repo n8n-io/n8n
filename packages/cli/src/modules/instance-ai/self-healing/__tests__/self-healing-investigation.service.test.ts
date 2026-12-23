@@ -222,7 +222,10 @@ describe('SelfHealingInvestigationService', () => {
 				return configuration;
 			});
 			await expect(service.loadClaim(scope)).rejects.toThrow(ForbiddenError);
-			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id, {});
+			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(
+				investigation.id,
+				{},
+			);
 		});
 
 		it('releases the claim if the configuration was paused before execution', async () => {
@@ -230,7 +233,10 @@ describe('SelfHealingInvestigationService', () => {
 				mock<SelfHealingConfiguration>({ id: 1, enabled: false, enabledById: user.id }),
 			);
 			await expect(service.loadClaim(scope)).rejects.toThrow(ForbiddenError);
-			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id, {});
+			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(
+				investigation.id,
+				{},
+			);
 		});
 
 		it('closes the claim when the hosted turn cannot save its report', async () => {
@@ -239,7 +245,10 @@ describe('SelfHealingInvestigationService', () => {
 			await expect(claim.lifecycle.onComplete(run, controller.signal)).rejects.toThrow(
 				ConflictError,
 			);
-			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id, {});
+			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(
+				investigation.id,
+				{},
+			);
 		});
 
 		it('does not investigate a different published version', async () => {
@@ -735,7 +744,10 @@ describe('SelfHealingInvestigationService', () => {
 		runtime.startInternalTurn.mockRejectedValue(new Error('Unavailable'));
 		await service.start(input);
 		await vi.waitFor(() =>
-			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id, {}),
+			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(
+				investigation.id,
+				{},
+			),
 		);
 	});
 
@@ -764,7 +776,10 @@ describe('SelfHealingInvestigationService', () => {
 
 			await service.cancel(investigation);
 
-			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id, {});
+			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(
+				investigation.id,
+				{},
+			);
 			expect(tracked(SELF_HEALING_FINISHED_INVESTIGATION)).toEqual([
 				expect.objectContaining({
 					investigation_id: investigation.id,
@@ -792,7 +807,10 @@ describe('SelfHealingInvestigationService', () => {
 		runtime.isInternalTurnActive.mockResolvedValue(true);
 		runtime.cancelInternalTurn.mockRejectedValueOnce(new Error('Unavailable'));
 		await service.reconcile();
-		expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id, {});
+		expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(
+			investigation.id,
+			{},
+		);
 		expect(runtime.cancelInternalTurn).toHaveBeenCalledExactlyOnceWith(
 			'self-healing',
 			investigation.threadId,
@@ -819,7 +837,10 @@ describe('SelfHealingInvestigationService', () => {
 		expect(investigations.finishWithoutResult).not.toHaveBeenCalled();
 		await service.reconcile();
 		expect(runtime.isInternalTurnActive).toHaveBeenCalledWith('self-healing', 'private-thread');
-		expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id, {});
+		expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(
+			investigation.id,
+			{},
+		);
 	});
 
 	it('keeps the claim if the queue state cannot be read', async () => {

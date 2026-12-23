@@ -7,17 +7,19 @@ import {
 	sqliteMigrations,
 	wrapMigration,
 } from '@n8n/db';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, type Repository } from '@n8n/typeorm';
 import { Container } from '@n8n/di';
 import { randomUUID } from 'node:crypto';
 
 import { hasTable, runMigration } from '@test-integration/db/schema';
 import { createUser } from '@test-integration/db/users';
 
+import { SelfHealingInvestigation } from '../database/self-healing-investigation.entity';
 import { SelfHealingInvestigationRepository } from '../database/self-healing-investigation.repository';
 import { createConfiguration } from './support/configuration';
 
 let investigations: SelfHealingInvestigationRepository;
+let investigationRows: Repository<SelfHealingInvestigation>;
 let tx: TransactionRunner;
 let baseline: WorkflowSuggestionBaseline;
 let configurationId: number;
@@ -26,6 +28,7 @@ beforeAll(async () => {
 	await testModules.loadModules(['instance-ai']);
 	await testDb.init();
 	investigations = Container.get(SelfHealingInvestigationRepository);
+	investigationRows = Container.get(DataSource).getRepository(SelfHealingInvestigation);
 	tx = Container.get(TransactionRunner);
 });
 
@@ -50,7 +53,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-	await investigations.createQueryBuilder().delete().execute();
+	await investigationRows.createQueryBuilder().delete().execute();
 });
 
 afterAll(async () => await testDb.terminate());
@@ -70,7 +73,7 @@ it('allows one concurrent investigation claim per workflow', async () => {
 		createInvestigation('execution-2'),
 	]);
 	expect(outcomes.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
-	expect(await investigations.count()).toBe(1);
+	expect(await investigationRows.count()).toBe(1);
 	expect(await investigations.getUnfinishedForWorkflow(baseline.workflowId, {})).not.toBeNull();
 });
 
@@ -83,7 +86,7 @@ it('releases technical failures while retaining the original execution identity'
 	expect(await investigations.getForExecution(baseline.workflowId, first.executionId, {})).toEqual({
 		id: first.id,
 	});
-	expect(await investigations.findOneByOrFail({ id: first.id })).toMatchObject({
+	expect(await investigationRows.findOneByOrFail({ id: first.id })).toMatchObject({
 		resultId: null,
 		finishedAt: expect.any(Date),
 	});
@@ -120,7 +123,7 @@ it('reverts and reapplies the investigation schemas', async () => {
 			await runMigration(migration, 'down');
 			reverted.unshift(migration);
 		}
-		expect(await hasTable(investigations.metadata.tablePath)).toBe(false);
+		expect(await hasTable(investigationRows.metadata.tablePath)).toBe(false);
 	} finally {
 		for (const migration of reverted) await runMigration(migration, 'up');
 	}
