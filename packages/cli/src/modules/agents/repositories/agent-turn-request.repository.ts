@@ -20,7 +20,7 @@ export class AgentTurnRequestRepository {
 	}
 
 	async createPending(id: string, payload: AgentTurnRequestPayload): Promise<void> {
-		await this.table.insert({ id, kind: payload.kind, payload, claimedBy: null, result: null });
+		await this.table.insert({ id, kind: payload.kind, payload, claimedBy: null });
 	}
 
 	/**
