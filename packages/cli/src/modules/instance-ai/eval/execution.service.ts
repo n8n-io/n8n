@@ -11,7 +11,7 @@ import {
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { ensureHostsBypassProxy } from '@n8n/backend-network/proxy';
 import { NodeTypesProxy, PostHogClient } from '@n8n/backend-services';
-import { ExecutionsConfig, InstanceAiConfig } from '@n8n/config';
+import { InstanceAiConfig } from '@n8n/config';
 import { ProcessedDataRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
@@ -192,7 +192,6 @@ export class EvalExecutionService {
 		private readonly postHogClient: PostHogClient,
 		private readonly workflowRunner: WorkflowRunner,
 		private readonly activeExecutions: ActiveExecutions,
-		private readonly executionsConfig: ExecutionsConfig,
 		private readonly binaryDataService: BinaryDataService,
 		private readonly workflowStaticDataService: WorkflowStaticDataService,
 		private readonly loadNodesAndCredentials: LoadNodesAndCredentials,
@@ -237,16 +236,9 @@ export class EvalExecutionService {
 		budget: RunBudget | undefined,
 		sim?: SimRun,
 	): Promise<InstanceAiEvalExecutionResult> {
-		// Eval routes through WorkflowRunner with a configureAdditionalData closure
-		// that doesn't survive queue serialization. Refuse upfront so vendor calls
-		// can never leak to real providers from a worker that never wires the mock.
-		if (this.executionsConfig.mode === 'queue') {
-			return this.errorResult(
-				randomUUID(),
-				'Eval execution requires main process mode — queue mode is not supported.',
-			);
-		}
-
+		// Eval routes through WorkflowRunner with a configureAdditionalData closure.
+		// WorkflowRunner keeps such runs in this process, also in queue mode, so a
+		// worker that never wires the mock never runs them.
 		const workflowEntity = sim?.workflowEntity ?? (await this.findWorkflowToRun(workflowId, user));
 
 		if (!workflowEntity) {
@@ -377,10 +369,6 @@ export class EvalExecutionService {
 		failed: (message: string) => T,
 		run: (sim: SimRun) => Promise<T>,
 	): Promise<T> {
-		// Same reason as the mock: configureAdditionalData does not survive queue serialization.
-		if (this.executionsConfig.mode === 'queue') {
-			return failed('Eval execution requires main process mode — queue mode is not supported.');
-		}
 		const stored = await this.findWorkflowToRun(workflowId, user);
 		if (!stored) return failed(`Workflow ${workflowId} not found or not accessible`);
 

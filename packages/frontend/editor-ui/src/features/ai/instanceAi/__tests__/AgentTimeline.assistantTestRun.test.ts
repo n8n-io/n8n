@@ -159,7 +159,7 @@ describe('AgentTimeline assistant test run card', () => {
 		});
 
 		expect(queryByTestId('agent-assistant-test-run-card')).not.toBeInTheDocument();
-		expect(queryByTestId('activity-trace-stub')).toBeInTheDocument();
+		expect(queryByTestId('ai-activity-work-group')).toBeInTheDocument();
 	});
 
 	it('keeps an in-flight call_agent inside the activity trace until it finishes', () => {
@@ -173,6 +173,6 @@ describe('AgentTimeline assistant test run card', () => {
 		});
 
 		expect(queryByTestId('agent-assistant-test-run-card')).not.toBeInTheDocument();
-		expect(queryByTestId('activity-trace-stub')).toBeInTheDocument();
+		expect(queryByTestId('ai-activity-work-group')).toBeInTheDocument();
 	});
 });

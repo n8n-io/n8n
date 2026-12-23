@@ -30,9 +30,14 @@ const sameQuery = (actual: URLSearchParams, expected: Record<string, string>) =>
 /**
  * Registers the recorded answer for exactly the recorded request: same method,
  * decoded path, query parameters and JSON body. Returns the interceptor so a
- * test can add header expectations.
+ * test can add header expectations. An optional exchange may stay unused:
+ * the compiled node keeps a $metadata schema across test blocks.
  */
-export function replay(exchange: RecordedExchange, headers: Record<string, string | RegExp> = {}) {
+export function replay(
+	exchange: RecordedExchange,
+	headers: Record<string, string | RegExp> = {},
+	optional = false,
+) {
 	const { request, response } = exchange;
 	const matchesUri = (uri: string) => {
 		const url = new URL(uri, HOST);
@@ -41,7 +46,9 @@ export function replay(exchange: RecordedExchange, headers: Record<string, strin
 			sameQuery(url.searchParams, request.query)
 		);
 	};
-	let interceptor = nock(HOST).intercept(matchesUri, request.method, request.body);
+	let interceptor = nock(HOST)
+		.intercept(matchesUri, request.method, request.body)
+		.optionally(optional);
 	for (const [name, value] of Object.entries(headers)) {
 		interceptor = interceptor.matchHeader(name, value);
 	}

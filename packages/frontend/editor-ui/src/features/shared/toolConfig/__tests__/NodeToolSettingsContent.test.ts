@@ -237,6 +237,52 @@ describe('NodeToolSettingsContent', () => {
 		expect(renderedParameters).toContain('"name":"nameField"');
 	});
 
+	it('uses the node type description for the version of the node', () => {
+		// The latest version shows the team as a resource locator. Version 1 shows it as a
+		// list that loads its options. The form must show the fields of the saved version.
+		const versionOne: INodeTypeDescription = {
+			...MOCK_NODE_TYPE,
+			version: [1, 1.1],
+			properties: [
+				{
+					displayName: 'Team Name or ID',
+					name: 'teamId',
+					type: 'options',
+					typeOptions: { loadOptionsMethod: 'getTeams' },
+					default: '',
+				},
+			],
+		};
+		const versionTwo: INodeTypeDescription = {
+			...MOCK_NODE_TYPE,
+			version: 2,
+			properties: [
+				{
+					displayName: 'Team',
+					name: 'teamId',
+					type: 'resourceLocator',
+					default: { mode: 'list', value: '' },
+					modes: [{ displayName: 'From List', name: 'list', type: 'list' }],
+				},
+			],
+		};
+		nodeTypesStore.getNodeType = vi.fn((_name: string, version?: number) =>
+			version === 1 || version === 1.1 ? versionOne : versionTwo,
+		);
+
+		const { getAllByTestId } = renderComponent({
+			props: {
+				initialNode: createMockNode({ typeVersion: 1.1, parameters: { teamId: 'team-1' } }),
+			},
+		});
+
+		const renderedParameters = getAllByTestId('parameter-input-list')
+			.map((element) => element.textContent ?? '')
+			.join('');
+		expect(renderedParameters).toContain('"loadOptionsMethod":"getTeams"');
+		expect(renderedParameters).not.toContain('resourceLocator');
+	});
+
 	it('should hide settings tab when there are no settings', () => {
 		const { queryByText } = renderComponent({
 			props: { initialNode: createMockNode() },

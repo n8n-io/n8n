@@ -1260,11 +1260,9 @@ describe('ParameterInput.vue', () => {
 
 			// Now the update event should have been emitted
 			await waitFor(() => {
-				const updateEvents = emitted('update');
-				expect(updateEvents).toBeDefined();
-				expect(updateEvents.length).toBeLessThan(5);
-				expect(updateEvents).toContainEqual([expect.objectContaining({ value: 'hello' })]);
+				expect(emitted('update')).toContainEqual([expect.objectContaining({ value: 'hello' })]);
 			});
+			expect(emitted('update').length).toBeLessThan(5);
 		});
 	});
 
@@ -1556,6 +1554,36 @@ describe('ParameterInput.vue', () => {
 
 		test('should reset options value to default when the reloaded list is empty', async () => {
 			const { emitted, activeNode } = renderModelParam(async () => []);
+			await switchCredentialsAndReload(activeNode);
+			await expectModelResetToDefault(emitted);
+		});
+
+		test.each([
+			['the test world list does not have it', async () => [{ name: 'GPT-4', value: 'gpt-4' }]],
+			['the test world list is empty', async () => []],
+			[
+				'the test world list fails to load',
+				async () => {
+					throw new Error('The test world is gone.');
+				},
+			],
+		])(
+			'should keep the saved value on credential change while a test world gives the lists and %s',
+			async (_case, getModels) => {
+				mockNodeTypesState = { ...mockNodeTypesState, isParameterListSourceActive: true };
+				const { emitted, activeNode } = renderModelParam(getModels);
+				await switchCredentialsAndReload(activeNode);
+				expect(emitted('update') ?? []).not.toContainEqual([
+					expect.objectContaining({ name: 'model' }),
+				]);
+			},
+		);
+
+		test('should reset options value to default when no test world gives the lists', async () => {
+			mockNodeTypesState = { ...mockNodeTypesState, isParameterListSourceActive: false };
+			const { emitted, activeNode } = renderModelParam(async () => [
+				{ name: 'GPT-4', value: 'gpt-4' },
+			]);
 			await switchCredentialsAndReload(activeNode);
 			await expectModelResetToDefault(emitted);
 		});

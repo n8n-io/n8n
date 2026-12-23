@@ -9,7 +9,6 @@ import type { DataTableImportPlan } from '../entities/data-table/data-table.type
 import type { FolderImportPlan } from '../entities/folder/folder-import.types';
 import type { FolderRemovalPlan } from '../entities/folder/folder-removal.types';
 import type { ProjectPlanItem } from '../entities/project/project-import.types';
-import type { SkillImportPlan } from '../entities/skill/skill-import.types';
 import type { TagImportPlan } from '../entities/tag/tag.types';
 import type {
 	WorkflowImportPlan,
@@ -153,27 +152,6 @@ export function assertDataTableWritesAllowed(
 	if (dataTablePlans.some((plan) => plan.updates.length + plan.columnAlignments.length > 0)) {
 		assertPackageImportApiKeyScopes(apiKeyScopes, ['dataTable:update']);
 	}
-}
-
-/**
- * Plan-derived: a project or instance skill can change other Agents, so its write needs the
- * matching API-key scope.
- */
-export function assertSharedSkillWritesAllowed(
-	apiKeyScopes: string[] | undefined,
-	skillPlans: Array<Pick<SkillImportPlan, 'shared'>>,
-): void {
-	assertPackageImportApiKeyScopes(apiKeyScopes, requiredSharedSkillScopes(skillPlans));
-}
-
-export function requiredSharedSkillScopes(
-	skillPlans: Array<Pick<SkillImportPlan, 'shared'>>,
-): Scope[] {
-	const writes = skillPlans.flatMap((plan) => plan.shared);
-	const scopes: Scope[] = [];
-	if (writes.some(({ base }) => !base)) scopes.push('skill:create');
-	if (writes.some(({ base }) => base)) scopes.push('skill:update');
-	return scopes;
 }
 
 /**

@@ -43,8 +43,10 @@ import {
 } from './restore-binary-data-id';
 import { saveExecutionProgress } from './save-execution-progress';
 import {
+	databaseRetryDeadline,
 	determineFinalExecutionStatus,
 	prepareExecutionDataForDbUpdate,
+	retryWhileDatabaseUnreachable,
 	saveExecutionOutcome,
 	updateExistingExecutionMetadata,
 } from './shared/shared-hook-functions';
@@ -714,6 +716,8 @@ function hookFunctionsSave(
 			workflowId: this.workflowData.id,
 		});
 		runsEndedBySave.delete(fullRunData);
+		// Every retried write below shares one window, so an outage holds the run for one window.
+		const retryDeadline = databaseRetryDeadline();
 		const markEnded = ({ ended }: { ended: boolean }) => {
 			if (ended) runsEndedBySave.add(fullRunData);
 		};
@@ -730,7 +734,7 @@ function hookFunctionsSave(
 			);
 		} else {
 			// Not for a sub-execution: its run data refers to files of its parent.
-			await assignDatabaseFilesToExecution(fullRunData, this.executionId);
+			await assignDatabaseFilesToExecution(fullRunData, this.executionId, retryDeadline);
 		}
 
 		const isManualMode = this.mode === 'manual';
@@ -800,13 +804,24 @@ function hookFunctionsSave(
 				 */
 				if (!(await unsavedManualExecutionService.keep(this.executionId))) {
 					// The final status goes in the same write, so a crash sweep cannot finish the run again.
-					markEnded(await executionPersistence.softDeleteWithOutcome(this.executionId, finalState));
+					markEnded(
+						await retryWhileDatabaseUnreachable(
+							this.executionId,
+							async () =>
+								await executionPersistence.softDeleteWithOutcome(this.executionId, finalState),
+							retryDeadline,
+						),
+					);
 					return;
 				}
 
 				// A kept run writes its status with its run data: readers take a start status as
 				// "no run data yet". A failed write leaves the run to a crash sweep.
-				await executionRepository.softDelete(this.executionId);
+				await retryWhileDatabaseUnreachable(
+					this.executionId,
+					async () => await executionRepository.softDelete(this.executionId),
+					retryDeadline,
+				);
 				try {
 					markEnded(
 						await saveExecutionOutcome({
@@ -818,6 +833,7 @@ function hookFunctionsSave(
 								fullRunData.status === 'canceled'
 									? { includeDeleted: true }
 									: { ...saveConditions, includeDeleted: true },
+							retryDeadline,
 						}),
 					);
 				} catch (error) {
@@ -849,13 +865,18 @@ function hookFunctionsSave(
 				}
 
 				markEnded(
-					await executionPersistence.deleteInFlightExecution(
-						{
-							workflowId: this.workflowData.id,
-							executionId: this.executionId,
-							storedAt: fullRunData.storedAt,
-						},
-						finalState,
+					await retryWhileDatabaseUnreachable(
+						this.executionId,
+						async () =>
+							await executionPersistence.deleteInFlightExecution(
+								{
+									workflowId: this.workflowData.id,
+									executionId: this.executionId,
+									storedAt: fullRunData.storedAt,
+								},
+								finalState,
+							),
+						retryDeadline,
 					),
 				);
 
@@ -876,6 +897,7 @@ function hookFunctionsSave(
 					workflowId: this.workflowData.id,
 					executionData: fullExecutionData,
 					conditions: saveConditions,
+					retryDeadline,
 				}),
 			);
 
@@ -928,6 +950,8 @@ function hookFunctionsSaveWorker(
 			workflowId: this.workflowData.id,
 		});
 		runsEndedBySave.delete(fullRunData);
+		// Every retried write below shares one window, so an outage holds the run for one window.
+		const retryDeadline = databaseRetryDeadline();
 
 		await restoreBinaryDataId(fullRunData, this.executionId, this.mode);
 
@@ -941,7 +965,7 @@ function hookFunctionsSaveWorker(
 			);
 		} else {
 			// Not for a sub-execution: its run data refers to files of its parent.
-			await assignDatabaseFilesToExecution(fullRunData, this.executionId);
+			await assignDatabaseFilesToExecution(fullRunData, this.executionId, retryDeadline);
 		}
 
 		const isManualMode = this.mode === 'manual';
@@ -1012,6 +1036,7 @@ function hookFunctionsSaveWorker(
 				workflowId: this.workflowData.id,
 				executionData,
 				conditions: fullRunData.status === 'canceled' ? undefined : { requireNotCanceled: true },
+				retryDeadline,
 			});
 			wasUpdated = saved.updated;
 			if (saved.ended) runsEndedBySave.add(fullRunData);

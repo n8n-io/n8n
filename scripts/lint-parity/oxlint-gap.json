@@ -128,7 +128,7 @@
 		"layer": "frontend",
 		"native": "no-undef",
 		"reason": "Native but `nursery` in Oxlint 1.78. With Vue's compiler macros declared as globals, it reports 5 false positives in 3 editor-ui SFCs that have both `<script>` and `<script setup>`, because Oxlint does not share scope between the two blocks. Measured with Oxlint 1.78.0 and Vize 0.715.0.",
-		"impact": "An undefined name in an SFC script is not reported by a linter. The type check (`vize check`) still reports it.",
+		"impact": "An undefined name in an SFC script is not reported by a linter. The type check (`tsc` with the Vize content mapper) still reports it.",
 		"replacement": "Enable the native rule when it leaves nursery and shares scope between the two script blocks."
 	},
 	"@typescript-eslint/naming-convention": {
@@ -171,7 +171,7 @@
 			"packages/frontend/@n8n/design-system",
 			"packages/modules/promotions/frontend"
 		],
-		"impact": "Promise and type misuse in component scripts is not reported. `vize check` still type-checks them.",
+		"impact": "Promise and type misuse in component scripts is not reported. The type check still checks them.",
 		"replacement": "Vize's `type/no-floating-promises` (`vize lint --type-aware`) covers one of them, when its false positives are fixed upstream."
 	},
 	"frontend/no-direct-component-imports-template": {

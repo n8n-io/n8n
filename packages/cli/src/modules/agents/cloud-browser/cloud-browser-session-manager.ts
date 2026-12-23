@@ -470,6 +470,12 @@ export class CloudBrowserSessionManager {
 		return this.sessions.get(threadId)?.allowedHostnames.has(hostname) === true;
 	}
 
+	/** The site of the saved login that the thread's session uses. Absent when it uses none. */
+	savedLoginDomain(threadId: string): string | undefined {
+		const loginProfile = this.sessions.get(threadId)?.loginProfile;
+		return loginProfile?.savedAt ? loginProfile.domain : undefined;
+	}
+
 	/**
 	 * Gives the user control of the thread's session when the agent asks for it. The agent's
 	 * call then waits for the user. Returns false when the thread has no session.

@@ -35,6 +35,7 @@ export type {
 	ExecutionProgressSnapshot,
 	StepDetail,
 	StepJournalEntryDetail,
+	StepJournalResponse,
 	StepProgressDetail,
 	SubExecutionDetail,
 } from './server';
@@ -204,6 +205,7 @@ export type {
 	StepStatus,
 	StepStore,
 	StepJournalEntryView,
+	StepJournalFilter,
 	StepView,
 	SeededSteps,
 	TriggerOutputs,

@@ -1,18 +1,26 @@
 <script setup lang="ts">
 import { POLICY_VIOLATION_SUBJECT_TYPE, type PolicyViolation } from '@n8n/api-types';
-import { N8nCallout, N8nLink } from '@n8n/design-system';
+import { N8nIcon, N8nLink, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import { computed, ref } from 'vue';
+import { computed, ref, useId } from 'vue';
 
 import RestrictedTypesDialog from './RestrictedTypesDialog.vue';
 import type { TransferPreview, TransferPreviewTarget } from './useTransferPreview';
 
-const { preview, resourceType, projectId, projectName, labelOf } = defineProps<{
-	preview: TransferPreview;
+const {
+	preview,
+	resourceType,
+	projectId,
+	projectName,
+	labelOf,
+	leadingBullets = [],
+} = defineProps<{
+	preview: TransferPreview | null;
 	resourceType: TransferPreviewTarget['resourceType'];
 	projectId: string;
 	projectName: string;
 	labelOf: (violation: PolicyViolation) => string | undefined;
+	leadingBullets?: string[];
 }>();
 
 defineSlots<{ icon(props: { violation: PolicyViolation }): unknown }>();
@@ -21,10 +29,24 @@ const i18n = useI18n();
 
 const isDialogOpen = ref(false);
 
-const hasRestricted = computed(() => preview.restricted.length > 0);
+const restricted = computed(() => preview?.restricted ?? []);
+const workflowsToUnpublish = computed(() => preview?.workflowsToUnpublish ?? []);
+const hasRestricted = computed(() => restricted.value.length > 0);
+const unpublishesByPolicy = computed(() => {
+	if (resourceType === 'workflow') return (preview?.unpublishReasons.length ?? 0) > 0;
+	if (resourceType === 'folder') return workflowsToUnpublish.value.some((w) => !w.reviewRequired);
+	return false;
+});
+const reviewRequiredCount = computed(() => {
+	if (resourceType === 'workflow') return preview?.reviewRequired ? 1 : 0;
+	if (resourceType === 'folder')
+		return workflowsToUnpublish.value.filter((w) => w.reviewRequired).length;
+	return 0;
+});
 const unpublishCount = computed(() => {
-	if (resourceType === 'workflow') return preview.unpublishReasons.length > 0 ? 1 : 0;
-	if (resourceType === 'folder') return preview.workflowsToUnpublish.length;
+	if (resourceType === 'workflow')
+		return unpublishesByPolicy.value || reviewRequiredCount.value > 0 ? 1 : 0;
+	if (resourceType === 'folder') return workflowsToUnpublish.value.length;
 	return 0;
 });
 const canListRestricted = computed(() => hasRestricted.value && resourceType !== 'credential');
@@ -54,77 +76,104 @@ function typesPhrase(violations: PolicyViolation[]): string {
 	return phrase('typeAvailabilityPolicies.transfer.count.items', violations.length);
 }
 
-/** Unpublishing is the consequence users miss, so it gets the title. */
-const title = computed(() => {
+const unpublishedSentence = computed(() => {
 	if (unpublishCount.value === 0) return null;
 	return resourceType === 'folder'
-		? i18n.baseText('typeAvailabilityPolicies.transfer.title.folder', {
+		? i18n.baseText('typeAvailabilityPolicies.transfer.isUnpublished.folder', {
 				adjustToNumber: unpublishCount.value,
 				interpolate: { count: unpublishCount.value },
 			})
-		: i18n.baseText('typeAvailabilityPolicies.transfer.title.workflow');
+		: i18n.baseText('typeAvailabilityPolicies.transfer.isUnpublished.workflow');
 });
 
-const body = computed(() => {
+const policySentence = computed(() => {
 	if (hasRestricted.value) {
 		if (resourceType === 'credential') {
-			const [violation] = preview.restricted;
+			const [violation] = restricted.value;
 			const type = labelOf(violation) ?? violation.subject ?? violation.message;
 			return i18n.baseText('typeAvailabilityPolicies.transfer.restricted.credential', {
 				interpolate: { type, project: projectName },
 			});
 		}
 		return i18n.baseText(`typeAvailabilityPolicies.transfer.restricted.${resourceType}`, {
-			interpolate: { types: typesPhrase(preview.restricted), project: projectName },
+			interpolate: { types: typesPhrase(restricted.value), project: projectName },
 		});
 	}
 
-	if (unpublishCount.value > 0) {
+	if (unpublishesByPolicy.value) {
 		return resourceType === 'folder'
 			? i18n.baseText('typeAvailabilityPolicies.transfer.unpublish.folder', {
 					interpolate: { project: projectName },
 				})
 			: i18n.baseText('typeAvailabilityPolicies.transfer.unpublish.workflow', {
-					interpolate: { types: typesPhrase(preview.unpublishReasons), project: projectName },
+					interpolate: {
+						types: typesPhrase(preview?.unpublishReasons ?? []),
+						project: projectName,
+					},
 				});
-	}
-
-	if (preview.checkFailed) {
-		return i18n.baseText('typeAvailabilityPolicies.transfer.checkFailed', {
-			interpolate: { project: projectName },
-		});
 	}
 
 	return null;
 });
 
-const checkFailedNote = computed(() =>
-	preview.checkFailed && (hasRestricted.value || unpublishCount.value > 0)
-		? i18n.baseText('typeAvailabilityPolicies.transfer.checkFailed.also')
-		: null,
+const reviewSentence = computed(() => {
+	if (reviewRequiredCount.value === 0) return null;
+	return i18n.baseText('workflowReviews.transfer.reviewFirst', {
+		adjustToNumber: reviewRequiredCount.value,
+	});
+});
+
+const checkFailedSentence = computed(() => {
+	if (!preview?.checkFailed) return null;
+	if (policySentence.value)
+		return i18n.baseText('typeAvailabilityPolicies.transfer.checkFailed.also');
+	return i18n.baseText('typeAvailabilityPolicies.transfer.checkFailed', {
+		interpolate: { project: projectName },
+	});
+});
+
+const headingId = useId();
+
+const hasBullets = computed(
+	() =>
+		leadingBullets.length > 0 ||
+		[
+			unpublishedSentence.value,
+			policySentence.value,
+			reviewSentence.value,
+			checkFailedSentence.value,
+		].some(Boolean),
 );
 </script>
 
 <template>
-	<div v-if="body">
-		<N8nCallout theme="warning" data-test-id="transfer-policy-warning">
-			<strong v-if="title" :class="$style.title" data-test-id="transfer-policy-warning-title">
-				{{ title }}
-			</strong>
-			{{ [body, checkFailedNote].filter(Boolean).join(' ') }}
-			<N8nLink
-				v-if="canListRestricted"
-				size="small"
-				data-test-id="transfer-policy-warning-view-restricted"
-				@click="isDialogOpen = true"
-			>
-				{{ i18n.baseText('typeAvailabilityPolicies.transfer.viewRestricted') }}
-			</N8nLink>
-		</N8nCallout>
+	<div v-if="hasBullets" data-test-id="transfer-policy-warning">
+		<div :class="$style.heading">
+			<N8nIcon icon="triangle-alert" color="warning" />
+			<N8nText :id="headingId" bold color="text-dark">
+				{{ i18n.baseText('typeAvailabilityPolicies.transfer.afterMoving') }}
+			</N8nText>
+		</div>
+		<N8nText tag="ul" color="text-light" :class="$style.list" :aria-labelledby="headingId">
+			<li v-for="bullet in leadingBullets" :key="bullet">{{ bullet }}</li>
+			<li v-if="unpublishedSentence">{{ unpublishedSentence }}</li>
+			<li v-if="policySentence">
+				{{ policySentence }}
+				<N8nLink
+					v-if="canListRestricted"
+					data-test-id="transfer-policy-warning-view-restricted"
+					@click="isDialogOpen = true"
+				>
+					{{ i18n.baseText('typeAvailabilityPolicies.transfer.viewRestricted') }}
+				</N8nLink>
+			</li>
+			<li v-if="reviewSentence">{{ reviewSentence }}</li>
+			<li v-if="checkFailedSentence">{{ checkFailedSentence }}</li>
+		</N8nText>
 		<RestrictedTypesDialog
 			v-if="canListRestricted"
 			v-model:open="isDialogOpen"
-			:violations="preview.restricted"
+			:violations="restricted"
 			:project-id="projectId"
 			:project-name="projectName"
 			:label-of="labelOf"
@@ -137,8 +186,20 @@ const checkFailedNote = computed(() =>
 </template>
 
 <style lang="scss" module>
-.title {
+.heading {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+}
+
+.list {
 	display: block;
-	font-weight: var(--font-weight--bold);
+	margin: var(--spacing--2xs) 0 0;
+	padding-inline-start: var(--spacing--md);
+	list-style: disc;
+
+	li + li {
+		margin-block-start: var(--spacing--4xs);
+	}
 }
 </style>

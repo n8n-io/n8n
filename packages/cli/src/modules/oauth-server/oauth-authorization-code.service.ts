@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 
 import type { AuthorizationCode } from './database/entities/oauth-authorization-code.entity';
 import { AuthorizationCodeRepository } from './database/repositories/oauth-authorization-code.repository';
+import { oauthFlowContext } from './oauth-flow-context';
 
 /**
  * Handles the OAuth 2.1 authorization code lifecycle for the shared OAuth server.
@@ -96,6 +97,8 @@ export class OAuthAuthorizationCodeService {
 		);
 
 		if (!authCode) return null;
+		const context = oauthFlowContext.getStore();
+		if (context) context.approvedResource = authCode.resource;
 		if (authCode.expiresAt < Date.now()) {
 			await this.authorizationCodeRepository.removeCode(authCode, {});
 			return null;

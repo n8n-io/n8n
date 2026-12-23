@@ -13,8 +13,9 @@ export class LocalizationConfig {
 	/**
 	 * Path to a folder with the translations for the n8n UI. Each folder directly inside it is one
 	 * language, named with a language tag such as `de` or `pt-BR`, and can hold a `ui.json` file
-	 * with the translated text. Takes effect only when `N8N_CANVAS_ONLY` is `true`, and n8n reads
-	 * the folder at startup.
+	 * with the translated text. To translate a text of buttons, dialogs and form messages, add its
+	 * key with the `designSystem.` prefix, for example `designSystem.generic.cancel`. Takes effect
+	 * only when `N8N_CANVAS_ONLY` is `true`, and n8n reads the folder at startup.
 	 */
 	@Env('N8N_LOCALES_DIR')
 	localesDir: string = '';

@@ -19,7 +19,12 @@ import { resolveExpressions } from '@utils/utilities';
 
 import { createConnection, searchTables } from './GenericFunctions';
 import type { QueryValues } from '../v2/helpers/interfaces';
-import { escapeSqlIdentifier, prepareSafeQuery } from '../v2/helpers/utils';
+import {
+	assertFormatterCanRead,
+	escapeSqlIdentifier,
+	prepareSafeQuery,
+	quoteAfterBackslashError,
+} from '../v2/helpers/utils';
 
 const versionDescription: INodeTypeDescription = {
 	displayName: 'MySQL',
@@ -357,9 +362,14 @@ export class MySqlV1 implements INodeType {
 
 					const { query, values } = prepareSafeQuery(rawQuery, queryReplacement as QueryValues);
 
-					return values.length
-						? await connection.query(query, values)
-						: await connection.query(query);
+					try {
+						assertFormatterCanRead(this.getNode(), query, values, index);
+						return values.length
+							? await connection.query(query, values)
+							: await connection.query(query);
+					} catch (error) {
+						throw quoteAfterBackslashError(this.getNode(), error, index) ?? error;
+					}
 				});
 
 				returnItems = ((await Promise.all(queryQueue)) as mysql2.OkPacket[][]).reduce(

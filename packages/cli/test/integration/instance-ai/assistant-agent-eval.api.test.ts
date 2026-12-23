@@ -129,6 +129,7 @@ describe('Assistant agent eval routes', () => {
 		const rollback = vi.fn(async () => {});
 		evalThreadRestore.restoreSeedArtifacts.mockResolvedValueOnce({
 			knowledgeFileCount: 0,
+			knowledgeCollectionIds: [],
 			folderIds: [],
 			dataTableIds: [],
 			workflowIds: [workflow.id],
@@ -185,6 +186,7 @@ describe('Assistant agent eval routes', () => {
 		const rollback = vi.fn(async () => {});
 		evalThreadRestore.restoreSeedArtifacts.mockResolvedValueOnce({
 			knowledgeFileCount: 0,
+			knowledgeCollectionIds: [],
 			folderIds: [],
 			dataTableIds: [],
 			workflowIds: [],
@@ -248,6 +250,7 @@ describe('Assistant agent eval routes', () => {
 			await ownerAgent.post('/assistant/eval/threads').send({ threadId, projectId }).expect(200);
 			evalThreadRestore.restoreSeedArtifacts.mockResolvedValueOnce({
 				knowledgeFileCount: 0,
+				knowledgeCollectionIds: [],
 				folderIds: [],
 				dataTableIds: [],
 				workflowIds: [],

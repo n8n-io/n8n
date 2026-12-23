@@ -1,5 +1,6 @@
 // Base tsconfig for frontend module packages (`packages/modules/*/frontend`). A module's
-// `tsconfig.json` extends it and adds only `include`, for the `vize check` reason below.
+// `tsconfig.json` extends it and adds only `contentMappers`. The mapper package (`vize`) must
+// resolve from the file that declares it, and this package does not depend on `vize`.
 //
 // Hand-maintained, and it has to agree with editor-ui's Vite aliases and its own tsconfig `paths`
 // — a package pointed at a different src here would typecheck modules against something the
@@ -15,10 +16,6 @@
 // `${configDir}` is the exception: TypeScript replaces it with the directory of the module's
 // own `tsconfig.json`, also when this base declares it. `include` and the first `rootDirs` entry
 // use it to point at the module.
-//
-// `vize check` (0.715) does not expand `${configDir}` in `include`. With only this `include`, it
-// checks the two files in `files` and reports no errors. So each module also declares `include`
-// with relative paths. Remove those when Vize expands `${configDir}`.
 //
 // `types` entries are package names, not paths. TypeScript resolves them from the module's
 // directory, so each module must declare these packages as dependencies.
@@ -73,26 +70,12 @@
 			"@n8n/stores/*": ["../../frontend/@n8n/stores/src/*"],
 			"@n8n/telemetry": ["../telemetry/src/index.ts"],
 			"@n8n/telemetry/*": ["../telemetry/src/*"],
-			"@n8n/utils/*": ["../utils/src/*"],
-			// `vize check` walks the runtime modules of `element-plus` and needs about 16 GB for them.
-			// These entries point it at the declaration files that the `types` conditions of the
-			// package name, so TypeScript resolves the same files. Remove them when Vize stops the walk
-			// or the repository no longer uses `element-plus`.
-			"element-plus": ["../../frontend/@n8n/design-system/node_modules/element-plus/es/index.d.ts"],
-			"element-plus/es/*": [
-				"../../frontend/@n8n/design-system/node_modules/element-plus/es/*.d.ts",
-				"../../frontend/@n8n/design-system/node_modules/element-plus/es/*/index.d.ts"
-			],
-			"element-plus/lib/*": [
-				"../../frontend/@n8n/design-system/node_modules/element-plus/lib/*.d.ts",
-				"../../frontend/@n8n/design-system/node_modules/element-plus/lib/*/index.d.ts"
-			]
+			"@n8n/utils/*": ["../utils/src/*"]
 		}
 	},
 	// Ambient declarations that a module never imports, so no import adds them to the program:
 	// `~icons/*` and `markdown-it-task-lists` for the source of design-system, `window.BASE_PATH`
-	// for the source of `@n8n/stores`. A built `dist` would carry them. They are in `files`, not in
-	// `types`: `vize check` cannot resolve a relative `types` entry (TS2688).
+	// for the source of `@n8n/stores`. A built `dist` would carry them.
 	"files": [
 		"../../frontend/@n8n/design-system/src/shims-modules.d.ts",
 		"../../frontend/@n8n/stores/src/shims.d.ts"

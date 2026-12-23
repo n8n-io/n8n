@@ -44,14 +44,18 @@ function findWorkflowStart(executionMode: 'integrated' | 'cli') {
 		if (startNode) return startNode;
 
 		const title = 'Missing node to start execution';
-		const description =
-			"Please make sure the workflow you're calling contains an Execute Workflow Trigger node";
 
 		if (executionMode === 'integrated') {
-			throw new SubworkflowOperationError(title, description);
+			throw new SubworkflowOperationError(
+				title,
+				"Please make sure the workflow you're calling contains an Execute Workflow Trigger node",
+			);
 		}
 
-		throw new CliWorkflowOperationError(title, description);
+		throw new CliWorkflowOperationError(
+			title,
+			'Please make sure the workflow contains an enabled Manual Trigger or Execute Workflow Trigger node',
+		);
 	};
 }
 

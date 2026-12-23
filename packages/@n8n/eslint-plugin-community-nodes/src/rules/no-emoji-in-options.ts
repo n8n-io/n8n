@@ -4,8 +4,8 @@ import { AST_NODE_TYPES } from '@typescript-eslint/utils';
 import {
 	isNodeTypeClass,
 	findNodeDescriptionObject,
+	findNodePropertiesArray,
 	getStringLiteralValue,
-	isFileType,
 	createRule,
 } from '../utils/index.js';
 
@@ -32,11 +32,13 @@ export const NoEmojiInOptionsRule = createRule({
 	},
 	defaultOptions: [],
 	create(context) {
-		if (!isFileType(context.filename, '.node.ts')) {
-			return {};
-		}
+		// A typed array inside a node description is visited twice
+		const checkedValues = new WeakSet<TSESTree.Node>();
 
 		const checkLabelValue = (key: string, valueNode: TSESTree.Node): void => {
+			if (checkedValues.has(valueNode)) return;
+			checkedValues.add(valueNode);
+
 			const value = getStringLiteralValue(valueNode);
 			if (value === null) {
 				return;
@@ -99,6 +101,10 @@ export const NoEmojiInOptionsRule = createRule({
 				}
 
 				traverse(description);
+			},
+			VariableDeclarator(node) {
+				const properties = findNodePropertiesArray(node);
+				if (properties) traverse(properties);
 			},
 		};
 	},

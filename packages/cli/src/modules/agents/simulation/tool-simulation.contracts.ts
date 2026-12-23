@@ -174,6 +174,11 @@ export interface ToolCallContext {
 	actionMode?: ToolActionMode;
 	/** Aborts when the run stops, so a backend can stop waiting on (and paying for) a reply. */
 	signal?: AbortSignal;
+	/**
+	 * Set for a lookup of node settings, for example the items of a dropdown in the editor. Answer
+	 * it from the state of the world only. Do not make up a reply, and do not count it as a call.
+	 */
+	lookup?: boolean;
 }
 
 export type SimulatedReply =

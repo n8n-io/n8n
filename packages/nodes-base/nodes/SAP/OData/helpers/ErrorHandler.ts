@@ -152,6 +152,18 @@ function statusFailure(
 				hints:
 					'\n\nThe HTTP method is not supported for this resource.\n\nCheck which methods the service allows for it in $metadata or in the SAP Gateway Client (/IWFND/GW_CLIENT).',
 			};
+		case 412:
+			return {
+				title: withServerMessage('ETag Mismatch'),
+				hints:
+					'\n\nThe entity changed since its ETag was read, so SAP rejected the change.\n\nHow to fix:\n- Read the entity again and pass its current ETag in Options > ETag\n- Or set Options > ETag to * to overwrite without the check',
+			};
+		case 428:
+			return {
+				title: withServerMessage('ETag Required'),
+				hints:
+					'\n\nThe service accepts this change only with an ETag.\n\nHow to fix:\n- Set Options > ETag to the ETag from a Get of the entity (V2 __metadata.etag, V4 @odata.etag)\n- Or set Options > ETag to * to overwrite without the check',
+			};
 		case 429:
 			return {
 				title: withServerMessage(ERROR_MESSAGES.RATE_LIMIT_EXCEEDED),

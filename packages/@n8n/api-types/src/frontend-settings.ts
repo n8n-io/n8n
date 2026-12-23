@@ -400,6 +400,14 @@ export type FrontendModuleSettings = {
 		retentionDays: number;
 	};
 
+	/**
+	 * Client settings for the custom fields module.
+	 */
+	'custom-fields'?: {
+		/** Whether `N8N_ENV_FEAT_CUSTOM_FIELDS` turns on custom fields on this instance. */
+		enabled: boolean;
+	};
+
 	skills?: {
 		skillSyncEnabled: boolean;
 		skillSyncManagedByEnv: boolean;
