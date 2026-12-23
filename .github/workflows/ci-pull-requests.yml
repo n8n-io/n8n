@@ -373,7 +373,9 @@ jobs:
           PLAYWRIGHT_GREP_INVERT: ${{ github.event.pull_request.head.repo.fork == true && '@licensed' || '' }}
           PLAYWRIGHT_PROJECT: ${{ github.event.pull_request.head.repo.fork == true && 'sqlite:e2e' || 'multi-main:e2e' }}
         run: |
-          MATRIX=$(node packages/quality/testing/playwright/scripts/distribute-tests.mjs --matrix 40 --orchestrate --from-impact --devhub "--project=$PLAYWRIGHT_PROJECT")
+          # Test 50 only on the first run of this PR update. Keep 40 for subsequent updates.
+          shards=${{ github.event.pull_request.number == 48599 && github.event.before == 'eb0b803e8faa567ff4d36ef25e52cb7d3adfa340' && github.run_attempt == 1 && 50 || 40 }}
+          MATRIX=$(node packages/quality/testing/playwright/scripts/distribute-tests.mjs --matrix "$shards" --orchestrate --from-impact --devhub "--project=$PLAYWRIGHT_PROJECT")
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "skip-tests=$(node -e "process.stdout.write(JSON.parse(process.argv[1])[0]?.skip === true ? 'true' : 'false')" "$MATRIX")" >> "$GITHUB_OUTPUT"
 
