@@ -90,7 +90,6 @@ describe('AgentKnowledgeService', () => {
 			projectDeletion,
 			knowledgeFileCleanupService,
 			collectionCatalogService,
-			// A real selector: the agent has no private collection, so it uses the mocked `agent_files` service.
 			new KnowledgeOwnFilesService(
 				knowledgeAvailabilityService,
 				knowledgeFileService,

@@ -125,7 +125,7 @@ export class KnowledgeOwnFilesService {
 						{},
 					);
 					existingAgentFiles = await agentFiles.list();
-					collection = await this.catalogService.getOrCreatePrivate({
+					collection = await this.catalogService.getOrCreatePrivateAgentCollection({
 						agentId,
 						agentName,
 						identityId,

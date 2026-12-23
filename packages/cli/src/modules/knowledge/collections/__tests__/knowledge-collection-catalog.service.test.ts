@@ -344,7 +344,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 		});
 	});
 
-	describe('getOrCreatePrivate', () => {
+	describe('getOrCreatePrivateAgentCollection', () => {
 		const agent = {
 			agentId: 'agent-1',
 			agentName: 'Support agent',
@@ -365,7 +365,9 @@ describe('KnowledgeCollectionCatalogService', () => {
 			const { service, collectionRepository } = makePrivateService();
 			collectionRepository.findPrivateByAgentId.mockResolvedValue(privateCollection);
 
-			await expect(service.getOrCreatePrivate(agent)).resolves.toBe(privateCollection);
+			await expect(service.getOrCreatePrivateAgentCollection(agent)).resolves.toBe(
+				privateCollection,
+			);
 
 			expect(collectionRepository.insertPrivateOrIgnore).not.toHaveBeenCalled();
 		});
@@ -376,7 +378,9 @@ describe('KnowledgeCollectionCatalogService', () => {
 				.mockResolvedValueOnce(null)
 				.mockResolvedValueOnce(privateCollection);
 
-			await expect(service.getOrCreatePrivate(agent)).resolves.toBe(privateCollection);
+			await expect(service.getOrCreatePrivateAgentCollection(agent)).resolves.toBe(
+				privateCollection,
+			);
 
 			expect(collectionRepository.insertPrivateOrIgnore).toHaveBeenCalledExactlyOnceWith(
 				{
@@ -399,7 +403,9 @@ describe('KnowledgeCollectionCatalogService', () => {
 				.mockResolvedValueOnce(true)
 				.mockResolvedValue(false);
 
-			await expect(service.getOrCreatePrivate(agent)).rejects.toThrow(UnexpectedError);
+			await expect(service.getOrCreatePrivateAgentCollection(agent)).rejects.toThrow(
+				UnexpectedError,
+			);
 
 			const slugs = collectionRepository.insertPrivateOrIgnore.mock.calls.map(([row]) => row.slug);
 			expect(slugs).toHaveLength(2);

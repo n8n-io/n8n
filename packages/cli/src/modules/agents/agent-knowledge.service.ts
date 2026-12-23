@@ -101,7 +101,8 @@ export class AgentKnowledgeService {
 
 	async listFiles(agentId: string, projectId: string): Promise<AgentFileDto[]> {
 		const scope = await this.scopeFor(agentId, projectId);
-		return await (await this.ownFilesService.ownFiles(scope)).list();
+		const files = await this.ownFilesService.ownFiles(scope);
+		return await files.list();
 	}
 
 	/** An archived agent's files stay readable, like its file list. */
@@ -111,7 +112,8 @@ export class AgentKnowledgeService {
 		fileId: string,
 	): Promise<KnowledgeFileContentDto> {
 		const scope = await this.scopeFor(agentId, projectId);
-		return await (await this.ownFilesService.ownFiles(scope)).readContent(fileId);
+		const files = await this.ownFilesService.ownFiles(scope);
+		return await files.readContent(fileId);
 	}
 
 	async warmKnowledgeSandbox(agentId: string, projectId: string): Promise<void> {
@@ -212,7 +214,7 @@ export class AgentKnowledgeService {
 		return (await this.scopeWithAgentFor(agentId, projectId, options)).scope;
 	}
 
-	/** Same checks as `scopeFor`. Also returns the agent and tells whether it has a published version. */
+	/** Same checks as `scopeFor`. Set `forWrite` for a call that changes the knowledge: it refuses an archived agent. */
 	private async scopeWithAgentFor(
 		agentId: string,
 		projectId: string,

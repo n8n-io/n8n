@@ -64,18 +64,15 @@ type StoredCollection = Pick<KnowledgeCollection, 'id' | 'projectId' | 'kind'>;
 /** A file outside the collection that counts for the size and name checks of an upload. */
 export type KnowledgeUploadCountedFile = Pick<KnowledgeFile, 'name' | 'fileSizeBytes'>;
 
-interface StoreUploadsOptions {
+interface PrivateUploadOptions {
 	createdById: string | null;
-	writeFence?: KnowledgeWriteRunner;
-	agentFiles?: KnowledgeUploadCountedFile[];
+	writeFence: KnowledgeWriteRunner;
+	agentFiles: KnowledgeUploadCountedFile[];
 }
 
-/**
- * Upload, listing, reading and deletion of the files of a knowledge collection.
- * The methods for the private collection of an agent do not check access: the
- * agent routes check access to the agent, and the project routes do not show
- * that collection.
- */
+type StoreUploadsOptions = Pick<PrivateUploadOptions, 'createdById'> &
+	Partial<PrivateUploadOptions>;
+
 @Service()
 export class KnowledgeCollectionFileService {
 	private readonly logger: Logger;
@@ -163,24 +160,14 @@ export class KnowledgeCollectionFileService {
 	}
 
 	/**
-	 * Stores files in the private collection of an agent. The deletion fence of the
-	 * home project of the collection runs inside `writeFence`, the fence of the agent.
-	 * `agentFiles` are the files of the agent in `agent_files`. They count for the
-	 * size and name checks as files of the collection.
-	 * Removes the multer temp files it was given, also when the upload is rejected.
+	 * Stores files in the private collection of an agent.
+	 * The agent's older files also count for the size limit and the name check.
+	 * Always deletes the temporary upload files, also when the upload fails.
 	 */
 	async uploadPrivateFiles(
 		collection: KnowledgeCollection,
 		files: Express.Multer.File[],
-		{
-			createdById,
-			writeFence,
-			agentFiles,
-		}: {
-			createdById: string | null;
-			writeFence: KnowledgeWriteRunner;
-			agentFiles: KnowledgeUploadCountedFile[];
-		},
+		{ createdById, writeFence, agentFiles }: PrivateUploadOptions,
 	): Promise<KnowledgeCollectionFileUploadResult[]> {
 		try {
 			return await this.storeMulterFiles(collection, files, {

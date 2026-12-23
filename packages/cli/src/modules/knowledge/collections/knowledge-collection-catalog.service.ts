@@ -179,7 +179,7 @@ export class KnowledgeCollectionCatalogService {
 	 * its owner row, in the personal project of the service account of the agent.
 	 * The caller checks access to the agent: the project routes do not show this collection.
 	 */
-	async getOrCreatePrivate({
+	async getOrCreatePrivateAgentCollection({
 		agentId,
 		agentName,
 		identityId,
