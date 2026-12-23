@@ -116,5 +116,10 @@ declare module 'vue-router' {
 		readOnlyCanvas?: boolean;
 		layout?: 'default' | 'auth' | 'workflow' | 'settings' | 'demo' | 'chat' | 'instanceAi';
 		layoutProps?: Record<string, unknown>;
+		/**
+		 * The global guard waits for feature flags that are still loading, at most 3 seconds,
+		 * before the `beforeEnter` guards of the route run. Set it when `beforeEnter` reads a flag.
+		 */
+		waitForFeatureFlags?: boolean;
 	}
 }

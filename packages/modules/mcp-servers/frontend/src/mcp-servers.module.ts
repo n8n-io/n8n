@@ -19,7 +19,6 @@ import {
 	getMcpServerPermissions,
 	isCustomMcpServersEnabled,
 	isCustomMcpServersFlagEnabled,
-	waitForCustomMcpServersFlag,
 } from './mcp-servers.permissions';
 
 const McpServersListView = async () => await import('./views/McpServersListView.vue');
@@ -27,28 +26,24 @@ const McpServerView = async () => await import('./views/McpServerView.vue');
 const McpServerShareView = async () => await import('./views/McpServerShareView.vue');
 const SettingsMcpServersView = async () => await import('./views/SettingsMcpServersView.vue');
 
-const guardSettingsRoute: NavigationGuard = async () => {
-	await waitForCustomMcpServersFlag();
-	return isCustomMcpServersFlagEnabled() || { name: VIEWS.SETTINGS };
-};
+// The guards read the PostHog flag. Each guarded route sets `waitForFeatureFlags`, so the shell
+// waits for flags that are still loading before the guards run. A guard must not wait itself:
+// Vue Router does not cancel the redirect of a guard when a newer navigation starts during the
+// wait, so a late redirect can replace the page that the person opened since.
+const guardSettingsRoute: NavigationGuard = () =>
+	isCustomMcpServersFlagEnabled() || { name: VIEWS.SETTINGS };
 
-const guardOverviewRoute: NavigationGuard = async () => {
-	await waitForCustomMcpServersFlag();
-	return isCustomMcpServersEnabled() || { name: VIEWS.WORKFLOWS };
-};
+const guardOverviewRoute: NavigationGuard = () =>
+	isCustomMcpServersEnabled() || { name: VIEWS.WORKFLOWS };
 
 function guardProjectRoute(permission: 'canList' | 'canRead'): NavigationGuard {
-	return async (to) => {
-		await waitForCustomMcpServersFlag();
-		return (
-			(isCustomMcpServersEnabled() &&
-				typeof to.params.projectId === 'string' &&
-				getMcpServerPermissions(to.params.projectId)[permission]) || {
-				name: VIEWS.PROJECTS_WORKFLOWS,
-				params: { projectId: to.params.projectId },
-			}
-		);
-	};
+	return (to) =>
+		(isCustomMcpServersEnabled() &&
+			typeof to.params.projectId === 'string' &&
+			getMcpServerPermissions(to.params.projectId)[permission]) || {
+			name: VIEWS.PROJECTS_WORKFLOWS,
+			params: { projectId: to.params.projectId },
+		};
 }
 
 export const McpServersModule = defineFrontendModule({
@@ -67,6 +62,7 @@ export const McpServersModule = defineFrontendModule({
 				middleware: ['authenticated', 'rbac', 'custom'],
 				middlewareOptions: { rbac: { scope: 'mcpServer:manage' } },
 				telemetry: { pageCategory: 'settings' },
+				waitForFeatureFlags: true,
 			},
 			beforeEnter: guardSettingsRoute,
 		},
@@ -74,35 +70,51 @@ export const McpServersModule = defineFrontendModule({
 			name: MCP_SERVERS_LIST_VIEW,
 			path: '/home/mcp-servers',
 			component: McpServersListView,
-			meta: { middleware: ['authenticated', 'custom'] },
+			meta: { middleware: ['authenticated', 'custom'], waitForFeatureFlags: true },
 			beforeEnter: guardOverviewRoute,
 		},
 		{
 			name: PROJECT_MCP_SERVERS,
 			path: 'mcp-servers',
 			component: McpServersListView,
-			meta: { projectRoute: true, middleware: ['authenticated', 'custom'] },
+			meta: {
+				projectRoute: true,
+				middleware: ['authenticated', 'custom'],
+				waitForFeatureFlags: true,
+			},
 			beforeEnter: guardProjectRoute('canList'),
 		},
 		{
 			name: MCP_SERVER_VIEW,
 			path: 'mcp-servers/:serverId',
 			component: McpServerView,
-			meta: { projectRoute: true, middleware: ['authenticated', 'custom'] },
+			meta: {
+				projectRoute: true,
+				middleware: ['authenticated', 'custom'],
+				waitForFeatureFlags: true,
+			},
 			beforeEnter: guardProjectRoute('canRead'),
 		},
 		{
 			name: MCP_SERVER_CONNECTIONS_VIEW,
 			path: 'mcp-servers/:serverId/access',
 			component: McpServerView,
-			meta: { projectRoute: true, middleware: ['authenticated', 'custom'] },
+			meta: {
+				projectRoute: true,
+				middleware: ['authenticated', 'custom'],
+				waitForFeatureFlags: true,
+			},
 			beforeEnter: guardProjectRoute('canRead'),
 		},
 		{
 			name: MCP_SERVER_LOGS_VIEW,
 			path: 'mcp-servers/:serverId/logs',
 			component: McpServerView,
-			meta: { projectRoute: true, middleware: ['authenticated', 'custom'] },
+			meta: {
+				projectRoute: true,
+				middleware: ['authenticated', 'custom'],
+				waitForFeatureFlags: true,
+			},
 			beforeEnter: guardProjectRoute('canRead'),
 		},
 		{

@@ -158,6 +158,7 @@ function getTemplatesRedirect(defaultRedirect: VIEWS[keyof VIEWS]): { name: stri
 }
 
 const RESOURCE_CENTER_FLAG_WAIT_TIMEOUT = 2000;
+const ROUTE_FLAG_WAIT_TIMEOUT = 3000;
 
 const allowResourceCenterRoute = (
 	posthogStore: ReturnType<typeof usePostHog>,
@@ -1244,6 +1245,16 @@ router.beforeEach(async (to: RouteLocationNormalized, from, next) => {
 			if (nextCalled) {
 				return;
 			}
+		}
+
+		/**
+		 * A route whose `beforeEnter` reads a feature flag sets `waitForFeatureFlags`. The wait
+		 * is here and not in `beforeEnter`: after this guard, Vue Router cancels the navigation
+		 * when a newer one started during the wait. A redirect from `beforeEnter` skips that
+		 * check, so a late redirect would replace the page that the user opened since.
+		 */
+		if (to.meta?.waitForFeatureFlags) {
+			await waitForFeatureFlagsWithTimeout(usePostHog(), ROUTE_FLAG_WAIT_TIMEOUT);
 		}
 
 		return next();
