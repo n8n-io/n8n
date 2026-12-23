@@ -1027,7 +1027,7 @@ it.each([false, true])(
 		writer.writeFile(
 			'manifest.json',
 			JSON.stringify({
-				packageFormatVersion: '3',
+				packageFormatVersion: '1',
 				sourceN8nVersion: '2.0.0',
 				sourceId: 'source',
 				skills: [{ id: 'selected', name: 'Selected', target: 'skills/selected' }],
@@ -1083,7 +1083,7 @@ it.each(['skill:import', 'workflow:import'] as const)(
 		writer.writeFile(
 			'manifest.json',
 			JSON.stringify({
-				packageFormatVersion: '3',
+				packageFormatVersion: '1',
 				sourceN8nVersion: '2.0.0',
 				sourceId: 'source',
 				skills: [],
@@ -1160,7 +1160,7 @@ it.each([
 			const parsed = await parseSkillSnapshotPackage(
 				new TarPackageReader(buffer, new PackageImportConfig()),
 			);
-			expect(parsed.manifest.packageFormatVersion).toBe('3');
+			expect(parsed.manifest.packageFormatVersion).toBe('1');
 			expect(parsed.skills).toEqual([
 				{
 					id,
@@ -1232,7 +1232,7 @@ it.each(['explicit', 'project'] as const)(
 		const reader = new TarPackageReader(buffer, new PackageImportConfig());
 		const parser = Container.get(N8nPackageParser);
 		expect(await parser.getManifest(reader)).toMatchObject({
-			packageFormatVersion: '3',
+			packageFormatVersion: '1',
 			selectedSkillIds: expect.arrayContaining([id]),
 		});
 		expect(await parser.getSkills(reader)).toContainEqual(

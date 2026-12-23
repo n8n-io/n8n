@@ -7,13 +7,13 @@ describe('TarPackageWriter', () => {
 
 		writer.writeDirectory('workflows/wf-abc');
 		writer.writeFile('workflows/wf-abc/workflow.json', '{"id":"abc"}');
-		writer.writeFile('manifest.json', '{"packageFormatVersion":"3"}');
+		writer.writeFile('manifest.json', '{"packageFormatVersion":"1"}');
 
 		const buffer = await streamToBuffer(writer.finalize());
 		const entries = await unpackTar(buffer);
 
 		expect(entries[0].name).toBe('manifest.json');
-		expect(JSON.parse(entries[0].content.toString())).toEqual({ packageFormatVersion: '3' });
+		expect(JSON.parse(entries[0].content.toString())).toEqual({ packageFormatVersion: '1' });
 	});
 
 	it('uses a fixed epoch mtime so packages are byte-identical for the same input', async () => {

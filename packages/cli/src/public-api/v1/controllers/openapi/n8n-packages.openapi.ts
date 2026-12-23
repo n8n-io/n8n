@@ -27,7 +27,7 @@ export const EXPORT_DESCRIPTION =
 	'Select Preferences with `preferenceIds`, or include project Preferences with ' +
 	'`includePreferences=true`. Personal Preferences require explicit IDs and must belong to the caller. ' +
 	'Project Preferences can belong to team or personal projects. Preference export also needs ' +
-	'`aiPreference:export`. All exports use package format 3. The destination must support format 3.\n' +
+	'`aiPreference:export`. All exports use package format 1. The destination must support format 1.\n' +
 	'Use `skillIds` for selected project or instance Skills. Use `includeSkills` with ' +
 	'`projectIds` to include all project Skills. These options require `skill:export`. ' +
 	'Selected Skills use the latest saved version. By default, Agent references follow the latest ' +
@@ -103,8 +103,8 @@ export const IMPORT_DESCRIPTION =
 	'`new-version` updates followers of latest and keeps ' +
 	'published pins unchanged. Results include `skills` and `counts.skills`. Error metadata ' +
 	'includes saved Skill outcomes if a later step fails. Protected instances reject ordinary ' +
-	'Skill writes. The importer accepts only format 3. Unsupported files or unavailable Skills fail.\n\n' +
-	'Format 3 imports selected Skill snapshots and maps source version UUIDs to local UUIDs. ' +
+	'Skill writes. The importer accepts only format 1. Unsupported files or unavailable Skills fail.\n\n' +
+	'Format 1 imports selected Skill snapshots and maps source version UUIDs to local UUIDs. ' +
 	'Under `fail` or `new-version`, a source version UUID with no local mapping can create a version ' +
 	'once even if the content is identical. This requires `skill:update` on a matched Skill. ' +
 	'Agent pins keep their exact content. Under `skip`, missing pinned snapshots can still add versions; ' +
@@ -156,7 +156,7 @@ export const IMPORT_SELECTION_DESCRIPTION =
 	'`deletedWorkflowIds`. Use `selectedSkillIds` to import selected Skills and ' +
 	'`deletedSkillIds` for explicit removals. These fields are JSON arrays. Omitted Skill ' +
 	'lists leave Skills unchanged. Skill selections require `skill:import`. Skill actions require `skill:create`, `skill:update`, or ' +
-	'`skill:delete`. Only format 3 is supported. A synced destination Skill always blocks import. ' +
+	'`skill:delete`. Only format 1 is supported. A synced destination Skill always blocks import. ' +
 	'Under `fail` or `new-version`, an unmapped source version can create a version once even ' +
 	'with identical content. This requires `skill:update` on a matched Skill. No workflow grant is needed for ' +
 	'a Skill-only selection. Instance Skills keep instance scope. Project Skills must belong ' +

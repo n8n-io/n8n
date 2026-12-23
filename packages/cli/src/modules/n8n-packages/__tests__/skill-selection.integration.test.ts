@@ -125,7 +125,7 @@ async function review(
 	const plan = await Container.get(PackageSkillSnapshots).plan(
 		request,
 		{
-			packageFormatVersion: '3',
+			packageFormatVersion: '1',
 			sourceN8nVersion: '2.0.0',
 			sourceId: 'source',
 			skills: selected.map(({ id, skill }) => ({ id, name: skill.name, target: `skills/${id}` })),
@@ -142,7 +142,7 @@ async function review(
 	return { ...plan, apply: async () => await applySelectedSkills(request, plan, []) };
 }
 
-async function archive(skills: SkillFixture[], version = '3', agentSkillIds?: string[]) {
+async function archive(skills: SkillFixture[], version = '1', agentSkillIds?: string[]) {
 	const writer = new TarPackageWriter();
 	for (const skill of skills)
 		writer.writeFile(`skills/${skill.id}/skill.json`, JSON.stringify(versioned(skill)));
@@ -227,7 +227,7 @@ it.each(['project', 'instance'] as const)(
 		expect(exported.counts.skills).toBe(1);
 		const reader = new TarPackageReader(packageBuffer, new PackageImportConfig());
 		expect(await Container.get(N8nPackageParser).getManifest(reader)).toMatchObject({
-			packageFormatVersion: '3',
+			packageFormatVersion: '1',
 			selectedSkillIds: [id],
 		});
 		await deleteAllSkills();
@@ -377,7 +377,7 @@ it('exports a pinned Agent as a follower of the latest version without the previ
 	);
 	const parser = Container.get(N8nPackageParser);
 	const manifest = await parser.getManifest(reader);
-	expect(manifest.packageFormatVersion).toBe('3');
+	expect(manifest.packageFormatVersion).toBe('1');
 	expect(await parser.getSkills(reader, manifest)).toMatchObject([
 		{ id, snapshots: [{ skill: { instructions: 'Version 2.' } }] },
 	]);
@@ -412,7 +412,7 @@ it.each([true, false])(
 			new PackageImportConfig(),
 		);
 		const manifest = await Container.get(N8nPackageParser).getManifest(reader);
-		expect(manifest.packageFormatVersion).toBe('3');
+		expect(manifest.packageFormatVersion).toBe('1');
 		const target = manifest.projects!.find(({ id }) => id === dependency.id)!.target;
 		expect(manifest.skills).toEqual([
 			expect.objectContaining({ id, target: expect.stringMatching(`^${target}/skills/`) }),
@@ -549,7 +549,7 @@ it.each([
 			new TarPackageReader(buffer, new PackageImportConfig()),
 		);
 		expect(manifest).toMatchObject({
-			packageFormatVersion: '3',
+			packageFormatVersion: '1',
 			selectedSkillIds: [id],
 			preferences: [expect.objectContaining({ id: preference.id })],
 		});
@@ -720,7 +720,7 @@ it.each([false, true])(
 		const result = await importSkills(
 			await archive(
 				[instanceSkill, projectSkill],
-				'3',
+				'1',
 				both ? [projectSkill.id, instanceSkill.id] : [projectSkill.id],
 			),
 		);
@@ -1371,9 +1371,9 @@ it('reports workflow and Skill conflicts together before writes', async () => {
 	});
 });
 
-it.each(['1', '2', '99'])('rejects format %s before writing Skills', async (version) => {
+it.each(['2', '3', '99'])('rejects format %s before writing Skills', async (version) => {
 	await expect(importSkills(await archive([packaged()], version))).rejects.toThrow(
-		`Package format ${version} is not supported. Expected format 3.`,
+		`Package format ${version} is not supported. Expected format 1.`,
 	);
 	expect(await findSkillIds()).toEqual([]);
 });
@@ -1409,7 +1409,7 @@ it('exports project Skills without Agents and retains an explicit empty collecti
 		new PackageImportConfig(),
 	);
 	expect(await Container.get(N8nPackageParser).getManifest(reader)).toMatchObject({
-		packageFormatVersion: '3',
+		packageFormatVersion: '1',
 		skills: [],
 		selectedSkillIds: [],
 	});

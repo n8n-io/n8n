@@ -191,7 +191,7 @@ const request = mock<ResolvedImportPackageRequest>({
 	tagConflictPolicy: 'rename',
 });
 
-const manifest = mock<PackageManifest>({ sourceId: 'src-1', packageFormatVersion: '3' });
+const manifest = mock<PackageManifest>({ sourceId: 'src-1', packageFormatVersion: '1' });
 
 function lastImportedPayload(
 	eventService: ReturnType<typeof mock<EventService>>,

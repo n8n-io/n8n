@@ -110,7 +110,7 @@ export function looseAgentsFixture(): AgentPackageFixture {
 	];
 	return {
 		manifest: {
-			packageFormatVersion: '3',
+			packageFormatVersion: '1',
 			sourceN8nVersion: '2.0.0',
 			sourceId: 'source-instance',
 			agents,

@@ -194,7 +194,7 @@ describe('Skills: only the versions that the selected Agents need travel', () =>
 
 		const { manifest, skills } = await readPackage(await exportAgents([follower, pinned]));
 
-		expect(manifest.packageFormatVersion).toBe('3');
+		expect(manifest.packageFormatVersion).toBe('1');
 		const [file] = skills;
 		expect(file.currentVersionId).toBe(skill.versions[4]);
 		expect(
@@ -215,7 +215,7 @@ describe('Skills: only the versions that the selected Agents need travel', () =>
 
 		const { manifest, skills } = await readPackage(await exportAgents([follower]));
 
-		expect(manifest.packageFormatVersion).toBe('3');
+		expect(manifest.packageFormatVersion).toBe('1');
 		expect(skills).toMatchObject([
 			{
 				id: skill.id,

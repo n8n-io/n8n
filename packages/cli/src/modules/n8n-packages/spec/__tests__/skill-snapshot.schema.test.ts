@@ -33,7 +33,7 @@ const agent = {
 	config: { name: 'Agent', model: '', instructions: '', skills: [ref] },
 };
 const manifest = {
-	packageFormatVersion: '3',
+	packageFormatVersion: '1',
 	sourceN8nVersion: '3.6.0',
 	sourceId: 'source',
 	skills: [{ id: skill.id, name: 'Support', target: 'skills/support' }],
@@ -139,7 +139,7 @@ it.each([
 	expect(serializedVersionedAgentSchema.safeParse({ ...agent, config }).success).toBe(false);
 });
 
-it('accepts format 3 in the production manifest schema', () => {
+it('accepts format 1 in the production manifest schema', () => {
 	expect(packageManifestSchema.parse(manifest)).toEqual(manifest);
 });
 

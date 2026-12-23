@@ -1,7 +1,7 @@
 import { manifestEntrySchema, packageManifestSchema } from '../manifest.schema';
 
 const validManifest = {
-	packageFormatVersion: '3',
+	packageFormatVersion: '1',
 	sourceN8nVersion: '1.0.0',
 	sourceId: 'instance-abc',
 	workflows: [{ id: 'wf-abc', name: 'My workflow', target: 'workflows/my-workflow-abc' }],
@@ -250,7 +250,7 @@ describe('Preference package compatibility', () => {
 		for (const collections of [{ skills }, { preferences, skills }]) {
 			expect(
 				packageManifestSchema.safeParse({
-					packageFormatVersion: '3',
+					packageFormatVersion: '1',
 					sourceId: validManifest.sourceId,
 					sourceN8nVersion: validManifest.sourceN8nVersion,
 					...collections,

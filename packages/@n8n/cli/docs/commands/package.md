@@ -2,19 +2,21 @@
 
 Export and import Agents, workflows, and Skills as portable n8n packages (`.n8np` archives).
 
-During preview, all exports and imports use **package format 3**, with or without
+During preview, all exports and imports use **package format 1**, with or without
 Skills or Preferences. The importer rejects other formats before it writes any data.
 
 > **Beta feature:** n8n packages are still under development and there may be breaking changes on APIs.
 
-## Migrate to format 3
+## Migrate to format 1
 
 Pause package transfers and Promotions during a rolling upgrade. Upgrade the
 import destinations first, then the export sources. Resume transfers only when
-all instances that handle them use format 3. This also applies to packages that
+all instances that handle them use the current schema. This also applies to packages that
 contain only workflows.
 
-For a format 1 or 2 archive, export the package again from the upgraded source.
+Export older preview packages again from the upgraded source. The importer rejects
+formats 2 and 3. Some older archives also use format 1, but they must match the
+current schema. For example, the importer rejects flat Skill files.
 Retrying the old archive or changing its manifest version does not convert it.
 If only the archive remains, restore it on an isolated instance that accepts its
 format. Back up that instance, upgrade it, and export the package again. Verify

@@ -184,7 +184,7 @@ it('downloads an Agent with its skills, tools, tasks, and dependencies', async (
 		tasks: { [`${agent.id}_task`]: { cronExpression: '0 9 * * *', timezone: null } },
 	});
 	expect(manifest.skills?.map(({ id }) => id)).toEqual([skillId]);
-	expect(manifest.packageFormatVersion).toBe('3');
+	expect(manifest.packageFormatVersion).toBe('1');
 	expect(await Container.get(N8nPackageParser).getSkills(reader)).toEqual([
 		{
 			id: skillId,
@@ -451,7 +451,7 @@ describe('Skill availability', () => {
 			caller,
 		);
 
-		expect(manifest.packageFormatVersion).toBe('3');
+		expect(manifest.packageFormatVersion).toBe('1');
 		expect(await Container.get(N8nPackageParser).getSkills(reader, manifest)).toEqual([
 			expect.objectContaining({ id, availableToAssistant: true, availableToMCP: false }),
 		]);

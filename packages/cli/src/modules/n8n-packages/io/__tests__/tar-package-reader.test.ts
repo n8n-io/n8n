@@ -26,7 +26,7 @@ describe('TarPackageReader', () => {
 	describe('happy path', () => {
 		it('round-trips manifest and workflow files written by TarPackageWriter', async () => {
 			const manifest = {
-				packageFormatVersion: '3',
+				packageFormatVersion: '1',
 				sourceN8nVersion: '1.0.0',
 				sourceId: 'instance-abc',
 				workflows: [{ id: 'wf-abc', name: 'My workflow', target: 'workflows/my-workflow-abc' }],
@@ -49,7 +49,7 @@ describe('TarPackageReader', () => {
 
 		it('lists every file entry in the package', async () => {
 			const buffer = await buildPackage((writer) => {
-				writer.writeFile('manifest.json', '{"packageFormatVersion":"3"}');
+				writer.writeFile('manifest.json', '{"packageFormatVersion":"1"}');
 				writer.writeDirectory('workflows/a');
 				writer.writeFile('workflows/a/workflow.json', '{}');
 				writer.writeDirectory('workflows/b');
@@ -90,7 +90,7 @@ describe('TarPackageReader', () => {
 		it('rejects packages where manifest.json is not the first file entry', async () => {
 			const buffer = buildRawTar([
 				{ path: 'workflows/a/workflow.json', content: '{}' },
-				{ path: 'manifest.json', content: '{"packageFormatVersion":"3"}' },
+				{ path: 'manifest.json', content: '{"packageFormatVersion":"1"}' },
 			]);
 			const reader = new TarPackageReader(buffer, DEFAULT_LIMITS);
 
@@ -204,7 +204,7 @@ describe('TarPackageReader', () => {
 	describe('size and count limits', () => {
 		it('rejects packages whose total uncompressed size exceeds maxUncompressedBytes', async () => {
 			const buffer = await buildPackage((writer) => {
-				writer.writeFile('manifest.json', '{"packageFormatVersion":"3"}');
+				writer.writeFile('manifest.json', '{"packageFormatVersion":"1"}');
 				writer.writeFile('oversized.bin', 'x'.repeat(500));
 			});
 
@@ -220,7 +220,7 @@ describe('TarPackageReader', () => {
 
 		it('rejects single entries larger than maxEntryBytes', async () => {
 			const buffer = await buildPackage((writer) => {
-				writer.writeFile('manifest.json', '{"packageFormatVersion":"3"}');
+				writer.writeFile('manifest.json', '{"packageFormatVersion":"1"}');
 				writer.writeFile('oversized.bin', 'x'.repeat(500));
 			});
 
@@ -235,7 +235,7 @@ describe('TarPackageReader', () => {
 
 		it('rejects packages with more than maxEntries entries', async () => {
 			const buffer = await buildPackage((writer) => {
-				writer.writeFile('manifest.json', '{"packageFormatVersion":"3"}');
+				writer.writeFile('manifest.json', '{"packageFormatVersion":"1"}');
 				for (let i = 0; i < 10; i++) {
 					writer.writeFile(`workflows/wf-${i}/workflow.json`, '{}');
 				}

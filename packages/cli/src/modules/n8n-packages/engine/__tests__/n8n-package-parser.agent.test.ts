@@ -85,7 +85,7 @@ describe('N8nPackageParser.getAgents', () => {
 		);
 	});
 
-	it('rejects format-3 Agents outside the declared package projects', async () => {
+	it('rejects format-1 Agents outside the declared package projects', async () => {
 		const input = projectAgentsFixture();
 		input.manifest.skills = [];
 		delete input.manifest.projects;

@@ -91,7 +91,7 @@ const ENVIRONMENT_ID = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
 const REMOTE_URL = 'git@github.com:o/r.git';
 
 const emptyManifest = packageManifestSchema.parse({
-	packageFormatVersion: '3',
+	packageFormatVersion: '1',
 	sourceN8nVersion: '1.0.0',
 	sourceId: 'inst-1',
 });
@@ -1660,7 +1660,7 @@ describe('PromotionsService', () => {
 		const buildManifest = (overrides: Record<string, unknown> = {}) =>
 			JSON.stringify(
 				{
-					packageFormatVersion: '3',
+					packageFormatVersion: '1',
 					sourceN8nVersion: '1.0.0',
 					sourceId: 'inst-1',
 					...overrides,

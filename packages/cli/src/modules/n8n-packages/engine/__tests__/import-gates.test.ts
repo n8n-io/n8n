@@ -16,7 +16,7 @@ import {
 it('does not require workflow:import for a project-only package', () => {
 	expect(
 		packageImportScopes({
-			packageFormatVersion: '3',
+			packageFormatVersion: '1',
 			sourceN8nVersion: '2.0.0',
 			sourceId: 'source',
 			projects: [{ id: 'project-1', name: 'Project', target: 'projects/project-1' }],
@@ -32,7 +32,7 @@ it.each([
 	({ preferences }) => {
 		expect(
 			packageImportScopes({
-				packageFormatVersion: '3',
+				packageFormatVersion: '1',
 				sourceN8nVersion: '2.0.0',
 				sourceId: 'source',
 				preferences,
@@ -46,7 +46,7 @@ it.each([{}, { credentials: [], workflows: [], agents: [], variables: [] }])(
 	(requirements) => {
 		expect(
 			packageImportScopes({
-				packageFormatVersion: '3',
+				packageFormatVersion: '1',
 				sourceN8nVersion: '2.0.0',
 				sourceId: 'source',
 				preferences: [],
@@ -59,7 +59,7 @@ it.each([{}, { credentials: [], workflows: [], agents: [], variables: [] }])(
 it('keeps workflow:import when a Preference package has requirements', () => {
 	expect(
 		packageImportScopes({
-			packageFormatVersion: '3',
+			packageFormatVersion: '1',
 			sourceN8nVersion: '2.0.0',
 			sourceId: 'source',
 			preferences: [],
@@ -79,7 +79,7 @@ it('keeps workflow:import when a Preference package has requirements', () => {
 it('keeps workflow:import for loose content exported with Preferences', () => {
 	expect(
 		packageImportScopes({
-			packageFormatVersion: '3',
+			packageFormatVersion: '1',
 			sourceN8nVersion: '2.0.0',
 			sourceId: 'source',
 			preferences: [{ id: 'rule', name: 'Preference', target: 'preferences/rule' }],

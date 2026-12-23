@@ -24,7 +24,7 @@ export const importPackageRequestFieldDocs = {
 		description:
 			'Explicit destination Skill removals as a JSON array. Consumers and source-managed Skills prevent removal.',
 	},
-	package: { description: 'Gzip-compressed tar package (`.n8np`), format 3 only.' },
+	package: { description: 'Gzip-compressed tar package (`.n8np`), format 1 only.' },
 	projectId: {
 		description:
 			"Target project id. Omit or send empty to import workflows and Agents into the caller's personal project. Standalone project Preferences require an explicit projectId, which can name a team or personal project.",

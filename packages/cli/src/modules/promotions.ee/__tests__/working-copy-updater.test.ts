@@ -35,7 +35,7 @@ import { WorkingCopyUpdater } from '../working-copy-updater';
 import type { SelectivePushOptions } from '../working-copy-updater';
 
 const baseMetadata = {
-	packageFormatVersion: '3' as const,
+	packageFormatVersion: '1' as const,
 	sourceN8nVersion: '1.0.0',
 	sourceId: 'inst-1',
 };

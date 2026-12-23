@@ -18,12 +18,12 @@ describe('DirectoryPackageWriter', () => {
 	it('writes files and directories directly to disk', async () => {
 		const writer = new DirectoryPackageWriter(targetDir);
 
-		await writer.writeFile('manifest.json', '{"packageFormatVersion":"3"}');
+		await writer.writeFile('manifest.json', '{"packageFormatVersion":"1"}');
 		await writer.writeDirectory('projects/alpha/workflows');
 		await writer.writeFile('projects/alpha/workflows/wf/workflow.json', '{"id":"wf"}');
 
 		expect(await readFile(path.join(targetDir, 'manifest.json'), 'utf-8')).toBe(
-			'{"packageFormatVersion":"3"}',
+			'{"packageFormatVersion":"1"}',
 		);
 		expect(
 			await readFile(path.join(targetDir, 'projects/alpha/workflows/wf/workflow.json'), 'utf-8'),

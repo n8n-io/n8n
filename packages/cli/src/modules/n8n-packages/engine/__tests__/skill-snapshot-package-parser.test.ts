@@ -35,7 +35,7 @@ function fixture() {
 		},
 	};
 	const manifest: PackageManifest = {
-		packageFormatVersion: '3',
+		packageFormatVersion: '1',
 		sourceId: 'source',
 		sourceN8nVersion: '3.6.0',
 		agents: [{ id: agent.id, name: agent.name, target: 'agents/support' }],

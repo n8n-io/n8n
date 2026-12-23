@@ -188,7 +188,7 @@ describe('Agent package import boundary', () => {
 			{ user: owner, projectIds: [project.id] },
 			new CapturingWriter(),
 		);
-		expect(result.manifest.packageFormatVersion).toBe('3');
+		expect(result.manifest.packageFormatVersion).toBe('1');
 		expect(result.manifest.workflows?.map(({ id }) => id)).toEqual([workflow.id]);
 		expect(result.manifest.agents).toBeUndefined();
 	});

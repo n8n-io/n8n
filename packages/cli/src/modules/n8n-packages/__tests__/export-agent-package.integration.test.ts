@@ -352,7 +352,7 @@ it.each([
 	{ versionPolicy: ExportVersionPolicy.PublishedStrict, preview: true, pinned: true },
 	{ versionPolicy: ExportVersionPolicy.PublishedStrict, preview: false, pinned: false },
 ])(
-	'writes format 3 for $versionPolicy with preview $preview (pinned: $pinned)',
+	'writes format 1 for $versionPolicy with preview $preview (pinned: $pinned)',
 	async ({ versionPolicy, preview, pinned }) => {
 		if (preview) process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
 		const agent = sources[0].agent;
@@ -363,7 +363,7 @@ it.each([
 		);
 
 		// Without the preview flag, the published version follows the latest Skill version.
-		expect(manifest.packageFormatVersion).toBe('3');
+		expect(manifest.packageFormatVersion).toBe('1');
 		expect(manifest.skills).toEqual([expect.objectContaining({ id: `${agent.id}_skill` })]);
 		const skillFile = writer.files.find(({ path }) => path.endsWith('/skill.json'));
 		const exportedSkill = serializedVersionedSkillSchema.parse(JSON.parse(skillFile!.content));

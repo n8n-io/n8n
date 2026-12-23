@@ -1072,7 +1072,7 @@ describe('Package import rejection cases', () => {
 		return await buildImportPackageBuffer([serializedWorkflow({ id: 'wf-x', name: 'X' })]);
 	}
 
-	it.each(['1', '2', '4', '99'])(
+	it.each(['2', '3', '4', '99'])(
 		'rejects unsupported format %s before content writes',
 		async (packageFormatVersion) => {
 			const owner = await createOwner();
@@ -1085,7 +1085,7 @@ describe('Package import rejection cases', () => {
 			);
 
 			await expect(importPackage({ user: owner, packageBuffer: tarBuffer })).rejects.toThrow(
-				`Package format ${packageFormatVersion} is not supported. Expected format 3.`,
+				`Package format ${packageFormatVersion} is not supported. Expected format 1.`,
 			);
 			expect(await workflowRepo.count()).toBe(0);
 			expect(await projectRepo.count()).toBe(projectsBefore);

@@ -708,7 +708,7 @@ async function dependencies(
 	const skillPlan = await Container.get(PackageSkillSnapshots).plan(
 		request,
 		{
-			packageFormatVersion: '3',
+			packageFormatVersion: '1',
 			sourceId: 'source',
 			sourceN8nVersion: '2.0.0',
 			skills: skills.map(({ id, snapshots }) => ({

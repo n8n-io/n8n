@@ -1759,7 +1759,7 @@ describe('Skill snapshot packages', () => {
 		await createAgent({ projectId: project.id, schema: { name, model: '', instructions: '' } });
 
 	it.each([false, true])(
-		'rejects missing format-3 Skills before writes (project: %s)',
+		'rejects missing format-1 Skills before writes (project: %s)',
 		async (wholeProject) => {
 			const input = snapshotsFixture(fixture(wholeProject));
 			input.manifest.skills = [];
@@ -1782,7 +1782,7 @@ describe('Skill snapshot packages', () => {
 	);
 
 	it.each(['whole', 'selection'])(
-		'previews and applies format-3 Skills through the %s shared API',
+		'previews and applies format-1 Skills through the %s shared API',
 		async (mode) => {
 			const input = snapshotsFixture(fixture(true));
 			input.manifest.agents = [];

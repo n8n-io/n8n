@@ -27,9 +27,9 @@ describe('DirectoryPackageReader', () => {
 	const reader = () => new DirectoryPackageReader(baseDir, limits);
 
 	it('reads and parses the manifest', async () => {
-		await writeFile(path.join(baseDir, 'manifest.json'), '{"packageFormatVersion":"3"}');
+		await writeFile(path.join(baseDir, 'manifest.json'), '{"packageFormatVersion":"1"}');
 
-		expect(await reader().readManifest()).toEqual({ packageFormatVersion: '3' });
+		expect(await reader().readManifest()).toEqual({ packageFormatVersion: '1' });
 	});
 
 	it('throws a clear error when the manifest is missing', async () => {

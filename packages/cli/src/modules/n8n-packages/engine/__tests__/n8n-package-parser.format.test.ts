@@ -17,13 +17,13 @@ const parser = new N8nPackageParser(
 const manifest = { sourceId: 'source', sourceN8nVersion: '3.6.0' };
 
 it('reads the current format', async () => {
-	const packageFormatVersion = '3';
+	const packageFormatVersion = '1';
 	const reader = mock<PackageReader>();
 	reader.readManifest.mockResolvedValue({ ...manifest, packageFormatVersion });
 	await expect(parser.getManifest(reader)).resolves.toEqual({ ...manifest, packageFormatVersion });
 });
 
-it.each(['1', '2', '4', '99', '999999'])(
+it.each(['2', '3', '4', '99', '999999'])(
 	'rejects unsupported format %s before reading any entity',
 	async (packageFormatVersion) => {
 		const reader = mock<PackageReader>();
@@ -36,7 +36,7 @@ it.each(['1', '2', '4', '99', '999999'])(
 			'getProjects',
 		] as const) {
 			await expect(parser[method](reader)).rejects.toThrow(
-				`Package format ${packageFormatVersion} is not supported. Expected format 3.`,
+				`Package format ${packageFormatVersion} is not supported. Expected format 1.`,
 			);
 		}
 		expect(reader.readFile).not.toHaveBeenCalled();
@@ -52,7 +52,7 @@ it.each([7, 1024 * 1024])('rejects a %i-digit format version as malformed', asyn
 	expect(error.message).toBe('Package manifest failed validation');
 });
 
-it.each([undefined, null, 3, '', 'v3', '03', {}, []])(
+it.each([undefined, null, 1, '', 'v1', '01', {}, []])(
 	'distinguishes malformed version %j from an unsupported format',
 	async (packageFormatVersion) => {
 		const reader = mock<PackageReader>();
