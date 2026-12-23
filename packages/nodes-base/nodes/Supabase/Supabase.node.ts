@@ -258,10 +258,10 @@ export class Supabase implements INodeType {
 			}
 
 			if (operation === 'delete') {
-				const filterType = this.getNodeParameter('filterType', 0) as string;
 				const header = getSchemaHeader(this, 'DELETE', 'execute');
 
 				for (let i = 0; i < length; i++) {
+					const filterType = this.getNodeParameter('filterType', i) as string;
 					let filterString: string | undefined;
 					qs = {}; // reset qs
 					if (filterType === 'manual') {
@@ -372,11 +372,11 @@ export class Supabase implements INodeType {
 			}
 
 			if (operation === 'getAll') {
-				const returnAll = this.getNodeParameter('returnAll', 0);
-				const filterType = this.getNodeParameter('filterType', 0) as string;
 				const header = getSchemaHeader(this, 'GET', 'execute');
 
 				for (let i = 0; i < length; i++) {
+					const returnAll = this.getNodeParameter('returnAll', i);
+					const filterType = this.getNodeParameter('filterType', i) as string;
 					let filterString: string | undefined;
 					qs = {}; // reset qs
 
@@ -455,10 +455,10 @@ export class Supabase implements INodeType {
 			}
 
 			if (operation === 'update') {
-				const filterType = this.getNodeParameter('filterType', 0) as string;
 				const header = getSchemaHeader(this, 'PATCH', 'execute');
 
 				for (let i = 0; i < length; i++) {
+					const filterType = this.getNodeParameter('filterType', i) as string;
 					let filterString: string | undefined;
 					qs = {}; // reset qs
 					if (filterType === 'manual') {

@@ -13,7 +13,7 @@ vi.mock('../GenericFunctions', async (importOriginal) => {
 type Params = Record<string, unknown>;
 
 // Snapshot each request, since the node keeps mutating `qs` after a call.
-let requests: Array<{ body: unknown; qs: IDataObject }> = [];
+let requests: Array<{ body: unknown; qs: IDataObject; filterString?: string }> = [];
 
 // Mock IExecuteFunctions directly so each input item resolves its own
 // parameter values, the way per-item expressions do at runtime.
@@ -46,8 +46,8 @@ describe('Supabase Node: per-item parameters', () => {
 		requests = [];
 		vi.mocked(supabaseApiRequest)
 			.mockReset()
-			.mockImplementation(async (_method, _endpoint, body, qs) => {
-				requests.push({ body, qs: { ...qs } });
+			.mockImplementation(async (_method, _endpoint, body, qs, filterString) => {
+				requests.push({ body, qs: { ...qs }, filterString });
 				return Array.isArray(body) ? body : [{}];
 			});
 	});
@@ -138,5 +138,34 @@ describe('Supabase Node: per-item parameters', () => {
 			{ and: '(id.eq.1,age.eq.30)', limit: 5 },
 			{ or: '(id.eq.2,id.eq.3)', limit: 20 },
 		]);
+	});
+
+	it.each(['delete', 'getAll', 'update'])('%s uses each item’s filter type', async (operation) => {
+		const common = {
+			returnAll: false,
+			limit: 5,
+			dataToSend: 'defineBelow',
+			matchType: 'anyFilter',
+			'filters.conditions': [condition('id', '1')],
+			filterString: 'id=eq.2',
+		};
+		await run(operation, [
+			{ ...common, filterType: 'manual' },
+			{ ...common, filterType: 'string' },
+		]);
+
+		expect(requests.map(({ qs, filterString }) => ({ or: qs.or, filterString }))).toEqual([
+			{ or: '(id.eq.1)', filterString: undefined },
+			{ or: undefined, filterString: 'id=eq.2' },
+		]);
+	});
+
+	it('getAll uses each item’s return all setting', async () => {
+		await run('getAll', [
+			{ filterType: 'none', returnAll: true },
+			{ filterType: 'none', returnAll: false, limit: 1 },
+		]);
+
+		expect(requests.map((request) => request.qs.limit)).toEqual([undefined, 1]);
 	});
 });
