@@ -97,7 +97,7 @@ export const TEST_CHAT_BUSY =
 
 /** Shown on the first tool call after a main dropped the save of an earlier turn or Run. */
 export const SAVE_LOST_DETAIL =
-	'The test world of this chat could not keep the changes of an earlier reply or Run, because another request changed the chat at the same time. Those changes and their held actions are gone.';
+	'The test world of this chat could not keep the changes of an earlier reply or Run, because another request changed the chat at the same time. Those changes are gone, together with any actions that they put on hold. Other actions on hold are still there.';
 
 /** The hold of a test chat by a turn or a Run. */
 export interface TestChatHold {
