@@ -88,7 +88,10 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import type { CredentialRequest, ListQuery } from '@/requests';
-import { CredentialsTester } from '@/services/credentials-tester.service';
+import {
+	type ConnectionTestOutcome,
+	CredentialsTester,
+} from '@/services/credentials-tester.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 
@@ -1843,6 +1846,25 @@ export class CredentialsService {
 	 * route's `credential:read` scope decorator cannot express either.
 	 */
 	async testById(user: User, credentialId: string) {
+		const storedCredential = await this.findCredentialToTest(user, credentialId);
+		const { credentials } = await this.prepareCredentialsForUse({ storedCredential, user });
+		return await this.test(user.id, credentials);
+	}
+
+	/** Same access rules as `testById`, but reports what the test proves. */
+	async testConnectionById(user: User, credentialId: string): Promise<ConnectionTestOutcome> {
+		const storedCredential = await this.findCredentialToTest(user, credentialId);
+
+		// The stored data is not the connection that a workflow uses for each user.
+		if (storedCredential.isResolvable) {
+			return { status: 'untestable', reason: 'end_user_connection' };
+		}
+
+		const { credentials } = await this.prepareCredentialsForUse({ storedCredential, user });
+		return await this.credentialsTester.testConnection(user.id, credentials.type, credentials);
+	}
+
+	private async findCredentialToTest(user: User, credentialId: string): Promise<CredentialsEntity> {
 		const storedCredential = await this.credentialsFinderService.findCredentialForUser(
 			credentialId,
 			user,
@@ -1855,8 +1877,7 @@ export class CredentialsService {
 			throw new CredentialNotFoundError(credentialId);
 		}
 
-		const { credentials } = await this.prepareCredentialsForUse({ storedCredential, user });
-		return await this.test(user.id, credentials);
+		return storedCredential;
 	}
 
 	async testWithCredentials(user: User, credentials: ICredentialsDecrypted) {

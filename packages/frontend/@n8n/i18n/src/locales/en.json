@@ -6105,7 +6105,7 @@
 	"settings.mcp.oAuthClients.scope.skill.write": "Create, update and delete skills",
 	"settings.mcp.oAuthClients.scope.mcpServer.read": "List and read custom MCP servers",
 	"settings.mcp.oAuthClients.scope.mcpServer.write": "Create, update and delete custom MCP servers",
-	"settings.mcp.oAuthClients.scope.credential.read": "List credentials",
+	"settings.mcp.oAuthClients.scope.credential.read": "List and test credentials",
 	"settings.mcp.oAuthClients.scope.credential.update": "Update credential descriptions",
 	"settings.mcp.oAuthClients.scope.dataTable.read": "List data tables",
 	"settings.mcp.oAuthClients.scope.dataTable.write": "Create and update data tables",
