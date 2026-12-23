@@ -135,18 +135,14 @@ export class AgentDraftService {
 		return stored.length;
 	}
 
-	/** Link a shared knowledge collection to the agent, with the checks of the
-	 *  route that does it. */
+	/** Link a shared knowledge collection to the agent. The collection service
+	 *  checks the `agent:update` scope. */
 	async addKnowledgeCollection(
 		user: User,
 		projectId: string,
 		agentId: string,
 		collectionId: string,
 	): Promise<void> {
-		if (!(await userHasScopes(user, ['agent:update'], false, { projectId }))) {
-			throw new ForbiddenError('You do not have permission to update agents in this project.');
-		}
-
 		await this.knowledge.addCollection(user, agentId, projectId, collectionId);
 	}
 }
