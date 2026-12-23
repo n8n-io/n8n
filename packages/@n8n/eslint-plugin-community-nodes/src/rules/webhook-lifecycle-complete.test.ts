@@ -49,6 +49,8 @@ const restartWebhook =
 	"{ name: 'default', httpMethod: 'POST', responseMode: 'onReceived', path: '={{ $nodeId }}', restartWebhook: true }";
 const regularWebhook =
 	"{ name: 'default', httpMethod: 'POST', responseMode: 'onReceived', path: 'webhook' }";
+const manualSetupWebhook =
+	"{ name: 'default', httpMethod: 'POST', responseMode: 'onReceived', path: 'webhook', manualSetup: true }";
 
 ruleTester.run('webhook-lifecycle-complete', WebhookLifecycleCompleteRule, {
 	valid: [
@@ -186,6 +188,24 @@ export class RegularClass {
 				webhookMethods: null,
 			}),
 		},
+		{
+			name: 'trigger whose webhook the user sets up by hand, without webhookMethods',
+			code: createTriggerNode({ webhooks: `[${manualSetupWebhook}]`, webhookMethods: null }),
+		},
+		{
+			name: 'manual setup flag written with a type annotation',
+			code: createTriggerNode({
+				webhooks: `[${manualSetupWebhook.replace('manualSetup: true', 'manualSetup: true as const')}]`,
+				webhookMethods: null,
+			}),
+		},
+		{
+			name: 'node with a manual setup webhook and a restart webhook, without webhookMethods',
+			code: createTriggerNode({
+				webhooks: `[${manualSetupWebhook}, ${restartWebhook}]`,
+				webhookMethods: null,
+			}),
+		},
 	],
 	invalid: [
 		{
@@ -219,6 +239,48 @@ export class RegularClass {
 				webhookMethods: null,
 			}),
 			errors: [{ messageId: 'missingWebhookMethods' }],
+		},
+		{
+			name: 'node with a manual setup webhook and a regular webhook, missing webhookMethods',
+			code: createTriggerNode({
+				webhooks: `[${manualSetupWebhook}, ${regularWebhook}]`,
+				webhookMethods: null,
+			}),
+			errors: [{ messageId: 'missingWebhookMethods' }],
+		},
+		{
+			name: 'webhook with manualSetup set to false, missing webhookMethods',
+			code: createTriggerNode({
+				webhooks: `[${manualSetupWebhook.replace('manualSetup: true', 'manualSetup: false')}]`,
+				webhookMethods: null,
+			}),
+			errors: [{ messageId: 'missingWebhookMethods' }],
+		},
+		{
+			name: 'manual setup flag that is not a literal, missing webhookMethods',
+			code: createTriggerNode({
+				webhooks: `[${manualSetupWebhook.replace('manualSetup: true', 'manualSetup: isManual')}]`,
+				webhookMethods: null,
+			}),
+			errors: [{ messageId: 'missingWebhookMethods' }],
+		},
+		{
+			name: 'manual setup flag that a later spread could override, missing webhookMethods',
+			code: createTriggerNode({
+				webhooks: '[{ manualSetup: true, ...sharedWebhook }]',
+				webhookMethods: null,
+			}),
+			errors: [{ messageId: 'missingWebhookMethods' }],
+		},
+		{
+			name: 'manual setup webhook with an incomplete webhookMethods group',
+			code: createTriggerNode({
+				webhooks: `[${manualSetupWebhook}]`,
+				webhookMethods: '{ default: { checkExists, create } }',
+			}),
+			errors: [
+				{ messageId: 'missingLifecycleMethod', data: { group: 'default', missing: '`delete`' } },
+			],
 		},
 		{
 			name: 'trigger node missing webhookMethods entirely',

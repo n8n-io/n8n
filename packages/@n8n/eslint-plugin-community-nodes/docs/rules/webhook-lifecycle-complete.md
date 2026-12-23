@@ -38,6 +38,17 @@ for them. A node whose only webhooks are restart webhooks does not need
 `webhookMethods`. A webhook entry that the rule can't read statically, such as a
 spread, still counts as a regular webhook.
 
+Some services have no API to register a webhook. The user copies the n8n
+webhook URL from the trigger and adds it on the service by hand. For these
+webhooks, set `manualSetup: true` on the webhook entry and leave out
+`webhookMethods`. The rule ignores these webhooks, like restart webhooks. n8n
+still shows the webhook URL and receives requests on it. Use a literal `true`:
+the rule can't read a value that is computed or that a later spread can replace.
+
+Do not add `checkExists`, `create`, and `delete` methods that do nothing.
+When `checkExists` returns `false`, n8n calls `create` each time the workflow
+is activated.
+
 ## Examples
 
 ### ❌ Incorrect
@@ -100,6 +111,38 @@ export class MyTrigger implements INodeType {
       },
     },
   };
+}
+```
+
+A webhook that the user registers on the service by hand:
+
+```typescript
+export class MyTrigger implements INodeType {
+  description: INodeTypeDescription = {
+    // ...
+    webhooks: [
+      {
+        name: 'default',
+        httpMethod: 'POST',
+        responseMode: 'onReceived',
+        path: 'webhook',
+        manualSetup: true,
+      },
+    ],
+    properties: [
+      {
+        displayName:
+          'Copy the webhook URL above and add it to the webhook settings of your account',
+        name: 'notice',
+        type: 'notice',
+        default: '',
+      },
+    ],
+  };
+
+  async webhook(this: IWebhookFunctions): Promise<IWebhookResponseData> {
+    // Verify the request signature, then return the payload.
+  }
 }
 ```
 
