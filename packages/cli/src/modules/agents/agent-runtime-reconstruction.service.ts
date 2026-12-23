@@ -485,13 +485,32 @@ function buildToolGuardrailApprovalContext(
 	};
 }
 
-/** Only test chats and evaluations have instrumentation, so a live run never gets this. */
+/** Only a test chat sets the callback, and its sub-agents inherit it. */
 function simulatedReviewOf({ instrumentation }: RuntimeReconstructionOptions): {
 	simulatedReview?: SimulatedReview;
 } {
-	return instrumentation
-		? { simulatedReview: { onSimulated: instrumentation.onReviewSimulated } }
+	const onReviewSimulated = instrumentation?.onReviewSimulated;
+	return onReviewSimulated
+		? { simulatedReview: { onSimulated: (toolCallId) => onReviewSimulated(toolCallId) } }
 		: {};
+}
+
+/**
+ * A check can stop a call, so the replay of a held action must make it for real. The replay uses
+ * the guardrails of the chat agent, so a call that a sub-agent's check covers cannot replay.
+ */
+function simulatedCheckOf(options: RuntimeReconstructionOptions): {
+	simulatedReview?: SimulatedReview;
+} {
+	const onReviewSimulated = options.instrumentation?.onReviewSimulated;
+	if (!onReviewSimulated || options.runtimeProfile === 'top-level') {
+		return simulatedReviewOf(options);
+	}
+	return {
+		simulatedReview: {
+			onSimulated: (toolCallId) => onReviewSimulated(toolCallId, { noReplay: true }),
+		},
+	};
 }
 
 @Service()
@@ -924,7 +943,7 @@ export class AgentRuntimeReconstructionService {
 							options.instrumentation?.configureToolAdditionalData,
 							options.user,
 						)),
-						...simulatedReviewOf(options),
+						...simulatedCheckOf(options),
 					}
 				: undefined;
 		const guardrailApproval = toolGuardrailsEnabled

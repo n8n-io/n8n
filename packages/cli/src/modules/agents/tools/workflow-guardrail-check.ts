@@ -98,7 +98,7 @@ export function createWorkflowGuardrailCheck(
 
 			// This trigger makes the check a review workflow, so it can send a request to a person.
 			if (context.simulatedReview && entryNode.type === AGENT_DECISION_TRIGGER_NODE_TYPE) {
-				if (toolCallId !== undefined) context.simulatedReview.onSimulated?.(toolCallId);
+				if (toolCallId !== undefined) context.simulatedReview.onSimulated(toolCallId);
 				return { guardrailName, tripwireTriggered: false, info: {} };
 			}
 

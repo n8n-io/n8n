@@ -2,7 +2,7 @@ import type { Agent as RuntimeAgent, BuiltTool } from '@n8n/agents';
 import type { Logger } from '@n8n/backend-common';
 import type { TelemetryProxy } from '@n8n/backend-services';
 import type { AgentsConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { User, WorkflowEntity } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { ForbiddenError, NotFoundError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -15,6 +15,8 @@ import type { CallableWorkflowLoader } from '@/workflows/callable/callable-workf
 import type { AgentRuntime, AgentRuntimeLoaderService } from '../../agent-runtime-loader.service';
 import { hashAgentSandboxPrincipal } from '../../agent-sandbox-principal';
 import { ToolGuardrailApprovalService } from '../../guardrail-approval';
+import * as workflowTools from '../../tools/workflow-tool-factory';
+import type { WorkflowToolContext } from '../../tools/workflow-tool-factory';
 import { draftChatMemoryResourceId } from '../../utils/agent-memory-scope';
 import { HeldActionCommitService } from '../held-action-commit.service';
 import { SimulationSession } from '../simulation-session';
@@ -947,6 +949,66 @@ describe('HeldActionCommitService', () => {
 			'A guardrail approval request did not route: the run has no approval identity',
 			expect.objectContaining({ reason: 'no_identity' }),
 		);
+	});
+
+	it('makes a decision check for real that the test chat took as approved', async () => {
+		const { session } = createSimulatedSession();
+		session.instrumentation().onReviewSimulated?.('tc-1');
+		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Deploy now' }, vi.fn());
+		const realSlack = vi.fn().mockResolvedValue({ ok: true });
+		const simulationSessions = sessionsWithClaims();
+		simulationSessions.getSession.mockResolvedValue(session);
+		const { runtime, runtimeLoader } = makeRuntime([
+			{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
+		]);
+		runtime.toolGuardrails = [
+			{ kind: 'workflow', id: 'decision', stage: 'before', workflowId: 'wf-decision' },
+		];
+		runtime.toolRegistry = new Map();
+		const loader = mock<CallableWorkflowLoader>();
+		loader.loadWorkflow.mockResolvedValue({
+			id: 'wf-decision',
+			name: 'Decision',
+			nodes: [{ name: 'Request from agent', type: 'n8n-nodes-base.agentDecisionTrigger' }],
+			connections: {},
+		} as unknown as WorkflowEntity);
+		runtime.guardrailWorkflowContext = {
+			workflowLoader: loader,
+			projectId: 'project-1',
+		} as unknown as WorkflowToolContext;
+		const execute = vi.spyOn(workflowTools, 'executeWorkflow').mockResolvedValue({
+			executionId: 'execution-1',
+			status: 'success',
+			data: { 'Respond to agent': [{ approved: false }] },
+		});
+		const service = new HeldActionCommitService(
+			mock<Logger>(),
+			simulationSessions,
+			runtimeLoader,
+			mock<TelemetryProxy>(),
+		);
+
+		const replay = await service.commitHeldActions({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			user,
+			testChatId: 'chat-1',
+			actionIds: ['tc-1'],
+		});
+
+		// Without the session, the runtime does not simulate the check.
+		expect(runtimeLoader.loadRuntime.mock.calls[0][0]).not.toHaveProperty('simulation');
+		expect(execute).toHaveBeenCalledTimes(1);
+		expect(replay.results).toEqual([
+			{
+				actionId: 'tc-1',
+				toolName: 'slack_post_message',
+				status: 'failed',
+				error: 'Tool call stopped by guardrail: guardrail.workflow.decision',
+			},
+		]);
+		expect(realSlack).not.toHaveBeenCalled();
+		execute.mockRestore();
 	});
 
 	it('reports a policy refusal as failed and keeps the action replayable', async () => {

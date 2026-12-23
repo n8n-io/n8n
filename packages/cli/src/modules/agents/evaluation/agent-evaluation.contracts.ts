@@ -86,12 +86,12 @@ export interface AgentMcpToolCallSettledContext extends McpToolCallSettledEvent 
 }
 
 /**
- * Set on the review paths of a run with instrumentation. The run takes each human review as
- * approved and does not start the review workflow, so no reviewer gets a request.
+ * Set on the review paths of a test chat and its sub-agents. The run takes each human review
+ * as approved and does not start the review workflow, so no reviewer gets a request.
  */
 export interface SimulatedReview {
 	/** Called for each tool call whose review was simulated. */
-	onSimulated?: (toolCallId: string) => void;
+	onSimulated: (toolCallId: string) => void;
 }
 
 /**
@@ -136,10 +136,11 @@ export interface AgentRuntimeInstrumentation {
 	 */
 	toolCallInterceptor?: ToolCallInterceptor;
 	/**
-	 * Called with the ID of each tool call whose human review was simulated. A run with
-	 * instrumentation never starts a review workflow, also when this is not set.
+	 * When set, the run and its sub-agents simulate each human review as approved, and call this
+	 * with the ID of the tool call. `noReplay` is set when the replay of a held action cannot
+	 * make the simulated check. Set by test chats only: an evaluation starts its reviews.
 	 */
-	onReviewSimulated?: (toolCallId: string) => void;
+	onReviewSimulated?: (toolCallId: string, options?: { noReplay: true }) => void;
 	/**
 	 * Leaves out the model provider's own tools (native web search and any
 	 * configured `providerTools`). They run inside the provider's call, where no

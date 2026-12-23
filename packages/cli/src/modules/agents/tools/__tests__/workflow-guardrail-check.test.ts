@@ -318,7 +318,7 @@ describe('createWorkflowGuardrailCheck', () => {
 		executeResult({ data: { 'Decision Node': [{ allowToolCall: false }] } });
 		const check = createWorkflowGuardrailCheck(
 			guardrail,
-			contextWith(loaderWith(workflow), { simulatedReview: {} }),
+			contextWith(loaderWith(workflow), { simulatedReview: { onSimulated: vi.fn() } }),
 		);
 
 		const result = await check(toolCall.toolName, toolCall.input, 'before', 'tc-1');

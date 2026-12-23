@@ -36,7 +36,7 @@ export interface ToolGuardrailApprovalContext {
 	 * Mirrors `approvalArgumentsRedacted` on the tool-review path.
 	 */
 	argumentsRedacted?: boolean;
-	/** Set for a test chat or an evaluation: no review workflow starts. */
+	/** Set for a test chat: a guardrail starts no review workflow. Budget alerts ignore it. */
 	simulatedReview?: SimulatedReview;
 }
 
@@ -139,7 +139,7 @@ export class ToolGuardrailApprovalService {
 			{ agentId: resolved.context.agentId, guardrailKind: guardrail.kind },
 			'A guardrail approval request',
 		);
-		if (result.routed) resolved.context.simulatedReview?.onSimulated?.(ctx.toolCallId);
+		if (result.routed) resolved.context.simulatedReview?.onSimulated(ctx.toolCallId);
 		return result;
 	}
 
@@ -182,7 +182,8 @@ export class ToolGuardrailApprovalService {
 		const month = new Date().toISOString().slice(0, 7);
 		const description = `Monthly budget alert: ${summary.agentName} spent ${summary.monthSpendUsd.toFixed(2)} USD of ${summary.monthlyBudgetUsd.toFixed(2)} USD (${summary.alertThresholdPercent}% threshold)`;
 		return await this.runReviewWorkflow(
-			resolved.context,
+			// Also in a test chat: its model spend is real, and the alert comes only once a month.
+			{ ...resolved.context, simulatedReview: undefined },
 			resolved.configuration,
 			{
 				requestId: `budget-alert:${summary.agentId}:${month}`,

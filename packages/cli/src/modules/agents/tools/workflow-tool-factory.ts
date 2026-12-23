@@ -234,7 +234,7 @@ export interface WorkflowToolContext {
 	backgroundTasksEnabled?: boolean;
 	/** Eval-only additionalData decoration for the sub-execution — absent on every production path. */
 	instrumentToolAdditionalData?: InstrumentToolAdditionalData;
-	/** Set for a guardrail check of a test chat or an evaluation: a review check does not start. */
+	/** Set for a guardrail check of a test chat: a review check does not start. */
 	simulatedReview?: SimulatedReview;
 }
 

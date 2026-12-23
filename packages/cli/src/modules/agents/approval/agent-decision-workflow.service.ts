@@ -57,7 +57,7 @@ interface ApprovalRunIdentity {
 	previewChat?: boolean;
 	publishedN8nChat?: boolean;
 	allowBackgroundTasks?: boolean;
-	/** Set for a test chat or an evaluation: the review counts as approved and does not start. */
+	/** Set for a test chat: the review counts as approved and does not start. */
 	simulatedReview?: SimulatedReview;
 }
 
@@ -338,7 +338,7 @@ export class AgentDecisionWorkflowService {
 				throw new UserError('A decision workflow cannot call itself');
 			// After the checks above, so a test chat still reports a review that is not set up.
 			if (identity.simulatedReview) {
-				if (ctx.toolCallId) identity.simulatedReview.onSimulated?.(ctx.toolCallId);
+				if (ctx.toolCallId) identity.simulatedReview.onSimulated(ctx.toolCallId);
 				return await this.runApprovedTool(
 					tool,
 					input,
