@@ -9,6 +9,7 @@ import {
 	shouldAssignExecuteMethod,
 	getAllKeyPaths,
 	isWorkflowIdValid,
+	parseNodeTypeIdentifier,
 	rightDiff,
 	satisfiesToolCapability,
 	stripToolSuffix,
@@ -463,5 +464,40 @@ describe('isWorkflowIdValid', () => {
 		it('should accept IDs with mixed case', () => {
 			expect(isWorkflowIdValid('AbCdEfGhIjKlMnOp')).toBe(true);
 		});
+	});
+});
+
+describe('parseNodeTypeIdentifier', () => {
+	it('parses a node type and version', () => {
+		expect(parseNodeTypeIdentifier('n8n-nodes-base.httpRequest@4.2')).toEqual({
+			name: 'n8n-nodes-base.httpRequest',
+			version: 4.2,
+		});
+	});
+
+	it('parses a scoped package name', () => {
+		expect(parseNodeTypeIdentifier('@n8n/n8n-nodes-langchain.agent@1.1')).toEqual({
+			name: '@n8n/n8n-nodes-langchain.agent',
+			version: 1.1,
+		});
+	});
+
+	it('returns null for a scoped name without a version', () => {
+		expect(parseNodeTypeIdentifier('@n8n/n8n-nodes-langchain.agent')).toBeNull();
+	});
+
+	it.each(['x', 'x@', 'x@v1', 'x@1.x', 'x@latest', 'x@4.2.1', 'x@1.'])(
+		'returns null for %s',
+		(identifier) => {
+			expect(parseNodeTypeIdentifier(identifier)).toBeNull();
+		},
+	);
+
+	it('reads 1.0 as version 1', () => {
+		expect(parseNodeTypeIdentifier('x@1.0')).toEqual({ name: 'x', version: 1 });
+	});
+
+	it('reads 4.10 as version 4.1, because a trailing zero is not a different version', () => {
+		expect(parseNodeTypeIdentifier('x@4.10')).toEqual({ name: 'x', version: 4.1 });
 	});
 });

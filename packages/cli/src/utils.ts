@@ -29,6 +29,26 @@ export function satisfiesToolCapability(syntheticToolName: string, nodeType: INo
 	return isHitlToolType(syntheticToolName) || !!nodeType.description.usableAsTool;
 }
 
+/**
+ * Parse a node type identifier string (name@version) into name and version
+ * @param identifier - e.g., "n8n-nodes-base.httpRequest@4.2"
+ * @returns { name, version } or null if invalid
+ */
+export function parseNodeTypeIdentifier(
+	identifier: string,
+): { name: string; version: number } | null {
+	const atIndex = identifier.lastIndexOf('@');
+	if (atIndex === -1) return null;
+
+	const name = identifier.substring(0, atIndex);
+	if (!name) return null;
+
+	const versionStr = identifier.substring(atIndex + 1);
+	if (!/^\d+(\.\d+)?$/.test(versionStr)) return null;
+
+	return { name, version: Number(versionStr) };
+}
+
 function findWorkflowStart(executionMode: 'integrated' | 'cli') {
 	return function (nodes: INode[]) {
 		const eligibleNodes =

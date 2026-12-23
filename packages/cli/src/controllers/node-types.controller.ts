@@ -4,29 +4,11 @@ import { Body, Post, RestController } from '@n8n/decorators';
 import { Response } from 'express';
 import get from 'lodash/get';
 import type { INodeTypeDescription, INodeTypeNameVersion } from 'n8n-workflow';
-import { coerce } from 'semver';
 
 import { NodeTypes } from '@/node-types';
 import { LocalesService } from '@/services/locales/locales.service';
 import { NodeTranslationsService } from '@/services/locales/node-translations.service';
-
-/**
- * Parse a node type identifier string (name@version) into name and version
- * @param identifier - e.g., "n8n-nodes-base.httpRequest@4.2"
- * @returns { name, version } or null if invalid
- */
-function parseNodeTypeIdentifier(identifier: string): { name: string; version: number } | null {
-	const atIndex = identifier.lastIndexOf('@');
-	if (atIndex === -1) return null;
-
-	const name = identifier.substring(0, atIndex);
-	if (!name) return null;
-
-	const versionStr = identifier.substring(atIndex + 1);
-	if (!coerce(versionStr)) return null;
-
-	return { name, version: parseFloat(versionStr) };
-}
+import { parseNodeTypeIdentifier } from '@/utils';
 
 @RestController('/node-types')
 export class NodeTypesController {
