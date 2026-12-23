@@ -167,6 +167,7 @@ export class StepSettledHandler {
 			type: 'step:failed',
 			...stepEventFields(step, node),
 			error: step.error ?? { name: 'Error', message: `The node "${node.name}" failed` },
+			journalRef: { attempt: step.attempt },
 		});
 	}
 

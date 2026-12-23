@@ -267,8 +267,10 @@ export interface StepStore {
 	 * with `attempt` gets no round, so a repeated write adds no row. In an ended
 	 * execution, no round is written and the step is cancelled as in
 	 * `suspendStep`.
+	 *
+	 * Returns the number of the round it wrote, or `null` when it wrote no round.
 	 */
-	recordRound(id: string, attempt: number, round: ActionsDeclaration): Promise<boolean>;
+	recordRound(id: string, attempt: number, round: ActionsDeclaration): Promise<number | null>;
 
 	hasRounds(id: string): Promise<boolean>;
 
