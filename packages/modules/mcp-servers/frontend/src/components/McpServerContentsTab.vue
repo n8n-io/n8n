@@ -134,6 +134,7 @@ const permissions = computed(() => getMcpServerPermissions(props.projectId));
 const canUpdate = computed(() => permissions.value.canUpdate);
 const canCreateWorkflow = computed(() => permissions.value.canCreateWorkflow);
 const canCreateAgent = computed(() => permissions.value.canCreateAgent);
+const canAddWorkflows = computed(() => canUpdate.value && permissions.value.canAddWorkflows);
 const canAddAgents = computed(
 	() => permissions.value.canAddAgents && settingsStore.isAgentsEnabled,
 );
@@ -802,13 +803,13 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 						</template>
 						<template v-else-if="row === 'workflows'">
 							<McpServerChipRow
-								v-if="workflowTools.length > 0 || canUpdate"
+								v-if="workflowTools.length > 0 || canAddWorkflows"
 								:label="i18n.baseText('mcpServers.tools.section.workflows')"
 								:item-count="workflowTools.length"
 								:add-label="i18n.baseText('mcpServers.tools.addWorkflow')"
 								add-button-test-id="mcp-server-add-workflow"
 								add-button-attr="mcp-server-add-workflow"
-								:hide-add="!canUpdate"
+								:hide-add="!canAddWorkflows"
 								data-test-id="mcp-server-row-workflows"
 								@add="openPicker"
 							>
@@ -915,7 +916,12 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:detail-loading="selectedToolDetailLoading"
 				:detail-error="selectedToolDetailError"
 				:can-update="canUpdate"
-				:can-generate="canGenerate && (selectedTool?.kind !== 'agent' || canAddAgents)"
+				:can-update-inputs="canAddWorkflows"
+				:can-generate="
+					canGenerate &&
+					(selectedTool?.kind !== 'agent' || canAddAgents) &&
+					(selectedTool?.kind !== 'workflow' || canAddWorkflows)
+				"
 				:saving="selectedTool ? savingToolId === selectedTool.id : false"
 				:removing="selectedTool ? removingToolId === selectedTool.id : false"
 				:generating="[...generatingFields]"

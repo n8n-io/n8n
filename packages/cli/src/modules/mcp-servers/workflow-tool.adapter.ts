@@ -106,6 +106,17 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		super();
 	}
 
+	async canAddWorkflows(user: User, projectId: string): Promise<boolean> {
+		return await userHasScopes(
+			user,
+			['workflow:list', 'workflow:read', 'workflow:execute'],
+			false,
+			{
+				projectId,
+			},
+		);
+	}
+
 	async list(projectId: string, workflowIds?: string[]): Promise<WorkflowToolListItem[]> {
 		const owned = await this.sharedWorkflowRepository.findOwnedWorkflowIdsByProjects([projectId]);
 		const wanted = workflowIds ? new Set(workflowIds) : undefined;
