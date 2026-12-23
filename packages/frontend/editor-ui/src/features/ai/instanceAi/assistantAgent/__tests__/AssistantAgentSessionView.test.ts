@@ -1,5 +1,7 @@
 import { UNLIMITED_CREDITS, type SystemAgentThreadSummary } from '@n8n/api-types';
 import { createTestingPinia } from '@pinia/testing';
+import { screen } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { flushPromises } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { defineComponent } from 'vue';
@@ -22,6 +24,13 @@ const { getSystemAgentThread, headerProps, panel } = vi.hoisted(() => ({
 	},
 }));
 
+const clipboardCopy = vi.fn().mockResolvedValue(undefined);
+const showMessage = vi.fn();
+const showError = vi.fn();
+
+vi.mock('@n8n/composables/useClipboard', () => ({ useClipboard: () => ({ copy: clipboardCopy }) }));
+vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showMessage, showError }) }));
+
 vi.mock('vue-router', () => ({
 	useRouter: () => ({
 		push: vi.fn(),
@@ -40,10 +49,11 @@ vi.mock('@/features/agents/components/AgentSessionTimelineHeader.vue', () => ({
 	default: defineComponent({
 		name: 'AgentSessionTimelineHeader',
 		props: ['metadata', 'sessionTitle'],
+		emits: ['copy-id'],
 		setup(props) {
 			headerProps.current = props;
-			return () => null;
 		},
+		template: `<button @click="$emit('copy-id')">Copy ID</button>`,
 	}),
 }));
 
@@ -103,6 +113,7 @@ async function renderLoaded(pinia: ReturnType<typeof createTestingPinia>) {
 
 describe('AssistantAgentSessionView', () => {
 	beforeEach(() => {
+		vi.clearAllMocks();
 		getSystemAgentThread.mockResolvedValue(summary);
 		panel.props = undefined;
 		headerProps.current = {};
@@ -123,6 +134,36 @@ describe('AssistantAgentSessionView', () => {
 			threadId: 'thread-1',
 			channel: 'system',
 		});
+	});
+
+	it('copies only the loaded assistant session ID and confirms the copy', async () => {
+		await renderLoaded(setUp({}));
+
+		await userEvent.click(screen.getByRole('button', { name: 'Copy ID' }));
+
+		expect(clipboardCopy).toHaveBeenCalledExactlyOnceWith('thread-1');
+		expect(showMessage).toHaveBeenCalledWith({ title: 'Copied to clipboard', type: 'success' });
+	});
+
+	it('reports a failed session ID copy without showing success', async () => {
+		const error = new Error('Clipboard unavailable');
+		clipboardCopy.mockRejectedValueOnce(error);
+		await renderLoaded(setUp({}));
+
+		await userEvent.click(screen.getByRole('button', { name: 'Copy ID' }));
+
+		expect(showError).toHaveBeenCalledWith(error, 'Something went wrong');
+		expect(showMessage).not.toHaveBeenCalled();
+	});
+
+	it('ignores Copy ID until the current session loads', async () => {
+		renderView({ pinia: setUp({}) });
+		await flushPromises();
+		panel.emitLoaded?.({ ...detail, thread: { ...detail.thread, id: 'previous-thread' } });
+
+		await userEvent.click(screen.getByRole('button', { name: 'Copy ID' }));
+
+		expect(clipboardCopy).not.toHaveBeenCalled();
 	});
 
 	it('shows the dollar cost when the instance uses its own model key', async () => {
