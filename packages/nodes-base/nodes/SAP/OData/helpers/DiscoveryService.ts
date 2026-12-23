@@ -184,16 +184,16 @@ function parseHost(host: string): URL | undefined {
  * Path of a full catalog URL, relative to the credential host. A gateway
  * that rewrites catalog URLs to its own address (SAP API Management) puts
  * the host's path prefix in them, and host + path would hold it twice.
- * Only a URL on the host's own origin loses the prefix: a path from SAP
- * itself can start with the same segment (/sap) and stays whole
+ * The prefix is removed only from a URL on the host's own origin, and only
+ * when a Gateway path (/sap/...) follows it: behind a proxy that removes
+ * a /sap prefix, the /sap at the start is part of the SAP path and stays
  */
 function pathRelativeToHost(url: URL, host: URL | undefined): string {
 	const prefix = host?.pathname.replace(/\/+$/, '');
-	if (!prefix || url.origin !== host?.origin || !url.pathname.startsWith(`${prefix}/`)) {
+	if (!prefix || url.origin !== host?.origin || !url.pathname.startsWith(`${prefix}/sap/`)) {
 		return url.pathname;
 	}
-	const relative = url.pathname.slice(prefix.length);
-	return relative === '/' ? url.pathname : relative;
+	return url.pathname.slice(prefix.length);
 }
 
 /**

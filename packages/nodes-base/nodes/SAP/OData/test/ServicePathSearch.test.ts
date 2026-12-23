@@ -248,6 +248,11 @@ describe('"From List" search of the service path', () => {
 						ServiceUrl: 'https://sap-backend.example.test:44300/sap/opu/odata/sap/Z_ABS/',
 					},
 					{
+						ID: 'Z_OWN_0001',
+						TechnicalServiceName: 'Z_OWN',
+						ServiceUrl: 'https://proxy.example.test/sap/opu/odata/sap/Z_OWN/',
+					},
+					{
 						ID: 'Z_REL_0001',
 						TechnicalServiceName: 'Z_REL',
 						ServiceUrl: '/sap/opu/odata/sap/Z_REL/',
@@ -260,6 +265,7 @@ describe('"From List" search of the service path', () => {
 			expect((await search(ctx)).map((r) => r.value)).toEqual([
 				'/sap/opu/odata/sap/Z_TTL/',
 				'/sap/opu/odata/sap/Z_ABS/',
+				'/sap/opu/odata/sap/Z_OWN/',
 				'/sap/opu/odata/sap/Z_REL/',
 			]);
 		});
