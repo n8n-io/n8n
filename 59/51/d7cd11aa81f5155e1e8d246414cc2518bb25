@@ -1,0 +1,37 @@
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemo.vue
+  s_366e9cb0a4ba32::t_94c09ce0ba79e0 1-14
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemoDisabled.vue
+  s_366e9cb0a4ba32::t_ac079175bfe375 1-23
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemoLabel.vue
+  s_366e9cb0a4ba32::t_324deeb93866cf 1-24
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemoMultipleOptions.vue
+  s_366e9cb0a4ba32::t_2de22a6dfc3148 1-40
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemoNoLabel.vue
+  s_366e9cb0a4ba32::t_6bbad800e1d1de 1-35
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemoSelectAll.vue
+  s_366e9cb0a4ba32::t_fc55782b4d5d89 1-60
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxExampleEula.vue
+  s_366e9cb0a4ba32::t_018a548e3924a1 1-51
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxExampleEventSelection.vue
+  s_366e9cb0a4ba32::t_e609081c0a8185 1-71
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxExampleShowArchived.vue
+  s_366e9cb0a4ba32::t_ba4ca613f8f0e5 1-39
+packages/frontend/@n8n/design-system-docs/src/pages/components/checkbox.mdx
+  s_366e9cb0a4ba32::t_c3285484d008e2 1-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5951d7cd11aa81f5155e1e8d246414cc2518bb25",
+  "prompts": {},
+  "sessions": {
+    "s_366e9cb0a4ba32": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a299ba-48c2-7108-907c-dc912facc9cb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

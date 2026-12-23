@@ -1,0 +1,26 @@
+packages/modules/durable-leases/backend/src/lease-claimer.ts
+  s_871c181477ef8e::t_83a582850d5075 335,340,343,347-350,354-357,370-374,377-382,387,415
+packages/cli/test/integration/database/repositories/lease.repository.test.ts
+  s_871c181477ef8e::t_83a582850d5075 238-249,348
+packages/modules/durable-leases/backend/src/__tests__/lease-claimer.test.ts
+  s_871c181477ef8e::t_4d171bab8cce56 60,501-546
+  s_871c181477ef8e::t_eea02ddbfed25c 547
+packages/@n8n/db/src/repositories/lease.repository.ts
+  s_871c181477ef8e::t_83a582850d5075 60-61,254
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ef355b8c92797d03dcc327fe12c90bc2b2a7d118",
+  "prompts": {},
+  "sessions": {
+    "s_871c181477ef8e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "269fc501-6117-4db7-8c82-fdec93ff6429",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

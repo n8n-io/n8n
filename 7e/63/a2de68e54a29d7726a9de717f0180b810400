@@ -1,0 +1,227 @@
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review-changes.integration.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 407,443-461
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 784,838
+packages/frontend/@n8n/design-system/src/components/N8nAiActivityStepResultSection/AiActivityStepResultSection.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 10
+packages/frontend/@n8n/design-system/src/components/N8nText/Text.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 180
+packages/nodes-base/nodes/Linear/LinearTrigger.node.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 104-107,117-123,175,200,215,218-220,225-227,256,264-265
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential.exporter.pre-write-check.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 36
+packages/frontend/@n8n/design-system/src/components/N8nRadioGroup/RadioGroupItem.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 100-103
+packages/@n8n/workflow-sdk/src/codegen/composite-handlers/build-utils.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-89
+packages/nodes-base/nodes/Linear/Linear.node.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-24
+packages/cli/src/modules/n8n-packages/entities/credential/credential-conflict-policy.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 40-41
+packages/nodes-base/nodes/Linear/v2/resources/issue.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-251
+packages/nodes-base/nodes/Linear/v2/LinearV2.node.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-136
+packages/cli/test/integration/public-api/n8n-packages-export.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 13,20-21,42-43,280-345
+  s_6b2843a7b08b95::t_9d3c4881236cf3 346
+packages/nodes-base/nodes/Linear/test/GenericFunctions.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 10-16,109-174
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential.exporter.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 8,66-67,518-560
+  s_6b2843a7b08b95::t_9e805e2c39c474 561
+packages/cli/src/modules/sso-saml/saml-helpers.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1
+packages/nodes-base/credentials/LinearClientCredentialsOAuth2Api.credentials.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-66
+packages/cli/src/modules/n8n-packages/__tests__/import-credential-conflict.integration.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 444
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 648-649,691-696,717-718,720
+  s_6b2843a7b08b95::t_b703310b5b0620 647
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSubAgentsPanel.spec.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 133-134,211-212,231,399,428,464,585
+packages/nodes-base/nodes/Linear/v2/engine.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-448
+packages/cli/src/interfaces.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 2,5
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 110-116,146-147,149-153,155-158,161-177,200,214-217,224,226-227,396-397,399-400,402-406,453-455,458,486,569-570,573,576-577,580-585,588,590-594,597-599,603-604,607,609-611,614-615,618-620,622-632,634,638,641-643,646-650,652-655,657,660-662,665-668,675,679-683,686-701,704-706,708-712,714,716-721,723-727,729-732,734-736,738-742,744-747,749-750,753-755,757-760,762-764,766-767,769,771-780,782-789,791-793,795-803,805-807,809-810,812-822,824,826-829,831-834,836-842,844-906
+packages/nodes-base/nodes/Linear/v2/methods.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-219
+packages/cli/src/modules/n8n-packages/engine/project-package-importer.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 497-498
+packages/nodes-base/nodes/Linear/v1/LinearV1.node.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-392
+packages/frontend/editor-ui/src/app/composables/useWorkflowInitialization.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 2,4,16,21-26,493-686
+  s_6b2843a7b08b95::t_52193609bd1985 687-688
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1443-1446
+packages/frontend/@n8n/design-system/src/components/VersionHistory/VersionHistoryGroup.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 127
+packages/nodes-base/nodes/Linear/test/LinearTrigger.node.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1,3-12,131-263
+  s_6b2843a7b08b95::t_89f32825c1bd19 264
+packages/frontend/editor-ui/src/features/agents/components/AgentAdvancedPanel.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 12,325-341,343-349,351-368,371-409,411-421,423-424,427-428,430-448,450-488
+packages/nodes-base/nodes/Linear/v2/resources/customer.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-57
+packages/nodes-base/package.json
+  s_6b2843a7b08b95::t_961b3b29ede076 238
+packages/nodes-base/credentials/test/LinearClientCredentialsOAuth2Api.credentials.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-56
+packages/cli/src/modules/n8n-packages/entities/credential/credential.exporter.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 33-34,65-69,71,86,110,116-132,136,138,140-148
+packages/frontend/@n8n/design-system/src/css/_tokens.scss
+  s_6b2843a7b08b95::t_961b3b29ede076 388,392,396,400,612,618,1004,1008,1221,1227
+packages/frontend/editor-ui/src/app/composables/useWorkflowInitialization.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 37,88,92-96,101,278-282,310-315,318,344,355-357,360-361,370-371,375,380-381,384-386,389,394-397,409,411-412,440,463-466,470,475,478,486,492,503,506-508,515-516,521,523-524,528-529,533,535
+packages/modules/promotions/frontend/src/components/PromotionProjectPicker.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-241
+packages/frontend/editor-ui/src/features/agents/components/AgentSubAgentsPanel.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 11,323-330,332-374,412-414
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRowConfigure/SettingsRowConfigure.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 45
+packages/nodes-base/nodes/Linear/v2/properties.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-154
+packages/frontend/@n8n/design-system/src/components/N8nNodeCreatorNode/NodeCreatorNode.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 155,198
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_6b2843a7b08b95::t_961b3b29ede076 6480-6509,6516
+packages/@n8n/config/test/config.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 839
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1558-1568,1624-1646
+packages/frontend/editor-ui/src/features/agents/components/AgentTraceCollectionPanel.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 3,59-72
+packages/frontend/@n8n/design-system/src/components/N8nButton/Button.legacy.scss
+  s_6b2843a7b08b95::t_961b3b29ede076 23-25,27-29,40,44
+packages/cli/src/modules/promotions.ee/instance-package.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 36
+packages/cli/src/modules/promotions.ee/promotion-review-changes.service.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 44,73,243-244,274
+packages/nodes-base/nodes/Linear/LinearTriggerHelpers.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 6-16,22
+packages/modules/promotions/frontend/src/components/PromotionProjectEnvironmentsTable.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 18,25,28,30-34,42-45,100,102-113,116,118-124,127-128,133-136,139-140,193,198-206,210,214,276-279
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 44,5110,5117-5122,5176,5188,5198,5208-5212,5214-5217,5219-5224,5251,5283-5288,5699-5776
+  s_6b2843a7b08b95::t_f02ad4b2ea1c95 5777-5778
+packages/@n8n/backend-services/src/services/posthog-client.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 348-351
+packages/frontend/@n8n/design-system/src/components/N8nCommandBar/CommandBarItem.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 173,238
+packages/modules/promotions/frontend/src/components/PromotionProjectPicker.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 1-243
+packages/@n8n/api-types/src/dto/packages/export-package-request.openapi.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 63
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderEditorColumn.spec.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 635,1155-1157,1173
+packages/modules/promotions/frontend/src/components/PromotionProjectChangeDialog.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-175
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 29,36,38-41,72,74-75,77-80,147-154,212-255,257-266,268-275,277-285,287-292,294-328,330-387,398-405,409-411,421,626,629,646-647,649-656
+packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 326-327,358,362,467-468
+packages/nodes-base/nodes/Linear/GenericFunctions.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 2,17-24,28,30,47,57,59-61,67-69,72-73,86,88-89,92-98,107,110-111,123,129,142,145,154-176
+packages/nodes-base/nodes/Linear/v1/CommentDescription.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-78
+packages/@n8n/config/src/configs/agents.config.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 147-154
+  s_6b2843a7b08b95::t_123375bfcb5a3d 146
+packages/frontend/@n8n/design-system/src/components/N8nBreadcrumbs/Breadcrumbs.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 463
+packages/frontend/@n8n/design-system/src/components/N8nIconPicker/IconPicker.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 890
+packages/cli/src/modules/promotions.ee/promotion-change.service.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 198,205,267,307,318,330-333,385,410,414,474-477,484,491,507-512
+packages/frontend/editor-ui/src/app/components/WorkflowCanvasHostBody.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 20,36,143-149
+  s_6b2843a7b08b95::t_2f71392cf6ed1b 150-151
+packages/frontend/@n8n/design-system/src/components/N8nInputNumber/InputNumber.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 366
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentAdvancedPanel.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 252-255,327-328,392-393,415-416,435-436,441,456-457,462-463,482-483,510-511,629-631,780,799
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.stories.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 713,722,737,744-746,768-807,812
+  s_6b2843a7b08b95::t_3e2966647b4754 808-811,813
+packages/frontend/editor-ui/src/app/components/WorkflowCanvasHostBody.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 125-126
+packages/cli/src/modules/n8n-packages/__tests__/import-package-selection.integration.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 840,861,867-891
+  s_6b2843a7b08b95::t_0dd52a453a5a28 892
+packages/cli/src/modules/promotions.ee/promotion-credential-selection.service.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 5-7,67-85
+  s_6b2843a7b08b95::t_d69046056a30e0 86-87
+packages/cli/src/modules/n8n-packages/entities/credential/credential-importer.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 130-139,163,262,311,317
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuSearchableContent.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 511-516,521,523-524,526,530
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 94,102-103,111-117,246,444,461
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderEditorColumn.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 5,705-706,710,717,722,725
+packages/frontend/editor-ui/src/features/agents/components/AgentMcpPanel.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 2,19-24,31-32
+packages/frontend/@n8n/design-system/src/components/N8nAlert/Alert.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 98-102,106,110,118,122,130,134,142,146,152,158-162,166,170,178,182
+packages/frontend/editor-ui/src/features/agents/styles/agent-panel.module.scss
+  s_6b2843a7b08b95::t_961b3b29ede076 18,56-58
+  s_6b2843a7b08b95::t_f703aba1f07094 59-60
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderHeader.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 98-102,375,389,395-398,402,411,459
+packages/cli/src/modules/n8n-packages/entities/credential/credential.types.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 181-182
+packages/nodes-base/nodes/Linear/test/LinearV2.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-650
+packages/nodes-base/nodes/Linear/v2/resources/project.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-103
+packages/nodes-base/nodes/Linear/v2/resources/workspace.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-205
+packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 232-236,243,416,861
+packages/frontend/@n8n/design-system/src/components/N8nSetupPanel/SetupPanel.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 445
+packages/nodes-base/nodes/Linear/v1/IssueDescription.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 1-423
+packages/frontend/editor-ui/src/features/agents/components/AgentMemoryModelSetting.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 3,177-202
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderHeader.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 17,22-25,193,215-222
+  s_6b2843a7b08b95::t_d266e2d32d2cbb 223
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 927,3325,3985
+packages/modules/promotions/frontend/src/components/PromotionProjectChangeDialog.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 1-155
+packages/@n8n/backend-services/src/services/__tests__/posthog-client.test.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 505,521-530
+  s_6b2843a7b08b95::t_374e0480c0be7f 531-532
+packages/frontend/@n8n/design-system/src/components/N8nButton/Button.vue
+  s_6b2843a7b08b95::t_961b3b29ede076 346-347,362,371-372,374
+packages/nodes-base/nodes/Linear/Queries.ts
+  s_6b2843a7b08b95::t_961b3b29ede076 36
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/exportPackage.generated.yml
+  s_6b2843a7b08b95::t_54b731ce5b895d 145
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getInstanceApplyChangeDetails.generated.yml
+  s_6b2843a7b08b95::t_3ce5de247734b4 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionChangeDetails.generated.yml
+  s_6b2843a7b08b95::t_2ac83993d5d228 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7e63a2de68e54a29d7726a9de717f0180b810400",
+  "prompts": {},
+  "sessions": {
+    "s_6b2843a7b08b95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "53d3fa3f-869e-4adc-a63a-0945ffc26c11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

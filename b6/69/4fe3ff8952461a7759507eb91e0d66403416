@@ -1,0 +1,25 @@
+.github/test-metrics/playwright.json
+  s_d5347f9c6ade57::t_b4343e5bce79f4 16
+.github/test-metrics/e2e-impact-map.json
+  s_d5347f9c6ade57::t_b4343e5bce79f4 1
+packages/quality/testing/playwright/README.md
+  s_d5347f9c6ade57::t_b8478bb3232ec8 201
+packages/quality/testing/playwright/scripts/run-local-isolated.mjs
+  s_d5347f9c6ade57::t_b8478bb3232ec8 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b6694fe3ff8952461a7759507eb91e0d66403416",
+  "prompts": {},
+  "sessions": {
+    "s_d5347f9c6ade57": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29cba-ff0a-7e00-8394-16422de19cc7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

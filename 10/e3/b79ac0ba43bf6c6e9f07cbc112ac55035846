@@ -1,0 +1,33 @@
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_317c9570f4acdf::t_ae29c2c7b574a1 565,696,716
+packages/modules/promotions/frontend/src/components/PromotionProjectChangeDialog.test.ts
+  s_317c9570f4acdf::t_ae29c2c7b574a1 188
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_317c9570f4acdf::t_ae29c2c7b574a1 6509,6512
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_317c9570f4acdf::t_ae29c2c7b574a1 154
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_317c9570f4acdf::t_ae29c2c7b574a1 2457
+packages/modules/promotions/frontend/src/components/PromotionProjectChangeDialog.vue
+  s_317c9570f4acdf::t_48abb3fb5b8035 138
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  s_317c9570f4acdf::t_48abb3fb5b8035 360,369
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  s_317c9570f4acdf::t_ae29c2c7b574a1 83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "10e3b79ac0ba43bf6c6e9f07cbc112ac55035846",
+  "prompts": {},
+  "sessions": {
+    "s_317c9570f4acdf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dab733cf-69d2-40b6-833c-3baed2e99150",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+packages/quality/testing/fault-harness/src/hooks/control.ts
+  s_10a8bfd13556f4::t_609bd549360685 28
+packages/quality/testing/fault-harness/src/hooks/preload.js
+  s_10a8bfd13556f4::t_609bd549360685 26-28,31
+packages/quality/testing/fault-harness/src/hooks/preload.test.ts
+  s_10a8bfd13556f4::t_609bd549360685 377-386
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "75ef2a354c0fa3cbabe566851e32f57b404ab7c6",
+  "prompts": {},
+  "sessions": {
+    "s_10a8bfd13556f4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9b7fb16b-009c-4f5a-8444-d7d8ad154ffa",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
