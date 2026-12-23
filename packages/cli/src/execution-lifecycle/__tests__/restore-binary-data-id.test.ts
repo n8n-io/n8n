@@ -489,4 +489,45 @@ describe('assignDatabaseFilesToExecution', () => {
 
 		await expect(assignDatabaseFilesToExecution(run, executionId)).resolves.not.toThrow();
 	});
+
+	describe('when the database is unreachable', () => {
+		beforeEach(() => vi.useFakeTimers());
+		afterEach(() => vi.useRealTimers());
+
+		it('should assign the file once the database is reachable again', async () => {
+			const run = toIRun({ binary: { data: { id: `database:${fileId}` } } });
+			databaseManager.assignToExecution.mockRejectedValueOnce(
+				Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), {
+					code: 'ECONNREFUSED',
+					syscall: 'connect',
+				}),
+			);
+
+			const result = assignDatabaseFilesToExecution(run, executionId);
+			await vi.advanceTimersByTimeAsync(1000);
+			await result;
+
+			expect(databaseManager.assignToExecution).toHaveBeenCalledTimes(2);
+			expect(databaseManager.assignToExecution).toHaveBeenLastCalledWith([fileId], executionId);
+		});
+
+		it('should stop retrying at the deadline it is given', async () => {
+			const run = toIRun({ binary: { data: { id: `database:${fileId}` } } });
+			const connectionRefused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), {
+				code: 'ECONNREFUSED',
+			});
+			databaseManager.assignToExecution
+				.mockRejectedValueOnce(connectionRefused)
+				.mockRejectedValueOnce(connectionRefused);
+
+			let settled = false;
+			void assignDatabaseFilesToExecution(run, executionId, Date.now() + 1000).finally(
+				() => (settled = true),
+			);
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(settled).toBe(true);
+			expect(databaseManager.assignToExecution).toHaveBeenCalledTimes(2);
+		});
+	});
 });

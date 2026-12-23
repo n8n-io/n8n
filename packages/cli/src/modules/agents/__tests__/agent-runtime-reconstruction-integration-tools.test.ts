@@ -21,7 +21,7 @@ import { N8N_CHAT_INTEGRATION_TYPE, type AgentJsonConfig } from '@n8n/api-types'
 import type { Logger } from '@n8n/backend-common';
 import type { CustomFetch, HttpTransport, OutboundHttp } from '@n8n/backend-network';
 import { mockLogger } from '@n8n/backend-test-utils';
-import type { AiConfig, GlobalConfig } from '@n8n/config';
+import type { AiConfig } from '@n8n/config';
 import type {
 	CredentialsRepository,
 	AgentExecutionStatisticsRepository,
@@ -63,6 +63,7 @@ import type { AgentExecutionService } from '../agent-execution.service';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { AgentChatExecutionService } from '../agent-chat-execution.service';
 import { AgentIntegrationPersistenceService } from '../agent-integration-persistence.service';
+import type { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import type { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import type { AgentKnowledgeService } from '../agent-knowledge.service';
@@ -110,6 +111,7 @@ import { AgentPolicyService } from '@/modules/agents/agent-policy.service';
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 const agentId = 'agent-1';
 const projectId = 'project-1';
@@ -179,6 +181,7 @@ function makeRuntimeReconstructionService(
 		makeKnowledgeAvailabilityService(),
 		mock<AgentSandboxFilesService>(),
 		mock<WorkflowsInSkillsFlagGate>(),
+		mock<KnowledgeStorageUsageService>(),
 	);
 }
 
@@ -234,7 +237,6 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 	let agentExecutionService: Mocked<AgentExecutionService>;
 	let agentKnowledgeService: Mocked<AgentKnowledgeService>;
 	let publisher: Mocked<Publisher>;
-	let globalConfig: Mocked<GlobalConfig>;
 	let telemetry: Mocked<TelemetryProxy>;
 	let runtimeCacheService: AgentRuntimeCacheService;
 	let agentConfigService: AgentConfigService;
@@ -262,9 +264,6 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 		agentKnowledgeService = mock<AgentKnowledgeService>();
 		publisher = mock<Publisher>();
 		publisher.publishCommand.mockResolvedValue();
-		globalConfig = mock<GlobalConfig>({
-			multiMainSetup: { enabled: false },
-		} as Partial<GlobalConfig>);
 		telemetry = mock<TelemetryProxy>();
 		const logger = mockLogger();
 
@@ -286,7 +285,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 		runtimeCacheService = new AgentRuntimeCacheService(
 			logger,
 			agentRepository,
-			new AgentChangePublisher(publisher, globalConfig, logger),
+			new AgentChangePublisher(publisher, logger),
 			agentRuntimeReconstructionService,
 			credentialsService,
 			agentSandboxRuntimeService,
@@ -340,6 +339,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<ChatIntegrationRegistry>(),
 			mock<AgentDefinitionService>(),
 			skillVersionTelemetry,
+			mock<CustomFieldValuesProxyService>(),
 		);
 		agentExecutionOrchestratorService = new AgentExecutionOrchestratorService(
 			logger,
@@ -424,6 +424,9 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			skillVersionTelemetry,
 			mock<InstanceSettings>(),
 			mock<CredentialsRepository>(),
+			mock<KnowledgeStorageUsageService>({
+				getAgentUsedBytes: async () => 0,
+			}),
 		);
 		agentTestChatService = new AgentTestChatService(n8nMemory, mock<AgentChatAttachmentService>());
 		agentsService = new AgentsService(
@@ -456,6 +459,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock(),
 			mock<AgentServiceAccountService>(),
 			skillVersionTelemetry,
+			mock<CustomFieldValuesProxyService>(),
 		);
 		service = agentExecutionOrchestratorService;
 		markSharedTestSetupAsUsed(

@@ -1,6 +1,6 @@
 {
   "name": "@n8n/db",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "scripts": {
     "clean": "rimraf dist .turbo .tmp-schema-docs",
     "gen:migration-index": "node scripts/generate-migration-index.mjs",
@@ -66,8 +66,7 @@
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "testcontainers": "catalog:",
-    "@typescript/native": "catalog:typescript-tooling",
-    "typescript": "catalog:typescript-tooling",
+    "typescript": "catalog:typescript",
     "vite": "catalog:",
     "vitest": "catalog:",
     "vitest-mock-extended": "catalog:"

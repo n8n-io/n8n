@@ -33,6 +33,7 @@ import AssistantMentionBreadcrumbs from './AssistantMentionBreadcrumbs.vue';
 import type {
 	AssistantMentionItem,
 	AssistantMentionPickerOpenMetrics,
+	AssistantMentionPickMetrics,
 	AssistantMentionSelection,
 	WorkflowArtifactReference,
 } from './assistantAtMentions.types';
@@ -44,9 +45,12 @@ import {
 	useAssistantMentionSources,
 } from './composables/useAssistantMentionSources';
 import { buildMentionAttachment } from './utils/buildMentionAttachment';
+import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsOffer';
 
+/** A mention row holds `item`; a Gateway credits action row holds `gatewayAction`. */
 interface MentionMenuData {
-	item: AssistantMentionItem;
+	item?: AssistantMentionItem;
+	gatewayAction?: GatewayActionChip;
 	nodeType?: INodeTypeDescription | null;
 }
 
@@ -54,6 +58,8 @@ const RETRY_ITEM_PREFIX = 'retry:';
 const RETRY_SOURCES_ITEM_ID = 'retry-sources';
 const ERROR_ITEM_PREFIX = 'error:';
 const LOADING_ITEM_PREFIX = 'loading:';
+const GATEWAY_SECTION_ID = 'gateway-credits';
+const GATEWAY_ACTION_ITEM_PREFIX = 'gateway-action:';
 
 type MentionMenuItem = DropdownMenuItemProps<string, MentionMenuData>;
 
@@ -70,6 +76,8 @@ const props = withDefaults(
 		/** The element the menu opens over, at its width, or a place such as the typed `@`. */
 		reference?: HTMLElement | { getBoundingClientRect: () => DOMRect } | null;
 		disabled?: boolean;
+		/** Gateway credits actions to offer, after the resources of the instance. */
+		gatewayActions?: readonly GatewayActionChip[];
 	}>(),
 	{
 		projectId: undefined,
@@ -80,6 +88,7 @@ const props = withDefaults(
 		inputElement: null,
 		reference: null,
 		disabled: false,
+		gatewayActions: () => [],
 	},
 );
 
@@ -91,6 +100,7 @@ const emit = defineEmits<{
 	 * settled, or the picker closed on it. Once per distinct query per open.
 	 */
 	'empty-search': [query: string];
+	'select-gateway-action': [action: GatewayActionChip, metrics: AssistantMentionPickMetrics];
 }>();
 
 const i18n = useI18n();
@@ -227,7 +237,57 @@ function sourceErrorItems(errorItemId: string, divided: boolean): MentionMenuIte
 	];
 }
 
-const menuItems = computed<MentionMenuItem[]>(() => {
+const gatewayCreditsLabel = i18n.baseText('instanceAi.mentions.gatewayActions');
+
+function toGatewayActionMenuItem(action: GatewayActionChip, searchMode: boolean): MentionMenuItem {
+	return {
+		id: `${GATEWAY_ACTION_ITEM_PREFIX}${action.slug}`,
+		label: searchMode ? `${gatewayCreditsLabel} > ${action.title}` : action.title,
+		data: { gatewayAction: action, nodeType: nodeTypesStore.getNodeType(action.nodeTypeName) },
+		hoverTooltip: action.description,
+	};
+}
+
+/**
+ * The title or a tag (with `-` read as a space) contains the query. Not the section
+ * name: every action shares it, so a short query would list them all.
+ */
+function matchesGatewayActionQuery(action: GatewayActionChip, query: string): boolean {
+	const needle = query.toLowerCase();
+	return [action.title, ...action.tags.map((tag) => tag.split('-').join(' '))]
+		.map((text) => text.toLowerCase())
+		.some((text) => text.includes(needle));
+}
+
+/** The other rows are still loading and none has arrived yet. */
+const isSourcesLoading = computed(
+	() =>
+		(props.query.trim()
+			? sources.searchResults.value.length === 0
+			: !sources.browseSections.value.some((section) => section.items.length > 0)) &&
+		(searchPending.value || sources.isBrowsing.value || sources.isSearching.value),
+);
+
+/** Browse: one section row with the actions as its sub-menu. Search: the matching actions. */
+const gatewayMenuItems = computed<MentionMenuItem[]>(() => {
+	// Keep the spinner until mentions can take the initial keyboard highlight.
+	if (props.gatewayActions.length === 0 || isSourcesLoading.value) return [];
+	const query = props.query.trim();
+	if (query) {
+		return props.gatewayActions
+			.filter((action) => matchesGatewayActionQuery(action, query))
+			.map((action) => toGatewayActionMenuItem(action, true));
+	}
+	return [
+		{
+			id: GATEWAY_SECTION_ID,
+			label: gatewayCreditsLabel,
+			children: props.gatewayActions.map((action) => toGatewayActionMenuItem(action, false)),
+		},
+	];
+});
+
+const mentionMenuItems = computed<MentionMenuItem[]>(() => {
 	if (props.query.trim()) {
 		const results = sources.searchResults.value
 			.map((item) => toMenuItem(item, true))
@@ -258,13 +318,32 @@ const menuItems = computed<MentionMenuItem[]>(() => {
 	});
 });
 
-const isLoading = computed(
-	() =>
-		(props.query.trim()
-			? sources.searchResults.value.length === 0
-			: !sources.browseSections.value.some((section) => section.items.length > 0)) &&
-		(searchPending.value || sources.isBrowsing.value || sources.isSearching.value),
-);
+/**
+ * The menu shows the load error itself only while it is empty. The Gateway
+ * credits section keeps it from being empty, so the error then needs rows.
+ */
+const sourcesErrorMenuItems = computed<MentionMenuItem[]>(() => {
+	if (gatewayMenuItems.value.length === 0) return [];
+	if (mentionMenuItems.value.length > 0 || sources.providerErrors.value.size === 0) return [];
+	return sourceErrorItems(props.query.trim() ? 'state:search-error' : 'state:sources-error', true);
+});
+
+/**
+ * The menu shows its empty state only while it is empty, and the Gateway credits
+ * section keeps it from being empty, so this state needs a row.
+ */
+const sourcesEmptyMenuItems = computed<MentionMenuItem[]>(() => {
+	if (props.query.trim() || gatewayMenuItems.value.length === 0) return [];
+	if (mentionMenuItems.value.length > 0 || sources.providerErrors.value.size > 0) return [];
+	return [{ id: 'state:sources-empty', label: emptyText.value, disabled: true }];
+});
+
+const menuItems = computed<MentionMenuItem[]>(() => [
+	...mentionMenuItems.value,
+	...sourcesEmptyMenuItems.value,
+	...gatewayMenuItems.value,
+	...sourcesErrorMenuItems.value,
+]);
 
 const emptyText = computed(() => {
 	if (props.query.trim()) return i18n.baseText('instanceAi.mentions.noResults');
@@ -304,11 +383,16 @@ function getResultPosition(itemId: string): number | undefined {
 	return find(menuItems.value);
 }
 
+function pickMetrics(resultPosition: number): AssistantMentionPickMetrics {
+	const query = props.query.trim();
+	return { mode: query ? 'search' : 'browse', resultPosition, queryLength: query.length };
+}
+
 const itemsById = computed(() => {
 	const items = new Map<string, AssistantMentionItem>();
 	const visit = (menuItemsToVisit: MentionMenuItem[]) => {
 		for (const menuItem of menuItemsToVisit) {
-			if (menuItem.data) items.set(menuItem.id, menuItem.data.item);
+			if (menuItem.data?.item) items.set(menuItem.id, menuItem.data.item);
 			if (menuItem.children) visit(menuItem.children);
 		}
 	};
@@ -375,7 +459,7 @@ const isEmptySearchShown = computed(
 	() =>
 		props.modelValue &&
 		props.query.trim().length > 0 &&
-		!isLoading.value &&
+		!isSourcesLoading.value &&
 		menuItems.value.length === 0 &&
 		sources.providerErrors.value.size === 0,
 );
@@ -438,6 +522,15 @@ function handleSelect(itemId: string): void {
 		void artifactIndex.retry(itemId.slice(RETRY_ITEM_PREFIX.length));
 		return;
 	}
+	if (itemId.startsWith(GATEWAY_ACTION_ITEM_PREFIX)) {
+		const slug = itemId.slice(GATEWAY_ACTION_ITEM_PREFIX.length);
+		const action = props.gatewayActions.find((candidate) => candidate.slug === slug);
+		const resultPosition = getResultPosition(itemId);
+		if (action && resultPosition !== undefined) {
+			emit('select-gateway-action', action, pickMetrics(resultPosition));
+		}
+		return;
+	}
 	const item = itemsById.value.get(itemId);
 	if (!item) return;
 	const selection = buildMentionAttachment(
@@ -448,15 +541,7 @@ function handleSelect(itemId: string): void {
 		const resultPosition = getResultPosition(itemId);
 		emit('select', {
 			...selection,
-			...(resultPosition !== undefined
-				? {
-						telemetry: {
-							mode: props.query.trim() ? ('search' as const) : ('browse' as const),
-							resultPosition,
-							queryLength: props.query.trim().length,
-						},
-					}
-				: {}),
+			...(resultPosition !== undefined ? { telemetry: pickMetrics(resultPosition) } : {}),
 		});
 	}
 }
@@ -517,7 +602,7 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 		:width="menuWidth"
 		:extra-popper-class="$style.menuContent"
 		:disabled="disabled"
-		:loading="isLoading"
+		:loading="isSourcesLoading"
 		:empty-text="emptyText"
 		:search-placeholder="searchPlaceholder"
 		placement="top-start"
@@ -558,26 +643,33 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 			</N8nTooltip>
 		</template>
 		<template #item-leading="{ item, ui }">
+			<N8nIcon v-if="item.id === GATEWAY_SECTION_ID" icon="wallet" size="large" :class="ui.class" />
+			<NodeIcon
+				v-else-if="item.data?.gatewayAction"
+				:node-type="item.data.nodeType"
+				:size="16"
+				:class="ui.class"
+			/>
 			<N8nIcon
-				v-if="item.data?.item.kind === 'workflow'"
+				v-else-if="item.data?.item?.kind === 'workflow'"
 				icon="workflow"
 				size="large"
 				:class="ui.class"
 			/>
 			<N8nIcon
-				v-else-if="item.data?.item.kind === 'group'"
+				v-else-if="item.data?.item?.kind === 'group'"
 				icon="group"
 				size="large"
 				:class="ui.class"
 			/>
 			<N8nIcon
-				v-else-if="item.data?.item.kind === 'agent'"
+				v-else-if="item.data?.item?.kind === 'agent'"
 				icon="robot"
 				size="large"
 				:class="ui.class"
 			/>
 			<NodeIcon
-				v-else-if="item.data?.item.kind === 'node'"
+				v-else-if="item.data?.item?.kind === 'node'"
 				:node-type="item.data.nodeType"
 				:size="16"
 				:class="ui.class"
@@ -594,12 +686,16 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 					v-if="query.trim() && item.data?.item"
 					:segments="item.data.item.breadcrumbs"
 				/>
+				<AssistantMentionBreadcrumbs
+					v-else-if="query.trim() && item.data?.gatewayAction"
+					:segments="[gatewayCreditsLabel, item.data.gatewayAction.title]"
+				/>
 				<template v-else>{{ item.label }}</template>
 			</N8nText>
 		</template>
 		<template #item-trailing="{ item, ui }">
 			<N8nText
-				v-if="item.data?.item.hasChildren && nodeCountOf(item.data.item) !== undefined"
+				v-if="item.data?.item?.hasChildren && nodeCountOf(item.data.item) !== undefined"
 				:class="ui.class"
 				size="small"
 				color="text-light"

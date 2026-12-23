@@ -641,15 +641,15 @@ describe('N8nDataTableServer', () => {
 
 		await rerender({ showSelect: true });
 
-		await waitFor(() => {
-			const cells = container.querySelectorAll('tbody tr:first-child td');
-			expect(cells[0]).toHaveClass('is-pinned');
-			expect(cells[0]).not.toHaveClass('is-pinned-edge');
-			expect(cells[1]).toHaveClass('is-pinned');
-			expect(cells[1]).toHaveClass('is-pinned-edge');
-			expect(cells[1]).toHaveStyle({ left: '40px' });
-			expect(cells[2]).not.toHaveClass('is-pinned');
+		const cells = await waitFor(() => {
+			const rowCells = container.querySelectorAll('tbody tr:first-child td');
+			expect(rowCells[1]).toHaveStyle({ left: '40px' });
+			return rowCells;
 		});
+		expect(cells[0]).toHaveClass('is-pinned');
+		expect(cells[0]).not.toHaveClass('is-pinned-edge');
+		expect(cells[1]).toHaveClass('is-pinned', 'is-pinned-edge');
+		expect(cells[2]).not.toHaveClass('is-pinned');
 	});
 
 	it('pins trailing columns in headers, source groups, and data rows', async () => {

@@ -137,7 +137,14 @@ describe('custom role scope whitelists', () => {
 
 		// A project role acts only in its project. Custom instance roles get only the Environments
 		// setup scopes, through "Manage all settings", never promote, apply, or reviews.
-		expect(PROJECT_CUSTOM_ROLE_SCOPES.has('promotions:apply')).toBe(true);
+		for (const scope of [
+			'promotions:promote',
+			'promotions:apply',
+			'promotions:readReviews',
+			'promotions:approveReviews',
+		] as const) {
+			expect(PROJECT_CUSTOM_ROLE_SCOPES.has(scope), scope).toBe(true);
+		}
 		expect(PROJECT_CUSTOM_ROLE_SCOPES.has('promotions:manageEnvironments')).toBe(false);
 		const environmentsSetupScopes = [
 			'promotions:readProviders',

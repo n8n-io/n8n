@@ -2,8 +2,9 @@
  * Compares the design-system screenshots of a PR with its base, for the
  * `Visual tests` job.
  *
- * 1. It renders the base commit in a Git worktree, with the base's own
- *    dependencies, into REFERENCE_DIR.
+ * 1. It uses the stored `master` baseline that the job downloaded into
+ *    REFERENCE_DIR. With no usable baseline, it renders the base commit in a
+ *    Git worktree, with the base's own dependencies, into REFERENCE_DIR.
  * 2. It renders the head against REFERENCE_DIR.
  * 3. It sorts each screenshot into changed, new or error, and copies the
  *    images of each one to DIFF_ARTIFACT_DIR.
@@ -11,7 +12,8 @@
  * The base render never fails the job: a screenshot that the base cannot
  * render has no reference, so it shows as new. Only the head causes errors.
  *
- * Env: BASE_REF, REFERENCE_DIR, DIFF_ARTIFACT_DIR and RUNNER_TEMP.
+ * Env: BASE_REF, REFERENCE_DIR, DIFF_ARTIFACT_DIR and RUNNER_TEMP. With a stored
+ * baseline, also BASELINE_RUN_ID and BASELINE_DOWNLOAD, the download step's outcome.
  * Outputs: `changed`, `new` and `errors`, as counts.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -29,7 +31,7 @@ export const TOOLING_FILES = [
 	`${STORYBOOK_DIR}/.storybook/visual-setup.ts`,
 	`${STORYBOOK_DIR}/scripts/run-visual-tests.ts`,
 ];
-/** The base render's JSON report, beside its references. */
+/** The base render's JSON report, beside its references. `test-visual-baseline.yml` stores it too. */
 export const BASE_REPORT = 'base-report.json';
 export const ARTIFACT_NAME = 'visual-test-diffs';
 
@@ -134,12 +136,18 @@ export function classify({ headReport, headExitCode, headUnhandledErrors = false
 }
 
 /**
- * @param {{ result: Classification, baseRef: string,
+ * @param {{ result: Classification, baseline: { runId: string, url: string } | null, baseRef: string,
  *           baseReportFound: boolean, toolingChanges: string[] }} input
+ *   `baseline` is the stored `master` baseline that the job used, or null when it rendered the base.
  */
-export function renderSummary({ result, baseRef, baseReportFound, toolingChanges }) {
+export function renderSummary({ result, baseline, baseRef, baseReportFound, toolingChanges }) {
 	const lines = ['## Visual tests', ''];
-	lines.push(`Baseline: rendered in this run from \`${baseRef}\`.`, '');
+	lines.push(
+		baseline
+			? `Baseline: \`master\` run [${baseline.runId}](${baseline.url}).`
+			: `Baseline: rendered in this run from \`${baseRef}\`.`,
+		'',
+	);
 	if (toolingChanges.length > 0) {
 		lines.push(
 			'> [!WARNING]',
@@ -308,6 +316,66 @@ export function readReport(file) {
 	}
 }
 
+/**
+ * Says whether a render wrote every screenshot: its report has tests, and no
+ * test or file failed. A baseline with gaps would show the missing screenshots
+ * as new on every PR. A report of another shape counts as incomplete, because
+ * a stored report comes from outside this job.
+ *
+ * @param {VitestReport | null} report
+ */
+export function isCompleteRender(report) {
+	const files = report?.testResults;
+	return (
+		report?.numFailedTests === 0 &&
+		Array.isArray(files) &&
+		files.length > 0 &&
+		files.every(
+			(file) =>
+				file?.status !== 'failed' &&
+				Array.isArray(file?.assertionResults) &&
+				file.assertionResults.every((test) => test && test.status !== 'failed'),
+		)
+	);
+}
+
+/**
+ * Says why the job cannot use the stored baseline, or null when it can.
+ *
+ * @param {{ downloaded: boolean, report: VitestReport | null }} input
+ */
+export function storedBaselineProblem({ downloaded, report }) {
+	if (!downloaded) return 'the download failed';
+	if (!report) return `it has no readable ${BASE_REPORT}`;
+	if (!isCompleteRender(report)) return 'some stories did not render on `master`';
+	return null;
+}
+
+/**
+ * Gives the stored baseline in REFERENCE_DIR, or null when the job cannot use
+ * it. The baseline only saves time, so a problem gives a warning, and the job
+ * renders the base into an empty REFERENCE_DIR.
+ *
+ * @param {string} runId
+ * @param {string} referenceDir
+ */
+function useStoredBaseline(runId, referenceDir) {
+	const downloaded = process.env.BASELINE_DOWNLOAD === 'success';
+	const problem = storedBaselineProblem({
+		downloaded,
+		report: downloaded ? readReport(path.join(referenceDir, BASE_REPORT)) : null,
+	});
+	if (problem) {
+		console.log(
+			`::warning::The job does not use the stored baseline of run ${runId}: ${problem}. It renders the base.`,
+		);
+		rmSync(referenceDir, { recursive: true, force: true });
+		return null;
+	}
+	const { GITHUB_SERVER_URL, GITHUB_REPOSITORY } = process.env;
+	return { runId, url: `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${runId}` };
+}
+
 /** @param {string} dir */
 function listFiles(dir) {
 	if (!existsSync(dir)) return [];
@@ -321,8 +389,10 @@ export async function main() {
 	const referenceDir = ensureEnvVar('REFERENCE_DIR');
 	const artifactDir = ensureEnvVar('DIFF_ARTIFACT_DIR');
 	const tempDir = ensureEnvVar('RUNNER_TEMP');
+	const baselineRunId = process.env.BASELINE_RUN_ID ?? '';
 
-	await renderBase(baseRef, referenceDir, tempDir);
+	const baseline = baselineRunId ? useStoredBaseline(baselineRunId, referenceDir) : null;
+	if (!baseline) await renderBase(baseRef, referenceDir, tempDir);
 
 	const headReportFile = path.join(tempDir, 'visual-head-report.json');
 	rmSync(DIFF_DIR, { recursive: true, force: true });
@@ -348,6 +418,7 @@ export async function main() {
 	appendStepSummary(
 		renderSummary({
 			result,
+			baseline,
 			baseRef,
 			baseReportFound: existsSync(path.join(referenceDir, BASE_REPORT)),
 			toolingChanges,

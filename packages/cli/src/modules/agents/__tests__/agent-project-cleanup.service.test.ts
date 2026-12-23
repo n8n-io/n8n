@@ -15,6 +15,7 @@ import type { ProjectAgent } from '../entities/agent.entity';
 import type { AgentRepository } from '../repositories/agent.repository';
 import type { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 import type { AgentProjectDeletionRepository } from '../repositories/agent-project-deletion.repository';
+import type { AgentWakeupTimerService } from '../scheduling/agent-wakeup-timer.service';
 
 describe('AgentProjectCleanupService', () => {
 	const agents = mock<AgentRepository>();
@@ -27,6 +28,7 @@ describe('AgentProjectCleanupService', () => {
 	const executions = mock<AgentExecutionRepository>();
 	const agentServiceAccount = mock<AgentServiceAccountService>();
 	const approvalCleanup = mock<AgentApprovalCleanupService>();
+	const wakeupTimerService = mock<AgentWakeupTimerService>();
 	const actor = mock<User>({ id: 'actor-1' });
 	const service = new AgentProjectCleanupService(
 		agents,
@@ -40,6 +42,7 @@ describe('AgentProjectCleanupService', () => {
 		executions,
 		agentServiceAccount,
 		approvalCleanup,
+		wakeupTimerService,
 	);
 
 	beforeEach(() => {
@@ -112,6 +115,7 @@ describe('AgentProjectCleanupService', () => {
 				{ source: 'project-deletion' },
 			);
 			expect(executionService.deleteExecutionLogsForAgent).toHaveBeenCalledWith(agent.id);
+			expect(wakeupTimerService.cancelAllForAgent).toHaveBeenCalledWith(agent.id);
 		}
 	});
 

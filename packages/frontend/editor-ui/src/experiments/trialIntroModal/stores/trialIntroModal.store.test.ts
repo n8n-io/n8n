@@ -107,6 +107,7 @@ import {
 	TRIAL_INTRO_UPGRADE_SOURCE,
 } from '../constants';
 import { useTrialIntroModalStore } from './trialIntroModal.store';
+import { useForceFirstWorkflowStore } from '@/experiments/forceFirstWorkflow/stores/forceFirstWorkflow.store';
 
 describe('trialIntroModal store', () => {
 	let store: ReturnType<typeof useTrialIntroModalStore>;
@@ -206,6 +207,17 @@ describe('trialIntroModal store', () => {
 			mockIsInstanceOwner = false;
 			expect(store.shouldShowModal).toBe(false);
 		});
+
+		// Experiment cleanup (151_force_first_workflow)
+		it('is false while the first workflow flow is open, so it does not open over the flow', () => {
+			useForceFirstWorkflowStore().isFlowOpen = true;
+
+			expect(store.shouldShowModal).toBe(false);
+
+			useForceFirstWorkflowStore().isFlowOpen = false;
+			expect(store.shouldShowModal).toBe(true);
+		});
+		// EOF Experiment cleanup
 	});
 
 	describe('shouldSuppressTrialBackground', () => {

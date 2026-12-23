@@ -49,6 +49,7 @@ import {
 	storedSkillRefs,
 	type AgentFixtureOverrides,
 } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 const writingSkill = {
 	name: 'Writing',
@@ -230,6 +231,7 @@ describe('AgentRepository', () => {
 				mock(),
 				Container.get(AgentServiceAccountService),
 				mock<AgentSkillVersionTelemetryService>(),
+				mock<CustomFieldValuesProxyService>(),
 			);
 			const person = Object.assign(new Person(), { firstName: 'Test', lastName: 'User' });
 			const id = uuid();
@@ -332,6 +334,7 @@ describe('AgentRepository', () => {
 				mock<ChatIntegrationRegistry>(),
 				definitionService,
 				mock<AgentSkillVersionTelemetryService>(),
+				mock<CustomFieldValuesProxyService>(),
 			);
 			const deleteTasks = taskRepo.deleteForAgent.bind(taskRepo);
 			vi.spyOn(taskRepo, 'deleteForAgent').mockImplementationOnce(async (id, ids, ctx) => {
@@ -1302,6 +1305,24 @@ describe('AgentRepository', () => {
 
 			expect(page.count).toBe(agents.length);
 			expect(page.data).toHaveLength(1);
+		});
+	});
+
+	describe('runtime revision', () => {
+		it('advances the revision and keeps updatedAt', async () => {
+			const agent = await createAgent();
+			const before = await agentRepo.findOneByOrFail({ id: agent.id });
+
+			await agentRepo.bumpRuntimeRevision(agent.id);
+			await agentRepo.bumpRuntimeRevision(agent.id);
+
+			expect(await agentRepo.findRuntimeRevision(agent.id)).toBe(before.runtimeRevision + 2);
+			const after = await agentRepo.findOneByOrFail({ id: agent.id });
+			expect(after.updatedAt.getTime()).toBe(before.updatedAt.getTime());
+		});
+
+		it('returns null for an agent that does not exist', async () => {
+			expect(await agentRepo.findRuntimeRevision(uuid())).toBeNull();
 		});
 	});
 

@@ -22,11 +22,19 @@ const getRequestMetaValue = (params: JSONRPCRequest['params'], key: string): unk
 };
 
 /**
- * Whether the request is a connection handshake: `server/discover`
+ * GET probes and the two connection handshakes: `server/discover`
  * (2026-07-28) or `initialize` (2025-era clients on the stateless fallback).
  */
-export const isConnectionHandshake = (body: unknown): boolean =>
-	isJSONRPCRequest(body) && (body.method === 'initialize' || body.method === MCP_DISCOVER_METHOD);
+export const getRequestCategory = (req: Request | AuthenticatedRequest) => {
+	if (req.method === 'GET') return 'get_probe';
+	if (!isJSONRPCRequest(req.body)) return 'other';
+	if (req.body.method === 'initialize') return 'initialize';
+	if (req.body.method === MCP_DISCOVER_METHOD) return 'discover';
+	return 'other';
+};
+
+export const isConnectionHandshake = (category: ReturnType<typeof getRequestCategory>) =>
+	category === 'initialize' || category === 'discover';
 
 /**
  * Extracts the client's self-identification from a request. The 2026-07-28

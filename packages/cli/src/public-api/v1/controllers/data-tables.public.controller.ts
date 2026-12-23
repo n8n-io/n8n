@@ -62,10 +62,7 @@ import {
 
 import { WorkflowDependencyQueryService } from '@/modules/workflow-index/workflow-dependency-query.service';
 import { toDependencyListPublicDto } from '@/public-api/v1/shared/dependency.mapper';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 import { ProjectNotFoundError } from '@/services/project.service.ee';
 
 const tags = ['DataTable'];

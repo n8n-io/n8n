@@ -9,7 +9,7 @@ import { AGENT_APPROVAL_MODULE, LEGACY_AGENT_APPROVAL_MODULE } from '@n8n/consta
 import type { ModuleInterface, SystemTaskClass } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { InstanceSettings } from 'n8n-core';
+import { BinaryDataConfig, InstanceSettings } from 'n8n-core';
 
 @BackendModule({ name: 'agents' })
 export class AgentsModule implements ModuleInterface {
@@ -59,6 +59,7 @@ export class AgentsModule implements ModuleInterface {
 		await import('./agents-catalog.controller.js');
 		await import('./agent-threads.controller.js');
 		await import('./agent-attention-flags.controller.js');
+		await import('./agent-wakeups.controller.js');
 		await import('./agents.controller.js');
 		await import('./agents-settings.controller.js');
 		await import('./agents-config.controller.js');
@@ -90,6 +91,16 @@ export class AgentsModule implements ModuleInterface {
 
 		const { AgentExecutionService } = await import('./agent-execution.service.js');
 		Container.get(AgentExecutionService);
+
+		// Loaded for its shutdown hook. Turns can run on every instance type.
+		await import('./agent-shutdown-drain.service.js');
+
+		// Registers itself with the execution service, so chat platform users
+		// learn when their turn is interrupted.
+		const { AgentInterruptedReplyNotifier } = await import(
+			'./integrations/agent-interrupted-reply-notifier.service.js'
+		);
+		Container.get(AgentInterruptedReplyNotifier);
 
 		const { registerUserDeletionHandler } = await import('./register-user-deletion-handler.js');
 		registerUserDeletionHandler();
@@ -206,6 +217,15 @@ export class AgentsModule implements ModuleInterface {
 		const taskService = Container.get(AgentTaskService);
 		const logger = Container.get(Logger);
 		const instanceSettings = Container.get(InstanceSettings);
+
+		const { AgentClusterService } = await import('./agent-cluster.service.js');
+		const { warnIfAgentFilesAreLocal } = await import('./agent-storage-check.js');
+		warnIfAgentFilesAreLocal(
+			Container.get(AgentClusterService),
+			Container.get(BinaryDataConfig),
+			logger,
+		);
+
 		if (instanceSettings.instanceType === 'main') {
 			const { AgentMessageQueueConsumer } = await import(
 				'./agent-message-queue-consumer.service.js'
@@ -239,12 +259,11 @@ export class AgentsModule implements ModuleInterface {
 				});
 		}
 
-		// Workers never receive inbound platform events: no webhook route, no polling
-		// loop. Holding channels there would connect adapters nothing reads and, now
-		// that startups are reported, publish status rows for a process that cannot
-		// serve the channel either way. Webhook instances do serve the agent webhook
-		// route, so they keep their channels.
-		if (instanceSettings.instanceType !== 'worker') {
+		// Only mains receive inbound platform events. The agent webhook route lives on
+		// an agents controller, and webhook processes do not mount controllers, so
+		// neither workers nor webhook processes can serve a channel. Holding channels
+		// there would connect adapters nothing reads and publish misleading status rows.
+		if (instanceSettings.instanceType === 'main') {
 			channelReconciler.init();
 		}
 
@@ -271,14 +290,26 @@ export class AgentsModule implements ModuleInterface {
 			const { AgentTaskJobRegistrar } = await import('./scheduling/agent-task-job-registrar.js');
 			const registrar = Container.get(AgentTaskJobRegistrar);
 
+			const { DurableScheduler } = await import('@/scheduling/durable-scheduler.js');
+			const durableScheduler = Container.get(DurableScheduler);
+
+			if (durableScheduler.isActive()) {
+				const { AgentWakeupTimerTaskHandler } = await import(
+					'./scheduling/agent-wakeup-timer-task-handler.js'
+				);
+				const wakeupTimerHandler = Container.get(AgentWakeupTimerTaskHandler);
+				durableScheduler.registerTaskHandler(wakeupTimerHandler.taskType, wakeupTimerHandler);
+			} else {
+				const { AgentWakeupTimerService } = await import(
+					'./scheduling/agent-wakeup-timer.service.js'
+				);
+				void Container.get(AgentWakeupTimerService).rearmPendingLocalTimers();
+			}
+
 			if (registrar.isEnabled()) {
 				const { AgentTaskTaskHandler } = await import('./scheduling/agent-task-task-handler.js');
-				const { DurableScheduler } = await import('@/scheduling/durable-scheduler.js');
 				const agentTaskHandler = Container.get(AgentTaskTaskHandler);
-				Container.get(DurableScheduler).registerTaskHandler(
-					agentTaskHandler.taskType,
-					agentTaskHandler,
-				);
+				durableScheduler.registerTaskHandler(agentTaskHandler.taskType, agentTaskHandler);
 			}
 
 			try {
@@ -378,6 +409,7 @@ export class AgentsModule implements ModuleInterface {
 			'./entities/agent-workflow-dependency.entity.js'
 		);
 		const { AgentTask } = await import('./entities/agent-task.entity.js');
+		const { AgentWakeupTimer } = await import('./entities/agent-wakeup-timer.entity.js');
 		const { AgentTaskRunLock } = await import('./entities/agent-task-run-lock.entity.js');
 		const { AgentBudgetSpend } = await import('./entities/agent-budget-spend.entity.js');
 		const { AgentBudgetAppliedCall } = await import(
@@ -430,6 +462,7 @@ export class AgentsModule implements ModuleInterface {
 			AgentCredentialDependency,
 			AgentWorkflowDependency,
 			AgentTask,
+			AgentWakeupTimer,
 			AgentTaskRunLock,
 			AgentBudgetSpend,
 			AgentBudgetAppliedCall,

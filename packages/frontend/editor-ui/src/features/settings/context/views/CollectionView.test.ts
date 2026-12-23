@@ -2,7 +2,7 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { getDropdownItems, type MockedStore, mockedStore } from '@/__tests__/utils';
 import type {
 	FrontendModuleSettings,
-	KnowledgeCollectionAgentDto,
+	KnowledgeCollectionAgentUsageDto,
 	KnowledgeCollectionDto,
 	KnowledgeCollectionFileDto,
 } from '@n8n/api-types';
@@ -114,7 +114,7 @@ const setup = async ({
 	homeProject,
 }: {
 	files?: KnowledgeCollectionFileDto[];
-	agents?: KnowledgeCollectionAgentDto[];
+	agents?: KnowledgeCollectionAgentUsageDto[];
 	description?: string;
 	/** Whether the user holds `agent:update` in the project of the collection. */
 	canEdit?: boolean;
@@ -879,8 +879,8 @@ describe('CollectionView', () => {
 	it('shows each agent with the name of its project, as a link to the agent', async () => {
 		await setup({
 			agents: [
-				{ id: 'a1', name: 'Support agent', projectId: 'p1' },
-				{ id: 'a2', name: 'Other agent', projectId: 'unknown' },
+				{ id: 'a1', name: 'Support agent', projectId: 'p1', usedBytes: 0 },
+				{ id: 'a2', name: 'Other agent', projectId: 'unknown', usedBytes: 0 },
 			],
 		});
 
@@ -1328,7 +1328,9 @@ describe('CollectionView', () => {
 		});
 
 		it('names the agents of the page in the dialog without loading them again', async () => {
-			await setup({ agents: [{ id: 'agent-1', name: 'Support agent', projectId: 'p1' }] });
+			await setup({
+				agents: [{ id: 'agent-1', name: 'Support agent', projectId: 'p1', usedBytes: 0 }],
+			});
 
 			await pickAction('Delete');
 
@@ -1537,5 +1539,281 @@ describe('CollectionView', () => {
 				expect(screen.queryByRole('alert')).toBeNull();
 			},
 		);
+	});
+	describe('agent storage limits', () => {
+		// The default limit is 1.5 GB.
+		const limit = DEFAULT_KNOWLEDGE_UPLOAD_LIMITS.maxTotalSizeBytes;
+		const agent = (id: string, name: string, usedBytes: number) => ({
+			id,
+			name,
+			projectId: 'p1',
+			usedBytes,
+		});
+		const warningIcons = (root: ParentNode = document) =>
+			panelParts('agent-chip-warning-icon', root);
+
+		it('shows an error on agents over their limit and a warning on agents near or at it', async () => {
+			await setup({
+				agents: [
+					agent('a1', 'Support agent', limit + 1),
+					agent('a2', 'Sales agent', limit),
+					agent('a3', 'Docs agent', Math.ceil(limit * 0.9)),
+					agent('a4', 'Ops agent', Math.floor(limit * 0.9) - 1),
+				],
+			});
+
+			const [over, atLimit, near, ok] = screen.getAllByTestId('collection-agent-pill');
+			expect(panelParts('agent-chip-invalid-icon', over)).toHaveLength(1);
+			expect(warningIcons(atLimit)).toHaveLength(1);
+			expect(warningIcons(near)).toHaveLength(1);
+			expect(warningIcons(ok)).toHaveLength(0);
+			expect(panelParts('agent-chip-invalid-icon', ok)).toHaveLength(0);
+		});
+
+		it('shows the storage notice above the files', async () => {
+			await setup({ agents: [agent('a1', 'Support agent', limit + 1)] });
+
+			expect(screen.getByTestId('collection-storage-over')).toHaveTextContent(
+				'Support agent went over its 1.5 GB storage limit.',
+			);
+		});
+
+		it('says on the chip of an agent near its limit how much it uses', async () => {
+			await setup({ agents: [agent('a1', 'Support agent', limit)] });
+
+			await userEvent.hover(warningIcons()[0]);
+			expect(
+				await screen.findAllByText('This agent uses 1.5 GB of its 1.5 GB storage limit.'),
+			).not.toHaveLength(0);
+		});
+
+		it('disables Upload and names the agents at or over their limit', async () => {
+			await setup({
+				agents: [
+					agent('a1', 'Support agent', limit + 1),
+					agent('a2', 'Sales agent', limit),
+					agent('a3', 'Docs agent', limit - 1),
+				],
+			});
+
+			const upload = screen.getByRole('button', { name: 'Upload file' });
+			expect(upload).toHaveAttribute('aria-disabled', 'true');
+			await userEvent.hover(upload);
+			expect(
+				await screen.findAllByText(
+					'These agents have no storage left of their 1.5 GB limit: Support agent, Sales agent. Remove files or collections from them to upload.',
+				),
+			).not.toHaveLength(0);
+		});
+
+		it('disables Upload when the collection reached its own limit', async () => {
+			await setup({ files: [file('f1', 'Refund policy.pdf', limit)] });
+
+			const upload = screen.getByRole('button', { name: 'Upload file' });
+			expect(upload).toHaveAttribute('aria-disabled', 'true');
+			await userEvent.hover(upload);
+			expect(
+				await screen.findAllByText(
+					'This collection reached its 1.5 GB storage limit. Remove files to upload more.',
+				),
+			).not.toHaveLength(0);
+		});
+
+		it('keeps Upload enabled while the collection and every agent have room left', async () => {
+			await setup({
+				files: [file('f1', 'Refund policy.pdf', limit - 1)],
+				agents: [agent('a1', 'Support agent', limit - 1)],
+			});
+
+			expect(screen.getByRole('button', { name: 'Upload file' })).not.toHaveAttribute(
+				'aria-disabled',
+			);
+		});
+
+		it('keeps Delete enabled for an agent over its limit', async () => {
+			await setup({
+				files: [file('f1', 'Refund policy.pdf')],
+				agents: [agent('a1', 'Support agent', limit + 1)],
+			});
+			openAgentConfirmationModal.mockResolvedValue(MODAL_CONFIRM);
+
+			await deleteFromRowMenu('Refund policy.pdf');
+
+			await waitFor(() => expect(collectionsStore.deleteCollectionFile).toHaveBeenCalled());
+		});
+
+		it('refuses a selection that does not fit the space left of an agent, before the upload', async () => {
+			await setup({ agents: [agent('a1', 'Support agent', limit - 10 * MB)] });
+
+			await selectFiles([selectedFile('big.pdf', 10 * MB + 1)]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(
+					new Error('This upload puts Support agent over its 1.5 GB storage limit.'),
+					'Not enough storage',
+				),
+			);
+			expect(collectionsStore.uploadCollectionFiles).not.toHaveBeenCalled();
+			expect(warningIcons()).toHaveLength(1);
+		});
+
+		it('uploads a selection that fills the space left of an agent exactly', async () => {
+			await setup({ agents: [agent('a1', 'Support agent', limit - 10 * MB)] });
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f1', 'big.pdf')]);
+
+			await selectFiles([selectedFile('big.pdf', 10 * MB)]);
+
+			await waitFor(() => expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalled());
+			expect(showErrorMock).not.toHaveBeenCalled();
+		});
+
+		it('marks the agents of a server refusal and shows the toast', async () => {
+			await setup({
+				agents: [agent('a1', 'Support agent', 1 * MB), agent('a2', 'Sales agent', 1)],
+			});
+			collectionsStore.uploadCollectionFiles.mockRejectedValue(
+				Object.assign(new Error('refused'), {
+					meta: {
+						limit: 'storage',
+						scope: 'agents',
+						limitBytes: limit,
+						agents: [agent('a2', 'Sales agent', limit - 1)],
+					},
+				}),
+			);
+
+			await selectFiles([selectedFile('a.pdf', 5), selectedFile('b.pdf', 5)]);
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(
+					new Error('This upload puts Sales agent over its 1.5 GB storage limit.'),
+					'Not enough storage',
+				),
+			);
+			// The second file is not sent: the refusal holds for it too.
+			expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalledTimes(1);
+			const [, sales] = screen.getAllByTestId('collection-agent-pill');
+			expect(warningIcons(sales)).toHaveLength(1);
+		});
+
+		const refusal = (agents: ReturnType<typeof agent>[]) =>
+			Object.assign(new Error('refused'), {
+				meta: { limit: 'storage', scope: 'agents', limitBytes: limit, agents },
+			});
+
+		it('blocks a replace while Upload is disabled, because the replace goes through Upload', async () => {
+			await setup({
+				files: [file('f1', 'a.pdf', 5 * MB)],
+				agents: [agent('a1', 'Support agent', limit)],
+			});
+
+			expect(screen.getByRole('button', { name: 'Upload file' })).toHaveAttribute(
+				'aria-disabled',
+				'true',
+			);
+		});
+
+		it('replaces with a file of the same size when the agent has less room than the file, and checks only growth', async () => {
+			await setup({
+				files: [file('f1', 'a.pdf', 5 * MB)],
+				agents: [agent('a1', 'Support agent', limit - 1 * MB)],
+			});
+			openAgentConfirmationModal.mockResolvedValue(MODAL_CONFIRM);
+			collectionsStore.replaceCollectionFile.mockResolvedValue(file('f2', 'a.pdf', 5 * MB));
+			expect(screen.getByRole('button', { name: 'Upload file' })).not.toHaveAttribute(
+				'aria-disabled',
+			);
+
+			await selectFiles([selectedFile('a.pdf', 5 * MB)]);
+			await waitFor(() => expect(collectionsStore.replaceCollectionFile).toHaveBeenCalledTimes(1));
+
+			await selectFiles([selectedFile('a.pdf', 6 * MB + 1)]);
+			await waitFor(() => expect(showErrorMock).toHaveBeenCalled());
+			expect(collectionsStore.replaceCollectionFile).toHaveBeenCalledTimes(1);
+		});
+
+		it('tracks a selection that does not fit an agent with the agent_total_limit reason', async () => {
+			await setup({ agents: [agent('a1', 'Support agent', limit - 10 * MB)] });
+			mockedStore(useRootStore).pushRef = 'push-ref-1';
+
+			await selectFiles([selectedFile('a.pdf', 6 * MB), selectedFile('b.pdf', 6 * MB)]);
+
+			await waitFor(() =>
+				expect(track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.AGENTS.USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD,
+					expect.objectContaining({ stage: 'client', reason: 'agent_total_limit', file_count: 2 }),
+				),
+			);
+		});
+
+		it('reads the agents again after a server refusal and keeps the warning on the refused agent', async () => {
+			await setup({ agents: [agent('a1', 'Support agent', 1 * MB)] });
+			collectionsStore.uploadCollectionFiles.mockRejectedValue(
+				refusal([agent('a1', 'Support agent', limit - 1)]),
+			);
+			collectionsStore.listCollectionAgents.mockResolvedValue([
+				agent('a1', 'Support agent', 1 * MB),
+			]);
+
+			await selectFiles([selectedFile('a.pdf', 5)]);
+
+			await waitFor(() => expect(collectionsStore.listCollectionAgents).toHaveBeenCalledTimes(2));
+			await flushPromises();
+			expect(warningIcons()).toHaveLength(1);
+		});
+
+		it('reads the agents again when a later file of a selection is refused, and keeps the uploaded rows', async () => {
+			await setup({ agents: [agent('a1', 'Support agent', 1 * MB)] });
+			collectionsStore.uploadCollectionFiles
+				.mockResolvedValueOnce([file('f1', 'a.pdf', 5)])
+				.mockRejectedValueOnce(refusal([agent('a1', 'Support agent', limit - 1)]));
+
+			await selectFiles([selectedFile('a.pdf', 5), selectedFile('b.pdf', 5)]);
+
+			await waitFor(() => expect(collectionsStore.listCollectionAgents).toHaveBeenCalledTimes(2));
+			await flushPromises();
+			expect(fileNames()).toEqual(['a.pdf']);
+			expect(warningIcons()).toHaveLength(1);
+		});
+
+		it('neither marks the agents nor shows the message of a refusal that ends after the page opens a different collection', async () => {
+			const rendered = await setup({ agents: [agent('a1', 'Support agent', 1 * MB)] });
+			const upload = Promise.withResolvers<KnowledgeCollectionFileDto[]>();
+			collectionsStore.uploadCollectionFiles.mockReturnValue(upload.promise);
+			await selectFiles([selectedFile('a.pdf', 5)]);
+
+			collectionsStore.getCollection.mockResolvedValue(
+				collectionDto({ id: 'c2', name: 'Legal', description: '' }),
+			);
+			await rendered.rerender({ collectionId: 'c2' });
+			await flushPromises();
+			upload.reject(refusal([agent('a1', 'Support agent', limit - 1)]));
+			await flushPromises();
+
+			expect(warningIcons()).toHaveLength(0);
+			expect(showErrorMock).not.toHaveBeenCalled();
+		});
+
+		it('reads the agents again after a replace falls back to a new upload', async () => {
+			await setup({
+				files: [file('f1', 'Refund policy.pdf')],
+				agents: [agent('a1', 'Support agent', 1 * MB)],
+			});
+			openAgentConfirmationModal.mockResolvedValue(MODAL_CONFIRM);
+			collectionsStore.replaceCollectionFile.mockRejectedValue(
+				new ResponseError('Knowledge file not found', { httpStatusCode: 404 }),
+			);
+			collectionsStore.listCollectionFiles.mockResolvedValue({
+				count: 0,
+				totalSizeBytes: 0,
+				data: [],
+			});
+			collectionsStore.uploadCollectionFiles.mockResolvedValue([file('f3', 'Refund policy.pdf')]);
+
+			await selectFiles([selectedFile('Refund policy.pdf')]);
+
+			await waitFor(() => expect(collectionsStore.uploadCollectionFiles).toHaveBeenCalled());
+			await waitFor(() => expect(collectionsStore.listCollectionAgents).toHaveBeenCalledTimes(2));
+		});
 	});
 });

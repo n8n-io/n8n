@@ -20,10 +20,10 @@ import {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
-import { UnexpectedError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 import type { EvalLlmMockHandler, EvalMockHttpResponse, EvalNodeMockHandler } from 'n8n-core';
-import type { IHttpRequestOptions } from 'n8n-workflow';
+import type { IHttpRequestOptions, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 
 import type { AgentRuntimeInstrumentation } from '../evaluation/agent-evaluation.contracts';
 import { InstrumentedRunUnsupportedError } from '../tools/instrumented-run-guard';
@@ -77,6 +77,11 @@ const LOCAL_TOOL_NAMES: ReadonlySet<string> = new Set([
 	'workspace_list_processes',
 	'workspace_kill_process',
 ]);
+
+/** The tool name that a backend sees for a lookup of node settings. */
+const LOOKUP_TOOL_NAME = 'node_settings_lookup';
+
+const MADE_UP_LOOKUP = 'The test world does not have this list yet.';
 
 /** Decisions nobody takes (an aborted call, for example) are dropped oldest first past this. */
 const MAX_PENDING_DECISIONS = 500;
@@ -168,6 +173,8 @@ export interface SimulationSessionInit {
 	heldActions?: HeldActionDescriptor[];
 	/** Saves the world and the held actions for the other mains. Never throws. */
 	saveWorld?: () => Promise<void>;
+	/** Set when the chat lost the world of its earlier turns. The first tool call shows it. */
+	lostWorldDetail?: string;
 }
 
 /** Guards every tool call of one test chat and records each call's route. Fails closed. */
@@ -189,6 +196,8 @@ export class SimulationSession {
 	private readonly markTestChatFn: SimulationSessionInit['markTestChat'];
 
 	private readonly saveWorldFn: SimulationSessionInit['saveWorld'];
+
+	private lostWorldDetail: string | undefined;
 
 	// A cached runtime keeps this session's hooks, so a replacement session needs its own runtime.
 	private readonly instanceId = randomUUID();
@@ -216,6 +225,7 @@ export class SimulationSession {
 		this.capabilities = new Map(init.capabilities.map((tool) => [tool.toolName, tool]));
 		this.markTestChatFn = init.markTestChat;
 		this.saveWorldFn = init.saveWorld;
+		this.lostWorldDetail = init.lostWorldDetail;
 		for (const action of init.heldActions ?? []) this.recordHeldAction({ ...action });
 	}
 
@@ -249,11 +259,19 @@ export class SimulationSession {
 
 	private recordDecision(toolCallId: string, decision: ToolCallSimulation): void {
 		this.decisions.delete(toolCallId);
-		this.decisions.set(toolCallId, decision);
+		this.decisions.set(toolCallId, this.withLostWorldDetail(decision));
 		if (this.decisions.size > MAX_PENDING_DECISIONS) {
 			const oldest = this.decisions.keys().next().value;
 			if (oldest !== undefined) this.decisions.delete(oldest);
 		}
+	}
+
+	/** The first tool call after a lost world tells the user, so the chat never goes on silently. */
+	private withLostWorldDetail(decision: ToolCallSimulation): ToolCallSimulation {
+		const lost = this.lostWorldDetail;
+		if (!lost) return decision;
+		this.lostWorldDetail = undefined;
+		return { ...decision, detail: decision.detail ? `${lost} ${decision.detail}` : lost };
 	}
 
 	peekDecision(toolCallId: string): ToolCallSimulation | undefined {
@@ -394,9 +412,12 @@ export class SimulationSession {
 			this.recordDecision(toolCallId, active.blocked);
 			throw new SimulationBlockedError(active.blocked);
 		}
+		// An MCP tool returns its error as a result, so the agent reads it. It is still a failed call.
+		const failed = classification.kind === 'mcp' && isMcpToolError(output);
+		if (failed) active.evidence.delete('world_write');
 		const decision = foldSources(active.sources, active.evidence, active.fallbackReason);
 		if (decision) this.recordDecision(toolCallId, decision);
-		if (actionMode === 'write_hold') {
+		if (actionMode === 'write_hold' && !failed) {
 			this.recordHeldAction({
 				actionId: toolCallId,
 				toolName: tool.name,
@@ -430,6 +451,62 @@ export class SimulationSession {
 				additionalData.evalNodeMockHandler = this.nodeGuard;
 			},
 		};
+	}
+
+	/**
+	 * Sends the requests of a node settings lookup, for example the items of a dropdown, to the
+	 * world of this chat. Only the state of the world answers. A request that the world cannot
+	 * answer fails, and `failure()` then tells why. Nothing goes to the network.
+	 */
+	routeLookup(additionalData: IWorkflowExecuteAdditionalData): {
+		failure: () => string | undefined;
+	} {
+		let failure: string | undefined;
+		const fail = (detail: string) => {
+			failure ??= detail;
+			return new OperationalError(detail);
+		};
+		const { world } = this;
+		additionalData.credentialsHelper = new TestRunCredentialsHelper(
+			additionalData.credentialsHelper,
+			world?.credentialValues
+				? async (credentialType) => await world.credentialValues?.(credentialType)
+				: undefined,
+		);
+		additionalData.evalLlmMockHandler = async (options, node) => {
+			if (!world) throw fail(this.unavailableDetail);
+			let reply: SimulatedReply;
+			try {
+				reply = validReply(
+					await world.handleRequest(
+						redactOutboundRequest({
+							protocol: 'http',
+							method: options.method ?? 'GET',
+							url: requestUrl(options),
+							headers: stringHeaders(options.headers),
+							body: options.body,
+						}),
+						{ toolName: LOOKUP_TOOL_NAME, nodeType: node.type, lookup: true },
+					),
+				);
+			} catch (error) {
+				reply = { outcome: 'unavailable', detail: errorDetail(error) };
+			}
+			if (reply.outcome !== 'served') {
+				throw fail(reply.detail ?? 'The test world does not support this request yet.');
+			}
+			if (reply.source !== 'world_state') throw fail(MADE_UP_LOOKUP);
+			return {
+				body: NULL_BODY_STATUSES.has(reply.status) ? null : reply.body,
+				headers: reply.headers ?? {},
+				statusCode: reply.status,
+			};
+		};
+		// The last stop before the network: a request that the world did not answer never leaves.
+		additionalData.nodeRequestGuard = async () => {
+			throw fail('The test world does not answer this request.');
+		};
+		return { failure: () => failure };
 	}
 
 	private preflight(
@@ -475,10 +552,7 @@ export class SimulationSession {
 					}),
 				);
 			} catch (error) {
-				reply = {
-					outcome: 'unavailable',
-					detail: error instanceof Error ? error.message : String(error),
-				};
+				reply = { outcome: 'unavailable', detail: errorDetail(error) };
 			}
 		}
 		if (reply.outcome === 'served') {
@@ -619,6 +693,11 @@ function classifyTool(tool: BuiltTool): ToolClassification {
 	return { type: 'simulated', key: `unknown:${tool.name}`, kind: 'other' };
 }
 
+/** A result of an MCP `tools/call` that reports an error of the tool. */
+function isMcpToolError(output: unknown): boolean {
+	return isRecord(output) && output.isError === true;
+}
+
 function isToolCallEvidence(value: unknown): value is ToolCallEvidence {
 	return toolCallEvidenceSchema.safeParse(value).success;
 }
@@ -694,6 +773,10 @@ function responseHeaders(headers: Record<string, string | string[]> = {}): Heade
 		for (const item of Array.isArray(value) ? value : [value]) result.append(name, item);
 	}
 	return result;
+}
+
+function errorDetail(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
 }
 
 function parseJson(text: string): unknown {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composables/useAgentApprovalDestinationsEnabled';
-import { N8nInput, N8nSpinner, N8nText } from '@n8n/design-system';
+import { N8nCallout, N8nInput, N8nSpinner, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import type { AgentApprovalRoute, McpToolPermissions } from '@n8n/api-types';
 import { computed, ref, watch } from 'vue';
@@ -37,6 +37,7 @@ const { openAgentConfirmationModal } = useAgentConfirmationModal();
 const modalData = computed(() => props.data);
 const config = useAgentRegistryMcpConfig(modalData, () => emit('credential-deleted'));
 const item = config.item;
+const loadFailure = config.loadFailure;
 const title = config.title;
 const submitted = ref(false);
 const approvalDestinationsEnabled = useAgentApprovalDestinationsEnabled();
@@ -166,7 +167,19 @@ defineExpose({
 </script>
 
 <template>
-	<div v-if="!item" :class="$style.loading">
+	<N8nCallout
+		v-if="loadFailure === 'unavailable'"
+		theme="warning"
+		data-test-id="agent-mcp-unavailable"
+	>
+		{{ i18n.baseText('agents.toolConfig.mcp.unavailable') }}
+	</N8nCallout>
+	<McpConnectionStatusCallout
+		v-else-if="loadFailure === 'request-failed'"
+		failure-reason="server_unavailable"
+		@retry="config.reload()"
+	/>
+	<div v-else-if="!item" :class="$style.loading">
 		<N8nSpinner />
 	</div>
 	<div v-else :class="$style.content">
