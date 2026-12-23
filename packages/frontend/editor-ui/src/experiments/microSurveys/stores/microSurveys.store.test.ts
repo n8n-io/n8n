@@ -25,14 +25,16 @@ const { posthogState, uiState, track, windowOpen, trackListeners, usersState, up
 		windowOpen: vi.fn(),
 		trackListeners: [] as Array<(eventName: string, properties: Record<string, unknown>) => void>,
 		usersState: {
-			currentUser: {
-				id: 'user-1',
-				createdAt: undefined as string | undefined,
-				role: undefined as string | undefined,
-				settings: null as Record<string, unknown> | null,
+			currentUser: { id: 'user-1', settings: null } as {
+				id: string;
+				createdAt?: string | undefined;
+				role?: string | undefined;
+				settings: Record<string, unknown> | null;
 			},
 		},
-		updateUserSettings: vi.fn(async () => {}),
+		updateUserSettings: vi.fn(
+			async (_settings: { microSurveys: { shown: Record<string, number> } }) => {},
+		),
 	}));
 
 vi.mock('@/app/plugins/telemetry/trackListeners', () => ({
@@ -537,7 +539,7 @@ describe('useMicroSurveysStore', () => {
 		store.trigger('workflow_published');
 		await vi.advanceTimersByTimeAsync(1000);
 
-		const saved = updateUserSettings.mock.calls[0][0].microSurveys.shown;
+		const saved = updateUserSettings.mock.calls[0]?.[0].microSurveys.shown ?? {};
 		expect(Object.keys(saved)).toHaveLength(200);
 		expect(saved['publish-ease-1']).toBe(1_800_000_001_000);
 		expect(saved).not.toHaveProperty('old-0');

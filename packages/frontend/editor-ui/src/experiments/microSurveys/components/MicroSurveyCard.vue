@@ -64,17 +64,18 @@ function choiceOptionsFor(current: MicroSurveyStep | null): ChoiceOption[] {
 
 // The opt-out stops one sender, so its text says what stops. Other senders, CS
 // included, use the general text.
-const OPT_OUT_TEXT: Partial<Record<string, { button: BaseTextKey; done: BaseTextKey }>> = {
+type OptOutText = { button: BaseTextKey; done: BaseTextKey };
+
+const OPT_OUT_TEXT: Partial<Record<string, OptOutText>> = {
 	research: { button: 'microSurvey.optOut.research', done: 'microSurvey.optedOut.research' },
 };
 
-const optOutText = computed(
-	() =>
-		OPT_OUT_TEXT[survey.value?.sender ?? ''] ?? {
-			button: 'microSurvey.optOut',
-			done: 'microSurvey.optedOut',
-		},
-);
+const DEFAULT_OPT_OUT_TEXT: OptOutText = {
+	button: 'microSurvey.optOut',
+	done: 'microSurvey.optedOut',
+};
+
+const optOutText = computed(() => OPT_OUT_TEXT[survey.value?.sender ?? ''] ?? DEFAULT_OPT_OUT_TEXT);
 
 const heading = computed(() => {
 	if (store.stage === 'opted_out') {
