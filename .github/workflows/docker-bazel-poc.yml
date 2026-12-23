@@ -10,11 +10,10 @@ permissions:
 
 jobs:
   seed:
-    runs-on: blacksmith-8vcpu-ubuntu-2204
-    timeout-minutes: 60
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     outputs:
-      digest: ${{ steps.image.outputs.digest }}
-      version: ${{ steps.inputs.outputs.version }}
+      digest: ${{ steps.native.outputs.digest }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,48 +24,48 @@ jobs:
           build-command: pnpm build:n8n
           enable-docker-cache: true
           docker-cache-key: n8n-io/n8n
-      - name: Export runtime and CLI inputs from Bake
-        id: inputs
-        run: |
-          echo "version=$(jq -r .version compiled/package.json)" >> "$GITHUB_OUTPUT"
-          time bash docker/bazel-poc/prepare.sh
-      - name: Build, load and smoke test
-        id: image
-        env:
-          EXPECTED_VERSION: ${{ steps.inputs.outputs.version }}
-        run: bash docker/bazel-poc/measure.sh
-      # Transfer the source tars only. The second runner has no Bazel outputs.
+      - name: Prepare native sources and compiler
+        run: bash docker/bazel-poc/tools.sh
+      - name: Compile three native addons with an empty cache
+        id: native
+        run: bash docker/bazel-poc/native.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
-          name: bazel-inputs-${{ github.run_attempt }}
-          path: |
-            docker/bazel-poc/runtime.tar
-            docker/bazel-poc/cli.tar
+          name: native-cache-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-cache
           compression-level: 1
           if-no-files-found: error
           retention-days: 1
+      - name: Assemble and smoke test the cold image
+        run: |
+          bash docker/bazel-poc/prepare.sh
+          EXPECTED_VERSION=$(jq -r .version compiled/package.json) bash docker/bazel-poc/measure.sh
 
   replay:
     needs: seed
-    runs-on: blacksmith-8vcpu-ubuntu-2204
-    timeout-minutes: 20
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-nodejs
         with:
-          install-command: ''
-          build-command: ''
+          build-command: pnpm build:n8n
+          enable-docker-cache: true
+          docker-cache-key: n8n-io/n8n
+      - name: Prepare native sources and compiler
+        run: bash docker/bazel-poc/tools.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.seed.outputs.artifact }}
-          path: docker/bazel-poc
-      - name: Require the same digest and three remote hits on a fresh runner
+          path: ${{ runner.temp }}/native-cache
+      - name: Require three native cache hits and identical binaries
         env:
-          EXPECTED_VERSION: ${{ needs.seed.outputs.version }}
-          EXPECTED_DIGEST: ${{ needs.seed.outputs.digest }}
+          EXPECTED_NATIVE_DIGEST: ${{ needs.seed.outputs.digest }}
+        run: bash docker/bazel-poc/native.sh
+      - name: Assemble and smoke test the warm image
         run: |
-          test -n "$EXPECTED_DIGEST"
-          bash docker/bazel-poc/measure.sh
+          bash docker/bazel-poc/prepare.sh
+          EXPECTED_VERSION=$(jq -r .version compiled/package.json) bash docker/bazel-poc/measure.sh

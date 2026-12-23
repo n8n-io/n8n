@@ -2,6 +2,29 @@ load("@rules_img//img:image.bzl", "image_manifest")
 load("@rules_img//img:layer.bzl", "layer_from_tar")
 load("@rules_img//img:load.bzl", "image_load")
 
+# The compiler runs in a local, network-free Linux container. Bazel may
+# cache its output, but a remote executor cannot use this Docker daemon.
+[
+    genrule(
+        name = name,
+        srcs = [name + ".tar", "toolchain.txt"],
+        outs = [binary],
+        cmd = "bash $(location compile.sh) %s %s $(location %s.tar) $@" % (directory, binary, name),
+        tags = ["no-remote-exec", "no-sandbox"],
+        tools = ["compile.sh"],
+    )
+    for name, directory, binary in [
+        ("ivm", "isolated-vm", "isolated_vm.node"),
+        ("sqlite", "node_modules/sqlite3", "node_sqlite3.node"),
+        ("kafka", "node_modules/@confluentinc/kafka-javascript", "confluent-kafka-javascript.node"),
+    ]
+]
+
+filegroup(
+    name = "native",
+    srcs = [":ivm", ":sqlite", ":kafka"],
+)
+
 layer_from_tar(
     name = "runtime",
     src = "runtime.tar",

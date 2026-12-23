@@ -1,45 +1,48 @@
-# Blacksmith image cache experiment
+# Blacksmith native cache experiment
 
-Can a second runner load the same n8n image without compressing its layers again?
-This tests one Linux development image. It does not publish an image or change a release job.
+How much time does a fresh runner save if Bazel restores the native bindings?
+Push `poc/blacksmith-rules-img` to run `Docker: Bazel cache PoC`. The two
+4-vCPU Linux jobs build the application independently. They do not publish an image.
 
-## Run on Blacksmith
+1. Bake builds a compiler from the pinned Node builder and the n8n Dockerfile.
+   The cache key includes the builder pin, toolchain recipe, architecture, installed
+   Alpine package list, compile script and normalized sources for each addon.
+2. Bazel builds `//:native`. Three independent actions run node-gyp in containers
+   without network access. A CLI change does not invalidate these actions.
+3. The first runner requires three local builds. It uploads only the native Bazel
+   disk cache as a one-day artifact. The second runner requires three disk hits
+   and identical SHA-256 hashes for all three binaries.
+4. Both runners give the bindings to Bake as a named context. The generated
+   Dockerfile keeps the production COPY destinations. BuildKit skips its own
+   native build. Each job assembles a rules_img image and tests the n8n version,
+   isolated-vm, SQLite and Kafka without network access.
 
-Push the branch `poc/blacksmith-rules-img` to run `Docker: Bazel cache PoC`.
-The workflow also supports manual runs after it is on the default branch.
-Check [Blacksmith caching](https://app.blacksmith.sh/settings/caching) first.
-The Bazel and Buck2 cache must be on. If only the default branch can write,
-a feature branch cannot seed a new entry. Do not relax that policy for this test.
+Compare the native steps first. Then include compiler setup, cache transfer and
+image assembly. The build and restore measurements include Bazel startup. They
+are not a comparison with an existing Docker layer hit. Read the execution log,
+not compiler output: Bazel can replay stderr from a cache hit.
 
-1. The first runner uses Turbo and pnpm to build the application. Bake uses the
-   existing pins and native build stages. A temporary Dockerfile splits the
-   filesystem at the CLI copy. Bazel compresses the runtime and CLI separately,
-   creates an OCI manifest, loads Docker and tests the CLI and native modules.
-2. The second runner gets **only the two input tars**, not the image, Bazel
-   outputs or a disk cache. It repeats the Bazel and Docker steps. The job fails
-   unless both compression actions and the manifest report remote hits and the
-   OCI digest matches. See both job summaries and the input hashes in the logs.
+Blacksmith makes the managed cache read-only on this branch. This benchmark
+uses a separate disk cache for native actions. It does not measure managed cache
+latency. Keep branch protection on. To test the managed service, seed it from a
+trusted branch and check for remote hits instead of disk hits.
 
-The input transfer is an experimental control. It does not demonstrate that two
-independent application builds produce the same bytes or that CI is faster.
-Compare input hashes across runs. Include export, transfer and Docker load time
-when comparing this with the current Bake and image archive path. A CLI-only
-change should change the CLI and manifest digests but not the runtime digest.
+## Local check
 
-## Run locally
-
-Use a Linux Docker daemon, pnpm, jq and Bash. From the repository root:
+Use Bash, Docker, Python 3, jq, sha256sum and pnpm. Run from the repository root:
 
 ~~~sh
 pnpm build:n8n
+bash docker/bazel-poc/tools.sh
+(cd docker/bazel-poc && pnpm dlx @bazel/bazelisk@1.28.1 build //:native --action_env=PATH --action_env=HOME)
 bash docker/bazel-poc/prepare.sh
 cd docker/bazel-poc
 pnpm dlx @bazel/bazelisk@1.28.1 run //:load
-docker run --rm --pull=never --network none docker.io/local/n8n:rules-img-poc --version
 ~~~
 
-On Apple Silicon, add `--platforms=//:linux_arm64` to the Bazel command.
-The target platform must match the Linux filesystem that Bake exports.
+On Apple Silicon, add `--platforms=//:linux_arm64` to the load command.
+Use a dedicated Docker daemon. Do not change the local compiler tag between
+setup and compilation. The PoC uses Alpine packages from the current repository.
 
 ## Limits
 

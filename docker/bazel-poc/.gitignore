@@ -1,3 +1,6 @@
 /bazel-*
 /*.tar
 /inputs.Dockerfile
+/tools.Dockerfile
+/toolchain.txt
+/bindings/

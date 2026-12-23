@@ -39,12 +39,7 @@ image=docker.io/local/n8n:rules-img-poc
 test "$(docker run --rm --pull=never --network none "$image" --version)" = "$EXPECTED_VERSION"
 docker run --rm --pull=never --network none -i --entrypoint node "$image" --input-type=module \
   < ../../.github/scripts/docker/native-addons-smoke-check.mjs
-
-if [[ -n "${EXPECTED_DIGEST:-}" ]]; then
-  test "$digest" = "$EXPECTED_DIGEST" || { echo 'The image digest changed. Compare the input hashes.' >&2; exit 1; }
-  jq -se '
-    [.[] | select(.mnemonic == "LayerCompress" or .mnemonic == "ImageManifest")]
-    | (map(.targetLabel) | sort) == ["//:cli", "//:n8n", "//:runtime"]
-      and all(.cacheHit and .runner == "remote cache hit")
-  ' "$log" || { echo 'Expected three remote hits. Check the job summary and Blacksmith cache settings.' >&2; exit 1; }
-fi
+docker run --rm --pull=never --network none --entrypoint sh "$image" -ec '
+  cd /usr/local/lib/node_modules/n8n/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript
+  node -e "require(\"./librdkafka.js\"); console.log(\"Kafka native addon loaded.\")"
+'
