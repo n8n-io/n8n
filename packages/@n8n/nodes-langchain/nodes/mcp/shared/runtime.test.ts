@@ -278,11 +278,17 @@ describe('runtime', () => {
 				],
 			});
 			const closeSpy = vi.spyOn(Client.prototype, 'close').mockResolvedValue();
+			const ctx = createSupplyDataCtx();
 
-			await expect(buildMcpToolkit(createSupplyDataCtx(), 0, baseConfig)).rejects.toThrow(
+			await expect(buildMcpToolkit(ctx, 0, baseConfig)).rejects.toThrow(
 				'uses a reserved input name',
 			);
 			expect(closeSpy).toHaveBeenCalled();
+			expect(ctx.addOutputData).toHaveBeenCalledWith(
+				NodeConnectionTypes.AiTool,
+				0,
+				expect.objectContaining({ message: expect.stringContaining('uses a reserved input name') }),
+			);
 		});
 
 		it('returns a StructuredToolkit with prefixed tool names and a working closeFunction', async () => {
@@ -1132,6 +1138,45 @@ describe('runtime', () => {
 			await second.closeFunction?.();
 			expect(Client.prototype.close).toHaveBeenCalledTimes(2);
 			expect(Client.prototype.listTools).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not reconnect for a tool call after the toolkit was closed', async () => {
+			const ctx = createIterationCtx('exec-1', 1.3);
+			const result = await buildMcpToolkit(ctx, 0, baseConfig);
+			const [tool] = (result.response as StructuredToolkit).getTools();
+
+			await result.closeFunction?.();
+			await tool.invoke({ query: 'sales' });
+
+			expect(Client.prototype.connect).toHaveBeenCalledTimes(1);
+			expect(Client.prototype.close).toHaveBeenCalledTimes(1);
+			expect(Client.prototype.callTool).not.toHaveBeenCalled();
+		});
+
+		it('registers execution cleanup once for each run, not on every cache hit', async () => {
+			const run = new AbortController().signal;
+			const ctx = createIterationCtx('exec-1', 1.4, {
+				getExecutionCancelSignal: vi.fn(() => run),
+				getInputData: vi.fn(() => [{ json: { tool: buildMcpToolName('MCP', 'search') } }]),
+			});
+
+			for (let iteration = 0; iteration < 3; iteration++) {
+				await buildMcpToolkit(ctx, 0, baseConfig, { enableSessionCache: true });
+				await executeMcpTool(ctx as unknown as IExecuteFunctions, () => baseConfig, {
+					enableSessionCache: true,
+				});
+			}
+
+			// One registration for the tool list and one for the session client.
+			expect(ctx.onExecutionFinish).toHaveBeenCalledTimes(2);
+			expect(ctx.onExecutionCancellation).toHaveBeenCalledTimes(2);
+
+			// A resumed execution has a new run, so the entries register again.
+			vi.mocked(ctx.getExecutionCancelSignal).mockReturnValue(new AbortController().signal);
+			await executeMcpTool(ctx as unknown as IExecuteFunctions, () => baseConfig, {
+				enableSessionCache: true,
+			});
+			expect(ctx.onExecutionFinish).toHaveBeenCalledTimes(4);
 		});
 
 		it('removes the cached tool list when the execution finishes', async () => {

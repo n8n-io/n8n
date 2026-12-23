@@ -23,6 +23,34 @@ export interface McpCacheLifecycle {
 	/** Lifecycle callbacks are registered on connect and on cache hits; concurrent waiters' opts are ignored. */
 	onExecutionCancellation?: (handler: () => void) => void;
 	onExecutionFinish?: (handler: () => void) => void;
+	/**
+	 * Identifies the current run of the execution, for example its cancel signal.
+	 * A resumed execution has a new run. With a run, cleanup is registered once
+	 * for each entry and run, not on every cache hit.
+	 */
+	run?: object;
+}
+
+/**
+ * Remembers which cache entries already have cleanup handlers in a run.
+ * Agent V3 reads the caches before each model call and each tool call, so
+ * registering on every hit would add handlers until the execution ends.
+ */
+export class LifecycleRegistrations {
+	private readonly idsByRun = new WeakMap<object, Set<string>>();
+
+	/** Return `true` the first time `id` is claimed in `run`. Without a run, always `true`. */
+	claim(run: object | undefined, id: string): boolean {
+		if (!run) return true;
+		let ids = this.idsByRun.get(run);
+		if (!ids) {
+			ids = new Set();
+			this.idsByRun.set(run, ids);
+		}
+		if (ids.has(id)) return false;
+		ids.add(id);
+		return true;
+	}
 }
 
 /**
@@ -46,6 +74,8 @@ export class McpClientsManager {
 	private readonly cleanupTimer: NodeJS.Timeout;
 
 	private connectionEpoch = 0;
+
+	private readonly registrations = new LifecycleRegistrations();
 
 	private readonly exitHandler = () => this.shutdown();
 
@@ -144,8 +174,7 @@ export class McpClientsManager {
 	 * cache hits too: a resumed (previously waiting) execution gets fresh
 	 * lifecycle hooks, and the finish handler registered by the run that
 	 * connected intentionally skipped the `waiting` transition and never fires
-	 * again. Duplicate registrations within one run are harmless — the handler
-	 * is epoch-guarded and `remove` is idempotent.
+	 * again. Within one run, an entry is registered only once.
 	 */
 	private registerLifecycleCleanup(
 		key: string,
@@ -153,6 +182,7 @@ export class McpClientsManager {
 		opts: McpCacheLifecycle,
 		onEnd?: () => void,
 	): void {
+		if (!this.registrations.claim(opts.run, `${key}:${epoch}`)) return;
 		const closeIfCurrent = () => {
 			onEnd?.();
 			this.removeIfCurrent(key, epoch, opts.logger);

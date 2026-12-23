@@ -1,7 +1,7 @@
 import { McpClientConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 
-import type { McpCacheLifecycle } from './McpClientsManager';
+import { LifecycleRegistrations, type McpCacheLifecycle } from './McpClientsManager';
 import type { McpTool } from './types';
 
 const EVICTION_INTERVAL_MS = 30_000;
@@ -33,6 +33,8 @@ export class McpToolListCache {
 	private readonly cleanupTimer: NodeJS.Timeout;
 
 	private epoch = 0;
+
+	private readonly registrations = new LifecycleRegistrations();
 
 	constructor(private readonly config: McpClientConfig) {
 		this.cleanupTimer = setInterval(() => this.evictStale(), EVICTION_INTERVAL_MS);
@@ -102,6 +104,7 @@ export class McpToolListCache {
 		lifecycle: McpCacheLifecycle,
 		onEnd?: () => void,
 	): void {
+		if (!this.registrations.claim(lifecycle.run, `${key}:${epoch}`)) return;
 		const removeIfCurrent = () => {
 			onEnd?.();
 			if (this.entries.get(key)?.epoch === epoch) this.entries.delete(key);

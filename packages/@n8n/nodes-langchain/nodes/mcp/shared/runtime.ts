@@ -2,6 +2,7 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { logWrapper } from '@n8n/ai-utilities';
 import { Container } from '@n8n/di';
+import { OperationalError } from '@n8n/errors';
 import type { JSONSchema7 } from 'json-schema';
 import pick from 'lodash/pick';
 import { createHash } from 'node:crypto';
@@ -114,6 +115,8 @@ function getLifecycle(ctx: McpRuntimeContext): McpCacheLifecycle {
 		logger: ctx.logger,
 		onExecutionCancellation: ctx.onExecutionCancellation?.bind(ctx),
 		onExecutionFinish: ctx.onExecutionFinish?.bind(ctx),
+		// One cancel signal for each run, so each entry registers cleanup once a run.
+		run: ctx.getExecutionCancelSignal(),
 	};
 }
 
@@ -158,6 +161,10 @@ async function getSessionClient(
 /**
  * Return the unfiltered tool list of the server. With a cache key, the list
  * comes from {@link McpToolListCache} and `listTools` runs only on a miss.
+ *
+ * This applies to all node versions, also those without the session cache.
+ * The list is read once for each execution, so a change to the server's tools
+ * shows in the next execution.
  */
 async function getToolList(
 	ctx: McpRuntimeContext,
@@ -228,7 +235,12 @@ export async function buildMcpToolkit(
 	const sessionCacheKey = options.enableSessionCache ? cacheKey : undefined;
 
 	let ownClient: Promise<Client> | undefined;
+	let ownClientClosed = false;
 	const getOwnClient = async (): Promise<Client> => {
+		// Do not open a client that no `closeFunction` call will close.
+		if (ownClientClosed) {
+			throw new OperationalError('The MCP toolkit is closed. Its tools cannot be called.');
+		}
 		ownClient ??= connectOrThrow(ctx, config, itemIndex).catch((error: unknown) => {
 			// Let the next tool call try to connect again.
 			ownClient = undefined;
@@ -237,6 +249,7 @@ export async function buildMcpToolkit(
 		return await ownClient;
 	};
 	const closeOwnClient = async (): Promise<void> => {
+		ownClientClosed = true;
 		const pending = ownClient;
 		ownClient = undefined;
 		const client = await pending?.catch(() => undefined);
