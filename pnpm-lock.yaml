@@ -1238,6 +1238,7 @@ patchedDependencies:
   multer@2.5.0: 1e0d32774abe65ea5bd9f2b3eb1950d22dd6e9ce84aa58778d9167124c91a22c
   pdf-parse@2.4.5: 3827ce0d19ea8a667a03b05afe753b3d8a7a5a837ccfc4b8f5516e738e6cea82
   pkce-challenge@5.0.0: 651e785d0b7bbf5be9210e1e895c39a16dc3ce8a5a3843b4819565fb6e175b90
+  playwright@1.66.0: 474d8d1236422eed90b42ba5519aba8b5c0b2cc00bd9adbe740ec64ea7292304
   reka-ui@2.5.0: 7c543a47bac853c59e69afe3af4241cc29d77ddb097eb5719ec63be8b9bfc7ae
   sqlite3@5.1.7: 9eb420edc639e2eda723dd5b30ec9548b5d68b720b285771ce22f3e83b2142d8
   v-code-diff: 21588de80e591bbc1e5a068d9bce311db5254686443652945d2c7887fdafe9d9
@@ -1575,7 +1576,7 @@ importers:
         version: 1.0.27(@aws-sdk/credential-provider-node@3.973.1)(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(@smithy/signature-v4@5.7.6)(cheerio@1.2.0)(openai@6.46.0(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
       '@langchain/community':
         specifier: 'catalog:'
-        version: 1.1.27(d935540408cdf2e14285bde59b8345f0)
+        version: 1.1.27(361dc094a8cc71b56adb8f9296e4f7f1)
       '@langchain/core':
         specifier: 'catalog:'
         version: 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
@@ -4281,7 +4282,7 @@ importers:
         version: 1.0.1(@langchain/core@1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))
       '@langchain/community':
         specifier: 'catalog:'
-        version: 1.1.27(d935540408cdf2e14285bde59b8345f0)
+        version: 1.1.27(361dc094a8cc71b56adb8f9296e4f7f1)
       '@langchain/core':
         specifier: 'catalog:'
         version: 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@4.6.7))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
@@ -7234,7 +7235,7 @@ importers:
         version: 6.1.1(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vue@3.5.47(@typescript/typescript6@6.0.2))
       '@vitest/browser-playwright':
         specifier: 'catalog:'
-        version: 5.0.5(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(playwright@1.66.0)(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)
+        version: 5.0.5(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(playwright@1.66.0(patch_hash=474d8d1236422eed90b42ba5519aba8b5c0b2cc00bd9adbe740ec64ea7292304))(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vitest@5.0.5)
@@ -7249,7 +7250,7 @@ importers:
         version: 7.0.2007
       playwright:
         specifier: catalog:e2e
-        version: 1.66.0
+        version: 1.66.0(patch_hash=474d8d1236422eed90b42ba5519aba8b5c0b2cc00bd9adbe740ec64ea7292304)
       prettier:
         specifier: 'catalog:'
         version: 3.6.2
@@ -29417,7 +29418,7 @@ snapshots:
       p-debounce: 2.1.0
       p-map: 4.0.0
       p-queue: 6.6.2
-      playwright: 1.66.0
+      playwright: 1.66.0(patch_hash=474d8d1236422eed90b42ba5519aba8b5c0b2cc00bd9adbe740ec64ea7292304)
       pluralize: 8.0.0
       pretty-ms: 7.0.1
       proxy-from-env: 1.1.0
@@ -30254,7 +30255,7 @@ snapshots:
     transitivePeerDependencies:
       - encoding
 
-  '@langchain/community@1.1.27(d935540408cdf2e14285bde59b8345f0)':
+  '@langchain/community@1.1.27(361dc094a8cc71b56adb8f9296e4f7f1)':
     dependencies:
       '@browserbasehq/stagehand': empty-npm-package@1.0.0
       '@ibm-cloud/watsonx-ai': 1.1.2(supports-color@8.1.1)
@@ -30307,7 +30308,7 @@ snapshots:
       pdf-parse: 2.4.5(patch_hash=3827ce0d19ea8a667a03b05afe753b3d8a7a5a837ccfc4b8f5516e738e6cea82)
       pg: 8.21.0(pg-native@3.8.0)
       pg-copy-streams: 7.0.0
-      playwright: 1.66.0
+      playwright: 1.66.0(patch_hash=474d8d1236422eed90b42ba5519aba8b5c0b2cc00bd9adbe740ec64ea7292304)
       redis: 4.6.14
       weaviate-client: 3.9.0(patch_hash=fa0a287aabbb267a9390a72cb310a641afd7fb1d96311589acd38137739f4a99)
       ws: 8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
@@ -32133,7 +32134,7 @@ snapshots:
 
   '@playwright/test@1.66.0':
     dependencies:
-      playwright: 1.66.0
+      playwright: 1.66.0(patch_hash=474d8d1236422eed90b42ba5519aba8b5c0b2cc00bd9adbe740ec64ea7292304)
 
   '@polka/url@1.0.0-next.29': {}
 
@@ -32818,7 +32819,7 @@ snapshots:
       storybook: 10.6.10(@types/react@18.3.31)(bufferutil@4.0.9)(prettier@3.6.2)(react@18.2.0)(utf-8-validate@5.0.10)
     optionalDependencies:
       '@vitest/browser': 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)
-      '@vitest/browser-playwright': 5.0.5(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(playwright@1.66.0)(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)
+      '@vitest/browser-playwright': 5.0.5(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(playwright@1.66.0(patch_hash=474d8d1236422eed90b42ba5519aba8b5c0b2cc00bd9adbe740ec64ea7292304))(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)
       vitest: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
     transitivePeerDependencies:
       - '@vitest/coverage-istanbul'
@@ -34328,11 +34329,11 @@ snapshots:
       vite: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
       vue: 3.5.47(typescript@7.1.2)
 
-  '@vitest/browser-playwright@5.0.5(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(playwright@1.66.0)(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)':
+  '@vitest/browser-playwright@5.0.5(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(playwright@1.66.0(patch_hash=474d8d1236422eed90b42ba5519aba8b5c0b2cc00bd9adbe740ec64ea7292304))(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)':
     dependencies:
       '@vitest/browser': 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)
       '@vitest/mocker': 5.0.5(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
-      playwright: 1.66.0
+      playwright: 1.66.0(patch_hash=474d8d1236422eed90b42ba5519aba8b5c0b2cc00bd9adbe740ec64ea7292304)
       tinyrainbow: 3.2.1
       vitest: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
     transitivePeerDependencies:
@@ -34347,11 +34348,11 @@ snapshots:
       - vite
     optional: true
 
-  '@vitest/browser-playwright@5.0.5(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(playwright@1.66.0)(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)':
+  '@vitest/browser-playwright@5.0.5(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(playwright@1.66.0(patch_hash=474d8d1236422eed90b42ba5519aba8b5c0b2cc00bd9adbe740ec64ea7292304))(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)':
     dependencies:
       '@vitest/browser': 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)
       '@vitest/mocker': 5.0.5(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
-      playwright: 1.66.0
+      playwright: 1.66.0(patch_hash=474d8d1236422eed90b42ba5519aba8b5c0b2cc00bd9adbe740ec64ea7292304)
       tinyrainbow: 3.2.1
       vitest: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
     transitivePeerDependencies:
@@ -42139,7 +42140,7 @@ snapshots:
     optionalDependencies:
       fsevents: 2.3.2
 
-  playwright@1.66.0:
+  playwright@1.66.0(patch_hash=474d8d1236422eed90b42ba5519aba8b5c0b2cc00bd9adbe740ec64ea7292304):
     dependencies:
       playwright-core: 1.66.0
 
@@ -45379,7 +45380,7 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
       '@types/node': 20.19.41
-      '@vitest/browser-playwright': 5.0.5(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(playwright@1.66.0)(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)
+      '@vitest/browser-playwright': 5.0.5(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(playwright@1.66.0(patch_hash=474d8d1236422eed90b42ba5519aba8b5c0b2cc00bd9adbe740ec64ea7292304))(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)
       '@vitest/coverage-istanbul': 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       '@vitest/coverage-v8': 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       '@vitest/ui': 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
@@ -45407,7 +45408,7 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
       '@types/node': 20.19.41
-      '@vitest/browser-playwright': 5.0.5(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(playwright@1.66.0)(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)
+      '@vitest/browser-playwright': 5.0.5(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(playwright@1.66.0(patch_hash=474d8d1236422eed90b42ba5519aba8b5c0b2cc00bd9adbe740ec64ea7292304))(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)
       '@vitest/coverage-istanbul': 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vitest@5.0.5)
       '@vitest/coverage-v8': 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vitest@5.0.5)
       '@vitest/ui': 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vitest@5.0.5)

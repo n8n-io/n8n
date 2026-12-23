@@ -15,6 +15,7 @@ function probe(mode) {
 			writeFileSync(
 				join(dir, name),
 				`const {test}=require(${JSON.stringify(module)}); test('${name}',async({},info)=>{
+ console.log('stdout-${name}');
  require('node:fs').appendFileSync('currents.jsonl', JSON.stringify({file:'${name}',pid:process.pid})+'\\n');
  if ('${name}'==='c.spec.js'){ await info.attach('example',{body:Buffer.from('attempt-'+info.retry),contentType:'text/plain'});if(!info.retry)throw Error('retry me');}
 });`,
@@ -25,7 +26,7 @@ function probe(mode) {
 			[
 				join(import.meta.dirname, 'scheduled-playwright.mjs'),
 				'--workers=1',
-				'--reporter=line',
+				'--reporter=line,json',
 				'--retries=1',
 			],
 			{
@@ -36,6 +37,7 @@ function probe(mode) {
 					...process.env,
 					N8N_USER_FOLDER: dir,
 					PW_TEST_REPORTER: '',
+					PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'results.json'),
 					E2E_SCHEDULER: JSON.stringify({ run: 'test-run', specs }),
 					E2E_RUNNER: 'runner-2',
 					ACTIONS_ID_TOKEN_REQUEST_URL: 'https://oidc.invalid/token',
@@ -58,15 +60,39 @@ function probe(mode) {
 				.split('\n')
 				.filter(Boolean)
 				.map(JSON.parse);
-		return { status: result.status, output, events: events() };
+		return {
+			status: result.status,
+			output,
+			events: events(),
+			report: JSON.parse(readFileSync(join(dir, 'results.json'), 'utf8')),
+		};
 	} finally {
 		rmSync(dir, { force: true, recursive: true });
 	}
 }
 
 it('keeps a compatible worker across claims and reports only the two owned files', () => {
-	const { status, events, output } = probe('report');
+	const { status, events, output, report } = probe('report');
 	expect(status, output).toBe(0);
+	expect(report.suites.map((s) => s.file)).toEqual(['b.spec.js', 'c.spec.js']);
+	expect(events.find((e) => e.pool)?.pool).toBe('a.spec.js');
+	const attempts = report.suites.flatMap((suite) => suite.specs[0].tests[0].results);
+	const elapsed =
+		Date.parse(attempts[2].startTime) + attempts[2].duration - Date.parse(attempts[0].startTime);
+	const [, testMs, gapMs, warmMs, switchMs] = output.match(
+		/DevHub: attempts=3 testMs=([0-9]+) gapMs=([0-9]+) claimMs=[0-9]+ warmGapMs=([0-9]+) workerChangeGapMs=([0-9]+)/,
+	);
+	expect(Number(testMs) + Number(gapMs)).toBe(elapsed);
+	expect(Number(warmMs)).toBe(
+		Date.parse(attempts[1].startTime) - Date.parse(attempts[0].startTime) - attempts[0].duration,
+	);
+	expect(Number(warmMs) + Number(switchMs)).toBe(Number(gapMs));
+	expect(
+		events
+			.filter((e) => e.stdout)
+			.map((e) => e.stdout)
+			.sort(),
+	).toEqual(['stdout-b.spec.js', 'stdout-c.spec.js']);
 	const logs = events.filter((e) => e.pid);
 	expect(logs.map((e) => e.file)).toEqual(['b.spec.js', 'c.spec.js', 'c.spec.js']);
 	expect(logs[0].pid).toBe(logs[1].pid);
@@ -76,12 +102,12 @@ it('keeps a compatible worker across claims and reports only the two owned files
 		['runner-2', 'b.spec.js'],
 		['runner-2', 'c.spec.js'],
 	]);
-	expect(
-		events
-			.filter((e) => e.final)
-			.map((e) => e.final)
-			.sort(),
-	).toEqual([['failed', 'passed'], ['passed']]);
+	// The SDK can PUT the final attempts after it creates a record with POST.
+	const records = events.filter((e) => e.record);
+	expect(records).toHaveLength(2);
+	expect(new Set(records.map((e) => e.record)).size).toBe(2);
+	const lastByRecord = new Map(events.filter((e) => e.recordId).map((e) => [e.recordId, e.final]));
+	expect([...lastByRecord.values()].sort()).toEqual([['failed', 'passed'], ['passed']]);
 	expect(events.filter((e) => e.attachment).map((e) => e.attachment)).toEqual([
 		'attempt-0',
 		'attempt-1',

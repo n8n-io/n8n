@@ -11,14 +11,27 @@ for a file take precedence over the checked-in snapshot.
 If no specs match, the job skips E2E. The `force-e2e` label requests the full suite
 for an empty selection. It does not expand a nonempty selection.
 
-DevHub chooses up to 25 runners. Each runner uses one Playwright process and claims
+DevHub chooses up to 30 runners. Each runner uses one Playwright process and claims
 batches from the same queue. Compatible batches reuse the worker and container stack.
-The adapter uses the private Playwright 1.66.0 dispatcher. Run the compatibility tests
-in `scripts/scheduled-playwright.test.mjs` before you update Playwright.
-Each batch has its own Currents reporter. A runner does not report unclaimed tests.
+The pnpm patch for Playwright 1.66.0 adds `testRun.setShardProvider` and `testRun.workerKey`.
+It comes from a source build of Microsoft Playwright at `3c14ce782706e0a5c474a7034e5eafbd4fe0b7a4`.
+The provider returns whole test groups after Playwright finishes immediate retries.
+It names each pool after the first file in sorted order. Worker keys are local to a run.
+Run `scripts/scheduled-playwright.test.mjs` before you update Playwright.
+
+Currents needs a fixed suite. Each runner buffers reporter events and sends them to one
+Currents reporter after its last claim. A process crash can lose unsent results.
+Keep attachment files until reporting finishes.
+
 At the end of each batch, the runner logs the claim time and the Playwright worker
 index. Compare `worker=reused`, `worker=pool-change` and `worker=restarted` with
 `Stack ready` to separate queue latency from container startup.
+
+The final runner log reports attempt time (`testMs`) and time between attempts (`gapMs`).
+The latter is the sum of gaps on the same worker (`warmGapMs`) and gaps between workers
+(`workerChangeGapMs`). It excludes time before the first attempt and after the last one.
+Gaps can include stack setup and teardown. Do not add `claimMs` to the total: queue
+requests can overlap these intervals and include the initial and final requests.
 
 If GitHub cannot issue an OIDC token, DevHub is unavailable during planning, or a file
 uses multiple fixture pools, CI uses static shards with the same durations.

@@ -4,6 +4,7 @@ const { gunzipSync } = require('node:zlib');
 const emit = (event) => appendFileSync('currents.jsonl', JSON.stringify(event) + '\n');
 let id = 0;
 let pool;
+const stdoutUploads = new Set();
 globalThis.fetch = async (input, options) => {
 	const path = new URL(input).pathname;
 	if (new URL(input).hostname === 'oidc.invalid') return Response.json({ value: 'identity' });
@@ -14,6 +15,7 @@ globalThis.fetch = async (input, options) => {
 			if (Object.keys(manifest).sort().join(',') !== 'a.spec.js,b.spec.js,c.spec.js')
 				throw Error('wrong selection');
 			pool = manifest['b.spec.js'].pool;
+			emit({ pool });
 		}
 		if (completed && process.env.MODE === 'lost')
 			return Response.json({ error: 'Unknown run' }, { status: 400 });
@@ -25,6 +27,10 @@ globalThis.fetch = async (input, options) => {
 	}
 	const bytes = Buffer.from(await new Response(options.body).arrayBuffer());
 	if (path.startsWith('/upload/')) {
+		if (stdoutUploads.has(path)) {
+			const text = (bytes[0] === 31 ? gunzipSync(bytes) : bytes).toString();
+			emit({ stdout: text.match(/stdout-[bc][.]spec[.]js/)?.[0] ?? 'missing' });
+		}
 		if (bytes.toString().startsWith('attempt-')) emit({ attachment: bytes.toString() });
 		return Response.json({});
 	}
@@ -42,10 +48,14 @@ globalThis.fetch = async (input, options) => {
 		emit({ machine: data.machineId, spec: data.spec });
 		return Response.json({ instanceId: 'spec-' + ++id, claimedCount: 1 });
 	}
-	if (path.startsWith('/artifacts/'))
-		return Response.json({ uploadUrl: 'http://127.0.0.1:1/upload/' + ++id });
+	if (path.startsWith('/artifacts/')) {
+		const uploadPath = '/upload/' + ++id;
+		if (data.name === 'stdout') stdoutUploads.add(uploadPath);
+		return Response.json({ uploadUrl: 'http://127.0.0.1:1' + uploadPath });
+	}
+	const recordId = path === '/test-record' ? 'record-' + ++id : path.split('/').pop();
 	if (path === '/test-record') emit({ record: data.testId });
-	if (path.startsWith('/test-record') && data._d)
-		emit({ final: data.attempts.map((a) => a.status) });
-	return Response.json({ recordId: 'record-' + ++id });
+	if (path.startsWith('/test-record'))
+		emit({ recordId, final: data._d && data.attempts.map((a) => a.status) });
+	return Response.json({ recordId });
 };
