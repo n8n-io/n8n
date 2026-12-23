@@ -300,6 +300,32 @@ describe('createWorkflowGuardrailCheck', () => {
 		expect(result.executionFailed).toBeUndefined();
 	});
 
+	it('takes a decision-trigger workflow as approved in a test chat and does not start it', async () => {
+		const onSimulated = vi.fn();
+		const check = createWorkflowGuardrailCheck(
+			{ ...guardrail, workflowId: 'wf-decision' },
+			contextWith(loaderWith(decisionWorkflow), { simulatedReview: { onSimulated } }),
+		);
+
+		const result = await check(toolCall.toolName, toolCall.input, 'before', 'tc-1');
+
+		expect(result).toEqual({ guardrailName: 'My check', tripwireTriggered: false, info: {} });
+		expect(executeWorkflow).not.toHaveBeenCalled();
+		expect(onSimulated).toHaveBeenCalledWith('tc-1');
+	});
+
+	it('still runs a check workflow without a decision trigger in a test chat', async () => {
+		executeResult({ data: { 'Decision Node': [{ allowToolCall: false }] } });
+		const check = createWorkflowGuardrailCheck(
+			guardrail,
+			contextWith(loaderWith(workflow), { simulatedReview: {} }),
+		);
+
+		const result = await check(toolCall.toolName, toolCall.input, 'before', 'tc-1');
+
+		expect(result.tripwireTriggered).toBe(true);
+	});
+
 	it('reports a tripwire from a decision-trigger workflow', async () => {
 		const loader = loaderWith(decisionWorkflow);
 		executeResult({ data: { 'Respond to agent': [{ tripwireTriggered: true }] } });

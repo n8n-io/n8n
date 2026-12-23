@@ -1142,6 +1142,61 @@ describe('ordered human reviews', () => {
 		expect(fixture.handler).toHaveBeenCalledOnce();
 	});
 
+	it('simulates every review in a test chat after the requester confirms', async () => {
+		const fixture = sequenceFixture();
+		const onSimulated = vi.fn();
+		const wrapped = fixture.service.wrap(
+			fixture.tool,
+			{ type: 'configuration', configurationIds: ['second', 'first'] },
+			fixture.config,
+			{
+				agentId: 'agent',
+				projectId: 'project',
+				published: false,
+				previewChat: true,
+				simulatedReview: { onSimulated },
+			},
+		);
+
+		// The requester still confirms in the chat, and the card says that no reviewer gets a request.
+		expect(await wrapped.handler?.({ value: 'original' }, fixture.context)).toBe('waiting');
+		expect(fixture.suspend.mock.calls[0][0]).toMatchObject({
+			type: 'approval',
+			description: expect.stringContaining('No reviewer gets a request.'),
+		});
+		expect(fixture.handler).not.toHaveBeenCalled();
+
+		const result = await wrapped.handler?.(
+			{ value: 'original' },
+			{
+				...fixture.context,
+				continuation: fixture.suspend.mock.calls[0][1].continuation,
+				suspendPayload: fixture.suspend.mock.calls[0][0],
+				resumeData: { approved: true },
+			},
+		);
+
+		expect(result).toBe('executed');
+		expect(fixture.handler).toHaveBeenCalledExactlyOnceWith(
+			{ value: 'original' },
+			expect.anything(),
+		);
+		expect(onSimulated).toHaveBeenCalledWith('call');
+		expect(fixture.execute).not.toHaveBeenCalled();
+		expect(fixture.jobService.registerWorkflowJob).not.toHaveBeenCalled();
+	});
+
+	it('does not run the tool in a replay of a held action, which cannot wait for a review', async () => {
+		const fixture = sequenceFixture();
+
+		await expect(fixture.wrapped.handler?.({}, { toolCallId: 'call' })).rejects.toThrow(
+			'Approval requires a resumable tool',
+		);
+
+		expect(fixture.handler).not.toHaveBeenCalled();
+		expect(fixture.execute).not.toHaveBeenCalled();
+	});
+
 	it('does not send a later request after rejection', async () => {
 		const fixture = sequenceFixture();
 		fixture.jobs.findWorkflowJobByExecutionId.mockResolvedValue({

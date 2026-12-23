@@ -6,6 +6,8 @@ request explains that external review follows their confirmation. Declining
 stops the request before reviewers are contacted. A configured route then
 handles external review. Workflow and task callers have no chat requester and
 start with the configured reviewers.
+A test chat and an evaluation never contact reviewers. They simulate each review as
+approved. In a test chat, the requester still confirms first.
 Without a route, the tool keeps its existing conversational approval behavior.
 
 Enable the Agents module and include `approval` in `N8N_AGENTS_MODULES`.

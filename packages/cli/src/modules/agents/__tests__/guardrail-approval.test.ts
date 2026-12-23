@@ -284,6 +284,45 @@ describe('ToolGuardrailApprovalService.route', () => {
 	});
 });
 
+describe('ToolGuardrailApprovalService with a simulated review', () => {
+	const payload = { stage: 'before' as const, value: {}, matchDetails: {} };
+
+	it('still reports a review that is not set up, and does not say that it was simulated', async () => {
+		const { service, loader } = makeService();
+		loader.loadWorkflow.mockResolvedValue(null);
+		const onSimulated = vi.fn();
+
+		const result = await service.route(
+			{ ...context, simulatedReview: { onSimulated } },
+			approvalGuardrail,
+			toolCtx,
+			payload,
+		);
+
+		expect(result).toEqual({ routed: false, reason: 'workflow_unavailable' });
+		expect(onSimulated).not.toHaveBeenCalled();
+	});
+
+	it('sends no budget alert to a reviewer', async () => {
+		const { service, loader, logger } = makeService();
+		loader.loadWorkflow.mockResolvedValue(workflowWithTrigger as never);
+
+		await service.routeBudgetAlert({ ...context, simulatedReview: {} }, 'config-1', {
+			agentId: 'agent-1',
+			agentName: 'Agent',
+			monthlyBudgetUsd: 10,
+			monthSpendUsd: 8,
+			alertThresholdPercent: 80,
+		});
+
+		expect(executeWorkflow).not.toHaveBeenCalled();
+		expect(logger.info).toHaveBeenCalledWith(
+			'A budget alert review request was simulated, so no review workflow started',
+			{ agentId: 'agent-1', budgetAlert: true },
+		);
+	});
+});
+
 describe('ToolGuardrailApprovalService.routeBudgetAlert', () => {
 	const summary = {
 		agentId: 'agent-1',

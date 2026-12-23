@@ -16,6 +16,7 @@ import { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
 import { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-loader.service';
 import { isRecord } from '@n8n/utils/is-record';
 
+import type { SimulatedReview } from './evaluation/agent-evaluation.contracts';
 import { buildApprovalArgs } from './execution-recorder';
 import { executeWorkflow } from './tools/workflow-tool-factory';
 
@@ -35,6 +36,8 @@ export interface ToolGuardrailApprovalContext {
 	 * Mirrors `approvalArgumentsRedacted` on the tool-review path.
 	 */
 	argumentsRedacted?: boolean;
+	/** Set for a test chat or an evaluation: no review workflow starts. */
+	simulatedReview?: SimulatedReview;
 }
 
 /** The flagged content a guardrail sends for approval. */
@@ -122,7 +125,7 @@ export class ToolGuardrailApprovalService {
 		} for ${ctx.toolName}${this.describeMatches(payload.matchDetails)}`;
 		// The flagged value stays out when the calling workflow redacts its
 		// execution data, mirroring the argument-hiding rule of the tool-review path.
-		return await this.runReviewWorkflow(
+		const result = await this.runReviewWorkflow(
 			resolved.context,
 			resolved.configuration,
 			{
@@ -136,6 +139,8 @@ export class ToolGuardrailApprovalService {
 			{ agentId: resolved.context.agentId, guardrailKind: guardrail.kind },
 			'A guardrail approval request',
 		);
+		if (result.routed) resolved.context.simulatedReview?.onSimulated?.(ctx.toolCallId);
+		return result;
 	}
 
 	/**
@@ -288,6 +293,11 @@ export class ToolGuardrailApprovalService {
 				{ ...logContext, reason: 'no_trigger' },
 			);
 			return notRouted('no_trigger');
+		}
+		// After the checks above, so a test chat still reports a review that is not set up.
+		if (context.simulatedReview) {
+			this.logger.info(`${logLabel} was simulated, so no review workflow started`, logContext);
+			return ROUTED;
 		}
 		const { WorkflowRunner } = await import('@/workflow-runner.js');
 		void executeWorkflow(

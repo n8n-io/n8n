@@ -33,6 +33,7 @@ export type WorkflowGuardrailCheck = (
 	toolName: string,
 	input: unknown,
 	stage?: 'before' | 'after',
+	toolCallId?: string,
 ) => Promise<GuardrailResult>;
 
 export function createWorkflowGuardrailCheck(
@@ -41,7 +42,7 @@ export function createWorkflowGuardrailCheck(
 ): WorkflowGuardrailCheck {
 	const guardrailName = guardrail.name ?? guardrail.id;
 
-	return async (toolName, input, stage = 'before') => {
+	return async (toolName, input, stage = 'before', toolCallId) => {
 		try {
 			// Reload on every call, like the workflow tools: a fixed or removed
 			// check workflow surfaces as a failure on the next call, not a stale one.
@@ -93,6 +94,12 @@ export function createWorkflowGuardrailCheck(
 					guardrailName,
 					`The check workflow "${workflow.name}" has no supported trigger`,
 				);
+			}
+
+			// This trigger makes the check a review workflow, so it can send a request to a person.
+			if (context.simulatedReview && entryNode.type === AGENT_DECISION_TRIGGER_NODE_TYPE) {
+				if (toolCallId !== undefined) context.simulatedReview.onSimulated?.(toolCallId);
+				return { guardrailName, tripwireTriggered: false, info: {} };
 			}
 
 			let checkInput: Record<string, unknown>;

@@ -93,7 +93,10 @@ import {
 } from './agent-sandbox-runtime.service';
 import type { AgentRunTelemetryType } from './agent-telemetry.types';
 import { AgentWorkspaceService } from './agent-workspace.service';
-import type { AgentRuntimeInstrumentation } from './evaluation/agent-evaluation.contracts';
+import type {
+	AgentRuntimeInstrumentation,
+	SimulatedReview,
+} from './evaluation/agent-evaluation.contracts';
 import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
 import {
 	buildChannelToolGroupDescription,
@@ -478,7 +481,17 @@ function buildToolGuardrailApprovalContext(
 		published: options.runType === 'production',
 		integrations: options.credentialIntegrations,
 		configurations: options.config.hitlConfigurations ?? [],
+		...simulatedReviewOf(options),
 	};
+}
+
+/** Only test chats and evaluations have instrumentation, so a live run never gets this. */
+function simulatedReviewOf({ instrumentation }: RuntimeReconstructionOptions): {
+	simulatedReview?: SimulatedReview;
+} {
+	return instrumentation
+		? { simulatedReview: { onSimulated: instrumentation.onReviewSimulated } }
+		: {};
 }
 
 @Service()
@@ -905,11 +918,14 @@ export class AgentRuntimeReconstructionService {
 		const toolGuardrailsEnabled = await isHumanReviewEnabled(Container.get(AgentsConfig));
 		const guardrailWorkflowContext =
 			toolGuardrailsEnabled && hasWorkflowGuardrail(options.config)
-				? await this.buildWorkflowToolContext(
-						this.toolRunIdentity(options, backgroundTasksEnabled),
-						options.instrumentation?.configureToolAdditionalData,
-						options.user,
-					)
+				? {
+						...(await this.buildWorkflowToolContext(
+							this.toolRunIdentity(options, backgroundTasksEnabled),
+							options.instrumentation?.configureToolAdditionalData,
+							options.user,
+						)),
+						...simulatedReviewOf(options),
+					}
 				: undefined;
 		const guardrailApproval = toolGuardrailsEnabled
 			? buildToolGuardrailApprovalContext(options)
@@ -1226,6 +1242,7 @@ export class AgentRuntimeReconstructionService {
 						options.runType === 'production' &&
 						options.integrationType === N8N_CHAT_INTEGRATION_TYPE &&
 						options.attributionUserId !== undefined,
+					...simulatedReviewOf(options),
 				},
 				options.toolCodeByName,
 			),
