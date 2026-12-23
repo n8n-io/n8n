@@ -129,12 +129,6 @@ async function review(
 	const skills = selected.map((skill) => ({ ...versioned(skill), scope: skill.scope }));
 	const plan = await Container.get(PackageSkillSnapshots).plan(
 		request,
-		{
-			packageFormatVersion: '1',
-			sourceN8nVersion: '2.0.0',
-			sourceId: 'source',
-			skills: selected.map(skillEntry),
-		},
 		skills,
 		skills.map((skill) => ({
 			skill,
