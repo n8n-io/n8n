@@ -44,6 +44,16 @@ const allProjectWorkflows = ref([
 
 const canCreate = ref(true);
 
+/** Callable workflows owned by other projects, as the catalog endpoint returns them. */
+const foreignWorkflow = {
+	id: 'wf-foreign',
+	name: 'Foreign callable',
+	description: '',
+	updatedAt: '2026-11-22T10:00:00Z',
+	homeProject: { id: 'project-2', name: 'Other project' },
+};
+const crossProjectWorkflows = ref<Array<typeof foreignWorkflow>>([foreignWorkflow]);
+
 const mocks = vi.hoisted(() => ({
 	loadWorkflows: vi.fn(async () => true),
 	createSampleSubworkflowInProject: vi.fn(),
@@ -51,13 +61,18 @@ const mocks = vi.hoisted(() => ({
 	resolve: vi.fn(),
 }));
 
-vi.mock('../composables/useAgentToolCatalog', () => ({
-	useAgentToolCatalog: () => ({
-		availableWorkflows: workflows,
-		projectWorkflows: allProjectWorkflows,
-		loadWorkflows: mocks.loadWorkflows,
-	}),
-}));
+vi.mock('../composables/useAgentToolCatalog', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../composables/useAgentToolCatalog')>();
+	return {
+		...actual,
+		useAgentToolCatalog: () => ({
+			availableWorkflows: workflows,
+			availableCrossProjectWorkflows: crossProjectWorkflows,
+			projectWorkflows: allProjectWorkflows,
+			loadWorkflows: mocks.loadWorkflows,
+		}),
+	};
+});
 
 vi.mock('../composables/useCanCreateAgentWorkflow', () => ({
 	useCanCreateAgentWorkflow: () => canCreate,
@@ -123,7 +138,7 @@ vi.mock('@n8n/design-system/legacy', async (importOriginal) => {
 		N8nOption: {
 			name: 'N8nOption',
 			props: ['value', 'label'],
-			template: '<option :value="value">{{ label ?? value }}</option>',
+			template: '<option :value="value">{{ label ?? value }}<slot /></option>',
 		},
 	};
 });
@@ -173,6 +188,7 @@ describe('AgentWorkflowPicker', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		canCreate.value = true;
+		crossProjectWorkflows.value = [foreignWorkflow];
 		mocks.resolve.mockReturnValue({ href: '/workflow/wf-new' });
 	});
 
@@ -275,7 +291,11 @@ describe('AgentWorkflowPicker', () => {
 		const wrapper = mountPicker();
 
 		const target = wrapper.get('[data-testid="agent-workflow-picker-target"]');
-		expect(optionValues(wrapper, 'agent-workflow-picker-target')).toEqual(['wf-1', 'wf-2']);
+		expect(optionValues(wrapper, 'agent-workflow-picker-target')).toEqual([
+			'wf-foreign',
+			'wf-1',
+			'wf-2',
+		]);
 
 		await target.setValue('wf-2');
 
@@ -288,6 +308,7 @@ describe('AgentWorkflowPicker', () => {
 		// The unknown id renders as its own option so an edit keeps its target.
 		expect(optionValues(wrapper, 'agent-workflow-picker-target')).toEqual([
 			'wf-gone',
+			'wf-foreign',
 			'wf-1',
 			'wf-2',
 		]);
@@ -332,7 +353,11 @@ describe('AgentWorkflowPicker', () => {
 	it('keeps decision-trigger workflows out of the tool list', () => {
 		const wrapper = mountPicker();
 
-		expect(optionValues(wrapper, 'agent-workflow-picker-target')).toEqual(['wf-1', 'wf-2']);
+		expect(optionValues(wrapper, 'agent-workflow-picker-target')).toEqual([
+			'wf-foreign',
+			'wf-1',
+			'wf-2',
+		]);
 	});
 
 	it('resolves a decision-trigger id in check mode id entry', async () => {
@@ -345,5 +370,33 @@ describe('AgentWorkflowPicker', () => {
 
 		expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['wf-decision']);
 		expect(wrapper.find('[data-testid="agent-workflow-picker-unresolvable"]').exists()).toBe(false);
+	});
+
+	describe('cross-project workflows', () => {
+		it('offers callable workflows from other projects with the owning project named', () => {
+			const wrapper = mountPicker();
+
+			expect(mocks.loadWorkflows).toHaveBeenCalledWith('project-1', true);
+
+			const optionIds = optionValues(wrapper, 'agent-workflow-picker-target');
+			expect(optionIds).toContain('wf-foreign');
+			// Newest first: the foreign workflow (11-22) sorts ahead of wf-1 (11-20).
+			expect(optionIds.indexOf('wf-foreign')).toBeLessThan(optionIds.indexOf('wf-1'));
+			expect(wrapper.text()).toContain('Other project');
+		});
+
+		it('lists a workflow shared with the project and callable by any project only once', () => {
+			crossProjectWorkflows.value = [{ ...foreignWorkflow, id: 'wf-1' }];
+			const wrapper = mountPicker();
+
+			expect(optionValues(wrapper, 'agent-workflow-picker-target')).toEqual(['wf-1', 'wf-2']);
+		});
+
+		it('keeps cross-project workflows out of the guardrail check picker', () => {
+			const wrapper = mountPicker('', true);
+
+			expect(mocks.loadWorkflows).toHaveBeenCalledWith('project-1', false);
+			expect(optionValues(wrapper, 'agent-workflow-picker-target')).not.toContain('wf-foreign');
+		});
 	});
 });

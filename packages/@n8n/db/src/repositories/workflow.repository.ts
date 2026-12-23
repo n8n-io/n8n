@@ -836,19 +836,27 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 
 	/**
 	 * Every unarchived workflow whose caller policy allows calls from any
-	 * project. Only a minimal set of columns is loaded, because the rows can
-	 * belong to projects that the caller has no access to.
+	 * project. The rows can belong to projects that the caller has no access
+	 * to, so only the columns the agent tool picker needs are loaded. The
+	 * owner share and its project come along so the picker can name the
+	 * owning project — `shared` holds only that owner share, not every share.
 	 */
 	async findManyCallableByAnyProject(): Promise<WorkflowEntity[]> {
 		return await this.createQueryBuilder('workflow')
 			.select([
 				'workflow.id',
 				'workflow.name',
+				'workflow.description',
 				'workflow.nodes',
+				'workflow.connections',
 				'workflow.activeVersionId',
 				'workflow.isArchived',
 				'workflow.updatedAt',
 			])
+			.leftJoinAndSelect('workflow.shared', 'owner', 'owner.role = :ownerRole', {
+				ownerRole: 'workflow:owner',
+			})
+			.leftJoinAndSelect('owner.project', 'project')
 			.where('workflow.isArchived = :isArchived', { isArchived: false })
 			.andWhere(this.anyCallerPolicyCondition('workflow.settings'))
 			.getMany();

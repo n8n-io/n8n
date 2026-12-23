@@ -32,6 +32,7 @@ import { AgentConfigService } from './agent-config.service';
 import { AgentDefaultModelResolverService } from './agent-default-model-resolver.service';
 import { AgentResponseMapper } from './agent-response.mapper';
 import { AgentsService } from './agents.service';
+import { AttachableWorkflowsService } from './attachable-workflows.service';
 
 @RestController('/projects/:projectId/agents/v2')
 export class AgentsController {
@@ -43,6 +44,7 @@ export class AgentsController {
 		private readonly agentConfigService: AgentConfigService,
 		private readonly workflowDependencyQueryService: WorkflowDependencyQueryService,
 		private readonly customFieldValues: CustomFieldValuesProxyService,
+		private readonly attachableWorkflowsService: AttachableWorkflowsService,
 	) {}
 
 	private async withCustomFields<T extends { id: string }>(item: T) {
@@ -122,6 +124,14 @@ export class AgentsController {
 				page.data.map((agent) => this.agentResponseMapper.toAgentListItem(agent)),
 			),
 		});
+	}
+
+	@Get('/attachable-workflows')
+	@ProjectScope('agent:update')
+	async listAttachableWorkflows(req: AuthenticatedRequest<{ projectId: string }>) {
+		return await this.attachableWorkflowsService.listCallableFromOtherProjects(
+			req.params.projectId,
+		);
 	}
 
 	@Put('/:agentId')
