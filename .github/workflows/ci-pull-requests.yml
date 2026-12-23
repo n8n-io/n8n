@@ -314,9 +314,8 @@ jobs:
         run: |
           pnpm -r pack --dry-run
 
-  # Seeds the SHA-keyed Docker image cache once so that downstream e2e jobs
-  # (each of which invokes prepare-docker internally) short-circuit to a
-  # cache hit instead of racing to rebuild.
+  # Seed both archives before the E2E shards start. The shards load them
+  # through load-n8n-docker and rebuild only on a cache miss.
   prepare-docker:
     name: Prepare E2E
     needs: [install-and-build, format-check]
@@ -634,10 +633,8 @@ jobs:
             --channel '#alerts-build' \
             --text "<${PR_URL}|Required Checks failed on the ${HEAD_REF} PR> - the batched fixes stay unpublished until it is green."
 
-  # The tarball is scoped to one run and nothing else deleted it, so it evicted
-  # the entries that are reused across runs (DEVP-912). Gated on the whole run
-  # being green, not just the image consumers: a re-run of a red workflow should
-  # restore the image rather than rebuild it.
+  # Delete only the per-commit app archive after a green run (DEVP-912).
+  # Keep the runners archive for other commits and both archives for retries.
   cleanup-docker-image:
     name: Cleanup Docker image
     needs: [prepare-docker, e2e-performance, required-checks]
@@ -657,7 +654,7 @@ jobs:
       - name: Delete the image tarball from the cache
         uses: useblacksmith/cache-delete@941f534fcf46c8d0a89feeceeb0f5377d82dd5e7 # v2
         with:
-          key: n8n-docker-image-v2-standard-${{ github.sha }}
+          key: n8n-docker-image-v5-standard-${{ github.sha }}
 
   # Posts a QA metrics comparison comment on the PR.
   # Runs after all checks so any job can emit metrics before this reports.

@@ -87,7 +87,7 @@ describe('AgentTaskJobRegistrar', () => {
 
 			await makeRegistrar().reconcile(AGENT_ID);
 
-			expect(taskSnapshotRepository.findEnabledByVersionId).toHaveBeenCalledWith('version-1');
+			expect(taskSnapshotRepository.findEnabledByVersionId).toHaveBeenCalledWith('version-1', {});
 			expect(provisioner.provision).toHaveBeenCalledTimes(2);
 			expect(provisioner.provision).toHaveBeenNthCalledWith(1, {
 				owner: owner('task-1'),

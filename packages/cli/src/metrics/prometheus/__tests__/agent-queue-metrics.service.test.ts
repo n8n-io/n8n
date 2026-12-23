@@ -26,6 +26,7 @@ describe('PrometheusAgentQueueMetricsService', () => {
 		bridge.record({ type: 'turn-started', location: 'worker' });
 		bridge.record({ type: 'turn-started', location: 'worker' });
 		bridge.record({ type: 'relay-dropped', channel: 'stream' });
+		bridge.record({ type: 'turn-timed-out' });
 		bridge.record({ type: 'turn-held', reason: 'main-at-limit' });
 		bridge.record({ type: 'turn-held', reason: 'main-memory-high' });
 		bridge.record({ type: 'stream-skipped', reason: 'main-memory-high' });
@@ -34,6 +35,7 @@ describe('PrometheusAgentQueueMetricsService', () => {
 
 		expect(await valueOf('n8n_agent_turns_started_total', { location: 'worker' })).toBe(2);
 		expect(await valueOf('n8n_agent_relays_dropped_total', { channel: 'stream' })).toBe(1);
+		expect(await valueOf('n8n_agent_turns_timed_out_total')).toBe(1);
 		for (const reason of ['main-at-limit', 'main-memory-high']) {
 			expect(await valueOf('n8n_agent_turns_held_total', { reason })).toBe(1);
 		}
@@ -46,8 +48,38 @@ describe('PrometheusAgentQueueMetricsService', () => {
 	it('reads the gauges at scrape time', async () => {
 		const bridge = new AgentQueueMetrics();
 		new PrometheusAgentQueueMetricsService(config, bridge).init();
-		bridge.registerGauges({ localTurns: () => 3 });
+		bridge.registerGauges({
+			localTurns: () => 3,
+			backgroundRuns: () => 2,
+			queueCounts: async () => ({ waiting: 4, active: 1 }),
+		});
 
 		expect(await valueOf('n8n_agent_active_turns')).toBe(3);
+		expect(await valueOf('n8n_agent_active_background_runs')).toBe(2);
+		expect(await valueOf('n8n_agent_turn_queue_jobs', { state: 'waiting' })).toBe(4);
+		expect(await valueOf('n8n_agent_turn_queue_jobs', { state: 'active' })).toBe(1);
+	});
+
+	it('does not fail the scrape when the queue cannot be read', async () => {
+		const bridge = new AgentQueueMetrics();
+		new PrometheusAgentQueueMetricsService(config, bridge).init();
+		bridge.registerGauges({ queueCounts: async () => await Promise.reject(new Error('down')) });
+
+		await expect(promClient.register.metrics()).resolves.toContain('n8n_agent_active_turns');
+	});
+
+	it.each([
+		['fails', async () => await Promise.reject(new Error('down'))],
+		['returns nothing', async () => await Promise.resolve(null)],
+	])('drops the last queue depth when the queue read %s', async (_, failingRead) => {
+		const bridge = new AgentQueueMetrics();
+		new PrometheusAgentQueueMetricsService(config, bridge).init();
+		bridge.registerGauges({ queueCounts: async () => ({ waiting: 4, active: 1 }) });
+		expect(await valueOf('n8n_agent_turn_queue_jobs', { state: 'waiting' })).toBe(4);
+
+		bridge.registerGauges({ queueCounts: failingRead });
+
+		expect(await valueOf('n8n_agent_turn_queue_jobs', { state: 'waiting' })).toBeUndefined();
+		expect(await valueOf('n8n_agent_turn_queue_jobs', { state: 'active' })).toBeUndefined();
 	});
 });

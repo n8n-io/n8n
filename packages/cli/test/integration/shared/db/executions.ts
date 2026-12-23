@@ -2,7 +2,7 @@ import { mockInstance } from '@n8n/backend-test-utils';
 import type { ExecutionEntity } from '@n8n/db';
 import {
 	ExecutionData,
-	ExecutionMetadataRepository,
+	ExecutionMetadata,
 	ExecutionRepository,
 	AnnotationTagRepository,
 } from '@n8n/db';
@@ -78,7 +78,7 @@ export async function createExecution(
 			execution: { id: execution.id },
 		}));
 
-		await Container.get(ExecutionMetadataRepository).save(metadataToSave);
+		await Container.get(DataSource).getRepository(ExecutionMetadata).save(metadataToSave);
 	}
 
 	await Container.get(DataSource)

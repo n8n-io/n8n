@@ -1,4 +1,4 @@
-import { snapshotPackageManifestSchema, packageManifestSchema } from '../manifest.schema';
+import { packageManifestSchema } from '../manifest.schema';
 import {
 	serializedSkillSnapshotSchema,
 	serializedVersionedSkillSchema,
@@ -33,7 +33,7 @@ const agent = {
 	config: { name: 'Agent', model: '', instructions: '', skills: [ref] },
 };
 const manifest = {
-	packageFormatVersion: '3',
+	packageFormatVersion: '1',
 	sourceN8nVersion: '3.6.0',
 	sourceId: 'source',
 	skills: [{ id: skill.id, name: 'Support', target: 'skills/support' }],
@@ -139,8 +139,7 @@ it.each([
 	expect(serializedVersionedAgentSchema.safeParse({ ...agent, config }).success).toBe(false);
 });
 
-it('accepts format 3 in the production manifest schema', () => {
-	expect(snapshotPackageManifestSchema.parse(manifest)).toEqual(manifest);
+it('accepts format 1 in the production manifest schema', () => {
 	expect(packageManifestSchema.parse(manifest)).toEqual(manifest);
 });
 
@@ -151,5 +150,5 @@ it.each([
 	{ ...manifest, selectedSkillIds: ['missing'] },
 	{ ...manifest, skills: [{ ...manifest.skills[0], target: '../support' }] },
 ])('rejects malformed or incompatible snapshot manifests', (input) => {
-	expect(snapshotPackageManifestSchema.safeParse(input).success).toBe(false);
+	expect(packageManifestSchema.safeParse(input).success).toBe(false);
 });

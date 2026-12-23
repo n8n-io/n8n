@@ -9,10 +9,18 @@ import { InstanceSettings } from 'n8n-core';
  * per-case results, and serves the REST surface the editor consumes.
  *
  * Main-process only — the reused tool-mock substrate can't cross a queue
- * boundary. Loaded by default; `101_agent_evals` gates access for each user.
+ * boundary, so runs and their workflow tools stay on the main that started
+ * them, also in queue mode. Loaded by default; `101_agent_evals` gates access for each user.
  */
 @BackendModule({ name: 'agent-evals', instanceTypes: ['main'] })
 export class AgentEvalsModule implements ModuleInterface {
+	async systemTasks() {
+		const { AgentEvalInterruptedRunSweepTask } = await import(
+			'./agent-eval-interrupted-run-sweep.task.js'
+		);
+		return [AgentEvalInterruptedRunSweepTask];
+	}
+
 	async entities() {
 		const { AgentGoldCase } = await import('./entities/agent-gold-case.entity.js');
 		const { AgentModelComparison } = await import('./entities/agent-model-comparison.entity.js');
@@ -49,6 +57,8 @@ export class AgentEvalsModule implements ModuleInterface {
 		// The runner can't resume runs interrupted by a restart — sweep any left
 		// over from a previous process so they don't poll as `running` forever.
 		await runner.cleanupInterruptedRuns();
+		// With more than one main, `AgentEvalInterruptedRunSweepTask` also ends the
+		// runs of mains that are gone.
 
 		// Same for model comparisons: a restart ends their background job. The sweep only ends comparisons
 		// with no heartbeat, so it keeps the ones that another main runs. The store above is set first,
