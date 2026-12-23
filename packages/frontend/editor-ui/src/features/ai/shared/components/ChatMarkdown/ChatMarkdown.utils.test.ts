@@ -24,6 +24,14 @@ describe('decorateResourceNames', () => {
 		expect(decorateResourceNames(content, resources)).toBe(content);
 	});
 
+	it('decorates a name that looks like a web address without a scheme', () => {
+		expect(
+			decorateResourceNames('Open refund-policy.md', [
+				{ type: 'data-table', id: 'dt1', name: 'refund-policy.md' },
+			]),
+		).toBe('Open [refund-policy.md](n8n-resource://data-table/dt1)');
+	});
+
 	it('ignores names shorter than three characters', () => {
 		expect(decorateResourceNames('Go AB', [{ type: 'workflow', id: '1', name: 'AB' }])).toBe(
 			'Go AB',
@@ -131,9 +139,17 @@ describe('decorateRestrictedTypeMentions', () => {
 		['a code span', '`Gmail Trigger` is restricted', [gmailTrigger]],
 		['a code block', '```\nGmail Trigger is restricted\n```', [gmailTrigger]],
 		['a code block with tilde fences', '~~~\nGmail Trigger is restricted\n~~~', [gmailTrigger]],
+		[
+			'a code block that opens on a list item',
+			'- ~~~\n  Gmail Trigger is restricted\n  ~~~',
+			[gmailTrigger],
+		],
+		['a code block in a quote', '> ~~~\n> Gmail Trigger is restricted\n> ~~~', [gmailTrigger]],
+		['an indented code block', 'Run:\n\n    Gmail Trigger is restricted', [gmailTrigger]],
 		['a bare URL', 'See https://example.org/Gmail, which is restricted.', [gmail]],
 		['a bare URL in a sentence without "restricted"', 'See https://example.org/Gmail.', [gmail]],
 		['a bare URL that starts with www', 'See www.example.org/Gmail for help.', [gmail]],
+		['a bare URL without a scheme', 'See example.org/Gmail for help.', [gmail]],
 		['another word', 'Gmail Triggers are restricted', [gmailTrigger]],
 	])('does not mark the name inside %s', (_, content, restrictedTypes) => {
 		expect(decorateRestrictedTypeMentions(content, restrictedTypes)).toBe(content);

@@ -1,4 +1,5 @@
 import type { PolicyViolation } from '@n8n/api-types';
+import MarkdownIt from 'markdown-it';
 
 export interface ChatResource {
 	type: string;
@@ -87,54 +88,80 @@ function findMarkdownLinkEnd(content: string, start: number): number | undefined
 	return undefined;
 }
 
-const TILDE_FENCE_OPEN = / {0,3}(~{3,})/y;
+interface TextRange {
+	start: number;
+	end: number;
+}
 
 /**
- * The end of a code block with `~~~` fences that starts at `start`. Without a closing fence,
- * the block continues to the end of the content, as in CommonMark.
+ * Parsers with the link rules of the chat. The Assistant chat makes a link of a bare domain,
+ * such as `example.org/page`. The agent chat does not, see `createChatLinkSafetyPlugin`.
  */
-function findTildeFenceEnd(content: string, start: number): number | undefined {
-	if (start > 0 && content[start - 1] !== '\n') return undefined;
-	TILDE_FENCE_OPEN.lastIndex = start;
-	const open = TILDE_FENCE_OPEN.exec(content);
-	if (!open) return undefined;
+const markdownWithDomainLinks = new MarkdownIt({ linkify: true });
+const markdownWithSchemeLinks = new MarkdownIt({ linkify: true });
+markdownWithSchemeLinks.linkify.set({ fuzzyLink: false });
 
-	const close = new RegExp(`^ {0,3}~{${open[1].length},}[ \\t]*$`, 'm');
-	const lineEnd = content.indexOf('\n', start);
-	if (lineEnd === -1) return content.length;
-	const match = close.exec(content.slice(lineEnd + 1));
-	return match ? lineEnd + 1 + match.index + match[0].length : content.length;
+const LINE_BREAK = /\r\n?|\n/g;
+
+function findRenderedRanges(content: string, domainLinks: boolean): TextRange[] {
+	const parser = domainLinks ? markdownWithDomainLinks : markdownWithSchemeLinks;
+	const lineStarts = [
+		0,
+		...[...content.matchAll(LINE_BREAK)].map((lineBreak) => lineBreak.index + lineBreak[0].length),
+	];
+	const lineOffset = (line: number) => lineStarts[line] ?? content.length;
+
+	const codeBlocks = parser
+		.parse(content, {})
+		.flatMap((token) =>
+			(token.type === 'fence' || token.type === 'code_block') && token.map
+				? [{ start: lineOffset(token.map[0]), end: lineOffset(token.map[1]) }]
+				: [],
+		);
+	const links = (parser.linkify.match(content) ?? []).map((link) => ({
+		start: link.index,
+		end: link.lastIndex,
+	}));
+	return [...codeBlocks, ...links];
 }
 
-/** A bare URL. The chat renders it as a link, so a name inside it must stay plain text. */
-const BARE_URL = /(?:[a-z][a-z0-9+.-]*:\/\/|www\.|mailto:)[^\s<>]+/iy;
-
-function findBareUrlEnd(content: string, start: number): number | undefined {
-	if (start > 0 && /[\w.+-]/.test(content[start - 1])) return undefined;
-	BARE_URL.lastIndex = start;
-	return BARE_URL.exec(content) ? BARE_URL.lastIndex : undefined;
+function renderedRangeReader(domainLinks: boolean) {
+	let cached: { content: string; ranges: TextRange[] } | undefined;
+	return (content: string) => {
+		if (cached?.content !== content) {
+			cached = { content, ranges: findRenderedRanges(content, domainLinks) };
+		}
+		return cached.ranges;
+	};
 }
 
-function findProtectedEnd(content: string, index: number): number | undefined {
+function findProtectedEnd(
+	content: string,
+	index: number,
+	renderedRanges: readonly TextRange[],
+): number | undefined {
+	const rendered = renderedRanges.find((range) => range.start <= index && index < range.end);
+	if (rendered) return rendered.end;
 	const char = content[index];
 	if (char === '`') return findCodeSpanEnd(content, index);
 	if (char === '[' && !isEscaped(content, index)) return findMarkdownLinkEnd(content, index);
-	return findTildeFenceEnd(content, index) ?? findBareUrlEnd(content, index);
+	return undefined;
 }
 
 /**
- * Calls `replaceSegment` on the text outside code spans, code blocks, links and bare URLs.
+ * Calls `replaceSegment` on the text outside code spans, links and `renderedRanges`.
  */
 function replaceUnprotectedMarkdownText(
 	content: string,
 	replaceSegment: (segment: string) => string,
+	renderedRanges: readonly TextRange[],
 ): string {
 	let result = '';
 	let segmentStart = 0;
 	let index = 0;
 
 	while (index < content.length) {
-		const protectedEnd = findProtectedEnd(content, index);
+		const protectedEnd = findProtectedEnd(content, index, renderedRanges);
 
 		if (protectedEnd !== undefined) {
 			result += replaceSegment(content.slice(segmentStart, index));
@@ -157,10 +184,10 @@ export function decorateResourceNames(content: string, resources: readonly ChatR
 	const entries = [...registry.values()]
 		.filter((entry) => entry.name.length >= 3)
 		.sort((a, b) => b.name.length - a.name.length);
-
+	const renderedRanges = renderedRangeReader(false);
 	let result = content;
 	for (const entry of entries) {
-		result = replaceUnprotectedMarkdownText(result, (segment) => {
+		const linkName = (segment: string) => {
 			const escaped = entry.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 			const startBoundary = /\w/.test(entry.name[0]) ? '\\b' : '(?<=^|[\\s,;:!?])';
@@ -177,7 +204,8 @@ export function decorateResourceNames(content: string, resources: readonly ChatR
 				const url = `n8n-resource://${entry.type}/${encodeURIComponent(entry.id)}`;
 				return `[${escapeMarkdownLinkText(name)}](${url})`;
 			});
-		});
+		};
+		result = replaceUnprotectedMarkdownText(result, linkName, renderedRanges(result));
 	}
 
 	return result;
@@ -239,6 +267,7 @@ export function decorateRestrictedTypeMentions(
 		.filter((entry) => entry.name.length >= 3)
 		.sort((a, b) => b.name.length - a.name.length);
 
+	const renderedRanges = renderedRangeReader(true);
 	let result = content;
 	for (const [position, entry] of entries.entries()) {
 		const url = `${RESTRICTED_TYPE_HREF_PREFIX}${encodeURIComponent(restrictedTypeId(entry.violation))}`;
@@ -265,8 +294,10 @@ export function decorateRestrictedTypeMentions(
 			);
 		};
 
-		result = replaceUnprotectedMarkdownText(result, mark(inSentence, 2));
-		if (!marked) result = replaceUnprotectedMarkdownText(result, mark(alone, 1));
+		result = replaceUnprotectedMarkdownText(result, mark(inSentence, 2), renderedRanges(result));
+		if (!marked) {
+			result = replaceUnprotectedMarkdownText(result, mark(alone, 1), renderedRanges(result));
+		}
 	}
 
 	return result;
