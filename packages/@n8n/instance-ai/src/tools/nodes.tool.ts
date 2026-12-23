@@ -33,6 +33,10 @@ import { needsModelSelection } from './nodes/model-selection';
 import { pickPreferredChatModelNode } from './nodes/preferred-chat-model';
 import { addSetupPreference, type NodeWithSetupPreference } from './nodes/setup-preference';
 import {
+	RESTRICTED_MATCHES_NEXT_STEP,
+	RESTRICTED_NODE_TYPE_NEXT_STEP,
+} from './shared/policy-refusal';
+import {
 	describeInputFiles,
 	inputItemFilesSchema,
 	readItemFiles,
@@ -334,7 +338,32 @@ async function resolveNodeTypeDefinitions(
 		}),
 	);
 
-	return { definitions };
+	if (!definitions.some((definition) => 'unavailable' in definition && definition.unavailable)) {
+		return { definitions };
+	}
+	const blocked = await readPolicyBlockedNodeTypes(context);
+	return {
+		definitions: definitions.map((definition) =>
+			'unavailable' in definition && definition.unavailable && blocked.has(definition.nodeType)
+				? {
+						nodeType: definition.nodeType,
+						content: '',
+						unavailable: definition.unavailable,
+						nextStep: RESTRICTED_NODE_TYPE_NEXT_STEP,
+					}
+				: definition,
+		),
+	};
+}
+
+/** A failed read blocks no type, so that `get_node_types` still answers. Save still enforces the policy. */
+async function readPolicyBlockedNodeTypes(context: InstanceAiContext): Promise<Set<string>> {
+	try {
+		const restricted = (await context.nodeService.listRestrictedNodes?.()) ?? [];
+		return new Set(restricted.map(({ name }) => name));
+	} catch {
+		return new Set();
+	}
 }
 
 async function handleSuggested(
@@ -702,24 +731,24 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 				}
 
 				const queries = new Set(queryList.map((query) => query.trim().toLowerCase()));
+				// Searches use the service name, without the tool suffix of agent tools or the trigger suffix of triggers.
+				const suffix = input.scope === 'agent_tool' ? / ?tool$/ : / ?trigger$/;
 				const restrictedMatches = restricted?.filter(({ name, displayName }) => {
 					if (nodeFilter && !nodeFilter(name)) return false;
 					const type = name.toLowerCase();
 					const shortType = type.slice(type.lastIndexOf('.') + 1);
 					const label = displayName.toLowerCase();
 					if (queries.has(label) || queries.has(type) || queries.has(shortType)) return true;
-
-					// Agent searches use the service name without the generated tool suffix.
 					return (
-						input.scope === 'agent_tool' &&
-						(queries.has(label.replace(/ tool$/, '')) ||
-							queries.has(shortType.replace(/tool$/, '')))
+						queries.has(label.replace(suffix, '')) || queries.has(shortType.replace(suffix, ''))
 					);
 				});
 				const enriched = await enrichSearchResults(context, [...matchedByName.values()], nodeTypes);
 				return {
 					...enriched,
-					...(restrictedMatches?.length ? { restrictedMatches } : {}),
+					...(restrictedMatches?.length
+						? { restrictedMatches, nextStep: RESTRICTED_MATCHES_NEXT_STEP }
+						: {}),
 					...(categorySummary
 						? {
 								categoryResults: categorySummary.results,

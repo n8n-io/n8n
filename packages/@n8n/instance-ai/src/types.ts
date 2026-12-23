@@ -1154,7 +1154,7 @@ export interface InstanceAiNodeService {
 		version?: number,
 		options?: { includeGatewayMetadata?: boolean },
 	): Promise<NodeDescription>;
-	/** Only for explaining policy restrictions in explicit name searches. */
+	/** The node types that a policy blocks. The types of a disabled module are not included. */
 	listRestrictedNodes?(): Promise<RestrictedNodeMatch[]>;
 	/** Return all node types with the richer fields needed by NodeSearchEngine. */
 	listSearchable(): Promise<SearchableNodeDescription[]>;

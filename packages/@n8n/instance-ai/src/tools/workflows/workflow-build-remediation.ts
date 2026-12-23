@@ -1,15 +1,13 @@
-import { POLICY_VIOLATION_KIND } from '@n8n/api-types';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
-import { isRecord } from '@n8n/utils/is-record';
-import { hasPolicyRefusalMarker } from 'n8n-workflow';
 
 import type { WorkflowSourceCompileFailureReason } from './workflow-source-compiler';
 import { isOutsideThreadProjectError } from '../../errors/outside-thread-project.error';
 import { isWorkflowEditorLockedError } from '../../errors/workflow-editor-locked.error';
 import { isWorkflowNotFoundError } from '../../errors/workflow-not-found.error';
 import { WorkflowSaveConflictError } from '../../errors/workflow-save-conflict.error';
-import { createRemediation } from '../../workflow-loop/remediation';
+import { POLICY_REFUSAL_REASON, createRemediation } from '../../workflow-loop/remediation';
 import type { RemediationMetadata } from '../../workflow-loop/workflow-loop-state';
+import { parsePolicyRefusal, policyRefusalGuidance } from '../shared/policy-refusal';
 
 export const INVALID_WORKFLOW_ID_GUIDANCE =
 	'Run workflow_builder_build_workflow through call_tool again with the same filePath and omit workflowId to create a new workflow only if that value was never a real n8n workflow id (for example an SDK slug). ' +
@@ -97,19 +95,13 @@ export function createSaveFailureRemediation(
 		});
 	}
 
-	if (
-		hasPolicyRefusalMarker(error) &&
-		isRecord(error) &&
-		Array.isArray(error.violations) &&
-		error.violations.length > 0 &&
-		error.violations.every(
-			(v: unknown) => isRecord(v) && v.kind === POLICY_VIOLATION_KIND.nodeTypeUnavailable,
-		)
-	) {
-		return createCodeFixableRemediation({
-			reason: 'node_type_unavailable',
-			guidance:
-				'Use search_nodes to find allowed alternatives for the blocked node types in the save error. Replace them in the source and rebuild. If no suitable alternative exists, explain the policy restriction to the user.',
+	const policyViolations = parsePolicyRefusal(error);
+	if (policyViolations) {
+		return createRemediation({
+			category: 'code_fixable',
+			shouldEdit: false,
+			reason: POLICY_REFUSAL_REASON,
+			guidance: policyRefusalGuidance(policyViolations),
 		});
 	}
 
