@@ -148,8 +148,5 @@ export class AgentDraftService {
 		}
 
 		await this.knowledge.addCollection(user, agentId, projectId, collectionId);
-
-		// The runtime decides on the collection tools when it is built.
-		this.runtimeCache.clearRuntimes(agentId);
 	}
 }
