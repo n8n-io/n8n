@@ -1,3 +1,13 @@
+## [3.7.5](https://github.com/n8n-io/n8n/compare/n8n@3.7.4...n8n@3.7.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ai-builder:** Keep onboarding prompts queued while the Assistant opens ([#48530](https://github.com/n8n-io/n8n/issues/48530)) ([2e7694e](https://github.com/n8n-io/n8n/commit/2e7694ec05e8a79fcfb82dbec7f0ea0497014959))
+* **core:** Read Azure Blob buffers with a single request ([#48362](https://github.com/n8n-io/n8n/issues/48362)) ([4202df4](https://github.com/n8n-io/n8n/commit/4202df420371aee282bcd0ee8c1b8d9d6b65999f))
+* **core:** Show execution data when a sub-workflow uses a team project credential ([#48483](https://github.com/n8n-io/n8n/issues/48483)) ([ef01210](https://github.com/n8n-io/n8n/commit/ef01210bbbdc7dbe9149fb72e13ad95c48d7a0a9))
+
+
 ## [3.7.4](https://github.com/n8n-io/n8n/compare/n8n@3.7.3...n8n@3.7.4) (2026-12-18)
 
 
