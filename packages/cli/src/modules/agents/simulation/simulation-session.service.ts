@@ -880,7 +880,10 @@ export class SimulationSessionService {
 			);
 			// A reset or a newer world can drop the session during the export. Its world must not
 			// come back in the store.
-			if (this.sessions.get(key) !== entry) return;
+			if (this.sessions.get(key) !== entry) {
+				if (entry.superseded) await this.markSaveLost(store, key, generation);
+				return;
+			}
 			const bytes = Buffer.byteLength(data);
 			if (bytes > this.maxSavedWorldBytes) {
 				// An old copy must not answer on another main: it would miss the writes since.

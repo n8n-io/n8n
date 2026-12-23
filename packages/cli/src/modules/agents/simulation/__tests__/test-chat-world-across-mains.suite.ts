@@ -1884,6 +1884,59 @@ export function describeTestChatAcrossMains(
 				expect(detailOf(next.session, next.toolCallId)).toBe(SAVE_LOST_DETAIL);
 			});
 
+			it('tells the user about a dropped turn whose world was replaced while its save exported it', async () => {
+				const gate = () => {
+					let open!: () => void;
+					const opened = new Promise<void>((resolve) => (open = resolve));
+					return { open, opened };
+				};
+				const [revisionRead, exported] = [gate(), gate()];
+				let holdRevision = false;
+				const revisionAsked = vi.fn();
+				const mainA = startMain('main-a', undefined, store, (connection) =>
+					delegateTo(connection, {
+						revision: async (key) => {
+							const revision = await connection.revision(key);
+							if (holdRevision) {
+								holdRevision = false;
+								revisionAsked();
+								await revisionRead.opened;
+							}
+							return revision;
+						},
+					}),
+				);
+				const mainB = startMain('main-b');
+				const testChatId = newTestChat();
+				await lockedTurn(mainA, testChatId, 'Send_Slack');
+				const dropped = await startTurn(mainA, testChatId);
+				await callTool(dropped, 'Send_Slack');
+				await lockedTurn(mainB, testChatId, 'Read_Slack');
+
+				// The next turn on main A reads the newer revision, then the save of the first turn starts.
+				holdRevision = true;
+				const replacing = lockedTurn(mainA, testChatId, 'Read_Slack');
+				await vi.waitFor(() => expect(revisionAsked).toHaveBeenCalled());
+				const saveWorld = mainA.backend.saveWorld.bind(mainA.backend);
+				const exporting = vi
+					.spyOn(mainA.backend, 'saveWorld')
+					.mockImplementationOnce(async (worldId) => {
+						const world = await saveWorld(worldId);
+						await exported.opened;
+						return world;
+					});
+				const save = dropped.saveWorld();
+				await vi.waitFor(() => expect(exporting).toHaveBeenCalled());
+				revisionRead.open();
+				await replacing;
+				exported.open();
+				await save;
+
+				const next = await lockedTurn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(next.session, next.toolCallId)).toBe(SAVE_LOST_DETAIL);
+			});
+
 			it('does not tell the user about a save that a reset dropped', async () => {
 				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
 				const testChatId = newTestChat();
