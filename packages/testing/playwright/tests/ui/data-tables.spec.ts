@@ -51,7 +51,7 @@ test.describe('Data Table list view', () => {
 	}) => {
 		const TEST_DATA_TABLE_NAME = `Data Table ${nanoid(8)}`;
 
-		await n8n.page.goto('projects/home/datatables');
+		await n8n.page.goto('home/datatables');
 
 		await n8n.dataTable.clickAddDataTableAction();
 
