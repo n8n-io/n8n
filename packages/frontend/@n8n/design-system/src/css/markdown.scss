@@ -1,20 +1,10 @@
-@use 'sass:meta';
+@use './mixins/code-theme';
 
-@include meta.load-css('highlight.js/styles/github.css');
-
-@mixin hljs-dark-theme {
-	@include meta.load-css('highlight.js/styles/github-dark-dimmed.css');
+:root {
+	@include code-theme.tokens;
 }
 
-[data-theme='dark'] {
-	@include hljs-dark-theme;
-}
-
-@media (prefers-color-scheme: dark) {
-	body:not([data-theme]) {
-		@include hljs-dark-theme;
-	}
-}
+@include code-theme.scopes;
 
 .n8n-markdown {
 	--n8n-markdown--spacing: calc(var(--n8n-markdown--font-size--base, var(--font-size--md)) / 2);

@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { N8nButton, N8nCard, N8nInputNumber, N8nText } from '@n8n/design-system';
+import { useRoute } from 'vue-router';
+import { I18nT } from 'vue-i18n';
+import { N8nButton, N8nCard, N8nInputNumber, N8nLink, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
 
+import { agentsEventBus } from '../agents.eventBus';
+import { AGENT_BUILDER_VIEW, PENDING_BUDGET_FOCUS_STATE } from '../constants';
 import {
 	parseBudgetAmount,
 	type BudgetAmountField,
@@ -47,8 +51,11 @@ const props = withDefaults(
 		canIncrease?: boolean;
 		/** True while the cap increase is being saved. */
 		pending?: boolean;
+		/** Locate the agent's builder view, for the dismissed state's Guardrails link. */
+		projectId?: string;
+		agentId?: string;
 	}>(),
-	{ canIncrease: false, pending: false },
+	{ canIncrease: false, pending: false, projectId: undefined, agentId: undefined },
 );
 
 const emit = defineEmits<{
@@ -62,6 +69,35 @@ const amount = ref<number | undefined>();
 
 const copy = computed(() => COPY[props.code]);
 const isCredits = computed(() => props.code === 'budget.credits');
+/** Budget notices other than the credits one point at the builder's Guardrails section. */
+const guardrailsRoute = computed(() =>
+	props.projectId && props.agentId && !isCredits.value
+		? {
+				name: AGENT_BUILDER_VIEW,
+				params: { projectId: props.projectId, agentId: props.agentId },
+				state: { [PENDING_BUDGET_FOCUS_STATE]: true },
+			}
+		: undefined,
+);
+const route = useRoute();
+/** True when the Guardrails link points at the page the user is already on. */
+const isOnBuilder = computed(
+	() =>
+		route.name === AGENT_BUILDER_VIEW &&
+		route.params.projectId === props.projectId &&
+		route.params.agentId === props.agentId,
+);
+
+function onGuardrailsLinkClick(event: MouseEvent) {
+	// New-tab intents (Cmd/Ctrl/middle-click) keep the default link behaviour.
+	if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+		return;
+	}
+	if (!isOnBuilder.value) return; // The link navigates, carrying the focus marker.
+	// A same-URL navigation is dropped as redundant, so ask the builder directly.
+	event.preventDefault();
+	agentsEventBus.emit('budgetFocusRequested', { agentId: props.agentId as string });
+}
 const field = computed<BudgetAmountField>(() =>
 	props.code === 'budget.session' ? 'sessionCostCapUsd' : 'monthlyBudgetUsd',
 );
@@ -91,7 +127,20 @@ function topUp() {
 				{{ i18n.baseText(copy.message) }}
 			</N8nText>
 			<N8nText v-if="dismissed" size="small" data-testid="agent-budget-notice-dismissed">
-				{{ i18n.baseText(copy.dismissed) }}
+				<I18nT :keypath="copy.dismissed" scope="global">
+					<template #link>
+						<N8nLink
+							v-if="guardrailsRoute"
+							:to="guardrailsRoute"
+							size="small"
+							data-testid="agent-budget-notice-guardrails-link"
+							@click="onGuardrailsLinkClick"
+						>
+							{{ i18n.baseText('agents.chat.budget.guardrailsLink') }}
+						</N8nLink>
+						<template v-else>{{ i18n.baseText('agents.chat.budget.guardrailsLink') }}</template>
+					</template>
+				</I18nT>
 			</N8nText>
 			<template v-else>
 				<label v-if="canIncrease && copy.input !== undefined" :class="$style.amount">

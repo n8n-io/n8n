@@ -1,7 +1,12 @@
 import { AGENT_CHAT_ERROR_CODES, type AgentSseEvent } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { UserRepository, type OperationContext, type User } from '@n8n/db';
-import { OnShutdown } from '@n8n/decorators';
+import {
+	HIGHEST_SHUTDOWN_PRIORITY,
+	OnPubSubEvent,
+	OnShutdown,
+	type PubSubCommandMap,
+} from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 
@@ -10,6 +15,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { AgentsCredentialProvider } from './adapters/agents-credential-provider';
 import { AgentChatExecutionService } from './agent-chat-execution.service';
+import { isAgentExecutionInterrupted } from './agent-execution-interrupted.error';
 import { AgentExecutionOrchestratorService } from './agent-execution-orchestrator.service';
 import { AgentExecutionService } from './agent-execution.service';
 import { AgentMessageQueueService, type ClaimedAgentMessage } from './agent-message-queue.service';
@@ -19,6 +25,7 @@ import { AgentTestRunService } from './agent-test-run.service';
 import type { AgentExecutionThread } from './entities/agent-execution-thread.entity';
 import type { AgentChatBridge } from './integrations/agent-chat-bridge';
 import { ChatIntegrationService } from './integrations/chat-integration.service';
+import { type AgentTurnClaim, AgentTurnGate } from './queue/agent-turn-gate.service';
 import { AgentMessageQueueRepository } from './repositories/agent-message-queue.repository';
 import { canUseSystemAgent } from './system-agents/system-agent-access';
 import { SystemAgentExecutionService } from './system-agents/system-agent-execution.service';
@@ -47,6 +54,7 @@ export class AgentMessageQueueConsumer {
 		private readonly logger: Logger,
 		private readonly systemAgents: SystemAgentRegistry,
 		private readonly systemAgentExecution: SystemAgentExecutionService,
+		private readonly gate: AgentTurnGate,
 	) {}
 
 	start(): void {
@@ -59,11 +67,18 @@ export class AgentMessageQueueConsumer {
 		void this.scan();
 	}
 
-	@OnShutdown()
+	/** Stop claiming at once, while running turns drain. See `AgentShutdownDrain`. */
+	@OnShutdown(HIGHEST_SHUTDOWN_PRIORITY)
 	stop(): void {
 		this.stopped = true;
 		clearInterval(this.timer);
 		this.queue.onAvailable = undefined;
+	}
+
+	/** Another process accepted work. Try to claim it here at once, not on the next scan. */
+	@OnPubSubEvent('agent-queue-available', { instanceType: 'main' })
+	handleQueueAvailable({ threadId }: PubSubCommandMap['agent-queue-available']): void {
+		this.kick(threadId);
 	}
 
 	/** Find queued sessions after a missed notification, a restart, or acceptance on another main. */
@@ -94,13 +109,17 @@ export class AgentMessageQueueConsumer {
 	/** Run messages in queue order until the session is empty, blocked, or unavailable on this main. */
 	private async drain(threadId: string): Promise<void> {
 		while (!this.stopped) {
-			if (!(await this.consumeNext(threadId))) return;
+			// An enqueue inside an agent turn can start this drain. Its turns take claims of their own.
+			if (!(await this.gate.outsideClaims(async () => await this.consumeNext(threadId)))) return;
+			// A turn ended here, so a turn that this main held may have room now.
+			if (this.gate.hasHeldTurns) void this.scan();
 		}
 	}
 
 	/** Claim and process one message. A bridge lease prevents teardown until the attempt finishes. */
 	private async consumeNext(threadId: string): Promise<boolean> {
 		let lease: ReturnType<ChatIntegrationService['acquireQueueBridge']>;
+		let turnClaim: AgentTurnClaim | undefined;
 		const controller = new AbortController();
 		try {
 			const claim = await this.chatExecutionService.withTurnLock(threadId, async (signal) => {
@@ -108,7 +127,14 @@ export class AgentMessageQueueConsumer {
 
 				const claimed = await this.queue.claimNext(threadId, async (item, thread, ctx) => {
 					if (this.stopped) return false;
-					if (item.payload.kind !== 'integration') return true;
+					// The last check: a place counts as taken until the execution starts, so take it
+					// only when every other check passed.
+					const takePlace = () => {
+						turnClaim?.release();
+						turnClaim = this.gate.claimQueued(item.createdAt.getTime());
+						return turnClaim !== undefined;
+					};
+					if (item.payload.kind !== 'integration') return takePlace();
 
 					const source = item.message.origin?.source;
 					if (!source) throw new UnexpectedError('Queued integration input has no source');
@@ -124,7 +150,7 @@ export class AgentMessageQueueConsumer {
 					if (this.stopped) return false;
 
 					// Removed connections fail the item. A missing or closing bridge leaves it pending.
-					if (!connection) return true;
+					if (!connection) return takePlace();
 
 					lease = this.integrations.acquireQueueBridge(
 						thread.agentId,
@@ -132,8 +158,10 @@ export class AgentMessageQueueConsumer {
 						item.payload.credentialId,
 					);
 
-					return lease !== undefined;
+					return lease !== undefined && takePlace();
 				});
+				// The claim started the execution, so the running execution counts from now on.
+				turnClaim?.release();
 
 				if (!claimed) return null;
 
@@ -165,6 +193,7 @@ export class AgentMessageQueueConsumer {
 
 			return true;
 		} finally {
+			turnClaim?.release();
 			lease?.release();
 		}
 	}
@@ -220,7 +249,9 @@ export class AgentMessageQueueConsumer {
 				return;
 			}
 
-			sender?.send(toChatErrorEvent(error, 'Chat failed'));
+			// The runtime may throw a plain abort error. The signal holds why this process stopped the turn.
+			const reported = isAgentExecutionInterrupted(signal.reason) ? signal.reason : error;
+			sender?.send(toChatErrorEvent(reported, 'Chat failed'));
 			this.logger.warn('Queued agent message failed', {
 				queueId: item.id,
 				executionId: admission.executionId,

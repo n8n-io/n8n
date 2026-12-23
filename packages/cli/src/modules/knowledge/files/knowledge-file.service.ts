@@ -9,7 +9,6 @@ import { isUniqueConstraintError, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, UnexpectedError } from '@n8n/errors';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
-import { formatMbOrGb } from '@n8n/utils/number/bytes';
 import { InstanceSettings } from 'n8n-core';
 import { createReadStream } from 'node:fs';
 import { unlink } from 'node:fs/promises';
@@ -26,6 +25,7 @@ import { KnowledgeCollectionSourceService } from '../retrieval/collection-source
 import { KnowledgeMirrorService } from '../retrieval/mirror.service';
 import { toKnowledgeFileContentDto } from './knowledge-file-content';
 import { KnowledgeFileStore, type KnowledgeFileStorageReference } from './knowledge-file-store';
+import { KnowledgeStorageUsageService } from './knowledge-storage-usage.service';
 import {
 	KnowledgeUploadError,
 	type KnowledgeUploadFailureReason,
@@ -109,6 +109,7 @@ export class KnowledgeFileService {
 		private readonly instanceSettings: InstanceSettings,
 		private readonly globalConfig: GlobalConfig,
 		private readonly config: KnowledgeConfig,
+		private readonly storageUsage: KnowledgeStorageUsageService,
 		logger: Logger,
 	) {
 		this.logger = logger.scoped('knowledge');
@@ -289,7 +290,12 @@ export class KnowledgeFileService {
 		writeFence: KnowledgeWriteRunner,
 	): void {
 		// An empty write through the fence rejects when the consumer no longer accepts writes.
-		this.mirrorService.syncMirrorInBackground(scope, async () => await writeFence(async () => {}));
+		this.mirrorService.syncMirrorInBackground(
+			scope,
+			async () => await writeFence(async () => {}),
+			// An agent over its storage limit is not pre-warmed. Each search syncs the mirror anyway.
+			async () => !(await this.storageUsage.isOverLimit(scope.agentId, {})),
+		);
 	}
 
 	/** For callers that store multer files themselves. Call it before the temp file is removed. */
@@ -423,17 +429,8 @@ export class KnowledgeFileService {
 		files: Array<Pick<KnowledgeUpload, 'originalname' | 'size'>>,
 	) {
 		const existingFiles = await this.fileRepository.findByAgentId(scope.agentId, {});
-		const existingTotalSizeBytes = existingFiles.reduce(
-			(total, file) => total + file.fileSizeBytes,
-			0,
-		);
 		const uploadTotalSizeBytes = files.reduce((total, file) => total + file.size, 0);
-		if (existingTotalSizeBytes + uploadTotalSizeBytes > this.config.maxTotalSizeBytes) {
-			throw new KnowledgeUploadError(
-				`Knowledge base limit reached. The total size can't be larger than ${formatMbOrGb(this.config.maxTotalSizeBytes)}.`,
-				'total_limit',
-			);
-		}
+		await this.storageUsage.assertAgentHasRoomForFiles(scope.agentId, uploadTotalSizeBytes, {});
 
 		const existingFileNames = new Set(existingFiles.map((file) => file.fileName));
 		const existingContentFileNames = new Set(

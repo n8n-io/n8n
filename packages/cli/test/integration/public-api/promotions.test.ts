@@ -28,7 +28,6 @@ import {
 	PROJECT_EDITOR_ROLE_SLUG,
 	PROJECT_VIEWER_ROLE_SLUG,
 	type ApiKeyScope,
-	type PromotionProjectAccessSettings,
 } from '@n8n/permissions';
 import { Cipher } from 'n8n-core';
 import nock from 'nock';
@@ -47,7 +46,6 @@ import { PromotionEnvironmentLockService } from '@/modules/promotions.ee/promoti
 import { PromotionEnvironmentResolver } from '@/modules/promotions.ee/promotion-environment.resolver';
 import { PromotionProvidersService } from '@/modules/promotions.ee/promotion-providers.service';
 import { PromotionsGitService } from '@/modules/promotions.ee/promotions-git.service';
-import { PromotionSettingsService } from '@/modules/promotions.ee/promotion-settings.service';
 import { PromotionsService } from '@/modules/promotions.ee/promotions.service';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
 import { resolvePublicApiRoutes } from '@/public-api/public-api-route-resolver';
@@ -137,13 +135,8 @@ describe('Promotions in Public API', () => {
 		return clone;
 	}
 
-	/** Resets the settings. `whoCanApprove` changes the system project roles, which every test in this file shares. */
-	async function setPromotionSettings(settings: Partial<PromotionProjectAccessSettings> = {}) {
-		await Container.get(PromotionSettingsService).update(owner, {
-			whoCanApprove: 'instanceAdmins',
-			...settings,
-		});
-		// No stored row, as on an instance that upgrades to this version.
+	/** Resets the settings. No stored row, as on an instance that upgrades to this version. */
+	async function setPromotionSettings() {
 		await Container.get(SettingsRepository).delete({ key: 'promotions.requireApproval' });
 	}
 
@@ -240,8 +233,6 @@ describe('Promotions in Public API', () => {
 		const deleteResponse = await agent.delete(`/promotions/environments/${id}`);
 		expect(deleteResponse.status).toBe(204);
 		expect(await environmentRows().findOneBy({ id })).toBeNull();
-		// The provider outlives its environment.
-		expect(await providerRows().findOneBy({ id: providerId })).not.toBeNull();
 	});
 
 	it('allows one apply and one promote instance environment with different repositories', async () => {
@@ -280,7 +271,7 @@ describe('Promotions in Public API', () => {
 
 		afterEach(async () => await setPromotionSettings());
 
-		it('changing the settings updates the project admin and editor roles and leaves custom project roles alone', async () => {
+		it('changing the settings leaves the project admin and editor roles and custom project roles alone', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const customRole = await createCustomRoleWithScopeSlugs([
 				'promotions:promote',
@@ -290,41 +281,32 @@ describe('Promotions in Public API', () => {
 			const emit = vi.spyOn(Container.get(EventService), 'emit');
 			onTestFinished(() => emit.mockRestore());
 
-			const widened = await agent.patch('/promotions/settings').send({
-				whoCanApprove: 'projectAdminsAndEditors',
-			});
-			expect(widened.status, JSON.stringify(widened.body)).toBe(200);
-			// Nothing stored yet, so the default applies.
-			expect(widened.body.requireApproval).toBe('whenConfigured');
-			expect(await scopesOf(PROJECT_EDITOR_ROLE_SLUG)).toEqual(
-				expect.arrayContaining(['promotions:promote', 'promotions:apply']),
-			);
-			emit.mockClear();
-
-			// whoCanApprove is left out, so it keeps its value.
-			const narrowed = await agent.patch('/promotions/settings').send({
+			const changed = await agent.patch('/promotions/settings').send({
 				requireApproval: 'alwaysRequired',
 			});
-			expect(narrowed.status, JSON.stringify(narrowed.body)).toBe(200);
+			expect(changed.status, JSON.stringify(changed.body)).toBe(200);
 
-			// The roles hold the promote, apply and read scopes by default.
-			const adminScopes = await scopesOf(PROJECT_ADMIN_ROLE_SLUG);
-			const editorScopes = await scopesOf(PROJECT_EDITOR_ROLE_SLUG);
-			const defaultScopes = ['promotions:promote', 'promotions:apply', 'promotions:readReviews'];
-			// whoCanApprove is still on its wider value.
-			expect(adminScopes).toEqual(
-				expect.arrayContaining([...defaultScopes, 'promotions:approveReviews']),
+			// The roles hold every promotion scope by default.
+			const promotionScopes = [
+				'promotions:promote',
+				'promotions:apply',
+				'promotions:readReviews',
+				'promotions:approveReviews',
+			];
+			expect(await scopesOf(PROJECT_ADMIN_ROLE_SLUG)).toEqual(
+				expect.arrayContaining(promotionScopes),
 			);
-			expect(editorScopes).toEqual(
-				expect.arrayContaining([...defaultScopes, 'promotions:approveReviews']),
+			expect(await scopesOf(PROJECT_EDITOR_ROLE_SLUG)).toEqual(
+				expect.arrayContaining(promotionScopes),
 			);
-			expect(await scopesOf(customRole.slug)).toEqual(
+			const customScopes = await scopesOf(customRole.slug);
+			expect(customScopes).toEqual(
 				expect.arrayContaining(['promotions:promote', 'promotions:apply', 'workflow:read']),
 			);
+			expect(customScopes).not.toContain('promotions:approveReviews');
 
 			const read = await agent.get('/promotions/settings');
 			expect(read.body).toEqual({
-				whoCanApprove: 'projectAdminsAndEditors',
 				reviewsEnabled: true,
 				requireApproval: 'alwaysRequired',
 				projectEnvironments: true,
@@ -341,23 +323,6 @@ describe('Promotions in Public API', () => {
 				settingName: 'promotions_require_approval',
 				value: 'alwaysRequired',
 			});
-
-			// Narrowing whoCanApprove takes approveReviews from the editor only. The defaults stay.
-			const approveNarrowed = await agent
-				.patch('/promotions/settings')
-				.send({ whoCanApprove: 'projectAdmins' });
-			expect(approveNarrowed.status, JSON.stringify(approveNarrowed.body)).toBe(200);
-			expect(await scopesOf(PROJECT_ADMIN_ROLE_SLUG)).toEqual(
-				expect.arrayContaining([...defaultScopes, 'promotions:approveReviews']),
-			);
-			const narrowedEditorScopes = await scopesOf(PROJECT_EDITOR_ROLE_SLUG);
-			expect(narrowedEditorScopes).toEqual(expect.arrayContaining(defaultScopes));
-			expect(narrowedEditorScopes).not.toContain('promotions:approveReviews');
-			expect(emit).toHaveBeenCalledWith('instance-policies-updated', {
-				user,
-				settingName: 'promotions_who_can_approve',
-				value: 'projectAdmins',
-			});
 		});
 
 		it('rejects a read or change without promotions:manageEnvironments on the role or the key, or with an unknown option', async () => {
@@ -369,23 +334,23 @@ describe('Promotions in Public API', () => {
 			});
 			const owners = testServer.publicApiAgentFor(owner);
 			const before = (await owners.get('/promotions/settings')).body;
-			const widened = { whoCanApprove: 'projectAdminsAndEditors' };
+			const change = { requireApproval: 'alwaysRequired' };
 
 			for (const caller of [member, promotionsOnlyOwner]) {
 				const agent = testServer.publicApiAgentFor(caller);
 				expect((await agent.get('/promotions/settings')).status).toBe(403);
-				expect((await agent.patch('/promotions/settings').send(widened)).status).toBe(403);
+				expect((await agent.patch('/promotions/settings').send(change)).status).toBe(403);
 				expect(
 					(await agent.patch('/promotions/settings').send({ projectEnvironments: true })).status,
 				).toBe(403);
 			}
 			const unknownOption = await owners
 				.patch('/promotions/settings')
-				.send({ whoCanApprove: 'everyone' });
+				.send({ requireApproval: 'everyone' });
 			expect(unknownOption.status).toBe(400);
 
 			// The settings of earlier versions are gone, so the strict body refuses them.
-			for (const removed of ['whoCanPromote', 'whoCanApply']) {
+			for (const removed of ['whoCanPromote', 'whoCanApprove', 'whoCanApply']) {
 				const response = await owners
 					.patch('/promotions/settings')
 					.send({ [removed]: 'projectAdmins' });
@@ -2242,25 +2207,28 @@ describe('Promotions in Public API', () => {
 		expect(response.status).toBe(400);
 	});
 
-	it('deletes a provider only once no environment uses it', async () => {
+	it('deletes a provider with the last environment that uses it', async () => {
 		const agent = testServer.publicApiAgentFor(owner);
 		const providerId = await createProvider(agent);
-		const environmentId = await createEnvironment(agent, { providerId });
+		const applyId = await createEnvironment(agent, { providerId });
+		const promoteId = await createEnvironment(agent, { providerId, ...promoteEnvironment });
 		const emit = vi.spyOn(Container.get(EventService), 'emit');
 		onTestFinished(() => emit.mockRestore());
 
+		expect((await agent.delete(`/promotions/environments/${applyId}`)).status).toBe(204);
 		const inUse = await agent.delete(`/promotions/providers/${providerId}`);
-		await agent.delete(`/promotions/environments/${environmentId}`);
-		const unused = await agent.delete(`/promotions/providers/${providerId}`);
+		const remaining = await agent.get(`/promotions/environments/${promoteId}`);
+		expect((await agent.delete(`/promotions/environments/${promoteId}`)).status).toBe(204);
 
 		expect(inUse.status).toBe(409);
-		expect(unused.status).toBe(204);
+		expect(remaining.body.provider.id).toBe(providerId);
 		expect(await providerRows().findOneBy({ id: providerId })).toBeNull();
-		// The database reports the deleted rows, so each delete emits once and the refused one not at all.
+		// The refused provider delete emits nothing.
 		const deletes = emit.mock.calls.filter(([name]) =>
 			['promotion-provider-deleted', 'promotion-environment-deleted'].includes(name),
 		);
 		expect(deletes.map(([name]) => name)).toEqual([
+			'promotion-environment-deleted',
 			'promotion-environment-deleted',
 			'promotion-provider-deleted',
 		]);
@@ -2392,8 +2360,11 @@ describe('Promotions in Public API', () => {
 			const shared = await createProvider(agent, { ...tokenProviderPayload, name: 'Shared' });
 			const other = await createProvider(agent, { ...tokenProviderPayload, name: 'Other' });
 			const instanceId = await createEnvironment(agent, { providerId: shared });
-			const teamId = await createProjectEnvironment(agent, 'Team', shared);
-			await createProjectEnvironment(agent, 'Unrelated', other);
+			const promoteId = await createEnvironment(agent, {
+				providerId: shared,
+				...promoteEnvironment,
+			});
+			await createProjectEnvironment(agent, 'Team', other);
 
 			const byProvider = await agent.get(`/promotions/environments?providerId=${shared}`);
 			const instanceOnly = await agent.get('/promotions/environments?scope=instance');
@@ -2402,27 +2373,45 @@ describe('Promotions in Public API', () => {
 			);
 
 			expect(byProvider.body.data.map((row: { id: string }) => row.id).sort()).toEqual(
-				[instanceId, teamId].sort(),
+				[instanceId, promoteId].sort(),
 			);
-			expect(instanceOnly.body.data.map((row: { id: string }) => row.id)).toEqual([instanceId]);
-			expect(combined.body.data.map((row: { id: string }) => row.id)).toEqual([teamId]);
+			expect(instanceOnly.body.data.map((row: { id: string }) => row.id).sort()).toEqual(
+				[instanceId, promoteId].sort(),
+			);
+			expect(combined.body.data).toEqual([]);
 		});
 
-		it('moves one environment to another provider and leaves the rest alone', async () => {
+		it('refuses to share the provider of a project environment', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
-			const first = await createProvider(agent, { ...tokenProviderPayload, name: 'First' });
-			const second = await createProvider(agent, { ...tokenProviderPayload, name: 'Second' });
-			const movedId = await createProjectEnvironment(agent, 'Moved', first);
-			const keptId = await createProjectEnvironment(agent, 'Kept', first);
+			const defaultProvider = await createProvider(agent);
+			const projectProvider = await createProvider(agent);
+			await createEnvironment(agent, { providerId: defaultProvider });
+			const projectId = await createProjectEnvironment(agent, 'Billing', projectProvider);
+			const create = async (over: object) =>
+				await agent.post('/promotions/environments').send({
+					name: 'Shared',
+					remote,
+					direction: 'apply',
+					settings: applySettings,
+					...over,
+				});
 
-			const moved = await agent
-				.put(`/promotions/environments/${movedId}`)
-				.send({ providerId: second });
-			const kept = await agent.get(`/promotions/environments/${keptId}`);
+			const refused = [
+				await create({ scope: 'projects', providerId: defaultProvider }),
+				await create({ scope: 'projects', providerId: projectProvider }),
+				await create({ scope: 'instance', providerId: projectProvider, ...promoteEnvironment }),
+				await agent
+					.put(`/promotions/environments/${projectId}`)
+					.send({ providerId: defaultProvider }),
+			];
 
-			expect(moved.status, JSON.stringify(moved.body)).toBe(200);
-			expect(moved.body.provider.id).toBe(second);
-			expect(kept.body.provider.id).toBe(first);
+			for (const { status, body } of refused) {
+				expect(status).toBe(409);
+				expect(body.message).toContain('A project environment needs its own provider');
+			}
+			expect(await environmentRows().count()).toBe(2);
+			const unchanged = await agent.get(`/promotions/environments/${projectId}`);
+			expect(unchanged.body.provider.id).toBe(projectProvider);
 		});
 
 		it('rechecks the remote URL when an environment moves to another provider', async () => {
@@ -2619,7 +2608,7 @@ describe('Promotions in Public API', () => {
 			expect(response.status).toBe(404);
 		});
 
-		it('removes the link when the environment is deleted', async () => {
+		it('removes the link and the provider when the environment is deleted', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const id = await createProjectEnvironment(agent, 'First');
 			const project = await createTeamProject('Team project', owner);
@@ -2630,6 +2619,7 @@ describe('Promotions in Public API', () => {
 			await agent.delete(`/promotions/environments/${id}`);
 
 			expect(await linkOf(project.id)).toBeNull();
+			expect(await providerRows().count()).toBe(0);
 		});
 
 		it('removes the link when the project is deleted', async () => {
@@ -2721,7 +2711,7 @@ describe('Promotions in Public API', () => {
 		it('refuses a new project environment while project environments are off, and still lists, edits, tests and deletes an existing one', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const providerId = await createProvider(agent);
-			const id = await createEnvironment(agent, { scope: 'projects', providerId });
+			const id = await createEnvironment(agent, { scope: 'projects' });
 			await turnOff();
 
 			const create = await agent.post('/promotions/environments').send({
@@ -2751,18 +2741,15 @@ describe('Promotions in Public API', () => {
 
 		it('lists the linked project of each environment', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
-			const providerId = await createProvider(agent);
-			const instanceId = await createEnvironment(agent, { providerId });
+			const instanceId = await createEnvironment(agent);
 			const linkedId = await createEnvironment(agent, {
 				name: 'Linked',
 				scope: 'projects',
-				providerId,
 				...promoteEnvironment,
 			});
 			const unlinkedId = await createEnvironment(agent, {
 				name: 'Unlinked',
 				scope: 'projects',
-				providerId,
 			});
 			const billing = await createTeamProject('Billing', owner);
 			const link = await agent.post(`/promotions/environments/${linkedId}/projects/${billing.id}`);
@@ -2789,12 +2776,10 @@ describe('Promotions in Public API', () => {
 
 			it('refuses to turn project environments off while a project environment exists, and saves nothing of the request', async () => {
 				const agent = testServer.publicApiAgentFor(owner);
-				const providerId = await createProvider(agent);
-				const instanceId = await createEnvironment(agent, { providerId });
+				const instanceId = await createEnvironment(agent);
 				const projectId = await createEnvironment(agent, {
 					name: 'Team',
 					scope: 'projects',
-					providerId,
 				});
 				const before = (await agent.get(path)).body;
 
@@ -3094,8 +3079,6 @@ describe('Promotions in Public API', () => {
 			// The member holds every promotion scope in Billing and none in Support.
 			await linkUserToProject(member, ownProject, PROJECT_ADMIN_ROLE_SLUG);
 			await linkUserToProject(member, otherProject, PROJECT_VIEWER_ROLE_SLUG);
-			onTestFinished(async () => await setPromotionSettings());
-			await setPromotionSettings({ whoCanApprove: 'projectAdmins' });
 
 			// Only these routes accept a project role, so they go to Support. Every other route goes to
 			// Billing, where the member holds every promotion scope, and still needs the instance role.
@@ -3747,12 +3730,10 @@ describe('Promotions in Public API', () => {
 
 		it('refuses the instance Promote and Apply routes on a project environment', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
-			const providerId = await createProvider(agent);
-			const applyId = await createEnvironment(agent, { scope: 'projects', providerId });
+			const applyId = await createEnvironment(agent, { scope: 'projects' });
 			const promoteId = await createEnvironment(agent, {
 				...promoteEnvironment,
 				scope: 'projects',
-				providerId,
 			});
 
 			const promote = await agent

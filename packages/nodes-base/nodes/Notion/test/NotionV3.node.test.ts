@@ -7,7 +7,7 @@ import type {
 	INodeExecutionData,
 	IPairedItemData,
 } from 'n8n-workflow';
-import { requestPath } from 'n8n-workflow';
+import { NodeOperationError, requestPath } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,6 +26,11 @@ vi.mock('../v3/transport', async () => ({
 	getDataSourceProperties: vi.fn(),
 	notionApiRequestV3: vi.fn(),
 	notionApiRequestAllItemsV3: vi.fn(),
+}));
+
+// A plain object inherits from `Object.prototype`, like the compiled CommonJS exports object
+vi.mock('../v3/actions/block/Block.resource', async (importActual) => ({
+	...(await importActual<object>()),
 }));
 
 const mockDownloadFiles = GenericFunctions.downloadFiles as Mock;
@@ -238,6 +243,24 @@ describe('NotionV3', () => {
 		],
 	])('maps %s manual filters with the UI value field', (_type, filter, expected) => {
 		expect(mapDataSourceFilter(filter, 'UTC')).toEqual(expected);
+	});
+
+	it.each([
+		['__proto__', 'valueOf'],
+		['constructor', 'valueOf'],
+		['block', 'description'],
+		['block', 'valueOf'],
+		['block', 'constructor'],
+		['block', 'toString'],
+	])('rejects the unsupported resource "%s" with operation "%s"', async (resource, operation) => {
+		const context = createMockExecuteFunction({ resource, operation });
+
+		const result = node.execute.call(context);
+
+		await expect(result).rejects.toThrow(NodeOperationError);
+		await expect(result).rejects.toThrow(
+			`The operation "${operation}" is not supported for resource "${resource}"`,
+		);
 	});
 
 	it('creates database pages with a data source parent', async () => {
