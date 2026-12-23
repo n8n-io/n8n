@@ -347,13 +347,24 @@ async function onChangeOutdated() {
 	await focusRowMenu();
 }
 
-async function onProjectChanged(stillInEnvironmentRepository: boolean) {
+async function onProjectChanged(
+	stillInEnvironmentRepository: boolean,
+	stillInDefaultRepository: boolean,
+) {
 	const change = projectChange.value;
 	projectChange.value = undefined;
+	const keptIn =
+		change && stillInDefaultRepository
+			? defaultEnvironmentNames.value[change.environment.direction]
+			: undefined;
 	await reloadEnvironments();
 	if (change?.to) {
 		showChangeToast(change.environment, [
 			addedMessage(change.environment, change.to),
+			keptIn &&
+				i18n.baseText('settings.promotions.projectEnvironments.project.toast.added.notRemoved', {
+					interpolate: { default: keptIn },
+				}),
 			stillInEnvironmentRepository &&
 				change.from &&
 				i18n.baseText('settings.promotions.projectEnvironments.toast.removed.notRemoved', {

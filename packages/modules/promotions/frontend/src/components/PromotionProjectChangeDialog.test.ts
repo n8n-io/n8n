@@ -41,6 +41,9 @@ describe('PromotionProjectChangeDialog', () => {
 		vi.resetAllMocks();
 		api.unlinkProjectFromPromotionEnvironment.mockResolvedValue({});
 		createTestingPinia();
+		api.linkProjectToPromotionEnvironment.mockImplementation(
+			async (_context, environmentId, projectId) => ({ environmentId, projectId }),
+		);
 		const settingsStore = mockedStore(useSettingsStore);
 		settingsStore.settings = {
 			...settingsStore.settings,
@@ -190,6 +193,6 @@ describe('PromotionProjectChangeDialog', () => {
 
 		await userEvent.click(within(element).getByRole('button', { name: 'Confirm' }));
 
-		await waitFor(() => expect(emitted('done')).toEqual([[true]]));
+		await waitFor(() => expect(emitted('done')).toEqual([[true, false]]));
 	});
 });

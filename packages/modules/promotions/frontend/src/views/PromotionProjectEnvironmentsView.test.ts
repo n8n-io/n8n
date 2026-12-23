@@ -193,6 +193,9 @@ describe('PromotionProjectEnvironmentsView', () => {
 		api.deletePromotionEnvironment.mockResolvedValue({});
 		api.unlinkProjectFromPromotionEnvironment.mockResolvedValue({});
 		createTestingPinia();
+		api.linkProjectToPromotionEnvironment.mockImplementation(
+			async (_context, environmentId, projectId) => ({ environmentId, projectId }),
+		);
 		const settingsStore = mockedStore(useSettingsStore);
 		settingsStore.settings = {
 			...settingsStore.settings,
@@ -653,6 +656,29 @@ describe('PromotionProjectEnvironmentsView', () => {
 			});
 			await waitFor(() =>
 				expect(screen.getByRole('button', { name: 'Actions for Orders production' })).toHaveFocus(),
+			);
+		});
+
+		it('warns that the default repository still holds the project when the Git host refuses the removal', async () => {
+			api.linkProjectToPromotionEnvironment.mockImplementation(
+				async (_context, environmentId, projectId) => ({
+					environmentId,
+					projectId,
+					warnings: [{ message: 'The Git host rejected the push.' }],
+				}),
+			);
+			renderView();
+
+			const dialog = await pick('Orders production', 'Orders');
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+			await waitFor(() =>
+				expect(showMessage).toHaveBeenCalledWith({
+					title: 'Environment Orders production updated',
+					message: `Orders now promotes to Orders production. Its files are still in the Production repository, because the Git host rejected the change. The next Promote of the default environment Production includes their removal. ${REMINDER}`,
+					type: 'warning',
+					duration: 0,
+				}),
 			);
 		});
 

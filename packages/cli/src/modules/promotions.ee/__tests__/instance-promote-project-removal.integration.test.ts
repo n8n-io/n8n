@@ -612,45 +612,58 @@ describe('Linking a project to its own Promote environment', () => {
 		expect(linkedEvents()).toEqual([]);
 	});
 
-	it.each([
-		{
-			case: 'the remote is not reachable',
-			message: /^Could not complete the Git operation/,
-			cause: async () => {
-				await rename(remoteUrl, `${remoteUrl}.offline`);
-				return async () => await rename(`${remoteUrl}.offline`, remoteUrl);
-			},
-		},
-		{
-			case: 'the remote rejects the push',
-			message:
-				/^The Git host rejected the push\. .*base branch of the instance Promote environment\. .*branch protection and push rules.*provider credentials to push/,
-			cause: async () => {
-				const hook = path.join(remoteUrl, 'hooks', 'pre-receive');
-				await writeFile(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-				return async () => await rm(hook);
-			},
-		},
-	])(
-		'fails with the Git error when $case, and links after the cause is fixed',
-		async ({ message, cause }) => {
-			const before = await head();
-			const fix = await cause();
+	it('fails and saves nothing when another Git error occurs, and links after the cause is fixed', async () => {
+		const before = await head();
+		await rename(remoteUrl, `${remoteUrl}.offline`);
 
-			const response = await link(ownPromote.id, orders.id);
-			await fix();
+		const response = await link(ownPromote.id, orders.id);
+		await rename(`${remoteUrl}.offline`, remoteUrl);
 
-			expect(response.status).toBe(400);
-			expect(response.body.message).toMatch(message);
-			expect(await head()).toBe(before);
-			expect(await linkRows()).toEqual([]);
-			expect(linkedEvents()).toEqual([]);
+		expect(response.status).toBe(400);
+		expect(response.body.message).toMatch(/^Could not complete the Git operation/);
+		expect(await head()).toBe(before);
+		expect(await linkRows()).toEqual([]);
+		expect(linkedEvents()).toEqual([]);
 
-			expect((await link(ownPromote.id, orders.id)).status).toBe(200);
-			expect(await commitsSince(before)).toBe(1);
-		},
-		30_000,
-	);
+		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
+		expect(await commitsSince(before)).toBe(1);
+	}, 30_000);
+
+	it('saves the link with a warning when the Git host refuses the push, and the next Promote of the default environment removes the project', async () => {
+		const before = await head();
+		const hook = path.join(remoteUrl, 'hooks', 'pre-receive');
+		await writeFile(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+
+		const response = await link(ownPromote.id, orders.id);
+		await rm(hook);
+
+		expect(response.status, JSON.stringify(response.body)).toBe(200);
+		expect(response.body).toEqual({
+			projectId: orders.id,
+			environmentId: ownPromote.id,
+			warnings: [
+				{
+					message: expect.stringMatching(
+						/^The Git host rejected the push to the base branch of the default Promote environment, .*still holds the project\. The next Promote of the default environment includes its removal\.$/,
+					),
+				},
+			],
+		});
+		expect(await head()).toBe(before);
+		expect(await linkRows()).toEqual([
+			{ projectId: orders.id, environmentId: ownPromote.id, direction: 'promote' },
+		]);
+		expect(linkedEvents()).toHaveLength(1);
+		expect(linkedEvents()[0][1]).not.toHaveProperty('commitSha');
+		expect(linkedEvents()[0][1]).not.toHaveProperty('instanceEnvironmentId');
+
+		const promoted = await Container.get(PromotionsService).promote(defaultEnvironment.id, owner, {
+			commitMessage: 'Next',
+		});
+		expect(promoted.status).toBe('promoted');
+		const manifest = await branchManifest();
+		expect(manifest.projects?.map(({ id }) => id)).toEqual([billing.id]);
+	}, 30_000);
 
 	it('reports a new link once', async () => {
 		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
@@ -977,6 +990,7 @@ describe('Unlinking a project from its own environment', () => {
 	] as const)(
 		'answers $status for $case, from the review records of n8n only',
 		async ({ state, projects, status }) => {
+			await newRemote('own');
 			expect((await link(ownPromote.id, orders.id)).status).toBe(200);
 			await insertHoldingReview(
 				ownPromote.id,
@@ -1166,68 +1180,81 @@ describe('Deleting a project environment with a linked project', () => {
 });
 
 describe('A project leaves a Promote environment whose repository does not take the removal', () => {
-	const causes = [
-		{
-			case: 'the repository is not reachable',
-			cause: async (dir: string) => {
-				await rename(dir, `${dir}.offline`);
-				return async () => await rename(`${dir}.offline`, dir);
-			},
-		},
-		{
-			case: 'the Git host rejects the push',
-			cause: async (dir: string) => {
-				const hook = path.join(dir, 'hooks', 'pre-receive');
-				await writeFile(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-				return async () => await rm(hook);
-			},
-		},
-	];
+	const rejectPushes = async (dir: string) => {
+		const hook = path.join(dir, 'hooks', 'pre-receive');
+		await writeFile(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+		return async () => await rm(hook);
+	};
 
-	it.each(causes)(
-		'removes the project with a warning when $case, and the repository still holds it',
-		async ({ cause }) => {
+	const takeOffline = async (dir: string) => {
+		await rename(dir, `${dir}.offline`);
+		return async () => await rename(`${dir}.offline`, dir);
+	};
+
+	it('removes the project with a warning when the Git host rejects the push, and the repository still holds it', async () => {
+		const ownRemote = await linkAndPromoteOrders();
+		const before = await head(ownRemote);
+		emit.mockClear();
+		const fix = await rejectPushes(ownRemote);
+
+		const response = await unlink(ownPromote.id, orders.id);
+		await fix();
+
+		expect(response.status, JSON.stringify(response.body)).toBe(200);
+		expect(response.body).toEqual({ warnings: [NOT_REMOVED_WARNING] });
+		expect(await head(ownRemote)).toBe(before);
+		expect(await holdsProject(ownRemote, orders.id)).toBe(true);
+		expect(await linkRows()).toEqual([]);
+		expect(unlinkedEvents()).toEqual([
+			[UNLINKED_EVENT, expect.not.objectContaining({ commitSha: expect.anything() })],
+		]);
+	}, 60_000);
+
+	it('removes the environment with a warning when the Git host rejects the push, and the repository still holds the project', async () => {
+		const ownRemote = await linkAndPromoteOrders();
+		const before = await head(ownRemote);
+		emit.mockClear();
+		const fix = await rejectPushes(ownRemote);
+
+		const response = await deleteEnvironment(ownPromote.id);
+		await fix();
+
+		expect(response.status, JSON.stringify(response.body)).toBe(200);
+		expect(response.body).toEqual({ warnings: [NOT_REMOVED_WARNING] });
+		expect(await head(ownRemote)).toBe(before);
+		expect(await holdsProject(ownRemote, orders.id)).toBe(true);
+		expect(
+			await Container.get(PromotionEnvironmentRepository).findExistingIds([ownPromote.id], {}),
+		).toEqual(new Set());
+		expect(unlinkedEvents()).toEqual([
+			[UNLINKED_EVENT, expect.not.objectContaining({ commitSha: expect.anything() })],
+		]);
+	}, 60_000);
+
+	it.each([
+		{ action: 'Remove project', run: async () => await unlink(ownPromote.id, orders.id) },
+		{ action: 'Remove environment', run: async () => await deleteEnvironment(ownPromote.id) },
+	])(
+		'$action fails and changes nothing when the repository is not reachable, and a retry removes the project',
+		async ({ run }) => {
 			const ownRemote = await linkAndPromoteOrders();
 			const before = await head(ownRemote);
 			emit.mockClear();
-			const fix = await cause(ownRemote);
+			const fix = await takeOffline(ownRemote);
 
-			const response = await unlink(ownPromote.id, orders.id);
+			const failed = await run();
 			await fix();
 
-			expect(response.status, JSON.stringify(response.body)).toBe(200);
-			expect(response.body).toEqual({ warnings: [NOT_REMOVED_WARNING] });
+			expect(failed.status, JSON.stringify(failed.body)).toBe(400);
 			expect(await head(ownRemote)).toBe(before);
-			expect(await holdsProject(ownRemote, orders.id)).toBe(true);
-			expect(await linkRows()).toEqual([]);
-			expect(unlinkedEvents()).toEqual([
-				[UNLINKED_EVENT, expect.not.objectContaining({ commitSha: expect.anything() })],
-			]);
-		},
-		60_000,
-	);
+			expect(await linkRows()).toContainEqual(expect.objectContaining({ environmentId: ownPromote.id }));
+			expect(unlinkedEvents()).toEqual([]);
 
-	it.each(causes)(
-		'removes the environment with a warning when $case, and the repository still holds the project',
-		async ({ cause }) => {
-			const ownRemote = await linkAndPromoteOrders();
-			const before = await head(ownRemote);
-			emit.mockClear();
-			const fix = await cause(ownRemote);
+			const retried = await run();
 
-			const response = await deleteEnvironment(ownPromote.id);
-			await fix();
-
-			expect(response.status, JSON.stringify(response.body)).toBe(200);
-			expect(response.body).toEqual({ warnings: [NOT_REMOVED_WARNING] });
-			expect(await head(ownRemote)).toBe(before);
-			expect(await holdsProject(ownRemote, orders.id)).toBe(true);
-			expect(
-				await Container.get(PromotionEnvironmentRepository).findExistingIds([ownPromote.id], {}),
-			).toEqual(new Set());
-			expect(unlinkedEvents()).toEqual([
-				[UNLINKED_EVENT, expect.not.objectContaining({ commitSha: expect.anything() })],
-			]);
+			expect(retried.status, JSON.stringify(retried.body)).toBe(200);
+			expect(retried.body).toEqual({});
+			expect(await holdsProject(ownRemote, orders.id)).toBe(false);
 		},
 		60_000,
 	);

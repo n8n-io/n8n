@@ -45,6 +45,7 @@ import { PromotionChangeService } from '@/modules/promotions.ee/promotion-change
 import { PromotionEnvironmentLockService } from '@/modules/promotions.ee/promotion-environment-lock.service';
 import { PromotionEnvironmentResolver } from '@/modules/promotions.ee/promotion-environment.resolver';
 import { PromotionProvidersService } from '@/modules/promotions.ee/promotion-providers.service';
+import { PromotionRemoteBranchMissingError } from '@/modules/promotions.ee/promotions-git.error';
 import { PromotionsGitService } from '@/modules/promotions.ee/promotions-git.service';
 import { PromotionsService } from '@/modules/promotions.ee/promotions.service';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
@@ -2469,17 +2470,17 @@ describe('Promotions in Public API', () => {
 			expect(list.status).toBe(200);
 			expect(list.body).toEqual({ projectIds: [project.id] });
 
-			failClone();
+			const clone = failClone();
+			const failed = await agent.delete(`/promotions/environments/${id}/projects/${project.id}`);
+			expect(failed.status).toBe(400);
+			expect(failed.body.message).toBe('Clone stopped for test');
+			const list2 = await agent.get(`/promotions/environments/${id}/projects`);
+			expect(list2.body).toEqual({ projectIds: [project.id] });
+
+			clone.mockRejectedValue(new PromotionRemoteBranchMissingError('main'));
 			const remove = await agent.delete(`/promotions/environments/${id}/projects/${project.id}`);
 			expect(remove.status).toBe(200);
-			expect(remove.body).toEqual({
-				warnings: [
-					{
-						message:
-							"n8n couldn't commit the removal to the base branch of this Promote environment. The files of the project are still in its repository. Remove them by hand if needed.",
-					},
-				],
-			});
+			expect(remove.body).toEqual({});
 
 			const listAfter = await agent.get(`/promotions/environments/${id}/projects`);
 			expect(listAfter.body).toEqual({ projectIds: [] });
@@ -2626,7 +2627,8 @@ describe('Promotions in Public API', () => {
 				(await agent.post(`/promotions/environments/${id}/projects/${project.id}`)).status,
 			).toBe(200);
 
-			await agent.delete(`/promotions/environments/${id}`);
+			failClone().mockRejectedValue(new PromotionRemoteBranchMissingError('main'));
+			expect((await agent.delete(`/promotions/environments/${id}`)).status).toBe(200);
 
 			expect(await linkOf(project.id)).toBeNull();
 			expect(await providerRows().count()).toBe(0);

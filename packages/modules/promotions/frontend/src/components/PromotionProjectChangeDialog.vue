@@ -25,7 +25,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
 	'update:open': [value: boolean];
-	done: [stillInEnvironmentRepository: boolean];
+	done: [stillInEnvironmentRepository: boolean, stillInDefaultRepository: boolean];
 	/** Emitted on close after a failure, because the server can have saved a part. */
 	outdated: [];
 }>();
@@ -115,10 +115,11 @@ async function confirm() {
 			stillInEnvironmentRepository.value = warnings.length > 0;
 			fromRemoved.value = !!props.to;
 		}
-		if (props.to)
-			await linkProjectToPromotionEnvironment(context, props.environment.id, props.to.id);
+		const linked = props.to
+			? await linkProjectToPromotionEnvironment(context, props.environment.id, props.to.id)
+			: undefined;
 		failed.value = false;
-		emit('done', stillInEnvironmentRepository.value);
+		emit('done', stillInEnvironmentRepository.value, (linked?.warnings ?? []).length > 0);
 	} catch (error) {
 		failed.value = true;
 		const reason = getErrorMessage(error);

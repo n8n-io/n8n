@@ -252,6 +252,7 @@ export class PromotionEnvironmentListPublicDto extends Z.class({
 export const promotionEnvironmentProjectPublicSchema = z.object({
 	projectId: n8nIdSchema,
 	environmentId: n8nIdSchema,
+	warnings: z.array(promotionPromoteWarningSchema).optional(),
 });
 
 export class PromotionEnvironmentProjectPublicDto extends Z.class(
