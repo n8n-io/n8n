@@ -106,7 +106,7 @@ function setup({
 	skillRefs.refsForDraft.mockResolvedValue([] as never);
 	const threadRepository = mock<AgentExecutionThreadRepository>();
 	threadRepository.findTestChatState.mockResolvedValue(
-		testChat === undefined ? undefined : { testChat, simulator: null },
+		testChat === undefined ? undefined : { testChat, simulator: null, hadWorld: false },
 	);
 	threadRepository.markTestChat.mockImplementation(async (_id, simulator) => simulator);
 	const executionRepository = mock<AgentExecutionRepository>();
@@ -213,12 +213,16 @@ describe('SimulationSessionService', () => {
 	});
 
 	describe('a new world for a test chat with earlier turns', () => {
-		/** A test chat that saved the simulator of `backend`, so its next turns use that backend. */
-		function setupSavedChat(backend: SimulationBackend) {
+		/**
+		 * A test chat that saved the simulator of `backend`, so its next turns use that backend.
+		 * `hadWorld` is false for a chat whose earlier turns opened no world.
+		 */
+		function setupSavedChat(backend: SimulationBackend, hadWorld = true) {
 			const ctx = setup({ testChat: true, backend });
 			ctx.threadRepository.findTestChatState.mockResolvedValue({
 				testChat: true,
 				simulator: { simulator: backend.id === 'shared-simulation-layer' ? 'gym' : 'llm-mock' },
+				hadWorld,
 			});
 			return ctx;
 		}
@@ -241,6 +245,16 @@ describe('SimulationSessionService', () => {
 			expect(backend.openWorld).toHaveBeenCalledWith(
 				expect.objectContaining({ lostWorld: 'world_missing' }),
 			);
+		});
+
+		it('reports no lost world when the chat never had a world', async () => {
+			const backend = statefulBackend(true);
+			const { service } = setupSavedChat(backend, false);
+
+			const session = await service.openForDraftRun(openInput);
+
+			expect(session?.worldId).toBe('world-1');
+			expect(vi.mocked(backend.openWorld).mock.calls[0][0]).not.toHaveProperty('lostWorld');
 		});
 
 		it('shows no lost-world message when the new world does not open either', async () => {
@@ -616,9 +630,24 @@ describe('SimulationSessionService', () => {
 
 		await session!.markTestChat();
 
-		expect(threadRepository.markTestChat).toHaveBeenCalledWith('chat-1', {
-			simulator: 'llm-mock',
-		});
+		expect(threadRepository.markTestChat).toHaveBeenCalledWith(
+			'chat-1',
+			{ simulator: 'llm-mock' },
+			false,
+		);
+	});
+
+	it('marks that the chat had a world on the first turn of a session with a world only', async () => {
+		const { service, threadRepository } = setup({ backend: llmBackend() });
+		const session = await service.openForDraftRun(openInput);
+
+		await session!.markTestChat();
+		await session!.markTestChat();
+
+		expect(threadRepository.markTestChat.mock.calls.map(([, , hadWorld]) => hadWorld)).toEqual([
+			true,
+			false,
+		]);
 	});
 
 	describe('simulator of a test chat', () => {
@@ -644,10 +673,11 @@ describe('SimulationSessionService', () => {
 
 			expect(gym.openWorld).toHaveBeenCalledWith(expect.objectContaining({ providers: ['slack'] }));
 			expect(llm.openWorld).not.toHaveBeenCalled();
-			expect(threadRepository.markTestChat).toHaveBeenCalledWith('chat-1', {
-				simulator: 'gym',
-				providers: ['slack'],
-			});
+			expect(threadRepository.markTestChat).toHaveBeenCalledWith(
+				'chat-1',
+				{ simulator: 'gym', providers: ['slack'] },
+				true,
+			);
 		});
 
 		it('keeps the saved simulator of a chat when the flag changes', async () => {
@@ -660,6 +690,7 @@ describe('SimulationSessionService', () => {
 			threadRepository.findTestChatState.mockResolvedValue({
 				testChat: true,
 				simulator: { simulator: 'gym' },
+				hadWorld: true,
 			});
 			simulatorFlag.pick.mockResolvedValue({ simulator: 'llm-mock' });
 
@@ -677,7 +708,11 @@ describe('SimulationSessionService', () => {
 				backend: llm,
 				otherBackend: gym,
 			});
-			threadRepository.findTestChatState.mockResolvedValue({ testChat: true, simulator: null });
+			threadRepository.findTestChatState.mockResolvedValue({
+				testChat: true,
+				simulator: null,
+				hadWorld: true,
+			});
 			threadRepository.markTestChat.mockImplementation(async (_id, simulator) => simulator);
 			simulatorFlag.pick.mockResolvedValue({ simulator: 'gym' });
 
@@ -687,9 +722,11 @@ describe('SimulationSessionService', () => {
 			expect(llm.openWorld).toHaveBeenCalled();
 			expect(gym.openWorld).not.toHaveBeenCalled();
 			expect(simulatorFlag.pick).not.toHaveBeenCalled();
-			expect(threadRepository.markTestChat).toHaveBeenCalledWith('chat-1', {
-				simulator: 'llm-mock',
-			});
+			expect(threadRepository.markTestChat).toHaveBeenCalledWith(
+				'chat-1',
+				{ simulator: 'llm-mock' },
+				true,
+			);
 		});
 
 		it('fails the turn and drops the session when another main saved another simulator', async () => {

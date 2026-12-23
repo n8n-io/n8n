@@ -65,6 +65,8 @@ describe('ExecutionRedactionService', () => {
 		ownershipService.getWorkflowProjectCached.mockResolvedValue(
 			mock<Project>({ id: 'team-project', type: 'team' }),
 		);
+		// Default: no team project owns a credential that a sub-workflow reported
+		credentialsPermissionChecker.findTeamOwnedCredentialIds.mockResolvedValue(new Set());
 		// Default: viewer can use every credential
 		credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
 			inaccessible: [],
@@ -1477,8 +1479,17 @@ describe('ExecutionRedactionService', () => {
 		describe('a sub-workflow credential', () => {
 			// The parent's own nodes reference no credential; its Execute Workflow task
 			// carries the credentials the sub-workflow run reported.
+			const callNode = (
+				name: string,
+				type: string,
+				parameters: INode['parameters'] = {},
+			): INode => ({ id: name, name, type, typeVersion: 1, position: [0, 0], parameters });
 			const parentCallingSubWorkflow = () => {
-				const execution = makeExecution({ policy: 'none', mode: 'manual', nodes: [] });
+				const execution = makeExecution({
+					policy: 'none',
+					mode: 'manual',
+					nodes: [callNode('Execute Workflow', 'n8n-nodes-base.executeWorkflow')],
+				});
 				execution.data.resultData.runData = {
 					'Execute Workflow': [
 						{ startTime: 0, executionTime: 0, usedCredentialIds: ['cred-1'] } as ITaskData,
@@ -1504,6 +1515,146 @@ describe('ExecutionRedactionService', () => {
 				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
 				expect(context.enforceCredentialUsabilityRedaction).toBe(true);
 				expect(context.userCanReveal).toBe(false);
+			});
+
+			it('does not redact the parent when a team project owns the credential', async () => {
+				credentialsPermissionChecker.findTeamOwnedCredentialIds.mockResolvedValue(
+					new Set(['cred-1']),
+				);
+				// The viewer cannot use the credential themselves.
+				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+					inaccessible: ['cred-1'],
+					deleted: [],
+				});
+
+				await service.processExecution(parentCallingSubWorkflow(), { user: mockUser });
+
+				expect(credentialsPermissionChecker.findTeamOwnedCredentialIds).toHaveBeenCalledWith([
+					'cred-1',
+				]);
+				expect(
+					credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser,
+				).not.toHaveBeenCalled();
+				expect(fullItemRedactionStrategy.apply).not.toHaveBeenCalled();
+			});
+
+			it('still checks a credential of an own node that a team project owns', async () => {
+				credentialsPermissionChecker.findTeamOwnedCredentialIds.mockResolvedValue(
+					new Set(['cred-1']),
+				);
+				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+					inaccessible: ['cred-1'],
+					deleted: [],
+				});
+				const execution = parentCallingSubWorkflow();
+				execution.workflowData.nodes = [nodeWithCredential('cred-1')];
+
+				await service.processExecution(execution, { user: mockUser });
+
+				expect(credentialsPermissionChecker.findTeamOwnedCredentialIds).toHaveBeenCalledWith([]);
+				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+				expect(context.enforceCredentialUsabilityRedaction).toBe(true);
+			});
+
+			const expectNoExemption = async (execution: RedactableExecution) => {
+				credentialsPermissionChecker.findTeamOwnedCredentialIds.mockResolvedValue(
+					new Set(['cred-1']),
+				);
+				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
+					inaccessible: ['cred-1'],
+					deleted: [],
+				});
+
+				await service.processExecution(execution, { user: mockUser });
+
+				expect(credentialsPermissionChecker.findTeamOwnedCredentialIds).toHaveBeenCalledWith([]);
+				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
+				expect(context.enforceCredentialUsabilityRedaction).toBe(true);
+			};
+
+			it.each([
+				['n8n-nodes-base.executeWorkflow'],
+				['@n8n/n8n-nodes-langchain.toolWorkflow'],
+				['@n8n/n8n-nodes-langchain.retrieverWorkflow'],
+			])('does not exempt a credential that an inline sub-workflow reported (%s)', async (type) => {
+				const execution = parentCallingSubWorkflow();
+				execution.workflowData.nodes = [
+					callNode('Execute Workflow', type, { source: 'parameter', workflowJson: '{}' }),
+				];
+
+				await expectNoExemption(execution);
+			});
+
+			it('checks what an inline sub-workflow reported with own access, also in an own workflow', async () => {
+				credentialsPermissionChecker.usesAnyCredentialInOwnWorkflow.mockResolvedValueOnce(true);
+				const execution = parentCallingSubWorkflow();
+				execution.workflowData.nodes = [
+					callNode('Execute Workflow', 'n8n-nodes-base.executeWorkflow', { source: 'parameter' }),
+				];
+
+				await service.processExecution(execution, { user: mockUser });
+
+				expect(
+					credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser,
+				).toHaveBeenCalledTimes(1);
+				expect(
+					credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser,
+				).toHaveBeenCalledWith(mockUser, ['cred-1'], {
+					ignoreGlobalUseScope: true,
+					excludeSeeOnlyRoles: false,
+				});
+			});
+
+			it('does not exempt a credential when an expression sets the source', async () => {
+				const execution = parentCallingSubWorkflow();
+				execution.workflowData.nodes = [
+					callNode('Execute Workflow', 'n8n-nodes-base.executeWorkflow', {
+						source: "={{ 'parameter' }}",
+					}),
+				];
+
+				await expectNoExemption(execution);
+			});
+
+			it('does not exempt a credential that an inline sub-workflow also reported', async () => {
+				const execution = parentCallingSubWorkflow();
+				execution.workflowData.nodes.push(
+					callNode('Inline', 'n8n-nodes-base.executeWorkflow', { source: 'parameter' }),
+				);
+				execution.data.resultData.runData.Inline = [
+					{ startTime: 0, executionTime: 0, usedCredentialIds: ['cred-1'] } as ITaskData,
+				];
+
+				await expectNoExemption(execution);
+			});
+
+			it('does not exempt a credential of a calling node that the workflow does not have', async () => {
+				const execution = parentCallingSubWorkflow();
+				execution.workflowData.nodes = [];
+
+				await expectNoExemption(execution);
+			});
+
+			it('exempts a credential of a stored workflow tool that an AI Agent also carries', async () => {
+				credentialsPermissionChecker.findTeamOwnedCredentialIds.mockResolvedValue(
+					new Set(['cred-1']),
+				);
+				const execution = parentCallingSubWorkflow();
+				execution.workflowData.nodes = [
+					callNode('Agent', '@n8n/n8n-nodes-langchain.agent'),
+					callNode('Tool', '@n8n/n8n-nodes-langchain.toolWorkflow', { source: 'database' }),
+				];
+				execution.data.resultData.runData = {
+					Agent: [{ startTime: 0, executionTime: 0, usedCredentialIds: ['cred-1'] } as ITaskData],
+					Tool: [{ startTime: 0, executionTime: 0, usedCredentialIds: ['cred-1'] } as ITaskData],
+				};
+
+				await service.processExecution(execution, { user: mockUser });
+
+				expect(credentialsPermissionChecker.findTeamOwnedCredentialIds).toHaveBeenCalledWith([
+					'cred-1',
+				]);
+				expect(fullItemRedactionStrategy.apply).not.toHaveBeenCalled();
 			});
 
 			it('does not redact the parent for a viewer who can use it', async () => {

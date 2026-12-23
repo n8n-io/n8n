@@ -97,6 +97,8 @@ const props = defineProps<{
 	agentUnsaved?: boolean;
 	ensureAgentPersisted?: () => Promise<void>;
 	configValidationIssues?: AgentConfigValidationIssue[];
+	/** Open and scroll to the budget ("Monthly usage") disclosure; a nonce, so repeats re-focus. */
+	focusBudget?: number;
 	/** Whether the header's Publish button can run now; the Chat chip's "Publish agent" follows it. */
 	publishReady?: boolean;
 	previewDisabledReason?: string;
@@ -547,6 +549,7 @@ defineExpose({ onSetupTaskAction });
 							:agent-id="agentId"
 							:disabled="childrenDisabled"
 							:validation-issues="configValidationIssues ?? []"
+							:focus-budget="focusBudget"
 							:tool-guardrails-enabled="approvalDestinationsEnabled"
 							:approval-context="approvalDestinationsEnabled ? guardrailApprovalContext : undefined"
 							@update:config="emit('update:config', $event)"

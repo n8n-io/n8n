@@ -1,8 +1,9 @@
 import { BufferWindowMemory } from '@langchain/classic/memory';
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import type { Tool } from '@langchain/core/tools';
+import type { MockInstance } from 'vitest';
 import { z } from 'zod/v3';
-import { zodToJsonSchema } from 'zod-to-json-schema';
+import { toolSchemaToJsonSchema } from '@utils/schemaParsing';
 
 import {
 	formatToOpenAIFunction,
@@ -12,10 +13,13 @@ import {
 	getChatMessages,
 } from '../helpers/utils';
 
-vi.mock('zod-to-json-schema', () => ({
-	zodToJsonSchema: vi.fn(),
+vi.mock('@utils/schemaParsing', () => ({
+	toolSchemaToJsonSchema: vi.fn(),
 }));
-const mockZodToJsonSchema = vi.mocked(zodToJsonSchema);
+// The tests return plain JSON Schema objects from the mock.
+const mockToolSchemaToJsonSchema = vi.mocked(toolSchemaToJsonSchema) as unknown as MockInstance<
+	() => object
+>;
 
 describe('OpenAI message history', () => {
 	it('should only get a limited number of messages', async () => {
@@ -80,7 +84,7 @@ describe('OpenAI formatting functions', () => {
 	describe('formatToOpenAIFunction', () => {
 		it('should format a tool to OpenAI function format', () => {
 			const mockSchema = { type: 'object', properties: { name: { type: 'string' } } };
-			mockZodToJsonSchema.mockReturnValue(mockSchema);
+			mockToolSchemaToJsonSchema.mockReturnValue(mockSchema);
 
 			const tool = createMockTool('test-tool', 'A test tool');
 
@@ -91,12 +95,12 @@ describe('OpenAI formatting functions', () => {
 				description: 'A test tool',
 				parameters: mockSchema,
 			});
-			expect(mockZodToJsonSchema).toHaveBeenCalledWith(tool.schema);
+			expect(mockToolSchemaToJsonSchema).toHaveBeenCalledWith(tool.schema);
 		});
 
 		it('should handle tool with empty description', () => {
 			const mockSchema = { type: 'object' };
-			mockZodToJsonSchema.mockReturnValue(mockSchema);
+			mockToolSchemaToJsonSchema.mockReturnValue(mockSchema);
 
 			const tool = createMockTool('test-tool', '');
 
@@ -113,7 +117,7 @@ describe('OpenAI formatting functions', () => {
 	describe('formatToOpenAITool', () => {
 		it('should format a tool to OpenAI tool format', () => {
 			const mockSchema = { type: 'object', properties: { value: { type: 'number' } } };
-			mockZodToJsonSchema.mockReturnValue(mockSchema);
+			mockToolSchemaToJsonSchema.mockReturnValue(mockSchema);
 
 			const tool = createMockTool('calculator', 'A calculator tool');
 
@@ -127,7 +131,7 @@ describe('OpenAI formatting functions', () => {
 					parameters: mockSchema,
 				},
 			});
-			expect(mockZodToJsonSchema).toHaveBeenCalledWith(tool.schema);
+			expect(mockToolSchemaToJsonSchema).toHaveBeenCalledWith(tool.schema);
 		});
 
 		it('should handle complex schema', () => {
@@ -140,7 +144,7 @@ describe('OpenAI formatting functions', () => {
 				},
 				required: ['query'],
 			};
-			mockZodToJsonSchema.mockReturnValue(mockSchema);
+			mockToolSchemaToJsonSchema.mockReturnValue(mockSchema);
 
 			const tool = createMockTool('search-tool', 'Search functionality');
 
@@ -160,7 +164,7 @@ describe('OpenAI formatting functions', () => {
 	describe('formatToOpenAIAssistantTool', () => {
 		it('should format a tool to OpenAI assistant tool format', () => {
 			const mockSchema = { type: 'object', properties: { message: { type: 'string' } } };
-			mockZodToJsonSchema.mockReturnValue(mockSchema);
+			mockToolSchemaToJsonSchema.mockReturnValue(mockSchema);
 
 			const tool = createMockTool('message-tool', 'Send a message');
 
@@ -174,12 +178,12 @@ describe('OpenAI formatting functions', () => {
 					parameters: mockSchema,
 				},
 			});
-			expect(mockZodToJsonSchema).toHaveBeenCalledWith(tool.schema);
+			expect(mockToolSchemaToJsonSchema).toHaveBeenCalledWith(tool.schema);
 		});
 
 		it('should handle tool with no required fields', () => {
 			const mockSchema = { type: 'object', properties: {} };
-			mockZodToJsonSchema.mockReturnValue(mockSchema);
+			mockToolSchemaToJsonSchema.mockReturnValue(mockSchema);
 
 			const tool = createMockTool('simple-tool', 'A simple tool');
 
@@ -203,7 +207,7 @@ describe('OpenAI formatting functions', () => {
 				properties: { input: { type: 'string' } },
 				required: ['input'],
 			};
-			mockZodToJsonSchema.mockReturnValue(mockSchema);
+			mockToolSchemaToJsonSchema.mockReturnValue(mockSchema);
 
 			const tool = createMockTool('input-tool', 'Process input');
 
@@ -216,7 +220,7 @@ describe('OpenAI formatting functions', () => {
 				strict: true,
 				description: 'Process input',
 			});
-			expect(mockZodToJsonSchema).toHaveBeenCalledWith(tool.schema);
+			expect(mockToolSchemaToJsonSchema).toHaveBeenCalledWith(tool.schema);
 		});
 
 		it('should format a tool with non-strict mode when not all properties are required', () => {
@@ -228,7 +232,7 @@ describe('OpenAI formatting functions', () => {
 				},
 				required: ['required'],
 			};
-			mockZodToJsonSchema.mockReturnValue(mockSchema);
+			mockToolSchemaToJsonSchema.mockReturnValue(mockSchema);
 
 			const tool = createMockTool('mixed-tool', 'Tool with required and optional fields');
 
@@ -252,7 +256,7 @@ describe('OpenAI formatting functions', () => {
 				},
 				required: ['required'],
 			};
-			mockZodToJsonSchema.mockReturnValue(mockSchema);
+			mockToolSchemaToJsonSchema.mockReturnValue(mockSchema);
 
 			const tool = createMockTool('no-required-tool', 'Tool with no required fields');
 
@@ -276,7 +280,7 @@ describe('OpenAI formatting functions', () => {
 				required: ['required'],
 				additionalProperties: false,
 			};
-			mockZodToJsonSchema.mockReturnValue(mockSchema);
+			mockToolSchemaToJsonSchema.mockReturnValue(mockSchema);
 
 			const tool = createMockTool(
 				'empty-additional-properties-tool',
@@ -303,7 +307,7 @@ describe('OpenAI formatting functions', () => {
 				required: ['required'],
 				additionalProperties: true,
 			};
-			mockZodToJsonSchema.mockReturnValue(mockSchema);
+			mockToolSchemaToJsonSchema.mockReturnValue(mockSchema);
 
 			const tool = createMockTool(
 				'additional-properties-true-tool',
@@ -330,7 +334,7 @@ describe('OpenAI formatting functions', () => {
 				required: ['required'],
 				additionalProperties: { type: 'string' },
 			};
-			mockZodToJsonSchema.mockReturnValue(mockSchema);
+			mockToolSchemaToJsonSchema.mockReturnValue(mockSchema);
 
 			const tool = createMockTool(
 				'not-empty-additional-properties-tool',
@@ -357,7 +361,7 @@ describe('OpenAI formatting functions', () => {
 				required: ['required'],
 				additionalProperties: {},
 			};
-			mockZodToJsonSchema.mockReturnValue(mockSchema);
+			mockToolSchemaToJsonSchema.mockReturnValue(mockSchema);
 
 			const tool = createMockTool(
 				'empty-additional-properties-tool',
@@ -383,7 +387,7 @@ describe('OpenAI formatting functions', () => {
 				},
 				additionalProperties: {},
 			};
-			mockZodToJsonSchema.mockReturnValue(mockSchema);
+			mockToolSchemaToJsonSchema.mockReturnValue(mockSchema);
 
 			const tool = createMockTool(
 				'empty-additional-properties-tool',

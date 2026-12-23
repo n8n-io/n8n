@@ -7,7 +7,7 @@ import type { AppliedFault } from './execute';
 import { runSchedule } from './execute';
 import type { Fault, FaultKind, MenuOptions, ScheduledFault, Upstream } from './schedule';
 import { generateSchedule } from './schedule';
-import { HOOK_DIR, hitBetween, hook } from '../hooks/control';
+import { hitCount, hook } from '../hooks/control';
 import type { HookSpec, Role } from '../hooks/spec';
 import { FILES } from '../hooks/spec';
 import type { Violation } from '../invariants';
@@ -17,7 +17,7 @@ import type { Container, Signal } from '../process';
 import { docker, freeze, logs, signal, startAgain, until, waitForExit } from '../process';
 import type { StackOptions } from '../stack';
 import { CONTROL_POSTGRES, ENGINE_POSTGRES, HarnessStack } from '../stack';
-import { scaledEngineTimers } from '../timeouts';
+import { scaledEngineTimers, scaledTimeouts } from '../timeouts';
 import { ENGINE_V2_SETTINGS } from '../workflows';
 import type { WorkloadRequest } from '../workload';
 import { Workload } from '../workload';
@@ -30,7 +30,7 @@ export const CHAOS_HOOKS: HookSpec[] = [
 		target: '',
 		method: 'extendLock',
 		kind: 'drop',
-		returns: 1,
+		returns: 0,
 		lazy: true,
 	},
 	{
@@ -42,6 +42,11 @@ export const CHAOS_HOOKS: HookSpec[] = [
 		phase: 'before',
 	},
 ];
+
+const SCALE = 6;
+
+/** Twice the scaled Bull lock duration. */
+const LONG_JOB_MS = 2 * Number(scaledTimeouts(SCALE).QUEUE_WORKER_LOCK_DURATION);
 
 export type EngineMode = NonNullable<StackOptions['engine']>;
 
@@ -111,6 +116,8 @@ export interface ChaosOptions {
 	kinds: FaultKind[];
 	settleMs: number;
 	outDir?: string;
+	/** The TEST_IMAGE_N8N value, kept for the replay command and record.json; the stack reads the variable itself. */
+	image?: string;
 }
 
 export interface ChaosResult {
@@ -127,10 +134,12 @@ export interface ChaosProfile {
 	stack: Pick<StackOptions, 'workers' | 'engine' | 'hooks'>;
 	menu: Omit<MenuOptions, 'kinds'>;
 	settings: Record<string, unknown>;
+	longJobMs: number;
 	check: (
 		workload: Workload,
 		requests: WorkloadRequest[],
 		settleMs: number,
+		faults: Fault[],
 	) => Promise<{ record: unknown; executions: number; violations: Violation[] }>;
 }
 
@@ -150,12 +159,13 @@ export function chaosProfile({
 				hookPoints: CHAOS_HOOKS.map((h) => h.point),
 			},
 			settings: {},
-			check: async (workload, requests, settleMs) => {
-				const record = await workload.record(requests, settleMs);
+			longJobMs: LONG_JOB_MS,
+			check: async (workload, requests, settleMs, faults) => {
+				const record = await workload.record(requests, LONG_JOB_MS + settleMs);
 				return {
 					record,
 					executions: Object.keys(record.executions).length,
-					violations: checkWorkload(record),
+					violations: checkWorkload(record, faults),
 				};
 			},
 		};
@@ -178,6 +188,7 @@ export function chaosProfile({
 					: { main: ['postgres'] },
 		},
 		settings: ENGINE_V2_SETTINGS,
+		longJobMs: 0,
 		check: async (workload, requests, settleMs) => {
 			const record = await workload.recordEngine(requests, settleMs);
 			return {
@@ -189,31 +200,14 @@ export function chaosProfile({
 	};
 }
 
-export function chaosSchedule(options: ChaosOptions): ScheduledFault[] {
-	return generateSchedule(
-		options.seed,
-		{ ...chaosProfile(options).menu, kinds: options.kinds },
-		options.faults,
-		options.durationMs,
-	);
+export function chaosMenu(
+	options: Pick<ChaosOptions, 'workers' | 'engine' | 'kinds'>,
+): MenuOptions {
+	return { ...chaosProfile(options).menu, kinds: options.kinds };
 }
 
-/** Waits until the log shows a hit of the point logged at or after `from`; false at the timeout. */
-export async function hitSince(
-	readLog: () => Promise<string>,
-	point: string,
-	from: number,
-	timeoutMs: number,
-): Promise<boolean> {
-	return await until(
-		`hit ${point}`,
-		async () => hitBetween(await readLog(), point, from, Date.now()),
-		timeoutMs,
-		250,
-	).then(
-		() => true,
-		() => false,
-	);
+export function chaosSchedule(options: ChaosOptions): ScheduledFault[] {
+	return generateSchedule(options.seed, chaosMenu(options), options.faults, options.durationMs);
 }
 
 const SERVICES = {
@@ -278,32 +272,29 @@ function harnessExecutor(harness: HarnessStack) {
 			}
 			case 'hook': {
 				const point = hook([container], fault.point);
-				if (crashPoints.has(fault.point)) {
-					const armedAt = Date.now();
-					await point.arm();
-					const hit = await hitSince(
-						async () => await logs(container),
-						fault.point,
-						armedAt,
-						fault.forMs,
-					);
-					await point.disarm();
-					const fired = hit || hitBetween(await logs(container), fault.point, armedAt, Date.now());
-					if (fired) await restart(container, 'SIGKILL');
-					return { hit: fired };
-				}
-				const armedAt = Date.now();
+				const crash = crashPoints.has(fault.point);
+				const hits = async () => hitCount(await logs(container), fault.point);
+				const before = await hits();
 				await point.arm();
-				await sleep(fault.forMs);
+				if (crash)
+					await until(
+						`hit ${fault.point}`,
+						async () => (await hits()) > before,
+						fault.forMs,
+						250,
+					).catch(() => undefined);
+				else await sleep(fault.forMs);
 				await point.disarm();
-				return { hit: hitBetween(await logs(container), fault.point, armedAt, Date.now()) };
+				const hit = (await hits()) > before;
+				if (crash && hit) await restart(container, 'SIGKILL');
+				return { hit };
 			}
 		}
 	};
 }
 
 /** Brings every n8n container back to running, unfrozen, with a clean network and no armed hooks. */
-async function heal(harness: HarnessStack) {
+async function heal(harness: HarnessStack, hookPoints: string[]) {
 	for (const { container } of harness.n8nContainers()) {
 		const status = (
 			await docker('inspect', '--format', '{{.State.Status}}', container.getId())
@@ -311,11 +302,7 @@ async function heal(harness: HarnessStack) {
 		if (status === 'paused') await freeze(container, false);
 		if (status === 'exited') await startAgain(container);
 		if (status !== 'exited') await network.restore(container).catch(() => undefined);
-		await container.exec([
-			'node',
-			'-e',
-			`const fs = require('fs'); for (const f of fs.readdirSync(${JSON.stringify(HOOK_DIR)})) if (f.endsWith('.arm')) fs.rmSync(${JSON.stringify(HOOK_DIR)} + '/' + f);`,
-		]);
+		for (const point of hookPoints) await hook([container], point).disarm();
 	}
 }
 
@@ -328,7 +315,7 @@ export async function chaosRun(
 	const harness = await HarnessStack.start({
 		name: `chaos-${options.seed}`,
 		runners: 'internal',
-		scale: 6,
+		scale: SCALE,
 		...profile.stack,
 	});
 	let started: Workload | undefined;
@@ -336,16 +323,17 @@ export async function chaosRun(
 		await harness.api.signIn();
 		const workload = await Workload.setup(harness, profile.settings);
 		started = workload;
-		workload.start(options.perSecond);
+		workload.start(options.perSecond, profile.longJobMs);
 		const applied = await runSchedule(schedule, harnessExecutor(harness), { now: Date.now, sleep });
 		const remaining = options.durationMs - Math.max(0, ...applied.map((a) => a.endedMs));
 		if (remaining > 0) await sleep(remaining);
 		const requests = await workload.stop();
-		await heal(harness);
+		await heal(harness, profile.menu.hookPoints ?? []);
 		const { record, executions, violations } = await profile.check(
 			workload,
 			requests,
 			options.settleMs,
+			applied.map((a) => a.fault),
 		);
 		if (options.outDir) {
 			const dir = join(options.outDir, `seed-${options.seed}-${Date.now()}`);
@@ -355,7 +343,7 @@ export async function chaosRun(
 			}
 			writeFileSync(
 				join(dir, 'record.json'),
-				JSON.stringify({ schedule, applied, record }, null, 2),
+				JSON.stringify({ options, schedule, applied, record }, null, 2),
 			);
 		}
 		return {

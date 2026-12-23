@@ -1,10 +1,14 @@
 import { AgentHitlOptionsQuerySchema } from './agent-hitl.schema';
 import { jsonParse } from 'n8n-workflow';
 import { z, type ZodRawShape } from 'zod';
+import { customFieldValuesInputSchema } from '../dto/custom-fields/custom-field-values.schema';
 import { isoDateTime } from '../schemas/iso-date-time.schema';
 
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
+import { OptionsRequestDto } from '../dto/dynamic-node-parameters/options-request.dto';
+import { ResourceLocatorRequestDto } from '../dto/dynamic-node-parameters/resource-locator-request.dto';
+import { ResourceMapperFieldsRequestDto } from '../dto/dynamic-node-parameters/resource-mapper-fields-request.dto';
 import {
 	MAX_AGENT_CHAT_ATTACHMENT_BASE64_LENGTH,
 	MAX_AGENT_CHAT_ATTACHMENT_FILENAME_LENGTH,
@@ -398,6 +402,7 @@ const createAgentShape = {
 	skills: z.record(z.string(), agentSkillSchema).optional(),
 	/** Tag ids assigned to the new agent, as the workflow create endpoint takes them. */
 	tags: z.array(z.string().min(1)).max(50).optional(),
+	customFields: customFieldValuesInputSchema.optional(),
 };
 
 const createAgentSchema = z
@@ -424,6 +429,8 @@ export class CreateAgentDto implements CreateAgent {
 	declare skills?: CreateAgent['skills'];
 
 	declare tags?: CreateAgent['tags'];
+
+	declare customFields?: CreateAgent['customFields'];
 
 	static schema = createAgentSchema;
 
@@ -489,6 +496,7 @@ export class UpdateAgentConfigDto extends Z.class({
 	 * tags alone"; an empty array clears them.
 	 */
 	tags: z.array(z.string().min(1)).max(50).optional(),
+	customFields: customFieldValuesInputSchema.optional(),
 }) {}
 
 function isPlainObject(value: unknown): boolean {
@@ -756,6 +764,7 @@ const updateAgentObjectSchema = z
 		config: z.record(z.string(), z.unknown()),
 		baseConfigHash: z.string().nullable().optional(),
 		configHash: z.string().nullable().optional(),
+		customFields: customFieldValuesInputSchema.optional(),
 		id: strippedAgentField,
 		name: strippedAgentField,
 		projectId: strippedAgentField,
@@ -791,9 +800,10 @@ const updateAgentSchema = updateAgentObjectSchema
 			});
 		}
 	})
-	.transform(({ config, baseConfigHash, configHash }) => ({
+	.transform(({ config, baseConfigHash, configHash, customFields }) => ({
 		config,
 		baseConfigHash: baseConfigHash !== undefined ? baseConfigHash : (configHash ?? null),
+		...(customFields ? { customFields } : {}),
 	}));
 
 type UpdateAgent = z.infer<typeof updateAgentSchema>;
@@ -807,6 +817,8 @@ export class UpdateAgentDto implements UpdateAgent {
 	declare config: UpdateAgent['config'];
 
 	declare baseConfigHash: UpdateAgent['baseConfigHash'];
+
+	declare customFields?: UpdateAgent['customFields'];
 
 	static schema = updateAgentSchema;
 
@@ -1345,6 +1357,22 @@ export class AgentTaskCancellationDto extends Z.class({
 export class AgentTestRunResetDto extends Z.class({
 	sessionId: z.string().trim().min(1),
 }) {}
+
+/** The test chat whose world fills a node setting list. Absent before the chat has a world. */
+const testWorldChatShape = { testChatId: z.string().trim().min(1).optional() };
+
+/** Request body for the items of a dropdown of a node tool, from the world of a test chat. */
+export class AgentTestWorldOptionsRequestDto extends OptionsRequestDto.extend(testWorldChatShape) {}
+
+/** Request body for the results of a resource locator of a node tool, from a test world. */
+export class AgentTestWorldResourceLocatorRequestDto extends ResourceLocatorRequestDto.extend(
+	testWorldChatShape,
+) {}
+
+/** Request body for the fields of a resource mapper of a node tool, from a test world. */
+export class AgentTestWorldResourceMapperFieldsRequestDto extends ResourceMapperFieldsRequestDto.extend(
+	testWorldChatShape,
+) {}
 
 export class AgentHitlOptionsQueryDto extends Z.class(AgentHitlOptionsQuerySchema.shape) {}
 

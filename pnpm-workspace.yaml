@@ -38,29 +38,6 @@ minimumReleaseAgeExclude:
   - '@ai-sdk/anthropic'
   # Security patch (Aikido) newer than the minimumReleaseAge window; allow it in.
   - '@xmldom/xmldom'
-  # Remove after 2026-12-19 21:08 UTC, when TypeScript 7.1.2 and its native packages are 48 hours old.
-  - 'typescript@7.1.2'
-  - '@typescript/typescript-aix-ppc64@7.1.2'
-  - '@typescript/typescript-android-arm64@7.1.2'
-  - '@typescript/typescript-darwin-arm64@7.1.2'
-  - '@typescript/typescript-darwin-x64@7.1.2'
-  - '@typescript/typescript-freebsd-arm64@7.1.2'
-  - '@typescript/typescript-freebsd-x64@7.1.2'
-  - '@typescript/typescript-linux-arm64@7.1.2'
-  - '@typescript/typescript-linux-arm@7.1.2'
-  - '@typescript/typescript-linux-loong64@7.1.2'
-  - '@typescript/typescript-linux-mips64el@7.1.2'
-  - '@typescript/typescript-linux-ppc64@7.1.2'
-  - '@typescript/typescript-linux-riscv64@7.1.2'
-  - '@typescript/typescript-linux-s390x@7.1.2'
-  - '@typescript/typescript-linux-x64@7.1.2'
-  - '@typescript/typescript-netbsd-arm64@7.1.2'
-  - '@typescript/typescript-netbsd-x64@7.1.2'
-  - '@typescript/typescript-openbsd-arm64@7.1.2'
-  - '@typescript/typescript-openbsd-x64@7.1.2'
-  - '@typescript/typescript-sunos-x64@7.1.2'
-  - '@typescript/typescript-win32-arm64@7.1.2'
-  - '@typescript/typescript-win32-x64@7.1.2'
 
 packages:
   - packages/*
@@ -318,10 +295,9 @@ catalog:
   title-case: 3.0.3
   tmp-promise: 3.0.3
   ts-morph: ^27.0.2
-  tsdown: ^0.16.5
+  tsdown: ^0.23.10
   tsx: ^4.23.15
   turndown: ^7.2.4
-  typescript: 6.0.2
   typescript-eslint: 8.70.0
   uuid: 11.1.1
   validator: 13.15.26
@@ -330,7 +306,7 @@ catalog:
   vite-plugin-singlefile: 2.3.3
   vitest: 5.0.5
   vitest-mock-extended: ^3.1.0
-  vize: 0.715.0
+  vize: 0.915.0
   vm2: 3.12.2
   xml2js: 0.6.2
   xss: 1.0.15
@@ -419,12 +395,10 @@ catalogs:
     eslint-plugin-storybook: ^10.6.2
     storybook: ^10.6.2
   typescript:
-    tsdown: ^0.23.10
     typescript: 7.1.2
   # Side-by-side TS7: tsgo `tsc` for typecheck/build, plus the real TS6 JS API
-  # (as `typescript`) for tooling that needs the programmatic compiler API —
-  # e.g. @typescript-eslint/typescript-estree, which TS7 does not yet provide.
-  # See scripts/typescript-migration/README.md "Choosing the TypeScript catalog".
+  # (as `typescript`) for tooling that still requires the classic TS6 compiler API
+  # (e.g. @vue/compiler-sfc, @typescript-eslint/*, unplugin-dts, @typescript/vfs).
   typescript-tooling:
     '@typescript/native': 'npm:typescript@7.1.2'
     typescript: 'npm:@typescript/typescript6@6.0.2'

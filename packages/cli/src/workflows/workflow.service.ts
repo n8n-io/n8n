@@ -92,7 +92,6 @@ import {
 	getRequiredRedactionScopes,
 	getWorkflowProjectDetailsSafe,
 } from './utils';
-import { WorkflowCustomFieldsService } from './workflow-custom-fields.service';
 import { WorkflowFinderService } from './workflow-finder.service';
 import {
 	savesDisposableVersions,
@@ -125,6 +124,7 @@ import type { ListQuery } from '@/requests';
 import { hasSharing } from '@/requests';
 import { DurableJobProvisioner } from '@/scheduling/durable-job-provisioner';
 import { WorkflowScheduledJobOwner } from '@/scheduling/workflow-scheduled-job-owner';
+import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 
@@ -280,7 +280,7 @@ export class WorkflowService {
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly workflowIndexService: WorkflowIndexService,
 		private readonly WorkflowVersionedSettingsService: WorkflowVersionedSettingsService,
-		private readonly workflowCustomFields: WorkflowCustomFieldsService,
+		private readonly customFieldValues: CustomFieldValuesProxyService,
 	) {}
 
 	/**
@@ -465,7 +465,10 @@ export class WorkflowService {
 		this.cleanupSharedField(workflows);
 
 		if (includeCustomFields) {
-			workflows = await this.workflowCustomFields.addTo<(typeof workflows)[number]>(workflows);
+			workflows = await this.customFieldValues.addTo<(typeof workflows)[number]>(
+				'workflow',
+				workflows,
+			);
 		}
 
 		// Kicked off before the folder merge — `workflows` holds only workflow rows
@@ -1143,7 +1146,7 @@ export class WorkflowService {
 			await this.workflowTagMappingRepository.overwriteTaggings(workflowId, tagIds, ctx);
 		}
 		if (customFields) {
-			await this.workflowCustomFields.write(workflowId, customFields, ctx);
+			await this.customFieldValues.write('workflow', workflowId, customFields, ctx);
 		}
 		const savedWorkflow = await this.workflowRepository.get(
 			{ id: workflowId },
