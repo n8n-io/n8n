@@ -2156,7 +2156,7 @@ describe('McpService', () => {
 
 			it.each([
 				{ variant: 'control', registered: false },
-				{ variant: 'test', registered: true },
+				{ variant: 'variant', registered: true },
 			])('records $variant on the create tool event', async ({ variant, registered }) => {
 				const postHogClient = mock<PostHogClient>();
 				postHogClient.getFeatureFlagForInstance.mockResolvedValue(variant);
@@ -2180,7 +2180,7 @@ describe('McpService', () => {
 				);
 			});
 
-			it.each([false, 'unexpected', new Error('Flags unavailable')])(
+			it.each([false, 'test', new Error('Flags unavailable')])(
 				'keeps the preview without assigning a group for %s',
 				async (flag) => {
 					const postHogClient = mock<PostHogClient>();
@@ -2306,7 +2306,7 @@ describe('McpService', () => {
 				{ appsEnabled: true, grantedScopes: ['workflow:write'] },
 			])('keeps create without the preview: %o', async ({ appsEnabled, grantedScopes }) => {
 				const postHogClient = mock<PostHogClient>();
-				postHogClient.getFeatureFlagForInstance.mockResolvedValue('test');
+				postHogClient.getFeatureFlagForInstance.mockResolvedValue('variant');
 				const service = buildService({ appsEnabled, postHogClient });
 				const server = await service.getServer(mcpUser(), flags, undefined, { grantedScopes });
 

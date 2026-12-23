@@ -99,7 +99,7 @@ Other errors, such as a failed workflow lookup, keep the open-workflow button.
 ### Measure workflow preview delivery
 
 The instance flag `179_mcp_workflow_preview` assigns `control` (no app) or
-`test` (preview). The preview requires both workflow read and write access.
+`variant` (preview). The preview requires both workflow read and write access.
 Eligible calls without an assignment keep the preview. The setting
 `N8N_MCP_APPS_ENABLED=false` takes precedence. Other apps do not use this flag.
 

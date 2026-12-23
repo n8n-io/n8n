@@ -63,7 +63,7 @@ import {
 const MAX_WORKFLOW_DESCRIPTION_LENGTH = 255;
 
 export type CreateWorkflowFromCodeToolOptions = {
-	previewVariant?: 'control' | 'test';
+	previewVariant?: 'control' | 'variant';
 	readCredential?: ReadCredential;
 	/**
 	 * Reports which of the workflow's node types are verified community nodes

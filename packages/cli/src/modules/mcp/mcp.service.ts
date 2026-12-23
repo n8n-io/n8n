@@ -1126,7 +1126,7 @@ export class McpService {
 	private async resolveWorkflowPreviewVariant() {
 		try {
 			const flag = await this.postHogClient.getFeatureFlagForInstance(MCP_WORKFLOW_PREVIEW_FLAG);
-			return flag === 'control' || flag === 'test' ? flag : undefined;
+			return flag === 'control' || flag === 'variant' ? flag : undefined;
 		} catch {
 			return undefined;
 		}
