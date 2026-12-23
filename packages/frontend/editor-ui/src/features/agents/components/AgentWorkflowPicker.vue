@@ -18,7 +18,7 @@ import {
 } from '@n8n/api-types';
 
 import { VIEWS } from '@n8n/frontend-constants/views';
-import { useAgentToolCatalog } from '../composables/useAgentToolCatalog';
+import { mergeWorkflowsById, useAgentToolCatalog } from '../composables/useAgentToolCatalog';
 import { useCanCreateAgentWorkflow } from '../composables/useCanCreateAgentWorkflow';
 import { useCreateAgentSampleWorkflow } from '../composables/useCreateAgentSampleWorkflow';
 
@@ -42,7 +42,8 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const router = useRouter();
-const { availableWorkflows, projectWorkflows, loadWorkflows } = useAgentToolCatalog();
+const { availableWorkflows, availableCrossProjectWorkflows, projectWorkflows, loadWorkflows } =
+	useAgentToolCatalog();
 const canCreateWorkflow = useCanCreateAgentWorkflow(() => props.projectId);
 const { isCreating, createAndOpenWorkflow } = useCreateAgentSampleWorkflow();
 
@@ -53,13 +54,15 @@ const enteredId = ref('');
 const isIdUnresolvable = ref(false);
 
 onMounted(async () => {
-	await loadWorkflows(props.projectId);
+	await loadWorkflows(props.projectId, !props.forGuardrailCheck);
 	isLoading.value = false;
 });
 
 /** The workflows this picker offers: tool-callable, plus decision-trigger ones for a check. */
 const sourceWorkflows = computed(() => {
-	if (!props.forGuardrailCheck) return availableWorkflows.value;
+	if (!props.forGuardrailCheck) {
+		return mergeWorkflowsById(availableWorkflows.value, availableCrossProjectWorkflows.value);
+	}
 	const seen = new Set(availableWorkflows.value.map((workflow) => workflow.id));
 	// The decision-trigger extras must pass the same compatibility check the
 	// backend validation applies, so the picker cannot offer a check workflow
@@ -76,6 +79,11 @@ const sourceWorkflows = computed(() => {
 	return [...availableWorkflows.value, ...decisionWorkflows];
 });
 
+/** Ids that came from another project, so the option can name the owning project. */
+const crossProjectIds = computed(
+	() => new Set(availableCrossProjectWorkflows.value.map((workflow) => workflow.id)),
+);
+
 /** Options are keyed by id so same-named workflows remain individually selectable. */
 const workflowOptions = computed(() =>
 	[...sourceWorkflows.value]
@@ -83,7 +91,13 @@ const workflowOptions = computed(() =>
 		.map((workflow) => ({
 			id: workflow.id,
 			name: workflow.name,
-			meta: [dateformat(workflow.updatedAt, 'd mmm yyyy, HH:MM'), workflow.description]
+			meta: [
+				...(crossProjectIds.value.has(workflow.id) && workflow.homeProject?.name
+					? [workflow.homeProject.name]
+					: []),
+				dateformat(workflow.updatedAt, 'd mmm yyyy, HH:MM'),
+				workflow.description,
+			]
 				.filter(Boolean)
 				.join(' · '),
 		})),
@@ -132,7 +146,7 @@ async function handleCreateWorkflow() {
 
 	emit('created', workflow.id);
 	// Reload so the new workflow shows its name instead of its id.
-	await loadWorkflows(projectId);
+	await loadWorkflows(projectId, !props.forGuardrailCheck);
 }
 
 function openWorkflow() {

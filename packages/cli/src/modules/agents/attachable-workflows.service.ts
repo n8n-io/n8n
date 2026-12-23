@@ -1,4 +1,5 @@
 import { SUPPORTED_WORKFLOW_TOOL_TRIGGERS } from '@n8n/api-types';
+import type { IConnections, INode } from 'n8n-workflow';
 import type { User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -12,6 +13,23 @@ export interface AttachableWorkflow {
 	/** The published agent can only call published workflows. */
 	published: boolean;
 	triggerType: string;
+}
+
+/**
+ * A workflow from another project that the agent builder workflow picker can
+ * offer. Shaped like the project search result so the same compatibility
+ * filter applies, plus the owning project so the picker can show it.
+ */
+export interface CrossProjectAttachableWorkflow {
+	id: string;
+	name: string;
+	description: string | null;
+	isArchived: boolean;
+	activeVersionId: string | null;
+	nodes: INode[];
+	connections: IConnections;
+	updatedAt: Date;
+	homeProject: { id: string; name: string } | null;
 }
 
 const SUPPORTED_TRIGGER_TYPES: readonly string[] = SUPPORTED_WORKFLOW_TOOL_TRIGGERS;
@@ -72,5 +90,38 @@ export class AttachableWorkflowsService {
 				];
 			})
 			.slice(0, MAX_ATTACHABLE_WORKFLOWS);
+	}
+
+	/**
+	 * Workflows owned by other projects whose caller policy lets any project
+	 * call them, in the shape the agent builder workflow picker needs. Rows
+	 * owned by `projectId` are left out: the project search already lists
+	 * them. No row cap — the picker lists every match, like the project
+	 * search does.
+	 */
+	async listCallableFromOtherProjects(
+		projectId: string,
+	): Promise<CrossProjectAttachableWorkflow[]> {
+		const callable = await this.workflowRepository.findManyCallableByAnyProject();
+
+		return callable
+			.filter((workflow) => {
+				const owner = workflow.shared?.find((share) => share.role === 'workflow:owner');
+				return owner?.projectId !== projectId;
+			})
+			.map((workflow) => {
+				const owner = workflow.shared?.find((share) => share.role === 'workflow:owner');
+				return {
+					id: workflow.id,
+					name: workflow.name,
+					description: workflow.description,
+					isArchived: workflow.isArchived,
+					activeVersionId: workflow.activeVersionId,
+					nodes: workflow.nodes,
+					connections: workflow.connections,
+					updatedAt: workflow.updatedAt,
+					homeProject: owner?.project ? { id: owner.project.id, name: owner.project.name } : null,
+				};
+			});
 	}
 }

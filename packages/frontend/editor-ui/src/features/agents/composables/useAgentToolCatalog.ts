@@ -10,10 +10,12 @@ import {
 } from '@n8n/api-types';
 import nodePopularity from 'virtual:node-popularity-data';
 
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import type { ToolCategoryKey } from '@/features/shared/toolsConnection/types';
 import type { IWorkflowDb } from '@/Interface';
+import { getCrossProjectCallableWorkflows } from '../attachableWorkflows.api';
 import { isMcpRelatedNodeType } from './useMcpServerAdapter';
 
 const nodePopularityMap = new Map(nodePopularity.map((node) => [node.id, node.popularity]));
@@ -33,6 +35,15 @@ function isHiddenAvailableToolType(nodeType: INodeTypeDescription): boolean {
 
 export function isWorkflowCompatibleWithAgentTools(workflow: IWorkflowDb): boolean {
 	return getWorkflowToolIncompatibilityReason(workflow) === null;
+}
+
+/**
+ * Local rows win over foreign rows with the same id: a workflow shared with
+ * the project AND callable by any project shows up in both lists.
+ */
+export function mergeWorkflowsById(local: IWorkflowDb[], foreign: IWorkflowDb[]): IWorkflowDb[] {
+	const localIds = new Set(local.map((workflow) => workflow.id));
+	return [...local, ...foreign.filter((workflow) => !localIds.has(workflow.id))];
 }
 
 /**
@@ -67,12 +78,19 @@ function nodeTypeOrderRank(nodeType: INodeTypeDescription): number {
 export function useAgentToolCatalog() {
 	const nodeTypesStore = useNodeTypesStore();
 	const workflowsListStore = useWorkflowsListStore();
+	const rootStore = useRootStore();
 
 	/**
 	 * Fetched workflows kept local — do NOT write into workflowsListStore's
 	 * shared cache (would clobber the Workflows list page).
 	 */
 	const projectWorkflows = ref<IWorkflowDb[]>([]);
+
+	/**
+	 * Callable workflows owned by other projects. Kept separate from
+	 * `projectWorkflows` so guardrail usages stay project-scoped.
+	 */
+	const crossProjectWorkflows = ref<IWorkflowDb[]>([]);
 
 	/**
 	 * Falls back to the community preview description so uninstalled verified
@@ -112,7 +130,13 @@ export function useAgentToolCatalog() {
 		),
 	);
 
-	async function loadWorkflows(projectId?: string): Promise<boolean> {
+	const availableCrossProjectWorkflows = computed<IWorkflowDb[]>(() =>
+		crossProjectWorkflows.value.filter(
+			(workflow) => !workflow.isArchived && isWorkflowCompatibleWithAgentTools(workflow),
+		),
+	);
+
+	async function loadWorkflows(projectId?: string, includeCrossProject = false): Promise<boolean> {
 		try {
 			// `connections` is needed to scope the compatibility check to nodes
 			// actually reachable from a supported trigger. A null `activeVersionId`
@@ -130,17 +154,33 @@ export function useAgentToolCatalog() {
 					'updatedAt',
 				],
 			});
-			return true;
 		} catch (error) {
 			console.warn('[useAgentToolCatalog] failed to load workflows for project', error);
 			return false;
 		}
+
+		// A failed cross-project load must not cost the project list: the picker
+		// still works, it just offers no foreign workflows.
+		crossProjectWorkflows.value = [];
+		if (includeCrossProject && projectId) {
+			try {
+				crossProjectWorkflows.value = await getCrossProjectCallableWorkflows(
+					rootStore.restApiContext,
+					projectId,
+				);
+			} catch (error) {
+				console.warn('[useAgentToolCatalog] failed to load cross-project workflows', error);
+			}
+		}
+		return true;
 	}
 
 	return {
 		availableToolTypes,
 		availableWorkflows,
+		availableCrossProjectWorkflows,
 		projectWorkflows,
+		crossProjectWorkflows,
 		loadWorkflows,
 		resolveToolNodeType,
 	};

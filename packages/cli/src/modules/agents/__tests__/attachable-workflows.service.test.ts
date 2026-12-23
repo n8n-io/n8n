@@ -249,4 +249,76 @@ describe('AttachableWorkflowsService', () => {
 
 		expect(result.map((w) => w.id)).toEqual(['foreign-newer', 'local']);
 	});
+
+	describe('listCallableFromOtherProjects', () => {
+		it('returns picker-shaped rows with the owning project', async () => {
+			const { service, workflowRepository } = setup();
+			workflowRepository.findManyCallableByAnyProject.mockResolvedValue([
+				wf({
+					id: 'foreign',
+					name: 'Foreign callable',
+					description: 'Does foreign things',
+					isArchived: false,
+					activeVersionId: 'v-1',
+					nodes: [executeWorkflowTrigger],
+					connections: { Start: { main: [[]] } },
+					shared: [
+						{
+							role: 'workflow:owner',
+							projectId: 'project-2',
+							project: { id: 'project-2', name: 'Other project' },
+						},
+					] as never,
+				}),
+			]);
+
+			const result = await service.listCallableFromOtherProjects('project-1');
+
+			expect(result).toEqual([
+				{
+					id: 'foreign',
+					name: 'Foreign callable',
+					description: 'Does foreign things',
+					isArchived: false,
+					activeVersionId: 'v-1',
+					nodes: [executeWorkflowTrigger],
+					connections: { Start: { main: [[]] } },
+					updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+					homeProject: { id: 'project-2', name: 'Other project' },
+				},
+			]);
+		});
+
+		it('excludes workflows owned by the given project', async () => {
+			const { service, workflowRepository } = setup();
+			workflowRepository.findManyCallableByAnyProject.mockResolvedValue([
+				wf({
+					id: 'own',
+					name: 'Own callable',
+					shared: [
+						{
+							role: 'workflow:owner',
+							projectId: 'project-1',
+							project: { id: 'project-1', name: 'This project' },
+						},
+					] as never,
+				}),
+				wf({
+					id: 'foreign',
+					name: 'Foreign callable',
+					shared: [
+						{
+							role: 'workflow:owner',
+							projectId: 'project-2',
+							project: { id: 'project-2', name: 'Other project' },
+						},
+					] as never,
+				}),
+			]);
+
+			const result = await service.listCallableFromOtherProjects('project-1');
+
+			expect(result.map((workflow) => workflow.id)).toEqual(['foreign']);
+		});
+	});
 });
