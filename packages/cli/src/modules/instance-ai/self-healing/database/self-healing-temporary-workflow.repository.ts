@@ -12,17 +12,26 @@ import { DataSource, In, LessThan, Like } from '@n8n/typeorm';
 
 import { InstanceAiResource } from '../../entities/instance-ai-resource.entity';
 
-export const TEMPORARY_VERIFICATION_RETENTION_MS = 24 * 60 * 60 * 1000;
 const RESOURCE_PREFIX = 'verification-workflow:';
 
+class SelfHealingTemporaryWorkflowTable extends BaseRepository<InstanceAiResource> {
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		super(InstanceAiResource, dataSource.manager, transactionRunner);
+	}
+}
+
 @Service()
-export class SelfHealingTemporaryWorkflowRepository extends BaseRepository<InstanceAiResource> {
+export class SelfHealingTemporaryWorkflowRepository {
+	static readonly TEMPORARY_VERIFICATION_RETENTION_MS = 24 * 60 * 60 * 1000;
+
+	private readonly table: SelfHealingTemporaryWorkflowTable;
+
 	constructor(
 		dataSource: DataSource,
 		transactionRunner: TransactionRunner,
 		private readonly workflows: WorkflowRepository,
 	) {
-		super(InstanceAiResource, dataSource.manager, transactionRunner);
+		this.table = new SelfHealingTemporaryWorkflowTable(dataSource, transactionRunner);
 	}
 
 	async createTemporary(
@@ -30,7 +39,7 @@ export class SelfHealingTemporaryWorkflowRepository extends BaseRepository<Insta
 		originalWorkflowId: string,
 		ctx: OperationContext,
 	): Promise<WorkflowEntity> {
-		const manager = this.managerFor(ctx);
+		const manager = this.table.managerFor(ctx);
 		const saved = await this.workflows.createContent(workflow, ctx);
 
 		const shares = await manager.findBy(SharedWorkflow, { workflowId: originalWorkflowId });
@@ -45,8 +54,8 @@ export class SelfHealingTemporaryWorkflowRepository extends BaseRepository<Insta
 		return saved;
 	}
 
-	async findAbandonedIds(before: Date): Promise<string[]> {
-		const rows = await this.find({
+	async findAbandonedIds(before: Date, ctx: OperationContext): Promise<string[]> {
+		const rows = await this.table.managerFor(ctx).find(InstanceAiResource, {
 			where: {
 				id: Like(`${RESOURCE_PREFIX}%`),
 				createdAt: LessThan(before),
@@ -59,30 +68,31 @@ export class SelfHealingTemporaryWorkflowRepository extends BaseRepository<Insta
 		return rows.map(({ id }) => id.slice(RESOURCE_PREFIX.length));
 	}
 
-	private async findCleanupMarker(workflowId: string) {
-		const marker = await this.findOne({
+	private async findCleanupMarker(workflowId: string, ctx: OperationContext) {
+		const manager = this.table.managerFor(ctx);
+		const marker = await manager.findOne(InstanceAiResource, {
 			where: { id: RESOURCE_PREFIX + workflowId },
 			select: { createdAt: true },
 		});
 		if (!marker) return undefined;
 
-		const workflow = await this.manager.findOne(WorkflowEntity, {
+		const workflow = await manager.findOne(WorkflowEntity, {
 			where: { id: workflowId },
 			select: ['id', 'isArchived', 'activeVersionId'],
 		});
 		if (workflow && (!workflow.isArchived || workflow.activeVersionId)) {
 			// Stop retrying cleanup for a copy the user has kept.
-			await this.delete({ id: RESOURCE_PREFIX + workflowId });
+			await manager.delete(InstanceAiResource, { id: RESOURCE_PREFIX + workflowId });
 			return undefined;
 		}
 
 		return marker;
 	}
 
-	async findUnfinishedExecutionIds(workflowId: string): Promise<string[]> {
-		if (!(await this.findCleanupMarker(workflowId))) return [];
+	async findUnfinishedExecutionIds(workflowId: string, ctx: OperationContext): Promise<string[]> {
+		if (!(await this.findCleanupMarker(workflowId, ctx))) return [];
 
-		const executions = await this.manager.find(ExecutionEntity, {
+		const executions = await this.table.managerFor(ctx).find(ExecutionEntity, {
 			where: { workflowId, status: In(['new', 'running', 'waiting', 'unknown']) },
 			select: { id: true },
 			take: 25,
@@ -91,17 +101,18 @@ export class SelfHealingTemporaryWorkflowRepository extends BaseRepository<Insta
 		return executions.map(({ id }) => id);
 	}
 
-	async canDelete(workflowId: string): Promise<boolean> {
-		const marker = await this.findCleanupMarker(workflowId);
+	async canDelete(workflowId: string, ctx: OperationContext): Promise<boolean> {
+		const marker = await this.findCleanupMarker(workflowId, ctx);
 		if (!marker) return false;
 
-		const executions = await this.manager.find(ExecutionEntity, {
+		const executions = await this.table.managerFor(ctx).find(ExecutionEntity, {
 			where: { workflowId, status: In(['new', 'running', 'waiting', 'unknown', 'canceled']) },
 			select: { status: true, stoppedAt: true },
 		});
 
 		// A canceled status can precede the worker's final writes. Wait after cancellation, not creation.
-		const before = Date.now() - TEMPORARY_VERIFICATION_RETENTION_MS;
+		const before =
+			Date.now() - SelfHealingTemporaryWorkflowRepository.TEMPORARY_VERIFICATION_RETENTION_MS;
 
 		return executions.every(
 			({ status, stoppedAt }) =>
@@ -109,8 +120,9 @@ export class SelfHealingTemporaryWorkflowRepository extends BaseRepository<Insta
 		);
 	}
 
-	async deleteTemporary(workflowId: string): Promise<void> {
-		await this.manager.delete(WorkflowEntity, workflowId);
-		await this.delete({ id: RESOURCE_PREFIX + workflowId });
+	async deleteTemporary(workflowId: string, ctx: OperationContext): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		await manager.delete(WorkflowEntity, workflowId);
+		await manager.delete(InstanceAiResource, { id: RESOURCE_PREFIX + workflowId });
 	}
 }
