@@ -8,7 +8,7 @@ import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
 import { projectHolding } from './branch-placement';
-import { PACKAGE_SUBFOLDER } from './constants';
+import { BRANCH_WITHOUT_MANIFEST_MESSAGE, PACKAGE_SUBFOLDER } from './constants';
 import { toInstanceProject, type InstanceProject } from './cross-project-moves';
 import { exportInstancePackage } from './instance-package';
 import { PromoteDependencyCheckService } from './promote-dependency-check.service';
@@ -207,6 +207,7 @@ export class PromotePreviewService {
 /** The whole branch manifest, across every project of the package. */
 async function readBranchManifest(branch: BranchPackage): Promise<PackageManifest> {
 	const manifestPath = `${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`;
+	if (!branch.hasManifest) throw new BadRequestError(BRANCH_WITHOUT_MANIFEST_MESSAGE);
 	const manifest = parsePackageManifest((await branch.readFiles([manifestPath])).get(manifestPath));
 	if (!manifest) {
 		throw new BadRequestError('The package manifest on the branch cannot be read');
