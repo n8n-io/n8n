@@ -9760,7 +9760,7 @@
 	"executionLimits.policies.loadMore": "Load more",
 	"executionLimits.policies.loadError": "Could not load the project policies",
 	"executionLimits.policies.empty.heading": "No project policies yet",
-	"executionLimits.policies.empty.description": "Every project follows the instance policy alone.",
+	"executionLimits.policies.empty.description": "Set limits for a group of projects. Projects don’t share the limit.",
 	"executionUsage.currentUsage": "{text} {count}",
 	"executionUsage.currentUsage.text": "You are in a free trial with limited executions. You have",
 	"executionUsage.currentUsage.count": "{n} day left. | {n} days left.",

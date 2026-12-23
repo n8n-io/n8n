@@ -133,7 +133,9 @@ describe('ProjectPoliciesSection', () => {
 
 		await findByTestId('limit-policies-empty');
 		expect(getByText('No project policies yet')).toBeInTheDocument();
-		expect(getByText('Every project follows the instance policy alone.')).toBeInTheDocument();
+		expect(
+			getByText('Set limits for a group of projects. Projects don’t share the limit.'),
+		).toBeInTheDocument();
 		expect(queryByTestId('limit-policy-card')).not.toBeInTheDocument();
 	});
 

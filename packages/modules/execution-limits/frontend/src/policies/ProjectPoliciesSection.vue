@@ -1,17 +1,13 @@
 <script setup lang="ts">
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
-import {
-	N8nButton,
-	N8nEmptyState,
-	N8nSettingsRowGroup,
-	N8nSettingsSection,
-} from '@n8n/design-system';
+import { N8nButton, N8nSettingsRowGroup, N8nSettingsSection, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { onMounted, ref } from 'vue';
 
 import LimitPolicyCard from '../components/LimitPolicyCard.vue';
+import LimitPolicyIcon from '../components/LimitPolicyIcon.vue';
 import { useLimitPolicyStore } from './limit-policy.store';
 
 const i18n = useI18n();
@@ -50,18 +46,29 @@ async function loadMore() {
 		:title="i18n.baseText('executionLimits.policies.title')"
 		:description="i18n.baseText('executionLimits.policies.description')"
 	>
-		<N8nEmptyState
+		<div
 			v-if="store.policies?.length === 0"
-			:heading="i18n.baseText('executionLimits.policies.empty.heading')"
-			:description="i18n.baseText('executionLimits.policies.empty.description')"
+			:class="$style.empty"
 			data-test-id="limit-policies-empty"
-		/>
+		>
+			<LimitPolicyIcon
+				icon="folder"
+				background="var(--background--subtle)"
+				:class="$style.emptyIcon"
+			/>
+			<N8nText bold size="medium" color="text-dark">
+				{{ i18n.baseText('executionLimits.policies.empty.heading') }}
+			</N8nText>
+			<N8nText size="small" color="text-light">
+				{{ i18n.baseText('executionLimits.policies.empty.description') }}
+			</N8nText>
+		</div>
 		<N8nSettingsRowGroup v-else-if="store.policies?.length">
 			<LimitPolicyCard
 				v-for="policy in store.policies"
 				:key="policy.id"
 				:title="policy.name"
-				icon="gauge"
+				icon="folder"
 				:period-unit="policy.periodUnit"
 				:max-executions="policy.maxExecutions"
 			>
@@ -84,3 +91,22 @@ async function loadMore() {
 		/>
 	</N8nSettingsSection>
 </template>
+
+<style module lang="scss">
+.empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--spacing--4xs);
+	padding: var(--spacing--xl) var(--spacing--md);
+	border: var(--border);
+	border-radius: var(--radius--lg);
+	background-color: var(--background--surface);
+	text-align: center;
+}
+
+.emptyIcon {
+	margin-bottom: var(--spacing--2xs);
+	border-radius: var(--radius);
+}
+</style>
