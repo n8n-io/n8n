@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, useCssModule } from 'vue';
+import { computed, inject, useCssModule } from 'vue';
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
 import IconOrEmojiGlyph from '@n8n/design-system/components/N8nIcon/IconOrEmojiGlyph.vue';
 import type { IconOrEmojiGlyphProps } from '../../../utils/iconOrEmoji';
 
 import { defaultLeadingIconSize, defaultLeadingIconStrokeWidth } from '../../utils/fieldIconSize';
+import { ComboboxSearchTermKey } from './Combobox.context';
 import type { ComboboxItemOverflow, ComboboxItemSlots, ComboboxOptionBase } from './Combobox.types';
 import { ComboboxItem, ComboboxItemIndicator } from './reka-ui';
 
@@ -29,17 +30,23 @@ const props = withDefaults(
 	>(),
 	{
 		disabled: false,
+		alwaysVisible: false,
 		iconSize: defaultLeadingIconSize,
 		itemOverflow: 'truncate',
 		strokeWidth: defaultLeadingIconStrokeWidth,
 	},
 );
 const $style = useCssModule();
+const searchTerm = inject(ComboboxSearchTermKey, undefined);
 
 /** Reka filters against a single string — join base text with optional keywords. */
-const filterText = computed(() =>
-	[props.textValue ?? props.label, ...(props.keywords ?? [])].join(' '),
-);
+const filterText = computed(() => {
+	const base = [props.textValue ?? props.label, ...(props.keywords ?? [])].join(' ');
+	const search = searchTerm?.value ?? '';
+	// Reka records item text on mount. Include the current search so this item still matches.
+	if (props.alwaysVisible && search) return `${base} ${search}`;
+	return base;
+});
 
 const leadingUi = computed(() => ({
 	class: $style.itemLeading,
@@ -49,9 +56,9 @@ const leadingUi = computed(() => ({
 </script>
 
 <template>
-	<!-- @vue-expect-error Vize 0.715.0 checks this fallthrough attribute as a prop. Remove this line when the Vize pin goes up. -->
 	<ComboboxItem
 		v-if="props.value !== ''"
+		:key="props.alwaysVisible ? filterText : props.value"
 		:class="[$style.root, props.itemOverflow === 'wrap' && $style.rootWrap]"
 		:disabled="props.disabled"
 		:value="props.value"

@@ -3,6 +3,7 @@ import mssqlDefault from 'mssql';
 import type * as mssql from 'mssql';
 import { constructExecutionMetaData, returnJsonArray } from 'n8n-core';
 import {
+	ExpressionError,
 	NodeOperationError,
 	type ICredentialsDecrypted,
 	type ICredentialTestFunctions,
@@ -414,6 +415,76 @@ describe('MicrosoftSql Node', () => {
 			'The query references $2, but only 1 query parameter(s) are set',
 		);
 		expect(mockRequest.query).not.toHaveBeenCalled();
+	});
+
+	test.each([
+		{ operation: 'executeQuery', typeVersion: 1.1 },
+		{ operation: 'executeQuery', typeVersion: 1 },
+		{ operation: 'delete', typeVersion: 1.1 },
+	])(
+		'throws a query error from $operation on v$typeVersion as a node error',
+		async ({ operation, typeVersion }) => {
+			const driverError = Object.assign(new Error("Invalid object name 'TableExists'."), {
+				name: 'RequestError',
+				code: 'EREQUEST',
+			});
+			const close = vi.fn();
+			const mockRequest = { query: vi.fn().mockRejectedValue(driverError), input: vi.fn() };
+			mockedConnectionPool.mockImplementation(function () {
+				return mock<mssql.ConnectionPool>({
+					connect: vi.fn().mockResolvedValue(undefined),
+					close,
+					request: vi.fn().mockReturnValue(mockRequest),
+				});
+			});
+
+			const node = new MicrosoftSql();
+			const context = getMockedExecuteFunctions({
+				continueOnFail: vi.fn().mockReturnValue(false),
+				getNode: vi.fn().mockReturnValue({ typeVersion, parameters: {} }),
+				getNodeParameter: vi.fn().mockImplementation((paramName: string) => {
+					if (paramName === 'operation') return operation;
+					if (paramName === 'query') return 'SELECT * FROM users';
+					if (paramName === 'table') return 'users';
+					if (paramName === 'deleteKey') return 'id';
+					return undefined;
+				}),
+			});
+			const error: unknown = await node.execute.call(context).catch((e: unknown) => e);
+
+			expect(error).toBeInstanceOf(NodeOperationError);
+			expect(error).toMatchObject({ message: "Invalid object name 'TableExists'." });
+			expect(close).toHaveBeenCalled();
+		},
+	);
+
+	test('rethrows an expression error unchanged', async () => {
+		const expressionError = new ExpressionError('Paired item data is unavailable', {
+			functionality: 'pairedItem',
+			itemIndex: 0,
+		});
+		mockedConnectionPool.mockImplementation(function () {
+			return mock<mssql.ConnectionPool>({
+				connect: vi.fn().mockResolvedValue(undefined),
+				close: vi.fn(),
+			});
+		});
+		const context = getMockedExecuteFunctions({
+			continueOnFail: vi.fn().mockReturnValue(false),
+			getNode: vi.fn().mockReturnValue({ typeVersion: 1.1, parameters: {} }),
+			getNodeParameter: vi.fn().mockImplementation((paramName: string) => {
+				if (paramName === 'operation') return 'executeQuery';
+				throw expressionError;
+			}),
+		});
+
+		const error: unknown = await new MicrosoftSql().execute.call(context).catch((e: unknown) => e);
+
+		expect(error).toBe(expressionError);
+		expect(expressionError).toMatchObject({
+			functionality: 'pairedItem',
+			context: { itemIndex: 0 },
+		});
 	});
 
 	test('does not mistake a dollar amount inside a quoted string for a placeholder', async () => {

@@ -1,6 +1,6 @@
 import { defineComponent, ref } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
-import { screen, waitFor } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { flushPromises } from '@vue/test-utils';
 import { vi } from 'vitest';
@@ -1267,7 +1267,6 @@ describe('SettingsUsersView', () => {
 			await userEvent.type(searchInput, 'c');
 
 			await waitFor(() => {
-				expect(usersStore.usersList.execute).toHaveBeenCalledTimes(2); // Once on mount, once on search because of debounce
 				expect(usersStore.usersList.execute).toHaveBeenCalledWith(0, {
 					skip: 0,
 					take: 10,
@@ -1278,6 +1277,8 @@ describe('SettingsUsersView', () => {
 					},
 				});
 			});
+			// One request on mount and one after the search debounce.
+			expect(usersStore.usersList.execute).toHaveBeenCalledTimes(2);
 		});
 	});
 
@@ -1392,9 +1393,19 @@ describe('SettingsUsersView', () => {
 			allow(['serviceAccount:list']);
 			renderComponent();
 
-			await userEvent.click(screen.getByRole('tab', { name: 'Service accounts' }));
+			await userEvent.click(screen.getByRole('tab', { name: /^Service accounts/ }));
 
 			expect(router.replace).toHaveBeenCalledWith({ query: { tab: 'service' } });
+		});
+
+		it('marks only the service accounts tab as a preview', () => {
+			allow(['serviceAccount:list']);
+			renderComponent();
+
+			expect(within(screen.getByTestId('tab-service')).getByText('Preview')).toBeInTheDocument();
+			expect(
+				within(screen.getByTestId('tab-users')).queryByText('Preview'),
+			).not.toBeInTheDocument();
 		});
 	});
 });

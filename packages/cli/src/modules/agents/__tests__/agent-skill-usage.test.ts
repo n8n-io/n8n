@@ -8,19 +8,6 @@ import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { AgentRepository } from '../repositories/agent.repository';
 import type { AgentSkillRepository } from '../repositories/agent-skill.repository';
 
-const clearRuntimes = vi.fn();
-vi.mock('../agent-runtime-cache.service', () => ({ AgentRuntimeCacheService: class {} }));
-vi.mock('@n8n/di', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('@n8n/di')>();
-	return {
-		...actual,
-		Container: {
-			...actual.Container,
-			get: vi.fn(() => ({ clearRuntimes })),
-		},
-	};
-});
-
 const PROJECT = 'project-1';
 const TX_CTX = { trx: {} } as OperationContext;
 
@@ -54,7 +41,7 @@ describe('AgentSkillUsage', () => {
 	});
 
 	describe('refreshAgents', () => {
-		it('clears the runtime and pushes an update for every agent', async () => {
+		it('pushes an update for every agent', async () => {
 			agents.findProjectIdsByIds.mockResolvedValue([
 				{ id: 'agent-1', projectId: PROJECT },
 				{ id: 'agent-2', projectId: PROJECT },
@@ -62,7 +49,6 @@ describe('AgentSkillUsage', () => {
 
 			await service.refreshAgents(['agent-1', 'agent-2']);
 
-			expect(clearRuntimes.mock.calls).toEqual([['agent-1'], ['agent-2']]);
 			expect(broadcaster.notify).toHaveBeenCalledTimes(2);
 			expect(broadcaster.notify).toHaveBeenCalledWith(
 				{ projectId: PROJECT, agentId: 'agent-2', source: 'user' },
@@ -84,7 +70,6 @@ describe('AgentSkillUsage', () => {
 		it('does nothing without agents', async () => {
 			await service.refreshAgents([]);
 
-			expect(clearRuntimes).not.toHaveBeenCalled();
 			expect(agents.findProjectIdsByIds).not.toHaveBeenCalled();
 		});
 	});

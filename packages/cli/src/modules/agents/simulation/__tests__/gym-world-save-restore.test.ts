@@ -7,7 +7,11 @@ import {
 	type AgentSimulationGym,
 	type AgentSimulationGymTenant,
 } from '../gym/agent-simulation-gym';
-import { GYM_CALL_TIMEOUT_MS, GymSimulationBackend } from '../gym/gym-simulation-backend';
+import {
+	GYM_CALL_TIMEOUT_MS,
+	GymSimulationBackend,
+	LLM_MOCK_CALL_TIMEOUT_MS,
+} from '../gym/gym-simulation-backend';
 import { TsAiGym } from '../gym/ts-ai-gym';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import type {
@@ -402,6 +406,125 @@ describe('saving and restoring a Gym world', () => {
 		expect(onMainB.worldId).toBe(world.worldId);
 		expect(onB.openWorld).not.toHaveBeenCalled();
 		expect(onC.openWorld).not.toHaveBeenCalled();
+	});
+
+	it('keeps the saved scenario of a restored world when its LLM mock world does not open before the save', async () => {
+		const [onA, onC] = [scenarioMock(), scenarioMock()];
+		// On main B, the restore of the LLM mock world never ends.
+		const restoreWorld = vi.fn(async () => await new Promise<SimulationWorld>(() => {}));
+		const onB = mock<SimulationBackend>({ id: 'llm-mock', restoreWorld });
+		const [mainA, mainB, mainC] = [main(onA), main(onB), main(onC)];
+		const world = await mainA.backend.openWorld(openInput);
+		const turn1 = await unknownHost(world);
+		const savedOnA = JSON.parse((await mainA.backend.saveWorld(world.worldId))!);
+		const onMainB = await mainB.backend.restoreWorld(world.worldId, savedOnA, openInput);
+
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		let savedOnB: string | undefined;
+		try {
+			const timedOut = unknownHost(onMainB);
+			await vi.waitFor(() => expect(restoreWorld).toHaveBeenCalled());
+			await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
+			await expect(timedOut).resolves.toMatchObject({ outcome: 'unavailable' });
+
+			let saved = false;
+			void mainB.backend.saveWorld(world.worldId).then((data) => {
+				savedOnB = data;
+				saved = true;
+			});
+			await vi.waitFor(async () => {
+				await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
+				expect(saved).toBe(true);
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+		const onMainC = await mainC.backend.restoreWorld(
+			world.worldId,
+			JSON.parse(savedOnB!),
+			openInput,
+		);
+
+		await expect(unknownHost(onMainC)).resolves.toMatchObject({
+			outcome: 'served',
+			body: turn1.outcome === 'served' ? turn1.body : {},
+		});
+		expect(onC.openWorld).not.toHaveBeenCalled();
+	});
+
+	it('keeps the scenario of a newer world when the LLM mock world of an older copy opens late', async () => {
+		const onA = scenarioMock();
+		// The LLM mock on main B keeps each scenario under the world ID that it gets, as the real
+		// LLM mock does. The first restore ends only when the test lets it, and it writes its
+		// scenario when it ends.
+		const scenariosOnB = new Map<string, string>();
+		let endFirstRestore = () => {};
+		const firstRestoreEnds = new Promise<void>((resolve) => {
+			endFirstRestore = resolve;
+		});
+		let restores = 0;
+		const restoreWorld = vi.fn(
+			async (worldId: string, saved: unknown): Promise<SimulationWorld> => {
+				const { scenario } = saved as { scenario: string };
+				if (++restores === 1) await firstRestoreEnds;
+				scenariosOnB.set(worldId, scenario);
+				return {
+					worldId,
+					backend: 'llm-mock',
+					handleRequest: async () => ({
+						outcome: 'served',
+						source: 'made_up',
+						status: 200,
+						body: { scenario },
+					}),
+				};
+			},
+		);
+		const closeOnB = vi.fn(async (worldId: string) => {
+			scenariosOnB.delete(worldId);
+		});
+		const onB: SimulationBackend = {
+			id: 'llm-mock',
+			describeTools: async () => [],
+			openWorld: vi.fn(),
+			saveWorld: async (worldId) => {
+				const scenario = scenariosOnB.get(worldId);
+				return scenario === undefined ? undefined : JSON.stringify({ scenario });
+			},
+			restoreWorld,
+			closeWorld: closeOnB,
+		};
+		const [mainA, mainB] = [main(onA), main(onB)];
+		const world = await mainA.backend.openWorld(openInput);
+		await unknownHost(world);
+		const savedOnA = JSON.parse((await mainA.backend.saveWorld(world.worldId))!);
+
+		// Main B holds an older copy. Its LLM mock world does not open before the turn ends.
+		const older = await mainB.backend.restoreWorld(world.worldId, savedOnA, openInput);
+		const lateCall = unknownHost(older);
+		await vi.waitFor(() => expect(restoreWorld).toHaveBeenCalledTimes(1));
+		// Another main saved a newer world. Main B drops its older copy and restores the newer one.
+		await mainB.backend.closeWorld(world.worldId);
+		const newer = await mainB.backend.restoreWorld(
+			world.worldId,
+			{ ...savedOnA, mock: { scenario: 'newer' } },
+			openInput,
+		);
+		await expect(unknownHost(newer)).resolves.toMatchObject({
+			outcome: 'served',
+			body: { scenario: 'newer' },
+		});
+
+		// The LLM mock world of the older copy opens now. Its close runs before the next timer.
+		endFirstRestore();
+		await lateCall;
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		const savedOnB = JSON.parse((await mainB.backend.saveWorld(world.worldId))!);
+		expect(savedOnB.mock).toEqual({ scenario: 'newer' });
+		// The LLM mock world of the older copy is closed all the same.
+		expect(closeOnB).toHaveBeenCalledTimes(1);
+		expect([...scenariosOnB.values()]).toEqual(['newer']);
 	});
 
 	it('restores a world that only the LLM mock answers from a save without its scenario', async () => {

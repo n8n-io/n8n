@@ -2,7 +2,7 @@ import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AgentsConfig, GlobalConfig, setHumanReviewFlagResolver } from '@n8n/config';
 import { Container } from '@n8n/di';
-import { InstanceSettings } from 'n8n-core';
+import { BinaryDataConfig, InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import { AiService } from '@/services/ai.service';
@@ -24,6 +24,7 @@ import { ServiceAccountUsageProxy } from '@/services/service-account-usage-proxy
 
 import { AgentFolderService } from '../agent-folder.service';
 import { AgentChannelMediaRetentionTask } from '../agent-channel-media-retention.task';
+import { AgentClusterService } from '../agent-cluster.service';
 import { AgentKnowledgeSnapshotTask } from '../agent-knowledge-snapshot.task';
 import { AgentCheckpointPruningTask } from '../agent-checkpoint-pruning.task';
 import { AgentInterruptedExecutionSweepTask } from '../agent-interrupted-execution-sweep.task';
@@ -32,11 +33,11 @@ import { AgentsSettingsService } from '../agents-settings.service';
 import { AgentsModule } from '../agents.module';
 import { AgentDependencyIndexListener } from '../agent-dependency-index.listener';
 import { AgentExecutionService } from '../agent-execution.service';
-import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentTaskService } from '../agent-task.service';
 import { AgentsService } from '../agents.service';
 import { AgentChannelReconciler } from '../integrations/agent-channel-reconciler.service';
 import { ChatIntegrationRegistry } from '../integrations/agent-chat-integration';
+import { AgentInterruptedReplyNotifier } from '../integrations/agent-interrupted-reply-notifier.service';
 import { DiscordIntegration } from '../integrations/platforms/discord/discord-integration';
 import { LinearIntegration } from '../integrations/platforms/linear/linear-integration';
 import { N8nChatIntegration } from '../integrations/platforms/n8n-chat/n8n-chat-integration';
@@ -56,6 +57,7 @@ import { AgentRepository } from '../repositories/agent.repository';
 import { AgentSecureRuntime } from '../runtime/agent-secure-runtime';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
+import { testCluster } from './test-utils/cluster';
 
 /**
  * Stubs every dependency `AgentsModule.init()` resolves via `Container.get`,
@@ -76,9 +78,9 @@ function setUpContainerForInit() {
 	Container.set(AgentsService, mock<AgentsService>());
 	Container.set(AgentDependencyIndexListener, mock<AgentDependencyIndexListener>());
 	Container.set(AgentExecutionService, mock<AgentExecutionService>());
+	Container.set(AgentInterruptedReplyNotifier, mock<AgentInterruptedReplyNotifier>());
 	Container.set(AgentExecutionLogStore, mock<AgentExecutionLogStore>());
 	Container.set(ExecutionDataJsonStore, mock<ExecutionDataJsonStore>());
-	Container.set(AgentRuntimeCacheService, mock<AgentRuntimeCacheService>());
 	Container.set(AgentHistoryRepository, mock<AgentHistoryRepository>());
 	Container.set(AgentBudgetSpendRepository, mock<AgentBudgetSpendRepository>());
 	Container.set(AgentSecureRuntime, mock<AgentSecureRuntime>());
@@ -125,6 +127,8 @@ function setUpContainerForInit() {
 	Container.set(AgentChannelReconciler, mock<AgentChannelReconciler>());
 	Container.set(AgentTaskService, mock<AgentTaskService>());
 	Container.set(Logger, mock<Logger>());
+	Container.set(AgentClusterService, testCluster({ instanceType: 'worker', isLeader: false }));
+	Container.set(BinaryDataConfig, mock<BinaryDataConfig>({ mode: 'database' }));
 	Container.set(
 		InstanceSettings,
 		mock<InstanceSettings>({ instanceType: 'worker', isLeader: false }),

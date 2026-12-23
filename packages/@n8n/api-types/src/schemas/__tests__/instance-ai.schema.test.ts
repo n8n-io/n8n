@@ -43,6 +43,7 @@ import {
 	instanceAiEvalSeedAgentSchema,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
 	findSeedKnowledgeFileIssues,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES,
 	instanceAiAttachmentSchema,
 	instanceAiHandoffContextSchema,
@@ -1359,6 +1360,28 @@ describe('findSeedKnowledgeFileIssues', () => {
 				{ id: 'agentTwo0001', config, knowledgeFiles: [fullFile('c.md'), fullFile('d.md')] },
 			],
 		});
+		expect(result.success).toBe(false);
+	});
+});
+
+describe('InstanceAiEvalRestoreThreadRequest knowledge collections', () => {
+	const rooms = {
+		name: 'Rooms',
+		description: 'Room types and prices',
+		files: [{ name: 'rooms.md', content: 'Double room: 120 EUR.' }],
+		agentIds: ['agentOne0001'],
+	};
+	it('limits the number of collections in the restore request', () => {
+		const tooMany = Array.from(
+			{ length: INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT + 1 },
+			(_, index) => ({ ...rooms, name: `Collection ${index}` }),
+		);
+		const result = InstanceAiEvalRestoreThreadRequest.safeParse({
+			threadId: '6f1f2f8e-3a0b-4c8e-9f0a-1b2c3d4e5f60',
+			messages: [],
+			knowledgeCollections: tooMany,
+		});
+
 		expect(result.success).toBe(false);
 	});
 });

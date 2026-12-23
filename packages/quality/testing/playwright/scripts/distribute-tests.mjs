@@ -21,6 +21,8 @@
  * the full suite ships. Never skip a test on uncertainty.
  *
  * Usage:
+ *   node distribute-tests.mjs --select-impact --files=<files> # Impact selection before Docker prep
+ *   node distribute-tests.mjs --matrix 20 --orchestrate --from-impact # Pack using PLAYWRIGHT_IMPACT_SELECTION
  *   node distribute-tests.mjs --matrix <shards> --orchestrate  # GitHub Actions matrix with images
  *   node distribute-tests.mjs --matrix <shards> --orchestrate --include-metadata
  *   node distribute-tests.mjs --matrix <shards>                # Simple matrix (no distribution)
@@ -275,6 +277,8 @@ const args = process.argv.slice(2);
 const matrixMode = args.includes('--matrix');
 const orchestrateMode = args.includes('--orchestrate');
 const impactMode = args.includes('--impact');
+const selectImpactMode = args.includes('--select-impact');
+const fromImpact = args.includes('--from-impact');
 const includeMetadata = args.includes('--include-metadata');
 const project =
 	args.find((a) => a.startsWith('--project='))?.slice('--project='.length) ?? 'multi-main:e2e';
@@ -285,22 +289,46 @@ const filesArg = args.find((a) => a.startsWith('--files='))?.slice('--files='.le
 const baseArg = args.find((a) => a.startsWith('--base='))?.slice('--base='.length) || undefined;
 const shards = parseInt(args.find((a) => !a.startsWith('-')) ?? '');
 
-if (!shards || shards < 1) {
+if (!selectImpactMode && (!shards || shards < 1)) {
 	console.error('Usage: node distribute-tests.mjs --matrix <shards> [--orchestrate] [--impact]');
 	console.error('       node distribute-tests.mjs <shards> <index>');
 	process.exit(1);
 }
 
+function parseImpactSelection(raw) {
+	const parsed = JSON.parse(raw ?? '');
+	if (parsed?.mode === 'broad') return null;
+	if (
+		parsed?.mode === 'scoped' &&
+		Array.isArray(parsed.specs) &&
+		parsed.specs.every((specPath) => typeof specPath === 'string')
+	) {
+		return new Set(parsed.specs);
+	}
+	throw new Error('Expected a valid impact selection');
+}
+
 let impactSpecs = null;
 let impactEmpty = false;
-if (impactMode && filesArg) {
+if (fromImpact) {
+	impactSpecs = parseImpactSelection(process.env.PLAYWRIGHT_IMPACT_SELECTION);
+	impactEmpty = impactSpecs !== null && impactSpecs.size === 0;
+} else if ((impactMode || selectImpactMode) && filesArg) {
 	impactSpecs = resolveImpactAllowlist(filesArg, baseArg);
 	impactEmpty = impactSpecs !== null && impactSpecs.size === 0;
-} else if (impactMode) {
+} else if (impactMode || selectImpactMode) {
 	console.error('Impact: no --files provided — running full suite');
 }
 
-const skipEmptyOrchestration = matrixMode && orchestrateMode && impactEmpty;
+async function selectImpact() {
+	if (impactSpecs === null) return { mode: 'broad' };
+	const { orchestration } = (await import('../janitor.config.mjs')).default;
+	const specFilter = orchestration.specFilter ?? '';
+	const specs = [...impactSpecs]
+		.filter((specPath) => specPath.startsWith(specFilter) && !QUARANTINE.has(specPath))
+		.sort((a, b) => a.localeCompare(b));
+	return { mode: 'scoped', specs };
+}
 
 async function orchestrate() {
 	const { orchestration, rootDir } = (await import('../janitor.config.mjs')).default;
@@ -320,7 +348,9 @@ async function orchestrate() {
 	return distributeShards(specs, shards, metrics, orchestration);
 }
 
-if (matrixMode) {
+if (selectImpactMode) {
+	console.log(JSON.stringify(await selectImpact()));
+} else if (matrixMode) {
 	if (!orchestrateMode) {
 		const matrix = Array.from({ length: shards }, (_, i) => ({
 			shard: i + 1,
@@ -328,7 +358,7 @@ if (matrixMode) {
 			images: '',
 		}));
 		console.log(JSON.stringify(matrix));
-	} else if (skipEmptyOrchestration) {
+	} else if (impactEmpty) {
 		console.error('\n⏭️  No specs to run — impact selection matched 0 specs. Skipping.\n');
 		console.log(JSON.stringify([{ shard: 1, specs: '', images: '', skip: true }]));
 	} else {

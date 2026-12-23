@@ -52,7 +52,7 @@ const methodTabs = computed<Array<TabOptions<ConnectMethod>>>(() => [
 	{ label: i18n.baseText('settings.mcp.connectDialog.method.apiKey'), value: 'apiKey' },
 ]);
 
-const activeClientId = ref('claude-ai');
+const activeClientId = ref('n8n-werk');
 
 const activeClient = computed(() => clientsById.value.get(activeClientId.value));
 
@@ -143,6 +143,7 @@ const addButtonLabel = computed(() =>
 	}),
 );
 const sharedConfigFileDescriptionKeys: Partial<Record<string, BaseTextKey>> = {
+	'n8n-werk': 'settings.mcp.connectDialog.configure.n8nWerk.description',
 	antigravity: 'settings.mcp.connectDialog.configure.antigravity.description',
 	devin: 'settings.mcp.connectDialog.configure.devin.description',
 };
@@ -153,9 +154,11 @@ const configureDescription = computed(() =>
 	),
 );
 const serverUrlDescription = computed(() =>
-	i18n.baseText('settings.mcp.connectDialog.serverUrl.description', {
-		interpolate: { client: activeClient.value?.name ?? '' },
-	}),
+	activeClient.value?.id === 'nod'
+		? i18n.baseText('settings.mcp.connectDialog.serverUrl.nod.description')
+		: i18n.baseText('settings.mcp.connectDialog.serverUrl.description', {
+				interpolate: { client: activeClient.value?.name ?? '' },
+			}),
 );
 
 const preferencesEntryPoints = capabilityRegistry.tryUse(capabilities.mcpPreferencesEntryPoints);
@@ -405,6 +408,7 @@ const onPreferencesLinkClick = () => {
 						</template>
 					</N8nItem>
 					<N8nItem
+						v-if="activeClient.configSnippet"
 						orientation="vertical"
 						data-divider="none"
 						:title="i18n.baseText('settings.mcp.connectDialog.configure.title')"

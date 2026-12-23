@@ -3,7 +3,7 @@ import { BENCHMARK_MAIN_RESOURCES, benchConfig } from '../../../../playwright-pr
 import { ENGINE_V2_BENCHMARK_PROFILE } from '../../../../utils/benchmark';
 import { runKafkaBacklogTest } from '../harness/kafka-backlog-harness';
 
-const MESSAGE_COUNT = 5_000;
+const MESSAGE_COUNT = 10_000;
 
 test.use({
 	capability: benchConfig(
@@ -26,7 +26,7 @@ test.describe(
 		],
 	},
 	() => {
-		test('Kafka trigger + 1 noop, 1KB payload, 5k msgs (engine v2)', async ({
+		test('Kafka trigger + 1 noop, 1KB payload, 10k msgs (engine v2)', async ({
 			api,
 			services,
 		}, testInfo) => {

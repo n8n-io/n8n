@@ -90,7 +90,7 @@ describe('editor-ui vite aliases', () => {
 			// This is the browser stub of editor-ui. It is not a package that the frontend reads from
 			// source.
 			.filter((name) => name !== '@n8n/expression-runtime')
-			// This entry points `vize check` at the built declaration files, and not at source. The
+			// This entry points the type check at the built declaration files, and not at source. The
 			// bundle reads source through `transitiveWorkspaceAliases`, which
 			// `resolves @n8n/tournament from source` tests.
 			.filter((name) => name !== '@n8n/tournament');

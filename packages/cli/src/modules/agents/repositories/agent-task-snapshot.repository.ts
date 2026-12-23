@@ -9,31 +9,37 @@ type AgentTaskSnapshotData = Pick<
 	'versionId' | 'taskId' | 'enabled' | 'name' | 'objective' | 'cronExpression' | 'timezone'
 >;
 
-@Service()
-export class AgentTaskSnapshotRepository extends BaseRepository<AgentTaskSnapshot> {
+class AgentTaskSnapshotTable extends BaseRepository<AgentTaskSnapshot> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(AgentTaskSnapshot, dataSource.manager, transactionRunner);
 	}
+}
 
-	async saveForVersion(
-		snapshots: AgentTaskSnapshotData[],
-		ctx: OperationContext = {},
-	): Promise<void> {
+@Service()
+export class AgentTaskSnapshotRepository {
+	private readonly table: AgentTaskSnapshotTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new AgentTaskSnapshotTable(dataSource, transactionRunner);
+	}
+
+	async saveForVersion(snapshots: AgentTaskSnapshotData[], ctx: OperationContext): Promise<void> {
 		if (snapshots.length === 0) return;
-		const repo = this.managerFor(ctx).getRepository(AgentTaskSnapshot);
-		await repo.insert(snapshots);
+		await this.table.managerFor(ctx).insert(AgentTaskSnapshot, snapshots);
 	}
 
-	async findByVersionId(
+	async findByVersionId(versionId: string, ctx: OperationContext): Promise<AgentTaskSnapshot[]> {
+		return await this.table.managerFor(ctx).find(AgentTaskSnapshot, {
+			where: { versionId },
+			order: { createdAt: 'ASC' },
+		});
+	}
+
+	async findEnabledByVersionId(
 		versionId: string,
-		ctx: OperationContext = {},
+		ctx: OperationContext,
 	): Promise<AgentTaskSnapshot[]> {
-		const repo = this.managerFor(ctx).getRepository(AgentTaskSnapshot);
-		return await repo.find({ where: { versionId }, order: { createdAt: 'ASC' } });
-	}
-
-	async findEnabledByVersionId(versionId: string): Promise<AgentTaskSnapshot[]> {
-		return await this.find({
+		return await this.table.managerFor(ctx).find(AgentTaskSnapshot, {
 			where: { versionId, enabled: true },
 			order: { createdAt: 'ASC' },
 		});
@@ -42,7 +48,10 @@ export class AgentTaskSnapshotRepository extends BaseRepository<AgentTaskSnapsho
 	async findByVersionAndTaskId(
 		versionId: string,
 		taskId: string,
+		ctx: OperationContext,
 	): Promise<AgentTaskSnapshot | null> {
-		return await this.findOne({ where: { versionId, taskId } });
+		return await this.table
+			.managerFor(ctx)
+			.findOne(AgentTaskSnapshot, { where: { versionId, taskId } });
 	}
 }

@@ -1312,8 +1312,23 @@ describe('buildThreadArtifactsBlock', () => {
 		it('says what to do when there is no Agent, or no earlier test', () => {
 			const prose = proseOf(buildThreadArtifactsBlock(undefined, [searchTheWeb]));
 
-			expect(prose).toContain('ask the user');
+			expect(prose).toContain('When the user asks for a new Agent, build it with these actions');
+			expect(prose).toContain('no Agent yet, ask the user');
 			expect(prose).toContain('no earlier test');
+		});
+
+		it('explains how the message names an action inline, and lists the action once', () => {
+			const prose = proseOf(
+				buildThreadArtifactsBlock(
+					undefined,
+					[readWebPage],
+					'Build an agent that uses [@Read web page](n8n-resource://gateway-action/n8n-connect-read-web-page)',
+				),
+			);
+
+			expect(prose).toContain('`[@title](n8n-resource://gateway-action/<slug>)`');
+			expect(prose.match(/slug "n8n-connect-read-web-page"/g)).toHaveLength(1);
+			expect(prose).not.toContain('The user mentioned these items in their message');
 		});
 
 		it('neutralises a title that would close the block early', () => {

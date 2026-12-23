@@ -639,6 +639,28 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			]);
 		});
 
+		it('marks only the declaring step that waits for its round as awaiting actions', async () => {
+			const { executionId, declaringStepId } = await setup();
+			const parked = await seedGraphStep({ executionId, nodeId: 'wait', status: 'waiting' });
+			await dataSource.query(
+				'UPDATE workflow_step_execution SET wait_declaration = $2 WHERE id = $1',
+				[declaringStepId, JSON.stringify({ round: 0 })],
+			);
+			await dataSource.query(
+				'UPDATE workflow_step_execution SET wait_declaration = $2 WHERE id = $1',
+				[parked.id, JSON.stringify({ resumeAt: '2026-08-25T10:00:00.000Z' })],
+			);
+			await seedSpawnedStep({ executionId, declaringStepId, nodeId: 'tool', status: 'running' });
+
+			const progress = await viewStore().loadExecutionProgressView(executionId);
+			const { steps } = await viewStore().loadExecutionWithStepsView(executionId);
+
+			const awaiting = (rows: Array<{ nodeId: string; awaitsActions: boolean }>) =>
+				Object.fromEntries(rows.map(({ nodeId, awaitsActions }) => [nodeId, awaitsActions]));
+			expect(awaiting(progress.steps)).toEqual({ agent: true, wait: false });
+			expect(awaiting(steps)).toEqual({ agent: true, wait: false, tool: false });
+		});
+
 		it('is not in the steps of the progress view', async () => {
 			const { executionId, declaringStepId } = await setup();
 			await seedSpawnedStep({ executionId, declaringStepId, nodeId: 'tool', status: 'failed' });

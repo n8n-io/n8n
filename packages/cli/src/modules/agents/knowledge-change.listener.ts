@@ -7,7 +7,6 @@ import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consu
 import type { KnowledgeEventMap } from '@/modules/knowledge/knowledge-events';
 import { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 
-import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentRepository } from './repositories/agent.repository';
 
 type CollectionRemovedEvent = KnowledgeEventMap['knowledge-collection-removed-from-agents'];
@@ -21,7 +20,6 @@ export class AgentKnowledgeChangeListener {
 	constructor(
 		private readonly eventService: EventService,
 		private readonly agentRepository: AgentRepository,
-		private readonly runtimeCacheService: AgentRuntimeCacheService,
 		private readonly knowledgeRetrievalService: KnowledgeRetrievalService,
 		private readonly logger: Logger,
 	) {
@@ -32,27 +30,14 @@ export class AgentKnowledgeChangeListener {
 		this.eventService.on('knowledge-collection-removed-from-agents', (event) => {
 			this.onCollectionRemoved(event);
 		});
-		// The knowledge tools are attached when a runtime is built, so these runtimes must be built again.
-		this.eventService.on('knowledge-collections-switch-changed', ({ agentIds }) => {
-			for (const agentId of agentIds) {
-				this.runtimeCacheService.clearRuntimes(agentId);
-			}
-		});
 	}
 
 	/**
-	 * Clears the cached runtime of each agent now, so its next message no longer sees
-	 * the collection.
-	 *
-	 * Then deletes the sandbox of each agent that has no files left.
+	 * Deletes the sandbox of each agent that has no files left.
 	 *
 	 * Not `async` because nobody awaits an event handler, so an error must not become a rejected promise.
 	 */
 	private onCollectionRemoved(event: CollectionRemovedEvent): void {
-		for (const agentId of event.agentIds) {
-			this.runtimeCacheService.clearRuntimes(agentId);
-		}
-
 		// Runs in the background, because it is slow when there are many agents.
 		void this.destroySandboxesWithoutFiles(event);
 	}
