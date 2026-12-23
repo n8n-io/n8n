@@ -222,7 +222,60 @@ describe('WorkingCopyUpdater', () => {
 		});
 	});
 
+	describe('assertSelectionFitsBranch', () => {
+		it('rejects a workflow push when another project has a legacy flat Skill', async () => {
+			await writeTree(exportFolder, {
+				'projects/alpha/project.json': projectFile,
+				'projects/beta/project.json': JSON.stringify({ id: 'p2', name: 'Beta' }),
+				'projects/beta/skills/skill_triage/skill.json': JSON.stringify({
+					id: 'skill_triage',
+					scope: 'project',
+					skill: { name: 'Triage', description: 'Sort requests', instructions: 'Read requests.' },
+					frontmatter: null,
+				}),
+			});
+
+			await expect(
+				updater.assertSelectionFitsBranch(exportFolder, selection({ workflowIds: ['w1'] })),
+			).rejects.toThrow(
+				'Invalid Skill file at "projects/beta/skills/skill_triage/skill.json" on the branch.',
+			);
+		});
+	});
+
 	describe('readBranchLayout', () => {
+		it('uses the first snapshot name for a Skill with only pinned versions', async () => {
+			await writeTree(exportFolder, {
+				'projects/alpha/project.json': projectFile,
+				'projects/alpha/skills/skill_triage/skill.json': JSON.stringify({
+					id: 'skill_triage',
+					scope: 'project',
+					snapshots: [
+						{
+							versionId: '11111111-1111-4111-8111-111111111111',
+							skill: {
+								name: 'Triage',
+								description: 'Sort requests',
+								instructions: 'Read requests.',
+							},
+							frontmatter: null,
+						},
+						{
+							versionId: '22222222-2222-4222-8222-222222222222',
+							skill: { name: 'Support', description: 'Help customers', instructions: 'Reply.' },
+							frontmatter: null,
+						},
+					],
+				}),
+			});
+
+			const branch = await updater.readBranchLayout(exportFolder);
+
+			expect(branch.skills).toEqual([
+				{ id: 'skill_triage', name: 'Triage', target: 'projects/alpha/skills/skill_triage' },
+			]);
+		});
+
 		it('takes projects, folders and workflows from their json files', async () => {
 			await writeTree(exportFolder, {
 				'projects/alpha/project.json': projectFile,

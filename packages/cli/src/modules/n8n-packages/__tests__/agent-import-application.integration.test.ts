@@ -60,6 +60,7 @@ import {
 	findLatestSkillVersion,
 	findSkill,
 	findSkillIds,
+	findSkillVersions,
 	readSkillTables,
 	moveSkill,
 	linkSkill,
@@ -2367,6 +2368,47 @@ describe('Skill snapshot packages', () => {
 		expect(await agents.count()).toBe(0);
 	});
 
+	it('imports a distinct Skill version with identical content only once across retries', async () => {
+		const input = snapshotsFixture();
+		source(input, 0).config!.skills = [
+			{ type: 'skill', id: 'shared', versionId: currentVersionId },
+		];
+		const content = {
+			name: 'Reference',
+			description: 'Reference information',
+			instructions: 'Current instructions.',
+		};
+		const original = await createSkill({ id: 'shared', projectId: project.id, content });
+		vi.spyOn(tasks, 'replaceForAgent').mockRejectedValueOnce(new Error('Agent write failed'));
+		await expect(importSelected(input)).rejects.toMatchObject({
+			meta: {
+				skills: [{ snapshots: { mappings: [{ originVersionId: currentVersionId, version: 2 }] } }],
+			},
+		});
+		const history = await findSkillVersions('shared');
+		expect(history).toMatchObject([
+			{ id: original.versionId, version: 1, originVersionId: null },
+			{ version: 2, originVersionId: currentVersionId, instructions: 'Current instructions.' },
+		]);
+		const versionId = history[1].id;
+
+		const { result } = await importSelected(input);
+		expect(await findSkillVersions('shared')).toEqual(history);
+		expect(await findLatestSkillVersion('shared')).toMatchObject({ ...content, id: versionId });
+		expect(result.skills).toMatchObject([
+			{
+				status: 'unchanged',
+				snapshots: {
+					mappings: [{ originVersionId: currentVersionId, versionId, version: 2 }],
+					addedVersionIds: [],
+					currentVersionId: versionId,
+					preservationVersionId: null,
+				},
+			},
+		]);
+		expect(result.agents[0].skillRefs).toEqual([{ type: 'skill', id: 'shared', versionId }]);
+	});
+
 	it('reports committed snapshots when an Agent write fails and reuses them on retry', async () => {
 		const failed = vi
 			.spyOn(tasks, 'replaceForAgent')
@@ -2668,10 +2710,17 @@ describe('Skill snapshot packages', () => {
 		const input = snapshotsFixture();
 		if (!bundled) input.manifest.skills = [];
 		for (let i = 0; i < input.manifest.agents.length; i++) source(input, i).config!.skills = [];
+		const queries = vi.spyOn(Container.get(DataSource).logger, 'logQuery');
 		const { result } = await importSelected(input);
 		expect(result).not.toHaveProperty('skills');
 		expect(result.counts).not.toHaveProperty('skills');
+		expect(result.agents).toHaveLength(2);
 		for (const agent of result.agents) expect(agent.skillRefs).toEqual([]);
+		// Planning and saving use up to six dependency reads per Agent. Do not add a result lookup.
+		const reads = queries.mock.calls.filter(([sql]) =>
+			/^SELECT .*agent_skill_dependency/i.test(sql),
+		);
+		expect(reads.length).toBeLessThanOrEqual(6 * result.agents.length);
 	});
 
 	it('requires a current snapshot when the request directly selects a pinned-only Skill', async () => {

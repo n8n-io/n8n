@@ -4,9 +4,38 @@ Export and import Agents, workflows, and Skills as portable n8n packages (`.n8np
 
 During preview, all exports and imports use **package format 3**, with or without
 Skills or Preferences. The importer rejects other formats before it writes any data.
-For a format 1 or 2 archive, export the package again from a source that supports format 3.
 
 > **Beta feature:** n8n packages are still under development and there may be breaking changes on APIs.
+
+## Migrate to format 3
+
+Pause package transfers and Promotions during a rolling upgrade. Upgrade the
+import destinations first, then the export sources. Resume transfers only when
+all instances that handle them use format 3. This also applies to packages that
+contain only workflows.
+
+For a format 1 or 2 archive, export the package again from the upgraded source.
+Retrying the old archive or changing its manifest version does not convert it.
+If only the archive remains, restore it on an isolated instance that accepts its
+format. Back up that instance, upgrade it, and export the package again. Verify
+the contents before you import the new archive into the destination.
+
+### Existing Promotions branches
+
+A legacy Skill file in any project blocks a selective push, even if you select
+only workflows in another project. Before you resume Promotions:
+
+1. Back up the branch. Compare its Skill files with the source instance. Resolve
+   any changes that exist only on the branch before you replace files.
+2. From the upgraded source, export the affected Skills and the Agents that pin
+   them together. To preserve pins, enable the Agent Skill promotions preview on
+   the source. Use the exported snapshots and references, not hand-written IDs.
+3. On a copy of the branch, replace the legacy Skill files and corresponding
+   Agent references. Review the diff for changes to IDs, pins, and unrelated
+   files. Test the promotion against a non-production destination before merging.
+
+Do not use a full instance Promote to convert legacy files. It replaces the
+managed package and can remove Skills and Agents that the export excludes.
 
 ## `package export`
 

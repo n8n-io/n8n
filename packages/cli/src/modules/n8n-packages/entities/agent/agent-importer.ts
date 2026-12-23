@@ -217,7 +217,7 @@ export class AgentImporter {
 				agent,
 				sourceAgentId: item.sourceAgentId,
 				publishingAction: item.publishingAction,
-				skillRefs: await this.skillRefs.refsForDraft(agent, {}),
+				skillRefs: resolved?.refs.length ? await this.skillRefs.refsForDraft(agent, {}) : [],
 				channels,
 				...(channels.some(({ status }) => status === 'setup-required')
 					? { blockedFromPublish: 'channel-setup-required' as const }
