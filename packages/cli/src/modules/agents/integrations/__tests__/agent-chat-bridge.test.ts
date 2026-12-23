@@ -15,10 +15,7 @@ import { mock } from 'vitest-mock-extended';
 import { deepCopy, type Logger } from 'n8n-workflow';
 import { OperationalError, UserError } from '@n8n/errors';
 
-import {
-	AgentResourceRepository,
-	type ChatSessionGeneration,
-} from '../../repositories/agent-resource.repository';
+import { AgentResourceRepository } from '../../repositories/agent-resource.repository';
 import type { AgentRepository } from '../../repositories/agent.repository';
 import {
 	AgentExecutionInterruptedError,
@@ -213,6 +210,8 @@ function makeAgentExecutor(chunks: StreamChunk[]) {
 		captured,
 	};
 }
+
+type ChatSessionGeneration = Parameters<AgentResourceRepository['saveChatSessionGeneration']>[1];
 
 /** In-memory stand-in for the session pointer storage, so state persists across calls within a test. */
 function mockSessionGenerations(seed?: [baseThreadId: string, session: ChatSessionGeneration]) {

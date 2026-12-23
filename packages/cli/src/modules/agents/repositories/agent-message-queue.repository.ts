@@ -141,21 +141,24 @@ export class AgentMessageQueueRepository extends BaseRepository<AgentMessageQueu
 	}
 
 	/**
-	 * The kind of the message that the next claim of the thread runs, or
-	 * `null` when nothing pending can run next: no pending message, or the
-	 * first one is reserved for a running turn's steering.
+	 * The kind of the message that the next claim of the thread runs, and for
+	 * an `integration` message its chat platform (the origin source). `null`
+	 * when nothing pending can run next: no pending message, or the first one
+	 * is reserved for a running turn's steering.
 	 */
-	async findNextPendingKind(
+	async findNextPending(
 		threadId: string,
 		ctx: OperationContext = {},
-	): Promise<AgentQueueDispatch['kind'] | null> {
+	): Promise<{ kind: AgentQueueDispatch['kind']; platform?: string } | null> {
 		const next = await this.managerFor(ctx).findOne(AgentMessageQueue, {
-			select: ['id', 'payload', 'steeringExecutionId'],
 			where: { threadId, executionId: IsNull() },
+			relations: { message: true },
 			order: { position: 'ASC', id: 'ASC' },
 		});
 		if (!next || next.steeringExecutionId !== null) return null;
-		return next.payload.kind;
+		const { kind } = next.payload;
+		if (kind !== 'integration') return { kind };
+		return { kind, platform: next.message.origin?.source ?? undefined };
 	}
 
 	async findHead(threadId: string, ctx: OperationContext) {
@@ -300,7 +303,7 @@ export class AgentMessageQueueRepository extends BaseRepository<AgentMessageQueu
 		agentId: string,
 		projectId: string,
 		source: string,
-		credentialId: string,
+		credentialId: string | undefined,
 		ctx: OperationContext = {},
 	) {
 		const agent = await this.managerFor(ctx).findOne(Agent, {
@@ -308,10 +311,11 @@ export class AgentMessageQueueRepository extends BaseRepository<AgentMessageQueu
 			where: { id: agentId, projectId },
 		});
 		if (!agent?.activeVersionId) return undefined;
+		// Without a credential, the first published connection of the platform.
 		return agent.integrations?.find(
 			(connection) =>
 				connection.type === source &&
-				connection.credentialId === credentialId &&
+				(credentialId === undefined || connection.credentialId === credentialId) &&
 				!isDraftIntegration(connection),
 		);
 	}
