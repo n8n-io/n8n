@@ -60,6 +60,11 @@
 		"@n8n/vitest-config#build:lint-config": { "dependsOn": [], "inputs": ["package.json"] },
 		"@n8n/playwright-janitor#build": { "dependsOn": [], "inputs": ["package.json"] },
 		"@n8n/playwright-janitor#build:unchecked": { "dependsOn": [], "inputs": ["package.json"] },
+		// Only stack:prepare runs this script. Do not invalidate downstream builds when it changes.
+		"n8n-containers#build": { "inputs": ["$TURBO_DEFAULT$", "!prepare-stack-templates.ts"] },
+		"n8n-containers#build:unchecked": {
+			"inputs": ["$TURBO_DEFAULT$", "!prepare-stack-templates.ts"]
+		},
 		"n8n-editor-ui#build": {
 			"dependsOn": ["^build"],
 			"outputs": ["dist/**"],

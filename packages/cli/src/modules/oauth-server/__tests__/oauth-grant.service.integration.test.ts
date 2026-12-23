@@ -33,6 +33,7 @@ import { UserConsentRepository } from '../database/repositories/oauth-user-conse
 import { OAuthAuthorizationCodeService } from '../oauth-authorization-code.service';
 import { OAuthConsentService } from '../oauth-consent.service';
 import { OAuthGrantService } from '../oauth-grant.service';
+import { OAuthServerConfig } from '../oauth-server.config';
 import { OAuthServerService } from '../oauth-server.service';
 import type { OAuthSessionService } from '../oauth-session.service';
 import type { OAuthSigningKeyService } from '../oauth-signing-key.service';
@@ -65,6 +66,7 @@ let peerTxRunner: TransactionRunner;
 let peerGrants: OAuthGrantRepository;
 let gate: OAuthGrantService;
 let tokens: OAuthTokenService;
+let peerTokens: OAuthTokenService;
 let consentService: OAuthConsentService;
 let server: OAuthServerService;
 const sessions = mock<OAuthSessionService>();
@@ -90,6 +92,19 @@ beforeAll(async () => {
 		observer = await new DataSource(peer.options).initialize();
 		peerTxRunner = new TypeOrmTransactionRunner(peer, mock<Logger>());
 		peerGrants = new OAuthGrantRepository(peer, peerTxRunner);
+		peerTokens = new OAuthTokenService(
+			mock<Logger>(),
+			mock(),
+			Container.get(UserRepository),
+			new AccessTokenRepository(peer, peerTxRunner),
+			new RefreshTokenRepository(peer, peerTxRunner),
+			registry,
+			mock<WorkflowFinderService>(),
+			urls,
+			mock<OAuthSigningKeyService>(),
+			new OAuthGrantService(peerTxRunner, peerGrants),
+			Container.get(OAuthServerConfig),
+		);
 	}
 	gate = Container.get(OAuthGrantService);
 	tokens = new OAuthTokenService(
@@ -103,6 +118,7 @@ beforeAll(async () => {
 		urls,
 		mock<OAuthSigningKeyService>(),
 		gate,
+		Container.get(OAuthServerConfig),
 	);
 	consentService = new OAuthConsentService(
 		mock<Logger>(),
@@ -172,7 +188,8 @@ async function seedGrant(userId: string) {
 		resource: resourceUrl,
 		scope: [],
 		expiresAt: Date.now() + 60_000,
-		familyId: randomUUID(),
+		// The column holds a UUID. The user ID makes the family easy to find.
+		familyId: userId,
 	});
 	await Container.get(AuthorizationCodeRepository).insertCode(
 		{
@@ -272,6 +289,38 @@ it('keeps the code available when token persistence fails', async () => {
 		await dataSource.manager.findOneByOrFail(AuthorizationCode, { code: `code-${person.id}` }),
 	).toMatchObject({ used: false });
 	await expectGrantCounts(person.id, 1);
+});
+
+it('keeps the refresh token unused when the rotation fails to store the new tokens', async () => {
+	// The first pair holds a refresh token that the other user already has, so its
+	// insert fails. The mocked signing key cannot mint a pair for the second try.
+	vi.spyOn(tokens, 'generateTokenPair')
+		.mockReturnValueOnce({
+			tokenId: randomUUID(),
+			accessToken: 'incomplete-access',
+			refreshToken: `refresh-${otherUser.id}`,
+			audience: resourceUrl,
+		})
+		.mockReturnValue({
+			tokenId: randomUUID(),
+			accessToken: 'rotated-access',
+			refreshToken: 'rotated-refresh',
+			audience: resourceUrl,
+		});
+
+	await expect(
+		tokens.validateAndRotateRefreshToken(`refresh-${person.id}`, clientId),
+	).rejects.toThrow();
+
+	expect(
+		await dataSource.manager.findOneByOrFail(RefreshToken, { token: `refresh-${person.id}` }),
+	).toMatchObject({ consumedAt: null });
+	expect(
+		await dataSource.manager.findOneBy(AccessToken, { token: 'incomplete-access' }),
+	).toBeNull();
+	await expect(
+		tokens.validateAndRotateRefreshToken(`refresh-${person.id}`, clientId),
+	).resolves.toMatchObject({ access_token: 'rotated-access', refresh_token: 'rotated-refresh' });
 });
 
 it('checks code expiry again after it acquires the user lock', async () => {
@@ -448,6 +497,102 @@ it.runIf(process.env.DB_TYPE === 'postgresdb')(
 		await expectGrantCounts(otherUser.id, 1);
 	},
 );
+
+it.runIf(process.env.DB_TYPE === 'postgresdb')(
+	'removes the tokens of a rotation in flight when the family is revoked',
+	async () => {
+		// The token that the seeded refresh token replaced, rotated before the grace period.
+		await dataSource.getRepository(RefreshToken).insert({
+			token: `previous-${person.id}`,
+			clientId,
+			userId: person.id,
+			resource: resourceUrl,
+			scope: [],
+			expiresAt: Date.now() + 60_000,
+			familyId: person.id,
+			consumedAt: Date.now() - 60_000,
+		});
+		const admitted = createDeferredPromise();
+		const release = createDeferredPromise();
+		const original = grants.lockUserForGrant.bind(grants);
+		vi.spyOn(grants, 'lockUserForGrant').mockImplementationOnce(async (...args) => {
+			const found = await original(...args);
+			admitted.resolve();
+			await release.promise;
+			return found;
+		});
+		vi.spyOn(tokens, 'generateTokenPair').mockReturnValue({
+			tokenId: randomUUID(),
+			accessToken: randomUUID(),
+			refreshToken: randomUUID(),
+			audience: resourceUrl,
+		});
+		const rotating = tokens.validateAndRotateRefreshToken(`refresh-${person.id}`, clientId);
+		await admitted.promise;
+		// The main pool can hold one connection, so the second request uses its own.
+		const revoking = expect(
+			peerTokens.validateAndRotateRefreshToken(`previous-${person.id}`, clientId),
+		).rejects.toBeInstanceOf(InvalidGrantError);
+		try {
+			await expectLockWait();
+		} finally {
+			release.resolve();
+		}
+
+		await Promise.all([rotating, revoking]);
+		expect(await dataSource.manager.countBy(RefreshToken, { familyId: person.id })).toBe(0);
+		expect(await dataSource.manager.countBy(AccessToken, { clientId, userId: person.id })).toBe(0);
+		await expectGrantCounts(otherUser.id, 1);
+	},
+);
+
+it.runIf(process.env.DB_TYPE === 'postgresdb')(
+	'removes the tokens of a rotation in flight when the grant is revoked',
+	async () => {
+		const admitted = createDeferredPromise();
+		const release = createDeferredPromise();
+		const original = grants.lockUserForGrant.bind(grants);
+		vi.spyOn(grants, 'lockUserForGrant').mockImplementationOnce(async (...args) => {
+			const found = await original(...args);
+			admitted.resolve();
+			await release.promise;
+			return found;
+		});
+		vi.spyOn(tokens, 'generateTokenPair').mockReturnValue({
+			tokenId: randomUUID(),
+			accessToken: randomUUID(),
+			refreshToken: randomUUID(),
+			audience: resourceUrl,
+		});
+		const rotating = tokens.validateAndRotateRefreshToken(`refresh-${person.id}`, clientId);
+		await admitted.promise;
+		// The main pool can hold one connection, so the second request uses its own.
+		const revoking = peerTokens.revokeAllTokensForGrant(clientId, person.id);
+		try {
+			await expectLockWait();
+		} finally {
+			release.resolve();
+		}
+
+		await Promise.all([rotating, revoking]);
+		expect(await dataSource.manager.countBy(RefreshToken, { clientId, userId: person.id })).toBe(0);
+		expect(await dataSource.manager.countBy(AccessToken, { clientId, userId: person.id })).toBe(0);
+		await expectGrantCounts(otherUser.id, 1);
+	},
+);
+
+async function expectLockWait() {
+	await vi.waitFor(
+		async () => {
+			const [result] = await observer!.query<Array<{ waiting: boolean }>>(
+				`SELECT count(*) > 0 AS waiting FROM pg_stat_activity
+				 WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+			);
+			expect(result.waiting).toBe(true);
+		},
+		{ timeout: 5000 },
+	);
+}
 
 async function expectBlocked(pid: number) {
 	await vi.waitFor(

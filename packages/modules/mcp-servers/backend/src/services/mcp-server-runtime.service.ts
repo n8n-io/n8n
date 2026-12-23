@@ -8,7 +8,11 @@ import {
 	type McpServerToolRefusalReason,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService, InstanceWriteAccessService } from '@n8n/backend-services';
+import {
+	EventService,
+	InstanceWriteAccessService,
+	ProjectScopeService,
+} from '@n8n/backend-services';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
@@ -22,7 +26,7 @@ import {
 	type AdmissionResult,
 	type Inbound,
 } from '@n8n/inbound-auth';
-import type { SecurityContext } from '@n8n/permissions';
+import type { Principal, SecurityContext } from '@n8n/permissions';
 import { z } from 'zod/v3';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
@@ -128,6 +132,9 @@ const REFUSAL_MESSAGES: Record<WorkflowToolRefusal, string> = {
 		'The workflow of this tool does not allow calls from other workflows of its project. Change its settings to use this tool.',
 };
 
+const WORKFLOW_NOT_AUTHORIZED_MESSAGE =
+	'You do not have permission to execute workflows in this project. Ask a project admin for workflow execute permission.';
+
 const AGENT_MAX_RUN_MS = 5 * 60_000;
 
 const AGENT_INPUT: ToolInputSchema = {
@@ -193,7 +200,7 @@ function resultBytes(result: CallToolResult): number {
 const ERROR_MESSAGE_MAX_LENGTH = 2000;
 const UNKNOWN_CLIENT_NAME = 'Unknown client';
 
-export type McpServerCaller = { userId: string; clientId?: string };
+export type McpServerCaller = { userId: string; subject: Principal; clientId?: string };
 
 /** The parts of an HTTP request that the admission reads. */
 type RuntimeHttpRequest = {
@@ -324,6 +331,7 @@ export class McpServerRuntimeService {
 		private readonly clientUsage: OAuthClientUsagePort,
 		private readonly files: McpServerFilePort,
 		private readonly instanceWriteAccess: InstanceWriteAccessService,
+		private readonly projectScope: ProjectScopeService,
 	) {}
 
 	/** Checks the token and the scopes of the person for this URL of this server. */
@@ -365,7 +373,7 @@ export class McpServerRuntimeService {
 	}
 
 	callerOf(context: SecurityContext): McpServerCaller {
-		return { userId: context.subject.id, clientId: context.clientId };
+		return { userId: context.subject.id, subject: context.subject, clientId: context.clientId };
 	}
 
 	/** Tracks an authorized MCP `initialize` request. A failed lookup never fails the request. */
@@ -997,6 +1005,19 @@ export class McpServerRuntimeService {
 		caller: McpServerCaller,
 		preview: boolean,
 	): Promise<CallOutcome | { invalidInput: string }> {
+		const canExecute = await this.projectScope.hasScopes(caller.subject, server.projectId, [
+			'workflow:execute',
+		]);
+		if (!canExecute) {
+			return {
+				status: 'error',
+				result: errorResult(WORKFLOW_NOT_AUTHORIZED_MESSAGE),
+				errorMessage: WORKFLOW_NOT_AUTHORIZED_MESSAGE,
+				errorReason: 'refused',
+				refusalReason: 'not_authorized',
+			};
+		}
+
 		const prepared = await this.prepareInputs(server, tool, workflowId, input, preview);
 		if (!prepared.ok) {
 			return {

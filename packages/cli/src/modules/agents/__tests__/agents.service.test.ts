@@ -50,7 +50,6 @@ import { ConflictError, ForbiddenError, NotFoundError, UserError } from '@n8n/er
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import type { AgentKnowledgeService } from '../agent-knowledge.service';
 import type { AgentExecutionService } from '../agent-execution.service';
-import type { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentTaskService } from '../agent-task.service';
 import type { AgentTestChatService } from '../agent-test-chat.service';
 import { AgentsService } from '../agents.service';
@@ -109,7 +108,6 @@ function makeService() {
 	const projectRelationRepository = mock<ProjectRelationRepository>();
 	const projectRepository = mock<ProjectRepository>();
 	const agentKnowledgeService = mock<AgentKnowledgeService>();
-	const runtimeCacheService = mock<AgentRuntimeCacheService>();
 	const testChatService = mock<AgentTestChatService>();
 	const agentTaskService = mock<AgentTaskService>();
 	const agentTaskRepository = mock<AgentTaskRepository>();
@@ -207,7 +205,6 @@ function makeService() {
 		projectRepository,
 		mock<AgentChatAttachmentService>(),
 		agentKnowledgeService,
-		runtimeCacheService,
 		testChatService,
 		agentTaskRepository,
 		subAgentCleanupService,
@@ -249,7 +246,6 @@ function makeService() {
 		projectRelationRepository,
 		projectRepository,
 		agentKnowledgeService,
-		runtimeCacheService,
 		testChatService,
 		agentTaskService,
 		agentTaskRepository,
@@ -1312,7 +1308,6 @@ describe('AgentsService', () => {
 			service,
 			agentRepository,
 			agentKnowledgeService,
-			runtimeCacheService,
 			testChatService,
 			agentTaskService,
 			chatIntegrationService,
@@ -1348,7 +1343,6 @@ describe('AgentsService', () => {
 			type: 'telegram',
 			credentialId: 'telegram-1',
 		});
-		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 		expect(subAgentCleanupService.removeSubAgentFromParents).toHaveBeenCalledWith(
 			agentId,
 			projectId,

@@ -21,7 +21,7 @@ describe('AgentEvalRatingRepository', () => {
 			);
 			entityManager.save.mockImplementationOnce(async (_target, entity) => entity);
 
-			await repo.createRating({ resultId: 'res-1', vote: 'up' });
+			await repo.createRating({ resultId: 'res-1', vote: 'up' }, {});
 
 			const saved = entityManager.save.mock.calls[0]?.[1];
 			expect(saved).toMatchObject({
@@ -39,13 +39,16 @@ describe('AgentEvalRatingRepository', () => {
 			);
 			entityManager.save.mockImplementationOnce(async (_target, entity) => entity);
 
-			await repo.createRating({
-				resultId: 'res-1',
-				vote: 'down',
-				comment: 'wrong tone',
-				correction: { answer: 'better' },
-				ratedById: 'user-1',
-			});
+			await repo.createRating(
+				{
+					resultId: 'res-1',
+					vote: 'down',
+					comment: 'wrong tone',
+					correction: { answer: 'better' },
+					ratedById: 'user-1',
+				},
+				{},
+			);
 
 			const saved = entityManager.save.mock.calls[0]?.[1];
 			expect(saved).toMatchObject({
@@ -61,7 +64,7 @@ describe('AgentEvalRatingRepository', () => {
 		it('scopes to resultId, newest first', async () => {
 			entityManager.find.mockResolvedValueOnce([]);
 
-			await repo.findByResultId('res-1');
+			await repo.findByResultId('res-1', {});
 
 			const callArgs = entityManager.find.mock.calls[0];
 			expect(callArgs?.[1]).toEqual({ where: { resultId: 'res-1' }, order: { createdAt: 'DESC' } });
@@ -97,7 +100,7 @@ describe('AgentEvalRatingRepository', () => {
 				{ id: 'r-2', resultId: 'res-1' },
 			] as AgentEvalRating[]);
 
-			const latest = await repo.findLatestByRunId('run-1');
+			const latest = await repo.findLatestByRunId('run-1', {});
 
 			expect(qb.where).toHaveBeenCalledWith('result.runId = :runId', { runId: 'run-1' });
 			// The superseded r-1 is never fetched, only the two winners.
@@ -110,7 +113,7 @@ describe('AgentEvalRatingRepository', () => {
 		it('returns an empty list without a second query when the run has no ratings', async () => {
 			queryBuilderReturning([]);
 
-			await expect(repo.findLatestByRunId('run-1')).resolves.toEqual([]);
+			await expect(repo.findLatestByRunId('run-1', {})).resolves.toEqual([]);
 			expect(entityManager.find).not.toHaveBeenCalled();
 		});
 	});

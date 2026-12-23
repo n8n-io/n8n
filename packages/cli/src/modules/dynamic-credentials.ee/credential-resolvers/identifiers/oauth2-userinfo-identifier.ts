@@ -2,6 +2,7 @@ import { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import type { JSONWebKeySet, JWTPayload } from 'jose';
+import { InstanceSettings } from 'n8n-core';
 import type { ICredentialContext } from 'n8n-workflow';
 import { z } from 'zod/v3';
 
@@ -9,7 +10,7 @@ import { CacheService } from '@n8n/backend-services';
 
 import { IdentifierValidationError, ITokenIdentifier } from './identifier-interface';
 import { OAuth2MetadataHttpClient } from './oauth2-metadata-http-client';
-import { assertAudience, OAuth2OptionsSchema, sha256 } from './oauth2-utils';
+import { assertAudience, OAuth2OptionsSchema, settingsFingerprint, sha256 } from './oauth2-utils';
 
 // Cap at 5 minutes to ensure periodic revalidation
 const MAX_TOKEN_CACHE_TIMEOUT = 5 * Time.minutes.toMilliseconds;
@@ -71,6 +72,7 @@ export class OAuth2UserInfoIdentifier implements ITokenIdentifier {
 		private readonly logger: Logger,
 		private readonly cache: CacheService,
 		private readonly http: OAuth2MetadataHttpClient,
+		private readonly instanceSettings: InstanceSettings,
 	) {}
 
 	async validateOptions(identifierOptions: Record<string, unknown>): Promise<void> {
@@ -114,9 +116,15 @@ export class OAuth2UserInfoIdentifier implements ITokenIdentifier {
 
 		const hashedToken = sha256(context.identity);
 
-		// Fold the options that decide the subject into the key, so a reconfigured
-		// resolver cannot keep serving subjects cached under its previous settings.
-		const optionsFingerprint = sha256(`${options.subjectClaim}:${options.expectedAudience ?? ''}`);
+		// Resolvers share this cache. Key on everything resolution depends on, so a
+		// resolver only gets a subject that its own endpoints and checks would accept.
+		const optionsFingerprint = settingsFingerprint(this.instanceSettings.hmacSignatureSecret, [
+			options.metadataUri,
+			metadata.userinfo_endpoint,
+			metadata.jwks_uri,
+			options.subjectClaim,
+			options.expectedAudience,
+		]);
 		const identifierCacheKey = `${CACHE_PREFIX}:subject:${metadata.issuer}:${optionsFingerprint}:${hashedToken}`;
 		const cached = await this.cache.get<string>(identifierCacheKey);
 		if (cached) {

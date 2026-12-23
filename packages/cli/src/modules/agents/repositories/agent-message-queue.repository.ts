@@ -140,6 +140,27 @@ export class AgentMessageQueueRepository extends BaseRepository<AgentMessageQueu
 		await this.managerFor(ctx).delete(AgentMessageQueue, { threadId, executionId: IsNull() });
 	}
 
+	/**
+	 * The kind of the message that the next claim of the thread runs, and for
+	 * an `integration` message its chat platform (the origin source). `null`
+	 * when nothing pending can run next: no pending message, or the first one
+	 * is reserved for a running turn's steering.
+	 */
+	async findNextPending(
+		threadId: string,
+		ctx: OperationContext = {},
+	): Promise<{ kind: AgentQueueDispatch['kind']; platform?: string } | null> {
+		const next = await this.managerFor(ctx).findOne(AgentMessageQueue, {
+			where: { threadId, executionId: IsNull() },
+			relations: { message: true },
+			order: { position: 'ASC', id: 'ASC' },
+		});
+		if (!next || next.steeringExecutionId !== null) return null;
+		const { kind } = next.payload;
+		if (kind !== 'integration') return { kind };
+		return { kind, platform: next.message.origin?.source ?? undefined };
+	}
+
 	async findHead(threadId: string, ctx: OperationContext) {
 		return await this.managerFor(ctx).findOne(AgentMessageQueue, {
 			where: { threadId },
@@ -233,6 +254,28 @@ export class AgentMessageQueueRepository extends BaseRepository<AgentMessageQueu
 		return rows.map(({ threadId }) => threadId);
 	}
 
+	/**
+	 * Threads with a pending message and no turn in progress. The leader sends
+	 * a drain job only for these, so a busy thread does not get a job each scan.
+	 */
+	async findDispatchableThreadIds(ctx: OperationContext = {}): Promise<string[]> {
+		const manager = this.managerFor(ctx);
+		const active = manager
+			.createQueryBuilder(AgentMessageQueue, 'active')
+			.select('1')
+			.where('active.threadId = queue.threadId')
+			.andWhere('active.executionId IS NOT NULL');
+		const rows = await manager
+			.createQueryBuilder(AgentMessageQueue, 'queue')
+			.select('queue.threadId', 'threadId')
+			.distinct(true)
+			.where('queue.executionId IS NULL')
+			.andWhere('queue.steeringExecutionId IS NULL')
+			.andWhere(`NOT EXISTS (${active.getQuery()})`)
+			.getRawMany<{ threadId: string }>();
+		return rows.map(({ threadId }) => threadId);
+	}
+
 	async linkExecution(
 		id: string,
 		previousId: string | null,
@@ -260,7 +303,7 @@ export class AgentMessageQueueRepository extends BaseRepository<AgentMessageQueu
 		agentId: string,
 		projectId: string,
 		source: string,
-		credentialId: string,
+		credentialId: string | undefined,
 		ctx: OperationContext = {},
 	) {
 		const agent = await this.managerFor(ctx).findOne(Agent, {
@@ -268,10 +311,11 @@ export class AgentMessageQueueRepository extends BaseRepository<AgentMessageQueu
 			where: { id: agentId, projectId },
 		});
 		if (!agent?.activeVersionId) return undefined;
+		// Without a credential, the first published connection of the platform.
 		return agent.integrations?.find(
 			(connection) =>
 				connection.type === source &&
-				connection.credentialId === credentialId &&
+				(credentialId === undefined || connection.credentialId === credentialId) &&
 				!isDraftIntegration(connection),
 		);
 	}

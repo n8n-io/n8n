@@ -121,6 +121,9 @@ export interface WorkflowToolInspection {
 }
 
 export abstract class WorkflowToolPort {
+	/** Whether `user` has the scopes to list, read, and execute workflows in `projectId`. */
+	abstract canAddWorkflows(user: User, projectId: string): Promise<boolean>;
+
 	/**
 	 * Every workflow that the project owns, for the workflow picker, or only the given workflows.
 	 * A workflow that another project shares is not in the list. It does not run `check`.
