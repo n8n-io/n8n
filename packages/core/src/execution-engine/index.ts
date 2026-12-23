@@ -124,6 +124,15 @@ declare module 'n8n-workflow' {
 		configureAdditionalData?: (
 			additionalData: IWorkflowExecuteAdditionalData,
 		) => Promise<void> | void;
+
+		/**
+		 * Run the workflow in the calling process, also in queue mode. A caller
+		 * that already holds a worker slot sets this, so that the run does not
+		 * wait in the queue for a slot that the caller itself may be holding.
+		 *
+		 * @internal
+		 */
+		runInCurrentProcess?: boolean;
 	}
 }
 
