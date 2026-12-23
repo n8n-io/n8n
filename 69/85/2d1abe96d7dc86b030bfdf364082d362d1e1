@@ -1,0 +1,40 @@
+packages/frontend/editor-ui/src/features/agents/components/session-details/AgentSessionUsageBreakdown.vue
+  s_20d23a2daecd40::t_47007899fd8367 94-101,139
+packages/frontend/editor-ui/src/features/agents/components/session-details/AgentSessionDetails.vue
+  s_20d23a2daecd40::t_78cc2cea86fdf5 33-37,43-49,88,109,133-143,169-170,188-189,197-215
+  s_20d23a2daecd40::t_50b872f329e649 180-184,186-187
+  s_20d23a2daecd40::t_a5eb5b36cfd6a0 216
+packages/frontend/editor-ui/src/features/agents/session-timeline.types.ts
+  s_20d23a2daecd40::t_de58af2794cf6c 49-50
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionDetails.test.ts
+  s_20d23a2daecd40::t_75996319274658 21
+packages/frontend/editor-ui/src/features/agents/components/session-details/AgentSessionDetailsSection.vue
+  s_20d23a2daecd40::t_a3ee41b32e9db3 2,33,38,59-64,66
+  s_20d23a2daecd40::t_4d5bd37c873433 26-28
+packages/frontend/editor-ui/src/features/agents/__tests__/session-timeline.utils.spec.ts
+  s_20d23a2daecd40::t_75996319274658 1681,1686
+packages/frontend/editor-ui/src/features/agents/__tests__/SessionTurnUsage.test.ts
+  s_20d23a2daecd40::t_75996319274658 52
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_20d23a2daecd40::t_d637178d9111b4 2358
+packages/frontend/editor-ui/src/features/agents/session-timeline.utils.ts
+  s_20d23a2daecd40::t_2fd6a4edd8d1c4 337,341-344,355-358
+  s_20d23a2daecd40::t_6817ededf8c5f1 308
+  s_20d23a2daecd40::t_745d9362f1c855 360
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "69852d1abe96d7dc86b030bfdf364082d362d1e1",
+  "prompts": {},
+  "sessions": {
+    "s_20d23a2daecd40": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2a267-d907-757f-9ae2-250c589ddd04",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

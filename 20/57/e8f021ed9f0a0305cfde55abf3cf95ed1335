@@ -1,0 +1,24 @@
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCard.test.ts
+  h_9b272a633435fb 19-22,322-324,331,338-365,368,370,376-380,382-383,385-390,403-416
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCard.vue
+  h_9b272a633435fb 195,206,450-453,465-468
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.test.ts
+  h_9b272a633435fb 35-38,202-206,208,254-265
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.vue
+  h_9b272a633435fb 409-412
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  h_9b272a633435fb 308-309,321-324,326,328-329,331-334,337-339,343-354
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  h_9b272a633435fb 349-359,495-502,569,691
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2057e8f021ed9f0a0305cfde55abf3cf95ed1335",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_9b272a633435fb 13682
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.test.ts
+  h_9b272a633435fb 30,131,172,295,509
+packages/modules/promotions/frontend/src/promotionPreview.selection.groups.test.ts
+  h_9b272a633435fb 26
+packages/modules/promotions/frontend/src/promotionPreview.tree.test.ts
+  h_9b272a633435fb 13,111
+packages/modules/promotions/frontend/src/promotionPreview.tree.ts
+  h_9b272a633435fb 16-17
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  h_9b272a633435fb 231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8d59aa234e323b0345fb8ffa3f5ac3cb54e8c245",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

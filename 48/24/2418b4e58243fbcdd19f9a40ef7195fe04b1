@@ -1,0 +1,47 @@
+packages/modules/inbox/frontend/src/inbox.store.test.ts
+  s_c3b2e893ed2264::t_6ee27e36e3e076 276,336,352,372
+  s_c3b2e893ed2264::t_e4edd8735b4ed0 2,53-55,67,99-108,308,323-324,332-333,432,434-435,437-442,450-451
+  s_c3b2e893ed2264::t_ea5417d4be59cc 158
+  s_c3b2e893ed2264::t_a27bbfc8c0222b 109-110
+packages/modules/inbox/frontend/src/reviews/WorkflowReviewDetail.vue
+  s_c3b2e893ed2264::t_6ee27e36e3e076 86-96
+packages/modules/inbox/frontend/src/inbox.store.ts
+  s_c3b2e893ed2264::t_33891099626ec0 173,311,314,316,320,334-335,351
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review.repository.integration.test.ts
+  s_c3b2e893ed2264::t_e4edd8735b4ed0 228,232-235,256
+  s_c3b2e893ed2264::t_7e0801a6e4f9a8 259-265
+packages/modules/inbox/frontend/README.md
+  s_c3b2e893ed2264::t_6ee27e36e3e076 6-7,11-12
+  s_c3b2e893ed2264::t_33891099626ec0 10
+packages/cli/src/modules/promotions.ee/database/repositories/promotion-review.repository.ts
+  s_c3b2e893ed2264::t_33891099626ec0 178-191
+packages/modules/inbox/frontend/src/views/InboxView.test.ts
+  s_c3b2e893ed2264::t_ea5417d4be59cc 60,933-943,945-968,970-983
+  s_c3b2e893ed2264::t_e4edd8735b4ed0 20,109-110,193,201-206,312-315,764-767,863,969
+packages/modules/inbox/frontend/src/views/InboxView.vue
+  s_c3b2e893ed2264::t_33891099626ec0 50,52
+  s_c3b2e893ed2264::t_6ee27e36e3e076 14,120-125,245-246,279
+packages/modules/inbox/frontend/src/reviews/WorkflowReviewDetail.test.ts
+  s_c3b2e893ed2264::t_6ee27e36e3e076 81-88,90,94
+packages/modules/inbox/frontend/src/self-healing/SelfHealingResultDetail.test.ts
+  s_c3b2e893ed2264::t_6ee27e36e3e076 298-308
+packages/modules/inbox/frontend/src/self-healing/SelfHealingResultDetail.vue
+  s_c3b2e893ed2264::t_6ee27e36e3e076 3,50,135-140
+  s_c3b2e893ed2264::t_fe16ff07e6c110 141-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "48242418b4e58243fbcdd19f9a40ef7195fe04b1",
+  "prompts": {},
+  "sessions": {
+    "s_c3b2e893ed2264": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e597de91-bb1e-4a1b-ab95-7348322ff73b",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

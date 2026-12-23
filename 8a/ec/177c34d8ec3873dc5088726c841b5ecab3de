@@ -1,0 +1,28 @@
+packages/quality/testing/fault-harness/src/probes.ts
+  s_6b2843a7b08b95::t_11f105826b0960 104
+packages/quality/testing/fault-harness/src/stack.ts
+  s_6b2843a7b08b95::t_11f105826b0960 60-61,173-177
+packages/quality/testing/fault-harness/src/hooks/control.ts
+  s_6b2843a7b08b95::t_11f105826b0960 61
+packages/quality/testing/fault-harness/src/stack.test.ts
+  s_6b2843a7b08b95::t_11f105826b0960 9,19,191-217,220
+  s_6b2843a7b08b95::t_ace7a181683e3d 218-219
+packages/quality/testing/fault-harness/README.md
+  s_6b2843a7b08b95::t_d86f0b8ccc8f12 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8aec177c34d8ec3873dc5088726c841b5ecab3de",
+  "prompts": {},
+  "sessions": {
+    "s_6b2843a7b08b95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "53d3fa3f-869e-4adc-a63a-0945ffc26c11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
