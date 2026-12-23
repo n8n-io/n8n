@@ -265,6 +265,7 @@ describe('AgentExecutionRepository', () => {
 			mock<EventService>(),
 			testCluster(),
 			new AgentQueueMetrics(),
+			Container.get(AgentsConfig),
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
 		const settingsService = new AgentsSettingsService(

@@ -620,6 +620,11 @@ export class AgentTurnExecutionService {
 		}
 	}
 
+	/** Aborts when the execution is stopped or runs longer than the turn time limit. */
+	getAbortSignal(executionId: string): AbortSignal {
+		return this.agentExecutionService.getAbortSignal(executionId);
+	}
+
 	async finalizeExecution(args: {
 		executionId: string;
 		executionStarted: boolean;
