@@ -489,7 +489,7 @@ describe('get-execution MCP tool', () => {
 				);
 
 				const data = (result.structuredContent as Record<string, unknown>).data as {
-					resultData: { runData: Record<string, Array<{ data: { main: unknown[][] } }>> };
+					resultData: { runData: Record<string, { data: { main: unknown[][] } }[]> };
 				};
 				expect(data.resultData.runData.Node1[0].data.main[0]).toHaveLength(2);
 			});
@@ -555,7 +555,7 @@ describe('get-execution MCP tool', () => {
 				);
 
 				const data = (result.structuredContent as Record<string, unknown>).data as {
-					resultData: { runData: Record<string, Array<{ data: { main: unknown[][] } }>> };
+					resultData: { runData: Record<string, { data: { main: unknown[][] } }[]> };
 				};
 				expect(Object.keys(data.resultData.runData)).toEqual(['Node1']);
 				expect(data.resultData.runData.Node1[0].data.main[0]).toHaveLength(2);
@@ -1312,7 +1312,7 @@ describe('get-execution MCP tool', () => {
 				);
 
 				const filtered = (result.structuredContent as Record<string, unknown>).data as {
-					resultData: { runData: Record<string, Array<{ data: { main: unknown[][] } }>> };
+					resultData: { runData: Record<string, { data: { main: unknown[][] } }[]> };
 				};
 				expect(Object.keys(filtered.resultData.runData)).toEqual(['Trigger']);
 				expect(filtered.resultData.runData.Trigger[0].data.main[0]).toHaveLength(2);
