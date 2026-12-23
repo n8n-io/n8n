@@ -23,6 +23,20 @@ import { mockMcpServerPorts } from './test-utils/ports';
 
 const PROJECT_ID = 'project-1';
 const SERVER_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a01';
+<<<<<<< HEAD
+=======
+const USER = mock<User>({ id: 'user-1' });
+/** The draft that the server has before a save. A save writes to `FAKE_DRAFT_VERSION_ID`. */
+const SERVER_VERSION_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a0d';
+
+function serverRecord() {
+	return mock<McpServerRecord>({
+		id: SERVER_ID,
+		projectId: PROJECT_ID,
+		versionId: SERVER_VERSION_ID,
+	});
+}
+>>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 
 function workflow(workflowId: string, name: string, description: string | null = null) {
 	return { workflowId, name, description } satisfies WorkflowToolListItem;
@@ -64,7 +78,7 @@ describe('McpServerToolsService.findCandidates', () => {
 	it('checks only the workflows that it needs to fill the page', async () => {
 		const { service, ports } = setup(many);
 
-		const page = await service.findCandidates(PROJECT_ID, SERVER_ID, { limit: 5 });
+		const page = await service.findCandidates(USER, PROJECT_ID, SERVER_ID, { limit: 5 });
 
 		expect(page.candidates.map(({ name }) => name)).toEqual([
 			'Workflow 00',
@@ -85,7 +99,7 @@ describe('McpServerToolsService.findCandidates', () => {
 			['c'],
 		);
 
-		const page = await service.findCandidates(PROJECT_ID, SERVER_ID, { limit: 10 });
+		const page = await service.findCandidates(USER, PROJECT_ID, SERVER_ID, { limit: 10 });
 
 		expect(page.candidates).toEqual([
 			{ workflowId: 'a', name: 'Alpha', description: null, reason: null },
@@ -97,7 +111,7 @@ describe('McpServerToolsService.findCandidates', () => {
 		const { service, ports } = setup([workflow('a', 'Alpha')], [], ['a']);
 		ports.check.mockResolvedValue({ callable: false, reason: 'not_found' });
 
-		const page = await service.findCandidates(PROJECT_ID, SERVER_ID, {
+		const page = await service.findCandidates(USER, PROJECT_ID, SERVER_ID, {
 			limit: 10,
 			includeUnusable: true,
 		});
@@ -114,7 +128,7 @@ describe('McpServerToolsService.findCandidates', () => {
 			unpublished.map(({ workflowId }) => workflowId),
 		);
 
-		const page = await service.findCandidates(PROJECT_ID, SERVER_ID, { limit: 1 });
+		const page = await service.findCandidates(USER, PROJECT_ID, SERVER_ID, { limit: 1 });
 
 		expect(ports.check).toHaveBeenCalledTimes(200);
 		expect(page).toMatchObject({ candidates: [], unusable: 200, more: true });
@@ -123,7 +137,7 @@ describe('McpServerToolsService.findCandidates', () => {
 	it('lists the workflows that cannot be a tool, with the reason, on request', async () => {
 		const { service } = setup([workflow('a', 'Alpha'), workflow('b', 'Bravo')], ['b']);
 
-		const page = await service.findCandidates(PROJECT_ID, SERVER_ID, {
+		const page = await service.findCandidates(USER, PROJECT_ID, SERVER_ID, {
 			limit: 10,
 			includeUnusable: true,
 		});
@@ -142,7 +156,7 @@ describe('McpServerToolsService.findCandidates', () => {
 			workflow('c', 'Ticket history'),
 		]);
 
-		const page = await service.findCandidates(PROJECT_ID, SERVER_ID, {
+		const page = await service.findCandidates(USER, PROJECT_ID, SERVER_ID, {
 			query: 'lead',
 			limit: 10,
 		});
@@ -156,7 +170,7 @@ describe('McpServerToolsService reads for an approval card', () => {
 	it('reads the names of the given workflows, with no check', async () => {
 		const { service, ports } = setup([workflow('a', 'Alpha')]);
 
-		await expect(service.workflowNames(PROJECT_ID, ['a'])).resolves.toEqual([
+		await expect(service.workflowNames(USER, PROJECT_ID, ['a'])).resolves.toEqual([
 			{ workflowId: 'a', name: 'Alpha' },
 		]);
 		expect(ports.list).toHaveBeenCalledWith(PROJECT_ID, ['a']);
@@ -334,7 +348,7 @@ describe('McpServerToolsService.updateTool', () => {
 	it('marks an edit of the builder as edited and emits mcp-server-tool-updated', async () => {
 		const { service, tools, events } = setupTool();
 
-		await service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { description: 'New' }, ACTOR);
+		await service.updateTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, { description: 'New' }, ACTOR);
 
 		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
 			description: 'New',
@@ -355,6 +369,7 @@ describe('McpServerToolsService.updateTool', () => {
 		const assistantActor = { userId: 'user-1', source: 'assistant' as const, threadId: 'thread-1' };
 
 		await service.updateTool(
+			USER,
 			PROJECT_ID,
 			SERVER_ID,
 			TOOL_ID,
@@ -381,6 +396,7 @@ describe('McpServerToolsService.updateTool', () => {
 		const { service, tools, workflows, events } = setupTool();
 
 		await service.updateTool(
+			USER,
 			PROJECT_ID,
 			SERVER_ID,
 			TOOL_ID,
@@ -417,6 +433,7 @@ describe('McpServerToolsService.updateTool', () => {
 		const { service, tools, events } = setupTool();
 
 		await service.updateTool(
+			USER,
 			PROJECT_ID,
 			SERVER_ID,
 			TOOL_ID,
@@ -436,6 +453,7 @@ describe('McpServerToolsService.updateTool', () => {
 		const { service, tools, events } = setupTool();
 
 		await service.updateTool(
+			USER,
 			PROJECT_ID,
 			SERVER_ID,
 			TOOL_ID,
@@ -1137,7 +1155,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 			nodeNames: ['When Executed by Another Workflow'],
 		});
 
-		const added = await service.addWorkflowTools(PROJECT_ID, SERVER_ID, ['wf-draft'], ACTOR, {
+		const added = await service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-draft'], ACTOR, {
 			allowDraft: true,
 			toolName: 'my_custom_tool',
 			description: 'Runs my draft.',
@@ -1161,7 +1179,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 		workflows.describe.mockResolvedValue({ callable: false, reason: 'not_published' });
 
 		await expect(
-			service.addWorkflowTools(PROJECT_ID, SERVER_ID, ['wf-draft'], {
+			service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-draft'], {
 				userId: 'user-1',
 				source: 'assistant',
 			}),
@@ -1173,7 +1191,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 		const { service } = setupAdd();
 
 		await expect(
-			service.addWorkflowTools(PROJECT_ID, SERVER_ID, ['wf-1', 'wf-2'], ACTOR, {
+			service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-1', 'wf-2'], ACTOR, {
 				toolName: 'shared_name',
 			}),
 		).rejects.toBeInstanceOf(BadRequestError);
@@ -1193,7 +1211,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 		});
 
 		await expect(
-			service.addWorkflowTools(PROJECT_ID, SERVER_ID, ['wf-1'], ACTOR, {
+			service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-1'], ACTOR, {
 				toolName: 'taken_name',
 			}),
 		).rejects.toBeInstanceOf(McpServerToolNameTakenError);
@@ -1214,7 +1232,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 			nodeNames: [],
 		});
 
-		await service.addWorkflowTools(PROJECT_ID, SERVER_ID, ['wf-1'], ACTOR, {
+		await service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-1'], ACTOR, {
 			allowDraft: true,
 			draftSource: 'ai',
 			inputDescriptions: {
@@ -1240,7 +1258,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 		const { service } = setupAdd();
 
 		await expect(
-			service.addWorkflowTools(PROJECT_ID, SERVER_ID, ['wf-1', 'wf-2'], ACTOR, {
+			service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-1', 'wf-2'], ACTOR, {
 				inputDescriptions: { campaignId: 'The ID of the campaign.' },
 			}),
 		).rejects.toBeInstanceOf(BadRequestError);
@@ -1444,6 +1462,7 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 		const { service, tools } = setupUpdate();
 
 		await service.updateTool(
+			USER,
 			PROJECT_ID,
 			SERVER_ID,
 			TOOL_ID,
@@ -1485,6 +1504,7 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 
 		await expect(
 			service.updateTool(
+				USER,
 				PROJECT_ID,
 				SERVER_ID,
 				TOOL_ID,
@@ -1584,7 +1604,7 @@ describe('McpServerToolsService builder action failure events', () => {
 		]);
 
 		await expect(
-			service.addWorkflowTools(PROJECT_ID, SERVER_ID, ['wf-1'], UI_ACTOR),
+			service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-1'], UI_ACTOR),
 		).rejects.toBeInstanceOf(McpServerWorkflowToolTakenError);
 
 		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
@@ -1699,7 +1719,7 @@ describe('McpServerToolsService builder action failure events', () => {
 		agents.describe.mockRejectedValue(readError);
 
 		await expect(
-			service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'renamed' }, UI_ACTOR),
+			service.updateTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'renamed' }, UI_ACTOR),
 		).rejects.toBe(readError);
 
 		expect(events.emit).toHaveBeenCalledExactlyOnceWith(
@@ -1728,7 +1748,7 @@ describe('McpServerToolsService builder action failure events', () => {
 		tools.findInServer.mockResolvedValue(null);
 
 		await expect(
-			service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'renamed' }, UI_ACTOR),
+			service.updateTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'renamed' }, UI_ACTOR),
 		).rejects.toBeInstanceOf(McpServerToolNotFoundError);
 
 		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
@@ -1747,7 +1767,7 @@ describe('McpServerToolsService builder action failure events', () => {
 		);
 
 		await expect(
-			service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'renamed' }, UI_ACTOR),
+			service.updateTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'renamed' }, UI_ACTOR),
 		).rejects.toBeInstanceOf(McpServerNodeToolTextFixedError);
 
 		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
@@ -1769,7 +1789,14 @@ describe('McpServerToolsService builder action failure events', () => {
 		tools.updateInServer.mockRejectedValue(nameTaken);
 
 		await expect(
-			service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'taken_name' }, MCP_ACTOR),
+			service.updateTool(
+				USER,
+				PROJECT_ID,
+				SERVER_ID,
+				TOOL_ID,
+				{ toolName: 'taken_name' },
+				MCP_ACTOR,
+			),
 		).rejects.toBe(nameTaken);
 
 		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
@@ -1819,3 +1846,198 @@ describe('McpServerToolsService builder action failure events', () => {
 		});
 	});
 });
+<<<<<<< HEAD
+=======
+
+describe('McpServerToolsService workflow tool permissions', () => {
+	const TOOL_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a02';
+	const ACTOR = { userId: 'user-1', source: 'ui' as const };
+
+	function setupForbidden() {
+		const servers = mock<McpServerRepository>();
+		const tools = mock<McpServerToolRepository>();
+		const events = mock<EventService>();
+		const { workflows, textDrafts, agents, nodes, skills } = mockMcpServerPorts();
+		const tool = mock<McpServerTool>({
+			id: TOOL_ID,
+			key: TOOL_ID,
+			serverId: SERVER_ID,
+			kind: 'workflow',
+			targetId: 'wf-1',
+			toolName: 'my_tool',
+			description: 'Old',
+			draftSource: 'edited',
+			toolData: null,
+			position: 0,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		});
+		servers.findInProject.mockResolvedValue(serverRecord());
+		tools.findInVersion.mockResolvedValue(tool);
+		tools.updateInVersion.mockResolvedValue(tool);
+		workflows.canAddWorkflows.mockResolvedValue(false);
+		workflows.check.mockResolvedValue({ callable: true });
+		textDrafts.isAvailable.mockResolvedValue(true);
+
+		const service = new McpServerToolsService(
+			servers,
+			tools,
+			workflows,
+			textDrafts,
+			events,
+			mock<Logger>(),
+			agents,
+			nodes,
+			skills,
+			fakeMcpServerDrafts(),
+		);
+		return { service, tools, tool, workflows, textDrafts, events };
+	}
+
+	it('rejects listCandidates and findCandidates without workflow permissions', async () => {
+		const { service, workflows } = setupForbidden();
+
+		await expect(service.listCandidates(USER, PROJECT_ID, SERVER_ID)).rejects.toBeInstanceOf(
+			ForbiddenError,
+		);
+		await expect(
+			service.findCandidates(USER, PROJECT_ID, SERVER_ID, { limit: 10 }),
+		).rejects.toBeInstanceOf(ForbiddenError);
+		expect(workflows.list).not.toHaveBeenCalled();
+	});
+
+	it('rejects workflowNames without workflow permissions', async () => {
+		const { service, workflows } = setupForbidden();
+
+		await expect(service.workflowNames(USER, PROJECT_ID, ['wf-1'])).rejects.toBeInstanceOf(
+			ForbiddenError,
+		);
+		expect(workflows.list).not.toHaveBeenCalled();
+	});
+
+	it('rejects addWorkflowTools without workflow permissions and emits a failure event', async () => {
+		const { service, tools, workflows, events } = setupForbidden();
+
+		await expect(
+			service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-1'], ACTOR),
+		).rejects.toBeInstanceOf(ForbiddenError);
+
+		expect(workflows.describe).not.toHaveBeenCalled();
+		expect(tools.addWorkflowTools).not.toHaveBeenCalled();
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+			...ACTOR,
+			action: 'add_tool',
+			errorReason: 'permission',
+			errorName: 'ForbiddenError',
+			serverId: SERVER_ID,
+			toolKind: 'workflow',
+		});
+	});
+
+	it('rejects draftWorkflowTool and workflow draftTool without workflow permissions', async () => {
+		const { service, workflows, textDrafts } = setupForbidden();
+
+		await expect(
+			service.draftWorkflowTool(USER, PROJECT_ID, SERVER_ID, { workflowId: 'wf-1' }, ACTOR),
+		).rejects.toBeInstanceOf(ForbiddenError);
+		await expect(
+			service.draftTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, ACTOR),
+		).rejects.toBeInstanceOf(ForbiddenError);
+
+		expect(workflows.describe).not.toHaveBeenCalled();
+		expect(textDrafts.draft).not.toHaveBeenCalled();
+	});
+
+	it('rejects input changes on updateTool without workflow permissions while keeping text edits', async () => {
+		const { service, tools, workflows } = setupForbidden();
+
+		await expect(
+			service.updateTool(
+				USER,
+				PROJECT_ID,
+				SERVER_ID,
+				TOOL_ID,
+				{ inputs: { days: { mode: 'fixed', value: 7 } } },
+				ACTOR,
+			),
+		).rejects.toBeInstanceOf(ForbiddenError);
+		expect(workflows.listInputs).not.toHaveBeenCalled();
+		expect(tools.updateInVersion).not.toHaveBeenCalled();
+
+		await service.updateTool(
+			USER,
+			PROJECT_ID,
+			SERVER_ID,
+			TOOL_ID,
+			{ description: 'Updated' },
+			ACTOR,
+		);
+		expect(tools.updateInVersion).toHaveBeenCalledWith(
+			FAKE_DRAFT_VERSION_ID,
+			TOOL_ID,
+			{ description: 'Updated', draftSource: 'edited' },
+			{},
+		);
+	});
+
+	it.each([
+		['add', false],
+		['inputs', false],
+		['text', true],
+		['remove', true],
+	] as const)('checks a restore with a workflow %s change', async (change, allowed) => {
+		const { service, tools, tool } = setupForbidden();
+		const restored = mock<McpServerTool>({
+			...tool,
+			id: 'earlier-row',
+			description: 'Earlier description',
+			toolData: change === 'inputs' ? { inputs: { days: { mode: 'fixed', value: 7 } } } : null,
+		});
+		tools.listByVersion.mockImplementation(async (versionId) => {
+			if (versionId === SERVER_VERSION_ID) return change === 'add' ? [] : [tool];
+			return change === 'remove' ? [] : [restored];
+		});
+
+		const result = service.assertCanRestoreAgents(USER, {
+			projectId: PROJECT_ID,
+			serverId: SERVER_ID,
+			versionId: 'earlier-version',
+			draftVersionId: SERVER_VERSION_ID,
+		});
+		if (allowed) await expect(result).resolves.toBeUndefined();
+		else await expect(result).rejects.toBeInstanceOf(ForbiddenError);
+	});
+});
+
+describe('McpServerToolsService.liveDependencies', () => {
+	it('records the latest version of each skill, and null for a deleted skill', async () => {
+		const tools = mock<McpServerToolRepository>();
+		const skills = mock<SkillPort>();
+		const { workflows: ports, textDrafts } = mockMcpServerPorts();
+		tools.listByVersion.mockResolvedValue([
+			mock<McpServerTool>({ kind: 'skill', targetId: 'skill-1' }),
+			mock<McpServerTool>({ kind: 'skill', targetId: 'skill-gone' }),
+		]);
+		skills.liveVersionIds.mockResolvedValue(new Map([['skill-1', 'skill-version-3']]));
+		const service = new McpServerToolsService(
+			mock<McpServerRepository>(),
+			tools,
+			ports,
+			textDrafts,
+			mock<EventService>(),
+			mock<Logger>(),
+			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
+			skills,
+			fakeMcpServerDrafts(),
+		);
+
+		const ctx = { trx: mock<Transaction>() };
+		await expect(service.liveDependencies(PROJECT_ID, 'version-1', ctx)).resolves.toEqual([
+			{ kind: 'skill', id: 'skill-1', versionId: 'skill-version-3' },
+			{ kind: 'skill', id: 'skill-gone', versionId: null },
+		]);
+		expect(skills.liveVersionIds).toHaveBeenCalledWith(['skill-1', 'skill-gone'], ctx);
+	});
+});
+>>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))

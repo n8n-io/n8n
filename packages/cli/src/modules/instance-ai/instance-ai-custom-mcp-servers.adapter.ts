@@ -104,6 +104,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 			workflowNames: async ({ projectId }, workflowIds) => {
 				const { tools } = await services();
 				return await tools.workflowNames(
+					user,
 					await readProject(MCP_SERVER_ACTION_SCOPES.toolCandidates, projectId),
 					workflowIds,
 				);
@@ -146,6 +147,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 			listToolCandidates: async ({ serverId, projectId }, options) => {
 				const { tools } = await services();
 				return await tools.findCandidates(
+					user,
 					await readProject(MCP_SERVER_ACTION_SCOPES.toolCandidates, projectId),
 					serverId,
 					options,
@@ -155,6 +157,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 				const dto = AddMcpServerToolsDto.parse({ workflowIds });
 				const { tools } = await services();
 				return await tools.addWorkflowTools(
+					user,
 					await writeProject(MCP_SERVER_ACTION_SCOPES.addTools, projectId),
 					serverId,
 					dto.workflowIds,
@@ -225,6 +228,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 				const dto = UpdateMcpServerToolDto.parse(changes);
 				const { tools } = await services();
 				return await tools.updateTool(
+					user,
 					await writeProject(MCP_SERVER_ACTION_SCOPES.updateTool, projectId),
 					serverId,
 					toolId,

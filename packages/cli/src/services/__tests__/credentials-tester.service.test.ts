@@ -48,6 +48,35 @@ describe('CredentialsTester', () => {
 		vi.clearAllMocks();
 	});
 
+<<<<<<< HEAD
+=======
+	function captureSecretProvidersSeenOnResolve() {
+		credentialsHelper.limitExternalSecretProvidersToCredentialProject.mockImplementation(
+			async (additionalData) => {
+				additionalData.externalSecretProviderKeysAccessibleByCredential = new Set(['projectVault']);
+			},
+		);
+		const seen: Array<Set<string> | undefined> = [];
+		credentialsHelper.applyDefaultsAndOverwrites.mockImplementation(async (base, data) => {
+			seen.push(base.externalSecretProviderKeysAccessibleByCredential);
+			return data;
+		});
+		return seen;
+	}
+
+	function setupRequestTest() {
+		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue({
+			credentialsHelper: {},
+		} as IWorkflowExecuteAdditionalData);
+		credentialsHelper.applyDefaultsAndOverwrites.mockImplementation(async (_base, data) => data);
+		nodeTypes.getByNameAndVersion.mockReturnValue(
+			mock<INodeType>({
+				description: { name: 'n8n-nodes-base.noOp', version: 1, properties: [] },
+			}),
+		);
+	}
+
+>>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 	function mockRoutingNodeResult(outcome: { reject?: unknown; resolve?: unknown }) {
 		// Regular function — RoutingNode is instantiated with `new`.
 		(RoutingNode as unknown as Mock).mockImplementation(function () {
@@ -157,6 +186,23 @@ describe('CredentialsTester', () => {
 
 			expect(result).toEqual({ status: 'Error', message: 'Reconnect the credential to continue.' });
 			expect(mockTestFunction).not.toHaveBeenCalled();
+		});
+
+		it("resolves secrets only from the providers of the credential's project", async () => {
+			mockTestFunction.mockResolvedValue({ status: 'OK', message: 'ok' });
+			const seenProviders = captureSecretProvidersSeenOnResolve();
+
+			await credentialsTester.testCredentials('user-id', 'testCredentials', {
+				id: 'credential-id',
+				name: 'credential-name',
+				type: 'testCredentials',
+				data: { apiKey: '={{ $secrets.otherVault.apiKey }}' },
+			});
+
+			expect(
+				credentialsHelper.limitExternalSecretProvidersToCredentialProject,
+			).toHaveBeenCalledWith(expect.anything(), 'credential-id');
+			expect(seenProviders).toEqual([new Set(['projectVault'])]);
 		});
 
 		it('should redact secrets in error messages', async () => {
@@ -606,6 +652,26 @@ describe('CredentialsTester', () => {
 				url: targetUrl,
 				method: 'GET',
 			});
+		});
+
+		it("resolves secrets only from the providers of the credential's project", async () => {
+			mockRoutingNodeResult({ resolve: [[{ json: {} }]] });
+			const seenProviders = captureSecretProvidersSeenOnResolve();
+
+			await credentialsTester.probeCredentialAuth(
+				'user-id',
+				'httpHeaderAuth',
+				{
+					...credentials(),
+					data: { name: 'Authorization', value: '={{ $secrets.otherVault.key }}' },
+				},
+				targetUrl,
+			);
+
+			expect(
+				credentialsHelper.limitExternalSecretProvidersToCredentialProject,
+			).toHaveBeenCalledWith(expect.anything(), 'credential-id');
+			expect(seenProviders).toEqual([new Set(['projectVault'])]);
 		});
 
 		it('pins the probe request to the target host', async () => {

@@ -2334,6 +2334,40 @@ describe('McpAgentToolsService', () => {
 			});
 		});
 
+		it('rejects toolPermissions keys that match no tool of the server', async () => {
+			outboundHttp.transport.mockReturnValue({ asCustomFetch: () => vi.fn() } as never);
+			listMcpServerToolsMock.mockResolvedValue([{ name: 'echo', description: 'Echo' }]);
+
+			const result = await callTool('verify_agent_mcp_server', {
+				...input,
+				toolPermissions: {
+					categories: { read: 'always_allow', write: 'blocked' },
+					tools: { srv_echo: 'blocked', ecoh: 'blocked' },
+				},
+			});
+
+			expect(result.isError).toBe(true);
+			expect(result.structuredContent).toMatchObject({ ok: false });
+			expect(JSON.stringify(result.structuredContent)).toContain('ecoh');
+			expect(JSON.stringify(result.structuredContent)).not.toContain('srv_echo,');
+			expect(JSON.stringify(result.structuredContent)).toContain('Valid tool names: echo');
+		});
+
+		it('accepts raw and server-prefixed toolPermissions keys', async () => {
+			outboundHttp.transport.mockReturnValue({ asCustomFetch: () => vi.fn() } as never);
+			listMcpServerToolsMock.mockResolvedValue([{ name: 'echo', description: 'Echo' }]);
+
+			const result = await callTool('verify_agent_mcp_server', {
+				...input,
+				toolPermissions: {
+					categories: { read: 'always_allow', write: 'blocked' },
+					tools: { srv_echo: 'blocked' },
+				},
+			});
+
+			expect(result.structuredContent).toMatchObject({ ok: true });
+		});
+
 		it('requires a credential for authenticated servers', async () => {
 			const result = await callTool('verify_agent_mcp_server', {
 				...input,

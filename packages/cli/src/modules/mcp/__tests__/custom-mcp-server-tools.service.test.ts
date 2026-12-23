@@ -403,7 +403,7 @@ describe('McpCustomServerToolsService', () => {
 			expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, TEAM_PROJECT_ID, [
 				'mcpServer:update',
 			]);
-			expect(serverTools.findCandidates).toHaveBeenCalledWith(TEAM_PROJECT_ID, SERVER_ID, {
+			expect(serverTools.findCandidates).toHaveBeenCalledWith(user, TEAM_PROJECT_ID, SERVER_ID, {
 				query: 'pipe',
 				limit: 10,
 				includeUnusable: false,
@@ -501,6 +501,7 @@ describe('McpCustomServerToolsService', () => {
 				'mcpServer:update',
 			]);
 			expect(serverTools.addWorkflowTools).toHaveBeenCalledWith(
+				user,
 				TEAM_PROJECT_ID,
 				SERVER_ID,
 				['wf-1'],
@@ -627,6 +628,7 @@ describe('McpCustomServerToolsService', () => {
 
 			expect(result.isError).toBeUndefined();
 			expect(serverTools.updateTool).toHaveBeenCalledWith(
+				user,
 				TEAM_PROJECT_ID,
 				SERVER_ID,
 				TOOL_ID,

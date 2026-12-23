@@ -1122,13 +1122,15 @@ export class NextCloud implements INodeType {
 						const userid = this.getNodeParameter('userId', i) as string;
 						const email = this.getNodeParameter('email', i) as string;
 
-						body = `userid=${userid}&email=${email}`;
+						const bodyParameters: Record<string, string> = { userid, email };
 
 						const additionalFields = this.getNodeParameter('additionalFields', i);
 
 						if (additionalFields.displayName) {
-							body += `&displayName=${additionalFields.displayName}`;
+							bodyParameters.displayName = String(additionalFields.displayName);
 						}
+
+						body = new URLSearchParams(bodyParameters).toString();
 					}
 					if (operation === 'delete') {
 						// ----------------------------------
@@ -1182,12 +1184,14 @@ export class NextCloud implements INodeType {
 						const userid = this.getNodeParameter('userId', i) as string;
 						endpoint = requestPath`ocs/v1.php/cloud/users/${userid}`;
 
-						body = Object.entries(this.getNodeParameter('updateFields', i).field as IDataObject)
-							.map((entry) => {
-								const [key, value] = entry;
-								return `${key}=${value}`;
-							})
-							.join('&');
+						const updateField = this.getNodeParameter('updateFields', i).field as IDataObject;
+
+						body = new URLSearchParams(
+							Object.entries(updateField).map(([key, value]): [string, string] => [
+								key,
+								String(value),
+							]),
+						).toString();
 
 						headers['OCS-APIRequest'] = true;
 						headers['Content-Type'] = 'application/x-www-form-urlencoded';
