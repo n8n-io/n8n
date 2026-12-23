@@ -8206,6 +8206,9 @@ importers:
       '@n8n/backend-services':
         specifier: workspace:*
         version: link:../../../@n8n/backend-services
+      '@n8n/code-analyzer-js':
+        specifier: workspace:*
+        version: link:../../../@n8n/code-analyzer-js
       '@n8n/code-task-contract':
         specifier: workspace:*
         version: link:../../../@n8n/code-task-contract
@@ -8240,6 +8243,9 @@ importers:
       '@n8n/backend-test-utils':
         specifier: workspace:*
         version: link:../../../@n8n/backend-test-utils
+      '@n8n/code-runtime-js':
+        specifier: workspace:*
+        version: link:../../../@n8n/code-runtime-js
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../../@n8n/oxlint-config
