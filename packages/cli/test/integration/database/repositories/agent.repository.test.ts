@@ -198,7 +198,6 @@ describe('AgentRepository', () => {
 				mock(),
 				mock(),
 				mock(),
-				mock(),
 				taskRepo,
 				mock(),
 				mock(),

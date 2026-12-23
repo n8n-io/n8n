@@ -851,6 +851,7 @@ export const MCP_SERVER_TOOL_REFUSAL_REASONS = [
 	'node_unavailable',
 	'credential_unavailable',
 	'invalid_fixed_value',
+	'not_authorized',
 ] as const;
 export const mcpServerToolRefusalReasonSchema = z.enum(MCP_SERVER_TOOL_REFUSAL_REASONS);
 export type McpServerToolRefusalReason = z.infer<typeof mcpServerToolRefusalReasonSchema>;

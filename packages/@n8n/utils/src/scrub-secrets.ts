@@ -26,13 +26,23 @@ export const SECRET_KEYS =
 // prefix is the accepted gap.
 const QUOTED_KEY_PREFIX = '(?:[\\w.-]*[._-])?';
 const BOUNDED_KEY_PREFIX = '(?:[\\w.-]{0,128}[._-])?';
+const PRIVATE_KEY_BEGIN = '-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----';
+const PRIVATE_KEY_END = '-----END (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----';
 
 export const SECRET_VALUE_PATTERNS: readonly RegExp[] = [
 	// PEM private-key blocks (RSA/EC/DSA/OpenSSH/PGP). Whole block, multiline.
-	/-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----/g,
+	// A block ends at its END line, or at the next BEGIN when it was cut off,
+	// so each BEGIN reads only its own block and the scan stays linear.
+	new RegExp(
+		`${PRIVATE_KEY_BEGIN}(?:(?!${PRIVATE_KEY_BEGIN})[\\s\\S])*?(?:${PRIVATE_KEY_END}|(?=${PRIVATE_KEY_BEGIN}))`,
+		'g',
+	),
 	// JWTs: `eyJ<header>.eyJ<payload>.<signature>` (both leading segments are
 	// base64url of a `{"` object, which makes this highly distinctive).
-	/\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
+	// A JWT starts where a run of token characters starts, or after a `-` inside
+	// one. After a `-`, the header is read for at most 512 characters, which keeps
+	// the scan linear on a long run with no `.`.
+	/(?:(?<![\w-])eyJ[A-Za-z0-9_-]+|(?<=-)eyJ[A-Za-z0-9_-]{1,512})\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
 	// Authorization-header substrings. After an `Authorization:` label, match
 	// the `Bearer`, `Basic`, and `Token` schemes with values of any length. The
 	// value can be quoted. Elsewhere, a 12+ character minimum keeps prose such
@@ -61,7 +71,9 @@ export const SECRET_VALUE_PATTERNS: readonly RegExp[] = [
 	/\b(?:bot)?\d{8,10}:[A-Za-z0-9_-]{35}\b/g,
 	// Discord bot token: three base64url segments, the first being the encoded
 	// application id (so it starts with the encoding of a snowflake's leading digit).
-	/\b[MNO][A-Za-z0-9_-]{22,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}\b/g,
+	// Encoded digits never give `-` or `_`, so the first segment stops at the
+	// first `-`. This keeps the scan linear on a long dash-joined run.
+	/\b[MNO][A-Za-z0-9]{22,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}\b/g,
 	// Linear API keys (`lin_api_…`) and OAuth tokens (`lin_oauth_…`)
 	/\blin_(?:api|oauth)_[A-Za-z0-9]{20,}/g,
 	// Databricks personal access tokens (`dapi` and 32 hex characters, with an
@@ -85,9 +97,11 @@ export const SECRET_VALUE_PATTERNS: readonly RegExp[] = [
 	// values that are already a `[redacted]` / `[REDACTED]` / typed
 	// `[REDACTED:<type>:<index>]` placeholder so this stays idempotent when
 	// chained behind upstream object-walking redaction (langsmith trace
-	// payloads, mcp-browser markers).
+	// payloads, mcp-browser markers). The placeholder's `:<type>` tail stops at a
+	// quote, a backslash or a line end, so the lookahead never reads past the
+	// value and the scan stays linear.
 	new RegExp(
-		`(["'])${QUOTED_KEY_PREFIX}(?:${SECRET_KEYS})\\1\\s*:\\s*(["'])(?!\\[(?:redacted|REDACTED)(?::[^\\]]*)?\\]\\2)(?:(?!\\2)[^\\\\\\r\\n]|\\\\.)*\\2`,
+		`(["'])${QUOTED_KEY_PREFIX}(?:${SECRET_KEYS})\\1\\s*:\\s*(["'])(?!\\[(?:redacted|REDACTED)(?::[^\\]"'\\\\\\r\\n]*)?\\]\\2)(?:(?!\\2)[^\\\\\\r\\n]|\\\\.)*\\2`,
 		'gi',
 	),
 	// The same field inside a JSON-encoded string (an upstream response body
@@ -99,7 +113,7 @@ export const SECRET_VALUE_PATTERNS: readonly RegExp[] = [
 	// escapes — so an inner escaped quote (`\\\"`) is consumed as one unit rather
 	// than ending the match early, and every input still has a single parse.
 	new RegExp(
-		`\\\\(["'])${QUOTED_KEY_PREFIX}(?:${SECRET_KEYS})\\\\\\1\\s*:\\s*\\\\(["'])(?!\\[(?:redacted|REDACTED)(?::[^\\]]*)?\\]\\\\\\2)(?:(?!\\2)[^\\\\\\r\\n]|\\\\(?!\\2)[^\\\\\\r\\n]|\\\\\\\\(?:\\\\.|[^\\\\\\r\\n]))*\\\\\\2`,
+		`\\\\(["'])${QUOTED_KEY_PREFIX}(?:${SECRET_KEYS})\\\\\\1\\s*:\\s*\\\\(["'])(?!\\[(?:redacted|REDACTED)(?::[^\\]"'\\\\\\r\\n]*)?\\]\\\\\\2)(?:(?!\\2)[^\\\\\\r\\n]|\\\\(?!\\2)[^\\\\\\r\\n]|\\\\\\\\(?:\\\\.|[^\\\\\\r\\n]))*\\\\\\2`,
 		'gi',
 	),
 	// Generic `password=...` / `api_key=...` / `secret=...` style assignments.

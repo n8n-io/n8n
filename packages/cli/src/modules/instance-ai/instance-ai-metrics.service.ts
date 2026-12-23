@@ -1,9 +1,11 @@
 import { DURATION_BUCKETS_SECONDS } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { PrometheusMetricsConfig } from '@n8n/config';
-import type { PrometheusClient, PrometheusMetricsCollector } from '@n8n/decorators';
+import type {
+	PrometheusMetricsCollector,
+	PrometheusMetricsCollectorOptions,
+} from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import type { Application } from 'express';
 
 import { InstanceAiRunProbe } from './instance-ai-run-probe';
 
@@ -24,33 +26,33 @@ export class PrometheusInstanceAiMetricsService implements PrometheusMetricsColl
 		return true;
 	}
 
-	init(_app: Application, client: PrometheusClient) {
-		const runsTotal = new client.Counter({
+	init({ promClient }: PrometheusMetricsCollectorOptions) {
+		const runsTotal = new promClient.Counter({
 			name: `${this.config.prefix}instance_ai_runs_total`,
 			help: 'Total number of Instance AI runs.',
 			labelNames: ['status', 'model'],
 		});
 
-		const runDurationHistogram = new client.Histogram({
+		const runDurationHistogram = new promClient.Histogram({
 			name: `${this.config.prefix}instance_ai_run_duration_seconds`,
 			help: 'Instance AI run duration in seconds.',
 			labelNames: ['status'],
 			buckets: DURATION_BUCKETS_SECONDS,
 		});
 
-		const toolCallsTotal = new client.Counter({
+		const toolCallsTotal = new promClient.Counter({
 			name: `${this.config.prefix}instance_ai_tool_calls_total`,
 			help: 'Total number of tool calls made during Instance AI runs.',
 		});
 		toolCallsTotal.inc(0);
 
-		const toolErrorsTotal = new client.Counter({
+		const toolErrorsTotal = new promClient.Counter({
 			name: `${this.config.prefix}instance_ai_tool_errors_total`,
 			help: 'Total number of failed tool calls during Instance AI runs.',
 		});
 		toolErrorsTotal.inc(0);
 
-		const tokensTotal = new client.Counter({
+		const tokensTotal = new promClient.Counter({
 			name: `${this.config.prefix}instance_ai_tokens_total`,
 			help: 'Total number of tokens used by Instance AI runs.',
 			labelNames: ['type'],
@@ -58,13 +60,13 @@ export class PrometheusInstanceAiMetricsService implements PrometheusMetricsColl
 		tokensTotal.inc({ type: 'input' }, 0);
 		tokensTotal.inc({ type: 'output' }, 0);
 
-		const costTotal = new client.Counter({
+		const costTotal = new promClient.Counter({
 			name: `${this.config.prefix}instance_ai_cost_usd_total`,
 			help: 'Total estimated cost in USD of Instance AI runs (models.dev pricing).',
 		});
 		costTotal.inc(0);
 
-		const runsRefusedTotal = new client.Counter({
+		const runsRefusedTotal = new promClient.Counter({
 			name: `${this.config.prefix}instance_ai_runs_refused_total`,
 			help: 'Instance AI runs refused by a concurrency cap, by reason.',
 			labelNames: ['reason'],
@@ -77,7 +79,7 @@ export class PrometheusInstanceAiMetricsService implements PrometheusMetricsColl
 		});
 
 		const runProbe = this.runProbe;
-		new client.Gauge({
+		new promClient.Gauge({
 			name: `${this.config.prefix}instance_ai_active_runs`,
 			help: 'Number of Instance AI runs currently executing.',
 			collect() {
@@ -86,55 +88,55 @@ export class PrometheusInstanceAiMetricsService implements PrometheusMetricsColl
 		});
 
 		// Durable event log (RFC: instance-ai durable event log).
-		const durableLogRowsTotal = new client.Counter({
+		const durableLogRowsTotal = new promClient.Counter({
 			name: `${this.config.prefix}instance_ai_durable_log_rows_total`,
 			help: 'Durable Instance AI event rows appended (structural facts + coalesced blocks).',
 		});
 		durableLogRowsTotal.inc(0);
 
-		const durableLogBytesTotal = new client.Counter({
+		const durableLogBytesTotal = new promClient.Counter({
 			name: `${this.config.prefix}instance_ai_durable_log_bytes_total`,
 			help: 'Serialized payload bytes appended to the durable Instance AI event log.',
 		});
 		durableLogBytesTotal.inc(0);
 
-		const durableLogQueueLatency = new client.Histogram({
+		const durableLogQueueLatency = new promClient.Histogram({
 			name: `${this.config.prefix}instance_ai_durable_log_queue_latency_seconds`,
 			help: 'Time from event publish to durable batch persistence, per event.',
 			buckets: [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5],
 		});
 
-		const durableLogAppendConflictsTotal = new client.Counter({
+		const durableLogAppendConflictsTotal = new promClient.Counter({
 			name: `${this.config.prefix}instance_ai_durable_log_append_conflicts_total`,
 			help: 'Retried (threadId, seq) append collisions between concurrent writers.',
 		});
 		durableLogAppendConflictsTotal.inc(0);
 
-		const durableLogAppendFailuresTotal = new client.Counter({
+		const durableLogAppendFailuresTotal = new promClient.Counter({
 			name: `${this.config.prefix}instance_ai_durable_log_append_failures_total`,
 			help: 'Durable-log batches dropped after exhausting append retries.',
 		});
 		durableLogAppendFailuresTotal.inc(0);
 
-		const durableLogReplaysTotal = new client.Counter({
+		const durableLogReplaysTotal = new promClient.Counter({
 			name: `${this.config.prefix}instance_ai_durable_log_replays_total`,
 			help: 'SSE reconnects that served a replay from the durable event log.',
 		});
 		durableLogReplaysTotal.inc(0);
 
-		const durableLogReplayCursorAge = new client.Histogram({
+		const durableLogReplayCursorAge = new promClient.Histogram({
 			name: `${this.config.prefix}instance_ai_durable_log_replay_cursor_age_events`,
 			help: 'How many events behind the log head a reconnecting cursor was.',
 			buckets: [1, 5, 25, 100, 500],
 		});
 
-		const historyFoldDuration = new client.Histogram({
+		const historyFoldDuration = new promClient.Histogram({
 			name: `${this.config.prefix}instance_ai_history_fold_duration_seconds`,
 			help: 'Latency of deriving history agent trees by folding the durable log.',
 			buckets: [0.001, 0.005, 0.01, 0.05, 0.1, 0.5],
 		});
 
-		const runsSweptTotal = new client.Counter({
+		const runsSweptTotal = new promClient.Counter({
 			name: `${this.config.prefix}instance_ai_runs_swept_total`,
 			help: 'Crashed Instance AI runs resolved by the interrupted-run sweep.',
 			labelNames: ['outcome'],

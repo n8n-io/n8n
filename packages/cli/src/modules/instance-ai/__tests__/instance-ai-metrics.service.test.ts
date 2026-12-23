@@ -88,7 +88,7 @@ describe('instance-ai-run-finished', () => {
 			events,
 			new InstanceAiRunProbe(),
 		);
-		collector.init(mock(), promClient);
+		collector.init({ app: mock(), promClient });
 	});
 
 	it('counts usage and tool calls but not runs or duration for suspended segments', async () => {

@@ -101,8 +101,8 @@ function deniesApproval(policy: InstanceAiEvalAgentApprovalPolicy | undefined, t
 //     the request keeps it) are pruned from a config copy and reported as
 //     `skippedFeatures`. Kept memory runs for real: worker models, embeddings,
 //     and the runtime's own thread history.
-// The runtime is built UNCACHED (never through AgentRuntimeCacheService) so an
-// instrumented runtime can never leak into a normal chat run.
+// Each eval turn builds its own isolated runtime so an instrumented runtime
+// is never shared with a normal chat run.
 // ---------------------------------------------------------------------------
 
 const DEFAULT_TIMEOUT_MS = 600_000;

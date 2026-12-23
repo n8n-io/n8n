@@ -40,7 +40,7 @@ import { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 
-import type { AgentRuntime, AgentRuntimeCacheService } from '../../agent-runtime-cache.service';
+import type { AgentRuntime, AgentRuntimeLoaderService } from '../../agent-runtime-loader.service';
 import type { AgentSkillRefsService } from '../../agent-skill-refs.service';
 import type { ProjectAgent } from '../../entities/agent.entity';
 import type { ChatIntegrationRegistry } from '../../integrations/agent-chat-integration';
@@ -326,20 +326,26 @@ export function describeTestChatAcrossMains(
 			);
 			// The replay runs the real draft runtime. Here it is a Send_Slack tool that sends nothing.
 			const replay = vi.fn(async () => ({ ok: true }));
-			const runtimeCache = mock<AgentRuntimeCacheService>();
+			const runtimeLoader = mock<AgentRuntimeLoaderService>();
 			const agent = {
 				declaredTools: [{ name: 'Send_Slack', description: '', handler: replay }],
 				listMcpTools: async () => [],
 			} as unknown as RuntimeAgent;
-			runtimeCache.getRuntime.mockResolvedValue(
+			runtimeLoader.loadRuntime.mockResolvedValue(
 				mock<AgentRuntime>({ agent, toolGuardrails: [], toolRegistry: new Map() }),
 			);
+			runtimeLoader.closeRuntime.mockResolvedValue(undefined);
 			const main = {
 				name,
 				gym,
 				backend,
 				sessions,
-				commit: new HeldActionCommitService(logger, sessions, runtimeCache, mock<TelemetryProxy>()),
+				commit: new HeldActionCommitService(
+					logger,
+					sessions,
+					runtimeLoader,
+					mock<TelemetryProxy>(),
+				),
 				replay,
 				telemetry,
 				registry,

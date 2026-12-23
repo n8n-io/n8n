@@ -84,9 +84,7 @@ export interface AgentMcpToolCallSettledContext extends McpToolCallSettledEvent 
 /**
  * Optional per-run overrides for how an agent runtime reaches the outside
  * world. Set by the Instance AI eval execution path and by test runs (safe
- * testing) — never present for live chat, published, task, or workflow-node runs. Callers must build the
- * runtime uncached (bypass AgentRuntimeCacheService) when passing this, so an
- * instrumented runtime can never be served to a normal run.
+ * testing) — never present for live chat, published, task, or workflow-node runs.
  */
 export interface AgentRuntimeInstrumentation {
 	/** Replaces the default proxy-aware transport for the agent's model calls. */
