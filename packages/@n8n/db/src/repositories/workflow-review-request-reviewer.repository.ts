@@ -5,10 +5,18 @@ import { BaseRepository } from './base-repository';
 import { WorkflowReviewRequestReviewer } from '../entities/workflow-review-request-reviewer.ee';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 
-@Service()
-export class WorkflowReviewRequestReviewerRepository extends BaseRepository<WorkflowReviewRequestReviewer> {
+class WorkflowReviewRequestReviewerTable extends BaseRepository<WorkflowReviewRequestReviewer> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(WorkflowReviewRequestReviewer, dataSource.manager, transactionRunner);
+	}
+}
+
+@Service()
+export class WorkflowReviewRequestReviewerRepository {
+	private readonly table: WorkflowReviewRequestReviewerTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new WorkflowReviewRequestReviewerTable(dataSource, transactionRunner);
 	}
 
 	/** Runs in the caller's transaction and only appends rows. */
@@ -25,13 +33,13 @@ export class WorkflowReviewRequestReviewerRepository extends BaseRepository<Work
 		}
 
 		const entities = uniqueUserIds.map((userId) =>
-			this.create({
+			this.table.create({
 				workflowReviewRequestId: input.workflowReviewRequestId,
 				userId,
 			}),
 		);
 
-		return await this.managerFor(ctx).save(WorkflowReviewRequestReviewer, entities);
+		return await this.table.managerFor(ctx).save(WorkflowReviewRequestReviewer, entities);
 	}
 
 	async isReviewer(
@@ -41,30 +49,37 @@ export class WorkflowReviewRequestReviewerRepository extends BaseRepository<Work
 		},
 		ctx: OperationContext,
 	): Promise<boolean> {
-		return await this.managerFor(ctx).existsBy(WorkflowReviewRequestReviewer, {
+		return await this.table.managerFor(ctx).existsBy(WorkflowReviewRequestReviewer, {
 			workflowReviewRequestId: input.workflowReviewRequestId,
 			userId: input.userId,
 		});
 	}
 
-	async findByRequestIds(requestIds: string[]): Promise<WorkflowReviewRequestReviewer[]> {
+	async findByRequestIds(
+		requestIds: string[],
+		ctx: OperationContext,
+	): Promise<WorkflowReviewRequestReviewer[]> {
 		if (requestIds.length === 0) {
 			return [];
 		}
 
-		return await this.find({
+		return await this.table.managerFor(ctx).find(WorkflowReviewRequestReviewer, {
 			where: { workflowReviewRequestId: In(requestIds) },
 			order: { userId: 'ASC' },
 		});
 	}
 
 	/** Of the given requests, the ones this user is assigned to — batched `isReviewer`. */
-	async findRequestIdsForUser(requestIds: string[], userId: string): Promise<Set<string>> {
+	async findRequestIdsForUser(
+		requestIds: string[],
+		userId: string,
+		ctx: OperationContext,
+	): Promise<Set<string>> {
 		if (requestIds.length === 0) {
 			return new Set();
 		}
 
-		const rows = await this.find({
+		const rows = await this.table.managerFor(ctx).find(WorkflowReviewRequestReviewer, {
 			select: { workflowReviewRequestId: true },
 			where: { workflowReviewRequestId: In(requestIds), userId },
 		});

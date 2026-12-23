@@ -109,23 +109,20 @@ export class CommunityPackagesService {
 	}
 
 	async findInstalledPackage(packageName: string) {
-		return await this.installedPackageRepository.findOne({
-			where: { packageName },
-			relations: ['installedNodes'],
-		});
+		return await this.installedPackageRepository.findByPackageNameWithNodes(packageName, {});
 	}
 
 	async getAllInstalledPackages() {
-		return await this.installedPackageRepository.find({ relations: ['installedNodes'] });
+		return await this.installedPackageRepository.findAllWithNodes({});
 	}
 
 	private async removePackageFromDatabase(packageName: InstalledPackages) {
-		return await this.installedPackageRepository.remove(packageName);
+		return await this.installedPackageRepository.removePackage(packageName, {});
 	}
 
 	private async persistInstalledPackage(packageLoader: PackageDirectoryLoader) {
 		try {
-			return await this.installedPackageRepository.saveInstalledPackageWithNodes(packageLoader);
+			return await this.installedPackageRepository.saveInstalledPackageWithNodes(packageLoader, {});
 		} catch (maybeError) {
 			const error = toError(maybeError);
 
@@ -146,6 +143,7 @@ export class CommunityPackagesService {
 			return await this.installedPackageRepository.replaceInstalledPackageWithNodes(
 				previousInstalledPackage,
 				packageLoader,
+				{},
 			);
 		} catch (maybeError) {
 			const error = toError(maybeError);

@@ -1523,6 +1523,7 @@ describe('StepSettledHandler lifecycle events', () => {
 			iteration: 0,
 			at: expect.any(String) as string,
 			error: { name: 'NodeOperationError', message: 'it broke', stack: 'at trace' },
+			journalRef: { attempt: 1 },
 		});
 		expect(lifecycleEventPublisher.publish).toHaveBeenNthCalledWith(2, {
 			type: 'execution:failed',
@@ -1678,6 +1679,7 @@ describe('StepSettledHandler lifecycle events', () => {
 				stepId: 'step-a',
 				// The row has no error, so the event names the node.
 				error: { name: 'Error', message: 'The node "A" failed' },
+				journalRef: { attempt: 1 },
 			}),
 		);
 		expect(responseSender.send).not.toHaveBeenCalled();

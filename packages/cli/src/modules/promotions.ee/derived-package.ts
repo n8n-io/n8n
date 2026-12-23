@@ -224,8 +224,13 @@ function deriveRequirements(
 	);
 	// The first reference wins, as in the exporter's fallback.
 	const credentialTypeById = new Map<string, string>();
-	for (const { credentialId, credentialType } of credentialExtracted) {
+	// The first name wins, as the type. An older branch has no name here, so the row shows the id.
+	const credentialNameById = new Map<string, string>();
+	for (const { credentialId, credentialType, credentialName } of credentialExtracted) {
 		if (!credentialTypeById.has(credentialId)) credentialTypeById.set(credentialId, credentialType);
+		if (credentialName && !credentialNameById.has(credentialId)) {
+			credentialNameById.set(credentialId, credentialName);
+		}
 	}
 	const credentials: PackageCredentialRequirement[] = [
 		...groupRequirementUsage(credentialExtracted, ({ credentialId }) => credentialId),
@@ -233,7 +238,7 @@ function deriveRequirements(
 		const file = credentialsById.get(id);
 		const row = {
 			id,
-			name: file?.name ?? id,
+			name: file?.name ?? credentialNameById.get(id) ?? id,
 			type: file?.type ?? credentialTypeById.get(id),
 			usedBy,
 		};

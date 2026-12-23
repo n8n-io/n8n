@@ -5,6 +5,7 @@ import AskAssistantButton from './AskAssistantButton.vue';
 
 export default {
 	title: 'Areas/Assistant/AskAssistantButton',
+	tags: ['visual'],
 	component: AskAssistantButton,
 	argTypes: {},
 };
@@ -24,6 +25,14 @@ const Template: StoryFn = (args, { argTypes }) => ({
 });
 
 export const Default = Template.bind({});
+Default.parameters = {
+	visual: {
+		states: [
+			{ name: 'hover', action: 'hover', selector: 'button' },
+			{ name: 'focus', action: 'focus', selector: 'button' },
+		],
+	},
+};
 
 export const Notifications = Template.bind({});
 Notifications.args = {
