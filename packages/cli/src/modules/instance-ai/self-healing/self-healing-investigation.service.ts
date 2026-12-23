@@ -352,7 +352,7 @@ export class SelfHealingInvestigationService {
 		projectId: string;
 		threadId: string;
 	}): Promise<{ input: SelfHealingRunInput; lifecycle: SelfHealingRunLifecycle }> {
-		const investigation = await this.investigations.findInvestigation(scope.investigationId);
+		const investigation = await this.investigations.findInvestigation(scope.investigationId, {});
 		if (
 			!investigation ||
 			investigation.finishedAt ||
@@ -502,7 +502,7 @@ export class SelfHealingInvestigationService {
 	}
 
 	async reconcile(signal?: AbortSignal) {
-		for (const investigation of await this.investigations.listUnfinished()) {
+		for (const investigation of await this.investigations.listUnfinished({})) {
 			if (signal?.aborted) return;
 			try {
 				// A live process can send heartbeats even when a tool stops responding.
@@ -528,10 +528,10 @@ export class SelfHealingInvestigationService {
 		reason: string,
 		run?: SelfHealingRunResult,
 	) {
-		const finished = await this.investigations.finishWithoutResult(investigation.id);
+		const finished = await this.investigations.finishWithoutResult(investigation.id, {});
 		// Another main can finish the investigation first. Then it sent the event.
 		// A deleted investigation has no other reporter.
-		if (finished || !(await this.investigations.findInvestigation(investigation.id))) {
+		if (finished || !(await this.investigations.findInvestigation(investigation.id, {}))) {
 			this.trackFinished(investigation, reason, run);
 		}
 		return finished;

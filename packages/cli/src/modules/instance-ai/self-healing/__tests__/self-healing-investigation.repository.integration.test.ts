@@ -71,16 +71,16 @@ it('allows one concurrent investigation claim per workflow', async () => {
 	]);
 	expect(outcomes.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
 	expect(await investigations.count()).toBe(1);
-	expect(await investigations.getUnfinishedForWorkflow(baseline.workflowId)).not.toBeNull();
+	expect(await investigations.getUnfinishedForWorkflow(baseline.workflowId, {})).not.toBeNull();
 });
 
 it('releases technical failures while retaining the original execution identity', async () => {
 	const first = await createInvestigation();
-	expect(await investigations.finishWithoutResult(first.id)).toBe(true);
+	expect(await investigations.finishWithoutResult(first.id, {})).toBe(true);
 	// A repeat changes nothing. The caller uses this to send one telemetry event.
-	expect(await investigations.finishWithoutResult(first.id)).toBe(false);
-	expect(await investigations.getUnfinishedForWorkflow(baseline.workflowId)).toBeNull();
-	expect(await investigations.getForExecution(baseline.workflowId, first.executionId)).toEqual({
+	expect(await investigations.finishWithoutResult(first.id, {})).toBe(false);
+	expect(await investigations.getUnfinishedForWorkflow(baseline.workflowId, {})).toBeNull();
+	expect(await investigations.getForExecution(baseline.workflowId, first.executionId, {})).toEqual({
 		id: first.id,
 	});
 	expect(await investigations.findOneByOrFail({ id: first.id })).toMatchObject({
@@ -95,7 +95,7 @@ it('releases technical failures while retaining the original execution identity'
 it('removes investigations when their workflow is deleted', async () => {
 	const investigation = await createInvestigation();
 	await Container.get(WorkflowRepository).delete(baseline.workflowId);
-	expect(await investigations.findInvestigation(investigation.id)).toBeNull();
+	expect(await investigations.findInvestigation(investigation.id, {})).toBeNull();
 });
 
 it('reverts and reapplies the investigation schemas', async () => {
@@ -126,7 +126,7 @@ it('reverts and reapplies the investigation schemas', async () => {
 	}
 	configurationId = (await createConfiguration(baseline.projectId, baseline.backgroundUserId)).id;
 	const investigation = await createInvestigation();
-	expect(await investigations.findInvestigation(investigation.id)).toMatchObject({
+	expect(await investigations.findInvestigation(investigation.id, {})).toMatchObject({
 		publishedVersionId: baseline.expectedBaseline.publishedVersionId,
 		resultId: null,
 		finishedAt: null,

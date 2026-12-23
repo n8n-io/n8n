@@ -12,11 +12,11 @@ export class SelfHealingInvestigationRepository extends BaseRepository<SelfHeali
 		super(SelfHealingInvestigation, dataSource.manager, transactionRunner);
 	}
 
-	async findInvestigation(id: string, ctx: OperationContext = {}) {
+	async findInvestigation(id: string, ctx: OperationContext) {
 		return await this.managerFor(ctx).findOneBy(SelfHealingInvestigation, { id });
 	}
 
-	async getUnfinishedForWorkflow(workflowId: string, ctx: OperationContext = {}) {
+	async getUnfinishedForWorkflow(workflowId: string, ctx: OperationContext) {
 		return await this.managerFor(ctx).findOne(SelfHealingInvestigation, {
 			where: { workflowId, finishedAt: IsNull() },
 			select: { id: true },
@@ -29,7 +29,7 @@ export class SelfHealingInvestigationRepository extends BaseRepository<SelfHeali
 		});
 	}
 
-	async getForExecution(workflowId: string, executionId: string, ctx: OperationContext = {}) {
+	async getForExecution(workflowId: string, executionId: string, ctx: OperationContext) {
 		return await this.managerFor(ctx).findOne(SelfHealingInvestigation, {
 			where: { workflowId, executionId },
 			select: { id: true },
@@ -62,7 +62,7 @@ export class SelfHealingInvestigationRepository extends BaseRepository<SelfHeali
 	}
 
 	/** Returns false when the investigation was already finished. */
-	async finishWithoutResult(id: string, ctx: OperationContext = {}) {
+	async finishWithoutResult(id: string, ctx: OperationContext) {
 		const updated = await this.managerFor(ctx).update(
 			SelfHealingInvestigation,
 			{ id, finishedAt: IsNull() },
@@ -82,8 +82,8 @@ export class SelfHealingInvestigationRepository extends BaseRepository<SelfHeali
 		}
 	}
 
-	async listUnfinished() {
-		return await this.managerFor({}).find(SelfHealingInvestigation, {
+	async listUnfinished(ctx: OperationContext) {
+		return await this.managerFor(ctx).find(SelfHealingInvestigation, {
 			where: { finishedAt: IsNull() },
 		});
 	}

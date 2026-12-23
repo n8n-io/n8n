@@ -242,7 +242,7 @@ export class SelfHealingResultService {
 		signal?: AbortSignal;
 	}) {
 		signal?.throwIfAborted();
-		const investigation = await this.investigations.findInvestigation(investigationId);
+		const investigation = await this.investigations.findInvestigation(investigationId, {});
 		if (!investigation) return null;
 		if (investigation.resultId) {
 			return await this.results.getResult(investigation.resultId, investigation);

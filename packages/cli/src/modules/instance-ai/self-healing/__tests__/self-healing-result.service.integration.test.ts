@@ -734,7 +734,7 @@ describe('investigation eligibility after a result', () => {
 
 			const first = await producer.start(input);
 			await vi.waitFor(async () =>
-				expect(await investigations.getUnfinishedForWorkflow(input.workflowId)).toBeNull(),
+				expect(await investigations.getUnfinishedForWorkflow(input.workflowId, {})).toBeNull(),
 			);
 
 			await expect(producer.start(input)).resolves.toEqual(first);
@@ -745,7 +745,7 @@ describe('investigation eligibility after a result', () => {
 				kind: 'investigation',
 			});
 			await vi.waitFor(async () =>
-				expect(await investigations.getUnfinishedForWorkflow(input.workflowId)).toBeNull(),
+				expect(await investigations.getUnfinishedForWorkflow(input.workflowId, {})).toBeNull(),
 			);
 			expect(runtime.startInternalTurn).toHaveBeenCalledTimes(2);
 			expect(await results.count()).toBe(0);
@@ -900,7 +900,7 @@ it('rejects a baseline from another investigation', async () => {
 
 it('rejects completion after interrupted-run cleanup', async () => {
 	const { investigation, completion } = await prepareInvestigation('could_not_fix', false);
-	await investigations.finishWithoutResult(investigation.id);
+	await investigations.finishWithoutResult(investigation.id, {});
 	await expect(
 		service.complete({ investigationId: investigation.id, ...completion }),
 	).rejects.toThrow('already finished');
@@ -923,7 +923,7 @@ it.each([
 			resultId: result.id,
 			finishedAt: expect.any(Date),
 		});
-		expect(await investigations.getUnfinishedForWorkflow(original.id)).toBeNull();
+		expect(await investigations.getUnfinishedForWorkflow(original.id, {})).toBeNull();
 		const response = await testServer.authAgentFor(user).get(url);
 		expect(response.status).toBe(200);
 		expect(response.body.data).toMatchObject({
@@ -2874,7 +2874,7 @@ describe('configuration lifecycle', () => {
 
 		expect(await Container.get(SelfHealingInvestigationService).start(input)).toBeNull();
 		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
-		expect(await investigations.getForExecution(original.id, input.executionId)).toBeNull();
+		expect(await investigations.getForExecution(original.id, input.executionId, {})).toBeNull();
 		expect(await configurations.get(project.id, input.configurationId)).toMatchObject({
 			enabled: false,
 			enabledById: user.id,
@@ -2918,11 +2918,11 @@ describe('configuration lifecycle', () => {
 			expect(
 				await service.complete({ investigationId: investigation.id, ...completion }),
 			).toBeNull();
-			expect(await investigations.findInvestigation(investigation.id)).toMatchObject({
+			expect(await investigations.findInvestigation(investigation.id, {})).toMatchObject({
 				finishedAt: expect.any(Date),
 				resultId: null,
 			});
-			expect(await investigations.getUnfinishedForWorkflow(original.id)).toBeNull();
+			expect(await investigations.getUnfinishedForWorkflow(original.id, {})).toBeNull();
 			expect(await results.count()).toBe(0);
 			expect(await suggestions.getPendingForWorkflow(original.id)).toBeNull();
 			expect(await configurations.get(project.id, investigation.configurationId)).toMatchObject({
@@ -2967,7 +2967,7 @@ describe('configuration lifecycle', () => {
 		releaseRun.resolve();
 		await vi.waitFor(async () => {
 			expect(
-				(await investigations.findInvestigation(started.investigationId))?.finishedAt,
+				(await investigations.findInvestigation(started.investigationId, {}))?.finishedAt,
 			).toBeInstanceOf(Date);
 		});
 		expect(await results.count()).toBe(0);
@@ -2980,12 +2980,12 @@ describe('configuration lifecycle', () => {
 		const { user, project, original, investigation, completion } = await prepareInvestigation();
 		const configurations = Container.get(SelfHealingConfigurationService);
 		await configurations.setEnabled(user, project.id, investigation.configurationId, false);
-		expect(await investigations.getUnfinishedForWorkflow(original.id)).not.toBeNull();
+		expect(await investigations.getUnfinishedForWorkflow(original.id, {})).not.toBeNull();
 		await configurations.setEnabled(user, project.id, investigation.configurationId, true);
 		expect(
 			await service.complete({ investigationId: investigation.id, ...completion }),
 		).toMatchObject({ configurationId: investigation.configurationId });
-		expect(await investigations.getUnfinishedForWorkflow(original.id)).toBeNull();
+		expect(await investigations.getUnfinishedForWorkflow(original.id, {})).toBeNull();
 		expect(await suggestions.getPendingForWorkflow(original.id)).not.toBeNull();
 		expect(await results.count()).toBe(1);
 	});
@@ -3053,13 +3053,13 @@ describe('configuration lifecycle', () => {
 			project.id,
 			investigation.configurationId,
 		);
-		expect(await investigations.findInvestigation(investigation.id)).toBeNull();
+		expect(await investigations.findInvestigation(investigation.id, {})).toBeNull();
 		expect(runtime.cancelInternalTurn).toHaveBeenCalledExactlyOnceWith(
 			'self-healing',
 			investigation.threadId,
 		);
 		expect(await service.complete({ investigationId: investigation.id, ...completion })).toBeNull();
-		expect(await investigations.getUnfinishedForWorkflow(original.id)).toBeNull();
+		expect(await investigations.getUnfinishedForWorkflow(original.id, {})).toBeNull();
 		expect(await suggestions.getPendingForWorkflow(original.id)).toBeNull();
 	});
 
