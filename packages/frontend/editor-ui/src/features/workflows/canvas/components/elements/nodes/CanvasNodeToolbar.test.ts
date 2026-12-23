@@ -256,6 +256,17 @@ describe('CanvasNodeToolbar', () => {
 			},
 		);
 
+		it('does not focus the trigger again after Open, so the node panel keeps the focus', async () => {
+			const { getByTestId, emitted } = renderMenu();
+			const button = getByTestId('overflow-node-button');
+			await userEvent.click(button);
+			await userEvent.click(screen.getByTestId('canvas-node-menu-item-open'));
+
+			expect(emitted('menu:action')).toEqual([['open']]);
+			await waitFor(() => expect(screen.queryByTestId('canvas-node-menu')).not.toBeInTheDocument());
+			expect(button).not.toHaveFocus();
+		});
+
 		it('disables menu mutations without disabling other toolbar controls', async () => {
 			const { getByTestId, emitted } = renderMenu(false, true);
 			await userEvent.click(getByTestId('disable-node-button'));

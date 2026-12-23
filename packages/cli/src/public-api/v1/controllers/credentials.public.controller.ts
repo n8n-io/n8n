@@ -14,7 +14,13 @@ import {
 	TransferCredentialPublicDto,
 } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
-import { EventService, CredentialsFinderService, loginIdOf } from '@n8n/backend-services';
+import {
+	EventService,
+	CredentialsFinderService,
+	loginOf,
+	encodeNextCursor,
+	resolveOffsetPagination,
+} from '@n8n/backend-services';
 import type { AuthenticatedRequest, CredentialsEntity, ICredentialsDb, User } from '@n8n/db';
 import {
 	ApiDescription,
@@ -54,10 +60,6 @@ import {
 	validateCredentialData,
 } from '@/public-api/v1/handlers/credentials/credentials.utils';
 import { toDependencyListPublicDto } from '@/public-api/v1/shared/dependency.mapper';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
 import type { PublicApiRequest } from '@/public-api/public-api-client';
 
 /**
@@ -235,7 +237,7 @@ export class CredentialsPublicController {
 				credential.type,
 				body.data,
 			),
-			loginId: loginIdOf(req.ctx),
+			...loginOf(req.ctx),
 		});
 
 		return toCredentialPublicDto(credential);
@@ -344,7 +346,7 @@ export class CredentialsPublicController {
 				updatedCredential.type,
 				credentialData,
 			),
-			loginId: loginIdOf(req.ctx),
+			...loginOf(req.ctx),
 		});
 
 		return toCredentialPublicDto(updatedCredential);
@@ -464,7 +466,7 @@ export class CredentialsPublicController {
 	@Put('/:credentialId/transfer')
 	@ApiKeyScope('credential:move')
 	@ProjectScope('credential:move')
-	@ApiSummary('Transfer a credential to another project.')
+	@ApiSummary('Transfer a credential to another project')
 	@ApiDescription('Transfer a credential to another project.')
 	@ApiTags(['Credential'])
 	@ApiResponse(204)

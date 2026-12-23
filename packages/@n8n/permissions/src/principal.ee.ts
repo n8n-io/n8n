@@ -67,7 +67,10 @@ export type SecurityContext = {
 	/** Absent for session and API-key callers. */
 	readonly subjectClaim?: ClaimRef;
 	readonly actorClaim?: ClaimRef;
-	/** Login record of a service account. Humans have none. */
+	/**
+	 * Token id of a service account login, as the trusted source maps it. People have none.
+	 * Unique only within `subjectClaim.sourceId`. An access check must never read it.
+	 */
 	readonly subIdentityId?: string;
 	/** OAuth client the token was issued to. */
 	readonly clientId?: string;

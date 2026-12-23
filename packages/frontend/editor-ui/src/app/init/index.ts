@@ -4,7 +4,7 @@ import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { registerToastNotifier } from '@/app/init/toastNotifier';
-import { loadUiCatalog } from '@/app/init/uiCatalog';
+import { applyLocale } from '@/app/init/uiCatalog';
 import { registerExperimentModals } from '@/app/modals.manifest';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -37,6 +37,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { h } from 'vue';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { useDataTableStore } from '@/features/core/dataTable/dataTable.store';
+import { useInboxStore } from '@n8n/frontend-module-inbox';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import { initializeExpressionEngine } from '@/app/init/expressionEngine';
@@ -46,12 +47,39 @@ import {
 	stopQuickJsExpressionShadow,
 } from '@/experiments/quickjsExpressionShadow/init';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { isDataWorkerEnabled } from '@/app/workers/isDataWorkerEnabled';
+import { getBrowserId } from '@n8n/constants';
 import { clearSelfHealingStatusCache } from '@/features/shared/selfHealing/useSelfHealingStatus';
 
 export const state = {
 	initialized: false,
 };
 let authenticatedFeaturesInitialized = false;
+let listensToDataWorker = false;
+
+// Sends the data worker its context on each login, since logout replaces the browser ID, or once in
+// preview mode, which has no login. The node types load waits for it, and shows its error if it fails.
+function initializeDataWorker() {
+	if (!isDataWorkerEnabled()) return;
+	connectDataWorker().catch((error: unknown) => {
+		console.error('Failed to connect the data worker', error);
+	});
+}
+
+async function connectDataWorker() {
+	const rootStore = useRootStore();
+	const worker = await import('@/app/workers');
+	await worker.initialize({
+		version: rootStore.versionCli,
+		locale: rootStore.defaultLocale,
+		baseUrl: rootStore.baseUrl,
+		restUrl: rootStore.restUrl,
+		browserId: getBrowserId(),
+	});
+	if (listensToDataWorker) return;
+	listensToDataWorker = true;
+	worker.onNodeTypesChanged(useNodeTypesStore().onDataWorkerNodeTypesChanged);
+}
 
 /** Shows a toast that stays open and tells the user that the editor cannot connect to n8n. */
 function showStartupErrorToast() {
@@ -118,12 +146,6 @@ export async function initializeCore() {
 		console.error('Failed to initialize the expression engine', error);
 	});
 
-	const { defaultLocale } = useRootStore();
-	if (defaultLocale !== 'en') {
-		// Awaited, so that the first page, also the sign-in page, does not show English text first.
-		await loadUiCatalog(defaultLocale);
-	}
-
 	ssoStore.initialize({
 		authenticationMethod: settingsStore.userManagement.authenticationMethod as AuthenticationMethod,
 		managedByEnv: settingsStore.settings.sso.managedByEnv,
@@ -137,7 +159,13 @@ export async function initializeCore() {
 
 	if (!settingsStore.isPreviewMode) {
 		await usersStore.initialize();
+	} else {
+		initializeDataWorker();
 	}
+
+	// Awaited, so the first page does not show English text first. Without a signed-in user,
+	// this is the default locale. Only canvas-only instances with a locales folder send a request.
+	await applyLocale(usersStore.currentUser?.settings?.locale);
 
 	// Expressions evaluate as soon as workflow data is displayed, so the engine must
 	// be in place before such a view renders. A page without a signed-in user shows
@@ -275,6 +303,8 @@ export async function initializeAuthenticatedFeatures(
 		void versionsStore.checkForNewVersions();
 	}
 
+	initializeDataWorker();
+
 	// Start to load the node and credential types, but do not wait for them. The pages that need
 	// the types wait for the same load through the stores, so no route waits for them by default.
 	void Promise.allSettled([
@@ -335,6 +365,8 @@ function registerAuthenticationHooks() {
 		// Before the settings request, so the QuickJS files download while the settings load.
 		preloadQuickJsExpressionShadow(user.featureFlags);
 		await loadFullSettings();
+		// The current user, because a sign-out during the request makes `user` stale.
+		await applyLocale(usersStore.currentUser?.settings?.locale);
 
 		// Start the expression engine now if the boot could not read the settings.
 		// Nothing evaluates an expression before login, so this is early enough.
@@ -389,6 +421,7 @@ function registerAuthenticationHooks() {
 		telemetry.reset();
 		RBACStore.setGlobalScopes([]);
 		favoritesStore.reset();
+		useInboxStore().reset();
 		clearSelfHealingStatusCache();
 		// So a soft-redirect re-login (no page reload) re-fetches per-user data.
 		authenticatedFeaturesInitialized = false;

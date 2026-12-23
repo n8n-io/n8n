@@ -276,6 +276,50 @@ describe('AgentVectorStoresModal', () => {
 		expect(showErrorMock).not.toHaveBeenCalled();
 	});
 
+	it('accepts a name that differs from an existing one only in - and _', async () => {
+		testAgentVectorStoreMock.mockResolvedValue({ success: true });
+		const onConfirm = vi.fn();
+		const wrapper = mount(AgentVectorStoresModal, {
+			props: {
+				modalName: 'agentVectorStoresModal',
+				data: { projectId: 'p1', agentId: 'a1', existingNames: ['product-docs'], onConfirm },
+			},
+		});
+		await flushPromises();
+		await selectQdrantProvider(wrapper);
+		await fillQdrantConnection(wrapper);
+
+		await wrapper.find('[data-testid="agent-vector-stores-modal-confirm"]').trigger('click');
+		await flushPromises();
+
+		expect(onConfirm).toHaveBeenCalledWith(expectedVectorStore);
+	});
+
+	it('rejects a name whose search tool name matches an existing one after truncation', async () => {
+		const onConfirm = vi.fn();
+		const wrapper = mount(AgentVectorStoresModal, {
+			props: {
+				modalName: 'agentVectorStoresModal',
+				data: {
+					projectId: 'p1',
+					agentId: 'a1',
+					existingNames: [`${'a'.repeat(57)}-one`],
+					onConfirm,
+				},
+			},
+		});
+		await flushPromises();
+		await selectQdrantProvider(wrapper);
+		await fillQdrantConnection(wrapper);
+		await wrapper.find('[data-testid="agent-modal-title-input"]').setValue(`${'a'.repeat(57)}-two`);
+
+		await wrapper.find('[data-testid="agent-vector-stores-modal-confirm"]').trigger('click');
+		await flushPromises();
+
+		expect(onConfirm).not.toHaveBeenCalled();
+		expect(wrapper.text()).toContain('agents.builder.vectorStores.modal.name.validation.duplicate');
+	});
+
 	it('shows a warning toast alongside a successful connection test, and still confirms', async () => {
 		testAgentVectorStoreMock.mockResolvedValue({
 			success: true,

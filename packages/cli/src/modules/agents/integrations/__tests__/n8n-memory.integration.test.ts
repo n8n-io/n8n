@@ -8,6 +8,7 @@ import {
 	type NewEpisodicMemoryEntrySourceForEntry,
 	type ObservationCursor,
 	type ObservationLogBatch,
+	type ObservationResumeState,
 	type ResolvedEpisodicScope,
 } from '@n8n/agents';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
@@ -15,13 +16,18 @@ import { GlobalConfig } from '@n8n/config';
 import { TransactionRunner, type OperationContext } from '@n8n/db';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { jsonParse } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import { AgentMemoryEntryLockEntity } from '../../entities/agent-memory-entry-lock.entity';
+import { AgentMemoryEntrySourceEntity } from '../../entities/agent-memory-entry-source.entity';
+import { AgentObservationCursorEntity } from '../../entities/agent-observation-cursor.entity';
 import { AgentObservationEntity } from '../../entities/agent-observation.entity';
+import { AgentMemoryEntryLockRepository } from '../../repositories/agent-memory-entry-lock.repository';
 import { AgentMemoryEntryRepository } from '../../repositories/agent-memory-entry.repository';
 import { AgentMemoryScopeRepository } from '../../repositories/agent-memory-scope.repository';
-import { AgentMemoryEntrySourceRepository } from '../../repositories/agent-memory-entry-source.repository';
+import { AgentObservationCursorRepository } from '../../repositories/agent-observation-cursor.repository';
 import { AgentObservationRepository } from '../../repositories/agent-observation.repository';
 import { AgentThreadRepository } from '../../repositories/agent-thread.repository';
 import { integrationMemoryResourceId } from '../../utils/agent-memory-scope';
@@ -906,7 +912,9 @@ describe('N8nMemoryImpl', () => {
 			await expect(memory.episodic.getEntrySources([entry.id])).resolves.toEqual(sources);
 			expect(sources).toHaveLength(3);
 			await expect(
-				Container.get(AgentMemoryEntrySourceRepository).findBy({ memoryEntryId: entry.id }),
+				Container.get(DataSource)
+					.getRepository(AgentMemoryEntrySourceEntity)
+					.findBy({ memoryEntryId: entry.id }),
 			).resolves.toEqual(
 				expect.arrayContaining([
 					expect.objectContaining({
@@ -1304,6 +1312,278 @@ describe('N8nMemoryImpl', () => {
 					await expect(activeEntries()).resolves.toEqual([]);
 				}
 			});
+		});
+	});
+
+	describe('observation cursors and resume state', () => {
+		const scopeId = 'cursor-scope-1';
+		const cursor: ObservationCursor = {
+			observationScopeId: scopeId,
+			lastObservedMessageId: 'm2',
+			lastObservedAt: new Date('2026-05-12T10:00:02.000Z'),
+			updatedAt: new Date('2026-05-12T10:00:03.000Z'),
+		};
+		const resumeState: ObservationResumeState = {
+			observationScopeId: scopeId,
+			resumeFrom: {
+				lastObservedMessageId: 'm1',
+				lastObservedAt: new Date('2026-05-12T10:00:01.000Z'),
+			},
+			resumeNotes: '* IMPORTANT Keep the prior decision.',
+			lastRequestTokens: 12_345,
+			lastModelId: 'anthropic/claude-sonnet-4-5',
+		};
+
+		beforeEach(async () => {
+			await memory.saveThread({ id: scopeId, resourceId: 'user-1' });
+		});
+
+		afterEach(async () => {
+			await Container.get(DataSource).getRepository(AgentObservationCursorEntity).delete({});
+		});
+
+		it('upserts cursors per agent and scope while preserving stored workingSet when omitted', async () => {
+			await memory.setCursor({ ...cursor, workingSet: 'Plan\n- [ ] Ship it' });
+			await otherMemory.setCursor({ ...cursor, lastObservedMessageId: 'other-m1' });
+
+			const moved: ObservationCursor = {
+				...cursor,
+				lastObservedMessageId: 'm3',
+				updatedAt: new Date('2026-05-12T10:00:04.000Z'),
+			};
+			await memory.setCursor(moved);
+			await memory.setCursor(moved);
+
+			expect(await memory.getCursor(scopeId)).toEqual({
+				...moved,
+				workingSet: 'Plan\n- [ ] Ship it',
+			});
+			expect(await otherMemory.getCursor(scopeId)).toEqual({
+				...cursor,
+				lastObservedMessageId: 'other-m1',
+			});
+		});
+
+		it('round-trips resume state scoped to agent and cursor revision while preserving updatedAt', async () => {
+			await memory.saveResumeState({ ...resumeState, observationScopeId: 'missing-scope' });
+			expect(await memory.getResumeState('missing-scope')).toBeNull();
+
+			await memory.setCursor(cursor);
+			await otherMemory.setCursor(cursor);
+			await memory.saveResumeState(resumeState);
+
+			expect(await memory.getResumeState(scopeId)).toEqual(resumeState);
+			expect(await memory.getCursor(scopeId)).toEqual(cursor);
+			expect(await otherMemory.getResumeState(scopeId)).toEqual({
+				observationScopeId: scopeId,
+				resumeFrom: null,
+				resumeNotes: null,
+				lastRequestTokens: null,
+				lastModelId: null,
+			});
+
+			const cursorRepository = Container.get(AgentObservationCursorRepository);
+			await cursorRepository.updateResumeStateForScope(
+				agentId,
+				scopeId,
+				new Date(cursor.updatedAt.getTime() - 1),
+				{
+					resumeFromMessageId: 'stale-m1',
+					resumeFromAt: new Date('2026-05-12T09:00:00.000Z'),
+					resumeNotes: 'stale update',
+					lastRequestTokens: 999,
+					lastModelId: 'stale-model',
+				},
+				{},
+			);
+			expect(await memory.getResumeState(scopeId)).toEqual(resumeState);
+
+			const cleared: ObservationResumeState = {
+				observationScopeId: scopeId,
+				resumeFrom: null,
+				resumeNotes: null,
+				lastRequestTokens: null,
+				lastModelId: null,
+			};
+			await memory.saveResumeState(cleared);
+			expect(await memory.getResumeState(scopeId)).toEqual(cleared);
+		});
+	});
+
+	describe('episodic task locks', () => {
+		const scope: EpisodicMemoryScope = { resourceId: 'lock-user-1', threadId: 'lock-thread-1' };
+		const otherScope: EpisodicMemoryScope = {
+			resourceId: 'lock-user-2',
+			threadId: 'lock-thread-2',
+		};
+
+		afterEach(async () => {
+			await Container.get(DataSource).getRepository(AgentMemoryEntryLockEntity).delete({});
+		});
+
+		it('grants one holder at a time, refuses competing holders, and scopes locks by agent and resource', async () => {
+			const first = await memory.episodic.taskLock?.acquire(scope, {
+				ttlMs: 60_000,
+				holderId: 'holder-1',
+			});
+			expect(first).toMatchObject({ resourceId: scope.resourceId, holderId: 'holder-1' });
+
+			expect(
+				await memory.episodic.taskLock?.acquire(scope, { ttlMs: 60_000, holderId: 'holder-2' }),
+			).toBeNull();
+			expect(
+				await otherMemory.episodic.taskLock?.acquire(scope, {
+					ttlMs: 60_000,
+					holderId: 'holder-2',
+				}),
+			).toMatchObject({ resourceId: scope.resourceId, holderId: 'holder-2' });
+			expect(
+				await memory.episodic.taskLock?.acquire(otherScope, {
+					ttlMs: 60_000,
+					holderId: 'holder-2',
+				}),
+			).toMatchObject({ resourceId: otherScope.resourceId, holderId: 'holder-2' });
+
+			const stored = await Container.get(DataSource)
+				.getRepository(AgentMemoryEntryLockEntity)
+				.findOneByOrFail({ agentId, resourceId: scope.resourceId });
+			expect(stored.holderId).toBe('holder-1');
+		});
+
+		it('renews a live lock for the same holder and allows another holder to claim it once expired', async () => {
+			const lockRepository = Container.get(AgentMemoryEntryLockRepository);
+			const now = new Date();
+			expect(
+				await lockRepository.updateIfAvailable(
+					agentId,
+					scope.resourceId,
+					'holder-1',
+					new Date(now.getTime() + 60_000),
+					now,
+					{},
+				),
+			).toBe(false);
+
+			const first = await memory.episodic.taskLock?.acquire(scope, {
+				ttlMs: 60_000,
+				holderId: 'holder-1',
+			});
+			await memory.episodic.taskLock?.acquire(otherScope, { ttlMs: 60_000, holderId: 'holder-1' });
+			await otherMemory.episodic.taskLock?.acquire(scope, { ttlMs: 60_000, holderId: 'holder-1' });
+
+			const renewedUntil = new Date(first!.heldUntil.getTime() + 60_000);
+			expect(
+				await lockRepository.updateIfAvailable(
+					agentId,
+					scope.resourceId,
+					'holder-1',
+					renewedUntil,
+					new Date(),
+					{},
+				),
+			).toBe(true);
+			expect(
+				await lockRepository.findByAgentResourceAndHolder(
+					agentId,
+					scope.resourceId,
+					'holder-1',
+					{},
+				),
+			).toMatchObject({ heldUntil: renewedUntil });
+
+			// Same holder can update its own lease to an already-expired timestamp.
+			const expired = await memory.episodic.taskLock?.acquire(scope, {
+				ttlMs: -1_000,
+				holderId: 'holder-1',
+			});
+			expect(expired).not.toBeNull();
+
+			const claimed = await memory.episodic.taskLock?.acquire(scope, {
+				ttlMs: 60_000,
+				holderId: 'holder-2',
+			});
+			expect(claimed).toMatchObject({ resourceId: scope.resourceId, holderId: 'holder-2' });
+			expect(
+				await memory.episodic.taskLock?.acquire(otherScope, {
+					ttlMs: 60_000,
+					holderId: 'holder-2',
+				}),
+			).toBeNull();
+			expect(
+				await otherMemory.episodic.taskLock?.acquire(scope, {
+					ttlMs: 60_000,
+					holderId: 'holder-2',
+				}),
+			).toBeNull();
+
+			const nextHeldUntil = new Date(claimed!.heldUntil.getTime() + 60_000);
+			expect(
+				await lockRepository.updateIfAvailable(
+					agentId,
+					scope.resourceId,
+					'holder-1',
+					nextHeldUntil,
+					new Date(claimed!.heldUntil.getTime() - 1),
+					{},
+				),
+			).toBe(false);
+			expect(
+				await lockRepository.updateIfAvailable(
+					agentId,
+					scope.resourceId,
+					'holder-1',
+					nextHeldUntil,
+					claimed!.heldUntil,
+					{},
+				),
+			).toBe(true);
+			expect(
+				await lockRepository.findByAgentResourceAndHolder(
+					agentId,
+					scope.resourceId,
+					'holder-2',
+					{},
+				),
+			).toBeNull();
+			expect(
+				await lockRepository.findByAgentResourceAndHolder(
+					agentId,
+					scope.resourceId,
+					'holder-1',
+					{},
+				),
+			).toMatchObject({ heldUntil: nextHeldUntil });
+		});
+
+		it('releases only the lock matching the bound agent, resource, and holder', async () => {
+			const handle = await memory.episodic.taskLock?.acquire(scope, {
+				ttlMs: 60_000,
+				holderId: 'holder-1',
+			});
+			await memory.episodic.taskLock?.acquire(otherScope, { ttlMs: 60_000, holderId: 'holder-1' });
+			await otherMemory.episodic.taskLock?.acquire(scope, { ttlMs: 60_000, holderId: 'holder-1' });
+
+			await memory.episodic.taskLock?.release({ ...handle!, holderId: 'holder-2' });
+			expect(
+				await memory.episodic.taskLock?.acquire(scope, { ttlMs: 60_000, holderId: 'holder-2' }),
+			).toBeNull();
+
+			await memory.episodic.taskLock?.release(handle!);
+			expect(
+				await memory.episodic.taskLock?.acquire(scope, { ttlMs: 60_000, holderId: 'holder-2' }),
+			).toMatchObject({ resourceId: scope.resourceId, holderId: 'holder-2' });
+			expect(
+				await memory.episodic.taskLock?.acquire(otherScope, {
+					ttlMs: 60_000,
+					holderId: 'holder-2',
+				}),
+			).toBeNull();
+			expect(
+				await otherMemory.episodic.taskLock?.acquire(scope, {
+					ttlMs: 60_000,
+					holderId: 'holder-2',
+				}),
+			).toBeNull();
 		});
 	});
 });

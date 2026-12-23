@@ -42,3 +42,23 @@ export type ByTimeInsightType = Exclude<TypeUnit, 'billable'>;
 export function isValidTypeNumber(value: number) {
 	return isValid(value, NumberToType);
 }
+
+/** Keep the historical per-run limit for both Insights writers. */
+export function clampRuntimeMs(runtimeMs: number) {
+	return Math.min(Math.max(runtimeMs, 0), 2 ** 31 - 1);
+}
+
+/** Keep metadata and hourly values below the bind limit of both databases. */
+export function* foldBatches<T>(rows: readonly T[]) {
+	const batchSize = 1000;
+	for (let start = 0; start < rows.length; start += batchSize) {
+		yield rows.slice(start, start + batchSize);
+	}
+}
+
+export type HourlyDelta = {
+	metaId: number;
+	periodStart: Date;
+	type: TypeUnit;
+	value: bigint;
+};

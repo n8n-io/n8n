@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
@@ -8,7 +6,7 @@ import { promotionDisplayNameSchema } from './promotion-common.dto';
 import { promotionGitResultSchema } from './promotion-operations.dto';
 import { promotionProviderSummarySchema } from './promotion-provider.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 
 export const promotionDirectionSchema = z.enum(['apply', 'promote']);
@@ -34,7 +32,7 @@ export const promotionEnvironmentRemoteSchema = z
 export type PromotionEnvironmentRemote = z.infer<typeof promotionEnvironmentRemoteSchema>;
 
 const promotionEnvironmentRemotePublicSchema = promotionEnvironmentRemoteSchema.extend({
-	repositoryPath: z.string().optional().openapi({
+	repositoryPath: z.string().optional().meta({
 		description:
 			'The stored repository path of a Git host remote. URL-encode it before you use it as repositoryId to list branches. Requests do not accept it.',
 	}),
@@ -93,7 +91,7 @@ const createPromotionEnvironmentSchema = z.discriminatedUnion('direction', [
 			settings: promotionGitApplySettingsSchema,
 		})
 		.strict()
-		.openapi('CreatePromotionApplyEnvironment'),
+		.meta({ id: 'CreatePromotionApplyEnvironment' }),
 	z
 		.object({
 			...createPromotionEnvironmentFields,
@@ -101,15 +99,15 @@ const createPromotionEnvironmentSchema = z.discriminatedUnion('direction', [
 			settings: promotionGitPromoteSettingsSchema,
 		})
 		.strict()
-		.openapi('CreatePromotionPromoteEnvironment'),
+		.meta({ id: 'CreatePromotionPromoteEnvironment' }),
 ]);
 
 export type CreatePromotionEnvironmentDto = z.infer<typeof createPromotionEnvironmentSchema>;
 export const CreatePromotionEnvironmentDto = class {
 	static schema = createPromotionEnvironmentSchema;
 
-	static safeParse(data: unknown) {
-		return createPromotionEnvironmentSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return createPromotionEnvironmentSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown): CreatePromotionEnvironmentDto {
@@ -138,7 +136,7 @@ const updatePromotionEnvironmentSchema = z
 			settings !== undefined,
 		{ message: 'At least one field is required' },
 	)
-	.openapi({ minProperties: 1 });
+	.meta({ minProperties: 1 });
 
 type UpdatePromotionEnvironment = z.infer<typeof updatePromotionEnvironmentSchema>;
 
@@ -157,8 +155,8 @@ export class UpdatePromotionEnvironmentDto implements UpdatePromotionEnvironment
 		Object.assign(this, updatePromotionEnvironmentSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updatePromotionEnvironmentSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updatePromotionEnvironmentSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -197,7 +195,7 @@ const promotionEnvironmentFields = {
 	scope: promotionEnvironmentScopeSchema,
 	remote: promotionEnvironmentRemotePublicSchema,
 	provider: promotionProviderSummarySchema,
-	projects: z.array(z.object({ id: n8nIdSchema, name: z.string() })).openapi({
+	projects: z.array(z.object({ id: n8nIdSchema, name: z.string() })).meta({
 		description:
 			'The linked team projects with their names, ordered by project ID. Always empty for scope instance.',
 	}),
@@ -222,18 +220,18 @@ const promoteEnvironmentSummarySchema = z.object({
 });
 
 export const promotionEnvironmentSummarySchema = z.discriminatedUnion('direction', [
-	applyEnvironmentSummarySchema.openapi('PromotionApplyEnvironmentSummary'),
-	promoteEnvironmentSummarySchema.openapi('PromotionPromoteEnvironmentSummary'),
+	applyEnvironmentSummarySchema.meta({ id: 'PromotionApplyEnvironmentSummary' }),
+	promoteEnvironmentSummarySchema.meta({ id: 'PromotionPromoteEnvironmentSummary' }),
 ]);
 export type PromotionEnvironmentSummary = z.infer<typeof promotionEnvironmentSummarySchema>;
 
 export const promotionEnvironmentPublicSchema = z.discriminatedUnion('direction', [
 	applyEnvironmentSummarySchema
 		.extend({ checkout: promotionEnvironmentCheckoutSchema })
-		.openapi('PromotionApplyEnvironment'),
+		.meta({ id: 'PromotionApplyEnvironment' }),
 	promoteEnvironmentSummarySchema
 		.extend({ checkout: promotionEnvironmentCheckoutSchema })
-		.openapi('PromotionPromoteEnvironment'),
+		.meta({ id: 'PromotionPromoteEnvironment' }),
 ]);
 
 export const PromotionEnvironmentPublicDto = {
@@ -257,6 +255,9 @@ export class PromotionEnvironmentProjectPublicDto extends Z.class(
 	promotionEnvironmentProjectPublicSchema.shape,
 ) {}
 
+export const PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE =
+	'promotions-project-has-open-reviews' as const;
+
 export class PromotionEnvironmentProjectListPublicDto extends Z.class({
 	projectIds: z.array(n8nIdSchema),
 }) {}
@@ -267,4 +268,10 @@ export class PromotionMissingProjectListPublicDto extends Z.class({
 	/** `null` when the branch has no package yet. */
 	git: promotionGitResultSchema.nullable(),
 	data: z.array(promotionMissingProjectSchema),
+}) {}
+
+export class PromotionApplyPackageProjectListPublicDto extends Z.class({
+	environmentId: n8nIdSchema,
+	git: promotionGitResultSchema.nullable(),
+	data: z.array(promotionMissingProjectSchema.extend({ missing: z.boolean() })),
 }) {}

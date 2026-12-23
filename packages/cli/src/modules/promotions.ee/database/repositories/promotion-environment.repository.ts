@@ -99,6 +99,16 @@ export class PromotionEnvironmentRepository {
 		return result.affected === 1;
 	}
 
+	async lockEnvironmentForDelete(id: string, ctx: OperationContext): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		await manager.findOne(PromotionEnvironment, {
+			select: { id: true },
+			where: { id },
+			lock:
+				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
+		});
+	}
+
 	/** Cascades to this environment's project links only. */
 	/** Returns false when no row was deleted, for example after a concurrent delete. */
 	async deleteEnvironment(id: string, ctx: OperationContext): Promise<boolean> {
@@ -112,6 +122,18 @@ export class PromotionEnvironmentRepository {
 
 	async countByProviderId(providerId: string, ctx: OperationContext): Promise<number> {
 		return await this.table.managerFor(ctx).count(PromotionEnvironment, { where: { providerId } });
+	}
+
+	/** A project environment shares its provider with no other environment. Default ones can share. */
+	async isProviderTaken(
+		providerId: string,
+		scope: PromotionEnvironmentScope,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		return await this.table.managerFor(ctx).existsBy(PromotionEnvironment, {
+			providerId,
+			...(scope === 'instance' && { scope: 'projects' }),
+		});
 	}
 
 	async findExistingIds(ids: string[], ctx: OperationContext): Promise<Set<string>> {

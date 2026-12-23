@@ -6,8 +6,10 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
+import { Container } from '@n8n/di';
 import type { Project, User } from '@n8n/db';
 
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { NodeTypes } from '@/node-types';
 import { createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
@@ -76,7 +78,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-	nodeTypes.getKnownTypes.mockReturnValue(
+	vi.spyOn(Container.get(LoadNodesAndCredentials), 'knownNodes', 'get').mockReturnValue(
 		Object.fromEntries(KNOWN_TYPES.map((name) => [name, { className: name, sourcePath: '' }])),
 	);
 	nodeTypes.resolveBaseName.mockImplementation((name) => ({
@@ -142,6 +144,27 @@ describe('available types endpoint license gating', () => {
 });
 
 describe('available types endpoint', () => {
+	test('leaves a sticky note out of the list under a default deny', async () => {
+		const STICKY = 'n8n-nodes-base.stickyNote';
+		vi.spyOn(Container.get(LoadNodesAndCredentials), 'knownNodes', 'get').mockReturnValue(
+			Object.fromEntries(
+				[SLACK, STICKY].map((name) => [name, { className: name, sourcePath: '' }]),
+			),
+		);
+		const put = await testServer
+			.authAgentFor(owner)
+			.put('/node-type-policies/instance')
+			.send({ rules: [rule('r1', 'allow', SLACK)], defaultAction: 'deny', version: 0 });
+		expect(put.statusCode).toBe(200);
+
+		const response = await testServer
+			.authAgentFor(projectViewer)
+			.get(availableTypesRoute(project.id));
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data).toEqual([{ name: SLACK, available: true }]);
+	});
+
 	test('reports every known type as available when no policy is configured', async () => {
 		const response = await testServer
 			.authAgentFor(projectViewer)

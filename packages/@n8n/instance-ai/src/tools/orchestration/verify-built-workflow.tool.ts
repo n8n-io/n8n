@@ -430,6 +430,19 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 				.filter((note): note is string => note !== undefined)
 				.join(' ');
 
+			// When the agent replies before setup, the host routes setup after that reply
+			// and the user gets a second closing reply. Ask for setup first, unless the
+			// result asks for a code fix.
+			const setupGuidance =
+				!analysis.remediation?.shouldEdit &&
+				buildOutcome.setupRequirement?.status === 'required' &&
+				!target.stateBefore?.setupRoutedAt
+					? `Setup is still open for this workflow. When verification is done, run \`setup_workflow\` through \`call_tool\` with workflowId "${workflowId}" before you reply, also when the user wants to connect accounts later: setup only lists what is open, and the user can skip it. Then write one reply that covers the test result and the setup state.`
+					: undefined;
+			const guidance = [analysis.remediation?.guidance, setupGuidance]
+				.filter((text): text is string => text !== undefined)
+				.join(' ');
+
 			const maxDataChars = resolvedInput.maxDataChars ?? DEFAULT_NODE_PREVIEW_CHARS;
 			const simulatedNames = new Set(analysis.reachedSimulatedNodes.map((n) => n.nodeName));
 			return {
@@ -464,7 +477,7 @@ export function createVerifyBuiltWorkflowTool(context: OrchestrationContext) {
 				...(resolvedInput.includeData ? { data: result.data } : {}),
 				error: analysis.errorMessage,
 				remediation: analysis.remediation,
-				guidance: analysis.remediation?.guidance,
+				guidance: guidance.length > 0 ? guidance : undefined,
 			};
 		})
 		.build();

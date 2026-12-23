@@ -1,5 +1,6 @@
 import { AgentEvent } from '@n8n/agents';
 import type { AgentEventData, MemoryTaskUsageReport } from '@n8n/agents';
+import { Logger } from '@n8n/backend-common';
 import { SsrfProtectionService } from '@n8n/backend-network';
 import { PushProxy, TelemetryProxy } from '@n8n/backend-services';
 import { GlobalConfig, SsrfProtectionConfig, type InstanceAiConfig } from '@n8n/config';
@@ -18,7 +19,6 @@ import {
 	type InstanceAiTraceContext,
 	type OrchestrationContext,
 } from '@n8n/instance-ai';
-import { ErrorReporter } from 'n8n-core';
 
 import { AgentArchiveService } from '@/modules/agents/agent-archive.service';
 import { formatPreviewSessionContext } from '@/modules/agents/format-agent-session-context';
@@ -78,7 +78,7 @@ export class AssistantAgentFactory {
 		private readonly mcpRegistryService: InstanceAiMcpRegistryService,
 		private readonly creditService: InstanceAiCreditService,
 		private readonly instanceAiErrorReporter: InstanceAiErrorReporterService,
-		private readonly errorReporter: ErrorReporter,
+		private readonly logger: Logger,
 		private readonly telemetry: TelemetryProxy,
 		private readonly push: PushProxy,
 		private readonly modelService: InstanceAiModelService,
@@ -153,15 +153,12 @@ export class AssistantAgentFactory {
 		if (mcpConnectionFailures.length > 0) {
 			const names = mcpConnectionFailures.map((f) => f.server).join(', ');
 			for (const failure of mcpConnectionFailures) {
-				this.errorReporter.error(
-					new Error(`MCP server "${failure.server}" failed to connect: ${failure.error}`),
-					{
-						level: 'warning',
-						tags: { component: 'instance-ai-mcp', server: failure.server },
-						extra: { runId, threadId, server: failure.server, error: failure.error },
-						shouldIsolate: true,
-					},
-				);
+				this.logger.warn(`MCP server "${failure.server}" failed to connect: ${failure.error}`, {
+					runId,
+					threadId,
+					server: failure.server,
+					error: failure.error,
+				});
 			}
 			runtime.eventBus.publish(threadId, {
 				type: 'status',

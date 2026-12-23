@@ -1,7 +1,4 @@
 import { frontendConfig } from '@n8n/oxlint-config/frontend';
 import { defineConfig } from 'oxlint';
 
-export default defineConfig({
-	extends: [frontendConfig],
-	options: { typeAware: true },
-});
+export default defineConfig({ extends: [frontendConfig], options: { typeAware: true } });

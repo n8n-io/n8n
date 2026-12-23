@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, reactive, ref, useId } from 'vue';
 import {
+	N8nAlertDialog,
 	N8nBadge,
 	N8nButton,
 	N8nCallout,
@@ -46,6 +47,7 @@ import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMc
 import { useEnvManagedSwitches } from '../composables/useEnvManagedSwitches';
 import { useInstanceAiConfiguration } from '../composables/useInstanceAiConfiguration';
 import { useInstanceCredentialTest } from '../composables/useInstanceCredentialTest';
+import { useModelConnectionLabels } from '@/features/ai/instanceAi/composables/useModelConnectionLabels';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import { useSetupPageViewTelemetry } from '../instanceAiSetup.telemetry';
 import {
@@ -55,6 +57,7 @@ import {
 } from '../constants';
 import ConnectionDialog from '../components/settings/ConnectionDialog.vue';
 import LockableSwitchSettingsRow from '../components/settings/LockableSwitchSettingsRow.vue';
+import ModelConnectionRows from '@/features/ai/instanceAi/components/settings/ModelConnectionRows.vue';
 import SandboxSettingsRow from '../components/settings/SandboxSettingsRow.vue';
 import SavedLoginsSettingsRows from '@/features/ai/instanceAi/components/settings/SavedLoginsSettingsRows.vue';
 
@@ -67,6 +70,7 @@ const settingsStore = useSettingsStore();
 const credentialsStore = useCredentialsStore();
 const store = useInstanceAiSettingsStore();
 const { isTestingCredential, testSavedCredential } = useInstanceCredentialTest();
+const { connectionLabel } = useModelConnectionLabels();
 const {
 	modelCredential,
 	modelConfigured: isModelConfigured,
@@ -74,6 +78,7 @@ const {
 	sandboxConfigured: isSandboxConfigured,
 	searchCredential,
 	searchState,
+	nativeSearchWarning,
 } = useInstanceAiConfiguration();
 
 const {
@@ -91,6 +96,8 @@ const permissionEnvReasonId = (groupId: string) => `${permissionEnvReasonIdPrefi
 const { isEnabled: isCloudBrowserExperimentEnabled } = useInstanceAiCloudBrowserExperiment();
 
 const DOCS_URL = 'https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant';
+const VIRTUAL_BROWSER_DOCS_URL =
+	'https://docs.n8n.io/build/ways-of-building-workflows/n8n-assistant/virtual-browser';
 const DATA_SHARING_DOCS_URL =
 	'https://docs.n8n.io/build/ways-of-building-workflows/use-the-ai-assistant#ai-usage-settings';
 
@@ -109,6 +116,18 @@ const showCloudBrowserRow = computed(
 		settingsStore.isAiGatewayEnabled &&
 		settingsStore.isAiGatewayCloudUbbEnabled &&
 		!settingsStore.isMultiMain,
+);
+// Next to the virtual browser row, the browser use row is named "Local browser".
+const browserUseText = computed(() =>
+	showCloudBrowserRow.value
+		? {
+				label: i18n.baseText('settings.n8nAgent.localBrowser.label'),
+				description: i18n.baseText('settings.n8nAgent.localBrowser.description'),
+			}
+		: {
+				label: i18n.baseText('settings.n8nAgent.browserUse.label'),
+				description: i18n.baseText('settings.n8nAgent.browserUse.description'),
+			},
 );
 const isCloudBrowserOn = computed(
 	() => !isOff.value && (store.settings?.cloudBrowserEnabled ?? true),
@@ -135,6 +154,30 @@ const isSearchEnvManaged = computed(
 	() => isSelfManaged.value && (store.settings?.searchEnvConfigured ?? false),
 );
 
+/** The saved model connections: the active one, then the others by label. */
+const modelConnections = computed(() => {
+	const activeId = store.settings?.modelCredentialId;
+	return (
+		store.instanceModelCredentials
+			.map((connection) => ({ connection, label: connectionLabel(connection) }))
+			// Old connections share one name, so the ID keeps their order the same after each save
+			.sort(
+				(a, b) =>
+					Number(b.connection.id === activeId) - Number(a.connection.id === activeId) ||
+					a.label.localeCompare(b.label) ||
+					a.connection.id.localeCompare(b.connection.id),
+			)
+			.map(({ connection }) => connection)
+	);
+});
+// A connection from the environment replaces the saved connections, so the list does not apply
+const showModelConnectionRows = computed(
+	() =>
+		showCredentialsRows.value &&
+		!isModelConnectionEnvManaged.value &&
+		modelConnections.value.length > 0,
+);
+
 const modelValue = computed(() => {
 	if (isModelConnectionEnvManaged.value)
 		return i18n.baseText('instanceAi.onboarding.foundOnServer');
@@ -149,12 +192,35 @@ const modelDescription = computed<{ key: BaseTextKey; warning: boolean } | null>
 	if (isModelConnectionEnvManaged.value)
 		return { key: 'settings.n8nAgent.modelCredential.env.description', warning: false };
 	if ((store.settings?.modelCredentialId && store.settings.modelName) || isOff.value) return null;
-	return { key: 'settings.n8nAgent.modelCredential.missing.description', warning: true };
+	return { key: 'settings.n8nAgent.modelConnections.empty.description', warning: true };
 });
+// The section has the title "Model", so the row names the state
+const modelRowTitle = computed<BaseTextKey>(() => {
+	if (isModelConnectionEnvManaged.value) return 'settings.n8nAgent.modelConnections.env.title';
+	if (!isModelConfigured.value) return 'settings.n8nAgent.modelConnections.empty.title';
+	return 'settings.n8nAgent.modelCredential.label';
+});
+/** Connections are saved and none is active, so the Assistant does not respond. */
+const modelSectionWarning = computed(
+	() => showModelConnectionRows.value && !isModelConfigured.value,
+);
 
+const nativeSearch = computed(() => isSelfManaged.value && searchState.value === 'native');
+const searchDescription = computed(() => {
+	const envDescription = i18n.baseText('settings.n8nAgent.search.env.description');
+	if (!nativeSearch.value) {
+		return isSearchEnvManaged.value
+			? envDescription
+			: i18n.baseText('settings.n8nAgent.search.description');
+	}
+	if (nativeSearchWarning.value) return i18n.baseText(nativeSearchWarning.value);
+	const description = i18n.baseText('settings.n8nAgent.search.nativeDescription');
+	return isSearchEnvManaged.value ? `${description} ${envDescription}` : description;
+});
 const searchValue = computed(() => {
-	if (isSearchEnvManaged.value) return i18n.baseText('instanceAi.onboarding.foundOnServer');
+	if (nativeSearch.value) return i18n.baseText('instanceAi.onboarding.search.nativeValue');
 	if (searchState.value === 'disabled') return i18n.baseText('instanceAi.onboarding.disabled');
+	if (isSearchEnvManaged.value) return i18n.baseText('instanceAi.onboarding.foundOnServer');
 	return searchCredential.value ? credentialTypeLabel(searchCredential.value.type) : '';
 });
 
@@ -183,7 +249,7 @@ const PERMISSION_OPTIONS: InstanceAiPermissionMode[] = [
 	'blocked',
 ];
 
-const PREFERENCE_PERMISSION_OPTIONS: InstanceAiPermissionMode[] = ['always_allow', 'blocked'];
+const ALLOW_OR_BLOCK_OPTIONS: InstanceAiPermissionMode[] = ['always_allow', 'blocked'];
 
 const PERMISSION_OPTION_LABEL: Record<InstanceAiPermissionMode, BaseTextKey> = {
 	require_approval: 'settings.n8nAgent.permissions.needsApproval',
@@ -289,7 +355,7 @@ function groupSummary(group: PermissionGroup) {
 	// against `require_approval` counts an untouched Preferences group, whose
 	// default is `always_allow`, as an exception.
 	const exceptions = group.keys.filter(
-		(key) => store.getPermission(key) !== DEFAULT_INSTANCE_AI_PERMISSIONS[key],
+		(key) => effectivePermission(key) !== DEFAULT_INSTANCE_AI_PERMISSIONS[key],
 	).length;
 	if (exceptions === 0) return i18n.baseText('settings.n8nAgent.permissions.group.default');
 	if (exceptions === 1) return i18n.baseText('settings.n8nAgent.permissions.group.exception');
@@ -298,8 +364,17 @@ function groupSummary(group: PermissionGroup) {
 	});
 }
 
+function effectivePermission(key: keyof InstanceAiPermissions) {
+	const mode = store.getPermission(key);
+	// Native search cannot ask for approval. Do not change the saved permission.
+	if (key === 'webSearch' && nativeSearch.value && mode === 'require_approval') return 'blocked';
+	return mode;
+}
+
 function permissionOptionsFor(key: keyof InstanceAiPermissions) {
-	if (key === 'createPreference') return PREFERENCE_PERMISSION_OPTIONS;
+	if (key === 'createPreference' || (key === 'webSearch' && nativeSearch.value)) {
+		return ALLOW_OR_BLOCK_OPTIONS;
+	}
 	return PERMISSION_OPTIONS;
 }
 
@@ -331,10 +406,83 @@ function setDialogOpen(kind: InstanceAiConnectionKind, isOpen: boolean) {
 	}
 }
 
-function openModelDialog() {
+/** What the model dialog does. Without a mode, the dialog picks the mode from the saved state. */
+type ModelDialogMode = 'new' | 'edit' | 'model';
+const modelDialogMode = ref<ModelDialogMode>();
+const modelDialogConnectionId = ref<string>();
+/** The active connection when the dialog opened, to tell a switch from a model change. */
+let modelDialogPreviousActiveId: string | null = null;
+
+function openModelDialog(mode?: ModelDialogMode, connectionId?: string) {
 	if (isModelReadOnly.value) return;
 	setupChain.value = false;
+	modelDialogMode.value = mode;
+	modelDialogConnectionId.value = connectionId;
+	modelDialogPreviousActiveId = store.settings?.modelCredentialId ?? null;
 	activeDialog.value = 'model';
+}
+
+function showModelDialogResult() {
+	const mode = modelDialogMode.value;
+	if (mode === 'new') {
+		toast.showMessage({
+			title: i18n.baseText('settings.n8nAgent.modelConnections.toast.added'),
+			type: 'success',
+		});
+	} else if (mode === 'edit') {
+		toast.showMessage({
+			title: i18n.baseText('settings.n8nAgent.modelConnections.toast.saved'),
+			type: 'success',
+		});
+	} else if (mode === 'model' && modelDialogConnectionId.value !== modelDialogPreviousActiveId) {
+		const connection = modelConnections.value.find(
+			({ id }) => id === modelDialogConnectionId.value,
+		);
+		if (!connection) return;
+		toast.showMessage({
+			title: i18n.baseText('settings.n8nAgent.modelConnections.toast.setActive', {
+				interpolate: { name: connectionLabel(connection) },
+			}),
+			type: 'success',
+		});
+	}
+}
+
+function onConnectionAction(action: string, id: string) {
+	if (action === 'delete') askToDeleteConnection(id);
+	else openModelDialog(action === 'edit' ? 'edit' : 'model', id);
+}
+
+const connectionToDelete = ref<{ id: string; name: string } | null>(null);
+const isDeletingConnection = ref(false);
+
+function askToDeleteConnection(id: string) {
+	const connection = modelConnections.value.find((candidate) => candidate.id === id);
+	if (!connection || id === store.settings?.modelCredentialId) return;
+	connectionToDelete.value = { id, name: connectionLabel(connection) };
+}
+
+function onDeleteDialogOpenChange(open: boolean) {
+	if (!open && !isDeletingConnection.value) connectionToDelete.value = null;
+}
+
+async function deleteConnection() {
+	const connection = connectionToDelete.value;
+	if (!connection) return;
+	isDeletingConnection.value = true;
+	try {
+		if (!(await credentialsStore.deleteCredential({ id: connection.id }))) throw new Error();
+		await store.refreshInstanceModelCredentials();
+		toast.showMessage({
+			title: i18n.baseText('settings.n8nAgent.modelConnections.toast.deleted'),
+			type: 'success',
+		});
+	} catch (error) {
+		toast.showError(error, i18n.baseText('settings.n8nAgent.modelConnections.toast.deleteError'));
+	} finally {
+		isDeletingConnection.value = false;
+		connectionToDelete.value = null;
+	}
 }
 
 function openSandboxDialog() {
@@ -393,6 +541,10 @@ async function continueSetup() {
 	const next = await nextSetupDialog();
 	if (!setupChain.value) return;
 	setupChain.value = next !== null;
+	if (next === 'model') {
+		modelDialogMode.value = undefined;
+		modelDialogConnectionId.value = undefined;
+	}
 	activeDialog.value = next;
 	// The admin saves this credential in its dialog, so the walkthrough does not test it again.
 	if (next === 'model' || next === 'sandbox') credentialsToTest.delete(next);
@@ -401,8 +553,9 @@ async function continueSetup() {
 	isEnabling.value = false;
 }
 
-async function handleDialogSaved() {
+async function handleDialogSaved(kind: InstanceAiConnectionKind) {
 	if (setupChain.value) await continueSetup();
+	else if (kind === 'model') showModelDialogResult();
 }
 
 function credentialTypeLabel(type: string) {
@@ -594,17 +747,58 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 						@update:enabled="onEnabledChange"
 					/>
 				</N8nSettingsRowGroup>
-				<N8nSettingsRowGroup v-if="isEnabled && (showCredentialsRows || showSandboxRow)">
+			</N8nSettingsSection>
+
+			<!-- The connections have their own section, so a long list does not push the other settings apart. -->
+			<N8nSettingsSection
+				v-if="isEnabled && showCredentialsRows"
+				data-test-id="n8n-agent-model-section"
+			>
+				<!-- The title slot holds the whole header, so the button sits to the right of the title and the description. -->
+				<template #title>
+					<div :class="$style.sectionHeader">
+						<div :class="$style.sectionHeading">
+							<N8nText tag="h2" step="md" color="text-dark">
+								{{ i18n.baseText('settings.n8nAgent.modelCredential.label') }}
+							</N8nText>
+							<N8nText
+								size="small"
+								:color="modelSectionWarning ? 'warning' : 'text-base'"
+								data-test-id="n8n-agent-model-section-description"
+							>
+								{{
+									modelSectionWarning
+										? i18n.baseText('settings.n8nAgent.modelCredential.missing.description')
+										: i18n.baseText('settings.n8nAgent.modelConnections.description')
+								}}
+							</N8nText>
+						</div>
+						<N8nButton
+							v-if="showModelConnectionRows && store.canManageInstanceCredentials"
+							variant="outline"
+							size="medium"
+							:label="i18n.baseText('instanceAi.modelConnections.action.add')"
+							data-test-id="n8n-agent-model-connections-add"
+							@click="openModelDialog('new')"
+						/>
+					</div>
+				</template>
+				<ModelConnectionRows
+					v-if="showModelConnectionRows"
+					:connections="modelConnections"
+					:active-id="store.settings?.modelCredentialId ?? null"
+					:can-manage="store.canManageInstanceCredentials"
+					@action="onConnectionAction"
+				/>
+				<N8nSettingsRowGroup v-else>
 					<N8nSettingsRow
-						v-if="showCredentialsRows"
-						:class="{ [$style.dim]: isOff }"
-						:clickable="!isOff && isModelConfigured && !isModelReadOnly"
+						:clickable="isModelConfigured && !isModelReadOnly"
 						data-test-id="n8n-agent-model-row"
-						@click="openModelDialog"
+						@click="openModelDialog()"
 					>
 						<template #info>
 							<N8nText bold size="medium" color="text-dark">
-								{{ i18n.baseText('settings.n8nAgent.modelCredential.label') }}
+								{{ i18n.baseText(modelRowTitle) }}
 							</N8nText>
 							<N8nText
 								v-if="modelDescription"
@@ -614,7 +808,7 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 								{{ i18n.baseText(modelDescription.key) }}
 							</N8nText>
 						</template>
-						<template v-if="!isOff" #action>
+						<template #action>
 							<N8nButton
 								v-if="!isModelConfigured"
 								variant="solid"
@@ -635,11 +829,18 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 							<N8nSettingsRowConfigure v-else :value="modelValue" />
 						</template>
 					</N8nSettingsRow>
+				</N8nSettingsRowGroup>
+			</N8nSettingsSection>
 
+			<N8nSettingsSection
+				v-if="isEnabled && showSandboxRow"
+				:title="i18n.baseText('settings.n8nAgent.sandbox.label')"
+				:description="i18n.baseText('settings.n8nAgent.sandbox.description')"
+				data-test-id="n8n-agent-sandbox-section"
+			>
+				<N8nSettingsRowGroup>
 					<SandboxSettingsRow
-						v-if="showSandboxRow"
-						:class="{ [$style.dim]: isOff }"
-						:disabled="isOff"
+						titled
 						@configure="openSandboxDialog"
 						@enable="enableEnvironmentSandboxIfNeeded"
 					/>
@@ -671,11 +872,7 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 								</N8nBadge>
 							</span>
 							<N8nText size="small" color="text-light">
-								{{
-									searchState === 'env'
-										? i18n.baseText('settings.n8nAgent.search.env.description')
-										: i18n.baseText('settings.n8nAgent.search.description')
-								}}
+								{{ searchDescription }}
 							</N8nText>
 						</template>
 						<template v-if="!isOff" #action>
@@ -713,8 +910,8 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 					/>
 
 					<LockableSwitchSettingsRow
-						:title="i18n.baseText('settings.n8nAgent.browserUse.label')"
-						:description="i18n.baseText('settings.n8nAgent.browserUse.description')"
+						:title="browserUseText.label"
+						:description="browserUseText.description"
 						:enabled="!isOff && (store.settings?.browserUseEnabled ?? true)"
 						:disabled="store.isSaving || isOff"
 						:lock-reason="isOff ? undefined : envManagedReason('browserUseEnabled')"
@@ -728,6 +925,8 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 						:class="{ [$style.dim]: isOff }"
 						:title="i18n.baseText('settings.n8nAgent.cloudBrowser.label')"
 						:description="i18n.baseText('settings.n8nAgent.cloudBrowser.description')"
+						preview
+						:docs-url="VIRTUAL_BROWSER_DOCS_URL"
 						:enabled="!isOff && (store.settings?.cloudBrowserEnabled ?? true)"
 						:disabled="store.isSaving || isOff"
 						:lock-reason="isOff ? undefined : envManagedReason('cloudBrowserEnabled')"
@@ -800,7 +999,7 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 										>
 											<N8nSelect2
 												:items="permissionItems(key)"
-												:model-value="store.getPermission(key)"
+												:model-value="effectivePermission(key)"
 												size="small"
 												:disabled="
 													store.isSaving ||
@@ -963,8 +1162,10 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 			kind="model"
 			:open="activeDialog === 'model'"
 			:setup="setupChain"
+			:model-mode="modelDialogMode"
+			:model-connection-id="modelDialogConnectionId"
 			@update:open="setDialogOpen('model', $event)"
-			@saved="handleDialogSaved"
+			@saved="handleDialogSaved('model')"
 		/>
 		<ConnectionDialog
 			v-if="showSandboxRow && !isSandboxEnvManaged"
@@ -972,7 +1173,7 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 			:open="activeDialog === 'sandbox'"
 			:setup="showCredentialsRows && setupChain"
 			@update:open="setDialogOpen('sandbox', $event)"
-			@saved="handleDialogSaved"
+			@saved="handleDialogSaved('sandbox')"
 		/>
 		<ConnectionDialog
 			v-if="showCredentialsRows && !isSearchEnvManaged"
@@ -980,7 +1181,23 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 			:open="activeDialog === 'search'"
 			:setup="setupChain"
 			@update:open="setDialogOpen('search', $event)"
-			@saved="handleDialogSaved"
+			@saved="handleDialogSaved('search')"
+		/>
+		<N8nAlertDialog
+			:open="connectionToDelete !== null"
+			:title="i18n.baseText('instanceAi.modelConnections.delete.title')"
+			:description="
+				i18n.baseText('instanceAi.modelConnections.delete.description', {
+					interpolate: { name: connectionToDelete?.name ?? '' },
+				})
+			"
+			:action-label="i18n.baseText('instanceAi.modelConnections.delete.confirm')"
+			action-variant="destructive"
+			:cancel-label="i18n.baseText('generic.cancel')"
+			:loading="isDeletingConnection"
+			data-test-id="n8n-agent-model-connection-delete-dialog"
+			@action="deleteConnection"
+			@update:open="onDeleteDialogOpenChange"
 		/>
 	</N8nSettingsLayout>
 </template>
@@ -990,6 +1207,21 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
+}
+
+// The header of the Model section: the title and the description on the left, the action on the right
+.sectionHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--sm);
+}
+
+.sectionHeading {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	min-width: 0;
 }
 
 .dim {

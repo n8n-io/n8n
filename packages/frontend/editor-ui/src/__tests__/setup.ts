@@ -1,6 +1,5 @@
 import '@n8n/vitest-config/setup/frontend';
 import 'fake-indexeddb/auto';
-import 'core-js/proposals/set-methods-v2';
 import englishBaseText from '@n8n/i18n/locales/en.json';
 import { loadLanguage } from '@n8n/i18n';
 // Not the `@/app/constants` barrel: it pulls the full `@n8n/api-types` graph into every test file.
@@ -104,6 +103,25 @@ Object.defineProperty(window, 'matchMedia', {
 		dispatchEvent: vi.fn(),
 	})),
 });
+
+// jsdom has no `DOMMatrixReadOnly`. Vue Flow reads the canvas zoom with it when it
+// measures a node, and without it the measurement throws, so Vue Flow draws no edges.
+// Only the vertical scale (`m22`) is read.
+if (typeof window.DOMMatrixReadOnly !== 'function') {
+	class DOMMatrixReadOnlyMock {
+		m22: number;
+
+		constructor(transform?: string) {
+			const scale = transform?.match(/scale\(([\d.]+)\)/)?.[1];
+			this.m22 = scale === undefined ? 1 : Number(scale);
+		}
+	}
+
+	Object.defineProperty(window, 'DOMMatrixReadOnly', {
+		writable: true,
+		value: DOMMatrixReadOnlyMock,
+	});
+}
 
 // jsdom declares `HTMLDialogElement` but implements none of its methods, so a
 // component that opens its own `<dialog>` — NodeDetailsView calls

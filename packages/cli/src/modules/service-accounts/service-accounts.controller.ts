@@ -1,7 +1,7 @@
 import {
 	CreateServiceAccountCredentialDto,
 	CreateServiceAccountDto,
-	PaginationDto,
+	ListServiceAccountsQueryDto,
 	type ServiceAccountCredentialCreatedResponse,
 	type ServiceAccountCredentialResponse,
 	type ServiceAccountListResponse,
@@ -48,7 +48,7 @@ export class ServiceAccountsController {
 	async list(
 		_req: AuthenticatedRequest,
 		_res: Response,
-		@Query query: PaginationDto,
+		@Query query: ListServiceAccountsQueryDto,
 	): Promise<ServiceAccountListResponse> {
 		return await this.serviceAccounts.list(query);
 	}

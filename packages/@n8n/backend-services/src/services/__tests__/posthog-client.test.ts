@@ -502,6 +502,7 @@ describe('PostHog', () => {
 				environment.inDevelopment = false;
 				globalConfig.workflows.groupsWithTriggersEnabled = false;
 				globalConfig.workflows.groupsWithManyBoundariesEnabled = false;
+				globalConfig.agents.sandboxFilesEnabled = false;
 				globalConfig.featureFlags.override = {};
 			});
 
@@ -515,6 +516,18 @@ describe('PostHog', () => {
 				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
 
 				expect(flags).toMatchObject({ '084_eval_collections': true });
+			});
+
+			it('force-enables the agent-sandbox-files flag when N8N_AGENTS_SANDBOX_FILES_ENABLED is set', async () => {
+				(PostHog.prototype.evaluateFlags as Mock).mockResolvedValue(mockEvaluatedFlags({}));
+				globalConfig.agents.sandboxFilesEnabled = true;
+
+				const ph = new PostHogClient(instanceSettings, globalConfig);
+				await ph.init();
+
+				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
+
+				expect(flags).toMatchObject({ '137_agent_sandbox_files': true });
 			});
 
 			it('force-enables the config-evaluations variant when N8N_CONFIG_EVALS_ENABLED is set', async () => {

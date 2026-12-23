@@ -40,6 +40,11 @@ The check reads the license again per decision. A license that lapses while the 
 stops enforcement, which matches the routes that author the policy: an admin who can no longer
 edit the policy must not stay blocked by it.
 
+`UNPOLICED_NODE_TYPES` (today the sticky note) gets no verdict at any of these points and is left
+out of `available-types`, because a type that never runs must not block a workflow under a
+`deny` default. The admin pages still list and decide it, so an admin sees the same rows as
+before.
+
 A context with no project is evaluated against the instance scope alone. An instance `deny`
 still denies there. An instance `delegate` denies too, because delegation needs a project to
 opt in and there is no project.
@@ -181,10 +186,23 @@ user can see.
 block with its own allow rule. It is always `false` when no project applied.
 
 The violations reach the caller as HTTP 403 with `meta.violations`, and a blocked run stores
-them on the execution's error. Today that error is the whole story a user gets: the builder
-does not yet read `GET /projects/:projectId/available-types`, so a denied node looks normal
-until the save is refused. That endpoint exists for the builder to gray the node out up front,
-and wiring it is a separate piece of work.
+them on the execution's error. The builder shows a denied type before the save, from the
+availability routes below.
+
+## Reading the effective availability
+
+The builder reads which types it may use, and why each blocked type is blocked:
+
+- `GET /projects/:projectId/available-types` and
+  `GET /projects/:projectId/available-credential-types` need `project:read`.
+- `GET /workflows/:workflowId/available-types` and
+  `GET /workflows/:workflowId/available-credential-types` need `workflow:read`. They evaluate
+  the workflow's home project, which is the project that the save, publish and start checks use.
+  A user the workflow is shared with can read them without a role in that project. The answer
+  never names the project.
+
+For one project, both kinds of route give the same answer. The editor reads a saved workflow
+through the workflow routes, and a new workflow through the project routes.
 
 ## Previewing a sub-workflow's start
 
@@ -324,8 +342,9 @@ write between them can return newer rules under the older `version`. A write tha
 `version` back then fails with a conflict, so no change is lost.
 
 The credential route lists the type names of `available-credential-types`. The node route lists
-the type names of `available-types`, and it decides which node types the admin pages list. It
-leaves out two kinds of type:
+the type names of `available-types` plus the types that are never policed
+(`UNPOLICED_NODE_TYPES`), which `available-types` leaves out. It decides which node types the
+admin pages list. It leaves out two kinds of type:
 
 - A generated tool variant that the same rule, or the default action, decides as its base type.
   Such a variant has the access of its base. When a different rule decides the variant, for
@@ -658,6 +677,7 @@ through a sealed repository method, and the lint rule that guards that has no al
 | `listed-node-types.ts`                            | The node types the policy pages list, for the access routes and counts          |
 | `hidden-node-types.ts`                            | The hidden node types, read from the static node types file                     |
 | `available-types.controller.ts`                   | The effective type set for one project, for the builder                         |
+| `workflow-available-types.controller.ts`          | The effective type sets of a workflow's home project, for the builder           |
 | `sub-workflow-policy-check.controller.ts`         | The start violations a parent's call to a sub-workflow would hit                |
 | `sub-workflow-policy-check.service.ts`            | Caller policy, draft and published evaluation, and project name disclosure      |
 | `database/`                                       | The scope, document and attachment entities and repositories                    |

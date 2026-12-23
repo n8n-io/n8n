@@ -1,3 +1,4 @@
+import { getGatewayCreditsPreview } from '@/experiments/gatewayCreditsAdoptionNudges/starterPrompts'; // Experiment cleanup (171_gateway_credits_adoption_nudges)
 import type { PreviewWorkflow } from './types';
 import { scoreMyLeadsWorkflow } from './score-my-leads';
 import { processInvoicesWorkflow } from './process-invoices';
@@ -23,5 +24,5 @@ const workflowRegistry: Record<string, PreviewWorkflow> = {
 };
 
 export function getPreviewWorkflow(workflowFile: string): PreviewWorkflow | undefined {
-	return workflowRegistry[workflowFile];
+	return workflowRegistry[workflowFile] ?? getGatewayCreditsPreview(workflowFile);
 }

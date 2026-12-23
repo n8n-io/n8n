@@ -22,6 +22,7 @@ describe('AgentsCatalogController route access scopes', () => {
 	it.each([
 		['getModelCatalog', 'agent:read'],
 		['getProviderModels', 'agent:read'],
+		['listChatModelNodes', 'agent:read'],
 		['listIntegrations', 'agent:read'],
 	])('%s uses %s', (handlerName, scope) => {
 		expect(routes.get(handlerName)?.accessScope?.scope).toBe(scope);
@@ -58,6 +59,21 @@ describe('AgentsCatalogController — getProviderModels', () => {
 			req.user,
 			'project-1',
 			'anthropic',
+			'cred-1',
+		);
+	});
+
+	it('accepts the provider of installed chat model nodes', async () => {
+		const { controller, modelCatalogService } = makeController();
+
+		await controller.getProviderModels(req, mock<Response>(), 'community', {
+			credentialId: 'cred-1',
+		} as AgentProviderModelsQueryDto);
+
+		expect(modelCatalogService.getProviderModels).toHaveBeenCalledWith(
+			req.user,
+			'project-1',
+			'community',
 			'cred-1',
 		);
 	});

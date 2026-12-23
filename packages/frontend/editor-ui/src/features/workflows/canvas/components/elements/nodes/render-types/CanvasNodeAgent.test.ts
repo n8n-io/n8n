@@ -4,7 +4,10 @@ import { setActivePinia } from 'pinia';
 import { fireEvent } from '@testing-library/vue';
 import type { AgentCapabilitySummary, InlineAgentConfig } from '@n8n/api-types';
 import CanvasNodeAgent from './CanvasNodeAgent.vue';
-import { createCanvasNodeProvide } from '@/features/workflows/canvas/__tests__/utils';
+import {
+	createCanvasNodeProvide,
+	withVueFlowProvider,
+} from '@/features/workflows/canvas/__tests__/utils';
 import { CanvasNodeRenderType } from '@/features/workflows/canvas/canvas.types';
 import { inlineAgentToCapabilitySummary } from '@/features/agents/utils/inlineAgent';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -70,7 +73,7 @@ vi.mock('@/app/stores/workflowDocument.store', async (importOriginal) => {
 	};
 });
 
-const renderComponent = createComponentRenderer(CanvasNodeAgent, {
+const renderComponent = createComponentRenderer(withVueFlowProvider(CanvasNodeAgent), {
 	global: {
 		stubs: {
 			CredentialIcon: true,

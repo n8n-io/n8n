@@ -1,3 +1,4 @@
+import { serializedProjectSchema } from '../../packages/project.schema';
 import {
 	promotionApplyCheckSchema,
 	promotionBindingConflictSchema,
@@ -197,6 +198,19 @@ describe('promotionApplyCheckSchema', () => {
 		blocking: true,
 		consumers,
 	};
+
+	it('keeps the icon color from the package when reporting a missing project', () => {
+		const project = {
+			id: 'project1',
+			name: 'Orders',
+			icon: { type: 'icon', value: 'folder', color: 'primary' },
+		};
+		const missingProjects = [serializedProjectSchema.parse(project)];
+
+		const result = promotionApplyCheckSchema.parse({ ...check, missingProjects });
+
+		expect(result.missingProjects).toEqual([project]);
+	});
 
 	it('accepts a check whose only entry is a missing dependency', () => {
 		const withDependency = { ...check, missingDependencies: [outsideAccess] };

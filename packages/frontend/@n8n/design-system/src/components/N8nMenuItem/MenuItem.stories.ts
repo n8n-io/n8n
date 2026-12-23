@@ -51,6 +51,10 @@ export const Default: Story = {
 	},
 };
 
+export const WithCount: Story = {
+	args: { item: { id: 'inbox', label: 'Inbox', icon: 'inbox' }, count: 3 },
+};
+
 export const Active: Story = {
 	render: (args) => ({
 		components: { N8nMenuItem },

@@ -84,6 +84,12 @@ describe('KnowledgeAvailabilityService', () => {
 			expect(await availability.isCollectionsEnabled()).toBe(false);
 		});
 
+		it('is off with the admin collections switch off', async () => {
+			const availability = makeKnowledgeAvailabilityService({ collectionsSwitch: false });
+
+			expect(await availability.isCollectionsEnabled()).toBe(false);
+		});
+
 		it('does not read the Agents switch from the database while the flag and the override are off', async () => {
 			const isAgentsEnabled = vi.fn(async () => true);
 			const availability = makeKnowledgeAvailabilityService({
@@ -93,6 +99,16 @@ describe('KnowledgeAvailabilityService', () => {
 
 			expect(await availability.isCollectionsEnabled()).toBe(false);
 			expect(isAgentsEnabled).not.toHaveBeenCalled();
+		});
+
+		it('is off when a read fails', async () => {
+			const availability = makeKnowledgeAvailabilityService({
+				isAgentsEnabled: async () => {
+					throw new Error('database is down');
+				},
+			});
+
+			expect(await availability.isCollectionsEnabled()).toBe(false);
 		});
 
 		it('does not need the sandbox', async () => {

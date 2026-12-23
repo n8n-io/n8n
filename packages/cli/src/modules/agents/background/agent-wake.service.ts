@@ -368,6 +368,11 @@ export class AgentWakeService {
 		}
 		// The results of a user who can no longer use the thread are dropped: nobody can read them.
 		await this.backgroundJobService.markMailConsumed(threadId, ids, Boolean(first.pauseRequestId));
+		try {
+			provider.onBackgroundJobsConsumed?.({ jobs });
+		} catch (error) {
+			this.logger.warn('Failed to run the consumed hook of the system agent', { threadId, error });
+		}
 	}
 
 	/** The user and the thread of a system agent's chat, when the user can still use it. */
@@ -416,8 +421,8 @@ export class AgentWakeService {
 
 	private async deliverApproval(job: AgentBackgroundJob, signal: AbortSignal): Promise<void> {
 		try {
-			const approval = await this.backgroundJobService.getApproval(job);
-			if (!approval) return;
+			const openSuspension = await this.backgroundJobService.getOpenSuspension(job);
+			if (!openSuspension) return;
 			const systemAgent = this.systemAgents.get(job.parentAgentId);
 			if (systemAgent) {
 				await this.checkSystemAgentChatAccess(systemAgent, job);
@@ -432,14 +437,14 @@ export class AgentWakeService {
 						identity,
 					},
 					job.title,
-					approval,
+					openSuspension,
 				);
 			}
 			if (signal.aborted) return;
 			await this.jobRepository.markApprovalDelivered(
 				job.id,
-				approval.runId,
-				approval.serializedState,
+				openSuspension.runId,
+				openSuspension.serializedState,
 				{},
 			);
 			this.failures.delete(job.parentThreadId);

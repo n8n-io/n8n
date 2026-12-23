@@ -40,8 +40,13 @@ import type {
 import { mock } from 'vitest-mock-extended';
 import { ExpressionLocalResolveContextSymbol } from '@/app/constants';
 import { parameterInputRegistry } from '@n8n/frontend-module-sdk';
+import { captureMessage } from '@sentry/vue';
 import type { PropType } from 'vue';
 import type { EventBus } from '@n8n/utils/event-bus';
+
+vi.mock('@sentry/vue', () => ({
+	captureMessage: vi.fn(),
+}));
 
 function getNdvStateMock(): Partial<ReturnType<typeof useNDVStore>> {
 	return {
@@ -1255,11 +1260,9 @@ describe('ParameterInput.vue', () => {
 
 			// Now the update event should have been emitted
 			await waitFor(() => {
-				const updateEvents = emitted('update');
-				expect(updateEvents).toBeDefined();
-				expect(updateEvents.length).toBeLessThan(5);
-				expect(updateEvents).toContainEqual([expect.objectContaining({ value: 'hello' })]);
+				expect(emitted('update')).toContainEqual([expect.objectContaining({ value: 'hello' })]);
 			});
+			expect(emitted('update').length).toBeLessThan(5);
 		});
 	});
 
@@ -1551,6 +1554,36 @@ describe('ParameterInput.vue', () => {
 
 		test('should reset options value to default when the reloaded list is empty', async () => {
 			const { emitted, activeNode } = renderModelParam(async () => []);
+			await switchCredentialsAndReload(activeNode);
+			await expectModelResetToDefault(emitted);
+		});
+
+		test.each([
+			['the test world list does not have it', async () => [{ name: 'GPT-4', value: 'gpt-4' }]],
+			['the test world list is empty', async () => []],
+			[
+				'the test world list fails to load',
+				async () => {
+					throw new Error('The test world is gone.');
+				},
+			],
+		])(
+			'should keep the saved value on credential change while a test world gives the lists and %s',
+			async (_case, getModels) => {
+				mockNodeTypesState = { ...mockNodeTypesState, isParameterListSourceActive: true };
+				const { emitted, activeNode } = renderModelParam(getModels);
+				await switchCredentialsAndReload(activeNode);
+				expect(emitted('update') ?? []).not.toContainEqual([
+					expect.objectContaining({ name: 'model' }),
+				]);
+			},
+		);
+
+		test('should reset options value to default when no test world gives the lists', async () => {
+			mockNodeTypesState = { ...mockNodeTypesState, isParameterListSourceActive: false };
+			const { emitted, activeNode } = renderModelParam(async () => [
+				{ name: 'GPT-4', value: 'gpt-4' },
+			]);
 			await switchCredentialsAndReload(activeNode);
 			await expectModelResetToDefault(emitted);
 		});
@@ -2254,6 +2287,53 @@ describe('ParameterInput.vue', () => {
 			await nextTick();
 
 			expect(getByTestId('contributed-input')).toBeInTheDocument();
+		});
+	});
+
+	describe('invalid parameter options reporting', () => {
+		test('should report only safe node metadata and parameter name without node payload or options', async () => {
+			mockNdvState.activeNode = {
+				id: 'node-1',
+				name: 'Customer Secret Node',
+				parameters: { apiKey: 'sk-secret-value', email: 'jane@example.com' },
+				position: [0, 0],
+				type: 'n8n-nodes-base.httpRequest',
+				typeVersion: 4.2,
+			};
+
+			const { rerender } = renderComponent({
+				props: {
+					path: 'operation',
+					parameter: {
+						displayName: 'Operation',
+						name: 'operation',
+						type: 'options',
+						default: 'get',
+						options: [{ name: 'Get', value: 'get' }],
+					},
+					modelValue: 'get',
+				},
+			});
+
+			await rerender({
+				parameter: {
+					displayName: 'Operation',
+					name: 'operation',
+					type: 'options',
+					default: 'get',
+					options: [{ name: 'Broken', value: undefined as unknown as string }],
+				},
+			});
+			await nextTick();
+
+			expect(captureMessage).toHaveBeenCalledWith('Invalid parameter options', {
+				level: 'error',
+				extra: {
+					nodeType: 'n8n-nodes-base.httpRequest',
+					typeVersion: 4.2,
+					parameter: 'operation',
+				},
+			});
 		});
 	});
 });

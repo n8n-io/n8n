@@ -1,4 +1,9 @@
-import type { AgentJsonConfig } from '@n8n/api-types';
+import {
+	AGENT_SAFE_TESTING_FLAG,
+	AGENT_SAFE_TESTING_TEST_VARIANT,
+	type AgentJsonConfig,
+} from '@n8n/api-types';
+import { PostHogClient } from '@n8n/backend-services';
 import { createTeamProject, testModules } from '@n8n/backend-test-utils';
 import { ProjectRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -9,6 +14,11 @@ import { randomUUID } from 'node:crypto';
 
 import { GoldCaseConversationRunner } from '@/modules/agent-evals/gold-case/gold-case-conversation.service';
 import { GoldCaseService } from '@/modules/agent-evals/gold-case/gold-case.service';
+import { SPEND_CAP_USED_UP } from '@/modules/agent-evals/model-comparison/constants';
+import { ModelComparisonFlagGate } from '@/modules/agent-evals/model-comparison-flag-gate';
+import { QualityCheckScheduleService } from '@/modules/agent-evals/quality-check/quality-check-schedule.service';
+import { QualityCheckTaskHandler } from '@/modules/agent-evals/quality-check/quality-check-task-handler';
+import { QualityCheckScheduleRepository } from '@/modules/agent-evals/repositories/quality-check-schedule.repository';
 import { ModelComparisonService } from '@/modules/agent-evals/model-comparison/model-comparison.service';
 import { ModelComparisonRunner } from '@/modules/agent-evals/model-comparison/model-comparison-runner.service';
 import { ModelComparisonRecordingRepository } from '@/modules/agent-evals/repositories/model-comparison-recording.repository';
@@ -16,6 +26,10 @@ import { ModelComparisonRunRepository } from '@/modules/agent-evals/repositories
 import { ModelComparisonRepository } from '@/modules/agent-evals/repositories/model-comparison.repository';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
+import { AgentRuntimeReconstructionService } from '@/modules/agents/agent-runtime-reconstruction.service';
+import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
+import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
+import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 
 import { createAgent } from '../shared/db/agents';
 import { saveCredential } from '../shared/db/credentials';
@@ -99,12 +113,16 @@ describe('model comparison on the real agent runtime', () => {
 		modelRequests.length = 0;
 		streamedCalls = 0;
 		streamedGate = undefined;
-		process.env.MCP_GUARD_HYDRATION = 'plan';
+		// The safe testing flag turns the MCP guard on, and a comparison needs the guard.
+		// The test server mocks the PostHog client, so the flag is set on the mock.
+		setSafeTesting(true);
 	});
 
-	afterEach(() => {
-		delete process.env.MCP_GUARD_HYDRATION;
-	});
+	const setSafeTesting = (enabled: boolean) => {
+		vi.mocked(Container.get(PostHogClient).getFeatureFlags).mockResolvedValue(
+			enabled ? { [AGENT_SAFE_TESTING_FLAG]: AGENT_SAFE_TESTING_TEST_VARIANT } : {},
+		);
+	};
 
 	async function createAgentWithGoldCase() {
 		const owner = await createOwner();
@@ -226,17 +244,46 @@ describe('model comparison on the real agent runtime', () => {
 		).toBeUndefined();
 	}, 180_000);
 
-	it('does not start when the MCP guard is off, and writes nothing', async () => {
+	it('does not start when safe testing is off, and writes nothing', async () => {
 		const { owner, project, agent, credential } = await createAgentWithGoldCase();
-		delete process.env.MCP_GUARD_HYDRATION;
+		setSafeTesting(false);
 
 		await expect(
 			Container.get(ModelComparisonRunner).start(owner, project.id, agent.id, {
 				models: [{ model: 'openai/gpt-4o', credential: credential.id }],
 			}),
-		).rejects.toThrow(/MCP guard/);
+		).rejects.toThrow(/safe testing/);
 
 		expect(await Container.get(ModelComparisonRepository).listByAgent(agent.id)).toEqual([]);
+	}, 180_000);
+
+	it('keeps the MCP guard on for every replay when the flag lookup fails after the plan', async () => {
+		const { owner, project, agent, credential } = await createAgentWithGoldCase();
+		// The plan gets the test variant. Each later lookup gets no flags, as when a PostHog request fails.
+		setSafeTesting(false);
+		vi.mocked(Container.get(PostHogClient).getFeatureFlags).mockResolvedValueOnce({
+			[AGENT_SAFE_TESTING_FLAG]: AGENT_SAFE_TESTING_TEST_VARIANT,
+		});
+		const reconstruct = vi.spyOn(
+			Container.get(AgentRuntimeReconstructionService),
+			'reconstructFromAgentEntity',
+		);
+
+		const { id } = await Container.get(ModelComparisonRunner).start(owner, project.id, agent.id, {
+			models: [{ model: 'openai/gpt-4o', credential: credential.id }],
+			repeats: 1,
+		});
+		await waitForEnd(agent.id, id);
+
+		expect((await Container.get(ModelComparisonRepository).find(agent.id, id))?.status).toBe(
+			'completed',
+		);
+		// Each runtime that a replay built has the guard on.
+		const guardOfEachRuntime = reconstruct.mock.calls.map(
+			([, , , , , , , , options]) => options?.safeTestingEnabled,
+		);
+		reconstruct.mockRestore();
+		expect(new Set(guardOfEachRuntime)).toEqual(new Set([true]));
 	}, 180_000);
 
 	it('cancels a comparison: the runs end cancelled and none completes after the cancel', async () => {
@@ -307,4 +354,104 @@ describe('model comparison on the real agent runtime', () => {
 			await Container.get(ModelComparisonRepository).find(agent.id, comparison.id),
 		).not.toBeNull();
 	}, 180_000);
+
+	describe('scheduled quality checks', () => {
+		async function publish(agentId: string) {
+			const versionId = randomUUID();
+			const agent = await Container.get(AgentRepository).findOneByOrFail({ id: agentId });
+			await Container.get(AgentHistoryRepository).saveVersion(
+				{ versionId, agentId, schema: agent.schema, tools: {}, publishedBy: 'test' },
+				{},
+			);
+			await Container.get(AgentRepository).update({ id: agentId }, { activeVersionId: versionId });
+		}
+
+		const report = {
+			dispatched: () => 'dispatched' as never,
+			notDispatched: () => 'not-dispatched' as never,
+		} as never;
+
+		beforeEach(() => {
+			vi.spyOn(Container.get(ModelComparisonFlagGate), 'isEnabled').mockResolvedValue(true);
+		});
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		it('runs a check of the tried models; a capped check keeps it, a full check replaces both', async () => {
+			const { owner, project, agent, credential, goldCase } = await createAgentWithGoldCase();
+			await publish(agent.id);
+			// The scripted model has no price. The cap needs an estimate, so the original session gets a
+			// cost. The replays still have no price, so the cap counts them at this cost.
+			await Container.get(AgentExecutionRepository).update(
+				{ threadId: goldCase.threadId },
+				{ cost: 0.001 },
+			);
+			const tried = { model: 'openai/gpt-4o', credential: credential.id };
+			const manual = await Container.get(ModelComparisonRunner).start(owner, project.id, agent.id, {
+				models: [tried],
+				repeats: 1,
+			});
+			await waitForEnd(agent.id, manual.id);
+
+			const saved = await Container.get(QualityCheckScheduleService).save(
+				owner,
+				project.id,
+				agent.id,
+				{ cadence: 'weekly', spendCapUsd: 50 },
+			);
+			expect(saved.nextRunAt).not.toBeNull();
+
+			const decision = await Container.get(QualityCheckTaskHandler).execute(
+				{ id: 1, jobId: 1, payload: { agentId: agent.id } } as never,
+				report,
+			);
+			expect(decision).toBe('dispatched');
+			const schedule = await Container.get(QualityCheckScheduleRepository).find(agent.id);
+			expect(schedule?.lastOutcome).toBe('started');
+			const firstCheck = schedule!.lastComparisonId!;
+			await waitForEnd(agent.id, firstCheck);
+			const first = await Container.get(ModelComparisonRepository).find(agent.id, firstCheck);
+			expect(first).toMatchObject({ trigger: 'schedule', spendCapUsd: 50, status: 'completed' });
+
+			// A cap below the cost of one run stops the check after its first run, before the tried model
+			// runs. The first check keeps the result of that model.
+			const capped = await Container.get(ModelComparisonRunner).start(
+				owner,
+				project.id,
+				agent.id,
+				{ models: [tried], repeats: 1 },
+				{ trigger: 'schedule', spendCapUsd: 0.000_001 },
+			);
+			await waitForEnd(agent.id, capped.id);
+			const cappedRow = await Container.get(ModelComparisonRepository).find(agent.id, capped.id);
+			expect(cappedRow).toMatchObject({ status: 'completed', error: SPEND_CAP_USED_UP });
+			expect(
+				await Container.get(ModelComparisonRepository).find(agent.id, firstCheck),
+			).not.toBeNull();
+
+			// A check where every model runs replaces both earlier checks.
+			const full = await Container.get(ModelComparisonRunner).start(
+				owner,
+				project.id,
+				agent.id,
+				{ models: [tried], repeats: 1 },
+				{ trigger: 'schedule', spendCapUsd: 50 },
+			);
+			await waitForEnd(agent.id, full.id);
+			await vi.waitFor(
+				async () => {
+					const repo = Container.get(ModelComparisonRepository);
+					expect(await repo.find(agent.id, firstCheck)).toBeNull();
+					expect(await repo.find(agent.id, capped.id)).toBeNull();
+				},
+				{ timeout: 30_000, interval: 250 },
+			);
+			// The manual comparison stays.
+			expect(
+				await Container.get(ModelComparisonRepository).find(agent.id, manual.id),
+			).not.toBeNull();
+		}, 180_000);
+	});
 });

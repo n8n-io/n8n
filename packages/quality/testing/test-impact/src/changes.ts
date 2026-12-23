@@ -38,7 +38,7 @@ const NON_IMPACTFUL: Array<(f: string) => boolean> = [
 			f,
 		),
 	(f) =>
-		/^(OWNERS|cubic\.yaml|codecov\.yml|\.poutine\.yml|lefthook\.yml|\.actrc|\.aikido|agent-harness\.lock\.json)$/.test(
+		/^(OWNERS|codecov\.yml|\.poutine\.yml|lefthook\.yml|\.actrc|\.aikido|agent-harness\.lock\.json)$/.test(
 			f,
 		),
 	// Docs + dictionaries + doc assets

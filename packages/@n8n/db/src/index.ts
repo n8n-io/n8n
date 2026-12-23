@@ -21,10 +21,12 @@ export {
 	dbClockNowLiteral,
 	dbClockNowPlusMsLiteral,
 	parseDbTime,
+	toSqliteDbTime,
 } from './utils/dialect-time';
 export { toDialectQuery } from './utils/dialect-sql';
 export { escapeLike, LIKE_ESCAPE_CLAUSE } from './utils/escape-like';
 export { generateHostInstanceId } from './utils/generators';
+export { isDatabaseConnectionError } from './utils/is-database-connection-error';
 export { isEntityNotFoundError } from './utils/is-entity-not-found-error';
 export { isForeignKeyConstraintError } from './utils/is-foreign-key-constraint-error';
 export { isStringArray } from './utils/is-string-array';

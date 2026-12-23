@@ -158,10 +158,13 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 	}
 
 	/** IDs of the workflows owned by any of the given projects. */
-	async findOwnedWorkflowIdsByProjects(projectIds: string[]): Promise<string[]> {
+	async findOwnedWorkflowIdsByProjects(
+		projectIds: string[],
+		ctx: OperationContext = {},
+	): Promise<string[]> {
 		if (projectIds.length === 0) return [];
 
-		const rows = await this.find({
+		const rows = await this.managerFor(ctx).find(SharedWorkflow, {
 			select: { workflowId: true },
 			where: { projectId: In(projectIds), role: 'workflow:owner' },
 		});
@@ -170,12 +173,15 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 	}
 
 	/** Owner project of each workflow, keyed by workflow id. */
-	async findOwnerProjectsByWorkflowIds(workflowIds: string[]): Promise<Map<string, Project>> {
+	async findOwnerProjectsByWorkflowIds(
+		workflowIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Map<string, Project>> {
 		const ownerRows: SharedWorkflow[] = [];
 
 		for (const chunk of chunkIds(workflowIds)) {
 			ownerRows.push(
-				...(await this.find({
+				...(await this.managerFor(ctx).find(SharedWorkflow, {
 					where: { workflowId: In(chunk), role: 'workflow:owner' },
 					relations: { project: true },
 				})),

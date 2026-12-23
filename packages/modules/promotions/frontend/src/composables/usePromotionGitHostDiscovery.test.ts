@@ -43,3 +43,41 @@ it('ignores branch searches until a repository is selected', async () => {
 		scope.stop();
 	}
 });
+
+it('skips retry while search exceeds 255 characters and reloads unfiltered results on resetSearch after a filtered search', async () => {
+	vi.useFakeTimers();
+	const context = reactive<{ providerId: string; kind: 'branch'; repositoryId: string }>({
+		providerId: 'gitlab-1',
+		kind: 'branch',
+		repositoryId: '42',
+	});
+	const scope = effectScope();
+	try {
+		const discovery = scope.run(() => usePromotionGitHostDiscovery(context));
+		if (!discovery) throw new Error('The discovery scope did not start');
+		await flushPromises();
+		expect(fetchPromotionBranches).toHaveBeenCalledTimes(1);
+
+		vi.mocked(fetchPromotionBranches).mockResolvedValueOnce({ data: [], nextCursor: null });
+		discovery.onSearch('dev');
+		await vi.advanceTimersByTimeAsync(1000);
+		await flushPromises();
+		expect(fetchPromotionBranches).toHaveBeenCalledTimes(2);
+		expect(discovery.options.value).toEqual([]);
+
+		discovery.onSearch('a'.repeat(256));
+		expect(discovery.validationError.value).toBe('Search must be 255 characters or fewer.');
+		await discovery.retry();
+		expect(fetchPromotionBranches).toHaveBeenCalledTimes(2);
+
+		discovery.resetSearch();
+		await flushPromises();
+		expect(discovery.search.value).toBe('');
+		expect(discovery.validationError.value).toBeUndefined();
+		expect(fetchPromotionBranches).toHaveBeenCalledTimes(3);
+		expect(discovery.options.value).toEqual([{ value: 'main', label: 'main' }]);
+	} finally {
+		scope.stop();
+		vi.useRealTimers();
+	}
+});

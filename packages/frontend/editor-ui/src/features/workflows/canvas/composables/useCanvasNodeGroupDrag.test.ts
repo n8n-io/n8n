@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { GraphNode, NodeDragEvent } from '@vue-flow/core';
+import type { NodeDragEvent } from '@xyflow/vue';
 import type { INodeUi } from '@/Interface';
 import { useCanvasNodeGroupDrag } from './useCanvasNodeGroupDrag';
-import { CANVAS_NODE_GROUP_TYPE } from '../canvas.types';
+import { CANVAS_NODE_GROUP_TYPE, type CanvasNodeOrGroup } from '../canvas.types';
 import {
 	GROUP_HEADER_HEIGHT,
 	GROUP_HEADER_WIDTH_COLLAPSED,
@@ -15,29 +15,29 @@ import { STICKY_NODE_TYPE } from '@/app/constants/nodeTypes';
 const snapToGrid = (v: number) => Math.round(v / GRID_SIZE) * GRID_SIZE;
 
 const updateNodeMock = vi.fn();
-const findNodeMock = vi.fn();
-vi.mock('@vue-flow/core', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('@vue-flow/core')>();
+const getNodeMock = vi.fn();
+vi.mock('@xyflow/vue', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@xyflow/vue')>();
 	return {
 		...actual,
-		useVueFlow: () => ({ updateNode: updateNodeMock, findNode: findNodeMock }),
+		useVueFlow: () => ({ updateNode: updateNodeMock, getNode: getNodeMock }),
 	};
 });
 
-function makeGroupGraphNode(id: string, x: number, y: number): GraphNode {
+function makeGroupGraphNode(id: string, x: number, y: number): CanvasNodeOrGroup {
 	return {
 		id,
 		type: CANVAS_NODE_GROUP_TYPE,
 		position: { x, y },
-	} as unknown as GraphNode;
+	} as unknown as CanvasNodeOrGroup;
 }
 
-function makeRegularGraphNode(id: string, x = 0, y = 0): GraphNode {
+function makeRegularGraphNode(id: string, x = 0, y = 0): CanvasNodeOrGroup {
 	return {
 		id,
 		type: 'canvas-node',
 		position: { x, y },
-	} as unknown as GraphNode;
+	} as unknown as CanvasNodeOrGroup;
 }
 
 function makeStoredNode(id: string, x: number, y: number): INodeUi {
@@ -52,12 +52,12 @@ function makeStoredNode(id: string, x: number, y: number): INodeUi {
 	} as INodeUi;
 }
 
-function makeEvent(node: GraphNode): NodeDragEvent {
-	return { node, nodes: [node] } as unknown as NodeDragEvent;
+function makeEvent(node: CanvasNodeOrGroup): NodeDragEvent<CanvasNodeOrGroup> {
+	return { node, nodes: [node] } as unknown as NodeDragEvent<CanvasNodeOrGroup>;
 }
 
-function makeSelectionEvent(...nodes: GraphNode[]): NodeDragEvent {
-	return { node: nodes[0], nodes } as unknown as NodeDragEvent;
+function makeSelectionEvent(...nodes: CanvasNodeOrGroup[]): NodeDragEvent<CanvasNodeOrGroup> {
+	return { node: nodes[0], nodes } as unknown as NodeDragEvent<CanvasNodeOrGroup>;
 }
 
 describe('useCanvasNodeGroupDrag', () => {
@@ -67,7 +67,7 @@ describe('useCanvasNodeGroupDrag', () => {
 		getNodeVisualOffset?: (id: string) => { x: number; y: number };
 	}) {
 		updateNodeMock.mockClear();
-		findNodeMock.mockReset();
+		getNodeMock.mockReset();
 		const store = new Map<string, INodeUi>([
 			['a', makeStoredNode('a', 100, 200)],
 			['b', makeStoredNode('b', 300, 200)],
@@ -132,7 +132,7 @@ describe('useCanvasNodeGroupDrag', () => {
 
 	it('moves a sticky member with the title bar like any other member', () => {
 		updateNodeMock.mockClear();
-		findNodeMock.mockReset();
+		getNodeMock.mockReset();
 		const store = new Map<string, INodeUi>([
 			['a', makeStoredNode('a', 100, 200)],
 			[
@@ -165,7 +165,7 @@ describe('useCanvasNodeGroupDrag', () => {
 		]);
 	});
 
-	it('source-of-truth for initial positions is the store, not VueFlow findNode', () => {
+	it('source-of-truth for initial positions is the store, not VueFlow getNode', () => {
 		// Hidden (collapsed) nodes have no VueFlow node — drag must still work.
 		const { drag } = setup();
 		const groupNode = makeGroupGraphNode('group:g1', 0, 0);
@@ -332,7 +332,7 @@ describe('useCanvasNodeGroupDrag', () => {
 				b: { width: 100, height: 80 },
 			};
 			const { drag } = setup({ getNodeDisplaySize: (id) => nodeDimensions[id] });
-			findNodeMock.mockImplementation((id: string) => (id === 'group:g1' ? { id } : undefined));
+			getNodeMock.mockImplementation((id: string) => (id === 'group:g1' ? { id } : undefined));
 			const node = makeRegularGraphNode('a', 120, 220);
 			drag.onNodeDrag(makeEvent(node));
 			expect(updateNodeMock).toHaveBeenCalledWith('group:g1', expect.any(Function));
@@ -357,7 +357,7 @@ describe('useCanvasNodeGroupDrag', () => {
 				getNodeDisplaySize: (id) => nodeDimensions[id],
 				getNodeVisualOffset: () => ({ x: 0, y: 216 }),
 			});
-			findNodeMock.mockImplementation((id: string) => (id === 'group:g1' ? { id } : undefined));
+			getNodeMock.mockImplementation((id: string) => (id === 'group:g1' ? { id } : undefined));
 
 			// 'a' is rendered at stored + push offset (100, 416); the drag moved it by (20, 20).
 			const node = makeRegularGraphNode('a', 120, 436);
@@ -380,7 +380,7 @@ describe('useCanvasNodeGroupDrag', () => {
 				b: { width: 100, height: 80 },
 			};
 			const { drag } = setup({ getNodeDisplaySize: (id) => nodeDimensions[id] });
-			findNodeMock.mockImplementation((id: string) => (id === 'group:g1' ? { id } : undefined));
+			getNodeMock.mockImplementation((id: string) => (id === 'group:g1' ? { id } : undefined));
 
 			const groupedNode = makeRegularGraphNode('a', 120, 220);
 			const otherNode = makeRegularGraphNode('unrelated', 600, 600);
@@ -408,7 +408,7 @@ describe('useCanvasNodeGroupDrag', () => {
 				b: { width: 100, height: 80 },
 			};
 			const { drag } = setup({ getNodeDisplaySize: (id) => nodeDimensions[id] });
-			findNodeMock.mockImplementation((id: string) => (id === 'group:g1' ? { id } : undefined));
+			getNodeMock.mockImplementation((id: string) => (id === 'group:g1' ? { id } : undefined));
 
 			const node = makeRegularGraphNode('a', 100, 200);
 			drag.onNodeDrag(makeEvent(node));

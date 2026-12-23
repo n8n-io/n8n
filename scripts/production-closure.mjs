@@ -1,8 +1,9 @@
-import { linkSync, readdirSync, rmSync, statSync, unlinkSync } from 'node:fs';
+import { chmodSync, linkSync, readdirSync, rmSync, statSync, unlinkSync } from 'node:fs';
 
+export const linuxBindingTargets = ['x64-musl', 'arm64-musl', 'x64-gnu', 'arm64-gnu'];
 const store = 'node_modules/.pnpm/';
-// pnpm shortens the injected file: path to a hash on Windows.
-const workspace = process.platform === 'win32' ? /@file\+/ : /@file\+.*packages\+/;
+// pnpm can truncate the injected file: path before +packages+ in long worktrees.
+export const workspace = /(?:^|\/)([^/]+?)@file\+[^/]*(?:packages\+|_[a-f0-9]{32}(?=\/|$))/;
 const browserBin = '/agent-browser/bin/';
 
 // Read directory entries without following pnpm links or statting every file.
@@ -24,6 +25,9 @@ function unusedDirectory(dir) {
 	// Test and example packages show up as unlicensed applications in the SBOM.
 	return (
 		dir.endsWith('/node_modules/resolve/test') ||
+		dir.endsWith('/node_modules/@mixmark-io/domino/test') ||
+		dir.endsWith('/node_modules/bintrees/test') ||
+		dir.endsWith('/node_modules/imapflow/test') ||
 		dir.endsWith('/node_modules/import-in-the-middle/test') ||
 		dir.endsWith('/node_modules/github-from-package/example') ||
 		dir.endsWith('/node_modules/tedious/benchmarks') ||
@@ -38,8 +42,8 @@ export function stripProductionFiles(root) {
 	walk(
 		root,
 		(file, name) => {
-			// Node definitions include runtime .ts files. Only remove declarations.
-			if (name.endsWith('.d.ts') || name.endsWith('.d.ts.map')) {
+			// Node definitions include runtime .ts files. Keep them.
+			if (name.endsWith('.d.ts') || name.endsWith('.d.ts.map') || name.endsWith('.tsbuildinfo')) {
 				unlinkSync(`${root}/${file}`);
 			} else if (file.startsWith(store)) {
 				if (name.endsWith('.map') && !workspace.test(file)) {
@@ -56,6 +60,8 @@ export function stripProductionFiles(root) {
 	// The hardened base has no ldd. The launcher requests the glibc name on musl.
 	// Link after the walk so directory order cannot cause us to delete an alias.
 	for (const file of aliases) {
+		// The non-root CLI cannot change the mode of a root-owned file.
+		chmodSync(`${root}/${file}`, 0o755);
 		linkSync(`${root}/${file}`, `${root}/${file.replace('linux-musl-', 'linux-')}`);
 	}
 }
@@ -72,8 +78,8 @@ export function verifyProductionFiles(root) {
 		['agent-browser launcher', /\/agent-browser\/bin\/agent-browser\.js$/],
 	]);
 	for (const pkg of ['canvas', 'image']) {
-		for (const arch of ['x64', 'arm64']) {
-			const binding = `@napi-rs/${pkg}-linux-${arch}-musl`;
+		for (const target of linuxBindingTargets) {
+			const binding = `@napi-rs/${pkg}-linux-${target}`;
 			required.set(binding, new RegExp(`/${binding}/.*\\.node$`));
 		}
 	}

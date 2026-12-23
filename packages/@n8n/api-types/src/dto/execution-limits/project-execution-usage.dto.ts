@@ -1,4 +1,3 @@
-import '../../openapi-extend';
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
@@ -19,35 +18,35 @@ const usageShape = ExecutionUsageDto.schema.shape;
 
 const projectUsageListItemShape = {
 	...usageShape,
-	periodUnit: usageShape.periodUnit.openapi({
+	periodUnit: usageShape.periodUnit.meta({
 		description: 'The period of the policy of the project.',
 		example: 'month',
 	}),
-	maxExecutions: usageShape.maxExecutions.openapi({
+	maxExecutions: usageShape.maxExecutions.meta({
 		description:
 			'Maximum executions allowed for the project per period. Null when the policy has no maximum.',
 		example: 100_000,
 	}),
-	remaining: usageShape.remaining.openapi({
+	remaining: usageShape.remaining.meta({
 		description:
 			'Executions left before the limit is reached, never below 0. Null when the policy has no maximum.',
 		example: 57_500,
 	}),
-	projectId: z.string().openapi({
+	projectId: z.string().meta({
 		description: 'The ID of the team project.',
 		example: 'a1B2c3D4e5F6g7H8',
 	}),
-	source: z.enum(['project', 'policy']).openapi({
+	source: z.enum(['project', 'policy']).meta({
 		description:
 			'Where the limit of the project comes from: `project` (the limits of this project only) or `policy` (a named policy).',
 		example: 'policy',
 	}),
-	policyId: z.string().nullable().openapi({
+	policyId: z.string().nullable().meta({
 		format: 'uuid',
 		description: 'The ID of the named policy when `source` is `policy`, else null.',
 		example: '0195f3a2-8c41-7d2e-9b6a-3f1e2d4c5b6a',
 	}),
-	policyName: z.string().nullable().openapi({
+	policyName: z.string().nullable().meta({
 		description: 'The name of the named policy when `source` is `policy`, else null.',
 		example: 'Standard team',
 	}),
@@ -62,38 +61,38 @@ export class ProjectExecutionUsageListItemDto extends Z.class(projectUsageListIt
  */
 export class ProjectExecutionUsageDto extends Z.class({
 	...projectUsageListItemShape,
-	projectId: z.string().openapi({
+	projectId: z.string().meta({
 		description: 'The ID of the project.',
 		example: 'a1B2c3D4e5F6g7H8',
 	}),
-	periodUnit: usageShape.periodUnit.nullable().openapi({
+	periodUnit: usageShape.periodUnit.nullable().meta({
 		description: `The period of the policy of the project. ${NO_POLICY}`,
 		example: 'month',
 	}),
-	periodStart: usageShape.periodStart.nullable().openapi({
+	periodStart: usageShape.periodStart.nullable().meta({
 		format: 'date',
 		description: `The first UTC day of the current period. ${NO_POLICY}`,
 		example: '2026-11-01',
 	}),
-	resetsAt: usageShape.resetsAt.nullable().openapi({
+	resetsAt: usageShape.resetsAt.nullable().meta({
 		description: `Start of the next period, at 00:00 UTC. ${NO_POLICY}`,
 		example: '2026-12-01T00:00:00.000Z',
 	}),
-	maxExecutions: usageShape.maxExecutions.openapi({
+	maxExecutions: usageShape.maxExecutions.meta({
 		description:
 			'Maximum executions allowed for the project per period. Null when the policy has no maximum, or the project has no policy.',
 		example: 100_000,
 	}),
-	workflowExecutions: usageShape.workflowExecutions.nullable().openapi({
+	workflowExecutions: usageShape.workflowExecutions.nullable().meta({
 		description: `Workflow executions counted in the current period. ${NO_POLICY}`,
 		example: 42_500,
 	}),
-	remaining: usageShape.remaining.openapi({
+	remaining: usageShape.remaining.meta({
 		description:
 			'Executions left before the limit is reached, never below 0. Null when the policy has no maximum, or the project has no policy.',
 		example: 57_500,
 	}),
-	source: z.enum(['none', 'project', 'policy']).openapi({
+	source: z.enum(['none', 'project', 'policy']).meta({
 		description:
 			'Where the limit of the project comes from: `none` (no policy), `project` (the limits of this project only) or `policy` (a named policy).',
 		example: 'policy',

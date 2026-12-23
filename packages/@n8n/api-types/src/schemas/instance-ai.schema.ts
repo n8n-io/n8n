@@ -9,6 +9,11 @@ import type { InstanceAiAutoApprovalDecider } from './instance-ai-approval.schem
 import { WorkflowExecuteModeList } from 'n8n-workflow';
 import { z } from 'zod';
 import { isoDateTime } from './iso-date-time.schema';
+import type {
+	InstanceAiEvalAgentSubAgentUsage,
+	InstanceAiEvalAgentTurnTiming,
+	InstanceAiEvalAgentUsage,
+} from './instance-ai-eval-agent-usage.schema';
 
 import type { AiPreferenceDto, AiPreferenceScope } from './ai-preference.schema';
 import { aiPreferenceScopeSchema } from './ai-preference.schema';
@@ -1340,7 +1345,10 @@ const instanceAiNodeVersionOutcomeSchema = z.object({
 	kind: z.enum(['setAside', 'changedDefault', 'mapped']),
 	/** Parameter path, for example `options.compression`. Shortened. */
 	parameter: z.string(),
-	/** UI label: the display name of a top-level parameter, or the path of a nested one. Shortened. */
+	/**
+	 * UI label: the display name of a top-level parameter, or the labels of each level of a nested
+	 * one, for example `Options > Compression`. Shortened.
+	 */
 	label: z.string(),
 	/** A boolean, or masked and shortened text. */
 	oldValue: instanceAiNodeVersionValueSchema,
@@ -1925,12 +1933,25 @@ export const instanceAiElementAttachmentSchema = appPreviewElementSchema.extend(
 });
 export type InstanceAiElementAttachment = z.infer<typeof instanceAiElementAttachmentSchema>;
 
+/** A Gateway credits action that the user selected for a workflow or agent. */
+export const instanceAiGatewayActionAttachmentSchema = z.object({
+	type: z.literal('gateway-action'),
+	/** The MCP registry slug, for example `n8n-connect-search-the-web`. */
+	slug: z.string().min(1).max(128),
+	nodeTypeName: z.string().min(1).max(255),
+	title: z.string().min(1).max(255),
+});
+export type InstanceAiGatewayActionAttachment = z.infer<
+	typeof instanceAiGatewayActionAttachmentSchema
+>;
+
 /** A resource reference attachable to a message (as opposed to a binary file). */
 export const instanceAiResourceAttachmentSchema = z.discriminatedUnion('type', [
 	instanceAiWorkflowAttachmentSchema,
 	instanceAiAgentAttachmentSchema,
 	instanceAiNodesAttachmentSchema,
 	instanceAiElementAttachmentSchema,
+	instanceAiGatewayActionAttachmentSchema,
 ]);
 export type InstanceAiResourceAttachment = z.infer<typeof instanceAiResourceAttachmentSchema>;
 
@@ -2164,7 +2185,7 @@ export class InstanceAiSendMessageRequest extends Z.class({
 	 * does not read it.
 	 */
 	subject: instanceAiThreadSubjectSchema.optional(),
-	/** Pin a published prompt profile. Omit to use the backend experiment assignment. */
+	/** Pin a published prompt profile. */
 	promptVersion: instanceAiPromptVersionSchema.optional(),
 	/** Eval override: observer threshold for THIS thread, so driving compaction
 	 *  for one case does not lower it for every conversation on the instance. */
@@ -2360,6 +2381,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'mcp_server_build_prompt',
 	'mcp_server_suggestion',
 	'post_publish_error_notifications',
+	'gateway_actions_offer', // Experiment cleanup (171_gateway_credits_adoption_nudges)
 ] as const;
 export type InstanceAiPrefillType = (typeof INSTANCE_AI_PREFILL_TYPES)[number];
 
@@ -2604,6 +2626,10 @@ export interface InstanceAiAgentNode {
 	};
 	/** Why a `cancelled` run stopped — lets the UI attribute it (user vs timeout vs shutdown). */
 	cancellationReason?: InstanceAiCancellationReason;
+	/** Root only. When the first run of the message started, as an ISO string. */
+	startedAt?: string;
+	/** Root only. When the last run of the message finished, as an ISO string. */
+	completedAt?: string;
 }
 
 /** Semantic cause of a cancelled run, mapped from the backend's run-finish reason. */
@@ -3044,6 +3070,9 @@ export interface InstanceAiAdminSettingsResponse {
 	sandboxEnvConfigured: boolean;
 	searchEnvConfigured: boolean;
 	searchDisabled: boolean;
+	searchNative?: boolean;
+	/** Whether the current model connection supports native search, independent of permissions. */
+	searchNativeAvailable?: boolean;
 	n8nSandboxServiceUrl: string | null;
 	envManaged: InstanceAiEnvManagedFields;
 	browserUseEnabled: boolean;
@@ -3054,7 +3083,7 @@ export interface InstanceAiAdminSettingsResponse {
 }
 
 export type InstanceAiComponentSource = 'ui' | 'env' | 'none';
-export type InstanceAiWebSearchSource = InstanceAiComponentSource | 'disabled';
+export type InstanceAiWebSearchSource = InstanceAiComponentSource | 'disabled' | 'native';
 
 export type InstanceAiSetupStateInput = Pick<
 	InstanceAiAdminSettingsResponse,
@@ -3069,6 +3098,7 @@ export type InstanceAiSetupStateInput = Pick<
 	| 'searchCredentialId'
 	| 'searchEnvConfigured'
 	| 'searchDisabled'
+	| 'searchNative'
 >;
 
 export interface InstanceAiSetupState {
@@ -3114,7 +3144,9 @@ export function deriveInstanceAiSetupState(
 			? 'env'
 			: settings.searchDisabled
 				? 'disabled'
-				: 'none';
+				: settings.searchNative
+					? 'native'
+					: 'none';
 	return {
 		modelSource,
 		sandboxSource,
@@ -3136,6 +3168,26 @@ export const instanceAiConnectionSchema = z.object({
 });
 export type InstanceAiConnectionUpdate = z.infer<typeof instanceAiConnectionSchema>;
 
+/** The name of each model connection that n8n saved before connections had names. */
+export const INSTANCE_AI_LEGACY_MODEL_CONNECTION_NAME = 'n8n Assistant model';
+
+export const instanceAiModelConnectionSchema = instanceAiConnectionSchema.extend({
+	/**
+	 * The saved connection that this payload writes to.
+	 * A string updates that connection in place. `null` creates a connection.
+	 * When the field is missing, the server keeps the rule of older clients.
+	 */
+	id: z.string().min(1).nullable().optional(),
+	/** The name of the connection. When the field is missing, the server keeps the current name. */
+	name: z.string().trim().min(3).max(128).optional(),
+	/**
+	 * `false` saves the connection and its model, and does not switch the Assistant to it.
+	 * When the field is missing or `true`, the connection becomes the connection in use.
+	 */
+	use: z.boolean().optional(),
+});
+export type InstanceAiModelConnectionUpdate = z.infer<typeof instanceAiModelConnectionSchema>;
+
 export class InstanceAiAdminSettingsUpdateRequest extends Z.class({
 	enabled: z.boolean().optional(),
 	permissions: instanceAiPermissionsSchema
@@ -3156,12 +3208,13 @@ export class InstanceAiAdminSettingsUpdateRequest extends Z.class({
 	n8nSandboxCredentialId: z.string().nullable().optional(),
 	searchCredentialId: z.string().nullable().optional(),
 	modelCredentialId: z.string().nullable().optional(),
-	modelConnection: instanceAiConnectionSchema.nullable().optional(),
+	modelConnection: instanceAiModelConnectionSchema.nullable().optional(),
 	sandboxConnection: instanceAiConnectionSchema.nullable().optional(),
 	searchConnection: instanceAiConnectionSchema.nullable().optional(),
 	modelName: z.string().trim().min(1).nullable().optional(),
 	modelApiFormat: instanceAiModelApiFormatSchema.optional(),
 	searchDisabled: z.boolean().optional(),
+	searchNative: z.boolean().optional(),
 	n8nSandboxServiceUrl: z.url().nullable().optional(),
 	browserUseEnabled: z.boolean().optional(),
 	cloudBrowserEnabled: z.boolean().optional(),
@@ -3183,7 +3236,8 @@ export const instanceAiVerificationFailureSchema = z.enum([
 export type InstanceAiVerificationFailure = z.infer<typeof instanceAiVerificationFailureSchema>;
 
 export class InstanceAiVerifyModelRequest extends Z.class({
-	connection: instanceAiConnectionSchema.optional(),
+	/** The check reads only `id` of the fields that a model connection adds. */
+	connection: instanceAiModelConnectionSchema.optional(),
 	/** An instance credential to check before it is assigned. `connection` wins over it. */
 	credentialId: z.string().min(1).optional(),
 	modelName: z.string().trim().min(1).optional(),
@@ -3198,6 +3252,7 @@ export class InstanceAiVerifySandboxRequest extends Z.class({
 }) {}
 
 export class InstanceAiVerifySearchRequest extends Z.class({
+	native: z.literal(true).optional(),
 	connection: instanceAiConnectionSchema.optional(),
 }) {}
 
@@ -3219,6 +3274,15 @@ export interface InstanceAiProviderConnection {
 	id: string;
 	name: string;
 	type: string;
+	/** Model connections only. The model that the connection ran last. `null` when n8n has no record. */
+	modelName?: string | null;
+	/** Model connections only. The API format saved with `modelName`. Missing means `auto`. */
+	modelApiFormat?: InstanceAiModelApiFormat;
+	/**
+	 * Model connections only. A value that is not a secret and tells connections of one type apart:
+	 * the host of the endpoint, the region, or the project ID. Only for a caller with `credential:manageInstance`.
+	 */
+	detail?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -3377,14 +3441,6 @@ export const INSTANCE_AI_CONVERSATION_HISTORY_ENABLED_VARIANT = 'variant';
 /** Shows the workflow on the canvas as soon as the builder writes its source, before the save. */
 export const INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG = '137_instance_ai_draft_workflow_preview';
 export const INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT = 'variant';
-
-/**
- * Selects the concise reply style (`concise@1`) for Instance AI runs. Off by
- * default. `N8N_INSTANCE_AI_PROMPT_VERSION` pins a profile for the whole
- * instance and takes precedence over this flag.
- */
-export const INSTANCE_AI_CONCISE_STYLE_FLAG = '124_instance_ai_concise_style';
-export const INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT = 'variant';
 
 export const INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG = '147_assistant_empty_preferences_note';
 
@@ -3806,11 +3862,18 @@ export interface InstanceAiEvalAgentExecutionResult {
 	errors: string[];
 	/** The agent's final assistant text for the turn. */
 	finalText: string;
+	/** The model the Agent ran on, as `<provider>/<model>`. */
 	model?: string;
 	finishReason?: string;
 	toolCalls: InstanceAiEvalAgentToolCallRecord[];
 	modelTurns: InstanceAiEvalAgentModelTurnRecord[];
-	usage?: { inputTokens?: number; outputTokens?: number };
+	/** The Agent's own model usage over every turn. Absent when no model call returned usage. */
+	usage?: InstanceAiEvalAgentUsage;
+	/**
+	 * One entry per user turn the Agent answered, in order. A turn with
+	 * background wakes is one entry, which ends with the last wake.
+	 */
+	turnTimings?: InstanceAiEvalAgentTurnTiming[];
 	seed: InstanceAiEvalAgentScenarioSeed;
 	skippedFeatures: InstanceAiEvalAgentSkippedFeature[];
 	mockedCredentials: InstanceAiEvalMockedCredential[];
@@ -3825,6 +3888,11 @@ export interface InstanceAiEvalAgentExecutionResult {
 	memory?: InstanceAiEvalAgentMemoryState;
 	/** Side-call model usage reported during the turn. Not in `usage`. */
 	sideCallUsage?: InstanceAiEvalAgentSideCallUsage[];
+	/**
+	 * The model calls of the sub-agents the Agent ran, delegated and background.
+	 * `usage` does not include them.
+	 */
+	subAgentUsage?: InstanceAiEvalAgentSubAgentUsage[];
 	/** The clock the Agent ran on, when the request pinned one. */
 	pinnedClock?: InstanceAiEvalAgentPinnedClock;
 	/**

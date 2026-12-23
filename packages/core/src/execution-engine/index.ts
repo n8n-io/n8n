@@ -15,6 +15,7 @@ import type {
 
 import type { ExecutionLifecycleHooks } from './execution-lifecycle-hooks';
 import type { ExternalSecretsProxy } from './external-secrets-proxy';
+import type { ModelUsageHooks } from './model-usage-context';
 
 /** Standardized mock HTTP response returned by the eval mock handler. */
 export interface EvalMockHttpResponse {
@@ -91,6 +92,8 @@ declare module 'n8n-workflow' {
 		'dynamic-credentials'?: { credentialCheckProxy: DynamicCredentialCheckProxyProvider };
 		'oauth-jwe'?: { oauthJweProxyProvider: OauthJweProxyProvider };
 		'inbound-auth-core'?: { trustedSourceDirectory: TrustedSourceDirectory };
+		/** Set by the model usage module when it records model calls. */
+		'model-usage'?: ModelUsageHooks;
 		// Project ID is currently only added on the additionalData if the user
 		// has data table listing permission for that project. We should consider
 		// that only data tables belonging to their respective projects are shown.
@@ -138,6 +141,11 @@ export * from './execution-context-hook-registry.service';
 export { ExecutionContextService } from './execution-context.service';
 export { ExecutionLifecycleHooks } from './execution-lifecycle-hooks';
 export { ExternalSecretsProxy, type IExternalSecretsManager } from './external-secrets-proxy';
+export type {
+	ModelUsageHooks,
+	ModelUsageRequest,
+	ModelUsageResponseInspector,
+} from './model-usage-context';
 export type * from './interfaces';
 export * from './node-execution-context';
 export * from './node-execution-context/utils/execution-metadata';

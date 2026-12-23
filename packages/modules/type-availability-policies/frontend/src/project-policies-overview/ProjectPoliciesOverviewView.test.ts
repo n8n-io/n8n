@@ -415,7 +415,11 @@ describe('ProjectPoliciesOverviewView', () => {
 		);
 		await waitFor(() =>
 			expect(showMessage).toHaveBeenCalledWith(
-				expect.objectContaining({ type: 'success', title: 'Finance Automation policy deleted' }),
+				expect.objectContaining({
+					type: 'success',
+					title: 'Finance Automation policy deleted',
+					keepTitleCase: true,
+				}),
 			),
 		);
 		await waitFor(() =>
@@ -440,6 +444,7 @@ describe('ProjectPoliciesOverviewView', () => {
 			expect(showMessage).toHaveBeenCalledWith({
 				type: 'success',
 				title: '2 project policies deleted',
+				keepTitleCase: true,
 				message: 'The projects follow the instance policy again.',
 			}),
 		);
@@ -482,6 +487,7 @@ describe('ProjectPoliciesOverviewView', () => {
 			expect(showMessage).toHaveBeenCalledWith({
 				type: 'success',
 				title: '1 project policy deleted',
+				keepTitleCase: true,
 				message: 'The projects follow the instance policy again.',
 			}),
 		);

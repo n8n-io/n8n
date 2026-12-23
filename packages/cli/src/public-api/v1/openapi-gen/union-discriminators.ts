@@ -67,7 +67,7 @@ function collect({ node, location, resolve, found }: CollectInput): void {
 		if (key) {
 			found.push(
 				`${location}: the union on \`${key}\` has no \`discriminator\` because a variant has no name. ` +
-					"Give each variant a name with `.openapi('<Name>')`. Name the final variant, not a " +
+					"Give each variant a name with `.meta({ id: '<Name>' })`. Name the final variant, not a " +
 					'schema that you `.extend()` later.',
 			);
 		}

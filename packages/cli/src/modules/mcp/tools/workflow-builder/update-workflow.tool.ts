@@ -12,12 +12,16 @@ import { hasGlobalScope } from '@n8n/permissions';
 import {
 	connectRequiredSubnodeInputs,
 	describeAddedSubnodeConnection,
+	resolveNodePorts,
+	workflow as workflowBuilder,
 	type ClearedSubnodeInput,
+	type NodeJSON,
 } from '@n8n/workflow-sdk';
 import isEqual from 'lodash/isEqual';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
 import {
 	NodeConnectionTypes,
+	STICKY_NODE_TYPE,
 	type INode,
 	type INodeType,
 	type IWorkflowSettings,
@@ -47,6 +51,7 @@ import type { WorkflowService } from '@/workflows/workflow.service';
 import { buildInvalidAiToolSourceErrorResponse } from './connection-structure-check';
 import { MCP_UPDATE_WORKFLOW_TOOL } from './constants';
 import { validateCredentialReferences } from './credential-validation';
+import { createHttpCredentialCheck, type ReadCredential } from './http-credential-warnings';
 import {
 	autoPopulateNodeCredentials,
 	trackAutoassignOutcomes,
@@ -761,6 +766,9 @@ const isTagOperation = (op: PartialUpdateOperation) =>
 
 const isSettingsOperation = (op: PartialUpdateOperation) => op.type === 'setWorkflowSettings';
 
+const setsNodePosition = (op: PartialUpdateOperation) =>
+	op.type === 'setNodePosition' || (op.type === 'addNode' && op.node.position !== undefined);
+
 /**
  * Operations that cannot leave a required subnode input unsatisfied: they touch
  * neither connections nor the parameters a conditional `inputs` expression reads.
@@ -845,6 +853,51 @@ function resolveNodeGroupViolations(
 		// re-validated (and rejected) by WorkflowService.update right after.
 		nodeGroupsNeedPersisting: violations.length > 0 || result.nodeGroupsChanged,
 	};
+}
+
+const isStickyNote = (node: INode) => node.type === STICKY_NODE_TYPE;
+
+/**
+ * Reserve space for collapsed groups only if the stored canvas still has the SDK
+ * layout, with the stored groups or with no groups. Groups saved before this
+ * check have the layout with no groups. Sticky notes stay where they are.
+ */
+async function layoutUpdatedGroups(
+	workflow: ApplyOperationsSuccess['workflow'],
+	stored: WorkflowEntity,
+	nodeTypes: INodeTypes,
+) {
+	const layout = async (
+		{ name, nodes, connections }: Pick<WorkflowEntity, 'name' | 'nodes' | 'connections'>,
+		nodeGroups: ApplyOperationsSuccess['workflow']['nodeGroups'],
+	) => {
+		// Sticky notes do not move other nodes. The SDK treats any saved position as
+		// fixed, so omit positions on the layout copy.
+		const unpositioned = nodes
+			.filter((node) => !isStickyNote(node))
+			.map(({ position: _position, ...node }) => node as NodeJSON);
+		const nodePorts = await resolveNodePorts({ name, nodes: unpositioned, connections }, nodeTypes);
+		const json = workflowBuilder
+			.fromJSON({ name, nodes: unpositioned, connections, nodeGroups })
+			.toJSON({ tidyUp: true, nodePorts });
+		return new Map(json.nodes.map((node) => [node.name, node.position]));
+	};
+	const matches = (positions: Awaited<ReturnType<typeof layout>>) =>
+		stored.nodes.every(
+			(node) => isStickyNote(node) || isEqual(node.position, positions.get(node.name)),
+		);
+
+	if (
+		!matches(await layout(stored, stored.nodeGroups)) &&
+		!matches(await layout(stored, undefined))
+	) {
+		return;
+	}
+
+	const updated = await layout(workflow, workflow.nodeGroups);
+	for (const node of workflow.nodes) {
+		node.position = updated.get(node.name) ?? node.position;
+	}
 }
 
 /**
@@ -1178,6 +1231,7 @@ export const createUpdateWorkflowTool = (
 		 * extra check. Supplied only when the caller can read the migration report.
 		 */
 		readMigrationFindings?: ReadWorkflowMigrationFindings;
+		readCredential?: ReadCredential;
 	} = {},
 	logger: Logger,
 	postSaveMetrics: McpPostSaveMetricsService,
@@ -1353,6 +1407,14 @@ export const createUpdateWorkflowTool = (
 					settingsGuardDependencies,
 				);
 
+				if (result.nodeGroupsChanged && !strictOperations.some(setsNodePosition)) {
+					try {
+						await layoutUpdatedGroups(result.workflow, existingWorkflow, nodeTypes);
+					} catch (error) {
+						logger.debug('Could not lay out updated groups. Keeping node positions.', { error });
+					}
+				}
+
 				const workflowUpdateData = buildWorkflowUpdateEntity({
 					workflow: result.workflow,
 					existingMeta: existingWorkflow.meta,
@@ -1382,6 +1444,10 @@ export const createUpdateWorkflowTool = (
 					workflowUpdateData,
 					existingWorkflow,
 					nodeTypes,
+				);
+				const checkCredentials = createHttpCredentialCheck(options.readCredential);
+				validationWarnings.push(
+					...(await checkCredentials(workflowUpdateData.nodes, existingWorkflow.nodes)),
 				);
 
 				for (const link of addedSubnodeLinks) {

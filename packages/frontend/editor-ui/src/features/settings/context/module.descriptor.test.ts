@@ -157,9 +157,10 @@ describe('ContextModule routes', () => {
 			collectionsEnabled: boolean,
 			agentsEnabled = true,
 			agentsActive = true,
+			collectionsSwitchEnabled = true,
 		) => {
 			setup(false, {
-				knowledge: { limits, collectionsEnabled },
+				knowledge: { limits, collectionsEnabled, collectionsSwitchEnabled },
 				agents: { enabled: agentsEnabled },
 			} as FrontendModuleSettings);
 			const settingsStore = useSettingsStore();
@@ -248,6 +249,47 @@ describe('ContextModule routes', () => {
 				expect(waitForFlags).not.toHaveBeenCalled();
 			},
 		);
+
+		test('opens the collections page for an admin while the collections switch is off', async () => {
+			setupKnowledge(true, true, true, true, false);
+			permissions.managePreferences = true;
+			const router = createTestRouter();
+
+			await router.push('/settings/context/collections');
+
+			expect(router.currentRoute.value.name).toBe(VIEWS.SETTINGS_CONTEXT_COLLECTIONS);
+		});
+
+		test('opens the list when an admin opens one collection while the switch is off', async () => {
+			setupKnowledge(true, true, true, true, false);
+			permissions.managePreferences = true;
+			const router = createTestRouter();
+
+			await router.push('/settings/context/collections/project-1/c1');
+
+			expect(router.currentRoute.value.name).toBe(VIEWS.SETTINGS_CONTEXT_COLLECTIONS);
+		});
+
+		test('opens the list when an admin moves from the list to one collection after the switch goes off', async () => {
+			setupKnowledge(true, true);
+			permissions.managePreferences = true;
+			const router = createTestRouter();
+			await router.push('/settings/context/collections');
+
+			useSettingsStore().moduleSettings.knowledge!.collectionsSwitchEnabled = false;
+			await router.push('/settings/context/collections/project-1/c1');
+
+			expect(router.currentRoute.value.name).toBe(VIEWS.SETTINGS_CONTEXT_COLLECTIONS);
+		});
+
+		test('redirects a member to the homepage while the collections switch is off', async () => {
+			setupKnowledge(true, true, true, true, false);
+			const router = createTestRouter();
+
+			await router.push('/settings/context/collections');
+
+			expect(router.currentRoute.value.name).toBe(VIEWS.HOMEPAGE);
+		});
 
 		test('waits for the flags while only the flag is off', async () => {
 			setupKnowledge(true, false);

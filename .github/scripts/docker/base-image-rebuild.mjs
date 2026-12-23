@@ -1,14 +1,11 @@
 #!/usr/bin/env node
 /**
- * Rebuilds n8nio/base when a package that it installs on top of the DHI image
- * has a fix, and prepares the PR that pins the rebuilt base.
+ * Rebuilds n8nio/base when a package that it installs or upgrades has a fix,
+ * and prepares the PR that pins the rebuilt base.
  *
- * The base Dockerfiles install packages (openssh, graphicsmagick, …) without
- * an upgrade, so a fix of such a package reaches the base only when master
- * builds it again. For each base, the script scans the pinned base. A finding
- * that the pinned DHI image does not have comes from a package that the base
- * installs. The package manager of the DHI image tells whether its repository
- * has a version with the fix. Only then does the script dispatch
+ * Compare each pinned base to its OS image. Check new findings and findings
+ * in the packages that the build upgrades. The package manager of the pinned
+ * OS image checks for a fix in the repository. Only then does the script dispatch
  * build-base-image.yml for that base. A later run scans the rebuilt base. When
  * it has fewer findings and is at least 24 hours old, the PR pins it.
  *
@@ -17,7 +14,7 @@
  *
  * Usage: node base-image-rebuild.mjs --candidates <json> --state-out <json>
  *   --body <file> --text <file> [--state <json>] [--dispatch] [--skip-gate]
- * Needs docker, trivy and a login to dhi.io. Writes changed=true|false,
+ * Needs docker and trivy. Writes changed=true|false,
  * alert=true|false, auto-merge=true|false and auto-merge-reason=<reasons> to
  * $GITHUB_OUTPUT, and the plan to $GITHUB_STEP_SUMMARY. A rebuilt image that
  * skipped the 24-hour gate or adds a package makes the PR not ready for
@@ -38,11 +35,11 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
+import { readNodeVersion } from '../resolve-node-version.mjs';
 import { renderAlerts } from './base-image-alerts.mjs';
 import {
-	GATE_MS,
 	PLATFORMS,
-	distroOf,
+	UPSTREAM_GATE_STATUS,
 	compareScans,
 	readPin,
 	scan,
@@ -50,6 +47,8 @@ import {
 import {
 	CHAIN,
 	bakeFileAt,
+	baseDistro,
+	baseSourcePin,
 	commitOf,
 	fetchWithRetry,
 	github,
@@ -68,15 +67,17 @@ const BUILD_WORKFLOW = 'build-base-image.yml';
 export const REBUILD_BRANCH = 'base-image-refresh/rebuild';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const REBUILD_GATE_HOURS = 24;
+const REBUILD_GATE_MS = REBUILD_GATE_HOURS * 60 * 60 * 1000;
 export const RETRY_MS = 7 * DAY_MS;
 
-/** The bases that n8n builds, with their pin, their DHI source and its package manager. */
+/** The bases that n8n builds, with their pin, their OS source and its package manager. */
 export const TARGETS = [
-	{ target: 'base', pin: 'RUNTIME_IMAGE', source: 'DHI_REF', distro: 'alpine' },
+	{ target: 'base', pin: 'RUNTIME_IMAGE', source: 'ALPINE_IMAGE', distro: 'alpine' },
 	{
 		target: 'base-debian',
 		pin: 'DEBIAN_RUNTIME_IMAGE',
-		source: 'DEBIAN_DHI_REF',
+		source: 'DEBIAN_IMAGE',
 		distro: 'debian',
 	},
 ];
@@ -84,7 +85,7 @@ export const TARGETS = [
 /**
  * Shell scripts that read "<package> <fixed version>" lines and print
  * "<package> <version>" when the repository has a version with the fix. Each
- * runs in the DHI image, so it reads the repository and compares the versions
+ * runs in the OS image, so it reads the repository and compares the versions
  * as the base build does.
  */
 const AVAILABLE = {
@@ -103,9 +104,42 @@ while read -r pkg fixed; do
 done`,
 };
 
+// Both apt-get install commands in n8n-base can upgrade inherited packages.
+// libssl3t64 also upgrades its matching OpenSSL provider.
+const DEBIAN_UPGRADES = new Set([
+	'libc6',
+	'libc-bin',
+	'login.defs',
+	'passwd',
+	'ca-certificates',
+	'git',
+	'openssh-client',
+	'tini',
+	'tzdata',
+	'tar',
+	'gzip',
+	'graphicsmagick',
+	'libaio1t64',
+	'libatomic1',
+	'libstdc++6',
+	'libsasl2-2',
+	'libssl3t64',
+	'openssl-provider-legacy',
+	'liblz4-1',
+	'libzstd1',
+	'libxxhash0',
+	'zlib1g',
+	'libffi8',
+	'libgdbm6t64',
+	'libsqlite3-0',
+]);
+
+export const upgradesAtBuild = (source, pkg) =>
+	source === 'DEBIAN_IMAGE' && DEBIAN_UPGRADES.has(pkg);
+
 const keyOf = (finding) => `${finding.id} ${finding.pkg}`;
 
-/** The findings of the pinned DHI image on one platform of a candidates result. */
+/** The findings of the pinned OS image on one platform of a candidates result. */
 export function sourceKeys(platform) {
 	const added = new Set(platform.added.map(keyOf));
 	return new Set([
@@ -115,18 +149,18 @@ export function sourceKeys(platform) {
 }
 
 /**
- * The findings of the pinned base that the pinned DHI image does not have, once
- * for each CVE and package, with their platforms. `scans` holds
- * { platform, base } entries, and `source` is the candidates result of the DHI pin.
+ * The findings of packages that the base installs or upgrades, once for each
+ * CVE and package, with their platforms. `scans` holds
+ * { platform, base } entries, and `source` is the candidates result of the OS pin.
  */
 export function rebuildFindings(scans, source) {
 	const findings = new Map();
 	for (const { platform, base } of scans) {
-		const dhi = source.platforms.find((entry) => entry.platform === platform);
-		const known = dhi ? sourceKeys(dhi) : new Set();
+		const upstream = source.platforms.find((entry) => entry.platform === platform);
+		const known = upstream ? sourceKeys(upstream) : new Set();
 		for (const finding of base.findings) {
 			const key = keyOf(finding);
-			if (known.has(key)) continue;
+			if (known.has(key) && !upgradesAtBuild(source.source, finding.pkg)) continue;
 			const entry = findings.get(key) ?? { ...finding, platforms: [] };
 			entry.platforms.push(platform);
 			findings.set(key, entry);
@@ -148,12 +182,7 @@ const sameKeys = (a, b) => a.length === b.length && a.every((key, i) => key === 
 export async function planTarget(spec, { hcl, results, entry, tried, now, skipGate, deps }) {
 	const iso = new Date(now).toISOString();
 	const pin = readPin(hcl, spec.pin);
-	// A base has the OS of the DHI pin at the commit that built it (see distroOf).
-	// The pin can be newer than the base, for example while a chain PR is due.
-	const baseDistro = async (ref) => {
-		const commit = commitOf(ref);
-		return commit ? distroOf(readPin(await deps.bakeFileAt(commit), spec.source).ref) : null;
-	};
+	const builtFrom = commitOf(pin.ref);
 	const events = [];
 	const done = (note, extra = {}) => ({ entry, tried, events, note, ...extra });
 	const giveUp = (event, note) => {
@@ -186,15 +215,17 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 			return giveUp(`the rebuild of \`n8nio/base\` failed (${link}).`, 'the rebuild failed');
 		}
 		const publishedHcl = await deps.bakeFileAt(run.head_sha);
-		const { tag } = CHAIN[BUILD_WORKFLOW]
-			.pins(publishedHcl, run.head_sha)
-			.find(({ name }) => name === spec.pin);
+		const { tag } = CHAIN[BUILD_WORKFLOW].pins(publishedHcl, run.head_sha).find(
+			({ name }) => name === spec.pin,
+		);
 		const digest = deps.resolve(tag);
 		if (!digest) {
 			return giveUp(`the rebuild of \`n8nio/base\` published no \`${tag}\` (${link}).`, 'no image');
 		}
-		const pinnedDistro = await baseDistro(pin.ref);
-		const rebuiltDistro = await baseDistro(`${tag}@${digest}`);
+		const pinnedDistro = builtFrom
+			? baseDistro(await deps.bakeFileAt(builtFrom), spec.source)
+			: null;
+		const rebuiltDistro = baseDistro(publishedHcl, spec.source);
 		const platforms = PLATFORMS.map((platform) => ({
 			platform,
 			...compareScans(
@@ -232,8 +263,9 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 			entry = undefined;
 			return done('a person closed the rebuild PR');
 		}
-		const gated = now - Date.parse(entry.built.publishedAt) < GATE_MS;
-		if (gated && !skipGate) return done('the rebuilt base is in the 24-hour gate');
+		const gated = now - Date.parse(entry.built.publishedAt) < REBUILD_GATE_MS;
+		if (gated && !skipGate)
+			return done(`the rebuilt base is in the ${REBUILD_GATE_HOURS}-hour gate`);
 		return done('the rebuild PR pins the rebuilt base', {
 			change: {
 				source: spec.pin,
@@ -247,18 +279,26 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 		});
 	}
 
-	// A refresh PR of the DHI pin makes master build the base again anyway.
+	// The Node PR and an OS refresh both publish a new base. Let the chain PR pin it.
+	const pending = ({ status }) => status === 'ready' || status === UPSTREAM_GATE_STATUS;
 	const source = results.find((result) => result.source === spec.source);
 	if (!source) throw new Error(`The candidates have no ${spec.source}`);
-	if (source.status === 'ready' || source.status === 'in-24h-gate') {
+	if (results.some((result) => result.nodePatch && pending(result))) {
+		return done('a Node update builds the base again');
+	}
+	if (pending(source)) {
 		return done(`a refresh PR of \`${spec.source}\` builds the base again`);
 	}
-	const builtFrom = commitOf(pin.ref);
-	if (!builtFrom || readPin(await deps.bakeFileAt(builtFrom), spec.source).ref !== source.pinned) {
+	const built = builtFrom && (await deps.bakeFileAt(builtFrom));
+	if (!built || baseSourcePin(built, spec.source)?.ref !== source.pinned) {
 		return done(`the base is not built from the \`${spec.source}\` pin yet, so a chain PR is due`);
 	}
 
-	const pinnedDistro = await baseDistro(pin.ref);
+	if (readNodeVersion(built) !== readNodeVersion(hcl)) {
+		return done('the base is not on NODE_VERSION yet, so a chain PR is due');
+	}
+
+	const pinnedDistro = baseDistro(built, spec.source);
 	const findings = rebuildFindings(
 		PLATFORMS.map((platform) => ({
 			platform,
@@ -266,7 +306,8 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 		})),
 		source,
 	);
-	if (findings.length === 0) return done('no finding comes from a package that the base installs');
+	if (findings.length === 0)
+		return done('no finding comes from a package that the base installs or upgrades');
 	const available = new Map(
 		PLATFORMS.map((platform) => [
 			platform,
@@ -281,7 +322,7 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 	const fixable = findings.filter((finding) =>
 		finding.platforms.some((platform) => available.get(platform).has(finding.pkg)),
 	);
-	if (fixable.length === 0) return done('the DHI repository has no fix yet');
+	if (fixable.length === 0) return done('the OS repository has no fix yet');
 	const keys = fixable.map(keyOf).sort();
 	if (tried && sameKeys(tried.keys, keys) && now - Date.parse(tried.at) < RETRY_MS) {
 		return done('a rebuild for these findings ran less than 7 days ago');
@@ -297,7 +338,7 @@ export function renderBody(changes, { runUrl }) {
 	const lines = [
 		'This PR pins `n8nio/base` images that master built again to get patched packages. The rebuilt images have fewer fixable OS findings.',
 		'',
-		renderAutoMerge(autoMergeOf(changes)),
+		renderAutoMerge(autoMergeOf(changes, REBUILD_GATE_HOURS)),
 		'',
 	];
 	for (const change of changes) {
@@ -311,7 +352,7 @@ export function renderBody(changes, { runUrl }) {
 		);
 		if (change.gateSkipped)
 			lines.push(
-				'A manual run skipped the 24-hour gate: this image is less than 24 hours old.',
+				`A manual run skipped the ${REBUILD_GATE_HOURS}-hour gate: this image is less than ${REBUILD_GATE_HOURS} hours old.`,
 				'',
 			);
 		lines.push(
@@ -489,7 +530,7 @@ async function main() {
 	if (process.env.GITHUB_OUTPUT) {
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${changes.length > 0}\nalert=${events.length > 0}\n${autoMergeOutput(autoMergeOf(changes))}`,
+			`changed=${changes.length > 0}\nalert=${events.length > 0}\n${autoMergeOutput(autoMergeOf(changes, REBUILD_GATE_HOURS))}`,
 		);
 	}
 }

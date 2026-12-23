@@ -610,6 +610,51 @@ describe('AgentChatStreamConsumer — budget stop', () => {
 	});
 });
 
+const GUARDRAIL_USER_REPLY = "I can't respond to that.";
+
+describe('AgentChatStreamConsumer — guardrail user reply', () => {
+	it.each([
+		['streaming content check', false, 'guardrail.pii.pii_1'],
+		['buffered content check', true, 'guardrail.pii.pii_1'],
+		['streaming stop without budget copy', false, 'budget.misconfigured'],
+		['buffered stop without a code', true, undefined],
+	] as const)('posts one reply for a %s', async (_name, disableStreaming, code) => {
+		const { thread: localThread, discrete } = makeStreamingThread();
+		const postErrorToThread = vi.fn();
+
+		await makeStreamingConsumer({ disableStreaming, postErrorToThread }).consume(
+			makeStream([
+				{
+					type: 'finish',
+					finishReason: 'guardrail',
+					...(code !== undefined && { guardrail: { code } }),
+				},
+			]),
+			localThread,
+		);
+
+		expect(discrete).toEqual([{ markdown: GUARDRAIL_USER_REPLY }]);
+		expect(postErrorToThread).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['streaming', false],
+		['buffered', true],
+	] as const)(
+		'does not post the reply when the run is cancelled (%s)',
+		async (_mode, disableStreaming) => {
+			const { thread: localThread, discrete } = makeStreamingThread();
+
+			await makeStreamingConsumer({ disableStreaming }).consume(
+				makeStream([{ type: 'finish', finishReason: 'cancelled' }]),
+				localThread,
+			);
+
+			expect(discrete).toEqual([{ markdown: 'Session stopped' }]);
+		},
+	);
+});
+
 describe('AgentChatStreamConsumer — stopped sessions', () => {
 	it.each([
 		{ disableStreaming: false, partial: '' },

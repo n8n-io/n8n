@@ -85,6 +85,7 @@ describe('SettingsMCPAgentsView', () => {
 				mcpManagedByEnv: false,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: true,
+				skillsEnabled: false,
 			},
 		};
 		settingsStore.isAgentsEnabled = true;
@@ -103,6 +104,7 @@ describe('SettingsMCPAgentsView', () => {
 				mcpManagedByEnv: false,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: true,
+				skillsEnabled: false,
 			},
 		};
 

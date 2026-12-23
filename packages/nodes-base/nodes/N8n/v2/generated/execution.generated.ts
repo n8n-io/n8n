@@ -26,6 +26,17 @@ export const properties: INodeProperties[] = [
 				}
 			},
 			{
+				name: "Get Execution Tags",
+				value: "getExecutionTags",
+				action: "Get execution tags",
+				routing: {
+					request: {
+						method: "GET",
+						url: "=/executions/{{ toPathSegment($parameter[\"executionId\"]) }}/tags"
+					}
+				}
+			},
+			{
 				name: "Retrieve All Executions",
 				value: "getExecutions",
 				action: "Retrieve all executions",
@@ -54,6 +65,50 @@ export const properties: INodeProperties[] = [
 					request: {
 						method: "GET",
 						url: "=/executions/{{ toPathSegment($parameter[\"executionId\"]) }}"
+					}
+				}
+			},
+			{
+				name: "Retry an Execution",
+				value: "retryExecution",
+				action: "Retry an execution",
+				routing: {
+					request: {
+						method: "POST",
+						url: "=/executions/{{ toPathSegment($parameter[\"executionId\"]) }}/retry"
+					}
+				}
+			},
+			{
+				name: "Stop an Execution",
+				value: "stopExecution",
+				action: "Stop an execution",
+				routing: {
+					request: {
+						method: "POST",
+						url: "=/executions/{{ toPathSegment($parameter[\"executionId\"]) }}/stop"
+					}
+				}
+			},
+			{
+				name: "Stop Multiple Executions",
+				value: "stopManyExecutions",
+				action: "Stop multiple executions",
+				routing: {
+					request: {
+						method: "POST",
+						url: "/executions/stop"
+					}
+				}
+			},
+			{
+				name: "Update Tags of an Execution",
+				value: "updateExecutionTags",
+				action: "Update tags of an execution",
+				routing: {
+					request: {
+						method: "PUT",
+						url: "=/executions/{{ toPathSegment($parameter[\"executionId\"]) }}/tags"
 					}
 				}
 			}
@@ -444,5 +499,347 @@ export const properties: INodeProperties[] = [
 				}
 			}
 		]
+	},
+	{
+		displayName: "Execution ID",
+		name: "executionId",
+		type: "string",
+		default: "",
+		description: "The ID of the execution",
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"execution"
+				],
+				operation: [
+					"getExecutionTags"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Execution ID",
+		name: "executionId",
+		type: "string",
+		default: "",
+		description: "The ID of the execution",
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"execution"
+				],
+				operation: [
+					"retryExecution"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Options",
+		name: "options",
+		type: "collection",
+		placeholder: "Add Option",
+		default: {},
+		displayOptions: {
+			show: {
+				resource: [
+					"execution"
+				],
+				operation: [
+					"retryExecution"
+				]
+			}
+		},
+		options: [
+			{
+				displayName: "Idempotency Key",
+				name: "idempotencyKey",
+				type: "string",
+				default: "",
+				description: "Safe retry key for this POST. Use 1 to 128 visible ASCII characters. The same key and the same request return the first successful response. A different request with this key returns 422. A retry while the first request is in progress returns 409.",
+				hint: "Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}",
+				routing: {
+					request: {
+						headers: {
+							"Idempotency-Key": "={{ $value || undefined }}"
+						}
+					}
+				}
+			},
+			{
+				displayName: "Load Workflow",
+				name: "loadWorkflow",
+				type: "boolean",
+				default: false,
+				description: "Whether to load the currently saved workflow to execute instead of the one saved at the time of the execution. If set to true, it will retry with the latest version of the workflow.",
+				routing: {
+					send: {
+						type: "body",
+						property: "loadWorkflow"
+					}
+				}
+			}
+		]
+	},
+	{
+		displayName: "Execution ID",
+		name: "executionId",
+		type: "string",
+		default: "",
+		description: "The ID of the execution",
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"execution"
+				],
+				operation: [
+					"stopExecution"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Options",
+		name: "options",
+		type: "collection",
+		placeholder: "Add Option",
+		default: {},
+		displayOptions: {
+			show: {
+				resource: [
+					"execution"
+				],
+				operation: [
+					"stopExecution"
+				]
+			}
+		},
+		options: [
+			{
+				displayName: "Idempotency Key",
+				name: "idempotencyKey",
+				type: "string",
+				default: "",
+				description: "Safe retry key for this POST. Use 1 to 128 visible ASCII characters. The same key and the same request return the first successful response. A different request with this key returns 422. A retry while the first request is in progress returns 409.",
+				hint: "Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}",
+				routing: {
+					request: {
+						headers: {
+							"Idempotency-Key": "={{ $value || undefined }}"
+						}
+					}
+				}
+			}
+		]
+	},
+	{
+		displayName: "Status",
+		name: "status",
+		type: "multiOptions",
+		default: [],
+		options: [
+			{
+				name: "Queued",
+				value: "queued"
+			},
+			{
+				name: "Running",
+				value: "running"
+			},
+			{
+				name: "Waiting",
+				value: "waiting"
+			}
+		],
+		description: "Array of execution statuses to stop. Must include at least one status.",
+		routing: {
+			send: {
+				type: "body",
+				property: "status"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"execution"
+				],
+				operation: [
+					"stopManyExecutions"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Options",
+		name: "options",
+		type: "collection",
+		placeholder: "Add Option",
+		default: {},
+		displayOptions: {
+			show: {
+				resource: [
+					"execution"
+				],
+				operation: [
+					"stopManyExecutions"
+				]
+			}
+		},
+		options: [
+			{
+				displayName: "Idempotency Key",
+				name: "idempotencyKey",
+				type: "string",
+				default: "",
+				description: "Safe retry key for this POST. Use 1 to 128 visible ASCII characters. The same key and the same request return the first successful response. A different request with this key returns 422. A retry while the first request is in progress returns 409.",
+				hint: "Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}",
+				routing: {
+					request: {
+						headers: {
+							"Idempotency-Key": "={{ $value || undefined }}"
+						}
+					}
+				}
+			},
+			{
+				displayName: "Started After",
+				name: "startedAfter",
+				type: "dateTime",
+				default: "",
+				hint: "Uses the workflow timezone",
+				description: "Only stop executions that started after this time",
+				routing: {
+					send: {
+						type: "body",
+						property: "startedAfter",
+						value: "={{ $value ? DateTime.fromISO($value).toISO() : undefined }}"
+					}
+				}
+			},
+			{
+				displayName: "Started Before",
+				name: "startedBefore",
+				type: "dateTime",
+				default: "",
+				hint: "Uses the workflow timezone",
+				description: "Only stop executions that started before this time",
+				routing: {
+					send: {
+						type: "body",
+						property: "startedBefore",
+						value: "={{ $value ? DateTime.fromISO($value).toISO() : undefined }}"
+					}
+				}
+			},
+			{
+				displayName: "Workflow",
+				name: "workflowId",
+				type: "resourceLocator",
+				default: {
+					mode: "list",
+					value: ""
+				},
+				description: "Optional workflow ID to filter executions. If not provided, will stop executions across all accessible workflows. The literal value `all` has the same effect as omitting it.",
+				modes: [
+					{
+						displayName: "From List",
+						name: "list",
+						type: "list",
+						placeholder: "Select a Workflow...",
+						initType: "workflow",
+						typeOptions: {
+							searchListMethod: "searchWorkflows",
+							searchFilterRequired: false,
+							searchable: true
+						}
+					},
+					{
+						displayName: "By URL",
+						name: "url",
+						type: "string",
+						placeholder: "https://myinstance.app.n8n.cloud/workflow/1",
+						validation: [
+							{
+								type: "regex",
+								properties: {
+									regex: ".*/workflow/([0-9a-zA-Z]{1,})",
+									errorMessage: "Not a valid Workflow URL"
+								}
+							}
+						],
+						extractValue: {
+							type: "regex",
+							regex: ".*/workflow/([0-9a-zA-Z]{1,})"
+						}
+					},
+					{
+						displayName: "ID",
+						name: "id",
+						type: "string",
+						validation: [
+							{
+								type: "regex",
+								properties: {
+									regex: "[0-9a-zA-Z]{1,}",
+									errorMessage: "Not a valid Workflow ID"
+								}
+							}
+						],
+						placeholder: "1"
+					}
+				],
+				routing: {
+					send: {
+						type: "body",
+						property: "workflowId"
+					}
+				}
+			}
+		]
+	},
+	{
+		displayName: "Execution ID",
+		name: "executionId",
+		type: "string",
+		default: "",
+		description: "The ID of the execution",
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"execution"
+				],
+				operation: [
+					"updateExecutionTags"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Tags",
+		name: "body",
+		type: "json",
+		default: "[]",
+		hint: "Replaces all tags of the execution, for example [{\"id\": \"2tUt1wbLX592XDdX\"}]",
+		routing: {
+			request: {
+				body: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"execution"
+				],
+				operation: [
+					"updateExecutionTags"
+				]
+			}
+		}
 	}
 ];

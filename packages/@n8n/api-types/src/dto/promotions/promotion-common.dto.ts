@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import { n8nIdSchema } from '../../schemas/id.schema';
@@ -46,7 +44,7 @@ export const expectedPreviewRevisionSchema = z
 	.string()
 	.regex(/^[0-9a-f]{64}$/)
 	.optional()
-	.openapi({
+	.meta({
 		description:
 			'The `revision` of the reviewed preview. The operation builds the preview again. ' +
 			'When it differs, the operation returns status `preview-changed` and changes nothing.',
@@ -55,7 +53,7 @@ export const expectedPreviewRevisionSchema = z
 export const confirmPromoteMissingDependenciesSchema = z
 	.boolean()
 	.optional()
-	.openapi({
+	.meta({
 		description:
 			'Promotes without the dependencies in `missingDependencies`. ' +
 			'Without it, a Promote that has missing dependencies returns status `missing-dependencies` and pushes nothing. ' +

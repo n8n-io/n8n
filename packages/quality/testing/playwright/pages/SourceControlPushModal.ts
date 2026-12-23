@@ -58,13 +58,11 @@ export class SourceControlPushModal {
 
 	// File items
 	getFileInModal(fileName: string): Locator {
-		return this.container.getByTestId('push-modal-item').filter({ hasText: fileName }).first();
+		return this.container.locator('label').filter({ hasText: fileName });
 	}
 
 	getFileCheckboxByName(fileName: string): Locator {
-		return this.container
-			.locator('[data-test-id="source-control-push-modal-file-checkbox"]')
-			.filter({ has: this.container.getByText(fileName, { exact: true }) });
+		return this.container.getByRole('checkbox', { name: fileName });
 	}
 
 	async selectAllFilesInModal(): Promise<void> {
@@ -76,11 +74,11 @@ export class SourceControlPushModal {
 	}
 
 	getNotice(): Locator {
-		return this.container.locator('#source-control-push-modal-notice.notice[role="alert"]');
+		return this.container.locator('#source-control-push-modal-notice');
 	}
 
 	getStatusBadge(fileName: string, status: 'New' | 'Modified' | 'Deleted'): Locator {
-		return this.getFileCheckboxByName(fileName).getByText(status);
+		return this.getFileInModal(fileName).getByText(status, { exact: true });
 	}
 
 	async selectFile(fileName: string): Promise<void> {

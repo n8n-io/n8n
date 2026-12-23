@@ -64,6 +64,8 @@ export type BackgroundJobGroupItem = Pick<
 	AgentBackgroundJob,
 	| 'id'
 	| 'kind'
+	| 'subAgentId'
+	| 'childThreadId'
 	| 'title'
 	| 'status'
 	| 'createdAt'
@@ -198,6 +200,8 @@ export class AgentBackgroundJobRepository {
 			select: [
 				'id',
 				'kind',
+				'subAgentId',
+				'childThreadId',
 				'title',
 				'status',
 				'createdAt',
@@ -451,6 +455,13 @@ export class AgentBackgroundJobRepository {
 				status: 'running',
 				childExecutionId: executionId,
 			},
+		});
+	}
+
+	/** Sub-agent jobs that wait on a suspended call: suspended, or paused by a stop. */
+	async findWaitingSubAgentJobs(ctx: OperationContext): Promise<AgentBackgroundJob[]> {
+		return await this.table.managerFor(ctx).find(AgentBackgroundJob, {
+			where: { status: In(['suspended', 'paused']), kind: 'subagent' },
 		});
 	}
 

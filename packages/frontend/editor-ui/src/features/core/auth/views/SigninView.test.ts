@@ -6,6 +6,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { useRouter, useRoute } from 'vue-router';
+import type { NavigationFailure } from 'vue-router';
 import SigninView from './SigninView.vue';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -225,6 +226,109 @@ describe('SigninView', () => {
 		unmount();
 
 		expect(notificationsStore.setNotificationsSuppressed).toHaveBeenCalledWith(false);
+	});
+
+	describe('when the account uses MFA', () => {
+		const mfaRequiredError = Object.assign(new Error('MFA required'), {
+			errorCode: MFA_AUTHENTICATION_REQUIRED_ERROR_CODE,
+		});
+
+		const openMfaForm = async () => {
+			settingsStore.isCloudDeployment = false;
+			settingsStore.activeModules = [];
+
+			const rendered = renderComponent();
+			const emailInput = rendered.container.querySelector('input[type="email"]');
+			const passwordInput = rendered.container.querySelector('input[type="password"]');
+			if (!emailInput || !passwordInput) {
+				throw new Error('Inputs not found');
+			}
+
+			await userEvent.type(emailInput, 'test@n8n.io');
+			await userEvent.type(passwordInput, 'password');
+			await userEvent.click(rendered.getByRole('button', { name: 'Sign in' }));
+			await rendered.findByTestId('mfa-login-form');
+
+			return {
+				...rendered,
+				codeInput: rendered.getByRole('textbox', { name: 'Two-factor code' }),
+				continueButton: rendered.getByRole('button', { name: 'Continue' }),
+			};
+		};
+
+		it('should keep the MFA form busy while the code is verified, and free it when the code is rejected', async () => {
+			let rejectCode!: (reason: Error) => void;
+			usersStore.loginWithCreds.mockRejectedValueOnce(mfaRequiredError).mockImplementationOnce(
+				async () =>
+					await new Promise<void>((_, reject) => {
+						rejectCode = reject;
+					}),
+			);
+
+			const { codeInput, continueButton, getByText } = await openMfaForm();
+
+			expect(codeInput).toBeEnabled();
+			expect(continueButton).not.toHaveAttribute('aria-busy');
+
+			await userEvent.type(codeInput, '123456');
+
+			expect(usersStore.loginWithCreds).toHaveBeenLastCalledWith(
+				expect.objectContaining({ mfaCode: '123456' }),
+			);
+			expect(codeInput).toBeDisabled();
+			expect(continueButton).toHaveAttribute('aria-busy', 'true');
+
+			rejectCode(new Error('Invalid two-factor code.'));
+
+			await waitFor(() => expect(codeInput).toBeEnabled());
+			expect(continueButton).not.toHaveAttribute('aria-busy');
+			expect(getByText('This code is invalid, try again or')).toBeVisible();
+		});
+
+		it('should keep the MFA form busy after a valid code until the next page opens', async () => {
+			usersStore.loginWithCreds.mockRejectedValueOnce(mfaRequiredError).mockResolvedValueOnce();
+
+			const { codeInput, continueButton } = await openMfaForm();
+			await userEvent.type(codeInput, '123456');
+
+			await waitFor(() => expect(router.push).toHaveBeenCalledWith('/home/workflows'));
+			expect(codeInput).toBeDisabled();
+			expect(continueButton).toHaveAttribute('aria-busy', 'true');
+		});
+
+		it('should free the MFA form when the next page does not open', async () => {
+			usersStore.loginWithCreds.mockRejectedValueOnce(mfaRequiredError).mockResolvedValueOnce();
+			vi.mocked(router.push).mockResolvedValueOnce(
+				Object.assign(new Error('Navigation aborted'), { type: 4 }) as NavigationFailure,
+			);
+
+			const { codeInput, continueButton } = await openMfaForm();
+			await userEvent.type(codeInput, '123456');
+
+			await waitFor(() => expect(codeInput).toBeEnabled());
+			expect(router.push).toHaveBeenCalledWith('/home/workflows');
+			expect(continueButton).not.toHaveAttribute('aria-busy');
+		});
+
+		it('should free the MFA form without a sign-in error when the next page does not load', async () => {
+			usersStore.loginWithCreds.mockRejectedValueOnce(mfaRequiredError).mockResolvedValueOnce();
+			vi.mocked(router.push).mockRejectedValueOnce(
+				new Error('Failed to fetch dynamically imported module'),
+			);
+
+			const { codeInput, continueButton, queryByText } = await openMfaForm();
+			await userEvent.type(codeInput, '123456');
+
+			await waitFor(() => expect(codeInput).toBeEnabled());
+			expect(continueButton).not.toHaveAttribute('aria-busy');
+			expect(queryByText('This code is invalid, try again or')).not.toBeInTheDocument();
+			expect(telemetry.track).toHaveBeenCalledWith('User attempted to login', {
+				result: 'mfa_success',
+			});
+			expect(telemetry.track).not.toHaveBeenCalledWith('User attempted to login', {
+				result: 'mfa_token_rejected',
+			});
+		});
 	});
 
 	describe('when redirect query parameter is set', () => {
@@ -487,13 +591,11 @@ describe('SigninView', () => {
 			await userEvent.click(getByRole('button', { name: 'Sign in' }));
 
 			await waitFor(() => {
-				const alerts = screen.getAllByRole('alert');
-				expect(alerts).toHaveLength(1);
-				expect(alerts[0]).toHaveTextContent('Problem logging in');
-				expect(alerts[0]).toHaveTextContent(
+				expect(screen.getByRole('alert')).toHaveTextContent(
 					'Wrong username or password. Do you have caps lock on?',
 				);
 			});
+			expect(screen.getByRole('alert')).toHaveTextContent('Problem logging in');
 		});
 
 		it('should clear earlier error notifications instead of stacking them on repeated failed sign-in attempts', async () => {
@@ -522,11 +624,9 @@ describe('SigninView', () => {
 			});
 
 			await waitFor(() => {
-				const alerts = screen.getAllByRole('alert');
-				expect(alerts).toHaveLength(1);
-				expect(alerts[0]).toHaveTextContent('Problem logging in');
-				expect(alerts[0]).toHaveTextContent('Request failed with status code 429');
+				expect(screen.getByRole('alert')).toHaveTextContent('Request failed with status code 429');
 			});
+			expect(screen.getByRole('alert')).toHaveTextContent('Problem logging in');
 		});
 
 		it('should clear earlier error notifications on repeated failed SSO sign-in attempts', async () => {
@@ -547,11 +647,9 @@ describe('SigninView', () => {
 
 			await userEvent.click(ssoButton);
 			await waitFor(() => {
-				const alerts = screen.getAllByRole('alert');
-				expect(alerts).toHaveLength(1);
-				expect(alerts[0]).toHaveTextContent('Problem logging in');
-				expect(alerts[0]).toHaveTextContent('Request failed with status code 429');
+				expect(screen.getByRole('alert')).toHaveTextContent('Request failed with status code 429');
 			});
+			expect(screen.getByRole('alert')).toHaveTextContent('Problem logging in');
 		});
 
 		it('should clear an earlier error notification when a subsequent attempt moves to MFA', async () => {

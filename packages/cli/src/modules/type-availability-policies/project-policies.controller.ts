@@ -27,7 +27,7 @@ import type { Response } from 'express';
 import { CredentialTypes } from '@/credential-types';
 import { NodeTypes } from '@/node-types';
 
-import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND } from './constants';
+import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND, POLICY_MANAGE_SCOPE } from './constants';
 import { UNCONFIGURED_VERSION } from './effective-policy';
 import { ListedNodeTypes } from './listed-node-types';
 import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
@@ -48,7 +48,7 @@ export class ProjectPoliciesController {
 	async listProjectPolicies(req: AuthenticatedRequest): Promise<ProjectPoliciesResponse> {
 		assertCanManageBothKinds(req.user);
 
-		return await this.summarize();
+		return await this.summarize(req.user);
 	}
 
 	/** Gives a team project its own policy of both kinds. Returns the same entry as the list. */
@@ -67,7 +67,7 @@ export class ProjectPoliciesController {
 		// Missing only when the project was deleted after the policy was created.
 		const {
 			projects: [summary],
-		} = await this.summarize(dto.projectId);
+		} = await this.summarize(req.user, dto.projectId);
 		ProjectNotFoundError.isDefinedAndNotNull(summary, dto.projectId);
 		return summary;
 	}
@@ -77,11 +77,12 @@ export class ProjectPoliciesController {
 	 * counts of a project without a policy.
 	 */
 	private async summarize(
+		user: User,
 		projectId?: string,
 	): Promise<{ projects: ProjectPolicySummary[]; instance: ProjectPoliciesResponse['instance'] }> {
 		const [projects, node, credential] = await Promise.all([
 			this.projectRepository.findTeamProjectsWithMemberCount(projectId),
-			this.summarizeNodeTypes(projectId),
+			this.summarizeNodeTypes(user, projectId),
 			this.service.summarizeProjectPolicies(
 				CREDENTIAL_TYPES_KIND,
 				Object.keys(this.credentialTypes.getKnownTypes()),
@@ -139,11 +140,11 @@ export class ProjectPoliciesController {
 		return { success: true };
 	}
 
-	private async summarizeNodeTypes(projectId?: string) {
+	private async summarizeNodeTypes(user: User, projectId?: string) {
 		return await this.service.summarizeProjectPolicies(
 			NODE_TYPES_KIND,
 			Object.keys(this.nodeTypes.getKnownTypes()),
-			await this.listedNodeTypes.filter(),
+			await this.listedNodeTypes.filter(user),
 			projectId,
 		);
 	}
@@ -151,7 +152,7 @@ export class ProjectPoliciesController {
 
 /** `@GlobalScope` checks one scope, and these routes cover credential types too. */
 function assertCanManageBothKinds(user: User) {
-	if (!hasGlobalScope(user, 'credentialTypePolicy:manage')) {
+	if (!hasGlobalScope(user, POLICY_MANAGE_SCOPE[CREDENTIAL_TYPES_KIND])) {
 		throw new ForbiddenError(MISSING_SCOPE_ERROR_MESSAGE);
 	}
 }

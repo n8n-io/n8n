@@ -902,6 +902,7 @@ export function useInstanceAiHandoff() {
 		id: string;
 		name?: string;
 		snapshot?: IWorkflowDb;
+		saved?: boolean;
 	}): Promise<string | null> {
 		if (handoffInFlight) return null;
 		handoffInFlight = true;
@@ -929,9 +930,11 @@ export function useInstanceAiHandoff() {
 				// the user's first real prompt.
 				stashPendingWorkflowAttachment(threadId, attachment);
 				if (workflow.snapshot && !isAssistantAgentLaunch()) {
-					instanceAiStore
-						.getOrCreateRuntime(threadId, projectId)
-						.setPendingHandoff({ workflowId: workflow.id, workflow: workflow.snapshot });
+					instanceAiStore.getOrCreateRuntime(threadId, projectId).setPendingHandoff({
+						workflowId: workflow.id,
+						workflow: workflow.snapshot,
+						workflowSaved: workflow.saved === true,
+					});
 				}
 			}
 			return threadId;
