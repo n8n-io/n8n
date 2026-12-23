@@ -313,15 +313,20 @@ describe('LeaseClaimer', () => {
 			await startAndPoll();
 
 			expect(kinds.advanceTokenCounter).toHaveBeenCalledWith('test-kind', 2, txCtx);
-			expect(leases.assignToSession).toHaveBeenCalledWith(
-				'test-kind',
-				'session-1',
+			expect(leases.assignToSession.mock.calls).toEqual([
 				[
-					{ id: 1, fencingToken: 11, failedStartAttempts: 1, backoffSeconds: 5 },
-					{ id: 2, fencingToken: 12, failedStartAttempts: 3, backoffSeconds: 20 },
+					'test-kind',
+					'session-1',
+					[{ id: 1, fencingToken: 11, failedStartAttempts: 1, backoffSeconds: 5 }],
+					txCtx,
 				],
-				txCtx,
-			);
+				[
+					'test-kind',
+					'session-1',
+					[{ id: 2, fencingToken: 12, failedStartAttempts: 3, backoffSeconds: 20 }],
+					txCtx,
+				],
+			]);
 		});
 
 		it('passes the hand-over deadline from config in the claimable filter', async () => {
@@ -474,9 +479,9 @@ describe('LeaseClaimer', () => {
 			expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledTimes(2);
 		});
 
-		it('rolls back a claim that passes its time limit before the commit', async () => {
+		it('stops at the next row and rolls back when a claim passes its time limit', async () => {
 			let finishAssign: () => void = () => {};
-			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a'), row('b')]);
 			leases.assignToSession.mockReturnValueOnce(
 				new Promise((resolve) => (finishAssign = resolve)),
 			);
@@ -485,6 +490,10 @@ describe('LeaseClaimer', () => {
 			finishAssign();
 
 			await expect(txRunner.run.mock.results[0].value).rejects.toThrow('Lease claim timed out');
+			const assignedIds = leases.assignToSession.mock.calls.flatMap(([, , assignments]) =>
+				assignments.map(({ id }) => id),
+			);
+			expect(assignedIds).toEqual([ROW_IDS.a]);
 		});
 
 		it('halves the batch after a claim that times out and grows it by a quarter after each claim that commits, however slow', async () => {
@@ -496,13 +505,11 @@ describe('LeaseClaimer', () => {
 			leases.hasClaimableWithoutLocking.mockImplementation(
 				async () => calls.length < expectedLimits.length,
 			);
-			leases.lockAndFetchClaimable.mockImplementation(async (_filter, limit) =>
-				Array.from({ length: limit }, () => row('a')),
-			);
-			leases.assignToSession
-				.mockImplementation(
-					async () => await new Promise((resolve) => setTimeout(resolve, slowClaimMs)),
-				)
+			leases.lockAndFetchClaimable
+				.mockImplementation(async (_filter, limit) => {
+					await new Promise((resolve) => setTimeout(resolve, slowClaimMs));
+					return Array.from({ length: limit }, () => row('a'));
+				})
 				.mockReturnValueOnce(new Promise(() => {}));
 
 			await startAndPoll('session-1', POLL_MS * 6);

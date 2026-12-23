@@ -404,8 +404,11 @@ export class LeaseClaimer implements LeaseSessionListener {
 					),
 				};
 			});
-			await leases.assignToSession(kind, sessionId, assignments, ctx);
-			assertWithinLimit();
+			for (const assignment of assignments) {
+				await leases.assignToSession(kind, sessionId, [assignment], ctx);
+				// Checked after each row, so a claim past its limit does not keep the kind lock for the rest of the batch.
+				assertWithinLimit();
+			}
 			return rows.map((row, i) => ({
 				row,
 				fencingToken: assignments[i].fencingToken,
