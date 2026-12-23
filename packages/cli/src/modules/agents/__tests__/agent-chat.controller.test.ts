@@ -11,7 +11,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { FileNotFoundError } from 'n8n-core';
 
-import { AgentTaskCancellationService } from '@/modules/agents/agent-task-cancellation.service';
+import type { AgentTaskCancellationService } from '@/modules/agents/agent-task-cancellation.service';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 
@@ -40,8 +40,11 @@ import type { AgentTestChatService } from '../agent-test-chat.service';
 import { AgentTestRunService } from '../agent-test-run.service';
 import type { AgentTestScenariosService } from '../agent-test-scenarios.service';
 import { AgentChatRelayService } from '../agent-chat-relay.service';
+import { AgentChatResumeService } from '../agent-chat-resume.service';
 import type { AgentTurnGate } from '../queue/agent-turn-gate.service';
 import type { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
+import type { User, UserRepository } from '@n8n/db';
+import { testTurns } from './test-utils/turns';
 import type { AgentsService } from '../agents.service';
 import type { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
 import {
@@ -125,6 +128,12 @@ function makeController() {
 	const agentTestScenariosService = mock<AgentTestScenariosService>();
 	const agentTaskService = mock<AgentTaskService>();
 	const agentTestChatService = mock<AgentTestChatService>();
+	// The resume handler reads the user again before it runs the turn.
+	const userRepository = mock<UserRepository>();
+	userRepository.findByIdWithRole.mockImplementation(
+		async (id) => ({ id, disabled: false }) as unknown as User,
+	);
+	const turns = testTurns({ streams: previewStreams });
 	const controller = new AgentChatController(
 		taskCancellation,
 		agentExecutionOrchestratorService,
@@ -152,6 +161,13 @@ function makeController() {
 		goalBasedTelemetry,
 		agentTestScenariosService,
 		agentTaskService,
+		new AgentChatResumeService(
+			userRepository,
+			agentTestRunService,
+			agentExecutionOrchestratorService,
+			turns.dispatcher,
+			turns.handlers,
+		),
 	);
 
 	return {

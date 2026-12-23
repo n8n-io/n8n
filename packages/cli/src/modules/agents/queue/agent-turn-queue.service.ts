@@ -3,11 +3,14 @@ import { GlobalConfig } from '@n8n/config';
 import { HIGHEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import type Bull from 'bull';
+import { randomUUID } from 'node:crypto';
 
 /** Bull queue for agent turns. It is separate from the workflow jobs queue. */
 export const AGENT_TURN_QUEUE_NAME = 'agent-turns';
 
 const DRAIN_JOB = 'drain';
+
+const REQUEST_JOB = 'request';
 
 /**
  * A drain job carries only the thread id. The worker claims the next message
@@ -17,10 +20,19 @@ export interface AgentDrainJobData {
 	threadId: string;
 }
 
-type AgentTurnJobData = AgentDrainJobData;
+/**
+ * A request job carries only the id of an `agent_turn_request` row. The
+ * worker claims the row before it runs the turn, so the turn runs at most once.
+ */
+export interface AgentRequestJobData {
+	requestId: string;
+}
+
+type AgentTurnJobData = AgentDrainJobData | AgentRequestJobData;
 
 export interface AgentTurnJobHandlers {
 	drain: (data: AgentDrainJobData) => Promise<void>;
+	request: (data: AgentRequestJobData) => Promise<void>;
 }
 
 /**
@@ -92,18 +104,67 @@ export class AgentTurnQueue {
 	}
 
 	/**
-	 * Start pulling jobs on this worker. `concurrency` caps the turns that this
-	 * worker runs at once.
+	 * Ask a worker to run the turn stored in an `agent_turn_request` row.
+	 *
+	 * With `again`, the job gets a new job ID. Use it to send a job again whose
+	 * first job may still exist, for example a job that is active right now: Bull
+	 * ignores a job whose ID it already has. The worker claims the row before it
+	 * runs the turn, so a second job cannot run the turn twice.
+	 */
+	async enqueueRequest(
+		requestId: string,
+		priority: number,
+		{ again = false }: { again?: boolean } = {},
+	): Promise<void> {
+		if (!this.queue) return;
+		await this.queue.add(
+			REQUEST_JOB,
+			{ requestId },
+			{
+				jobId: again ? `request:${requestId}:${randomUUID()}` : `request:${requestId}`,
+				priority,
+				attempts: 1,
+				removeOnComplete: true,
+				removeOnFail: true,
+			},
+		);
+	}
+
+	/**
+	 * Start pulling jobs on this worker. All job kinds share one concurrency
+	 * limit, so `concurrency` caps the turns that this worker runs at once.
 	 */
 	process(concurrency: number, handlers: AgentTurnJobHandlers): void {
 		if (!this.queue) return;
 		void this.queue.process('*', concurrency, async (job: Bull.Job<AgentTurnJobData>) => {
-			// A drain job that this worker took while it pauses needs nothing: the
-			// leader scan sends it again while its thread has messages.
-			if (this.paused) return;
+			if (this.paused) {
+				await this.handBack(job);
+				return;
+			}
 			const { data } = job;
-			if (job.name === DRAIN_JOB && 'threadId' in data) await handlers.drain(data);
+			if (job.name === REQUEST_JOB && 'requestId' in data) await handlers.request(data);
+			else if (job.name === DRAIN_JOB && 'threadId' in data) await handlers.drain(data);
 		});
+	}
+
+	/**
+	 * Send a job that this worker took while it pauses back to the queue, so that
+	 * another worker runs it. Bull completes the job here. Nothing else sends a
+	 * request job again, so without this its turn would be lost. A drain job
+	 * needs nothing: the leader scan sends it again while its thread has
+	 * messages.
+	 */
+	private async handBack(job: Bull.Job<AgentTurnJobData>): Promise<void> {
+		const { data } = job;
+		if (job.name !== REQUEST_JOB || !('requestId' in data)) return;
+		try {
+			await this.enqueueRequest(data.requestId, job.opts.priority ?? 1, { again: true });
+		} catch (error) {
+			this.logger.warn('Failed to hand an agent turn back to the queue at shutdown', {
+				requestId: data.requestId,
+				error,
+			});
+		}
 	}
 
 	/**

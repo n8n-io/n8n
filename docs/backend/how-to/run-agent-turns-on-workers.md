@@ -14,9 +14,9 @@ In [queue mode](../how-n8n-runs.md#workers), workers can run agent turns as well
 | Work | Main | Worker | Webhook process |
 |---|---|---|---|
 | Accept chat messages | yes | no | no |
-| Run agent turns from n8n Chat and the editor preview | only without workers | yes | no |
+| Run agent turns and tool approvals from n8n Chat and the editor preview | only without workers | yes | no |
 | Run agent turns from apps, the Responses API, webhook channels and chat platforms | yes | no | no |
-| Run tool approvals, scheduled tasks, wakes and workflow tool resumes | yes | no | no |
+| Run scheduled tasks, wakes and workflow tool resumes | yes | no | no |
 | Run n8n Assistant turns, with the cloud browser | yes | no | no |
 | Run evaluations and simulations | yes | no | no |
 
@@ -53,7 +53,7 @@ Add workers when turns wait. The `n8n_agent_turn_queue_jobs{state="waiting"}` me
 
 ## Restarts
 
-On shutdown, a worker stops pulling agent jobs and waits for its running turns. Turns that do not finish in 70% of `N8N_GRACEFUL_SHUTDOWN_TIMEOUT` are marked interrupted, and n8n Chat tells the user to send the message again.
+On shutdown, a worker stops pulling agent jobs and waits for its running turns. A main waits for the turns that its callers still follow on a worker. Turns that do not finish in 70% of `N8N_GRACEFUL_SHUTDOWN_TIMEOUT` are marked interrupted, and n8n Chat tells the user to send the message again.
 
 ## Metrics
 
