@@ -522,6 +522,38 @@ describe('createSelfHealingAgent', () => {
 		).resolves.toMatchObject({ count: 1, data: [{ id: 1, status: 'ready' }] });
 	});
 
+	it('tells the agent to report a restricted node type, because it cannot ask the user', async () => {
+		const context = createContext();
+		const reason = 'Node type "n8n-nodes-base.slack" is blocked by an instance policy';
+		const slack = { name: 'n8n-nodes-base.slack', displayName: 'Slack', reason };
+		vi.mocked(context.nodeService.listSearchable).mockResolvedValue([]);
+		vi.mocked(context.nodeService.listRestrictedNodes!).mockResolvedValue([slack]);
+		vi.mocked(context.nodeService.getNodeTypeDefinition!).mockResolvedValue({
+			content: 'export interface SlackV2Params {}',
+			version: 'v2',
+			unavailable: reason,
+		});
+		const tools = (await createAgent(context)).declaredTools;
+		const tool = (name: string) => findTool(tools, name);
+		const reportStep = expect.not.stringMatching(/ask_user|call_tool/);
+
+		await expect(
+			executeTool(tool(DOMAIN_TOOL_IDS.SEARCH_NODES), { query: 'slack' }),
+		).resolves.toMatchObject({ restrictedMatches: [slack], nextStep: reportStep });
+		await expect(
+			executeTool(tool(DOMAIN_TOOL_IDS.GET_NODE_TYPES), { nodeTypes: ['n8n-nodes-base.slack'] }),
+		).resolves.toEqual({
+			definitions: [
+				{
+					nodeType: 'n8n-nodes-base.slack',
+					content: '',
+					unavailable: reason,
+					nextStep: reportStep,
+				},
+			],
+		});
+	});
+
 	it('runs research when policy permits it', async () => {
 		const context = createContext();
 		context.permissions = {

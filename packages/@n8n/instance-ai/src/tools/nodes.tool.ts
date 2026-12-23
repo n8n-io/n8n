@@ -34,7 +34,9 @@ import { pickPreferredChatModelNode } from './nodes/preferred-chat-model';
 import { addSetupPreference, type NodeWithSetupPreference } from './nodes/setup-preference';
 import {
 	RESTRICTED_MATCHES_NEXT_STEP,
+	RESTRICTED_MATCHES_REPORT_STEP,
 	RESTRICTED_NODE_TYPE_NEXT_STEP,
+	RESTRICTED_NODE_TYPE_REPORT_STEP,
 } from './shared/policy-refusal';
 import {
 	describeInputFiles,
@@ -261,6 +263,7 @@ function getOrBuildSearchEngine(
 async function resolveNodeTypeDefinitions(
 	context: InstanceAiContext,
 	nodeTypes: NodeTypeRequest[],
+	askUser: boolean,
 ) {
 	if (!context.nodeService.getNodeTypeDefinition) {
 		return {
@@ -349,7 +352,7 @@ async function resolveNodeTypeDefinitions(
 						nodeType: definition.nodeType,
 						content: '',
 						unavailable: definition.unavailable,
-						nextStep: RESTRICTED_NODE_TYPE_NEXT_STEP,
+						nextStep: askUser ? RESTRICTED_NODE_TYPE_NEXT_STEP : RESTRICTED_NODE_TYPE_REPORT_STEP,
 					}
 				: definition,
 		),
@@ -627,7 +630,10 @@ const searchNodesInputSchema = z.object({
 		.describe('Maximum number of results to return per query (default: 10)'),
 });
 
-export function createSearchNodesTool(context: InstanceAiContext) {
+export function createSearchNodesTool(
+	context: InstanceAiContext,
+	{ askUser = true }: { askUser?: boolean } = {},
+) {
 	const searchEngineCache: SearchEngineCache = {};
 
 	return (
@@ -747,7 +753,10 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 				return {
 					...enriched,
 					...(restrictedMatches?.length
-						? { restrictedMatches, nextStep: RESTRICTED_MATCHES_NEXT_STEP }
+						? {
+								restrictedMatches,
+								nextStep: askUser ? RESTRICTED_MATCHES_NEXT_STEP : RESTRICTED_MATCHES_REPORT_STEP,
+							}
 						: {}),
 					...(categorySummary
 						? {
@@ -768,7 +777,7 @@ const getNodeTypesInputSchema = z.object({
 export function createGetNodeTypesTool(
 	context: InstanceAiContext,
 	// Agents without load_skill must not get the model-selection hint.
-	{ skillHints = true }: { skillHints?: boolean } = {},
+	{ skillHints = true, askUser = true }: { skillHints?: boolean; askUser?: boolean } = {},
 ) {
 	return new Tool(DOMAIN_TOOL_IDS.GET_NODE_TYPES)
 		.legacyNames(...getLegacyBuilderToolNames(DOMAIN_TOOL_IDS.GET_NODE_TYPES))
@@ -780,7 +789,7 @@ export function createGetNodeTypesTool(
 		)
 		.input(getNodeTypesInputSchema)
 		.handler(async (input) => {
-			const result = await resolveNodeTypeDefinitions(context, input.nodeTypes);
+			const result = await resolveNodeTypeDefinitions(context, input.nodeTypes, askUser);
 			if (skillHints && (await needsModelSelection(context.nodeService, result.definitions))) {
 				return {
 					...result,

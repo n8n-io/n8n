@@ -35,6 +35,14 @@ export const RESTRICTED_NODE_TYPE_NEXT_STEP = `A policy blocks this node type. $
 
 export const RESTRICTED_MATCHES_NEXT_STEP = `A policy blocks the node types in \`restrictedMatches\`. If the task needs one of them: ${NO_QUIET_REPLACEMENT} ${RESTRICTED_TYPE_GUIDANCE}`;
 
+const REPORT_RESTRICTION =
+	'Do not use it, and do not use another node type in its place. ' +
+	'Report that the type is restricted on this instance or in this project.';
+
+export const RESTRICTED_NODE_TYPE_REPORT_STEP = `A policy blocks this node type. ${REPORT_RESTRICTION}`;
+
+export const RESTRICTED_MATCHES_REPORT_STEP = `A policy blocks the node types in \`restrictedMatches\`. If the task needs one of them: ${REPORT_RESTRICTION}`;
+
 const RESTRICTED_TYPE_KINDS = new Set<string>([
 	POLICY_VIOLATION_KIND.nodeTypeUnavailable,
 	POLICY_VIOLATION_KIND.credentialTypeUnavailable,

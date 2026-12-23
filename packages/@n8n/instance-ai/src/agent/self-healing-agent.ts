@@ -80,8 +80,8 @@ function createSelfHealingTools(
 			allowedActions: ['list', 'schema', 'query'],
 			skillGuidance: false,
 		}),
-		createSearchNodesTool(context),
-		createGetNodeTypesTool(context, { skillHints: false }),
+		createSearchNodesTool(context, { askUser: false }),
+		createGetNodeTypesTool(context, { skillHints: false, askUser: false }),
 		createN8nDocsTool(context),
 		createResearchTool(context),
 		new Tool('submit_investigation')
