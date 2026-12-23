@@ -113,7 +113,8 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
 
 - **Read:** `thread` → `getAll` with a search query to list conversations
   cheaply (with `listOnly: true` when you only count them, before the read
-  screen); then `thread` → `get` with simplified output on for each
+  screen: thread IDs only, and the query sets the window; never count with
+  `message` → `getAll`, which fetches every message); then `thread` → `get` with simplified output on for each
   conversation, and read the conversation, not the list's snippet. For
   "Conversations I replied to", query `newer_than:30d in:sent -in:drafts`;
   a thread you find this way holds what arrived and what the user answered.

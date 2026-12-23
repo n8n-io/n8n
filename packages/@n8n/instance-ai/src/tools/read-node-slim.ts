@@ -23,8 +23,11 @@ const SLACK_MESSAGE_READS = new Set(['channel:history', 'channel:replies', 'mess
 const LIST_ONLY_READS = new Set(['channel:history', 'message:search']);
 /** Google Calendar operations whose items are events. */
 const CALENDAR_EVENT_READS = new Set(['event:getAll', 'event:get']);
-/** The Gmail lists that can count without text: threads, or messages. */
-const GMAIL_LIST_ONLY_READS = new Set(['thread:getAll', 'message:getAll']);
+/**
+ * The Gmail list that can count without text. Only threads: a message list fetches
+ * every message one by one before anything is dropped, which is slow.
+ */
+const GMAIL_LIST_ONLY_READS = new Set(['thread:getAll']);
 
 const GMAIL = 'n8n-nodes-base.gmail';
 const GOOGLE_CALENDAR = 'n8n-nodes-base.googleCalendar';
@@ -182,17 +185,12 @@ export function listCalendarEvent(event: Json): Json {
 }
 
 /**
- * A Gmail thread or message without its text, for counting the threads the user
- * replied to before the read screen: IDs, labels and the time. The snippet, subject,
- * sender and body go.
+ * A Gmail thread without its text, for counting the threads the user replied to before
+ * the read screen. A thread list carries only an ID, a preview and a history ID; the
+ * ID stays. The search query sets the window, so the count needs no time.
  */
 export function listGmailItem(item: Json): Json {
-	return compact({
-		id: item.id,
-		threadId: item.threadId,
-		labelIds: item.labelIds,
-		internalDate: item.internalDate,
-	});
+	return compact({ id: item.id });
 }
 
 const isSlack = (nodeType: string) => nodeType === 'n8n-nodes-base.slack';
@@ -208,14 +206,14 @@ export function checkListOnly(
 	if (isSlack(nodeType) && LIST_ONLY_READS.has(key)) return undefined;
 	if (nodeType === GMAIL && GMAIL_LIST_ONLY_READS.has(key)) return undefined;
 	if (nodeType === GOOGLE_CALENDAR && key === 'event:getAll') return undefined;
-	return '`listOnly` works only for Slack channel history and message search, Gmail thread and message lists, and Google Calendar event lists. Leave it out for other reads.';
+	return '`listOnly` works only for Slack channel history and message search, Gmail thread lists, and Google Calendar event lists. Leave it out for other reads.';
 }
 
 /**
  * The function that slims each item of this read, or `undefined` when the read keeps
  * its items whole. Slack message and Google Calendar event reads are slimmed; Gmail and
  * Notion have their own simplified output. `listOnly` drops the text of Slack messages,
- * Gmail threads and messages, and Calendar events, for counting.
+ * Gmail threads and Calendar events, for counting.
  */
 export function slimItemFor(
 	nodeType: string,

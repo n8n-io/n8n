@@ -261,28 +261,21 @@ describe('listOnly for Gmail and Google Calendar', () => {
 	const GMAIL = 'n8n-nodes-base.gmail';
 	const CALENDAR = 'n8n-nodes-base.googleCalendar';
 
-	it('counts Gmail threads without the snippet, subject or sender', () => {
-		const listed = listGmailItem({
-			id: 't1',
-			threadId: 't1',
-			snippet: 'Hi, could you send me the numbers',
-			Subject: 'Numbers',
-			From: 'someone@example.com',
-			labelIds: ['SENT'],
-			internalDate: '1797331122000',
-		});
-
-		expect(listed).toEqual({
-			id: 't1',
-			threadId: 't1',
-			labelIds: ['SENT'],
-			internalDate: '1797331122000',
-		});
+	it('counts Gmail threads by ID only, without the preview', () => {
+		expect(
+			listGmailItem({ id: 't1', snippet: 'Hi, could you send me the numbers', historyId: '42' }),
+		).toEqual({ id: 't1' });
 		expect(slimItemFor(GMAIL, { resource: 'thread', operation: 'getAll' }, true)).toBe(
 			listGmailItem,
 		);
 		expect(slimItemFor(GMAIL, { resource: 'thread', operation: 'getAll' })).toBeUndefined();
 		expect(checkListOnly(GMAIL, { resource: 'thread', operation: 'getAll' })).toBeUndefined();
+	});
+
+	it('refuses to count Gmail messages, which the node fetches one by one', () => {
+		expect(checkListOnly(GMAIL, { resource: 'message', operation: 'getAll' })).toEqual(
+			expect.any(String),
+		);
 		expect(checkListOnly(GMAIL, { resource: 'thread', operation: 'get' })).toEqual(
 			expect.any(String),
 		);

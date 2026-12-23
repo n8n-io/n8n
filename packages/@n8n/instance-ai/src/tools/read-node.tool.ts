@@ -65,7 +65,7 @@ const readNodeInputSchema = z.object({
 		.boolean()
 		.optional()
 		.describe(
-			'Count without text. Slack channel history and message search: ts, thread, reply count, user or bot, and the channel for a search. Gmail thread and message lists: IDs, labels and time, no snippet. Google Calendar event lists: title, start and series, no description. Use it before the read screen of automation mining',
+			'Count without text. Slack channel history and message search: ts, thread, reply count, user or bot, and the channel for a search. Gmail thread lists: thread IDs only, no preview (the search query sets the window). Google Calendar event lists: title, start and series, no description. Use it before the read screen of automation mining',
 		),
 	timeoutMs: z
 		.number()
@@ -81,7 +81,7 @@ const READ_NODE_DESCRIPTION =
 	'Only operations with a read name run (get, getAll, list, search, read, history, replies and a few more); ' +
 	'HTTP Request, Code, database and community nodes never run. Set `operation` (and `resource`) explicitly. ' +
 	'Slack message reads (channel history and replies, message search) return slim messages: ts, thread_ts, user or bot, text, reply counts, file names. ' +
-	'Set `listOnly` on Slack history or search, Gmail lists or Calendar event lists to count without the text. ' +
+	'Set `listOnly` on Slack history or search, Gmail thread lists or Calendar event lists to count without the text. ' +
 	'Slack time filters (`oldest`, `latest`) take ISO dates such as 2026-12-14T00:00:00Z, never Unix timestamps. ' +
 	"Read the node with `get_node_types` first. Use it to read the user's tools for " +
 	'automation mining; it never posts, sends, updates or deletes.';
