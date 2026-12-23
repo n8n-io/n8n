@@ -14281,7 +14281,7 @@
 	"promotions.preview.blockers.destructive.title": "Data table changes remove values",
 	"promotions.preview.blockers.shadowed.title": "Project variables replace global variables",
 	"promotions.preview.blockers.shadowed.description": "These workflows use global variables. This project has variables with the same names, so the workflows use the project values. You can still apply them.",
-	"promotions.preview.blockers.missingOnSource.title": "Some dependencies do not exist on this instance",
+	"promotions.preview.blockers.missingOnSource.title": "Some dependencies are missing or not accessible",
 	"promotions.preview.blockers.missingOnSource.description": "The selected workflows use them. You can still promote these workflows.",
 	"promotions.preview.blockers.missingOnSource.credential": "This credential does not exist on this instance. Workflows that use it will fail where this is applied.",
 	"promotions.preview.blockers.missingOnSource.workflow": "This workflow does not exist on this instance. Workflows that use it will fail where this is applied.",

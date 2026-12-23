@@ -381,7 +381,7 @@ These dependencies are in a personal project. Move them to a team project to pro
   Workflow "Notify owner": used by Weekly report
 
 Warnings (1)
-These references point to something that does not exist on the source instance.
+These references point to something that does not exist on the source instance, or that you cannot access.
   Variable "API_URL": used by Weekly report
 
 The Promote needs --confirm-missing-dependencies. To confirm exactly this list, run:
@@ -482,7 +482,7 @@ These dependencies are in a personal project. Move them to a team project to pro
   Credential "My token" (httpHeaderAuth): used by Invoices
 
 Warnings (1)
-These references point to something that does not exist on the source instance.
+These references point to something that does not exist on the source instance, or that you cannot access.
   Variable "API_URL": used by Weekly report
 ```
 
@@ -862,7 +862,7 @@ You do not have access to these dependencies.
   Workflow "Send alert": used by Weekly report
 
 Warnings (1)
-These references point to something that does not exist on the source instance.
+These references point to something that does not exist on the source instance, or that you cannot access.
   Variable "API_URL": used by Weekly report
 
 To promote without the missing dependencies, run:

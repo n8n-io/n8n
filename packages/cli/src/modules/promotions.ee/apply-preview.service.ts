@@ -483,11 +483,12 @@ export class ApplyPreviewService {
 			conflict.code === 'destructive-change' ? conflict.id : [],
 		);
 		if (changedIds.length === 0) return check;
-		const readable = await this.localEntities.dataTables(user, changedIds, null);
+		const tables = await this.localEntities.dataTables(user, changedIds, null);
 		return {
 			...check,
 			conflicts: check.conflicts.map((conflict): PromotionBindingConflict => {
-				if (conflict.code !== 'destructive-change' || readable.has(conflict.id)) return conflict;
+				if (conflict.code !== 'destructive-change') return conflict;
+				if (typeof tables.get(conflict.id)?.content === 'string') return conflict;
 				const { changes: _, ...rest } = conflict;
 				return { ...rest, code: 'data-table-conflict', reason: 'schema-incompatible' };
 			}),

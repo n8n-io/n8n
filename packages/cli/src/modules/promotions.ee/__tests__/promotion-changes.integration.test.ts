@@ -1377,7 +1377,11 @@ describe('resources in the preview', () => {
 				.send({ workflowIds: [workflow.id] })
 				.expect(200);
 			expect(blocked.status).toBe('blocked');
+			const inPreview = preview.resources.find(({ key }: PromotionResource) => key === tableKey);
 			return {
+				revision: preview.revision,
+				previewed: inPreview.revision,
+				detailed: details.details[0].revision,
 				details: JSON.stringify(details),
 				conflicts: [preview.check.conflicts, blocked.check.conflicts],
 			};
@@ -1407,6 +1411,12 @@ describe('resources in the preview', () => {
 			],
 		};
 		expect(shownToMember.conflicts).toEqual([[conflict], [conflict]]);
+
+		// The hash of the schema stays, so a later change makes the reviewed preview outdated.
+		expect(shownToMember.previewed).toEqual(shownToOwner.previewed);
+		expect(shownToMember.detailed).toEqual(shownToOwner.previewed);
+		await tables.addColumn(table.id, project.id, { name: 'addedLater', type: 'number' });
+		expect((await shownTo(member)).revision).not.toBe(shownToMember.revision);
 	}, 60_000);
 
 	it('lists sub-workflows as references that the operation does not carry, with their own dependencies', async () => {

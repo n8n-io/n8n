@@ -19,9 +19,10 @@ import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { resourceKey, variableResourceKey } from './promotion-preview';
 
-export type LocalDataTable = { content: string; blobSha: string };
+/** `content` is `null` when the user cannot read the table. */
+export type LocalDataTable = { content: string | null; blobSha: string };
 
-export type LocalTag = LocalDataTable & { id: string; name: string };
+export type LocalTag = { id: string; name: string; content: string; blobSha: string };
 
 /**
  * Tags, data tables and credentials on this instance that Apply reuses. The local export holds only those that
@@ -124,22 +125,33 @@ export class LocalPackageEntities {
 		);
 	}
 
-	/** The tables that the user can read. With a `projectId`, only the ones that this project owns. */
+	/**
+	 * With a `projectId`, only the tables that this project owns. A table that the user cannot read
+	 * keeps its hash, so that a preview still changes when its schema changes.
+	 */
 	async dataTables(
 		user: User,
 		ids: string[],
 		projectId: string | null,
 	): Promise<Map<string, LocalDataTable>> {
 		if (ids.length === 0 || !this.moduleRegistry.isActive('data-table')) return new Map();
-		const tables = await this.dataTableService.findDataTablesByIdsForUser(ids, user, [
-			'dataTable:read',
+		const [tables, readable] = await Promise.all([
+			this.dataTableService.findDataTablesByIds(ids),
+			this.dataTableService.findDataTablesByIdsForUser(ids, user, ['dataTable:read']),
 		]);
+		const readableIds = new Set(readable.map(({ id }) => id));
 		return new Map(
 			tables
 				.filter((table) => projectId === null || table.projectId === projectId)
 				.map((table) => {
 					const content = formatEntityFile(this.dataTableSerializer.serialize(table));
-					return [table.id, { content, blobSha: gitBlobSha(content) }];
+					return [
+						table.id,
+						{
+							content: readableIds.has(table.id) ? content : null,
+							blobSha: gitBlobSha(content),
+						},
+					];
 				}),
 		);
 	}

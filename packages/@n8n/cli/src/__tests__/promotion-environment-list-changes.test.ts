@@ -140,7 +140,7 @@ const PROMOTE_LISTS = [
 	'  Credential "CRM" (hubspotApi): used by Weekly report',
 	'',
 	'Warnings (1)',
-	'These references point to something that does not exist on the source instance.',
+	'These references point to something that does not exist on the source instance, or that you cannot access.',
 	'  Variable "API_URL": used by Weekly report',
 ].join('\n');
 

@@ -82,7 +82,7 @@ describe('promoteDependencyLines', () => {
 			'  Credential "My token" (httpHeaderAuth): used by Weekly report',
 			'',
 			'Warnings (1)',
-			'These references point to something that does not exist on the source instance.',
+			'These references point to something that does not exist on the source instance, or that you cannot access.',
 			'  Variable "API_URL": used by Weekly report',
 		]);
 	});
@@ -109,7 +109,7 @@ describe('promoteDependencyLines', () => {
 	it('lists warnings when no dependency is missing', () => {
 		expect(promoteDependencyLines([], [warning({ kind: 'credential', name: 'Old key' })])).toEqual([
 			'Warnings (1)',
-			'These references point to something that does not exist on the source instance.',
+			'These references point to something that does not exist on the source instance, or that you cannot access.',
 			'  Credential "Old key": used by Weekly report',
 		]);
 	});
@@ -142,7 +142,7 @@ describe('promoteDependencyLines', () => {
 			'  Credential "Billing API" (httpHeaderAuth): used by Weekly report',
 			'',
 			'Warnings (1)',
-			'These references point to something that does not exist on the source instance.',
+			'These references point to something that does not exist on the source instance, or that you cannot access.',
 			'  Variable "API_URL": used by Weekly report',
 			'',
 			'Other (2)',
@@ -178,7 +178,7 @@ describe('promoteDependencyLines', () => {
 			'  Credential "My token" (httpHeaderAuth): used by Weekly report',
 			'',
 			'Warnings (1)',
-			'These references point to something that does not exist on the source instance.',
+			'These references point to something that does not exist on the source instance, or that you cannot access.',
 			'  Variable "API_URL": used by Weekly report',
 		]);
 	});
@@ -476,7 +476,7 @@ describe('control characters in the values of an entry', () => {
 			`  Credential "Billing"\\n\\n${ESCAPED_BLOCK}" (http\\rAuth): in project "Sales"\\n\\n${ESCAPED_BLOCK}"; used by Weekly\\n\\n${ESCAPED_BLOCK}, Invoices`,
 			'',
 			'Warnings (1)',
-			'These references point to something that does not exist on the source instance.',
+			'These references point to something that does not exist on the source instance, or that you cannot access.',
 			'  Variable "API\\u001b[2K_URL": used by Weekly report',
 		]);
 	});

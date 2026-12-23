@@ -175,7 +175,8 @@ function outsideAccessSection(
 function warningsSection(warnings: PromotionDependencyWarning[]): Section {
 	return {
 		title: 'Warnings',
-		description: 'These references point to something that does not exist on the source instance.',
+		description:
+			'These references point to something that does not exist on the source instance, or that you cannot access.',
 		entries: warnings,
 	};
 }
