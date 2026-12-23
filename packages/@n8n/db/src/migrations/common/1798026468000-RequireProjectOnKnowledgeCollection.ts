@@ -24,7 +24,7 @@ const childTables = [
  * row. It deletes a collection without an owner row with a warning, so the NOT
  * NULL cannot stop the start.
  */
-export class RequireProjectOnKnowledgeCollection1797867134159 implements ReversibleMigration {
+export class RequireProjectOnKnowledgeCollection1798026468000 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		const { kind, agentId, isGlobal, falseValue } = this.names(context);
 
