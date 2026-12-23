@@ -25,11 +25,13 @@ defineSlots<{
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	min-height: var(--height--lg);
-	padding: var(--spacing--2xs);
+	min-height: var(--height--sm);
+	padding-inline: var(--spacing--2xs);
 	border-radius: var(--radius);
 	font-size: var(--font-size--sm);
-	color: var(--color--text--shade-1);
+	line-height: 1;
+	color: var(--text-color);
+	user-select: none;
 }
 
 .content {

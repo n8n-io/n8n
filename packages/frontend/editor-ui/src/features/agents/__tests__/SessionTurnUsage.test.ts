@@ -44,15 +44,31 @@ describe('SessionTurnUsage', () => {
 		const detail = mountUsage().get('[data-testid="session-turn-usage-detail"]').text();
 
 		expect(detail).toContain('9.1s');
-		// Cache read: 94,830 of 126,800 input tokens.
-		expect(detail).toContain('75%');
+		// Cache read: 94,830 of 127,608 tokens.
+		expect(detail).toContain('74%');
 		expect(detail).not.toContain('agentSessions.timeline.usage.cacheHitRate');
-		expect(detail).toContain('94,830');
-		expect(detail).toContain('31,920');
-		// Not cached: 126,800 - 94,830 - 31,920.
-		expect(detail).toContain('50');
-		expect(detail).toContain('808');
-		expect(detail).toContain('127,608');
+		// Cache write: 31,920. Not cached: 126,800 - 94,830 - 31,920 = 50. Output: 808.
+		expect(detail).toContain('25%');
+		expect(detail).toContain('0%');
+		expect(detail).toContain('1%');
+	});
+
+	it('shows the full token count of each part in a tooltip', () => {
+		const tooltips = mountUsage()
+			.get('[data-testid="session-turn-usage-detail"]')
+			.findAllComponents({ name: 'N8nTooltip' });
+
+		expect(tooltips.map((tooltip) => tooltip.props('content'))).toEqual([
+			'94,830t',
+			'31,920t',
+			'50t',
+			'808t',
+		]);
+	});
+
+	it('shows the cost', () => {
+		const detail = mountUsage().get('[data-testid="session-turn-usage-detail"]').text();
+
 		expect(detail).toContain('$0.0974');
 	});
 
@@ -60,7 +76,6 @@ describe('SessionTurnUsage', () => {
 		const detail = mountUsage({}, false).get('[data-testid="session-turn-usage-detail"]').text();
 
 		expect(detail).not.toContain('$');
-		expect(detail).toContain('127,608');
 	});
 
 	it('says so when the model reported no cache data', () => {

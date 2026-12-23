@@ -5,13 +5,24 @@ import { N8nText } from '@n8n/design-system';
 const props = defineProps<{
 	header?: string;
 }>();
+
+defineSlots<{
+	default(): unknown;
+	/** The end of the header row, such as a total. **/
+	action?(): unknown;
+}>();
 </script>
 
 <template>
 	<section :class="$style.section">
-		<N8nText v-if="props.header" tag="h3" step="sm" :class="$style.header">
-			{{ props.header }}
-		</N8nText>
+		<div v-if="props.header || $slots.action" :class="$style.header">
+			<N8nText v-if="props.header" tag="h3" step="sm" :class="$style.title">
+				{{ props.header }}
+			</N8nText>
+			<span v-if="$slots.action" :class="$style.action">
+				<slot name="action" />
+			</span>
+		</div>
 		<slot />
 	</section>
 </template>
@@ -42,8 +53,22 @@ const props = defineProps<{
 }
 
 .header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--2xs);
 	margin-bottom: var(--spacing--2xs);
 	padding: 0 var(--spacing--2xs);
+}
+
+.title {
 	color: var(--text-color--subtler);
+}
+
+.action {
+	display: flex;
+	align-items: center;
+	margin-left: auto;
+	font-variant-numeric: tabular-nums;
 }
 </style>

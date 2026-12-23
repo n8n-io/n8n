@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
@@ -9,6 +9,7 @@ import { compactTokenFormatter } from '@/features/agents/utils/token-count';
 import AgentSessionDetailsList from './AgentSessionDetailsList.vue';
 import AgentSessionDetailsListItem from './AgentSessionDetailsListItem.vue';
 import AgentSessionDetailsSection from './AgentSessionDetailsSection.vue';
+import AgentSessionUsageBreakdown from './AgentSessionUsageBreakdown.vue';
 
 const props = defineProps<{
 	metadata: SessionTimelineMetadata;
@@ -37,6 +38,10 @@ const price = computed(() => {
 	if (totalCost === null) return undefined;
 	return `$${costFormatter.format(totalCost)}`;
 });
+
+const totalTokens = computed(() =>
+	compactTokenFormatter.format(props.metadata.totalTokens).toUpperCase(),
+);
 </script>
 
 <template>
@@ -49,21 +54,39 @@ const price = computed(() => {
 						<N8nText step="sm">{{ props.metadata.trigger.label }}</N8nText>
 					</AgentSessionDetailsListItem>
 					<AgentSessionDetailsListItem data-testid="agent-session-details-tokens">
-						<N8nIcon color="text-light" icon="hash" />
-						<N8nText step="sm">
-							{{ compactTokenFormatter.format(props.metadata.totalTokens).toUpperCase() }}
-						</N8nText>
-						<template v-if="price" #action>
-							<N8nText step="sm" color="text-light" data-testid="agent-session-details-price">
+						<N8nIcon color="text-light" icon="circle-dollar-sign" />
+						<N8nTooltip
+							:content="
+								i18n.baseText('agentSessions.details.tokenCount', {
+									interpolate: { count: totalTokens },
+								})
+							"
+						>
+							<N8nText step="sm">
 								{{ price }}
 							</N8nText>
-						</template>
+						</N8nTooltip>
 					</AgentSessionDetailsListItem>
 					<AgentSessionDetailsListItem>
 						<N8nIcon color="text-light" icon="clock" />
 						<N8nText step="sm">{{ props.metadata.durationLabel }}</N8nText>
 					</AgentSessionDetailsListItem>
 				</AgentSessionDetailsList>
+			</AgentSessionDetailsSection>
+			<AgentSessionDetailsSection
+				v-if="props.metadata.usage?.turns"
+				:header="i18n.baseText('agentSessions.details.context')"
+			>
+				<template #action>
+					<N8nText step="sm" data-testid="agent-session-details-usage-total">
+						{{ totalTokens }}
+					</N8nText>
+				</template>
+				<AgentSessionUsageBreakdown
+					:usage="props.metadata.usage"
+					:no-cache-data-text="i18n.baseText('agentSessions.timeline.usage.sessionNoCacheData')"
+					data-testid="agent-session-details-usage"
+				/>
 			</AgentSessionDetailsSection>
 		</div>
 	</aside>

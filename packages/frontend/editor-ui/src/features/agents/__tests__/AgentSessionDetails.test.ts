@@ -14,6 +14,7 @@ vi.mock('@n8n/i18n', () => ({
 vi.mock('@n8n/design-system', () => ({
 	N8nText: { template: '<span><slot /></span>' },
 	N8nIcon: { template: '<i :data-icon="icon"></i>', props: ['icon'] },
+	N8nTooltip: { template: '<span><slot /></span>' },
 }));
 
 const metadata: SessionTimelineMetadata = {
@@ -100,5 +101,36 @@ describe('AgentSessionDetails metadata', () => {
 		expect(tokensRow(wrapper).text()).toBe('1M$0.5');
 		expect(wrapper.text()).toContain('1 minute');
 		expect(wrapper.text()).not.toContain('Slack');
+	});
+});
+
+describe('AgentSessionDetails context', () => {
+	const usage = {
+		inputTokens: 26_328,
+		cacheReadTokens: 25_864,
+		cacheWriteTokens: 460,
+		outputTokens: 43,
+		totalTokens: 26_371,
+		turns: 3,
+	};
+
+	it('shows the token split of the whole session', () => {
+		const detail = mountDetails({ usage }).get('[data-testid="agent-session-details-usage"]');
+
+		expect(detail.text()).not.toContain('25,864');
+		expect(detail.text()).not.toContain('26,371');
+		expect(detail.text()).toContain('98%');
+	});
+
+	it('shows the session total in the section header', () => {
+		const total = mountDetails({ usage }).get('[data-testid="agent-session-details-usage-total"]');
+
+		expect(total.text()).toBe('1.3K');
+	});
+
+	it('hides the context when the session has no saved turns', () => {
+		const wrapper = mountDetails({ usage: { ...usage, turns: 0 } });
+
+		expect(wrapper.find('[data-testid="agent-session-details-usage"]').exists()).toBe(false);
 	});
 });
