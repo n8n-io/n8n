@@ -1,7 +1,11 @@
 import type { WorkflowTransferResult } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService, WorkflowMutationHooksProxy } from '@n8n/backend-services';
-import type { OperationContext, User, WorkflowEntity, WorkflowHistory } from '@n8n/db';
+import {
+	EventService,
+	WorkflowMutationHooksProxy,
+	WorkflowPublishGuardProxy,
+} from '@n8n/backend-services';
+import type { OperationContext, Project, User, WorkflowEntity, WorkflowHistory } from '@n8n/db';
 import {
 	SharedWorkflowRepository,
 	TransactionRunner,
@@ -10,13 +14,12 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError } from '@n8n/errors';
-import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { TriggerCredentialAccessError } from '@/errors/trigger-credential-access.error';
+import type { RelayEventMap } from '@/events/maps/relay.event-map';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { findPolicyViolations } from '@/policy/policy-violation.error';
-import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { OwnershipService } from '@/services/ownership.service';
 
 import { WorkflowPublicationNotifier } from './publication/workflow-publication-notifier';
@@ -24,7 +27,12 @@ import { WorkflowService } from './workflow.service';
 
 type PublishedWorkflow = WorkflowEntity & { activeVersion: WorkflowHistory };
 
-type PublishRefusal = { workflow: PublishedWorkflow; refusal: Error };
+type PublishRefusal = { workflow: PublishedWorkflow; result: WorkflowTransferResult };
+
+type TransferCaller = Pick<
+	RelayEventMap['workflow-deactivated'],
+	'publicApi' | 'source' | 'loginId' | 'loginSourceId'
+>;
 
 function toTransferResult(error: Error): WorkflowTransferResult {
 	const unpublishReasons = findPolicyViolations(error);
@@ -41,6 +49,7 @@ export class WorkflowTransferService {
 		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 		private readonly outboxRepository: WorkflowPublicationOutboxRepository,
 		private readonly policyEnforcementService: PolicyEnforcementService,
+		private readonly workflowPublishGuard: WorkflowPublishGuardProxy,
 		private readonly ownershipService: OwnershipService,
 		private readonly workflowMutationHooks: WorkflowMutationHooksProxy,
 		private readonly activeWorkflowManager: ActiveWorkflowManager,
@@ -56,12 +65,12 @@ export class WorkflowTransferService {
 	async transfer(
 		user: User,
 		workflowIds: string[],
-		destinationProjectId: string,
+		destinationProject: Project,
 		writeTransfer: (ctx: OperationContext) => Promise<string[]>,
-		{ publicApi }: { publicApi: PublicApiCaller },
+		caller: TransferCaller,
 	): Promise<Map<string, WorkflowTransferResult>> {
 		const published = await this.publishedWorkflows(workflowIds);
-		const refused = await this.refusedByPublishPolicy(user, published, destinationProjectId);
+		const refused = await this.findPublishRefusals(user, published, destinationProject);
 
 		const { transferredIds, unpublishedRefusals } = await this.transactionRunner.run(
 			{},
@@ -74,7 +83,7 @@ export class WorkflowTransferService {
 						user.id,
 						workflow.id,
 						workflow.activeVersion.versionId,
-						destinationProjectId,
+						destinationProject.id,
 						workflow.updatedAt,
 						ctx,
 					);
@@ -103,9 +112,14 @@ export class WorkflowTransferService {
 		}
 
 		const results = new Map<string, WorkflowTransferResult>();
-		for (const { workflow, refusal } of unpublishedRefusals) {
-			await this.announceUnpublish(user, workflow, publicApi);
-			results.set(workflow.id, toTransferResult(refusal));
+		for (const { workflow, result } of unpublishedRefusals) {
+			await this.announceUnpublish(
+				user,
+				workflow,
+				caller,
+				'reviewRequired' in result ? destinationProject.id : undefined,
+			);
+			results.set(workflow.id, result);
 		}
 
 		const transferred = new Set(transferredIds);
@@ -114,9 +128,9 @@ export class WorkflowTransferService {
 		for (const workflow of allowed) {
 			const refusal = await this.triggerCredentialRefusal(workflow);
 			if (refusal) {
-				const unpublished = await this.unpublishAfterCommit(user, workflow, destinationProjectId);
+				const unpublished = await this.unpublishAfterCommit(user, workflow, destinationProject.id);
 				if (unpublished) {
-					await this.announceUnpublish(user, workflow, publicApi);
+					await this.announceUnpublish(user, workflow, caller);
 					results.set(workflow.id, toTransferResult(refusal));
 				}
 			}
@@ -135,18 +149,26 @@ export class WorkflowTransferService {
 	}
 
 	/** Each workflow that leaves its project and that the destination refuses. Any error other than a refusal throws. */
-	private async refusedByPublishPolicy(
+	private async findPublishRefusals(
 		user: User,
 		workflows: PublishedWorkflow[],
-		destinationProjectId: string,
+		destinationProject: Project,
 	): Promise<PublishRefusal[]> {
+		const owners = await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(
+			workflows.map(({ id }) => id),
+		);
+		const leaving = workflows.filter(({ id }) => owners.get(id)?.id !== destinationProject.id);
+		const requiringReview = await this.workflowPublishGuard.findWorkflowsRequiringReviewAfterMove(
+			leaving.map(({ id, activeVersion }) => ({
+				workflowId: id,
+				versionId: activeVersion.versionId,
+			})),
+			destinationProject,
+		);
+		const checkPolicy = this.policyEnforcementService.hasChecksFor('workflowPublish');
 		const refusals: PublishRefusal[] = [];
-		if (this.policyEnforcementService.hasChecksFor('workflowPublish')) {
-			const owners = await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(
-				workflows.map(({ id }) => id),
-			);
-			const leaving = workflows.filter(({ id }) => owners.get(id)?.id !== destinationProjectId);
-			for (const workflow of leaving) {
+		for (const workflow of leaving) {
+			if (checkPolicy) {
 				try {
 					await this.policyEnforcementService.enforceWorkflowPublish(
 						{
@@ -155,14 +177,19 @@ export class WorkflowTransferService {
 								name: workflow.name,
 								nodes: workflow.activeVersion.nodes,
 							},
-							projectId: destinationProjectId,
+							projectId: destinationProject.id,
 						},
 						{ kind: 'user', user },
 					);
 				} catch (error) {
-					if (!findPolicyViolations(error)) throw error;
-					refusals.push({ workflow, refusal: ensureError(error) });
+					const unpublishReasons = findPolicyViolations(error);
+					if (!unpublishReasons) throw error;
+					refusals.push({ workflow, result: { unpublishReasons } });
+					continue;
 				}
+			}
+			if (requiringReview.has(workflow.id)) {
+				refusals.push({ workflow, result: { reviewRequired: true } });
 			}
 		}
 		return refusals;
@@ -258,7 +285,8 @@ export class WorkflowTransferService {
 	private async announceUnpublish(
 		user: User,
 		workflow: PublishedWorkflow,
-		publicApi: PublicApiCaller,
+		caller: TransferCaller,
+		reviewProjectId?: string,
 	): Promise<void> {
 		const deactivatedVersionId = workflow.activeVersion.versionId;
 		await this.workflowService.runDeactivateHookAsWarning(workflow, deactivatedVersionId, user);
@@ -272,9 +300,12 @@ export class WorkflowTransferService {
 				activeVersionId: null,
 				activeVersion: null,
 			}),
-			publicApi,
 			deactivatedVersionId,
-			source: publicApi ? 'api' : 'ui',
+			...caller,
+			...(reviewProjectId !== undefined && {
+				reason: 'review-required',
+				projectId: reviewProjectId,
+			}),
 		});
 	}
 }
