@@ -30,12 +30,28 @@ function setup() {
 }
 
 describe('AgentTurnQueue', () => {
-	it('runs drain jobs', async () => {
+	it('runs request and drain jobs', async () => {
 		const { handlers, processJob } = setup();
 
+		await processJob({ name: 'request', data: { requestId: 'turn-1' }, opts: {} });
 		await processJob({ name: 'drain', data: { threadId: 'thread-1' }, opts: {} });
 
+		expect(handlers.request).toHaveBeenCalledWith({ requestId: 'turn-1' });
 		expect(handlers.drain).toHaveBeenCalledWith({ threadId: 'thread-1' });
+	});
+
+	it('hands a request job that it takes while it pauses back to the queue, under a new job ID', async () => {
+		const { turnQueue, bull, handlers, processJob } = setup();
+		await turnQueue.pause();
+
+		await processJob({ name: 'request', data: { requestId: 'turn-1' }, opts: { priority: 3 } });
+
+		expect(handlers.request).not.toHaveBeenCalled();
+		expect(bull.add).toHaveBeenCalledWith(
+			'request',
+			{ requestId: 'turn-1' },
+			expect.objectContaining({ jobId: expect.stringMatching(/^request:turn-1:.+/), priority: 3 }),
+		);
 	});
 
 	it('leaves a drain job that it takes while it pauses to the leader scan', async () => {

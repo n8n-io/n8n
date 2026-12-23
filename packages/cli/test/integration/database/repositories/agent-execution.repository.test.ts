@@ -256,7 +256,7 @@ describe('AgentExecutionRepository', () => {
 			new AgentAttentionFlagRepository(connection ?? repository.manager.connection, txRunner),
 			new IntegrationMessageContextService(
 				new AgentThreadRepository(connection ?? repository.manager.connection, txRunner),
-				new AgentResourceRepository(connection ?? repository.manager.connection),
+				new AgentResourceRepository(connection ?? repository.manager.connection, txRunner),
 				mockLogger(),
 			),
 			mock<AgentExecutionMetrics>(),
@@ -265,6 +265,7 @@ describe('AgentExecutionRepository', () => {
 			mock<EventService>(),
 			testCluster(),
 			new AgentQueueMetrics(),
+			Container.get(AgentsConfig),
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
 		const settingsService = new AgentsSettingsService(

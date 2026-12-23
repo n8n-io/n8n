@@ -349,7 +349,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 		expect(empty).toContainElement(addButtons[0]);
 
 		await userEvent.click(addButtons[0]);
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Apply' }));
+		await userEvent.click(await screen.findByRole('menuitem', { name: /^Apply/ }));
 
 		expect(push).toHaveBeenCalledWith({
 			name: PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
@@ -382,7 +382,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 		renderView();
 
 		await userEvent.click(await screen.findByRole('button', { name: 'Add environment' }));
-		await userEvent.click(await screen.findByRole('menuitem', { name: 'Promote' }));
+		await userEvent.click(await screen.findByRole('menuitem', { name: /^Promote/ }));
 		expect(push).toHaveBeenCalledWith({
 			name: PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
 			params: { direction: 'promote' },

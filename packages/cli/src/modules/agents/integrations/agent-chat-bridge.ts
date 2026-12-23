@@ -958,7 +958,7 @@ export class AgentChatBridge {
 		idleTimeoutMinutes: number | null,
 	): Promise<string> {
 		const resources = Container.get(AgentResourceRepository);
-		const state = await resources.findChatSessionGeneration(baseId);
+		const state = await resources.findChatSessionGeneration(baseId, {});
 		if (!forceRotate && !state && !idleTimeoutMinutes) return baseId;
 
 		const now = Date.now();
@@ -978,7 +978,7 @@ export class AgentChatBridge {
 		// Otherwise this thread has never been touched by either mechanism, or
 		// the timeout was turned off after an earlier reset — nothing to track.
 		if (rotate || idleTimeoutMinutes !== null) {
-			await resources.saveChatSessionGeneration(baseId, { generation, lastActivityAt: now });
+			await resources.saveChatSessionGeneration(baseId, { generation, lastActivityAt: now }, {});
 		}
 		return generation === 0 ? baseId : `${baseId}#${generation}`;
 	}
