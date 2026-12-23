@@ -1,0 +1,87 @@
+import { Service } from '@n8n/di';
+
+/** The kind of process that ran an agent turn. */
+export type AgentTurnLocation = 'main' | 'worker';
+
+/**
+ * Why a main left a queued turn in the queue:
+ * - `main-at-limit`: this main already runs `N8N_AGENTS_MAIN_MAX_TURNS` agent turns.
+ * - `main-memory-high`: the memory of this main is above `N8N_MEMORY_GUARD_HOLD_LEVEL`.
+ */
+export type AgentTurnHoldReason = 'main-at-limit' | 'main-memory-high';
+
+/**
+ * Why a main opened no live stream for an accepted chat message:
+ * - `main-memory-high`: the memory of this main is above `N8N_MEMORY_GUARD_HOLD_LEVEL`.
+ * - `main-at-stream-limit`: this main already has `AgentTurnGate.MAX_STREAMS` live streams.
+ */
+export type AgentStreamSkipReason = 'main-memory-high' | 'main-at-stream-limit';
+
+/**
+ * Why a main rejected an agent turn with a busy error:
+ * - `queue-full`: `AgentTurnGate.MAX_WAITING` turns already wait.
+ * - `wait-too-long`: no process started the turn within `AgentTurnGate.MAX_WAIT_MS`.
+ * - `main-at-limit`: this process has no room for the turn.
+ * - `main-memory-high`: the turn waited too long while the memory of this
+ *   process was above `N8N_MEMORY_GUARD_HOLD_LEVEL`. Low memory on the
+ *   server, not agent load alone, can cause this.
+ */
+export type AgentTurnRejectReason =
+	| 'queue-full'
+	| 'wait-too-long'
+	| 'main-at-limit'
+	| 'main-memory-high';
+
+export type AgentQueueMetricEvent =
+	| { type: 'turn-started'; location: AgentTurnLocation }
+	/** A main left a turn in the queue. Counts each check, not each turn. */
+	| { type: 'turn-held'; reason: AgentTurnHoldReason }
+	/** A main accepted a chat message but opened no live stream. */
+	| { type: 'stream-skipped'; reason: AgentStreamSkipReason }
+	/** A main rejected a chat message, because it accepted too many messages at the same time. */
+	| { type: 'intake-rejected' }
+	/** A main rejected an agent turn with a busy error. */
+	| { type: 'turn-rejected'; reason: AgentTurnRejectReason }
+	| { type: 'relay-dropped'; channel: 'execution-update' | 'agent-update' | 'stream' };
+
+export interface AgentQueueGauges {
+	/** Agent turns that run in this process now. */
+	localTurns: () => number;
+}
+
+/**
+ * Lightweight bridge between the agents module and the Prometheus collector.
+ * It has no dependencies, so the collector can load it without the module.
+ * The module pushes events and registers gauge providers; the collector
+ * listens and reads the gauges at scrape time.
+ */
+@Service()
+export class AgentQueueMetrics {
+	private readonly listeners: Array<(event: AgentQueueMetricEvent) => void> = [];
+
+	private gauges: AgentQueueGauges = {
+		localTurns: () => 0,
+	};
+
+	record(event: AgentQueueMetricEvent): void {
+		for (const listener of this.listeners) {
+			try {
+				listener(event);
+			} catch {
+				// A metrics listener must never break an agent turn.
+			}
+		}
+	}
+
+	onEvent(listener: (event: AgentQueueMetricEvent) => void): void {
+		this.listeners.push(listener);
+	}
+
+	registerGauges(gauges: Partial<AgentQueueGauges>): void {
+		this.gauges = { ...this.gauges, ...gauges };
+	}
+
+	localTurns(): number {
+		return this.gauges.localTurns();
+	}
+}
