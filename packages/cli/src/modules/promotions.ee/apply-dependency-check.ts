@@ -10,6 +10,7 @@ import type {
 import {
 	compare,
 	consumersOf,
+	type DataTableReference,
 	type ProjectLookup,
 	type WorkflowReference,
 } from './package-references';
@@ -61,6 +62,8 @@ export type ApplyDependencyFacts = {
 	/** The projects on which the user holds `project:read`. */
 	readableProjectIds: ReadonlySet<string>;
 	callerPolicyDefault: WorkflowSettings.CallerPolicy;
+	/** The project on this instance of each referenced data table without a file on the branch. */
+	dataTableProjectIds: ReadonlyMap<string, string>;
 };
 
 type Placement = Pick<PromotionMissingDependency, 'group' | 'reason' | 'accessible'>;
@@ -171,6 +174,43 @@ export function missingWorkflowDependencies({
 				},
 			];
 		});
+	});
+}
+
+/**
+ * Lists the data tables that the applied workflows cannot use after the Apply. The Apply creates a
+ * table that has a file on the branch. A node finds any other table only in the project of its
+ * workflow. The entry shows the id, because the branch holds no name.
+ */
+export function missingDataTableDependencies({
+	references,
+	inventory,
+	facts,
+	projectOf,
+}: {
+	references: DataTableReference[];
+	/** The whole package. */
+	inventory: PackageDirectoryInventory;
+	facts: ApplyDependencyFacts;
+	projectOf: ProjectLookup;
+}): PromotionMissingDependency[] {
+	const onBranch = new Set(inventory.dataTables.map(({ dataTable }) => dataTable.id));
+	return references.flatMap(({ id, workflows }) => {
+		if (onBranch.has(id)) return [];
+		const consumers = workflows.filter(
+			({ projectId }) => projectId !== facts.dataTableProjectIds.get(id),
+		);
+		if (consumers.length === 0) return [];
+		return [
+			{
+				kind: 'dataTable',
+				id,
+				name: id,
+				...placementOf('not-on-branch', false),
+				blocking: false,
+				consumers: consumersOf(consumers, projectOf),
+			},
+		];
 	});
 }
 

@@ -53,6 +53,7 @@ const KINDS: Partial<Record<string, string>> = {
 	credential: 'Credential',
 	variable: 'Variable',
 	workflow: 'Workflow',
+	dataTable: 'Data table',
 };
 
 /**
@@ -243,7 +244,11 @@ function entryLine(
 	return `  ${kind} "${escapeControlCharacters(entry.name)}"${id}${credentialType}: ${facts.join('; ')}`;
 }
 
-function applyReason({ reason, condition }: PromotionMissingDependency): string | undefined {
+function applyReason({ kind, reason, condition }: PromotionMissingDependency): string | undefined {
+	// The table can exist in another project of this instance, where the workflow cannot use it.
+	if (kind === 'dataTable' && reason === 'not-on-branch') {
+		return 'not in this project and not on the branch';
+	}
 	const ofSelectedTarget =
 		condition === 'target-selected' ? APPLY_REASONS_OF_SELECTED_TARGET[reason] : undefined;
 	return ofSelectedTarget ?? APPLY_REASONS[reason];

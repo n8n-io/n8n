@@ -6,6 +6,7 @@ properties:
       - credential
       - variable
       - workflow
+      - dataTable
     description: A sub-workflow and an error workflow are both `workflow`.
   id:
     type: string

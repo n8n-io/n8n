@@ -30,6 +30,7 @@ import {
 	archivedWorkflow,
 	deletedWorkflowWarning,
 	notOnBranchCredential,
+	notOnBranchDataTable,
 	notOnBranchWorkflow,
 	otherProjectCredential,
 	outsideAccessWorkflow,
@@ -2344,6 +2345,21 @@ describe('PromotionPreviewView', () => {
 				outside.queryByTestId('promotion-preview-blocker-disabled-action'),
 			).not.toBeInTheDocument();
 			expect(outside.queryByRole('button', { name: /Add/ })).not.toBeInTheDocument();
+		});
+
+		it('should say why a missing data table is not usable, and offer no action', async () => {
+			const { getAllByTestId } = await renderIssues({
+				missingDependencies: [notOnBranchDataTable],
+			});
+
+			const outside = section(getAllByTestId, 'Outside your access (1)');
+			expect(cells(outside.getByRole('row', { name: /dt9/ }))).toEqual([
+				'dt9This data table is not in this project or on the branch. Workflows that use it will fail.',
+				'Invoice reconciliation',
+				'Data table',
+				'No access',
+				'',
+			]);
 		});
 
 		it('should tell users to create dependencies only when "Needs your action" has one to create', async () => {

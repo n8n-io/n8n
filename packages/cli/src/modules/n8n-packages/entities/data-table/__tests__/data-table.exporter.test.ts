@@ -303,4 +303,31 @@ describe('DataTableExporter', () => {
 			expect(writer.files).toEqual([]);
 		});
 	});
+
+	it('keeps the reference to a missing table without a file when the caller asks for it', async () => {
+		const { exporter, dataTableService } = makeExporter();
+		dataTableService.findDataTablesByIdsForUser.mockResolvedValue([makeDataTable({ id: 'dt1' })]);
+		const writer = new CapturingWriter();
+
+		const result = await exporter.export({
+			user,
+			requirements: [
+				makeRequirement({ workflowId: 'wf-1', dataTableId: 'dt-missing' }),
+				makeRequirement({ workflowId: 'wf-2', dataTableId: 'dt1' }),
+			],
+			writer,
+			keepMissingDataTableReferences: true,
+		});
+
+		expect(result.entries).toEqual([
+			{ id: 'dt1', name: 'Customers', target: 'data-tables/customers-dt1' },
+		]);
+		expect(result.requirements).toEqual([
+			{ id: 'dt1', name: 'Customers', usedBy: [{ kind: 'workflow', id: 'wf-2' }] },
+			{ id: 'dt-missing', name: 'dt-missing', usedBy: [{ kind: 'workflow', id: 'wf-1' }] },
+		]);
+		expect(writer.files.map(({ path }) => path)).toEqual([
+			'data-tables/customers-dt1/data-table.json',
+		]);
+	});
 });

@@ -247,6 +247,14 @@ describe('applyDependencyLines', () => {
 		]);
 	});
 
+	it('does not say that a data table is absent, because another project can hold it', () => {
+		const table = { ...OUTSIDE_ACCESS, kind: 'dataTable' as const, name: 'dt-1' };
+
+		expect(applyDependencyLines([table])).toContain(
+			'  Data table "dt-1": not in this project and not on the branch; used by Weekly report',
+		);
+	});
+
 	it('prints no reason for a reason that it does not know', () => {
 		const lines = applyDependencyLines([
 			{

@@ -313,6 +313,12 @@ export interface ExportPackageRequest {
 	 * its requirement row and gets no file. Default: every readable credential gets a file.
 	 */
 	omitCredentialsOutsideExportedProjects?: boolean;
+	/**
+	 * Promotions only. A required data table that does not exist, or that the user cannot read, keeps
+	 * its requirement row and gets no file. The import rejects such a row, so a package that a user
+	 * can import must not have one. Default: the export aborts.
+	 */
+	keepMissingDataTableReferences?: boolean;
 	/** Internal opt-out for callers that cannot import Agents or Agent folders yet. */
 	includeAgents?: boolean;
 	includeVariableValues?: boolean;

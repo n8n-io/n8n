@@ -9,7 +9,10 @@ import { Service } from '@n8n/di';
 
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import { VariableRequirementsExtractor } from '@/modules/n8n-packages/entities/variable/variable-requirements.extractor';
-import type { PackageDirectoryInventory } from '@/modules/n8n-packages';
+import {
+	DataTableRequirementsExtractor,
+	type PackageDirectoryInventory,
+} from '@/modules/n8n-packages';
 import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -52,6 +55,7 @@ import { PromotionCredentialSelectionService } from './promotion-credential-sele
 import { exportInstancePackage, type InstancePackage } from './instance-package';
 import {
 	collectCredentialReferences,
+	collectDataTableReferences,
 	collectVariableReferences,
 	collectWorkflowReferences,
 	compare,
@@ -192,6 +196,7 @@ export class ApplyPreviewService {
 		private readonly localEntities: LocalPackageEntities,
 		private readonly dependencyCheck: ApplyDependencyCheckService,
 		private readonly credentialSelection: PromotionCredentialSelectionService,
+		private readonly dataTableExtractor: DataTableRequirementsExtractor,
 	) {}
 
 	/**
@@ -381,6 +386,7 @@ export class ApplyPreviewService {
 		const [tags, tables, credentialNames, workflowNames] = await Promise.all([
 			this.localEntities.tags(unexported('tag')),
 			this.localEntities.dataTables(
+				user,
 				unexported('dataTable').map(({ id }) => id),
 				tableProjectId,
 			),
@@ -441,12 +447,14 @@ export class ApplyPreviewService {
 		};
 		const workflows = collectWorkflowReferences(scoped);
 		const credentials = collectCredentialReferences(scoped);
+		const dataTables = collectDataTableReferences(scoped, this.dataTableExtractor);
 		const check = toPreviewCheck({
 			plan,
 			inventory,
 			credentials,
 			variables: collectVariableReferences(scoped, this.variableExtractor),
 			workflows,
+			dataTables,
 			moves,
 			dependencies: await this.dependencyCheck.facts({
 				plan,
@@ -454,11 +462,36 @@ export class ApplyPreviewService {
 				applied: scoped.workflows,
 				references: workflows,
 				credentialReferences: credentials,
+				dataTableReferences: dataTables,
 				wholeInstance: selection === undefined,
 				selectionOpen,
 			}),
 		});
-		return await filterCredentialExpressions(plan.request.user, check);
+		const { user } = plan.request;
+		return await filterCredentialExpressions(user, await this.hideUnreadableSchemas(user, check));
+	}
+
+	/**
+	 * A schema change names the columns on this instance, so only a user who can read the table gets
+	 * them. Any other user gets the conflict without the columns.
+	 */
+	private async hideUnreadableSchemas(
+		user: User,
+		check: PromotionPreviewCheck,
+	): Promise<PromotionPreviewCheck> {
+		const changedIds = check.conflicts.flatMap((conflict) =>
+			conflict.code === 'destructive-change' ? conflict.id : [],
+		);
+		if (changedIds.length === 0) return check;
+		const readable = await this.localEntities.dataTables(user, changedIds, null);
+		return {
+			...check,
+			conflicts: check.conflicts.map((conflict): PromotionBindingConflict => {
+				if (conflict.code !== 'destructive-change' || readable.has(conflict.id)) return conflict;
+				const { changes: _, ...rest } = conflict;
+				return { ...rest, code: 'data-table-conflict', reason: 'schema-incompatible' };
+			}),
+		};
 	}
 
 	/**

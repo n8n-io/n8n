@@ -1243,6 +1243,172 @@ describe('resources in the preview', () => {
 		expect(details.body.details[0].after).not.toHaveProperty('rows');
 	}, 30_000);
 
+	it('promotes and applies a project whose archived and active workflows use a deleted data table', async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Orders', owner);
+		const tables = Container.get(DataTableService);
+		const columns = [{ name: 'customer', type: 'string' as const }];
+		const deleted = await tables.createDataTable(project.id, { name: 'Old orders', columns });
+		const kept = await tables.createDataTable(project.id, { name: 'Orders', columns });
+		const using = async (name: string, dataTableId: string) =>
+			await buildWorkflowReferencingDataTables({ name, project, references: [{ dataTableId }] });
+		const archived = await using('Old import', deleted.id);
+		const active = await using('Import orders', deleted.id);
+		const healthy = await using('Ship orders', kept.id);
+		const workflows = Container.get(WorkflowRepository);
+		await workflows.update(archived.id, { isArchived: true });
+		await tables.deleteDataTable(deleted.id, project.id);
+		await createInstanceEnvironments(['promote', 'apply']);
+		const agent = server.publicApiAgentWithCookie(owner);
+		const changes = `/promotions/projects/${project.id}/changes`;
+		const workflowIds = [archived.id, active.id, healthy.id];
+		const missingTable = {
+			kind: 'dataTable',
+			id: deleted.id,
+			consumers: [
+				{
+					project: { id: project.id, name: 'Orders' },
+					workflows: [
+						{ id: archived.id, name: 'Old import' },
+						{ id: active.id, name: 'Import orders' },
+					].sort((a, b) => (a.id < b.id ? -1 : 1)),
+				},
+			],
+		};
+
+		const { body: promotion } = await agent.get(`${changes}/promote`).expect(200);
+		expect(promotion.warnings).toEqual([
+			expect.objectContaining({ ...missingTable, code: 'missing-on-source' }),
+		]);
+		const { body: shown } = await agent
+			.post(`${changes}/promote/details`)
+			.send({ commitSha: promotion.commitSha, keys: [`workflow:${healthy.id}`] })
+			.expect(200);
+		expect(shown.details).toEqual([
+			expect.objectContaining({ after: expect.objectContaining({ name: 'Ship orders' }) }),
+		]);
+		const { body: promoted } = await agent
+			.post(`/promotions/projects/${project.id}/promote`)
+			.send({ workflowIds, expectedPreviewRevision: promotion.revision })
+			.expect(200);
+		expect(promoted.status).toBe('promoted');
+
+		// The branch has the file of this table, so Apply creates it again.
+		await tables.deleteDataTable(kept.id, project.id);
+		await workflows.update(active.id, { name: 'Import orders (local)' });
+		const { body: preview } = await agent.get(`${changes}/apply`).expect(200);
+		expect(preview.check.missingDependencies).toEqual([
+			expect.objectContaining({ ...missingTable, reason: 'not-on-branch', blocking: false }),
+		]);
+		const applyPath = `/promotions/projects/${project.id}/apply`;
+		const { body: blocked } = await agent.post(applyPath).send({ workflowIds }).expect(200);
+
+		expect(blocked).toMatchObject({ status: 'blocked' });
+		expect(await workflows.findOneByOrFail({ id: active.id })).toMatchObject({
+			name: 'Import orders (local)',
+		});
+		const { body: applied } = await agent
+			.post(`${applyPath}/continue`)
+			.send({
+				workflowIds,
+				expectedSource: { ...preview.source, commitSha: preview.commitSha },
+				expectedPreviewRevision: preview.revision,
+				confirmMissingDependencies: true,
+			})
+			.expect(200);
+		expect(applied).toMatchObject({ status: 'applied' });
+		expect(await workflows.findOneByOrFail({ id: active.id })).toMatchObject({
+			name: 'Import orders',
+			nodes: [
+				expect.objectContaining({
+					parameters: { dataTableId: expect.objectContaining({ value: deleted.id }) },
+				}),
+			],
+		});
+		expect(await workflows.findOneByOrFail({ id: archived.id })).toMatchObject({
+			isArchived: true,
+		});
+		expect(await tables.findDataTablesByIds([deleted.id, kept.id])).toEqual([
+			expect.objectContaining({ id: kept.id, name: 'Orders' }),
+		]);
+	}, 60_000);
+
+	it('shows the local schema of a data table on Apply only to a role that can read data tables', async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Orders', owner);
+		const tables = Container.get(DataTableService);
+		const table = await tables.createDataTable(project.id, {
+			name: 'Orders',
+			columns: [{ name: 'customer', type: 'string' }],
+		});
+		const workflow = await buildWorkflowReferencingDataTables({
+			name: 'Import orders',
+			project,
+			references: [{ dataTableId: table.id }],
+		});
+		const environments = await createInstanceEnvironments(['apply']);
+		await exportPreviewBaseline(environments.apply, owner);
+		await tables.addColumn(table.id, project.id, { name: 'localOnly', type: 'number' });
+		const role = await createCustomRoleWithScopeSlugs(
+			[
+				'promotions:apply',
+				'project:read',
+				'project:export',
+				'folder:read',
+				'workflow:read',
+				'workflow:export',
+				'workflow:update',
+			],
+			{ roleType: 'project' },
+		);
+		const member = await createMember();
+		await linkUserToProject(member, project, role.slug);
+		const tableKey = `dataTable:${table.id}`;
+		const shownTo = async (user: User) => {
+			const agent = server.publicApiAgentWithCookie(user);
+			const endpoint = `/promotions/projects/${project.id}/changes/apply`;
+			const { body: preview } = await agent.get(endpoint).expect(200);
+			const { body: details } = await agent
+				.post(`${endpoint}/details`)
+				.send({ commitSha: preview.commitSha, keys: [tableKey] })
+				.expect(200);
+			const { body: blocked } = await agent
+				.post(`/promotions/projects/${project.id}/apply`)
+				.send({ workflowIds: [workflow.id] })
+				.expect(200);
+			expect(blocked.status).toBe('blocked');
+			return {
+				details: JSON.stringify(details),
+				conflicts: [preview.check.conflicts, blocked.check.conflicts],
+			};
+		};
+
+		const shownToOwner = await shownTo(owner);
+		expect(shownToOwner.details).toContain('localOnly');
+		const removal = expect.objectContaining({
+			code: 'destructive-change',
+			changes: [expect.objectContaining({ kind: 'remove-column', column: 'localOnly' })],
+		});
+		expect(shownToOwner.conflicts).toEqual([[removal], [removal]]);
+
+		const shownToMember = await shownTo(member);
+		expect(shownToMember.details).not.toContain('localOnly');
+		const conflict = {
+			kind: 'data-table',
+			code: 'data-table-conflict',
+			id: table.id,
+			name: 'Orders',
+			reason: 'schema-incompatible',
+			consumers: [
+				{
+					project: { id: project.id, name: 'Orders' },
+					workflows: [{ id: workflow.id, name: 'Import orders' }],
+				},
+			],
+		};
+		expect(shownToMember.conflicts).toEqual([[conflict], [conflict]]);
+	}, 60_000);
+
 	it('lists sub-workflows as references that the operation does not carry, with their own dependencies', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Escalations', owner);

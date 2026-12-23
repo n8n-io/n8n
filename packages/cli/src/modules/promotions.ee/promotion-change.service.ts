@@ -276,6 +276,7 @@ export class PromotionChangeService {
 				tableProjectId: null,
 			}),
 			this.localEntities.dataTables(
+				user,
 				unindexed.flatMap((key) =>
 					key.startsWith(tablePrefix) ? [key.slice(tablePrefix.length)] : [],
 				),
@@ -335,6 +336,7 @@ export class PromotionChangeService {
 		const localTables =
 			direction === 'apply'
 				? await this.localEntities.dataTables(
+						user,
 						keys.flatMap((key) => {
 							const resource = branchIndex.get(key);
 							return resource?.type === 'dataTable' && !instanceIndex.has(key) ? [resource.id] : [];

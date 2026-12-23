@@ -124,10 +124,16 @@ export class LocalPackageEntities {
 		);
 	}
 
-	/** With a `projectId`, only the tables that this project owns. */
-	async dataTables(ids: string[], projectId: string | null): Promise<Map<string, LocalDataTable>> {
+	/** The tables that the user can read. With a `projectId`, only the ones that this project owns. */
+	async dataTables(
+		user: User,
+		ids: string[],
+		projectId: string | null,
+	): Promise<Map<string, LocalDataTable>> {
 		if (ids.length === 0 || !this.moduleRegistry.isActive('data-table')) return new Map();
-		const tables = await this.dataTableService.findDataTablesByIds(ids);
+		const tables = await this.dataTableService.findDataTablesByIdsForUser(ids, user, [
+			'dataTable:read',
+		]);
 		return new Map(
 			tables
 				.filter((table) => projectId === null || table.projectId === projectId)

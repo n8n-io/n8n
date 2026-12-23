@@ -4,6 +4,7 @@ export { FORMAT_VERSION, MANIFEST_FILE } from './spec/constants';
 export type { PackageManifest } from './spec/manifest.schema';
 export type { PackageRequirements } from './spec/requirements.schema';
 export { PackageImportConfig } from './n8n-packages.config';
+export { DataTableRequirementsExtractor } from './entities/data-table/data-table-requirements.extractor';
 export {
 	PackageDirectoryInventoryReader,
 	type PackageDirectoryInventory,

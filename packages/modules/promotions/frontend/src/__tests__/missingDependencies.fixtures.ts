@@ -156,6 +156,18 @@ export const notOnBranchWorkflow: PromotionMissingDependency = {
 	consumers: usedBy(kpiReport),
 };
 
+/** Apply: a data table that the branch and the project on this instance do not have. */
+export const notOnBranchDataTable: PromotionMissingDependency = {
+	kind: 'dataTable',
+	id: 'dt9',
+	name: 'dt9',
+	group: 'outside-access',
+	reason: 'not-on-branch',
+	accessible: false,
+	blocking: false,
+	consumers: usedBy(reconciliation),
+};
+
 /** Apply: an archived sub-workflow in a project that the user cannot access. */
 export const outsideArchivedWorkflow: PromotionMissingDependency = {
 	...archivedWorkflow,

@@ -397,13 +397,14 @@ Key points:
   `apply-selection-continue`. Take it from `promote-check` for a Promote of all team
   projects, from `list-apply-changes` for a whole-instance Apply, and from
   `list-changes <projectId> <promote|apply>` for a selection.
-- A missing dependency is a credential, variable, sub-workflow, or error workflow
-  that a workflow uses and that is not there after the operation. `list-changes`,
+- A missing dependency is a credential, variable, data table, sub-workflow, or
+  error workflow that a workflow uses and that is not there after the operation. `list-changes`,
   `list-apply-changes`, `promote-check`, and a `blocked` Apply list them by
   group, with the workflows that use them: `In another project`,
   `Outside your access`, and `Cannot be promoted` for Promote, `Needs your action`
   and `Outside your access` for Apply. Promote also lists `Warnings`: references
-  to something that does not exist on the source instance. `Other` holds the
+  to something that does not exist on the source instance, or to a data table that
+  you can't access. `Other` holds the
   entries of a group that this CLI version does not know. The output names the
   project of a dependency only in the group `In another project`, as
   `in project "<name>"`. `list-changes` and `list-apply-changes` print the

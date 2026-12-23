@@ -1,4 +1,4 @@
-import { getN8nVersion } from '@n8n/backend-common';
+import { getN8nVersion, ModuleRegistry } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { BadRequestError, UserError } from '@n8n/errors';
 import { deepFreeze } from '@n8n/utils/object/deep-freeze';
@@ -503,6 +503,7 @@ export class DerivedPackageReader {
 		private readonly dataTableExtractor: DataTableRequirementsExtractor,
 		private readonly variableExtractor: VariableRequirementsExtractor,
 		private readonly tagExtractor: TagRequirementsExtractor,
+		private readonly moduleRegistry: ModuleRegistry,
 	) {}
 
 	/** Serves `cacheKey` from the cache, or from a read in flight, before it calls `loadSource`. */
@@ -551,7 +552,9 @@ export class DerivedPackageReader {
 
 	/**
 	 * The package at a commit for an Apply, which needs one. The reader that it returns gives the
-	 * derived manifest, so the importer reads what the preview shows.
+	 * derived manifest, so the importer reads what the preview shows. Only a data table without a
+	 * file is left out, because the importer rejects it. The Apply check lists it instead. When data
+	 * tables are off, it stays, so that the importer stops the Apply.
 	 */
 	async readCommit(
 		commit: CommitPackageFiles,
@@ -559,7 +562,10 @@ export class DerivedPackageReader {
 		const derived = await this.readAtCommit(commit, async () => commit.files);
 		// The commit holds no entity files.
 		if (!derived) throw new BadRequestError(NO_APPLY_PACKAGE_MESSAGE);
-		return { ...derived, reader: new GitCommitPackageReader(commit.files, derived.manifest) };
+		const manifest = this.moduleRegistry.isActive('data-table')
+			? dataTablesWithFileOnly(derived.manifest)
+			: derived.manifest;
+		return { ...derived, reader: new GitCommitPackageReader(commit.files, manifest) };
 	}
 
 	/** Derives the package of any file source, without the cache. */
@@ -596,6 +602,19 @@ export class DerivedPackageReader {
 
 		return { inventory, manifest };
 	}
+}
+
+function dataTablesWithFileOnly(manifest: PackageManifest): PackageManifest {
+	const withFile = new Set((manifest.dataTables ?? []).map(({ id }) => id));
+	const required = manifest.requirements?.dataTables ?? [];
+	if (required.every(({ id }) => withFile.has(id))) return manifest;
+	return {
+		...manifest,
+		requirements: {
+			...manifest.requirements,
+			dataTables: required.filter(({ id }) => withFile.has(id)),
+		},
+	};
 }
 
 function isEmptyInventory(inventory: PackageDirectoryInventory): boolean {
