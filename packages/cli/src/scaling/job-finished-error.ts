@@ -16,7 +16,7 @@ export function toJobFinishedError(error: ExecutionError): JobFinishedError {
 		name: limitText(error.name),
 		message: limitText(error.message) ?? '',
 		stack: limitText(error.stack),
-		httpCode: 'httpCode' in error ? limitText(error.httpCode) : undefined,
+		httpCode: 'httpCode' in error && error.httpCode ? limitText(String(error.httpCode)) : undefined,
 		node: node && { name: node.name, type: node.type },
 	};
 }

@@ -885,6 +885,18 @@ describe('JobProcessor', () => {
 			});
 		});
 
+		it('should send a numeric HTTP code as a string', async () => {
+			const error = new NodeApiError(
+				mock<INode>(),
+				{},
+				{ message: 'Request failed', httpCode: 400 as unknown as string },
+			);
+
+			const { error: sent } = await processFailedRun(error);
+
+			expect(sent).toMatchObject({ httpCode: '400' });
+		});
+
 		it('should finish the job when a node threw a value without a message', async () => {
 			const thrown = { statusCode: 500 } as unknown as ExecutionError;
 
