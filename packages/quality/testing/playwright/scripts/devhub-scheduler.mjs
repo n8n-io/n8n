@@ -91,6 +91,7 @@ export async function planRun(specs, maxRunners, metrics) {
 		plan = await schedulerClient()('plan', {
 			changedFiles: [],
 			maxRunners,
+			...(maxRunners === 60 ? { targetDurationSeconds: 90 } : {}),
 			metrics: Object.fromEntries(
 				specs.filter(({ path }) => metrics[path]).map(({ path }) => [path, metrics[path]]),
 			),
