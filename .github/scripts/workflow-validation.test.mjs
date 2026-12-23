@@ -797,14 +797,14 @@ describe('test-e2e-reusable.yml', () => {
 	it('loads n8n during scheduled image pulls and waits for both before running tests', () => {
 		const steps = workflow.jobs.test.steps;
 		const index = (name) => steps.indexOf(stepNamed(workflow, 'test', name));
-		const start = index('Pre-pull Test Container Images');
+		const start = index('Start scheduled image pulls');
 		const load = index('Load n8n image from cache');
 		const finish = index('Wait for scheduled image pulls');
 		assert.ok(index('Setup Environment') < start);
 		assert.ok(start < load && load < finish && finish < index('Run Tests'));
-		for (const scheduler of ['', 'scheduled']) {
-			const inputs = resolveInputs(workflow, { scheduler });
-			assert.equal(evaluateStepCondition(steps[finish].if, { inputs }), scheduler !== '');
+		for (const step of [steps[start], steps[finish]]) {
+			assert.equal(evaluateStepCondition(step.if, { inputs: resolveInputs(workflow) }), false);
+			assert.equal(evaluateStepCondition(step.if, { inputs: { scheduler: 'scheduled' } }), true);
 		}
 	});
 

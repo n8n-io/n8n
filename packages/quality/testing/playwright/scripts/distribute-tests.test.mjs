@@ -248,27 +248,29 @@ describe('Shard matrix from one Playwright list pass', () => {
 		rmSync(tempDir, { recursive: true, force: true });
 	});
 
+	function schedulerRequest() {
+		vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_URL', 'https://oidc.invalid/token?job=1');
+		vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'job-token');
+		return vi
+			.spyOn(globalThis, 'fetch')
+			.mockResolvedValueOnce(Response.json({ value: 'job-identity' }));
+	}
+
 	it('schedules only the runnable impact selection and shares the same manifest across runners', async () => {
 		const output = join(tempDir, 'job-output');
 		vi.stubEnv('GITHUB_OUTPUT', output);
 		vi.stubEnv('GITHUB_RUN_ATTEMPT', '1');
-		vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_URL', 'https://oidc.invalid/token?job=1');
-		vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'job-token');
 		const selected = ['tests/e2e/a-vault.spec.ts', 'tests/e2e/m-slow.spec.ts'];
 		const run = '24457436-2d7a-4dd6-a6b5-0ffef1264345';
-		const calls = [];
-		vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
-			calls.push([
-				String(url),
-				options.headers.authorization,
-				options.body && JSON.parse(options.body),
-			]);
-			return Response.json(
-				options.body
-					? { strategy: 'dynamic', specs: selected, run, shardCount: 2, missingTimings: 0 }
-					: { value: 'job-identity' },
-			);
-		});
+		const request = schedulerRequest().mockResolvedValueOnce(
+			Response.json({
+				strategy: 'dynamic',
+				specs: selected,
+				run,
+				shardCount: 2,
+				missingTimings: 0,
+			}),
+		);
 		vi.stubEnv(
 			'PLAYWRIGHT_IMPACT_SELECTION',
 			JSON.stringify({ mode: 'scoped', specs: [...selected, DISCOVERED[4].path] }),
@@ -285,6 +287,11 @@ describe('Shard matrix from one Playwright list pass', () => {
 			}),
 		);
 		const matrix = await matrixFor(['--from-impact', '--devhub'], DISCOVERED);
+		const calls = request.mock.calls.map(([url, options]) => [
+			String(url),
+			options.headers.authorization,
+			options.body && JSON.parse(options.body),
+		]);
 		expect(calls).toEqual([
 			[
 				'https://oidc.invalid/token?job=1&audience=devhub-ci-scheduler',
@@ -324,16 +331,9 @@ describe('Shard matrix from one Playwright list pass', () => {
 	});
 
 	it('uses the existing shard packer if plan creation times out, without posting a second plan', async () => {
-		vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_URL', 'https://oidc.invalid/token');
-		vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'job-token');
-		const requests = [];
-		vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
-			if (!options.body) return Response.json({ value: 'identity' });
-			requests.push(String(url));
-			throw Error('timeout');
-		});
+		const request = schedulerRequest().mockRejectedValue(Error('timeout'));
 		const matrix = await matrixFor(['--devhub'], DISCOVERED);
-		expect(requests).toEqual(['https://devhub.services.n8n.cloud/api/v1/ci/scheduler/plan']);
+		expect(request).toHaveBeenCalledTimes(2);
 		expect(matrix.map((shard) => shard.specs)).toEqual([
 			'tests/e2e/m-slow.spec.ts',
 			'tests/e2e/a-vault.spec.ts',
@@ -342,18 +342,14 @@ describe('Shard matrix from one Playwright list pass', () => {
 	});
 
 	it('rejects a plan that loses selected specs', async () => {
-		vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_URL', 'https://oidc.invalid/token');
-		vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'job-token');
-		vi.spyOn(globalThis, 'fetch')
-			.mockResolvedValueOnce(Response.json({ value: 'identity' }))
-			.mockResolvedValueOnce(
-				Response.json({
-					strategy: 'dynamic',
-					shardCount: 1,
-					run: '24457436-2d7a-4dd6-a6b5-0ffef1264345',
-					specs: ['tests/e2e/m-slow.spec.ts'],
-				}),
-			);
+		schedulerRequest().mockResolvedValueOnce(
+			Response.json({
+				strategy: 'dynamic',
+				shardCount: 1,
+				run: '24457436-2d7a-4dd6-a6b5-0ffef1264345',
+				specs: ['tests/e2e/m-slow.spec.ts'],
+			}),
+		);
 		await expect(matrixFor(['--devhub'], DISCOVERED)).rejects.toThrow('does not match');
 	});
 

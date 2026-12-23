@@ -11,7 +11,7 @@ for a file take precedence over the checked-in snapshot.
 If no specs match, the job skips E2E. The `force-e2e` label requests the full suite
 for an empty selection. It does not expand a nonempty selection.
 
-DevHub chooses up to 30 runners. Each runner uses one Playwright process and claims
+DevHub chooses up to 40 runners. Each runner uses one Playwright process and claims
 batches from the same queue. Compatible batches reuse the worker and container stack.
 The pnpm patch for Playwright 1.66.0 adds `testRun.setShardProvider` and `testRun.workerKey`.
 It comes from a source build of Microsoft Playwright at `3c14ce782706e0a5c474a7034e5eafbd4fe0b7a4`.

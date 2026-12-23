@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
-// Run the installed dispatcher and SDK without a browser, containers, or external requests.
 function probe(mode) {
 	const dir = mkdtempSync(join(tmpdir(), 'devhub-worker-'));
 	try {
@@ -102,7 +101,6 @@ it('keeps a compatible worker across claims and reports only the two owned files
 		['runner-2', 'b.spec.js'],
 		['runner-2', 'c.spec.js'],
 	]);
-	// The SDK can PUT the final attempts after it creates a record with POST.
 	const records = events.filter((e) => e.record);
 	expect(records).toHaveLength(2);
 	expect(new Set(records.map((e) => e.record)).size).toBe(2);

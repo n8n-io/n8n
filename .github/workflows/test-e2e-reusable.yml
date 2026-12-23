@@ -90,6 +90,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(inputs.pre-generated-matrix) }}
     name: Shard ${{ matrix.shard }}
+    env:
+      PULL_IMAGES_COMMAND: pnpm --filter n8n-containers exec tsx pull-test-images.ts ${{ matrix.images }}
 
     steps:
       - name: Checkout
@@ -98,17 +100,11 @@ jobs:
           fetch-depth: 1
           ref: ${{ inputs.branch || github.ref }}
 
-      # Re-running only failed jobs reuses the old matrix. Its leases belong to a different attempt.
-      - name: Validate scheduler plan
-        if: matrix.schedulerAttempt != ''
-        env:
-          PLAN_ATTEMPT: ${{ matrix.schedulerAttempt }}
-          E2E_SCHEDULER: ${{ inputs.scheduler }}
+      - name: Reject missing or stale scheduler plan
+        if: matrix.schedulerAttempt != '' && (inputs.scheduler == '' || matrix.schedulerAttempt != github.run_attempt)
         run: |
-          if [ -z "$E2E_SCHEDULER" ] || [ "$PLAN_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
-            echo '::error::Missing or stale DevHub plan. Re-run all jobs to create a new queue.'
-            exit 1
-          fi
+          echo '::error::Missing or stale DevHub plan. Re-run all jobs to create a new queue.'
+          exit 1
 
       - name: Setup Environment
         uses: ./.github/actions/setup-nodejs
@@ -142,18 +138,13 @@ jobs:
             pnpm turbo run install-browsers --filter=n8n-playwright
           fi
 
-      # The service images do not depend on the n8n archive. Hold the lock until
-      # pnpm exits so the next step can join the pull from a different shell.
-      - name: Pre-pull Test Container Images
+      - name: Start scheduled image pulls
         if: inputs.scheduler != ''
-        env:
-          IMAGES: ${{ matrix.images }}
         run: |
-          read -ra images <<< "$IMAGES"
-          exec 9>"$RUNNER_TEMP/e2e-pull.lock"
+          read -ra pull <<< "$PULL_IMAGES_COMMAND"
+          exec 9>"$RUNNER_TEMP/e2e-pull.log"
           flock 9
-          nohup pnpm --filter n8n-containers exec tsx pull-test-images.ts "${images[@]}" \
-            </dev/null >"$RUNNER_TEMP/e2e-pull.log" 2>&1 &
+          nohup "${pull[@]}" </dev/null >&9 2>&1 &
 
       - name: Load n8n image from cache
         if: ${{ inputs.test-mode == 'docker-artifact' }}
@@ -164,12 +155,15 @@ jobs:
       - name: Wait for scheduled image pulls
         if: inputs.scheduler != ''
         run: |
-          flock -w 90 "$RUNNER_TEMP/e2e-pull.lock" true || echo '::warning::Image pre-pull is still running. Testcontainers can pull missing images.'
+          flock -w 90 "$RUNNER_TEMP/e2e-pull.log" true ||
+            echo '::warning::Image pre-pull is still running. Testcontainers can pull missing images.'
           cat "$RUNNER_TEMP/e2e-pull.log"
 
       - name: Pre-pull static shard images
         if: ${{ inputs.scheduler == '' && !contains(inputs.test-command, 'test:local') }}
-        run: pnpm --filter n8n-containers exec tsx pull-test-images.ts ${{ matrix.images }} || true
+        run: |
+          read -ra pull <<< "$PULL_IMAGES_COMMAND"
+          "${pull[@]}" || true
 
       - name: Filter specs to previous-attempt failures
         if: github.run_attempt > 1 && matrix.specs != ''
@@ -220,8 +214,11 @@ jobs:
         if: steps.shard-args.outputs.skip != 'true'
         run: |
           if [ -n "$E2E_SCHEDULER" ]; then
-            args=(--project=multi-main:e2e)
-            if [ "$FORK" = true ]; then args=(--project=sqlite:e2e --grep-invert=@licensed); fi
+            if [ "$FORK" = true ]; then
+              args=(--project=sqlite:e2e --grep-invert=@licensed)
+            else
+              args=(--project=multi-main:e2e)
+            fi
             exec pnpm --filter=n8n-playwright exec node scripts/scheduled-playwright.mjs --workers=1 "${args[@]}"
           fi
           # --pass-with-no-tests makes Playwright exit 0 when the selected specs

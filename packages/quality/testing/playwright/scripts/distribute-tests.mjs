@@ -209,7 +209,6 @@ function loadMetrics(metricsPath, rootDir) {
 		const metrics = {};
 		for (const [spec, data] of Object.entries(specs)) {
 			const { avgDuration, flakyRate } = data ?? {};
-			// DevHub accepts positive millisecond durations up to one day.
 			if (!Number.isSafeInteger(avgDuration) || avgDuration <= 0 || avgDuration > 86_400_000)
 				continue;
 			metrics[spec] = { avgDuration };
@@ -340,6 +339,26 @@ async function selectImpact() {
 	return { mode: 'scoped', specs };
 }
 
+function scheduledMatrix(plan, specs) {
+	const scheduler = JSON.stringify({ run: plan.run, specs: plan.specs });
+	appendFileSync(process.env.GITHUB_OUTPUT, 'scheduler=' + scheduler + '\n');
+	const images = getRequiredImages(
+		specs.flatMap((s) => s.capabilities),
+		specs.flatMap((s) => s.services),
+	).join(' ');
+	console.error(
+		'DevHub: %d specs on %d runners, %d missing timings',
+		specs.length,
+		plan.shardCount,
+		plan.missingTimings,
+	);
+	return Array.from({ length: plan.shardCount }, (_, i) => ({
+		shard: i + 1,
+		images,
+		schedulerAttempt: process.env.GITHUB_RUN_ATTEMPT,
+	}));
+}
+
 async function orchestrate() {
 	const { orchestration, rootDir } = (await import('../janitor.config.mjs')).default;
 	const specs = discoverSpecs(project, grepInvert)
@@ -357,28 +376,7 @@ async function orchestrate() {
 	};
 	if (matrixMode && args.includes('--devhub')) {
 		const plan = await planRun(specs, shards, metrics);
-		if (plan) {
-			// Write the selected files once, not once per matrix entry. Any runner can claim any file.
-			const scheduler = JSON.stringify({ run: plan.run, specs: plan.specs });
-			appendFileSync(process.env.GITHUB_OUTPUT, 'scheduler=' + scheduler + '\n');
-			const images = getRequiredImages(
-				specs.flatMap((s) => s.capabilities),
-				specs.flatMap((s) => s.services),
-			).join(' ');
-			console.error(
-				'DevHub: %d specs on %d runners, %d missing timings',
-				specs.length,
-				plan.shardCount,
-				plan.missingTimings,
-			);
-			return {
-				matrix: Array.from({ length: plan.shardCount }, (_, i) => ({
-					shard: i + 1,
-					images,
-					schedulerAttempt: process.env.GITHUB_RUN_ATTEMPT,
-				})),
-			};
-		}
+		if (plan) return { matrix: scheduledMatrix(plan, specs) };
 	}
 	const durations = Object.fromEntries(
 		Object.entries(metrics).map(([path, data]) => [path, data.avgDuration]),
@@ -402,11 +400,9 @@ if (selectImpactMode) {
 	} else {
 		const result = await orchestrate();
 
-		const shardsWithSpecs = result.shards;
-
 		if (result.matrix) {
 			console.log(JSON.stringify(result.matrix));
-		} else if (shardsWithSpecs.length === 0) {
+		} else if (result.shards.length === 0) {
 			console.error(
 				'\n⏭️  No specs to run — all filtered out by discovery/impact/quarantine. Skipping.\n',
 			);
@@ -414,7 +410,7 @@ if (selectImpactMode) {
 		} else {
 			console.error('\n📊 Shard Distribution:');
 			let maxShardTime = 0;
-			for (const shard of shardsWithSpecs) {
+			for (const shard of result.shards) {
 				const overhead = shard.fixtureCount * CONTAINER_STARTUP_TIME;
 				const totalTime = shard.testTime + overhead;
 				maxShardTime = Math.max(maxShardTime, totalTime);
@@ -432,7 +428,7 @@ if (selectImpactMode) {
 				`  Expected wall-clock: ~${(maxShardTime / 60_000).toFixed(1)} min (longest shard)\n`,
 			);
 
-			const matrix = shardsWithSpecs.map((shard) => ({
+			const matrix = result.shards.map((shard) => ({
 				shard: shard.shard,
 				specs: shard.specs.join(' '),
 				images: getRequiredImages(shard.capabilities, shard.services).join(' '),

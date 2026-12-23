@@ -183,55 +183,11 @@ index 4e0058a34713c7cbeffe8808e1bcd8d09b653b9f..4ebae8111fe8e2a5a2970591bd41c8bb
        if (testRun.config.configCLIOverrides.shuffle)
          testRun.config.config.metadata.shuffleSeed = testRun.config.configCLIOverrides.shuffle;
 diff --git a/types/testReporter.d.ts b/types/testReporter.d.ts
-index 1447ae2c2835468fd37928274998517f644ceb83..4525af5eb2850e409ab65b67b922623a3b5bb36e 100644
+index 1447ae2c2835468fd37928274998517f644ceb83..d914974430580d52b443ad94f42d9e4950aec38f 100644
 --- a/types/testReporter.d.ts
 +++ b/types/testReporter.d.ts
-@@ -162,7 +162,10 @@ export interface Reporter {
-    * Called once before running tests. All tests have been already discovered and put into a hierarchy of
-    * [Suite](https://playwright.dev/docs/api/class-suite)s.
-    * @param config Resolved configuration.
--   * @param suite The root suite that contains all projects, files and test cases.
-+   * @param suite The root suite that contains all projects, files and test cases. With
-+   * [testRun.setShardProvider(provider)](https://playwright.dev/docs/api/class-testrun#test-run-set-shard-provider),
-+   * this suite starts empty and gains each selected group before its first test event. Read the suite again in
-+   * [reporter.onEnd(result)](https://playwright.dev/docs/api/class-reporter#reporter-on-end) for the final selection.
-    */
-   onBegin?(config: FullConfig, suite: Suite): void;
- 
-@@ -800,6 +803,22 @@ export interface TestRun {
-    */
-   mode(suite: Suite): "serial"|"parallel"|"default";
- 
-+  /**
-+   * Registers a callback during
-+   * [reporter.preprocess(params)](https://playwright.dev/docs/api/class-reporter#reporter-preprocess) instead of
-+   * applying built-in sharding. Only one reporter can handle sharding. Requires the command-line runner, one project,
-+   * one worker and immediate retries.
-+   *
-+   * Playwright calls the provider with the remaining groups of tests and an `AbortSignal`. Return a subset of the
-+   * supplied groups by reference. Playwright runs them in its own order, then calls the provider again after all
-+   * immediate retries. Return an empty array to finish. Playwright aborts a pending request when the run is stopped.
-+   * Listing tests does not call the provider.
-+   * @param provider Receives an array of groups, each a read-only array of [TestCase](https://playwright.dev/docs/api/class-testcase)
-+   * objects, an abort signal and the compatible worker key, or an empty string if no worker is available. Returns a
-+   * promise for an array of groups.
-+   */
-+  setShardProvider(provider: ((array: ReadonlyArray<ReadonlyArray<TestCase>>, abortsignal: AbortSignal, string: string) => Promise<Array<ReadonlyArray<TestCase>>>)): void;
-+
-   /**
-    * Skips a test or every test in a suite. The test bodies are not executed and the tests are reported as skipped.
-    * @param test Test or suite to skip.
-@@ -813,6 +832,13 @@ export interface TestRun {
-    * [testRun.exclude(test)](https://playwright.dev/docs/api/class-testrun#test-run-exclude) on out-of-shard tests.
-    */
+@@ -815,2 +815,4 @@ export interface TestRun {
    skipSharding(): void;
-+
-+  /**
-+   * Returns an opaque key for comparing worker compatibility in this run. Equal keys do not guarantee reuse. Only
-+   * available during [reporter.preprocess(params)](https://playwright.dev/docs/api/class-reporter#reporter-preprocess).
-+   * @param test Test to inspect.
-+   */
++  setShardProvider(provider: (groups: ReadonlyArray<ReadonlyArray<TestCase>>, signal: AbortSignal, workerKey: string) => Promise<Array<ReadonlyArray<TestCase>>>): void;
 +  workerKey(test: TestCase): string;
  }
- 
- /**

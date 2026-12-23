@@ -22,7 +22,14 @@ const schedulerErrors = new Set([
 	'Scheduler workflow not authorized',
 ]);
 
-// A runner can outlive several GitHub identity tokens. Keep the token in this process only.
+async function readJson(response) {
+	try {
+		return await response.json();
+	} catch {
+		throw Error('Invalid JSON response during scheduler request');
+	}
+}
+
 export function schedulerClient() {
 	let token;
 	let refreshAt = 0;
@@ -36,7 +43,7 @@ export function schedulerClient() {
 			signal: AbortSignal.timeout(5000),
 		});
 		if (!response.ok) throw Error('GitHub OIDC: HTTP ' + response.status);
-		const { value } = await response.json();
+		const { value } = await readJson(response);
 		if (!value) throw Error('GitHub did not issue a scheduler token');
 		token = value;
 		refreshAt = Date.now() + 180_000;
@@ -57,14 +64,12 @@ export function schedulerClient() {
 					},
 					body,
 				});
+				if (response.ok) return await readJson(response);
 				status = response.status;
-				if (response.ok) return await response.json();
 				const detail = await response.json().catch(() => null);
-				// Do not print an arbitrary response body in a public workflow log.
 				const reason = schedulerErrors.has(detail?.error) ? ' (' + detail.error + ')' : '';
 				throw Error('DevHub scheduler ' + action + ': HTTP ' + status + reason);
 			} catch (error) {
-				// Never create a second plan. An exchange retry uses the same completion ID.
 				if (action === 'plan' || attempt >= 2 || (status < 500 && status !== 401 && status !== 429))
 					throw error;
 				if (status === 401) token = undefined;
@@ -81,7 +86,6 @@ export async function planRun(specs, maxRunners, metrics) {
 		!process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN
 	)
 		return;
-	// Janitor, Playwright discovery and quarantine have already selected the exact file list.
 	let plan;
 	try {
 		plan = await schedulerClient()('plan', {
@@ -99,7 +103,8 @@ export async function planRun(specs, maxRunners, metrics) {
 	if (plan.strategy === 'static') return;
 	if (
 		plan.strategy !== 'dynamic' ||
-		!/^[a-f0-9-]{36}$/.test(plan.run) ||
+		typeof plan.run !== 'string' ||
+		!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(plan.run) ||
 		!Number.isInteger(plan.shardCount) ||
 		plan.shardCount < 1 ||
 		plan.shardCount > Math.min(maxRunners, specs.length) ||

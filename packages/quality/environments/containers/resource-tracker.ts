@@ -112,7 +112,6 @@ export class ResourceTracker {
 		};
 		const containers = [...this.containers.values()].reverse();
 		if (options?.timeout) {
-			// Keep dependencies alive while n8n writes coverage during graceful shutdown.
 			for (const container of containers) await stop(container);
 		} else {
 			await Promise.all(containers.map(stop));

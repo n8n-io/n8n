@@ -16,7 +16,6 @@ export function qualityReporters(): ReporterDescription[] {
 		return [['html'], ...shared, ['list']];
 	}
 
-	// In dynamic runs the shard provider reports only the tests this runner claims.
 	const scheduled =
 		process.env.PW_TEST_REPORTER === resolve(__dirname, 'scripts/shard-provider.mjs');
 	return [

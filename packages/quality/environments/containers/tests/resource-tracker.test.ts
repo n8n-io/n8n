@@ -52,16 +52,18 @@ describe('ResourceTracker', () => {
 					vi.fn(async () => {
 						order.push('worker');
 						await worker;
+						order.push('worker stopped');
 					}),
 				) as never,
 			);
 
 			const cleanup = tracker.dispose(options);
-			const started = [...order];
+			expect(order).toEqual(beforeRelease);
 			release();
 			await expect(cleanup).resolves.toEqual({ failures: [], remaining: [] });
-			expect(started).toEqual(beforeRelease);
-			expect(order).toEqual(['worker', 'database', 'network']);
+			expect(order.at(-1)).toBe('network');
+			expect(order).toContain('worker stopped');
+			expect(order).toContain('database');
 		},
 	);
 

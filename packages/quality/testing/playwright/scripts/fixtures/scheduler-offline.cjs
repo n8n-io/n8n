@@ -1,4 +1,3 @@
-// Record the requests from the installed SDK without sending them to Currents.
 const { appendFileSync } = require('node:fs');
 const { gunzipSync } = require('node:zlib');
 const emit = (event) => appendFileSync('currents.jsonl', JSON.stringify(event) + '\n');
@@ -6,8 +5,8 @@ let id = 0;
 let pool;
 const stdoutUploads = new Set();
 globalThis.fetch = async (input, options) => {
-	const path = new URL(input).pathname;
-	if (new URL(input).hostname === 'oidc.invalid') return Response.json({ value: 'identity' });
+	const { pathname: path, hostname } = new URL(input);
+	if (hostname === 'oidc.invalid') return Response.json({ value: 'identity' });
 	if (path === '/api/v1/ci/scheduler/next') {
 		const { manifest, completed, runner, run } = JSON.parse(options.body);
 		if (run !== 'test-run' || runner !== 'runner-2') throw Error('wrong identity');
