@@ -112,6 +112,19 @@ const usageTotalTokens = computed(() =>
 							</N8nText>
 						</N8nTooltip>
 					</AgentSessionDetailsListItem>
+					<AgentSessionDetailsListItem
+						v-else-if="props.metadata.totalTokens > 0"
+						data-testid="agent-session-details-tokens"
+					>
+						<N8nIcon color="text-light" icon="circle-dollar-sign" />
+						<N8nText step="sm">
+							{{
+								i18n.baseText('agentSessions.details.tokenCount', {
+									interpolate: { count: totalTokens },
+								})
+							}}
+						</N8nText>
+					</AgentSessionDetailsListItem>
 					<AgentSessionDetailsListItem>
 						<N8nIcon color="text-light" icon="clock" />
 						<N8nText step="sm">{{ props.metadata.durationLabel }}</N8nText>
