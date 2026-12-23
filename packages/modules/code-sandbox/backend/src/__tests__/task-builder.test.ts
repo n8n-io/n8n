@@ -13,6 +13,7 @@ import {
 import { mock } from 'vitest-mock-extended';
 
 import { buildTaskInput, MAX_TASK_INPUT_BYTES } from '../task-builder';
+import { TaskMetrics } from '../task-metrics';
 
 const trigger: INode = {
 	id: '1',
@@ -203,14 +204,56 @@ describe('buildTaskInput', () => {
 		expect(input.data.inputData.main).toEqual([[{ json: { a: 2 } }, { json: { a: 3 } }]]);
 	});
 
-	it('rejects a task input that is too large for the code sandbox', () => {
+	it('counts UTF-8 bytes at the limit and rejects one more byte', () => {
+		const metrics = new TaskMetrics();
+		const json = { text: 'é' };
 		const request = newRequest({ code: 'return items', nodeMode: 'runOnceForAllItems' }, [
+			{ json },
+		]);
+		const overhead = buildTaskInput('task', request).length;
+		json.text += 'x'.repeat(MAX_TASK_INPUT_BYTES - overhead);
+		expect(buildTaskInput('task', request)).toHaveLength(MAX_TASK_INPUT_BYTES);
+		json.text += 'x';
+		expect(() => buildTaskInput('task', request, metrics)).toThrow(
+			'The input for node "Code" exceeds the 64 MiB sandbox limit (67,108,865 bytes).',
+		);
+		expect(metrics.finish({ outcome: 'user_error', errorCode: 'user_error' }).input).toEqual({
+			selection: 'selected',
+			bytes: 67108865,
+			rejected: true,
+		});
+	});
+
+	it('does not count unrelated results against the limit', () => {
+		const metrics = new TaskMetrics();
+		const request = newRequest({ code: 'return []', nodeMode: 'runOnceForAllItems' }, [
 			{ json: { text: 'x'.repeat(MAX_TASK_INPUT_BYTES) } },
 		]);
+		const content = buildTaskInput('task', request, metrics);
+		expect(content.length).toBeLessThan(4096);
+		expect(metrics.finish({ outcome: 'success' }).input).toEqual({
+			selection: 'selected',
+			bytes: content.length,
+			rejected: false,
+		});
+	});
 
-		expect(() => buildTaskInput('task-1', request)).toThrow(
-			'The data of node "Code" is too large for the code sandbox. The max is 64 MiB.',
-		);
+	it('records a fallback even if serialization cannot produce a byte count', () => {
+		const metrics = new TaskMetrics();
+		const request = newRequest({ code: 'return (', nodeMode: 'runOnceForAllItems' }, [
+			{
+				json: {
+					toJSON() {
+						throw new RangeError('Invalid string length');
+					},
+				},
+			},
+		]);
+		expect(() => buildTaskInput('task', request, metrics)).toThrow('64 MiB sandbox limit');
+		expect(metrics.finish({ outcome: 'user_error', errorCode: 'user_error' }).input).toEqual({
+			selection: 'parse_error',
+			rejected: true,
+		});
 	});
 
 	it('rejects a Python task', () => {
