@@ -80,7 +80,7 @@ const server = setupTestServer({
 const LINKED_EVENT = 'promotion-environment-project-linked';
 const NOT_REMOVED_WARNING = {
 	message:
-		"n8n couldn't remove the project from the repository of this Promote environment. The repository still holds the project. Remove it there by hand.",
+		"n8n couldn't commit the removal to the base branch of this Promote environment. The files of the project are still in its repository. Remove them by hand if needed.",
 };
 const UNLINKED_EVENT = 'promotion-environment-project-unlinked';
 

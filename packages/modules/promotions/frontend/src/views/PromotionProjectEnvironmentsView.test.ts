@@ -562,7 +562,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			expect(showMessage).toHaveBeenCalledWith({
 				title: 'Environment Shared staging removed',
 				message:
-					"The files of Finance, Marketing are still in the Shared staging repository, because n8n couldn't change the repository. Remove them there by hand. Linked any instances? Update their environments too.",
+					"The files of Finance, Marketing are still in the repository, because n8n couldn't commit to the base branch. Remove them by hand if needed. Linked any instances? Update their environments too.",
 				type: 'warning',
 				duration: 0,
 			}),
@@ -693,7 +693,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			await waitFor(() =>
 				expect(showMessage).toHaveBeenCalledWith({
 					title: 'Environment Billing production updated',
-					message: `Billing removed from Billing production. Its files are still in the Billing production repository, because n8n couldn't change the repository. Remove them there by hand. ${REMINDER}`,
+					message: `Billing removed from Billing production. Its files are still in the repository, because n8n couldn't commit to the base branch. Remove them by hand if needed. ${REMINDER}`,
 					type: 'warning',
 					duration: 0,
 				}),
@@ -713,7 +713,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			await waitFor(() =>
 				expect(showMessage).toHaveBeenCalledWith({
 					title: 'Environment Orders production updated',
-					message: `Billing now promotes to Orders production. The files of Orders are still in the Orders production repository, because n8n couldn't change the repository. Remove them there by hand. ${REMINDER}`,
+					message: `Billing now promotes to Orders production. The files of Orders are still in the repository, because n8n couldn't commit to the base branch. Remove them by hand if needed. ${REMINDER}`,
 					type: 'warning',
 					duration: 0,
 				}),

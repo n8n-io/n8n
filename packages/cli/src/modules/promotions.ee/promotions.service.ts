@@ -151,7 +151,7 @@ export type ProjectLeaveOutcome = { commitSha?: string; warnings?: PromotionProm
 
 const PROJECT_NOT_REMOVED_WARNING: PromotionPromoteWarning = {
 	message:
-		"n8n couldn't remove the project from the repository of this Promote environment. The repository still holds the project. Remove it there by hand.",
+		"n8n couldn't commit the removal to the base branch of this Promote environment. The files of the project are still in its repository. Remove them by hand if needed.",
 };
 
 const PROJECT_LINK_PUSH_REJECTED_MESSAGE =
