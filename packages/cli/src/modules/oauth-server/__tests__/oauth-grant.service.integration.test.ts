@@ -294,13 +294,11 @@ it('keeps the refresh token unused when the rotation fails to store the new toke
 	// insert fails. The mocked signing key cannot mint a pair for the second try.
 	vi.spyOn(tokens, 'generateTokenPair')
 		.mockReturnValueOnce({
-			tokenId: randomUUID(),
 			accessToken: 'incomplete-access',
 			refreshToken: `refresh-${otherUser.id}`,
 			audience: resourceUrl,
 		})
 		.mockReturnValue({
-			tokenId: randomUUID(),
 			accessToken: 'rotated-access',
 			refreshToken: 'rotated-refresh',
 			audience: resourceUrl,
@@ -519,7 +517,6 @@ it.runIf(process.env.DB_TYPE === 'postgresdb')(
 			return found;
 		});
 		vi.spyOn(tokens, 'generateTokenPair').mockReturnValue({
-			tokenId: randomUUID(),
 			accessToken: randomUUID(),
 			refreshToken: randomUUID(),
 			audience: resourceUrl,
@@ -556,7 +553,6 @@ it.runIf(process.env.DB_TYPE === 'postgresdb')(
 			return found;
 		});
 		vi.spyOn(tokens, 'generateTokenPair').mockReturnValue({
-			tokenId: randomUUID(),
 			accessToken: randomUUID(),
 			refreshToken: randomUUID(),
 			audience: resourceUrl,

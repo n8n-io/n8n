@@ -19,11 +19,7 @@ import { RefreshTokenRepository } from '../database/repositories/oauth-refresh-t
 import { OAUTH_ACCESS_TOKEN_TTL_SECONDS } from '../oauth-signing-key.constants';
 import { OAuthGrantRepository } from '../database/repositories/oauth-grant.repository';
 import { OAuthGrantService } from '../oauth-grant.service';
-<<<<<<< HEAD
-=======
-import { oauthFlowContext } from '../oauth-flow-context';
 import type { OAuthServerConfig } from '../oauth-server.config';
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 import { OAuthTokenService } from '../oauth-token.service';
 import { JWTVerificationError } from '../oauth.errors';
 import {
@@ -527,15 +523,10 @@ describe('OAuthTokenService', () => {
 					validRecord({ consumedAt: Date.now() - 5000 }),
 				);
 
-				const context = { reported: false };
-				const result = await oauthFlowContext.run(
-					context,
-					async () => await service.validateAndRotateRefreshToken('current-token', clientId),
-				);
+				const result = await service.validateAndRotateRefreshToken('current-token', clientId);
 
 				expect(result).toEqual(currentTokens);
 				const claims = jwtService.decodeUnverified(result.access_token);
-				expect(context).toEqual({ reported: false, refreshedTokenId: claims.jti });
 				expect(claims).toMatchObject({
 					jti: expect.any(String),
 					sub: userId,
