@@ -1,5 +1,4 @@
 import {
-	ExecutionCancelledError,
 	NodeConnectionTypes,
 	NodeOperationError,
 	parseErrorMetadata,
@@ -396,10 +395,7 @@ workflowInputs: {
 						});
 					}
 				} catch (error) {
-					if (
-						error instanceof ExecutionCancelledError ||
-						this.getExecutionCancelSignal()?.aborted
-					) {
+					if (this.getExecutionCancelSignal()?.aborted) {
 						throw error;
 					}
 

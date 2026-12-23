@@ -1,5 +1,4 @@
 import { mock } from 'vitest-mock-extended';
-import { ManualExecutionCancelledError } from 'n8n-workflow';
 import type { IExecuteFunctions, IWorkflowDataProxyData, INode } from 'n8n-workflow';
 
 import { ExecuteWorkflow } from './ExecuteWorkflow.node';
@@ -129,9 +128,9 @@ describe('ExecuteWorkflow', () => {
 		});
 
 		test('does not start the next item after the parent stops', async () => {
-			executeFunctions.executeWorkflow.mockImplementationOnce(() => {
+			executeFunctions.executeWorkflow.mockImplementationOnce(async () => {
 				parent.abort();
-				return Promise.resolve({ executionId: 'child-1', data: [[]] });
+				return await Promise.resolve({ executionId: 'child-1', data: [[]] });
 			});
 
 			await expect(executeWorkflow.execute.call(executeFunctions)).rejects.toThrow(
@@ -140,19 +139,24 @@ describe('ExecuteWorkflow', () => {
 			expect(executeFunctions.executeWorkflow).toHaveBeenCalledTimes(1);
 		});
 
-		test('rethrows cancellation even when the node continues on failure', async () => {
-			const error = new ManualExecutionCancelledError('child-1');
-			executeFunctions.executeWorkflow.mockRejectedValueOnce(error);
+		test('continues on failure for child errors when the parent is not canceled', async () => {
+			executeFunctions.getNodeParameter.mockReturnValueOnce(true);
+			executeFunctions.executeWorkflow
+				.mockRejectedValueOnce(new Error('Child timed out'))
+				.mockResolvedValueOnce({ executionId: 'child-2', data: [[{ json: { ok: true } }]] });
 
-			await expect(executeWorkflow.execute.call(executeFunctions)).rejects.toBe(error);
-			expect(executeFunctions.executeWorkflow).toHaveBeenCalledTimes(1);
+			const result = await executeWorkflow.execute.call(executeFunctions);
+
+			expect(executeFunctions.executeWorkflow).toHaveBeenCalledTimes(2);
+			expect(result[0][0]).toMatchObject({ json: { error: 'Child timed out' } });
+			expect(result[0][1]).toMatchObject({ json: { ok: true } });
 		});
 
 		test('propagates a wrapped child error when the parent stops', async () => {
 			const error = new Error('Child stopped');
-			executeFunctions.executeWorkflow.mockImplementationOnce(() => {
+			executeFunctions.executeWorkflow.mockImplementationOnce(async () => {
 				parent.abort();
-				return Promise.reject(error);
+				return await Promise.reject(error);
 			});
 
 			await expect(executeWorkflow.execute.call(executeFunctions)).rejects.toBe(error);

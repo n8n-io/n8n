@@ -2032,9 +2032,9 @@ describe('WorkflowExecuteAdditionalData', () => {
 
 			it('does not create a child if the parent stops during admission', async () => {
 				const parent = new AbortController();
-				workflowPreExecute.run.mockImplementationOnce(() => {
+				workflowPreExecute.run.mockImplementationOnce(async () => {
 					parent.abort();
-					return Promise.resolve({ admission });
+					return await Promise.resolve({ admission });
 				});
 
 				await expect(runChild(parent.signal)).rejects.toMatchObject({ name: 'AbortError' });
@@ -2043,9 +2043,9 @@ describe('WorkflowExecuteAdditionalData', () => {
 
 			it('records an awaited child as canceled if the parent stops during registration', async () => {
 				const parent = new AbortController();
-				activeExecutions.addNewRun.mockImplementationOnce(() => {
+				activeExecutions.addNewRun.mockImplementationOnce(async () => {
 					parent.abort();
-					return Promise.resolve(EXECUTION_ID);
+					return await Promise.resolve(EXECUTION_ID);
 				});
 
 				await expect(runChild(parent.signal)).rejects.toThrow(
