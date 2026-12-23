@@ -88,7 +88,10 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import type { CredentialRequest, ListQuery } from '@/requests';
-import { CredentialsTester } from '@/services/credentials-tester.service';
+import {
+	type CredentialConnectionTestKind,
+	CredentialsTester,
+} from '@/services/credentials-tester.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 
@@ -1771,6 +1774,11 @@ export class CredentialsService {
 	/** Whether n8n can run a connection test for this credential type at all. */
 	hasConnectionTest(credentialType: string): boolean {
 		return this.credentialsTester.getCredentialTestFunction(credentialType) !== undefined;
+	}
+
+	/** Whether n8n has a live connection test, a token-only OAuth2 check, or no test. */
+	getConnectionTestKind(credentialType: string): CredentialConnectionTestKind {
+		return this.credentialsTester.getConnectionTestKind(credentialType);
 	}
 
 	/**

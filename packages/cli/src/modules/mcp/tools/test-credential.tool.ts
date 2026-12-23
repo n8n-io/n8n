@@ -22,9 +22,9 @@ const inputSchema = {
 
 const outputSchema = {
 	status: z
-		.enum(['passed', 'failed', 'untestable'])
+		.enum(['passed', 'token_stored', 'failed', 'untestable'])
 		.describe(
-			"'passed': the connection test succeeded. 'failed': the connection test did not succeed. 'untestable': n8n has no connection test for this credential type.",
+			"'passed': the live connection test succeeded. 'token_stored': n8n has no live test for this OAuth2 credential type and only confirmed that a token is stored, so ask the user to verify the connection. 'failed': the connection test did not succeed. 'untestable': n8n has no connection test for this credential type.",
 		),
 	message: z
 		.string()
@@ -39,6 +39,8 @@ const MAX_MESSAGE_CHARS = 500;
 
 const CREDENTIAL_NOT_FOUND_MESSAGE = 'Credential not found or not accessible.';
 const NO_CONNECTION_TEST_MESSAGE = 'n8n has no connection test for this credential type.';
+const TOKEN_STORED_MESSAGE =
+	'An OAuth2 token is stored, but n8n has no live connection test for this credential type. Ask the user to verify the connection.';
 
 /** Scrub before the cut, so that a cut token still matches the secret patterns. */
 const toShortMessage = (text: unknown): string =>
@@ -59,8 +61,8 @@ export const createTestCredentialTool = (
 		description:
 			'Run the n8n connection test for a stored credential, as the current user. ' +
 			'Use this when a node fails with an authentication or permission error, or when you are not sure that a credential is still valid. ' +
-			"Returns the status 'passed', 'failed' or 'untestable' and a short message. Never returns credential data. " +
-			'Most tests send a live request to the external service. Some OAuth2 credential types only check that a token is stored, so a passed test does not prove that the token is valid. ' +
+			"Returns the status 'passed', 'token_stored', 'failed' or 'untestable' and a short message. Never returns credential data. " +
+			"Most credential types send a live request to the external service. Most OAuth2 credential types only check that a token is stored: those return 'token_stored' when a token is present, which does not prove that the token is valid. " +
 			'A passed test also does not show that the credential belongs to the correct account.',
 		inputSchema,
 		outputSchema,
@@ -82,27 +84,34 @@ export const createTestCredentialTool = (
 		try {
 			const result = await credentialsService.testById(user, credentialId);
 
+			// `testById` accepted the user, but it does not return the credential type.
+			const credential = await credentialsFinderService.findCredentialForUser(
+				credentialId,
+				user,
+				['credential:read'],
+				{ excludeSeeOnlyRoles: true },
+			);
+			const testKind = credential
+				? credentialsService.getConnectionTestKind(credential.type)
+				: undefined;
+
 			let status: Output['status'] = result.status === 'OK' ? 'passed' : 'failed';
-			if (status === 'failed') {
-				// `testById` accepted the user, but it does not return the credential type.
-				const credential = await credentialsFinderService.findCredentialForUser(
-					credentialId,
-					user,
-					['credential:read'],
-					{ excludeSeeOnlyRoles: true },
-				);
-				if (credential && !credentialsService.hasConnectionTest(credential.type)) {
-					status = 'untestable';
-				}
+			if (status === 'passed' && testKind === 'token_only') {
+				status = 'token_stored';
+			} else if (status === 'failed' && testKind === 'none') {
+				status = 'untestable';
 			}
 
-			const output: Output = {
-				status,
-				message:
-					status === 'untestable'
-						? NO_CONNECTION_TEST_MESSAGE
-						: toShortMessage(result.message) || `The connection test ${status}.`,
-			};
+			let message: string;
+			if (status === 'untestable') {
+				message = NO_CONNECTION_TEST_MESSAGE;
+			} else if (status === 'token_stored') {
+				message = TOKEN_STORED_MESSAGE;
+			} else {
+				message = toShortMessage(result.message) || `The connection test ${status}.`;
+			}
+
+			const output: Output = { status, message };
 
 			telemetryPayload.results = { success: true, data: { status } };
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);

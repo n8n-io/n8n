@@ -89,6 +89,7 @@ describe('CredentialsTester', () => {
 		if (typeof testFn !== 'function') expect.fail();
 
 		expect(testFn.name).toBe('oauth2CredTest');
+		expect(credentialsTester.getConnectionTestKind('oAuth2Api')).toBe('token_only');
 	});
 
 	it('should keep resolving supported nodes past one the registry cannot load', () => {
@@ -110,6 +111,7 @@ describe('CredentialsTester', () => {
 		const testFn = credentialsTester.getCredentialTestFunction('httpHeaderAuth');
 
 		expect(testFn).toEqual(expect.objectContaining({ testRequest }));
+		expect(credentialsTester.getConnectionTestKind('httpHeaderAuth')).toBe('live');
 	});
 
 	it('should report no testing function when every supported node fails to load', async () => {
@@ -119,6 +121,8 @@ describe('CredentialsTester', () => {
 		nodeTypes.getByName.mockImplementation(() => {
 			throw new UnrecognizedNodeTypeError('n8n-nodes-base', 'graphqlTool');
 		});
+
+		expect(credentialsTester.getConnectionTestKind('httpHeaderAuth')).toBe('none');
 
 		const result = await credentialsTester.testCredentials('user-1', 'httpHeaderAuth', {
 			id: 'cred-1',

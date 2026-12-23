@@ -34,7 +34,11 @@ describe('test-credential MCP tool', () => {
 		credentialsFinderService.findCredentialForUser.mockResolvedValue(
 			mock<CredentialsEntity>({ id: 'cred-1', type: credentialType }),
 		);
-		credentialsService.hasConnectionTest.mockImplementation((type) => type === 'slackApi');
+		credentialsService.getConnectionTestKind.mockImplementation((type) => {
+			if (type === 'slackApi') return 'live';
+			if (type === 'googleSheetsOAuth2Api') return 'token_only';
+			return 'none';
+		});
 	};
 
 	test('declares a read-only tool that calls an external service', () => {
@@ -56,6 +60,25 @@ describe('test-credential MCP tool', () => {
 			result: { status: 'OK', message: 'Connection successful!' },
 			credentialType: 'slackApi',
 			expected: { status: 'passed', message: 'Connection successful!' },
+		},
+		{
+			name: 'a token-only OAuth2 credential with a stored token',
+			result: { status: 'OK', message: 'Connection Successful!' },
+			credentialType: 'googleSheetsOAuth2Api',
+			expected: {
+				status: 'token_stored',
+				message:
+					'An OAuth2 token is stored, but n8n has no live connection test for this credential type. Ask the user to verify the connection.',
+			},
+		},
+		{
+			name: 'a token-only OAuth2 credential without a stored token',
+			result: { status: 'Error', message: 'Credentials are not connected to an OAuth2 account.' },
+			credentialType: 'googleSheetsOAuth2Api',
+			expected: {
+				status: 'failed',
+				message: 'Credentials are not connected to an OAuth2 account.',
+			},
 		},
 		{
 			name: 'a test that fails',
@@ -87,6 +110,22 @@ describe('test-credential MCP tool', () => {
 			parameters: { credentialId: 'cred-1' },
 			results: { success: true, data: { status: expected.status } },
 		});
+	});
+
+	test('keeps the test result when the follow-up type lookup finds no credential', async () => {
+		credentialsService.testById.mockResolvedValue({
+			status: 'Error',
+			message: 'Invalid API key',
+		});
+		credentialsFinderService.findCredentialForUser.mockResolvedValue(null);
+
+		const toolResult = await callTool();
+
+		expect(toolResult.structuredContent).toEqual({
+			status: 'failed',
+			message: 'Invalid API key',
+		});
+		expect(credentialsService.getConnectionTestKind).not.toHaveBeenCalled();
 	});
 
 	test('returns one fixed result when the credential is not available for a test', async () => {

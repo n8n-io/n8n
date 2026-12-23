@@ -1717,6 +1717,18 @@ describe('CredentialsService', () => {
 		});
 	});
 
+	describe('getConnectionTestKind', () => {
+		it.each(['live', 'token_only', 'none'] as const)(
+			'delegates to credentialsTester and returns %s',
+			(kind) => {
+				credentialsTester.getConnectionTestKind.mockReturnValue(kind);
+
+				expect(service.getConnectionTestKind('slackApi')).toBe(kind);
+				expect(credentialsTester.getConnectionTestKind).toHaveBeenCalledWith('slackApi');
+			},
+		);
+	});
+
 	describe('testById', () => {
 		it('throws CredentialNotFoundError when the user cannot use the credential', async () => {
 			credentialsFinderService.findCredentialForUser.mockResolvedValue(null);
