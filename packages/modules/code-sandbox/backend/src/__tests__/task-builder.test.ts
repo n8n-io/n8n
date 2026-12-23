@@ -190,6 +190,7 @@ describe('buildTaskInput', () => {
 		expect(expected.ok).toBe(true);
 		expect(await runTask(selected, createTaskConsole().console)).toEqual(expected);
 	});
+
 	it('sends only the items of the chunk', () => {
 		const items = [1, 2, 3, 4].map((a) => ({ json: { a } }));
 		const request = newRequest(
