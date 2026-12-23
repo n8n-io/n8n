@@ -89,7 +89,7 @@ import type { PolicyActor } from '@/policy/policy-enforcement-backend';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import type { CredentialRequest, ListQuery } from '@/requests';
 import {
-	type CredentialConnectionTestKind,
+	type ConnectionTestOutcome,
 	CredentialsTester,
 } from '@/services/credentials-tester.service';
 import { OwnershipService } from '@/services/ownership.service';
@@ -1776,11 +1776,6 @@ export class CredentialsService {
 		return this.credentialsTester.getCredentialTestFunction(credentialType) !== undefined;
 	}
 
-	/** Whether n8n has a live connection test, a token-only OAuth2 check, or no test. */
-	getConnectionTestKind(credentialType: string): CredentialConnectionTestKind {
-		return this.credentialsTester.getConnectionTestKind(credentialType);
-	}
-
 	/**
 	 * Tests a stored credential by id. Takes the user rather than a user id: testing
 	 * makes a live call with the secret, so it has to go through the finder, which
@@ -1789,6 +1784,25 @@ export class CredentialsService {
 	 * route's `credential:read` scope decorator cannot express either.
 	 */
 	async testById(user: User, credentialId: string) {
+		const storedCredential = await this.findCredentialToTest(user, credentialId);
+		const { credentials } = await this.prepareCredentialsForUse({ storedCredential, user });
+		return await this.test(user.id, credentials);
+	}
+
+	/** Same access rules as `testById`, but reports what the test proves. */
+	async testConnectionById(user: User, credentialId: string): Promise<ConnectionTestOutcome> {
+		const storedCredential = await this.findCredentialToTest(user, credentialId);
+
+		// The stored data is not the connection that a workflow uses for each user.
+		if (storedCredential.isResolvable) {
+			return { status: 'untestable', reason: 'end_user_connection' };
+		}
+
+		const { credentials } = await this.prepareCredentialsForUse({ storedCredential, user });
+		return await this.credentialsTester.testConnection(user.id, credentials.type, credentials);
+	}
+
+	private async findCredentialToTest(user: User, credentialId: string): Promise<CredentialsEntity> {
 		const storedCredential = await this.credentialsFinderService.findCredentialForUser(
 			credentialId,
 			user,
@@ -1801,8 +1815,7 @@ export class CredentialsService {
 			throw new CredentialNotFoundError(credentialId);
 		}
 
-		const { credentials } = await this.prepareCredentialsForUse({ storedCredential, user });
-		return await this.test(user.id, credentials);
+		return storedCredential;
 	}
 
 	async testWithCredentials(user: User, credentials: ICredentialsDecrypted) {

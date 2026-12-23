@@ -1,4 +1,4 @@
-import type { CredentialsFinderService, TelemetryProxy } from '@n8n/backend-services';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
@@ -7,6 +7,7 @@ import z from 'zod';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialNotFoundError } from '@/errors/credential-not-found.error';
+import type { ConnectionTestOutcome } from '@/services/credentials-tester.service';
 
 import { MCP_TEST_CREDENTIAL_TOOL_NAME, USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
@@ -24,7 +25,7 @@ const outputSchema = {
 	status: z
 		.enum(['passed', 'token_stored', 'failed', 'untestable'])
 		.describe(
-			"'passed': the live connection test succeeded. 'token_stored': n8n has no live test for this OAuth2 credential type and only confirmed that a token is stored, so ask the user to verify the connection. 'failed': the connection test did not succeed. 'untestable': n8n has no connection test for this credential type.",
+			"'passed': the live connection test succeeded. 'token_stored': n8n has no live test for this OAuth2 credential type and only confirmed that a token is stored, so ask the user to verify the connection. 'failed': the connection test did not succeed. 'untestable': n8n cannot test this credential, and the message gives the reason. This does not mean that the credential is broken.",
 		),
 	message: z
 		.string()
@@ -38,22 +39,39 @@ type Output = z.infer<z.ZodObject<typeof outputSchema>>;
 const MAX_MESSAGE_CHARS = 500;
 
 const CREDENTIAL_NOT_FOUND_MESSAGE = 'Credential not found or not accessible.';
-const NO_CONNECTION_TEST_MESSAGE = 'n8n has no connection test for this credential type.';
 const TOKEN_STORED_MESSAGE =
 	'An OAuth2 token is stored, but n8n has no live connection test for this credential type. Ask the user to verify the connection.';
+
+const UNTESTABLE_MESSAGES = {
+	no_test: 'n8n has no connection test for this credential type.',
+	token_on_first_use:
+		'n8n gets the OAuth2 token for this credential when a workflow first uses it. Run a node that uses the credential to check it.',
+	end_user_connection:
+		'Each user connects their own account to this credential, so n8n cannot test it here. Ask the user to check their connection.',
+};
 
 /** Scrub before the cut, so that a cut token still matches the secret patterns. */
 const toShortMessage = (text: unknown): string =>
 	typeof text === 'string' ? truncate(scrubSecretsInText(text), MAX_MESSAGE_CHARS) : '';
 
+const toMessage = (outcome: ConnectionTestOutcome): string => {
+	switch (outcome.status) {
+		case 'untestable':
+			return UNTESTABLE_MESSAGES[outcome.reason];
+		case 'token_stored':
+			return TOKEN_STORED_MESSAGE;
+		default:
+			return toShortMessage(outcome.message) || `The connection test ${outcome.status}.`;
+	}
+};
+
 /**
  * MCP tool that runs the n8n connection test for one stored credential as the
- * calling user. `CredentialsService.testById` decides if the user can use the credential.
+ * calling user. `CredentialsService.testConnectionById` decides if the user can use the credential.
  */
 export const createTestCredentialTool = (
 	user: User,
 	credentialsService: CredentialsService,
-	credentialsFinderService: CredentialsFinderService,
 	telemetry: TelemetryProxy,
 ): ToolDefinition<typeof inputSchema> => ({
 	name: MCP_TEST_CREDENTIAL_TOOL_NAME,
@@ -82,38 +100,10 @@ export const createTestCredentialTool = (
 		};
 
 		try {
-			const result = await credentialsService.testById(user, credentialId);
+			const outcome = await credentialsService.testConnectionById(user, credentialId);
+			const output: Output = { status: outcome.status, message: toMessage(outcome) };
 
-			// `testById` accepted the user, but it does not return the credential type.
-			const credential = await credentialsFinderService.findCredentialForUser(
-				credentialId,
-				user,
-				['credential:read'],
-				{ excludeSeeOnlyRoles: true },
-			);
-			const testKind = credential
-				? credentialsService.getConnectionTestKind(credential.type)
-				: undefined;
-
-			let status: Output['status'] = result.status === 'OK' ? 'passed' : 'failed';
-			if (status === 'passed' && testKind === 'token_only') {
-				status = 'token_stored';
-			} else if (status === 'failed' && testKind === 'none') {
-				status = 'untestable';
-			}
-
-			let message: string;
-			if (status === 'untestable') {
-				message = NO_CONNECTION_TEST_MESSAGE;
-			} else if (status === 'token_stored') {
-				message = TOKEN_STORED_MESSAGE;
-			} else {
-				message = toShortMessage(result.message) || `The connection test ${status}.`;
-			}
-
-			const output: Output = { status, message };
-
-			telemetryPayload.results = { success: true, data: { status } };
+			telemetryPayload.results = { success: true, data: { status: output.status } };
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
 			return {

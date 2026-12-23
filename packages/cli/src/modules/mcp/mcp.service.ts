@@ -761,14 +761,7 @@ export class McpService {
 			this.telemetry,
 		);
 		registerIfAllowed(listCredentialsTool);
-		registerIfAllowed(
-			createTestCredentialTool(
-				user,
-				this.credentialsService,
-				this.credentialsFinderService,
-				this.telemetry,
-			),
-		);
+		registerIfAllowed(createTestCredentialTool(user, this.credentialsService, this.telemetry));
 		registerIfAllowed(
 			createUpdateCredentialDescriptionTool(user, this.credentialsService, this.telemetry, ctx),
 		);

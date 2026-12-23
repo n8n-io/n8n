@@ -1717,18 +1717,6 @@ describe('CredentialsService', () => {
 		});
 	});
 
-	describe('getConnectionTestKind', () => {
-		it.each(['live', 'token_only', 'none'] as const)(
-			'delegates to credentialsTester and returns %s',
-			(kind) => {
-				credentialsTester.getConnectionTestKind.mockReturnValue(kind);
-
-				expect(service.getConnectionTestKind('slackApi')).toBe(kind);
-				expect(credentialsTester.getConnectionTestKind).toHaveBeenCalledWith('slackApi');
-			},
-		);
-	});
-
 	describe('testById', () => {
 		it('throws CredentialNotFoundError when the user cannot use the credential', async () => {
 			credentialsFinderService.findCredentialForUser.mockResolvedValue(null);
@@ -1800,6 +1788,62 @@ describe('CredentialsService', () => {
 				PolicyViolationError,
 			);
 			expect(credentialsTester.testCredentials).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('testConnectionById', () => {
+		const storedCredential = (overrides: Partial<CredentialsEntity> = {}) =>
+			mock<CredentialsEntity>({
+				id: 'credential-id',
+				name: 'Test Credential',
+				type: 'githubApi',
+				usageScope: 'project',
+				isResolvable: false,
+				...overrides,
+			});
+
+		it('returns the outcome of the connection test', async () => {
+			credentialsFinderService.findCredentialForUser.mockResolvedValue(storedCredential());
+			credentialsTester.testConnection.mockResolvedValue({ status: 'token_stored' });
+			vi.spyOn(service, 'decrypt').mockResolvedValue({ accessToken: 'secret-token' });
+
+			expect(await service.testConnectionById(ownerUser, 'credential-id')).toEqual({
+				status: 'token_stored',
+			});
+			expect(credentialsTester.testConnection).toHaveBeenCalledWith(
+				ownerUser.id,
+				'githubApi',
+				expect.objectContaining({ data: { accessToken: 'secret-token' } }),
+			);
+		});
+
+		it('does not decrypt or test a credential that each user connects', async () => {
+			credentialsFinderService.findCredentialForUser.mockResolvedValue(
+				storedCredential({ isResolvable: true }),
+			);
+			const decryptSpy = vi.spyOn(service, 'decrypt');
+
+			expect(await service.testConnectionById(ownerUser, 'credential-id')).toEqual({
+				status: 'untestable',
+				reason: 'end_user_connection',
+			});
+			expect(decryptSpy).not.toHaveBeenCalled();
+			expect(credentialsTester.testConnection).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			{ name: 'the user cannot use', found: null },
+			{
+				name: 'has instance scope',
+				found: storedCredential({ usageScope: 'instance', isResolvable: true }),
+			},
+		])('throws CredentialNotFoundError for a credential that $name', async ({ found }) => {
+			credentialsFinderService.findCredentialForUser.mockResolvedValue(found);
+
+			await expect(service.testConnectionById(ownerUser, 'credential-id')).rejects.toThrow(
+				CredentialNotFoundError,
+			);
+			expect(credentialsTester.testConnection).not.toHaveBeenCalled();
 		});
 	});
 
