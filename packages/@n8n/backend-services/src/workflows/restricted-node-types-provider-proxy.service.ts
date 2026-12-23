@@ -1,10 +1,11 @@
+import type { PolicyViolation } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 
 export interface RestrictedNodeTypesProvider {
 	getNodeTypeRestrictions(
 		projectId: string | null,
 		names: readonly string[],
-	): Promise<ReadonlyMap<string, string>>;
+	): Promise<ReadonlyMap<string, PolicyViolation>>;
 }
 
 @Service()
@@ -18,7 +19,7 @@ export class RestrictedNodeTypesProviderProxy implements RestrictedNodeTypesProv
 	async getNodeTypeRestrictions(
 		projectId: string | null,
 		names: readonly string[],
-	): Promise<ReadonlyMap<string, string>> {
+	): Promise<ReadonlyMap<string, PolicyViolation>> {
 		return (await this.provider?.getNodeTypeRestrictions(projectId, names)) ?? new Map();
 	}
 }

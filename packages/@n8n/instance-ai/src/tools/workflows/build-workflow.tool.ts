@@ -4,6 +4,7 @@ import {
 	instanceAiApprovalResumeSchema,
 	instanceAiConfirmationSeveritySchema,
 	instanceAiNodeVersionChangesResultSchema,
+	policyViolationSchema,
 } from '@n8n/api-types';
 import { Tool } from '@n8n/agents';
 import { hasPlaceholderDeep } from '@n8n/utils/placeholder';
@@ -46,6 +47,7 @@ import {
 import {
 	createCodeFixableRemediation,
 	createSaveFailureRemediation,
+	describeSaveFailure,
 	createSourceCompileRemediation,
 	createWorkflowModifiedExternallyRemediation,
 } from './workflow-build-remediation';
@@ -585,6 +587,8 @@ const buildWorkflowOutputSchema = z.object({
 	denied: z.boolean().optional(),
 	reason: z.string().optional(),
 	remediation: remediationMetadataSchema.optional(),
+	/** The violations of a save that a policy refused. The chat marks the restricted types with them. */
+	violations: z.array(policyViolationSchema).optional(),
 	errors: z.array(z.string()).optional(),
 	warnings: z.array(z.string()).optional(),
 });
@@ -1855,7 +1859,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 					};
 				}
 
-				const remediation = createSaveFailureRemediation(error, Boolean(binding.workflowId));
+				const { remediation, violations } = describeSaveFailure(error, Boolean(binding.workflowId));
 				binding = await markSourceBuildFailed(context, binding, sourceHash);
 				await reportFailedWorkflowBuildOutcome(context, {
 					targetWorkflowId,
@@ -1886,6 +1890,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 					workItemId: resolvedWorkItemId,
 					errors: [`Workflow save failed: ${message}`],
 					remediation,
+					...(violations?.length ? { violations } : {}),
 					...(targetEngine ? { targetEngine } : {}),
 				};
 			}

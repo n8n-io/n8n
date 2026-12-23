@@ -4,7 +4,7 @@ import { OutsideThreadProjectError } from '../../../errors/outside-thread-projec
 import { WorkflowEditorLockedError } from '../../../errors/workflow-editor-locked.error';
 import { WorkflowNotFoundError } from '../../../errors/workflow-not-found.error';
 import { WorkflowSaveConflictError } from '../../../errors/workflow-save-conflict.error';
-import { createSaveFailureRemediation } from '../workflow-build-remediation';
+import { createSaveFailureRemediation, describeSaveFailure } from '../workflow-build-remediation';
 
 describe('createSaveFailureRemediation', () => {
 	it.each([
@@ -142,5 +142,47 @@ describe('createSaveFailureRemediation', () => {
 		});
 		expect(remediation.guidance).toContain('omit workflowId');
 		expect(remediation.guidance).toContain('list_workflows');
+	});
+});
+
+describe('describeSaveFailure', () => {
+	const violation = {
+		kind: POLICY_VIOLATION_KIND.nodeTypeUnavailable,
+		checkId: 'node-type-availability',
+		message: 'Blocked',
+		subject: 'n8n-nodes-base.gmailTrigger',
+		subjectType: 'nodeType',
+		scope: 'project',
+		projectId: 'project-1',
+	};
+
+	it('returns the violations of a policy refusal with the policy remediation', () => {
+		const error = Object.assign(new Error('Blocked by policy'), {
+			isPolicyRefusal: true,
+			violations: [violation, { kind: 'no-check-id' }],
+		});
+
+		const { remediation, violations } = describeSaveFailure(error, false);
+
+		expect(violations).toEqual([violation]);
+		expect(remediation.reason).toBe('policy_refusal');
+	});
+
+	it('returns an empty list for a policy refusal whose violations cannot be read', () => {
+		const error = Object.assign(new Error('Blocked by policy'), { isPolicyRefusal: true });
+
+		expect(describeSaveFailure(error, false).violations).toEqual([]);
+	});
+
+	it('returns no violations for another save failure', () => {
+		const { remediation, violations } = describeSaveFailure(
+			new WorkflowSaveConflictError('wf-1'),
+			true,
+		);
+
+		expect(violations).toBeNull();
+		expect(remediation).toEqual(
+			createSaveFailureRemediation(new WorkflowSaveConflictError('wf-1'), true),
+		);
 	});
 });

@@ -68,6 +68,7 @@ import type {
 	WorkflowReviewBlockedDetails,
 	InstanceAiAgentFeedbackCategory,
 	InstanceAiAgentFeedbackSeverity,
+	PolicyViolation,
 } from '@n8n/api-types';
 import type { NodeJSON, OutputSchemaLookup, WorkflowJSON } from '@n8n/workflow-sdk';
 import type {
@@ -1144,7 +1145,8 @@ export interface UnavailableLocatorValue {
 export interface RestrictedNodeMatch {
 	name: string;
 	displayName: string;
-	reason: string;
+	/** Why the type is blocked and where the policy is set, as a save would report it. */
+	violation: PolicyViolation;
 }
 
 export interface InstanceAiNodeService {
