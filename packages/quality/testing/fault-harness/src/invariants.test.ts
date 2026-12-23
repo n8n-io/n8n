@@ -1,9 +1,11 @@
 import type { RunRecord } from './invariants';
 import {
+	breaksAnyOf,
 	checkWorkload,
 	everyExecutionFinished,
 	everySuccessHasItsEffect,
 	noAcceptedRequestLost,
+	noCrashWithoutKill,
 	noRepeatedEffects,
 	queueDrained,
 } from './invariants';
@@ -29,7 +31,7 @@ const healthy: RunRecord = {
 
 describe('workload invariants', () => {
 	it('find nothing wrong with a healthy run', () => {
-		expect(checkWorkload(healthy)).toEqual([]);
+		expect(checkWorkload(healthy, [])).toEqual([]);
 	});
 
 	it('flag an execution left running', () => {
@@ -71,7 +73,7 @@ describe('workload invariants', () => {
 			...healthy,
 			requests: [...healthy.requests, { ...request('d'), accepted: false }],
 		};
-		expect(checkWorkload(startingUp)).toEqual([]);
+		expect(checkWorkload(startingUp, [])).toEqual([]);
 	});
 
 	it('flag a missing effect when the execution of the request succeeded', () => {
@@ -121,5 +123,29 @@ describe('workload invariants', () => {
 		expect(queueDrained({ ...healthy, bull: { wait: ['9'], active: [] } })).toEqual([
 			{ invariant: 'queue drained', detail: { wait: ['9'], active: [] } },
 		]);
+	});
+
+	it('flag a crashed execution when no kill fault ran', () => {
+		const crashed = { ...healthy, executions: { 1: 'success', 2: 'crashed' } };
+		expect(noCrashWithoutKill(crashed, [{ kind: 'stop', target: 'worker-1' }])).toEqual([
+			{ invariant: 'no crash without a kill', detail: ['2'] },
+		]);
+	});
+
+	it('accept a crashed execution after a kill fault', () => {
+		const crashed = { ...healthy, executions: { 1: 'success', 2: 'crashed' } };
+		expect(noCrashWithoutKill(crashed, [{ kind: 'kill', target: 'worker-1' }])).toEqual([]);
+	});
+});
+
+describe('breaksAnyOf', () => {
+	const violated = new Set(['queue drained']);
+
+	it('is true when a violation breaks one of the invariants', () => {
+		expect(breaksAnyOf(violated, [{ invariant: 'queue drained', detail: {} }])).toBe(true);
+	});
+
+	it('is false when the violations break only other invariants', () => {
+		expect(breaksAnyOf(violated, [{ invariant: 'no repeated effects', detail: {} }])).toBe(false);
 	});
 });

@@ -7,7 +7,7 @@ import type { AppliedFault } from './execute';
 import { runSchedule } from './execute';
 import type { Fault, FaultKind, ScheduledFault, Upstream } from './schedule';
 import { generateSchedule } from './schedule';
-import { HOOK_DIR, hitBetween, hook } from '../hooks/control';
+import { hitCount, hook } from '../hooks/control';
 import type { HookSpec } from '../hooks/spec';
 import { FILES } from '../hooks/spec';
 import type { Violation } from '../invariants';
@@ -15,6 +15,7 @@ import { checkWorkload } from '../invariants';
 import { network } from '../network';
 import { docker, freeze, logs, signal, startAgain, waitForExit } from '../process';
 import { HarnessStack } from '../stack';
+import { scaledTimeouts } from '../timeouts';
 import { Workload } from '../workload';
 
 /** Fault hooks a chaos schedule can arm; declared on every chaos stack. */
@@ -25,7 +26,7 @@ export const CHAOS_HOOKS: HookSpec[] = [
 		target: '',
 		method: 'extendLock',
 		kind: 'drop',
-		returns: 1,
+		returns: 0,
 		lazy: true,
 	},
 	{
@@ -38,6 +39,11 @@ export const CHAOS_HOOKS: HookSpec[] = [
 	},
 ];
 
+const SCALE = 6;
+
+/** Twice the scaled Bull lock duration. */
+const LONG_JOB_MS = 2 * Number(scaledTimeouts(SCALE).QUEUE_WORKER_LOCK_DURATION);
+
 export interface ChaosOptions {
 	seed: number;
 	faults: number;
@@ -47,6 +53,8 @@ export interface ChaosOptions {
 	kinds: FaultKind[];
 	settleMs: number;
 	outDir?: string;
+	/** n8n image; the stack falls back to TEST_IMAGE_N8N. */
+	image?: string;
 }
 
 export interface ChaosResult {
@@ -112,11 +120,12 @@ function harnessExecutor(harness: HarnessStack) {
 				return;
 			case 'hook': {
 				const point = hook([container], fault.point);
-				const armedAt = Date.now();
+				const before = await logs(container);
 				await point.arm();
 				await sleep(fault.forMs);
 				await point.disarm();
-				return { hit: hitBetween(await logs(container), fault.point, armedAt, Date.now()) };
+				const after = await logs(container);
+				return { hit: hitCount(after, fault.point) > hitCount(before, fault.point) };
 			}
 		}
 	};
@@ -131,11 +140,7 @@ async function heal(harness: HarnessStack) {
 		if (status === 'paused') await freeze(container, false);
 		if (status === 'exited') await startAgain(container);
 		if (status !== 'exited') await network.restore(container).catch(() => undefined);
-		await container.exec([
-			'node',
-			'-e',
-			`const fs = require('fs'); for (const f of fs.readdirSync(${JSON.stringify(HOOK_DIR)})) if (f.endsWith('.arm')) fs.rmSync(${JSON.stringify(HOOK_DIR)} + '/' + f);`,
-		]);
+		for (const { point } of CHAOS_HOOKS) await hook([container], point).disarm();
 	}
 }
 
@@ -148,7 +153,8 @@ export async function chaosRun(
 		name: `chaos-${options.seed}`,
 		workers: options.workers,
 		runners: 'internal',
-		scale: 6,
+		image: options.image,
+		scale: SCALE,
 		hooks: CHAOS_HOOKS,
 	});
 	let started: Workload | undefined;
@@ -156,7 +162,7 @@ export async function chaosRun(
 		await harness.api.signIn();
 		const workload = await Workload.setup(harness);
 		started = workload;
-		workload.start(options.perSecond);
+		workload.start(options.perSecond, LONG_JOB_MS);
 		const applied = await runSchedule(schedule, harnessExecutor(harness), { now: Date.now, sleep });
 		const remaining = options.durationMs - Math.max(0, ...applied.map((a) => a.endedMs));
 		if (remaining > 0) await sleep(remaining);
@@ -171,7 +177,7 @@ export async function chaosRun(
 			}
 			writeFileSync(
 				join(dir, 'record.json'),
-				JSON.stringify({ schedule, applied, record }, null, 2),
+				JSON.stringify({ options, schedule, applied, record }, null, 2),
 			);
 		}
 		return {
@@ -181,7 +187,10 @@ export async function chaosRun(
 			requests: requests.length,
 			accepted: requests.filter((r) => r.accepted).length,
 			executions: Object.keys(record.executions).length,
-			violations: checkWorkload(record),
+			violations: checkWorkload(
+				record,
+				applied.map((a) => a.fault),
+			),
 		};
 	} finally {
 		await started?.stop();

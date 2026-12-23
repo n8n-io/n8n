@@ -1,4 +1,6 @@
-import { parseChaosArgs } from './chaos-args';
+import { resolve } from 'node:path';
+
+import { parseChaosArgs, replayCommand } from './chaos-args';
 
 describe('parseChaosArgs', () => {
 	it('rejects a fractional count', () => {
@@ -13,5 +15,39 @@ describe('parseChaosArgs', () => {
 
 	it('accepts seed 0', () => {
 		expect(parseChaosArgs(['--seed', '0']).seed).toBe(0);
+	});
+
+	it('resolves a relative --schedule against the current directory', () => {
+		expect(parseChaosArgs(['--schedule', 'shrunk.json']).scheduleFile).toBe(resolve('shrunk.json'));
+	});
+});
+
+describe('replayCommand', () => {
+	it('gives the flags that rebuild the same run', () => {
+		const args = parseChaosArgs(
+			[
+				'--seed',
+				'9',
+				'--faults',
+				'6',
+				'--duration',
+				'90',
+				'--rate',
+				'2',
+				'--workers',
+				'3',
+				'--kinds',
+				'kill,cut',
+				'--settle',
+				'30',
+				'--schedule',
+				'/tmp/s.json',
+			],
+			Math.random,
+			'n8nio/n8n:2.42.2',
+		);
+		const [env, , , ...flags] = replayCommand(args).split(' ');
+		const replayed = parseChaosArgs(flags, Math.random, env.replace('TEST_IMAGE_N8N=', ''));
+		expect({ ...replayed, outDir: args.outDir }).toEqual(args);
 	});
 });

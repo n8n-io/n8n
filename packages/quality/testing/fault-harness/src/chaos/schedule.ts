@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /** Deterministic pseudo-random numbers from a 32-bit seed (mulberry32). */
 export function random(seed: number) {
 	let state = seed >>> 0;
@@ -15,16 +17,25 @@ export function random(seed: number) {
 	};
 }
 
-export type Upstream = 'postgres' | 'redis';
+const upstream = z.enum(['postgres', 'redis']);
+const ms = z.number().int().nonnegative();
+const target = z.string().min(1);
+
+const faultSchema = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('kill'), target }),
+	z.object({ kind: z.literal('stop'), target }),
+	z.object({ kind: z.literal('freeze'), target, forMs: ms }),
+	z.object({ kind: z.literal('delay'), target, to: upstream, ms, forMs: ms }),
+	z.object({ kind: z.literal('cut'), target, to: upstream, forMs: ms }),
+	z.object({ kind: z.literal('hook'), target, point: z.string().min(1), forMs: ms }),
+]);
+
+const scheduleSchema = z.array(z.object({ atMs: ms, fault: faultSchema }));
+
+export type Upstream = z.infer<typeof upstream>;
 
 /** One fault the chaos driver can apply. Targets are n8n container names: main, worker-1, ... */
-export type Fault =
-	| { kind: 'kill'; target: string }
-	| { kind: 'stop'; target: string }
-	| { kind: 'freeze'; target: string; forMs: number }
-	| { kind: 'delay'; target: string; to: Upstream; ms: number; forMs: number }
-	| { kind: 'cut'; target: string; to: Upstream; forMs: number }
-	| { kind: 'hook'; target: string; point: string; forMs: number };
+export type Fault = z.infer<typeof faultSchema>;
 
 export type FaultKind = Fault['kind'];
 
@@ -111,6 +122,9 @@ export function generateSchedule(
 	}
 	return schedule.sort((a, b) => a.atMs - b.atMs);
 }
+
+export const parseSchedule = (json: string): ScheduledFault[] =>
+	scheduleSchema.parse(JSON.parse(json));
 
 export const describeFault = (fault: Fault): string =>
 	Object.entries(fault)

@@ -1,5 +1,5 @@
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import type { ChaosOptions } from '../chaos/run';
@@ -7,7 +7,7 @@ import type { FaultKind } from '../chaos/schedule';
 
 export const USAGE = `Usage: TEST_IMAGE_N8N=n8nio/n8n:<tag> pnpm chaos [--seed N] [--faults N] [--duration S]
        [--rate N] [--workers N] [--kinds kill,stop,freeze,delay,cut,hook] [--settle S]
-       [--shrink] [--repeats N] [--min-failures N] [--budget S] [--out DIR]`;
+       [--schedule FILE] [--shrink] [--repeats N] [--min-failures N] [--budget S] [--out DIR]`;
 
 const KINDS: FaultKind[] = ['kill', 'stop', 'freeze', 'delay', 'cut', 'hook'];
 
@@ -17,6 +17,8 @@ export interface ChaosArgs extends ChaosOptions {
 	minFailures: number;
 	budgetMs: number;
 	outDir: string;
+	/** A schedule file to run in place of the one the seed gives. */
+	scheduleFile?: string;
 	help: boolean;
 }
 
@@ -44,7 +46,11 @@ const timer = (name: string, ms: number) => {
 	return ms;
 };
 
-export function parseChaosArgs(argv: string[], random = Math.random): ChaosArgs {
+export function parseChaosArgs(
+	argv: string[],
+	random = Math.random,
+	image = process.env.TEST_IMAGE_N8N,
+): ChaosArgs {
 	const { values } = parseArgs({
 		args: argv,
 		options: {
@@ -55,6 +61,7 @@ export function parseChaosArgs(argv: string[], random = Math.random): ChaosArgs 
 			workers: { type: 'string', default: '2' },
 			kinds: { type: 'string', default: KINDS.join(',') },
 			settle: { type: 'string', default: '120' },
+			schedule: { type: 'string' },
 			shrink: { type: 'boolean', default: false },
 			repeats: { type: 'string', default: '3' },
 			'min-failures': { type: 'string', default: '2' },
@@ -86,6 +93,23 @@ export function parseChaosArgs(argv: string[], random = Math.random): ChaosArgs 
 		minFailures,
 		budgetMs: positive('budget', values.budget) * 1000,
 		outDir: values.out,
+		scheduleFile: values.schedule === undefined ? undefined : resolve(values.schedule),
+		image,
 		help: values.help,
 	};
+}
+
+/** The command that runs the same schedule and workload again. */
+export function replayCommand(args: ChaosArgs): string {
+	const flags = [
+		`--seed ${args.seed}`,
+		`--faults ${args.faults}`,
+		`--duration ${args.durationMs / 1000}`,
+		`--rate ${args.perSecond}`,
+		`--workers ${args.workers}`,
+		`--kinds ${args.kinds.join(',')}`,
+		`--settle ${args.settleMs / 1000}`,
+		...(args.scheduleFile ? [`--schedule ${args.scheduleFile}`] : []),
+	];
+	return `TEST_IMAGE_N8N=${args.image} pnpm chaos ${flags.join(' ')}`;
 }

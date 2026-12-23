@@ -1,4 +1,4 @@
-import { generateSchedule, random } from './schedule';
+import { generateSchedule, parseSchedule, random } from './schedule';
 import type { MenuOptions, ScheduledFault } from './schedule';
 
 const menu: MenuOptions = {
@@ -80,5 +80,18 @@ describe('generateSchedule', () => {
 		expect(() => generateSchedule(1, { ...menu, restartTargets: [] }, 1, 1)).toThrow(
 			'restart target',
 		);
+	});
+});
+
+describe('parseSchedule', () => {
+	it('reads back a generated schedule', () => {
+		const schedule = generateSchedule(7, menu, 6, 60_000);
+		expect(parseSchedule(JSON.stringify(schedule))).toEqual(schedule);
+	});
+
+	it('rejects a fault of an unknown kind', () => {
+		expect(() =>
+			parseSchedule(JSON.stringify([{ atMs: 0, fault: { kind: 'boom', target: 'main' } }])),
+		).toThrow();
 	});
 });

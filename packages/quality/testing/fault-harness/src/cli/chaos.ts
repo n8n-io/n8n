@@ -1,7 +1,11 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { chaosRun, chaosSchedule } from '../chaos/run';
-import { describeFault } from '../chaos/schedule';
+import { describeFault, parseSchedule } from '../chaos/schedule';
 import { shrink } from '../chaos/shrink';
-import { parseChaosArgs, USAGE } from './chaos-args';
+import { parseChaosArgs, replayCommand, USAGE } from './chaos-args';
+import { breaksAnyOf } from '../invariants';
 import { stopAllStacks } from '../stack';
 
 async function main(): Promise<number> {
@@ -10,9 +14,11 @@ async function main(): Promise<number> {
 		console.log(USAGE);
 		return 0;
 	}
-	if (!process.env.TEST_IMAGE_N8N) throw new Error(`set TEST_IMAGE_N8N\n${USAGE}`);
+	if (!args.image) throw new Error(`set TEST_IMAGE_N8N\n${USAGE}`);
 
-	const schedule = chaosSchedule(args);
+	const schedule = args.scheduleFile
+		? parseSchedule(readFileSync(args.scheduleFile, 'utf8'))
+		: chaosSchedule(args);
 	console.log(`seed ${args.seed}: ${schedule.length} faults over ${args.durationMs / 1000} s`);
 	for (const { atMs, fault } of schedule) console.log(`  +${atMs} ms ${describeFault(fault)}`);
 
@@ -32,19 +38,22 @@ async function main(): Promise<number> {
 			`\nshrinking: ${args.repeats} runs per candidate, ${args.minFailures} failures to keep it`,
 		);
 		const violated = new Set(result.violations.map((v) => v.invariant));
+		let candidateRuns = 0;
 		const shrunk = await shrink(
 			schedule,
 			async (candidate) => {
+				candidateRuns += 1;
+				let fails = false;
+				let outcome: string;
 				try {
-					return (await chaosRun({ ...args, outDir: undefined }, candidate)).violations.some((v) =>
-						violated.has(v.invariant),
-					);
+					const { violations } = await chaosRun({ ...args, outDir: undefined }, candidate);
+					fails = breaksAnyOf(violated, violations);
+					outcome = fails ? 'fails' : 'passes';
 				} catch (error) {
-					console.log(
-						`  candidate run failed: ${error instanceof Error ? error.message : String(error)}`,
-					);
-					return false;
+					outcome = `could not run: ${error instanceof Error ? error.message : String(error)}`;
 				}
+				console.log(`  run ${candidateRuns}: ${candidate.length} faults, ${outcome}`);
+				return fails;
 			},
 			{
 				repeats: args.repeats,
@@ -58,8 +67,12 @@ async function main(): Promise<number> {
 		);
 		for (const { atMs, fault } of shrunk.schedule)
 			console.log(`  +${atMs} ms ${describeFault(fault)}`);
+		const shrunkFile = join(args.outDir, `seed-${args.seed}-shrunk-${Date.now()}.json`);
+		mkdirSync(args.outDir, { recursive: true });
+		writeFileSync(shrunkFile, JSON.stringify(shrunk.schedule, null, 2));
+		console.log(`replay it with: ${replayCommand({ ...args, scheduleFile: shrunkFile })}`);
 	}
-	console.log(`\nlogs and records in ${args.outDir}; replay with --seed ${args.seed}`);
+	console.log(`\nlogs and records in ${args.outDir}; replay with: ${replayCommand(args)}`);
 	return result.violations.length || failedFaults.length ? 1 : 0;
 }
 
