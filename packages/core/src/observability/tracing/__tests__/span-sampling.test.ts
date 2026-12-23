@@ -228,8 +228,23 @@ describe('buildBeforeSendTransaction', () => {
 			};
 		}
 
-		it('drops a fast, successful resolve', () => {
+		afterEach(() => vi.restoreAllMocks());
+
+		it('drops a fast, successful resolve when the dice roll is at the keep rate', () => {
+			vi.spyOn(Math, 'random').mockReturnValue(0.001);
 			expect(beforeSend(requestTx({ durationMs: THRESHOLD_MS - 1 }))).toBeNull();
+		});
+
+		it('keeps a fast, successful resolve when the dice roll is below the keep rate', () => {
+			vi.spyOn(Math, 'random').mockReturnValue(0.0009);
+			const event = requestTx();
+			expect(beforeSend(event)).toBe(event);
+		});
+
+		it('keeps a slow resolve regardless of the dice roll', () => {
+			vi.spyOn(Math, 'random').mockReturnValue(0);
+			const event = requestTx({ durationMs: THRESHOLD_MS });
+			expect(beforeSend(event)).toBe(event);
 		});
 
 		it('keeps a successful resolve that lasts exactly the threshold', () => {

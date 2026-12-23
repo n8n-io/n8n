@@ -41,6 +41,9 @@ const STREAMING_INCOMING_PATHS = [
  */
 const CREDENTIALS_RESOLVE_TRANSACTION = 'POST /internal/credentials/resolve';
 
+/** Share of fast, successful credential resolves kept as baseline traces. */
+const FAST_CREDENTIALS_RESOLVE_KEEP_RATE = 0.001;
+
 const TELEMETRY_HOSTNAME = 'telemetry.n8n.io';
 
 /** Whether an incoming request path should be skipped before a server span is created. */
@@ -132,7 +135,8 @@ function reparentChildSpans(
  * Filters noise before Sentry sends a transaction:
  * - Drops transactions rooted on a `db` operation wholesale (DB queries/pool connects
  *   that became roots outside any request/job span — high volume, no signal).
- * - Drops fast, non-errored credential resolve transactions (below `slowSpanThresholdMs`).
+ * - Drops fast, non-errored credential resolve transactions (below `slowSpanThresholdMs`),
+ *   except a random `FAST_CREDENTIALS_RESOLVE_KEEP_RATE` share kept as a baseline.
  *   Slow, errored and unknown-duration ones are kept.
  * - Fast, non-errored `db`/`http.client` child spans (below `slowSpanThresholdMs`).
  *
@@ -151,7 +155,12 @@ export function buildBeforeSendTransaction(
 		// real transactions keep a non-`db` root op, so they are untouched.
 		if (asFilteredOp(event.contexts?.trace?.op) === 'db') return null;
 
-		if (isFastCredentialsResolve(event, slowSpanThresholdMs)) return null;
+		if (
+			isFastCredentialsResolve(event, slowSpanThresholdMs) &&
+			Math.random() >= FAST_CREDENTIALS_RESOLVE_KEEP_RATE
+		) {
+			return null;
+		}
 
 		if (webhook && webhook.sampleRate < 1 && isSuccessfulWebhook(event, webhook.endpoint)) {
 			if (Math.random() >= webhook.sampleRate) return null;
