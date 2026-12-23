@@ -371,6 +371,41 @@ describe('WorkflowIndexService Integration', () => {
 				expect.objectContaining({ workflowId: workflow.id, publishedVersionId: draft.versionId }),
 			);
 			expect(await credentialUsage('old-credential')).toEqual([]);
+
+			// A delayed index update for the previous publication must not restore its credential.
+			await workflowIndexService.updateIndexForPublished(draft, workflow.versionId, workflow.nodes);
+			expect(await credentialUsage('old-credential')).toEqual([]);
+			expect(await credentialUsage('new-credential')).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ publishedVersionId: null }),
+					expect.objectContaining({ publishedVersionId: draft.versionId }),
+				]),
+			);
+		});
+
+		it('should repair an index that contains both old and current publications on startup', async () => {
+			const workflow = await createWorkflow({ nodes: [httpRequestNode] });
+			await createWorkflowHistory(workflow);
+			await setActiveVersion(workflow.id, workflow.versionId);
+			await workflowIndexService.buildIndex();
+			await workflowDependencyRawRepo.insert({
+				workflowId: workflow.id,
+				workflowVersionId: workflow.versionCounter,
+				publishedVersionId: uuid(),
+				dependencyType: 'credentialId',
+				dependencyKey: 'old-credential',
+				indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
+			});
+
+			await workflowIndexService.buildIndex();
+
+			const published = await workflowDependencyRawRepo.findBy({
+				workflowId: workflow.id,
+				publishedVersionId: Not(IsNull()),
+			});
+			expect(published).toMatchObject([
+				{ publishedVersionId: workflow.versionId, dependencyKey: httpRequestNode.type },
+			]);
 		});
 
 		it('should remove published dependencies of unpublished workflows', async () => {

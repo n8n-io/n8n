@@ -465,7 +465,11 @@ describe('WorkflowDependencyRepository', () => {
 
 		it('should ignore published rows of a version that is not the current published version', async () => {
 			const workflow = await createActiveWorkflow({ name: 'Stale', nodes: [] }, project);
-			await addAgentCalls(workflow.id, 'old-version', ['agent-1']);
+			await addAgentCalls(workflow.id, workflow.activeVersionId, ['agent-1']);
+			await rawRepository.update(
+				{ workflowId: workflow.id, publishedVersionId: workflow.versionId },
+				{ publishedVersionId: 'old-version' },
+			);
 
 			expect(
 				await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', project.id, {}),
