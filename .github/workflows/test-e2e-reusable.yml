@@ -42,6 +42,10 @@ on:
         required: false
         default: false
         type: boolean
+      scheduler:
+        description: 'DevHub run ID and selected files. Empty for static shards.'
+        type: string
+        default: ''
       pre-generated-matrix:
         description: 'Pre-generated shard matrix JSON. Defaults to 1 shard; multi-shard callers pass their own.'
         required: false
@@ -93,6 +97,18 @@ jobs:
         with:
           fetch-depth: 1
           ref: ${{ inputs.branch || github.ref }}
+
+      # Re-running only failed jobs reuses the old matrix. Its leases belong to a different attempt.
+      - name: Validate scheduler plan
+        if: matrix.schedulerAttempt != ''
+        env:
+          PLAN_ATTEMPT: ${{ matrix.schedulerAttempt }}
+          E2E_SCHEDULER: ${{ inputs.scheduler }}
+        run: |
+          if [ -z "$E2E_SCHEDULER" ] || [ "$PLAN_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+            echo '::error::Missing or stale DevHub plan. Re-run all jobs to create a new queue.'
+            exit 1
+          fi
 
       - name: Setup Environment
         uses: ./.github/actions/setup-nodejs
@@ -148,6 +164,7 @@ jobs:
           echo "specs=$FILTERED" >> "$GITHUB_OUTPUT"
 
       - name: Resolve shard args
+        if: inputs.scheduler == ''
         id: shard-args
         env:
           # On retry, prefer the filtered subset (failed specs from previous attempt)
@@ -183,6 +200,11 @@ jobs:
       - name: Run Tests
         if: steps.shard-args.outputs.skip != 'true'
         run: |
+          if [ -n "$E2E_SCHEDULER" ]; then
+            args=(--project=multi-main:e2e)
+            if [ "$FORK" = true ]; then args=(--project=sqlite:e2e --grep-invert=@licensed); fi
+            exec pnpm --filter=n8n-playwright exec node scripts/scheduled-playwright.mjs --workers=1 "${args[@]}"
+          fi
           # --pass-with-no-tests makes Playwright exit 0 when the selected specs
           # resolve to zero runnable tests. Covers the impact-map vs current-suite
           # skew window: a spec the committed coverage map points at may have been
@@ -193,6 +215,9 @@ jobs:
           # shellcheck disable=SC2086
           $TEST_COMMAND --workers="$WORKERS" $SHARD_ARGS --pass-with-no-tests
         env:
+          E2E_SCHEDULER: ${{ inputs.scheduler }}
+          E2E_RUNNER: shard-${{ matrix.shard }}
+          FORK: ${{ github.event.pull_request.head.repo.fork == true }}
           # Protect args from template injections
           TEST_COMMAND: ${{ inputs.test-command }}
           # Uses pre-distributed specs if orchestration enabled, otherwise falls back to Playwright sharding
@@ -254,3 +279,23 @@ jobs:
       - name: Revoke Currents OIDC credential
         if: ${{ always() && env.CURRENTS_RECORD_KEY != '' }}
         run: pnpm --filter=n8n-playwright exec currents ci auth revoke || true
+
+  scheduler-status:
+    name: Check scheduled specs
+    needs: test
+    if: ${{ !cancelled() && inputs.scheduler != '' }}
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.branch || github.ref }}
+          persist-credentials: false
+          sparse-checkout: packages/quality/testing/playwright/scripts/devhub-scheduler.mjs
+          sparse-checkout-cone-mode: false
+      - name: Verify all selected specs finished
+        env:
+          E2E_SCHEDULER: ${{ inputs.scheduler }}
+        run: node packages/quality/testing/playwright/scripts/devhub-scheduler.mjs

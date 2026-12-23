@@ -16,12 +16,17 @@ export function qualityReporters(): ReporterDescription[] {
 		return [['html'], ...shared, ['list']];
 	}
 
+	// In dynamic runs the batch reporter only sends tests claimed by this runner.
+	const batchReporting =
+		process.env.PW_TEST_REPORTER === resolve(__dirname, 'scripts/batch-currents.mjs');
 	return [
 		['list'],
 		['junit', { outputFile: process.env.PLAYWRIGHT_JUNIT_OUTPUT_NAME ?? 'results.xml' }],
 		['html', { open: 'never' }],
 		['json', { outputFile: 'test-results.json' }],
-		...(process.env.CURRENTS_RECORD_KEY ? [currentsReporter(currentsConfig)] : []),
+		...(process.env.CURRENTS_RECORD_KEY && !batchReporting
+			? [currentsReporter(currentsConfig)]
+			: []),
 		...shared,
 	];
 }

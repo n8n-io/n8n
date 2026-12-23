@@ -1,5 +1,5 @@
 import { execFileSync } from 'child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -248,6 +248,94 @@ describe('Shard matrix from one Playwright list pass', () => {
 		rmSync(tempDir, { recursive: true, force: true });
 	});
 
+	it('schedules only the runnable impact selection and shares the same manifest across runners', async () => {
+		const output = join(tempDir, 'job-output');
+		vi.stubEnv('GITHUB_OUTPUT', output);
+		vi.stubEnv('GITHUB_RUN_ATTEMPT', '1');
+		vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_URL', 'https://oidc.invalid/token?job=1');
+		vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'job-token');
+		const selected = ['tests/e2e/a-vault.spec.ts', 'tests/e2e/m-slow.spec.ts'];
+		const run = '24457436-2d7a-4dd6-a6b5-0ffef1264345';
+		const calls = [];
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+			calls.push([
+				String(url),
+				options.headers.authorization,
+				options.body && JSON.parse(options.body),
+			]);
+			return Response.json(
+				options.body
+					? { strategy: 'dynamic', specs: selected, run, shardCount: 2 }
+					: { value: 'job-identity' },
+			);
+		});
+		vi.stubEnv(
+			'PLAYWRIGHT_IMPACT_SELECTION',
+			JSON.stringify({ mode: 'scoped', specs: [...selected, DISCOVERED[4].path] }),
+		);
+		const matrix = await matrixFor(['--from-impact', '--devhub'], DISCOVERED);
+		expect(calls).toEqual([
+			[
+				'https://oidc.invalid/token?job=1&audience=devhub-ci-scheduler',
+				'Bearer job-token',
+				undefined,
+			],
+			[
+				'https://devhub.services.n8n.cloud/api/v1/ci/scheduler/plan',
+				'Bearer job-identity',
+				{
+					changedFiles: [],
+					maxRunners: 4,
+					specs: selected.map((path) => ({ path, fixturePools: ['pool:' + path] })),
+				},
+			],
+		]);
+		expect(matrix).toEqual(
+			[1, 2].map((shard) => ({
+				shard,
+				schedulerAttempt: '1',
+				images: 'caddy n8n postgres redis taskRunner vault',
+			})),
+		);
+		expect(readFileSync(output, 'utf8').trim()).toBe(
+			'scheduler=' + JSON.stringify({ run, specs: selected }),
+		);
+	});
+
+	it('uses the existing shard packer if plan creation times out, without posting a second plan', async () => {
+		vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_URL', 'https://oidc.invalid/token');
+		vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'job-token');
+		const requests = [];
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+			if (!options.body) return Response.json({ value: 'identity' });
+			requests.push(String(url));
+			throw Error('timeout');
+		});
+		const matrix = await matrixFor(['--devhub'], DISCOVERED);
+		expect(requests).toEqual(['https://devhub.services.n8n.cloud/api/v1/ci/scheduler/plan']);
+		expect(matrix.map((shard) => shard.specs)).toEqual([
+			'tests/e2e/m-slow.spec.ts',
+			'tests/e2e/a-vault.spec.ts',
+			'tests/e2e/z-proxy.spec.ts',
+		]);
+	});
+
+	it('rejects a plan that loses selected specs', async () => {
+		vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_URL', 'https://oidc.invalid/token');
+		vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'job-token');
+		vi.spyOn(globalThis, 'fetch')
+			.mockResolvedValueOnce(Response.json({ value: 'identity' }))
+			.mockResolvedValueOnce(
+				Response.json({
+					strategy: 'dynamic',
+					shardCount: 1,
+					run: '24457436-2d7a-4dd6-a6b5-0ffef1264345',
+					specs: ['tests/e2e/m-slow.spec.ts'],
+				}),
+			);
+		await expect(matrixFor(['--devhub'], DISCOVERED)).rejects.toThrow('does not match');
+	});
+
 	it('uses fresh durations for packing and keeps saved timings for missing specs', async () => {
 		vi.stubEnv('PLAYWRIGHT_LIVE_METRICS', join(tempDir, 'live.json'));
 		writeFileSync(
@@ -320,6 +408,27 @@ describe('Shard matrix from one Playwright list pass', () => {
 			expect(JSON.parse(log.mock.calls[0][0])).toEqual({ mode: 'scoped', specs: [] });
 			expect(execFileSync).toHaveBeenCalledTimes(1);
 			expect(execFileSync.mock.calls[0][1]).not.toContain('--list');
+		},
+	);
+
+	it.each([
+		{ specs: [], expected: { mode: 'broad' } },
+		{
+			specs: ['tests/e2e/m-slow.spec.ts'],
+			expected: { mode: 'scoped', specs: ['tests/e2e/m-slow.spec.ts'] },
+		},
+	])(
+		'honors force-e2e without widening a nonempty selection: $specs',
+		async ({ specs, expected }) => {
+			vi.stubEnv('PLAYWRIGHT_FORCE_E2E', 'true');
+			process.argv = [
+				'node',
+				'distribute-tests.mjs',
+				'--select-impact',
+				'--files=packages/cli/src/server.ts',
+			];
+			await distribute({ mode: 'scoped', specs });
+			expect(JSON.parse(log.mock.calls[0][0])).toEqual(expected);
 		},
 	);
 

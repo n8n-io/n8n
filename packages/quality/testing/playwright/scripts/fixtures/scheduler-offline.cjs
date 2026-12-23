@@ -1,0 +1,51 @@
+// Record the requests from the installed SDK without sending them to Currents.
+const { appendFileSync } = require('node:fs');
+const { gunzipSync } = require('node:zlib');
+const emit = (event) => appendFileSync('currents.jsonl', JSON.stringify(event) + '\n');
+let id = 0;
+let pool;
+globalThis.fetch = async (input, options) => {
+	const path = new URL(input).pathname;
+	if (new URL(input).hostname === 'oidc.invalid') return Response.json({ value: 'identity' });
+	if (path === '/api/v1/ci/scheduler/next') {
+		const { manifest, completed, runner, run } = JSON.parse(options.body);
+		if (run !== 'test-run' || runner !== 'runner-2') throw Error('wrong identity');
+		if (manifest) {
+			if (Object.keys(manifest).sort().join(',') !== 'a.spec.js,b.spec.js,c.spec.js')
+				throw Error('wrong selection');
+			pool = manifest['b.spec.js'].pool;
+		}
+		if (completed && process.env.MODE === 'lost')
+			return Response.json({ error: 'Unknown run' }, { status: 400 });
+		const file = completed ? (completed.id === 'b.spec.js' ? 'c.spec.js' : null) : 'b.spec.js';
+		return Response.json({
+			leaseMs: 60000,
+			batch: file && { id: file, runner, pool, specs: [file] },
+		});
+	}
+	const bytes = Buffer.from(await new Response(options.body).arrayBuffer());
+	if (path.startsWith('/upload/')) {
+		if (bytes.toString().startsWith('attempt-')) emit({ attachment: bytes.toString() });
+		return Response.json({});
+	}
+	const data = bytes.length ? JSON.parse(bytes[0] === 31 ? gunzipSync(bytes) : bytes) : {};
+	if (path === '/runs/v1') {
+		emit({ inventory: data.fullTestSuite.flatMap((p) => p.tests).length });
+		return Response.json({
+			runId: 'offline',
+			groupId: 'offline',
+			machineId: data.machineId,
+			runUrl: 'http://127.0.0.1:1/local',
+		});
+	}
+	if (path.endsWith('/instances/v1')) {
+		emit({ machine: data.machineId, spec: data.spec });
+		return Response.json({ instanceId: 'spec-' + ++id, claimedCount: 1 });
+	}
+	if (path.startsWith('/artifacts/'))
+		return Response.json({ uploadUrl: 'http://127.0.0.1:1/upload/' + ++id });
+	if (path === '/test-record') emit({ record: data.testId });
+	if (path.startsWith('/test-record') && data._d)
+		emit({ final: data.attempts.map((a) => a.status) });
+	return Response.json({ recordId: 'record-' + ++id });
+};

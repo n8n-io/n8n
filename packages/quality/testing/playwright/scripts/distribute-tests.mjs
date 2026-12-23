@@ -31,12 +31,13 @@
 
 import { distributeShards } from '@n8n/test-impact';
 import { execFileSync } from 'child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
+import { planRun } from './devhub-scheduler.mjs';
 import { getRequiredImages } from './distribution-images.mjs';
 import { buildArgs, resolveMapPath } from './select-affected-e2e.mjs';
 
@@ -327,6 +328,7 @@ async function selectImpact() {
 	const specs = [...impactSpecs]
 		.filter((specPath) => specPath.startsWith(specFilter) && !QUARANTINE.has(specPath))
 		.sort((a, b) => a.localeCompare(b));
+	if (!specs.length && process.env.PLAYWRIGHT_FORCE_E2E === 'true') return { mode: 'broad' };
 	return { mode: 'scoped', specs };
 }
 
@@ -341,6 +343,26 @@ async function orchestrate() {
 		)
 		// The order of the specs changes the packing.
 		.sort((a, b) => a.path.localeCompare(b.path));
+	if (matrixMode && args.includes('--devhub')) {
+		const plan = await planRun(specs, shards);
+		if (plan) {
+			// Write the selected files once, not once per matrix entry. Any runner can claim any file.
+			const scheduler = JSON.stringify({ run: plan.run, specs: plan.specs });
+			appendFileSync(process.env.GITHUB_OUTPUT, 'scheduler=' + scheduler + '\n');
+			const images = getRequiredImages(
+				specs.flatMap((s) => s.capabilities),
+				specs.flatMap((s) => s.services),
+			).join(' ');
+			console.error('DevHub: %d specs on %d runners', specs.length, plan.shardCount);
+			return {
+				matrix: Array.from({ length: plan.shardCount }, (_, i) => ({
+					shard: i + 1,
+					images,
+					schedulerAttempt: process.env.GITHUB_RUN_ATTEMPT,
+				})),
+			};
+		}
+	}
 	const metrics = {
 		...loadMetrics(orchestration.metricsPath, rootDir),
 		...loadMetrics(process.env.PLAYWRIGHT_LIVE_METRICS, rootDir),
@@ -366,7 +388,9 @@ if (selectImpactMode) {
 
 		const shardsWithSpecs = result.shards;
 
-		if (shardsWithSpecs.length === 0) {
+		if (result.matrix) {
+			console.log(JSON.stringify(result.matrix));
+		} else if (shardsWithSpecs.length === 0) {
 			console.error(
 				'\n⏭️  No specs to run — all filtered out by discovery/impact/quarantine. Skipping.\n',
 			);
