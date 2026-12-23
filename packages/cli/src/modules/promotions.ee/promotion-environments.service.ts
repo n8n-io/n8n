@@ -36,6 +36,7 @@ import {
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { PromotionEnvironment } from './database/entities/promotion-environment.entity';
+import type { NamedRef } from './promotion-commit-message';
 import type { PromotionProvider } from './database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from './database/repositories/promotion-environment-project.repository';
 import {
@@ -337,53 +338,16 @@ export class PromotionEnvironmentsService {
 		} = await this.getEntity(id);
 		const { closed, deleted, providerDeleted, projectIds, removal } =
 			await this.checkoutCleanup.deleteEnvironment(environmentId, async (signal) => {
-				let removal: ProjectLeaveOutcome = {};
-				if (direction === 'promote') {
-					const links = await this.linkRepository.findLinksByEnvironmentIds([environmentId]);
-					for (const link of links) {
-						await this.assertProjectHasNoOpenReviews(
-							{ environmentId, environmentName: name },
-							{ id: link.projectId, name: link.projectName },
-						);
-					}
-					for (const link of links) {
-						removal = await this.promotionsService.removeProjectFromProjectEnvironment(
-							environmentId,
-							{ id: link.projectId, name: link.projectName },
-							actor,
-							signal,
-						);
-					}
-				}
-				// Close first: the delete clears the environment of its reviews.
+				const removal =
+					direction === 'promote'
+						? await this.removeLinkedProjectsFromRepository(environmentId, name, actor, signal)
+						: {};
 				const rows = await this.afterRemoval(
 					removal,
 					AFTER_PUSHED_REMOVAL.delete,
 					{ environmentId, userId: actor.id },
 					signal,
-					async () =>
-						await mapPromotionConflicts(
-							async () =>
-								await this.txRunner.run({}, async (trxCtx) => {
-									await this.environmentRepository.lockEnvironmentForDelete(environmentId, trxCtx);
-									const projectIds = await this.linkRepository.lockProjectIdsForEnvironmentDelete(
-										environmentId,
-										trxCtx,
-									);
-									const closed = await this.reviewRepository.closeOpenByEnvironmentId(
-										environmentId,
-										new Date(),
-										trxCtx,
-									);
-									const deleted = await this.environmentRepository.deleteEnvironment(
-										environmentId,
-										trxCtx,
-									);
-									const providerDeleted =
-										deleted && (await this.providersService.deleteIfUnused(provider.id, trxCtx));
-									return { closed, deleted, providerDeleted, projectIds };
-								}),
-						),
+					async () => await this.deleteEnvironmentRows(environmentId, provider.id),
 				);
 				return { ...rows, removal };
 			});
@@ -518,33 +482,10 @@ export class PromotionEnvironmentsService {
 		const project = await this.getTeamProject(projectId);
 		const { removed, removal } =
 			direction === 'promote'
-				? await this.environmentLock.run(environmentId, async (signal) => {
-						// A project Promote opens its review under this lease, so none appears before the delete.
-						await this.assertProjectHasNoOpenReviews(
-							{ environmentId, environmentName: environment.name },
-							project,
-						);
-						const removal = await this.promotionsService.removeProjectFromProjectEnvironment(
-							environmentId,
-							project,
-							user,
-							signal,
-						);
-						const removed = await this.afterRemoval(
-							removal,
-							AFTER_PUSHED_REMOVAL.unlink,
-							{ environmentId, projectId, userId: user.id },
-							signal,
-							async () => {
-								throwIfLockLost(signal);
-								return await this.linkRepository.unlinkProject(projectId, environmentId);
-							},
-						);
-						return { removed, removal };
-					})
+				? await this.unlinkFromPromoteEnvironment(environment, project, user)
 				: {
 						removed: await this.linkRepository.unlinkProject(projectId, environmentId),
-						removal: {} satisfies ProjectLeaveOutcome,
+						removal: {},
 					};
 
 		if (removed > 0) {
@@ -736,6 +677,86 @@ export class PromotionEnvironmentsService {
 				'This promotion environment already has a linked project. An environment can have one project.',
 			);
 		}
+	}
+
+	private async removeLinkedProjectsFromRepository(
+		environmentId: string,
+		environmentName: string,
+		actor: User,
+		signal: AbortSignal,
+	): Promise<ProjectLeaveOutcome> {
+		const links = await this.linkRepository.findLinksByEnvironmentIds([environmentId]);
+		for (const link of links) {
+			await this.assertProjectHasNoOpenReviews(
+				{ environmentId, environmentName },
+				{ id: link.projectId, name: link.projectName },
+			);
+		}
+		let removal: ProjectLeaveOutcome = {};
+		for (const link of links) {
+			removal = await this.promotionsService.removeProjectFromProjectEnvironment(
+				environmentId,
+				{ id: link.projectId, name: link.projectName },
+				actor,
+				signal,
+			);
+		}
+		return removal;
+	}
+
+	private async deleteEnvironmentRows(environmentId: string, providerId: string) {
+		return await mapPromotionConflicts(
+			async () =>
+				await this.txRunner.run({}, async (trxCtx) => {
+					await this.environmentRepository.lockEnvironmentForDelete(environmentId, trxCtx);
+					const projectIds = await this.linkRepository.lockProjectIdsForEnvironmentDelete(
+						environmentId,
+						trxCtx,
+					);
+					// Close first: the delete clears the environment of its reviews.
+					const closed = await this.reviewRepository.closeOpenByEnvironmentId(
+						environmentId,
+						new Date(),
+						trxCtx,
+					);
+					const deleted = await this.environmentRepository.deleteEnvironment(environmentId, trxCtx);
+					const providerDeleted =
+						deleted && (await this.providersService.deleteIfUnused(providerId, trxCtx));
+					return { closed, deleted, providerDeleted, projectIds };
+				}),
+		);
+	}
+
+	private async unlinkFromPromoteEnvironment(
+		environment: PromotionEnvironment,
+		project: NamedRef,
+		user: User,
+	): Promise<{ removed: number; removal: ProjectLeaveOutcome }> {
+		const environmentId = environment.id;
+		return await this.environmentLock.run(environmentId, async (signal) => {
+			// A project Promote opens its review under this lease, so none appears before the delete.
+			await this.assertProjectHasNoOpenReviews(
+				{ environmentId, environmentName: environment.name },
+				project,
+			);
+			const removal = await this.promotionsService.removeProjectFromProjectEnvironment(
+				environmentId,
+				project,
+				user,
+				signal,
+			);
+			const removed = await this.afterRemoval(
+				removal,
+				AFTER_PUSHED_REMOVAL.unlink,
+				{ environmentId, projectId: project.id, userId: user.id },
+				signal,
+				async () => {
+					throwIfLockLost(signal);
+					return await this.linkRepository.unlinkProject(project.id, environmentId);
+				},
+			);
+			return { removed, removal };
+		});
 	}
 
 	private async afterRemoval<T>(

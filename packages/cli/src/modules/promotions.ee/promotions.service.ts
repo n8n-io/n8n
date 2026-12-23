@@ -531,13 +531,7 @@ export class PromotionsService {
 		signal: AbortSignal,
 	): Promise<ProjectRemoval | null> {
 		try {
-			const pushed = await this.pushProjectRemoval(
-				input,
-				project,
-				actor,
-				signal,
-				buildProjectLeaveCommitMessage(project),
-			);
+			const pushed = await this.pushProjectRemoval(input, project, actor, signal);
 			return pushed && { instanceEnvironmentId: input.environmentId, commitSha: pushed.commitSha };
 		} catch (error) {
 			if (error instanceof PromotionPushRejectedError) {
@@ -561,13 +555,7 @@ export class PromotionsService {
 		throwIfLockLost(signal);
 		try {
 			const input = await this.resolver.resolveForEnvironment(environmentId, 'promote');
-			const pushed = await this.pushProjectRemoval(
-				input,
-				project,
-				actor,
-				signal,
-				buildProjectLeaveCommitMessage(project),
-			);
+			const pushed = await this.pushProjectRemoval(input, project, actor, signal);
 			if (pushed) return { commitSha: pushed.commitSha };
 			throwIfLockLost(signal);
 			return {};
@@ -592,7 +580,6 @@ export class PromotionsService {
 		project: NamedRef,
 		actor: User,
 		signal: AbortSignal,
-		commitMessage: string,
 	): Promise<{ commitSha: string } | null> {
 		const checkout = {
 			remoteUrl: repositoryUrl(input),
@@ -618,7 +605,7 @@ export class PromotionsService {
 		return await this.gitService.commitAndPush({
 			...checkout,
 			author: this.commitAuthor(actor),
-			commitMessage,
+			commitMessage: buildProjectLeaveCommitMessage(project),
 			force: false,
 			stagePathspec: PACKAGE_SUBFOLDER,
 			onCheckoutRestored: async () => {},
