@@ -1,4 +1,4 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { parseAllOf } from '../../src/parsers/parse-all-of';
 

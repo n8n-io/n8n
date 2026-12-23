@@ -2954,6 +2954,109 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		expect(hook.fatalError.value).toBeNull();
 	});
 
+	it.each(['main_busy', 'queue_full', 'low_memory'] as const)(
+		'sets serverBusy (not a toast, not a message bubble) for %s errors',
+		async (errorCode) => {
+			vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+			const events: AgentSseEvent[] = [
+				{ type: 'error', message: 'n8n is busy', errorCode, retryAfterSeconds: 15 },
+			];
+			// n8n rejects the message before it accepts it.
+			globalThis.fetch = vi.fn(async () => makeSseResponse(events, false)) as typeof fetch;
+
+			const hook = buildHook();
+			// The send ends as busy, so that a host keeps the text for a new try.
+			await expect(hook.sendMessage('run')).resolves.toBe('busy');
+			await flushPromises();
+			await nextTick();
+
+			expect(hook.messages.value.some((m) => m.status === 'error')).toBe(false);
+			expect(showQueueErrorMock).not.toHaveBeenCalled();
+			expect(hook.serverBusy.value).toEqual({
+				code: errorCode,
+				draftKept: true,
+				retryAt: 1_000_000 + 15_000,
+			});
+
+			hook.dismissServerBusy();
+			expect(hook.serverBusy.value).toBeNull();
+		},
+	);
+
+	it('does not say that the text is in the composer when a host sent it', async () => {
+		const events: AgentSseEvent[] = [
+			{ type: 'error', message: 'n8n is busy', errorCode: 'main_busy', retryAfterSeconds: 5 },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events, false)) as typeof fetch;
+
+		const hook = buildHook();
+		await expect(
+			hook.sendMessage('run', undefined, undefined, undefined, undefined, false),
+		).resolves.toBe('busy');
+		await flushPromises();
+
+		expect(hook.serverBusy.value).toMatchObject({ code: 'main_busy', draftKept: false });
+	});
+
+	it('marks a busy rejection after acceptance as not keeping the draft', async () => {
+		const events: AgentSseEvent[] = [
+			{ type: 'error', message: 'n8n is busy', errorCode: 'main_busy', retryAfterSeconds: 5 },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('run');
+		await flushPromises();
+		await nextTick();
+
+		expect(hook.serverBusy.value).toMatchObject({ code: 'main_busy', draftKept: false });
+	});
+
+	it('clears the busy notice when n8n accepts a new try without a live stream', async () => {
+		const fetchMock = vi.fn(async () =>
+			makeSseResponse(
+				[{ type: 'error', message: 'n8n is busy', errorCode: 'main_busy', retryAfterSeconds: 5 }],
+				false,
+			),
+		);
+		globalThis.fetch = fetchMock as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('run');
+		await flushPromises();
+		expect(hook.serverBusy.value).not.toBeNull();
+
+		// n8n accepts the message, but has no room for a live stream.
+		fetchMock.mockImplementationOnce(async () =>
+			makeSseResponse([{ type: 'message-queued', queueId: 'q1', sessionId: 'thread-1' }], false),
+		);
+		await hook.sendMessage('run');
+		await flushPromises();
+
+		expect(hook.serverBusy.value).toBeNull();
+	});
+
+	it('clears the busy notice when the chat changes to another session', async () => {
+		globalThis.fetch = vi.fn(async () =>
+			makeSseResponse(
+				[{ type: 'error', message: 'n8n is busy', errorCode: 'main_busy', retryAfterSeconds: 5 }],
+				false,
+			),
+		) as typeof fetch;
+		const agentId = ref('a1');
+		const scope = effectScope();
+		hookScopes.push(scope);
+		const hook = scope.run(() => useAgentChatStream({ projectId: ref('p1'), agentId }))!;
+		await hook.sendMessage('run');
+		await flushPromises();
+		expect(hook.serverBusy.value).not.toBeNull();
+
+		agentId.value = 'a2';
+		await nextTick();
+
+		expect(hook.serverBusy.value).toBeNull();
+	});
+
 	it('drops empty orphan minted bubbles when any error arrives', async () => {
 		const events: AgentSseEvent[] = [
 			// start-step mints a ChatMessage but no text/tool follows — it stays empty
@@ -5343,6 +5446,56 @@ describe('useAgentChatStream — execution recovery', () => {
 			expect(fetch).not.toHaveBeenCalled();
 		},
 	);
+
+	it('ends an n8n Chat turn that another process marked interrupted and shows why', async () => {
+		// The main that ran the turn died. This tab only sees the running turn in history.
+		const hook = buildHook('thread-1', { channel: ref('n8n-chat') });
+		await hook.loadHistory();
+		expect(hook.isStreaming.value).toBe(true);
+
+		// The sweeper marks the row interrupted and pushes `agentExecutionUpdated`.
+		const interruptedError =
+			'Agent execution stopped before it finished, because the n8n process that ran it shut down or stopped responding.';
+		getChatMessagesMock.mockResolvedValue({
+			activeExecutionId: null,
+			openSuspensions: [],
+			messages: [
+				{
+					id: 'exec-1:user',
+					executionId: 'exec-1',
+					role: 'user',
+					content: [{ type: 'text', text: 'Summarize my week' }],
+				},
+				{
+					id: 'exec-1:assistant',
+					executionId: 'exec-1',
+					executionStatus: 'interrupted',
+					executionError: interruptedError,
+					role: 'assistant',
+					content: [],
+				},
+			],
+		});
+		push();
+		await flushPromises();
+
+		expect(getChatMessagesMock).toHaveBeenLastCalledWith(
+			{ baseUrl: 'http://localhost:5678' },
+			'p1',
+			'a1',
+			'thread-1',
+			'n8n-chat',
+			expect.anything(),
+		);
+		expect(hook.isStreaming.value).toBe(false);
+		expect(hook.activeExecutionId.value).toBeNull();
+		expect(hook.messagingState.value).toBe('idle');
+		expect(hook.messages.value.at(-1)).toMatchObject({
+			content: interruptedError,
+			errorNotice: true,
+		});
+		expect(fetch).not.toHaveBeenCalled();
+	});
 
 	it.each([
 		{

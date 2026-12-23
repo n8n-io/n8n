@@ -77,10 +77,11 @@ describe('SessionCookieAuthStrategy', () => {
 	it('rejects a revoked token', async () => {
 		const owner = await createOwner();
 		const token = authService.issueJWT(owner, false);
-		await Container.get(InvalidAuthTokenRepository).insert({
+		await Container.get(InvalidAuthTokenRepository).insertToken(
 			token,
-			expiresAt: new Date(Date.now() + 60_000),
-		});
+			new Date(Date.now() + 60_000),
+			{},
+		);
 
 		expect(await authenticator.authenticate(mockReqWith(token))).toEqual({ outcome: 'rejected' });
 	});

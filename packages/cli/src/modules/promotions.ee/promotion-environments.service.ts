@@ -145,6 +145,7 @@ export class PromotionEnvironmentsService {
 					) {
 						throw new ForbiddenError('Project environments are turned off on this instance');
 					}
+					await this.assertProviderAvailable(provider.id, input.scope, trxCtx);
 					return await this.environmentRepository.insertEnvironment(
 						{
 							name: input.name,
@@ -242,6 +243,9 @@ export class PromotionEnvironmentsService {
 
 		const updateRows = async () =>
 			await this.txRunner.run({}, async (trxCtx) => {
+				if (provider.id !== current.providerId) {
+					await this.assertProviderAvailable(provider.id, current.scope, trxCtx);
+				}
 				const updated = await this.environmentRepository.updateEnvironment(
 					id,
 					current.providerId,
@@ -291,8 +295,8 @@ export class PromotionEnvironmentsService {
 	}
 
 	/**
-	 * Cascades to this environment's project links and closes its open reviews. The
-	 * provider stays, because other environments may use it.
+	 * Cascades to this environment's project links and closes its open reviews. Deletes
+	 * the provider too, unless another environment uses it.
 	 */
 	async delete(id: string, actor: User, ctx: OperationContext = {}): Promise<void> {
 		const {
@@ -303,9 +307,8 @@ export class PromotionEnvironmentsService {
 			direction,
 			scope,
 		} = await this.getEntity(id);
-		const { closed, deleted, projectIds } = await this.checkoutCleanup.deleteEnvironment(
-			environmentId,
-			async () => {
+		const { closed, deleted, providerDeleted, projectIds } =
+			await this.checkoutCleanup.deleteEnvironment(environmentId, async () => {
 				if (direction === 'promote') {
 					const links = await this.linkRepository.findLinksByEnvironmentIds([environmentId]);
 					for (const link of links) {
@@ -316,22 +319,29 @@ export class PromotionEnvironmentsService {
 					}
 				}
 				// Close first: the delete clears the environment of its reviews.
-				return await this.txRunner.run({}, async (trxCtx) => {
-					await this.environmentRepository.lockEnvironmentForDelete(environmentId, trxCtx);
-					const projectIds = await this.linkRepository.lockProjectIdsForEnvironmentDelete(
-						environmentId,
-						trxCtx,
-					);
-					const closed = await this.reviewRepository.closeOpenByEnvironmentId(
-						environmentId,
-						new Date(),
-						trxCtx,
-					);
-					const deleted = await this.environmentRepository.deleteEnvironment(environmentId, trxCtx);
-					return { closed, deleted, projectIds };
-				});
-			},
-		);
+				return await mapPromotionConflicts(
+					async () =>
+						await this.txRunner.run({}, async (trxCtx) => {
+							await this.environmentRepository.lockEnvironmentForDelete(environmentId, trxCtx);
+							const projectIds = await this.linkRepository.lockProjectIdsForEnvironmentDelete(
+								environmentId,
+								trxCtx,
+							);
+							const closed = await this.reviewRepository.closeOpenByEnvironmentId(
+								environmentId,
+								new Date(),
+								trxCtx,
+							);
+							const deleted = await this.environmentRepository.deleteEnvironment(
+								environmentId,
+								trxCtx,
+							);
+							const providerDeleted =
+								deleted && (await this.providersService.deleteIfUnused(provider.id, trxCtx));
+							return { closed, deleted, providerDeleted, projectIds };
+						}),
+				);
+			});
 		this.logClosedReviews(environmentId, closed, 'environment_deleted');
 		if (deleted) {
 			this.eventService.emit('promotion-environment-deleted', {
@@ -355,6 +365,7 @@ export class PromotionEnvironmentsService {
 					...loginOf(ctx),
 				});
 			}
+			if (providerDeleted) this.providersService.emitDeleted(provider, actor, ctx);
 		}
 	}
 
@@ -599,6 +610,20 @@ export class PromotionEnvironmentsService {
 		}
 		await this.gitService.validateBranchName(checkoutBranchName(resolved));
 		return resolved.settings;
+	}
+
+	/** Locks the provider first, so that two requests cannot both find it unused. */
+	private async assertProviderAvailable(
+		providerId: string,
+		scope: PromotionEnvironmentScope,
+		ctx: OperationContext,
+	) {
+		await this.providersService.lock(providerId, ctx);
+		if (await this.environmentRepository.isProviderTaken(providerId, scope, ctx)) {
+			throw new ConflictError(
+				'A project environment needs its own provider. Another environment uses this provider. Create a new provider.',
+			);
+		}
 	}
 
 	/** Only a `projects` environment can hold explicit project links. */

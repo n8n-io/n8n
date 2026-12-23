@@ -24,6 +24,10 @@ export type AgentToolStepLabeler = (toolName: string, input: unknown) => string 
 export const AGENT_TOOL_STEP_LABEL_KEY: InjectionKey<AgentToolStepLabeler> =
 	Symbol('agentToolStepLabel');
 
+/** Provided by `AgentChatPanel` so chat activity steps know which scheduled wakeups are still pending. */
+export const AGENT_PENDING_WAKEUP_IDS_KEY: InjectionKey<ComputedRef<ReadonlySet<string>>> =
+	Symbol('agentPendingWakeupIds');
+
 /**
  * Whether the session timeline shows the cost of a turn in dollars. The Assistant
  * hides it when the instance pays with Assistant credits. Without it, the cost shows.

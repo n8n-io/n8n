@@ -5,7 +5,6 @@ import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 
 import { CredentialTypes } from '@/credential-types';
-import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import { AgentUpdateBroadcaster } from '@/modules/agents/agent-update-broadcaster';
 import { registerSkillUsage } from '@/modules/agents/register-skill-usage';
 import { SkillService, type SkillAvailability, type SkillTarget } from '@/modules/skills';
@@ -27,7 +26,6 @@ import { N8nPackagesService } from '../n8n-packages.service';
 import type { ImportConflictPolicy } from '../n8n-packages.types';
 
 mockInstance(TelemetryProxy);
-mockInstance(AgentRuntimeCacheService);
 mockInstance(AgentUpdateBroadcaster);
 mockInstance(CredentialTypes).recognizes.mockReturnValue(true);
 const license = new LicenseMocker();

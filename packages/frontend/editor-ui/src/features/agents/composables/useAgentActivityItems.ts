@@ -4,7 +4,8 @@ import {
 } from '@n8n/frontend-module-type-availability-policies';
 import type { IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { inject, toRef } from 'vue';
+import { useNow } from '@vueuse/core';
+import { computed, inject, toRef, watch } from 'vue';
 import {
 	AGENTS_CHAT_INTERACTION_EXTENSIONS,
 	findToolOutputRenderer,
@@ -19,7 +20,10 @@ import type {
 	AiActivityToolItem,
 	AiThinkingSegment,
 } from '@/features/ai/shared/components/AiActivityTrace';
-import { AGENT_TOOL_STEP_LABEL_KEY } from '../components/agentChatInjectionKeys';
+import {
+	AGENT_PENDING_WAKEUP_IDS_KEY,
+	AGENT_TOOL_STEP_LABEL_KEY,
+} from '../components/agentChatInjectionKeys';
 import { TOOL_CALL_STATE } from '../constants';
 import type { AgentFixWithAssistantFailure } from '../types';
 import { isRecoverablePlanError } from '../utils/agent-plan';
@@ -34,7 +38,11 @@ import {
 	resolveSubAgentName,
 } from '../utils/delegate-tool';
 import { getToolCallDetails } from '../utils/tool-call-details';
-import { isCompactToolName, resolveToolNameForDisplay } from '../utils/toolDisplayName';
+import {
+	WAKEUP_TOOL_NAME,
+	isCompactToolName,
+	resolveToolNameForDisplay,
+} from '../utils/toolDisplayName';
 import {
 	countIncompleteTodos,
 	isWriteTodosTool,
@@ -183,6 +191,7 @@ export function useAgentActivityItems(options: {
 }) {
 	const i18n = useI18n();
 	const hostToolStepLabel = inject(AGENT_TOOL_STEP_LABEL_KEY, undefined);
+	const pendingWakeupIds = inject(AGENT_PENDING_WAKEUP_IDS_KEY, undefined);
 	const interactionExtensions = inject(AGENTS_CHAT_INTERACTION_EXTENSIONS, undefined);
 	const { subAgentNameById } = useSubAgentNames(
 		toRef(() => options.projectId() ?? ''),
@@ -192,6 +201,28 @@ export function useAgentActivityItems(options: {
 		options.toolCalls().map(({ tool }) => tool),
 	);
 
+	const hasCompletedWakeupTool = computed(() =>
+		options
+			.toolCalls()
+			.some((tc) => tc.state === TOOL_CALL_STATE.DONE && tc.tool.trim() === WAKEUP_TOOL_NAME),
+	);
+	const {
+		now: wakeupNow,
+		pause: pauseWakeupNow,
+		resume: resumeWakeupNow,
+	} = useNow({
+		interval: 15_000,
+		controls: true,
+	});
+	watch(
+		hasCompletedWakeupTool,
+		(active) => {
+			if (active) resumeWakeupNow();
+			else pauseWakeupNow();
+		},
+		{ immediate: true },
+	);
+
 	function toolStepLabel(tc: ToolCall, isCompact = false): string {
 		if (isDelegateSubAgentTool(tc.tool)) {
 			return i18n.baseText('agents.chat.delegate.labelFallback');
@@ -199,10 +230,18 @@ export function useAgentActivityItems(options: {
 		if (isWriteTodosTool(tc.tool)) return writeTodosLabel(i18n);
 		const hostLabel = hostToolStepLabel?.(tc.tool, tc.input);
 		if (hostLabel) return hostLabel;
+		const isDoneWakeup = tc.state === TOOL_CALL_STATE.DONE && tc.tool.trim() === WAKEUP_TOOL_NAME;
+		const resolvedOutput = isCompact || isDoneWakeup ? tc.output : undefined;
 		/** The compact "Memory noted" label only applies once the call has finished. */
 		return (
 			skillWorkflowName(tc.tool) ??
-			resolveToolNameForDisplay(tc.tool, i18n, isCompact ? tc.output : undefined)
+			resolveToolNameForDisplay(
+				tc.tool,
+				i18n,
+				resolvedOutput,
+				isDoneWakeup ? wakeupNow.value : undefined,
+				isDoneWakeup ? pendingWakeupIds?.value : undefined,
+			)
 		);
 	}
 

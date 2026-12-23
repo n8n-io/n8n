@@ -1,7 +1,7 @@
 import type { Tool } from '@langchain/core/tools';
 import type { IExecuteFunctions, INodeExecutionData, INodeProperties } from 'n8n-workflow';
 import { accumulateTokenUsage, requestPath, updateDisplayOptions } from 'n8n-workflow';
-import { zodToJsonSchema } from 'zod-to-json-schema';
+import { toolSchemaToJsonSchema } from '@utils/schemaParsing';
 
 import { getConnectedTools } from '@utils/helpers';
 
@@ -497,7 +497,7 @@ async function getTools(this: IExecuteFunctions) {
 		function: {
 			name: tool.name,
 			description: tool.description,
-			parameters: zodToJsonSchema(tool.schema),
+			parameters: toolSchemaToJsonSchema(tool.schema) as Record<string, unknown>,
 		},
 	}));
 

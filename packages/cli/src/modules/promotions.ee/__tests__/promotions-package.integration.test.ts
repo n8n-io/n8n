@@ -41,7 +41,7 @@ import {
 	WorkflowRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
-import type { Scope } from '@n8n/permissions';
+import { GLOBAL_OWNER_SCOPES, type Scope } from '@n8n/permissions';
 import { DataSource } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { Cipher, InstanceSettings } from 'n8n-core';
@@ -648,26 +648,6 @@ function headerAuthNode(credential: { id: string; name: string }): INode {
 }
 
 /**
- * The nodes as an Apply writes them when no credential file on the branch names the credential:
- * each credential reference keeps its id, and its name is the id.
- */
-function withCredentialNamesById(nodes: INode[]): INode[] {
-	return nodes.map((node) =>
-		node.credentials
-			? {
-					...node,
-					credentials: Object.fromEntries(
-						Object.entries(node.credentials).map(([type, { id }]) => [
-							type,
-							{ id, name: id ?? '' },
-						]),
-					),
-				}
-			: node,
-	);
-}
-
-/**
  * Exports an Apply source whose `Charge` workflow uses the `Billing header` credential and whose
  * `Report` workflow uses the `Report header` credential.
  */
@@ -739,6 +719,34 @@ async function commitAndPushRemote(remote: TestRemote, message: string) {
 	await remote.git.add(['--all']);
 	await remote.git.commit(message);
 	await remote.git.push('origin', 'main');
+}
+
+/** Rewrites every `workflow.json` under `dir` without credential names, as an older Promote wrote it. */
+async function removeCredentialNamesFromWorkflowFiles(dir: string) {
+	const files = (await readdir(dir, { recursive: true })).filter(
+		(file) => path.basename(file) === 'workflow.json',
+	);
+	for (const file of files) {
+		const filePath = path.join(dir, file);
+		const workflow = jsonParse<{ nodes: INode[] }>(await readFile(filePath, 'utf-8'));
+		for (const node of workflow.nodes) {
+			for (const details of Object.values(node.credentials ?? {})) {
+				const mutable: { name?: string } = details;
+				delete mutable.name;
+			}
+		}
+		await writeFile(filePath, JSON.stringify(workflow, null, '\t'));
+	}
+}
+
+/** Removes the folder of one credential from a package, as a Promote that does not write it. */
+async function removeCredentialFile(dir: string, credentialId: string) {
+	const [file] = (await readdir(dir, { recursive: true })).filter(
+		(entry) =>
+			path.basename(entry) === 'credential.json' && path.dirname(entry).endsWith(credentialId),
+	);
+	assert(file, `No credential file for ${credentialId}`);
+	await rm(path.join(dir, path.dirname(file)), { recursive: true });
 }
 
 async function remoteBlobSha(remote: TestRemote, filePath: string): Promise<string> {
@@ -3399,8 +3407,41 @@ describe('Missing dependencies of an Apply', () => {
 		const check = await expectBlocked(owner, workflow);
 
 		expect(check).toMatchObject({ missingBindings: [], accessRequirements: [], conflicts: [] });
-		// No file and no credential on this instance gives a name. The reader ignores any manifest.json
-		// on the branch, so the name is the id.
+		// The branch has no credential file, and this instance has no credential. The name comes
+		// from the node credential in workflow.json.
+		expect(check.missingDependencies).toEqual([
+			{
+				kind: 'credential',
+				id: credential.id,
+				name: 'My key',
+				credentialType: 'httpHeaderAuth',
+				group: 'outside-access',
+				reason: 'not-on-branch',
+				accessible: false,
+				blocking: false,
+				consumers: usedBy(workflow),
+			},
+		]);
+	});
+
+	it('lists a missing credential by its id on an older branch without credential names in workflow.json', async () => {
+		const credential = await saveCredential(
+			{ name: 'My key', type: 'httpHeaderAuth', data: { name: 'X-Token', value: 'secret' } },
+			{ user: owner, role: 'credential:owner' },
+		);
+		const workflow = await createWorkflow(
+			{ name: 'Sync', nodes: [headerAuthNode(credential)], connections: {} },
+			alpha,
+		);
+		await writeInstancePromotionPackage(owner, path.join(remote.workingDir, 'n8n'));
+		await removeCredentialNamesFromWorkflowFiles(path.join(remote.workingDir, 'n8n'));
+		await commitAndPushRemote(remote, 'Export without credential names');
+		await Container.get(CredentialsRepository).delete(credential.id);
+
+		const check = await expectBlocked(owner, workflow);
+
+		expect(check).toMatchObject({ missingBindings: [], accessRequirements: [], conflicts: [] });
+		// No file, no credential on this instance and no name in workflow.json, so the name is the id.
 		expect(check.missingDependencies).toEqual([
 			{
 				kind: 'credential',
@@ -4019,8 +4060,7 @@ describe('Missing dependencies of an Apply', () => {
 		{
 			title: 'of a project that the user cannot access',
 			reason: 'not-on-instance',
-			// The credential file is on the branch, so it names the credential.
-			nameFromBranch: true,
+			withoutCredentialFile: false,
 			seed: async () => {
 				const credential = await saveHeaderCredential('CRM key', beta);
 				await shareCredentialWithProjects(credential, [alpha]);
@@ -4030,17 +4070,27 @@ describe('Missing dependencies of an Apply', () => {
 		{
 			title: 'without an owner project on the branch',
 			reason: 'not-on-branch',
-			// The branch has no credential file, so the name is the id.
-			nameFromBranch: false,
+			withoutCredentialFile: false,
 			seed: async () => ({
 				credential: await savePersonalCredential('My key'),
 				user: owner,
 				ownerProject: await getPersonalProject(owner),
 			}),
 		},
+		{
+			title: 'of another project that the branch holds no file for',
+			reason: 'not-on-branch',
+			// For example, a project Promote of Alpha does not write the credential file of Beta.
+			withoutCredentialFile: true,
+			seed: async () => {
+				const credential = await saveHeaderCredential('CRM key', beta);
+				await shareCredentialWithProjects(credential, [alpha]);
+				return { credential, user: await createAlphaApplier(), ownerProject: beta };
+			},
+		},
 	])(
 		'continues without a missing credential $title after the confirmation, and creates no credential',
-		async ({ seed, reason, nameFromBranch }) => {
+		async ({ seed, reason, withoutCredentialFile }) => {
 			// With sharing licensed, each workflow write checks the credentials of the nodes.
 			licenseMocker.enable('feat:sharing');
 			const { credential, user, ownerProject } = await seed();
@@ -4050,7 +4100,14 @@ describe('Missing dependencies of an Apply', () => {
 				await createWorkflow({ name, nodes: [headerAuthNode(credential)], connections: {} }, alpha);
 			const updated = await usesCredential('Sync');
 			const created = await usesCredential('Sync again');
-			await exportPackageToRemote(remote);
+			if (withoutCredentialFile) {
+				const packageDir = path.join(remote.workingDir, 'n8n');
+				await writeInstancePromotionPackage(owner, packageDir);
+				await removeCredentialFile(packageDir, credential.id);
+				await commitAndPushRemote(remote, 'Export without the credential file');
+			} else {
+				await exportPackageToRemote(remote);
+			}
 			await Container.get(CredentialsRepository).delete(credential.id);
 			await Container.get(WorkflowRepository).update(updated.id, { nodes: [] });
 			await Container.get(WorkflowRepository).delete(created.id);
@@ -4066,8 +4123,8 @@ describe('Missing dependencies of an Apply', () => {
 				{
 					kind: 'credential',
 					id: credential.id,
-					// A credential file on the branch names it; without one the name is the id.
-					name: nameFromBranch ? credential.name : credential.id,
+					// The credential file names it. Without a file, the node credential in workflow.json does.
+					name: credential.name,
 					credentialType: 'httpHeaderAuth',
 					group: 'outside-access',
 					reason,
@@ -4078,11 +4135,9 @@ describe('Missing dependencies of an Apply', () => {
 			]);
 			expect(applied.counts.workflows).toMatchObject({ created: 1, updated: 1 });
 			expect(applied.counts.credentials).toEqual({ matched: 0, stubbed: 0, updated: 0 });
-			// Each node keeps the reference of the branch, and no project gets a credential.
+			// Each node keeps the reference of the branch with its name, and no project gets a credential.
 			for (const authored of [updated, created]) {
-				expect((await landed(authored)).nodes).toEqual(
-					nameFromBranch ? authored.nodes : withCredentialNamesById(authored.nodes),
-				);
+				expect((await landed(authored)).nodes).toEqual(authored.nodes);
 			}
 			expect(await credentialRows()).toEqual(rows);
 			// No result names the project that owns the credential.
@@ -4347,8 +4402,8 @@ describe('Missing dependencies of an Apply', () => {
 
 		assert(applied.status === 'applied', JSON.stringify(applied));
 		expect(applied.warnings).toEqual([]);
-		// No credential file on the branch names the credential, so the reference has the id as its name.
-		expect((await landed(workflow)).nodes).toEqual(withCredentialNamesById(workflow.nodes));
+		// No credential file on the branch, so the reference keeps the name in workflow.json.
+		expect((await landed(workflow)).nodes).toEqual(workflow.nodes);
 		expect(await credentialRows()).toEqual(rows);
 	});
 
@@ -4399,8 +4454,8 @@ describe('Missing dependencies of an Apply', () => {
 			failed: 0,
 		});
 		const current = await landed(workflow);
-		// No credential file on the branch names the credential, so the reference has the id as its name.
-		expect(current.nodes).toEqual(withCredentialNamesById(branchNodes));
+		// No credential file on the branch, so the reference keeps the name in workflow.json.
+		expect(current.nodes).toEqual(branchNodes);
 		// The Apply saved a new version, and the published one stays live.
 		expect(current.versionId).not.toBe(workflow.versionId);
 		expect(current).toMatchObject({ active: true, activeVersionId: workflow.activeVersionId });
@@ -4469,8 +4524,8 @@ describe('Missing dependencies of an Apply', () => {
 		const missing = {
 			kind: 'credential',
 			id: credential.id,
-			// The branch has no credential file, and the reader ignores any manifest.json. So the name is the id.
-			name: credential.id,
+			// The branch has no credential file, so the name comes from workflow.json.
+			name: 'My key',
 			credentialType: 'httpHeaderAuth',
 			group: 'outside-access',
 			reason: 'not-on-branch',
@@ -4517,7 +4572,7 @@ describe('Missing dependencies of an Apply', () => {
 		expect(applied.counts.projects.deleted).toBe(1);
 		expect(applied.counts.credentials).toEqual({ matched: 0, stubbed: 0, updated: 0 });
 		expect(await projectRepository.findOneBy({ id: targetOnly.id })).toBeNull();
-		expect((await landed(workflow)).nodes).toEqual(withCredentialNamesById(workflow.nodes));
+		expect((await landed(workflow)).nodes).toEqual(workflow.nodes);
 		expect(await credentialRows()).toEqual(rows);
 	});
 });
@@ -5107,14 +5162,19 @@ describe('Apply a project selection over the public API', () => {
 describe('Apply credential changes', () => {
 	const EXPRESSION = '={{ $vars.billingToken }}';
 
-	it('writes the branch name and expression values to a matched credential on a full apply', async () => {
+	it('applies a matched credential across the instance with read access', async () => {
 		const { remote, environments, credential, reportCredential } = await prepareCredentialApply();
 		await changeBranchCredentials(remote, {
 			[credential.id]: { name: 'Billing header v2', data: { value: EXPRESSION } },
 		});
 		const reportBefore = await storedCredential(reportCredential.id);
 
-		const result = await service.apply(environments.apply.id, owner);
+		const role = await createCustomRoleWithScopeSlugs(
+			GLOBAL_OWNER_SCOPES.filter((scope) => scope !== 'credential:update'),
+			{ roleType: 'global' },
+		);
+		const applier = await createUser({ role });
+		const result = await service.apply(environments.apply.id, applier);
 
 		expect(result).toMatchObject({
 			status: 'applied',
@@ -5144,6 +5204,72 @@ describe('Apply credential changes', () => {
 		expect(await storedCredential(credential.id)).toEqual(before);
 	});
 
+	describe('lists no workflow change after Apply when only the credential name in a node differs', () => {
+		const changedWorkflows = async (projectId: string) =>
+			(await listApplyChanges(projectId)).filter(({ type }) => type === 'workflow');
+
+		it('after a rename on the source that the workflow file does not hold yet', async () => {
+			const { remote, environments, project, credential, workflow } =
+				await prepareCredentialApply();
+			// The credential file has the new name. The node keeps the name of its last save.
+			await changeBranchCredentials(remote, {
+				[credential.id]: { name: 'Billing header v2', data: { name: 'X-Token', value: 'secret' } },
+			});
+
+			await service.apply(environments.apply.id, owner);
+			await service.apply(environments.apply.id, owner);
+
+			const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: workflow.id });
+			expect(stored.nodes[0].credentials?.httpHeaderAuth).toEqual({
+				id: credential.id,
+				name: 'Billing header v2',
+			});
+			expect(await changedWorkflows(project.id)).toEqual([]);
+		});
+
+		it('after a rename on this instance of a credential that has no file on the branch', async () => {
+			const { remote, environments, project, credential } = await prepareCredentialApply();
+			await removeCredentialFile(path.join(remote.workingDir, 'n8n'), credential.id);
+			await commitAndPushRemote(remote, 'Export without the credential file');
+			await service.apply(environments.apply.id, owner);
+			await Container.get(CredentialsRepository).update(credential.id, { name: 'Local name' });
+
+			await service.apply(environments.apply.id, owner);
+
+			expect(await changedWorkflows(project.id)).toEqual([]);
+		});
+
+		it('on an older branch without credential names in workflow.json', async () => {
+			const { remote, environments, project } = await prepareCredentialApply();
+			await removeCredentialNamesFromWorkflowFiles(path.join(remote.workingDir, 'n8n'));
+			await commitAndPushRemote(remote, 'Export without credential names');
+
+			expect(await changedWorkflows(project.id)).toEqual([]);
+			await service.apply(environments.apply.id, owner);
+			expect(await changedWorkflows(project.id)).toEqual([]);
+		});
+
+		it('but lists a workflow whose node uses another credential', async () => {
+			const { environments, project, credential, reportCredential, workflow } =
+				await prepareCredentialApply();
+			await service.apply(environments.apply.id, owner);
+			await Container.get(WorkflowRepository).update(workflow.id, {
+				nodes: [
+					{
+						...headerAuthNode(credential),
+						credentials: {
+							httpHeaderAuth: { id: reportCredential.id, name: reportCredential.name },
+						},
+					},
+				],
+			});
+
+			expect(await changedWorkflows(project.id)).toEqual([
+				expect.objectContaining({ id: workflow.id, change: 'modified' }),
+			]);
+		});
+	});
+
 	it('writes a credential that a selected workflow uses, and leaves one that only an unselected workflow uses', async () => {
 		const { remote, project, credential, reportCredential, workflow } =
 			await prepareCredentialApply();
@@ -5168,7 +5294,7 @@ describe('Apply credential changes', () => {
 		expect(await storedCredential(reportCredential.id)).toEqual(reportBefore);
 	});
 
-	it('blocks a selection apply when the actor cannot update a matched credential, and writes nothing', async () => {
+	it('applies a workflow and its required credential for a user with read access', async () => {
 		const { remote, project, credential, workflow } = await prepareCredentialApply();
 		await changeBranchCredentials(remote, {
 			[credential.id]: { name: 'Billing header v2', data: { value: EXPRESSION } },
@@ -5180,6 +5306,7 @@ describe('Apply credential changes', () => {
 			[
 				'project:read',
 				'project:list',
+				'project:export',
 				'promotions:apply',
 				'folder:create',
 				'folder:read',
@@ -5189,6 +5316,7 @@ describe('Apply credential changes', () => {
 				'workflow:read',
 				'workflow:update',
 				'workflow:import',
+				'workflow:export',
 				'workflow:list',
 				'workflow:delete',
 				'workflow:publish',
@@ -5198,29 +5326,24 @@ describe('Apply credential changes', () => {
 			{ roleType: 'project' },
 		);
 		await linkUserToProject(member, project, role.slug);
-		const before = await snapshotApplyState();
-
+		const preview = await loadApplyPreview(project.id, member);
+		expect(preview.resources).toContainEqual(
+			expect.objectContaining({ key: `credential:${credential.id}`, change: 'modified' }),
+		);
+		expect(preview.check.conflicts).toEqual([]);
 		expect(
-			await service.applyProjectSelection(project.id, member, { workflowIds: [workflow.id] }),
+			await service.applyProjectSelection(project.id, member, {
+				workflowIds: [workflow.id],
+				expectedPreviewRevision: preview.revision,
+			}),
 		).toMatchObject({
-			status: 'blocked',
-			check: {
-				conflicts: [
-					{
-						kind: 'workflow',
-						code: 'workflow-forbidden',
-						reason: 'credential-update-forbidden',
-						consumers: [
-							{
-								project: { id: project.id, name: project.name },
-								workflows: [{ id: workflow.id, name: workflow.name }],
-							},
-						],
-					},
-				],
-			},
+			status: 'applied',
+			counts: { credentials: { matched: 0, stubbed: 0, updated: 1 } },
 		});
-		expect(await snapshotApplyState()).toEqual(before);
+		expect(await storedCredential(credential.id)).toMatchObject({
+			name: 'Billing header v2',
+			data: { name: 'X-Token', value: EXPRESSION },
+		});
 	});
 
 	it('writes the branch name and expression values of a selected credential and keeps its secret', async () => {
@@ -5246,7 +5369,7 @@ describe('Apply credential changes', () => {
 		expect(await storedCredential(reportCredential.id)).toEqual(reportBefore);
 	});
 
-	it('blocks a selected credential apply when the actor cannot update the credential, and writes nothing', async () => {
+	it('applies a selected credential for a user with read access', async () => {
 		const { remote, project, credential } = await prepareCredentialApply();
 		await changeBranchCredentials(remote, {
 			[credential.id]: { name: 'Billing header v2', data: { value: EXPRESSION } },
@@ -5275,24 +5398,16 @@ describe('Apply credential changes', () => {
 			{ roleType: 'project' },
 		);
 		await linkUserToProject(member, project, role.slug);
-		const before = await snapshotApplyState();
-
 		expect(
 			await service.applyProjectSelection(project.id, member, { credentialIds: [credential.id] }),
 		).toMatchObject({
-			status: 'blocked',
-			check: {
-				conflicts: [
-					{
-						kind: 'project',
-						code: 'import-blocked',
-						project: { id: project.id, name: project.name },
-						reason: 'credential-update-forbidden',
-					},
-				],
-			},
+			status: 'applied',
+			counts: { credentials: { matched: 0, stubbed: 0, updated: 1 } },
 		});
-		expect(await snapshotApplyState()).toEqual(before);
+		expect(await storedCredential(credential.id)).toMatchObject({
+			name: 'Billing header v2',
+			data: { name: 'X-Token', value: EXPRESSION },
+		});
 	});
 });
 
@@ -5700,6 +5815,86 @@ describe('Promote a project selection — branch effects', () => {
 
 		const after = await changeService().getPreview(owner, project.id, 'promote');
 		expect(after.resources.find(({ type }) => type === 'credential')).toBeUndefined();
+	});
+
+	it('promotes a required credential and hides its values in the preview for a read-only user', async () => {
+		licenseMocker.enable('feat:sharing');
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const project = await createTeamProject('Platform', owner);
+		const credential = await saveCredential(
+			{ name: 'Request header', type: 'httpHeaderAuth', data: { name: '={{ "X-Test" }}' } },
+			{ project, role: 'credential:owner' },
+		);
+		const support = await createTeamProject('Support', owner);
+		const sharedCredential = await saveCredential(
+			{ name: 'Shared header', type: 'httpHeaderAuth', data: { name: '={{ "X-Shared" }}' } },
+			{ project: support, role: 'credential:owner' },
+		);
+		await shareCredentialWithProjects(sharedCredential, [project]);
+		const workflow = await createWorkflow(
+			{
+				name: 'Send request',
+				nodes: [headerAuthNode(credential), headerAuthNode(sharedCredential)],
+				connections: {},
+			},
+			project,
+		);
+		await exportPackageToRemote(remote);
+		const remoteGit = createFixtureGit(remote.bareDir);
+		const headBefore = (await remoteGit.revparse(['main'])).trim();
+
+		const repository = Container.get(CredentialsRepository);
+		const stored = await repository.findOneByOrFail({ id: credential.id });
+		Object.assign(stored, { data: { name: '={{ "X-Changed" }}' } });
+		await encryptCredentialData(stored);
+		await repository.update({ id: credential.id }, { data: stored.data });
+		await repository.update(sharedCredential.id, { description: 'Local change' });
+
+		const member = await createMember();
+		const role = await createCustomRoleWithScopeSlugs(
+			['promotions:promote', 'project:export', 'workflow:export', 'credential:read'],
+			{ roleType: 'project' },
+		);
+		await linkUserToProject(member, project, role.slug);
+		await linkUserToProject(member, support, 'project:viewer');
+
+		const changes = changeService();
+		const preview = await changes.getPreview(member, project.id, 'promote');
+		const key = `credential:${credential.id}`;
+		expect(preview.resources).toContainEqual(expect.objectContaining({ key, change: 'modified' }));
+		const { details } = await changes.getDetails(member, project.id, 'promote', {
+			commitSha: preview.commitSha,
+			keys: [key],
+		});
+		const metadata = {
+			id: credential.id,
+			name: credential.name,
+			type: credential.type,
+			description: null,
+		};
+		expect(details).toEqual([expect.objectContaining({ key, before: metadata, after: metadata })]);
+
+		const result = await service.promoteProjectSelection(project.id, member, {
+			workflowIds: [workflow.id],
+			expectedPreviewRevision: preview.revision,
+		});
+		expectPushed(result);
+		expect((await remoteGit.revparse(['main'])).trim()).not.toBe(headBefore);
+		const { dir } = await inspectBranch(remote.bareDir);
+		const onBranch = await readBranchEntities(dir, PACKAGE_ENTITY_LAYOUT.credentials.fileName);
+		const ownEntry = onBranch.find(({ id }) => id === credential.id);
+		const sharedEntry = onBranch.find(({ id }) => id === sharedCredential.id);
+		assert(ownEntry && sharedEntry);
+		const file = jsonParse<{ data?: Record<string, string> }>(
+			await readFile(path.join(dir, 'n8n', ownEntry.target, 'credential.json'), 'utf-8'),
+		);
+		expect(file.data).toEqual({ name: '={{ "X-Changed" }}' });
+		const sharedFile = jsonParse<{ description: string | null }>(
+			await readFile(path.join(dir, 'n8n', sharedEntry.target, 'credential.json'), 'utf-8'),
+		);
+		expect(sharedFile.description).toBeNull();
 	});
 
 	it('promotes a project credential that no workflow uses with the whole instance', async () => {

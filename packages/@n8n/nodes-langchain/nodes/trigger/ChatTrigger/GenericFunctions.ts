@@ -349,11 +349,11 @@ export async function handleChatTokenRefresh(
 
 	const refreshed = await refreshChatSession(context, resourceUrl);
 	if (!refreshed) {
-		// The cookie stays. A concurrent refresh on the same path — a second tab — wins
-		// the AS's atomic rotation and has already written its rotated token here, so
-		// clearing would erase a live grant and take the winner down with the loser. A
-		// cookie the AS really has finished with self-heals instead: the next shell GET
-		// fails its refresh, redirects through the AS, and the callback overwrites it.
+		// The cookie stays. A second tab can refresh on the same path at the same time,
+		// and its response can still set a rotated token on this cookie. Clearing the
+		// cookie here could erase that token. A cookie that the AS no longer accepts
+		// repairs itself: the next shell GET fails its refresh, redirects through the AS,
+		// and the callback overwrites it.
 		res.status(401).json({ error: 'invalid_grant' });
 		res.end();
 		return;

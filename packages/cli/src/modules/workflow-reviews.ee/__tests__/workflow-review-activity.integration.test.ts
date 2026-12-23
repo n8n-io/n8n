@@ -4,13 +4,17 @@ import type { Project, User } from '@n8n/db';
 import {
 	UserRepository,
 	WorkflowRepository,
+	WorkflowReviewActivity,
+	WorkflowReviewActivityComment,
 	WorkflowReviewActivityCommentRepository,
 	WorkflowReviewActivityRepository,
+	WorkflowReviewRequest,
 	WorkflowReviewRequestRepository,
 	WorkflowReviewRequestReviewerRepository,
 	WorkflowReviewRequestWorkflowRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { WorkflowReviewPolicyService } from '@/services/workflow-review-policy.service';
@@ -232,7 +236,7 @@ describe('Commenting on a review', () => {
 		['closed', { state: 'closed' }],
 	] as const)('takes new comments on a %s review', async (_close, update) => {
 		const { request } = await seedReviewInTeamProject(owner);
-		await requestRepository.update(request.id, update);
+		await Container.get(DataSource).getRepository(WorkflowReviewRequest).update(request.id, update);
 
 		await ownerAgent
 			.post(`/workflow-review-requests/${request.id}/comments`)
@@ -259,8 +263,10 @@ describe('Commenting on a review', () => {
 			.expect(500);
 
 		expect(createComment).toHaveBeenCalled();
-		expect(await activityRepository.count()).toBe(1);
-		expect(await activityCommentRepository.count()).toBe(1);
+		expect(await Container.get(DataSource).getRepository(WorkflowReviewActivity).count()).toBe(1);
+		expect(
+			await Container.get(DataSource).getRepository(WorkflowReviewActivityComment).count(),
+		).toBe(1);
 	});
 
 	test.each([
@@ -782,9 +788,11 @@ describe('Reading the activity feed', () => {
 			.post(`/workflow-review-requests/${request.id}/comments`)
 			.send({ body: 'Written then deleted' })
 			.expect(201);
-		await activityCommentRepository.update(Number(post.body.data.messages[0].id), {
-			deletedAt: new Date(),
-		});
+		await Container.get(DataSource)
+			.getRepository(WorkflowReviewActivityComment)
+			.update(Number(post.body.data.messages[0].id), {
+				deletedAt: new Date(),
+			});
 
 		const [entry] = (await getActivity(ownerAgent, request.id)).data;
 
