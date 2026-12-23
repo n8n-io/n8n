@@ -52,7 +52,6 @@ import {
 import type {
 	CompleteAgentDefinition,
 	AgentDefinitionMetadata,
-	AgentSkillWriter,
 	PlannedAgentDestinations,
 } from './utils/agent-definition';
 import type { AgentsCredentialProvider } from './adapters/agents-credential-provider';
@@ -115,7 +114,8 @@ export class AgentConfigService {
 			expectedRevision: number;
 			metadata?: AgentDefinitionMetadata;
 			plannedDestinations?: PlannedAgentDestinations;
-			writeSkills?: AgentSkillWriter;
+			/** The import changed a followed Skill before this save. */
+			followedSkillChanged?: boolean;
 			/** A package import replaces the definition of an archived agent. */
 			allowArchivedUpdate?: boolean;
 		},
@@ -166,7 +166,6 @@ export class AgentConfigService {
 			await saveAgentDraftFenced(this.agentRepository, agent, ctx, options.metadata, {
 				allowArchivedUpdate: options.allowArchivedUpdate,
 			});
-			await options.writeSkills?.(ctx);
 			const skillRefs = await this.agentSkillRefs.replaceAllDraftRefs(
 				agent,
 				incomingSkillRefs,
@@ -192,9 +191,8 @@ export class AgentConfigService {
 					previousIntegrations,
 					agent.integrations,
 					{
-						// A shared skill can change before this save, so `writeSkills` also reports a change.
 						skills:
-							options.writeSkills !== undefined ||
+							options.followedSkillChanged ||
 							!isEqual(
 								previousSkills.skills,
 								await this.agentSkillRefs.skillsForRefs(skillRefs, {}),

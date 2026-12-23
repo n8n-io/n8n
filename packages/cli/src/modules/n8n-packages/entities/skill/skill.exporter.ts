@@ -86,6 +86,11 @@ export class SkillExporter {
 					'An Agent uses a Skill from another project. Attach a Skill from its own project, or a Global Skill, and export again.',
 				);
 			}
+			if (row.skill.name !== row.skill.name.trim()) {
+				throw new PackageExportBlockedError(
+					`Skill "${id}" has a name with leading or trailing whitespace. Remove the whitespace and select the corrected version before exporting again.`,
+				);
+			}
 			const skill: SelectedSkill = skills.get(id) ?? {
 				target: row.target,
 				availability: {

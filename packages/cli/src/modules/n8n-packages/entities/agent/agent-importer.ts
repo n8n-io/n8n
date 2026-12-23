@@ -165,10 +165,11 @@ export class AgentImporter {
 				continue;
 			}
 			const definition = completeDefinition(item);
+			const resolved = agentSkillRefs?.get(item.sourceAgentId);
 			if (definition.config) {
 				definition.config = {
 					...definition.config,
-					skills: agentSkillRefs?.get(item.sourceAgentId),
+					skills: resolved?.refs,
 				};
 			}
 			const options = {
@@ -197,6 +198,7 @@ export class AgentImporter {
 						...options,
 						// Shared skill writes do not change the revision of the Agents that follow them.
 						expectedRevision: item.existing.revision,
+						followedSkillChanged: resolved?.followedSkillChanged,
 						allowArchivedUpdate: item.existing.isArchived,
 					},
 				);

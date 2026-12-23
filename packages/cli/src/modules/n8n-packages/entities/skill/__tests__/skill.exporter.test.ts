@@ -55,6 +55,27 @@ it.each(['missing', 'another Skill', 'another project', 'unreadable'] as const)(
 	},
 );
 
+it('explains how to fix a Skill name with outer spaces before export', async () => {
+	const skills = mock<SkillService>();
+	const access = mock<SkillAccessService>();
+	access.accessCheck.mockResolvedValue(() => true);
+	const invalid = { ...saved, skill: { ...saved.skill, name: ' Guide ' } };
+	skills.findForExport.mockResolvedValue({
+		latest: new Map([['guide', invalid]]),
+		pinned: new Map(),
+	});
+	const writer = new CapturingWriter();
+	await expect(
+		new SkillExporter(skills, access).export({
+			user: mock<User>(),
+			writer,
+			agents: [],
+			skillIds: ['guide'],
+		}),
+	).rejects.toThrow('Skill "guide" has a name with leading or trailing whitespace.');
+	expect(writer.files).toEqual([]);
+});
+
 it('keeps the pinned snapshot when the current Skill is also selected', async () => {
 	const skills = mock<SkillService>();
 	const access = mock<SkillAccessService>();

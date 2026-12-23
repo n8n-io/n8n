@@ -2,6 +2,7 @@ import type { ImportedSkillSummary } from '@n8n/api-types';
 import { Container } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
 
+import type { ResolvedAgentSkills } from '../entities/agent/agent-import.types';
 import {
 	countSkillOutcomes,
 	type AppliedSkillSelection,
@@ -84,9 +85,9 @@ export async function applySelectedSkills(
 	const agentSkillRefs: AppliedSkillSelection['agentSkillRefs'] = new Map(
 		plans.flatMap(
 			({ agentPlan }) =>
-				agentPlan?.items.flatMap((item) =>
+				agentPlan?.items.flatMap<[string, ResolvedAgentSkills]>((item) =>
 					item.action !== 'skip' && !item.config?.skills?.length
-						? [[item.sourceAgentId, []] as const]
+						? [[item.sourceAgentId, { refs: [], followedSkillChanged: false }]]
 						: [],
 				) ?? [],
 		),

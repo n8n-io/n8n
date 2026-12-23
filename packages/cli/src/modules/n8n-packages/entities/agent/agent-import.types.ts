@@ -95,4 +95,5 @@ export function requiredAgentScopes(plan: AgentImportPlan): Scope[] {
 	return [...scopes];
 }
 
-export type ResolvedAgentSkillRefs = ReadonlyMap<string, AgentJsonSkillConfig[]>;
+export type ResolvedAgentSkills = { refs: AgentJsonSkillConfig[]; followedSkillChanged: boolean };
+export type ResolvedAgentSkillRefs = ReadonlyMap<string, ResolvedAgentSkills>;

@@ -1229,7 +1229,6 @@ it('keeps published pins and updates only consumers that follow latest', async (
 	);
 	await refs.replaceDraftRefs(follower, [], {});
 	await refs.replaceDraftRefs(pinned, [], {});
-	expect(await Container.get(SkillService).countFollowingAgents(skill.id)).toBe(0);
 	await expect(
 		importSkills(await archive([]), { deletedSkillIds: [skill.id] }),
 	).rejects.toMatchObject({

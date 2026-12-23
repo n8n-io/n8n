@@ -238,10 +238,13 @@ Protected instances reject Skill changes during package planning and apply.
 
 - `new-version` saves changed content as a new local version. It also applies
   renames. `skip` keeps existing content. `fail` blocks different content.
-  Identical content creates no version. The import does not merge text.
+  Under `new-version` and `fail`, a source version UUID without a local mapping
+  can create a local version even if the content is identical. This requires
+  `skill:update` on an existing Skill. Retries reuse the mapping. The import
+  does not merge text.
 - Explicit selection rejects an ID in another scope or a duplicate name.
-  Source-managed destinations cannot be changed. Unchanged and skipped Skills
-  remain available. These checks run before content writes.
+  A sync link on the destination Skill blocks the import before any writes,
+  even if the content is identical or the policy is `skip`.
 - New versions update consumers that follow latest. Published and pinned
   versions stay unchanged. Plans and results include `followingAgentCount`.
 - Removal is explicit. A missing or empty Skills collection removes nothing.
@@ -250,21 +253,18 @@ Protected instances reject Skill changes during package planning and apply.
 - Synced Skills travel as content snapshots. Source connections, credentials,
   and authentication do not travel. New destination Skills have source `import`.
 - Results include `skills` and `counts.skills` with created, updated, unchanged,
-  skipped, and deleted totals. Skill conflicts return HTTP 409 with a
-  `skill-conflict` issue and `skillId`. Agent dependency conflicts retain the
-  `agent-invalid` issue and `skills.<skillId>` path. If a later import step fails
+  skipped, and deleted totals. Skill conflicts, including Agent dependencies,
+  return HTTP 409 with a `skill-conflict` issue and `skillId`. If a later import step fails
   after Skill writes, the CLI shows the saved Skill outcomes and counts. With
   `--json`, it also writes them to standard output. The command exits with an
   error in both modes.
 
-The importer keeps
-exact Agent pins and maps source version UUIDs to local version UUIDs. `skip` keeps
+The importer keeps exact Agent pins and maps source version UUIDs to local version UUIDs. `skip` keeps
 the destination content current. It still saves missing snapshots required by new
 Agents. When needed, it appends a copy of the kept content last. The highest local
 version remains current. A retry reuses saved mappings and adds no duplicate history.
 For a new Skill used only by pins, the last required snapshot in package order
 becomes current. Package order does not indicate source version age.
-A destination Skill that has an external sync link blocks the import.
 Source snapshots become editable copies without a sync link. External-source updates
 do not update these destination copies.
 

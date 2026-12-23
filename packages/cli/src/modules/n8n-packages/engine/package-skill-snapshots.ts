@@ -1,4 +1,4 @@
-import type { AgentJsonSkillConfig, ImportedSkillSummary } from '@n8n/api-types';
+import type { ImportedSkillSummary } from '@n8n/api-types';
 import { TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, UnexpectedError } from '@n8n/errors';
@@ -8,6 +8,7 @@ import { SkillService } from '@/modules/skills';
 
 import { throwWithSkillResults } from './import-blocked.error';
 import type { ImportPlan } from './import-orchestrator';
+import type { ResolvedAgentSkills } from '../entities/agent/agent-import.types';
 import { AgentImporter } from '../entities/agent/agent-importer';
 import { SkillImporter } from '../entities/skill/skill-importer';
 import type {
@@ -172,7 +173,15 @@ export class PackageSkillSnapshots {
 			}
 			await this.planner.recheck(request.user, plan, ctx);
 			const committed: ImportedSkillSummary[] = [];
-			for (const { sourceSkillId, input, preview, status, availability } of plan.items) {
+			const changedSkills = new Set<string>();
+			for (const {
+				sourceSkillId,
+				input,
+				preview,
+				status,
+				availability,
+				previousContentHash,
+			} of plan.items) {
 				const writes = preview.addedSnapshots.length > 0 || preview.preservationCopy !== null;
 				let result: SkillSnapshotImportResult;
 				if (writes) result = await this.skills.importSnapshots(request.user, input, ctx);
@@ -206,6 +215,13 @@ export class PackageSkillSnapshots {
 						ctx,
 					);
 				}
+				if (
+					previousContentHash &&
+					input.current !== 'keep' &&
+					result.mappings.get(input.current.originVersionId)?.contentHash !== previousContentHash
+				) {
+					changedSkills.add(input.skillId);
+				}
 				results.set(input.skillId, result);
 				committed.push({
 					sourceSkillId,
@@ -227,18 +243,18 @@ export class PackageSkillSnapshots {
 					},
 				});
 			}
-			const agentSkillRefs = new Map<string, AgentJsonSkillConfig[]>();
+			const agentSkillRefs = new Map<string, ResolvedAgentSkills>();
 			for (const agent of plan.agents) {
-				agentSkillRefs.set(
-					agent.id,
-					agent.bindings.map(({ id, pin }) => {
+				agentSkillRefs.set(agent.id, {
+					followedSkillChanged: agent.bindings.some(({ id, pin }) => !pin && changedSkills.has(id)),
+					refs: agent.bindings.map(({ id, pin }) => {
 						if (!pin) return { type: 'skill', id };
 						const versionId = results.get(id)?.mappings.get(pin.originVersionId)?.versionId;
 						if (!versionId)
 							throw new UnexpectedError('The imported Skill snapshot has no mapping.');
 						return { type: 'skill', id, versionId };
 					}),
-				);
+				});
 			}
 			return { outcomes: committed, agentSkillRefs };
 		});

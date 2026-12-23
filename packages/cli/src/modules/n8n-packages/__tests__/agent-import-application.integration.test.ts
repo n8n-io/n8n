@@ -207,9 +207,12 @@ function packageSkill(fixture: AgentPackageFixture, index = 0) {
 
 function reviseSkill(skill: ReturnType<typeof packageSkill>, instructions: string) {
 	const versionId = '33333333-3333-4333-8333-333333333333';
+	const current = skill.snapshots.find(
+		(snapshot) => snapshot.versionId === skill.currentVersionId,
+	)!;
 	skill.currentVersionId = versionId;
-	skill.snapshots[0].versionId = versionId;
-	skill.snapshots[0].skill.instructions = instructions;
+	current.versionId = versionId;
+	current.skill.instructions = instructions;
 }
 
 function fixture(wholeProject = false) {
@@ -601,13 +604,22 @@ it('saves a changed project skill as a new version unless the Agents are skipped
 		version: 1,
 		instructions: 'Read references/guide.md.',
 	});
+	telemetry.track.mockClear();
 	await importSelected(input);
 	expect(await findSkill(skill.id)).toMatchObject({ projectId: project.id });
 	expect(await findLatestSkillVersion(skill.id)).toMatchObject({
 		version: 2,
 		instructions: 'Changed instructions',
 	});
+	const modifications = telemetry.track.mock.calls.filter(([event]) =>
+		Object.is(event, TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT),
+	);
+	expect(modifications).toHaveLength(2);
 	for (const id of ['support_source', 'research_source']) {
+		expect(telemetry.track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
+			expect.objectContaining({ agent_id: id, changed_parts: ['skills'] }),
+		);
 		const draft = await Container.get(AgentSkillRefsService).readDraft({ id }, {});
 		expect(draft.skillRefs).toEqual([{ type: 'skill', id: skill.id }]);
 		expect(draft.skills[skill.id].instructions).toBe('Changed instructions');
@@ -2005,6 +2017,26 @@ describe('Skill snapshot packages', () => {
 		vi.spyOn(Container.get(AgentImporter), 'apply').mockRejectedValueOnce(error);
 		await expect(importSelected(snapshotsFixture())).rejects.toBe(error);
 		expect(await readSkillTables()).toEqual(before);
+	});
+
+	it('reports a current Skill change only for the follower, once across retries', async () => {
+		const input = snapshotsFixture();
+		await importSelected(input);
+		const skill = packageSkill(input);
+		reviseSkill(skill, 'New current instructions.');
+		telemetry.track.mockClear();
+		await importSelected(input);
+		await importSelected(input);
+		expect(
+			telemetry.track.mock.calls.filter(([event]) =>
+				Object.is(event, TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT),
+			),
+		).toEqual([
+			[
+				TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
+				expect.objectContaining({ agent_id: 'research_source', changed_parts: ['skills'] }),
+			],
+		]);
 	});
 
 	it('imports exact pins and followers with only the required saved snapshots', async () => {
