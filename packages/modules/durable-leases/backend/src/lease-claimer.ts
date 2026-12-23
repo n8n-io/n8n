@@ -106,7 +106,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private lastSuccessfulCheckStartMs = 0;
 
-	/** Shrinks after a failed round, so that a database too slow for a full batch still commits a smaller one. */
+	/** Halves after a failed round and grows by a quarter after each committed one, so a slow database keeps a size that it can commit. */
 	private claimBatch: number;
 
 	constructor(private readonly deps: LeaseClaimerDeps) {
@@ -332,22 +332,18 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private async claimRound(): Promise<boolean> {
-		const { kind, config, session, clock, logger, metrics } = this.deps;
+		const { kind, config, session, logger, metrics } = this.deps;
 		const sessionId = session.currentSessionId;
 		if (sessionId === undefined) return false;
 
 		const batch = this.claimBatch;
-		const startedMs = clock.monotonicMs();
 		// The database timeout cannot end a claim on a dead connection, so the round also gives up on its own.
 		const claimed = await withTimeout(
-			this.claimLeases(sessionId, batch, startedMs),
+			this.claimLeases(sessionId, batch),
 			config.heldLeaseCheckTimeoutMs,
 			() => new OperationalError('Lease claim timed out'),
 		);
-		// A claim that used more than half of the limit would pass it at twice the batch.
-		if (clock.monotonicMs() - startedMs < config.heldLeaseCheckTimeoutMs / 2) {
-			this.claimBatch = Math.min(config.claimBatch, batch * 2);
-		}
+		this.claimBatch = Math.min(config.claimBatch, batch + Math.ceil(batch / 4));
 
 		// Counts every committed claim, also one not started because the claimer stopped or the session changed.
 		if (claimed.length > 0) metrics.recordClaims(kind, claimed.length);
@@ -367,13 +363,10 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	/** Claims up to `batch` leases for the session and returns the claimed leases once the claim committed. */
-	private async claimLeases(
-		sessionId: string,
-		batch: number,
-		startedMs: number,
-	): Promise<ClaimedLease[]> {
+	private async claimLeases(sessionId: string, batch: number): Promise<ClaimedLease[]> {
 		const { kind, config, leases, kinds, sessions, txRunner, clock } = this.deps;
 		const timeoutMs = config.heldLeaseCheckTimeoutMs;
+		const startedMs = clock.monotonicMs();
 		// The round no longer waits for a claim past its limit, so a commit would leave the leases without holders.
 		const assertWithinLimit = (): void => {
 			if (clock.monotonicMs() - startedMs >= timeoutMs) {

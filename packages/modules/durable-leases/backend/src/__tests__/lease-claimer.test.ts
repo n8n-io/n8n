@@ -68,12 +68,14 @@ describe('LeaseClaimer', () => {
 		maxFailedStarts = 5,
 		startTimeoutSeconds = START_TIMEOUT_SECONDS,
 		heldLeaseCheckTimeoutMs = CHECK_TIMEOUT_MS,
+		claimBatch = BATCH,
 	}: {
 		fenceBound?: FenceBound;
 		claimPollJitterRatio?: number;
 		maxFailedStarts?: number | null;
 		startTimeoutSeconds?: number;
 		heldLeaseCheckTimeoutMs?: number;
+		claimBatch?: number;
 	} = {}) =>
 		new LeaseClaimer({
 			kind: 'test-kind',
@@ -82,7 +84,7 @@ describe('LeaseClaimer', () => {
 			config: {
 				claimPollMs: POLL_MS,
 				claimPollJitterRatio,
-				claimBatch: BATCH,
+				claimBatch,
 				heldLeaseCheckTimeoutMs,
 				backoffBaseSeconds: 5,
 				backoffMaxSeconds: 300,
@@ -485,34 +487,27 @@ describe('LeaseClaimer', () => {
 			await expect(txRunner.run.mock.results[0].value).rejects.toThrow('Lease claim timed out');
 		});
 
-		it('halves the batch after a claim that times out and doubles it again after one that commits', async () => {
-			leases.hasClaimableWithoutLocking.mockResolvedValue(true);
-			leases.lockAndFetchClaimable
-				.mockResolvedValueOnce([row('a'), row('b')])
-				.mockResolvedValueOnce([row('a')]);
-			leases.assignToSession.mockReturnValueOnce(new Promise(() => {}));
-
-			await startAndPoll('session-1', POLL_MS * 2 + CHECK_TIMEOUT_MS);
-
-			const limits = leases.lockAndFetchClaimable.mock.calls.map(([, limit]) => limit);
-			expect(limits).toEqual([BATCH, BATCH / 2, BATCH]);
-		});
-
-		it('keeps the batch after a claim that used more than half of its time limit', async () => {
-			leases.hasClaimableWithoutLocking.mockResolvedValue(true);
-			leases.lockAndFetchClaimable
-				.mockResolvedValueOnce([row('a'), row('b')])
-				.mockResolvedValueOnce([row('a')]);
+		it('halves the batch after a claim that times out and grows it by a quarter after each claim that commits, however slow', async () => {
+			const slowClaimMs = CHECK_TIMEOUT_MS * 0.9;
+			const expectedLimits = [8, 4, 5, 7, 8];
+			claimer = build({ claimBatch: 8 });
+			hold.mockResolvedValue();
+			const { calls } = leases.lockAndFetchClaimable.mock;
+			leases.hasClaimableWithoutLocking.mockImplementation(
+				async () => calls.length < expectedLimits.length,
+			);
+			leases.lockAndFetchClaimable.mockImplementation(async (_filter, limit) =>
+				Array.from({ length: limit }, () => row('a')),
+			);
 			leases.assignToSession
-				.mockReturnValueOnce(new Promise(() => {}))
-				.mockImplementationOnce(
-					async () => await new Promise((resolve) => setTimeout(resolve, CHECK_TIMEOUT_MS * 0.6)),
-				);
+				.mockImplementation(
+					async () => await new Promise((resolve) => setTimeout(resolve, slowClaimMs)),
+				)
+				.mockReturnValueOnce(new Promise(() => {}));
 
-			await startAndPoll('session-1', POLL_MS * 2 + CHECK_TIMEOUT_MS * 1.6);
+			await startAndPoll('session-1', POLL_MS * 6);
 
-			const limits = leases.lockAndFetchClaimable.mock.calls.map(([, limit]) => limit);
-			expect(limits).toEqual([BATCH, BATCH / 2, BATCH / 2]);
+			expect(calls.map(([, limit]) => limit)).toEqual(expectedLimits);
 		});
 
 		it('takes no lock for a claim whose search passed the time limit', async () => {
