@@ -252,6 +252,35 @@ describe('get-workflow-details MCP tool', () => {
 			expect(payload.workflow.nodeCount).toBe(2);
 		});
 
+		test("returns the graph without node parameters when detailLevel is 'structure'", async () => {
+			const workflow = createWorkflow({ activeVersionId: uuid() });
+			const workflowFinderService = mockInstance(WorkflowFinderService, {
+				findWorkflowForUser: vi.fn().mockResolvedValue(workflow),
+			});
+
+			const payload = await getWorkflowDetails(
+				user,
+				baseWebhookUrl,
+				workflowFinderService,
+				mockInstance(CredentialsService, {}),
+				credentialsFinderService,
+				nodeTypes,
+				{ webhook: 'webhook', webhookTest: 'webhook-test' },
+				roleService,
+				projectService,
+				{ workflowId: 'wf-1', detailLevel: 'structure' },
+			);
+
+			expect(payload.workflow.nodes).toEqual(
+				workflow.nodes.map(({ name, type }) => ({ name, type })),
+			);
+			expect(payload.workflow.connections).toEqual(workflow.connections);
+			expect(payload.workflow.nodeGroups).toEqual([]);
+			expect(payload.workflow.activeVersion).toBeUndefined();
+			expect(payload.workflow.meta).toBeUndefined();
+			expect(() => workflowDetailsOutputSchema.parse(payload)).not.toThrow();
+		});
+
 		describe('pinned data', () => {
 			const pinData = { Fixture: [{ json: { id: 'fx-17' } }, { json: { id: 'fx-18' } }] };
 

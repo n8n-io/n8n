@@ -192,6 +192,7 @@ export const toNodeGroupSummary = (
 };
 
 const FULL_DETAIL_ONLY_NOTE = "Only included when detailLevel is 'full'.";
+const GRAPH_DETAIL_NOTE = "Only included when detailLevel is 'full' or 'structure'.";
 
 export const workflowDetailsOutputSchema = z.object({
 	workflow: z
@@ -215,12 +216,15 @@ export const workflowDetailsOutputSchema = z.object({
 			createdAt: z.string().nullable(),
 			updatedAt: z.string().nullable(),
 			settings: workflowSettingsSchema,
-			connections: z.record(z.string(), z.unknown()).optional().describe(FULL_DETAIL_ONLY_NOTE),
-			nodes: z.array(nodeSchema).optional().describe(FULL_DETAIL_ONLY_NOTE),
+			connections: z.record(z.string(), z.unknown()).optional().describe(GRAPH_DETAIL_NOTE),
+			nodes: z
+				.array(nodeSchema)
+				.optional()
+				.describe(`${GRAPH_DETAIL_NOTE} 'structure' returns only the name and type of each node.`),
 			nodeGroups: z
 				.array(nodeGroupSchema)
 				.optional()
-				.describe(`Node groups in the workflow. ${FULL_DETAIL_ONLY_NOTE}`),
+				.describe(`Node groups in the workflow. ${GRAPH_DETAIL_NOTE}`),
 			activeVersion: z
 				.discriminatedUnion('sameAsDraft', [
 					z.object({

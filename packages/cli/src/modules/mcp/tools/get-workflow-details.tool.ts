@@ -29,10 +29,10 @@ import { getMcpWorkflow, type FoundWorkflow } from './workflow-validation.utils'
 const inputSchema = {
 	workflowId: z.string().describe('The ID of the workflow to retrieve'),
 	detailLevel: z
-		.enum(['full', 'execution'])
+		.enum(['full', 'structure', 'execution'])
 		.prefault('full')
 		.describe(
-			"Level of detail to return. 'full' (default) includes the complete workflow payload. 'execution' returns only the workflow metadata and trigger information needed to run it — prefer it when the goal is just to execute the workflow via execute_workflow.",
+			"Level of detail to return. 'full' (default) includes the complete workflow payload. 'structure' returns the connections, the node groups, and the name and type of each node, without node parameters — prefer it to check the wiring after you create or update a workflow. 'execution' returns only the workflow metadata and trigger information needed to run it — prefer it when the goal is just to execute the workflow via execute_workflow.",
 		),
 	includePinData: z
 		.boolean()
@@ -208,6 +208,7 @@ export async function getWorkflowDetails(
 	publicationStatusService?: WorkflowPublicationStatusService,
 ): Promise<WorkflowDetailsResult> {
 	const includeGraph = detailLevel === 'full';
+	const includeStructure = detailLevel === 'structure';
 	// The published version is loaded in both modes: execution mode omits its
 	// graph from the payload but still compares its triggers against the draft's
 	// to decide whether activeVersionTriggerInfo is needed.
@@ -314,6 +315,17 @@ export async function getWorkflowDetails(
 					nodeGroups: toNodeGroupSummary(workflow.nodeGroups ?? [], nodes),
 					activeVersion: toActiveVersionSummary(workflow),
 					meta: workflow.meta ?? null,
+				}
+			: {}),
+		...(includeStructure
+			? {
+					connections: workflow.connections ?? {},
+					nodes: nodes.map(({ name, type, disabled }) => ({
+						name,
+						type,
+						...(disabled ? { disabled } : {}),
+					})),
+					nodeGroups: toNodeGroupSummary(workflow.nodeGroups ?? [], nodes),
 				}
 			: {}),
 	};

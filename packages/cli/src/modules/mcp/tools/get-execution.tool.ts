@@ -80,7 +80,7 @@ export const createGetExecutionTool = (
 	name: 'get_workflow_execution',
 	config: {
 		description:
-			'Get workflow execution details by execution ID and workflow ID. By default returns metadata only. Set includeData to true to include node execution data, optionally filtered by nodeNames and truncated by truncateData.',
+			'Get workflow execution details by execution ID and workflow ID. By default returns metadata only. Set includeData to true to include node execution data. Execution data can be large: pass in nodeNames only the nodes whose output you must check, and set truncateData to a small number such as 3 unless you need every item.',
 		inputSchema: inputSchema.shape,
 		outputSchema,
 		annotations: {
