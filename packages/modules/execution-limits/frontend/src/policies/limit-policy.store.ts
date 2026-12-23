@@ -10,15 +10,29 @@ export const useLimitPolicyStore = defineStore('executionLimitsLimitPolicy', () 
 	const policies = ref<ExecutionLimitPolicyDto[] | null>(null);
 	const nextCursor = ref<ExecutionLimitPolicyListDto['nextCursor']>(null);
 
+	// Each first-page fetch starts a new generation. A page from an older generation
+	// belongs to a list that the refresh replaced, so the store drops it.
+	let generation = 0;
+	let isRefreshing = false;
+
 	async function fetchPolicies(): Promise<void> {
-		const page = await getLimitPolicies(rootStore.restApiContext);
-		policies.value = page.data;
-		nextCursor.value = page.nextCursor;
+		const current = ++generation;
+		isRefreshing = true;
+		try {
+			const page = await getLimitPolicies(rootStore.restApiContext);
+			if (current !== generation) return;
+			policies.value = page.data;
+			nextCursor.value = page.nextCursor;
+		} finally {
+			if (current === generation) isRefreshing = false;
+		}
 	}
 
 	async function fetchMorePolicies(): Promise<void> {
-		if (nextCursor.value === null) return;
+		if (isRefreshing || nextCursor.value === null) return;
+		const current = generation;
 		const page = await getLimitPolicies(rootStore.restApiContext, { cursor: nextCursor.value });
+		if (current !== generation) return;
 		policies.value = [...(policies.value ?? []), ...page.data];
 		nextCursor.value = page.nextCursor;
 	}

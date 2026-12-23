@@ -53,13 +53,14 @@ async function loadMore() {
 		>
 			<LimitPolicyIcon
 				icon="folder"
+				:clickable="false"
 				background="var(--background--subtle)"
 				:class="$style.emptyIcon"
 			/>
-			<N8nText bold size="medium" color="text-dark">
+			<N8nText bold step="sm" color="text-dark">
 				{{ i18n.baseText('executionLimits.policies.empty.heading') }}
 			</N8nText>
-			<N8nText size="small" color="text-light">
+			<N8nText step="2xs" color="text-light">
 				{{ i18n.baseText('executionLimits.policies.empty.description') }}
 			</N8nText>
 		</div>
@@ -69,6 +70,7 @@ async function loadMore() {
 				:key="policy.id"
 				:title="policy.name"
 				icon="folder"
+				:clickable="false"
 				:period-unit="policy.periodUnit"
 				:max-executions="policy.maxExecutions"
 			>

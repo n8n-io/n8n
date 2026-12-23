@@ -91,4 +91,40 @@ describe('useLimitPolicyStore', () => {
 			expect(store.nextCursor).toBe('c1');
 		},
 	);
+
+	it('drops a next page that arrives after a refresh started', async () => {
+		let resolveNextPage: (page: ExecutionLimitPolicyListDto) => void = () => {};
+		const refreshedPage: ExecutionLimitPolicyListDto = { data: [policy('5')], nextCursor: 'c9' };
+		vi.mocked(makeRestApiRequest)
+			.mockResolvedValueOnce(firstPage)
+			.mockReturnValueOnce(new Promise((resolve) => (resolveNextPage = resolve)))
+			.mockResolvedValueOnce(refreshedPage);
+		const store = useLimitPolicyStore();
+		await store.fetchPolicies();
+
+		const loadMore = store.fetchMorePolicies();
+		await store.fetchPolicies();
+		resolveNextPage(nextPage);
+		await loadMore;
+
+		expect(store.policies).toEqual(refreshedPage.data);
+		expect(store.nextCursor).toBe('c9');
+	});
+
+	it('sends no next page request while the first page reloads', async () => {
+		let resolveRefresh: (page: ExecutionLimitPolicyListDto) => void = () => {};
+		vi.mocked(makeRestApiRequest)
+			.mockResolvedValueOnce(firstPage)
+			.mockReturnValueOnce(new Promise((resolve) => (resolveRefresh = resolve)));
+		const store = useLimitPolicyStore();
+		await store.fetchPolicies();
+
+		const refresh = store.fetchPolicies();
+		await store.fetchMorePolicies();
+		resolveRefresh(firstPage);
+		await refresh;
+
+		expect(makeRestApiRequest).toHaveBeenCalledTimes(2);
+		expect(store.policies).toEqual(firstPage.data);
+	});
 });

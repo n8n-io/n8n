@@ -14,8 +14,9 @@ const props = withDefaults(
 		iconBackground?: string;
 		periodUnit: ExecutionLimitPeriodUnit;
 		maxExecutions: number | null;
+		clickable?: boolean;
 	}>(),
-	{ description: undefined, iconBackground: 'var(--background--subtle)' },
+	{ description: undefined, iconBackground: 'var(--background--subtle)', clickable: true },
 );
 
 const emit = defineEmits<{ select: [] }>();
@@ -38,7 +39,7 @@ const describedBy = computed(() =>
 
 <template>
 	<N8nSettingsRow
-		clickable
+		:clickable="clickable"
 		:title="title"
 		:aria-describedby="describedBy"
 		data-test-id="limit-policy-card"
@@ -92,7 +93,13 @@ const describedBy = computed(() =>
 		<template #action>
 			<span :class="$style.action">
 				<LimitSummary :id="summaryId" :period-unit="periodUnit" :max-executions="maxExecutions" />
-				<N8nIcon icon="chevron-right" size="small" color="text-light" :class="$style.chevron" />
+				<N8nIcon
+					v-if="clickable"
+					icon="chevron-right"
+					size="small"
+					color="text-light"
+					:class="$style.chevron"
+				/>
 			</span>
 		</template>
 	</N8nSettingsRow>
