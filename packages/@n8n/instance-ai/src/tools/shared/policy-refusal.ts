@@ -23,6 +23,8 @@ const SCOPE_LOCATIONS = new Map<string, string>([
 
 const RESTRICTED_TYPE_GUIDANCE =
 	'For a restricted node or credential type, tell the user that the type is restricted on this instance or in this project. ' +
+	'Use the word "restricted", not "blocked", and do not mention rule ids or opt-in. ' +
+	`Write this as the last text before you call ${ASK_USER_TOOL_ID}. ` +
 	`Then ask with one ${ASK_USER_TOOL_ID} single-choice question for each type. Offer up to 3 allowed alternatives found by running ${DOMAIN_TOOL_IDS.SEARCH_NODES} through call_tool, or another credential type that the node supports. ` +
 	'Do not add "Something else" and do not set `required`. Build with the answers. ' +
 	`If the user skips the question, do not pick an alternative, even when the ${ASK_USER_TOOL_ID} result says to assume a default. ` +
@@ -31,17 +33,17 @@ const RESTRICTED_TYPE_GUIDANCE =
 const NO_QUIET_REPLACEMENT =
 	'Do not use it, and do not use another node or credential type in its place without asking the user.';
 
-export const RESTRICTED_NODE_TYPE_NEXT_STEP = `A policy blocks this node type. ${NO_QUIET_REPLACEMENT} ${RESTRICTED_TYPE_GUIDANCE}`;
+export const RESTRICTED_NODE_TYPE_NEXT_STEP = `A policy restricts this node type. ${NO_QUIET_REPLACEMENT} ${RESTRICTED_TYPE_GUIDANCE}`;
 
-export const RESTRICTED_MATCHES_NEXT_STEP = `A policy blocks the node types in \`restrictedMatches\`. If the task needs one of them: ${NO_QUIET_REPLACEMENT} ${RESTRICTED_TYPE_GUIDANCE}`;
+export const RESTRICTED_MATCHES_NEXT_STEP = `A policy restricts the node types in \`restrictedMatches\`. If the task needs one of them: ${NO_QUIET_REPLACEMENT} ${RESTRICTED_TYPE_GUIDANCE}`;
 
 const REPORT_RESTRICTION =
 	'Do not use it, and do not use another node type in its place. ' +
 	'Report that the type is restricted on this instance or in this project.';
 
-export const RESTRICTED_NODE_TYPE_REPORT_STEP = `A policy blocks this node type. ${REPORT_RESTRICTION}`;
+export const RESTRICTED_NODE_TYPE_REPORT_STEP = `A policy restricts this node type. ${REPORT_RESTRICTION}`;
 
-export const RESTRICTED_MATCHES_REPORT_STEP = `A policy blocks the node types in \`restrictedMatches\`. If the task needs one of them: ${REPORT_RESTRICTION}`;
+export const RESTRICTED_MATCHES_REPORT_STEP = `A policy restricts the node types in \`restrictedMatches\`. If the task needs one of them: ${REPORT_RESTRICTION}`;
 
 const RESTRICTED_TYPE_KINDS = new Set<string>([
 	POLICY_VIOLATION_KIND.nodeTypeUnavailable,
