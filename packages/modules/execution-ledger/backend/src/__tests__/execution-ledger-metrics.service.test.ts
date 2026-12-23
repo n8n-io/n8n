@@ -1,26 +1,23 @@
-import type { CacheService, EventService, ExecutionLedger } from '@n8n/backend-services';
-import { mockInstance } from '@n8n/backend-test-utils';
+import {
+	CachedMetricQueryFactory,
+	type CacheService,
+	EventService,
+	type ExecutionLedger,
+} from '@n8n/backend-services';
 import { PrometheusMetricsConfig } from '@n8n/config';
 import type { DbConnection } from '@n8n/db';
+import type { PrometheusClient } from '@n8n/decorators';
 import type { InstanceSettings } from 'n8n-core';
-import promClient from 'prom-client';
 import { mock } from 'vitest-mock-extended';
 
-import { CachedMetricQueryFactory } from '../cached-metric-query';
-import { DatabaseMetricQueryService } from '../database-metric-query.service';
 import { PrometheusExecutionLedgerMetricsService } from '../execution-ledger-metrics.service';
-
-vi.mock('prom-client');
 
 describe('PrometheusExecutionLedgerMetricsService', () => {
 	const NOW = new Date('2026-01-01T00:00:00.000Z');
 
-	const config = mockInstance(PrometheusMetricsConfig, {
-		prefix: 'n8n_',
-		includeExecutionLedgerMetrics: true,
-	});
+	const config = new PrometheusMetricsConfig();
 	const instanceSettings = mock<InstanceSettings>({ instanceType: 'main' });
-	const eventService = mock<EventService>();
+	let eventService: EventService;
 	const cacheService = mock<CacheService>();
 	const dbConnection = mock<DbConnection>({
 		connectionState: { connected: true, migrated: true },
@@ -69,14 +66,12 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 		};
 	}
 
-	const metric = (name: string) => instancesByName.get(`n8n_${name}`)!;
-
-	function emit(event: string, payload: object) {
-		const calls = eventService.on.mock.calls as unknown as Array<
-			[string, (payload: unknown) => void]
-		>;
-		calls.find(([name]) => name === event)![1](payload);
+	function init() {
+		const promClient = Object.assign(mock<PrometheusClient>(), { Counter: fake(), Gauge: fake() });
+		service.init({ app: mock(), promClient });
 	}
+
+	const metric = (name: string) => instancesByName.get(`n8n_${name}`)!;
 
 	beforeEach(() => {
 		vi.useFakeTimers();
@@ -84,7 +79,7 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 		Object.assign(config, { prefix: 'n8n_', includeExecutionLedgerMetrics: true });
 		Object.assign(instanceSettings, { instanceType: 'main' });
 		instancesByName.clear();
-		Object.assign(promClient, { Counter: fake(), Gauge: fake() });
+		eventService = new EventService();
 
 		cacheService.get.mockResolvedValue(undefined);
 		dbConnection.connectionState.connected = true;
@@ -97,15 +92,7 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 			instanceSettings,
 			ledger,
 			eventService,
-			new DatabaseMetricQueryService(
-				new CachedMetricQueryFactory(cacheService, dbConnection),
-				mock(),
-				mock(),
-				mock(),
-				mock(),
-				mock(),
-				ledger,
-			),
+			new CachedMetricQueryFactory(cacheService, dbConnection),
 		);
 	});
 
@@ -124,8 +111,8 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 			expect(service.enabled).toBe(false);
 		});
 
-		it('is false when the instance is not main', () => {
-			Object.assign(instanceSettings, { instanceType: 'worker' });
+		it.each(['worker', 'webhook'])('is false on a %s instance', (instanceType) => {
+			Object.assign(instanceSettings, { instanceType });
 			expect(service.enabled).toBe(false);
 		});
 
@@ -136,13 +123,11 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 	});
 
 	describe('fold events', () => {
-		beforeEach(() => {
-			service.init();
-		});
+		beforeEach(init);
 
 		it('step-failed counts the failure for that step', () => {
-			emit('execution-ledger-fold-step-failed', { step: 'alpha' });
-			emit('execution-ledger-fold-step-failed', { step: 'alpha' });
+			eventService.emit('execution-ledger-fold-step-failed', { step: 'alpha' });
+			eventService.emit('execution-ledger-fold-step-failed', { step: 'alpha' });
 
 			expect(metric('execution_ledger_fold_step_failures_total').value({ step: 'alpha' })).toBe(2);
 			expect(
@@ -151,8 +136,8 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 		});
 
 		it('succeeded stamps the time of the last successful fold and counts the rows', () => {
-			emit('execution-ledger-fold-succeeded', { rows: 5 });
-			emit('execution-ledger-fold-succeeded', { rows: 0 });
+			eventService.emit('execution-ledger-fold-succeeded', { rows: 5 });
+			eventService.emit('execution-ledger-fold-succeeded', { rows: 0 });
 
 			expect(metric('execution_ledger_fold_last_success_timestamp_seconds').value()).toBe(
 				NOW.getTime() / 1000,
@@ -169,9 +154,7 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 		const collectRows = async () => await collect('execution_ledger_backlog_rows');
 		const collectAge = async () => await collect('execution_ledger_backlog_oldest_row_age_seconds');
 
-		beforeEach(() => {
-			service.init();
-		});
+		beforeEach(init);
 
 		it('reports the row count', async () => {
 			ledger.getBacklogStats.mockResolvedValue({ rows: 7, oldestOccurredAt: NOW });
@@ -229,9 +212,7 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 			return gauge;
 		};
 
-		beforeEach(() => {
-			service.init();
-		});
+		beforeEach(init);
 
 		it('clears stale unregistered step labels after replay or pruning', async () => {
 			ledger.getParkedRowCounts
