@@ -67,11 +67,16 @@ const TASK_STATUS_V1 = new Map<StepStatus, ExecutionStatus>([
  * The v1 status of the task of a step. A step that waits only for the actions
  * of its round, such as an agent while its tools run, still runs. As `waiting`,
  * the editor takes it for a parked Wait node and stops its spinner.
+ *
+ * A step that completed with an error is one the engine went on past. v1 marks
+ * such a node `error`, and keeps the data that it passed through.
  */
 function toTaskStatus(
 	step: Pick<StepProgressDetail, 'status' | 'awaitsActions'>,
+	hasError = false,
 ): ExecutionStatus | undefined {
 	if (step.status === 'waiting' && step.awaitsActions) return 'running';
+	if (step.status === 'completed' && hasError) return 'error';
 	return TASK_STATUS_V1.get(step.status);
 }
 
@@ -169,7 +174,7 @@ export interface ExecutionProgressRead {
 export function toV1RunsByNodeId({ steps, subExecutions }: ExecutionProgressRead): IRunData {
 	const runs: Array<{ step: StepProgressDetail; taskData: ITaskData }> = [];
 	for (const step of steps) {
-		const executionStatus = toTaskStatus(step);
+		const executionStatus = toTaskStatus(step, step.hasError === true);
 		if (executionStatus === undefined) continue;
 
 		runs.push({
@@ -240,7 +245,7 @@ function toStepRuns(graph: WorkflowGraph, steps: StepDetail[]): StepRun[] {
 
 	const runs: StepRun[] = [];
 	for (const step of steps) {
-		const executionStatus = toTaskStatus(step);
+		const executionStatus = toTaskStatus(step, step.error !== null);
 		if (executionStatus === undefined) continue;
 
 		const nodeName = lineage.namesById.get(step.nodeId);
@@ -300,8 +305,10 @@ function toTaskData(
 		executionIndex,
 		source,
 		executionStatus,
-		// Every output slot is `main`: no other connection type exists here.
-		...(step.outputs === null
+		// Every output slot is `main`: no other connection type exists here. A
+		// failed step can hold the outputs that the engine emits if it goes on
+		// past the failure. v1 shows no data for a failed node.
+		...(step.outputs === null || step.status === 'failed'
 			? {}
 			: { data: { [MAIN_CONNECTION_TYPE]: toMainOutputs(step, namesById) } }),
 		...(step.error === null ? {} : { error: toV1Error(step.error) }),

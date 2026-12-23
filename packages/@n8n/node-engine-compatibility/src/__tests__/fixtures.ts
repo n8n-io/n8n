@@ -77,6 +77,25 @@ class AlwaysFails implements INodeType {
 	}
 }
 
+/** Goes on past an error for one item, as many nodes do with continueOnFail. */
+class ReturnsErrorItem implements INodeType {
+	description = {
+		displayName: 'Returns Error Item',
+		name: 'returnsErrorItem',
+		group: ['transform'],
+		version: 1,
+		description: 'Returns an error item',
+		defaults: { name: 'Returns Error Item' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
+		properties: [],
+	} as unknown as INodeType['description'];
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		return await Promise.resolve([[{ json: { error: { message: 'quota exceeded' } } }]]);
+	}
+}
+
 class FailsWithDescription implements INodeType {
 	description = {
 		displayName: 'Fails With Description',
@@ -712,6 +731,7 @@ const registry = new Map<string, INodeType>([
 	['test.echoParam', new EchoParam()],
 	['test.linksToInput', new LinksToInput()],
 	['test.alwaysFails', new AlwaysFails()],
+	['test.returnsErrorItem', new ReturnsErrorItem()],
 	['test.failsWithDescription', new FailsWithDescription()],
 	['test.noExecute', new NoExecute()],
 	['test.newStyleEcho', new NewStyleEcho() as unknown as INodeType],

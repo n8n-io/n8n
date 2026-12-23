@@ -165,3 +165,23 @@ export class InvalidWaitDateError extends UserError {
 		super(`Node "${nodeName}" asked to wait until a date that is not valid`);
 	}
 }
+
+/**
+ * The node did not throw, but its first output item is an error. v1 runs such
+ * a node again when Retry On Fail is on, so the step reports the item as a
+ * failure and the engine retries it.
+ */
+export class ErrorItemOutputError extends UserError {
+	constructor(nodeName: string, error: unknown) {
+		super(`Node "${nodeName}" returned an error item: ${describeErrorItem(error)}`);
+	}
+}
+
+function describeErrorItem(error: unknown): string {
+	if (typeof error === 'string') return error;
+	if (typeof error === 'object' && error !== null && 'message' in error) {
+		const { message } = error;
+		if (typeof message === 'string') return message;
+	}
+	return 'unknown error';
+}

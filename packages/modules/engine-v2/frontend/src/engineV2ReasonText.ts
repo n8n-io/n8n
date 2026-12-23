@@ -110,10 +110,6 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 		reason: 'engineV2Compatibility.reason.continueErrorOutput',
 		fix: 'engineV2Compatibility.fix.continueErrorOutput',
 	},
-	RETRY_ON_FAIL_WITH_CONTINUE: {
-		reason: 'engineV2Compatibility.reason.retryOnFailWithContinue',
-		fix: 'engineV2Compatibility.fix.retryOnFailWithContinue',
-	},
 	MERGE_CHOOSE_BRANCH: {
 		reason: 'engineV2Compatibility.reason.mergeChooseBranch',
 		fix: 'engineV2Compatibility.fix.mergeChooseBranch',
