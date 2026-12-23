@@ -666,6 +666,31 @@ describe('credential tools', () => {
 			});
 		});
 
+		it('gives no reuse guidance for another type when a search match is restricted', async () => {
+			const context = createRestrictedContext();
+			vi.mocked(context.credentialService.searchCredentialTypes!).mockResolvedValue([
+				GMAIL,
+				GOOGLE,
+			]);
+			vi.mocked(context.credentialService.list).mockResolvedValue([
+				{ id: 'c1', name: 'Work Gmail', type: GMAIL.type, description: null },
+				{ id: 'c2', name: 'Service account', type: GOOGLE.type, description: null },
+			]);
+
+			const result = await executeTool(
+				createSearchCredentialTypesTool(context),
+				{ query: 'gmail' },
+				noSuspendCtx(),
+			);
+
+			expect(result).toEqual({
+				results: [{ ...GOOGLE, existingCredentials: [{ id: 'c2', name: 'Service account' }] }],
+				restrictedMatches: [{ ...GMAIL, reason: GMAIL_REASON }],
+				violations: [GMAIL_VIOLATION],
+				nextStep: RESTRICTED_CREDENTIAL_MATCHES_NEXT_STEP,
+			});
+		});
+
 		it('gives no generic auth fallback when every search match is restricted', async () => {
 			const context = createRestrictedContext();
 			vi.mocked(context.credentialService.searchCredentialTypes!).mockResolvedValue([GMAIL]);
@@ -684,7 +709,7 @@ describe('credential tools', () => {
 			});
 		});
 
-		it('leaves a restricted type out of the setup suggestions', async () => {
+		it('reports a restricted setup suggestion apart from the allowed suggestions', async () => {
 			const context = createRestrictedContext();
 			context.credentialService.credentialTypeExists = vi.fn().mockResolvedValue(false);
 			vi.mocked(context.credentialService.searchCredentialTypes!).mockImplementation(
@@ -701,6 +726,44 @@ describe('credential tools', () => {
 				expect.objectContaining({
 					error: 'unknown_credential_type',
 					suggestions: { gmailOAuth2Api: [GOOGLE] },
+					restrictedMatches: { gmailOAuth2Api: [{ ...GMAIL, reason: GMAIL_REASON }] },
+					violations: [GMAIL_VIOLATION],
+					nextStep: RESTRICTED_CREDENTIAL_MATCHES_NEXT_STEP,
+				}),
+			);
+		});
+
+		it('does not search more broadly for setup suggestions when every match is restricted', async () => {
+			const CALENDAR = {
+				type: 'googleCalendarOAuth2Api',
+				displayName: 'Google Calendar OAuth2 API',
+			};
+			const CALENDAR_VIOLATION = blockedBy(CALENDAR.type);
+			const context = createRestrictedContext(CALENDAR_VIOLATION);
+			context.credentialService.credentialTypeExists = vi.fn().mockResolvedValue(false);
+			vi.mocked(context.credentialService.searchCredentialTypes!).mockImplementation(
+				async (query: string) =>
+					await Promise.resolve(
+						query === 'googleCalendar' ? [CALENDAR] : query === 'google' ? [GOOGLE] : [],
+					),
+			);
+
+			const result = await executeTool(
+				createSetupCredentialsTool(context),
+				{ credentials: [{ credentialType: 'googleCalendarApi' }] },
+				suspendCtx(),
+			);
+
+			expect(context.credentialService.searchCredentialTypes).not.toHaveBeenCalledWith('google');
+			expect(result).not.toHaveProperty('suggestions');
+			expect(result).toEqual(
+				expect.objectContaining({
+					error: 'unknown_credential_type',
+					restrictedMatches: {
+						googleCalendarApi: [{ ...CALENDAR, reason: CALENDAR_VIOLATION.message }],
+					},
+					violations: [CALENDAR_VIOLATION],
+					nextStep: RESTRICTED_CREDENTIAL_MATCHES_NEXT_STEP,
 				}),
 			);
 		});
@@ -785,6 +848,54 @@ describe('credential tools', () => {
 				nextStep: RESTRICTED_CREDENTIAL_TYPE_NEXT_STEP,
 				total: stored.length,
 				hasMore: false,
+			});
+		});
+
+		describe('LLM provider hint', () => {
+			const gemini = { id: 'g1', name: 'Google Gemini account', type: 'googlePalmApi' };
+			const anthropic = { id: 'a1', name: 'Anthropic account', type: 'anthropicApi' };
+
+			async function listOpenAiWith(violation: PolicyViolation, stored: CredentialSummary[]) {
+				const context = createRestrictedContext(violation);
+				vi.mocked(context.credentialService.list).mockImplementation(
+					async (options) =>
+						await Promise.resolve(
+							options?.type ? stored.filter(({ type }) => type === options.type) : stored,
+						),
+				);
+				return await executeTool(
+					createListCredentialsTool(context),
+					{ type: 'openAiApi' },
+					noSuspendCtx(),
+				);
+			}
+
+			it('names no other provider when the requested provider type is restricted', async () => {
+				const OPENAI_VIOLATION = blockedBy('openAiApi');
+
+				const result = await listOpenAiWith(OPENAI_VIOLATION, [gemini]);
+
+				expect(result).toEqual({
+					credentials: [],
+					violations: [OPENAI_VIOLATION],
+					restrictedType: { type: 'openAiApi', reason: OPENAI_VIOLATION.message },
+					nextStep: RESTRICTED_CREDENTIAL_TYPE_NEXT_STEP,
+					total: 0,
+					hasMore: false,
+				});
+			});
+
+			it('names no restricted provider', async () => {
+				const result = await listOpenAiWith(blockedBy(gemini.type), [gemini, anthropic]);
+
+				expect(result.hint).toContain('"Anthropic account" (anthropicApi, id: a1)');
+				expect(result.hint).not.toContain(gemini.type);
+			});
+
+			it('gives no hint when every other provider is restricted', async () => {
+				const result = await listOpenAiWith(blockedBy(gemini.type), [gemini]);
+
+				expect(result).not.toHaveProperty('hint');
 			});
 		});
 
