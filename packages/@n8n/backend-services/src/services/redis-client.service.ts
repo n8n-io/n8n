@@ -1,10 +1,12 @@
 import { inTest, Logger, TypedEmitter } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
+import { Time } from '@n8n/constants';
 import { Debounce } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import ioRedis from 'ioredis';
 import type { Cluster, ClusterOptions, RedisOptions } from 'ioredis';
 
+import { RedisConnectionMonitor } from './redis-connection-monitor';
 import type { RedisClientType } from './redis.types';
 
 type RedisEventMap = {
@@ -22,6 +24,15 @@ type RedisClientCreateOptions = {
 
 const RECONNECT_AND_RETRY = 2;
 const DO_NOT_RECONNECT = false;
+
+/**
+ * How long the blocking client of Bull waits for a reply from Redis before it reconnects.
+ * Keep this well above Bull's `drainDelay` (5s), because an idle worker gets a reply that often.
+ */
+const BULL_BLOCKING_CLIENT_TIMEOUT_MS = 30 * Time.seconds.toMilliseconds;
+
+/** Clients that wait for data in a blocking command, so a late reply does not mean a dead connection. */
+const BLOCKING_CLIENT_TYPES: RedisClientType[] = ['bclient(bull)', 'work-queue-consumer(n8n)'];
 
 @Service()
 export class RedisClientService extends TypedEmitter<RedisEventMap> {
@@ -87,6 +98,10 @@ export class RedisClientService extends TypedEmitter<RedisEventMap> {
 
 		this.clients.add(client);
 
+		if (!BLOCKING_CLIENT_TYPES.includes(options.type)) {
+			new RedisConnectionMonitor(client, this.logger).start();
+		}
+
 		return client;
 	}
 
@@ -111,7 +126,7 @@ export class RedisClientService extends TypedEmitter<RedisEventMap> {
 		{ type, extraOptions }: RedisClientCreateOptions,
 		retryStrategy: RetryStrategy,
 	) {
-		const options = this.getOptions({ extraOptions, retryStrategy });
+		const options = this.getOptions({ type, extraOptions, retryStrategy });
 
 		const { host, port } = this.globalConfig.queue.bull.redis;
 
@@ -129,7 +144,7 @@ export class RedisClientService extends TypedEmitter<RedisEventMap> {
 		{ type, extraOptions }: RedisClientCreateOptions,
 		retryStrategy: RetryStrategy,
 	) {
-		const options = this.getOptions({ extraOptions, retryStrategy });
+		const options = this.getOptions({ type, extraOptions, retryStrategy });
 
 		const clusterNodes = this.clusterNodes();
 
@@ -143,12 +158,10 @@ export class RedisClientService extends TypedEmitter<RedisEventMap> {
 	}
 
 	private getOptions({
+		type,
 		extraOptions,
 		retryStrategy,
-	}: {
-		extraOptions?: RedisOptions;
-		retryStrategy: RetryStrategy;
-	}) {
+	}: RedisClientCreateOptions & { retryStrategy: RetryStrategy }) {
 		const {
 			username,
 			password,
@@ -183,6 +196,9 @@ export class RedisClientService extends TypedEmitter<RedisEventMap> {
 			retryStrategy,
 			...extraOptions,
 		};
+
+		// Bull repeats this command safely: a job that it took twice returns to the queue.
+		if (type === 'bclient(bull)') options.socketTimeout = BULL_BLOCKING_CLIENT_TIMEOUT_MS;
 
 		// Set family explicitly: ioredis 6 defaults to 0 (dual-stack) instead of 4 (IPv4).
 		options.family = dualStack ? 0 : 4;

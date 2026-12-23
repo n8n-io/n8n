@@ -4,7 +4,6 @@ import { GlobalConfig, WorkerPoolConfig } from '@n8n/config';
 import type { ExecutionRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import * as BullModule from 'bull';
-import type { QueueOptions } from 'bull';
 import { ENCODED_BUFFER_KEY, InstanceSettings } from 'n8n-core';
 import type { ErrorReporter } from 'n8n-core';
 import { createEmptyRunExecutionData } from 'n8n-workflow';
@@ -195,34 +194,6 @@ describe('ScalingService', () => {
 	});
 
 	describe('setupQueue', () => {
-		describe('Bull Redis clients', () => {
-			it.each([
-				['worker', 'bclient', 30_000],
-				['worker', 'client', 30_000],
-				['worker', 'subscriber', undefined],
-				// A main that sends a slow `add` again would enqueue the execution twice
-				['main', 'client', undefined],
-			] as const)(
-				'should give the %s %s a socket timeout of %s',
-				async (instanceType, clientType, socketTimeout) => {
-					Object.assign(instanceSettings, { instanceType });
-					const { RedisClientService } = await import('@n8n/backend-services');
-					const createClient = vi
-						.spyOn(Container.get(RedisClientService), 'createClient')
-						.mockReturnValue(mock());
-					await scalingService.setupQueue();
-
-					const [, bullOptions] = Bull.mock.calls[0] as unknown as [string, QueueOptions];
-					bullOptions.createClient?.(clientType);
-
-					const { type, extraOptions } = createClient.mock.calls[0][0];
-					createClient.mockRestore();
-					expect(type).toBe(`${clientType}(bull)`);
-					expect(extraOptions?.socketTimeout).toBe(socketTimeout);
-				},
-			);
-		});
-
 		describe('if leader main', () => {
 			it('should set up queue + listeners + queue recovery', async () => {
 				await scalingService.setupQueue();

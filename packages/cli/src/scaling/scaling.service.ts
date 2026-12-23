@@ -15,7 +15,6 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { sleep } from '@n8n/utils/sleep';
 import { jsonStringify } from 'n8n-workflow';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
-import type { RedisOptions } from 'ioredis';
 import type { IRun } from 'n8n-workflow';
 import assert, { strict } from 'node:assert';
 
@@ -24,7 +23,7 @@ import { ExecutionCrashService } from '@/executions/execution-crash.service';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { assertNever } from '@/utils';
 
-import { JOB_TYPE_NAME, WORKER_BULL_SOCKET_TIMEOUT_MS } from './constants';
+import { JOB_TYPE_NAME } from './constants';
 import { InProcessRunLeases } from './in-process-run-leases';
 import { JobOutcomeTracker } from './job-outcome-tracker';
 import { JobProcessor } from './job-processor';
@@ -130,11 +129,7 @@ export class ScalingService {
 			new BullQueue(name, {
 				prefix,
 				settings,
-				createClient: (type) =>
-					service.createClient({
-						type: `${type}(bull)`,
-						extraOptions: this.getBullClientOptions(type),
-					}),
+				createClient: (type) => service.createClient({ type: `${type}(bull)` }),
 			});
 
 		const poolName = resolveWorkerPoolName(this.globalConfig.queue.workerPool);
@@ -181,24 +176,6 @@ export class ScalingService {
 		mcpServer.setExecutionStrategy(new QueuedExecutionStrategy(mcpServer.getPendingCallsManager()));
 
 		this.logger.debug('Queue setup completed');
-	}
-
-	/**
-	 * If the network fails and Redis cannot close the connection, a worker waits forever for
-	 * a reply and takes no more jobs. The timeout makes ioredis reconnect instead.
-	 *
-	 * Workers only: ioredis sends unanswered commands again after a reconnect. On a main, a
-	 * slow reply to `add` would then enqueue the same execution twice.
-	 *
-	 * Not for the subscriber: ioredis starts the timeout only when it sends a command, and
-	 * the subscriber sends none after it subscribes.
-	 */
-	private getBullClientOptions(
-		type: 'client' | 'subscriber' | 'bclient',
-	): RedisOptions | undefined {
-		if (this.instanceSettings.instanceType !== 'worker' || type === 'subscriber') return undefined;
-
-		return { socketTimeout: WORKER_BULL_SOCKET_TIMEOUT_MS };
 	}
 
 	setupWorker(concurrency: number) {
