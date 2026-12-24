@@ -21,7 +21,7 @@ class AssistantUsageEventTable extends BaseRepository<AssistantUsageEvent> {
 	}
 }
 
-type AssistantUsageRange = {
+export type AssistantUsageRange = {
 	startDate: Date;
 	endDate: Date;
 	/** Only the usage in this project. See the `projectId` column of the event. */
@@ -64,12 +64,13 @@ export type NewAssistantTokenUsage = Pick<
 	cacheWriteTokens: number;
 };
 
-type Counts = Pick<
-	AssistantUsageSummary,
-	'conversations' | 'messages' | 'workflowsCreated' | 'agentsCreated' | 'dataTablesCreated'
+type Tokens = Pick<
+	NewAssistantTokenUsage,
+	'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens'
 >;
-
-type Tokens = Pick<AssistantUsageDay, 'inputTokens' | 'outputTokens'>;
+type Counts = Omit<AssistantUsageSummary, 'activeUsers'> & Tokens;
+type Summary = AssistantUsageSummary & Tokens;
+export type UsageDay = AssistantUsageDay & Summary;
 
 /** Counts are `bigint` strings on Postgres and numbers on SQLite. */
 function toCount(value: unknown): number {
@@ -101,11 +102,18 @@ function toCounts(row: Record<string, unknown> | undefined): Counts {
 		workflowsCreated: toCount(row?.workflowsCreated),
 		agentsCreated: toCount(row?.agentsCreated),
 		dataTablesCreated: toCount(row?.dataTablesCreated),
+		inputTokens: toCount(row?.inputTokens),
+		outputTokens: toCount(row?.outputTokens),
+		cacheReadTokens: toCount(row?.cacheReadTokens),
+		cacheWriteTokens: toCount(row?.cacheWriteTokens),
 	};
 }
 
-function toTokens(row: Record<string, unknown>): Tokens {
-	return { inputTokens: toCount(row.inputTokens), outputTokens: toCount(row.outputTokens) };
+function toSummary(row: Record<string, unknown> | undefined): Summary {
+	return {
+		...toCounts(row),
+		activeUsers: toCount(row?.activeUsers) + toCount(row?.deletedUsers),
+	};
 }
 
 /** Adds the counts of {@link Counts} to a query over the events. */
@@ -120,14 +128,24 @@ function selectCounts<T extends object>(query: SelectQueryBuilder<T>): SelectQue
 		.addSelect("SUM(CASE WHEN event.type = 'message-sent' THEN 1 ELSE 0 END)", 'messages')
 		.addSelect(createdOf('workflow'), 'workflowsCreated')
 		.addSelect(createdOf('agent'), 'agentsCreated')
-		.addSelect(createdOf('data-table'), 'dataTablesCreated');
+		.addSelect(createdOf('data-table'), 'dataTablesCreated')
+		.addSelect('SUM(event.inputTokens)', 'inputTokens')
+		.addSelect('SUM(event.outputTokens)', 'outputTokens')
+		.addSelect('SUM(event.cacheReadTokens)', 'cacheReadTokens')
+		.addSelect('SUM(event.cacheWriteTokens)', 'cacheWriteTokens');
 }
 
-/** Adds the sums of {@link Tokens} to a query over the events. */
-function selectTokens<T extends object>(query: SelectQueryBuilder<T>): SelectQueryBuilder<T> {
-	return query
-		.addSelect('SUM(event.inputTokens)', 'inputTokens')
-		.addSelect('SUM(event.outputTokens)', 'outputTokens');
+function selectSummary<T extends object>(query: SelectQueryBuilder<T>): SelectQueryBuilder<T> {
+	// Deleted senders share the `null` group and count as one user.
+	return selectCounts(query)
+		.addSelect(
+			"COUNT(DISTINCT CASE WHEN event.type = 'message-sent' THEN event.userId END)",
+			'activeUsers',
+		)
+		.addSelect(
+			"MAX(CASE WHEN event.type = 'message-sent' AND event.userId IS NULL THEN 1 ELSE 0 END)",
+			'deletedUsers',
+		);
 }
 
 /**
@@ -215,21 +233,8 @@ export class AssistantUsageRepository {
 	}
 
 	async summarize(range: AssistantUsageRange, ctx: OperationContext) {
-		// Deleted users share the `null` group, so they add one user, as in `countByUser`.
-		const query = this.eventsIn(range, ctx)
-			.select(
-				"COUNT(DISTINCT CASE WHEN event.type = 'message-sent' THEN event.userId END)",
-				'activeUsers',
-			)
-			.addSelect(
-				"MAX(CASE WHEN event.type = 'message-sent' AND event.userId IS NULL THEN 1 ELSE 0 END)",
-				'deletedUsers',
-			);
-		const row = await selectCounts(query).getRawOne<Record<string, unknown>>();
-		return {
-			...toCounts(row),
-			activeUsers: toCount(row?.activeUsers) + toCount(row?.deletedUsers),
-		};
+		const query = this.eventsIn(range, ctx).select([]);
+		return toSummary(await selectSummary(query).getRawOne<Record<string, unknown>>());
 	}
 
 	/** The days with usage, as ISO dates in the time zone, oldest first. */
@@ -237,7 +242,7 @@ export class AssistantUsageRepository {
 		range: AssistantUsageRange,
 		timeZone: string,
 		ctx: OperationContext,
-	): Promise<AssistantUsageDay[]> {
+	): Promise<UsageDay[]> {
 		const query = this.eventsIn(range, ctx);
 		if (this.isPostgres) {
 			query
@@ -257,13 +262,13 @@ export class AssistantUsageRepository {
 				query.setParameter(`offsetFrom${i}`, from).setParameter(`offset${i}`, `${minutes} minutes`);
 			});
 		}
-		const rows = await selectTokens(selectCounts(query))
+		const rows = await selectSummary(query)
 			.groupBy('day')
 			.orderBy('day', 'ASC')
 			.getRawMany<Record<string, unknown>>();
 		return rows.flatMap((row) => {
 			const date = toText(row.day);
-			return date ? [{ date, ...toCounts(row), ...toTokens(row) }] : [];
+			return date ? [{ date, ...toSummary(row) }] : [];
 		});
 	}
 
@@ -272,7 +277,7 @@ export class AssistantUsageRepository {
 		range: AssistantUsageRange,
 		page: AssistantUsageUsersPage,
 		ctx: OperationContext,
-	): Promise<{ count: number; data: AssistantUsageUser[] }> {
+	): Promise<{ count: number; data: (AssistantUsageUser & Tokens)[] }> {
 		const [column, direction] = page.sortBy.split(':');
 		const escape = (name: string) => this.table.managerFor(ctx).connection.driver.escape(name);
 
@@ -288,7 +293,7 @@ export class AssistantUsageRepository {
 			.addSelect('person.firstName', 'firstName')
 			.addSelect('person.lastName', 'lastName')
 			.addSelect('person.email', 'email');
-		const rows = selectTokens(selectCounts(query))
+		const rows = selectCounts(query)
 			// Only for the sort: the response has the input and output tokens.
 			.addSelect('SUM(COALESCE(event.inputTokens, 0) + COALESCE(event.outputTokens, 0))', 'tokens')
 			.addSelect(
@@ -316,7 +321,6 @@ export class AssistantUsageRepository {
 				lastName: toText(row.lastName),
 				email: toText(row.email),
 				...toCounts(row),
-				...toTokens(row),
 				lastUsedAt: toDate(row.lastUsedAt)?.toISOString() ?? null,
 			})),
 		};
@@ -330,7 +334,7 @@ export class AssistantUsageRepository {
 		range: Omit<AssistantUsageRange, 'projectId'>,
 		page: AssistantUsageProjectsPage,
 		ctx: OperationContext,
-	): Promise<{ count: number; data: AssistantUsageProject[] }> {
+	): Promise<{ count: number; data: (AssistantUsageProject & Summary)[] }> {
 		const [column, direction] = page.sortBy.split(':');
 		const escape = (name: string) => this.table.managerFor(ctx).connection.driver.escape(name);
 
@@ -345,7 +349,7 @@ export class AssistantUsageRepository {
 			.select('event.projectId', 'projectId')
 			.addSelect('project.name', 'name')
 			.addSelect('project.type', 'type');
-		const rows = selectTokens(selectCounts(query))
+		const rows = selectSummary(query)
 			// Only for the sort: the response has the input and output tokens.
 			.addSelect('SUM(COALESCE(event.inputTokens, 0) + COALESCE(event.outputTokens, 0))', 'tokens')
 			.groupBy('event.projectId')
@@ -365,8 +369,7 @@ export class AssistantUsageRepository {
 				projectId: toText(row.projectId),
 				name: toText(row.name),
 				type: toProjectType(row.type),
-				...toCounts(row),
-				...toTokens(row),
+				...toSummary(row),
 			})),
 		};
 	}

@@ -260,6 +260,10 @@ describe('AssistantUsageRepository', () => {
 			workflowsCreated: 1,
 			agentsCreated: 0,
 			dataTablesCreated: 1,
+			inputTokens: 0,
+			outputTokens: 0,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
 		});
 	});
 
@@ -419,8 +423,8 @@ describe('AssistantUsageRepository', () => {
 	it('adds up the tokens by day and by user, and sorts the users by tokens', async () => {
 		const tokens = {
 			model: 'anthropic/claude-sonnet-4-5',
-			cacheReadTokens: 0,
-			cacheWriteTokens: 0,
+			cacheReadTokens: 100,
+			cacheWriteTokens: 20,
 		};
 		await repository.addTokenUsage(
 			[
@@ -468,23 +472,30 @@ describe('AssistantUsageRepository', () => {
 			{},
 		);
 
-		expect(days).toEqual([
-			expect.objectContaining({ messages: 2, inputTokens: 5500, outputTokens: 85 }),
-		]);
+		const totals = {
+			messages: 2,
+			activeUsers: 1,
+			inputTokens: 5500,
+			outputTokens: 85,
+			cacheReadTokens: 300,
+			cacheWriteTokens: 60,
+		};
+		expect(days).toEqual([expect.objectContaining(totals)]);
 		expect(byTokens.data).toEqual([
 			expect.objectContaining({ userId: bob.id, inputTokens: 4000, outputTokens: 10, messages: 0 }),
 			expect.objectContaining({
 				userId: alice.id,
 				inputTokens: 1500,
 				outputTokens: 75,
+				cacheReadTokens: 200,
+				cacheWriteTokens: 40,
 				messages: 2,
 			}),
 		]);
 		// Token rows are not messages, so they add no conversation or active user.
 		await expect(repository.summarize(november, {})).resolves.toMatchObject({
+			...totals,
 			conversations: 1,
-			messages: 2,
-			activeUsers: 1,
 		});
 	});
 
@@ -496,8 +507,8 @@ describe('AssistantUsageRepository', () => {
 			model: 'anthropic/claude-sonnet-4-5',
 			userId: alice.id,
 			outputTokens: 0,
-			cacheReadTokens: 0,
-			cacheWriteTokens: 0,
+			cacheReadTokens: 100,
+			cacheWriteTokens: 20,
 		};
 		await repository.addTokenUsage(
 			[
@@ -542,6 +553,9 @@ describe('AssistantUsageRepository', () => {
 				dataTablesCreated: 0,
 				inputTokens: 5000,
 				outputTokens: 0,
+				activeUsers: 1,
+				cacheReadTokens: 100,
+				cacheWriteTokens: 20,
 			},
 			expect.objectContaining({
 				projectId: project.id,
@@ -549,6 +563,7 @@ describe('AssistantUsageRepository', () => {
 				type: 'team',
 				conversations: 1,
 				messages: 2,
+				activeUsers: 1,
 				inputTokens: 1000,
 			}),
 		]);

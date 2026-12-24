@@ -27,6 +27,8 @@ describe('classifyScope', () => {
 		['workflow:read', 'read'],
 		['workflow:list', 'read'],
 		['execution:read', 'read'],
+		['instanceAi:viewUsage', 'read'],
+		['instanceAi:manage', 'write'],
 		['workflow:export', 'read'],
 		['workflow:create', 'write'],
 		['workflow:update', 'write'],
@@ -49,6 +51,12 @@ describe('classifyScope', () => {
 });
 
 describe('getReadOnlyScopes', () => {
+	it('includes Assistant reporting but not settings management', () => {
+		expect(getReadOnlyScopes(['instanceAi:manage', 'instanceAi:viewUsage'])).toEqual([
+			'instanceAi:viewUsage',
+		]);
+	});
+
 	it('returns only read scopes', () => {
 		expect(getReadOnlyScopes(availableScopes)).toEqual([
 			'workflow:read',
