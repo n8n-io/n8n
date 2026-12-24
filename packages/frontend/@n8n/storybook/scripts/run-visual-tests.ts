@@ -111,7 +111,7 @@ async function startBrowserServer(): Promise<string> {
 		`127.0.0.1::${SERVER_PORT}`,
 		// Only the server code comes from this checkout. The image supplies Chromium and fonts.
 		'--mount',
-		`type=bind,src=${path.dirname(coreManifest)},dst=/playwright-core,readonly`,
+		`type=bind,"src=${path.dirname(coreManifest).replaceAll('"', '""')}",dst=/playwright-core,readonly`,
 		PLAYWRIGHT_IMAGE,
 		'node',
 		'/playwright-core/cli.js',
