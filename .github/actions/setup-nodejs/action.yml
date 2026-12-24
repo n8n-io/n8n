@@ -356,6 +356,7 @@ runs:
     # the first full install saves it, not on each Docker build.
     - name: Cache Linux bindings for Docker
       if: runner.os == 'Linux' && steps.setup-node.outputs.cache-hit != 'true' && inputs.install-command == 'pnpm install --frozen-lockfile'
+      continue-on-error: true
       shell: bash
       run: pnpm build:linux-bindings --trust-lockfile
 
