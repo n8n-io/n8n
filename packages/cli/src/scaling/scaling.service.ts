@@ -17,13 +17,14 @@ import { jsonStringify } from 'n8n-workflow';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import type { IRun } from 'n8n-workflow';
 import assert, { strict } from 'node:assert';
+import { randomUUID } from 'node:crypto';
 
 import { ActiveExecutions } from '@/active-executions';
 import { ExecutionCrashService } from '@/executions/execution-crash.service';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { assertNever } from '@/utils';
 
-import { JOB_TYPE_NAME } from './constants';
+import { ENQUEUE_DEDUPLICATION_TTL_MS, JOB_TYPE_NAME } from './constants';
 import { InProcessRunLeases } from './in-process-run-leases';
 import { JobOutcomeTracker } from './job-outcome-tracker';
 import { JobProcessor } from './job-processor';
@@ -465,6 +466,9 @@ export class ScalingService {
 			priority,
 			removeOnComplete: keepLastCompleted,
 			removeOnFail: keepLastFailed,
+			// If the connection breaks before Redis replies, ioredis sends the same command again.
+			// The ID is new for each call, so an execution can still be enqueued again later.
+			debounce: { id: randomUUID(), ttl: ENQUEUE_DEDUPLICATION_TTL_MS },
 		};
 
 		const targetQueue = queueName ? await this.getOrCreateQueue(queueName) : this.defaultQueue;
