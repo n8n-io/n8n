@@ -2,7 +2,7 @@ import { mockDeep } from 'vitest-mock-extended';
 import type { IExecuteFunctions } from 'n8n-workflow';
 import { requestPath } from 'n8n-workflow';
 
-import { sentryIoApiRequest } from '../GenericFunctions';
+import { sentryApiRequestAllItems, sentryIoApiRequest } from '../GenericFunctions';
 
 describe('SentryIo GenericFunctions', () => {
 	const mockExecuteFunctions = mockDeep<IExecuteFunctions>();
@@ -88,6 +88,43 @@ describe('SentryIo GenericFunctions', () => {
 					}),
 				}),
 			);
+		});
+	});
+
+	describe('sentryApiRequestAllItems', () => {
+		const page = (ids: number[], hasNext: boolean) => ({
+			headers: {
+				link: `<https://sentry.io/prev>; rel="previous"; results="false", <https://sentry.io/next>; rel="next"; results="${hasNext}"`,
+			},
+			body: ids.map((id) => ({ id })),
+		});
+
+		beforeEach(() => {
+			mockExecuteFunctions.getNodeParameter.mockReturnValue('accessToken');
+			mockExecuteFunctions.getCredentials.mockResolvedValue({ token: 'test-token' });
+			mockExecuteFunctions.helpers.request
+				.mockResolvedValueOnce(page([1, 2], true))
+				.mockResolvedValueOnce(page([3, 4], true))
+				.mockResolvedValueOnce(page([5], false));
+		});
+
+		it.each([
+			{ limit: 1, requests: 1, ids: [1, 2] },
+			{ limit: 2, requests: 1, ids: [1, 2] },
+			{ limit: 3, requests: 2, ids: [1, 2, 3, 4] },
+			{ limit: 100, requests: 3, ids: [1, 2, 3, 4, 5] },
+			{ limit: undefined, requests: 3, ids: [1, 2, 3, 4, 5] },
+		])('makes $requests request(s) for a limit of $limit', async ({ limit, requests, ids }) => {
+			const result = await sentryApiRequestAllItems.call(
+				mockExecuteFunctions,
+				'GET',
+				requestPath`/test`,
+				{},
+				{ limit },
+			);
+
+			expect(result).toEqual(ids.map((id) => ({ id })));
+			expect(mockExecuteFunctions.helpers.request).toHaveBeenCalledTimes(requests);
 		});
 	});
 });
