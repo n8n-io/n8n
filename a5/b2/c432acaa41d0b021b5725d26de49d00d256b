@@ -1,0 +1,32 @@
+packages/modules/promotions/frontend/src/components/PromotionProjectChangeDialog.test.ts
+  s_317c9570f4acdf::t_f7e44e13b1099c 191
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  s_317c9570f4acdf::t_a519a17e9cf528 364,373-375,496
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  ai_agent 567
+  s_317c9570f4acdf::t_f7e44e13b1099c 738,741-742,747-748,768-795
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_317c9570f4acdf::t_a519a17e9cf528 6520,6523
+packages/modules/promotions/frontend/src/components/PromotionProjectChangeDialog.vue
+  s_317c9570f4acdf::t_a519a17e9cf528 139
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_317c9570f4acdf::t_a519a17e9cf528 157
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  s_317c9570f4acdf::t_7d10c6c12028d3 83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a5b2c432acaa41d0b021b5725d26de49d00d256b",
+  "prompts": {},
+  "sessions": {
+    "s_317c9570f4acdf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dab733cf-69d2-40b6-833c-3baed2e99150",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,37 @@
+packages/cli/src/modules/agents/__tests__/agent-runtime-reconstruction-tool-filtering.test.ts
+  s_bd26de3bc70383::t_17f2c0b0b9122e 483,510,521,576
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  s_bd26de3bc70383::t_77ec1927b082fc 492-493,920-924
+packages/cli/src/modules/agents/approval/README.md
+  s_bd26de3bc70383::t_c99a2309fd0e67 10-12
+packages/cli/src/modules/agents/evaluation/agent-evaluation.contracts.ts
+  s_bd26de3bc70383::t_cb0b32d12683ef 140,142
+packages/cli/src/modules/agents/simulation/__tests__/held-action-commit.service.test.ts
+  s_bd26de3bc70383::t_6914da43027151 2,14,901-915,917-961,963-980,983-990,993-1011,1013
+packages/cli/src/modules/agents/simulation/held-action-commit.service.ts
+  s_bd26de3bc70383::t_82eb8132041ee6 224-225
+packages/cli/src/modules/agents/simulation/simulation-session.ts
+  s_bd26de3bc70383::t_74aaebdbe7b964 288-295,429,443
+packages/cli/src/modules/agents/tool-guardrails.ts
+  s_bd26de3bc70383::t_22bdd9a95767ae 214
+packages/cli/src/modules/agents/tools/workflow-guardrail-check.ts
+  s_bd26de3bc70383::t_146c6d63db2598 44
+packages/cli/src/modules/agents/tools/workflow-tool-factory.ts
+  s_bd26de3bc70383::t_b6bbc2dfa0147a 72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4a816ffe38f96e2cbcb933234409301f3da3a588",
+  "prompts": {},
+  "sessions": {
+    "s_bd26de3bc70383": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b72dc0a8-f95a-428e-8373-3431150e28ac",
+        "model": "unknown"
+      },
+      "human_author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

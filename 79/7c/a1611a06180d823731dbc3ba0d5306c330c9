@@ -1,0 +1,45 @@
+packages/cli/src/modules/agents/__tests__/agent-runtime-loader.service.test.ts
+  s_f48b528afc8cb1::t_81faa41f7a1aa1 281-282
+packages/cli/src/modules/agents/__tests__/agent-runtime-reconstruction-tool-filtering.test.ts
+  s_f48b528afc8cb1::t_b9d2cf35e30d94 485,553-562,593-597,635,662-663,672-729,1247-1255,1263
+packages/cli/src/modules/agents/__tests__/guardrail-approval.test.ts
+  s_f48b528afc8cb1::t_bb28e25a8468d2 306-307,309-310,312,320-324
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  s_f48b528afc8cb1::t_7b9987d53ac9a8 488,492-494,498-515,946
+packages/cli/src/modules/agents/approval/README.md
+  s_f48b528afc8cb1::t_6d8eca586b47fc 9-11
+packages/cli/src/modules/agents/approval/agent-decision-workflow.service.ts
+  s_f48b528afc8cb1::t_4e2d000c9398b9 60,341
+packages/cli/src/modules/agents/evaluation/agent-evaluation.contracts.ts
+  s_f48b528afc8cb1::t_3e15828fb2b364 89-90,94,139-141,143
+packages/cli/src/modules/agents/guardrail-approval.ts
+  s_f48b528afc8cb1::t_8c91b2bbeecf43 39,142,185-186
+packages/cli/src/modules/agents/simulation/__tests__/held-action-commit.service.test.ts
+  s_f48b528afc8cb1::t_adc77bc8b2a881 5,18-19,954-1013
+packages/cli/src/modules/agents/simulation/simulation-session.ts
+  s_f48b528afc8cb1::t_c0bfb0ae950a62 211-213,424,438-441,684-691
+packages/cli/src/modules/agents/sub-agents/__tests__/sub-agent-runner.test.ts
+  s_f48b528afc8cb1::t_1643dc0721790d 2065-2098
+packages/cli/src/modules/agents/tools/__tests__/workflow-guardrail-check.test.ts
+  s_f48b528afc8cb1::t_4fd392d6be0ac8 321
+packages/cli/src/modules/agents/tools/workflow-guardrail-check.ts
+  s_f48b528afc8cb1::t_98d8eb4444d25d 101
+packages/cli/src/modules/agents/tools/workflow-tool-factory.ts
+  s_f48b528afc8cb1::t_afa02abb83586e 237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "797ca1611a06180d823731dbc3ba0d5306c330c9",
+  "prompts": {},
+  "sessions": {
+    "s_f48b528afc8cb1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ac023ec4-2d6c-4567-bf33-db6d0ecafdba",
+        "model": "unknown"
+      },
+      "human_author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
