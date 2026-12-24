@@ -1,5 +1,6 @@
 import {
 	describeClaimLiveState,
+	describeEarlierVerifiedVersion,
 	formatClaimDisclosure,
 	formatClaimHeadline,
 } from '../render-claim';
@@ -86,5 +87,13 @@ describe('render-claim', () => {
 			expect(disclosure).toContain('The live version is still the previous one');
 			expect(disclosure).not.toMatch(/publish/i);
 		});
+	});
+
+	it('says that the workflow changed after the earlier live test when no node changed', () => {
+		// A connection or a workflow setting can change with no node change.
+		expect(describeEarlierVerifiedVersion([])).toBe(
+			'A full live test passed on an earlier version of this workflow. ' +
+				'The workflow changed after that test.',
+		);
 	});
 });

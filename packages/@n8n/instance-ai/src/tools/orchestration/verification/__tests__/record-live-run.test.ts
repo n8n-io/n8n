@@ -1,5 +1,9 @@
 import type { InstanceAiContext } from '../../../../types';
 import type { WorkflowBuildOutcome } from '../../../../workflow-loop/workflow-loop-state';
+import {
+	INJECTED_TRIGGER_SIMULATION_REASON,
+	WEBHOOK_TRIGGER_SIMULATION_REASON,
+} from '../analyze-result';
 import { recordLiveRunVerification } from '../record-live-run';
 import type { ExecutionRunResult } from '../types';
 import { emitWorkflowVerificationMetric } from '../verification-metric';
@@ -65,12 +69,26 @@ function makeRunResult(overrides: Partial<ExecutionRunResult> = {}): ExecutionRu
 
 function createContext({
 	outcome = makeOutcome(),
-}: { outcome?: WorkflowBuildOutcome | null } = {}) {
+	storedAtWrite = outcome,
+}: {
+	outcome?: WorkflowBuildOutcome | null;
+	/** The stored outcome when the write happens. Differs from `outcome` after a concurrent write. */
+	storedAtWrite?: WorkflowBuildOutcome | null;
+} = {}) {
 	const workflowTaskService = {
 		getLatestBuildOutcomeForWorkflow: vi.fn().mockResolvedValue(outcome ?? undefined),
 		recordVerification: vi.fn(
-			async (_workItemId: string, verification: { claim: unknown }) =>
-				await Promise.resolve(verification.claim),
+			async (
+				_workItemId: string,
+				verification: { claim: unknown },
+				_previousProgress?: unknown,
+				shouldRecord?: (current: WorkflowBuildOutcome) => boolean,
+			) =>
+				await Promise.resolve(
+					storedAtWrite && shouldRecord && !shouldRecord(storedAtWrite)
+						? undefined
+						: verification.claim,
+				),
 		),
 	};
 	const context = {
@@ -122,6 +140,8 @@ describe('recordLiveRunVerification', () => {
 					nodesExecuted: ['Every Morning', 'Send Telegram Message'],
 				}),
 			}),
+			undefined,
+			expect.any(Function),
 		);
 		expect(emitWorkflowVerificationMetric).toHaveBeenCalledWith(undefined, {
 			source: 'live_run',
@@ -156,6 +176,150 @@ describe('recordLiveRunVerification', () => {
 
 		expect(claim).toBeUndefined();
 		expect(workflowTaskService.recordVerification).not.toHaveBeenCalled();
+	});
+
+	it('records a run that leaves fewer gaps than the stored claim', async () => {
+		// A Webhook workflow: the check simulated the write and injected the trigger input.
+		// The live run wrote for real, and only the injected trigger input is left.
+		const stored = makeOutcome();
+		const storedClaim = stored.verification?.claim;
+		if (!storedClaim) throw new Error('makeOutcome must store a claim');
+		storedClaim.simulatedNodes.push({
+			nodeName: 'Every Morning',
+			reason: WEBHOOK_TRIGGER_SIMULATION_REASON,
+		});
+		const { context, workflowTaskService } = createContext({ outcome: stored });
+
+		const claim = await recordLiveRunVerification({
+			context,
+			workflowId: 'wf_1',
+			result: makeRunResult({
+				injectedTriggerNodeName: 'Every Morning',
+				injectedTriggerIsWebhook: true,
+			}),
+		});
+
+		expect(claim).toMatchObject({
+			level: 'partial',
+			simulatedNodes: [{ nodeName: 'Every Morning', reason: WEBHOOK_TRIGGER_SIMULATION_REASON }],
+			liveTestRecommended: false,
+		});
+		expect(workflowTaskService.recordVerification).toHaveBeenCalledWith(
+			'wi_1',
+			expect.objectContaining({ executionId: 'exec-2', claim }),
+			undefined,
+			expect.any(Function),
+		);
+	});
+
+	it('does not record a narrower run when the stored claim merges the runs of several triggers', async () => {
+		const stored = makeOutcome({
+			triggerNodes: [
+				{ nodeName: 'Every Morning', nodeType: 'n8n-nodes-base.webhook' },
+				{ nodeName: 'On Form', nodeType: 'n8n-nodes-base.formTrigger' },
+			],
+			verificationProgress: {},
+		});
+		stored.verification?.claim?.simulatedNodes.push({
+			nodeName: 'Every Morning',
+			reason: WEBHOOK_TRIGGER_SIMULATION_REASON,
+		});
+		const { context, workflowTaskService } = createContext({ outcome: stored });
+
+		const claim = await recordLiveRunVerification({
+			context,
+			workflowId: 'wf_1',
+			triggerNodeName: 'Every Morning',
+			result: makeRunResult({
+				injectedTriggerNodeName: 'Every Morning',
+				injectedTriggerIsWebhook: true,
+			}),
+		});
+
+		expect(claim).toBeUndefined();
+		expect(workflowTaskService.recordVerification).not.toHaveBeenCalled();
+	});
+
+	it('keeps the unreached nodes and the unproven fix target when it records a narrower run', async () => {
+		// The stored check simulated the write and did not reach Log Row, the node the user asked about.
+		// The live run wrote for real, but it also did not reach Log Row.
+		const plannedLogRow = {
+			nodeName: 'Log Row',
+			verdict: 'execute' as const,
+			reason: 'Appends a row.',
+			confidence: 'high' as const,
+			source: 'deterministic' as const,
+		};
+		const stored = makeOutcome();
+		const storedClaim = stored.verification?.claim;
+		if (!stored.nodeSimulationPlan || !storedClaim)
+			throw new Error('makeOutcome must store a claim');
+		stored.nodeSimulationPlan.push(plannedLogRow);
+		Object.assign(storedClaim, {
+			level: 'unproven',
+			plannedNodeCount: 2,
+			nodesNotReached: ['Log Row'],
+			unprovenTargets: ['Log Row'],
+		});
+		const { context, workflowTaskService } = createContext({ outcome: stored });
+
+		const claim = await recordLiveRunVerification({
+			context,
+			workflowId: 'wf_1',
+			result: makeRunResult(),
+		});
+
+		expect(claim).toMatchObject({
+			level: 'unproven',
+			nodesNotReached: ['Log Row'],
+			simulatedNodes: [],
+			unprovenTargets: ['Log Row'],
+		});
+		// The verification obligation reads coverage from the evidence, not from the claim.
+		expect(workflowTaskService.recordVerification).toHaveBeenCalledWith(
+			'wi_1',
+			expect.objectContaining({
+				evidence: expect.objectContaining({ nodesNotReached: ['Log Row'] }),
+			}),
+			undefined,
+			expect.any(Function),
+		);
+	});
+
+	it('does not overwrite a verification that finished while the live run ran', async () => {
+		const stored = makeOutcome();
+		stored.verification?.claim?.simulatedNodes.push({
+			nodeName: 'Every Morning',
+			reason: INJECTED_TRIGGER_SIMULATION_REASON,
+		});
+		const finished = makeOutcome({
+			verification: {
+				attempted: true,
+				success: true,
+				status: 'success',
+				claim: {
+					level: 'verified',
+					plannedNodeCount: 1,
+					reachedNodeCount: 1,
+					nodesNotReached: [],
+					simulatedNodes: [],
+					pinnedNodes: [],
+					unprovenTargets: [],
+					publishReady: true,
+					liveTestRecommended: false,
+				},
+			},
+		});
+		const { context } = createContext({ outcome: stored, storedAtWrite: finished });
+
+		const claim = await recordLiveRunVerification({
+			context,
+			workflowId: 'wf_1',
+			result: makeRunResult({ injectedTriggerNodeName: 'Every Morning' }),
+		});
+
+		expect(claim).toBeUndefined();
+		expect(emitWorkflowVerificationMetric).not.toHaveBeenCalled();
 	});
 
 	it.each([

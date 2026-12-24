@@ -187,7 +187,7 @@ function mergeAnalyses(
 			reason: WORKFLOW_PIN_SIMULATION_REASON,
 		})),
 		...injectedTriggerSimulations(
-			passes.find((pass) => pass.result.injectedTriggerNodeName)?.result.injectedTriggerNodeName,
+			passes.find((pass) => pass.result.injectedTriggerNodeName)?.result,
 			reachedNames,
 			new Set([...plannedSimulatedNames, ...workflowPinnedNodeNames]),
 		),

@@ -188,6 +188,11 @@ export const instanceAiApprovalDetailsSchema = z.discriminatedUnion('action', [
 				plannedNodeCount: z.number(),
 				simulatedNodes: z.array(z.string()),
 				pinnedNodes: z.array(z.string()),
+				/**
+				 * Set when an earlier version passed a full live test. Lists the nodes
+				 * added, changed or removed after that test. Empty when no node changed.
+				 */
+				changedSinceVerified: z.array(z.string()).optional(),
 			})
 			.optional(),
 	}),

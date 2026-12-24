@@ -54,13 +54,23 @@ export class WorkflowTaskCoordinator implements WorkflowTaskService {
 	async getLatestBuildOutcomeForWorkflow(
 		workflowId: string,
 	): Promise<WorkflowBuildOutcome | undefined> {
+		return (await this.submittedOutcomesNewestFirst(workflowId))[0];
+	}
+
+	async getLatestVerifiedVersionId(workflowId: string): Promise<string | undefined> {
+		const outcomes = await this.submittedOutcomesNewestFirst(workflowId);
+		return outcomes
+			.map((outcome) => outcome.verification?.claim)
+			.find((claim) => claim?.level === 'verified' && claim.verifiedVersionId)?.verifiedVersionId;
+	}
+
+	private async submittedOutcomesNewestFirst(workflowId: string): Promise<WorkflowBuildOutcome[]> {
 		const items = await this.storage.listWorkItems(this.threadId);
-		const matches = items
+		return items
 			.filter((item) => item.lastBuildOutcome?.workflowId === workflowId)
 			.filter((item) => item.lastBuildOutcome?.submitted)
-			.sort((a, b) => lastAttemptTimeMs(b) - lastAttemptTimeMs(a));
-
-		return matches[0]?.lastBuildOutcome;
+			.sort((a, b) => lastAttemptTimeMs(b) - lastAttemptTimeMs(a))
+			.flatMap((item) => (item.lastBuildOutcome ? [item.lastBuildOutcome] : []));
 	}
 
 	async getWorkflowLoopState(workItemId: string): Promise<WorkflowLoopState | undefined> {
@@ -153,9 +163,11 @@ export class WorkflowTaskCoordinator implements WorkflowTaskService {
 		workItemId: string,
 		verification: WorkflowVerificationEvidence & { claim: VerificationClaim },
 		previousProgress?: WorkflowTriggerVerificationProgress,
+		shouldRecord?: (current: WorkflowBuildOutcome) => boolean,
 	): Promise<VerificationClaim | undefined> {
 		let claim: VerificationClaim | undefined;
 		await this.storage.updateBuildOutcome(this.threadId, workItemId, (outcome) => {
+			if (shouldRecord && !shouldRecord(outcome)) return outcome;
 			const trigger = verification.evidence?.triggerNodeName;
 			const nodes = verification.evidence?.nodesExecuted ?? [];
 			const progress = outcome.verificationProgress && { ...outcome.verificationProgress };
