@@ -9,6 +9,7 @@ import {
 	ExecutionLedger,
 	type ExecutionLedgerEndedFacts,
 	type ExecutionLedgerStartedFacts,
+	WorkflowProjectService,
 } from '@n8n/backend-services';
 import {
 	EXECUTION_LEDGER_BLOCKED_BY,
@@ -159,9 +160,13 @@ describe('ExecutionLedgerRowWriter', () => {
 	});
 
 	describe('ended', () => {
-		it.each(ENDED_OUTCOMES)('inserts the outcome %s outside a transaction', async (outcome) => {
-			await ledger.recordEnded(endedFacts({ outcome }));
+		it.each(ENDED_OUTCOMES)('inserts the outcome %s and reports the project', async (outcome) => {
+			const result = await txRunner.run(
+				{},
+				async (ctx) => await ledger.recordEndedInTransaction(endedFacts({ outcome }), ctx),
+			);
 
+			expect(result).toBeUndefined();
 			expect(await claimAll()).toEqual([
 				expect.objectContaining({
 					event: 'ended',
@@ -184,17 +189,115 @@ describe('ExecutionLedgerRowWriter', () => {
 		});
 
 		it.each(BLOCKED_REASONS)('inserts a run blocked by %s', async (blockedBy) => {
-			await ledger.recordEnded({ ...startedFacts(), outcome: 'blocked', blockedBy });
+			await txRunner.run(
+				{},
+				async (ctx) =>
+					await ledger.recordEndedInTransaction(
+						{ ...startedFacts(), outcome: 'blocked', blockedBy },
+						ctx,
+					),
+			);
 
 			expect(await claimAll()).toEqual([
 				expect.objectContaining({ outcome: 'blocked', blockedBy, runtimeMs: 0, timeSavedMin: 0 }),
 			]);
 		});
 
+		it('resolves a private owner in the transaction that writes the ended row', async () => {
+			const privateWorkflow = await createWorkflow({ name: 'Private' });
+
+			await txRunner.run({}, async (ctx) => {
+				Container.get(WorkflowProjectService).registerPrivateOwner(
+					'test',
+					async (workflowId, ownerCtx) =>
+						workflowId === privateWorkflow.id && ownerCtx === ctx ? project : undefined,
+				);
+				await ledger.recordEndedInTransaction(
+					endedFacts({ workflowId: privateWorkflow.id, outcome: 'crashed' }),
+					ctx,
+				);
+			});
+
+			expect(await claimAll()).toEqual([
+				expect.objectContaining({
+					event: 'ended',
+					entityId: privateWorkflow.id,
+					projectId: project.id,
+				}),
+			]);
+			expect(errorReporter.error).not.toHaveBeenCalled();
+		});
+
+		it('inserts a multi-chunk batch in one transaction and rolls back all rows on failure', async () => {
+			const batch = Array.from({ length: 60 }, (_, index) =>
+				endedFacts({ executionId: `exec-${index + 1}`, outcome: 'crashed', projectId: project.id }),
+			);
+
+			await expect(
+				txRunner.run({}, async (ctx) => {
+					await ledger.recordEndedBatchInTransaction(batch, ctx);
+					throw new Error('sweep failed');
+				}),
+			).rejects.toThrow('sweep failed');
+
+			expect(await claimAll()).toEqual([]);
+
+			await txRunner.run({}, async (ctx) => {
+				await ledger.recordEndedBatchInTransaction(batch, ctx);
+			});
+
+			const rows = await claimAll();
+			expect(rows).toHaveLength(60);
+			expect(rows[0]).toMatchObject({ executionId: 'exec-1', projectId: project.id });
+			expect(rows[59]).toMatchObject({ executionId: 'exec-60', projectId: project.id });
+		});
+
+		it('deduplicates private owner lookups per workflow within an ended batch', async () => {
+			const privateWorkflow = await createWorkflow({ name: 'Private batch' });
+			const resolver = vi.fn(async (workflowId: string, ownerCtx?: unknown) =>
+				workflowId === privateWorkflow.id && ownerCtx ? project : undefined,
+			);
+			const workflowProjectService = Container.get(WorkflowProjectService);
+			workflowProjectService.registerPrivateOwner('batch-dedup-test', resolver);
+
+			await txRunner.run({}, async (ctx) => {
+				await ledger.recordEndedBatchInTransaction(
+					[
+						endedFacts({
+							executionId: 'exec-1',
+							workflowId: privateWorkflow.id,
+							outcome: 'crashed',
+						}),
+						endedFacts({
+							executionId: 'exec-2',
+							workflowId: privateWorkflow.id,
+							outcome: 'crashed',
+						}),
+						endedFacts({
+							executionId: 'exec-3',
+							workflowId: privateWorkflow.id,
+							outcome: 'crashed',
+						}),
+					],
+					ctx,
+				);
+			});
+
+			expect(resolver).toHaveBeenCalledTimes(1);
+			expect(await claimAll()).toMatchObject([
+				{ executionId: 'exec-1', entityId: privateWorkflow.id, projectId: project.id },
+				{ executionId: 'exec-2', entityId: privateWorkflow.id, projectId: project.id },
+				{ executionId: 'exec-3', entityId: privateWorkflow.id, projectId: project.id },
+			]);
+		});
+
 		it('stores a runtime longer than 24.8 days', async () => {
 			const runtimeMs = 30 * 24 * 60 * 60 * 1000;
 
-			await ledger.recordEnded(endedFacts({ runtimeMs }));
+			await txRunner.run(
+				{},
+				async (ctx) => await ledger.recordEndedInTransaction(endedFacts({ runtimeMs }), ctx),
+			);
 
 			expect(await claimAll()).toEqual([expect.objectContaining({ runtimeMs })]);
 			expect(logger.error).not.toHaveBeenCalled();
@@ -203,7 +306,11 @@ describe('ExecutionLedgerRowWriter', () => {
 		it('writes a row with no project for a workflow without an owner project', async () => {
 			const unowned = await createWorkflow({ name: 'Unowned' });
 
-			await ledger.recordEnded(endedFacts({ workflowId: unowned.id }));
+			await txRunner.run(
+				{},
+				async (ctx) =>
+					await ledger.recordEndedInTransaction(endedFacts({ workflowId: unowned.id }), ctx),
+			);
 
 			expect(await claimAll()).toEqual([
 				expect.objectContaining({ event: 'ended', entityId: unowned.id, projectId: null }),

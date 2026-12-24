@@ -133,6 +133,19 @@ export class ExecutionLedger {
 		this.reportIfNoOwnerProject(await this.writer.writeEnded(facts, ctx), facts);
 	}
 
+	async recordEndedBatchInTransaction(
+		facts: readonly ExecutionLedgerEndedFacts[],
+		ctx: OperationContext,
+	): Promise<void> {
+		assertTransaction(ctx);
+		if (!this.writer || facts.length === 0) return;
+
+		const results = await this.writer.writeEndedBatch(facts, ctx);
+		for (let i = 0; i < facts.length; i++) {
+			this.reportIfNoOwnerProject(results[i], facts[i]);
+		}
+	}
+
 	/**
 	 * Never rejects, so callers can drop the promise. Like workflow statistics, an insert that
 	 * is still running when the process exits is lost.

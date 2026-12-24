@@ -13,6 +13,7 @@ import { mock } from 'vitest-mock-extended';
 import { ExecutionData, ExecutionEntity, Project, type WorkflowEntity } from '../../entities';
 import type { IExecutionResponse } from '../../entities/types-db';
 import { TransactionRunner } from '../../services/transaction';
+import { TypeOrmTransaction } from '../../services/typeorm-transaction';
 import { mockEntityManager } from '../../utils/test-utils/mock-entity-manager';
 import { mockInstance } from '../../utils/test-utils/mock-instance';
 import { ExecutionRepository } from '../execution.repository';
@@ -485,14 +486,23 @@ describe('ExecutionRepository', () => {
 			expect(crashed[1].project).toBeUndefined();
 		});
 
-		test('should report without a project when the owner lookup fails', async () => {
+		test('should report the crash when the owner lookup fails after commit', async () => {
+			const commit = vi.fn();
+			transactionRunner.run.mockImplementationOnce(async (_ctx, fn) => {
+				const result = await fn({ trx: new TypeOrmTransaction(entityManager) });
+				commit();
+				return result;
+			});
 			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockRejectedValue(
 				new Error('connection reset'),
 			);
 			entityManager.find.mockResolvedValue([crashableRow('1')]);
 
-			const crashed = await executionRepository.markAsCrashed(['1']);
+			const report = vi.fn();
+			const crashed = await executionRepository.markAsCrashed(['1'], report);
 
+			expect(sharedWorkflowRepository.findOwnerProjectsByWorkflowIds).toHaveBeenCalledAfter(commit);
+			expect(report).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ id: '1' })]);
 			expect(crashed[0].project).toBeUndefined();
 			expect(logger.warn).toHaveBeenCalledWith(
 				'Failed to load owner projects for crashed executions',
@@ -509,9 +519,10 @@ describe('ExecutionRepository', () => {
 			await executionRepository.markAsCrashed(['1', '2']);
 
 			expect(sharedWorkflowRepository.findOwnerProjectsByWorkflowIds).toHaveBeenCalledTimes(1);
-			expect(sharedWorkflowRepository.findOwnerProjectsByWorkflowIds).toHaveBeenCalledWith([
-				'workflow-1',
-			]);
+			expect(sharedWorkflowRepository.findOwnerProjectsByWorkflowIds).toHaveBeenCalledWith(
+				['workflow-1'],
+				expect.anything(),
+			);
 		});
 
 		test('should collapse duplicated ids before batching', async () => {
@@ -521,6 +532,65 @@ describe('ExecutionRepository', () => {
 			await executionRepository.markAsCrashed([...oneBatchWorthOfIds, '0']);
 
 			expect(entityManager.update).toBeCalledTimes(1);
+		});
+
+		test('should hand the claimed rows to the callback in the status transaction', async () => {
+			const row = crashableRow('1');
+			entityManager.find.mockResolvedValue([row]);
+			let txCtx: unknown;
+			transactionRunner.run.mockImplementationOnce(async (_ctx, fn) => {
+				txCtx = { trx: new TypeOrmTransaction(entityManager) };
+				return await fn(txCtx as never);
+			});
+			const inTransaction = vi.fn().mockResolvedValue(undefined);
+
+			await executionRepository.markAsCrashed(['1'], undefined, inTransaction);
+
+			expect(inTransaction).toHaveBeenCalledExactlyOnceWith(
+				[expect.objectContaining({ id: '1', workflowId: 'workflow-1' })],
+				txCtx,
+			);
+			// The callback ran before the repository returned, so its insert commits with the status.
+			const [readOrder] = entityManager.find.mock.invocationCallOrder;
+			const [callbackOrder] = inTransaction.mock.invocationCallOrder;
+			expect(readOrder).toBeLessThan(callbackOrder);
+		});
+
+		test('should not report a crash when the owner lookup fails in the transaction', async () => {
+			entityManager.find.mockResolvedValue([crashableRow('1')]);
+			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockRejectedValue(
+				new Error('owner lookup failed'),
+			);
+			const report = vi.fn();
+			const inTransaction = vi.fn();
+
+			await expect(executionRepository.markAsCrashed(['1'], report, inTransaction)).rejects.toThrow(
+				'owner lookup failed',
+			);
+
+			expect(inTransaction).not.toHaveBeenCalled();
+			expect(report).not.toHaveBeenCalled();
+		});
+
+		test('should reject and roll back the batch when the callback throws', async () => {
+			entityManager.find.mockResolvedValue([crashableRow('1')]);
+			let rolledBack = false;
+			transactionRunner.run.mockImplementationOnce(async (_ctx, fn) => {
+				try {
+					return await fn({ trx: new TypeOrmTransaction(entityManager) });
+				} catch (error) {
+					rolledBack = true;
+					throw error;
+				}
+			});
+
+			await expect(
+				executionRepository.markAsCrashed(['1'], undefined, async () => {
+					throw new Error('ended insert failed');
+				}),
+			).rejects.toThrow('ended insert failed');
+
+			expect(rolledBack).toBe(true);
 		});
 
 		test('should skip the read-back and report nothing when the UPDATE affects no rows', async () => {
@@ -634,6 +704,41 @@ describe('ExecutionRepository', () => {
 			await executionRepository.markAsCanceled(ids);
 
 			expect(entityManager.update).toHaveBeenCalledTimes(2);
+		});
+
+		test('should cancel without an owner lookup when there is no transaction callback', async () => {
+			entityManager.find.mockResolvedValue([crashableRow('1')]);
+
+			const canceled = await executionRepository.markAsCanceled(['1']);
+
+			expect(canceled).toMatchObject([{ id: '1', workflowId: 'workflow-1' }]);
+			expect(sharedWorkflowRepository.findOwnerProjectsByWorkflowIds).not.toHaveBeenCalled();
+		});
+
+		test('should give the callback the owner project from the status transaction', async () => {
+			entityManager.find.mockResolvedValue([crashableRow('1')]);
+			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
+				new Map([['workflow-1', ownerProject('project-1')]]),
+			);
+			const txCtx = { trx: new TypeOrmTransaction(entityManager) };
+			transactionRunner.run.mockImplementationOnce(async (_ctx, fn) => await fn(txCtx));
+			const inTransaction = vi.fn().mockResolvedValue(undefined);
+
+			await executionRepository.markAsCanceled(['1'], ['running'], inTransaction);
+
+			expect(
+				sharedWorkflowRepository.findOwnerProjectsByWorkflowIds,
+			).toHaveBeenCalledExactlyOnceWith(['workflow-1'], txCtx);
+			expect(inTransaction).toHaveBeenCalledExactlyOnceWith(
+				[
+					expect.objectContaining({
+						id: '1',
+						workflowId: 'workflow-1',
+						project: { id: 'project-1', customTelemetryTags: [] },
+					}),
+				],
+				txCtx,
+			);
 		});
 	});
 
