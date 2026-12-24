@@ -275,6 +275,8 @@ describe('a workflow guardrail check in a test chat', () => {
 		});
 		expect(world.handleRequest).toHaveBeenCalledOnce();
 		expect(session.takeDecision('tc-1')).toBeUndefined();
+		// A refusal is not a check that could not run, so the chat gets no reason for it.
+		expect(session.takeGuardrailCheckFailures()).toEqual([]);
 	});
 
 	it.each([
@@ -325,6 +327,16 @@ describe('a workflow guardrail check in a test chat', () => {
 			reason,
 			detail: `The guardrail check "Policy check" cannot run in a test chat, so this call was stopped. ${detail}`,
 		});
+		expect(session.takeGuardrailCheckFailures()).toEqual([
+			{
+				guardrailName: 'Policy check',
+				stage: 'before',
+				toolName: 'Send_Slack',
+				toolCallId: 'tc-1',
+				cause: detail,
+			},
+		]);
+		expect(session.takeGuardrailCheckFailures()).toEqual([]);
 		expect(session.listHeldActions()).toEqual([]);
 	});
 
@@ -339,6 +351,70 @@ describe('a workflow guardrail check in a test chat', () => {
 			hook.before?.({ callId: 'mc-1', model: 'm', source: 'turn', input: 'hello' }),
 		).resolves.toEqual({ action: 'stop', code: 'guardrail.workflow.wg1' });
 		expect(startedRuns[0].configureAdditionalData).toBeDefined();
+		expect(session.takeGuardrailCheckFailures()).toEqual([
+			{
+				guardrailName: 'Policy check',
+				stage: 'before',
+				cause: 'Decide: This node can run code that reaches any service.',
+			},
+		]);
+	});
+
+	it('shows the failed check of a sub-agent on the delegate call of the main agent', async () => {
+		const { session } = sessionWith(allows);
+		const instrumentation = session.instrumentation();
+		const hook = hookFor(
+			checkWorkflow(toolTrigger, node('Decide', 'code', { typeVersion: 2 })),
+			instrumentation,
+		);
+		const delegate = async (toolCallId: string, run: () => Promise<unknown>) =>
+			await instrumentation.toolCallInterceptor!(
+				{ tool: { name: 'delegate_subagent', description: '' }, toolCallId, input: {} },
+				run,
+			);
+
+		await delegate(
+			'tc-main',
+			// A sub-agent can delegate too. The chat shows only the calls of the main agent.
+			async () => await delegate('tc-child', async () => await hook.beforeTool?.(call())),
+		);
+		await delegate(
+			'tc-main-2',
+			async () => await hook.before?.({ callId: 'mc-1', model: 'm', source: 'turn', input: 'x' }),
+		);
+
+		const subAgent = { guardrailName: 'Policy check', stage: 'before', subAgent: true };
+		expect(session.takeGuardrailCheckFailures()).toEqual([
+			expect.objectContaining({ ...subAgent, toolCallId: 'tc-main', toolName: 'Send_Slack' }),
+			expect.objectContaining({ ...subAgent, toolCallId: 'tc-main-2' }),
+		]);
+	});
+
+	it('drops the failed checks of a stopped turn when the next turn starts', async () => {
+		const { session } = sessionWith(allows);
+		const hook = hookFor(
+			checkWorkflow(toolTrigger, node('Decide', 'code', { typeVersion: 2 })),
+			session.instrumentation(),
+		);
+		await hook.beforeTool?.(call());
+
+		await session.markTestChat();
+
+		expect(session.takeGuardrailCheckFailures()).toEqual([]);
+	});
+
+	it('removes secrets from the cause that the chat shows', async () => {
+		const { session } = sessionWith({
+			outcome: 'unavailable',
+			detail: 'Failed with Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456',
+		});
+		const hook = hookFor(checkWorkflow(toolTrigger, askService), session.instrumentation());
+
+		await hook.beforeTool?.(call());
+
+		const [failure] = session.takeGuardrailCheckFailures();
+		expect(failure.cause).toContain('Failed with');
+		expect(failure.cause).not.toContain('abcdefghijklmnopqrstuvwxyz123456');
 	});
 
 	it('keeps the route of a tool call whose check after the call cannot run', async () => {

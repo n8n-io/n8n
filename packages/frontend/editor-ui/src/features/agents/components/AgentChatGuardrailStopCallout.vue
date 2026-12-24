@@ -1,25 +1,31 @@
 <script setup lang="ts">
+import type { GuardrailCheckFailure } from '@n8n/api-types';
 import { N8nCallout } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
 import {
+	guardrailCheckFailureText,
 	guardrailStopLabelKey,
 	guardrailStopType,
 	type GuardrailStop,
 } from '../utils/guardrail-stop';
 
 const props = defineProps<{
-	stop: GuardrailStop;
+	stop?: GuardrailStop;
+	/** Replaces the stop when the check could not run, so the callout does not read as a refusal. */
+	checkFailure?: GuardrailCheckFailure;
 }>();
 
 const i18n = useI18n();
 
-const label = computed(() =>
-	i18n.baseText(guardrailStopLabelKey(props.stop), {
+const label = computed(() => {
+	if (props.checkFailure) return guardrailCheckFailureText(props.checkFailure, i18n);
+	if (!props.stop) return '';
+	return i18n.baseText(guardrailStopLabelKey(props.stop), {
 		interpolate: { type: i18n.baseText(guardrailStopType(props.stop)) },
-	}),
-);
+	});
+});
 </script>
 
 <template>

@@ -1,10 +1,16 @@
-import type { AgentToolGuardrailKind } from '@n8n/api-types';
-import type { BaseTextKey } from '@n8n/i18n';
+import {
+	GUARDRAIL_CHECK_FAILED_EVENT,
+	guardrailCheckFailureSchema,
+	type AgentToolGuardrailKind,
+	type GuardrailCheckFailure,
+} from '@n8n/api-types';
+import type { BaseTextKey, I18nClass } from '@n8n/i18n';
 
-import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
+import type { AgentsChatHostEvent, ToolCall } from '@/features/ai/shared/agentsChat/types';
 
 import { TOOL_CALL_STATE } from '../constants';
 import { TOOL_GUARDRAIL_KINDS, guardrailKindLabelKey } from './guardrails';
+import { resolveToolNameForDisplay } from './toolDisplayName';
 
 /** A tool guardrail stopped a tool call. The stage comes from the error sentence. */
 export interface ToolGuardrailStop {
@@ -85,4 +91,47 @@ export function guardrailStopLabelKey(stop: GuardrailStop): BaseTextKey {
 /** The guardrail kind's display name, the label's `{type}` value. */
 export function guardrailStopType(stop: GuardrailStop): BaseTextKey {
 	return guardrailKindLabelKey(stop.kind);
+}
+
+/** A guardrail check that could not run in a test chat. It stops the call, but it is no refusal. */
+export function parseGuardrailCheckFailure(
+	event: AgentsChatHostEvent,
+): GuardrailCheckFailure | undefined {
+	if (event.name !== GUARDRAIL_CHECK_FAILED_EVENT) return undefined;
+	return guardrailCheckFailureSchema.safeParse(event.payload).data;
+}
+
+function guardrailCheckFailureKey({
+	stage,
+	subAgent,
+	toolName,
+}: GuardrailCheckFailure): BaseTextKey {
+	if (subAgent) {
+		return toolName
+			? 'agents.chat.guardrailCheckFailed.subAgentTool'
+			: 'agents.chat.guardrailCheckFailed.subAgent';
+	}
+	if (toolName) {
+		return stage === 'before'
+			? 'agents.chat.guardrailCheckFailed.toolCall'
+			: 'agents.chat.guardrailCheckFailed.toolResult';
+	}
+	return stage === 'before'
+		? 'agents.chat.guardrailCheckFailed.message'
+		: 'agents.chat.guardrailCheckFailed.reply';
+}
+
+/** Says what the failed check stopped, and why it could not run. */
+export function guardrailCheckFailureText(
+	failure: GuardrailCheckFailure,
+	i18n: Pick<I18nClass, 'baseText'>,
+): string {
+	const { guardrailName, toolName, cause } = failure;
+	const text = i18n.baseText(guardrailCheckFailureKey(failure), {
+		interpolate: {
+			name: guardrailName,
+			...(toolName ? { tool: resolveToolNameForDisplay(toolName, i18n) } : {}),
+		},
+	});
+	return cause ? `${text} ${cause}` : text;
 }

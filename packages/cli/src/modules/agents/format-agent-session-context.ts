@@ -1,4 +1,4 @@
-import type { AgentPersistedMessageDto } from '@n8n/api-types';
+import { GUARDRAIL_CHECK_FAILED_EVENT, type AgentPersistedMessageDto } from '@n8n/api-types';
 import { createHash } from 'node:crypto';
 
 import type { AgentSessionThread, AgentSessionTurn } from './agent-context.contracts';
@@ -91,6 +91,8 @@ function formatTimelineEvent(
 		return `[stopped by guardrail ${event.code}]`;
 	}
 	if (event.type === 'host-event') {
+		// This text goes to models. The cause is for the user of the test chat only.
+		if (event.name === GUARDRAIL_CHECK_FAILED_EVENT) return '';
 		return limits.toolValue === 0
 			? `Host event ${event.name}`
 			: `Host event ${event.name}: ${stringifyToolValue(event.payload, limits.toolValue)}`;

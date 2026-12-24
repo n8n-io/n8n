@@ -1695,6 +1695,8 @@ export class AgentExecutionOrchestratorService {
 				? {
 						getToolSimulation: (toolCallId: string) =>
 							config.simulationSession?.peekDecision(toolCallId),
+						takeGuardrailCheckFailures: () =>
+							config.simulationSession?.takeGuardrailCheckFailures() ?? [],
 					}
 				: {}),
 			prepare: async () => await this.prepareChatTurn(config),
@@ -1885,6 +1887,8 @@ export class AgentExecutionOrchestratorService {
 				? {
 						getToolSimulation: (toolCallId: string) =>
 							config.simulationSession?.peekDecision(toolCallId),
+						takeGuardrailCheckFailures: () =>
+							config.simulationSession?.takeGuardrailCheckFailures() ?? [],
 					}
 				: {}),
 			prepare: async () => await this.prepareChatResume(config, checkpoint, runtime),

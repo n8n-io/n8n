@@ -1675,6 +1675,91 @@ describe('AgentChatMessageList', () => {
 		expect(callout.text()).toContain('agents.builder.guardrails.kind.keywords');
 	});
 
+	describe('a guardrail check that could not run in a test chat', () => {
+		const cause = 'Decide: This node can run code that reaches any service.';
+		const failure = { guardrailName: 'Policy check', stage: 'before', cause };
+
+		function callouts(
+			payloads: unknown[],
+			message: Partial<ChatMessage> = { guardrailStopCode: 'guardrail.workflow.g1' },
+		) {
+			const wrapper = mount(AgentChatMessageList, {
+				props: {
+					messages: [
+						{
+							id: 'assistant-1',
+							role: 'assistant',
+							content: '',
+							status: 'success',
+							hostEvents: payloads.map((payload, index) => ({
+								id: `event-${index}`,
+								name: 'guardrail-check-failed',
+								payload,
+							})),
+							...message,
+						} satisfies ChatMessage,
+					],
+					messagingState: 'idle',
+				},
+			});
+			return wrapper
+				.findAll('[data-test-id="agent-chat-guardrail-stop-callout"]')
+				.map((callout) => callout.text());
+		}
+
+		it.each([
+			[{ stage: 'before' }, 'message Policy check'],
+			[{ stage: 'after' }, 'reply Policy check'],
+			[{ subAgent: true, toolCallId: 'tc-1' }, 'subAgent Policy check'],
+			[
+				{ subAgent: true, toolCallId: 'tc-1', toolName: 'post_message' },
+				'subAgentTool Policy check Post message',
+			],
+			[{ toolCallId: 'tc-1', toolName: 'post_message' }, 'toolCall Policy check Post message'],
+			[
+				{ stage: 'after', toolCallId: 'tc-1', toolName: 'post_message' },
+				'toolResult Policy check Post message',
+			],
+		])('says what stopped and why for %o', (overrides, expected) => {
+			const [text, ...others] = callouts(
+				[{ ...failure, ...overrides }],
+				'toolCallId' in overrides
+					? {
+							content: 'I could not do it.',
+							toolCalls: [{ tool: 'post_message', toolCallId: 'tc-1', state: 'error' }],
+						}
+					: undefined,
+			);
+
+			// The reason takes the place of the stop, which reads like a refusal.
+			expect(others).toEqual([]);
+			expect(text).toBe(`agents.chat.guardrailCheckFailed.${expected} ${cause}`);
+		});
+
+		it('shows the same failure of several calls once', () => {
+			const call = { ...failure, toolName: 'post_message' };
+
+			expect(
+				callouts(
+					[
+						{ ...call, toolCallId: 'tc-1' },
+						{ ...call, toolCallId: 'tc-2' },
+					],
+					{ content: 'I could not do it.' },
+				),
+			).toHaveLength(1);
+		});
+
+		it('keeps the stop of a guardrail that refused', () => {
+			expect(callouts([])).toEqual([
+				'agents.chat.modelGuardrailStop.label agents.builder.guardrails.kind.workflow',
+			]);
+			expect(callouts([{ stage: 'unknown' }])).toEqual([
+				'agents.chat.modelGuardrailStop.label agents.builder.guardrails.kind.workflow',
+			]);
+		});
+	});
+
 	it('renders the budget stop card when the stopped turn has only tool calls', () => {
 		// A budget stop lands on the current message; when the run had only made
 		// tool calls, that message folds into a toolRun group with no finalMessage.

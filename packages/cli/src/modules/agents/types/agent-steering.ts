@@ -7,10 +7,14 @@ export type SimulatedToolResultChunk = Extract<StreamChunk, { type: 'tool-result
 	simulation?: ToolCallSimulation;
 };
 
+/** An event that the turn already recorded. Only a test chat sends one here. */
+export type HostEventChunk = Extract<AgentSseEvent, { type: 'host-event' }>;
+
 export type AgentExecutionStreamChunk =
 	| Exclude<StreamChunk, { type: 'tool-result' }>
 	| SimulatedToolResultChunk
-	| SteeredMessageEvent;
+	| SteeredMessageEvent
+	| HostEventChunk;
 
 export interface SteeringConsumption {
 	messages: AgentDbMessage[];

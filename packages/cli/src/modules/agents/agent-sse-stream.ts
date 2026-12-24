@@ -252,6 +252,7 @@ export function emitChunkEvents(
 ): void {
 	switch (chunk.type) {
 		case 'message-steered':
+		case 'host-event':
 			send(chunk);
 			return;
 		case 'start-step':

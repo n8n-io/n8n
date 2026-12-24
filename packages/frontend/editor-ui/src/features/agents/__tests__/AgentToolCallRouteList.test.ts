@@ -159,6 +159,26 @@ describe('AgentToolCallRouteIcon', () => {
 });
 
 describe('AgentToolCallRouteRow', () => {
+	it('still says to try again when the simulator was down for a guardrail check', async () => {
+		const { call } = callWith({ route: 'blocked', reason: 'simulator_unavailable' });
+		const { container } = renderRow({ props: { call: { ...call, guardrailCheckFailed: true } } });
+
+		expect(await expand(container)).toHaveTextContent(BLOCKED_NEXT_STEPS.simulator_unavailable);
+	});
+
+	it('does not blame the tool when its guardrail check could not run', async () => {
+		const detail = 'The guardrail check "Policy check" cannot run in a test chat.';
+		const { call } = callWith({ route: 'blocked', reason: 'not_simulatable', detail });
+		const { container } = renderRow({ props: { call: { ...call, guardrailCheckFailed: true } } });
+
+		const details = await expand(container);
+
+		expect(details).toHaveTextContent(detail);
+		expect(details).not.toHaveTextContent(REASON_TEXT.not_simulatable);
+		expect(details).not.toHaveTextContent(BLOCKED_NEXT_STEPS.not_simulatable);
+		expect(details).toHaveTextContent('The guardrail runs for real once the agent is published.');
+	});
+
 	it.each(ROUTE_REASON_PAIRS)('is collapsed by default for a %s call (%s)', (route, reason) => {
 		const { getByTestId } = renderRow({
 			props: callWith({ route, reason, detail: 'Some detail.' }),

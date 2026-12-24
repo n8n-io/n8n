@@ -14,4 +14,6 @@ export interface AgentToolCallRouteItem {
 	toolName: string;
 	/** Missing when the call has no result yet or did not run in a test run. */
 	simulation?: ToolCallSimulation;
+	/** The guardrail check of the call could not run, so the tool is not the cause. */
+	guardrailCheckFailed?: boolean;
 }

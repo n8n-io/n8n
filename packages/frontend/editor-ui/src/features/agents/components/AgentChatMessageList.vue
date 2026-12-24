@@ -10,10 +10,15 @@ import {
 	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
-import { APPROVAL_TOOL_NAME, N8N_CHAT_ACTION_TOOL_NAME } from '@n8n/api-types';
+import {
+	APPROVAL_TOOL_NAME,
+	N8N_CHAT_ACTION_TOOL_NAME,
+	type GuardrailCheckFailure,
+} from '@n8n/api-types';
 import { isAwaitingCard } from '@/features/ai/shared/agentsChat/n8nChatInteraction';
 import { useI18n } from '@n8n/i18n';
 import { useSessionStorage } from '@vueuse/core';
+import uniqBy from 'lodash/uniqBy';
 import { TIME } from '@/app/constants/durations';
 import type { RouteLocationRaw } from 'vue-router';
 import {
@@ -47,6 +52,7 @@ import {
 } from '@/features/ai/shared/agentsChat/turnParts';
 import { elapsedSec } from '@/features/ai/shared/elapsedSec';
 import type {
+	AgentsChatHostEvent,
 	ChatMessage,
 	InteractivePayload,
 	ToolCall,
@@ -70,7 +76,12 @@ import type { AgentFixWithAssistantFailure, AgentSendToAssistantEvent } from '..
 import { looksLikeAgentChangeRequest } from '../utils/agent-change-request';
 import { buildAgentPlanDisplayGroups, getTaskSummaryGroupIds } from '../utils/agent-plan';
 import { isRetryableChatError } from '../utils/errors';
-import { parseModelGuardrailStop, type ModelGuardrailStop } from '../utils/guardrail-stop';
+import {
+	guardrailCheckFailureText,
+	parseGuardrailCheckFailure,
+	parseModelGuardrailStop,
+	type ModelGuardrailStop,
+} from '../utils/guardrail-stop';
 import { isSameLocalDay, useChatDividerTimestamp } from '../utils/relative-time';
 import {
 	CHAT_MESSAGE_ROLE,
@@ -338,6 +349,7 @@ const visibleMessages = computed(() => {
 		const hostEvents =
 			message.role === CHAT_MESSAGE_ROLE.ASSISTANT
 				? message.hostEvents.filter((event) => {
+						if (parseGuardrailCheckFailure(event)) return true;
 						const renderer = findHostEventRenderer(event, extensions);
 						if (!renderer) return false;
 						return (
@@ -518,6 +530,29 @@ const hostEventItems = computed(() => {
 
 function getGroupHostEventItems(groupId: string): AgentsChatHostEventItems {
 	return hostEventItems.value.get(groupId) ?? EMPTY_HOST_EVENT_ITEMS;
+}
+
+/** The guardrail checks of each assistant group that could not run in a test chat. */
+const guardrailCheckFailures = computed(() => {
+	const failuresByGroupId = new Map<string, GuardrailCheckFailure[]>();
+	for (const group of displayGroups.value) {
+		let events: AgentsChatHostEvent[] = [];
+		if (group.kind === DISPLAY_GROUP_KIND.TOOL_RUN) {
+			events = group.hostEvents?.map(({ event }) => event) ?? [];
+		} else if (group.kind === DISPLAY_GROUP_KIND.MESSAGE) {
+			events = group.message.hostEvents ?? [];
+		}
+		const failures = events.flatMap((event) => parseGuardrailCheckFailure(event) ?? []);
+		if (failures.length > 0) failuresByGroupId.set(group.id, failures);
+	}
+	return failuresByGroupId;
+});
+
+/** An agent can try a stopped call again, so the same callout shows one time. */
+function getShownGuardrailCheckFailures(groupId: string): GuardrailCheckFailure[] {
+	return uniqBy(guardrailCheckFailures.value.get(groupId), (failure) =>
+		guardrailCheckFailureText(failure, i18n),
+	);
 }
 
 const streamingGroupId = computed(() =>
@@ -825,8 +860,15 @@ function getAssistantRunContent(groupId: string): string {
 	return lines.join('\n\n');
 }
 
-function modelGuardrailStop(code: string | undefined): ModelGuardrailStop | undefined {
-	return code === undefined ? undefined : parseModelGuardrailStop(code);
+/** The refusal of a model guardrail. A check that could not run has its own callout. */
+function modelGuardrailStop(
+	groupId: string,
+	code: string | undefined,
+): ModelGuardrailStop | undefined {
+	const checkFailed = guardrailCheckFailures.value
+		.get(groupId)
+		?.some(({ toolName, subAgent }) => !toolName && !subAgent);
+	return code === undefined || checkFailed ? undefined : parseModelGuardrailStop(code);
 }
 
 function canIncreaseForNotice(notice: NonNullable<ChatMessage['budgetNotices']>[number]) {
@@ -1033,6 +1075,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.executionId"
 						:host-events="getGroupHostEventItems(group.id).toolCalls"
+						:guardrail-check-failures="guardrailCheckFailures.get(group.id)"
 						:test-run="testRun"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
 					/>
@@ -1126,8 +1169,13 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:reason="notice.reason"
 					/>
 					<AgentChatGuardrailStopCallout
-						v-if="modelGuardrailStop(group.guardrailStopCode)"
-						:stop="modelGuardrailStop(group.guardrailStopCode)!"
+						v-if="modelGuardrailStop(group.id, group.guardrailStopCode)"
+						:stop="modelGuardrailStop(group.id, group.guardrailStopCode)!"
+					/>
+					<AgentChatGuardrailStopCallout
+						v-for="(failure, index) in getShownGuardrailCheckFailures(group.id)"
+						:key="`guardrail-check-${index}`"
+						:check-failure="failure"
 					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
 					<slot v-if="group.id === replyEndGroupId" name="reply-end" />
@@ -1234,6 +1282,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.message.executionId"
 						:host-events="getGroupHostEventItems(group.id).toolCalls"
+						:guardrail-check-failures="guardrailCheckFailures.get(group.id)"
 						:test-run="testRun"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
 					/>
@@ -1375,8 +1424,13 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:reason="notice.reason"
 					/>
 					<AgentChatGuardrailStopCallout
-						v-if="modelGuardrailStop(group.message.guardrailStopCode)"
-						:stop="modelGuardrailStop(group.message.guardrailStopCode)!"
+						v-if="modelGuardrailStop(group.id, group.message.guardrailStopCode)"
+						:stop="modelGuardrailStop(group.id, group.message.guardrailStopCode)!"
+					/>
+					<AgentChatGuardrailStopCallout
+						v-for="(failure, index) in getShownGuardrailCheckFailures(group.id)"
+						:key="`guardrail-check-${index}`"
+						:check-failure="failure"
 					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
 					<slot v-if="group.id === replyEndGroupId" name="reply-end" />

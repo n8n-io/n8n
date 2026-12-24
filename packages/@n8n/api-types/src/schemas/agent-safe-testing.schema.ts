@@ -136,6 +136,28 @@ export const toolCallSimulationSchema = z
 	);
 export type ToolCallSimulation = z.infer<typeof toolCallSimulationSchema>;
 
+/**
+ * Name of the `host-event` that a test chat sends when a guardrail check could not run in the
+ * simulation. The guardrail stop itself carries only a code, because more readers get it: the
+ * model and the visitors of an app. A live chat and an evaluation never send this event.
+ */
+export const GUARDRAIL_CHECK_FAILED_EVENT = 'guardrail-check-failed';
+
+/** Payload of the `GUARDRAIL_CHECK_FAILED_EVENT` event. */
+export const guardrailCheckFailureSchema = z.object({
+	guardrailName: z.string(),
+	stage: z.enum(['before', 'after']),
+	/** The guarded tool. Absent for a check of a user message or a model reply. */
+	toolName: z.string().optional(),
+	/** The call of the main agent to show the failure on: the guarded call, or its sub-agent call. */
+	toolCallId: z.string().optional(),
+	/** Set when the check ran in a sub-agent. */
+	subAgent: z.literal(true).optional(),
+	/** Why the check could not run. Safe to show to the user. */
+	cause: z.string().optional(),
+});
+export type GuardrailCheckFailure = z.infer<typeof guardrailCheckFailureSchema>;
+
 export const toolTestKindSchema = z.enum([
 	'node',
 	'workflow',
