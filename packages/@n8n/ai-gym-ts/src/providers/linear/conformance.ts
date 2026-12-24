@@ -225,6 +225,7 @@ export const LINEAR_CASES: ConformanceCase[] = [
 		after: null,
 		filter: { team: { id: { eq: memo.teamId } } },
 	})),
+	graphql('GraphQL issueLabels (node)', Q.getLabels, { first: 250, after: null }),
 	graphql(
 		'GraphQL issueCreate (node)',
 		Q.createIssue,

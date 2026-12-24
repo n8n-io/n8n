@@ -129,6 +129,12 @@ export const LINEAR_ALLOWED: AllowedDifference[] = [
 			'Default world: without a seed the reference Gym has a team but no issue labels, so `save_issue` with the label "Bug" fails there ("Could not find referenced IssueLabel"). This Gym has the "Bug" label without setup, so the issue exists and the later calls see it, and the GraphQL issues get the next number.',
 	},
 	{
+		calls: ['GraphQL issueLabels (node)'],
+		path: /^body\.data\.issueLabels\./,
+		reason:
+			'Without a seed the reference Gym has no labels, and this Gym has "Bug" (see above). With its seed, the reference Gym gives each label whole. This Gym gives only the fields that the query selects, as GraphQL does.',
+	},
+	{
 		mode: 'seeded',
 		calls: CALLS_AFTER_THE_REFERENCE_SEED,
 		path: /(#json\.(issues\[\d+\]\.)?(id|url)|\.identifier|issues\[[12]\]|nodes\[[12]\]|\.endCursor)/,
