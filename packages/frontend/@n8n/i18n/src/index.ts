@@ -30,6 +30,8 @@ export const i18nInstance: I18n<LooseSchema, LooseSchema, LooseSchema, string, f
 // Reactive version to signal i18n message updates to Vue computations
 export const i18nVersion = ref(0);
 
+const genericOAuth2Labels: Record<string, string> = englishBaseText._reusableDynamicText.oauth2;
+
 type BaseTextOptions = {
 	adjustToNumber?: number;
 	interpolate?: Record<string, string | number>;
@@ -161,7 +163,9 @@ export class I18nClass {
 			 * Display name for a top-level param.
 			 */
 			inputLabelDisplayName({ name: parameterName, displayName }: INodeProperties) {
-				if (['clientId', 'clientSecret'].includes(parameterName)) {
+				// The shared text replaces only the generic label. A credential type
+				// that gives the field a different label keeps that label.
+				if (displayName === genericOAuth2Labels[parameterName]) {
 					return context.dynamicRender({
 						key: `_reusableDynamicText.oauth2.${parameterName}`,
 						fallback: displayName,
