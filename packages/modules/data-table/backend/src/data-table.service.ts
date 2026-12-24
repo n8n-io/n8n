@@ -566,8 +566,10 @@ export class DataTableService {
 		const { result, estimatedBytes } = await this.dataTableColumnRepository.manager.transaction(
 			async (trx) => {
 				const columns = await this.dataTableColumnRepository.getColumns(dataTableId, trx);
+				// Callers such as the Data table node, MCP and apps omit defaultZone.
+				// Read offset-less dates in the instance timezone, as the editor insert does.
 				const transformedRows = this.validateAndTransformRows(rows, columns, {
-					defaultZone: options?.defaultZone,
+					defaultZone: options?.defaultZone ?? getGlobalState().defaultTimezone,
 				});
 
 				const inserted = await this.dataTableRowsRepository.insertRows(

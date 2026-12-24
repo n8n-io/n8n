@@ -1290,6 +1290,35 @@ describe('dataTable', () => {
 	});
 
 	describe('insertRows', () => {
+		it('inserts dates without an offset in the instance timezone', async () => {
+			const previousGlobalState = getGlobalState();
+			const previousZone = Settings.defaultZone;
+			setGlobalState({ ...previousGlobalState, defaultTimezone: 'America/New_York' });
+			try {
+				const { id } = await dataTableService.createDataTable(project1.id, {
+					name: 'insert timezone',
+					columns: [{ name: 'startsAt', type: 'date' }],
+				});
+
+				for (const zone of ['Asia/Kolkata', 'UTC']) {
+					Settings.defaultZone = zone;
+					await dataTableService.insertRows(
+						id,
+						project1.id,
+						[{ startsAt: '2026-02-01 09:00' }],
+						'id',
+					);
+				}
+
+				const { data } = await dataTableService.getManyRowsAndCount(id, project1.id, {});
+				const instants = data.map((row) => new Date(row.startsAt as string).toISOString()).sort();
+				expect(instants).toEqual(['2026-02-01T14:00:00.000Z', '2026-02-01T14:00:00.000Z']);
+			} finally {
+				setGlobalState(previousGlobalState);
+				Settings.defaultZone = previousZone;
+			}
+		});
+
 		it('inserts rows into an existing table', async () => {
 			// ARRANGE
 			const { id: dataTableId } = await dataTableService.createDataTable(project1.id, {
