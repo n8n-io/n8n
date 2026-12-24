@@ -466,8 +466,10 @@ export class SimulationSession {
 	 */
 	routeLookup(additionalData: IWorkflowExecuteAdditionalData): {
 		failure: () => string | undefined;
+		served: () => boolean;
 	} {
 		let failure: string | undefined;
+		let served = false;
 		const fail = (detail: string) => {
 			failure ??= detail;
 			return new OperationalError(detail);
@@ -502,6 +504,7 @@ export class SimulationSession {
 				throw fail(reply.detail ?? 'The test world does not support this request yet.');
 			}
 			if (reply.source !== 'world_state') throw fail(MADE_UP_LOOKUP);
+			served = true;
 			return {
 				body: NULL_BODY_STATUSES.has(reply.status) ? null : reply.body,
 				headers: reply.headers ?? {},
@@ -512,7 +515,7 @@ export class SimulationSession {
 		additionalData.nodeRequestGuard = async () => {
 			throw fail('The test world does not answer this request.');
 		};
-		return { failure: () => failure };
+		return { failure: () => failure, served: () => served };
 	}
 
 	private preflight(

@@ -183,6 +183,8 @@ export interface AgentTestWorldLookupResponse<T> {
 	result: T;
 	/** Why the result is empty, for example because the test chat has no world yet. */
 	hint?: string;
+	/** Set when the test world answered a request for the list, so its items can be test-only. */
+	fromTestWorld?: boolean;
 }
 
 /** The most held write actions a test chat keeps, and so the most one commit can replay. */

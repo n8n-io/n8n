@@ -12508,6 +12508,7 @@
 	"agents.tools.mcp.added": "MCP server added",
 	"agents.toolConfig.testWorldListStale": "The test chat changed. Open the list again.",
 	"agents.toolConfig.testWorldListHint": "In a test chat, these lists come from the test world, not from the real service. {hint}",
+	"agents.toolConfig.testWorldValues": "\"{names}\" comes from the test world and might not exist in the real service. Before you publish, pick a real value with the test chat closed. | These values come from the test world and might not exist in the real service: {names}. Before you publish, pick real values with the test chat closed.",
 	"agents.toolConfig.workflow.description": "When to use this workflow",
 	"agents.toolConfig.workflow.description.placeholder": "Explain to the agent when to use this workflow and what it does",
 	"agents.toolConfig.workflow.description.hint": "The LLM reads this to decide when to call the workflow.",
