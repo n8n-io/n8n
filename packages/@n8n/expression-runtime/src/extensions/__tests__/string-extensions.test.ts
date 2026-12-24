@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { Settings } from 'luxon';
+import type { DateTime } from 'luxon';
+import { describe, it, expect, afterEach } from 'vitest';
 import { stringExtensions } from '../string-extensions';
 
 const toSentenceCase = stringExtensions.functions.toSentenceCase as (value: string) => string;
@@ -6,6 +8,8 @@ const toSentenceCase = stringExtensions.functions.toSentenceCase as (value: stri
 const toFloat = stringExtensions.functions.toFloat as (value: string) => number;
 
 const removeTags = stringExtensions.functions.removeTags as (value: string) => string;
+
+const toDateTime = stringExtensions.functions.toDateTime as (value: string) => DateTime;
 
 describe('toSentenceCase', () => {
 	it.each([
@@ -97,5 +101,35 @@ describe('removeTags', () => {
 		const start = performance.now();
 		expect(removeTags(input)).toBe(' ');
 		expect(performance.now() - start).toBeLessThan(1000);
+	});
+});
+
+describe('toDateTime', () => {
+	afterEach(() => {
+		Settings.defaultZone = 'system';
+	});
+
+	it.each([
+		['03/07/2024', '2024-03-07T00:00:00.000+14:00'],
+		['March 7, 2024', '2024-03-07T00:00:00.000+14:00'],
+		['3/7/2024 10:30 PM', '2024-03-07T22:30:00.000+14:00'],
+	])('should read %s in the workflow timezone, not in the server timezone', (value, expected) => {
+		Settings.defaultZone = 'Pacific/Kiritimati';
+
+		expect(toDateTime(value).toISO()).toBe(expected);
+	});
+
+	it.each([
+		[
+			'Thu Mar 07 2024 10:00:00 GMT+0100 (Central European Standard Time)',
+			'2024-03-07T23:00:00.000+14:00',
+		],
+		['Mar 7 2024 10:00 EST', '2024-03-08T05:00:00.000+14:00'],
+		['2024/03/07 10:00 -05:00', '2024-03-08T05:00:00.000+14:00'],
+		['2024/03/07 10:00Z', '2024-03-08T00:00:00.000+14:00'],
+	])('should keep the timezone that is written in %s', (value, expected) => {
+		Settings.defaultZone = 'Pacific/Kiritimati';
+
+		expect(toDateTime(value).toISO()).toBe(expected);
 	});
 });
