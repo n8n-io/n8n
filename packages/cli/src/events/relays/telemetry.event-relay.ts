@@ -3141,8 +3141,11 @@ export class TelemetryEventRelay extends EventRelay {
 			// Feature settings
 			personalization_enabled: this.globalConfig.personalization.enabled,
 			multi_main_setup_enabled: this.globalConfig.multiMainSetup.enabled,
-			task_runners_mode: this.globalConfig.taskRunners.mode,
-			// Task runners run Code tasks only when this is `task-runners`.
+			// The task runners mode applies only when task runners run Code tasks.
+			task_runners_mode:
+				this.globalConfig.codeExecution.backend === 'task-runners'
+					? this.globalConfig.taskRunners.mode
+					: undefined,
 			code_tasks_backend: this.globalConfig.codeExecution.backend,
 			templates_enabled: this.globalConfig.templates.enabled,
 			ai_enabled: this.globalConfig.ai.enabled,

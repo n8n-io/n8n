@@ -5264,6 +5264,8 @@ describe('TelemetryEventRelay', () => {
 					}),
 				}),
 			);
+			const [{ traits }] = telemetry.groupIdentify.mock.calls[0];
+			expect(traits?.task_runners_mode).toBeUndefined();
 		});
 
 		it('should leave out the engine v2 mode when the engine-v2 module is off', async () => {
@@ -5280,6 +5282,14 @@ describe('TelemetryEventRelay', () => {
 					},
 					code_tasks_backend: 'task-runners',
 					worker_pools_enabled: false,
+				}),
+			);
+			expect(telemetry.groupIdentify).toHaveBeenCalledWith(
+				expect.objectContaining({
+					traits: expect.objectContaining({
+						task_runners_mode: globalConfig.taskRunners.mode,
+						code_tasks_backend: 'task-runners',
+					}),
 				}),
 			);
 		});
