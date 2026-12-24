@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { computed } from 'vue';
+import { N8nSelect2, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
 const i18n = useI18n();
+
+// N8nSelect2 skips an empty value. This stand-in is the default queue.
+const DEFAULT_QUEUE = '__default_queue__';
 
 const props = defineProps<{
 	defaultPool: string | null;
@@ -15,8 +18,19 @@ const emit = defineEmits<{
 	'update:defaultPool': [value: string | null];
 }>();
 
-const onUpdate = (value: string) => {
-	emit('update:defaultPool', value === '' ? '' : value);
+const poolItems = computed(() => [
+	{
+		value: DEFAULT_QUEUE,
+		label: i18n.baseText('projects.settings.workerPools.defaultQueue'),
+	},
+	...props.availablePools.map((pool) => ({ value: pool, label: pool })),
+]);
+
+const selectedPool = computed(() => (props.defaultPool ? props.defaultPool : DEFAULT_QUEUE));
+
+const onUpdate = (value: unknown) => {
+	if (typeof value !== 'string') return;
+	emit('update:defaultPool', value === DEFAULT_QUEUE ? '' : value);
 };
 </script>
 
@@ -28,17 +42,16 @@ const onUpdate = (value: string) => {
 			</label>
 		</h3>
 
-		<N8nSelect
+		<N8nSelect2
 			id="projectDefaultPool"
-			:model-value="props.defaultPool ?? ''"
+			:model-value="selectedPool"
+			:items="poolItems"
 			:disabled="props.disabled"
+			size="large"
 			:class="$style.input"
 			data-test-id="project-default-pool-input"
 			@update:model-value="onUpdate"
-		>
-			<N8nOption :label="i18n.baseText('projects.settings.workerPools.defaultQueue')" :value="''" />
-			<N8nOption v-for="pool in props.availablePools" :key="pool" :label="pool" :value="pool" />
-		</N8nSelect>
+		/>
 		<N8nText color="text-light" size="small" :class="$style.help">
 			{{ i18n.baseText('projects.settings.workerPools.help') }}
 		</N8nText>

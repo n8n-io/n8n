@@ -1451,13 +1451,13 @@ describe('ProjectSettings', () => {
 			const { getByTestId } = renderComponent();
 			await waitForPoolFetches(1);
 
-			const poolInput = getInput(getByTestId('project-default-pool-input'));
-			expect(poolInput).toBeDisabled();
+			const poolSelect = getByTestId('project-default-pool-input');
+			expect(poolSelect).toHaveAttribute('data-disabled');
 
 			fetch.resolve();
 
-			await vi.waitFor(() => expect(poolInput).toBeEnabled());
-			expect(poolInput).toHaveValue('pool-a');
+			await vi.waitFor(() => expect(poolSelect).not.toHaveAttribute('data-disabled'));
+			expect(poolSelect).toHaveTextContent('pool-a');
 		});
 
 		it('keeps the pool selector locked when an older fetch for the same project settles', async () => {
@@ -1470,12 +1470,12 @@ describe('ProjectSettings', () => {
 			fetches[0].resolve();
 			await waitAllPromises();
 
-			const poolInput = getInput(getByTestId('project-default-pool-input'));
-			expect(poolInput).toBeDisabled();
+			const poolSelect = getByTestId('project-default-pool-input');
+			expect(poolSelect).toHaveAttribute('data-disabled');
 
 			fetches[2].resolve();
 
-			await vi.waitFor(() => expect(poolInput).toBeEnabled());
+			await vi.waitFor(() => expect(poolSelect).not.toHaveAttribute('data-disabled'));
 		});
 
 		it('keeps a pool selection when a fetch for the previous project settles', async () => {
@@ -1486,15 +1486,15 @@ describe('ProjectSettings', () => {
 
 			fetches[1].resolve();
 			const poolSelect = getByTestId('project-default-pool-input');
-			await vi.waitFor(() => expect(getInput(poolSelect)).toBeEnabled());
+			await vi.waitFor(() => expect(poolSelect).not.toHaveAttribute('data-disabled'));
 			const poolOptions = await getDropdownItems(poolSelect);
 			await clickDropdownItem(poolOptions[2]);
-			expect(getInput(poolSelect)).toHaveValue('pool-b');
+			expect(poolSelect).toHaveTextContent('pool-b');
 
 			fetches[0].resolve();
 			await waitAllPromises();
 
-			expect(getInput(poolSelect)).toHaveValue('pool-b');
+			expect(poolSelect).toHaveTextContent('pool-b');
 		});
 
 		it('unlocks the pool selector when the pool settings fetch fails', async () => {
@@ -1503,7 +1503,7 @@ describe('ProjectSettings', () => {
 			await waitForPoolFetches(1);
 
 			await vi.waitFor(() =>
-				expect(getInput(getByTestId('project-default-pool-input'))).toBeEnabled(),
+				expect(getByTestId('project-default-pool-input')).not.toHaveAttribute('data-disabled'),
 			);
 		});
 
