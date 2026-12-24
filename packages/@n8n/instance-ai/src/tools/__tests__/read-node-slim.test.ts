@@ -162,6 +162,15 @@ describe('listOnly', () => {
 		);
 	});
 
+	it('marks direct messages in a search, so the count can drop them', () => {
+		expect(
+			listSlackMessage({ ts: '3.0', channel: { id: 'D1', name: 'U999', is_im: true } }),
+		).toEqual({ ts: '3.0', channel: { id: 'D1', name: 'U999' }, dm: true });
+		expect(
+			listSlackMessage({ ts: '4.0', channel: { id: 'C2', name: 'mpdm-a--b-1', is_mpim: true } }),
+		).toMatchObject({ dm: true });
+	});
+
 	it('applies only to reads that can count', () => {
 		expect(checkListOnly(SLACK, { resource: 'channel', operation: 'history' })).toBeUndefined();
 		expect(checkListOnly(SLACK, { resource: 'message', operation: 'search' })).toBeUndefined();

@@ -129,7 +129,17 @@ export function listSlackMessage(message: Json): Json {
 		subtype: message.subtype,
 		// Search results name the channel, so a search counts the user's messages per channel.
 		channel: channel ? compact({ id: channel.id, name: channel.name }) : undefined,
+		// Direct messages are never mined: mark them so the count can drop them.
+		dm: channel && isDirectMessage(channel) ? true : undefined,
 	});
+}
+
+/** A one-to-one or group direct message, from a search result's channel. */
+function isDirectMessage(channel: Json): boolean {
+	if (channel.is_im === true || channel.is_mpim === true) return true;
+	const id = typeof channel.id === 'string' ? channel.id : '';
+	const name = typeof channel.name === 'string' ? channel.name : '';
+	return id.startsWith('D') || name.startsWith('mpdm-');
 }
 
 /** The longest description kept per calendar event: agendas and notes links, not whole docs. */

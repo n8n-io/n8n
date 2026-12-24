@@ -162,7 +162,7 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
   node's `authentication` set to `oAuth2`.
 - **Before the read screen:** list transcript and notes files by name and
   date only, never their text; the user can add a folder or a meeting series
-  in "Anywhere else I should look".
+  in the steering round.
 - **Unit:** one meeting: one transcript or notes document, keyed by its file
   ID and date. Read the meetings in the window, newest first.
 - **Maker:** a transcript or notes document a recorder (Gemini, a note-taker

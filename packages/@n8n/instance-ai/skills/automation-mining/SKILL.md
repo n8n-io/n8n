@@ -25,7 +25,7 @@ proposal is a candidate for the user to judge; it is not proof of demand,
 feasibility, time saved, or business value. The loop:
 
 1. Take stock of what you can read
-2. Count where the user is active, say what you will read, ask three optional questions
+2. Count where the user is active, say what you will read, then read
 3. Read every place on the list whole, in its own units, into a ledger of candidate tasks
 4. Write the candidate cards into the report, without stopping
 5. Deepen every card: list the instances, try to kill each, then let the user steer once
@@ -83,15 +83,13 @@ The method below is yours to adapt. These seven are not:
    full names of people other than the user, or credentials into your reply.
 7. **Say what you will read before you read it.** Before the read screen
    (step 2), only count: names, counts and times, never message, email or
-   page text. Then state the read list and let the user change it. Read
-   only what the list holds, plus what the user adds, minus what they skip.
-   Read only after the user picks "Go ahead"; "Not now", or a card closed
-   without an answer, means read nothing. Their answers on tedious work and lost
-   time are the lens.
+   page text. Then state the read list and read only what it holds. Never
+   read direct messages, one-to-one or group: not in the count, not in the
+   list, not through a helper.
 
 ## When to talk to the user
 
-Batch what is knowable up front into the read screen. Then mine silently:
+Ask nothing up front beyond the connect question (step 1). State the read list, then mine silently:
 no questions and no progress reports while reading. A cut-off read, a failed
 call, or a source that shows little so far is yours to handle, not news for
 the user: read again, narrower, and go on. Talk again only where being wrong turns
@@ -121,7 +119,7 @@ Check, do not assume:
   Gmail, Notion, Google Drive, Google Calendar and Linear. Note any other
   connected tool a trail may point to later, but do not read it now. Google
   Drive, Google Calendar and Linear get no access check: their first read
-  comes after the user answers.
+  comes after the read screen.
 - `list_workflows`: the user's own workflows on this instance. These are the
   automation estate. A workflow whose name or nodes touch Slack, Gmail or
   Notion may already produce what you are about to read. Read one with
@@ -165,13 +163,12 @@ with an OAuth2 credential, set the node's `authentication` parameter to
 `oAuth2` (Gmail uses OAuth2 by default), or the node looks for the token
 credential and fails.
 
-### 2. Count, state the read list, ask three optional questions
+### 2. Count, state the read list, then read
 
-Do not ask where to read: everyone picks the places where they are most
-active. Count those places yourself, say what you will read, and ask only
-what the counts cannot see. Never ask the user to type a name you already
-counted, and never ask what to automate: the user came because they do not
-know.
+Ask no questions here. Do not ask where to read: everyone picks the places
+where they are most active. Count those places yourself, say what you will
+read, and start. Never ask what to automate: the user came because they do
+not know.
 
 **Count first, without reading text.** Over the window (the last 30 days
 unless the user named another), for each connected tool that passed the
@@ -181,7 +178,8 @@ access check:
   query `from:me after:<day before window> before:<day after window>`,
   `listOnly: true`, paged by week until every message is counted (a cut-off
   search is not a count). Each result carries `channel.id` and
-  `channel.name`; keep the IDs. Leave direct messages out of the count.
+  `channel.name`; keep the IDs. A result marked `dm: true` is a direct
+  message: drop it from the count and never read that conversation.
 - **Gmail**: the threads the user replied to, with `thread` → `getAll`,
   query `in:sent after:<window start>`, `listOnly: true` (thread IDs only;
   the query sets the window). Count with thread lists only, never `message`
@@ -195,7 +193,7 @@ access check:
 - **Linear**: nothing to count; it is read through links in the other tools.
 - **Automations**: the user's workflows on this instance (step 1).
 
-**The read screen: one message, then ONE `ask_user` call.** First the read
+**The read screen: one message, no question.** The read
 list, as a statement, one line per tool, never Linear mixed into the Slack
 line, and a rough time:
 
@@ -208,49 +206,25 @@ Calendar: 6 recurring meetings
 Notion: Weekly notes, Request tracker
 Linear: the issues your messages link to
 Not read: direct messages, channels with fewer than 3 of your messages
-About 15 minutes: 7 helpers, five at a time.
+About 15 minutes: 7 helpers, five at a time. Starting now; stop me any time.
 ```
 
 Read the top four Slack channels whole, most of the user's messages first;
 list the next ones, up to four, as "+ N more" by name: they are read only
-when the user adds them. Drop a channel with fewer than three. A tool with
+when the user asks for them. Drop a channel with fewer than three. A tool with
 nothing in the window gets "none in the window". The time is a rough
 estimate from the helper count (step 3 sizes the helpers): say "about", never
 promise it. Keep the full ranked count per tool for the report.
 
-Then the `ask_user` call:
-
-1. `single` "Go ahead with this list?" with `Go ahead` (default) and `Not
-   now`. Required. On `Not now`, or a card closed without an answer, read
-   nothing: say in one sentence that you will start when they ask, and stop.
-2. Optional `text` "Anywhere else I should look, or skip?", for one of the
-   "+ N more" channels, places the counts cannot see (a quiet channel where
-   people ask the user for things, a Notion page, a mail label), a place on
-   the list to leave out, or direct messages in. Find the ID of a channel the
-   user names as the Slack section of [mining
-   sources](references/mining-sources.md) says.
-3. Optional `text` "What feels tedious?": boring work, even when it is quick.
-4. Optional `multi` "Where do you lose the most time?" with four or five
-   kinds of work and `freeTextLabel` set to `Other`. Pick the kinds the list
-   makes likely, in the user's words, never generic buckets: "Posting the
-   same update in more than one place" (several channels, a bot in one of
-   them), "Writing up calls or meetings" (recurring meetings, transcripts),
-   "Sending data or IDs to someone" (threads with an analyst or a support
-   channel), "Answering the same question again" (a support or help channel,
-   many threads the user answered), "Copying things into a tracker" (Notion
-   databases, Linear links). Never offer chasing or reminding people: the
-   kill tests strike it as pressure on a colleague.
-
-On `Go ahead`, read the list, plus what the user added, minus what they
-skipped. Tedious work and lost time steer the ranking (step 7) and the kill
-tests. When both are skipped, say in the report that the ranking fell back
-to volume, which finds the busiest work, not the most painful.
+Then read, in the same turn. If the user writes while you read (a place to
+add or skip, or stop), follow it. Find the ID of a channel the user names as
+the Slack section of [mining sources](references/mining-sources.md) says.
 
 ### 3. First pass: every place on the list, read whole, in its own unit
 
 Read every place on the read list, through helpers, before the cards:
-the list is what the user agreed to, so do not hold a listed tool back as a
-trail. Start with the places where work is requested, not announced: the
+the list is what you told the user you would read, so do not hold a listed
+tool back as a trail. Start with the places where work is requested, not announced: the
 channels or mail where people ask each other to do things. Read each whole,
 every unit in the window, top to bottom. Say what you read and what you could not. Sampling is
 what makes a miner miss tasks; if a source exceeds what you can read, split it
@@ -340,7 +314,7 @@ with `delegate_subagent` (subAgentId `inline`), at most five at once. If `delega
 to look for one pattern will find it. A helper starts with a fresh context and
 only read tools (`read_node`, `get_node_types`, `list_credentials`); it cannot
 write, build, or ask the user anything, and it never sees this conversation.
-So the call carries everything: the brief, the read list and the user's answers verbatim, the
+So the call carries everything: the brief, the read list verbatim, the
 slice, the credential id and name, the window, and the ledger format. Brief
 and ledger format: [mining worker brief](references/mining-worker-brief.md).
 Each helper returns its ledger as its final answer. Merge in the same turn,
@@ -463,7 +437,7 @@ or fewer across all tools.
 ### 6. The report
 
 Keep one report in this thread, started with the cards and completed
-before the proposals: date, the read list with every tool's full ranked count, the user's answers (and, when tedious work and lost time were both skipped, that the ranking fell back to volume), tools read with windows and unit
+before the proposals: date, the read list with every tool's full ranked count, tools read with windows and unit
 counts, how many helpers read which slices, the cards as shown and the user's
 steer, the ledger with every instance list and every strike named
 (machine-made and user drops included), the ranked list below the line (step 7b),
@@ -475,9 +449,7 @@ later thread can read past conversations, it looks for it there first.
 
 Choose from the survivors. Five is a maximum; an empty result is valid; do
 not fill the list. Do not rank by volume: the loudest stream is usually
-acknowledgements or bot posts. Rank first by the user's own answers: a
-survivor that matches what they called tedious or where they lose time comes
-first. Then by supported need and how easy the workflow is to try first;
+acknowledgements or bot posts. Rank by supported need and how easy the workflow is to try first;
 prefer one that runs on tools already connected.
 Two survivors that write the same record on the same trigger are one
 proposal.
