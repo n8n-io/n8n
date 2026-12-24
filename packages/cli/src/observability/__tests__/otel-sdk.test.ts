@@ -38,6 +38,10 @@ import { InternalSentryTraces } from '../internal-sentry-traces.service';
 import { startObservability } from '../observability-boot';
 import { OtelSdk } from '../otel-sdk';
 
+vi.mock('../internal-sentry-sources', () => ({
+	INTERNAL_SENTRY_SOURCES: [{ tracerName: 'internal-feature', keepTrace: () => true }],
+}));
+
 type OptIns = {
 	daytona?: boolean;
 	microsoftAgent365?: boolean;
@@ -564,8 +568,8 @@ describe('OtelSdk', () => {
 			return nock('https://sentry.test').post('/api/42/integration/otlp/v1/traces/').reply(200);
 		}
 
-		function sendFailedMcpSpan() {
-			const span = trace.getTracer('n8n-mcp').startSpan('mcp.request');
+		function sendFailedInternalSpan() {
+			const span = trace.getTracer('internal-feature').startSpan('feature.request');
 			span.setStatus({ code: SpanStatusCode.ERROR });
 			span.end();
 		}
@@ -575,30 +579,32 @@ describe('OtelSdk', () => {
 			await internalSentryTraces.shutdown();
 		}
 
-		it('does not record n8n-mcp spans when the switch is off', () => {
+		it('does not record internal-feature spans when the switch is off', () => {
 			createSdk().start();
 
-			expect(trace.getTracer('n8n-mcp').startSpan('mcp.request').isRecording()).toBe(false);
+			expect(trace.getTracer('internal-feature').startSpan('feature.request').isRecording()).toBe(
+				false,
+			);
 		});
 
-		it("sends n8n-mcp traces when the customer's OTel is off", async () => {
+		it("sends internal-feature traces when the customer's OTel is off", async () => {
 			const sentryExport = interceptSentryExport();
 			const sdk = createSdk({ internalSentry: true });
 			sdk.start();
 
-			sendFailedMcpSpan();
+			sendFailedInternalSpan();
 			await shutDown(sdk);
 
 			expect(sentryExport.isDone()).toBe(true);
 		});
 
-		it("sends n8n-mcp traces when the customer's sampler drops everything", async () => {
+		it("sends internal-feature traces when the customer's sampler drops everything", async () => {
 			const sentryExport = interceptSentryExport();
 			const sdk = createSdk({ internalSentry: true });
 			sdk.start();
 			await sdk.apply({ ...exportingPipeline(), sampler: new AlwaysOffSampler() });
 
-			sendFailedMcpSpan();
+			sendFailedInternalSpan();
 			const customerSpans = await exportedSpans();
 			await shutDown(sdk);
 
@@ -606,11 +612,11 @@ describe('OtelSdk', () => {
 			expect(sentryExport.isDone()).toBe(true);
 		});
 
-		it('gives the customer the same spans with the route on and off, and no n8n-mcp spans', async () => {
+		it('gives the customer the same spans with the route on and off, and no internal-feature spans', async () => {
 			async function customerSpansWith(internalSentry: boolean) {
 				const sdk = await startWithExport({ internalSentry });
 				trace.getTracer('n8n-workflow').startActiveSpan('workflow.execute', (workflowSpan) => {
-					sendFailedMcpSpan();
+					sendFailedInternalSpan();
 					trace.getTracer('n8n-workflow').startSpan('node.execute').end();
 					workflowSpan.end();
 				});

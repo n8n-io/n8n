@@ -43,7 +43,7 @@ function setup({
 	const isActive = vi.fn().mockReturnValue(true);
 	const rule = vi.fn(keepTrace);
 	const route = new InternalSentryRoute({
-		sources: [{ tracerName: 'n8n-mcp', keepTrace: rule }],
+		sources: [{ tracerName: 'internal-feature', keepTrace: rule }],
 		next,
 		isActive,
 		spanAttributes: { 'sentry.release': 'n8n@1.0.0' },
@@ -54,7 +54,7 @@ function setup({
 		sampler: new AlwaysOnSampler(),
 		spanProcessors: [route],
 	});
-	const tracer = provider.getTracer('n8n-mcp');
+	const tracer = provider.getTracer('internal-feature');
 	const sentNames = () => exporter.getFinishedSpans().map((span) => span.name);
 
 	return { exporter, next, logger, isActive, rule, route, provider, tracer, sentNames };
@@ -64,7 +64,7 @@ describe('InternalSentryRoute', () => {
 	it('sends a kept trace as a whole when its root ends, with the route resource and attributes', () => {
 		const { tracer, rule, exporter, sentNames } = setup();
 
-		const root = tracer.startSpan('root', { attributes: { 'mcp.tool': 'search' } });
+		const root = tracer.startSpan('root', { attributes: { 'feature.key': 'search' } });
 		const child = tracer.startSpan('child', {}, childOf(root));
 		child.end();
 		const sentBeforeRootEnd = sentNames();
@@ -74,7 +74,7 @@ describe('InternalSentryRoute', () => {
 		expect(sentNames()).toEqual(['child', 'root']);
 		expect(rule).toHaveBeenCalledTimes(1);
 		const [, sentRoot] = exporter.getFinishedSpans();
-		expect(sentRoot.attributes).toEqual({ 'mcp.tool': 'search', 'sentry.release': 'n8n@1.0.0' });
+		expect(sentRoot.attributes).toEqual({ 'feature.key': 'search', 'sentry.release': 'n8n@1.0.0' });
 		expect(sentRoot.resource).toBe(ROUTE_RESOURCE);
 	});
 
@@ -293,13 +293,13 @@ describe('InternalSentryRoute', () => {
 			spanProcessors: [customerProcessor, sharedRoute],
 		});
 		const run = (tracer: Tracer) => {
-			const root = tracer.startSpan('root', { attributes: { 'mcp.tool': 'search' } });
+			const root = tracer.startSpan('root', { attributes: { 'feature.key': 'search' } });
 			tracer.startSpan('child', {}, childOf(root)).end();
 			root.end();
 		};
 
 		run(ownTracer);
-		run(sharedProvider.getTracer('n8n-mcp'));
+		run(sharedProvider.getTracer('internal-feature'));
 		run(sharedProvider.getTracer('n8n-workflow'));
 
 		const summary = (spans: ReadableSpan[]) =>
@@ -313,7 +313,7 @@ describe('InternalSentryRoute', () => {
 			{ name: 'child', attributes: sentryAttributes, resource: { 'service.name': 'n8n' } },
 			{
 				name: 'root',
-				attributes: { 'mcp.tool': 'search', ...sentryAttributes },
+				attributes: { 'feature.key': 'search', ...sentryAttributes },
 				resource: { 'service.name': 'n8n' },
 			},
 		]);
@@ -324,7 +324,7 @@ describe('InternalSentryRoute', () => {
 			{ name: 'child', attributes: {}, resource: { 'service.name': 'customer' } },
 			{
 				name: 'root',
-				attributes: { 'mcp.tool': 'search' },
+				attributes: { 'feature.key': 'search' },
 				resource: { 'service.name': 'customer' },
 			},
 		]);

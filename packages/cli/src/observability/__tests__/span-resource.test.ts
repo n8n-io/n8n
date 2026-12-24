@@ -6,7 +6,7 @@ import { withResource } from '../span-resource';
 
 describe('withResource', () => {
 	it("replaces the resource and gives the span's own attributes object", () => {
-		const original = mock<ReadableSpan>({ attributes: { 'mcp.tool': 'search' } });
+		const original = mock<ReadableSpan>({ attributes: { 'feature.key': 'search' } });
 		const resource = resourceFromAttributes({ 'service.name': 'n8n' });
 
 		const span = withResource(original, resource);

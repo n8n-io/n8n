@@ -76,7 +76,7 @@ describe('createInternalSentryExporter', () => {
 			spanProcessors: [new SimpleSpanProcessor(exporter!)],
 		});
 
-		provider.getTracer('n8n-mcp').startSpan('mcp.request').end();
+		provider.getTracer('internal-feature').startSpan('feature.request').end();
 		await provider.shutdown();
 
 		expect(sentry.isDone()).toBe(true);

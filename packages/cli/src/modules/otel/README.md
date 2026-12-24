@@ -24,7 +24,7 @@ Only these tracers export spans:
 | `n8n-workflow`, `@n8n/agents`, `n8n-expression-runtime` | always                                         |
 | `''` (Daytona)                                          | `N8N_DAYTONA_TRACING_ENABLED=true`             |
 | `@microsoft/agents-telemetry`, `Agent365Sdk`            | `N8N_MICROSOFT_AGENT_365_TRACING_ENABLED=true` |
-| `n8n-mcp`, only to Sentry                               | `N8N_INTERNAL_SENTRY_TRACES_ENABLED=true`      |
+| Internal sources, only to Sentry (see below)            | `N8N_INTERNAL_SENTRY_TRACES_ENABLED=true`      |
 
 - A change to the OTel settings applies without a restart. The opt-in env vars above need one.
 - `OTEL_SDK_DISABLED=true` turns off all of OTel.
@@ -59,8 +59,9 @@ and the OTel settings and `OTEL_*` variables of that export do not change the ro
 - The route stops when Sentry error reporting stops.
 - A trace is complete when its first span ends. Then the rule of the source keeps or drops the
   whole trace. A child that starts later follows the same decision.
-- The `n8n-mcp` rule keeps a trace with a failed span, a trace of 1 second or longer, and 5% of
-  the other traces.
+- The sources are in `internal-sentry-sources.ts`. Each source has a tracer name and a rule that
+  gets the finished trace. The list is empty, so the route sends nothing until a feature adds its
+  source.
 - The route holds at most 10,000 spans of open traces. Above that, it drops the oldest open
   traces as a whole and logs one warning.
 - The route is temporary. It stays until the pipeline supports several destinations.
@@ -73,9 +74,8 @@ Rules for a source:
 - Set the status to error for a failure. Leave it unset for a success.
 - Put error details in span attributes. Sentry drops span events.
 - Limit the size of attribute values. The route does not limit it.
-- Do not record message content unless the pilot has approval for it.
-- Do not add another source before the pipeline supports several destinations. Ask
-  Governance & Observability first.
+- Do not record message content without approval.
+- Ask Governance & Observability before you add a source.
 
 ### Outbound propagation
 

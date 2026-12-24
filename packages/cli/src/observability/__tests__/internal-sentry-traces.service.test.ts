@@ -21,6 +21,10 @@ import { N8N_VERSION } from '@/constants';
 
 import { InternalSentryTraces } from '../internal-sentry-traces.service';
 
+vi.mock('../internal-sentry-sources', () => ({
+	INTERNAL_SENTRY_SOURCES: [{ tracerName: 'internal-feature', keepTrace: () => true }],
+}));
+
 const SENTRY_HOST = 'https://sentry.test';
 const SENTRY_PATH = '/api/42/integration/otlp/v1/traces/';
 
@@ -70,11 +74,11 @@ function interceptExport() {
 
 function sendFailedSpan(
 	providers: Map<string, TracerProvider>,
-	name = 'mcp.request',
+	name = 'feature.request',
 	configure: (span: Span) => void = () => {},
 ) {
-	const provider = providers.get('n8n-mcp');
-	const span = provider!.getTracer('n8n-mcp').startSpan(name);
+	const provider = providers.get('internal-feature');
+	const span = provider!.getTracer('internal-feature').startSpan(name);
 	configure(span);
 	span.setStatus({ code: SpanStatusCode.ERROR });
 	span.end();
@@ -94,7 +98,7 @@ describe('InternalSentryTraces', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('sends a kept n8n-mcp trace to the OTLP endpoint of the DSN with the Sentry key', async () => {
+	it('sends a kept internal-feature trace to the OTLP endpoint of the DSN with the Sentry key', async () => {
 		const exports = interceptExport();
 		const { service } = setup();
 		const providers = service.createProviders();
@@ -102,13 +106,13 @@ describe('InternalSentryTraces', () => {
 		sendFailedSpan(providers);
 		await service.shutdown();
 
-		expect([...providers.keys()]).toEqual(['n8n-mcp']);
+		expect([...providers.keys()]).toEqual(['internal-feature']);
 		expect(exports).toHaveLength(1);
 		expect(exports[0].headers['x-sentry-auth']).toBe(
 			'Sentry sentry_version=7, sentry_key=publickey',
 		);
 		for (const text of [
-			'mcp.request',
+			'feature.request',
 			'service.name',
 			'service.version',
 			'sentry.release',
@@ -127,7 +131,7 @@ describe('InternalSentryTraces', () => {
 		vi.spyOn(AbortSignal, 'timeout').mockReturnValue(new AbortController().signal);
 		const exports = interceptExport();
 		const { service } = setup();
-		const tracer = service.createProviders().get('n8n-mcp')!.getTracer('n8n-mcp');
+		const tracer = service.createProviders().get('internal-feature')!.getTracer('internal-feature');
 
 		tracer.startActiveSpan('bulk.root', (root) => {
 			const parent = trace.setSpan(ROOT_CONTEXT, root);
