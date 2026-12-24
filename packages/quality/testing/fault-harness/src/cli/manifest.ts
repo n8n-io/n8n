@@ -27,6 +27,8 @@ export const scenarioSchema = z
 	})
 	.strict();
 
+export type Scenario = z.infer<typeof scenarioSchema>;
+
 export const manifestSchema = z
 	.record(z.string().regex(/^[a-z0-9-]+$/), scenarioSchema)
 	.refine((manifest) => Object.keys(manifest).length > 0, 'the manifest lists no scenarios');

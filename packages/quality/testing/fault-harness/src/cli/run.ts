@@ -4,17 +4,19 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import type { Scenario } from './manifest';
 import { loadManifest, MANIFEST_PATH, PLAYWRIGHT_DIR, runnersImage, SPEC_DIR } from './manifest';
 import { readReport } from './report';
 import type { Variant } from '../scenario';
 
 const USAGE = `Usage: pnpm scenarios [scenario ...] [--runs N] [--variant before|after]
-       [--out DIR] [--manifest FILE] [--playwright-dir DIR]`;
+       [--after-image IMAGE] [--out DIR] [--manifest FILE] [--playwright-dir DIR]`;
 
 interface RunOptions {
 	scenarios: string[];
 	runs: number;
 	variants: Variant[];
+	afterImage?: string;
 	out: string;
 	manifest: string;
 	playwrightDir: string;
@@ -27,6 +29,7 @@ export function parseRunArgs(argv: string[], now = new Date()): RunOptions {
 		options: {
 			runs: { type: 'string', default: '5' },
 			variant: { type: 'string' },
+			'after-image': { type: 'string' },
 			out: { type: 'string' },
 			manifest: { type: 'string', default: MANIFEST_PATH },
 			'playwright-dir': { type: 'string', default: PLAYWRIGHT_DIR },
@@ -42,6 +45,7 @@ export function parseRunArgs(argv: string[], now = new Date()): RunOptions {
 		scenarios: positionals,
 		runs,
 		variants: values.variant ? [values.variant] : ['before', 'after'],
+		afterImage: values['after-image'],
 		out: resolve(
 			values.out ??
 				join(tmpdir(), 'fault-harness-results', now.toISOString().replace(/[:.]/g, '-')),
@@ -88,6 +92,14 @@ function ensureImage(image: string): boolean {
 	return spawnSync('docker', ['pull', '-q', image], { stdio: 'inherit' }).status === 0;
 }
 
+/** The image a variant runs on; `afterImage` replaces only an `after` image that the scenario has. */
+export const variantImage = (
+	scenario: Scenario,
+	variant: Variant,
+	afterImage?: string,
+): string | null =>
+	variant === 'after' && scenario.after ? (afterImage ?? scenario.after) : scenario[variant];
+
 export const variantEnv = (
 	image: string,
 	variant: Variant,
@@ -119,7 +131,7 @@ function main() {
 	for (const name of selected) {
 		const scenario = manifest[name];
 		for (const variant of options.variants) {
-			const image = scenario[variant];
+			const image = variantImage(scenario, variant, options.afterImage);
 			const total = options.runs;
 			if (!image) {
 				rows.push({ name, variant, image: '-', passed: 0, total: 0, note: 'no image' });

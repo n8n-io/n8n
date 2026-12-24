@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import { MANIFEST_PATH, PLAYWRIGHT_DIR } from './manifest';
-import { formatTable, parseRunArgs, runFailed, variantEnv } from './run';
+import { formatTable, parseRunArgs, runFailed, variantEnv, variantImage } from './run';
 
 const row = { name: 'a', variant: 'before' as const, image: 'n8nio/n8n:1', passed: 2, total: 2 };
 
@@ -47,6 +47,23 @@ describe('formatTable', () => {
 	});
 });
 
+describe('variantImage', () => {
+	const scenario = { spec: 'a.spec.ts', before: 'n8nio/n8n:1', after: 'n8nio/n8n:2' };
+	const nightly = 'n8nio/n8n:nightly';
+
+	it('replaces the after image', () => {
+		expect(variantImage(scenario, 'after', nightly)).toBe(nightly);
+	});
+
+	it('keeps the before image', () => {
+		expect(variantImage(scenario, 'before', nightly)).toBe('n8nio/n8n:1');
+	});
+
+	it('keeps a scenario without a fix out of the run', () => {
+		expect(variantImage({ ...scenario, after: null }, 'after', nightly)).toBeNull();
+	});
+});
+
 describe('variantEnv', () => {
 	afterEach(() => vi.unstubAllEnvs());
 
@@ -74,10 +91,10 @@ describe('parseRunArgs', () => {
 		});
 	});
 
-	it('reads scenarios, runs, variant, out, manifest and playwright dir', () => {
+	it('reads scenarios, runs, variant, after image, out, manifest and playwright dir', () => {
 		expect(
 			parseRunArgs(
-				'one two --runs 3 --variant after --out /out --manifest /m.json --playwright-dir /pw'.split(
+				'one two --runs 3 --variant after --after-image n8nio/n8n:nightly --out /out --manifest /m.json --playwright-dir /pw'.split(
 					' ',
 				),
 				now,
@@ -86,6 +103,7 @@ describe('parseRunArgs', () => {
 			scenarios: ['one', 'two'],
 			runs: 3,
 			variants: ['after'],
+			afterImage: 'n8nio/n8n:nightly',
 			out: '/out',
 			manifest: '/m.json',
 			playwrightDir: '/pw',

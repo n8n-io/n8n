@@ -27,9 +27,12 @@ cd packages/quality/testing/fault-harness
 pnpm scenarios                                     # every scenario, both variants, 5 runs each
 pnpm scenarios worker-drain-long-task --runs 1     # one scenario, one run per variant
 pnpm scenarios --variant before                    # only the before images
+pnpm scenarios --variant after --after-image n8nio/n8n:nightly   # check a current build for regressions
 ```
 
 A `before` run passes only when it shows the bug as the spec describes. A `before` run that fails for another reason counts as a failure. An image that cannot be pulled shows `image missing` and fails the run. A variant with no image shows `no image` and is skipped. The command exits with a non-zero code when any variant did not pass on every run.
+
+The `test-fault-harness-nightly.yml` workflow runs the `after` variant of every scenario on the nightly image, so a change that brings a bug back fails the next run.
 
 ## Read the results
 
@@ -177,4 +180,4 @@ pnpm test                                  # unit tests, no Docker
 pnpm --filter @n8n/fault-harness test:docker    # contract tests against real stacks
 ```
 
-The Docker tests start real stacks one at a time. The smoke test runs on `n8nio/n8n:2.42.2`, or on the image in `TEST_IMAGE_N8N`. The install test checks that every method in the catalogue installs in each scenario image you have locally. The network test checks that a delay, a cut and a restore change the link from a main to Postgres. The workload test checks that a healthy stack records one effect for each accepted request.
+The Docker tests start real stacks one at a time. The smoke test runs on `n8nio/n8n:2.42.2`, or on the image in `TEST_IMAGE_N8N`. The install test checks that every method in the catalogue installs in each scenario image you have locally, and lists the other images as skipped. The network test checks that a delay, a cut and a restore change the link from a main to Postgres. The workload test checks that a healthy stack records one effect for each accepted request.
