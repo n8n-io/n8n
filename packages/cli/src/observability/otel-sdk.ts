@@ -28,6 +28,7 @@ import { OperationalError } from '@n8n/errors';
 
 import { createAgent365TracerProvider } from './agent-365-provider';
 import { SampledParentSampler, SampledSpanProcessor } from './customer-sampling';
+import { InternalSentryTraces } from './internal-sentry-traces.service';
 import {
 	SwappablePropagator,
 	SwappableSampler,
@@ -78,6 +79,7 @@ export class OtelSdk {
 	constructor(
 		private readonly logger: Logger,
 		private readonly tracingSourcesConfig: TracingSourcesConfig,
+		private readonly internalSentryTraces: InternalSentryTraces,
 	) {}
 
 	get isRunning(): boolean {
@@ -94,6 +96,11 @@ export class OtelSdk {
 			this.logger.warn(
 				'Another OpenTelemetry setup is already registered, so n8n sends its spans there, ignores its own OpenTelemetry settings and sends no Microsoft Agent 365 spans to Microsoft',
 			);
+			if (this.tracingSourcesConfig.internalSentryTracesEnabled) {
+				this.logger.warn(
+					'Another OpenTelemetry setup is already registered, so n8n sends no internal traces to Sentry',
+				);
+			}
 			return;
 		}
 
@@ -166,9 +173,11 @@ export class OtelSdk {
 	}
 
 	private dedicatedProviders(): Map<string, TracerProvider> {
-		return new Map(
-			this.agent365Provider ? [[MICROSOFT_AGENT_365_TRACER_NAME, this.agent365Provider]] : [],
-		);
+		const providers = this.internalSentryTraces.createProviders();
+		if (this.agent365Provider) {
+			providers.set(MICROSOFT_AGENT_365_TRACER_NAME, this.agent365Provider);
+		}
+		return providers;
 	}
 
 	private enabledTracerNames(): Set<string> {

@@ -1,6 +1,7 @@
 import type * as MicrosoftOpenTelemetry from '@microsoft/opentelemetry';
 import { Logger } from '@n8n/backend-common';
-import type { TracingSourcesConfig } from '@n8n/config';
+import type { OutboundHttp } from '@n8n/backend-network';
+import type { SentryConfig, TracingSourcesConfig } from '@n8n/config';
 import { LOWEST_SHUTDOWN_PRIORITY, ShutdownMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import {
@@ -10,6 +11,7 @@ import {
 	metrics,
 	propagation,
 	ROOT_CONTEXT,
+	SpanStatusCode,
 	trace,
 } from '@opentelemetry/api';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
@@ -23,37 +25,70 @@ import {
 } from '@opentelemetry/sdk-trace-base';
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import nock from 'nock';
+import type { ErrorReporter } from 'n8n-core';
+import { Agent as HttpAgent } from 'node:http';
+import { Agent as HttpsAgent } from 'node:https';
+import { syncBuiltinESMExports } from 'node:module';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mock } from 'vitest-mock-extended';
+import { mock, mockDeep } from 'vitest-mock-extended';
 
+import { InternalSentryTraces } from '../internal-sentry-traces.service';
 import { startObservability } from '../observability-boot';
 import { OtelSdk } from '../otel-sdk';
+
+vi.unmock('@sentry/node');
 
 type OptIns = {
 	daytona?: boolean;
 	microsoftAgent365?: boolean;
 	exportToMicrosoft?: boolean;
+	internalSentry?: boolean;
 };
 
 let exporter: InMemorySpanExporter;
 let processor: SimpleSpanProcessor;
 let logger: ReturnType<typeof mock<Logger>>;
+let internalSentryTraces: InternalSentryTraces;
 
 function createSdk({
 	daytona = false,
 	microsoftAgent365 = false,
 	exportToMicrosoft = false,
+	internalSentry = false,
 }: OptIns = {}) {
 	logger = mock<Logger>();
-	return new OtelSdk(
-		logger,
-		mock<TracingSourcesConfig>({
-			daytonaTracingEnabled: daytona,
-			microsoftAgent365TracingEnabled: microsoftAgent365,
-			microsoftAgent365ExportEnabled: exportToMicrosoft,
+	const tracingSourcesConfig = mock<TracingSourcesConfig>({
+		daytonaTracingEnabled: daytona,
+		microsoftAgent365TracingEnabled: microsoftAgent365,
+		microsoftAgent365ExportEnabled: exportToMicrosoft,
+		internalSentryTracesEnabled: internalSentry,
+	});
+	internalSentryTraces = createInternalSentryTraces(tracingSourcesConfig);
+	return new OtelSdk(logger, tracingSourcesConfig, internalSentryTraces);
+}
+
+function createInternalSentryTraces(tracingSourcesConfig: TracingSourcesConfig) {
+	const errorReporter = mock<ErrorReporter>();
+	errorReporter.isSentryActive.mockReturnValue(true);
+	const outboundHttp = mockDeep<OutboundHttp>();
+	outboundHttp.transport.mockReturnValue(
+		mock<ReturnType<OutboundHttp['transport']>>({
+			getNodeAgent: () => ({ httpAgent: new HttpAgent(), httpsAgent: new HttpsAgent() }),
 		}),
+	);
+
+	return new InternalSentryTraces(
+		logger,
+		tracingSourcesConfig,
+		mock<SentryConfig>({
+			backendDsn: 'https://publickey@sentry.test/42',
+			environment: '',
+			deploymentName: '',
+		}),
+		errorReporter,
+		outboundHttp,
 	);
 }
 
@@ -514,6 +549,117 @@ describe('OtelSdk', () => {
 
 			expect(microsoftExport.isDone()).toBe(false);
 		});
+	});
+
+	describe('internal Sentry route', () => {
+		beforeAll(() => {
+			nock.disableNetConnect();
+			// The exporter loads `https` with `import()`, which sees the nock patch only after this call.
+			syncBuiltinESMExports();
+		});
+
+		afterEach(() => {
+			nock.cleanAll();
+		});
+
+		function interceptSentryExport() {
+			return nock('https://sentry.test').post('/api/42/integration/otlp/v1/traces/').reply(200);
+		}
+
+		function sendFailedMcpSpan() {
+			const span = trace.getTracer('n8n-mcp').startSpan('mcp.request');
+			span.setStatus({ code: SpanStatusCode.ERROR });
+			span.end();
+		}
+
+		async function shutDown(sdk: OtelSdk) {
+			await sdk.shutdown();
+			await internalSentryTraces.shutdown();
+		}
+
+		it('does not record n8n-mcp spans when the switch is off', () => {
+			createSdk().start();
+
+			expect(trace.getTracer('n8n-mcp').startSpan('mcp.request').isRecording()).toBe(false);
+		});
+
+		it("sends n8n-mcp traces when the customer's OTel is off", async () => {
+			const sentryExport = interceptSentryExport();
+			const sdk = createSdk({ internalSentry: true });
+			sdk.start();
+
+			sendFailedMcpSpan();
+			await shutDown(sdk);
+
+			expect(sentryExport.isDone()).toBe(true);
+		});
+
+		it("sends n8n-mcp traces when the customer's sampler drops everything", async () => {
+			const sentryExport = interceptSentryExport();
+			const sdk = createSdk({ internalSentry: true });
+			sdk.start();
+			await sdk.apply({ ...exportingPipeline(), sampler: new AlwaysOffSampler() });
+
+			sendFailedMcpSpan();
+			const customerSpans = await exportedSpans();
+			await shutDown(sdk);
+
+			expect(customerSpans).toEqual([]);
+			expect(sentryExport.isDone()).toBe(true);
+		});
+
+		it('gives the customer the same spans with the route on and off, and no n8n-mcp spans', async () => {
+			async function customerSpansWith(internalSentry: boolean) {
+				const sdk = await startWithExport({ internalSentry });
+				trace.getTracer('n8n-workflow').startActiveSpan('workflow.execute', (workflowSpan) => {
+					sendFailedMcpSpan();
+					trace.getTracer('n8n-workflow').startSpan('node.execute').end();
+					workflowSpan.end();
+				});
+				const spans = await exportedSpans();
+				const summary = spans.map((span) => ({
+					name: span.name,
+					tracer: span.instrumentationScope.name,
+					attributes: span.attributes,
+					hasParent: span.parentSpanContext !== undefined,
+				}));
+				await shutDown(sdk);
+				trace.disable();
+				context.disable();
+				propagation.disable();
+				return summary;
+			}
+			const sentryExport = interceptSentryExport();
+
+			const withRouteOff = await customerSpansWith(false);
+			const withRouteOn = await customerSpansWith(true);
+
+			expect(sentryExport.isDone()).toBe(true);
+			expect(withRouteOn).toEqual(withRouteOff);
+			expect(withRouteOn).toEqual([
+				{ name: 'node.execute', tracer: 'n8n-workflow', attributes: {}, hasParent: true },
+				{ name: 'workflow.execute', tracer: 'n8n-workflow', attributes: {}, hasParent: false },
+			]);
+		});
+
+		it.each([
+			[true, 2],
+			[false, 1],
+		])(
+			'warns about another OTel setup, also for internal traces when the switch is on (%s)',
+			(internalSentry, warnings) => {
+				new NodeTracerProvider().register();
+
+				createSdk({ internalSentry }).start();
+
+				expect(logger.warn).toHaveBeenCalledTimes(warnings);
+				expect(
+					logger.warn.mock.calls.some(([message]) =>
+						message.includes('sends no internal traces to Sentry'),
+					),
+				).toBe(internalSentry);
+			},
+		);
 	});
 
 	describe('startObservability', () => {
