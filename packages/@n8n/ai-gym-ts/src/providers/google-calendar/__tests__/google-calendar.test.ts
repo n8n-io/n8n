@@ -498,6 +498,157 @@ describe('Google Calendar', () => {
 	});
 });
 
+describe('Google Calendar with the time zone of n8n', () => {
+	const NEW_YORK = 'America/New_York';
+	const gyms: Gym[] = [];
+
+	afterEach(() => {
+		for (const gym of gyms.splice(0)) gym.close();
+	});
+
+	const newGym = async (timeZone?: string) => {
+		const gym = await createAiGym({ enabledProviders: ['google-calendar'], timeZone });
+		gyms.push(gym);
+		return gym;
+	};
+
+	const apiOf = async (tenant: Tenant) => {
+		const { token } = await tenant.mintCredential('google-calendar');
+		const call = tenant.requestHandler({ services: ['google-calendar'] });
+		return async (method: string, url: string, body?: unknown) =>
+			bodyOf(await call({ method, url, headers: { authorization: `Bearer ${token}` }, body }));
+	};
+
+	const calendarIn = async (timeZone?: string) =>
+		await apiOf(await (await newGym(timeZone)).createTenant({ id: 'zone' }));
+
+	const eventIn = (zone: string, start: string, end: string, fields = {}) => ({
+		start: { dateTime: start, timeZone: zone },
+		end: { dateTime: end, timeZone: zone },
+		...fields,
+	});
+
+	it('gives the times in the zone of the calendar, in winter and in summer time', async () => {
+		const api = await calendarIn(NEW_YORK);
+
+		const winter = await api(
+			'POST',
+			EVENTS,
+			eventIn(NEW_YORK, '2026-12-15T14:00:00Z', '2026-12-15T15:00:00Z', { id: 'winter1' }),
+		);
+		expect(winter.start).toEqual({ dateTime: '2026-12-15T09:00:00-05:00', timeZone: NEW_YORK });
+		await api(
+			'POST',
+			EVENTS,
+			eventIn(NEW_YORK, '2026-07-15T14:00:00Z', '2026-07-15T15:00:00Z', { id: 'summer1' }),
+		);
+		const list = await api('GET', EVENTS);
+		expect(list.timeZone).toBe(NEW_YORK);
+		expect(list.items?.map((item) => item.start)).toEqual([
+			{ dateTime: '2026-07-15T10:00:00-04:00', timeZone: NEW_YORK },
+			{ dateTime: '2026-12-15T09:00:00-05:00', timeZone: NEW_YORK },
+		]);
+		expect(await api('GET', `${C}/calendars/primary`)).toMatchObject({ timeZone: NEW_YORK });
+
+		// The `timeZone` parameter wins.
+		const berlin = await api('GET', `${EVENTS}/winter1?timeZone=Europe/Berlin`);
+		expect(berlin.start).toEqual({ dateTime: '2026-12-15T15:00:00+01:00', timeZone: NEW_YORK });
+	});
+
+	it('reads a time without an offset in the zone of the event, or else of the calendar', async () => {
+		const api = await calendarIn(NEW_YORK);
+		const local = { dateTime: '2026-12-15T09:00:00' };
+		const end = { dateTime: '2026-12-15T20:00:00Z' };
+
+		expect((await api('POST', EVENTS, { start: local, end })).start).toEqual({
+			dateTime: '2026-12-15T09:00:00-05:00',
+			timeZone: NEW_YORK,
+		});
+		const start = { ...local, timeZone: 'Europe/Berlin' };
+		expect((await api('POST', EVENTS, { start, end })).start).toEqual({
+			dateTime: '2026-12-15T03:00:00-05:00',
+			timeZone: 'Europe/Berlin',
+		});
+	});
+
+	it.each([
+		// An all-day event of 24 December in New York is from 05:00Z to 05:00Z.
+		['timeMax=2026-12-24T05:00:00Z', []],
+		['timeMax=2026-12-24T05:00:01Z', ['holiday1']],
+		['timeMin=2026-12-25T04:59:59Z', ['holiday1']],
+		['timeMin=2026-12-25T05:00:00Z', []],
+		// The parameter changes only how the times are written.
+		['timeMin=2026-12-25T04:59:59Z&timeZone=UTC', ['holiday1']],
+	])('keeps an all-day event by the days of the calendar zone: %s', async (query, ids) => {
+		const api = await calendarIn(NEW_YORK);
+		const start = { date: '2026-12-24' };
+		const created = await api('POST', EVENTS, {
+			id: 'holiday1',
+			start,
+			end: { date: '2026-12-25' },
+		});
+		expect(created.start).toEqual(start);
+
+		const list = await api('GET', `${EVENTS}?${query}`);
+		expect(list.items?.map((item) => item.id)).toEqual(ids);
+	});
+
+	it('sorts an all-day event by the start of its day in the calendar zone', async () => {
+		const api = await calendarIn(NEW_YORK);
+		await api('POST', EVENTS, {
+			id: 'day24',
+			start: { date: '2026-12-24' },
+			end: { date: '2026-12-25' },
+		});
+		// 22:00 on 23 December in New York.
+		await api(
+			'POST',
+			EVENTS,
+			eventIn(NEW_YORK, '2026-12-24T03:00:00Z', '2026-12-24T04:00:00Z', { id: 'late23' }),
+		);
+
+		const list = await api('GET', `${EVENTS}?orderBy=startTime&singleEvents=true`);
+		expect(list.items?.map((item) => item.id)).toEqual(['late23', 'day24']);
+	});
+
+	it.each(['Not/AZone', '', undefined])('uses UTC for the zone %j', async (timeZone) => {
+		const api = await calendarIn(timeZone);
+
+		expect(await api('GET', `${C}/calendars/primary`)).toMatchObject({ timeZone: 'UTC' });
+		const event = await api(
+			'POST',
+			EVENTS,
+			eventIn('Not/AZone', '2026-12-15T14:00:00Z', '2026-12-15T15:00:00Z'),
+		);
+		expect(event.start).toEqual({ dateTime: '2026-12-15T14:00:00Z', timeZone: 'Not/AZone' });
+	});
+
+	it('keeps the moment of each event when a Gym in another zone imports the tenant', async () => {
+		const saved = await (await newGym()).createTenant({ id: 'saved' });
+		const before = await apiOf(saved);
+		await before(
+			'POST',
+			EVENTS,
+			eventIn(NEW_YORK, '2026-12-15T14:00:00Z', '2026-12-15T15:00:00Z', { id: 'winter1' }),
+		);
+		await before('POST', EVENTS, {
+			id: 'holiday1',
+			start: { date: '2026-12-24' },
+			end: { date: '2026-12-25' },
+		});
+		const { json } = await saved.exportJson();
+
+		const after = await apiOf(await (await newGym(NEW_YORK)).importTenant(json));
+
+		const list = await after('GET', EVENTS);
+		expect(list.timeZone).toBe(NEW_YORK);
+		expect(list.items?.map((item) => item.start)).toEqual([
+			{ date: '2026-12-24' },
+			{ dateTime: '2026-12-15T09:00:00-05:00', timeZone: NEW_YORK },
+		]);
+	});
+});
+
 describe('Google Calendar with Google Sheets', () => {
 	it('takes a token of the google service, whose scope has the calendar', async () => {
 		const gym = await createAiGym({ enabledProviders: ['google-sheets', 'google-calendar'] });
