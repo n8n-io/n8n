@@ -1331,6 +1331,8 @@ describe('A failure after the pushed removal from the repository of a Promote en
 			run: async () => await unlink(ownPromote.id, orders.id),
 			kept: async () =>
 				expect((await linkRows()).map(({ projectId }) => projectId)).toContain(orders.id),
+			gone: async () =>
+				expect((await linkRows()).map(({ projectId }) => projectId)).not.toContain(orders.id),
 			lockLost:
 				"n8n removed the project from the repository of this Promote environment, but didn't remove it from the environment, because it couldn't confirm that no other operation is running. Remove the project again.",
 			failed:
@@ -1347,6 +1349,10 @@ describe('A failure after the pushed removal from the repository of a Promote en
 				expect(
 					await Container.get(PromotionEnvironmentRepository).findExistingIds([ownPromote.id], {}),
 				).toEqual(new Set([ownPromote.id])),
+			gone: async () =>
+				expect(
+					await Container.get(PromotionEnvironmentRepository).findExistingIds([ownPromote.id], {}),
+				).toEqual(new Set()),
 			lockLost:
 				"n8n removed the project from the repository of this Promote environment, but didn't remove the environment, because it couldn't confirm that no other operation is running. Remove the environment again.",
 			failed:
@@ -1360,7 +1366,7 @@ describe('A failure after the pushed removal from the repository of a Promote en
 
 	it.each(actions)(
 		'$action says so when the lock is lost after the push, and a retry finishes without a second commit',
-		async ({ run, kept, lockLost }) => {
+		async ({ run, kept, gone, lockLost }) => {
 			const ownRemote = await linkAndPromoteOrders();
 			const before = await head(ownRemote);
 			const controller = new AbortController();
@@ -1380,11 +1386,15 @@ describe('A failure after the pushed removal from the repository of a Promote en
 			expect(response.status).toBe(503);
 			expect(response.body.message).toBe(lockLost);
 			await kept();
+			expect(await commitsSince(before, ownRemote)).toBe(1);
+			expect(await holdsProject(ownRemote, orders.id)).toBe(false);
+			const pushed = await head(ownRemote);
 
 			const retry = await run();
 			expect(retry.status, JSON.stringify(retry.body)).toBe(200);
 			expect(retry.body).toEqual({});
-			expect(await commitsSince(before, ownRemote)).toBe(1);
+			expect(await head(ownRemote)).toBe(pushed);
+			await gone();
 		},
 		60_000,
 	);
@@ -1423,7 +1433,7 @@ describe('A failure after the pushed removal from the repository of a Promote en
 
 	it.each(actions)(
 		'$action says so when the database write fails after the push, and a retry finishes without a second commit',
-		async ({ run, kept, failed, failWrite }) => {
+		async ({ run, kept, gone, failed, failWrite }) => {
 			const ownRemote = await linkAndPromoteOrders();
 			const before = await head(ownRemote);
 			failWrite();
@@ -1433,11 +1443,15 @@ describe('A failure after the pushed removal from the repository of a Promote en
 			expect(response.status).toBe(500);
 			expect(response.body.message).toBe(failed);
 			await kept();
+			expect(await commitsSince(before, ownRemote)).toBe(1);
+			expect(await holdsProject(ownRemote, orders.id)).toBe(false);
+			const pushed = await head(ownRemote);
 
 			const retry = await run();
 			expect(retry.status, JSON.stringify(retry.body)).toBe(200);
 			expect(retry.body).toEqual({});
-			expect(await commitsSince(before, ownRemote)).toBe(1);
+			expect(await head(ownRemote)).toBe(pushed);
+			await gone();
 		},
 		60_000,
 	);
