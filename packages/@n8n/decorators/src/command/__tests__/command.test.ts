@@ -1,5 +1,5 @@
 import { Container } from '@n8n/di';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { Command } from '../command';
 import { CommandMetadata } from '../command-metadata';
@@ -8,7 +8,7 @@ describe('@Command decorator', () => {
 	let commandMetadata: CommandMetadata;
 
 	beforeEach(() => {
-		jest.resetAllMocks();
+		vi.resetAllMocks();
 		Container.reset();
 
 		commandMetadata = new CommandMetadata();

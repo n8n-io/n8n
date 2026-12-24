@@ -1,9 +1,14 @@
-<script lang="ts" setup generic="UserType extends IUser">
+<script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
 
-import type { IUser, UserAction } from '@n8n/design-system/types';
-
-import N8nActionToggle from '../N8nActionToggle';
+import { useI18n } from '../../composables/useI18n';
+import type { IconOrEmoji } from '../../utils/iconOrEmoji';
+import type {
+	DropdownMenuExposed,
+	DropdownMenuItemProps,
+} from '../N8nDropdownMenu/DropdownMenu.types';
+import N8nDropdownMenu from '../N8nDropdownMenu/DropdownMenu.vue';
+import N8nIcon from '../N8nIcon';
 import N8nLink from '../N8nLink';
 import N8nLoading from '../N8nLoading';
 import N8nText from '../N8nText';
@@ -13,6 +18,8 @@ export type PathItem = {
 	id: string;
 	label: string;
 	href?: string;
+	/** Decorative icon or emoji shown next to the item label. */
+	icon?: IconOrEmoji;
 };
 
 type Props = {
@@ -51,10 +58,12 @@ const props = withDefaults(defineProps<Props>(), {
 	hiddenItemsTrigger: 'click',
 	dragActive: false,
 });
+const { t } = useI18n();
 
 const loadedHiddenItems = ref<PathItem[]>([]);
 const isLoadingHiddenItems = ref(false);
 const currentPromise = ref<Promise<PathItem[]> | null>(null);
+const hiddenMenuRef = ref<DropdownMenuExposed | null>(null);
 
 const hasHiddenItems = computed(() => {
 	return Array.isArray(props.hiddenItems)
@@ -70,10 +79,12 @@ const dropdownDisabled = computed(() => {
 	return props.pathTruncated && !hasHiddenItems.value;
 });
 
-const hiddenItemActions = computed((): Array<UserAction<UserType>> => {
+const hiddenItemActions = computed((): Array<DropdownMenuItemProps<string>> => {
 	return loadedHiddenItems.value.map((item) => ({
-		value: item.id,
+		id: item.id,
+		testId: `action-${item.id}`,
 		label: item.label,
+		icon: item.icon,
 		disabled: false,
 	}));
 });
@@ -120,11 +131,22 @@ const onHiddenMenuVisibleChange = async (visible: boolean) => {
 	}
 };
 
-const emitItemSelected = (id: string) => {
+const emitItemSelected = (id: string, event?: MouseEvent) => {
 	const item = [...props.items, ...loadedHiddenItems.value].find((i) => i.id === id);
 	if (!item) {
 		return;
 	}
+
+	// Allow default browser behavior for modifier keys (ctrl/cmd/shift + click) or middle mouse button
+	if (event && (event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1)) {
+		return;
+	}
+
+	// Prevent default navigation and emit event for custom handling
+	if (event && item.href) {
+		event.preventDefault();
+	}
+
 	emit('itemSelected', item);
 };
 
@@ -136,12 +158,12 @@ const emitItemHover = (id: string) => {
 	emit('itemHover', item);
 };
 
-const onHiddenItemMouseUp = (item: UserAction<UserType>) => {
-	const pathItem = [...props.items, ...loadedHiddenItems.value].find((i) => i.id === item.value);
-	if (!pathItem || !props.dragActive) {
-		return;
+const onHiddenItemMouseUp = (item: DropdownMenuItemProps<string, unknown>) => {
+	const pathItem = [...props.items, ...loadedHiddenItems.value].find((i) => i.id === item.id);
+	if (pathItem && props.dragActive) {
+		emit('itemDrop', pathItem);
 	}
-	emit('itemDrop', pathItem);
+	hiddenMenuRef.value?.close();
 };
 
 const onItemMouseUp = (item: PathItem) => {
@@ -180,26 +202,38 @@ const handleTooltipClose = () => {
 				data-test-id="ellipsis"
 			>
 				<!-- Show interactive dropdown for larger versions -->
-				<div v-if="props.theme !== 'small'" :class="$style['hidden-items-menu']">
-					<N8nActionToggle
-						:actions="hiddenItemActions"
+				<div
+					v-if="props.theme !== 'small'"
+					:class="$style['hidden-items-menu']"
+					@click.stop.prevent
+				>
+					<N8nDropdownMenu
+						ref="hiddenMenuRef"
+						:items="hiddenItemActions"
 						:loading="isLoadingHiddenItems"
-						:loading-row-count="loadingSkeletonRows"
+						:loading-item-count="loadingSkeletonRows"
 						:disabled="dropdownDisabled"
-						:class="$style['action-toggle']"
-						:popper-class="`${$style['hidden-items-menu-popper']} ${dragActive ? $style.dragging : ''}`"
+						:modal="false"
+						:extra-popper-class="`${$style['hidden-items-menu-popper']} ${dragActive ? $style.dragging : ''}`"
 						:trigger="hiddenItemsTrigger"
-						theme="dark"
 						placement="bottom"
-						size="small"
-						icon-orientation="horizontal"
 						data-test-id="hidden-items-menu"
-						@visible-change="onHiddenMenuVisibleChange"
-						@action="emitItemSelected"
+						@update:model-value="onHiddenMenuVisibleChange"
+						@select="emitItemSelected"
 						@item-mouseup="onHiddenItemMouseUp"
 					>
-						<N8nText :bold="true" :class="$style.dots">...</N8nText>
-					</N8nActionToggle>
+						<template #trigger>
+							<N8nText
+								tag="button"
+								type="button"
+								:aria-label="t('breadcrumbs.showMoreItems')"
+								:bold="true"
+								:class="$style.dots"
+							>
+								...
+							</N8nText>
+						</template>
+					</N8nDropdownMenu>
 				</div>
 				<!-- Just a tooltip for smaller versions -->
 				<N8nTooltip
@@ -235,19 +269,44 @@ const handleTooltipClose = () => {
 				<li
 					:class="{
 						[$style.item]: true,
-						[$style.current]: props.highlightLastItem && index === items.length - 1,
+						[$style.current]:
+							props.highlightLastItem && items.length > 1 && index === items.length - 1,
 						[$style.dragging]: props.dragActive,
 					}"
 					:title="item.label"
 					:data-resourceid="item.id"
 					data-test-id="breadcrumbs-item"
 					data-target="folder-breadcrumb-item"
-					@click.prevent="emitItemSelected(item.id)"
+					@click="(event: MouseEvent) => emitItemSelected(item.id, event)"
 					@mouseenter="emitItemHover(item.id)"
 					@mouseup="onItemMouseUp(item)"
 				>
-					<N8nLink v-if="item.href" :href="item.href" theme="text">{{ item.label }}</N8nLink>
-					<N8nText v-else>{{ item.label }}</N8nText>
+					<N8nLink v-if="item.href" :to="item.href" :underline="false" theme="text">
+						<span v-if="item.icon" :class="$style.itemContent">
+							<N8nIcon
+								v-if="item.icon.type === 'icon'"
+								:icon="item.icon.value"
+								:color="item.icon.color"
+								:class="$style.itemIcon"
+							/>
+							<span v-else :class="$style.itemIcon" aria-hidden="true">{{ item.icon.value }}</span>
+							<span :class="$style.itemLabel">{{ item.label }}</span>
+						</span>
+						<template v-else>{{ item.label }}</template>
+					</N8nLink>
+					<N8nText v-else>
+						<span v-if="item.icon" :class="$style.itemContent">
+							<N8nIcon
+								v-if="item.icon.type === 'icon'"
+								:icon="item.icon.value"
+								:color="item.icon.color"
+								:class="$style.itemIcon"
+							/>
+							<span v-else :class="$style.itemIcon" aria-hidden="true">{{ item.icon.value }}</span>
+							<span :class="$style.itemLabel">{{ item.label }}</span>
+						</span>
+						<template v-else>{{ item.label }}</template>
+					</N8nText>
 				</li>
 				<li v-if="index !== items.length - 1" :class="$style.separator">
 					{{ separator }}
@@ -264,12 +323,12 @@ const handleTooltipClose = () => {
 
 	&.small {
 		display: inline-flex;
-		padding: var(--spacing-4xs) var(--spacing-3xs);
+		padding: var(--spacing--4xs) var(--spacing--3xs);
 	}
 
 	&.border {
-		border: var(--border-base);
-		border-radius: var(--border-radius-base);
+		border: var(--border);
+		border-radius: var(--radius);
 	}
 }
 
@@ -280,13 +339,14 @@ const handleTooltipClose = () => {
 }
 
 .item {
-	border: var(--border-width-base) var(--border-style-base) transparent;
+	border: var(--border-width) var(--border-style) transparent;
+	color: var(--color--text--tint-1);
 }
 
 .item.dragging:hover {
-	border: var(--border-width-base) var(--border-style-base) var(--color-secondary);
-	border-radius: var(--border-radius-base);
-	background-color: var(--color-callout-secondary-background);
+	border: var(--border-width) var(--border-style) var(--color--secondary);
+	border-radius: var(--radius);
+	background-color: var(--callout--color--background--secondary);
 
 	& a {
 		cursor: grabbing;
@@ -300,8 +360,22 @@ const handleTooltipClose = () => {
 	text-overflow: ellipsis;
 }
 
+.item .itemContent {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+}
+
+.item .itemIcon {
+	flex-shrink: 0;
+}
+
+.item .itemLabel {
+	min-width: 0;
+}
+
 .item.current span {
-	color: var(--color-text-dark);
+	color: var(--color--text--shade-1);
 }
 
 // Make disabled ellipsis look like a normal item
@@ -310,7 +384,7 @@ const handleTooltipClose = () => {
 	.tooltip-ellipsis {
 		cursor: pointer;
 		user-select: none;
-		color: var(--color-text-base);
+		color: var(--color--text);
 	}
 	&.disabled {
 		.dots,
@@ -319,9 +393,9 @@ const handleTooltipClose = () => {
 		}
 		.dots {
 			cursor: default;
-			color: var(--color-text-base);
+			color: var(--color--text);
 			&:hover {
-				color: var(--color-text-base);
+				color: var(--color--text);
 			}
 		}
 	}
@@ -329,7 +403,7 @@ const handleTooltipClose = () => {
 
 .hidden-items-menu {
 	display: flex;
-	color: var(--color-text-base);
+	color: var(--color--text);
 }
 
 .hidden-items-menu-popper {
@@ -340,11 +414,11 @@ const handleTooltipClose = () => {
 
 	&.dragging li:hover {
 		cursor: grabbing;
-		background-color: var(--color-callout-secondary-background);
+		background-color: var(--callout--color--background--secondary);
 	}
 
 	li {
-		max-width: var(--spacing-5xl);
+		max-width: var(--spacing--5xl);
 		display: block;
 		white-space: nowrap;
 		overflow: hidden;
@@ -353,107 +427,126 @@ const handleTooltipClose = () => {
 }
 
 .tooltip-loading {
-	min-width: var(--spacing-3xl);
+	min-width: var(--spacing--3xl);
 	width: 100%;
 
 	:global(.n8n-loading) > div {
 		display: flex;
 		flex-direction: column;
-		gap: var(--spacing-xs);
+		gap: var(--spacing--xs);
 	}
 
 	:global(.el-skeleton__item) {
 		margin: 0;
 	}
+
+	// The tooltip is always dark, so the default light skeleton looks like a white block.
+	// Size the placeholder like one line of text and tint it for the dark background.
+	:global(.el-skeleton__item),
+	:global(.el-skeleton.is-animated .el-skeleton__item) {
+		height: var(--font-size--xs);
+		border-radius: var(--radius--4xs);
+		background: linear-gradient(
+			90deg,
+			var(--color--white-alpha-100) 25%,
+			var(--color--white-alpha-250) 37%,
+			var(--color--white-alpha-100) 63%
+		);
+		background-size: 400% 100%;
+	}
 }
 
 .tooltip {
-	padding: var(--spacing-xs) var(--spacing-2xs);
+	padding: var(--spacing--xs) var(--spacing--2xs);
 	text-align: center;
 	& > div {
-		color: var(--color-text-lighter);
+		color: var(--color--neutral-300);
 		span {
-			font-size: var(--font-size-2xs);
+			font-size: var(--font-size--2xs);
 		}
 	}
 
 	.tooltip-loading {
-		min-width: var(--spacing-4xl);
+		min-width: var(--spacing--4xl);
 	}
 }
 
 .dots {
-	padding: 0 var(--spacing-4xs);
-	color: var(--color-text-light);
-	border-radius: var(--border-radius-base);
+	appearance: none;
+	padding: 0 var(--spacing--4xs);
+	border: none;
+	background: none;
+	font: inherit;
+	cursor: pointer;
+	color: var(--color--text--tint-1);
+	border-radius: var(--radius);
 
 	&:hover,
 	&:focus {
-		background-color: var(--color-background-base);
-		color: var(--color-primary);
+		background-color: var(--color--background);
+		color: var(--color--primary);
 	}
 }
 
 // Small theme overrides
 .small {
 	.list {
-		gap: var(--spacing-5xs);
+		gap: var(--spacing--5xs);
 	}
 
 	.item {
-		max-width: var(--spacing-3xl);
+		max-width: var(--spacing--3xl);
 	}
 
 	.item,
 	.item * {
-		color: var(--color-text-base);
-		font-size: var(--font-size-2xs);
-		line-height: var(--font-line-height-xsmall);
+		color: var(--color--text);
+		font-size: var(--font-size--2xs);
+		line-height: var(--line-height--xs);
 	}
 
 	.item a:hover * {
-		color: var(--color-text-dark);
+		color: var(--color--text--shade-1);
 	}
 
 	.separator {
-		font-size: var(--font-size-s);
-		color: var(--color-text-base);
+		font-size: var(--font-size--sm);
+		color: var(--color--text);
 	}
 }
 
 // Medium theme overrides
 .medium {
 	li {
-		padding: var(--spacing-3xs) var(--spacing-4xs) var(--spacing-4xs);
+		padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
 	}
 
 	.item,
 	.item * {
-		color: var(--color-text-base);
-		font-size: var(--font-size-s);
-		line-height: var(--font-line-height-xsmall);
+		color: var(--color--text);
+		font-size: var(--font-size--sm);
 	}
 
 	.item {
-		max-width: var(--spacing-5xl);
+		max-width: var(--spacing--5xl);
 	}
 
 	.item:not(.dragging) a:hover * {
-		color: var(--color-text-dark);
+		color: var(--color--text--shade-1);
 	}
 
 	.ellipsis {
 		padding-right: 0;
 		padding-left: 0;
-		color: var(--color-text-light);
+		color: var(--color--text--tint-1);
 		&:hover {
-			color: var(--color-text-base);
+			color: var(--color--text);
 		}
 	}
 
 	.separator {
-		font-size: var(--font-size-xl);
-		color: var(--color-foreground-base);
+		font-size: var(--font-size--xl);
+		color: var(--color--foreground);
 	}
 }
 </style>

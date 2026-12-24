@@ -1,0 +1,79 @@
+operationId: updatePromotionProvider
+tags:
+  - Promotions
+summary: 'Beta: Update a promotion provider'
+description: |-
+  **Beta** — breaking changes may still occur without major version bump.
+
+  Renames the provider, and replaces its credentials when `auth` is sent. A Git host provider can also update its base URL. A different API destination requires `auth` in the same request. Changed credentials and host settings are validated before they save. If another request changes the credentials or configuration before this update saves, the update returns 409. Reload the provider and try again. For GitLab, the service uses n8n as the Git transport username. Its auth.username is optional. The service ignores any supplied username. Plain Git token authentication requires auth.username. New credentials apply to every environment that uses this provider. The authentication method cannot change. A change of the base URL returns 423 while another operation runs on an environment that uses this provider.
+
+  Requires the `promotions:manageProviders` API key scope.
+x-required-scope: promotions:manageProviders
+parameters:
+  - schema:
+      type: string
+    required: true
+    description: The ID of the promotion provider.
+    name: promotionProviderId
+    in: path
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          name:
+            type: string
+            minLength: 1
+            maxLength: 128
+          auth:
+            oneOf:
+              - $ref: ../../../../shared/spec/schemas/promotionGitSshKeyAuthUpdate.generated.yml
+              - $ref: ../../../../shared/spec/schemas/promotionGitTokenAuth.generated.yml
+            discriminator:
+              propertyName: authType
+              mapping:
+                ssh-key: ../../../../shared/spec/schemas/promotionGitSshKeyAuthUpdate.generated.yml
+                token: ../../../../shared/spec/schemas/promotionGitTokenAuth.generated.yml
+            type: object
+          config:
+            type: object
+            properties:
+              schemaVersion:
+                type: number
+                enum:
+                  - 1
+              baseUrl:
+                type: string
+            required:
+              - schemaVersion
+              - baseUrl
+            additionalProperties: false
+        additionalProperties: false
+        minProperties: 1
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/promotionProviderPublicDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '423':
+    $ref: ../../../../shared/spec/responses/locked.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

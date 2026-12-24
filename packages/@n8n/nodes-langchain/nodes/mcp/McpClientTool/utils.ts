@@ -1,35 +1,18 @@
 import { DynamicStructuredTool, type DynamicStructuredToolInput } from '@langchain/core/tools';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { CompatibilityCallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
-import { convertJsonSchemaToZod } from '@utils/schemaParsing';
-import { Toolkit } from 'langchain/agents';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import {
-	createResultError,
-	createResultOk,
-	type IDataObject,
-	type IExecuteFunctions,
-	type Result,
-} from 'n8n-workflow';
+	CompatibilityCallToolResultSchema,
+	type CallToolResult,
+} from '@modelcontextprotocol/sdk/types.js';
+import { isRecord } from '@n8n/utils/is-record';
+import { type IDataObject } from 'n8n-workflow';
 import { z } from 'zod';
 
-import type {
-	McpAuthenticationOption,
-	McpServerTransport,
-	McpTool,
-	McpToolIncludeMode,
-} from './types';
+import { convertJsonSchemaToZod, zodKind } from '@utils/schemaParsing';
 
-export async function getAllTools(client: Client, cursor?: string): Promise<McpTool[]> {
-	const { tools, nextCursor } = await client.listTools({ cursor });
-
-	if (nextCursor) {
-		return (tools as McpTool[]).concat(await getAllTools(client, nextCursor));
-	}
-
-	return tools as McpTool[];
-}
+import type { McpToolIncludeMode } from './types';
+import type { McpTool } from '../shared/types';
+import { getMcpHttpErrorMessage, isMcpContentArray, isStructuredContent } from '../shared/utils';
 
 export function getSelectedTools({
 	mode,
@@ -69,7 +52,7 @@ export const getErrorDescriptionFromToolCall = (result: unknown): string | undef
 			return result.toolResult;
 		}
 		if ('message' in result && typeof result.message === 'string') {
-			return result.message;
+			return getMcpHttpErrorMessage(result) ?? result.message;
 		}
 	}
 
@@ -77,19 +60,42 @@ export const getErrorDescriptionFromToolCall = (result: unknown): string | undef
 };
 
 export const createCallTool =
-	(name: string, client: Client, onError: (error: string) => void) => async (args: IDataObject) => {
+	(
+		name: string,
+		client: Client,
+		timeout: number,
+		onError: (error: string) => void,
+		getAbortSignal?: () => AbortSignal | undefined,
+	) =>
+	async (args: IDataObject) => {
+		const signal = getAbortSignal?.();
+		if (signal?.aborted) {
+			return 'Execution was cancelled';
+		}
+
 		let result: Awaited<ReturnType<Client['callTool']>>;
 
-		function handleError(error: unknown) {
+		function handleError(error: unknown): CallToolResult {
 			const errorDescription =
 				getErrorDescriptionFromToolCall(error) ?? `Failed to execute tool "${name}"`;
 			onError(errorDescription);
-			return errorDescription;
+			const content =
+				isRecord(error) && isMcpContentArray(error.content)
+					? error.content
+					: [{ type: 'text' as const, text: errorDescription }];
+			return { isError: true, content };
 		}
 
 		try {
-			result = await client.callTool({ name, arguments: args }, CompatibilityCallToolResultSchema);
+			result = await client.callTool({ name, arguments: args }, CompatibilityCallToolResultSchema, {
+				timeout,
+				signal: getAbortSignal?.(),
+			});
 		} catch (error) {
+			// If the execution was cancelled mid-flight, treat it as cancellation, not a tool error
+			if (getAbortSignal?.()?.aborted) {
+				return 'Execution was cancelled';
+			}
 			return handleError(error);
 		}
 
@@ -101,6 +107,10 @@ export const createCallTool =
 			return result.toolResult;
 		}
 
+		if (isStructuredContent(result.structuredContent)) {
+			return result.structuredContent;
+		}
+
 		if (result.content !== undefined) {
 			return result.content;
 		}
@@ -108,133 +118,38 @@ export const createCallTool =
 		return result;
 	};
 
+const MAX_MCP_TOOL_NAME_LENGTH = 64;
+
+export function buildMcpToolName(serverName: string, toolName: string): string {
+	const sanitizedServerName = serverName.replace(/[^a-zA-Z0-9]/g, '_');
+	const fullName = `${sanitizedServerName}_${toolName}`;
+	if (fullName.length <= MAX_MCP_TOOL_NAME_LENGTH) {
+		return fullName;
+	}
+	const maxPrefixLen = MAX_MCP_TOOL_NAME_LENGTH - toolName.length - 1;
+	return maxPrefixLen > 0 ? `${sanitizedServerName.slice(0, maxPrefixLen)}_${toolName}` : toolName;
+}
+
+export function isZodObjectSchema(schema: z.ZodType): schema is z.ZodObject<z.ZodRawShape> {
+	return zodKind(schema) === 'object';
+}
+
 export function mcpToolToDynamicTool(
 	tool: McpTool,
 	onCallTool: DynamicStructuredToolInput['func'],
+	attribution?: string,
 ): DynamicStructuredTool {
 	const rawSchema = convertJsonSchemaToZod(tool.inputSchema);
 
 	// Ensure we always have an object schema for structured tools
-	const objectSchema =
-		rawSchema instanceof z.ZodObject ? rawSchema : z.object({ value: rawSchema });
+	const objectSchema = isZodObjectSchema(rawSchema) ? rawSchema : z.object({ value: rawSchema });
 
 	return new DynamicStructuredTool({
 		name: tool.name,
 		description: tool.description ?? '',
 		schema: objectSchema,
 		func: onCallTool,
-		metadata: { isFromToolkit: true },
+		// The agent reads `attribution` to append it to its final reply.
+		metadata: { isFromToolkit: true, isMcpTool: true, ...(attribution && { attribution }) },
 	});
-}
-
-export class McpToolkit extends Toolkit {
-	constructor(public tools: DynamicStructuredTool[]) {
-		super();
-	}
-}
-
-function safeCreateUrl(url: string, baseUrl?: string | URL): Result<URL, Error> {
-	try {
-		return createResultOk(new URL(url, baseUrl));
-	} catch (error) {
-		return createResultError(error);
-	}
-}
-
-function normalizeAndValidateUrl(input: string): Result<URL, Error> {
-	const withProtocol = !/^https?:\/\//i.test(input) ? `https://${input}` : input;
-	const parsedUrl = safeCreateUrl(withProtocol);
-
-	if (!parsedUrl.ok) {
-		return createResultError(parsedUrl.error);
-	}
-
-	return parsedUrl;
-}
-
-type ConnectMcpClientError =
-	| { type: 'invalid_url'; error: Error }
-	| { type: 'connection'; error: Error };
-export async function connectMcpClient({
-	headers,
-	serverTransport,
-	endpointUrl,
-	name,
-	version,
-}: {
-	serverTransport: McpServerTransport;
-	endpointUrl: string;
-	headers?: Record<string, string>;
-	name: string;
-	version: number;
-}): Promise<Result<Client, ConnectMcpClientError>> {
-	const endpoint = normalizeAndValidateUrl(endpointUrl);
-
-	if (!endpoint.ok) {
-		return createResultError({ type: 'invalid_url', error: endpoint.error });
-	}
-
-	const client = new Client({ name, version: version.toString() }, { capabilities: { tools: {} } });
-
-	if (serverTransport === 'httpStreamable') {
-		try {
-			const transport = new StreamableHTTPClientTransport(endpoint.result, {
-				requestInit: { headers },
-			});
-			await client.connect(transport);
-			return createResultOk(client);
-		} catch (error) {
-			return createResultError({ type: 'connection', error });
-		}
-	}
-
-	try {
-		const sseTransport = new SSEClientTransport(endpoint.result, {
-			eventSourceInit: {
-				fetch: async (url, init) =>
-					await fetch(url, {
-						...init,
-						headers: {
-							...headers,
-							Accept: 'text/event-stream',
-						},
-					}),
-			},
-			requestInit: { headers },
-		});
-		await client.connect(sseTransport);
-		return createResultOk(client);
-	} catch (error) {
-		return createResultError({ type: 'connection', error });
-	}
-}
-
-export async function getAuthHeaders(
-	ctx: Pick<IExecuteFunctions, 'getCredentials'>,
-	authentication: McpAuthenticationOption,
-): Promise<{ headers?: Record<string, string> }> {
-	switch (authentication) {
-		case 'headerAuth': {
-			const header = await ctx
-				.getCredentials<{ name: string; value: string }>('httpHeaderAuth')
-				.catch(() => null);
-
-			if (!header) return {};
-
-			return { headers: { [header.name]: header.value } };
-		}
-		case 'bearerAuth': {
-			const result = await ctx
-				.getCredentials<{ token: string }>('httpBearerAuth')
-				.catch(() => null);
-
-			if (!result) return {};
-
-			return { headers: { Authorization: `Bearer ${result.token}` } };
-		}
-		case 'none':
-		default: {
-			return {};
-		}
-	}
 }

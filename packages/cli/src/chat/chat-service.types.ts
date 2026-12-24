@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'http';
 import type { WebSocket } from 'ws';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export interface ChatRequest extends IncomingMessage {
 	url: string;
@@ -8,6 +8,7 @@ export interface ChatRequest extends IncomingMessage {
 		sessionId: string;
 		executionId: string;
 		isPublic?: boolean;
+		token?: string;
 	};
 	ws: WebSocket;
 }

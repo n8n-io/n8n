@@ -1,21 +1,22 @@
-import type { ElTooltipProps } from 'element-plus';
 import type { AnchorHTMLAttributes, Component } from 'vue';
 import type { RouteLocationRaw, RouterLinkProps } from 'vue-router';
 
 import type { IconColor } from './icon';
 import type { IconName } from '../components/N8nIcon/icons';
+import type { N8nTooltipProps } from '../components/N8nTooltip/Tooltip.types';
 
 export type IMenuItem = {
 	id: string;
 	label: string;
 	icon?:
 		| IconName
-		| { type: 'icon'; value: IconName; color?: IconColor }
-		| { type: 'emoji'; value: string; color?: IconColor };
+		| (string & {})
+		| { type: 'icon'; value: IconName | (string & {}); color?: IconColor | (string & {}) }
+		| { type: 'emoji'; value: string; color?: IconColor | (string & {}) };
 	secondaryIcon?: {
 		name: IconName;
 		size?: 'xsmall' | 'small' | 'medium' | 'large';
-		tooltip?: Partial<ElTooltipProps>;
+		tooltip?: N8nTooltipProps;
 	};
 	customIconSize?: 'medium' | 'small';
 	available?: boolean;
@@ -31,12 +32,17 @@ export type IMenuItem = {
 	 */
 	activateOnRouteNames?: string[];
 	activateOnRoutePaths?: string[];
-
 	children?: IMenuElement[];
 	isLoading?: boolean;
 	disabled?: boolean;
+	disabledReason?: string;
 	notification?: boolean;
 	size?: 'medium' | 'small';
+	preview?: boolean;
+	new?: boolean;
+	creditsTag?: string;
+	/** Badge color of `creditsTag`. Defaults to `success`. */
+	creditsTagVariant?: 'success' | 'warning' | 'danger';
 };
 
 export interface ICustomMenuItem {

@@ -1,8 +1,15 @@
-import { NodeConnectionTypes, NodeOperationError, parseErrorMetadata } from 'n8n-workflow';
+import {
+	NodeConnectionTypes,
+	NodeOperationError,
+	parseErrorMetadata,
+	throwIfExecutionCancelled,
+} from 'n8n-workflow';
 import type {
+	DisplayCondition,
 	ExecuteWorkflowData,
 	IExecuteFunctions,
 	INodeExecutionData,
+	INodeProperties,
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
@@ -13,22 +20,115 @@ import { localResourceMapping } from './methods';
 import { generatePairedItemData } from '../../../utils/utilities';
 import { getCurrentWorkflowInputData } from '../../../utils/workflowInputsResourceMapping/GenericFunctions';
 
+// Two variants of the same property: 1.4+ sets `alwaysConvertFieldsToString`, so the
+// engine derives string casting from the description instead of the stored
+// `convertFieldsToString` value. Earlier versions keep reading the stored value,
+// because deriving it there would reject inputs that saved workflows pass through.
+const workflowInputsProperty = (
+	versionCondition: DisplayCondition,
+	alwaysConvertFieldsToString: boolean,
+): INodeProperties => ({
+	displayName: 'Workflow Inputs',
+	name: 'workflowInputs',
+	type: 'resourceMapper',
+	noDataExpression: true,
+	default: {
+		mappingMode: 'defineBelow',
+		value: null,
+	},
+	required: true,
+	builderHint: {
+		propertyHint:
+			"The default { mappingMode: 'defineBelow', value: null } is only a temporary UI initialization state and must never be emitted in a workflow. Omit workflowInputs when the selected sub-workflow's trigger is set to 'Accept all data'. When the trigger declares inputs, pass the full Resource Mapper object and make the value and schema fields exactly match the declared input names and types.",
+	},
+	typeOptions: {
+		loadOptionsDependsOn: ['workflowId.value'],
+		resourceMapper: {
+			localResourceMapperMethod: 'loadSubWorkflowInputs',
+			valuesLabel: 'Workflow Inputs',
+			mode: 'map',
+			fieldWords: {
+				singular: 'input',
+				plural: 'inputs',
+			},
+			addAllFields: true,
+			multiKeyMatch: false,
+			supportAutoMap: false,
+			showTypeConversionOptions: true,
+			alwaysConvertFieldsToString,
+			refreshStaleSchemaOnOpen: true,
+		},
+	},
+	displayOptions: {
+		show: {
+			source: ['database'],
+			'@version': [versionCondition],
+		},
+		hide: {
+			workflowId: [''],
+		},
+	},
+});
+
 export class ExecuteWorkflow implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Execute Sub-workflow',
 		name: 'executeWorkflow',
-		icon: 'fa:sign-in-alt',
+		icon: 'node:execute-sub-workflow',
 		iconColor: 'orange-red',
 		group: ['transform'],
-		version: [1, 1.1, 1.2],
+		version: [1, 1.1, 1.2, 1.3, 1.4],
 		subtitle: '={{"Workflow: " + $parameter["workflowId"]}}',
 		description: 'Execute another workflow',
 		defaults: {
 			name: 'Execute Workflow',
-			color: '#ff6d5a',
 		},
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
+		builderHint: {
+			extraTypeDefContent: [
+				{
+					displayOptions: { show: { mode: ['once', 'each'] } },
+					content: `<patterns>
+These workflowInputs patterns apply to Execute Workflow node versions 1.2 and newer.
+<pattern title="Child accepts all data">
+Omit workflowInputs from parameters.
+</pattern>
+<pattern title="Child declares inputs">
+workflowInputs: {
+  mappingMode: 'defineBelow',
+  value: {
+    orderId: expr('{{ $json.id }}'),
+    amount: expr('{{ $json.total }}'),
+  },
+  matchingColumns: [],
+  schema: [
+    {
+      id: 'orderId',
+      displayName: 'orderId',
+      required: false,
+      defaultMatch: false,
+      display: true,
+      canBeUsedToMatch: true,
+      type: 'string',
+    },
+    {
+      id: 'amount',
+      displayName: 'amount',
+      required: false,
+      defaultMatch: false,
+      display: true,
+      canBeUsedToMatch: true,
+      type: 'number',
+    },
+  ],
+  attemptToConvertTypes: false,
+}
+</pattern>
+</patterns>`,
+				},
+			],
+		},
 		properties: [
 			{
 				displayName: 'Operation',
@@ -61,19 +161,9 @@ export class ExecuteWorkflow implements INodeType {
 						description: 'Load the workflow from the database by ID',
 					},
 					{
-						name: 'Local File',
-						value: 'localFile',
-						description: 'Load the workflow from a locally saved file',
-					},
-					{
 						name: 'Parameter',
 						value: 'parameter',
 						description: 'Load the workflow from a parameter',
-					},
-					{
-						name: 'URL',
-						value: 'url',
-						description: 'Load the workflow from an URL',
 					},
 				],
 				default: 'database',
@@ -134,24 +224,6 @@ export class ExecuteWorkflow implements INodeType {
 				required: true,
 			},
 			// ----------------------------------
-			//         source:localFile
-			// ----------------------------------
-			{
-				displayName: 'Workflow Path',
-				name: 'workflowPath',
-				type: 'string',
-				displayOptions: {
-					show: {
-						source: ['localFile'],
-					},
-				},
-				default: '',
-				placeholder: '/data/workflow.json',
-				required: true,
-				description: 'The path to local JSON workflow file to execute',
-			},
-
-			// ----------------------------------
 			//         source:parameter
 			// ----------------------------------
 			{
@@ -171,23 +243,6 @@ export class ExecuteWorkflow implements INodeType {
 				description: 'The workflow JSON code to execute',
 			},
 
-			// ----------------------------------
-			//         source:url
-			// ----------------------------------
-			{
-				displayName: 'Workflow URL',
-				name: 'workflowUrl',
-				type: 'string',
-				displayOptions: {
-					show: {
-						source: ['url'],
-					},
-				},
-				default: '',
-				placeholder: 'https://example.com/workflow.json',
-				required: true,
-				description: 'The URL from which to load the workflow from',
-			},
 			{
 				displayName:
 					'Any data you pass into this node will be output by the Execute Workflow Trigger. <a href="https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.executeworkflow/" target="_blank">More info</a>',
@@ -196,42 +251,8 @@ export class ExecuteWorkflow implements INodeType {
 				default: '',
 				displayOptions: { show: { '@version': [{ _cnd: { lte: 1.1 } }] } },
 			},
-			{
-				displayName: 'Workflow Inputs',
-				name: 'workflowInputs',
-				type: 'resourceMapper',
-				noDataExpression: true,
-				default: {
-					mappingMode: 'defineBelow',
-					value: null,
-				},
-				required: true,
-				typeOptions: {
-					loadOptionsDependsOn: ['workflowId.value'],
-					resourceMapper: {
-						localResourceMapperMethod: 'loadSubWorkflowInputs',
-						valuesLabel: 'Workflow Inputs',
-						mode: 'map',
-						fieldWords: {
-							singular: 'input',
-							plural: 'inputs',
-						},
-						addAllFields: true,
-						multiKeyMatch: false,
-						supportAutoMap: false,
-						showTypeConversionOptions: true,
-					},
-				},
-				displayOptions: {
-					show: {
-						source: ['database'],
-						'@version': [{ _cnd: { gte: 1.2 } }],
-					},
-					hide: {
-						workflowId: [''],
-					},
-				},
-			},
+			workflowInputsProperty({ _cnd: { between: { from: 1.2, to: 1.3 } } }, false),
+			workflowInputsProperty({ _cnd: { gte: 1.4 } }, true),
 			{
 				displayName: 'Mode',
 				name: 'mode',
@@ -300,6 +321,8 @@ export class ExecuteWorkflow implements INodeType {
 			const returnData: INodeExecutionData[][] = [];
 
 			for (let i = 0; i < items.length; i++) {
+				throwIfExecutionCancelled(this);
+
 				try {
 					const waitForSubWorkflow = this.getNodeParameter(
 						'options.waitForSubWorkflow',
@@ -317,7 +340,9 @@ export class ExecuteWorkflow implements INodeType {
 								parentExecution: {
 									executionId: workflowProxy.$execution.id,
 									workflowId: workflowProxy.$workflow.id,
+									shouldResume: waitForSubWorkflow,
 								},
+								executionMode: this.getMode(),
 							},
 						);
 						const workflowResult = executionResult.data as INodeExecutionData[][];
@@ -349,7 +374,9 @@ export class ExecuteWorkflow implements INodeType {
 								parentExecution: {
 									executionId: workflowProxy.$execution.id,
 									workflowId: workflowProxy.$workflow.id,
+									shouldResume: waitForSubWorkflow,
 								},
+								executionMode: this.getMode(),
 							},
 						);
 
@@ -368,12 +395,21 @@ export class ExecuteWorkflow implements INodeType {
 						});
 					}
 				} catch (error) {
+					if (this.getExecutionCancelSignal()?.aborted) {
+						throw error;
+					}
+
 					if (this.continueOnFail()) {
-						if (returnData[i] === undefined) {
-							returnData[i] = [];
-						}
+						const nodeVersion = this.getNode().typeVersion;
+						// In versions < 1.3 using the "Continue (using error output)" mode
+						// the node would return items in extra "error branches" instead of
+						// returning an array of items on the error output. These branches weren't really shown correctly on the UI.
+						// In the fixed >= 1.3 versions the errors are now all output into the single error output as an array of error items.
+						const outputIndex = nodeVersion >= 1.3 ? 0 : i;
+
+						returnData[outputIndex] ??= [];
 						const metadata = parseErrorMetadata(error);
-						returnData[i].push({
+						returnData[outputIndex].push({
 							json: { error: error.message },
 							pairedItem: { item: i },
 							metadata,
@@ -411,7 +447,9 @@ export class ExecuteWorkflow implements INodeType {
 						parentExecution: {
 							executionId: workflowProxy.$execution.id,
 							workflowId: workflowProxy.$workflow.id,
+							shouldResume: waitForSubWorkflow,
 						},
+						executionMode: this.getMode(),
 					},
 				);
 

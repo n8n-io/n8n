@@ -1,0 +1,9 @@
+oneOf:
+  - $ref: promotionApplyEnvironment.generated.yml
+  - $ref: promotionPromoteEnvironment.generated.yml
+discriminator:
+  propertyName: direction
+  mapping:
+    apply: promotionApplyEnvironment.generated.yml
+    promote: promotionPromoteEnvironment.generated.yml
+type: object

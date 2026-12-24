@@ -3,14 +3,13 @@ import type { QueryRunner, ObjectLiteral } from '@n8n/typeorm';
 
 import type { createSchemaBuilder } from './dsl';
 
-export type DatabaseType = 'mariadb' | 'postgresdb' | 'mysqldb' | 'sqlite';
+export type DatabaseType = 'postgresdb' | 'sqlite';
 
 export interface MigrationContext {
 	logger: Logger;
 	queryRunner: QueryRunner;
 	tablePrefix: string;
 	dbType: DatabaseType;
-	isMysql: boolean;
 	isSqlite: boolean;
 	isPostgres: boolean;
 	dbName: string;
@@ -22,6 +21,8 @@ export interface MigrationContext {
 		columnName(name: string): string;
 		tableName(name: string): string;
 		indexName(name: string): string;
+		triggerName(name: string): string;
+		functionName(name: string): string;
 	};
 	runQuery<T>(sql: string, namedParameters?: ObjectLiteral): Promise<T>;
 	runInBatches<T>(
@@ -45,7 +46,17 @@ export interface BaseMigration {
 	up: MigrationFn;
 	// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents
 	down?: MigrationFn | never;
-	transaction?: false;
+	/**
+	 * Set to `false` to run this migration outside TypeORM's transaction wrapper.
+	 * Do not combine with `withFKsDisabled`.
+	 */
+	transaction?: boolean;
+	/**
+	 * Run the migration on SQLite with foreign keys disabled. This should be
+	 * used for migrations that need to recreate tables that have FKs from
+	 * other tables. Otherwise it can cause data loss due CASCADE behaviour.
+	 */
+	withFKsDisabled?: true;
 }
 
 export interface ReversibleMigration extends BaseMigration {
@@ -58,7 +69,11 @@ export interface IrreversibleMigration extends BaseMigration {
 
 // eslint-disable-next-line @typescript-eslint/no-restricted-types
 export interface Migration extends Function {
-	prototype: ReversibleMigration | IrreversibleMigration;
+	prototype: (ReversibleMigration | IrreversibleMigration) &
+		(
+			| { transaction?: true; withFKsDisabled?: true }
+			| { transaction?: boolean; withFKsDisabled?: never }
+		);
 }
 
 export type InsertResult = Array<{ insertId: number }>;

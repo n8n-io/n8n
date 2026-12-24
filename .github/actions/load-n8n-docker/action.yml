@@ -1,0 +1,35 @@
+name: 'Load n8n Docker images from cache'
+description: 'Load the requested images and rebuild only the missing archives.'
+
+inputs:
+  build-variant:
+    description: 'Variant of the image to load. Must match what build-n8n-docker used (standard, coverage, or pc).'
+    required: false
+    default: 'standard'
+  cache-sha:
+    description: 'Override the app cache key when testing another commit.'
+    required: false
+    default: ''
+  include-runners:
+    description: 'Load the external task runners image as well.'
+    required: false
+    default: 'true'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Load n8n
+      uses: ./.github/actions/build-n8n-docker
+      with:
+        target: n8n
+        build-variant: ${{ inputs.build-variant }}
+        cache-sha: ${{ inputs.cache-sha }}
+        load: 'true'
+
+    - name: Load runners
+      if: inputs.include-runners == 'true'
+      uses: ./.github/actions/build-n8n-docker
+      with:
+        target: runners
+        build-variant: ${{ inputs.build-variant }}
+        load: 'true'

@@ -1,6 +1,6 @@
 import type { Readable } from 'stream';
 
-import type { WebhookResponseHeaders } from './webhook.types';
+import type { WebhookResponseHeaders } from './webhook-response-headers';
 
 export const WebhookResponseTag = Symbol('WebhookResponse');
 
@@ -48,12 +48,6 @@ export const isWebhookStaticResponse = (response: unknown): response is WebhookS
 
 export const isWebhookStreamResponse = (response: unknown): response is WebhookResponseStream => {
 	return isWebhookResponse(response) && response[WebhookResponseTag] === 'stream';
-};
-
-export const createNoResponse = (): WebhookNoResponse => {
-	return {
-		[WebhookResponseTag]: 'noResponse',
-	};
 };
 
 export const createStaticResponse = (

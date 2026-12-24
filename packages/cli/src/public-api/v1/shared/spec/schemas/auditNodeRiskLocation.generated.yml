@@ -1,0 +1,23 @@
+type: object
+properties:
+  kind:
+    type: string
+    enum:
+      - node
+  workflowId:
+    type: string
+  workflowName:
+    type: string
+  nodeId:
+    type: string
+  nodeName:
+    type: string
+  nodeType:
+    type: string
+required:
+  - kind
+  - workflowId
+  - workflowName
+  - nodeId
+  - nodeName
+  - nodeType

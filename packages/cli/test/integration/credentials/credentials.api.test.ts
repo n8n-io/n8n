@@ -7,19 +7,29 @@ import {
 	randomName,
 	testDb,
 } from '@n8n/backend-test-utils';
+import { CREDENTIAL_DESCRIPTION_MAX_LENGTH } from '@n8n/api-types';
+import { EventService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type { Project, User, ListQueryDb } from '@n8n/db';
 import { CredentialsRepository, ProjectRepository, SharedCredentialsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { Scope } from '@sentry/node';
 import * as a from 'assert';
-import { mock } from 'jest-mock-extended';
 import { Credentials } from 'n8n-core';
-import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
-import { randomString } from 'n8n-workflow';
+import {
+	CREDENTIAL_BLANKING_VALUE,
+	type ICredentialDataDecryptedObject,
+	randomString,
+} from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
 
-import { CREDENTIAL_BLANKING_VALUE } from '@/constants';
-import { CredentialsService } from '@/credentials/credentials.service';
+import {
+	CredentialsService,
+	PENDING_AUTHORIZATION_GRACE_MS,
+} from '@/credentials/credentials.service';
+import { PendingAuthorizationCleanupTask } from '@/credentials/pending-authorization-cleanup.task';
+import { OauthService } from '@/oauth/oauth.service';
+import { createCredentialsFromCredentialsEntity } from '@/credentials-helper';
 import { CredentialsTester } from '@/services/credentials-tester.service';
 
 import {
@@ -29,13 +39,25 @@ import {
 	shareCredentialWithProjects,
 	shareCredentialWithUsers,
 } from '../shared/db/credentials';
-import { createAdmin, createManyUsers, createMember, createOwner } from '../shared/db/users';
+import {
+	createAdmin,
+	createChatUser,
+	createManyUsers,
+	createMember,
+	createOwner,
+} from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
-import { setupTestServer } from '../shared/utils';
+import { initCredentialsTypes, setupTestServer } from '../shared/utils';
 
-const { any } = expect;
+// Vitest's asymmetric matchers are chai-based and rely on their `this` context, so they
+// can't be destructured off `expect` (a bare `const { any } = expect` throws "Cannot read
+// properties of undefined (reading '__flags')"). Wrap to call `expect.any` inline.
+const any = (...args: Parameters<typeof expect.any>) => expect.any(...args);
 
-const testServer = setupTestServer({ endpointGroups: ['credentials'] });
+const testServer = setupTestServer({
+	endpointGroups: ['credentials'],
+	enabledFeatures: ['feat:sharing'],
+});
 
 let owner: User;
 let member: User;
@@ -44,6 +66,7 @@ let secondMember: User;
 
 let ownerPersonalProject: Project;
 let memberPersonalProject: Project;
+let teamProject: Project;
 
 let authOwnerAgent: SuperAgentTest;
 let authMemberAgent: SuperAgentTest;
@@ -51,6 +74,10 @@ let authAdminAgent: SuperAgentTest;
 
 let projectRepository: ProjectRepository;
 let sharedCredentialsRepository: SharedCredentialsRepository;
+
+beforeAll(async () => {
+	await initCredentialsTypes();
+});
 
 beforeEach(async () => {
 	await testDb.truncate(['SharedCredentials', 'CredentialsEntity']);
@@ -81,6 +108,43 @@ type GetAllResponse = { body: { data: ListQueryDb.Credentials.WithOwnedByAndShar
 // GET /credentials - fetch all credentials
 // ----------------------------------------
 describe('GET /credentials', () => {
+	test('should emit one `credentials-list-data-read` only when the data was requested', async () => {
+		const first = await saveCredential(randomCredentialPayload(), {
+			user: owner,
+			role: 'credential:owner',
+		});
+		const second = await saveCredential(randomCredentialPayload(), {
+			user: owner,
+			role: 'credential:owner',
+		});
+		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
+		const listEvents = () =>
+			emitSpy.mock.calls.filter(([eventName]) => eventName === 'credentials-list-data-read');
+
+		try {
+			await authOwnerAgent.get('/credentials').expect(200);
+			expect(listEvents()).toHaveLength(0);
+
+			await authOwnerAgent.get('/credentials').query({ includeData: true }).expect(200);
+			expect(listEvents()).toHaveLength(1);
+			const [, payload] = listEvents()[0] as [
+				string,
+				{
+					user: { id: string };
+					credentialIds: string[];
+					credentialCount: number;
+					publicApi: boolean;
+				},
+			];
+			expect(payload.user.id).toBe(owner.id);
+			expect(payload.credentialIds).toEqual(expect.arrayContaining([first.id, second.id]));
+			expect(payload.credentialCount).toBe(payload.credentialIds.length);
+			expect(payload).toMatchObject({ chunk: 1, chunkCount: 1, publicApi: false });
+		} finally {
+			emitSpy.mockRestore();
+		}
+	});
+
 	test('should return all creds for owner', async () => {
 		const [{ id: savedOwnerCredentialId }, { id: savedMemberCredentialId }] = await Promise.all([
 			saveCredential(randomCredentialPayload(), { user: owner, role: 'credential:owner' }),
@@ -103,7 +167,7 @@ describe('GET /credentials', () => {
 
 	test('should return only own creds for member', async () => {
 		const [member1, member2] = await createManyUsers(2, {
-			role: 'global:member',
+			role: { slug: 'global:member' },
 		});
 
 		const [savedCredential1] = await Promise.all([
@@ -123,9 +187,31 @@ describe('GET /credentials', () => {
 		expect(member1Credential.id).toBe(savedCredential1.id);
 	});
 
+	test('should return only own creds for chat user', async () => {
+		const [chatUser1, chatUser2] = await createManyUsers(2, {
+			role: { slug: 'global:chatUser' },
+		});
+
+		const [savedCredential1] = await Promise.all([
+			saveCredential(randomCredentialPayload(), { user: chatUser1, role: 'credential:owner' }),
+			saveCredential(randomCredentialPayload(), { user: chatUser2, role: 'credential:owner' }),
+		]);
+
+		const response = await testServer.authAgentFor(chatUser1).get('/credentials');
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.length).toBe(1); // member retrieved only own cred
+
+		const [chatUser1Credential] = response.body.data;
+
+		validateMainCredentialData(chatUser1Credential);
+		expect(chatUser1Credential.data).toBeUndefined();
+		expect(chatUser1Credential.id).toBe(savedCredential1.id);
+	});
+
 	test('should return scopes when ?includeScopes=true', async () => {
 		const [member1, member2] = await createManyUsers(2, {
-			role: 'global:member',
+			role: { slug: 'global:member' },
 		});
 
 		const teamProject = await createTeamProject(undefined, member1);
@@ -154,17 +240,20 @@ describe('GET /credentials', () => {
 			expect(cred1.id).toBe(savedCredential1.id);
 			expect(cred1.scopes).toEqual(
 				[
+					'credential:connect',
+					'credential:createEndUser',
 					'credential:move',
 					'credential:read',
 					'credential:update',
 					'credential:share',
+					'credential:unshare',
 					'credential:delete',
 				].sort(),
 			);
 
 			// Shared cred
 			expect(cred2.id).toBe(savedCredential2.id);
-			expect(cred2.scopes).toEqual(['credential:read']);
+			expect(cred2.scopes).toEqual(['credential:connect', 'credential:read'].sort());
 		}
 
 		{
@@ -181,16 +270,24 @@ describe('GET /credentials', () => {
 
 			// Team cred
 			expect(cred1.id).toBe(savedCredential1.id);
-			expect(cred1.scopes).toEqual(['credential:delete', 'credential:read', 'credential:update']);
+			expect(cred1.scopes).toEqual([
+				'credential:connect',
+				'credential:delete',
+				'credential:read',
+				'credential:update',
+			]);
 
 			// Shared cred
 			expect(cred2.id).toBe(savedCredential2.id);
 			expect(cred2.scopes).toEqual(
 				[
+					'credential:connect',
+					'credential:createEndUser',
 					'credential:delete',
 					'credential:move',
 					'credential:read',
 					'credential:share',
+					'credential:unshare',
 					'credential:update',
 				].sort(),
 			);
@@ -210,13 +307,19 @@ describe('GET /credentials', () => {
 			expect(cred1.id).toBe(savedCredential1.id);
 			expect(cred1.scopes).toEqual(
 				[
+					'credential:connect',
 					'credential:create',
+					'credential:createEndUser',
 					'credential:delete',
 					'credential:list',
+					'credential:manageInstance',
 					'credential:move',
 					'credential:read',
 					'credential:share',
+					'credential:shareGlobally',
+					'credential:unshare',
 					'credential:update',
+					'credential:use',
 				].sort(),
 			);
 
@@ -224,13 +327,19 @@ describe('GET /credentials', () => {
 			expect(cred2.id).toBe(savedCredential2.id);
 			expect(cred2.scopes).toEqual(
 				[
+					'credential:connect',
 					'credential:create',
+					'credential:createEndUser',
 					'credential:delete',
 					'credential:list',
+					'credential:manageInstance',
 					'credential:move',
 					'credential:read',
 					'credential:share',
+					'credential:shareGlobally',
+					'credential:unshare',
 					'credential:update',
+					'credential:use',
 				].sort(),
 			);
 		}
@@ -239,7 +348,7 @@ describe('GET /credentials', () => {
 	test('should return data when ?includeData=true', async () => {
 		// ARRANGE
 		const [actor, otherMember] = await createManyUsers(2, {
-			role: 'global:member',
+			role: { slug: 'global:member' },
 		});
 
 		const teamProjectViewer = await createTeamProject(undefined);
@@ -290,17 +399,20 @@ describe('GET /credentials', () => {
 		expect(ownedCred.data).toBeDefined();
 		expect(ownedCred.scopes).toEqual(
 			[
+				'credential:connect',
+				'credential:createEndUser',
 				'credential:move',
 				'credential:read',
 				'credential:update',
 				'credential:share',
+				'credential:unshare',
 				'credential:delete',
 			].sort(),
 		);
 
 		expect(sharedCred.id).toBe(sharedCredential.id);
 		expect(sharedCred.data).not.toBeDefined();
-		expect(sharedCred.scopes).toEqual(['credential:read'].sort());
+		expect(sharedCred.scopes).toEqual(['credential:connect', 'credential:read'].sort());
 
 		expect(teamCredAsViewer.id).toBe(teamCredentialAsViewer.id);
 		expect(teamCredAsViewer.data).not.toBeDefined();
@@ -309,7 +421,7 @@ describe('GET /credentials', () => {
 		expect(teamCredAsEditor.id).toBe(teamCredentialAsEditor.id);
 		expect(teamCredAsEditor.data).toBeDefined();
 		expect(teamCredAsEditor.scopes).toEqual(
-			['credential:read', 'credential:update', 'credential:delete'].sort(),
+			['credential:connect', 'credential:read', 'credential:update', 'credential:delete'].sort(),
 		);
 	});
 
@@ -352,13 +464,19 @@ describe('GET /credentials', () => {
 		expect(ownedCred.data).toBeDefined();
 		expect(ownedCred.scopes).toEqual(
 			[
+				'credential:connect',
+				'credential:create',
+				'credential:createEndUser',
+				'credential:delete',
+				'credential:list',
+				'credential:manageInstance',
 				'credential:move',
 				'credential:read',
-				'credential:update',
 				'credential:share',
-				'credential:delete',
-				'credential:create',
-				'credential:list',
+				'credential:shareGlobally',
+				'credential:unshare',
+				'credential:update',
+				'credential:use',
 			].sort(),
 		);
 
@@ -366,13 +484,19 @@ describe('GET /credentials', () => {
 		expect(sharedCred.data).toBeDefined();
 		expect(sharedCred.scopes).toEqual(
 			[
+				'credential:connect',
+				'credential:create',
+				'credential:createEndUser',
+				'credential:delete',
+				'credential:list',
+				'credential:manageInstance',
 				'credential:move',
 				'credential:read',
-				'credential:update',
 				'credential:share',
-				'credential:delete',
-				'credential:create',
-				'credential:list',
+				'credential:shareGlobally',
+				'credential:unshare',
+				'credential:update',
+				'credential:use',
 			].sort(),
 		);
 
@@ -383,13 +507,19 @@ describe('GET /credentials', () => {
 		).toBe(true);
 		expect(teamCredAsViewer.scopes).toEqual(
 			[
+				'credential:connect',
+				'credential:create',
+				'credential:createEndUser',
+				'credential:delete',
+				'credential:list',
+				'credential:manageInstance',
 				'credential:move',
 				'credential:read',
-				'credential:update',
 				'credential:share',
-				'credential:delete',
-				'credential:create',
-				'credential:list',
+				'credential:shareGlobally',
+				'credential:unshare',
+				'credential:update',
+				'credential:use',
 			].sort(),
 		);
 	});
@@ -779,6 +909,66 @@ describe('GET /credentials', () => {
 
 			response.body.data.forEach(validateCredentialWithNoData);
 		});
+
+		test('should page onlySharedWithMe results', async () => {
+			const first = await saveCredential(payload(), { user: owner, role: 'credential:owner' });
+			const second = await saveCredential(payload(), { user: owner, role: 'credential:owner' });
+			await shareCredentialWithUsers(first, [member]);
+			await shareCredentialWithUsers(second, [member]);
+
+			const page1 = await authMemberAgent
+				.get('/credentials')
+				.query({ onlySharedWithMe: true, take: 1, skip: 0 })
+				.expect(200);
+			const page2 = await authMemberAgent
+				.get('/credentials')
+				.query({ onlySharedWithMe: true, take: 1, skip: 1 })
+				.expect(200);
+
+			expect(page1.body.data).toHaveLength(1);
+			expect(page2.body.data).toHaveLength(1);
+			expect([page1.body.data[0].id, page2.body.data[0].id].sort()).toEqual(
+				[first.id, second.id].sort(),
+			);
+		});
+	});
+
+	describe('includeGlobal', () => {
+		test('should return global credentials to a member who is not shared on them', async () => {
+			const own = await saveCredential(payload(), { user: member, role: 'credential:owner' });
+			const global = await saveCredential(payload({ isGlobal: true }), {
+				user: owner,
+				role: 'credential:owner',
+			});
+			await saveCredential(payload(), { user: owner, role: 'credential:owner' });
+
+			const without = await authMemberAgent.get('/credentials').expect(200);
+			expect(without.body.data.map((c: { id: string }) => c.id)).toEqual([own.id]);
+
+			const withGlobal = await authMemberAgent
+				.get('/credentials')
+				.query({ includeGlobal: true })
+				.expect(200);
+			expect(withGlobal.body.data.map((c: { id: string }) => c.id).sort()).toEqual(
+				[own.id, global.id].sort(),
+			);
+			withGlobal.body.data.forEach(validateCredentialWithNoData);
+		});
+
+		// `take` bounds the whole page, globals included.
+		test('should respect take when includeGlobal=true', async () => {
+			await saveCredential(payload(), { user: member, role: 'credential:owner' });
+			await saveCredential(payload(), { user: member, role: 'credential:owner' });
+			await saveCredential(payload({ isGlobal: true }), { user: owner, role: 'credential:owner' });
+			await saveCredential(payload({ isGlobal: true }), { user: owner, role: 'credential:owner' });
+
+			const response = await authMemberAgent
+				.get('/credentials')
+				.query({ includeGlobal: true, take: 1 })
+				.expect(200);
+
+			expect(response.body.data).toHaveLength(1);
+		});
 	});
 });
 
@@ -787,7 +977,6 @@ describe('POST /credentials', () => {
 		const payload = randomCredentialPayload();
 
 		const response = await authMemberAgent.post('/credentials').send(payload);
-
 		expect(response.statusCode).toBe(200);
 
 		const { id, name, type, data: encryptedData, scopes } = response.body.data;
@@ -798,10 +987,13 @@ describe('POST /credentials', () => {
 
 		expect(scopes).toEqual(
 			[
+				'credential:connect',
+				'credential:createEndUser',
 				'credential:delete',
 				'credential:move',
 				'credential:read',
 				'credential:share',
+				'credential:unshare',
 				'credential:update',
 			].sort(),
 		);
@@ -820,6 +1012,25 @@ describe('POST /credentials', () => {
 
 		expect(sharedCredential.project.id).toBe(memberPersonalProject.id);
 		expect(sharedCredential.credentials.name).toBe(payload.name);
+	});
+
+	test('should create cred with uiContext parameter', async () => {
+		const payload = { ...randomCredentialPayload(), uiContext: 'credentials_list' };
+
+		const response = await authMemberAgent.post('/credentials').send(payload);
+
+		expect(response.statusCode).toBe(200);
+
+		const { id, name, type } = response.body.data;
+
+		expect(name).toBe(payload.name);
+		expect(type).toBe(payload.type);
+
+		const credential = await getCredentialById(id);
+		a.ok(credential);
+
+		expect(credential.name).toBe(payload.name);
+		expect(credential.type).toBe(payload.type);
 	});
 
 	test('should fail with invalid inputs', async () => {
@@ -900,10 +1111,129 @@ describe('POST /credentials', () => {
 			//
 			// ASSERT
 			//
-			.expect(400, {
-				code: 400,
+			.expect(403, {
+				code: 403,
 				message: "You don't have the permissions to save the credential in this project.",
 			});
+	});
+
+	test('should fail when viewer user tries to create credential in team project', async () => {
+		const viewer = await createMember();
+		teamProject = await createTeamProject(undefined, admin);
+		await linkUserToProject(viewer, teamProject, 'project:viewer');
+
+		const response = await testServer
+			.authAgentFor(viewer)
+			.post('/credentials')
+			.send({ ...randomCredentialPayload(), projectId: teamProject.id });
+
+		expect(response.statusCode).toBe(403);
+		expect(response.body.message).toBe(
+			"You don't have the permissions to save the credential in this project.",
+		);
+	});
+
+	test('should allow viewer user to create credential in their personal project', async () => {
+		const viewer = await createMember();
+		teamProject = await createTeamProject(undefined, admin);
+		await linkUserToProject(viewer, teamProject, 'project:viewer');
+
+		const response = await testServer
+			.authAgentFor(viewer)
+			.post('/credentials')
+			.send({ ...randomCredentialPayload() });
+
+		expect(response.statusCode).toBe(200);
+	});
+
+	test('should fail when chat user tries to create credential in their personal project', async () => {
+		const chatUser = await createChatUser();
+
+		const response = await testServer
+			.authAgentFor(chatUser)
+			.post('/credentials')
+			.send({ ...randomCredentialPayload() });
+
+		expect(response.statusCode).toBe(403);
+		expect(response.body.message).toBe(
+			"You don't have the permissions to save the credential in this project.",
+		);
+	});
+
+	test('should fail when member tries to create credential with isGlobal=true', async () => {
+		const response = await authMemberAgent
+			.post('/credentials')
+			.send({ ...randomCredentialPayload(), isGlobal: true });
+
+		expect(response.statusCode).toBe(403);
+		expect(response.body.message).toBe(
+			'You do not have permission to create globally shared credentials',
+		);
+	});
+
+	test('should allow owner to create credential with isGlobal=true', async () => {
+		const response = await authOwnerAgent
+			.post('/credentials')
+			.send({ ...randomCredentialPayload(), isGlobal: true });
+
+		expect(response.statusCode).toBe(200);
+
+		const credential = await Container.get(CredentialsRepository).findOneByOrFail({
+			id: response.body.data.id,
+		});
+		expect(credential.isGlobal).toBe(true);
+	});
+
+	test('should allow member to create credential with isGlobal=false', async () => {
+		const response = await authMemberAgent
+			.post('/credentials')
+			.send({ ...randomCredentialPayload(), isGlobal: false });
+
+		expect(response.statusCode).toBe(200);
+
+		const credential = await Container.get(CredentialsRepository).findOneByOrFail({
+			id: response.body.data.id,
+		});
+		expect(credential.isGlobal).toBe(false);
+	});
+
+	test('should not allow chat user to create credential with isGlobal=false', async () => {
+		const chatUser = await createChatUser();
+		const response = await testServer
+			.authAgentFor(chatUser)
+			.post('/credentials')
+			.send({ ...randomCredentialPayload(), isGlobal: false });
+
+		expect(response.statusCode).toBe(403);
+		expect(response.body.message).toBe(
+			"You don't have the permissions to save the credential in this project.",
+		);
+	});
+
+	test('should allow member to create credential without passing isGlobal', async () => {
+		const payload = randomCredentialPayload();
+		delete payload.isGlobal;
+
+		const response = await authMemberAgent.post('/credentials').send(payload);
+
+		expect(response.statusCode).toBe(200);
+
+		const credential = await Container.get(CredentialsRepository).findOneByOrFail({
+			id: response.body.data.id,
+		});
+		expect(credential.isGlobal).toBe(false);
+	});
+
+	test('should not allow chat user to create credential without passing isGlobal', async () => {
+		const chatUser = await createChatUser();
+		const payload = randomCredentialPayload();
+		delete payload.isGlobal;
+
+		const response = await testServer.authAgentFor(chatUser).post('/credentials').send(payload);
+		expect(response.statusCode).toBe(403);
+		expect(response.body.message).toBe(
+			"You don't have the permissions to save the credential in this project.",
+		);
 	});
 });
 
@@ -1046,13 +1376,19 @@ describe('PATCH /credentials/:id', () => {
 
 		expect(scopes).toEqual(
 			[
+				'credential:connect',
 				'credential:create',
+				'credential:createEndUser',
 				'credential:delete',
 				'credential:list',
+				'credential:manageInstance',
 				'credential:move',
 				'credential:read',
 				'credential:share',
+				'credential:shareGlobally',
+				'credential:unshare',
 				'credential:update',
+				'credential:use',
 			].sort(),
 		);
 
@@ -1097,7 +1433,7 @@ describe('PATCH /credentials/:id', () => {
 			credential.type,
 			credential.data,
 		);
-		expect(credentialObject.getData()).toStrictEqual(patchPayload.data);
+		expect(await credentialObject.getData()).toStrictEqual(patchPayload.data);
 
 		const sharedCredential = await Container.get(SharedCredentialsRepository).findOneOrFail({
 			relations: ['credentials'],
@@ -1225,15 +1561,17 @@ describe('PATCH /credentials/:id', () => {
 			.query({ includeData: true })
 			.expect(200);
 
-		const { id, data } = response.body.data;
+		const { id } = response.body.data;
 
 		expect(id).toBe(savedCredential.id);
-		// was overwritten
-		expect(data.accessToken).toBe(patchPayload.data.accessToken);
 		// was not overwritten
 		const dbCredential = await getCredentialById(savedCredential.id);
-		const unencryptedData = Container.get(CredentialsService).decrypt(dbCredential!);
-		expect(unencryptedData.oauthTokenData).toEqual(credential.data.oauthTokenData);
+		const unencryptedData = createCredentialsFromCredentialsEntity(dbCredential!);
+		const decryptedData = await unencryptedData.getData();
+		expect(decryptedData.oauthTokenData).toEqual(credential.data.oauthTokenData);
+
+		// was overwritten
+		expect(decryptedData.accessToken).toBe(patchPayload.data.accessToken);
 	});
 
 	test('should fail with invalid inputs', async () => {
@@ -1274,6 +1612,305 @@ describe('PATCH /credentials/:id', () => {
 		const response = await authOwnerAgent
 			.patch(`/credentials/${id}`)
 			.send(randomCredentialPayload());
+
+		expect(response.statusCode).toBe(400);
+	});
+
+	test('should fail when member tries to change isGlobal value', async () => {
+		const savedCredential = await saveCredential(randomCredentialPayload(), {
+			user: member,
+			role: 'credential:owner',
+		});
+
+		const response = await authMemberAgent
+			.patch(`/credentials/${savedCredential.id}`)
+			.send({ ...randomCredentialPayload(), isGlobal: true });
+
+		expect(response.statusCode).toBe(403);
+		expect(response.body.message).toBe(
+			'You do not have permission to change global sharing for credentials',
+		);
+	});
+
+	test('should allow owner to set isGlobal to true', async () => {
+		const savedCredential = await saveCredential(randomCredentialPayload(), {
+			user: owner,
+			role: 'credential:owner',
+		});
+
+		const response = await authOwnerAgent
+			.patch(`/credentials/${savedCredential.id}`)
+			.send({ ...randomCredentialPayload(), isGlobal: true });
+
+		expect(response.statusCode).toBe(200);
+
+		const credential = await Container.get(CredentialsRepository).findOneByOrFail({
+			id: savedCredential.id,
+		});
+		expect(credential.isGlobal).toBe(true);
+	});
+
+	test('should allow member to update credential with same isGlobal value', async () => {
+		const savedCredential = await saveCredential(randomCredentialPayload({ isGlobal: false }), {
+			user: member,
+			role: 'credential:owner',
+		});
+
+		const response = await authMemberAgent
+			.patch(`/credentials/${savedCredential.id}`)
+			.send({ ...randomCredentialPayload(), isGlobal: false });
+
+		expect(response.statusCode).toBe(200);
+	});
+
+	test('should allow member to update credential without passing isGlobal', async () => {
+		const savedCredential = await saveCredential(randomCredentialPayload({ isGlobal: false }), {
+			user: member,
+			role: 'credential:owner',
+		});
+
+		const payload = randomCredentialPayload();
+		delete payload.isGlobal;
+
+		const response = await authMemberAgent
+			.patch(`/credentials/${savedCredential.id}`)
+			.send(payload);
+
+		expect(response.statusCode).toBe(200);
+	});
+
+	test('should create credential with isResolvable set to true', async () => {
+		// End-user credentials are only available in team projects
+		const teamProject = await createTeamProject(undefined, owner);
+		const response = await authOwnerAgent
+			.post('/credentials')
+			.send({ ...randomCredentialPayload(), isResolvable: true, projectId: teamProject.id });
+
+		expect(response.statusCode).toBe(200);
+
+		const credential = await Container.get(CredentialsRepository).findOneByOrFail({
+			id: response.body.data.id,
+		});
+		expect(credential.isResolvable).toBe(true);
+	});
+
+	test('should create credential with isResolvable set to false', async () => {
+		const response = await authOwnerAgent
+			.post('/credentials')
+			.send({ ...randomCredentialPayload(), isResolvable: false });
+
+		expect(response.statusCode).toBe(200);
+
+		const credential = await Container.get(CredentialsRepository).findOneByOrFail({
+			id: response.body.id,
+		});
+		expect(credential.isResolvable).toBe(false);
+	});
+
+	test('should default isResolvable to false when not provided', async () => {
+		const payload = randomCredentialPayload();
+		delete payload.isResolvable;
+
+		const response = await authOwnerAgent.post('/credentials').send(payload);
+
+		expect(response.statusCode).toBe(200);
+
+		const credential = await Container.get(CredentialsRepository).findOneByOrFail({
+			id: response.body.id,
+		});
+		expect(credential.isResolvable).toBe(false);
+	});
+
+	test('should allow updating isResolvable field', async () => {
+		// End-user credentials are only available in team projects
+		const teamProject = await createTeamProject(undefined, owner);
+		const savedCredential = await saveCredential(randomCredentialPayload({ isResolvable: false }), {
+			project: teamProject,
+			role: 'credential:owner',
+		});
+
+		const response = await authOwnerAgent
+			.patch(`/credentials/${savedCredential.id}`)
+			.send({ ...randomCredentialPayload(), isResolvable: true });
+
+		expect(response.statusCode).toBe(200);
+
+		const credential = await Container.get(CredentialsRepository).findOneByOrFail({
+			id: savedCredential.id,
+		});
+		expect(credential.isResolvable).toBe(true);
+	});
+
+	test('should preserve isResolvable value when not provided in update', async () => {
+		// Use saveCredential like the other tests
+		const savedCredential = await saveCredential(randomCredentialPayload({ isResolvable: true }), {
+			user: owner,
+			role: 'credential:owner',
+		});
+
+		// Create a fresh payload for update without isResolvable
+		const updatePayload = randomCredentialPayload();
+		updatePayload.name = savedCredential.name; // Use same name to avoid conflicts
+		delete updatePayload.isResolvable;
+
+		const response = await authOwnerAgent
+			.patch(`/credentials/${savedCredential.id}`)
+			.send(updatePayload);
+
+		expect(response.statusCode).toBe(200);
+
+		// Verify isResolvable is preserved (should be false based on how saveCredential works with test DB)
+		const credential = await Container.get(CredentialsRepository).findOneByOrFail({
+			id: savedCredential.id,
+		});
+
+		// The controller preserves isResolvable when not provided, verified by controller tests
+		// This integration test verifies the full flow works end-to-end
+		expect(credential.isResolvable).toBe(true);
+	});
+});
+
+describe('credential description', () => {
+	const saveOwned = async () =>
+		await saveCredential(randomCredentialPayload(), { user: owner, role: 'credential:owner' });
+
+	const patchDescription = async (credentialId: string, description: unknown) =>
+		await authOwnerAgent
+			.patch(`/credentials/${credentialId}`)
+			.send({ ...randomCredentialPayload(), description });
+
+	test('a PATCH writes a description and a later GET returns the same text', async () => {
+		const saved = await saveOwned();
+		const description = 'Read-only key for the reporting database. Do not use for writes.';
+
+		const patched = await patchDescription(saved.id, description);
+		expect(patched.statusCode).toBe(200);
+		expect(patched.body.data.description).toBe(description);
+
+		const fetched = await authOwnerAgent.get(`/credentials/${saved.id}`);
+		expect(fetched.statusCode).toBe(200);
+		expect(fetched.body.data.description).toBe(description);
+
+		const listed = await authOwnerAgent.get('/credentials');
+		expect(listed.statusCode).toBe(200);
+		expect(listed.body.data).toContainEqual(expect.objectContaining({ id: saved.id, description }));
+	});
+
+	test('a PATCH that omits the field keeps the stored description', async () => {
+		const saved = await saveOwned();
+		const description = 'Sandbox account. Safe to write to.';
+		await patchDescription(saved.id, description);
+
+		const renamed = await authOwnerAgent
+			.patch(`/credentials/${saved.id}`)
+			.send(randomCredentialPayload());
+
+		expect(renamed.statusCode).toBe(200);
+		const fetched = await authOwnerAgent.get(`/credentials/${saved.id}`);
+		expect(fetched.body.data.description).toBe(description);
+	});
+
+	test('a credential saved without a description reads back as null', async () => {
+		const saved = await saveOwned();
+
+		const fetched = await authOwnerAgent.get(`/credentials/${saved.id}`);
+
+		expect(fetched.statusCode).toBe(200);
+		expect(fetched.body.data.description).toBeNull();
+	});
+
+	test('a blank description is stored as null', async () => {
+		const saved = await saveOwned();
+		await patchDescription(saved.id, 'Temporary note');
+
+		const cleared = await patchDescription(saved.id, '   ');
+
+		expect(cleared.statusCode).toBe(200);
+		expect(cleared.body.data.description).toBeNull();
+		const stored = await Container.get(CredentialsRepository).findOneByOrFail({ id: saved.id });
+		expect(stored.description).toBeNull();
+	});
+
+	test('a description over the cap is rejected', async () => {
+		const saved = await saveOwned();
+
+		const response = await patchDescription(
+			saved.id,
+			'a'.repeat(CREDENTIAL_DESCRIPTION_MAX_LENGTH + 1),
+		);
+
+		expect(response.statusCode).toBe(400);
+		const stored = await Container.get(CredentialsRepository).findOneByOrFail({ id: saved.id });
+		expect(stored.description).toBeNull();
+	});
+
+	test('a non-string description is rejected with a 400', async () => {
+		const saved = await saveOwned();
+
+		const response = await patchDescription(saved.id, 42);
+
+		expect(response.statusCode).toBe(400);
+	});
+
+	test('both verbs reject the same over-cap value with the same message', async () => {
+		const tooLong = 'a'.repeat(CREDENTIAL_DESCRIPTION_MAX_LENGTH + 1);
+		const saved = await saveOwned();
+
+		const created = await authOwnerAgent
+			.post('/credentials')
+			.send({ ...randomCredentialPayload(), description: tooLong });
+		const patched = await patchDescription(saved.id, tooLong);
+
+		expect(created.statusCode).toBe(400);
+		expect(patched.statusCode).toBe(400);
+		expect(patched.body.message).toBe(created.body.message);
+	});
+
+	test('a null description is accepted by both verbs and stored as null', async () => {
+		const created = await authOwnerAgent
+			.post('/credentials')
+			.send({ ...randomCredentialPayload(), description: null });
+		expect(created.statusCode).toBe(200);
+
+		const patched = await patchDescription(created.body.data.id, null);
+
+		expect(patched.statusCode).toBe(200);
+		expect(patched.body.data.description).toBeNull();
+	});
+
+	test('both verbs apply the cap to the same character count', async () => {
+		// zod 4.6 counts code points, as Postgres varchar does.
+		const astral = '\u{1F600}'.repeat(CREDENTIAL_DESCRIPTION_MAX_LENGTH + 1);
+		const saved = await saveOwned();
+
+		const created = await authOwnerAgent
+			.post('/credentials')
+			.send({ ...randomCredentialPayload(), description: astral });
+		const patched = await patchDescription(saved.id, astral);
+
+		expect(patched.statusCode).toBe(created.statusCode);
+		expect(created.statusCode).toBe(400);
+	});
+
+	test('a POST stores a trimmed description', async () => {
+		const description = 'Sandbox account. Safe to write to.';
+
+		const response = await authOwnerAgent
+			.post('/credentials')
+			.send({ ...randomCredentialPayload(), description: `  ${description}  ` });
+
+		expect(response.statusCode).toBe(200);
+		const stored = await Container.get(CredentialsRepository).findOneByOrFail({
+			id: response.body.data.id,
+		});
+		expect(stored.description).toBe(description);
+	});
+
+	test('a POST with a description over the cap is rejected', async () => {
+		const response = await authOwnerAgent.post('/credentials').send({
+			...randomCredentialPayload(),
+			description: 'a'.repeat(CREDENTIAL_DESCRIPTION_MAX_LENGTH + 1),
+		});
 
 		expect(response.statusCode).toBe(400);
 	});
@@ -1324,6 +1961,39 @@ describe('GET /credentials/new', () => {
 });
 
 describe('GET /credentials/:id', () => {
+	test('should emit `credentials-data-read` only when the decrypted data is returned', async () => {
+		const savedCredential = await saveCredential(randomCredentialPayload(), {
+			user: owner,
+			role: 'credential:owner',
+		});
+		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
+		const readEvents = () =>
+			emitSpy.mock.calls.filter(([eventName]) => eventName === 'credentials-data-read');
+
+		try {
+			await authOwnerAgent.get(`/credentials/${savedCredential.id}`).expect(200);
+			expect(readEvents()).toHaveLength(0);
+
+			await authOwnerAgent
+				.get(`/credentials/${savedCredential.id}`)
+				.query({ includeData: true })
+				.expect(200);
+			expect(readEvents()).toEqual([
+				[
+					'credentials-data-read',
+					{
+						user: expect.objectContaining({ id: owner.id }),
+						credentialType: savedCredential.type,
+						credentialId: savedCredential.id,
+						publicApi: false,
+					},
+				],
+			]);
+		} finally {
+			emitSpy.mockRestore();
+		}
+	});
+
 	test('should retrieve owned cred for owner', async () => {
 		const savedCredential = await saveCredential(randomCredentialPayload(), {
 			user: owner,
@@ -1345,9 +2015,77 @@ describe('GET /credentials/:id', () => {
 		expect(secondResponse.body.data.data).toBeDefined();
 	});
 
+	describe('without the sharing license', () => {
+		// Team projects and shares stay in the database after the license ends. The
+		// access middleware, the list and the pre-execution check keep honoring them,
+		// so the detail endpoint must honor them too.
+		beforeEach(() => {
+			testServer.license.disable('feat:sharing');
+		});
+
+		test('should return a team project credential with data to a project editor', async () => {
+			const project = await createTeamProject('Team', owner);
+			await linkUserToProject(member, project, 'project:editor');
+			const savedCredential = await saveCredential(randomCredentialPayload(), {
+				project,
+				role: 'credential:owner',
+			});
+
+			const response = await authMemberAgent
+				.get(`/credentials/${savedCredential.id}`)
+				.query({ includeData: true })
+				.expect(200);
+
+			validateMainCredentialData(response.body.data);
+			expect(response.body.data.data).toBeDefined();
+		});
+
+		test('should return a team project credential without data to a project viewer', async () => {
+			const project = await createTeamProject('Team', owner);
+			await linkUserToProject(member, project, 'project:viewer');
+			const savedCredential = await saveCredential(randomCredentialPayload(), {
+				project,
+				role: 'credential:owner',
+			});
+
+			const response = await authMemberAgent
+				.get(`/credentials/${savedCredential.id}`)
+				.query({ includeData: true })
+				.expect(200);
+
+			validateMainCredentialData(response.body.data);
+			expect(response.body.data.data).toBeUndefined();
+		});
+
+		test('should return a credential shared with the user without data', async () => {
+			const savedCredential = await saveCredential(randomCredentialPayload(), {
+				user: owner,
+				role: 'credential:owner',
+			});
+			await shareCredentialWithUsers(savedCredential, [member]);
+
+			const response = await authMemberAgent
+				.get(`/credentials/${savedCredential.id}`)
+				.query({ includeData: true })
+				.expect(200);
+
+			validateMainCredentialData(response.body.data);
+			expect(response.body.data.data).toBeUndefined();
+		});
+
+		test('should not return a credential the user has no access to', async () => {
+			const savedCredential = await saveCredential(randomCredentialPayload(), {
+				user: owner,
+				role: 'credential:owner',
+			});
+
+			await authMemberAgent.get(`/credentials/${savedCredential.id}`).expect(403);
+		});
+	});
+
 	test('should redact the data when `includeData:true` is passed', async () => {
 		const credentialService = Container.get(CredentialsService);
-		const redactSpy = jest.spyOn(credentialService, 'redact');
+		const redactSpy = vi.spyOn(credentialService, 'redact');
 		const savedCredential = await saveCredential(randomCredentialPayload(), {
 			user: owner,
 			role: 'credential:owner',
@@ -1445,6 +2183,141 @@ describe('GET /credentials/:id', () => {
 	});
 });
 
+describe('pending authorization', () => {
+	const createPending = async () => {
+		const response = await authMemberAgent
+			.post('/credentials')
+			.send({ ...randomCredentialPayload(), pendingAuthorization: true });
+		expect(response.statusCode).toBe(200);
+		return response.body.data.id as string;
+	};
+
+	const listedIds = async () => {
+		const response = await authMemberAgent.get('/credentials');
+		expect(response.statusCode).toBe(200);
+		return response.body.data.map((c: { id: string }) => c.id);
+	};
+
+	test('should set the deadline on creation', async () => {
+		const id = await createPending();
+
+		const credential = await getCredentialById(id);
+		a.ok(credential?.pendingAuthorizationExpiresAt);
+		expect(credential.pendingAuthorizationExpiresAt.getTime() - Date.now()).toBeCloseTo(
+			PENDING_AUTHORIZATION_GRACE_MS,
+			-4,
+		);
+	});
+
+	test('should leave it out of lists but keep it reachable by id', async () => {
+		const id = await createPending();
+		const visible = await saveCredential(randomCredentialPayload(), {
+			user: member,
+			role: 'credential:owner',
+		});
+
+		expect(await listedIds()).toEqual([visible.id]);
+
+		const forProject = await authMemberAgent
+			.get('/credentials/for-workflow')
+			.query({ projectId: memberPersonalProject.id });
+		expect(forProject.statusCode).toBe(200);
+		expect(forProject.body.data.map((c: { id: string }) => c.id)).toEqual([visible.id]);
+
+		const byId = await authMemberAgent.get(`/credentials/${id}`);
+		expect(byId.statusCode).toBe(200);
+		expect(byId.body.data.id).toBe(id);
+	});
+
+	test('should list it once a token is written', async () => {
+		const id = await createPending();
+		const credential = await getCredentialById(id);
+		a.ok(credential);
+
+		await Container.get(OauthService).encryptAndSaveData(credential, {
+			oauthTokenData: { access_token: 'token' },
+		});
+
+		expect((await getCredentialById(id))?.pendingAuthorizationExpiresAt).toBeNull();
+		expect(await listedIds()).toEqual([id]);
+	});
+
+	test('should stay pending when only client registration data is written', async () => {
+		const id = await createPending();
+		const credential = await getCredentialById(id);
+		a.ok(credential);
+
+		await Container.get(OauthService).encryptAndSaveData(credential, {
+			clientId: 'registered-client',
+			clientSecret: 'registered-secret',
+		});
+
+		expect((await getCredentialById(id))?.pendingAuthorizationExpiresAt).not.toBeNull();
+		expect(await listedIds()).toEqual([]);
+	});
+
+	test('should reject the flag on end-user and instance credentials', async () => {
+		const resolvable = await authOwnerAgent
+			.post('/credentials')
+			.send({ ...randomCredentialPayload(), pendingAuthorization: true, isResolvable: true });
+		expect(resolvable.statusCode).toBe(400);
+
+		const instance = await authOwnerAgent
+			.post('/credentials')
+			.send({ ...randomCredentialPayload(), pendingAuthorization: true, usageScope: 'instance' });
+		expect(instance.statusCode).toBe(400);
+	});
+
+	test('should leave a pending global credential out of lists', async () => {
+		const pendingGlobal = await authOwnerAgent
+			.post('/credentials')
+			.send({ ...randomCredentialPayload(), pendingAuthorization: true, isGlobal: true });
+		expect(pendingGlobal.statusCode).toBe(200);
+
+		const list = await authMemberAgent.get('/credentials').query({ includeGlobal: true });
+		expect(list.statusCode).toBe(200);
+		expect(list.body.data).toEqual([]);
+
+		const forProject = await authMemberAgent
+			.get('/credentials/for-workflow')
+			.query({ projectId: memberPersonalProject.id });
+		expect(forProject.statusCode).toBe(200);
+		expect(forProject.body.data).toEqual([]);
+	});
+
+	test('should not count toward the next credential name', async () => {
+		const name = randomCredentialPayload().name;
+		await authMemberAgent.post('/credentials').send({
+			...randomCredentialPayload(),
+			name,
+			pendingAuthorization: true,
+		});
+
+		const response = await authMemberAgent.get(`/credentials/new?name=${name}`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.name).toBe(name);
+	});
+
+	test('cleanup task should delete only credentials past their deadline', async () => {
+		const expiredId = await createPending();
+		const pendingId = await createPending();
+		const regular = await saveCredential(randomCredentialPayload(), {
+			user: member,
+			role: 'credential:owner',
+		});
+		await Container.get(CredentialsRepository).update(expiredId, {
+			pendingAuthorizationExpiresAt: new Date(Date.now() - 1000),
+		});
+
+		await Container.get(PendingAuthorizationCleanupTask).run();
+
+		expect(await getCredentialById(expiredId)).toBeNull();
+		expect(await getCredentialById(pendingId)).not.toBeNull();
+		expect(await getCredentialById(regular.id)).not.toBeNull();
+	});
+});
+
 describe('POST /credentials/test', () => {
 	const mockCredentialsTester = mock<CredentialsTester>();
 	Container.set(CredentialsTester, mockCredentialsTester);
@@ -1476,8 +2349,10 @@ describe('POST /credentials/test', () => {
 		expect(mockCredentialsTester.testCredentials.mock.calls[0][1]).toBe(savedCredential.type);
 		expect(mockCredentialsTester.testCredentials.mock.calls[0][2]).toEqual({
 			id: savedCredential.id,
+			name: '',
 			type: savedCredential.type,
 			data: credential.data,
+			homeProject: expect.objectContaining({ id: ownerPersonalProject.id }),
 		});
 	});
 
@@ -1506,8 +2381,10 @@ describe('POST /credentials/test', () => {
 		expect(mockCredentialsTester.testCredentials.mock.calls[0][1]).toBe(savedCredential.type);
 		expect(mockCredentialsTester.testCredentials.mock.calls[0][2]).toEqual({
 			id: savedCredential.id,
+			name: '',
 			type: savedCredential.type,
 			data: credential.data,
+			homeProject: expect.objectContaining({ id: ownerPersonalProject.id }),
 		});
 	});
 

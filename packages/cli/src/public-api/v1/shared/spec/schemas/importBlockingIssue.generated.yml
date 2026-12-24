@@ -1,0 +1,65 @@
+oneOf:
+  - $ref: importSkillIssue.generated.yml
+  - $ref: importPreferenceConflictIssue.generated.yml
+  - $ref: importAgentConflictIssue.generated.yml
+  - $ref: importAgentInvalidIssue.generated.yml
+  - $ref: importAgentDependencyUnresolvedIssue.generated.yml
+  - $ref: importAgentPolicyViolationIssue.generated.yml
+  - $ref: importWorkflowConflictIssue.generated.yml
+  - $ref: importWorkflowLineageConflictIssue.generated.yml
+  - $ref: importWorkflowIdConflictIssue.generated.yml
+  - $ref: importWorkflowFolderConflictIssue.generated.yml
+  - $ref: importWorkflowArchiveForbiddenIssue.generated.yml
+  - $ref: importWorkflowWriteForbiddenIssue.generated.yml
+  - $ref: importCredentialUnresolvedIssue.generated.yml
+  - $ref: importCredentialConflictIssue.generated.yml
+  - $ref: importCredentialUpdateForbiddenIssue.generated.yml
+  - $ref: importProjectConflictIssue.generated.yml
+  - $ref: importFolderConflictIssue.generated.yml
+  - $ref: importWorkflowRemovalForbiddenIssue.generated.yml
+  - $ref: importWorkflowRemovalConflictIssue.generated.yml
+  - $ref: importFolderRemovalForbiddenIssue.generated.yml
+  - $ref: importFolderWriteForbiddenIssue.generated.yml
+  - $ref: importDataTableUnresolvedIssue.generated.yml
+  - $ref: importTagUnresolvedIssue.generated.yml
+  - $ref: importVariableUnresolvedIssue.generated.yml
+  - $ref: importVariableConflictIssue.generated.yml
+  - $ref: importVariableLimitExceededIssue.generated.yml
+  - $ref: importMissingNodeTypeIssue.generated.yml
+  - $ref: importPolicyViolationIssue.generated.yml
+  - $ref: importPolicyCheckFailedIssue.generated.yml
+  - $ref: importCredentialPolicyViolationIssue.generated.yml
+discriminator:
+  propertyName: type
+  mapping:
+    skill-conflict: importSkillIssue.generated.yml
+    preference-conflict: importPreferenceConflictIssue.generated.yml
+    agent-conflict: importAgentConflictIssue.generated.yml
+    agent-invalid: importAgentInvalidIssue.generated.yml
+    agent-dependency-unresolved: importAgentDependencyUnresolvedIssue.generated.yml
+    agent-policy-violation: importAgentPolicyViolationIssue.generated.yml
+    workflow-conflict: importWorkflowConflictIssue.generated.yml
+    workflow-lineage-conflict: importWorkflowLineageConflictIssue.generated.yml
+    workflow-id-conflict: importWorkflowIdConflictIssue.generated.yml
+    workflow-folder-conflict: importWorkflowFolderConflictIssue.generated.yml
+    workflow-archive-forbidden: importWorkflowArchiveForbiddenIssue.generated.yml
+    workflow-write-forbidden: importWorkflowWriteForbiddenIssue.generated.yml
+    credential-unresolved: importCredentialUnresolvedIssue.generated.yml
+    credential-conflict: importCredentialConflictIssue.generated.yml
+    credential-update-forbidden: importCredentialUpdateForbiddenIssue.generated.yml
+    project-conflict: importProjectConflictIssue.generated.yml
+    folder-conflict: importFolderConflictIssue.generated.yml
+    workflow-removal-forbidden: importWorkflowRemovalForbiddenIssue.generated.yml
+    workflow-removal-conflict: importWorkflowRemovalConflictIssue.generated.yml
+    folder-removal-forbidden: importFolderRemovalForbiddenIssue.generated.yml
+    folder-write-forbidden: importFolderWriteForbiddenIssue.generated.yml
+    data-table-unresolved: importDataTableUnresolvedIssue.generated.yml
+    tag-unresolved: importTagUnresolvedIssue.generated.yml
+    variable-unresolved: importVariableUnresolvedIssue.generated.yml
+    variable-conflict: importVariableConflictIssue.generated.yml
+    variable-limit-exceeded: importVariableLimitExceededIssue.generated.yml
+    missing-node-type: importMissingNodeTypeIssue.generated.yml
+    policy-violation: importPolicyViolationIssue.generated.yml
+    policy-check-failed: importPolicyCheckFailedIssue.generated.yml
+    credential-policy-violation: importCredentialPolicyViolationIssue.generated.yml
+type: object

@@ -1,6 +1,5 @@
 import type {
 	IExecuteFunctions,
-	IBinaryKeyData,
 	IDataObject,
 	ILoadOptionsFunctions,
 	INodeExecutionData,
@@ -8,7 +7,7 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError, requestPath } from 'n8n-workflow';
 
 import { isoCountryCodes } from '@utils/ISOCountryCodes';
 
@@ -103,7 +102,7 @@ export class HelpScout implements INodeType {
 					this,
 					'_embedded.tags',
 					'GET',
-					'/v2/tags',
+					requestPath`/v2/tags`,
 				);
 				for (const tag of tags) {
 					const tagName = tag.name;
@@ -122,7 +121,7 @@ export class HelpScout implements INodeType {
 					this,
 					'_embedded.mailboxes',
 					'GET',
-					'/v2/mailboxes',
+					requestPath`/v2/mailboxes`,
 				);
 				for (const mailbox of mailboxes) {
 					const mailboxName = mailbox.name;
@@ -200,7 +199,7 @@ export class HelpScout implements INodeType {
 						responseData = await helpscoutApiRequest.call(
 							this,
 							'POST',
-							'/v2/conversations',
+							requestPath`/v2/conversations`,
 							body,
 							qs,
 							undefined,
@@ -209,7 +208,14 @@ export class HelpScout implements INodeType {
 						const id = responseData.headers['resource-id'];
 						const uri = responseData.headers.location;
 						if (resolveData) {
-							responseData = await helpscoutApiRequest.call(this, 'GET', '', {}, {}, uri as string);
+							responseData = await helpscoutApiRequest.call(
+								this,
+								'GET',
+								requestPath``,
+								{},
+								{},
+								uri as string,
+							);
 						} else {
 							responseData = {
 								id,
@@ -223,7 +229,7 @@ export class HelpScout implements INodeType {
 						responseData = await helpscoutApiRequest.call(
 							this,
 							'DELETE',
-							`/v2/conversations/${conversationId}`,
+							requestPath`/v2/conversations/${conversationId}`,
 						);
 						responseData = { success: true };
 					}
@@ -233,15 +239,21 @@ export class HelpScout implements INodeType {
 						responseData = await helpscoutApiRequest.call(
 							this,
 							'GET',
-							`/v2/conversations/${conversationId}`,
+							requestPath`/v2/conversations/${conversationId}`,
 						);
 					}
 					//https://developer.helpscout.com/mailbox-api/endpoints/conversations/list
 					if (operation === 'getAll') {
 						const returnAll = this.getNodeParameter('returnAll', i);
-						const options = this.getNodeParameter('options', i);
+						// Copy so deleting normalized fields does not change upstream item data
+						const options = { ...this.getNodeParameter('options', i) };
 						if (options.tags) {
 							qs.tag = options.tags.toString();
+						}
+						if (options.modifiedSince) {
+							const value = options.modifiedSince;
+							qs.modifiedSince = (Array.isArray(value) ? value[0] : value) as string;
+							delete options.modifiedSince;
 						}
 						Object.assign(qs, options);
 						delete qs.tags;
@@ -251,7 +263,7 @@ export class HelpScout implements INodeType {
 								this,
 								'_embedded.conversations',
 								'GET',
-								'/v2/conversations',
+								requestPath`/v2/conversations`,
 								{},
 								qs,
 							);
@@ -261,7 +273,7 @@ export class HelpScout implements INodeType {
 								this,
 								'_embedded.conversations',
 								'GET',
-								'/v2/conversations',
+								requestPath`/v2/conversations`,
 								{},
 								qs,
 							);
@@ -318,7 +330,7 @@ export class HelpScout implements INodeType {
 						responseData = await helpscoutApiRequest.call(
 							this,
 							'POST',
-							'/v2/customers',
+							requestPath`/v2/customers`,
 							body,
 							qs,
 							undefined,
@@ -327,7 +339,14 @@ export class HelpScout implements INodeType {
 						const id = responseData.headers['resource-id'];
 						const uri = responseData.headers.location;
 						if (resolveData) {
-							responseData = await helpscoutApiRequest.call(this, 'GET', '', {}, {}, uri as string);
+							responseData = await helpscoutApiRequest.call(
+								this,
+								'GET',
+								requestPath``,
+								{},
+								{},
+								uri as string,
+							);
 						} else {
 							responseData = {
 								id,
@@ -335,13 +354,13 @@ export class HelpScout implements INodeType {
 							};
 						}
 					}
-					//https://developer.helpscout.com/mailbox-api/endpoints/customer_properties/list
+					//https://developer.helpscout.com/mailbox-api/endpoints/properties/list/
 					if (operation === 'properties') {
 						responseData = await helpscoutApiRequestAllItems.call(
 							this,
 							'_embedded.customer-properties',
 							'GET',
-							'/v2/customer-properties',
+							requestPath`/v2/customer-properties`,
 							{},
 							qs,
 						);
@@ -352,20 +371,26 @@ export class HelpScout implements INodeType {
 						responseData = await helpscoutApiRequest.call(
 							this,
 							'GET',
-							`/v2/customers/${customerId}`,
+							requestPath`/v2/customers/${customerId}`,
 						);
 					}
 					//https://developer.helpscout.com/mailbox-api/endpoints/customers/list
 					if (operation === 'getAll') {
 						const returnAll = this.getNodeParameter('returnAll', i);
-						const options = this.getNodeParameter('options', i);
+						// Copy so deleting normalized fields does not change upstream item data
+						const options = { ...this.getNodeParameter('options', i) };
+						if (options.modifiedSince) {
+							const value = options.modifiedSince;
+							qs.modifiedSince = (Array.isArray(value) ? value[0] : value) as string;
+							delete options.modifiedSince;
+						}
 						Object.assign(qs, options);
 						if (returnAll) {
 							responseData = await helpscoutApiRequestAllItems.call(
 								this,
 								'_embedded.customers',
 								'GET',
-								'/v2/customers',
+								requestPath`/v2/customers`,
 								{},
 								qs,
 							);
@@ -375,7 +400,7 @@ export class HelpScout implements INodeType {
 								this,
 								'_embedded.customers',
 								'GET',
-								'/v2/customers',
+								requestPath`/v2/customers`,
 								{},
 								qs,
 							);
@@ -399,7 +424,7 @@ export class HelpScout implements INodeType {
 						responseData = await helpscoutApiRequest.call(
 							this,
 							'PUT',
-							`/v2/customers/${customerId}`,
+							requestPath`/v2/customers/${customerId}`,
 							body,
 							qs,
 							undefined,
@@ -409,18 +434,18 @@ export class HelpScout implements INodeType {
 					}
 				}
 				if (resource === 'mailbox') {
-					//https://developer.helpscout.com/mailbox-api/endpoints/mailboxes/get
+					//https://developer.helpscout.com/mailbox-api/endpoints/inboxes/get/
 					if (operation === 'get') {
 						const mailboxId = this.getNodeParameter('mailboxId', i) as string;
 						responseData = await helpscoutApiRequest.call(
 							this,
 							'GET',
-							`/v2/mailboxes/${mailboxId}`,
+							requestPath`/v2/mailboxes/${mailboxId}`,
 							{},
 							qs,
 						);
 					}
-					//https://developer.helpscout.com/mailbox-api/endpoints/mailboxes/list
+					//https://developer.helpscout.com/mailbox-api/endpoints/inboxes/list/
 					if (operation === 'getAll') {
 						const returnAll = this.getNodeParameter('returnAll', i);
 						if (returnAll) {
@@ -428,7 +453,7 @@ export class HelpScout implements INodeType {
 								this,
 								'_embedded.mailboxes',
 								'GET',
-								'/v2/mailboxes',
+								requestPath`/v2/mailboxes`,
 								{},
 								qs,
 							);
@@ -438,7 +463,7 @@ export class HelpScout implements INodeType {
 								this,
 								'_embedded.mailboxes',
 								'GET',
-								'/v2/mailboxes',
+								requestPath`/v2/mailboxes`,
 								{},
 								qs,
 							);
@@ -498,37 +523,35 @@ export class HelpScout implements INodeType {
 							}
 							if (
 								attachments.attachmentsBinary &&
-								(attachments.attachmentsBinary as IDataObject[]).length !== 0 &&
-								items[i].binary
+								(attachments.attachmentsBinary as IDataObject[]).length !== 0
 							) {
-								const mapFunction = (value: IDataObject): IAttachment => {
-									const binaryProperty = (items[i].binary as IBinaryKeyData)[
-										value.property as string
-									];
-									if (binaryProperty) {
-										return {
-											fileName: binaryProperty.fileName || 'unknown',
-											data: binaryProperty.data,
-											mimeType: binaryProperty.mimeType,
-										};
+								const binaryAttachments: IAttachment[] = [];
+								for (const value of attachments.attachmentsBinary as IDataObject[]) {
+									const binaryData = this.helpers.assertBinaryData(i, value.property as string);
+
+									let fileBase64;
+									if (binaryData.id) {
+										const chunkSize = 256 * 1024;
+										const stream = await this.helpers.getBinaryStream(binaryData.id, chunkSize);
+										const buffer = await this.helpers.binaryToBuffer(stream);
+										fileBase64 = buffer.toString('base64');
 									} else {
-										throw new NodeOperationError(
-											this.getNode(),
-											`Binary property ${value.property} does not exist on input`,
-											{ itemIndex: i },
-										);
+										fileBase64 = binaryData.data;
 									}
-								};
-								body.attachments?.push.apply(
-									body.attachments,
-									(attachments.attachmentsBinary as IDataObject[]).map(mapFunction),
-								);
+
+									binaryAttachments.push({
+										fileName: binaryData.fileName || 'unknown',
+										data: fileBase64,
+										mimeType: binaryData.mimeType,
+									});
+								}
+								body.attachments?.push.apply(body.attachments, binaryAttachments);
 							}
 						}
 						responseData = await helpscoutApiRequest.call(
 							this,
 							'POST',
-							`/v2/conversations/${conversationId}/${threadType}`,
+							requestPath`/v2/conversations/${conversationId}/${threadType}`,
 							body,
 						);
 						responseData = { success: true };
@@ -542,7 +565,7 @@ export class HelpScout implements INodeType {
 								this,
 								'_embedded.threads',
 								'GET',
-								`/v2/conversations/${conversationId}/threads`,
+								requestPath`/v2/conversations/${conversationId}/threads`,
 							);
 						} else {
 							qs.limit = this.getNodeParameter('limit', i);
@@ -550,7 +573,7 @@ export class HelpScout implements INodeType {
 								this,
 								'_embedded.threads',
 								'GET',
-								`/v2/conversations/${conversationId}/threads`,
+								requestPath`/v2/conversations/${conversationId}/threads`,
 								{},
 								qs,
 							);

@@ -1,6 +1,12 @@
 import { DateTime, Settings } from 'luxon';
 
-import { getValueDescription, tryToParseDateTime, validateFieldType } from '../src/type-validation';
+import {
+	getValueDescription,
+	tryToParseDateTime,
+	tryToParseJsonToFormFields,
+	tryToParseUrl,
+	validateFieldType,
+} from '../src/type-validation';
 
 describe('Type Validation', () => {
 	describe('string-alphanumeric', () => {
@@ -312,6 +318,49 @@ describe('Type Validation', () => {
 				});
 			});
 		});
+
+		describe('defaultZone option', () => {
+			let globalZoneBeforeTest: typeof Settings.defaultZone;
+
+			beforeEach(() => {
+				globalZoneBeforeTest = Settings.defaultZone;
+				// Set Luxon's global zone to a zone that differs from defaultZone, so each test shows which of the two the parser uses
+				Settings.defaultZone = 'Asia/Tokyo';
+			});
+
+			afterEach(() => {
+				// Luxon's global zone is shared by all tests in this process, so we need to set it back
+				Settings.defaultZone = globalZoneBeforeTest;
+			});
+
+			it('should use the global zone when no defaultZone is given', () => {
+				const result = validateFieldType('date', '2026-02-01 09:00', 'dateTime');
+
+				// 09:00 stays the same, and +09:00 shows that the parser used the global zone (Tokyo)
+				expect(result.valid && result.newValue?.toString()).toBe('2026-02-01T09:00:00.000+09:00');
+			});
+
+			it('should use defaultZone instead of the global zone', () => {
+				const result = validateFieldType('date', '2026-02-01 09:00', 'dateTime', {
+					defaultZone: 'America/New_York',
+				});
+
+				// 09:00 stays the same, and -05:00 shows that the parser used defaultZone (New York), not the global zone
+				expect(result.valid && result.newValue?.toString()).toBe('2026-02-01T09:00:00.000-05:00');
+			});
+
+			it.each(['2026-02-01T09:00:00.000Z', '2026-02-01T09:00:00.000+02:00'])(
+				'should keep the explicit offset in %s whatever defaultZone is',
+				(input) => {
+					const result = validateFieldType('date', input, 'dateTime', {
+						defaultZone: 'America/New_York',
+					});
+
+					// The input has its own offset, so neither defaultZone nor the global zone changes it
+					expect(result.valid && result.newValue?.toString()).toBe(input);
+				},
+			);
+		});
 	});
 	describe('getValueDescription util function', () => {
 		it('should return correct description', () => {
@@ -357,6 +406,185 @@ describe('Type Validation', () => {
 
 			expect(result.zoneName).toEqual('Asia/Tokyo');
 			expect(result.toISO()).toEqual('2025-01-01T00:00:00.000+09:00');
+		});
+	});
+
+	describe('tryToParseJsonToFormFields', () => {
+		it('should parse html field', () => {
+			const json = '[{"fieldType": "html", "html": "<div>test</div>"}]';
+			const fields = tryToParseJsonToFormFields(json);
+			expect(fields).toEqual([{ fieldType: 'html', html: '<div>test</div>' }]);
+		});
+
+		it('should include the parse error detail for invalid JSON', () => {
+			const json = '[{"fieldLabel": }]';
+			expect(() => tryToParseJsonToFormFields(json)).toThrowError(/^Value is not valid JSON: .+/);
+		});
+
+		it('should reject valid JSON that is not an array', () => {
+			const json = '{"fieldLabel": "Name"}';
+			expect(() => tryToParseJsonToFormFields(json)).toThrowError(
+				'Form fields must be an array of objects, but we got object',
+			);
+		});
+
+		it('should reject array entries that are not objects', () => {
+			const json = '[null]';
+			expect(() => tryToParseJsonToFormFields(json)).toThrowError(
+				"Field 0 must be an object, but we got 'null'",
+			);
+		});
+
+		it('should reject fieldOptions without a values array', () => {
+			const json =
+				'[{"fieldLabel": "Choice", "fieldType": "dropdown", "fieldOptions": {"values": "not an array"}}]';
+			expect(() => tryToParseJsonToFormFields(json)).toThrowError(
+				"Field dropdown in field 0 has no 'values' property that contains an array of options",
+			);
+		});
+
+		it('should reject dropdown options that are not objects', () => {
+			const json =
+				'[{"fieldLabel": "Choice", "fieldType": "dropdown", "fieldOptions": {"values": [null]}}]';
+			expect(() => tryToParseJsonToFormFields(json)).toThrowError(
+				'Field dropdown in field 0 has an invalid option 0',
+			);
+		});
+	});
+
+	describe('binary', () => {
+		it('should validate valid binary data objects with data property', () => {
+			const validBinaryWithData = {
+				mimeType: 'image/png',
+				data: 'base64encodeddata',
+				fileName: 'test.png',
+			};
+			expect(validateFieldType('binary', validBinaryWithData, 'binary')).toEqual({
+				valid: true,
+				newValue: validBinaryWithData,
+			});
+		});
+
+		it('should validate valid binary data objects with id property', () => {
+			const validBinaryWithId = {
+				mimeType: 'application/pdf',
+				id: 'binary-id-123',
+				fileName: 'document.pdf',
+			};
+			expect(validateFieldType('binary', validBinaryWithId, 'binary')).toEqual({
+				valid: true,
+				newValue: validBinaryWithId,
+			});
+		});
+
+		it('should validate binary data objects with both data and id', () => {
+			const validBinaryBoth = {
+				mimeType: 'text/plain',
+				data: 'some text content',
+				id: 'text-id-456',
+			};
+			expect(validateFieldType('binary', validBinaryBoth, 'binary')).toEqual({
+				valid: true,
+				newValue: validBinaryBoth,
+			});
+		});
+
+		it('should return valid for null or undefined', () => {
+			// null and undefined are handled by the early return in validateFieldType
+			expect(validateFieldType('binary', null, 'binary').valid).toBe(true);
+			expect(validateFieldType('binary', undefined, 'binary').valid).toBe(true);
+		});
+
+		it('should not validate arrays', () => {
+			const arrayValue = [{ mimeType: 'image/png', data: 'test' }];
+			expect(validateFieldType('binary', arrayValue, 'binary').valid).toBe(false);
+		});
+
+		it('should not validate non-object values', () => {
+			expect(validateFieldType('binary', 'string value', 'binary').valid).toBe(false);
+			expect(validateFieldType('binary', 123, 'binary').valid).toBe(false);
+			expect(validateFieldType('binary', true, 'binary').valid).toBe(false);
+		});
+
+		it('should not validate objects without mimeType', () => {
+			const invalidBinary = {
+				data: 'base64encodeddata',
+				fileName: 'test.png',
+			};
+			expect(validateFieldType('binary', invalidBinary, 'binary').valid).toBe(false);
+		});
+
+		it('should not validate objects without data or id', () => {
+			const invalidBinary = {
+				mimeType: 'image/png',
+				fileName: 'test.png',
+			};
+			expect(validateFieldType('binary', invalidBinary, 'binary').valid).toBe(false);
+		});
+
+		it('should not validate empty objects', () => {
+			expect(validateFieldType('binary', {}, 'binary').valid).toBe(false);
+		});
+
+		it('should provide proper error message for invalid binary data', () => {
+			const result = validateFieldType('binary', 'not a binary object', 'binary');
+			expect(result.valid).toBe(false);
+			if (!result.valid) {
+				expect(result.errorMessage).toContain('Make sure the value is a valid binary data object');
+				expect(result.errorMessage).toContain("'mimeType' and 'data' or 'id' property");
+			}
+		});
+	});
+
+	describe('tryToParseUrl', () => {
+		it('should accept valid http URLs', () => {
+			expect(tryToParseUrl('http://example.com')).toBe('http://example.com');
+			expect(tryToParseUrl('http://example.com/path')).toBe('http://example.com/path');
+			expect(tryToParseUrl('http://example.com:8080')).toBe('http://example.com:8080');
+		});
+
+		it('should accept valid https URLs', () => {
+			expect(tryToParseUrl('https://example.com')).toBe('https://example.com');
+			expect(tryToParseUrl('https://example.com/path?query=1')).toBe(
+				'https://example.com/path?query=1',
+			);
+		});
+
+		it('should accept ftp URLs', () => {
+			expect(tryToParseUrl('ftp://ftp.example.com/file.txt')).toBe(
+				'ftp://ftp.example.com/file.txt',
+			);
+		});
+
+		it('should accept file URLs', () => {
+			expect(tryToParseUrl('file:///path/to/file.txt')).toBe('file:///path/to/file.txt');
+		});
+
+		it('should add https:// prefix when protocol is missing', () => {
+			expect(tryToParseUrl('example.com')).toBe('https://example.com');
+			expect(tryToParseUrl('example.com/path')).toBe('https://example.com/path');
+		});
+
+		it('should allow URLs with username and password', () => {
+			expect(tryToParseUrl('http://user:pass@example.com')).toBe('http://user:pass@example.com');
+			expect(tryToParseUrl('ftp://user:pass@ftp.example.com')).toBe(
+				'ftp://user:pass@ftp.example.com',
+			);
+		});
+
+		it('should reject javascript: protocol URLs', () => {
+			expect(() => tryToParseUrl('javascript:alert(1)')).toThrow('is not a valid url');
+		});
+
+		it('should reject data: protocol URLs', () => {
+			expect(() => tryToParseUrl('data:text/html,<script>alert(1)</script>')).toThrow(
+				'is not a valid url',
+			);
+		});
+
+		it('should reject invalid URLs', () => {
+			expect(() => tryToParseUrl('not a url at all')).toThrow('is not a valid url');
+			expect(() => tryToParseUrl('')).toThrow('is not a valid url');
 		});
 	});
 });

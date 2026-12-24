@@ -1,79 +1,62 @@
-import type { AuthPrincipal } from '@n8n/permissions';
-import { GlobalRole } from '@n8n/permissions';
+import type { AuthPrincipal, PrincipalType } from '@n8n/permissions';
 import {
 	AfterLoad,
 	AfterUpdate,
+	BeforeInsert,
 	BeforeUpdate,
 	Column,
 	Entity,
-	Index,
+	JoinColumn,
+	ManyToOne,
 	OneToMany,
 	PrimaryGeneratedColumn,
-	BeforeInsert,
+	TableInheritance,
 } from '@n8n/typeorm';
-import { IsEmail, IsString, Length } from 'class-validator';
 import type { IUser, IUserSettings } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
 import { JsonColumn, WithTimestamps } from './abstract-entity';
-import type { ApiKey } from './api-key';
-import type { AuthIdentity } from './auth-identity';
 import type { ProjectRelation } from './project-relation';
+import { Role } from './role';
 import type { SharedCredentials } from './shared-credentials';
 import type { SharedWorkflow } from './shared-workflow';
-import type { IPersonalizationSurveyAnswers } from './types-db';
-import { lowerCaser, objectRetriever } from '../utils/transformers';
-import { NoUrl } from '../utils/validators/no-url.validator';
-import { NoXss } from '../utils/validators/no-xss.validator';
 
+const SECRET_COLUMNS = new Set(['password', 'mfaSecret', 'mfaRecoveryCodes', 'sessionGeneration']);
+
+/** The same values a `Principal` carries, so a `User` maps to a `Principal` without translation. */
+export type UserKind = PrincipalType;
+
+/**
+ * An account: a person or a service account. Both live in the `user` table,
+ * and the `kind` column tells them apart. TypeORM maps each row to its child
+ * entity, `Person` or `ServiceAccount`.
+ *
+ * A query through `User` returns both kinds. Use `PersonRepository` when only
+ * a person may appear. The person columns (email, name, password, …) live on
+ * `Person`, so code must narrow with `isPerson` before it reads them.
+ *
+ * A `new User()` is a person: `kind` defaults to `'person'`, and TypeORM
+ * saves a value under the child that its `kind` names. Create a service
+ * account with `ServiceAccountRepository.create`, which also writes its details.
+ */
 @Entity()
-export class User extends WithTimestamps implements IUser, AuthPrincipal {
+@TableInheritance({ column: 'kind' })
+export class User extends WithTimestamps implements AuthPrincipal {
 	@PrimaryGeneratedColumn('uuid')
 	id: string;
 
-	@Column({
-		length: 254,
-		nullable: true,
-		transformer: lowerCaser,
-	})
-	@Index({ unique: true })
-	@IsEmail()
-	email: string;
+	/**
+	 * TypeORM picks the child entity from this value on save, and sets it from
+	 * the row on load. The initializer makes a bare `User` a person. The column
+	 * default makes TypeORM read the value back after an insert. `update: false`
+	 * keeps an update from moving an account to the other kind.
+	 */
+	@Column({ type: 'varchar', length: 16, default: 'person', update: false })
+	readonly kind: UserKind = 'person';
 
-	@Column({ length: 32, nullable: true })
-	@NoXss()
-	@NoUrl()
-	@IsString({ message: 'First name must be of type string.' })
-	@Length(1, 32, { message: 'First name must be $constraint1 to $constraint2 characters long.' })
-	firstName: string;
-
-	@Column({ length: 32, nullable: true })
-	@NoXss()
-	@NoUrl()
-	@IsString({ message: 'Last name must be of type string.' })
-	@Length(1, 32, { message: 'Last name must be $constraint1 to $constraint2 characters long.' })
-	lastName: string;
-
-	@Column({ type: String, nullable: true })
-	@IsString({ message: 'Password must be of type string.' })
-	password: string | null;
-
-	@JsonColumn({
-		nullable: true,
-		transformer: objectRetriever,
-	})
-	personalizationAnswers: IPersonalizationSurveyAnswers | null;
-
-	@JsonColumn({ nullable: true })
-	settings: IUserSettings | null;
-
-	@Column({ type: String })
-	role: GlobalRole;
-
-	@OneToMany('AuthIdentity', 'user')
-	authIdentities: AuthIdentity[];
-
-	@OneToMany('ApiKey', 'user')
-	apiKeys: ApiKey[];
+	@ManyToOne(() => Role)
+	@JoinColumn({ name: 'roleSlug', referencedColumnName: 'slug' })
+	role: Role;
 
 	@OneToMany('SharedWorkflow', 'user')
 	sharedWorkflows: SharedWorkflow[];
@@ -87,52 +70,57 @@ export class User extends WithTimestamps implements IUser, AuthPrincipal {
 	@Column({ type: Boolean, default: false })
 	disabled: boolean;
 
-	@BeforeInsert()
-	@BeforeUpdate()
-	preUpsertHook(): void {
-		this.email = this.email?.toLowerCase() ?? null;
-	}
+	/** Both kinds of account have settings. */
+	@JsonColumn({ nullable: true })
+	settings: IUserSettings | null;
+
+	/*
+	 * These three are `NOT NULL`, so the column metadata stays here although only a
+	 * person uses them. TypeORM marks every column of a child entity as nullable
+	 * and, after a save, sets an unset nullable column to `null`. On a child, the
+	 * next save of the same object would write `NULL` and fail. They are
+	 * `protected`, and `Person` exposes them, so a read on a `User` does not compile.
+	 */
 
 	@Column({ type: Boolean, default: false })
-	mfaEnabled: boolean;
-
-	@Column({ type: String, nullable: true })
-	mfaSecret?: string | null;
+	protected mfaEnabled: boolean;
 
 	@Column({ type: 'simple-array', default: '' })
-	mfaRecoveryCodes: string[];
+	protected mfaRecoveryCodes: string[];
 
-	@Column({ type: 'date', nullable: true })
-	lastActiveAt?: Date | null;
+	@Column({ type: 'int', default: 0 })
+	protected sessionGeneration: number;
 
-	/**
-	 * Whether the user is pending setup completion.
+	/*
+	 * TypeORM runs the listeners of a child entity on every row of the table,
+	 * so the listeners live here and each child overrides the method.
 	 */
-	isPending: boolean;
+
+	@BeforeInsert()
+	@BeforeUpdate()
+	preUpsertHook(): void {}
 
 	@AfterLoad()
 	@AfterUpdate()
-	computeIsPending(): void {
-		this.isPending = this.password === null && this.role !== 'global:owner';
+	computeIsPending(): void {}
+
+	/**
+	 * Leaves out the secret columns. They are dropped here, not in a child, so
+	 * that an instance of any class never serializes them.
+	 */
+	toJSON(): Record<string, unknown> {
+		return Object.fromEntries(
+			Object.entries(this).filter(([column]) => !SECRET_COLUMNS.has(column)),
+		);
 	}
 
-	toJSON() {
-		const { password, mfaSecret, mfaRecoveryCodes, ...rest } = this;
-		return rest;
-	}
-
-	createPersonalProjectName() {
-		if (this.firstName && this.lastName && this.email) {
-			return `${this.firstName} ${this.lastName} <${this.email}>`;
-		} else if (this.email) {
-			return `<${this.email}>`;
-		} else {
-			return 'Unnamed Project';
-		}
-	}
-
+	/**
+	 * The account as a workflow sees it. Each kind overrides this. A plain `User`
+	 * comes from a query that did not select `kind`, which is a bug.
+	 */
 	toIUser(): IUser {
-		const { id, email, firstName, lastName } = this;
-		return { id, email, firstName, lastName };
+		throw new UnexpectedError('toIUser needs a Person or a ServiceAccount', {
+			extra: { userId: this.id },
+		});
 	}
 }

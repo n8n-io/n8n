@@ -1,455 +1,224 @@
-import { testDb } from '@n8n/backend-test-utils';
-import type { AuthenticatedRequest } from '@n8n/db';
-import { ApiKeyRepository, UserRepository } from '@n8n/db';
-import { Container } from '@n8n/di';
-import { getOwnerOnlyApiKeyScopes, type ApiKeyScope } from '@n8n/permissions';
-import type { Response, NextFunction } from 'express';
-import { mock, mockDeep } from 'jest-mock-extended';
-import { DateTime } from 'luxon';
-import type { InstanceSettings } from 'n8n-core';
-import { randomString } from 'n8n-workflow';
-import type { OpenAPIV3 } from 'openapi-types';
+import type { Logger } from '@n8n/backend-common';
+import type { ApiKey, ApiKeyRepository, User } from '@n8n/db';
+import { GLOBAL_MEMBER_ROLE, ServiceAccount, ServiceAccountDetails } from '@n8n/db';
+import { hasGlobalScope } from '@n8n/permissions';
+import type { SelectQueryBuilder } from '@n8n/typeorm';
+import { mock } from 'vitest-mock-extended';
 
-import type { EventService } from '@/events/event.service';
-import { createAdminWithApiKey, createOwnerWithApiKey } from '@test-integration/db/users';
-import { retryUntil } from '@test-integration/retry-until';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
+import type { UserManagementMailer } from '@/user-management/email';
 
-import { JwtService } from '../jwt.service';
-import { LastActiveAtService } from '../last-active-at.service';
+import type { JwtService } from '@n8n/backend-services';
 import { PublicApiKeyService } from '../public-api-key.service';
 
-const mockReqWith = (apiKey: string, path: string, method: string) => {
-	return mock<AuthenticatedRequest>({
-		path,
-		method,
-		headers: {
-			'x-n8n-api-key': apiKey,
-		},
-	});
-};
-
-const instanceSettings = mock<InstanceSettings>({ encryptionKey: 'test-key' });
-
-const eventService = mock<EventService>();
-
-const securitySchema = mock<OpenAPIV3.ApiKeySecurityScheme>({
-	name: 'X-N8N-API-KEY',
-});
-
-const jwtService = new JwtService(instanceSettings);
-
-let userRepository: UserRepository;
-let apiKeyRepository: ApiKeyRepository;
-let lastActiveAtService: LastActiveAtService;
-let publicApiKeyService: PublicApiKeyService;
+vi.mock('@n8n/permissions', async () => ({
+	...(await vi.importActual<typeof import('@n8n/permissions')>('@n8n/permissions')),
+	hasGlobalScope: vi.fn(),
+}));
 
 describe('PublicApiKeyService', () => {
-	beforeEach(async () => {
-		await testDb.truncate(['User']);
-		jest.clearAllMocks();
+	const apiKeyRepository = mock<ApiKeyRepository>();
+	const jwtService = mock<JwtService>();
+	const mailer = mock<UserManagementMailer>();
+	const logger = mock<Logger>();
+
+	const service = new PublicApiKeyService(apiKeyRepository, jwtService, mailer, logger);
+
+	const hasGlobalScopeMock = vi.mocked(hasGlobalScope);
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mailer.notifyApiKeyRevoked.mockResolvedValue({ emailSent: true });
 	});
 
-	beforeAll(async () => {
-		await testDb.init();
-		userRepository = Container.get(UserRepository);
-		apiKeyRepository = Container.get(ApiKeyRepository);
-		lastActiveAtService = Container.get(LastActiveAtService);
-		publicApiKeyService = new PublicApiKeyService(
-			apiKeyRepository,
-			userRepository,
-			jwtService,
-			eventService,
-			lastActiveAtService,
-		);
+	describe('getRedactedApiKeys', () => {
+		it('shows a service account owner by its name with no last name and an empty email', async () => {
+			hasGlobalScopeMock.mockReturnValue(false);
+			const serviceAccount = Object.assign(new ServiceAccount(), {
+				id: 'sa-1',
+				role: GLOBAL_MEMBER_ROLE,
+				details: Object.assign(new ServiceAccountDetails(), { name: 'Deploy bot' }),
+			});
+			const apiKey = mock<ApiKey>({
+				id: 'key-1',
+				label: 'Deploy key',
+				apiKey: 'n8n_api_xxxxxxxaaa5',
+				userId: 'sa-1',
+				user: serviceAccount,
+			});
+			const qb = mock<SelectQueryBuilder<ApiKey>>();
+			qb.leftJoinAndSelect.mockReturnValue(qb);
+			qb.setFindOptions.mockReturnValue(qb);
+			qb.getManyAndCount.mockResolvedValue([[apiKey], 1]);
+			apiKeyRepository.createQueryBuilder.mockReturnValue(qb);
+
+			const result = await service.getRedactedApiKeys(serviceAccount);
+
+			expect(result.items[0].owner).toEqual({
+				id: 'sa-1',
+				firstName: 'Deploy bot',
+				lastName: null,
+				email: '',
+			});
+		});
 	});
 
-	afterAll(async () => {
-		await testDb.terminate();
-	});
-
-	describe('getAuthMiddleware', () => {
-		it('should return false if api key is invalid', async () => {
-			//Arrange
-
-			const apiKey = 'invalid';
-			const path = '/test';
-			const method = 'GET';
-			const apiVersion = 'v1';
-
-			const middleware = publicApiKeyService.getAuthMiddleware(apiVersion);
-
-			//Act
-
-			const response = await middleware(mockReqWith(apiKey, path, method), {}, securitySchema);
-
-			//Assert
-
-			expect(response).toBe(false);
+	describe('deleteApiKey', () => {
+		const apiKey = mock<ApiKey>({
+			id: 'key-1',
+			userId: 'owner-1',
+			user: mock<User>({ id: 'owner-1' }),
 		});
 
-		it('should return false if valid api key is not in database', async () => {
-			//Arrange
+		const owner = mock<User>({ id: 'owner-1' });
+		const admin = mock<User>({ id: 'admin-1' });
 
-			const apiKey = jwtService.sign({ sub: '123' });
-			const path = '/test';
-			const method = 'GET';
-			const apiVersion = 'v1';
+		it('does not send an email when the owner deletes their own key', async () => {
+			hasGlobalScopeMock.mockReturnValue(false);
+			apiKeyRepository.findOne.mockResolvedValue(apiKey);
+			apiKeyRepository.delete.mockResolvedValue({ affected: 1, raw: [] });
 
-			const middleware = publicApiKeyService.getAuthMiddleware(apiVersion);
+			const result = await service.deleteApiKey(owner, 'key-1');
 
-			//Act
-
-			const response = await middleware(mockReqWith(apiKey, path, method), {}, securitySchema);
-
-			//Assert
-
-			expect(response).toBe(false);
+			expect(result).toEqual({ isOwn: true });
+			expect(mailer.notifyApiKeyRevoked).not.toHaveBeenCalled();
 		});
 
-		it('should return true if valid api key exist in the database', async () => {
-			//Arrange
+		it('delegates the revocation email to the mailer when an admin revokes another user’s key', async () => {
+			hasGlobalScopeMock.mockReturnValue(true);
+			apiKeyRepository.findOne.mockResolvedValue(apiKey);
+			apiKeyRepository.delete.mockResolvedValue({ affected: 1, raw: [] });
 
-			const path = '/test';
-			const method = 'GET';
-			const apiVersion = 'v1';
+			const result = await service.deleteApiKey(admin, 'key-1');
 
-			const owner = await createOwnerWithApiKey();
+			expect(result).toEqual({ isOwn: false });
+			expect(mailer.notifyApiKeyRevoked).toHaveBeenCalledWith({ apiKey, revoker: admin });
+		});
 
-			const [{ apiKey }] = owner.apiKeys;
+		it('logs and swallows when the revocation email fails to send', async () => {
+			hasGlobalScopeMock.mockReturnValue(true);
+			apiKeyRepository.findOne.mockResolvedValue(apiKey);
+			apiKeyRepository.delete.mockResolvedValue({ affected: 1, raw: [] });
+			mailer.notifyApiKeyRevoked.mockRejectedValueOnce(new Error('smtp down'));
 
-			const middleware = publicApiKeyService.getAuthMiddleware(apiVersion);
+			const result = await service.deleteApiKey(admin, 'key-1');
 
-			//Act
-
-			const response = await middleware(mockReqWith(apiKey, path, method), {}, securitySchema);
-
-			//Assert
-
-			expect(response).toBe(true);
-			expect(eventService.emit).toHaveBeenCalledTimes(1);
-			expect(eventService.emit).toHaveBeenCalledWith(
-				'public-api-invoked',
+			expect(result).toEqual({ isOwn: false });
+			// Flush microtasks so the fire-and-forget catch has a chance to run.
+			await new Promise(setImmediate);
+			expect(logger.error).toHaveBeenCalledWith(
+				'Failed to send API key revocation email',
 				expect.objectContaining({
-					userId: owner.id,
-					path,
-					method,
-					apiVersion: 'v1',
+					apiKeyId: 'key-1',
+					ownerId: 'owner-1',
+					error: 'smtp down',
 				}),
 			);
 		});
 
-		it('should return false if expired JWT is used', async () => {
-			//Arrange
+		it('throws NotFoundError when the API key does not exist', async () => {
+			hasGlobalScopeMock.mockReturnValue(false);
+			apiKeyRepository.findOne.mockResolvedValue(null);
 
-			const path = '/test';
-			const method = 'GET';
-			const apiVersion = 'v1';
+			await expect(service.deleteApiKey(owner, 'missing')).rejects.toThrow(NotFoundError);
+			expect(mailer.notifyApiKeyRevoked).not.toHaveBeenCalled();
+		});
+	});
 
-			const dateInThePast = DateTime.now().minus({ days: 1 }).toUnixInteger();
+	describe('rotateApiKey', () => {
+		const owner = mock<User>({ id: 'owner-1' });
 
-			const owner = await createOwnerWithApiKey({
-				expiresAt: dateInThePast,
+		it('re-issues the token in place, preserving expiry and resetting lastUsedAt', async () => {
+			const futureExp = Math.floor(Date.now() / 1000) + 3600;
+			const existingKey = mock<ApiKey>({
+				id: 'key-1',
+				userId: 'owner-1',
+				apiKey: 'old-token',
+				lastUsedAt: new Date(),
 			});
 
-			const [{ apiKey }] = owner.apiKeys;
+			apiKeyRepository.findOne.mockResolvedValue(existingKey);
+			jwtService.decodeUnverified.mockReturnValue({ exp: futureExp });
+			jwtService.sign.mockReturnValue('new-token');
 
-			const middleware = publicApiKeyService.getAuthMiddleware(apiVersion);
+			const result = await service.rotateApiKey(owner, 'key-1');
 
-			//Act
-
-			const response = await middleware(mockReqWith(apiKey, path, method), {}, securitySchema);
-
-			//Assert
-
-			expect(response).toBe(false);
+			expect(jwtService.sign).toHaveBeenCalledWith(
+				'publicApiKey',
+				expect.objectContaining({ sub: 'owner-1' }),
+				expect.objectContaining({ expiresIn: expect.any(Number) }),
+			);
+			// Update is scoped to the owner, mirroring updateApiKeyForUser.
+			expect(apiKeyRepository.update).toHaveBeenCalledWith(
+				{ id: 'key-1', userId: 'owner-1' },
+				{ apiKey: 'new-token', lastUsedAt: null },
+			);
+			// The loaded entity is mutated and returned — no extra re-read query.
+			expect(apiKeyRepository.findOneByOrFail).not.toHaveBeenCalled();
+			expect(result).toBe(existingKey);
+			expect(result.apiKey).toBe('new-token');
+			expect(result.lastUsedAt).toBeNull();
 		});
 
-		it('should work with non JWT (legacy) api keys', async () => {
-			//Arrange
+		it('throws NotFoundError for a missing or non-owned key', async () => {
+			apiKeyRepository.findOne.mockResolvedValue(null);
 
-			const path = '/test';
-			const method = 'GET';
-			const apiVersion = 'v1';
-			const legacyApiKey = `n8n_api_${randomString(10)}`;
+			await expect(service.rotateApiKey(owner, 'missing')).rejects.toThrow(NotFoundError);
+			expect(apiKeyRepository.update).not.toHaveBeenCalled();
+		});
 
-			const owner = await createOwnerWithApiKey();
+		it('throws BadRequestError and leaves the token untouched when the key is expired', async () => {
+			const pastExp = Math.floor(Date.now() / 1000) - 3600;
+			apiKeyRepository.findOne.mockResolvedValue(
+				mock<ApiKey>({ id: 'key-1', userId: 'owner-1', apiKey: 'old-token' }),
+			);
+			jwtService.decodeUnverified.mockReturnValue({ exp: pastExp });
 
-			const [{ apiKey }] = owner.apiKeys;
+			await expect(service.rotateApiKey(owner, 'key-1')).rejects.toThrow(BadRequestError);
+			expect(apiKeyRepository.update).not.toHaveBeenCalled();
+		});
+	});
 
-			await Container.get(ApiKeyRepository).update({ apiKey }, { apiKey: legacyApiKey });
+	describe('createPublicApiKeyForUser', () => {
+		const user = mock<User>({ id: 'user-1' });
+		const now = new Date('2026-01-01T00:00:00.000Z');
+		const nowInSeconds = now.getTime() / 1000;
 
-			const middleware = publicApiKeyService.getAuthMiddleware(apiVersion);
+		beforeEach(() => {
+			vi.setSystemTime(now);
+			jwtService.sign.mockReturnValue('new-token');
+		});
 
-			//Act
+		afterEach(() => {
+			vi.useRealTimers();
+		});
 
-			const response = await middleware(
-				mockReqWith(legacyApiKey, path, method),
+		it('signs a token without expiry when expiresAt is null', async () => {
+			await service.createPublicApiKeyForUser(user, {
+				label: 'My API Key',
+				expiresAt: null,
+				scopes: ['workflow:create'],
+			});
+
+			expect(jwtService.sign).toHaveBeenCalledWith(
+				'publicApiKey',
+				expect.objectContaining({ sub: 'user-1' }),
 				{},
-				securitySchema,
-			);
-
-			//Assert
-
-			expect(response).toBe(true);
-			expect(eventService.emit).toHaveBeenCalledTimes(1);
-			expect(eventService.emit).toHaveBeenCalledWith(
-				'public-api-invoked',
-				expect.objectContaining({
-					userId: owner.id,
-					path,
-					method,
-					apiVersion: 'v1',
-				}),
 			);
 		});
 
-		it('should update last active at for the user', async () => {
-			// Arrange
-			const path = '/test';
-			const method = 'GET';
-			const apiVersion = 'v1';
-
-			const owner = await createOwnerWithApiKey();
-
-			const [{ apiKey }] = owner.apiKeys;
-
-			const middleware = publicApiKeyService.getAuthMiddleware(apiVersion);
-
-			// Act
-
-			await middleware(mockReqWith(apiKey, path, method), {}, securitySchema);
-
-			// Wait for the fire and forget job to complete
-			await new Promise((resolve) => setTimeout(resolve, 1000));
-
-			// Assert
-			// Poll the database to check if lastActiveAt was updated
-			await retryUntil(async () => {
-				const userOnDb = await userRepository.findOneByOrFail({ id: owner.id });
-
-				expect(userOnDb.lastActiveAt).toBeDefined();
-				expect(DateTime.fromSQL(userOnDb.lastActiveAt!.toString()).toJSDate().getTime()).toEqual(
-					DateTime.now().startOf('day').toMillis(),
-				);
+		it('signs an expired token when expiresAt is 0', async () => {
+			await service.createPublicApiKeyForUser(user, {
+				label: 'My API Key',
+				expiresAt: 0,
+				scopes: ['workflow:create'],
 			});
-		});
-	});
 
-	describe('redactApiKey', () => {
-		it('should redact api key', async () => {
-			//Arrange
-
-			const jwt =
-				'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE0ODUxNDA5ODQsImlhdCI6MTQ4NTEzNzM4NCwiaXNzIjoiYWNtZS5jb20iLCJzdWIiOiIyOWFjMGMxOC0wYjRhLTQyY2YtODJmYy0wM2Q1NzAzMThhMWQiLCJhcHBsaWNhdGlvbklkIjoiNzkxMDM3MzQtOTdhYi00ZDFhLWFmMzctZTAwNmQwNWQyOTUyIiwicm9sZXMiOltdfQ.Mp0Pcwsz5VECK11Kf2ZZNF_SMKu5CgBeLN9ZOP04kZo';
-
-			//Act
-
-			const redactedApiKey = publicApiKeyService.redactApiKey(jwt);
-
-			//Assert
-
-			expect(redactedApiKey).toBe('******4kZo');
-		});
-	});
-
-	describe('removeOwnerOnlyScopesFromApiKeys', () => {
-		it("it should remove all owner only scopes from user's API keys", async () => {
-			// Arrange
-
-			const adminUser = await createAdminWithApiKey();
-			const apiKeyId = adminUser.apiKeys[0].id;
-			const ownerOnlyScopes = getOwnerOnlyApiKeyScopes();
-
-			// Act
-
-			await publicApiKeyService.removeOwnerOnlyScopesFromApiKeys(adminUser);
-
-			// Assert
-
-			const apiKeyOnDb = await apiKeyRepository.findOneByOrFail({ id: apiKeyId });
-
-			expect(ownerOnlyScopes.some((ownerScope) => apiKeyOnDb.scopes.includes(ownerScope))).toBe(
-				false,
+			expect(jwtService.sign).toHaveBeenCalledWith(
+				'publicApiKey',
+				expect.objectContaining({ sub: 'user-1' }),
+				{ expiresIn: -nowInSeconds },
 			);
-		});
-	});
-
-	describe('getApiKeyScopedMiddleware', () => {
-		it('should allow access when API key has required scope', async () => {
-			// Arrange
-			const owner = await createOwnerWithApiKey({
-				scopes: ['workflow:read', 'user:read'],
-			});
-			const [{ apiKey }] = owner.apiKeys;
-
-			const requiredScope = 'workflow:read' as ApiKeyScope;
-
-			const req = mockReqWith(apiKey, '/test', 'GET');
-
-			const res = mockDeep<Response>();
-
-			res.status.mockReturnThis();
-			res.json.mockReturnThis();
-
-			const next = jest.fn() as NextFunction;
-
-			// Act
-			const middleware = publicApiKeyService.getApiKeyScopeMiddleware(requiredScope);
-			await middleware(req, res, next);
-
-			// Assert
-			expect(next).toHaveBeenCalled();
-			expect(res.status).not.toHaveBeenCalled();
-			expect(res.json).not.toHaveBeenCalled();
-		});
-
-		it('should deny access when API key does not have required scope', async () => {
-			// Arrange
-			const owner = await createOwnerWithApiKey({
-				scopes: ['user:read'],
-			});
-			const [{ apiKey }] = owner.apiKeys;
-
-			const requiredScope = 'workflow:read' as ApiKeyScope;
-
-			const req = mockReqWith(apiKey, '/test', 'GET');
-
-			const res = mockDeep<Response>();
-
-			res.status.mockReturnThis();
-			res.json.mockReturnThis();
-
-			const next = jest.fn() as NextFunction;
-
-			// Act
-			const middleware = publicApiKeyService.getApiKeyScopeMiddleware(requiredScope);
-			await middleware(req, res, next);
-
-			// Assert
-			expect(next).not.toHaveBeenCalled();
-			expect(res.status).toHaveBeenCalledWith(403);
-			expect(res.json).toHaveBeenCalledWith({ message: 'Forbidden' });
-		});
-
-		it('should deny access when API key is invalid', async () => {
-			// Arrange
-			const invalidApiKey = 'invalid-api-key';
-			const requiredScope = 'workflow:read' as ApiKeyScope;
-
-			const req = mockReqWith(invalidApiKey, '/test', 'GET');
-
-			const res = mockDeep<Response>();
-
-			res.status.mockReturnThis();
-			res.json.mockReturnThis();
-
-			const next = jest.fn() as NextFunction;
-
-			// Act
-			const middleware = publicApiKeyService.getApiKeyScopeMiddleware(requiredScope);
-			await middleware(req, res, next);
-
-			// Assert
-			expect(next).not.toHaveBeenCalled();
-			expect(res.status).toHaveBeenCalledWith(403);
-			expect(res.json).toHaveBeenCalledWith({ message: 'Forbidden' });
-		});
-
-		it('should deny access when header x-n8n-api-key is not present', async () => {
-			// Arrange
-
-			const requiredScope = 'workflow:read' as ApiKeyScope;
-
-			const req = mock<AuthenticatedRequest>({
-				path: '/test',
-				method: 'GET',
-			});
-
-			const res = mockDeep<Response>();
-
-			res.status.mockReturnThis();
-			res.json.mockReturnThis();
-
-			const next = jest.fn() as NextFunction;
-
-			// Act
-			const middleware = publicApiKeyService.getApiKeyScopeMiddleware(requiredScope);
-			await middleware(req, res, next);
-
-			// Assert
-			expect(next).not.toHaveBeenCalled();
-			expect(res.status).toHaveBeenCalledWith(401);
-			expect(res.json).toHaveBeenCalled();
-		});
-	});
-
-	describe('apiKeyHasValidScopes', () => {
-		it('should return true if API key has the required scope', async () => {
-			// Arrange
-
-			const owner = await createOwnerWithApiKey({
-				scopes: ['workflow:read', 'user:read'],
-			});
-
-			const apiKey = owner.apiKeys[0].apiKey;
-			const requiredScope = 'workflow:read' as ApiKeyScope;
-
-			// Act
-			const result = await publicApiKeyService.apiKeyHasValidScopes(apiKey, requiredScope);
-
-			// Assert
-			expect(result).toBe(true);
-		});
-
-		it('should return false if API key does not have the required scope', async () => {
-			// Arrange
-
-			const owner = await createOwnerWithApiKey({
-				scopes: ['user:read'],
-			});
-
-			const apiKey = owner.apiKeys[0].apiKey;
-			const requiredScope = 'workflow:read' as ApiKeyScope;
-
-			// Act
-			const result = await publicApiKeyService.apiKeyHasValidScopes(apiKey, requiredScope);
-
-			// Assert
-			expect(result).toBe(false);
-		});
-	});
-
-	describe('apiKeyHasValidScopesForRole', () => {
-		it('should return true if API key has the required scope for the role', async () => {
-			// Arrange
-			const ownerOnlyScopes = getOwnerOnlyApiKeyScopes();
-
-			// Act
-
-			const result = publicApiKeyService.apiKeyHasValidScopesForRole(
-				'global:owner',
-				ownerOnlyScopes,
-			);
-
-			// Assert
-
-			expect(result).toBe(true);
-		});
-
-		it('should return false if API key does not have the required scope for the role', async () => {
-			// Arrange
-			const ownerOnlyScopes = getOwnerOnlyApiKeyScopes();
-
-			// Act
-
-			const result = publicApiKeyService.apiKeyHasValidScopesForRole(
-				'global:member',
-				ownerOnlyScopes,
-			);
-
-			// Assert
-
-			expect(result).toBe(false);
 		});
 	});
 });

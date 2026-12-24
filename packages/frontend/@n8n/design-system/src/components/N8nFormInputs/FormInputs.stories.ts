@@ -1,34 +1,40 @@
-import { action } from '@storybook/addon-actions';
-import type { StoryFn } from '@storybook/vue3';
+import type { StoryFn } from '@storybook/vue3-vite';
+import { action } from 'storybook/actions';
 
 import N8nFormInputs from './FormInputs.vue';
 
 export default {
-	title: 'Modules/FormInputs',
+	title: 'Core/FormInputs',
+	tags: ['visual'],
 	component: N8nFormInputs,
 	argTypes: {},
 	parameters: {
-		backgrounds: { default: '--color-background-light' },
+		backgrounds: { default: '--color--background--light-2' },
+		docs: {
+			description: {
+				component: 'A form that renders its fields from a schema.',
+			},
+		},
 	},
 };
 
 const methods = {
-	onChange: action('change'),
 	onSubmit: action('submit'),
+	onFormChange: action('form-change'),
 };
 
-const Template: StoryFn = (args, { argTypes }) => ({
+const Template: StoryFn = (args) => ({
 	setup: () => ({ args }),
-	props: Object.keys(argTypes),
 	components: {
 		N8nFormInputs,
 	},
-	template: '<n8n-form-inputs v-bind="args" @submit="onSubmit" @change="onChange" />',
+	template:
+		'<div style="max-width: 420px;"><n8n-form-inputs v-bind="args" @submit="onSubmit" @change="onFormChange" /></div>',
 	methods,
 });
 
-export const FormInputs = Template.bind({});
-FormInputs.args = {
+export const SchemaDriven = Template.bind({});
+SchemaDriven.args = {
 	columnView: true,
 	inputs: [
 		{
@@ -72,25 +78,35 @@ FormInputs.args = {
 				],
 			},
 		},
+	],
+};
+
+export const SchemaDrivenSmallTags = Template.bind({});
+SchemaDrivenSmallTags.args = {
+	columnView: true,
+	tagSize: 'small',
+	inputs: [
 		{
-			name: 'agree',
+			name: 'automationGoal',
 			properties: {
-				type: 'checkbox',
-				label:
-					'Signup for newsletter and somebody from our marketing team will get in touch with you as soon as possible. You will not spam you, just want to send you some love every now and then ❤️',
-				labelSize: 'small',
-				tooltipText: 'Check this if you agree to be contacted by our marketing team',
+				type: 'multi-select',
+				label: 'What are you looking to automate?',
+				options: [
+					{
+						label: 'Marketing',
+						value: 'marketing',
+					},
+					{
+						label: 'Sales',
+						value: 'sales',
+					},
+					{
+						label: 'Other',
+						value: 'other',
+					},
+				],
 			},
-		},
-		{
-			name: 'activate',
-			properties: {
-				type: 'toggle',
-				label: 'Activated',
-				activeColor: '#13ce66',
-				inactiveColor: '#8899AA',
-				tooltipText: 'Check this if you agree to be contacted by our marketing team',
-			},
+			initialValue: ['marketing', 'other'],
 		},
 	],
 };

@@ -12,7 +12,7 @@ import type {
 	IDataObject,
 	IExecuteFunctions,
 } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { validateEntry } from '../../Set/v2/helpers/utils';
 import {
@@ -242,7 +242,9 @@ export const metricHandlers = {
 				},
 			);
 		}
-		const chain = chatPrompt.pipe(llm.withStructuredOutput(responseSchema));
+		const chain = chatPrompt.pipe(
+			llm.withStructuredOutput<z.infer<typeof responseSchema>>(responseSchema),
+		);
 
 		try {
 			const response = await chain.invoke({
@@ -333,7 +335,9 @@ export const metricHandlers = {
 				},
 			);
 		}
-		const chain = chatPrompt.pipe(llm.withStructuredOutput(responseSchema));
+		const chain = chatPrompt.pipe(
+			llm.withStructuredOutput<z.infer<typeof responseSchema>>(responseSchema),
+		);
 
 		try {
 			const response = await chain.invoke({

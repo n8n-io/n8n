@@ -1,7 +1,13 @@
 {
     "type": "object",
     "properties": {
-        "@odata.context": {
+        "businessPhones": {
+            "type": "array",
+            "items": {
+                "type": "string"
+            }
+        },
+        "department": {
             "type": "string"
         },
         "displayName": {
@@ -10,20 +16,6 @@
         "id": {
             "type": "string"
         },
-        "mobilePhone": {
-            "type": "null"
-        },
-        "officeLocation": {
-            "type": "null"
-        },
-        "passwordProfile": {
-            "type": "object",
-            "properties": {
-                "forceChangePasswordNextSignIn": {
-                    "type": "boolean"
-                }
-            }
-        },
         "preferredLanguage": {
             "type": "null"
         },
@@ -31,5 +23,5 @@
             "type": "string"
         }
     },
-    "version": 1
+    "version": 4
 }

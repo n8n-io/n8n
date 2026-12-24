@@ -1,0 +1,177 @@
+<script setup lang="ts">
+import { computed, onMounted } from 'vue';
+import { ABOUT_MODAL_KEY } from '../constants';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { useToast } from '@n8n/composables/useToast';
+import { useClipboard } from '@n8n/composables/useClipboard';
+import { useDebugInfo } from '@/app/composables/useDebugInfo';
+import { useInstanceRegistryStore } from '@n8n/frontend-module-instance-registry';
+import { useI18n } from '@n8n/i18n';
+import { getThirdPartyLicenses } from '@n8n/rest-api-client';
+import { useUIStore } from '@/app/stores/ui.store';
+
+import {
+	N8nButton,
+	N8nDialog,
+	N8nDialogBody,
+	N8nIcon,
+	N8nItem,
+	N8nItemGroup,
+	N8nText,
+} from '@n8n/design-system';
+
+defineOptions({ inheritAttrs: false });
+
+const SOURCE_CODE_HOST = 'github.com/n8n-io/n8n';
+const SOURCE_CODE_URL = `https://${SOURCE_CODE_HOST}`;
+const LICENSE_URL = `${SOURCE_CODE_URL}/blob/master/LICENSE.md`;
+
+const toast = useToast();
+const i18n = useI18n();
+const debugInfo = useDebugInfo();
+const clipboard = useClipboard();
+const rootStore = useRootStore();
+const instanceRegistryStore = useInstanceRegistryStore();
+const uiStore = useUIStore();
+const modalOpen = computed(() => uiStore.modalsById[ABOUT_MODAL_KEY]?.open === true);
+
+onMounted(async () => {
+	await instanceRegistryStore.fetchClusterInfo();
+});
+
+function onDialogOpenUpdate(open: boolean) {
+	if (!open) uiStore.closeModal(ABOUT_MODAL_KEY);
+}
+
+const copyInstanceId = async () => {
+	await clipboard.copy(rootStore.instanceId);
+	toast.showMessage({ title: i18n.baseText('about.instanceID.copied'), type: 'success' });
+};
+
+const downloadThirdPartyLicenses = async () => {
+	try {
+		const thirdPartyLicenses = await getThirdPartyLicenses(rootStore.restApiContext);
+
+		const blob = new File([thirdPartyLicenses], 'THIRD_PARTY_LICENSES.md', {
+			type: 'text/markdown',
+		});
+		window.open(URL.createObjectURL(blob));
+	} catch (error) {
+		toast.showToast({
+			title: i18n.baseText('about.thirdPartyLicenses.downloadError'),
+			message: error.message,
+			type: 'error',
+		});
+	}
+};
+
+const copyDebugInfoToClipboard = async () => {
+	toast.showToast({
+		title: i18n.baseText('about.debug.toast.title'),
+		message: i18n.baseText('about.debug.toast.message'),
+		type: 'info',
+		duration: 5000,
+	});
+	await clipboard.copy(debugInfo.generateDebugInfo());
+};
+</script>
+
+<template>
+	<N8nDialog
+		:open="modalOpen"
+		size="large"
+		:header="i18n.baseText('about.aboutN8n')"
+		:aria-description="i18n.baseText('about.ariaDescription')"
+		data-test-id="about-modal"
+		@update:open="onDialogOpenUpdate"
+	>
+		<N8nDialogBody>
+			<N8nItemGroup :class="$style.group">
+				<N8nItem :title="i18n.baseText('about.n8nVersion')">
+					<template #actions>
+						<N8nText step="sm" color="text-dark" data-test-id="about-modal-version">
+							{{ rootStore.versionCli }}
+						</N8nText>
+					</template>
+				</N8nItem>
+
+				<N8nItem
+					:title="i18n.baseText('about.instanceID')"
+					:description="rootStore.instanceId"
+					:description-lines="1"
+				>
+					<template #actions>
+						<N8nButton
+							variant="outline"
+							size="medium"
+							icon="copy"
+							:label="i18n.baseText('generic.copy')"
+							data-test-id="about-modal-copy-instance-id"
+							@click="copyInstanceId"
+						/>
+					</template>
+				</N8nItem>
+
+				<N8nItem :title="i18n.baseText('about.sourceCode')" :description="SOURCE_CODE_HOST">
+					<template #actions>
+						<N8nButton variant="outline" size="medium" :href="SOURCE_CODE_URL" target="_blank">
+							{{ i18n.baseText('generic.open') }}
+							<N8nIcon icon="external-link" size="small" />
+						</N8nButton>
+					</template>
+				</N8nItem>
+
+				<N8nItem
+					:title="i18n.baseText('about.license')"
+					:description="i18n.baseText('about.n8nLicense')"
+				>
+					<template #actions>
+						<N8nButton variant="outline" size="medium" :href="LICENSE_URL" target="_blank">
+							{{ i18n.baseText('generic.open') }}
+							<N8nIcon icon="external-link" size="small" />
+						</N8nButton>
+					</template>
+				</N8nItem>
+
+				<N8nItem
+					:title="i18n.baseText('about.thirdPartyLicenses')"
+					:description="i18n.baseText('about.thirdPartyLicenses.description')"
+				>
+					<template #actions>
+						<N8nButton
+							variant="outline"
+							size="medium"
+							data-test-id="about-modal-third-party-licenses"
+							@click="downloadThirdPartyLicenses"
+						>
+							{{ i18n.baseText('generic.open') }}
+							<N8nIcon icon="external-link" size="small" />
+						</N8nButton>
+					</template>
+				</N8nItem>
+
+				<N8nItem
+					:title="i18n.baseText('about.debug.title')"
+					:description="i18n.baseText('about.debug.description')"
+				>
+					<template #actions>
+						<N8nButton
+							variant="outline"
+							size="medium"
+							icon="copy"
+							:label="i18n.baseText('generic.copy')"
+							data-test-id="about-modal-copy-debug-info"
+							@click="copyDebugInfoToClipboard"
+						/>
+					</template>
+				</N8nItem>
+			</N8nItemGroup>
+		</N8nDialogBody>
+	</N8nDialog>
+</template>
+
+<style module lang="scss">
+.group {
+	--n8n-item-group--shadow: none;
+}
+</style>

@@ -1,0 +1,83 @@
+import { expect, type Locator } from '@playwright/test';
+
+import { BasePage } from './BasePage';
+
+export class SettingsSsoPage extends BasePage {
+	async goto(): Promise<void> {
+		await this.page.goto('/settings/sso');
+	}
+
+	getProtocolSelect(): Locator {
+		return this.page.getByTestId('sso-auth-protocol-select');
+	}
+
+	async selectOidcProtocol(): Promise<void> {
+		await this.getProtocolSelect().getByRole('combobox').click();
+		await this.getVisiblePopoverOption('OIDC').click();
+	}
+
+	getOidcDiscoveryEndpointInput(): Locator {
+		return this.page.getByTestId('oidc-discovery-endpoint');
+	}
+
+	getOidcClientIdInput(): Locator {
+		return this.page.getByTestId('oidc-client-id');
+	}
+
+	getOidcClientSecretInput(): Locator {
+		return this.page.getByTestId('oidc-client-secret');
+	}
+
+	getOidcLoginToggle(): Locator {
+		return this.page.getByTestId('sso-oidc-toggle');
+	}
+
+	getOidcSaveButton(): Locator {
+		// One static Save settings button saves the SAML or OIDC form and SCIM.
+		return this.page.getByTestId('sso-save');
+	}
+
+	async isOidcLoginEnabled(): Promise<boolean> {
+		const label = await this.getOidcLoginToggle().innerText();
+		return label.includes('Enabled');
+	}
+
+	async enableOidcLogin(): Promise<void> {
+		if (await this.isOidcLoginEnabled()) return;
+		await this.getOidcLoginToggle().click();
+		await this.getVisiblePopoverOption('Enabled').click();
+	}
+
+	/** Fill the OIDC form. */
+	async fillOidcForm(config: {
+		discoveryEndpoint: string;
+		clientId: string;
+		clientSecret: string;
+		enableLogin?: boolean;
+	}): Promise<void> {
+		const discoveryInput = this.getOidcDiscoveryEndpointInput();
+		// Wait for the saved or default URL so the initial load cannot overwrite the new value.
+		await expect(discoveryInput).toHaveValue(/.+/);
+		await discoveryInput.fill(config.discoveryEndpoint);
+
+		await this.getOidcClientIdInput().fill(config.clientId);
+		await this.getOidcClientSecretInput().fill(config.clientSecret);
+
+		if (config.enableLogin !== false) {
+			await this.enableOidcLogin();
+		}
+	}
+
+	/** Save the OIDC configuration and wait for API response. */
+	async saveOidcConfig(): Promise<void> {
+		const responsePromise = this.page.waitForResponse(
+			(res) => res.url().includes('/rest/sso/oidc') && res.request().method() === 'POST',
+		);
+		await this.getOidcSaveButton().click();
+		const response = await responsePromise;
+		if (!response.ok()) {
+			const body = await response.text();
+			throw new Error(`OIDC config save failed: ${response.status()} - ${body}`);
+		}
+	}
+}

@@ -2,7 +2,12 @@ import merge from 'lodash/merge';
 import { DateTime } from 'luxon';
 
 import type { FilterConditionValue, FilterValue } from '../src/interfaces';
-import { arrayContainsValue, executeFilter } from '../src/node-parameters/filter-parameter';
+import {
+	arrayContainsValue,
+	executeFilter,
+	executeFilterConditionAsync,
+	isSingleValueFilterOperator,
+} from '../src/node-parameters/filter-parameter';
 
 type DeepPartial<T> = {
 	[P in keyof T]?: T[P] extends object ? DeepPartial<T[P]> : T[P];
@@ -20,7 +25,7 @@ const filterFactory = (data: DeepPartial<FilterValue> = {}): FilterValue =>
 			combinator: 'and',
 			conditions: [],
 			options: {
-				version: 1,
+				version: 3,
 				leftValue: '',
 				caseSensitive: false,
 				typeValidation: 'strict',
@@ -103,6 +108,78 @@ describe('FilterParameter', () => {
 					}),
 				);
 				expect(result).toBe(false);
+			});
+
+			it('should evaluate regex case insensitive (options.version >= 4)', () => {
+				const result = executeFilter(
+					filterFactory({
+						combinator: 'and',
+						conditions: [
+							{
+								id: '1',
+								leftValue: 'lowercase',
+								rightValue: '[A-Z]',
+								operator: { operation: 'regex', type: 'string' },
+							},
+						],
+						options: { caseSensitive: false, version: 4 },
+					}),
+				);
+				expect(result).toBe(true);
+			});
+
+			it('should evaluate regex case sensitive (options.version >= 4)', () => {
+				const result = executeFilter(
+					filterFactory({
+						combinator: 'and',
+						conditions: [
+							{
+								id: '1',
+								leftValue: 'lowercase',
+								rightValue: '[A-Z]',
+								operator: { operation: 'regex', type: 'string' },
+							},
+						],
+						options: { caseSensitive: true, version: 4 },
+					}),
+				);
+				expect(result).toBe(false);
+			});
+
+			it('should preserve v1-v3 regex behaviour under caseSensitive: false (no i flag applied)', () => {
+				const result = executeFilter(
+					filterFactory({
+						combinator: 'and',
+						conditions: [
+							{
+								id: '1',
+								leftValue: 'lowercase',
+								rightValue: '[A-Z]',
+								operator: { operation: 'regex', type: 'string' },
+							},
+						],
+						options: { caseSensitive: false, version: 3 },
+					}),
+				);
+				expect(result).toBe(false);
+			});
+
+			it('should preserve user-supplied flags when adding i (options.version >= 4)', () => {
+				const result = executeFilter(
+					filterFactory({
+						combinator: 'and',
+						conditions: [
+							{
+								id: '1',
+								leftValue: 'FOO',
+								rightValue: '/foo/g',
+								operator: { operation: 'regex', type: 'string' },
+							},
+						],
+						options: { caseSensitive: false, version: 4 },
+					}),
+				);
+				expect(result).toBe(true);
 			});
 		});
 
@@ -536,6 +613,10 @@ describe('FilterParameter', () => {
 					{ left: 'any string', right: '[a-z]', expected: true },
 					{ left: 'lowercase', right: '[A-Z]', expected: false },
 					{ left: 'foo', right: '/^fo{2}$/g', expected: true },
+					{ left: 'foo', right: 'foo|bar', expected: true },
+					{ left: 'bar', right: 'foo|bar', expected: true },
+					{ left: 'baz', right: 'foo|bar', expected: false },
+					{ left: 'FOO', right: 'foo|bar', expected: true },
 				])('string:regex("$left","$right") === $expected', ({ left, right, expected }) => {
 					const result = executeFilter(
 						filterFactory({
@@ -560,6 +641,8 @@ describe('FilterParameter', () => {
 					{ left: 'any string', right: '[a-z]', expected: false },
 					{ left: 'lowercase', right: '[A-Z]', expected: true },
 					{ left: 'foo', right: '/^fo{2}$/g', expected: false },
+					{ left: 'foo', right: 'foo|bar', expected: false },
+					{ left: 'baz', right: 'foo|bar', expected: true },
 				])('string:notRegex("$left","$right") === $expected', ({ left, right, expected }) => {
 					const result = executeFilter(
 						filterFactory({
@@ -575,9 +658,171 @@ describe('FilterParameter', () => {
 					);
 					expect(result).toBe(expected);
 				});
+
+				it('should use the provided async regex tester for regex operations', async () => {
+					const regexTest = vi.fn(async () => true);
+					const result = await executeFilterConditionAsync(
+						{
+							id: '1',
+							leftValue: 'input',
+							rightValue: '/pattern/i',
+							operator: { operation: 'regex', type: 'string' },
+						},
+						filterFactory().options,
+						regexTest,
+					);
+
+					expect(result).toBe(true);
+					expect(regexTest).toHaveBeenCalledWith('pattern', 'input', 'i');
+				});
+
+				it('should reuse string normalization for async regex operations', async () => {
+					const regexTest = vi.fn(async () => false);
+					const result = await executeFilterConditionAsync(
+						{
+							id: '1',
+							leftValue: 'INPUT',
+							rightValue: 'pattern',
+							operator: { operation: 'notRegex', type: 'string' },
+						},
+						filterFactory().options,
+						regexTest,
+					);
+
+					expect(result).toBe(true);
+					expect(regexTest).toHaveBeenCalledWith('pattern', 'input', '');
+				});
+
+				describe('options.version 4 (case-insensitive regex flag)', () => {
+					it.each([
+						{ left: 'lowercase', right: '[A-Z]', expected: true },
+						{ left: 'UPPER', right: '[a-z]', expected: true },
+						{ left: 'Mixed', right: '^mixed$', expected: true },
+						{ left: 'FOO', right: '/foo/g', expected: true },
+					])(
+						'string:regex("$left","$right") === $expected under caseSensitive:false',
+						({ left, right, expected }) => {
+							const result = executeFilter(
+								filterFactory({
+									conditions: [
+										{
+											id: '1',
+											leftValue: left,
+											rightValue: right,
+											operator: { operation: 'regex', type: 'string' },
+										},
+									],
+									options: { caseSensitive: false, version: 4 },
+								}),
+							);
+							expect(result).toBe(expected);
+						},
+					);
+
+					it.each([
+						{ left: 'lowercase', right: '[A-Z]', expected: false },
+						{ left: 'UPPER', right: '[a-z]', expected: false },
+					])(
+						'string:notRegex("$left","$right") === $expected under caseSensitive:false',
+						({ left, right, expected }) => {
+							const result = executeFilter(
+								filterFactory({
+									conditions: [
+										{
+											id: '1',
+											leftValue: left,
+											rightValue: right,
+											operator: { operation: 'notRegex', type: 'string' },
+										},
+									],
+									options: { caseSensitive: false, version: 4 },
+								}),
+							);
+							expect(result).toBe(expected);
+						},
+					);
+
+					it('should keep caseSensitive:true behaviour under v4', () => {
+						const result = executeFilter(
+							filterFactory({
+								conditions: [
+									{
+										id: '1',
+										leftValue: 'lowercase',
+										rightValue: '[A-Z]',
+										operator: { operation: 'regex', type: 'string' },
+									},
+								],
+								options: { caseSensitive: true, version: 4 },
+							}),
+						);
+						expect(result).toBe(false);
+					});
+
+					it('should add the i flag and keep the left value for async regex operations', async () => {
+						const regexTest = vi.fn(async () => true);
+						const result = await executeFilterConditionAsync(
+							{
+								id: '1',
+								leftValue: 'LOWERCASE',
+								rightValue: '[A-Z]',
+								operator: { operation: 'regex', type: 'string' },
+							},
+							filterFactory({ options: { caseSensitive: false, version: 4 } }).options,
+							regexTest,
+						);
+
+						expect(result).toBe(true);
+						expect(regexTest).toHaveBeenCalledWith('[A-Z]', 'LOWERCASE', 'i');
+					});
+
+					it('should keep existing flags when it adds the i flag for async regex operations', async () => {
+						const regexTest = vi.fn(async () => false);
+						const result = await executeFilterConditionAsync(
+							{
+								id: '1',
+								leftValue: 'FOO',
+								rightValue: '/foo/g',
+								operator: { operation: 'notRegex', type: 'string' },
+							},
+							filterFactory({ options: { caseSensitive: false, version: 4 } }).options,
+							regexTest,
+						);
+
+						expect(result).toBe(true);
+						expect(regexTest).toHaveBeenCalledWith('foo', 'FOO', 'gi');
+					});
+				});
 			});
 
 			describe('number', () => {
+				describe('loose validation', () => {
+					it.each([
+						{ left: 0, expected: false },
+						{ left: 15, expected: false },
+						{ left: -15.4, expected: false },
+						{ left: NaN, expected: true },
+						{ left: null, expected: true },
+						{ left: '', expected: true },
+						{ left: '  ', expected: true },
+						{ left: [], expected: true },
+					])('number:empty($left) === $expected', ({ left, expected }) => {
+						const result = executeFilter(
+							filterFactory({
+								conditions: [
+									{
+										id: '1',
+										leftValue: left,
+										operator: { operation: 'empty', type: 'number' },
+									},
+								],
+								options: { typeValidation: 'loose' },
+							}),
+						);
+						expect(result).toBe(expected);
+					});
+				});
+
 				it.each([
 					{ left: 0, expected: true },
 					{ left: 15, expected: true },
@@ -1298,6 +1543,163 @@ describe('FilterParameter', () => {
 				});
 			});
 
+			describe('number equals with string coercion (loose validation)', () => {
+				it.each([
+					{ left: '200', right: 200, expected: true },
+					{ left: '0', right: 0, expected: true },
+					{ left: '15.5', right: 15.5, expected: true },
+					{ left: '-1', right: -1, expected: true },
+					{ left: '200', right: 201, expected: false },
+				])(
+					'number:equals(string "$left", $right) === $expected with loose validation',
+					({ left, right, expected }) => {
+						const result = executeFilter(
+							filterFactory({
+								conditions: [
+									{
+										id: '1',
+										leftValue: left,
+										rightValue: right,
+										operator: { operation: 'equals', type: 'number' },
+									},
+								],
+								options: { typeValidation: 'loose' },
+							}),
+						);
+						expect(result).toBe(expected);
+					},
+				);
+
+				it('should route HTTP status code 200 to true branch when comparing number equals', () => {
+					const result = executeFilter(
+						filterFactory({
+							conditions: [
+								{
+									id: '1',
+									leftValue: 200,
+									rightValue: 200,
+									operator: { operation: 'equals', type: 'number' },
+								},
+							],
+						}),
+					);
+					expect(result).toBe(true);
+				});
+
+				it('should route HTTP status code as string "200" to true branch with loose validation', () => {
+					const result = executeFilter(
+						filterFactory({
+							conditions: [
+								{
+									id: '1',
+									leftValue: '200',
+									rightValue: 200,
+									operator: { operation: 'equals', type: 'number' },
+								},
+							],
+							options: { typeValidation: 'loose' },
+						}),
+					);
+					expect(result).toBe(true);
+				});
+
+				it('should throw on string value with strict validation', () => {
+					expect(() =>
+						executeFilter(
+							filterFactory({
+								conditions: [
+									{
+										id: '1',
+										leftValue: '200',
+										rightValue: 200,
+										operator: { operation: 'equals', type: 'number' },
+									},
+								],
+								options: { typeValidation: 'strict' },
+							}),
+						),
+					).toThrowError();
+				});
+			});
+
+			describe('unknown operator does not fall through between type cases', () => {
+				it('returns false for unknown number operation matching the reporter scenario (NODE-4872)', () => {
+					// The reporter's workflow contained `operation: 'equal'` (legacy name;
+					// the valid name is 'equals'). Without the break after the `number`
+					// case, execution fell through into `dateTime`, `boolean`, `array`,
+					// `object` before reaching the final warn + return false.
+					const run = () =>
+						executeFilter(
+							filterFactory({
+								conditions: [
+									{
+										id: '1',
+										leftValue: 200,
+										rightValue: 200,
+										operator: { operation: 'equal' as never, type: 'number' },
+									},
+								],
+							}),
+						);
+					expect(run).not.toThrow();
+					expect(run()).toBe(false);
+				});
+
+				it('does not call DateTime methods on a number when operation collides with a DateTime op', () => {
+					// `before` is a valid DateTime operation but not a number operation.
+					// Without the break, falls through to the `dateTime` case and calls
+					// `.toMillis()` on a plain number, throwing TypeError.
+					const run = () =>
+						executeFilter(
+							filterFactory({
+								conditions: [
+									{
+										id: '1',
+										leftValue: 100,
+										rightValue: 50,
+										operator: { operation: 'before' as never, type: 'number' },
+									},
+								],
+							}),
+						);
+					expect(run).not.toThrow();
+					expect(run()).toBe(false);
+				});
+
+				it.each([
+					{
+						type: 'dateTime' as const,
+						leftValue: DateTime.fromISO('2025-01-01'),
+						rightValue: DateTime.fromISO('2025-01-01'),
+					},
+					{ type: 'boolean' as const, leftValue: true, rightValue: false },
+					{ type: 'array' as const, leftValue: [1, 2, 3], rightValue: 1 },
+					{ type: 'object' as const, leftValue: { a: 1 }, rightValue: null },
+				])(
+					'returns false for unknown operation on type=$type',
+					({ type, leftValue, rightValue }) => {
+						const run = () =>
+							executeFilter(
+								filterFactory({
+									conditions: [
+										{
+											id: '1',
+											leftValue: leftValue as never,
+											rightValue: rightValue as never,
+											// `rightType: 'any'` skips right-side coercion, which is not
+											// relevant to the fall-through invariant being tested here.
+											operator: { operation: 'bogus' as never, type, rightType: 'any' },
+										},
+									],
+									options: { typeValidation: 'loose' },
+								}),
+							);
+						expect(run).not.toThrow();
+						expect(run()).toBe(false);
+					},
+				);
+			});
+
 			describe('arrayContainsValue', () => {
 				test('should return true if the array contains the value', () => {
 					expect(arrayContainsValue([1, 2, 3], 2, false)).toBe(true);
@@ -1328,6 +1730,62 @@ describe('FilterParameter', () => {
 					expect(arrayContainsValue(['a', 2, 'c'], 'A', true)).toBe(true);
 					expect(arrayContainsValue(['a', 2, 'c'], 2, false)).toBe(true);
 					expect(arrayContainsValue(['a', 2, 'c'], '2', false)).toBe(false);
+				});
+			});
+
+			describe('isSingleValueFilterOperator', () => {
+				it.each(['exists', 'notExists', 'empty', 'notEmpty', 'true', 'false'])(
+					'returns true for %s without singleValue flag',
+					(operation) => {
+						expect(isSingleValueFilterOperator({ type: 'string', operation })).toBe(true);
+					},
+				);
+
+				it.each([
+					{ type: 'string', operation: 'equals' },
+					{ type: 'string', operation: 'equals', singleValue: false },
+					{ type: 'string', operation: 'equals', singleValue: true },
+					{ type: 'string', operation: 'notEquals', singleValue: true },
+					{ type: 'number', operation: 'gt' },
+					{ type: 'number', operation: 'gt', singleValue: true },
+					{ type: 'string', operation: 'custom', singleValue: true },
+					null,
+					undefined,
+					'exists',
+				])('returns false for %j', (operator) => {
+					expect(isSingleValueFilterOperator(operator)).toBe(false);
+				});
+
+				it('ignores an invalid rightValue in strict mode for a single-value operation without the singleValue flag', () => {
+					const result = executeFilter(
+						filterFactory({
+							conditions: [
+								{
+									id: '1',
+									leftValue: 'hello',
+									rightValue: 123,
+									operator: { operation: 'exists', type: 'string' },
+								},
+							],
+						}),
+					);
+					expect(result).toBe(true);
+				});
+
+				it('keeps master validation behavior when singleValue: true is set on a two-value operation with an invalid rightValue', () => {
+					const result = executeFilter(
+						filterFactory({
+							conditions: [
+								{
+									id: '1',
+									leftValue: 'hello',
+									rightValue: 123,
+									operator: { operation: 'notEquals', type: 'string', singleValue: true },
+								},
+							],
+						}),
+					);
+					expect(result).toBe(true);
 				});
 			});
 		});

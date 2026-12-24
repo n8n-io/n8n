@@ -5,24 +5,40 @@ import {
 	type ICredentialsDecrypted,
 	type ICredentialTestFunctions,
 	type IDataObject,
+	ExecutionBaseError,
+	type INode,
 	type INodeCredentialTestResult,
 	type INodeExecutionData,
 	type INodeType,
 	type INodeTypeDescription,
 	NodeConnectionTypes,
+	NodeOperationError,
 } from 'n8n-workflow';
 
-import { flatten, generatePairedItemData, getResolvables } from '@utils/utilities';
+import { flatten, generatePairedItemData } from '@utils/utilities';
+import { resolveSqlQueryParameters } from '@utils/sql-query-parameters';
 
 import {
+	bindQueryParameters,
 	configurePool,
 	createTableStruct,
 	deleteOperation,
+	describeConnectionError,
 	executeSqlQueryAndPrepareResults,
 	insertOperation,
+	resolveQuery,
 	updateOperation,
 } from './GenericFunctions';
 import type { ITables } from './interfaces';
+
+function toQueryError(node: INode, error: Error, itemIndex?: number) {
+	if (error instanceof ExecutionBaseError) return error;
+
+	const nodeError = new NodeOperationError(node, error, { itemIndex });
+	// The constructor replaces a message that contains a Node.js error code, e.g. EEXIST in the table name TableExists
+	nodeError.message = error.message;
+	return nodeError;
+}
 
 export class MicrosoftSql implements INodeType {
 	description: INodeTypeDescription = {
@@ -30,7 +46,7 @@ export class MicrosoftSql implements INodeType {
 		name: 'microsoftSql',
 		icon: 'file:mssql.svg',
 		group: ['input'],
-		version: [1, 1.1],
+		version: [1, 1.1, 1.2, 1.3],
 		description: 'Get, add and update data in Microsoft SQL',
 		defaults: {
 			name: 'Microsoft SQL',
@@ -99,10 +115,35 @@ export class MicrosoftSql implements INodeType {
 					},
 				},
 				default: '',
-
-				placeholder: 'SELECT id, name FROM product WHERE id < 40',
+				placeholder: 'SELECT id, name FROM product WHERE quantity > $1 AND price <= $2',
 				required: true,
-				description: 'The SQL query to execute',
+				description:
+					"The SQL query to execute. You can use n8n expressions and $1, $2, $3, etc to refer to the 'Query Parameters' set in options below.",
+				hint: 'Consider using query parameters to prevent SQL injection attacks. Add them in the options below',
+			},
+			{
+				displayName: 'Options',
+				name: 'options',
+				type: 'collection',
+				placeholder: 'Add option',
+				default: {},
+				displayOptions: {
+					show: {
+						operation: ['executeQuery'],
+					},
+				},
+				options: [
+					{
+						displayName: 'Query Parameters',
+						name: 'queryReplacement',
+						type: 'string',
+						default: '',
+						placeholder: 'e.g. value1,value2,value3',
+						description:
+							'Comma-separated list of values to use as query parameters. Reference them in the query as $1, $2, $3, etc. You can drag values from the input panel on the left.',
+						hint: 'Comma-separated list of values: reference them in your query as $1, $2, $3…',
+					},
+				],
 			},
 
 			// ----------------------------------
@@ -231,9 +272,12 @@ export class MicrosoftSql implements INodeType {
 					const pool = configurePool(credentials);
 					await pool.connect();
 				} catch (error) {
+					const description = describeConnectionError(error);
 					return {
 						status: 'Error',
-						message: error.message,
+						message: description
+							? `${error.message.replace(/\.$/, '')}. ${description}`
+							: error.message,
 					};
 				}
 				return {
@@ -260,9 +304,10 @@ export class MicrosoftSql implements INodeType {
 
 			if (this.continueOnFail()) {
 				return [[{ json: { error: error.message }, pairedItem }]];
-			} else {
-				throw error;
 			}
+			throw new NodeOperationError(this.getNode(), error, {
+				description: describeConnectionError(error),
+			});
 		}
 
 		const operation = this.getNodeParameter('operation', 0);
@@ -271,15 +316,18 @@ export class MicrosoftSql implements INodeType {
 		if (operation === 'executeQuery' && nodeVersion >= 1.1) {
 			for (let i = 0; i < items.length; i++) {
 				try {
-					let rawQuery = this.getNodeParameter('query', i) as string;
+					const rawQuery = resolveQuery.call(this, i);
 
-					for (const resolvable of getResolvables(rawQuery)) {
-						rawQuery = rawQuery.replace(
-							resolvable,
-							this.evaluateExpression(resolvable, i) as string,
-						);
-					}
-					const results = await executeSqlQueryAndPrepareResults(pool, rawQuery, i);
+					const queryValues = resolveSqlQueryParameters.call(this, i);
+
+					const results = await executeSqlQueryAndPrepareResults.call(
+						this,
+						pool,
+						rawQuery,
+						i,
+						queryValues,
+						this.getNode().typeVersion,
+					);
 					returnData = returnData.concat(results);
 				} catch (error) {
 					if (this.continueOnFail()) {
@@ -290,7 +338,7 @@ export class MicrosoftSql implements INodeType {
 						continue;
 					}
 					await pool.close();
-					throw error;
+					throw toQueryError(this.getNode(), error, i);
 				}
 			}
 
@@ -299,13 +347,13 @@ export class MicrosoftSql implements INodeType {
 		}
 		try {
 			if (operation === 'executeQuery') {
-				let rawQuery = this.getNodeParameter('query', 0) as string;
+				const rawQuery = resolveQuery.call(this, 0);
 
-				for (const resolvable of getResolvables(rawQuery)) {
-					rawQuery = rawQuery.replace(resolvable, this.evaluateExpression(resolvable, 0) as string);
-				}
+				const queryValues = resolveSqlQueryParameters.call(this, 0);
 
-				const { recordsets }: IResult<any[]> = await pool.request().query(rawQuery);
+				const request = pool.request();
+				const processedQuery = bindQueryParameters(this.getNode(), request, rawQuery, queryValues);
+				const { recordsets }: IResult<any[]> = await request.query(processedQuery);
 
 				const result = recordsets.length > 1 ? flatten(recordsets) : recordsets[0];
 
@@ -341,15 +389,16 @@ export class MicrosoftSql implements INodeType {
 				const tables = items.reduce((acc, item, index) => {
 					const table = this.getNodeParameter('table', index) as string;
 					const deleteKey = this.getNodeParameter('deleteKey', index) as string;
-					if (acc[table] === undefined) {
-						acc[table] = {};
+
+					if (!Object.hasOwn(acc, table)) {
+						acc[table] = Object.create(null);
 					}
-					if (acc[table][deleteKey] === undefined) {
+					if (!Object.hasOwn(acc[table], deleteKey)) {
 						acc[table][deleteKey] = [];
 					}
-					acc[table][deleteKey].push(item);
+					(acc[table][deleteKey] as INodeExecutionData[]).push(item);
 					return acc;
-				}, {} as ITables);
+				}, Object.create(null) as ITables);
 
 				responseData = await deleteOperation(tables, pool);
 			}
@@ -365,7 +414,7 @@ export class MicrosoftSql implements INodeType {
 				responseData = items;
 			} else {
 				await pool.close();
-				throw error;
+				throw toQueryError(this.getNode(), error);
 			}
 		}
 

@@ -2,7 +2,6 @@ import { SecurityConfig } from '@n8n/config';
 import { WorkflowRepository } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 
-import config from '@/config';
 import { RISK_CATEGORIES } from '@/security-audit/constants';
 import type { Risk, RiskReporter } from '@/security-audit/types';
 import { toReportTitle } from '@/security-audit/utils';
@@ -18,28 +17,23 @@ export class SecurityAuditService {
 		[name: string]: RiskReporter;
 	} = {};
 
-	async run(categories: Risk.Category[] = RISK_CATEGORIES, daysAbandonedWorkflow?: number) {
+	async run(
+		categories: Risk.Category[] = RISK_CATEGORIES,
+		daysAbandonedWorkflow = this.securityConfig.daysAbandonedWorkflow,
+	) {
 		if (categories.length === 0) categories = RISK_CATEGORIES;
 
 		await this.initReporters(categories);
 
-		const daysFromEnv = this.securityConfig.daysAbandonedWorkflow;
-
-		if (daysAbandonedWorkflow) {
-			config.set('security.audit.daysAbandonedWorkflow', daysAbandonedWorkflow);
-		}
-
 		const workflows = await this.workflowRepository.find({
-			select: ['id', 'name', 'active', 'nodes', 'connections'],
+			select: ['id', 'name', 'active', 'activeVersionId', 'nodes', 'connections'],
 		});
 
-		const promises = categories.map(async (c) => await this.reporters[c].report(workflows));
+		const promises = categories.map(
+			async (c) => await this.reporters[c].report(workflows, daysAbandonedWorkflow),
+		);
 
 		const reports = (await Promise.all(promises)).filter((r): r is Risk.Report => r !== null);
-
-		if (daysAbandonedWorkflow) {
-			config.set('security.audit.daysAbandonedWorkflow', daysFromEnv); // restore env
-		}
 
 		if (reports.length === 0) return []; // trigger empty state
 
@@ -62,8 +56,12 @@ export class SecurityAuditService {
 				NodesRiskReporter: 'nodes-risk-reporter',
 			};
 
+			// `@vite-ignore` keeps vite's dynamic-import-vars plugin from analyzing this
+			// runtime-only import, which surfaces fatally during v8 coverage's uncovered-file walk.
 			// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-			const RiskReporterModule = await import(`./risk-reporters/${toFilename[className]}`);
+			const RiskReporterModule = await import(
+				/* @vite-ignore */ `./risk-reporters/${toFilename[className]}.js`
+			);
 
 			// eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
 			const RiskReporterClass = RiskReporterModule[className] as { new (): RiskReporter };

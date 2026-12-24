@@ -1,5 +1,5 @@
 import type { IDataObject } from 'n8n-workflow';
-import type { JsonSchema7Type } from 'zod-to-json-schema';
+import type { JSONSchema7 } from 'json-schema';
 
 export type FileSource =
 	| {
@@ -64,7 +64,7 @@ export type Tool =
 	| {
 			type: 'custom';
 			name: string;
-			input_schema: JsonSchema7Type;
+			input_schema: JSONSchema7;
 			description: string;
 	  }
 	| {
@@ -79,9 +79,19 @@ export type Tool =
 			name: 'code_execution';
 	  };
 
+export interface Usage {
+	input_tokens: number;
+	output_tokens: number;
+	/** Tokens written to the cache. Billed separately from `input_tokens`. */
+	cache_creation_input_tokens?: number;
+	/** Tokens served from the cache. Billed separately from `input_tokens`. */
+	cache_read_input_tokens?: number;
+}
+
 export interface MessagesResponse {
 	content: Content[];
 	stop_reason: string | null;
+	usage?: Usage;
 }
 
 export interface PromptResponse {

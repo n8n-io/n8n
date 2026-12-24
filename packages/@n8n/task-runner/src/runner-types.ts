@@ -59,7 +59,8 @@ export interface DataRequestResponse {
 }
 
 export interface TaskResultData {
-	result: INodeExecutionData[];
+	/** Raw user output, i.e. not yet validated or normalized. */
+	result: unknown;
 	customData?: Record<string, string>;
 	staticData?: IDataObject;
 }
@@ -98,6 +99,8 @@ export interface PartialAdditionalData {
 	executionTimeoutTimestamp?: number;
 	userId?: string;
 	variables: IDataObject;
+	/** Parent evaluation TestRun.id, exposed to Code nodes as `$evaluation.runId`. */
+	evaluationRunId?: string;
 }
 
 /** RPC methods that are exposed directly to the Code Node */
@@ -130,9 +133,6 @@ export const UNSUPPORTED_HELPER_FUNCTIONS = [
 	// and hence they can't even work (Code Node doesn't have credentials)
 	'helpers.httpRequestWithAuthentication',
 	'helpers.requestWithAuthenticationPaginated',
-
-	// This has been removed
-	'helpers.copyBinaryFile',
 
 	// We can't support streams over RPC without implementing it ourselves
 	'helpers.createReadStream',

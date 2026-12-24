@@ -2,7 +2,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 /* eslint-disable @typescript-eslint/no-for-in-array */
 import {
-	getNodeByName,
 	getConnectedNodes,
 	getChildNodes,
 	getParentNodes,
@@ -10,15 +9,13 @@ import {
 } from './common';
 
 import {
-	MANUAL_CHAT_TRIGGER_LANGCHAIN_NODE_TYPE,
 	NODES_WITH_RENAMABLE_CONTENT,
 	NODES_WITH_RENAMABLE_FORM_HTML_CONTENT,
 	NODES_WITH_RENAMEABLE_TOPLEVEL_HTML_CONTENT,
 	STARTING_NODE_TYPES,
 } from './constants';
-import { UserError } from './errors';
-import { ApplicationError } from './errors/application.error';
-import { Expression } from './expression';
+import { UnexpectedError, UserError } from './errors';
+import { WorkflowExpression } from './workflow-expression';
 import { getGlobalState } from './global-state';
 import type {
 	IConnections,
@@ -36,7 +33,6 @@ import type {
 	INodeConnection,
 	IObservableObject,
 	NodeParameterValueType,
-	INodeOutputConfiguration,
 	NodeConnectionType,
 } from './interfaces';
 import { NodeConnectionTypes } from './interfaces';
@@ -44,10 +40,7 @@ import * as NodeHelpers from './node-helpers';
 import { renameFormFields } from './node-parameters/rename-node-utils';
 import { applyAccessPatterns } from './node-reference-parser-utils';
 import * as ObservableObject from './observable-object';
-
-function dedupe<T>(arr: T[]): T[] {
-	return [...new Set(arr)];
-}
+import { dedupe } from './utils';
 
 export interface WorkflowParameters {
 	id?: string;
@@ -68,17 +61,17 @@ export class Workflow {
 
 	nodes: INodes = {};
 
-	connectionsBySourceNode: IConnections;
+	connectionsBySourceNode: IConnections = {};
 
-	connectionsByDestinationNode: IConnections;
+	connectionsByDestinationNode: IConnections = {};
 
 	nodeTypes: INodeTypes;
 
-	expression: Expression;
+	expression: WorkflowExpression;
 
 	active: boolean;
 
-	settings: IWorkflowSettings;
+	settings: IWorkflowSettings = {};
 
 	readonly timezone: string;
 
@@ -94,15 +87,9 @@ export class Workflow {
 		this.id = parameters.id as string; // @tech_debt Ensure this is not optional
 		this.name = parameters.name;
 		this.nodeTypes = parameters.nodeTypes;
-		this.pinData = parameters.pinData;
 
-		// Save nodes in workflow as object to be able to get the
-		// nodes easily by its name.
-		// Also directly add the default values of the node type.
 		let nodeType: INodeType | undefined;
 		for (const node of parameters.nodes) {
-			this.nodes[node.name] = node;
-
 			nodeType = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
 
 			if (nodeType === undefined) {
@@ -128,10 +115,11 @@ export class Workflow {
 			);
 			node.parameters = nodeParameters !== null ? nodeParameters : {};
 		}
-		this.connectionsBySourceNode = parameters.connections;
 
-		// Save also the connections by the destination nodes
-		this.connectionsByDestinationNode = mapConnectionsByDestination(parameters.connections);
+		this.setNodes(parameters.nodes);
+		this.setConnections(parameters.connections);
+		this.setPinData(parameters.pinData);
+		this.setSettings(parameters.settings ?? {});
 
 		this.active = parameters.active || false;
 
@@ -139,10 +127,30 @@ export class Workflow {
 			ignoreEmptyOnFirstChild: true,
 		});
 
-		this.settings = parameters.settings || {};
 		this.timezone = this.settings.timezone ?? getGlobalState().defaultTimezone;
 
-		this.expression = new Expression(this);
+		this.expression = new WorkflowExpression(this);
+	}
+
+	// Save nodes in workflow as object to be able to get the nodes easily by their name.
+	setNodes(nodes: INode[]) {
+		this.nodes = {};
+		for (const node of nodes) {
+			this.nodes[node.name] = node;
+		}
+	}
+
+	setConnections(connections: IConnections) {
+		this.connectionsBySourceNode = connections;
+		this.connectionsByDestinationNode = mapConnectionsByDestination(this.connectionsBySourceNode);
+	}
+
+	setPinData(pinData: IPinData | undefined) {
+		this.pinData = pinData;
+	}
+
+	setSettings(settings: IWorkflowSettings) {
+		this.settings = settings;
 	}
 
 	overrideStaticData(staticData?: IDataObject) {
@@ -153,48 +161,7 @@ export class Workflow {
 	}
 
 	static getConnectionsByDestination(connections: IConnections): IConnections {
-		const returnConnection: IConnections = {};
-
-		let connectionInfo;
-		let maxIndex: number;
-		for (const sourceNode in connections) {
-			if (!connections.hasOwnProperty(sourceNode)) {
-				continue;
-			}
-
-			for (const type of Object.keys(connections[sourceNode]) as NodeConnectionType[]) {
-				if (!connections[sourceNode].hasOwnProperty(type)) {
-					continue;
-				}
-				for (const inputIndex in connections[sourceNode][type]) {
-					if (!connections[sourceNode][type].hasOwnProperty(inputIndex)) {
-						continue;
-					}
-
-					for (connectionInfo of connections[sourceNode][type][inputIndex] ?? []) {
-						if (!returnConnection.hasOwnProperty(connectionInfo.node)) {
-							returnConnection[connectionInfo.node] = {};
-						}
-						if (!returnConnection[connectionInfo.node].hasOwnProperty(connectionInfo.type)) {
-							returnConnection[connectionInfo.node][connectionInfo.type] = [];
-						}
-
-						maxIndex = returnConnection[connectionInfo.node][connectionInfo.type].length - 1;
-						for (let j = maxIndex; j < connectionInfo.index; j++) {
-							returnConnection[connectionInfo.node][connectionInfo.type].push([]);
-						}
-
-						returnConnection[connectionInfo.node][connectionInfo.type][connectionInfo.index]?.push({
-							node: sourceNode,
-							type,
-							index: parseInt(inputIndex, 10),
-						});
-					}
-				}
-			}
-		}
-
-		return returnConnection;
+		return mapConnectionsByDestination(connections);
 	}
 
 	/**
@@ -211,13 +178,13 @@ export class Workflow {
 			key = 'global';
 		} else if (type === 'node') {
 			if (node === undefined) {
-				throw new ApplicationError(
+				throw new UnexpectedError(
 					'The request data of context type "node" the node parameter has to be set!',
 				);
 			}
 			key = `node:${node.name}`;
 		} else {
-			throw new ApplicationError('Unknown context type. Only `global` and `node` are supported.', {
+			throw new UnexpectedError('Unknown context type. Only `global` and `node` are supported.', {
 				extra: { contextType: type },
 			});
 		}
@@ -289,7 +256,7 @@ export class Workflow {
 	 * @param {string} nodeName Name of the node to return
 	 */
 	getNode(nodeName: string): INode | null {
-		return getNodeByName(this.nodes, nodeName);
+		return this.nodes[nodeName] ?? null;
 	}
 
 	/**
@@ -345,13 +312,7 @@ export class Workflow {
 			const returnArray: any[] = [];
 
 			for (const currentValue of parameterValue) {
-				returnArray.push(
-					this.renameNodeInParameterValue(
-						currentValue as NodeParameterValueType,
-						currentName,
-						newName,
-					),
-				);
+				returnArray.push(this.renameNodeInParameterValue(currentValue, currentName, newName));
 			}
 
 			return returnArray;
@@ -472,9 +433,6 @@ export class Workflow {
 				}
 			}
 		}
-
-		// Use the updated connections to create updated connections by destination nodes
-		this.connectionsByDestinationNode = mapConnectionsByDestination(this.connectionsBySourceNode);
 	}
 
 	/**
@@ -488,6 +446,12 @@ export class Workflow {
 		checkedNodes?: string[],
 	): string[] {
 		const currentHighest: string[] = [];
+
+		if (!(nodeName in this.nodes)) {
+			// Node is not in the workflow
+			return currentHighest;
+		}
+
 		if (this.nodes[nodeName].disabled === false) {
 			// If the current node is not disabled itself is the highest
 			currentHighest.push(nodeName);
@@ -600,9 +564,8 @@ export class Workflow {
 		nodeName: string,
 		connectionType: NodeConnectionType | 'ALL' | 'ALL_NON_MAIN' = NodeConnectionTypes.Main,
 		depth = -1,
-		checkedNodesIncoming?: string[],
 	): string[] {
-		return getConnectedNodes(connections, nodeName, connectionType, depth, checkedNodesIncoming);
+		return getConnectedNodes(connections, nodeName, connectionType, depth);
 	}
 
 	/**
@@ -680,36 +643,46 @@ export class Workflow {
 	getParentMainInputNode(node: INode): INode {
 		if (node) {
 			const nodeType = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
-			const outputs = NodeHelpers.getNodeOutputs(this, node, nodeType.description);
+			if (!nodeType?.description.outputs) {
+				return node;
+			}
 
-			if (
-				outputs.find(
-					(output) =>
-						((output as INodeOutputConfiguration)?.type ?? output) !== NodeConnectionTypes.Main,
-				)
-			) {
-				// Get the first node which is connected to a non-main output
-				const nonMainNodesConnected = outputs?.reduce((acc, outputName) => {
-					const parentNodes = this.getChildNodes(
-						node.name,
-						(outputName as INodeOutputConfiguration)?.type ?? outputName,
-					);
-					if (parentNodes.length > 0) {
-						acc.push(...parentNodes);
+			const outputs = NodeHelpers.getNodeOutputs(this, node, nodeType.description);
+			const nonMainConnectionTypes: NodeConnectionType[] = [];
+
+			for (const output of outputs) {
+				const type = typeof output === 'string' ? output : output.type;
+				if (type !== NodeConnectionTypes.Main) {
+					nonMainConnectionTypes.push(type);
+				}
+			}
+
+			// Sort for deterministic behavior: prevents non-deterministic selection when multiple
+			// non-main outputs exist (AI agents with multiple tools). Object.keys() ordering
+			// can vary across runs, causing inconsistent first-choice selection.
+			nonMainConnectionTypes.sort();
+
+			if (nonMainConnectionTypes.length > 0) {
+				const nonMainNodesConnected: string[] = [];
+				const nodeConnections = this.connectionsBySourceNode[node.name];
+
+				for (const type of nonMainConnectionTypes) {
+					// Only include connection types that exist in actual execution data
+					if (nodeConnections?.[type]) {
+						const childNodes = this.getChildNodes(node.name, type);
+						if (childNodes.length > 0) {
+							nonMainNodesConnected.push(...childNodes);
+						}
 					}
-					return acc;
-				}, [] as string[]);
+				}
 
 				if (nonMainNodesConnected.length) {
+					// Sort for deterministic behavior, then get first node
+					nonMainNodesConnected.sort();
 					const returnNode = this.getNode(nonMainNodesConnected[0]);
-					if (returnNode === null) {
-						// This should theoretically never happen as the node is connected
-						// but who knows and it makes TS happy
-						throw new ApplicationError(`Node "${nonMainNodesConnected[0]}" not found`);
+					if (!returnNode) {
+						throw new UnexpectedError(`Node "${nonMainNodesConnected[0]}" not found`);
 					}
-
-					// The chain of non-main nodes is potentially not finished yet so
-					// keep on going
 					return this.getParentMainInputNode(returnNode);
 				}
 			}
@@ -725,80 +698,66 @@ export class Workflow {
 	 * @param {string} nodeName The node to check how it is connected with parent node
 	 * @param {string} parentNodeName The parent node to get the output index of
 	 * @param {string} [type='main']
-	 * @param {*} [depth=-1]
 	 */
 	getNodeConnectionIndexes(
 		nodeName: string,
 		parentNodeName: string,
 		type: NodeConnectionType = NodeConnectionTypes.Main,
-		depth = -1,
-		checkedNodes?: string[],
 	): INodeConnection | undefined {
-		const node = this.getNode(parentNodeName);
-		if (node === null) {
+		// This method has been optimized for performance. If you make any changes to it,
+		// make sure the performance is not degraded.
+		const parentNode = this.getNode(parentNodeName);
+		if (parentNode === null) {
 			return undefined;
 		}
 
-		depth = depth === -1 ? -1 : depth;
-		const newDepth = depth === -1 ? depth : depth - 1;
-		if (depth === 0) {
-			// Reached max depth
-			return undefined;
-		}
+		const visitedNodes = new Set<string>();
+		const queue: string[] = [nodeName];
 
-		if (!this.connectionsByDestinationNode.hasOwnProperty(nodeName)) {
-			// Node does not have incoming connections
-			return undefined;
-		}
+		// Cache the connections by destination node to avoid reference lookups
+		const connectionsByDest = this.connectionsByDestinationNode;
 
-		if (!this.connectionsByDestinationNode[nodeName].hasOwnProperty(type)) {
-			// Node does not have incoming connections of given type
-			return undefined;
-		}
+		while (queue.length > 0) {
+			const currentNodeName = queue.shift()!;
 
-		checkedNodes = checkedNodes || [];
+			if (visitedNodes.has(currentNodeName)) {
+				continue;
+			}
 
-		if (checkedNodes.includes(nodeName)) {
-			// Node got checked already before
-			return undefined;
-		}
+			visitedNodes.add(currentNodeName);
 
-		checkedNodes.push(nodeName);
-
-		let outputIndex: INodeConnection | undefined;
-		for (const connectionsByIndex of this.connectionsByDestinationNode[nodeName][type]) {
-			if (!connectionsByIndex) {
+			const typeConnections = connectionsByDest[currentNodeName]?.[type];
+			if (!typeConnections) {
 				continue;
 			}
 
 			for (
-				let destinationIndex = 0;
-				destinationIndex < connectionsByIndex.length;
-				destinationIndex++
+				let typedConnectionIdx = 0;
+				typedConnectionIdx < typeConnections.length;
+				typedConnectionIdx++
 			) {
-				const connection = connectionsByIndex[destinationIndex];
-				if (parentNodeName === connection.node) {
-					return {
-						sourceIndex: connection.index,
-						destinationIndex,
-					};
-				}
-
-				if (checkedNodes.includes(connection.node)) {
-					// Node got checked already before so continue with the next one
+				const connectionsByIndex = typeConnections[typedConnectionIdx];
+				if (!connectionsByIndex) {
 					continue;
 				}
 
-				outputIndex = this.getNodeConnectionIndexes(
-					connection.node,
-					parentNodeName,
-					type,
-					newDepth,
-					checkedNodes,
-				);
+				for (
+					let destinationIndex = 0;
+					destinationIndex < connectionsByIndex.length;
+					destinationIndex++
+				) {
+					const connection = connectionsByIndex[destinationIndex];
 
-				if (outputIndex !== undefined) {
-					return outputIndex;
+					if (parentNodeName === connection.node) {
+						return {
+							sourceIndex: connection.index,
+							destinationIndex,
+						};
+					}
+
+					if (!visitedNodes.has(connection.node)) {
+						queue.push(connection.node);
+					}
 				}
 			}
 		}
@@ -826,11 +785,6 @@ export class Workflow {
 		for (const nodeName of nodeNames) {
 			node = this.nodes[nodeName];
 			nodeType = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
-
-			// TODO: Identify later differently
-			if (nodeType.description.name === MANUAL_CHAT_TRIGGER_LANGCHAIN_NODE_TYPE) {
-				continue;
-			}
 
 			if (nodeType && (nodeType.trigger !== undefined || nodeType.poll !== undefined)) {
 				if (node.disabled === true) {
@@ -918,63 +872,5 @@ export class Workflow {
 		}
 
 		return result;
-	}
-
-	/**
-	 * Checks if there's a bidirectional path between two nodes.
-	 * This handles AI/tool nodes that have complex connection patterns
-	 * where simple parent-child traversal doesn't work.
-	 *
-	 * @param fromNodeName The starting node name
-	 * @param toNodeName The target node name
-	 * @param maxDepth Maximum depth to search (default: 50)
-	 * @returns true if there's a path between the nodes
-	 */
-	hasPath(fromNodeName: string, toNodeName: string, maxDepth = 50): boolean {
-		if (fromNodeName === toNodeName) return true;
-
-		const visited = new Set<string>();
-		const queue: Array<{ nodeName: string; depth: number }> = [
-			{ nodeName: fromNodeName, depth: 0 },
-		];
-
-		while (queue.length > 0) {
-			const { nodeName, depth } = queue.shift()!;
-
-			if (depth > maxDepth) continue;
-			if (visited.has(nodeName)) continue;
-			if (nodeName === toNodeName) return true;
-
-			visited.add(nodeName);
-
-			// Check all connection types for this node
-			const allConnectionTypes = [
-				NodeConnectionTypes.Main,
-				NodeConnectionTypes.AiTool,
-				NodeConnectionTypes.AiMemory,
-				NodeConnectionTypes.AiDocument,
-				NodeConnectionTypes.AiVectorStore,
-			];
-
-			for (const connectionType of allConnectionTypes) {
-				// Get children (forward direction)
-				const children = this.getChildNodes(nodeName, connectionType);
-				for (const childName of children) {
-					if (!visited.has(childName)) {
-						queue.push({ nodeName: childName, depth: depth + 1 });
-					}
-				}
-
-				// Get parents (backward direction)
-				const parents = this.getParentNodes(nodeName, connectionType);
-				for (const parentName of parents) {
-					if (!visited.has(parentName)) {
-						queue.push({ nodeName: parentName, depth: depth + 1 });
-					}
-				}
-			}
-		}
-
-		return false;
 	}
 }

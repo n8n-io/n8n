@@ -1,77 +1,133 @@
-ARG NODE_VERSION=22
-ARG N8N_VERSION=snapshot
-ARG LAUNCHER_VERSION=1.1.3
-ARG TARGETPLATFORM
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+# check=skip=InvalidDefaultArgInFrom
 
-# ==============================================================================
-# STAGE 1: System Dependencies & Base Setup
-# ==============================================================================
-FROM n8nio/base:${NODE_VERSION} AS system-deps
+# docker/docker-bake.hcl sets these. Build with `pnpm build:docker` or
+# `docker buildx bake`, not plain `docker build`.
+ARG BUILDER_IMAGE
+ARG RUNTIME_IMAGE
+ARG ENABLE_POINTER_COMPRESSION=false
 
-# ==============================================================================
-# STAGE 2: Application Artifact Processor
-# ==============================================================================
-FROM alpine:3.22.0 AS app-artifact-processor
+# Clean source of our compiled Node binaries before build tools are installed.
+FROM ${BUILDER_IMAGE} AS node-source
 
-COPY ./compiled /app/
+# The runtime base has no compiler, so this stage supplies one.
+FROM node-source AS toolchain
+RUN apk add --no-cache python3 make g++
+ENV NODE_GYP=/usr/local/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js
 
-# ==============================================================================
-# STAGE 3: Task Runner Launcher
-# ==============================================================================
-FROM alpine:3.22.0 AS launcher-downloader
-ARG TARGETPLATFORM
-ARG LAUNCHER_VERSION
+# Compile the native modules above `COPY ./compiled`. An application change
+# then does not start a new compile.
+FROM toolchain AS native-builder
 
-RUN set -e; \
-    case "$TARGETPLATFORM" in \
-        "linux/amd64") ARCH_NAME="amd64" ;; \
-        "linux/arm64") ARCH_NAME="arm64" ;; \
-        *) echo "Unsupported platform: $TARGETPLATFORM" && exit 1 ;; \
-    esac; \
-    mkdir /launcher-temp && cd /launcher-temp; \
-    wget -q "https://github.com/n8n-io/task-runner-launcher/releases/download/${LAUNCHER_VERSION}/task-runner-launcher-${LAUNCHER_VERSION}-linux-${ARCH_NAME}.tar.gz"; \
-    wget -q "https://github.com/n8n-io/task-runner-launcher/releases/download/${LAUNCHER_VERSION}/task-runner-launcher-${LAUNCHER_VERSION}-linux-${ARCH_NAME}.tar.gz.sha256"; \
-    echo "$(cat task-runner-launcher-${LAUNCHER_VERSION}-linux-${ARCH_NAME}.tar.gz.sha256) task-runner-launcher-${LAUNCHER_VERSION}-linux-${ARCH_NAME}.tar.gz" > checksum.sha256; \
-    sha256sum -c checksum.sha256; \
-    mkdir -p /launcher-bin; \
-    tar xzf task-runner-launcher-${LAUNCHER_VERSION}-linux-${ARCH_NAME}.tar.gz -C /launcher-bin; \
-    cd / && rm -rf /launcher-temp
+# These paths are pnpm symlinks. Copying through them uses the resolved version.
+COPY --exclude=node_modules --exclude=build ./compiled/node_modules/.pnpm/isolated-vm@*/node_modules/isolated-vm /build/isolated-vm
+WORKDIR /build/isolated-vm
+RUN node "$NODE_GYP" rebuild --release -j max
 
-# ==============================================================================
-# STAGE 4: Final Runtime Image
-# ==============================================================================
-FROM system-deps AS runtime
+# sqlite3 needs node-addon-api for the headers, and `tar` because a gyp action
+# unpacks the sqlite source. tar 8 has no runtime dependencies.
+COPY ./compiled/node_modules/.pnpm/sqlite3@*/node_modules/node-addon-api /build/node_modules/node-addon-api
+COPY ./compiled/node_modules/.pnpm/sqlite3@*/node_modules/tar /build/node_modules/tar
+COPY --exclude=node_modules --exclude=build ./compiled/node_modules/.pnpm/sqlite3@*/node_modules/sqlite3 /build/node_modules/sqlite3
+WORKDIR /build/node_modules/sqlite3
+RUN node "$NODE_GYP" rebuild --release
 
-ARG N8N_VERSION
-ARG N8N_RELEASE_TYPE=dev
-ENV NODE_ENV=production
-ENV N8N_RELEASE_TYPE=${N8N_RELEASE_TYPE}
-ENV NODE_ICU_DATA=/usr/local/lib/node_modules/full-icu
-ENV SHELL=/bin/sh
+# Confluent has no prebuild for the Node version that CI installs, so
+# `./compiled` has none. Compile it here against the base image librdkafka.
+# See https://github.com/confluentinc/confluent-kafka-javascript/issues/397
+RUN apk add --no-cache librdkafka-dev
+COPY ./compiled/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/nan /build/node_modules/nan
+COPY --exclude=node_modules --exclude=build ./compiled/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript /build/node_modules/@confluentinc/kafka-javascript
+WORKDIR /build/node_modules/@confluentinc/kafka-javascript
+RUN BUILD_LIBRDKAFKA=0 node "$NODE_GYP" rebuild --release
 
-WORKDIR /home/node
+# Temporary bridge for npm 11.21.3. Remove this stage when npm supports tar 8.
+# Keep native builds on the original toolchain. Only the runtime uses this copy.
+FROM node-source AS npm-runtime
+WORKDIR /usr/local/lib/node_modules/npm
+COPY docker/images/n8n/npm-compat/ /tmp/npm-compat/
+RUN set -eu; \
+    test "$(npm --version)" = 11.21.3 || { echo 'Review the temporary npm-compat patch for this npm version.' >&2; exit 1; }; \
+    apk add --no-cache patch; \
+    patch --batch --forward --fuzz=0 -p1 < /tmp/npm-compat/tar.patch; \
+    rm -rf node_modules/tar node_modules/glob node_modules/minimatch node_modules/path-scurry \
+        node_modules/@isaacs/fs-minipass node_modules/chownr node_modules/yallist node_modules/brace-expansion
+# Reuse the locked packages from the deployed app, without a second registry install.
+COPY ./compiled/node_modules/.pnpm/tar@8.1.6/node_modules/tar ./node_modules/tar
+COPY ./compiled/node_modules/.pnpm/glob@14.0.9/node_modules/glob ./node_modules/glob
+COPY ./compiled/node_modules/.pnpm/minimatch@11.0.12/node_modules/minimatch ./node_modules/minimatch
+COPY ./compiled/node_modules/.pnpm/brace-expansion@5.0.13/node_modules/brace-expansion ./node_modules/brace-expansion
+COPY ./compiled/node_modules/.pnpm/path-scurry@3.0.3/node_modules/path-scurry ./node_modules/path-scurry
+COPY ./compiled/node_modules/.pnpm/@isaacs+nonrecursive-glob-match@1.1.0/node_modules/@isaacs/nonrecursive-glob-match ./node_modules/@isaacs/nonrecursive-glob-match
+RUN --network=none node /tmp/npm-compat/sync-deps.mjs && sh /tmp/npm-compat/check.sh
 
-COPY --from=app-artifact-processor /app /usr/local/lib/node_modules/n8n
-COPY --from=launcher-downloader /launcher-bin/* /usr/local/bin/
+# A separate workflow builds the base image. A new base reaches this image only
+# when you change its pin in docker/docker-bake.hcl.
+FROM ${RUNTIME_IMAGE}
+
+COPY --from=node-source /usr/local/bin /usr/local/bin
+COPY --from=npm-runtime /usr/local/lib /usr/local/lib
+ARG ENABLE_POINTER_COMPRESSION
+RUN node --version \
+    && node -e 'const want = process.env.ENABLE_POINTER_COMPRESSION === "true", got = Boolean(process.config.variables.v8_enable_pointer_compression); if (process.execPath !== "/usr/local/bin/node") throw new Error("expected /usr/local/bin/node, got " + process.execPath); if (!/-n8n\.\d+$/.test(process.versions.v8)) throw new Error("V8 " + process.versions.v8 + " has no n8n patch suffix"); if (want !== got) throw new Error("pointer compression is " + (got ? "on" : "off") + ", expected " + (want ? "on" : "off"));' \
+    && ln -sf /usr/local/bin/node /usr/bin/node
+
+# Keep the target bindings and their package metadata in a stable layer.
+RUN --mount=type=bind,source=compiled/node_modules/@napi-rs,target=/bindings set -e; \
+    dest=/usr/local/lib/node_modules/n8n/node_modules/@napi-rs; \
+    arch="$(node -p process.arch)"; \
+    mkdir -p "$dest"; \
+    for pkg in canvas image; do \
+        cp -r "/bindings/$pkg-linux-$arch-musl" "$dest/"; \
+    done
+
+# A linked copy makes BuildKit merge the full tree before the next layer.
+# Copy once, before release metadata and CLI files can invalidate the layer.
+COPY --exclude=@napi-rs/*-linux-* --exclude=**/agent-browser/bin/agent-browser-linux-* \
+    --exclude=**/sqlite3/deps/*.tar.gz --exclude=**/sqlite3/build/Release/node_sqlite3.node \
+    ./compiled/node_modules /usr/local/lib/node_modules/n8n/node_modules
+
+# Do not use --link here. These destinations are pnpm symlinks. A --link copy
+# resolves the destination against an empty root. It replaces the symlink with
+# a directory, and the module does not load. The build still succeeds.
+COPY --from=native-builder /build/node_modules/sqlite3/build/Release/node_sqlite3.node \
+     /usr/local/lib/node_modules/n8n/node_modules/sqlite3/build/Release/node_sqlite3.node
+COPY --from=native-builder /build/isolated-vm/build/Release/isolated_vm.node \
+     /usr/local/lib/node_modules/n8n/node_modules/isolated-vm/build/Release/isolated_vm.node
+# kafka-javascript has no top-level symlink, and its pnpm directory name holds
+# a patch hash. The shell must expand this destination.
+COPY --from=native-builder /build/node_modules/@confluentinc/kafka-javascript/build/Release/confluent-kafka-javascript.node /tmp/
+
+# The launcher can request either Linux name. Keep one binary for this CPU.
+RUN --mount=type=bind,source=compiled/node_modules/.pnpm,target=/store set -e; \
+    N8N=/usr/local/lib/node_modules/n8n; \
+    arch="$(node -p process.arch)"; \
+    bin=$(echo "$N8N"/node_modules/.pnpm/agent-browser@*/node_modules/agent-browser/bin); \
+    cp /store/agent-browser@*/node_modules/agent-browser/bin/agent-browser-linux-musl-"$arch" "$bin/"; \
+    ln "$bin/agent-browser-linux-musl-$arch" "$bin/agent-browser-linux-$arch"; \
+    kafka=$(echo "$N8N"/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript); \
+    install -D /tmp/confluent-kafka-javascript.node "$kafka/build/Release/confluent-kafka-javascript.node"; \
+    mkdir -p /usr/local/bin; \
+    ln -s "$N8N/bin/n8n" /usr/local/bin/n8n; \
+    mkdir -p /home/node/.n8n; \
+    chown -R node:node /home/node; \
+    rm -rf /root/.npm /tmp/*
+
+COPY --exclude=node_modules --exclude=kafka-deps ./compiled /usr/local/lib/node_modules/n8n
 COPY docker/images/n8n/docker-entrypoint.sh /
-COPY docker/images/n8n/n8n-task-runners.json /etc/n8n-task-runners.json
 
-RUN cd /usr/local/lib/node_modules/n8n && \
-		npm rebuild sqlite3 && \
-		ln -s /usr/local/lib/node_modules/n8n/bin/n8n /usr/local/bin/n8n && \
-    mkdir -p /home/node/.n8n && \
-    chown -R node:node /home/node
-
-# Install npm@11.4.2 to fix brace-expansion vulnerability, remove after vulnerability is fixed in node image
-RUN npm install -g npm@11.4.2
-RUN cd /usr/local/lib/node_modules/n8n/node_modules/pdfjs-dist && npm install @napi-rs/canvas
-
+ARG N8N_VERSION=snapshot
+ARG N8N_RELEASE_TYPE=dev
+ARG IMAGE_DESCRIPTION="Workflow Automation Tool"
+ENV NODE_ENV=production N8N_RELEASE_TYPE=${N8N_RELEASE_TYPE} SHELL=/bin/sh
+ENV MAGICK_CODER_STABILITY=PRIMARY
+WORKDIR /home/node
 EXPOSE 5678/tcp
 USER node
 ENTRYPOINT ["tini", "--", "/docker-entrypoint.sh"]
 
 LABEL org.opencontainers.image.title="n8n" \
-      org.opencontainers.image.description="Workflow Automation Tool" \
+      org.opencontainers.image.description="${IMAGE_DESCRIPTION}" \
       org.opencontainers.image.source="https://github.com/n8n-io/n8n" \
       org.opencontainers.image.url="https://n8n.io" \
       org.opencontainers.image.version=${N8N_VERSION}

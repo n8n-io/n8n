@@ -1,0 +1,13 @@
+oneOf:
+  - $ref: promotionAppliedResult.generated.yml
+  - $ref: promotionApplyBlockedResult.generated.yml
+  - $ref: promotionApplySourceChangedResult.generated.yml
+  - $ref: promotionApplyPreviewChangedResult.generated.yml
+discriminator:
+  propertyName: status
+  mapping:
+    applied: promotionAppliedResult.generated.yml
+    blocked: promotionApplyBlockedResult.generated.yml
+    source-changed: promotionApplySourceChangedResult.generated.yml
+    preview-changed: promotionApplyPreviewChangedResult.generated.yml
+type: object

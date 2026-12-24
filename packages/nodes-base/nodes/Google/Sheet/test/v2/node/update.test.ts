@@ -1,5 +1,5 @@
-import type { MockProxy } from 'jest-mock-extended';
-import { mock } from 'jest-mock-extended';
+import type { MockProxy } from 'vitest-mock-extended';
+import { mock } from 'vitest-mock-extended';
 import type { IExecuteFunctions, INode } from 'n8n-workflow';
 
 import { execute } from '../../../v2/actions/sheet/update.operation';
@@ -19,7 +19,7 @@ describe('Google Sheet - Update', () => {
 	});
 
 	afterEach(() => {
-		jest.resetAllMocks();
+		vi.resetAllMocks();
 	});
 
 	it('should update by row_number and not insert it as a new column', async () => {
@@ -220,7 +220,7 @@ describe('Google Sheet - Update 4.6', () => {
 	});
 
 	afterEach(() => {
-		jest.resetAllMocks();
+		vi.resetAllMocks();
 	});
 
 	describe('row_number input error', () => {
@@ -268,6 +268,68 @@ describe('Google Sheet - Update 4.6', () => {
 			},
 		);
 	});
+
+	// NODE-5737: An empty non-match column must not produce a missing-match warning.
+	it.each([
+		{ text: 'updated', expectedText: 'updated' },
+		{ text: undefined, expectedText: '' },
+	])(
+		'should not warn when all match values are defined and a non-match value is $text',
+		async ({ text, expectedText }) => {
+			const items = [{ json: { id: '1', text } }, { json: { id: '2', text } }];
+			mockExecuteFunctions.getInputData.mockReturnValueOnce(items);
+			mockExecuteFunctions.getNodeParameter.mockImplementation((parameterName, itemIndex) => {
+				const params: Record<string, string | object> = {
+					options: {},
+					'options.cellFormat': 'USER_ENTERED',
+					'columns.matchingColumns': ['id'],
+					'columns.mappingMode': 'defineBelow',
+					'columns.value["id"]': items[itemIndex].json.id,
+					'columns.value': { ...items[itemIndex].json },
+				};
+				return params[parameterName];
+			});
+			mockGoogleSheet.getData.mockResolvedValueOnce([
+				['id', 'text'],
+				['1', 'old text'],
+				['2', 'old text'],
+			]);
+			mockGoogleSheet.getColumnValues.mockResolvedValueOnce(['1', '2']);
+			mockGoogleSheet.prepareDataForUpdateOrUpsert
+				.mockResolvedValueOnce({
+					updateData: [{ range: 'Sheet1!B2', values: [[expectedText]] }],
+					appendData: [],
+				})
+				.mockResolvedValueOnce({
+					updateData: [{ range: 'Sheet1!B3', values: [[expectedText]] }],
+					appendData: [],
+				});
+
+			const result = await execute.call(mockExecuteFunctions, mockGoogleSheet, 'Sheet1');
+
+			for (const [index, item] of items.entries()) {
+				expect(mockGoogleSheet.prepareDataForUpdateOrUpsert).toHaveBeenNthCalledWith(
+					index + 1,
+					expect.objectContaining({
+						indexKey: 'id',
+						inputData: [{ id: item.json.id, text: expectedText }],
+					}),
+				);
+			}
+			expect(mockGoogleSheet.batchUpdate).toHaveBeenCalledWith(
+				[
+					{ range: 'Sheet1!B2', values: [[expectedText]] },
+					{ range: 'Sheet1!B3', values: [[expectedText]] },
+				],
+				'USER_ENTERED',
+			);
+			expect(result).toEqual([
+				{ json: { id: '1', text: expectedText }, pairedItem: { item: 0 } },
+				{ json: { id: '2', text: expectedText }, pairedItem: { item: 1 } },
+			]);
+			expect(mockExecuteFunctions.addExecutionHints).not.toHaveBeenCalled();
+		},
+	);
 
 	describe('non-row_number undefined', () => {
 		it.each([{ nonRowNumber: undefined }])(
@@ -317,5 +379,152 @@ describe('Google Sheet - Update 4.6', () => {
 				});
 			},
 		);
+	});
+});
+
+describe('Google Sheet - Update v4.6 vs v4.7 Behavior', () => {
+	let mockExecuteFunctions: MockProxy<IExecuteFunctions>;
+	let mockGoogleSheet: MockProxy<GoogleSheet>;
+
+	afterEach(() => {
+		vi.resetAllMocks();
+	});
+
+	it('v4.6: empty string in UI gets filtered out, field not sent to backend', async () => {
+		mockExecuteFunctions = mock<IExecuteFunctions>();
+		mockGoogleSheet = mock<GoogleSheet>();
+		mockExecuteFunctions.getNode.mockReturnValueOnce(mock<INode>({ typeVersion: 4.6 }));
+		mockGoogleSheet.batchUpdate.mockResolvedValueOnce([]);
+
+		mockExecuteFunctions.getInputData.mockReturnValueOnce([
+			{
+				json: {},
+				pairedItem: { item: 0, input: undefined },
+			},
+		]);
+
+		mockExecuteFunctions.getNodeParameter.mockImplementation((parameterName: string) => {
+			const params: { [key: string]: string | object } = {
+				options: {},
+				'options.cellFormat': 'USER_ENTERED',
+				'columns.matchingColumns': ['id'],
+				'columns.mappingMode': 'defineBelow',
+				'columns.value': {
+					id: 1,
+					name: 'John',
+					// email field is NOT present here because user typed '' in UI
+					// and v4.6 frontend filtered it out (allowEmptyStrings: false)
+				},
+			};
+			return params[parameterName];
+		});
+
+		mockGoogleSheet.getData.mockResolvedValueOnce([
+			['id', 'name', 'email'],
+			['1', 'Old Name', 'old@email.com'],
+		]);
+
+		mockGoogleSheet.getColumnValues.mockResolvedValueOnce(['1']);
+
+		mockGoogleSheet.prepareDataForUpdateOrUpsert.mockResolvedValueOnce({
+			updateData: [
+				{
+					range: 'Sheet1!B2',
+					values: [['John']],
+				},
+				// No update for email column - it keeps its old value
+			],
+			appendData: [],
+		});
+
+		await execute.call(mockExecuteFunctions, mockGoogleSheet, 'Sheet1');
+
+		// v4.6: Only name field is updated, email is not included in the update
+		expect(mockGoogleSheet.prepareDataForUpdateOrUpsert).toHaveBeenCalledWith({
+			inputData: [
+				{
+					id: 1,
+					name: 'John',
+					// email is NOT in the inputData, so cell keeps old value
+				},
+			],
+			indexKey: 'id',
+			range: 'Sheet1!A:Z',
+			keyRowIndex: 0,
+			dataStartRowIndex: 1,
+			valueRenderMode: 'UNFORMATTED_VALUE',
+			columnNamesList: [['id', 'name', 'email']],
+			columnValuesList: ['1'],
+		});
+	});
+
+	it('v4.7: empty string in UI is preserved and sent to backend to clear cell', async () => {
+		mockExecuteFunctions = mock<IExecuteFunctions>();
+		mockGoogleSheet = mock<GoogleSheet>();
+		mockExecuteFunctions.getNode.mockReturnValueOnce(mock<INode>({ typeVersion: 4.7 }));
+		mockGoogleSheet.batchUpdate.mockResolvedValueOnce([]);
+
+		mockExecuteFunctions.getInputData.mockReturnValueOnce([
+			{
+				json: {},
+				pairedItem: { item: 0, input: undefined },
+			},
+		]);
+
+		mockExecuteFunctions.getNodeParameter.mockImplementation((parameterName: string) => {
+			const params: { [key: string]: string | object } = {
+				options: {},
+				'options.cellFormat': 'USER_ENTERED',
+				'columns.matchingColumns': ['id'],
+				'columns.mappingMode': 'defineBelow',
+				'columns.value': {
+					id: 1,
+					name: 'John',
+					email: '', // Empty string is preserved in v4.7 (allowEmptyStrings: true)
+				},
+			};
+			return params[parameterName];
+		});
+
+		mockGoogleSheet.getData.mockResolvedValueOnce([
+			['id', 'name', 'email'],
+			['1', 'Old Name', 'old@email.com'],
+		]);
+
+		mockGoogleSheet.getColumnValues.mockResolvedValueOnce(['1']);
+
+		mockGoogleSheet.prepareDataForUpdateOrUpsert.mockResolvedValueOnce({
+			updateData: [
+				{
+					range: 'Sheet1!B2',
+					values: [['John']],
+				},
+				{
+					range: 'Sheet1!C2',
+					values: [['']],
+				},
+			],
+			appendData: [],
+		});
+
+		await execute.call(mockExecuteFunctions, mockGoogleSheet, 'Sheet1');
+
+		// v4.7: Both name and email fields are updated, email is cleared with empty string
+		expect(mockGoogleSheet.prepareDataForUpdateOrUpsert).toHaveBeenCalledWith({
+			inputData: [
+				{
+					id: 1,
+					name: 'John',
+					email: '', // Empty string is preserved and will clear the cell
+				},
+			],
+			indexKey: 'id',
+			range: 'Sheet1!A:Z',
+			keyRowIndex: 0,
+			dataStartRowIndex: 1,
+			valueRenderMode: 'UNFORMATTED_VALUE',
+			columnNamesList: [['id', 'name', 'email']],
+			columnValuesList: ['1'],
+		});
 	});
 });

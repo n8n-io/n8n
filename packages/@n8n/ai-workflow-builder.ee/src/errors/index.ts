@@ -1,5 +1,5 @@
-import { OperationalError, UnexpectedError } from 'n8n-workflow';
-import type { OperationalErrorOptions, UnexpectedErrorOptions } from 'n8n-workflow';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
+import type { OperationalErrorOptions, UnexpectedErrorOptions } from '@n8n/errors';
 
 /**
  * Base error class for AI Workflow Builder specific errors
@@ -127,6 +127,27 @@ export class ParameterUpdateError extends OperationalError {
 				nodeId: options?.nodeId,
 				nodeType: options?.nodeType,
 				parameter: options?.parameter,
+			},
+			shouldReport: false,
+		});
+	}
+}
+
+/**
+ * Error thrown when parameter value is too large to retrieve
+ */
+export class ParameterTooLargeError extends OperationalError {
+	constructor(
+		message: string,
+		options?: OperationalErrorOptions & { nodeId?: string; parameter?: string; maxSize?: number },
+	) {
+		super(message, {
+			...options,
+			tags: {
+				...options?.tags,
+				nodeId: options?.nodeId,
+				parameter: options?.parameter,
+				maxSize: options?.maxSize,
 			},
 			shouldReport: false,
 		});

@@ -1,7 +1,6 @@
-import get from 'lodash/get';
 import set from 'lodash/set';
 import unset from 'lodash/unset';
-import { NodeConnectionTypes, deepCopy } from 'n8n-workflow';
+import { NodeConnectionTypes, deepCopy, safeRegex } from 'n8n-workflow';
 import type {
 	IExecuteFunctions,
 	IDataObject,
@@ -9,6 +8,8 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
+
+import { getOwnValue } from '@utils/utilities';
 
 interface IRenameKey {
 	currentKey: string;
@@ -19,14 +20,13 @@ export class RenameKeys implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Rename Keys',
 		name: 'renameKeys',
-		icon: 'fa:edit',
+		icon: 'node:rename-keys',
 		iconColor: 'crimson',
 		group: ['transform'],
 		version: 1,
 		description: 'Update item field names',
 		defaults: {
 			name: 'Rename Keys',
-			color: '#772244',
 		},
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
@@ -81,7 +81,7 @@ export class RenameKeys implements INodeType {
 						displayName: 'Regex',
 						name: 'regexReplacement',
 						placeholder: 'Add new regular expression',
-						description: 'Adds a regular expressiond',
+						description: 'Adds a regular expression',
 						type: 'fixedCollection',
 						typeOptions: {
 							multipleValues: true,
@@ -149,11 +149,21 @@ export class RenameKeys implements INodeType {
 				],
 			},
 		],
+		hints: [
+			{
+				type: 'warning',
+				message:
+					'Complex regex patterns like nested quantifiers .*+, ()*+, or multiple wildcards may cause performance issues. Consider using simpler patterns like [a-z]+ or \\w+ for better performance.',
+				displayCondition:
+					'={{ $parameter.additionalOptions.regexReplacement.replacements && $parameter.additionalOptions.regexReplacement.replacements.some(r => r.searchRegex && /(\\.\\*\\+|\\)\\*\\+|\\+\\*|\\*.*\\*|\\+.*\\+|\\?.*\\?|\\{[0-9]+,\\}|\\*{2,}|\\+{2,}|\\?{2,}|[a-zA-Z0-9]{4,}[\\*\\+]|\\([^)]*\\|[^)]*\\)[\\*\\+])/.test(r.searchRegex)) }}',
+				whenToDisplay: 'always',
+				location: 'outputPane',
+			},
+		],
 	};
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const items = this.getInputData();
-
 		const returnData: INodeExecutionData[] = [];
 
 		let item: INodeExecutionData;
@@ -166,7 +176,7 @@ export class RenameKeys implements INodeType {
 				// Ignore all which do not have all the values set or if the new key is equal to the current key
 				return;
 			}
-			value = get(item.json, key.currentKey);
+			value = getOwnValue(item.json, key.currentKey);
 			if (value === undefined) {
 				return;
 			}
@@ -181,8 +191,6 @@ export class RenameKeys implements INodeType {
 
 			const flags = (caseInsensitive as boolean) ? 'i' : undefined;
 
-			const regex = new RegExp(searchRegex as string, flags);
-
 			const renameObjectKeys = (obj: IDataObject, objDepth: number) => {
 				for (const key in obj) {
 					if (Array.isArray(obj)) {
@@ -194,8 +202,13 @@ export class RenameKeys implements INodeType {
 						if (typeof obj[key] === 'object' && objDepth !== 0) {
 							renameObjectKeys(obj[key] as IDataObject, objDepth - 1);
 						}
-						if (key.match(regex)) {
-							const newKey = key.replace(regex, replaceRegex as string);
+						if (safeRegex.test(searchRegex as string, key, flags)) {
+							const newKey = safeRegex.replace(
+								searchRegex as string,
+								key,
+								flags,
+								replaceRegex as string,
+							);
 							if (newKey !== key) {
 								obj[newKey] = obj[key];
 								delete obj[key];
@@ -208,34 +221,46 @@ export class RenameKeys implements INodeType {
 			newItem.json = renameObjectKeys(newItem.json, depth as number);
 		};
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
-			renameKeys = this.getNodeParameter('keys.key', itemIndex, []) as IRenameKey[];
-			const regexReplacements = this.getNodeParameter(
-				'additionalOptions.regexReplacement.replacements',
-				itemIndex,
-				[],
-			) as IDataObject[];
+			try {
+				renameKeys = this.getNodeParameter('keys.key', itemIndex, []) as IRenameKey[];
+				const regexReplacements = this.getNodeParameter(
+					'additionalOptions.regexReplacement.replacements',
+					itemIndex,
+					[],
+				) as IDataObject[];
 
-			item = items[itemIndex];
+				item = items[itemIndex];
 
-			// Copy the whole JSON data as data on any level can be renamed
-			newItem = {
-				json: deepCopy(item.json),
-				pairedItem: {
-					item: itemIndex,
-				},
-			};
+				// Copy the whole JSON data as data on any level can be renamed
+				newItem = {
+					json: deepCopy(item.json),
+					pairedItem: {
+						item: itemIndex,
+					},
+				};
 
-			if (item.binary !== undefined) {
-				// Reference binary data if any exists. We can reference it
-				// as this nodes does not change it
-				newItem.binary = item.binary;
+				if (item.binary !== undefined) {
+					// Reference binary data if any exists. We can reference it
+					// as this nodes does not change it
+					newItem.binary = item.binary;
+				}
+
+				renameKeys.forEach(renameKey);
+
+				regexReplacements.forEach(regexReplaceKey);
+
+				returnData.push(newItem);
+			} catch (error) {
+				if (this.continueOnFail()) {
+					const executionErrorData = this.helpers.constructExecutionMetaData(
+						this.helpers.returnJsonArray({ error: error.message }),
+						{ itemData: { item: itemIndex } },
+					);
+					returnData.push(...executionErrorData);
+					continue;
+				}
+				throw error;
 			}
-
-			renameKeys.forEach(renameKey);
-
-			regexReplacements.forEach(regexReplaceKey);
-
-			returnData.push(newItem);
 		}
 
 		return [returnData];

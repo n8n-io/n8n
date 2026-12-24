@@ -1,6 +1,8 @@
+import { isRecord } from '@n8n/utils/is-record';
+import type { Result } from '@n8n/utils/result';
 import type { DateTime } from 'luxon';
 
-import { ApplicationError } from '../errors/application.error';
+import { UserError } from '@n8n/errors';
 import type {
 	FilterConditionValue,
 	FilterOperatorType,
@@ -10,8 +12,27 @@ import type {
 	ValidationResult,
 } from '../interfaces';
 import * as LoggerProxy from '../logger-proxy';
-import type { Result } from '../result';
+import { parseRegexLiteral, safeRegex } from '../safe-regex';
 import { validateFieldType } from '../type-validation';
+
+const SINGLE_VALUE_FILTER_OPERATIONS = new Set([
+	'exists',
+	'notExists',
+	'empty',
+	'notEmpty',
+	'true',
+	'false',
+]);
+
+export function isSingleValueFilterOperator(operator: unknown): boolean {
+	if (!isRecord(operator)) {
+		return false;
+	}
+
+	return (
+		typeof operator.operation === 'string' && SINGLE_VALUE_FILTER_OPERATIONS.has(operator.operation)
+	);
+}
 
 type FilterConditionMetadata = {
 	index: number;
@@ -20,12 +41,15 @@ type FilterConditionMetadata = {
 	errorFormat: 'full' | 'inline';
 };
 
-export class FilterError extends ApplicationError {
+type RegexTest = (pattern: string, input: string, flags?: string) => boolean;
+type RegexTestAsync = (pattern: string, input: string, flags?: string) => Promise<boolean>;
+
+export class FilterError extends UserError {
 	constructor(
 		message: string,
-		readonly description: string,
+		override readonly description: string,
 	) {
-		super(message, { level: 'warning' });
+		super(message, { level: 'warning', description });
 	}
 }
 
@@ -36,7 +60,7 @@ function parseSingleFilterValue(
 	version: FilterOptionsValue['version'] = 1,
 ): ValidationResult {
 	if (type === 'any' || value === null || value === undefined) {
-		return { valid: true, newValue: value } as ValidationResult;
+		return { valid: true, newValue: value };
 	}
 
 	if (type === 'boolean' && !strict) {
@@ -48,8 +72,16 @@ function parseSingleFilterValue(
 		return { valid: true, newValue: Boolean(value) };
 	}
 
-	if (type === 'number' && Number.isNaN(value)) {
-		return { valid: true, newValue: value };
+	if (type === 'number') {
+		if (Number.isNaN(value)) {
+			return { valid: true, newValue: value };
+		}
+		const isEmptyString = typeof value === 'string' && value.trim() === '';
+		const isEmptyArray = Array.isArray(value) && value.length === 0;
+		// Number('') and Number([]) convert to 0 in validateFieldType, which is not intuitive, consider them empty values
+		if ((isEmptyString || isEmptyArray) && version >= 3) {
+			return { valid: true, newValue: null };
+		}
 	}
 
 	return validateFieldType('filter', value, type, { strict, parseStrings: true });
@@ -87,6 +119,7 @@ function parseFilterConditionValues(
 	const rightValid =
 		parsedRightValue.valid ||
 		!!operator.singleValue ||
+		isSingleValueFilterOperator(operator) ||
 		(metadata.unresolvedExpressions &&
 			typeof condition.rightValue === 'string' &&
 			condition.rightValue.startsWith('='));
@@ -185,19 +218,6 @@ function parseFilterConditionValues(
 	};
 }
 
-function parseRegexPattern(pattern: string): RegExp {
-	const regexMatch = (pattern || '').match(new RegExp('^/(.*?)/([gimusy]*)$'));
-	let regex: RegExp;
-
-	if (!regexMatch) {
-		regex = new RegExp((pattern || '').toString());
-	} else {
-		regex = new RegExp(regexMatch[1], regexMatch[2]);
-	}
-
-	return regex;
-}
-
 export function arrayContainsValue(array: unknown[], value: unknown, ignoreCase: boolean): boolean {
 	if (ignoreCase && typeof value === 'string') {
 		return array.some((item) => {
@@ -210,46 +230,103 @@ export function arrayContainsValue(array: unknown[], value: unknown, ignoreCase:
 	return array.includes(value);
 }
 
-// eslint-disable-next-line complexity
-export function executeFilterCondition(
+type PreparedFilterCondition = {
+	exists: boolean;
+	ignoreCase: boolean;
+	leftValue: unknown;
+	rightValue: unknown;
+};
+
+function prepareFilterCondition(
 	condition: FilterConditionValue,
 	filterOptions: FilterOptionsValue,
 	metadata: Partial<FilterConditionMetadata> = {},
-): boolean {
+): PreparedFilterCondition {
 	const ignoreCase = !filterOptions.caseSensitive;
-	const { operator } = condition;
 	const parsedValues = parseFilterConditionValues(condition, filterOptions, metadata);
 
 	if (!parsedValues.ok) {
 		throw parsedValues.error;
 	}
 
-	let { left: leftValue, right: rightValue } = parsedValues.result;
-
+	const { left: leftValue, right: rightValue } = parsedValues.result;
 	const exists = leftValue !== undefined && leftValue !== null && !Number.isNaN(leftValue);
+
+	return { exists, ignoreCase, leftValue, rightValue };
+}
+
+function evaluateExistsOperation(
+	condition: FilterConditionValue,
+	exists: boolean,
+): boolean | undefined {
 	if (condition.operator.operation === 'exists') {
 		return exists;
 	} else if (condition.operator.operation === 'notExists') {
 		return !exists;
 	}
 
+	return undefined;
+}
+
+function isRegexOperation(condition: FilterConditionValue): boolean {
+	return condition.operator.operation === 'regex' || condition.operator.operation === 'notRegex';
+}
+
+// v4+ applies the `i` flag to the compiled RegExp instead of lowercasing the left operand,
+// so uppercase-only patterns (e.g. `[A-Z]`) can still match against lowercase input.
+function usesRegexIgnoreCaseFlag(
+	condition: FilterConditionValue,
+	filterOptions: FilterOptionsValue,
+): boolean {
+	return (
+		!filterOptions.caseSensitive && (filterOptions.version ?? 1) >= 4 && isRegexOperation(condition)
+	);
+}
+
+function prepareStringFilterValues(
+	condition: FilterConditionValue,
+	prepared: PreparedFilterCondition,
+	useRegexIgnoreCase = false,
+): { left: string; right: string } {
+	let { leftValue, rightValue } = prepared;
+
+	if (prepared.ignoreCase) {
+		if (typeof leftValue === 'string' && !useRegexIgnoreCase) {
+			leftValue = leftValue.toLocaleLowerCase();
+		}
+
+		// Regex operands (any version) must never be lowercased — that would mangle
+		// character-class patterns like `[A-Z]`. v1–v3 kept this guard on the right side;
+		// v4 additionally skips lowercasing the left and applies the `i` flag instead.
+		if (typeof rightValue === 'string' && !isRegexOperation(condition)) {
+			rightValue = rightValue.toLocaleLowerCase();
+		}
+	}
+
+	return {
+		left: (leftValue ?? '') as string,
+		right: (rightValue ?? '') as string,
+	};
+}
+
+// eslint-disable-next-line complexity
+function executeFilterConditionWithRegexTest(
+	condition: FilterConditionValue,
+	filterOptions: FilterOptionsValue,
+	metadata: Partial<FilterConditionMetadata>,
+	regexTest: RegexTest,
+): boolean {
+	const { operator } = condition;
+	const useRegexIgnoreCase = usesRegexIgnoreCaseFlag(condition, filterOptions);
+	const prepared = prepareFilterCondition(condition, filterOptions, metadata);
+	const { leftValue, rightValue, exists, ignoreCase } = prepared;
+
+	const existsResult = evaluateExistsOperation(condition, exists);
+	if (existsResult !== undefined) return existsResult;
+
 	switch (operator.type) {
 		case 'string': {
-			if (ignoreCase) {
-				if (typeof leftValue === 'string') {
-					leftValue = leftValue.toLocaleLowerCase();
-				}
-
-				if (
-					typeof rightValue === 'string' &&
-					!(condition.operator.operation === 'regex' || condition.operator.operation === 'notRegex')
-				) {
-					rightValue = rightValue.toLocaleLowerCase();
-				}
-			}
-
-			const left = (leftValue ?? '') as string;
-			const right = (rightValue ?? '') as string;
+			const { left, right } = prepareStringFilterValues(condition, prepared, useRegexIgnoreCase);
 
 			switch (condition.operator.operation) {
 				case 'empty':
@@ -272,10 +349,14 @@ export function executeFilterCondition(
 					return left.endsWith(right);
 				case 'notEndsWith':
 					return !left.endsWith(right);
-				case 'regex':
-					return parseRegexPattern(right).test(left);
-				case 'notRegex':
-					return !parseRegexPattern(right).test(left);
+				case 'regex': {
+					const { source, flags } = parseRegexLiteral(right, useRegexIgnoreCase);
+					return regexTest(source, left, flags);
+				}
+				case 'notRegex': {
+					const { source, flags } = parseRegexLiteral(right, useRegexIgnoreCase);
+					return !regexTest(source, left, flags);
+				}
 			}
 
 			break;
@@ -302,6 +383,8 @@ export function executeFilterCondition(
 				case 'lte':
 					return left <= right;
 			}
+
+			break;
 		}
 		case 'dateTime': {
 			const left = leftValue as DateTime;
@@ -331,6 +414,8 @@ export function executeFilterCondition(
 				case 'beforeOrEquals':
 					return left.toMillis() <= right.toMillis();
 			}
+
+			break;
 		}
 		case 'boolean': {
 			const left = leftValue as boolean;
@@ -350,6 +435,8 @@ export function executeFilterCondition(
 				case 'notEquals':
 					return left !== right;
 			}
+
+			break;
 		}
 		case 'array': {
 			const left = (leftValue ?? []) as unknown[];
@@ -377,6 +464,8 @@ export function executeFilterCondition(
 				case 'notEmpty':
 					return left.length !== 0;
 			}
+
+			break;
 		}
 		case 'object': {
 			const left = leftValue;
@@ -387,12 +476,81 @@ export function executeFilterCondition(
 				case 'notEmpty':
 					return !!left && Object.keys(left).length !== 0;
 			}
+
+			break;
 		}
 	}
 
 	LoggerProxy.warn(`Unknown filter parameter operator "${operator.type}:${operator.operation}"`);
 
 	return false;
+}
+
+export function executeFilterCondition(
+	condition: FilterConditionValue,
+	filterOptions: FilterOptionsValue,
+	metadata: Partial<FilterConditionMetadata> = {},
+): boolean {
+	return executeFilterConditionWithRegexTest(
+		condition,
+		filterOptions,
+		metadata,
+		(pattern, input, flags) => safeRegex.test(pattern, input, flags),
+	);
+}
+
+/**
+ * Identical to executeFilterCondition, but accepts custom regex test function.
+ * This method should be used on frontend where safe regex test is async only, while on backend executeFilterCondition can be used with default sync regex test.
+ */
+export async function executeFilterConditionAsync(
+	condition: FilterConditionValue,
+	filterOptions: FilterOptionsValue,
+	regexTest: RegexTestAsync,
+	metadata: Partial<FilterConditionMetadata> = {},
+): Promise<boolean> {
+	const { operator } = condition;
+	const prepared = prepareFilterCondition(condition, filterOptions, metadata);
+
+	const existsResult = evaluateExistsOperation(condition, prepared.exists);
+	if (existsResult !== undefined) return existsResult;
+
+	// This function is provided as a placeholder, where regex operations are unreachable and handled by outer code.
+	const disabledRegexTest = () => {
+		throw new Error('Not implemented');
+	};
+
+	if (operator.type !== 'string') {
+		return executeFilterConditionWithRegexTest(
+			condition,
+			filterOptions,
+			metadata,
+			// string operations are intercepted, so a placeholder regex test function is provided
+			disabledRegexTest,
+		);
+	}
+
+	const useRegexIgnoreCase = usesRegexIgnoreCaseFlag(condition, filterOptions);
+	const { left, right } = prepareStringFilterValues(condition, prepared, useRegexIgnoreCase);
+
+	switch (condition.operator.operation) {
+		case 'regex': {
+			const { source, flags } = parseRegexLiteral(right, useRegexIgnoreCase);
+			return await regexTest(source, left, flags);
+		}
+		case 'notRegex': {
+			const { source, flags } = parseRegexLiteral(right, useRegexIgnoreCase);
+			return !(await regexTest(source, left, flags));
+		}
+		default:
+			return executeFilterConditionWithRegexTest(
+				condition,
+				filterOptions,
+				metadata,
+				// regex operations are intercepted, so a placeholder regex test function is provided
+				disabledRegexTest,
+			);
+	}
 }
 
 type ExecuteFilterOptions = {

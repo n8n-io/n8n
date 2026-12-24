@@ -1,11 +1,14 @@
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
 type UserLike = {
 	id: string;
 	email?: string;
 	firstName?: string;
 	lastName?: string;
-	role: string;
+	role?: {
+		slug: string;
+	};
+	userKind?: 'person' | 'service';
 };
 
 export class RedactableError extends UnexpectedError {
@@ -22,7 +25,8 @@ function toRedactable(userLike: UserLike) {
 		_email: userLike.email,
 		_firstName: userLike.firstName,
 		_lastName: userLike.lastName,
-		globalRole: userLike.role,
+		globalRole: userLike.role?.slug,
+		userKind: userLike.userKind,
 	};
 }
 

@@ -1,5 +1,10 @@
 export * from './binary-data.service';
-export { BinaryDataConfig } from './binary-data.config';
-export * from './types';
-export { ObjectStoreService } from './object-store/object-store.service.ee';
-export { isStoredMode as isValidNonDefaultMode } from './utils';
+export {
+	collectAllowedBinaryDataIds,
+	collectBinaryDataIds,
+	filterBinaryDataIds,
+} from './collect-binary-data-ids';
+export { BinaryDataBlobManager, parseExecutionFileId } from './blob.manager';
+export { BinaryDataConfig, isInMemoryModeConfigured } from './binary-data.config';
+export type * from './types';
+export { isStoredMode, FileLocation, TEMP_EXECUTION_ID } from './utils';

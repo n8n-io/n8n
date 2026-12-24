@@ -3,6 +3,7 @@ import type {
 	IExecuteFunctions,
 	INodeExecutionData,
 	INodeProperties,
+	JsonObject,
 } from 'n8n-workflow';
 
 import { fromEmailProperty, toEmailProperty } from './descriptions';
@@ -15,22 +16,26 @@ import {
 import {
 	createButton,
 	getSendAndWaitConfig,
+	FORM_VERSION_OVERWRITE,
 	getSendAndWaitProperties,
 } from '../../../utils/sendAndWait/utils';
+import { toMailAddressString } from '../utils';
 
 export const description: INodeProperties[] = getSendAndWaitProperties(
 	[fromEmailProperty, toEmailProperty],
 	'email',
+	undefined,
+	{ formVersion: FORM_VERSION_OVERWRITE['n8n-nodes-base.emailSend'] },
 );
 
 export async function execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
-	const fromEmail = this.getNodeParameter('fromEmail', 0) as string;
-	const toEmail = this.getNodeParameter('toEmail', 0) as string;
+	const fromEmail = toMailAddressString(this.getNodeParameter('fromEmail', 0));
+	const toEmail = toMailAddressString(this.getNodeParameter('toEmail', 0));
 
 	const config = getSendAndWaitConfig(this);
 	const buttons: string[] = [];
 	for (const option of config.options) {
-		buttons.push(createButton(config.url, option.label, option.value, option.style));
+		buttons.push(createButton(option.url, option.label, option.style));
 	}
 
 	let htmlBody: string;
@@ -50,9 +55,16 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 	};
 
 	const credentials = await this.getCredentials('smtp');
-	const transporter = configureTransport(credentials, {});
+	const transporter = configureTransport(credentials, {}, this.helpers.getSecureEgressFilter());
 
-	await transporter.sendMail(mailOptions);
+	try {
+		await transporter.sendMail(mailOptions);
+	} catch (error) {
+		if (this.continueOnFail()) {
+			return [[{ json: { error: (error as JsonObject).message } }]];
+		}
+		throw error;
+	}
 
 	const waitTill = configureWaitTillDate(this);
 

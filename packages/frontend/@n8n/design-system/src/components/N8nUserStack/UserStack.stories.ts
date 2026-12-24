@@ -1,24 +1,31 @@
 /* eslint-disable @typescript-eslint/naming-convention */
-import type { StoryFn } from '@storybook/vue3';
+import type { StoryContext, StoryFn } from '@storybook/vue3-vite';
+import { expect, userEvent, waitFor } from 'storybook/test';
 
-import UserStack from './UserStack.vue';
+import N8nUserStack from './UserStack.vue';
 
 export default {
-	title: 'Modules/UserStack',
-	component: UserStack,
+	title: 'Core/UserStack',
+	component: N8nUserStack,
+	tags: ['visual'],
+
+	parameters: {
+		docs: {
+			description: { component: 'An overlapping avatar stack for displaying multiple users.' },
+		},
+	},
 };
 
 const Template: StoryFn = (args) => ({
 	setup: () => ({ args }),
-	props: args,
 	components: {
-		UserStack,
+		N8nUserStack,
 	},
-	template: '<n8n-user-stack v-bind="args" />',
+	template: '<N8nUserStack v-bind="args" />',
 });
 
-export const WithGroups = Template.bind({});
-WithGroups.args = {
+export const Default = Template.bind({});
+Default.args = {
 	currentUserEmail: 'sunny@n8n.io',
 	users: {
 		Owners: [
@@ -87,6 +94,23 @@ WithGroups.args = {
 		],
 		'Empty Group': [],
 	},
+};
+
+/*
+ * Open state for the visual tests. The hover card opens after a delay and
+ * teleports to `body`, so wait for it and take the full viewport.
+ */
+export const DefaultOpen = Template.bind({});
+DefaultOpen.args = Default.args;
+DefaultOpen.parameters = { visual: { target: 'viewport' } };
+DefaultOpen.play = async ({ canvasElement }: StoryContext) => {
+	const avatars = canvasElement.querySelector('[data-test-id="user-stack-avatars"]');
+	if (!avatars) throw new Error('UserStack: no element with data-test-id "user-stack-avatars".');
+	await userEvent.hover(avatars);
+	await waitFor(
+		async () =>
+			await expect(document.body.querySelector('[data-test-id="user-stack-list"]')).toBeVisible(),
+	);
 };
 
 export const SingleGroup = Template.bind({});
@@ -190,3 +214,18 @@ NoCutoff.args = {
 		],
 	},
 };
+
+export const Sizes: StoryFn = () => ({
+	components: { N8nUserStack },
+	setup() {
+		return {
+			sizes: ['xxsmall', 'xsmall', 'small', 'medium', 'large'],
+			args: Default.args,
+		};
+	},
+	template: `
+		<div style="display: flex; gap: 16px; align-items: center; flex-wrap: wrap;">
+			<N8nUserStack v-for="size in sizes" :key="size" v-bind="args" :size="size" />
+		</div>
+	`,
+});

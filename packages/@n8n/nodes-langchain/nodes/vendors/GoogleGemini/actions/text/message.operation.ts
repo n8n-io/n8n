@@ -1,20 +1,40 @@
-import type {
-	IDataObject,
-	IExecuteFunctions,
-	INodeExecutionData,
-	INodeProperties,
+import {
+	type IDataObject,
+	type IExecuteFunctions,
+	type INodeExecutionData,
+	type INodeProperties,
+	NodeOperationError,
+	accumulateTokenUsage,
+	jsonParse,
+	requestPath,
+	updateDisplayOptions,
+	validateNodeParameters,
 } from 'n8n-workflow';
-import { updateDisplayOptions } from 'n8n-workflow';
-import zodToJsonSchema from 'zod-to-json-schema';
+import { toolSchemaToJsonSchema } from '@utils/schemaParsing';
 
 import { getConnectedTools } from '@utils/helpers';
 
-import type { GenerateContentResponse, Content, Tool } from '../../helpers/interfaces';
-import { apiRequest } from '../../transport';
+import { assertResponseHasCandidates, type Candidates } from '../../helpers/candidates';
+import type {
+	GenerateContentRequest,
+	GenerateContentResponse,
+	Content,
+	Tool,
+	GenerateContentGenerationConfig,
+	BuiltInTools,
+	FunctionCallPart,
+	TextPart,
+} from '../../helpers/interfaces';
+import { apiRequest, modelPath } from '../../transport';
 import { modelRLC } from '../descriptions';
 
 const properties: INodeProperties[] = [
-	modelRLC('modelSearch'),
+	{ ...modelRLC('modelSearch'), displayOptions: { show: { '@version': [{ _cnd: { lt: 1.2 } }] } } },
+	{
+		...modelRLC('modelSearch'),
+		default: { mode: 'list', value: 'models/gemini-3-flash-preview' },
+		displayOptions: { show: { '@version': [{ _cnd: { gte: 1.2 } }] } },
+	},
 	{
 		displayName: 'Messages',
 		name: 'messages',
@@ -80,12 +100,116 @@ const properties: INodeProperties[] = [
 		default: false,
 	},
 	{
+		displayName: 'Built-in Tools',
+		name: 'builtInTools',
+		placeholder: 'Add Built-in Tool',
+		type: 'collection',
+		default: {},
+		displayOptions: {
+			show: {
+				'@version': [{ _cnd: { gte: 1.1 } }],
+			},
+		},
+		options: [
+			{
+				displayName: 'Google Search',
+				name: 'googleSearch',
+				type: 'boolean',
+				default: true,
+				description:
+					'Whether to allow the model to search the web using Google Search to get real-time information',
+			},
+			{
+				displayName: 'Google Maps',
+				name: 'googleMaps',
+				type: 'collection',
+				default: { latitude: '', longitude: '' },
+				options: [
+					{
+						displayName: 'Latitude',
+						name: 'latitude',
+						type: 'number',
+						default: '',
+						description: 'The latitude coordinate for location-based queries',
+						typeOptions: {
+							numberPrecision: 6,
+						},
+					},
+					{
+						displayName: 'Longitude',
+						name: 'longitude',
+						type: 'number',
+						default: '',
+						description: 'The longitude coordinate for location-based queries',
+						typeOptions: {
+							numberPrecision: 6,
+						},
+					},
+				],
+			},
+			{
+				displayName: 'URL Context',
+				name: 'urlContext',
+				type: 'boolean',
+				default: true,
+				description: 'Whether to allow the model to read and analyze content from specific URLs',
+			},
+			{
+				displayName: 'File Search',
+				name: 'fileSearch',
+				type: 'collection',
+				default: { fileSearchStoreNames: '[]' },
+				options: [
+					{
+						displayName: 'File Search Store Names',
+						name: 'fileSearchStoreNames',
+						description:
+							'The file search store names to use for the file search. File search stores are managed via Google AI Studio.',
+						type: 'json',
+						default: '[]',
+						required: true,
+					},
+					{
+						displayName: 'Metadata Filter',
+						name: 'metadataFilter',
+						type: 'string',
+						default: '',
+						description:
+							'Use metadata filter to search within a subset of documents. Example: author="Robert Graves".',
+						placeholder: 'e.g. author="John Doe"',
+					},
+				],
+			},
+			{
+				displayName: 'Code Execution',
+				name: 'codeExecution',
+				type: 'boolean',
+				default: true,
+				description:
+					'Whether to allow the model to execute code it generates to produce a response. Supported only by certain models.',
+			},
+		],
+	},
+	{
 		displayName: 'Options',
 		name: 'options',
 		placeholder: 'Add Option',
 		type: 'collection',
 		default: {},
 		options: [
+			{
+				displayName: 'Include Merged Response',
+				name: 'includeMergedResponse',
+				type: 'boolean',
+				default: false,
+				description:
+					'Whether to include a single output string merging all text parts of the response',
+				displayOptions: {
+					show: {
+						'@version': [{ _cnd: { gte: 1.1 } }],
+					},
+				},
+			},
 			{
 				displayName: 'System Message',
 				name: 'systemMessage',
@@ -100,6 +224,11 @@ const properties: INodeProperties[] = [
 				default: false,
 				description:
 					'Whether to allow the model to execute code it generates to produce a response. Supported only by certain models.',
+				displayOptions: {
+					show: {
+						'@version': [{ _cnd: { eq: 1 } }],
+					},
+				},
 			},
 			{
 				displayName: 'Frequency Penalty',
@@ -187,6 +316,18 @@ const properties: INodeProperties[] = [
 				},
 			},
 			{
+				displayName: 'Thinking Budget',
+				name: 'thinkingBudget',
+				type: 'number',
+				default: -1,
+				description:
+					'Controls reasoning tokens for thinking models. Set to 0 to disable automatic thinking. Set to -1 for dynamic thinking (default).',
+				typeOptions: {
+					minValue: -1,
+					numberPrecision: 0,
+				},
+			},
+			{
 				displayName: 'Max Tool Calls Iterations',
 				name: 'maxToolsIterations',
 				type: 'number',
@@ -211,8 +352,16 @@ const displayOptions = {
 
 export const description = updateDisplayOptions(displayOptions, properties);
 
-function getToolCalls(response: GenerateContentResponse) {
-	return response.candidates.flatMap((c) => c.content.parts).filter((p) => 'functionCall' in p);
+function isFunctionCallPart(part: unknown): part is FunctionCallPart {
+	return !!part && typeof part === 'object' && 'functionCall' in part;
+}
+
+function isTextPart(part: unknown): part is TextPart {
+	return !!part && typeof part === 'object' && 'text' in part;
+}
+
+function getToolCalls(candidates: Candidates) {
+	return candidates.flatMap((c) => c?.content?.parts ?? []).filter(isFunctionCallPart);
 }
 
 export async function execute(this: IExecuteFunctions, i: number): Promise<INodeExecutionData[]> {
@@ -224,8 +373,27 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 	const simplify = this.getNodeParameter('simplify', i, true) as boolean;
 	const jsonOutput = this.getNodeParameter('jsonOutput', i, false) as boolean;
 	const options = this.getNodeParameter('options', i, {});
+	const builtInTools = this.getNodeParameter('builtInTools', i, {}) as BuiltInTools;
+	validateNodeParameters(
+		options,
+		{
+			includeMergedResponse: { type: 'boolean', required: false },
+			systemMessage: { type: 'string', required: false },
+			codeExecution: { type: 'boolean', required: false },
+			frequencyPenalty: { type: 'number', required: false },
+			maxOutputTokens: { type: 'number', required: false },
+			candidateCount: { type: 'number', required: false },
+			presencePenalty: { type: 'number', required: false },
+			temperature: { type: 'number', required: false },
+			topP: { type: 'number', required: false },
+			topK: { type: 'number', required: false },
+			thinkingBudget: { type: 'number', required: false },
+			maxToolsIterations: { type: 'number', required: false },
+		},
+		this.getNode(),
+	);
 
-	const generationConfig = {
+	const generationConfig: GenerateContentGenerationConfig = {
 		frequencyPenalty: options.frequencyPenalty,
 		maxOutputTokens: options.maxOutputTokens,
 		candidateCount: options.candidateCount,
@@ -235,6 +403,13 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 		topK: options.topK,
 		responseMimeType: jsonOutput ? 'application/json' : undefined,
 	};
+
+	// Add thinkingConfig if thinkingBudget is specified
+	if (options.thinkingBudget !== undefined) {
+		generationConfig.thinkingConfig = {
+			thinkingBudget: options.thinkingBudget,
+		};
+	}
 
 	const nodeInputs = this.getNodeInputs();
 	const availableTools = nodeInputs.some((i) => i.type === 'ai_tool')
@@ -246,7 +421,7 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 				name: t.name,
 				description: t.description,
 				parameters: {
-					...zodToJsonSchema(t.schema, { target: 'openApi3' }),
+					...toolSchemaToJsonSchema(t.schema, { target: 'openApi3' }),
 					// Google Gemini API throws an error if `additionalProperties` field is present
 					additionalProperties: undefined,
 				},
@@ -257,33 +432,150 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 		tools.pop();
 	}
 
-	if (options.codeExecution) {
-		tools.push({
-			codeExecution: {},
-		});
+	if (this.getNode().typeVersion === 1) {
+		if (options.codeExecution) {
+			tools.push({
+				codeExecution: {},
+			});
+		}
 	}
 
-	const contents: Content[] = messages.map((m) => ({
+	// Add built-in tools and build toolConfig
+	let toolConfig: GenerateContentRequest['toolConfig'];
+	if (this.getNode().typeVersion >= 1.1) {
+		if (builtInTools) {
+			if (builtInTools.googleSearch) {
+				tools.push({
+					googleSearch: {},
+				});
+			}
+
+			const googleMapsOptions = builtInTools.googleMaps;
+			if (googleMapsOptions) {
+				tools.push({
+					googleMaps: {},
+				});
+
+				// Build toolConfig with retrievalConfig if latitude/longitude are provided
+				const latitude = googleMapsOptions.latitude;
+				const longitude = googleMapsOptions.longitude;
+				if (
+					latitude !== undefined &&
+					latitude !== '' &&
+					longitude !== undefined &&
+					longitude !== ''
+				) {
+					toolConfig = {
+						retrievalConfig: {
+							latLng: {
+								latitude: Number(latitude),
+								longitude: Number(longitude),
+							},
+						},
+					};
+				}
+			}
+
+			if (builtInTools.urlContext) {
+				tools.push({
+					urlContext: {},
+				});
+			}
+
+			const fileSearchOptions = builtInTools.fileSearch;
+			if (fileSearchOptions) {
+				const fileSearchStoreNamesRaw = fileSearchOptions.fileSearchStoreNames;
+				const metadataFilter = fileSearchOptions.metadataFilter;
+				let fileSearchStoreNames: string[] | undefined;
+				if (fileSearchStoreNamesRaw) {
+					const parsed = jsonParse(fileSearchStoreNamesRaw, {
+						errorMessage: 'Failed to parse file search store names',
+					});
+					if (Array.isArray(parsed)) {
+						fileSearchStoreNames = parsed;
+					}
+				}
+
+				tools.push({
+					fileSearch: {
+						...(fileSearchStoreNames && { fileSearchStoreNames }),
+						...(metadataFilter && { metadataFilter }),
+					},
+				});
+			}
+
+			if (builtInTools.codeExecution) {
+				tools.push({
+					codeExecution: {},
+				});
+			}
+		}
+	}
+
+	const nonEmptyMessages = messages.filter((m) => m.content.trim() !== '');
+	if (!nonEmptyMessages.length) {
+		throw new NodeOperationError(this.getNode(), 'A non-empty prompt is required.', {
+			itemIndex: i,
+		});
+	}
+	const contents: Content[] = nonEmptyMessages.map((m) => ({
 		parts: [{ text: m.content }],
 		role: m.role,
 	}));
-	const body = {
+	const body: GenerateContentRequest = {
 		tools,
 		contents,
 		generationConfig,
 		systemInstruction: options.systemMessage
 			? { parts: [{ text: options.systemMessage }] }
 			: undefined,
+		...(toolConfig && { toolConfig }),
 	};
 
-	let response = (await apiRequest.call(this, 'POST', `/v1beta/${model}:generateContent`, {
-		body,
-	})) as GenerateContentResponse;
+	const captureUsage = (response: GenerateContentResponse) => {
+		const usageMetadata = (response as unknown as Record<string, unknown>).usageMetadata as
+			| { promptTokenCount: number; candidatesTokenCount: number }
+			| undefined;
+		if (usageMetadata) {
+			accumulateTokenUsage(
+				this,
+				usageMetadata.promptTokenCount,
+				usageMetadata.candidatesTokenCount,
+			);
+		}
+	};
+
+	const requestedModel = model.replace(/^models\//, '');
+	const generateContent = async () => {
+		const response = (await apiRequest.call(
+			this,
+			'POST',
+			requestPath`/v1beta${modelPath.call(this, model)}:generateContent`,
+			{
+				body,
+			},
+		)) as GenerateContentResponse;
+		assertResponseHasCandidates(response);
+		captureUsage(response);
+		if (
+			requestedModel.startsWith('gemma-') &&
+			response.modelVersion &&
+			response.modelVersion.replace(/^models\//, '') !== requestedModel
+		) {
+			throw new NodeOperationError(this.getNode(), 'Google returned a different model', {
+				itemIndex: i,
+				description: `Requested "${model}", but Google returned "${response.modelVersion}". Check that the selected model is available for your API key.`,
+			});
+		}
+		return response;
+	};
+
+	let response = await generateContent();
 
 	const maxToolsIterations = this.getNodeParameter('options.maxToolsIterations', i, 15) as number;
 	const abortSignal = this.getExecutionCancelSignal();
 	let currentIteration = 1;
-	let toolCalls = getToolCalls(response);
+	let toolCalls = getToolCalls(response.candidates);
 	while (toolCalls.length) {
 		if (
 			(maxToolsIterations > 0 && currentIteration >= maxToolsIterations) ||
@@ -292,7 +584,10 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 			break;
 		}
 
-		contents.push(...response.candidates.map((c) => c.content));
+		contents.push.apply(
+			contents,
+			response.candidates.flatMap((c) => c.content ?? []),
+		);
 
 		for (const { functionCall } of toolCalls) {
 			let toolResponse;
@@ -314,19 +609,27 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 						},
 					},
 				],
-				role: 'tool',
+				role: 'user',
 			});
 		}
 
-		response = (await apiRequest.call(this, 'POST', `/v1beta/${model}:generateContent`, {
-			body,
-		})) as GenerateContentResponse;
-		toolCalls = getToolCalls(response);
+		response = await generateContent();
+		toolCalls = getToolCalls(response.candidates);
 		currentIteration++;
 	}
 
+	const candidates = options.includeMergedResponse
+		? response.candidates.map((candidate) => ({
+				...candidate,
+				mergedResponse: (candidate?.content?.parts ?? [])
+					.filter(isTextPart)
+					.map((part) => part.text)
+					.join(''),
+			}))
+		: response.candidates;
+
 	if (simplify) {
-		return response.candidates.map((candidate) => ({
+		return candidates.map((candidate) => ({
 			json: candidate,
 			pairedItem: { item: i },
 		}));
@@ -334,7 +637,10 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 
 	return [
 		{
-			json: { ...response },
+			json: {
+				...response,
+				candidates,
+			},
 			pairedItem: { item: i },
 		},
 	];

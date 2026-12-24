@@ -1,0 +1,195 @@
+<script setup lang="ts">
+import { useMessage } from '@/app/composables/useMessage';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { useToast } from '@n8n/composables/useToast';
+import { MODAL_CONFIRM } from '@/app/constants';
+import {
+	DATA_TABLE_CARD_ACTIONS,
+	DOWNLOAD_DATA_TABLE_MODAL_KEY,
+	IMPORT_CSV_MODAL_KEY,
+} from '@/features/core/dataTable/constants';
+
+import { useDataTableStore } from '@/features/core/dataTable/dataTable.store';
+import type { DataTable } from '@/features/core/dataTable/dataTable.types';
+import { type ActionDropdownItem, N8nActionDropdown } from '@n8n/design-system';
+import { useI18n } from '@n8n/i18n';
+import { computed } from 'vue';
+import { escapeHtml } from '@/app/utils/htmlUtils';
+import { getProtectedInstanceTooltip } from '@/features/integrations/sourceControl.ee/sourceControl.utils';
+
+import { useUIStore } from '@/app/stores/ui.store';
+import { useFavoritesStore } from '@/app/stores/favorites.store';
+import DownloadDataTableModal from './DownloadDataTableModal.vue';
+import ImportCsvModal from './ImportCsvModal.vue';
+type Props = {
+	dataTable: DataTable;
+	/** Locks rename and delete, for example on a protected instance. Row actions stay available. */
+	schemaReadOnly?: boolean;
+	location: 'card' | 'breadcrumbs';
+};
+
+const props = withDefaults(defineProps<Props>(), {
+	schemaReadOnly: false,
+});
+
+const emit = defineEmits<{
+	rename: [
+		value: {
+			dataTable: DataTable;
+			action: string;
+		},
+	];
+	onDeleted: [];
+	imported: [];
+}>();
+
+const dataTableStore = useDataTableStore();
+const uiStore = useUIStore();
+const favoritesStore = useFavoritesStore();
+
+const i18n = useI18n();
+const message = useMessage();
+const toast = useToast();
+const telemetry = useTelemetry();
+
+const downloadModalKey = computed(() => `${DOWNLOAD_DATA_TABLE_MODAL_KEY}-${props.dataTable.id}`);
+const importCsvModalKey = computed(() => `${IMPORT_CSV_MODAL_KEY}-${props.dataTable.id}`);
+
+const actions = computed<Array<ActionDropdownItem<string>>>(() => {
+	const schemaReadOnlyTooltip = props.schemaReadOnly ? getProtectedInstanceTooltip() : undefined;
+	const availableActions: Array<ActionDropdownItem<string>> = [
+		{
+			label: i18n.baseText('dataTable.importCsv'),
+			id: DATA_TABLE_CARD_ACTIONS.IMPORT_CSV,
+			disabled: !dataTableStore.projectPermissions.dataTable.writeRow,
+		},
+		{
+			label: i18n.baseText('dataTable.download.csv'),
+			id: DATA_TABLE_CARD_ACTIONS.DOWNLOAD_CSV,
+			disabled: !dataTableStore.projectPermissions.dataTable.readRow,
+		},
+		{
+			label: favoritesStore.isFavorite(props.dataTable.id, 'dataTable')
+				? i18n.baseText('favorites.remove')
+				: i18n.baseText('favorites.add'),
+			id: DATA_TABLE_CARD_ACTIONS.FAVORITE,
+			disabled: false,
+		},
+		{
+			label: i18n.baseText('generic.delete'),
+			id: DATA_TABLE_CARD_ACTIONS.DELETE,
+			disabled: !dataTableStore.projectPermissions.dataTable.delete || props.schemaReadOnly,
+			tooltip: schemaReadOnlyTooltip,
+		},
+	];
+	if (props.location === 'breadcrumbs') {
+		availableActions.unshift({
+			label: i18n.baseText('generic.rename'),
+			id: DATA_TABLE_CARD_ACTIONS.RENAME,
+			disabled: !dataTableStore.projectPermissions.dataTable.update || props.schemaReadOnly,
+			tooltip: schemaReadOnlyTooltip,
+		});
+	}
+	return availableActions;
+});
+
+const onAction = async (action: string) => {
+	switch (action) {
+		case DATA_TABLE_CARD_ACTIONS.RENAME: {
+			// This is handled outside of this component
+			// where editable label component is used
+			emit('rename', {
+				dataTable: props.dataTable,
+				action: 'rename',
+			});
+			break;
+		}
+		case DATA_TABLE_CARD_ACTIONS.IMPORT_CSV: {
+			uiStore.openModal(importCsvModalKey.value);
+			break;
+		}
+		case DATA_TABLE_CARD_ACTIONS.DOWNLOAD_CSV: {
+			uiStore.openModal(downloadModalKey.value);
+			break;
+		}
+		case DATA_TABLE_CARD_ACTIONS.FAVORITE: {
+			await favoritesStore.toggleFavorite(props.dataTable.id, 'dataTable');
+			break;
+		}
+		case DATA_TABLE_CARD_ACTIONS.DELETE: {
+			const promptResponse = await message.confirm(
+				i18n.baseText('dataTable.delete.confirm.message', {
+					interpolate: { name: escapeHtml(props.dataTable.name) },
+				}),
+				i18n.baseText('dataTable.delete.confirm.title'),
+				{
+					confirmButtonText: i18n.baseText('generic.delete'),
+					cancelButtonText: i18n.baseText('generic.cancel'),
+				},
+			);
+			if (promptResponse === MODAL_CONFIRM) {
+				await deleteDataTable();
+			}
+			break;
+		}
+	}
+};
+
+const downloadDataTableCsv = async (includeSystemColumns: boolean) => {
+	try {
+		uiStore.closeModal(downloadModalKey.value);
+
+		await dataTableStore.downloadDataTableCsv(
+			props.dataTable.id,
+			props.dataTable.projectId,
+			includeSystemColumns,
+		);
+
+		telemetry.track('User downloaded data table CSV', {
+			data_table_id: props.dataTable.id,
+			data_table_project_id: props.dataTable.projectId,
+			include_system_columns: includeSystemColumns,
+		});
+	} catch (error) {
+		toast.showError(error, i18n.baseText('dataTable.download.error'));
+	}
+};
+
+const deleteDataTable = async () => {
+	try {
+		const deleted = await dataTableStore.deleteDataTable(
+			props.dataTable.id,
+			props.dataTable.projectId,
+		);
+		if (!deleted) {
+			throw new Error(i18n.baseText('generic.unknownError'));
+		}
+		emit('onDeleted');
+		telemetry.track('User deleted data table', {
+			data_table_id: props.dataTable.id,
+			data_table_project_id: props.dataTable.projectId,
+		});
+	} catch (error) {
+		toast.showError(error, i18n.baseText('dataTable.delete.error'));
+	}
+};
+</script>
+<template>
+	<div>
+		<span data-test-id="data-table-card-actions" @click.stop.prevent>
+			<N8nActionDropdown :items="actions" placement="bottom-end" @select="onAction" />
+		</span>
+		<DownloadDataTableModal
+			:modal-name="downloadModalKey"
+			:data-table-name="dataTable.name"
+			@confirm="downloadDataTableCsv"
+			@close="() => uiStore.closeModal(downloadModalKey)"
+		/>
+		<ImportCsvModal
+			:modal-name="importCsvModalKey"
+			:data-table="dataTable"
+			@imported="emit('imported')"
+			@close="() => uiStore.closeModal(importCsvModalKey)"
+		/>
+	</div>
+</template>

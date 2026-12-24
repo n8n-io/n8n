@@ -30,11 +30,31 @@ export type ExecutionLifecycleHookHandlers = {
 		) => Promise<void> | void
 	>;
 
+	/**
+	 * `WorkflowExecute` fires it when a run starts or resumes, before `workflowExecuteBefore`
+	 * or `workflowExecuteResume`. Internal: modules cannot subscribe to it.
+	 */
+	workflowExecuteStart: Array<
+		(
+			this: ExecutionLifecycleHooks,
+			workflow: Workflow,
+			data: IRunExecutionData,
+		) => Promise<void> | void
+	>;
+
 	workflowExecuteBefore: Array<
 		(
 			this: ExecutionLifecycleHooks,
 			workflow: Workflow,
 			data?: IRunExecutionData,
+		) => Promise<void> | void
+	>;
+
+	workflowExecuteResume: Array<
+		(
+			this: ExecutionLifecycleHooks,
+			workflow: Workflow,
+			data: IRunExecutionData,
 		) => Promise<void> | void
 	>;
 
@@ -87,7 +107,9 @@ export class ExecutionLifecycleHooks {
 		nodeFetchedData: [],
 		sendResponse: [],
 		workflowExecuteAfter: [],
+		workflowExecuteStart: [],
 		workflowExecuteBefore: [],
+		workflowExecuteResume: [],
 		sendChunk: [],
 	};
 
@@ -95,6 +117,7 @@ export class ExecutionLifecycleHooks {
 		readonly mode: WorkflowExecuteMode,
 		readonly executionId: string,
 		readonly workflowData: IWorkflowBase,
+		readonly retryOf?: string,
 	) {}
 
 	addHandler<Hook extends keyof ExecutionLifecycleHookHandlers>(

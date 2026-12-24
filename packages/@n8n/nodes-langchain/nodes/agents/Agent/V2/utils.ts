@@ -2,11 +2,12 @@
 
 import {
 	type INodeInputConfiguration,
-	type INodeInputFilter,
+	type INodeFilter,
 	type NodeConnectionType,
 } from 'n8n-workflow';
 
 // display based on the agent type
+/* istanbul ignore next */
 export function getInputs(
 	hasMainInput?: boolean,
 	hasOutputParser?: boolean,
@@ -14,7 +15,7 @@ export function getInputs(
 ): Array<NodeConnectionType | INodeInputConfiguration> {
 	interface SpecialInput {
 		type: NodeConnectionType;
-		filter?: INodeInputFilter;
+		filter?: INodeFilter;
 		displayName: string;
 		required?: boolean;
 	}
@@ -49,7 +50,6 @@ export function getInputs(
 				excludedNodes: [
 					'@n8n/n8n-nodes-langchain.lmCohere',
 					'@n8n/n8n-nodes-langchain.lmOllama',
-					'n8n/n8n-nodes-langchain.lmOpenAi',
 					'@n8n/n8n-nodes-langchain.lmOpenHuggingFaceInference',
 				],
 			},
@@ -62,7 +62,6 @@ export function getInputs(
 				excludedNodes: [
 					'@n8n/n8n-nodes-langchain.lmCohere',
 					'@n8n/n8n-nodes-langchain.lmOllama',
-					'n8n/n8n-nodes-langchain.lmOpenAi',
 					'@n8n/n8n-nodes-langchain.lmOpenHuggingFaceInference',
 				],
 			},

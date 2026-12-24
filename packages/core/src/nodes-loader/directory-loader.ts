@@ -15,9 +15,11 @@ import type {
 	INodeTypeNameVersion,
 	IVersionedNodeType,
 	KnownNodesAndCredentials,
+	NodeLoader,
 } from 'n8n-workflow';
-import { ApplicationError, isSubNodeType, UnexpectedError } from 'n8n-workflow';
-import { realpathSync } from 'node:fs';
+import { isExpression, isSubNodeType } from 'n8n-workflow';
+import { UnexpectedError, UserError } from '@n8n/errors';
+import { readdirSync, realpathSync } from 'node:fs';
 import * as path from 'path';
 
 import { UnrecognizedCredentialTypeError } from '@/errors/unrecognized-credential-type.error';
@@ -28,13 +30,16 @@ import {
 	commonDeclarativeNodeOptionParameters,
 	commonPollingParameters,
 	CUSTOM_NODES_CATEGORY,
+	CUSTOM_NODES_PACKAGE_NAME,
 } from './constants';
 import { loadClassInIsolation } from './load-class-in-isolation';
+import { validateNodeDescription } from './validate-node-description';
 
 function toJSON(this: ICredentialType) {
 	return {
 		...this,
 		authenticate: typeof this.authenticate === 'function' ? {} : this.authenticate,
+		test: typeof this.test === 'function' ? {} : this.test,
 	};
 }
 
@@ -48,16 +53,13 @@ type Codex = {
 	alias: string[];
 };
 
-export type Types = {
-	nodes: INodeTypeBaseDescription[];
-	credentials: ICredentialType[];
-};
+export type Types = { nodes: INodeTypeDescription[]; credentials: ICredentialType[] };
 
 /**
  * Base class for loading n8n nodes and credentials from a directory.
  * Handles the common functionality for resolving paths, loading classes, and managing node and credential types.
  */
-export abstract class DirectoryLoader {
+export abstract class DirectoryLoader implements NodeLoader {
 	isLazyLoaded = false;
 
 	// Another way of keeping track of the names and versions of a node. This
@@ -76,9 +78,14 @@ export abstract class DirectoryLoader {
 	// Stores the different versions with their individual descriptions
 	types: Types = { nodes: [], credentials: [] };
 
+	/** Whether node types are no longer in memory. */
+	private typesReleased = false;
+
 	readonly nodesByCredential: Record<string, string[]> = {};
 
 	protected readonly logger = Container.get(Logger);
+
+	protected removeNonIncludedNodes = false;
 
 	constructor(
 		readonly directory: string,
@@ -92,6 +99,8 @@ export abstract class DirectoryLoader {
 			// eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
 			if (error.code !== 'ENOENT') throw error;
 		}
+
+		this.removeNonIncludedNodes = this.includeNodes.length > 0;
 	}
 
 	abstract packageName: string;
@@ -107,8 +116,37 @@ export abstract class DirectoryLoader {
 		this.types = { nodes: [], credentials: [] };
 	}
 
+	releaseTypes() {
+		this.typesReleased = true;
+		this.types = { nodes: [], credentials: [] };
+	}
+
+	/** Reload types from source if they were released from memory */
+	async ensureTypesLoaded() {
+		if (this.typesReleased) {
+			this.typesReleased = false;
+			try {
+				await this.loadAll();
+			} catch (error) {
+				this.typesReleased = true;
+				throw error;
+			}
+		}
+	}
+
+	resolveSourcePath(sourcePath: string) {
+		return this.resolvePath(sourcePath);
+	}
+
 	protected resolvePath(file: string) {
 		return path.resolve(this.directory, file);
+	}
+
+	protected extractNodeTypes(fullNodeTypes: string[], packageName: string): string[] {
+		return fullNodeTypes
+			.map((fullNodeType) => fullNodeType.split('.'))
+			.filter(([pkg]) => pkg === packageName)
+			.map(([_, nodeType]) => nodeType);
 	}
 
 	private loadClass<T>(sourcePath: string) {
@@ -118,22 +156,24 @@ export abstract class DirectoryLoader {
 			return loadClassInIsolation<T>(filePath, className);
 		} catch (error) {
 			throw error instanceof TypeError
-				? new ApplicationError(
-						'Class could not be found. Please check if the class is named correctly.',
-						{ extra: { className } },
-					)
+				? new UserError('Class could not be found. Please check if the class is named correctly.', {
+						// A TypeError thrown while the module loads also lands here, so keep it.
+						description: error.message,
+						extra: { className },
+						cause: error,
+					})
 				: error;
 		}
 	}
 
 	/** Loads a nodes class from a file, fixes icons, and augments the codex */
-	loadNodeFromFile(filePath: string) {
+	loadNodeFromFile(filePath: string, packageVersion?: string) {
 		const tempNode = this.loadClass<INodeType | IVersionedNodeType>(filePath);
 		this.addCodex(tempNode, filePath);
 
 		const nodeType = tempNode.description.name;
 
-		if (this.includeNodes.length && !this.includeNodes.includes(nodeType)) {
+		if (this.removeNonIncludedNodes && !this.includeNodes.includes(nodeType)) {
 			return;
 		}
 
@@ -150,6 +190,7 @@ export abstract class DirectoryLoader {
 			}
 
 			for (const version of Object.values(tempNode.nodeVersions)) {
+				version.description.communityNodePackageVersion = packageVersion;
 				this.addLoadOptionsMethods(version);
 				this.applySpecialNodeParameters(version);
 			}
@@ -159,12 +200,13 @@ export abstract class DirectoryLoader {
 			nodeVersion = tempNode.currentVersion;
 
 			if (currentVersionNode.hasOwnProperty('executeSingle')) {
-				throw new ApplicationError(
+				throw new UserError(
 					'"executeSingle" has been removed. Please update the code of this node to use "execute" instead.',
 					{ extra: { nodeType } },
 				);
 			}
 		} else {
+			tempNode.description.communityNodePackageVersion = packageVersion;
 			this.addLoadOptionsMethods(tempNode);
 			this.applySpecialNodeParameters(tempNode);
 
@@ -173,6 +215,11 @@ export abstract class DirectoryLoader {
 				? tempNode.description.version.slice(-1)[0]
 				: tempNode.description.version;
 		}
+
+		const nodeDescriptions = this.getVersionedNodeTypeAll(tempNode).map(
+			({ description }) => description,
+		);
+		nodeDescriptions.forEach(validateNodeDescription);
 
 		this.known.nodes[nodeType] = {
 			className: tempNode.constructor.name,
@@ -189,9 +236,7 @@ export abstract class DirectoryLoader {
 			version: nodeVersion,
 		});
 
-		this.getVersionedNodeTypeAll(tempNode).forEach(({ description }) => {
-			this.types.nodes.push(description);
-		});
+		this.types.nodes.push(...nodeDescriptions);
 
 		for (const credential of this.getCredentialsForNode(tempNode)) {
 			if (!this.nodesByCredential[credential.name]) {
@@ -221,10 +266,7 @@ export abstract class DirectoryLoader {
 	/** Loads a credential class from a file, and fixes icons */
 	loadCredentialFromFile(filePath: string): void {
 		const tempCredential = this.loadClass<ICredentialType>(filePath);
-		// Add serializer method "toJSON" to the class so that authenticate method (if defined)
-		// gets mapped to the authenticate attribute before it is sent to the client.
-		// The authenticate property is used by the client to decide whether or not to
-		// include the credential type in the predefined credentials (HTTP node)
+		// Keep function-based authentication and tests visible in client metadata.
 		Object.assign(tempCredential, { toJSON });
 
 		this.fixIconPaths(tempCredential, filePath);
@@ -234,7 +276,9 @@ export abstract class DirectoryLoader {
 			className: tempCredential.constructor.name,
 			sourcePath: filePath,
 			extends: tempCredential.extends,
-			supportedNodes: this.nodesByCredential[credentialType],
+			supportedNodes:
+				this.nodesByCredential[credentialType] ??
+				this.known.credentials[credentialType]?.supportedNodes,
 		};
 
 		this.credentialTypes[credentialType] = {
@@ -327,7 +371,7 @@ export abstract class DirectoryLoader {
 	 * to a node description `codex` property.
 	 */
 	private addCodex(node: INodeType | IVersionedNodeType, filePath: string) {
-		const isCustom = this.packageName === 'CUSTOM';
+		const isCustom = this.packageName === CUSTOM_NODES_PACKAGE_NAME;
 		try {
 			let codex;
 
@@ -383,14 +427,21 @@ export abstract class DirectoryLoader {
 
 	private getIconPath(icon: string, filePath: string) {
 		const iconPath = path.join(path.dirname(filePath), icon.replace('file:', ''));
+		const absoluteIconPath = path.isAbsolute(iconPath)
+			? iconPath
+			: path.join(this.directory, iconPath);
 
-		if (!isContainedWithin(this.directory, path.join(this.directory, iconPath))) {
+		if (!isContainedWithin(this.directory, absoluteIconPath)) {
 			throw new UnexpectedError(
 				`Icon path "${iconPath}" is not contained within the package directory "${this.directory}"`,
 			);
 		}
 
-		return `icons/${this.packageName}/${iconPath}`;
+		const relativeIconPath = path.isAbsolute(iconPath)
+			? path.relative(this.directory, absoluteIconPath).replaceAll(path.sep, '/')
+			: iconPath;
+
+		return `icons/${this.packageName}/${relativeIconPath}`;
 	}
 
 	private fixIconPaths(
@@ -400,16 +451,30 @@ export abstract class DirectoryLoader {
 		const { icon } = obj;
 		if (!icon) return;
 
+		const hasExpression =
+			typeof icon === 'string'
+				? isExpression(icon)
+				: isExpression(icon.light) || isExpression(icon.dark);
+
+		if (hasExpression) {
+			obj.iconBasePath = `icons/${this.packageName}/${path.dirname(filePath)}`;
+			return;
+		}
+
+		const processIconPath = (iconValue: string) =>
+			iconValue.startsWith('file:') ? this.getIconPath(iconValue, filePath) : null;
+
+		let iconUrl;
 		if (typeof icon === 'string') {
-			if (icon.startsWith('file:')) {
-				obj.iconUrl = this.getIconPath(icon, filePath);
-				obj.icon = undefined;
-			}
-		} else if (icon.light.startsWith('file:') && icon.dark.startsWith('file:')) {
-			obj.iconUrl = {
-				light: this.getIconPath(icon.light, filePath),
-				dark: this.getIconPath(icon.dark, filePath),
-			};
+			iconUrl = processIconPath(icon);
+		} else {
+			const light = processIconPath(icon.light);
+			const dark = processIconPath(icon.dark);
+			iconUrl = light && dark ? { light, dark } : null;
+		}
+
+		if (iconUrl) {
+			obj.iconUrl = iconUrl;
 			obj.icon = undefined;
 		}
 	}
@@ -470,11 +535,82 @@ export abstract class DirectoryLoader {
 	}
 
 	private unloadAll() {
+		// Community nodes developed with `n8n-node dev` are symlinked into
+		// `<directory>/node_modules/<pkg>`. Node's require cache keys those files by
+		// their resolved real path (the symlink target), which lives outside
+		// `this.directory`, so we also sweep the resolved roots to pick up rebuilds.
+		const rootsToUnload = [this.directory, ...this.getSymlinkedPackageRoots()];
 		const filesToUnload = Object.keys(require.cache).filter((filePath) =>
-			filePath.startsWith(this.directory),
+			rootsToUnload.some((root) => filePath.startsWith(root)),
 		);
 		filesToUnload.forEach((filePath) => {
 			delete require.cache[filePath];
 		});
+	}
+
+	/** Resolves symlinked packages in `<directory>/node_modules` to their real paths. */
+	private getSymlinkedPackageRoots(): string[] {
+		const nodeModulesDir = path.join(this.directory, 'node_modules');
+
+		let entries;
+		try {
+			entries = readdirSync(nodeModulesDir, { withFileTypes: true });
+		} catch {
+			// No `node_modules` (e.g. lazy-loaded packages) - nothing to resolve.
+			return [];
+		}
+
+		if (!Array.isArray(entries)) return [];
+
+		const roots: string[] = [];
+		for (const entry of entries) {
+			if (entry.name.startsWith('.')) continue;
+			if (!entry.isSymbolicLink() && !entry.isDirectory()) continue;
+
+			const entryPath = path.join(nodeModulesDir, entry.name);
+
+			// Scoped packages (`@scope/pkg`) symlink one level deeper: `@scope` is a
+			// real directory, so descend into it and resolve each scoped package.
+			if (entry.name.startsWith('@') && entry.isDirectory()) {
+				roots.push(...this.resolveSymlinkedRoots(entryPath));
+				continue;
+			}
+
+			this.pushResolvedRoot(roots, entryPath);
+		}
+
+		return roots;
+	}
+
+	/** Resolves symlinked packages directly under `scopeDir` to their real paths. */
+	private resolveSymlinkedRoots(scopeDir: string): string[] {
+		let entries;
+		try {
+			entries = readdirSync(scopeDir, { withFileTypes: true });
+		} catch {
+			return [];
+		}
+
+		if (!Array.isArray(entries)) return [];
+
+		const roots: string[] = [];
+		for (const entry of entries) {
+			if (entry.name.startsWith('.')) continue;
+			if (!entry.isSymbolicLink() && !entry.isDirectory()) continue;
+
+			this.pushResolvedRoot(roots, path.join(scopeDir, entry.name));
+		}
+
+		return roots;
+	}
+
+	/** Adds `entryPath`'s real path to `roots` when it resolves through a symlink. */
+	private pushResolvedRoot(roots: string[], entryPath: string) {
+		try {
+			const realPath = realpathSync(entryPath);
+			if (realPath !== entryPath) roots.push(realPath);
+		} catch {
+			// Broken symlink - skip.
+		}
 	}
 }

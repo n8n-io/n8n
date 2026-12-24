@@ -1,8 +1,17 @@
+import { EventService } from '@n8n/backend-services';
+import { GlobalConfig, TaskRunnersConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
-import type { TaskResultData, RequesterMessage, BrokerMessage, TaskData } from '@n8n/task-runner';
+import type {
+	TaskResultData,
+	RequesterMessage,
+	BrokerMessage,
+	RequestExpiredReason,
+	TaskData,
+} from '@n8n/task-runner';
 import { AVAILABLE_RPC_METHODS } from '@n8n/task-runner';
-import { isSerializedBuffer, toBuffer } from 'n8n-core';
-import { createResultOk, createResultError } from 'n8n-workflow';
+import { isSerializedBuffer, serializeBuffer, toBuffer, ErrorReporter } from 'n8n-core';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { createResultOk, createResultError, type Result } from '@n8n/utils/result';
 import type {
 	EnvProviderState,
 	IExecuteFunctions,
@@ -16,18 +25,18 @@ import type {
 	IExecuteData,
 	IDataObject,
 	IWorkflowExecuteAdditionalData,
-	Result,
 } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
 
-import { EventService } from '@/events/event.service';
 import { NodeTypes } from '@/node-types';
+import { TaskCancelledError } from '@/task-runners/errors/task-cancelled.error';
+import { TaskRequestTimeoutError } from '@/task-runners/errors/task-request-timeout.error';
 
 import { DataRequestResponseBuilder } from './data-request-response-builder';
 import { DataRequestResponseStripper } from './data-request-response-stripper';
 
 export type RequestAccept = (jobId: string) => void;
-export type RequestReject = (reason: string) => void;
+export type RequestReject = (reason: string | Error) => void;
 
 export type TaskAccept = (data: TaskResultData) => void;
 export type TaskReject = (error: unknown) => void;
@@ -49,9 +58,14 @@ interface ExecuteFunctionObject {
 	[name: string]: ((...args: unknown[]) => unknown) | ExecuteFunctionObject;
 }
 
+export type RunnerStatus = { available: true } | { available: false; reason?: string };
+
 @Service()
 export abstract class TaskRequester {
-	requestAcceptRejects: Map<string, { accept: RequestAccept; reject: RequestReject }> = new Map();
+	requestAcceptRejects: Map<
+		string,
+		{ accept: RequestAccept; reject: RequestReject; requestedAt: number; taskType: string }
+	> = new Map();
 
 	taskAcceptRejects: Map<string, { accept: TaskAccept; reject: TaskReject }> = new Map();
 
@@ -59,10 +73,26 @@ export abstract class TaskRequester {
 
 	private readonly dataResponseBuilder = new DataRequestResponseBuilder();
 
+	private readonly executionIdsToTaskIds: Map<string, Set<string>> = new Map();
+
+	private readonly unavailableRunners: Map<string, string> = new Map();
+
 	constructor(
 		private readonly nodeTypes: NodeTypes,
 		private readonly eventService: EventService,
+		private readonly taskRunnersConfig: TaskRunnersConfig,
+		private readonly globalConfig: GlobalConfig,
+		protected readonly errorReporter: ErrorReporter,
 	) {}
+
+	setRunnerUnavailable(taskType: string, reason: string) {
+		this.unavailableRunners.set(taskType, reason);
+	}
+
+	getRunnerStatus(taskType: string): RunnerStatus {
+		const reason = this.unavailableRunners.get(taskType);
+		return reason ? { available: false, reason } : { available: true };
+	}
 
 	async startTask<TData, TError>(
 		additionalData: IWorkflowExecuteAdditionalData,
@@ -116,6 +146,8 @@ export abstract class TaskRequester {
 			this.requestAcceptRejects.set(request.requestId, {
 				accept: resolve,
 				reject,
+				requestedAt: Date.now(),
+				taskType,
 			});
 		});
 
@@ -133,6 +165,12 @@ export abstract class TaskRequester {
 			settings,
 		};
 		this.tasks.set(task.taskId, task);
+
+		if (additionalData.executionId) {
+			const taskIds = this.executionIdsToTaskIds.get(additionalData.executionId) ?? new Set();
+			taskIds.add(taskId);
+			this.executionIdsToTaskIds.set(additionalData.executionId, taskIds);
+		}
 
 		this.eventService.emit('runner-task-requested', {
 			taskId: task.taskId,
@@ -184,6 +222,48 @@ export abstract class TaskRequester {
 			return createResultError(e as TError);
 		} finally {
 			this.tasks.delete(taskId);
+			this.clearExecutionsMap(taskId);
+		}
+	}
+
+	cancelTasks(executionId: string) {
+		for (const taskId of this.getTaskIds(executionId)) {
+			this.cancelTask(taskId);
+		}
+	}
+
+	private getTaskIds(executionId: string): Set<string> {
+		return this.executionIdsToTaskIds.get(executionId) ?? new Set();
+	}
+
+	private cancelTask(taskId: string, reason = 'Task cancelled by user') {
+		const task = this.tasks.get(taskId);
+		if (!task) return;
+
+		this.tasks.delete(taskId);
+
+		this.sendMessage({
+			type: 'requester:taskcancel',
+			taskId,
+			reason,
+		});
+
+		const acceptReject = this.taskAcceptRejects.get(taskId);
+		if (acceptReject) {
+			acceptReject.reject(new TaskCancelledError(reason));
+			this.taskAcceptRejects.delete(taskId);
+		}
+	}
+
+	private clearExecutionsMap(taskId: string) {
+		for (const [executionId, taskIds] of this.executionIdsToTaskIds.entries()) {
+			if (taskIds.has(taskId)) {
+				taskIds.delete(taskId);
+				if (taskIds.size === 0) {
+					this.executionIdsToTaskIds.delete(executionId);
+				}
+				break;
+			}
 		}
 	}
 
@@ -199,6 +279,9 @@ export abstract class TaskRequester {
 				break;
 			case 'broker:taskerror':
 				this.taskError(message.taskId, message.error);
+				break;
+			case 'broker:requestexpired':
+				this.requestExpired(message.requestId, message.reason);
 				break;
 			case 'broker:taskdatarequest':
 				this.sendTaskData(message.taskId, message.requestId, message.requestParams);
@@ -223,6 +306,36 @@ export abstract class TaskRequester {
 		}
 
 		acceptReject.accept(taskId);
+		this.requestAcceptRejects.delete(requestId);
+	}
+
+	requestExpired(requestId: string, reason: RequestExpiredReason) {
+		const acceptReject = this.requestAcceptRejects.get(requestId);
+		if (!acceptReject) return;
+
+		const elapsedSeconds = Math.round((Date.now() - acceptReject.requestedAt) / 1000);
+
+		const error = new TaskRequestTimeoutError({
+			reason,
+			taskType: acceptReject.taskType,
+			elapsedSeconds,
+			isSelfHosted: this.globalConfig.deployment.type !== 'cloud',
+		});
+
+		this.errorReporter.error('Task request timed out', {
+			extra: {
+				requestId,
+				elapsedSeconds,
+				timeout: this.taskRunnersConfig.taskRequestTimeout,
+				deploymentType: this.globalConfig.deployment.type,
+			},
+			tags: {
+				issue: 'task-runners-timeouts',
+				reason,
+			},
+		});
+
+		acceptReject.reject(error);
 		this.requestAcceptRejects.delete(requestId);
 	}
 
@@ -347,22 +460,36 @@ export abstract class TaskRequester {
 				}
 			}
 
-			const data = (await func.call(funcs, ...params)) as unknown;
+			const data = await func.call(funcs, ...params);
+
+			let encoded: unknown = data;
+			try {
+				if (Buffer.isBuffer(data)) encoded = serializeBuffer(data);
+			} catch (error) {
+				this.sendMessage({
+					type: 'requester:rpcresponse',
+					taskId,
+					callId,
+					status: 'error',
+					data: `Failed to encode RPC response: ${ensureError(error).message}`,
+				});
+				return;
+			}
 
 			this.sendMessage({
 				type: 'requester:rpcresponse',
 				taskId,
 				callId,
 				status: 'success',
-				data,
+				data: encoded,
 			});
-		} catch (e) {
+		} catch (error) {
 			this.sendMessage({
 				type: 'requester:rpcresponse',
 				taskId,
 				callId,
 				status: 'error',
-				data: e,
+				data: error instanceof Error ? { ...error, message: error.message } : error,
 			});
 		}
 	}

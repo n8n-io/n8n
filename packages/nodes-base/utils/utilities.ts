@@ -1,4 +1,5 @@
 import get from 'lodash/get';
+import has from 'lodash/has';
 import isEqual from 'lodash/isEqual';
 import isNull from 'lodash/isNull';
 import isObject from 'lodash/isObject';
@@ -13,13 +14,8 @@ import type {
 	INodeProperties,
 	IPairedItemData,
 } from 'n8n-workflow';
-import {
-	ApplicationError,
-	jsonParse,
-	MYSQL_NODE_TYPE,
-	POSTGRES_NODE_TYPE,
-	randomInt,
-} from 'n8n-workflow';
+import { jsonParse, MYSQL_NODE_TYPE, POSTGRES_NODE_TYPE, randomInt } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 /**
  * Creates an array of elements split into groups the length of `size`.
@@ -159,12 +155,12 @@ export function processJsonInput<T>(jsonData: T, inputName?: string) {
 		try {
 			values = jsonParse(jsonData);
 		} catch (error) {
-			throw new ApplicationError(`Input ${input} must contain a valid JSON`, { level: 'warning' });
+			throw new UserError(`Input ${input} must contain a valid JSON`, { level: 'warning' });
 		}
 	} else if (typeof jsonData === 'object') {
 		values = jsonData;
 	} else {
-		throw new ApplicationError(`Input ${input} must contain a valid JSON`, { level: 'warning' });
+		throw new UserError(`Input ${input} must contain a valid JSON`, { level: 'warning' });
 	}
 
 	return values;
@@ -288,37 +284,6 @@ export const keysToLowercase = <T>(headers: T) => {
 };
 
 /**
- * Formats a private key by removing unnecessary whitespace and adding line breaks.
- * @param privateKey - The private key to format.
- * @returns The formatted private key.
- */
-export function formatPrivateKey(privateKey: string, keyIsPublic = false): string {
-	let regex = /(PRIVATE KEY|CERTIFICATE)/;
-	if (keyIsPublic) {
-		regex = /(PUBLIC KEY)/;
-	}
-	if (!privateKey || /\n/.test(privateKey)) {
-		return privateKey;
-	}
-	let formattedPrivateKey = '';
-	const parts = privateKey.split('-----').filter((item) => item !== '');
-	parts.forEach((part) => {
-		if (regex.test(part)) {
-			formattedPrivateKey += `-----${part}-----`;
-		} else {
-			const passRegex = /Proc-Type|DEK-Info/;
-			if (passRegex.test(part)) {
-				part = part.replace(/:\s+/g, ':');
-				formattedPrivateKey += part.replace(/\\n/g, '\n').replace(/\s+/g, '\n');
-			} else {
-				formattedPrivateKey += part.replace(/\\n/g, '\n').replace(/\s+/g, '\n');
-			}
-		}
-	});
-	return formattedPrivateKey;
-}
-
-/**
  * @TECH_DEBT Explore replacing with handlebars
  */
 export function getResolvables(expression: string) {
@@ -336,6 +301,36 @@ export function getResolvables(expression: string) {
 	}
 
 	return resolvables;
+}
+
+/**
+ * Evaluates each `{{ }}` in `text`, in order.
+ */
+export function evaluateResolvables<T>(text: string, evaluate: (resolvable: string) => T): T[] {
+	return getResolvables(text).map((resolvable) => evaluate(resolvable));
+}
+
+/**
+ * Replaces each `{{ }}` in `text` with the value that `evaluate` returns for it.
+ *
+ * Each value goes in as literal text and is never scanned again, so `$` sequences
+ * and text that looks like an expression stay as they are.
+ *
+ * `legacy` keeps the `String.replace` behavior that older node versions depend on.
+ */
+export function resolveExpressions(
+	text: string,
+	evaluate: (resolvable: string) => unknown,
+	{ legacy = false }: { legacy?: boolean } = {},
+): string {
+	if (legacy) {
+		return getResolvables(text).reduce(
+			(result, resolvable) => result.replace(resolvable, String(evaluate(resolvable))),
+			text,
+		);
+	}
+
+	return text.replace(/{{[\s\S]*?}}/g, (resolvable) => String(evaluate(resolvable)));
 }
 
 /**
@@ -417,6 +412,15 @@ export const sanitizeDataPathKey = (item: IDataObject, key: string) => {
 };
 
 /**
+ * Returns the value at `path` from the object's own data, or `undefined` when the path
+ * resolves to an inherited member. With `disableDotNotation`, `path` is a single key.
+ */
+export function getOwnValue(data: IDataObject, path: string, disableDotNotation = false) {
+	if (disableDotNotation) return Object.hasOwn(data, path) ? data[path] : undefined;
+	return has(data, path) ? get(data, path) : undefined;
+}
+
+/**
  * Escape HTML
  *
  * @param {string} text The text to escape
@@ -488,6 +492,9 @@ export const removeTrailingSlash = (url: string) => {
 	return url;
 };
 
+// Postgres-only operations that, like select, send one query for each input item
+const POSTGRES_PER_ITEM_OPERATIONS = ['listSchemas', 'listTables'];
+
 export function addExecutionHints(
 	context: IExecuteFunctions,
 	node: INode,
@@ -495,9 +502,13 @@ export function addExecutionHints(
 	operation: string,
 	executeOnce: boolean | undefined,
 ) {
+	const runsOncePerItem =
+		operation === 'select' ||
+		(node.type === POSTGRES_NODE_TYPE && POSTGRES_PER_ITEM_OPERATIONS.includes(operation));
+
 	if (
 		(node.type === POSTGRES_NODE_TYPE || node.type === MYSQL_NODE_TYPE) &&
-		operation === 'select' &&
+		runsOncePerItem &&
 		items.length > 1 &&
 		!executeOnce
 	) {

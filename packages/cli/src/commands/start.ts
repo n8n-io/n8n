@@ -1,62 +1,72 @@
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
-import { LICENSE_FEATURES } from '@n8n/constants';
-import { ExecutionRepository, SettingsRepository } from '@n8n/db';
+import {
+	EventService,
+	UrlService,
+	RoleCacheService,
+	JwtService,
+	Publisher,
+	PushProxy,
+	Subscriber,
+} from '@n8n/backend-services';
+import { HTML_NONCE_PLACEHOLDER, LICENSE_FEATURES, Time } from '@n8n/constants';
+import {
+	AuthRolesService,
+	DeploymentKeyRepository,
+	ExecutionRepository,
+	SettingsRepository,
+} from '@n8n/db';
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { McpServer } from '@n8n/n8n-nodes-langchain/mcp/core';
+import { sleep } from '@n8n/utils/sleep';
 import glob from 'fast-glob';
 import { createReadStream, createWriteStream, existsSync } from 'fs';
 import { mkdir } from 'fs/promises';
-import { jsonParse, randomString, type IWorkflowExecutionDataProcess } from 'n8n-workflow';
+import { BinaryDataConfig } from 'n8n-core';
+import { jsonParse } from 'n8n-workflow';
 import path from 'path';
 import replaceStream from 'replacestream';
 import { pipeline } from 'stream/promises';
-import { z } from 'zod';
-
-import { BaseCommand } from './base-command';
+import { z } from 'zod/v3';
 
 import { ActiveExecutions } from '@/active-executions';
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import config from '@/config';
-import { EDITOR_UI_DIST_DIR } from '@/constants';
+import { EDITOR_UI_DIST_DIR, N8N_RELEASE_DATE, N8N_VERSION } from '@/constants';
+import { CrashLoopRecovery } from '@/crash-loop/crash-loop-recovery';
+import { CredentialsOverwrites } from '@/credentials-overwrites';
+import { DeprecationService } from '@/deprecation/deprecation.service';
 import { FeatureNotLicensedError } from '@/errors/feature-not-licensed.error';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
-import { EventService } from '@/events/event.service';
-import { ExecutionService } from '@/executions/execution.service';
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
+import { Push } from '@/push';
 import { MultiMainSetup } from '@/scaling/multi-main-setup.ee';
-import { Publisher } from '@/scaling/pubsub/publisher.service';
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
-import { Subscriber } from '@/scaling/pubsub/subscriber.service';
+import { DurableScheduler } from '@/scheduling/durable-scheduler';
+import { PollJobProvider } from '@/scheduling/poll-trigger-node/poll-job-provider';
+import { mainSystemTasks } from '@/scheduling/system-tasks/main-system-tasks';
 import { Server } from '@/server';
-import { OwnershipService } from '@/services/ownership.service';
-import { ExecutionsPruningService } from '@/services/pruning/executions-pruning.service';
-import { UrlService } from '@/services/url.service';
+import { CanvasOnlyLocalesService } from '@/services/locales/canvas-only-locales.service';
+
 import { WaitTracker } from '@/wait-tracker';
-import { WorkflowRunner } from '@/workflow-runner';
+
+import { BaseCommand } from './base-command';
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
 const open = require('open');
 
+const SIX_WEEKS_IN_MS = 6 * 7 * Time.days.toMilliseconds;
+
 const flagsSchema = z.object({
 	open: z.boolean().alias('o').describe('opens the UI automatically in browser').optional(),
-	tunnel: z
-		.boolean()
-		.describe(
-			'runs the webhooks via a hooks.n8n.cloud tunnel server. Use only for testing and development!',
-		)
-		.optional(),
-	reinstallMissingPackages: z
-		.boolean()
-		.describe(
-			'Attempts to self heal n8n if packages with nodes are missing. Might drastically increase startup times.',
-		)
-		.optional(),
 });
 
 @Command({
 	name: 'start',
 	description: 'Starts n8n. Makes Web-UI available and starts active workflows',
-	examples: ['', '--tunnel', '-o', '--tunnel -o'],
+	examples: ['', '-o'],
 	flagsSchema,
 })
 export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
@@ -66,7 +76,13 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 	override needsCommunityPackages = true;
 
-	override needsTaskRunner = true;
+	override needsExpressionEngine = true;
+
+	override needsCodeExecution = true;
+
+	override seedsInstanceIdentity = true;
+
+	override readonly isMainServer = true;
 
 	private getEditorUrl = () => Container.get(UrlService).getInstanceBaseUrl();
 
@@ -99,13 +115,13 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 			await this.externalHooks?.run('n8n.stop');
 
-			await this.activeWorkflowManager.removeAllTriggerAndPollerBasedWorkflows();
+			await this.activeWorkflowManager.removeAllNonWebhookTriggerWorkflows();
 
 			if (this.instanceSettings.isMultiMain) {
 				await Container.get(MultiMainSetup).shutdown();
 			}
 
-			if (config.getEnv('executions.mode') === 'queue') {
+			if (this.globalConfig.executions.mode === 'queue') {
 				Container.get(Publisher).shutdown();
 				Container.get(Subscriber).shutdown();
 			}
@@ -123,15 +139,44 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		await this.exitSuccessFully();
 	}
 
+	/**
+	 * Generates meta tags with base64-encoded configuration values
+	 * for REST endpoint path and Sentry config.
+	 */
+	generateConfigTags() {
+		const { frontendDsn, environment, deploymentName } = this.globalConfig.sentry;
+		const releaseExpiresAt = N8N_RELEASE_DATE.getTime() + SIX_WEEKS_IN_MS;
+		const isReleaseExpired = releaseExpiresAt <= Date.now();
+		const frontendSentryConfig = JSON.stringify({
+			...(isReleaseExpired ? {} : { dsn: frontendDsn, releaseExpiresAt }),
+			environment: environment || 'development',
+			serverName: deploymentName || undefined,
+			release: `n8n@${N8N_VERSION}`,
+		});
+		const b64Encode = (value: string) => Buffer.from(value).toString('base64');
+
+		// Base64 encode the configuration values
+		const restEndpointEncoded = b64Encode(this.globalConfig.endpoints.rest);
+		const sentryConfigEncoded = b64Encode(frontendSentryConfig);
+
+		const configMetaTags = [
+			`<meta name="n8n:config:rest-endpoint" content="${restEndpointEncoded}">`,
+			`<meta name="n8n:config:sentry" content="${sentryConfigEncoded}">`,
+		].join('');
+
+		return configMetaTags;
+	}
+
 	private async generateStaticAssets() {
 		// Read the index file and replace the path placeholder
 		const n8nPath = this.globalConfig.path;
-		const hooksUrls = config.getEnv('externalFrontendHooksUrls');
+		const hooksUrls = this.globalConfig.externalFrontendHooksUrls;
 
 		let scriptsString = '';
 		if (hooksUrls) {
+			// The placeholder takes the request's nonce, so `script-src` allows these scripts.
 			scriptsString = hooksUrls.split(';').reduce((acc, curr) => {
-				return `${acc}<script src="${curr}"></script>`;
+				return `${acc}<script nonce="${HTML_NONCE_PLACEHOLDER}" src="${curr}"></script>`;
 			}, '');
 		}
 
@@ -144,10 +189,10 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 				await mkdir(path.dirname(destFile), { recursive: true });
 				const streams = [
 					createReadStream(filePath, 'utf-8'),
+					replaceStream('%CONFIG_TAGS%', this.generateConfigTags(), { ignoreCase: false }),
 					replaceStream('/{{BASE_PATH}}/', n8nPath, { ignoreCase: false }),
 					replaceStream('/%7B%7BBASE_PATH%7D%7D/', n8nPath, { ignoreCase: false }),
 					replaceStream('/%257B%257BBASE_PATH%257D%257D/', n8nPath, { ignoreCase: false }),
-					replaceStream('/static/', n8nPath + 'static/', { ignoreCase: false }),
 				];
 				if (filePath.endsWith('index.html')) {
 					streams.push(
@@ -172,37 +217,26 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		await this.initCrashJournal();
 
 		this.logger.info('Initializing n8n process');
-		if (config.getEnv('executions.mode') === 'queue') {
+		if (this.globalConfig.executions.mode === 'queue') {
 			const scopedLogger = this.logger.scoped('scaling');
 			scopedLogger.debug('Starting main instance in scaling mode');
 			scopedLogger.debug(`Host ID: ${this.instanceSettings.hostId}`);
-		}
 
-		const { flags } = this;
-		const { communityPackages } = this.globalConfig.nodes;
-		// cli flag overrides the config env variable
-		if (flags.reinstallMissingPackages) {
-			if (communityPackages.enabled) {
-				this.logger.warn(
-					'`--reinstallMissingPackages` is deprecated: Please use the env variable `N8N_REINSTALL_MISSING_PACKAGES` instead',
-				);
-				communityPackages.reinstallMissing = true;
-			} else {
-				this.logger.warn(
-					'`--reinstallMissingPackages` was passed, but community packages are disabled',
-				);
-			}
-		}
-
-		if (process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true') {
-			this.needsTaskRunner = false;
+			this.needsCodeExecution = false;
 		}
 
 		await super.init();
+
+		Container.get(DeprecationService).warn();
+
+		// Resolved lazily at activation time, so this only needs to run before the
+		// first workflow activation.
+		Container.get(PollJobProvider).init();
+
 		this.activeWorkflowManager = Container.get(ActiveWorkflowManager);
 
 		const isMultiMainEnabled =
-			config.getEnv('executions.mode') === 'queue' && this.globalConfig.multiMainSetup.enabled;
+			this.globalConfig.executions.mode === 'queue' && this.globalConfig.multiMainSetup.enabled;
 
 		this.instanceSettings.setMultiMainEnabled(isMultiMainEnabled);
 
@@ -213,28 +247,65 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		 */
 		if (isMultiMainEnabled) this.instanceSettings.setMultiMainLicensed(true);
 
-		if (config.getEnv('executions.mode') === 'regular') {
+		if (this.globalConfig.executions.mode === 'regular') {
 			this.instanceSettings.markAsLeader();
 		} else {
 			await this.initOrchestration();
 		}
 
+		await Container.get(JwtService).initialize(Container.get(DeploymentKeyRepository));
+		await Container.get(BinaryDataConfig).initialize(Container.get(DeploymentKeyRepository));
+
 		await this.initLicense();
 
-		if (isMultiMainEnabled && !this.license.isMultiMainLicensed()) {
-			throw new FeatureNotLicensedError(LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES);
+		if (isMultiMainEnabled) {
+			await this.ensureMultiMainLicensed();
 		}
 
-		Container.get(WaitTracker).init();
-		this.logger.debug('Wait tracker init complete');
+		await this.initCommunityPackages();
+
+		// Rewire: pick up @OnPubSubEvent handlers initCommunityPackages() just registered.
+		// The Subscriber is already live, so without this the window where incoming
+		// community-package-* commands have no listener stays open until server.ts's
+		// later PubSubRegistry.init() instead of closing here.
+		Container.get(PubSubRegistry).init();
+
+		// Initialize the auth roles service to make sure that roles are correctly setup for the instance.
+		// Only run on main instance - workers should not modify auth roles/scopes as they may have
+		// different code versions, and scope sync would incorrectly delete scopes they don't know about.
+		// All main instances sync on startup; a Postgres advisory lock inside a transaction
+		// serializes concurrent callers to prevent duplicate-key crashes.
+		if (this.instanceSettings.instanceType === 'main') {
+			await Container.get(AuthRolesService).init();
+			this.logger.debug('Auth roles service init complete');
+
+			// The role sync above and data migrations write role scopes straight to the
+			// database, outside RoleService. In queue mode the role cache lives in Redis
+			// and survives a restart, so rebuild it once the sync has committed and
+			// before this main serves requests.
+			await Container.get(RoleCacheService).refreshCache();
+			this.logger.debug('Role cache refreshed');
+
+			await this.initInstanceSettingsLoader();
+			this.logger.debug('Instance settings loader init complete');
+
+			const { AiPreferenceSettingsService } = await import(
+				'@/services/ai-preference-settings.service.js'
+			);
+			await Container.get(AiPreferenceSettingsService).init();
+		}
+
 		await this.initBinaryDataService();
 		this.logger.debug('Binary data service init complete');
+		Container.get(WaitTracker).init();
+		this.logger.debug('Wait tracker init complete');
+		await this.initMemoryGuard();
+		await Container.get(CredentialsOverwrites).init();
+		this.logger.debug('Credentials overwrites init complete');
 		await this.initDataDeduplicationService();
 		this.logger.debug('Data deduplication service init complete');
 		await this.initExternalHooks();
 		this.logger.debug('External hooks init complete');
-		this.initWorkflowHistory();
-		this.logger.debug('Workflow history init complete');
 
 		if (!isMultiMainEnabled) {
 			await this.cleanupTestRunner();
@@ -244,12 +315,69 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		if (!this.globalConfig.endpoints.disableUi) {
 			await this.generateStaticAssets();
 		}
+		await Container.get(CanvasOnlyLocalesService).init();
 
-		await this.moduleRegistry.initModules();
+		Container.get(PushProxy).registerProvider(Container.get(Push));
+
+		// Registered before the modules init, so the ledger module sees every fold step.
+		await this.registerFoldSteps();
+
+		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
+
+		// The skills module reads the credentials of its sources through cli.
+		const { registerSkillSourceCredentials } = await import(
+			'@/credentials/skill-source-credentials.js'
+		);
+		registerSkillSourceCredentials();
+
+		// Initialize auth handler registry after modules are loaded
+		const { AuthHandlerRegistry } = await import('@/auth/auth-handler.registry.js');
+		await Container.get(AuthHandlerRegistry).init();
 
 		if (this.instanceSettings.isMultiMain) {
 			Container.get(MultiMainSetup).registerEventHandlers();
 		}
+
+		await this.executionContextHookRegistry.init();
+		// After the modules registered their sources, and after pub/sub subscribed, so no reload
+		// command published during startup is lost.
+		await Container.get(NodeSoftExcludeService).load();
+		await Container.get(LoadNodesAndCredentials).postProcessLoaders();
+	}
+
+	private async initMemoryGuard() {
+		const { enabled } = this.globalConfig.memoryGuard;
+		if (enabled && this.globalConfig.executions.mode === 'regular') {
+			await this.startMemoryGuard();
+			return;
+		}
+
+		if (enabled) this.logger.warn('Memory guard supports only regular mode, so it stays off');
+		const { removeMemoryGuardJournal } = await import('@/memory-guard/memory-guard-journal.js');
+		removeMemoryGuardJournal();
+	}
+
+	private async startMemoryGuard() {
+		// Importing the tracker registers its lifecycle handlers. Resolve it now, so
+		// that a wiring error stops startup instead of the first execution.
+		const { RunDataTracker } = await import('@/memory-guard/run-data-tracker.js');
+		Container.get(RunDataTracker);
+		if (this.globalConfig.endpoints.metrics.enable) {
+			const { PrometheusMemoryGuardMetricsService } = await import(
+				'@/metrics/prometheus/memory-guard-metrics.service.js'
+			);
+			Container.get(PrometheusMemoryGuardMetricsService).init();
+		}
+		const { MemoryGuardService } = await import('@/memory-guard/memory-guard.service.js');
+		Container.get(MemoryGuardService).init();
+		this.logger.debug('Memory guard init complete');
+	}
+
+	private async initInstanceSettingsLoader(): Promise<void> {
+		const { InstanceSettingsLoaderService } = await import(
+			'@/instance-settings-loader/instance-settings-loader.service.js'
+		);
+		await Container.get(InstanceSettingsLoaderService).init();
 	}
 
 	async initOrchestration() {
@@ -258,14 +386,101 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		Container.get(PubSubRegistry).init();
 
 		const subscriber = Container.get(Subscriber);
-		await subscriber.subscribe('n8n.commands');
-		await subscriber.subscribe('n8n.worker-response');
+		await subscriber.subscribe(subscriber.getCommandChannel());
+		await subscriber.subscribe(subscriber.getWorkerResponseChannel());
+		await subscriber.subscribe(subscriber.getMcpRelayChannel());
+
+		// Set up MCP relay handler for multi-main queue mode
+		subscriber.setMcpRelayHandler((msg) => {
+			try {
+				const mcpServer = McpServer.instance(this.logger);
+				mcpServer.handleWorkerResponse(msg.sessionId, msg.messageId, msg.response);
+			} catch (error) {
+				this.logger.error('Failed to handle MCP relay message', {
+					sessionId: msg.sessionId,
+					messageId: msg.messageId,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+		});
 
 		if (this.instanceSettings.isMultiMain) {
 			await Container.get(MultiMainSetup).init();
 		} else {
 			this.instanceSettings.markAsLeader();
 		}
+	}
+
+	/**
+	 * Ensures the multi-main license entitlement is present. An expired cert is
+	 * allowed when expiry is its only fault and an active entitlement grants
+	 * multi-main. Followers retry with exponential backoff because the leader may
+	 * not have written the cert to the database yet when the follower starts up.
+	 */
+	private async ensureMultiMainLicensed() {
+		// oxlint-disable-next-line typescript/no-deprecated
+		if (this.license.isMultiMainLicensed()) return;
+
+		if (
+			this.license.isCertOnlyExpired() &&
+			this.license.hasFeatureInCert(LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES)
+		) {
+			this.logger.error(
+				`Starting in multi-main on a license cert that expired at ${this.license.getExpiryDate()?.toISOString() ?? 'unknown'}. Renewal is retried in the background; paid features other than multi-main are off until it succeeds.`,
+			);
+			return;
+		}
+
+		if (!this.instanceSettings.isLeader) {
+			const maxRetries = 5;
+			for (let attempt = 1; attempt <= maxRetries; attempt++) {
+				const delayMs = 2 ** attempt * 1000; // 2s, 4s, 8s, 16s, 32s (~62s total)
+				this.logger.warn(
+					`Instance not licensed for multi-main — retrying license check in ${delayMs / 1000}s (attempt ${attempt}/${maxRetries})`,
+				);
+				await sleep(delayMs);
+				await this.license.reload();
+				// oxlint-disable-next-line typescript/no-deprecated
+				if (this.license.isMultiMainLicensed()) return;
+			}
+		}
+
+		throw new FeatureNotLicensedError(LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES, {
+			extra: {
+				instance: {
+					type: this.instanceSettings.instanceType,
+					isLeader: this.instanceSettings.isLeader,
+				},
+				config: {
+					autoRenewalEnabled: this.globalConfig.license?.autoRenewalEnabled,
+					activationKeySet: !!this.globalConfig.license?.activationKey,
+					usingEphemeralCert: !!this.globalConfig.license?.cert,
+				},
+				cert: {
+					exists: (await this.license.loadCertStr()).length > 0,
+					isValid: this.license.isCertValid(),
+					invalidReasons: this.license.getInvalidReasons(),
+					hasMultiMain: this.license.hasFeatureInCert(LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES),
+					expiresAt: this.license.getExpiryDate()?.toISOString() ?? null,
+					terminatesAt: this.license.getTerminationDate()?.toISOString() ?? null,
+					consumerId: this.license.getConsumerId(),
+				},
+			},
+		});
+	}
+
+	private async loadLeasedTriggerWiring() {
+		if (!this.globalConfig.workflows.useWorkflowPublicationService) return undefined;
+		if (!this.moduleRegistry.isActive('durable-leases')) {
+			if (this.globalConfig.workflows.leasedTriggerNodeTypes.length > 0) {
+				this.logger.warn(
+					'N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES is set but the durable-leases module is inactive. The leader keeps all triggers.',
+				);
+			}
+			return undefined;
+		}
+		const { LeasedTriggerWiring } = await import('@/workflows/triggers/leased-trigger-wiring.js');
+		return Container.get(LeasedTriggerWiring);
 	}
 
 	async run() {
@@ -287,44 +502,62 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 			}
 		}
 
-		if (flags.tunnel) {
-			this.log('\nWaiting for tunnel ...');
-
-			let tunnelSubdomain =
-				process.env.N8N_TUNNEL_SUBDOMAIN ?? this.instanceSettings.tunnelSubdomain ?? '';
-
-			if (tunnelSubdomain === '') {
-				// When no tunnel subdomain did exist yet create a new random one
-				tunnelSubdomain = randomString(24).toLowerCase();
-
-				this.instanceSettings.update({ tunnelSubdomain });
-			}
-
-			const { default: localtunnel } = await import('@n8n/localtunnel');
-			const { port } = this.globalConfig;
-
-			const webhookTunnel = await localtunnel(port, {
-				host: 'https://hooks.n8n.cloud',
-				subdomain: tunnelSubdomain,
-			});
-
-			process.env.WEBHOOK_URL = `${webhookTunnel.url}/`;
-			this.log(`Tunnel URL: ${process.env.WEBHOOK_URL}\n`);
-			this.log(
-				'IMPORTANT! Do not share with anybody as it would give people access to your n8n instance!',
-			);
-		}
+		// Before the server starts, because a publish request can drain the outbox at once.
+		const leasedTriggerWiring = await this.loadLeasedTriggerWiring();
+		leasedTriggerWiring?.useLeaseRegistrar();
 
 		await this.server.start();
 
-		Container.get(ExecutionsPruningService).init();
+		// The runner provisions the durable system task jobs, so it must finish
+		// before the scheduler can claim one.
+		await this.initSystemTasks(await mainSystemTasks(this.globalConfig));
+		// After the event bus noted the unfinished executions, and before the scheduler
+		// starts, so that no job of this session is in flight yet.
+		await Container.get(CrashLoopRecovery).recover();
+		Container.get(DurableScheduler).start();
 
-		if (config.getEnv('executions.mode') === 'regular') {
-			await this.runEnqueuedExecutions();
+		if (this.globalConfig.executions.mode === 'regular') {
+			const { EnqueuedExecutionRecoveryService } = await import(
+				'@/executions/enqueued-execution-recovery.service.js'
+			);
+			await Container.get(EnqueuedExecutionRecoveryService).recoverEnqueuedExecutions();
 		}
 
 		// Start to get active workflows and run their triggers
-		await this.activeWorkflowManager.init();
+		if (this.globalConfig.workflows.useWorkflowPublicationService) {
+			// After crash-loop recovery, because a claimed lease can arm a trigger and start executions.
+			leasedTriggerWiring?.registerLeaseKind();
+
+			const { WorkflowPublicationOutboxConsumer } = await import(
+				'@/workflows/publication/workflow-publication-outbox-consumer.js'
+			);
+			const { WorkflowPublicationReconciler } = await import(
+				'@/workflows/publication/workflow-publication-reconciler.service.js'
+			);
+
+			// Import for its side effect: registering the trigger deactivator's
+			// @OnLeaderStepdown and @OnShutdown handlers. Nothing else loads this module.
+			await import('@/workflows/publication/published-workflow-trigger-deactivator.js');
+
+			// The modules above register @OnPubSubEvent handlers (e.g. the outbox
+			// wake-up) after the earlier PubSubRegistry.init() calls already wired
+			// listeners, so rewire to pick them up.
+			Container.get(PubSubRegistry).init();
+
+			// Don't await: the immediate drain activates every trigger and can take a
+			// while, so let it run in the background instead of blocking startup.
+			void Container.get(WorkflowPublicationOutboxConsumer)
+				.init()
+				.catch((error) => {
+					this.errorReporter.error(error, { shouldBeLogged: true });
+				});
+
+			Container.get(WorkflowPublicationReconciler).init();
+		} else {
+			await this.activeWorkflowManager.init();
+		}
+
+		Container.get(LoadNodesAndCredentials).releaseTypes();
 
 		const editorUrl = this.getEditorUrl();
 
@@ -364,42 +597,5 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 	async catch(error: Error) {
 		if (error.stack) this.logger.error(error.stack);
 		await this.exitWithCrash('Exiting due to an error.', error);
-	}
-
-	/**
-	 * During startup, we may find executions that had been enqueued at the time of shutdown.
-	 *
-	 * If so, start running any such executions concurrently up to the concurrency limit, and
-	 * enqueue any remaining ones until we have spare concurrency capacity again.
-	 */
-	private async runEnqueuedExecutions() {
-		const executions = await Container.get(ExecutionService).findAllEnqueuedExecutions();
-
-		if (executions.length === 0) return;
-
-		this.logger.debug('[Startup] Found enqueued executions to run', {
-			executionIds: executions.map((e) => e.id),
-		});
-
-		const ownershipService = Container.get(OwnershipService);
-		const workflowRunner = Container.get(WorkflowRunner);
-
-		for (const execution of executions) {
-			const project = await ownershipService.getWorkflowProjectCached(execution.workflowId);
-
-			const data: IWorkflowExecutionDataProcess = {
-				executionMode: execution.mode,
-				executionData: execution.data,
-				workflowData: execution.workflowData,
-				projectId: project.id,
-			};
-
-			Container.get(EventService).emit('execution-started-during-bootup', {
-				executionId: execution.id,
-			});
-
-			// do not block - each execution either runs concurrently or is queued
-			void workflowRunner.run(data, undefined, false, execution.id);
-		}
 	}
 }

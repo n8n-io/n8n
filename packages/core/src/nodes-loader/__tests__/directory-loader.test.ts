@@ -1,4 +1,5 @@
-import { mock } from 'jest-mock-extended';
+// eslint-disable-next-line import-x/order
+import { mock } from 'vitest-mock-extended';
 import type {
 	IconFile,
 	ICredentialType,
@@ -6,26 +7,28 @@ import type {
 	INodeTypeDescription,
 	IVersionedNodeType,
 } from 'n8n-workflow';
-import { deepCopy } from 'n8n-workflow';
-import fs from 'node:fs';
-import fsPromises from 'node:fs/promises';
+import { deepCopy, jsonParse } from 'n8n-workflow';
+import * as fs from 'node:fs';
+import * as fsPromises from 'node:fs/promises';
 
-jest.mock('node:fs');
-jest.mock('node:fs/promises');
-const mockFs = mock<typeof fs>();
-const mockFsPromises = mock<typeof fsPromises>();
-fs.realpathSync = mockFs.realpathSync;
-fs.readFileSync = mockFs.readFileSync;
-fsPromises.readFile = mockFsPromises.readFile;
+vi.mock('node:fs', () => mock<typeof fs>());
+vi.mock('node:fs/promises', () => mock<typeof fsPromises>());
 
-jest.mock('fast-glob', () => async (pattern: string) => {
-	return pattern.endsWith('.node.js')
-		? ['dist/Node1/Node1.node.js', 'dist/Node2/Node2.node.js']
-		: ['dist/Credential1.js'];
-});
+const mockFs = mock(fs);
+const mockFsPromises = mock(fsPromises);
+
+vi.mock('fast-glob', () => ({
+	default: async (pattern: string | string[]) => {
+		if (Array.isArray(pattern)) return [];
+		return pattern.endsWith('.node.js')
+			? ['dist/Node1/Node1.node.js', 'dist/Node2/Node2.node.js']
+			: ['dist/Credential1.js'];
+	},
+}));
 
 import { NodeTypes } from '@test/helpers';
 
+import { CUSTOM_NODES_PACKAGE_NAME } from '../constants';
 import { CustomDirectoryLoader } from '../custom-directory-loader';
 import { DirectoryLoader } from '../directory-loader';
 import { LazyPackageDirectoryLoader } from '../lazy-package-directory-loader';
@@ -66,25 +69,25 @@ describe('DirectoryLoader', () => {
 	let mockCredential1: ICredentialType, mockNode1: INodeType, mockNode2: INodeType;
 
 	beforeEach(() => {
+		vi.clearAllMocks();
 		mockFs.realpathSync.mockImplementation((path) => String(path));
 		mockCredential1 = createCredential('credential1');
 		mockNode1 = createNode('node1', 'credential1');
 		mockNode2 = createNode('node2');
-		jest.clearAllMocks();
-	});
-
-	//@ts-expect-error overwrite a readonly property
-	classLoader.loadClassInIsolation = jest.fn((_: string, className: string) => {
-		if (className === 'Node1') return mockNode1;
-		if (className === 'Node2') return mockNode2;
-		if (className === 'Credential1') return mockCredential1;
-		throw new Error(`${className} is invalid`);
+		vi.spyOn(classLoader, 'loadClassInIsolation').mockImplementation(
+			(_: string, className: string) => {
+				if (className === 'Node1') return mockNode1;
+				if (className === 'Node2') return mockNode2;
+				if (className === 'Credential1') return mockCredential1;
+				throw new Error(`${className} is invalid`);
+			},
+		);
 	});
 
 	describe('CustomDirectoryLoader', () => {
 		it('should load custom nodes and credentials', async () => {
 			const loader = new CustomDirectoryLoader(directory);
-			expect(loader.packageName).toEqual('CUSTOM');
+			expect(loader.packageName).toEqual(CUSTOM_NODES_PACKAGE_NAME);
 
 			await loader.loadAll();
 
@@ -105,6 +108,66 @@ describe('DirectoryLoader', () => {
 			expect(mockNode2.description.iconUrl).toBe('icons/CUSTOM/dist/Node2/node2.svg');
 
 			expect(mockFs.readFileSync).not.toHaveBeenCalled();
+		});
+
+		it('should build custom icon URLs relative to the custom directory for absolute source paths', () => {
+			const loader = new CustomDirectoryLoader(directory);
+
+			loader.loadNodeFromFile(`${directory}/dist/Node1/Node1.node.js`);
+
+			expect(mockNode1.description.iconUrl).toBe('icons/CUSTOM/dist/Node1/node1.svg');
+		});
+
+		it('should load custom nodes when specified with CUSTOM prefix in includeNodes', async () => {
+			const loader = new CustomDirectoryLoader(directory, [], ['CUSTOM.node1', 'CUSTOM.node2']);
+
+			await loader.loadAll();
+
+			expect(loader.nodeTypes).toEqual({
+				node1: { sourcePath: 'dist/Node1/Node1.node.js', type: mockNode1 },
+				node2: { sourcePath: 'dist/Node2/Node2.node.js', type: mockNode2 },
+			});
+			expect(Object.keys(loader.nodeTypes)).toHaveLength(2);
+		});
+
+		it('should load only specified custom nodes when includeNodes contains mixed packages', async () => {
+			const loader = new CustomDirectoryLoader(
+				directory,
+				[],
+				['n8n-nodes-base.aggregate', 'CUSTOM.node1'],
+			);
+
+			await loader.loadAll();
+
+			expect(loader.nodeTypes).toEqual({
+				node1: { sourcePath: 'dist/Node1/Node1.node.js', type: mockNode1 },
+			});
+			expect(Object.keys(loader.nodeTypes)).toHaveLength(1);
+			// node2 should not be loaded
+		});
+
+		it('should not load any custom nodes when only built-in nodes are in includeNodes', async () => {
+			const loader = new CustomDirectoryLoader(
+				directory,
+				[],
+				['n8n-nodes-base.aggregate', 'n8n-nodes-base.httpRequest'],
+			);
+
+			await loader.loadAll();
+
+			expect(loader.nodeTypes).toEqual({});
+			expect(loader.types.nodes).toEqual([]);
+		});
+
+		it('should exclude custom nodes when specified with CUSTOM prefix in excludeNodes', async () => {
+			const loader = new CustomDirectoryLoader(directory, ['CUSTOM.node1'], []);
+
+			await loader.loadAll();
+
+			expect(loader.nodeTypes).toEqual({
+				node2: { sourcePath: 'dist/Node2/Node2.node.js', type: mockNode2 },
+			});
+			expect(Object.keys(loader.nodeTypes)).toHaveLength(1);
 		});
 	});
 
@@ -208,6 +271,15 @@ describe('DirectoryLoader', () => {
 			expect(mockCredential1.supportedNodes).toEqual(['node1']);
 			expect(mockCredential1.iconUrl).toBe(mockNode1.description.iconUrl);
 		});
+
+		it('should not include nodes that are not in "includeNodes" even if they are from a different package', async () => {
+			mockFs.readFileSync.calledWith(`${directory}/package.json`).mockReturnValue(packageJson);
+
+			const loader = new PackageDirectoryLoader(directory, [], ['n8n-nodes-other-package.node']);
+			await loader.loadAll();
+
+			expect(loader.nodeTypes).toEqual({});
+		});
 	});
 
 	describe('LazyPackageDirectoryLoader', () => {
@@ -310,6 +382,43 @@ describe('DirectoryLoader', () => {
 			expect(classLoader.loadClassInIsolation).not.toHaveBeenCalled();
 		});
 
+		it('should not include nodes that are not in "includeNodes" even if they are from a different package', async () => {
+			mockFs.readFileSync.calledWith(`${directory}/package.json`).mockReturnValue(packageJson);
+
+			mockFsPromises.readFile.mockImplementation(async (path) => {
+				if (typeof path !== 'string') throw new Error('Invalid path');
+
+				if (path.endsWith('known/nodes.json')) {
+					return JSON.stringify({
+						node1: { className: 'Node1', sourcePath: 'dist/Node1/Node1.node.js' },
+						node2: { className: 'Node2', sourcePath: 'dist/Node2/Node2.node.js' },
+					});
+				}
+				if (path.endsWith('known/credentials.json')) {
+					return JSON.stringify({});
+				}
+				if (path.endsWith('types/nodes.json')) {
+					return JSON.stringify([{ name: 'node1' }, { name: 'node2' }]);
+				}
+				if (path.endsWith('types/credentials.json')) {
+					return JSON.stringify([]);
+				}
+				throw new Error('File not found');
+			});
+
+			const loader = new LazyPackageDirectoryLoader(
+				directory,
+				[],
+				['n8n-nodes-other-package.node'],
+			);
+			await loader.loadAll();
+
+			expect(loader.isLazyLoaded).toBe(true);
+			expect(loader.known.nodes).toEqual({});
+			expect(loader.types.nodes).toHaveLength(0);
+			expect(classLoader.loadClassInIsolation).not.toHaveBeenCalled();
+		});
+
 		it('should exclude specified nodes when excludeNodes is set', async () => {
 			mockFs.readFileSync.calledWith(`${directory}/package.json`).mockReturnValue(packageJson);
 
@@ -388,6 +497,25 @@ describe('DirectoryLoader', () => {
 			expect(loader.known.nodes).toEqual({});
 			expect(loader.known.credentials).toEqual({});
 		});
+
+		it('should drop the require cache under the directory, but leave other entries', () => {
+			mockFs.readFileSync.calledWith(`${directory}/package.json`).mockReturnValue(packageJson);
+			mockFs.readdirSync.mockReturnValue([]);
+
+			const loader = new PackageDirectoryLoader(directory);
+
+			const ownModule = `${directory}/dist/Node1/Node1.node.js`;
+			const foreignModule = '/somewhere/else/dist/Other.node.js';
+			require.cache[ownModule] = mock<NodeJS.Module>({ filename: ownModule });
+			require.cache[foreignModule] = mock<NodeJS.Module>({ filename: foreignModule });
+
+			loader.reset();
+
+			expect(require.cache[ownModule]).toBeUndefined();
+			expect(require.cache[foreignModule]).toBeDefined();
+
+			delete require.cache[foreignModule];
+		});
 	});
 
 	describe('getVersionedNodeTypeAll', () => {
@@ -415,7 +543,7 @@ describe('DirectoryLoader', () => {
 					1: nodeV1,
 					2: nodeV2,
 				},
-			});
+			} as unknown as Parameters<typeof mock<IVersionedNodeType>>[0]);
 
 			const result = loader.getVersionedNodeTypeAll(versionedNode);
 
@@ -459,7 +587,7 @@ describe('DirectoryLoader', () => {
 					1: nodeV1,
 					2: nodeV2,
 				},
-			});
+			} as unknown as Parameters<typeof mock<IVersionedNodeType>>[0]);
 
 			const result = loader.getCredentialsForNode(versionedNode);
 
@@ -480,7 +608,7 @@ describe('DirectoryLoader', () => {
 					1: nodeV1,
 					2: nodeV2,
 				},
-			});
+			} as unknown as Parameters<typeof mock<IVersionedNodeType>>[0]);
 
 			const result = loader.getCredentialsForNode(versionedNode);
 
@@ -525,7 +653,7 @@ describe('DirectoryLoader', () => {
 				dark: 'file:dark.svg',
 			};
 
-			jest.spyOn(classLoader, 'loadClassInIsolation').mockReturnValueOnce(credWithIcon);
+			vi.spyOn(classLoader, 'loadClassInIsolation').mockReturnValueOnce(credWithIcon);
 
 			loader.loadCredentialFromFile(filePath);
 
@@ -541,14 +669,27 @@ describe('DirectoryLoader', () => {
 			const filePath = 'dist/Credential1.js';
 
 			const credWithAuth = createCredential('credWithAuth');
-			credWithAuth.authenticate = jest.fn();
+			credWithAuth.authenticate = vi.fn() as unknown as ICredentialType['authenticate'];
 
-			jest.spyOn(classLoader, 'loadClassInIsolation').mockReturnValueOnce(credWithAuth);
+			vi.spyOn(classLoader, 'loadClassInIsolation').mockReturnValueOnce(credWithAuth);
 
 			loader.loadCredentialFromFile(filePath);
 
 			const serialized = deepCopy(credWithAuth);
 			expect(serialized.authenticate).toEqual({});
+		});
+
+		it('keeps a function-based credential test discoverable in serialized metadata', () => {
+			const loader = new CustomDirectoryLoader(directory);
+			const test = vi.fn();
+			mockCredential1.test = test;
+
+			loader.loadCredentialFromFile('dist/Credential1.js');
+
+			const serialized = jsonParse<ICredentialType>(JSON.stringify(loader.types.credentials[0]));
+			expect(serialized.test).toEqual({});
+			expect(loader.getCredential('credential1').type.test).toBe(test);
+			expect(test).not.toHaveBeenCalled();
 		});
 
 		it('should store credential extends and supported nodes info', () => {
@@ -558,7 +699,7 @@ describe('DirectoryLoader', () => {
 			const extendingCred = createCredential('extendingCred');
 			extendingCred.extends = ['baseCredential'];
 
-			jest.spyOn(classLoader, 'loadClassInIsolation').mockReturnValueOnce(extendingCred);
+			vi.spyOn(classLoader, 'loadClassInIsolation').mockReturnValueOnce(extendingCred);
 
 			// Set up nodesByCredential before loading
 			loader.nodesByCredential.extendingCred = ['node1', 'node2'];
@@ -577,7 +718,7 @@ describe('DirectoryLoader', () => {
 			const loader = new CustomDirectoryLoader(directory);
 			const filePath = 'dist/InvalidCred.js';
 
-			jest.spyOn(classLoader, 'loadClassInIsolation').mockImplementationOnce(() => {
+			vi.spyOn(classLoader, 'loadClassInIsolation').mockImplementationOnce(() => {
 				throw new TypeError('Class not found');
 			});
 
@@ -594,6 +735,42 @@ describe('DirectoryLoader', () => {
 				credential1: { sourcePath: 'dist/Credential1.js', type: mockCredential1 },
 			});
 			expect(loader.types.credentials).toEqual([]);
+		});
+
+		it('should preserve known supportedNodes when nodesByCredential has no entry yet', () => {
+			const loader = new CustomDirectoryLoader(directory);
+			const filePath = 'dist/Credential1.js';
+
+			loader.known.credentials.credential1 = {
+				className: 'Credential1',
+				sourcePath: filePath,
+				extends: undefined,
+				supportedNodes: ['node1', 'nodeTrigger1'],
+			};
+
+			loader.loadCredentialFromFile(filePath);
+
+			expect(loader.known.credentials.credential1.supportedNodes).toEqual([
+				'node1',
+				'nodeTrigger1',
+			]);
+		});
+
+		it('should prefer nodesByCredential over previously-known supportedNodes', () => {
+			const loader = new CustomDirectoryLoader(directory);
+			const filePath = 'dist/Credential1.js';
+
+			loader.known.credentials.credential1 = {
+				className: 'Credential1',
+				sourcePath: filePath,
+				extends: undefined,
+				supportedNodes: ['stale'],
+			};
+			loader.nodesByCredential.credential1 = ['node1'];
+
+			loader.loadCredentialFromFile(filePath);
+
+			expect(loader.known.credentials.credential1.supportedNodes).toEqual(['node1']);
 		});
 	});
 
@@ -662,9 +839,20 @@ describe('DirectoryLoader', () => {
 					sourcePath: filePath,
 				},
 			});
-
 			expect(loader.types.nodes).toEqual([mockNode1.description]);
 			expect(loader.loadedNodes).toEqual([{ name: 'node1', version: 1 }]);
+		});
+
+		it('should load node with package version if provided', () => {
+			const loader = new CustomDirectoryLoader(directory);
+			const filePath = 'dist/Node1/Node1.node.js';
+
+			loader.loadNodeFromFile(filePath, '1.0.0');
+
+			expect(
+				(loader.nodeTypes.node1.type.description as INodeTypeDescription)
+					.communityNodePackageVersion,
+			).toBe('1.0.0');
 		});
 
 		it('should update node icon paths', () => {
@@ -677,7 +865,7 @@ describe('DirectoryLoader', () => {
 				dark: 'file:dark.svg',
 			};
 
-			jest.spyOn(classLoader, 'loadClassInIsolation').mockReturnValueOnce(nodeWithIcon);
+			vi.spyOn(classLoader, 'loadClassInIsolation').mockReturnValueOnce(nodeWithIcon);
 
 			loader.loadNodeFromFile(filePath);
 
@@ -698,7 +886,7 @@ describe('DirectoryLoader', () => {
 				dark: 'file:dark.svg',
 			};
 
-			jest.spyOn(classLoader, 'loadClassInIsolation').mockReturnValueOnce(nodeWithIcon);
+			vi.spyOn(classLoader, 'loadClassInIsolation').mockReturnValueOnce(nodeWithIcon);
 
 			expect(() => loader.loadNodeFromFile(filePath)).toThrow(
 				'Icon path "../evil" is not contained within',
@@ -733,15 +921,15 @@ describe('DirectoryLoader', () => {
 					1: nodeV1,
 					2: nodeV2,
 				},
-			});
+			} as unknown as Parameters<typeof mock<IVersionedNodeType>>[0]);
 
-			jest.spyOn(classLoader, 'loadClassInIsolation').mockReturnValueOnce(versionedNode);
+			vi.spyOn(classLoader, 'loadClassInIsolation').mockReturnValueOnce(versionedNode);
 
 			loader.loadNodeFromFile(filePath);
 
 			expect(loader.loadedNodes).toEqual([{ name: 'test', version: 2 }]);
 
-			const nodes = loader.types.nodes as INodeTypeDescription[];
+			const nodes = loader.types.nodes;
 			expect(nodes).toHaveLength(2);
 			expect(nodes[0]?.version).toBe(2);
 			expect(nodes[1]?.version).toBe(1);
@@ -752,7 +940,7 @@ describe('DirectoryLoader', () => {
 			const filePath = 'dist/Node1/Node1.node.js';
 
 			const nodeWithCreds = createNode('testNode', 'testCred');
-			jest.spyOn(classLoader, 'loadClassInIsolation').mockReturnValueOnce(nodeWithCreds);
+			vi.spyOn(classLoader, 'loadClassInIsolation').mockReturnValueOnce(nodeWithCreds);
 
 			loader.loadNodeFromFile(filePath);
 
@@ -765,11 +953,29 @@ describe('DirectoryLoader', () => {
 			const loader = new CustomDirectoryLoader(directory);
 			const filePath = 'dist/InvalidNode/InvalidNode.node.js';
 
-			jest.spyOn(classLoader, 'loadClassInIsolation').mockImplementationOnce(() => {
+			vi.spyOn(classLoader, 'loadClassInIsolation').mockImplementationOnce(() => {
 				throw new TypeError('Class not found');
 			});
 
 			expect(() => loader.loadNodeFromFile(filePath)).toThrow('Class could not be found');
+		});
+
+		it('should keep the original TypeError when the node module fails to load', () => {
+			const loader = new CustomDirectoryLoader(directory);
+			const filePath = 'dist/BrokenNode/BrokenNode.node.js';
+			const loadError = new TypeError("Cannot read properties of undefined (reading 'cache')");
+
+			vi.spyOn(classLoader, 'loadClassInIsolation').mockImplementationOnce(() => {
+				throw loadError;
+			});
+
+			expect(() => loader.loadNodeFromFile(filePath)).toThrow(
+				expect.objectContaining({
+					message: 'Class could not be found. Please check if the class is named correctly.',
+					description: loadError.message,
+					cause: loadError,
+				}),
+			);
 		});
 	});
 
@@ -840,7 +1046,7 @@ describe('DirectoryLoader', () => {
 			[
 				'node with execute method',
 				{
-					execute: jest.fn(),
+					execute: vi.fn(),
 					description: {
 						properties: [],
 					},
@@ -849,7 +1055,7 @@ describe('DirectoryLoader', () => {
 			[
 				'node with trigger method',
 				{
-					trigger: jest.fn(),
+					trigger: vi.fn(),
 					description: {
 						properties: [],
 					},
@@ -858,7 +1064,7 @@ describe('DirectoryLoader', () => {
 			[
 				'node with webhook method',
 				{
-					webhook: jest.fn(),
+					webhook: vi.fn(),
 					description: {
 						properties: [],
 					},

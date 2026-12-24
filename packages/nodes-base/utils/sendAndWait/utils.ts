@@ -1,19 +1,34 @@
 import isbot from 'isbot';
+import { getHtmlSandboxCSP, isFormHtmlSandboxingDisabled } from 'n8n-core';
+import type {
+	FormFieldsParameter,
+	IDataObject,
+	IDisplayOptions,
+	IExecuteFunctions,
+	INode,
+	INodeProperties,
+	INodePropertyCollection,
+	INodePropertyOptions,
+	IWebhookFunctions,
+} from 'n8n-workflow';
 import {
+	checkConditions,
 	NodeOperationError,
 	SEND_AND_WAIT_OPERATION,
-	tryToParseJsonToFormFields,
 	updateDisplayOptions,
 } from 'n8n-workflow';
-import type {
-	INodeProperties,
-	IExecuteFunctions,
-	IWebhookFunctions,
-	IDataObject,
-	FormFieldsParameter,
-} from 'n8n-workflow';
 
-import { limitWaitTimeProperties } from './descriptions';
+import { cssVariables } from '../../nodes/Form/cssVariables';
+import { formFieldsProperties } from '../../nodes/Form/Form.node';
+import {
+	parseFormFields,
+	parseJsonFormFields,
+	prepareFormData,
+	prepareFormFields,
+	prepareFormReturnItem,
+} from '../../nodes/Form/utils/utils';
+import { escapeHtml } from '../utilities';
+import { limitWaitTimeOption } from './descriptions';
 import {
 	ACTION_RECORDED_PAGE,
 	BUTTON_STYLE_PRIMARY,
@@ -22,20 +37,11 @@ import {
 	createEmailBodyWithoutN8nAttribution,
 } from './email-templates';
 import type { IEmail } from './interfaces';
-import { cssVariables } from '../../nodes/Form/cssVariables';
-import { formFieldsProperties } from '../../nodes/Form/Form.node';
-import {
-	prepareFormData,
-	prepareFormReturnItem,
-	resolveRawData,
-} from '../../nodes/Form/utils/utils';
-import { escapeHtml } from '../utilities';
 
 export type SendAndWaitConfig = {
 	title: string;
 	message: string;
-	url: string;
-	options: Array<{ label: string; value: string; style: string }>;
+	options: Array<{ label: string; url: string; style: string; approved: boolean }>;
 	appendAttribution?: boolean;
 };
 
@@ -49,22 +55,6 @@ type FormResponseTypeOptions = {
 
 const INPUT_FIELD_IDENTIFIER = 'field-0';
 
-const limitWaitTimeOption: INodeProperties = {
-	displayName: 'Limit Wait Time',
-	name: 'limitWaitTime',
-	type: 'fixedCollection',
-	description:
-		'Whether the workflow will automatically resume execution after the specified limit type',
-	default: { values: { limitType: 'afterTimeInterval', resumeAmount: 45, resumeUnit: 'minutes' } },
-	options: [
-		{
-			displayName: 'Values',
-			name: 'values',
-			values: limitWaitTimeProperties,
-		},
-	],
-};
-
 const appendAttributionOption: INodeProperties = {
 	displayName: 'Append n8n Attribution',
 	name: 'appendAttribution',
@@ -74,17 +64,157 @@ const appendAttributionOption: INodeProperties = {
 		'Whether to include the phrase "This message was sent automatically with n8n" to the end of the message',
 };
 
+// Custom Form Fields ------------------------------------------------------------
+
+/**
+ * The Form node version that the Custom Form response type follows, from a host node version.
+ *
+ * The form element definitions come from the Form node and use `@version` conditions for the
+ * Form node versions. In a host node, these conditions check the host node version instead.
+ */
+export type FormVersion = {
+	/** The Form node version whose form elements and output keys the custom form uses. */
+	version: number;
+	/** The first host node version that uses `version`. */
+	fromNodeVersion: number;
+};
+
+/**
+ * The Form version of each node that overwrites its legacy custom form. A node that is not in
+ * this map uses the legacy version: its `@version` conditions check its own node version.
+ * Slack versions already match the Form node versions. Its entry only pins Slack to Form 2.5.
+ */
+export const FORM_VERSION_OVERWRITE: Record<string, FormVersion> = {
+	'n8n-nodes-base.discord': { version: 2.5, fromNodeVersion: 2.1 },
+	'n8n-nodes-base.emailSend': { version: 2.5, fromNodeVersion: 2.2 },
+	'n8n-nodes-base.gmail': { version: 2.5, fromNodeVersion: 2.3 },
+	'n8n-nodes-base.googleChat': { version: 2.5, fromNodeVersion: 1.1 },
+	'n8n-nodes-base.microsoftOutlook': { version: 2.5, fromNodeVersion: 2.1 },
+	'n8n-nodes-base.microsoftTeams': { version: 2.5, fromNodeVersion: 2.1 },
+	'n8n-nodes-base.slack': { version: 2.5, fromNodeVersion: 2.5 },
+	'n8n-nodes-base.telegram': { version: 2.5, fromNodeVersion: 1.3 },
+	'n8n-nodes-base.whatsApp': { version: 2.5, fromNodeVersion: 1.2 },
+};
+
+/**
+ * Returns the Form node version that sets the output keys of the custom form of this node.
+ * Without an entry in `FORM_VERSION_OVERWRITE`, the legacy version is used: the node version.
+ */
+export function getCustomFormFieldsVersion(node: Pick<INode, 'type' | 'typeVersion'>): number {
+	const formVersion = FORM_VERSION_OVERWRITE[node.type];
+	if (formVersion && node.typeVersion >= formVersion.fromNodeVersion) {
+		return formVersion.version;
+	}
+	return node.typeVersion;
+}
+
+type DisplayRules = NonNullable<IDisplayOptions['show']>;
+
+function withoutVersionRule(rules?: DisplayRules): DisplayRules | undefined {
+	if (!rules) return undefined;
+	const { '@version': _version, ...rest } = rules;
+	return Object.keys(rest).length ? rest : undefined;
+}
+
+function isShownForFormVersion(displayOptions: IDisplayOptions | undefined, formVersion: number) {
+	const show = displayOptions?.show?.['@version'];
+	const hide = displayOptions?.hide?.['@version'];
+	if (show && !checkConditions(show, [formVersion])) return false;
+	if (hide && checkConditions(hide, [formVersion])) return false;
+	return true;
+}
+
+const isPropertyCollection = (
+	option: INodePropertyOptions | INodeProperties | INodePropertyCollection,
+): option is INodePropertyCollection => 'values' in option;
+
+const isNodeProperty = (
+	option: INodePropertyOptions | INodeProperties | INodePropertyCollection,
+): option is INodeProperties => 'type' in option && 'displayName' in option;
+
+/**
+ * Applies the `@version` conditions of the given properties for a fixed Form node version,
+ * so that the result does not depend on the version of the host node.
+ */
+export function resolveFormVersionConditions(
+	properties: INodeProperties[],
+	formVersion: number,
+): INodeProperties[] {
+	return properties
+		.filter((property) => isShownForFormVersion(property.displayOptions, formVersion))
+		.map((property) => {
+			const resolved: INodeProperties = { ...property };
+
+			if (property.displayOptions) {
+				const { show, hide, ...otherOptions } = property.displayOptions;
+				const displayOptions: IDisplayOptions = { ...otherOptions };
+				const resolvedShow = withoutVersionRule(show);
+				const resolvedHide = withoutVersionRule(hide);
+				if (resolvedShow) displayOptions.show = resolvedShow;
+				if (resolvedHide) displayOptions.hide = resolvedHide;
+
+				if (Object.keys(displayOptions).length) {
+					resolved.displayOptions = displayOptions;
+				} else {
+					delete resolved.displayOptions;
+				}
+			}
+
+			const options: Array<INodePropertyOptions | INodeProperties | INodePropertyCollection> =
+				property.options ?? [];
+			if (options.length && options.every(isPropertyCollection)) {
+				resolved.options = options.map((collection) => ({
+					...collection,
+					values: resolveFormVersionConditions(collection.values, formVersion),
+				}));
+			} else if (options.length && options.every(isNodeProperty)) {
+				resolved.options = resolveFormVersionConditions(options, formVersion);
+			}
+
+			return resolved;
+		});
+}
+
+/**
+ * Returns the form element properties of the Custom Form response type. From
+ * `formVersion.fromNodeVersion`, the host node shows the form elements of `formVersion.version`.
+ * Older node versions keep the form elements that they showed before. When `formVersion` is
+ * undefined, the legacy version is used: the `@version` conditions check the node version.
+ */
+function getCustomFormProperties(formVersion?: FormVersion): INodeProperties[] {
+	if (formVersion === undefined) return formFieldsProperties;
+
+	// The legacy copy uses `hide`, because its `show` rules already contain `@version`.
+	const fromVersionCondition = {
+		'@version': [{ _cnd: { gte: formVersion.fromNodeVersion } }],
+	};
+	return [
+		...updateDisplayOptions({ hide: fromVersionCondition }, formFieldsProperties),
+		...updateDisplayOptions(
+			{ show: fromVersionCondition },
+			resolveFormVersionConditions(formFieldsProperties, formVersion.version),
+		),
+	];
+}
+
 // Operation Properties ----------------------------------------------------------
 export function getSendAndWaitProperties(
 	targetProperties: INodeProperties[],
-	resource: string = 'message',
+	resource: string | null = 'message',
 	additionalProperties: INodeProperties[] = [],
 	options?: {
 		noButtonStyle?: boolean;
 		defaultApproveLabel?: string;
 		defaultDisapproveLabel?: string;
+		extraOptions?: INodeProperties[];
+		/**
+		 * The Form node version that the Custom Form response type uses, and the first host node
+		 * version that uses it. Set it from `FORM_VERSION_OVERWRITE`. When it is undefined, the
+		 * legacy version is used: the `@version` conditions check the host node version.
+		 */
+		formVersion?: FormVersion;
 	},
-) {
+): INodeProperties[] {
 	const buttonStyle: INodeProperties = {
 		displayName: 'Button Style',
 		name: 'buttonStyle',
@@ -221,7 +351,7 @@ export function getSendAndWaitProperties(
 					responseType: ['customForm'],
 				},
 			},
-			formFieldsProperties,
+			getCustomFormProperties(options?.formVersion),
 		),
 
 		{
@@ -243,13 +373,15 @@ export function getSendAndWaitProperties(
 				},
 			},
 		},
+		// Advanced-HITL nodes (Slack, Telegram) render these as a section right before "Options".
+		...additionalProperties,
 		{
 			displayName: 'Options',
 			name: 'options',
 			type: 'collection',
 			placeholder: 'Add option',
 			default: {},
-			options: [limitWaitTimeOption, appendAttributionOption],
+			options: [limitWaitTimeOption, appendAttributionOption, ...(options?.extraOptions ?? [])],
 			displayOptions: {
 				show: {
 					responseType: ['approval'],
@@ -302,6 +434,7 @@ export function getSendAndWaitProperties(
 				},
 				limitWaitTimeOption,
 				appendAttributionOption,
+				...(options?.extraOptions ?? []),
 			],
 			displayOptions: {
 				show: {
@@ -309,13 +442,12 @@ export function getSendAndWaitProperties(
 				},
 			},
 		},
-		...additionalProperties,
 	];
 
 	return updateDisplayOptions(
 		{
 			show: {
-				resource: [resource],
+				...(resource ? { resource: [resource] } : {}),
 				operation: [SEND_AND_WAIT_OPERATION],
 			},
 		},
@@ -352,6 +484,21 @@ const getFormResponseCustomizations = (context: IWebhookFunctions) => {
 	};
 };
 
+// Block requests from Microsoft Preview Service to prevent accidental
+// approval/disapproval when sending links in Teams
+const isMicrosoftPreviewService = (userAgent?: string) => {
+	// The request that the Preview Service makes when the message is sent in
+	// Teams does not have a user-agent header
+	if (!userAgent) {
+		return true;
+	}
+
+	userAgent = userAgent.toLowerCase();
+	// The request that the Preview Service makes when the link is pasted in
+	// Teams does have a user-agent header that can be used to identify it
+	return ['teams', 'skype', 'preview'].some((str) => userAgent.includes(str));
+};
+
 export async function sendAndWaitWebhook(this: IWebhookFunctions) {
 	const method = this.getRequestObject().method;
 	const res = this.getResponseObject();
@@ -362,7 +509,10 @@ export async function sendAndWaitWebhook(this: IWebhookFunctions) {
 		| 'freeText'
 		| 'customForm';
 
-	if (responseType === 'approval' && isbot(req.headers['user-agent'])) {
+	if (
+		responseType === 'approval' &&
+		(isbot(req.headers['user-agent']) || isMicrosoftPreviewService(req.headers['user-agent']))
+	) {
 		res.send('');
 		return { noWebhookResponse: true };
 	}
@@ -391,6 +541,12 @@ export async function sendAndWaitWebhook(this: IWebhookFunctions) {
 				customCss,
 			});
 
+			if (!isFormHtmlSandboxingDisabled()) {
+				res.setHeader('Content-Security-Policy', getHtmlSandboxCSP());
+			} else {
+				// The waiting-webhook route sets the webhook sandbox before this page renders.
+				res.removeHeader('Content-Security-Policy');
+			}
 			res.render('form-trigger', data);
 
 			return {
@@ -402,7 +558,18 @@ export async function sendAndWaitWebhook(this: IWebhookFunctions) {
 
 			return {
 				webhookResponse: ACTION_RECORDED_PAGE,
-				workflowData: [[{ json: { data: { text: data[INPUT_FIELD_IDENTIFIER] } } }]],
+				workflowData: [
+					[
+						{
+							json: {
+								data: {
+									text: data[INPUT_FIELD_IDENTIFIER],
+									respondedAt: new Date().toISOString(),
+								},
+							},
+						},
+					],
+				],
 			};
 		}
 	}
@@ -412,24 +579,22 @@ export async function sendAndWaitWebhook(this: IWebhookFunctions) {
 		let fields: FormFieldsParameter = [];
 
 		if (defineForm === 'json') {
-			try {
-				const jsonOutput = this.getNodeParameter('jsonOutput', '', {
-					rawExpressions: true,
-				}) as string;
-
-				fields = tryToParseJsonToFormFields(resolveRawData(this, jsonOutput));
-			} catch (error) {
-				throw new NodeOperationError(this.getNode(), error.message, {
-					description: error.message,
-				});
-			}
+			fields = parseFormFields(this, {
+				defineForm: 'json',
+				fieldsParameterName: 'jsonOutput',
+			});
 		} else {
-			fields = this.getNodeParameter('formFields.values', []) as FormFieldsParameter;
+			fields = parseFormFields(this, {
+				defineForm: 'fields',
+				fieldsParameterName: 'formFields.values',
+			});
 		}
 
 		if (method === 'GET') {
 			const { formTitle, formDescription, buttonLabel, customCss } =
 				getFormResponseCustomizations(this);
+
+			fields = prepareFormFields(fields);
 
 			const data = prepareFormData({
 				formTitle,
@@ -444,6 +609,12 @@ export async function sendAndWaitWebhook(this: IWebhookFunctions) {
 				customCss,
 			});
 
+			if (!isFormHtmlSandboxingDisabled()) {
+				res.setHeader('Content-Security-Policy', getHtmlSandboxCSP());
+			} else {
+				// The waiting-webhook route sets the webhook sandbox before this page renders.
+				res.removeHeader('Content-Security-Policy');
+			}
 			res.render('form-trigger', data);
 
 			return {
@@ -451,13 +622,22 @@ export async function sendAndWaitWebhook(this: IWebhookFunctions) {
 			};
 		}
 		if (method === 'POST') {
-			const returnItem = await prepareFormReturnItem(this, fields, 'production', true);
+			const returnItem = await prepareFormReturnItem(
+				this,
+				fields,
+				'production',
+				true,
+				undefined,
+				getCustomFormFieldsVersion(this.getNode()),
+			);
 			const json = returnItem.json;
 
 			delete json.submittedAt;
 			delete json.formMode;
 
-			returnItem.json = { data: json };
+			// respondedAt is applied last so a form field of the same name can't override
+			// the server-set response timestamp.
+			returnItem.json = { data: { ...json, respondedAt: new Date().toISOString() } };
 
 			return {
 				webhookResponse: ACTION_RECORDED_PAGE,
@@ -470,18 +650,32 @@ export async function sendAndWaitWebhook(this: IWebhookFunctions) {
 	const approved = query.approved === 'true';
 	return {
 		webhookResponse: ACTION_RECORDED_PAGE,
-		workflowData: [[{ json: { data: { approved } } }]],
+		workflowData: [[{ json: { data: { approved, respondedAt: new Date().toISOString() } } }]],
 	};
 }
 
 // Send and Wait Config -----------------------------------------------------------
+
+// The response form is only built when it is requested, from data that may no longer resolve
+// by then. Parse it here, exactly as the webhook will, so a form that cannot be built fails
+// the node instead of sending a message with a link that can never render.
+function validateCustomFormFields(context: IExecuteFunctions) {
+	const defineForm = context.getNodeParameter('defineForm', 0, 'fields') as 'fields' | 'json';
+	// The 'fields' branch has nothing that needs to be validated
+	if (defineForm !== 'json') return;
+
+	const getJsonOutput = () =>
+		context.getNodeParameter('jsonOutput', 0, '', {
+			rawExpressions: true,
+		}) as string;
+	parseJsonFormFields(context, getJsonOutput);
+}
+
 export function getSendAndWaitConfig(context: IExecuteFunctions): SendAndWaitConfig {
 	const message = escapeHtml((context.getNodeParameter('message', 0, '') as string).trim())
 		.replace(/\\n/g, '\n')
 		.replace(/<br>/g, '\n');
 	const subject = escapeHtml(context.getNodeParameter('subject', 0, '') as string);
-	const resumeUrl = context.evaluateExpression('{{ $execution?.resumeUrl }}', 0) as string;
-	const nodeId = context.evaluateExpression('{{ $nodeId }}', 0) as string;
 	const approvalOptions = context.getNodeParameter('approvalOptions.values', 0, {}) as {
 		approvalType?: 'single' | 'double';
 		approveLabel?: string;
@@ -495,55 +689,65 @@ export function getSendAndWaitConfig(context: IExecuteFunctions): SendAndWaitCon
 	const config: SendAndWaitConfig = {
 		title: subject,
 		message,
-		url: `${resumeUrl}/${nodeId}`,
 		options: [],
 		appendAttribution: options?.appendAttribution as boolean,
 	};
 
 	const responseType = context.getNodeParameter('responseType', 0, 'approval') as string;
 
+	if (responseType === 'customForm') {
+		validateCustomFormFields(context);
+	}
+
+	const approvedSignedResumeUrl = context.getSignedResumeUrl({ approved: 'true' });
+
 	if (responseType === 'freeText' || responseType === 'customForm') {
 		const label = context.getNodeParameter('options.messageButtonLabel', 0, 'Respond') as string;
 		config.options.push({
 			label,
-			value: 'true',
+			url: approvedSignedResumeUrl,
 			style: 'primary',
+			approved: true,
 		});
 	} else if (approvalOptions.approvalType === 'double') {
 		const approveLabel = escapeHtml(approvalOptions.approveLabel || 'Approve');
 		const buttonApprovalStyle = approvalOptions.buttonApprovalStyle || 'primary';
 		const disapproveLabel = escapeHtml(approvalOptions.disapproveLabel || 'Disapprove');
 		const buttonDisapprovalStyle = approvalOptions.buttonDisapprovalStyle || 'secondary';
+		const disapprovedSignedResumeUrl = context.getSignedResumeUrl({ approved: 'false' });
 
 		config.options.push({
 			label: disapproveLabel,
-			value: 'false',
+			url: disapprovedSignedResumeUrl,
 			style: buttonDisapprovalStyle,
+			approved: false,
 		});
 		config.options.push({
 			label: approveLabel,
-			value: 'true',
+			url: approvedSignedResumeUrl,
 			style: buttonApprovalStyle,
+			approved: true,
 		});
 	} else {
 		const label = escapeHtml(approvalOptions.approveLabel || 'Approve');
 		const style = approvalOptions.buttonApprovalStyle || 'primary';
 		config.options.push({
 			label,
-			value: 'true',
+			url: approvedSignedResumeUrl,
 			style,
+			approved: true,
 		});
 	}
 
 	return config;
 }
 
-export function createButton(url: string, label: string, approved: string, style: string) {
+export function createButton(url: string, label: string, style: string) {
 	let buttonStyle = BUTTON_STYLE_PRIMARY;
 	if (style === 'secondary') {
 		buttonStyle = BUTTON_STYLE_SECONDARY;
 	}
-	return `<a href="${url}?approved=${approved}" target="_blank" style="${buttonStyle}">${label}</a>`;
+	return `<a href="${url}" target="_blank" style="${buttonStyle}">${label}</a>`;
 }
 
 export function createEmail(context: IExecuteFunctions) {
@@ -560,7 +764,7 @@ export function createEmail(context: IExecuteFunctions) {
 
 	const buttons: string[] = [];
 	for (const option of config.options) {
-		buttons.push(createButton(config.url, option.label, option.value, option.style));
+		buttons.push(createButton(option.url, option.label, option.style));
 	}
 	let emailBody: string;
 	if (config.appendAttribution !== false) {
@@ -579,3 +783,12 @@ export function createEmail(context: IExecuteFunctions) {
 
 	return email;
 }
+
+const sendAndWaitWaitingTooltip = (parameters: { operation: string }) => {
+	if (parameters?.operation === 'sendAndWait') {
+		return "Execution will continue after the user's response";
+	}
+	return '';
+};
+
+export const SEND_AND_WAIT_WAITING_TOOLTIP = `={{ (${sendAndWaitWaitingTooltip})($parameter) }}`;

@@ -1,0 +1,49 @@
+operationId: createLogStreamingDestination
+tags:
+  - LogStreaming
+summary: Create a log streaming destination
+description: |-
+  Create a log streaming destination. The destination takes effect exactly as it would from the UI, using the same validation. Requires the Log Streaming feature to be licensed. When destinations are managed via environment variables, the write is rejected with 409 and nothing is created; reads still return the current values.
+
+  Requires the `eventBusDestination:create` API key scope.
+x-required-scope: eventBusDestination:create
+parameters:
+  - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        oneOf:
+          - $ref: ../../../../shared/spec/schemas/createLogStreamingWebhookDestination.generated.yml
+          - $ref: ../../../../shared/spec/schemas/createLogStreamingSyslogDestination.generated.yml
+          - $ref: ../../../../shared/spec/schemas/createLogStreamingSentryDestination.generated.yml
+        discriminator:
+          propertyName: type
+          mapping:
+            webhook: ../../../../shared/spec/schemas/createLogStreamingWebhookDestination.generated.yml
+            syslog: ../../../../shared/spec/schemas/createLogStreamingSyslogDestination.generated.yml
+            sentry: ../../../../shared/spec/schemas/createLogStreamingSentryDestination.generated.yml
+        description: 'A log streaming destination. The `type` field selects the variant and its type-specific fields: `webhook`, `syslog`, or `sentry`.'
+        type: object
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/logStreamingDestinationPublicDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '422':
+    $ref: ../../../../shared/spec/responses/unprocessableEntity.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

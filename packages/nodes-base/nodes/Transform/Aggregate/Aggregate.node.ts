@@ -1,4 +1,3 @@
-import get from 'lodash/get';
 import isEmpty from 'lodash/isEmpty';
 import set from 'lodash/set';
 import {
@@ -11,25 +10,44 @@ import {
 	type IPairedItemData,
 	NodeConnectionTypes,
 	type NodeExecutionHint,
+	READ_ONLY_ANNOTATIONS,
 } from 'n8n-workflow';
 
+import { getOwnValue } from '@utils/utilities';
+
 import { addBinariesToItem } from './utils';
-import { prepareFieldsArray } from '../utils/utils';
+import { fieldNotFoundHint, prepareFieldsArray } from '../utils/utils';
 
 export class Aggregate implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Aggregate',
 		name: 'aggregate',
-		icon: 'file:aggregate.svg',
+		icon: 'node:aggregate',
+		iconColor: 'orange-red',
 		group: ['transform'],
 		subtitle: '',
 		version: 1,
 		description: 'Combine a field from many items into a list in a single item',
+		annotations: READ_ONLY_ANNOTATIONS,
 		defaults: {
 			name: 'Aggregate',
 		},
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
+		builderHint: {
+			searchHint:
+				'Need to combine items from multiple branches? Use merge node. This nodes combines all items from one branch into one item.',
+			relatedNodes: [
+				{
+					nodeType: 'n8n-nodes-base.merge',
+					relationHint: 'For multiple branches',
+				},
+				{
+					nodeType: 'n8n-nodes-base.splitOut',
+					relationHint: 'Reverse operation',
+				},
+			],
+		},
 		properties: [
 			{
 				displayName: 'Aggregate',
@@ -241,7 +259,7 @@ export class Aggregate implements INodeType {
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		let returnData: INodeExecutionData = { json: {}, pairedItem: [] };
 		const items = this.getInputData();
-		const notFoundedFields: { [key: string]: boolean[] } = {};
+		const notFoundedFields: { [key: string]: boolean[] } = Object.create(null);
 
 		const aggregate = this.getNodeParameter('aggregate', 0, '') as string;
 
@@ -307,7 +325,7 @@ export class Aggregate implements INodeType {
 						}
 
 						if (!disableDotNotation) {
-							let value = get(items[i].json, fieldToAggregate);
+							let value = getOwnValue(items[i].json, fieldToAggregate);
 							notFoundedFields[fieldToAggregate].push(value === undefined ? false : true);
 
 							if (!keepMissing) {
@@ -324,7 +342,7 @@ export class Aggregate implements INodeType {
 								values[_outputFieldName].push(value);
 							}
 						} else {
-							let value = items[i].json[fieldToAggregate];
+							let value = getOwnValue(items[i].json, fieldToAggregate, true);
 							notFoundedFields[fieldToAggregate].push(value === undefined ? false : true);
 
 							if (!keepMissing) {
@@ -424,10 +442,7 @@ export class Aggregate implements INodeType {
 
 			for (const [field, values] of Object.entries(notFoundedFields)) {
 				if (values.every((value) => !value)) {
-					hints.push({
-						message: `The field '${field}' wasn't found in any input item`,
-						location: 'outputPane',
-					});
+					hints.push(fieldNotFoundHint(field));
 				}
 			}
 

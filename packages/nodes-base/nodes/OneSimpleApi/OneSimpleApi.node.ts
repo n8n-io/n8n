@@ -5,7 +5,7 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { NodeConnectionTypes } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError, requestPath } from 'n8n-workflow';
 
 import { oneSimpleApiRequest } from './GenericFunctions';
 
@@ -39,10 +39,6 @@ export class OneSimpleApi implements INodeType {
 					{
 						name: 'Information',
 						value: 'information',
-					},
-					{
-						name: 'Social Profile',
-						value: 'socialProfile',
 					},
 					{
 						name: 'Utility',
@@ -88,33 +84,6 @@ export class OneSimpleApi implements INodeType {
 					},
 				],
 				default: 'pdf',
-			},
-			// socialProfile
-			{
-				displayName: 'Operation',
-				name: 'operation',
-				type: 'options',
-				noDataExpression: true,
-				displayOptions: {
-					show: {
-						resource: ['socialProfile'],
-					},
-				},
-				options: [
-					{
-						name: 'Instagram',
-						value: 'instagramProfile',
-						description: 'Get details about an Instagram profile',
-						action: 'Get details about an Instagram profile',
-					},
-					{
-						name: 'Spotify',
-						value: 'spotifyArtistProfile',
-						description: 'Get details about a Spotify Artist',
-						action: 'Get details about a Spotify artist',
-					},
-				],
-				default: 'instagramProfile',
 			},
 			// Information
 			{
@@ -498,36 +467,6 @@ export class OneSimpleApi implements INodeType {
 					},
 				],
 			},
-			// socialProfile: instagramProfile
-			{
-				displayName: 'Profile Name',
-				name: 'profileName',
-				type: 'string',
-				required: true,
-				displayOptions: {
-					show: {
-						operation: ['instagramProfile'],
-						resource: ['socialProfile'],
-					},
-				},
-				default: '',
-				description: 'Profile name to get details of',
-			},
-			// socialProfile: spotifyArtistProfile
-			{
-				displayName: 'Artist Name',
-				name: 'artistName',
-				type: 'string',
-				required: true,
-				displayOptions: {
-					show: {
-						operation: ['spotifyArtistProfile'],
-						resource: ['socialProfile'],
-					},
-				},
-				default: '',
-				description: 'Artist name to get details for',
-			},
 			// information: exchangeRate
 			{
 				displayName: 'Value',
@@ -664,6 +603,18 @@ export class OneSimpleApi implements INodeType {
 		for (let i = 0; i < length; i++) {
 			try {
 				const resource = this.getNodeParameter('resource', 0);
+
+				// The retired resource has no displayed `operation` parameter, so the
+				// saved value is removed before execution. Do this check before the
+				// `operation` read.
+				if (resource === 'socialProfile') {
+					throw new NodeOperationError(
+						this.getNode(),
+						'The One Simple API social profile operations have been retired.',
+						{ itemIndex: i },
+					);
+				}
+
 				const operation = this.getNodeParameter('operation', 0);
 
 				if (resource === 'website') {
@@ -683,14 +634,14 @@ export class OneSimpleApi implements INodeType {
 							qs.force = 'no';
 						}
 
-						const response = await oneSimpleApiRequest.call(this, 'GET', '/pdf', {}, qs);
+						const response = await oneSimpleApiRequest.call(this, 'GET', requestPath`/pdf`, {}, qs);
 
 						if (download) {
 							const output = this.getNodeParameter('output', i) as string;
 							const buffer = (await oneSimpleApiRequest.call(
 								this,
 								'GET',
-								'',
+								requestPath``,
 								{},
 								{},
 								response.url as string,
@@ -730,14 +681,20 @@ export class OneSimpleApi implements INodeType {
 							qs.force = 'no';
 						}
 
-						const response = await oneSimpleApiRequest.call(this, 'GET', '/screenshot', {}, qs);
+						const response = await oneSimpleApiRequest.call(
+							this,
+							'GET',
+							requestPath`/screenshot`,
+							{},
+							qs,
+						);
 
 						if (download) {
 							const output = this.getNodeParameter('output', i) as string;
 							const buffer = (await oneSimpleApiRequest.call(
 								this,
 								'GET',
-								'',
+								requestPath``,
 								{},
 								{},
 								response.url as string,
@@ -763,27 +720,13 @@ export class OneSimpleApi implements INodeType {
 							qs.headers = 'yes';
 						}
 
-						responseData = await oneSimpleApiRequest.call(this, 'GET', '/page_info', {}, qs);
-					}
-				}
-
-				if (resource === 'socialProfile') {
-					if (operation === 'instagramProfile') {
-						const profileName = this.getNodeParameter('profileName', i) as string;
-						qs.profile = profileName;
 						responseData = await oneSimpleApiRequest.call(
 							this,
 							'GET',
-							'/instagram_profile',
+							requestPath`/page_info`,
 							{},
 							qs,
 						);
-					}
-
-					if (operation === 'spotifyArtistProfile') {
-						const artistName = this.getNodeParameter('artistName', i) as string;
-						qs.profile = artistName;
-						responseData = await oneSimpleApiRequest.call(this, 'GET', '/spotify_profile', {}, qs);
 					}
 				}
 
@@ -795,14 +738,26 @@ export class OneSimpleApi implements INodeType {
 						qs.from_currency = fromCurrency;
 						qs.to_currency = toCurrency;
 						qs.from_value = value;
-						responseData = await oneSimpleApiRequest.call(this, 'GET', '/exchange_rate', {}, qs);
+						responseData = await oneSimpleApiRequest.call(
+							this,
+							'GET',
+							requestPath`/exchange_rate`,
+							{},
+							qs,
+						);
 					}
 
 					if (operation === 'imageMetadata') {
 						const link = this.getNodeParameter('link', i) as string;
 						qs.url = link;
 						qs.raw = true;
-						responseData = await oneSimpleApiRequest.call(this, 'GET', '/image_info', {}, qs);
+						responseData = await oneSimpleApiRequest.call(
+							this,
+							'GET',
+							requestPath`/image_info`,
+							{},
+							qs,
+						);
 					}
 				}
 
@@ -811,13 +766,19 @@ export class OneSimpleApi implements INodeType {
 					if (operation === 'validateEmail') {
 						const emailAddress = this.getNodeParameter('emailAddress', i) as string;
 						qs.email = emailAddress;
-						responseData = await oneSimpleApiRequest.call(this, 'GET', '/email', {}, qs);
+						responseData = await oneSimpleApiRequest.call(this, 'GET', requestPath`/email`, {}, qs);
 					}
 					// expandURL
 					if (operation === 'expandURL') {
 						const url = this.getNodeParameter('link', i) as string;
 						qs.url = url;
-						responseData = await oneSimpleApiRequest.call(this, 'GET', '/unshorten', {}, qs);
+						responseData = await oneSimpleApiRequest.call(
+							this,
+							'GET',
+							requestPath`/unshorten`,
+							{},
+							qs,
+						);
 					}
 
 					if (operation === 'qrCode') {
@@ -835,14 +796,20 @@ export class OneSimpleApi implements INodeType {
 							qs.format = options.format as string;
 						}
 
-						const response = await oneSimpleApiRequest.call(this, 'GET', '/qr_code', {}, qs);
+						const response = await oneSimpleApiRequest.call(
+							this,
+							'GET',
+							requestPath`/qr_code`,
+							{},
+							qs,
+						);
 
 						if (download) {
 							const output = this.getNodeParameter('output', i) as string;
 							const buffer = (await oneSimpleApiRequest.call(
 								this,
 								'GET',
-								'',
+								requestPath``,
 								{},
 								{},
 								response.url as string,

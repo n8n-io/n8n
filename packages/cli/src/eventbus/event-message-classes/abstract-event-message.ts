@@ -45,17 +45,6 @@ function modifyUnderscoredKeys(
 	return result;
 }
 
-export const isEventMessage = (candidate: unknown): candidate is AbstractEventMessage => {
-	const o = candidate as AbstractEventMessage;
-	if (!o) return false;
-	return (
-		o.eventName !== undefined &&
-		o.id !== undefined &&
-		o.ts !== undefined &&
-		o.getEventName !== undefined
-	);
-};
-
 export const isEventMessageOptions = (
 	candidate: unknown,
 ): candidate is AbstractEventMessageOptions => {
@@ -102,8 +91,15 @@ export abstract class AbstractEventMessage {
 		this.setOptionsOrDefault(options);
 	}
 
-	abstract deserialize(data: JsonObject): this;
 	abstract setPayload(payload: AbstractEventPayload): this;
+
+	deserialize(data: JsonObject): this {
+		if (isEventMessageOptionsWithType(data, this.__type)) {
+			this.setOptionsOrDefault(data);
+			if (data.payload) this.setPayload(data.payload);
+		}
+		return this;
+	}
 
 	anonymize(): AbstractEventPayload {
 		const anonymizedPayload = modifyUnderscoredKeys(this.payload);
@@ -114,7 +110,7 @@ export abstract class AbstractEventMessage {
 		return {
 			__type: this.__type,
 			id: this.id,
-			ts: this.ts.toISO(),
+			ts: this.ts.toISO() ?? undefined,
 			eventName: this.eventName,
 			message: this.message,
 			payload: this.payload,

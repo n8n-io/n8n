@@ -1,4 +1,6 @@
-import { Config, Env, Nested } from '../decorators';
+import { z } from 'zod/v4';
+
+import { Config, Env } from '../decorators';
 
 function isStringArray(input: unknown): input is string[] {
 	return Array.isArray(input) && input.every((item) => typeof item === 'string');
@@ -21,43 +23,30 @@ class JsonStringArray extends Array<string> {
 }
 
 @Config
-class CommunityPackagesConfig {
-	/** Whether to enable community packages */
-	@Env('N8N_COMMUNITY_PACKAGES_ENABLED')
-	enabled: boolean = true;
-
-	/** NPM registry URL to pull community packages from */
-	@Env('N8N_COMMUNITY_PACKAGES_REGISTRY')
-	registry: string = 'https://registry.npmjs.org';
-
-	/** Whether to reinstall any missing community packages */
-	@Env('N8N_REINSTALL_MISSING_PACKAGES')
-	reinstallMissing: boolean = false;
-
-	/** Whether to block installation of not verified packages */
-	@Env('N8N_UNVERIFIED_PACKAGES_ENABLED')
-	unverifiedEnabled: boolean = true;
-
-	/** Whether to enable and show search suggestion of packages verified by n8n */
-	@Env('N8N_VERIFIED_PACKAGES_ENABLED')
-	verifiedEnabled: boolean = true;
-
-	/** Whether to load community packages */
-	@Env('N8N_COMMUNITY_PACKAGES_PREVENT_LOADING')
-	preventLoading: boolean = false;
-}
-
-@Config
 export class NodesConfig {
-	/** Node types to load. Includes all if unspecified. @example '["n8n-nodes-base.hackerNews"]' */
+	/** Node types to load. If empty, all available nodes are loaded. Example: `["n8n-nodes-base.hackerNews"]`. */
 	@Env('NODES_INCLUDE')
 	include: JsonStringArray = [];
 
-	/** Node types not to load. Excludes none if unspecified. @example '["n8n-nodes-base.hackerNews"]' */
+	/**
+	 * Node types to exclude from loading. Default excludes `ExecuteCommand` and `LocalFileTrigger` for security.
+	 * Set to an empty array to allow all node types.
+	 * Generated tool variants are accepted too. The base node stays available.
+	 *
+	 * @example '["n8n-nodes-base.hackerNews", "n8n-nodes-base.dateTimeTool"]'
+	 */
 	@Env('NODES_EXCLUDE')
-	exclude: JsonStringArray = [];
+	exclude: JsonStringArray = ['n8n-nodes-base.executeCommand', 'n8n-nodes-base.localFileTrigger'];
 
-	/** Node type to use as error trigger */
+	/**
+	 * Node types that stay available when a hardening rule disables or blocks them, as a JSON
+	 * array, for example `["n8n-nodes-base.git"]`. The node's tool variants stay available too.
+	 * Restart n8n after you change it.
+	 */
+	@Env('N8N_OVERRIDE_SOFT_EXCLUDE')
+	overrideSoftExclude: JsonStringArray = [];
+
+	/** Node type name used as the default error trigger when workflow execution fails. */
 	@Env('NODES_ERROR_TRIGGER_TYPE')
 	errorTriggerType: string = 'n8n-nodes-base.errorTrigger';
 
@@ -65,6 +54,17 @@ export class NodesConfig {
 	@Env('N8N_PYTHON_ENABLED')
 	pythonEnabled: boolean = true;
 
-	@Nested
-	communityPackages: CommunityPackagesConfig;
+	/** Memory limit in MB for the Merge node's SQL sandbox. */
+	@Env('NODES_MERGE_SQL_SANDBOX_MEMORY_LIMIT_MB', z.coerce.number().int().positive())
+	mergeSqlSandboxMemoryLimitMb: number = 64;
+
+	/**
+	 * Refuse deprecated nodes. Saving or importing a workflow fails if it adds or
+	 * changes one. A sub-workflow from inline JSON, a URL or a file, or a single
+	 * node run by n8n Assistant, fails if it contains one. Saved workflows that
+	 * already contain deprecated nodes keep running. Set to `false` to turn this
+	 * off, for example to import older backups.
+	 */
+	@Env('N8N_DEPRECATED_NODES_BLOCK')
+	blockDeprecated: boolean = true;
 }

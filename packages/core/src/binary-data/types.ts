@@ -1,4 +1,7 @@
+import type { BlobMetadata, PreWriteBlobMetadata } from '@n8n/blob-storage';
 import type { Readable } from 'stream';
+
+import type { BINARY_DATA_MODES } from './binary-data.config';
 
 export namespace BinaryData {
 	type LegacyMode = 'filesystem';
@@ -8,7 +11,7 @@ export namespace BinaryData {
 	/**
 	 * Binary data mode selectable by user via env var config.
 	 */
-	export type ConfigMode = 'default' | 'filesystem' | 's3';
+	export type ConfigMode = (typeof BINARY_DATA_MODES)[number];
 
 	/**
 	 * Binary data mode used internally by binary data service. User-selected
@@ -18,28 +21,29 @@ export namespace BinaryData {
 
 	/**
 	 * Binary data mode in binary data ID in stored execution data. Both legacy
-	 * and upgraded modes may be present, except default in-memory mode.
+	 * and upgraded modes may be present.
 	 */
-	export type StoredMode = Exclude<ConfigMode | UpgradedMode, 'default'>;
+	export type StoredMode = ConfigMode | UpgradedMode;
 
-	export type Metadata = {
-		fileName?: string;
-		mimeType?: string;
-		fileSize: number;
-	};
+	export type Metadata = BlobMetadata;
 
 	export type WriteResult = { fileId: string; fileSize: number };
 
-	export type PreWriteMetadata = Omit<Metadata, 'fileSize'>;
+	export type PreWriteMetadata = PreWriteBlobMetadata;
 
-	export type IdsForDeletion = Array<{ workflowId: string; executionId: string }>;
+	export type FileLocation =
+		| { type: 'execution'; workflowId: string; executionId: string }
+		| { type: 'custom'; pathSegments: string[]; sourceType?: string; sourceId?: string };
+
+	export type DuplicateOptions = {
+		shouldDuplicate?: (binaryDataId: string) => Promise<boolean>;
+	};
 
 	export interface Manager {
 		init(): Promise<void>;
 
 		store(
-			workflowId: string,
-			executionId: string,
+			location: FileLocation,
 			bufferOrStream: Buffer | Readable,
 			metadata: PreWriteMetadata,
 		): Promise<WriteResult>;
@@ -52,12 +56,12 @@ export namespace BinaryData {
 		/**
 		 * Present for `FileSystem`, absent for `ObjectStore` (delegated to S3 lifecycle config)
 		 */
-		deleteMany?(ids: IdsForDeletion): Promise<void>;
+		deleteMany?(locations: FileLocation[]): Promise<void>;
+		deleteManyByFileId?(ids: string[]): Promise<void>;
 
-		copyByFileId(workflowId: string, executionId: string, sourceFileId: string): Promise<string>;
+		copyByFileId(targetLocation: FileLocation, sourceFileId: string): Promise<string>;
 		copyByFilePath(
-			workflowId: string,
-			executionId: string,
+			targetLocation: FileLocation,
 			sourcePath: string,
 			metadata: PreWriteMetadata,
 		): Promise<WriteResult>;
@@ -67,5 +71,7 @@ export namespace BinaryData {
 
 	export type SigningPayload = {
 		id: string;
+		/** Set when the reader must check that this workflow owns the file. Absent when signing already authorized the read. */
+		workflowId?: string;
 	};
 }

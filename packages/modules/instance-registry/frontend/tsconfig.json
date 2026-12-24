@@ -1,0 +1,4 @@
+{
+	"extends": "@n8n/typescript-config/tsconfig.frontend-module.json",
+	"contentMappers": [{ "package": "vize", "extensions": [".vue"] }]
+}

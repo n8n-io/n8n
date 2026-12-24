@@ -5,26 +5,36 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 	ITriggerResponse,
+	Cron,
 } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
-import { intervalToRecurrence, recurrenceCheck, toCronExpression } from './GenericFunctions';
+import {
+	intervalToRecurrence,
+	recurrenceCheck,
+	resetStaleRecurrence,
+	toCronExpression,
+	toCronSource,
+	validateInterval,
+	withIntervalDefaults,
+} from './GenericFunctions';
 import type { IRecurrenceRule, Rule } from './SchedulerInterface';
 
 export class ScheduleTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Schedule Trigger',
 		name: 'scheduleTrigger',
-		icon: 'fa:clock',
+		schemaPath: 'Schedule',
+		icon: 'node:schedule-trigger',
+		iconColor: 'black',
 		group: ['trigger', 'schedule'],
-		version: [1, 1.1, 1.2],
+		version: [1, 1.1, 1.2, 1.3, 1.4],
 		description: 'Triggers the workflow on a given schedule',
 		eventTriggerDescription: '',
 		activationMessage:
 			'Your schedule trigger will now trigger executions on the schedule you have defined.',
 		defaults: {
 			name: 'Schedule Trigger',
-			color: '#31C49F',
 		},
 
 		inputs: [],
@@ -32,7 +42,7 @@ export class ScheduleTrigger implements INodeType {
 		properties: [
 			{
 				displayName:
-					'This workflow will run on the schedule you define here once you <a data-key="activate">activate</a> it.<br><br>For testing, you can also trigger it manually: by going back to the canvas and clicking \'execute workflow\'',
+					"This workflow will run on the schedule you define here once you publish it.<br><br>For testing, you can also trigger it manually: by going back to the canvas and clicking 'execute workflow'",
 				name: 'notice',
 				type: 'notice',
 				default: '',
@@ -56,6 +66,10 @@ export class ScheduleTrigger implements INodeType {
 					{
 						name: 'interval',
 						displayName: 'Trigger Interval',
+						builderHint: {
+							propertyHint:
+								'You can add multiple intervals to trigger at different times. Use "Custom (Cron)" for more specific scheduling patterns.',
+						},
 						values: [
 							{
 								displayName: 'Trigger Interval',
@@ -104,7 +118,12 @@ export class ScheduleTrigger implements INodeType {
 										field: ['seconds'],
 									},
 								},
+								typeOptions: {
+									minValue: 1,
+									maxValue: 59,
+								},
 								description: 'Number of seconds between each workflow trigger',
+								hint: 'Must be in range 1-59',
 							},
 							{
 								displayName: 'Minutes Between Triggers',
@@ -116,7 +135,12 @@ export class ScheduleTrigger implements INodeType {
 										field: ['minutes'],
 									},
 								},
+								typeOptions: {
+									minValue: 1,
+									maxValue: 59,
+								},
 								description: 'Number of minutes between each workflow trigger',
+								hint: 'Must be in range 1-59',
 							},
 							{
 								displayName: 'Hours Between Triggers',
@@ -127,8 +151,13 @@ export class ScheduleTrigger implements INodeType {
 										field: ['hours'],
 									},
 								},
+								typeOptions: {
+									minValue: 1,
+									maxValue: 23,
+								},
 								default: 1,
 								description: 'Number of hours between each workflow trigger',
+								hint: 'Must be in range 1-23',
 							},
 							{
 								displayName: 'Days Between Triggers',
@@ -139,8 +168,13 @@ export class ScheduleTrigger implements INodeType {
 										field: ['days'],
 									},
 								},
+								typeOptions: {
+									minValue: 1,
+									maxValue: 31,
+								},
 								default: 1,
 								description: 'Number of days between each workflow trigger',
+								hint: 'Must be in range 1-31',
 							},
 							{
 								displayName: 'Weeks Between Triggers',
@@ -158,6 +192,9 @@ export class ScheduleTrigger implements INodeType {
 								displayName: 'Months Between Triggers',
 								name: 'monthsInterval',
 								type: 'number',
+								typeOptions: {
+									minValue: 1,
+								},
 								displayOptions: {
 									show: {
 										field: ['months'],
@@ -401,28 +438,84 @@ export class ScheduleTrigger implements INodeType {
 										field: ['cronExpression'],
 									},
 								},
-								hint: 'Format: [Second] [Minute] [Hour] [Day of Month] [Month] [Day of Week]',
+								hint: 'Format: ([Second]) [Minute] [Hour] [Day of Month] [Month] [Day of Week]',
 							},
 						],
 					},
 				],
 			},
+			{
+				displayName: 'If Execution Is Missed',
+				name: 'misfirePolicy',
+				type: 'options',
+				default: 'skip',
+				options: [
+					{ name: 'Run the Most Recent Missed Execution Per Rule', value: 'coalesce' },
+					{ name: 'Run the Most Recent Missed Execution', value: 'coalesce_owner' },
+					{ name: "Don't Run Missed Executions", value: 'skip' },
+				],
+				hint: 'Applies once an execution is later than the grace period set below',
+				isNodeSetting: true,
+				noDataExpression: true, // read at activation, so an expression would never be resolved
+				displayOptions: {
+					show: {
+						'@version': [{ _cnd: { gte: 1.4 } }],
+					},
+				},
+			},
+			{
+				displayName: 'Missed Execution Grace Period (Seconds)',
+				name: 'misfireGraceSeconds',
+				type: 'number',
+				default: 0, // `0` means "use the instance settings"
+				typeOptions: { minValue: 0, numberPrecision: 0 },
+				description:
+					'How late an execution may start before it counts as missed. Set to 0 to use the instance setting.',
+				isNodeSetting: true,
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						'@version': [{ _cnd: { gte: 1.4 } }],
+					},
+				},
+			},
 		],
 	};
 
 	async trigger(this: ITriggerFunctions): Promise<ITriggerResponse> {
-		const { interval: intervals } = this.getNodeParameter('rule', []) as Rule;
+		const version = this.getNode().typeVersion;
+		const { interval = [{}] } = this.getNodeParameter('rule', {}) as Partial<Rule>;
+		const intervals = interval.map(withIntervalDefaults);
 		const timezone = this.getTimezone();
 		const staticData = this.getWorkflowStaticData('node') as {
-			recurrenceRules: number[];
+			recurrenceRules: Array<number | undefined>;
+			recurrenceRuleSignatures: Array<string | undefined>;
 		};
 		if (!staticData.recurrenceRules) {
 			staticData.recurrenceRules = [];
 		}
+		if (!staticData.recurrenceRuleSignatures) {
+			staticData.recurrenceRuleSignatures = [];
+		}
 
-		const executeTrigger = (recurrence: IRecurrenceRule) => {
-			const shouldTrigger = recurrenceCheck(recurrence, staticData.recurrenceRules, timezone);
-			if (!shouldTrigger) return;
+		if (version >= 1.3) {
+			for (let i = 0; i < intervals.length; i++) {
+				validateInterval(this.getNode(), i, intervals[i]);
+			}
+		}
+
+		const workflowId = this.getWorkflow().id;
+		const nodeId = this.getNode().id;
+
+		const executeTrigger = (
+			recurrence: IRecurrenceRule,
+			skipRecurrenceCheck = false,
+			scheduledTime?: Date,
+		) => {
+			if (!skipRecurrenceCheck) {
+				const shouldTrigger = recurrenceCheck(recurrence, staticData.recurrenceRules, timezone);
+				if (!shouldTrigger) return;
+			}
 
 			const momentTz = moment.tz(timezone);
 			const resultData = {
@@ -439,19 +532,42 @@ export class ScheduleTrigger implements INodeType {
 				Timezone: `${timezone} (UTC${momentTz.format('Z')})`,
 			};
 
-			this.emit([this.helpers.returnJsonArray([resultData])]);
+			// The workflowId should always be defined, but if it isn't we skip
+			// the deduplication key.
+			const deduplicationKey =
+				workflowId && scheduledTime
+					? `${workflowId}:${nodeId}:${scheduledTime.toISOString()}`
+					: undefined;
+
+			this.emit(
+				[this.helpers.returnJsonArray([resultData])],
+				/* responsePromise= */ undefined,
+				/* donePromise= */ undefined,
+				deduplicationKey,
+			);
 		};
 
+		const nodeKey = `${workflowId ?? ''}:${nodeId}`;
 		const rules = intervals.map((interval, i) => ({
 			interval,
-			cronExpression: toCronExpression(interval),
+			cronExpression: toCronExpression(interval, nodeKey),
 			recurrence: intervalToRecurrence(interval, i),
 		}));
 
 		if (this.getMode() !== 'manual') {
+			// Re-arm rules left stale by a previous schedule config (scheduled mode only).
+			resetStaleRecurrence(staticData, rules);
+
 			for (const { interval, cronExpression, recurrence } of rules) {
 				try {
-					this.helpers.registerCron(cronExpression, () => executeTrigger(recurrence));
+					const cron: Cron = {
+						expression: cronExpression,
+						recurrence,
+						source: toCronSource(interval),
+					};
+					this.helpers.registerCron(cron, (scheduledTime: Date) =>
+						executeTrigger(recurrence, /* skipRecurrenceCheck= */ false, scheduledTime),
+					);
 				} catch (error) {
 					if (interval.field === 'cronExpression') {
 						throw new NodeOperationError(this.getNode(), 'Invalid cron expression', {
@@ -475,7 +591,7 @@ export class ScheduleTrigger implements INodeType {
 						});
 					}
 				}
-				executeTrigger(recurrence);
+				executeTrigger(recurrence, true);
 			};
 
 			return { manualTriggerFunction };

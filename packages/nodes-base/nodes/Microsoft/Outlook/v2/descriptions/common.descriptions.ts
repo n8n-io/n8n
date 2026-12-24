@@ -1,4 +1,69 @@
-import type { INodeProperties } from 'n8n-workflow';
+import type { INodeProperties, INodePropertyCollection } from 'n8n-workflow';
+
+const attendeeValues: INodePropertyCollection = {
+	displayName: 'Attendee',
+	name: 'values',
+	values: [
+		{
+			displayName: 'Email',
+			name: 'email',
+			type: 'string',
+			placeholder: 'name@email.com',
+			required: true,
+			default: '',
+		},
+		{
+			displayName: 'Name',
+			name: 'name',
+			type: 'string',
+			default: '',
+		},
+		{
+			displayName: 'Type',
+			name: 'type',
+			type: 'options',
+			default: 'required',
+			options: [
+				{
+					name: 'Optional',
+					value: 'optional',
+				},
+				{
+					name: 'Required',
+					value: 'required',
+				},
+				{
+					name: 'Resource',
+					value: 'resource',
+				},
+			],
+		},
+	],
+};
+
+export const eventAttendeesField: INodeProperties = {
+	displayName: 'Attendees',
+	name: 'attendees',
+	type: 'fixedCollection',
+	typeOptions: {
+		multipleValues: true,
+	},
+	default: {},
+	placeholder: 'Add Attendee',
+	options: [attendeeValues],
+};
+
+export const eventLocationField: INodeProperties = {
+	displayName: 'Location',
+	name: 'location',
+	type: 'string',
+	default: '',
+	description: 'The location of the event (e.g. a meeting room name, address, or meeting link)',
+};
+
+// For node version 2.2 and later. Earlier versions do not use the End of an all-day event.
+export const allDayEndDescription =
+	'For all-day events, turn on Is All Day and select the first day after the event. Example: for an event from 20 to 23 December, select 24 December. Also set Timezone (in Additional Fields) to the time zone of the dates. Otherwise, a date with an offset, for example <code>{{ $today }}</code>, can move to the day before.';
 
 export const returnAllOrLimit: INodeProperties[] = [
 	{

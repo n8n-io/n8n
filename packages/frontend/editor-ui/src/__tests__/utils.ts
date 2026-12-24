@@ -1,44 +1,23 @@
 import { within, waitFor } from '@testing-library/vue';
-import userEvent from '@testing-library/user-event';
+import userEvent, { PointerEventsCheckLevel } from '@testing-library/user-event';
 import type { ISettingsState } from '@/Interface';
-import { UserManagementAuthenticationMethod } from '@/Interface';
-import { defaultSettings } from './defaults';
-import { APP_MODALS_ELEMENT_ID } from '@/constants';
-import type { Mock } from 'vitest';
-import type { Store, StoreDefinition } from 'pinia';
-import type { ComputedRef } from 'vue';
+import { AuthenticationMethod } from '@n8n/api-types';
+import { defaultSettings, getTooltip } from '@n8n/frontend-test-utils';
 
-/**
- * Retries the given assertion until it passes or the timeout is reached
- *
- * @example
- * await retry(
- *   () => expect(screen.getByText('Hello')).toBeInTheDocument()
- * );
- */
-export const retry = async (assertion: () => void, { interval = 20, timeout = 1000 } = {}) => {
-	return await new Promise((resolve, reject) => {
-		const startTime = Date.now();
-
-		const tryAgain = () => {
-			setTimeout(() => {
-				try {
-					resolve(assertion());
-				} catch (error) {
-					if (Date.now() - startTime > timeout) {
-						reject(error);
-					} else {
-						tryAgain();
-					}
-				}
-			}, interval);
-		};
-
-		tryAgain();
-	});
-};
-
-export const waitAllPromises = async () => await new Promise((resolve) => setTimeout(resolve));
+// `mockedStore`, `retry`, `waitAllPromises`, `useEmitters` and `getTooltip` now live in
+// `@n8n/frontend-test-utils`, so a module package can reach them. They are re-exported rather
+// than codemodded away: `mockedStore` alone has 200+ importers here, and this file stays for the
+// helpers below it that are bound to the shell (`ISettingsState`) or to editor-ui's own DOM.
+export {
+	getTooltip,
+	mockedStore,
+	retry,
+	useEmitters,
+	waitAllPromises,
+	type Emitter,
+	type Emitters,
+	type MockedStore,
+} from '@n8n/frontend-test-utils';
 
 export const SETTINGS_STORE_DEFAULT_STATE: ISettingsState = {
 	initialized: true,
@@ -46,8 +25,9 @@ export const SETTINGS_STORE_DEFAULT_STATE: ISettingsState = {
 	userManagement: {
 		showSetupOnFirstLoad: false,
 		smtpSetup: false,
-		authenticationMethod: UserManagementAuthenticationMethod.Email,
+		authenticationMethod: AuthenticationMethod.Email,
 		quota: defaultSettings.userManagement.quota,
+		passwordMinLength: 8,
 	},
 	templatesEndpointHealthy: false,
 	api: {
@@ -75,8 +55,48 @@ export const SETTINGS_STORE_DEFAULT_STATE: ISettingsState = {
 	saveManualExecutions: false,
 };
 
+const openRekaMenuSelector = '[role="combobox"][aria-expanded="true"][aria-controls*="reka-"]';
+
 export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
-	await userEvent.click(within(dropdownTriggerParent).getByRole('combobox'));
+	// An open Reka menu blocks pointer events on the rest of the page.
+	// Close that menu only. An Escape with no open menu closes a parent dialog.
+	if (document.querySelector(openRekaMenuSelector)) {
+		await userEvent.keyboard('{Escape}');
+		await waitFor(() => {
+			expect(document.querySelector(openRekaMenuSelector)).not.toBeInTheDocument();
+		});
+	}
+
+	// Callers pass either a parent or the combobox itself. `within` only searches descendants.
+	const combobox =
+		dropdownTriggerParent.getAttribute('role') === 'combobox'
+			? dropdownTriggerParent
+			: within(dropdownTriggerParent).getByRole('combobox');
+
+	// Element Plus menus are portaled onto the body. A dialog sets pointer-events: none
+	// there, and user-event will not open the menu. Restore the body style after the click
+	// so the dialog keeps its modal lock. The menu keeps its own pointer-events so the
+	// returned items stay clickable.
+	const previousPointerEvents = document.body.style.pointerEvents;
+	document.body.style.pointerEvents = 'auto';
+	try {
+		await userEvent.click(combobox);
+	} finally {
+		document.body.style.pointerEvents = previousPointerEvents;
+	}
+
+	const contentId = combobox.getAttribute('aria-controls');
+	if (contentId?.includes('reka-')) {
+		const content = await waitFor(() => {
+			const node = document.getElementById(contentId);
+			expect(node).toBeInTheDocument();
+			return node as HTMLElement;
+		});
+		// The menu is portaled onto the body. Keep it clickable after the dialog lock returns.
+		content.style.pointerEvents = 'auto';
+		return content.querySelectorAll('[role="option"]');
+	}
+
 	const selectTrigger = dropdownTriggerParent.querySelector(
 		'.select-trigger[aria-describedby]',
 	) as HTMLElement;
@@ -85,8 +105,23 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 	const selectDropdownId = selectTrigger.getAttribute('aria-describedby');
 	const selectDropdown = document.getElementById(selectDropdownId as string) as HTMLElement;
 	await waitFor(() => expect(selectDropdown).toBeInTheDocument());
+	selectDropdown.style.pointerEvents = 'auto';
 
 	return selectDropdown.querySelectorAll('.el-select-dropdown__item');
+};
+
+/**
+ * Click a teleported select option.
+ *
+ * A modal sets pointer-events: none on the body. The dialog stylesheet sets
+ * pointer-events: auto on .el-popper, so the option receives the click in a
+ * browser. jsdom does not apply that rule, and the pointer-events check rejects
+ * the click.
+ */
+export const clickDropdownItem = async (item: Element) => {
+	await userEvent.click(item, {
+		pointerEventsCheck: PointerEventsCheckLevel.Never,
+	});
 };
 
 export const getSelectedDropdownValue = async (items: NodeListOf<Element>) => {
@@ -96,62 +131,58 @@ export const getSelectedDropdownValue = async (items: NodeListOf<Element>) => {
 };
 
 /**
- * Create a container for teleported modals
- *
- * More info: https://test-utils.vuejs.org/guide/advanced/teleport#Mounting-the-Component
- * @returns {HTMLElement} appModals
+ * Query version that returns null if not found
  */
-export const createAppModals = () => {
-	const appModals = document.createElement('div');
-	appModals.id = APP_MODALS_ELEMENT_ID;
-	document.body.appendChild(appModals);
-	return appModals;
-};
-
-export const cleanupAppModals = () => {
-	document.body.innerHTML = '';
-};
+export const queryTooltip = () => document.querySelector('.n8n-tooltip');
 
 /**
- * Typescript helper for mocking pinia store actions return value
- *
- * @see https://pinia.vuejs.org/cookbook/testing.html#Mocking-the-returned-value-of-an-action
+ * Get a within() wrapper for querying inside the tooltip
  */
-export const mockedStore = <TStoreDef extends () => unknown>(
-	useStore: TStoreDef,
-): TStoreDef extends StoreDefinition<infer Id, infer State, infer Getters, infer Actions>
-	? Store<
-			Id,
-			State,
-			Record<string, never>,
-			{
-				[K in keyof Actions]: Actions[K] extends (...args: infer Args) => infer ReturnT
-					? Mock<(...args: Args) => ReturnT>
-					: Actions[K];
+export const withinTooltip = () => within(getTooltip());
+
+/**
+ * Triggers tooltip hover by dispatching a proper pointermove event.
+ * Works with Reka UI tooltips in JSDOM by setting correct pointerType.
+ *
+ * Automatically finds the actual tooltip trigger element (with data-grace-area-trigger)
+ * if the passed element is a parent container.
+ *
+ * Requires PointerEvent polyfill in setup.ts (already configured).
+ *
+ * @example
+ * const button = getByRole('button');
+ * await hoverTooltipTrigger(button);
+ * await waitFor(() => expect(getTooltip()).toHaveTextContent('Expected text'));
+ */
+export const hoverTooltipTrigger = async (element: Element): Promise<void> => {
+	// Find actual tooltip trigger - check element, children, then ancestors
+	let trigger: Element = element;
+
+	if (element.hasAttribute('data-grace-area-trigger')) {
+		trigger = element;
+	} else {
+		// Check children first
+		const childTrigger = element.querySelector('[data-grace-area-trigger]');
+		if (childTrigger) {
+			trigger = childTrigger;
+		} else {
+			// Check ancestors
+			const ancestorTrigger = element.closest('[data-grace-area-trigger]');
+			if (ancestorTrigger) {
+				trigger = ancestorTrigger;
 			}
-		> & {
-			[K in keyof Getters]: Getters[K] extends ComputedRef<infer T> ? T : never;
 		}
-	: ReturnType<TStoreDef> => {
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	return useStore() as any;
-};
-
-export type MockedStore<T extends () => unknown> = ReturnType<typeof mockedStore<T>>;
-
-export type Emitter = (event: string, ...args: unknown[]) => void;
-export type Emitters<T extends string> = Record<
-	T,
-	{
-		emit: Emitter;
 	}
->;
-export const useEmitters = <T extends string>() => {
-	const emitters = {} as Emitters<T>;
-	return {
-		emitters,
-		addEmitter: (name: T, emitter: Emitter) => {
-			emitters[name] = { emit: emitter };
-		},
-	};
+
+	const event = new PointerEvent('pointermove', {
+		bubbles: true,
+		cancelable: true,
+		pointerType: 'mouse',
+		clientX: 100,
+		clientY: 100,
+	});
+
+	trigger.dispatchEvent(event);
+	// Allow Vue reactivity and Reka UI to process
+	await new Promise((r) => setTimeout(r, 10));
 };

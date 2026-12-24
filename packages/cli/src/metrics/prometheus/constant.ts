@@ -1,0 +1,8 @@
+export const METRICS_PATH = '/metrics';
+
+export {
+	DURATION_BUCKETS_SECONDS,
+	EXECUTION_DURATION_BUCKETS_SECONDS,
+	LAG_BUCKETS_SECONDS,
+	SIZE_BUCKETS_BYTES,
+} from '@n8n/backend-common';

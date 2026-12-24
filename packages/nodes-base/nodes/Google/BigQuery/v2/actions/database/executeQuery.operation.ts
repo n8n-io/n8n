@@ -1,16 +1,121 @@
+import { DateTime, Duration, Interval } from 'luxon';
 import type {
 	IDataObject,
 	IExecuteFunctions,
+	INode,
 	INodeExecutionData,
 	INodeProperties,
 } from 'n8n-workflow';
-import { ApplicationError, NodeOperationError, sleep } from 'n8n-workflow';
+import { NodeOperationError, requestPath } from 'n8n-workflow';
 
-import { getResolvables, updateDisplayOptions } from '@utils/utilities';
+import { sleep } from '@n8n/utils/sleep';
+import { resolveExpressions, updateDisplayOptions } from '@utils/utilities';
 
 import type { ResponseWithJobReference } from '../../helpers/interfaces';
 import { prepareOutput } from '../../helpers/utils';
 import { googleBigQueryApiRequestAllItems, googleBigQueryApiRequest } from '../../transport';
+
+interface INamedQueryParameter {
+	name: string;
+	value: unknown;
+	type?: string;
+}
+
+interface IQueryParameterOptions {
+	namedParameters?: INamedQueryParameter[];
+}
+
+const ISO_DATE_TIME_REGEX =
+	/^(\d{4}-\d{2}-\d{2})[Tt](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:[Zz]|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)?$/;
+const ISO_TIME_WITH_OFFSET_REGEX =
+	/^(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:[Zz]|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)$/;
+
+function isValidJson(value: string): boolean {
+	try {
+		JSON.parse(value);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function toIsoString(value: object): string | null | undefined {
+	if (value instanceof Date) {
+		return value.toISOString();
+	}
+	if (DateTime.isDateTime(value) || Duration.isDuration(value)) {
+		return value.toISO();
+	}
+	if (Interval.isInterval(value)) {
+		// cleanupParameterData turns start and end into strings, so toISO() fails
+		return value.isValid ? `${String(value.start)}/${String(value.end)}` : null;
+	}
+	return undefined;
+}
+
+function trimIsoForParameterType(value: string, parameterType: string): string {
+	const isoValue = value.replace(/^(\d{4}-\d{2}-\d{2}) /, '$1T');
+	if (!DateTime.fromISO(isoValue, { setZone: true }).isValid) return value;
+	const dateTimeMatch = ISO_DATE_TIME_REGEX.exec(isoValue);
+	if (dateTimeMatch) {
+		const [, date, time] = dateTimeMatch;
+		if (parameterType === 'DATE') return date;
+		if (parameterType === 'DATETIME') return `${date}T${time}`;
+		if (parameterType === 'TIME') return time;
+		return value;
+	}
+	const timeMatch = parameterType === 'TIME' ? ISO_TIME_WITH_OFFSET_REGEX.exec(value) : null;
+	return timeMatch ? timeMatch[1] : value;
+}
+
+function serializeQueryParameterValue(
+	value: unknown,
+	parameterType: string,
+	context: { node: INode; itemIndex: number; parameterName: string },
+): string | null {
+	// An invalid Date is sent as null, as JSON.stringify did before typed parameters
+	if (
+		value === null ||
+		value === undefined ||
+		(value instanceof Date && Number.isNaN(value.getTime()))
+	) {
+		return null;
+	}
+	if (typeof value === 'string') {
+		if (parameterType === 'JSON') {
+			return isValidJson(value) ? value : JSON.stringify(value);
+		}
+		return trimIsoForParameterType(value, parameterType);
+	}
+	if (typeof value !== 'object') {
+		return String(value);
+	}
+
+	const isoValue = toIsoString(value);
+	if (isoValue === null) {
+		return String(value);
+	}
+	if (isoValue !== undefined) {
+		return parameterType === 'JSON'
+			? JSON.stringify(isoValue)
+			: trimIsoForParameterType(isoValue, parameterType);
+	}
+	if (parameterType === 'JSON') {
+		return JSON.stringify(value) ?? null;
+	}
+	if (Buffer.isBuffer(value)) {
+		return value.toString('base64');
+	}
+	throw new NodeOperationError(
+		context.node,
+		`Array and struct values are not supported for parameter "${context.parameterName}" of type "${parameterType}"`,
+		{
+			description:
+				'Select type "JSON" to pass an object or array as a JSON parameter, or convert the value to a string.',
+			itemIndex: context.itemIndex,
+		},
+	);
+}
 
 const properties: INodeProperties[] = [
 	{
@@ -151,6 +256,77 @@ const properties: INodeProperties[] = [
 				description:
 					'Whether all integer values will be returned as numbers. If set to false, all integer values will be returned as strings.',
 			},
+			{
+				displayName: 'Query Parameters (Named)',
+				name: 'queryParameters',
+				type: 'fixedCollection',
+				description:
+					'Use <a href="https://cloud.google.com/bigquery/docs/parameterized-queries#using_structs_in_parameterized_queries" target="_blank">parameterized queries</a> to prevent SQL injections. Positional arguments are not supported at the moment. This feature won\'t be available when using legacy SQL.',
+				displayOptions: {
+					hide: {
+						'/options.useLegacySql': [true],
+					},
+				},
+				typeOptions: {
+					multipleValues: true,
+				},
+				placeholder: 'Add Parameter',
+				default: {
+					namedParameters: [
+						{
+							name: '',
+							value: '',
+							type: 'STRING',
+						},
+					],
+				},
+				options: [
+					{
+						name: 'namedParameters',
+						displayName: 'Named Parameter',
+						values: [
+							{
+								displayName: 'Name',
+								name: 'name',
+								type: 'string',
+								default: '',
+								description: 'Name of the parameter',
+							},
+							{
+								displayName: 'Value',
+								name: 'value',
+								type: 'string',
+								default: '',
+								description:
+									'The substitute value for the parameter. Arrays and struct types mentioned in <a href="https://cloud.google.com/bigquery/docs/parameterized-queries#using_structs_in_parameterized_queries" target="_blank">the official documentation</a> are not yet supported.',
+							},
+							{
+								displayName: 'Type',
+								name: 'type',
+								type: 'options',
+								default: 'STRING',
+								description: 'BigQuery data type of the parameter',
+								options: [
+									{ name: 'BigNumeric', value: 'BIGNUMERIC' },
+									{ name: 'Boolean', value: 'BOOL' },
+									{ name: 'Bytes', value: 'BYTES' },
+									{ name: 'Date', value: 'DATE' },
+									{ name: 'DateTime', value: 'DATETIME' },
+									{ name: 'Float64', value: 'FLOAT64' },
+									{ name: 'Geography', value: 'GEOGRAPHY' },
+									{ name: 'Int64', value: 'INT64' },
+									{ name: 'Interval', value: 'INTERVAL' },
+									{ name: 'JSON', value: 'JSON' },
+									{ name: 'Numeric', value: 'NUMERIC' },
+									{ name: 'String', value: 'STRING' },
+									{ name: 'Time', value: 'TIME' },
+									{ name: 'Timestamp', value: 'TIMESTAMP' },
+								],
+							},
+						],
+					},
+				],
+			},
 		],
 	},
 ];
@@ -165,6 +341,7 @@ const displayOptions = {
 export const description = updateDisplayOptions(displayOptions, properties);
 
 export async function execute(this: IExecuteFunctions): Promise<INodeExecutionData[]> {
+	const abortSignal = this.getExecutionCancelSignal();
 	const items = this.getInputData();
 	const length = items.length;
 
@@ -176,7 +353,7 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 
 	for (let i = 0; i < length; i++) {
 		try {
-			let sqlQuery = this.getNodeParameter('sqlQuery', i) as string;
+			const rawSqlQuery = this.getNodeParameter('sqlQuery', i) as string;
 
 			const options = this.getNodeParameter('options', i) as {
 				defaultDataset?: string;
@@ -189,15 +366,18 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 				rawOutput?: boolean;
 				useLegacySql?: boolean;
 				returnAsNumbers?: boolean;
+				queryParameters?: IQueryParameterOptions;
 			};
 
 			const projectId = this.getNodeParameter('projectId', i, undefined, {
 				extractValue: true,
 			});
 
-			for (const resolvable of getResolvables(sqlQuery)) {
-				sqlQuery = sqlQuery.replace(resolvable, this.evaluateExpression(resolvable, i) as string);
-			}
+			const sqlQuery = resolveExpressions(
+				rawSqlQuery,
+				(resolvable) => this.evaluateExpression(resolvable, i),
+				{ legacy: this.getNode().typeVersion < 2.2 },
+			);
 
 			let rawOutput = false;
 			let includeSchema = false;
@@ -237,11 +417,43 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 				body.useLegacySql = false;
 			}
 
+			if (body.queryParameters !== undefined) {
+				const rawNamedParameters = options.queryParameters?.namedParameters;
+				const namedParameters = Array.isArray(rawNamedParameters)
+					? rawNamedParameters.filter(
+							(parameter) => typeof parameter?.name === 'string' && parameter.name.trim() !== '',
+						)
+					: [];
+
+				if (namedParameters.length > 0) {
+					body.parameterMode = 'NAMED';
+
+					body.queryParameters = namedParameters.map(({ name, value, type }) => {
+						const parameterName = name.trim();
+						const parameterType = type?.trim().toUpperCase() || 'STRING';
+
+						return {
+							name: parameterName,
+							parameterType: { type: parameterType },
+							parameterValue: {
+								value: serializeQueryParameterValue(value, parameterType, {
+									node: this.getNode(),
+									itemIndex: i,
+									parameterName,
+								}),
+							},
+						};
+					});
+				} else {
+					delete body.queryParameters;
+				}
+			}
+
 			//https://cloud.google.com/bigquery/docs/reference/rest/v2/jobs/insert
 			const response: ResponseWithJobReference = await googleBigQueryApiRequest.call(
 				this,
 				'POST',
-				`/v2/projects/${projectId}/jobs`,
+				requestPath`/v2/projects/${projectId}/jobs`,
 				{
 					configuration: {
 						query: body,
@@ -267,7 +479,7 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 				const queryResponse: IDataObject = await googleBigQueryApiRequestAllItems.call(
 					this,
 					'GET',
-					`/v2/projects/${projectId}/queries/${jobId}`,
+					requestPath`/v2/projects/${projectId}/queries/${jobId}`,
 					undefined,
 					qs,
 				);
@@ -308,6 +520,9 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 				returnData.push(...executionErrorData);
 				continue;
 			}
+			if (error instanceof NodeOperationError) {
+				throw error;
+			}
 			if ((error.message as string).includes('location') || error.httpCode === '404') {
 				error.description =
 					"Are you sure your table is in that region? You can specify the region using the 'Location' parameter from options.";
@@ -326,10 +541,13 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 	}
 
 	let waitTime = 1000;
-	while (jobs.length > 0) {
-		const completedJobs: string[] = [];
+	outerLoop: while (jobs.length > 0) {
+		const settledJobs: string[] = [];
 
 		for (const job of jobs) {
+			if (abortSignal?.aborted) {
+				break outerLoop;
+			}
 			try {
 				const qs: IDataObject = job.location ? { location: job.location } : {};
 
@@ -340,19 +558,20 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 				const response: IDataObject = await googleBigQueryApiRequestAllItems.call(
 					this,
 					'GET',
-					`/v2/projects/${job.projectId}/queries/${job.jobId}`,
+					requestPath`/v2/projects/${job.projectId}/queries/${job.jobId}`,
 					undefined,
 					qs,
 				);
 
 				if (response.jobComplete) {
-					completedJobs.push(job.jobId);
+					settledJobs.push(job.jobId);
 
 					returnData.push(...prepareOutput.call(this, response, job.i, job.raw, job.includeSchema));
 				}
 				if ((response?.errors as IDataObject[])?.length) {
 					const errorMessages = (response.errors as IDataObject[]).map((error) => error.message);
-					throw new ApplicationError(
+					throw new NodeOperationError(
+						this.getNode(),
 						`Error(s) ocurring while executing query from item ${job.i.toString()}: ${errorMessages.join(
 							', ',
 						)}`,
@@ -361,6 +580,7 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 				}
 			} catch (error) {
 				if (this.continueOnFail()) {
+					settledJobs.push(job.jobId);
 					const executionErrorData = this.helpers.constructExecutionMetaData(
 						this.helpers.returnJsonArray({ error: error.message }),
 						{ itemData: { item: job.i } },
@@ -375,7 +595,7 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 			}
 		}
 
-		jobs = jobs.filter((job) => !completedJobs.includes(job.jobId));
+		jobs = jobs.filter((job) => !settledJobs.includes(job.jobId));
 
 		if (jobs.length > 0) {
 			await sleep(waitTime);

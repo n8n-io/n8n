@@ -82,6 +82,17 @@
         "$state": {
             "type": "string"
         },
+        "Account_Name": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "Created_By": {
             "type": "object",
             "properties": {
@@ -145,6 +156,9 @@
                 }
             }
         },
+        "Reporting_To": {
+            "type": "null"
+        },
         "Tag": {
             "type": "array",
             "items": {
@@ -158,7 +172,13 @@
                     }
                 }
             }
+        },
+        "Unsubscribed_Mode": {
+            "type": "null"
+        },
+        "Unsubscribed_Time": {
+            "type": "null"
         }
     },
-    "version": 5
+    "version": 10
 }

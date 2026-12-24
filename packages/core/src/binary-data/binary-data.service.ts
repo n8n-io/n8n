@@ -1,58 +1,65 @@
-import { Container, Service } from '@n8n/di';
+import { Logger } from '@n8n/backend-common';
+import { FsByteStore } from '@n8n/blob-storage';
+import { Service } from '@n8n/di';
 import jwt from 'jsonwebtoken';
 import type { StringValue as TimeUnitValue } from 'ms';
-import { BINARY_ENCODING, UnexpectedError } from 'n8n-workflow';
+import { BINARY_ENCODING } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 import type { INodeExecutionData, IBinaryData } from 'n8n-workflow';
-import { readFile, stat } from 'node:fs/promises';
 import prettyBytes from 'pretty-bytes';
 import type { Readable } from 'stream';
 
+import { ErrorReporter } from '@/errors';
+
 import { BinaryDataConfig } from './binary-data.config';
+import { BinaryDataBlobManager } from './blob.manager';
 import type { BinaryData } from './types';
-import { areConfigModes, binaryToBuffer } from './utils';
 import { InvalidManagerError } from '../errors/invalid-manager.error';
-import { InvalidModeError } from '../errors/invalid-mode.error';
 
 @Service()
 export class BinaryDataService {
-	private mode: BinaryData.ServiceMode = 'default';
+	private mode: BinaryData.ServiceMode = 'filesystem-v2';
 
 	private managers: Record<string, BinaryData.Manager> = {};
 
-	constructor(private readonly config: BinaryDataConfig) {}
+	constructor(
+		private readonly config: BinaryDataConfig,
+		private readonly errorReporter: ErrorReporter,
+		private readonly logger: Logger,
+	) {}
+
+	setManager(mode: BinaryData.ServiceMode, manager: BinaryData.Manager) {
+		this.managers[mode] = manager;
+	}
 
 	async init() {
 		const { config } = this;
-		if (!areConfigModes(config.availableModes)) throw new InvalidModeError();
 
 		this.mode = config.mode === 'filesystem' ? 'filesystem-v2' : config.mode;
 
-		if (config.availableModes.includes('filesystem')) {
-			const { FileSystemManager } = await import('./file-system.manager');
+		const fsByteStore = new FsByteStore({
+			storagePath: config.localStoragePath,
+			reportError: (error) => this.errorReporter.error(error),
+		});
+		this.managers.filesystem = new BinaryDataBlobManager(fsByteStore, this.errorReporter);
+		this.managers['filesystem-v2'] = this.managers.filesystem;
+		await this.managers.filesystem.init();
 
-			this.managers.filesystem = new FileSystemManager(config.localStoragePath);
-			this.managers['filesystem-v2'] = this.managers.filesystem;
-
-			await this.managers.filesystem.init();
-		}
-
-		if (config.availableModes.includes('s3')) {
-			const { ObjectStoreManager } = await import('./object-store.manager');
-			const { ObjectStoreService } = await import('./object-store/object-store.service.ee');
-
-			this.managers.s3 = new ObjectStoreManager(Container.get(ObjectStoreService));
-
-			await this.managers.s3.init();
-		}
+		// DB, S3, and Azure managers are set via `setManager()` from `cli`
 	}
 
-	createSignedToken(binaryData: IBinaryData, expiresIn: TimeUnitValue = '1 day') {
+	createSignedToken(
+		binaryData: IBinaryData,
+		expiresIn: TimeUnitValue = '1 day',
+		ownerWorkflowId?: string,
+	) {
 		if (!binaryData.id) {
-			throw new UnexpectedError('URL signing is not available in memory mode');
+			throw new UnexpectedError('URL signing is not available for inline binary data');
 		}
 
 		const signingPayload: BinaryData.SigningPayload = {
 			id: binaryData.id,
+			...(ownerWorkflowId && { workflowId: ownerWorkflowId }),
 		};
 
 		const { signingSecret } = this.config;
@@ -62,74 +69,48 @@ export class BinaryDataService {
 	validateSignedToken(token: string) {
 		const { signingSecret } = this.config;
 		const signedPayload = jwt.verify(token, signingSecret) as BinaryData.SigningPayload;
-		return signedPayload.id;
+		return signedPayload;
 	}
 
 	async copyBinaryFile(
-		workflowId: string,
-		executionId: string,
+		location: BinaryData.FileLocation,
 		binaryData: IBinaryData,
 		filePath: string,
 	) {
-		const manager = this.managers[this.mode];
-
-		if (!manager) {
-			const { size } = await stat(filePath);
-			binaryData.fileSize = prettyBytes(size);
-			binaryData.data = await readFile(filePath, { encoding: BINARY_ENCODING });
-
-			return binaryData;
-		}
+		const manager = this.getManager(this.mode);
 
 		const metadata = {
 			fileName: binaryData.fileName,
 			mimeType: binaryData.mimeType,
 		};
 
-		const { fileId, fileSize } = await manager.copyByFilePath(
-			workflowId,
-			executionId,
-			filePath,
-			metadata,
-		);
+		const { fileId, fileSize } = await manager.copyByFilePath(location, filePath, metadata);
 
 		binaryData.id = this.createBinaryDataId(fileId);
 		binaryData.fileSize = prettyBytes(fileSize);
+		binaryData.bytes = fileSize;
 		binaryData.data = this.mode; // clear binary data from memory
 
 		return binaryData;
 	}
 
 	async store(
-		workflowId: string,
-		executionId: string,
+		location: BinaryData.FileLocation,
 		bufferOrStream: Buffer | Readable,
 		binaryData: IBinaryData,
 	) {
-		const manager = this.managers[this.mode];
-
-		if (!manager) {
-			const buffer = await binaryToBuffer(bufferOrStream);
-			binaryData.data = buffer.toString(BINARY_ENCODING);
-			binaryData.fileSize = prettyBytes(buffer.length);
-
-			return binaryData;
-		}
+		const manager = this.getManager(this.mode);
 
 		const metadata = {
 			fileName: binaryData.fileName,
 			mimeType: binaryData.mimeType,
 		};
 
-		const { fileId, fileSize } = await manager.store(
-			workflowId,
-			executionId,
-			bufferOrStream,
-			metadata,
-		);
+		const { fileId, fileSize } = await manager.store(location, bufferOrStream, metadata);
 
 		binaryData.id = this.createBinaryDataId(fileId);
 		binaryData.fileSize = prettyBytes(fileSize);
+		binaryData.bytes = fileSize;
 		binaryData.data = this.mode; // clear binary data from memory
 
 		return binaryData;
@@ -163,18 +144,69 @@ export class BinaryDataService {
 		return await this.getManager(mode).getMetadata(fileId);
 	}
 
-	async deleteMany(ids: BinaryData.IdsForDeletion) {
-		const manager = this.managers[this.mode];
+	async deleteMany(locations: BinaryData.FileLocation[]) {
+		// Filesystem and filesystem-v2 share one manager, so the Set calls it once.
+		// Azure also clears a disk copy left behind by a switch to blob storage.
+		const managers = new Set(
+			[
+				this.managers[this.mode],
+				this.mode === 'azure' ? this.managers.filesystem : undefined,
+			].filter((manager): manager is BinaryData.Manager => manager !== undefined),
+		);
 
-		if (!manager) return;
+		const results = await Promise.allSettled(
+			[...managers].map(async (manager) => await manager.deleteMany?.(locations)),
+		);
 
-		if (manager.deleteMany) await manager.deleteMany(ids);
+		// Report each failure, then throw once both stores finished, so one store never skips the other.
+		const failures: Error[] = [];
+		for (const result of results) {
+			if (result.status === 'rejected') {
+				const reason: unknown = result.reason;
+				const error = reason instanceof Error ? reason : new Error(String(reason));
+				this.errorReporter.error(error);
+				failures.push(error);
+			}
+		}
+
+		if (failures.length > 0) {
+			throw new AggregateError(failures, 'Failed to delete binary data');
+		}
+	}
+
+	async deleteManyByBinaryDataId(ids: string[]) {
+		const fileIdsByMode = new Map<string, string[]>();
+
+		for (const attachmentId of ids) {
+			const [mode, fileId] = attachmentId.split(':');
+
+			if (!fileId) {
+				continue;
+			}
+
+			const entry = fileIdsByMode.get(mode) ?? [];
+
+			fileIdsByMode.set(mode, entry.concat([fileId]));
+		}
+
+		for (const [mode, fileIds] of fileIdsByMode) {
+			const manager = this.managers[mode];
+
+			if (!manager) {
+				this.logger.info(
+					`File manager of mode ${mode} is missing. Skip deleting these files: ${fileIds.join(', ')}`,
+				);
+				continue;
+			}
+
+			await manager.deleteManyByFileId?.(fileIds);
+		}
 	}
 
 	async duplicateBinaryData(
-		workflowId: string,
-		executionId: string,
+		location: BinaryData.FileLocation,
 		inputData: Array<INodeExecutionData[] | null>,
+		options: BinaryData.DuplicateOptions = {},
 	) {
 		if (inputData && this.managers[this.mode]) {
 			const returnInputData = (inputData as INodeExecutionData[][]).map(
@@ -183,11 +215,7 @@ export class BinaryDataService {
 						return await Promise.all(
 							executionDataArray.map(async (executionData) => {
 								if (executionData.binary) {
-									return await this.duplicateBinaryDataInExecData(
-										workflowId,
-										executionId,
-										executionData,
-									);
+									return await this.duplicateBinaryDataInExecData(location, executionData, options);
 								}
 
 								return executionData;
@@ -222,9 +250,9 @@ export class BinaryDataService {
 	}
 
 	private async duplicateBinaryDataInExecData(
-		workflowId: string,
-		executionId: string,
+		location: BinaryData.FileLocation,
 		executionData: INodeExecutionData,
+		{ shouldDuplicate }: BinaryData.DuplicateOptions,
 	) {
 		const manager = this.managers[this.mode];
 
@@ -240,9 +268,13 @@ export class BinaryDataService {
 					return { key, newId: undefined };
 				}
 
+				if (shouldDuplicate && !(await shouldDuplicate(binaryDataId))) {
+					return { key, newId: binaryDataId };
+				}
+
 				const [_mode, fileId] = binaryDataId.split(':');
 
-				return await manager?.copyByFileId(workflowId, executionId, fileId).then((newFileId) => ({
+				return await manager?.copyByFileId(location, fileId).then((newFileId) => ({
 					newId: this.createBinaryDataId(newFileId),
 					key,
 				}));

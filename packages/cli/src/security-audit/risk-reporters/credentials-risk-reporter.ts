@@ -1,5 +1,4 @@
-import { SecurityConfig } from '@n8n/config';
-import { CredentialsRepository, ExecutionDataRepository, ExecutionRepository } from '@n8n/db';
+import { CredentialsRepository, ExecutionRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { IWorkflowBase } from 'n8n-workflow';
 
@@ -11,16 +10,15 @@ export class CredentialsRiskReporter implements RiskReporter {
 	constructor(
 		private readonly credentialsRepository: CredentialsRepository,
 		private readonly executionRepository: ExecutionRepository,
-		private readonly executionDataRepository: ExecutionDataRepository,
-		private readonly securityConfig: SecurityConfig,
 	) {}
 
-	async report(workflows: IWorkflowBase[]) {
-		const days = this.securityConfig.daysAbandonedWorkflow;
-
+	async report(workflows: IWorkflowBase[], days: number) {
 		const allExistingCreds = await this.getAllExistingCreds();
-		const { credsInAnyUse, credsInActiveUse } = await this.getAllCredsInUse(workflows);
-		const recentlyExecutedCreds = await this.getCredsInRecentlyExecutedWorkflows(days);
+		const { credsInAnyUse, credsInActiveUse } = this.getAllCredsInUse(workflows);
+		const recentlyExecutedCreds = await this.getCredentialsInRecentlyExecutedWorkflows(
+			workflows,
+			days,
+		);
 
 		const credsNotInAnyUse = allExistingCreds.filter((c) => !credsInAnyUse.has(c.id));
 		const credsNotInActiveUse = allExistingCreds.filter((c) => !credsInActiveUse.has(c.id));
@@ -81,7 +79,7 @@ export class CredentialsRiskReporter implements RiskReporter {
 		return report;
 	}
 
-	private async getAllCredsInUse(workflows: IWorkflowBase[]) {
+	private getAllCredsInUse(workflows: IWorkflowBase[]) {
 		const credsInAnyUse = new Set<string>();
 		const credsInActiveUse = new Set<string>();
 
@@ -94,7 +92,9 @@ export class CredentialsRiskReporter implements RiskReporter {
 
 					credsInAnyUse.add(cred.id);
 
-					if (workflow.active) credsInActiveUse.add(cred.id);
+					if (workflow.activeVersionId !== null) {
+						credsInActiveUse.add(cred.id);
+					}
 				});
 			});
 		});
@@ -106,37 +106,32 @@ export class CredentialsRiskReporter implements RiskReporter {
 	}
 
 	private async getAllExistingCreds() {
-		const credentials = await this.credentialsRepository.find({ select: ['id', 'name'] });
+		const credentials = await this.credentialsRepository.find({
+			select: ['id', 'name'],
+			where: { usageScope: 'project' },
+		});
 
 		return credentials.map(({ id, name }) => ({ kind: 'credential' as const, id, name }));
 	}
 
-	private async getExecutedWorkflowsInPastDays(days: number): Promise<IWorkflowBase[]> {
+	private async getCredentialsInRecentlyExecutedWorkflows(
+		workflows: IWorkflowBase[],
+		days: number,
+	): Promise<Set<string>> {
 		const date = new Date();
-
 		date.setDate(date.getDate() - days);
 
-		const executionIds = await this.executionRepository.getIdsSince(date);
+		const recentlyExecutedWorkflowIds = new Set(
+			await this.executionRepository.getWorkflowIdsWithExecutionsSince(date),
+		);
 
-		return await this.executionDataRepository.findByExecutionIds(executionIds);
-	}
+		const credentialIds = workflows
+			.filter((workflow) => recentlyExecutedWorkflowIds.has(workflow.id))
+			.flatMap((workflow) => workflow.nodes)
+			.flatMap((node) => Object.values(node.credentials ?? {}))
+			.map((credential) => credential.id)
+			.filter((id): id is string => id !== undefined);
 
-	/**
-	 * Return IDs of credentials in workflows executed in the past n days.
-	 */
-	private async getCredsInRecentlyExecutedWorkflows(days: number) {
-		const executedWorkflows = await this.getExecutedWorkflowsInPastDays(days);
-
-		return executedWorkflows.reduce<Set<string>>((acc, { nodes }) => {
-			nodes.forEach((node) => {
-				if (node.credentials) {
-					Object.values(node.credentials).forEach((c) => {
-						if (c.id) acc.add(c.id);
-					});
-				}
-			});
-
-			return acc;
-		}, new Set());
+		return new Set(credentialIds);
 	}
 }

@@ -5,11 +5,14 @@ import type {
 	INodeProperties,
 } from 'n8n-workflow';
 
-import { getSendAndWaitProperties } from '../../../../../utils/sendAndWait/utils';
+import { configureWaitTillDate } from '../../../../../utils/sendAndWait/configureWaitTillDate.util';
+import {
+	FORM_VERSION_OVERWRITE,
+	getSendAndWaitProperties,
+} from '../../../../../utils/sendAndWait/utils';
 import {
 	createSendAndWaitMessageBody,
 	parseDiscordError,
-	prepareErrorData,
 	sendDiscordMessage,
 } from '../../helpers/utils';
 import { sendToProperties } from '../common.description';
@@ -22,6 +25,7 @@ export const description: INodeProperties[] = getSendAndWaitProperties(
 		noButtonStyle: true,
 		defaultApproveLabel: '✓ Approve',
 		defaultDisapproveLabel: '✗ Decline',
+		formVersion: FORM_VERSION_OVERWRITE['n8n-nodes-base.discord'],
 	},
 ).filter((p) => p.name !== 'subject');
 
@@ -40,17 +44,19 @@ export async function execute(
 			userGuilds,
 			isOAuth2,
 			body: createSendAndWaitMessageBody(this),
-			items,
 		});
 	} catch (error) {
 		const err = parseDiscordError.call(this, error, 0);
 
 		if (this.continueOnFail()) {
-			return prepareErrorData.call(this, err, 0);
+			return [{ json: { error: err.message } }];
 		}
 
 		throw err;
 	}
 
+	const waitTill = configureWaitTillDate(this);
+
+	await this.putExecutionToWait(waitTill);
 	return items;
 }

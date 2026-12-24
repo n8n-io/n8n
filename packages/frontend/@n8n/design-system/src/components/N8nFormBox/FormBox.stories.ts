@@ -1,34 +1,48 @@
-import { action } from '@storybook/addon-actions';
-import type { StoryFn } from '@storybook/vue3';
+import type { StoryFn } from '@storybook/vue3-vite';
+import { action } from 'storybook/actions';
 
 import N8nFormBox from './FormBox.vue';
 
 export default {
-	title: 'Modules/FormBox',
+	title: 'Core/FormBox',
+	tags: ['visual'],
 	component: N8nFormBox,
 	argTypes: {},
 	parameters: {
-		backgrounds: { default: '--color-background-light' },
+		backgrounds: { default: '--color--background--light-2' },
+		docs: {
+			description: {
+				component: 'A framed form with a title, a submit button, and an optional link.',
+			},
+		},
 	},
 };
 
 const methods = {
-	onSubmit: action('submit'),
-	onChange: action('update'),
+	onFormBoxSubmit: action('formbox-submit'),
+	onFormBoxUpdate: action('formbox-update'),
 };
 
-const Template: StoryFn = (args, { argTypes }) => ({
+const Template: StoryFn = (args) => ({
 	setup: () => ({ args }),
-	props: Object.keys(argTypes),
 	components: {
 		N8nFormBox,
 	},
-	template: '<n8n-form-box v-bind="args" @submit="onSubmit" @update="onUpdate" />',
+	template:
+		'<div style="max-width: 540px;"><n8n-form-box v-bind="args" @submit="onFormBoxSubmit" @update="onFormBoxUpdate" /></div>',
 	methods,
 });
 
-export const FormBox = Template.bind({});
-FormBox.args = {
+export const FramedForm = Template.bind({});
+FramedForm.parameters = {
+	visual: {
+		states: [
+			{ name: 'hover', action: 'hover', selector: 'button' },
+			{ name: 'focus', action: 'focus', selector: 'input' },
+		],
+	},
+};
+FramedForm.args = {
 	title: 'Form title',
 	inputs: [
 		{
@@ -54,13 +68,6 @@ FormBox.args = {
 				type: 'password',
 				required: true,
 				validationRules: [{ name: 'DEFAULT_PASSWORD_RULES' }],
-			},
-		},
-		{
-			name: 'nickname',
-			properties: {
-				label: 'Your Nickname',
-				placeholder: 'Monty',
 			},
 		},
 	],

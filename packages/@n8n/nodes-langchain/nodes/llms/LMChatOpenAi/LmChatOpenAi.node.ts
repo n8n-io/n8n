@@ -1,19 +1,119 @@
-import { ChatOpenAI, type ClientOptions } from '@langchain/openai';
+import { ChatOpenAI, type ChatOpenAIFields, type ClientOptions } from '@langchain/openai';
+import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
+import pick from 'lodash/pick';
 import {
 	NodeConnectionTypes,
+	type DisplayCondition,
+	type INodeProperties,
+	type IDataObject,
 	type INodeType,
 	type INodeTypeDescription,
 	type ISupplyDataFunctions,
 	type SupplyData,
 } from 'n8n-workflow';
 
-import { getProxyAgent } from '@utils/httpProxyAgent';
-import { getConnectionHintNoticeField } from '@utils/sharedFields';
+import { wrapChatModelMessageInput } from '@utils/chatModelMessageWrapper';
+import { getCustomCredentialHeader, mergeCustomHeaders, getRequiredApiKey } from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	organizationHeaders,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
+import { MODEL_SELECTION_HINT } from '@utils/model-builder-hints';
 
-import { searchModels } from './methods/loadModels';
+import { parseExtraBody } from '../shared/extra-body';
+import { assertOpenAiCredentialAllowsUrl } from '../../vendors/OpenAi/helpers/credentials';
 import { openAiFailedAttemptHandler } from '../../vendors/OpenAi/helpers/error-handling';
-import { makeN8nLlmFailedAttemptHandler } from '../n8nLlmFailedAttemptHandler';
-import { N8nLlmTracing } from '../N8nLlmTracing';
+import {
+	makeN8nLlmFailedAttemptHandler,
+	N8nLlmTracing,
+	openAiTokensUsageParser,
+	getProxyAgent,
+	aiClientFetch,
+	getConnectionHintNoticeField,
+} from '@n8n/ai-utilities';
+import { formatBuiltInTools, prepareAdditionalResponsesParams } from './common';
+import { registerCustomEndpointChatModel } from './custom-endpoint-chat-openai';
+import { searchModels } from './methods/loadModels';
+import type { ModelOptions } from './types';
+import { Container } from '@n8n/di';
+import { AiConfig } from '@n8n/config';
+
+const INCLUDE_JSON_WARNING: INodeProperties = {
+	displayName:
+		'If using JSON response format, you must include word "json" in the prompt in your chain or agent. Also, make sure to select latest models released post November 2023.',
+	name: 'notice',
+	type: 'notice',
+	default: '',
+};
+
+// The official API accepts reasoning_effort only on o1 (and its dated versions), o3-mini and later, and gpt-5 and gpt-6 models.
+const OPENAI_REASONING_MODEL: DisplayCondition = {
+	_cnd: { regex: '(^o1([-\\d]+)?$)|(^o[3-9].*)|(^gpt-[56].*)' },
+};
+
+const reasoningEffort: INodeProperties = {
+	displayName: 'Reasoning Effort',
+	name: 'reasoningEffort',
+	default: 'medium',
+	description:
+		'Controls the amount of reasoning tokens to use. A value of "low" will favor speed and economical token usage, "high" will favor more complete reasoning at the cost of more tokens generated and slower responses.',
+	type: 'options',
+	options: [
+		{
+			name: 'Low',
+			value: 'low',
+			description: 'Favors speed and economical token usage',
+		},
+		{
+			name: 'Medium',
+			value: 'medium',
+			description: 'Balance between speed and reasoning accuracy',
+		},
+		{
+			name: 'High',
+			value: 'high',
+			description:
+				'Favors more complete reasoning at the cost of more tokens generated and slower responses',
+		},
+	],
+};
+
+const OPENAI_MODEL_BUILDER_HINT = {
+	propertyHint: MODEL_SELECTION_HINT,
+};
+
+const completionsResponseFormat: INodeProperties = {
+	displayName: 'Response Format',
+	name: 'responseFormat',
+	default: 'text',
+	type: 'options',
+	options: [
+		{
+			name: 'Text',
+			value: 'text',
+			description: 'Regular text response',
+		},
+		{
+			name: 'JSON',
+			value: 'json_object',
+			description:
+				'Enables JSON mode, which should guarantee the message the model generates is valid JSON',
+		},
+	],
+};
+
+const jsonSchemaExample = `{
+  "type": "object",
+  "properties": {
+    "message": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": ["message"]
+}`;
 
 export class LmChatOpenAi implements INodeType {
 	methods = {
@@ -28,8 +128,9 @@ export class LmChatOpenAi implements INodeType {
 		name: 'lmChatOpenAi',
 		icon: { light: 'file:openAiLight.svg', dark: 'file:openAiLight.dark.svg' },
 		group: ['transform'],
-		version: [1, 1.1, 1.2],
-		description: 'For advanced usage with an AI chain',
+		version: [1, 1.1, 1.2, 1.3],
+		description:
+			'Run GPT models, with optional Responses API for web search, file search, and code execution',
 		defaults: {
 			name: 'OpenAI Chat Model',
 		},
@@ -66,14 +167,18 @@ export class LmChatOpenAi implements INodeType {
 		properties: [
 			getConnectionHintNoticeField([NodeConnectionTypes.AiChain, NodeConnectionTypes.AiAgent]),
 			{
-				displayName:
-					'If using JSON response format, you must include word "json" in the prompt in your chain or agent. Also, make sure to select latest models released post November 2023.',
-				name: 'notice',
-				type: 'notice',
-				default: '',
+				...INCLUDE_JSON_WARNING,
 				displayOptions: {
 					show: {
 						'/options.responseFormat': ['json_object'],
+					},
+				},
+			},
+			{
+				...INCLUDE_JSON_WARNING,
+				displayOptions: {
+					show: {
+						'/options.textFormat.textOptions.type': ['json_object'],
 					},
 				},
 			},
@@ -82,7 +187,7 @@ export class LmChatOpenAi implements INodeType {
 				name: 'model',
 				type: 'options',
 				description:
-					'The model which will generate the completion. <a href="https://beta.openai.com/docs/models/overview">Learn more</a>.',
+					'The model which will generate the completion. <a href="https://developers.openai.com/api/docs/models">Learn more</a>.',
 				typeOptions: {
 					loadOptions: {
 						routing: {
@@ -136,7 +241,8 @@ export class LmChatOpenAi implements INodeType {
 						property: 'model',
 					},
 				},
-				default: 'gpt-4o-mini',
+				default: 'gpt-6.1-terra',
+				builderHint: OPENAI_MODEL_BUILDER_HINT,
 				displayOptions: {
 					hide: {
 						'@version': [{ _cnd: { gte: 1.2 } }],
@@ -147,7 +253,8 @@ export class LmChatOpenAi implements INodeType {
 				displayName: 'Model',
 				name: 'model',
 				type: 'resourceLocator',
-				default: { mode: 'list', value: 'gpt-4.1-mini' },
+				default: { mode: 'list', value: 'gpt-6.1-terra' },
+				builderHint: OPENAI_MODEL_BUILDER_HINT,
 				required: true,
 				modes: [
 					{
@@ -164,7 +271,7 @@ export class LmChatOpenAi implements INodeType {
 						displayName: 'ID',
 						name: 'id',
 						type: 'string',
-						placeholder: 'gpt-4.1-mini',
+						placeholder: 'gpt-6.1-terra',
 					},
 				],
 				description: 'The model. Choose from the list, or specify an ID.',
@@ -183,6 +290,122 @@ export class LmChatOpenAi implements INodeType {
 				displayOptions: {
 					show: {
 						'/options.baseURL': [{ _cnd: { exists: true } }],
+					},
+				},
+			},
+			{
+				displayName: 'Use Responses API',
+				name: 'responsesApiEnabled',
+				type: 'boolean',
+				default: true,
+				description:
+					'Whether to use the Responses API to generate the response. <a href="https://docs.n8n.io/integrations/builtin/cluster-nodes/sub-nodes/n8n-nodes-langchain.lmchatopenai/#use-responses-api">Learn more</a>.',
+				displayOptions: {
+					show: {
+						'@version': [{ _cnd: { gte: 1.3 } }],
+					},
+				},
+			},
+			{
+				displayName: 'Built-in Tools',
+				name: 'builtInTools',
+				placeholder: 'Add Built-in Tool',
+				type: 'collection',
+				default: {},
+				options: [
+					{
+						displayName: 'Web Search',
+						name: 'webSearch',
+						type: 'collection',
+						default: { searchContextSize: 'medium' },
+						options: [
+							{
+								displayName: 'Search Context Size',
+								name: 'searchContextSize',
+								type: 'options',
+								default: 'medium',
+								description:
+									'High level guidance for the amount of context window space to use for the search',
+								options: [
+									{ name: 'Low', value: 'low' },
+									{ name: 'Medium', value: 'medium' },
+									{ name: 'High', value: 'high' },
+								],
+							},
+							{
+								displayName: 'Web Search Allowed Domains',
+								name: 'allowedDomains',
+								type: 'string',
+								default: '',
+								description:
+									'Comma-separated list of domains to search. Only domains in this list will be searched.',
+								placeholder: 'e.g. google.com, wikipedia.org',
+							},
+							{
+								displayName: 'Country',
+								name: 'country',
+								type: 'string',
+								default: '',
+								placeholder: 'e.g. US, GB',
+							},
+							{
+								displayName: 'City',
+								name: 'city',
+								type: 'string',
+								default: '',
+								placeholder: 'e.g. New York, London',
+							},
+							{
+								displayName: 'Region',
+								name: 'region',
+								type: 'string',
+								default: '',
+								placeholder: 'e.g. New York, London',
+							},
+						],
+					},
+					{
+						displayName: 'File Search',
+						name: 'fileSearch',
+						type: 'collection',
+						default: { vectorStoreIds: '[]' },
+						options: [
+							{
+								displayName: 'Vector Store IDs',
+								name: 'vectorStoreIds',
+								description:
+									'The vector store IDs to use for the file search. Vector stores are managed via OpenAI Dashboard. <a href="https://docs.n8n.io/integrations/builtin/cluster-nodes/sub-nodes/n8n-nodes-langchain.lmchatopenai/#built-in-tools">Learn more</a>.',
+								type: 'json',
+								default: '[]',
+								required: true,
+							},
+							{
+								displayName: 'Filters',
+								name: 'filters',
+								type: 'json',
+								default: '{}',
+							},
+							{
+								displayName: 'Max Results',
+								name: 'maxResults',
+								type: 'number',
+								default: 1,
+								typeOptions: { minValue: 1, maxValue: 50 },
+							},
+						],
+					},
+					{
+						displayName: 'Code Interpreter',
+						name: 'codeInterpreter',
+						type: 'boolean',
+						default: true,
+						description: 'Whether to allow the model to execute code in a sandboxed environment',
+					},
+				],
+				displayOptions: {
+					show: {
+						'@version': [{ _cnd: { gte: 1.3 } }],
+						'/responsesApiEnabled': [true],
 					},
 				},
 			},
@@ -227,23 +450,126 @@ export class LmChatOpenAi implements INodeType {
 						},
 					},
 					{
+						...completionsResponseFormat,
+						displayOptions: {
+							show: {
+								'@version': [{ _cnd: { lt: 1.3 } }],
+							},
+						},
+					},
+					{
+						...completionsResponseFormat,
+						displayOptions: {
+							show: {
+								'@version': [{ _cnd: { gte: 1.3 } }],
+								'/responsesApiEnabled': [false],
+							},
+						},
+					},
+					{
 						displayName: 'Response Format',
-						name: 'responseFormat',
-						default: 'text',
-						type: 'options',
+						name: 'textFormat',
+						type: 'fixedCollection',
+						default: { textOptions: [{ type: 'text' }] },
 						options: [
 							{
-								name: 'Text',
-								value: 'text',
-								description: 'Regular text response',
-							},
-							{
-								name: 'JSON',
-								value: 'json_object',
-								description:
-									'Enables JSON mode, which should guarantee the message the model generates is valid JSON',
+								displayName: 'Text',
+								name: 'textOptions',
+								values: [
+									{
+										displayName: 'Type',
+										name: 'type',
+										type: 'options',
+										default: '',
+										options: [
+											{ name: 'Text', value: 'text' },
+											// eslint-disable-next-line n8n-nodes-base/node-param-display-name-miscased
+											{ name: 'JSON Schema (recommended)', value: 'json_schema' },
+											{ name: 'JSON Object', value: 'json_object' },
+										],
+									},
+									{
+										displayName: 'Verbosity',
+										name: 'verbosity',
+										type: 'options',
+										default: 'medium',
+										options: [
+											{ name: 'Low', value: 'low' },
+											{ name: 'Medium', value: 'medium' },
+											{ name: 'High', value: 'high' },
+										],
+									},
+									{
+										displayName: 'Name',
+										name: 'name',
+										type: 'string',
+										default: 'my_schema',
+										description:
+											'The name of the response format. Must be a-z, A-Z, 0-9, or contain underscores and dashes, with a maximum length of 64.',
+										displayOptions: {
+											show: {
+												type: ['json_schema'],
+											},
+										},
+									},
+									{
+										displayName:
+											'All properties in the schema must be set to "required", when using "strict" mode.',
+										name: 'requiredNotice',
+										type: 'notice',
+										default: '',
+										displayOptions: {
+											show: {
+												strict: [true],
+											},
+										},
+									},
+									{
+										displayName: 'Schema',
+										name: 'schema',
+										type: 'json',
+										default: jsonSchemaExample,
+										description: 'The schema of the response format',
+										displayOptions: {
+											show: {
+												type: ['json_schema'],
+											},
+										},
+									},
+									{
+										displayName: 'Description',
+										name: 'description',
+										type: 'string',
+										default: '',
+										description: 'The description of the response format',
+										displayOptions: {
+											show: {
+												type: ['json_schema'],
+											},
+										},
+									},
+									{
+										displayName: 'Strict',
+										name: 'strict',
+										type: 'boolean',
+										default: false,
+										description:
+											'Whether to require that the AI will always generate responses that match the provided JSON Schema',
+										displayOptions: {
+											show: {
+												type: ['json_schema'],
+											},
+										},
+									},
+								],
 							},
 						],
+						displayOptions: {
+							show: {
+								'@version': [{ _cnd: { gte: 1.3 } }],
+								'/responsesApiEnabled': [true],
+							},
+						},
 					},
 					{
 						displayName: 'Presence Penalty',
@@ -264,35 +590,23 @@ export class LmChatOpenAi implements INodeType {
 						type: 'number',
 					},
 					{
-						displayName: 'Reasoning Effort',
-						name: 'reasoningEffort',
-						default: 'medium',
+						...reasoningEffort,
+						displayOptions: { show: { '/model': [OPENAI_REASONING_MODEL] } },
+					},
+					{
+						displayName: 'Model Supports Reasoning',
+						name: 'modelSupportsReasoning',
+						type: 'boolean',
+						default: false,
 						description:
-							'Controls the amount of reasoning tokens to use. A value of "low" will favor speed and economical token usage, "high" will favor more complete reasoning at the cost of more tokens generated and slower responses.',
-						type: 'options',
-						options: [
-							{
-								name: 'Low',
-								value: 'low',
-								description: 'Favors speed and economical token usage',
-							},
-							{
-								name: 'Medium',
-								value: 'medium',
-								description: 'Balance between speed and reasoning accuracy',
-							},
-							{
-								name: 'High',
-								value: 'high',
-								description:
-									'Favors more complete reasoning at the cost of more tokens generated and slower responses',
-							},
-						],
+							'Whether the model accepts a reasoning effort. Turn on for a reasoning model on an OpenAI-compatible endpoint that n8n does not recognize by name.',
+						displayOptions: { hide: { '/model': [OPENAI_REASONING_MODEL] } },
+					},
+					{
+						...reasoningEffort,
 						displayOptions: {
-							show: {
-								// reasoning_effort is only available on o1, o1-versioned, or on o3-mini and beyond. Not on o1-mini or other GPT-models.
-								'/model': [{ _cnd: { regex: '(^o1([-\\d]+)?$)|(^o[3-9].*)' } }],
-							},
+							show: { modelSupportsReasoning: [true] },
+							hide: { '/model': [OPENAI_REASONING_MODEL] },
 						},
 					},
 					{
@@ -318,6 +632,150 @@ export class LmChatOpenAi implements INodeType {
 							'Controls diversity via nucleus sampling: 0.5 means half of all likelihood-weighted options are considered. We generally recommend altering this or temperature but not both.',
 						type: 'number',
 					},
+					{
+						displayName: 'Extra Body',
+						name: 'extraBody',
+						type: 'json',
+						default: '{}',
+						description:
+							'Optional additional JSON properties to include in the request body when making requests to OpenAI-compatible APIs',
+					},
+					{
+						displayName: 'Conversation ID',
+						name: 'conversationId',
+						default: '',
+						description:
+							'The conversation that this response belongs to. Input items and output items from this response are automatically added to this conversation after this response completes.',
+						type: 'string',
+						displayOptions: {
+							show: {
+								'@version': [{ _cnd: { gte: 1.3 } }],
+								'/responsesApiEnabled': [true],
+							},
+						},
+					},
+					{
+						displayName: 'Prompt Cache Key',
+						name: 'promptCacheKey',
+						type: 'string',
+						default: '',
+						description:
+							'Used by OpenAI to cache responses for similar requests to optimize your cache hit rates',
+						displayOptions: {
+							show: {
+								'@version': [{ _cnd: { gte: 1.3 } }],
+								'/responsesApiEnabled': [true],
+							},
+						},
+					},
+					{
+						displayName: 'Safety Identifier',
+						name: 'safetyIdentifier',
+						type: 'string',
+						default: '',
+						description:
+							"A stable identifier used to help detect users of your application that may be violating OpenAI's usage policies. The IDs should be a string that uniquely identifies each user.",
+						displayOptions: {
+							show: {
+								'@version': [{ _cnd: { gte: 1.3 } }],
+								'/responsesApiEnabled': [true],
+							},
+						},
+					},
+					{
+						displayName: 'Service Tier',
+						name: 'serviceTier',
+						type: 'options',
+						default: 'auto',
+						description: 'The service tier to use for the request',
+						options: [
+							{ name: 'Auto', value: 'auto' },
+							{ name: 'Flex', value: 'flex' },
+							{ name: 'Default', value: 'default' },
+							{ name: 'Priority', value: 'priority' },
+						],
+						displayOptions: {
+							show: {
+								'@version': [{ _cnd: { gte: 1.3 } }],
+								'/responsesApiEnabled': [true],
+							},
+						},
+					},
+					{
+						displayName: 'Metadata',
+						name: 'metadata',
+						type: 'json',
+						description:
+							'Set of 16 key-value pairs that can be attached to an object. This can be useful for storing additional information about the object in a structured format, and querying for objects via API or the dashboard. Keys are strings with a maximum length of 64 characters. Values are strings with a maximum length of 512 characters.',
+						default: '{}',
+						displayOptions: {
+							show: {
+								'@version': [{ _cnd: { gte: 1.3 } }],
+								'/responsesApiEnabled': [true],
+							},
+						},
+					},
+					{
+						displayName: 'Top Logprobs',
+						name: 'topLogprobs',
+						type: 'number',
+						default: 0,
+						description:
+							'An integer between 0 and 20 specifying the number of most likely tokens to return at each token position, each with an associated log probability',
+						typeOptions: {
+							minValue: 0,
+							maxValue: 20,
+						},
+						displayOptions: {
+							show: {
+								'@version': [{ _cnd: { gte: 1.3 } }],
+								'/responsesApiEnabled': [true],
+							},
+						},
+					},
+					{
+						displayName: 'Prompt',
+						name: 'promptConfig',
+						type: 'fixedCollection',
+						description:
+							'Configure the reusable prompt template configured via OpenAI Dashboard. <a href="https://developers.openai.com/api/docs/guides/prompting/migrate-from-prompt-object">Learn more</a>.',
+						default: { promptOptions: [{ promptId: '' }] },
+						options: [
+							{
+								displayName: 'Prompt',
+								name: 'promptOptions',
+								values: [
+									{
+										displayName: 'Prompt ID',
+										name: 'promptId',
+										type: 'string',
+										default: '',
+										description: 'The unique identifier of the prompt template to use',
+									},
+									{
+										displayName: 'Version',
+										name: 'version',
+										type: 'string',
+										default: '',
+										description: 'Optional version of the prompt template',
+									},
+									{
+										displayName: 'Variables',
+										name: 'variables',
+										type: 'json',
+										default: '{}',
+										description: 'Variables to be substituted into the prompt template',
+									},
+								],
+							},
+						],
+						displayOptions: {
+							show: {
+								'@version': [{ _cnd: { gte: 1.3 } }],
+								'/responsesApiEnabled': [true],
+							},
+						},
+					},
 				],
 			},
 		],
@@ -332,56 +790,120 @@ export class LmChatOpenAi implements INodeType {
 				? (this.getNodeParameter('model.value', itemIndex) as string)
 				: (this.getNodeParameter('model', itemIndex) as string);
 
-		const options = this.getNodeParameter('options', itemIndex, {}) as {
-			baseURL?: string;
-			frequencyPenalty?: number;
-			maxTokens?: number;
-			maxRetries: number;
-			timeout: number;
-			presencePenalty?: number;
-			temperature?: number;
-			topP?: number;
-			responseFormat?: 'text' | 'json_object';
-			reasoningEffort?: 'low' | 'medium' | 'high';
+		const responsesApiEnabled = this.getNodeParameter('responsesApiEnabled', itemIndex, false);
+
+		const options = this.getNodeParameter('options', itemIndex, {}) as ModelOptions;
+
+		const { openAiDefaultHeaders: defaultHeaders } = Container.get(AiConfig);
+
+		const configuration: ClientOptions = {
+			fetch: aiClientFetch,
+			defaultHeaders,
+			...getOpenAiClientIdentity(credentials.organizationId),
 		};
 
-		const configuration: ClientOptions = {};
-
 		if (options.baseURL) {
+			assertOpenAiCredentialAllowsUrl(this.getNode(), credentials, options.baseURL);
 			configuration.baseURL = options.baseURL;
 		} else if (credentials.url) {
 			configuration.baseURL = credentials.url as string;
+		} else {
+			configuration.baseURL = 'https://api.openai.com/v1';
 		}
 
-		if (configuration.baseURL) {
-			configuration.fetchOptions = {
-				dispatcher: getProxyAgent(configuration.baseURL ?? 'https://api.openai.com/v1'),
-			};
-		}
-
-		// Extra options to send to OpenAI, that are not directly supported by LangChain
-		const modelKwargs: {
-			response_format?: object;
-			reasoning_effort?: 'low' | 'medium' | 'high';
-		} = {};
-		if (options.responseFormat) modelKwargs.response_format = { type: options.responseFormat };
-		if (options.reasoningEffort && ['low', 'medium', 'high'].includes(options.reasoningEffort))
-			modelKwargs.reasoning_effort = options.reasoningEffort;
-
-		const model = new ChatOpenAI({
-			openAIApiKey: credentials.apiKey as string,
-			model: modelName,
-			...options,
-			timeout: options.timeout ?? 60000,
-			maxRetries: options.maxRetries ?? 2,
-			configuration,
-			callbacks: [new N8nLlmTracing(this)],
-			modelKwargs,
-			onFailedAttempt: makeN8nLlmFailedAttemptHandler(this, openAiFailedAttemptHandler),
+		const timeout = options.timeout;
+		configuration.fetchOptions = {
+			dispatcher: getProxyAgent(
+				configuration.baseURL ?? 'https://api.openai.com/v1',
+				{
+					headersTimeout: timeout,
+					bodyTimeout: timeout,
+				},
+				this.helpers.getSecureEgressFilter(),
+			),
+		};
+		const customHeader = getCustomCredentialHeader(credentials);
+		const mergedHeaders = mergeCustomHeaders(
+			credentials,
+			(configuration.defaultHeaders ?? {}) as Record<string, string>,
+		);
+		configuration.defaultHeaders = mergedHeaders;
+		configuration.fetch = withoutHostEnvHeaders(aiClientFetch, {
+			...bearerAuthHeaders(credentials.apiKey),
+			...organizationHeaders(credentials.organizationId),
+			...mergedHeaders,
 		});
 
+		// Extra options to send to OpenAI, that are not directly supported by LangChain
+		const modelKwargs: Record<string, unknown> = {};
+		if (responsesApiEnabled) {
+			const kwargs = prepareAdditionalResponsesParams(options);
+			Object.assign(modelKwargs, kwargs);
+		} else {
+			if (options.responseFormat) modelKwargs.response_format = { type: options.responseFormat };
+			if (options.reasoningEffort && ['low', 'medium', 'high'].includes(options.reasoningEffort)) {
+				modelKwargs.reasoning_effort = options.reasoningEffort;
+			}
+		}
+
+		if (options.extraBody) {
+			Object.assign(modelKwargs, parseExtraBody(this, options.extraBody, itemIndex));
+		}
+
+		const includedOptions = pick(options, [
+			'frequencyPenalty',
+			'maxTokens',
+			'presencePenalty',
+			'temperature',
+			'topP',
+			'baseURL',
+		]);
+
+		const fields: ChatOpenAIFields = {
+			apiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
+			model: modelName,
+			...includedOptions,
+			timeout,
+			maxRetries: options.maxRetries ?? 2,
+			configuration,
+			callbacks: [
+				new N8nLlmTracing(this, {
+					tokensUsageParser: openAiTokensUsageParser,
+					redactedHeaders: customHeader ? [customHeader.name] : [],
+				}),
+			],
+			modelKwargs,
+			onFailedAttempt: makeN8nLlmFailedAttemptHandler(this, openAiFailedAttemptHandler),
+			// Set to false to ensure compatibility with OpenAI-compatible backends (LM Studio, vLLM, etc.)
+			// that reject strict: null in tool definitions
+			supportsStrictToolCalling: false,
+		};
+
+		// by default ChatOpenAI can switch to responses API automatically, so force it only on 1.3 and above to keep backwards compatibility
+		if (responsesApiEnabled) {
+			fields.useResponsesApi = true;
+		}
+
+		const model = new ChatOpenAI(fields);
+		if (isOpenAiCustomEndpoint(configuration.baseURL ?? undefined)) {
+			registerCustomEndpointChatModel(model, fields);
+		}
+
+		if (responsesApiEnabled) {
+			const tools = formatBuiltInTools(
+				this.getNodeParameter('builtInTools', itemIndex, {}) as IDataObject,
+			);
+			// pass tools to the model metadata, ToolAgent will use it to create agent configuration
+			if (tools.length) {
+				model.metadata = {
+					...model.metadata,
+					tools,
+				};
+			}
+		}
+
 		return {
-			response: model,
+			response: responsesApiEnabled ? model : wrapChatModelMessageInput(model),
 		};
 	}
 }

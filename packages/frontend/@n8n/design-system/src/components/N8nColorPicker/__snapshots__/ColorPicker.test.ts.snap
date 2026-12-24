@@ -11,7 +11,7 @@ exports[`components > N8nColorPicker > should render with input 1`] = `
       aria-description="current color is . press enter to select a new color."
       aria-disabled="false"
       aria-label="color picker"
-      class="el-color-picker el-color-picker--large el-tooltip__trigger el-tooltip__trigger"
+      class="el-color-picker el-color-picker--large el-tooltip__trigger picker"
       role="button"
       tabindex="0"
     >
@@ -65,34 +65,33 @@ exports[`components > N8nColorPicker > should render with input 1`] = `
     <!--teleport end-->
     
     <div
-      class="el-input el-input--large n8n-input input input"
+      class="n8n-input inputContainer large input"
       data-v-dab78bb8=""
     >
-      <!-- input -->
-      
-      <!-- prepend slot -->
+      <!-- Prepend slot (outside input container, before) -->
       <!--v-if-->
+      <!-- Input wrapper (holds border, contains prefix/input/suffix) -->
       <div
-        class="el-input__wrapper"
+        class="n8n-input__wrapper inputWrapper"
       >
-        <!-- prefix slot -->
+        <!-- Prefix slot -->
         <!--v-if-->
+        <!-- Input element -->
         <input
           autocomplete="off"
-          class="el-input__inner"
+          class="input"
           name="color-picker"
           placeholder=""
-          rows="2"
-          tabindex="0"
-          title=""
           type="text"
+          value=""
         />
-        <!-- suffix slot -->
+        <!-- Suffix slot -->
+        <!--v-if-->
+        <!-- Clear button -->
         <!--v-if-->
       </div>
-      <!-- append slot -->
+      <!-- Append slot (outside input container, after) -->
       <!--v-if-->
-      
     </div>
   </span>
 </div>
@@ -109,7 +108,7 @@ exports[`components > N8nColorPicker > should render without input 1`] = `
       aria-description="current color is . press enter to select a new color."
       aria-disabled="false"
       aria-label="color picker"
-      class="el-color-picker el-color-picker--large el-tooltip__trigger el-tooltip__trigger"
+      class="el-color-picker el-color-picker--large el-tooltip__trigger picker"
       role="button"
       tabindex="0"
     >

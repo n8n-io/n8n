@@ -266,6 +266,7 @@ describe('BuiltInsParser', () => {
 				'$fromai',
 				'$fromAi',
 				'$items',
+				'$tool',
 				'$json',
 				'$node',
 				'$self',
@@ -283,10 +284,13 @@ describe('BuiltInsParser', () => {
 				'Interval',
 				'Duration',
 				'$execution',
+				'$evaluation',
 				'$vars',
 				'$secrets',
 				'$executionId',
 				'$resumeWebhookUrl',
+				// Bound to a thrower, not to the removed helper. See
+				// packages/workflow/src/expressions/removed-globals.ts
 				'$getPairedItem',
 				'$jmespath',
 				'$position',

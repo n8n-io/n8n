@@ -1,17 +1,18 @@
 import type {
+	IDataObject,
 	IExecuteFunctions,
 	INodeExecutionData,
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, NodeOperationError, deepCopy } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError, deepCopy, sanitizeXmlName } from 'n8n-workflow';
 import { Builder, Parser } from 'xml2js';
 
 export class Xml implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'XML',
 		name: 'xml',
-		icon: 'fa:file-code',
+		icon: 'node:xml',
 		iconColor: 'purple',
 		group: ['transform'],
 		version: 1,
@@ -19,7 +20,6 @@ export class Xml implements INodeType {
 		description: 'Convert data from and to XML',
 		defaults: {
 			name: 'XML',
-			color: '#333377',
 		},
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
@@ -233,14 +233,34 @@ export class Xml implements INodeType {
 		const items = this.getInputData();
 
 		const mode = this.getNodeParameter('mode', 0) as string;
-		const dataPropertyName = this.getNodeParameter('dataPropertyName', 0);
 		const options = this.getNodeParameter('options', 0, {});
+
+		const forbiddenKeys = ['__proto__', 'constructor', 'prototype'];
+		if (options.attrkey !== undefined) {
+			options.attrkey = String(options.attrkey);
+			if (forbiddenKeys.includes(options.attrkey)) {
+				throw new NodeOperationError(
+					this.getNode(),
+					`The "Attribute Key" option value "${options.attrkey}" is not allowed`,
+				);
+			}
+		}
+		if (options.charkey !== undefined) {
+			options.charkey = String(options.charkey);
+			if (forbiddenKeys.includes(options.charkey)) {
+				throw new NodeOperationError(
+					this.getNode(),
+					`The "Character Key" option value "${options.charkey}" is not allowed`,
+				);
+			}
+		}
 
 		let item: INodeExecutionData;
 		const returnData: INodeExecutionData[] = [];
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
 			try {
 				item = items[itemIndex];
+				const dataPropertyName = this.getNodeParameter('dataPropertyName', itemIndex);
 
 				if (mode === 'xmlToJson') {
 					const parserOptions = Object.assign(
@@ -249,6 +269,10 @@ export class Xml implements INodeType {
 							explicitArray: false,
 						},
 						options,
+						{
+							tagNameProcessors: [sanitizeXmlName],
+							attrNameProcessors: [sanitizeXmlName],
+						},
 					);
 
 					const parser = new Parser(parserOptions);
@@ -261,14 +285,26 @@ export class Xml implements INodeType {
 						);
 					}
 
-					const json = await parser.parseStringPromise(item.json[dataPropertyName] as string);
+					let json: IDataObject;
+					try {
+						json = await parser.parseStringPromise(item.json[dataPropertyName] as string);
+					} catch (parseError) {
+						throw new NodeOperationError(this.getNode(), parseError, { itemIndex });
+					}
 					returnData.push({ json: deepCopy(json) });
 				} else if (mode === 'jsonToxml') {
 					const builder = new Builder(options);
 
+					let xml: string;
+					try {
+						xml = builder.buildObject(items[itemIndex].json);
+					} catch (buildError) {
+						throw new NodeOperationError(this.getNode(), buildError, { itemIndex });
+					}
+
 					returnData.push({
 						json: {
-							[dataPropertyName]: builder.buildObject(items[itemIndex].json),
+							[dataPropertyName]: xml,
 						},
 						pairedItem: {
 							item: itemIndex,

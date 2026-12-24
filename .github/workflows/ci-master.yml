@@ -1,80 +1,84 @@
-name: Test Master
+name: 'CI: Master (Build, Test, Lint)'
 
 on:
   push:
     branches:
       - master
+    paths-ignore:
+      - packages/@n8n/task-runner-python/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-master
+  cancel-in-progress: false
 
 jobs:
-  install-and-build:
-    runs-on: blacksmith-2vcpu-ubuntu-2204
+  build-and-format:
+    name: Build & format
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 15
     env:
-      NODE_OPTIONS: '--max-old-space-size=4096'
-
-    timeout-minutes: 10
-
+      NODE_OPTIONS: '--max-old-space-size=7168'
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      QA_METRICS_WEBHOOK_URL: ${{ secrets.QA_METRICS_WEBHOOK_URL }}
+      QA_METRICS_WEBHOOK_USER: ${{ secrets.QA_METRICS_WEBHOOK_USER }}
+      QA_METRICS_WEBHOOK_PASSWORD: ${{ secrets.QA_METRICS_WEBHOOK_PASSWORD }}
     steps:
-      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
-
-      - uses: useblacksmith/setup-node@65c6ca86fdeb0ab3d85e78f57e4f6a7e4780b391 # v5
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
+      - name: Setup and Build
+        uses: ./.github/actions/setup-nodejs
         with:
-          node-version: 22.x
+          # The default is build without typechecking, we want both
+          build-command: pnpm build
 
-      - name: Setup corepack and pnpm
-        run: |
-          npm i -g corepack@0.33
-          corepack enable
+      - name: Report build critical path
+        run: node scripts/turbo-critical-path.mjs >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Setup build cache
-        uses: useblacksmith/caching-for-turbo@bafb57e7ebdbf1185762286ec94d24648cd3938a # v1
-
-      - name: Build
-        run: pnpm build
-
-      - name: Cache build artifacts
-        uses: useblacksmith/cache/save@c5fe29eb0efdf1cf4186b9f7fcbbcbc0cf025662 # v5
-        with:
-          path: ./packages/**/dist
-          key: ${{ github.sha }}-base:build
+      - name: Run format check
+        run: pnpm format:check
 
   unit-test:
     name: Unit tests
-    uses: ./.github/workflows/units-tests-reusable.yml
-    needs: install-and-build
-    strategy:
-      matrix:
-        node-version: [20.x, 22.x, 24.x]
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/test-unit-reusable.yml
     with:
-      ref: ${{ inputs.branch }}
-      nodeVersion: ${{ matrix.node-version }}
-      cacheKey: ${{ github.sha }}-base:build
-      collectCoverage: ${{ matrix.node-version == '22.x' }}
-      ignoreTurboCache: ${{ matrix.node-version == '22.x' }}
-      skipFrontendTests: ${{ matrix.node-version != '22.x' }}
-    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      ref: ${{ github.sha }}
+      collectCoverage: true
+    secrets: inherit
 
   lint:
     name: Lint
-    uses: ./.github/workflows/linting-reusable.yml
-    needs: install-and-build
+    uses: ./.github/workflows/test-linting-reusable.yml
     with:
-      ref: ${{ inputs.branch }}
-      cacheKey: ${{ github.sha }}-base:build
+      ref: ${{ github.sha }}
+
+  # CodSpeed benchmarks run post-merge only. On PRs they failed for reasons
+  # unrelated to the change, so the red check gave authors no usable signal.
+  performance:
+    name: Performance
+    uses: ./.github/workflows/test-bench-reusable.yml
+    with:
+      ref: ${{ github.sha }}
 
   notify-on-failure:
     name: Notify Slack on failure
     runs-on: ubuntu-latest
-    needs: [unit-test, lint]
+    timeout-minutes: 5
+    needs: [unit-test, lint, performance, build-and-format]
+    if: ${{ always() && contains(needs.*.result, 'failure') }}
     steps:
-      - name: Notify Slack on failure
-        uses: act10ns/slack@44541246747a30eb3102d87f7a4cc5471b0ffb7d # v2.1.0
-        if: failure()
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          status: ${{ job.status }}
-          channel: '#alerts-build'
-          webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
-          message: Master branch (build or test or lint) failed (${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+          sparse-checkout: .github/scripts/slack
+          sparse-checkout-cone-mode: false
+      - name: Notify Slack
+        env:
+          SLACK_TOKEN: ${{ secrets.QBOT_SLACK_TOKEN }}
+        run: |
+          node .github/scripts/slack/notify.mjs \
+            --channel '#alerts-build' \
+            --text '${{ github.ref_name }} branch (build or test or lint) failed (${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})'

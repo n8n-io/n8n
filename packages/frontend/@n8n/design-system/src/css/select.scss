@@ -1,5 +1,6 @@
 @use 'mixins/mixins';
 @use 'mixins/utils';
+@use 'mixins/focus';
 @use './common/var';
 @use 'select-dropdown';
 @use 'input';
@@ -29,7 +30,7 @@
 	.el-select__tags + .el-input {
 		input {
 			box-sizing: border-box;
-			padding: 0 0 0 var(--spacing-2xs);
+			padding: 0 0 0 var(--spacing--2xs);
 			text-indent: 0;
 		}
 	}
@@ -39,7 +40,11 @@
 		padding-right: 35px;
 
 		&:focus {
-			border-color: var.$select-input-focus-border-color;
+			@include focus.focus-ring-with-border;
+		}
+
+		&[readonly] {
+			caret-color: transparent;
 		}
 	}
 
@@ -78,11 +83,11 @@
 		}
 
 		&.is-focus .el-input__inner {
-			border-color: var.$select-input-focus-border-color;
+			@include focus.focus-ring-with-border;
 		}
 
 		&__prefix {
-			left: var(--spacing-2xs);
+			left: var(--spacing--2xs);
 		}
 
 		&--prefix .el-input__inner {
@@ -98,7 +103,7 @@
 		border: none;
 		outline: none;
 		padding: 0;
-		margin-left: var(--spacing-2xs);
+		margin-left: var(--spacing--2xs);
 		color: var.$select-multiple-input-color;
 		font-size: var.$select-font-size;
 		appearance: none;
@@ -136,33 +141,28 @@
 		flex-wrap: wrap;
 	}
 
-	.el-tag__close {
-		margin-top: -2px;
-	}
-
 	.el-tag {
 		box-sizing: border-box;
 		margin: 2px 0 2px 6px;
-		border-color: var(--color-foreground-base);
-		background-color: var(--color-foreground-base);
-		color: var(--color-text-dark);
+		border-color: var(--color--foreground);
+		background-color: var(--color--foreground);
+		color: var(--color--text--shade-1);
 		border-radius: 20px;
-		font-weight: var(--font-weight-regular);
+		font-weight: var(--font-weight--regular);
 
 		&__close.el-icon-close {
-			background-color: var(--color-text-light);
+			background-color: var(--color--text--tint-1);
 			right: -7px;
 			top: 0;
 			color: var.$color-white;
 			margin-right: 6px;
 
 			&:hover {
-				background-color: var(--color-text-base);
+				background-color: var(--color--text);
 			}
 
 			&::before {
 				display: block;
-				transform: translate(0, 0.5px);
 			}
 		}
 	}
@@ -170,11 +170,13 @@
 	&--large {
 		.el-input__inner {
 			height: 42px;
+			// Match `height` so Element Plus `resetInputHeight()` does not shrink the input to the 40px base `min-height`.
+			min-height: 42px;
 		}
 	}
 	&--default {
 		.el-tag {
-			padding: var(--spacing-5xs) var(--spacing-xs);
+			padding: var(--spacing--5xs) var(--spacing--xs);
 		}
 	}
 }

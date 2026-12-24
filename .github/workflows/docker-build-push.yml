@@ -1,26 +1,30 @@
-# This workflow is used to build and push the Docker image for n8n
-# - determine-build-context: Determines what needs to be built based on the trigger
-# - build-and-push-docker: This builds on both an ARM64 and AMD64 runner so the builds are native to the platform. Uses blacksmith native runners and build-push-action
-# - create_multi_arch_manifest: This creates the multi-arch manifest for the Docker image. Needed to recombine the images from the build-and-push-docker job since they are separate runners.
-# - security-scan: This scans the Docker image for security vulnerabilities using Trivy.
-
 name: 'Docker: Build and Push'
+run-name: "${{ github.event_name == 'workflow_dispatch' && format('Docker: Build and Push {0} (push={1}, arm64={2})', github.ref_name, inputs.push_enabled, inputs.include_arm64) || '' }}"
 
 env:
-  NODE_OPTIONS: '--max-old-space-size=8192'
+  NODE_OPTIONS: '--max-old-space-size=7168'
 
 on:
   schedule:
     - cron: '0 0 * * *'
 
   workflow_call:
+    secrets:
+      DOCKER_USERNAME:
+        required: true
+      DOCKER_PASSWORD:
+        required: true
+      QBOT_SLACK_TOKEN:
+        required: false
+      SENTRY_AUTH_TOKEN:
+        required: false
     inputs:
       n8n_version:
         description: 'N8N version to build'
         required: true
         type: string
       release_type:
-        description: 'Release type (stable, nightly, dev)'
+        description: 'Release type (stable or rc)'
         required: false
         type: string
         default: 'stable'
@@ -29,6 +33,59 @@ on:
         required: false
         type: boolean
         default: true
+      ref:
+        description: 'Must be empty. The release builder uses the triggering commit.'
+        required: false
+        type: string
+        default: ''
+      smoke_channel:
+        type: string
+        default: stable
+      create_attestations:
+        description: 'Create release provenance, VEX, and SBOM attestations'
+        required: false
+        type: boolean
+        default: false
+    outputs:
+      # Repo name + multi-arch manifest digest per image, so callers can promote what
+      # was actually pushed (retag by digest) instead of re-deriving tag strings.
+      # Empty when push_enabled is false — the manifest job doesn't run.
+      n8n_image:
+        description: 'GHCR repo for the n8n image (no tag)'
+        value: ${{ jobs.create_multi_arch_manifest.outputs.n8n_image }}
+      n8n_digest:
+        description: 'Multi-arch manifest digest of the n8n image'
+        value: ${{ jobs.create_multi_arch_manifest.outputs.n8n_digest }}
+      n8n_pc_image:
+        description: 'GHCR repo for the pointer-compressed n8n image (no tag; same repo as n8n)'
+        value: ${{ jobs.create_multi_arch_manifest.outputs.n8n_pc_image }}
+      n8n_pc_digest:
+        description: 'Multi-arch manifest digest of the pointer-compressed n8n image'
+        value: ${{ jobs.create_multi_arch_manifest.outputs.n8n_pc_digest }}
+      n8n_debian_image:
+        description: 'GHCR repo for the Debian n8n image (no tag; same repo as n8n)'
+        value: ${{ jobs.create_multi_arch_manifest.outputs.n8n_debian_image }}
+      n8n_debian_digest:
+        description: 'Multi-arch manifest digest of the Debian n8n image'
+        value: ${{ jobs.create_multi_arch_manifest.outputs.n8n_debian_digest }}
+      runners_image:
+        description: 'GHCR repo for the runners image (no tag)'
+        value: ${{ jobs.create_multi_arch_manifest.outputs.runners_image }}
+      runners_digest:
+        description: 'Multi-arch manifest digest of the runners image'
+        value: ${{ jobs.create_multi_arch_manifest.outputs.runners_digest }}
+      runners_distroless_image:
+        description: 'GHCR repo for the distroless runners image (no tag; same repo as runners)'
+        value: ${{ jobs.create_multi_arch_manifest.outputs.runners_distroless_image }}
+      runners_distroless_digest:
+        description: 'Multi-arch manifest digest of the distroless runners image'
+        value: ${{ jobs.create_multi_arch_manifest.outputs.runners_distroless_digest }}
+      runners_debian_image:
+        description: 'GHCR repo for the Debian runners image (no tag; same repo as runners)'
+        value: ${{ jobs.create_multi_arch_manifest.outputs.runners_debian_image }}
+      runners_debian_digest:
+        description: 'Multi-arch manifest digest of the Debian runners image'
+        value: ${{ jobs.create_multi_arch_manifest.outputs.runners_debian_digest }}
 
   workflow_dispatch:
     inputs:
@@ -37,18 +94,18 @@ on:
         required: false
         type: boolean
         default: true
+      include_arm64:
+        description: 'Also build linux/arm64 (default is amd64-only for manual/branch builds)'
+        required: false
+        type: boolean
+        default: false
       success_url:
         description: 'URL to call after the build is successful'
         required: false
         type: string
 
-  pull_request:
-    types:
-      - opened
-      - ready_for_review
-    paths:
-      - '.github/workflows/docker-build-push.yml'
-      - 'docker/images/n8n/Dockerfile'
+permissions:
+  contents: read
 
 jobs:
   determine-build-context:
@@ -56,358 +113,464 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       release_type: ${{ steps.context.outputs.release_type }}
-      n8n_version: ${{ steps.context.outputs.n8n_version }}
+      n8n_version: ${{ steps.context.outputs.version }}
       push_enabled: ${{ steps.context.outputs.push_enabled }}
-      build_matrix: ${{ steps.matrix.outputs.matrix }}
-    steps:
-      - name: Determine build context values
-        id: context
-        run: |
-          # Debug info
-          echo "Event: ${{ github.event_name }}"
-          echo "Ref: ${{ github.ref }}"
-          echo "Ref Name: ${{ github.ref_name }}"
-
-          # Check if called by another workflow (has n8n_version input)
-          if [[ -n "${{ inputs.n8n_version }}" ]]; then
-            # workflow_call - used for releases
-            echo "release_type=${{ inputs.release_type }}" >> $GITHUB_OUTPUT
-            echo "n8n_version=${{ inputs.n8n_version }}" >> $GITHUB_OUTPUT
-            echo "push_enabled=${{ inputs.push_enabled }}" >> $GITHUB_OUTPUT
-
-          elif [[ "${{ github.event_name }}" == "schedule" ]]; then
-            # Nightly builds
-            echo "release_type=nightly" >> $GITHUB_OUTPUT
-            echo "n8n_version=snapshot" >> $GITHUB_OUTPUT
-            echo "push_enabled=true" >> $GITHUB_OUTPUT
-
-          elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            # Build branches for Nathan deploy
-            BRANCH_NAME="${{ github.ref_name }}"
-
-            # Fallback to parsing ref if ref_name is empty
-            if [[ -z "$BRANCH_NAME" ]] && [[ "${{ github.ref }}" =~ ^refs/heads/(.+)$ ]]; then
-              BRANCH_NAME="${BASH_REMATCH[1]}"
-            fi
-
-            # Sanitize branch name for Docker tag
-            SAFE_BRANCH_NAME=$(echo "$BRANCH_NAME" | tr '/' '-' | tr -cd '[:alnum:]-_')
-
-            if [[ -z "$SAFE_BRANCH_NAME" ]]; then
-              echo "Error: Could not determine valid branch name"
-              exit 1
-            fi
-
-            echo "release_type=branch" >> $GITHUB_OUTPUT
-            echo "n8n_version=branch-${SAFE_BRANCH_NAME}" >> $GITHUB_OUTPUT
-            echo "push_enabled=${{ inputs.push_enabled }}" >> $GITHUB_OUTPUT
-
-          elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            # Direct PR triggers for testing Dockerfile changes
-            echo "release_type=dev" >> $GITHUB_OUTPUT
-            echo "n8n_version=pr-${{ github.event.pull_request.number }}" >> $GITHUB_OUTPUT
-            echo "push_enabled=false" >> $GITHUB_OUTPUT
-          fi
-
-          # Output summary for logs
-          echo "=== Build Context Summary ==="
-          echo "Release type: $(grep release_type $GITHUB_OUTPUT | cut -d= -f2)"
-          echo "N8N version: $(grep n8n_version $GITHUB_OUTPUT | cut -d= -f2)"
-          echo "Push enabled: $(grep push_enabled $GITHUB_OUTPUT | cut -d= -f2)"
-
-      - name: Determine build matrix
-        id: matrix
-        run: |
-          RELEASE_TYPE="${{ steps.context.outputs.release_type }}"
-
-          # Branch builds only need AMD64, everything else needs both platforms
-          if [[ "$RELEASE_TYPE" == "branch" ]]; then
-            MATRIX='{
-              "platform": ["amd64"],
-              "include": [{
-                "platform": "amd64",
-                "runner": "blacksmith-4vcpu-ubuntu-2204",
-                "docker_platform": "linux/amd64"
-              }]
-            }'
-          else
-            # All other builds (stable, nightly, dev, PR) need both platforms
-            MATRIX='{
-              "platform": ["amd64", "arm64"],
-              "include": [{
-                "platform": "amd64",
-                "runner": "blacksmith-4vcpu-ubuntu-2204",
-                "docker_platform": "linux/amd64"
-              }, {
-                "platform": "arm64",
-                "runner": "blacksmith-4vcpu-ubuntu-2204-arm",
-                "docker_platform": "linux/arm64"
-              }]
-            }'
-          fi
-
-          # Output matrix as single line for GITHUB_OUTPUT
-          echo "matrix=$(echo $MATRIX | jq -c .)" >> $GITHUB_OUTPUT
-          echo "Build matrix: $(echo $MATRIX | jq .)"
-
-  build-and-push-docker:
-    name: Build App, then Build and Push Docker Image (${{ matrix.platform }})
-    needs: determine-build-context
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
-    strategy:
-      matrix: ${{ fromJSON(needs.determine-build-context.outputs.build_matrix) }}
-    outputs:
-      image_ref: ${{ steps.determine-tags.outputs.primary_ghcr_manifest_tag }}
-      primary_ghcr_manifest_tag: ${{ steps.determine-tags.outputs.primary_ghcr_manifest_tag }}
+      push_to_docker: ${{ steps.context.outputs.push_to_docker }}
+      build_matrix: ${{ steps.context.outputs.build_matrix }}
+      short_sha: ${{ steps.sha.outputs.short_sha }}
+      source_sha: ${{ steps.sha.outputs.source_sha }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
-        with:
-          run_install: false
-
-      - name: Setup Node.js
-        uses: useblacksmith/setup-node@65c6ca86fdeb0ab3d85e78f57e4f6a7e4780b391 # v5.0.4
-        with:
-          node-version: 22.x
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-        shell: bash
-
-      - name: Configure Turborepo Cache
-        uses: useblacksmith/caching-for-turbo@bafb57e7ebdbf1185762286ec94d24648cd3938a # v1
-
-      - name: Build n8n for Docker
-        run: pnpm build:n8n
-        shell: bash
-
-      - name: Determine Docker tags
-        id: determine-tags
+      - name: Resolve built commit SHA
+        id: sha
         run: |
-          RELEASE_TYPE="${{ needs.determine-build-context.outputs.release_type }}"
-          N8N_VERSION_TAG="${{ needs.determine-build-context.outputs.n8n_version }}"
-          GHCR_BASE="ghcr.io/${{ github.repository_owner }}/n8n"
-          DOCKER_BASE="${{ secrets.DOCKER_USERNAME }}/n8n"
-          PLATFORM="${{ matrix.platform }}"
+          {
+            echo "short_sha=$(git rev-parse --short=7 HEAD)"
+            echo "source_sha=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
 
-          GHCR_TAGS_FOR_PUSH=""
-          DOCKER_TAGS_FOR_PUSH=""
+      - name: Authorize the release source
+        id: authorize
+        if: inputs.create_attestations || github.event_name == 'pull_request' || inputs.n8n_version != ''
+        env:
+          ACTION: ${{ github.event.action }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          CHECKOUT_SHA: ${{ steps.sha.outputs.source_sha }}
+          SOURCE_REF: ${{ inputs.ref }}
+          ATTEST: ${{ inputs.create_attestations }}
+          PUSH: ${{ inputs.push_enabled }}
+        shell: bash
+        run: |
+          [[ "$GITHUB_REPOSITORY" == n8n-io/n8n && "$GITHUB_EVENT_NAME" == pull_request ]] || exit 1
+          [[ "$ACTION" == closed && "$MERGED" == true && "$GITHUB_REF_PROTECTED" == true ]] || exit 1
+          [[ "$BASE" == release/?* && "$GITHUB_REF" == "refs/heads/$BASE" ]] || exit 1
+          [[ "$GITHUB_WORKFLOW_REF" == "n8n-io/n8n/.github/workflows/release-publish.yml@$GITHUB_REF" ]] || exit 1
+          [[ "$MERGE_SHA" == "$GITHUB_SHA" && "$CHECKOUT_SHA" == "$GITHUB_SHA" ]] || exit 1
+          [[ -z "$SOURCE_REF" && "$PUSH" == true && "$ATTEST" == true ]] || exit 1
 
-          PRIMARY_GHCR_MANIFEST_TAG_VALUE=""
-
-          # Validate inputs
-          if [[ "$RELEASE_TYPE" == "stable" && -z "$N8N_VERSION_TAG" ]]; then
-            echo "Error: N8N_VERSION_TAG is empty for a stable release."
-            exit 1
+      - name: Determine build context
+        id: context
+        env:
+          N8N_VERSION: ${{ inputs.n8n_version }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
+          PUSH_ENABLED: ${{ inputs.push_enabled }}
+          INCLUDE_ARM64: ${{ inputs.include_arm64 }}
+          GITHUB_REF: ${{ github.ref_name }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$N8N_VERSION" = "$(jq -er .version package.json)"
+            [[ "$RELEASE_TYPE" == stable || "$RELEASE_TYPE" == rc ]]
           fi
+          node .github/scripts/docker/docker-config.mjs \
+            --event "${{ github.event_name }}" \
+            --pr "${{ github.event.pull_request.number }}" \
+            --branch "$GITHUB_REF" \
+            --version "$N8N_VERSION" \
+            --release-type "$RELEASE_TYPE" \
+            --push-enabled "$PUSH_ENABLED" \
+            --include-arm64 "$INCLUDE_ARM64"
 
-          if [[ "$RELEASE_TYPE" == "branch" && -z "$N8N_VERSION_TAG" ]]; then
-            echo "Error: N8N_VERSION_TAG is empty for a branch release."
-            exit 1
-          fi
+  build-app:
+    outputs:
+      context_id: ${{ steps.context_upload.outputs.artifact-id }}
+      context_sha: ${{ steps.archive.outputs.sha }}
+    name: Build application for Docker images
+    needs: determine-build-context
+    runs-on: blacksmith-8vcpu-ubuntu-2204
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.determine-build-context.outputs.source_sha }}
+          fetch-depth: 1
+          persist-credentials: false
 
-          # Determine tags based on release type
-          case "$RELEASE_TYPE" in
-            "stable")
-              PRIMARY_GHCR_MANIFEST_TAG_VALUE="${GHCR_BASE}:${N8N_VERSION_TAG}"
-              GHCR_TAGS_FOR_PUSH="${PRIMARY_GHCR_MANIFEST_TAG_VALUE}-${PLATFORM}"
-              DOCKER_TAGS_FOR_PUSH="${DOCKER_BASE}:${N8N_VERSION_TAG}-${PLATFORM}"
-              ;;
-            "nightly")
-              PRIMARY_GHCR_MANIFEST_TAG_VALUE="${GHCR_BASE}:nightly"
-              GHCR_TAGS_FOR_PUSH="${PRIMARY_GHCR_MANIFEST_TAG_VALUE}-${PLATFORM}"
-              DOCKER_TAGS_FOR_PUSH="${DOCKER_BASE}:nightly-${PLATFORM}"
-              ;;
-            "branch")
-              PRIMARY_GHCR_MANIFEST_TAG_VALUE="${GHCR_BASE}:${N8N_VERSION_TAG}"
-              GHCR_TAGS_FOR_PUSH="${PRIMARY_GHCR_MANIFEST_TAG_VALUE}-${PLATFORM}"
-              # No Docker Hub tags for branch builds
-              DOCKER_TAGS_FOR_PUSH=""
-              ;;
-            "dev"|*)
-              if [[ "$N8N_VERSION_TAG" == pr-* ]]; then
-                # PR builds only go to GHCR
-                PRIMARY_GHCR_MANIFEST_TAG_VALUE="${GHCR_BASE}:${N8N_VERSION_TAG}"
-                GHCR_TAGS_FOR_PUSH="${PRIMARY_GHCR_MANIFEST_TAG_VALUE}-${PLATFORM}"
-                DOCKER_TAGS_FOR_PUSH=""
-              else
-                # Regular dev builds go to both registries
-                PRIMARY_GHCR_MANIFEST_TAG_VALUE="${GHCR_BASE}:dev"
-                GHCR_TAGS_FOR_PUSH="${PRIMARY_GHCR_MANIFEST_TAG_VALUE}-${PLATFORM}"
-                DOCKER_TAGS_FOR_PUSH="${DOCKER_BASE}:dev-${PLATFORM}"
-              fi
-              ;;
-          esac
+      # docker-bake.hcl holds the Node version of the images. The host uses
+      # the same one, because the images copy native bindings from this build.
+      - name: Read the Node version
+        id: node
+        run: |
+          version=$(sed -nE 's/^variable "NODE_VERSION" \{ default = "([^"]+)" \}$/\1/p' docker/docker-bake.hcl)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-          # Combine all tags
-          ALL_TAGS="${GHCR_TAGS_FOR_PUSH}"
-          if [[ -n "$DOCKER_TAGS_FOR_PUSH" ]]; then
-            ALL_TAGS="${ALL_TAGS}\n${DOCKER_TAGS_FOR_PUSH}"
-          fi
+      - name: Setup and Build
+        uses: ./.github/actions/setup-nodejs
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          build-command: pnpm build:n8n
+        env:
+          TURBO_CACHE: ${{ inputs.create_attestations && 'local:rw' || 'local:rw,remote:rw' }}
+          RELEASE: ${{ needs.determine-build-context.outputs.n8n_version }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
-          echo "Generated Tags for push: $ALL_TAGS"
-          echo "tags<<EOF" >> $GITHUB_OUTPUT
-          echo -e "$ALL_TAGS" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
+      - name: Archive the build context with file modes and symlinks
+        id: archive
+        shell: bash
+        run: |
+          tar -cf - compiled dist/task-runner-javascript | zstd -T0 -1 > "$RUNNER_TEMP/context.tar.zst"
+          echo "sha=$(sha256sum "$RUNNER_TEMP/context.tar.zst" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - id: context_upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docker-context-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/context.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
 
-          echo "ghcr_platform_tag=${GHCR_TAGS_FOR_PUSH}" >> $GITHUB_OUTPUT
-          echo "dockerhub_platform_tag=${DOCKER_TAGS_FOR_PUSH}" >> $GITHUB_OUTPUT
-
-          # Only output manifest tags from the first platform to avoid duplicates
-          if [[ "$PLATFORM" == "amd64" ]]; then
-            echo "primary_ghcr_manifest_tag=${PRIMARY_GHCR_MANIFEST_TAG_VALUE}" >> $GITHUB_OUTPUT
-          fi
+  build-and-push-docker:
+    outputs:
+      amd64: ${{ steps.digests.outputs.amd64 }}
+      arm64: ${{ steps.digests.outputs.arm64 }}
+    name: Build and Push Docker Image (${{ matrix.platform }})
+    needs: [determine-build-context, build-app]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    strategy:
+      matrix: ${{ fromJSON(needs.determine-build-context.outputs.build_matrix) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.determine-build-context.outputs.source_sha }}
+          fetch-depth: 1
+          persist-credentials: false
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+        uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d # v2.4.0
+        with:
+          # Blacksmith stores a separate Sticky Disk variant per architecture.
+          cache-key: n8n-io/n8n
 
-      - name: Login to GitHub Container Registry
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build-app.outputs.context_id }}
+          path: ${{ runner.temp }}
+
+      - name: Login to Docker registries
         if: needs.determine-build-context.outputs.push_enabled == 'true'
-        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        uses: ./.github/actions/docker-registry-login
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          login-ghcr: true
+          login-dockerhub: ${{ needs.determine-build-context.outputs.push_to_docker == 'true' }}
+          dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
+          dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
-      - name: Login to DockerHub
-        if: needs.determine-build-context.outputs.push_enabled == 'true' && steps.determine-tags.outputs.dockerhub_platform_tag != ''
-        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
+      - name: Check the application archive and build images
+        shell: bash
+        env:
+          EXPECTED: ${{ needs.build-app.outputs.context_sha }}
+          PUSH_ENABLED: ${{ needs.determine-build-context.outputs.push_enabled }}
+          N8N_VERSION: ${{ needs.determine-build-context.outputs.n8n_version }}
+          N8N_RELEASE_TYPE: ${{ needs.determine-build-context.outputs.release_type }}
+          PLATFORMS: ${{ matrix.docker_platform }}
+          SHORT_SHA: ${{ needs.determine-build-context.outputs.short_sha }}
+          PUSH_TO_DOCKER: ${{ needs.determine-build-context.outputs.push_to_docker }}
+        run: |
+          test "$(sha256sum "$RUNNER_TEMP/context.tar.zst" | cut -d ' ' -f1)" = "$EXPECTED"
+          tar --zstd -xf "$RUNNER_TEMP/context.tar.zst"
+          plan=(distroless)
+          if [[ "$PUSH_ENABLED" == true ]]; then
+            node .github/scripts/docker/docker-tags.mjs --bake > "$RUNNER_TEMP/tags.json"
+            plan=(-f "$RUNNER_TEMP/tags.json" release --set '*.output=type=image,oci-mediatypes=true,push=true')
+          fi
+          docker buildx bake -f docker/docker-bake.hcl "${plan[@]}" \
+            --provenance=false --sbom=false --metadata-file "$RUNNER_TEMP/bake-metadata.json"
 
-      - name: Build and push Docker image
-        uses: useblacksmith/build-push-action@6fe3b1c3665ca911656e8249f6195103b7dc9782 # v1.2
-        with:
-          context: .
-          file: ./docker/images/n8n/Dockerfile
-          build-args: |
-            NODE_VERSION=22
-            N8N_VERSION=${{ needs.determine-build-context.outputs.n8n_version }}
-            N8N_RELEASE_TYPE=${{ needs.determine-build-context.outputs.release_type }}
-          platforms: ${{ matrix.docker_platform }}
-          provenance: true
-          sbom: true
-          push: ${{ needs.determine-build-context.outputs.push_enabled == 'true' }}
-          tags: ${{ steps.determine-tags.outputs.tags }}
+      - name: Keep only the digests for this architecture
+        id: digests
+        if: needs.determine-build-context.outputs.push_enabled == 'true'
+        env:
+          ARCH: ${{ matrix.platform }}
+        run: |
+          digests=$(jq -ce 'map_values(.["containerimage.digest"])' "$RUNNER_TEMP/bake-metadata.json")
+          echo "$ARCH=$digests" >> "$GITHUB_OUTPUT"
 
   create_multi_arch_manifest:
     name: Create Multi-Arch Manifest
     needs: [determine-build-context, build-and-push-docker]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     if: |
       needs.build-and-push-docker.result == 'success' &&
       needs.determine-build-context.outputs.push_enabled == 'true'
+    outputs:
+      targets: ${{ steps.get-digests.outputs.targets }}
+      scans: ${{ steps.get-digests.outputs.scans }}
+      n8n_digest: ${{ steps.get-digests.outputs.n8n_digest }}
+      n8n_image: ${{ steps.get-digests.outputs.n8n_image }}
+      n8n_pc_digest: ${{ steps.get-digests.outputs.n8n_pc_digest }}
+      n8n_pc_image: ${{ steps.get-digests.outputs.n8n_pc_image }}
+      n8n_debian_digest: ${{ steps.get-digests.outputs.n8n_debian_digest }}
+      n8n_debian_image: ${{ steps.get-digests.outputs.n8n_debian_image }}
+      runners_digest: ${{ steps.get-digests.outputs.runners_digest }}
+      runners_image: ${{ steps.get-digests.outputs.runners_image }}
+      runners_distroless_digest: ${{ steps.get-digests.outputs.runners_distroless_digest }}
+      runners_distroless_image: ${{ steps.get-digests.outputs.runners_distroless_image }}
+      runners_debian_digest: ${{ steps.get-digests.outputs.runners_debian_digest }}
+      runners_debian_image: ${{ steps.get-digests.outputs.runners_debian_image }}
     steps:
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+      - name: Checkout CI helpers
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          sparse-checkout: .github
+          persist-credentials: false
 
-      - name: Determine Docker Hub manifest tag
-        id: dockerhub_check
-        run: |
-          RELEASE_TYPE="${{ needs.determine-build-context.outputs.release_type }}"
-          N8N_VERSION="${{ needs.determine-build-context.outputs.n8n_version }}"
-          DOCKER_BASE="${{ secrets.DOCKER_USERNAME }}/n8n"
-
-          # Determine if Docker Hub manifest is needed and construct the tag
-          case "$RELEASE_TYPE" in
-            "stable")
-              echo "DOCKER_MANIFEST_TAG=${DOCKER_BASE}:${N8N_VERSION}" >> $GITHUB_OUTPUT
-              echo "CREATE_DOCKERHUB_MANIFEST=true" >> $GITHUB_OUTPUT
-              ;;
-            "nightly")
-              echo "DOCKER_MANIFEST_TAG=${DOCKER_BASE}:nightly" >> $GITHUB_OUTPUT
-              echo "CREATE_DOCKERHUB_MANIFEST=true" >> $GITHUB_OUTPUT
-              ;;
-            "dev")
-              if [[ "$N8N_VERSION" != pr-* ]]; then
-                echo "DOCKER_MANIFEST_TAG=${DOCKER_BASE}:dev" >> $GITHUB_OUTPUT
-                echo "CREATE_DOCKERHUB_MANIFEST=true" >> $GITHUB_OUTPUT
-              else
-                echo "CREATE_DOCKERHUB_MANIFEST=false" >> $GITHUB_OUTPUT
-              fi
-              ;;
-            *)
-              echo "CREATE_DOCKERHUB_MANIFEST=false" >> $GITHUB_OUTPUT
-              ;;
-          esac
-
-      - name: Login to Docker Hub
-        if: steps.dockerhub_check.outputs.CREATE_DOCKERHUB_MANIFEST == 'true'
-        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+      # The runner's Buildx does not support imagetools create --metadata-file.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
+          version: v0.39.1
+          driver: docker
+          cache-binary: false
+      - name: Login to Docker registries
+        uses: ./.github/actions/docker-registry-login
+        with:
+          login-ghcr: true
+          login-dockerhub: ${{ needs.determine-build-context.outputs.push_to_docker == 'true' }}
+          dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
+          dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
-      - name: Create GHCR multi-arch manifest
-        if: needs.build-and-push-docker.outputs.primary_ghcr_manifest_tag != ''
-        run: |
-          MANIFEST_TAG="${{ needs.build-and-push-docker.outputs.primary_ghcr_manifest_tag }}"
-          RELEASE_TYPE="${{ needs.determine-build-context.outputs.release_type }}"
-
-          echo "Creating GHCR manifest: $MANIFEST_TAG"
-
-          # For branch builds, only AMD64 is built
-          if [[ "$RELEASE_TYPE" == "branch" ]]; then
-            docker buildx imagetools create \
-              --tag $MANIFEST_TAG \
-              ${MANIFEST_TAG}-amd64
-          else
-            docker buildx imagetools create \
-              --tag $MANIFEST_TAG \
-              ${MANIFEST_TAG}-amd64 \
-              ${MANIFEST_TAG}-arm64
-          fi
-
-      - name: Create Docker Hub multi-arch manifest
-        if: steps.dockerhub_check.outputs.CREATE_DOCKERHUB_MANIFEST == 'true'
-        run: |
-          MANIFEST_TAG="${{ steps.dockerhub_check.outputs.DOCKER_MANIFEST_TAG }}"
-
-          echo "Creating Docker Hub manifest: $MANIFEST_TAG"
-
-          docker buildx imagetools create \
-            --tag $MANIFEST_TAG \
-            ${MANIFEST_TAG}-amd64 \
-            ${MANIFEST_TAG}-arm64
+      - name: Publish and check OCI indexes by digest
+        id: get-digests
+        env:
+          DIGESTS: ${{ toJSON(needs.build-and-push-docker.outputs) }}
+          BUILD_MATRIX: ${{ needs.determine-build-context.outputs.build_matrix }}
+          N8N_VERSION: ${{ needs.determine-build-context.outputs.n8n_version }}
+          SHORT_SHA: ${{ needs.determine-build-context.outputs.short_sha }}
+          PUSH_TO_DOCKER: ${{ needs.determine-build-context.outputs.push_to_docker }}
+        run: node .github/scripts/docker/merge-manifests.mjs
 
   call-success-url:
     name: Call Success URL
-    needs: [create_multi_arch_manifest]
+    needs: [determine-build-context, build-app, build-and-push-docker, create_multi_arch_manifest]
     runs-on: ubuntu-latest
-    if: needs.create_multi_arch_manifest.result == 'success' || needs.create_multi_arch_manifest.result == 'skipped'
+    if: |
+      always() &&
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.success_url != '' &&
+      needs.determine-build-context.result == 'success' &&
+      needs.build-app.result == 'success' &&
+      needs.build-and-push-docker.result == 'success' &&
+      (needs.create_multi_arch_manifest.result == 'success' || needs.create_multi_arch_manifest.result == 'skipped')
     steps:
       - name: Call Success URL
         env:
           SUCCESS_URL: ${{ github.event.inputs.success_url }}
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.success_url != '' }}
         run: |
           echo "Calling success URL: ${{ env.SUCCESS_URL }}"
           curl -v "${{ env.SUCCESS_URL }}" || echo "Failed to call success URL"
         shell: bash
 
+  test-release-smoke:
+    name: Run release smoke tests
+    needs: create_multi_arch_manifest
+    if: inputs.create_attestations
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    uses: ./.github/workflows/test-release-smoke.yml
+    with:
+      channel: ${{ inputs.smoke_channel }}
+      n8n_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.n8n_image, needs.create_multi_arch_manifest.outputs.n8n_digest) }}
+      n8n_pc_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.n8n_pc_image, needs.create_multi_arch_manifest.outputs.n8n_pc_digest) }}
+      runners_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.runners_image, needs.create_multi_arch_manifest.outputs.runners_digest) }}
+      runners_distroless_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.runners_distroless_image, needs.create_multi_arch_manifest.outputs.runners_distroless_digest) }}
+
+  provenance:
+    name: Sign index (${{ matrix.target.label }})
+    needs: create_multi_arch_manifest
+    if: inputs.create_attestations
+    environment: release
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.create_multi_arch_manifest.outputs.targets) }}
+    permissions:
+      id-token: write
+      attestations: write
+      packages: write
+      contents: read
+    steps:
+      - name: Login to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Sign the published OCI index
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ matrix.target.image }}
+          subject-digest: ${{ matrix.target.digest }}
+          push-to-registry: true
+
+  verify-provenance:
+    needs: [create_multi_arch_manifest, provenance]
+    if: ${{ !cancelled() && inputs.create_attestations }}
+    runs-on: ubuntu-latest
+    permissions:
+      packages: read
+      contents: read
+      attestations: read
+    steps:
+      - name: Login to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify all six indexes in GitHub and GHCR
+        env:
+          SIGN_RESULT: ${{ needs.provenance.result }}
+          GH_TOKEN: ${{ github.token }}
+          TARGETS: ${{ needs.create_multi_arch_manifest.outputs.targets }}
+        shell: bash
+        run: |
+          test "$SIGN_RESULT" = success
+          jq -e 'length == 6' <<< "$TARGETS" > /dev/null
+          verify() {
+            local args=("oci://$1" --repo n8n-io/n8n --deny-self-hosted-runners
+              --signer-workflow n8n-io/n8n/.github/workflows/docker-build-push.yml
+              --signer-digest "$GITHUB_SHA" --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF"
+              --predicate-type https://slsa.dev/provenance/v1)
+            gh attestation verify "${args[@]}" && gh attestation verify "${args[@]}" --bundle-from-oci
+          }
+          pids=()
+          while read -r subject; do
+            verify "$subject" &
+            pids+=("$!")
+          done < <(jq -r '.[] | .image + "@" + .digest' <<< "$TARGETS")
+          test "${#pids[@]}" -eq 6
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          exit "$failed"
+
+  generate-sbom:
+    needs: create_multi_arch_manifest
+    if: inputs.create_attestations
+    runs-on: blacksmith-4vcpu-ubuntu-2204
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        target: ${{ fromJSON(needs.create_multi_arch_manifest.outputs.targets) }}
+    steps:
+      - name: Checkout
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - id: node
+        run: node .github/scripts/resolve-node-version.mjs
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.58.0
+      - name: Login to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate and validate the SBOM
+        id: scan
+        env:
+          IMAGE_TARGET: ${{ toJSON(matrix.target) }}
+          LABEL: ${{ matrix.target.label }}
+          DIGEST: ${{ matrix.target.digest }}
+        run: |
+          node .github/scripts/attest-image-sbom.mjs --validate-only
+          echo "file=$RUNNER_TEMP/${DIGEST#sha256:}.cdx.json" >> "$GITHUB_OUTPUT"
+          mv "sbom-$LABEL.cdx.json" "$RUNNER_TEMP/${DIGEST#sha256:}.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ matrix.target.label }}
+          path: ${{ steps.scan.outputs.file }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  sbom-attestation:
+    needs: [create_multi_arch_manifest, generate-sbom, verify-provenance]
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    uses: ./.github/workflows/docker-evidence.yml
+    with:
+      targets: ${{ needs.create_multi_arch_manifest.outputs.targets }}
+
   security-scan:
-    name: Security Scan
-    needs: [determine-build-context, build-and-push-docker]
+    name: Security Scan (${{ matrix.target.label }})
+    needs: [determine-build-context, create_multi_arch_manifest]
     if: |
-      success() &&
-      (needs.determine-build-context.outputs.release_type == 'stable' ||
-       needs.determine-build-context.outputs.release_type == 'nightly')
+      needs.create_multi_arch_manifest.result == 'success' &&
+      contains(fromJSON('["stable", "nightly", "rc"]'), needs.determine-build-context.outputs.release_type)
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.create_multi_arch_manifest.outputs.scans) }}
+    permissions:
+      contents: read
     uses: ./.github/workflows/security-trivy-scan-callable.yml
     with:
-      image_ref: ${{ needs.build-and-push-docker.outputs.image_ref }}
-    secrets:
-      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+      image_ref: ${{ format('{0}@{1}', matrix.target.image, matrix.target.digest) }}
+      artifact_suffix: ${{ matrix.target.label }}
+
+  notify-on-failure:
+    name: Notify Cats on nightly build failure
+    runs-on: ubuntu-latest
+    needs:
+      [
+        determine-build-context,
+        build-app,
+        build-and-push-docker,
+        create_multi_arch_manifest,
+        security-scan,
+        sbom-attestation,
+      ]
+    if: |
+      always() && github.event_name == 'schedule' &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts/slack
+          sparse-checkout-cone-mode: false
+      - name: Notify Slack
+        env:
+          SLACK_TOKEN: ${{ secrets.QBOT_SLACK_TOKEN }}
+        run: |
+          node .github/scripts/slack/notify.mjs \
+            --channel '#team-catalysts' \
+            --text 'Nightly Docker pipeline failed - ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'

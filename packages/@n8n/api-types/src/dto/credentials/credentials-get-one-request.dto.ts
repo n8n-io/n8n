@@ -1,6 +1,5 @@
-import { Z } from 'zod-class';
-
 import { booleanFromString } from '../../schemas/boolean-from-string';
+import { Z } from '../../zod-class';
 
 export class CredentialsGetOneRequestQuery extends Z.class({
 	/**
@@ -9,5 +8,5 @@ export class CredentialsGetOneRequestQuery extends Z.class({
 	 * It only does this for credentials for which the user has the
 	 * `credential:update` scope.
 	 */
-	includeData: booleanFromString.optional().default('false'),
+	includeData: booleanFromString.prefault('false'),
 }) {}

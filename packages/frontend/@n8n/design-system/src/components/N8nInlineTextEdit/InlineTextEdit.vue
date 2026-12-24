@@ -1,13 +1,17 @@
 <script lang="ts" setup>
 import { useElementSize } from '@vueuse/core';
 import { EditableArea, EditableInput, EditablePreview, EditableRoot } from 'reka-ui';
-import { computed, ref, useTemplateRef } from 'vue';
+import { computed, ref, useAttrs, useTemplateRef, watchEffect } from 'vue';
+
+defineOptions({ inheritAttrs: false });
+
+const INPUT_ARIA_ATTRS = new Set(['aria-invalid', 'aria-describedby']);
 
 type Props = {
 	modelValue: string;
 	readOnly?: boolean;
 	maxLength?: number;
-	maxWidth?: number;
+	maxWidth?: number | string;
 	minWidth?: number;
 	placeholder?: string;
 	disabled?: boolean;
@@ -25,65 +29,86 @@ const emit = defineEmits<{
 	'update:model-value': [value: string];
 }>();
 
-const newValue = ref(props.modelValue);
-const temp = ref(props.modelValue || props.placeholder);
+const attrs = useAttrs();
+const getRootAttrs = () =>
+	Object.fromEntries(Object.entries(attrs).filter(([key]) => !INPUT_ARIA_ATTRS.has(key)));
+const getInputAriaAttrs = () =>
+	Object.fromEntries(Object.entries(attrs).filter(([key]) => INPUT_ARIA_ATTRS.has(key)));
+
 const editableRoot = useTemplateRef('editableRoot');
+const measureSpan = useTemplateRef('measureSpan');
+
+// Internal editing value
+const editingValue = ref(props.modelValue);
+
+// Content for width calculation
+const displayContent = computed(() => editingValue.value || props.placeholder);
+
+// Sync when modelValue prop changes
+watchEffect(() => {
+	editingValue.value = props.modelValue;
+});
+
+// Resize logic
+const { width: measuredWidth } = useElementSize(measureSpan);
+const maxWidth = computed(() =>
+	typeof props.maxWidth === 'number' ? `${props.maxWidth}px` : props.maxWidth,
+);
+const inputWidth = computed(() => {
+	const measuredContentWidth = `${measuredWidth.value + 1}px`;
+
+	if (typeof props.maxWidth === 'number') {
+		return `${Math.max(props.minWidth, Math.min(measuredWidth.value + 1, props.maxWidth))}px`;
+	}
+
+	return `clamp(${props.minWidth}px, ${measuredContentWidth}, ${props.maxWidth})`;
+});
+
+const computedInlineStyles = computed(() => ({
+	width: inputWidth.value,
+	maxWidth: maxWidth.value,
+	zIndex: 1,
+}));
+const computedContentStyles = {
+	width: '100%',
+	maxWidth: '100%',
+	zIndex: 1,
+};
 
 function forceFocus() {
-	if (editableRoot.value && !props.readOnly) {
+	const isReadOnly = attrs.readonly !== undefined ? attrs.readonly !== false : props.readOnly;
+	if (editableRoot.value && !isReadOnly && !props.disabled) {
 		editableRoot.value.edit();
 	}
 }
 
 function forceCancel() {
 	if (editableRoot.value) {
-		newValue.value = props.modelValue;
+		editingValue.value = props.modelValue;
 		editableRoot.value.cancel();
 	}
 }
 
 function onSubmit() {
-	if (newValue.value === '') {
-		newValue.value = props.modelValue;
-		temp.value = props.modelValue;
+	const trimmed = editingValue.value.trim();
+	if (!trimmed) {
+		editingValue.value = props.modelValue;
 		return;
 	}
-	if (newValue.value !== props.modelValue) {
-		emit('update:model-value', newValue.value);
+	if (trimmed !== props.modelValue) {
+		emit('update:model-value', trimmed);
 	}
 }
 
 function onInput(value: string) {
-	newValue.value = value;
+	editingValue.value = value;
 }
 
 function onStateChange(state: string) {
 	if (state === 'cancel') {
-		temp.value = newValue.value;
+		editingValue.value = props.modelValue;
 	}
 }
-
-// Resize logic
-const measureSpan = useTemplateRef('measureSpan');
-const { width: measuredWidth } = useElementSize(measureSpan);
-
-const inputWidth = computed(() => {
-	return Math.max(props.minWidth, Math.min(measuredWidth.value + 1, props.maxWidth));
-});
-
-function onChange(event: Event) {
-	const { value } = event.target as HTMLInputElement;
-	const processedValue = value.replace(/\s/g, '.');
-	temp.value = processedValue.trim() !== '' ? processedValue : props.placeholder;
-}
-
-const computedInlineStyles = computed(() => {
-	return {
-		width: `${inputWidth.value}px`,
-		maxWidth: `${props.maxWidth}px`,
-		zIndex: 1,
-	};
-});
 
 defineExpose({ forceFocus, forceCancel });
 </script>
@@ -92,15 +117,17 @@ defineExpose({ forceFocus, forceCancel });
 	<EditableRoot
 		ref="editableRoot"
 		:placeholder="placeholder"
-		:model-value="newValue"
+		:model-value="editingValue"
 		submit-mode="both"
 		:class="$style.inlineRenameRoot"
-		:title="modelValue"
+		:title="props.modelValue"
 		:disabled="disabled"
 		:max-length="maxLength"
 		:readonly="readOnly"
 		select-on-focus
 		auto-resize
+		v-bind="getRootAttrs()"
+		@click="forceFocus"
 		@submit="onSubmit"
 		@update:model-value="onInput"
 		@update:state="onStateChange"
@@ -111,57 +138,79 @@ defineExpose({ forceFocus, forceCancel });
 			data-test-id="inline-editable-area"
 		>
 			<span ref="measureSpan" :class="$style.measureSpan">
-				{{ temp }}
+				{{ displayContent }}
 			</span>
 			<EditablePreview
 				data-test-id="inline-edit-preview"
 				:class="$style.inlineRenamePreview"
-				:style="computedInlineStyles"
+				:style="computedContentStyles"
 			/>
+			<!-- Stop propagation for space key to prevent VueFlow from intercepting it -->
+			<!-- when modifier keys (like Shift) are pressed. See: https://github.com/bcakmakoglu/vue-flow/issues/1999 -->
+			<!-- size=1 stops the input's default intrinsic width from inflating fit-content sizing -->
 			<EditableInput
 				ref="input"
-				:class="$style.inlineRenameInput"
+				v-bind="getInputAriaAttrs()"
+				:size="1"
 				data-test-id="inline-edit-input"
-				:style="computedInlineStyles"
-				@input="onChange"
+				:style="computedContentStyles"
+				@input="onInput($event.target.value)"
+				@keydown.space.stop
 			/>
 		</EditableArea>
 	</EditableRoot>
 </template>
 
 <style lang="scss" module>
+@use '../../css/mixins/focus';
+@use '../../css/mixins/input' as input-mixin;
+
 .inlineRenameArea {
+	@include input-mixin.theme-variables;
+
 	cursor: pointer;
 	width: fit-content;
 	position: relative;
+	/* With auto-resize, Reka sets `all: unset` inline on the input. The input can only inherit this value. */
+	line-height: var(--n8n-inline-text-edit--line-height, var(--line-height--md));
 
 	&::after {
 		content: '';
 		position: absolute;
-		top: calc(var(--spacing-4xs) * -1);
-		left: calc(var(--spacing-3xs) * -1);
-		width: calc(100% + var(--spacing-xs));
-		height: calc(100% + var(--spacing-2xs));
-		border-radius: var(--border-radius-base);
-		background-color: var(--color-foreground-xlight);
+		top: calc(var(--spacing--4xs) * -1);
+		left: calc(var(--spacing--3xs) * -1);
+		width: calc(100% + var(--spacing--xs));
+		height: calc(100% + var(--spacing--2xs));
+		border-radius: var(--radius);
+		background-color: var(--input--color--background);
+		box-shadow:
+			var(--input--shadow),
+			inset var(--input--border--shadow);
 		opacity: 0;
 		z-index: 0;
-		transition: all 0.1s ease-in-out;
 	}
 
-	&[data-focused],
-	&:hover {
-		&::after {
-			border: 1px solid var(--color-foreground-base);
-			opacity: 1;
-		}
+	&:hover::after {
+		box-shadow:
+			var(--input--shadow--hover),
+			inset var(--input--border--shadow--hover);
+		opacity: 1;
 	}
 
 	&[data-focused] {
 		cursor: text;
+
 		&::after {
-			border: 1px solid var(--color-secondary);
+			@include focus.focus-ring;
+			box-shadow:
+				var(--input--shadow--focus),
+				inset var(--input--border--shadow--focus);
+			opacity: 1;
 		}
+	}
+
+	&:has([aria-invalid='true']) {
+		@include input-mixin.invalid-variables;
 	}
 }
 
@@ -173,8 +222,8 @@ defineExpose({ forceFocus, forceCancel });
 }
 
 .inlineRenamePreview {
+	display: block;
 	width: fit-content;
-	transform: translateY(1.5px);
 	white-space: nowrap;
 	text-overflow: ellipsis;
 	overflow: hidden;
@@ -185,7 +234,7 @@ defineExpose({ forceFocus, forceCancel });
 	position: absolute;
 	top: 0;
 	visibility: hidden;
-	white-space: nowrap;
+	white-space: pre;
 	font-family: inherit;
 	font-size: inherit;
 	font-weight: inherit;

@@ -1,9 +1,19 @@
 import { Logger } from '@n8n/backend-common';
-import { Service } from '@n8n/di';
+import { IExecutionResponse } from '@n8n/db';
 import { OnShutdown } from '@n8n/decorators';
-import { jsonParse, UnexpectedError, ensureError } from 'n8n-workflow';
+import { Service } from '@n8n/di';
+import { UnexpectedError } from '@n8n/errors';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { timingSafeEqual } from 'crypto';
+import { ErrorReporter } from 'n8n-core';
+import {
+	jsonParse,
+	ChatNodeMessageType,
+	type ChatNodeMessageRegular,
+	type ChatNodeMessageWithButtons,
+} from 'n8n-workflow';
 import { type RawData, WebSocket } from 'ws';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ChatExecutionManager } from './chat-execution-manager';
 import {
@@ -12,9 +22,12 @@ import {
 	type ChatRequest,
 	Session,
 } from './chat-service.types';
-import { getLastNodeExecuted, getMessage, shouldResumeImmediately } from './utils';
-import { ErrorReporter } from 'n8n-core';
-import { IExecutionResponse } from '@n8n/db';
+import {
+	getLastNodeExecuted,
+	getLastNodeMessage,
+	getMessage,
+	shouldResumeImmediately,
+} from './utils';
 
 const CHECK_FOR_RESPONSE_INTERVAL = 3000;
 const DRAIN_TIMEOUT = 50;
@@ -22,17 +35,39 @@ const HEARTBEAT_INTERVAL = 30 * 1000;
 const HEARTBEAT_TIMEOUT = 60 * 1000;
 
 /**
- * let frontend know that no user input is expected
+ * Every frame sent over the socket is JSON with a `type` discriminator, so the
+ * frontend never has to guess whether a payload is a plain string or a
+ * structured message (e.g. one that renders buttons).
  */
-const N8N_CONTINUE = 'n8n|continue';
-/**
- * send message for heartbeat check
- */
-const N8N_HEARTBEAT = 'n8n|heartbeat';
-/**
- * frontend did acknowledge the heartbeat
- */
-const N8N_HEARTBEAT_ACK = 'n8n|heartbeat-ack';
+const ServerFrameType = {
+	HEARTBEAT: 'heartbeat',
+	/** no user input is expected */
+	CONTINUE: 'continue',
+	ERROR: 'error',
+} as const;
+
+/** frontend acknowledges the heartbeat */
+const CLIENT_HEARTBEAT_ACK = 'heartbeat-ack';
+
+type ServerFrame =
+	| { type: typeof ServerFrameType.HEARTBEAT }
+	| { type: typeof ServerFrameType.CONTINUE }
+	| { type: typeof ServerFrameType.ERROR; message: string }
+	| ChatNodeMessageRegular
+	| ChatNodeMessageWithButtons;
+
+function sendFrame(ws: Pick<WebSocket, 'send'>, frame: ServerFrame) {
+	ws.send(JSON.stringify(frame));
+}
+
+function isHeartbeatAck(parsed: unknown): boolean {
+	return (
+		typeof parsed === 'object' &&
+		parsed !== null &&
+		'type' in parsed &&
+		parsed.type === CLIENT_HEARTBEAT_ACK
+	);
+}
 
 function closeConnection(ws: WebSocket) {
 	if (ws.readyState !== WebSocket.OPEN) return;
@@ -67,7 +102,7 @@ export class ChatService {
 	async startSession(req: ChatRequest) {
 		const {
 			ws,
-			query: { sessionId, executionId, isPublic },
+			query: { sessionId, executionId, isPublic, token },
 		} = req;
 
 		if (!ws) {
@@ -79,12 +114,24 @@ export class ChatService {
 			return;
 		}
 
-		const execution = await this.executionManager.checkIfExecutionExists(executionId);
+		const execution = await this.executionManager.findExecution(executionId);
 
 		if (!execution) {
-			ws.send(`Execution with id "${executionId}" does not exist`);
+			sendFrame(ws, { type: ServerFrameType.ERROR, message: 'Connection rejected' });
 			ws.close(1008);
 			return;
+		}
+
+		// Skip validation for old executions that lack a resumeToken (backwards compat).
+		if (execution.data?.resumeToken) {
+			const tokenBuf = Buffer.from(token ?? '');
+			const storedBuf = Buffer.from(execution.data.resumeToken);
+			if (!token || tokenBuf.length !== storedBuf.length || !timingSafeEqual(tokenBuf, storedBuf)) {
+				// Same generic message as missing execution — do not leak which check failed
+				sendFrame(ws, { type: ServerFrameType.ERROR, message: 'Connection rejected' });
+				ws.close(1008);
+				return;
+			}
 		}
 
 		ws.isAlive = true;
@@ -121,7 +168,7 @@ export class ChatService {
 
 		this.sessions.set(key, session);
 
-		ws.send(N8N_HEARTBEAT);
+		sendFrame(ws, { type: ServerFrameType.HEARTBEAT });
 	}
 
 	private async processWaitingExecution(
@@ -133,19 +180,22 @@ export class ChatService {
 
 		if (message === undefined) return;
 
-		session.connection.send(message);
+		const frame =
+			typeof message === 'string' ? { type: ChatNodeMessageType.MESSAGE, text: message } : message;
+
+		sendFrame(session.connection, frame);
 
 		const lastNode = getLastNodeExecuted(execution);
 
 		if (lastNode && shouldResumeImmediately(lastNode)) {
-			session.connection.send(N8N_CONTINUE);
+			sendFrame(session.connection, { type: ServerFrameType.CONTINUE });
 			const data: ChatMessage = {
 				action: 'sendMessage',
-				chatInput: '',
+				chatInput: getLastNodeMessage(execution, lastNode),
 				sessionId: session.sessionId,
 			};
-			await this.resumeExecution(session.executionId, data, sessionKey);
-			session.nodeWaitingForChatResponse = undefined;
+			const resumed = await this.resumeExecution(session.executionId, data, sessionKey);
+			if (resumed) session.nodeWaitingForChatResponse = undefined;
 		} else {
 			session.nodeWaitingForChatResponse = lastNode?.name;
 		}
@@ -160,7 +210,7 @@ export class ChatService {
 		const lastNode = getLastNodeExecuted(execution);
 
 		if (execution.status === 'waiting' && lastNode?.name !== session.nodeWaitingForChatResponse) {
-			session.connection.send(N8N_CONTINUE);
+			sendFrame(session.connection, { type: ServerFrameType.CONTINUE });
 			session.nodeWaitingForChatResponse = undefined;
 		}
 	}
@@ -181,6 +231,11 @@ export class ChatService {
 
 				if (!execution) return;
 
+				if (execution.status === 'success') {
+					this.processSuccessExecution(session);
+					return;
+				}
+
 				if (session.nodeWaitingForChatResponse) {
 					this.waitForChatResponseOrContinue(execution, session);
 					return;
@@ -188,11 +243,6 @@ export class ChatService {
 
 				if (execution.status === 'waiting') {
 					await this.processWaitingExecution(execution, session, sessionKey);
-					return;
-				}
-
-				if (execution.status === 'success') {
-					this.processSuccessExecution(session);
 					return;
 				}
 			} catch (e) {
@@ -219,17 +269,26 @@ export class ChatService {
 
 				if (!session) return;
 
-				const message = this.stringifyRawData(data);
+				let parsed: unknown;
+				try {
+					parsed = jsonParse(this.stringifyRawData(data));
+				} catch {
+					// Ignore frames that aren't valid JSON
+					return;
+				}
 
-				if (message === N8N_HEARTBEAT_ACK) {
+				if (isHeartbeatAck(parsed)) {
 					session.lastHeartbeat = Date.now();
 					return;
 				}
 
 				const executionId = session.executionId;
-
-				await this.resumeExecution(executionId, this.parseChatMessage(message), sessionKey);
-				session.nodeWaitingForChatResponse = undefined;
+				const resumed = await this.resumeExecution(
+					executionId,
+					this.parseChatMessage(parsed),
+					sessionKey,
+				);
+				if (resumed) session.nodeWaitingForChatResponse = undefined;
 			} catch (e) {
 				const error = ensureError(e);
 				this.errorReporter.error(error);
@@ -240,25 +299,54 @@ export class ChatService {
 		};
 	}
 
-	private async resumeExecution(executionId: string, message: ChatMessage, sessionKey: string) {
+	private async resumeExecution(
+		executionId: string,
+		message: ChatMessage,
+		sessionKey: string,
+	): Promise<boolean> {
 		const execution = await this.getExecutionOrCleanupSession(executionId, sessionKey);
-		if (!execution || execution.status !== 'waiting') return;
+		if (!execution || execution.status !== 'waiting') return false;
+
+		// A chat message may only resume nodes designed to accept one (see
+		// ChatExecutionManager.canResumeOverChat); refuse everything else,
+		// whatever token is presented. Log the refusal so the denial is visible
+		// (probing / "why won't my chat resume") rather than silent.
+		if (!this.executionManager.canResumeOverChat(execution)) {
+			// Resolve the same node the gate checked (a tool-executor entry redirects to
+			// the wrapped tool) so the diagnostic names the node that was refused.
+			const nodeType = this.executionManager.resolveResumeNodeType(execution);
+			this.logger.warn(
+				`Refused chat resume for execution ${executionId}: suspended node (type: ${nodeType ?? 'unknown'}) is not resumable over chat`,
+			);
+			return false;
+		}
+
 		await this.executionManager.runWorkflow(execution, message);
+		return true;
 	}
 
 	private async getExecutionOrCleanupSession(executionId: string, sessionKey: string) {
 		const execution = await this.executionManager.findExecution(executionId);
-
+		const session = this.sessions.get(sessionKey);
 		if (!execution || ['error', 'canceled', 'crashed'].includes(execution.status)) {
-			const session = this.sessions.get(sessionKey);
-
 			if (!session) return null;
 
 			this.cleanupSession(session, sessionKey);
 			return null;
 		}
 
-		if (execution.status === 'running') return null;
+		if (execution.status === 'running') {
+			if (session?.nodeWaitingForChatResponse) {
+				// if the execution is running and there is a node waiting for a
+				// chat response it means that the execution was resumed by a
+				// form, so we send a continue message to the frontend to let it
+				// know that no user message is expected
+				sendFrame(session.connection, { type: ServerFrameType.CONTINUE });
+				session.nodeWaitingForChatResponse = undefined;
+			}
+
+			return null;
+		}
 
 		return execution;
 	}
@@ -266,8 +354,9 @@ export class ChatService {
 	private stringifyRawData(data: RawData) {
 		const buffer = Array.isArray(data)
 			? Buffer.concat(data.map((chunk) => Buffer.from(chunk)))
-			: Buffer.from(data);
-
+			: data instanceof ArrayBuffer
+				? Buffer.from(data)
+				: data;
 		return buffer.toString('utf8');
 	}
 
@@ -277,9 +366,9 @@ export class ChatService {
 		if (sessionKey) this.sessions.delete(sessionKey);
 	}
 
-	private parseChatMessage(message: string): ChatMessage {
+	private parseChatMessage(parsed: unknown): ChatMessage {
 		try {
-			const parsedMessage = chatMessageSchema.parse(jsonParse(message));
+			const parsedMessage = chatMessageSchema.parse(parsed);
 
 			if (parsedMessage.files) {
 				parsedMessage.files = parsedMessage.files.map((file) => ({
@@ -311,7 +400,7 @@ export class ChatService {
 					this.cleanupSession(session, key);
 				} else {
 					try {
-						session.connection.send(N8N_HEARTBEAT);
+						sendFrame(session.connection, { type: ServerFrameType.HEARTBEAT });
 					} catch (e) {
 						this.cleanupSession(session, key);
 						const error = ensureError(e);
