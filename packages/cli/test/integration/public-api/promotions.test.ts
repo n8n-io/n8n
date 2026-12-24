@@ -45,7 +45,6 @@ import { PromotionChangeService } from '@/modules/promotions.ee/promotion-change
 import { PromotionEnvironmentLockService } from '@/modules/promotions.ee/promotion-environment-lock.service';
 import { PromotionEnvironmentResolver } from '@/modules/promotions.ee/promotion-environment.resolver';
 import { PromotionProvidersService } from '@/modules/promotions.ee/promotion-providers.service';
-import { PromotionRemoteBranchMissingError } from '@/modules/promotions.ee/promotions-git.error';
 import { PromotionsGitService } from '@/modules/promotions.ee/promotions-git.service';
 import { PromotionsService } from '@/modules/promotions.ee/promotions.service';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
@@ -134,6 +133,13 @@ describe('Promotions in Public API', () => {
 			.mockRejectedValue(new BadRequestError('Clone stopped for test'));
 		onTestFinished(() => clone.mockRestore());
 		return clone;
+	}
+
+	function skipRepositoryRemoval() {
+		const removal = vi
+			.spyOn(Container.get(PromotionsService), 'removeProjectFromProjectEnvironment')
+			.mockResolvedValueOnce({});
+		onTestFinished(() => removal.mockRestore());
 	}
 
 	/** Resets the settings. No stored row, as on an instance that upgrades to this version. */
@@ -262,9 +268,15 @@ describe('Promotions in Public API', () => {
 
 		const environment = await agent.get('/promotions/environments/not-a-uuid');
 		const missingProjects = await agent.get('/promotions/environments/not-a-uuid/missing-projects');
+		const deleted = await agent.delete('/promotions/environments/not-a-uuid');
+		const unlinked = await agent.delete(
+			`/promotions/environments/not-a-uuid/projects/${randomUUID()}`,
+		);
 
 		expect(environment.status).toBe(400);
 		expect(missingProjects.status).toBe(400);
+		expect(deleted.status).toBe(400);
+		expect(unlinked.status).toBe(400);
 	});
 
 	describe('settings', () => {
@@ -2470,14 +2482,14 @@ describe('Promotions in Public API', () => {
 			expect(list.status).toBe(200);
 			expect(list.body).toEqual({ projectIds: [project.id] });
 
-			const clone = failClone();
+			failClone();
 			const failed = await agent.delete(`/promotions/environments/${id}/projects/${project.id}`);
 			expect(failed.status).toBe(400);
 			expect(failed.body.message).toBe('Clone stopped for test');
 			const list2 = await agent.get(`/promotions/environments/${id}/projects`);
 			expect(list2.body).toEqual({ projectIds: [project.id] });
 
-			clone.mockRejectedValue(new PromotionRemoteBranchMissingError('main'));
+			skipRepositoryRemoval();
 			const remove = await agent.delete(`/promotions/environments/${id}/projects/${project.id}`);
 			expect(remove.status).toBe(200);
 			expect(remove.body).toEqual({});
@@ -2627,11 +2639,32 @@ describe('Promotions in Public API', () => {
 				(await agent.post(`/promotions/environments/${id}/projects/${project.id}`)).status,
 			).toBe(200);
 
-			failClone().mockRejectedValue(new PromotionRemoteBranchMissingError('main'));
+			skipRepositoryRemoval();
 			expect((await agent.delete(`/promotions/environments/${id}`)).status).toBe(200);
 
 			expect(await linkOf(project.id)).toBeNull();
 			expect(await providerRows().count()).toBe(0);
+		});
+
+		it('refuses to remove a project or delete the environment with a key without promotions:manageEnvironments', async () => {
+			const agent = testServer.publicApiAgentFor(owner);
+			const id = await createProjectEnvironment(agent, 'First');
+			const project = await createTeamProject('Team project', owner);
+			expect(
+				(await agent.post(`/promotions/environments/${id}/projects/${project.id}`)).status,
+			).toBe(200);
+			const readOnly = testServer.publicApiAgentFor(
+				await createOwnerWithApiKey({ scopes: ['promotions:readEnvironments'] }),
+			);
+
+			const unlinked = await readOnly.delete(
+				`/promotions/environments/${id}/projects/${project.id}`,
+			);
+			const deleted = await readOnly.delete(`/promotions/environments/${id}`);
+
+			expect(unlinked.status).toBe(403);
+			expect(deleted.status).toBe(403);
+			expect(await linkOf(project.id)).toMatchObject({ environmentId: id });
 		});
 
 		it('removes the link when the project is deleted', async () => {
