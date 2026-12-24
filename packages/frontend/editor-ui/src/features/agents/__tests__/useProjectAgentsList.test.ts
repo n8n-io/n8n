@@ -205,6 +205,7 @@ describe('useProjectAgentsList', () => {
 				},
 				hasConfig: true,
 				skillVersions: {},
+				draftIncludesN8nChat: false,
 				publishedIncludesN8nChat: false,
 			},
 		]);
@@ -246,7 +247,7 @@ describe('useProjectAgentsList', () => {
 		expect(list.value?.[0]).toMatchObject({ publishedIncludesN8nChat: true });
 	});
 
-	it('does not mark an agent whose draft has n8n Chat but whose published version does not', async () => {
+	it('distinguishes draft-only n8n Chat from published Chat', async () => {
 		listAgents.mockResolvedValueOnce([{ id: 'a1', name: 'Agent One' }]);
 		const { list, ensureLoaded } = useProjectAgentsList(ref('p1'));
 
@@ -285,7 +286,10 @@ describe('useProjectAgentsList', () => {
 			skillVersions: {},
 		});
 
-		expect(list.value?.[0]).toMatchObject({ publishedIncludesN8nChat: false });
+		expect(list.value?.[0]).toMatchObject({
+			draftIncludesN8nChat: true,
+			publishedIncludesN8nChat: false,
+		});
 	});
 
 	it('reactively removes cached agents after delete', async () => {

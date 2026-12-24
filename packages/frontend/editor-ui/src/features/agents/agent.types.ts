@@ -57,6 +57,8 @@ export function toAgentListItem(agent: Agent | AgentListItem): AgentListItem {
 		personalisation: agent.config?.personalisation ?? null,
 		hasConfig: agent.config !== null,
 		skillVersions: agent.skillVersions,
+		draftIncludesN8nChat:
+			agent.config?.integrations?.some(({ type }) => type === N8N_CHAT_INTEGRATION_TYPE) ?? false,
 		publishedIncludesN8nChat:
 			agent.activeVersion?.integrations.some(({ type }) => type === N8N_CHAT_INTEGRATION_TYPE) ??
 			false,
