@@ -243,6 +243,9 @@ export const overrides = {
 	getSecurityPolicy: { exclude: 'Not reviewed yet' },
 	updateSecurityPolicy: { exclude: 'Not reviewed yet' },
 
+	getAssistantSettings: { exclude: 'Not reviewed yet' },
+	updateAssistantSettings: { exclude: 'Not reviewed yet' },
+
 	getLdapConfiguration: { exclude: 'Not reviewed yet' },
 	getLdapSync: { exclude: 'Not reviewed yet' },
 	runLdapSync: { exclude: 'Not reviewed yet' },

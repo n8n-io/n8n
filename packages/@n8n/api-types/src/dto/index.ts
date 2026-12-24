@@ -87,6 +87,10 @@ export { InstanceAiRenameThreadRequestDto } from './instance-ai/instance-ai-rena
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 export { UnpublishedWorkflowsReminderShownDto } from './instance-ai/unpublished-workflows-reminder.dto';
 export { TrackPageHideEventRequestDto } from './telemetry/track-page-hide-event-request.dto';
+export {
+	AssistantSettingsPublicDto,
+	UpdateAssistantSettingsPublicDto,
+} from './assistant/assistant-settings-public.dto';
 export { AssistantThreadTabsRequestDto } from './assistant/assistant-thread-tabs-request.dto';
 export { AssistantSetupCredentialMetadataRequestDto } from './assistant/assistant-setup-credential-metadata-request.dto';
 export { AssistantDismissContextKeyRequestDto } from './assistant/assistant-dismiss-context-key-request.dto';

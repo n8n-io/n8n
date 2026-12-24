@@ -108,6 +108,10 @@ tags:
     x-displayName: Security Policy
     x-parent: InstanceSettings
     description: Operations about the instance security policy settings
+  - name: SettingsAssistant
+    x-displayName: Settings Assistant
+    x-parent: InstanceSettings
+    description: Read and update Assistant settings for the instance.
   - name: SettingsLdap
     x-displayName: Settings LDAP
     x-parent: InstanceSettings

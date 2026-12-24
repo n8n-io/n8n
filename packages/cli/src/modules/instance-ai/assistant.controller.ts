@@ -5,11 +5,7 @@ import {
 	InstanceAiVerifySandboxRequest,
 	InstanceAiVerifySearchRequest,
 } from '@n8n/api-types';
-import type {
-	InstanceAiAdminSettingsResponse,
-	InstanceAiApprovalPreferences,
-} from '@n8n/api-types';
-import { ModuleRegistry } from '@n8n/backend-common';
+import type { InstanceAiApprovalPreferences } from '@n8n/api-types';
 import { AuthenticatedRequest } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { Body, Get, GlobalScope, OnPubSubEvent, Post, Put, RestController } from '@n8n/decorators';
@@ -17,14 +13,11 @@ import { ForbiddenError } from '@n8n/errors';
 import type { Response } from 'express';
 
 import { InstanceAiApprovalModeService } from './approval-review/approval-mode.service';
-import { InstanceAiBrowserSessionService } from './browser/instance-ai-browser-session.service';
-import { InstanceAiErrorReporterService } from './instance-ai-error-reporter.service';
+import { InstanceAiAdminSettingsService } from './instance-ai-admin-settings.service';
 import { InstanceAiModelCatalogService } from './instance-ai-model-catalog.service';
 import { InstanceAiModelService } from './instance-ai-model.service';
 import { InstanceAiSettingsService } from './instance-ai-settings.service';
 import { InstanceAiVerificationService } from './instance-ai-verification.service';
-
-import { Publisher } from '@n8n/backend-services';
 
 /**
  * Routes that both Assistant runtimes use: the settings and the credits. This
@@ -38,10 +31,7 @@ export class AssistantController {
 		private readonly settingsService: InstanceAiSettingsService,
 		private readonly modelService: InstanceAiModelService,
 		private readonly modelCatalogService: InstanceAiModelCatalogService,
-		private readonly browserSessionService: InstanceAiBrowserSessionService,
-		private readonly moduleRegistry: ModuleRegistry,
-		private readonly publisher: Publisher,
-		private readonly instanceAiErrorReporter: InstanceAiErrorReporterService,
+		private readonly adminSettingsService: InstanceAiAdminSettingsService,
 		private readonly approvalModeService: InstanceAiApprovalModeService,
 	) {}
 
@@ -79,7 +69,7 @@ export class AssistantController {
 	@Get('/settings')
 	@GlobalScope('instanceAi:manage')
 	async getAdminSettings(_req: AuthenticatedRequest) {
-		return await this.settingsService.getAdminSettings();
+		return await this.adminSettingsService.getAdminSettings();
 	}
 
 	@Get('/settings/models')
@@ -95,20 +85,7 @@ export class AssistantController {
 		_res: Response,
 		@Body payload: InstanceAiAdminSettingsUpdateRequest,
 	) {
-		const result = await this.settingsService.updateAdminSettings(payload, req.user);
-		const [publishResult] = await Promise.allSettled([
-			this.publisher.publishCommand({ command: 'reload-instance-ai-settings' }),
-			this.applyAdminSettingsSideEffects(result),
-		]);
-
-		if (publishResult.status === 'rejected') {
-			this.instanceAiErrorReporter.report(publishResult.reason, {
-				component: 'settings-publish',
-				threadId: 'admin-settings',
-			});
-		}
-
-		return result;
+		return await this.adminSettingsService.updateAdminSettings(payload, req.user);
 	}
 
 	@Post('/settings/verify/model')
@@ -155,40 +132,6 @@ export class AssistantController {
 
 	@OnPubSubEvent('reload-instance-ai-settings', { instanceType: 'main' })
 	async reloadAdminSettings() {
-		await this.settingsService.reloadFromDb();
-		await this.applyAdminSettingsSideEffects({
-			enabled: this.settingsService.isInstanceAiEnabled(),
-			browserUseEnabled: this.settingsService.isBrowserUseEnabled(),
-		});
-	}
-
-	private async applyAdminSettingsSideEffects(
-		settings: Pick<InstanceAiAdminSettingsResponse, 'enabled' | 'browserUseEnabled'>,
-	) {
-		const sideEffects: Array<() => Promise<void> | void> = [
-			async () => {
-				await this.moduleRegistry.refreshModuleSettings('instance-ai');
-			},
-			async () => {
-				await this.moduleRegistry.refreshModuleSettings('agents');
-			},
-			// The knowledge settings carry whether the sandbox has a connection.
-			async () => {
-				await this.moduleRegistry.refreshModuleSettings('knowledge');
-			},
-		];
-		if (!settings.enabled || !settings.browserUseEnabled) {
-			sideEffects.push(async () => await this.browserSessionService.shutdown());
-		}
-
-		const results = await Promise.allSettled(sideEffects.map(async (apply) => await apply()));
-		for (const result of results) {
-			if (result.status === 'rejected') {
-				this.instanceAiErrorReporter.report(result.reason, {
-					component: 'settings-side-effects',
-					threadId: 'admin-settings',
-				});
-			}
-		}
+		await this.adminSettingsService.reloadAdminSettings();
 	}
 }
