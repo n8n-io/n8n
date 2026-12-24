@@ -13,6 +13,7 @@ import type {
 	KnowledgeCollectionLinkChange,
 } from '@/modules/knowledge/collections/knowledge-collection-catalog.service';
 import type { KnowledgeFileCleanupService } from '@/modules/knowledge/files/knowledge-file-cleanup.service';
+import { KnowledgeOwnFilesService } from '@/modules/knowledge/files/knowledge-own-files.service';
 import type {
 	KnowledgeFileService,
 	KnowledgeFileUploadResult,
@@ -31,6 +32,7 @@ vi.unmock('node:fs/promises');
 const agentId = 'agent-1';
 const projectId = 'project-1';
 const scope: KnowledgeConsumerScope = { kind: 'agent', projectId, agentId };
+const user = mock<User>({ id: 'user-1' });
 
 function makeMulterFile(overrides: Partial<Express.Multer.File> = {}): Express.Multer.File {
 	return {
@@ -73,11 +75,28 @@ describe('AgentKnowledgeService', () => {
 	let knowledgeFileCleanupService: Mocked<KnowledgeFileCleanupService>;
 	let collectionCatalogService: Mocked<KnowledgeCollectionCatalogService>;
 	let logger: Mocked<Logger>;
+	let ownFilesService: KnowledgeOwnFilesService;
 	let service: AgentKnowledgeService;
 
 	function makeService(
-		knowledgeAvailabilityService: KnowledgeAvailabilityService = makeKnowledgeAvailabilityService(),
+		knowledgeAvailabilityService: KnowledgeAvailabilityService = makeKnowledgeAvailabilityService({
+			collectionsFlag: false,
+		}),
 	) {
+		ownFilesService = new KnowledgeOwnFilesService(
+			knowledgeAvailabilityService,
+			knowledgeFileService,
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+		);
+		vi.spyOn(ownFilesService, 'deleteAll').mockResolvedValue();
 		return new AgentKnowledgeService(
 			agentRepository,
 			knowledgeFileService,
@@ -86,6 +105,7 @@ describe('AgentKnowledgeService', () => {
 			projectDeletion,
 			knowledgeFileCleanupService,
 			collectionCatalogService,
+			ownFilesService,
 			logger,
 		);
 	}
@@ -95,6 +115,7 @@ describe('AgentKnowledgeService', () => {
 		agentRepository = mock<AgentRepository>();
 		agentRepository.findByIdAndProjectId.mockResolvedValue({ id: agentId, projectId } as never);
 		knowledgeFileService = mock<KnowledgeFileService>();
+		knowledgeFileService.listFiles.mockResolvedValue([]);
 		knowledgeRetrievalService = mock<KnowledgeRetrievalService>();
 		projectDeletion = mock<AgentProjectDeletionRepository>();
 		projectDeletion.withWritableProject.mockImplementation(
@@ -120,7 +141,9 @@ describe('AgentKnowledgeService', () => {
 			return [uploadedFile];
 		});
 
-		await expect(service.uploadFiles(agentId, projectId, files)).resolves.toEqual([uploadedFile]);
+		await expect(service.uploadFiles(user, agentId, projectId, files)).resolves.toEqual([
+			uploadedFile,
+		]);
 
 		expect(knowledgeFileService.uploadFiles).toHaveBeenCalledWith(
 			scope,
@@ -242,10 +265,10 @@ describe('AgentKnowledgeService', () => {
 		},
 	);
 
-	it('deletes all files of the agent through the knowledge module', async () => {
+	it('deletes all own files of the agent through the knowledge module', async () => {
 		await expect(service.deleteAllFilesForAgent(projectId, agentId)).resolves.toBeUndefined();
 
-		expect(knowledgeFileService.deleteAll).toHaveBeenCalledWith(scope);
+		expect(ownFilesService.deleteAll).toHaveBeenCalledWith(scope);
 		expect(knowledgeFileCleanupService.deleteStoredBytes).not.toHaveBeenCalled();
 	});
 
@@ -256,7 +279,10 @@ describe('AgentKnowledgeService', () => {
 	});
 
 	it.each([
-		['uploadFiles', async () => await service.uploadFiles(agentId, projectId, [makeMulterFile()])],
+		[
+			'uploadFiles',
+			async () => await service.uploadFiles(user, agentId, projectId, [makeMulterFile()]),
+		],
 		['listFiles', async () => await service.listFiles(agentId, projectId)],
 		['readFileContent', async () => await service.readFileContent(agentId, projectId, 'file-1')],
 		['warmKnowledgeSandbox', async () => await service.warmKnowledgeSandbox(agentId, projectId)],
@@ -274,7 +300,10 @@ describe('AgentKnowledgeService', () => {
 	});
 
 	it.each([
-		['uploadFiles', async () => await service.uploadFiles(agentId, projectId, [makeMulterFile()])],
+		[
+			'uploadFiles',
+			async () => await service.uploadFiles(user, agentId, projectId, [makeMulterFile()]),
+		],
 		['deleteFile', async () => await service.deleteFile(agentId, projectId, 'file-1')],
 	])('rejects %s for an archived agent, and still lists its files', async (_name, call) => {
 		agentRepository.findByIdAndProjectId.mockResolvedValue({
@@ -299,7 +328,7 @@ describe('AgentKnowledgeService', () => {
 			await writeFile(tempFilePath, 'hello');
 
 			await expect(
-				service.uploadFiles(agentId, projectId, [makeMulterFile({ path: tempFilePath })]),
+				service.uploadFiles(user, agentId, projectId, [makeMulterFile({ path: tempFilePath })]),
 			).rejects.toThrow(NotFoundError);
 
 			await expect(access(tempFilePath)).rejects.toThrow();
@@ -316,7 +345,7 @@ describe('AgentKnowledgeService', () => {
 		it.each([
 			[
 				'uploadFiles',
-				async () => await service.uploadFiles(agentId, projectId, [makeMulterFile()]),
+				async () => await service.uploadFiles(user, agentId, projectId, [makeMulterFile()]),
 			],
 			[
 				'uploadTextFiles',
@@ -342,7 +371,7 @@ describe('AgentKnowledgeService', () => {
 		it('deletes stored bytes without the file entity before the agent deletion cascade', async () => {
 			await service.deleteAllFilesForAgent(projectId, agentId);
 
-			expect(knowledgeFileService.deleteAll).not.toHaveBeenCalled();
+			expect(ownFilesService.deleteAll).not.toHaveBeenCalled();
 			expect(knowledgeFileCleanupService.deleteStoredBytes).toHaveBeenCalledWith(scope);
 		});
 
@@ -354,7 +383,6 @@ describe('AgentKnowledgeService', () => {
 	});
 
 	describe('collections', () => {
-		const user = mock<User>({ id: 'user-1' });
 		const collectionRef = { projectId, collectionId: 'collection-1' };
 
 		it('lists the collections of an agent of the project', async () => {

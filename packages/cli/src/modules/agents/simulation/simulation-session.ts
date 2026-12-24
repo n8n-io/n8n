@@ -198,6 +198,8 @@ export class SimulationSession {
 
 	private lostWorldDetail: string | undefined;
 
+	private onLostWorldShown: (() => void) | undefined;
+
 	private readonly activeCalls = new AsyncLocalStorage<ActiveToolCall>();
 
 	private readonly decisions = new Map<string, ToolCallSimulation>();
@@ -258,11 +260,23 @@ export class SimulationSession {
 		}
 	}
 
+	/**
+	 * The next tool call tells the user, then calls `onShown`. A message that already waits stays,
+	 * and `onShown` is then not called, because the user does not see `detail`.
+	 */
+	noteLostWorld(detail: string, onShown: () => void): void {
+		if (this.lostWorldDetail) return;
+		this.lostWorldDetail = detail;
+		this.onLostWorldShown = onShown;
+	}
+
 	/** The first tool call after a lost world tells the user, so the chat never goes on silently. */
 	private withLostWorldDetail(decision: ToolCallSimulation): ToolCallSimulation {
 		const lost = this.lostWorldDetail;
 		if (!lost) return decision;
 		this.lostWorldDetail = undefined;
+		this.onLostWorldShown?.();
+		this.onLostWorldShown = undefined;
 		return { ...decision, detail: decision.detail ? `${lost} ${decision.detail}` : lost };
 	}
 
@@ -452,8 +466,10 @@ export class SimulationSession {
 	 */
 	routeLookup(additionalData: IWorkflowExecuteAdditionalData): {
 		failure: () => string | undefined;
+		served: () => boolean;
 	} {
 		let failure: string | undefined;
+		let served = false;
 		const fail = (detail: string) => {
 			failure ??= detail;
 			return new OperationalError(detail);
@@ -488,6 +504,7 @@ export class SimulationSession {
 				throw fail(reply.detail ?? 'The test world does not support this request yet.');
 			}
 			if (reply.source !== 'world_state') throw fail(MADE_UP_LOOKUP);
+			served = true;
 			return {
 				body: NULL_BODY_STATUSES.has(reply.status) ? null : reply.body,
 				headers: reply.headers ?? {},
@@ -498,7 +515,7 @@ export class SimulationSession {
 		additionalData.nodeRequestGuard = async () => {
 			throw fail('The test world does not answer this request.');
 		};
-		return { failure: () => failure };
+		return { failure: () => failure, served: () => served };
 	}
 
 	private preflight(

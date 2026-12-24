@@ -37,6 +37,10 @@ export const ENGINE_POSTGRES = /-engine-postgres$/;
 const byName = (containers: Container[]): Container[] =>
 	[...containers].sort((a, b) => a.getName().localeCompare(b.getName(), 'en', { numeric: true }));
 
+/** Cuts the name so that a container name with the longest service suffix is a valid host name of 63 characters. */
+const projectNameOf = (name: string): string =>
+	`harness-${name.slice(0, 14)}-${process.pid}-${Date.now().toString(36)}`;
+
 const running = new Set<HarnessStack>();
 const starting = new Set<Promise<unknown>>();
 
@@ -97,7 +101,7 @@ export class HarnessStack {
 		const hooks = parseHookSpecs(options.hooks ?? []);
 		const mains = options.mains ?? 1;
 		const creating = createN8NStack({
-			projectName: `harness-${options.name}-${process.pid}-${Date.now().toString(36)}`,
+			projectName: projectNameOf(options.name),
 			postgres: true,
 			mains,
 			workers: options.workers,

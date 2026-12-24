@@ -10,6 +10,9 @@ export const LINEAR_NODE_QUERIES = {
 		'query Teams($first:Int $after:String){teams(first:$first after:$after){nodes{id name}pageInfo{hasNextPage endCursor}}}',
 	getStates:
 		'query States($first:Int $after:String $filter:WorkflowStateFilter){workflowStates(first:$first after:$after filter:$filter){nodes{id name} pageInfo{hasNextPage endCursor}}}',
+	/** The Labels setting of version 2 of the node (`nodes/Linear/v2/methods.ts`). */
+	getLabels:
+		'query Load($first:Int $after:String){issueLabels(first:$first after:$after){nodes{id name}pageInfo{hasNextPage endCursor}}}',
 	createIssue:
 		'mutation IssueCreate($title:String! $teamId:String! $description:String $assigneeId:String $priorityId:Int $stateId:String){issueCreate(input:{title:$title description:$description teamId:$teamId assigneeId:$assigneeId priority:$priorityId stateId:$stateId}){success issue{id identifier title priority archivedAt assignee{id displayName email}state{id name}createdAt creator{id displayName email}team{id name}description dueDate cycle{id name}}}}',
 	deleteIssue: 'mutation IssueDelete($issueId:String!){issueDelete(id:$issueId){success}}',

@@ -202,10 +202,7 @@
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
 			"passThroughEnv": ["CHANGED_FILES"],
-			"inputs": [
-				"$TURBO_DEFAULT$",
-				"$TURBO_ROOT$/packages/quality/testing/playwright/tests/infrastructure/fault-harness/**"
-			]
+			"inputs": ["$TURBO_DEFAULT$", "../playwright/tests/infrastructure/fault-harness/**"]
 		},
 		"@n8n/oxlint-config#test": {
 			"dependsOn": ["^build:lint-config", "build:lint-config", "//#test-inputs"],
@@ -253,10 +250,7 @@
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
 			"passThroughEnv": ["CHANGED_FILES"],
-			"inputs": [
-				"$TURBO_DEFAULT$",
-				"$TURBO_ROOT$/packages/quality/testing/playwright/tests/infrastructure/fault-harness/**"
-			]
+			"inputs": ["$TURBO_DEFAULT$", "../playwright/tests/infrastructure/fault-harness/**"]
 		},
 		"@n8n/oxlint-config#test:unit": {
 			"dependsOn": ["^build:lint-config", "build:lint-config", "//#test-inputs"],

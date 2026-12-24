@@ -65,6 +65,7 @@ describe('Knowledge collection repositories', () => {
 		return id;
 	}
 
+	/** In the project of the agent, so only the kind keeps it out of the shared lookups. */
 	async function createPrivateCollection(agentId: string): Promise<string> {
 		const id = generateNanoId();
 		await collectionTable.insert({
@@ -73,6 +74,7 @@ describe('Knowledge collection repositories', () => {
 			slug: `agent_${id}`.slice(0, 24),
 			kind: 'agent',
 			agentId,
+			projectId,
 		});
 
 		return id;
@@ -98,13 +100,13 @@ describe('Knowledge collection repositories', () => {
 			const otherProjectId = (await createTeamProject()).id;
 
 			await expect(
-				collectionRepo.findByIdAndProjectId(collectionId, projectId, {}),
+				collectionRepo.findSharedByIdAndProjectId(collectionId, projectId, {}),
 			).resolves.toMatchObject({ id: collectionId, projectId });
 			await expect(
-				collectionRepo.findByIdAndProjectId(collectionId, otherProjectId, {}),
+				collectionRepo.findSharedByIdAndProjectId(collectionId, otherProjectId, {}),
 			).resolves.toBeNull();
 			await expect(
-				collectionRepo.findByIdAndProjectId('missing', projectId, {}),
+				collectionRepo.findSharedByIdAndProjectId('missing', projectId, {}),
 			).resolves.toBeNull();
 		});
 

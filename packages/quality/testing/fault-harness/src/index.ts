@@ -1,6 +1,6 @@
 export { FILES } from './hooks/spec';
 export { hook } from './hooks/control';
-export { scenarioFixture } from './fixture';
+export { scenarioFixture, type ScenarioFixtures } from './fixture';
 export { HarnessStack, stopAllStacks } from './stack';
 export { network } from './network';
 export { freeze, signal, startAgain, until, waitForExit, waitForLog } from './process';
