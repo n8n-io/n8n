@@ -353,6 +353,15 @@ describe('Linear GraphQL API', () => {
 			});
 		});
 
+		it('gives no issue for an empty ID, also when an issue has no state or assignee', async () => {
+			await gql(CREATE_V2, { input: { title: 'No state', teamId: team, stateId: '' } });
+
+			for (const field of ['team', 'state', 'assignee']) {
+				expect(await titles({ [field]: { id: { eq: '' } } })).toEqual([]);
+			}
+			expect(await titles(anyOf(''))).toEqual([]);
+		});
+
 		it('filters by the state and by the assignee', async () => {
 			// The newest state of the list: Canceled.
 			const [stateId, assigneeId] = [await firstId('workflowStates'), await firstId('users')];

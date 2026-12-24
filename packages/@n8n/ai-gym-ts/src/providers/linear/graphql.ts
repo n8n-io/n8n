@@ -262,11 +262,13 @@ function issueFilter(context: ServiceContext, doc: Doc): (issue: StoredRecord) =
 	const anyLabel = filterStrings(doc, ['labels', 'some', 'id', 'in'], MAX_FILTER_TEXT);
 	const includeArchived = argBool(doc, 'includeArchived') ?? false;
 	const lower = (value: unknown) => str(value).toLowerCase();
+	// An issue without a state or an assignee holds `''`, so an empty ID must match nothing.
+	const hasId = (value: unknown, id: string) => id !== '' && value === id;
 	return (issue) => {
 		if (!includeArchived && str(issue.archivedAt)) return false;
 		if (teamId !== undefined && issue.teamId !== teamId) return false;
-		if (stateId !== undefined && issue.stateId !== stateId) return false;
-		if (assigneeId !== undefined && issue.assigneeId !== assigneeId) return false;
+		if (stateId !== undefined && !hasId(issue.stateId, stateId)) return false;
+		if (assigneeId !== undefined && !hasId(issue.assigneeId, assigneeId)) return false;
 		if (anyLabel && !labelIds(issue).some((id) => anyLabel.includes(id))) return false;
 		// An empty string is a filter value too: it matches no team or state, not all of them.
 		if (teamName !== undefined || teamKey !== undefined) {
