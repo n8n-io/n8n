@@ -412,8 +412,8 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	/**
-	 * Allow an expired cert only if renewal was not refused, expiry is its only
-	 * fault, and an active entitlement grants multi-main.
+	 * An expired cert can start multi-main so that a late renewal does not stop the
+	 * instance. A refused renewal or a second fault must stop it.
 	 * Followers retry with exponential backoff because the leader may
 	 * not have written the cert to the database yet when the follower starts up.
 	 */

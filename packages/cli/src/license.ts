@@ -105,7 +105,7 @@ export class License implements LicenseProvider {
 
 	private hasWarnedShortDeviceFingerprint = false;
 
-	/** Errors the SDK passed to `onRenewalFailure`. It does not pass failures of superseded attempts. */
+	/** The SDK does not report superseded attempts, or errors from before it sends the request. */
 	private readonly reportedRenewalFailures = new WeakSet<Error>();
 
 	private readonly loggedPlanNameMismatches = new Set<string>();
@@ -496,11 +496,12 @@ export class License implements LicenseProvider {
 
 		// Success is recorded in `onLicenseRenewed`, which the SDK calls on every successful renewal.
 		const attemptAt = new Date();
+		const before = await this.loadPersistedRenewalHealth();
 		const wasDue = this.manager.isRenewalDue();
 		try {
 			await this.manager.renewIfDue();
 		} catch (error: unknown) {
-			if (error instanceof Error && this.reportedRenewalFailures.has(error)) {
+			if (error instanceof Error && (await this.isCurrentFailure(error, before))) {
 				await this.recordRenewalFailure(attemptAt, error, getRenewalErrorKind(error));
 			}
 			throw error;
@@ -508,6 +509,20 @@ export class License implements LicenseProvider {
 
 		// A renewal that stops being due (an entitlement-end window closed) never reaches `onLicenseRenewed`.
 		if (!wasDue) await this.endFailureStreak();
+	}
+
+	/**
+	 * The SDK cannot see what another instance recorded during this attempt. A newer success
+	 * or refusal from there must stay.
+	 */
+	private async isCurrentFailure(error: Error, before: PersistedRenewalHealth): Promise<boolean> {
+		if (!this.reportedRenewalFailures.has(error)) return false;
+
+		const now = await this.loadPersistedRenewalHealth();
+		const renewed = now.lastRenewalSuccessAt !== before.lastRenewalSuccessAt;
+		const refused =
+			now.lastRenewalErrorKind === 'refused' && before.lastRenewalErrorKind !== 'refused';
+		return !renewed && !refused;
 	}
 
 	private async endFailureStreak(): Promise<void> {
@@ -525,11 +540,12 @@ export class License implements LicenseProvider {
 			return;
 		}
 
+		const before = await this.loadPersistedRenewalHealth();
 		try {
 			await this.manager.renew();
 		} catch (error: unknown) {
 			// A manual failure changes the grace state, but not the background failure streak.
-			if (error instanceof Error && this.reportedRenewalFailures.has(error)) {
+			if (error instanceof Error && (await this.isCurrentFailure(error, before))) {
 				await this.saveRenewalErrorKind(getRenewalErrorKind(error) ?? null);
 			}
 			throw error;

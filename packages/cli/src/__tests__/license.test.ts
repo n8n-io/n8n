@@ -2,12 +2,7 @@ import type { Logger } from '@n8n/backend-common';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import type { GlobalConfig } from '@n8n/config';
 import type { Settings, SettingsRepository } from '@n8n/db';
-import type {
-	InvalidCertReason,
-	RenewalErrorKind,
-	TEntitlement,
-	TLicenseCertObj,
-} from '@n8n_io/license-sdk';
+import type { InvalidCertReason, RenewalErrorKind, TEntitlement } from '@n8n_io/license-sdk';
 import { LicenseManager } from '@n8n_io/license-sdk';
 import type { InstanceSettings } from 'n8n-core';
 import type { MockedClass } from 'vitest';
@@ -794,99 +789,6 @@ describe('License', () => {
 
 		afterEach(() => {
 			vi.useRealTimers();
-		});
-
-		// Use the SDK's validity and entitlement checks with an expired in-memory cert.
-		async function startWithExpiredCert(repo: SettingsRepository, instanceType: 'main' | 'worker') {
-			const sdk =
-				await vi.importActual<typeof import('@n8n_io/license-sdk')>('@n8n_io/license-sdk');
-			class ExpiredLicenseManager extends sdk.LicenseManager {
-				// Keep the same cert so that only renewal health can change its validity.
-				override async reloadStoredCert() {}
-
-				override async initialize() {
-					this.licenseCert = mock<TLicenseCertObj>({
-						tenantId: 1,
-						deviceLock: false,
-						isEphemeral: false,
-						createdAt: makeDateWithHourOffset(-48),
-						expiresAt: makeDateWithHourOffset(-24),
-						terminatesAt: makeDateWithHourOffset(96),
-						entitlements: [
-							{
-								...makePlan('enterprise', 'Enterprise', -48, true),
-								validTo: makeDateWithHourOffset(96),
-								features: { 'feat:multipleMainInstances': true, 'feat:sharing': true },
-							},
-						],
-					});
-				}
-			}
-			vi.mocked(LicenseManager).mockImplementationOnce(function (config) {
-				return new ExpiredLicenseManager(config);
-			});
-			const instance = new License(
-				mockLogger(),
-				mock<InstanceSettings>({ instanceType, isLeader: false }),
-				repo,
-				mock(),
-				mock<GlobalConfig>({ license: licenseConfig }),
-			);
-			await instance.init();
-			return instance;
-		}
-
-		it.each(['main', 'worker'] as const)(
-			'restores grace on a %s during an outage',
-			async (instanceType) => {
-				const { repo, store } = createInMemorySettingsRepo();
-				store.set(
-					SETTINGS_LICENSE_RENEWAL_HEALTH_KEY,
-					JSON.stringify({ lastRenewalErrorKind: 'tls' }),
-				);
-
-				const instance = await startWithExpiredCert(repo, instanceType);
-
-				expect(instance.isCertValid()).toBe(true);
-				expect(instance.isLicensed('feat:multipleMainInstances')).toBe(true);
-				expect(instance.isLicensed(MOCK_FEATURE_FLAG)).toBe(true);
-
-				// The cert expired 24 hours before startup. A restart must not extend grace.
-				vi.setSystemTime(makeDateWithHourOffset(48));
-				expect(instance.getInvalidReasons()).toEqual(['expired']);
-			},
-		);
-
-		it('refreshes grace on reload and drops it when another main renews', async () => {
-			const { repo } = createInMemorySettingsRepo();
-			const leader = await createLicenseInstance(repo);
-			const worker = await startWithExpiredCert(repo, 'worker');
-			expect(worker.getInvalidReasons()).toEqual(['expired']);
-
-			const error = Object.assign(new Error('timeout'), { kind: 'network' });
-			vi.mocked(leader.manager.renewIfDue).mockImplementationOnce(leader.reportAndThrow(error));
-			await expect(leader.license.renewIfDue()).rejects.toThrow('timeout');
-			await worker.reload();
-			expect(worker.isLicensed(MOCK_FEATURE_FLAG)).toBe(true);
-
-			await leader.renewSuccessfully();
-			await worker.reload();
-			expect(worker.getInvalidReasons()).toEqual(['expired']);
-			expect(worker.isLicensed(MOCK_FEATURE_FLAG)).toBe(false);
-		});
-
-		it.each([
-			{ row: { lastRenewalErrorKind: 'refused' }, expected: 'refused' },
-			{ row: { lastRenewalError: 'legacy error' }, expected: null },
-		])('does not grant grace on restart with $row', async ({ row, expected }) => {
-			const { repo, store } = createInMemorySettingsRepo();
-			store.set(SETTINGS_LICENSE_RENEWAL_HEALTH_KEY, JSON.stringify(row));
-
-			const instance = await startWithExpiredCert(repo, 'main');
-
-			expect(instance.getLastRenewalErrorKind()).toBe(expected);
-			expect(instance.getInvalidReasons()).toEqual(['expired']);
-			expect(instance.isLicensed(MOCK_FEATURE_FLAG)).toBe(false);
 		});
 
 		it('records each failed renewal once, including the renewal during leader startup', async () => {

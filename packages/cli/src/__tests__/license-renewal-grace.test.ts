@@ -76,7 +76,10 @@ function makeExpiredCert(hoursPastExpiry: number): TLicenseCertObj {
 	};
 }
 
-function stubLoadedCert(certRef: { current: TLicenseCertObj }, loadedHashRef: { current: string }) {
+function stubLoadedCert(
+	certRef: { current: TLicenseCertObj | undefined },
+	loadedHashRef: { current: string | undefined },
+) {
 	return vi
 		.spyOn(LicenseManager.prototype as unknown as { initCert: () => Promise<void> }, 'initCert')
 		.mockImplementation(async function (this: Record<string, unknown>) {
@@ -209,6 +212,24 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 
 		expect(worker.isCertValid()).toBe(true);
 		expect(worker.isLicensed(LICENSE_FEATURES.SHARING)).toBe(true);
+
+		// The cert expired 24 hours before startup. A restart must not extend grace.
+		vi.setSystemTime(new Date(BASE_TIME.getTime() + 49 * HOUR_MS));
+		expect(worker.getInvalidReasons()).toEqual(['expired']);
+	});
+
+	it('does not grant grace for a stored row that has no failure kind', async () => {
+		const { repo, store } = createInMemorySettingsRepo();
+		store.set(
+			SETTINGS_LICENSE_RENEWAL_HEALTH_KEY,
+			JSON.stringify({ lastRenewalError: 'legacy error' }),
+		);
+		stubLoadedCert({ current: makeExpiredCert(1) }, { current: 'hash-expired' });
+
+		const leader = await startInstance({ repo, instanceType: 'main', isLeader: true });
+
+		expect(leader.getLastRenewalErrorKind()).toBeNull();
+		expect(leader.getInvalidReasons()).toEqual(['expired']);
 	});
 
 	it('does not grant grace on restart after a refused failure past expiresAt', async () => {
@@ -223,19 +244,23 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 		expect(leader.isLicensed(LICENSE_FEATURES.SHARING)).toBe(false);
 	});
 
-	it('clears grace on reload() after another instance renews the certificate', async () => {
+	it('starts and clears grace on reload() as other instances record renewals', async () => {
 		const { repo, store } = createInMemorySettingsRepo();
-		seedRenewalHealth(store, 'network');
 		const certRef = { current: makeExpiredCert(24) };
 		stubLoadedCert(certRef, { current: 'hash-expired' });
 
 		const follower = await startInstance({ repo, instanceType: 'main', isLeader: false });
+		expect(follower.isCertValid()).toBe(false);
+
+		// The repository stores no cert, so keep the loaded one.
+		vi.spyOn(LicenseManager.prototype, 'reloadStoredCert').mockResolvedValue(undefined);
+		seedRenewalHealth(store, 'network');
+		await follower.reload();
 		expect(follower.isCertValid()).toBe(true);
 
 		// Another instance renews: renewalHealth resets lastRenewalErrorKind to null.
 		// Even if the cert reload leaves the expired cert in place, refreshing the
 		// failure kind clears grace immediately.
-		vi.spyOn(LicenseManager.prototype, 'reloadStoredCert').mockResolvedValueOnce(undefined);
 		seedRenewalHealth(store, null);
 
 		await follower.reload();
@@ -316,8 +341,70 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 			expect(onFailure).not.toHaveBeenCalled();
 		});
 
+		it.each(['renewIfDue', 'renew'] as const)(
+			'ignores a failed %s() after another instance renewed',
+			async (method) => {
+				const { repo, store } = createInMemorySettingsRepo();
+				const slowMain = await startLeader(repo);
+				const otherMain = await startLeader(repo);
+				const onFailure = vi.fn();
+				slowMain.onRenewalFailure(onFailure);
+
+				const slow = expect(slowMain[method]()).rejects.toThrow('Forbidden');
+				const slowRequest = await server.nextRequest();
+				const manual = otherMain.renew();
+				succeed(await server.nextRequest());
+				await manual;
+				const afterSuccess = readHealth(store);
+				refuse(slowRequest);
+				await slow;
+
+				expect(readHealth(store)).toEqual(afterSuccess);
+				expect(onFailure).not.toHaveBeenCalled();
+			},
+		);
+
+		it.each(['the same', 'another'])(
+			'keeps a manual refusal from %s instance when an older scheduled renewal then fails',
+			async (instance) => {
+				const { repo, store } = createInMemorySettingsRepo();
+				const slowMain = await startLeader(repo);
+				const manualMain = instance === 'the same' ? slowMain : await startLeader(repo);
+
+				const slow = expect(slowMain.renewIfDue()).rejects.toThrow('Connection Error');
+				const slowRequest = await server.nextRequest();
+				const manual = expect(manualMain.renew()).rejects.toThrow('Forbidden');
+				refuse(await server.nextRequest());
+				await manual;
+				slowRequest.destroy();
+				await slow;
+
+				expect(readHealth(store)).toMatchObject({ lastRenewalErrorKind: 'refused' });
+			},
+		);
+
+		it('ignores a scheduled failure that arrives after the license was cleared', async () => {
+			const { repo, store } = createInMemorySettingsRepo();
+			const leader = await startLeader(repo);
+
+			const scheduled = expect(leader.renewIfDue()).rejects.toThrow('Connection Error');
+			const slowRequest = await server.nextRequest();
+			// No stored cert is left to load.
+			stubLoadedCert({ current: undefined }, { current: undefined });
+			await leader.clear();
+			slowRequest.destroy();
+			await scheduled;
+
+			expect(readHealth(store)).toMatchObject({
+				lastRenewalErrorKind: null,
+				renewalFailingSince: null,
+			});
+		});
+
 		it('records a scheduled failure that nothing superseded', async () => {
 			const { repo, store } = createInMemorySettingsRepo();
+			// A refusal from before this attempt does not block a newer result.
+			seedRenewalHealth(store, 'refused');
 			const leader = await startLeader(repo);
 			const onFailure = vi.fn();
 			leader.onRenewalFailure(onFailure);
