@@ -34,7 +34,6 @@ import type { PrometheusSchedulerMetricsService } from '../scheduler-metrics.ser
 import type { PrometheusSsrfMetricsService } from '../ssrf-metrics.service';
 import type { PrometheusExecutionLedgerMetricsService } from '../execution-ledger-metrics.service';
 import type { PrometheusExecutionLimitsMetricsService } from '../execution-limits-metrics.service';
-import type { PrometheusLeaseMetricsService } from '../lease-metrics.service';
 import type { PrometheusLicenseMetricsService } from '../license-metrics.service';
 import type { PrometheusSsoLoginMetricsService } from '../sso-login-metrics.service';
 import type { PrometheusCodeSandboxMetricsService } from '../code-sandbox-metrics.service';
@@ -88,7 +87,6 @@ describe('database pool metrics exposition', () => {
 		memoryGuard: mock<PrometheusMemoryGuardMetricsService>({ enabled: false }),
 		executionLedger: mock<PrometheusExecutionLedgerMetricsService>({ enabled: false }),
 		executionLimits: mock<PrometheusExecutionLimitsMetricsService>({ enabled: false }),
-		lease: mock<PrometheusLeaseMetricsService>({ enabled: false }),
 		license: mock<PrometheusLicenseMetricsService>({ enabled: false }),
 		ssoLogin: mock<PrometheusSsoLoginMetricsService>({ enabled: false }),
 		modelUsage: mock<PrometheusModelUsageMetricsService>({ enabled: false }),
@@ -171,7 +169,6 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.memoryGuard,
 			disabledCollectors.executionLedger,
 			disabledCollectors.executionLimits,
-			disabledCollectors.lease,
 			disabledCollectors.license,
 			disabledCollectors.ssoLogin,
 			disabledCollectors.modelUsage,
