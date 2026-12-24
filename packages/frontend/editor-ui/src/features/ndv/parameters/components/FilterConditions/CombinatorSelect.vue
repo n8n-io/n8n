@@ -1,15 +1,16 @@
 <script setup lang="ts">
+import { N8nSelect2 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { FilterTypeCombinator } from 'n8n-workflow';
+import { computed } from 'vue';
 
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 interface Props {
 	options: FilterTypeCombinator[];
 	selected: FilterTypeCombinator;
 	readOnly: boolean;
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
 
 const emit = defineEmits<{
 	combinatorChange: [value: FilterTypeCombinator];
@@ -17,9 +18,21 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 
-const onCombinatorChange = (combinator: FilterTypeCombinator): void => {
-	emit('combinatorChange', combinator);
-};
+const combinatorItems = computed(() =>
+	props.options.map((option) => ({
+		value: option,
+		label: i18n.baseText(`filter.combinator.${option}`),
+	})),
+);
+
+function isFilterCombinator(value: unknown): value is FilterTypeCombinator {
+	return value === 'and' || value === 'or';
+}
+
+function onCombinatorChange(value: unknown): void {
+	if (!isFilterCombinator(value)) return;
+	emit('combinatorChange', value);
+}
 </script>
 
 <template>
@@ -27,15 +40,14 @@ const onCombinatorChange = (combinator: FilterTypeCombinator): void => {
 		<div v-if="readOnly || options.length === 1">
 			{{ i18n.baseText(`filter.combinator.${selected}`) }}
 		</div>
-		<N8nSelect v-else size="small" :model-value="selected" @update:model-value="onCombinatorChange">
-			<N8nOption
-				v-for="option in options"
-				:key="option"
-				:value="option"
-				:label="i18n.baseText(`filter.combinator.${option}`)"
-			>
-			</N8nOption>
-		</N8nSelect>
+		<N8nSelect2
+			v-else
+			size="small"
+			:model-value="selected"
+			:items="combinatorItems"
+			content-class="ignore-key-press-canvas"
+			@update:model-value="onCombinatorChange"
+		/>
 	</div>
 </template>
 

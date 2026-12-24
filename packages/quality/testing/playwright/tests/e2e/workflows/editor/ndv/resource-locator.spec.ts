@@ -25,10 +25,10 @@ test.describe(
 
 			await expect(n8n.ndv.getResourceLocator('documentId')).toBeVisible();
 			await expect(n8n.ndv.getResourceLocator('sheetName')).toBeVisible();
-			await expect(n8n.ndv.getResourceLocatorModeSelectorInput('documentId')).toHaveValue(
+			await expect(n8n.ndv.getResourceLocatorModeSelectorInput('documentId')).toContainText(
 				MODE_SELECTOR_LIST,
 			);
-			await expect(n8n.ndv.getResourceLocatorModeSelectorInput('sheetName')).toHaveValue(
+			await expect(n8n.ndv.getResourceLocatorModeSelectorInput('sheetName')).toContainText(
 				MODE_SELECTOR_LIST,
 			);
 		});
