@@ -300,10 +300,10 @@ echo '{"settings":{"schemaVersion":1,"baseBranchName":"main","createBranchOnProm
 provider and its credentials too, unless another environment uses the provider.
 For a Promote environment with a linked project, n8n first removes the project
 from the base branch of its repository with a commit, when the repository holds
-the project. When the Git host rejects the push, for example on a protected
-branch, n8n still deletes the environment and prints a warning on stderr: the
-files of the project are still in the repository, so remove them by hand if
-needed. Other Git errors stop the delete, and nothing changes. `--json` keeps
+the project. The provider credentials need push access to that base branch.
+When the Git host rejects the push, for example on a protected branch, n8n
+still deletes the environment and prints a warning on stderr: the files of
+the project are still in the repository, so remove them by hand if needed. Other Git errors stop the delete, and nothing changes. `--json` keeps
 the warnings in the output, and `--quiet` prints nothing. For other
 environments, nothing in the Git repository changes. The open promotion reviews
 of the environment close in n8n. Their merge requests stay open on the Git host.
@@ -1265,8 +1265,9 @@ link. Another operation on the project environment also stops it.
 
 `remove-project` with a Promote environment first removes the project from the
 base branch of its repository with a commit, when the repository holds the
-project. When the Git host rejects the push, for example on a protected branch,
-n8n still unlinks the project and prints a warning on stderr: the files of the
+project. The provider credentials need push access to that base branch. When
+the Git host rejects the push, for example on a protected branch, n8n still
+unlinks the project and prints a warning on stderr: the files of the
 project are still in the repository, so remove them by hand if needed. Other Git
 errors stop the unlink, and nothing changes. `--json` keeps the warnings in the
 output, and `--quiet` prints nothing. With an Apply environment it changes

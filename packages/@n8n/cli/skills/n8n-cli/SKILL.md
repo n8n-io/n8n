@@ -382,9 +382,10 @@ Key points:
   the link. Another operation on the project environment also stops it.
 - `remove-project` and `delete` with a Promote environment first remove the
   linked project from the base branch of its repository with a commit, when the
-  repository holds the project. When the Git host rejects the push, n8n still
-  unlinks the project or deletes the environment and warns that the files of
-  the project are still in the repository, so remove them by hand if needed.
+  repository holds the project. The provider credentials need push access to
+  that base branch. When the Git host rejects the push, n8n still unlinks the
+  project or deletes the environment and warns that the files of the project
+  are still in the repository, so remove them by hand if needed.
   Other Git errors stop the command, and nothing changes. The table output
   prints the warning on stderr, `--json` keeps it under `warnings`, and
   `--quiet` prints nothing.
