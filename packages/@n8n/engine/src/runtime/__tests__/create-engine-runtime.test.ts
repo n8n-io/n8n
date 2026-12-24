@@ -223,7 +223,8 @@ describe('createEngineRuntime', () => {
 
 	it.each<{ name: string; roles: EngineRole[]; sweeps: Array<'waits' | 'reconciliation'> }>([
 		{ name: 'step-worker only', roles: ['step-worker'], sweeps: ['waits'] },
-		{ name: 'orchestrator only', roles: ['orchestrator'], sweeps: ['reconciliation'] },
+		// The orchestrator also sweeps waits: it schedules the deadline of a retry.
+		{ name: 'orchestrator only', roles: ['orchestrator'], sweeps: ['waits', 'reconciliation'] },
 		{ name: 'api only', roles: ['api'], sweeps: [] },
 	])('runs only the sweepers of its roles ($name)', async ({ roles, sweeps }) => {
 		const sweepers = {

@@ -2,7 +2,11 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 
-import { EXPERIMENTS_TO_TRACK, RECOMMENDED_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
+import {
+	EXPERIMENTS_TO_TRACK,
+	RECOMMENDED_SKILLS_EXPERIMENT,
+	SKILLS_DISCOVER_EXPERIMENT,
+} from '@/app/constants/experiments';
 import { LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS } from '@/app/constants/localStorage';
 
 import { useRecommendedSkillsExperiment } from './useRecommendedSkillsExperiment';
@@ -36,18 +40,16 @@ describe('useRecommendedSkillsExperiment', () => {
 	});
 
 	it.each([
-		['variant', true, false],
-		['recommended_skills_and_discovery', true, true],
-		['control', false, false],
-		[undefined, false, false],
-		[true, false, false],
-		['unknown', false, false],
-	])('shows the assigned features for %s', (assigned, recommendations, discovery) => {
+		['variant', true],
+		['control', false],
+		[undefined, false],
+		[true, false],
+		['unknown', false],
+	])('sets recommendation visibility for %s', (assigned, recommendations) => {
 		getVariant.mockReturnValue(assigned);
 
 		const experiment = useRecommendedSkillsExperiment();
 		expect(experiment.showRecommendedSkills.value).toBe(recommendations);
-		expect(experiment.showDiscovery.value).toBe(discovery);
 	});
 
 	it('tracks the exposure of the experiment', () => {
@@ -56,35 +58,29 @@ describe('useRecommendedSkillsExperiment', () => {
 		expect(trackExposure).toHaveBeenCalledWith(RECOMMENDED_SKILLS_EXPERIMENT.name);
 	});
 
-	it.each(['variant', 'recommended_skills_and_discovery'])(
-		'reports the cards shown with the entry point and the variant (%s)',
-		(variant) => {
-			getVariant.mockReturnValue(variant);
-			useRecommendedSkillsExperiment().trackCardsShown('create_menu');
+	it('reports the cards shown with the entry point and the variant', () => {
+		getVariant.mockReturnValue('variant');
+		useRecommendedSkillsExperiment().trackCardsShown('create_menu');
 
-			expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_RECOMMENDED_SKILLS, {
-				entry_point: 'create_menu',
-				'$feature/143_recommended_skills': variant,
-				variant,
-			});
-		},
-	);
+		expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_RECOMMENDED_SKILLS, {
+			entry_point: 'create_menu',
+			'$feature/143_recommended_skills': 'variant',
+			variant: 'variant',
+		});
+	});
 
-	it.each(['variant', 'recommended_skills_and_discovery'])(
-		'reports the added skill with the recommended skill, the new skill and the entry point (%s)',
-		(variant) => {
-			getVariant.mockReturnValue(variant);
-			useRecommendedSkillsExperiment().trackSkillAdded('research', 'skill-1', 'empty_state');
+	it('reports the added skill with the recommended skill, the new skill and the entry point', () => {
+		getVariant.mockReturnValue('variant');
+		useRecommendedSkillsExperiment().trackSkillAdded('research', 'skill-1', 'empty_state');
 
-			expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_ADDED_RECOMMENDED_SKILL, {
-				recommended_skill_id: 'research',
-				skill_id: 'skill-1',
-				entry_point: 'empty_state',
-				'$feature/143_recommended_skills': variant,
-				variant,
-			});
-		},
-	);
+		expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_ADDED_RECOMMENDED_SKILL, {
+			recommended_skill_id: 'research',
+			skill_id: 'skill-1',
+			entry_point: 'empty_state',
+			'$feature/143_recommended_skills': 'variant',
+			variant: 'variant',
+		});
+	});
 
 	it('reports the added skill without a skill id from the agent skill picker', () => {
 		useRecommendedSkillsExperiment().trackSkillAdded('humanizer', undefined, 'agent_skill_modal');
@@ -168,7 +164,8 @@ describe('useRecommendedSkillsExperiment', () => {
 		expect(useRecommendedSkillsExperiment().addedSkillIds.value).toEqual([]);
 	});
 
-	it('registers the experiment for centralized enrollment tracking', () => {
+	it('registers both skills experiments for centralized enrollment tracking', () => {
 		expect(EXPERIMENTS_TO_TRACK).toContain(RECOMMENDED_SKILLS_EXPERIMENT.name);
+		expect(EXPERIMENTS_TO_TRACK).toContain(SKILLS_DISCOVER_EXPERIMENT.name);
 	});
 });

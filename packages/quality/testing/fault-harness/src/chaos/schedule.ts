@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /** Deterministic pseudo-random numbers from a 32-bit seed (mulberry32). */
 export function random(seed: number) {
 	let state = seed >>> 0;
@@ -16,16 +18,27 @@ export function random(seed: number) {
 }
 
 /** A container a network fault slows or cuts traffic to: a service, or an n8n container by name. */
-export type Upstream = 'postgres' | 'redis' | 'engine-postgres' | 'main' | 'engine';
+const upstream = z.enum(['postgres', 'redis', 'engine-postgres', 'main', 'engine']);
+export const MAX_TIMER_MS = 2_147_483_647;
+
+const ms = z.number().int().nonnegative().max(MAX_TIMER_MS);
+const target = z.string().min(1);
+
+const faultSchema = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('kill'), target }),
+	z.object({ kind: z.literal('stop'), target }),
+	z.object({ kind: z.literal('freeze'), target, forMs: ms }),
+	z.object({ kind: z.literal('delay'), target, to: upstream, ms, forMs: ms }),
+	z.object({ kind: z.literal('cut'), target, to: upstream, forMs: ms }),
+	z.object({ kind: z.literal('hook'), target, point: z.string().min(1), forMs: ms }),
+]);
+
+const scheduleSchema = z.array(z.object({ atMs: ms, fault: faultSchema }));
+
+export type Upstream = z.infer<typeof upstream>;
 
 /** One fault the chaos driver can apply. Targets are n8n container names: main, worker-1, ... */
-export type Fault =
-	| { kind: 'kill'; target: string }
-	| { kind: 'stop'; target: string }
-	| { kind: 'freeze'; target: string; forMs: number }
-	| { kind: 'delay'; target: string; to: Upstream; ms: number; forMs: number }
-	| { kind: 'cut'; target: string; to: Upstream; forMs: number }
-	| { kind: 'hook'; target: string; point: string; forMs: number };
+export type Fault = z.infer<typeof faultSchema>;
 
 export type FaultKind = Fault['kind'];
 
@@ -55,18 +68,27 @@ const usableKinds = (menu: MenuOptions) =>
 
 const maxFaultMs = (menu: MenuOptions) => menu.maxFaultMs ?? 8_000;
 
+const targetsFor = (menu: MenuOptions, kind: FaultKind): string[] =>
+	kind === 'kill' || kind === 'stop'
+		? (menu.restartTargets ?? menu.targets)
+		: kind === 'hook'
+			? (menu.hookTargets ?? menu.targets)
+			: menu.targets;
+
+const upstreamsFor = (menu: MenuOptions, target: string): readonly Upstream[] =>
+	menu.upstreams?.[target] ?? ['postgres', 'redis'];
+
+const allows = (menu: MenuOptions, fault: Fault): boolean =>
+	targetsFor(menu, fault.kind).includes(fault.target) &&
+	(fault.kind !== 'hook' || (menu.hookPoints ?? []).includes(fault.point)) &&
+	(!('to' in fault) || upstreamsFor(menu, fault.target).includes(fault.to));
+
 function faultFrom(rng: ReturnType<typeof random>, menu: MenuOptions): Fault {
 	const maxMs = maxFaultMs(menu);
 	const kind = rng.pick(usableKinds(menu));
-	const pool =
-		kind === 'kill' || kind === 'stop'
-			? (menu.restartTargets ?? menu.targets)
-			: kind === 'hook'
-				? (menu.hookTargets ?? menu.targets)
-				: menu.targets;
-	const target = rng.pick(pool);
+	const target = rng.pick(targetsFor(menu, kind));
 	const forMs = rng.int(1_000, maxMs);
-	const to = rng.pick(menu.upstreams?.[target] ?? (['postgres', 'redis'] as const));
+	const to = rng.pick(upstreamsFor(menu, target));
 	switch (kind) {
 		case 'kill':
 		case 'stop':
@@ -113,6 +135,17 @@ export function generateSchedule(
 		if (!schedule.some((entry) => overlaps(entry, candidate))) schedule.push(candidate);
 	}
 	return schedule.sort((a, b) => a.atMs - b.atMs);
+}
+
+/** Reads a saved schedule and rejects a fault that the menu would never generate. */
+export function parseSchedule(json: string, menu: MenuOptions): ScheduledFault[] {
+	const schedule = scheduleSchema.parse(JSON.parse(json));
+	const outside = schedule.filter(({ fault }) => !allows(menu, fault));
+	if (outside.length > 0)
+		throw new Error(
+			`faults outside the fault menu: ${outside.map(({ fault }) => describeFault(fault)).join('; ')}`,
+		);
+	return schedule;
 }
 
 export const describeFault = (fault: Fault): string =>

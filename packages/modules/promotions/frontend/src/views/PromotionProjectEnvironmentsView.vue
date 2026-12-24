@@ -51,7 +51,11 @@ import {
 	linkProjectToPromotionEnvironment,
 	type PromotionEnvironmentSummary,
 } from '../promotionsSettings.api';
-import { promotionEnvironmentBranch, promotionRepositoryLabel } from '../promotionsSettings.utils';
+import {
+	promotionDirectionIcon,
+	promotionEnvironmentBranch,
+	promotionRepositoryLabel,
+} from '../promotionsSettings.utils';
 
 const i18n = useI18n();
 const toast = useToast();
@@ -96,8 +100,17 @@ const directionItems = computed(() =>
 		label: i18n.baseText(`settings.promotions.projectEnvironments.direction.${value}`),
 	})),
 );
+// The same arrows as the Direction column, so each choice shows which way the changes move.
 const addItems = computed(() =>
-	directionItems.value.map(({ value, label }) => ({ id: value, label })),
+	directionItems.value.map(({ value, label }, index) => ({
+		id: value,
+		label,
+		icon: promotionDirectionIcon[value],
+		description: i18n.baseText(
+			`settings.promotions.projectEnvironments.direction.${value}.description`,
+		),
+		divided: index > 0,
+	})),
 );
 
 /** Only the projects that use an environment, because a filter on any other project shows nothing. */
@@ -571,6 +584,8 @@ async function onRemoved() {
 			<div :class="$style.spacer" />
 			<N8nActionDropdown
 				:items="addItems"
+				icon-size="small"
+				width="15rem"
 				placement="bottom-end"
 				data-test-id="promotion-project-environments-add"
 				@select="add"
@@ -600,6 +615,8 @@ async function onRemoved() {
 			<template #additionalContent>
 				<N8nActionDropdown
 					:items="addItems"
+					icon-size="small"
+					width="15rem"
 					placement="bottom"
 					data-test-id="promotion-project-environments-empty-add"
 					@select="add"

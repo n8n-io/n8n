@@ -1,4 +1,4 @@
-import { RECOMMENDED_SKILLS_FLAG, RECOMMENDED_SKILLS_VARIANTS } from '@n8n/api-types';
+import { RECOMMENDED_SKILLS_FLAG } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import type { PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 import { mockLogger } from '@n8n/backend-test-utils';
@@ -9,7 +9,7 @@ import type { Skill } from '../database/entities/skill.entity';
 import type { SkillFile } from '../database/entities/skill-file.entity';
 import type { SkillVersion } from '../database/entities/skill-version.entity';
 import type { SkillRepository } from '../database/repositories/skill.repository';
-import { RecommendedSkillsFlagGate } from '../services/recommended-skills-flag-gate';
+import { SkillsExperimentGate } from '../services/skills-experiment-gate';
 import { flaggedCodes, SkillsTelemetry } from '../services/skills-telemetry.service';
 import type { WorkflowsInSkillsFlagGate } from '../services/workflows-in-skills-flag-gate';
 import type { ResolvedSkillRow } from '../utils/skill-content';
@@ -47,7 +47,7 @@ describe('SkillsTelemetry', () => {
 		repository,
 		mockLogger(),
 		workflowsInSkillsFlagGate,
-		new RecommendedSkillsFlagGate(postHog),
+		new SkillsExperimentGate(postHog),
 	);
 	const skills = [skill('skill_instance'), skill('skill_project', { projectId: 'project-1' })];
 
@@ -58,8 +58,7 @@ describe('SkillsTelemetry', () => {
 		);
 	});
 
-	const combined = RECOMMENDED_SKILLS_VARIANTS.discovery;
-	it.each([combined, 'variant', 'control', true, false, undefined, new Error('unavailable')])(
+	it.each(['variant', 'control', true, false, undefined, new Error('unavailable')])(
 		'keeps existing events and gates experiment attribution for %s',
 		async (flag) => {
 			if (flag instanceof Error) postHog.getFeatureFlags.mockRejectedValue(flag);
@@ -72,7 +71,7 @@ describe('SkillsTelemetry', () => {
 				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
 			};
 			const context = await service.experimentContext(mock<User>(), attribution);
-			if (flag === 'variant' || flag === combined) {
+			if (flag === 'variant') {
 				expect(context).toEqual({
 					...attribution,
 					variant: flag,

@@ -33,7 +33,7 @@ describe('workload', () => {
 			expect(
 				requests.filter((r) => !r.executionId || !(r.executionId in record.executions)),
 			).toEqual([]);
-			expect(checkWorkload(record)).toEqual([]);
+			expect(checkWorkload(record, [])).toEqual([]);
 		} finally {
 			await started?.stop();
 			await harness.stop();

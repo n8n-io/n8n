@@ -62,6 +62,16 @@ beforeAll(async () => {
 		roleType: 'global',
 	});
 	readOnlyUser = await createUser({ role: readOnlyRole });
+
+	const { diagnostics } = Container.get(GlobalConfig);
+	const wasEnabled = diagnostics.enabled;
+	diagnostics.enabled = true;
+	await Container.get(TelemetryEventRelay).init();
+	diagnostics.enabled = wasEnabled;
+});
+
+beforeEach(() => {
+	vi.mocked(Container.get(Telemetry).track).mockClear();
 });
 
 afterEach(async () => {
@@ -296,18 +306,6 @@ describe('Internal API /rest/execution-limits/instance/usage', () => {
 
 describe('Internal API /rest/execution-limits/scopes/:scope', () => {
 	const path = '/execution-limits/scopes/newProjects';
-
-	beforeAll(async () => {
-		const { diagnostics } = Container.get(GlobalConfig);
-		const wasEnabled = diagnostics.enabled;
-		diagnostics.enabled = true;
-		await Container.get(TelemetryEventRelay).init();
-		diagnostics.enabled = wasEnabled;
-	});
-
-	beforeEach(() => {
-		vi.mocked(Container.get(Telemetry).track).mockClear();
-	});
 
 	test('returns no policy to a caller with only the read scope', async () => {
 		const response = await testServer.authAgentFor(readOnlyUser).get(path);
@@ -839,19 +837,253 @@ describe('Internal API /rest/execution-limits/policies', () => {
 		expect(invalid.statusCode).toBe(400);
 	});
 
-	test('rejects unauthenticated requests with 401', async () => {
-		expect((await testServer.authlessAgent.get(POLICIES_PATH)).statusCode).toBe(401);
+	test('creates a policy with 201 and reads it back with the same body', async () => {
+		const agent = testServer.authAgentFor(owner);
+
+		const created = await agent
+			.post(POLICIES_PATH)
+			.send({ name: '  Standard  ', periodUnit: 'week', maxExecutions: 500 });
+
+		expect(created.statusCode).toBe(201);
+		expect(created.body.data).toEqual({
+			id: expect.any(String),
+			name: 'Standard',
+			description: null,
+			periodUnit: 'week',
+			maxExecutions: 500,
+			projectCount: 0,
+			scopes: [],
+		});
+		const read = await agent.get(`${POLICIES_PATH}/${created.body.data.id}`);
+		expect(read.statusCode).toBe(200);
+		expect(read.body.data).toEqual(created.body.data);
 	});
 
-	test('allows callers with the global read scope and rejects a member with 403', async () => {
-		expect((await testServer.authAgentFor(admin).get(POLICIES_PATH)).statusCode).toBe(200);
-		expect((await testServer.authAgentFor(readOnlyUser).get(POLICIES_PATH)).statusCode).toBe(200);
-		expect((await testServer.authAgentFor(member).get(POLICIES_PATH)).statusCode).toBe(403);
+	test('changes only the given fields of a policy', async () => {
+		const { id } = await createPolicy({ name: 'Standard', periodUnit: 'week', maxExecutions: 500 });
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`${POLICIES_PATH}/${id}`)
+			.send({ maxExecutions: 200 });
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data).toMatchObject({
+			id,
+			name: 'Standard',
+			periodUnit: 'week',
+			maxExecutions: 200,
+		});
 	});
 
-	test('rejects requests with 403 when the license feature is disabled', async () => {
-		testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
+	test('duplicates a policy with 201 and without its projects', async () => {
+		const source = await createPolicy({
+			name: 'Standard',
+			description: 'Team limit',
+			periodUnit: 'week',
+			maxExecutions: 500,
+		});
+		const project = await createTeamProject('Assigned Team', owner);
+		await Container.get(ExecutionLimitAssignmentService).assignPolicyToProjects(
+			source.id,
+			[project.id],
+			{ userId: owner.id, publicApi: false },
+		);
 
-		expect((await testServer.authAgentFor(owner).get(POLICIES_PATH)).statusCode).toBe(403);
+		const response = await testServer
+			.authAgentFor(owner)
+			.post(`${POLICIES_PATH}/${source.id}/duplicate`)
+			.send({ name: 'Copy' });
+
+		expect(response.statusCode).toBe(201);
+		expect(response.body.data).toEqual({
+			id: expect.not.stringMatching(source.id),
+			name: 'Copy',
+			description: 'Team limit',
+			periodUnit: 'week',
+			maxExecutions: 500,
+			projectCount: 0,
+			scopes: [],
+		});
+	});
+
+	test('deletes a policy that nothing uses with 204', async () => {
+		const { id } = await createPolicy({ name: 'Standard' });
+		const agent = testServer.authAgentFor(owner);
+
+		const response = await agent.delete(`${POLICIES_PATH}/${id}`);
+
+		expect(response.statusCode).toBe(204);
+		expect(response.body).toEqual({});
+		expect((await agent.get(`${POLICIES_PATH}/${id}`)).statusCode).toBe(404);
+	});
+
+	type PolicyRoute = { method: 'get' | 'post' | 'patch' | 'delete'; path: string; body?: object };
+
+	const listRoute: PolicyRoute = { method: 'get', path: POLICIES_PATH };
+	const createRoute: PolicyRoute = {
+		method: 'post',
+		path: POLICIES_PATH,
+		body: { name: 'New', periodUnit: 'month', maxExecutions: 10 },
+	};
+	const policyIdRoutes = (id: string): PolicyRoute[] => [
+		{ method: 'get', path: `${POLICIES_PATH}/${id}` },
+		{ method: 'patch', path: `${POLICIES_PATH}/${id}`, body: { maxExecutions: 1 } },
+		{ method: 'delete', path: `${POLICIES_PATH}/${id}` },
+		{ method: 'post', path: `${POLICIES_PATH}/${id}/duplicate`, body: { name: 'Copy' } },
+	];
+
+	const call = async (
+		agent: ReturnType<typeof testServer.authAgentFor>,
+		{ method, path, body }: PolicyRoute,
+	) => {
+		const request = agent[method](path);
+		return body ? await request.send(body) : await request;
+	};
+
+	test.each([
+		{ action: 'created', route: () => createRoute, savesNewPolicy: true },
+		{ action: 'updated', route: (id: string) => policyIdRoutes(id)[1], savesNewPolicy: false },
+		{ action: 'deleted', route: (id: string) => policyIdRoutes(id)[2], savesNewPolicy: false },
+		{ action: 'duplicated', route: (id: string) => policyIdRoutes(id)[3], savesNewPolicy: true },
+	])(
+		'reports a $action policy with public_api false and the signed-in user',
+		async ({ action, route, savesNewPolicy }) => {
+			const { id } = await createPolicy({ name: 'Standard' });
+			const track = vi.mocked(Container.get(Telemetry).track);
+			track.mockClear();
+
+			const response = await call(testServer.authAgentFor(owner), route(id));
+
+			expect(response.statusCode).toBeLessThan(300);
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_SAVED_EXECUTION_LIMIT_POLICY,
+				expect.objectContaining({
+					user_id: owner.id,
+					action,
+					policy_scope: 'shared',
+					policy_id: savesNewPolicy ? response.body.data.id : id,
+					public_api: false,
+				}),
+			);
+		},
+	);
+
+	test('rejects a name that another policy has with 409', async () => {
+		await createPolicy({ name: 'Taken' });
+		const { id } = await createPolicy({ name: 'Free' });
+		const agent = testServer.authAgentFor(owner);
+
+		const created = await agent
+			.post(POLICIES_PATH)
+			.send({ name: 'Taken', periodUnit: 'month', maxExecutions: 10 });
+		const updated = await agent.patch(`${POLICIES_PATH}/${id}`).send({ name: 'Taken' });
+		const duplicated = await agent.post(`${POLICIES_PATH}/${id}/duplicate`).send({ name: 'Taken' });
+
+		expect(created.statusCode).toBe(409);
+		expect(updated.statusCode).toBe(409);
+		expect(duplicated.statusCode).toBe(409);
+	});
+
+	test('rejects a maximum above the instance limit with 400', async () => {
+		const agent = testServer.authAgentFor(owner);
+		await agent.put(INSTANCE_PATH).send({ periodUnit: 'month', maxExecutions: 100 }).expect(200);
+		const { id } = await createPolicy({ name: 'Standard', maxExecutions: 50 });
+
+		const created = await agent
+			.post(POLICIES_PATH)
+			.send({ name: 'Too high', periodUnit: 'month', maxExecutions: 101 });
+		const updated = await agent.patch(`${POLICIES_PATH}/${id}`).send({ maxExecutions: 101 });
+
+		expect(created.statusCode).toBe(400);
+		expect(updated.statusCode).toBe(400);
+		const names = (await agent.get(POLICIES_PATH)).body.data.data.map(
+			(policy: { name: string }) => policy.name,
+		);
+		expect(names).toEqual(['Standard']);
+	});
+
+	test('returns 404 for an unknown policy and for project-specific limits', async () => {
+		const project = await createTeamProject('Own Limits', owner);
+		const { policy } = await Container.get(
+			ExecutionLimitAssignmentService,
+		).setProjectSpecificLimits(
+			project.id,
+			{ periodUnit: 'month', maxExecutions: 5 },
+			{ userId: owner.id, publicApi: false },
+		);
+		const agent = testServer.authAgentFor(owner);
+
+		for (const route of [...policyIdRoutes(randomUUID()), ...policyIdRoutes(policy.id)]) {
+			expect((await call(agent, route)).statusCode, `${route.method} ${route.path}`).toBe(404);
+		}
+	});
+
+	test('finds a policy by its id in upper case', async () => {
+		const { id } = await createPolicy({ name: 'Standard' });
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.get(`${POLICIES_PATH}/${id.toUpperCase()}`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.id).toBe(id);
+	});
+
+	test('rejects a policy id that is not a uuid with 400', async () => {
+		const agent = testServer.authAgentFor(owner);
+
+		for (const route of policyIdRoutes('not-a-uuid')) {
+			expect((await call(agent, route)).statusCode, `${route.method} ${route.path}`).toBe(400);
+		}
+	});
+
+	describe('access', () => {
+		const routes = [listRoute, createRoute, ...policyIdRoutes(randomUUID())];
+		const writeRoutes = routes.filter(({ method }) => method !== 'get');
+
+		test('rejects each route without a session with 401', async () => {
+			for (const route of routes) {
+				expect(
+					(await call(testServer.authlessAgent, route)).statusCode,
+					`${route.method} ${route.path}`,
+				).toBe(401);
+			}
+		});
+
+		test('rejects each route without the scope with 403', async () => {
+			const memberAgent = testServer.authAgentFor(member);
+			const readOnlyAgent = testServer.authAgentFor(readOnlyUser);
+
+			for (const route of routes) {
+				expect((await call(memberAgent, route)).statusCode, `${route.method} ${route.path}`).toBe(
+					403,
+				);
+			}
+			for (const route of writeRoutes) {
+				expect((await call(readOnlyAgent, route)).statusCode, `${route.method} ${route.path}`).toBe(
+					403,
+				);
+			}
+		});
+
+		test('rejects each route with 403 without the licence', async () => {
+			testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
+			const agent = testServer.authAgentFor(owner);
+
+			for (const route of routes) {
+				expect((await call(agent, route)).statusCode, `${route.method} ${route.path}`).toBe(403);
+			}
+		});
+
+		test('lets callers with the global read scope read', async () => {
+			const { id } = await createPolicy({ name: 'Standard' });
+
+			for (const user of [admin, readOnlyUser]) {
+				const agent = testServer.authAgentFor(user);
+				expect((await agent.get(POLICIES_PATH)).statusCode).toBe(200);
+				expect((await agent.get(`${POLICIES_PATH}/${id}`)).statusCode).toBe(200);
+			}
+		});
 	});
 });

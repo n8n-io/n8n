@@ -8,7 +8,11 @@ import path from 'node:path';
 import { z } from 'zod/v3';
 
 import { BadRequestError, InternalServerError, UserError } from '@n8n/errors';
-import { readWorkflowMetadataFile } from '@/modules/n8n-packages';
+import {
+	packageSkillName,
+	readWorkflowMetadataFile,
+	serializedVersionedSkillSchema,
+} from '@/modules/n8n-packages';
 import {
 	entityIdOfSegment,
 	PACKAGE_ENTITY_LAYOUT,
@@ -327,8 +331,16 @@ export class WorkingCopyUpdater {
 			);
 		}
 
-		const nameSource = isRecord(parsed) && kind === 'skills' ? parsed.skill : parsed;
-		const name = isRecord(nameSource) ? nameSource.name : undefined;
+		if (kind === 'skills') {
+			const skill = serializedVersionedSkillSchema.safeParse(parsed);
+			if (!skill.success)
+				throw new BadRequestError(`Invalid Skill file at "${relativeFile}" on the branch.`);
+			return {
+				entry: { id: skill.data.id, name: packageSkillName(skill.data), target },
+				isArchived: false,
+			};
+		}
+		const name = isRecord(parsed) ? parsed.name : undefined;
 
 		if (!isRecord(parsed) || typeof parsed.id !== 'string' || typeof name !== 'string') {
 			throw new BadRequestError(
