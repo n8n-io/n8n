@@ -893,10 +893,13 @@ describe('Test MySql V2, runQueries', () => {
 					'SET NAMES utf8mb4, character_set_client = gbk; SELECT ?',
 					'SET NAMES DEFAULT; SELECT ?',
 					'SET character_set_client = 28; SELECT ?',
+					'SET NAMES (latin1); SELECT ?',
+					"SET character_set_client = (SELECT 'gbk'); SELECT ?",
 					// A list item after the first
 					'SET @a = 1, CHARACTER SET gbk; SELECT ?',
 					'SET @a = 1, CHARSET gbk; SELECT ?',
 					'SET NAMES utf8mb4, CHARACTER SET gbk; SELECT ?',
+					"SET @cs = CONCAT('it\\'s', CHARSET(@y)), NAMES gbk; SELECT ?",
 					// No space before a quoted name
 					"SET NAMES'gbk'; SELECT ?",
 					'SET NAMES`gbk`; SELECT ?',
@@ -909,6 +912,7 @@ describe('Test MySql V2, runQueries', () => {
 					'SET/**/NAMES/**/gbk; SELECT ?',
 					'SET character_set_client/*!=gbk*/; SELECT ?',
 					'SET NAMES utf8mb4/*!, character_set_client=gbk*/; SELECT ?',
+					'SET @a = 1, NAMES /*!99999 ( */ latin1; SELECT ?',
 					// A backticked name
 					'SET `character_set_client` = gbk; SELECT ?',
 					'SET @@session.`character_set_client` = gbk; SELECT ?',
@@ -960,6 +964,10 @@ describe('Test MySql V2, runQueries', () => {
 			"SELECT CONVERT('a' USING latin1); SELECT 2",
 			'SELECT id, names FROM notes; SELECT 1',
 			"SET @enc = IF(@flag, CHARSET(@txt), 'none')",
+			"SET @cs = CONCAT('x', CHARSET(@y))",
+			"SET @cs = CONCAT('it\\'s', CHARSET(@y))",
+			"SET @cs = CONCAT('it\\'s', CHARSET (@y))",
+			"SET @cs = CONCAT(/*! 'x' */ 'x', CHARSET(@y))",
 			"SET @label = (SELECT CONCAT_WS('-', id, names) FROM people LIMIT 1)",
 			"SET @label = (SELECT CONCAT(')', `id)` /* ) */, names + 1) FROM people LIMIT 1)",
 			'SET @names = 1; SELECT 1',
