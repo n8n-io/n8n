@@ -87,6 +87,7 @@ describe('AgentModelComparisonController', () => {
 		const expectedScopes = {
 			setGoldCaseState: 'agent:update',
 			setGoldCaseGoal: 'agent:update',
+			refreshGoldCaseMessages: 'agent:update',
 			listGoldCases: 'agent:read',
 			estimateModelComparison: 'agent:read',
 			startModelComparison: 'agent:execute',
@@ -141,6 +142,18 @@ describe('AgentModelComparisonController', () => {
 
 			expect(result).toEqual({ goal: 'x' });
 			expect(goldCases.setGoal).toHaveBeenCalledWith(user, 'p-1', 'a-1', 't-1', 'x');
+		});
+
+		it('refreshes the messages of a gold case', async () => {
+			goldCases.refreshMessages.mockResolvedValue({ refreshed: true });
+
+			const result = await controller.refreshGoldCaseMessages(
+				makeReq({ projectId: 'p-1', agentId: 'a-1', threadId: 't-1' }),
+			);
+
+			expect(result).toEqual({ refreshed: true });
+			expect(flagGate.assertEnabled).toHaveBeenCalledWith(user);
+			expect(goldCases.refreshMessages).toHaveBeenCalledWith(user, 'p-1', 'a-1', 't-1');
 		});
 
 		it('lists the gold cases of the agent', async () => {
@@ -313,6 +326,13 @@ describe('AgentModelComparisonController', () => {
 						makeReq({ projectId: 'p-1', agentId: 'a-1', threadId: 't-1' }),
 						undefined,
 						{ goal: 'x' },
+					),
+			],
+			[
+				'refreshGoldCaseMessages',
+				async () =>
+					await controller.refreshGoldCaseMessages(
+						makeReq({ projectId: 'p-1', agentId: 'a-1', threadId: 't-1' }),
 					),
 			],
 			['listGoldCases', async () => await controller.listGoldCases(agentReq())],

@@ -81,6 +81,36 @@ export class GoldCaseService {
 		return { state };
 	}
 
+	/**
+	 * Writes the user messages of the session again into its gold case, so that the turns after the
+	 * mark are also replayed. It never makes or changes the state: a rejected case or a session with
+	 * no case is not written. A session that cannot be a gold case (gone, a replay, failed, or with no
+	 * user message) gives `refreshed: false` and no error, because the editor calls this after each
+	 * turn without a user action.
+	 */
+	async refreshMessages(
+		user: User,
+		projectId: string,
+		agentId: string,
+		threadId: string,
+	): Promise<{ refreshed: boolean }> {
+		await assertAgentInProject(this.agents, projectId, agentId);
+		const detail = await this.executionService.getThreadDetail(
+			threadId,
+			projectId,
+			agentId,
+			user.id,
+		);
+		if (!detail || detail.thread.isReplay) return { refreshed: false };
+		const session = toAgentSessionDetail(detail);
+		if (session.executions.at(-1)?.status === 'error') return { refreshed: false };
+		const userMessages = userMessagesOf(session);
+		if (userMessages.length === 0) return { refreshed: false };
+
+		const refreshed = await this.repository.updateGoldMessages(agentId, threadId, userMessages);
+		return { refreshed };
+	}
+
 	/** Only the cases whose session the user can read: a case shows the text of its session. */
 	async list(user: User, projectId: string, agentId: string): Promise<GoldCaseRecord[]> {
 		await assertAgentInProject(this.agents, projectId, agentId);

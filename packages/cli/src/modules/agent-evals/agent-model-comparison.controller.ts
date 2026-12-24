@@ -84,6 +84,17 @@ export class AgentModelComparisonController {
 		return await this.goldCases.setGoal(req.user, projectId, agentId, threadId, payload.goal);
 	}
 
+	/** The editor calls this after a turn of a marked test chat. It never changes the state. */
+	@Post('/:agentId/threads/:threadId/gold-case/refresh')
+	@ProjectScope('agent:update')
+	async refreshGoldCaseMessages(
+		req: AuthenticatedRequest<ThreadParam>,
+	): Promise<{ refreshed: boolean }> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId, threadId } = req.params;
+		return await this.goldCases.refreshMessages(req.user, projectId, agentId, threadId);
+	}
+
 	@Get('/:agentId/gold-cases')
 	@ProjectScope('agent:read')
 	async listGoldCases(req: AuthenticatedRequest<AgentParam>): Promise<GoldCaseRecord[]> {

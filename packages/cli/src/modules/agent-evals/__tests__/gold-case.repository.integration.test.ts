@@ -75,4 +75,55 @@ describe('GoldCaseRepository (integration)', () => {
 
 		expect(await repository.updateGoal(agentId, 'unknown', 'goal')).toBe(false);
 	});
+
+	describe('updateGoldMessages', () => {
+		it('replaces the messages of a gold case and returns true', async () => {
+			const agentId = await newAgentId();
+			await newCase(agentId);
+
+			expect(await repository.updateGoldMessages(agentId, 'thread-1', ['hello', 'more'])).toBe(
+				true,
+			);
+			const row = await repository.findByThread(agentId, 'thread-1');
+			expect(row?.userMessages).toEqual(['hello', 'more']);
+			expect(row?.state).toBe('gold');
+		});
+
+		it('keeps a rejected case as it is and returns false', async () => {
+			const agentId = await newAgentId();
+			await newCase(agentId);
+			await repository.upsert({
+				agentId,
+				threadId: 'thread-1',
+				state: 'rejected',
+				userMessages: ['hello'],
+				createdBy: owner.id,
+			});
+
+			expect(await repository.updateGoldMessages(agentId, 'thread-1', ['hello', 'more'])).toBe(
+				false,
+			);
+			const row = await repository.findByThread(agentId, 'thread-1');
+			expect(row?.userMessages).toEqual(['hello']);
+			expect(row?.state).toBe('rejected');
+		});
+
+		it('does not add a row for a session without a case and returns false', async () => {
+			const agentId = await newAgentId();
+
+			expect(await repository.updateGoldMessages(agentId, 'thread-1', ['hello'])).toBe(false);
+			expect(await repository.findByThread(agentId, 'thread-1')).toBeNull();
+		});
+
+		it('does not change the case of another agent', async () => {
+			const agentId = await newAgentId();
+			const otherAgentId = await newAgentId();
+			await newCase(otherAgentId);
+
+			expect(await repository.updateGoldMessages(agentId, 'thread-1', ['other'])).toBe(false);
+			expect((await repository.findByThread(otherAgentId, 'thread-1'))?.userMessages).toEqual([
+				'hello',
+			]);
+		});
+	});
 });

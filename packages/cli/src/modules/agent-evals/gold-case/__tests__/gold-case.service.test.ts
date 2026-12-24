@@ -284,6 +284,61 @@ describe('GoldCaseService', () => {
 		expect(list.map(({ id }) => id)).toEqual(['shared', 'mine']);
 	});
 
+	describe('refreshMessages', () => {
+		beforeEach(() => {
+			repository.updateGoldMessages.mockResolvedValue(true);
+		});
+
+		it('writes the user messages of the session into a gold case', async () => {
+			getThreadDetail.mockResolvedValue(detail([execution('First'), execution('Second')]));
+
+			const result = await service().refreshMessages(user, 'project-1', 'agent-1', 'thread-1');
+
+			expect(result).toEqual({ refreshed: true });
+			expect(getThreadDetail).toHaveBeenCalledWith('thread-1', 'project-1', 'agent-1', 'user-1');
+			expect(repository.updateGoldMessages).toHaveBeenCalledWith('agent-1', 'thread-1', [
+				'First',
+				'Second',
+			]);
+			expect(repository.upsert).not.toHaveBeenCalled();
+		});
+
+		it('returns false when no gold case matches: a rejected case or no case', async () => {
+			repository.updateGoldMessages.mockResolvedValue(false);
+
+			const result = await service().refreshMessages(user, 'project-1', 'agent-1', 'thread-1');
+
+			expect(result).toEqual({ refreshed: false });
+			expect(repository.upsert).not.toHaveBeenCalled();
+		});
+
+		it('checks the agent first', async () => {
+			agents.existsByIdAndProjectId.mockResolvedValue(false);
+
+			await expect(
+				service().refreshMessages(user, 'project-1', 'agent-1', 'thread-1'),
+			).rejects.toThrow(NotFoundError);
+			expect(getThreadDetail).not.toHaveBeenCalled();
+			expect(repository.updateGoldMessages).not.toHaveBeenCalled();
+		});
+
+		const replay = detail([execution('Hi')]);
+		it.each([
+			['a session that does not exist', null],
+			['a replay', { ...replay, thread: { ...replay.thread, isReplay: true } }],
+			['a failed session', detail([execution('Hi'), execution('Again', 'error')])],
+			['a session without a user message', detail([execution(null)])],
+		])('returns false and writes nothing for %s', async (_name, session) => {
+			getThreadDetail.mockResolvedValue(session);
+
+			const result = await service().refreshMessages(user, 'project-1', 'agent-1', 'thread-1');
+
+			expect(result).toEqual({ refreshed: false });
+			expect(repository.updateGoldMessages).not.toHaveBeenCalled();
+			expect(repository.upsert).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('setGoal', () => {
 		beforeEach(() => {
 			threads.findManyByIds.mockResolvedValue([thread('thread-1')]);

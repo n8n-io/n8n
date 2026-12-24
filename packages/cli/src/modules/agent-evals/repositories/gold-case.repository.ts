@@ -121,6 +121,26 @@ export class GoldCaseRepository {
 		return (result.affected ?? 0) > 0;
 	}
 
+	/**
+	 * Replaces the user messages, but only of a case that is gold now. One conditional update, so a
+	 * case that the user rejected at the same time stays as it is. `false` when no gold case matched.
+	 */
+	async updateGoldMessages(
+		agentId: string,
+		threadId: string,
+		userMessages: string[],
+		ctx: OperationContext = {},
+	): Promise<boolean> {
+		const result = await this.table
+			.managerFor(ctx)
+			.update(
+				AgentGoldCase,
+				{ agentId, threadId, state: 'gold' },
+				{ userMessages, updatedAt: new Date() },
+			);
+		return (result.affected ?? 0) > 0;
+	}
+
 	/** Replaces the goal. `false` when the session has no gold case. */
 	async updateGoal(
 		agentId: string,

@@ -131,9 +131,10 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 	}
 
 	/**
-	 * Saves a gold session again as gold. The server then reads the session again and keeps all of its
-	 * user messages, also the ones that came after the user marked it. A session that is not gold is
-	 * not changed. The error is thrown when the server refuses.
+	 * Asks the server to save the user messages of a gold session again, also the ones that came
+	 * after the user marked it. The server changes only a case that is gold, and never the state, so
+	 * a request in flight cannot mark again a case that the user removed. The local check only
+	 * saves a request. The error is thrown when the request fails.
 	 */
 	async function refreshMessages(
 		projectId: string,
@@ -141,12 +142,11 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		threadId: string,
 	): Promise<void> {
 		if (stateFor(threadId) !== 'gold') return;
-		await goldCasesApi.setGoldCaseState(
+		await goldCasesApi.refreshGoldCaseMessages(
 			rootStore.restApiContext,
 			projectId,
 			agentId,
 			threadId,
-			'gold',
 		);
 	}
 

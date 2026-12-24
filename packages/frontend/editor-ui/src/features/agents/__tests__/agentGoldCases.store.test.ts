@@ -4,16 +4,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
 
-const { listGoldCases, setGoldCaseState, updateGoal } = vi.hoisted(() => ({
+const { listGoldCases, setGoldCaseState, updateGoal, refreshGoldCaseMessages } = vi.hoisted(() => ({
 	listGoldCases: vi.fn(),
 	setGoldCaseState: vi.fn(),
 	updateGoal: vi.fn(),
+	refreshGoldCaseMessages: vi.fn(),
 }));
 
 vi.mock('@/features/agents/agentGoldCases.api', () => ({
 	listGoldCases,
 	setGoldCaseState,
 	updateGoal,
+	refreshGoldCaseMessages,
 }));
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: { baseUrl: '/rest' } }),
@@ -135,21 +137,21 @@ describe('useAgentGoldCasesStore', () => {
 	});
 
 	describe('refreshMessages', () => {
-		it('saves a gold session again as gold, so the server takes its new user messages', async () => {
+		it('asks the server to refresh a gold session, and never sends a state', async () => {
 			listGoldCases.mockResolvedValueOnce([record('t1', 'gold')]);
 			const store = useAgentGoldCasesStore();
 			await store.load('project-1', 'agent-1');
-			setGoldCaseState.mockResolvedValue({ state: 'gold' });
+			refreshGoldCaseMessages.mockResolvedValue({ refreshed: true });
 
 			await store.refreshMessages('project-1', 'agent-1', 't1');
 
-			expect(setGoldCaseState).toHaveBeenCalledWith(
+			expect(refreshGoldCaseMessages).toHaveBeenCalledWith(
 				{ baseUrl: '/rest' },
 				'project-1',
 				'agent-1',
 				't1',
-				'gold',
 			);
+			expect(setGoldCaseState).not.toHaveBeenCalled();
 			expect(store.stateFor('t1')).toBe('gold');
 		});
 
@@ -161,6 +163,7 @@ describe('useAgentGoldCasesStore', () => {
 			await store.refreshMessages('project-1', 'agent-1', 't2');
 			await store.refreshMessages('project-1', 'agent-1', 'unknown');
 
+			expect(refreshGoldCaseMessages).not.toHaveBeenCalled();
 			expect(setGoldCaseState).not.toHaveBeenCalled();
 		});
 
@@ -168,11 +171,9 @@ describe('useAgentGoldCasesStore', () => {
 			listGoldCases.mockResolvedValueOnce([record('t1', 'gold')]);
 			const store = useAgentGoldCasesStore();
 			await store.load('project-1', 'agent-1');
-			setGoldCaseState.mockRejectedValue(new Error('A failed session cannot be a gold case.'));
+			refreshGoldCaseMessages.mockRejectedValue(new Error('offline'));
 
-			await expect(store.refreshMessages('project-1', 'agent-1', 't1')).rejects.toThrow(
-				'A failed session cannot be a gold case.',
-			);
+			await expect(store.refreshMessages('project-1', 'agent-1', 't1')).rejects.toThrow('offline');
 			expect(store.stateFor('t1')).toBe('gold');
 		});
 	});

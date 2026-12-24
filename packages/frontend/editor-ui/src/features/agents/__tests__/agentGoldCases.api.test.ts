@@ -1,7 +1,12 @@
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { listGoldCases, setGoldCaseState, updateGoal } from '@/features/agents/agentGoldCases.api';
+import {
+	listGoldCases,
+	refreshGoldCaseMessages,
+	setGoldCaseState,
+	updateGoal,
+} from '@/features/agents/agentGoldCases.api';
 
 vi.mock('@n8n/rest-api-client', () => ({
 	makeRestApiRequest: vi.fn(),
@@ -57,6 +62,19 @@ describe('agentGoldCases.api', () => {
 		await expect(listGoldCases(restApiContext, 'project-1', 'agent-1')).rejects.toThrow(
 			'forbidden',
 		);
+	});
+
+	it('asks the server to refresh the messages of a gold case with a POST', async () => {
+		vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ refreshed: true });
+
+		const result = await refreshGoldCaseMessages(restApiContext, 'project-1', 'agent-1', 't1');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			restApiContext,
+			'POST',
+			'/projects/project-1/agents/v2/agent-1/threads/t1/gold-case/refresh',
+		);
+		expect(result).toEqual({ refreshed: true });
 	});
 
 	it('sends the goal of a session with a PATCH', async () => {

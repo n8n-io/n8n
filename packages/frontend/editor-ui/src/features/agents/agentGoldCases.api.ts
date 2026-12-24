@@ -34,6 +34,23 @@ export const setGoldCaseState = async (
 	);
 };
 
+/**
+ * Asks the server to save the user messages of the session again. Only a gold case changes, and the
+ * state never changes. `refreshed` is `false` when the session has no gold case.
+ */
+export const refreshGoldCaseMessages = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	threadId: string,
+) => {
+	return await makeRestApiRequest<{ refreshed: boolean }>(
+		context,
+		'POST',
+		`${agentPath(projectId, agentId)}/threads/${threadId}/gold-case/refresh`,
+	);
+};
+
 /** Changes the goal of the session. The server keeps what it returns. */
 export const updateGoal = async (
 	context: IRestApiContext,
