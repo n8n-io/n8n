@@ -21,7 +21,8 @@ const GRACE_PERIOD_MS = 5 * Time.seconds.toMilliseconds;
  * runs those commands twice, which can for example enqueue an execution twice. So the monitor
  * reconnects only if Redis answers on a second connection but not on the first one.
  *
- * Do not use it for a client that blocks, because its replies are late by design.
+ * Redis answers a client only after its blocking command ends. So use it for a client that blocks
+ * only if each command blocks for much less than `REPLY_TIMEOUT_MS`.
  */
 export class RedisConnectionMonitor {
 	private readonly checking = new Set<Redis>();
@@ -61,6 +62,9 @@ export class RedisConnectionMonitor {
 
 			this.logger.warn('Redis connection is unresponsive, reconnecting');
 			connection.disconnect(true);
+		} catch (error) {
+			// Nothing awaits this check, so an error here would be an unhandled rejection
+			this.logger.warn('Failed to check Redis connection', { error });
 		} finally {
 			listeners.abort();
 			this.checking.delete(connection);

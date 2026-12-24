@@ -86,6 +86,26 @@ describe('RedisConnectionMonitor', () => {
 		expect(connection.disconnect).not.toHaveBeenCalled();
 	});
 
+	it('should log an unexpected error and check again later', async () => {
+		const { connection, probe } = createConnection(never, answerAfter(1));
+		connection.duplicate.mockImplementationOnce(() => {
+			throw new Error('Unexpected');
+		});
+		connection.duplicate.mockImplementationOnce(() => probe);
+		new RedisConnectionMonitor(connection, logger).start();
+
+		await vi.advanceTimersByTimeAsync(50_000);
+
+		expect(logger.warn).toHaveBeenCalledWith('Failed to check Redis connection', {
+			error: new Error('Unexpected'),
+		});
+		expect(connection.disconnect).not.toHaveBeenCalled();
+
+		await vi.advanceTimersByTimeAsync(30_000);
+
+		expect(connection.disconnect).toHaveBeenCalledExactlyOnceWith(true);
+	});
+
 	it('should remove its listeners after each check while Redis is unreachable', async () => {
 		const { connection, stream } = createConnection(never, never);
 		new RedisConnectionMonitor(connection, logger).start();
