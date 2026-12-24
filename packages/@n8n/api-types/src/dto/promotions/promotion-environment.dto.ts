@@ -3,7 +3,10 @@ import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { promotionMissingProjectSchema } from './promotion-apply-check.dto';
 import { promotionDisplayNameSchema } from './promotion-common.dto';
-import { promotionGitResultSchema } from './promotion-operations.dto';
+import {
+	promotionGitResultSchema,
+	promotionPromoteWarningSchema,
+} from './promotion-operations.dto';
 import { promotionProviderSummarySchema } from './promotion-provider.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
 import { Z, type DtoParseParams } from '../../zod-class';
@@ -249,6 +252,7 @@ export class PromotionEnvironmentListPublicDto extends Z.class({
 export const promotionEnvironmentProjectPublicSchema = z.object({
 	projectId: n8nIdSchema,
 	environmentId: n8nIdSchema,
+	warnings: z.array(promotionPromoteWarningSchema).optional(),
 });
 
 export class PromotionEnvironmentProjectPublicDto extends Z.class(
