@@ -42,7 +42,8 @@ const richCardFieldPairSchema = z
 const richCardSelectOptionSchema = z
 	.object({
 		label: z.string(),
-		value: z.string(),
+		// N8nSelect2 drops an option whose value is empty. Require a value.
+		value: z.string().min(1),
 		description: z.string().optional(),
 	})
 	.strict();

@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { N8nButton, N8nRadioGroup, N8nRadioGroupItem, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import {
+	N8nButton,
+	N8nRadioGroup,
+	N8nRadioGroupItem,
+	N8nSelect2,
+	N8nText,
+} from '@n8n/design-system';
 
 import type {
 	N8nChatCardComponent,
@@ -74,6 +79,18 @@ function submitButton(btn: CardButton) {
 function submitOption(component: SelectComponent, value: string | undefined) {
 	if (props.disabled || value === undefined) return;
 	emit('submit', { type: 'select', ...(component.id && { id: component.id }), value });
+}
+
+function selectItems(component: SelectComponent) {
+	return (component.options ?? []).map((option) => ({
+		value: option.value,
+		label: option.label || option.value,
+	}));
+}
+
+function onSelectChange(component: SelectComponent, value: string | number | undefined) {
+	if (typeof value !== 'string') return;
+	submitOption(component, value);
 }
 
 function isButtonSelected(btn: CardButton): boolean {
@@ -175,21 +192,15 @@ function selectedOptionValue(component: SelectComponent): string | undefined {
 					<N8nText v-if="block.component.label" :class="$style.selectLabel" bold>
 						{{ block.component.label }}
 					</N8nText>
-					<N8nSelect
+					<N8nSelect2
 						:model-value="selectedOptionValue(block.component)"
+						:items="selectItems(block.component)"
 						size="small"
 						:disabled="disabled"
 						:placeholder="block.component.placeholder"
 						data-testid="n8n-chat-card-select"
-						@update:model-value="submitOption(block.component, $event)"
-					>
-						<N8nOption
-							v-for="option in block.component.options ?? []"
-							:key="option.value"
-							:value="option.value"
-							:label="option.label"
-						/>
-					</N8nSelect>
+						@update:model-value="onSelectChange(block.component, $event)"
+					/>
 				</div>
 
 				<div v-else-if="block.component.type === 'fields'" :class="$style.fieldsGroup">
