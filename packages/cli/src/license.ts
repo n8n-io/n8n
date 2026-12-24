@@ -52,11 +52,15 @@ type PersistedRenewalHealth = {
 	lastRenewalAttemptAt: string | null;
 	lastRenewalSuccessAt: string | null;
 	lastRenewalError: string | null;
+	lastRenewalErrorKind: RenewalErrorKind | null;
 	renewalFailingSince: string | null;
 	lastErrorLoggedAt: string | null;
 };
 
-export type LicenseRenewalHealth = Omit<PersistedRenewalHealth, 'lastErrorLoggedAt'> & {
+export type LicenseRenewalHealth = Omit<
+	PersistedRenewalHealth,
+	'lastErrorLoggedAt' | 'lastRenewalErrorKind'
+> & {
 	expiresAt: string | null;
 };
 
@@ -64,6 +68,7 @@ const EMPTY_RENEWAL_HEALTH: PersistedRenewalHealth = {
 	lastRenewalAttemptAt: null,
 	lastRenewalSuccessAt: null,
 	lastRenewalError: null,
+	lastRenewalErrorKind: null,
 	renewalFailingSince: null,
 	lastErrorLoggedAt: null,
 };
@@ -158,7 +163,10 @@ export class License implements LicenseProvider {
 			this.logger.warn(LICENSE_RENEWAL_DISABLED_WARNING);
 		}
 
+		// The SDK catches startup failures. Scheduled failures go to renewIfDue() instead.
+		let initializing = true;
 		try {
+			const health = await this.loadPersistedRenewalHealth();
 			this.manager = new LicenseManager({
 				server,
 				tenantId: this.globalConfig.license.tenantId,
@@ -166,6 +174,7 @@ export class License implements LicenseProvider {
 				autoRenewEnabled: autoRenewalEnabled,
 				autoRenewTimer: false,
 				renewOnInit: shouldRenew,
+				initialLastRenewalFailureKind: health.lastRenewalErrorKind ?? undefined,
 				autoRenewOffset,
 				detachFloatingOnShutdown:
 					this.globalConfig.license.detachFloatingOnShutdown && !this.instanceSettings.isMultiMain,
@@ -179,6 +188,11 @@ export class License implements LicenseProvider {
 				collectPassthroughData,
 				onFeatureChange,
 				onLicenseRenewed,
+				onRenewalFailure: isMainInstance
+					? async (error, kind) => {
+							if (initializing) await this.recordRenewalFailure(new Date(), error, kind);
+						}
+					: undefined,
 				onExpirySoon,
 				expirySoonOffsetMins,
 			});
@@ -190,6 +204,8 @@ export class License implements LicenseProvider {
 			if (error instanceof Error) {
 				this.logger.error('Could not initialize license manager sdk', { error });
 			}
+		} finally {
+			initializing = false;
 		}
 	}
 
@@ -358,7 +374,11 @@ export class License implements LicenseProvider {
 		}
 	}
 
-	private async recordRenewalFailure(attemptAt: Date, error: Error): Promise<void> {
+	private async recordRenewalFailure(
+		attemptAt: Date,
+		error: Error,
+		kind: RenewalErrorKind | undefined,
+	): Promise<void> {
 		const current = await this.loadPersistedRenewalHealth();
 		const attemptIso = attemptAt.toISOString();
 		const renewalFailingSince = current.renewalFailingSince ?? attemptIso;
@@ -368,6 +388,7 @@ export class License implements LicenseProvider {
 			lastRenewalAttemptAt: attemptIso,
 			lastRenewalSuccessAt: current.lastRenewalSuccessAt,
 			lastRenewalError: errorMessage,
+			lastRenewalErrorKind: kind ?? null,
 			renewalFailingSince,
 			lastErrorLoggedAt: current.lastErrorLoggedAt,
 		};
@@ -393,17 +414,18 @@ export class License implements LicenseProvider {
 		}
 
 		await this.savePersistedRenewalHealth(next);
-		this.notifyRenewalFailureCallbacks(getRenewalErrorKind(error));
+		if (current.lastRenewalErrorKind !== next.lastRenewalErrorKind) {
+			void this.broadcastReloadLicenseCommand();
+		}
+		this.notifyRenewalFailureCallbacks(kind);
 	}
 
 	private async recordRenewalSuccess(attemptAt: Date): Promise<void> {
 		const attemptIso = attemptAt.toISOString();
 		await this.savePersistedRenewalHealth({
+			...EMPTY_RENEWAL_HEALTH,
 			lastRenewalAttemptAt: attemptIso,
 			lastRenewalSuccessAt: attemptIso,
-			lastRenewalError: null,
-			renewalFailingSince: null,
-			lastErrorLoggedAt: null,
 		});
 	}
 
@@ -442,6 +464,8 @@ export class License implements LicenseProvider {
 		}
 		try {
 			await this.manager.reloadStoredCert();
+			const health = await this.loadPersistedRenewalHealth();
+			this.manager.setLastRenewalFailureKind(health.lastRenewalErrorKind ?? undefined);
 		} catch (error: unknown) {
 			this.logger.warn('Failed to reload the stored license cert', {
 				error: ensureError(error).message,
@@ -464,7 +488,7 @@ export class License implements LicenseProvider {
 		try {
 			await this.manager.renewIfDue();
 		} catch (error: unknown) {
-			await this.recordRenewalFailure(attemptAt, ensureError(error));
+			await this.recordRenewalFailure(attemptAt, ensureError(error), getRenewalErrorKind(error));
 			throw error;
 		}
 
@@ -525,6 +549,10 @@ export class License implements LicenseProvider {
 
 	getInvalidReasons(): InvalidCertReason[] {
 		return this.manager?.getInvalidReasons() ?? [];
+	}
+
+	getLastRenewalErrorKind(): RenewalErrorKind | null {
+		return this.renewalHealth.lastRenewalErrorKind;
 	}
 
 	isCertOnlyExpired(): boolean {
