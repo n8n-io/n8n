@@ -1,6 +1,6 @@
 {
   "name": "@n8n/backend-test-utils",
-  "version": "1.50.18",
+  "version": "1.50.19",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
