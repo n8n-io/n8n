@@ -214,9 +214,7 @@ export class AgentsModule implements ModuleInterface {
 		const { AgentChannelReconciler } = await import(
 			'./integrations/agent-channel-reconciler.service.js'
 		);
-		const { AgentTaskService } = await import('./agent-task.service.js');
 		const channelReconciler = Container.get(AgentChannelReconciler);
-		const taskService = Container.get(AgentTaskService);
 		const logger = Container.get(Logger);
 		const instanceSettings = Container.get(InstanceSettings);
 
@@ -229,43 +227,13 @@ export class AgentsModule implements ModuleInterface {
 		);
 
 		if (instanceSettings.instanceType === 'main') {
-			const { AgentMessageQueueConsumer } = await import(
-				'./agent-message-queue-consumer.service.js'
-			);
-			// Open the agent queue before the first scan, so that the scan can send drain jobs.
-			const { AgentQueueLifecycle } = await import('./queue/agent-queue-lifecycle.service.js');
-			try {
-				await Container.get(AgentQueueLifecycle).startOnMain();
-			} catch (error) {
-				logger.error('[Agents] Failed to open the agent queue. Mains run agent turns.', { error });
-			}
-			Container.get(AgentMessageQueueConsumer).start();
-			// Loaded for its pubsub decorator
-			const { AgentBackgroundJobService } = await import(
-				'./background/agent-background-job.service.js'
-			);
+			// Loaded for their pubsub and leader decorators, which the start command reads before
+			// `ready()`.
+			await import('./agent-task.service.js');
+			await import('./agent-message-queue-consumer.service.js');
+			await import('./background/agent-background-job.service.js');
 			await import('./background/agent-wake.service.js');
-
-			const { AgentInterruptedExecutionSweeper } = await import(
-				'./agent-interrupted-execution-sweeper.js'
-			);
-			void Container.get(AgentInterruptedExecutionSweeper)
-				.sweep()
-				.catch((error: unknown) => {
-					logger.error('[Agents] Interrupted execution sweep failed', { error });
-				});
-
-			// A browser session and its captured secrets live in the memory of one process. A browser
-			// task that waited for the user before this start cannot continue, so it fails now and
-			// does not wait until it expires.
-			const { needsCloudBrowserSession, CLOUD_BROWSER_RESTARTED_ERROR } = await import(
-				'./cloud-browser/cloud-browser.constants.js'
-			);
-			void Container.get(AgentBackgroundJobService)
-				.failSuspensionsOfEndedTools(needsCloudBrowserSession, CLOUD_BROWSER_RESTARTED_ERROR)
-				.catch((error: unknown) => {
-					logger.error('[Agents] Failed to end browser tasks that waited for the user', { error });
-				});
+			await import('./scheduling/agent-wakeup-timer.service.js');
 		}
 
 		// Only mains receive inbound platform events. The agent webhook route lives on
@@ -274,17 +242,6 @@ export class AgentsModule implements ModuleInterface {
 		// there would connect adapters nothing reads and publish misleading status rows.
 		if (instanceSettings.instanceType === 'main') {
 			channelReconciler.init();
-		}
-
-		// In-memory task crons are leader-only. Only the leader reconnects them on startup.
-		if (instanceSettings.isLeader) {
-			void taskService.reconnectAll().catch((error) => {
-				logger.error('[Agents] Failed to reconnect tasks on startup', {
-					error: error instanceof Error ? error.message : String(error),
-				});
-			});
-		} else {
-			logger.debug('[Agents] Skipping task reconnect on startup — not leader');
 		}
 
 		// Durable scheduling for agent tasks runs on mains only. The handler is
@@ -308,11 +265,6 @@ export class AgentsModule implements ModuleInterface {
 				);
 				const wakeupTimerHandler = Container.get(AgentWakeupTimerTaskHandler);
 				durableScheduler.registerTaskHandler(wakeupTimerHandler.taskType, wakeupTimerHandler);
-			} else {
-				const { AgentWakeupTimerService } = await import(
-					'./scheduling/agent-wakeup-timer.service.js'
-				);
-				void Container.get(AgentWakeupTimerService).rearmPendingLocalTimers();
 			}
 
 			if (registrar.isEnabled()) {
@@ -331,9 +283,77 @@ export class AgentsModule implements ModuleInterface {
 		}
 	}
 
-	/** A worker pulls agent turns only once it can run them. */
+	/**
+	 * Take queued work only now. Other modules register their system agents in `init()`, and work
+	 * of an agent without a provider is refused.
+	 */
 	async ready() {
-		if (Container.get(InstanceSettings).instanceType !== 'worker') return;
+		const { instanceType } = Container.get(InstanceSettings);
+		if (instanceType === 'main') await this.startOnMain();
+		if (instanceType === 'worker') await this.startOnWorker();
+	}
+
+	private async startOnMain() {
+		const logger = Container.get(Logger);
+
+		const { AgentMessageQueueConsumer } = await import('./agent-message-queue-consumer.service.js');
+		// Open the agent queue before the first scan, so that the scan can send drain jobs.
+		const { AgentQueueLifecycle } = await import('./queue/agent-queue-lifecycle.service.js');
+		try {
+			await Container.get(AgentQueueLifecycle).startOnMain();
+		} catch (error) {
+			logger.error('[Agents] Failed to open the agent queue. Mains run agent turns.', { error });
+		}
+		Container.get(AgentMessageQueueConsumer).start();
+
+		// In-memory task crons are leader-only. Only the leader reconnects them on startup, after the
+		// queue is open: before that, a task runs on this main although workers are available.
+		if (Container.get(InstanceSettings).isLeader) {
+			const { AgentTaskService } = await import('./agent-task.service.js');
+			void Container.get(AgentTaskService)
+				.reconnectAll()
+				.catch((error) => {
+					logger.error('[Agents] Failed to reconnect tasks on startup', {
+						error: error instanceof Error ? error.message : String(error),
+					});
+				});
+		} else {
+			logger.debug('[Agents] Skipping task reconnect on startup — not leader');
+		}
+
+		const { AgentBackgroundJobService } = await import(
+			'./background/agent-background-job.service.js'
+		);
+
+		const { AgentInterruptedExecutionSweeper } = await import(
+			'./agent-interrupted-execution-sweeper.js'
+		);
+		void Container.get(AgentInterruptedExecutionSweeper)
+			.sweep()
+			.catch((error: unknown) => {
+				logger.error('[Agents] Interrupted execution sweep failed', { error });
+			});
+
+		// A browser session and its captured secrets live in the memory of one process. A browser
+		// task that waited for the user before this start cannot continue, so it fails now and
+		// does not wait until it expires.
+		const { needsCloudBrowserSession, CLOUD_BROWSER_RESTARTED_ERROR } = await import(
+			'./cloud-browser/cloud-browser.constants.js'
+		);
+		void Container.get(AgentBackgroundJobService)
+			.failSuspensionsOfEndedTools(needsCloudBrowserSession, CLOUD_BROWSER_RESTARTED_ERROR)
+			.catch((error: unknown) => {
+				logger.error('[Agents] Failed to end browser tasks that waited for the user', { error });
+			});
+
+		// With the durable scheduler, its handler from `init()` fires the wakeup timers.
+		const { DurableScheduler } = await import('@/scheduling/durable-scheduler.js');
+		if (Container.get(DurableScheduler).isActive()) return;
+		const { AgentWakeupTimerService } = await import('./scheduling/agent-wakeup-timer.service.js');
+		void Container.get(AgentWakeupTimerService).rearmPendingLocalTimers();
+	}
+
+	private async startOnWorker() {
 		const { AgentQueueLifecycle } = await import('./queue/agent-queue-lifecycle.service.js');
 		try {
 			await Container.get(AgentQueueLifecycle).startOnWorker();

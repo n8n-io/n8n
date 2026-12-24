@@ -27,6 +27,12 @@ import { AgentChannelMediaRetentionTask } from '../agent-channel-media-retention
 import { AgentClusterService } from '../agent-cluster.service';
 import { AgentKnowledgeSnapshotTask } from '../agent-knowledge-snapshot.task';
 import { AgentCheckpointPruningTask } from '../agent-checkpoint-pruning.task';
+import { AgentMessageQueueConsumer } from '../agent-message-queue-consumer.service';
+import { AgentBackgroundJobService } from '../background/agent-background-job.service';
+import { AgentInterruptedExecutionSweeper } from '../agent-interrupted-execution-sweeper';
+import { AgentWakeupTimerService } from '../scheduling/agent-wakeup-timer.service';
+import { AgentQueueLifecycle } from '../queue/agent-queue-lifecycle.service';
+import { DurableScheduler } from '@/scheduling/durable-scheduler';
 import { AgentInterruptedExecutionSweepTask } from '../agent-interrupted-execution-sweep.task';
 import { AgentServiceAccountService } from '../agent-service-account.service';
 import { AgentsSettingsService } from '../agents-settings.service';
@@ -433,6 +439,85 @@ describe('AgentsModule', () => {
 				'agent-approvals',
 				expect.any(Function),
 			);
+		});
+	});
+
+	describe('ready()', () => {
+		function setUpContainerForReady(
+			instanceType: InstanceSettings['instanceType'],
+			{ isLeader = false } = {},
+		) {
+			const queue = mock<AgentQueueLifecycle>();
+			const consumer = mock<AgentMessageQueueConsumer>();
+			const jobs = mock<AgentBackgroundJobService>();
+			const sweeper = mock<AgentInterruptedExecutionSweeper>();
+			const timers = mock<AgentWakeupTimerService>();
+			const scheduler = mock<DurableScheduler>();
+			const tasks = mock<AgentTaskService>();
+			tasks.reconnectAll.mockResolvedValue();
+			jobs.failSuspensionsOfEndedTools.mockResolvedValue();
+			sweeper.sweep.mockResolvedValue();
+			timers.rearmPendingLocalTimers.mockResolvedValue();
+			scheduler.isActive.mockReturnValue(false);
+			Container.set(Logger, mock<Logger>());
+			Container.set(InstanceSettings, mock<InstanceSettings>({ instanceType, isLeader }));
+			Container.set(AgentTaskService, tasks);
+			Container.set(AgentQueueLifecycle, queue);
+			Container.set(AgentMessageQueueConsumer, consumer);
+			Container.set(AgentBackgroundJobService, jobs);
+			Container.set(AgentInterruptedExecutionSweeper, sweeper);
+			Container.set(AgentWakeupTimerService, timers);
+			Container.set(DurableScheduler, scheduler);
+			return { queue, consumer, jobs, sweeper, timers, scheduler, tasks };
+		}
+
+		it('takes queued work on a main, after it opens the queue', async () => {
+			const { queue, consumer, jobs, sweeper, timers } = setUpContainerForReady('main');
+
+			await module.ready();
+
+			expect(queue.startOnMain).toHaveBeenCalledBefore(consumer.start);
+			expect(consumer.start).toHaveBeenCalledOnce();
+			expect(jobs.failSuspensionsOfEndedTools).toHaveBeenCalledOnce();
+			expect(sweeper.sweep).toHaveBeenCalledOnce();
+			expect(timers.rearmPendingLocalTimers).toHaveBeenCalledOnce();
+			expect(queue.startOnWorker).not.toHaveBeenCalled();
+		});
+
+		it('reconnects the task schedules on the leader, after it opens the queue', async () => {
+			const { queue, tasks } = setUpContainerForReady('main', { isLeader: true });
+
+			await module.ready();
+
+			expect(queue.startOnMain).toHaveBeenCalledBefore(tasks.reconnectAll);
+			expect(tasks.reconnectAll).toHaveBeenCalledOnce();
+		});
+
+		it('does not reconnect the task schedules on a follower', async () => {
+			const { tasks } = setUpContainerForReady('main');
+
+			await module.ready();
+
+			expect(tasks.reconnectAll).not.toHaveBeenCalled();
+		});
+
+		it('leaves the wakeup timers to the durable scheduler when it is active', async () => {
+			const { timers, scheduler } = setUpContainerForReady('main');
+			scheduler.isActive.mockReturnValue(true);
+
+			await module.ready();
+
+			expect(timers.rearmPendingLocalTimers).not.toHaveBeenCalled();
+		});
+
+		it('opens only the worker queue on a worker', async () => {
+			const { queue, consumer } = setUpContainerForReady('worker');
+
+			await module.ready();
+
+			expect(queue.startOnWorker).toHaveBeenCalledOnce();
+			expect(queue.startOnMain).not.toHaveBeenCalled();
+			expect(consumer.start).not.toHaveBeenCalled();
 		});
 	});
 });

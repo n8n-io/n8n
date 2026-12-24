@@ -343,6 +343,7 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		// command published during startup is lost.
 		await Container.get(NodeSoftExcludeService).load();
 		await Container.get(LoadNodesAndCredentials).postProcessLoaders();
+		await this.moduleRegistry.readyModules();
 	}
 
 	private async initMemoryGuard() {
