@@ -2,7 +2,7 @@ import { BadRequestError } from '@n8n/errors';
 import { jsonParse } from 'n8n-workflow';
 import type { z } from 'zod';
 
-import { entityFilePath } from '../io/manifest-entry';
+import { entityFilePath, skillPlacement } from '../io/manifest-entry';
 import type { PackageReader } from '../io/package-reader';
 import {
 	packageManifestSchema,
@@ -28,12 +28,7 @@ export async function parseSkillSnapshotPackage(reader: PackageReader) {
 		);
 	}
 	const manifest = parsedManifest.data;
-	const skills = await readEntries(
-		reader,
-		'skills',
-		manifest.skills,
-		serializedVersionedSkillSchema,
-	);
+	const skills = await readSnapshotFiles(reader, manifest);
 	const agents = await readEntries(
 		reader,
 		'agents',
@@ -45,14 +40,18 @@ export async function parseSkillSnapshotPackage(reader: PackageReader) {
 }
 
 export async function readSkillSnapshots(reader: PackageReader, manifest: PackageManifest) {
-	const skills = await readEntries(
-		reader,
-		'skills',
-		manifest.skills,
-		serializedVersionedSkillSchema,
-	);
+	const skills = await readSnapshotFiles(reader, manifest);
 	validateSkillSnapshotReferences(manifest, skills, []);
 	return skills;
+}
+
+async function readSnapshotFiles(reader: PackageReader, manifest: PackageManifest) {
+	const entries = manifest.skills ?? [];
+	const files = await readEntries(reader, 'skills', entries, serializedVersionedSkillSchema);
+	return files.map((file, index) => ({
+		...file,
+		...skillPlacement(entries[index].target, manifest.projects),
+	}));
 }
 
 export function validateSkillSnapshotReferences(

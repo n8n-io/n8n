@@ -708,16 +708,6 @@ async function dependencies(
 	});
 	const skillPlan = await Container.get(PackageSkillSnapshots).plan(
 		request,
-		{
-			packageFormatVersion: '1',
-			sourceId: 'source',
-			sourceN8nVersion: '2.0.0',
-			skills: skills.map(({ id, snapshots }) => ({
-				id,
-				name: snapshots[0].skill.name,
-				target: `skills/${id}`,
-			})),
-		},
 		skills,
 		[],
 		[],

@@ -1,6 +1,6 @@
 import { mockInstance } from '@n8n/backend-test-utils';
 import { Logger } from '@n8n/backend-common';
-import { LeasesConfig } from '@n8n/config';
+import { LeasesConfig, PrometheusMetricsConfig } from '@n8n/config';
 import type { NewLeaseSession } from '@n8n/db';
 import {
 	LeaseKindRepository,
@@ -10,17 +10,15 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
-import type { LeaseKind, LeaseKindName, LeaseMetrics } from '@n8n/leases';
+import type { LeaseKind, LeaseKindName } from '@n8n/leases';
 import { UnknownLeaseKindError } from '@n8n/leases';
 import { InstanceSettings } from 'n8n-core';
+import promClient from 'prom-client';
 import { mock } from 'vitest-mock-extended';
 
-import { DatabaseLeaseProvider } from '../database-lease-provider';
 import type { LeaseTransaction } from '../durable-lease.service';
 import { DurableLeaseService } from '../durable-lease.service';
-import { LeaseMetricsSink } from '../lease-metrics-sink';
-
-vi.mock('../database-lease-provider', { spy: true });
+import { PrometheusLeaseMetricsService } from '../lease-metrics.service';
 
 describe('DurableLeaseService', () => {
 	const validTimings = {
@@ -278,25 +276,27 @@ describe('DurableLeaseService', () => {
 	});
 
 	describe('metrics', () => {
-		it('passes no-op metrics to the provider when nothing is bound', () => {
-			build();
-
-			expect(DatabaseLeaseProvider).toHaveBeenLastCalledWith(
-				expect.objectContaining({ metrics: expect.objectContaining({ recording: false }) }),
-			);
+		afterEach(() => {
+			promClient.register.clear();
 		});
 
-		it('resolves the bound sink once and passes its metrics to the provider', () => {
-			const bound = mock<LeaseMetrics>({ recording: true });
-			const resolve = vi.fn(() => bound);
-			Container.set(LeaseMetricsSink, { resolve });
+		it('starts recording renewals for an existing session when metrics start', async () => {
+			vi.spyOn(Math, 'random').mockReturnValue(0.5);
+			const service = build();
+			sessions.countUnexpired.mockResolvedValue(3);
+			await service.registerKind(kindNamed('kind-a'));
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(sessions.renewLive).toHaveBeenCalledOnce();
+			expect(sessions.countUnexpired).not.toHaveBeenCalled();
 
-			build();
+			mockInstance(PrometheusMetricsConfig, { prefix: 'test_', includeLeaseMetrics: true });
+			Container.get(PrometheusLeaseMetricsService).init({ app: mock(), promClient });
+			await vi.advanceTimersByTimeAsync(5000);
+			await service.stop();
 
-			expect(resolve).toHaveBeenCalledTimes(1);
-			expect(DatabaseLeaseProvider).toHaveBeenLastCalledWith(
-				expect.objectContaining({ metrics: bound }),
-			);
+			const output = await promClient.register.metrics();
+			expect(output).toContain('test_lease_renewal_seconds_count{kind="kind-a"} 1');
+			expect(output).toContain('test_lease_sessions_live{kind="kind-a"} 3');
 		});
 	});
 });

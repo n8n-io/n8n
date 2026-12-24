@@ -164,7 +164,9 @@ beforeEach(async () => {
 		const {
 			id: skillId,
 			snapshots: [{ skill, frontmatter }],
-		} = serializedVersionedSkillSchema.parse(fixture.files[`skills/${entry.id}_skill/skill.json`]);
+		} = serializedVersionedSkillSchema.parse(
+			fixture.files[`project/skills/${entry.id}_skill/skill.json`],
+		);
 		await createSkill({
 			id: skillId,
 			projectId: sourceProject.id,
@@ -1009,7 +1011,6 @@ it.each([false, true])(
 			'skills/selected/skill.json',
 			JSON.stringify({
 				id: 'selected',
-				scope: 'instance',
 				currentVersionId: versionId,
 				snapshots: [
 					{

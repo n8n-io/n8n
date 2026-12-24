@@ -148,7 +148,6 @@ it.each([true, false])(
 		const written = JSON.parse(writer.files[0].content) as Record<string, unknown>;
 		expect(written).toEqual({
 			id: 'guide',
-			scope: 'project',
 			currentVersionId: versionId,
 			snapshots: [{ versionId, skill: saved.skill, frontmatter: null }],
 			...(includeAvailability ? { availableToAssistant: true, availableToMCP: false } : {}),

@@ -151,7 +151,9 @@ it('downloads an Agent with its skills, tools, tasks, and dependencies', async (
 	const {
 		id: skillId,
 		snapshots: [{ skill, frontmatter }],
-	} = serializedVersionedSkillSchema.parse(fixture.files['skills/support_source_skill/skill.json']);
+	} = serializedVersionedSkillSchema.parse(
+		fixture.files['project/skills/support_source_skill/skill.json'],
+	);
 	const { versionId } = await createSkill({
 		id: skillId,
 		projectId: project.id,

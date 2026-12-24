@@ -117,7 +117,7 @@ beforeAll(async () => {
 		const skillId = `${draft.id}_skill`;
 		const {
 			snapshots: [{ skill: draftSkill, frontmatter }],
-		} = serializedVersionedSkillSchema.parse(fixture.files[`skills/${skillId}/skill.json`]);
+		} = serializedVersionedSkillSchema.parse(fixture.files[`project/skills/${skillId}/skill.json`]);
 		draft.config = {
 			...AgentJsonConfigSchema.parse(draft.config),
 			skills: [{ type: 'skill', id: skillId }],
@@ -302,12 +302,15 @@ it.each([
 		const skills = await parser.getSkills(archiveReader);
 		expect(await parser.getSkills(directoryReader)).toEqual(skills);
 		expect(
-			skillExport.entries.every(({ target }) => target.startsWith(`${basePrefix}skills/`)),
+			skillExport.entries.every(({ target }) =>
+				target.startsWith(`${prefix || 'project'}/skills/`),
+			),
 		).toBe(true);
 		expect(skills).toEqual(
 			sources.map(({ agent, published, draftSkillVersionId }) => ({
 				id: `${agent.id}_skill`,
 				scope: 'project',
+				...(prefix ? { sourceProjectId: project.id } : {}),
 				...(selected === 'draft' ? { currentVersionId: draftSkillVersionId } : {}),
 				snapshots: [
 					{
@@ -340,7 +343,11 @@ it('exports a skill whose ID contains hyphens', async () => {
 		agents: [{ projectId: project.id, skills: [{ id: 'release-notes' }] }],
 	});
 	expect(entries).toEqual([
-		{ id: 'release-notes', name: 'Release notes', target: 'skills/release-notes-release-notes' },
+		{
+			id: 'release-notes',
+			name: 'Release notes',
+			target: 'project/skills/release-notes-release-notes',
+		},
 	]);
 	await deleteSkill('release-notes');
 });

@@ -22,7 +22,7 @@ const snapshot = {
 	},
 	frontmatter: { license: 'MIT', metadata: { revision: 2 }, 'allowed-tools': ['Read'] },
 };
-const skill = { id: 'support', scope: 'project', snapshots: [snapshot] };
+const skill = { id: 'support', snapshots: [snapshot] };
 const ref = { type: 'skill', id: skill.id, versionId };
 const agent = {
 	id: 'agent',
