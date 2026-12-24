@@ -421,11 +421,36 @@ export function getOwnValue(data: IDataObject, path: string, disableDotNotation 
 }
 
 /**
- * Escape HTML
+ * Escape HTML special characters
  *
  * @param {string} text The text to escape
  */
 export function escapeHtml(text: string): string {
+	if (!text) return '';
+	return text.replace(/[&<>"']/g, (match) => {
+		switch (match) {
+			case '&':
+				return '&amp;';
+			case '<':
+				return '&lt;';
+			case '>':
+				return '&gt;';
+			case "'":
+				return '&#39;';
+			case '"':
+				return '&quot;';
+			default:
+				return match;
+		}
+	});
+}
+
+/**
+ * Unescape HTML entities
+ *
+ * @param {string} text The text to unescape
+ */
+export function unescapeHtml(text: string): string {
 	if (!text) return '';
 	return text.replace(/&amp;|&lt;|&gt;|&#39;|&quot;/g, (match) => {
 		switch (match) {

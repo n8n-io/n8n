@@ -21,7 +21,7 @@ import { NodeApiError, NodeOperationError, requestPath, requestUrl } from 'n8n-w
 import MailComposer from 'nodemailer/lib/mail-composer';
 
 import type { IEmail } from '../../../utils/sendAndWait/interfaces';
-import { createUtmCampaignLink, escapeHtml } from '../../../utils/utilities';
+import { createUtmCampaignLink, unescapeHtml } from '../../../utils/utilities';
 import { getGoogleAccessToken } from '../GenericFunctions';
 
 export interface IAttachments {
@@ -502,7 +502,7 @@ export function unescapeSnippets(items: INodeExecutionData[]) {
 	const result = items.map((item) => {
 		const snippet = item.json.snippet as string;
 		if (snippet) {
-			item.json.snippet = escapeHtml(snippet);
+			item.json.snippet = unescapeHtml(snippet);
 		}
 		return item;
 	});
