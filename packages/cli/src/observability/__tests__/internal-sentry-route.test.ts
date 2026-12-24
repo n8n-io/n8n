@@ -1,5 +1,12 @@
 import type { Logger } from '@n8n/backend-common';
-import { ROOT_CONTEXT, trace, TraceFlags, type Context, type Tracer } from '@opentelemetry/api';
+import {
+	ROOT_CONTEXT,
+	SpanStatusCode,
+	trace,
+	TraceFlags,
+	type Context,
+	type Tracer,
+} from '@opentelemetry/api';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
 	AlwaysOnSampler,
@@ -133,39 +140,91 @@ describe('InternalSentryRoute', () => {
 		},
 	);
 
-	it('counts a child that starts after the root ended as a new trace', () => {
-		const { tracer, rule } = setup();
+	it.each([
+		[true, ['root', 'late']],
+		[false, []],
+	])(
+		'gives a child that starts after the root ended the decision of its trace (keep: %s)',
+		(keep, expected) => {
+			const { tracer, rule, sentNames } = setup({ keepTrace: () => keep });
+
+			const root = tracer.startSpan('root');
+			root.end();
+			tracer.startSpan('late', {}, childOf(root)).end();
+
+			expect(sentNames()).toEqual(expected);
+			expect(rule).toHaveBeenCalledTimes(1);
+		},
+	);
+
+	it('keeps a span that fails under an ended child in the trace of the open root', () => {
+		const { tracer, sentNames } = setup({
+			keepTrace: ({ spans }) => spans.some(({ status }) => status.code === SpanStatusCode.ERROR),
+		});
 
 		const root = tracer.startSpan('root');
+		const child = tracer.startSpan('child', {}, childOf(root));
+		child.end();
+		const late = tracer.startSpan('failed', {}, childOf(child));
+		late.setStatus({ code: SpanStatusCode.ERROR });
+		late.end();
 		root.end();
-		tracer.startSpan('late', {}, childOf(root)).end();
 
-		expect(rule.mock.calls.map(([finished]) => finished.root.name)).toEqual(['root', 'late']);
+		expect(sentNames()).toEqual(['child', 'failed', 'root']);
 	});
 
-	it('drops the oldest held trace above 1,000 held traces, and warns once', () => {
-		const { tracer, logger, sentNames } = setup();
-		const roots = Array.from({ length: 1002 }, (_, index) => tracer.startSpan(`root ${index}`));
-
-		tracer.startSpan('child of oldest', {}, childOf(roots[0])).end();
-		for (const root of roots.slice(0, 3)) root.end();
-
-		expect(sentNames()).toEqual(['root 2']);
-		expect(logger.warn).toHaveBeenCalledTimes(1);
-	});
-
-	it('holds at most 1,000 spans for a trace, always with the root, and warns once', () => {
-		const { tracer, logger, sentNames } = setup();
-		const root = tracer.startSpan('root');
-
-		for (let index = 0; index < 1001; index++) {
-			tracer.startSpan(`child ${index}`, {}, childOf(root)).end();
+	function startTrace(tracer: Tracer, name: string, spanCount: number) {
+		const root = tracer.startSpan(name);
+		for (let index = 1; index < spanCount; index++) {
+			tracer.startSpan(`${name} child`, {}, childOf(root)).end();
 		}
-		root.end();
+		return root;
+	}
 
-		expect(sentNames()).toHaveLength(1000);
-		expect(sentNames().slice(-2)).toEqual(['child 998', 'root']);
+	const countByName = (names: string[]) =>
+		names.reduce<Record<string, number>>((counts, name) => {
+			counts[name] = (counts[name] ?? 0) + 1;
+			return counts;
+		}, {});
+
+	it('drops the oldest open trace as a whole above 10,000 open spans, and warns once', () => {
+		const { tracer, logger, sentNames } = setup();
+		const oldest = startTrace(tracer, 'oldest', 5000);
+		const openChild = tracer.startSpan('oldest open child', {}, childOf(oldest));
+		const newer = startTrace(tracer, 'newer', 2);
+		const newest = startTrace(tracer, 'newest', 4999);
+
+		openChild.end();
+		for (const root of [oldest, newer, newest]) root.end();
+
+		expect(countByName(sentNames())).toEqual({
+			newer: 1,
+			'newer child': 1,
+			newest: 1,
+			'newest child': 4998,
+		});
 		expect(logger.warn).toHaveBeenCalledTimes(1);
+	});
+
+	it('drops a trace that is above 10,000 spans on its own as a whole', () => {
+		const { tracer, logger, sentNames } = setup();
+
+		startTrace(tracer, 'large', 10_002).end();
+		tracer.startSpan('next').end();
+
+		expect(sentNames()).toEqual(['next']);
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+	});
+
+	it('stops counting the spans of a trace when it is decided', () => {
+		const { tracer, logger, sentNames } = setup();
+		const open = tracer.startSpan('open');
+
+		for (const name of ['first', 'second', 'third']) startTrace(tracer, name, 5000).end();
+		open.end();
+
+		expect(sentNames()).toHaveLength(15_001);
+		expect(logger.warn).not.toHaveBeenCalled();
 	});
 
 	it('drops the trace and warns when the rule throws', () => {

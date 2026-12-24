@@ -6,8 +6,7 @@ import type { ReadableSpan, Span, SpanProcessor } from '@opentelemetry/sdk-trace
 
 import { withResourceAndAttributes } from './span-resource';
 
-const MAX_HELD_TRACES = 1000;
-const MAX_SPANS_PER_TRACE = 1000;
+export const MAX_HELD_SPANS = 10_000;
 
 export type FinishedTrace = { root: ReadableSpan; spans: ReadableSpan[] };
 
@@ -29,6 +28,7 @@ type HeldTrace = {
 	source: InternalSentrySource;
 	root: ReadableSpan;
 	spans: ReadableSpan[];
+	spanCount: number;
 	state: 'held' | 'kept' | 'dropped';
 };
 
@@ -36,13 +36,13 @@ type HeldTrace = {
  * Holds the spans of a trace until its root ends, then sends or drops the trace as a whole.
  */
 export class InternalSentryRoute implements SpanProcessor {
-	private readonly traceOfOpenSpan = new WeakMap<object, HeldTrace>();
+	private readonly traceOfSpan = new WeakMap<object, HeldTrace>();
 
 	private readonly heldTraces = new Set<HeldTrace>();
 
-	private hasWarnedAboutHeldTraces = false;
+	private heldSpanCount = 0;
 
-	private hasWarnedAboutSpans = false;
+	private hasWarnedAboutHeldSpans = false;
 
 	constructor(private readonly options: InternalSentryRouteOptions) {}
 
@@ -53,19 +53,18 @@ export class InternalSentryRoute implements SpanProcessor {
 		if (!source || !this.options.isActive()) return;
 
 		const parent = trace.getSpan(parentContext);
-		const parentTrace = parent && this.traceOfOpenSpan.get(parent);
-		this.traceOfOpenSpan.set(span, parentTrace ?? this.holdNewTrace(source, span));
+		const held = (parent && this.traceOfSpan.get(parent)) ?? this.openTrace(source, span);
+		this.traceOfSpan.set(span, held);
+		if (held.state === 'held') this.count(held);
 	}
 
+	// A span keeps its trace after it ends, so that a later child joins the same trace.
 	onEnd(span: ReadableSpan): void {
-		const held = this.traceOfOpenSpan.get(span);
-		if (!held) return;
-		this.traceOfOpenSpan.delete(span);
-
+		const held = this.traceOfSpan.get(span);
+		if (!held || held.state === 'dropped') return;
 		if (held.state === 'kept') return this.forward(span);
-		if (held.state === 'dropped') return;
 		if (span === held.root) return this.decide(held);
-		this.collect(held, span);
+		held.spans.push(span);
 	}
 
 	async forceFlush(): Promise<void> {
@@ -77,52 +76,47 @@ export class InternalSentryRoute implements SpanProcessor {
 		await this.options.next.shutdown();
 	}
 
-	private holdNewTrace(source: InternalSentrySource, root: ReadableSpan): HeldTrace {
-		if (this.heldTraces.size >= MAX_HELD_TRACES) this.dropOldestTrace();
-
-		const held: HeldTrace = { source, root, spans: [], state: 'held' };
+	private openTrace(source: InternalSentrySource, root: ReadableSpan): HeldTrace {
+		const held: HeldTrace = { source, root, spans: [], spanCount: 0, state: 'held' };
 		this.heldTraces.add(held);
 		return held;
+	}
+
+	private count(held: HeldTrace): void {
+		held.spanCount++;
+		this.heldSpanCount++;
+		while (this.heldSpanCount > MAX_HELD_SPANS) this.dropOldestTrace();
 	}
 
 	private dropOldestTrace(): void {
 		const [oldest] = this.heldTraces;
 		this.drop(oldest);
-		if (this.hasWarnedAboutHeldTraces) return;
+		if (this.hasWarnedAboutHeldSpans) return;
 
-		this.hasWarnedAboutHeldTraces = true;
+		this.hasWarnedAboutHeldSpans = true;
 		this.options.logger.warn(
-			`More than ${MAX_HELD_TRACES} internal traces are open, so n8n drops the oldest ones`,
+			`More than ${MAX_HELD_SPANS} spans of internal traces are open, so n8n drops the oldest traces`,
 		);
 	}
 
 	private drop(held: HeldTrace): void {
 		held.state = 'dropped';
-		held.spans = [];
-		this.heldTraces.delete(held);
+		this.release(held);
 	}
 
-	private collect(held: HeldTrace, span: ReadableSpan): void {
-		// One place stays free for the root.
-		if (held.spans.length < MAX_SPANS_PER_TRACE - 1) {
-			held.spans.push(span);
-			return;
-		}
-		if (this.hasWarnedAboutSpans) return;
+	private release(held: HeldTrace): void {
+		if (!this.heldTraces.delete(held)) return;
 
-		this.hasWarnedAboutSpans = true;
-		this.options.logger.warn(
-			`An internal trace has more than ${MAX_SPANS_PER_TRACE} spans, so n8n drops the rest`,
-		);
+		this.heldSpanCount -= held.spanCount;
+		held.spans = [];
 	}
 
 	private decide(held: HeldTrace): void {
 		const spans = [...held.spans, held.root];
-		const keep = this.keepsTrace(held, spans);
-		this.drop(held);
-		if (!keep) return;
+		held.state = this.keepsTrace(held, spans) ? 'kept' : 'dropped';
+		this.release(held);
+		if (held.state !== 'kept') return;
 
-		held.state = 'kept';
 		for (const span of spans) this.forward(span);
 	}
 
