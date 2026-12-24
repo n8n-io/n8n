@@ -43,8 +43,13 @@ export const useAgentQualityDecisionsStore = defineStore('agentQualityDecisions'
 		if (request === latestRequest) decisions.value = loaded;
 	}
 
-	/** The write is saved. A failed reload is no failure: the next load shows the decision. */
+	/**
+	 * The write is saved. A failed reload is no failure: the next load shows the decision. When the
+	 * user opened another agent while the write ran, there is no reload: a reload of the agent of the
+	 * write would replace the decisions of the agent that is open now.
+	 */
 	async function reloadAfterWrite(projectId: string, agentId: string): Promise<void> {
+		if (latestKey !== `${projectId}:${agentId}`) return;
 		try {
 			await load(projectId, agentId);
 		} catch {

@@ -96,8 +96,10 @@ describe('useAgentQualityDecisionsStore', () => {
 
 	it('dismisses a model and reloads', async () => {
 		dismissModel.mockResolvedValue(undefined);
+		getQualityDecisions.mockResolvedValueOnce({ published: [], dismissals: [] });
 		getQualityDecisions.mockResolvedValue(decisions);
 		const store = useAgentQualityDecisionsStore();
+		await store.load('project-1', 'agent-1');
 
 		await store.dismiss('project-1', 'agent-1', 'cmp-1', 'openrouter/amazon/nova@c2');
 
@@ -105,14 +107,16 @@ describe('useAgentQualityDecisionsStore', () => {
 			comparisonId: 'cmp-1',
 			modelKey: 'openrouter/amazon/nova@c2',
 		});
-		expect(getQualityDecisions).toHaveBeenCalledTimes(1);
+		expect(getQualityDecisions).toHaveBeenCalledTimes(2);
 		expect(store.dismissalFor('openai/gpt@c1', 'openrouter/amazon/nova@c2')).toEqual(dismissal);
 	});
 
 	it('undoes a dismissal and reloads', async () => {
 		undoModelDismissal.mockResolvedValue(undefined);
+		getQualityDecisions.mockResolvedValueOnce(decisions);
 		getQualityDecisions.mockResolvedValue({ published: [], dismissals: [] });
 		const store = useAgentQualityDecisionsStore();
+		await store.load('project-1', 'agent-1');
 
 		await store.undoDismissal('project-1', 'agent-1', 'openai/gpt@c1', 'openrouter/amazon/nova@c2');
 
@@ -120,13 +124,16 @@ describe('useAgentQualityDecisionsStore', () => {
 			baselineKey: 'openai/gpt@c1',
 			modelKey: 'openrouter/amazon/nova@c2',
 		});
-		expect(getQualityDecisions).toHaveBeenCalledTimes(1);
+		expect(getQualityDecisions).toHaveBeenCalledTimes(2);
+		expect(store.dismissalFor('openai/gpt@c1', 'openrouter/amazon/nova@c2')).toBeUndefined();
 	});
 
 	it('does not reject a dismissal when the write worked and the reload failed', async () => {
 		dismissModel.mockResolvedValue(undefined);
+		getQualityDecisions.mockResolvedValueOnce(decisions);
 		getQualityDecisions.mockRejectedValue(new Error('offline'));
 		const store = useAgentQualityDecisionsStore();
+		await store.load('project-1', 'agent-1');
 
 		await expect(
 			store.dismiss('project-1', 'agent-1', 'cmp-1', 'openrouter/amazon/nova@c2'),
@@ -135,7 +142,10 @@ describe('useAgentQualityDecisionsStore', () => {
 
 	it('rejects a dismissal when the write failed', async () => {
 		dismissModel.mockRejectedValue(new Error('forbidden'));
+		getQualityDecisions.mockResolvedValue(decisions);
 		const store = useAgentQualityDecisionsStore();
+		await store.load('project-1', 'agent-1');
+		getQualityDecisions.mockClear();
 
 		await expect(
 			store.dismiss('project-1', 'agent-1', 'cmp-1', 'openrouter/amazon/nova@c2'),
@@ -145,12 +155,82 @@ describe('useAgentQualityDecisionsStore', () => {
 
 	it('does not reject an undo when the write worked and the reload failed', async () => {
 		undoModelDismissal.mockResolvedValue(undefined);
+		getQualityDecisions.mockResolvedValueOnce(decisions);
 		getQualityDecisions.mockRejectedValue(new Error('offline'));
 		const store = useAgentQualityDecisionsStore();
+		await store.load('project-1', 'agent-1');
 
 		await expect(
 			store.undoDismissal('project-1', 'agent-1', 'openai/gpt@c1', 'openrouter/amazon/nova@c2'),
 		).resolves.toBeUndefined();
+	});
+
+	describe('a write that ends after the user opened another agent', () => {
+		const otherDecisions: QualityDecisions = {
+			published: [{ ...published, modelKey: 'other/model@c3' }],
+			dismissals: [],
+		};
+
+		// Opens agent 1, starts the write, opens agent 2, then ends the write.
+		async function writeThenOpenOther(
+			write: (store: ReturnType<typeof useAgentQualityDecisionsStore>) => Promise<void>,
+			answerWrite: () => void,
+		) {
+			const store = useAgentQualityDecisionsStore();
+			getQualityDecisions.mockResolvedValueOnce(decisions);
+			await store.load('project-1', 'agent-1');
+			const pending = write(store);
+			getQualityDecisions.mockResolvedValue(otherDecisions);
+			await store.load('project-1', 'agent-2');
+			answerWrite();
+			await pending;
+			return store;
+		}
+
+		it('does not reload agent 1 after a dismissal, so agent 2 keeps its decisions', async () => {
+			let answer: () => void = () => {};
+			dismissModel.mockReturnValueOnce(
+				new Promise<void>((resolve) => {
+					answer = resolve;
+				}),
+			);
+
+			const store = await writeThenOpenOther(
+				async (s) => await s.dismiss('project-1', 'agent-1', 'cmp-1', 'openrouter/amazon/nova@c2'),
+				() => answer(),
+			);
+
+			expect(getQualityDecisions).toHaveBeenCalledTimes(2);
+			expect(getQualityDecisions).toHaveBeenLastCalledWith(
+				{ baseUrl: '/rest' },
+				'project-1',
+				'agent-2',
+			);
+			expect(store.decisions).toEqual(otherDecisions);
+		});
+
+		it('does not reload agent 1 after an undo, so agent 2 keeps its decisions', async () => {
+			let answer: () => void = () => {};
+			undoModelDismissal.mockReturnValueOnce(
+				new Promise<void>((resolve) => {
+					answer = resolve;
+				}),
+			);
+
+			const store = await writeThenOpenOther(
+				async (s) =>
+					await s.undoDismissal(
+						'project-1',
+						'agent-1',
+						'openai/gpt@c1',
+						'openrouter/amazon/nova@c2',
+					),
+				() => answer(),
+			);
+
+			expect(getQualityDecisions).toHaveBeenCalledTimes(2);
+			expect(store.decisions).toEqual(otherDecisions);
+		});
 	});
 
 	it('clears the decisions when it loads another agent', async () => {
