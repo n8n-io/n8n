@@ -38,8 +38,6 @@ import { InternalSentryTraces } from '../internal-sentry-traces.service';
 import { startObservability } from '../observability-boot';
 import { OtelSdk } from '../otel-sdk';
 
-vi.unmock('@sentry/node');
-
 type OptIns = {
 	daytona?: boolean;
 	microsoftAgent365?: boolean;

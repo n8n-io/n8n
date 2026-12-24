@@ -3,7 +3,7 @@ import type { OutboundHttp } from '@n8n/backend-network';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
 import type { SpanExporter } from '@opentelemetry/sdk-trace-base';
-import { getOtlpTracesEndpoint } from '@sentry/node';
+import type * as SentryNode from '@sentry/node';
 
 const OTLP_EXPORTER_ENV_PREFIX = 'OTEL_EXPORTER_OTLP_';
 
@@ -12,7 +12,10 @@ export function createInternalSentryExporter(
 	outboundHttp: OutboundHttp,
 	logger: Logger,
 ): SpanExporter | undefined {
-	const endpoint = getOtlpTracesEndpoint(dsn);
+	// Loaded here, so that an instance with the route off does not load the Sentry SDK at startup.
+	// eslint-disable-next-line @typescript-eslint/no-require-imports
+	const sentry: typeof SentryNode = require('@sentry/node');
+	const endpoint = sentry.getOtlpTracesEndpoint(dsn);
 	if (!endpoint) {
 		logger.warn('N8N_SENTRY_DSN is not a valid DSN, so n8n sends no internal traces to Sentry');
 		return undefined;

@@ -12,8 +12,6 @@ import { createInternalSentryExporter } from '../internal-sentry-exporter';
 
 const constructorFailure = vi.hoisted(() => ({ error: undefined as Error | undefined }));
 
-vi.unmock('@sentry/node');
-
 vi.mock('@opentelemetry/exporter-trace-otlp-proto', async (importOriginal) => {
 	const original = await importOriginal<typeof OtlpProto>();
 	return {

@@ -15,8 +15,6 @@ import { N8N_VERSION } from '@/constants';
 
 import { InternalSentryTraces } from '../internal-sentry-traces.service';
 
-vi.unmock('@sentry/node');
-
 const SENTRY_HOST = 'https://sentry.test';
 const SENTRY_PATH = '/api/42/integration/otlp/v1/traces/';
 
