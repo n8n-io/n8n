@@ -393,5 +393,5 @@ A composition repository has no `find`, `save`, or `delete`, so tests cannot see
 - **Does all new functionality need to be added as a module?** If your feature relies heavily on internals, e.g. workflow archival, then a module may not be a good fit. Consider a module first, but use your best judgment. Reach out if unsure.
 - **Are backend modules meant for use by external contributors?** No, they are meant for features developed by the core team.
 - **How do I hot reload a module?** Run the package watch command together with the CLI watch command.
-- **How do modules interoperate with each other?** This is not supported at this time. Reach out if you need this.
+- **How do modules interoperate with each other?** Declare the dependency in `MODULE_MANIFEST` in `packages/@n8n/backend-common/src/modules/module-manifest.ts`. Use `requires` for a module that yours cannot work without: it starts first and stays on while your module is on. Use `optional` for a module that yours uses when it is on: it starts first, and your module checks `ModuleRegistry.isActive` before use.
 - **I have a use case that is not covered by modules. What should I do?** A module can stay in CLI until its dependencies have package-level interfaces. Reach out if the module system needs a new interface.

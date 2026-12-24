@@ -612,6 +612,39 @@ describe('initModules', () => {
 		expect(ModuleClass.init).not.toHaveBeenCalled();
 	});
 
+	it('should skip init for a module when a module that it requires is unlicensed', async () => {
+		const agents = { init: vi.fn() };
+		const moduleMetadata = mock<ModuleMetadata>({
+			getEntries: vi.fn().mockReturnValue([
+				['skills', { licenseFlag: 'feat:testFeature', class: {} }],
+				['agents', { class: agents }],
+			]),
+		});
+		const licenseState = mock<LicenseState>({ isLicensed: vi.fn().mockReturnValue(false) });
+		Container.get = vi.fn().mockReturnValue(agents);
+
+		const moduleRegistry = new ModuleRegistry(moduleMetadata, licenseState, mock(), mock(), mock());
+
+		await moduleRegistry.initModules('main');
+
+		expect(agents.init).not.toHaveBeenCalled();
+		expect(moduleRegistry.isActive('agents')).toBe(false);
+	});
+
+	it('should init a module when a module that it requires is not loaded', async () => {
+		const agents = { init: vi.fn() };
+		const moduleMetadata = mock<ModuleMetadata>({
+			getEntries: vi.fn().mockReturnValue([['agents', { class: agents }]]),
+		});
+		Container.get = vi.fn().mockReturnValue(agents);
+
+		const moduleRegistry = new ModuleRegistry(moduleMetadata, mock(), mock(), mock(), mock());
+
+		await moduleRegistry.initModules('main');
+
+		expect(agents.init).toHaveBeenCalled();
+	});
+
 	it('should init only the listed modules when given a list', async () => {
 		const ListedModule = { init: vi.fn() };
 		const OtherModule = { init: vi.fn() };
