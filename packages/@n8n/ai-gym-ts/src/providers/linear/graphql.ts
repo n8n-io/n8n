@@ -23,6 +23,8 @@ import {
 	filterFields,
 	filterIsNull,
 	filterNestedEq,
+	filterStrings,
+	hasFilter,
 	parseDocument,
 	selectionHas,
 	subSelection,
@@ -156,7 +158,7 @@ function runQuery(context: ServiceContext, doc: Doc): ServiceReply | undefined {
 	if (!list) return undefined;
 	const unread = unreadFilter(doc, LIST_FILTER);
 	if (unread) return filterNotImplemented(doc, unread, LIST_FILTER);
-	const teamId = filterNestedEq(doc, 'team', 'id', 64);
+	const teamId = filterNestedEq(doc, 'team', 'id', MAX_FILTER_TEXT);
 	const includeArchived = argBool(doc, 'includeArchived') ?? false;
 	const records = context.store.list(list.kind);
 	return listPage(context, doc, list.render, (visit) => {
@@ -171,43 +173,70 @@ function runQuery(context: ServiceContext, doc: Doc): ServiceReply | undefined {
 }
 
 /**
- * The filter fields that this Gym reads, as `outer: [inner fields]`, each with `eq` or
- * `eqIgnoreCase`. Another field or operator gets a 501, so a filter is never ignored.
+ * The filter fields that this Gym reads, down to each operator and its value: one text or a list.
+ * Another field, operator or value gets a 501, so a filter is never ignored.
  */
-type FilterShape = Readonly<Record<string, readonly string[]>>;
+interface FilterShape {
+	readonly [field: string]: FilterShape | 'text' | 'list';
+}
 
-const ISSUE_FILTER: FilterShape = { team: ['id', 'name', 'key'], state: ['type'] };
-const LIST_FILTER: FilterShape = { team: ['id'] };
-const FILTER_OPERATORS = ['eq', 'eqIgnoreCase'];
+const EQ: FilterShape = { eq: 'text', eqIgnoreCase: 'text' };
+const ISSUE_FILTER: FilterShape = {
+	team: { id: EQ, name: EQ, key: EQ },
+	state: { id: EQ, type: EQ },
+	assignee: { id: EQ },
+	labels: { some: { id: { in: 'list' } } },
+};
+const LIST_FILTER: FilterShape = { team: { id: EQ } };
+const MAX_FILTER_TEXT = 128;
 
 /**
  * The first part of the filter that `shape` does not cover, as a dotted path. A supported field
  * that is `null` filters nothing, as in GraphQL.
  */
-function unreadFilter(doc: Doc, shape: FilterShape): string | undefined {
-	for (const outer of filterFields(doc) ?? []) {
-		const inners = Object.hasOwn(shape, outer) ? shape[outer] : undefined;
-		if (inners && filterIsNull(doc, outer)) continue;
-		const innerFields = filterFields(doc, outer);
-		if (!inners || !innerFields) return outer;
-		for (const inner of innerFields) {
-			if (inners.includes(inner) && filterIsNull(doc, outer, inner)) continue;
-			const operators = filterFields(doc, outer, inner);
-			if (!inners.includes(inner) || !operators) return `${outer}.${inner}`;
-			const operator = operators.find((name) => !FILTER_OPERATORS.includes(name));
-			if (operator) return `${outer}.${inner}.${operator}`;
+function unreadFilter(doc: Doc, shape: FilterShape, path: string[] = []): string | undefined {
+	const fields = filterFields(doc, ...path);
+	if (path.length === 0) {
+		if (!hasFilter(doc) || filterIsNull(doc)) return undefined;
+		if (!fields) return 'value';
+	} else if (!fields?.length) {
+		return path.join('.');
+	}
+	for (const field of fields ?? []) {
+		const at = [...path, field];
+		const inner = Object.hasOwn(shape, field) ? shape[field] : undefined;
+		if (!inner) return at.join('.');
+		if (filterIsNull(doc, ...at)) continue;
+		if (typeof inner === 'object') {
+			const unread = unreadFilter(doc, inner, at);
+			if (unread) return unread;
+			continue;
 		}
+		const value =
+			inner === 'list'
+				? filterStrings(doc, at, MAX_FILTER_TEXT)
+				: filterNestedEq(doc, at[0], at[1], MAX_FILTER_TEXT);
+		if (value === undefined) return at.join('.');
 	}
 	return undefined;
 }
 
+/** Each field of the shape with its operators, for example `team.id (eq or eqIgnoreCase)`. */
+function supportedFilters(shape: FilterShape, path: string[] = []): string[] {
+	return Object.entries(shape).flatMap(([field, inner]) => {
+		if (typeof inner !== 'object') return [];
+		const at = [...path, field];
+		const operators = Object.keys(inner).filter((name) => typeof inner[name] !== 'object');
+		return operators.length > 0
+			? [`${at.join('.')} (${operators.join(' or ')})`]
+			: supportedFilters(inner, at);
+	});
+}
+
 function filterNotImplemented(doc: Doc, unread: string, shape: FilterShape): ServiceReply {
-	const supported = Object.entries(shape).flatMap(([outer, inners]) =>
-		inners.map((inner) => `${outer}.${inner}`),
-	);
 	return notImplemented(
 		'Linear',
-		`does not support the ${doc.field} filter ${unread} yet. It supports ${supported.join(', ')} with ${FILTER_OPERATORS.join(' or ')}`,
+		`does not support the ${doc.field} filter ${unread} yet. It supports ${supportedFilters(shape).join(', ')}`,
 	);
 }
 
@@ -220,17 +249,25 @@ function listIssues(context: ServiceContext, doc: Doc): ServiceReply {
 	);
 }
 
-/** The team and state filters of the reference Gym for `issues`. */
+/** The filters of `issues`. An issue must match each of them. */
 function issueFilter(context: ServiceContext, doc: Doc): (issue: StoredRecord) => boolean {
-	const teamId = filterNestedEq(doc, 'team', 'id', 64);
-	const teamName = filterNestedEq(doc, 'team', 'name', 128);
-	const teamKey = filterNestedEq(doc, 'team', 'key', 64);
-	const stateType = filterNestedEq(doc, 'state', 'type', 64);
+	const eq = (outer: string, inner: string) => filterNestedEq(doc, outer, inner, MAX_FILTER_TEXT);
+	const teamId = eq('team', 'id');
+	const teamName = eq('team', 'name');
+	const teamKey = eq('team', 'key');
+	const stateId = eq('state', 'id');
+	const stateType = eq('state', 'type');
+	const assigneeId = eq('assignee', 'id');
+	// `some` with `in`: at least one label of the issue is in the list. An empty list matches nothing.
+	const anyLabel = filterStrings(doc, ['labels', 'some', 'id', 'in'], MAX_FILTER_TEXT);
 	const includeArchived = argBool(doc, 'includeArchived') ?? false;
 	const lower = (value: unknown) => str(value).toLowerCase();
 	return (issue) => {
 		if (!includeArchived && str(issue.archivedAt)) return false;
 		if (teamId !== undefined && issue.teamId !== teamId) return false;
+		if (stateId !== undefined && issue.stateId !== stateId) return false;
+		if (assigneeId !== undefined && issue.assigneeId !== assigneeId) return false;
+		if (anyLabel && !labelIds(issue).some((id) => anyLabel.includes(id))) return false;
 		// An empty string is a filter value too: it matches no team or state, not all of them.
 		if (teamName !== undefined || teamKey !== undefined) {
 			const team = context.store.get(KIND.team, str(issue.teamId));
