@@ -60,11 +60,13 @@ and the OTel settings and `OTEL_*` variables of that export do not change the ro
 - A trace is complete when its first span ends. Then the rule of the source keeps or drops the
   whole trace. A child that starts later follows the same decision.
 - The sources are in `internal-sentry-sources.ts`. Each source has a tracer name and a rule that
-  gets the finished trace.
-- The `n8n-mcp` rule is a draft. It keeps a trace with a failed span, a trace of 1 second or
-  longer, and 5% of the other traces.
-- The route holds at most 10,000 spans of open traces. Above that, it drops the oldest open
-  traces as a whole and logs one warning.
+  gets the finished trace. The list is empty, so the route sends nothing until a feature adds its
+  source.
+- The route holds at most 10,000 spans of open traces, and at most 10,000 spans that wait for
+  Sentry. Above the first limit, it drops the oldest open traces. Above the second limit, it
+  drops the new trace. It drops a trace as a whole, but it drops a span alone when that span ends
+  after its kept trace and does not fit. n8n logs the total of dropped traces at most once a
+  minute.
 - The route is temporary. It stays until the pipeline supports several destinations.
 
 Rules for a source:

@@ -11,8 +11,6 @@ import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
 	AlwaysOnSampler,
 	BasicTracerProvider,
-	BatchSpanProcessor,
-	type BufferConfig,
 	type GeneralLimits,
 	type SpanExporter,
 	type SpanLimits,
@@ -25,18 +23,11 @@ import { N8N_VERSION, SENTRY_RELEASE } from '@/constants';
 import { createInternalSentryExporter } from './internal-sentry-exporter';
 import { InternalSentryRoute, MAX_HELD_SPANS } from './internal-sentry-route';
 import { INTERNAL_SENTRY_SOURCES } from './internal-sentry-sources';
+import { TraceExportQueue } from './trace-export-queue';
 
 const SHUTDOWN_FLUSH_TIMEOUT_MS = 5_000;
 
-// All limits and batch settings are explicit, so that no OTEL_* variable changes them.
-const BUFFER_CONFIG: BufferConfig = {
-	// The route sends a whole trace at once.
-	maxQueueSize: MAX_HELD_SPANS,
-	scheduledDelayMillis: 5000,
-	maxExportBatchSize: 512,
-	exportTimeoutMillis: 30_000,
-};
-
+// All limits are explicit, so that no OTEL_* variable changes them.
 const GENERAL_LIMITS: Required<GeneralLimits> = {
 	attributeValueLengthLimit: Infinity,
 	attributeCountLimit: 128,
@@ -120,7 +111,8 @@ export class InternalSentryTraces {
 			spanProcessors: [
 				new InternalSentryRoute({
 					sources: INTERNAL_SENTRY_SOURCES,
-					next: new BatchSpanProcessor(exporter, BUFFER_CONFIG),
+					// Not below the limit of held spans, so that the largest trace fits.
+					queue: new TraceExportQueue(exporter, MAX_HELD_SPANS),
 					isActive: () => this.errorReporter.isSentryActive(),
 					spanAttributes: this.sentrySpanAttributes(),
 					logger: this.logger,

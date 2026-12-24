@@ -10,8 +10,7 @@ import {
 import {
 	AlwaysOnSampler,
 	BasicTracerProvider,
-	InMemorySpanExporter,
-	SimpleSpanProcessor,
+	type ReadableSpan,
 } from '@opentelemetry/sdk-trace-base';
 import { mock } from 'vitest-mock-extended';
 
@@ -31,14 +30,21 @@ function childOf(span: ReturnType<Tracer['startSpan']>): Context {
 function setup({
 	keepTrace = () => true,
 }: { keepTrace?: (finished: FinishedTrace) => boolean } = {}) {
-	const exporter = new InMemorySpanExporter();
-	const next = new SimpleSpanProcessor(exporter);
+	const sent: ReadableSpan[] = [];
+	const queue = {
+		add: vi.fn((spans: ReadableSpan[]) => {
+			sent.push(...spans);
+			return true;
+		}),
+		forceFlush: vi.fn(async () => {}),
+		shutdown: vi.fn(async () => {}),
+	};
 	const logger = mock<Logger>();
 	const isActive = vi.fn().mockReturnValue(true);
 	const rule = vi.fn(keepTrace);
 	const route = new InternalSentryRoute({
 		sources: [{ tracerName: 'internal-feature', keepTrace: rule }],
-		next,
+		queue,
 		isActive,
 		spanAttributes: { 'sentry.release': 'n8n@1.0.0' },
 		logger,
@@ -48,14 +54,18 @@ function setup({
 		spanProcessors: [route],
 	});
 	const tracer = provider.getTracer('internal-feature');
-	const sentNames = () => exporter.getFinishedSpans().map((span) => span.name);
+	const sentNames = () => sent.map((span) => span.name);
 
-	return { exporter, next, logger, isActive, rule, route, provider, tracer, sentNames };
+	return { sent, queue, logger, isActive, rule, route, provider, tracer, sentNames };
 }
 
 describe('InternalSentryRoute', () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	it('sends a kept trace as a whole when its root ends, with the route attributes', () => {
-		const { tracer, rule, exporter, sentNames } = setup();
+		const { tracer, rule, sent, sentNames } = setup();
 
 		const root = tracer.startSpan('root', { attributes: { 'feature.key': 'search' } });
 		const child = tracer.startSpan('child', {}, childOf(root));
@@ -66,18 +76,19 @@ describe('InternalSentryRoute', () => {
 		expect(sentBeforeRootEnd).toEqual([]);
 		expect(sentNames()).toEqual(['child', 'root']);
 		expect(rule).toHaveBeenCalledTimes(1);
-		const [, sentRoot] = exporter.getFinishedSpans();
+		const [, sentRoot] = sent;
 		expect(sentRoot.attributes).toEqual({ 'feature.key': 'search', 'sentry.release': 'n8n@1.0.0' });
 	});
 
 	it('drops a trace as a whole when the rule does not keep it', () => {
-		const { tracer, sentNames } = setup({ keepTrace: () => false });
+		const { tracer, logger, sentNames } = setup({ keepTrace: () => false });
 
 		const root = tracer.startSpan('root');
 		tracer.startSpan('child', {}, childOf(root)).end();
 		root.end();
 
 		expect(sentNames()).toEqual([]);
+		expect(logger.warn).not.toHaveBeenCalled();
 	});
 
 	it('ignores a tracer that is not a source', () => {
@@ -168,7 +179,7 @@ describe('InternalSentryRoute', () => {
 			return counts;
 		}, {});
 
-	it('drops the oldest open trace as a whole above 10,000 open spans, and warns once', () => {
+	it('drops the oldest open trace as a whole above 10,000 open spans, and warns', () => {
 		const { tracer, logger, sentNames } = setup();
 		const oldest = startTrace(tracer, 'oldest', 5000);
 		const openChild = tracer.startSpan('oldest open child', {}, childOf(oldest));
@@ -195,6 +206,34 @@ describe('InternalSentryRoute', () => {
 
 		expect(sentNames()).toEqual(['next']);
 		expect(logger.warn).toHaveBeenCalledTimes(1);
+	});
+
+	it('logs dropped traces at most once a minute, with their total', () => {
+		vi.useFakeTimers();
+		const { tracer, logger } = setup();
+		const dropTrace = () => startTrace(tracer, 'large', 10_002).end();
+
+		dropTrace();
+		dropTrace();
+		const warningsInFirstMinute = [...logger.warn.mock.calls];
+		vi.advanceTimersByTime(60_000);
+		dropTrace();
+
+		expect(warningsInFirstMinute).toEqual([[expect.any(String), { droppedTraces: 1 }]]);
+		expect(logger.warn).toHaveBeenCalledTimes(2);
+		expect(logger.warn).toHaveBeenLastCalledWith(expect.any(String), { droppedTraces: 3 });
+	});
+
+	it('drops a trace that the queue refuses, also its later children, and counts it', () => {
+		const { tracer, queue, logger } = setup();
+		queue.add.mockReturnValueOnce(false);
+
+		const root = tracer.startSpan('root');
+		root.end();
+		tracer.startSpan('late', {}, childOf(root)).end();
+
+		expect(queue.add).toHaveBeenCalledTimes(1);
+		expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { droppedTraces: 1 });
 	});
 
 	it('stops counting the spans of a trace when it is decided', () => {
@@ -235,7 +274,7 @@ describe('InternalSentryRoute', () => {
 	});
 
 	it('sends nothing when it becomes inactive before the root ends', () => {
-		const { tracer, isActive, sentNames } = setup();
+		const { tracer, isActive, logger, sentNames } = setup();
 
 		tracer.startSpan('before').end();
 		const root = tracer.startSpan('after');
@@ -243,21 +282,20 @@ describe('InternalSentryRoute', () => {
 		root.end();
 
 		expect(sentNames()).toEqual(['before']);
+		expect(logger.warn).not.toHaveBeenCalled();
 	});
 
-	it('flushes and shuts down the next processor, and forgets held traces', async () => {
-		const { tracer, next, route, rule } = setup();
-		const flush = vi.spyOn(next, 'forceFlush');
-		const shutdown = vi.spyOn(next, 'shutdown');
+	it('flushes and shuts down the queue, and forgets held traces', async () => {
+		const { tracer, queue, route, rule, logger } = setup();
 		const root = tracer.startSpan('root');
 
 		await route.forceFlush();
 		await route.shutdown();
 		root.end();
 
-		expect(flush).toHaveBeenCalledTimes(1);
-		expect(shutdown).toHaveBeenCalledTimes(1);
+		expect(queue.forceFlush).toHaveBeenCalledTimes(1);
+		expect(queue.shutdown).toHaveBeenCalledTimes(1);
 		expect(rule).not.toHaveBeenCalled();
+		expect(logger.warn).not.toHaveBeenCalled();
 	});
-
 });

@@ -3,7 +3,11 @@ import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { trace, type Attributes, type Context } from '@opentelemetry/api';
 import type { ReadableSpan, Span, SpanProcessor } from '@opentelemetry/sdk-trace-base';
 
+import type { TraceExportQueue } from './trace-export-queue';
+
 export const MAX_HELD_SPANS = 10_000;
+
+const DROP_WARNING_INTERVAL_MS = 60_000;
 
 export type FinishedTrace = { root: ReadableSpan; spans: ReadableSpan[] };
 
@@ -14,7 +18,7 @@ export type InternalSentrySource = {
 
 type InternalSentryRouteOptions = {
 	sources: InternalSentrySource[];
-	next: SpanProcessor;
+	queue: Pick<TraceExportQueue, 'add' | 'forceFlush' | 'shutdown'>;
 	isActive: () => boolean;
 	spanAttributes: Attributes;
 	logger: Logger;
@@ -38,7 +42,9 @@ export class InternalSentryRoute implements SpanProcessor {
 
 	private heldSpanCount = 0;
 
-	private hasWarnedAboutHeldSpans = false;
+	private droppedTraces = 0;
+
+	private lastDropWarningAt = 0;
 
 	constructor(private readonly options: InternalSentryRouteOptions) {}
 
@@ -59,18 +65,21 @@ export class InternalSentryRoute implements SpanProcessor {
 	onEnd(span: ReadableSpan): void {
 		const held = this.traceOfSpan.get(span);
 		if (!held || held.state === 'dropped') return;
-		if (held.state === 'kept') return this.forward(span);
+		if (held.state === 'kept') {
+			this.send([span]);
+			return;
+		}
 		if (span === held.root) return this.decide(held);
 		held.spans.push(span);
 	}
 
 	async forceFlush(): Promise<void> {
-		await this.options.next.forceFlush();
+		await this.options.queue.forceFlush();
 	}
 
 	async shutdown(): Promise<void> {
 		for (const held of this.heldTraces) this.drop(held);
-		await this.options.next.shutdown();
+		await this.options.queue.shutdown();
 	}
 
 	private openTrace(source: InternalSentrySource, root: ReadableSpan): HeldTrace {
@@ -88,11 +97,17 @@ export class InternalSentryRoute implements SpanProcessor {
 	private dropOldestTrace(): void {
 		const [oldest] = this.heldTraces;
 		this.drop(oldest);
-		if (this.hasWarnedAboutHeldSpans) return;
+		this.countDroppedTrace();
+	}
 
-		this.hasWarnedAboutHeldSpans = true;
+	private countDroppedTrace(): void {
+		this.droppedTraces++;
+		if (Date.now() - this.lastDropWarningAt < DROP_WARNING_INTERVAL_MS) return;
+
+		this.lastDropWarningAt = Date.now();
 		this.options.logger.warn(
-			`More than ${MAX_HELD_SPANS} spans of internal traces are open, so n8n drops the oldest traces`,
+			'n8n drops internal traces, because too many spans are open or wait for Sentry',
+			{ droppedTraces: this.droppedTraces },
 		);
 	}
 
@@ -110,11 +125,8 @@ export class InternalSentryRoute implements SpanProcessor {
 
 	private decide(held: HeldTrace): void {
 		const spans = [...held.spans, held.root];
-		held.state = this.keepsTrace(held, spans) ? 'kept' : 'dropped';
 		this.release(held);
-		if (held.state !== 'kept') return;
-
-		for (const span of spans) this.forward(span);
+		held.state = this.keepsTrace(held, spans) && this.send(spans) ? 'kept' : 'dropped';
 	}
 
 	private keepsTrace({ source, root }: HeldTrace, spans: ReadableSpan[]): boolean {
@@ -128,7 +140,11 @@ export class InternalSentryRoute implements SpanProcessor {
 		}
 	}
 
-	private forward(span: ReadableSpan): void {
-		if (this.options.isActive()) this.options.next.onEnd(span);
+	private send(spans: ReadableSpan[]): boolean {
+		if (!this.options.isActive()) return false;
+		if (this.options.queue.add(spans)) return true;
+
+		this.countDroppedTrace();
+		return false;
 	}
 }
