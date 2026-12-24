@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
-function probe(mode, { attempt = 1, shard = 2, retry } = {}) {
+function probe(mode, attempt = 1, shard = 2) {
 	const dir = mkdtempSync(join(tmpdir(), 'devhub-worker-'));
 	try {
 		const specs = ['a.spec.js', 'b.spec.js', 'c.spec.js'];
@@ -20,15 +20,13 @@ function probe(mode, { attempt = 1, shard = 2, retry } = {}) {
 });`,
 			);
 		writeFileSync(join(dir, 'currents.jsonl'), '');
-		for (const [id, receipt] of Object.entries(retry ?? {}))
-			writeFileSync(join(dir, '1-runner-' + id + '.json'), JSON.stringify(receipt));
 		const result = spawnSync(
 			process.execPath,
 			[
 				join(import.meta.dirname, 'scheduled-playwright.mjs'),
 				'--workers=1',
 				'--reporter=line,json',
-				mode === 'failed' ? '--retries=0' : '--retries=1',
+				'--retries=1',
 			],
 			{
 				cwd: dir,
@@ -40,9 +38,13 @@ function probe(mode, { attempt = 1, shard = 2, retry } = {}) {
 					PW_TEST_REPORTER: '',
 					PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'results.json'),
 					E2E_SCHEDULER: JSON.stringify({ run: 'test-run', specs, attempt: '1', shardCount: 2 }),
-					E2E_RUNNER: 'runner-' + shard,
+					E2E_RUNNER: 'shard-' + shard,
 					GITHUB_RUN_ATTEMPT: String(attempt),
-					E2E_RECEIPTS: dir,
+					GITHUB_RUN_ID: '123',
+					GITHUB_REPOSITORY: 'sample/repo',
+					GITHUB_API_URL: 'https://github.invalid',
+					GH_TOKEN: 'offline',
+					JANITOR_FILTER_SHARD_URL: 'https://janitor.invalid/webhook/failed-specs',
 					ACTIONS_ID_TOKEN_REQUEST_URL: 'https://oidc.invalid/token',
 					ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'offline',
 					CURRENTS_RECORD_KEY: mode === 'report' ? 'offline' : '',
@@ -63,9 +65,7 @@ function probe(mode, { attempt = 1, shard = 2, retry } = {}) {
 				.split('\n')
 				.filter(Boolean)
 				.map(JSON.parse);
-		const receipt = join(dir, attempt + '-runner-' + shard + '.json');
 		return {
-			receipt: existsSync(receipt) ? JSON.parse(readFileSync(receipt, 'utf8')) : undefined,
 			status: result.status,
 			output,
 			events: events(),
@@ -77,8 +77,7 @@ function probe(mode, { attempt = 1, shard = 2, retry } = {}) {
 }
 
 it('keeps a compatible worker across claims and reports only the two owned files', () => {
-	const { status, events, output, report, receipt } = probe('report');
-	expect(receipt).toEqual({ specs: ['b.spec.js', 'c.spec.js'], failed: [] });
+	const { status, events, output, report } = probe('report');
 	expect(status, output).toBe(0);
 	expect(report.suites.map((s) => s.file)).toEqual(['b.spec.js', 'c.spec.js']);
 	expect(events.find((e) => e.pool)?.pool).toBe('a.spec.js');
@@ -105,8 +104,8 @@ it('keeps a compatible worker across claims and reports only the two owned files
 	expect(output).toMatch(/DevHub: claim=\d+ms specs=1 worker=initial/);
 	expect(output).toMatch(/DevHub: claim=\d+ms specs=1 worker=reused/);
 	expect(events.filter((e) => e.spec).map((e) => [e.machine, e.spec.split('/').pop()])).toEqual([
-		['runner-2', 'b.spec.js'],
-		['runner-2', 'c.spec.js'],
+		['shard-2', 'b.spec.js'],
+		['shard-2', 'c.spec.js'],
 	]);
 	const records = events.filter((e) => e.record);
 	expect(records).toHaveLength(2);
@@ -120,45 +119,46 @@ it('keeps a compatible worker across claims and reports only the two owned files
 }, 30000);
 
 it('fails rather than running unclaimed tests when the broker loses the run', () => {
-	const { status, events, output, receipt } = probe('lost');
-	expect(receipt).toBeUndefined();
+	const { status, events, output } = probe('lost');
 	expect(status, output).toBe(1);
 	expect(output).toContain('DevHub scheduler next: HTTP 400 (Unknown run)');
 	expect(events.filter((e) => e.pid).map((e) => e.file)).toEqual(['b.spec.js']);
 }, 20000);
 
-it('runs the whole selection once when the image build prevented any claims', () => {
-	const results = [2, 1].map((shard) => probe('lost', { attempt: 2, shard }));
-	for (const { status, output } of results) expect(status, output).toBe(0);
-	expect(results.flatMap(({ report }) => report.suites.map((s) => s.file)).sort()).toEqual([
-		'a.spec.js',
-		'b.spec.js',
-		'c.spec.js',
-	]);
-}, 30000);
+it.each(['expired', 'expired-both'])(
+	'splits work once when no shard finished: %s',
+	(mode) => {
+		const results = [1, 2].map((shard) => probe(mode, 2, shard));
+		for (const { status, output } of results) expect(status, output).toBe(0);
+		expect(results.flatMap(({ report }) => report.suites.map((s) => s.file)).sort()).toEqual([
+			'a.spec.js',
+			'b.spec.js',
+			'c.spec.js',
+		]);
+	},
+	30000,
+);
 
-it('retries the files that failed on this worker, not its static slice', () => {
-	const { status, report, output, receipt } = probe('lost', {
-		attempt: 2,
-		retry: { 2: { specs: ['b.spec.js', 'c.spec.js'], failed: ['c.spec.js'] } },
-	});
-	expect(receipt).toEqual({ specs: ['c.spec.js'], failed: [] });
+it('retries only failed files from the actual assignment, not a static slice', () => {
+	const { status, output, report } = probe('retry', 2);
 	expect(status, output).toBe(0);
 	expect(report.suites.map((s) => s.file)).toEqual(['c.spec.js']);
 }, 30000);
 
-it('recovers work without a receipt when another runner finished successfully', () => {
-	const { status, report, output } = probe('lost', {
-		attempt: 3,
-		shard: 1,
-		retry: { 2: { specs: ['a.spec.js', 'b.spec.js'], failed: [] } },
-	});
+it('keeps unfinished work even when Currents only saw one failure', () => {
+	const { status, output, report } = probe('unfinished', 3);
 	expect(status, output).toBe(0);
-	expect(report.suites.map((s) => s.file)).toEqual(['c.spec.js']);
+	expect(report.suites.map((s) => s.file)).toEqual(['b.spec.js', 'c.spec.js']);
 }, 30000);
 
-it('records terminal failures only after the runner drains its queue', () => {
-	const { status, receipt } = probe('failed');
-	expect(status).toBe(1);
-	expect(receipt).toEqual({ specs: ['b.spec.js', 'c.spec.js'], failed: ['c.spec.js'] });
+it('does not lose a failed file when only one shard retries after plan expiry', () => {
+	const { status, output, report } = probe('expired-partial', 2);
+	expect(status, output).toBe(0);
+	expect(report.suites.map((s) => s.file)).toEqual(['a.spec.js', 'b.spec.js', 'c.spec.js']);
+}, 30000);
+
+it('uses failed specs when assignments expired but the original completion check passed', () => {
+	const { status, output, report } = probe('expired-complete', 2);
+	expect(status, output).toBe(0);
+	expect(report.suites.map((s) => s.file)).toEqual(['a.spec.js', 'c.spec.js']);
 }, 30000);

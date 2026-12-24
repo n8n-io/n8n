@@ -80,6 +80,8 @@ jobs:
   test:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
+    outputs:
+      replay: ${{ matrix.schedulerAttempt != '' && matrix.schedulerAttempt != github.run_attempt && 'true' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -100,15 +102,6 @@ jobs:
         run: |
           echo '::error::Missing DevHub selection. Re-run the shard matrix.'
           exit 1
-
-      - name: Restore original shard results
-        if: inputs.scheduler != '' && matrix.schedulerAttempt != github.run_attempt
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          github-token: ${{ github.token }}
-          pattern: e2e-receipt-${{ fromJSON(inputs.scheduler).run }}-${{ matrix.schedulerAttempt }}-*
-          path: ${{ runner.temp }}/e2e-receipts
-          merge-multiple: true
 
       - name: Setup Environment
         uses: ./.github/actions/setup-nodejs
@@ -236,7 +229,7 @@ jobs:
           $TEST_COMMAND --workers="$WORKERS" $SHARD_ARGS --pass-with-no-tests
         env:
           E2E_SCHEDULER: ${{ inputs.scheduler }}
-          E2E_RECEIPTS: ${{ runner.temp }}/e2e-receipts
+          GH_TOKEN: ${{ inputs.scheduler != '' && matrix.schedulerAttempt != github.run_attempt && github.token || '' }}
           E2E_RUNNER: shard-${{ matrix.shard }}
           FORK: ${{ github.event.pull_request.head.repo.fork == true }}
           # Protect args from template injections
@@ -260,15 +253,6 @@ jobs:
           # Opt in to the a11y reporter here rather than in playwright.config.ts,
           # so a local run stays quiet unless it is asked for.
           PLAYWRIGHT_A11Y_REPORT: '1'
-
-      - name: Save scheduled shard results
-        if: ${{ !cancelled() && inputs.scheduler != '' }}
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
-          name: e2e-receipt-${{ fromJSON(inputs.scheduler).run }}-${{ github.run_attempt }}-${{ matrix.shard }}
-          path: ${{ runner.temp }}/e2e-receipts/${{ github.run_attempt }}-shard-${{ matrix.shard }}.json
-          if-no-files-found: ignore
-          retention-days: 30
 
       # Currents already keeps these artifacts for the runs it records, so callers
       # that do not need shard artifacts can skip uploading them when recording.
@@ -315,6 +299,9 @@ jobs:
     needs: test
     if: ${{ !cancelled() && inputs.scheduler != '' }}
     runs-on: ubuntu-slim
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -322,16 +309,8 @@ jobs:
           persist-credentials: false
           sparse-checkout: packages/quality/testing/playwright/scripts/devhub-scheduler.mjs
           sparse-checkout-cone-mode: false
-      - name: Restore scheduled shard results
-        if: fromJSON(inputs.scheduler).attempt != github.run_attempt
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          github-token: ${{ github.token }}
-          pattern: e2e-receipt-${{ fromJSON(inputs.scheduler).run }}-*
-          path: ${{ runner.temp }}/e2e-receipts
-          merge-multiple: true
       - name: Verify all selected specs finished
+        if: needs.test.outputs.replay != 'true'
         env:
-          E2E_RECEIPTS: ${{ runner.temp }}/e2e-receipts
           E2E_SCHEDULER: ${{ inputs.scheduler }}
         run: node packages/quality/testing/playwright/scripts/devhub-scheduler.mjs
