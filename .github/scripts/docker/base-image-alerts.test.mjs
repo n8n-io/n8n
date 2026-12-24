@@ -321,6 +321,54 @@ describe('isReady', () => {
 	});
 });
 
+describe('planAlerts for a Python update', () => {
+	const waiting = {
+		source: 'PYTHON_VERSION',
+		status: 'python-waiting',
+		platforms: [],
+		waiting: { version: '3.15.3', tags: ['python:3.15.3-slim-trixie'], security: false },
+	};
+
+	it('alerts after 3 days when a Python pin does not publish the new tag', () => {
+		const first = planAlerts([waiting], {}, { now });
+		const early = planAlerts([waiting], first.state, { now: now + 2 * DAY });
+		const late = planAlerts([waiting], first.state, { now: now + NODE_WAIT_MS });
+		assert.deepEqual(first.alerts, []);
+		assert.deepEqual(early.alerts, []);
+		assert.deepEqual(late.alerts, [
+			'Python `3.15.3` waits for 3 days, because these tags are missing: `python:3.15.3-slim-trixie`. Check the tags, or update the Python pins by hand.',
+		]);
+	});
+
+	it('alerts when the Python check fails for 2 runs, and keeps the start of the wait', () => {
+		const failed = {
+			source: 'PYTHON_VERSION',
+			status: 'python-check-failed',
+			platforms: [],
+			error: 'unauthorized',
+		};
+		const first = planAlerts([waiting], {}, { now });
+		const once = planAlerts([failed], first.state, { now: now + DAY });
+		const twice = planAlerts([failed], once.state, { now: now + 2 * DAY });
+		assert.deepEqual(once.alerts, []);
+		assert.deepEqual(once.state.pythonWaiting, first.state.pythonWaiting);
+		assert.deepEqual(twice.alerts, [
+			'The refresh could not check for a Python update for 2 runs: unauthorized. It opens no Python PR until it can.',
+		]);
+	});
+
+	it('names the Python PR for a manual run that skipped the gate', () => {
+		const skipped = result('PYTHON_IMAGE', 'ready', { gateSkipped: true, group: 'python' });
+		const { alerts } = planAlerts([skipped], {}, { now, manual: true });
+		assert.match(alerts[0], /The pin is in the Python PR\./);
+	});
+
+	it('sends no version-update alert for a Python pin that has no fix', () => {
+		const { alerts } = planAlerts([result('PYTHON_IMAGE', 'no-upstream-fix')], {}, { now });
+		assert.deepEqual(alerts, []);
+	});
+});
+
 describe('planAlerts for a Node update that waits', () => {
 	const waiting = (security = false) => ({
 		source: 'NODE_VERSION',

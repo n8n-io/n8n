@@ -7,13 +7,14 @@
  * publisher check failed, a publish time stays missing, a version update is
  * necessary, a finding stays fixable for 7 days without a new digest, a
  * manual run skipped the upstream gate, a refresh PR has failed checks, the
- * daily, the review, the Node or the rebuild PR stays open for 48 hours, a
- * chain stops for 48 hours after master published its images, or a newer Node
- * version waits for 3 days (48 hours for a security release) because a Node
- * pin does not publish its tag. The state file of the last run keeps the
- * first time that a run saw each finding, and the last time of each alert. An
- * alert repeats every 7 days while its cause stays. A failed publisher check
- * alerts on each run.
+ * daily, the review, the Node, the Python or the rebuild PR stays open for 48
+ * hours, a chain stops for 48 hours after master published its images, a newer
+ * Node version waits for 3 days (48 hours for a security release) because a
+ * Node pin does not publish its tag, or a newer Python version waits for 3 days
+ * because a Python pin does not publish its tag. The state file of the last
+ * run keeps the first time that a run saw each finding, and the last time of
+ * each alert. An alert repeats every 7 days while its cause stays. A failed
+ * publisher check alerts on each run.
  *
  * Usage: node base-image-alerts.mjs --candidates <json> --state-out <json>
  *   --text <file> [--state <json>] [--actor <login>] [--manual]
@@ -54,19 +55,29 @@ const REFRESH_BRANCH = 'base-image-refresh/';
 export const DAILY_BRANCH = `${REFRESH_BRANCH}daily`;
 export const REVIEW_BRANCH = `${REFRESH_BRANCH}review`;
 export const NODE_BRANCH = `${REFRESH_BRANCH}node`;
+export const PYTHON_BRANCH = `${REFRESH_BRANCH}python`;
 export const REBUILD_BRANCH = `${REFRESH_BRANCH}rebuild`;
 
 /** The PRs that get the open-PR alert. The chain alert covers the chain PRs. */
-const OPEN_ALERT_BRANCHES = new Set([DAILY_BRANCH, REVIEW_BRANCH, NODE_BRANCH, REBUILD_BRANCH]);
+const OPEN_ALERT_BRANCHES = new Set([
+	DAILY_BRANCH,
+	REVIEW_BRANCH,
+	NODE_BRANCH,
+	PYTHON_BRANCH,
+	REBUILD_BRANCH,
+]);
 
 /** Whether the body of a refresh PR tells that it is ready for auto-merge. */
 export const isReady = (body) => (body ?? '').includes(READY_LINE);
 
 /** The branch of the PR that pins a ready result. */
 export const branchOf = (result) =>
-	({ daily: DAILY_BRANCH, review: REVIEW_BRANCH, node: NODE_BRANCH })[
+	({ daily: DAILY_BRANCH, review: REVIEW_BRANCH, node: NODE_BRANCH, python: PYTHON_BRANCH })[
 		result.group ?? (result.autoMerge ? 'daily' : 'review')
 	];
+
+/** The PR of a group in the alert text. */
+const PR_NAMES = { node: 'Node', python: 'Python' };
 
 /** The run summary lists all the findings. An alert lists the first ones. */
 const MAX_LISTED = 10;
@@ -112,7 +123,13 @@ export function planAlerts(
 ) {
 	const iso = new Date(now).toISOString();
 	const lastAlert = state.lastAlert ?? {};
-	const next = { findings: {}, noPublishTime: {}, nodeCheckFailed: 0, lastAlert: {} };
+	const next = {
+		findings: {},
+		noPublishTime: {},
+		nodeCheckFailed: 0,
+		pythonCheckFailed: 0,
+		lastAlert: {},
+	};
 	const alerts = [];
 
 	// Repeats an alert every 7 days while its cause stays.
@@ -182,9 +199,33 @@ export function planAlerts(
 			}
 		}
 
+		// Same as for Node: one failed request is common, so alert after 2 runs.
+		if (result.status === 'python-check-failed') {
+			next.pythonCheckFailed = (state.pythonCheckFailed ?? 0) + 1;
+			if (state.pythonWaiting) next.pythonWaiting = state.pythonWaiting;
+			if (next.pythonCheckFailed >= 2 && due('python-check-failed')) {
+				alerts.push(
+					`The refresh could not check for a Python update for ${next.pythonCheckFailed} runs: ${result.error}. It opens no Python PR until it can.`,
+				);
+			}
+		}
+
+		// The Alpine and the Debian Python images can publish a version on other days.
+		if (result.status === 'python-waiting') {
+			const { version, tags } = result.waiting;
+			const since = state.pythonWaiting?.version === version ? state.pythonWaiting.since : iso;
+			next.pythonWaiting = { version, since };
+			const waited = now - Date.parse(since);
+			if (waited >= NODE_WAIT_MS && due(`python-waiting ${version}`)) {
+				alerts.push(
+					`Python \`${version}\` waits for ${Math.floor(waited / DAY_MS)} days, because these tags are missing: ${tags.map((tag) => `\`${tag}\``).join(', ')}. Check the tags, or update the Python pins by hand.`,
+				);
+			}
+		}
+
 		if (result.status === 'ready' && result.gateSkipped && manual) {
 			alerts.push(
-				`\`${source}\`: a manual run${actor ? ` by @${actor}` : ''} skipped the ${gateHoursOf(result)}-hour gate for \`${digestOf(result.newest)}…\`. The pin is in the ${result.group === 'node' ? 'Node' : 'review'} PR.`,
+				`\`${source}\`: a manual run${actor ? ` by @${actor}` : ''} skipped the ${gateHoursOf(result)}-hour gate for \`${digestOf(result.newest)}…\`. The pin is in the ${PR_NAMES[result.group] ?? 'review'} PR.`,
 			);
 		}
 
@@ -274,6 +315,7 @@ const REFRESH_BRANCHES = [
 	DAILY_BRANCH,
 	REVIEW_BRANCH,
 	NODE_BRANCH,
+	PYTHON_BRANCH,
 	REBUILD_BRANCH,
 	...Object.keys(CHAIN).map(chainBranchOf),
 	NODE_CHAIN.branch,

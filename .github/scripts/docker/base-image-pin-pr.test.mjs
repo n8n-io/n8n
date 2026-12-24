@@ -4,6 +4,7 @@ import {
 	autoMergeOf,
 	autoMergeOutput,
 	nodeUpdateOf,
+	pythonUpdateOf,
 	removedFindings,
 	renderAutoMerge,
 	renderBody,
@@ -11,6 +12,7 @@ import {
 	titleOf,
 	updateNodeVersion,
 	updatePins,
+	updatePythonVersionFile,
 } from './base-image-pin-pr.mjs';
 
 const digest = (char) => `sha256:${char.repeat(64)}`;
@@ -128,6 +130,78 @@ describe('titleOf', () => {
 		const results = [{ nodePatch: { from: '26.13.0', to: '26.13.1' } }];
 		assert.equal(titleOf('node', results), 'build: Update Node to 26.13.1');
 		assert.equal(titleOf('daily', []), 'build: Update base image digests with fewer OS findings');
+	});
+
+	it('names the new Python version in the Python PR', () => {
+		const results = [{ pythonPatch: { from: '3.13.18', to: '3.15.3' } }];
+		assert.equal(titleOf('python', results), 'build: Update Python to 3.15.3');
+	});
+});
+
+describe('Python PR', () => {
+	const runUrl = 'https://github.com/n8n-io/n8n/actions/runs/1';
+	const pythonPin = (source, kind, to) => ({
+		...ready(source, kind === 'patch', [platform('linux/amd64', [])]),
+		newest: `python:${to}-slim-trixie@${digest('c')}`,
+		group: 'python',
+		pythonPatch: { from: '3.13.18', to, kind },
+	});
+
+	it('takes only the ready pins of the Python update', () => {
+		const pins = [
+			pythonPin('PYTHON_IMAGE', 'patch', '3.13.19'),
+			pythonPin('DEBIAN_PYTHON_IMAGE', 'patch', '3.13.19'),
+		];
+		const results = [...pins, ready('DISTROLESS_BASE_IMAGE', true, [])];
+		assert.deepEqual(selectGroup(results, 'python'), pins);
+		assert.ok(!selectGroup(results, 'daily').some((result) => result.pythonPatch));
+		assert.equal(pythonUpdateOf('python', pins), 'patch');
+		assert.equal(pythonUpdateOf('daily', results), '');
+	});
+
+	it('makes a patch ready for auto-merge without a finding to remove', () => {
+		const pins = [
+			pythonPin('PYTHON_IMAGE', 'patch', '3.13.19'),
+			pythonPin('DEBIAN_PYTHON_IMAGE', 'patch', '3.13.19'),
+		];
+		const body = renderBody(pins, { group: 'python', runUrl });
+		assert.match(
+			body,
+			/^This PR updates Python from `3\.13\.18` to `3\.13\.19` \(a newer patch\): `PYTHON_IMAGE` and `DEBIAN_PYTHON_IMAGE`\./,
+		);
+		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
+		assert.doesNotMatch(body, /\.python-version/);
+		assert.deepEqual(autoMergeOf(pins), { ready: true, reasons: [] });
+	});
+
+	it('asks a person to check the Python sandbox for a minor, which also changes .python-version', () => {
+		const pins = [
+			pythonPin('PYTHON_IMAGE', 'minor', '3.15.3'),
+			pythonPin('DEBIAN_PYTHON_IMAGE', 'minor', '3.15.3'),
+		];
+		const body = renderBody(pins, { group: 'python', runUrl });
+		assert.match(body, /\(a newer minor\)/);
+		assert.match(
+			body,
+			/It also updates `packages\/@n8n\/task-runner-python\/\.python-version`, which CI reads\./,
+		);
+		assert.match(
+			body,
+			/\*\*Ready for auto-merge: no\.\*\* A person must review this PR before the merge\. Reasons: a new Python minor: check the Python sandbox\./,
+		);
+	});
+});
+
+describe('updatePythonVersionFile', () => {
+	it('sets the minor of the new version', () => {
+		assert.equal(updatePythonVersionFile('3.13\n', { from: '3.13.18', to: '3.15.3' }), '3.15\n');
+	});
+
+	it('stops when the file does not hold the pinned minor', () => {
+		assert.throws(
+			() => updatePythonVersionFile('3.12\n', { from: '3.13.18', to: '3.15.3' }),
+			/\.python-version is not 3\.13: 3\.12/,
+		);
 	});
 });
 
