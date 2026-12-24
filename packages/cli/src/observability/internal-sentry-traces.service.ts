@@ -123,7 +123,6 @@ export class InternalSentryTraces {
 					next: new BatchSpanProcessor(exporter, BUFFER_CONFIG),
 					isActive: () => this.errorReporter.isSentryActive(),
 					spanAttributes: this.sentrySpanAttributes(),
-					resource,
 					logger: this.logger,
 				}),
 			],

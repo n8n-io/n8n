@@ -75,6 +75,7 @@ Rules for a source:
 - Set the status to error for a failure. Leave it unset for a success.
 - Put error details in span attributes. Sentry drops span events.
 - Limit the size of attribute values. The route does not limit it.
+- Do not set `server.address`, `sentry.release` or `sentry.environment`. The route sets them.
 - Do not record message content without approval.
 - Ask Governance & Observability before you add a source.
 

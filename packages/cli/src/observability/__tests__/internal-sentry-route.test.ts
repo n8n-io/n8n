@@ -7,15 +7,11 @@ import {
 	type Context,
 	type Tracer,
 } from '@opentelemetry/api';
-import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
 	AlwaysOnSampler,
 	BasicTracerProvider,
 	InMemorySpanExporter,
 	SimpleSpanProcessor,
-	type ReadableSpan,
-	type Span,
-	type SpanProcessor,
 } from '@opentelemetry/sdk-trace-base';
 import { mock } from 'vitest-mock-extended';
 
@@ -27,8 +23,6 @@ const REMOTE_PARENT = trace.setSpanContext(ROOT_CONTEXT, {
 	traceFlags: TraceFlags.SAMPLED,
 	isRemote: true,
 });
-
-const ROUTE_RESOURCE = resourceFromAttributes({ 'service.name': 'n8n' });
 
 function childOf(span: ReturnType<Tracer['startSpan']>): Context {
 	return trace.setSpan(ROOT_CONTEXT, span);
@@ -47,7 +41,6 @@ function setup({
 		next,
 		isActive,
 		spanAttributes: { 'sentry.release': 'n8n@1.0.0' },
-		resource: ROUTE_RESOURCE,
 		logger,
 	});
 	const provider = new BasicTracerProvider({
@@ -61,7 +54,7 @@ function setup({
 }
 
 describe('InternalSentryRoute', () => {
-	it('sends a kept trace as a whole when its root ends, with the route resource and attributes', () => {
+	it('sends a kept trace as a whole when its root ends, with the route attributes', () => {
 		const { tracer, rule, exporter, sentNames } = setup();
 
 		const root = tracer.startSpan('root', { attributes: { 'feature.key': 'search' } });
@@ -75,7 +68,6 @@ describe('InternalSentryRoute', () => {
 		expect(rule).toHaveBeenCalledTimes(1);
 		const [, sentRoot] = exporter.getFinishedSpans();
 		expect(sentRoot.attributes).toEqual({ 'feature.key': 'search', 'sentry.release': 'n8n@1.0.0' });
-		expect(sentRoot.resource).toBe(ROUTE_RESOURCE);
 	});
 
 	it('drops a trace as a whole when the rule does not keep it', () => {
@@ -86,17 +78,6 @@ describe('InternalSentryRoute', () => {
 		root.end();
 
 		expect(sentNames()).toEqual([]);
-	});
-
-	it('does not change the span that other processors get', () => {
-		const { tracer, sentNames } = setup();
-
-		const root = tracer.startSpan('root') as Span;
-		root.end();
-
-		expect(sentNames()).toEqual(['root']);
-		expect(root.attributes).toEqual({});
-		expect(root.resource).not.toBe(ROUTE_RESOURCE);
 	});
 
 	it('ignores a tracer that is not a source', () => {
@@ -279,54 +260,4 @@ describe('InternalSentryRoute', () => {
 		expect(rule).not.toHaveBeenCalled();
 	});
 
-	it('sends the same spans from a shared provider, next to a customer processor', () => {
-		const { tracer: ownTracer, exporter: ownExporter } = setup();
-		const { route: sharedRoute, exporter: sharedExporter } = setup();
-		const customerSpans: ReadableSpan[] = [];
-		const customerProcessor = mock<SpanProcessor>();
-		customerProcessor.onEnd.mockImplementation((span) => {
-			if (span.instrumentationScope.name === 'n8n-workflow') customerSpans.push(span);
-		});
-		const sharedProvider = new BasicTracerProvider({
-			resource: resourceFromAttributes({ 'service.name': 'customer' }),
-			sampler: new AlwaysOnSampler(),
-			spanProcessors: [customerProcessor, sharedRoute],
-		});
-		const run = (tracer: Tracer) => {
-			const root = tracer.startSpan('root', { attributes: { 'feature.key': 'search' } });
-			tracer.startSpan('child', {}, childOf(root)).end();
-			root.end();
-		};
-
-		run(ownTracer);
-		run(sharedProvider.getTracer('internal-feature'));
-		run(sharedProvider.getTracer('n8n-workflow'));
-
-		const summary = (spans: ReadableSpan[]) =>
-			spans.map(({ name, attributes, resource }) => ({
-				name,
-				attributes,
-				resource: resource.attributes,
-			}));
-		const sentryAttributes = { 'sentry.release': 'n8n@1.0.0' };
-		expect(summary(ownExporter.getFinishedSpans())).toEqual([
-			{ name: 'child', attributes: sentryAttributes, resource: { 'service.name': 'n8n' } },
-			{
-				name: 'root',
-				attributes: { 'feature.key': 'search', ...sentryAttributes },
-				resource: { 'service.name': 'n8n' },
-			},
-		]);
-		expect(summary(sharedExporter.getFinishedSpans())).toEqual(
-			summary(ownExporter.getFinishedSpans()),
-		);
-		expect(summary(customerSpans)).toEqual([
-			{ name: 'child', attributes: {}, resource: { 'service.name': 'customer' } },
-			{
-				name: 'root',
-				attributes: { 'feature.key': 'search' },
-				resource: { 'service.name': 'customer' },
-			},
-		]);
-	});
 });

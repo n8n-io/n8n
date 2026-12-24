@@ -1,10 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { trace, type Attributes, type Context } from '@opentelemetry/api';
-import type { Resource } from '@opentelemetry/resources';
 import type { ReadableSpan, Span, SpanProcessor } from '@opentelemetry/sdk-trace-base';
-
-import { withResourceAndAttributes } from './span-resource';
 
 export const MAX_HELD_SPANS = 10_000;
 
@@ -20,7 +17,6 @@ type InternalSentryRouteOptions = {
 	next: SpanProcessor;
 	isActive: () => boolean;
 	spanAttributes: Attributes;
-	resource: Resource;
 	logger: Logger;
 };
 
@@ -52,6 +48,7 @@ export class InternalSentryRoute implements SpanProcessor {
 		);
 		if (!source || !this.options.isActive()) return;
 
+		span.setAttributes(this.options.spanAttributes);
 		const parent = trace.getSpan(parentContext);
 		const held = (parent && this.traceOfSpan.get(parent)) ?? this.openTrace(source, span);
 		this.traceOfSpan.set(span, held);
@@ -132,9 +129,6 @@ export class InternalSentryRoute implements SpanProcessor {
 	}
 
 	private forward(span: ReadableSpan): void {
-		const { isActive, next, resource, spanAttributes } = this.options;
-		if (!isActive()) return;
-
-		next.onEnd(withResourceAndAttributes(span, resource, spanAttributes));
+		if (this.options.isActive()) this.options.next.onEnd(span);
 	}
 }

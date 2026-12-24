@@ -564,8 +564,15 @@ describe('OtelSdk', () => {
 			nock.cleanAll();
 		});
 
-		function interceptSentryExport() {
-			return nock('https://sentry.test').post('/api/42/integration/otlp/v1/traces/').reply(200);
+		function interceptSentryExport(onBody: (body: string) => void = () => {}) {
+			return nock('https://sentry.test')
+				.post('/api/42/integration/otlp/v1/traces/')
+				.reply(200, function (_uri, body) {
+					const raw = body as string;
+					// nock gives a binary body as a hex string.
+					const bytes = /^[0-9a-f]+$/.test(raw) ? Buffer.from(raw, 'hex') : Buffer.from(raw);
+					onBody(bytes.toString('latin1'));
+				});
 		}
 
 		function sendFailedInternalSpan() {
@@ -633,12 +640,15 @@ describe('OtelSdk', () => {
 				propagation.disable();
 				return summary;
 			}
-			const sentryExport = interceptSentryExport();
+			let sentryBody = '';
+			const sentryExport = interceptSentryExport((body) => (sentryBody = body));
 
 			const withRouteOff = await customerSpansWith(false);
 			const withRouteOn = await customerSpansWith(true);
 
 			expect(sentryExport.isDone()).toBe(true);
+			expect(sentryBody).toContain('feature.request');
+			expect(sentryBody).not.toContain('workflow.execute');
 			expect(withRouteOn).toEqual(withRouteOff);
 			expect(withRouteOn).toEqual([
 				{ name: 'node.execute', tracer: 'n8n-workflow', attributes: {}, hasParent: true },
