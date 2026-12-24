@@ -20,7 +20,6 @@ import type {
 	CredentialUpdateScope,
 } from '../entities/credential/credential.types';
 import type { DataTableImportRequest } from '../entities/data-table/data-table.types';
-import { SKILL_SNAPSHOT_FORMAT_VERSION } from '../spec/constants';
 import type { PreparedAgent, ResolvedAgentSkillRefs } from '../entities/agent/agent-import.types';
 import { ProjectImporter, projectRefusalError } from '../entities/project/project-importer';
 import type { ProjectImportPlan } from '../entities/project/project-import.types';
@@ -74,7 +73,6 @@ import type { ImportOutcome, PackageImportScope } from './import-telemetry';
 import { N8nPackageParser } from './n8n-package-parser';
 import { PackageImportPreflight } from './package-import-preflight';
 import type { ManifestEntry, PackageManifest } from '../spec/manifest.schema';
-import type { PackageSkill } from '../spec/serialized/skill.schema';
 import type { SkillSelectionPlan } from '../entities/skill/skill-import.types';
 import { planSelectedSkills, applySelectedSkills, addSkillResults } from './package-skill-plan';
 
@@ -177,12 +175,8 @@ export class ProjectPackageImporter {
 			packageCredentials,
 		);
 		// Read once: Agents in any project can reference an instance skill.
-		const snapshotContents =
-			manifest.packageFormatVersion === SKILL_SNAPSHOT_FORMAT_VERSION
-				? await this.packageParser.getAgentsAndSkills(reader, manifest)
-				: undefined;
-		const packageSkills =
-			snapshotContents?.skills ?? (await this.packageParser.getSkills(reader, manifest));
+		const { agents: packageAgents, skills: packageSkills } =
+			await this.packageParser.getAgentsAndSkills(reader, manifest);
 		// Projects match by id, so a package project id is also its destination project id.
 		const updateScope = credentialUpdateScope(selectedProjects.map(({ id }) => id));
 		// Projects the user is creating (vs matching an existing one). They will be admin of these,
@@ -221,8 +215,7 @@ export class ProjectPackageImporter {
 					bundledVariables,
 					packageCredentials,
 					selectedCredentials,
-					packageSkills,
-					packageAgents: snapshotContents?.agents,
+					packageAgents,
 					credentialUpdateScope: updateScope,
 				},
 				importSource,
@@ -438,8 +431,7 @@ export class ProjectPackageImporter {
 			bundledVariables: Map<string, SerializedVariable> | undefined;
 			packageCredentials: Map<string, SerializedCredential> | undefined;
 			selectedCredentials: SerializedCredential[];
-			packageSkills: PackageSkill[];
-			packageAgents?: PreparedAgent[];
+			packageAgents: PreparedAgent[];
 			credentialUpdateScope: CredentialUpdateScope;
 		},
 		importSource: PackageImportSource,
@@ -457,9 +449,7 @@ export class ProjectPackageImporter {
 		);
 		const agents =
 			!request.selection && manifest.agents?.length
-				? (importWide.packageAgents?.filter(({ sourceAgentId }) =>
-						scopeAgentIds.has(sourceAgentId),
-					) ?? (await this.packageParser.getAgents(reader, basePrefix)))
+				? importWide.packageAgents.filter(({ sourceAgentId }) => scopeAgentIds.has(sourceAgentId))
 				: [];
 
 		// Do not expand the selection to include referenced sub-workflows.
@@ -540,8 +530,6 @@ export class ProjectPackageImporter {
 			folders,
 			workflows,
 			agents,
-			skills: importWide.packageSkills,
-			packageFormatVersion: manifest.packageFormatVersion,
 			skipEmptyWorkflowPublishing:
 				!!manifest.skills && workflows.length === 0 && agents.length === 0,
 			agentRequirements: identifyRequirements(manifest.requirements?.agents, workflows, agents),
