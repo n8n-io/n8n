@@ -155,7 +155,7 @@ describe('PromotionProjectChangeDialog', () => {
 
 	it('says that the old project was removed and why the new one was not added, and only adds on the next confirm', async () => {
 		api.linkProjectToPromotionEnvironment.mockRejectedValueOnce(
-			new Error('The Git host rejected the push.'),
+			new Error('Git authentication failed. Check the provider credentials.'),
 		);
 		const { emitted } = renderDialog({
 			props: { from: billing, to: finance, defaultEnvironmentName: 'Production' },
@@ -165,7 +165,7 @@ describe('PromotionProjectChangeDialog', () => {
 		await userEvent.click(within(element).getByRole('button', { name: 'Confirm' }));
 
 		expect(await within(element).findByTestId('promotion-project-change-error')).toHaveTextContent(
-			"Billing was removed from Staging. Finance wasn't added: The Git host rejected the push.",
+			"Billing was removed from Staging. Finance wasn't added: Git authentication failed. Check the provider credentials.",
 		);
 		expect(element).not.toHaveTextContent('Once confirmed, Billing');
 

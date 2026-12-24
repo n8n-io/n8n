@@ -729,7 +729,9 @@ describe('PromotionProjectEnvironmentsView', () => {
 
 		it('shows no project in the row when the old project left but the new one was not added, after the admin closes the dialog', async () => {
 			api.linkProjectToPromotionEnvironment.mockRejectedValue(
-				new ResponseError('The Git host rejected the push.', { httpStatusCode: 409 }),
+				new ResponseError('Git authentication failed. Check the provider credentials.', {
+					httpStatusCode: 400,
+				}),
 			);
 			serve([billing, shared, spare, ordersLinked]);
 			renderView();
@@ -738,7 +740,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			serve(environments);
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
 			expect(await within(dialog).findByTestId('promotion-project-change-error')).toHaveTextContent(
-				"Orders was removed from Orders production. Billing wasn't added: The Git host rejected the push.",
+				"Orders was removed from Orders production. Billing wasn't added: Git authentication failed. Check the provider credentials.",
 			);
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
