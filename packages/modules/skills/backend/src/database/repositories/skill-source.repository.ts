@@ -673,4 +673,14 @@ export class SkillSourceRepository {
 		);
 		return (result.affected ?? 0) > 0;
 	}
+
+	/** Marks the link of one skill as having an update with this content hash. For test fixtures. */
+	async setPendingContentHashForFixture(
+		skillId: string,
+		pendingContentHash: string,
+	): Promise<void> {
+		await this.links
+			.managerFor({})
+			.update(SkillSourceLink, { skillId }, { pendingContentHash, state: 'update_available' });
+	}
 }

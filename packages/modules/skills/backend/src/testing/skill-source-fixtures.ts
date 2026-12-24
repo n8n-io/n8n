@@ -1,9 +1,7 @@
 // Fixtures for tests of synced skills: a source and the link that makes a skill synced.
 import { Container } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
-import { SkillSourceLink } from '../database/entities/skill-source-link.entity';
 import { SkillSourceRepository } from '../database/repositories/skill-source.repository';
 
 /** Makes the skill a synced skill of a new GitHub source in its scope. Answers the source id. */
@@ -32,10 +30,9 @@ export async function linkSkill(
 		skippedFiles: [],
 	});
 	if (pending.pendingContentHash) {
-		await Container.get(DataSource).manager.update(
-			SkillSourceLink,
-			{ skillId },
-			{ pendingContentHash: pending.pendingContentHash, state: 'update_available' },
+		await Container.get(SkillSourceRepository).setPendingContentHashForFixture(
+			skillId,
+			pending.pendingContentHash,
 		);
 	}
 	return sourceId;
