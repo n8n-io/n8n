@@ -466,11 +466,11 @@ describe('listUsing', () => {
 	const salesTools = { id: 'server-a', name: 'Sales tools', projectId: 'project-1' };
 	const support = { id: 'server-b', name: 'Support', projectId: 'project-2' };
 
-	it('names the servers that the user can read, and counts the others when the user can read the resource', async () => {
+	it('names the servers that the user can read, and counts the others when the user can delete the resource', async () => {
 		const { service, servers, projectScopeService, toolsService } = setup();
 		servers.listUsing.mockResolvedValue([serverRow(salesTools), serverRow(support)]);
 		projectScopeService.getProjectIds.mockResolvedValue(['project-1']);
-		toolsService.canReadTarget.mockResolvedValue(true);
+		toolsService.canDeleteTarget.mockResolvedValue(true);
 
 		await expect(service.listUsing(user, 'workflow', 'wf-1')).resolves.toEqual({
 			servers: [salesTools],
@@ -478,14 +478,14 @@ describe('listUsing', () => {
 		});
 		expect(servers.listUsing).toHaveBeenCalledWith('workflow', 'wf-1');
 		expect(projectScopeService.getProjectIds).toHaveBeenCalledWith(user, ['mcpServer:read']);
-		expect(toolsService.canReadTarget).toHaveBeenCalledWith(user, 'workflow', 'wf-1');
+		expect(toolsService.canDeleteTarget).toHaveBeenCalledWith(user, 'workflow', 'wf-1');
 	});
 
-	it('does not count the other servers when the user cannot read the resource', async () => {
+	it('does not count the other servers when the user cannot archive or delete the resource', async () => {
 		const { service, servers, projectScopeService, toolsService } = setup();
 		servers.listUsing.mockResolvedValue([serverRow(salesTools), serverRow(support)]);
 		projectScopeService.getProjectIds.mockResolvedValue(['project-1']);
-		toolsService.canReadTarget.mockResolvedValue(false);
+		toolsService.canDeleteTarget.mockResolvedValue(false);
 
 		await expect(service.listUsing(user, 'skill', 'skill-1')).resolves.toEqual({
 			servers: [salesTools],
@@ -502,7 +502,7 @@ describe('listUsing', () => {
 			servers: [salesTools, support],
 			hiddenCount: 0,
 		});
-		expect(toolsService.canReadTarget).not.toHaveBeenCalled();
+		expect(toolsService.canDeleteTarget).not.toHaveBeenCalled();
 	});
 
 	it('returns no servers, and reads no scopes, when no server uses the resource', async () => {

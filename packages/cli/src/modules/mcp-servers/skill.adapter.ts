@@ -9,7 +9,7 @@ import {
 } from '@n8n/backend-module-mcp-servers';
 import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { NotFoundError } from '@n8n/errors';
+import { ForbiddenError, NotFoundError } from '@n8n/errors';
 
 import {
 	McpSkillCodec,
@@ -46,13 +46,14 @@ export class SkillAdapter extends SkillPort {
 		return this.moduleRegistry.isActive('skills') && this.skillsGate.isEnabled;
 	}
 
-	async canRead(user: User, skillId: string): Promise<boolean> {
+	async canDelete(user: User, skillId: string): Promise<boolean> {
 		if (!this.skillsActive) return false;
 		try {
-			await this.skillAccess.requireAccess(user, skillId, 'read');
+			await this.skillAccess.requireAccess(user, skillId, 'delete');
 			return true;
 		} catch (error) {
-			if (error instanceof NotFoundError) return false;
+			// A skill that the user cannot see answers 404, and a skill that they cannot delete 403.
+			if (error instanceof NotFoundError || error instanceof ForbiddenError) return false;
 			throw error;
 		}
 	}

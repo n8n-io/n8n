@@ -262,15 +262,15 @@ export class McpServerToolsService {
 		return await this.textDrafts.isAvailable(user);
 	}
 
-	/** Whether `user` can read the workflow, agent, or skill, in any project. */
-	async canReadTarget(user: User, kind: McpServerUsageKind, targetId: string): Promise<boolean> {
+	/** Whether `user` can archive or delete the workflow, the agent, or the skill. */
+	async canDeleteTarget(user: User, kind: McpServerUsageKind, targetId: string): Promise<boolean> {
 		switch (kind) {
 			case 'workflow':
-				return await this.workflows.canRead(user, targetId);
+				return await this.workflows.canDelete(user, targetId);
 			case 'agent':
-				return await this.agents.canRead(user, targetId);
+				return await this.agents.canDelete(user, targetId);
 			case 'skill':
-				return await this.skills.canRead(user, targetId);
+				return await this.skills.canDelete(user, targetId);
 		}
 	}
 

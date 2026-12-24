@@ -124,8 +124,8 @@ export abstract class WorkflowToolPort {
 	/** Whether `user` has the scopes to list, read, and execute workflows in `projectId`. */
 	abstract canAddWorkflows(user: User, projectId: string): Promise<boolean>;
 
-	/** Whether `user` can read the workflow, in any project. */
-	abstract canRead(user: User, workflowId: string): Promise<boolean>;
+	/** Whether `user` can archive or delete the workflow. Both need the delete permission. */
+	abstract canDelete(user: User, workflowId: string): Promise<boolean>;
 
 	/**
 	 * Every workflow that the project owns, for the workflow picker, or only the given workflows.

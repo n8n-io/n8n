@@ -117,7 +117,7 @@ describe('GET /mcp-servers/used-by', () => {
 		});
 	});
 
-	it.each(['project:admin', 'project:editor', 'project:viewer'] as const)(
+	it.each(['project:admin', 'project:editor'] as const)(
 		'names the servers of the project for the role %s, and counts the servers of other projects',
 		async (role) => {
 			const agent = testServer.authAgentFor(marketingUsers[role]);
@@ -129,10 +129,19 @@ describe('GET /mcp-servers/used-by', () => {
 		},
 	);
 
+	it('names the servers of the project for a viewer, who cannot archive the workflow, and counts no others', async () => {
+		const agent = testServer.authAgentFor(marketingUsers['project:viewer']);
+
+		await expect(usedBy(agent, 'workflow', workflow.id)).resolves.toEqual({
+			names: ['Campaigns', 'Drafts', 'Published only'],
+			hiddenCount: 0,
+		});
+	});
+
 	it.each([
 		['a chat user of the project', () => marketingUsers['project:chatUser']],
 		['a member of no project', () => outsider],
-	])('names and counts nothing for %s, who cannot read the workflow', async (_case, user) => {
+	])('names and counts nothing for %s, who cannot archive the workflow', async (_case, user) => {
 		const agent = testServer.authAgentFor(user());
 
 		await expect(usedBy(agent, 'workflow', workflow.id)).resolves.toEqual({

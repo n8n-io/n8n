@@ -37,8 +37,8 @@ export type SkillFileContents =
  * skill ids of the server, so a client never reads a skill that is not on the server.
  */
 export abstract class SkillPort {
-	/** Whether `user` can read the skill. */
-	abstract canRead(user: User, skillId: string): Promise<boolean>;
+	/** Whether `user` can delete the skill. */
+	abstract canDelete(user: User, skillId: string): Promise<boolean>;
 
 	/**
 	 * One entry for each given id. With `reader`, a skill that this user cannot read is

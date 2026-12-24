@@ -1,6 +1,6 @@
 import type { ModuleRegistry } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
-import { NotFoundError } from '@n8n/errors';
+import { ForbiddenError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { McpSkillCodec } from '@/modules/mcp/tools/skills/skill-codec';
@@ -23,38 +23,41 @@ function setup({ active = true, enabled = true } = {}) {
 	return { adapter, skillAccess };
 }
 
-describe('SkillAdapter.canRead', () => {
+describe('SkillAdapter.canDelete', () => {
 	const user = mock<User>();
 
-	it('reads a skill that the user can read', async () => {
+	it('allows the delete of a skill that the user can delete', async () => {
 		const { adapter, skillAccess } = setup();
 		skillAccess.requireAccess.mockResolvedValue(mock());
 
-		await expect(adapter.canRead(user, 'skill-1')).resolves.toBe(true);
-		expect(skillAccess.requireAccess).toHaveBeenCalledWith(user, 'skill-1', 'read');
+		await expect(adapter.canDelete(user, 'skill-1')).resolves.toBe(true);
+		expect(skillAccess.requireAccess).toHaveBeenCalledWith(user, 'skill-1', 'delete');
 	});
 
-	it('cannot read a skill that the user cannot see', async () => {
+	it.each([
+		['cannot see', new NotFoundError('Skill not found')],
+		['can see but cannot delete', new ForbiddenError('You are not allowed to delete this skill.')],
+	])('refuses a skill that the user %s', async (_case, error) => {
 		const { adapter, skillAccess } = setup();
-		skillAccess.requireAccess.mockRejectedValue(new NotFoundError('Skill not found'));
+		skillAccess.requireAccess.mockRejectedValue(error);
 
-		await expect(adapter.canRead(user, 'skill-1')).resolves.toBe(false);
+		await expect(adapter.canDelete(user, 'skill-1')).resolves.toBe(false);
 	});
 
 	it('passes other errors on', async () => {
 		const { adapter, skillAccess } = setup();
 		skillAccess.requireAccess.mockRejectedValue(new Error('Database is down'));
 
-		await expect(adapter.canRead(user, 'skill-1')).rejects.toThrow('Database is down');
+		await expect(adapter.canDelete(user, 'skill-1')).rejects.toThrow('Database is down');
 	});
 
 	it.each([
 		['the skills module is not active', { active: false }],
 		['skills are off', { enabled: false }],
-	])('cannot read any skill when %s', async (_case, options) => {
+	])('refuses every skill when %s', async (_case, options) => {
 		const { adapter, skillAccess } = setup(options);
 
-		await expect(adapter.canRead(user, 'skill-1')).resolves.toBe(false);
+		await expect(adapter.canDelete(user, 'skill-1')).resolves.toBe(false);
 		expect(skillAccess.requireAccess).not.toHaveBeenCalled();
 	});
 });

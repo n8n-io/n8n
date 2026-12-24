@@ -59,8 +59,8 @@ export type AgentToolRunResult =
 export abstract class AgentToolPort {
 	abstract canAddAgents(user: User, projectId: string): Promise<boolean>;
 
-	/** Whether `user` can read the agent, in any project. */
-	abstract canRead(user: User, agentId: string): Promise<boolean>;
+	/** Whether `user` can archive or delete the agent. Both need the delete permission. */
+	abstract canDelete(user: User, agentId: string): Promise<boolean>;
 
 	abstract list(projectId: string, ctx?: OperationContext): Promise<AgentToolListItem[]>;
 

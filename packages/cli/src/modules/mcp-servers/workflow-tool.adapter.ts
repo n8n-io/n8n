@@ -113,9 +113,9 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		super();
 	}
 
-	async canRead(user: User, workflowId: string): Promise<boolean> {
+	async canDelete(user: User, workflowId: string): Promise<boolean> {
 		const workflow = await this.workflowFinder.findWorkflowForUser(workflowId, user, [
-			'workflow:read',
+			'workflow:delete',
 		]);
 		return workflow !== null;
 	}

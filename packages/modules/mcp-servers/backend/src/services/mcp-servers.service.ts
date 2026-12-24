@@ -130,8 +130,9 @@ export class McpServersService {
 
 	/**
 	 * The servers whose draft or published version uses the workflow, agent, or skill. It names the
-	 * servers that `user` can read and counts the others. The count stays 0 when `user` cannot read
-	 * the resource, so it tells nothing about a resource that the user cannot see.
+	 * servers that `user` can read. It counts the others only for a user who can archive or delete
+	 * the resource: the person who sees the warning before that action. For all other users the
+	 * count stays 0.
 	 */
 	async listUsing(user: User, kind: McpServerUsageKind, targetId: string): Promise<McpServerUsage> {
 		const servers = await this.servers.listUsing(kind, targetId);
@@ -143,7 +144,7 @@ export class McpServersService {
 		const readable = readableProjectIds === null ? null : new Set(readableProjectIds);
 		const visible = servers.filter((server) => readable === null || readable.has(server.projectId));
 		const hidden = servers.length - visible.length;
-		const canCount = hidden > 0 && (await this.toolsService.canReadTarget(user, kind, targetId));
+		const canCount = hidden > 0 && (await this.toolsService.canDeleteTarget(user, kind, targetId));
 		return {
 			servers: visible.map(({ id, name, projectId }) => ({ id, name, projectId })),
 			hiddenCount: canCount ? hidden : 0,
