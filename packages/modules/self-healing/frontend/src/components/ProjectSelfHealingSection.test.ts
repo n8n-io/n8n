@@ -125,10 +125,10 @@ it('removes a configuration from the action menu only after confirmation', async
 
 it('shows relative last activity and the prototype empty label', async () => {
 	const { view, store } = await renderSection();
-	expect(view.getByText('No failures yet')).toBeVisible();
+	expect(view.getByText('No investigations yet')).toBeVisible();
 	store.configurations.project[0].lastActivity = new Date(Date.now() - 5 * 60_000).toISOString();
 	expect(await view.findByText('5 minutes ago')).toBeVisible();
-	expect(view.queryByText('No failures yet')).not.toBeInTheDocument();
+	expect(view.queryByText('No investigations yet')).not.toBeInTheDocument();
 });
 
 it('names a single selected workflow and counts several', async () => {
