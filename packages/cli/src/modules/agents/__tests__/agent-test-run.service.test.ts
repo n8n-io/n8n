@@ -80,6 +80,7 @@ function makeService() {
 	const n8nCheckpointStorage = mock<N8NCheckpointStorage>();
 	const simulationSessions = mock<SimulationSessionService>();
 	simulationSessions.openForDraftRun.mockResolvedValue(undefined);
+	simulationSessions.needsTestChatLock.mockResolvedValue(true);
 	agentExecutionService.findThreadById.mockResolvedValue(null);
 	agentExecutionService.canUseDraftThread.mockResolvedValue(true);
 	agentValidationService.validateAgentIsRunnable.mockResolvedValue({ missing: [] });
@@ -796,6 +797,90 @@ describe('AgentTestRunService', () => {
 			});
 			// Another main can run the next turn, so the world is saved after each turn.
 			expect(session.saveWorld).toHaveBeenCalledTimes(1);
+		});
+
+		it('holds the lock of the test chat from before the session opens until the world is saved', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
+			const order: string[] = [];
+			const session = mock<SimulationSession>({ worldId: 'world-1' });
+			session.saveWorld.mockImplementation(async () => {
+				order.push('save');
+			});
+			simulationSessions.holdTestChat.mockImplementation(async () => {
+				order.push('hold');
+				return {
+					signal: new AbortController().signal,
+					release: async () => {
+						order.push('release');
+					},
+				};
+			});
+			simulationSessions.openForDraftRun.mockImplementation(async () => {
+				order.push('open');
+				return session;
+			});
+
+			await runWithStream(service, agentExecutionOrchestratorService, [toolResult('tc-1')]);
+
+			expect(order).toEqual(['hold', 'open', 'save', 'release']);
+			expect(simulationSessions.holdTestChat).toHaveBeenCalledWith(
+				expect.objectContaining({ testChatId: preparedDraftRunInput.sessionId }),
+			);
+		});
+
+		it('runs a turn of a live chat without the lock of a test chat', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
+			simulationSessions.needsTestChatLock.mockResolvedValue(false);
+
+			const result = await runWithStream(service, agentExecutionOrchestratorService, [
+				{ type: 'text-delta', id: 'text-1', delta: 'Hello' },
+			]);
+
+			expect(result).toMatchObject({ status: 'completed', response: 'Hello' });
+			expect(simulationSessions.holdTestChat).not.toHaveBeenCalled();
+		});
+
+		it('locks and opens the chat again when it became a test chat after the lock check', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
+			const release = vi.fn(async () => {});
+			const unlocked = mock<SimulationSession>({ worldId: 'world-1' });
+			const locked = mock<SimulationSession>({ worldId: 'world-2' });
+			simulationSessions.needsTestChatLock.mockResolvedValue(false);
+			simulationSessions.holdTestChat.mockResolvedValue({
+				signal: new AbortController().signal,
+				release,
+			});
+			simulationSessions.openForDraftRun.mockImplementation(async () =>
+				simulationSessions.holdTestChat.mock.calls.length > 0 ? locked : unlocked,
+			);
+
+			const result = await runWithStream(service, agentExecutionOrchestratorService, []);
+
+			expect(result.simulation?.worldId).toBe('world-2');
+			expect(release).toHaveBeenCalledTimes(1);
+		});
+
+		it('gives back the lock of the test chat when the turn fails', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
+			const release = vi.fn(async () => {});
+			simulationSessions.holdTestChat.mockResolvedValue({
+				signal: new AbortController().signal,
+				release,
+			});
+			simulationSessions.openForDraftRun.mockResolvedValue(
+				mock<SimulationSession>({ worldId: 'world-1' }),
+			);
+			agentExecutionOrchestratorService.executeForChat.mockImplementation(async function* (config) {
+				await config.simulation?.(config.memory.threadId);
+				yield* [];
+				throw new Error('The model failed');
+			});
+
+			await expect(service.executePreparedDraftRun(preparedDraftRunInput)).rejects.toThrow(
+				'The model failed',
+			);
+
+			expect(release).toHaveBeenCalledTimes(1);
 		});
 
 		it('stores the same decision that it streams, with its evidence', async () => {
