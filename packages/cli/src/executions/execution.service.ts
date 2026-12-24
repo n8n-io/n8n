@@ -885,23 +885,24 @@ export class ExecutionService {
 		execution.waitTill = null;
 		execution.status = 'canceled';
 
-		const { updated, ended } = await this.executionPersistence.saveExecutionOutcome(
-			execution.id,
-			execution,
-			{ requireStatus: expectedStatus },
-		);
-		if (ended) {
-			void this.executionCancelService.recordEnded([
-				{
-					id: execution.id,
-					workflowId: execution.workflowId,
-					workflowName: execution.workflowData?.name,
-					mode: execution.mode,
-					startedAt: execution.startedAt ?? null,
-					stoppedAt: execution.stoppedAt,
-				},
-			]);
-		}
+		const ledgerEnded = await this.executionCancelService.endedFacts({
+			id: execution.id,
+			workflowId: execution.workflowId,
+			workflowName: execution.workflowData?.name,
+			mode: execution.mode,
+			startedAt: execution.startedAt ?? null,
+			stoppedAt: execution.stoppedAt,
+		});
+		const { updated } = ledgerEnded
+			? await this.executionPersistence.saveExecutionOutcome(
+					execution.id,
+					execution,
+					{ requireStatus: expectedStatus },
+					{ ledgerEnded },
+				)
+			: await this.executionPersistence.saveExecutionOutcome(execution.id, execution, {
+					requireStatus: expectedStatus,
+				});
 		if (!updated) {
 			const current = await this.findCurrentOrThrow(execution);
 			if (current.status === 'canceled') return current;

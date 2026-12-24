@@ -1,6 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
-import type { ExecutionRepository, WorkflowRepository } from '@n8n/db';
+import type { ExecutionRepository, IExecutionResponse, WorkflowRepository } from '@n8n/db';
 import type { InstanceSettings } from 'n8n-core';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,6 +13,7 @@ import { MessageEventBusLogWriter } from '../../message-event-bus-writer/message
 import { MessageEventBus } from '../message-event-bus';
 import type { WorkflowCrashJournal } from '@/crash-loop/workflow-crash-journal';
 import type { ExecutionCrashService } from '@/executions/execution-crash.service';
+import type { ExecutionRecoveryService } from '@/executions/execution-recovery.service';
 
 vi.unmock('@/eventbus/message-event-bus/message-event-bus');
 vi.unmock('node:fs');
@@ -23,6 +24,7 @@ interface BusConfigOverrides {
 	keepLogCount?: number;
 	crashRecoveryMode?: 'simple' | 'extensive';
 	executionsMode?: 'regular' | 'queue';
+	workflowDeactivationEnabled?: boolean;
 }
 
 const buildGlobalConfig = (overrides: BusConfigOverrides = {}) =>
@@ -41,7 +43,7 @@ const buildGlobalConfig = (overrides: BusConfigOverrides = {}) =>
 		},
 		executions: {
 			mode: overrides.executionsMode ?? 'regular',
-			recovery: { workflowDeactivationEnabled: false },
+			recovery: { workflowDeactivationEnabled: overrides.workflowDeactivationEnabled ?? false },
 		},
 	});
 
@@ -53,6 +55,7 @@ describe('MessageEventBus.initialize', () => {
 	const executionRepository = mock<ExecutionRepository>();
 	const workflowRepository = mock<WorkflowRepository>();
 	const executionCrashService = mock<ExecutionCrashService>();
+	const recoveryService = mock<ExecutionRecoveryService>();
 	const workflowCrashJournal = mock<WorkflowCrashJournal>();
 
 	const buildBus = (globalConfig: GlobalConfig) =>
@@ -60,7 +63,7 @@ describe('MessageEventBus.initialize', () => {
 			logger,
 			executionRepository,
 			workflowRepository,
-			mock(),
+			recoveryService,
 			executionCrashService,
 			globalConfig,
 			mock<InstanceSettings>({ n8nFolder: tempDir }),
@@ -153,6 +156,64 @@ describe('MessageEventBus.initialize', () => {
 				['b', 'c', 'a'],
 				'startup-recovery',
 			);
+		});
+
+		it('crashes the other executions and starts when one execution cannot be marked in simple mode', async () => {
+			executionRepository.findUnfinishedIds.mockResolvedValue(['a', 'bad', 'c']);
+			const crashedIds: string[] = [];
+			executionCrashService.markAsCrashed.mockImplementation(async (executionIds) => {
+				const ids = [executionIds].flat();
+				// One failed insert rolls back every execution of the batch.
+				if (ids.includes('bad')) throw new Error('ended insert failed');
+				crashedIds.push(...ids);
+				return [];
+			});
+			onTestFinished(() => {
+				executionCrashService.markAsCrashed.mockReset();
+			});
+			const bus = buildBus(buildGlobalConfig({ crashRecoveryMode: 'simple' }));
+
+			await bus.initialize({});
+
+			expect(crashedIds).toEqual(['a', 'c']);
+			expect(logger.error).toHaveBeenCalledTimes(1);
+			expect(logger.error).toHaveBeenCalledWith(
+				'Failed to recover execution bad at startup: ended insert failed',
+				expect.objectContaining({ executionId: 'bad' }),
+			);
+			expect(mockedWriter.endRecoveryProcess).toHaveBeenCalledTimes(1);
+		});
+
+		it('recovers the other executions and starts when recovery fails in extensive mode', async () => {
+			executionRepository.findUnfinishedIds.mockResolvedValue(['a', 'bad', 'c']);
+			recoveryService.recoverFromLogs.mockImplementation(async (executionId) => {
+				if (executionId === 'bad') throw new Error('ended insert failed');
+				return mock<IExecutionResponse>({ status: 'crashed', workflowId: `wf-${executionId}` });
+			});
+			recoveryService.autoDeactivateWorkflowsIfNeeded.mockRejectedValue(
+				new Error('deactivation insert failed'),
+			);
+			onTestFinished(() => {
+				recoveryService.recoverFromLogs.mockReset();
+				recoveryService.autoDeactivateWorkflowsIfNeeded.mockReset();
+			});
+			const bus = buildBus(buildGlobalConfig({ workflowDeactivationEnabled: true }));
+
+			await bus.initialize({});
+
+			expect(logger.warn).toHaveBeenCalledWith('Found unfinished executions: a, c');
+			expect(logger.error).toHaveBeenCalledWith(
+				'Failed to recover execution bad at startup: ended insert failed',
+				expect.objectContaining({ executionId: 'bad' }),
+			);
+			expect(recoveryService.autoDeactivateWorkflowsIfNeeded).toHaveBeenCalledWith(
+				new Set(['wf-a', 'wf-c']),
+			);
+			expect(logger.error).toHaveBeenCalledWith(
+				'Failed to deactivate crashed workflows at startup: deactivation insert failed',
+				expect.anything(),
+			);
+			expect(mockedWriter.endRecoveryProcess).toHaveBeenCalledTimes(1);
 		});
 
 		it('notes the workflows of the logged executions that are still running', async () => {

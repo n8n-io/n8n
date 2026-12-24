@@ -492,12 +492,7 @@ export class ActiveExecutions {
 
 		try {
 			await Promise.race([
-				(async () => {
-					const { recorded } = await this.executionCancelService.markAsCanceled(executionIds, [
-						'running',
-					]);
-					await recorded;
-				})(),
+				this.executionCancelService.markAsCanceled(executionIds, ['running']),
 				new Promise<never>((_, reject) => {
 					timeout = setTimeout(
 						() => reject(new OperationalError('Timed out writing the cancelled status')),
