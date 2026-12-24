@@ -460,6 +460,62 @@ describe('ModelComparisonRunRepository', () => {
 		expect(listed).toHaveLength(2);
 	});
 
+	it('lists the tried models of the comparisons of one agent with the start of their first run', async () => {
+		const { owner, agent, other } = await setup();
+		const comparisons = Container.get(ModelComparisonRepository);
+		const repo = Container.get(ModelComparisonRunRepository);
+		const otherCandidate = { model: 'anthropic/claude-sonnet-4', credential: 'cred-2' };
+		const create = async (agentId: string) =>
+			await comparisons.create({
+				agentId,
+				createdBy: owner.id,
+				baseline,
+				models: [candidate, otherCandidate],
+				repeats: 2,
+				skipped: [],
+			});
+		const run = (comparisonId: string, modelKey: string, isBaseline: boolean, repeatIndex = 0) => ({
+			comparisonId,
+			goldCaseId: null,
+			originalThreadId: 'thread-1',
+			caseTitle: 'Where is my order?',
+			goal: 'Find the order',
+			userMessages: ['Where is my order?'],
+			modelKey,
+			model: modelKey.split('@')[0],
+			isBaseline,
+			repeatIndex,
+		});
+		const ran = await create(agent.id);
+		// A comparison that was cancelled before its runs were made.
+		await create(agent.id);
+		const ofOtherAgent = await create(other.id);
+		const [baselineRun, first, second, notStarted, otherAgentRun] = await repo.insertMany([
+			run(ran.id, 'openai/gpt-4o-mini@cred-1', true),
+			run(ran.id, 'openai/gpt-4o@cred-1', false, 0),
+			run(ran.id, 'openai/gpt-4o@cred-1', false, 1),
+			// A tried model whose runs never started.
+			run(ran.id, 'anthropic/claude-sonnet-4@cred-2', false),
+			run(ofOtherAgent.id, 'openai/gpt-4o@cred-1', false),
+		]);
+		await repo.update(baselineRun.id, { startedAt: new Date('2026-01-01T00:00:01.000Z') });
+		await repo.update(first.id, { startedAt: new Date('2026-01-01T00:00:05.000Z') });
+		await repo.update(second.id, { startedAt: new Date('2026-01-01T00:00:03.000Z') });
+		await repo.update(otherAgentRun.id, { startedAt: new Date('2026-01-01T00:00:02.000Z') });
+		expect(notStarted.startedAt).toBeNull();
+
+		const starts = await repo.listCandidateStartsByAgent(agent.id);
+
+		expect(starts).toEqual([
+			{
+				comparisonId: ran.id,
+				comparisonCreatedAt: ran.createdAt,
+				modelKey: 'openai/gpt-4o@cred-1',
+				startedAt: new Date('2026-01-01T00:00:03.000Z'),
+			},
+		]);
+	});
+
 	it('counts the runs and the finished runs of several comparisons in one call', async () => {
 		const { owner, agent } = await setup();
 		const comparisons = Container.get(ModelComparisonRepository);

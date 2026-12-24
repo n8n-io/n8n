@@ -8,10 +8,16 @@ const activation = (
 	userId: string | null = 'u1',
 ): Activation => ({ userId, author: `author-${userId}`, at: at(minute), modelKey });
 
-const comparison = (id: string, minute: number, modelKeys: string[]): TriedComparison => ({
+/** Each tried model started its first run at `startedMinute`, by default when the comparison started. */
+const comparison = (
+	id: string,
+	minute: number,
+	modelKeys: string[],
+	startedMinute = minute,
+): TriedComparison => ({
 	id,
 	createdAt: at(minute),
-	modelKeys,
+	candidates: modelKeys.map((modelKey) => ({ modelKey, startedAt: at(startedMinute) })),
 });
 
 describe('publishDecisions', () => {
@@ -46,6 +52,24 @@ describe('publishDecisions', () => {
 		const result = publishDecisions(
 			[activation('X', 10), activation('Y', 20)],
 			[comparison('late', 25, ['Y'])],
+		);
+
+		expect(result).toEqual([]);
+	});
+
+	it('ignores a comparison whose run of the model started after the publish', () => {
+		const result = publishDecisions(
+			[activation('X', 10), activation('Y', 20)],
+			[comparison('slow', 15, ['Y'], 25)],
+		);
+
+		expect(result).toEqual([]);
+	});
+
+	it('ignores a comparison that has no started run of the model', () => {
+		const result = publishDecisions(
+			[activation('X', 10), activation('Y', 20)],
+			[{ id: 'never-ran', createdAt: at(15), candidates: [] }],
 		);
 
 		expect(result).toEqual([]);

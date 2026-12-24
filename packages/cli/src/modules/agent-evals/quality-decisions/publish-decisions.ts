@@ -9,7 +9,8 @@ export interface Activation {
 export interface TriedComparison {
 	id: string;
 	createdAt: Date;
-	modelKeys: string[];
+	/** The tried models that started a run, with the time that the first run started. */
+	candidates: Array<{ modelKey: string; startedAt: Date }>;
 }
 
 export interface PublishDecisionRow {
@@ -80,7 +81,12 @@ function newestComparisonBefore(
 ): TriedComparison | undefined {
 	let newest: TriedComparison | undefined;
 	for (const comparison of comparisons) {
-		if (comparison.createdAt >= before || !comparison.modelKeys.includes(modelKey)) continue;
+		if (comparison.createdAt >= before) continue;
+		// The comparison tried the model only when a run of the model started before the publish.
+		const tried = comparison.candidates.some(
+			(candidate) => candidate.modelKey === modelKey && candidate.startedAt < before,
+		);
+		if (!tried) continue;
 		if (!newest || comparison.createdAt > newest.createdAt) newest = comparison;
 	}
 	return newest;

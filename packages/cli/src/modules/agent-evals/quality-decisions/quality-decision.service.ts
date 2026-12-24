@@ -17,6 +17,7 @@ import { publishDecisions, type Activation, type TriedComparison } from './publi
 import { assertAgentInProject } from '../agent-access';
 import { modelKeyOf } from '../model-comparison/model-key';
 import { ModelComparisonRepository } from '../repositories/model-comparison.repository';
+import { ModelComparisonRunRepository } from '../repositories/model-comparison-run.repository';
 import { ModelDismissalRepository } from '../repositories/model-dismissal.repository';
 
 /** The decisions of the users about the models of an agent: what they published and what they dismissed. */
@@ -26,6 +27,7 @@ export class QualityDecisionService {
 		private readonly agents: AgentRepository,
 		private readonly dismissals: ModelDismissalRepository,
 		private readonly comparisons: ModelComparisonRepository,
+		private readonly runs: ModelComparisonRunRepository,
 		private readonly publishHistory: AgentPublishHistoryRepository,
 		private readonly users: UserRepository,
 	) {}
@@ -33,9 +35,9 @@ export class QualityDecisionService {
 	/** A publish of a model is newer than an older dismissal of that model, so the publish replaces it. */
 	async list(projectId: string, agentId: string): Promise<QualityDecisions> {
 		await assertAgentInProject(this.agents, projectId, agentId);
-		const [activationRows, comparisonRows, dismissalRows] = await Promise.all([
+		const [activationRows, candidateStarts, dismissalRows] = await Promise.all([
 			this.publishHistory.listActivations(agentId),
-			this.comparisons.listByAgent(agentId),
+			this.runs.listCandidateStartsByAgent(agentId),
 			this.dismissals.listByAgent(agentId),
 		]);
 
@@ -48,14 +50,22 @@ export class QualityDecisionService {
 					? modelKeyOf({ model: row.model, credential: row.credential })
 					: null,
 		}));
+		// A comparison tried a model only when a run of that model started. A comparison that was
+		// cancelled before its runs started lists candidates that it never ran.
+		const triedById = new Map<string, TriedComparison>();
+		for (const row of candidateStarts) {
+			const comparison = triedById.get(row.comparisonId) ?? {
+				id: row.comparisonId,
+				createdAt: row.comparisonCreatedAt,
+				candidates: [],
+			};
+			comparison.candidates.push({ modelKey: row.modelKey, startedAt: row.startedAt });
+			triedById.set(row.comparisonId, comparison);
+		}
 		// The ties of `publishDecisions` follow the input order, so the comparisons go oldest first.
-		const tried: TriedComparison[] = comparisonRows
-			.map((row) => ({
-				id: row.id,
-				createdAt: row.createdAt,
-				modelKeys: row.models.map(modelKeyOf),
-			}))
-			.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+		const tried = [...triedById.values()].sort(
+			(a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
+		);
 		const decisions = publishDecisions(activations, tried);
 
 		// Any publish of the model supersedes an older dismissal, also a publish that is no decision.
