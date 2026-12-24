@@ -10,7 +10,7 @@ import {
 } from '../../channel-hitl';
 import { requireCredentialField } from '../../credential-fields';
 import { UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 const idName = z.object({ id: z.string(), name: z.string() });
 const membersSchema = z.array(

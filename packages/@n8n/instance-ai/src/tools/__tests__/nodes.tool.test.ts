@@ -6,7 +6,7 @@ import {
 import { validateNodeConfig } from '@n8n/workflow-sdk';
 import { OperationalError } from '@n8n/errors';
 import type { Mock } from 'vitest';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import { executeTool, parseToolInput } from '../../__tests__/tool-test-utils';
 import { RESOURCE_EXPLORATION_UNAVAILABLE } from '../../constants/resource-exploration';
@@ -197,6 +197,14 @@ describe('nodes tools', () => {
 					version: 1,
 					builderHint: { inputs: { ai_languageModel: { required: true } } },
 				},
+				{
+					name: '@n8n/n8n-nodes-langchain.lmChatAnthropic',
+					displayName: 'Anthropic Chat Model',
+					description: 'Chat model',
+					inputs: [],
+					outputs: ['ai_languageModel'],
+					version: 1,
+				},
 			];
 			const context = createMockContext();
 			(context.nodeService.listSearchable as Mock).mockResolvedValue(searchableNodes);
@@ -214,6 +222,50 @@ describe('nodes tools', () => {
 							expect.objectContaining({
 								connectionType: 'ai_languageModel',
 								suggestedNode: '@n8n/n8n-nodes-langchain.lmChatAnthropic',
+							}),
+						],
+					}),
+				],
+			});
+		});
+
+		it('does not suggest a chat model that the project does not allow', async () => {
+			const searchableNodes = [
+				{
+					name: '@n8n/n8n-nodes-langchain.agent',
+					displayName: 'AI Agent',
+					description: 'Reasoning agent',
+					inputs: ['main'],
+					outputs: ['main'],
+					version: 1,
+					builderHint: { inputs: { ai_languageModel: { required: true } } },
+				},
+				{
+					name: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+					displayName: 'OpenAI Chat Model',
+					description: 'Chat model',
+					inputs: [],
+					outputs: ['ai_languageModel'],
+					version: 1,
+				},
+			];
+			const context = createMockContext();
+			(context.nodeService.listSearchable as Mock).mockResolvedValue(searchableNodes);
+			(context.credentialService.list as Mock).mockResolvedValue([
+				{ id: 'cred-1', name: 'My Anthropic key', type: 'anthropicApi' },
+				{ id: 'cred-2', name: 'My OpenAI key', type: 'openAiApi' },
+			]);
+
+			const tool = createSearchNodesTool(context);
+			const result = await executeTool(tool, { query: 'agent', limit: 5 } as never, {} as never);
+
+			expect(result).toMatchObject({
+				results: [
+					expect.objectContaining({
+						subnodeRequirements: [
+							expect.objectContaining({
+								connectionType: 'ai_languageModel',
+								suggestedNode: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
 							}),
 						],
 					}),
@@ -244,6 +296,79 @@ describe('nodes tools', () => {
 			expect(node.subnodeRequirements).toEqual([
 				expect.not.objectContaining({ suggestedNode: expect.anything() }),
 			]);
+		});
+
+		it('explains named restrictions without recommending blocked nodes', async () => {
+			const context = createMockContext();
+			const slack = {
+				name: 'n8n-nodes-base.slack',
+				displayName: 'Slack',
+				reason: 'Slack is blocked by a project policy',
+			};
+			context.nodeService.listRestrictedNodes = async () => [slack];
+			const tool = createSearchNodesTool(context);
+
+			expect(await executeTool(tool, { query: ' SLACK ' })).toEqual({
+				results: [],
+				totalResults: 0,
+				restrictedMatches: [slack],
+			});
+			expect(await executeTool(tool, { query: 'slac' })).not.toHaveProperty('restrictedMatches');
+			expect(await executeTool(tool, { categories: ['notification'] })).not.toHaveProperty(
+				'restrictedMatches',
+			);
+			expect(await executeTool(tool, { query: 'slack', scope: 'agent_tool' })).not.toHaveProperty(
+				'restrictedMatches',
+			);
+		});
+
+		it.each(['Google Sheets', 'googleSheets'])(
+			'only reports the blocked tool for %s in agent tool searches',
+			async (query) => {
+				const context = createMockContext();
+				const blocked = {
+					name: 'n8n-nodes-base.googleSheetsTool',
+					displayName: 'Google Sheets Tool',
+					reason: 'Blocked by a project policy',
+				};
+				context.nodeService.listRestrictedNodes = async () => [blocked];
+				const tool = createSearchNodesTool(context);
+
+				expect(await executeTool(tool, { query, scope: 'agent_tool' })).toEqual({
+					results: [],
+					totalResults: 0,
+					restrictedMatches: [blocked],
+				});
+				expect(await executeTool(tool, { query })).not.toHaveProperty('restrictedMatches');
+			},
+		);
+
+		it('keeps restricted matches separate from usable results in a batch', async () => {
+			const context = createMockContext();
+			const blocked = {
+				name: 'n8n-nodes-base.set',
+				displayName: 'Edit Fields',
+				reason: 'Blocked by an instance policy',
+			};
+			context.nodeService.listRestrictedNodes = async () => [blocked];
+			vi.mocked(context.nodeService.listSearchable).mockResolvedValue([
+				{
+					name: 'n8n-nodes-base.gmail',
+					displayName: 'Gmail',
+					description: '',
+					inputs: ['main'],
+					outputs: ['main'],
+					version: 1,
+				},
+			]);
+			const result = await executeTool(createSearchNodesTool(context), {
+				queries: ['gmail', 'Edit Fields', 'n8n-nodes-base.set'],
+			});
+			expect(result).toMatchObject({
+				results: [{ name: 'n8n-nodes-base.gmail' }],
+				totalResults: 1,
+				restrictedMatches: [blocked],
+			});
 		});
 
 		it('should return no search results when neither query nor connection type is provided', async () => {
@@ -284,6 +409,14 @@ describe('nodes tools', () => {
 					outputs: ['main'],
 					version: 1,
 				},
+				...['gmail', 'httpRequest'].map((name) => ({
+					name: `n8n-nodes-base.${name}`,
+					displayName: name,
+					description: '',
+					inputs: [],
+					outputs: [],
+					version: 1,
+				})),
 			] satisfies SearchableNodeType[];
 			const expectedSearchResults = new NodeSearchEngine(searchableNodes).searchByName(
 				'message',
@@ -342,9 +475,11 @@ describe('nodes tools', () => {
 			});
 			expect(suggestedTelegram?.setupPreference).toEqual(searchTelegram?.setupPreference);
 			expect(searchUnknown).not.toHaveProperty('setupPreference');
-			expect(notificationNodes?.map(({ name }) => name)).toEqual(
-				suggestedNodesData.notification.nodes.map(({ name }) => name),
-			);
+			expect(notificationNodes?.map(({ name }) => name)).toEqual([
+				'n8n-nodes-base.gmail',
+				'n8n-nodes-base.telegram',
+				'n8n-nodes-base.httpRequest',
+			]);
 			expect(notificationNodes?.find((node) => node.name === 'n8n-nodes-base.gmail')).toEqual({
 				name: 'n8n-nodes-base.gmail',
 				note: "Default to this because it's easy for users to setup",
@@ -1373,7 +1508,21 @@ describe('nodes tools', () => {
 				});
 			});
 
-			it('maps category recommendations to executable tool nodes for agent_tool scope', async () => {
+			it.each([
+				{
+					scope: 'all',
+					expected: [
+						'n8n-nodes-base.webhook',
+						'n8n-nodes-base.scheduleTrigger',
+						'n8n-nodes-base.gmail',
+						'n8n-nodes-base.slack',
+					],
+				},
+				{
+					scope: 'agent_tool',
+					expected: ['n8n-nodes-base.gmailTool', 'n8n-nodes-base.slackTool'],
+				},
+			])('filters category suggestions for $scope', async ({ scope, expected }) => {
 				const context = createMockContext();
 				(context.nodeService.listSearchable as Mock).mockResolvedValue(
 					['webhook', 'scheduleTrigger', 'gmail', 'gmailTool', 'slack', 'slackTool'].map(
@@ -1388,32 +1537,14 @@ describe('nodes tools', () => {
 					),
 				);
 				const tool = createSearchNodesTool(context);
-				const toNames = (result: Record<string, unknown>) =>
-					(
-						result.results as Array<{ suggestedNodes: Array<{ name: string }> }>
-					)[0]!.suggestedNodes.map((n) => n.name);
+				const categories = ['notification'];
+				const recommendations = [{ suggestedNodes: expected.map((name) => ({ name })) }];
 
-				const categoryOnly = await executeTool(tool, {
-					categories: ['notification'],
-					scope: 'agent_tool',
-				});
-				expect(toNames(categoryOnly)).toEqual([
-					'n8n-nodes-base.gmailTool',
-					'n8n-nodes-base.slackTool',
-				]);
+				const categoryOnly = await executeTool(tool, { categories, scope });
+				expect(categoryOnly.results).toMatchObject(recommendations);
 
-				const mixed = await executeTool(tool, {
-					categories: ['notification'],
-					queries: ['slack'],
-					scope: 'agent_tool',
-				});
-				const mixedCategoryNames = (
-					mixed.categoryResults as Array<{ suggestedNodes: Array<{ name: string }> }>
-				)[0]!.suggestedNodes.map((n) => n.name);
-				expect(mixedCategoryNames).toEqual([
-					'n8n-nodes-base.gmailTool',
-					'n8n-nodes-base.slackTool',
-				]);
+				const mixed = await executeTool(tool, { categories, queries: ['slack'], scope });
+				expect(mixed.categoryResults).toMatchObject(recommendations);
 			});
 
 			it('sends every batched query to the Gateway credits lookup and merges the results', async () => {

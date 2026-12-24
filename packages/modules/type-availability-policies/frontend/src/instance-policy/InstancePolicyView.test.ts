@@ -173,7 +173,9 @@ describe('InstancePolicyView', () => {
 
 		expect(getByText('Global instance policy')).toBeInTheDocument();
 		expect(
-			getByText('Applies to every project. Projects can restrict it, not lift it.'),
+			getByText(
+				"Applies to every project. Projects can restrict more, but allow only what's set to Projects decide.",
+			),
 		).toBeInTheDocument();
 		expect(getByRole('radio', { checked: true })).toHaveTextContent('Nodes');
 	});
@@ -601,6 +603,7 @@ describe('InstancePolicyView', () => {
 					type_name: 'airtableApi',
 					source: 'link',
 					current_access: 'allow',
+					scope: 'instance',
 				}),
 			);
 			expect(track).toHaveBeenCalledTimes(1);
@@ -633,6 +636,7 @@ describe('InstancePolicyView', () => {
 					type_name: 'n8n-nodes-base.notion',
 					source: 'table',
 					current_access: 'deny',
+					scope: 'instance',
 				}),
 			);
 			expect(track).toHaveBeenCalledTimes(1);
@@ -687,6 +691,7 @@ describe('InstancePolicyView', () => {
 					type_name: 'bitlyApi',
 					source: 'link',
 					current_access: 'allow',
+					scope: 'instance',
 				}),
 			);
 			expect(track).toHaveBeenCalledTimes(1);

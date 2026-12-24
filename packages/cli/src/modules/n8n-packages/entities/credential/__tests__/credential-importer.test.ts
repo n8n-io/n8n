@@ -568,6 +568,35 @@ describe('CredentialImporter', () => {
 			).rejects.toBeInstanceOf(ForbiddenError);
 		});
 	});
+	describe('missing credential under id-only', () => {
+		const missing = packageCredential({ id: 'missing-cred', name: 'Missing GitHub' });
+
+		it('blocks when another credential on the instance has the source id', async () => {
+			const member = mock<User>({ id: 'member-1', role: { slug: 'global:member', scopes: [] } });
+			credentialsService.findUsageScopes.mockResolvedValue(new Map([['missing-cred', 'project']]));
+			const request = bindingRequest([missing], { missingMode: 'create-stub' });
+
+			const plan = await importer.plan({ ...context, user: member }, request);
+
+			expect(plan.stubIds.size).toBe(0);
+			expect(importer.blockingFailures(request, plan)).toEqual([
+				expect.objectContaining({ sourceId: 'missing-cred', existsOnInstance: true }),
+			]);
+		});
+
+		it('does not mark failures under name-and-type', async () => {
+			credentialsService.findUsageScopes.mockResolvedValue(new Map([['missing-cred', 'project']]));
+			const request = bindingRequest([missing], {
+				missingMode: 'create-stub',
+				matchingMode: 'name-and-type',
+			});
+
+			const plan = await importer.plan(context, request);
+
+			expect(plan.failures).toEqual([expect.not.objectContaining({ existsOnInstance: true })]);
+		});
+	});
+
 	describe('conflict policy', () => {
 		const EXPRESSION = '={{ $vars.githubToken }}';
 		const requirement = packageCredential({
@@ -772,6 +801,52 @@ describe('CredentialImporter', () => {
 			);
 			expect(credentialsService.decryptOrFail).not.toHaveBeenCalled();
 		});
+
+		it('needs no update scope for a match that the package leaves unchanged, and decrypts nothing', async () => {
+			credentialsFinder.findById.mockResolvedValue(destination({ description: 'Shared' }));
+			credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
+
+			const result = await importer.plan(
+				context,
+				bindingRequest([requirement], {
+					conflictPolicy: 'overwrite',
+					packageCredentials: new Map([
+						['cred-1', packageFile({ data: undefined, description: 'Shared' })],
+					]),
+				}),
+			);
+
+			expect(result.forbidden).toEqual([]);
+			expect(result.updates).toEqual([]);
+			expect(result.candidates).toEqual([
+				expect.objectContaining({ targetId: 'cred-1', name: 'Source GitHub' }),
+			]);
+			expect(result.candidates[0]).not.toHaveProperty('data');
+			expect(credentialsService.decryptOrFail).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['a changed description', { data: undefined, description: 'From the package' }],
+			['expression data, which it cannot compare without decrypting', {}],
+		])(
+			'reports a match that the user cannot update as forbidden when the package has %s',
+			async (_case, overrides: Partial<SerializedCredential>) => {
+				credentialsFinder.findById.mockResolvedValue(destination({ description: 'Shared' }));
+				credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
+
+				const result = await importer.plan(
+					context,
+					bindingRequest([requirement], {
+						conflictPolicy: 'overwrite',
+						packageCredentials: new Map([['cred-1', packageFile(overrides)]]),
+					}),
+				);
+
+				expect(result.forbidden).toEqual([expect.objectContaining({ targetId: 'cred-1' })]);
+				expect(result.candidates).toEqual([]);
+				expect(credentialsService.decryptOrFail).not.toHaveBeenCalled();
+			},
+		);
 
 		it('only binds a match out of scope, and checks no permission for it', async () => {
 			credentialsFinder.findById.mockResolvedValue(

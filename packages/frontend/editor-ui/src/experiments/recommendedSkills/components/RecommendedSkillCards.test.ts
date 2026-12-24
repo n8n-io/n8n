@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mockedStore } from '@/__tests__/utils';
+import { usePostHog } from '@/app/stores/posthog.store';
 import { LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS } from '@/app/constants/localStorage';
 
 import { RECOMMENDED_SKILLS } from '../recommendedSkills';
@@ -39,6 +41,7 @@ describe('RecommendedSkillCards', () => {
 		showError.mockReset();
 		localStorage.clear();
 		pinia = createTestingPinia();
+		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
 	});
 
 	it('shows the three recommended skills with their card text', () => {

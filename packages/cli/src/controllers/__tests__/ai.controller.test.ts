@@ -49,6 +49,7 @@ describe('AiController', () => {
 		vi.clearAllMocks();
 		aiGatewayService.assertEnabled.mockImplementation(() => {});
 		globalConfig.ai.allowSendingParameterValues = true;
+		globalConfig.ai.allowModelTraining = undefined;
 
 		response.header.mockReturnThis();
 		response.status.mockReturnThis();
@@ -750,6 +751,28 @@ describe('AiController', () => {
 			await controller.updateModelTrainingSettings(request, response, { allowModelTraining });
 
 			expect(aiUsageService.updateModelTrainingSetting).toHaveBeenCalledWith(allowModelTraining);
+		});
+
+		it('should reject a different value while the env var sets it and store nothing', async () => {
+			globalConfig.ai.allowModelTraining = false;
+
+			const promise = controller.updateModelTrainingSettings(request, response, {
+				allowModelTraining: true,
+			});
+
+			await expect(promise).rejects.toThrow(BadRequestError);
+			await expect(promise).rejects.toThrow(/N8N_AI_ALLOW_MODEL_TRAINING/);
+			expect(aiUsageService.updateModelTrainingSetting).not.toHaveBeenCalled();
+		});
+
+		it('should accept the value the env var sets and store nothing', async () => {
+			globalConfig.ai.allowModelTraining = false;
+
+			await controller.updateModelTrainingSettings(request, response, {
+				allowModelTraining: false,
+			});
+
+			expect(aiUsageService.updateModelTrainingSetting).not.toHaveBeenCalled();
 		});
 	});
 });

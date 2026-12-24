@@ -5,7 +5,7 @@ import { computed } from 'vue';
 
 import AgentModal from '../modals/AgentModal.vue';
 import AgentHeldActionIcon from './AgentHeldActionIcon.vue';
-import { heldActionRowLabel, type AgentHeldAction } from './heldActions';
+import { heldActionTitle, heldActionTitleNamesTarget, type AgentHeldAction } from './heldActions';
 
 const props = withDefaults(
 	defineProps<{
@@ -24,6 +24,8 @@ const emit = defineEmits<{
 	'update:open': [open: boolean];
 	confirm: [];
 	cancel: [];
+	/** Emitted after the dialog closes, so the caller can move focus. */
+	closeAutoFocus: [event: Event];
 }>();
 
 const i18n = useI18n();
@@ -50,15 +52,24 @@ function onConfirm() {
 <template>
 	<AgentModal
 		:open="props.open"
-		:title="i18n.baseText('agents.testRun.holdReplay.confirmModal.title')"
+		:title="
+			i18n.baseText('agents.testRun.holdReplay.confirmModal.title', {
+				adjustToNumber: props.actions.length,
+			})
+		"
 		:busy="props.busy"
 		size="small"
 		data-testid="agent-run-held-actions-modal"
 		@update:open="onOpenChange"
+		@close-auto-focus="emit('closeAutoFocus', $event)"
 	>
 		<div :class="$style.body">
 			<p :class="$style.description" data-testid="agent-run-held-actions-description">
-				{{ i18n.baseText('agents.testRun.holdReplay.confirmModal.description') }}
+				{{
+					i18n.baseText('agents.testRun.holdReplay.confirmModal.description', {
+						adjustToNumber: props.actions.length,
+					})
+				}}
 			</p>
 			<ul :class="$style.list" data-testid="agent-run-held-actions-list">
 				<li
@@ -69,8 +80,13 @@ function onConfirm() {
 				>
 					<AgentHeldActionIcon :action="action" :size="18" :class="$style.itemIcon" />
 					<span :class="$style.itemText">
-						<span :class="$style.itemLabel">{{ heldActionRowLabel(action) }}</span>
-						<span v-if="action.target" :class="$style.itemMeta">{{ action.target }}</span>
+						<span :class="$style.itemLabel">{{ heldActionTitle(action) }}</span>
+						<!-- A title with a target already names it. -->
+						<span
+							v-if="action.target && !heldActionTitleNamesTarget(action)"
+							:class="$style.itemMeta"
+							>{{ action.target }}</span
+						>
 					</span>
 				</li>
 			</ul>

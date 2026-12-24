@@ -78,10 +78,16 @@ import {
 	collectStandardApprovals,
 	InvalidAgentTestRunCheckpointError,
 	type AgentTestRunResult,
+	type DraftRunSimulation,
 } from '../agent-test-run.service';
 import { AgentsService } from '../agents.service';
+import { SafeTestingFlagGate } from '../simulation/safe-testing-flag-gate';
 import type { BuilderTrackFn } from './builder-config-telemetry';
 import { buildAgentTestPath } from './agent-builder-test-path';
+import {
+	formatAssistantTestRunSimulation,
+	SIMULATED_TEST_RUN_NOTE,
+} from './assistant-test-run-result';
 import { describeCallAgentFailure } from './call-agent-failure';
 import { BuilderModelLiveLookupService } from './builder-model-live-lookup.service';
 import { BUILDER_TOOLS } from './builder-tool-names';
@@ -96,7 +102,12 @@ import type {
 } from './interactive/finish-setup.tool';
 import type { ModelLookup } from './interactive/resolve-llm.tool';
 import { objectiveTemplateGaps } from './task-objective-template';
-import { buildVerifyMcpServerTool, type McpCredentialApplyResult } from './verify-mcp-server.tool';
+import {
+	buildVerifyMcpServerTool,
+	isVerifiedMcpEndpoint,
+	type McpCredentialApplyResult,
+	type VerifiedMcpEndpoint,
+} from './verify-mcp-server.tool';
 import { AgentSkillRefsService } from '../agent-skill-refs.service';
 import { composeJsonConfig } from '../json-config/agent-config-composition';
 import {
@@ -477,7 +488,7 @@ function parseBuilderWriteConfig(incoming: unknown, currentConfig: AgentJsonConf
 			success: false as const,
 			error: new z.ZodError([
 				{
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					path: ['model'],
 					message: 'Model cannot be cleared once set',
 				},
@@ -572,6 +583,7 @@ export class AgentsBuilderToolsService {
 		private readonly credentialsFinderService: CredentialsFinderService,
 		private readonly credentialsPermissionChecker: CredentialsPermissionChecker,
 		private readonly chatIntegrationRegistry: ChatIntegrationRegistry,
+		private readonly safeTestingFlagGate: SafeTestingFlagGate,
 	) {}
 
 	/**
@@ -816,8 +828,15 @@ export class AgentsBuilderToolsService {
 					throw new UserError('Credential not found or not accessible');
 				}
 			},
-			applyCredentialToMcpServer: async (serverName, credentialId) =>
-				await this.applyCredentialToMcpServer(agentId, projectId, serverName, credentialId, user),
+			applyCredentialToMcpServer: async (serverName, credentialId, verified) =>
+				await this.applyCredentialToMcpServer(
+					agentId,
+					projectId,
+					serverName,
+					credentialId,
+					user,
+					verified,
+				),
 		});
 	}
 
@@ -830,8 +849,8 @@ export class AgentsBuilderToolsService {
 		track: BuilderTrackFn,
 	): BuiltTool {
 		return buildFinishSetupTool({
-			// The card offers only what the agent can save. The general list also
-			// holds the user's personal credentials, which agents cannot use.
+			// The card offers only what the agent can save. That list includes a
+			// personal-route credential the user can use in this project.
 			credentialService: {
 				list: async (options) =>
 					await this.listSetupCredentials(credentialProvider, user, options?.type),
@@ -952,15 +971,20 @@ export class AgentsBuilderToolsService {
 		return new Tool(BUILDER_TOOLS.CALL_AGENT)
 			.legacyNames(...getLegacyBuilderToolNames(BUILDER_TOOLS.CALL_AGENT))
 			.description(
-				'Call it only when the user reports a problem with the agent, to reproduce it and ' +
-					'confirm the fix; not by default after a build. Tests the draft agent in the built-in ' +
+				'Call this tool only when the user asks to test the agent or reports a problem with it, ' +
+					'not by default after a build. It runs the draft agent in a simulated test run in ' +
 					'Preview chat, not channel integrations (triggers, platform context, delivery, or ' +
-					'replies). It runs the real configured tools and credentials, so external side ' +
-					'effects are possible. Omit sessionId to start a new conversation. To continue one, ' +
-					'pass the exact sessionId from an earlier result; never make one up. An unknown ' +
-					'sessionId starts a new conversation and the result has a sessionNote. Standard tool ' +
-					'approvals pause the test until the user decides in chat. Unsupported interactive ' +
-					'requests return approval_required with a Preview path.',
+					'replies). When the result has simulated: true, external tool calls were simulated or ' +
+					'blocked, so no real emails, messages, or writes were sent, and the result reports how ' +
+					'each tool call ran (simulated, blocked, or local). When test runs are not available, ' +
+					'the tool returns an error and nothing runs. Always describe simulated ' +
+					'actions honestly as what the agent would have done in the test run (for example, ' +
+					'"in the test run it would have sent an email"), never as completed real actions. ' +
+					'Omit sessionId to start a new test conversation. To continue one, pass the exact ' +
+					'sessionId from an earlier result; never make one up. An unknown sessionId starts a ' +
+					'new conversation and the result has a sessionNote. Standard tool approvals pause the ' +
+					'test until the user decides in chat. Unsupported interactive requests return ' +
+					'approval_required with a Preview path.',
 			)
 			.input(
 				z.object({
@@ -984,6 +1008,14 @@ export class AgentsBuilderToolsService {
 					}
 
 					const previewPath = buildAgentTestPath(projectId, agentId);
+					// The assistant never runs the draft live: without the safe testing flag it fails closed.
+					if (!(await this.safeTestingFlagGate.isEnabled(user))) {
+						return {
+							status: 'error',
+							code: 'test_run_unavailable',
+							message: `Test runs are not available, so this message did not run. To try the agent, the user can open Preview chat at ${previewPath}.`,
+						};
+					}
 					try {
 						const { result, sessionNote } = await this.runDraftTest(
 							ctx,
@@ -999,6 +1031,7 @@ export class AgentsBuilderToolsService {
 							result,
 							ctx,
 							agentId,
+							projectId,
 							user,
 							previewPath,
 							sessionNote,
@@ -1041,6 +1074,7 @@ export class AgentsBuilderToolsService {
 					credentialProvider,
 					user,
 					source: 'instance-ai',
+					chatMode: 'test',
 					...(ctx.abortSignal ? { abortSignal: ctx.abortSignal } : {}),
 				});
 			const result = await execute(sessionId);
@@ -1063,6 +1097,7 @@ export class AgentsBuilderToolsService {
 				approved: ctx.resumeData.approved,
 				user,
 				source: 'instance-ai',
+				chatMode: 'test',
 				...(ctx.abortSignal ? { abortSignal: ctx.abortSignal } : {}),
 			}),
 			...(noted.success ? { sessionNote: noted.data.sessionNote } : {}),
@@ -1421,7 +1456,7 @@ export class AgentsBuilderToolsService {
 					renameLegacyWriteConfigKey,
 					z.object({
 						config: z
-							.preprocess(parseJsonStringInput, z.record(z.unknown()))
+							.preprocess(parseJsonStringInput, z.record(z.string(), z.unknown()))
 							.describe('Top-level fields to set'),
 						baseConfigHash: z.string().nullable().describe(BASE_CONFIG_HASH_FIELD_DESCRIPTION),
 					}),
@@ -1714,6 +1749,7 @@ export class AgentsBuilderToolsService {
 		serverName: string,
 		credentialId: string,
 		user: User,
+		verified: VerifiedMcpEndpoint,
 	): Promise<McpCredentialApplyResult> {
 		// agent_builder_verify_mcp_server still reports a successful verification; the
 		// credential just is not written while a user is editing the agent.
@@ -1727,7 +1763,11 @@ export class AgentsBuilderToolsService {
 			return { applied: false };
 		}
 
-		const serverIndex = servers.findIndex((server) => server.name === serverName);
+		// The name alone is not enough: the stored entry must point to the endpoint that was
+		// verified, or the credential would be sent to an endpoint nobody checked.
+		const serverIndex = servers.findIndex(
+			(server) => server.name === serverName && isVerifiedMcpEndpoint(server, verified),
+		);
 		if (serverIndex === -1) {
 			return { applied: false };
 		}
@@ -2012,10 +2052,40 @@ export class AgentsBuilderToolsService {
 		return { ok: true, config: jsonpatch.applyPatch(jsonpatch.deepClone(config), ops).newDocument };
 	}
 
+	private async resolveAgentDisplayName(
+		agentId: string,
+		projectId: string,
+	): Promise<string | undefined> {
+		try {
+			const agent = await this.agentsService.findById(agentId, projectId);
+			const name = agent?.name?.trim();
+			return name && name.length > 0 ? name : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+
+	private async describeSimulatedRun(
+		simulation: DraftRunSimulation,
+		agentId: string,
+		projectId: string,
+	) {
+		const agentName = await this.resolveAgentDisplayName(agentId, projectId);
+		return {
+			simulated: true as const,
+			agentId,
+			projectId,
+			...(agentName ? { agentName } : {}),
+			simulation: formatAssistantTestRunSimulation(simulation),
+			simulationNote: SIMULATED_TEST_RUN_NOTE,
+		};
+	}
+
 	private async formatDraftTestResult(
 		result: AgentTestRunResult,
 		ctx: InterruptibleToolContext<ApprovalSuspendPayload, ApprovalResumePayload>,
 		agentId: string,
+		projectId: string,
 		user: User,
 		previewPath: string,
 		sessionNote?: string,
@@ -2040,6 +2110,10 @@ export class AgentsBuilderToolsService {
 		// A run that stopped on the iteration cap did not finish its work. Without
 		// this the builder reads `completed` plus apologetic prose and retries.
 		if (result.status === 'completed' && result.maxIterations) {
+			// The calls before the cap were simulated too, so the builder must not report them as real.
+			const simulated = result.simulation
+				? await this.describeSimulatedRun(result.simulation, agentId, projectId)
+				: {};
 			return {
 				status: 'error',
 				code: 'max_iterations',
@@ -2051,10 +2125,22 @@ export class AgentsBuilderToolsService {
 				sessionId: result.sessionId,
 				response: result.response,
 				...(result.executionId ? { executionId: result.executionId } : {}),
+				...simulated,
 				...note,
 			};
 		}
-		if (result.status === 'completed') return { ...result, ...note };
+		if (result.status === 'completed') {
+			// A live run (safe testing flag off) keeps the plain result.
+			if (!result.simulation) return { ...result, ...note };
+			return {
+				status: 'completed' as const,
+				response: result.response,
+				sessionId: result.sessionId,
+				executionId: result.executionId,
+				...(await this.describeSimulatedRun(result.simulation, agentId, projectId)),
+				...note,
+			};
+		}
 
 		const approvals = collectStandardApprovals(result);
 		const firstApproval = approvals?.[0];
@@ -2067,7 +2153,7 @@ export class AgentsBuilderToolsService {
 		}
 
 		return {
-			...(await this.cancelUnsupportedDraftTest(result, agentId, user, previewPath)),
+			...(await this.cancelUnsupportedDraftTest(result, agentId, projectId, user, previewPath)),
 			...note,
 		};
 	}
@@ -2075,9 +2161,14 @@ export class AgentsBuilderToolsService {
 	private async cancelUnsupportedDraftTest(
 		result: Extract<AgentTestRunResult, { status: 'suspended' }>,
 		agentId: string,
+		projectId: string,
 		user: User,
 		previewPath: string,
 	) {
+		// The calls before the interactive step were simulated, so the builder must not report them as real.
+		const simulated = result.simulation
+			? await this.describeSimulatedRun(result.simulation, agentId, projectId)
+			: {};
 		const cancelled = await this.agentTestRunService.cancelSuspendedRuns({
 			agentId,
 			suspensions: result.suspensions,
@@ -2091,6 +2182,7 @@ export class AgentsBuilderToolsService {
 					'This test needs approval, but its suspended run could not be cancelled. Open Preview before continuing this session.',
 				sessionId: result.sessionId,
 				previewPath,
+				...simulated,
 			};
 		}
 
@@ -2105,6 +2197,7 @@ export class AgentsBuilderToolsService {
 				toolName,
 			})),
 			previewPath,
+			...simulated,
 		};
 	}
 

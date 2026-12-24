@@ -62,8 +62,16 @@ export class ScenarioDataImporter {
 			}
 		}
 
-		for (const workflow of data.workflows) {
-			await this.importWorkflow({ existingWorkflows, workflow });
+		for (let i = 0; i < data.workflows.length; i++) {
+			const workflow = data.workflows[i];
+			const createdWorkflow = await this.importWorkflow({ existingWorkflows, workflow });
+
+			if (workflow.id) {
+				// Update references to the file id in workflows imported after this one (e.g. sub-workflows)
+				for (const remainingWorkflow of data.workflows.slice(i + 1)) {
+					this.replaceValuesInObject(remainingWorkflow, workflow.id, createdWorkflow.id);
+				}
+			}
 		}
 
 		let dataTableId: string | undefined;
@@ -121,9 +129,8 @@ export class ScenarioDataImporter {
 	}
 
 	/**
-	 * Imports a single workflow into n8n removing any existing benchmark workflows with the same name or id.
-	 * The workflow keeps the id from its file, so other workflows can reference it (e.g. as a sub-workflow).
-	 * Fails if a workflow that the benchmark did not create uses the same id
+	 * Imports a single workflow into n8n after deleting any existing benchmark workflows with the same name.
+	 * Lets n8n generate a new id for the created workflow.
 	 */
 	private async importWorkflow(opts: { existingWorkflows: Workflow[]; workflow: Workflow }) {
 		const existingWorkflows = this.findExistingWorkflows(opts.existingWorkflows, opts.workflow);
@@ -165,20 +172,8 @@ export class ScenarioDataImporter {
 	): Workflow[] {
 		const benchmarkWorkflowName = this.getBenchmarkWorkflowName(workflowToImport);
 
-		const workflowWithSameId = existingWorkflows.find(
-			(existingWorkflow) =>
-				workflowToImport.id !== undefined && existingWorkflow.id === workflowToImport.id,
-		);
-		// Only delete workflows that the benchmark created
-		if (workflowWithSameId && !this.isBenchmarkWorkflow(workflowWithSameId)) {
-			throw new Error(
-				`Cannot import workflow "${workflowToImport.name}": workflow "${workflowWithSameId.name}" already uses the id ${workflowToImport.id}`,
-			);
-		}
-
 		return existingWorkflows.filter(
-			(existingWorkflow) =>
-				existingWorkflow.name === benchmarkWorkflowName || existingWorkflow === workflowWithSameId,
+			(existingWorkflow) => existingWorkflow.name === benchmarkWorkflowName,
 		);
 	}
 
@@ -188,10 +183,6 @@ export class ScenarioDataImporter {
 
 	private getBenchmarkWorkflowName(workflow: Workflow) {
 		return `${BENCHMARK_NAME_PREFIX} ${workflow.name}`;
-	}
-
-	private isBenchmarkWorkflow(workflow: Workflow) {
-		return workflow.name.startsWith(`${BENCHMARK_NAME_PREFIX} `);
 	}
 
 	private getBenchmarkDataTableName(dataTable: DataTable) {

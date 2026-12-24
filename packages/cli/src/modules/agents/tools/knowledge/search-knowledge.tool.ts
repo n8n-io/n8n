@@ -1,6 +1,7 @@
 import { Tool } from '@n8n/agents/tool';
 import { isRecord } from '@n8n/utils/is-record';
 
+import { getKnowledgeMirrorPathDir } from '@/modules/knowledge/files/storage-naming';
 import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
 import type {
 	KnowledgePreparationWait,
@@ -22,6 +23,11 @@ import type {
 	KnowledgeToolCall,
 	KnowledgeToolCallResult,
 } from '../../agent-knowledge-usage-tracker';
+import {
+	FIND_FILE_TOOL_NAME,
+	READ_FILE_TOOL_NAME,
+	SEARCH_TEXT_TOOL_NAME,
+} from '../built-in-tool-names';
 
 interface KnowledgeToolErrorOutput {
 	error: string;
@@ -33,17 +39,6 @@ const MODEL_OUTPUT_SEARCH_MATCH_LIMIT = 8;
 const MODEL_OUTPUT_SEARCH_TEXT_CHARS = 240;
 const MODEL_OUTPUT_READ_TEXT_BUDGET = 6_000;
 const MODEL_OUTPUT_READ_RANGE_MIN_CHARS = 800;
-
-const FIND_FILE_TOOL_NAME = 'find_file';
-const SEARCH_TEXT_TOOL_NAME = 'search_text';
-const READ_FILE_TOOL_NAME = 'read_file';
-
-/** The knowledge tools in attach order. The runtime keeps them eager while they are attached. */
-export const KNOWLEDGE_TOOL_NAMES = [
-	FIND_FILE_TOOL_NAME,
-	SEARCH_TEXT_TOOL_NAME,
-	READ_FILE_TOOL_NAME,
-] as const;
 
 // The tools are eager, so every sentence goes into every model call of an agent with knowledge: keep them short.
 // Added to the descriptions only while collections are on, so that the tools read as before without them.
@@ -74,8 +69,14 @@ function formatKnowledgeToolError(error: unknown): KnowledgeToolErrorOutput {
 
 async function runKnowledgeTool<T>(
 	operation: () => Promise<T>,
+	getKnowledgeUnavailableReason?: () => Promise<string | undefined>,
 ): Promise<T | KnowledgeToolErrorOutput> {
 	try {
+		// The message is an error result for the model, so no retriever or sandbox work happens.
+		const unavailableMessage = await getKnowledgeUnavailableReason?.();
+		if (unavailableMessage !== undefined) {
+			return { error: unavailableMessage, errorType: 'KnowledgeUnavailable' };
+		}
 		return await operation();
 	} catch (error) {
 		return formatKnowledgeToolError(error);
@@ -85,13 +86,53 @@ async function runKnowledgeTool<T>(
 function toKnowledgeToolCallResult(
 	output: unknown,
 	toModelOutput: (output: unknown) => unknown,
+	collection: {
+		showsCollectionFile: (modelOutput: unknown) => boolean;
+		targetsOnlyCollections: boolean;
+	},
 ): KnowledgeToolCallResult {
 	if (isKnowledgeToolErrorOutput(output)) {
-		return { failed: true };
+		return { failed: true, targetedOnlyCollections: collection.targetsOnlyCollections };
 	}
 
-	const json: string | undefined = JSON.stringify(toModelOutput(output));
-	return { failed: false, contentChars: json?.length ?? 0 };
+	const modelOutput = toModelOutput(output);
+	const json: string | undefined = JSON.stringify(modelOutput);
+	return {
+		failed: false,
+		contentChars: json?.length ?? 0,
+		showedCollectionFile: collection.showsCollectionFile(modelOutput),
+	};
+}
+
+function isCollectionFile(file: string): boolean {
+	return getKnowledgeMirrorPathDir(file) !== undefined;
+}
+
+/** Whether the model got a collection file from a find_file call. */
+function findShowedCollectionFile(modelOutput: unknown): boolean {
+	return (
+		isFindKnowledgeFilesResult(modelOutput) &&
+		modelOutput.files.some((f) => isCollectionFile(f.file))
+	);
+}
+
+/** Whether the model got a match in a collection file from a search_text call. */
+function searchShowedCollectionFile(modelOutput: unknown): boolean {
+	if (!isSearchKnowledgeTextResult(modelOutput)) return false;
+
+	switch (modelOutput.outputMode) {
+		case 'content':
+			return modelOutput.matches.some((match) => isCollectionFile(match.file));
+		case 'files_with_matches':
+			return modelOutput.files.some((file) => isCollectionFile(file.file));
+		case 'count':
+			return modelOutput.counts.some((entry) => entry.count > 0 && isCollectionFile(entry.file));
+	}
+}
+
+/** A search limited by a bare directory looks like an own file name, so it is not scoped. */
+function searchPathsAreCollectionPaths(path: string[] | undefined): boolean {
+	return path !== undefined && path.length > 0 && path.every((value) => value.includes('/'));
 }
 
 /** A search that worked and found nothing, in the output mode that the agent chose. */
@@ -359,6 +400,7 @@ export function createKnowledgeRetrievalTools({
 	retriever,
 	startToolCall,
 	collectionsEnabled = false,
+	getKnowledgeUnavailableReason,
 }: {
 	scope: KnowledgeConsumerScope;
 	retriever: KnowledgeRetriever;
@@ -366,11 +408,15 @@ export function createKnowledgeRetrievalTools({
 	startToolCall: (runId: string | undefined, call: KnowledgeToolCall) => FinishKnowledgeToolCall;
 	/** Adds the collection hints to the descriptions. */
 	collectionsEnabled?: boolean;
+	/** Runs at each call, never cached. Returns the error text for the model, or undefined when the tools may run. */
+	getKnowledgeUnavailableReason?: () => Promise<string | undefined>;
 }) {
+	// The file name rule is on this tool only: eager tools put it into every model call already.
+	// Chat renderers turn file names and relative paths into links that open nothing.
 	const findFilesTool = new Tool(FIND_FILE_TOOL_NAME)
 		.description(
 			withCollectionsHint(
-				'List the knowledge files of this agent by filename pattern: `*` for every file, `*.pdf` for a type, `*handbook*` for a name fragment. Call it first to find candidate files, then pass the returned `file` values to search_text or read_file. Returns metadata only, paged with `limit` and `offset` while `hasMore` is true.',
+				'List the knowledge files of this agent by filename pattern: `*` for every file, `*.pdf` for a type, `*handbook*` for a name fragment. Call it first to find candidate files, then pass the returned `file` values to search_text or read_file. Returns metadata only, paged with `limit` and `offset` while `hasMore` is true. In a reply, name a file by its `displayName` as plain text, never as a link.',
 				FIND_FILES_COLLECTIONS_HINT,
 				collectionsEnabled,
 			),
@@ -378,8 +424,14 @@ export function createKnowledgeRetrievalTools({
 		.input(findKnowledgeFilesInputSchema)
 		.handler(async (input, ctx) => {
 			const finishToolCall = startToolCall(ctx.runId, 'file_find');
-			const output = await runKnowledgeTool(async () => await retriever.findFiles(scope, input));
-			const result = toKnowledgeToolCallResult(output, toFindKnowledgeFilesModelOutput);
+			const output = await runKnowledgeTool(
+				async () => await retriever.findFiles(scope, input),
+				getKnowledgeUnavailableReason,
+			);
+			const result = toKnowledgeToolCallResult(output, toFindKnowledgeFilesModelOutput, {
+				showsCollectionFile: findShowedCollectionFile,
+				targetsOnlyCollections: input.pattern.includes('/'),
+			});
 			finishToolCall(result);
 			return output;
 		})
@@ -400,9 +452,13 @@ export function createKnowledgeRetrievalTools({
 			const startedAt = Date.now();
 			const output = await runKnowledgeTool(
 				async () => await retriever.searchText(scope, input, preparation.observer),
+				getKnowledgeUnavailableReason,
 			);
 			const durationMs = Date.now() - startedAt;
-			const result = toKnowledgeToolCallResult(output, toSearchKnowledgeTextModelOutput);
+			const result = toKnowledgeToolCallResult(output, toSearchKnowledgeTextModelOutput, {
+				showsCollectionFile: searchShowedCollectionFile,
+				targetsOnlyCollections: searchPathsAreCollectionPaths(input.path),
+			});
 			const resultWithStats = withSearchStats(result, output, durationMs);
 			finishToolCall(withPreparationWait(resultWithStats, preparation.observed.wait));
 			return output;
@@ -423,8 +479,13 @@ export function createKnowledgeRetrievalTools({
 			const preparation = observePreparationWait();
 			const output = await runKnowledgeTool(
 				async () => await retriever.readFile(scope, input, preparation.observer),
+				getKnowledgeUnavailableReason,
 			);
-			const result = toKnowledgeToolCallResult(output, toReadKnowledgeFileModelOutput);
+			const result = toKnowledgeToolCallResult(output, toReadKnowledgeFileModelOutput, {
+				showsCollectionFile: (modelOutput) =>
+					isReadKnowledgeFileResult(modelOutput) && isCollectionFile(modelOutput.file),
+				targetsOnlyCollections: input.file?.includes('/') ?? false,
+			});
 			const resultWithFile = withFileUploadedAt(result, output);
 			finishToolCall(withPreparationWait(resultWithFile, preparation.observed.wait));
 			return output;

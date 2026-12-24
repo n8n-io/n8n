@@ -260,7 +260,7 @@ export type ChatHubConversationModel = z.infer<typeof chatHubConversationModelSc
  * Maps provider names to credential IDs (null if no credential available)
  */
 export const chatModelsRequestSchema = z.object({
-	credentials: z.record(chatHubProviderSchema, z.string().nullable()),
+	credentials: z.partialRecord(chatHubProviderSchema, z.string().nullable()),
 });
 
 export type ChatModelsRequest = z.infer<typeof chatModelsRequestSchema>;
@@ -334,12 +334,13 @@ export const chatAttachmentSchema = z.object({
 export type ChatAttachment = z.infer<typeof chatAttachmentSchema>;
 
 export class ChatHubSendMessageRequest extends Z.class({
-	messageId: z.string().uuid(),
-	sessionId: z.string().uuid(),
+	messageId: z.guid(),
+	sessionId: z.guid(),
 	message: z.string(),
 	model: chatHubConversationModelSchema,
-	previousMessageId: z.string().uuid().nullable(),
+	previousMessageId: z.guid().nullable(),
 	credentials: z.record(
+		z.string(),
 		z.object({
 			id: z.string(),
 			name: z.string(),
@@ -357,10 +358,10 @@ export class ChatHubSendMessageRequest extends Z.class({
  * Requires workflow:execute permission (not available to chat-only users).
  */
 export class ChatHubManualSendMessageRequest extends Z.class({
-	messageId: z.string().uuid(),
-	sessionId: z.string().uuid(),
+	messageId: z.guid(),
+	sessionId: z.guid(),
 	message: z.string(),
-	previousMessageId: z.string().uuid().nullable(),
+	previousMessageId: z.guid().nullable(),
 	attachments: z.array(chatAttachmentSchema),
 	agentName: z.string().optional(),
 	timeZone: TimeZoneSchema,
@@ -369,6 +370,7 @@ export class ChatHubManualSendMessageRequest extends Z.class({
 export class ChatHubRegenerateMessageRequest extends Z.class({
 	model: chatHubConversationModelSchema,
 	credentials: z.record(
+		z.string(),
 		z.object({
 			id: z.string(),
 			name: z.string(),
@@ -386,9 +388,10 @@ export class ChatHubManualRegenerateMessageRequest extends Z.class({
 
 export class ChatHubEditMessageRequest extends Z.class({
 	message: z.string(),
-	messageId: z.string().uuid(),
+	messageId: z.guid(),
 	model: chatHubConversationModelSchema,
 	credentials: z.record(
+		z.string(),
 		z.object({
 			id: z.string(),
 			name: z.string(),
@@ -404,7 +407,7 @@ export class ChatHubEditMessageRequest extends Z.class({
  */
 export class ChatHubManualEditMessageRequest extends Z.class({
 	message: z.string(),
-	messageId: z.string().uuid(),
+	messageId: z.guid(),
 	newAttachments: z.array(chatAttachmentSchema),
 	keepAttachmentIndices: z.array(z.number()),
 	timeZone: TimeZoneSchema,
@@ -419,7 +422,7 @@ export class ChatHubUpdateConversationRequest extends Z.class({
 			name: z.string(),
 		})
 		.optional(),
-	toolIds: z.array(z.string().uuid()).optional(),
+	toolIds: z.array(z.guid()).optional(),
 }) {}
 
 export type ChatHubMessageType = 'human' | 'ai' | 'system' | 'tool' | 'generic';
@@ -492,7 +495,7 @@ export interface ChatHubMessageDto {
 
 export class ChatHubConversationsRequest extends Z.class({
 	limit: z.coerce.number().int().min(1).max(100),
-	cursor: z.string().uuid().optional(),
+	cursor: z.guid().optional(),
 	type: chatHubSessionTypeSchema.optional(),
 }) {}
 
@@ -541,12 +544,12 @@ export class ChatHubCreateAgentRequest extends Z.class({
 	name: z.string().min(1).max(128),
 	description: z.string().max(512).optional(),
 	icon: agentIconOrEmojiSchema,
-	systemPrompt: z.string().default(''),
+	systemPrompt: z.string().prefault(''),
 	suggestedPrompts: suggestedPromptsSchema.optional(),
 	credentialId: z.string(),
 	provider: chatHubLLMProviderSchema,
 	model: z.string().max(64),
-	toolIds: z.array(z.string().uuid()),
+	toolIds: z.array(z.guid()),
 }) {}
 
 export class ChatHubUpdateAgentRequest extends Z.class({
@@ -558,7 +561,7 @@ export class ChatHubUpdateAgentRequest extends Z.class({
 	credentialId: z.string().optional(),
 	provider: chatHubLLMProviderSchema.optional(),
 	model: z.string().max(64).optional(),
-	toolIds: z.array(z.string().uuid()).optional(),
+	toolIds: z.array(z.guid()).optional(),
 }) {}
 
 export interface MessageChunk {

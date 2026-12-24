@@ -6,7 +6,7 @@ const SamlLoginBindingSchema = z.enum(['redirect', 'post']);
 
 /** Schema for configuring the signature in SAML requests/responses. */
 const SignatureConfigSchema = z.object({
-	prefix: z.string().default('ds'),
+	prefix: z.string().prefault('ds'),
 	location: z.object({
 		reference: z.string(),
 		action: z.enum(['before', 'after', 'prepend', 'append']),
@@ -49,16 +49,16 @@ export class SamlPreferences extends Z.class({
 	metadata: z.string().optional(),
 	metadataUrl: z.string().optional(),
 
-	ignoreSSL: z.boolean().default(false),
-	loginBinding: SamlLoginBindingSchema.default('redirect'),
+	ignoreSSL: z.boolean().prefault(false),
+	loginBinding: SamlLoginBindingSchema.prefault('redirect'),
 	/** Whether SAML login is enabled. */
 	loginEnabled: z.boolean().optional(),
 	/** Label for the SAML login button. on the Auth screen */
 	loginLabel: z.string().optional(),
 
-	authnRequestsSigned: z.boolean().default(false),
-	wantAssertionsSigned: z.boolean().default(true),
-	wantMessageSigned: z.boolean().default(true),
+	authnRequestsSigned: z.boolean().prefault(false),
+	wantAssertionsSigned: z.boolean().prefault(true),
+	wantMessageSigned: z.boolean().prefault(true),
 	/**
 	 * Whether the identity provider must assert a verified email before a login is
 	 * linked to an existing user by email. When disabled, only an explicit negative
@@ -71,8 +71,8 @@ export class SamlPreferences extends Z.class({
 	/** PEM-encoded certificate containing the public key matching signingPrivateKey. */
 	signingCertificate: z.string().optional(),
 
-	acsBinding: SamlLoginBindingSchema.default('post'),
-	signatureConfig: SignatureConfigSchema.default({
+	acsBinding: SamlLoginBindingSchema.prefault('post'),
+	signatureConfig: SignatureConfigSchema.prefault({
 		prefix: 'ds',
 		location: {
 			reference: '/samlp:Response/saml:Issuer',
@@ -80,7 +80,7 @@ export class SamlPreferences extends Z.class({
 		},
 	}),
 
-	relayState: z.string().default(''),
+	relayState: z.string().prefault(''),
 }) {}
 
 /**

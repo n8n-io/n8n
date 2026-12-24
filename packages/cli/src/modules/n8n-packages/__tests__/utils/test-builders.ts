@@ -285,7 +285,8 @@ export async function buildVersionedWorkflow(
 	return { workflow, versionIds };
 }
 
-export function executeWorkflowNode(workflowId: string): INode {
+/** With `cachedResultName`, the node keeps the name that the editor stores when the user picks the workflow. */
+export function executeWorkflowNode(workflowId: string, cachedResultName?: string): INode {
 	return {
 		id: `execute-${workflowId}`,
 		name: `Execute ${workflowId}`,
@@ -293,7 +294,12 @@ export function executeWorkflowNode(workflowId: string): INode {
 		typeVersion: 1,
 		position: [0, 0],
 		parameters: {
-			workflowId: { __rl: true, mode: 'list', value: workflowId },
+			workflowId: {
+				__rl: true,
+				mode: 'list',
+				value: workflowId,
+				...(cachedResultName !== undefined ? { cachedResultName } : {}),
+			},
 		},
 	};
 }

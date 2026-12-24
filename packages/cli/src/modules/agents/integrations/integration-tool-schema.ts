@@ -53,7 +53,7 @@ export function buildContextInputSchema(definitions: IntegrationContextQueryDefi
 			if (input.queries !== undefined) {
 				if (input.query !== undefined || input.input !== undefined) {
 					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
+						code: 'custom',
 						message: 'Provide either query/input or queries, not both.',
 					});
 				}
@@ -70,7 +70,7 @@ export function buildContextInputSchema(definitions: IntegrationContextQueryDefi
 
 			if (input.query === undefined) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'Provide a query, or provide queries for a batch.',
 				});
 				return;
@@ -105,7 +105,7 @@ export function buildActionInputSchema(definitions: IntegrationActionDefinition[
 			if (input.actions !== undefined) {
 				if (input.action !== undefined || input.input !== undefined) {
 					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
+						code: 'custom',
 						message: 'Provide either action/input or actions, not both.',
 					});
 				}
@@ -122,7 +122,7 @@ export function buildActionInputSchema(definitions: IntegrationActionDefinition[
 
 			if (input.action === undefined) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'Provide an action, or provide actions for a batch.',
 				});
 				return;
@@ -162,7 +162,7 @@ function validateOperationSchema<TName extends string>(
 	const definition = definitionsByName.get(operationName);
 	if (!definition) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			path: pathPrefix,
 			message: `Unknown integration tool operation: ${operationName}`,
 		});
@@ -187,7 +187,7 @@ function addSchemaIssues(
 ): void {
 	for (const issue of error.issues) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			path: [...pathPrefix, ...issue.path],
 			message: issue.message,
 		});

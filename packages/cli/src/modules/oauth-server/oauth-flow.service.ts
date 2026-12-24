@@ -30,7 +30,7 @@ import type { N8nOAuth2FlowResult, N8nOAuth2RefreshResult } from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
 import { createHash, randomBytes } from 'node:crypto';
 import pkceChallenge from 'pkce-challenge';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { SYSTEM_TRUSTED_SOURCE_ID } from '@/modules/inbound-auth-core/constants';
 
@@ -361,10 +361,11 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 				expiresIn: tokens.expires_in,
 			};
 		} catch (error) {
-			// A token already consumed by a concurrent refresh loses the atomic
-			// `deleteValidByToken` race and arrives here; so does a request naming a
-			// resource outside the grant. Both are the caller's cue to restart the flow,
-			// not a server fault — surface them on the union, never as a silent reuse.
+			// A refresh token that the server refuses arrives here: an unknown or expired
+			// token, or one that was already exchanged and is past the grace period or has
+			// no unused token left in its family. So does a request that names a resource
+			// outside the grant. Each one tells the caller to restart the flow and is not a
+			// server fault, so the union carries it.
 			if (error instanceof InvalidGrantError || error instanceof InvalidTargetError) {
 				return { valid: false, reason: 'invalid_grant' };
 			}

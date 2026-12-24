@@ -1,6 +1,8 @@
 import { Logger } from '@n8n/backend-common';
 import {
 	EventService,
+	JwtService,
+	Publisher,
 	type WorkflowPublishedDataService,
 	type WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
@@ -27,6 +29,7 @@ import { Person, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import {
 	ResourceAdmission,
+	SYSTEM_TRUSTED_SOURCE_ID,
 	TrustedSourceStore,
 	type Refused,
 	type TrustedSource,
@@ -37,6 +40,7 @@ import express from 'express';
 import {
 	BinaryDataService,
 	ErrorReporter,
+	establishExecutionContext,
 	ExecutionContextService,
 	getHtmlSandboxCSP,
 	isWebhookHtmlSandboxingDisabled,
@@ -94,12 +98,22 @@ import { AuthService } from '@/auth/auth.service';
 import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import * as ExecutionLifecycleHooks from '@/execution-lifecycle/execution-lifecycle-hooks';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
-import type { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
+import type {
+	CredentialsPermissionChecker,
+	PreExecuteResult,
+} from '@/executions/pre-execution-checks';
+import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import type { ExternalHooks } from '@/external-hooks';
 import type { EngineV2ResumeRequest } from '@/interfaces';
 import { rawBodyReader } from '@/middlewares';
 import type { NodeTypes } from '@/node-types';
-import { type ResponseError, OperationalError, UnexpectedError, UserError } from '@n8n/errors';
+import {
+	type ResponseError,
+	BadRequestError,
+	OperationalError,
+	UnexpectedError,
+	UserError,
+} from '@n8n/errors';
 import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { PoolConfigService } from '@/scaling/pool-config.service.ee';
@@ -109,6 +123,7 @@ import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { EngineV2WebhookResponseRegistry } from '@/modules/engine-v2/webhook-response/webhook-response-registry.service';
+import { OAuthClientUsageService } from '@/modules/oauth-server/oauth-client-usage.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { WorkflowStatisticsService } from '@/services/workflow-statistics.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
@@ -2222,7 +2237,6 @@ describe('executeWebhook credential-status gate', () => {
 	it.each(['onReceived', 'hostedChat'] as const)(
 		'marks a %s run as owing no webhook response, since main answers at enqueue',
 		async (responseMode) => {
-			// Not awaited: non-onReceived modes then wait on a post-execute promise that never settles here.
 			void runGate({ authentication: 'none', gateResult: missingGateResult, responseMode });
 			await vi.waitFor(() => expect(workflowRunner.run).toHaveBeenCalled());
 
@@ -2481,22 +2495,173 @@ describe('executeWebhook establishTriggerIdentity', () => {
 	});
 });
 
+// A trigger that establishes the caller's identity from inside `webhook()` gets its
+// context before it produces items. The runner's establishment call must then run the
+// context hooks against the real items, for both the replace and the merge paths.
+describe('executeWebhook context hooks for an identity-establishing trigger', () => {
+	const RESOURCE_URL = 'https://n8n.test/webhook/abc?method=POST';
+	const resource: ProtectedResource = {
+		id: `workflow-webhook:${WORKFLOW_ID}:abc`,
+		surface: 'trigger',
+		getResourceUrl: () => RESOURCE_URL,
+		getAudiences: () => [RESOURCE_URL],
+		scopes: [],
+		authorize: async () => true,
+		getGrant: () => ({ audiences: [RESOURCE_URL], executeAccessWorkflowId: WORKFLOW_ID }),
+	};
+
+	beforeEach(() => {
+		vi.restoreAllMocks();
+		vi.clearAllMocks();
+
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(
+			mock<Project>({ id: 'project-1', name: 'Project 1' }),
+		);
+		workflowRunner.run.mockResolvedValue(EXECUTION_ID);
+		activeExecutions.getPostExecutePromise.mockReturnValue(new Promise(() => {}));
+		resourceRegistry.getByResourceUrl.mockResolvedValue(resource);
+		executionContextService.buildTriggerIdentityCredentials.mockResolvedValue('sealed-context');
+		executionContextService.maybeBindExecutionId.mockImplementation(async (context) => context);
+		// Behaves like the sensitive-field hook: it clears `headers.user-agent` from the items
+		// it gets and stores a secure artifact when it found one.
+		executionContextService.augmentExecutionContextWithHooks.mockImplementation(
+			async (_workflow, startItem, context) => {
+				const items = startItem.data.main[0];
+				if (!items) return { context, triggerItems: [] };
+				let found = false;
+				for (const item of items) {
+					const headers = item.json.headers as Record<string, unknown> | undefined;
+					if (headers?.['user-agent'] !== undefined) {
+						found = true;
+						headers['user-agent'] = undefined;
+					}
+				}
+				return {
+					context: found ? { ...context, secureArtifacts: 'encrypted-artifacts' } : context,
+					triggerItems: items,
+				};
+			},
+		);
+	});
+
+	it.each([
+		['Webhook with n8nOAuth2 (replace)', WEBHOOK_NODE_TYPE, { authentication: 'n8nOAuth2' }],
+		['MCP Trigger (merge)', MCP_TRIGGER_NODE_TYPE, { authentication: 'n8nOAuth2' }],
+		['Chat Trigger (merge)', CHAT_TRIGGER_NODE_TYPE, {}],
+	])(
+		'should apply the context hooks to the real trigger items for %s',
+		async (_label, type, parameters) => {
+			const additionalData = {
+				webhookWaitingBaseUrl: 'https://n8n.test/webhook-waiting',
+				formWaitingBaseUrl: 'https://n8n.test/form-waiting',
+			} as unknown as IWorkflowExecuteAdditionalData;
+			vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(additionalData);
+
+			webhookService.runWebhook.mockImplementation(async (_workflow, _webhookData, _node, data) => {
+				await data.establishTriggerIdentity!('caller-token', RESOURCE_URL);
+				return {
+					workflowData: [[{ json: { headers: { 'user-agent': 'raw-agent', host: 'n8n.test' } } }]],
+				};
+			});
+
+			const workflowStartNode = mock<INode>({ name: 'Trigger', type, typeVersion: 2, parameters });
+			const workflow = mock<Workflow>({
+				id: WORKFLOW_ID,
+				name: 'Test Workflow',
+				connectionsBySourceNode: {},
+				connectionsByDestinationNode: {},
+				nodeTypes: {
+					getByNameAndVersion: vi
+						.fn()
+						.mockReturnValue(mock<INodeType>({ description: { name: 'trigger' } })),
+				},
+				expression: {
+					getSimpleParameterValue: vi.fn().mockReturnValue('onReceived'),
+					getComplexParameterValue: vi.fn().mockReturnValue('firstEntryJson'),
+				},
+			});
+
+			await executeWebhook(
+				workflow,
+				{
+					webhookDescription: { name: 'default' },
+					workflowId: WORKFLOW_ID,
+				} as unknown as IWebhookData,
+				mock<IWorkflowBase>({ id: WORKFLOW_ID, name: 'Test Workflow' }),
+				workflowStartNode,
+				'webhook',
+				undefined,
+				undefined,
+				undefined,
+				mock<WebhookRequest>({ method: 'POST', contentType: undefined }),
+				mock<express.Response>({ headersSent: false }),
+				vi.fn(),
+			);
+
+			expect(workflowRunner.run).toHaveBeenCalledTimes(1);
+			const [runData] = workflowRunner.run.mock.calls[0];
+			const runExecutionData = runData.executionData!;
+			const startItem = () => runExecutionData.executionData!.nodeExecutionStack[0];
+
+			// The identity was established against the placeholder, so the real items still
+			// carry the field and the context waits for them.
+			expect(runExecutionData.executionData!.runtimeData?.triggerItemHooksPending).toBe(true);
+			expect(startItem().data.main[0]?.[0].json.headers).toMatchObject({
+				'user-agent': 'raw-agent',
+			});
+
+			// What WorkflowRunner.run does before it persists the execution.
+			await establishExecutionContext(
+				workflow,
+				runExecutionData,
+				{ encryptedRunnerIdentity: runData.encryptedRunnerIdentity },
+				runData.executionMode,
+			);
+
+			const context = runExecutionData.executionData!.runtimeData!;
+			expect(startItem().data.main[0]).toHaveLength(1);
+			expect(startItem().data.main[0]?.[0].json.headers).toEqual({
+				'user-agent': undefined,
+				host: 'n8n.test',
+			});
+			expect(context.secureArtifacts).toBe('encrypted-artifacts');
+			expect(context.credentials).toBe('sealed-context');
+			expect(context.triggerItemHooksPending).toBeUndefined();
+		},
+	);
+});
+
 describe('executeWebhook additional data', () => {
 	/**
 	 * Drives `executeWebhook` far enough for the node's `webhook()` to be called, and
 	 * hands back the `additionalData` that the webhook layer extended.
 	 */
-	const resolveAdditionalData = async (
+	const resolveAdditionalData = async ({
 		req = mock<WebhookRequest>({
 			method: 'POST',
 			contentType: undefined,
 			originalUrl: '/form/abc',
 			ip: '203.0.113.7',
 		}),
-	) => {
+		res = mock<express.Response>({ headersSent: false }),
+		workflowStartNode = mock<INode>({
+			name: 'Chat Trigger',
+			type: CHAT_TRIGGER_NODE_TYPE,
+			typeVersion: 1.5,
+			parameters: { authentication: 'n8nUserAuth' },
+		}),
+		executionId,
+		webhookResult = { workflowData: [[{ json: {} }]] },
+	}: {
+		req?: WebhookRequest;
+		res?: express.Response;
+		workflowStartNode?: INode;
+		executionId?: string;
+		webhookResult?: IWebhookResponseData;
+	} = {}) => {
 		resourceRegistry.getByResourceUrl.mockResolvedValue(undefined);
 		ownershipService.getWorkflowProjectCached.mockResolvedValue(
-			mock<Project>({ id: 'project-1', name: 'Project 1' }),
+			mock<Project>({ id: 'project-1', name: 'Project 1', type: 'team' }),
 		);
 		workflowRunner.run.mockResolvedValue(EXECUTION_ID);
 		activeExecutions.getPostExecutePromise.mockReturnValue(new Promise(() => {}));
@@ -2511,14 +2676,7 @@ describe('executeWebhook additional data', () => {
 		} as unknown as IWorkflowExecuteAdditionalData;
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(additionalData);
 
-		webhookService.runWebhook.mockResolvedValue({ workflowData: [[{ json: {} }]] });
-
-		const workflowStartNode = mock<INode>({
-			name: 'Chat Trigger',
-			type: CHAT_TRIGGER_NODE_TYPE,
-			typeVersion: 1.5,
-			parameters: { authentication: 'n8nUserAuth' },
-		});
+		webhookService.runWebhook.mockResolvedValue(webhookResult);
 
 		const workflow = mock<Workflow>({
 			id: WORKFLOW_ID,
@@ -2545,9 +2703,9 @@ describe('executeWebhook additional data', () => {
 			'manual',
 			undefined,
 			undefined,
-			undefined,
+			executionId,
 			req,
-			mock<express.Response>({ headersSent: false }),
+			res,
 			vi.fn(),
 			undefined,
 			{},
@@ -2625,6 +2783,125 @@ describe('executeWebhook additional data', () => {
 		});
 	});
 
+	describe('execution admission', () => {
+		const admission = mock<PreExecuteResult['admission']>();
+
+		it('runs the admission check one time and gives the same result to the runner', async () => {
+			workflowRunner.prepareNewExecution.mockResolvedValue({ admission });
+
+			const { checkExecutionAdmission } = await resolveAdditionalData();
+
+			await expect(checkExecutionAdmission!()).resolves.toEqual({ allowed: true });
+			const [runData, , , , , , prepareExecution] = workflowRunner.run.mock.calls[0];
+			expect(workflowRunner.prepareNewExecution).toHaveBeenCalledWith(
+				{
+					executionMode: 'manual',
+					workflowData: runData.workflowData,
+					projectId: 'project-1',
+					projectType: 'team',
+				},
+				true,
+			);
+			expect(workflowRunner.prepareNewExecution.mock.calls[0][0].workflowData).toBe(
+				runData.workflowData,
+			);
+			await expect(prepareExecution!(runData, true)).resolves.toEqual({ admission });
+			expect(workflowRunner.prepareNewExecution).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([
+			{
+				error: new PreExecuteBlockedError(
+					new PolicyViolationError([
+						{
+							kind: 'execution-limit',
+							checkId: 'execution-limit',
+							message: 'The execution limit is reached',
+							projectId: 'project-secret',
+							matchedRuleId: 'rule-secret',
+						},
+					]),
+				),
+				message: 'The execution limit is reached',
+				reported: false,
+			},
+			{
+				error: new PolicyCheckFailedError('executionAdmission', ['correlation-1']),
+				message: 'Could not verify policy, so the action was blocked',
+				reported: true,
+			},
+			{
+				error: new PreExecuteBlockedError(
+					new BadRequestError('The quota of this instance is used up'),
+				),
+				message: 'The quota of this instance is used up',
+				reported: false,
+			},
+			{
+				error: new PreExecuteBlockedError(new Error('The quota service at 10.0.0.5 is down')),
+				message: 'There was a problem executing the workflow',
+				reported: true,
+			},
+			{
+				error: new Error('The database is down'),
+				message: 'There was a problem executing the workflow',
+				reported: true,
+			},
+		])('refuses with "$message"', async ({ error, message, reported }) => {
+			workflowRunner.prepareNewExecution.mockRejectedValue(error);
+
+			const { checkExecutionAdmission } = await resolveAdditionalData();
+
+			await expect(checkExecutionAdmission!()).resolves.toEqual({ allowed: false, message });
+			expect(Container.get(ErrorReporter).error).toHaveBeenCalledTimes(reported ? 1 : 0);
+		});
+
+		it('admits a resumed execution without a new admission check', async () => {
+			const { checkExecutionAdmission } = await resolveAdditionalData({
+				executionId: EXECUTION_ID,
+			});
+
+			await expect(checkExecutionAdmission!()).resolves.toEqual({ allowed: true });
+			expect(workflowRunner.prepareNewExecution).not.toHaveBeenCalled();
+		});
+
+		it('relays a cross-main refusal in queue mode to the main that holds the SSE session', async () => {
+			const executionsConfig = Container.get(ExecutionsConfig);
+			const publisher = mockInstance(Publisher);
+			const marker = { _mcpToolRefusal: true, message: 'The execution limit is reached' };
+			executionsConfig.mode = 'queue';
+			try {
+				await resolveAdditionalData({
+					workflowStartNode: mock<INode>({
+						name: 'MCP Server Trigger',
+						type: MCP_TRIGGER_NODE_TYPE,
+						typeVersion: 2,
+						parameters: {},
+					}),
+					webhookResult: {
+						noWebhookResponse: true,
+						workflowData: [
+							[
+								{
+									json: { mcpRefusalRelay: { sessionId: 'session-1', messageId: 'msg-1', marker } },
+								},
+							],
+						],
+					},
+				});
+
+				expect(publisher.publishMcpRelay).toHaveBeenCalledWith({
+					sessionId: 'session-1',
+					messageId: 'msg-1',
+					response: marker,
+				});
+				expect(workflowRunner.run).not.toHaveBeenCalled();
+			} finally {
+				executionsConfig.mode = 'regular';
+			}
+		});
+	});
+
 	describe('validateN8nOAuth2Token', () => {
 		const RESOURCE_URL = 'https://n8n.test/form/abc';
 		const GRANT = { audiences: [RESOURCE_URL], executeAccessWorkflowId: WORKFLOW_ID };
@@ -2670,11 +2947,145 @@ describe('executeWebhook additional data', () => {
 			});
 
 		/** The harness resets the registry; the resource is set after it ran. */
-		const resolveWithResource = async (req = request()) => {
-			const additionalData = await resolveAdditionalData(req);
+		const resolveWithResource = async (
+			req = request(),
+			res = mock<express.Response>({ headersSent: false }),
+		) => {
+			const additionalData = await resolveAdditionalData({ req, res });
 			resourceRegistry.getByResourceUrl.mockResolvedValue(resource);
 			return additionalData;
 		};
+
+		describe('Last used of the OAuth client', () => {
+			const clientUsage = mockInstance(OAuthClientUsageService);
+			const jwtService = mockInstance(JwtService);
+
+			/** A context from n8n's own authorization server, which owns the local consents. */
+			const localContext: SecurityContext = {
+				...context,
+				subjectClaim: {
+					sourceId: SYSTEM_TRUSTED_SOURCE_ID,
+					issuer: 'https://n8n.test',
+					subject: 'user-1',
+				},
+				clientId: 'client-1',
+			};
+
+			beforeEach(() => {
+				jwtService.decodeUnverified.mockReturnValue({ jti: 'token-1' });
+			});
+
+			it('records the use of a local grant when the trigger accepts the identity', async () => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
+				const res = mock<express.Response>({ headersSent: false });
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource(
+					request(),
+					res,
+				);
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-1');
+
+				expect(jwtService.decodeUnverified).toHaveBeenCalledWith('the-token');
+				expect(clientUsage.recordUseWhenServed).toHaveBeenCalledWith(res, {
+					userId: 'user-1',
+					clientId: 'client-1',
+					tokenId: 'token-1',
+					accessToken: 'the-token',
+				});
+			});
+
+			it('does not record the use of a token that the trigger does not accept', async () => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
+				const { validateN8nOAuth2Token } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
+			it('does not record the use when the trigger accepts a different token', async () => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('other-token', RESOURCE_URL, 'user-1');
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
+			it.each([
+				{ name: 'from an external trusted source', admitted: context },
+				{
+					name: 'without a client id',
+					admitted: { ...localContext, clientId: undefined },
+				},
+			])('does not record the use of a token $name', async ({ admitted }) => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: admitted });
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-1');
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
+			it('does not record the use of a token without a token id', async () => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
+				jwtService.decodeUnverified.mockReturnValue({});
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-1');
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
+			it('does not record the use of a refused token', async () => {
+				admission.admitBearer.mockResolvedValue({
+					ok: false,
+					reason: 'revoked',
+					advertised: {
+						surface: 'trigger',
+						resource: { url: RESOURCE_URL, acceptedAudiences: [RESOURCE_URL] },
+					},
+				});
+				const { validateN8nOAuth2Token } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('trigger user', () => {
+			it('records the admitted subject when the trigger accepts the identity', async () => {
+				const additionalData = await resolveWithResource();
+
+				await additionalData.validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				// The node passes another subject. The admitted one wins.
+				await additionalData.establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-2');
+
+				expect(additionalData.triggerUserId).toBe('user-1');
+			});
+
+			it('records no user when the trigger accepts a different token', async () => {
+				const additionalData = await resolveWithResource();
+
+				await additionalData.validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await additionalData.establishTriggerIdentity!('other-token', RESOURCE_URL, 'user-1');
+
+				expect(additionalData.triggerUserId).toBeUndefined();
+			});
+
+			it('records no user when the token is only validated', async () => {
+				const additionalData = await resolveWithResource();
+
+				await additionalData.validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+
+				expect(additionalData.triggerUserId).toBeUndefined();
+			});
+		});
 
 		beforeEach(() => {
 			admission.admitBearer.mockResolvedValue({ ok: true, context });
@@ -2797,7 +3208,14 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 	 * `WorkflowRunner`, plus the post-execute deferred and the response callback.
 	 * The caller decides in which order the two settle.
 	 */
-	const startWebhook = async () => {
+	const startWebhook = async ({
+		responseMode = 'responseNode',
+		startError,
+	}: {
+		responseMode?: string;
+		/** Models a run that fails before it starts, as `WorkflowRunner.run` does it. */
+		startError?: Error;
+	} = {}) => {
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
 			mock<IWorkflowExecuteAdditionalData>({ otel: undefined }),
 		);
@@ -2805,9 +3223,15 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 			mock<Project>({ id: 'project-1', name: 'Project 1' }),
 		);
 		webhookService.runWebhook.mockResolvedValue({ workflowData: [[{ json: {} }]] });
-		workflowRunner.run.mockResolvedValue(EXECUTION_ID);
+		workflowRunner.run.mockImplementation(
+			async (_runData, _loadStaticData, _realtime, _restartData, responsePromise) => {
+				if (startError) responsePromise?.reject(startError);
+				return EXECUTION_ID;
+			},
+		);
 
 		const postExecute = createDeferredPromise<IRun | undefined>();
+		activeExecutions.has.mockReturnValue(startError === undefined);
 		activeExecutions.getPostExecutePromise.mockReturnValue(postExecute.promise);
 
 		const workflow = mock<Workflow>({
@@ -2832,13 +3256,13 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 		});
 
 		const webhookData = {
-			webhookDescription: { name: 'default', responseMode: 'responseNode' },
+			webhookDescription: { name: 'default', responseMode },
 			workflowId: WORKFLOW_ID,
 		} as unknown as IWebhookData;
 
 		const responseCallback = vi.fn();
 
-		await executeWebhook(
+		const returned = await executeWebhook(
 			workflow,
 			webhookData,
 			mock<IWorkflowBase>({ id: WORKFLOW_ID, name: 'Test Workflow' }),
@@ -2856,7 +3280,7 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 		const responsePromise = workflowRunner.run.mock
 			.calls[0][4] as IDeferredPromise<IExecuteResponsePromiseData>;
 
-		return { responsePromise, postExecute, responseCallback };
+		return { responsePromise, postExecute, responseCallback, returned };
 	};
 
 	beforeEach(() => {
@@ -2887,6 +3311,37 @@ describe('executeWebhook in responseNode mode when the Respond node never runs',
 				lastNodeExecuted: 'Agent',
 			},
 		);
+	});
+
+	it('responds 500 without a lookup when the run failed before it started', async () => {
+		const { responseCallback, returned } = await startWebhook({
+			responseMode: 'lastNode',
+			startError: new Error('Credential is not accessible'),
+		});
+
+		// Test webhooks read an undefined id as "the workflow did not run".
+		expect(returned).toBe(EXECUTION_ID);
+		expect(responseCallback).toHaveBeenCalledExactlyOnceWith(null, {
+			data: { message: 'Error in workflow' },
+			responseCode: 500,
+		});
+		expect(logger.warn).toHaveBeenCalledWith('Webhook execution failed before it started', {
+			executionId: EXECUTION_ID,
+			workflowId: WORKFLOW_ID,
+			responseMode: 'lastNode',
+		});
+		expect(activeExecutions.getPostExecutePromise).not.toHaveBeenCalled();
+		expect(Container.get(ErrorReporter).error).not.toHaveBeenCalled();
+	});
+
+	it('answers once with the start error when the run failed before it started', async () => {
+		const startError = new Error('Credential is not accessible');
+
+		const { responseCallback } = await startWebhook({ startError });
+		await new Promise(process.nextTick);
+
+		expect(responseCallback).toHaveBeenCalledExactlyOnceWith(startError, {});
+		expect(activeExecutions.getPostExecutePromise).not.toHaveBeenCalled();
 	});
 
 	it('responds 500 when the post-execute promise settles first', async () => {
@@ -3053,6 +3508,7 @@ describe('executeWebhook manual chat history', () => {
 		vi.clearAllMocks();
 
 		postExecute = createDeferredPromise<IRun | undefined>();
+		activeExecutions.has.mockReturnValue(true);
 		activeExecutions.getPostExecutePromise.mockReturnValue(postExecute.promise);
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
 			mock<IWorkflowExecuteAdditionalData>({ otel: undefined }),
@@ -3212,7 +3668,7 @@ describe('executeWebhook manual chat history', () => {
 				mock(),
 			);
 			vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValueOnce(undefined);
-			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValueOnce({ admission: mock() });
+			workflowRunner.prepareNewExecution.mockResolvedValueOnce({ admission: mock() });
 			workflowRunner.run.mockImplementationOnce(runner.run.bind(runner));
 
 			activeExecutions.addNewRun.mockResolvedValueOnce(EXECUTION_ID);
@@ -3448,6 +3904,103 @@ describe('executeWebhook response-mode callback contract', () => {
 
 		expect(responseCallback).toHaveBeenCalledTimes(1);
 		expect(responseCallback).toHaveBeenCalledWith(null, { noWebhookResponse: true });
+	});
+});
+
+describe('executeWebhook onReceived response body', () => {
+	const startTriggerWebhook = async (
+		webhookResult: IWebhookResponseData,
+		responseData?: string,
+	) => {
+		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
+			mock<IWorkflowExecuteAdditionalData>({ otel: undefined }),
+		);
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(
+			mock<Project>({ id: 'project-1', name: 'Project 1' }),
+		);
+		webhookService.runWebhook.mockResolvedValue(webhookResult);
+		workflowRunner.run.mockResolvedValue(EXECUTION_ID);
+
+		const workflow = mock<Workflow>({
+			id: WORKFLOW_ID,
+			name: 'Test Workflow',
+			nodeTypes: {
+				getByNameAndVersion: vi
+					.fn()
+					.mockReturnValue(mock<INodeType>({ description: { name: 'typeformTrigger' } })),
+			},
+			// Apply the default only for an unset parameter, as the real implementation does.
+			expression: {
+				getSimpleParameterValue: vi.fn(
+					(...args: Parameters<Workflow['expression']['getSimpleParameterValue']>) =>
+						args[1] === undefined ? args[5] : args[1],
+				),
+				getComplexParameterValue: vi.fn(
+					(...args: Parameters<Workflow['expression']['getComplexParameterValue']>) =>
+						args[1] === undefined ? args[5] : args[1],
+				),
+			},
+		});
+
+		const responseCallback = vi.fn();
+
+		await executeWebhook(
+			workflow,
+			{
+				webhookDescription: {
+					name: 'default',
+					httpMethod: 'POST',
+					responseMode: 'onReceived',
+					path: 'webhook',
+					responseData,
+				},
+				workflowId: WORKFLOW_ID,
+			} as unknown as IWebhookData,
+			mock<IWorkflowBase>({ id: WORKFLOW_ID, name: 'Test Workflow' }),
+			mock<INode>({
+				name: 'Typeform Trigger',
+				type: 'n8n-nodes-base.typeformTrigger',
+				typeVersion: 1,
+				parameters: {},
+			}),
+			'webhook',
+			undefined,
+			undefined,
+			undefined,
+			mock<WebhookRequest>({ method: 'POST', contentType: undefined, headers: {} }),
+			mock<express.Response>({ headersSent: false }),
+			responseCallback,
+		);
+
+		await new Promise(process.nextTick);
+
+		return { responseCallback };
+	};
+
+	beforeEach(() => {
+		vi.restoreAllMocks();
+		vi.clearAllMocks();
+	});
+
+	it.each([
+		[
+			'the default message when no response is set',
+			undefined,
+			{ workflowData: [[{ json: {} }]] },
+			{ message: 'Workflow was started' },
+		],
+		[
+			'the webhook response that the trigger returns',
+			undefined,
+			{ workflowData: [[{ json: {} }]], webhookResponse: { accepted: true } },
+			{ accepted: true },
+		],
+		['the configured response data', 'thanks!', { workflowData: [[{ json: {} }]] }, 'thanks!'],
+	])('answers with %s', async (_label, responseData, webhookResult, body) => {
+		const { responseCallback } = await startTriggerWebhook(webhookResult, responseData);
+
+		expect(responseCallback).toHaveBeenCalledTimes(1);
+		expect(responseCallback).toHaveBeenCalledWith(null, expect.objectContaining({ body }));
 	});
 });
 
@@ -3713,6 +4266,8 @@ describe('executeWebhook on engine v2', () => {
 		engineV2Dispatcher.handlesWorkflow.mockReturnValue(true);
 		engineDataPlaneProxy.isAvailable.mockReturnValue(true);
 		workflowRunner.run.mockResolvedValue(ENGINE_EXECUTION_ID);
+		// A v2 run keeps no control-plane execution.
+		activeExecutions.has.mockReturnValue(false);
 		dataPlane = new Map();
 		unsubscribe = vi.fn();
 	});

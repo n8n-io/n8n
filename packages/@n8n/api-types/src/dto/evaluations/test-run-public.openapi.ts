@@ -26,7 +26,7 @@ export const testRunListFieldDocs = {
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const listTestRunsQueryFieldDocs = {
-	status: { description: 'Status to filter the test runs by.' },
+	status: { description: 'Status to filter the test runs by' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const testCaseExecutionFieldDocs = {

@@ -135,6 +135,8 @@ defineSlots<{
 	/** Controls to the right of the composer's add menu. */
 	'composer-controls'?: () => unknown;
 	'composer-footer'?: () => unknown;
+	/** A card that takes the place of the composer. Pass it with `v-if` to bring the composer back. */
+	'composer-replacement'?: () => unknown;
 	'inline-offers'?: () => unknown;
 	/** A host's welcome state, rendered until the thread has its first message. */
 	empty?: () => unknown;
@@ -877,16 +879,28 @@ async function dismissComposerContextChip() {
 }
 
 function isDirty(): boolean {
-	return chatInputRef.value?.isDirty() ?? false;
+	return chatInputRef.value?.isDirty() ?? Boolean(pendingComposerDraft.value?.text.trim());
 }
 
 /**
  * Puts n8n-authored text into the composer without sending it. The host owns
- * the wording and the pre-fill tag; this just forwards to the input so the
- * submit can attribute the message correctly.
+ * the wording and the pre-fill tag; this forwards to the input so the submit
+ * can attribute the message correctly, or queues it until the input mounts.
  */
 function setPrefill(prefill: InstanceAiPrefillPayload) {
-	chatInputRef.value?.setPrefill(prefill);
+	if (chatInputRef.value) {
+		pendingComposerDraft.value = null;
+		clearPendingComposerDraft(thread.id);
+		chatInputRef.value.setPrefill(prefill);
+		return;
+	}
+	const draft: PendingComposerDraft = {
+		text: prefill.text,
+		prefillType: prefill.prefillType,
+		...(prefill.prefillId ? { prefillId: prefill.prefillId } : {}),
+	};
+	stashPendingComposerDraft(thread.id, draft);
+	pendingComposerDraft.value = draft;
 }
 
 /**
@@ -1108,11 +1122,16 @@ defineExpose({
 									<InstanceAiConfirmationPanel kind="floating" />
 								</div>
 							</Transition>
+							<Transition name="input-swap">
+								<div v-if="$slots['composer-replacement'] && !hasFloatingConfirmation">
+									<slot name="composer-replacement" />
+								</div>
+							</Transition>
 							<!-- Hidden, not unmounted, so the unsent draft survives the confirmation. -->
 							<Transition name="input-swap">
 								<InstanceAiInput
 									v-if="greetingPhase === null && !awaitingOnboardingGreeting"
-									v-show="!hasFloatingConfirmation"
+									v-show="!hasFloatingConfirmation && !$slots['composer-replacement']"
 									ref="chatInputRef"
 									:is-streaming="thread.isStreaming"
 									:is-out-of-credits="isOutOfCredits"

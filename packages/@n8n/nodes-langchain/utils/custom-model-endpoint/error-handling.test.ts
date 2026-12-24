@@ -5,6 +5,7 @@ import type { CustomModelEndpointFetchContext } from './auth-fetch';
 import {
 	clientErrorMessage,
 	MAX_CARRIED,
+	transportFailureMessage,
 	wrapCustomModelEndpointErrorFetch,
 } from './error-handling';
 import type { EndpointCredential } from './types';
@@ -131,6 +132,72 @@ describe('clientErrorMessage', () => {
 		['nothing for a message that is only whitespace', '{"error":{"message":"  "}}', undefined],
 	])('reads back %s', (_name, body, expected) => {
 		expect(clientErrorMessage(body)).toBe(expected);
+	});
+});
+
+describe('transportFailureMessage', () => {
+	const coded = (message: string, code: string) => Object.assign(new Error(message), { code });
+	const fetchFailed = (cause: Error) => new TypeError('fetch failed', { cause });
+	const connectionError = (cause: Error) => new Error('Connection error.', { cause });
+
+	// The shapes Node and undici throw, as the OpenAI SDK wraps them
+	it.each<[string, unknown, string | undefined]>([
+		[
+			'a refused port',
+			connectionError(fetchFailed(coded('connect ECONNREFUSED 127.0.0.1:1234', 'ECONNREFUSED'))),
+			'connect ECONNREFUSED 127.0.0.1:1234',
+		],
+		[
+			'a name that refuses on every address, as localhost does',
+			connectionError(
+				fetchFailed(
+					Object.assign(
+						new AggregateError(
+							[
+								coded('connect ECONNREFUSED 127.0.0.1:1234', 'ECONNREFUSED'),
+								coded('connect ECONNREFUSED ::1:1234', 'ECONNREFUSED'),
+							],
+							'',
+						),
+						{ code: 'ECONNREFUSED' },
+					),
+				),
+			),
+			'ECONNREFUSED',
+		],
+		[
+			'a host that does not resolve',
+			connectionError(
+				fetchFailed(coded('getaddrinfo ENOTFOUND no-such-host.invalid', 'ENOTFOUND')),
+			),
+			'getaddrinfo ENOTFOUND no-such-host.invalid',
+		],
+		[
+			'a certificate the client does not trust',
+			connectionError(fetchFailed(coded('self-signed certificate', 'DEPTH_ZERO_SELF_SIGNED_CERT'))),
+			'self-signed certificate',
+		],
+		[
+			'a blocked domain',
+			connectionError(
+				new Error('The request was blocked because it resolves to a restricted IP address'),
+			),
+			'The request was blocked because it resolves to a restricted IP address',
+		],
+		[
+			'a refused sign-in',
+			connectionError(new Error('Could not sign in to the gateway: Client authentication failed')),
+			'Could not sign in to the gateway: Client authentication failed',
+		],
+		['a timeout, which has no cause', new Error('Request timed out.'), 'Request timed out.'],
+		[
+			'an answer with a code of its own',
+			coded('404 The model `x` does not exist', 'model_not_found'),
+			'404 The model `x` does not exist',
+		],
+		['nothing for a value that is not an error', 'not an error', undefined],
+	])('names %s', (_name, error, expected) => {
+		expect(transportFailureMessage(error)).toBe(expected);
 	});
 });
 
@@ -1003,6 +1070,69 @@ describe('every shape a gateway can answer with', () => {
 
 		expect(surfaced).toBe(frame);
 		expect(JSON.parse(surfaced.slice('data: '.length))).toMatchObject({ retry_after: 11 });
+	});
+
+	// An error body is the same JSON, so its numbers and escapes must survive a short value too
+	it.each([
+		[
+			'a 404 that states its code',
+			404,
+			'4',
+			'{"object":"error","message":"The model `x` does not exist.","type":"NotFoundError","param":null,"code":404}',
+			'The model `x` does not exist.',
+		],
+		[
+			'a 429 that states its limits',
+			429,
+			'1',
+			'{"error":{"message":"Rate limit reached."},"limit":100,"reset_seconds":17}',
+			'Rate limit reached.',
+		],
+		// Python escapes non-ASCII by default, and the escape is spelled in hex digits
+		[
+			'a detail Python escaped',
+			404,
+			'2',
+			'{"detail":"The model \\u2018x\\u2019 does not exist."}',
+			'The model ‘x’ does not exist.',
+		],
+	])(
+		'reads the message of %s when a listed value is one digit',
+		async (_name, status, secret, body, message) => {
+			const failed = wrapCustomModelEndpointErrorFetch(failingWith(body, status), [secret]);
+
+			expect(clientErrorMessage(await (await failed(BASE_URL)).text())).toBe(message);
+		},
+	);
+
+	// A client decodes every field of an error, not only the message, and PHP escapes a slash
+	it('loses an escaped credential from a field beside the message of an error', async () => {
+		const slashed = 'sk-local/abc123XYZ';
+		const body = JSON.stringify({ error: { message: 'denied', param: slashed } }).replace(
+			'/',
+			'\\/',
+		);
+
+		const surfaced = await (
+			await wrapCustomModelEndpointErrorFetch(failingWith(body), [slashed])(BASE_URL)
+		).text();
+
+		expect(JSON.stringify(JSON.parse(surfaced))).not.toContain(slashed);
+	});
+
+	// With no message, the client shows the whole error object as its message
+	it.each([
+		['an error', failingWith('{"error":{"code":"invalid_api_key","received":482915}}')],
+		[
+			'a refusal on a 200',
+			answering('{"error":{"code":"invalid_api_key","received":482915}}', 'application/json'),
+		],
+	])('takes a listed value echoed as a number out of %s', async (_name, gateway) => {
+		const surfaced = await (
+			await wrapCustomModelEndpointErrorFetch(gateway, ['482915'])(BASE_URL)
+		).text();
+
+		expect(JSON.parse(surfaced)).toEqual({ error: { code: 'invalid_api_key', received: '***' } });
 	});
 
 	// The client asks for this frame by default, and it carries no choices, so the rule

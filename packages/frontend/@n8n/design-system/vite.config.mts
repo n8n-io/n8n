@@ -1,5 +1,5 @@
 import vue from '@vitejs/plugin-vue';
-import { cpSync, readFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'path';
 import { build, defineConfig, mergeConfig, type InlineConfig, type Plugin } from 'vite';
 import icons from 'unplugin-icons/vite';
@@ -72,6 +72,34 @@ function copyScssSources(): Plugin {
 }
 
 /**
+ * Ship the built-in node icons as plain SVG files, so tools outside the editor
+ * (for example the node sync job behind api.n8n.io) can read them without Vue.
+ *
+ * Public interface: an icon named `node:<name>` must stay available at
+ * `@n8n/design-system/node-icons/<name>.svg` (the `./node-icons/*` export in
+ * `package.json`). Do not rename `dist/node-icons/` or change the file names.
+ *
+ * The files are copied unchanged, so they keep `currentColor`.
+ */
+function copyNodeIcons(): Plugin {
+	return {
+		name: 'n8n:copy-node-icons',
+		async closeBundle() {
+			const source = resolve(srcDir, 'components', 'N8nIcon', 'nodes');
+			const target = resolve(distDir, 'node-icons');
+			mkdirSync(target, { recursive: true });
+			for (const file of readdirSync(source).filter((name) => name.endsWith('.svg'))) {
+				copyFileSync(resolve(source, file), resolve(target, file));
+			}
+
+			const { checkNodeIcons } = await import('./scripts/check-node-icons');
+			const { nodeIconNames } = await import('./src/components/N8nIcon/node-icon-names');
+			checkNodeIcons(target, nodeIconNames);
+		},
+	};
+}
+
+/**
  * Second pass over `dist`, run from `builder.buildApp` below.
  *
  * `src/css/index.scss` is the theme every consumer needs — design tokens,
@@ -87,7 +115,7 @@ const themeBuild: InlineConfig = {
 	// This file is the config; loading it again here would recurse.
 	configFile: false,
 	root: __dirname,
-	plugins: [copyScssSources()],
+	plugins: [copyScssSources(), copyNodeIcons()],
 	// Font `url()`s emit relative to the stylesheet rather than Vite's default
 	// absolute `/assets/…`, which 404s wherever the app is not served from the web
 	// root. Scoped to this pass — the library pass emits no assets at all.

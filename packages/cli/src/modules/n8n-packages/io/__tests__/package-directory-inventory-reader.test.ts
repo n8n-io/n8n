@@ -1,3 +1,4 @@
+import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialTypes } from '@/credential-types';
@@ -104,12 +105,14 @@ describe('PackageDirectoryInventoryReader', () => {
 				projectId: 'p1',
 				id: 'w2',
 				name: 'Deep',
+				tagIds: [],
 			},
 			{
 				path: 'projects/alpha-p1/workflows/root-w1/workflow.json',
 				projectId: 'p1',
 				id: 'w1',
 				name: 'Root',
+				tagIds: [],
 			},
 		]);
 		expect(inventory.workflows[0].content.nodes).toEqual([]);
@@ -174,6 +177,7 @@ describe('PackageDirectoryInventoryReader', () => {
 				projectId: 'p1',
 				id: 'w1',
 				name: 'Deep',
+				tagIds: [],
 			},
 		]);
 	});
@@ -197,6 +201,7 @@ describe('PackageDirectoryInventoryReader', () => {
 			credentials: [],
 			variables: [],
 			dataTables: [],
+			tags: [],
 		});
 	});
 
@@ -251,7 +256,9 @@ describe('PackageDirectoryInventoryReader', () => {
 					'projects/b/workflows/y/workflow.json': workflow('w1'),
 				}),
 			),
-		).rejects.toThrow('Package contains a duplicate workflow id: w1');
+		).rejects.toThrow(
+			'Package contains a duplicate workflow id: w1. The files at projects/a/workflows/x/workflow.json and projects/b/workflows/y/workflow.json both use it.',
+		);
 		await expect(
 			reader.read(
 				sourceOf({
@@ -260,7 +267,9 @@ describe('PackageDirectoryInventoryReader', () => {
 					'data-tables/y/data-table.json': dataTable('dt1'),
 				}),
 			),
-		).rejects.toThrow('Package contains a duplicate data table id: dt1');
+		).rejects.toThrow(
+			'Package contains a duplicate data table id: dt1. The files at data-tables/y/data-table.json and projects/a/data-tables/x/data-table.json both use it.',
+		);
 		const withColumnId = (id: string) => ({
 			...dataTable(id),
 			columns: [{ id: 'col1', name: 'email', type: 'string', index: 0 }],
@@ -272,7 +281,24 @@ describe('PackageDirectoryInventoryReader', () => {
 					'data-tables/y/data-table.json': withColumnId('dt2'),
 				}),
 			),
-		).rejects.toThrow('Package contains a duplicate data table column id: col1');
+		).rejects.toThrow(
+			'Package contains a duplicate data table column id: col1. The files at data-tables/x/data-table.json and data-tables/y/data-table.json both use it.',
+		);
+		await expect(
+			reader.read(
+				sourceOf({
+					'data-tables/x/data-table.json': {
+						...dataTable('dt1'),
+						columns: [
+							{ id: 'col1', name: 'email', type: 'string', index: 0 },
+							{ id: 'col1', name: 'phone', type: 'string', index: 1 },
+						],
+					},
+				}),
+			),
+		).rejects.toThrow(
+			'Package contains a duplicate data table column id: col1. The file at data-tables/x/data-table.json uses it more than once.',
+		);
 	});
 
 	it('rejects the same variable name twice in one scope but allows it in different scopes', async () => {
@@ -289,7 +315,81 @@ describe('PackageDirectoryInventoryReader', () => {
 		await expect(reader.read(sourceOf(shared))).resolves.toHaveProperty('variables.length', 4);
 		await expect(
 			reader.read(sourceOf({ ...shared, 'variables/y/variable.json': variable('REGION') })),
-		).rejects.toThrow('Package contains a duplicate variable name in one scope: /REGION');
+		).rejects.toThrow(
+			'Package contains a duplicate variable name in one scope: /REGION. The files at variables/x/variable.json and variables/y/variable.json both use it.',
+		);
+	});
+
+	it('reads a top-level tag file with includeTags', async () => {
+		const inventory = await reader.read(
+			sourceOf({
+				'tags/urgent-t1/tag.json': { id: 't1', name: 'Urgent' },
+			}),
+			{ includeTags: true },
+		);
+
+		expect(inventory.tags).toEqual([
+			{ path: 'tags/urgent-t1/tag.json', tag: { id: 't1', name: 'Urgent' } },
+		]);
+	});
+
+	it('reads tagIds from workflow.json and uses an empty list when the key is absent', async () => {
+		const inventory = await reader.read(
+			sourceOf({
+				'projects/alpha-p1/project.json': project('p1', 'Alpha'),
+				'projects/alpha-p1/workflows/tagged-w1/workflow.json': {
+					...workflow('w1', 'Tagged'),
+					tagIds: ['t1', 't2'],
+				},
+				'projects/alpha-p1/workflows/plain-w2/workflow.json': workflow('w2', 'Plain'),
+			}),
+		);
+
+		expect(inventory.workflows.map(({ id, tagIds }) => ({ id, tagIds }))).toEqual([
+			{ id: 'w2', tagIds: [] },
+			{ id: 'w1', tagIds: ['t1', 't2'] },
+		]);
+	});
+
+	it('rejects a duplicate tag id', async () => {
+		await expect(
+			reader.read(
+				sourceOf({
+					'tags/a/tag.json': { id: 't1', name: 'A' },
+					'tags/b/tag.json': { id: 't1', name: 'B' },
+				}),
+				{ includeTags: true },
+			),
+		).rejects.toThrow(
+			'Package contains a duplicate tag id: t1. The files at tags/a/tag.json and tags/b/tag.json both use it.',
+		);
+	});
+
+	it('rejects a tag file inside a project directory', async () => {
+		await expect(
+			reader.read(
+				sourceOf({
+					'projects/alpha-p1/project.json': project('p1', 'Alpha'),
+					'projects/alpha-p1/tags/urgent-t1/tag.json': { id: 't1', name: 'Urgent' },
+				}),
+				{ includeTags: true },
+			),
+		).rejects.toThrow(
+			'Package tag file at projects/alpha-p1/tags/urgent-t1/tag.json is not in a supported location.',
+		);
+	});
+
+	it('ignores tag files without includeTags', async () => {
+		const inventory = await reader.read(
+			sourceOf({
+				'tags/a/tag.json': { id: 't1', name: 'A' },
+				'tags/b/tag.json': { id: 't1', name: 'B' },
+				'projects/alpha-p1/project.json': project('p1', 'Alpha'),
+				'projects/alpha-p1/tags/urgent-t1/tag.json': 'not json',
+			}),
+		);
+
+		expect(inventory.tags).toEqual([]);
 	});
 
 	it.each([
@@ -304,5 +404,21 @@ describe('PackageDirectoryInventoryReader', () => {
 				}),
 			),
 		).rejects.toThrow(`Package workflow file at projects/a/workflows/x/workflow.json ${message}`);
+	});
+
+	it('rejects a credential file nested too deeply and names the file', async () => {
+		// JSON.stringify overflows at this depth too, so build the file text directly.
+		const depth = 20_000;
+		const data = `${'{"nested":'.repeat(depth)}"x"${'}'.repeat(depth)}`;
+		const path = 'credentials/deep-c1/credential.json';
+
+		const read = reader.read(
+			sourceOf({ [path]: `{"id":"c1","name":"Deep","type":"githubApi","data":{"deep":${data}}}` }),
+		);
+
+		await expect(read).rejects.toThrow(UserError);
+		await expect(read).rejects.toThrow(
+			`Package credential file at ${path} is nested too deeply to read.`,
+		);
 	});
 });

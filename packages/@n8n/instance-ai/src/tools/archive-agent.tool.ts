@@ -1,6 +1,6 @@
 import { Tool } from '@n8n/agents';
 import { nanoid } from 'nanoid';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { InstanceAiAgentArchiveService } from '../types';
 import { DOMAIN_TOOL_IDS } from './tool-ids';

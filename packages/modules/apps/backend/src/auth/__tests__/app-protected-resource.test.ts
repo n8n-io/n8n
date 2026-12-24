@@ -69,7 +69,7 @@ describe('AppProtectedResource', () => {
 		const descriptor = await registry.getByResourceUrl(url);
 		expect(descriptor?.getResourceUrl()).toBe(url);
 		expect(descriptor?.skipConsent).toBe(false);
-		expect(apps.findById).toHaveBeenCalledExactlyOnceWith(id);
+		expect(apps.findById).toHaveBeenCalledExactlyOnceWith(id, {});
 	});
 
 	it('matches only canonical configured callback URLs', async () => {
@@ -107,7 +107,7 @@ describe('AppProtectedResource', () => {
 		expect(descriptor?.getResourceUrl()).toBe(cloudUrl);
 		expect(descriptor?.getAudiences()).toEqual([cloudUrl]);
 		expect(await descriptor?.getAllowedRedirectUris?.()).toEqual([cloudUrl]);
-		expect(apps.findById).toHaveBeenCalledExactlyOnceWith(id);
+		expect(apps.findById).toHaveBeenCalledExactlyOnceWith(id, {});
 
 		await expect(
 			resource.resolveByUrl(cloudUrl.replace('sales', 'other')),
@@ -137,6 +137,16 @@ describe('AppProtectedResource', () => {
 		expect(await resource.canRead(app, user)).toBe(true);
 		projectScope.hasScopes.mockResolvedValue(false);
 		expect(await resource.canRead(app, user)).toBe(false);
+	});
+
+	it('requires update access to preview', async () => {
+		const { resource, app, projectScope } = setup();
+		const user = mock<ResourcePrincipal>({ id: 'user' });
+
+		expect(await resource.canPreview(app, user)).toBe(true);
+		expect(projectScope.hasScopes).toHaveBeenCalledWith(user, app.projectId, ['app:update']);
+		projectScope.hasScopes.mockResolvedValue(false);
+		expect(await resource.canPreview(app, user)).toBe(false);
 	});
 
 	it('offers a grant that requires app:read in the project of the app', async () => {
@@ -182,21 +192,22 @@ describe('AppProtectedResource', () => {
 			expect(descriptor?.getAudiences()).toEqual([previewUrl]);
 			expect(descriptor?.getGrant?.()).toEqual({
 				audiences: [previewUrl],
-				projectAccess: { projectId: 'project', scopes: ['app:read'] },
+				projectAccess: { projectId: 'project', scopes: ['app:update'] },
 			});
 			expect(await descriptor?.isAvailable?.()).toBe(true);
 		});
 
-		it('requires read access', async () => {
+		it('requires update access', async () => {
 			const { resource, app, projectScope } = setup();
 			const descriptor = resource.forApp(app, { kind: 'preview' });
 
 			expect(await descriptor.authorize(user)).toBe(true);
+			expect(projectScope.hasScopes).toHaveBeenCalledWith(user, 'project', ['app:update']);
 			projectScope.hasScopes.mockResolvedValue(false);
 			expect(await descriptor.authorize(user)).toBe(false);
 			expect(descriptor.getGrant?.()).toEqual({
 				audiences: [previewUrl],
-				projectAccess: { projectId: 'project', scopes: ['app:read'] },
+				projectAccess: { projectId: 'project', scopes: ['app:update'] },
 			});
 		});
 

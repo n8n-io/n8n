@@ -756,7 +756,6 @@ describe('Slack setup services', () => {
 		});
 		expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 			projectId: 'project-1',
-			excludePersonalRoute: true,
 			excludeResolvable: true,
 		});
 	});
@@ -1241,7 +1240,6 @@ describe('Slack setup services', () => {
 		expect(credentialsFinderService.findCredentialForUser).toHaveBeenCalledTimes(2);
 		expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 			projectId: 'project-1',
-			excludePersonalRoute: true,
 			excludeResolvable: true,
 		});
 	});

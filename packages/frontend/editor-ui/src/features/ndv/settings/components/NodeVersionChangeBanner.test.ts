@@ -1,14 +1,43 @@
-import { within } from '@testing-library/vue';
+import { fireEvent, within } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { createTestingPinia } from '@pinia/testing';
+import type { FrontendModuleSettings } from '@n8n/api-types';
 import { NodeConnectionTypes, type INodeProperties, type INodeTypeDescription } from 'n8n-workflow';
 import { createTestNode } from '@/__tests__/mocks';
 import { createComponentRenderer } from '@/__tests__/render';
+import { mockedStore } from '@/__tests__/utils';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import {
+	InstanceAiEditorCapabilityKey,
+	type InstanceAiEditorCapability,
+} from '@/app/composables/useInstanceAiEditorCapability';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { MASK } from '@/app/utils/maskSecret';
 import type { NodeVersionChange } from '@/features/ndv/shared/ndv.types';
 import NodeVersionChangeBanner from './NodeVersionChangeBanner.vue';
 
+const editorContext = vi.hoisted(() => ({ instanceAi: true }));
+
+vi.mock('@/app/composables/useEditorContext', async () => {
+	const { computed } = await import('vue');
+	return {
+		useEditorContext: () => ({ instanceAi: computed(() => editorContext.instanceAi) }),
+	};
+});
+
+vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', async () => {
+	const { computed } = await import('vue');
+	const { useSettingsStore } = await import('@n8n/stores/settings.store');
+	return {
+		useInstanceAiReady: () => {
+			const settingsStore = useSettingsStore();
+			return computed(() => settingsStore.moduleSettings['instance-ai']?.setupCompleted === true);
+		},
+	};
+});
+
 const NODE_TYPE = 'n8n-nodes-base.versionedNode';
+const FIX_BUTTON = 'node-version-change-fix-with-assistant';
 
 const describeVersion = (version: number, properties: INodeProperties[]): INodeTypeDescription => ({
 	displayName: 'Versioned Node',
@@ -137,13 +166,13 @@ const setAside: NodeVersionChange['setAside'] = [
 	{
 		name: 'rules.values[0].kind',
 		path: ['rules', 'values', 0, 'kind'],
-		displayName: 'Kind',
+		displayName: 'Rules > Rule 1 > Kind',
 		value: 'x',
 	},
 	{
 		name: 'rules.values[1].kind',
 		path: ['rules', 'values', 1, 'kind'],
-		displayName: 'Kind',
+		displayName: 'Rules > Rule 2 > Kind',
 		value: 'y',
 	},
 ];
@@ -153,10 +182,12 @@ const changedDefaults: NodeVersionChange['changedDefaults'] = [
 	{ name: 'verbose', displayName: 'Verbose', oldDefault: false, newDefault: true },
 ];
 
-const RED_HEADLINE = 'Updated to version 2. Set the highlighted parameters below.';
-const AUTHENTICATION_HEADLINE = 'Updated to version 2. Set the authentication again.';
-const GREEN_HEADLINE = 'Updated to version 2. All parameters are set.';
-const CLOSING_LINE = 'This version can also change how the node behaves.';
+const RED_HEADLINE = 'Set the highlighted parameters below.';
+const AUTHENTICATION_HEADLINE = 'Set the authentication again.';
+const GREEN_HEADLINE = 'All parameters are set.';
+const CLOSING_LINE = 'Results may differ from the last version.';
+
+const DOCS_LINK = 'node-version-change-docs-link';
 
 const main = (node: string, index = 0) => ({ node, type: NodeConnectionTypes.Main, index });
 
@@ -169,12 +200,28 @@ const renderComponent = createComponentRenderer(NodeVersionChangeBanner);
 const renderBanner = (
 	change: Partial<NodeVersionChange> = {},
 	nodeOverrides: Parameters<typeof createTestNode>[0] = {},
+	{
+		capability = {},
+		dataSharing = true,
+		setupCompleted = true,
+		nodeType = typeV2,
+	}: {
+		nodeType?: INodeTypeDescription;
+		capability?: InstanceAiEditorCapability;
+		dataSharing?: boolean;
+		setupCompleted?: boolean;
+	} = {},
 ) => {
 	const pinia = createTestingPinia({ stubActions: false });
 	useNodeTypesStore(pinia).setNodeTypes([typeV1, typeV2]);
+	mockedStore(useSettingsStore).isAiDataSharingEnabled = dataSharing;
+	useSettingsStore(pinia).moduleSettings = {
+		'instance-ai': { setupCompleted },
+	} as FrontendModuleSettings;
 
 	return renderComponent({
 		pinia,
+		global: { provide: { [InstanceAiEditorCapabilityKey as symbol]: capability } },
 		props: {
 			node: createTestNode({
 				type: NODE_TYPE,
@@ -182,13 +229,14 @@ const renderBanner = (
 				parameters: { token: 'set' },
 				...nodeOverrides,
 			}),
-			nodeType: typeV2,
+			nodeType,
 			change: {
 				setAside: [],
 				changedDefaults: [],
 				removedConnections: [],
 				droppedCredentials: [],
 				fromVersion: 1,
+				toVersion: 2,
 				...change,
 			},
 		},
@@ -201,17 +249,22 @@ const rowTexts = (bucket: HTMLElement) =>
 		.getAllByRole('listitem')
 		.map((row) => Array.from(row.children, (part) => part.textContent));
 
+const RED = { parameters: { token: '' } };
+
 describe('NodeVersionChangeBanner', () => {
+	beforeEach(() => {
+		editorContext.instanceAi = true;
+	});
+
 	it('lists the values that did not carry over and the defaults that changed', () => {
 		const { getByTestId } = renderBanner({ setAside, changedDefaults });
 
 		const setAsideBucket = getByTestId('node-version-change-set-aside');
 		expect(setAsideBucket.querySelector('summary')).toHaveTextContent("3 values didn't carry over");
-		// Two rows share the label "Kind", so a nested row shows its full name.
 		expect(rowTexts(setAsideBucket)).toEqual([
 			['Legacy Field', 'abc'],
-			['rules.values[0].kind', 'x'],
-			['rules.values[1].kind', 'y'],
+			['Rules > Rule 1 > Kind', 'x'],
+			['Rules > Rule 2 > Kind', 'y'],
 		]);
 
 		const defaultsBucket = getByTestId('node-version-change-defaults');
@@ -262,7 +315,7 @@ describe('NodeVersionChangeBanner', () => {
 		const { getByTestId } = renderBanner({ setAside, changedDefaults });
 
 		const banner = getByTestId('node-version-change-banner');
-		expect(banner).toHaveTextContent('Updated to version 2.');
+		expect(banner).toHaveTextContent('Updated to version 2');
 		expect(banner).not.toHaveTextContent(GREEN_HEADLINE);
 		expect(banner).toHaveTextContent(CLOSING_LINE);
 		expect(banner.querySelectorAll('details')).toHaveLength(2);
@@ -346,6 +399,17 @@ describe('NodeVersionChangeBanner', () => {
 		expect(queryByText(/hunter2/)).not.toBeInTheDocument();
 	});
 
+	it('masks a value that is a password only in the new version', () => {
+		const { getByTestId, queryByText } = renderBanner({
+			setAside: [
+				{ name: 'apiKey', path: ['apiKey'], displayName: 'API Key', value: 'sk-live-123' },
+			],
+		});
+
+		expect(rowTexts(getByTestId('node-version-change-set-aside'))).toEqual([['API Key', MASK]]);
+		expect(queryByText(/sk-live-123/)).not.toBeInTheDocument();
+	});
+
 	it('masks the old and new default of a password parameter', () => {
 		const { getByTestId, queryByText } = renderBanner({
 			changedDefaults: [
@@ -363,8 +427,8 @@ describe('NodeVersionChangeBanner', () => {
 
 		expect(rowTexts(getByTestId('node-version-change-set-aside'))).toEqual([
 			['Legacy Field', MASK],
-			['rules.values[0].kind', MASK],
-			['rules.values[1].kind', MASK],
+			['Rules > Rule 1 > Kind', MASK],
+			['Rules > Rule 2 > Kind', MASK],
 		]);
 		expect(queryByText('abc')).not.toBeInTheDocument();
 	});
@@ -442,5 +506,217 @@ describe('NodeVersionChangeBanner', () => {
 
 		expect(getByTestId('node-version-change-banner')).toHaveTextContent(RED_HEADLINE);
 		expect(getByTestId('node-version-change-unused-credential')).toHaveTextContent(CREDENTIAL_HINT);
+	});
+
+	it('links to the new version on the node docs page', () => {
+		const nodeType = {
+			...typeV2,
+			codex: {
+				resources: {
+					primaryDocumentation: [
+						{ url: 'https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.set/' },
+					],
+				},
+			},
+		};
+		const link = renderBanner({}, { typeVersion: 3.4 }, { nodeType }).getByTestId(DOCS_LINK);
+		expect(link).toHaveTextContent('Learn more');
+		expect(link).toHaveAttribute('target', '_blank');
+
+		const url = new URL(link.getAttribute('href') ?? '');
+		expect(url.origin + url.pathname).toBe(
+			'https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.set/',
+		);
+		expect(url.hash).toBe('#node-version-3.4');
+		expect(url.searchParams.get('utm_medium')).toBe('node_version_change_banner');
+	});
+
+	it('keeps a docs link from another site as it is', () => {
+		const nodeType = { ...typeV2, documentationUrl: 'https://example.com/docs#readme' };
+
+		expect(renderBanner({}, {}, { nodeType }).getByTestId(DOCS_LINK)).toHaveAttribute(
+			'href',
+			'https://example.com/docs#readme',
+		);
+	});
+
+	it('has no docs link when the node has no docs page', () => {
+		const { getByTestId, queryByTestId } = renderBanner();
+
+		expect(getByTestId('node-version-change-banner')).toBeInTheDocument();
+		expect(queryByTestId(DOCS_LINK)).not.toBeInTheDocument();
+	});
+
+	it('keeps the banner and the undo button when the docs link cannot be read', async () => {
+		const nodeType = { ...typeV2, documentationUrl: 'https://' };
+		const { getByTestId, queryByTestId, rerender } = renderBanner({}, {}, { nodeType });
+		await rerender({ canUndo: true });
+
+		expect(getByTestId('node-version-change-banner')).toHaveTextContent(GREEN_HEADLINE);
+		expect(getByTestId('node-version-change-undo')).toBeInTheDocument();
+		expect(queryByTestId(DOCS_LINK)).not.toBeInTheDocument();
+	});
+
+	describe('undo', () => {
+		it('emits undo from a button', async () => {
+			const { getByTestId, emitted, rerender } = renderBanner();
+			await rerender({ canUndo: true });
+
+			const undo = getByTestId('node-version-change-undo');
+			expect(undo.tagName).toBe('BUTTON');
+			expect(undo).toHaveAttribute('type', 'button');
+			expect(undo).toHaveTextContent('Undo');
+			expect(undo).toHaveAttribute('aria-label', 'Undo version change');
+			await fireEvent.click(undo);
+
+			expect(emitted('undo')).toEqual([[]]);
+		});
+
+		it('has no undo button when the change cannot be undone', () => {
+			const { getByTestId, queryByTestId } = renderBanner();
+
+			expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
+			expect(getByTestId('node-version-change-banner')).toHaveTextContent(GREEN_HEADLINE);
+		});
+	});
+
+	describe('Fix with Assistant', () => {
+		it('shows the button while a parameter needs a value', () => {
+			const { getByTestId } = renderBanner({}, RED, { capability: { openWorkflow: vi.fn() } });
+
+			expect(getByTestId(FIX_BUTTON)).toHaveTextContent('Fix with Assistant');
+		});
+
+		it('puts the button before Undo', async () => {
+			const { getByTestId, rerender } = renderBanner({}, RED, {
+				capability: { openWorkflow: vi.fn() },
+			});
+			await rerender({ canUndo: true });
+
+			const position = getByTestId(FIX_BUTTON).compareDocumentPosition(
+				getByTestId('node-version-change-undo'),
+			);
+			expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		});
+
+		it('hides the button when the assistant is off', () => {
+			editorContext.instanceAi = false;
+			const { queryByTestId } = renderBanner({}, RED, { capability: { openWorkflow: vi.fn() } });
+
+			expect(queryByTestId(FIX_BUTTON)).not.toBeInTheDocument();
+		});
+
+		it('hides the button until the assistant setup is complete', () => {
+			const { queryByTestId } = renderBanner({}, RED, {
+				capability: { openWorkflow: vi.fn() },
+				setupCompleted: false,
+			});
+
+			expect(queryByTestId(FIX_BUTTON)).not.toBeInTheDocument();
+		});
+
+		it('hides the button when the host cannot open the workflow', () => {
+			const { queryByTestId } = renderBanner({}, RED);
+
+			expect(queryByTestId(FIX_BUTTON)).not.toBeInTheDocument();
+		});
+
+		it('shows the button when values did not carry over and all parameters are set', () => {
+			const { getByTestId } = renderBanner(
+				{ setAside },
+				{},
+				{ capability: { openWorkflow: vi.fn() } },
+			);
+
+			expect(getByTestId(FIX_BUTTON)).toBeInTheDocument();
+		});
+
+		it('hides the button when only an empty value did not carry over', () => {
+			const { queryByTestId } = renderBanner(
+				{ setAside: [{ name: 'note', path: ['note'], displayName: 'Note', value: '' }] },
+				{},
+				{ capability: { openWorkflow: vi.fn() } },
+			);
+
+			expect(queryByTestId(FIX_BUTTON)).not.toBeInTheDocument();
+		});
+
+		it('hides the button when all parameters are set', () => {
+			const { queryByTestId } = renderBanner({}, {}, { capability: { openWorkflow: vi.fn() } });
+
+			expect(queryByTestId(FIX_BUTTON)).not.toBeInTheDocument();
+		});
+
+		it('hides the button when parameter values are not shared with the assistant', () => {
+			const { queryByTestId } = renderBanner({}, RED, {
+				capability: { openWorkflow: vi.fn() },
+				dataSharing: false,
+			});
+
+			expect(queryByTestId(FIX_BUTTON)).not.toBeInTheDocument();
+		});
+
+		it('sends the masked summary of the version change to the assistant', async () => {
+			const openWorkflow = vi.fn().mockResolvedValue(undefined);
+			const { getByTestId } = renderBanner(
+				{
+					setAside: [
+						...setAside,
+						{
+							name: 'auth',
+							path: ['auth'],
+							displayName: 'Auth',
+							value: { user: 'bob', password: 'hunter2' },
+						},
+					],
+					changedDefaults,
+				},
+				{ ...RED, name: 'My Node' },
+				{ capability: { openWorkflow } },
+			);
+
+			await userEvent.click(getByTestId(FIX_BUTTON));
+
+			expect(openWorkflow).toHaveBeenCalledWith('node_version_banner', {
+				message: [
+					'I updated the "My Node" node from version 1 to version 2. Help me set the parameters that still need a value.',
+					'',
+					'Fields that still need a value:',
+					'- Token',
+					'',
+					'Values that did not carry over:',
+					'- Legacy Field ("legacyField"): "abc"',
+					'- Rules > Rule 1 > Kind ("rules.values[0].kind"): "x"',
+					'- Rules > Rule 2 > Kind ("rules.values[1].kind"): "y"',
+					`- Auth ("auth"): "{\\"user\\":\\"bob\\",\\"password\\":\\"${MASK}\\"}"`,
+					'',
+					'Defaults that changed:',
+					'- Mode: "Alpha (old)" -> "Beta (new)"',
+					'- Verbose: "Off" -> "On"',
+				].join('\n'),
+				prefillType: 'handoff_node_version_change',
+			});
+		});
+
+		it('opens the assistant once when the button is clicked twice', async () => {
+			let finish = () => {};
+			const openWorkflow = vi.fn(
+				async () =>
+					await new Promise<void>((resolve) => {
+						finish = resolve;
+					}),
+			);
+			const { getByTestId } = renderBanner({}, RED, { capability: { openWorkflow } });
+			const button = getByTestId(FIX_BUTTON);
+
+			await userEvent.click(button);
+			await userEvent.click(button);
+			expect(openWorkflow).toHaveBeenCalledTimes(1);
+
+			finish();
+			await userEvent.click(button);
+
+			expect(openWorkflow).toHaveBeenCalledTimes(2);
+		});
 	});
 });

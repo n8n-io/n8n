@@ -13,6 +13,8 @@ export type OtelSettingsResponse = OtelConfig & {
 	envManagedFields: Array<keyof OtelConfig>;
 };
 
+export type OtelSettingsPageResponse = OtelSettingsResponse & { samplerUsesSampleRate: boolean };
+
 export type OtelConnectionParams = Pick<
 	OtelConfig,
 	| 'exporterProtocol'

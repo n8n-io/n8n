@@ -41,7 +41,7 @@ export function unconfiguredScope(kind: string, projectId: string | null): Effec
 	};
 }
 
-function flattenRules(attachments: readonly PolicyAttachment[]): PolicyRule[] {
+export function flattenRules(attachments: readonly PolicyAttachment[]): PolicyRule[] {
 	return orderedAttachments(attachments).flatMap((attachment) => [...attachment.rules]);
 }
 

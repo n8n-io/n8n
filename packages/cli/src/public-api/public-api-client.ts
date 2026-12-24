@@ -1,12 +1,10 @@
+import type { PublicApiClient } from '@n8n/backend-services';
 import { N8N_CLIENT_EDITOR_UI, N8N_CLIENT_N8N_CLI, N8N_CLIENT_N8N_NODE } from '@n8n/constants';
 import type { AuthenticatedRequest } from '@n8n/db';
 
 import { resolveClientHeader } from '@/client-header';
 
-export type PublicApiClient = 'editor_ui' | 'n8n_node' | 'n8n_cli' | 'other';
-
-/** The client behind a public API call, or `false` when no public API route was used. */
-export type PublicApiCaller = PublicApiClient | false;
+export type { PublicApiCaller, PublicApiClient } from '@n8n/backend-services';
 
 export type PublicApiRequest<
 	RouteParams = {},

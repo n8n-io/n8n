@@ -55,7 +55,7 @@ describe('useMcpServerToolCalls', () => {
 		expect(lastQuery()).toEqual(expect.objectContaining({ limit: 50, offset: 0 }));
 	});
 
-	it('sends the tool, person, and status filters, and none of them after a reset', async () => {
+	it('sends the filters together across pages and clears them on reset', async () => {
 		const logs = await setup();
 		logs.setPage(2, 25);
 		await flushPromises();
@@ -65,6 +65,7 @@ describe('useMcpServerToolCalls', () => {
 			toolName: 'get_pipeline',
 			userId: USER_ID,
 			status: 'error',
+			target: 'preview',
 		});
 		await flushPromises();
 		expect(lastQuery()).toEqual(
@@ -72,16 +73,26 @@ describe('useMcpServerToolCalls', () => {
 				toolName: 'get_pipeline',
 				userId: USER_ID,
 				status: 'error',
+				target: 'preview',
 				offset: 0,
 			}),
 		);
-		expect(logs.activeFilterCount.value).toBe(3);
+		expect(logs.popoverFilterCount.value).toBe(3);
+
+		logs.setPage(1, 25);
+		await flushPromises();
+		expect(lastQuery()).toMatchObject({ target: 'preview', offset: 25 });
 
 		logs.resetFilters();
 		await flushPromises();
 		expect(lastQuery()).toEqual(
-			expect.objectContaining({ toolName: undefined, userId: undefined, status: undefined }),
+			expect.objectContaining({
+				toolName: undefined,
+				userId: undefined,
+				status: undefined,
+				target: undefined,
+			}),
 		);
-		expect(logs.activeFilterCount.value).toBe(0);
+		expect(logs.hasActiveFilters.value).toBe(false);
 	});
 });

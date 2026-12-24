@@ -1,4 +1,4 @@
-import type { IConnections, INode } from 'n8n-workflow';
+import type { IConnections, INode, INodeTypes } from 'n8n-workflow';
 
 import {
 	applyOperations,
@@ -200,22 +200,206 @@ describe('applyOperations', () => {
 			expect(result.success).toBe(false);
 		});
 
-		test('rejects path that does not start with /', () => {
-			const ops: PartialUpdateOperation[] = [
-				{ type: 'setNodeParameter', nodeName: 'B', path: 'url', value: 'x' },
-			];
-			const result = applyOperations(baseWorkflow(), ops);
-			expect(result.success).toBe(false);
+		test('accepts a single key without a leading slash', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'setNodeParameter', nodeName: 'B', path: 'url', value: 'https://new' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+				url: 'https://new',
+			});
 		});
 
-		test('rejects unsafe segment in path', () => {
-			const ops: PartialUpdateOperation[] = [
-				{ type: 'setNodeParameter', nodeName: 'B', path: '/__proto__/polluted', value: true },
-			];
-			const result = applyOperations(baseWorkflow(), ops);
-			expect(result.success).toBe(false);
-			expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+		test('schema accepts a one-character key without a leading slash', () => {
+			const parsed = partialUpdateOperationSchema.safeParse({
+				type: 'setNodeParameter',
+				nodeName: 'B',
+				path: 'n',
+				value: 2,
+			});
+			expect(parsed.success).toBe(true);
 		});
+
+		test('accepts a slash-separated path without a leading slash', () => {
+			const wf = baseWorkflow();
+			wf.nodes[1].parameters = { assignments: { assignments: [{ name: 'a', value: 1 }] } };
+			const result = applyOperations(wf, [
+				{
+					type: 'setNodeParameter',
+					nodeName: 'B',
+					path: 'assignments/assignments/0/value',
+					value: 2,
+				},
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+				assignments: { assignments: [{ name: 'a', value: 2 }] },
+			});
+		});
+
+		test.each(['parameters.url', 'parameters/url', '/parameters/url'])(
+			'removes a leading parameters segment in %s',
+			(path) => {
+				const result = applyOperations(baseWorkflow(), [
+					{ type: 'setNodeParameter', nodeName: 'B', path, value: 'https://new' },
+				]);
+				expect(result.success).toBe(true);
+				if (!result.success) return;
+				expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+					url: 'https://new',
+				});
+			},
+		);
+
+		test('removes a leading parameters segment before a nested path', () => {
+			const wf = baseWorkflow();
+			wf.nodes[1].parameters = { options: { mode: 'manual' } };
+			const result = applyOperations(wf, [
+				{ type: 'setNodeParameter', nodeName: 'B', path: '/parameters/options/timeout', value: 60 },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+				options: { mode: 'manual', timeout: 60 },
+			});
+		});
+
+		test.each(['parameters.url', 'parameters/url', '/parameters/url'])(
+			'keeps the leading parameters segment in %s when the node has a parameters key',
+			(path) => {
+				const wf = baseWorkflow();
+				wf.nodes[1].parameters = { parameters: { url: 'https://old' } };
+				const result = applyOperations(wf, [
+					{ type: 'setNodeParameter', nodeName: 'B', path, value: 'https://new' },
+				]);
+				expect(result.success).toBe(true);
+				if (!result.success) return;
+				expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+					parameters: { url: 'https://new' },
+				});
+			},
+		);
+
+		describe('with node types', () => {
+			// Only the MCP Client type declares its own top-level `parameters` parameter.
+			const nodeTypes = {
+				getByNameAndVersion: (type: string) => ({
+					description: {
+						properties:
+							type === '@n8n/n8n-nodes-langchain.mcpClient'
+								? [{ name: 'tool' }, { name: 'parameters' }]
+								: [{ name: 'jsCode' }],
+					},
+				}),
+			} as unknown as INodeTypes;
+
+			test('keeps the leading parameters segment when the node type declares it', () => {
+				const wf = baseWorkflow();
+				wf.nodes[1].type = '@n8n/n8n-nodes-langchain.mcpClient';
+				wf.nodes[1].parameters = { tool: 'search' };
+				const result = applyOperations(
+					wf,
+					[
+						{
+							type: 'setNodeParameter',
+							nodeName: 'B',
+							path: '/parameters/value/query',
+							value: 'n8n',
+						},
+					],
+					nodeTypes,
+				);
+				expect(result.success).toBe(true);
+				if (!result.success) return;
+				expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+					tool: 'search',
+					parameters: { value: { query: 'n8n' } },
+				});
+			});
+
+			test('removes the leading parameters segment when only a stale key exists', () => {
+				const wf = baseWorkflow();
+				wf.nodes[1].parameters = { jsCode: 'old', parameters: { jsCode: 'stale' } };
+				const result = applyOperations(
+					wf,
+					[{ type: 'setNodeParameter', nodeName: 'B', path: '/parameters/jsCode', value: 'new' }],
+					nodeTypes,
+				);
+				expect(result.success).toBe(true);
+				if (!result.success) return;
+				expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+					jsCode: 'new',
+					parameters: { jsCode: 'stale' },
+				});
+			});
+
+			test.each(['parameters', '/parameters'])(
+				'rejects the path %s that points to the whole parameters object',
+				(path) => {
+					const result = applyOperations(
+						baseWorkflow(),
+						[{ type: 'setNodeParameter', nodeName: 'B', path, value: { jsCode: 'new' } }],
+						nodeTypes,
+					);
+					expect(result.success).toBe(false);
+					if (result.success) return;
+					expect(result.error).toContain(
+						`path '${path}' points to the whole parameters object. Use updateNodeParameters`,
+					);
+				},
+			);
+
+			test('sets a whole parameters object when the node type declares it', () => {
+				const wf = baseWorkflow();
+				wf.nodes[1].type = '@n8n/n8n-nodes-langchain.mcpClient';
+				wf.nodes[1].parameters = {};
+				const value = { mappingMode: 'defineBelow', value: { query: 'n8n' } };
+				const result = applyOperations(
+					wf,
+					[{ type: 'setNodeParameter', nodeName: 'B', path: 'parameters', value }],
+					nodeTypes,
+				);
+				expect(result.success).toBe(true);
+				if (!result.success) return;
+				expect(result.workflow.nodes.find((n) => n.name === 'B')!.parameters).toEqual({
+					parameters: value,
+				});
+			});
+		});
+
+		test.each([
+			'options.timeout',
+			'parameters.options.timeout',
+			'parameters.options/timeout',
+			'options[timeout]',
+			'parameters.options[timeout]',
+			'#/jsCode',
+			'js Code',
+		])('rejects the path %s that is not in the JSON Pointer format', (path) => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'setNodeParameter', nodeName: 'B', path, value: 1 },
+			]);
+			expect(result.success).toBe(false);
+			if (result.success) return;
+			expect(result.error).toContain(
+				`path '${path}' is not a valid JSON Pointer. Use a JSON Pointer such as "/jsCode" or "/options/timeout"`,
+			);
+		});
+
+		test.each(['/__proto__/polluted', '__proto__/polluted', 'constructor', 'parameters.__proto__'])(
+			'rejects the unsafe segment in %s',
+			(path) => {
+				const result = applyOperations(baseWorkflow(), [
+					{ type: 'setNodeParameter', nodeName: 'B', path, value: true },
+				]);
+				expect(result.success).toBe(false);
+				if (result.success) return;
+				expect(result.error).toContain(`path '${path}' contains an unsafe segment`);
+				expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+			},
+		);
 
 		test('sanitizes unsafe keys inside the value', () => {
 			const ops: PartialUpdateOperation[] = [
@@ -289,7 +473,7 @@ describe('applyOperations', () => {
 				]);
 				expect(result.success).toBe(false);
 				if (result.success) continue;
-				expect(result.error).toContain('invalid');
+				expect(result.error).toContain('is not a valid JSON Pointer');
 			}
 		});
 
@@ -300,7 +484,7 @@ describe('applyOperations', () => {
 				]);
 				expect(result.success).toBe(false);
 				if (result.success) continue;
-				expect(result.error).toContain('invalid');
+				expect(result.error).toContain('is not a valid JSON Pointer');
 			}
 		});
 

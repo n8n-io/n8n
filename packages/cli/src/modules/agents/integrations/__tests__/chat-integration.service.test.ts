@@ -1,7 +1,6 @@
 import type { Mock, MockInstance } from 'vitest';
 import type { Logger } from '@n8n/backend-common';
 import { mockLogger } from '@n8n/backend-test-utils';
-import type { GlobalConfig } from '@n8n/config';
 import type { CredentialsEntity } from '@n8n/db';
 import { LOWEST_SHUTDOWN_PRIORITY, ShutdownMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -14,6 +13,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import type { UrlService, Publisher } from '@n8n/backend-services';
 
 import { AgentChangePublisher } from '../../agent-change-publisher.service';
+import { testCluster } from '../../__tests__/test-utils/cluster';
 import { AgentExecutionOrchestratorService } from '../../agent-execution-orchestrator.service';
 import type { ProjectAgent } from '../../entities/agent.entity';
 import type { AgentChannelStatusReporter } from '../agent-channel-status-reporter';
@@ -168,9 +168,6 @@ function buildServiceWith(
 	const leaderChannelRelay = opts.leaderChannelRelay ?? mock<LeaderChannelRelayService>();
 	const logger = mockLogger();
 	const instanceSettings = mock<InstanceSettings>({ isLeader: opts.isLeader ?? true });
-	const globalConfig = mock<GlobalConfig>({
-		multiMainSetup: { enabled: opts.multiMainEnabled ?? false },
-	} as Partial<GlobalConfig>);
 
 	const service = new ChatIntegrationService(
 		logger,
@@ -179,8 +176,12 @@ function buildServiceWith(
 		urlService,
 		registry,
 		instanceSettings,
-		new AgentChangePublisher(publisher, globalConfig, logger),
-		globalConfig,
+		new AgentChangePublisher(publisher, logger),
+		testCluster({
+			queue: opts.multiMainEnabled,
+			multipleMains: opts.multiMainEnabled,
+			isLeader: opts.isLeader,
+		}),
 		chatSubscriptionStateService,
 		statusReporter,
 		leaderChannelRelay,
@@ -326,7 +327,7 @@ describe('ChatIntegrationService', () => {
 			mock(),
 			mock<InstanceSettings>({ isLeader: true }),
 			mock<AgentChangePublisher>(),
-			mock<GlobalConfig>({ multiMainSetup: { enabled: false } } as Partial<GlobalConfig>),
+			testCluster(),
 			mock<AgentChatSubscriptionStateService>(),
 			mock<AgentChannelStatusReporter>(),
 			mock<LeaderChannelRelayService>(),
@@ -559,6 +560,107 @@ describe('ChatIntegrationService', () => {
 			);
 
 			expect(createAdapter).not.toHaveBeenCalled();
+		});
+
+		it('decrypts the publisher personal-route credential when the project does not carry it', async () => {
+			const onBeforeConnect = vi.fn();
+			const integration = new FakeIntegration('slack', false);
+			Object.assign(integration, { onBeforeConnect });
+			const registry = new ChatIntegrationRegistry();
+			registry.register(integration);
+
+			const credentialsService = mock<CredentialsService>();
+			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
+			credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+			credentialsService.findPersonalRouteCredentials.mockResolvedValue([
+				{ id: 'cred-1', name: 'Personal Slack', type: 'slackApi' },
+			]);
+			const agentRepository = mock<AgentRepository>();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					activeVersion: { publishedById: 'publisher-1' } as ProjectAgent['activeVersion'],
+				}),
+			);
+			const { service } = buildServiceWith({ registry, credentialsService, agentRepository });
+
+			await service.validateBeforeConnect('agent-1', slackIntegration, 'project-1');
+
+			expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+				'publisher-1',
+				'project-1',
+				['cred-1'],
+			);
+			expect(onBeforeConnect).toHaveBeenCalledWith(
+				expect.objectContaining({ credentialId: 'cred-1' }),
+			);
+		});
+
+		it('decrypts the acting user personal-route credential before publish when no active version exists', async () => {
+			const onBeforeConnect = vi.fn();
+			const integration = new FakeIntegration('slack', false);
+			Object.assign(integration, { onBeforeConnect });
+			const registry = new ChatIntegrationRegistry();
+			registry.register(integration);
+
+			const credentialsService = mock<CredentialsService>();
+			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
+			credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+			credentialsService.findPersonalRouteCredentials.mockResolvedValue([
+				{ id: 'cred-1', name: 'Personal Slack', type: 'slackApi' },
+			]);
+			const agentRepository = mock<AgentRepository>();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({ activeVersion: null, activeVersionId: null }),
+			);
+			const { service } = buildServiceWith({ registry, credentialsService, agentRepository });
+
+			await service.validateBeforeConnect('agent-1', slackIntegration, 'project-1', 'user-1');
+
+			expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+				'user-1',
+				'project-1',
+				['cred-1'],
+			);
+			expect(agentRepository.findByIdAndProjectId).not.toHaveBeenCalled();
+			expect(onBeforeConnect).toHaveBeenCalledWith(
+				expect.objectContaining({ credentialId: 'cred-1' }),
+			);
+		});
+
+		it('uses activeVersion.publishedById on connect when the project does not carry the credential', async () => {
+			const onBeforeConnect = vi.fn().mockRejectedValue(new Error('stop after decrypt'));
+			const integration = new FakeIntegration('slack', false);
+			Object.assign(integration, { onBeforeConnect });
+			const registry = new ChatIntegrationRegistry();
+			registry.register(integration);
+
+			const agentRepository = mock<AgentRepository>();
+			agentRepository.findByIdAndProjectId.mockResolvedValue({
+				id: 'agent-1',
+				projectId: 'project-1',
+				activeVersion: { publishedById: 'publisher-1' },
+			} as never);
+			const credentialsService = mock<CredentialsService>();
+			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
+			credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+			credentialsService.findPersonalRouteCredentials.mockResolvedValue([
+				{ id: 'cred-1', name: 'Personal Slack', type: 'slackApi' },
+			]);
+			const { service } = buildServiceWith({ registry, credentialsService, agentRepository });
+
+			await expect(service.connect('agent-1', slackIntegration, 'project-1')).rejects.toThrow(
+				'stop after decrypt',
+			);
+
+			expect(agentRepository.findByIdAndProjectId).toHaveBeenCalledWith('agent-1', 'project-1');
+			expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+				'publisher-1',
+				'project-1',
+				['cred-1'],
+			);
+			expect(onBeforeConnect).toHaveBeenCalledWith(
+				expect.objectContaining({ credentialId: 'cred-1' }),
+			);
 		});
 	});
 
@@ -1171,6 +1273,29 @@ describe('ChatIntegrationService — onBeforeDisconnect plumbing', () => {
 		);
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		expect((service as any).connections.size).toBe(0);
+	});
+
+	// AGENT-1833: a bot message held for settling must not start a turn once the
+	// connection is closing, so the bridge drops it before the queue drains.
+	it('disposes the bridge before draining queue consumers and shutting down', async () => {
+		const registry = new ChatIntegrationRegistry();
+		registry.register(new FakeIntegration('telegram', false));
+		const { service } = buildServiceWith({ registry });
+		const stub = seedConnection(service, 'agent-1:telegram:cred-1', makeCtx());
+		const bridge = mock<AgentChatBridge>();
+		// The consumer is a handler waiting on a held message: it ends only once
+		// the bridge drops it, so disconnect hangs if dispose runs after the drain.
+		let releaseHeld!: () => void;
+		const consumer = new Promise<void>((resolve) => (releaseHeld = resolve));
+		bridge.dispose.mockImplementation(() => releaseHeld());
+		Object.assign(stub, { bridge, queueConsumers: new Set([consumer]) });
+
+		await service.disconnect('agent-1', { type: 'telegram', credentialId: 'cred-1' });
+
+		expect(bridge.dispose).toHaveBeenCalledOnce();
+		expect(bridge.dispose.mock.invocationCallOrder[0]).toBeLessThan(
+			stub.chat.shutdown.mock.invocationCallOrder[0],
+		);
 	});
 
 	it('swallows errors from onBeforeDisconnect and still tears down local state', async () => {
@@ -2008,7 +2133,7 @@ describe('ChatIntegrationService — multi-main role-aware behavior', () => {
 	});
 
 	describe('broadcastIntegrationChange', () => {
-		it('does nothing when multi-main is disabled', async () => {
+		it('publishes with one main too, so workers in queue mode get the change', async () => {
 			const publisher = mock<Publisher>();
 			const { service } = buildServiceWith({ multiMainEnabled: false, publisher });
 
@@ -2018,7 +2143,7 @@ describe('ChatIntegrationService — multi-main role-aware behavior', () => {
 				'connect',
 			);
 
-			expect(publisher.publishCommand).not.toHaveBeenCalled();
+			expect(publisher.publishCommand).toHaveBeenCalledOnce();
 		});
 
 		it('publishes the change when multi-main is enabled', async () => {

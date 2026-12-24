@@ -3,6 +3,7 @@ import { makeRestApiRequest } from '@n8n/rest-api-client';
 
 import {
 	deleteAgentFile,
+	getAgentFileContent,
 	listAgentFiles,
 	uploadAgentFiles,
 	warmAgentKnowledgeSandbox,
@@ -28,6 +29,19 @@ describe('useKnowledgeApi', () => {
 			restApiContext,
 			'GET',
 			'/projects/p1/agents/v2/a1/files',
+		);
+	});
+
+	it('reads the text of one knowledge file of an agent', async () => {
+		const content = { content: 'Check-in starts at 3 pm.', truncated: false };
+		vi.mocked(makeRestApiRequest).mockResolvedValueOnce(content);
+
+		await expect(getAgentFileContent(restApiContext, 'p1', 'a1', 'f1')).resolves.toBe(content);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			restApiContext,
+			'GET',
+			'/projects/p1/agents/v2/a1/files/f1/content',
 		);
 	});
 

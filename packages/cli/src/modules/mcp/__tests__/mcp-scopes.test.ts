@@ -61,7 +61,7 @@ import { RuleRegistry } from '@/modules/breaking-changes/breaking-changes.rule-r
 import { MigrationFindingQueryService } from '@/modules/breaking-changes/query/migration-finding-query.service';
 import { MigrationFindingSyncService } from '@/modules/breaking-changes/sync/migration-finding-sync.service';
 import { MigrationFindingTriageService } from '@/modules/breaking-changes/triage/migration-finding-triage.service';
-import { SkillService, SkillSourceService, SkillsGate, SkillSyncFlagGate } from '@/modules/skills';
+import { SkillService, SkillSourceService, SkillsGate, SkillSyncGate } from '@/modules/skills';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { DataTableProxyService } from '@n8n/backend-module-data-table';
 import { InstanceContextService } from '@/modules/instance-ai/instance-context.service';
@@ -106,7 +106,6 @@ const ALL_MAPPED_TOOLS = new Set(Object.values(TOOLS_BY_SCOPE).flat());
 
 const mcpFeatureFlags = (overrides: Partial<McpFeatureFlags> = {}): McpFeatureFlags => ({
 	instanceContextEnabled: false,
-	credentialDescriptionsEnabled: true,
 	...overrides,
 });
 
@@ -248,6 +247,7 @@ describe('McpService scope enforcement', () => {
 		instanceAiActive = false,
 		breakingChangesActive = false,
 		agentsActive = false,
+		mcpSettings = { skillsEnabled: true },
 		mcpServersActive = false,
 		activityLogEnabled = true,
 		postHogClient = mockInstance(PostHogClient),
@@ -257,6 +257,7 @@ describe('McpService scope enforcement', () => {
 		instanceAiActive?: boolean;
 		breakingChangesActive?: boolean;
 		agentsActive?: boolean;
+		mcpSettings?: { skillsEnabled: boolean };
 		mcpServersActive?: boolean;
 		activityLogEnabled?: boolean;
 		postHogClient?: PostHogClient;
@@ -279,6 +280,7 @@ describe('McpService scope enforcement', () => {
 					webhookTest: '/webhook-test',
 					rest: 'rest',
 					mcpBuilderEnabled: builderEnabled,
+					mcpAppsEnabled: true,
 				},
 				diagnostics: { enabled: false, frontendConfig: '' },
 			}),
@@ -321,13 +323,14 @@ describe('McpService scope enforcement', () => {
 							(mcpServersActive && name === 'mcp-servers'),
 					),
 				settings: {
-					get: (name: string) => (name === 'mcp' ? { preferencesEnabled: true } : undefined),
+					get: (name: string) =>
+						name === 'mcp' ? { preferencesEnabled: true, ...mcpSettings } : undefined,
 				} as unknown as ModuleRegistry['settings'],
 			}),
 			mockInstance(EventService),
 			mockInstance(FolderService),
 			mockInstance(AiPreferenceService),
-			mockInstance(McpConfig),
+			mockInstance(McpConfig, { workflowFormsEnabled: true }),
 			mockInstance(ExecutionRedactionServiceProxy),
 			mockInstance(InstanceWriteAccessService),
 			mockInstance(McpPreferencesNoteService),
@@ -407,21 +410,32 @@ describe('McpService scope enforcement', () => {
 	);
 
 	it.each([
-		{ enabled: true, scopes: ['credential:update'], expected: true },
-		{ enabled: true, scopes: ['credential:read'], expected: false },
-		{ enabled: true, scopes: ['credential:read', 'credential:update'], expected: true },
-		{ enabled: true, scopes: undefined, expected: true },
-		{ enabled: false, scopes: ['credential:update'], expected: false },
+		{ scopes: ['credential:update'], expected: true },
+		{ scopes: ['credential:read'], expected: false },
+		{ scopes: ['credential:read', 'credential:update'], expected: true },
+		{ scopes: undefined, expected: true },
+	])('gates description updates for $scopes', async ({ scopes, expected }) => {
+		const server = await buildService().getServer(user, mcpFeatureFlags(), undefined, {
+			grantedScopes: scopes,
+		});
+		expect(getRegisteredToolNames(server).has('update_credential_description')).toBe(expected);
+	});
+
+	it.each([
+		{ scopes: ['credential:read'], expected: true },
+		{ scopes: ['credential:update'], expected: false },
+		{ scopes: undefined, expected: true },
 	])(
-		'gates description updates for $scopes with flag $enabled',
-		async ({ enabled, scopes, expected }) => {
-			const server = await buildService().getServer(
-				user,
-				mcpFeatureFlags({ credentialDescriptionsEnabled: enabled }),
-				undefined,
-				{ grantedScopes: scopes },
-			);
-			expect(getRegisteredToolNames(server).has('update_credential_description')).toBe(expected);
+		'registers the credential test and names it in the instructions for $scopes: $expected',
+		async ({ scopes, expected }) => {
+			const server = await buildService().getServer(user, mcpFeatureFlags(), undefined, {
+				grantedScopes: scopes,
+			});
+			const instructions =
+				(server as unknown as { server: { _instructions?: string } }).server._instructions ?? '';
+
+			expect(getRegisteredToolNames(server).has('test_credential')).toBe(expected);
+			expect(instructions.includes('test_credential')).toBe(expected);
 		},
 	);
 
@@ -465,7 +479,7 @@ describe('McpService scope enforcement', () => {
 			mockInstance(SkillService);
 			mockInstance(SkillSourceService);
 			mockInstance(SkillsGate, { isEnabled: skillsEnabled });
-			mockInstance(SkillSyncFlagGate).isEnabled.mockResolvedValue(true);
+			mockInstance(SkillSyncGate, { isEnabled: true });
 			const server = await buildService({
 				builderEnabled: false,
 				agentsActive: true,
@@ -479,6 +493,26 @@ describe('McpService scope enforcement', () => {
 		},
 	);
 
+	it('keeps skill tools when the admin disables the extension between requests', async () => {
+		mockInstance(SkillService);
+		mockInstance(SkillSourceService);
+		mockInstance(SkillsGate, { isEnabled: true });
+		mockInstance(SkillSyncGate, { isEnabled: true });
+		const mcpSettings = { skillsEnabled: true };
+		const service = buildService({ builderEnabled: false, agentsActive: true, mcpSettings });
+		const flags = mcpFeatureFlags({ skillsExtensionEnabled: true });
+		const before = await service.getServer(user, flags);
+		expect(before.server.getCapabilities().extensions).toEqual({
+			'io.modelcontextprotocol/skills': {},
+		});
+
+		mcpSettings.skillsEnabled = false;
+		const after = await service.getServer(user, flags);
+		const tools = getRegisteredToolNames(after);
+		for (const name of SKILL_TOOLS) expect(tools).toContain(name);
+		expect(after.server.getCapabilities().extensions).toBeUndefined();
+	});
+
 	it.each([
 		['skills on and an API key', true, true, undefined, true],
 		['skills on and skill:read', true, true, ['skill:read'], true],
@@ -491,7 +525,7 @@ describe('McpService scope enforcement', () => {
 		async (_, skillsEnabled, skillsExtensionEnabled, grantedScopes, declared) => {
 			mockInstance(SkillService);
 			mockInstance(SkillSourceService);
-			mockInstance(SkillSyncFlagGate).isEnabled.mockResolvedValue(false);
+			mockInstance(SkillSyncGate, { isEnabled: false });
 			mockInstance(SkillsGate, { isEnabled: skillsEnabled });
 			const server = await buildService({ builderEnabled: false }).getServer(
 				user,

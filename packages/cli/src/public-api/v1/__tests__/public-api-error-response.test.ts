@@ -1,6 +1,9 @@
 import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { Response } from 'express';
+import { ErrorReporter } from 'n8n-core';
+import { ManualExecutionCancelledError } from 'n8n-workflow';
+import { AxiosError } from 'axios';
 
 import {
 	BadRequestError,
@@ -18,6 +21,7 @@ import { sendPublicApiErrorResponse } from '../public-api-error-response';
 
 describe('sendPublicApiErrorResponse', () => {
 	const logger = mockInstance(Logger);
+	const errorReporter = mockInstance(ErrorReporter);
 
 	const defaultRequest = { method: 'GET', baseUrl: '/api/v1', path: '/tags' };
 
@@ -193,6 +197,15 @@ describe('sendPublicApiErrorResponse', () => {
 			expect(loggedStack).not.toContain('token=abc');
 		});
 
+		it('logs an error without a stack', () => {
+			const error = new Error('bad');
+			error.stack = undefined;
+			sendPublicApiErrorResponse(createMockRes(), error);
+
+			const [, loggedMeta] = logger.error.mock.calls[0];
+			expect(loggedMeta).toHaveProperty('stack', undefined);
+		});
+
 		it('truncates a long message and keeps the stack frames within the limit', () => {
 			const error = new Error('x'.repeat(5000));
 			error.stack = `Error: ${'x'.repeat(5000)}\n    at fetchData (file.js:1:1)${'a'.repeat(5000)}`;
@@ -238,6 +251,22 @@ describe('sendPublicApiErrorResponse', () => {
 			expect(serialized).not.toContain('originalUrl');
 		});
 
+		it('logs the route pattern when the controller prefix has a parameter', () => {
+			const res = createMockRes({
+				method: 'GET',
+				baseUrl: '/api/v1/workflows/wf-1/test-runs',
+				path: '/run-1',
+				route: { path: '/:id' },
+				params: { workflowId: 'wf-1', id: 'run-1' },
+			});
+			sendPublicApiErrorResponse(res, new Error('Unknown Error'));
+
+			expect(logger.error).toHaveBeenCalledWith(
+				expect.stringContaining('GET /api/v1/workflows/:workflowId/test-runs/:id'),
+				expect.objectContaining({ route: '/api/v1/workflows/:workflowId/test-runs/:id' }),
+			);
+		});
+
 		it('falls back to the request path when no route template is set', () => {
 			const res = createMockRes({
 				method: 'GET',
@@ -265,7 +294,7 @@ describe('sendPublicApiErrorResponse', () => {
 			const error = Object.assign(new Error('plain'), { message: 42 });
 			sendPublicApiErrorResponse(createMockRes(), error);
 
-			expect(logger.error).toHaveBeenLastCalledWith('Failed to log Public API server error', {
+			expect(logger.error).toHaveBeenCalledWith('Failed to log Public API server error', {
 				errorName: 'TypeError',
 			});
 		});
@@ -294,6 +323,95 @@ describe('sendPublicApiErrorResponse', () => {
 
 			expect(res._payload.statusCode).toBe(500);
 			expect(res._payload.body).toEqual({ message: 'Internal server error' });
+		});
+	});
+
+	describe('Sentry reporting', () => {
+		it('reports a scrubbed copy of a server error in an isolated scope with endpoint tags', () => {
+			const error = new Error('call failed with Bearer abcdefghijklmnop', {
+				cause: new Error('password=hunter2hunter2'),
+			});
+			const req = {
+				method: 'GET',
+				baseUrl: '/api/v1',
+				path: '/tags/123',
+				route: { path: '/tags/:tagId' },
+			};
+
+			sendPublicApiErrorResponse(createMockRes(req), error);
+
+			expect(errorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported, options] = errorReporter.error.mock.calls[0];
+			expect(reported).not.toBe(error);
+			expect((reported as Error).message).not.toContain('abcdefghijklmnop');
+			expect(((reported as Error).cause as Error).message).not.toContain('hunter2hunter2');
+			expect(options).toEqual({
+				shouldBeLogged: false,
+				shouldIsolate: true,
+				tags: { source: 'public-api', method: 'GET', route: '/api/v1/tags/:tagId' },
+			});
+		});
+
+		it('tags the route pattern without the values of a parameter in the controller prefix', () => {
+			const req = {
+				method: 'GET',
+				baseUrl: '/api/v1/workflows/wf-1/test-runs',
+				path: '/run-1',
+				route: { path: '/:id' },
+				params: { workflowId: 'wf-1', id: 'run-1' },
+			};
+
+			sendPublicApiErrorResponse(createMockRes(req), new Error('plain'));
+
+			const [, options] = errorReporter.error.mock.calls[0];
+			expect(options?.tags).toEqual({
+				source: 'public-api',
+				method: 'GET',
+				route: '/api/v1/workflows/:workflowId/test-runs/:id',
+			});
+		});
+
+		it('leaves out the route tag when no route template is set', () => {
+			sendPublicApiErrorResponse(createMockRes(), new Error('plain'));
+
+			const [, options] = errorReporter.error.mock.calls[0];
+			expect(options?.tags).toEqual({ source: 'public-api', method: 'GET' });
+		});
+
+		it('does not report client errors', () => {
+			sendPublicApiErrorResponse(createMockRes(), new NotFoundError('missing'));
+
+			expect(errorReporter.error).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['axios errors', () => new AxiosError('request failed')],
+			['errors with shouldReport false', () => new UnexpectedError('bug', { shouldReport: false })],
+			['warning level errors', () => new OperationalError('bug', { level: 'warning' })],
+			['info level errors', () => new OperationalError('bug', { level: 'info' })],
+			['cancelled executions', () => new ManualExecutionCancelledError('123')],
+		])('does not report %s', (_name, createError) => {
+			const res = createMockRes();
+
+			sendPublicApiErrorResponse(res, createError());
+
+			expect(res._payload.statusCode).toBe(500);
+			expect(errorReporter.error).not.toHaveBeenCalled();
+		});
+
+		it('still sends the response when reporting throws', () => {
+			errorReporter.error.mockImplementationOnce(() => {
+				throw new Error('sentry down');
+			});
+			const res = createMockRes();
+
+			sendPublicApiErrorResponse(res, new Error('plain'));
+
+			expect(res._payload.statusCode).toBe(500);
+			expect(res._payload.body).toEqual({ message: 'Internal server error' });
+			expect(logger.error).toHaveBeenCalledWith('Failed to report Public API server error', {
+				errorName: 'Error',
+			});
 		});
 	});
 });

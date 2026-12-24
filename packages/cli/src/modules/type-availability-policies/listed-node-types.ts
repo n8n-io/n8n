@@ -1,5 +1,7 @@
+import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
+import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import { NodeTypes } from '@/node-types';
 
 import { HiddenNodeTypes } from './hidden-node-types';
@@ -49,10 +51,11 @@ export class ListedNodeTypes {
 	constructor(
 		private readonly nodeTypes: NodeTypes,
 		private readonly hiddenNodeTypes: HiddenNodeTypes,
+		private readonly gatewayActions: GatewayActionsFlagGate,
 	) {}
 
-	async filter(): Promise<ListTypes> {
-		const hiddenTypes = await this.hiddenNodeTypes.get();
+	async filter(user: User): Promise<ListTypes> {
+		const hiddenTypes = await this.hiddenNodeTypes.get(await this.gatewayActions.isEnabled(user));
 
 		return (types, rules) =>
 			listedNodeTypes(types, {

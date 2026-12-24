@@ -1,5 +1,5 @@
 import type { SerializedCursor } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { BadRequestError } from '@n8n/errors';
 

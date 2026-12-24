@@ -234,6 +234,28 @@ describe('Worker', () => {
 			);
 		});
 
+		it('should initialize the event bus and send worker.started after the modules initialize', async () => {
+			const send = Container.get(MessageEventBus).send as Mock;
+			const worker = createWorkerForInit();
+
+			await worker.init();
+
+			// @ts-expect-error - Accessing protected property for testing
+			const initModules = worker.moduleRegistry.initModules as Mock;
+			const initEventBus = worker.initEventBus as Mock;
+			const workerStartedCall = send.mock.calls.findIndex(
+				([msg]) => (msg as { eventName?: string }).eventName === 'n8n.worker.started',
+			);
+			expect(initEventBus).toHaveBeenCalledTimes(1);
+			expect(initModules.mock.invocationCallOrder[0]).toBeLessThan(
+				initEventBus.mock.invocationCallOrder[0],
+			);
+			expect(workerStartedCall).toBeGreaterThanOrEqual(0);
+			expect(initEventBus.mock.invocationCallOrder[0]).toBeLessThan(
+				send.mock.invocationCallOrder[workerStartedCall],
+			);
+		});
+
 		it.each([
 			{ envValue: '45', expected: 45, case: 'the parsed value' },
 			{ envValue: 'not-a-number', expected: 20, case: 'the queue default when unparseable' },

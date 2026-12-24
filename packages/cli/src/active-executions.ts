@@ -32,6 +32,7 @@ import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resumi
 import { ExecutionNotFoundError } from '@/errors/execution-not-found-error';
 import { UnsavedManualExecutionService } from '@/execution-lifecycle/unsaved-manual-execution.service';
 import { ExecutionCancelService } from '@/executions/execution-cancel.service';
+import { isUserInitiated } from '@/executions/execution.utils';
 import {
 	ExecutionPersistence,
 	type CreateExecutionOptions,
@@ -67,6 +68,9 @@ export class ActiveExecutions {
 
 	/** True once `shutdown()` has started. A parked execution is then removed instead of retained for resume. */
 	private isDraining = false;
+
+	/** Set at a worker's drain deadline. A sub-workflow then must not start. */
+	private refusingNewInProcessExecutions = false;
 
 	constructor(
 		private readonly logger: Logger,
@@ -124,6 +128,46 @@ export class ActiveExecutions {
 		});
 	}
 
+	/**
+	 * The account that started a new execution, for the "Started by" of the execution
+	 * lists: a person, or the service account of an agent.
+	 */
+	private async startedBy({
+		executionMode: mode,
+		executionData: runData,
+		userId,
+		triggerUserId,
+	}: IWorkflowExecutionDataProcess): Promise<Pick<CreateExecutionPayload, 'startedById'>> {
+		// A retry copies the run data of the original execution, but its caller starts it.
+		const agentRun = mode === 'retry' ? undefined : runData?.parentAgentRun;
+		// An inline agent has no account. Its run is still the agent's, not a person's.
+		if (agentRun) return { startedById: agentRun.agentServiceAccountId ?? null };
+
+		// A sub-execution is run by whoever ran its parent.
+		const parentId = mode === 'integrated' ? runData?.parentExecution?.executionId : undefined;
+		if (parentId) {
+			// The starter is only shown in the lists, so a failed lookup must not stop the run.
+			try {
+				const parent = await this.executionRepository.findStartedBy(parentId);
+				return { startedById: parent?.startedById ?? null };
+			} catch (error) {
+				this.logger.warn('Could not find who started the parent execution', {
+					parentExecutionId: parentId,
+					error: ensureError(error),
+				});
+				return { startedById: null };
+			}
+		}
+
+		// A caller that n8n verified: a trigger with n8n user auth, an app visitor, or a user
+		// who ran the workflow from the assistant or an MCP client.
+		if (triggerUserId) return { startedById: triggerUserId };
+
+		// In other modes, `userId` can be the user who published the workflow, not the
+		// one who asked for this run.
+		return { startedById: isUserInitiated(mode) ? (userId ?? null) : null };
+	}
+
 	private async add(
 		executionData: IWorkflowExecutionDataProcess,
 		start: NewExecution | { existingExecution: ResumableExecution },
@@ -178,6 +222,7 @@ export class ActiveExecutions {
 					retryOf: executionData.retryOf ?? undefined,
 					tracingContext: executionData.tracingContext ?? null,
 					deduplicationKey: executionData.deduplicationKey,
+					...(await this.startedBy(executionData)),
 				};
 
 				const workflowId = executionData.workflowData.id;
@@ -415,6 +460,10 @@ export class ActiveExecutions {
 		}
 
 		this.logger.debug('Cancelling execution', { executionId, reason: cancellationError.reason });
+		if (execution.status === 'new') {
+			this.concurrencyControl.remove({ mode: execution.executionData.executionMode, executionId });
+			this.activationCancellationPromises.get(executionId)?.reject(cancellationError);
+		}
 
 		const workflowData = execution.executionData.workflowData;
 		this.eventService.emit('execution-cancelled', {
@@ -536,15 +585,29 @@ export class ActiveExecutions {
 
 		if (executionIds.length === 0) return executionIds;
 
-		// The engine's own write for a cancel is fire-and-forget and conditional on the
-		// execution not being canceled, so recording first makes it a no-op, not a race.
-		await this.recordAsCancelled(executionIds, writeDeadlineMs);
-
+		// Stop the engines before the write, so that no node runs while the write waits. A
+		// stopped engine also saves itself as canceled, and each save applies only while the
+		// execution is still running, so whichever save comes first records the cancellation.
 		for (const executionId of executionIds) {
 			this.stopExecution(executionId, new SystemShutdownExecutionCancelledError(executionId));
 		}
 
+		// The engine's own save is fire-and-forget, so wait for this one before shutdown goes on.
+		await this.recordAsCancelled(executionIds, writeDeadlineMs);
+
 		return executionIds;
+	}
+
+	/**
+	 * Refuse every sub-workflow that starts from now on, before its first node runs.
+	 * A draining worker calls this at its deadline, because a parent run can still start sub-workflows.
+	 */
+	refuseNewInProcessExecutions() {
+		this.refusingNewInProcessExecutions = true;
+	}
+
+	isRefusingNewInProcessExecutions() {
+		return this.refusingNewInProcessExecutions;
 	}
 
 	/** Record executions as cancelled, bounded so a stalling database cannot hold up shutdown. */
@@ -616,11 +679,12 @@ export class ActiveExecutions {
 				toCancel.push(executionId);
 			} else if (status === 'new') {
 				// Reject the post-execute promise so that attachCleanupHandlers fires
-				// (releasing any reserved capacity) and any caller of
+				// (releasing any reserved capacity), remove a pending reservation, and any caller of
 				// getPostExecutePromise() is unblocked rather than hung forever.
 				// Note: The postExecutePromise from createDeferredPromise is idempotent on
 				// double-settle, so rejecting it again in the activation catch path is safe.
 				const shutdownError = new SystemShutdownExecutionCancelledError(executionId);
+				this.concurrencyControl.remove({ mode: execution.executionData.executionMode, executionId });
 				execution.postExecutePromise.reject(shutdownError);
 				this.activationCancellationPromises.get(executionId)?.reject(shutdownError);
 				// The .finally() in attachCleanupHandlers will remove the entry from

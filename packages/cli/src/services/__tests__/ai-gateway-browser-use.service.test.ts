@@ -60,6 +60,7 @@ describe('AiGatewayBrowserUseService', () => {
 				id: 'sess-1',
 				connectUrl: 'wss://connect.example.com',
 				region: 'eu-central-1',
+				regionCountry: 'DE',
 			});
 			expect(aiGatewayService.sendProviderRequest).toHaveBeenCalledWith({
 				...sessionRequest,
@@ -99,7 +100,7 @@ describe('AiGatewayBrowserUseService', () => {
 			expect(body).not.toHaveProperty('proxies');
 		});
 
-		it("returns the session's region", async () => {
+		it("returns the session's region and the country of the region", async () => {
 			aiGatewayService.sendProviderRequest.mockResolvedValue({
 				id: 'sess-1',
 				connectUrl: 'wss://connect.example.com',
@@ -112,6 +113,23 @@ describe('AiGatewayBrowserUseService', () => {
 				id: 'sess-1',
 				connectUrl: 'wss://connect.example.com',
 				region: 'eu-central-1',
+				regionCountry: 'DE',
+			});
+		});
+
+		it('returns no country for a region it does not know', async () => {
+			aiGatewayService.sendProviderRequest.mockResolvedValue({
+				id: 'sess-1',
+				connectUrl: 'wss://connect.example.com',
+				region: 'moon-1',
+			});
+
+			const session = await service.createSession({ userId: 'user-1', attribution });
+
+			expect(session).toEqual({
+				id: 'sess-1',
+				connectUrl: 'wss://connect.example.com',
+				region: 'moon-1',
 			});
 		});
 

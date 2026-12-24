@@ -4,7 +4,7 @@ import { createTestingPinia } from '@pinia/testing';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '@/app/stores/ui.store';
 
 import AgentUnpublishedWorkflowsModal from '../components/AgentUnpublishedWorkflowsModal.vue';

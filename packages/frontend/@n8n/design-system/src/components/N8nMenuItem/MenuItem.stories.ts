@@ -51,6 +51,10 @@ export const Default: Story = {
 	},
 };
 
+export const WithCount: Story = {
+	args: { item: { id: 'inbox', label: 'Inbox', icon: 'inbox' }, count: 3 },
+};
+
 export const Active: Story = {
 	render: (args) => ({
 		components: { N8nMenuItem },
@@ -83,6 +87,20 @@ export const WithBadges: Story = {
 					label: 'Gateway credits',
 					icon: 'sparkles',
 					creditsTag: '120 left',
+				},
+				{
+					id: 'credits-low',
+					label: 'Gateway credits',
+					icon: 'sparkles',
+					creditsTag: '$0.35 left',
+					creditsTagVariant: 'warning',
+				},
+				{
+					id: 'credits-empty',
+					label: 'Gateway credits',
+					icon: 'sparkles',
+					creditsTag: '$0.00 left',
+					creditsTagVariant: 'danger',
 				},
 			];
 			return { items };

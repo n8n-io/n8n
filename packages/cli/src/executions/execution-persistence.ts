@@ -70,6 +70,11 @@ export type CreateExecutionOptions = {
 	 * The insert can still roll back after it, so the caller must undo its effects on failure.
 	 */
 	onInserted?: (executionId: string) => Promise<void>;
+	/**
+	 * Receives work that must wait until the caller's own transaction commits.
+	 * Without it, the work runs when the insert returns.
+	 */
+	deferUntilCommitted?: (task: () => Promise<void>) => void;
 };
 
 /** A context that carries the admission token of the run. */
@@ -245,7 +250,10 @@ export class ExecutionPersistence {
 
 			// Clear the reclaimed tombstone's blob only now, once the replacement has
 			// committed (blob deletes are not transactional; see the method).
-			await this.deleteReclaimedTombstoneData(reclaimedTombstone);
+			const deleteTombstoneData = async () =>
+				await this.deleteReclaimedTombstoneData(reclaimedTombstone);
+			if (options.deferUntilCommitted) options.deferUntilCommitted(deleteTombstoneData);
+			else await deleteTombstoneData();
 
 			return executionId;
 		} catch (error) {

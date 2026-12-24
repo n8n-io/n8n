@@ -40,6 +40,9 @@ function goBack(): void {
 				<span v-if="!isStandaloneAgentChat" :class="$style.divider" aria-hidden="true" />
 				<slot name="leading" />
 			</template>
+			<div v-if="$slots.trailing" :class="$style.trailing">
+				<slot name="trailing" />
+			</div>
 		</div>
 
 		<div :class="[$style.content, { [$style.fill]: fill }]">
@@ -69,6 +72,10 @@ function goBack(): void {
 	align-items: center;
 	gap: var(--spacing--xs);
 	margin-bottom: var(--spacing--sm);
+}
+
+.trailing {
+	margin-inline-start: auto;
 }
 
 .backLink {

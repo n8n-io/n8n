@@ -1,5 +1,5 @@
 import type { JSONSchema7 } from 'json-schema';
-import type { ZodTypeAny, ZodEffects, ZodSchema } from 'zod';
+import type { ZodTypeAny, ZodEffects, ZodSchema } from 'zod/v3';
 
 export interface FunctionTool {
 	type: 'function';

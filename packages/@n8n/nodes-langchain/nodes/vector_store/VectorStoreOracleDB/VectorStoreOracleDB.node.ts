@@ -89,11 +89,16 @@ const mergeFilters = (base?: OracleFilter, override?: OracleFilter): OracleFilte
 	}
 
 	if (isPlainObject(base) && isPlainObject(override)) {
-		const result: Record<string, unknown> = { ...base };
-
-		for (const [key, overrideValue] of Object.entries(override)) {
-			result[key] = mergeFilters(base[key] as OracleFilter, overrideValue as OracleFilter);
-		}
+		const result = Object.fromEntries([
+			...Object.entries(base),
+			...Object.entries(override).map(([key, overrideValue]) => [
+				key,
+				mergeFilters(
+					(Object.hasOwn(base, key) ? base[key] : undefined) as OracleFilter,
+					overrideValue as OracleFilter,
+				),
+			]),
+		]);
 
 		return result as OracleFilter;
 	}

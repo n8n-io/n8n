@@ -30,35 +30,6 @@ export class AgentDependencyIndexListener {
 				await this.indexService.remove(agentId);
 			});
 		});
-		this.eventService.on('credentials-updated', async ({ credentialId, descriptionOnly }) => {
-			if (descriptionOnly) return;
-			await this.run('invalidate dependent agent runtimes', async () => {
-				await this.indexService.invalidateRuntimesForCredential(credentialId);
-			});
-		});
-		this.subscribeToWorkflowEvents();
-	}
-
-	/**
-	 * Any workflow change invalidates the cached runtimes of the agents that depend on it.
-	 * `workflow-deleted` is not subscribed: the FK cascade removes the index rows
-	 * before the event fires. Deleting requires archiving first, which is covered.
-	 * With the publication service, a runtime rebuilt after the request event but before
-	 * the leader applies it can stay stale until its TTL expires or the agent is saved.
-	 */
-	private subscribeToWorkflowEvents(): void {
-		const invalidate = async ({ workflowId }: { workflowId: string }) => {
-			await this.run('invalidate dependent agent runtimes', async () => {
-				await this.indexService.invalidateRuntimesForWorkflow(workflowId);
-			});
-		};
-		this.eventService.on('workflow-saved', async ({ workflow }) => {
-			await invalidate({ workflowId: workflow.id });
-		});
-		this.eventService.on('workflow-activated', invalidate);
-		this.eventService.on('workflow-deactivated', invalidate);
-		this.eventService.on('workflow-archived', invalidate);
-		this.eventService.on('workflow-unarchived', invalidate);
 	}
 
 	private async run(action: string, operation: () => Promise<void>): Promise<void> {

@@ -293,4 +293,45 @@ describe('createWorkflowAgentStreamObserver', () => {
 			}),
 		).resolves.toBeUndefined();
 	});
+
+	it('emits the unwrapped tool name for call_tool catalog calls', async () => {
+		const events: unknown[] = [];
+		const adapter = new WorkflowAgentStreamAdapter(async (event) => {
+			events.push(event);
+		});
+
+		await adapter.observe({
+			type: 'tool-call',
+			toolCallId: 'tc-cat',
+			toolName: 'call_tool',
+			input: { tool: 'notify_team', arguments: { id: '1' } },
+		});
+		await adapter.observe({
+			type: 'tool-execution-start',
+			toolCallId: 'tc-cat',
+			toolName: 'call_tool',
+			startTime: 1,
+		});
+		await adapter.observe({
+			type: 'tool-execution-end',
+			toolCallId: 'tc-cat',
+			toolName: 'call_tool',
+			isError: false,
+			endTime: 2,
+		});
+
+		expect(events).toEqual([
+			{
+				type: 'capability-start',
+				toolCallId: 'tc-cat',
+				capability: { kind: 'tool', name: 'notify_team' },
+			},
+			{
+				type: 'capability-end',
+				toolCallId: 'tc-cat',
+				capability: { kind: 'tool', name: 'notify_team' },
+				status: 'succeeded',
+			},
+		]);
+	});
 });

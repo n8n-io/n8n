@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 
 import { evaluate, asDateTime } from './helpers';
 import { ExpressionExtensionError } from '../../src/errors';
+import { stringExtensions } from '../../src/extensions/string-extensions';
 
 describe('Data Transformation Functions', () => {
 	describe('String Data Transformation Functions', () => {
@@ -548,5 +549,15 @@ describe('Data Transformation Functions', () => {
 				expect(evaluate(`={{ "${value}".base64Decode() }}`)).toBe(expected);
 			},
 		);
+
+		describe('documented examples', () => {
+			test('toTitleCase examples should evaluate to their documented output', () => {
+				const examples = stringExtensions.functions.toTitleCase.doc?.examples ?? [];
+				expect(examples.length).toBeGreaterThan(0);
+				for (const { example, evaluated } of examples) {
+					expect(evaluate(`={{ ${example} }}`)).toEqual(evaluate(`={{ ${evaluated} }}`));
+				}
+			});
+		});
 	});
 });

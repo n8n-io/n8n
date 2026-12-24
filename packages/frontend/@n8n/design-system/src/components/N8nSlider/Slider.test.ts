@@ -6,6 +6,22 @@ import Slider from './Slider.vue';
 import type { InputSize } from '../../types/input';
 
 describe('components/N8nSlider', () => {
+	it('forwards field attributes to the slider control', async () => {
+		const { container, getByRole, rerender } = render(Slider, {
+			attrs: { id: 'volume', 'aria-invalid': true, 'aria-describedby': 'volume-error' },
+		});
+		const control = getByRole('slider');
+		expect(control).toHaveAttribute('id', 'volume');
+		expect(control).toHaveAttribute('aria-invalid', 'true');
+		expect(control).toHaveAttribute('aria-describedby', 'volume-error');
+		expect(container.firstElementChild).not.toHaveAttribute('id');
+		expect(container.firstElementChild).not.toHaveAttribute('aria-invalid');
+		await rerender({ id: 'updated-volume', 'aria-invalid': false, 'aria-describedby': undefined });
+		expect(control).toHaveAttribute('id', 'updated-volume');
+		expect(control).toHaveAttribute('aria-invalid', 'false');
+		expect(control).not.toHaveAttribute('aria-describedby');
+	});
+
 	it('uses the large size by default', () => {
 		const wrapper = render(Slider, { props: { label: 'Volume' } });
 

@@ -34,17 +34,6 @@ export const THREE_DAYS_IN_MILLIS = 3 * TIME.DAY;
 export const SEVEN_DAYS_IN_MILLIS = 7 * TIME.DAY;
 export const SIX_MONTHS_IN_MILLIS = 6 * 30 * TIME.DAY;
 
-/**
- * Progress polling for an agent eval run. A run executes the agent once per case,
- * so seconds is the right granularity — polling tighter only adds requests without
- * the user seeing anything sooner.
- */
-export const AGENT_EVAL_RUN_POLL_INTERVAL = 2 * TIME.SECOND;
-/** Give up on a run that never settles, so a forgotten tab can't poll indefinitely. */
-export const AGENT_EVAL_RUN_POLL_TIMEOUT = 10 * TIME.MINUTE;
-/** One failed poll is a blip worth retrying; a sustained run of them means we've lost the run. */
-export const AGENT_EVAL_RUN_POLL_MAX_ERRORS = 3;
-
 /** How often to ask again for a cloud browser's live view until its browser is live. */
 export const CLOUD_BROWSER_LIVE_VIEW_RETRY_INTERVAL = 3 * TIME.SECOND;
 
@@ -53,6 +42,12 @@ export const CLOUD_BROWSER_LOGIN_TO_SAVE_TIMEOUT = 2 * TIME.SECOND;
 
 /** How long the editor waits for `nodeExecuteAfterData` before it fetches the node's output. */
 export const TRIMMED_RUN_DATA_FILL_DELAY = 3 * TIME.SECOND;
+
+/** How long an active engine v2 run can send no push message before the editor fetches it. */
+export const EXECUTION_PUSH_SILENCE_REPAIR_DELAY = 10 * TIME.SECOND;
+
+/** The longest wait between two fetches of a silent run. The wait doubles after each fetch that changes nothing. */
+export const EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY = 60 * TIME.SECOND;
 
 export const LOADING_ANIMATION_MIN_DURATION = 1000;
 
@@ -92,3 +87,6 @@ export const AGENT_PROMPT_INSPIRATION_TIMING = {
  */
 export const MODAL_PREFETCH_IDLE_TIMEOUT = 5 * TIME.SECOND;
 export const MODAL_PREFETCH_FALLBACK_DELAY = 2 * TIME.SECOND;
+
+/** How long the model picker waits for the models of a new credential before it shows the dialog again. */
+export const AGENT_CREDENTIAL_MODELS_WAIT_TIMEOUT = 10 * TIME.SECOND;

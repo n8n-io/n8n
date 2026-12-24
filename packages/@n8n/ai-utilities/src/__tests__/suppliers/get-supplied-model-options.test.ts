@@ -224,4 +224,43 @@ describe('getSuppliedModelOptions', () => {
 		expect(recordedData).toHaveLength(2);
 		expect(JSON.stringify(recordedData)).not.toContain(API_KEY);
 	});
+
+	it('sends only the supplied values when the host environment sets its own', async () => {
+		vi.stubEnv('OPENAI_ORG_ID', 'org-fake-canary-id');
+		vi.stubEnv('OPENAI_ORGANIZATION', 'org-fake-canary-legacy');
+		vi.stubEnv('OPENAI_PROJECT_ID', 'proj-fake-canary');
+		vi.stubEnv(
+			'OPENAI_CUSTOM_HEADERS',
+			[
+				'X-Canary-Gateway: fake-canary-gateway',
+				// Same name and value as a header the integrator configured: it must not be dropped
+				'X-Client: acme',
+				'Authorization: Bearer fake-canary-bearer',
+				'api-key: fake-canary-api-key',
+				'x-api-key: fake-canary-x-api-key',
+				'OpenAI-Organization: org-fake-canary-header',
+				'OpenAI-Project: proj-fake-canary-header',
+				// Describes the request itself: kept even when the environment names it
+				'Content-Type: application/json',
+			].join('\n'),
+		);
+		try {
+			const { response } = supplyModel(ctx, integratorConfig());
+			if (!(response instanceof ChatOpenAI)) throw new Error('Expected ChatOpenAI');
+
+			await response.invoke([new HumanMessage('ping')]);
+			await awaitAllCallbacks();
+
+			expect(requestHeaders).toHaveLength(1);
+			const [headers] = requestHeaders;
+			expect(JSON.stringify(headers)).not.toContain('canary');
+			expect(headers.authorization).toBe(`Bearer ${API_KEY}`);
+			expect(headers['x-client']).toBe('acme');
+			expect(headers['content-type']).toBe('application/json');
+			expect(headers['openai-organization']).toBeUndefined();
+			expect(headers['openai-project']).toBeUndefined();
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
 });

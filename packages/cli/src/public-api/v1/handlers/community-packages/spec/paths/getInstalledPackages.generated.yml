@@ -40,6 +40,7 @@ responses:
                       type: string
                     latestVersion:
                       type: number
+                  additionalProperties: {}
                 description: Nodes included in this package
               createdAt:
                 type: string

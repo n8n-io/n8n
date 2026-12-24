@@ -16,6 +16,8 @@ concurrency:
   group: storybook-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+permissions: {}
+
 jobs:
   cloudflare:
     name: Cloudflare Pages

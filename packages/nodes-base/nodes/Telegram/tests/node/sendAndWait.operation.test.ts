@@ -143,7 +143,7 @@ describe('createSendAndWaitMessageBody - chat approval callback references', () 
 	it('mints an approve callback with decision "a" and a decline callback with decision "d"', () => {
 		const context = mock<IExecuteFunctions>();
 		context.getApprovalCallbackReference.mockImplementation((decision) =>
-			buildHitlCallbackReference('exec-42', decision === 'approve' ? 'a' : 'd', 'secret'),
+			buildHitlCallbackReference('exec-42', 'wait-1', decision === 'approve' ? 'a' : 'd', 'secret'),
 		);
 		context.getInstanceId.mockReturnValue('instanceId');
 		context.getSignedResumeUrl.mockImplementation(

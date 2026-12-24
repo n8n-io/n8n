@@ -3,7 +3,7 @@ import { LICENSE_FEATURES, UNLIMITED_LICENSE_QUOTA } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 
-import type { FeatureReturnType, LicenseProvider } from './types';
+import type { FeatureReturnType, LicenseProvider, LicenseRenewalErrorKind } from './types';
 
 class ProviderNotSetError extends UnexpectedError {
 	constructor() {
@@ -60,6 +60,14 @@ export class LicenseState {
 		this.assertProvider();
 
 		return this.licenseProvider.onCertRefresh?.(refreshCallback) ?? (() => {});
+	}
+
+	getExpiryDate(): Date | null {
+		return this.licenseProvider?.getExpiryDate?.() ?? null;
+	}
+
+	onRenewalFailure(onFailure: (kind: LicenseRenewalErrorKind | undefined) => void): () => void {
+		return this.licenseProvider?.onRenewalFailure?.(onFailure) ?? (() => {});
 	}
 
 	// --------------------

@@ -20,6 +20,8 @@ import { sanitizeInputSchema } from '../agent/sanitize-mcp-schemas';
 import type { InstanceAiContext } from '../types';
 import { getSupportedWorkspaceActions } from './workspace-tool-actions';
 
+type ActionSchema = z.ZodObject<{ action: z.ZodType } & z.core.$ZodShape, z.core.$ZodObjectConfig>;
+
 // ── Shared fields (single source of truth for fields used across actions) ───
 
 const workflowIdField = z.string().describe('Workflow ID');
@@ -125,7 +127,7 @@ const ACTION_SCHEMAS = {
 	'create-folder': createFolderAction,
 	'delete-folder': deleteFolderAction,
 	'move-workflow-to-folder': moveWorkflowToFolderAction,
-} satisfies Record<WorkspaceToolAction, z.ZodDiscriminatedUnionOption<'action'>>;
+} satisfies Record<WorkspaceToolAction, ActionSchema>;
 
 type Input = {
 	[A in WorkspaceToolAction]: z.infer<(typeof ACTION_SCHEMAS)[A]>;
@@ -449,7 +451,7 @@ async function runWorkspaceAction(
 /** Builds the tool for one workspace action. */
 export function createWorkspaceActionTool(context: InstanceAiContext, action: WorkspaceToolAction) {
 	const name = INSTANCE_TOOL_NAME_BY_ACTION[action];
-	const schema: z.ZodDiscriminatedUnionOption<'action'> = ACTION_SCHEMAS[action];
+	const schema: ActionSchema = ACTION_SCHEMAS[action];
 	const tool = new Tool(name)
 		.description(schema.shape.action.description ?? '')
 		.input(sanitizeInputSchema(schema.omit({ action: true })));

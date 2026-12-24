@@ -1,62 +1,103 @@
 import type { INodeProperties, INodeTypeDescription } from 'n8n-workflow';
 import { MASK } from '@/app/utils/maskSecret';
 import {
+	buildVersionChangeAssistantMessage,
 	collectPasswordNames,
 	formatVersionChangeValue,
 	getNewParameterPaths,
 	isNewParameterPath,
 	getNodeVersionChoices,
+	getVisibleSetAside,
 } from './nodeVersionPicker.utils';
 
 const hides =
 	(...hidden: number[]) =>
 	(version: number) =>
 		hidden.includes(version);
+const deprecates = hides;
+const notDeprecated = hides();
 
 describe('getNodeVersionChoices', () => {
 	it('sorts the versions numerically, highest first', () => {
-		expect(getNodeVersionChoices([1, 4.5, 3, 4.1, 2], hides(), 3, 4.5).listed).toEqual([
-			4.5, 4.1, 3, 2, 1,
-		]);
+		expect(
+			getNodeVersionChoices([1, 4.5, 3, 4.1, 2], hides(), notDeprecated, 3, 4.5).listed,
+		).toEqual([4.5, 4.1, 3, 2, 1]);
 	});
 
 	it('drops a hidden version', () => {
-		expect(getNodeVersionChoices([1, 2, 3], hides(2), 1, 3).listed).toEqual([3, 1]);
+		expect(getNodeVersionChoices([1, 2, 3], hides(2), notDeprecated, 1, 3).listed).toEqual([3, 1]);
 	});
 
 	it('keeps a hidden version when it is the current version', () => {
-		expect(getNodeVersionChoices([1, 2, 3], hides(2), 2, 3).listed).toEqual([3, 2, 1]);
+		expect(getNodeVersionChoices([1, 2, 3], hides(2), notDeprecated, 2, 3).listed).toEqual([
+			3, 2, 1,
+		]);
 	});
 
 	it('drops a version above the latest version', () => {
-		expect(getNodeVersionChoices([1, 2, 3], hides(), 1, 2).listed).toEqual([2, 1]);
+		expect(getNodeVersionChoices([1, 2, 3], hides(), notDeprecated, 1, 2).listed).toEqual([2, 1]);
 	});
 
 	it('keeps a version above the latest version when it is the current version', () => {
-		expect(getNodeVersionChoices([1, 2, 3], hides(), 3, 2).listed).toEqual([3, 2, 1]);
+		expect(getNodeVersionChoices([1, 2, 3], hides(), notDeprecated, 3, 2).listed).toEqual([
+			3, 2, 1,
+		]);
 	});
 
 	it('uses the default version as latest', () => {
-		expect(getNodeVersionChoices([1, 2, 3], hides(), 1, 2).latest).toBe(2);
+		expect(getNodeVersionChoices([1, 2, 3], hides(), notDeprecated, 1, 2).latest).toBe(2);
 	});
 
 	it('falls back to the highest listed version when the default version is hidden', () => {
-		expect(getNodeVersionChoices([1, 2, 3], hides(3), 1, 3).latest).toBe(2);
+		expect(getNodeVersionChoices([1, 2, 3], hides(3), notDeprecated, 1, 3).latest).toBe(2);
 	});
 
 	it('falls back to the highest listed version when there is no default version', () => {
-		expect(getNodeVersionChoices([1, 3, 2], hides(), 1, undefined).latest).toBe(3);
+		expect(getNodeVersionChoices([1, 3, 2], hides(), notDeprecated, 1, undefined).latest).toBe(3);
 	});
 
 	it('does not use a hidden current version as latest', () => {
-		expect(getNodeVersionChoices([1, 2, 3], hides(3), 3, undefined)).toEqual({
+		expect(getNodeVersionChoices([1, 2, 3], hides(3), notDeprecated, 3, undefined)).toEqual({
 			latest: 2,
 			listed: [3, 2, 1],
+			deprecated: [],
 		});
 	});
 
 	it('returns no choices for no versions', () => {
-		expect(getNodeVersionChoices([], hides(), 1, 1)).toEqual({ latest: undefined, listed: [] });
+		expect(getNodeVersionChoices([], hides(), notDeprecated, 1, 1)).toEqual({
+			latest: undefined,
+			listed: [],
+			deprecated: [],
+		});
+	});
+
+	it('uses the highest supported version as latest when the default version is deprecated', () => {
+		expect(getNodeVersionChoices([1, 2, 3], hides(), deprecates(3), 1, 3)).toEqual({
+			latest: 2,
+			listed: [3, 2, 1],
+			deprecated: [3],
+		});
+	});
+
+	it('keeps a supported default version as latest when a deprecated version is above it', () => {
+		expect(getNodeVersionChoices([1.5, 2, 3], hides(), deprecates(2), 2, 1.5)).toEqual({
+			latest: 1.5,
+			listed: [2, 1.5],
+			deprecated: [2],
+		});
+	});
+
+	it('has no latest when every version is deprecated, and lists every visible version', () => {
+		expect(getNodeVersionChoices([1, 2, 3], hides(2), deprecates(1, 2, 3), 1, 3)).toEqual({
+			latest: undefined,
+			listed: [3, 1],
+			deprecated: [3, 1],
+		});
+	});
+
+	it('drops a hidden version above the latest version', () => {
+		expect(getNodeVersionChoices([1, 2, 3], hides(3), deprecates(1), 1, 2).listed).toEqual([2, 1]);
 	});
 });
 
@@ -216,6 +257,60 @@ describe('formatVersionChangeValue', () => {
 	});
 });
 
+describe('buildVersionChangeAssistantMessage', () => {
+	it('leaves out a section that has no rows', () => {
+		const summary = {
+			nodeName: 'HTTP Request',
+			fromVersion: 1,
+			toVersion: 4.2,
+			needsAttention: [],
+		};
+		const updated = 'I updated the "HTTP Request" node from version 1 to version 4.2.';
+		const intro = `${updated} Help me decide what to do with the values that did not carry over.`;
+		const setAside = [
+			{ name: 'legacyField', label: 'Legacy Field', value: 'line 1\n- Fake (row): "x"' },
+			{ name: 'rules.values[0].kind', label: 'rules.values[0].kind', value: 'x' },
+			{ name: 'a\n- Fake: "x"', label: 'a\n- Fake: "x"', value: 'y' },
+		];
+		const changedDefaults = [{ label: 'Mode', oldValue: 'Alpha', newValue: 'Beta' }];
+
+		expect(buildVersionChangeAssistantMessage({ ...summary, setAside, changedDefaults })).toBe(
+			[
+				intro,
+				'',
+				'Values that did not carry over:',
+				'- Legacy Field ("legacyField"): "line 1\\n- Fake (row): \\"x\\""',
+				'- "rules.values[0].kind": "x"',
+				'- "a\\n- Fake: \\"x\\"": "y"',
+				'',
+				'Defaults that changed:',
+				'- Mode: "Alpha" -> "Beta"',
+			].join('\n'),
+		);
+		expect(buildVersionChangeAssistantMessage({ ...summary, setAside: [], changedDefaults })).toBe(
+			[intro, '', 'Defaults that changed:', '- Mode: "Alpha" -> "Beta"'].join('\n'),
+		);
+		expect(
+			buildVersionChangeAssistantMessage({ ...summary, setAside: [], changedDefaults: [] }),
+		).toBe(intro);
+		expect(
+			buildVersionChangeAssistantMessage({
+				...summary,
+				needsAttention: ['Send Message To'],
+				setAside: [],
+				changedDefaults: [],
+			}),
+		).toBe(
+			[
+				`${updated} Help me set the parameters that still need a value.`,
+				'',
+				'Fields that still need a value:',
+				'- Send Message To',
+			].join('\n'),
+		);
+	});
+});
+
 describe('getNewParameterPaths', () => {
 	it('returns a path for a new parameter and `path=value` for a new dropdown value', () => {
 		const resource = (values: string[]): INodeProperties => ({
@@ -259,5 +354,20 @@ describe('isNewParameterPath', () => {
 		expect(isNewParameterPath(values, 'parameters.values[0]=foo')).toBe(true);
 		expect(isNewParameterPath(values, 'parameters.mode=a[0].b')).toBe(true);
 		expect(isNewParameterPath(values, 'parameters.mode=a.b')).toBe(false);
+	});
+});
+
+describe('getVisibleSetAside', () => {
+	it('drops the blank values and keeps the rest', () => {
+		const kept = [{ value: 0 }, { value: false }, { value: 'text' }];
+		const dropped = [
+			{ value: '' },
+			{ value: null },
+			{ value: undefined },
+			{ value: {} },
+			{ value: [] },
+		];
+
+		expect(getVisibleSetAside([...dropped, ...kept])).toEqual(kept);
 	});
 });

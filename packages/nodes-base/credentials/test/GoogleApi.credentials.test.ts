@@ -111,5 +111,35 @@ describe('GoogleApi Credential', () => {
 			expect(signOptions.header).toEqual({ typ: 'JWT', alg: 'RS256' });
 			expect(signOptions.header).not.toHaveProperty('kid');
 		});
+
+		const { scopes: _scopes, ...credentialsWithoutScopes } = baseCredentials;
+
+		it.each([
+			{ scenario: 'blank', credentials: { ...baseCredentials, scopes: '' } },
+			{ scenario: 'missing', credentials: credentialsWithoutScopes },
+		])(
+			'throws a UserError when httpNode is enabled and scopes are $scenario',
+			async ({ credentials }) => {
+				await expect(credential.authenticate(credentials, requestOptions)).rejects.toThrow(
+					'Add at least one scope in the "Scope(s)" field, or turn off "Set up for use in HTTP Request node".',
+				);
+
+				expect(requestMock).not.toHaveBeenCalled();
+			},
+		);
+
+		it('signs the assertion with the configured scopes joined by spaces', async () => {
+			await credential.authenticate(
+				{
+					...baseCredentials,
+					scopes: 'https://www.googleapis.com/auth/drive, https://www.googleapis.com/auth/calendar',
+				},
+				requestOptions,
+			);
+
+			expect(mockedSign.mock.calls[0][0]).toMatchObject({
+				scope: 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar',
+			});
+		});
 	});
 });

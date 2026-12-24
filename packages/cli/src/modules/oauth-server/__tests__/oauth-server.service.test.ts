@@ -34,6 +34,7 @@ import { OAuthClientRepository } from '../database/repositories/oauth-client.rep
 import { UserConsentRepository } from '../database/repositories/oauth-user-consent.repository';
 import type { OAuthGrantRepository } from '../database/repositories/oauth-grant.repository';
 import { OAuthGrantService } from '../oauth-grant.service';
+import { oauthFlowContext } from '../oauth-flow-context';
 import { OAuthAuthorizationCodeService } from '../oauth-authorization-code.service';
 import { OAuthConsentService } from '../oauth-consent.service';
 import { OAuthServerService } from '../oauth-server.service';
@@ -158,6 +159,24 @@ describe('OAuthServerService', () => {
 					logo_uri: undefined,
 					tos_uri: undefined,
 				});
+			});
+
+			it('does not return the client of a service account', async () => {
+				oauthClientRepository.findById.mockResolvedValue(
+					mock<OAuthClient>({
+						id: 'service-account-client',
+						name: 'Deploy bot',
+						redirectUris: [],
+						grantTypes: ['client_credentials'],
+						tokenEndpointAuthMethod: 'client_secret_basic',
+						clientSecret: null,
+						clientSecretExpiresAt: null,
+						isFirstParty: false,
+						serviceAccountId: 'service-account-1',
+					}),
+				);
+
+				expect(await service.clientsStore.getClient('service-account-client')).toBeUndefined();
 			});
 
 			it('should include client secret when present', async () => {
@@ -1307,6 +1326,7 @@ describe('OAuthServerService', () => {
 
 			authorizationCodeService.findAuthorizationCode.mockResolvedValue(authRecord);
 			tokenService.generateTokenPair.mockReturnValue({
+				tokenId: 'issued-id',
 				accessToken: 'access-token-123',
 				refreshToken: 'refresh-token-456',
 				audience: TEST_RESOURCE_URL,
@@ -1351,6 +1371,13 @@ describe('OAuthServerService', () => {
 				expires_in: 3600,
 				refresh_token: 'refresh-token-456',
 				scope: 'workflow:read',
+			});
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'token',
+				outcome: 'ok',
+				surface: 'instance-mcp',
+				resourceUrl: TEST_RESOURCE_URL,
+				tokenId: 'issued-id',
 			});
 			expect(eventService.emit).toHaveBeenCalledWith('mcp-oauth-completed', {
 				userId: 'user-456',
@@ -1419,6 +1446,7 @@ describe('OAuthServerService', () => {
 
 			authorizationCodeService.findAuthorizationCode.mockResolvedValue(authRecord);
 			tokenService.generateTokenPair.mockReturnValue({
+				tokenId: 'issued-id',
 				accessToken: 'access-token-123',
 				refreshToken: 'refresh-token-456',
 				audience: formResourceUrl,
@@ -1464,6 +1492,7 @@ describe('OAuthServerService', () => {
 
 			authorizationCodeService.findAuthorizationCode.mockResolvedValue(authRecord);
 			tokenService.generateTokenPair.mockReturnValue({
+				tokenId: 'issued-id',
 				accessToken: 'access-token-123',
 				refreshToken: 'refresh-token-456',
 				audience: TEST_RESOURCE_URL,
@@ -1519,7 +1548,7 @@ describe('OAuthServerService', () => {
 					authorize: async () => true,
 				});
 				registry.register({
-					surface: 'instance-mcp',
+					surface: 'mcp-servers',
 					id: 'other-resource',
 					getResourceUrl: () => otherResourceUrl,
 					getAudiences: () => [otherResourceUrl],
@@ -1545,6 +1574,7 @@ describe('OAuthServerService', () => {
 				);
 
 				tokenService.generateTokenPair.mockReturnValue({
+					tokenId: 'issued-id',
 					accessToken: 'access-token-123',
 					refreshToken: 'refresh-token-456',
 					audience: TEST_RESOURCE_URL,
@@ -1588,6 +1618,12 @@ describe('OAuthServerService', () => {
 						new URL(otherResourceUrl),
 					),
 				).rejects.toThrow(InvalidTargetError);
+
+				expect(eventService.emit).toHaveBeenCalledExactlyOnceWith('oauth-flow-step', {
+					step: 'token',
+					outcome: 'invalid_target',
+					resourceUrl: TEST_RESOURCE_URL,
+				});
 			});
 
 			it('should accept the default resource at token time when the code carries none', async () => {
@@ -1668,12 +1704,22 @@ describe('OAuthServerService', () => {
 
 			tokenService.validateAndRotateRefreshToken.mockResolvedValue(newTokens);
 
-			const result = await service.exchangeRefreshToken(
-				client,
-				'old-refresh-token',
-				['read'],
-				new URL('https://n8n.example.com/mcp-server/http'),
+			const result = await oauthFlowContext.run(
+				{ reported: false, refreshedTokenId: 'new-id' },
+				async () =>
+					await service.exchangeRefreshToken(
+						client,
+						'old-refresh-token',
+						['read'],
+						new URL('https://n8n.example.com/mcp-server/http'),
+					),
 			);
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'refresh',
+				outcome: 'ok',
+				resourceUrl: TEST_RESOURCE_URL,
+				tokenId: 'new-id',
+			});
 
 			expect(tokenService.validateAndRotateRefreshToken).toHaveBeenCalledWith(
 				'old-refresh-token',
@@ -1804,7 +1850,10 @@ describe('OAuthServerService', () => {
 				},
 			);
 
-			await service.exchangeRefreshToken(client, 'old-refresh-token');
+			await oauthFlowContext.run(
+				{ reported: false, refreshedTokenId: 'custom-id' },
+				async () => await service.exchangeRefreshToken(client, 'old-refresh-token'),
+			);
 
 			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
 				step: 'refresh',
@@ -1889,9 +1938,14 @@ describe('OAuthServerService', () => {
 
 			await service.authorize(client, params, authorizeResponse());
 
+			expect(eventService.emit).toHaveBeenCalledTimes(1);
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'oauth-flow-step',
-				expect.objectContaining({ step: 'authorize', outcome: 'unavailable' }),
+				expect.objectContaining({
+					step: 'authorize',
+					outcome: 'unavailable',
+					surface: 'instance-mcp',
+				}),
 			);
 		});
 
@@ -1950,6 +2004,7 @@ describe('OAuthServerService', () => {
 				scope: ['workflow:read'],
 			} as AuthorizationCode);
 			tokenService.generateTokenPair.mockReturnValue({
+				tokenId: 'issued-id',
 				accessToken: 'access-token-123',
 				refreshToken: 'refresh-token-456',
 				audience: TEST_RESOURCE_URL,
@@ -2050,7 +2105,7 @@ describe('OAuthServerService', () => {
 			const result = await service.getAllClients(manager, {});
 
 			expect(result.clients).toEqual([
-				{ id: 'client-123', name: 'Test Client', grantedAt: 1000, scopes: [] },
+				{ id: 'client-123', name: 'Test Client', grantedAt: 1000, scopes: [], lastUsedAt: null },
 			]);
 		});
 	});

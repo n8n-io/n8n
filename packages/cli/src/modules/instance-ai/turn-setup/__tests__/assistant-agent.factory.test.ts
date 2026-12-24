@@ -1,6 +1,7 @@
 const { createInstanceAgent } = vi.hoisted(() => ({ createInstanceAgent: vi.fn() }));
 
 import type { MemoryTaskUsageReport } from '@n8n/agents';
+import type { Logger } from '@n8n/backend-common';
 import type { InstanceAiConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -18,6 +19,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { isAgentsAccessEnabled } from '../../agents-access';
 import { InstanceAiAgentContextAdapterService } from '../../instance-ai-agent-context.adapter';
+import type { InstanceAiErrorReporterService } from '../../instance-ai-error-reporter.service';
 import type { InstanceAiSettingsService } from '../../instance-ai-settings.service';
 
 vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
@@ -45,8 +47,11 @@ vi.mock('@n8n/instance-ai', async (importOriginal) => ({
 import { AssistantAgentFactory, type AssistantAgentRuntime } from '../assistant-agent.factory';
 import type { AssistantTurnEnvironment } from '../assistant-turn-environment.factory';
 
-describe('AssistantAgentFactory — Agent archive', () => {
+describe('AssistantAgentFactory — createAgent', () => {
 	const user = mock<User>({ id: 'user-1' });
+	const logger = mock<Logger>();
+	const instanceAiErrorReporter = mock<InstanceAiErrorReporterService>();
+	const eventBus = mock<AssistantAgentRuntime['eventBus']>();
 	const reader = { lookup: vi.fn() };
 	const archiver = mock<AgentArchiveService>();
 
@@ -74,8 +79,8 @@ describe('AssistantAgentFactory — Agent archive', () => {
 			mock<InstanceAiSettingsService>({ isMcpAccessEnabled: () => false }),
 			mock(),
 			mock(),
-			mock(),
-			mock(),
+			instanceAiErrorReporter,
+			logger,
 			mock(),
 			mock(),
 			mock(),
@@ -93,16 +98,45 @@ describe('AssistantAgentFactory — Agent archive', () => {
 			orchestrationContext: mock<OrchestrationContext>(),
 		});
 		const runtime = mock<AssistantAgentRuntime>({
+			eventBus,
 			turnState: { getObserverThresholdTokens: vi.fn() },
 		});
 		await factory.createAgent(environment, runtime, { user, threadId: 'thread-1', runId: 'run-1' });
 		return context;
 	}
 
+	it('warns for each unreachable MCP server and publishes one status without reporting an error', async () => {
+		const failures = [
+			{ server: 'customer-crm', error: 'ECONNREFUSED' },
+			{ server: 'customer-erp', error: 'ENOTFOUND' },
+		];
+		createInstanceAgent.mockResolvedValue({
+			agent: { on: vi.fn() },
+			mcpConnectionFailures: failures,
+		});
+
+		await createAgent();
+
+		expect(logger.warn).toHaveBeenCalledTimes(2);
+		expect(logger.warn).toHaveBeenCalledWith(
+			'MCP server "customer-crm" failed to connect: ECONNREFUSED',
+			{ runId: 'run-1', threadId: 'thread-1', ...failures[0] },
+		);
+		expect(instanceAiErrorReporter.report).not.toHaveBeenCalled();
+		expect(eventBus.publish).toHaveBeenCalledExactlyOnceWith('thread-1', {
+			type: 'status',
+			runId: 'run-1',
+			agentId: 'orchestrator-run-1',
+			payload: {
+				message:
+					"Couldn't reach MCP servers customer-crm, customer-erp; continuing without their tools.",
+			},
+		});
+	});
+
 	it('binds both archive operations to the user and thread project', async () => {
 		const context = await createAgent();
 		expect(context.agentContextService).toBe(reader);
-		expect(context.agentArchiveService).toBeDefined();
 		await context.agentArchiveService?.preview('agent-1');
 		await context.agentArchiveService?.archive('agent-1');
 		expect(archiver.preview).toHaveBeenCalledExactlyOnceWith(user.id, 'project-1', 'agent-1');
@@ -408,6 +442,37 @@ describe('AssistantAgentFactory — model transport', () => {
 
 		expect(createInstanceAgent).toHaveBeenCalledWith(
 			expect.objectContaining({ requestLabels: modelRequestLabels }),
+		);
+	});
+
+	it('passes the output token limit from the config', async () => {
+		createInstanceAgent.mockClear();
+		createInstanceAgent.mockResolvedValue({ agent: {}, mcpConnectionFailures: [] });
+		const factory = Object.assign(Object.create(AssistantAgentFactory.prototype) as object, {
+			bindAgentContextReader: vi.fn(),
+			bindAgentPreviewSession: vi.fn(),
+			buildMcpServers: vi.fn(async () => []),
+			createAgentMemoryOptions: vi.fn(() => ({})),
+			subscribeToAgentErrors: vi.fn(),
+			instanceAiConfig: { thinkingEnabled: true, maxOutputTokens: 20_000 },
+			_mcpClientManager: {},
+			modelService: { getLabeledModelFetch: vi.fn() },
+		}) as unknown as AssistantAgentFactory;
+
+		await factory.createAgent(
+			{
+				modelId: 'anthropic/my-gateway-alias',
+				context: {},
+				orchestrationContext: {},
+			} as unknown as Parameters<AssistantAgentFactory['createAgent']>[0],
+			{
+				turnState: { getObserverThresholdTokens: vi.fn() },
+			} as unknown as Parameters<AssistantAgentFactory['createAgent']>[1],
+			{ user: { id: 'user-1' } as User, threadId: 'thread-1', runId: 'run-1' },
+		);
+
+		expect(createInstanceAgent).toHaveBeenCalledWith(
+			expect.objectContaining({ maxOutputTokens: 20_000 }),
 		);
 	});
 

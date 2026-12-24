@@ -13,6 +13,7 @@ import { BadRequestError, UnexpectedError } from '@n8n/errors';
 import { UrlService } from '@n8n/backend-services';
 
 import { AgentRepository } from '../../../repositories/agent.repository';
+import { isIntegrationOfType } from '../../../utils/agent-channel';
 import {
 	AgentChatIntegration,
 	type AgentChannelPreconditionContext,
@@ -316,9 +317,9 @@ export class TelegramIntegration extends AgentChatIntegration {
 		sender?: VerifiedSender,
 	): boolean {
 		if (!integration) return true;
-		if (integration?.type !== 'telegram') {
+		if (!isIntegrationOfType(integration, this.type)) {
 			throw new UnexpectedError(
-				`TelegramIntegration received settings with type "${integration?.type}"`,
+				`TelegramIntegration received settings with type "${integration.type}"`,
 			);
 		}
 		if (!integration.settings) return true;

@@ -4,6 +4,9 @@ import type {
 	ExecutionWithStepsView,
 	ExecutionListFilter,
 	ExecutionListQuery,
+	ExecutionProgressView,
+	StepJournalEntryView,
+	StepJournalFilter,
 } from './execution-view-store';
 
 /**
@@ -58,5 +61,27 @@ export class ExecutionQueryService {
 		filter: ExecutionListFilter,
 	): Promise<ExecutionWithStepsView | undefined> {
 		return await this.viewStore.loadLatestExecutionWithStepsView(filter);
+	}
+
+	/**
+	 * The status of the execution and of every step of it, without what the
+	 * steps produced.
+	 *
+	 * @throws {ExecutionNotFoundError} if absent.
+	 */
+	async getExecutionProgress(id: string): Promise<ExecutionProgressView> {
+		return await this.viewStore.loadExecutionProgressView(id);
+	}
+
+	/**
+	 * The journal entries of one step that match `filter`, in the order of the
+	 * writes. Empty when none match.
+	 */
+	async getStepJournal(
+		executionId: string,
+		stepId: string,
+		filter: StepJournalFilter,
+	): Promise<StepJournalEntryView[]> {
+		return await this.viewStore.loadStepJournal(executionId, stepId, filter);
 	}
 }

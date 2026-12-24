@@ -24,6 +24,64 @@ describe('N8nSettingsPageHeader', () => {
 		expect(title.parentElement).toBe(trailing.parentElement);
 	});
 
+	it('renders the leading slot before the title and the description', () => {
+		render(N8nSettingsPageHeader, {
+			props: { title: 'Deploy bot', description: 'Deploys workflows.', showDocsLink: false },
+			slots: { leading: '<span data-test-id="avatar">Icon</span>' },
+		});
+
+		const leading = screen.getByTestId('settings-page-header-leading');
+		const title = screen.getByText('Deploy bot');
+		expect(leading).toContainElement(screen.getByTestId('avatar'));
+		expect(leading.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(leading).not.toContainElement(title);
+		expect(leading).not.toContainElement(screen.getByText('Deploys workflows.'));
+	});
+
+	it('renders the actions slot after the title and the description', () => {
+		render(N8nSettingsPageHeader, {
+			props: { title: 'Deploy bot', description: 'Deploys workflows.', showDocsLink: false },
+			slots: { actions: '<button>More</button>' },
+		});
+
+		const actions = screen.getByTestId('settings-page-header-actions');
+		const description = screen.getByText('Deploys workflows.');
+		expect(actions).toContainElement(screen.getByRole('button', { name: 'More' }));
+		expect(
+			actions.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_PRECEDING,
+		).toBeTruthy();
+	});
+
+	it('renders no actions wrapper without the actions slot', () => {
+		render(N8nSettingsPageHeader, { props: { title: 'This instance', showDocsLink: false } });
+
+		expect(screen.queryByTestId('settings-page-header-actions')).not.toBeInTheDocument();
+	});
+
+	// Some pages style the description with `header > p`, so the slots must not wrap it.
+	it.each([
+		['without side slots', {}],
+		[
+			'with leading and actions slots',
+			{ leading: '<span>Icon</span>', actions: '<button>More</button>' },
+		],
+	])('keeps the title and the description as direct children of the header %s', (_, slots) => {
+		const { container } = render(N8nSettingsPageHeader, {
+			props: { title: 'Deploy bot', description: 'Deploys workflows.', showDocsLink: false },
+			slots,
+		});
+
+		const header = container.querySelector('header');
+		expect(header?.querySelector(':scope > p')).toHaveTextContent('Deploys workflows.');
+		expect(header?.querySelector(':scope > h1')).toHaveTextContent('Deploy bot');
+	});
+
+	it('renders no leading wrapper without the leading slot', () => {
+		render(N8nSettingsPageHeader, { props: { title: 'This instance', showDocsLink: false } });
+
+		expect(screen.queryByTestId('settings-page-header-leading')).not.toBeInTheDocument();
+	});
+
 	it('renders the title with the requested heading tag', () => {
 		render(N8nSettingsPageHeader, {
 			props: { title: 'This instance', headingTag: 'h2', showDocsLink: false },

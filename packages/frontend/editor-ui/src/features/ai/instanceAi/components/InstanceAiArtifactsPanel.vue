@@ -1,7 +1,18 @@
 <script lang="ts" setup>
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import type { InstanceAiHandoffContext, TaskItem } from '@n8n/api-types';
-import { isIconOrEmoji, N8nText, N8nIcon, N8nIconButton, type IconName } from '@n8n/design-system';
+import {
+	isIconOrEmoji,
+	N8nText,
+	N8nIcon,
+	N8nIconButton,
+	N8nSpinner,
+	N8nTooltip,
+	type IconName,
+} from '@n8n/design-system';
+import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
+import { injectAssistantSessionFiles } from '@/features/ai/instanceAi/composables/useAssistantSessionFiles';
+import { sessionFileBaseName, sessionFileIcon } from '@/features/agents/utils/sessionFile';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, inject, type Ref } from 'vue';
@@ -18,6 +29,14 @@ import {
 	handoffContextKey,
 } from '../instanceAi.handoffContext';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+
+const props = withDefaults(
+	defineProps<{
+		/** Hides the artifacts section, for hosts that already show the artifact. */
+		hideArtifacts?: boolean;
+	}>(),
+	{ hideArtifacts: false },
+);
 
 const projectsStore = useProjectsStore();
 const store = useInstanceAiStore();
@@ -113,15 +132,12 @@ const tasks = computed(() => thread.currentTasks);
 const visibleTasks = computed(() => tasks.value?.tasks ?? []);
 const hasTasks = computed(() => visibleTasks.value.length > 0);
 
-const statusIconMap: Record<
-	TaskItem['status'],
-	{ icon: IconName; spin: boolean; className: string }
-> = {
-	todo: { icon: 'circle', spin: false, className: 'todoIcon' },
-	in_progress: { icon: 'spinner', spin: true, className: 'inProgressIcon' },
-	done: { icon: 'check', spin: false, className: 'doneIcon' },
-	failed: { icon: 'circle-x', spin: false, className: 'failedIcon' },
-	cancelled: { icon: 'ban', spin: false, className: 'cancelledIcon' },
+const statusIconMap: Record<TaskItem['status'], { icon: IconName; className: string }> = {
+	todo: { icon: 'circle', className: 'todoIcon' },
+	in_progress: { icon: 'spinner', className: 'inProgressIcon' },
+	done: { icon: 'check', className: 'doneIcon' },
+	failed: { icon: 'circle-x', className: 'failedIcon' },
+	cancelled: { icon: 'ban', className: 'cancelledIcon' },
 };
 
 // --- Artifacts ---
@@ -149,13 +165,24 @@ const artifactIconMap: Record<string, IconName> = {
 	'data-table': 'table',
 	agent: 'robot',
 	skill: 'book-open',
-	app: 'layout-template',
+	app: 'app-window',
 	'mcp-server': 'mcp',
 };
 
 function artifactHref(artifact: ResourceEntry) {
 	if (artifact.type === 'agent' && artifact.pending) return '#';
 	return resolveArtifactHref(artifact.type, artifact.id, artifact.projectId) ?? '#';
+}
+
+// --- Files ---
+const sessionFiles = injectAssistantSessionFiles();
+const showFiles = computed(() => sessionFiles?.enabled.value ?? false);
+
+function fileCreatedAtLabel(createdAt: string) {
+	const { date, time } = convertToDisplayDate(createdAt);
+	return i18n.baseText('instanceAi.artifactsPanel.fileCreatedAt', {
+		interpolate: { date: `${date} ${time}` },
+	});
 }
 
 function openArtifactLabel(name: string) {
@@ -312,7 +339,7 @@ async function dismissContext(key: string) {
 			</div>
 
 			<!-- Artifacts section -->
-			<div :class="$style.section">
+			<div v-if="!props.hideArtifacts" :class="$style.section">
 				<div :class="$style.sectionHeader">
 					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.title') }}
@@ -330,10 +357,9 @@ async function dismissContext(key: string) {
 						@click="handleArtifactClick(artifact, $event)"
 					>
 						<span :class="$style.artifactIconWrap">
-							<N8nIcon
+							<N8nSpinner
 								v-if="buildingArtifactIds.has(artifact.id)"
-								icon="spinner"
-								spin
+								type="dots"
 								size="large"
 								:class="$style.artifactIcon"
 								data-test-id="instance-ai-artifact-building-spinner"
@@ -372,6 +398,69 @@ async function dismissContext(key: string) {
 				</div>
 			</div>
 
+			<!-- Files section -->
+			<div
+				v-if="sessionFiles && showFiles"
+				:class="$style.section"
+				data-test-id="session-files-list"
+			>
+				<div :class="$style.sectionHeader">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
+						{{ i18n.baseText('instanceAi.artifactsPanel.files') }}
+					</N8nText>
+				</div>
+
+				<div
+					v-if="sessionFiles.error.value"
+					:class="$style.emptyState"
+					data-test-id="session-files-error"
+				>
+					<span>{{ i18n.baseText('agents.chat.sessionFiles.loadFailed') }}</span>
+				</div>
+				<div
+					v-else-if="sessionFiles.loading.value && sessionFiles.files.value.length === 0"
+					:class="$style.artifactList"
+					data-test-id="session-files-loading"
+				>
+					<div :class="[$style.artifactRow, $style.artifactRowSkeleton]">
+						<span :class="[$style.artifactIconWrap, $style.artifactIconSkeleton]">
+							<N8nLoading variant="custom" />
+						</span>
+						<span :class="$style.nameSkeleton">
+							<N8nLoading variant="custom" />
+						</span>
+					</div>
+				</div>
+				<div
+					v-else-if="sessionFiles.files.value.length === 0"
+					:class="$style.emptyState"
+					data-test-id="session-files-empty"
+				>
+					<span>{{ i18n.baseText('agents.chat.sessionFiles.empty') }}</span>
+				</div>
+				<div v-else :class="$style.artifactList">
+					<N8nTooltip
+						v-for="file in sessionFiles.files.value"
+						:key="file.fileId"
+						as-child
+						:content="fileCreatedAtLabel(file.createdAt)"
+						placement="left"
+					>
+						<a
+							:href="sessionFiles.fileHref(file.fileId)"
+							:download="sessionFileBaseName(file.fileName)"
+							:class="$style.artifactRow"
+							data-test-id="session-file-link"
+						>
+							<span :class="$style.artifactIconWrap">
+								<N8nIcon :icon="sessionFileIcon(file)" size="large" :class="$style.artifactIcon" />
+							</span>
+							<span :class="$style.artifactName">{{ file.fileName }}</span>
+						</a>
+					</N8nTooltip>
+				</div>
+			</div>
+
 			<!-- Tasks section -->
 			<div v-if="hasTasks" :class="$style.section">
 				<div :class="$style.sectionHeader">
@@ -391,10 +480,16 @@ async function dismissContext(key: string) {
 							task.status === 'cancelled' ? $style.cancelledTask : '',
 						]"
 					>
+						<N8nSpinner
+							v-if="task.status === 'in_progress'"
+							type="dots"
+							:class="$style[statusIconMap[task.status].className]"
+							size="medium"
+						/>
 						<N8nIcon
+							v-else
 							:icon="statusIconMap[task.status].icon"
 							:class="$style[statusIconMap[task.status].className]"
-							:spin="statusIconMap[task.status].spin"
 							size="medium"
 						/>
 						<span :class="$style.taskDescription" :title="task.description">{{
@@ -445,9 +540,9 @@ async function dismissContext(key: string) {
 		content: '';
 		position: absolute;
 		top: 0;
-		left: var(--spacing--sm);
-		right: var(--spacing--sm);
-		border-top: var(--border);
+		left: 0;
+		right: 0;
+		border-top: var(--border-width) var(--border-style) var(--border-color--subtle);
 	}
 }
 
@@ -461,7 +556,7 @@ async function dismissContext(key: string) {
 }
 
 .sectionTitle {
-	color: var(--text-color--subtle);
+	color: var(--text-color--subtler);
 }
 
 /* Artifact list */

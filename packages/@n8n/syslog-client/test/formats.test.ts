@@ -103,6 +103,22 @@ describe('SyslogClient - Message Formats', () => {
 			client.close();
 		});
 
+		it('should format the timestamp with a custom date formatter', async () => {
+			const client = new SyslogClient('127.0.0.1', {
+				port: SYSLOG_UDP_PORT,
+				syslogHostname: 'testhostname',
+				transport: Transport.Udp,
+				rfc3164: false,
+				dateFormatter: () => 'custom-timestamp',
+			});
+
+			await client.log('Custom date');
+			const msg = await awaitUdpMsg();
+			expect(msg).toMatch(/^<134>1 custom-timestamp testhostname /);
+
+			client.close();
+		});
+
 		it('should use default msgid when not provided', async () => {
 			const hostname = 'testhostname';
 			const client = new SyslogClient('127.0.0.1', {

@@ -7,10 +7,10 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { useUsersStore } from '@n8n/stores/users.store';
 
 import {
-	notIncludedNote,
 	promoteSuccessToast,
 	stillMissingNote,
 	withFolderNotes,
+	type PromotionToastTarget,
 } from '../promotionResult';
 import { promotionEventBus } from '../promotions.eventBus';
 import type { AppliedResult, PromotedResult } from '../promotions.types';
@@ -23,20 +23,16 @@ export function usePromotionOutcome() {
 	const projectContext = capabilityRegistry.use(capabilities.projectContext);
 	const usersStore = useUsersStore();
 
-	function showPromoted(projectId: string, result: PromotedResult) {
+	function showPromoted(projectId: string, result: PromotedResult, target?: PromotionToastTarget) {
 		promotionEventBus.emit('promoted', { projectId });
-		toast.showMessage({
-			title: i18n.baseText('promotions.operation.toast.success.title'),
-			type: result.warnings?.length ? 'warning' : 'success',
-			...promoteSuccessToast(result, {
-				pushed: i18n.baseText('promotions.result.pushed', {
-					interpolate: { branch: result.git.branchName },
-				}),
-				viewMergeRequest: i18n.baseText('promotions.result.viewMergeRequest'),
-				reviewNotRecorded: i18n.baseText('promotions.result.reviewNotRecorded'),
-				notIncluded: notIncludedNote(i18n, result),
-			}),
-		});
+		toast.showMessage(
+			promoteSuccessToast(
+				i18n,
+				result,
+				i18n.baseText('promotions.operation.toast.success.title'),
+				target,
+			),
+		);
 	}
 
 	function showApplied(result: AppliedResult) {

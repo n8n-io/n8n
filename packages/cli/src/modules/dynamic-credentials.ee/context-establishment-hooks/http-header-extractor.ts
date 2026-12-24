@@ -7,7 +7,7 @@ import {
 	IContextEstablishmentHook,
 } from '@n8n/decorators';
 import { createContext, Script } from 'node:vm';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 const HttpHeaderExtractorOptionsSchema = z.object({
 	headerName: z.string().default('authorization'),

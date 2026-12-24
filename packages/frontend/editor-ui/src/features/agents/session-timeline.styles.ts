@@ -34,11 +34,13 @@ const COLOR_FAMILIES: Record<TimelineColorKind, ColorFamily> = {
 	'hitl-response': 'blue',
 	'background-task-signal': 'mint',
 	'background-task': 'mint',
+	wakeup: 'purple',
 	idle: 'yellow',
 	subagent: 'mint',
 	approved: 'green',
 	declined: 'neutral',
 	error: 'red',
+	guardrail: 'blue',
 };
 
 /** Event swatches use chart colors. Status swatches keep their status colors. */

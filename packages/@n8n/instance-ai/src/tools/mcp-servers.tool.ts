@@ -190,6 +190,7 @@ async function handleSearch(
 }
 
 async function resumeConnect(
+	context: InstanceAiContext,
 	mcpService: InstanceAiMcpService,
 	serverSlugs: string[],
 	resumeData: z.infer<typeof mcpConnectResumeSchema>,
@@ -207,9 +208,25 @@ async function resumeConnect(
 		return { connectedSlugs, message: outcome + NOT_CONNECTED_GUIDANCE };
 	}
 
+	// The host builds the agent again on resume, so the inventory shows the tools of this run.
+	const loadedSlugs = new Set(
+		(context.connectedMcpServices ?? [])
+			.filter(({ toolNames }) => toolNames.length > 0)
+			.map(({ slug }) => slug),
+	);
+	const ready = connectedSlugs.filter((slug) => loadedSlugs.has(slug));
+	const broken = connectedSlugs.filter((slug) => !loadedSlugs.has(slug));
+
 	return {
 		connectedSlugs,
-		message: `Connected: ${connectedSlugs.join(', ')}. Their tools load on the user's next message. Tell the user the connection worked and ask them to send their request again to continue.`,
+		message: [
+			ready.length > 0 &&
+				`Connected: ${ready.join(', ')}. Their tools are available now. Continue the user's request with them. Do not ask the user to send it again.`,
+			broken.length > 0 &&
+				`Connected, but no tools loaded: ${broken.join(', ')}. ${BROKEN_CONNECTION_HINT}`,
+		]
+			.filter(Boolean)
+			.join('\n\n'),
 	};
 }
 
@@ -219,7 +236,8 @@ async function handleConnect(
 	ctx: McpServersToolContext,
 ): Promise<z.infer<typeof connectOutputSchema>> {
 	const mcpService = requireMcpService(context);
-	if (ctx.resumeData) return await resumeConnect(mcpService, input.serverSlugs, ctx.resumeData);
+	if (ctx.resumeData)
+		return await resumeConnect(context, mcpService, input.serverSlugs, ctx.resumeData);
 
 	const servers = await mcpService.getServers(input.serverSlugs);
 	if (servers.length === 0) {

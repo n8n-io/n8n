@@ -2,10 +2,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+	NODE_WAIT_MS,
 	REPEAT_MS,
 	STALE_MS,
 	WAIT_MS,
 	findPublishedRun,
+	isReady,
 	nodeMismatch,
 	planAlerts,
 	renderAlerts,
@@ -27,8 +29,8 @@ const finding = (id, severity = 'HIGH', pkg = 'zlib') => ({
 const result = (source, status, extra = {}) => ({
 	source,
 	status,
-	pinned: `dhi.io/node:26-alpine@${digest('a')}`,
-	newest: `dhi.io/node:26-alpine@${digest('b')}`,
+	pinned: `alpine:3.24.3@${digest('a')}`,
+	newest: `alpine:3.24.3@${digest('b')}`,
 	platforms: [],
 	...extra,
 });
@@ -43,20 +45,20 @@ const withRemaining = (source, status, findings) =>
 
 describe('planAlerts', () => {
 	it('alerts on each run when a publisher check fails', () => {
-		const failed = result('DHI_REF', 'unverified', {
-			publisher: { verified: false, error: 'no matching signatures' },
+		const failed = result('DEBIAN_IMAGE', 'unverified', {
+			publisher: { verified: false, error: 'the builder is missing' },
 		});
 		const first = planAlerts([failed], {}, { now });
 		const second = planAlerts([failed], first.state, { now: now + DAY });
 		assert.equal(first.alerts.length, 1);
-		assert.match(first.alerts[0], /publisher check failed .*no matching signatures/);
+		assert.match(first.alerts[0], /publisher check failed .*the builder is missing/);
 		assert.equal(second.alerts.length, 1);
 	});
 
 	it('alerts when the newest digest fails the publisher check and an earlier digest is pinned', () => {
-		const pinned = result('DHI_REF', 'ready', {
+		const pinned = result('DISTROLESS_BASE_IMAGE', 'ready', {
 			notPinned: {
-				newest: `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`,
+				newest: `gcr.io/distroless/cc-debian13:latest@${digest('c')}`,
 				status: 'unverified',
 				publishedAt: null,
 				error: 'no signatures found',
@@ -66,15 +68,15 @@ describe('planAlerts', () => {
 		assert.equal(alerts.length, 1);
 		assert.match(
 			alerts[0],
-			/`DHI_REF`: the publisher check failed for `sha256:cccccccccccc…`: no signatures found\. The refresh pins an earlier digest of the tag instead\.$/,
+			/`DISTROLESS_BASE_IMAGE`: the publisher check failed for `sha256:cccccccccccc…`: no signatures found\. The refresh pins an earlier digest of the tag instead\.$/,
 		);
 	});
 
 	it('sends no alert when the newest digest only waits for the gate', () => {
-		const pinned = result('DHI_REF', 'ready', {
+		const pinned = result('DISTROLESS_BASE_IMAGE', 'ready', {
 			notPinned: {
-				newest: `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`,
-				status: 'in-24h-gate',
+				newest: `gcr.io/distroless/cc-debian13:latest@${digest('c')}`,
+				status: 'in-72h-gate',
 				publishedAt: '2026-12-01T20:00:00.000Z',
 				error: null,
 			},
@@ -83,8 +85,10 @@ describe('planAlerts', () => {
 	});
 
 	it('sends no publisher alert for a Node pin that only waits for another Node pin', () => {
-		const held = result('DHI_REF', 'unverified', { heldBy: ['BUILDER_IMAGE'] });
-		const missing = result('DEBIAN_DHI_REF', 'no-publish-time', { heldBy: ['BUILDER_IMAGE'] });
+		const held = result('DEBIAN_BUILDER_IMAGE', 'unverified', { heldBy: ['BUILDER_IMAGE'] });
+		const missing = result('BUILDER_IMAGE', 'no-publish-time', {
+			heldBy: ['DEBIAN_BUILDER_IMAGE'],
+		});
 		const first = planAlerts([held, missing], {}, { now });
 		const second = planAlerts([held, missing], first.state, { now: now + DAY });
 		assert.deepEqual(first.alerts, []);
@@ -122,7 +126,7 @@ describe('planAlerts', () => {
 	it('starts the count again when the publish time comes back', () => {
 		const missing = result('DISTROLESS_BASE_IMAGE', 'no-publish-time');
 		const first = planAlerts([missing], {}, { now });
-		const back = planAlerts([result('DISTROLESS_BASE_IMAGE', 'in-24h-gate')], first.state, {
+		const back = planAlerts([result('DISTROLESS_BASE_IMAGE', 'in-72h-gate')], first.state, {
 			now: now + DAY,
 		});
 		const again = planAlerts([missing], back.state, { now: now + 2 * DAY });
@@ -130,19 +134,19 @@ describe('planAlerts', () => {
 	});
 
 	it('alerts on a manual run that skipped the gate, with the actor', () => {
-		const skipped = result('DHI_REF', 'ready', { gateSkipped: true, autoMerge: false });
+		const skipped = result('ALPINE_IMAGE', 'ready', { gateSkipped: true, autoMerge: false });
 		const { alerts } = planAlerts([skipped], {}, { now, manual: true, actor: 'octocat' });
-		assert.match(alerts[0], /manual run by @octocat skipped the 24-hour gate/);
+		assert.match(alerts[0], /manual run by @octocat skipped the 72-hour gate/);
 		assert.match(alerts[0], /The pin is in the review PR\./);
 		assert.deepEqual(planAlerts([skipped], {}, { now }).alerts, []);
 		const node = { ...skipped, group: 'node' };
 		assert.match(planAlerts([node], {}, { now, manual: true }).alerts[0], /in the Node PR\./);
 	});
 
-	it('alerts on a version update, then again after 7 days', () => {
-		const update = result('DEBIAN_DHI_REF', 'version-update', {
+	it('alerts on a runner Python version update, then again after 7 days', () => {
+		const update = result('PYTHON_IMAGE', 'version-update', {
 			versionUpdate: {
-				ref: `dhi.io/node:26-debian13@${digest('c')}`,
+				ref: `python:3.13.18-alpine3.25@${digest('c')}`,
 				platforms: [
 					{ platform: 'linux/amd64', removed: [finding('CVE-1')] },
 					{ platform: 'linux/arm64', removed: [finding('CVE-1')] },
@@ -154,14 +158,14 @@ describe('planAlerts', () => {
 		const repeat = planAlerts([update], first.state, { now: now + REPEAT_MS });
 		assert.match(
 			first.alerts[0],
-			/version update needed\. `dhi\.io\/node:26-debian13` removes 1 finding\./,
+			/version update needed\. `python:3\.13\.18-alpine3\.25` removes 1 finding\./,
 		);
 		assert.deepEqual(quiet.alerts, []);
 		assert.equal(repeat.alerts.length, 1);
 	});
 
 	it('counts a fixable finding from the first run that saw it', () => {
-		const source = withRemaining('DHI_REF', 'no-upstream-fix', [finding('CVE-1')]);
+		const source = withRemaining('ALPINE_IMAGE', 'no-upstream-fix', [finding('CVE-1')]);
 		const first = planAlerts([source], {}, { now });
 		const early = planAlerts([source], first.state, { now: now + STALE_MS - DAY });
 		const stale = planAlerts([source], first.state, { now: now + STALE_MS });
@@ -174,11 +178,11 @@ describe('planAlerts', () => {
 	});
 
 	it('repeats a stale finding every 7 days and drops a fixed one', () => {
-		const state = { findings: { 'DHI_REF CVE-1 zlib': ago(STALE_MS) } };
-		const source = withRemaining('DHI_REF', 'no-upstream-fix', [finding('CVE-1')]);
+		const state = { findings: { 'ALPINE_IMAGE CVE-1 zlib': ago(STALE_MS) } };
+		const source = withRemaining('ALPINE_IMAGE', 'no-upstream-fix', [finding('CVE-1')]);
 		const first = planAlerts([source], state, { now });
 		const quiet = planAlerts([source], first.state, { now: now + DAY });
-		const fixed = planAlerts([withRemaining('DHI_REF', 'current', [])], first.state, {
+		const fixed = planAlerts([withRemaining('ALPINE_IMAGE', 'current', [])], first.state, {
 			now: now + DAY,
 		});
 		assert.equal(first.alerts.length, 1);
@@ -194,10 +198,10 @@ describe('planAlerts', () => {
 		]).flat();
 		const state = {
 			findings: Object.fromEntries(
-				findings.map((f) => [`DEBIAN_DHI_REF ${f.id} ${f.pkg}`, ago(STALE_MS)]),
+				findings.map((f) => [`DEBIAN_IMAGE ${f.id} ${f.pkg}`, ago(STALE_MS)]),
 			),
 		};
-		const source = withRemaining('DEBIAN_DHI_REF', 'no-upstream-fix', findings);
+		const source = withRemaining('DEBIAN_IMAGE', 'no-upstream-fix', findings);
 		const [alert] = planAlerts([source], state, { now }).alerts;
 		assert.match(alert, /12 findings fixable/);
 		assert.match(alert, /CVE-0 \(HIGH: libkrb5-3, libk5crypto3\)/);
@@ -206,30 +210,30 @@ describe('planAlerts', () => {
 	});
 
 	it('leaves a source that needs a version update to the version-update alert', () => {
-		const state = { findings: { 'DHI_REF CVE-1 zlib': ago(STALE_MS) } };
+		const state = { findings: { 'ALPINE_IMAGE CVE-1 zlib': ago(STALE_MS) } };
 		const source = {
-			...withRemaining('DHI_REF', 'version-update', [finding('CVE-1')]),
-			versionUpdate: { ref: `dhi.io/node:26-alpine@${digest('c')}`, platforms: [] },
+			...withRemaining('ALPINE_IMAGE', 'version-update', [finding('CVE-1')]),
+			versionUpdate: { ref: `alpine:3.24@${digest('c')}`, platforms: [] },
 		};
 		const { alerts, state: next } = planAlerts([source], state, { now });
 		assert.equal(alerts.length, 1);
 		assert.match(alerts[0], /version update needed/);
-		assert.equal(next.findings['DHI_REF CVE-1 zlib'], ago(STALE_MS));
+		assert.equal(next.findings['ALPINE_IMAGE CVE-1 zlib'], ago(STALE_MS));
 	});
 
 	it('alerts on a stale finding of any severity', () => {
-		const state = { findings: { 'DHI_REF CVE-2 zlib': ago(STALE_MS) } };
-		const source = withRemaining('DHI_REF', 'no-upstream-fix', [finding('CVE-2', 'LOW')]);
+		const state = { findings: { 'ALPINE_IMAGE CVE-2 zlib': ago(STALE_MS) } };
+		const source = withRemaining('ALPINE_IMAGE', 'no-upstream-fix', [finding('CVE-2', 'LOW')]);
 		const [alert] = planAlerts([source], state, { now }).alerts;
 		assert.match(alert, /CVE-2 \(LOW: zlib\)/);
 	});
 
-	it('skips the finding alerts for PYTHON_IMAGE, which apk upgrade fixes at build time', () => {
+	it('alerts on stale packages inherited from the runner Python image', () => {
 		const state = { findings: { 'PYTHON_IMAGE CVE-1 zlib': ago(STALE_MS) } };
 		const source = withRemaining('PYTHON_IMAGE', 'no-upstream-fix', [finding('CVE-1')]);
 		const { alerts, state: next } = planAlerts([source], state, { now });
-		assert.deepEqual(alerts, []);
-		assert.deepEqual(next.findings, {});
+		assert.match(alerts[0], /`PYTHON_IMAGE`: 1 finding fixable for 7 days/);
+		assert.equal(next.findings['PYTHON_IMAGE CVE-1 zlib'], ago(STALE_MS));
 	});
 });
 
@@ -242,8 +246,8 @@ describe('nodeMismatch', () => {
 			),
 		].join('\n');
 	const aligned = {
-		DHI_REF: '26.13.1-alpine3.24-dev',
-		DEBIAN_DHI_REF: '26.13.1-debian13-dev',
+		ALPINE_IMAGE: '3.24.3',
+		DEBIAN_IMAGE: 'trixie-slim',
 		BUILDER_IMAGE: '26.13.1-alpine3.24',
 		DEBIAN_BUILDER_IMAGE: '26.13.1-trixie-slim',
 		RUNTIME_IMAGE: `26.13.1-${'a'.repeat(40)}`,
@@ -307,12 +311,77 @@ describe('planAlerts for the Node pins', () => {
 	});
 });
 
+describe('isReady', () => {
+	it('reads the auto-merge decision from the PR body', () => {
+		assert.equal(isReady('Intro.\n\n**Ready for auto-merge: yes.**\n'), true);
+		assert.equal(isReady('**Ready for auto-merge: no.** A person must review this PR.'), false);
+		assert.equal(isReady(null), false);
+	});
+});
+
+describe('planAlerts for a Node update that waits', () => {
+	const waiting = (security = false) => ({
+		source: 'NODE_VERSION',
+		status: 'node-waiting',
+		platforms: [],
+		waiting: { version: '26.14.2', tags: ['node:26.14.2-alpine3.24'], security },
+	});
+
+	it('alerts after 3 days, then every 7 days', () => {
+		const first = planAlerts([waiting()], {}, { now });
+		const early = planAlerts([waiting()], first.state, { now: now + 2 * DAY });
+		const late = planAlerts([waiting()], first.state, { now: now + NODE_WAIT_MS });
+		const quiet = planAlerts([waiting()], late.state, { now: now + NODE_WAIT_MS + DAY });
+		assert.deepEqual(first.alerts, []);
+		assert.deepEqual(first.state.nodeWaiting, {
+			version: '26.14.2',
+			since: new Date(now).toISOString(),
+		});
+		assert.deepEqual(early.alerts, []);
+		assert.deepEqual(late.alerts, [
+			'Node `26.14.2` waits for 3 days, because these tags are missing: `node:26.14.2-alpine3.24`. Check the tags, or update the Node pins by hand.',
+		]);
+		assert.deepEqual(quiet.alerts, []);
+	});
+
+	it('alerts after 48 hours for a security release', () => {
+		const first = planAlerts([waiting(true)], {}, { now });
+		const late = planAlerts([waiting(true)], first.state, { now: now + WAIT_MS });
+		assert.match(late.alerts[0], /^Node `26\.14\.2` \(security release\) waits for 2 days/);
+	});
+
+	it('keeps the start of the wait through a run that could not check for a Node update', () => {
+		const failed = {
+			source: 'NODE_VERSION',
+			status: 'node-check-failed',
+			platforms: [],
+			error: 'timeout',
+		};
+		const first = planAlerts([waiting()], {}, { now });
+		const gap = planAlerts([failed], first.state, { now: now + DAY });
+		const late = planAlerts([waiting()], gap.state, { now: now + NODE_WAIT_MS });
+		assert.deepEqual(gap.state.nodeWaiting, first.state.nodeWaiting);
+		assert.match(late.alerts[0], /^Node `26\.14\.2` waits for 3 days/);
+	});
+
+	it('starts again for a new version, and forgets a version that no longer waits', () => {
+		const first = planAlerts([waiting()], {}, { now });
+		const other = { ...waiting(), waiting: { ...waiting().waiting, version: '26.14.3' } };
+		const next = planAlerts([other], first.state, { now: now + NODE_WAIT_MS });
+		const done = planAlerts([], first.state, { now: now + NODE_WAIT_MS });
+		assert.deepEqual(next.alerts, []);
+		assert.equal(next.state.nodeWaiting.version, '26.14.3');
+		assert.equal(done.state.nodeWaiting, undefined);
+	});
+});
+
 describe('planAlerts for the refresh PRs and the chains', () => {
 	const pr = (branch, extra = {}) => ({
 		number: 45000,
 		url: 'https://github.com/n8n-io/n8n/pull/45000',
 		branch,
 		createdAt: ago(DAY),
+		ready: branch !== 'base-image-refresh/review',
 		failedChecks: [],
 		...extra,
 	});
@@ -335,12 +404,21 @@ describe('planAlerts for the refresh PRs and the chains', () => {
 		]);
 	});
 
-	it('alerts when the daily or the review PR stays open for 48 hours', () => {
+	it('alerts when the daily, the review, the Node or the rebuild PR stays open for 48 hours', () => {
 		const old = { createdAt: ago(WAIT_MS + DAY) };
 		const young = planAlerts([], {}, { now, prs: [pr('base-image-refresh/review')] });
 		const review = planAlerts([], {}, { now, prs: [pr('base-image-refresh/review', old)] });
 		const daily = planAlerts([], {}, { now, prs: [pr('base-image-refresh/daily', old)] });
 		const node = planAlerts([], {}, { now, prs: [pr('base-image-refresh/node', old)] });
+		const held = planAlerts(
+			[],
+			{},
+			{
+				now,
+				prs: [pr('base-image-refresh/node', { ...old, ready: false })],
+			},
+		);
+		const rebuild = planAlerts([], {}, { now, prs: [pr('base-image-refresh/rebuild', old)] });
 		const chain = planAlerts(
 			[],
 			{},
@@ -352,7 +430,9 @@ describe('planAlerts for the refresh PRs and the chains', () => {
 		assert.deepEqual(young.alerts, []);
 		assert.match(review.alerts[0], /#45000> waits for a review\. It is open for 3 days\./);
 		assert.match(daily.alerts[0], /#45000> is open for 3 days without a merge\./);
-		assert.match(node.alerts[0], /#45000> waits for a review\. It is open for 3 days\./);
+		assert.match(node.alerts[0], /#45000> is open for 3 days without a merge\./);
+		assert.match(held.alerts[0], /#45000> waits for a review\. It is open for 3 days\./);
+		assert.match(rebuild.alerts[0], /#45000> is open for 3 days without a merge\./);
 		assert.deepEqual(chain.alerts, []);
 		assert.deepEqual(chain.state.lastAlert, {});
 	});
@@ -413,15 +493,15 @@ describe('findPublishedRun', () => {
 
 describe('renderAlerts', () => {
 	it('links the run and lists each alert', () => {
-		const text = renderAlerts(['`DHI_REF`: one.', '`DEBIAN_DHI_REF`: two.'], {
+		const text = renderAlerts(['`ALPINE_IMAGE`: one.', '`DEBIAN_IMAGE`: two.'], {
 			runUrl: 'https://github.com/n8n-io/n8n/actions/runs/3',
 		});
 		assert.equal(
 			text,
 			[
 				'*Base image refresh needs a person* (<https://github.com/n8n-io/n8n/actions/runs/3|run>)',
-				'• `DHI_REF`: one.',
-				'• `DEBIAN_DHI_REF`: two.',
+				'• `ALPINE_IMAGE`: one.',
+				'• `DEBIAN_IMAGE`: two.',
 			].join('\n'),
 		);
 	});

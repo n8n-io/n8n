@@ -22,10 +22,18 @@ function rulesEqual(a: readonly PolicyRule[], b: readonly PolicyRule[]): boolean
 	return isDeepStrictEqual([...a], [...b]);
 }
 
-@Service()
-export class TypeAvailabilityPolicyRepository extends BaseRepository<TypeAvailabilityPolicy> {
+class TypeAvailabilityPolicyTable extends BaseRepository<TypeAvailabilityPolicy> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(TypeAvailabilityPolicy, dataSource.manager, transactionRunner);
+	}
+}
+
+@Service()
+export class TypeAvailabilityPolicyRepository {
+	private readonly table: TypeAvailabilityPolicyTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new TypeAvailabilityPolicyTable(dataSource, transactionRunner);
 	}
 
 	/** Postgres only — see `TypeAvailabilityPolicyScopeRepository.forUpdateLock`. */
@@ -49,7 +57,7 @@ export class TypeAvailabilityPolicyRepository extends BaseRepository<TypeAvailab
 		ctx: OperationContext,
 		forUpdate = false,
 	): Promise<TypeAvailabilityPolicy | null> {
-		const manager = this.managerFor(ctx);
+		const manager = this.table.managerFor(ctx);
 		return await manager.findOne(TypeAvailabilityPolicy, {
 			where: { id, kind },
 			...(forUpdate ? this.forUpdateLock(manager) : {}),
@@ -73,7 +81,7 @@ export class TypeAvailabilityPolicyRepository extends BaseRepository<TypeAvailab
 	): Promise<TypeAvailabilityPolicy[]> {
 		if (ids.length === 0) return [];
 
-		const manager = this.managerFor(ctx);
+		const manager = this.table.managerFor(ctx);
 		const found: TypeAvailabilityPolicy[] = [];
 		for (const batch of chunkIds([...ids].sort())) {
 			const rows = await manager.find(TypeAvailabilityPolicy, {
@@ -89,7 +97,7 @@ export class TypeAvailabilityPolicyRepository extends BaseRepository<TypeAvailab
 
 	/** Every policy document of one kind, for the document-library listing screen. */
 	async findByKind(kind: string, ctx: OperationContext): Promise<TypeAvailabilityPolicy[]> {
-		return await this.managerFor(ctx).findBy(TypeAvailabilityPolicy, { kind });
+		return await this.table.managerFor(ctx).findBy(TypeAvailabilityPolicy, { kind });
 	}
 
 	/**
@@ -103,7 +111,7 @@ export class TypeAvailabilityPolicyRepository extends BaseRepository<TypeAvailab
 		limit: number,
 		ctx: OperationContext,
 	): Promise<{ items: TypeAvailabilityPolicy[]; count: number }> {
-		const [items, count] = await this.managerFor(ctx).findAndCount(TypeAvailabilityPolicy, {
+		const [items, count] = await this.table.managerFor(ctx).findAndCount(TypeAvailabilityPolicy, {
 			where: { kind },
 			order: { createdAt: 'ASC', id: 'ASC' },
 			skip: offset,
@@ -114,14 +122,14 @@ export class TypeAvailabilityPolicyRepository extends BaseRepository<TypeAvailab
 	}
 
 	async createPolicy(input: NewPolicy, ctx: OperationContext): Promise<TypeAvailabilityPolicy> {
-		const policy = this.create({
+		const policy = this.table.create({
 			kind: input.kind,
 			rules: [...input.rules],
 			updatedBy: input.updatedBy,
 			version: 1,
 		});
 
-		return await this.managerFor(ctx).save(TypeAvailabilityPolicy, policy);
+		return await this.table.managerFor(ctx).save(TypeAvailabilityPolicy, policy);
 	}
 
 	/**
@@ -142,7 +150,7 @@ export class TypeAvailabilityPolicyRepository extends BaseRepository<TypeAvailab
 		updatedBy: string,
 		ctx: OperationContext,
 	): Promise<TypeAvailabilityPolicy | null> {
-		return await this.runInTransaction(ctx, async (tx) => {
+		return await this.table.runInTransaction(ctx, async (tx) => {
 			const policy = await tx.findOneBy(TypeAvailabilityPolicy, { id });
 			if (!policy) return null;
 			if (rulesEqual(policy.rules, rules)) return policy;
@@ -160,6 +168,6 @@ export class TypeAvailabilityPolicyRepository extends BaseRepository<TypeAvailab
 	 * scopes.
 	 */
 	async deletePolicy(id: string, ctx: OperationContext): Promise<void> {
-		await this.managerFor(ctx).delete(TypeAvailabilityPolicy, { id });
+		await this.table.managerFor(ctx).delete(TypeAvailabilityPolicy, { id });
 	}
 }

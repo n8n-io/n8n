@@ -1,6 +1,6 @@
 import type { InstanceAiRunDebugResponse, InstanceAiRunDebugStep } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { usageTokens } from '../utils/conversation-text';
 

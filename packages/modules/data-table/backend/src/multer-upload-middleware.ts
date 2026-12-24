@@ -12,7 +12,7 @@ import { extname } from 'path';
 import { BadRequestError } from '@n8n/errors';
 
 import { DataTableSizeValidator } from './data-table-size-validator.service';
-import { DataTableRepository } from './data-table.repository';
+import { DataTableStorageService } from './data-table-storage.service';
 import {
 	type AuthenticatedRequestWithFile,
 	type MulterDestinationCallback,
@@ -33,7 +33,7 @@ export class MulterUploadMiddleware implements UploadMiddleware {
 	constructor(
 		private readonly globalConfig: GlobalConfig,
 		private readonly sizeValidator: DataTableSizeValidator,
-		private readonly dataTableRepository: DataTableRepository,
+		private readonly dataTableStorageService: DataTableStorageService,
 		private readonly logger: Logger,
 	) {
 		this.uploadDir = this.globalConfig.dataTable.uploadDir;
@@ -123,7 +123,7 @@ export class MulterUploadMiddleware implements UploadMiddleware {
 		let usedBytes: number;
 		try {
 			const sizeData = await this.sizeValidator.getCachedSizeData(async () => {
-				return await this.dataTableRepository.findDataTablesSize();
+				return await this.dataTableStorageService.findDataTablesSize();
 			});
 			const tempBytes = await this.getUploadDirSize();
 			usedBytes = sizeData.totalBytes + tempBytes;

@@ -1,3 +1,4 @@
+import { loadOutputSchema } from 'n8n-core';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import { accumulateTokenUsage } from 'n8n-workflow';
 import type {
@@ -6,11 +7,13 @@ import type {
 	INodeExecutionData,
 	NodeOperationError,
 } from 'n8n-workflow';
+import path from 'node:path';
 import { OpenAI } from 'openai';
 import type { Mocked } from 'vitest';
 
 import { CustomModelEndpoint } from '../CustomModelEndpoint.node';
 
+import { CHAT_COMPLETIONS_FORMAT } from '@utils/custom-model-endpoint/descriptions';
 import {
 	createCustomModelEndpointConfig,
 	OPENAI_CREDENTIAL,
@@ -426,6 +429,58 @@ describe('CustomModelEndpoint', () => {
 			message: 'Blocked by SSRF policy',
 			description: 'Allow the host on the credential.',
 			context: { itemIndex: 1 },
+		});
+	});
+
+	describe('a connection that fails', () => {
+		const coded = (message: string, code: string) => Object.assign(new Error(message), { code });
+		// The OpenAI SDK wraps what undici throws, and undici wraps what Node throws
+		const unreachable = (cause: Error) =>
+			new Error('Connection error.', { cause: new TypeError('fetch failed', { cause }) });
+		const refused = coded('connect ECONNREFUSED 127.0.0.1:1234', 'ECONNREFUSED');
+
+		const REFUSED = 'The service refused the connection - perhaps it is offline';
+
+		it.each([
+			['a refused port', refused, REFUSED],
+			[
+				'localhost, where Node leaves the message empty',
+				Object.assign(new AggregateError([refused], ''), { code: 'ECONNREFUSED' }),
+				REFUSED,
+			],
+			[
+				'a host that does not resolve',
+				coded('getaddrinfo ENOTFOUND no-such-host.invalid', 'ENOTFOUND'),
+				'The connection cannot be established, this usually occurs due to an incorrect host (domain) value',
+			],
+			[
+				'a certificate the client does not trust',
+				coded('self-signed certificate', 'DEPTH_ZERO_SELF_SIGNED_CERT'),
+				'self-signed certificate',
+			],
+		])(
+			"names %s, not 'fetch failed', in the same words with Continue On Fail",
+			async (_name, cause, expected) => {
+				create.mockRejectedValueOnce(unreachable(cause));
+				await expect(run()).rejects.toMatchObject({ message: expected });
+
+				create.mockRejectedValueOnce(unreachable(cause));
+				const ctx = contextWith();
+				ctx.continueOnFail = vi.fn().mockReturnValue(true);
+
+				const [item] = (await new CustomModelEndpoint().execute.call(ctx))[0];
+
+				expect(item.json).toEqual({ error: expected });
+			},
+		);
+
+		it('throws the reason in the words n8n uses for it', async () => {
+			create.mockRejectedValueOnce(unreachable(refused));
+
+			await expect(run()).rejects.toMatchObject({
+				message: REFUSED,
+				messages: ['connect ECONNREFUSED 127.0.0.1:1234'],
+			});
 		});
 	});
 
@@ -987,6 +1042,104 @@ describe('CustomModelEndpoint', () => {
 
 		expect(ctx.getCredentials).toHaveBeenCalledWith(OPENAI_CREDENTIAL);
 		expect(transportOptions(0).credentialType).toBe(OPENAI_CREDENTIAL);
+	});
+
+	it('lists itself with the other vendor nodes, so search finds it from any step', () => {
+		expect(new CustomModelEndpoint().description.codex?.subcategories?.AI).toEqual([
+			'Agents',
+			'Miscellaneous',
+			'Root Nodes',
+		]);
+	});
+
+	// The n8n Assistant mocks this node and the workflow SDK types it from these files, and
+	// nothing else compares them with a real run
+	describe('output schemas', () => {
+		type Schema = {
+			type?: string | string[];
+			required?: string[];
+			properties: Record<string, Schema>;
+		};
+
+		const jsonType = (value: unknown) =>
+			value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+
+		const expectDeclaredType = (value: unknown, schema: Schema) => {
+			if (schema.type) expect([schema.type].flat()).toContain(jsonType(value));
+		};
+
+		it.each([
+			{
+				format: 'Chat Completions',
+				params: {},
+				bodies: [
+					answer(),
+					answer({
+						choices: [
+							{
+								message: {
+									content: null,
+									tool_calls: [
+										{ id: 'c1', type: 'function', function: { name: 'f', arguments: '{}' } },
+									],
+								},
+								finish_reason: 'tool_calls',
+							},
+						],
+					}),
+					answer({
+						choices: [{ message: { content: null, refusal: 'No.' }, finish_reason: null }],
+						usage: null,
+					}),
+				],
+			},
+			{
+				format: 'Responses',
+				params: RESPONSES,
+				bodies: [
+					responsesAnswer(),
+					responsesAnswer({
+						output: [{ type: 'function_call', call_id: 'c1', name: 'f', arguments: '{}' }],
+					}),
+					responsesAnswer({
+						status: null,
+						usage: null,
+						output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'No.' }] }],
+					}),
+				],
+			},
+		])('emits $format items that its output schema describes', async ({ params, bodies }) => {
+			const schema = loadOutputSchema({
+				nodeDir: path.join(__dirname, '..'),
+				version: 1,
+				versionFallback: true,
+				parameters: params,
+				parameterDefaults: { apiFormat: CHAT_COMPLETIONS_FORMAT },
+			}) as Schema;
+			const client = params === RESPONSES ? responsesPost : create;
+			const emitted = new Set<string>();
+
+			for (const body of bodies) {
+				client.mockResolvedValue(body);
+				const [{ json: item }] = await run(params);
+
+				expect(Object.keys(item)).toEqual(expect.arrayContaining(schema.required ?? []));
+				for (const [key, value] of Object.entries(item)) {
+					expect(schema.properties).toHaveProperty(key);
+					expectDeclaredType(value, schema.properties[key]);
+					emitted.add(key);
+				}
+
+				// The gateway's body passes through: it may add fields, and a listed one keeps its type
+				const response = item.response as Record<string, unknown>;
+				for (const [key, declared] of Object.entries(schema.properties.response.properties)) {
+					if (key in response) expectDeclaredType(response[key], declared);
+				}
+			}
+
+			// A field the node no longer sends would otherwise stay in the schema
+			expect([...emitted].sort()).toEqual(Object.keys(schema.properties).sort());
+		});
 	});
 });
 

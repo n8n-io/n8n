@@ -1,4 +1,3 @@
-import type { AgentsConfig } from '@n8n/config';
 import type { FolderService } from '@/services/folder.service';
 import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
 import type { AgentServiceAccountService } from '@/modules/agents/agent-service-account.service';
@@ -8,6 +7,7 @@ import type { AgentApprovalCleanupService } from '@/modules/agents/approval/agen
 import {
 	DEFAULT_AGENT_PERSONALISATION,
 	N8N_CHAT_INTEGRATION_TYPE,
+	type AgentSkillVersionInfo,
 	type ListAgentsOptions,
 } from '@n8n/api-types';
 import type { LicenseState } from '@n8n/backend-common';
@@ -29,9 +29,11 @@ import { mockLogger } from '@n8n/backend-test-utils';
 import {
 	GLOBAL_MEMBER_ROLE,
 	type Folder,
+	type Project,
 	type ProjectRelationRepository,
 	type TagEntity,
 	type TransactionRunner,
+	type CredentialsRepository,
 	type User,
 	type WorkflowRepository,
 	type ProjectRepository,
@@ -48,7 +50,6 @@ import { ConflictError, ForbiddenError, NotFoundError, UserError } from '@n8n/er
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import type { AgentKnowledgeService } from '../agent-knowledge.service';
 import type { AgentExecutionService } from '../agent-execution.service';
-import type { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentTaskService } from '../agent-task.service';
 import type { AgentTestChatService } from '../agent-test-chat.service';
 import { AgentsService } from '../agents.service';
@@ -67,6 +68,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import type { TagService } from '@/services/tag.service';
 import type { AgentPolicyService } from '../agent-policy.service';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 const agentId = vi.hoisted(() => 'agent-1');
 
@@ -106,7 +108,6 @@ function makeService() {
 	const projectRelationRepository = mock<ProjectRelationRepository>();
 	const projectRepository = mock<ProjectRepository>();
 	const agentKnowledgeService = mock<AgentKnowledgeService>();
-	const runtimeCacheService = mock<AgentRuntimeCacheService>();
 	const testChatService = mock<AgentTestChatService>();
 	const agentTaskService = mock<AgentTaskService>();
 	const agentTaskRepository = mock<AgentTaskRepository>();
@@ -134,6 +135,7 @@ function makeService() {
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			eventService,
 			// EOF Experiment cleanup
+			mock<CredentialsRepository>(),
 		),
 		skillVersionTelemetry,
 	);
@@ -196,7 +198,6 @@ function makeService() {
 		},
 	);
 	const logger = mockLogger();
-	const agentsConfig = mock<AgentsConfig>({ allowReportingTraces: false });
 	const service = new AgentsService(
 		logger,
 		agentRepository,
@@ -204,7 +205,6 @@ function makeService() {
 		projectRepository,
 		mock<AgentChatAttachmentService>(),
 		agentKnowledgeService,
-		runtimeCacheService,
 		testChatService,
 		agentTaskRepository,
 		subAgentCleanupService,
@@ -226,13 +226,12 @@ function makeService() {
 		folderService,
 		licenseState,
 		agentServiceAccount,
-		agentsConfig,
 		skillVersionTelemetry,
+		mock<CustomFieldValuesProxyService>(),
 	);
 
 	return {
 		service,
-		agentsConfig,
 		logger,
 		folderService,
 		licenseState,
@@ -247,7 +246,6 @@ function makeService() {
 		projectRelationRepository,
 		projectRepository,
 		agentKnowledgeService,
-		runtimeCacheService,
 		testChatService,
 		agentTaskService,
 		agentTaskRepository,
@@ -407,12 +405,12 @@ describe('AgentsService', () => {
 	});
 
 	it.each([
-		['user', undefined, TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '3'],
-		['user', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '3'],
-		['builder', undefined, TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '3'],
-		['builder', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '3'],
-		['mcp', undefined, TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '2'],
-		['mcp', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '2'],
+		['user', undefined, TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '4'],
+		['user', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '4'],
+		['builder', undefined, TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '4'],
+		['builder', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '4'],
+		['mcp', undefined, TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '3'],
+		['mcp', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '3'],
 	] as const)(
 		'reports a committed %s creation with model %s',
 		async (createdBy, model, entry, version) => {
@@ -780,18 +778,6 @@ describe('AgentsService', () => {
 		expect(skillRefs.createDraftRefs).toHaveBeenCalledWith(saved, [], {}, null, expect.anything());
 	});
 
-	it('collects the traces of a new agent when the instance allows trace reporting', async () => {
-		const { service, agentRepository, agentsConfig } = makeService();
-		agentsConfig.allowReportingTraces = true;
-		mockCreateReturning(agentRepository, makeAgent());
-
-		await service.create(projectId, 'Support Agent', { actor });
-
-		expect(agentRepository.create).toHaveBeenCalledWith(
-			expect.objectContaining({ collectTraces: true }),
-		);
-	});
-
 	it('creates an agent with a resolved default model and credential', async () => {
 		const { service, agentRepository } = makeService();
 		const saved = makeAgent();
@@ -1116,7 +1102,7 @@ describe('AgentsService', () => {
 			expect(eventService.emit).toHaveBeenCalledWith('agent-saved', { agentId: saved.id });
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT,
-				expect.objectContaining({ event_version: '3', model: 'anthropic/claude-sonnet-5-5' }),
+				expect.objectContaining({ event_version: '4', model: 'anthropic/claude-sonnet-5-5' }),
 			);
 		});
 
@@ -1322,7 +1308,6 @@ describe('AgentsService', () => {
 			service,
 			agentRepository,
 			agentKnowledgeService,
-			runtimeCacheService,
 			testChatService,
 			agentTaskService,
 			chatIntegrationService,
@@ -1358,7 +1343,6 @@ describe('AgentsService', () => {
 			type: 'telegram',
 			credentialId: 'telegram-1',
 		});
-		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 		expect(subAgentCleanupService.removeSubAgentFromParents).toHaveBeenCalledWith(
 			agentId,
 			projectId,
@@ -2117,23 +2101,57 @@ describe('AgentsService', () => {
 	});
 
 	describe('findListableByUserPaginated', () => {
-		const user = { id: 'user-1' } as unknown as User;
+		it.each<Record<string, AgentSkillVersionInfo>>([
+			{},
+			{ 'skill-1': { draft: 2, published: 1, latest: 2, pinned: false } },
+		])(
+			'loads project metadata with skill versions %j for projects where the user holds agent:list',
+			async (skillVersions) => {
+				const {
+					service,
+					agentRepository,
+					projectRelationRepository,
+					projectScopeService,
+					skillRefs,
+				} = makeService();
+				const options: ListAgentsOptions = { offset: 0, limit: 10 };
+				const project = mock<Project>({ id: projectId, name: 'Support Team' });
+				const response = {
+					count: 1,
+					data: [makeAgent({ project })],
+				};
+				projectScopeService.getProjectIds.mockResolvedValue(['project-1', 'project-2']);
+				agentRepository.findByProjectIdsPaginated.mockResolvedValue(response);
+				skillRefs.findSkillVersionsForAgents.mockResolvedValue(new Map([[agentId, skillVersions]]));
 
-		it('scopes to agent:list, the scope the project list route requires', async () => {
-			const { service, agentRepository, projectRelationRepository, projectScopeService } =
-				makeService();
-			projectScopeService.getProjectIds.mockResolvedValue(['project-1', 'project-2']);
+				await expect(service.findListableByUserPaginated(user, options)).resolves.toEqual({
+					count: 1,
+					data: [expect.objectContaining({ id: agentId, project, skillVersions })],
+				});
+
+				expect(projectScopeService.getProjectIds).toHaveBeenCalledWith(user, ['agent:list']);
+				expect(projectRelationRepository.findAllByUser).not.toHaveBeenCalled();
+				expect(agentRepository.findByProjectIdsPaginated).toHaveBeenCalledWith(
+					['project-1', 'project-2'],
+					options,
+					{ withProject: true },
+				);
+			},
+		);
+
+		it('passes an empty project list when the user has no listable projects', async () => {
+			const { service, agentRepository, projectScopeService } = makeService();
+			const options: ListAgentsOptions = { offset: 0, limit: 10 };
+			projectScopeService.getProjectIds.mockResolvedValue([]);
 			agentRepository.findByProjectIdsPaginated.mockResolvedValue({ count: 0, data: [] });
-			const options = { offset: 0, limit: 10 };
 
-			await service.findListableByUserPaginated(user, options);
-
-			expect(projectScopeService.getProjectIds).toHaveBeenCalledWith(user, ['agent:list']);
-			expect(projectRelationRepository.findAllByUser).not.toHaveBeenCalled();
-			expect(agentRepository.findByProjectIdsPaginated).toHaveBeenCalledWith(
-				['project-1', 'project-2'],
-				options,
-			);
+			await expect(service.findListableByUserPaginated(user, options)).resolves.toEqual({
+				count: 0,
+				data: [],
+			});
+			expect(agentRepository.findByProjectIdsPaginated).toHaveBeenCalledWith([], options, {
+				withProject: true,
+			});
 		});
 
 		it('passes a null project scope through, so a global role sees every project', async () => {
@@ -2144,7 +2162,9 @@ describe('AgentsService', () => {
 
 			await service.findListableByUserPaginated(user, options);
 
-			expect(agentRepository.findByProjectIdsPaginated).toHaveBeenCalledWith(null, options);
+			expect(agentRepository.findByProjectIdsPaginated).toHaveBeenCalledWith(null, options, {
+				withProject: true,
+			});
 		});
 	});
 
