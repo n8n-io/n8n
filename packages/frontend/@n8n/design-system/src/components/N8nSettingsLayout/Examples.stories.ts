@@ -42,6 +42,7 @@ import N8nText from '../N8nText';
 
 const meta = {
 	title: 'Areas/Settings/Examples',
+	tags: ['visual'],
 	component: N8nSettingsLayout,
 	parameters: {
 		docs: {

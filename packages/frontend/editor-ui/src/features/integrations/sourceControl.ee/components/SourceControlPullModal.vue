@@ -4,6 +4,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import {
+	SOURCE_CONTROL_DIALOG_Z_INDEX,
 	SOURCE_CONTROL_PULL_MODAL_KEY,
 	SOURCE_CONTROL_PULL_RESULT_MODAL_KEY,
 } from '../sourceControl.constants';
@@ -429,6 +430,17 @@ const otherFilesText = computed(() => {
 	return parts.join(', ');
 });
 
+function getTransferText(file: SourceControlledFile) {
+	const localProject = file.owner?.projectName ?? '';
+	return file.transferTo === null
+		? i18n.baseText('settings.sourceControl.modals.pull.moveToPersonal', {
+				interpolate: { localProject },
+			})
+		: i18n.baseText('settings.sourceControl.modals.pull.moveOwner', {
+				interpolate: { localProject, incomingProject: file.transferTo ?? '' },
+			});
+}
+
 function close() {
 	// Clear the store here. router.back() drops the query that opened this
 	// dialog when that history entry exists. A deep link has no entry to pop.
@@ -521,6 +533,7 @@ onMounted(() => {
 		size="2xlarge"
 		:container-class="$style.fixedHeight"
 		:data-test-id="`${SOURCE_CONTROL_PULL_MODAL_KEY}-modal`"
+		:z-index="SOURCE_CONTROL_DIALOG_Z_INDEX"
 		@update:open="onDialogOpenUpdate"
 	>
 		<N8nDialogHeader :class="$style.dialogHeader">
@@ -643,6 +656,7 @@ onMounted(() => {
 													: row.count,
 											row.id,
 											row.depth,
+											row.type === 'file' ? row.file.transferTo : undefined,
 										]"
 										:data-index="index"
 									>
@@ -746,6 +760,13 @@ onMounted(() => {
 														{{ i18n.baseText('settings.sourceControl.modals.pull.willBeArchived') }}
 													</N8nText>
 												</div>
+												<N8nText
+													v-if="row.file.transferTo !== undefined && !isBlockedByPolicy(row.file)"
+													color="text-light"
+													step="2xs"
+												>
+													{{ getTransferText(row.file) }}
+												</N8nText>
 											</div>
 											<span :class="[$style.badges]">
 												<N8nHoverCard

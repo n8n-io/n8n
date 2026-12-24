@@ -39,7 +39,11 @@ export class OAuthServerModule implements ModuleInterface {
 			await import('./oauth.controller.js');
 			await import('./oauth-consent.controller.js');
 			await import('./oauth-clients.controller.js');
+		}
 
+		// Main and webhook processes admit requests at the surfaces, so both count the usage
+		// of service accounts. A worker admits none.
+		if (instanceType === 'main' || instanceType === 'webhook') {
 			// The module resolves the service on purpose, so the flusher is registered even if the relay changes.
 			const { ServiceAccountUsageTelemetryService } = await import(
 				'./service-account-usage-telemetry.service.js'

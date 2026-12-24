@@ -32,7 +32,7 @@ const CALLBACK_PATH = 'mcp-oauth-e2e-callback';
 test.describe(
 	'MCP OAuth',
 	{
-		annotation: [{ type: 'owner', description: 'Context' }],
+		annotation: [{ type: 'owner', description: 'AI Surfaces' }],
 	},
 	() => {
 		test.describe.configure({ mode: 'serial' });
@@ -280,7 +280,9 @@ test.describe(
 		});
 
 		test.describe('Refresh tokens', () => {
-			test('should rotate the refresh token and invalidate the previous one', async ({ api }) => {
+			test('should rotate the refresh token and answer a repeated request with the current tokens', async ({
+				api,
+			}) => {
 				const { client, tokens } = await api.mcpOauth.completeAuthorizationCodeFlow();
 
 				const refreshResponse = await api.mcpOauth.refreshToken({
@@ -300,12 +302,24 @@ test.describe(
 				});
 				expect(mcpResponse.status()).toBeLessThan(300);
 
-				// The previous refresh token is single-use and now rejected
-				const reusedRefreshResponse = await api.mcpOauth.refreshToken({
+				// Within the grace period, a repeated request with the previous refresh
+				// token gets the current refresh token and a new access token.
+				const repeatedRefreshResponse = await api.mcpOauth.refreshToken({
 					refreshToken: tokens.refresh_token,
 					clientId: client.client_id,
 				});
-				expect(reusedRefreshResponse.status()).toBe(400);
+				expect(repeatedRefreshResponse.ok()).toBe(true);
+				const repeatedTokens = await repeatedRefreshResponse.json();
+				expect(repeatedTokens.refresh_token).toBe(rotatedTokens.refresh_token);
+				expect(repeatedTokens.refresh_token).not.toBe(tokens.refresh_token);
+				expect(repeatedTokens.access_token).toBeTruthy();
+				expect(repeatedTokens.access_token).not.toBe(rotatedTokens.access_token);
+
+				// The new access token authenticates against the MCP server too
+				const repeatedMcpResponse = await api.mcp.internalMcpSendMessageNoAuth(message, {
+					Authorization: `Bearer ${repeatedTokens.access_token}`,
+				});
+				expect(repeatedMcpResponse.status()).toBeLessThan(300);
 			});
 		});
 

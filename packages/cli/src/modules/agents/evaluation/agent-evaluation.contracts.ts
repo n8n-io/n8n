@@ -5,13 +5,33 @@ import type {
 	McpToolCallSettledEvent,
 	MemoryClock,
 	RunOptions,
+	TokenUsage,
 	ToolCallInterceptor,
 } from '@n8n/agents';
 import type { IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 import type { AgentJsonConfig, InstanceAiEvalAgentPinnedClock } from '@n8n/api-types';
 
 import type { AgentBackgroundJobStatus } from '../entities/agent-background-job.entity';
+import type { WakeupTimersToolService } from '../scheduling/wakeup-timer-tools';
 import type { ReferencedToolKind } from '../tool-registry';
+
+/**
+ * The usage of one model call made by a sub-agent: its own run, or one of its
+ * side calls (`task` set). Every delegated and background child reports its own.
+ */
+export interface AgentSubAgentUsageReport {
+	subAgentId: string;
+	subAgentName: string;
+	/** Background when a background job runs the child, else delegated. */
+	mode: 'delegated' | 'background';
+	/** The side call's task. Absent for the child's own run. */
+	task?: string;
+	model?: string;
+	/** Tokens and cost (`cost`, absent when the model has no price). */
+	usage: TokenUsage;
+	/** The side call's stable id. */
+	reportId?: string;
+}
 
 export interface AgentEvaluationSkippedFeature {
 	feature: string;
@@ -43,7 +63,10 @@ export interface AgentEvaluationPreparation {
 	tools: AgentEvaluationToolSummary[];
 	skippedFeatures: AgentEvaluationSkippedFeature[];
 	buildRuntime(
-		instrumentation: Omit<AgentRuntimeInstrumentation, 'transformDelegatedAgentConfig'>,
+		instrumentation: Omit<
+			AgentRuntimeInstrumentation,
+			'transformDelegatedAgentConfig' | 'wakeupTimers'
+		>,
 		abortSignal?: AbortSignal,
 	): Promise<AgentEvaluationRuntime>;
 }
@@ -65,9 +88,7 @@ export interface AgentMcpToolCallSettledContext extends McpToolCallSettledEvent 
 /**
  * Optional per-run overrides for how an agent runtime reaches the outside
  * world. Set by the Instance AI eval execution path and by test runs (safe
- * testing) — never present for live chat, published, task, or workflow-node runs. Callers must build the
- * runtime uncached (bypass AgentRuntimeCacheService) when passing this, so an
- * instrumented runtime can never be served to a normal run.
+ * testing) — never present for live chat, published, task, or workflow-node runs.
  */
 export interface AgentRuntimeInstrumentation {
 	/** Replaces the default proxy-aware transport for the agent's model calls. */
@@ -122,6 +143,20 @@ export interface AgentRuntimeInstrumentation {
 	 * case that pins its date. One clock serves every turn of the run.
 	 */
 	memoryClock?: MemoryClock;
+	/**
+	 * Replaces the persistent scheduler-backed wakeup timer service during eval
+	 * runs so the Agent can schedule, list, and cancel timers against the eval
+	 * world and its pinned clock without arming real timers.
+	 */
+	wakeupTimers?: {
+		service: WakeupTimersToolService;
+		now?: () => Date;
+	};
+	/**
+	 * Receives the usage of every model call of the sub-agents, delegated and
+	 * background, nested ones too. The parent's usage does not include it.
+	 */
+	onSubAgentUsage?: (report: AgentSubAgentUsageReport) => void;
 	/**
 	 * Transforms a configured sub-agent's config before its delegated runtime
 	 * is reconstructed (the child inherits this instrumentation, so its seams

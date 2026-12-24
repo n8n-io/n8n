@@ -14,7 +14,11 @@ import { WORKFLOW_PUBLISH_MODAL_KEY } from '@/app/constants';
 import { useUIStore } from '@/app/stores/ui.store';
 import { telemetry } from '@/app/plugins/telemetry';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
-import { useI18n } from '@n8n/i18n';
+// Experiment cleanup (169_clarify_publishing): restore `useI18n` from '@n8n/i18n' and `const i18n = useI18n();`
+import { useClarifyPublishingStore } from '@/experiments/clarifyPublishing/stores/clarifyPublishing.store';
+import type { BaseTextKey } from '@n8n/i18n';
+import { useClarifyPublishingI18n } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingI18n';
+// EOF Experiment cleanup
 import {
 	N8nCallout,
 	N8nButton,
@@ -39,7 +43,9 @@ defineOptions({ inheritAttrs: false });
 
 const PUBLISH_FORM_ID = 'workflow-publish-form';
 
-const i18n = useI18n();
+// Experiment cleanup (169_clarify_publishing)
+const i18n = useClarifyPublishingI18n();
+// EOF Experiment cleanup
 const uiStore = useUIStore();
 const modalOpen = computed(() => uiStore.modalsById[WORKFLOW_PUBLISH_MODAL_KEY]?.open === true);
 
@@ -83,6 +89,28 @@ const isReattempt = computed(
 		workflowDocumentStore.value.publicationStatus === 'partial' ||
 		workflowDocumentStore.value.publicationStatus === 'failed',
 );
+
+// Experiment cleanup (169_clarify_publishing)
+const clarifyPublishingStore = useClarifyPublishingStore();
+/**
+ * `variant-b` names the action "Update" once the workflow is published. A partial or failed
+ * publication keeps "Turn on", as the header button does.
+ */
+const isUpdate = computed(
+	() =>
+		clarifyPublishingStore.isVariantBEnabled &&
+		!!workflowDocumentStore.value?.activeVersion &&
+		!isReattempt.value,
+);
+const submitLabelKey = computed<BaseTextKey>(() =>
+	isUpdate.value ? 'workflows.publish.clarifyPublishing.variantB.update' : 'workflows.publish',
+);
+const headerKey = computed<BaseTextKey>(() =>
+	isUpdate.value
+		? 'workflows.publish.clarifyPublishing.variantB.updateModalTitle'
+		: 'workflows.publishModal.title',
+);
+// EOF Experiment cleanup
 
 // The nodes that actually block publishing, so this list and the Publish button
 // cannot disagree about what needs fixing.
@@ -297,7 +325,7 @@ async function handlePublish() {
 	<N8nDialog
 		:open="modalOpen"
 		size="medium"
-		:header="i18n.baseText('workflows.publishModal.title')"
+		:header="i18n.baseText(headerKey)"
 		:close-on-overlay-click="false"
 		@update:open="onDialogOpenUpdate"
 	>
@@ -372,7 +400,7 @@ async function handlePublish() {
 				:form="PUBLISH_FORM_ID"
 				:disabled="isPublishDisabled"
 				:loading="publishing"
-				:label="i18n.baseText('workflows.publish')"
+				:label="i18n.baseText(submitLabelKey)"
 				data-test-id="workflow-publish-button"
 			/>
 		</N8nDialogFooter>

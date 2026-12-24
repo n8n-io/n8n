@@ -3,7 +3,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import { DATA_VALUED_KEYS, SCHEMA_MAP_KEYS } from './schema-keys';
 
 /**
- * zod-to-openapi writes a discriminated union as a `oneOf` with no `type`. `.openapi()` cannot add
+ * zod-to-openapi writes a discriminated union as a `oneOf` with no `type`. `.meta()` cannot add
  * the `type` without replacing the union, so this function adds it to the generated document.
  * A `$ref` variant counts as an object when the union has a `discriminator`, because OpenAPI
  * allows a `discriminator` only on a union of objects.

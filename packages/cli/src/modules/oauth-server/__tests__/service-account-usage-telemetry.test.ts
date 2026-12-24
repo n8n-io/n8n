@@ -36,6 +36,7 @@ describe('service account usage telemetry', () => {
 			clientId: 'client-id',
 			credentialId: 'credential-id',
 			loginId: 'login-id',
+			loginSourceId: 'n8n-internal',
 			resource: 'https://n8n.test/resource',
 			surface,
 			scopes: ['workflow:read'],
@@ -49,6 +50,30 @@ describe('service account usage telemetry', () => {
 			reason,
 			clientIp: '203.0.113.7',
 		});
+
+	const request = (serviceAccountId: string, surface: SurfaceId) =>
+		eventService.emit('service-account-request-accepted', { serviceAccountId, surface });
+
+	/** The accepted requests of each usage row that left the process, by service account id. */
+	const acceptedRequests = () =>
+		Object.fromEntries(
+			rudderStack.track.mock.calls
+				.map(([payload]) => payload)
+				.filter((payload) => payload.event === EVENT_NAME)
+				.map(({ properties }) => {
+					const { service_account_id, accepted_requests } = properties as {
+						service_account_id: string;
+						accepted_requests: string;
+					};
+					// A key outside the closed set or a count of 0 throws here.
+					return [
+						service_account_id,
+						SERVICE_ACCOUNT_USAGE_JSON_FIELDS.accepted_requests.parse(
+							JSON.parse(accepted_requests),
+						),
+					];
+				}),
+		);
 
 	/** The `track` calls of the usage event, as the payload that leaves the process. */
 	const usageRows = () =>
@@ -169,6 +194,58 @@ describe('service account usage telemetry', () => {
 		expect(usageRows()).toEqual([]);
 	});
 
+	it('adds the accepted requests by surface to the row of an account that also logged in', () => {
+		login('account-a', 'public-api');
+		request('account-a', 'public-api');
+		request('account-a', 'public-api');
+		request('account-a', 'trigger');
+
+		telemetry.flushBuffers();
+
+		expect(logger.warn).not.toHaveBeenCalled();
+		expect(usageRows()).toEqual([
+			{
+				service_account_id: 'account-a',
+				logins: 1,
+				logins_by_surface: { 'public-api': 1 },
+				failed_logins: {},
+			},
+		]);
+		expect(acceptedRequests()).toEqual({ 'account-a': { 'public-api': 2, trigger: 1 } });
+	});
+
+	it('sends a row with zero logins for an account that only had accepted requests', () => {
+		request('account-b', 'instance-mcp');
+
+		telemetry.flushBuffers();
+
+		expect(logger.warn).not.toHaveBeenCalled();
+		expect(usageRows()).toEqual([
+			{ service_account_id: 'account-b', logins: 0, logins_by_surface: {}, failed_logins: {} },
+		]);
+		expect(acceptedRequests()).toEqual({ 'account-b': { 'instance-mcp': 1 } });
+	});
+
+	it('sends an empty map of accepted requests for an account that only logged in', () => {
+		login('account-a', 'apps');
+
+		telemetry.flushBuffers();
+
+		expect(logger.warn).not.toHaveBeenCalled();
+		expect(acceptedRequests()).toEqual({ 'account-a': {} });
+	});
+
+	it('counts no accepted request while diagnostics are off', () => {
+		setRudderStack(undefined);
+		request('account-a', 'public-api');
+		setRudderStack(rudderStack);
+		request('account-a', 'trigger');
+
+		telemetry.flushBuffers();
+
+		expect(acceptedRequests()).toEqual({ 'account-a': { trigger: 1 } });
+	});
+
 	it('keeps the counts of each service instance separate', () => {
 		const otherProcess = new ServiceAccountUsageTelemetryService(proxy);
 
@@ -189,6 +266,7 @@ describe('service account usage telemetry', () => {
 			clientId: 'canary-client-id-7f3a',
 			clientIp: 'canary-client-ip-7f3a',
 			loginId: 'canary-login-id-7f3a',
+			loginSourceId: 'canary-login-source-id-7f3a',
 			credentialId: 'canary-credential-id-7f3a',
 			resource: 'https://canary-resource-7f3a.test/',
 			scope: 'canary-scope-7f3a',
@@ -198,6 +276,7 @@ describe('service account usage telemetry', () => {
 			clientId: canaries.clientId,
 			credentialId: canaries.credentialId,
 			loginId: canaries.loginId,
+			loginSourceId: canaries.loginSourceId,
 			resource: canaries.resource,
 			surface: 'mcp-servers',
 			scopes: [canaries.scope],

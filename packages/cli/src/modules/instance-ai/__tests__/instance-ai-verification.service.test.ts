@@ -8,8 +8,15 @@ import { mock } from 'vitest-mock-extended';
 
 const raceWithAbortMock = vi.hoisted(() => vi.fn());
 
-vi.mock('@n8n/agents', () => ({ createModel: vi.fn(), raceWithAbort: raceWithAbortMock }));
-vi.mock('ai', () => ({ generateText: vi.fn() }));
+vi.mock('@n8n/agents', async (importOriginal) => ({
+	providerTools: (await importOriginal<typeof import('@n8n/agents')>()).providerTools,
+	createModel: vi.fn(),
+	raceWithAbort: raceWithAbortMock,
+}));
+vi.mock('ai', async (importOriginal) => ({
+	...(await importOriginal<typeof import('ai')>()),
+	generateText: vi.fn(),
+}));
 vi.mock('@n8n/instance-ai', () => ({ createSandbox: vi.fn(), createWorkspace: vi.fn() }));
 vi.mock('@n8n/ai-utilities', () => ({ braveSearch: vi.fn(), searxngSearch: vi.fn() }));
 vi.mock('@/utils/ai-proxy-fetch', () => ({
@@ -56,6 +63,7 @@ describe('InstanceAiVerificationService', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		Object.assign(settingsService, { environmentSearchProvider: undefined });
 		raceWithAbortMock.mockImplementation(
 			async (work: Promise<unknown> | (() => Promise<unknown>)) =>
 				await (typeof work === 'function' ? work() : work),
@@ -346,6 +354,108 @@ describe('InstanceAiVerificationService', () => {
 			});
 		});
 
+		describe('credentials of a draft check', () => {
+			const draftConnection = { type: 'httpHeaderAuth', data: { value: '__redacted__' } };
+
+			beforeEach(() => {
+				settingsService.resolveN8nSandboxConfig.mockResolvedValue({
+					serviceUrl: 'https://saved.sandbox',
+					apiKey: 'saved-key',
+				});
+				settingsService.resolveDaytonaConfig.mockResolvedValue({
+					apiUrl: 'https://saved.daytona',
+					apiKey: 'saved-daytona-key',
+				});
+				createSandboxMock.mockRejectedValue(new Error('stop'));
+			});
+
+			it('uses no key for an n8n Sandbox draft URL without a connection', async () => {
+				await service.verifySandbox(user, { serviceUrl: 'https://draft.sandbox' });
+
+				expect(createSandboxMock).toHaveBeenCalledWith(
+					expect.objectContaining({ serviceUrl: 'https://draft.sandbox', apiKey: undefined }),
+				);
+			});
+
+			it('uses the key of the draft connection with a draft URL', async () => {
+				settingsService.resolveSandboxConnectionForVerification.mockResolvedValue({
+					type: 'httpHeaderAuth',
+					data: { value: 'draft-key' },
+				});
+
+				await service.verifySandbox(user, {
+					serviceUrl: 'https://draft.sandbox',
+					connection: draftConnection,
+				});
+
+				expect(createSandboxMock).toHaveBeenCalledWith(
+					expect.objectContaining({ serviceUrl: 'https://draft.sandbox', apiKey: 'draft-key' }),
+				);
+			});
+
+			it('uses no key for an n8n Sandbox draft connection without a key', async () => {
+				settingsService.resolveSandboxConnectionForVerification.mockResolvedValue({
+					type: 'httpHeaderAuth',
+					data: {},
+				});
+
+				await service.verifySandbox(user, {
+					serviceUrl: 'https://draft.sandbox',
+					connection: draftConnection,
+				});
+
+				expect(createSandboxMock).toHaveBeenCalledWith(
+					expect.objectContaining({ serviceUrl: 'https://draft.sandbox', apiKey: undefined }),
+				);
+			});
+
+			it('uses no key for a Daytona draft connection without a key', async () => {
+				settingsService.resolveSandboxConnectionForVerification.mockResolvedValue({
+					type: 'daytonaApi',
+					data: { apiUrl: 'https://draft.daytona' },
+				});
+
+				await service.verifySandbox(user, {
+					provider: 'daytona',
+					connection: { type: 'daytonaApi', data: {} },
+				});
+
+				expect(createSandboxMock).toHaveBeenCalledWith(
+					expect.objectContaining({
+						daytonaApiUrl: 'https://draft.daytona',
+						daytonaApiKey: undefined,
+					}),
+				);
+			});
+
+			it('uses the saved URL and key when the check has no draft', async () => {
+				await service.verifySandbox(user, { provider: 'n8n-sandbox' });
+				await service.verifySandbox(user, { provider: 'daytona' });
+
+				expect(createSandboxMock).toHaveBeenNthCalledWith(
+					1,
+					expect.objectContaining({ serviceUrl: 'https://saved.sandbox', apiKey: 'saved-key' }),
+				);
+				expect(createSandboxMock).toHaveBeenNthCalledWith(
+					2,
+					expect.objectContaining({
+						daytonaApiUrl: 'https://saved.daytona',
+						daytonaApiKey: 'saved-daytona-key',
+					}),
+				);
+			});
+
+			it('uses the environment URL and key when nothing is saved and the check has no draft', async () => {
+				settingsService.resolveN8nSandboxConfig.mockResolvedValue(undefined as never);
+
+				await service.verifySandbox(user, {});
+
+				expect(createSandboxMock).toHaveBeenCalledWith(
+					expect.objectContaining({ serviceUrl: 'https://env.sandbox', apiKey: 'env-sandbox-key' }),
+				);
+			});
+		});
+
 		it.each([
 			['missing sandbox', undefined, undefined],
 			['missing workspace', {}, undefined],
@@ -389,6 +499,82 @@ describe('InstanceAiVerificationService', () => {
 	});
 
 	describe('verifySearch', () => {
+		it('checks native web search for an empty request when the environment selects it', async () => {
+			Object.assign(settingsService, { environmentSearchProvider: 'native' });
+			settingsService.isNativeSearchEnabled.mockResolvedValue(true);
+			settingsService.resolveNativeSearchModel.mockResolvedValue('openai/gpt-5.4');
+			generateTextMock.mockResolvedValue({
+				toolResults: [{ toolName: 'web_search', providerExecuted: true }],
+				sources: [{ url: 'https://n8n.io' }],
+			} as never);
+
+			await expect(service.verifySearch(user, {})).resolves.toEqual({ ok: true, resultCount: 1 });
+		});
+
+		it.each([
+			['native', {}],
+			['disabled', {}],
+			['disabled', { native: true }],
+			['brave', { native: true }],
+			['searxng', { connection: { type: 'braveSearchApi', data: { apiKey: 'draft' } } }],
+		] as const)('rejects unavailable search with env %s and draft %j', async (env, request) => {
+			Object.assign(settingsService, { environmentSearchProvider: env });
+			settingsService.isNativeSearchEnabled.mockResolvedValue(false);
+			settingsService.resolveNativeSearchModel.mockResolvedValue('openai/gpt-5.4');
+			settingsService.resolveSearchConfig.mockResolvedValue({ braveApiKey: 'saved-key' });
+			settingsService.resolveSearchConnectionForVerification.mockResolvedValue({
+				type: 'braveSearchApi',
+				data: { apiKey: 'draft' },
+			});
+
+			await expect(service.verifySearch(user, request)).resolves.toMatchObject({ ok: false });
+			expect(generateTextMock).not.toHaveBeenCalled();
+			expect(braveSearchMock).not.toHaveBeenCalled();
+		});
+
+		it('verifies Anthropic with the saved model and counts sources', async () => {
+			settingsService.resolveNativeSearchModel.mockResolvedValue('anthropic/claude-sonnet-4-6');
+			generateTextMock.mockResolvedValue({
+				toolResults: [{ toolName: 'web_search', providerExecuted: true }],
+				sources: [{ url: 'https://n8n.io' }],
+			} as never);
+			await expect(service.verifySearch(user, { native: true })).resolves.toEqual({
+				ok: true,
+				resultCount: 1,
+			});
+			expect(createModelMock).toHaveBeenCalledWith(
+				'anthropic/claude-sonnet-4-6',
+				expect.any(Function),
+			);
+			expect(generateTextMock).toHaveBeenCalledWith(
+				expect.objectContaining({
+					toolChoice: { type: 'tool', toolName: 'web_search' },
+					tools: {
+						web_search: expect.objectContaining({
+							id: 'anthropic.web_search_20250305',
+							args: { maxUses: 1 },
+						}),
+					},
+				}),
+			);
+		});
+
+		it('requires evidence of a provider search, not just a generated answer', async () => {
+			settingsService.resolveNativeSearchModel.mockResolvedValue('openai/gpt-5.4');
+			generateTextMock.mockResolvedValue({ toolResults: [], text: 'n8n' } as never);
+			await expect(service.verifySearch(user, { native: true })).resolves.toMatchObject({
+				ok: false,
+			});
+			expect(generateTextMock).toHaveBeenCalledWith(
+				expect.objectContaining({
+					toolChoice: { type: 'tool', toolName: 'web_search' },
+					tools: {
+						web_search: expect.objectContaining({ type: 'provider', id: 'openai.web_search' }),
+					},
+				}),
+			);
+		});
+
 		it('verifies a Brave draft with restored credential data', async () => {
 			const connection = { type: 'braveSearchApi', data: { apiKey: '__redacted__' } };
 			settingsService.resolveSearchConnectionForVerification.mockResolvedValue({

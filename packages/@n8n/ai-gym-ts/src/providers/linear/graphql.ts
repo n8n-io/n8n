@@ -18,6 +18,7 @@ import {
 	argBool,
 	argInt,
 	argStr,
+	argStrings,
 	type Doc,
 	filterFields,
 	filterIsNull,
@@ -43,7 +44,6 @@ const UNSERVED_FIELDS = new Set([
 	'team',
 	'workflowState',
 	'issueLabel',
-	'issueLabels',
 	'comment',
 	'comments',
 	'attachment',
@@ -132,6 +132,7 @@ const LISTS: Record<string, { kind: string; render: Render }> = {
 	users: { kind: KIND.user, render: (_c, r, s) => userOf(r, s) },
 	teams: { kind: KIND.team, render: (_c, r, s) => teamOf(r, s) },
 	workflowStates: { kind: KIND.state, render: (c, r) => stateOf(c, r) },
+	issueLabels: { kind: KIND.label, render: labelOf },
 };
 
 function runQuery(context: ServiceContext, doc: Doc): ServiceReply | undefined {
@@ -323,6 +324,8 @@ function issueCreate(context: ServiceContext, doc: Doc): ServiceReply {
 	if (teamId === undefined) return badInput('teamId is required');
 	const team = context.store.get(KIND.team, teamId);
 	if (!team) return entityNotFound('Entity not found: Team');
+	const labels = labelsArgument(context, doc, teamId);
+	if ('error' in labels) return labels.error;
 	const now = isoNow(context);
 	const issue = newIssue(context, team, viewer(context)?.id ?? '', now);
 	Object.assign(issue, {
@@ -333,6 +336,7 @@ function issueCreate(context: ServiceContext, doc: Doc): ServiceReply {
 		dueDate: argStr(doc, 'dueDate', 32) ?? '',
 		priority: argInt(doc, 'priority') ?? 0,
 		stateId: argStr(doc, 'stateId', 64) ?? defaultState(context, team.id)?.id ?? '',
+		...labels,
 	});
 	addIssue(context, issue);
 	context.recordChange('issue.created', { type: 'issue', id: str(issue.id) });
@@ -353,9 +357,12 @@ function issueUpdate(context: ServiceContext, doc: Doc): ServiceReply {
 	if (stateId !== undefined && context.store.get(KIND.state, stateId)?.teamId !== teamId) {
 		return entityNotFound('Entity not found: WorkflowState');
 	}
-	// The reference Gym writes the issue again without its labels. This Gym does the same.
+	const labels = labelsArgument(context, doc, teamId);
+	if ('error' in labels) return labels.error;
+	// The reference Gym drops the labels on each update. Linear changes them only with `labelIds`.
 	const issue: StoredRecord = {
-		...withoutLabels(old),
+		...old,
+		...labels,
 		title: argStr(doc, 'title', 256) ?? old.title,
 		description: argStr(doc, 'description', 512) ?? old.description,
 		teamId,
@@ -424,8 +431,25 @@ function saveIssue(context: ServiceContext, issue: StoredRecord) {
 	context.recordChange('issue.updated', { type: 'issue', id: str(issue.id) });
 }
 
-function withoutLabels(issue: StoredRecord): StoredRecord {
-	return { ...issue, labelIds: '' };
+/**
+ * The `labelIds` of an issue input, which replace the labels of the issue. Empty when the input
+ * has none. Each label must be one that an issue of the team can have.
+ */
+function labelsArgument(
+	context: ServiceContext,
+	doc: Doc,
+	teamId: string,
+): { labelIds?: string } | { error: ServiceReply } {
+	const ids = argStrings(doc, 'labelIds', 64);
+	if (!ids) return {};
+	for (const id of ids) {
+		const label = context.store.get(KIND.label, id);
+		const ofOtherTeam = str(label?.teamId) !== '' && label?.teamId !== teamId;
+		if (!label || str(label.archivedAt) || label.isGroup === true || ofOtherTeam) {
+			return { error: entityNotFound('Entity not found: IssueLabel') };
+		}
+	}
+	return { labelIds: [...new Set(ids)].join(',') };
 }
 
 function issuePayload(context: ServiceContext, doc: Doc, issue: StoredRecord): ServiceReply {
@@ -482,14 +506,17 @@ function stateOf(context: ServiceContext, state: StoredRecord) {
 	};
 }
 
-function labelOf(label: StoredRecord) {
-	return {
-		id: str(label.id),
-		name: str(label.name),
-		color: str(label.color),
-		description: optional(label.description),
-		createdAt: str(label.createdAt),
-	};
+function labelOf(context: ServiceContext, label: StoredRecord, selection = '') {
+	return pick(selection, [
+		['id', () => str(label.id)],
+		['name', () => str(label.name)],
+		['color', () => str(label.color)],
+		['description', () => optional(label.description)],
+		['createdAt', () => str(label.createdAt)],
+		['updatedAt', () => str(label.updatedAt) || str(label.createdAt)],
+		// `null` for a label of the workspace.
+		['team', () => nested(context, KIND.team, label.teamId, (team) => teamOf(team))],
+	]);
 }
 
 function commentOf(context: ServiceContext, comment: StoredRecord) {
@@ -546,7 +573,7 @@ function issueOf(context: ServiceContext, issue: StoredRecord, selection = '') {
 			() => ({
 				nodes: labelIds(issue).flatMap((id) => {
 					const label = context.store.get(KIND.label, id);
-					return label ? [labelOf(label)] : [];
+					return label ? [labelOf(context, label)] : [];
 				}),
 			}),
 		],

@@ -1,4 +1,3 @@
-import '../../openapi-extend';
 import { z } from 'zod';
 import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
@@ -7,10 +6,10 @@ import { readOnlyPublicSchema } from '../../schemas/read-only-public.schema';
 import { Z } from '../../zod-class';
 
 export const tagPublicSchema = z.object({
-	id: z.string().openapi(tagFieldDocs.id),
-	name: z.string().openapi(tagFieldDocs.name),
-	createdAt: isoDateTime().openapi(tagFieldDocs.createdAt),
-	updatedAt: isoDateTime().openapi(tagFieldDocs.updatedAt),
+	id: z.string().meta(tagFieldDocs.id),
+	name: z.string().meta(tagFieldDocs.name),
+	createdAt: isoDateTime().meta(tagFieldDocs.createdAt),
+	updatedAt: isoDateTime().meta(tagFieldDocs.updatedAt),
 });
 
 export class TagPublicDto extends Z.class(tagPublicSchema.shape) {}
@@ -22,7 +21,7 @@ export class TagListPublicDto extends Z.class({
 
 const tagWritePublicShape = {
 	id: readOnlyPublicSchema(tagRequestReadOnlyFieldDocs.id),
-	name: z.string().openapi(tagFieldDocs.name),
+	name: z.string().meta(tagFieldDocs.name),
 	createdAt: readOnlyPublicSchema(tagRequestReadOnlyFieldDocs.createdAt),
 	updatedAt: readOnlyPublicSchema(tagRequestReadOnlyFieldDocs.updatedAt),
 };

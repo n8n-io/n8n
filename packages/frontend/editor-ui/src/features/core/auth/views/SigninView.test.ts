@@ -591,13 +591,11 @@ describe('SigninView', () => {
 			await userEvent.click(getByRole('button', { name: 'Sign in' }));
 
 			await waitFor(() => {
-				const alerts = screen.getAllByRole('alert');
-				expect(alerts).toHaveLength(1);
-				expect(alerts[0]).toHaveTextContent('Problem logging in');
-				expect(alerts[0]).toHaveTextContent(
+				expect(screen.getByRole('alert')).toHaveTextContent(
 					'Wrong username or password. Do you have caps lock on?',
 				);
 			});
+			expect(screen.getByRole('alert')).toHaveTextContent('Problem logging in');
 		});
 
 		it('should clear earlier error notifications instead of stacking them on repeated failed sign-in attempts', async () => {
@@ -626,11 +624,9 @@ describe('SigninView', () => {
 			});
 
 			await waitFor(() => {
-				const alerts = screen.getAllByRole('alert');
-				expect(alerts).toHaveLength(1);
-				expect(alerts[0]).toHaveTextContent('Problem logging in');
-				expect(alerts[0]).toHaveTextContent('Request failed with status code 429');
+				expect(screen.getByRole('alert')).toHaveTextContent('Request failed with status code 429');
 			});
+			expect(screen.getByRole('alert')).toHaveTextContent('Problem logging in');
 		});
 
 		it('should clear earlier error notifications on repeated failed SSO sign-in attempts', async () => {
@@ -651,11 +647,9 @@ describe('SigninView', () => {
 
 			await userEvent.click(ssoButton);
 			await waitFor(() => {
-				const alerts = screen.getAllByRole('alert');
-				expect(alerts).toHaveLength(1);
-				expect(alerts[0]).toHaveTextContent('Problem logging in');
-				expect(alerts[0]).toHaveTextContent('Request failed with status code 429');
+				expect(screen.getByRole('alert')).toHaveTextContent('Request failed with status code 429');
 			});
+			expect(screen.getByRole('alert')).toHaveTextContent('Problem logging in');
 		});
 
 		it('should clear an earlier error notification when a subsequent attempt moves to MFA', async () => {

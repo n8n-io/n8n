@@ -17,6 +17,7 @@ import { SelfHealingConfigurationService } from '../self-healing/self-healing-co
 import { SelfHealingResultService } from '../self-healing/self-healing-result.service';
 
 import { AssistantAgentProvider } from '../assistant-agent/assistant-agent.provider';
+import { AssistantCloudBrowserTelemetryService } from '../assistant-agent/assistant-cloud-browser-telemetry.service';
 import { AssistantThreadCreditsService } from '../assistant-agent/assistant-thread-credits.service';
 import { AssistantTurnTracer } from '../assistant-agent/assistant-turn-trace';
 import { EvalAssistantTurnOverrides } from '../eval/eval-assistant-turn-overrides';
@@ -62,6 +63,9 @@ vi.mock('../instance-ai-settings.service', () => ({
 }));
 vi.mock('../instance-ai-setup-telemetry.service', () => ({
 	InstanceAiSetupTelemetryService: vi.fn(),
+}));
+vi.mock('../assistant-agent/assistant-cloud-browser-telemetry.service', () => ({
+	AssistantCloudBrowserTelemetryService: vi.fn(),
 }));
 vi.mock('../instance-ai-event-relay.service', () => ({
 	InstanceAiEventRelay: vi.fn(),
@@ -143,6 +147,7 @@ describe('InstanceAiModule.init', () => {
 		mockInstance(SandboxSettingsService);
 		const settings = mockInstance(InstanceAiSettingsService);
 		mockInstance(InstanceAiSetupTelemetryService);
+		mockInstance(AssistantCloudBrowserTelemetryService);
 		mockInstance(InstanceAiEventRelay);
 		mockInstance(LlmMockSimulationBackend);
 		const runtime = mockInstance(InstanceAiService);
@@ -507,7 +512,6 @@ describe('InstanceAiModule.init', () => {
 		const modules = mockInstance(ModuleRegistry);
 		let eligibleModules = ['instance-ai', 'agents'];
 		Object.defineProperty(modules, 'eligibleModules', { get: () => eligibleModules });
-		mockInstance(AgentsConfig, { simulationBackend: 'llm-mock' });
 
 		await new InstanceAiModule().init();
 		expect(registry.register).toHaveBeenCalledWith(backend);
@@ -518,19 +522,21 @@ describe('InstanceAiModule.init', () => {
 		expect(registry.register).not.toHaveBeenCalled();
 	});
 
-	it('does not register the LLM mock when another simulation backend is selected', async () => {
+	it('registers the LLM mock also when the operator selects the AI Gym', async () => {
 		setup();
 		const { SimulationBackendRegistry } = await import(
 			'@/modules/agents/simulation/simulation-backend-registry.js'
 		);
 		const registry = mockInstance(SimulationBackendRegistry);
+		const backend = mockInstance(LlmMockSimulationBackend);
 		const modules = mockInstance(ModuleRegistry);
 		Object.defineProperty(modules, 'eligibleModules', { get: () => ['instance-ai', 'agents'] });
 		mockInstance(AgentsConfig, { simulationBackend: 'gym' });
 
 		await new InstanceAiModule().init();
 
-		expect(registry.register).not.toHaveBeenCalled();
+		// A test chat that started on the LLM mock keeps it.
+		expect(registry.register).toHaveBeenCalledWith(backend);
 	});
 
 	afterEach(() => {

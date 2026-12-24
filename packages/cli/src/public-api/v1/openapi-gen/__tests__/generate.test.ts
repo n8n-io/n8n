@@ -14,7 +14,7 @@ import {
 	buildArtifactsFromRegistry,
 	DECORATOR_ROOT_FILENAME,
 	getGeneratedArtifacts,
-	registerSharedSchemas,
+	nameSharedSchemas,
 	type OpenApiDocument,
 } from '../generate';
 import { buildBinarySuccessResponse } from '../decorator-routes';
@@ -168,7 +168,7 @@ describe('assembleSpec', () => {
 describe('shared schema registry', () => {
 	it('emits a reused schema once and references it by file path from each operation', () => {
 		const registry = new OpenAPIRegistry();
-		const widget = registry.register('Widget', z.object({ id: z.string(), label: z.string() }));
+		const widget = z.object({ id: z.string(), label: z.string() }).meta({ id: 'Widget' });
 
 		const responses = {
 			200: { description: 'ok', content: { 'application/json': { schema: widget } } },
@@ -211,10 +211,7 @@ describe('shared schema registry', () => {
 
 	it('strips the untyped nullable an unknown array item generates, leaving items: {}', () => {
 		const registry = new OpenAPIRegistry();
-		const widget = registry.register(
-			'Widget',
-			z.object({ id: z.string(), nodes: z.array(z.unknown()) }),
-		);
+		const widget = z.object({ id: z.string(), nodes: z.array(z.unknown()) }).meta({ id: 'Widget' });
 
 		registry.registerPath({
 			method: 'get',
@@ -285,8 +282,12 @@ describe('shared schema registry', () => {
 		it('writes the discriminator mapping of named variants as file paths', () => {
 			const artifacts = buildWithBody(
 				z.discriminatedUnion('type', [
-					z.object({ type: z.literal('webhook'), url: z.string() }).openapi('WebhookDestination'),
-					z.object({ type: z.literal('sentry'), dsn: z.string() }).openapi('SentryDestination'),
+					z
+						.object({ type: z.literal('webhook'), url: z.string() })
+						.meta({ id: 'WebhookDestination' }),
+					z
+						.object({ type: z.literal('sentry'), dsn: z.string() })
+						.meta({ id: 'SentryDestination' }),
 				]),
 			);
 
@@ -316,7 +317,9 @@ describe('shared schema registry', () => {
 
 		it('throws when a variant of a discriminated union has no name', () => {
 			const body = z.discriminatedUnion('type', [
-				z.object({ type: z.literal('webhook'), url: z.string() }).openapi('WebhookDestination'),
+				z
+					.object({ type: z.literal('webhook'), url: z.string() })
+					.meta({ id: 'WebhookDestination' }),
 				z.object({ type: z.literal('sentry'), dsn: z.string() }),
 			]);
 
@@ -326,12 +329,16 @@ describe('shared schema registry', () => {
 		it('throws when two variants have the same name', () => {
 			const body = z.object({
 				destinations: z.discriminatedUnion('type', [
-					z.object({ type: z.literal('webhook'), url: z.string() }).openapi('Destination'),
-					z.object({ type: z.literal('syslog'), host: z.string() }).openapi('SyslogDestination'),
+					z.object({ type: z.literal('webhook'), url: z.string() }).meta({ id: 'Destination' }),
+					z
+						.object({ type: z.literal('syslog'), host: z.string() })
+						.meta({ id: 'SyslogDestination' }),
 				]),
 				backups: z.discriminatedUnion('type', [
-					z.object({ type: z.literal('sentry'), dsn: z.string() }).openapi('Destination'),
-					z.object({ type: z.literal('syslog'), host: z.string() }).openapi('SyslogDestination'),
+					z.object({ type: z.literal('sentry'), dsn: z.string() }).meta({ id: 'Destination' }),
+					z
+						.object({ type: z.literal('syslog'), host: z.string() })
+						.meta({ id: 'SyslogDestination' }),
 				]),
 			});
 
@@ -350,7 +357,7 @@ describe('shared schema registry', () => {
 			[dtoB, dtoB.schema],
 		]);
 
-		expect(() => registerSharedSchemas(new OpenAPIRegistry(), sharedResponseSchemas)).toThrow(
+		expect(() => nameSharedSchemas(sharedResponseSchemas)).toThrow(
 			/Two different shared response DTOs are both named 'Widget'/,
 		);
 	});
@@ -364,7 +371,7 @@ describe('shared schema registry', () => {
 			[dtoB, dtoB.schema],
 		]);
 
-		const registered = registerSharedSchemas(new OpenAPIRegistry(), sharedResponseSchemas);
+		const registered = nameSharedSchemas(sharedResponseSchemas);
 
 		expect(registered.get(dtoA)).toBeDefined();
 		expect(registered.get(dtoB)).toBeDefined();

@@ -488,52 +488,41 @@ describe('AgentSessionTimelineHeader menu', () => {
 });
 
 describe('AgentSessionTimelineHeader gold case', () => {
-	const GoldToggleStub = {
-		name: 'AgentGoldCaseToggle',
-		props: ['state', 'variant'],
-		emits: ['toggle'],
-		template:
-			'<button data-test-id="gold-toggle-stub" :data-state="state" :data-variant="variant" @click="$emit(\'toggle\')" />',
-	};
+	const goldCaseItem = (wrapper: ReturnType<typeof mountHeader>) =>
+		(
+			wrapper.getComponent(
+				'[data-testid="agent-session-timeline-more-menu"]',
+			) as DropdownStubWrapper
+		).vm.items.find((item) => item.id === 'gold-case');
 
-	function mountWithToggle(
-		props: Partial<InstanceType<typeof AgentSessionTimelineHeader>['$props']> = {},
-	) {
-		return mount(AgentSessionTimelineHeader, {
-			props: {
-				breadcrumbItems: [],
-				projectIcon: { type: 'icon', value: 'user' },
-				sessionTitle: 'Review invoices',
-				sessionOptions: [],
-				showLangsmithExport: false,
-				langsmithExportLoading: false,
-				...props,
-			},
-			global: { stubs: { N8nIcon: iconStub, AgentGoldCaseToggle: GoldToggleStub } },
-		});
-	}
+	it('shows no gold case button or menu item without a gold case state', () => {
+		const wrapper = mountHeader({ hasSession: true });
 
-	it('shows no toggle without a gold case state', () => {
-		const wrapper = mountWithToggle();
-
-		expect(wrapper.find('[data-test-id="gold-toggle-stub"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="agent-gold-case-toggle"]').exists()).toBe(false);
+		expect(goldCaseItem(wrapper)).toBeUndefined();
 	});
 
-	it.each(['gold', 'rejected', 'empty'] as const)(
-		'shows the pill toggle with the state %s',
-		(goldCaseState) => {
-			const wrapper = mountWithToggle({ goldCaseState });
+	it.each([
+		{ goldCaseState: 'gold', label: 'agentSessions.example.action.remove' },
+		{ goldCaseState: 'rejected', label: 'agentSessions.example.action.mark' },
+		{ goldCaseState: 'empty', label: 'agentSessions.example.action.mark' },
+	] as const)(
+		'shows the gold case only in the menu for $goldCaseState',
+		({ goldCaseState, label }) => {
+			const wrapper = mountHeader({ hasSession: true, goldCaseState });
 
-			const toggle = wrapper.get('[data-test-id="gold-toggle-stub"]');
-			expect(toggle.attributes('data-state')).toBe(goldCaseState);
-			expect(toggle.attributes('data-variant')).toBe('pill');
+			expect(wrapper.find('[data-test-id="agent-gold-case-toggle"]').exists()).toBe(false);
+			expect(goldCaseItem(wrapper)).toEqual(expect.objectContaining({ label, disabled: false }));
 		},
 	);
 
-	it('emits gold-case-toggle when the toggle is clicked', async () => {
-		const wrapper = mountWithToggle({ goldCaseState: 'empty' });
+	it('emits gold-case-toggle when the menu item is selected', () => {
+		const wrapper = mountHeader({ hasSession: true, goldCaseState: 'empty' });
+		const menu = wrapper.getComponent(
+			'[data-testid="agent-session-timeline-more-menu"]',
+		) as DropdownStubWrapper;
 
-		await wrapper.get('[data-test-id="gold-toggle-stub"]').trigger('click');
+		menu.vm.$emit('select', 'gold-case');
 
 		expect(wrapper.emitted('gold-case-toggle')).toHaveLength(1);
 	});

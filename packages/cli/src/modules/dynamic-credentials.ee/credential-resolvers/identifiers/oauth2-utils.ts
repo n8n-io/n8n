@@ -27,6 +27,21 @@ export function sha256(token: string): string {
 }
 
 /**
+ * Fingerprints the resolver settings for a subject cache key.
+ *
+ * A cache hit skips resolution, so `parts` must hold every setting that can make
+ * resolution fail. JSON keeps the parts apart: `['a:b', 'c']` and `['a', 'b:c']`
+ * give different hashes.
+ *
+ */
+export function settingsFingerprint(
+	instanceSecret: string,
+	parts: Array<string | undefined>,
+): string {
+	return crypto.createHmac('sha256', instanceSecret).update(JSON.stringify(parts)).digest('hex');
+}
+
+/**
  * Reads the `aud` claim, which may be a single value or a list.
  *
  * Deliberately only `aud`. It is the one claim that names who a token is *for*

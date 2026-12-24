@@ -29,14 +29,19 @@ import McpServerConnectionsTab from '../components/McpServerConnectionsTab.vue';
 import McpServerContentsTab from '../components/McpServerContentsTab.vue';
 import McpServerHeader, { type McpServerMenuAction } from '../components/McpServerHeader.vue';
 import McpServerLogsTab from '../components/McpServerLogsTab.vue';
+import McpServerPublishButton from '../components/McpServerPublishButton.vue';
+import McpServerPublishDialog from '../components/McpServerPublishDialog.vue';
+import McpServerVersionHistoryPanel from '../components/McpServerVersionHistoryPanel.vue';
 import RenameMcpServerDialog from '../components/RenameMcpServerDialog.vue';
 import { useCreateMcpServerDialog } from '../composables/useCreateMcpServerDialog';
 import { useMcpServerConnections } from '../composables/useMcpServerConnections';
-import { useMcpServerUrl } from '../composables/useMcpServerUrl';
+import { liveSlug, useMcpServerUrl } from '../composables/useMcpServerUrl';
 import {
 	checkMcpServerSlug,
 	deleteMcpServer,
 	getMcpServer,
+	revertMcpServer,
+	unpublishMcpServer,
 	updateMcpServer,
 } from '../mcp-servers.api';
 import {
@@ -76,6 +81,8 @@ const toast = useToast();
 const { serverUrl, copyServerUrl, copyShareLink } = useMcpServerUrl();
 const createDialog = useCreateMcpServerDialog();
 const latestFetch = useLatestFetch();
+/** Publish state loads after a tool change: only the newest response sets it. */
+const latestPublishStateFetch = useLatestFetch();
 const assistant = capabilityRegistry.use(capabilities.createMcpServerAssistantHandoff)();
 
 const projectId = computed(() =>
@@ -90,6 +97,11 @@ const serverId = computed(() =>
 );
 const permissions = computed(() => getMcpServerPermissions(projectId.value));
 const connections = useMcpServerConnections(projectId, serverId);
+const canUseTestUrl = computed(
+	() =>
+		permissions.value.canUpdate ||
+		(permissions.value.canPreviewAsMember && connections.data.value?.previewAccess === 'members'),
+);
 /** The Assistant changes the server, so a project viewer does not get it. Artifact mode is already in the Assistant. */
 const canUseAssistant = computed(
 	() => !props.artifactMode && assistant.available.value && permissions.value.canUpdate,
@@ -98,7 +110,14 @@ const canUseAssistant = computed(
 const server = ref<McpServerResponse | null>(null);
 /** The share page omits broken tools, so Share waits for at least one working tool. */
 const shareableToolCount = ref<number | null>(null);
-const canShare = computed(() => (shareableToolCount.value ?? 0) > 0);
+const mustPublish = computed(() => server.value?.publishState.status === 'unpublished');
+const canShare = computed(() => !mustPublish.value && (shareableToolCount.value ?? 0) > 0);
+const canConnect = computed(() => mustPublish.value || canShare.value);
+const shareDisabledReason = computed(() =>
+	i18n.baseText(
+		mustPublish.value ? 'mcpServers.actions.share.unpublished' : 'mcpServers.actions.share.noTools',
+	),
+);
 const shareDisabledReasonId = useId();
 const loading = ref(true);
 const notFound = ref(false);
@@ -108,6 +127,16 @@ const renaming = ref(false);
 const renameSlugConflict = ref<{ slug: string; reason: 'taken' | 'reserved' } | null>(null);
 const deleteOpen = ref(false);
 const deleting = ref(false);
+const publishOpen = ref(false);
+const pendingAction = ref<
+	{ action: 'revert'; draftVersionId: string } | { action: 'unpublish' } | null
+>(null);
+// Keep the labels in place while the dialog closes.
+const dialogAction = computed<'revert' | 'unpublish'>(
+	(previous) => pendingAction.value?.action ?? previous ?? 'revert',
+);
+const submitting = ref(false);
+const historyTab = ref<'versions' | 'timeline' | null>(null);
 
 /**
  * Distinct non-blocked people who have at least one connection on this server.
@@ -165,6 +194,7 @@ const menuActions = computed(() => {
 			label: i18n.baseText('mcpServers.actions.copyShareLink'),
 			icon: 'link',
 			disabled: !canShare.value,
+			tooltip: canShare.value ? undefined : shareDisabledReason.value,
 		},
 		{
 			id: 'copy-url',
@@ -187,6 +217,7 @@ const menuActions = computed(() => {
 /** Keeps a response only while the route still shows the server that it is for. */
 function applyResponse(response: McpServerResponse) {
 	if (response.id !== serverId.value) return;
+	if (server.value?.slug !== response.slug) void connections.load();
 	latestFetch.invalidate();
 	server.value = response;
 }
@@ -202,6 +233,9 @@ async function load({ silent = false } = {}) {
 		renameSlugConflict.value = null;
 		deleteOpen.value = false;
 		connectOpen.value = false;
+		publishOpen.value = false;
+		pendingAction.value = null;
+		historyTab.value = null;
 	}
 	if (!silent) loading.value = true;
 	notFound.value = false;
@@ -344,6 +378,8 @@ async function onRename(changes: { name?: string; slug?: string; expectedSlug?: 
 			changes,
 		);
 		applyResponse(updated);
+		// The Build tab holds its own copy of the server, and its "Server URL" panel shows the slug.
+		if (changes.slug) contentsRefreshKey.value++;
 		renameOpen.value = false;
 		toast.showMessage({
 			type: 'success',
@@ -351,7 +387,6 @@ async function onRename(changes: { name?: string; slug?: string; expectedSlug?: 
 				changes.slug ? 'mcpServers.rename.urlSuccess' : 'mcpServers.rename.success',
 			),
 		});
-		if (changes.slug) await connections.load();
 	} catch (error) {
 		if (changes.slug && error instanceof ResponseError && error.httpStatusCode === 409) {
 			const result = await checkMcpServerSlug(
@@ -396,6 +431,88 @@ async function onDelete() {
 		toast.showError(error, i18n.baseText('mcpServers.delete.error'));
 	} finally {
 		deleting.value = false;
+	}
+}
+
+/**
+ * A tool add, edit, or remove moves the draft. The response of a tool change has no publish
+ * state, so the page loads the server again for it.
+ */
+async function onDraftChanged() {
+	const current = server.value;
+	if (!current) return;
+	const isLatest = latestPublishStateFetch.next();
+	try {
+		const next = await getMcpServer(rootStore.restApiContext, current.projectId, current.id);
+		if (!isLatest() || server.value?.id !== next.id) return;
+		server.value = {
+			...server.value,
+			draftVersionId: next.draftVersionId,
+			publishState: next.publishState,
+		};
+	} catch {
+		// The button keeps the last known state. The next load or save sets it again.
+	}
+}
+
+function onRestored(restored: McpServerResponse) {
+	latestPublishStateFetch.invalidate();
+	applyResponse(restored);
+	historyTab.value = null;
+	contentsRefreshKey.value++;
+	// Outside Build, no contents tab loads the restored tools to update Share.
+	if (selectedTab.value !== MCP_SERVER_VIEW) void load({ silent: true });
+	toast.showMessage({ type: 'success', title: i18n.baseText('mcpServers.history.restoreSuccess') });
+}
+
+function applyPublishState(updated: McpServerResponse) {
+	latestPublishStateFetch.invalidate();
+	applyResponse(updated);
+	// Reload the tools and their change indicators in the Build tab.
+	contentsRefreshKey.value++;
+}
+
+function onPublished(published: McpServerResponse) {
+	applyPublishState(published);
+	toast.showMessage({
+		type: 'success',
+		title: i18n.baseText('mcpServers.publish.success', {
+			interpolate: { version: String(published.publishState.publishedVersionNumber ?? '') },
+		}),
+	});
+}
+
+async function confirmAction() {
+	const current = server.value;
+	const pending = pendingAction.value;
+	if (!current || !pending || submitting.value || !permissions.value.canPublish) return;
+	submitting.value = true;
+	try {
+		const updated =
+			pending.action === 'revert'
+				? await revertMcpServer(
+						rootStore.restApiContext,
+						current.projectId,
+						current.id,
+						pending.draftVersionId,
+					)
+				: await unpublishMcpServer(rootStore.restApiContext, current.projectId, current.id);
+		if (pendingAction.value !== pending) return;
+		applyPublishState(updated);
+		pendingAction.value = null;
+		// Outside Build, no tools-changed event updates Share after a revert.
+		if (pending.action === 'revert' && selectedTab.value !== MCP_SERVER_VIEW) {
+			void load({ silent: true });
+		}
+		toast.showMessage({
+			type: 'success',
+			title: i18n.baseText(`mcpServers.${pending.action}.success`),
+		});
+	} catch (error) {
+		if (pendingAction.value !== pending) return;
+		toast.showError(error, i18n.baseText(`mcpServers.${pending.action}.error`));
+	} finally {
+		submitting.value = false;
 	}
 }
 
@@ -464,7 +581,7 @@ defineExpose({ refresh });
 							/>
 							<N8nTooltip
 								as-child
-								:disabled="canShare"
+								:disabled="canConnect"
 								:content="i18n.baseText('mcpServers.actions.share.noTools')"
 							>
 								<N8nButton
@@ -472,19 +589,15 @@ defineExpose({ refresh });
 									size="small"
 									icon="plug"
 									:label="i18n.baseText('mcpServers.actions.connect')"
-									:disabled="!canShare"
+									:disabled="!canConnect"
 									focusable-when-disabled
-									:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
+									:aria-describedby="!canConnect ? shareDisabledReasonId : undefined"
 									data-test-id="mcp-server-connect-button"
 									data-attr="mcp-server-connect-button"
 									@click="connectOpen = true"
 								/>
 							</N8nTooltip>
-							<N8nTooltip
-								as-child
-								:disabled="canShare"
-								:content="i18n.baseText('mcpServers.actions.share.noTools')"
-							>
+							<N8nTooltip as-child :disabled="canShare" :content="shareDisabledReason">
 								<N8nButton
 									variant="outline"
 									size="small"
@@ -499,8 +612,19 @@ defineExpose({ refresh });
 								/>
 							</N8nTooltip>
 							<N8nVisuallyHidden v-if="!canShare" :id="shareDisabledReasonId">
-								{{ i18n.baseText('mcpServers.actions.share.noTools') }}
+								{{ shareDisabledReason }}
 							</N8nVisuallyHidden>
+							<McpServerPublishButton
+								:publish-state="server.publishState"
+								:can-publish="permissions.canPublish"
+								:publishing="submitting"
+								@publish="publishOpen = true"
+								@revert="
+									pendingAction = { action: 'revert', draftVersionId: server.draftVersionId }
+								"
+								@unpublish="pendingAction = { action: 'unpublish' }"
+								@history="historyTab = $event"
+							/>
 						</div>
 					</div>
 				</div>
@@ -524,11 +648,13 @@ defineExpose({ refresh });
 						:key="serverId"
 						:project-id="projectId"
 						:server-id="serverId"
+						:can-use-test-url="canUseTestUrl"
 						:assistant-available="canUseAssistant"
 						:refresh-key="contentsRefreshKey"
 						@build-with-assistant="onBuildWithAssistant"
 						@server-updated="applyResponse"
 						@tools-changed="shareableToolCount = $event"
+						@draft-changed="onDraftChanged"
 					/>
 					<McpServerConnectionsTab
 						v-else-if="selectedTab === MCP_SERVER_CONNECTIONS_VIEW"
@@ -543,7 +669,28 @@ defineExpose({ refresh });
 					<McpServerLogsTab v-else :server="server" />
 				</div>
 
-				<McpServerConnectModal v-model:open="connectOpen" :server="server" />
+				<McpServerConnectModal
+					v-model:open="connectOpen"
+					:server="server"
+					:can-use-test-url="canUseTestUrl"
+				/>
+				<McpServerPublishDialog
+					v-model:open="publishOpen"
+					:project-id="server.projectId"
+					:server-id="server.id"
+					@published="onPublished"
+				/>
+				<N8nAlertDialog
+					:open="pendingAction !== null"
+					:title="i18n.baseText(`mcpServers.${dialogAction}.title`)"
+					:description="i18n.baseText(`mcpServers.${dialogAction}.description`)"
+					:action-label="i18n.baseText(`mcpServers.publish.menu.${dialogAction}`)"
+					:cancel-label="i18n.baseText('generic.cancel')"
+					action-variant="destructive"
+					:loading="submitting"
+					@update:open="!$event && !submitting && (pendingAction = null)"
+					@action="confirmAction"
+				/>
 				<RenameMcpServerDialog
 					v-model:open="renameOpen"
 					v-model:slug-conflict="renameSlugConflict"
@@ -561,7 +708,7 @@ defineExpose({ refresh });
 					:title="i18n.baseText('mcpServers.delete.title', { interpolate: { name: server.name } })"
 					:description="
 						i18n.baseText('mcpServers.delete.description', {
-							interpolate: { url: serverUrl(server.slug) },
+							interpolate: { url: serverUrl(liveSlug(server)) },
 						})
 					"
 					:action-label="i18n.baseText('mcpServers.delete.confirm')"
@@ -574,6 +721,14 @@ defineExpose({ refresh });
 				/>
 			</template>
 		</div>
+		<McpServerVersionHistoryPanel
+			v-if="server && historyTab"
+			v-model:tab="historyTab"
+			:server="server"
+			:can-update="permissions.canUpdate"
+			@close="historyTab = null"
+			@restored="onRestored"
+		/>
 		<CreateMcpServerDialog v-if="!props.artifactMode" />
 	</section>
 </template>
@@ -583,6 +738,7 @@ defineExpose({ refresh });
 @use '@n8n/design-system/css/mixins/mixins' as scrollbar-mixins;
 
 .editorColumn {
+	position: relative;
 	display: flex;
 	flex: 1;
 	flex-direction: column;

@@ -11,6 +11,7 @@ import { useI18n } from '@n8n/i18n';
 import { CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
 import { computed, ref, watch } from 'vue';
 
+import { useAgentTelemetry } from '../../composables/useAgentTelemetry';
 import type {
 	AgentTestRunCommitResponse,
 	AgentTestRunCommitResult,
@@ -25,10 +26,13 @@ import {
 
 const props = withDefaults(
 	defineProps<{
+		agentId: string;
 		actions: AgentHeldAction[];
 		committed?: AgentTestRunCommitResponse;
 		busy?: boolean;
-		/** True while the reply can still get more held actions. The run must wait for all of them. */
+		/** False while the reply streams and can still get more held actions. */
+		complete?: boolean;
+		/** Disables the Run button only, e.g. while the reply streams or the chat has no session. */
 		runDisabled?: boolean;
 		/** The reply of these actions. Focus finds the tray by it after a run. */
 		replyId?: string;
@@ -37,6 +41,7 @@ const props = withDefaults(
 		replyId: undefined,
 		committed: undefined,
 		busy: false,
+		complete: true,
 		runDisabled: false,
 	},
 );
@@ -46,6 +51,7 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+const agentTelemetry = useAgentTelemetry();
 const expanded = ref(Boolean(props.committed));
 const expandedActionIds = ref<Record<string, boolean>>({});
 
@@ -59,6 +65,29 @@ const appIconActions = computed<AgentHeldAction[]>(() => {
 		return true;
 	});
 });
+
+// Fires once, when a reply that ran in this session gets all its held actions and they have
+// not run. A reply from history mounts complete, so a reload or remount does not track it again.
+let ranInSession = !props.complete;
+let shownTracked = false;
+watch(
+	() => props.complete,
+	(complete) => {
+		if (!complete) ranInSession = true;
+	},
+);
+watch(
+	() => props.actions.length > 0 && props.complete && !props.committed,
+	(shown) => {
+		if (!shown || shownTracked || !ranInSession) return;
+		shownTracked = true;
+		agentTelemetry.trackHeldActionsShown({
+			agentId: props.agentId,
+			actionCount: props.actions.length,
+		});
+	},
+	{ immediate: true },
+);
 
 // The result of a run shows without another click, with each failed action open.
 watch(
@@ -198,6 +227,12 @@ function setActionPreviewOpen(actionId: string, open: boolean) {
 	expandedActionIds.value = { ...expandedActionIds.value, [actionId]: open };
 }
 
+// Only a user's click counts as opening a preview, not the automatic open of a failed result.
+function onActionPreviewToggle(actionId: string, open: boolean) {
+	setActionPreviewOpen(actionId, open);
+	if (open) agentTelemetry.trackOpenedHeldActionPreview({ agentId: props.agentId });
+}
+
 function actionStatus(actionId: string) {
 	return resultByActionId.value.get(actionId)?.status;
 }
@@ -208,11 +243,16 @@ function isHeld(action: AgentHeldAction) {
 
 function onRunClick() {
 	if (props.busy || props.runDisabled || heldActions.value.length === 0) return;
+	agentTelemetry.trackClickedRunHeldActions({
+		agentId: props.agentId,
+		actionCount: heldActions.value.length,
+	});
 	emit('run-actions', heldActions.value);
 }
 
 function onRunOneClick(action: AgentHeldAction) {
 	if (props.busy || props.runDisabled || !isHeld(action)) return;
+	agentTelemetry.trackClickedRunHeldActions({ agentId: props.agentId, actionCount: 1 });
 	emit('run-actions', [action]);
 }
 </script>
@@ -296,7 +336,7 @@ function onRunOneClick(action: AgentHeldAction) {
 						>
 							<CollapsibleRoot
 								:open="Boolean(expandedActionIds[action.actionId])"
-								@update:open="setActionPreviewOpen(action.actionId, $event)"
+								@update:open="onActionPreviewToggle(action.actionId, $event)"
 							>
 								<div :class="$style.itemHeader">
 									<CollapsibleTrigger as-child>

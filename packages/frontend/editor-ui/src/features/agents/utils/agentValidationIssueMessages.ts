@@ -56,7 +56,16 @@ const REASON_SPECIFIC_KEYS: Record<string, BaseTextKey> = {
 	not_in_project: 'agents.builder.validation.issue.tool.workflow.notInProject' as BaseTextKey,
 	restricted_by_inline_tool:
 		'agents.builder.validation.issue.restrictedByInlineTool' as BaseTextKey,
+	chat_model_node_not_installed: 'agents.builder.validation.issue.chatModelNodeNotInstalled',
 };
+
+export function isHttpRequestUrlValidationIssue(issue: AgentConfigValidationIssue): boolean {
+	return (
+		issue.code === 'invalid_value' &&
+		(issue.path.endsWith('.node.nodeParameters.url') ||
+			issue.path.endsWith('.node.nodeParameters.baseUrl'))
+	);
+}
 
 export function resolveAgentValidationIssueMessageKey(
 	issue: AgentConfigValidationIssue,
@@ -68,7 +77,7 @@ export function resolveAgentValidationIssueMessageKey(
 		(skillWorkflowIdOfIssue(issue)
 			? SPECIFIC_ISSUE_KEYS[`skillWorkflow.${issue.code}`]
 			: undefined) ??
-		(issue.code === 'invalid_value' && issue.path.endsWith('.node.nodeParameters.url')
+		(isHttpRequestUrlValidationIssue(issue)
 			? ('agents.builder.validation.issue.httpRequestUrlFromAi' as BaseTextKey)
 			: undefined) ??
 		(issue.reason ? REASON_SPECIFIC_KEYS[issue.reason] : undefined) ??

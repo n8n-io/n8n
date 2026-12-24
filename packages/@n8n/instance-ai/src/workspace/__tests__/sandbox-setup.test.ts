@@ -276,7 +276,7 @@ describe('PACKAGE_JSON', () => {
 
 		expect(packageJson.dependencies['@n8n/workflow-sdk']).toBeDefined();
 		expect(packageJson.dependencies.tsx).toBeDefined();
-		expect(packageJson.dependencies.typescript).toBe('7.0.2');
+		expect(packageJson.dependencies.typescript).toBe('7.1.2');
 	});
 
 	it('should omit the registry SDK dependency when workspace SDK linking is enabled', async () => {
@@ -284,7 +284,7 @@ describe('PACKAGE_JSON', () => {
 
 		expect(packageJson.dependencies).not.toHaveProperty('@n8n/workflow-sdk');
 		expect(packageJson.dependencies.tsx).toBeDefined();
-		expect(packageJson.dependencies.typescript).toBe('7.0.2');
+		expect(packageJson.dependencies.typescript).toBe('7.1.2');
 	});
 
 	it('should use local tarballs for snapshot workspace packages', async () => {
@@ -310,7 +310,7 @@ describe('PACKAGE_JSON', () => {
 			'@n8n/utils': 'file:.n8n-packages/n8n-utils-1.55.0.tgz',
 			'@n8n/workflow-sdk': 'file:.n8n-packages/n8n-workflow-sdk-0.41.0.tgz',
 			tsx: expect.any(String),
-			typescript: '7.0.2',
+			typescript: '7.1.2',
 		});
 		expect(packageJson.overrides).toEqual({
 			'@n8n/utils': 'file:.n8n-packages/n8n-utils-1.55.0.tgz',

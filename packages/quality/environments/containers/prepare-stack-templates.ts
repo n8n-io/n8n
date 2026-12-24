@@ -1,14 +1,19 @@
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { execFile } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
 import { GenericContainer, Network, Wait } from 'testcontainers';
 
 import { templateDirectory, templateRoot } from './stack-template';
 import { TEST_CONTAINER_IMAGES } from './test-containers';
 
-// Run only the image's migrations, before the server seeds deployment keys or a license.
+const exec = promisify(execFile);
+const fromWorkspace = process.argv.includes('--from-workspace');
+
+// Run only the migrations, before the server seeds deployment keys or a license.
 const migrate = `
 require('reflect-metadata');
 require('./dist/config');
@@ -24,17 +29,32 @@ const { DbConnection } = require('@n8n/db');
 	await db.close();
 })().catch((error) => { console.error(error); process.exit(1); });`;
 
+// CI builds the CLI before Docker starts. Use its migrations while the image
+// exports. Do not inherit database settings or files from the build agent.
+async function migrateWorkspace(tmp: string, env: Record<string, string>) {
+	const home = join(tmp, env.DB_TYPE);
+	const directory = join(home, '.n8n');
+	await mkdir(directory, { recursive: true });
+	await exec(process.execPath, ['-e', migrate, 'bin/n8n'], {
+		cwd: resolve(__dirname, '../../../cli'),
+		env: { HOME: home, N8N_USER_FOLDER: home, NODE_ENV: 'production', ...env },
+	});
+	return directory;
+}
+
 async function prepare() {
 	if (TEST_CONTAINER_IMAGES.n8n !== 'n8nio/n8n:local' || process.env.TEST_IMAGE_POSTGRES) {
 		throw new Error('Stack templates require the local n8n image and default PostgreSQL image');
 	}
-	const directory = await templateDirectory();
+	// The consumer binds the templates to the image ID after docker load.
+	const directory = fromWorkspace ? templateRoot : await templateDirectory();
 	await mkdir(templateRoot, { recursive: true });
 	const tmp = await mkdtemp(join(templateRoot, 'build-'));
 	try {
-		await using network = await new Network().start();
-		const migrateDatabase = async (env: Record<string, string>) =>
-			await new GenericContainer(TEST_CONTAINER_IMAGES.n8n)
+		await using network = fromWorkspace ? undefined : await new Network().start();
+		const migrateDatabase = async (env: Record<string, string>) => {
+			if (!network) throw new Error('Image migrations require a Docker network');
+			return await new GenericContainer(TEST_CONTAINER_IMAGES.n8n)
 				.withNetwork(network)
 				.withWorkingDir('/usr/local/lib/node_modules/n8n')
 				.withEnvironment(env)
@@ -42,8 +62,16 @@ async function prepare() {
 				.withCommand(['-e', migrate, 'bin/n8n'])
 				.withWaitStrategy(Wait.forOneShotStartup())
 				.start();
+		};
 
 		const sqlite = async () => {
+			if (fromWorkspace) {
+				const cwd = await migrateWorkspace(tmp, { DB_TYPE: 'sqlite' });
+				// The image runs as node (1000:1000). Copy only the checkpointed database.
+				const owner = ['--owner=1000', '--group=1000', '--numeric-owner'];
+				await exec('tar', [...owner, '-cf', join(tmp, 'sqlite.tar'), 'database.sqlite'], { cwd });
+				return;
+			}
 			await using container = await migrateDatabase({ DB_TYPE: 'sqlite' });
 			await pipeline(
 				await container.copyArchiveFromContainer('/home/node/.n8n/database.sqlite'),
@@ -51,20 +79,24 @@ async function prepare() {
 			);
 		};
 		const postgres = async () => {
-			await using pg = await new PostgreSqlContainer(TEST_CONTAINER_IMAGES.postgres)
-				.withNetwork(network)
-				.withNetworkAliases('postgres')
+			const server = new PostgreSqlContainer(TEST_CONTAINER_IMAGES.postgres)
 				.withDatabase('n8n_db')
 				.withUsername('n8n_user')
-				.withTmpFs({ '/var/lib/postgresql': 'rw' })
-				.start();
-			await using _container = await migrateDatabase({
+				.withTmpFs({ '/var/lib/postgresql': 'rw' });
+			if (network) server.withNetwork(network).withNetworkAliases('postgres');
+			await using pg = await server.start();
+			const env = {
 				DB_TYPE: 'postgresdb',
-				DB_POSTGRESDB_HOST: 'postgres',
 				DB_POSTGRESDB_USER: pg.getUsername(),
 				DB_POSTGRESDB_PASSWORD: pg.getPassword(),
 				DB_POSTGRESDB_DATABASE: pg.getDatabase(),
-			});
+				DB_POSTGRESDB_HOST: network ? 'postgres' : pg.getHost(),
+			};
+			if (network) {
+				await using _container = await migrateDatabase(env);
+			} else {
+				await migrateWorkspace(tmp, { ...env, DB_POSTGRESDB_PORT: String(pg.getPort()) });
+			}
 			const dump = await pg.exec([
 				'pg_dump',
 				'-U',

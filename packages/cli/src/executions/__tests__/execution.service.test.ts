@@ -1,4 +1,4 @@
-import { DeleteExecutionsDto } from '@n8n/api-types';
+import { DEFAULT_AGENT_PERSONALISATION, DeleteExecutionsDto } from '@n8n/api-types';
 import type { ModuleName, ModuleRegistry } from '@n8n/backend-common';
 import {
 	type EventService,
@@ -35,6 +35,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import type { EngineV2ExecutionReader } from '@/executions/engine-v2-execution-reader.service';
 import { MissingExecutionDataError } from '@/executions/execution-data/missing-execution-data.error';
 import type { ExecutionCancelService } from '@/executions/execution-cancel.service';
+import type { AgentRunAttributionService } from '@/modules/agents/agent-run-attribution.service';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 
 import { ExecutionService } from '@/executions/execution.service';
@@ -62,6 +63,7 @@ describe('ExecutionService', () => {
 	const executionRepository = mock<ExecutionRepository>();
 	const executionPersistence = mock<ExecutionPersistence>();
 	const executionCancelService = mock<ExecutionCancelService>();
+	const agentRunAttribution = mock<AgentRunAttributionService>();
 	const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
 	const waitTracker = mock<WaitTracker>();
 	const concurrencyControl = mock<ConcurrencyControlService>();
@@ -100,6 +102,7 @@ describe('ExecutionService', () => {
 		new WorkflowVersionedSettingsService(moduleRegistry),
 		executionCancelService,
 		mock(),
+		agentRunAttribution,
 	);
 
 	beforeEach(() => {
@@ -111,6 +114,125 @@ describe('ExecutionService', () => {
 	});
 
 	describe('findOne', () => {
+		it('should return the agent that started the execution', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			const agentRun = {
+				status: 'found' as const,
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				name: 'Support Agent',
+				canOpen: true,
+				personalisation: DEFAULT_AGENT_PERSONALISATION,
+			};
+			agentRunAttribution.resolve.mockResolvedValue(agentRun);
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(agentRunAttribution.resolve).toHaveBeenCalledWith(req.user, { agentId: 'agent-1' });
+			expect(result?.runBy).toEqual({ kind: 'agent', agent: agentRun });
+		});
+
+		it('should return no agent when no agent started the execution', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {} },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
+			expect(result).not.toHaveProperty('runBy');
+		});
+
+		it('should return the account in the column when no agent is in the run data', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {} },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			executionRepository.findStartedBy.mockResolvedValueOnce({ startedById: 'person-1' });
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(executionRepository.findStartedBy).toHaveBeenCalledWith('123');
+			expect(result?.startedById).toBe('person-1');
+		});
+
+		it('should not read the column when the run data names the agent', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockResolvedValueOnce({ status: 'deleted' });
+			executionRepository.findStartedBy.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(executionRepository.findStartedBy).not.toHaveBeenCalled();
+			expect(result?.runBy).toEqual({ kind: 'agent', agent: { status: 'deleted' } });
+		});
+
+		it('should return a queued execution that has no run data yet, with no agent', async () => {
+			const execution = { id: '123', data: undefined } as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(result).toMatchObject({ id: '123' });
+			expect(result).not.toHaveProperty('runBy');
+			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
+		});
+
+		it('should return no agent when the agents module is not active', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockResolvedValue(undefined);
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(result).not.toHaveProperty('runBy');
+		});
+
+		it('should return no agent for a retry, which copies the run data of the agent tool run', async () => {
+			const execution = {
+				id: '123',
+				mode: 'retry',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
+			expect(result).not.toHaveProperty('runBy');
+		});
+
 		it('should parse redactExecutionData from query string and pass to redaction proxy', async () => {
 			/**
 			 * Arrange
@@ -353,6 +475,7 @@ describe('ExecutionService', () => {
 				new WorkflowVersionedSettingsService(moduleRegistry),
 				executionCancelService,
 				mock(),
+				agentRunAttribution,
 			);
 
 			const mockUser = mock<User>({ id: 'user-1' });
@@ -440,6 +563,7 @@ describe('ExecutionService', () => {
 				new WorkflowVersionedSettingsService(moduleRegistry),
 				executionCancelService,
 				binaryDataAccessService,
+				agentRunAttribution,
 			);
 
 			workflowRunner.run.mockResolvedValue('retried-123');
@@ -2047,7 +2171,7 @@ describe('ExecutionService', () => {
 	describe('getExecutionTags', () => {
 		it('should return mapped tags for an accessible execution', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOne.mockResolvedValue({
+			executionAnnotationRepository.findWithTagsByExecutionId.mockResolvedValue({
 				tags: [
 					{
 						id: 'tag-1',
@@ -2080,18 +2204,19 @@ describe('ExecutionService', () => {
 	describe('updateExecutionTags', () => {
 		it('should overwrite tags and return the updated list', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOneOrFail
-				.mockResolvedValueOnce({ id: 42 } as never)
-				.mockResolvedValueOnce({
-					tags: [
-						{
-							id: 'tag-1',
-							name: 'A',
-							createdAt: new Date('2025-01-01'),
-							updatedAt: new Date('2025-01-01'),
-						},
-					],
-				} as never);
+			executionAnnotationRepository.findByExecutionIdOrFail.mockResolvedValueOnce({
+				id: 42,
+			} as never);
+			executionAnnotationRepository.findWithTagsByExecutionIdOrFail.mockResolvedValueOnce({
+				tags: [
+					{
+						id: 'tag-1',
+						name: 'A',
+						createdAt: new Date('2025-01-01'),
+						updatedAt: new Date('2025-01-01'),
+					},
+				],
+			} as never);
 
 			const result = await executionService.updateExecutionTags('1', ['tag-1'], ['wf-1']);
 
@@ -2108,7 +2233,7 @@ describe('ExecutionService', () => {
 
 		it('should map a foreign-key-constraint violation to NotFoundError for missing tags', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOneOrFail.mockResolvedValue({ id: 42 } as never);
+			executionAnnotationRepository.findByExecutionIdOrFail.mockResolvedValue({ id: 42 } as never);
 			annotationTagMappingRepository.overwriteTags.mockRejectedValue(
 				new QueryFailedError(
 					'INSERT',
@@ -2126,7 +2251,7 @@ describe('ExecutionService', () => {
 
 		it('should let a non-foreign-key QueryFailedError propagate instead of mapping it to a 404', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOneOrFail.mockResolvedValue({ id: 42 } as never);
+			executionAnnotationRepository.findByExecutionIdOrFail.mockResolvedValue({ id: 42 } as never);
 			const dbError = new QueryFailedError(
 				'INSERT',
 				[],

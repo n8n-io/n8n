@@ -2,6 +2,7 @@ import { DefaultAzureCredential } from '@azure/identity';
 import type { ContainerClient } from '@azure/storage-blob';
 import { BlobServiceClient, StorageSharedKeyCredential } from '@azure/storage-blob';
 import { Logger } from '@n8n/backend-common';
+import { streamToBuffer } from '@n8n/backend-network';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { UnexpectedError, UserError } from '@n8n/errors';
@@ -116,13 +117,7 @@ export class AzureBlobService {
 					abortSignal: abortController.signal,
 				});
 
-				const body = response.readableStreamBody;
-				if (!body) throw new UnexpectedError('Received empty response body');
-				if (!(body instanceof Readable)) {
-					throw new UnexpectedError('Expected stream but received different type', {
-						extra: { bodyType: typeof body },
-					});
-				}
+				const body = this.toReadable(response.readableStreamBody);
 
 				const wrapper = new PassThrough();
 				let bodyFullyConsumed = false;
@@ -153,8 +148,16 @@ export class AzureBlobService {
 				'download',
 				blobName,
 				STALL_TIMEOUT_MS,
-				async (abortSignal, onProgress) =>
-					await blockBlobClient.downloadToBuffer(0, undefined, { abortSignal, onProgress }),
+				async (abortSignal, onProgress) => {
+					const response = await blockBlobClient.download(0, undefined, {
+						abortSignal,
+						onProgress,
+					});
+					return await this.readToBuffer(
+						this.toReadable(response.readableStreamBody),
+						response.contentLength,
+					);
+				},
 			);
 		} catch (e) {
 			if (e instanceof UnexpectedError) throw e;
@@ -223,6 +226,45 @@ export class AzureBlobService {
 		} finally {
 			clearTimeout(timer);
 		}
+	}
+
+	/**
+	 * Copies the body into one buffer of the expected size, so that the read keeps
+	 * only one copy of the blob in memory. The stall guard covers this read, thus
+	 * the HTTP body read timeout is off (0).
+	 */
+	private async readToBuffer(body: Readable, contentLength: number | undefined): Promise<Buffer> {
+		if (contentLength === undefined) return await streamToBuffer(body, 0);
+
+		const buffer = Buffer.alloc(contentLength);
+		let received = 0;
+		for await (const chunk of body) {
+			const bytes = chunk as Buffer;
+			if (received + bytes.length > contentLength) {
+				throw new UnexpectedError('Received more bytes than expected', {
+					extra: { expected: contentLength },
+				});
+			}
+			bytes.copy(buffer, received);
+			received += bytes.length;
+		}
+
+		if (received !== contentLength) {
+			throw new UnexpectedError('Received fewer bytes than expected', {
+				extra: { expected: contentLength, received },
+			});
+		}
+		return buffer;
+	}
+
+	private toReadable(body: NodeJS.ReadableStream | undefined): Readable {
+		if (!body) throw new UnexpectedError('Received empty response body');
+		if (!(body instanceof Readable)) {
+			throw new UnexpectedError('Expected stream but received different type', {
+				extra: { bodyType: typeof body },
+			});
+		}
+		return body;
 	}
 
 	private handleError(e: unknown): never {

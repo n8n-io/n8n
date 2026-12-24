@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import { insightsSummaryQueryFieldDocs } from './insights-summary-public.openapi';
@@ -27,7 +25,7 @@ const dateTimeQuerySchema = z.iso
 	.refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid datetime');
 
 export class InsightsSummaryQueryPublicDto extends Z.class({
-	startDate: dateTimeQuerySchema.optional().openapi(insightsSummaryQueryFieldDocs.startDate),
-	endDate: dateTimeQuerySchema.optional().openapi(insightsSummaryQueryFieldDocs.endDate),
-	projectId: z.string().optional().openapi(insightsSummaryQueryFieldDocs.projectId),
+	startDate: dateTimeQuerySchema.optional().meta(insightsSummaryQueryFieldDocs.startDate),
+	endDate: dateTimeQuerySchema.optional().meta(insightsSummaryQueryFieldDocs.endDate),
+	projectId: z.string().optional().meta(insightsSummaryQueryFieldDocs.projectId),
 }) {}

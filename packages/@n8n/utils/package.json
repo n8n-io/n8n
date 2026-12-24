@@ -1,7 +1,7 @@
 {
   "name": "@n8n/utils",
   "type": "module",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "files": [
     "dist"
   ],
@@ -54,7 +54,7 @@
     "fast-check": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
-    "tsdown": "catalog:typescript",
+    "tsdown": "catalog:",
     "typescript": "catalog:typescript",
     "vite": "catalog:",
     "vitest": "catalog:"

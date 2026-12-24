@@ -12,7 +12,7 @@ import type {
 	TypeProjectAccessResponse,
 	TypeProjectPoliciesResponse,
 } from '@n8n/api-types';
-import { EventService, loginIdOf, ProjectNotFoundError } from '@n8n/backend-services';
+import { EventService, loginOf, ProjectNotFoundError } from '@n8n/backend-services';
 import { ProjectRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { Service } from '@n8n/di';
@@ -479,7 +479,7 @@ export class TypeAvailabilityPolicyService {
 			policyId: policy.id,
 			origin: 'document-api',
 			after: { rules: policy.rules, version: policy.version },
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return { policy, warnings };
@@ -576,7 +576,7 @@ export class TypeAvailabilityPolicyService {
 			origin: 'document-api',
 			before: { rules: result.existing.rules, version: result.existing.version },
 			after: { rules: result.updated.rules, version: result.updated.version },
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return { policy: result.updated, warnings };
@@ -623,7 +623,7 @@ export class TypeAvailabilityPolicyService {
 			kind: existing.kind,
 			policyId,
 			before: { rules: existing.rules, version: existing.version },
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 
@@ -688,7 +688,7 @@ export class TypeAvailabilityPolicyService {
 					version: scope.version,
 					attachments: result.attachmentsByScope.get(scope.id) ?? [],
 				},
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 		}
 	}
@@ -813,7 +813,7 @@ export class TypeAvailabilityPolicyService {
 			scopeId,
 			before: { attachments: result.before, version: result.versionBefore },
 			after: { attachments: result.after, version: result.versionAfter },
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return { attachments: orderedAttachments(result.after), version: result.versionAfter };
@@ -1009,7 +1009,7 @@ export class TypeAvailabilityPolicyService {
 			scopeId: result.scopeId,
 			before: result.scopeBefore,
 			after: result.scopeAfter,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		if (result.documentCreated) {
@@ -1019,7 +1019,7 @@ export class TypeAvailabilityPolicyService {
 				policyId: result.policyId,
 				origin: 'composed-save',
 				after: result.documentAfter,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 		} else {
 			this.eventService.emit('node-type-policy-document-updated', {
@@ -1029,7 +1029,7 @@ export class TypeAvailabilityPolicyService {
 				origin: 'composed-save',
 				before: result.documentBefore ?? { rules: [], version: UNCONFIGURED_VERSION },
 				after: result.documentAfter,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 		}
 
@@ -1156,7 +1156,7 @@ export class TypeAvailabilityPolicyService {
 				scopeId: scope.id,
 				before: null,
 				after,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 
 			this.eventService.emit('node-type-policy-saved', {

@@ -1,5 +1,6 @@
 import type { CredentialProvider } from '@n8n/agents';
 import {
+	findUnmatchedMcpToolKeys,
 	rejectIfDynamicSelectorUsesFromAi,
 	rejectIfEmptyInstructions,
 	rejectIfUnsupportedNativeWebSearch,
@@ -17,6 +18,7 @@ import {
 	AgentWebhookSettingsSchema,
 	McpAuthenticationSchemaTypes,
 	McpOAuth2CredentialTypeSchema,
+	mcpToolPermissionsSchema,
 	agentSkillSchema,
 	agentTaskSchema,
 	projectSkillDetailsForModel,
@@ -73,6 +75,7 @@ import { AgentSecureRuntime } from '@/modules/agents/runtime/agent-secure-runtim
 import { getAgentConfigHash, getAgentSkillHash } from '@/modules/agents/utils/agent-config-hash';
 import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
 import { findUsableMcpCredential } from '@/modules/mcp-registry/mcp-credential-access';
+import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { OauthService } from '@/oauth/oauth.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -425,11 +428,12 @@ const discoverAssetsInput = {
 
 const verifyMcpServerInput = {
 	projectId: z.string().min(1),
+	// Same rule as the Agent config: discovery returns a registry server by its title.
 	name: z
 		.string()
 		.min(1)
 		.max(64)
-		.regex(/^[a-zA-Z0-9_-]+$/),
+		.refine((name) => name.trim().length > 0, 'MCP server name cannot be blank'),
 	url: mcpEndpointUrlSchema.describe(
 		'HTTP(S) MCP server endpoint, or a registry `$self`-expression when metadata.nodeTypeName is set',
 	),
@@ -445,6 +449,11 @@ const verifyMcpServerInput = {
 		.describe('Accessible credential ID; required when authentication is not none'),
 	metadata: z.object({ nodeTypeName: z.string().optional() }).optional(),
 	connectionTimeoutMs: z.number().int().min(1).max(120_000).optional(),
+	toolPermissions: mcpToolPermissionsSchema
+		.optional()
+		.describe(
+			'toolPermissions planned for this server entry. Verification fails when a toolPermissions.tools key matches no tool of the server. Keys are the raw tool names of the result.',
+		),
 } satisfies z.ZodRawShape;
 
 const updateIntegrationInput = {
@@ -565,6 +574,7 @@ export class McpAgentToolsService {
 		private readonly slackSetup: McpAgentSlackSetup,
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly credentialsFinderService: CredentialsFinderService,
+		private readonly gatewayActionsFlagGate: GatewayActionsFlagGate,
 	) {}
 
 	/**
@@ -2056,10 +2066,14 @@ export class McpAgentToolsService {
 				});
 				return summaries.map((agent) => ({ agentId: agent.id, name: agent.name }));
 			}
-			case 'mcpServers':
+			case 'mcpServers': {
+				const options = {
+					includeGatewayActions: await this.gatewayActionsFlagGate.isEnabled(user),
+				};
 				return input.query
-					? await this.mcpRegistryService.search([input.query])
-					: await this.mcpRegistryService.list(MCP_SERVER_DISCOVERY_LIMIT);
+					? await this.mcpRegistryService.search([input.query], options)
+					: await this.mcpRegistryService.list(MCP_SERVER_DISCOVERY_LIMIT, options);
+			}
 		}
 	}
 
@@ -2103,6 +2117,16 @@ export class McpAgentToolsService {
 						await this.mcpRegistryService.getConnection(nodeTypeName),
 				},
 			);
+			const unmatchedKeys = input.toolPermissions
+				? findUnmatchedMcpToolKeys([input.toolPermissions], tools, { serverName: input.name })
+				: [];
+			if (unmatchedKeys.length > 0) {
+				return {
+					ok: false,
+					error: `toolPermissions.tools keys match no tool of the server: ${unmatchedKeys.join(', ')}. Valid tool names: ${tools.map((t) => t.name).join(', ')}.`,
+					tools,
+				};
+			}
 			return { ok: true, tools };
 		} catch (error) {
 			if (error instanceof OperationalError) {

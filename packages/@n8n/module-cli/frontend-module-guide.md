@@ -103,7 +103,7 @@ Read `docs/backend/how-to/build-a-backend-module.md` before you add backend beha
 ```sh
 packages/modules/my-feature/frontend/
 ├── package.json               # source-only; deps are L0-L2 only; exports `.` and the descriptor
-├── tsconfig.json              # extends the shared module base
+├── tsconfig.json              # extends the shared module base; adds the Vize content mapper
 ├── tsconfig.vite.json         # type-checks vite.config.ts in a program of its own
 ├── vite.config.ts             # vitest config + the shared source aliases
 ├── oxlint.config.mts          # lints the TypeScript and the SFC scripts
@@ -121,6 +121,10 @@ packages/modules/my-feature/frontend/
 
 Add the directories and files that you need: `views/`, `components/`, `composables/`,
 `my-feature.api.ts` and `my-feature.constants.ts`.
+
+Do not change the config files and the `package.json` `scripts` that the scaffolder writes.
+`packages/@n8n/module-cli/src/conformance.test.mjs` compares them with the templates for each
+module. If your module must differ, add an entry with a reason to `EXCEPTIONS` in that test.
 
 Only `.module.ts` must have an infix, the same as on the backend. Use an infix on the other files
 also. A module with many files is then easy to search.
@@ -582,8 +586,8 @@ resolver:
 
 - **#1** is the Vite alias. It makes the dev server and the production bundle read your module
   from `src`. A person maintains this table by hand. It does not appear without that edit.
-- **#2** makes a bare import resolve outside Vite, for `vue-tsc` and for node.
-- **#3** makes `vue-tsc` resolve the same `src` that Vite resolves.
+- **#2** makes a bare import resolve outside Vite, for the type check and for node.
+- **#3** makes the type check resolve the same `src` that Vite resolves.
 
 **Note:** the list came from the file system in the past. It does not now. Commit `fae4c98` made
 that change on purpose, and gave a table that you read and edit. If you read an older description
@@ -631,14 +635,20 @@ disagree.
 
 The `typecheck` script of each module runs two programs:
 
-1. `vue-tsc --noEmit` checks `src` with `tsconfig.json`, which extends
-   `@n8n/typescript-config/tsconfig.frontend-module.json`.
+1. `tsc --runExternalCode --noEmit -p tsconfig.json` checks `src` with `tsconfig.json`, which
+   extends `@n8n/typescript-config/tsconfig.frontend-module.json`. `tsc` is TypeScript 7, from
+   `@typescript/native`. The `contentMappers` entry of `tsconfig.json` gives the `.vue` files to
+   Vize, which maps them to TypeScript. `--runExternalCode` lets `tsc` load Vize.
 2. `tsc --noEmit -p tsconfig.vite.json` checks `vite.config.ts`. `tsconfig.vite.json` extends
    `@n8n/typescript-config/tsconfig.frontend-module-vite.json`, which extends the first base.
 
+The type check reads some workspace packages, such as `n8n-workflow`, from their `dist`. If a
+dependency is not built, it reports `TS2307: Cannot find module '<package>'` in many files. Run
+`pnpm turbo typecheck --filter=@n8n/frontend-module-<name>`. Turbo builds the dependencies first.
+
 Learn these facts about the two base files first.
 
-### A module inherits the base, and adds only `include`
+### A module inherits the base, and adds only `contentMappers`
 
 A relative path in the base resolves against the directory of the base file. `paths`, `files` and
 the design-system entry of `rootDirs` use such paths. For this reason one shared base can serve a
@@ -649,17 +659,18 @@ consumes the base, also when the base declares it. The base uses it in `include`
 `rootDirs` entry. `tsconfig.frontend-module-vite.json` uses it in its `include` entry,
 `${configDir}/vite.config.ts`. So the `tsconfig.vite.json` of each module only extends that base.
 
-The `tsconfig.json` of a module also declares `include`, with relative paths:
+The `tsconfig.json` of a module also declares the content mapper:
 
 ```jsonc
 {
 	"extends": "@n8n/typescript-config/tsconfig.frontend-module.json",
-	"include": ["src/**/*.ts", "src/**/*.vue"]
+	"contentMappers": [{ "package": "vize", "extensions": [".vue"] }]
 }
 ```
 
-`vize check` (0.715) does not expand `${configDir}`. With only the `include` of the base, it checks
-the two shim files and reports no errors. Keep this `include` until Vize expands `${configDir}`.
+`tsc` resolves the mapper package from the directory of the config file that declares it. The base
+cannot declare it, because `@n8n/typescript-config` does not depend on `vize`. If `vize` does not
+resolve, `tsc` reports `TS18075`.
 
 ### The base adds the ambient `.d.ts` shims
 
@@ -673,9 +684,6 @@ the two shim files and reports no errors. Keep this `include` until Vize expands
 Your module never imports these ambient declarations, so no import adds them to the program. The
 base adds them because your module reads `@n8n/design-system` and `@n8n/stores` **from source**.
 A built `dist` carries its own declarations. Source does not, so the consumer must add them.
-
-The shims are in `files`, not in `types`. `vize check` cannot resolve a relative path in `types`.
-It reports TS2688 and then no other error.
 
 ### The base sets `types`
 
@@ -694,7 +702,7 @@ not add to it.
 
 The types of `vite.config.ts` load `@vitest/browser`. Its `toHaveTextContent` conflicts with the
 one from `@testing-library/jest-dom` that your tests use. The type checker keeps the declaration
-that it reads first, and `vize check` and `vue-tsc` read them in a different order. So
+that it reads first, so the result depends on the order in which it reads the files. So
 `tsconfig.json` does not include `vite.config.ts`. `tsconfig.vite.json` checks it instead, and the
 `typecheck` script runs both. Do not add `vite.config.ts` to the `include` of `tsconfig.json`.
 
@@ -740,6 +748,35 @@ Correct the Vue template findings by hand.
 
 The `eslint-disable` comments for `vue/*` rules work unchanged: Vize reads them.
 
+## Adding UI
+
+`vite.config.ts` calls the shared preset, `frontendModuleViteConfig()` from
+`@n8n/frontend-vite-config/module`. Only vitest reads this file, because the shell bundles a module
+from source. The preset holds three plugins. Thus a `.vue` file that renders a design-system
+component compiles in a test with no more setup:
+
+- `@vitejs/plugin-vue` compiles single-file components.
+- `unplugin-icons` gives the `~icons/lucide/*` virtual modules that `N8nIcon` uses.
+- `vite-svg-loader` gives the `custom/*.svg` icon components of design-system. Without this plugin,
+  an `.svg` import is a data-URI string. Vue then renders that string as a tag name, and jsdom
+  rejects it.
+
+Change these plugins in the preset, not in the `vite.config.ts` of one module.
+
+The CLI writes `src/__tests__/design-system-icons.test.ts`. This test renders one icon of each kind.
+If the preset loses a plugin, the test suite of the module fails. Keep this test while the module
+renders a design-system component.
+
+Put styles in a scoped `<style lang="scss">` block, and use the tokens of design-system.
+`stylelint.config.mjs` exports `frontendConfig` from `@n8n/stylelint-config/frontend`. editor-ui
+uses the same config.
+
+```sh
+pnpm turbo lint:styles --filter=@n8n/frontend-module-my-feature   # .scss, .sass and .vue files
+```
+
+Load each route component lazily. "Import-light descriptors" gives the reasons.
+
 ## Tests
 
 ```sh
@@ -749,8 +786,8 @@ pnpm --filter @n8n/frontend-module-my-feature test:dev     # watch
 
 Put each test next to its code (`my-feature.store.test.ts`). editor-ui uses the same convention.
 
-`vite.config.ts` already holds `@vitejs/plugin-vue` and the shared source aliases. A `.vue` file
-then compiles in a test with no more setup.
+The preset in `vite.config.ts` holds the Vue and icon plugins and the shared source aliases. A
+`.vue` file then compiles in a test with no more setup. "Adding UI" tells you more.
 
 `src/__tests__/setup.ts` imports the shared jsdom harness, `@n8n/vitest-config/setup/frontend`.
 That harness gives the observers, `matchMedia`, canvas, timers and the teardown guards. The file

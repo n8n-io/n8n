@@ -10,6 +10,7 @@ import {
 	type BuiltTelemetry,
 	type CredentialProvider,
 	type DelegateSubAgentCancelRequest,
+	type AgentInputBoundary,
 	type DelegateSubAgentResumeRequest,
 	type GenerateResult,
 	type EpisodicScopeDecision,
@@ -56,6 +57,7 @@ import {
 	usedWorkspace,
 } from '../agent-sandbox-files.service';
 import type { StartExecutionParams } from '../agent-execution.service';
+import { turnTimeoutOf } from '../agent-turn-timeout.error';
 import type { AgentRunTelemetryType } from '../agent-telemetry.types';
 import {
 	AgentExecutionRepository,
@@ -68,7 +70,10 @@ import { BACKGROUND_SUB_AGENT_METADATA_KEY } from '../background/sub-agent-backg
 import type { IntegrationMessageContext } from '../integrations/integration-tool-types';
 import { AgentTurnExecutionService } from '../agent-turn-execution.service';
 import { AgentToolApprovalService } from '../agent-tool-approval.service';
-import type { AgentRuntimeInstrumentation } from '../evaluation/agent-evaluation.contracts';
+import type {
+	AgentRuntimeInstrumentation,
+	AgentSubAgentUsageReport,
+} from '../evaluation/agent-evaluation.contracts';
 import {
 	decodeAgentSandboxHostMetadata,
 	encodeAgentSandboxHostMetadata,
@@ -99,6 +104,12 @@ import { createRunOperationContext } from '../utils/run-operation-context';
 export interface SubAgentRunContext {
 	/** The parent turn's episodic scope decision. A disabled decision stays disabled for the child. */
 	parentEpisodicScope?: EpisodicScopeDecision;
+	/**
+	 * The calling workflow redacts its execution data, so the review routing of
+	 * the child must withhold the flagged value too. Set at the delegation
+	 * seam; resume paths read it back from the checkpoint of the child.
+	 */
+	approvalArgumentsRedacted?: boolean;
 	projectId: string;
 	/** Saved n8n agent id of the delegating parent agent, used to link the child session back. */
 	parentAgentId: string;
@@ -126,6 +137,16 @@ export interface SubAgentRunContext {
 	 * is a published/integration run.
 	 */
 	user?: User;
+	/**
+	 * Attribution user of the parent run (published n8n Chat or Public API).
+	 * Inherited so child tool checks use the same acting user as the parent.
+	 */
+	attributionUserId?: string;
+	/**
+	 * Publisher of the parent run. A published parent has no interactive user,
+	 * so the child uses this id for the personal route.
+	 */
+	publishedById?: string;
 	/**
 	 * Runtime instrumentation of the delegating parent run. Threaded into the
 	 * child's reconstruction so delegated runs share the parent's seams
@@ -382,10 +403,24 @@ export class SubAgentRunner {
 			operation.type === 'run' ? (operation.request.childThreadId ?? uuid()) : operation.threadId;
 		const resourceId =
 			operation.type === 'run' ? (operation.request.parentResourceId ?? threadId) : threadId;
-		const sandboxPrincipalHash = await this.resolveSandboxPrincipalHash(
+		const resumeHostMetadata =
+			operation.type === 'run'
+				? undefined
+				: (
+						await this.checkpointStorage.load(
+							operation.request.childRunId,
+							runtimeSource.source.sourceId,
+						)
+					)?.persistence?.hostMetadata;
+		const sandboxPrincipalHash = this.resolveSandboxPrincipalHash(
 			operation,
-			runtimeSource.source.sourceId,
 			context.projectId,
+			resumeHostMetadata,
+		);
+		const approvalArgumentsRedacted = this.resolveApprovalRedaction(
+			operation,
+			context,
+			resumeHostMetadata,
 		);
 		const reconstructionService = await getReconstructionService();
 		const childConfig =
@@ -435,6 +470,13 @@ export class SubAgentRunner {
 		context.abortSignal?.throwIfAborted();
 		const admission = await this.turnExecutionService.startExecution(recording, recorder.startedAt);
 		const { executionId } = admission;
+		// The child stops with its parent, and on its own stop request or time limit.
+		// A background child has no parent signal that the time limit reaches.
+		const executionSignal = this.turnExecutionService.getAbortSignal(executionId);
+		const abortSignal = context.abortSignal
+			? AbortSignal.any([context.abortSignal, executionSignal])
+			: executionSignal;
+		let timedOut = false;
 		enrichModelCallContext(
 			subAgentCallFields(getModelCallContext(), {
 				ofSystemAgent: systemAgent !== undefined,
@@ -451,9 +493,11 @@ export class SubAgentRunner {
 		let agent: BuiltAgent | undefined;
 		let finish: FinishUsage | undefined;
 		let activeRun: ActiveRun | undefined;
+		let onRunEnd: ((threadId: string) => Promise<void>) | undefined;
+		const reportSubAgentUsage = subAgentUsageReporter(context, runtimeSource.source, this.logger);
 
 		try {
-			context.abortSignal?.throwIfAborted();
+			abortSignal.throwIfAborted();
 			if (operation.type !== 'run') await context.beforeResume?.();
 			const reconstructed = await reconstructionService.reconstructFromResolvedSource({
 				config: childConfig,
@@ -474,7 +518,12 @@ export class SubAgentRunner {
 				rootSessionCapUsd: context.rootSessionCapUsd,
 				budgetForwarded: context.budgetForwarded,
 				user: context.user,
+				...(context.attributionUserId !== undefined
+					? { attributionUserId: context.attributionUserId }
+					: {}),
+				...(context.publishedById !== undefined ? { publishedById: context.publishedById } : {}),
 				parentThreadId: operation.request.parentThreadId,
+				backgroundJobId: context.backgroundJobId,
 				instrumentation: context.instrumentation,
 				...(sandboxPrincipalHash !== undefined ? { sandboxPrincipalHash } : {}),
 				...(context.parentWorkspaceHandle !== undefined
@@ -493,7 +542,7 @@ export class SubAgentRunner {
 				getWorkspace: () => reconstructed.agent.getWorkspace(),
 			};
 			this.sandboxFiles.trackRun(threadId, activeRun);
-			context.abortSignal?.throwIfAborted();
+			abortSignal.throwIfAborted();
 			const forwardBudgetNotice = context.onBudgetNotice
 				? (notice: AgentBudgetNotice) =>
 						context.onBudgetNotice?.(
@@ -514,8 +563,18 @@ export class SubAgentRunner {
 				...(reconstructed.modelCredentialGatewayManaged
 					? { modelCredentialGatewayManaged: true }
 					: {}),
+				...(childConfig.config?.guardrails?.budget?.alertConfigurationId
+					? {
+							alertConfigurationId: childConfig.config.guardrails.budget.alertConfigurationId,
+						}
+					: {}),
+				...(reconstructed.guardrailApproval
+					? { approvalContext: reconstructed.guardrailApproval }
+					: {}),
 				...(forwardBudgetNotice !== undefined ? { onNotice: forwardBudgetNotice } : {}),
 			};
+			const { getPendingInputMessages } = reconstructed;
+			onRunEnd = reconstructed.onRunEnd;
 			const executionOptions = withToolGuardrails(
 				withBudgetGuardrail(
 					{
@@ -527,24 +586,26 @@ export class SubAgentRunner {
 							},
 							reconstructed.toolRegistry,
 						),
-						...(context.abortSignal !== undefined ? { abortSignal: context.abortSignal } : {}),
+						abortSignal,
 						...(ctx !== undefined ? { hostContext: ctx } : {}),
 						...(telemetry !== undefined ? { telemetry } : {}),
 						...modelStreamStallOptions(this.aiConfig),
 						executionCounter: context.executionCounter,
 						shouldPause: context.shouldPause,
+						...(getPendingInputMessages && {
+							onInputBoundary: async (boundary: AgentInputBoundary) =>
+								await getPendingInputMessages(threadId, boundary),
+						}),
 						onThreadTitle: this.turnExecutionService.threadTitleHandler(recording),
-						...(executionLinks !== undefined
-							? {
-									onSideCallUsage: (report: SideCallUsageReport) =>
-										this.usageRelay.reportDelegatedSideCall({
-											...report,
-											executionId,
-											threadId,
-											parentExecutionId: executionLinks.parentExecutionId,
-										}),
-								}
-							: {}),
+						...this.sideCallUsageOption(
+							executionLinks,
+							{
+								executionId,
+								threadId,
+								...(context.backgroundJobId && { backgroundJobId: context.backgroundJobId }),
+							},
+							reportSubAgentUsage,
+						),
 					},
 					budgetInput,
 				),
@@ -555,11 +616,16 @@ export class SubAgentRunner {
 					guardrailModel: reconstructed.guardrailModel,
 					guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
 					guardrailModelId: reconstructed.guardrailModelId,
-					guardrailApproval: reconstructed.guardrailApproval,
+					// The review routing honours the redaction setting of the calling
+					// workflow, the same as the parent-agent path does.
+					guardrailApproval:
+						reconstructed.guardrailApproval && approvalArgumentsRedacted
+							? { ...reconstructed.guardrailApproval, argumentsRedacted: true }
+							: reconstructed.guardrailApproval,
 					budget: budgetChargeOptions(budgetInput),
 				},
 			);
-			context.abortSignal?.throwIfAborted();
+			abortSignal.throwIfAborted();
 			// The child thread exists now, so the grant can check that it is a sub-agent of the parent.
 			if (operation.type === 'run' && operation.request.fileIds?.length) {
 				const { parentThreadId } = operation.request;
@@ -590,6 +656,7 @@ export class SubAgentRunner {
 									operation.taskPath,
 									runtimeSource,
 									sandboxPrincipalHash,
+									approvalArgumentsRedacted,
 								),
 								...episodicScopeHostMetadata(resourceId, context.parentEpisodicScope),
 								[EXECUTION_METADATA_KEY]: executionId,
@@ -641,6 +708,16 @@ export class SubAgentRunner {
 			executionError = consumed.executionError;
 			finish = consumed.finish;
 			const { result } = consumed;
+			const timeout = turnTimeoutOf(executionSignal);
+			if (
+				timeout &&
+				(result.finishReason === 'cancelled' ||
+					result.finishReason === 'error' ||
+					result.error !== undefined)
+			) {
+				// The time limit stopped the child: fail it, so the parent or the job does not see a result.
+				throw timeout;
+			}
 			const suspended = recorder.suspended;
 			let status: SubAgentRunResult['status'] = 'completed';
 
@@ -679,6 +756,7 @@ export class SubAgentRunner {
 			};
 		} catch (error) {
 			executionError = error;
+			timedOut = turnTimeoutOf(executionSignal) !== undefined;
 			recorder.record({ type: 'error', error });
 			recorder.record({ type: 'finish', finishReason: 'error' });
 			// A failed or cancelled child keeps the files that it made, as a parent turn does.
@@ -703,9 +781,11 @@ export class SubAgentRunner {
 					executionError,
 					params: {
 						...recording,
-						record: context.abortSignal?.aborted
-							? { ...record, finishReason: 'cancelled', error: null }
-							: record,
+						// A child that the time limit stopped records the limit as its error.
+						record:
+							context.abortSignal?.aborted || timedOut
+								? { ...record, finishReason: 'cancelled', error: null }
+								: record,
 						hitlStatus: recorder.suspended
 							? 'suspended'
 							: operation.type === 'resume' && executionStarted
@@ -720,16 +800,32 @@ export class SubAgentRunner {
 				this.reportDelegatedRunUsage({
 					executionId,
 					threadId,
+					backgroundJobId: context.backgroundJobId,
 					executionLinks,
 					finish,
 					status: usageStatus,
 				});
+				if (finish) {
+					reportSubAgentUsage?.({
+						...(finish.model !== null ? { model: finish.model } : {}),
+						usage: finish.usage,
+					});
+				}
 				await agent?.close().catch((error) => {
 					this.logger.warn(`Failed to close subagent after ${operation.type}`, {
 						taskPath: operation.taskPath,
 						error: error instanceof Error ? error.message : String(error),
 					});
 				});
+				// A run that waits for the user or a stop continues later, so its tools keep what they hold.
+				if (!recorder.suspended && recorder.getMessageRecord().finishReason !== 'paused') {
+					await onRunEnd?.(threadId).catch((error: unknown) => {
+						this.logger.warn(`Failed to run the run end hook of subagent after ${operation.type}`, {
+							taskPath: operation.taskPath,
+							error: error instanceof Error ? error.message : String(error),
+						});
+					});
+				}
 			}
 		}
 	}
@@ -772,12 +868,37 @@ export class SubAgentRunner {
 	}
 
 	/**
+	 * The side-call callback: to the system agent of the turn that delegated
+	 * the run (with a parent link), and to the instrumentation's usage hook.
+	 */
+	private sideCallUsageOption(
+		executionLinks: AgentExecutionLinks | undefined,
+		execution: { executionId: string; threadId: string; backgroundJobId?: string },
+		reportSubAgentUsage: SubAgentUsageReporter | undefined,
+	): { onSideCallUsage?: (report: SideCallUsageReport) => void } {
+		if (!executionLinks && !reportSubAgentUsage) return {};
+		return {
+			onSideCallUsage: (report) => {
+				if (executionLinks) {
+					this.usageRelay.reportDelegatedSideCall({
+						...report,
+						...execution,
+						parentExecutionId: executionLinks.parentExecutionId,
+					});
+				}
+				reportSubAgentUsage?.(sideCallUsagePart(report));
+			},
+		};
+	}
+
+	/**
 	 * Report the usage of this execution to the system agent of the turn that
 	 * delegated it. Without a parent link or usage there is nothing to route.
 	 */
 	private reportDelegatedRunUsage(params: {
 		executionId: string;
 		threadId: string;
+		backgroundJobId: string | undefined;
 		executionLinks: AgentExecutionLinks | undefined;
 		finish: FinishUsage | undefined;
 		status: AgentTurnStatus;
@@ -787,6 +908,7 @@ export class SubAgentRunner {
 		this.usageRelay.reportDelegatedRun({
 			executionId: params.executionId,
 			threadId: params.threadId,
+			...(params.backgroundJobId && { backgroundJobId: params.backgroundJobId }),
 			parentExecutionId: executionLinks.parentExecutionId,
 			status: params.status,
 			model: finish.model,
@@ -820,11 +942,26 @@ export class SubAgentRunner {
 		}
 	}
 
-	private async resolveSandboxPrincipalHash(
+	/**
+	 * The redaction setting of the calling workflow. A new run gets it from the
+	 * delegation seam. A resumed run reads it from its own checkpoint, where
+	 * the first run stored it — this also covers background children, whose
+	 * resume context has no delegation seam.
+	 */
+	private resolveApprovalRedaction(
 		operation: ForegroundOperation,
-		childAgentId: string,
+		context: SubAgentRunContext,
+		resumeHostMetadata: JSONObject | undefined,
+	): boolean {
+		if (operation.type === 'run') return context.approvalArgumentsRedacted === true;
+		return resumeHostMetadata?.approvalArgumentsRedacted === true;
+	}
+
+	private resolveSandboxPrincipalHash(
+		operation: ForegroundOperation,
 		projectId: string,
-	): Promise<AgentSandboxPrincipalHash | undefined> {
+		resumeHostMetadata: JSONObject | undefined,
+	): AgentSandboxPrincipalHash | undefined {
 		if (operation.type === 'run') {
 			const value = operation.request.parentSandboxPrincipalHash;
 			if (value === undefined) return undefined;
@@ -834,11 +971,7 @@ export class SubAgentRunner {
 			return value;
 		}
 
-		const checkpoint = await this.checkpointStorage.load(
-			operation.request.childRunId,
-			childAgentId,
-		);
-		const scope = decodeAgentSandboxHostMetadata(checkpoint?.persistence?.hostMetadata);
+		const scope = decodeAgentSandboxHostMetadata(resumeHostMetadata);
 		if (!scope) return undefined;
 		if (scope.projectId !== projectId) {
 			throw new UserError('Configured sub-agent workspace scope is invalid');
@@ -922,6 +1055,12 @@ async function consumeAgentStream(
 	let finish: FinishUsage | undefined;
 
 	for await (const value of streamAgentChunks(resultStream.stream)) {
+		// The runtime waits at each input boundary until the consumer acknowledges it.
+		if (value.type === 'input-boundary') {
+			value.acknowledge();
+			continue;
+		}
+		if (value.type === 'input') continue;
 		recorder.record(value);
 		if (value.type === 'error') executionError = value.error;
 		// Recorded before the record is read, so the label reaches the child's
@@ -972,10 +1111,15 @@ function createHostMetadata(
 	taskPath: SubAgentTaskPath,
 	runtimeSource: ResolvedSubAgentRuntimeSource<AgentJsonConfig>,
 	principalHash?: AgentSandboxPrincipalHash,
+	approvalArgumentsRedacted?: boolean,
 ): JSONObject | undefined {
 	let metadata = principalHash
 		? encodeAgentSandboxHostMetadata({ projectId: context.projectId, principalHash })
 		: undefined;
+
+	// The checkpoint keeps the flag, so a resumed child and its own delegated
+	// children keep the redaction setting of the calling workflow.
+	if (approvalArgumentsRedacted) metadata = { ...metadata, approvalArgumentsRedacted: true };
 
 	if (context.planTask)
 		metadata = { ...metadata, [PLAN_TASK_METADATA_KEY]: { ...context.planTask } };
@@ -1091,4 +1235,38 @@ function createAssistantMessages(text: string): AgentMessage[] {
 			content: [{ type: 'text', text }],
 		},
 	];
+}
+
+type SubAgentUsagePart = Omit<AgentSubAgentUsageReport, 'subAgentId' | 'subAgentName' | 'mode'>;
+type SubAgentUsageReporter = (part: SubAgentUsagePart) => void;
+
+/** Reports a model call of this child to the instrumentation, when it listens. Never throws. */
+function subAgentUsageReporter(
+	context: SubAgentRunContext,
+	source: { sourceId: string; config: { name: string } },
+	logger: Logger,
+): SubAgentUsageReporter | undefined {
+	const onSubAgentUsage = context.instrumentation?.onSubAgentUsage;
+	if (!onSubAgentUsage) return undefined;
+	const identity = {
+		subAgentId: source.sourceId,
+		subAgentName: source.config.name,
+		mode: context.backgroundJobId ? ('background' as const) : ('delegated' as const),
+	};
+	return (part) => {
+		try {
+			onSubAgentUsage({ ...identity, ...part });
+		} catch (error) {
+			logger.warn('Failed to report sub-agent usage to the instrumentation', { error });
+		}
+	};
+}
+
+function sideCallUsagePart(report: SideCallUsageReport): SubAgentUsagePart {
+	return {
+		task: report.task,
+		model: report.model,
+		usage: { ...report.usage, ...(report.cost !== undefined ? { cost: report.cost } : {}) },
+		reportId: report.reportId,
+	};
 }

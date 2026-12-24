@@ -404,6 +404,22 @@ describe('ChatPlugin', () => {
 			expect(chatStore.messages.value).toHaveLength(1);
 		});
 
+		it('keeps existing messages when the history response has no data', async () => {
+			const actualApi = await vi.importActual<typeof api>('@n8n/chat/api');
+			vi.mocked(api.loadPreviousSession).mockImplementationOnce(actualApi.loadPreviousSession);
+			vi.spyOn(window, 'fetch').mockResolvedValueOnce(
+				Response.json(
+					{ message: 'Limit reached', meta: { code: 'policy_refusal' } },
+					{ status: 429 },
+				),
+			);
+			chatStore.messages.value = [{ id: '1', sender: 'user', text: 'Hello!' }];
+
+			await chatStore.loadPreviousSession?.();
+
+			expect(chatStore.messages.value).toEqual([{ id: '1', sender: 'user', text: 'Hello!' }]);
+		});
+
 		it('should skip loading if loadPreviousSession is false', async () => {
 			mockOptions.loadPreviousSession = false;
 			chatStore = setupChatStore(mockOptions);

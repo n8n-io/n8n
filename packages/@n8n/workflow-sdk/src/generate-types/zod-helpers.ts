@@ -9,7 +9,7 @@
  * The Zod schemas validate this runtime representation.
  */
 
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 // =============================================================================
 // Expression Pattern
@@ -84,7 +84,8 @@ export const filterOperatorSchema = z.object({
  */
 export const filterConditionSchema = z.object({
 	id: z.string().optional(),
-	leftValue: z.unknown(),
+	// zod 4 rejects a missing z.unknown() key, and zod 3 accepted it.
+	leftValue: z.unknown().optional(),
 	operator: filterOperatorSchema,
 	rightValue: z.unknown().optional(),
 });
@@ -104,7 +105,8 @@ export const filterValueSchema = z.object({
 export const assignmentSchema = z.object({
 	id: z.string(),
 	name: z.string(),
-	value: z.unknown(),
+	// zod 4 rejects a missing z.unknown() key, and zod 3 accepted it.
+	value: z.unknown().optional(),
 	type: z.string().optional(),
 });
 
@@ -169,7 +171,7 @@ export function optionsWithExpression<T extends string | number | boolean>(
  */
 export function multiOptionsSchema<T extends string | number | boolean>(
 	values: T[],
-): z.ZodArray<z.ZodTypeAny> {
+): z.ZodArray<z.ZodType> {
 	if (values.length === 0) {
 		return z.array(z.string());
 	}

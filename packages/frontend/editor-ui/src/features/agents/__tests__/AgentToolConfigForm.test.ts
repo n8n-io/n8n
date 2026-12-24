@@ -283,3 +283,41 @@ describe('AgentToolConfigForm guardrails', () => {
 		expect(wrapper.emitted('open-guardrail')).toEqual([[{ guardrail: savedGuardrail }]]);
 	});
 });
+
+describe('AgentToolConfigForm test world values', () => {
+	const general = { path: 'channelId', value: 'C1', name: 'general' };
+	const slackTool = (channelId: string, testWorldValues?: Array<typeof general>) => ({
+		type: 'node' as const,
+		name: 'Slack',
+		node: {
+			nodeType: 'n8n-nodes-base.slackTool',
+			nodeTypeVersion: 2.3,
+			nodeParameters: { channelId },
+			...(testWorldValues ? { testWorldValues } : {}),
+		},
+	});
+
+	it('warns about a saved test world value, and still saves the tool with its mark', async () => {
+		const onConfirm = vi.fn();
+		const toolRef = slackTool('C1', [general]);
+		const wrapper = renderForm({ toolRef, onConfirm });
+		await flushPromises();
+
+		expect(wrapper.find('[data-test-id="test-world-values-warning"]').exists()).toBe(true);
+		expect(confirm(wrapper)).toBe(true);
+		expect(onConfirm.mock.lastCall?.[0].node.testWorldValues).toEqual([general]);
+	});
+
+	it.each([
+		['a real value', slackTool('C0REAL')],
+		['a real value that replaced one of the test world', slackTool('C0REAL', [general])],
+	])('does not warn about %s, and saves no mark', async (_case, toolRef) => {
+		const onConfirm = vi.fn();
+		const wrapper = renderForm({ toolRef, onConfirm });
+		await flushPromises();
+
+		expect(wrapper.find('[data-test-id="test-world-values-warning"]').exists()).toBe(false);
+		expect(confirm(wrapper)).toBe(true);
+		expect(onConfirm.mock.lastCall?.[0].node).not.toHaveProperty('testWorldValues');
+	});
+});

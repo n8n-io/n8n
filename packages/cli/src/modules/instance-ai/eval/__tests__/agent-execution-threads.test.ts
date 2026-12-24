@@ -2,7 +2,7 @@ import type { AgentMessage, GenerateResult } from '@n8n/agents';
 import type { AgentJsonConfig, InstanceAiEvalAgentExecutionRequest } from '@n8n/api-types';
 import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
-import type { ExecutionsConfig } from '@n8n/config';
+import type { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
@@ -14,6 +14,7 @@ import { EvalAgentExecutionService } from '../agent-execution.service';
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
 import { createMcpMockFetch } from '../mcp-mock-fetch';
 import { createLlmMockHandler } from '../mock-handler';
+import { asStreamingAgent } from './streaming-agent.fixture';
 
 vi.mock('@/modules/agents/evaluation/agent-evaluation.service', () => ({
 	AgentEvaluationService: class AgentEvaluationService {},
@@ -59,14 +60,12 @@ function reply(text: string, overrides: Partial<GenerateResult> = {}): GenerateR
 	} as unknown as GenerateResult;
 }
 
-function buildService() {
-	const executionsConfig = mock<ExecutionsConfig>();
-	Object.defineProperty(executionsConfig, 'mode', { get: () => 'regular' });
+function buildService({ multiMain = false } = {}) {
 	const moduleRegistry = mock<ModuleRegistry>();
 	moduleRegistry.isActive.mockReturnValue(true);
 	return new EvalAgentExecutionService(
 		mock<Logger>(),
-		executionsConfig,
+		mock<GlobalConfig>({ multiMainSetup: { enabled: multiMain } }),
 		moduleRegistry,
 		mock<OutboundHttp>(),
 	);
@@ -112,7 +111,7 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 		});
 		generate = vi.fn();
 		buildRuntime.mockImplementation(async () => ({
-			agent: { generate, close: vi.fn() },
+			agent: asStreamingAgent({ generate, close: vi.fn() }),
 			runOptions: <T>(options: T) => options,
 		}));
 	});
@@ -139,6 +138,20 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 			userMessage: seed.openingMessage,
 		});
 		expect(generateInputs(generate)).toEqual([[userText(seed.openingMessage)]]);
+	});
+
+	// The thread lives in this main's memory, so a later turn that the load
+	// balancer sends to another main could not continue it.
+	it('refuses a thread turn with more than one main', async () => {
+		const result = await buildService({ multiMain: true }).executeWithLlmMock(
+			'agent-1',
+			user,
+			turn(THREAD_A, 'user-a'),
+		);
+
+		expect(result.success).toBe(false);
+		expect(result.errors).toEqual([expect.stringContaining('more than one main')]);
+		expect(generate).not.toHaveBeenCalled();
 	});
 
 	it('keeps one thread across three turns: each turn sees the earlier ones', async () => {
@@ -557,7 +570,7 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 		generate.mockResolvedValueOnce(suspended).mockResolvedValueOnce(reply('Anything else?'));
 		const approve = vi.fn().mockResolvedValue(reply('Refunded.'));
 		buildRuntime.mockImplementation(async () => ({
-			agent: { generate, approve, close: vi.fn() },
+			agent: asStreamingAgent({ generate, approve, close: vi.fn() }),
 			runOptions: <T>(options: T) => options,
 		}));
 

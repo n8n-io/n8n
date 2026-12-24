@@ -9,6 +9,7 @@ const observationLogPlacementSchema = z.enum(['system', 'message']);
 const observationFailurePolicySchema = z.enum(['disableForRun', 'retry']);
 const observationReflectionModeSchema = z.enum(['background', 'afterObserve']);
 const modelApiFormatSchema = z.enum(['auto', 'responses', 'chat']);
+const searchProviderSchema = z.enum(['native', 'brave', 'searxng', 'disabled']);
 
 @Config
 export class InstanceAiConfig {
@@ -34,7 +35,7 @@ export class InstanceAiConfig {
 
 	/** LLM model in provider/model format, or a bare model name for a custom endpoint. */
 	@Env('N8N_INSTANCE_AI_MODEL')
-	model: string = 'anthropic/claude-opus-5-5';
+	model: string = 'anthropic/claude-sonnet-5-5';
 
 	/**
 	 * Base URL for an OpenAI-compatible endpoint, for example `http://localhost:1234/v1` for LM Studio. An `openai/` model on a custom endpoint gets no default reasoning effort from n8n, so the model's default applies; explicitly configured effort is still sent.
@@ -267,10 +268,11 @@ export class InstanceAiConfig {
 
 	/**
 	 * Whether the n8n Assistant can run browser tasks in a cloud browser. When set, it overrides
-	 * the choice in Settings > Assistant, and admins can't change it there.
+	 * the choice in Settings > Assistant, and admins can't change it there. Off by default on the
+	 * Enterprise plan.
 	 */
 	@Env('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED')
-	cloudBrowserEnabled: boolean = true;
+	cloudBrowserEnabled?: boolean;
 
 	/**
 	 * Whether the n8n Assistant can run shell commands and code in a sandbox. When set, it
@@ -306,9 +308,9 @@ export class InstanceAiConfig {
 	@Env('N8N_SANDBOX_SERVICE_API_KEY')
 	n8nSandboxServiceApiKey: string = '';
 
-	/** Docker image for the Daytona sandbox (default: daytonaio/sandbox:0.5.0). */
+	/** Docker image for the Daytona sandbox. */
 	@Env('N8N_INSTANCE_AI_SANDBOX_IMAGE')
-	sandboxImage: string = 'daytonaio/sandbox:0.5.0';
+	sandboxImage: string = 'daytonaio/sandbox:0.11.0';
 
 	/**
 	 * Overrides the full Daytona snapshot name used to create sandboxes (e.g.
@@ -394,7 +396,15 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_BUILDER_SANDBOX_TTL_MS')
 	builderSandboxTtlMs: number = 15 * Time.minutes.toMilliseconds;
 
-	/** Brave Search API key for web search. No key = search + research agent disabled. */
+	/**
+	 * Web search provider for self-hosted Assistant: `native`, `brave`, `searxng`, or `disabled`.
+	 * `native` uses a supported model provider and sets `webSearch` to `always_allow` unless you set it in `N8N_INSTANCE_AI_PERMISSIONS` or Settings > Assistant.
+	 * When unset, n8n uses the Brave key or SearXNG URL from the environment, then the saved search settings.
+	 */
+	@Env('N8N_INSTANCE_AI_SEARCH_PROVIDER', searchProviderSchema)
+	searchProvider?: z.infer<typeof searchProviderSchema>;
+
+	/** API key for Brave Search. Set this when you select `brave` in `N8N_INSTANCE_AI_SEARCH_PROVIDER`. */
 	@Env('INSTANCE_AI_BRAVE_SEARCH_API_KEY')
 	braveSearchApiKey: string = '';
 

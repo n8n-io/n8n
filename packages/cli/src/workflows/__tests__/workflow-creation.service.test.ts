@@ -143,6 +143,7 @@ describe('WorkflowCreationService', () => {
 			mock(),
 			new WorkflowEngineDefaults(engineConfig, moduleRegistry),
 			workflowsConfig,
+			mock(), // workflowCustomFields
 		);
 	});
 

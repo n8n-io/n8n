@@ -78,6 +78,25 @@ describe('McpDetailBody', () => {
 		expect(getByTestId('tools-connection-detail-metadata')).toHaveTextContent('Maintained by n8n');
 	});
 
+	// The provider does the task, so it is the maintainer that the user sees.
+	it('names the provider of a Gateway credits action as its maintainer', () => {
+		const { getByText, getByTestId } = renderComponent({
+			props: {
+				item: item({
+					title: 'Search the web',
+					provider: { name: 'Brave Search', websiteUrl: 'https://brave.com/search/api/' },
+					version: '1.0.4',
+					credentials: [{ authType: 'n8nConnectSearchTheWebMcpAiGatewayApi', aiGateway: true }],
+				}),
+			},
+		});
+
+		expect(getByText('Search the web via Brave Search')).toBeVisible();
+		expect(getByTestId('tools-connection-detail-metadata')).toHaveTextContent(
+			'Maintained by Brave Search · Version 1.0.4',
+		);
+	});
+
 	it('shows the publisher of a paired server until Gateway credits are selected', () => {
 		const { getByText, getByTestId } = renderComponent({
 			props: {

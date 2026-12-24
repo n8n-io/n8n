@@ -51,24 +51,25 @@ import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import {
 	RestrictedNodePanel,
 	RestrictedSubWorkflowCallout,
-	useNodeTypeRestriction,
 } from '@n8n/frontend-module-type-availability-policies';
 import { useNodeSettingsParameters } from '@/features/ndv/settings/composables/useNodeSettingsParameters';
 import { useNodeVersionPickerFlag } from '@/features/ndv/settings/composables/useNodeVersionPickerFlag';
 import {
 	getNewParameterPaths,
 	isNewParameterPath,
-	getNodeVersionChoices,
+	getLoadedNodeVersionChoices,
 	getUnusedDroppedCredentials,
 	getVisibleSetAside,
 } from '@/features/ndv/settings/nodeVersionPicker.utils';
 import { mapLegacyConnectionToCanvasConnection } from '@/features/workflows/canvas/canvas.utils';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { mapCurlParametersForNode } from '@/app/utils/curlImport.utils';
 import { importCurlEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
 import NodeStorageLimitCallout from '@/features/core/dataTable/components/NodeStorageLimitCallout.vue';
 import { usePolicyViolationLabels } from '@/app/composables/usePolicyViolationLabels';
+import { usePastRunNodeTypeRestriction } from '@/app/composables/usePastRunRestrictions';
 import { ChangeNodeVersionCommand, RenameNodeCommand, snapshotNode } from '@/app/models/history';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useHistoryStore } from '@/app/stores/history.store';
@@ -215,27 +216,35 @@ const replacementNodeType = computed(() =>
 		: null,
 );
 
-const deprecatedNotice = computed(() =>
-	replacementNodeType.value
+const deprecatedNotice = computed(() => {
+	// Leaves out the saving state, so the text does not change while a move saves.
+	if (
+		showVersionPicker.value &&
+		!isEditBlocked.value &&
+		!isRestrictedByPolicy.value &&
+		hasSupportedNewerVersion.value
+	) {
+		return i18n.baseText('node.deprecatedVersion');
+	}
+	return replacementNodeType.value
 		? i18n.baseText('node.deprecatedWithReplacement', {
 				interpolate: { nodeTypeName: replacementNodeType.value.displayName },
 			})
-		: i18n.baseText('node.deprecated'),
-);
+		: i18n.baseText('node.deprecated');
+});
 
-const isReadOnly = computed(
-	() =>
-		props.readOnly ||
-		isDeprecated.value ||
-		(hasForeignCredential.value && !isHomeProjectTeam.value),
+const isEditBlocked = computed(
+	() => props.readOnly || (hasForeignCredential.value && !isHomeProjectTeam.value),
 );
+const isReadOnly = computed(() => isEditBlocked.value || isDeprecated.value);
 const node = computed(() => props.activeNode ?? ndvStore.value.activeNode);
 
 const { labelOf } = usePolicyViolationLabels();
 const canCheckSubWorkflowPolicy = computed(
 	() => !props.readOnly && workflowDocumentStore.value.scopes.includes('workflow:update'),
 );
-const { isRestricted, restriction } = useNodeTypeRestriction(() => node.value?.type);
+const { isRestrictedByPolicy, isRestricted, restrictionHint, restriction } =
+	usePastRunNodeTypeRestriction(() => node.value?.type);
 
 const nodeType = computed(() =>
 	node.value ? nodeTypesStore.getNodeType(node.value.type, node.value.typeVersion) : null,
@@ -263,14 +272,11 @@ const nodeTypeVersions = computed(() => {
 
 const versionChoices = computed(() => {
 	const { type, typeVersion } = node.value ?? {};
-	if (type === undefined || typeVersion === undefined) return { latest: undefined, listed: [] };
+	if (type === undefined || typeVersion === undefined) {
+		return { latest: undefined, listed: [], deprecated: [] };
+	}
 
-	return getNodeVersionChoices(
-		nodeTypeVersions.value,
-		(version) => nodeTypesStore.getNodeType(type, version)?.hidden === true,
-		typeVersion,
-		nodeType.value?.defaultVersion,
-	);
+	return getLoadedNodeVersionChoices(nodeTypesStore, type, typeVersion);
 });
 
 const showVersionPicker = computed(
@@ -283,9 +289,19 @@ const showVersionPicker = computed(
 		versionChoices.value.listed.length > 1,
 );
 
+// Reads `latest` and not `hasNewerVersion`, which depends on the picker being enabled.
+const hasSupportedNewerVersion = computed(() => {
+	const { latest } = versionChoices.value;
+	return latest !== undefined && !!node.value && node.value.typeVersion < latest;
+});
+
 const isSavingVersion = ref(false);
 const isVersionPickerDisabled = computed(
-	() => isReadOnly.value || isRestricted.value || isSavingVersion.value,
+	() =>
+		isEditBlocked.value ||
+		(isDeprecated.value && !hasSupportedNewerVersion.value) ||
+		isRestrictedByPolicy.value ||
+		isSavingVersion.value,
 );
 
 // The change outlives the panel, so it is shown only while the node is on the version it describes.
@@ -327,13 +343,8 @@ const newParameterPaths = computed(() => {
 provide(NodeVersionNewParameterKey, (path) => isNewParameterPath(newParameterPaths.value, path));
 
 const hasNewerVersion = computed(() => {
-	const { latest } = versionChoices.value;
 	return (
-		showVersionPicker.value &&
-		!isVersionPickerDisabled.value &&
-		latest !== undefined &&
-		!!node.value &&
-		node.value.typeVersion < latest
+		showVersionPicker.value && !isVersionPickerDisabled.value && hasSupportedNewerVersion.value
 	);
 });
 
@@ -465,7 +476,7 @@ const hasOutputConnection = computed(() => {
 
 const valueChanged = (parameterData: IUpdateInformation) => {
 	// The event bus and the curl import write here too, so hidden inputs alone do not lock the node.
-	if (isRestricted.value || isDeprecated.value) {
+	if (isRestrictedByPolicy.value || isDeprecated.value) {
 		return;
 	}
 
@@ -623,10 +634,12 @@ const valueChanged = (parameterData: IUpdateInformation) => {
 
 const setHttpNodeParameters = (parameters: CurlToJSONResponse) => {
 	try {
+		const nextParameters = mapCurlParametersForNode(parameters, node.value);
+
 		valueChanged({
 			node: node.value?.name,
 			name: 'parameters',
-			value: parameters as unknown as INodeParameters,
+			value: nextParameters as unknown as INodeParameters,
 		});
 	} catch (error) {
 		console.error('Failed to apply cURL parameters to node:', error);
@@ -824,16 +837,22 @@ const setNodeVersion = (targetVersion: number): boolean => {
 		);
 		removedConnections.push(connection);
 	}
-	historyStore.pushCommandToUndo(
-		new ChangeNodeVersionCommand(
-			currentNode.id,
-			before,
-			updatedNode,
-			connectionsBefore,
-			canvasOperations.getNodeConnectionsById(currentNode.name),
-			Date.now(),
-		),
-	);
+	// The server refuses a deprecated version, so the move off one gets no undo step.
+	// Older steps can write the parameters of the deprecated version back, so they go too.
+	if (currentType.deprecated) {
+		historyStore.reset();
+	} else {
+		historyStore.pushCommandToUndo(
+			new ChangeNodeVersionCommand(
+				currentNode.id,
+				before,
+				updatedNode,
+				connectionsBefore,
+				canvasOperations.getNodeConnectionsById(currentNode.name),
+				Date.now(),
+			),
+		);
+	}
 
 	if (ndvStore.value.activeNodeName === currentNode.name) {
 		ndvStore.value.setNodeVersionChange(currentNode.id, {
@@ -877,7 +896,14 @@ const applyNodeVersion = async (targetVersion: number) => {
 	isSavingVersion.value = true;
 	try {
 		// Save pending edits first, so the version history holds the state from before the change.
-		if (uiStore.stateIsDirty && !(await workflowSaving.saveCurrentWorkflow())) return;
+		// The server refuses a save that still holds the deprecated version, so that move saves once.
+		if (
+			uiStore.stateIsDirty &&
+			!isDeprecated.value &&
+			!(await workflowSaving.saveCurrentWorkflow())
+		) {
+			return;
+		}
 		// The user may have opened another node while the save ran.
 		if (node.value?.id !== nodeId || !setNodeVersion(targetVersion)) return;
 		// Save again, so the version change is its own history entry.
@@ -1072,6 +1098,14 @@ function handleSelectAction(params: INodeParameters) {
 			>
 				{{ deprecatedNotice }}
 			</N8nCallout>
+			<N8nCallout
+				v-if="restrictionHint"
+				theme="info"
+				class="mt-xs"
+				data-test-id="node-restriction-hint-notice"
+			>
+				{{ i18n.baseText('nodeSettings.restrictionHint') }}
+			</N8nCallout>
 			<N8nNotice
 				v-if="hasForeignCredential && !isHomeProjectTeam"
 				:content="
@@ -1220,6 +1254,7 @@ function handleSelectAction(params: INodeParameters) {
 					:current-version="node.typeVersion"
 					:latest="versionChoices.latest"
 					:versions="versionChoices.listed"
+					:deprecated="versionChoices.deprecated"
 					:disabled="isVersionPickerDisabled"
 					@update="applyNodeVersion"
 				/>

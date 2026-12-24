@@ -43,6 +43,7 @@ import {
 	instanceAiEvalSeedAgentSchema,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
 	findSeedKnowledgeFileIssues,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES,
 	instanceAiAttachmentSchema,
 	instanceAiHandoffContextSchema,
@@ -1363,6 +1364,28 @@ describe('findSeedKnowledgeFileIssues', () => {
 	});
 });
 
+describe('InstanceAiEvalRestoreThreadRequest knowledge collections', () => {
+	const rooms = {
+		name: 'Rooms',
+		description: 'Room types and prices',
+		files: [{ name: 'rooms.md', content: 'Double room: 120 EUR.' }],
+		agentIds: ['agentOne0001'],
+	};
+	it('limits the number of collections in the restore request', () => {
+		const tooMany = Array.from(
+			{ length: INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT + 1 },
+			(_, index) => ({ ...rooms, name: `Collection ${index}` }),
+		);
+		const result = InstanceAiEvalRestoreThreadRequest.safeParse({
+			threadId: '6f1f2f8e-3a0b-4c8e-9f0a-1b2c3d4e5f60',
+			messages: [],
+			knowledgeCollections: tooMany,
+		});
+
+		expect(result.success).toBe(false);
+	});
+});
+
 describe('instanceAiFileAttachmentSchema size bound', () => {
 	function attachmentWithEncodedSize(bytes: number) {
 		return {
@@ -1632,6 +1655,25 @@ describe('instanceAiAttachmentSchema — nodes attachment', () => {
 	it('is also accepted by instanceAiResourceAttachmentSchema', () => {
 		const result = instanceAiResourceAttachmentSchema.safeParse(nodesAttachment());
 		expect(result.success).toBe(true);
+	});
+});
+
+describe('instanceAiAttachmentSchema — Gateway credits action attachment', () => {
+	const action = {
+		type: 'gateway-action',
+		slug: 'n8n-connect-search-the-web',
+		nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb',
+		title: 'Search the web',
+	};
+
+	it('accepts an action the user chose from the offer', () => {
+		expect(instanceAiResourceAttachmentSchema.safeParse(action).success).toBe(true);
+		expect(instanceAiAttachmentSchema.safeParse(action).success).toBe(true);
+	});
+
+	it.each(['slug', 'nodeTypeName', 'title'])('rejects an action without %s', (field) => {
+		const { [field as keyof typeof action]: _omitted, ...rest } = action;
+		expect(instanceAiResourceAttachmentSchema.safeParse(rest).success).toBe(false);
 	});
 });
 

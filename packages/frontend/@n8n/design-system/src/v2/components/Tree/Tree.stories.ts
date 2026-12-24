@@ -121,7 +121,7 @@ const controlledDemoItems: TreeBranch[] = [
 const meta = {
 	title: 'Experimental/Tree',
 	component: Tree,
-	tags: ['autodocs'],
+	tags: ['autodocs', 'visual'],
 	argTypes: {
 		disabled: {
 			control: 'boolean',
@@ -151,6 +151,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: '[role="treeitem"]' },
+				{ name: 'focus', action: 'focus', selector: '[role="treeitem"]' },
+			],
+		},
+	},
 	render: (args) => ({
 		components: { Tree },
 		setup() {

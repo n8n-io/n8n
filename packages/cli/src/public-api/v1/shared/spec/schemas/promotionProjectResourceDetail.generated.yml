@@ -28,6 +28,8 @@ properties:
               - icon
           value:
             type: string
+          color:
+            type: string
         required:
           - type
           - value
@@ -67,6 +69,8 @@ properties:
               - emoji
               - icon
           value:
+            type: string
+          color:
             type: string
         required:
           - type

@@ -68,10 +68,10 @@ export type PromotionReviewTab = z.infer<typeof promotionReviewTabSchema>;
 /** One review, as the Inbox and the public API show it. */
 export const promotionReviewItemSchema = z.object({
 	id: z.string(),
-	state: promotionReviewTabSchema.openapi({
+	state: promotionReviewTabSchema.meta({
 		description: 'The Inbox tab of the review. `closed` covers the merged and the closed reviews.',
 	}),
-	reviewState: promotionReviewStateSchema.openapi({
+	reviewState: promotionReviewStateSchema.meta({
 		description:
 			'The state of the review. `open` and `changes_requested` come from the Git host. `merged` and `closed` are final.',
 	}),
@@ -83,18 +83,18 @@ export const promotionReviewItemSchema = z.object({
 	environmentName: z.string().nullable(),
 	requester: reviewUserSchema.nullable(),
 	approver: reviewUserSchema.nullable(),
-	remoteError: promotionReviewRemoteErrorSchema.nullable().openapi({
+	remoteError: promotionReviewRemoteErrorSchema.nullable().meta({
 		description:
 			'Why the Git host data is missing. Then `title`, `webUrl` and `headCommitSha` are NULL, and `hasConflicts` is false without a check. NULL when the Git host answered.',
 	}),
-	headCommitSha: z.string().nullable().openapi({
+	headCommitSha: z.string().nullable().meta({
 		description:
 			'The head of the merge request on the Git host. It differs from `runCommitSha` after a push on the Git host.',
 	}),
 	runCommitSha: z
 		.string()
 		.nullable()
-		.openapi({ description: 'The commit that n8n pushed in the newest promotion.' }),
+		.meta({ description: 'The commit that n8n pushed in the newest promotion.' }),
 	hasConflicts: z.boolean(),
 	createdAt: z.string(),
 	updatedAt: z.string(),

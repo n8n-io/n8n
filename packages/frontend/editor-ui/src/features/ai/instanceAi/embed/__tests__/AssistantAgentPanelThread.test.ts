@@ -12,6 +12,7 @@ import { defineComponent, h, inject, ref, type Ref } from 'vue';
 
 import { usePostHog } from '@/app/stores/posthog.store';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
+import { injectAssistantSessionFiles } from '@/features/ai/instanceAi/composables/useAssistantSessionFiles';
 
 import {
 	clearPendingComposerDraft,
@@ -81,6 +82,21 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 
 vi.mock('../../composables/useAgentMutationRefresh', () => ({ useAgentMutationRefresh: vi.fn() }));
 
+vi.mock('@/features/ai/instanceAi/components/InstanceAiArtifactsPanel.vue', () => ({
+	default: defineComponent({
+		props: { hideArtifacts: { type: Boolean, default: false } },
+		setup(props) {
+			const sessionFiles = injectAssistantSessionFiles();
+			return () =>
+				h('div', {
+					'data-test-id': 'artifacts-panel-stub',
+					'data-hide-artifacts': String(props.hideArtifacts),
+					'data-session-files-enabled': String(sessionFiles?.enabled.value),
+				});
+		},
+	}),
+}));
+
 // The real selector reads the settings store, which has its own tests.
 vi.mock('@/features/ai/instanceAi/components/ApprovalModeSelector.vue', () => ({
 	default: defineComponent({
@@ -90,7 +106,7 @@ vi.mock('@/features/ai/instanceAi/components/ApprovalModeSelector.vue', () => ({
 	}),
 }));
 
-type AcceptMessage = (payload: { clientContext?: Record<string, unknown> }) => void;
+type AcceptMessage = (payload: { text: string; clientContext?: Record<string, unknown> }) => void;
 
 const subject: InstanceAiAgentAttachment = {
 	type: 'agent',
@@ -105,12 +121,14 @@ const preview: InstanceAiHandoffContext = {
 	threadId: 'preview-1',
 };
 
-function clientContext(): Record<string, unknown> {
-	return (panelProps.current['client-context'] as () => Record<string, unknown>)();
+function clientContext(text = ''): Record<string, unknown> {
+	return (
+		panelProps.current['client-context'] as (message: { text: string }) => Record<string, unknown>
+	)({ text });
 }
 
 function acceptMessage(context: Record<string, unknown>): void {
-	(panelProps.current.onMessageAccepted as AcceptMessage)({ clientContext: context });
+	(panelProps.current.onMessageAccepted as AcceptMessage)({ text: '', clientContext: context });
 }
 
 /** The chat reports a send, and the test reads the message telemetry it caused. */
@@ -156,15 +174,29 @@ describe('AssistantAgentPanelThread', () => {
 		expect(extensions.map((extension) => extension.key)).toContain('assistant_auto_approval');
 	});
 
+	it('shows the embed artifacts panel only when the host asks for it', async () => {
+		const wrapper = await render();
+		expect(wrapper.find('[data-test-id="artifacts-panel-stub"]').exists()).toBe(false);
+
+		await wrapper.setProps({ showArtifactsPanel: true });
+
+		expect(
+			wrapper.get('[data-test-id="artifacts-panel-stub"]').attributes('data-hide-artifacts'),
+		).toBe('true');
+	});
+
 	it.each([
-		{ flag: '170_assistant_sandbox_files', enabled: true },
-		{ flag: '137_agent_sandbox_files', enabled: false },
-	])('shows session files only with the Assistant flag ($flag on)', async (input) => {
+		{ flag: '170_assistant_sandbox_files', enabled: 'true' },
+		{ flag: '137_agent_sandbox_files', enabled: 'false' },
+	])('provides session files only with the Assistant flag ($flag on)', async (input) => {
 		vi.spyOn(usePostHog(), 'isFeatureEnabled').mockImplementation((flag) => flag === input.flag);
+		const wrapper = await render();
 
-		await render();
+		await wrapper.setProps({ showArtifactsPanel: true });
 
-		expect(panelProps.current['session-files-enabled']).toBe(input.enabled);
+		expect(
+			wrapper.get('[data-test-id="artifacts-panel-stub"]').attributes('data-session-files-enabled'),
+		).toBe(input.enabled);
 	});
 
 	it('keeps the composer from steering a card that waits for an answer', async () => {
@@ -229,6 +261,18 @@ describe('AssistantAgentPanelThread', () => {
 		acceptMessage(first);
 
 		expect(clientContext()).toMatchObject({ attachments: [subject], subject });
+	});
+
+	it('keeps the builder subject and sends a referenced workflow once with an inline image', async () => {
+		await render();
+		const workflow = '[@Orders](n8n-resource://workflow/w1)';
+		expect(
+			clientContext(`Compare ${workflow} with [Image 1] and update ${workflow}`),
+		).toMatchObject({
+			subject,
+			attachments: [subject, { type: 'workflow', id: 'w1', name: 'Orders' }],
+		});
+		expect(clientContext('Next message').attachments).toEqual([subject]);
 	});
 
 	it('sends the hand-off context with the next message only', async () => {

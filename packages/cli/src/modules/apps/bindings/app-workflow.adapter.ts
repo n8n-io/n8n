@@ -367,6 +367,8 @@ export class AppWorkflowAdapter extends AppWorkflowPort {
 			executionMode: 'integrated',
 			// End-user credentials resolve as the visitor, not as the app project.
 			encryptedRunnerIdentity: ctx.runnerIdentity,
+			// The visitor signed in to the app as an n8n user.
+			triggerUserId: ctx.userId,
 			workflowData: {
 				...workflow,
 				// Read from the row (queue mode, `getRun`); `discardIfUnsaved` removes it after.
@@ -476,7 +478,7 @@ export class AppWorkflowAdapter extends AppWorkflowPort {
 		if (runStatus !== 'error') return failure;
 		// The raw error can name hosts, tables, and credentials of a private workflow.
 		const rawError = data?.resultData?.error?.message;
-		const failedNode = nodes.find((node) => node.name === data?.resultData.lastNodeExecuted);
+		const failedNode = nodes.find((node) => node.name === data?.resultData?.lastNodeExecuted);
 		const error =
 			failedNode?.type === STOP_AND_ERROR_NODE_TYPE && rawError
 				? rawError

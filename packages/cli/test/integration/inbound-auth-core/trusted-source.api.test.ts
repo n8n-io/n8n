@@ -184,7 +184,39 @@ describe('POST /trusted-sources', () => {
 		expect(row.configVersion).toBe(3);
 		expect(
 			JSON.parse(await Container.get(Cipher).decryptV2(row.config)).identity.provision,
-		).toEqual({ person: 'jit' });
+		).toEqual({ person: 'jit', service: 'off' });
+	});
+
+	it('lets an admin save service account provisioning without email linking', async () => {
+		const response = await adminAgent.post('/trusted-sources').send(
+			body({
+				config: {
+					...minimalConfig(),
+					identity: {
+						linkByEmail: 'off',
+						provision: { service: 'jit' },
+						roleMapping: { mode: 'on-provision', fallbackInstanceRole: 'global:member' },
+					},
+				},
+			}),
+		);
+
+		expect(response.statusCode).toBe(200);
+		const row = await rows.findOneByOrFail({ id: response.body.data.id });
+		expect(
+			JSON.parse(await Container.get(Cipher).decryptV2(row.config)).identity.provision,
+		).toEqual({ person: 'off', service: 'jit' });
+	});
+
+	it('rejects service account provisioning without a role-mapping mode', async () => {
+		const response = await adminAgent.post('/trusted-sources').send(
+			body({
+				config: { ...minimalConfig(), identity: { provision: { service: 'jit' } } },
+			}),
+		);
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body).toMatchObject({ path: ['config', 'identity', 'roleMapping', 'mode'] });
 	});
 
 	it.each(['post', 'patch'] as const)(
@@ -237,7 +269,7 @@ describe('POST /trusted-sources', () => {
 		expect(row.configVersion).toBe(3);
 		expect(
 			JSON.parse(await Container.get(Cipher).decryptV2(row.config)).identity.provision,
-		).toEqual({ person: 'jit' });
+		).toEqual({ person: 'jit', service: 'off' });
 	});
 
 	it('creates an admin source with defaults applied and returns it without the secret', async () => {

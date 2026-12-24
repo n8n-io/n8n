@@ -1,7 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import userEvent from '@testing-library/user-event';
 import { render, waitFor, within } from '@testing-library/vue';
 import { DialogRoot, DialogTrigger, DialogPortal } from 'reka-ui';
+import { preprocessCSS, resolveConfig } from 'vite';
 import { ref } from 'vue';
+import { compileStyleAsync, parse } from 'vue/compiler-sfc';
 
 import {
 	N8nDialog,
@@ -14,6 +19,7 @@ import {
 	N8nDialogOverlay,
 	N8nDialogTitle,
 } from './index';
+import { mountDesignSystemThemeStyle } from '../../__tests__/themeStyles';
 import { OVERLAY_LAYER_SELECTOR } from '../../constants';
 import N8nPopover from '../N8nPopover';
 import { useMessage } from '../../composables/useMessage';
@@ -855,6 +861,148 @@ describe('N8nDialog', () => {
 		});
 	});
 	describe('interaction with useMessage', () => {
+		let themeStyle: HTMLStyleElement | null = null;
+		let dialogStyles: HTMLStyleElement | null = null;
+
+		async function mountDialogStyles(): Promise<HTMLStyleElement> {
+			const currentDir = dirname(fileURLToPath(import.meta.url));
+			const viteConfig = await resolveConfig(
+				{
+					configFile: false,
+					root: resolve(currentDir, '../../..'),
+					logLevel: 'silent',
+				},
+				'serve',
+			);
+
+			const chunks: string[] = [];
+			for (const file of ['Dialog.vue', 'DialogContent.vue']) {
+				const sfcPath = resolve(currentDir, file);
+				const source = readFileSync(sfcPath, 'utf8');
+				const { descriptor } = parse(source, { filename: sfcPath });
+				for (const style of descriptor.styles) {
+					const css =
+						style.lang === 'scss' || style.lang === 'sass'
+							? (await preprocessCSS(style.content, `${sfcPath}.${style.lang}`, viteConfig)).code
+							: style.content;
+					const compiled = await compileStyleAsync({
+						source: css,
+						filename: sfcPath,
+						id: `data-v-${file.replace('.vue', '').toLowerCase()}`,
+						scoped: Boolean(style.scoped),
+						modules: Boolean(style.module),
+						modulesOptions: style.module ? { generateScopedName: '[local]' } : undefined,
+					});
+					if (compiled.errors.length > 0) {
+						throw new Error(
+							`Failed to compile styles for ${sfcPath}: ${compiled.errors.join('\n')}`,
+						);
+					}
+					chunks.push(compiled.code);
+				}
+			}
+
+			const styleEl = document.createElement('style');
+			styleEl.textContent = chunks.join('\n');
+			document.head.append(styleEl);
+			return styleEl;
+		}
+
+		function lookupCustomProperty(element: Element, name: string): string {
+			for (let current: Element | null = element; current; current = current.parentElement) {
+				const value = getComputedStyle(current).getPropertyValue(name).trim();
+				if (value) return value;
+			}
+			return '';
+		}
+
+		function resolveCssValue(element: Element, rawValue: string): string {
+			let value = rawValue.trim();
+			for (let depth = 0; depth < 5; depth++) {
+				const match = /^var\(\s*(--[^,\s)]+)\s*(?:,\s*(.+))?\)$/.exec(value);
+				if (!match) break;
+				const resolved = lookupCustomProperty(element, match[1]);
+				if (resolved) {
+					value = resolved;
+				} else if (match[2]) {
+					value = match[2].trim();
+				} else {
+					break;
+				}
+			}
+			return value;
+		}
+
+		function getCornerRadii(element: Element, style: CSSStyleDeclaration): string[] {
+			const shorthand = style.getPropertyValue('border-radius').trim();
+			let parentRadii: string[] | undefined;
+			return [
+				'border-top-left-radius',
+				'border-top-right-radius',
+				'border-bottom-right-radius',
+				'border-bottom-left-radius',
+			].map((prop, index) => {
+				const raw = style.getPropertyValue(prop).trim() || shorthand;
+				if (raw === 'inherit') {
+					parentRadii ??= element.parentElement
+						? getCornerRadii(element.parentElement, getComputedStyle(element.parentElement))
+						: [];
+					return parentRadii[index] ?? '';
+				}
+				return resolveCssValue(element, raw);
+			});
+		}
+
+		function isZeroRadius(value: string): boolean {
+			return !value || value === '0' || value === '0px' || value === '0rem' || value === 'none';
+		}
+
+		function establishesFixedContainingBlock(style: CSSStyleDeclaration): boolean {
+			const hasNonNone = (prop: string) => {
+				const v = style.getPropertyValue(prop).trim();
+				return Boolean(v) && v !== 'none';
+			};
+			if (
+				hasNonNone('transform') ||
+				hasNonNone('perspective') ||
+				hasNonNone('filter') ||
+				hasNonNone('backdrop-filter')
+			) {
+				return true;
+			}
+			const contain = style.getPropertyValue('contain').trim();
+			if (/\b(paint|layout|strict|content)\b/.test(contain)) {
+				return true;
+			}
+			const willChange = style.getPropertyValue('will-change').trim();
+			return /\b(transform|perspective|filter|backdrop-filter)\b/.test(willChange);
+		}
+
+		function clipsToBorderRadius(style: CSSStyleDeclaration): boolean {
+			const overflowTokens = style.getPropertyValue('overflow').trim().split(/\s+/).filter(Boolean);
+			const overflowX = style.getPropertyValue('overflow-x').trim() || overflowTokens[0] || '';
+			const overflowY =
+				style.getPropertyValue('overflow-y').trim() || overflowTokens[1] || overflowTokens[0] || '';
+			const clipsAxis = (axis: string) => axis === 'hidden' || axis === 'clip';
+			if (clipsAxis(overflowX) && clipsAxis(overflowY)) {
+				return true;
+			}
+			const clipPath = style.getPropertyValue('clip-path').trim();
+			return Boolean(clipPath) && clipPath !== 'none';
+		}
+
+		beforeAll(async () => {
+			themeStyle = await mountDesignSystemThemeStyle();
+			dialogStyles = await mountDialogStyles();
+		}, 60_000);
+
+		afterAll(() => {
+			dialogStyles?.remove();
+			dialogStyles = null;
+			themeStyle?.remove();
+			themeStyle = null;
+		});
+
 		it('keeps focus in a message box and closes only the message box on Escape', async () => {
 			const user = userEvent.setup();
 			const escapeHandler = vi.fn();
@@ -917,6 +1065,88 @@ describe('N8nDialog', () => {
 			// Close the message box so it does not leak into later tests.
 			await user.click(within(messageBox).getByRole('button', { name: /confirm|ok|yes/i }));
 			await expect(pending).resolves.toBe('confirm');
+		});
+
+		// Regression test for DS-830: when a confirmation modal (useMessage) opens over
+		// an N8nDialog, its backdrop must not extend past the rounded corners of the
+		// underlying dialog.
+		it('does not render sharp backdrop corners extending past the rounded underlying dialog', async () => {
+			const user = userEvent.setup();
+			const { getByTestId, getByRole } = render(
+				{
+					components: { N8nDialog, N8nDialogHeader, N8nDialogTitle },
+					setup() {
+						const isOpen = ref(false);
+						return { isOpen };
+					},
+					template: `
+						<button data-test-id="dialog-trigger" @click="isOpen = true">Open</button>
+						<N8nDialog v-model:open="isOpen">
+							<N8nDialogHeader><N8nDialogTitle>Parent Dialog</N8nDialogTitle></N8nDialogHeader>
+						</N8nDialog>
+					`,
+				},
+				{
+					global: {
+						// Use Vue's real Transition so ElMessageBox mounts `.el-overlay` directly under
+						// `[data-n8n-dialog-content]` without a fake `<transition-stub>` wrapper element.
+						stubs: { transition: false },
+					},
+				},
+			);
+
+			await user.click(getByTestId('dialog-trigger'));
+			const parentDialog = getByRole('dialog', { name: 'Parent Dialog' });
+
+			const pending = useMessage().confirm(
+				'You need to connect your credential for it to work',
+				'Close without connecting?',
+				{
+					confirmButtonText: 'Keep Editing',
+					cancelButtonText: 'Close',
+				},
+			);
+			const messageBox = await waitFor(() =>
+				getByRole('dialog', { name: 'Close without connecting?' }),
+			);
+
+			try {
+				const overlay = messageBox.closest<HTMLElement>('.el-overlay');
+				expect(overlay).not.toBeNull();
+
+				const parentStyle = getComputedStyle(parentDialog);
+				const overlayStyle = getComputedStyle(overlay!);
+
+				// Sanity check: the underlying dialog has rounded corners and the backdrop is positioned.
+				const parentRadii = getCornerRadii(parentDialog, parentStyle);
+				expect(parentRadii.every((radius) => !isZeroRadius(radius))).toBe(true);
+
+				const overlayPosition = overlayStyle.getPropertyValue('position').trim();
+				expect(['fixed', 'absolute']).toContain(overlayPosition);
+
+				const constrainedToParentDialog =
+					parentDialog.contains(overlay!) &&
+					(overlayPosition === 'absolute' ||
+						(overlayPosition === 'fixed' && establishesFixedContainingBlock(parentStyle)));
+
+				if (constrainedToParentDialog) {
+					const overlayRadii = getCornerRadii(overlay!, overlayStyle);
+
+					const parentClipsOverlay = clipsToBorderRadius(parentStyle);
+					const overlayMatchesParentCorners =
+						overlayRadii.every(
+							(radius, index) => !isZeroRadius(radius) && radius === parentRadii[index],
+						) || clipsToBorderRadius(overlayStyle);
+
+					expect(
+						parentClipsOverlay || overlayMatchesParentCorners,
+						`Confirmation modal backdrop (.el-overlay) is constrained to the rounded dialog (${parentRadii[0]}) without clipping (overflow: "${parentStyle.getPropertyValue('overflow') || 'visible'}") or matching rounded corners (backdrop border-radius: "${overlayRadii.map((r) => r || '0').join(' ')}"), so sharp backdrop corners extend past the dialog.`,
+					).toBe(true);
+				}
+			} finally {
+				await user.click(within(messageBox).getByRole('button', { name: 'Close' }));
+				await expect(pending).resolves.toBe('cancel');
+			}
 		});
 	});
 });

@@ -132,6 +132,7 @@ describe('components', () => {
 			'should position the dropdown as $position when inside dialog body is $insideDialogBody, teleported is $teleported and popperOptions is $popperOptions',
 			async ({ insideDialogBody, teleported, popperOptions, position }) => {
 				const { container } = render(N8nSelect, {
+					// @ts-expect-error Vize does not read the props that N8nSelect spreads from ElSelect.props.
 					props: { teleported, popperOptions },
 					global: {
 						components: { 'n8n-option': N8nOption },

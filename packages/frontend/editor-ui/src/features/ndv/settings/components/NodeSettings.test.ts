@@ -2,7 +2,8 @@ import { describe, it, expect, vi, type MockInstance } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { computed, defineComponent, h, inject, nextTick, ref, shallowRef } from 'vue';
-import { fireEvent, waitFor, within } from '@testing-library/vue';
+import { fireEvent, render, waitFor, within } from '@testing-library/vue';
+import type { RouteLocationNormalizedLoaded } from 'vue-router';
 import {
 	createRunExecutionData,
 	type IConnections,
@@ -16,7 +17,7 @@ import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-
 import { createComponentRenderer } from '@/__tests__/render';
 
 import NodeSettings from './NodeSettings.vue';
-import { NodeVersionNewParameterKey } from '@/app/constants';
+import { EditorEnabledFeaturesKey, NodeVersionNewParameterKey } from '@/app/constants';
 import { MESSAGE_AN_AGENT_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { NdvAgentConfigKey } from '@/features/ndv/agents/composables/useNdvAgentConfig';
 import type { UseNdvAgentConfigReturn } from '@/features/ndv/agents/composables/useNdvAgentConfig';
@@ -36,6 +37,7 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { useHistoryStore } from '@/app/stores/history.store';
 import { ChangeNodeVersionCommand, RenameNodeCommand, historyBus } from '@/app/models/history';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
+import { useHistoryHelper } from '@/app/composables/useHistoryHelper';
 import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { getUsableCredentials } from '@/features/credentials/credentials.api';
@@ -553,10 +555,39 @@ describe('NodeSettings', () => {
 	});
 
 	describe('restricted node type', () => {
+		const pastRunProvide = (blockedNodeTypes: string[] = []) => ({
+			[EditorEnabledFeaturesKey as symbol]: computed(() => ({
+				pastRun: { blockedNodeTypes, blockedCredentialTypes: [] },
+			})),
+		});
+
 		const restricted = {
 			restrictedNodeTypes: { [httpNode.type]: 'instance' as const },
 			props: { readOnly: false },
 		};
+
+		it('shows the parameters and the hint notice in a past run', async () => {
+			const { findByTestId, queryByTestId } = renderNodeSettings({
+				...restricted,
+				props: { readOnly: true },
+				provide: pastRunProvide(),
+			});
+
+			expect(await findByTestId('node-parameters')).toBeInTheDocument();
+			expect(await findByTestId('node-restriction-hint-notice')).toBeInTheDocument();
+			expect(queryByTestId('node-restricted-panel')).not.toBeInTheDocument();
+		});
+
+		it('keeps the restricted panel in a past run that was blocked for this node type', async () => {
+			const { findByTestId, queryByTestId } = renderNodeSettings({
+				...restricted,
+				props: { readOnly: true },
+				provide: pastRunProvide([httpNode.type]),
+			});
+
+			expect(await findByTestId('node-restricted-panel')).toBeInTheDocument();
+			expect(queryByTestId('node-restriction-hint-notice')).not.toBeInTheDocument();
+		});
 
 		it('replaces the header and the parameters with the restricted panel', async () => {
 			const { findByTestId, queryByTestId } = renderNodeSettings({
@@ -571,6 +602,21 @@ describe('NodeSettings', () => {
 			expect(queryByTestId('node-parameters')).not.toBeInTheDocument();
 			expect(queryByTestId('tab-params')).not.toBeInTheDocument();
 			expect(queryByTestId('node-execute-button')).not.toBeInTheDocument();
+			expect(queryByTestId('node-restriction-hint-notice')).not.toBeInTheDocument();
+		});
+
+		it('ignores a parameter update from the event bus in a past run', async () => {
+			const { findByTestId, workflowDocumentStore } = renderNodeSettings({
+				...restricted,
+				node: freshHttpNode(),
+				props: { readOnly: true },
+				provide: pastRunProvide(),
+			});
+			await findByTestId('node-restriction-hint-notice');
+
+			ndvEventBus.emit('updateParameterValue', urlUpdate);
+
+			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.parameters.url).toBeUndefined();
 		});
 
 		it('ignores a parameter update from the event bus', async () => {
@@ -872,6 +918,24 @@ describe('NodeSettings', () => {
 			await waitFor(() => expect(calls).toEqual(['save at v1', 'save at v2']));
 		});
 
+		it('moves a deprecated node with pending edits in one save, as the server refuses the save before it', async () => {
+			const { findByTestId, workflowDocumentStore } = renderVersioned({
+				nodeTypes: [{ ...typeV1, deprecated: true }, typeV2],
+			});
+			const calls: string[] = [];
+			saveCurrentWorkflow.mockReset().mockImplementation(async () => {
+				const version = workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion;
+				calls.push(`save at v${version}`);
+				return await Promise.resolve(version !== 1);
+			});
+			Object.assign(useUIStore(), { stateIsDirty: true });
+
+			await fireEvent.click(await findByTestId('node-version-select'));
+
+			await waitFor(() => expect(calls).toEqual(['save at v2']));
+			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(2);
+		});
+
 		it('disables the picker while the save runs', async () => {
 			let finishSave: (saved: boolean) => void = () => {};
 			saveCurrentWorkflow
@@ -917,7 +981,8 @@ describe('NodeSettings', () => {
 			expect(node?.parameters.mode).toBe('fast');
 
 			const banner = getByTestId('node-version-change-banner');
-			expect(banner).toHaveTextContent('Updated to version 2.1. All parameters are set.');
+			expect(banner).toHaveTextContent('Updated to version 2.1');
+			expect(banner).toHaveTextContent('All parameters are set.');
 			expect(banner.querySelector('details')).toBeNull();
 		});
 
@@ -1172,9 +1237,8 @@ describe('NodeSettings', () => {
 				const { getByTestId, findByText } = await renderAndUpdate();
 
 				const banner = getByTestId('node-version-change-banner');
-				expect(banner).toHaveTextContent(
-					'Updated to version 2. Set the highlighted parameters below.',
-				);
+				expect(banner).toHaveTextContent('Updated to version 2');
+				expect(banner).toHaveTextContent('Set the highlighted parameters below.');
 				const [defaultsRow] = within(getByTestId('node-version-change-defaults')).getAllByRole(
 					'listitem',
 				);
@@ -1656,6 +1720,44 @@ describe('NodeSettings', () => {
 					);
 				});
 
+				it('adds no history entry for a move off a deprecated version, so Undo cannot bring it back', async () => {
+					const { workflowDocumentStore, getByTestId, queryByTestId } = await renderAndUpdate({
+						nodeTypes: [{ ...typeV1, deprecated: true }, typeV2],
+						beforeMount: () => {
+							// An older step could write the deprecated version's parameters back.
+							useHistoryStore().pushCommandToUndo(new RenameNodeCommand('C', 'D', Date.now()));
+							useHistoryStore().pushUndoableToRedo(new RenameNodeCommand('A', 'B', Date.now()));
+						},
+					});
+					const node = () => workflowDocumentStore.getNodeByName(httpNode.name);
+					// Wait for the save after the move, which also hides Undo while it runs.
+					await waitFor(() =>
+						expect(getByTestId('node-version-select')).toHaveAttribute('data-disabled', 'false'),
+					);
+
+					expect(node()?.typeVersion).toBe(2);
+					expect(getByTestId('node-version-change-banner')).toBeInTheDocument();
+					expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
+					expect(useHistoryStore().redoStack).toEqual([]);
+					expect(useHistoryStore().undoStack).toEqual([]);
+
+					let undo = async () => {};
+					render(
+						defineComponent({
+							setup() {
+								({ undo } = useHistoryHelper(
+									{ name: 'fake-route', meta: {} } as unknown as RouteLocationNormalizedLoaded,
+									ref(workflowDocumentStore.documentId),
+								));
+								return () => null;
+							},
+						}),
+					);
+					await undo();
+
+					expect(node()?.typeVersion).toBe(2);
+				});
+
 				it('goes back from a deprecated version, where the picker is disabled', async () => {
 					const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
 						nodeTypes: [typeV1, { ...typeV2, deprecated: true }],
@@ -1902,6 +2004,90 @@ describe('NodeSettings', () => {
 			});
 		});
 
+		describe('a node on a deprecated version', () => {
+			const deprecatedV1 = { ...typeV1, deprecated: true as const };
+			const readOnlyStub = {
+				ParameterInputList: {
+					props: ['isReadOnly'],
+					template: '<div data-test-id="parameters-stub" :data-read-only="isReadOnly" />',
+				},
+			};
+			const renderDeprecated = (nodeTypes: INodeTypeDescription[], options: RenderOptions = {}) =>
+				renderVersioned({ nodeTypes, stubs: { ...pickerStubs, ...readOnlyStub }, ...options });
+
+			it('keeps the parameters locked but lets the node move to a supported version', async () => {
+				const { findByTestId, findAllByTestId } = renderDeprecated([deprecatedV1, typeV2]);
+
+				expect(await findByTestId('node-version-select')).toHaveAttribute('data-disabled', 'false');
+				expect(
+					new Set(
+						(await findAllByTestId('parameters-stub')).map((el) =>
+							el.getAttribute('data-read-only'),
+						),
+					),
+				).toEqual(new Set(['true']));
+				expect(await findByTestId('node-deprecated-notice')).toHaveTextContent(
+					'This version is deprecated and can no longer be edited. Move the node to a supported version in the Settings tab.',
+				);
+			});
+
+			it('locks the picker and keeps the node notice when every version is deprecated', async () => {
+				const { findByTestId } = renderDeprecated([deprecatedV1, { ...typeV2, deprecated: true }]);
+
+				expect(await findByTestId('node-version-select')).toHaveAttribute('data-disabled', 'true');
+				expect(await findByTestId('node-deprecated-notice')).toHaveTextContent(
+					'This node is deprecated and can no longer be edited.',
+				);
+			});
+
+			it('asks to move the node even when the version names a replacement node', async () => {
+				const codeType = {
+					...httpNodeType,
+					name: 'n8n-nodes-base.code',
+					displayName: 'Code',
+				} as INodeTypeDescription;
+				const { findByTestId } = renderDeprecated([
+					{ ...deprecatedV1, replacedByNodeType: 'n8n-nodes-base.code' },
+					typeV2,
+					codeType,
+				]);
+
+				expect(await findByTestId('node-deprecated-notice')).toHaveTextContent(
+					'This version is deprecated and can no longer be edited. Move the node to a supported version in the Settings tab.',
+				);
+			});
+
+			it('locks the picker and keeps the node notice on a read-only canvas', async () => {
+				const { findByTestId } = renderDeprecated([deprecatedV1, typeV2], {
+					props: { readOnly: true },
+				});
+
+				expect(await findByTestId('node-version-select')).toHaveAttribute('data-disabled', 'true');
+				expect(await findByTestId('node-deprecated-notice')).toHaveTextContent(
+					'This node is deprecated and can no longer be edited.',
+				);
+			});
+
+			it('uses the default version of the newest description as latest', async () => {
+				const { findByTestId } = renderDeprecated([
+					{ ...deprecatedV1, defaultVersion: 1.5 },
+					versionedType(1.5, { defaultVersion: 2 }),
+					versionedType(2, { defaultVersion: 2 }),
+				]);
+
+				expect(await findByTestId('node-version-select')).toHaveAttribute('data-latest', '2');
+			});
+
+			it('keeps the node notice when the flag is off', async () => {
+				versionPickerFlag.enabled = false;
+				const { findByTestId } = renderDeprecated([deprecatedV1, typeV2]);
+
+				expect(await findByTestId('node-deprecated-notice')).toHaveTextContent(
+					'This node is deprecated and can no longer be edited.',
+				);
+			});
+		});
+
 		describe('Settings tab dot', () => {
 			const dot = async (options: RenderOptions = {}) => {
 				const { findByTestId } = renderVersioned({ stubs: {}, ...options });
@@ -1933,6 +2119,23 @@ describe('NodeSettings', () => {
 						nodeTypes: [
 							versionedType(1, { defaultVersion: 1 }),
 							versionedType(2, { defaultVersion: 1 }),
+						],
+					}),
+				).toBeNull();
+			});
+
+			it('shows on a deprecated version that can move to a supported one', async () => {
+				expect(
+					await dot({ nodeTypes: [{ ...typeV1, deprecated: true }, typeV2] }),
+				).toBeInTheDocument();
+			});
+
+			it('does not show when every newer version is deprecated', async () => {
+				expect(
+					await dot({
+						nodeTypes: [
+							{ ...typeV1, deprecated: true },
+							{ ...typeV2, deprecated: true },
 						],
 					}),
 				).toBeNull();

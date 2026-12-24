@@ -1,5 +1,6 @@
 import type { CodeTaskEvent } from '@n8n/sandbox-client';
 
+import { TaskMetrics } from '../task-metrics';
 import { CodeTaskOutcomeUnknownError, readTaskOutcome } from '../task-outcome';
 
 describe('readTaskOutcome', () => {
@@ -17,7 +18,7 @@ describe('readTaskOutcome', () => {
 			}
 		}
 
-		await expect(readTaskOutcome(events())).resolves.toBe(done);
+		await expect(readTaskOutcome(events(), new TaskMetrics())).resolves.toBe(done);
 		expect(closed).toBe(true);
 	});
 
@@ -31,8 +32,12 @@ describe('readTaskOutcome', () => {
 			throw lost;
 		}
 
-		await expect(readTaskOutcome(ended())).rejects.toThrow(CodeTaskOutcomeUnknownError);
-		const error: unknown = await readTaskOutcome(broken()).catch((e: unknown) => e);
+		await expect(readTaskOutcome(ended(), new TaskMetrics())).rejects.toThrow(
+			CodeTaskOutcomeUnknownError,
+		);
+		const error: unknown = await readTaskOutcome(broken(), new TaskMetrics()).catch(
+			(e: unknown) => e,
+		);
 		expect(error).toBeInstanceOf(CodeTaskOutcomeUnknownError);
 		expect(error).toHaveProperty('cause', lost);
 	});
@@ -46,6 +51,8 @@ describe('readTaskOutcome', () => {
 			throw aborted;
 		}
 
-		await expect(readTaskOutcome(events(), controller.signal)).rejects.toBe(aborted);
+		await expect(readTaskOutcome(events(), new TaskMetrics(), controller.signal)).rejects.toBe(
+			aborted,
+		);
 	});
 });

@@ -442,7 +442,7 @@ watch(
 
 .chevron {
 	flex-shrink: 0;
-	color: var(--icon-color);
+	color: var(--text-color--subtler);
 }
 
 .detail {

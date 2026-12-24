@@ -279,7 +279,11 @@ describe('resumePaused', () => {
 
 		resumedJob.pauseRequestId = null;
 		jobService.registerAbortController.mockClear();
-		jobService.resume.mockImplementationOnce(async () => {
+		let expectedDuringResume: unknown;
+		let timeoutAtDuringResume: Date | undefined;
+		jobService.resume.mockImplementationOnce(async (_jobId, timeoutAt) => {
+			timeoutAtDuringResume = timeoutAt;
+			expectedDuringResume = { ...jobService.registerAbortController.mock.lastCall?.[2] };
 			jobService.registerAbortController.mock.lastCall?.[1].abort();
 			return true;
 		});
@@ -289,6 +293,10 @@ describe('resumePaused', () => {
 			context,
 		);
 		await flushDetachedRun();
+		expect(expectedDuringResume).toEqual({
+			status: 'running',
+			timeoutAt: timeoutAtDuringResume,
+		});
 		expect(runner.resumeForeground.mock.lastCall?.[1].abortSignal?.aborted).toBe(true);
 		expect(runner.resumeForeground.mock.lastCall?.[1].planTask).toEqual({
 			planId: 'plan-1',
@@ -301,6 +309,40 @@ describe('resumePaused', () => {
 			rootSessionCapUsd: 2,
 			budgetForwarded: true,
 		});
+	});
+
+	it('returns the card that the answer resumed', async () => {
+		const { backgroundRunner, runner, jobService, jobRepository, context, suspension } =
+			prepare(true);
+		const waiting: AgentBackgroundJob = { ...job, status: 'suspended', pauseRequestId: null };
+		jobRepository.findById.mockResolvedValue(waiting);
+		jobService.resume.mockResolvedValue(true);
+		jobService.getOpenSuspension.mockResolvedValue({
+			...suspension,
+			kind: 'approval',
+			token: 'token-1',
+			expiresAt: new Date(Date.now() + 60_000),
+			pending: {
+				toolCallId: 'gate',
+				toolName: 'browser_start_session',
+				suspended: true,
+				suspendPayload: { type: 'approval' },
+			},
+		} as NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>);
+		runner.resumeForeground.mockImplementation(async (_request, runContext) => {
+			await runContext.beforeResume?.();
+			await runContext.onResumeClaimed?.();
+			return completedRunResult();
+		});
+
+		await expect(
+			backgroundRunner.resume(
+				waiting,
+				{ token: 'token-1', resumeData: { approved: true } },
+				context,
+			),
+		).resolves.toEqual({ toolName: 'browser_start_session', suspendPayload: { type: 'approval' } });
+		await flushDetachedRun();
 	});
 
 	it.each([
@@ -444,16 +486,17 @@ describe('spawn', () => {
 		expect(jobService.unregisterAbortController).toHaveBeenCalledWith(jobId, abortController);
 	});
 
-	it('passes the pre-minted childThreadId to the run and registers it on the job row', async () => {
+	it('passes the pre-minted childThreadId to the run, registers it on the job row, and returns it', async () => {
 		const { backgroundRunner, runner, jobService, context } = setup();
 
-		await backgroundRunner.spawn(request, context);
+		const receipt = await backgroundRunner.spawn(request, context);
 		await flushDetachedRun();
 
 		const registered = jobService.registerSubAgentJob.mock.calls[0][0];
 		const spawnRequest = runner.run.mock.calls[0][0];
 		expect(spawnRequest.childThreadId).toBe(registered.childThreadId);
 		expect(registered.childThreadId).toBeTruthy();
+		expect(receipt).toMatchObject({ status: 'started', childThreadId: registered.childThreadId });
 		// The parent identity travels from the request onto the job row.
 		expect(registered).toMatchObject({
 			parentResourceId: 'resource-1',

@@ -5,6 +5,7 @@ import type {
 	CredentialEditorOptions,
 	ResourceEditorKind,
 	SkillPicker,
+	KnowledgeFileViewer,
 	SkillViewer,
 	VariableEditorOptions,
 } from '@n8n/frontend-module-sdk';
@@ -231,6 +232,14 @@ const createSampleSubworkflow: CreateSampleSubworkflow = async ({ projectId }) =
 };
 
 // The skill modal code loads lazily: the boot chunk does not need it.
+// The file viewer code loads lazily too, as the skill modal does.
+const knowledgeFileViewer: KnowledgeFileViewer = {
+	open: async (options) => {
+		const { openKnowledgeFileViewer } = await import('@/features/agents/knowledgeFileViewer');
+		openKnowledgeFileViewer(options);
+	},
+};
+
 const skillPicker: SkillPicker = {
 	open: async (options) => {
 		const { openSkillPicker } = await import('@/features/agents/skillPicker');
@@ -275,6 +284,7 @@ export const registerShellCapabilities = () => {
 	);
 	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
 	capabilityRegistry.provide(capabilities.skillPicker, skillPicker);
+	capabilityRegistry.provide(capabilities.knowledgeFileViewer, knowledgeFileViewer);
 	capabilityRegistry.provide(capabilities.skillViewer, skillViewer);
 	capabilityRegistry.provide(capabilities.appsFeedbackFormUrl, appsFeedbackFormUrl);
 	capabilityRegistry.provide(capabilities.customMcpServersEnabled, customMcpServersFlagEnabled);

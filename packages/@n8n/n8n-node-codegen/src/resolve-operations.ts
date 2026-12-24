@@ -30,12 +30,14 @@ function flattened(operation: SpecOperation, field: string | undefined): SpecOpe
 		const isList = type === 'array';
 		const isObject = type === 'object';
 
-		if (parameter.name !== field || parameter.location !== 'body' || !(isList || isObject)) {
+		const isBody = parameter.location === 'body' || (parameter.location === 'wholeBody' && isList);
+		if (parameter.name !== field || !isBody || !(isList || isObject)) {
 			return [parameter];
 		}
 
 		const object = isList ? items : parameter.schema;
-		const prefix = isList ? `${field}[0]` : field;
+		const path = parameter.location === 'wholeBody' ? '' : field;
+		const prefix = isList ? `${path}[0]` : path;
 		const fields = Object.entries(object?.properties ?? {}).filter(
 			([, schema]) => schema.readOnly !== true,
 		);
@@ -177,6 +179,7 @@ export function resolveOperations(
 	const rows = spec.operations.map((operation): OperationRow => {
 		const {
 			exclude,
+			summary,
 			flatten,
 			pagination,
 			eslintDisable,
@@ -184,7 +187,7 @@ export function resolveOperations(
 			default: isDefault,
 		} = entries[operation.operationId] ?? {};
 		return {
-			operation: flattened(operation, flatten),
+			operation: { ...flattened(operation, flatten), summary: summary ?? operation.summary },
 			resource: resourceOf(operation.tag),
 			excludeReason: exclude,
 			isDefault: isDefault === true,

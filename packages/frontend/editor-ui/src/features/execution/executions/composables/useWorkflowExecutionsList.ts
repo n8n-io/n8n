@@ -355,7 +355,7 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 		let succeeded = false;
 		try {
 			const retriedExecution = await executionsStore.retryExecution(executionId, loadWorkflow);
-			const retryMessage = executionRetryMessage(retriedExecution.status);
+			const retryMessage = executionRetryMessage(retriedExecution);
 			if (retryMessage) toast.showMessage(retryMessage);
 			succeeded = true;
 		} catch (e) {

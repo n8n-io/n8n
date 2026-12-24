@@ -293,11 +293,7 @@ describe('MCPWorkflowsSelect', () => {
 			await userEvent.click(select);
 
 			await waitFor(() => {
-				const projectName = document.querySelector(
-					'[data-test-id="workflow-location-project-name"]',
-				);
-				expect(projectName).toBeInTheDocument();
-				expect(projectName).toHaveTextContent('Team Project');
+				expect(getByTestId('workflow-location-project-name')).toHaveTextContent('Team Project');
 			});
 		});
 
@@ -339,9 +335,7 @@ describe('MCPWorkflowsSelect', () => {
 			await userEvent.click(select);
 
 			await waitFor(() => {
-				const folderName = document.querySelector('[data-test-id="workflow-location-folder-name"]');
-				expect(folderName).toBeInTheDocument();
-				expect(folderName).toHaveTextContent('My Folder');
+				expect(getByTestId('workflow-location-folder-name')).toHaveTextContent('My Folder');
 			});
 		});
 
@@ -378,11 +372,7 @@ describe('MCPWorkflowsSelect', () => {
 			await userEvent.click(select);
 
 			await waitFor(() => {
-				const projectName = document.querySelector(
-					'[data-test-id="workflow-location-project-name"]',
-				);
-				expect(projectName).toBeInTheDocument();
-				expect(projectName).toHaveTextContent('Personal');
+				expect(getByTestId('workflow-location-project-name')).toHaveTextContent('Personal');
 			});
 		});
 	});

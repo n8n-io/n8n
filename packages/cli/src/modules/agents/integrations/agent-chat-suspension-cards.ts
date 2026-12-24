@@ -12,6 +12,8 @@ interface ApprovalSuspendPayload {
 	displayName?: string;
 	description?: string;
 	supportsSessionApproval?: boolean;
+	/** An ISO date. Set when the card must expire before the job does. */
+	expiresAt?: unknown;
 }
 
 export function isIntegrationActionSuspendPayload(value: unknown): boolean {

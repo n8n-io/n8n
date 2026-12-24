@@ -12,8 +12,9 @@ export function fromOidcSettings(settings: OidcConfigDto): TrustedSourceConfigIn
 		version: 3,
 		authentication: {
 			type: 'oauth2',
-			// The trusted-source schema requires https for a metadata URL. The SSO page also accepts an
-			// internal http provider, so such a source falls back to discovery from its issuer.
+			// The trusted-source schema requires https for a metadata URL, so an http provider gets
+			// auto mode. In both modes, discovery fetches the endpoint of the `sso-login` block with
+			// the network rules of the SSO login, which also allow an internal http provider.
 			discovery: metadataUrl ? { mode: 'manual', metadataUrl } : { mode: 'auto' },
 			keys: { kind: 'jwks-uri' },
 		},

@@ -74,7 +74,11 @@ export class KnowledgeFileRepository {
 		return totalsByAgentId.get(agentId) ?? { fileCount: 0, totalBytes: 0 };
 	}
 
-	/** Agents without files are not in the map. */
+	/**
+	 * Agents without files are not in the map.
+	 * This reads only `agent_files`. After the files of agents move to private
+	 * collections, it must also read the files of the private collections.
+	 */
 	async getKnowledgeTotalsByAgentIds(
 		agentIds: string[],
 		ctx: OperationContext,

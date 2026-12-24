@@ -31,7 +31,10 @@ import {
 	updateWorkflowToolRef,
 } from '../composables/useAgentToolRefAdapter';
 import { nodeToMcpServer } from '../composables/useMcpServerAdapter';
+import { useTestWorldNodeParameterLists } from '@/features/agents/composables/useTestWorldNodeParameterLists';
+import { useTestWorldValues } from '../composables/useTestWorldValues';
 import { isRestrictedByInlineTool } from '../utils/validationIssues';
+import { withTestWorldValues } from '../utils/testWorldValues';
 import { hitlMcpServerKey, hitlToolKey } from '../utils/hitlConfiguration';
 import type {
 	AgentJsonMcpServerConfig,
@@ -285,18 +288,24 @@ const currentNode = computed(() => draftNode.value ?? initialNode.value);
 const embedsRestrictedTool = computed(() =>
 	toolValidationIssues.value.some(isRestrictedByInlineTool),
 );
-const hasHttpRequestUrlIssue = computed(() => {
+const httpRequestUrlIssueFields = computed<Array<'url' | 'baseUrl'>>(() => {
 	const data = toolModalData.value;
-	if (data?.toolRef.type !== 'node') return false;
-	if (
-		!toolValidationIssues.value.some(
-			(issue) => issue.code === 'invalid_value' && issue.path.endsWith('.node.nodeParameters.url'),
-		)
-	) {
-		return false;
+	if (data?.toolRef.type !== 'node') return [];
+
+	const fields: Array<'url' | 'baseUrl'> = [];
+	for (const field of ['url', 'baseUrl'] as const) {
+		const hasIssue = toolValidationIssues.value.some(
+			(issue) =>
+				issue.code === 'invalid_value' && issue.path.endsWith(`.node.nodeParameters.${field}`),
+		);
+		if (hasIssue && containsFromAiCall(currentNode.value?.parameters[field])) {
+			fields.push(field);
+		}
 	}
-	return containsFromAiCall(currentNode.value?.parameters.url);
+	return fields;
 });
+
+const hasHttpRequestUrlIssue = computed(() => httpRequestUrlIssueFields.value.length > 0);
 
 const canSave = computed(() => {
 	if (isCustomTool.value) return true;
@@ -313,15 +322,15 @@ const fromAiDisabledParameters = computed(() => {
 		(toolRef.node.nodeType === HTTP_REQUEST_NODE_TYPE ||
 			toolRef.node.nodeType === HTTP_REQUEST_TOOL_NODE_TYPE)
 	) {
-		return ['url'];
+		return ['url', 'baseUrl'];
 	}
 	return [];
 });
 
 const nodeParameterIssues = computed<Record<string, string[]>>(() => {
 	const issues: Record<string, string[]> = {};
-	if (hasHttpRequestUrlIssue.value) {
-		issues.url = [i18n.baseText(httpRequestUrlErrorKey)];
+	for (const field of httpRequestUrlIssueFields.value) {
+		issues[field] = [i18n.baseText(httpRequestUrlErrorKey)];
 	}
 	return issues;
 });
@@ -393,7 +402,9 @@ function getEditedTool(): AgentJsonToolRef | undefined {
 	}
 
 	const node = nodeContentRef.value?.getNode();
-	return node ? updateToolRefFromNode(tool, node) : undefined;
+	return node
+		? withTestWorldValues(updateToolRefFromNode(tool, node), testWorldValues.value)
+		: undefined;
 }
 
 function getToolDraft(): AgentJsonToolRef | undefined {
@@ -420,6 +431,21 @@ function changeTitle(name: string) {
 function handleNodeNameUpdate(name: string) {
 	nodeName.value = name;
 }
+
+const {
+	testWorldValues,
+	message: testWorldValuesMessage,
+	onTestWorldList,
+} = useTestWorldValues(initialToolRef, draftNode);
+
+// Only a node tool reaches its service through the lists. An MCP server lists its own tools.
+const { hint: testWorldListHint } = useTestWorldNodeParameterLists(
+	() =>
+		initialNode.value && toolModalData.value?.toolRef.type === 'node'
+			? toolModalData.value.agentId
+			: undefined,
+	onTestWorldList,
+);
 
 const credentialListeners = effectScope(true);
 credentialListeners.run(() => {
@@ -453,6 +479,20 @@ defineExpose({ canSave, confirm, getToolDraft, remove, changeTitle });
 			data-test-id="inline-restricted-tool-callout"
 		>
 			{{ i18n.baseText('agents.toolConfig.restrictedInlineTool' as BaseTextKey) }}
+		</N8nCallout>
+		<N8nCallout v-if="testWorldListHint" theme="info" data-test-id="test-world-list-hint">
+			{{
+				i18n.baseText('agents.toolConfig.testWorldListHint', {
+					interpolate: { hint: testWorldListHint },
+				})
+			}}
+		</N8nCallout>
+		<N8nCallout
+			v-if="testWorldValuesMessage"
+			theme="warning"
+			data-test-id="test-world-values-warning"
+		>
+			{{ testWorldValuesMessage }}
 		</N8nCallout>
 		<N8nText
 			v-if="submitCount && !canSave"

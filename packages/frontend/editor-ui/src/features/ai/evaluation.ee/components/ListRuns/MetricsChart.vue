@@ -5,7 +5,8 @@ import { Line } from '@n8n/design-system/charts';
 import { useMetricsChart } from '../../composables/useMetricsChart';
 import { useI18n } from '@n8n/i18n';
 
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nSelect2 } from '@n8n/design-system';
+
 const emit = defineEmits<{
 	'update:selectedMetric': [value: string];
 }>();
@@ -24,6 +25,14 @@ const availableMetrics = computed(() => {
 		return [...new Set([...acc, ...metricKeys])];
 	}, [] as string[]);
 });
+
+const metricItems = computed(() =>
+	availableMetrics.value.map((metric) => ({ value: metric, label: metric })),
+);
+
+function onMetricChange(value: string | number | undefined) {
+	if (typeof value === 'string') emit('update:selectedMetric', value);
+}
 
 const filteredRuns = computed(() =>
 	props.runs.filter((run) => run.metrics?.[props.selectedMetric] !== undefined),
@@ -50,20 +59,14 @@ watchEffect(() => {
 <template>
 	<div :class="$style.metricsChartContainer">
 		<div :class="$style.chartHeader">
-			<N8nSelect
+			<N8nSelect2
 				:model-value="selectedMetric"
+				:items="metricItems"
 				:class="$style.metricSelect"
 				:placeholder="locale.baseText('evaluation.listRuns.selectMetric')"
 				size="small"
-				@update:model-value="emit('update:selectedMetric', $event)"
-			>
-				<N8nOption
-					v-for="metric in availableMetrics"
-					:key="metric"
-					:label="metric"
-					:value="metric"
-				/>
-			</N8nSelect>
+				@update:model-value="onMetricChange"
+			/>
 		</div>
 		<div :class="$style.chartWrapper">
 			<Line

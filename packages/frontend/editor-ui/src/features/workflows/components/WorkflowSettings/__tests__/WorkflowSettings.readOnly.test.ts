@@ -123,6 +123,7 @@ describe('WorkflowSettings read-only states', () => {
 				mcpManagedByEnv: false,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: false,
+				skillsEnabled: false,
 			},
 		};
 

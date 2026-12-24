@@ -1,3 +1,4 @@
+import userEvent from '@testing-library/user-event';
 import { configure, fireEvent } from '@testing-library/vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
@@ -24,9 +25,8 @@ vi.mock('../composables/useAgentTelemetry', () => ({
 const stubs = {
 	N8nPopover: {
 		props: ['open', 'sideOffset'],
-		emits: ['update:open'],
 		template:
-			'<div data-test-id="popover-stub" :data-side-offset="sideOffset"><slot name="trigger" /><div v-if="open"><slot name="content" /><button data-test-id="outside" @click="$emit(\'update:open\', false)" /></div></div>',
+			'<div data-test-id="popover-stub" :data-side-offset="sideOffset"><slot name="trigger" /><div v-if="open"><slot name="content" /></div></div>',
 	},
 	N8nText: { template: '<span><slot /></span>' },
 	N8nButton: {
@@ -124,14 +124,25 @@ describe('N8nChatHintPopover', () => {
 		expect(queryByTestId('n8n-chat-hint-channel_chip')).toBeNull();
 	});
 
-	it('stays open when the popover reports an outside interaction', async () => {
-		const { getByTestId } = renderComponent({ props: { ...baseProps, active: true } });
+	it('dismisses the hint on an outside click but not on focus or a click inside', async () => {
+		const { getByTestId, findByText, queryByTestId } = renderComponent({
+			props: { ...baseProps, active: true },
+			global: { stubs: { N8nPopover: false } },
+		});
 
-		await fireEvent.click(getByTestId('outside'));
-
+		const body = await findByText('Body');
+		getByTestId('target').focus();
+		await userEvent.click(body);
 		expect(getByTestId('n8n-chat-hint-channel_chip')).toBeInTheDocument();
-		expect(localStorage.getItem(N8N_CHAT_HINT_DISMISSED_STORAGE_KEYS.channel_chip)).toBeNull();
-		expect(trackDismissedN8nChatHint).not.toHaveBeenCalled();
+
+		await userEvent.click(document.body);
+
+		expect(queryByTestId('n8n-chat-hint-channel_chip')).not.toBeInTheDocument();
+		expect(localStorage.getItem(N8N_CHAT_HINT_DISMISSED_STORAGE_KEYS.channel_chip)).toBe('true');
+		expect(trackDismissedN8nChatHint).toHaveBeenCalledExactlyOnceWith({
+			hint: 'channel_chip',
+			agentId: 'a1',
+		});
 	});
 
 	it('never shows a hint the user already dismissed', () => {

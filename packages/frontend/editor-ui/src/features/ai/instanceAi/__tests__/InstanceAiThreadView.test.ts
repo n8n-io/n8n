@@ -3395,7 +3395,7 @@ describe('InstanceAiThreadView', () => {
 			expect(queryByTestId('instance-ai-run-activity')).toBeNull();
 		});
 
-		it('shows the first sentence, not a thinking word, in the control arm', async () => {
+		it('shows only "Thinking…", not a thinking word, in the control arm', async () => {
 			mockedStore(usePostHog).getVariant.mockImplementation((name) =>
 				name === INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.name ? 'control' : undefined,
 			);
@@ -3406,7 +3406,8 @@ describe('InstanceAiThreadView', () => {
 			streamReasoning();
 
 			const step = await findByTestId('instance-ai-thinking-block');
-			await vi.waitFor(() => expect(step).toHaveTextContent('Checking the request.'));
+			await vi.waitFor(() => expect(step).toHaveTextContent('Thinking…'));
+			expect(step).not.toHaveTextContent('Checking the request.');
 			expect(step).not.toHaveTextContent('Tracing the connections');
 		});
 

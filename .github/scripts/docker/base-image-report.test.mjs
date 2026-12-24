@@ -51,7 +51,7 @@ describe('statusOf', () => {
 
 	it('links the daily or the review PR of a ready digest that removes the finding', () => {
 		const ready = (autoMerge) => ({
-			source: 'DHI_REF',
+			source: 'ALPINE_IMAGE',
 			status: 'ready',
 			autoMerge,
 			platforms: [platform([finding('CVE-1')])],
@@ -67,14 +67,16 @@ describe('statusOf', () => {
 	});
 
 	it('links the Node PR of a ready Node patch that removes the finding', () => {
+		const distroless = IMAGES.find((image) => image.name === 'runners-distroless');
 		const node = {
-			source: 'DHI_REF',
+			source: 'DEBIAN_BUILDER_IMAGE',
 			status: 'ready',
 			autoMerge: false,
 			group: 'node',
-			platforms: [platform([finding('CVE-1')])],
+			platforms: [platform([finding('CVE-1', 'HIGH', 'libatomic1')])],
 		};
-		assert.deepEqual(statusOf('CVE-1 zlib', n8n, context([node])), {
+		const ctx = context([node], new Set(['CVE-1 libatomic1']));
+		assert.deepEqual(statusOf('CVE-1 libatomic1', distroless, ctx), {
 			status: 'pr-open',
 			link: 'https://github.com/n8n-io/n8n/pull/45002',
 		});
@@ -82,9 +84,9 @@ describe('statusOf', () => {
 
 	it('gives the gate status of a digest that removes the finding', () => {
 		const held = (status) => [
-			{ source: 'DHI_REF', status, platforms: [platform([finding('CVE-1')])] },
+			{ source: 'ALPINE_IMAGE', status, platforms: [platform([finding('CVE-1')])] },
 		];
-		assert.equal(statusOf('CVE-1 zlib', n8n, context(held('in-24h-gate'))).status, 'in-24h-gate');
+		assert.equal(statusOf('CVE-1 zlib', n8n, context(held('in-72h-gate'))).status, 'in-72h-gate');
 		assert.equal(
 			statusOf('CVE-1 zlib', n8n, context(held('unverified'))).status,
 			'publisher-check-failed',
@@ -98,7 +100,7 @@ describe('statusOf', () => {
 	it('links the run for a version update that removes the finding', () => {
 		const results = [
 			{
-				source: 'DHI_REF',
+				source: 'ALPINE_IMAGE',
 				status: 'version-update',
 				platforms: [platform([], [finding('CVE-1')])],
 				versionUpdate: { platforms: [platform([finding('CVE-1')])] },
@@ -113,22 +115,51 @@ describe('statusOf', () => {
 	it('tells a finding of the upstream image from a package that the base installs', () => {
 		const results = [
 			{
-				source: 'DHI_REF',
+				source: 'ALPINE_IMAGE',
 				status: 'no-upstream-fix',
-				platforms: [platform([], [finding('CVE-1')])],
+				platforms: [platform([], [finding('CVE-1', 'HIGH', 'musl')])],
 			},
 		];
-		assert.equal(statusOf('CVE-1 zlib', n8n, context(results)).status, 'no-upstream-fix');
+		const ctx = context(results, new Set(['CVE-1 musl']));
+		assert.equal(statusOf('CVE-1 musl', n8n, ctx).status, 'no-upstream-fix');
 		assert.equal(
 			statusOf('CVE-2 openssh', n8n, context(results, new Set(['CVE-2 openssh']))).status,
 			'needs-rebuild',
 		);
 	});
 
+	it('only reports a rebuild for packages that the base upgrades', () => {
+		const result = {
+			source: 'ALPINE_IMAGE',
+			status: 'no-upstream-fix',
+			platforms: [platform([], [finding('CVE-1')])],
+		};
+		assert.equal(statusOf('CVE-1 zlib', n8n, context([result])).status, 'no-upstream-fix');
+		const debian = IMAGES.find((image) => image.name === 'n8n-debian');
+		const packages = ['libc6', 'libzstd1', 'libssl3t64', 'bash'];
+		const remaining = packages.map((pkg) => finding('CVE-2', 'HIGH', pkg));
+		const upstream = { ...result, source: 'DEBIAN_IMAGE', platforms: [platform([], remaining)] };
+		const ctx = context([upstream], new Set(packages.map((pkg) => `CVE-2 ${pkg}`)));
+		assert.equal(statusOf('CVE-2 libc6', debian, ctx).status, 'needs-rebuild');
+		assert.equal(statusOf('CVE-2 libzstd1', debian, ctx).status, 'needs-rebuild');
+		assert.equal(statusOf('CVE-2 libssl3t64', debian, ctx).status, 'needs-rebuild');
+		assert.equal(statusOf('CVE-2 bash', debian, ctx).status, 'no-upstream-fix');
+	});
+
+	it('does not attribute other distroless packages to the Node builder', () => {
+		const image = IMAGES.find((image) => image.name === 'runners-distroless');
+		const result = {
+			source: 'DEBIAN_BUILDER_IMAGE',
+			status: 'ready',
+			platforms: [platform([finding('CVE-1')])],
+		};
+		assert.equal(statusOf('CVE-1 zlib', image, context([result])).status, 'needs-rebuild');
+	});
+
 	it('ignores the pins of other images', () => {
 		const results = [
 			{
-				source: 'DEBIAN_DHI_REF',
+				source: 'DEBIAN_IMAGE',
 				status: 'ready',
 				autoMerge: true,
 				platforms: [platform([finding('CVE-1')])],
@@ -266,13 +297,27 @@ describe('runtimeDistro', () => {
 		}
 	});
 
-	it('takes the OS of a base from the DHI pin at the commit that built it', async () => {
-		const release = pin('RUNTIME_IMAGE', `n8nio/base:26.13.1-${sha}${at}`);
-		const built = pin('DHI_REF', `dhi.io/node:26.13.1-alpine3.23-dev${at}`);
+	it('uses the Alpine pin from the build commit, not the release commit', async () => {
+		const release =
+			pin('RUNTIME_IMAGE', `n8nio/base:26.13.1-${sha}${at}`) +
+			pin('ALPINE_IMAGE', `alpine:3.24.3${at}`);
+		const built = pin('ALPINE_IMAGE', `alpine:3.23.1${at}`);
 		const bakes = { 'n8n@3.5.4': release, [sha]: built };
-		const n8n = IMAGES.find((image) => image.name === 'n8n');
 		const distro = await runtimeDistro(n8n, 'n8n@3.5.4', { bakeFileAt: async (ref) => bakes[ref] });
 		assert.equal(distro, 'alpine/3.23');
+	});
+
+	it('uses the runtime source of older builds, not an unrelated builder pin', async () => {
+		const release = pin('RUNTIME_IMAGE', `n8nio/base:26.13.1-${sha}${at}`);
+		const built = [
+			pin('ALPINE_IMAGE', `alpine:3.24.3${at}`),
+			pin('OLD_RUNTIME', `node:26.13.1-alpine3.23-dev${at}`),
+			'target "base" {',
+			'  tags = tags(BASE_TAGS, "n8nio/base:${node_version(OLD_RUNTIME)}")',
+			'}',
+		].join('\n');
+		const bakeFileAt = async (ref) => (ref === sha ? built : release);
+		assert.equal(await runtimeDistro(n8n, 'n8n@3.5.4', { bakeFileAt }), 'alpine/3.23');
 	});
 
 	it('takes the OS of other runtimes from their own pin', async () => {

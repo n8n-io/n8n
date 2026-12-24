@@ -270,8 +270,7 @@ export function collectNodeVersionChanges(
 				addOutcome(() => ({
 					kind: isMapped ? 'mapped' : 'setAside',
 					parameter: shorten(name),
-					// Two nested values can share a label, so a nested row shows its full name.
-					label: shorten(path.length === 1 ? displayName : name),
+					label: shorten(displayName),
 					oldValue: formatValue(old, path, storedParameters, passwordNames, scanBudget),
 					...(isMapped
 						? {
