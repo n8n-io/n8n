@@ -1051,7 +1051,20 @@ describe('ScalingService', () => {
 				priority: 100,
 				removeOnComplete: 0,
 				removeOnFail: 0,
+				debounce: { id: expect.any(String), ttl: 600_000 },
 			});
+		});
+
+		it('should let the same execution be enqueued again, e.g. after a wait', async () => {
+			await scalingService.setupQueue();
+			queue.add.mockResolvedValue(mock<Job>({ id: '456' }));
+
+			const jobData = mock<JobData>({ executionId: '123' });
+			await scalingService.addJob(jobData, { priority: 100 });
+			await scalingService.addJob(jobData, { priority: 100 });
+
+			const [first, second] = queue.add.mock.calls.map(([, , options]) => options?.debounce?.id);
+			expect(first).not.toBe(second);
 		});
 
 		it('should pass configured retention counts to Bull', async () => {
@@ -1068,6 +1081,7 @@ describe('ScalingService', () => {
 				priority: 100,
 				removeOnComplete: 1000,
 				removeOnFail: 500,
+				debounce: { id: expect.any(String), ttl: 600_000 },
 			});
 
 			// reset for other tests
