@@ -5,6 +5,7 @@ import type { N8nClient } from '../client';
 import PromotionEnvironmentAddProject from '../commands/promotion-environment/add-project';
 
 interface AddProjectFlags {
+	json?: boolean;
 	format?: string;
 }
 
@@ -47,6 +48,22 @@ describe('promotion-environment add-project command', () => {
 		await command.run();
 
 		expect(stderr).toHaveBeenCalledWith(`Warning: ${WARNING}`);
-		expect(stdout.mock.calls.join('\n')).not.toContain(WARNING);
+		const table = stdout.mock.calls.join('\n');
+		expect(table).toContain('env-1');
+		expect(table).toContain('proj-1');
+		expect(table).not.toContain(WARNING);
+	});
+
+	it('returns the warning in the JSON output', async () => {
+		const { command, stdout, stderr } = stubCommand({ json: true });
+
+		await command.run();
+
+		expect(stderr).not.toHaveBeenCalled();
+		expect(JSON.parse(String(stdout.mock.calls[0][0]))).toEqual({
+			environmentId: 'env-1',
+			projectId: 'proj-1',
+			warnings: [{ message: WARNING }],
+		});
 	});
 });

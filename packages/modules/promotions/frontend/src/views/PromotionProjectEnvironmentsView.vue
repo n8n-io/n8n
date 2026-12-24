@@ -353,18 +353,11 @@ async function onProjectChanged(
 ) {
 	const change = projectChange.value;
 	projectChange.value = undefined;
-	const keptIn =
-		change && stillInDefaultRepository
-			? defaultEnvironmentNames.value[change.environment.direction]
-			: undefined;
 	await reloadEnvironments();
 	if (change?.to) {
 		showChangeToast(change.environment, [
 			addedMessage(change.environment, change.to),
-			keptIn &&
-				i18n.baseText('settings.promotions.projectEnvironments.project.toast.added.notRemoved', {
-					interpolate: { default: keptIn },
-				}),
+			stillInDefaultRepository && keptInDefaultMessage(change.environment.direction),
 			stillInEnvironmentRepository &&
 				change.from &&
 				i18n.baseText('settings.promotions.projectEnvironments.toast.removed.notRemoved', {
@@ -402,6 +395,17 @@ function showChangeToast(
 		type: warning ? 'warning' : 'success',
 		...(warning && { duration: 0 }),
 	});
+}
+
+function keptInDefaultMessage(direction: PromotionEnvironmentSummary['direction']) {
+	const defaultName = defaultEnvironmentNames.value[direction];
+	return defaultName
+		? i18n.baseText('settings.promotions.projectEnvironments.project.toast.added.notRemoved', {
+				interpolate: { default: defaultName },
+			})
+		: i18n.baseText(
+				'settings.promotions.projectEnvironments.project.toast.added.notRemovedWithoutName',
+			);
 }
 
 function addedMessage(environment: PromotionEnvironmentSummary, project: { name: string }) {

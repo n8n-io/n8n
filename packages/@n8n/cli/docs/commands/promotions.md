@@ -1253,9 +1253,13 @@ and nothing is saved.
 repository of the default Promote environment, when that repository holds the
 project. n8n commits the removal to the base branch and pushes it, without a
 promotion branch or an approval. The provider credentials need push access to
-this base branch. When the Git host rejects the push, for example on a protected
-branch, the link fails and nothing is saved. Other Git errors are those of a
-`promote`. A repeated link and an Apply link make no commit. Open promotion
+this base branch. When the Git host refuses the push, for example on a protected
+branch, n8n still links the project, and the repository of the default Promote
+environment still holds the project. The next Promote of the default
+environment includes its removal. The text output prints the reason as
+`Warning: <message>` on stderr. `--quiet` hides it. The JSON output returns it
+in `warnings`. Other Git errors are those of a `promote`, and nothing is saved.
+A repeated link and an Apply link make no commit. Open promotion
 reviews of the default Promote environment that hold the project stop the
 link. Another operation on the project environment also stops it.
 
