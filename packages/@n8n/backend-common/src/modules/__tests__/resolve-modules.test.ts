@@ -39,31 +39,90 @@ describe('sortModules', () => {
 });
 
 describe('resolveModules', () => {
-	const specs = manifest({
-		base: {},
-		middle: { requires: ['base'] },
-		top: { default: true, requires: ['middle'] },
-		extra: { optional: ['top'] },
-	});
+	const none = { missing: [], kept: [], ignored: [] };
 
-	it('should add the requirements of requirements', () => {
-		expect(resolveModules(specs, { enabled: [], disabled: [] })).toEqual({
-			modules: ['base', 'middle', 'top'],
-			keptByRequirement: [],
+	describe('a requirement', () => {
+		const specs = manifest({
+			base: { default: true },
+			extra: {},
+			top: { default: true, requires: ['base'] },
+			opt: { requires: ['extra'] },
+		});
+
+		it('should be met when both modules are on', () => {
+			expect(resolveModules(specs, { enabled: ['opt', 'extra'], disabled: [] })).toEqual({
+				modules: ['base', 'extra', 'top', 'opt'],
+				...none,
+			});
+		});
+
+		it('should be missing when the environment disables the required module', () => {
+			expect(resolveModules(specs, { enabled: [], disabled: ['base'] }).missing).toEqual([
+				{ module: 'base', requiredBy: 'top' },
+			]);
+		});
+
+		it('should be missing when the required module is off by default', () => {
+			expect(resolveModules(specs, { enabled: ['opt'], disabled: [] }).missing).toEqual([
+				{ module: 'extra', requiredBy: 'opt' },
+			]);
+		});
+
+		it('should not matter when the dependent module is off', () => {
+			expect(resolveModules(specs, { enabled: [], disabled: ['base', 'top'] })).toEqual({
+				modules: [],
+				...none,
+			});
 		});
 	});
 
-	it('should keep a disabled module that an enabled module requires', () => {
-		expect(resolveModules(specs, { enabled: [], disabled: ['base'] })).toEqual({
-			modules: ['base', 'middle', 'top'],
-			keptByRequirement: [{ module: 'base', requiredBy: 'middle' }],
+	describe('a legacy requirement', () => {
+		const specs = manifest({
+			base: { default: true },
+			extra: {},
+			kept: { default: true, requires: ['base'] },
+			top: {
+				default: true,
+				requires: [
+					{ module: 'kept', legacy: 'keep' },
+					{ module: 'base', legacy: 'warn' },
+					{ module: 'extra', legacy: 'warn' },
+				],
+			},
 		});
-	});
 
-	it('should not load the requirements of a disabled module', () => {
-		expect(resolveModules(specs, { enabled: ['extra'], disabled: ['top'] })).toEqual({
-			modules: ['extra'],
-			keptByRequirement: [],
+		it('should keep the required module on with "keep"', () => {
+			expect(resolveModules(specs, { enabled: [], disabled: ['kept'] })).toEqual({
+				modules: ['base', 'kept', 'top'],
+				...none,
+				kept: [{ module: 'kept', requiredBy: 'top' }],
+			});
+		});
+
+		it('should leave the required module off with "warn"', () => {
+			const legacyOnly = manifest({
+				base: { default: true },
+				top: { default: true, requires: [{ module: 'base', legacy: 'warn' }] },
+			});
+
+			expect(resolveModules(legacyOnly, { enabled: [], disabled: ['base'] })).toEqual({
+				modules: ['top'],
+				...none,
+				ignored: [{ module: 'base', requiredBy: 'top' }],
+			});
+		});
+
+		it('should not report a required module that is off by default', () => {
+			expect(resolveModules(specs, { enabled: [], disabled: [] })).toEqual({
+				modules: ['base', 'kept', 'top'],
+				...none,
+			});
+		});
+
+		it('should check the requirements of a module that it keeps on', () => {
+			expect(resolveModules(specs, { enabled: [], disabled: ['kept', 'base'] }).missing).toEqual([
+				{ module: 'base', requiredBy: 'kept' },
+			]);
 		});
 	});
 });
@@ -71,5 +130,20 @@ describe('resolveModules', () => {
 describe('MODULE_MANIFEST', () => {
 	it('should list each dependency before its dependents, so that the list shows the start order', () => {
 		expect(sortModules(MODULE_MANIFEST, new Set(MODULE_NAMES))).toEqual(MODULE_NAMES);
+	});
+
+	it('should start with the default modules, without a warning', () => {
+		const { missing, kept, ignored } = resolveModules(MODULE_MANIFEST, {
+			enabled: [],
+			disabled: [],
+		});
+
+		expect({ missing, kept, ignored }).toEqual({ missing: [], kept: [], ignored: [] });
+	});
+
+	it.each(MODULE_NAMES)('should start when the environment disables only %s', (name) => {
+		const { missing } = resolveModules(MODULE_MANIFEST, { enabled: [], disabled: [name] });
+
+		expect(missing).toEqual([]);
 	});
 });

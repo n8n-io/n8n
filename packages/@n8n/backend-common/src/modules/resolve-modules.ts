@@ -1,14 +1,32 @@
 import { UnexpectedError } from '@n8n/errors';
 
-import type { ModuleSpec } from './module-manifest';
+import type { LegacyRequirement, ModuleSpec } from './module-manifest';
 
 type Manifest<Name extends string> = Readonly<Record<Name, ModuleSpec<Name>>>;
+
+interface Requirement<Name extends string> {
+	module: Name;
+	requiredBy: Name;
+}
 
 export interface ResolvedModules<Name extends string> {
 	/** The modules to load, with each dependency before its dependents. */
 	modules: Name[];
-	/** Modules that the environment disables, but that an enabled module requires. */
-	keptByRequirement: Array<{ module: Name; requiredBy: Name }>;
+	/** Requirements that are off, although the dependent module is on. n8n must not start. */
+	missing: Array<Requirement<Name>>;
+	/** Disabled modules that a legacy requirement keeps on. */
+	kept: Array<Requirement<Name>>;
+	/** Disabled modules that a dependent module runs without, because of a legacy requirement. */
+	ignored: Array<Requirement<Name>>;
+}
+
+/** Gives each requirement one shape. `legacy` is absent for a requirement that must be met. */
+export function requirementsOf<Name extends string>(
+	spec: ModuleSpec<Name>,
+): Array<{ module: Name; legacy?: LegacyRequirement['legacy'] }> {
+	return (spec.requires ?? []).map((entry) =>
+		typeof entry === 'string' ? { module: entry } : entry,
+	);
 }
 
 /** Sorts modules so that each dependency comes first. Otherwise keeps the order of the manifest. */
@@ -27,8 +45,8 @@ export function sortModules<Name extends string>(
 		}
 
 		path.push(name);
-		const { requires = [], optional = [] } = manifest[name];
-		for (const dependency of [...requires, ...optional]) visit(dependency);
+		for (const { module } of requirementsOf(manifest[name])) visit(module);
+		for (const module of manifest[name].optional ?? []) visit(module);
 		path.pop();
 		sorted.add(name);
 	};
@@ -50,17 +68,27 @@ export function resolveModules<Name extends string>(
 		),
 	);
 
-	const keptByRequirement: ResolvedModules<Name>['keptByRequirement'] = [];
-	// The set grows during the loop, so requirements of requirements are included.
-	for (const name of selected) {
-		for (const required of manifest[name].requires ?? []) {
-			if (selected.has(required)) continue;
-			selected.add(required);
-			if (disabled.includes(required)) {
-				keptByRequirement.push({ module: required, requiredBy: name });
-			}
+	const missing: Array<Requirement<Name>> = [];
+	const kept: Array<Requirement<Name>> = [];
+	const ignored: Array<Requirement<Name>> = [];
+
+	// The set grows during the loop, so the requirements of a kept module are included.
+	for (const requiredBy of selected) {
+		for (const { module, legacy } of requirementsOf(manifest[requiredBy])) {
+			if (legacy !== 'keep' || selected.has(module)) continue;
+			selected.add(module);
+			if (disabled.includes(module)) kept.push({ module, requiredBy });
 		}
 	}
 
-	return { modules: sortModules(manifest, selected), keptByRequirement };
+	for (const requiredBy of selected) {
+		for (const { module, legacy } of requirementsOf(manifest[requiredBy])) {
+			if (selected.has(module)) continue;
+			if (!legacy) missing.push({ module, requiredBy });
+			// A module that is off by default was already off, so its absence is not news.
+			else if (manifest[module].default) ignored.push({ module, requiredBy });
+		}
+	}
+
+	return { modules: sortModules(manifest, selected), missing, kept, ignored };
 }

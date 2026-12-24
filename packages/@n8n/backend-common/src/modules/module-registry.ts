@@ -17,9 +17,10 @@ import { Logger } from '../logging/logger';
 import { MissingModuleError } from './errors/missing-module.error';
 import { ModuleConfusionError } from './errors/module-confusion.error';
 import { ModuleLoadError } from './errors/module-load.error';
+import { ModuleRequirementError } from './errors/module-requirement.error';
 import { MODULE_MANIFEST, type ModuleName, type ModuleSpec } from './module-manifest';
 import { ModulesConfig } from './modules.config';
-import { resolveModules } from './resolve-modules';
+import { requirementsOf, resolveModules } from './resolve-modules';
 
 /** Modules that load from workspace packages instead of the n8n modules directory. */
 export type PackagedModules = Partial<Record<ModuleName, () => Promise<unknown>>>;
@@ -50,7 +51,7 @@ export class ModuleRegistry {
 
 	private readonly activeModules: string[] = [];
 
-	private readonly warnedKeptModules = new Set<ModuleName>();
+	private readonly loggedWarnings = new Set<string>();
 
 	private readonly packagedModules: PackagedModules = {};
 
@@ -65,20 +66,33 @@ export class ModuleRegistry {
 
 		if (doubleListed.length > 0) throw new ModuleConfusionError(doubleListed);
 
-		const { modules, keptByRequirement } = resolveModules(MODULE_MANIFEST, {
+		const { modules, missing, kept, ignored } = resolveModules(MODULE_MANIFEST, {
 			enabled: enabledModules,
 			disabled: disabledModules,
 		});
 
-		for (const { module, requiredBy } of keptByRequirement) {
-			if (this.warnedKeptModules.has(module)) continue;
-			this.warnedKeptModules.add(module);
-			this.logger.warn(
+		if (missing.length > 0) throw new ModuleRequirementError(missing);
+
+		for (const { module, requiredBy } of kept) {
+			this.warnOnce(
 				`The "${module}" module cannot be disabled while the "${requiredBy}" module is enabled, because "${requiredBy}" requires it. n8n keeps the "${module}" module enabled. To disable it, also disable the "${requiredBy}" module.`,
 			);
 		}
 
+		for (const { module, requiredBy } of ignored) {
+			this.warnOnce(
+				`The "${requiredBy}" module requires the "${module}" module, which is disabled. The features of "${requiredBy}" that use "${module}" do not work. Enable the "${module}" module, or also disable the "${requiredBy}" module.`,
+			);
+		}
+
 		return modules;
+	}
+
+	/** The eligible modules are read many times, but the operator needs each warning once. */
+	private warnOnce(message: string) {
+		if (this.loggedWarnings.has(message)) return;
+		this.loggedWarnings.add(message);
+		this.logger.warn(message);
 	}
 
 	/**
@@ -198,7 +212,9 @@ export class ModuleRegistry {
 				continue;
 			}
 
-			const missing = specs[moduleName]?.requires?.find((name) => skipped.has(name));
+			const missing = requirementsOf(specs[moduleName] ?? {}).find(
+				({ module, legacy }) => !legacy && skipped.has(module),
+			)?.module;
 			if (missing) {
 				skipped.add(moduleName);
 				this.logger.warn(
