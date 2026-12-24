@@ -35,6 +35,7 @@ const workflowSdkPackageJson = jsonParse<n8n.PackageJson>(
 );
 export const N8N_VERSION = n8nPackageJson.version;
 setN8nVersion(N8N_VERSION);
+export const SENTRY_RELEASE = `n8n@${N8N_VERSION}`;
 export const AI_ASSISTANT_SDK_VERSION = aiAssistantPackageJson.version;
 export const WORKFLOW_SDK_VERSION = workflowSdkPackageJson.version;
 export const N8N_RELEASE_DATE = statSync(packageJsonPath).mtime;
