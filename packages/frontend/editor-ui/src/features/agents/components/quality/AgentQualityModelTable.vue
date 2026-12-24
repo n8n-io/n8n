@@ -704,6 +704,9 @@ $row-line: var(--border-width) solid var(--border-color--subtle);
 
 .detailActions {
 	display: flex;
+	// In a narrow panel the buttons go to a new line, so no button goes out of view.
+	flex-wrap: wrap;
+	justify-content: flex-end;
 	gap: var(--spacing--2xs);
 	margin-inline-start: auto;
 }
