@@ -5,7 +5,7 @@ import { computed, onScopeDispose, ref, watch, type Ref } from 'vue';
 
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 
-import type { AgentJsonToolRef } from '../types';
+import type { AgentJsonToolRef } from '@/features/agents/types';
 import {
 	collectParameterValues,
 	listItemLabel,
@@ -13,7 +13,7 @@ import {
 	parameterValueKey,
 	testWorldValuesInUse,
 	testWorldValuesMessage,
-} from '../utils/testWorldValues';
+} from '@/features/agents/utils/testWorldValues';
 
 /**
  * Knows which values of a node tool the user picked from the test world. A value counts from the

@@ -3,7 +3,7 @@ import type { useI18n } from '@n8n/i18n';
 import { isRecord } from '@n8n/utils/is-record';
 import { isResourceLocatorValue } from 'n8n-workflow';
 
-import type { AgentJsonToolRef } from '../types';
+import type { AgentJsonToolRef } from '@/features/agents/types';
 
 export interface ParameterValue {
 	path: string;

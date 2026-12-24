@@ -10,7 +10,7 @@ import { effectScope, shallowRef } from 'vue';
 
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 
-import { withTestWorldValues } from '../utils/testWorldValues';
+import { withTestWorldValues } from '@/features/agents/utils/testWorldValues';
 import { useTestWorldValues } from './useTestWorldValues';
 
 vi.mock('@n8n/rest-api-client/api/nodeTypes', () => ({ getResourceLocatorResults: vi.fn() }));
