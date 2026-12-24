@@ -440,8 +440,9 @@ async function orchestrate() {
 		...loadMetrics(orchestration.metricsPath, rootDir),
 		...loadMetrics(process.env.PLAYWRIGHT_LIVE_METRICS, rootDir),
 	};
+	// The coverage map includes hits from tests that --grep-invert can exclude.
 	const selected =
-		specs.length === runnable.length
+		grepInvert || specs.length === runnable.length
 			? specs
 			: selectRepresentativeSpecs(specs, impact?.representativeSelection);
 	if (matrixMode && args.includes('--devhub')) {

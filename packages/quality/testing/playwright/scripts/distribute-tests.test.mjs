@@ -552,6 +552,12 @@ describe('Shard matrix from one Playwright list pass', () => {
 		]);
 	});
 
+	it('keeps all runnable impact specs when Playwright excludes licensed tests', async () => {
+		vi.stubEnv('PLAYWRIGHT_GREP_INVERT', '@licensed');
+
+		expect(await representativeSelectionMatrix()).toHaveLength(30);
+	});
+
 	it.each([
 		['startup expands to every mapped spec before discovery', { full: true }],
 		['the whole runnable project matches', { allRunnable: true }],

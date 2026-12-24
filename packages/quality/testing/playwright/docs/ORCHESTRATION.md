@@ -238,7 +238,7 @@ In PR CI, `Install & Build` runs impact selection with `--select-impact` before 
 
 ### Representative spec selection
 
-For a partial selection of at least 30 runnable specs, the matrix job can choose representative specs before it packs the shards. It skips this step for full runs, startup expansion, Playwright changes, and dependency changes. If the saved selection has no coverage context or the map revision differs, the job keeps the original selection.
+For a partial selection of at least 30 runnable specs, the matrix job can choose representative specs before it packs the shards. It skips this step for full runs, startup expansion, Playwright changes, and dependency changes. It also skips this step when `--grep-invert` excludes tests because the map records coverage for the entire spec. If the saved selection has no coverage context or the map revision differs, the job keeps the original selection.
 
 The selector groups specs by the functions they hit in changed files and by their fixture pools, capabilities, and services. It keeps unmatched specs and at least one spec per group. Within a group, it prefers specs that cover different files outside the change. It ignores files that every member covers. Each file contributes 16, 4, 2, 1, then 0 points on successive hits. The selector stops when no remaining spec adds 16 points. This preserves mapped file coverage in each group, not necessarily the same assertions.
 
