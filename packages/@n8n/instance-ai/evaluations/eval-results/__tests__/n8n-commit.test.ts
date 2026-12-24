@@ -51,6 +51,9 @@ describe('readN8nCommit', () => {
 	});
 
 	it('gives the commit of a checkout that another user owns', () => {
+		// CI machines can have `safe.directory = *`, which turns the ownership check off.
+		vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
+		vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
 		// Git's own switch for its ownership check: a plain `git rev-parse` fails with it.
 		vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1');
 		expect(() =>
