@@ -144,6 +144,7 @@ describe('useTestWorldValues', () => {
 	it.each<[string, INodeParameters]>([
 		['typed as an ID', { channelId: channel('C1', 'id') }],
 		['set by an expression', { channelId: channel('={{ "C1" }}') }],
+		['typed as an expression', { channelId: '=C1' }],
 		['of another parameter', { threadId: channel('C1') }],
 		['that the test world does not list', { channelId: channel('C2') }],
 	])('does not mark a value %s', (_case, parameters) => {
@@ -162,6 +163,16 @@ describe('useTestWorldValues', () => {
 		setParameters({ channelId: channel('C1'), text: 'Hello' });
 		setParameters({ channelId: channel('C2') });
 		setParameters({ channelId: channel('C1') });
+
+		expect(testWorldValues.value).toEqual([]);
+	});
+
+	it('does not mark a default value that the test world lists too', () => {
+		const { testWorldValues } = open(savedTool({}));
+		setParameters({ channelId: 'C1' });
+		listTestChannels();
+
+		setParameters({ channelId: 'C1', text: 'Hello' });
 
 		expect(testWorldValues.value).toEqual([]);
 	});
@@ -187,6 +198,54 @@ describe('useTestWorldValues', () => {
 
 		await listRealChannels([{ name: 'general', value: 'C1' }]);
 		expect(testWorldValues.value).toEqual([]);
+	});
+
+	it('keeps a picked document marked by its URL, until the real list has it', async () => {
+		const url = 'https://docs.example.com/d/D1';
+		const picked = { ...channel('D1'), cachedResultName: 'Budget', cachedResultUrl: url };
+		const { testWorldValues } = open(savedTool({}));
+		form.onTestWorldList('parameters.documentId', [{ name: 'Budget', value: 'D1' }]);
+		setParameters({ documentId: picked });
+
+		setParameters({ documentId: channel(url, 'url') });
+		const marks = [{ path: 'documentId', value: url, name: 'Budget' }];
+		expect(testWorldValues.value).toEqual(marks);
+		scope.stop();
+
+		expect(
+			open(savedTool({ documentId: channel(url, 'url') }, marks)).testWorldValues.value,
+		).toEqual(marks);
+		await listRealChannels([{ name: 'Budget', value: 'D1', url } as INodePropertyOptions], {
+			...channels,
+			path: 'parameters.documentId',
+		});
+		expect(form.testWorldValues.value).toEqual([]);
+	});
+
+	it('keeps a saved test world value marked through a switch to an expression and back', () => {
+		const { testWorldValues } = open(savedTool({ channelId: channel('C1') }, [general]));
+
+		// The switch puts `=` before the value. It is still the ID of the test world.
+		setParameters({ channelId: channel('=C1') });
+		expect(testWorldValues.value).toEqual([general]);
+
+		setParameters({ channelId: channel("={{ $('Other').item.json.id }}") });
+		expect(testWorldValues.value).toEqual([]);
+
+		setParameters({ channelId: channel('C1') });
+		expect(testWorldValues.value).toEqual([general]);
+	});
+
+	it('marks a value that the user typed first and then picked from the test world list', () => {
+		const { testWorldValues } = open(savedTool({}));
+		setParameters({ channelId: channel('C1', 'id') });
+		setParameters({ channelId: channel('C1') });
+		listTestChannels();
+		expect(testWorldValues.value).toEqual([]);
+
+		setParameters({ channelId: { ...channel('C1'), cachedResultName: 'general' } });
+
+		expect(testWorldValues.value).toEqual([general]);
 	});
 
 	it('keeps the mark when a list loads in a test chat, because that list is not real', async () => {

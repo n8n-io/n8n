@@ -10,6 +10,8 @@ export interface ParameterValue {
 	value: TestWorldValue['value'];
 	/** False for a value that the user typed, for example the ID in a resource locator. */
 	fromList: boolean;
+	/** The link of the picked item. The value becomes this link when the user switches to "By URL". */
+	url?: string;
 }
 
 /** An index changes when the user removes a row of a repeated group, so a path has none. */
@@ -40,12 +42,19 @@ export function collectParameterValues(
 		return parameter.flatMap((item) => collectParameterValues(item, path, fromList));
 	}
 	if (isResourceLocatorValue(parameter)) {
-		return collectParameterValues(parameter.value, path, parameter.mode === 'list');
+		const { value, mode, cachedResultUrl: url } = parameter;
+		return collectParameterValues(value, path, mode === 'list').map((item) =>
+			url ? { ...item, url } : item,
+		);
 	}
 	if (isRecord(parameter)) {
 		return Object.entries(parameter).flatMap(([key, item]) =>
 			collectParameterValues(item, path ? `${path}.${key}` : key),
 		);
+	}
+	// A switch to an expression puts `=` before the value, which is then still the same value.
+	if (typeof parameter === 'string' && parameter.startsWith('=') && !parameter.includes('{{')) {
+		return collectParameterValues(parameter.slice(1), path, false);
 	}
 	return (typeof parameter === 'string' && parameter !== '') ||
 		(typeof parameter === 'number' && Number.isFinite(parameter)) ||

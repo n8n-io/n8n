@@ -1,6 +1,6 @@
 import type { TestWorldValue } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
-import type { INode, INodePropertyOptions } from 'n8n-workflow';
+import type { INode, INodeListSearchItems, INodePropertyOptions } from 'n8n-workflow';
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue';
 
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -29,18 +29,25 @@ export function useTestWorldValues(
 	const testWorldValues = ref<TestWorldValue[]>([]);
 	/** The labels of the values in the lists of the test world. */
 	const listed = new Map<string, string>();
-	/** Values that did not come from the test world: saved, typed or in a list of the real service. */
+	/** The marks of this form, also of values that the user replaced. They return with the value. */
+	const marks = new Map<string, TestWorldValue>();
+	/** Real values: saved without a mark, set by the node or in a list of the real service. */
 	const trusted = new Set<string>();
+	/** Values that the user typed. They can still be picked from the test world later. */
+	const typed = new Set<string>();
 
-	const listKey = (path: string, { value }: INodePropertyOptions) =>
+	const listKey = (path: string, value: TestWorldValue['value']) =>
 		parameterValueKey({ path: normalizeParameterPath(path), value });
 
 	function onTestWorldList(path: string, items: INodePropertyOptions[]) {
-		for (const item of items) listed.set(listKey(path, item), listItemLabel(item));
+		for (const item of items) listed.set(listKey(path, item.value), listItemLabel(item));
 	}
 
-	function onRealList(path: string, items: INodePropertyOptions[]) {
-		for (const item of items) trusted.add(listKey(path, item));
+	function onRealList(path: string, items: INodeListSearchItems[]) {
+		for (const { value, url } of items) {
+			trusted.add(listKey(path, value));
+			if (url) trusted.add(listKey(path, url));
+		}
 		testWorldValues.value = testWorldValues.value.filter(
 			(value) => !trusted.has(parameterValueKey(value)),
 		);
@@ -56,17 +63,18 @@ export function useTestWorldValues(
 	onScopeDispose(stopListening);
 
 	function onParameters(parameters: INode['parameters'] | undefined) {
-		const marked = new Map(
-			testWorldValues.value.map((value) => [parameterValueKey(value), value] as const),
-		);
 		const inUse = new Map<string, TestWorldValue>();
-		for (const { path, value, fromList } of collectParameterValues(parameters)) {
+		for (const { path, value, fromList, url } of collectParameterValues(parameters)) {
 			const key = parameterValueKey({ path, value });
 			if (trusted.has(key)) continue;
-			const name = fromList ? listed.get(key) : undefined;
-			const mark = marked.get(key) ?? (name === undefined ? undefined : { path, value, name });
-			if (mark) inUse.set(key, mark);
-			else trusted.add(key);
+			const name = marks.get(key)?.name ?? (fromList ? listed.get(key) : undefined);
+			if (name !== undefined) {
+				const mark = { path, value, name };
+				marks.set(key, mark);
+				if (url) marks.set(parameterValueKey({ path, value: url }), { path, value: url, name });
+				inUse.set(key, mark);
+			} else if (!fromList) typed.add(key);
+			else if (!typed.has(key)) trusted.add(key);
 		}
 		testWorldValues.value = [...inUse.values()];
 	}
@@ -74,9 +82,17 @@ export function useTestWorldValues(
 	watch(
 		savedTool,
 		(tool) => {
+			marks.clear();
 			trusted.clear();
-			testWorldValues.value = testWorldValuesInUse(tool);
-			if (tool?.type === 'node') onParameters(tool.node.nodeParameters as INode['parameters']);
+			typed.clear();
+			const saved = testWorldValuesInUse(tool);
+			for (const mark of saved) marks.set(parameterValueKey(mark), mark);
+			const parameters = tool?.type === 'node' ? tool.node.nodeParameters : undefined;
+			for (const value of collectParameterValues(parameters)) {
+				const key = parameterValueKey(value);
+				if (!marks.has(key)) trusted.add(key);
+			}
+			onParameters(parameters as INode['parameters'] | undefined);
 		},
 		{ immediate: true, flush: 'sync' },
 	);
