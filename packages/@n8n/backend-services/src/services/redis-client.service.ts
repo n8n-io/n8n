@@ -31,9 +31,6 @@ const DO_NOT_RECONNECT = false;
  */
 const BULL_BLOCKING_CLIENT_TIMEOUT_MS = 30 * Time.seconds.toMilliseconds;
 
-/** Clients that wait for data in a blocking command, so a late reply does not mean a dead connection. */
-const BLOCKING_CLIENT_TYPES: RedisClientType[] = ['bclient(bull)', 'work-queue-consumer(n8n)'];
-
 @Service()
 export class RedisClientService extends TypedEmitter<RedisEventMap> {
 	private readonly clients = new Set<ioRedis | Cluster>();
@@ -98,7 +95,8 @@ export class RedisClientService extends TypedEmitter<RedisEventMap> {
 
 		this.clients.add(client);
 
-		if (!BLOCKING_CLIENT_TYPES.includes(options.type)) {
+		// The blocking client of Bull has a socket timeout instead
+		if (options.type !== 'bclient(bull)') {
 			new RedisConnectionMonitor(client, this.logger).start();
 		}
 

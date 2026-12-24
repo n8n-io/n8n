@@ -198,7 +198,7 @@ describe('RedisClientService', () => {
 	describe('dead connections', () => {
 		it.each([
 			['bclient(bull)', 30_000, 0],
-			['work-queue-consumer(n8n)', undefined, 0],
+			['work-queue-consumer(n8n)', undefined, 1],
 			['client(bull)', undefined, 1],
 			['subscriber(bull)', undefined, 1],
 			['cache(n8n)', undefined, 1],
