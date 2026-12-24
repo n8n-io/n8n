@@ -566,6 +566,7 @@ describe('License', () => {
 			return calls[calls.length - 1][0];
 		};
 
+		/** Changing the failure kind changes whether peers grant expiry grace, so peers must reload. */
 		it('tells other instances to reload when a refusal replaces a transient failure', async () => {
 			const { Publisher } = await import('@n8n/backend-services');
 			const publisher = mockInstance(Publisher, { publishCommand: vi.fn() });
@@ -594,6 +595,37 @@ describe('License', () => {
 			await new Promise(setImmediate);
 
 			expect(publisher.publishCommand).toHaveBeenCalledWith({ command: 'reload-license' });
+		});
+
+		/** Repeated failures of the same kind do not change peer grace state and must not spam pub/sub reloads. */
+		it('does not broadcast reload-license when a scheduled renewal fails with the same kind', async () => {
+			const { Publisher } = await import('@n8n/backend-services');
+			const publisher = mockInstance(Publisher, { publishCommand: vi.fn() });
+			const repo = mock<SettingsRepository>();
+			repo.findByKey.mockResolvedValue(
+				mock<Settings>({
+					value: JSON.stringify({ lastRenewalErrorKind: 'network' }),
+				}),
+			);
+			const leader = new License(
+				mockLogger(),
+				instanceSettings,
+				repo,
+				mock(),
+				mock<GlobalConfig>({ license: licenseConfig, executions: { mode: 'queue' } }),
+			);
+			await leader.init();
+			const error = Object.assign(new Error('timeout'), { kind: 'network' });
+			const { onRenewalFailure } = vi.mocked(LicenseManager).mock.lastCall![0];
+			vi.mocked(LicenseManager.prototype.renewIfDue).mockImplementationOnce(async () => {
+				await onRenewalFailure?.(error, 'network');
+				throw error;
+			});
+
+			await expect(leader.renewIfDue()).rejects.toThrow('timeout');
+			await new Promise(setImmediate);
+
+			expect(publisher.publishCommand).not.toHaveBeenCalled();
 		});
 
 		it.each([
@@ -791,6 +823,7 @@ describe('License', () => {
 			vi.useRealTimers();
 		});
 
+		/** Leader renewOnInit failures are swallowed by the SDK, while renewIfDue failures rethrow; each must persist exactly once. */
 		it('records each failed renewal once, including the renewal during leader startup', async () => {
 			const { repo, readHealth } = createInMemorySettingsRepo();
 			const config = () => vi.mocked(LicenseManager).mock.lastCall![0];

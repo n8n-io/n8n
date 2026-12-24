@@ -191,6 +191,7 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 		);
 	}
 
+	/** Follower main instances do not renew, so they rely on persisted transient failure kind at init() to stay licensed during an outage. */
 	it('keeps multi-main and licensed features enabled on follower main startup during a transient outage past expiresAt', async () => {
 		const { repo, store } = createInMemorySettingsRepo();
 		seedRenewalHealth(store, 'network');
@@ -203,6 +204,7 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 		expect(follower.isLicensed(LICENSE_FEATURES.SHARING)).toBe(true);
 	});
 
+	/** Workers boot in offline mode, must honor persisted transient failure kind, and must not extend the 72h grace deadline on restart. */
 	it('keeps licensed features enabled on worker startup during a transient outage past expiresAt', async () => {
 		const { repo, store } = createInMemorySettingsRepo();
 		seedRenewalHealth(store, 'server');
@@ -218,6 +220,7 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 		expect(worker.getInvalidReasons()).toEqual(['expired']);
 	});
 
+	/** Legacy renewal health rows lacking lastRenewalErrorKind must default to null and never unlock expiry grace. */
 	it('does not grant grace for a stored row that has no failure kind', async () => {
 		const { repo, store } = createInMemorySettingsRepo();
 		store.set(
@@ -232,6 +235,7 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 		expect(leader.getInvalidReasons()).toEqual(['expired']);
 	});
 
+	/** A 4xx server refusal is non-transient and must keep an expired cert invalid across restarts. */
 	it('does not grant grace on restart after a refused failure past expiresAt', async () => {
 		const { repo, store } = createInMemorySettingsRepo();
 		seedRenewalHealth(store, 'refused');
@@ -244,6 +248,7 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 		expect(leader.isLicensed(LICENSE_FEATURES.SHARING)).toBe(false);
 	});
 
+	/** Reloading after another instance records a failure or renewal must sync the failure kind into the SDK without a restart. */
 	it('starts and clears grace on reload() as other instances record renewals', async () => {
 		const { repo, store } = createInMemorySettingsRepo();
 		const certRef = { current: makeExpiredCert(24) };
@@ -297,6 +302,7 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 		const readHealth = (store: Map<string, string>): unknown =>
 			JSON.parse(store.get(SETTINGS_LICENSE_RENEWAL_HEALTH_KEY) ?? '');
 
+		/** A manual refusal must revoke grace for peers and restarts without corrupting the scheduled renewal failure streak or metrics. */
 		it('persists a manual refusal without changing the background failure state', async () => {
 			const { repo, store } = createInMemorySettingsRepo();
 			seedRenewalHealth(store, 'network');
@@ -319,6 +325,7 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 			expect(worker.getInvalidReasons()).toEqual(['expired']);
 		});
 
+		/** A slow scheduled request that fails after a newer manual renewal succeeded must not overwrite the cleared health row. */
 		it('ignores a scheduled failure that a newer manual renewal superseded', async () => {
 			const { repo, store } = createInMemorySettingsRepo();
 			const leader = await startLeader(repo);
@@ -341,6 +348,7 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 			expect(onFailure).not.toHaveBeenCalled();
 		});
 
+		/** The SDK cannot see a renewal on another instance, so isCurrentFailure must keep the newer success from shared settings. */
 		it.each(['renewIfDue', 'renew'] as const)(
 			'ignores a failed %s() after another instance renewed',
 			async (method) => {
@@ -364,6 +372,7 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 			},
 		);
 
+		/** An older in-flight scheduled renewal failing transiently must not overwrite a newer manual refusal that revoked grace. */
 		it.each(['the same', 'another'])(
 			'keeps a manual refusal from %s instance when an older scheduled renewal then fails',
 			async (instance) => {
@@ -383,6 +392,7 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 			},
 		);
 
+		/** Clearing the license resets renewal health, so an already in-flight renewal that fails afterward must not re-populate it. */
 		it('ignores a scheduled failure that arrives after the license was cleared', async () => {
 			const { repo, store } = createInMemorySettingsRepo();
 			const leader = await startLeader(repo);
@@ -401,6 +411,7 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 			});
 		});
 
+		/** Pins the normal scheduled-failure path against the real SDK so the superseded-failure guard does not drop legitimate failures. */
 		it('records a scheduled failure that nothing superseded', async () => {
 			const { repo, store } = createInMemorySettingsRepo();
 			// A refusal from before this attempt does not block a newer result.
@@ -418,6 +429,42 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 				renewalFailingSince: BASE_TIME.toISOString(),
 			});
 			expect(onFailure).toHaveBeenCalledWith('network');
+		});
+
+		/** Repeating a manual failure with the same kind must not rewrite settings or broadcast another reload-license command. */
+		it('skips persisting and broadcasting when a manual renewal fails with the already-persisted kind', async () => {
+			const { repo, store } = createInMemorySettingsRepo();
+			seedRenewalHealth(store, 'refused');
+			const leader = await startLeader(repo);
+			repo.upsert.mockClear();
+
+			const renewal = expect(leader.renew()).rejects.toThrow('Forbidden');
+			refuse(await server.nextRequest());
+			await renewal;
+			await new Promise(setImmediate);
+
+			expect(repo.upsert).not.toHaveBeenCalled();
+			expect(publisher.publishCommand).not.toHaveBeenCalled();
+		});
+
+		/** A slow manual renewal that fails after a newer manual renewal succeeded must not overwrite the cleared failure kind. */
+		it('ignores a manual failure that a newer manual renewal superseded', async () => {
+			const { repo, store } = createInMemorySettingsRepo();
+			const leader = await startLeader(repo);
+
+			const slowManual = expect(leader.renew()).rejects.toThrow('Connection Error');
+			const slowRequest = await server.nextRequest();
+			const fastManual = leader.renew();
+			succeed(await server.nextRequest());
+			await fastManual;
+			slowRequest.destroy();
+			await slowManual;
+
+			expect(readHealth(store)).toMatchObject({
+				lastRenewalError: null,
+				lastRenewalErrorKind: null,
+				renewalFailingSince: null,
+			});
 		});
 	});
 });
