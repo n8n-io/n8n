@@ -493,6 +493,11 @@ export class KnowledgeCollectionRepository {
 		await this.table.managerFor(ctx).delete(KnowledgeCollection, { id, projectId, kind: 'shared' });
 	}
 
+	/** The database cascade deletes the file, vector store and share rows too. */
+	async deletePrivateCollection(id: string, ctx: OperationContext): Promise<void> {
+		await this.table.managerFor(ctx).delete(KnowledgeCollection, { id, kind: 'agent' });
+	}
+
 	/** Adds the home project and the totals to each collection. */
 	private async summarize(
 		collections: KnowledgeCollection[],

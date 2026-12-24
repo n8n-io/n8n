@@ -3,6 +3,7 @@ import type {
 	KnowledgeCollectionFileDto,
 	KnowledgeFileContentDto,
 } from '@n8n/api-types';
+import { TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 
@@ -13,11 +14,14 @@ import { KnowledgeAvailabilityService } from '../knowledge-availability.service'
 import type { KnowledgeConsumerScope } from '../knowledge-consumer-scope';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
 import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
+import { KnowledgeFileRepository } from '../repositories/knowledge-file.repository';
+import { KnowledgeFileCleanupService } from './knowledge-file-cleanup.service';
 import {
 	KnowledgeFileService,
 	type KnowledgeFileUploadResult,
 	type KnowledgeWriteRunner,
 } from './knowledge-file.service';
+import { separateDatabaseContent } from './knowledge-file-store';
 import { KnowledgeOwnFileReaderService } from './knowledge-own-file-reader.service';
 import { KnowledgeStorageUsageService } from './knowledge-storage-usage.service';
 import { cleanupUploadedTempFiles } from './knowledge-upload.middleware';
@@ -65,6 +69,9 @@ export class KnowledgeOwnFilesService {
 		private readonly collectionFileRepository: KnowledgeCollectionFileRepository,
 		private readonly storageUsage: KnowledgeStorageUsageService,
 		private readonly ownFileReader: KnowledgeOwnFileReaderService,
+		private readonly fileRepository: KnowledgeFileRepository,
+		private readonly transactions: TransactionRunner,
+		private readonly fileCleanupService: KnowledgeFileCleanupService,
 	) {}
 
 	async ownFiles(scope: KnowledgeConsumerScope): Promise<KnowledgeOwnFiles> {
@@ -74,6 +81,50 @@ export class KnowledgeOwnFilesService {
 		}
 
 		return { ...ownFiles, upload: this.agentFiles(scope).upload };
+	}
+
+	/**
+	 * Deletes the files of the agent in `agent_files` and its private collection, with
+	 * the stored content. It does not read the collections flag: the flag can change,
+	 * so an agent can have files in both. Call it before the agent row is deleted,
+	 * because the cascade removes the file rows that tell where the content is.
+	 */
+	async deleteAll({ agentId }: KnowledgeConsumerScope): Promise<void> {
+		const filesStoredOutsideDatabase = await this.transactions.run({}, async (ctx) => {
+			const agentFiles = await this.fileRepository.findByAgentId(agentId, ctx);
+
+			// The lock makes an upload to the private collection wait, so the read below finds its file.
+			const collection = await this.collectionRepository.findPrivateByAgentId(agentId, ctx);
+			const isCollectionLocked = collection
+				? await this.collectionRepository.lockInProject(
+						collection.id,
+						collection.projectId,
+						'agent',
+						ctx,
+					)
+				: false;
+			const canDeleteCollection = collection !== null && isCollectionLocked;
+			const collectionFiles = canDeleteCollection
+				? await this.collectionFileRepository.findStorageReferencesByCollectionId(
+						collection.id,
+						ctx,
+					)
+				: [];
+
+			const { databaseKeys, filesStoredOutsideDatabase } = separateDatabaseContent([
+				...agentFiles,
+				...collectionFiles,
+			]);
+			await this.collectionFileRepository.deleteDatabaseContent(databaseKeys, ctx);
+			await this.fileRepository.deleteByAgentId(agentId, ctx);
+			if (canDeleteCollection) {
+				await this.collectionRepository.deletePrivateCollection(collection.id, ctx);
+			}
+
+			return filesStoredOutsideDatabase;
+		});
+
+		await this.fileCleanupService.deleteStoredFiles(filesStoredOutsideDatabase, { agentId });
 	}
 
 	private agentFiles(scope: KnowledgeConsumerScope): KnowledgeOwnFiles {

@@ -1,3 +1,4 @@
+import type { OperationContext, Transaction, TransactionRunner } from '@n8n/db';
 import { NotFoundError } from '@n8n/errors';
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,10 +8,12 @@ import { mock } from 'vitest-mock-extended';
 import { makeKnowledgeAvailabilityService } from '../../__tests__/test-utils/knowledge-availability.service';
 import type { KnowledgeCollectionCatalogService } from '../../collections/knowledge-collection-catalog.service';
 import type { KnowledgeCollectionFileService } from '../../collections/knowledge-collection-file.service';
-import type { KnowledgeCollection, KnowledgeFile } from '../../entities';
+import type { AgentFile, KnowledgeCollection, KnowledgeFile } from '../../entities';
 import type { KnowledgeConsumerScope } from '../../knowledge-consumer-scope';
 import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
 import type { KnowledgeCollectionRepository } from '../../repositories/knowledge-collection.repository';
+import type { KnowledgeFileRepository } from '../../repositories/knowledge-file.repository';
+import type { KnowledgeFileCleanupService } from '../knowledge-file-cleanup.service';
 import type { KnowledgeFileService, KnowledgeWriteRunner } from '../knowledge-file.service';
 import type { KnowledgeOwnFileReaderService } from '../knowledge-own-file-reader.service';
 import { KnowledgeOwnFilesService } from '../knowledge-own-files.service';
@@ -33,11 +36,23 @@ function makeService({ collectionsEnabled = true }: { collectionsEnabled?: boole
 	const collectionFileRepository = mock<KnowledgeCollectionFileRepository>();
 	const storageUsage = mock<KnowledgeStorageUsageService>();
 	const ownFileReader = mock<KnowledgeOwnFileReaderService>();
+	const fileRepository = mock<KnowledgeFileRepository>();
+	const fileCleanupService = mock<KnowledgeFileCleanupService>();
 	collectionRepository.findPrivateByAgentId.mockResolvedValue(null);
 	collectionFileRepository.findByCollectionId.mockResolvedValue([]);
 	knowledgeFileService.listFiles.mockResolvedValue([]);
 	knowledgeFileService.readFileContent.mockResolvedValue(null);
 	knowledgeFileService.deleteFile.mockResolvedValue(false);
+
+	// Records whether the transaction committed, so a test can check what runs after it.
+	const transactionCtx: OperationContext = { trx: mock<Transaction>() };
+	const transactions = mock<TransactionRunner>();
+	const transaction = { committed: false };
+	transactions.run.mockImplementation(async (_ctx, fn) => {
+		const result = await fn(transactionCtx);
+		transaction.committed = true;
+		return result;
+	});
 
 	return {
 		service: new KnowledgeOwnFilesService(
@@ -49,6 +64,9 @@ function makeService({ collectionsEnabled = true }: { collectionsEnabled?: boole
 			collectionFileRepository,
 			storageUsage,
 			ownFileReader,
+			fileRepository,
+			transactions,
+			fileCleanupService,
 		),
 		knowledgeFileService,
 		catalogService,
@@ -57,6 +75,11 @@ function makeService({ collectionsEnabled = true }: { collectionsEnabled?: boole
 		collectionFileRepository,
 		storageUsage,
 		ownFileReader,
+		fileRepository,
+		fileCleanupService,
+		transactions,
+		transactionCtx,
+		transaction,
 	};
 }
 
@@ -399,5 +422,112 @@ describe('KnowledgeOwnFilesService with collections off', () => {
 		expect(knowledgeFileService.uploadFiles).toHaveBeenCalledWith(scope, files, writeFence);
 		expect(catalogService.getOrCreatePrivateAgentCollection).not.toHaveBeenCalled();
 		expect(collectionFileService.uploadPrivateFiles).not.toHaveBeenCalled();
+	});
+});
+
+describe('KnowledgeOwnFilesService.deleteAll', () => {
+	const collection = mock<KnowledgeCollection>({
+		id: 'private-1',
+		agentId: 'agent-1',
+		projectId: 'personal-1',
+	});
+	const agentFiles = [
+		mock<AgentFile>({ storedAt: 'db', storageKey: 'agent-db-key' }),
+		mock<AgentFile>({ storedAt: 's3', storageKey: 'agent-s3-key' }),
+	];
+	const collectionFiles = [
+		{ storedAt: 'db' as const, storageKey: 'private-db-key' },
+		{ storedAt: 'fs' as const, storageKey: 'private-fs-key' },
+	];
+
+	it.each([true, false])(
+		'deletes the files of agent_files and of the private collection in one transaction with collections %s',
+		async (collectionsEnabled) => {
+			const {
+				service,
+				fileRepository,
+				collectionRepository,
+				collectionFileRepository,
+				fileCleanupService,
+				transactions,
+				transactionCtx,
+				transaction,
+			} = makeService({ collectionsEnabled });
+			fileRepository.findByAgentId.mockResolvedValue(agentFiles);
+			collectionRepository.findPrivateByAgentId.mockResolvedValue(collection);
+			collectionRepository.lockInProject.mockResolvedValue(true);
+			collectionFileRepository.findStorageReferencesByCollectionId.mockResolvedValue(
+				collectionFiles,
+			);
+			let committedBeforeContentDelete = false;
+			fileCleanupService.deleteStoredFiles.mockImplementation(async () => {
+				committedBeforeContentDelete = transaction.committed;
+			});
+
+			await service.deleteAll(scope);
+
+			expect(transactions.run).toHaveBeenCalledOnce();
+			expect(collectionRepository.lockInProject).toHaveBeenCalledWith(
+				'private-1',
+				'personal-1',
+				'agent',
+				transactionCtx,
+			);
+			expect(collectionFileRepository.deleteDatabaseContent).toHaveBeenCalledExactlyOnceWith(
+				['agent-db-key', 'private-db-key'],
+				transactionCtx,
+			);
+			expect(fileRepository.deleteByAgentId).toHaveBeenCalledExactlyOnceWith(
+				'agent-1',
+				transactionCtx,
+			);
+			expect(collectionRepository.deletePrivateCollection).toHaveBeenCalledExactlyOnceWith(
+				'private-1',
+				transactionCtx,
+			);
+			expect(fileCleanupService.deleteStoredFiles).toHaveBeenCalledExactlyOnceWith(
+				[
+					{ storedAt: 's3', storageKey: 'agent-s3-key' },
+					{ storedAt: 'fs', storageKey: 'private-fs-key' },
+				],
+				{ agentId: 'agent-1' },
+			);
+			expect(committedBeforeContentDelete).toBe(true);
+		},
+	);
+
+	it('deletes only the agent files when the agent has no private collection', async () => {
+		const {
+			service,
+			fileRepository,
+			collectionRepository,
+			collectionFileRepository,
+			fileCleanupService,
+		} = makeService();
+		fileRepository.findByAgentId.mockResolvedValue(agentFiles);
+
+		await service.deleteAll(scope);
+
+		expect(collectionRepository.lockInProject).not.toHaveBeenCalled();
+		expect(collectionFileRepository.findStorageReferencesByCollectionId).not.toHaveBeenCalled();
+		expect(collectionRepository.deletePrivateCollection).not.toHaveBeenCalled();
+		expect(collectionFileRepository.deleteDatabaseContent).toHaveBeenCalledWith(
+			['agent-db-key'],
+			expect.anything(),
+		);
+		expect(fileCleanupService.deleteStoredFiles).toHaveBeenCalledWith(
+			[{ storedAt: 's3', storageKey: 'agent-s3-key' }],
+			{ agentId: 'agent-1' },
+		);
+	});
+
+	it('keeps the stored content when the transaction fails', async () => {
+		const { service, fileRepository, fileCleanupService } = makeService();
+		fileRepository.findByAgentId.mockResolvedValue(agentFiles);
+		fileRepository.deleteByAgentId.mockRejectedValue(new Error('database down'));
+
+		await expect(service.deleteAll(scope)).rejects.toThrow('database down');
+
+		expect(fileCleanupService.deleteStoredFiles).not.toHaveBeenCalled();
 	});
 });

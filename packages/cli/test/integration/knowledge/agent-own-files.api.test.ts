@@ -3,6 +3,7 @@ import { ProjectRepository, type Project, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
+import { AgentsService } from '@/modules/agents/agents.service';
 import type { ProjectAgent } from '@/modules/agents/entities/agent.entity';
 import {
 	AgentFile,
@@ -10,11 +11,13 @@ import {
 	KnowledgeFile,
 	SharedKnowledgeCollection,
 } from '@/modules/knowledge/entities';
+import { KnowledgeFileStore } from '@/modules/knowledge/files/knowledge-file-store';
 import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
 import { KnowledgeSandboxProviderProxy } from '@/modules/knowledge/knowledge-sandbox-provider-proxy';
 import { KnowledgeConfig } from '@/modules/knowledge/knowledge.config';
 import { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import { KnowledgeMirrorService } from '@/modules/knowledge/retrieval/mirror.service';
+import { ProjectService } from '@/services/project.service.ee';
 import { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
 import { createAgent } from '../shared/db/agents';
@@ -30,6 +33,7 @@ const server = setupTestServer({ endpointGroups: ['ai'] });
 
 describe('agent own file routes', () => {
 	let project: Project;
+	let owner: User;
 	let editor: User;
 	let agent: ProjectAgent;
 	const defaultMaxTotalSizeMb = Container.get(KnowledgeConfig).maxTotalSizeMb;
@@ -54,7 +58,8 @@ describe('agent own file routes', () => {
 		vi.spyOn(Container.get(SandboxSettingsService), 'isAgentSandboxEnabled').mockReturnValue(true);
 		vi.spyOn(Container.get(KnowledgeMirrorService), 'syncMirrorInBackground').mockResolvedValue();
 
-		project = await createTeamProject('Docs', await createOwner());
+		owner = await createOwner();
+		project = await createTeamProject('Docs', owner);
 		editor = await createMember();
 		await linkUserToProject(editor, project, 'project:editor');
 		agent = await createAgent({ name: 'Support agent', projectId: project.id });
@@ -293,4 +298,44 @@ describe('agent own file routes', () => {
 		Container.get(KnowledgeConfig).collectionsEnabled = false;
 		expect(await mirroredFiles()).toEqual(['own.txt', 'private.txt']);
 	});
+
+	it.each(['agent', 'project'] as const)(
+		'deletes the stored content of the agent files and the private collection files on a %s delete',
+		async (deleted) => {
+			expect((await upload('private.txt', 'private')).status).toBe(200);
+			// The delete does not read the flag, so the private collection goes also with collections off.
+			Container.get(KnowledgeConfig).collectionsEnabled = false;
+			expect((await upload('own.txt', 'own')).status).toBe(200);
+
+			const dataSource = Container.get(DataSource);
+			const [collection] = await privateCollections();
+			const storedFiles = [
+				...(await dataSource.getRepository(AgentFile).findBy({ agentId: agent.id })),
+				...(await dataSource
+					.getRepository(KnowledgeFile)
+					.findBy({ knowledgeCollectionId: collection.id })),
+			];
+			const fileStore = Container.get(KnowledgeFileStore);
+			const storedContent = async () =>
+				await Promise.all(
+					storedFiles.map(async (file) => (await fileStore.readAsBuffer(file))?.toString() ?? null),
+				);
+			expect(await storedContent()).toEqual(['own', 'private']);
+
+			if (deleted === 'agent') {
+				await Container.get(AgentsService).delete(agent.id, owner, project.id);
+			} else {
+				await Container.get(ProjectService).deleteProject(owner, project.id);
+			}
+
+			expect(await privateCollections()).toEqual([]);
+			expect(await dataSource.getRepository(AgentFile).countBy({ agentId: agent.id })).toBe(0);
+			expect(
+				await dataSource
+					.getRepository(KnowledgeFile)
+					.countBy({ knowledgeCollectionId: collection.id }),
+			).toBe(0);
+			expect(await storedContent()).toEqual([null, null]);
+		},
+	);
 });

@@ -192,7 +192,7 @@ export class AgentKnowledgeService {
 			return;
 		}
 
-		await this.knowledgeFileService.deleteAll(scope);
+		await this.ownFilesService.deleteAll(scope);
 	}
 
 	/** Best-effort passthrough for agent/project deletion; never throws. */

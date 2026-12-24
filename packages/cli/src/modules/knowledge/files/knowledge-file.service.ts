@@ -287,27 +287,6 @@ export class KnowledgeFileService {
 		}
 	}
 
-	/** Deletes every file of the scope and its stored bytes. */
-	async deleteAll(scope: KnowledgeConsumerScope): Promise<void> {
-		const files = await this.fileRepository.findByAgentId(scope.agentId, {});
-		await this.fileRepository.deleteByAgentId(scope.agentId, {});
-		if (files.length > 0) {
-			await this.fileStore
-				.delete(
-					files.map((file) => ({
-						storedAt: file.storedAt,
-						storageKey: file.storageKey,
-					})),
-				)
-				.catch((error) => {
-					this.logger.warn('Failed to delete knowledge file blobs', {
-						agentId: scope.agentId,
-						error: error instanceof Error ? error.message : error,
-					});
-				});
-		}
-	}
-
 	/** Refreshes the sandbox mirror in the background after a write. */
 	scheduleMirrorSync(scope: KnowledgeConsumerScope, writeFence: KnowledgeWriteRunner): void {
 		// An empty write through the fence rejects when the consumer no longer accepts writes.
