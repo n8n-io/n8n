@@ -1,9 +1,15 @@
 /* eslint-disable @typescript-eslint/unbound-method -- vi mocks */
 import type { Mock, Mocked } from 'vitest';
 import { type Logger, ModuleRegistry } from '@n8n/backend-common';
+import { ExecutionLedgerModule } from '@n8n/backend-module-execution-ledger/module';
+import { EventService, ExecutionLedger } from '@n8n/backend-services';
+import { mockInstance } from '@n8n/backend-test-utils';
+import { GlobalConfig, PrometheusMetricsConfig } from '@n8n/config';
+import { DbConnection } from '@n8n/db';
 import { ModuleMetadata } from '@n8n/decorators';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import type express from 'express';
+import { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 import promClient from 'prom-client';
 
@@ -28,14 +34,12 @@ import type { PrometheusQueueMetricsService } from '../prometheus/queue-metrics.
 import type { PrometheusRouteMetricsService } from '../prometheus/route-metrics.service';
 import type { PrometheusSchedulerMetricsService } from '../prometheus/scheduler-metrics.service';
 import type { PrometheusSsrfMetricsService } from '../prometheus/ssrf-metrics.service';
-import type { PrometheusExecutionLedgerMetricsService } from '../prometheus/execution-ledger-metrics.service';
 import type { PrometheusLicenseMetricsService } from '../prometheus/license-metrics.service';
 import type { PrometheusSsoLoginMetricsService } from '../prometheus/sso-login-metrics.service';
 import type { PrometheusModelUsageMetricsService } from '../prometheus/model-usage-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../prometheus/memory-guard-metrics.service';
 import type { PrometheusAgentQueueMetricsService } from '../prometheus/agent-queue-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../prometheus/system-task-metrics.service';
-import type { PrometheusTokenExchangeMetricsService } from '../prometheus/token-exchange-metrics.service';
 import { PrometheusVersionMetricsService } from '../prometheus/version-metrics.service';
 import type { PrometheusWebhookAndFormMetricsService } from '../prometheus/webhook-and-form-metrics.service';
 import type { PrometheusWorkflowEngineMetricsService } from '../prometheus/workflow-engine-metrics.service';
@@ -71,7 +75,6 @@ describe('PrometheusMetricsService', () => {
 	let pss: Mocked<PrometheusPssMetricsService>;
 	let version: Mocked<PrometheusVersionMetricsService>;
 	let defaultMetrics: Mocked<PrometheusDefaultMetricsService>;
-	let tokenExchange: Mocked<PrometheusTokenExchangeMetricsService>;
 	let ssrf: Mocked<PrometheusSsrfMetricsService>;
 	let dnsCache: Mocked<PrometheusDnsCacheMetricsService>;
 	let encryption: Mocked<PrometheusEncryptionMetricsService>;
@@ -85,7 +88,6 @@ describe('PrometheusMetricsService', () => {
 	let pollTrigger: Mocked<PrometheusPollTriggerMetricsService>;
 	let systemTask: Mocked<PrometheusSystemTaskMetricsService>;
 	let memoryGuard: Mocked<PrometheusMemoryGuardMetricsService>;
-	let executionLedger: Mocked<PrometheusExecutionLedgerMetricsService>;
 	let license: Mocked<PrometheusLicenseMetricsService>;
 	let ssoLogin: Mocked<PrometheusSsoLoginMetricsService>;
 	let modelUsage: Mocked<PrometheusModelUsageMetricsService>;
@@ -96,6 +98,18 @@ describe('PrometheusMetricsService', () => {
 	let service: PrometheusMetricsService;
 	let metadata: ModuleMetadata;
 	let registry: ModuleRegistry;
+
+	async function scrapeMetrics() {
+		const handler = (app.get as Mock).mock.calls.find(([path]) => path === '/metrics')?.[1];
+		const res = mock<express.Response<string>>();
+		res.send.mockReturnValue(res);
+		await handler(mock<express.Request>(), res);
+
+		expect(res.setHeader).toHaveBeenCalledWith('Content-Type', promClient.register.contentType);
+		const body = res.send.mock.calls[0][0];
+		assert(typeof body === 'string');
+		return body;
+	}
 
 	const buildService = () =>
 		new PrometheusMetricsService(
@@ -113,7 +127,6 @@ describe('PrometheusMetricsService', () => {
 			pss,
 			version,
 			defaultMetrics,
-			tokenExchange,
 			ssrf,
 			dnsCache,
 			webhook,
@@ -127,7 +140,6 @@ describe('PrometheusMetricsService', () => {
 			encryption,
 			systemTask,
 			memoryGuard,
-			executionLedger,
 			license,
 			ssoLogin,
 			modelUsage,
@@ -161,7 +173,6 @@ describe('PrometheusMetricsService', () => {
 		pss = mock<PrometheusPssMetricsService>({ enabled: true });
 		version = mock<PrometheusVersionMetricsService>({ enabled: true });
 		defaultMetrics = mock<PrometheusDefaultMetricsService>({ enabled: true });
-		tokenExchange = mock<PrometheusTokenExchangeMetricsService>({ enabled: true });
 		ssrf = mock<PrometheusSsrfMetricsService>({ enabled: true });
 		dnsCache = mock<PrometheusDnsCacheMetricsService>({ enabled: true });
 		webhook = mock<PrometheusWebhookAndFormMetricsService>({ enabled: true });
@@ -175,7 +186,6 @@ describe('PrometheusMetricsService', () => {
 		encryption = mock<PrometheusEncryptionMetricsService>({ enabled: true });
 		systemTask = mock<PrometheusSystemTaskMetricsService>({ enabled: true });
 		memoryGuard = mock<PrometheusMemoryGuardMetricsService>({ enabled: true });
-		executionLedger = mock<PrometheusExecutionLedgerMetricsService>({ enabled: true });
 		license = mock<PrometheusLicenseMetricsService>({ enabled: true });
 		ssoLogin = mock<PrometheusSsoLoginMetricsService>({ enabled: true });
 		modelUsage = mock<PrometheusModelUsageMetricsService>({ enabled: true });
@@ -210,7 +220,6 @@ describe('PrometheusMetricsService', () => {
 			expect(pss.init).toHaveBeenCalledWith(options);
 			expect(version.init).toHaveBeenCalledWith(options);
 			expect(defaultMetrics.init).toHaveBeenCalledWith(options);
-			expect(tokenExchange.init).toHaveBeenCalledWith(options);
 			expect(ssrf.init).toHaveBeenCalledWith(options);
 			expect(dnsCache.init).toHaveBeenCalledWith(options);
 			expect(webhook.init).toHaveBeenCalledWith(options);
@@ -224,7 +233,6 @@ describe('PrometheusMetricsService', () => {
 			expect(encryption.init).toHaveBeenCalledWith(options);
 			expect(systemTask.init).toHaveBeenCalledWith(options);
 			expect(memoryGuard.init).toHaveBeenCalledWith(options);
-			expect(executionLedger.init).toHaveBeenCalledWith(options);
 			expect(license.init).toHaveBeenCalledWith(options);
 			expect(ssoLogin.init).toHaveBeenCalledWith(options);
 			expect(modelUsage.init).toHaveBeenCalledWith(options);
@@ -273,15 +281,50 @@ describe('PrometheusMetricsService', () => {
 			expect(app.get).not.toHaveBeenCalled();
 			await ready;
 
-			const handler = (app.get as Mock).mock.calls.find((c) => c[0] === '/metrics')?.[1];
-			const res = mock<express.Response>();
-			res.send.mockReturnValue(res);
-			await handler(mock<express.Request>(), res);
-
-			expect(res.setHeader).toHaveBeenCalledWith('Content-Type', promClient.register.contentType);
+			const metrics = await scrapeMetrics();
 			for (const sample of ['core_version 1', 'module_first 1', 'module_second 2']) {
-				expect(res.send).toHaveBeenCalledWith(expect.stringContaining(sample));
+				expect(metrics).toContain(sample);
 			}
+		});
+
+		it('registers the ledger once and reuses both queries across scrapes', async () => {
+			Container.get(GlobalConfig).cache.backend = 'memory';
+			mockInstance(PrometheusMetricsConfig, {
+				prefix: 'test_',
+				includeExecutionLedgerMetrics: true,
+			});
+			mockInstance(InstanceSettings, { instanceType: 'main' });
+			mockInstance(DbConnection, { connectionState: { connected: true, migrated: true } });
+			const ledger = mockInstance(ExecutionLedger, { isEnabled: true });
+			ledger.getBacklogStats.mockResolvedValue({ rows: 7, oldestOccurredAt: null });
+			ledger.getParkedRowCounts.mockResolvedValue({ alpha: 4 });
+			vi.spyOn(ExecutionLedgerModule.prototype, 'init').mockResolvedValue();
+			metadata.register('execution-ledger', { class: ExecutionLedgerModule });
+			await registry.initModules('main');
+
+			await service.init(app);
+			await service.init(app);
+			vi.spyOn(Date, 'now').mockReturnValue(1_767_225_600_000);
+			Container.get(EventService).emit('execution-ledger-fold-succeeded', { rows: 5 });
+			Container.get(EventService).emit('execution-ledger-fold-step-failed', { step: 'alpha' });
+
+			const first = await scrapeMetrics();
+			const second = await scrapeMetrics();
+			expect(second).toBe(first);
+			const samples = first.split('\n').filter((line) => line.startsWith('test_execution_ledger_'));
+			expect(samples).toHaveLength(6);
+			expect(samples).toEqual(
+				expect.arrayContaining([
+					'test_execution_ledger_backlog_rows 7',
+					'test_execution_ledger_backlog_oldest_row_age_seconds 0',
+					'test_execution_ledger_parked_rows{step="alpha"} 4',
+					'test_execution_ledger_fold_last_success_timestamp_seconds 1767225600',
+					'test_execution_ledger_fold_rows_total 5',
+					'test_execution_ledger_fold_step_failures_total{step="alpha"} 1',
+				]),
+			);
+			expect(ledger.getBacklogStats).toHaveBeenCalledTimes(1);
+			expect(ledger.getParkedRowCounts).toHaveBeenCalledTimes(1);
 		});
 
 		it('should warn and skip re-initialization when called a second time', async () => {
@@ -322,7 +365,6 @@ describe('PrometheusMetricsService', () => {
 
 			expect(route.init).toHaveBeenCalled();
 			expect(version.init).toHaveBeenCalled();
-			expect(tokenExchange.init).toHaveBeenCalled();
 			expect(activeWorkflow.init).toHaveBeenCalled();
 		});
 	});

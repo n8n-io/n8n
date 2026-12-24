@@ -53,8 +53,15 @@ export class PromotionCheckoutCleanupService {
 	 * Runs `deleteRows` inside the environment lock, then removes the whole folder. Also
 	 * removes the host keys, because a deleted environment cannot connect again.
 	 */
-	async deleteEnvironment<T>(environmentId: string, deleteRows: () => Promise<T>): Promise<T> {
-		return await this.changeThenRemove([environmentId], 'deleted', deleteRows);
+	async deleteEnvironment<T>(
+		environmentId: string,
+		deleteRows: (signal: AbortSignal) => Promise<T>,
+	): Promise<T> {
+		return await this.changeThenRemove(
+			[environmentId],
+			'deleted',
+			async ([signal]) => await deleteRows(signal),
+		);
 	}
 
 	/**
@@ -208,12 +215,12 @@ export class PromotionCheckoutCleanupService {
 	private async changeThenRemove<T>(
 		environmentIds: string[],
 		environmentChange: EnvironmentChange,
-		change: () => Promise<T>,
+		change: (signals: AbortSignal[]) => Promise<T>,
 	): Promise<T> {
 		const removal = environmentChange === 'deleted' ? 'purge' : 'reset';
 		const { result, trashed } = await this.holdLocks(environmentIds, async (signals) => {
 			signals.forEach(throwIfLockLost);
-			const changed = await change();
+			const changed = await change(signals);
 			const keptIds: string[] = [];
 			// Check each lock just before its removal, because a lease can expire during the change.
 			const trashed = await this.removeLocally(environmentIds, removal, (index) => {

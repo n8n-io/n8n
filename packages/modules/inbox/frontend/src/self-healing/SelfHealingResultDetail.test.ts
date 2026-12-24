@@ -295,6 +295,17 @@ it.each(['editor', 'chat'] as const)(
 	},
 );
 
+it('shows the saved state when the result closes elsewhere while it is selected', async () => {
+	const view = renderComponent({ props: { listState: 'open' } });
+	await waitAllPromises();
+	expect(view.getByTestId('result-content')).toHaveAttribute('data-state', 'open');
+
+	vi.mocked(api.fetchSelfHealingResult).mockResolvedValue(result({ reviewState: 'outdated' }));
+	await view.rerender({ listState: 'closed' });
+	await waitAllPromises();
+	expect(view.getByTestId('result-content')).toHaveAttribute('data-state', 'outdated');
+});
+
 it.each(['applied', 'outdated', 'dismissed', 'closed'] as const)(
 	'ignores every action on a %s result',
 	async (reviewState) => {

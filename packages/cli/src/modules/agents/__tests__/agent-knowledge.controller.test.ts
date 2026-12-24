@@ -83,7 +83,12 @@ describe('AgentKnowledgeController file uploads', () => {
 			),
 		).resolves.toEqual(uploaded);
 
-		expect(agentKnowledgeService.uploadFiles).toHaveBeenCalledWith('agent-1', 'project-1', files);
+		expect(agentKnowledgeService.uploadFiles).toHaveBeenCalledWith(
+			{ id: 'user-1' },
+			'agent-1',
+			'project-1',
+			files,
+		);
 	});
 
 	it('rejects empty uploads', async () => {

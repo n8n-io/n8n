@@ -11,19 +11,21 @@ import type { GlobalConfig } from '@n8n/config';
 import type { OperationContext, Transaction } from '@n8n/db';
 import type { InstanceSettings } from 'n8n-core';
 
-import type { AgentFile } from '../../entities';
+import type { AgentFile, KnowledgeCollection, KnowledgeFile } from '../../entities';
 import { KnowledgeConfig } from '../../knowledge.config';
 import type { KnowledgeConsumerScope } from '../../knowledge-consumer-scope';
 import type { KnowledgeSandboxProviderProxy } from '../../knowledge-sandbox-provider-proxy';
 import { createKnowledgeTelemetryHmac } from '../../telemetry/helpers';
 import type { KnowledgeAvailabilityService } from '../../knowledge-availability.service';
 import type { KnowledgeCollectionUsageProxy } from '../../knowledge-collection-usage-proxy';
+import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
 import type { KnowledgeCollectionRepository } from '../../repositories/knowledge-collection.repository';
 import type { KnowledgeFileRepository } from '../../repositories/knowledge-file.repository';
 import type { KnowledgeCollectionSourceService } from '../../retrieval/collection-source.service';
 import type { KnowledgeMirrorService } from '../../retrieval/mirror.service';
 import type { KnowledgeFileStore } from '../knowledge-file-store';
 import { KnowledgeFileService, type KnowledgeWriteRunner } from '../knowledge-file.service';
+import type { KnowledgeOwnFileReaderService } from '../knowledge-own-file-reader.service';
 import { KnowledgeStorageLimitError } from '../knowledge-storage-limit.error';
 import { KnowledgeStorageUsageService } from '../knowledge-storage-usage.service';
 import { KnowledgeUploadError } from '../knowledge-upload.error';
@@ -185,10 +187,13 @@ const writeFence: KnowledgeWriteRunner = async (write) => await write({});
 
 describe('KnowledgeFileService', () => {
 	let fileRepository: InMemoryKnowledgeFileRepository;
+	let collectionRepository: Mocked<KnowledgeCollectionRepository>;
+	let collectionFileRepository: Mocked<KnowledgeCollectionFileRepository>;
 	let fileStore: Mocked<KnowledgeFileStore>;
 	let mirrorService: Mocked<KnowledgeMirrorService>;
 	let sandboxProviderProxy: Mocked<KnowledgeSandboxProviderProxy>;
 	let collectionSourceService: Mocked<KnowledgeCollectionSourceService>;
+	let ownFileReader: Mocked<KnowledgeOwnFileReaderService>;
 	let logger: Mocked<Logger>;
 	let service: KnowledgeFileService;
 
@@ -200,7 +205,7 @@ describe('KnowledgeFileService', () => {
 		availabilityService.isCollectionsEnabled.mockResolvedValue(false);
 		const storageUsage = new KnowledgeStorageUsageService(
 			fileRepository as unknown as KnowledgeFileRepository,
-			mock<KnowledgeCollectionRepository>(),
+			collectionRepository,
 			mock<KnowledgeCollectionUsageProxy>(),
 			availabilityService,
 			config,
@@ -208,10 +213,13 @@ describe('KnowledgeFileService', () => {
 
 		return new KnowledgeFileService(
 			fileRepository as unknown as KnowledgeFileRepository,
+			collectionRepository,
+			collectionFileRepository,
 			fileStore,
 			mirrorService,
 			sandboxProviderProxy,
 			collectionSourceService,
+			ownFileReader,
 			mock<InstanceSettings>({ hmacSignatureSecret: instanceSecret }),
 			mock<GlobalConfig>({ diagnostics: { enabled: diagnosticsEnabled } }),
 			config,
@@ -223,6 +231,11 @@ describe('KnowledgeFileService', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		fileRepository = new InMemoryKnowledgeFileRepository();
+		collectionRepository = mock<KnowledgeCollectionRepository>();
+		collectionRepository.findPrivateByAgentId.mockResolvedValue(null);
+		collectionRepository.findPrivateIdsByAgentIds.mockResolvedValue(new Map());
+		collectionRepository.findFileTotals.mockResolvedValue(new Map());
+		collectionFileRepository = mock<KnowledgeCollectionFileRepository>();
 		fileStore = mock<KnowledgeFileStore>();
 		fileStore.write.mockImplementation(async (ref, content) => {
 			await drainIfStream(content);
@@ -236,6 +249,11 @@ describe('KnowledgeFileService', () => {
 		sandboxProviderProxy = mock<KnowledgeSandboxProviderProxy>();
 		collectionSourceService = mock<KnowledgeCollectionSourceService>();
 		collectionSourceService.hasSearchableCollectionFile.mockResolvedValue(false);
+		// With collections off, the agent has own files only in `agent_files`.
+		ownFileReader = mock<KnowledgeOwnFileReaderService>();
+		ownFileReader.hasFiles.mockImplementation(
+			async (id) => await fileRepository.hasFilesForAgent(id),
+		);
 		logger = mock<Logger>();
 		logger.scoped.mockReturnValue(logger);
 		service = makeService();
@@ -933,6 +951,21 @@ describe('KnowledgeFileService', () => {
 		expect(mirrorService.syncMirrorInBackground).not.toHaveBeenCalled();
 	});
 
+	it('keeps the sandbox after the final file is deleted when the agent has own files in its private collection', async () => {
+		await fileRepository.save(makeAgentFile({ id: 'file-1' }));
+		ownFileReader.hasFiles.mockResolvedValue(true);
+
+		await expect(service.deleteFile(scope, 'file-1', writeFence)).resolves.toBe(true);
+
+		expect(ownFileReader.hasFiles).toHaveBeenCalledWith(scope.agentId);
+		expect(sandboxProviderProxy.destroy).not.toHaveBeenCalled();
+		expect(mirrorService.syncMirrorInBackground).toHaveBeenCalledExactlyOnceWith(
+			scope,
+			expect.any(Function),
+			expect.any(Function),
+		);
+	});
+
 	it('keeps the sandbox after the final file is deleted when a collection of the scope has files', async () => {
 		await fileRepository.save(makeAgentFile({ id: 'file-1' }));
 		collectionSourceService.hasSearchableCollectionFile.mockResolvedValue(true);
@@ -983,42 +1016,6 @@ describe('KnowledgeFileService', () => {
 		expect(logger.warn).toHaveBeenCalledWith('Failed to delete knowledge file blob', {
 			agentId,
 			fileId: 'file-1',
-			error: 'delete failed',
-		});
-	});
-
-	it('deletes all files of the scope and their blobs', async () => {
-		await fileRepository.save(makeAgentFile({ id: 'file-1', storedAt: 'fs' }));
-		await fileRepository.save(
-			makeAgentFile({
-				id: 'file-2',
-				storedAt: 's3',
-				fileName: 'guide.md',
-				mimeType: 'text/markdown',
-			}),
-		);
-		await fileRepository.save(
-			makeAgentFile({ id: 'other-agent-file', agentId: 'agent-2', fileName: 'other.txt' }),
-		);
-
-		await expect(service.deleteAll(scope)).resolves.toBeUndefined();
-
-		expect(fileRepository.all().map((file) => file.id)).toEqual(['other-agent-file']);
-		expect(fileStore.delete).toHaveBeenCalledWith([
-			{ storedAt: 'fs', storageKey: `agents/${agentId}/knowledge-files/file-1/content` },
-			{ storedAt: 's3', storageKey: `agents/${agentId}/knowledge-files/file-2/content` },
-		]);
-	});
-
-	it('logs blob deletion failures when deleting all files', async () => {
-		await fileRepository.save(makeAgentFile({ id: 'file-1', storedAt: 'fs' }));
-		fileStore.delete.mockRejectedValueOnce(new Error('delete failed'));
-
-		await expect(service.deleteAll(scope)).resolves.toBeUndefined();
-
-		expect(fileRepository.all()).toEqual([]);
-		expect(logger.warn).toHaveBeenCalledWith('Failed to delete knowledge file blobs', {
-			agentId,
 			error: 'delete failed',
 		});
 	});
@@ -1136,6 +1133,25 @@ describe('KnowledgeFileService', () => {
 			);
 
 			await expect(upload).rejects.toMatchObject({ reason: 'file_size' });
+			expect(fileStore.write).not.toHaveBeenCalled();
+		});
+
+		it('rejects a name that the private collection of the agent already has', async () => {
+			collectionRepository.findPrivateByAgentId.mockResolvedValue(
+				mock<KnowledgeCollection>({ id: 'private-1' }),
+			);
+			collectionFileRepository.findByCollectionId.mockResolvedValue([
+				mock<KnowledgeFile>({ name: 'checkin.md' }),
+			]);
+
+			const upload = service.uploadTextFiles(
+				scope,
+				[{ fileName: 'checkin.md', content: 'hello' }],
+				writeFence,
+			);
+
+			await expect(upload).rejects.toMatchObject({ reason: 'duplicate_name' });
+			expect(collectionFileRepository.findByCollectionId).toHaveBeenCalledWith('private-1', {});
 			expect(fileStore.write).not.toHaveBeenCalled();
 		});
 

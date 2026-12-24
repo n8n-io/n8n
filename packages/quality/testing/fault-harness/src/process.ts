@@ -73,6 +73,30 @@ export async function waitForExit(
 	return undefined;
 }
 
+/** When the container's process last exited, on the clock the container logs use, or undefined when it never exited. */
+export async function finishedAt(container: Container): Promise<number | undefined> {
+	const raw = await docker('inspect', '--format', '{{.State.FinishedAt}}', container.getId());
+	return raw.startsWith('0001-') ? undefined : Date.parse(raw);
+}
+
+/** Waits for the container to exit, and sends SIGKILL when it is still up at the timeout. */
+export async function exitOrKill(
+	container: Container,
+	timeoutMs: number,
+): Promise<{ killed: boolean; exit: ExitResult | undefined }> {
+	const exit = await waitForExit(container, timeoutMs);
+	if (exit) return { killed: false, exit };
+	await signal(container, 'SIGKILL');
+	const killedExit = await waitForExit(container, 10_000);
+	return { killed: true, exit: killedExit };
+}
+
+/** Ids in an `Enqueued execution N (job M)` log line, empty when the line has none. */
+export function enqueuedIds(line: string): { executionId: string; jobId: string } {
+	const match = /Enqueued execution (\d+) \(job (\d+)\)/.exec(line);
+	return { executionId: match?.[1] ?? '', jobId: match?.[2] ?? '' };
+}
+
 const MAX_LOG_BYTES = 256 * 1024 * 1024;
 
 export async function logs(container: Container): Promise<string> {
@@ -165,4 +189,17 @@ export async function waitForLog(
 		if (onAbort) abort?.removeEventListener('abort', onAbort);
 		for (const follower of followers) follower.kill();
 	}
+}
+
+/** Milliseconds from `from` until a line with the snippet appears, or undefined at the timeout. */
+export async function msUntilLog(
+	containers: Container[],
+	snippet: string,
+	timeoutMs: number,
+	from: () => number,
+): Promise<number | undefined> {
+	return await waitForLog(containers, snippet, timeoutMs).then(
+		({ at }) => at - from(),
+		() => undefined,
+	);
 }

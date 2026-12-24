@@ -7,6 +7,8 @@ export const FINAL_STATUSES: readonly string[] = ['success', 'error', 'crashed',
 export const ENGINE_FINAL_STATUSES: readonly string[] = ['completed', 'failed', 'cancelled'];
 const PENDING_STATUSES = ['', 'new', 'running', 'waiting'];
 const STALLED_ERROR = 'failed to be processed too many times';
+/** Releases 2.42 to 2.48 set a stalled execution to `crashed` first and write its error in a later step. */
+const STALLED_ERROR_TIMEOUT_MS = 5_000;
 
 export interface ExecutionState {
 	status: string;
@@ -68,9 +70,15 @@ export class PostgresProbe {
 		return Object.fromEntries(lines(rows).map((row) => row.split('|') as [string, string]));
 	}
 
-	/** Waits until the execution leaves new, running and waiting, or the timeout passes. */
+	/** Waits until the execution leaves new, running and waiting, or the timeout passes; a crashed one gets up to 5 s more for its stalled error. */
 	async waitForExecution(id: string, timeoutMs: number): Promise<ExecutionState> {
-		return await this.waitForStatus(id, (s) => !PENDING_STATUSES.includes(s), timeoutMs);
+		const execution = await this.waitForStatus(id, (s) => !PENDING_STATUSES.includes(s), timeoutMs);
+		if (execution.status !== 'crashed') return execution;
+		return await poll(
+			async () => await this.execution(id),
+			({ stalledError }) => stalledError,
+			STALLED_ERROR_TIMEOUT_MS,
+		);
 	}
 
 	async waitForStatus(
@@ -128,5 +136,10 @@ export class RedisProbe {
 		const exists = await this.redis('EXISTS', key);
 		const lock = await this.redis('EXISTS', `${key}:lock`);
 		return { ...parseHash(hash), exists: exists === '1', lock: lock === '1' };
+	}
+
+	/** Host id of the current multi-main leader, or undefined when the key is vacant. */
+	async leader(): Promise<string | undefined> {
+		return (await this.redis('GET', 'n8n:main_instance_leader')) || undefined;
 	}
 }

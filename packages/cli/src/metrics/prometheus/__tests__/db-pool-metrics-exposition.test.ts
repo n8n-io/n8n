@@ -32,14 +32,12 @@ import type { PrometheusQueueMetricsService } from '../queue-metrics.service';
 import type { PrometheusRouteMetricsService } from '../route-metrics.service';
 import type { PrometheusSchedulerMetricsService } from '../scheduler-metrics.service';
 import type { PrometheusSsrfMetricsService } from '../ssrf-metrics.service';
-import type { PrometheusExecutionLedgerMetricsService } from '../execution-ledger-metrics.service';
 import type { PrometheusLicenseMetricsService } from '../license-metrics.service';
 import type { PrometheusSsoLoginMetricsService } from '../sso-login-metrics.service';
 import type { PrometheusCodeSandboxMetricsService } from '../code-sandbox-metrics.service';
 import type { PrometheusModelUsageMetricsService } from '../model-usage-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../memory-guard-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../system-task-metrics.service';
-import type { PrometheusTokenExchangeMetricsService } from '../token-exchange-metrics.service';
 import type { PrometheusVersionMetricsService } from '../version-metrics.service';
 import type { PrometheusWebhookAndFormMetricsService } from '../webhook-and-form-metrics.service';
 import type { PrometheusWorkflowEngineMetricsService } from '../workflow-engine-metrics.service';
@@ -71,7 +69,6 @@ describe('database pool metrics exposition', () => {
 		pss: mock<PrometheusPssMetricsService>({ enabled: false }),
 		version: mock<PrometheusVersionMetricsService>({ enabled: false }),
 		defaultMetrics: mock<PrometheusDefaultMetricsService>({ enabled: false }),
-		tokenExchange: mock<PrometheusTokenExchangeMetricsService>({ enabled: false }),
 		ssrf: mock<PrometheusSsrfMetricsService>({ enabled: false }),
 		dnsCache: mock<PrometheusDnsCacheMetricsService>({ enabled: false }),
 		webhook: mock<PrometheusWebhookAndFormMetricsService>({ enabled: false }),
@@ -84,7 +81,6 @@ describe('database pool metrics exposition', () => {
 		encryption: mock<PrometheusEncryptionMetricsService>({ enabled: false }),
 		systemTask: mock<PrometheusSystemTaskMetricsService>({ enabled: false }),
 		memoryGuard: mock<PrometheusMemoryGuardMetricsService>({ enabled: false }),
-		executionLedger: mock<PrometheusExecutionLedgerMetricsService>({ enabled: false }),
 		license: mock<PrometheusLicenseMetricsService>({ enabled: false }),
 		ssoLogin: mock<PrometheusSsoLoginMetricsService>({ enabled: false }),
 		modelUsage: mock<PrometheusModelUsageMetricsService>({ enabled: false }),
@@ -127,7 +123,6 @@ describe('database pool metrics exposition', () => {
 				mock(),
 				mock(),
 				mock(),
-				mock(),
 			),
 		);
 		const poolMetrics = new PrometheusDbPoolMetricsService(
@@ -151,7 +146,6 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.pss,
 			disabledCollectors.version,
 			disabledCollectors.defaultMetrics,
-			disabledCollectors.tokenExchange,
 			disabledCollectors.ssrf,
 			disabledCollectors.dnsCache,
 			disabledCollectors.webhook,
@@ -165,7 +159,6 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.encryption,
 			disabledCollectors.systemTask,
 			disabledCollectors.memoryGuard,
-			disabledCollectors.executionLedger,
 			disabledCollectors.license,
 			disabledCollectors.ssoLogin,
 			disabledCollectors.modelUsage,

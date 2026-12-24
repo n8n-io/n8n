@@ -174,6 +174,51 @@ export class KnowledgeCollectionCatalogService {
 		}
 	}
 
+	/**
+	 * Returns the private collection of the agent. The first call creates it, with
+	 * its owner row, in the personal project of the service account of the agent.
+	 * The caller checks access to the agent: the project routes do not show this collection.
+	 */
+	async getOrCreatePrivateAgentCollection({
+		agentId,
+		agentName,
+		identityId,
+		createdById,
+	}: {
+		agentId: string;
+		agentName: string;
+		identityId: string;
+		createdById: string | null;
+	}): Promise<KnowledgeCollection> {
+		const existing = await this.collectionRepository.findPrivateByAgentId(agentId, {});
+		if (existing) {
+			return existing;
+		}
+
+		const { id: projectId } =
+			await this.projectRepository.getPersonalProjectForUserOrFail(identityId);
+		await this.collectionsSettings.saveOnIfUnset();
+
+		for (let attempt = 1; ; attempt++) {
+			const slug = await this.findFreeSlug(agentName);
+			await this.collectionRepository.insertPrivateOrIgnore(
+				{ name: `agent-${agentId}`, slug, projectId, agentId, createdById },
+				{},
+			);
+
+			// A concurrent first upload can insert the collection first. The insert then does nothing.
+			const collection = await this.collectionRepository.findPrivateByAgentId(agentId, {});
+			if (collection) {
+				return collection;
+			}
+
+			// Another collection took the slug after the check. Try again with a new slug.
+			if (attempt >= MAX_INSERT_ATTEMPTS) {
+				throw new UnexpectedError('Could not create the private knowledge collection of the agent');
+			}
+		}
+	}
+
 	async update(
 		user: User,
 		projectId: string,
@@ -459,7 +504,7 @@ export class KnowledgeCollectionCatalogService {
 	): Promise<KnowledgeCollection> {
 		await this.assertCanAccessProject(user, projectId, scope);
 
-		const collection = await this.collectionRepository.findByIdAndProjectId(
+		const collection = await this.collectionRepository.findSharedByIdAndProjectId(
 			collectionId,
 			projectId,
 			{},
