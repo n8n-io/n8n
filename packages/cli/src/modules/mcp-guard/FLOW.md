@@ -48,7 +48,7 @@ Rules of the router:
 The safe testing PostHog flag (`140_agent_safe_testing`, variant `test`) turns the guard on for a user. The editor uses the same flag to show safe testing, so the editor and the guard cannot disagree.
 
 - `SafeTestingFlagGate` reads the flag for the user of the preview chat. Other runs do not read it.
-- `AgentRuntimeCacheService` puts the flag in the key of the preview runtime. When the flag changes, the next message gets a new runtime.
+- `AgentRuntimeLoaderService` builds a fresh runtime for each run with the user's current flag value. When the flag changes, the next message gets a runtime with the new value.
 - A model comparison starts only when the flag is on for the user who starts it.
 - For local work, set `N8N_FEATURE_FLAG_OVERRIDES='{"140_agent_safe_testing":"test"}'`.
 

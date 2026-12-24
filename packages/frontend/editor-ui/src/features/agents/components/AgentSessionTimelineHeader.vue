@@ -19,7 +19,6 @@ import type { SessionTimelineMetadata } from '@/features/agents/types';
 import { compactTokenFormatter } from '@/features/agents/utils/token-count';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import type { GoldCaseUiState } from '@/features/agents/agentGoldCases.store';
-import AgentGoldCaseToggle from './AgentGoldCaseToggle.vue';
 import SessionUsageBreakdown from './timeline-items/SessionUsageBreakdown.vue';
 
 interface SessionDropdownData {
@@ -40,7 +39,7 @@ const props = defineProps<{
 	isDeletingSession?: boolean;
 	showStop?: boolean;
 	stopLoading?: boolean;
-	/** The gold case state of the session. Without it, the header shows no gold case toggle. */
+	/** The gold case state of the session. Without it, the menu shows no gold case item. */
 	goldCaseState?: GoldCaseUiState;
 }>();
 
@@ -74,6 +73,20 @@ const menuItems = computed<Array<DropdownMenuItemProps<string>>>(() => [
 				},
 			] satisfies Array<DropdownMenuItemProps<string>>)
 		: []),
+	...(props.goldCaseState
+		? ([
+				{
+					id: 'gold-case',
+					label: i18n.baseText(
+						props.goldCaseState === 'gold'
+							? 'agentSessions.example.action.remove'
+							: 'agentSessions.example.action.mark',
+					),
+					icon: { type: 'icon', value: 'thumbs-up' },
+					disabled: !props.hasSession,
+				},
+			] satisfies Array<DropdownMenuItemProps<string>>)
+		: []),
 	...(props.canDeleteSession
 		? ([
 				{
@@ -94,6 +107,7 @@ function onMenuSelect(action: string) {
 	if (action === 'export-session' && props.showLangsmithExport && !props.langsmithExportLoading) {
 		emit('langsmith-export');
 	}
+	if (action === 'gold-case' && props.goldCaseState) emit('gold-case-toggle');
 	if (action === 'delete-session' && props.canDeleteSession && !props.isDeletingSession) {
 		emit('delete-session');
 	}
@@ -248,12 +262,6 @@ const usagePrice = computed(() => {
 					<N8nText step="xs" bold>{{ metadata.durationLabel }}</N8nText>
 				</li>
 			</ul>
-			<AgentGoldCaseToggle
-				v-if="props.goldCaseState"
-				variant="pill"
-				:state="props.goldCaseState"
-				@toggle="emit('gold-case-toggle')"
-			/>
 			<N8nTooltip placement="bottom" :content="i18n.baseText('agentSessions.actions')">
 				<N8nDropdownMenu
 					:items="menuItems"

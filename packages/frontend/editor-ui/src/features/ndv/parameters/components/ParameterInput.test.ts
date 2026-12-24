@@ -1558,6 +1558,36 @@ describe('ParameterInput.vue', () => {
 			await expectModelResetToDefault(emitted);
 		});
 
+		test.each([
+			['the test world list does not have it', async () => [{ name: 'GPT-4', value: 'gpt-4' }]],
+			['the test world list is empty', async () => []],
+			[
+				'the test world list fails to load',
+				async () => {
+					throw new Error('The test world is gone.');
+				},
+			],
+		])(
+			'should keep the saved value on credential change while a test world gives the lists and %s',
+			async (_case, getModels) => {
+				mockNodeTypesState = { ...mockNodeTypesState, isParameterListSourceActive: true };
+				const { emitted, activeNode } = renderModelParam(getModels);
+				await switchCredentialsAndReload(activeNode);
+				expect(emitted('update') ?? []).not.toContainEqual([
+					expect.objectContaining({ name: 'model' }),
+				]);
+			},
+		);
+
+		test('should reset options value to default when no test world gives the lists', async () => {
+			mockNodeTypesState = { ...mockNodeTypesState, isParameterListSourceActive: false };
+			const { emitted, activeNode } = renderModelParam(async () => [
+				{ name: 'GPT-4', value: 'gpt-4' },
+			]);
+			await switchCredentialsAndReload(activeNode);
+			await expectModelResetToDefault(emitted);
+		});
+
 		test('should keep the value and load nothing when credentials change in read-only mode', async () => {
 			const { emitted, activeNode } = renderModelParam(async () => [], 'gpt-3.5-turbo', true);
 			activeNode.credentials = { openAiApi: { id: '2', name: 'OpenAI Account 2' } };

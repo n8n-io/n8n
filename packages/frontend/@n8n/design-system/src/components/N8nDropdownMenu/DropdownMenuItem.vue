@@ -388,6 +388,7 @@ onBeforeUnmount(() => {
 						v-if="searchable || searchMode === 'external'"
 						:open="internalSubMenuOpen"
 						:items="children ?? []"
+						:loading="loading"
 						:search-placeholder="searchPlaceholder"
 						:search-mode="searchMode"
 						:is-sub-menu="true"
@@ -398,7 +399,7 @@ onBeforeUnmount(() => {
 						@back="closeSubMenu"
 					>
 						<template #default="searchableContent">
-							<div v-if="loading" :class="$style['loading-container']">
+							<div v-if="searchableContent.showLoading" :class="$style['loading-container']">
 								<N8nLoading
 									v-for="i in loadingItemCount"
 									:key="i"
@@ -444,7 +445,7 @@ onBeforeUnmount(() => {
 										</N8nDropdownMenuItem>
 									</template>
 									<N8nDropdownMenuLoadMore
-										v-if="hasMore"
+										v-if="hasMore && !loading"
 										:item-count="props.children?.length ?? 0"
 										:loading="!!loadingMore"
 										@load-more="handleLoadMore"

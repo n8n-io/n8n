@@ -481,9 +481,9 @@ function unresolvedCredentialIds({
 }
 
 /**
- * Mutates node credential ids on `entity` using the resolved import binding map. A package
- * workflow holds no credential name, and a reference that stays unresolved has no credential to
- * read the name from, so it takes the name of its requirement row.
+ * Mutates node credential ids on `entity` using the resolved import binding map. A reference that
+ * stays unresolved has no credential to read the name from, so it takes the name of its
+ * requirement row. An older package workflow holds no credential name.
  */
 function applyCredentialBindingsInPlace(
 	entity: WorkflowEntity,

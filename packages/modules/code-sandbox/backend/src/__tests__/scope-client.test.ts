@@ -25,6 +25,7 @@ function deferred<T>() {
 }
 
 describe('ScopeClient', () => {
+	const limits = { maxConcurrency: 2, memoryMb: 512, idleTimeoutMs: 60_000 };
 	const scopeKey: ScopeKey = { value: 'e:42', singleUse: false };
 	const options: SandboxOptions = {
 		runtime: 'n8n-js',
@@ -56,6 +57,7 @@ describe('ScopeClient', () => {
 			name,
 			created: true,
 			state: 'ready',
+			limits,
 		}));
 		logger = mockLogger();
 		scopeClient = new ScopeClient(
@@ -169,6 +171,7 @@ describe('ScopeClient', () => {
 			name: 'n',
 			created: false,
 			state: 'ready',
+			limits,
 		});
 		otherProcess.runTask.mockResolvedValue(done);
 		client.runTask.mockResolvedValue(done);
@@ -241,9 +244,9 @@ describe('ScopeClient', () => {
 	it('lets a concurrent task create the sandbox again instead of reusing the dead id', async () => {
 		const recreate = deferred<Awaited<ReturnType<CodeSandboxClient['getOrCreateSandbox']>>>();
 		client.getOrCreateSandbox
-			.mockResolvedValueOnce({ id: 'sbx-dead', name: 'n', created: true, state: 'ready' })
+			.mockResolvedValueOnce({ id: 'sbx-dead', name: 'n', created: true, state: 'ready', limits })
 			.mockReturnValueOnce(recreate.promise)
-			.mockResolvedValue({ id: 'sbx-new', name: 'n', created: false, state: 'ready' });
+			.mockResolvedValue({ id: 'sbx-new', name: 'n', created: false, state: 'ready', limits });
 		client.runTask
 			.mockRejectedValueOnce(new SandboxServiceError('gone', 404))
 			.mockResolvedValue(done);
@@ -254,7 +257,7 @@ describe('ScopeClient', () => {
 		await vi.waitFor(() => expect(client.getOrCreateSandbox).toHaveBeenCalledTimes(3));
 
 		expect(client.runTask).toHaveBeenCalledTimes(1);
-		recreate.resolve({ id: 'sbx-new', name: 'n', created: true, state: 'ready' });
+		recreate.resolve({ id: 'sbx-new', name: 'n', created: true, state: 'ready', limits });
 		await Promise.all([first, second]);
 		expect(client.runTask.mock.calls.slice(1).map(([sandboxId]) => sandboxId)).toEqual([
 			'sbx-new',

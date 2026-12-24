@@ -4,6 +4,7 @@ import N8nHtmlPreview from './HtmlPreview.vue';
 
 export default {
 	title: 'Core/HtmlPreview',
+	tags: ['visual'],
 	component: N8nHtmlPreview,
 	argTypes: {
 		html: {

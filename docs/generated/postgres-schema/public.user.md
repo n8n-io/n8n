@@ -227,6 +227,7 @@ erDiagram
   varchar_32_ taskId
   json taskStop
   varchar_36_ taskVersionId FK
+  boolean testChatHadWorld
   json testChatSimulator
   varchar_32_ testTaskId
   varchar_255_ title
@@ -326,6 +327,7 @@ erDiagram
   varchar_255_ projectId FK
   integer publicationRevision
   integer revision
+  integer runtimeRevision
   json schema
   varchar_16_ scope
   timestamp_3__with_time_zone setupCompletedAt

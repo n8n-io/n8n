@@ -329,7 +329,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Create a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Creates an environment for one direction on an existing provider. The settings must match the direction. A GitLab remote URL must belong to the saved provider. The environment stores only the repository path and derives remoteUrl from the current provider base URL. Plain Git environments keep the full remote URL. The instance can have one environment for each direction. An environment with scope projects needs project environments on. Otherwise the request returns 403.',
+			'Creates an environment for one direction on an existing provider. The settings must match the direction. A GitLab remote URL must belong to the saved provider. The environment stores only the repository path and derives remoteUrl from the current provider base URL. Plain Git environments keep the full remote URL. The instance can have one environment for each direction. An environment with scope projects needs its own provider, which no other environment can use. Otherwise the request returns 409. An environment with scope projects also needs project environments on. Otherwise the request returns 403.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(201, PromotionEnvironmentPublicDto)
@@ -403,7 +403,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Update a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Updates the name, provider, remote, or settings. A remote replaces the whole saved remote, and settings replace the whole saved settings. The settings must match the direction of the environment, so `createBranchOnPromotion` is always required for Promote. GitLab environments store a repository path and derive remoteUrl from the provider. Plain Git environments keep the full remote URL. A new provider type or repository closes the open promotion reviews of the environment in n8n. Their merge requests stay open on the Git host. If the provider changes during the update, the update returns 409. Reload the environment and try again. Direction and scope cannot change. A change of the remote, provider, or branch returns 423 while another operation runs on the environment.',
+			'Updates the name, provider, remote, or settings. A remote replaces the whole saved remote, and settings replace the whole saved settings. The settings must match the direction of the environment, so `createBranchOnPromotion` is always required for Promote. GitLab environments store a repository path and derive remoteUrl from the provider. Plain Git environments keep the full remote URL. A new provider type or repository closes the open promotion reviews of the environment in n8n. Their merge requests stay open on the Git host. If the provider changes during the update, the update returns 409. Reload the environment and try again. An environment with scope projects cannot share its provider with any other environment. A change that would share it also returns 409. Direction and scope cannot change. A change of the remote, provider, or branch returns 423 while another operation runs on the environment.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionEnvironmentPublicDto)
@@ -433,7 +433,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Delete a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Deletes the environment with its project links and local checkout. Its provider is kept. Nothing in the Git repository changes. The open promotion reviews of the environment close in n8n. Their merge requests stay open on the Git host. Another operation on the same environment returns 423. While open promotion reviews of a Promote environment hold a linked project, the delete returns 409. Close them first.',
+			'Deletes the environment with its project links and local checkout. Also deletes its provider and the stored credentials, unless another environment uses the provider. This needs no provider scope. Nothing in the Git repository changes. The open promotion reviews of the environment close in n8n. Their merge requests stay open on the Git host. Another operation on the same environment returns 423. While open promotion reviews of a Promote environment hold a linked project, the delete returns 409. Close them first.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(204)

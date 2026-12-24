@@ -43,6 +43,14 @@ const flushPromises = async () => {
 	await nextTick();
 };
 
+function host(overrides: Partial<App>) {
+	return shallowRef({
+		getHostCapabilities: () => undefined,
+		sendSizeChanged: async () => {},
+		...overrides,
+	} as App);
+}
+
 function createDeferred<T>() {
 	let resolve: (value: T) => void;
 	let reject: (reason?: unknown) => void;
@@ -119,7 +127,7 @@ describe('useWorkflowPreview', () => {
 			.mockReturnValueOnce(secondLoad.promise);
 		const toolResult = shallowRef<unknown>();
 		const preview = useWorkflowPreview({
-			app: shallowRef({ callServerTool } as unknown as App),
+			app: host({ callServerTool }),
 			hostContext: ref<McpUiHostContext>(),
 			toolResult,
 		});
@@ -173,7 +181,7 @@ describe('useWorkflowPreview', () => {
 			.mockReturnValueOnce(secondLoad.promise);
 		const toolResult = shallowRef<unknown>();
 		const preview = useWorkflowPreview({
-			app: shallowRef({ callServerTool } as unknown as App),
+			app: host({ callServerTool }),
 			hostContext: ref<McpUiHostContext>(),
 			toolResult,
 		});
@@ -216,7 +224,7 @@ describe('useWorkflowPreview', () => {
 		});
 		const toolResult = shallowRef<unknown>();
 		const preview = useWorkflowPreview({
-			app: shallowRef({ callServerTool } as unknown as App),
+			app: host({ callServerTool }),
 			appSlug: 'workflow-preview',
 			hostContext: ref<McpUiHostContext>(),
 			hostVersion: shallowRef({ name: 'Claude Desktop', version: '1.2.3' }),
@@ -273,14 +281,14 @@ describe('useWorkflowPreview', () => {
 		);
 	});
 
-	it('tracks preview render failure when the preview iframe is not supported', async () => {
+	it('tracks a timeout separately from a blocked frame', async () => {
 		const callServerTool = vi.fn().mockResolvedValue({
 			isError: false,
 			structuredContent: { workflow: { id: 'abc123', nodes: [], connections: {} } },
 		});
 		const toolResult = shallowRef<unknown>();
 		const preview = useWorkflowPreview({
-			app: shallowRef({ callServerTool } as unknown as App),
+			app: host({ callServerTool }),
 			appSlug: 'workflow-preview',
 			hostContext: ref<McpUiHostContext>(),
 			hostVersion: shallowRef({ name: 'Claude Desktop', version: '1.2.3' }),
@@ -303,7 +311,7 @@ describe('useWorkflowPreview', () => {
 				mcp_client_name: 'Claude Desktop',
 				mcp_client_version: '1.2.3',
 				preview_status: 'error',
-				reason: WORKFLOW_PREVIEW_RENDER_FAILURE_REASONS.PREVIEW_NOT_SUPPORTED,
+				reason: WORKFLOW_PREVIEW_RENDER_FAILURE_REASONS.PREVIEW_READY_TIMEOUT,
 				workflow_id: 'abc123',
 			},
 		);
@@ -313,7 +321,7 @@ describe('useWorkflowPreview', () => {
 		const callServerTool = vi.fn().mockResolvedValue({ isError: true });
 		const toolResult = shallowRef<unknown>();
 		const preview = useWorkflowPreview({
-			app: shallowRef({ callServerTool } as unknown as App),
+			app: host({ callServerTool }),
 			appSlug: 'workflow-preview',
 			hostContext: ref<McpUiHostContext>(),
 			hostVersion: shallowRef({ name: 'Claude Desktop', version: '1.2.3' }),
@@ -357,7 +365,7 @@ describe('useWorkflowPreview', () => {
 		});
 		const toolResult = shallowRef<unknown>();
 		const preview = useWorkflowPreview({
-			app: shallowRef({ callServerTool } as unknown as App),
+			app: host({ callServerTool }),
 			appSlug: 'workflow-preview',
 			hostContext: ref<McpUiHostContext>(),
 			hostVersion: shallowRef({ name: 'Claude Desktop', version: '1.2.3' }),
@@ -396,11 +404,11 @@ describe('useWorkflowPreview', () => {
 	});
 
 	it('tracks Open in n8n clicks for valid workflow URLs', async () => {
-		const callServerTool = vi.fn(async () => await new Promise(() => {}));
+		const callServerTool = vi.fn(async () => await new Promise<never>(() => {}));
 		const openLink = vi.fn().mockResolvedValue({ isError: false });
 		const toolResult = shallowRef<unknown>();
 		const preview = useWorkflowPreview({
-			app: shallowRef({ callServerTool, openLink } as unknown as App),
+			app: host({ callServerTool, openLink }),
 			appSlug: 'workflow-preview',
 			hostContext: ref<McpUiHostContext>(),
 			hostVersion: shallowRef({ name: 'Claude Desktop', version: '1.2.3' }),
@@ -433,7 +441,7 @@ describe('useWorkflowPreview', () => {
 		const openLink = vi.fn().mockResolvedValue({ isError: false });
 		const toolResult = shallowRef<unknown>();
 		const preview = useWorkflowPreview({
-			app: shallowRef({ openLink } as unknown as App),
+			app: host({ openLink }),
 			hostContext: ref<McpUiHostContext>(),
 			toolResult,
 		});

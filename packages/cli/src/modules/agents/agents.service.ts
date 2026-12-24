@@ -70,7 +70,6 @@ import { AgentChatAttachmentService } from './agent-chat-attachment.service';
 import { AgentExecutionService } from './agent-execution.service';
 import { AgentKnowledgeService } from './agent-knowledge.service';
 import { AgentPolicyService } from './agent-policy.service';
-import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import { AgentSkillVersionTelemetryService } from './agent-skill-version-telemetry.service';
 import { AgentTestChatService } from './agent-test-chat.service';
@@ -98,7 +97,6 @@ import { createAgentCredentialProvider } from './utils/agent-credential-provider
 import type {
 	CompleteAgentDefinition,
 	AgentDefinitionMetadata,
-	AgentSkillWriter,
 	PlannedAgentDestinations,
 } from './utils/agent-definition';
 import {
@@ -116,7 +114,6 @@ type CreateAgentOptions =
 			user: User;
 			metadata?: AgentDefinitionMetadata;
 			plannedDestinations?: PlannedAgentDestinations;
-			writeSkills?: AgentSkillWriter;
 			/** Context of the request, for the audit event. */
 			ctx?: OperationContext;
 	  };
@@ -184,7 +181,6 @@ export class AgentsService {
 		private readonly projectRepository: ProjectRepository,
 		private readonly agentChatAttachmentService: AgentChatAttachmentService,
 		private readonly agentKnowledgeService: AgentKnowledgeService,
-		private readonly runtimeCacheService: AgentRuntimeCacheService,
 		private readonly testChatService: AgentTestChatService,
 		private readonly agentTaskRepository: AgentTaskRepository,
 		private readonly subAgentCleanupService: SubAgentCleanupService,
@@ -556,7 +552,6 @@ export class AgentsService {
 				if (isUniqueConstraintError(error)) throw new ConflictError('Agent already exists');
 				throw error;
 			}
-			await options.writeSkills?.(ctx);
 			const savedRefs = await this.agentSkillRefs.replaceAllDraftRefs(agent, skillRefs, ctx);
 			await this.agentTaskRepository.replaceForAgent(id, definition.tasks, ctx);
 			await this.definitionService.captureVersion(agent, user, ctx);
@@ -1127,8 +1122,6 @@ export class AgentsService {
 
 			await this.agentExecutionService.deleteMemoryThreadsForAgent(agentId);
 		});
-
-		this.runtimeCacheService.clearRuntimes(agentId);
 
 		await this.removeDeletedAgentIntegrations(agent, actor);
 

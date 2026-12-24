@@ -66,8 +66,7 @@
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "testcontainers": "catalog:",
-    "@typescript/native": "catalog:typescript-tooling",
-    "typescript": "catalog:typescript-tooling",
+    "typescript": "catalog:typescript",
     "vite": "catalog:",
     "vitest": "catalog:",
     "vitest-mock-extended": "catalog:"

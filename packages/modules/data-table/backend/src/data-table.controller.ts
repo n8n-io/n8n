@@ -28,7 +28,7 @@ import {
 } from '@n8n/decorators';
 import type { NextFunction, Response } from 'express';
 import { sanitizeFilename } from '@n8n/utils/files/sanitize-filename';
-import { DataTableRowReturn } from 'n8n-workflow';
+import { DataTableRowReturn, getGlobalState } from 'n8n-workflow';
 
 import {
 	ResponseError,
@@ -356,6 +356,7 @@ export class DataTableController {
 				req.params.projectId,
 				dto.data,
 				dto.returnType,
+				{ defaultZone: getGlobalState().defaultTimezone },
 			);
 		} catch (e: unknown) {
 			if (e instanceof DataTableNotFoundError) {

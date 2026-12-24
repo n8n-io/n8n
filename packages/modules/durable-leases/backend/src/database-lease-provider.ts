@@ -25,12 +25,14 @@ import type { LeaseTransaction } from './durable-lease.service';
 import { chooseFenceBound } from './fence-bound';
 import type { HeldLease } from './held-lease';
 import { LeaseClaimer } from './lease-claimer';
+import { canonicalLeaseKey, toStoredLeaseKey } from './lease-key';
 import { type KindLeaseSource, LeaseKindSync } from './lease-kind-sync';
 import {
 	LeaseSessionManager,
 	type LeaseSessionListener,
 	type SessionClock,
 } from './lease-session-manager';
+import { leaseStatusOf } from './lease-status';
 import { assertLeaseTimings, assertStartTimeoutSeconds } from './lease-timings';
 import { track } from './promises';
 
@@ -64,7 +66,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 
 	private readonly startupSyncs = new Set<Promise<void>>();
 
-	private readonly registeredKinds = new Set<string>();
+	private readonly maxFailedStartsByKind = new Map<string, number | null>();
 
 	private readonly periodicKinds = new Set<string>();
 
@@ -189,11 +191,10 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			this.claimers.delete(kind);
 			this.syncs.delete(kind);
 			if (sync) track(this.stoppingManagers, sync.stop());
-			track(this.stoppingManagers, claimer.stop());
-			track(this.stoppingManagers, manager.stop());
+			track(this.stoppingManagers, this.stopClaimerThenManager(claimer, manager));
 			throw error;
 		}
-		this.registeredKinds.add(kind);
+		this.maxFailedStartsByKind.set(kind, options.maxFailedStarts);
 		if (this.periodicTimer === undefined && !this.stopped) this.armPeriodicTimer();
 	}
 
@@ -252,9 +253,15 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 
 	async status<K extends LeaseKindName>(
 		kind: K,
-		_keys: ReadonlyArray<LeaseKey<K>>,
+		keys: ReadonlyArray<LeaseKey<K>>,
 	): Promise<Array<LeaseStatus<K>>> {
-		throw new UnexpectedError(`Lease status is not available for kind "${kind}"`);
+		const maxFailedStarts = this.maxFailedStartsByKind.get(kind);
+		if (maxFailedStarts === undefined) {
+			throw new OperationalError(`Lease kind "${kind}" is not registered`);
+		}
+		const unique = new Map(keys.map(toStoredLeaseKey).map((key) => [canonicalLeaseKey(key), key]));
+		const rows = await this.deps.leases.fetchStatusRows(kind, [...unique.values()], {});
+		return rows.map((row) => leaseStatusOf<K>(row, maxFailedStarts));
 	}
 
 	/** Passes the session events to the claimer and starts one full sync on the first session start of the registration. */
@@ -301,7 +308,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		if (this.stopped) return;
 		this.armPeriodicTimer();
 		// A kind joins the pass only after its registration resolved.
-		for (const kind of this.registeredKinds) {
+		for (const kind of this.maxFailedStartsByKind.keys()) {
 			const sync = this.syncs.get(kind);
 			if (!sync || this.periodicKinds.has(kind)) continue;
 			this.periodicKinds.add(kind);
@@ -346,14 +353,27 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		this.stopController.abort();
 		clearTimeout(this.periodicTimer);
 		this.periodicTimer = undefined;
-		// Claimers stop first, so holders release their leases while the session row still exists.
+		// Each kind stops its claimer first, so its leases are released while its session row still exists.
+		const kindStops = [...this.managers].map(async ([kind, manager]) => {
+			await this.stopClaimerThenManager(this.claimers.get(kind), manager);
+		});
 		await Promise.allSettled([
 			...[...this.syncs.values()].map(async (sync) => await sync.stop()),
-			...[...this.claimers.values()].map(async (claimer) => await claimer.stop()),
+			...kindStops,
 			...this.startupSyncs,
 			...this.periodicPasses,
+			...this.stoppingManagers,
 		]);
-		const stops = [...this.managers.values()].map(async (manager) => await manager.stop());
-		await Promise.allSettled([...stops, ...this.stoppingManagers]);
+	}
+
+	private async stopClaimerThenManager(
+		claimer: LeaseClaimer | undefined,
+		manager: LeaseSessionManager,
+	): Promise<void> {
+		try {
+			await claimer?.stop();
+		} finally {
+			await manager.stop();
+		}
 	}
 }

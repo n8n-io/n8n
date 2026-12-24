@@ -4,6 +4,7 @@ import {
 	getValidationError,
 	VALIDATORS,
 } from './validators';
+import { t } from '../../locale';
 import type { IValidator, RuleGroup } from '../../types';
 
 const validators = VALIDATORS as unknown as Record<string, IValidator | RuleGroup>;
@@ -75,5 +76,25 @@ describe('password validation with custom min length', () => {
 
 		expect(error).toBeTruthy();
 		expect(error).toHaveProperty('messageKey', 'formInput.validator.defaultPasswordRequirements');
+	});
+});
+
+describe('plural validator messages', () => {
+	it.each([
+		['CONTAINS_NUMBER', 'abc', 'formInput.validator.numbersRequired'],
+		['CONTAINS_UPPERCASE', 'abc', 'formInput.validator.uppercaseCharsRequired'],
+	])('%s returns the minimum as the count of its message', (name, value, messageKey) => {
+		const error = getValidationError(value, validators, validators[name], { minimum: 2 });
+
+		expect(error).toEqual({ messageKey, options: { minimum: 2 }, count: 2 });
+	});
+
+	it('shows the singular and the plural form of each message', () => {
+		expect(t('formInput.validator.numbersRequired', { minimum: 1 }, 1)).toBe(
+			'Must have at least 1 number',
+		);
+		expect(t('formInput.validator.uppercaseCharsRequired', { minimum: 3 }, 3)).toBe(
+			'Must have at least 3 uppercase characters',
+		);
 	});
 });
