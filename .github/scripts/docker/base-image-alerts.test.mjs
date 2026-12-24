@@ -482,6 +482,15 @@ describe('findPublishedRun', () => {
 		assert.equal(found.publishedHcl, hcl);
 	});
 
+	it('takes the newest run that published from any commit, for the pin state of the bases', async () => {
+		const found = await findPublishedRun(runs, 'build-base-image.yml', {
+			bakeFileAt: async () => hcl,
+			resolve: (tag) => (tag.includes('a'.repeat(40)) ? digest('e') : null),
+			anyCommit: true,
+		});
+		assert.equal(found.run.head_sha, 'a'.repeat(40));
+	});
+
 	it('finds no run when no refresh run published', async () => {
 		const found = await findPublishedRun(runs, 'build-base-image.yml', {
 			bakeFileAt: async () => hcl,

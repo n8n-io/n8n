@@ -30,6 +30,7 @@ import { readNodeVersion } from '../resolve-node-version.mjs';
 import { NODE_PINS, UPSTREAM_GATE_HOURS, readPin } from './base-image-candidates.mjs';
 import { READY_LINE } from './base-image-pin-pr.mjs';
 import {
+	BASE_WORKFLOW,
 	CHAIN,
 	NODE_CHAIN,
 	bakeFileAt,
@@ -37,6 +38,7 @@ import {
 	contains,
 	github,
 	isRefreshCommit,
+	laggingBases,
 	planPins,
 	resolveDigest,
 } from './base-image-chain-pr.mjs';
@@ -307,14 +309,14 @@ export async function collectPullRequests() {
 }
 
 /**
- * The newest run, from the merge of a refresh PR, that published at least one
- * image of the chain, with the bake file at its commit. A run publishes nothing
- * when the inputs of its images did not change, and must not hide an older run
- * whose chain stopped.
+ * The newest run that published at least one image of the chain, with the bake
+ * file at its commit. Only the merge of a refresh PR counts, unless `anyCommit`.
+ * A run publishes nothing when the inputs of its images did not change, and
+ * must not hide an older run whose chain stopped.
  */
-export async function findPublishedRun(runs, workflow, { bakeFileAt, resolve }) {
+export async function findPublishedRun(runs, workflow, { bakeFileAt, resolve, anyCommit = false }) {
 	for (const run of runs) {
-		if (!isRefreshCommit(run.head_commit?.message.split('\n')[0] ?? '')) continue;
+		if (!anyCommit && !isRefreshCommit(run.head_commit?.message.split('\n')[0] ?? '')) continue;
 		const publishedHcl = await bakeFileAt(run.head_sha);
 		const tags = CHAIN[workflow].pins(publishedHcl, run.head_sha).map(({ tag }) => tag);
 		if (tags.some((tag) => resolve(tag))) return { run, publishedHcl };
@@ -323,16 +325,24 @@ export async function findPublishedRun(runs, workflow, { bakeFileAt, resolve }) 
 }
 
 /**
- * The newest publish of each chain workflow from the merge of a refresh PR, and
- * the pins that still point to older images than it published.
+ * The newest publish of each chain workflow, and the pins that still point to
+ * older images than it published. As in chainAction, the pin state decides for
+ * the bases: only while a base pin lags its OS pin, from any commit. For the
+ * Node builders, only the merge of a refresh PR counts.
  */
 async function collectChains(hcl) {
 	const chains = [];
 	for (const workflow of Object.keys(CHAIN)) {
+		const anyCommit = workflow === BASE_WORKFLOW;
+		if (anyCommit && (await laggingBases(hcl, bakeFileAt)).length === 0) continue;
 		const { workflow_runs: runs } = await json(
 			`actions/workflows/${workflow}/runs?branch=master&event=push&status=success&per_page=20`,
 		);
-		const found = await findPublishedRun(runs, workflow, { bakeFileAt, resolve: resolveDigest });
+		const found = await findPublishedRun(runs, workflow, {
+			bakeFileAt,
+			resolve: resolveDigest,
+			anyCommit,
+		});
 		if (!found) continue;
 		const { run, publishedHcl } = found;
 		const changes = await planPins(hcl, workflow, run.head_sha, {

@@ -1,9 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readPin } from './base-image-candidates.mjs';
 import {
 	CHAIN,
 	NODE_CHAIN,
+	baseLag,
+	chainAction,
 	chainBranchOf,
 	commitOf,
 	fetchWithRetry,
@@ -50,6 +53,117 @@ describe('chainBranchOf', () => {
 			'base-image-refresh/chain-build-base-image',
 		);
 		assert.equal(NODE_CHAIN.branch, 'base-image-refresh/chain-node');
+	});
+});
+
+describe('baseLag', () => {
+	const alpine = readPin(hcl, 'ALPINE_IMAGE');
+	const debian = readPin(hcl, 'DEBIAN_IMAGE');
+	const builtCommit = commitOf(readPin(hcl, 'RUNTIME_IMAGE').ref);
+	const olderAlpine = hcl.replace(alpine.digest, digest('0'));
+
+	it('lags when the OS pin at the commit in the tag is not the current OS pin', async () => {
+		const asked = [];
+		const bakeAt = async (commit) => {
+			asked.push(commit);
+			return olderAlpine;
+		};
+		const alpineBase = await baseLag(hcl, { pin: 'RUNTIME_IMAGE', source: 'ALPINE_IMAGE' }, bakeAt);
+		assert.equal(alpineBase.lags, true);
+		assert.equal(alpineBase.built, olderAlpine);
+		assert.deepEqual(asked, [builtCommit]);
+		// The Debian base compares only its own OS pin.
+		const debianBase = await baseLag(
+			hcl,
+			{ pin: 'DEBIAN_RUNTIME_IMAGE', source: 'DEBIAN_IMAGE' },
+			bakeAt,
+		);
+		assert.equal(debianBase.lags, false);
+	});
+
+	it('does not lag when the base is built from the current OS pin', async () => {
+		const result = await baseLag(
+			hcl,
+			{ pin: 'DEBIAN_RUNTIME_IMAGE', source: 'DEBIAN_IMAGE' },
+			async () => hcl.replace(alpine.digest, digest('0')),
+		);
+		assert.equal(result.lags, false);
+		const olderDebian = hcl.replace(debian.digest, digest('0'));
+		const lagging = await baseLag(
+			hcl,
+			{ pin: 'DEBIAN_RUNTIME_IMAGE', source: 'DEBIAN_IMAGE' },
+			async () => olderDebian,
+		);
+		assert.equal(lagging.lags, true);
+	});
+
+	it('lags when the tag of the base has no commit', async () => {
+		const pin = readPin(hcl, 'RUNTIME_IMAGE');
+		const untagged = hcl.replace(pin.ref, `n8nio/base:26.15.1@${pin.digest}`);
+		const result = await baseLag(untagged, { pin: 'RUNTIME_IMAGE', source: 'ALPINE_IMAGE' }, () => {
+			throw new Error('no commit to read');
+		});
+		assert.deepEqual(result, { lags: true, built: null });
+	});
+});
+
+describe('chainAction', () => {
+	const alpine = readPin(hcl, 'ALPINE_IMAGE');
+	const lagging = async () => hcl.replace(alpine.digest, digest('0'));
+	const current = async () => hcl;
+	const action = (workflow, subject, bakeAt, anyCommit = false) =>
+		chainAction({ workflow, subject, anyCommit, hcl, bakeAt });
+
+	it('continues the base chain while a base pin lags its OS pin, whatever the commit subject', async () => {
+		assert.equal(
+			await action('build-base-image.yml', 'build: Edited title (#45100)', lagging),
+			'pin',
+		);
+		assert.equal(
+			await action('build-base-image.yml', 'fix(core): Other PR (#45101)', lagging),
+			'pin',
+		);
+	});
+
+	it('stops the base chain when each base pin is built from its OS pin', async () => {
+		assert.equal(
+			await action(
+				'build-base-image.yml',
+				'build: Update base image digests with fewer OS findings (#45000)',
+				current,
+			),
+			null,
+		);
+	});
+
+	it('starts the Node chain from the merge of the Node PR', async () => {
+		assert.equal(
+			await action('build-base-image.yml', 'build: Update Node to 26.16.0 (#45004)', lagging),
+			'node',
+		);
+		assert.equal(
+			await action('build-node-pc-image.yml', 'build: Update Node to 26.16.0 (#45004)', current),
+			'node',
+		);
+	});
+
+	it('continues the Node builder chain only from the merge of a refresh PR', async () => {
+		assert.equal(
+			await action(
+				'build-node-pc-image.yml',
+				'build: Update base image digests with fewer OS findings (#45000)',
+				current,
+			),
+			'pin',
+		);
+		assert.equal(
+			await action('build-node-pc-image.yml', 'build: Edited title (#45100)', lagging),
+			null,
+		);
+	});
+
+	it('plans the pins of any commit for a preview', async () => {
+		assert.equal(await action('build-base-image.yml', '', current, true), 'pin');
 	});
 });
 
