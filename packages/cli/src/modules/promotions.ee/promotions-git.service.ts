@@ -1297,8 +1297,10 @@ const REMOTE_GIT_FAILURES: GitFailures = [
 		cause: 'push_rejected',
 		message:
 			'The Git host rejected the push. Check the branch protection and push rules of the branch on the Git host.',
-		// simple-git pushes with --porcelain. A server hook declined it, for example branch protection.
-		lines: [/^!\t\S+:\S+\t\[remote rejected\] \((?:pre-receive|protected branch) hook declined\)$/],
+		// simple-git pushes with --porcelain. The server refused the update, for example branch protection or a ruleset. Git's own technical errors are not a refusal.
+		lines: [
+			/^!\t\S+:\S+\t\[remote rejected\] \((?!(?:n\/a \()?(?:failed to (?:update ref|lock|write)|incorrect old value provided|unpacker error|missing necessary objects|unable to migrate objects|transaction failed to start|atomic transaction failed|bad pack|shallow error|unknown failure)).+\)$/,
+		],
 	},
 	{
 		cause: 'branch_behind',
