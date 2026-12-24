@@ -147,6 +147,28 @@ export function formatTime(seconds: number): string {
 	return `${new Date(seconds * 1000).toISOString().slice(0, 19)}Z`;
 }
 
+/**
+ * Writes times in a time zone, with its offset: `2026-12-15T04:00:00-05:00`, or `Z` for no offset.
+ * `undefined` when the name is not a time zone.
+ */
+export function timeWriter(zone: string): ((seconds: number) => string) | undefined {
+	let format: Intl.DateTimeFormat;
+	try {
+		format = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' });
+	} catch {
+		return undefined;
+	}
+	return (seconds) => {
+		const parts = format.formatToParts(seconds * 1000);
+		// `GMT-05:00`. For no offset, `GMT+00:00` or `GMT`.
+		const name = parts.find((part) => part.type === 'timeZoneName')?.value ?? '';
+		const [, sign, hours, minutes] = /^GMT([+-])(\d{2}):(\d{2})/.exec(name) ?? [];
+		if (!sign || `${hours}${minutes}` === '0000') return formatTime(seconds);
+		const offset = (Number(hours) * 3600 + Number(minutes) * 60) * (sign === '-' ? -1 : 1);
+		return `${formatTime(seconds + offset).slice(0, -1)}${sign}${hours}:${minutes}`;
+	};
+}
+
 export function timeSeconds(time: EventTime): number | undefined {
 	const raw = time.date ?? time.dateTime;
 	return raw === undefined ? undefined : parseTimestamp(raw);

@@ -34,9 +34,9 @@ Then add the provider to `BUILT_IN_PROVIDERS` in `src/providers/registry.ts` and
 
 Differences of `google-calendar` from Google that an agent can see:
 
-- A `dateTime` is saved in UTC. The reply keeps the `timeZone` name, but gives the time in UTC
-  (`Z`), not in that zone. An all-day event starts and ends at midnight UTC for `timeMin` and
-  `timeMax`.
+- The primary calendar is in UTC, so a `dateTime` is in UTC (`Z`) unless the request has a
+  `timeZone` parameter. The `timeZone` of an event is the zone that the node sent, as for Google.
+  An all-day event starts and ends at midnight UTC for `timeMin` and `timeMax`.
 - `nextSyncToken` holds the time of the last page only, not the query. A change to an earlier
   page while the client reads the next pages is not in the next list with that token.
 

@@ -132,6 +132,39 @@ describe('Google Calendar', () => {
 		expect(event.start).toEqual({ dateTime: '2026-12-15T09:00:00Z', timeZone: 'UTC' });
 	});
 
+	it('gives the times in the zone of the timeZone parameter, and keeps the zone of the event', async () => {
+		await create(meeting('2026-12-15T09:00:00Z', '2026-12-15T10:00:00Z', { id: 'winter1' }));
+		await create(meeting('2026-07-15T02:00:00Z', '2026-07-15T03:00:00Z', { id: 'summer1' }));
+		const query = `?timeZone=${encodeURIComponent('America/New_York')}`;
+
+		const event = bodyOf(await api('GET', `${EVENTS}/winter1${query}`));
+		expect(event).toMatchObject({
+			start: { dateTime: '2026-12-15T04:00:00-05:00', timeZone: 'Europe/Berlin' },
+			end: { dateTime: '2026-12-15T05:00:00-05:00', timeZone: 'Europe/Berlin' },
+			created: expect.stringMatching(/Z$/),
+		});
+		const list = bodyOf(await api('GET', `${EVENTS}${query}`));
+		expect(list.timeZone).toBe('UTC');
+		expect(list.items?.map((item) => item.start)).toEqual([
+			{ dateTime: '2026-07-14T22:00:00-04:00', timeZone: 'Europe/Berlin' },
+			{ dateTime: '2026-12-15T04:00:00-05:00', timeZone: 'Europe/Berlin' },
+		]);
+		// Without the parameter, the times are in the zone of the calendar: UTC.
+		expect(bodyOf(await api('GET', `${EVENTS}/winter1`)).start).toEqual({
+			dateTime: '2026-12-15T09:00:00Z',
+			timeZone: 'Europe/Berlin',
+		});
+	});
+
+	it('refuses a timeZone parameter that is not a time zone', async () => {
+		await create(meeting('2026-12-15T09:00:00Z', '2026-12-15T10:00:00Z', { id: 'winter1' }));
+		for (const url of [EVENTS, `${EVENTS}/winter1`]) {
+			const reply = await api('GET', `${url}?timeZone=Nowhere`);
+			expect(reply?.statusCode).toBe(400);
+			expect(bodyOf(reply).error).toMatchObject({ message: 'invalid timeZone' });
+		}
+	});
+
 	it('creates an all-day event', async () => {
 		const event = await create({
 			id: 'holiday1',

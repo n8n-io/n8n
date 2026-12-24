@@ -23,6 +23,7 @@ import {
 	put,
 	text,
 	timeSeconds,
+	timeWriter,
 } from './model';
 import {
 	apiError,
@@ -72,12 +73,22 @@ export function events(
 	if (id === undefined) return badRequest('invalid eventId', 'invalid');
 	if (method === 'GET') {
 		const event = findEvent(context, calendar, id);
-		return event ? reply(200, eventJson(event, calendar)) : notFound('event');
+		if (!event) return notFound('event');
+		const write = responseTimes(request.query, calendar);
+		return write ? reply(200, eventJson(event, calendar, write)) : badRequest('invalid timeZone');
 	}
 	if (method === 'PATCH' || method === 'PUT') return patchEvent(context, request, calendar, id);
 	if (method === 'DELETE') return deleteEvent(context, calendar, id);
 	return methodNotAllowed();
 }
+
+/**
+ * How `get` and `list` write the event times: in the zone of the `timeZone` parameter, or else of
+ * the calendar. The `timeZone` of an event is its own zone, so it can differ from the offset.
+ * https://developers.google.com/workspace/calendar/api/concepts/events-calendars#calendar_time_zone
+ */
+const responseTimes = (query: URLSearchParams, calendar: Calendar) =>
+	timeWriter(query.get('timeZone') || calendar.timeZone);
 
 function findEvent(context: ServiceContext, calendar: Calendar, id: string) {
 	return context.store.get(KIND.event, eventKey(calendar.id, id)) as CalendarEvent | undefined;
@@ -262,7 +273,15 @@ function applyFields(body: Record<string, unknown>, event: CalendarEvent): strin
 	return undefined;
 }
 
-export function eventJson(event: CalendarEvent, calendar: Calendar): Record<string, unknown> {
+export function eventJson(
+	event: CalendarEvent,
+	calendar: Calendar,
+	writeTime = timeWriter(calendar.timeZone) ?? formatTime,
+): Record<string, unknown> {
+	const time = (value: EventTime): EventTime => {
+		const seconds = value.dateTime === undefined ? undefined : timeSeconds(value);
+		return seconds === undefined ? value : { ...value, dateTime: writeTime(seconds) };
+	};
 	const person = (email: string) => ({
 		email,
 		self: email.toLowerCase() === calendar.owner.toLowerCase(),
@@ -281,8 +300,8 @@ export function eventJson(event: CalendarEvent, calendar: Calendar): Record<stri
 		...optional('summary', 'description', 'location'),
 		creator: person(event.creator),
 		organizer: person(event.organizer),
-		start: event.start,
-		end: event.end,
+		start: time(event.start),
+		end: time(event.end),
 		...optional('colorId', 'transparency', 'visibility', 'hangoutLink'),
 		sequence: event.sequence,
 		iCalUID: event.iCalUID,
@@ -362,6 +381,8 @@ function listEvents(
 ): ServiceReply {
 	const options = listOptions(request.query);
 	if (typeof options === 'string') return badRequest(options);
+	const write = responseTimes(request.query, calendar);
+	if (!write) return badRequest('invalid timeZone');
 	const found = eventsOf(context, calendar).filter((event) => matches(event, options));
 	if (options.orderBy === 'startTime') {
 		found.sort((a, b) => (timeSeconds(a.start) ?? 0) - (timeSeconds(b.start) ?? 0));
@@ -376,7 +397,7 @@ function listEvents(
 		summary: calendar.summary,
 		timeZone: calendar.timeZone,
 		updated: formatTime(nowSeconds(context)),
-		items: page.map((event) => eventJson(event, calendar)),
+		items: page.map((event) => eventJson(event, calendar, write)),
 		// The sync token is the time of the last page, in the format of a page token. It does
 		// not hold the query, as a Google token does. A change to an earlier page while the
 		// client reads the next pages is older than the token, so a list with it misses it.
