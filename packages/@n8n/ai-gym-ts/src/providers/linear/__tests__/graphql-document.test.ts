@@ -2,6 +2,7 @@ import {
 	argBool,
 	argInt,
 	argStr,
+	argStrings,
 	type Doc,
 	filterFields,
 	filterIsNull,
@@ -84,6 +85,24 @@ describe('the arguments', () => {
 
 		expect(argStr(doc, 'title', 256)).toBe('From a variable');
 		expect(argInt(doc, 'priority')).toBe(1);
+	});
+
+	it('reads a list of strings from an input variable, a variable or a literal', () => {
+		const labels = (value: string, vars: Record<string, unknown> = {}) =>
+			argStrings(
+				parse(`mutation { issueCreate(input: ${value}) { success } }`, vars),
+				'labelIds',
+				4,
+			);
+
+		expect(labels('$i', { i: { labelIds: ['a', 'b'] } })).toEqual(['a', 'b']);
+		expect(labels('{ labelIds: $l }', { l: ['a'] })).toEqual(['a']);
+		expect(labels('{ labelIds: ["a", $l "c"] }', { l: 'b' })).toEqual(['a', 'b', 'c']);
+		expect(labels('{ labelIds: "a" }')).toEqual(['a']);
+		expect(labels('{ labelIds: [] }')).toEqual([]);
+		expect(labels('$i', { i: { labelIds: [5, 'too long'] } })).toEqual(['', '']);
+		expect(labels('$i', { i: { labelIds: null } })).toBeUndefined();
+		expect(labels('{ title: "x" }')).toBeUndefined();
 	});
 
 	it('reads a value of the wrong type, null, or longer than its buffer as absent', () => {
