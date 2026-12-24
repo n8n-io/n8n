@@ -1,0 +1,35 @@
+packages/quality/environments/containers/services/types.ts
+  s_906a9bfb3ca868::t_b78b3acc54aa51 87-88
+packages/quality/environments/containers/stack.ts
+  s_906a9bfb3ca868::t_5a3adff905383c 405,727
+packages/quality/testing/fault-harness/src/multi-main.test.ts
+  s_906a9bfb3ca868::t_178d8c06f54c39 1-62
+packages/quality/testing/fault-harness/src/multi-main.ts
+  s_906a9bfb3ca868::t_4f80724142f05e 5,39,42-45,49-52
+packages/quality/testing/fault-harness/src/process.ts
+  s_906a9bfb3ca868::t_3145e6f1e2b04c 76-79
+packages/quality/testing/fault-harness/src/stack.test.ts
+  s_906a9bfb3ca868::t_ae5230ac674780 71-81
+packages/quality/testing/fault-harness/src/stack.ts
+  s_906a9bfb3ca868::t_7b6944e18685d7 112
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/multi-main-leader-frozen.spec.ts
+  s_906a9bfb3ca868::t_6e6eced3d0c4ec 16-17,77
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/multi-main-leader-killed.spec.ts
+  s_906a9bfb3ca868::t_e15555d02f846e 51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "056225ab2052444a75da142d16d16ecdd5f965b6",
+  "prompts": {},
+  "sessions": {
+    "s_906a9bfb3ca868": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fd1f754a-b457-48c2-847c-561d12e99eda",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
