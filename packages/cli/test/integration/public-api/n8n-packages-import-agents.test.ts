@@ -1168,6 +1168,8 @@ it.each([
 				{
 					id,
 					scope: 'project',
+					availableToAssistant: false,
+					availableToMCP: false,
 					snapshots: [
 						{
 							versionId,

@@ -132,7 +132,9 @@ it.each([true, false])(
 	'writes the availability of a selected Skill only during preview (%s)',
 	async (preview) => {
 		vi.stubEnv('N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS', String(preview));
-		onTestFinished(() => vi.unstubAllEnvs());
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
 		const skills = mock<SkillService>();
 		const access = mock<SkillAccessService>();
 		access.accessCheck.mockResolvedValue(() => true);
