@@ -163,6 +163,62 @@ describe('WorkflowIndexService', () => {
 			);
 		});
 
+		it('should not write a key that is too long for the index, and write the other rows', async () => {
+			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
+			const workflow = createWorkflow([
+				createNode({
+					id: 'node-1',
+					type: 'n8n-nodes-base.webhook',
+					parameters: { path: 'a'.repeat(256) },
+				}),
+				createNode({
+					id: 'node-2',
+					type: 'n8n-nodes-base.executeWorkflow',
+					parameters: { workflowId: 'b'.repeat(256) },
+				}),
+				createNode({ id: 'node-3', type: 'n8n-nodes-base.errorTrigger' }),
+			]);
+
+			await service.updateIndexForDraft(workflow);
+
+			const [, dependencies] =
+				mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mock.calls[0];
+			expect(dependencies.dependencies.map((d) => [d.dependencyType, d.dependencyKey])).toEqual([
+				['nodeType', 'n8n-nodes-base.webhook'],
+				['nodeType', 'n8n-nodes-base.executeWorkflow'],
+				['nodeType', 'n8n-nodes-base.errorTrigger'],
+			]);
+			expect(mockLogger.warn).toHaveBeenCalledWith(
+				'Not indexing a webhookPath dependency of workflow workflow-123, because its key is longer than 255 characters',
+			);
+		});
+
+		it('should index the other nodes when one node cannot be indexed', async () => {
+			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
+			const brokenNode = createNode({ id: 'node-1', type: 'n8n-nodes-base.httpRequest' });
+			Object.defineProperty(brokenNode, 'credentials', {
+				get() {
+					throw new Error('Unexpected content');
+				},
+			});
+			const workflow = createWorkflow([
+				brokenNode,
+				createNode({ id: 'node-2', type: 'n8n-nodes-base.errorTrigger' }),
+			]);
+
+			await service.updateIndexForDraft(workflow);
+
+			const [, dependencies] =
+				mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mock.calls[0];
+			expect(dependencies.dependencies.map((d) => d.dependencyKey)).toEqual([
+				'n8n-nodes-base.httpRequest',
+				'n8n-nodes-base.errorTrigger',
+			]);
+			expect(mockLogger.warn).toHaveBeenCalledWith(
+				'Failed to index node node-1 of workflow workflow-123: Unexpected content',
+			);
+		});
+
 		it('should handle repository errors gracefully', async () => {
 			const error = new Error('Database error');
 			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockRejectedValue(error);
@@ -987,7 +1043,10 @@ describe('WorkflowIndexService', () => {
 			await service.buildIndex();
 
 			// Verify findWorkflowsNeedingIndexing was called with correct pagination
-			expect(mockWorkflowRepository.findWorkflowsNeedingIndexing).toHaveBeenCalledWith(10); // default batch size
+			expect(mockWorkflowRepository.findWorkflowsNeedingIndexing).toHaveBeenCalledWith(
+				10, // default batch size
+				undefined,
+			);
 
 			// Verify updateDependenciesForWorkflow was called for each workflow
 			expect(mockWorkflowDependencyRepository.updateDependenciesForWorkflow).toHaveBeenCalledTimes(
@@ -1040,19 +1099,22 @@ describe('WorkflowIndexService', () => {
 
 			await serviceWithSmallBatch.buildIndex();
 
-			// Verify findWorkflowsNeedingIndexing was called 3 times with correct pagination
+			// Each batch starts after the last workflow of the batch before it
 			expect(mockWorkflowRepository.findWorkflowsNeedingIndexing).toHaveBeenCalledTimes(3);
 			expect(mockWorkflowRepository.findWorkflowsNeedingIndexing).toHaveBeenNthCalledWith(
 				1,
 				batchSize,
+				undefined,
 			);
 			expect(mockWorkflowRepository.findWorkflowsNeedingIndexing).toHaveBeenNthCalledWith(
 				2,
 				batchSize,
+				'workflow-1',
 			);
 			expect(mockWorkflowRepository.findWorkflowsNeedingIndexing).toHaveBeenNthCalledWith(
 				3,
 				batchSize,
+				'workflow-3',
 			);
 
 			// Verify all 5 workflows were processed
@@ -1066,6 +1128,51 @@ describe('WorkflowIndexService', () => {
 					{},
 				);
 			}
+		});
+
+		it('should continue after a batch of workflows that it could not index', async () => {
+			const batchSize = 2;
+			const serviceWithSmallBatch = new WorkflowIndexService(
+				mockWorkflowDependencyRepository,
+				mockWorkflowRepository,
+				mockEventService,
+				mockLogger,
+				mockErrorReporter,
+				mockTracing,
+				createWorkflowsConfig({ indexingBatchSize: batchSize }),
+			);
+			const workflows = Array.from({ length: 3 }, (_, i) => {
+				const workflow = createWorkflowEntity([
+					createNode({ id: `node-${i}`, type: 'n8n-nodes-base.manualTrigger' }),
+				]);
+				workflow.id = `workflow-${i}`;
+				return workflow;
+			});
+			// A workflow that could not be indexed still needs indexing, so a finder without a
+			// cursor returns it again.
+			mockWorkflowRepository.findWorkflowsNeedingIndexing.mockImplementation(
+				async (_batchSize, afterId) =>
+					workflows.filter((workflow) => afterId === undefined || workflow.id > afterId),
+			);
+			mockWorkflowRepository.findWorkflowsNeedingPublishedVersionIndexing.mockResolvedValue([]);
+			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockImplementation(
+				async (workflowId) => {
+					if (workflowId === 'workflow-2') return true;
+					throw new Error('Database error');
+				},
+			);
+
+			await serviceWithSmallBatch.buildIndex();
+
+			expect(mockWorkflowDependencyRepository.updateDependenciesForWorkflow).toHaveBeenCalledWith(
+				'workflow-2',
+				expect.any(Object),
+				{},
+			);
+			expect(mockWorkflowRepository.findWorkflowsNeedingIndexing).toHaveBeenCalledTimes(2);
+			expect(mockLogger.warn).toHaveBeenCalledWith(
+				'Could not index 2 draft workflows. The next start of a main instance tries again.',
+			);
 		});
 	});
 });

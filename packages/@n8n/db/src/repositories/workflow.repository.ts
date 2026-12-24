@@ -2371,15 +2371,16 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 
 	/**
 	 * Find workflows that need draft indexing - unindexed (no draft entries in workflow_dependency),
-	 * outdated (versionCounter > workflowVersionId in workflow_dependency for drafts), or indexed
+	 * outdated (versionCounter <> workflowVersionId in workflow_dependency for drafts), or indexed
 	 * by an older indexer version (indexVersionId < WORKFLOW_DEPENDENCY_INDEX_VERSION).
 	 *
-	 * NOTE: we use a simple batch limit instead of proper pagination because we use this
-	 * method to retrieve workflows and then index them immediately - so they won't be returned
-	 * again in the next call anyway.
-	 *
+	 * The result is ordered by id. Give `afterId` to get the next page: a workflow that could not
+	 * be indexed is returned again, so a caller that only uses the batch limit can loop.
 	 */
-	async findWorkflowsNeedingIndexing(batchSize?: number): Promise<WorkflowEntity[]> {
+	async findWorkflowsNeedingIndexing(
+		batchSize?: number,
+		afterId?: string,
+	): Promise<WorkflowEntity[]> {
 		const qb = this.createQueryBuilder('workflow');
 		const workflowIdAlias = 'workflowId';
 		const maxVersionIdAlias = 'maxVersionId';
@@ -2416,13 +2417,25 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 
 		// Include workflows that are either:
 		// 1. Unindexed (no draft dependency entries exist)
-		// 2. Outdated (workflow version is newer than indexed version)
+		// 2. Outdated (the indexed version is not the workflow version). An indexed version above
+		//    the workflow version comes from an older import that lowered the version counter.
 		// 3. Indexed by an older indexer version
-		qb.where(`${qb.escape(depAlias)}.${qb.escape(workflowIdAlias)} IS NULL`)
-			.orWhere(`workflow.versionCounter > ${qb.escape(depAlias)}.${qb.escape(maxVersionIdAlias)}`)
-			.orWhere(`${qb.escape(depAlias)}.${qb.escape(minIndexVersionAlias)} < :indexVersion`, {
-				indexVersion: WORKFLOW_DEPENDENCY_INDEX_VERSION,
-			});
+		qb.where(
+			new Brackets((sub) => {
+				sub
+					.where(`${qb.escape(depAlias)}.${qb.escape(workflowIdAlias)} IS NULL`)
+					.orWhere(
+						`workflow.versionCounter <> ${qb.escape(depAlias)}.${qb.escape(maxVersionIdAlias)}`,
+					)
+					.orWhere(`${qb.escape(depAlias)}.${qb.escape(minIndexVersionAlias)} < :indexVersion`, {
+						indexVersion: WORKFLOW_DEPENDENCY_INDEX_VERSION,
+					});
+			}),
+		);
+		if (afterId !== undefined) {
+			qb.andWhere('workflow.id > :afterId', { afterId });
+		}
+		qb.orderBy('workflow.id', 'ASC');
 		if (batchSize) {
 			qb.limit(batchSize);
 		}
@@ -2438,9 +2451,12 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	 *   or the matching rows were written by an older indexer version
 	 *
 	 * This includes the activeVersion relation for efficiency.
+	 *
+	 * The result is ordered by id. Give `afterId` to get the next page.
 	 */
 	async findWorkflowsNeedingPublishedVersionIndexing(
 		batchSize?: number,
+		afterId?: string,
 	): Promise<WorkflowEntity[]> {
 		const qb = this.createQueryBuilder('workflow');
 		const depAlias = 'dep';
@@ -2486,6 +2502,10 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		qb.leftJoin('workflow.activeVersion', 'activeVersion');
 		qb.addSelect(['activeVersion.versionId', 'activeVersion.nodes']);
 
+		if (afterId !== undefined) {
+			qb.andWhere('workflow.id > :afterId', { afterId });
+		}
+		qb.orderBy('workflow.id', 'ASC');
 		if (batchSize) {
 			qb.limit(batchSize);
 		}

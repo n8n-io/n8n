@@ -366,6 +366,53 @@ describe('WorkflowIndexService Integration', () => {
 			expect(keysOf(errorWorkflow.id)).toEqual(['n8n-nodes-base.errorTrigger']);
 		});
 
+		it('should index the other rows of a workflow when a key is too long for the index', async () => {
+			// Postgres rejects a value longer than the `dependencyKey` column, and with it all
+			// rows of the insert.
+			const longPathWebhookNode: INode = { ...webhookNode, parameters: { path: 'a'.repeat(300) } };
+			const errorTriggerNode: INode = {
+				id: 'node-5',
+				name: 'Error Trigger',
+				type: 'n8n-nodes-base.errorTrigger',
+				typeVersion: 1,
+				position: [0, 0],
+				parameters: {},
+			};
+			const workflow = await createWorkflow({ nodes: [longPathWebhookNode, errorTriggerNode] });
+			await workflowDependencyRawRepo.delete({});
+
+			await workflowIndexService.updateIndexForDraft(workflow);
+
+			const deps = await workflowDependencyRawRepo.find({ where: { workflowId: workflow.id } });
+			expect(getDependencyKeys(deps, 'nodeType').sort()).toEqual([
+				'n8n-nodes-base.errorTrigger',
+				'n8n-nodes-base.webhook',
+			]);
+			expect(getDependencyKeys(deps, 'webhookPath')).toEqual([]);
+		});
+
+		it('should replace rows of a version above the version counter of the workflow', async () => {
+			// An older import could lower the version counter below the version of the index rows.
+			const workflow = await createWorkflow({ nodes: [manualTriggerNode] });
+			const { versionCounter } = await workflowRepository.findOneByOrFail({ id: workflow.id });
+			await workflowDependencyRawRepo.delete({});
+			await workflowDependencyRawRepo.insert({
+				workflowId: workflow.id,
+				workflowVersionId: versionCounter + 5,
+				publishedVersionId: null,
+				dependencyType: 'nodeType',
+				dependencyKey: 'n8n-nodes-base.errorTrigger',
+				dependencyInfo: null,
+				indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
+			});
+
+			await workflowIndexService.buildIndex();
+
+			const deps = await workflowDependencyRawRepo.find({ where: { workflowId: workflow.id } });
+			expect(getDependencyKeys(deps, 'nodeType')).toEqual(['n8n-nodes-base.manualTrigger']);
+			expect(deps.map((d) => d.workflowVersionId)).toEqual([versionCounter]);
+		});
+
 		it('should remove published dependencies of unpublished workflows', async () => {
 			const publishedWorkflow = await createWorkflow({ nodes: [httpRequestNode] });
 			await createWorkflowHistory(publishedWorkflow);

@@ -1615,11 +1615,8 @@ export class WorkflowService {
 				connections: versionToActivate.connections,
 			});
 
-			await this._indexPublishedVersion(
-				activatedWorkflow,
-				versionIdToActivate,
-				versionToActivate.nodes,
-			);
+			// The hook can change `versionToActivate.nodes`; index the nodes that are registered.
+			await this._indexPublishedVersion(activatedWorkflow, versionIdToActivate, nodesToPublish);
 
 			this.eventService.emit('workflow-activated', {
 				user,

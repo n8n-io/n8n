@@ -2,10 +2,12 @@ import { DatabaseConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import {
 	DataSource,
+	Equal,
 	In,
 	IsNull,
 	LessThan,
 	LessThanOrEqual,
+	MoreThan,
 	Not,
 	type EntityManager,
 } from '@n8n/typeorm';
@@ -383,8 +385,26 @@ export class WorkflowDependencyRepository {
 			indexVersionId: LessThan(WORKFLOW_DEPENDENCY_INDEX_VERSION),
 			publishedVersionId: publishedVersionCondition,
 		});
-		const deletedCount =
-			(outdatedVersionResult.affected ?? 0) + (outdatedIndexResult.affected ?? 0);
+		let deletedCount = (outdatedVersionResult.affected ?? 0) + (outdatedIndexResult.affected ?? 0);
+
+		// Rows for a version above the current version are stale: an older import lowered the
+		// version counter. Replace them, and the rows of the current version with them, so that
+		// the insert below does not add a second set.
+		if (isCurrentVersion) {
+			const staleNewerResult = await tx.delete(WorkflowDependency, {
+				workflowId,
+				workflowVersionId: MoreThan(dependencies.workflowVersionId),
+				publishedVersionId: publishedVersionCondition,
+			});
+			if ((staleNewerResult.affected ?? 0) > 0) {
+				const currentResult = await tx.delete(WorkflowDependency, {
+					workflowId,
+					workflowVersionId: Equal(dependencies.workflowVersionId),
+					publishedVersionId: publishedVersionCondition,
+				});
+				deletedCount += (staleNewerResult.affected ?? 0) + (currentResult.affected ?? 0);
+			}
+		}
 
 		// If we deleted something, the incoming rows are newer - proceed with insert
 		if (deletedCount > 0) {

@@ -911,6 +911,36 @@ describe('workflow publication outbox', () => {
 			expect(publishedVersion).toBeNull();
 		});
 
+		test('should index the nodes of the version, not the nodes a hook adds', async () => {
+			const owner = await createOwner();
+			const workflow = await createWorkflowWithHistory({}, owner);
+			externalHooks.run.mockImplementation(async (hookName, hookParameters) => {
+				if (hookName !== 'workflow.activate') return;
+				const [candidate] = hookParameters as unknown as [WorkflowEntity];
+				candidate.nodes.push({
+					id: 'hook-node',
+					name: 'Added by hook',
+					type: 'n8n-nodes-base.errorTrigger',
+					typeVersion: 1,
+					position: [0, 0],
+					parameters: {},
+				});
+			});
+
+			try {
+				await workflowService.activateWorkflow(owner, workflow.id);
+			} finally {
+				externalHooks.run.mockReset();
+			}
+
+			const rows = await Container.get(DataSource).getRepository(WorkflowDependency).findBy({
+				workflowId: workflow.id,
+				publishedVersionId: workflow.versionId,
+				dependencyType: 'nodeType',
+			});
+			expect(rows.map((row) => row.dependencyKey)).toEqual(workflow.nodes.map((node) => node.type));
+		});
+
 		test('should supersede the pending outbox record when activating a new version', async () => {
 			const owner = await createOwner();
 			const workflow = await createWorkflowWithHistory({}, owner);

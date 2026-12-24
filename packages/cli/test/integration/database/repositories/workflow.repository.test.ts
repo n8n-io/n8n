@@ -404,6 +404,45 @@ describe('WorkflowRepository', () => {
 			expect(workflowIds).not.toContain(currentWorkflow.id);
 		});
 
+		it('should return workflows whose rows are for a version above the version counter', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			// An older import could lower the version counter below the version of the index rows.
+			const workflow = await createWorkflow({ versionCounter: 2, nodes: [] });
+			await Container.get(DataSource).getRepository(WorkflowDependency).insert({
+				workflowId: workflow.id,
+				workflowVersionId: 7,
+				publishedVersionId: null,
+				dependencyType: 'nodeType',
+				dependencyKey: 'n8n-nodes-base.errorTrigger',
+				dependencyInfo: null,
+				indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
+			});
+
+			const workflowsNeedingIndexing = await workflowRepository.findWorkflowsNeedingIndexing();
+
+			expect(workflowsNeedingIndexing.map((w) => w.id)).toEqual([workflow.id]);
+		});
+
+		it('should return only the workflows after the given id, ordered by id', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			const ids: string[] = [];
+			for (let i = 0; i < 3; i++) {
+				ids.push((await createWorkflow({ versionCounter: 1, nodes: [] })).id);
+			}
+			const [firstId, ...laterIds] = (await workflowRepository.findWorkflowsNeedingIndexing()).map(
+				(w) => w.id,
+			);
+
+			const workflowsNeedingIndexing = await workflowRepository.findWorkflowsNeedingIndexing(
+				10,
+				firstId,
+			);
+
+			expect(laterIds).toHaveLength(2);
+			expect(new Set([firstId, ...laterIds])).toEqual(new Set(ids));
+			expect(workflowsNeedingIndexing.map((w) => w.id)).toEqual(laterIds);
+		});
+
 		it('should respect the batch size limit', async () => {
 			//
 			// ARRANGE
