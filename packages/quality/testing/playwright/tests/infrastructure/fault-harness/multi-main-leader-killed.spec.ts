@@ -4,7 +4,6 @@ import {
 	atMost,
 	currentLeader,
 	fastLeaderElection,
-	finishedAt,
 	is,
 	LEADER_HOOKS,
 	leadershipEvents,
@@ -49,14 +48,7 @@ test(
 		const handoverMs = await handover;
 		s.mark('follower-took-over', handoverMs);
 
-		const events = [
-			...(await leadershipEvents(harness)),
-			{
-				instance: leader.name,
-				at: await finishedAt(leader.container),
-				role: 'follower' as const,
-			},
-		];
+		const events = await leadershipEvents(harness);
 		s.set({ leader: leader.name, handoverMs, events, leaderKey: await harness.redis.leader() });
 
 		s.verify({

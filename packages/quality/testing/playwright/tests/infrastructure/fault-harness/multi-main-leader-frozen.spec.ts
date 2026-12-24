@@ -13,8 +13,8 @@ import {
 	type ScenarioFixtures,
 } from '@n8n/fault-harness';
 
-const TTL_S = 4;
-const INTERVAL_S = 1;
+const TTL_S = 8;
+const INTERVAL_S = 3;
 const TAKEOVER_LIMIT_MS = (TTL_S + 2 * INTERVAL_S) * 1000 + 2000;
 const STEP_DOWN_LIMIT_MS = INTERVAL_S * 1000 + 2000;
 
@@ -74,7 +74,7 @@ test(
 		s.verify({
 			always: [
 				['takeover within the lease and two checks', takeoverMs, atMost(TAKEOVER_LIMIT_MS)],
-				['step-down within one check after thaw', stepDownMs, atMost(STEP_DOWN_LIMIT_MS)],
+				['step-down within one check interval after thaw', stepDownMs, atMost(STEP_DOWN_LIMIT_MS)],
 			],
 		});
 	},

@@ -6,7 +6,6 @@ export { network } from './network';
 export {
 	enqueuedIds,
 	exitOrKill,
-	finishedAt,
 	freeze,
 	msUntilLog,
 	signal,

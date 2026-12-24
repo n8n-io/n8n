@@ -2,7 +2,7 @@ import { parseHookLine } from './hooks/control';
 import type { HookSpec } from './hooks/spec';
 import { FILES } from './hooks/spec';
 import type { LeadershipEvent } from './invariants';
-import { logs, until } from './process';
+import { finishedAt, logs, until } from './process';
 import type { HarnessStack } from './stack';
 
 const leaderHook = (point: string, method: string): HookSpec => ({
@@ -36,16 +36,20 @@ const ROLES = new Map<string, LeadershipEvent['role']>([
 const mains = (harness: HarnessStack) =>
 	harness.n8nContainers().filter(({ name }) => name.startsWith('main'));
 
-/** Leadership events of every main, read from their logs. */
+/** Leadership events of every main, read from their logs; the last exit of a main also ends its term. */
 export async function leadershipEvents(harness: HarnessStack): Promise<LeadershipEvent[]> {
 	const all = await Promise.all(
-		mains(harness).map(async ({ name, container }) =>
-			(await logs(container)).split('\n').flatMap((line): LeadershipEvent[] => {
+		mains(harness).map(async ({ name, container }) => {
+			const text = await logs(container);
+			const exitedAt = await finishedAt(container);
+			const events = text.split('\n').flatMap((line): LeadershipEvent[] => {
 				const hit = parseHookLine(line);
 				const role = hit?.event === 'hit' ? ROLES.get(hit.point) : undefined;
 				return hit && role ? [{ instance: name, at: hit.at, role }] : [];
-			}),
-		),
+			});
+			if (exitedAt !== undefined) events.push({ instance: name, at: exitedAt, role: 'follower' });
+			return events;
+		}),
 	);
 	return all.flat().sort((a, b) => a.at - b.at);
 }

@@ -73,11 +73,10 @@ export async function waitForExit(
 	return undefined;
 }
 
-/** When the container's process last exited, on the Docker host's clock, which the container logs also use. */
-export async function finishedAt(container: Container): Promise<number> {
-	return Date.parse(
-		await docker('inspect', '--format', '{{.State.FinishedAt}}', container.getId()),
-	);
+/** When the container's process last exited, on the clock the container logs use, or undefined when it never exited. */
+export async function finishedAt(container: Container): Promise<number | undefined> {
+	const raw = await docker('inspect', '--format', '{{.State.FinishedAt}}', container.getId());
+	return raw.startsWith('0001-') ? undefined : Date.parse(raw);
 }
 
 /** Waits for the container to exit, and sends SIGKILL when it is still up at the timeout. */
