@@ -317,14 +317,14 @@ export class Xml implements INodeType {
 				}
 			} catch (error) {
 				if (this.continueOnFail()) {
-					items[itemIndex] = {
+					returnData.push({
 						json: {
 							error: error.message,
 						},
 						pairedItem: {
 							item: itemIndex,
 						},
-					};
+					});
 					continue;
 				}
 				throw error;
