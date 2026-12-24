@@ -31,8 +31,8 @@ import { branchOf, collectPullRequests } from './base-image-alerts.mjs';
 import {
 	PLATFORMS,
 	SEVERITIES,
-	UPSTREAM_GATE_STATUS,
 	distroOf,
+	isUpstreamGateStatus,
 	readPin,
 	scan,
 } from './base-image-candidates.mjs';
@@ -115,7 +115,8 @@ const has = (findings, key) => findings.some((finding) => keyOf(finding) === key
  * The status of the fix of one finding, in the order that a fix moves:
  * - `fix-merged`: the nightly image of the line no longer has it. The fix ships with the next release.
  * - `pr-open`: a refresh PR pins a digest that removes it.
- * - `in-72h-gate`: a digest removes it, and waits for the 72-hour gate.
+ * - `in-<hours>h-gate` (`in-72h-gate` by default): a digest removes it, and
+ *   waits for the upstream gate. The name tells the hours of UPSTREAM_GATE_HOURS.
  * - `publisher-check-failed`, `no-publish-time`: a digest removes it, but the refresh holds it back and sends an alert.
  * - `version-update`: a newer patch of the pinned tag removes it. A person updates the version.
  * - `no-upstream-fix`: the newest digest of the pinned tag still has it.
@@ -141,7 +142,10 @@ export function statusOf(key, image, { results, nightlyKeys, prs, runUrl, chains
 			const branch = branchOf(result);
 			return { status: 'pr-open', link: prs.find((pr) => pr.branch === branch)?.url ?? null };
 		}
-		if ([UPSTREAM_GATE_STATUS, 'unverified', 'no-publish-time'].includes(result.status)) {
+		if (
+			isUpstreamGateStatus(result.status) ||
+			['unverified', 'no-publish-time'].includes(result.status)
+		) {
 			const status = result.status === 'unverified' ? 'publisher-check-failed' : result.status;
 			return { status };
 		}
