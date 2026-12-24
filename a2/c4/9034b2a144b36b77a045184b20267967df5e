@@ -1,0 +1,23 @@
+packages/cli/src/license.ts
+  s_e5e0a49bf1799c::t_840de35da1a5fd 458,465-477
+  s_e5e0a49bf1799c::t_4248b48877eace 54-55
+  s_e5e0a49bf1799c::t_0f4e157383606b 56-57
+packages/cli/src/__tests__/license.test.ts
+  s_e5e0a49bf1799c::t_8d700f43c49a31 880-911
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a2c49034b2a144b36b77a045184b20267967df5e",
+  "prompts": {},
+  "sessions": {
+    "s_e5e0a49bf1799c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ece624f3-c1db-4076-ad58-e01a779d5afd",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jessie Auguste <jessie.auguste@n8n.io>"
+    }
+  }
+}
