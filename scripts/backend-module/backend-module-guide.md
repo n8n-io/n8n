@@ -56,7 +56,7 @@ Modules are managed via env vars:
 
 - To enable a module (activate it on instance startup), use the env var `N8N_ENABLED_MODULES`.
 - To disable a module (skip it on instance startup), use the env var `N8N_DISABLED_MODULES`.
-- Some modules are **default modules** so they are always enabled unless specifically disabled. To enable a module by default, add it [here](https://github.com/n8n-io/n8n/blob/c0360e52afe9db37d4dd6e00955fa42b0c851904/packages/%40n8n/backend-common/src/modules/module-registry.ts#L26).
+- Some modules are **default modules** so they are always enabled unless specifically disabled. To enable a module by default, set `default: true` for it in `packages/@n8n/backend-common/src/modules/module-manifest.ts`.
 
 Modules that are under a license flag are automatically skipped on startup if the instance is not licensed to use the feature.
 
@@ -378,7 +378,7 @@ A composition repository has no `find`, `save`, or `delete`, so tests cannot see
 - Add a license check to `LicenseState` at `packages/@n8n/backend-common/src/license-state.ts`
 - Add a migration (as discussed above) at `packages/@n8n/db/src/migrations`
 - Add request payload validation using `zod` at `@n8n/api-types`
-- Add a module to default modules at `packages/@n8n/backend-common/src/modules/module-registry.ts`
+- Set `default: true` for the module in `packages/@n8n/backend-common/src/modules/module-manifest.ts` to enable it by default
 
 2. License events (e.g. expiration) currently do not trigger module shutdown or initialization at runtime.
 

@@ -17,7 +17,7 @@ export const backendRegistrationFiles = (root) => ({
 		'backend-common',
 		'src',
 		'modules',
-		'modules.config.ts',
+		'module-manifest.ts',
 	),
 });
 
@@ -34,13 +34,17 @@ const files = (name) => [
 	['module.test.ts.template', `src/__tests__/${name}.module.test.ts`],
 ];
 
+/** Finds the entry of a module in `MODULE_MANIFEST`. The formatter removes quotes that a key does not need. */
+const isManifestEntry = (line, name) =>
+	line.startsWith(`\t'${name}': {`) || line.startsWith(`\t${name}: {`);
+
 /** Writes a built backend package and registers its lazy runtime import. */
 export const createBackend = ({ name, packageDir, substitutions, root = repoRoot }) => {
 	const packageName = `@n8n/backend-module-${name}`;
 	const target = backendRegistrationFiles(root);
 	const moduleNames = readFileSync(target.moduleNames, 'utf8');
 	const manifest = readFileSync(target.manifest, 'utf8');
-	const isKnownModule = moduleNames.split('\n').some((line) => line.trim() === `'${name}',`);
+	const isKnownModule = moduleNames.split('\n').some((line) => isManifestEntry(line, name));
 	const isRegisteredPackage = manifest.includes(`'${packageName}/module'`);
 
 	if (isKnownModule && !isRegisteredPackage) {
@@ -88,17 +92,19 @@ export const createBackend = ({ name, packageDir, substitutions, root = repoRoot
 		record(target.manifest, 'cli/src/modules/modules.manifest.ts (lazy registration)');
 	}
 
-	// The config validates N8N_ENABLED_MODULES and supplies the ModuleName union used by the manifest.
+	// The manifest validates N8N_ENABLED_MODULES and supplies the ModuleName union. Its last section
+	// holds the modules that are off by default.
 	if (
 		editLines(target.moduleNames, (lines) => {
-			if (lines.some((line) => line.trim() === `'${name}',`)) return undefined;
+			if (lines.some((line) => isManifestEntry(line, name))) return undefined;
 
-			const closing = lineIndex(lines, /^] as const;/, 'modules.config.ts');
-			lines.splice(closing, 0, `\t'${name}',`);
+			const closing = lineIndex(lines, /^}\);/, 'module-manifest.ts');
+			const key = /^[a-z][a-z0-9]*$/.test(name) ? name : `'${name}'`;
+			lines.splice(closing, 0, `\t${key}: {},`);
 			return lines;
 		})
 	) {
-		record(target.moduleNames, '@n8n/backend-common modules.config.ts (module name)');
+		record(target.moduleNames, '@n8n/backend-common module-manifest.ts (module name)');
 	}
 
 	return { packageName, edits };

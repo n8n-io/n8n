@@ -86,13 +86,13 @@ describe('createBackend', () => {
 		expect(edits.map((edit) => edit.note)).toEqual([
 			'cli/package.json (runtime dependency)',
 			'cli/src/modules/modules.manifest.ts (lazy registration)',
-			'@n8n/backend-common modules.config.ts (module name)',
+			'@n8n/backend-common module-manifest.ts (module name)',
 		]);
 		expect(registered.cliPackage).toContain(`"${PACKAGE}": "workspace:*",`);
 		expect(registered.manifest).toContain(
 			`'${NAME}': async () => await import('${PACKAGE}/module'),`,
 		);
-		expect(registered.moduleNames).toContain(`\t'${NAME}',`);
+		expect(registered.moduleNames).toContain(`\t'${NAME}': {},\n});`);
 	});
 
 	it('adds nothing to registration files on a second run', () => {
@@ -116,12 +116,12 @@ describe('createBackend', () => {
 		expect(dependencies[at + 1] > PACKAGE).toBe(true);
 	});
 
-	it('rejects an id that belongs to a registered backend module', () => {
+	it.each(['agents', 'source-control'])('rejects the id of a registered module: %s', (name) => {
 		const before = readRegistrations(root);
-		const packageDir = join(root, 'packages', 'modules', 'agents', 'backend');
+		const packageDir = join(root, 'packages', 'modules', name, 'backend');
 
-		expect(() => scaffold(root, 'agents')).toThrow(
-			'The backend module id "agents" is already registered. Use another module id.',
+		expect(() => scaffold(root, name)).toThrow(
+			`The backend module id "${name}" is already registered. Use another module id.`,
 		);
 		expect(existsSync(packageDir)).toBe(false);
 		expect(readRegistrations(root)).toEqual(before);
