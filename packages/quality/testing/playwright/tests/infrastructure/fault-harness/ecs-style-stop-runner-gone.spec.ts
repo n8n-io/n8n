@@ -5,7 +5,6 @@ import {
 	FILES,
 	hook,
 	is,
-	isNot,
 	nodes,
 	HarnessStack,
 	Scenario,
@@ -18,6 +17,8 @@ import {
 } from '@n8n/fault-harness';
 
 const STOP_TIMEOUT_S = 30;
+/** A runner that drains with its worker stays up until the paused node is released. */
+const RUNNER_EXIT_TIMEOUT_S = 5;
 
 test.afterEach(async () => await stopAllStacks());
 
@@ -74,7 +75,7 @@ test(
 			const sigtermAt = Date.now();
 			await Promise.all([signal(worker, 'SIGTERM'), signal(runner, 'SIGTERM')]);
 			s.mark('sigterm-both');
-			const runnerExited = waitForExit(runner, STOP_TIMEOUT_S * 1000);
+			const runnerExited = waitForExit(runner, RUNNER_EXIT_TIMEOUT_S * 1000);
 			await drainWaits;
 			s.mark('drain-waits');
 			const runnerExit = await runnerExited;
@@ -124,7 +125,7 @@ test(
 					['job left active after the stop', bullAtStop.active, is([])],
 					['main logs a stalled job', s.result.stallLogged, is(false)],
 					['execution failed as stalled', final.stalledError, is(false)],
-					['execution status', final.status, isNot('crashed')],
+					['execution status', final.status, is('success')],
 				],
 				before: [
 					['runner exit code on SIGTERM', runnerExit?.exitCode, is(143)],

@@ -5,7 +5,6 @@ import {
 	FILES,
 	hook,
 	is,
-	isNot,
 	nodes,
 	HarnessStack,
 	Scenario,
@@ -127,7 +126,7 @@ test(
 					['worker exit code', workerFinal?.exitCode, is(0)],
 					['main logs a stalled job', s.result.stallLogged, is(false)],
 					['execution failed as stalled', final.stalledError, is(false)],
-					['execution status', final.status, isNot('crashed')],
+					['execution status', final.status, is('success')],
 					['job left active after the stop', bullAtStop.active, is([])],
 				],
 				before: [

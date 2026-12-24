@@ -30,8 +30,8 @@ test(
 					file: FILES.bullQueue,
 					target: 'prototype',
 					method: 'moveToActive',
-					where: [{ path: 'args.0', truthy: true }],
-					detail: { jobId: 'args.0' },
+					// The call for a fetched job passes arguments, except on 2.46.x, where this hook cannot fire.
+					where: [{ path: 'args.length', truthy: true }],
 				},
 			],
 		});
@@ -54,8 +54,10 @@ test(
 			const enqueued = waitForLog([harness.main()], 'Enqueued execution', 30_000);
 			const response = await s.step('webhook', async () => await harness.api.webhook(path));
 			expect(response.status, `webhook response: ${response.body}`).toBe(200);
-			const jobId = String((await hit).detail.jobId);
-			const executionId = /Enqueued execution (\d+)/.exec((await enqueued).line)?.[1] ?? '';
+			await hit;
+			const match = /Enqueued execution (\d+) \(job (\d+)\)/.exec((await enqueued).line);
+			const executionId = match?.[1] ?? '';
+			const jobId = match?.[2] ?? '';
 			s.mark('hit', { jobId, executionId });
 
 			const execution = await s.step(
