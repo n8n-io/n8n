@@ -1151,8 +1151,10 @@ describe('WorkflowIndexService', () => {
 			// A workflow that could not be indexed still needs indexing, so a finder without a
 			// cursor returns it again.
 			mockWorkflowRepository.findWorkflowsNeedingIndexing.mockImplementation(
-				async (_batchSize, afterId) =>
-					workflows.filter((workflow) => afterId === undefined || workflow.id > afterId),
+				async (limit, afterId) =>
+					workflows
+						.filter((workflow) => afterId === undefined || workflow.id > afterId)
+						.slice(0, limit),
 			);
 			mockWorkflowRepository.findWorkflowsNeedingPublishedVersionIndexing.mockResolvedValue([]);
 			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockImplementation(
@@ -1172,6 +1174,13 @@ describe('WorkflowIndexService', () => {
 			expect(mockWorkflowRepository.findWorkflowsNeedingIndexing).toHaveBeenCalledTimes(2);
 			expect(mockLogger.warn).toHaveBeenCalledWith(
 				'Could not index 2 draft workflows. The next start of a main instance tries again.',
+			);
+			// The summary must not say that the index is complete.
+			expect(mockLogger.warn).toHaveBeenCalledWith(
+				expect.stringContaining('The workflow dependency index is not complete.'),
+			);
+			expect(mockLogger.info).not.toHaveBeenCalledWith(
+				expect.stringContaining('Finished building workflow dependency index.'),
 			);
 		});
 	});

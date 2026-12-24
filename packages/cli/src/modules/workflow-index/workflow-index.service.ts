@@ -74,13 +74,13 @@ export class WorkflowIndexService {
 		return await this.tracing.startSpan(
 			{ name: 'WorkflowIndex build', op: 'workflow-index.build' },
 			async (span) => {
-				const draftCount = await this.buildIndexInternal(
+				const draft = await this.buildIndexInternal(
 					async (batchSize, afterId) =>
 						await this.workflowRepository.findWorkflowsNeedingIndexing(batchSize, afterId),
 					'draft',
 				);
 
-				const publishedCount = await this.buildIndexInternal(
+				const published = await this.buildIndexInternal(
 					async (batchSize, afterId) =>
 						await this.workflowRepository.findWorkflowsNeedingPublishedVersionIndexing(
 							batchSize,
@@ -95,9 +95,16 @@ export class WorkflowIndexService {
 					await this.removePublishedDependenciesForWorkflow(workflowId);
 				}
 
-				this.logger.info(
-					`Finished building workflow dependency index. Processed ${draftCount} draft workflows, ${publishedCount} published workflows, ${unpublishedWorkflowIds.length} unpublished workflows.`,
-				);
+				const summary = `Processed ${draft.processedCount} draft workflows, ${published.processedCount} published workflows, ${unpublishedWorkflowIds.length} unpublished workflows.`;
+				const notIndexedCount = draft.notIndexedCount + published.notIndexedCount;
+				if (notIndexedCount > 0) {
+					// Lists that filter by trigger node type do not show workflows without index rows.
+					this.logger.warn(
+						`The workflow dependency index is not complete. ${summary} Could not index ${draft.notIndexedCount} draft workflows and ${published.notIndexedCount} published workflows. The next start of a main instance tries again.`,
+					);
+				} else {
+					this.logger.info(`Finished building workflow dependency index. ${summary}`);
+				}
 				span.setStatus({ code: SpanStatus.ok });
 			},
 		);
@@ -106,10 +113,10 @@ export class WorkflowIndexService {
 	private async buildIndexInternal(
 		unindexedWorkflowFinder: (batchSize: number, afterId?: string) => Promise<IWorkflowDb[]>,
 		dependencyType: 'draft' | 'published',
-	): Promise<number> {
+	): Promise<{ processedCount: number; notIndexedCount: number }> {
 		const batchSize = this.batchSize;
 		let processedCount = 0;
-		let failedCount = 0;
+		let notIndexedCount = 0;
 		// The finder returns workflows ordered by id. A workflow that was not indexed (the write
 		// failed, or it was skipped) is still returned by the finder, so the next batch starts
 		// after the last id of this batch. Otherwise the same failing workflows come back in
@@ -134,6 +141,7 @@ export class WorkflowIndexService {
 						this.logger.warn(
 							`Workflow ${workflow.id} has activeVersionId but no activeVersion nodes. Skipping published index.`,
 						);
+						notIndexedCount++;
 						continue;
 					}
 					indexed = await this.updateIndexForPublished(
@@ -142,7 +150,7 @@ export class WorkflowIndexService {
 						publishedNodes,
 					);
 				}
-				if (!indexed) failedCount++;
+				if (!indexed) notIndexedCount++;
 			}
 
 			processedCount += workflows.length;
@@ -161,13 +169,13 @@ export class WorkflowIndexService {
 			this.errorReporter.warn(new Error(message));
 		}
 
-		if (failedCount > 0) {
+		if (notIndexedCount > 0) {
 			this.logger.warn(
-				`Could not index ${failedCount} ${dependencyType} workflows. The next start of a main instance tries again.`,
+				`Could not index ${notIndexedCount} ${dependencyType} workflows. The next start of a main instance tries again.`,
 			);
 		}
 
-		return processedCount;
+		return { processedCount, notIndexedCount };
 	}
 
 	/** @returns `false` if the index rows could not be written */

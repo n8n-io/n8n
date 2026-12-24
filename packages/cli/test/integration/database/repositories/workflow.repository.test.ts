@@ -525,6 +525,24 @@ describe('WorkflowRepository', () => {
 			expect(workflowIds).toContain(outdatedWorkflow.id);
 			expect(workflowIds).not.toContain(currentWorkflow.id);
 		});
+
+		it('should return only the workflows after the given id, ordered by id', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			const ids: string[] = [];
+			for (let i = 0; i < 3; i++) {
+				ids.push((await createActiveWorkflow()).id);
+			}
+			const [firstId, ...laterIds] = (
+				await workflowRepository.findWorkflowsNeedingPublishedVersionIndexing()
+			).map((w) => w.id);
+
+			const workflowsNeedingIndexing =
+				await workflowRepository.findWorkflowsNeedingPublishedVersionIndexing(10, firstId);
+
+			expect(laterIds).toHaveLength(2);
+			expect(new Set([firstId, ...laterIds])).toEqual(new Set(ids));
+			expect(workflowsNeedingIndexing.map((w) => w.id)).toEqual(laterIds);
+		});
 	});
 
 	describe('findWorkflowsWithNodeType', () => {
