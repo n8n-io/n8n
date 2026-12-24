@@ -24,6 +24,8 @@
 			// format:check runs inside the package, where Biome sees `api/v1.d.ts`.
 			"packages/@n8n/hooks-api/api/**",
 			"api/v*.d.ts",
+			// Example eval results, compared byte for byte with what the writers produce.
+			"packages/@n8n/instance-ai/evaluations/eval-results/examples/**",
 			"**/benchmark/scripts/mock-api/**",
 			"**/expectations/**",
 			// Over Biome's 1 MiB file size limit. Prettier formats it (see `.prettierignore`).
