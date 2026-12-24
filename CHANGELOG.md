@@ -1,3 +1,12 @@
+## [3.7.6](https://github.com/n8n-io/n8n/compare/n8n@3.7.5...n8n@3.7.6) (2026-12-24)
+
+
+### Bug Fixes
+
+* **core:** Name the n8n version when a promotion branch has no manifest.json ([#48495](https://github.com/n8n-io/n8n/issues/48495)) ([5436579](https://github.com/n8n-io/n8n/commit/5436579d2bdf22c8794e91826e62eea86f8900ed))
+* **core:** Remove SSO project access when the project roles claim is missing ([#48595](https://github.com/n8n-io/n8n/issues/48595)) ([d93aecb](https://github.com/n8n-io/n8n/commit/d93aecbe0a5ff45a928723fbd18caee45a9a2df3))
+
+
 ## [3.7.5](https://github.com/n8n-io/n8n/compare/n8n@3.7.4...n8n@3.7.5) (2026-12-23)
 
 
