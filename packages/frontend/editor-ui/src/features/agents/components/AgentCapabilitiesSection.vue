@@ -30,6 +30,7 @@ import { useAgentCapabilityIssueMessages } from '../composables/useAgentCapabili
 import { toolRefToNode } from '../composables/useAgentToolRefAdapter';
 import { AGENT_SUB_AGENTS_MODAL_KEY } from '../constants';
 import { formatToolNameForDisplay } from '../utils/toolDisplayName';
+import { testWorldValuesInUse, testWorldValuesMessage } from '../utils/testWorldValues';
 import { findSkillWorkflows } from '@/features/agents/utils/skillWorkflows';
 import { useSkillWorkflowNames } from '@/features/agents/composables/useSkillWorkflowToolNames';
 import {
@@ -398,6 +399,11 @@ function toolEntryReasons(entry: CapabilityToolEntry): string[] {
 	return toolIssueMessages.value.get(entry.index) ?? [];
 }
 
+function testWorldValueWarnings(tool: AgentJsonToolRef): string[] {
+	const message = testWorldValuesMessage(i18n, testWorldValuesInUse(tool));
+	return message ? [message] : [];
+}
+
 function buildCapabilityToolRows(entries: CapabilityToolEntry[]): ToolRow[] {
 	return buildToolRows(
 		entries.map((entry) => {
@@ -405,7 +411,10 @@ function buildCapabilityToolRows(entries: CapabilityToolEntry[]): ToolRow[] {
 			const reasons = toolEntryReasons(entry);
 			const warningReasons =
 				entry.kind === 'tool' && entry.tool.enabled !== false
-					? (toolWarningMessages.value.get(entry.index) ?? [])
+					? [
+							...(toolWarningMessages.value.get(entry.index) ?? []),
+							...testWorldValueWarnings(entry.tool),
+						]
 					: [];
 			return {
 				index: entry.index,
