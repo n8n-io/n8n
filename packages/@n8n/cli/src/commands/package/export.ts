@@ -63,13 +63,6 @@ export default class PackageExport extends BaseCommand {
 			description: 'Include all Skills in the selected projects',
 			aliases: ['include-skills'],
 		}),
-		// Hidden while the server keeps Skill availability behind a preview flag.
-		includeSkillAvailability: Flags.boolean({
-			description:
-				'Write the n8n Assistant and MCP client availability of each Skill. The import then sets both. Only an n8n version that reads Skill availability can import the package',
-			aliases: ['include-skill-availability'],
-			hidden: true,
-		}),
 		agentId: Flags.string({
 			description: 'Agent ID to include (repeat for multiple)',
 			multiple: true,
@@ -183,7 +176,6 @@ export default class PackageExport extends BaseCommand {
 								includePreferences: flags.includePreferences === 'true' || undefined,
 								skillIds,
 								...(flags.includeSkills ? { includeSkills: true } : {}),
-								...(flags.includeSkillAvailability ? { includeSkillAvailability: true } : {}),
 								includeVariableValues,
 								includeTags,
 								dependencyPolicy,
@@ -194,7 +186,6 @@ export default class PackageExport extends BaseCommand {
 						: {
 								...(agentIds.length > 0 ? { agentIds } : {}),
 								skillIds,
-								...(flags.includeSkillAvailability ? { includeSkillAvailability: true } : {}),
 								workflowIds,
 								folderIds,
 								preferenceIds: flags.preferenceId,

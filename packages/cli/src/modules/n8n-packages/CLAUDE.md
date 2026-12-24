@@ -148,13 +148,11 @@ committed manifest to read the pair. The files have one package entry.
   A current UUID must identify a snapshot in the content file. A pins-only export can
   omit the current UUID. Preview and import validate both files before planning writes.
 
-With `includeSkillAvailability`, the metadata file also carries `availableToAssistant` and
+With the Agent and Skill Promotions preview enabled, the metadata file also carries `availableToAssistant` and
 `availableToMCP`. Import sets them when it uses the package content: a kept destination keeps its
 switches, and `fail` blocks a switch change. A switch change alone is an update without a new
 version.
 
 `N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS` (`agent-skill-promotions-flag.ts`) gates pins and
-`includeSkillAvailability`. Without it, the export drops pins, as before: each Agent follows the
-latest version. The export also rejects
-`includeSkillAvailability`, and the import rejects Skill files with the switches. Until the flag
-goes away, the CLI flag stays hidden, and the public docs describe the export without the flag.
+Skill availability. Without it, Agents follow the latest version. Exports omit the switches,
+and imports reject Skill metadata that contains them.

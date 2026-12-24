@@ -388,6 +388,7 @@ it.each([
 		expect(exportedSkill.snapshots.map((snapshot) => snapshot.versionId)).toEqual([versionId]);
 		expect(JSON.parse(metadata!.content)).toEqual({
 			id: `${agent.id}_skill`,
+			...(preview ? { availableToAssistant: false, availableToMCP: false } : {}),
 			...(pinned ? {} : { currentVersionId: versionId }),
 		});
 		const agentFile = writer.files.find(({ path }) => path.endsWith('/agent.json'));

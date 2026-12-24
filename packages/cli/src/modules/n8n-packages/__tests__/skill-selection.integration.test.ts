@@ -480,6 +480,7 @@ it.each([
 			{ versionId: expect.any(String), skill: saved, frontmatter: content.frontmatter },
 		]);
 		expect(Object.keys(parsed.skills[0]).sort()).toEqual([
+			...(pinned ? ['availableToAssistant', 'availableToMCP'] : []),
 			'currentVersionId',
 			'id',
 			'scope',
@@ -1426,9 +1427,9 @@ it('exports project Skills without Agents and retains an explicit empty collecti
 });
 
 it.each([false, true])(
-	'previews and applies same-name project and instance Skills (include availability: %s)',
-	async (includeSkillAvailability) => {
-		process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
+	'previews and applies same-name project and instance Skills (preview: %s)',
+	async (preview) => {
+		if (preview) process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
 		const project = await createTeamProject('Skills', owner);
 		const local = await createSkill({ projectId: project.id, content });
 		const global = await createSkill({ projectId: null, content });
@@ -1437,7 +1438,6 @@ it.each([false, true])(
 			user: owner,
 			projectIds: [project.id],
 			skillIds,
-			includeSkillAvailability,
 		});
 		const packageBuffer = await streamToBuffer(exported.stream);
 		await deleteAllSkills();
