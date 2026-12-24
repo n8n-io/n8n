@@ -294,6 +294,121 @@ describe('useAgentGoldCasesStore', () => {
 		expect(store.goalFor('t1')).toBe('Old goal');
 	});
 
+	describe('a write that ends after the user opened another agent', () => {
+		// Opens agent 1, starts the write, then opens agent 2.
+		async function startThenOpenOther(
+			write: (store: ReturnType<typeof useAgentGoldCasesStore>) => Promise<void>,
+		) {
+			const store = useAgentGoldCasesStore();
+			listGoldCases.mockResolvedValueOnce([record('t1', 'gold', 'Old goal')]);
+			await store.load('project-1', 'agent-1');
+			const pending = write(store);
+			listGoldCases.mockResolvedValueOnce([record('t2', 'gold', 'Goal of agent 2')]);
+			await store.load('project-1', 'agent-2');
+			return { store, pending };
+		}
+
+		it('keeps the examples of agent 2 when a goal edit of agent 1 fails', async () => {
+			let refuse: () => void = () => {};
+			updateGoal.mockReturnValueOnce(
+				new Promise((_resolve, reject) => {
+					refuse = () => reject(new Error('refused'));
+				}),
+			);
+
+			const { store, pending } = await startThenOpenOther(
+				async (s) => await s.setGoal('project-1', 'agent-1', 't1', 'New goal'),
+			);
+			refuse();
+			await expect(pending).rejects.toThrow('refused');
+
+			expect(store.records).toEqual([record('t2', 'gold', 'Goal of agent 2')]);
+			expect(store.isLoadedFor('project-1', 'agent-2')).toBe(true);
+		});
+
+		it('keeps the examples of agent 2 when a state change of agent 1 fails', async () => {
+			let refuse: () => void = () => {};
+			setGoldCaseState.mockReturnValueOnce(
+				new Promise((_resolve, reject) => {
+					refuse = () => reject(new Error('refused'));
+				}),
+			);
+
+			const { store, pending } = await startThenOpenOther(
+				async (s) => await s.setState('project-1', 'agent-1', 't1', 'rejected'),
+			);
+			refuse();
+			await expect(pending).rejects.toThrow('refused');
+
+			expect(store.records).toEqual([record('t2', 'gold', 'Goal of agent 2')]);
+		});
+
+		it('does not reload agent 1 when its state change ends', async () => {
+			let accept: () => void = () => {};
+			setGoldCaseState.mockReturnValueOnce(
+				new Promise((resolve) => {
+					accept = () => resolve({ state: 'rejected' });
+				}),
+			);
+
+			const { store, pending } = await startThenOpenOther(
+				async (s) => await s.setState('project-1', 'agent-1', 't1', 'rejected'),
+			);
+			accept();
+			await pending;
+
+			expect(listGoldCases).toHaveBeenCalledTimes(2);
+			expect(store.records).toEqual([record('t2', 'gold', 'Goal of agent 2')]);
+			expect(store.isLoadedFor('project-1', 'agent-2')).toBe(true);
+		});
+	});
+
+	it('keeps a later edit of another goal when a goal edit fails', async () => {
+		listGoldCases.mockResolvedValueOnce([
+			record('t1', 'gold', 'Old 1'),
+			record('t2', 'gold', 'Old 2'),
+		]);
+		const store = useAgentGoldCasesStore();
+		await store.load('project-1', 'agent-1');
+		let refuse: () => void = () => {};
+		updateGoal
+			.mockReturnValueOnce(
+				new Promise((_resolve, reject) => {
+					refuse = () => reject(new Error('refused'));
+				}),
+			)
+			.mockResolvedValueOnce({ goal: 'New 2' });
+
+		const failing = store.setGoal('project-1', 'agent-1', 't1', 'New 1');
+		await store.setGoal('project-1', 'agent-1', 't2', 'New 2');
+		refuse();
+		await expect(failing).rejects.toThrow('refused');
+
+		expect(store.goalFor('t1')).toBe('Old 1');
+		expect(store.goalFor('t2')).toBe('New 2');
+	});
+
+	it('keeps a later edit of the same goal when an earlier edit fails', async () => {
+		listGoldCases.mockResolvedValueOnce([record('t1', 'gold', 'Old')]);
+		const store = useAgentGoldCasesStore();
+		await store.load('project-1', 'agent-1');
+		let refuse: () => void = () => {};
+		updateGoal
+			.mockReturnValueOnce(
+				new Promise((_resolve, reject) => {
+					refuse = () => reject(new Error('refused'));
+				}),
+			)
+			.mockResolvedValueOnce({ goal: 'Second' });
+
+		const failing = store.setGoal('project-1', 'agent-1', 't1', 'First');
+		await store.setGoal('project-1', 'agent-1', 't1', 'Second');
+		refuse();
+		await expect(failing).rejects.toThrow('refused');
+
+		expect(store.goalFor('t1')).toBe('Second');
+	});
+
 	it('knows which agent is loaded', async () => {
 		listGoldCases.mockResolvedValue([]);
 		const store = useAgentGoldCasesStore();

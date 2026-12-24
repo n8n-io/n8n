@@ -100,15 +100,24 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		];
 	}
 
-	/** Shows the new state at once. The state goes back and the error is thrown when the server refuses. */
+	/** True when the store still holds the records of this agent. */
+	function holds(projectId: string, agentId: string): boolean {
+		return latestKey === `${projectId}:${agentId}`;
+	}
+
+	/**
+	 * Shows the new state at once. The state goes back and the error is thrown when the server refuses.
+	 * When the user opened another agent while the request ran, the records of that agent stay as they
+	 * are: no roll back and no reload.
+	 */
 	async function setState(
 		projectId: string,
 		agentId: string,
 		threadId: string,
 		state: GoldCaseUiState,
 	): Promise<void> {
-		const before = records.value;
-		records.value = withState(before, threadId, state);
+		const previous = records.value.find((record) => record.threadId === threadId);
+		records.value = withState(records.value, threadId, state);
 		try {
 			await goldCasesApi.setGoldCaseState(
 				rootStore.restApiContext,
@@ -118,9 +127,14 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 				state,
 			);
 		} catch (error) {
-			records.value = before;
+			// Only this session goes back, and only when no later change replaced the failed state.
+			if (holds(projectId, agentId) && stateFor(threadId) === state) {
+				const others = records.value.filter((record) => record.threadId !== threadId);
+				records.value = previous ? [...others, previous] : others;
+			}
 			throw error;
 		}
+		if (!holds(projectId, agentId)) return;
 		try {
 			// Not `load`: a request in flight may have read the list before this change.
 			await fetchRecords(projectId, agentId);
@@ -149,21 +163,31 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		);
 	}
 
-	/** Shows the new goal at once. The goal goes back and the error is thrown when the server refuses. */
+	/**
+	 * Shows the new goal at once. The goal goes back and the error is thrown when the server refuses.
+	 * Only this goal goes back, and only when the store still holds this agent and the goal still has
+	 * the value of the failed edit. A later edit, or the records of another agent, stay.
+	 */
 	async function setGoal(
 		projectId: string,
 		agentId: string,
 		threadId: string,
 		goal: string,
 	): Promise<void> {
-		const before = records.value;
-		records.value = before.map((record) =>
+		const previous = goalFor(threadId);
+		records.value = records.value.map((record) =>
 			record.threadId === threadId ? { ...record, goal } : record,
 		);
 		try {
 			await goldCasesApi.updateGoal(rootStore.restApiContext, projectId, agentId, threadId, goal);
 		} catch (error) {
-			records.value = before;
+			if (holds(projectId, agentId)) {
+				records.value = records.value.map((record) =>
+					record.threadId === threadId && record.goal === goal
+						? { ...record, goal: previous }
+						: record,
+				);
+			}
 			throw error;
 		}
 	}
