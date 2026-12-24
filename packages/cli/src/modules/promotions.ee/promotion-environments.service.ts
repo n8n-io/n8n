@@ -738,6 +738,8 @@ export class PromotionEnvironmentsService {
 	): Promise<{ removed: number; removal: ProjectLeaveOutcome }> {
 		const environmentId = environment.id;
 		return await this.environmentLock.run(environmentId, async (signal) => {
+			const current = await this.linkRepository.findForProject(project.id, environment.direction);
+			if (current?.environmentId !== environmentId) return { removed: 0, removal: {} };
 			// A project Promote opens its review under this lease, so none appears before the delete.
 			await this.assertProjectHasNoOpenReviews(
 				{ environmentId, environmentName: environment.name },

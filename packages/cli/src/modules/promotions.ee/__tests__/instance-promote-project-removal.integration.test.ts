@@ -906,6 +906,56 @@ describe('Unlinking a project from its own environment', () => {
 		expect(unlinkedEvents()).toEqual([]);
 	});
 
+	it('answers 200 without contacting Git when another request unlinked the project before the unlink takes the lock', async () => {
+		const ownRemote = await linkAndPromoteOrders();
+		emit.mockClear();
+		const environmentLock = Container.get(PromotionEnvironmentLockService);
+		const run = environmentLock.run.bind(environmentLock);
+		const spy = vi.spyOn(environmentLock, 'run').mockImplementation(async (environmentId, fn) => {
+			if (environmentId === ownPromote.id) {
+				await linkRepository().unlinkProject(orders.id, ownPromote.id);
+			}
+			return await run(environmentId, fn);
+		});
+		await rename(ownRemote, `${ownRemote}.offline`);
+
+		const response = await unlink(ownPromote.id, orders.id);
+		spy.mockRestore();
+		await rename(`${ownRemote}.offline`, ownRemote);
+
+		expect(response.status, JSON.stringify(response.body)).toBe(200);
+		expect(response.body).toEqual({});
+		expect(await linkRows()).toEqual([]);
+		expect(unlinkedEvents()).toEqual([]);
+	}, 60_000);
+
+	it('fails with 409 without contacting Git when the project moved to another environment before the unlink takes the lock', async () => {
+		const ownRemote = await linkAndPromoteOrders();
+		const otherPromote = await createProjectEnvironment({
+			providerId,
+			remoteUrl: path.join(remoteRoot, 'other.git'),
+			direction: 'promote',
+		});
+		emit.mockClear();
+		const environmentLock = Container.get(PromotionEnvironmentLockService);
+		const run = environmentLock.run.bind(environmentLock);
+		const spy = vi.spyOn(environmentLock, 'run').mockImplementation(async (environmentId, fn) => {
+			if (environmentId === ownPromote.id) {
+				await linkRepository().unlinkProject(orders.id, ownPromote.id);
+				await linkRepository().linkProject(orders.id, otherPromote.id, 'promote');
+			}
+			return await run(environmentId, fn);
+		});
+		await rename(ownRemote, `${ownRemote}.offline`);
+
+		const response = await unlink(ownPromote.id, orders.id);
+		spy.mockRestore();
+		await rename(`${ownRemote}.offline`, ownRemote);
+
+		expect(response.status, JSON.stringify(response.body)).toBe(409);
+		expect(unlinkedEvents()).toEqual([]);
+	}, 60_000);
+
 	it('unlinks from an Apply environment and writes nothing to Git, even while another operation holds the environment', async () => {
 		const ownRemote = await linkAndPromoteOrders();
 		const ownApply = await createProjectEnvironment({
