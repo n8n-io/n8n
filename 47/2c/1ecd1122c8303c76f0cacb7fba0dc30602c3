@@ -1,0 +1,22 @@
+biome.jsonc
+  h_8a472ace01776f 28
+packages/@n8n/instance-ai/evaluations/eval-results/__tests__/examples.test.ts
+  h_8a472ace01776f 97-103,185-291,303-306,386-390,465-498,535-536
+packages/@n8n/instance-ai/evaluations/eval-results/examples/direct-agent.json
+  h_8a472ace01776f 1-246
+packages/@n8n/instance-ai/evaluations/eval-results/examples/workflow-multi-run.json
+  h_8a472ace01776f 26-33,69-70
+packages/@n8n/instance-ai/evaluations/eval-results/schema.ts
+  h_8a472ace01776f 9,140-156,161-162,257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "472c1ecd1122c8303c76f0cacb7fba0dc30602c3",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

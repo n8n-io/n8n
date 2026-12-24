@@ -1,0 +1,18 @@
+packages/frontend/editor-ui/src/features/agents/composables/useTestWorldValues.test.ts
+  h_8a472ace01776f 147,170-179,203-250
+packages/frontend/editor-ui/src/features/agents/composables/useTestWorldValues.ts
+  h_8a472ace01776f 3,32-34,36-37,39,43,46-50,67,70-77,85,87-95
+packages/frontend/editor-ui/src/features/agents/utils/testWorldValues.ts
+  h_8a472ace01776f 13-14,45-48,55-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f275e342db50c34251c176a7e611bf33cf37d3aa",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+packages/quality/testing/fault-harness/README.md
+  s_5444d30367b8ed::t_6acd6867f95d61 33
+packages/quality/testing/fault-harness/src/cli/manifest.ts
+  s_5444d30367b8ed::t_11fb0cfe1ab9b6 10,24-25
+packages/quality/testing/fault-harness/src/cli/run.test.ts
+  s_5444d30367b8ed::t_52e0cbb9da8039 1,6-15,60-73,141-146
+packages/quality/testing/fault-harness/src/cli/run.ts
+  s_5444d30367b8ed::t_50aa5eeed21a13 8-15,51-54,59,99,104-117,152-153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ae47a20bc46c073965d11a17d035580e0e532dfb",
+  "prompts": {},
+  "sessions": {
+    "s_5444d30367b8ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "398b02e3-623e-41c2-a839-01f03907645e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
