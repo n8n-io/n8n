@@ -137,4 +137,9 @@ export class RedisProbe {
 		const lock = await this.redis('EXISTS', `${key}:lock`);
 		return { ...parseHash(hash), exists: exists === '1', lock: lock === '1' };
 	}
+
+	/** Host id of the current multi-main leader, or undefined when the key is vacant. */
+	async leader(): Promise<string | undefined> {
+		return (await this.redis('GET', 'n8n:main_instance_leader')) || undefined;
+	}
 }

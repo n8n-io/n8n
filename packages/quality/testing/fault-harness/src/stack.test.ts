@@ -68,6 +68,17 @@ describe('HarnessStack.start', () => {
 		);
 	});
 
+	test('fails the start when an n8n container exits during startup', async () => {
+		vi.mocked(createN8NStack).mockResolvedValueOnce(stackWith([]));
+
+		await HarnessStack.start({ name: 'exit', workers: 1, runners: 'internal', scale: 1 });
+		await stopAllStacks();
+
+		expect(createN8NStack).toHaveBeenLastCalledWith(
+			expect.objectContaining({ abortOnContainerExit: true }),
+		);
+	});
+
 	test('keeps container names within a host name for a long scenario name', async () => {
 		vi.mocked(createN8NStack).mockResolvedValueOnce(stackWith([]));
 

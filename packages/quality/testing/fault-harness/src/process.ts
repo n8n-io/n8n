@@ -73,6 +73,12 @@ export async function waitForExit(
 	return undefined;
 }
 
+/** When the container's process last exited, on the clock the container logs use, or undefined when it never exited. */
+export async function finishedAt(container: Container): Promise<number | undefined> {
+	const raw = await docker('inspect', '--format', '{{.State.FinishedAt}}', container.getId());
+	return raw.startsWith('0001-') ? undefined : Date.parse(raw);
+}
+
 /** Waits for the container to exit, and sends SIGKILL when it is still up at the timeout. */
 export async function exitOrKill(
 	container: Container,
@@ -183,4 +189,17 @@ export async function waitForLog(
 		if (onAbort) abort?.removeEventListener('abort', onAbort);
 		for (const follower of followers) follower.kill();
 	}
+}
+
+/** Milliseconds from `from` until a line with the snippet appears, or undefined at the timeout. */
+export async function msUntilLog(
+	containers: Container[],
+	snippet: string,
+	timeoutMs: number,
+	from: () => number,
+): Promise<number | undefined> {
+	return await waitForLog(containers, snippet, timeoutMs).then(
+		({ at }) => at - from(),
+		() => undefined,
+	);
 }
