@@ -80,7 +80,7 @@ const server = setupTestServer({
 const LINKED_EVENT = 'promotion-environment-project-linked';
 const NOT_REMOVED_WARNING = {
 	message:
-		"n8n couldn't commit the removal to the base branch of this Promote environment. The files of the project are still in its repository. Remove them by hand if needed.",
+		'The Git host rejected the push to the base branch of this Promote environment, for example because the branch is protected. n8n made the change, but the repository of this environment still holds the files of the project. Remove them by hand if needed.',
 };
 const UNLINKED_EVENT = 'promotion-environment-project-unlinked';
 

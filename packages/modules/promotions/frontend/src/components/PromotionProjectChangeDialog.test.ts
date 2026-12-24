@@ -188,7 +188,7 @@ describe('PromotionProjectChangeDialog', () => {
 		await userEvent.click(within(element).getByRole('button', { name: 'Confirm' }));
 
 		expect(await within(element).findByTestId('promotion-project-change-error')).toHaveTextContent(
-			"Billing was removed from Staging. Finance wasn't added: Network error. The files of Billing are still in the repository, because n8n couldn't commit to the base branch. Remove them by hand if needed.",
+			"Billing was removed from Staging. Finance wasn't added: Network error. The files of Billing are still in the Staging repository, because the Git host rejected the change. Remove them by hand if needed.",
 		);
 
 		await userEvent.click(within(element).getByRole('button', { name: 'Confirm' }));

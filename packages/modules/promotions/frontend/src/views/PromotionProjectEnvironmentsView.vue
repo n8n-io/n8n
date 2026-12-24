@@ -361,7 +361,7 @@ async function onProjectChanged(
 			stillInEnvironmentRepository &&
 				change.from &&
 				i18n.baseText('settings.promotions.projectEnvironments.toast.removed.notRemoved', {
-					interpolate: { project: change.from.name },
+					interpolate: { project: change.from.name, environment: change.environment.name },
 				}),
 		]);
 	} else if (change?.from) {
@@ -370,7 +370,9 @@ async function onProjectChanged(
 				interpolate: { project: change.from.name, environment: change.environment.name },
 			}),
 			stillInEnvironmentRepository &&
-				i18n.baseText('settings.promotions.projectEnvironments.project.toast.removed.notRemoved'),
+				i18n.baseText('settings.promotions.projectEnvironments.project.toast.removed.notRemoved', {
+					interpolate: { environment: change.environment.name },
+				}),
 		]);
 	}
 	await focusRowMenu();
@@ -491,6 +493,7 @@ async function onRemoved(stillInRepository: boolean) {
 				i18n.baseText('settings.promotions.projectEnvironments.toast.removed.notRemoved', {
 					interpolate: {
 						project: environment.projects.map(({ name }) => name).join(', '),
+						environment: environment.name,
 					},
 				}),
 			i18n.baseText('settings.promotions.projectEnvironments.toast.linkedInstances'),

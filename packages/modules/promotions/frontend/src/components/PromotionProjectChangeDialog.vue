@@ -136,7 +136,7 @@ async function confirm() {
 						}),
 						stillInEnvironmentRepository.value &&
 							i18n.baseText('settings.promotions.projectEnvironments.toast.removed.notRemoved', {
-								interpolate: { project: props.from.name },
+								interpolate: { project: props.from.name, environment: props.environment.name },
 							}),
 					]
 						.filter(Boolean)

@@ -154,7 +154,7 @@ type ProjectRemovalOutcome = {
 
 const PROJECT_NOT_REMOVED_WARNING: PromotionPromoteWarning = {
 	message:
-		"n8n couldn't commit the removal to the base branch of this Promote environment. The files of the project are still in its repository. Remove them by hand if needed.",
+		'The Git host rejected the push to the base branch of this Promote environment, for example because the branch is protected. n8n made the change, but the repository of this environment still holds the files of the project. Remove them by hand if needed.',
 };
 
 const PROJECT_LINK_PUSH_REJECTED_WARNING: PromotionPromoteWarning = {

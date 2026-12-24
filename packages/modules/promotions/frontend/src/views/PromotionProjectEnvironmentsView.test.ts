@@ -564,7 +564,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			expect(showMessage).toHaveBeenCalledWith({
 				title: 'Environment Shared staging removed',
 				message:
-					"The files of Finance, Marketing are still in the repository, because n8n couldn't commit to the base branch. Remove them by hand if needed. Linked any instances? Update their environments too.",
+					'The files of Finance, Marketing are still in the Shared staging repository, because the Git host rejected the change. Remove them by hand if needed. Linked any instances? Update their environments too.',
 				type: 'warning',
 				duration: 0,
 			}),
@@ -735,16 +735,17 @@ describe('PromotionProjectEnvironmentsView', () => {
 			api.unlinkProjectFromPromotionEnvironment.mockResolvedValue({
 				warnings: [{ message: 'The repository still holds the project.' }],
 			});
+			serve([billing, shared, spare, ordersLinked]);
 			renderView();
 
-			const dialog = await pick('Billing production', 'No project selected');
-			serve([{ ...billing, projects: [] }, shared, spare, orders]);
+			const dialog = await pick('Orders production', 'No project selected');
+			serve([billing, shared, spare, orders]);
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Stop using' }));
 
 			await waitFor(() =>
 				expect(showMessage).toHaveBeenCalledWith({
-					title: 'Environment Billing production updated',
-					message: `Billing removed from Billing production. Its files are still in the repository, because n8n couldn't commit to the base branch. Remove them by hand if needed. ${REMINDER}`,
+					title: 'Environment Orders production updated',
+					message: `Orders removed from Orders production. Its files are still in the Orders production repository, because the Git host rejected the change. Remove them by hand if needed. ${REMINDER}`,
 					type: 'warning',
 					duration: 0,
 				}),
@@ -764,7 +765,34 @@ describe('PromotionProjectEnvironmentsView', () => {
 			await waitFor(() =>
 				expect(showMessage).toHaveBeenCalledWith({
 					title: 'Environment Orders production updated',
-					message: `Billing now promotes to Orders production. The files of Orders are still in the repository, because n8n couldn't commit to the base branch. Remove them by hand if needed. ${REMINDER}`,
+					message: `Billing now promotes to Orders production. The files of Orders are still in the Orders production repository, because the Git host rejected the change. Remove them by hand if needed. ${REMINDER}`,
+					type: 'warning',
+					duration: 0,
+				}),
+			);
+		});
+
+		it('names both repositories when the Git host refuses both removals of a project change', async () => {
+			api.unlinkProjectFromPromotionEnvironment.mockResolvedValue({
+				warnings: [{ message: 'The Git host rejected the push.' }],
+			});
+			api.linkProjectToPromotionEnvironment.mockImplementation(
+				async (_context, environmentId, projectId) => ({
+					environmentId,
+					projectId,
+					warnings: [{ message: 'The Git host rejected the push.' }],
+				}),
+			);
+			serve([billing, shared, spare, ordersLinked]);
+			renderView();
+
+			const dialog = await pick('Orders production', 'Billing');
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+			await waitFor(() =>
+				expect(showMessage).toHaveBeenCalledWith({
+					title: 'Environment Orders production updated',
+					message: `Billing now promotes to Orders production. Its files are still in the Production repository, because the Git host rejected the change. The next Promote of the default environment Production includes their removal. The files of Orders are still in the Orders production repository, because the Git host rejected the change. Remove them by hand if needed. ${REMINDER}`,
 					type: 'warning',
 					duration: 0,
 				}),
