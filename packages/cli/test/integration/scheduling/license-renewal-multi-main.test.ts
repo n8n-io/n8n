@@ -98,6 +98,8 @@ const { fakeLicenseServer, FakeLicenseManager } = vi.hoisted(() => {
 			await this.initCert();
 		}
 
+		setLastRenewalFailureKind(): void {}
+
 		async renewIfDue(): Promise<void> {
 			if (!this.isRenewalDue()) return;
 			const renewed = server.renew(this.cert!.token);

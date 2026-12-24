@@ -2,7 +2,7 @@ import type { Logger } from '@n8n/backend-common';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import type { GlobalConfig } from '@n8n/config';
 import type { Settings, SettingsRepository } from '@n8n/db';
-import type { InvalidCertReason, TEntitlement } from '@n8n_io/license-sdk';
+import type { InvalidCertReason, RenewalErrorKind, TEntitlement } from '@n8n_io/license-sdk';
 import { LicenseManager } from '@n8n_io/license-sdk';
 import type { InstanceSettings } from 'n8n-core';
 import type { MockedClass } from 'vitest';
@@ -714,6 +714,7 @@ describe('License', () => {
 			repo: SettingsRepository,
 			loggerInstance?: ReturnType<typeof mock<Logger>>,
 			isLeader = true,
+			instanceType: InstanceSettings['instanceType'] = 'main',
 		) {
 			const scopedLogger = loggerInstance ?? mock<Logger>();
 			scopedLogger.scoped.mockReturnValue(scopedLogger);
@@ -726,7 +727,7 @@ describe('License', () => {
 				mock<InstanceSettings>({
 					instanceId: MOCK_INSTANCE_ID,
 					installId: 'test-install-id',
-					instanceType: 'main',
+					instanceType,
 					isLeader,
 				}),
 				repo,
@@ -735,13 +736,18 @@ describe('License', () => {
 			);
 			await instance.init();
 			const { instances, calls } = (LicenseManager as MockedClass<typeof LicenseManager>).mock;
-			const { onLicenseRenewed } = calls[calls.length - 1][0];
+			const config = calls[calls.length - 1][0];
+			const { onLicenseRenewed, onRenewalFailure } = config;
 			return {
 				license: instance,
 				logger: scopedLogger,
 				manager: instances[instances.length - 1],
+				config,
 				/** Stands in for the SDK, which calls `onLicenseRenewed` after every successful renewal. */
 				renewSuccessfully: async () => await Promise.resolve(onLicenseRenewed?.()),
+				/** Stands in for the SDK, which calls `onRenewalFailure` on every failed renewal. */
+				failRenewal: async (error: Error, kind: RenewalErrorKind | undefined) =>
+					await Promise.resolve(onRenewalFailure?.(error, kind)),
 			};
 		}
 
@@ -1092,6 +1098,7 @@ describe('License', () => {
 				lastRenewalAttemptAt: null,
 				lastRenewalSuccessAt: null,
 				lastRenewalError: null,
+				lastRenewalErrorKind: null,
 				renewalFailingSince: null,
 				lastErrorLoggedAt: null,
 			});
@@ -1266,6 +1273,191 @@ describe('License', () => {
 				lastRenewalError: 'upstream timeout',
 				renewalFailingSince: BASE_TIME.toISOString(),
 			});
+		});
+
+		it.each([
+			{
+				description: 'network failure',
+				error: Object.assign(new Error('Connection Error: ECONNREFUSED'), { kind: 'network' }),
+				expectedKind: 'network' as const,
+			},
+			{
+				description: 'TLS failure',
+				error: Object.assign(new Error('Connection Error: SELF_SIGNED_CERT'), { kind: 'tls' }),
+				expectedKind: 'tls' as const,
+			},
+			{
+				description: 'HTTP 5xx server failure',
+				error: Object.assign(new Error('503 Service Unavailable'), { kind: 'server' }),
+				expectedKind: 'server' as const,
+			},
+			{
+				description: '4xx refusal',
+				error: Object.assign(new Error('403 Forbidden'), { kind: 'refused' }),
+				expectedKind: 'refused' as const,
+			},
+			{
+				description: 'error without kind',
+				error: new Error('Unexpected renewal error'),
+				expectedKind: null,
+			},
+		])(
+			'persists lastRenewalErrorKind=$expectedKind on scheduled renewal failure ($description) and clears it on success, activation, and clear',
+			async ({ error, expectedKind }) => {
+				const { repo, store } = createInMemorySettingsRepo();
+				const { license: lic, manager, renewSuccessfully } = await createLicenseInstance(repo);
+				vi.mocked(manager.isRenewalDue).mockReturnValue(true);
+
+				vi.mocked(manager.renewIfDue).mockRejectedValueOnce(error);
+				await expect(lic.renewIfDue()).rejects.toThrow(error.message);
+				expect(JSON.parse(store.get(SETTINGS_LICENSE_RENEWAL_HEALTH_KEY) ?? '')).toMatchObject({
+					lastRenewalErrorKind: expectedKind,
+				});
+
+				// Renewal success resets lastRenewalErrorKind to null
+				vi.mocked(manager.renewIfDue).mockImplementationOnce(renewSuccessfully);
+				await lic.renewIfDue();
+				expect(JSON.parse(store.get(SETTINGS_LICENSE_RENEWAL_HEALTH_KEY) ?? '')).toMatchObject({
+					lastRenewalErrorKind: null,
+				});
+
+				// Activation resets lastRenewalErrorKind to null
+				vi.mocked(manager.renewIfDue).mockRejectedValueOnce(error);
+				await expect(lic.renewIfDue()).rejects.toThrow(error.message);
+				vi.mocked(manager.activate).mockResolvedValueOnce(undefined);
+				await lic.activate('new-key');
+				expect(JSON.parse(store.get(SETTINGS_LICENSE_RENEWAL_HEALTH_KEY) ?? '')).toMatchObject({
+					lastRenewalErrorKind: null,
+				});
+
+				// Clear resets lastRenewalErrorKind to null
+				vi.mocked(manager.renewIfDue).mockRejectedValueOnce(error);
+				await expect(lic.renewIfDue()).rejects.toThrow(error.message);
+				vi.mocked(manager.clear).mockResolvedValueOnce(undefined);
+				await lic.clear();
+				expect(JSON.parse(store.get(SETTINGS_LICENSE_RENEWAL_HEALTH_KEY) ?? '')).toMatchObject({
+					lastRenewalErrorKind: null,
+				});
+			},
+		);
+
+		it('persists lastRenewalErrorKind when renewOnInit fails via onRenewalFailure and avoids duplicate DB writes in renewIfDue', async () => {
+			const { repo, store } = createInMemorySettingsRepo();
+			const networkError = Object.assign(new Error('ECONNREFUSED'), { kind: 'network' as const });
+
+			// Simulate SDK invoking onRenewalFailure during initialize() (renewOnInit)
+			vi.mocked(LicenseManager).mockImplementationOnce(function (
+				this: LicenseManager,
+				config: ConstructorParameters<typeof LicenseManager>[0],
+			) {
+				this.initialize = vi.fn().mockImplementation(async () => {
+					await config.onRenewalFailure?.(networkError, 'network');
+				});
+				this.isRenewalDue = vi.fn().mockReturnValue(true);
+				this.renewIfDue = vi.fn().mockImplementation(async () => {
+					await config.onRenewalFailure?.(networkError, 'network');
+					throw networkError;
+				});
+				this.renew = vi.fn().mockImplementation(async () => {
+					await config.onRenewalFailure?.(networkError, 'network');
+					throw networkError;
+				});
+				return this;
+			} as unknown as typeof LicenseManager);
+
+			const { license: lic } = await createLicenseInstance(repo);
+			expect(JSON.parse(store.get(SETTINGS_LICENSE_RENEWAL_HEALTH_KEY) ?? '')).toMatchObject({
+				lastRenewalAttemptAt: BASE_TIME.toISOString(),
+				lastRenewalError: 'ECONNREFUSED',
+				lastRenewalErrorKind: 'network',
+				renewalFailingSince: BASE_TIME.toISOString(),
+			});
+			expect(repo.upsert).toHaveBeenCalledTimes(1);
+
+			// Scheduled renewIfDue() where SDK invokes onRenewalFailure before throwing writes once, not twice
+			repo.upsert.mockClear();
+			await expect(lic.renewIfDue()).rejects.toThrow('ECONNREFUSED');
+			expect(repo.upsert).toHaveBeenCalledTimes(1);
+
+			// Manual renew() failure does not persist failure health even when SDK invokes onRenewalFailure
+			repo.upsert.mockClear();
+			await expect(lic.renew()).rejects.toThrow('ECONNREFUSED');
+			expect(repo.upsert).not.toHaveBeenCalled();
+		});
+
+		it('passes persisted lastRenewalErrorKind into LicenseManager on follower and worker startup', async () => {
+			const { repo, store } = createInMemorySettingsRepo();
+			store.set(
+				SETTINGS_LICENSE_RENEWAL_HEALTH_KEY,
+				JSON.stringify({
+					lastRenewalAttemptAt: BASE_TIME.toISOString(),
+					lastRenewalSuccessAt: null,
+					lastRenewalError: '503 Service Unavailable',
+					lastRenewalErrorKind: 'server',
+					renewalFailingSince: BASE_TIME.toISOString(),
+					lastErrorLoggedAt: null,
+				}),
+			);
+
+			const follower = await createLicenseInstance(repo, undefined, false, 'main');
+			expect(follower.config.initialLastRenewalFailureKind).toBe('server');
+			expect(follower.config.onRenewalFailure).toEqual(expect.any(Function));
+
+			const worker = await createLicenseInstance(repo, undefined, false, 'worker');
+			expect(worker.config.initialLastRenewalFailureKind).toBe('server');
+			expect(worker.config.onRenewalFailure).toBeUndefined();
+		});
+
+		it('loads legacy license.renewalHealth rows without lastRenewalErrorKind cleanly as null', async () => {
+			const { repo, store } = createInMemorySettingsRepo();
+			store.set(
+				SETTINGS_LICENSE_RENEWAL_HEALTH_KEY,
+				JSON.stringify({
+					lastRenewalAttemptAt: BASE_TIME.toISOString(),
+					lastRenewalSuccessAt: null,
+					lastRenewalError: 'legacy timeout',
+					renewalFailingSince: BASE_TIME.toISOString(),
+					lastErrorLoggedAt: null,
+				}),
+			);
+
+			const follower = await createLicenseInstance(repo, undefined, false, 'main');
+			expect(follower.config.initialLastRenewalFailureKind).toBeUndefined();
+			expect(follower.logger.warn).not.toHaveBeenCalled();
+		});
+
+		it('refreshes lastRenewalErrorKind on reload() and clears grace when another instance renews', async () => {
+			const { repo, store } = createInMemorySettingsRepo();
+			store.set(
+				SETTINGS_LICENSE_RENEWAL_HEALTH_KEY,
+				JSON.stringify({
+					lastRenewalAttemptAt: BASE_TIME.toISOString(),
+					lastRenewalSuccessAt: null,
+					lastRenewalError: 'ECONNREFUSED',
+					lastRenewalErrorKind: 'network',
+					renewalFailingSince: BASE_TIME.toISOString(),
+					lastErrorLoggedAt: null,
+				}),
+			);
+
+			const follower = await createLicenseInstance(repo, undefined, false, 'main');
+			expect(follower.config.initialLastRenewalFailureKind).toBe('network');
+
+			// Another instance renews and clears lastRenewalErrorKind in shared settings
+			store.set(
+				SETTINGS_LICENSE_RENEWAL_HEALTH_KEY,
+				JSON.stringify({
+					lastRenewalAttemptAt: BASE_TIME.toISOString(),
+					lastRenewalSuccessAt: BASE_TIME.toISOString(),
+					lastRenewalError: null,
+					lastRenewalErrorKind: null,
+					renewalFailingSince: null,
+					lastErrorLoggedAt: null,
+				}),
+			);
+
+			await follower.license.reload();
+			expect(follower.manager.setLastRenewalFailureKind).toHaveBeenCalledWith(undefined);
 		});
 	});
 });
