@@ -7,6 +7,27 @@ import {
 } from '../../utils';
 
 describe('Test Summarize Node, aggregateAndSplitData', () => {
+	test('should keep item order and pairing within nested groups', () => {
+		const result = aggregateAndSplitData({
+			splitKeys: ['country', 'city'],
+			inputItems: [
+				{ country: 'US', city: 'London', qty: 1, _itemIndex: 0 },
+				{ country: 'UK', city: 'London', qty: 2, _itemIndex: 1 },
+				{ country: 'US', city: 'London', qty: 3, _itemIndex: 2 },
+				{ country: 'US', city: 'Boston', qty: 4, _itemIndex: 3 },
+			],
+			fieldsToSummarize: [{ aggregation: 'append', field: 'qty' }],
+			options: { continueIfFieldNotFound: false },
+			getValue: fieldValueGetter(),
+		});
+
+		expect(flattenAggregationResultToArray(result)).toEqual([
+			{ returnData: { country: 'US', city: 'London', appended_qty: [1, 3] }, pairedItems: [0, 2] },
+			{ returnData: { country: 'US', city: 'Boston', appended_qty: [4] }, pairedItems: [3] },
+			{ returnData: { country: 'UK', city: 'London', appended_qty: [2] }, pairedItems: [1] },
+		]);
+	});
+
 	test('should not convert strings to numbers', () => {
 		const data = [
 			{
