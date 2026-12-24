@@ -659,6 +659,33 @@ describe('PromotionProjectEnvironmentsView', () => {
 			);
 		});
 
+		it('names the default environment in the warning when another admin added it after the page loaded', async () => {
+			api.fetchPromotionEnvironments.mockImplementation(async (_context, options) =>
+				options?.scope === 'instance' ? [] : [billing, shared, spare, orders],
+			);
+			api.linkProjectToPromotionEnvironment.mockImplementation(
+				async (_context, environmentId, projectId) => ({
+					environmentId,
+					projectId,
+					warnings: [{ message: 'The Git host rejected the push.' }],
+				}),
+			);
+			renderView();
+
+			const dialog = await pick('Orders production', 'Orders');
+			serve([billing, shared, spare, orders]);
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+			await waitFor(() =>
+				expect(showMessage).toHaveBeenCalledWith(
+					expect.objectContaining({
+						message: expect.stringContaining('Its files are still in the Production repository'),
+						type: 'warning',
+					}),
+				),
+			);
+		});
+
 		it('removes the project after the confirm and says so in the toast', async () => {
 			renderView();
 
