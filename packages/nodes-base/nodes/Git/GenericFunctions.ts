@@ -30,6 +30,10 @@ const URL_REWRITE_CONFIG_KEY_PATTERN = /^url\.(.*)\.(?:insteadof|pushinsteadof)$
 
 const CREDENTIAL_URL_HELPER_CONFIG_KEY_PATTERN = /^credential\.(.*)\.helper$/i;
 
+// An included file can live in the work tree or depend on the branch, so a checkout or pull can
+// change the config after the node validated it.
+const INCLUDE_CONFIG_KEY_PATTERN = /^include(?:if\..*)?\.path$/i;
+
 // A promisor remote is where git fetches objects that are missing from the repository.
 export const PROMISOR_CONFIG_KEY_PATTERNS = [
 	/^extensions\.partialclone$/i,
@@ -50,6 +54,7 @@ const KEY_BLACKLIST = [
 	GPG_SSH_DEFAULT_KEY_COMMAND_CONFIG_KEY_PATTERN,
 	URL_REWRITE_CONFIG_KEY_PATTERN,
 	CREDENTIAL_URL_HELPER_CONFIG_KEY_PATTERN,
+	INCLUDE_CONFIG_KEY_PATTERN,
 	...PROMISOR_CONFIG_KEY_PATTERNS,
 ];
 
@@ -70,7 +75,7 @@ export function findBlacklistedKeys(
 
 	for (const file of repositoryConfigFiles) {
 		for (const key of Object.keys(config.values[file] ?? {})) {
-			if (patterns.some((pattern) => pattern.test(key))) {
+			if (isBlacklistedConfigKey(key, patterns)) {
 				forbiddenKeys.add(key);
 			}
 		}
@@ -78,6 +83,9 @@ export function findBlacklistedKeys(
 
 	return Array.from(forbiddenKeys);
 }
+
+export const isBlacklistedConfigKey = (key: string, patterns: RegExp[] = KEY_BLACKLIST) =>
+	patterns.some((pattern) => pattern.test(key));
 
 /**
  * Shared safeguards for git references: block argument injection, path

@@ -1,7 +1,7 @@
 import type { InterruptibleToolContext } from '@n8n/agents';
 import type { RichCardComponentType } from '@n8n/api-types';
 import { mock } from 'vitest-mock-extended';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import { AgentChatIntegration, ChatIntegrationRegistry } from '../agent-chat-integration';
 import { ChatIntegrationActionExecutor } from '../integration-action-executor';

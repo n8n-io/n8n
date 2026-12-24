@@ -27,6 +27,7 @@ import { AgentsService } from '@/modules/agents/agents.service';
 import { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
 import type { AgentPolicyService } from '@/modules/agents/agent-policy.service';
 import type { AgentSaveCompletionService } from '@/modules/agents/agent-save-completion.service';
+import type { AgentSkillVersionTelemetryService } from '@/modules/agents/agent-skill-version-telemetry.service';
 import type { AgentSetupCompletionService } from '@/modules/agents/agent-setup-completion.service';
 import { AgentTaskService } from '@/modules/agents/agent-task.service';
 import type { Agent } from '@/modules/agents/entities/agent.entity';
@@ -48,6 +49,7 @@ import {
 	storedSkillRefs,
 	type AgentFixtureOverrides,
 } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 const writingSkill = {
 	name: 'Writing',
@@ -196,7 +198,6 @@ describe('AgentRepository', () => {
 				mock(),
 				mock(),
 				mock(),
-				mock(),
 				taskRepo,
 				mock(),
 				mock(),
@@ -228,6 +229,8 @@ describe('AgentRepository', () => {
 				mock<FolderService>(),
 				mock(),
 				Container.get(AgentServiceAccountService),
+				mock<AgentSkillVersionTelemetryService>(),
+				mock<CustomFieldValuesProxyService>(),
 			);
 			const person = Object.assign(new Person(), { firstName: 'Test', lastName: 'User' });
 			const id = uuid();
@@ -329,6 +332,8 @@ describe('AgentRepository', () => {
 				Container.get(AgentSkillRefsService),
 				mock<ChatIntegrationRegistry>(),
 				definitionService,
+				mock<AgentSkillVersionTelemetryService>(),
+				mock<CustomFieldValuesProxyService>(),
 			);
 			const deleteTasks = taskRepo.deleteForAgent.bind(taskRepo);
 			vi.spyOn(taskRepo, 'deleteForAgent').mockImplementationOnce(async (id, ids, ctx) => {
@@ -487,6 +492,8 @@ describe('AgentRepository', () => {
 				transactionRunner,
 				Container.get(AgentSkillRefsService),
 				definitionService,
+				mock(),
+				mock(),
 			);
 			const readTask = taskRepo.findByIdAndAgentId.bind(taskRepo);
 			vi.spyOn(taskRepo, 'findByIdAndAgentId').mockImplementationOnce(async (id, agentId) => {
@@ -1299,6 +1306,24 @@ describe('AgentRepository', () => {
 
 			expect(page.count).toBe(agents.length);
 			expect(page.data).toHaveLength(1);
+		});
+	});
+
+	describe('runtime revision', () => {
+		it('advances the revision and keeps updatedAt', async () => {
+			const agent = await createAgent();
+			const before = await agentRepo.findOneByOrFail({ id: agent.id });
+
+			await agentRepo.bumpRuntimeRevision(agent.id);
+			await agentRepo.bumpRuntimeRevision(agent.id);
+
+			expect(await agentRepo.findRuntimeRevision(agent.id)).toBe(before.runtimeRevision + 2);
+			const after = await agentRepo.findOneByOrFail({ id: agent.id });
+			expect(after.updatedAt.getTime()).toBe(before.updatedAt.getTime());
+		});
+
+		it('returns null for an agent that does not exist', async () => {
+			expect(await agentRepo.findRuntimeRevision(uuid())).toBeNull();
 		});
 	});
 

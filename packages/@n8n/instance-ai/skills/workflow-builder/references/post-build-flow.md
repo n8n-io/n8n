@@ -66,7 +66,10 @@ error-workflow opt-in. Then the final claim.
 3. Judge coverage, not status. Relay `simulationNote`, `nodesNotReached`,
    `resolvedParameterWarnings` and `skippedParameterChecks` to the user.
 4. If `setupRequirement.status === "required"` and setup has not run for this
-   build, call `setup_workflow` with the workflowId. The
+   build, call `setup_workflow` with the workflowId before you reply about the
+   build, also when the user wants to connect accounts later: setup only lists
+   what is open, and the user can skip it. Write one reply that covers the test
+   result and the setup state. The
    inline setup card in the n8n Assistant panel is the user-visible surface.
 5. When `setup_workflow` returns `announced: true`, summarize the panel state
    and end the turn. When it returns `deferred: true`, `skippedByUser` or
@@ -94,9 +97,11 @@ credentials, simulated node output, fixture overrides, or temporary pin data.
 ## Setup follow-up
 
 When the current message contains `<workflow-setup-required>`, call
-`setup_workflow` with the payload `workflowId`. If the result
-has `announced: true`, follow [Setup panel](#setup-panel) and end the turn. Then
-continue with step 6 above.
+`setup_workflow` with the payload `workflowId`. If your earlier reply already
+covered the build and the test, reply only about the setup state, in one or two
+sentences, and do not repeat that reply. If the result has
+`announced: true`, end the turn after that reply. Then continue with step 6
+above.
 
 ## Setup panel
 
@@ -109,7 +114,7 @@ setup returns `announced: true`, or the current user input contains
 - Verify what can be simulated before asking the user to finish setup. Missing
   credentials do not block this. A simulated result is not a live connection.
 - After `announced: true`, summarize open items and validation warnings, then
-  end the turn. Do not wait, poll, or open a trigger-test card.
+  end the turn. Do not wait or poll.
 - On a later turn, trust `<workflow-setup-state>` over earlier results. When
   nothing is open and there are no warnings, verify the saved configuration
   again with `workflow_builder_verify_built_workflow`.
@@ -119,8 +124,7 @@ setup returns `announced: true`, or the current user input contains
   output; for failures, use `debug_execution` and fix the same workflow from the
   current saved source, check artifacts from the failed run, then test again.
 
-A setup card that was already open keeps its apply and trigger-test resume
-flow.
+A setup card that was already open keeps its apply resume flow.
 
 ## Mocked verification live-test follow-up
 

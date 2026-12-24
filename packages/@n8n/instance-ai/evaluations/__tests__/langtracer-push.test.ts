@@ -283,6 +283,24 @@ describe('planPush', () => {
 		expect(plan.toUpdate).toEqual([]);
 	});
 
+	it('treats a changed simSetup as an update', () => {
+		const plan = planPush(
+			[item('c', { simSetup: { source: 'new', services: ['slack'] } })],
+			{ 'c.json': body({ simSetup: { source: 'old', services: ['slack'] } }) },
+			{ c: 5 },
+		);
+		expect(plan.toUpdate.map((u) => u.item.fileSlug)).toEqual(['c']);
+	});
+
+	it('leaves the stored simSetup as it is when the disk case has none', () => {
+		const plan = planPush(
+			[item('c')],
+			{ 'c.json': body({ simSetup: { source: 'stored', services: ['slack'] } }) },
+			{ c: 5 },
+		);
+		expect(plan.unchanged.map((c) => c.fileSlug)).toEqual(['c']);
+	});
+
 	it('ignores tags differences (the suite export returns them empty)', () => {
 		const plan = planPush(
 			[item('c', { tags: ['build', 'ai'] })],
@@ -396,6 +414,39 @@ describe('planPush', () => {
 	});
 });
 
+describe('planPush for Agent cases', () => {
+	const rowsSeed = inlineSeed({
+		dataTables: [{ id: 'dt-price-list-0001', name: 'prices', columns: [], rows: [{ price: 1 }] }],
+	});
+
+	it('skips a case with seed rows when the push is not synthetic', () => {
+		const plan = planPush([item('rows', { seed: rowsSeed })], {}, {}, { synthetic: false });
+
+		expect(plan.skipped).toEqual([
+			{ fileSlug: 'rows', reason: expect.stringContaining('synthetic') },
+		]);
+	});
+
+	it('creates a case with seed rows on a synthetic push', () => {
+		const plan = planPush([item('rows', { seed: rowsSeed })], {}, {}, { synthetic: true });
+
+		expect(plan.toCreate.map((c) => c.fileSlug)).toEqual(['rows']);
+	});
+
+	it('updates a case whose agentRun changed, and leaves one with the same agentRun alone', () => {
+		const agentRun = { keepMemory: true };
+		const changed = planPush(
+			[item('c', { agentRun })],
+			{ 'c.json': body({ agentRun: {} }) },
+			{ c: 5 },
+		);
+		const same = planPush([item('c', { agentRun })], { 'c.json': body({ agentRun }) }, { c: 5 });
+
+		expect(changed.toUpdate.map((u) => u.id)).toEqual([5]);
+		expect(same.unchanged.map((c) => c.fileSlug)).toEqual(['c']);
+	});
+});
+
 describe('toUpdatePatch', () => {
 	function createBody(overrides: Partial<LangTracerCreateCaseBody> = {}): LangTracerCreateCaseBody {
 		return {
@@ -408,6 +459,15 @@ describe('toUpdatePatch', () => {
 			...overrides,
 		};
 	}
+
+	it('clears a stored agentRun when the case has none', () => {
+		expect(toUpdatePatch(createBody()).agentRun).toBeNull();
+	});
+
+	it('keeps the agentRun when the case has one', () => {
+		const agentRun = { keepMemory: true };
+		expect(toUpdatePatch(createBody({ agentRun })).agentRun).toEqual(agentRun);
+	});
 
 	it('drops the create-only fields', () => {
 		const patch = toUpdatePatch(createBody());

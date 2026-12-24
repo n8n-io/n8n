@@ -70,9 +70,12 @@ function confirmationEvent(payload: Record<string, unknown>): CapturedEvent {
 	} as unknown as CapturedEvent;
 }
 
-async function singleTurnStrategy(): Promise<ConfirmationStrategy> {
+async function singleTurnStrategy(
+	extra: Partial<Parameters<typeof buildWorkflow>[0]> = {},
+): Promise<ConfirmationStrategy> {
 	await buildWorkflow({
 		client: makeClient(),
+		...extra,
 		skipWorkflowChecks: true,
 		preRunWorkflowIds: new Set<string>(),
 		claimedWorkflowIds: new Set<string>(),
@@ -96,6 +99,58 @@ describe('buildWorkflow single-turn confirmations', () => {
 			}),
 		);
 		expect(response).toEqual(proxyAnswer);
+	});
+
+	describe('with simulated services', () => {
+		const setupCard = (parameterIssues: Record<string, string[]>) =>
+			confirmationEvent({
+				setupRequests: [{ nodeName: 'Post', credentialType: 'slackApi', parameterIssues }],
+			});
+		const simSpace = () => ({
+			tenant: 'ev-1',
+			services: ['slack'],
+			refs: { slack: { 'channel:uploads': 'C01UPLOADS' } },
+			accountNotes: 'slack:\n- channel "uploads" (id C01UPLOADS)',
+			credentialData: vi.fn().mockResolvedValue(undefined),
+			close: vi.fn().mockResolvedValue(undefined),
+		});
+
+		it("binds the thread to the user's accounts, and drops them after the build", async () => {
+			const space = simSpace();
+			const client = makeClient();
+			const setThreadSim = vi.fn().mockResolvedValue(undefined);
+			Object.assign(client, { setThreadSim });
+
+			await singleTurnStrategy({ client, openSimBuildSpace: async () => space });
+
+			expect(setThreadSim).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'ev-1', ['slack']);
+			expect(space.close).toHaveBeenCalledOnce();
+		});
+
+		it('lets the user fill a setup card that asks for parameter values', async () => {
+			const client = makeClient();
+			Object.assign(client, { setThreadSim: vi.fn().mockResolvedValue(undefined) });
+			const strategy = await singleTurnStrategy({
+				client,
+				openSimBuildSpace: async () => simSpace(),
+			});
+
+			expect(
+				await strategy(setupCard({ channelId: ['Parameter "Channel" is required.'] })),
+			).toEqual(proxyAnswer);
+			// A card that asks only for a credential is applied as before.
+			expect(await strategy(setupCard({}))).toEqual({ kind: 'setupWorkflowApply' });
+		});
+
+		it('auto-approves a setup card when the run has no simulated accounts', async () => {
+			const strategy = await singleTurnStrategy();
+
+			expect(
+				await strategy(setupCard({ channelId: ['Parameter "Channel" is required.'] })),
+			).toEqual({
+				kind: 'setupWorkflowApply',
+			});
+		});
 	});
 
 	it('keeps auto-approving every other confirmation', async () => {

@@ -1,16 +1,18 @@
 import type { Logger } from '@n8n/backend-common';
 import { OutboundHttp, type HttpRequestClient } from '@n8n/backend-network';
-import type { EngineConfig } from '@n8n/config';
+import type { EngineConfig, PrometheusMetricsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { mintActionToken, mintIdentityToken } from '@n8n/engine';
 import type { Request, Response } from 'express';
 import { generateTlsCerts, type TlsCertFiles } from 'n8n-containers/helpers/tls-certs';
 import { X509Certificate } from 'node:crypto';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { get } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TLSSocket } from 'node:tls';
+import promClient, { Registry } from 'prom-client';
 import request from 'supertest';
 import { mock } from 'vitest-mock-extended';
 
@@ -58,16 +60,20 @@ describe('EngineControlPlaneServer', () => {
 		for (const mtls of openedMtls.splice(0)) mtls.close();
 	});
 
-	const startServer = async (mtls = mtlsFrom()) => {
-		server = new EngineControlPlaneServer(
-			engineConfig(),
+	const createServer = (mtls = mtlsFrom(), config = engineConfig(), prefix = 'n8n_') =>
+		new EngineControlPlaneServer(
+			config,
+			mock<PrometheusMetricsConfig>({ prefix }),
 			mtls,
 			credentialsController,
 			dataTablesController,
 			workflowResolveController,
 			mock<Logger>({ scoped: vi.fn().mockReturnValue(serverLogger) }),
 		);
-		await server.start();
+
+	const startServer = async (mtls = mtlsFrom(), metricsRegistry?: Registry) => {
+		server = createServer(mtls);
+		await server.start({ metricsRegistry });
 	};
 
 	beforeEach(async () => {
@@ -425,6 +431,140 @@ describe('EngineControlPlaneServer', () => {
 			const response = await request(baseUrl).get('/healthz').ca(readFileSync(certs.caFile));
 
 			expect(response.status).toBe(200);
+		});
+	});
+
+	describe('request metrics', () => {
+		const metricName = 'n8n_engine_control_plane_request_duration_seconds';
+		const body = { credential: { id: 'cred-1' } };
+		let registry: Registry;
+
+		beforeEach(async () => {
+			vi.mocked(credentialsController.resolveCredential).mockImplementation(
+				async (_req: Request, res: Response) => {
+					res.status(200).json({ data: {} });
+				},
+			);
+			registry = new Registry();
+			await server.stop();
+			await startServer(mtlsFrom(), registry);
+			baseUrl = `http://127.0.0.1:${server.port}`;
+		});
+
+		const requestCount = async (path: string, statusCode: number | string) => {
+			const { values } = await registry.getSingleMetric(metricName)!.get();
+			return values.find(
+				(value) =>
+					(value as { metricName?: string }).metricName === `${metricName}_count` &&
+					value.labels.path === path &&
+					String(value.labels.status_code) === String(statusCode),
+			)?.value;
+		};
+
+		it('times each request by the route it matched and the status code it sent', async () => {
+			await postResolve(body, mintActionToken(authSecret, 'credentials:read'));
+			await postResolve(body);
+			await request(baseUrl).get('/healthz');
+
+			expect(await requestCount('/internal/credentials/resolve', 200)).toBe(1);
+			expect(await requestCount('/internal/credentials/resolve', 401)).toBe(1);
+			expect(await requestCount('/healthz', 200)).toBe(1);
+		});
+
+		it('times a request that the data plane aborts before the answer', async () => {
+			let entered!: () => void;
+			const handlerEntered = new Promise<void>((resolve) => (entered = resolve));
+			let release!: () => void;
+			const answer = new Promise<void>((resolve) => (release = resolve));
+			vi.mocked(credentialsController.resolveCredential).mockImplementation(
+				async (_req: Request, res: Response) => {
+					entered();
+					await answer;
+					res.status(200).json({ data: {} });
+				},
+			);
+			const payload = JSON.stringify(body);
+			const aborted = httpRequest(`${baseUrl}/internal/credentials/resolve`, {
+				method: 'POST',
+				headers: {
+					authorization: `Bearer ${mintActionToken(authSecret, 'credentials:read')}`,
+					'content-type': 'application/json',
+					'content-length': Buffer.byteLength(payload),
+				},
+			});
+			aborted.on('error', () => {});
+			aborted.end(payload);
+			await handlerEntered;
+
+			aborted.destroy();
+
+			await vi.waitFor(async () => {
+				expect(await requestCount('/internal/credentials/resolve', 'aborted')).toBe(1);
+			});
+			release();
+		});
+
+		it('files a request for a route it does not have under one label, not under its path', async () => {
+			await request(baseUrl).post('/internal/status-callback').send({});
+			await request(baseUrl).get('/internal/anything-else');
+
+			expect(await requestCount('unmatched', 404)).toBe(2);
+			expect(await registry.metrics()).not.toContain('status-callback');
+		});
+
+		it('registers nothing without a registry', async () => {
+			await server.stop();
+			await startServer();
+			await request(`http://127.0.0.1:${server.port}`).get('/healthz');
+
+			expect(promClient.register.getSingleMetric(metricName)).toBeUndefined();
+		});
+
+		it('removes its series when stopped, so a later server registers them again', async () => {
+			await server.stop();
+
+			expect(registry.getSingleMetric(metricName)).toBeUndefined();
+			await expect(startServer(mtlsFrom(), registry)).resolves.toBeUndefined();
+		});
+
+		it('removes its series when it fails to bind, so a retry can register them again', async () => {
+			const other = new Registry();
+			const failing = createServer(mtlsFrom(), engineConfig({ controlPlanePort: server.port }));
+
+			await expect(failing.start({ metricsRegistry: other })).rejects.toThrow('EADDRINUSE');
+
+			expect(other.getSingleMetric(metricName)).toBeUndefined();
+		});
+
+		it('records the time to the answer in seconds', async () => {
+			vi.mocked(credentialsController.resolveCredential).mockImplementation(
+				async (_req: Request, res: Response) => {
+					await new Promise((resolve) => setTimeout(resolve, 50));
+					res.status(200).json({ data: {} });
+				},
+			);
+
+			await postResolve(body, mintActionToken(authSecret, 'credentials:read'));
+
+			const { values } = await registry.getSingleMetric(metricName)!.get();
+			const seconds = values.find(
+				(value) => (value as { metricName?: string }).metricName === `${metricName}_sum`,
+			)?.value;
+			expect(seconds).toBeGreaterThanOrEqual(0.04);
+			expect(seconds).toBeLessThan(1);
+		});
+
+		it('names the histogram with N8N_METRICS_PREFIX', async () => {
+			const other = new Registry();
+			const custom = createServer(mtlsFrom(), engineConfig(), 'custom_');
+			await custom.start({ metricsRegistry: other });
+			try {
+				expect(
+					other.getSingleMetric('custom_engine_control_plane_request_duration_seconds'),
+				).toBeDefined();
+			} finally {
+				await custom.stop();
+			}
 		});
 	});
 

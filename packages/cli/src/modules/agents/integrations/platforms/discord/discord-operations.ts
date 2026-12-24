@@ -1,5 +1,5 @@
 import type { HttpRequestClient } from '@n8n/backend-network';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { isRecord } from '@n8n/utils/is-record';
 
 import { connectionUnavailable, unsupportedQuery } from '../../integration-helpers';

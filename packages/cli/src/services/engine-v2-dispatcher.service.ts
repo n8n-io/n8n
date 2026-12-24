@@ -1,3 +1,4 @@
+import { GlobalConfig } from '@n8n/config';
 import { Container, Service } from '@n8n/di';
 import type { LifecycleEventSubscription, SeededSteps, StartExecutionRequest } from '@n8n/engine';
 import {
@@ -11,7 +12,6 @@ import { stringify } from 'flatted';
 import type {
 	INode,
 	INodeExecutionData,
-	IPinData,
 	IWorkflowBase,
 	IWorkflowExecutionDataProcess,
 	WorkflowExecuteMode,
@@ -19,7 +19,10 @@ import type {
 import { classifyTriggerIdentity, isTriggerNodeType } from 'n8n-workflow';
 import assert from 'node:assert';
 
-import { getPushRefUserId } from '@/execution-lifecycle/execution-lifecycle-hooks';
+import {
+	getPushRefUserId,
+	resolveSuppressErrorWorkflow,
+} from '@/execution-lifecycle/execution-lifecycle-hooks';
 import {
 	createExecutionIdV2,
 	type ExecutionIdV2,
@@ -36,11 +39,14 @@ import {
 import {
 	EngineV2ManualRunPlanner,
 	type ManualRunPlan,
+	resolvePinData,
 } from '@/services/engine-v2-manual-run-planner';
 import { EngineV2PayloadFiles } from '@/services/engine-v2-payload-files.service';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
 import { toEngineWorkflowPayload } from '@/services/engine-v2-workflow-payload';
+import { determineWorkflowDeadline, toIsoDeadline } from '@/workflows/workflow-deadline';
 import { toResponseExpectation } from '@/webhooks/engine-v2-response-expectation';
+import { resolvesErrorWorkflowOnFailure } from '@/workflows/error-workflow-id';
 
 /** The trigger that fired and the payload it produced. */
 type FiredTrigger = {
@@ -52,8 +58,11 @@ type FiredTrigger = {
 /** A run that is ready to send to the data plane. */
 type PreparedStart = { executionId: ExecutionIdV2; request: StartExecutionRequest };
 
-/** Execution modes the v2 path serves today. */
-const ROUTED_MODES = new Set<WorkflowExecuteMode>(['manual', 'webhook', 'trigger']);
+/**
+ * Execution modes the v2 path serves today. The control plane starts an `error`
+ * run for a failed v1 workflow and for a failed trigger, which have no v2 execution.
+ */
+const ROUTED_MODES = new Set<WorkflowExecuteMode>(['manual', 'webhook', 'trigger', 'error']);
 
 /** v1's payload for a manual run with no trigger data: one slot, one empty item. */
 const DEFAULT_MAIN_OUTPUT: INodeExecutionData[][] = [[{ json: {} }]];
@@ -95,11 +104,12 @@ export class EngineV2Dispatcher {
 		private readonly payloadFiles: EngineV2PayloadFiles,
 		private readonly manualRunPlanner: EngineV2ManualRunPlanner,
 		private readonly nodeTypes: NodeTypes,
+		private readonly globalConfig: GlobalConfig,
 	) {}
 
 	/**
-	 * Manual, webhook and active trigger runs. A resume must not start a fresh
-	 * data-plane execution, hence the `existingExecution` check.
+	 * Manual, webhook, active trigger and error runs. A resume must not start a
+	 * fresh data-plane execution, hence the `existingExecution` check.
 	 */
 	routesToEngineV2(
 		data: IWorkflowExecutionDataProcess,
@@ -117,7 +127,12 @@ export class EngineV2Dispatcher {
 	 * before the webhook node runs — and so before it can build the run data.
 	 */
 	handlesWorkflow(workflowData: IWorkflowBase, executionMode: WorkflowExecuteMode): boolean {
-		return workflowData.settings?.engineType === 'v2' && ROUTED_MODES.has(executionMode);
+		if (workflowData.settings?.engineType !== 'v2' || !ROUTED_MODES.has(executionMode)) {
+			return false;
+		}
+		// In queue mode, a worker starts the error workflow of a failed v1 run, and a
+		// worker has no data plane client. That error run stays on v1, as before.
+		return executionMode !== 'error' || this.proxy.isAvailable();
 	}
 
 	/**
@@ -245,6 +260,7 @@ export class EngineV2Dispatcher {
 
 		await this.credentialsPermissionChecker.check(workflowData.id, workflowData.nodes, data.userId);
 
+		const pinData = resolvePinData(data);
 		// A planned run may root at a non-trigger: v1 starts from the nearest node
 		// with run data when no trigger has any, and the plan supplies its outputs.
 		const payload = await toEngineWorkflowPayload({
@@ -253,7 +269,7 @@ export class EngineV2Dispatcher {
 			triggerName: trigger.name,
 			triggerOutputs: trigger.outputs,
 			allowNonTriggerRoot: plan !== undefined,
-			pinData: this.resolvePinData(data),
+			pinData,
 			nodeTypes: this.nodeTypes,
 		});
 		const seededSteps = await this.toSeededSteps(plan);
@@ -285,8 +301,29 @@ export class EngineV2Dispatcher {
 				},
 				responseExpectation: toResponseExpectation(data.engineV2Response?.responseMode),
 				lifecycleEventSubscription: await this.toLifecycleEventSubscription(executionId, data),
+				resolveErrorWorkflowOnFailure: this.resolvesErrorWorkflowOnFailure(data),
+				// The v1 timeout rules. The engine enforces the deadline and reads no setting.
+				deadline: toIsoDeadline(
+					determineWorkflowDeadline(
+						Date.now(),
+						workflowData.settings,
+						this.globalConfig.executions,
+					),
+				),
 			},
 		};
+	}
+
+	/** v1 starts no error workflow for a manual run, or for a run whose caller suppressed it. */
+	private resolvesErrorWorkflowOnFailure(data: IWorkflowExecutionDataProcess): boolean {
+		if (data.executionMode === 'manual' || resolveSuppressErrorWorkflow(data) === true)
+			return false;
+
+		return resolvesErrorWorkflowOnFailure(
+			data.workflowData,
+			data.executionMode,
+			this.globalConfig.nodes.errorTriggerType,
+		);
 	}
 
 	/**
@@ -346,12 +383,6 @@ export class EngineV2Dispatcher {
 		}
 
 		return undefined;
-	}
-
-	/** v1's `resolvePinData`: a production run ignores pinned data. */
-	private resolvePinData(data: IWorkflowExecutionDataProcess): IPinData | undefined {
-		if (!['manual', 'evaluation'].includes(data.executionMode)) return undefined;
-		return data.pinData ?? data.workflowData.pinData;
 	}
 
 	/**

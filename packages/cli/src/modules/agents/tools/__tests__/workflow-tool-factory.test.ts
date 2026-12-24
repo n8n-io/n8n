@@ -11,6 +11,7 @@ import type {
 	IRun,
 	IWorkflowExecutionDataProcess,
 } from 'n8n-workflow';
+import { InstanceSettings } from 'n8n-core';
 import { createRunExecutionData, WAIT_INDEFINITELY } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
@@ -29,6 +30,7 @@ import {
 	hashAgentSandboxPrincipal,
 } from '../../agent-sandbox-principal';
 import { AgentBackgroundJobService } from '../../background/agent-background-job.service';
+import { runNested, runsInParentPlace, turnDepth } from '../../queue/agent-turn-nesting';
 import { withSkillWorkflowTools } from '../../utils/skill-workflow-tools';
 import { InstrumentedRunUnsupportedError } from '../instrumented-run-guard';
 import {
@@ -99,6 +101,29 @@ describe('executeWorkflow → execution classification', () => {
 			expect(
 				runData.executionData?.executionData?.nodeExecutionStack[0].data.main[0]?.[0]?.json,
 			).toEqual({ value: 1 });
+		},
+	);
+
+	it.each([
+		{ detached: false, inParentPlace: true },
+		{ detached: true, inParentPlace: false },
+	])(
+		'runs the sub-workflow one level deeper, in the place of its parent: $inParentPlace, when detached is $detached',
+		async ({ detached, inParentPlace }) => {
+			let inRun: { depth: number; inParentPlace: boolean } | undefined;
+			const run = vi.fn().mockImplementation(async () => {
+				inRun = { depth: turnDepth(), inParentPlace: runsInParentPlace() };
+				return 'exec-1';
+			});
+
+			// The caller already runs in a workflow tool of an agent turn.
+			await runNested(
+				async () =>
+					await executeWorkflow(workflow, triggerNode, {}, { ...buildContext(run), detached }),
+			);
+
+			// A detached run still counts toward the depth, so a loop through it stops.
+			expect(inRun).toEqual({ depth: 2, inParentPlace });
 		},
 	);
 
@@ -176,6 +201,115 @@ describe('executeWorkflow → execution classification', () => {
 			expect(await outcome).toBe(stopFails ? stopError : reason);
 		},
 	);
+
+	it.each([
+		[
+			'new',
+			'Execution did not start within 120000ms because it waited in the queue, and was cancelled',
+		],
+		['running', 'Execution timed out after 120000ms and was cancelled'],
+	])('cancels a %s execution at the time limit and says why', async (status, expected) => {
+		vi.useFakeTimers();
+		try {
+			const findSingleExecution = vi.fn().mockResolvedValue({ status });
+			Container.set(ExecutionPersistence, {
+				findSingleExecution,
+			} as unknown as ExecutionPersistence);
+			const stopExecution = vi.fn();
+			const pending = executeWorkflow(
+				workflow,
+				triggerNode,
+				{},
+				{
+					...buildContext(vi.fn().mockResolvedValue('exec-1'), {
+						activeExecutions: mock<ActiveExecutions>({
+							has: () => true,
+							getPostExecutePromise: async () => await new Promise<IRun>(() => {}),
+							stopExecution,
+						}),
+					}),
+				},
+			);
+
+			await vi.advanceTimersByTimeAsync(120_000);
+			const result = await pending;
+
+			expect(result).toMatchObject({ executionId: 'exec-1', status: 'error' });
+			expect(result.error).toBe(expected);
+			expect(findSingleExecution).toHaveBeenCalledWith('exec-1');
+			expect(stopExecution).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it.each([
+		['worker', true],
+		['main', undefined],
+	] as const)('on a %s, sets runInCurrentProcess to %s', async (instanceType, expected) => {
+		Container.set(InstanceSettings, mock<InstanceSettings>({ instanceType }));
+		const run = vi.fn().mockResolvedValue('exec-1');
+
+		await executeWorkflow(workflow, triggerNode, {}, buildContext(run));
+
+		const runData = run.mock.calls[0][0] as IWorkflowExecutionDataProcess;
+		expect(runData.runInCurrentProcess).toBe(expected);
+	});
+
+	describe('in queue mode on main', () => {
+		function startQueued(status: string) {
+			Container.set(InstanceSettings, mock<InstanceSettings>({ instanceType: 'main' }));
+			Container.set(GlobalConfig, { executions: { mode: 'queue' } } as GlobalConfig);
+			Container.set(ExecutionPersistence, {
+				findSingleExecution: vi.fn().mockResolvedValue({ status }),
+			} as unknown as ExecutionPersistence);
+			const stopExecution = vi.fn();
+			const pending = executeWorkflow(
+				workflow,
+				triggerNode,
+				{},
+				buildContext(vi.fn().mockResolvedValue('exec-1'), {
+					activeExecutions: mock<ActiveExecutions>({
+						has: () => true,
+						getPostExecutePromise: async () => await new Promise<IRun>(() => {}),
+						stopExecution,
+					}),
+				}),
+			);
+			return { pending, stopExecution };
+		}
+
+		it('cancels a run that does not start within 15 s and says why', async () => {
+			vi.useFakeTimers();
+			try {
+				const { pending, stopExecution } = startQueued('new');
+
+				await vi.advanceTimersByTimeAsync(15_000);
+				const result = await pending;
+
+				expect(result).toMatchObject({ executionId: 'exec-1', status: 'error' });
+				expect(result.error).toContain('did not start within 15s');
+				expect(stopExecution).toHaveBeenCalledOnce();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('keeps waiting for a run that started', async () => {
+			vi.useFakeTimers();
+			try {
+				const { pending, stopExecution } = startQueued('running');
+
+				await vi.advanceTimersByTimeAsync(15_000);
+				expect(stopExecution).not.toHaveBeenCalled();
+
+				await vi.advanceTimersByTimeAsync(105_000);
+				expect((await pending).error).toBe('Execution timed out after 120000ms and was cancelled');
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+	});
 
 	it('does not cancel a workflow after the foreground tool has returned', async () => {
 		const controller = new AbortController();
@@ -464,25 +598,19 @@ describe('executeWorkflow → instrumented runs stay on main', () => {
 		expect(run).toHaveBeenCalledOnce();
 	});
 
-	it('refuses an instrumented manual workflow in queue mode before it starts', async () => {
-		setQueue('queue');
-		const run = vi.fn().mockResolvedValue('exec-1');
+	it.each(['manual', 'integrated'] as const)(
+		'runs an instrumented %s workflow in queue mode with its hooks',
+		async (executionMode) => {
+			setQueue('queue');
+			const run = vi.fn().mockResolvedValue('exec-1');
 
-		await expect(runInstrumented(workflow, run)).rejects.toThrow(
-			'This workflow would run on a queue worker',
-		);
-		expect(run).not.toHaveBeenCalled();
-	});
+			await runInstrumented(workflow, run, executionMode);
 
-	it('refuses an integrated workflow in queue mode, which always goes to workers', async () => {
-		setQueue('queue');
-		const run = vi.fn().mockResolvedValue('exec-1');
-
-		await expect(runInstrumented(workflow, run, 'integrated')).rejects.toThrow(
-			InstrumentedRunUnsupportedError,
-		);
-		expect(run).not.toHaveBeenCalled();
-	});
+			const runData = run.mock.calls[0][0] as IWorkflowExecutionDataProcess;
+			// The runner keeps a run with this hook on main, see `runsOnQueueWorker`.
+			expect(runData.configureAdditionalData).toBeDefined();
+		},
+	);
 
 	it('stops a run that paused and refuses its result', async () => {
 		setQueue('regular');
@@ -920,7 +1048,11 @@ describe('workflow tool → Wait-node handoff', () => {
 	// The card is read by a person in a chat, so the deadline is spelled out in
 	// the instance timezone instead of handing them a machine timestamp.
 	it('renders the deadline as a readable local time, not an ISO string', async () => {
-		Container.set(GlobalConfig, { generic: { timezone: 'UTC' } } as GlobalConfig);
+		Container.set(InstanceSettings, mock<InstanceSettings>({ instanceType: 'main' }));
+		Container.set(GlobalConfig, {
+			generic: { timezone: 'UTC' },
+			executions: { mode: 'regular' },
+		} as GlobalConfig);
 		const waitTill = new Date('2027-01-15T18:03:00.000Z');
 		setPersistence(parkedInDb(waitTill));
 		const { tool } = await buildWaitTool(activeExecutionsParkedAt(waitTill));
@@ -938,7 +1070,11 @@ describe('workflow tool → Wait-node handoff', () => {
 
 	// A zone the instance cannot resolve would otherwise render "Invalid DateTime".
 	it('falls back to UTC when the instance timezone is unusable', async () => {
-		Container.set(GlobalConfig, { generic: { timezone: 'Not/AZone' } } as GlobalConfig);
+		Container.set(InstanceSettings, mock<InstanceSettings>({ instanceType: 'main' }));
+		Container.set(GlobalConfig, {
+			generic: { timezone: 'Not/AZone' },
+			executions: { mode: 'regular' },
+		} as GlobalConfig);
 		const waitTill = new Date('2027-01-15T18:03:00.000Z');
 		setPersistence(parkedInDb(waitTill));
 		const { tool } = await buildWaitTool(activeExecutionsParkedAt(waitTill));
@@ -1102,6 +1238,17 @@ describe('workflow tool → parentAgentRun stamping', () => {
 		);
 	});
 
+	it('stamps the person who asked on a published run that has no user in its context', async () => {
+		const executionData = await runToolWith(
+			{ agentId: 'agent-1', integrationType: N8N_CHAT_INTEGRATION_TYPE, publishedN8nChat: true },
+			{ ...agentCtx, hostContext: { requester: { id: 'user-2', type: 'person' } } },
+		);
+
+		const agentRun = executionData?.parentAgentRun;
+		expect(agentRun?.requesterId).toBe('user-2');
+		expect(agentRun?.userId).toBeUndefined();
+	});
+
 	it('omits the preview marker for every other draft surface', async () => {
 		const executionData = await runToolWith(
 			{ agentId: 'agent-1', integrationType: N8N_CHAT_INTEGRATION_TYPE },
@@ -1148,6 +1295,27 @@ describe('workflow tool → parentAgentRun stamping', () => {
 		const runData = run.mock.calls[0][0] as IWorkflowExecutionDataProcess;
 		expect(runData.executionData?.parentAgentRun?.agentServiceAccountId).toBe('sa-1');
 		expect(runData.userId).toBeUndefined();
+	});
+
+	it('checks workflow credentials as the acting user', async () => {
+		const workflowLoader = mock<CallableWorkflowLoader>();
+		workflowLoader.loadWorkflow.mockResolvedValue(workflow);
+		const run = vi.fn().mockResolvedValue('exec-1');
+		const tool = await resolveWorkflowTool({ type: 'workflow', workflow: 'Lookup workflow' }, {
+			...buildContext(run, {
+				workflowLoader,
+				agentId: 'agent-1',
+				userId: 'asker-1',
+				actingUserId: 'publisher-1',
+			}),
+			projectId: 'project-1',
+			executionMode: 'integrated',
+		} as WorkflowToolContext);
+		await tool.handler?.({}, agentCtx as never);
+
+		const runData = run.mock.calls[0][0] as IWorkflowExecutionDataProcess;
+		expect(runData.userId).toBe('publisher-1');
+		expect(runData.executionData?.parentAgentRun?.userId).toBe('asker-1');
 	});
 
 	it('omits the integration type for a run with no chat platform', async () => {

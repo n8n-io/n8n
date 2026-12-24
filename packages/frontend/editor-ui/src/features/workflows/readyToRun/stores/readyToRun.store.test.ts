@@ -35,7 +35,7 @@ vi.mock('@n8n/composables/useToast', () => ({
 	}),
 }));
 
-vi.mock('@/app/constants', () => ({
+vi.mock('@n8n/frontend-constants/views', () => ({
 	VIEWS: {
 		WORKFLOW: 'NodeViewExisting',
 	},
@@ -106,11 +106,15 @@ vi.mock('@n8n/stores/users.store', () => ({
 }));
 
 const mockIsAiCreditsEnabled = { value: true };
+const mockIsAiGatewayEnabled = { value: false };
 
 vi.mock('@n8n/stores/settings.store', () => ({
 	useSettingsStore: () => ({
 		get isAiCreditsEnabled() {
 			return mockIsAiCreditsEnabled.value;
+		},
+		get isAiGatewayEnabled() {
+			return mockIsAiGatewayEnabled.value;
 		},
 	}),
 }));
@@ -149,6 +153,7 @@ describe('useReadyToRunStore', () => {
 		mockAllCredentials.value = [];
 		mockCurrentUser.value = { settings: {}, createdAt: new Date().toISOString() };
 		mockIsAiCreditsEnabled.value = true;
+		mockIsAiGatewayEnabled.value = false;
 		mockLocalStorageValue.value = '';
 		mockIsTrulyEmpty.mockReturnValue(false);
 
@@ -521,6 +526,13 @@ describe('useReadyToRunStore', () => {
 	});
 
 	describe('userCanClaimOpenAiCredits edge cases', () => {
+		it('should hide the live demo card and button when AI Gateway is enabled', () => {
+			mockIsAiGatewayEnabled.value = true;
+
+			expect(store.getCardVisibility(true, false)).toBe(false);
+			expect(store.getButtonVisibility(true, true, false)).toBe(false);
+		});
+
 		it('should return false when AI credits are disabled', () => {
 			mockIsAiCreditsEnabled.value = false;
 			setActivePinia(createPinia());

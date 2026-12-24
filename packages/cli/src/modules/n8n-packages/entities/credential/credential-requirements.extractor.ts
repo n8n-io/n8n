@@ -9,7 +9,9 @@ import { visitWorkflowCredentials } from './workflow-credential-references';
 
 @Service()
 export class CredentialRequirementsExtractor {
-	extractFromWorkflow(workflow: WorkflowEntity): WorkflowCredentialRequirement[] {
+	extractFromWorkflow(
+		workflow: Pick<WorkflowEntity, 'id' | 'nodes'>,
+	): WorkflowCredentialRequirement[] {
 		const byId = new Map<string, WorkflowCredentialRequirement>();
 
 		visitWorkflowCredentials(workflow.nodes, (credentialType, details) => {

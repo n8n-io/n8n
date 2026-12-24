@@ -435,96 +435,95 @@ test.describe(
 			expect(initialName).not.toEqual(newName);
 		});
 
-		test.fixme('Should filter correctly using column filters', async ({ n8n }) => {
+		test('Should filter correctly using column filters', async ({ n8n, api }) => {
+			const project = await api.projects.getMyPersonalProject();
+			const localDate = (day: number) => new Date(2024, 0, day, 0, 0, 0, 0).toISOString();
+			const rowsData = [
+				{ name: 'User 1', age: 20, active: true, birthday: localDate(1) },
+				{ name: 'User 2', age: 21, active: true, birthday: localDate(2) },
+				{ name: 'User 3', age: 22, active: true, birthday: localDate(3) },
+				{ name: 'User 4', age: 23, active: true, birthday: localDate(4) },
+				{ name: 'User 5', age: 24, active: true, birthday: localDate(5) },
+				{ name: 'User 6', age: 25, active: false, birthday: localDate(6) },
+				{ name: 'User 7', age: 20, active: false, birthday: localDate(7) },
+				{ name: 'User 8', age: 21, active: false, birthday: localDate(8) },
+				{ name: 'User 9', age: 22, active: false, birthday: localDate(9) },
+				{ name: 'User 10', age: 23, active: false, birthday: localDate(10) },
+				{ name: 'User 11', age: 24, active: true, birthday: localDate(11) },
+				{ name: 'User 12', age: 25, active: true, birthday: localDate(12) },
+				{ name: 'User 13', age: 20, active: true, birthday: localDate(13) },
+				{ name: 'User 14', age: 21, active: false, birthday: localDate(14) },
+				{ name: 'User 15', age: 22, active: false, birthday: localDate(15) },
+			];
+
+			const table = await api.dataTables.create(project.id, {
+				name: `Data Table ${nanoid(8)}`,
+				columns: [
+					{ name: COLUMN_NAMES.name, type: 'string' },
+					{ name: COLUMN_NAMES.age, type: 'number' },
+					{ name: COLUMN_NAMES.active, type: 'boolean' },
+					{ name: COLUMN_NAMES.birthday, type: 'date' },
+				],
+			});
+			await api.dataTables.insertRows(project.id, table.id, rowsData);
+
+			await n8n.dataTableDetails.goto(project.id, table.id);
 			await expect(n8n.dataTableDetails.getPageWrapper()).toBeVisible();
-
-			await n8n.dataTableDetails.setPageSize('10');
-
-			await n8n.dataTableDetails.addColumn(COLUMN_NAMES.name, 'string', 'header');
-			await n8n.dataTableDetails.addColumn(COLUMN_NAMES.age, 'number', 'header');
-			await n8n.dataTableDetails.addColumn(COLUMN_NAMES.active, 'boolean', 'header');
-			await n8n.dataTableDetails.addColumn(COLUMN_NAMES.birthday, 'date', 'header');
+			await expect(n8n.dataTableDetails.getDataRows()).toHaveCount(15);
 
 			const nameColumn = await n8n.dataTableDetails.getColumnIdByName(COLUMN_NAMES.name);
-			const ageColumn = await n8n.dataTableDetails.getColumnIdByName(COLUMN_NAMES.age);
-			const activeColumn = await n8n.dataTableDetails.getColumnIdByName(COLUMN_NAMES.active);
-			const birthdayColumn = await n8n.dataTableDetails.getColumnIdByName(COLUMN_NAMES.birthday);
+			const firstPageNames = rowsData.slice(0, 10).map((row) => row.name);
 
-			const rowsData = [
-				{ name: 'User 1', age: '20', active: 'true', birthday: '2024-01-01' },
-				{ name: 'User 2', age: '21', active: 'true', birthday: '2024-01-02' },
-				{ name: 'User 3', age: '22', active: 'true', birthday: '2024-01-03' },
-				{ name: 'User 4', age: '23', active: 'true', birthday: '2024-01-04' },
-				{ name: 'User 5', age: '24', active: 'true', birthday: '2024-01-05' },
-				{ name: 'User 6', age: '25', active: 'false', birthday: '2024-01-06' },
-				{ name: 'User 7', age: '20', active: 'false', birthday: '2024-01-07' },
-				{ name: 'User 8', age: '21', active: 'false', birthday: '2024-01-08' },
-				{ name: 'User 9', age: '22', active: 'false', birthday: '2024-01-09' },
-				{ name: 'User 10', age: '23', active: 'false', birthday: '2024-01-10' },
-				{ name: 'User 11', age: '24', active: 'true', birthday: '2024-01-11' },
-				{ name: 'User 12', age: '25', active: 'true', birthday: '2024-01-12' },
-				{ name: 'User 13', age: '20', active: 'true', birthday: '2024-01-13' },
-				{ name: 'User 14', age: '21', active: 'false', birthday: '2024-01-14' },
-				{ name: 'User 15', age: '22', active: 'false', birthday: '2024-01-15' },
-			] as const;
+			const expectVisibleRowNames = async (expectedNames: string[]) => {
+				await expect(n8n.dataTableDetails.getDataRows()).toHaveCount(expectedNames.length);
+				for (const [rowIndex, expectedName] of expectedNames.entries()) {
+					await expect(n8n.dataTableDetails.getCell(rowIndex, nameColumn)).toHaveText(expectedName);
+				}
+			};
 
-			for (let i = 0; i < 15; i++) {
-				await n8n.dataTableDetails.addRow();
-				const rowIndexOnPage = i % 10;
-				await n8n.dataTableDetails.setCellValue(
-					rowIndexOnPage,
-					nameColumn,
-					rowsData[i].name,
-					'string',
-					{
-						skipDoubleClick: true,
-					},
-				);
-				await n8n.dataTableDetails.setCellValue(
-					rowIndexOnPage,
-					ageColumn,
-					rowsData[i].age,
-					'number',
-				);
-				await n8n.dataTableDetails.setCellValue(
-					rowIndexOnPage,
-					activeColumn,
-					rowsData[i].active,
-					'boolean',
-				);
-				await n8n.dataTableDetails.setCellValue(
-					rowIndexOnPage,
-					birthdayColumn,
-					rowsData[i].birthday,
-					'date',
-				);
-			}
-
-			await expect(n8n.dataTableDetails.getDataRows()).toHaveCount(5);
+			await n8n.dataTableDetails.setPageSize('10');
+			await expectVisibleRowNames(firstPageNames);
 
 			await n8n.dataTableDetails.setTextFilter(COLUMN_NAMES.name, 'User 1');
-			await expect(n8n.dataTableDetails.getDataRows()).toHaveCount(7);
+			await expectVisibleRowNames([
+				'User 1',
+				'User 10',
+				'User 11',
+				'User 12',
+				'User 13',
+				'User 14',
+				'User 15',
+			]);
 			await n8n.dataTableDetails.clearColumnFilter(COLUMN_NAMES.name);
-			await expect(n8n.dataTableDetails.getDataRows()).toHaveCount(10);
+			await expectVisibleRowNames(firstPageNames);
 
 			await n8n.dataTableDetails.setNumberFilter(COLUMN_NAMES.age, '22', 'greaterThan');
-			await expect(n8n.dataTableDetails.getDataRows()).toHaveCount(6);
+			await expectVisibleRowNames(['User 4', 'User 5', 'User 6', 'User 10', 'User 11', 'User 12']);
 			await n8n.dataTableDetails.clearColumnFilter(COLUMN_NAMES.age);
-			await expect(n8n.dataTableDetails.getDataRows()).toHaveCount(10);
+			await expectVisibleRowNames(firstPageNames);
 
 			await n8n.dataTableDetails.setBooleanFilter(COLUMN_NAMES.active, true);
-			await expect(n8n.dataTableDetails.getDataRows()).toHaveCount(8);
+			await expectVisibleRowNames([
+				'User 1',
+				'User 2',
+				'User 3',
+				'User 4',
+				'User 5',
+				'User 11',
+				'User 12',
+				'User 13',
+			]);
 			await n8n.dataTableDetails.clearColumnFilter(COLUMN_NAMES.active);
-			await expect(n8n.dataTableDetails.getDataRows()).toHaveCount(10);
+			await expectVisibleRowNames(firstPageNames);
 
 			await n8n.dataTableDetails.setDateFilter(COLUMN_NAMES.birthday, '2024-01-10', 'greaterThan');
-			await expect(n8n.dataTableDetails.getDataRows()).toHaveCount(5);
+			await expectVisibleRowNames(['User 11', 'User 12', 'User 13', 'User 14', 'User 15']);
 			await n8n.dataTableDetails.clearColumnFilter(COLUMN_NAMES.birthday);
-			await expect(n8n.dataTableDetails.getDataRows()).toHaveCount(10);
+			await expectVisibleRowNames(firstPageNames);
 
 			await n8n.dataTableDetails.setBooleanFilter(COLUMN_NAMES.active, true);
 			await n8n.dataTableDetails.setNumberFilter(COLUMN_NAMES.age, '22', 'greaterThan');
-			await expect(n8n.dataTableDetails.getDataRows()).toHaveCount(4);
+			await expectVisibleRowNames(['User 4', 'User 5', 'User 11', 'User 12']);
 		});
 
 		test('Should reorder columns using drag and drop', async ({ n8n }) => {

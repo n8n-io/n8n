@@ -1,7 +1,11 @@
+export { PendingErrorWorkflowDetector } from './pending-error-workflow-detector';
+export { PendingErrorWorkflowRepair } from './pending-error-workflow-repair';
 export { QueuedExecutionDetector } from './queued-execution-detector';
 export { QueuedExecutionRepair } from './queued-execution-repair';
 export { QueuedStepDetector } from './queued-step-detector';
 export { QueuedStepRepair } from './queued-step-repair';
+export { RoundStepDetector } from './round-step-detector';
+export { RoundStepRepair } from './round-step-repair';
 export { RunningStepDetector } from './running-step-detector';
 export {
 	DEFAULT_MAX_STEP_ATTEMPTS,

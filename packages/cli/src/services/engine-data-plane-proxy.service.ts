@@ -1,5 +1,6 @@
 import { Service } from '@n8n/di';
 import type {
+	ExecutionProgressSnapshot,
 	ExecutionSnapshot,
 	ExecutionStatus,
 	FindLatestExecutionRequest,
@@ -11,6 +12,8 @@ import type {
 	StartExecutionResult,
 	SearchExecutionsRequest,
 	SearchExecutionsResponse,
+	StepJournalEntryDetail,
+	StepJournalFilter,
 } from '@n8n/engine';
 import { OperationalError, UserError } from '@n8n/errors';
 
@@ -84,6 +87,23 @@ export interface EngineDataPlaneProvider {
 		options?: { includeSteps?: boolean },
 	): Promise<ExecutionSnapshot | undefined>;
 
+	/**
+	 * Fetches the status of the execution, and the status and the timing of
+	 * each step. It returns no graph, no workflow and no step output.
+	 * `undefined` when the data plane holds no execution under that id.
+	 */
+	getExecutionProgress(id: ExecutionIdV2): Promise<ExecutionProgressSnapshot | undefined>;
+
+	/**
+	 * The journal entries of one step for one attempt, and for one round when
+	 * `filter.round` is set, in the order of the writes. Empty when none match.
+	 */
+	getStepJournal(
+		executionId: ExecutionIdV2,
+		stepId: string,
+		filter: StepJournalFilter,
+	): Promise<StepJournalEntryDetail[]>;
+
 	/** `undefined` when the data plane holds no execution under that id. */
 	cancelExecution(id: ExecutionIdV2): Promise<CancelExecutionOutcome | undefined>;
 
@@ -155,6 +175,24 @@ export class EngineDataPlaneProxyService implements EngineDataPlaneProvider {
 		if (!this.provider) return undefined;
 
 		return await this.provider.getExecution(id, options);
+	}
+
+	/** As `getExecution`: no provider, no v2 execution to report on. */
+	async getExecutionProgress(id: ExecutionIdV2): Promise<ExecutionProgressSnapshot | undefined> {
+		if (!this.provider) return undefined;
+
+		return await this.provider.getExecutionProgress(id);
+	}
+
+	/** As `getExecution`: no provider, no v2 step that could write entries. */
+	async getStepJournal(
+		executionId: ExecutionIdV2,
+		stepId: string,
+		filter: StepJournalFilter,
+	): Promise<StepJournalEntryDetail[]> {
+		if (!this.provider) return [];
+
+		return await this.provider.getStepJournal(executionId, stepId, filter);
 	}
 
 	/** As `getExecution`: no provider, no v2 execution to cancel. */

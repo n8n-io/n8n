@@ -1,9 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 
+import { previewImage } from './Attachment.stories.utils';
 import N8nAttachment from './Attachment.vue';
 
 const meta = {
 	title: 'Experimental/Attachment',
+	tags: ['visual'],
 	component: N8nAttachment,
 	args: {
 		isRemovable: true,
@@ -12,7 +14,7 @@ const meta = {
 		},
 		fileName: 'image.jpg',
 		mimeType: 'image/jpeg',
-		src: 'https://picsum.photos/seed/attachment/300/300',
+		src: previewImage(),
 	},
 	render: function renderAttachment(args) {
 		return {
@@ -40,7 +42,7 @@ export const VideoWithoutPreview: Story = {
 
 export const WithFileLink: Story = {
 	args: {
-		href: 'https://picsum.photos/seed/attachment/1200/1200',
+		href: previewImage(),
 	},
 };
 

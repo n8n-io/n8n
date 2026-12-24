@@ -1,4 +1,8 @@
-import type { ExecutionSnapshot, StartExecutionRequest } from '@n8n/engine';
+import type {
+	ExecutionSnapshot,
+	ExecutionProgressSnapshot,
+	StartExecutionRequest,
+} from '@n8n/engine';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -51,6 +55,20 @@ describe('EngineDataPlaneProxyService', () => {
 		await expect(proxy.getExecution(executionId)).resolves.toBeUndefined();
 	});
 
+	it('reads no execution status when no provider is registered', async () => {
+		await expect(proxy.getExecutionProgress(executionId)).resolves.toBeUndefined();
+	});
+
+	it('reads the execution status from the provider', async () => {
+		const provider = mock<EngineDataPlaneProvider>();
+		const status = mock<ExecutionProgressSnapshot>({ id: executionId });
+		provider.getExecutionProgress.mockResolvedValue(status);
+		proxy.registerProvider(provider);
+
+		await expect(proxy.getExecutionProgress(executionId)).resolves.toBe(status);
+		expect(provider.getExecutionProgress).toHaveBeenCalledWith(executionId);
+	});
+
 	it('returns an empty search without a provider', async () => {
 		await expect(proxy.searchExecutions({ workflowIds: 'all', limit: 20 })).resolves.toEqual({
 			items: [],
@@ -101,6 +119,24 @@ describe('EngineDataPlaneProxyService', () => {
 		await proxy.getExecution(executionId, { includeSteps: true });
 
 		expect(provider.getExecution).toHaveBeenCalledWith(executionId, { includeSteps: true });
+	});
+
+	it('reads no journal entries when no provider is registered', async () => {
+		await expect(proxy.getStepJournal(executionId, 'step-a', { attempt: 1 })).resolves.toEqual([]);
+	});
+
+	it('forwards a journal read to the provider', async () => {
+		const provider = mock<EngineDataPlaneProvider>();
+		provider.getStepJournal.mockResolvedValue([]);
+		proxy.registerProvider(provider);
+
+		await expect(
+			proxy.getStepJournal(executionId, 'step-a', { attempt: 2, round: 1 }),
+		).resolves.toEqual([]);
+		expect(provider.getStepJournal).toHaveBeenCalledWith(executionId, 'step-a', {
+			attempt: 2,
+			round: 1,
+		});
 	});
 
 	it('reports no execution to cancel without a provider', async () => {

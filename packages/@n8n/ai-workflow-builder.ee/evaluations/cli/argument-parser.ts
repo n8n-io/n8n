@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/naming-convention */
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { AVAILABLE_MODELS, DEFAULT_MODEL, type ModelId } from '@/llm-config';
 import type { BuilderFeatureFlags } from '@/workflow-builder-agent';

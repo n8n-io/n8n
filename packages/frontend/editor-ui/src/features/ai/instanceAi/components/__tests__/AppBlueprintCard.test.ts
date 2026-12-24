@@ -162,8 +162,7 @@ describe('AppBlueprintCard', () => {
 		});
 
 		expect(getByTestId('instance-ai-app-blueprint-name')).toBeDisabled();
-		expect(getByTestId('instance-ai-app-blueprint-instructions')).toBeDisabled();
-		expect(getByTestId('instance-ai-app-blueprint-instructions')).toHaveValue('Use compact cards.');
+		expect(queryByTestId('instance-ai-app-blueprint-instructions')).not.toBeInTheDocument();
 		expect(queryByTestId('instance-ai-app-blueprint-start')).not.toBeInTheDocument();
 	});
 });

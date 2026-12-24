@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { Z } from '../../zod-class';
 import { paginationSchema } from '../pagination/pagination.dto';
@@ -22,6 +23,6 @@ export class ListEncryptionKeysQueryDto extends Z.class({
 			message: `sortBy must be one of: ${ENCRYPTION_KEYS_SORT_OPTIONS.join(', ')}`,
 		})
 		.optional(),
-	activatedFrom: z.string().datetime({ offset: true }).optional(),
-	activatedTo: z.string().datetime({ offset: true }).optional(),
+	activatedFrom: isoDateTime({ offset: true }).optional(),
+	activatedTo: isoDateTime({ offset: true }).optional(),
 }) {}

@@ -83,10 +83,88 @@ describe('Splunk v2 transport', () => {
 		const xmlRequest = requestWithAuthentication.mock.calls[0][1];
 		expect(xmlRequest.form).toMatchObject({ search: 'search index=main', exec_mode: 'normal' });
 		expect(xmlRequest.form).not.toHaveProperty('output_mode');
+		expect(xmlRequest.form).not.toHaveProperty('count');
 		expect(xmlRequest.qs).toEqual({ output_mode: 'xml' });
 		const jsonRequest = httpRequestWithAuthentication.mock.calls[0][1];
 		expect(jsonRequest).toMatchObject({ json: true, qs: { output_mode: 'json' } });
 		expect(String(jsonRequest.url)).toBe('https://splunk.example.com/services/search/jobs/12345');
+	});
+
+	test('returns inline results for search:create when exec_mode is oneshot', async () => {
+		// NODE-5950: Splunk returns inline results with no sid when exec_mode is oneshot.
+		const jsonResults = {
+			preview: false,
+			init_offset: 0,
+			fields: [{ name: 'host' }, { name: 'count' }],
+			results: [{ host: 'web-01', count: '3' }],
+		};
+
+		context.getNodeParameter
+			.calledWith('search', 0)
+			.mockReturnValue('search index=_internal | head 3');
+		context.getNodeParameter
+			.calledWith('additionalFields', 0)
+			.mockReturnValue({ exec_mode: 'oneshot' });
+		httpRequestWithAuthentication.mockResolvedValue(jsonResults);
+
+		const responseData = await execute.call(context, 0);
+
+		expect(responseData).toEqual(jsonResults);
+		expect(requestWithAuthentication).not.toHaveBeenCalled();
+		expect(httpRequestWithAuthentication).toHaveBeenCalledTimes(1);
+		expect(httpRequestWithAuthentication.mock.calls[0][1]).toMatchObject({
+			method: 'POST',
+			json: true,
+			qs: { output_mode: 'json' },
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+			body: {
+				search: 'search index=_internal | head 3',
+				exec_mode: 'oneshot',
+				count: 0,
+			},
+		});
+	});
+
+	test('sends form-encoded POST with output_mode=json and handles empty oneshot responses', async () => {
+		context.getNodeParameter
+			.calledWith('search', 0)
+			.mockReturnValue('search index=_internal | head 3');
+		context.getNodeParameter
+			.calledWith('additionalFields', 0)
+			.mockReturnValue({ exec_mode: 'oneshot', output_mode: 'xml' });
+
+		httpRequestWithAuthentication
+			.mockResolvedValueOnce('')
+			.mockResolvedValueOnce({ preview: false, init_offset: 0 })
+			.mockResolvedValueOnce({ preview: false, init_offset: 0, fields: [], results: [] });
+
+		await expect(execute.call(context, 0)).resolves.toEqual({ results: [] });
+		await expect(execute.call(context, 0)).resolves.toEqual({
+			preview: false,
+			init_offset: 0,
+			results: [],
+		});
+		await expect(execute.call(context, 0)).resolves.toEqual({
+			preview: false,
+			init_offset: 0,
+			fields: [],
+			results: [],
+		});
+
+		const requestOptions = httpRequestWithAuthentication.mock.calls[0][1];
+		expect(requestOptions).toMatchObject({
+			method: 'POST',
+			json: true,
+			qs: { output_mode: 'json' },
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+			body: {
+				search: 'search index=_internal | head 3',
+				exec_mode: 'oneshot',
+				count: 0,
+			},
+		});
+		expect(requestOptions.body).not.toHaveProperty('output_mode');
+		expect(requestWithAuthentication).not.toHaveBeenCalled();
 	});
 
 	test('removes output_mode from the form without changing caller fields', async () => {

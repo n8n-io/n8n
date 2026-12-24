@@ -1,5 +1,5 @@
 import { DynamicStructuredTool } from '@langchain/classic/tools';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import type { INode } from 'n8n-workflow';
 
 import { executeEngineAction } from '../executeEngineAction';

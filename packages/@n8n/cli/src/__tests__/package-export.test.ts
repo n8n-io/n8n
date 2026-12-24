@@ -10,6 +10,9 @@ vi.mock('node:fs');
 const mockedWriteFileSync = vi.mocked(fs.writeFileSync);
 
 interface ExportFlags {
+	skillId?: string[];
+	includeSkills?: boolean;
+	includeSkillAvailability?: boolean;
 	agentId?: string[];
 	workflowId?: string[];
 	folderId?: string[];
@@ -163,6 +166,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			workflowIds: ['wf-1', 'wf-2'],
 			folderIds: [],
 			includeVariableValues: true,
@@ -181,6 +185,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			workflowIds: [],
 			folderIds: ['fld-1'],
 			includeVariableValues: true,
@@ -200,6 +205,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			workflowIds: ['wf-1'],
 			folderIds: ['fld-1'],
 			includeVariableValues: true,
@@ -219,6 +225,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			workflowIds: ['wf-1'],
 			folderIds: ['fld-1'],
 			includeVariableValues: true,
@@ -238,6 +245,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			workflowIds: ['wf-1'],
 			folderIds: ['fld-1'],
 			includeVariableValues: true,
@@ -257,6 +265,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			projectIds: ['proj-1'],
 			includeVariableValues: true,
 			includeTags: true,
@@ -275,6 +284,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			workflowIds: ['wf-1'],
 			folderIds: [],
 			includeVariableValues: true,
@@ -294,6 +304,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			workflowIds: ['wf-1'],
 			folderIds: [],
 			includeVariableValues: true,
@@ -313,6 +324,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			projectIds: ['proj-1'],
 			includeVariableValues: true,
 			includeTags: true,
@@ -330,6 +342,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			projectIds: ['proj-1', 'proj-2'],
 			includeVariableValues: true,
 			includeTags: true,
@@ -348,6 +361,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			projectIds: ['proj-1'],
 			includeVariableValues: true,
 			includeTags: true,
@@ -365,6 +379,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			workflowIds: ['wf-1'],
 			folderIds: [],
 			includeVariableValues: false,
@@ -383,6 +398,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			projectIds: ['proj-1'],
 			includeVariableValues: false,
 			includeTags: true,
@@ -400,6 +416,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			workflowIds: ['wf-1'],
 			folderIds: [],
 			includeVariableValues: true,
@@ -418,6 +435,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			projectIds: ['proj-1'],
 			includeVariableValues: true,
 			includeTags: false,
@@ -435,6 +453,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			workflowIds: ['wf-1'],
 			folderIds: [],
 			includeVariableValues: true,
@@ -460,6 +479,7 @@ describe('package export command', () => {
 		await command.run();
 
 		expect(exportPackage).toHaveBeenCalledWith({
+			skillIds: [],
 			workflowIds: ['wf-1'],
 			folderIds: [],
 			includeVariableValues: true,
@@ -536,4 +556,52 @@ describe('package export command', () => {
 		const message = vi.mocked(internals.succeed).mock.calls[0][0];
 		expect(message).toBe('Exported 2 workflow(s), 2 tag(s) to /tmp/team.n8np');
 	});
+});
+
+it('exports selected Skills and includes the saved count', async () => {
+	const { command, internals, exportPackage } = stubCommand(
+		{ skillId: ['one', 'two'], output: '/tmp/skills.n8np' },
+		vi.fn().mockResolvedValue({
+			archive: Buffer.from('package'),
+			counts: { ...DEFAULT_COUNTS, skills: 2 },
+		}),
+	);
+	await command.run();
+	expect(exportPackage).toHaveBeenCalledWith(expect.objectContaining({ skillIds: ['one', 'two'] }));
+	expect(internals.succeed).toHaveBeenCalledWith(
+		'Exported 2 skill(s) to /tmp/skills.n8np',
+		expect.anything(),
+		expect.objectContaining({ skillIds: ['one', 'two'] }),
+	);
+});
+
+it.each([
+	{ selection: 'Skill', flags: { skillId: ['one'] } },
+	{ selection: 'project', flags: { projectId: ['project'], includeSkills: true } },
+])('passes include-skill-availability with a $selection selection', async ({ flags }) => {
+	const { command, exportPackage } = stubCommand({
+		...flags,
+		includeSkillAvailability: true,
+		output: '/tmp/skills.n8np',
+	});
+	await command.run();
+	expect(exportPackage).toHaveBeenCalledWith(
+		expect.objectContaining({ includeSkillAvailability: true }),
+	);
+});
+
+it('leaves out include-skill-availability when it is not set', async () => {
+	const { command, exportPackage } = stubCommand({ skillId: ['one'], output: '/tmp/skills.n8np' });
+	await command.run();
+	expect(exportPackage.mock.calls[0][0]).not.toHaveProperty('includeSkillAvailability');
+});
+
+it('requires project selection for include-skills', async () => {
+	const { command, exportPackage } = stubCommand({
+		skillId: ['one'],
+		includeSkills: true,
+		output: '/tmp/skills.n8np',
+	});
+	await expect(command.run()).rejects.toThrow('--include-skills requires --project-id');
+	expect(exportPackage).not.toHaveBeenCalled();
 });

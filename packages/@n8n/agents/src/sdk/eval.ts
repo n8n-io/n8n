@@ -163,7 +163,7 @@ export class Eval {
 			const result = await runtime.generate([
 				{ role: 'user', content: [{ type: 'text', text: prompt }] },
 			]);
-			return { text: extractText(result.messages) };
+			return { text: extractText(result.messages), usage: result.usage };
 		};
 
 		return {

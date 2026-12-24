@@ -19,7 +19,7 @@ const readParametersSchema = z.object({
 		.object({ conditions: z.array(conditionSchema).default([]) })
 		.default({ conditions: [] }),
 	returnAll: z.boolean().default(false).catch(true),
-	limit: z.unknown(),
+	limit: z.unknown().optional(),
 	orderBy: z.boolean().default(false).catch(false),
 	orderByColumn: z.string().default('createdAt'),
 	orderByDirection: z.enum(['ASC', 'DESC']).default('DESC').catch('DESC'),

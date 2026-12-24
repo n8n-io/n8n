@@ -11,12 +11,20 @@
  * are *listed*; without the `computeScope` check a global-trigger change makes
  * every scoped package SKIP — running zero tests and reporting a false green.
  */
-export const GLOBAL_TRIGGER_FILES = new Set(['pnpm-lock.yaml', 'package.json']);
+export const GLOBAL_TRIGGER_FILES = new Set([
+	'pnpm-lock.yaml',
+	'package.json',
+	'pnpm-workspace.yaml',
+	'tsconfig.json',
+	'turbo.json',
+	'vitest.workspace.ts',
+	'.github/workflows/test-unit-reusable.yml',
+]);
 
 /**
- * Directory prefixes of packages whose changes force RUN_FULL in every package
- * that depends on them, even when that package also has its own changes.
- * `vitest related` on a dependent's changed files cannot see a change here:
+ * Directory prefixes of packages whose changes force RUN_FULL in the package
+ * itself and in every package that depends on it. `vitest related` on the
+ * changed files cannot see the full effect of a change here:
  *   - `packages/@n8n/db/` — schema + entities resolved through the DI container
  *     by every consuming package's integration tests.
  *   - `packages/workflow/`, `packages/core/` — universal sinks imported by
@@ -32,8 +40,8 @@ export const GLOBAL_TRIGGER_FILES = new Set(['pnpm-lock.yaml', 'package.json']);
  *
  * Only dependents run full. A package that does not depend on the changed
  * package cannot load its code: pnpm does not hoist workspace packages, so an
- * undeclared import fails. `affectedPackages()` follows the same dependency
- * graph, so a dependent with no changes of its own already runs full.
+ * undeclared import fails. `dependencyAffectedPackages()` follows the same
+ * dependency graph, so the dependents also run full through that rule.
  */
 export const SINK_PACKAGE_PREFIXES = [
 	'packages/@n8n/db/',

@@ -182,6 +182,23 @@ describe('AgentsBuilderService', () => {
 		expect(agents.findById).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		['agent:update', true],
+		['agent:create', true],
+		[null, false],
+	])('resolves builder use from create-or-update scopes: %s', async (scope, expected) => {
+		const { service } = setup();
+		vi.mocked(userHasScopes).mockImplementation(async (...callArgs) => {
+			const scopes = callArgs[1] as string[] | undefined;
+			return scope !== null && (scopes ?? []).includes(scope);
+		});
+
+		await expect(service.canUseBuilder(user, 'project-1')).resolves.toBe(expected);
+		expect(userHasScopes).toHaveBeenCalledWith(user, ['agent:create'], false, {
+			projectId: 'project-1',
+		});
+	});
+
 	it.each(['', 'thread-1:', 'ia-builder:', 'ia-builder::', 'ia-builder:thread-1'])(
 		'rejects an invalid builder session prefix: %j',
 		async (prefix) => {

@@ -20,6 +20,12 @@ export function handoffContextKey(context: InstanceAiHandoffContext): string {
 		return `${context.source}:${context.ruleId}:${context.workflowId}`;
 	}
 
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	if (context.source === 'unpublished-workflows-reminder') {
+		return `${context.source}:${context.workflowId}`;
+	}
+	// EOF Experiment cleanup
+
 	return `${context.source}:${context.credential.credentialType}:${context.credential.id ?? context.credential.displayName}`;
 }
 

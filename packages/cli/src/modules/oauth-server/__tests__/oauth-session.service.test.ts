@@ -2,7 +2,7 @@ import type { GlobalConfig } from '@n8n/config';
 import type { Request, Response } from 'express';
 import { JsonWebTokenError, TokenExpiredError } from 'jsonwebtoken';
 import { mock } from 'vitest-mock-extended';
-import { ZodError } from 'zod';
+import { ZodError } from 'zod/v3';
 
 import { JwtService } from '@n8n/backend-services';
 

@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, rmSync } from 'node:fs';
+import { EventEmitter, once } from 'node:events';
+import { chmodSync, createReadStream, mkdirSync, rmSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import type { PortWithOptionalBinding, StartedNetwork, StartedTestContainer } from 'testcontainers';
 import { GenericContainer, getContainerRuntimeClient } from 'testcontainers';
@@ -76,6 +77,7 @@ const BASE_ENV: Record<string, string> = {
 
 export interface N8NInstancesOptions {
 	attemptId?: string;
+	sqliteTemplate?: string;
 	mains: number;
 	workers: number;
 	/** Dedicated `n8n webhook` procs. Forces queue mode when > 0. */
@@ -140,6 +142,8 @@ export interface N8NInstancesOptions {
 	startupTimeoutMs?: number;
 	/** Abort HTTP readiness polling immediately if the container exits during startup. Off by default. */
 	abortOnContainerExit?: boolean;
+	/** Disable Testcontainers container reuse for these instances. Off by default. */
+	disableReuse?: boolean;
 }
 
 export interface N8NInstancesResult {
@@ -329,6 +333,7 @@ interface InstanceConfig {
 }
 
 interface SharedConfig {
+	sqliteTemplate?: string;
 	projectName: string;
 	environment: Record<string, string>;
 	network: StartedNetwork;
@@ -347,6 +352,7 @@ interface SharedConfig {
 	n8nContainer?: StackConfig['n8nContainer'];
 	startupTimeoutMs?: number;
 	abortOnContainerExit?: boolean;
+	disableReuse?: boolean;
 }
 
 interface ContainerStartResult {
@@ -510,6 +516,7 @@ async function createContainer(
 	instance: InstanceConfig,
 	shared: SharedConfig,
 	diagnostics: N8NStartupDiagnostics,
+	onDatabaseReady?: () => void,
 ): Promise<ContainerStartResult> {
 	const { name, role, instanceNumber, networkAlias, hostPort } = instance;
 	const {
@@ -539,6 +546,7 @@ async function createContainer(
 		} = {},
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 	} = shared;
 	if (entrypoint !== undefined && entrypoint.length === 0) {
 		throw new Error(
@@ -605,8 +613,26 @@ async function createContainer(
 		})
 		.withPullPolicy(new N8nImagePullPolicy(containerImage))
 		.withName(name)
-		.withLogConsumer(consumer)
+		.withLogConsumer((stream) => {
+			consumer(stream);
+			if (onDatabaseReady) {
+				const onData = (chunk: Buffer | string) => {
+					if (!chunk.toString().includes('Auth roles service init complete')) return;
+					stream.off('data', onData);
+					onDatabaseReady();
+				};
+				stream.on('data', onData);
+			}
+		})
 		.withNetwork(network);
+
+	const sqliteArchive = shared.sqliteTemplate && createReadStream(shared.sqliteTemplate);
+	if (sqliteArchive) {
+		// Keep the node user's ownership of the database file.
+		container
+			.withCopyArchivesToContainer([{ tar: sqliteArchive, target: '/home/node/.n8n' }])
+			.withCopyToContainerOptions({ copyUIDGID: true });
+	}
 
 	if (user) {
 		container = container.withUser(user);
@@ -680,6 +706,7 @@ async function createContainer(
 	// container would keep the binary data dir of an earlier stack.
 	// Testcontainers does not hash stack file contents or HostConfig settings.
 	if (
+		!disableReuse &&
 		!coverageHostDir &&
 		!userHomeHostDir &&
 		!binaryDataHostDir &&
@@ -740,6 +767,9 @@ async function createContainer(
 		}
 		console.error(`Container "${name}" failed to start:`, error);
 		return throwWithLogs(error);
+	} finally {
+		// Testcontainers does not consume the stream when it reuses a running container.
+		if (sqliteArchive) sqliteArchive.destroy();
 	}
 }
 
@@ -772,6 +802,7 @@ export async function createN8NInstances(
 		n8nContainer,
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 		engine,
 		splitEngineRoles = false,
 		engineTlsFiles,
@@ -789,6 +820,7 @@ export async function createN8NInstances(
 	const environmentWithCoverage = withCoverageEnv(environment);
 
 	const mainShared: SharedConfig = {
+		sqliteTemplate: options.sqliteTemplate,
 		projectName,
 		environment: environmentWithCoverage,
 		network,
@@ -807,6 +839,7 @@ export async function createN8NInstances(
 		n8nContainer,
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 	};
 
 	const workerShared: SharedConfig = {
@@ -827,6 +860,7 @@ export async function createN8NInstances(
 		n8nContainer,
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 	};
 
 	const webhookShared: SharedConfig = {
@@ -846,6 +880,7 @@ export async function createN8NInstances(
 		n8nContainer,
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 	};
 
 	const engineShared: SharedConfig = {
@@ -864,6 +899,7 @@ export async function createN8NInstances(
 		user,
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 	};
 
 	const sharedByRole: Record<InstanceRole, SharedConfig> = {
@@ -933,39 +969,39 @@ export async function createN8NInstances(
 		throw new N8NStartupError(message, diagnostics, error);
 	};
 
-	// Main 1 handles DB migrations and must finish before parallel starts.
+	// The first main has migrated, seeded the keys and initialized the license
+	// when it finishes role sync. Other processes can boot while it builds the UI.
+	// On images without that debug line, wait for full HTTP readiness as before.
 	const [main1, ...remaining] = instances;
-	log(`Starting main 1: ${main1.name} (DB setup)`);
-	let main1Result: ContainerStartResult;
+	const start = async (instance: InstanceConfig, onDatabaseReady?: () => void) => {
+		log(`Starting ${instance.role} ${instance.instanceNumber}: ${instance.name}`);
+		const result = await createContainer(
+			instance,
+			sharedByRole[instance.role],
+			diagnostics,
+			onDatabaseReady,
+		);
+		recordSuccess(instance, result);
+		log(`${instance.role} ${instance.instanceNumber} ready`);
+		return result.container;
+	};
+	const boot = new EventEmitter();
+	const overlap = remaining.length > 0 && !engine && main1.role === 'main' && options.usePostgres;
+	const first = start(main1, overlap ? () => boot.emit('database-ready') : undefined);
 	try {
-		main1Result = await createContainer(main1, sharedByRole[main1.role], diagnostics);
+		if (overlap) await Promise.race([first, once(boot, 'database-ready')]);
+		else await first;
 	} catch (error) {
 		return rethrowWithDiagnostics(error);
 	}
-	recordSuccess(main1, main1Result);
-	containers.push(main1Result.container);
-	log('main 1 ready');
-
-	if (remaining.length > 0) {
-		log(`Starting ${remaining.length} remaining instances in parallel...`);
-		const parallelResults = await Promise.allSettled(
-			remaining.map(async (instance) => {
-				log(`Starting ${instance.role} ${instance.instanceNumber}: ${instance.name}`);
-				const result = await createContainer(instance, sharedByRole[instance.role], diagnostics);
-				log(`${instance.role} ${instance.instanceNumber} ready`);
-				return { instance, result };
-			}),
-		);
-		const rejected = parallelResults.find(
-			(result): result is PromiseRejectedResult => result.status === 'rejected',
-		);
-		if (rejected) return rethrowWithDiagnostics(rejected.reason);
-		for (const result of parallelResults) {
-			if (result.status === 'fulfilled') {
-				recordSuccess(result.value.instance, result.value.result);
-				containers.push(result.value.result.container);
-			}
-		}
+	// Drain all acquisitions before cleanup. Keep main 1 first even if a worker wins.
+	const results = await Promise.allSettled([
+		first,
+		...remaining.map(async (instance) => await start(instance)),
+	]);
+	for (const result of results) {
+		if (result.status === 'rejected') return rethrowWithDiagnostics(result.reason);
+		containers.push(result.value);
 	}
 
 	return { containers, environment, diagnostics };

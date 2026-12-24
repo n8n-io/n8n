@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import dateformat from 'dateformat';
-import { useI18n } from '@n8n/i18n';
+// Experiment cleanup (169_clarify_publishing): restore `useI18n` from '@n8n/i18n' and `const i18n = useI18n();`
+import { useClarifyPublishingI18n } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingI18n';
+// EOF Experiment cleanup
 import { useToast } from '@n8n/composables/useToast';
-import { N8nText, N8nLoading, N8nIcon, N8nTooltip, N8nButton } from '@n8n/design-system';
+import { N8nText, N8nIcon, N8nTooltip, N8nButton } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import type { PublishTimelineEvent } from '@n8n/rest-api-client/api/workflowHistory';
 import { formatPublicationDuration } from '@/app/utils/publicationHistoryUtils';
 import { useIntersectionObserver } from '@/app/composables/useIntersectionObserver';
@@ -28,7 +31,9 @@ const emit = defineEmits<{
 	selectVersion: [versionId: string];
 }>();
 
-const i18n = useI18n();
+// Experiment cleanup (169_clarify_publishing)
+const i18n = useClarifyPublishingI18n();
+// EOF Experiment cleanup
 const toast = useToast();
 const workflowHistoryStore = useWorkflowHistoryStore();
 

@@ -5,7 +5,7 @@ import { UserRepository } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
-import { OperationalError, UnexpectedError } from '@n8n/errors';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
 
 import { AgentExecutionThreadRepository } from '../repositories/agent-execution-thread.repository';
@@ -26,17 +26,27 @@ import { AgentBackgroundJobService } from './agent-background-job.service';
 import {
 	AGENT_BACKGROUND_UPDATES_CLOSE_TAG,
 	AGENT_BACKGROUND_UPDATES_OPEN_TAG,
+	backgroundJobSignalOf,
 	formatWakeMessage,
 } from './background-job-messages';
 import type { ProjectAgent } from '../entities/agent.entity';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import { ChatIntegrationRegistry } from '../integrations/agent-chat-integration';
 import { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
+import { AgentClusterService } from '../agent-cluster.service';
+import { AgentTurnDispatcher } from '../queue/agent-turn-dispatcher.service';
+import { AgentTurnHandlers } from '../queue/agent-turn-handlers.service';
+import { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
 import { AgentRepository } from '../repositories/agent.repository';
+import { canUseSystemAgent } from '../system-agents/system-agent-access';
+import { SystemAgentExecutionService } from '../system-agents/system-agent-execution.service';
+import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
+import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import {
 	integrationTypeFromMemoryResourceId,
 	userIdFromDraftChatMemoryResourceId,
 	userIdFromProductionChatMemoryResourceId,
+	userIdFromSystemChatMemoryResourceId,
 } from '../utils/agent-memory-scope';
 
 export const WAKE_DEBOUNCE_MS = 5_000;
@@ -51,6 +61,9 @@ type FailureState = { generation: string; count: number };
 @Service()
 export class AgentWakeService {
 	private readonly timers = new Map<string, NodeJS.Timeout>();
+
+	/** Debounced wakes that only this process knows of. See `scheduleLocal`. */
+	private readonly forwardToLeader = new Set<string>();
 
 	private readonly failures = new Map<string, FailureState>();
 
@@ -71,11 +84,23 @@ export class AgentWakeService {
 		private readonly logger: Logger,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly planService: AgentPlanService,
+		private readonly systemAgents: SystemAgentRegistry,
+		private readonly systemAgentExecution: SystemAgentExecutionService,
+		private readonly cluster: AgentClusterService,
+		private readonly placement: AgentTurnPlacement,
+		private readonly dispatcher: AgentTurnDispatcher,
+		handlers: AgentTurnHandlers,
 	) {
 		this.logger = this.logger.scoped('agents');
+		handlers.handle('wake', {
+			mode: 'detached',
+			run: async ({ threadId }) => await this.attemptWake(threadId),
+		});
 	}
 
 	async requestWake(threadId: string): Promise<void> {
+		if (await this.threadRepository.isScheduleTest(threadId)) return;
+
 		if (this.instanceSettings.isWorker) {
 			await this.publisher.publishCommand({
 				command: 'wake-agent-background-job',
@@ -88,23 +113,42 @@ export class AgentWakeService {
 
 	@OnPubSubEvent('wake-agent-background-job', { instanceType: 'main' })
 	handleWakeRelay({ threadId }: { threadId: string }): void {
-		this.scheduleLocal(threadId);
+		// Every main got this command, the leader too, so no main forwards it again.
+		this.scheduleLocal(threadId, { forwardToLeader: false });
 	}
 
 	async drainUnconsumed(): Promise<void> {
-		const threadIds = await this.jobRepository.findThreadsWithUnconsumedMail();
+		const threadIds = await this.jobRepository.findThreadsWithUnconsumedMail({});
 
-		for (const threadId of threadIds) this.scheduleLocal(threadId);
+		// The sweep runs on the leader too, so a follower does not forward these wakes.
+		for (const threadId of threadIds) this.scheduleLocal(threadId, { forwardToLeader: false });
 	}
 
 	isWakeActive(threadId: string): boolean {
 		return this.activeWakes.has(threadId);
 	}
 
+	/**
+	 * Run a wake that another caller drives, such as the eval harness. Like a
+	 * production wake, it gets no background-update cues for the results it delivers.
+	 */
+	async runAsActiveWake<T>(threadId: string, run: () => Promise<T>): Promise<T> {
+		this.activeWakes.add(threadId);
+		try {
+			return await run();
+		} finally {
+			this.activeWakes.delete(threadId);
+		}
+	}
+
 	async onParentTurnFinished(threadId: string): Promise<void> {
 		this.failures.delete(threadId);
-		const pending = await this.jobRepository.findWakeableUnconsumed(threadId);
-		if (pending.length === 0) return;
+		const pending = await this.jobRepository.findWakeableUnconsumed(threadId, {});
+		if (
+			pending.length === 0 &&
+			(await this.jobRepository.findUnconsumedSettledApprovals({ threadId }, {})).length === 0
+		)
+			return;
 		await this.requestWake(threadId);
 	}
 
@@ -122,8 +166,8 @@ export class AgentWakeService {
 		if (this.activeWakes.has(threadId)) return [];
 
 		const [pending, stopIds] = await Promise.all([
-			this.jobRepository.findWakeableUnconsumed(threadId),
-			this.jobRepository.findRequestedStopIds(threadId, resourceId),
+			this.jobRepository.findWakeableUnconsumed(threadId, {}),
+			this.jobRepository.findRequestedStopIds(threadId, resourceId, {}),
 		]);
 		const unseenJobs = pending.filter(
 			(job) =>
@@ -163,14 +207,101 @@ export class AgentWakeService {
 		return cues;
 	}
 
-	private scheduleLocal(threadId: string): void {
+	/**
+	 * Ask for a follow-up wake for results that arrived during a delivery or belong
+	 * to another author. A worker sends the request to the mains so it enters the
+	 * worker queue instead of running outside the worker concurrency limit.
+	 */
+	private async requestFollowUpWake(threadId: string): Promise<void> {
+		try {
+			await this.requestWake(threadId);
+		} catch (error) {
+			// The interrupted-execution sweep still finds any remaining results later.
+			this.logger.warn('Failed to request a follow-up background job wake', { threadId, error });
+		}
+	}
+
+	/**
+	 * Debounce a wake of the thread in this process. `forwardToLeader` is for a
+	 * wake that only this process knows of: a follower main that leaves it to
+	 * the leader sends it there.
+	 */
+	private scheduleLocal(threadId: string, { forwardToLeader = true } = {}): void {
+		if (forwardToLeader) this.forwardToLeader.add(threadId);
 		if (this.timers.has(threadId)) return;
 		const timer = setTimeout(() => {
 			this.timers.delete(threadId);
-			void this.attemptWake(threadId);
+			const forward = this.forwardToLeader.delete(threadId);
+			void this.startWake(threadId, forward);
 		}, WAKE_DEBOUNCE_MS);
 		timer.unref();
 		this.timers.set(threadId, timer);
+	}
+
+	/**
+	 * In agent queue mode, the leader sends the wake to an agent worker. Other
+	 * mains leave it to the leader while a worker is up: they forward a wake
+	 * that only they know of, and drop one that every main got. The wake lease
+	 * and the claim on the results still block a second wake when two
+	 * processes try. n8n never rejects a wake: in this process it waits until
+	 * there is room.
+	 */
+	private async startWake(threadId: string, forwardToLeader: boolean): Promise<void> {
+		const workerCapable = await this.workerCapable(threadId);
+		if (workerCapable && !this.cluster.isLeader && (await this.dispatcher.goesToWorker())) {
+			if (forwardToLeader) await this.forwardWakeToLeader(threadId);
+			return;
+		}
+		await this.dispatcher
+			.detached({ kind: 'wake', threadId }, { workerCapable })
+			.catch((error: unknown) => {
+				this.logger.warn('Failed to start a background job wake', { threadId, error });
+			});
+	}
+
+	/**
+	 * Send the wake to the mains, so the leader dispatches it. A process does
+	 * not get its own commands, and other followers do not forward it again.
+	 */
+	private async forwardWakeToLeader(threadId: string): Promise<void> {
+		try {
+			await this.publisher.publishCommand({
+				command: 'wake-agent-background-job',
+				payload: { threadId },
+			});
+		} catch (error) {
+			// The interrupted-execution sweep still finds the results later.
+			this.logger.warn('Failed to send a background job wake to the leader', { threadId, error });
+		}
+	}
+
+	/** Whether an agent worker can deliver the next wake of this thread. */
+	private async workerCapable(threadId: string): Promise<boolean> {
+		if (!this.placement.dispatchEnabled) return false;
+		try {
+			// Discord and WhatsApp replies need the connection of a main.
+			return await this.canWakeOnWorker(threadId);
+		} catch (error) {
+			this.logger.warn('Failed to check whether an agent worker can take a wake', {
+				threadId,
+				error,
+			});
+			return false;
+		}
+	}
+
+	/** Whether a worker can deliver the next wake of this thread. */
+	private async canWakeOnWorker(threadId: string): Promise<boolean> {
+		const [first] = await this.jobRepository.findWakeableUnconsumed(threadId, {});
+		if (!first) return false;
+		// System agents (the n8n Assistant) only exist on mains.
+		if (this.systemAgents.get(first.parentAgentId)) return false;
+		const integrationType = integrationTypeFromMemoryResourceId(first.parentResourceId);
+		return (
+			!integrationType ||
+			integrationType === N8N_CHAT_INTEGRATION_TYPE ||
+			this.placement.isWorkerKind('integration', integrationType)
+		);
 	}
 
 	async attemptWake(threadId: string): Promise<void> {
@@ -192,9 +323,12 @@ export class AgentWakeService {
 		// The Stop report describes the state that Stop left. Wakes on its thread run after it.
 		if (pendingStops.some((stop) => stop.threadId === threadId)) return;
 
+		// A decision can settle before its originating turn releases the thread.
+		await this.backgroundJobService.reconcileSettledApprovals({ threadId, signal });
+
 		// The report delivers the results of captured jobs. Late results wake as usual.
 		const owned = new Set(pendingStops.map((stop) => stop.pause.id));
-		let pending = await this.jobRepository.findWakeableUnconsumed(threadId);
+		let pending = await this.jobRepository.findWakeableUnconsumed(threadId, {});
 
 		pending = pending.filter((job) => !job.pauseRequestId || !owned.has(job.pauseRequestId));
 		const stopped = pending.filter((job) => job.pauseRequestId);
@@ -203,7 +337,7 @@ export class AgentWakeService {
 			// A worker can stop after settlement and before it replaces older checkpoints.
 			for (const job of stopped) await this.backgroundJobService.retainLatestStopGroup(job);
 
-			pending = (await this.jobRepository.findWakeableUnconsumed(threadId)).filter(
+			pending = (await this.jobRepository.findWakeableUnconsumed(threadId, {})).filter(
 				(job) => !job.pauseRequestId || !owned.has(job.pauseRequestId),
 			);
 		}
@@ -241,6 +375,17 @@ export class AgentWakeService {
 			return;
 		}
 
+		const systemAgent = this.systemAgents.get(first.parentAgentId);
+		if (systemAgent) {
+			try {
+				await this.deliverToSystemAgent(systemAgent, jobs, threadId);
+				this.failures.delete(threadId);
+			} catch {
+				this.recordFailure(threadId, generation);
+			}
+			return;
+		}
+
 		const ids = jobs.map((job) => job.id);
 		// The claim persists before the agent starts, so recovery on any main can tell
 		// that the agent received these results, also after a restart.
@@ -252,10 +397,13 @@ export class AgentWakeService {
 			const { running, suspendedCheckpoint } = await this.conversationState.inspect(
 				first.parentAgentId,
 				threadId,
+				{},
+				{ includeBackground: false },
 			);
 			if (running || suspendedCheckpoint !== null) return;
 			await this.runWake(agent, identity, jobs, threadId, first.parentResourceId, signal, {
-				onAdmitted: async () => await this.jobRepository.claimForWake(threadId, ids, wakeAttemptId),
+				onAdmitted: async () =>
+					await this.jobRepository.claimForWake(threadId, ids, wakeAttemptId, {}),
 				onRuntimeStarted: () => {
 					started = true;
 				},
@@ -271,7 +419,7 @@ export class AgentWakeService {
 			this.failures.delete(threadId);
 
 			// Check for results that arrived during this reply; an empty queue stops further checks.
-			this.scheduleLocal(threadId);
+			await this.requestFollowUpWake(threadId);
 		} catch (error) {
 			if (signal.aborted) {
 				// The agent did not run. Release the claim so a later wake delivers these results.
@@ -291,9 +439,63 @@ export class AgentWakeService {
 		}
 	}
 
+	/**
+	 * Queues the results as a hidden message on the thread of a system agent.
+	 * The message queue starts the turn, also when a turn runs now.
+	 */
+	private async deliverToSystemAgent(
+		provider: SystemAgentProvider,
+		jobs: AgentBackgroundJob[],
+		threadId: string,
+	): Promise<void> {
+		const first = jobs[0];
+		const ids = jobs.map((job) => job.id);
+		const chat = await this.findSystemAgentChat(provider, first.parentResourceId, threadId);
+
+		if (chat) {
+			const { user, thread } = chat;
+			const message = provider.formatBackgroundJobsMessage
+				? await provider.formatBackgroundJobsMessage({ user, thread, jobs })
+				: formatWakeMessage(jobs);
+			if (message !== undefined) {
+				await this.systemAgentExecution.sendMessage({
+					agentId: provider.agentId,
+					user,
+					threadId,
+					message,
+					hidden: true,
+					// The queue refuses a second message for the same results.
+					messageId: `background-jobs:${ids.toSorted().join(',')}`,
+					backgroundJobSignal: backgroundJobSignalOf(jobs),
+				});
+			}
+		}
+		// The results of a user who can no longer use the thread are dropped: nobody can read them.
+		await this.backgroundJobService.markMailConsumed(threadId, ids, Boolean(first.pauseRequestId));
+		try {
+			provider.onBackgroundJobsConsumed?.({ jobs });
+		} catch (error) {
+			this.logger.warn('Failed to run the consumed hook of the system agent', { threadId, error });
+		}
+	}
+
+	/** The user and the thread of a system agent's chat, when the user can still use it. */
+	private async findSystemAgentChat(
+		provider: SystemAgentProvider,
+		resourceId: string,
+		threadId: string,
+	) {
+		const userId = userIdFromSystemChatMemoryResourceId(resourceId);
+		const user = userId ? await this.userRepository.findByIdWithRole(userId) : null;
+		if (!user || user.disabled) return undefined;
+		const thread = await this.threadRepository.findOwnedById(provider.agentId, user.id, threadId);
+		if (!thread || !(await canUseSystemAgent(provider, user, thread.projectId))) return undefined;
+		return { user, thread };
+	}
+
 	private async releaseClaim(threadId: string, wakeAttemptId: string): Promise<void> {
 		try {
-			await this.jobRepository.releaseWakeClaim(threadId, wakeAttemptId);
+			await this.jobRepository.releaseWakeClaim(threadId, wakeAttemptId, {});
 		} catch (error) {
 			// Recovery then treats the results as received. No replay is safer than a lost retry.
 			this.logger.warn('Failed to release background job results after a failed wake', {
@@ -323,33 +525,45 @@ export class AgentWakeService {
 
 	private async deliverApproval(job: AgentBackgroundJob, signal: AbortSignal): Promise<void> {
 		try {
-			const approval = await this.backgroundJobService.getApproval(job);
-			if (!approval) return;
-			const { agent, identity } = await this.resolveWakeTarget(job);
-			if (signal.aborted) return;
-			await this.orchestrator.deliverBackgroundApproval(
-				{
-					agentId: agent.id,
-					projectId: agent.projectId,
-					memory: { threadId: job.parentThreadId, resourceId: job.parentResourceId },
-					identity,
-				},
-				job.title,
-				approval,
-			);
+			const openSuspension = await this.backgroundJobService.getOpenSuspension(job);
+			if (!openSuspension) return;
+			const systemAgent = this.systemAgents.get(job.parentAgentId);
+			if (systemAgent) {
+				await this.checkSystemAgentChatAccess(systemAgent, job);
+			} else {
+				const { agent, identity } = await this.resolveWakeTarget(job);
+				if (signal.aborted) return;
+				await this.orchestrator.deliverBackgroundApproval(
+					{
+						agentId: agent.id,
+						projectId: agent.projectId,
+						memory: { threadId: job.parentThreadId, resourceId: job.parentResourceId },
+						identity,
+					},
+					job.title,
+					openSuspension,
+				);
+			}
 			if (signal.aborted) return;
 			await this.jobRepository.markApprovalDelivered(
 				job.id,
-				approval.runId,
-				approval.serializedState,
+				openSuspension.runId,
+				openSuspension.serializedState,
+				{},
 			);
 			this.failures.delete(job.parentThreadId);
-			this.scheduleLocal(job.parentThreadId);
+			await this.requestFollowUpWake(job.parentThreadId);
 		} catch {
 			if (!signal.aborted) {
 				this.logger.warn('Failed to deliver a background approval', { jobId: job.id });
 			}
 		}
+	}
+
+	/** Like the n8n Chat UI, the chat of a system agent reads approvals from its job list. */
+	private async checkSystemAgentChatAccess(provider: SystemAgentProvider, job: AgentBackgroundJob) {
+		const chat = await this.findSystemAgentChat(provider, job.parentResourceId, job.parentThreadId);
+		if (!chat) throw new UserError('The user can no longer use the chat of the background job');
 	}
 
 	private async resolveIdentity(
@@ -432,7 +646,7 @@ export class AgentWakeService {
 		}
 
 		const deliveredIds = new Set(jobs.map((job) => job.id));
-		return !(await this.jobRepository.findByParentThread(threadId)).some(
+		return !(await this.jobRepository.findByParentThread(threadId, undefined, {})).some(
 			(job) =>
 				this.hasSameParentIdentity(job, first) &&
 				(['running', 'suspended', 'paused'].includes(job.status) ||
@@ -468,17 +682,7 @@ export class AgentWakeService {
 				projectId: agent.projectId,
 				message: formatWakeMessage(jobs),
 				pauseReport: Boolean(jobs[0]?.pauseRequestId),
-				backgroundJobSignal: {
-					...(isFinal ? { isFinal: true } : {}),
-					tasks: jobs.flatMap(({ id, title, kind, status, files }) =>
-						status === 'running' ||
-						status === 'suspended' ||
-						status === 'paused' ||
-						jobs[0]?.pauseRequestId
-							? []
-							: [{ id, title, kind, status, ...(files?.length ? { files } : {}) }],
-					),
-				},
+				backgroundJobSignal: backgroundJobSignalOf(jobs, isFinal),
 				memory: { threadId, resourceId },
 				identity,
 				abortSignal: signal,

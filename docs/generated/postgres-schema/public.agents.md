@@ -7,8 +7,9 @@
 | activeVersionId | varchar(36) |  | true |  | [public.agent_history](public.agent_history.md) |  |
 | approvalWorkflowId | varchar(36) |  | true |  | [public.workflow_entity](public.workflow_entity.md) | Private workflow that owns channel approval executions |
 | availableInMCP | boolean | false | false |  |  | Whether MCP clients granted agent scopes may operate on this agent |
+| collectTraces | boolean | false | false |  |  |  |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
-| id | varchar(36) |  | false | [public.agent_background_job](public.agent_background_job.md) [public.agent_channel_status](public.agent_channel_status.md) [public.agent_chat_attachments](public.agent_chat_attachments.md) [public.agent_chat_subscriptions](public.agent_chat_subscriptions.md) [public.agent_checkpoints](public.agent_checkpoints.md) [public.agent_credential_dependency](public.agent_credential_dependency.md) [public.agent_eval_dataset](public.agent_eval_dataset.md) [public.agent_execution_threads](public.agent_execution_threads.md) [public.agent_files](public.agent_files.md) [public.agent_history](public.agent_history.md) [public.agent_knowledge_dependency](public.agent_knowledge_dependency.md) [public.agent_publish_history](public.agent_publish_history.md) [public.agent_skill_dependency](public.agent_skill_dependency.md) [public.agent_task_definition](public.agent_task_definition.md) [public.agent_task_run_lock](public.agent_task_run_lock.md) [public.agent_workflow_dependency](public.agent_workflow_dependency.md) [public.agents_memory_entries](public.agents_memory_entries.md) [public.agents_memory_entry_candidates](public.agents_memory_entry_candidates.md) [public.agents_memory_entry_locks](public.agents_memory_entry_locks.md) [public.agents_memory_entry_sources](public.agents_memory_entry_sources.md) [public.agents_observation_cursors](public.agents_observation_cursors.md) [public.agents_observation_locks](public.agents_observation_locks.md) [public.agents_observations](public.agents_observations.md) [public.agents_tags](public.agents_tags.md) [public.knowledge_collection](public.knowledge_collection.md) |  |  |
+| id | varchar(36) |  | false | [public.agent_background_job](public.agent_background_job.md) [public.agent_channel_status](public.agent_channel_status.md) [public.agent_chat_attachments](public.agent_chat_attachments.md) [public.agent_chat_subscriptions](public.agent_chat_subscriptions.md) [public.agent_checkpoints](public.agent_checkpoints.md) [public.agent_credential_dependency](public.agent_credential_dependency.md) [public.agent_custom_field_value](public.agent_custom_field_value.md) [public.agent_eval_dataset](public.agent_eval_dataset.md) [public.agent_execution_threads](public.agent_execution_threads.md) [public.agent_files](public.agent_files.md) [public.agent_gold_case](public.agent_gold_case.md) [public.agent_history](public.agent_history.md) [public.agent_knowledge_dependency](public.agent_knowledge_dependency.md) [public.agent_model_comparison](public.agent_model_comparison.md) [public.agent_publish_history](public.agent_publish_history.md) [public.agent_quality_check_schedule](public.agent_quality_check_schedule.md) [public.agent_skill_dependency](public.agent_skill_dependency.md) [public.agent_task_definition](public.agent_task_definition.md) [public.agent_task_run_lock](public.agent_task_run_lock.md) [public.agent_wakeup_timer](public.agent_wakeup_timer.md) [public.agent_workflow_dependency](public.agent_workflow_dependency.md) [public.agents_memory_entries](public.agents_memory_entries.md) [public.agents_memory_entry_candidates](public.agents_memory_entry_candidates.md) [public.agents_memory_entry_locks](public.agents_memory_entry_locks.md) [public.agents_memory_entry_sources](public.agents_memory_entry_sources.md) [public.agents_observation_cursors](public.agents_observation_cursors.md) [public.agents_observation_locks](public.agents_observation_locks.md) [public.agents_observations](public.agents_observations.md) [public.agents_tags](public.agents_tags.md) [public.knowledge_collection](public.knowledge_collection.md) |  |  |
 | identityId | uuid |  | false |  | [public.user](public.user.md) | Identity the agent acts as, a service account today. Every agent has one |
 | integrations | json | '[]'::json | false |  |  |  |
 | isArchived | boolean | false | false |  |  | Whether the agent is archived: hidden, unpublished and read-only |
@@ -17,6 +18,7 @@
 | projectId | varchar(255) |  | true |  | [public.project](public.project.md) |  |
 | publicationRevision | integer | 0 | false |  |  |  |
 | revision | integer | 0 | false |  |  |  |
+| runtimeRevision | integer | 0 | false |  |  | Advances on each change that makes cached agent runtimes stale |
 | schema | json |  | true |  |  |  |
 | scope | varchar(16) | 'project'::character varying | false |  |  | project: belongs to projectId; instance: code-defined, belongs to no project (projectId is null) |
 | setupCompletedAt | timestamp(3) with time zone |  | true |  |  | When this agent first reached a complete, publishable setup |
@@ -39,6 +41,7 @@
 | FK_agents_parent_folder | FOREIGN KEY | FOREIGN KEY ("parentFolderId") REFERENCES folder(id) ON DELETE RESTRICT |
 | PK_9c653f28ae19c5884d5baf6a1d9 | PRIMARY KEY | PRIMARY KEY (id) |
 | agents_availableInMCP_not_null | n | NOT NULL "availableInMCP" |
+| agents_collectTraces_not_null | n | NOT NULL "collectTraces" |
 | agents_createdAt_not_null | n | NOT NULL "createdAt" |
 | agents_id_not_null | n | NOT NULL id |
 | agents_identityId_not_null | n | NOT NULL "identityId" |
@@ -47,6 +50,7 @@
 | agents_name_not_null | n | NOT NULL name |
 | agents_publicationRevision_not_null | n | NOT NULL "publicationRevision" |
 | agents_revision_not_null | n | NOT NULL revision |
+| agents_runtimeRevision_not_null | n | NOT NULL "runtimeRevision" |
 | agents_scope_not_null | n | NOT NULL scope |
 | agents_skills_not_null | n | NOT NULL skills |
 | agents_tools_not_null | n | NOT NULL tools |
@@ -76,15 +80,20 @@ erDiagram
 "public.agent_chat_subscriptions" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_checkpoints" }o--o| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_credential_dependency" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
+"public.agent_custom_field_value" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_eval_dataset" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_execution_threads" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_files" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
+"public.agent_gold_case" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_history" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_knowledge_dependency" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
+"public.agent_model_comparison" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_publish_history" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
+"public.agent_quality_check_schedule" |o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_skill_dependency" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_task_definition" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_task_run_lock" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
+"public.agent_wakeup_timer" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_workflow_dependency" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agents_memory_entries" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agents_memory_entry_candidates" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
@@ -103,6 +112,7 @@ erDiagram
   varchar_36_ activeVersionId FK
   varchar_36_ approvalWorkflowId FK
   boolean availableInMCP
+  boolean collectTraces
   timestamp_3__with_time_zone createdAt
   varchar_36_ id
   uuid identityId FK
@@ -113,6 +123,7 @@ erDiagram
   varchar_255_ projectId FK
   integer publicationRevision
   integer revision
+  integer runtimeRevision
   json schema
   varchar_16_ scope
   timestamp_3__with_time_zone setupCompletedAt
@@ -237,6 +248,14 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   varchar_36_ credentialId FK
 }
+"public.agent_custom_field_value" {
+  varchar_36_ agentId FK
+  integer definitionId FK
+  varchar_32_ definitionType FK
+  integer id
+  integer optionId FK
+  uuid userId FK
+}
 "public.agent_eval_dataset" {
   varchar_36_ agentId FK
   json columnMapping
@@ -256,6 +275,7 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   varchar_8_ emoji
   varchar_128_ id
+  boolean isReplay
   boolean isTestChat
   uuid ownerId FK
   varchar_36_ parentAgentId
@@ -265,6 +285,9 @@ erDiagram
   varchar_32_ taskId
   json taskStop
   varchar_36_ taskVersionId FK
+  boolean testChatHadWorld
+  json testChatSimulator
+  varchar_32_ testTaskId
   varchar_255_ title
   integer totalCompletionTokens
   double_precision totalCost
@@ -284,10 +307,39 @@ erDiagram
   varchar_2_ storedAt
   timestamp_3__with_time_zone updatedAt
 }
+"public.agent_gold_case" {
+  varchar_36_ agentId FK
+  timestamp_3__with_time_zone createdAt
+  uuid createdBy FK
+  text goal
+  uuid id
+  varchar_16_ state
+  varchar_128_ threadId
+  timestamp_3__with_time_zone updatedAt
+  json userMessages
+}
 "public.agent_knowledge_dependency" {
   varchar_36_ agentId FK
   timestamp_3__with_time_zone createdAt
   varchar_16_ knowledgeCollectionId FK
+}
+"public.agent_model_comparison" {
+  varchar_36_ agentId FK
+  json baseline
+  timestamp_3__with_time_zone createdAt
+  uuid createdBy FK
+  text error
+  timestamp_3__with_time_zone finishedAt
+  uuid id
+  json models
+  integer repeats
+  timestamp_3__with_time_zone replayedAt
+  json skipped
+  double_precision spendCapUsd
+  timestamp_3__with_time_zone startedAt
+  varchar_16_ status
+  varchar_16_ trigger
+  timestamp_3__with_time_zone updatedAt
 }
 "public.agent_publish_history" {
   varchar_36_ agentId FK
@@ -298,6 +350,19 @@ erDiagram
   boolean isLegacy
   uuid userId FK
   varchar_36_ versionId FK
+}
+"public.agent_quality_check_schedule" {
+  varchar_36_ agentId FK
+  varchar_16_ cadence
+  timestamp_3__with_time_zone createdAt
+  uuid lastComparisonId
+  text lastError
+  varchar_32_ lastOutcome
+  timestamp_3__with_time_zone lastRunAt
+  varchar_36_ projectId
+  uuid runAsUserId FK
+  double_precision spendCapUsd
+  timestamp_3__with_time_zone updatedAt
 }
 "public.agent_skill_dependency" {
   varchar_36_ agentId FK
@@ -322,6 +387,24 @@ erDiagram
   uuid holderId
   varchar_32_ taskId
   timestamp_3__with_time_zone updatedAt
+}
+"public.agent_wakeup_timer" {
+  varchar_36_ agentId FK
+  timestamp_3__with_time_zone cancelledAt
+  timestamp_3__with_time_zone createdAt
+  varchar_36_ executionId FK
+  timestamp_3__with_time_zone firedAt
+  uuid id
+  json metadata
+  varchar_16_ mode
+  varchar_128_ principalHash
+  varchar_36_ projectId FK
+  text reason
+  varchar_255_ resourceId
+  varchar_16_ status
+  varchar_128_ threadId FK
+  timestamp_3__with_time_zone updatedAt
+  timestamp_3__with_time_zone wakeAt
 }
 "public.agent_workflow_dependency" {
   varchar_36_ agentId FK
@@ -433,6 +516,7 @@ erDiagram
   timestamp_3__with_time_zone updatedAt
 }
 "public.user" {
+  uuid analyticsUserId
   timestamp_3__with_time_zone createdAt
   boolean disabled
   varchar_255_ email
@@ -447,6 +531,7 @@ erDiagram
   varchar_255_ password
   json personalizationAnswers
   varchar_128_ roleSlug FK
+  integer sessionGeneration
   json settings
   timestamp_3__with_time_zone updatedAt
 }

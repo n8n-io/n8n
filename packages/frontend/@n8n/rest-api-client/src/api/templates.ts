@@ -174,9 +174,10 @@ export async function getWorkflows(
 	workflows: ITemplatesWorkflow[];
 	filters: TemplateSearchFacet[];
 }> {
-	const { apps, sort, combineWith, categories, nodes, ...restQuery } = query;
+	const { apps, sort, combineWith, categories, nodes, limit, ...restQuery } = query;
 	const finalQuery = {
 		...restQuery,
+		rows: limit,
 		category: stringifyArray(categories),
 		...(apps && { apps: stringifyArray(apps) }),
 		...(nodes && { nodes: stringifyArray(nodes) }),

@@ -27,13 +27,13 @@ import type {
 	RunInDeprovisionTransaction,
 	RunInProvisionTransaction,
 } from '@n8n/scheduler';
-import { Tracing } from 'n8n-core';
 import { UserError } from '@n8n/errors';
 
+import { AgentQualityCheckScheduledJobOwner } from './agent-quality-check-scheduled-job-owner';
 import { AgentScheduledJobOwner } from './agent-scheduled-job-owner';
+import { AgentSessionScheduledJobOwner } from './agent-session-scheduled-job-owner';
 import { rowSchedule, scheduleColumns } from './schedule-columns';
 import { createScheduledJobOwnerRegistry } from './scheduled-job-owner-registry';
-import { createSchedulerTracer } from './scheduler-tracer';
 import { SystemTaskScheduledJobOwner } from './system-tasks/system-task-scheduled-job-owner';
 import { WorkflowScheduledJobOwner } from './workflow-scheduled-job-owner';
 
@@ -136,14 +136,20 @@ export class DurableJobProvisioner {
 		workflowOwner: WorkflowScheduledJobOwner,
 		agentOwner: AgentScheduledJobOwner,
 		systemTaskOwner: SystemTaskScheduledJobOwner,
-		tracing: Tracing,
+		qualityCheckOwner: AgentQualityCheckScheduledJobOwner,
+		agentSessionOwner: AgentSessionScheduledJobOwner,
 	) {
 		this.logger = this.logger.scoped('scheduler');
 		this.provisioner = createJobProvisioner<ProvisionScope, DeprovisionScope>({
 			provisionTransaction: (scope) => this.provisionTransaction(scope),
 			deprovisionTransaction: (scope) => this.deprovisionTransaction(scope),
-			owners: createScheduledJobOwnerRegistry(workflowOwner, agentOwner, systemTaskOwner),
-			tracer: createSchedulerTracer(tracing),
+			owners: createScheduledJobOwnerRegistry(
+				workflowOwner,
+				agentOwner,
+				systemTaskOwner,
+				qualityCheckOwner,
+				agentSessionOwner,
+			),
 			materializer: {
 				windowSeconds: globalConfig.scheduler.materializationWindowSeconds,
 				defaultTimezone: globalConfig.generic.timezone,

@@ -5,9 +5,12 @@
 
 import {
 	instanceAiEvalSeedAgentSchema,
+	findSeedKnowledgeFileIssues,
 	instanceAiEvalSeedArtifactIdSchema,
 	instanceAiEvalSeedDataTableSchema,
 	instanceAiEvalSeedFolderSchema,
+	instanceAiEvalSeedKnowledgeCollectionSchema,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT,
 	resolveBuilderToolName,
 } from '@n8n/api-types';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
@@ -34,8 +37,8 @@ import type { ConversationTurn, TranscriptStep, TranscriptTurn } from '../types'
 const SeedWorkflowSchema = z.object({
 	id: z.string().min(1),
 	name: z.string().min(1),
-	nodes: z.array(z.record(z.unknown())),
-	connections: z.record(z.unknown()),
+	nodes: z.array(z.record(z.string(), z.unknown())),
+	connections: z.record(z.string(), z.unknown()),
 	/** Restore it published (see `instanceAiEvalSeedWorkflowSchema`). */
 	published: z.boolean().optional(),
 	/** The `folders[].id` this workflow is created in. Omit for the project root.
@@ -73,19 +76,19 @@ const SeedProjectSchema = z.object({
  *  replay seed never carries them. Each cell is checked against its column here. */
 const SeedDataTableSchema = instanceAiEvalSeedDataTableSchema.superRefine((table, ctx) => {
 	for (const issue of findSeedTableRowIssues(table)) {
-		ctx.addIssue({ code: z.ZodIssueCode.custom, ...issue });
+		ctx.addIssue({ code: 'custom', ...issue });
 	}
 });
 
 /** A content block. Only `type` is ours to require — the block shapes belong to
  *  the agent's message store, so an unrecognised one is accepted and simply not
- *  interpreted. `.passthrough()` is load-bearing: `z.object` strips unknown keys,
+ *  interpreted. `.loose()` is load-bearing: `z.object` strips unknown keys,
  *  which would silently gut `toolCallId`/`input`/`output` from every tool call. */
 const SeedMessageBlockSchema = z
 	.object({
 		type: z.string().min(1, 'a content block needs a non-empty `type`'),
 	})
-	.passthrough();
+	.loose();
 
 /** A message envelope. Validated because a hand-authored seed is now the primary
  *  path, and a malformed message is stored verbatim AND skipped by
@@ -94,13 +97,15 @@ const SeedMessageBlockSchema = z
  *  the store's contract, not ours. */
 const seedMessageObjectSchema = z
 	.object({
-		// The required_error names both authoring forms: a message that is neither a
+		// The missing-key error names both authoring forms: a message that is neither a
 		// full envelope nor a well-formed `{role, text}` shorthand lands here, and
 		// "Required" alone wouldn't hint that the shorthand exists.
 		id: z
 			.string({
-				required_error:
-					'is required — a prior message is either a full envelope (id/role/type/createdAt/content) or the `{role, text}` shorthand',
+				error: (issue) =>
+					issue.input === undefined
+						? 'is required — a prior message is either a full envelope (id/role/type/createdAt/content) or the `{role, text}` shorthand'
+						: undefined,
 			})
 			.min(1),
 		// Restricted to the two roles the transcript builder renders: any other
@@ -121,7 +126,7 @@ const seedMessageObjectSchema = z
 			}),
 		content: z.array(SeedMessageBlockSchema).optional(),
 	})
-	.passthrough();
+	.loose();
 
 /** Inferred from the pre-`superRefine` shape — identical type, but resolving the
  *  refined `ZodEffects` chain trips "type instantiation excessively deep" under
@@ -135,7 +140,7 @@ export const SeedMessageSchema = seedMessageObjectSchema.superRefine((message, c
 	if (message.type === 'custom') return;
 	if (message.role === undefined) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			path: ['role'],
 			message:
 				'is required (only `type: custom` messages may omit it — they are stored but never rendered)',
@@ -143,7 +148,7 @@ export const SeedMessageSchema = seedMessageObjectSchema.superRefine((message, c
 	}
 	if (!Array.isArray(message.content)) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			path: ['content'],
 			message:
 				'must be an array of content blocks (only `type: custom` messages may omit it — they are stored but never rendered)',
@@ -153,7 +158,7 @@ export const SeedMessageSchema = seedMessageObjectSchema.superRefine((message, c
 
 export const ConversationSeedSchema = z.object({
 	/** Provenance (thread id, instance, export time) — informational only. */
-	source: z.record(z.unknown()).optional(),
+	source: z.record(z.string(), z.unknown()).optional(),
 	/** Native agent message log (user/assistant turns with resolved tool-call blocks).
 	 *  May be EMPTY: a seed can carry only instance fixtures (a seeded project) with no
 	 *  history at all. Emptiness is judged at the case level instead — a seed that
@@ -161,7 +166,7 @@ export const ConversationSeedSchema = z.object({
 	 *  that can see every slot at once. Kept permissive here so `remapSeedArtifactIds`
 	 *  can re-parse its own serialization: a fixture-only seed that also declares a
 	 *  workflow would otherwise throw mid-run on a min-1 it never violated. */
-	messages: z.array(SeedMessageSchema).default([]),
+	messages: z.array(SeedMessageSchema).prefault([]),
 	/** Workflows the history references, recreated on restore. Ids must be distinct:
 	 *  the restore index-aligns authored ids with their per-run remapped ones, and
 	 *  `remapSeedArtifactIds` rewrites references by sequential `replaceAll` — a
@@ -169,13 +174,13 @@ export const ConversationSeedSchema = z.object({
 	 *  or a message reference would point at the wrong workflow. */
 	workflows: z
 		.array(SeedWorkflowSchema)
-		.default([])
+		.prefault([])
 		.refine(
 			(workflows) => new Set(workflows.map((workflow) => workflow.id)).size === workflows.length,
 			{ message: 'seed workflow ids must be unique — references resolve by id' },
 		),
 	/** Data tables the history references, recreated (and id-rewritten) on restore. */
-	dataTables: z.array(SeedDataTableSchema).default([]),
+	dataTables: z.array(SeedDataTableSchema).prefault([]),
 	/** Folders created in the thread's project before the live turn, so a case can
 	 *  grade how the agent finds a folder's contents. Seeded by `restore-thread`,
 	 *  which generates the ids: like data tables, they are carried through the
@@ -184,10 +189,25 @@ export const ConversationSeedSchema = z.object({
 	 *  name at the project root is evicted first. Unique ids, parent references
 	 *  and workflow placement are checked at the case level (`findSeedFolderIssues`),
 	 *  the one place that sees both arrays. */
-	folders: z.array(instanceAiEvalSeedFolderSchema).max(20).default([]),
+	folders: z.array(instanceAiEvalSeedFolderSchema).max(20).prefault([]),
 	/** Agents the history built, recreated (and bound to the thread) on restore, so
 	 *  the live turn edits one that already exists. */
-	agents: z.array(instanceAiEvalSeedAgentSchema).default([]),
+	agents: z
+		.array(instanceAiEvalSeedAgentSchema)
+		.prefault([])
+		.superRefine((agents, ctx) => {
+			// Refused here, at case load, rather than by the restore mid-run.
+			for (const message of findSeedKnowledgeFileIssues(agents)) {
+				ctx.addIssue({ code: 'custom', message });
+			}
+		}),
+	/** Shared knowledge collections created in the thread's project and linked to the
+	 *  seeded agents named in each `agentIds`. Those ids are seed agent ids: the
+	 *  remap gives them the same fresh ids as the agents. */
+	knowledgeCollections: z
+		.array(instanceAiEvalSeedKnowledgeCollectionSchema)
+		.max(INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT)
+		.optional(),
 	/** Team projects created before the live turn, so a project-scope case has a
 	 *  second project the user can SEE but must not be able to write to. Unlike
 	 *  every other artifact here these are instance-level, not thread-scoped, so
@@ -197,7 +217,7 @@ export const ConversationSeedSchema = z.object({
 	projects: z
 		.array(SeedProjectSchema)
 		.max(5)
-		.default([])
+		.prefault([])
 		.refine(
 			(projects) => new Set(projects.map((project) => project.name)).size === projects.length,
 			{ message: 'seed project names must be unique — a case refers to them by name' },
@@ -418,6 +438,7 @@ export function remapSeedArtifactIds(seed: ConversationSeed): ConversationSeed {
 		messages: seed.messages,
 		workflows: seed.workflows.map(({ parentFolderId: _placement, ...workflow }) => workflow),
 		agents: seed.agents,
+		knowledgeCollections: seed.knowledgeCollections,
 	});
 	// Longest id first, for the same reason the name pass below sorts: if one id were a
 	// prefix of another ("abcdefgh" / "abcdefgh12"), rewriting the short one first would

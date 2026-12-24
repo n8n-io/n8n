@@ -14,6 +14,7 @@ import type {
 	NodeConnectionType,
 	IRunData,
 	WorkflowExpression,
+	ModelUsageNodeRecord,
 } from 'n8n-workflow';
 import {
 	createRunExecutionData,
@@ -104,6 +105,46 @@ describe('SupplyDataContext', () => {
 		workflow,
 		executeData,
 		runExecutionData,
+	});
+
+	describe('getModelUsageContext', () => {
+		it('describes this node for the records of its model calls', () => {
+			expect(supplyDataContext.getModelUsageContext()).toMatchObject({
+				callerType: 'node',
+				nodeName: 'Test Node',
+			});
+		});
+	});
+
+	describe('getModelUsageSink', () => {
+		const contextWith = (modelUsage: IWorkflowExecuteAdditionalData['model-usage']) =>
+			new SupplyDataContext(
+				workflow,
+				node,
+				mock<IWorkflowExecuteAdditionalData>({ 'model-usage': modelUsage }),
+				mode,
+				runExecutionData,
+				runIndex,
+				connectionInputData,
+				inputData,
+				connectionType,
+				executeData,
+				[closeFn],
+				abortSignal,
+			);
+
+		it('returns the sink that the model usage module provides', () => {
+			const sink = { write: vi.fn() };
+			const record = mock<ModelUsageNodeRecord>();
+
+			contextWith({ sink }).getModelUsageSink()?.write(record);
+
+			expect(sink.write).toHaveBeenCalledWith(record);
+		});
+
+		it('returns undefined while the module provides no sink', () => {
+			expect(contextWith(undefined).getModelUsageSink()).toBeUndefined();
+		});
 	});
 
 	describe('getInputData', () => {

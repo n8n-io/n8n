@@ -4,6 +4,9 @@ import { backendConfig } from '@n8n/eslint-config/backend';
 const AI_SDK_LAZY_IMPORT_MESSAGE =
 	"Import runtime values from 'ai' through the lazy loader in src/runtime/lazy-ai.ts or a dynamic import at the call site, so @n8n/agents stays light at boot.";
 
+const MEMORY_CLOCK_MESSAGE =
+	'Read the time through the memory clock (memoryClock, or the `now` option), so evals with a pinned clock date memory consistently.';
+
 export default defineConfig(
 	{
 		ignores: [
@@ -28,6 +31,16 @@ export default defineConfig(
 						},
 					],
 				},
+			],
+		},
+	},
+	{
+		files: ['src/runtime/memory/**/*.ts'],
+		ignores: ['src/**/__tests__/**/*.ts'],
+		rules: {
+			'no-restricted-properties': [
+				'error',
+				{ object: 'Date', property: 'now', message: MEMORY_CLOCK_MESSAGE },
 			],
 		},
 	},

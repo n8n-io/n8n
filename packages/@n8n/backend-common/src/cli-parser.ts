@@ -1,6 +1,6 @@
 import { Service } from '@n8n/di';
 import argvParser from 'yargs-parser';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import { Logger } from './logging';
 

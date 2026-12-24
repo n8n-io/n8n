@@ -546,6 +546,25 @@ function evalNodeRefCall(proxy: unknown, method: string, env: Env): unknown {
 	return result;
 }
 
+/**
+ * The items that the proxy's own `$items` gives, which the engines call too.
+ * The host hands back its own array without a copy, so a call is not charged.
+ * @throws {EngineFallbackError} when the proxy has no `$items` or it gives no array.
+ */
+function evalItems(node: Extract<SimpleNode, { kind: 'items' }>, env: Env): unknown[] {
+	const getItems: unknown = env.data.$items;
+	if (typeof getItems !== 'function') {
+		throw new EngineFallbackError('unsupported_method');
+	}
+
+	const items: unknown = bounded(Reflect.apply(getItems, env.data, [node.nodeName]));
+	if (!isArray(items)) {
+		throw new EngineFallbackError('unsupported_type');
+	}
+
+	return items;
+}
+
 const isItem = (value: unknown): boolean => isObj(value) && !isArray(value);
 
 /**
@@ -633,6 +652,8 @@ function evalNode(node: SimpleNode, env: Env): unknown {
 			return env.data[node.name];
 		case 'nodeRef':
 			return evalNodeRef(node, env);
+		case 'items':
+			return evalItems(node, env);
 		case 'timeRoot':
 			return env.data[node.name];
 		case 'undefined':

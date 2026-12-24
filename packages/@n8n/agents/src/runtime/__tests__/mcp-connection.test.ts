@@ -1,3 +1,5 @@
+import { compileMcpToolPermissions } from '@n8n/ai-utilities/agent-config';
+
 import { McpClient } from '../../sdk/mcp-client';
 import { McpConnection } from '../mcp/mcp-connection';
 import { executeTool } from '../tools/tool-adapter';
@@ -331,6 +333,44 @@ describe('McpClient — tool name normalization', () => {
 	});
 });
 
+describe('McpClient — permission keys for collision-suffixed names', () => {
+	it('blocks a tool by the exact suffixed model-facing name the runtime returns', async () => {
+		clientConnect.mockReset().mockResolvedValue(undefined);
+		clientClose.mockReset().mockResolvedValue(undefined);
+		clientListTools.mockReset().mockResolvedValue({
+			tools: [
+				{ name: 'a.b', description: '', inputSchema: { type: 'object' } },
+				{ name: 'a_b', description: '', inputSchema: { type: 'object' } },
+			],
+		});
+		const unrestricted = new McpClient([{ name: 's1', url: 'https://example.test/mcp' }]);
+		const listed = await unrestricted.listTools();
+		await unrestricted.close();
+		const suffixedName = listed.find((tool) => tool.mcpToolName === 'a.b')!.name;
+		expect(suffixedName).not.toBe('s1_a_b');
+
+		const restricted = new McpClient([
+			{
+				name: 's1',
+				url: 'https://example.test/mcp',
+				configureTools: (tools) =>
+					compileMcpToolPermissions(
+						{
+							categories: { read: 'always_allow', write: 'always_allow' },
+							tools: { [suffixedName]: 'blocked' },
+						},
+						tools,
+						{ serverName: 's1' },
+					),
+			},
+		]);
+		const remaining = await restricted.listTools();
+		await restricted.close();
+
+		expect(remaining.map((tool) => tool.mcpToolName)).toEqual(['a_b']);
+	});
+});
+
 describe('McpConnection - tool call settled callback', () => {
 	beforeEach(() => {
 		clientConnect.mockReset().mockResolvedValue(undefined);
@@ -605,6 +645,53 @@ describe('McpConnection — tool filtering', () => {
 		const excludeTools = await excludeConn.listTools();
 
 		expect(excludeTools.map((tool) => tool.name)).toEqual(['s2_echo', 's2_add', 's2_subtract']);
+	});
+
+	it('refuses to call a tool the filter removed, without reaching the server', async () => {
+		clientCallTool.mockReset();
+		const conn = new McpConnection({
+			name: 's1',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+			toolFilter: { mode: 'exclude', tools: ['add'] },
+		});
+		await conn.connect();
+		await conn.listTools();
+
+		await expect(conn.callTool('add', { a: 1, b: 2 })).rejects.toThrow('blocked');
+		expect(clientCallTool).not.toHaveBeenCalled();
+	});
+
+	it('refuses a tool outside an allow filter but still calls an allowed tool', async () => {
+		clientCallTool.mockReset().mockResolvedValue({ content: [] });
+		const conn = new McpConnection({
+			name: 's1',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+			toolFilter: { mode: 'allow', tools: ['echo'] },
+		});
+		await conn.connect();
+		await conn.listTools();
+
+		await expect(conn.callTool('add', {})).rejects.toThrow('blocked');
+		await conn.callTool('echo', {});
+		expect(clientCallTool).toHaveBeenCalledTimes(1);
+	});
+
+	it('refuses calls to tools excluded by configureTools', async () => {
+		clientCallTool.mockReset();
+		const conn = new McpConnection({
+			name: 's1',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+			configureTools: () => ({ toolFilter: { mode: 'exclude', tools: ['add'] } }),
+		});
+		await conn.connect();
+		const tools = await conn.listTools();
+
+		expect(tools.map((tool) => tool.name)).not.toContain('s1_add');
+		await expect(conn.callTool('add', {})).rejects.toThrow('blocked');
+		expect(clientCallTool).not.toHaveBeenCalled();
 	});
 });
 

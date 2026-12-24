@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +16,7 @@ import {
 	configuredRuntime,
 	containerRuntime,
 	ensureContainerRuntime,
+	runningContainerRuntime,
 	serverVersion,
 } from '../src/services/runtime';
 import { parseTopology } from '../src/config/env-yaml';
@@ -99,6 +100,41 @@ describe('container runtime', () => {
 		fakeRuntime('docker', false);
 		expect(() => assertRuntimeRunning('docker')).toThrow('Docker is not running.');
 		expect(() => assertRuntimeRunning('podman')).toThrow('Podman is not installed.');
+	});
+
+	it('should find a running runtime in one pass without extra info checks', () => {
+		const logFile = join(bin, 'calls.log');
+		const writeTracked = (name: 'docker' | 'podman', running: boolean) => {
+			const file = join(bin, name);
+			writeFileSync(
+				file,
+				`#!/bin/sh\necho "${name} $1" >> "${logFile}"\ncase "$1" in\n  --version) echo "${name} version 1.0";;\n  info) ${running ? 'echo 9.9' : 'exit 1'};;\nesac\n`,
+			);
+			chmodSync(file, 0o755);
+		};
+		writeTracked('docker', true);
+		writeTracked('podman', true);
+
+		expect(runningContainerRuntime()).toBe('docker');
+		expect(readFileSync(logFile, 'utf8').trim().split('\n')).toEqual([
+			'docker --version',
+			'docker info',
+		]);
+	});
+
+	it('should return undefined from runningContainerRuntime when no runtime runs', () => {
+		fakeRuntime('docker', false);
+		fakeRuntime('podman', false);
+		expect(runningContainerRuntime()).toBeUndefined();
+	});
+
+	it('should respect a configured runtime in runningContainerRuntime', () => {
+		fakeRuntime('docker', true);
+		fakeRuntime('podman', false);
+		vi.stubEnv('RIG_CONTAINER_RUNTIME', 'podman');
+		expect(runningContainerRuntime()).toBeUndefined();
+		vi.stubEnv('RIG_CONTAINER_RUNTIME', 'docker');
+		expect(runningContainerRuntime()).toBe('docker');
 	});
 });
 

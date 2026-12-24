@@ -1,7 +1,7 @@
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import type { AgentMessageAuthor, AgentMessageIntegrationOrigin } from '@n8n/api-types';
 import { Container } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, type Repository } from '@n8n/typeorm';
 import { v4 as uuid } from 'uuid';
 
 import { createAgent } from '@test-integration/db/agents';
@@ -9,16 +9,16 @@ import { createAgent } from '@test-integration/db/agents';
 import { AgentMemoryEntryCandidateEntity } from '@/modules/agents/entities/agent-memory-entry-candidate.entity';
 import { AgentMemoryEntrySourceEntity } from '@/modules/agents/entities/agent-memory-entry-source.entity';
 import { AgentMessageEntity } from '@/modules/agents/entities/agent-message.entity';
+import { AgentResourceEntity } from '@/modules/agents/entities/agent-resource.entity';
 import { AgentThreadEntity } from '@/modules/agents/entities/agent-thread.entity';
 import { AgentMemoryEntrySourceRepository } from '@/modules/agents/repositories/agent-memory-entry-source.repository';
 import { AgentMemoryEntryRepository } from '@/modules/agents/repositories/agent-memory-entry.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
-import { AgentResourceRepository } from '@/modules/agents/repositories/agent-resource.repository';
 
 describe('AgentMemoryEntryRepository list and delete', () => {
 	let entryRepository: AgentMemoryEntryRepository;
 	let agentRepository: AgentRepository;
-	let resourceRepository: AgentResourceRepository;
+	let resourceRepository: Repository<AgentResourceEntity>;
 	let agentId: string;
 	let resourceId: string;
 
@@ -27,7 +27,7 @@ describe('AgentMemoryEntryRepository list and delete', () => {
 		await testDb.init();
 		entryRepository = Container.get(AgentMemoryEntryRepository);
 		agentRepository = Container.get(AgentRepository);
-		resourceRepository = Container.get(AgentResourceRepository);
+		resourceRepository = Container.get(DataSource).getRepository(AgentResourceEntity);
 	}, 30_000);
 
 	beforeEach(async () => {
@@ -201,12 +201,12 @@ describe('AgentMemoryEntryRepository list and delete', () => {
 				'2026-10-02T10:00:00.000Z',
 			);
 
-			const byEntry = await sources.findByEntryIds(agentId, [first, second]);
-			const byCandidate = await sources.findByCandidateIds(agentId, [candidate]);
+			const byEntry = await sources.findByEntryIds(agentId, [first, second], {});
+			const byCandidate = await sources.findByCandidateIds(agentId, [candidate], {});
 
 			expect(byEntry.map(({ id }) => id)).toEqual([oldest, unrelated, newest]);
 			expect(byCandidate.map(({ id }) => id)).toEqual([oldest, newest]);
-			await expect(sources.findByEntryIds(uuid(), [first])).resolves.toEqual([]);
+			await expect(sources.findByEntryIds(uuid(), [first], {})).resolves.toEqual([]);
 		});
 	});
 

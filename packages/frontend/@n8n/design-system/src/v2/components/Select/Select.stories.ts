@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import { action } from 'storybook/actions';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { defineComponent, ref, computed } from 'vue';
 
 import N8nButton from '@n8n/design-system/components/N8nButton';
@@ -35,6 +36,7 @@ type SelectMeta = Omit<Meta<SelectStoryProps>, 'component'> & {
 
 const meta = {
 	title: 'Experimental/Select',
+	tags: ['visual'],
 	component: Select,
 	parameters: {
 		docs: {
@@ -109,23 +111,41 @@ const plainItems: SelectItem[] = [
 	{ label: 'Option 3', value: 'Option 3' },
 ];
 
-const iconItems = [
+const iconItems: SelectOptionBase[] = [
 	{
 		value: 'system',
 		label: 'System Default',
-		icon: 'settings',
+		icon: { type: 'icon', value: 'settings' },
 	},
 	{
 		value: 'light',
 		label: 'Light',
-		icon: 'wrench',
+		icon: { type: 'icon', value: 'wrench' },
 	},
 	{
 		value: 'dark',
 		label: 'Dark',
-		icon: 'filled-square',
+		icon: { type: 'icon', value: 'filled-square' },
 	},
-] satisfies SelectItem[];
+];
+
+const emojiItems: SelectOptionBase[] = [
+	{
+		value: 'team',
+		label: 'Team',
+		icon: { type: 'emoji', value: '🚀' },
+	},
+	{
+		value: 'design',
+		label: 'Design',
+		icon: { type: 'emoji', value: '🎨' },
+	},
+	{
+		value: 'support',
+		label: 'Support',
+		icon: { type: 'emoji', value: '💬' },
+	},
+];
 
 export const Items = {
 	render: (args) => ({
@@ -139,6 +159,22 @@ export const Items = {
 	args: {
 		items: plainItems,
 		modelValue: undefined,
+	},
+	parameters: {
+		visual: { states: [{ name: 'focus', action: 'focus', selector: '[role="combobox"]' }] },
+	},
+} satisfies Story;
+
+/** The open list, for the visual tests. The list teleports to `body`, so the screenshot is of the viewport. */
+export const ItemsOpen = {
+	...Items,
+	parameters: { visual: { target: 'viewport' } },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole('combobox'));
+		await waitFor(
+			async () =>
+				await expect(within(document.body).getByRole('option', { name: 'Option 1' })).toBeVisible(),
+		);
 	},
 } satisfies Story;
 
@@ -176,20 +212,55 @@ export const ItemsTypes = {
 	},
 } satisfies Story;
 
-export const WithIcons = {
+export const WithIconsAndEmojis = {
+	name: 'With Icons and Emojis',
 	render: (args) => ({
-		components: { Select },
+		components: { Select, N8nInputLabel },
 		setup() {
-			const value = ref(args.modelValue);
-			const icon = computed(() => iconItems.find((item) => item.value === value.value)?.icon);
-			return { args, value, icon };
+			const sizes: SelectSizes[] = ['mini', 'small', 'medium', 'large', 'xlarge'];
+			const iconValues = Object.fromEntries(sizes.map((size) => [size, ref('light')]));
+			const emojiValues = Object.fromEntries(sizes.map((size) => [size, ref('team')]));
+
+			function iconFor(items: SelectOptionBase[], value: string | undefined) {
+				return items.find((item) => item.value === value)?.icon;
+			}
+
+			return { args, sizes, iconValues, emojiValues, iconItems, emojiItems, iconFor };
 		},
-		template: '<Select v-bind="args" v-model="value" :icon="icon" />',
+		template: `
+		<div style="display: flex; flex-direction: column; gap: var(--spacing--xl); width: 220px;">
+			<section style="display: flex; flex-direction: column; gap: var(--spacing--md);">
+				<h3 style="margin: 0; font-size: var(--font-size--sm); font-weight: var(--font-weight--bold);">
+					Icon
+				</h3>
+				<N8nInputLabel v-for="size in sizes" :key="size" :label="size">
+					<Select
+						v-bind="args"
+						v-model="iconValues[size].value"
+						:items="iconItems"
+						:icon="iconFor(iconItems, iconValues[size].value)"
+						:size="size"
+					/>
+				</N8nInputLabel>
+			</section>
+			<section style="display: flex; flex-direction: column; gap: var(--spacing--md);">
+				<h3 style="margin: 0; font-size: var(--font-size--sm); font-weight: var(--font-weight--bold);">
+					Emoji
+				</h3>
+				<N8nInputLabel v-for="size in sizes" :key="size" :label="size">
+					<Select
+						v-bind="args"
+						v-model="emojiValues[size].value"
+						:items="emojiItems"
+						:icon="iconFor(emojiItems, emojiValues[size].value)"
+						:size="size"
+					/>
+				</N8nInputLabel>
+			</section>
+		</div>
+		`,
 	}),
-	args: {
-		items: iconItems,
-		modelValue: undefined,
-	},
+	args: {},
 } satisfies Story;
 
 export const WithSlots = {
@@ -202,13 +273,13 @@ export const WithSlots = {
 		template: `
 			<Select v-bind="args" v-model="value">
 				<template #item-leading="{ item, ui }">
-					<N8nIcon :icon="item.icon" color="primary" v-bind="ui" />
+					<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="primary" v-bind="ui" />
 				</template>
 				<template #item-label="{ item }">
 					Custom label: {{ item.label }}
 				</template>
 				<template #item-trailing="{ item, ui }">
-					<N8nIcon :icon="item.icon" color="secondary" v-bind="ui" />
+					<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="secondary" v-bind="ui" />
 				</template>
 			</Select>
 		`,
@@ -218,23 +289,23 @@ export const WithSlots = {
 			{
 				value: 'system',
 				label: 'System Default',
-				icon: 'settings',
+				icon: { type: 'icon', value: 'settings' },
 				disabled: true,
 			},
 			{
 				value: 'light',
 				label: 'Light',
-				icon: 'wrench',
+				icon: { type: 'icon', value: 'wrench' },
 			},
 			{
 				value: 'dark',
 				label: 'Dark',
-				icon: 'filled-square',
+				icon: { type: 'icon', value: 'filled-square' },
 			},
 			{
 				value: 'dark2',
 				label: 'Dark2',
-				icon: 'filled-square',
+				icon: { type: 'icon', value: 'filled-square' },
 			},
 		] satisfies SelectItem[],
 		modelValue: undefined,
@@ -250,13 +321,13 @@ const modeItems: DescribedOption[] = [
 		value: 'build',
 		label: 'Build',
 		description: 'Generate a workflow from a prompt',
-		icon: 'box',
+		icon: { type: 'icon', value: 'box' },
 	},
 	{
 		value: 'plan',
 		label: 'Plan',
 		description: 'Draft steps before building',
-		icon: 'scroll-text',
+		icon: { type: 'icon', value: 'scroll-text' },
 	},
 ];
 
@@ -493,8 +564,21 @@ export const Multiple = {
 	},
 } satisfies Story;
 
+/** Longer than the timers of the async stories, so their `play` sees the loaded state. */
+const ASYNC_LOAD_TIMEOUT_MS = 5000;
+
 export const AsyncItems = {
 	name: 'Async Items',
+	// The items load after a timer. Wait for them, so the screenshot shows the loaded state.
+	play: async ({ canvasElement }) => {
+		await waitFor(
+			async () =>
+				await expect(
+					within(canvasElement).getByRole('button', { name: 'Reload items' }),
+				).toBeVisible(),
+			{ timeout: ASYNC_LOAD_TIMEOUT_MS },
+		);
+	},
 	render: () => ({
 		components: { Select, N8nButton, N8nText },
 		setup() {
@@ -989,7 +1073,7 @@ const SelectFooterDemo = defineComponent({
 			{
 				value: ADD_CUSTOM_ROLE_VALUE,
 				label: 'Add custom role',
-				icon: 'plus',
+				icon: { type: 'icon', value: 'plus' },
 				onSelect: (event: Event) => {
 					event.preventDefault();
 					open.value = false;

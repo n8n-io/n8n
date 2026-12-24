@@ -270,14 +270,17 @@ class ResultEncoder {
 		return result;
 	}
 
-	private wrapArray(value: unknown[], userData: boolean, track: boolean): unknown[] {
+	private wrapArray(value: unknown[], userData: boolean, track: boolean): unknown {
 		const result = new NativeArray<unknown>(value.length);
+		let sparse = false;
 		for (let i = 0; i < value.length; i++) {
 			if (i in value) {
 				result[i] = this.wrap(value[i], userData, track);
+			} else {
+				sparse = true;
 			}
 		}
-		return result;
+		return sparse ? encodeSparseArray(result) : result;
 	}
 
 	private wrapErrorMarker(marker: object): object {
@@ -328,10 +331,22 @@ function isQuickJsMarkerKey(key: string): boolean {
 		key === '__isErrorValue' ||
 		key === '__isMap' ||
 		key === '__isSet' ||
+		key === '__isSparseArray' ||
 		key === '__isEscaped' ||
 		key === '__isRef' ||
 		key === '__isRefDef'
 	);
+}
+
+/** JSON turns a hole into null, so a sparse array goes across as its length and its entries. */
+function encodeSparseArray(items: unknown[]): object {
+	const entries: Array<[number, unknown]> = [];
+	for (let i = 0; i < items.length; i++) {
+		if (i in items) {
+			entries[entries.length] = [i, items[i]];
+		}
+	}
+	return { __isSparseArray: true, __length: items.length, __entries: entries };
 }
 
 function encodeBoxedPrimitive(value: object): object | undefined {
@@ -436,9 +451,18 @@ function decodeHostValue(value: unknown, refs: Map<number, unknown>, definition?
 		}
 		return result;
 	}
-	if (value.__isKeyedArray === true && isArray(value.__items)) {
+	if (isSparseItems(value)) {
 		const result = registerDefinition<unknown[]>(refs, definition, []);
-		decodeItems(value.__items, result, refs);
+		decodeSparseItems(value, result, refs);
+		return result;
+	}
+	if (value.__isKeyedArray === true && (isArray(value.__items) || isSparseItems(value.__items))) {
+		const result = registerDefinition<unknown[]>(refs, definition, []);
+		if (isArray(value.__items)) {
+			decodeItems(value.__items, result, refs);
+		} else {
+			decodeSparseItems(value.__items, result, refs);
+		}
 		decodeFields(value.__props, result, refs);
 		return result;
 	}
@@ -455,6 +479,37 @@ function decodeHostValue(value: unknown, refs: Map<number, unknown>, definition?
 	const result = registerDefinition(refs, definition, {});
 	decodeFields(value, result, refs);
 	return result;
+}
+
+/** A host array with a hole, as its length and the index and value of each entry it holds. */
+interface SparseItems {
+	__isSparseArray: true;
+	__length: number;
+	__entries: unknown[];
+}
+
+function isSparseItems(value: unknown): value is SparseItems {
+	return (
+		isJsonContainer(value) &&
+		value.__isSparseArray === true &&
+		typeof value.__length === 'number' &&
+		isArray(value.__entries)
+	);
+}
+
+function decodeSparseItems(
+	items: SparseItems,
+	result: unknown[],
+	refs: Map<number, unknown>,
+): void {
+	result.length = items.__length;
+	const entries = items.__entries;
+	for (let i = 0; i < entries.length; i++) {
+		const entry: unknown = entries[i];
+		if (isArray(entry) && typeof entry[0] === 'number') {
+			result[entry[0]] = decodeHostValue(entry[1], refs);
+		}
+	}
 }
 
 function decodeItems(items: unknown[], result: unknown[], refs: Map<number, unknown>): void {

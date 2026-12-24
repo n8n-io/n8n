@@ -9,7 +9,7 @@ import {
 import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue';
 import { useRouter } from 'vue-router';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { WORKFLOWS_IN_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { isMentionTrigger } from '@/features/ai/assistant-at-mentions/composables/useAssistantAtMentions';
@@ -156,10 +156,50 @@ function syncTypedQuery({ transaction }: { transaction: Transaction }) {
 	typedQuery.value = query;
 }
 
+let pendingScrollWorkflowId: string | undefined;
+
+function scrollToWorkflowMention(workflowId: string) {
+	const target = editor.value;
+	if (!target) {
+		pendingScrollWorkflowId = workflowId;
+		return;
+	}
+	pendingScrollWorkflowId = undefined;
+
+	const mentionUrl = getSkillWorkflowMentionUrl(workflowId);
+	const mentionLink = Array.from(target.view.dom.querySelectorAll<HTMLAnchorElement>('a[href]'))
+		.filter((link) => {
+			const href = link.getAttribute('href') ?? '';
+			return href === mentionUrl || href.startsWith(`${mentionUrl}?`);
+		})
+		.at(-1);
+
+	if (!props.disabled) {
+		// Focus without instant browser scrolling, so smooth scrollIntoView moves the viewport.
+		target.view.dom.focus({ preventScroll: true });
+		target.chain().setTextSelection(target.state.doc.content.size).unsetMark('link').run();
+	}
+
+	const scrollTarget = mentionLink ?? target.view.dom.lastElementChild;
+	const prefersReducedMotion =
+		typeof window !== 'undefined' &&
+		window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+	scrollTarget?.scrollIntoView?.({
+		behavior: prefersReducedMotion ? 'auto' : 'smooth',
+		block: 'center',
+	});
+}
+
 function onReady(target: MarkdownEditor) {
 	editor.value = target;
 	target.on('transaction', syncTypedQuery);
+	if (pendingScrollWorkflowId) {
+		const workflowId = pendingScrollWorkflowId;
+		void nextTick(() => scrollToWorkflowMention(workflowId));
+	}
 }
+
+defineExpose({ scrollToWorkflowMention });
 
 function onSelect(mention: SkillWorkflowMention) {
 	const target = editor.value;

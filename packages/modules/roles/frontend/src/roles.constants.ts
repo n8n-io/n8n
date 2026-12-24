@@ -1,4 +1,4 @@
-import type { MessageBoxConfirmResult } from '@n8n/design-system';
+import type { MessageBoxConfirmResult } from '@n8n/design-system/legacy';
 
 export const CUSTOM_ROLES_DOCS_URL = 'https://docs.n8n.io/user-management/rbac/custom-roles/';
 

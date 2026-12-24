@@ -9,6 +9,7 @@ import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schem
 import { getWorkflowConsumerIds } from '@/modules/n8n-packages/spec/requirement-consumers';
 import type { PackageRequirementConsumer } from '@/modules/n8n-packages/spec/requirements.schema';
 
+import type { BranchPlacements } from './branch-index';
 import { isUnder, projectHolding } from './branch-placement';
 import { compare, consumersOf, variableKey, type ConsumerWorkflow } from './package-references';
 
@@ -25,7 +26,12 @@ export type PromoteDependencyFacts = {
 	manifest: PackageManifest;
 	promotedProjectIds: ReadonlySet<string>;
 	/** `null` when the branch holds no package, or when the Promote replaces the whole package. */
-	branchManifest: PackageManifest | null;
+	branchManifest: BranchPlacements | null;
+	/**
+	 * `branchManifest` is the head of a review, which does not change. A dependency that it holds
+	 * is present, also when its owner on this instance is a personal project.
+	 */
+	branchIsReviewHead?: boolean;
 	existingCredentialIds: ReadonlySet<string>;
 	/** A credential without an entry has no owner project, as an instance credential. */
 	credentialOwners: ReadonlyMap<string, DependencyOwner>;
@@ -33,13 +39,14 @@ export type PromoteDependencyFacts = {
 	workflowOwners: ReadonlyMap<string, DependencyOwner>;
 	/** The owner projects on which the user holds `project:read`. */
 	readableProjectIds: ReadonlySet<string>;
-	/** The credentials and workflows of personal projects that the user can read. */
+	/** The credentials and workflows outside the promoted projects that the user can read. */
 	readableCredentialIds: ReadonlySet<string>;
 	readableWorkflowIds: ReadonlySet<string>;
 	/** Every variable of this instance. `projectId` is `null` for a global variable. */
 	variables: ReadonlyArray<{ name: string; projectId: string | null }>;
-	/** An instance Promote stops on a workflow reference that its export does not hold. */
-	stopsOnWorkflowOutsideExport: boolean;
+	/** Names on this instance. Only a dependency that the user can read takes one. */
+	credentialNames: ReadonlyMap<string, string>;
+	workflowNames: ReadonlyMap<string, string>;
 };
 
 export type PromoteDependencyCheck = {
@@ -58,7 +65,8 @@ type ConsumersOfRow = (
  * Lists what the promoted workflows use and the branch does not hold after the Promote, and the
  * references to something that this instance does not hold. It names the project of a dependency
  * only when that project is a team project that the user can read. References in expressions are
- * not checked.
+ * not checked. Nothing in the lists stops the Promote: the caller confirms the missing
+ * dependencies instead.
  */
 export function checkPromoteDependencies(facts: PromoteDependencyFacts): PromoteDependencyCheck {
 	const result: PromoteDependencyCheck = { missingDependencies: [], warnings: [] };
@@ -86,24 +94,29 @@ function addCredentialRows(
 	for (const row of facts.manifest.requirements?.credentials ?? []) {
 		const consumers = consumersOfRow(row.usedBy);
 		if (consumers.length === 0) continue;
-		const item = { id: row.id, name: row.name ?? row.id, blocking: false, consumers };
 		if (!facts.existingCredentialIds.has(row.id)) {
-			result.warnings.push({ kind: 'credential', code: 'missing-on-source', ...item });
+			result.warnings.push({
+				kind: 'credential',
+				code: 'missing-on-source',
+				id: row.id,
+				name: row.name ?? row.id,
+				consumers,
+			});
 			continue;
 		}
 		const owner = facts.credentialOwners.get(row.id);
+		const readable = facts.readableCredentialIds.has(row.id);
 		const placement =
-			owner &&
-			placementOf(facts, owner, {
-				onBranch: onBranch.has(row.id),
-				readable: facts.readableCredentialIds.has(row.id),
-			});
+			owner && placementOf(facts, owner, { onBranch: onBranch.has(row.id), readable });
 		if (!placement) continue;
 		result.missingDependencies.push({
 			kind: 'credential',
-			...item,
+			id: row.id,
+			name: nameOf(row, facts.credentialNames, readable),
+			consumers,
 			...(row.type !== undefined ? { credentialType: row.type } : {}),
 			...placement,
+			blocking: false,
 		});
 	}
 }
@@ -121,22 +134,29 @@ function addWorkflowRows(
 		if (exported.has(row.id)) continue;
 		const consumers = consumersOfRow(row.usedBy);
 		if (consumers.length === 0) continue;
-		const item = {
-			id: row.id,
-			name: row.name ?? row.id,
-			blocking: facts.stopsOnWorkflowOutsideExport,
-			consumers,
-		};
 		const owner = facts.workflowOwners.get(row.id);
 		if (!owner) {
-			result.warnings.push({ kind: 'workflow', code: 'missing-on-source', ...item });
+			result.warnings.push({
+				kind: 'workflow',
+				code: 'missing-on-source',
+				id: row.id,
+				name: row.name ?? row.id,
+				consumers,
+			});
 			continue;
 		}
-		const placement = placementOf(facts, owner, {
-			onBranch: onBranch.has(row.id),
-			readable: facts.readableWorkflowIds.has(row.id),
-		});
-		if (placement) result.missingDependencies.push({ kind: 'workflow', ...item, ...placement });
+		const readable = facts.readableWorkflowIds.has(row.id);
+		const placement = placementOf(facts, owner, { onBranch: onBranch.has(row.id), readable });
+		if (placement) {
+			result.missingDependencies.push({
+				kind: 'workflow',
+				id: row.id,
+				name: nameOf(row, facts.workflowNames, readable),
+				consumers,
+				...placement,
+				blocking: false,
+			});
+		}
 	}
 }
 
@@ -157,13 +177,7 @@ function addVariableRows(
 				!defined.has(variableKey(name, projectId)) && !defined.has(variableKey(name, null)),
 		);
 		if (consumers.length === 0) continue;
-		result.warnings.push({
-			kind: 'variable',
-			code: 'missing-on-source',
-			name,
-			blocking: false,
-			consumers,
-		});
+		result.warnings.push({ kind: 'variable', code: 'missing-on-source', name, consumers });
 	}
 }
 
@@ -174,7 +188,9 @@ function placementOf(
 	{ onBranch, readable }: { onBranch: boolean; readable: boolean },
 ): Placement | null {
 	if (facts.promotedProjectIds.has(owner.id)) return null;
-	// A promotion never carries a personal project, so the branch cannot hold the dependency.
+	if (onBranch && facts.branchIsReviewHead) return null;
+	// A Promote never carries a personal project, so the branch that it writes cannot hold the
+	// dependency.
 	if (owner.type === 'personal') {
 		return { group: 'personal', reason: 'personal-project', accessible: readable };
 	}
@@ -188,6 +204,20 @@ function placementOf(
 		accessible: true,
 		project: { id: owner.id, name: owner.name },
 	};
+}
+
+/**
+ * A dependency that the user can read takes its name on this instance: a package derived from a
+ * branch names one that the branch lacks by its id. Otherwise the user sees only the name in the
+ * package, which the workflow shows anyway. `project:read` on the owner project is not enough,
+ * because a custom role can grant it without `credential:read` or `workflow:read`.
+ */
+function nameOf(
+	row: { id: string; name?: string },
+	localNames: ReadonlyMap<string, string>,
+	readable: boolean,
+): string {
+	return (readable ? localNames.get(row.id) : undefined) ?? row.name ?? row.id;
 }
 
 /** Groups the workflows of a requirement row by their project in the export. */

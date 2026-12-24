@@ -3,6 +3,7 @@ import type { User } from '@n8n/db';
 import { HashingPackageWriter } from '@/modules/n8n-packages/io/hashing-package-writer';
 import type { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import {
+	CredentialExportPolicy,
 	ExportDependencyPolicy,
 	ExportVersionPolicy,
 	type ExportPackageRequest,
@@ -11,6 +12,10 @@ import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schem
 
 import { parsePackageFiles, type PackageFile } from './base-branch-files';
 import { PACKAGE_SUBFOLDER } from './constants';
+import {
+	blobShaWithoutCredentialNames,
+	isWorkflowFile,
+} from './workflow-blob-without-credential-names';
 
 /** The projects as this instance would export them, without writing any file. */
 export type InstancePackage = {
@@ -18,7 +23,24 @@ export type InstancePackage = {
 	manifest: PackageManifest;
 	/** File content by package path, for the files that the caller asked to keep. */
 	contents: ReadonlyMap<string, string>;
+	/** By package path, the SHA of each workflow file without credential names. */
+	workflowShasWithoutCredentialNames: ReadonlyMap<string, string>;
 };
+
+/**
+ * What every Promote exports, whatever its scope. Promote, its preview and Apply compare the files
+ * that this request writes, so one scope that differs shows every credential as modified.
+ */
+export const PROMOTION_EXPORT_DEFAULTS = {
+	includeAgents: false,
+	includeVariableValues: true,
+	includeTags: true,
+	// Archived workflows travel too, so the target archives them instead of removing them.
+	includeArchived: true,
+	versionPolicy: ExportVersionPolicy.Latest,
+	credentialExportPolicy: CredentialExportPolicy.ExpressionsAndSettings,
+	allowCredentialValueTransfer: true,
+} as const satisfies Partial<ExportPackageRequest>;
 
 /** What an instance Promote exports to the branch. */
 export function instancePromotionExportRequest({
@@ -39,15 +61,11 @@ export function instancePromotionExportRequest({
 		user,
 		projectIds,
 		projectCredentialIds: credentialIds,
-		includeAgents: false,
-		includeVariableValues: true,
-		includeTags: true,
-		// Archived workflows travel too, so the target archives them instead of removing them.
-		includeArchived: true,
-		// personal projects are excluded, so a team workflow calling a personal
-		// sub-workflow blocks the whole promotion; intended for now, see LIGO-1089
-		dependencyPolicy: ExportDependencyPolicy.Fail,
-		versionPolicy: ExportVersionPolicy.Latest,
+		...PROMOTION_EXPORT_DEFAULTS,
+		// Personal projects stay out, so a sub-workflow of a personal project stays a reference.
+		// Promote lists it as a missing dependency, and the caller confirms it.
+		dependencyPolicy: ExportDependencyPolicy.ReferenceOnly,
+		omitCredentialsOutsideExportedProjects: true,
 	};
 }
 
@@ -66,17 +84,16 @@ export async function exportInstancePackage(
 ): Promise<InstancePackage> {
 	const writer = new HashingPackageWriter();
 	const contents = new Map<string, string>();
+	const workflowShasWithoutCredentialNames = new Map<string, string>();
 	const { manifest } = await packagesService.exportPackageToWriter(
 		{
 			user,
 			projectIds,
 			projectCredentialIds: credentialIds,
-			includeAgents: false,
-			includeArchived: true,
-			includeTags: true,
-			includeVariableValues: true,
-			versionPolicy: ExportVersionPolicy.Latest,
+			...PROMOTION_EXPORT_DEFAULTS,
 			dependencyPolicy: ExportDependencyPolicy.ReferenceOnly,
+			// As a Promote writes it, so a preview does not list a credential of another project.
+			omitCredentialsOutsideExportedProjects: true,
 		},
 		{
 			writeDirectory: (path) => writer.writeDirectory(path),
@@ -84,6 +101,12 @@ export async function exportInstancePackage(
 				writer.writeFile(path, content);
 				const packagePath = `${PACKAGE_SUBFOLDER}/${path}`;
 				if (keepContent?.(packagePath)) contents.set(packagePath, String(content));
+				if (isWorkflowFile(packagePath)) {
+					workflowShasWithoutCredentialNames.set(
+						packagePath,
+						blobShaWithoutCredentialNames(content),
+					);
+				}
 			},
 		},
 	);
@@ -94,5 +117,15 @@ export async function exportInstancePackage(
 		})),
 		{ exportRoot: PACKAGE_SUBFOLDER, projectIds },
 	);
-	return { files, manifest, contents };
+	return { files, manifest, contents, workflowShasWithoutCredentialNames };
+}
+
+/** By package path, the SHA that the Apply preview and its details compare for each file. */
+export function applyComparisonShas(instance: InstancePackage): Map<string, string> {
+	return new Map(
+		instance.files.map(({ path, blobSha }) => [
+			path,
+			instance.workflowShasWithoutCredentialNames.get(path) ?? blobSha,
+		]),
+	);
 }

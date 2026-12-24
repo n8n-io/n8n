@@ -132,7 +132,7 @@ export function useResponseFeedback({
 				// A free-text box the user types into, and this event goes to
 				// RudderStack *and* PostHog straight from the browser — no backend
 				// hop can scrub it.
-				feedback: redactTelemetryText(payload.feedback),
+				feedback: redactTelemetryText(payload.feedback, { redactDates: true }),
 			});
 
 			feedbackByResponseId.value[responseId] = {

@@ -1,10 +1,10 @@
-import { useMessage } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { render } from '@testing-library/vue';
 import type { VNode } from 'vue';
 
 import { confirmEngineV2Switch } from './confirmEngineV2Switch';
 
-vi.mock('@n8n/design-system', async (importOriginal) => {
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => {
 	const confirm = vi.fn();
 	return {
 		...(await importOriginal<object>()),

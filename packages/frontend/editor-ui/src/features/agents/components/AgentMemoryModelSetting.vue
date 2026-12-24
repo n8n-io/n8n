@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { N8nText } from '@n8n/design-system';
+import { N8nItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
 
@@ -137,6 +137,9 @@ function onMemoryModelChange(selection: AgentModelSelection) {
 	const existingMemory = props.config?.memory;
 	const existingEpisodicMemory = existingMemory?.episodicMemory;
 
+	if (selection.provider === 'ollama' && pendingCredential.value?.provider === 'ollama') {
+		selectCredential('ollama', credentialId);
+	}
 	selectedMemoryModel.value = model;
 	emit('update:config', {
 		memory: {
@@ -161,36 +164,40 @@ function onMemoryModelChange(selection: AgentModelSelection) {
 }
 
 function onSelectCredential(provider: AgentModelProvider, credentialId: string | null) {
-	selectCredential(provider, credentialId);
+	if (provider !== 'ollama') selectCredential(provider, credentialId);
 	pendingCredential.value = credentialId ? { provider, credentialId } : null;
+}
+
+function onPickerClose() {
+	if (pendingCredential.value?.provider === 'ollama') pendingCredential.value = null;
 }
 </script>
 
 <template>
-	<div :class="shared.settingRow">
-		<div :class="shared.settingLabel">
-			<N8nText step="sm" bold :class="shared.dataEntryLabel">
-				{{ i18n.baseText('agents.builder.memory.recallModel.label') }}
-			</N8nText>
-			<N8nText size="small" :class="shared.dataEntrySubLabel">
-				{{ i18n.baseText('agents.builder.memory.recallModel.hint') }}
-			</N8nText>
-		</div>
-		<div :class="shared.settingControlWide">
-			<AgentModelSelector
-				:selected-model="selectedModel"
-				:credentials="effectiveCredentials"
-				:models-by-provider="modelsByProvider"
-				:is-loading="isLoading"
-				:project-id="projectId"
-				:warn-missing-credentials="true"
-				:bound-credential-id="configuredMemoryCredential"
-				credential-modal-append-to-body
-				:disabled="props.disabled"
-				data-testid="agent-memory-recall-model-selector"
-				@change="onMemoryModelChange"
-				@select-credential="onSelectCredential"
-			/>
-		</div>
-	</div>
+	<N8nItem
+		:class="shared.agentItem"
+		:title="i18n.baseText('agents.builder.memory.recallModel.label')"
+		:description="i18n.baseText('agents.builder.memory.recallModel.hint')"
+		orientation="auto"
+	>
+		<template #actions>
+			<div :class="shared.settingControlWide">
+				<AgentModelSelector
+					:selected-model="selectedModel"
+					:credentials="effectiveCredentials"
+					:models-by-provider="modelsByProvider"
+					:is-loading="isLoading"
+					:project-id="projectId"
+					:warn-missing-credentials="true"
+					:bound-credential-id="configuredMemoryCredential"
+					credential-modal-append-to-body
+					:disabled="props.disabled"
+					data-testid="agent-memory-recall-model-selector"
+					@change="onMemoryModelChange"
+					@select-credential="onSelectCredential"
+					@close="onPickerClose"
+				/>
+			</div>
+		</template>
+	</N8nItem>
 </template>

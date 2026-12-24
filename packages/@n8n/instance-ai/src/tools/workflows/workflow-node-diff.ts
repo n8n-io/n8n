@@ -23,20 +23,34 @@ import {
 import { NODE_EXECUTION_SETTING_PROPERTIES, NODE_SETTING_PROPERTIES } from 'n8n-workflow';
 import { isDeepStrictEqual } from 'node:util';
 
+import { CHAT_MODEL_ID_PARAMETER_KEYS, extractChatModelParameter } from './chat-model-validation';
 import type { ValidationWarning } from './workflow-validation-warnings';
 
 type NodeJSON = WorkflowJSON['nodes'][number];
 
-/** Pair a built node with its saved counterpart: by id first, then by name. */
-function counterpartFinder(savedWorkflow: WorkflowJSON): (node: NodeJSON) => NodeJSON | undefined {
-	const byId = new Map<string, NodeJSON>();
+/**
+ * Pair a built node with its saved counterpart: by id first, then by name. When saved nodes share
+ * an id, the one with the name of the built node is the counterpart. If none has that name, the
+ * first one is. The SDK code generator keeps a duplicated id on the first node in graph order.
+ */
+export function counterpartFinder(
+	savedWorkflow: WorkflowJSON,
+): (node: NodeJSON) => NodeJSON | undefined {
+	const byId = new Map<string, NodeJSON[]>();
 	const byName = new Map<string, NodeJSON>();
 	for (const node of savedWorkflow.nodes ?? []) {
-		if (node.id) byId.set(node.id, node);
+		// Stryker disable next-line ConditionalExpression: the lookup does not read the entry of a node with no id
+		if (node.id) byId.set(node.id, [...(byId.get(node.id) ?? []), node]);
 		if (node.name) byName.set(node.name, node);
 	}
-	return (node) =>
-		(node.id ? byId.get(node.id) : undefined) ?? (node.name ? byName.get(node.name) : undefined);
+	return (node) => {
+		const sameId = node.id ? byId.get(node.id) : undefined;
+		return (
+			sameId?.find((saved) => saved.name === node.name) ??
+			sameId?.[0] ??
+			(node.name ? byName.get(node.name) : undefined)
+		);
+	};
 }
 
 /** The node's identity key inside a signature: id when present, else name. */
@@ -289,6 +303,53 @@ function httpAuthentication(node: NodeJSON, parameterPath: string): unknown[] | 
 	];
 }
 
+/** Credential and agent prompt findings that block only when the build changed the node. */
+const UNCHANGED_NODE_CODES = new Set([
+	'PREFER_PREDEFINED_CREDENTIAL',
+	'SET_CREDENTIAL_FIELD',
+	'PLAIN_GENERIC_AUTH',
+	'AGENT_NO_SYSTEM_MESSAGE',
+	'AGENT_STATIC_PROMPT',
+]);
+
+function valueAtPath(parameters: Record<string, unknown>, path: string): unknown {
+	let current: unknown = parameters;
+	for (const segment of path.split('.')) {
+		if (!isRecord(current)) return undefined;
+		current = current[segment];
+	}
+	return current;
+}
+
+/**
+ * A chat-model finding follows the model and the flagged parameter. A finding
+ * on the model id comes from the live lookup with the connected credential, so
+ * it also follows the credentials.
+ */
+function chatModelInputsUnchanged(
+	parameterPath: string | undefined,
+	node: NodeJSON,
+	saved: NodeJSON,
+): boolean {
+	if (!parameterPath) return false;
+	const parameters = node.parameters ?? {};
+	const savedParameters = saved.parameters ?? {};
+	// Compare the model id, not its stored form: a plain string and a resource
+	// locator with the same id select the same model.
+	const isModelPath = CHAT_MODEL_ID_PARAMETER_KEYS.some((key) => key === parameterPath);
+	return (
+		(isModelPath
+			? isDeepStrictEqual(node.credentials ?? {}, saved.credentials ?? {})
+			: isDeepStrictEqual(
+					valueAtPath(parameters, parameterPath),
+					valueAtPath(savedParameters, parameterPath),
+				)) &&
+		extractChatModelParameter(parameters)?.modelId ===
+			extractChatModelParameter(savedParameters)?.modelId &&
+		(node.disabled ?? false) === (saved.disabled ?? false)
+	);
+}
+
 /** Compare the cause of auth and missing-output findings, not unrelated node edits. */
 export function downgradeUnchangedNodeBlockers(
 	warnings: ValidationWarning[],
@@ -340,19 +401,20 @@ export function downgradeUnchangedNodeBlockers(
 				(builtSignatures.get(nodeKey(node)) ?? []).some((edge) => edge.startsWith('out main['))
 			)
 				return warning;
-		} else if (warning.code === 'INVALID_PARAMETER' || warning.code === 'chat_model_validation') {
+		} else if (warning.code === 'INVALID_PARAMETER') {
 			if (
 				!parametersUnchanged(node, saved) ||
 				!connectionsUnchanged(node, saved, builtSignatures, savedSignatures)
 			)
 				return warning;
+		} else if (warning.code === 'chat_model_validation') {
 			if (
-				warning.code === 'chat_model_validation' &&
-				(!isDeepStrictEqual(node.credentials ?? {}, saved.credentials ?? {}) ||
-					(node.disabled ?? false) !== (saved.disabled ?? false))
+				!chatModelInputsUnchanged(warning.parameterPath, node, saved) ||
+				// A new consumer, such as another agent, would also run the model.
+				!connectionsUnchanged(node, saved, builtSignatures, savedSignatures)
 			)
 				return warning;
-		} else if (warning.code === 'PREFER_PREDEFINED_CREDENTIAL') {
+		} else if (UNCHANGED_NODE_CODES.has(warning.code)) {
 			if (
 				!nodeUnchanged(node, saved) ||
 				!executionSettingsUnchanged(node, saved) ||

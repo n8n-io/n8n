@@ -17,10 +17,8 @@ import {
 	AI_CATEGORY_HUMAN_IN_THE_LOOP,
 	AI_CATEGORY_MCP_NODES,
 	AI_CATEGORY_OTHER_TOOLS,
-	AI_CATEGORY_ROOT_NODES,
 	AI_CATEGORY_VECTOR_STORES,
 	AI_SUBCATEGORY,
-	BETA_NODES,
 	CORE_NODES_CATEGORY,
 	DEFAULT_SUBCATEGORY,
 	DISCORD_NODE_TYPE,
@@ -315,7 +313,6 @@ export function keepsFullTriggerName(nodeTypeName: string): boolean {
 
 type IsRestricted = (nodeTypeName: string) => boolean;
 
-/** Browse lists: drop restricted nodes and any section that ends up empty. */
 export function withoutRestrictedNodes(
 	items: INodeCreateElement[],
 	isRestricted: IsRestricted,
@@ -331,8 +328,8 @@ export function withoutRestrictedNodes(
 }
 
 /**
- * Search lists: keep restricted nodes findable, but after every usable match. Both partitions
- * keep their rank order. Sections stay in place and sink their own children.
+ * Keep restricted nodes, but after the usable nodes of their level. Both partitions keep their
+ * rank order. Sections stay in place and sink their own children.
  */
 export function sinkRestrictedNodesLast(
 	items: INodeCreateElement[],
@@ -340,14 +337,22 @@ export function sinkRestrictedNodesLast(
 ): INodeCreateElement[] {
 	const isRestrictedNode = (item: INodeCreateElement) =>
 		item.type === 'node' && isRestricted(item.key);
-	const available = items
-		.filter((item) => !isRestrictedNode(item))
-		.map((item) =>
-			item.type === 'section'
-				? { ...item, children: sinkRestrictedNodesLast(item.children, isRestricted) }
-				: item,
-		);
-	return [...available, ...items.filter(isRestrictedNode)];
+	const sinkAvailable = (part: INodeCreateElement[]) =>
+		part
+			.filter((item) => !isRestrictedNode(item))
+			.map((item) =>
+				item.type === 'section'
+					? { ...item, children: sinkRestrictedNodesLast(item.children, isRestricted) }
+					: item,
+			);
+	// A row after a trailing section renders under that section's header.
+	const headEnd = items.findLastIndex((item) => item.type !== 'section') + 1;
+	const head = items.slice(0, headEnd);
+	return [
+		...sinkAvailable(head),
+		...head.filter(isRestrictedNode),
+		...sinkAvailable(items.slice(headEnd)),
+	];
 }
 
 export function isAINode(node: INodeCreateElement) {
@@ -542,14 +547,6 @@ function applyNodeTags(element: INodeCreateElement): INodeCreateElement {
 		element.properties.displayName = agentsNodeName;
 	}
 
-	const aiSubcategories = element.properties.codex?.subcategories?.[AI_SUBCATEGORY] ?? [];
-	if (
-		aiSubcategories.includes(AI_CATEGORY_MCP_NODES) &&
-		!aiSubcategories.includes(AI_CATEGORY_ROOT_NODES)
-	) {
-		element.properties.isNew = true;
-	}
-
 	if (element.properties.tag) return element;
 
 	if (element.properties.name === MESSAGE_AN_AGENT_NODE_TYPE) {
@@ -561,11 +558,6 @@ function applyNodeTags(element: INodeCreateElement): INodeCreateElement {
 		element.properties.tag = {
 			type: 'info',
 			text: i18n.baseText('generic.recommended'),
-		};
-	} else if (BETA_NODES.includes(element.properties.name)) {
-		element.properties.tag = {
-			type: 'info',
-			text: i18n.baseText('generic.betaProper'),
 		};
 	} else if (isAiGatewayEligibleNode(element.properties.name)) {
 		const creditsLabelKey = useAiGatewayStore().creditsLabelKey;

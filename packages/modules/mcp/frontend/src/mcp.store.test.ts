@@ -555,6 +555,7 @@ describe('mcp.store', () => {
 					mcpAccessEnabled: true,
 					autoExposeNewWorkflows: true,
 					preferencesEnabled: true,
+					skillsEnabled: false,
 				},
 			},
 			{
@@ -563,6 +564,7 @@ describe('mcp.store', () => {
 					mcpAccessEnabled: false,
 					autoExposeNewWorkflows: false,
 					preferencesEnabled: true,
+					skillsEnabled: false,
 				},
 			},
 		])('$desc', async ({ response }) => {
@@ -574,6 +576,7 @@ describe('mcp.store', () => {
 				mcpManagedByEnv: false,
 				autoExposeNewWorkflows: !response.autoExposeNewWorkflows,
 				preferencesEnabled: true,
+				skillsEnabled: false,
 				serverUrl: 'https://example.com/mcp',
 			};
 
@@ -588,6 +591,7 @@ describe('mcp.store', () => {
 				mcpManagedByEnv: false,
 				autoExposeNewWorkflows: response.autoExposeNewWorkflows,
 				preferencesEnabled: true,
+				skillsEnabled: false,
 				serverUrl: 'https://example.com/mcp',
 			});
 			// The response carries both values, so no follow-up module-settings fetch.
@@ -599,6 +603,7 @@ describe('mcp.store', () => {
 				mcpAccessEnabled: true,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: true,
+				skillsEnabled: false,
 			});
 			const settingsStore = useSettingsStore();
 			settingsStore.moduleSettings.mcp = undefined;
@@ -611,6 +616,7 @@ describe('mcp.store', () => {
 				mcpManagedByEnv: false,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: true,
+				skillsEnabled: false,
 			});
 		});
 	});
@@ -621,6 +627,7 @@ describe('mcp.store', () => {
 				mcpAccessEnabled: true,
 				autoExposeNewWorkflows: true,
 				preferencesEnabled: true,
+				skillsEnabled: false,
 			});
 			const settingsStore = useSettingsStore();
 			settingsStore.moduleSettings.mcp = {
@@ -628,6 +635,7 @@ describe('mcp.store', () => {
 				mcpManagedByEnv: false,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: true,
+				skillsEnabled: false,
 			};
 
 			const result = await useMCPStore().setAutoExposeNewWorkflows(true);
@@ -641,12 +649,38 @@ describe('mcp.store', () => {
 		});
 	});
 
+	it('updates the extension setting without changing general Skills access', async () => {
+		const response = {
+			mcpAccessEnabled: true,
+			autoExposeNewWorkflows: false,
+			preferencesEnabled: true,
+			skillsEnabled: true,
+		};
+		const updateSpy = vi.spyOn(mcpApi, 'updateMcpSettings').mockResolvedValue(response);
+		const settingsStore = useSettingsStore();
+		settingsStore.settings.activeModules = ['agents'];
+		settingsStore.moduleSettings.mcp = {
+			...response,
+			skillsEnabled: false,
+			mcpManagedByEnv: false,
+		};
+
+		expect(settingsStore.isSkillsEnabled).toBe(true);
+		expect(store.skillsEnabled).toBe(false);
+		await store.setSkillsEnabled(true);
+
+		expect(updateSpy).toHaveBeenCalledWith(expect.anything(), { skillsEnabled: true });
+		expect(store.skillsEnabled).toBe(true);
+		expect(settingsStore.isSkillsEnabled).toBe(true);
+	});
+
 	describe('setPreferencesEnabled', () => {
 		it('patches only preferencesEnabled and syncs every value from the response', async () => {
 			const response = {
 				mcpAccessEnabled: true,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: false,
+				skillsEnabled: false,
 			};
 			const updateSpy = vi.spyOn(mcpApi, 'updateMcpSettings').mockResolvedValue(response);
 			const settingsStore = useSettingsStore();
@@ -655,6 +689,7 @@ describe('mcp.store', () => {
 				mcpManagedByEnv: false,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: true,
+				skillsEnabled: false,
 			};
 
 			await useMCPStore().setPreferencesEnabled(false);

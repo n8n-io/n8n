@@ -5,10 +5,10 @@ import {
 	N8nCallout,
 	N8nCheckbox,
 	N8nIcon,
-	N8nLoading,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
 import { computed, watch } from 'vue';
@@ -57,6 +57,7 @@ const emit = defineEmits<{
 	refresh: [];
 	activateDiff: [];
 	deactivateDiff: [];
+	showBlockers: [];
 }>();
 
 const i18n = useI18n();
@@ -140,15 +141,24 @@ const tagNote = computed(() => {
 		>
 			<div :class="$style.header">
 				<!-- A sibling of the trigger, as a checkbox cannot sit inside a button. -->
-				<N8nCheckbox
+				<N8nTooltip
 					v-if="selectable"
-					:model-value="selection.checked"
-					:indeterminate="selection.indeterminate"
-					:disabled="selection.disabled"
-					:aria-label="selectLabel(resource)"
-					data-test-id="promotion-preview-card-checkbox"
-					@update:model-value="emit('toggle')"
-				/>
+					:disabled="!selection.disabled || !blocker"
+					placement="top"
+					as-child
+				>
+					<template #content>{{ blocker }}</template>
+					<span :class="$style.checkboxHint" data-test-id="promotion-preview-card-checkbox-hint">
+						<N8nCheckbox
+							:model-value="selection.checked"
+							:indeterminate="selection.indeterminate"
+							:disabled="selection.disabled"
+							:aria-label="selectLabel(resource)"
+							data-test-id="promotion-preview-card-checkbox"
+							@update:model-value="emit('toggle')"
+						/>
+					</span>
+				</N8nTooltip>
 				<CollapsibleTrigger :class="$style.trigger" data-test-id="promotion-preview-card-toggle">
 					<N8nIcon :icon="resourceIcon(resource.type)" size="small" :class="$style.icon" />
 					<span :class="$style.heading">
@@ -166,19 +176,36 @@ const tagNote = computed(() => {
 						</N8nText>
 					</span>
 					<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
-					<N8nTooltip v-if="blocker" as-child>
-						<!-- Plain text: a personal project name such as `Name <email>` is not HTML. -->
-						<template #content>{{ blocker }}</template>
-						<span
-							role="img"
-							:aria-label="blocker"
-							:class="$style.blocker"
-							data-test-id="promotion-preview-card-blocker"
-						>
-							<N8nIcon icon="circle-alert" size="medium" color="--icon-color--warning" />
-						</span>
-					</N8nTooltip>
 				</CollapsibleTrigger>
+				<!-- A sibling of the trigger, as a button cannot sit inside a button. Only the Issues tab of
+				Apply lists these blockers, so Promote shows a plain marker. -->
+				<N8nTooltip v-if="blocker" as-child>
+					<!-- Plain text: a personal project name such as `Name <email>` is not HTML. -->
+					<template #content>{{ blocker }}</template>
+					<N8nButton
+						v-if="direction === 'apply'"
+						variant="ghost"
+						size="xsmall"
+						icon-only
+						:aria-label="blocker"
+						data-test-id="promotion-preview-card-blocker"
+						@click="emit('showBlockers')"
+					>
+						<template #icon>
+							<N8nIcon icon="triangle-alert" size="small" color="--icon-color--warning" />
+						</template>
+					</N8nButton>
+					<span
+						v-else
+						role="img"
+						tabindex="0"
+						:aria-label="blocker"
+						:class="$style.blocker"
+						data-test-id="promotion-preview-card-blocker"
+					>
+						<N8nIcon icon="triangle-alert" size="small" color="--icon-color--warning" />
+					</span>
+				</N8nTooltip>
 			</div>
 
 			<CollapsibleContent>
@@ -271,6 +298,15 @@ const tagNote = computed(() => {
 						data-test-id="promotion-preview-card-credential-values"
 					>
 						{{ i18n.baseText('promotions.preview.card.credential.valuesNotPromoted') }}
+					</N8nText>
+					<N8nText
+						v-if="graph.outsideAccess.has(resource.key)"
+						step="2xs"
+						color="text-light"
+						:class="$style.padded"
+						data-test-id="promotion-preview-card-outside-access"
+					>
+						{{ i18n.baseText('promotions.preview.card.credential.outsideAccess') }}
 					</N8nText>
 				</template>
 
@@ -411,6 +447,24 @@ const tagNote = computed(() => {
 	display: flex;
 	flex-shrink: 0;
 	align-items: center;
-	margin-left: auto;
+
+	&:focus-visible {
+		outline: var(--focus--border-width) solid var(--focus--outline-color);
+	}
+}
+
+/* The wrapper is the tooltip trigger, because a disabled checkbox does not get pointer events in
+   all browsers. */
+.checkboxHint {
+	display: flex;
+	align-items: center;
+
+	[data-disabled] {
+		pointer-events: none;
+	}
+
+	&:has([data-disabled]) {
+		cursor: not-allowed;
+	}
 }
 </style>

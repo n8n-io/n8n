@@ -635,6 +635,66 @@ describe('preserveExistingSetupValues', () => {
 		});
 	});
 
+	it('does not read inherited values for keys missing from the saved parameters', async () => {
+		const placeholder = '<__PLACEHOLDER_VALUE__Your value__>';
+		const node = (parameters: WorkflowJSON['nodes'][number]['parameters']) => ({
+			id: 'set',
+			name: 'Set Fields',
+			type: 'n8n-nodes-base.set',
+			typeVersion: 3.4,
+			position: [0, 0] as [number, number],
+			parameters,
+		});
+		const workflow = workflowWithNodes([
+			node({
+				constructor: placeholder,
+				options: { toString: placeholder },
+				mode: placeholder,
+			}),
+		]);
+
+		await preserveExistingSetupValues(
+			workflow,
+			'wf-1',
+			contextWithExisting(workflowWithNodes([node({ options: {}, mode: 'manual' })])),
+		);
+
+		expect(workflow.nodes[0]?.parameters).toEqual({
+			constructor: placeholder,
+			options: { toString: placeholder },
+			mode: 'manual',
+		});
+	});
+
+	it('keeps a __proto__ parameter key as an own property', async () => {
+		const parameters: unknown = JSON.parse(
+			'{"__proto__":{"value":"<__PLACEHOLDER_VALUE__Your value__>"},"mode":"<__PLACEHOLDER_VALUE__Your value__>"}',
+		);
+		const existingParameters: unknown = JSON.parse(
+			'{"__proto__":{"value":"saved"},"mode":"manual"}',
+		);
+		const node = (params: unknown) =>
+			({
+				id: 'set',
+				name: 'Set Fields',
+				type: 'n8n-nodes-base.set',
+				typeVersion: 3.4,
+				position: [0, 0],
+				parameters: params,
+			}) as WorkflowJSON['nodes'][number];
+		const workflow = workflowWithNodes([node(parameters)]);
+
+		await preserveExistingSetupValues(
+			workflow,
+			'wf-1',
+			contextWithExisting(workflowWithNodes([node(existingParameters)])),
+		);
+
+		const result = workflow.nodes[0]?.parameters;
+		expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+		expect(JSON.stringify(result)).toBe('{"__proto__":{"value":"saved"},"mode":"manual"}');
+	});
+
 	it('preserves resource-locator setup values as a unit', async () => {
 		const workflow = workflowWithNodes([
 			{

@@ -70,6 +70,7 @@ describe('convertDbMessages — host events', () => {
 
 		expect(message.renderParts).toEqual([
 			{ type: 'text', text: "I'll flip the image." },
+			{ type: 'tool-call', toolCallId: 'tc-1' },
 			{ type: 'text', text: 'Done.' },
 		]);
 	});

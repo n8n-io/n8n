@@ -4,6 +4,7 @@ import BlockMessage from './BlockMessage.vue';
 
 export default {
 	title: 'Areas/Assistant/BlockMessage',
+	tags: ['visual'],
 	component: BlockMessage,
 	parameters: {
 		docs: {

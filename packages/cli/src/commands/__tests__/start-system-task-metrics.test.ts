@@ -78,7 +78,7 @@ describe('Start system task metrics', () => {
 		mockInstance(AuthService, { createAuthMiddleware: () => async (_req, _res, next) => next() });
 		mockInstance(ApiKeyAuthStrategy);
 		mockInstance(SessionCookieAuthStrategy);
-		mockInstance(ControllerRegistry);
+		mockInstance(ControllerRegistry, { activate: () => [] });
 		mockInstance(PubSubRegistry);
 		mockInstance(LogStreamingEventRelay);
 		mockInstance(WorkflowIndexService);
@@ -96,7 +96,7 @@ describe('Start system task metrics', () => {
 
 		// Keep the real system task collector. Other collectors are outside this test.
 		mockInstance(PrometheusMetricsService, {
-			init: () => Container.get(PrometheusSystemTaskMetricsService).init(),
+			init: async () => Container.get(PrometheusSystemTaskMetricsService).init(),
 		});
 	}
 

@@ -4,47 +4,50 @@
 /**
  * n8n CI Adapter for Test Distribution
  *
- * Thin wrapper that calls `janitor distribute` for generic shard distribution,
- * then maps capabilities to n8n-specific Docker images for the CI matrix.
+ * Discovers runnable specs, fixture pools, capabilities, and services in one
+ * Playwright `--list` pass, packs shards with `distributeShards` from
+ * `@n8n/test-impact`, and maps capabilities to n8n-specific Docker images.
  *
  * Impact scoping is a domain-partitioned UNION of two analyzers (DEVP-364):
  *   - app-source partition (changes outside packages/quality/testing/playwright/)
- *     → V8 coverage map via `janitor select-e2e` (see select-affected-e2e.mjs)
+ *     → V8 coverage map via `janitor select` (see select-affected-e2e.mjs)
  *   - playwright-internal partition (changes inside the playwright package)
  *     → AST walk via `janitor impact --test-list`
- * Union the two spec sets, write to a temp file, then `orchestrate
- * --include-specs-file=<that>` balances shards against the union.
+ * Union the two spec sets, filter the discovered specs against that allowlist,
+ * and balance shards over the filtered subset.
  *
  * FAIL-OPEN at every layer: if EITHER analyzer bails to broad (V8 map missing,
- * AST throws, etc.), broad wins — `orchestrate` runs without the allowlist and
+ * AST throws, etc.), broad wins — orchestration runs without the allowlist and
  * the full suite ships. Never skip a test on uncertainty.
  *
  * Usage:
+ *   node distribute-tests.mjs --select-impact --files=<files> # Impact selection before Docker prep
+ *   node distribute-tests.mjs --matrix 20 --orchestrate --from-impact # Pack using PLAYWRIGHT_IMPACT_SELECTION
  *   node distribute-tests.mjs --matrix <shards> --orchestrate  # GitHub Actions matrix with images
  *   node distribute-tests.mjs --matrix <shards> --orchestrate --include-metadata
  *   node distribute-tests.mjs --matrix <shards>                # Simple matrix (no distribution)
  *   node distribute-tests.mjs <shards> <index>                 # Specs for a single shard
  */
 
+import { distributeShards } from '@n8n/test-impact';
 import { execFileSync } from 'child_process';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-import { buildDistributionGroups, filterDistributionSpecs } from './distribution-groups.mjs';
 import { getRequiredImages } from './distribution-images.mjs';
+import { buildArgs, resolveMapPath } from './select-affected-e2e.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLAYWRIGHT_DIR = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..', '..', '..');
 const JANITOR_CLI = path.resolve(__dirname, '..', '..', 'janitor', 'dist', 'cli.js');
-const SELECT_AFFECTED_E2E = path.resolve(__dirname, 'select-affected-e2e.mjs');
 const DISTRIBUTION_REPORTER = path.resolve(__dirname, 'distribution-counter-reporter.ts');
 const PLAYWRIGHT_CLI = createRequire(import.meta.url).resolve('@playwright/test/cli');
 const PLAYWRIGHT_PREFIX = path.relative(REPO_ROOT, PLAYWRIGHT_DIR) + path.sep;
-const CONTAINER_STARTUP_TIME = 22_500; // 22.5s average per fixture
+const CONTAINER_STARTUP_TIME = 19_000; // Mean multi-main stack startup in PR CI, December 2026 (ms)
 
 // Specs excluded from orchestrated distribution. Under coverage instrumentation
 // (no container reuse + slower execution), high-flake specs balloon into
@@ -104,12 +107,15 @@ function selectV8Specs(externalFiles, base) {
 	if (externalFiles.length === 0)
 		return { broad: false, specs: new Set(), reason: 'no app-source changes' };
 	try {
-		const out = execFileSync('node', [SELECT_AFFECTED_E2E, ...externalFiles], {
+		const cliArgs = buildArgs({
+			changedFiles: externalFiles.join(','),
+			mapPath: resolveMapPath(),
+			allSpecs: process.env.ALL_SPECS_FILE,
+			base: base ?? '',
+		});
+		const out = execFileSync('node', [JANITOR_CLI, ...cliArgs], {
 			encoding: 'utf-8',
 			stdio: ['pipe', 'pipe', 'inherit'],
-			// Pass the merge-base so `select` can read changed package.json
-			// before/after and drop a devDependency-only lockfile change.
-			env: { ...process.env, BASE_REF: base ?? '' },
 		});
 		const parsed = JSON.parse(out);
 		if (parsed.mode === 'broad') {
@@ -194,57 +200,50 @@ function logSelectionDecision(decision) {
 	console.error('');
 }
 
-function getOrchestration(numShards, options = {}) {
-	const cliArgs = ['distribute', `--shards=${numShards}`];
-	const includeFile = options.includeSpecsFile;
-	if (includeFile) cliArgs.push(`--include-specs-file=${includeFile}`);
-	const groupsFile = options.groupsFile;
-	if (groupsFile) cliArgs.push(`--groups-file=${groupsFile}`);
-	const output = execFileSync('node', [JANITOR_CLI, ...cliArgs], {
-		cwd: PLAYWRIGHT_DIR,
-		encoding: 'utf-8',
-		stdio: ['pipe', 'pipe', 'inherit'],
-	});
-	return JSON.parse(output);
+function loadMetrics(metricsPath, rootDir) {
+	if (!metricsPath) return {};
+	const file = path.resolve(rootDir, metricsPath);
+	try {
+		const { specs = {} } = JSON.parse(readFileSync(file, 'utf8'));
+		return Object.fromEntries(
+			Object.entries(specs).map(([specPath, data]) => [specPath, data?.avgDuration]),
+		);
+	} catch (error) {
+		console.error(`Warning: Cannot read metrics file ${file}: ${String(error)}`);
+		return {};
+	}
 }
 
-function generateDistributionGroups(project, grepInvert) {
+function discoverSpecs(project, grepInvert) {
 	const temp = mkdtempSync(path.join(tmpdir(), 'distribution-groups-'));
 	const reportPath = path.join(temp, 'playwright-profiles.json');
-	const groupsPath = path.join(temp, 'groups.json');
-	execFileSync(
-		process.execPath,
-		[
-			PLAYWRIGHT_CLI,
-			'test',
-			'--list',
-			`--project=${project}`,
-			'--workers=1',
-			`--reporter=${DISTRIBUTION_REPORTER}`,
-			...(grepInvert ? [`--grep-invert=${grepInvert}`] : []),
-		],
-		{
-			cwd: PLAYWRIGHT_DIR,
-			env: { ...process.env, DISTRIBUTION_COUNTER_OUTPUT: reportPath },
-			stdio: ['ignore', 'ignore', 'inherit'],
-		},
-	);
-	const report = JSON.parse(readFileSync(reportPath, 'utf8'));
-	const groups = buildDistributionGroups(report);
-	writeFileSync(groupsPath, JSON.stringify(groups));
-	return { groupsPath, specs: Object.keys(groups), temp };
-}
-
-function writeRunnableSpecs(temp, specs) {
-	const includePath = path.join(temp, 'include-specs.txt');
-	writeFileSync(includePath, specs.join('\n'));
-	return includePath;
+	try {
+		execFileSync(
+			process.execPath,
+			[
+				PLAYWRIGHT_CLI,
+				'test',
+				'--list',
+				`--project=${project}`,
+				'--workers=1',
+				`--reporter=${DISTRIBUTION_REPORTER}`,
+				...(grepInvert ? [`--grep-invert=${grepInvert}`] : []),
+			],
+			{
+				cwd: PLAYWRIGHT_DIR,
+				env: { ...process.env, DISTRIBUTION_COUNTER_OUTPUT: reportPath },
+				stdio: ['ignore', 'ignore', 'inherit'],
+			},
+		);
+		return JSON.parse(readFileSync(reportPath, 'utf8')).specs;
+	} finally {
+		rmSync(temp, { recursive: true, force: true });
+	}
 }
 
 /**
  * Resolve the impact decision for a CI run: union AST + V8 selection over the
- * changed-files partition, OR broad if either analyzer bails. Writes the union
- * to a temp file and returns its path (the caller passes it to orchestrate).
+ * changed-files partition, OR broad if either analyzer bails.
  *
  * Returns `null` when broad — caller orchestrates without the allowlist.
  */
@@ -271,16 +270,15 @@ function resolveImpactAllowlist(filesCsv, base) {
 		unionSize: union.size,
 	});
 
-	const tmp = mkdtempSync(path.join(tmpdir(), 'distribute-tests-'));
-	const allowPath = path.join(tmp, 'include-specs.txt');
-	writeFileSync(allowPath, [...union].join('\n'));
-	return allowPath;
+	return union;
 }
 
 const args = process.argv.slice(2);
 const matrixMode = args.includes('--matrix');
 const orchestrateMode = args.includes('--orchestrate');
 const impactMode = args.includes('--impact');
+const selectImpactMode = args.includes('--select-impact');
+const fromImpact = args.includes('--from-impact');
 const includeMetadata = args.includes('--include-metadata');
 const project =
 	args.find((a) => a.startsWith('--project='))?.slice('--project='.length) ?? 'multi-main:e2e';
@@ -291,44 +289,68 @@ const filesArg = args.find((a) => a.startsWith('--files='))?.slice('--files='.le
 const baseArg = args.find((a) => a.startsWith('--base='))?.slice('--base='.length) || undefined;
 const shards = parseInt(args.find((a) => !a.startsWith('-')) ?? '');
 
-if (!shards || shards < 1) {
+if (!selectImpactMode && (!shards || shards < 1)) {
 	console.error('Usage: node distribute-tests.mjs --matrix <shards> [--orchestrate] [--impact]');
 	console.error('       node distribute-tests.mjs <shards> <index>');
 	process.exit(1);
 }
 
-let includeSpecsFile;
-let cleanupPaths = [];
-if (impactMode && filesArg) {
-	includeSpecsFile = resolveImpactAllowlist(filesArg, baseArg);
-	if (includeSpecsFile) cleanupPaths.push(path.dirname(includeSpecsFile));
-} else if (impactMode) {
+function parseImpactSelection(raw) {
+	const parsed = JSON.parse(raw ?? '');
+	if (parsed?.mode === 'broad') return null;
+	if (
+		parsed?.mode === 'scoped' &&
+		Array.isArray(parsed.specs) &&
+		parsed.specs.every((specPath) => typeof specPath === 'string')
+	) {
+		return new Set(parsed.specs);
+	}
+	throw new Error('Expected a valid impact selection');
+}
+
+let impactSpecs = null;
+let impactEmpty = false;
+if (fromImpact) {
+	impactSpecs = parseImpactSelection(process.env.PLAYWRIGHT_IMPACT_SELECTION);
+	impactEmpty = impactSpecs !== null && impactSpecs.size === 0;
+} else if ((impactMode || selectImpactMode) && filesArg) {
+	impactSpecs = resolveImpactAllowlist(filesArg, baseArg);
+	impactEmpty = impactSpecs !== null && impactSpecs.size === 0;
+} else if (impactMode || selectImpactMode) {
 	console.error('Impact: no --files provided — running full suite');
 }
 
-let groupsFile;
-if (orchestrateMode || !matrixMode) {
-	const generated = generateDistributionGroups(project, grepInvert);
-	groupsFile = generated.groupsPath;
-	const candidates = includeSpecsFile
-		? readFileSync(includeSpecsFile, 'utf8').split('\n').filter(Boolean)
-		: generated.specs;
-	const selectedSpecs = filterDistributionSpecs(candidates, generated.specs, QUARANTINE);
-	includeSpecsFile = writeRunnableSpecs(generated.temp, selectedSpecs);
-	cleanupPaths.push(generated.temp);
+async function selectImpact() {
+	if (impactSpecs === null) return { mode: 'broad' };
+	const { orchestration } = (await import('../janitor.config.mjs')).default;
+	const specFilter = orchestration.specFilter ?? '';
+	const specs = [...impactSpecs]
+		.filter((specPath) => specPath.startsWith(specFilter) && !QUARANTINE.has(specPath))
+		.sort((a, b) => a.localeCompare(b));
+	return { mode: 'scoped', specs };
 }
 
-function cleanup() {
-	for (const p of cleanupPaths) {
-		try {
-			rmSync(p, { recursive: true, force: true });
-		} catch {
-			// best-effort
-		}
-	}
+async function orchestrate() {
+	const { orchestration, rootDir } = (await import('../janitor.config.mjs')).default;
+	const specs = discoverSpecs(project, grepInvert)
+		.filter(
+			({ path: specPath }) =>
+				specPath.startsWith(orchestration.specFilter ?? '') &&
+				!QUARANTINE.has(specPath) &&
+				(!impactSpecs || impactSpecs.has(specPath)),
+		)
+		// The order of the specs changes the packing.
+		.sort((a, b) => a.path.localeCompare(b.path));
+	const metrics = {
+		...loadMetrics(orchestration.metricsPath, rootDir),
+		...loadMetrics(process.env.PLAYWRIGHT_LIVE_METRICS, rootDir),
+	};
+	return distributeShards(specs, shards, metrics, orchestration);
 }
 
-if (matrixMode) {
+if (selectImpactMode) {
+	console.log(JSON.stringify(await selectImpact()));
+} else if (matrixMode) {
 	if (!orchestrateMode) {
 		const matrix = Array.from({ length: shards }, (_, i) => ({
 			shard: i + 1,
@@ -336,8 +358,11 @@ if (matrixMode) {
 			images: '',
 		}));
 		console.log(JSON.stringify(matrix));
+	} else if (impactEmpty) {
+		console.error('\n⏭️  No specs to run — impact selection matched 0 specs. Skipping.\n');
+		console.log(JSON.stringify([{ shard: 1, specs: '', images: '', skip: true }]));
 	} else {
-		const result = getOrchestration(shards, { includeSpecsFile, groupsFile });
+		const result = await orchestrate();
 
 		const shardsWithSpecs = result.shards;
 
@@ -388,14 +413,11 @@ if (matrixMode) {
 	const index = parseInt(args[1]);
 	if (isNaN(index) || index < 0 || index >= shards) {
 		console.error(`Index must be between 0 and ${shards - 1}`);
-		cleanup();
 		process.exit(1);
 	}
-	const result = getOrchestration(shards, { includeSpecsFile, groupsFile });
+	const result = await orchestrate();
 	const shard = result.shards[index];
 	if (shard) {
 		console.log(shard.specs.join('\n'));
 	}
 }
-
-cleanup();

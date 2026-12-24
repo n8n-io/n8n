@@ -18,9 +18,9 @@ import type {
 	PolicyEnforcementBackend,
 } from '@/policy/policy-enforcement-backend';
 
-import { PolicyCheckFailedError } from './policy-check-failed.error';
+import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
 import type { DecisionAuditInput } from './policy-decision-audit';
-import { auditedActor, decisionAudit } from './policy-decision-audit';
+import { auditedActor, decisionAudit, formatDecisionAuditMessage } from './policy-decision-audit';
 
 /**
  * How long one check gets. Tight on the points on the execution path: a wedged policy store
@@ -183,12 +183,7 @@ export class PolicyDecisionService implements PolicyEnforcementBackend {
 		actor: PolicyActor,
 	) {
 		const line = decisionAudit(input);
-		const message =
-			line.outcome === 'violation'
-				? `Policy blocked ${line.point}`
-				: `Policy could not be verified for ${line.point}, so it was blocked`;
-
-		this.logger.warn(message, line);
+		this.logger.warn(formatDecisionAuditMessage(line, input.decision.violations), line);
 		this.eventService.emit('policy-decision-blocked', { ...line, ...auditedActor(actor) });
 	}
 

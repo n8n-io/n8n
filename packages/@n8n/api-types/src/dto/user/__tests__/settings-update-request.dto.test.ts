@@ -39,7 +39,9 @@ describe('SettingsUpdateRequestDto', () => {
 
 		expect(result.success).toBe(false);
 		expect(result.error?.issues[0].path[0]).toBe('userActivated');
-		expect(result.error?.issues[0].message).toBe('Expected boolean, received string');
+		expect(result.error?.issues[0].message).toBe(
+			'Invalid input: expected boolean, received string',
+		);
 	});
 
 	it('should fail validation with invalid allowSSOManualLogin', () => {
@@ -52,7 +54,9 @@ describe('SettingsUpdateRequestDto', () => {
 
 		expect(result.success).toBe(false);
 		expect(result.error?.issues[0].path[0]).toBe('allowSSOManualLogin');
-		expect(result.error?.issues[0].message).toBe('Expected boolean, received string');
+		expect(result.error?.issues[0].message).toBe(
+			'Invalid input: expected boolean, received string',
+		);
 	});
 
 	it('should pass validation with valid data', () => {

@@ -7,7 +7,11 @@ const { fetchFolders } = vi.hoisted(() => ({ fetchFolders: vi.fn() }));
 vi.mock('../folders.store', () => ({
 	useFoldersStore: () => ({ fetchFoldersAvailableForMove: fetchFolders }),
 }));
-vi.mock('@n8n/design-system', async () => {
+vi.mock('@n8n/design-system', () => ({
+	N8nText: { template: '<span><slot /></span>' },
+	N8nIcon: { props: ['icon'], template: '<i :data-icon="icon" />' },
+}));
+vi.mock('@n8n/design-system/legacy', async () => {
 	const { defineComponent, ref } = await import('vue');
 
 	return {
@@ -26,8 +30,6 @@ vi.mock('@n8n/design-system', async () => {
 		}),
 		N8nOption: { props: ['label', 'value'], template: '<div><slot /></div>' },
 		N8nLoading: { template: '<div data-testid="loading" />' },
-		N8nText: { template: '<span><slot /></span>' },
-		N8nIcon: { props: ['icon'], template: '<i :data-icon="icon" />' },
 	};
 });
 

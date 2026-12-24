@@ -41,10 +41,11 @@ export class ResourceCards {
 		return this.getCredential(name).getByTestId('credential-global-badge');
 	}
 
-	getCardActionToggle(card: Locator): Locator {
+	getCardActions(card: Locator): Locator {
 		return card
 			.getByTestId('card-append')
-			.locator('[class*="action-toggle"]')
+			.locator('.action-dropdown-container, [data-test-id="folder-card-actions"]')
+			.getByRole('button')
 			.filter({ visible: true });
 	}
 
@@ -53,7 +54,7 @@ export class ResourceCards {
 	}
 
 	async openCardActions(card: Locator): Promise<void> {
-		await this.getCardActionToggle(card).click();
+		await this.getCardActions(card).click();
 	}
 
 	async clickCardAction(card: Locator, actionName: string): Promise<void> {

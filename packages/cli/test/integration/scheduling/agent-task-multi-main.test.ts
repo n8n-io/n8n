@@ -13,6 +13,7 @@ import { createAgent } from '@test-integration/db/agents';
 
 import { AgentTaskService } from '@/modules/agents/agent-task.service';
 import { AgentHistory } from '@/modules/agents/entities/agent-history.entity';
+import { AgentTaskSnapshot } from '@/modules/agents/entities/agent-task-snapshot.entity';
 import { AgentTaskSnapshotRepository } from '@/modules/agents/repositories/agent-task-snapshot.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AGENT_TASK_TASK_TYPE } from '@/modules/agents/scheduling/agent-task-job';
@@ -86,17 +87,20 @@ describe('agent tasks across two mains over one database', () => {
 			schema: null,
 			tools: null,
 		});
-		await snapshotRepo.saveForVersion([
-			{
-				versionId,
-				taskId,
-				enabled: true,
-				name: 'Every minute',
-				objective: 'Report',
-				cronExpression,
-				timezone: null,
-			},
-		]);
+		await snapshotRepo.saveForVersion(
+			[
+				{
+					versionId,
+					taskId,
+					enabled: true,
+					name: 'Every minute',
+					objective: 'Report',
+					cronExpression,
+					timezone: null,
+				},
+			],
+			{},
+		);
 		await agentRepo.update({ id: agent.id }, { activeVersionId: versionId });
 		return { agentId: agent.id, taskId };
 	};
@@ -132,7 +136,7 @@ describe('agent tasks across two mains over one database', () => {
 		startScheduledRun.mockResolvedValue('started');
 		schedulerConfig.enabledForAgentTasks = true;
 		await testDb.truncate(['ScheduledTask', 'ScheduledJob']);
-		await snapshotRepo.delete({});
+		await Container.get(DataSource).getRepository(AgentTaskSnapshot).delete({});
 		await historyRepo.delete({});
 		await agentRepo.delete({});
 		projectId = (await createTeamProject()).id;

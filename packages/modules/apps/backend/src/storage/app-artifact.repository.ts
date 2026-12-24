@@ -7,10 +7,18 @@ import { AppArtifact, type AppArtifactRef } from './app-artifact.entity';
 import { AppVersion } from '../versions/app-version.entity';
 import type { AppBlob } from './app-blob-store';
 
+class AppArtifactTable extends BaseRepository<AppArtifact> {
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		super(AppArtifact, dataSource.manager, transactionRunner);
+	}
+}
+
 @Service()
-export class AppArtifactRepository extends BaseRepository<AppArtifact> {
-	constructor(dataSource: DataSource, txRunner: TransactionRunner) {
-		super(AppArtifact, dataSource.manager, txRunner);
+export class AppArtifactRepository {
+	private readonly table: AppArtifactTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new AppArtifactTable(dataSource, transactionRunner);
 	}
 
 	async reserve(
@@ -19,7 +27,7 @@ export class AppArtifactRepository extends BaseRepository<AppArtifact> {
 		sizeBytes: number,
 		ctx: OperationContext,
 	): Promise<AppArtifact> {
-		return await this.managerFor(ctx).save(AppArtifact, {
+		return await this.table.managerFor(ctx).save(AppArtifact, {
 			...blob,
 			appId,
 			sizeBytes,
@@ -28,11 +36,11 @@ export class AppArtifactRepository extends BaseRepository<AppArtifact> {
 	}
 
 	async totalSize(ctx: OperationContext): Promise<number> {
-		return (await this.managerFor(ctx).sum(AppArtifact, 'sizeBytes')) ?? 0;
+		return (await this.table.managerFor(ctx).sum(AppArtifact, 'sizeBytes')) ?? 0;
 	}
 
-	async findArtifact(id: number, ctx: OperationContext = {}): Promise<AppArtifact | null> {
-		return await this.managerFor(ctx).findOneBy(AppArtifact, { id });
+	async findArtifact(id: number, ctx: OperationContext): Promise<AppArtifact | null> {
+		return await this.table.managerFor(ctx).findOneBy(AppArtifact, { id });
 	}
 
 	async completeUpload(
@@ -40,7 +48,7 @@ export class AppArtifactRepository extends BaseRepository<AppArtifact> {
 		oldestAllowed: Date,
 		ctx: OperationContext,
 	): Promise<boolean> {
-		const result = await this.managerFor(ctx).update(
+		const result = await this.table.managerFor(ctx).update(
 			AppArtifact,
 			{
 				id: ref.id,
@@ -55,7 +63,7 @@ export class AppArtifactRepository extends BaseRepository<AppArtifact> {
 	}
 
 	async isReferenced(id: number, ctx: OperationContext): Promise<boolean> {
-		return await this.managerFor(ctx).exists(AppVersion, {
+		return await this.table.managerFor(ctx).exists(AppVersion, {
 			where: [{ sourceArtifactId: id }, { bundleArtifactId: id }],
 		});
 	}
@@ -65,7 +73,7 @@ export class AppArtifactRepository extends BaseRepository<AppArtifact> {
 		body: Buffer,
 		ctx: OperationContext,
 	): Promise<void> {
-		const manager = this.managerFor(ctx);
+		const manager = this.table.managerFor(ctx);
 		const artifact = await manager.findOneBy(AppArtifact, {
 			id: ref.id,
 			appId: ref.appId,
@@ -85,8 +93,12 @@ export class AppArtifactRepository extends BaseRepository<AppArtifact> {
 		});
 	}
 
-	async findUnused(pendingBefore: Date, afterId: number): Promise<AppArtifact[]> {
-		const query = this.createQueryBuilder('artifact');
+	async findUnused(
+		pendingBefore: Date,
+		afterId: number,
+		ctx: OperationContext,
+	): Promise<AppArtifact[]> {
+		const query = this.table.managerFor(ctx).createQueryBuilder(AppArtifact, 'artifact');
 		const references = query
 			.subQuery()
 			.select('1')
@@ -105,7 +117,7 @@ export class AppArtifactRepository extends BaseRepository<AppArtifact> {
 	}
 
 	async removeUnused(ref: AppArtifactRef, ctx: OperationContext): Promise<void> {
-		await this.managerFor(ctx).delete(AppArtifact, {
+		await this.table.managerFor(ctx).delete(AppArtifact, {
 			id: ref.id,
 			appId: ref.appId,
 			storageKey: ref.storageKey,

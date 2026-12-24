@@ -13,16 +13,22 @@ describe('groupEngineV2Reasons', () => {
 	it('puts two reasons on one node in one group', () => {
 		const groups = groupEngineV2Reasons([
 			reason('RETRY_ON_FAIL', { nodeId: 'n1', nodeName: 'HTTP' }),
-			reason('EXECUTE_ONCE', { nodeId: 'n1', nodeName: 'HTTP' }),
+			reason('CONTINUE_ERROR_OUTPUT', { nodeId: 'n1', nodeName: 'HTTP' }),
 		]);
 
 		expect(groups).toHaveLength(1);
 		expect(groups[0]).toMatchObject({ nodeId: 'n1', nodeName: 'HTTP' });
-		expect(groups[0].reasons.map((r) => r.code)).toEqual(['RETRY_ON_FAIL', 'EXECUTE_ONCE']);
+		expect(groups[0].reasons.map((r) => r.code)).toEqual([
+			'RETRY_ON_FAIL',
+			'CONTINUE_ERROR_OUTPUT',
+		]);
 	});
 
 	it('gives each reason with no node a group of its own', () => {
-		const groups = groupEngineV2Reasons([reason('ERROR_WORKFLOW'), reason('END_USER_CREDENTIALS')]);
+		const groups = groupEngineV2Reasons([
+			reason('REDACTION_POLICY'),
+			reason('END_USER_CREDENTIALS'),
+		]);
 
 		expect(groups).toHaveLength(2);
 		expect(new Set(groups.map((group) => group.id)).size).toBe(2);
@@ -53,12 +59,12 @@ describe('groupEngineV2Reasons', () => {
 			reason('REDACTION_POLICY', { severity: 'warning' }),
 			reason('RETRY_ON_FAIL', { nodeId: 'a' }),
 			reason('INPUT_SLOT_CONVERGENCE', { nodeId: 'b', severity: 'warning' }),
-			reason('ERROR_WORKFLOW'),
+			reason('END_USER_CREDENTIALS'),
 		]);
 
 		expect(groups.map((group) => group.reasons[0].code)).toEqual([
 			'RETRY_ON_FAIL',
-			'ERROR_WORKFLOW',
+			'END_USER_CREDENTIALS',
 			'REDACTION_POLICY',
 			'INPUT_SLOT_CONVERGENCE',
 		]);
@@ -75,7 +81,10 @@ describe('groupEngineV2Reasons', () => {
 describe('findEngineV2Issues', () => {
 	it('runs the check whatever the engine, and groups the result', () => {
 		const { checkWorkflow } = mockEngineV2Compatibility({
-			reasons: [reason('RETRY_ON_FAIL', { nodeId: 'a' }), reason('EXECUTE_ONCE', { nodeId: 'a' })],
+			reasons: [
+				reason('RETRY_ON_FAIL', { nodeId: 'a' }),
+				reason('CONTINUE_ERROR_OUTPUT', { nodeId: 'a' }),
+			],
 		});
 		const workflow = { nodes: [], connections: {}, settings: { engineType: 'v1' as const } };
 
