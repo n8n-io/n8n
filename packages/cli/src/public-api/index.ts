@@ -1,4 +1,3 @@
-import { UrlService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type { Router, ErrorRequestHandler, RequestHandler } from 'express';
@@ -90,7 +89,7 @@ function createLazySwaggerMiddleware(
 			const openapiSpec = YAML.parse(spec) as OpenAPIV3.Document;
 			const swaggerDocument = createSwaggerDocument(
 				openapiSpec,
-				Container.get(UrlService).getInstanceBaseUrl(),
+				n8nPath,
 				publicApiEndpoint,
 				version,
 			);

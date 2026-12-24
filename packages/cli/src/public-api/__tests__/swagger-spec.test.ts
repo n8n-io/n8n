@@ -14,22 +14,27 @@ import {
 vi.unmock('node:fs');
 
 describe('createSwaggerDocument', () => {
-	it('uses the instance API URL and keeps the configurable server', () => {
+	it('uses the API path relative to the docs origin and keeps the configurable server', () => {
 		const specPath = path.resolve(__dirname, '..', 'v1', 'openapi.yml');
 		const spec = yaml.parse(fs.readFileSync(specPath, 'utf8')) as OpenAPIV3.Document;
 
-		const document = createSwaggerDocument(spec, 'https://n8n.example.org/team', 'public', 'v1');
+		const document = createSwaggerDocument(spec, '/team/', 'public', 'v1');
 
 		expect(document.servers).toMatchObject([
-			{ url: 'https://n8n.example.org/team/public/v1' },
+			{ url: '/team/public/v1' },
 			{ url: '{url}/api/v1', variables: { url: { default: 'https://example.com' } } },
 		]);
 	});
 });
 
 describe('copyEndpointUrlPlugin', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
 	it('copies the selected server URL and keeps path parameters intact', () => {
-		let selected = 'https://n8n.example.org/api/v1';
+		vi.stubGlobal('window', { location: { origin: 'https://n8n.example.org' } });
+		let selected = '/team/public/v1';
 		const render = copyEndpointUrlPlugin().wrapComponents.CopyToClipboardBtn('button', {
 			React: { createElement: (_, props) => props },
 			oas3Selectors: {
@@ -40,7 +45,7 @@ describe('copyEndpointUrlPlugin', () => {
 		const props = { textToCopy: '/workflows/{workflowId}' };
 
 		expect(render(props)).toMatchObject({
-			textToCopy: 'https://n8n.example.org/api/v1/workflows/{workflowId}',
+			textToCopy: 'https://n8n.example.org/team/public/v1/workflows/{workflowId}',
 		});
 		selected = '{url}/api/v1';
 		expect(render(props)).toMatchObject({

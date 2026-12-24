@@ -1,4 +1,5 @@
 import { isRecord } from '@n8n/utils/is-record';
+import path from 'node:path';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { JsonObject } from 'swagger-ui-express';
 
@@ -38,14 +39,15 @@ export function stripGitBookParentTags(spec: JsonObject): JsonObject {
 
 export function createSwaggerDocument(
 	spec: OpenAPIV3.Document,
-	instanceBaseUrl: string,
+	n8nPath: string,
 	publicApiEndpoint: string,
 	version: string,
 ): JsonObject {
 	const [current, ...others] = spec.servers ?? [];
+	const url = path.posix.join('/', n8nPath, publicApiEndpoint, version);
 	return {
 		...stripGitBookParentTags(spec),
-		servers: [{ ...current, url: `${instanceBaseUrl}/${publicApiEndpoint}/${version}` }, ...others],
+		servers: [{ ...current, url }, ...others],
 	};
 }
 
@@ -63,9 +65,10 @@ export function copyEndpointUrlPlugin() {
 		(original: unknown, { React, oas3Selectors }: CopyButtonSystem) =>
 		(props: { textToCopy: string }) => {
 			const server = oas3Selectors.serverEffectiveValue(oas3Selectors.selectedServer());
+			const baseUrl = server.startsWith('/') ? window.location.origin + server : server;
 			return React.createElement(original, {
 				...props,
-				textToCopy: server + props.textToCopy,
+				textToCopy: baseUrl + props.textToCopy,
 			});
 		};
 	return { wrapComponents: { CopyToClipboardBtn: wrapCopyButton } };
