@@ -97,8 +97,8 @@ it('keeps the pinned snapshot when the current Skill is also selected', async ()
 		agents: [{ projectId: 'project', skills: [{ id: 'guide', versionId }] }],
 		skillIds: ['guide'],
 	});
+	expect(JSON.parse(writer.files[1].content)).toMatchObject({ currentVersionId });
 	expect(JSON.parse(writer.files[0].content)).toMatchObject({
-		currentVersionId,
 		snapshots: expect.arrayContaining([
 			{ versionId, skill: saved.skill, frontmatter: null },
 			{ versionId: currentVersionId, skill: current.skill, frontmatter: null },
@@ -138,7 +138,7 @@ it.each([true, false])(
 			pinned: new Map(),
 		});
 		const writer = new CapturingWriter();
-		await new SkillExporter(skills, access).export({
+		const result = await new SkillExporter(skills, access).export({
 			user: mock<User>(),
 			writer,
 			agents: [],
@@ -146,10 +146,11 @@ it.each([true, false])(
 			includeAvailability,
 		});
 		const written = JSON.parse(writer.files[0].content) as Record<string, unknown>;
-		expect(written).toEqual({
+		expect(written).toEqual({ snapshots: [{ versionId, skill: saved.skill, frontmatter: null }] });
+		expect(writer.files[1].path).toBe(`${result.entries[0].target}/skill-metadata.json`);
+		expect(JSON.parse(writer.files[1].content)).toEqual({
 			id: 'guide',
 			currentVersionId: versionId,
-			snapshots: [{ versionId, skill: saved.skill, frontmatter: null }],
 			...(includeAvailability ? { availableToAssistant: true, availableToMCP: false } : {}),
 		});
 	},

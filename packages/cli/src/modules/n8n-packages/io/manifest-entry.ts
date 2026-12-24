@@ -11,6 +11,10 @@ import type {
 	PackageManifest,
 	WorkflowManifestEntry,
 } from '../spec/manifest.schema';
+import {
+	packageSkillName,
+	type SerializedSkillFiles,
+} from '../spec/serialized/skill-snapshot.schema';
 import { skillIdSchema, type SkillPlacement } from '../spec/serialized/skill.schema';
 
 /**
@@ -111,6 +115,12 @@ export function workflowMetadataFilePath(target: string): string {
 	return `${target}/${WORKFLOW_METADATA_FILE_NAME}`;
 }
 
+export const SKILL_METADATA_FILE_NAME = 'skill-metadata.json';
+
+export function skillMetadataFilePath(target: string): string {
+	return `${target}/${SKILL_METADATA_FILE_NAME}`;
+}
+
 export function agentMetadataFilePath(target: string): string {
 	return `${target}/agent-metadata.json`;
 }
@@ -178,6 +188,18 @@ export async function writeManifestEntry(
 	const entry = createManifestEntry(collection, baseDir, entity);
 	await writer.writeDirectory(entry.target);
 	await writer.writeFile(entityFilePath(collection, entry.target), formatEntityFile(serialized));
+	return entry;
+}
+
+export async function writeSkillManifestEntry(
+	writer: PackageWriter,
+	baseDir: string,
+	skill: SerializedSkillFiles,
+): Promise<ManifestEntry> {
+	const entity = { id: skill.id, name: packageSkillName(skill) };
+	const { snapshots, ...metadata } = skill;
+	const entry = await writeManifestEntry(writer, 'skills', baseDir, entity, { snapshots });
+	await writer.writeFile(skillMetadataFilePath(entry.target), formatEntityFile(metadata));
 	return entry;
 }
 

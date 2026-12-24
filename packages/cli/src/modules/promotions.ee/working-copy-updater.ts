@@ -11,7 +11,9 @@ import { BadRequestError, InternalServerError, UserError } from '@n8n/errors';
 import {
 	packageSkillName,
 	readWorkflowMetadataFile,
-	serializedVersionedSkillSchema,
+	readSkillFiles,
+	SKILL_METADATA_FILE_NAME,
+	skillMetadataFilePath,
 } from '@/modules/n8n-packages';
 import {
 	entityIdOfSegment,
@@ -228,13 +230,23 @@ export class WorkingCopyUpdater {
 				const target = path.posix.dirname(relativeFile);
 
 				const kind = ENTITY_FILES[entry.name as keyof typeof ENTITY_FILES];
-				if (kind !== undefined) {
-					const { entry, isArchived } = await this.readEntityFile(
-						fullPath,
+				if (kind === 'skills') {
+					if (!entries.some((item) => item.name === SKILL_METADATA_FILE_NAME && item.isFile())) {
+						throw new BadRequestError(
+							`Missing file at ${skillMetadataFilePath(target)}. Export the package again.`,
+						);
+					}
+					await this.assertWithinEntryLimit(resolvedBase, relativeFile);
+					await this.assertWithinEntryLimit(resolvedBase, skillMetadataFilePath(target));
+					const skill = await readSkillFiles(
+						{ readFile: async (relative) => await fs.readFile(path.join(resolvedBase, relative)) },
 						target,
-						relativeFile,
-						kind,
 					);
+					collected.skills.push({ id: skill.id, name: packageSkillName(skill), target });
+					continue;
+				}
+				if (kind !== undefined) {
+					const { entry, isArchived } = await this.readEntityFile(fullPath, target, relativeFile);
 					// Only a workflow entry carries the flag; the other kinds list id, name and target.
 					if (kind === 'workflows') {
 						collected.workflows.push({ ...entry, isArchived });
@@ -312,7 +324,6 @@ export class WorkingCopyUpdater {
 		file: string,
 		target: string,
 		relativeFile: string,
-		kind: keyof BranchLayout,
 	): Promise<{ entry: ManifestEntry; isArchived: boolean }> {
 		let raw: string;
 		try {
@@ -331,15 +342,6 @@ export class WorkingCopyUpdater {
 			);
 		}
 
-		if (kind === 'skills') {
-			const skill = serializedVersionedSkillSchema.safeParse(parsed);
-			if (!skill.success)
-				throw new BadRequestError(`Invalid Skill file at "${relativeFile}" on the branch.`);
-			return {
-				entry: { id: skill.data.id, name: packageSkillName(skill.data), target },
-				isArchived: false,
-			};
-		}
 		const name = isRecord(parsed) ? parsed.name : undefined;
 
 		if (!isRecord(parsed) || typeof parsed.id !== 'string' || typeof name !== 'string') {

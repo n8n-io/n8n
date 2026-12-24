@@ -145,7 +145,9 @@ async function archive(skills: SkillFixture[], version = '1', agentSkillIds?: st
 	const writer = new TarPackageWriter();
 	const entries = skills.map((skill) => {
 		const entry = skillEntry(skill);
-		writer.writeFile(`${entry.target}/skill.json`, JSON.stringify(versioned(skill)));
+		const { snapshots, ...metadata } = versioned(skill);
+		writer.writeFile(`${entry.target}/skill.json`, JSON.stringify({ snapshots }));
+		writer.writeFile(`${entry.target}/skill-metadata.json`, JSON.stringify(metadata));
 		return entry;
 	});
 	if (agentSkillIds) {
@@ -232,7 +234,7 @@ it.each(['project', 'instance'] as const)(
 		const target = manifest.skills![0].target;
 		expect(target).toMatch(scope === 'project' ? /^project\/skills\/[^/]+$/ : /^skills\/[^/]+$/);
 		expect(
-			JSON.parse((await reader.readFile(`${target}/skill.json`)).toString()),
+			JSON.parse((await reader.readFile(`${target}/skill-metadata.json`)).toString()),
 		).not.toHaveProperty('scope');
 		expect(manifest).toMatchObject({
 			packageFormatVersion: '1',
