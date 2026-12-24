@@ -24,6 +24,7 @@ Only these tracers export spans:
 | `n8n-workflow`, `@n8n/agents`, `n8n-expression-runtime` | always                                         |
 | `''` (Daytona)                                          | `N8N_DAYTONA_TRACING_ENABLED=true`             |
 | `@microsoft/agents-telemetry`, `Agent365Sdk`            | `N8N_MICROSOFT_AGENT_365_TRACING_ENABLED=true` |
+| `n8n-mcp`, only to Sentry                               | `N8N_INTERNAL_SENTRY_TRACES_ENABLED=true`      |
 
 - A change to the OTel settings applies without a restart. The opt-in env vars above need one.
 - `OTEL_SDK_DISABLED=true` turns off all of OTel.
@@ -45,6 +46,34 @@ Only these tracers export spans:
   `OTEL_NODE_RESOURCE_DETECTORS`, the `OTEL_EXPORTER_OTLP_*` certificate, timeout and
   compression variables, `OTEL_BSP_*`, extra header keys from `OTEL_EXPORTER_OTLP_HEADERS`, and
   `OTEL_LOG_LEVEL` (default `warn`).
+
+### Internal Sentry route
+
+This route sends selected traces of n8n's own features to the Sentry project in
+`N8N_SENTRY_DSN`. n8n engineers read these traces. They do not go to the OpenTelemetry endpoint,
+and the OTel settings and `OTEL_*` variables of that export do not change the route.
+`OTEL_SDK_DISABLED=true`, or another registered OTel setup, turns the route off.
+
+- The switch is `N8N_INTERNAL_SENTRY_TRACES_ENABLED`. It is off by default. A change needs a
+  restart.
+- The route stops when Sentry error reporting stops.
+- A trace is complete when its first span ends. Then the rule of the source keeps or drops the
+  whole trace. A child that starts later starts a new trace.
+- The `n8n-mcp` rule keeps a trace with a failed span, a trace of 1 second or longer, and 5% of
+  the other traces.
+- The route holds at most 1,000 open traces and 1,000 spans for each trace.
+- The route is temporary. It stays until the pipeline supports several destinations.
+
+Rules for a source:
+
+- Use only `@opentelemetry/api`, with the tracer name of the source.
+- Do not keep a span of the source active when you start a workflow or an agent. Add a span link
+  instead.
+- Set the status to error for a failure. Leave it unset for a success.
+- Put error details in span attributes. Sentry drops span events.
+- Do not record message content unless the pilot has approval for it.
+- Do not add another source before the pipeline supports several destinations. Ask
+  Governance & Observability first.
 
 ### Outbound propagation
 
