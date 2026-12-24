@@ -19,7 +19,14 @@
 - **Private collections:** a private collection (`kind = 'agent'`) is in the
   personal project of the service account of its agent. It is hidden: a query
   for shared collections filters on `kind = 'shared'`, never on `projectId`,
-  so the project routes answer 404 and an agent cannot link it.
+  so the project routes answer 404 and an agent cannot link it. With
+  collections on, new own files of an agent go in its private collection, and
+  the reads also include its files in `agent_files` until a migration moves
+  them. With collections off, only the place of a new file changes: it goes in
+  `agent_files`. List, read, delete and the storage total always use both
+  places, so the switch hides no own file. Get them through
+  `KnowledgeOwnFilesService.ownFiles` and do not read the collections flag for
+  this. The first upload creates the private collection.
 - **Custom MCP server files:** `KnowledgeMcpServerFileService` serves the files
   of custom MCP servers (table `knowledge_mcp_server_file`) without a sandbox.
   The mcp-servers module checks the server and the user. A server delete is

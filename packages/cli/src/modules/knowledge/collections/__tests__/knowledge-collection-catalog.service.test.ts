@@ -2,12 +2,19 @@ import type { UpdateKnowledgeCollectionDto } from '@n8n/api-types';
 import type { EventService, ProjectScopeService, TelemetryProxy } from '@n8n/backend-services';
 import type {
 	OperationContext,
+	Project,
 	ProjectRepository,
 	Transaction,
 	TransactionRunner,
 	User,
 } from '@n8n/db';
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import {
+	BadRequestError,
+	ConflictError,
+	ForbiddenError,
+	NotFoundError,
+	UnexpectedError,
+} from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { QueryFailedError } from '@n8n/typeorm';
@@ -334,6 +341,76 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 			await expect(service.create(user, projectId, input)).rejects.toThrow(QueryFailedError);
 			expect(collectionRepository.insertShared).toHaveBeenCalledTimes(2);
+		});
+	});
+
+	describe('getOrCreatePrivateAgentCollection', () => {
+		const agent = {
+			agentId: 'agent-1',
+			agentName: 'Support agent',
+			identityId: 'service-account-1',
+			createdById: 'user-1',
+		};
+		const privateCollection = mock<KnowledgeCollection>({ id: 'private-1', kind: 'agent' });
+
+		function makePrivateService() {
+			const services = makeService();
+			services.projectRepository.getPersonalProjectForUserOrFail.mockResolvedValue(
+				mock<Project>({ id: 'personal-1' }),
+			);
+			return services;
+		}
+
+		it('returns the private collection of the agent and creates nothing when it exists', async () => {
+			const { service, collectionRepository } = makePrivateService();
+			collectionRepository.findPrivateByAgentId.mockResolvedValue(privateCollection);
+
+			await expect(service.getOrCreatePrivateAgentCollection(agent)).resolves.toBe(
+				privateCollection,
+			);
+
+			expect(collectionRepository.insertPrivateOrIgnore).not.toHaveBeenCalled();
+		});
+
+		it('creates the collection in the personal project of the service account', async () => {
+			const { service, collectionRepository } = makePrivateService();
+			collectionRepository.findPrivateByAgentId
+				.mockResolvedValueOnce(null)
+				.mockResolvedValueOnce(privateCollection);
+
+			await expect(service.getOrCreatePrivateAgentCollection(agent)).resolves.toBe(
+				privateCollection,
+			);
+
+			expect(collectionRepository.insertPrivateOrIgnore).toHaveBeenCalledExactlyOnceWith(
+				{
+					name: 'agent-agent-1',
+					slug: 'support_agent',
+					projectId: 'personal-1',
+					agentId: 'agent-1',
+					createdById: 'user-1',
+				},
+				{},
+			);
+		});
+
+		it('tries a new slug when another collection took the slug, then gives up', async () => {
+			const { service, collectionRepository } = makePrivateService();
+			// The insert does nothing and no private collection appears.
+			collectionRepository.findPrivateByAgentId.mockResolvedValue(null);
+			collectionRepository.existsBySlug
+				.mockResolvedValueOnce(false)
+				.mockResolvedValueOnce(true)
+				.mockResolvedValue(false);
+
+			await expect(service.getOrCreatePrivateAgentCollection(agent)).rejects.toThrow(
+				UnexpectedError,
+			);
+
+			const slugs = collectionRepository.insertPrivateOrIgnore.mock.calls.map(([row]) => row.slug);
+			expect(slugs).toHaveLength(2);
+			expect(slugs[0]).toBe('support_agent');
+			expect(slugs[1]).toMatch(/^support_agent_[a-z0-9]{6}$/);
 		});
 	});
 

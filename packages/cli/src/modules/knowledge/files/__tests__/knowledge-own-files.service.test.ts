@@ -1,0 +1,352 @@
+import { NotFoundError } from '@n8n/errors';
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { mock } from 'vitest-mock-extended';
+
+import { makeKnowledgeAvailabilityService } from '../../__tests__/test-utils/knowledge-availability.service';
+import type { KnowledgeCollectionCatalogService } from '../../collections/knowledge-collection-catalog.service';
+import type { KnowledgeCollectionFileService } from '../../collections/knowledge-collection-file.service';
+import type { KnowledgeCollection, KnowledgeFile } from '../../entities';
+import type { KnowledgeConsumerScope } from '../../knowledge-consumer-scope';
+import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
+import type { KnowledgeCollectionRepository } from '../../repositories/knowledge-collection.repository';
+import type { KnowledgeFileService, KnowledgeWriteRunner } from '../knowledge-file.service';
+import { KnowledgeOwnFilesService } from '../knowledge-own-files.service';
+import { agentStorageLimitError } from '../knowledge-storage-limit.error';
+import type { KnowledgeStorageUsageService } from '../knowledge-storage-usage.service';
+
+vi.unmock('node:fs');
+vi.unmock('node:fs/promises');
+
+const scope: KnowledgeConsumerScope = { kind: 'agent', projectId: 'project-1', agentId: 'agent-1' };
+const privateCollection = mock<KnowledgeCollection>({ id: 'private-1', agentId: 'agent-1' });
+const writeFence: KnowledgeWriteRunner = async (write) => await write({});
+const createdAt = new Date('2026-12-01T10:00:00.000Z');
+
+function makeService({ collectionsEnabled = true }: { collectionsEnabled?: boolean } = {}) {
+	const knowledgeFileService = mock<KnowledgeFileService>();
+	const catalogService = mock<KnowledgeCollectionCatalogService>();
+	const collectionFileService = mock<KnowledgeCollectionFileService>();
+	const collectionRepository = mock<KnowledgeCollectionRepository>();
+	const collectionFileRepository = mock<KnowledgeCollectionFileRepository>();
+	const storageUsage = mock<KnowledgeStorageUsageService>();
+	collectionRepository.findPrivateByAgentId.mockResolvedValue(null);
+	collectionFileRepository.findByCollectionId.mockResolvedValue([]);
+	knowledgeFileService.listFiles.mockResolvedValue([]);
+	knowledgeFileService.readFileContent.mockResolvedValue(null);
+	knowledgeFileService.deleteFile.mockResolvedValue(false);
+
+	return {
+		service: new KnowledgeOwnFilesService(
+			makeKnowledgeAvailabilityService({ collectionsFlag: collectionsEnabled }),
+			knowledgeFileService,
+			catalogService,
+			collectionFileService,
+			collectionRepository,
+			collectionFileRepository,
+			storageUsage,
+		),
+		knowledgeFileService,
+		catalogService,
+		collectionFileService,
+		collectionRepository,
+		collectionFileRepository,
+		storageUsage,
+	};
+}
+
+describe('KnowledgeOwnFilesService with collections on', () => {
+	it('shows no files for an agent without a private collection, and creates none', async () => {
+		const { service, collectionFileService, catalogService } = makeService();
+		const ownFiles = await service.ownFiles(scope);
+
+		await expect(ownFiles.list()).resolves.toEqual([]);
+		await expect(ownFiles.readContent('file-1')).rejects.toThrow(NotFoundError);
+		await expect(ownFiles.delete('file-1', writeFence)).resolves.toBe(false);
+		expect(catalogService.getOrCreatePrivateAgentCollection).not.toHaveBeenCalled();
+		expect(collectionFileService.deletePrivateFile).not.toHaveBeenCalled();
+	});
+
+	it('lists the files of the private collection as files of the agent', async () => {
+		const { service, collectionRepository, collectionFileRepository } = makeService();
+		collectionRepository.findPrivateByAgentId.mockResolvedValue(privateCollection);
+		collectionFileRepository.findByCollectionId.mockResolvedValue([
+			mock<KnowledgeFile>({
+				id: 'file-1',
+				knowledgeCollectionId: 'private-1',
+				name: 'guide.txt',
+				mimeType: 'text/plain',
+				fileSizeBytes: 5,
+				createdAt,
+			}),
+		]);
+
+		await expect((await service.ownFiles(scope)).list()).resolves.toEqual([
+			{
+				id: 'file-1',
+				agentId: 'agent-1',
+				fileName: 'guide.txt',
+				mimeType: 'text/plain',
+				fileSizeBytes: 5,
+				createdAt: '2026-12-01T10:00:00.000Z',
+			},
+		]);
+	});
+
+	it('creates the private collection on upload and stores the files in it, inside the fence of the agent', async () => {
+		const { service, catalogService, collectionFileService } = makeService();
+		catalogService.getOrCreatePrivateAgentCollection.mockResolvedValue(privateCollection);
+		collectionFileService.uploadPrivateFiles.mockResolvedValue([
+			{
+				file: {
+					id: 'file-1',
+					collectionId: 'private-1',
+					fileName: 'guide.txt',
+					mimeType: 'text/plain',
+					fileSizeBytes: 5,
+					createdAt: '2026-12-01T10:00:00.000Z',
+				},
+				contentHash: 'hash',
+			},
+		]);
+		const files = [mock<Express.Multer.File>()];
+
+		const results = await (await service.ownFiles(scope)).upload(
+			files,
+			{ identityId: 'service-account-1', agentName: 'Support agent', createdById: 'user-1' },
+			writeFence,
+		);
+
+		expect(results).toEqual([
+			{
+				file: {
+					id: 'file-1',
+					agentId: 'agent-1',
+					fileName: 'guide.txt',
+					mimeType: 'text/plain',
+					fileSizeBytes: 5,
+					createdAt: '2026-12-01T10:00:00.000Z',
+				},
+				contentHash: 'hash',
+			},
+		]);
+		expect(catalogService.getOrCreatePrivateAgentCollection).toHaveBeenCalledWith({
+			agentId: 'agent-1',
+			agentName: 'Support agent',
+			identityId: 'service-account-1',
+			createdById: 'user-1',
+		});
+		expect(collectionFileService.uploadPrivateFiles).toHaveBeenCalledWith(
+			privateCollection,
+			files,
+			{ createdById: 'user-1', writeFence, agentFiles: [] },
+		);
+	});
+
+	describe('files of the agent in agent_files', () => {
+		const agentFile = {
+			id: 'agent-file-1',
+			agentId: 'agent-1',
+			fileName: 'old.txt',
+			mimeType: 'text/plain',
+			fileSizeBytes: 3,
+			createdAt: '2026-11-01T10:00:00.000Z',
+		};
+
+		it('lists them before the files of the private collection', async () => {
+			const { service, knowledgeFileService, collectionRepository, collectionFileRepository } =
+				makeService();
+			knowledgeFileService.listFiles.mockResolvedValue([agentFile]);
+			collectionRepository.findPrivateByAgentId.mockResolvedValue(privateCollection);
+			collectionFileRepository.findByCollectionId.mockResolvedValue([
+				mock<KnowledgeFile>({
+					id: 'file-1',
+					name: 'guide.txt',
+					mimeType: 'text/plain',
+					fileSizeBytes: 5,
+					createdAt,
+				}),
+			]);
+
+			const files = await (await service.ownFiles(scope)).list();
+
+			expect(files.map(({ id }) => id)).toEqual(['agent-file-1', 'file-1']);
+			expect(knowledgeFileService.listFiles).toHaveBeenCalledWith(scope);
+		});
+
+		it('lists them for an agent without a private collection', async () => {
+			const { service, knowledgeFileService } = makeService();
+			knowledgeFileService.listFiles.mockResolvedValue([agentFile]);
+
+			await expect((await service.ownFiles(scope)).list()).resolves.toEqual([agentFile]);
+		});
+
+		it('reads and deletes a file that is not in the private collection from agent_files', async () => {
+			const { service, knowledgeFileService, collectionRepository, collectionFileService } =
+				makeService();
+			collectionRepository.findPrivateByAgentId.mockResolvedValue(privateCollection);
+			collectionFileService.readPrivateFileContent.mockRejectedValue(
+				new NotFoundError('Knowledge file not found'),
+			);
+			collectionFileService.deletePrivateFile.mockResolvedValue(false);
+			knowledgeFileService.readFileContent.mockResolvedValue({ content: 'old', truncated: false });
+			knowledgeFileService.deleteFile.mockResolvedValue(true);
+			const ownFiles = await service.ownFiles(scope);
+
+			await expect(ownFiles.readContent('agent-file-1')).resolves.toEqual({
+				content: 'old',
+				truncated: false,
+			});
+			await expect(ownFiles.delete('agent-file-1', writeFence)).resolves.toBe(true);
+			expect(knowledgeFileService.readFileContent).toHaveBeenCalledWith(scope, 'agent-file-1');
+			expect(knowledgeFileService.deleteFile).toHaveBeenCalledWith(
+				scope,
+				'agent-file-1',
+				writeFence,
+			);
+		});
+
+		it('does not touch agent_files for a file of the private collection', async () => {
+			const { service, knowledgeFileService, collectionRepository, collectionFileService } =
+				makeService();
+			collectionRepository.findPrivateByAgentId.mockResolvedValue(privateCollection);
+			collectionFileService.readPrivateFileContent.mockResolvedValue({
+				content: 'new',
+				truncated: false,
+			});
+			collectionFileService.deletePrivateFile.mockResolvedValue(true);
+			const ownFiles = await service.ownFiles(scope);
+
+			await expect(ownFiles.readContent('file-1')).resolves.toEqual({
+				content: 'new',
+				truncated: false,
+			});
+			await expect(ownFiles.delete('file-1', writeFence)).resolves.toBe(true);
+			expect(knowledgeFileService.readFileContent).not.toHaveBeenCalled();
+			expect(knowledgeFileService.deleteFile).not.toHaveBeenCalled();
+		});
+
+		it('passes them to the upload checks of the private collection', async () => {
+			const { service, knowledgeFileService, catalogService, collectionFileService } =
+				makeService();
+			knowledgeFileService.listFiles.mockResolvedValue([agentFile]);
+			catalogService.getOrCreatePrivateAgentCollection.mockResolvedValue(privateCollection);
+			collectionFileService.uploadPrivateFiles.mockResolvedValue([]);
+			const files = [mock<Express.Multer.File>()];
+
+			await (await service.ownFiles(scope)).upload(
+				files,
+				{ identityId: 'service-account-1', agentName: 'Support agent', createdById: 'user-1' },
+				writeFence,
+			);
+
+			expect(collectionFileService.uploadPrivateFiles).toHaveBeenCalledWith(
+				privateCollection,
+				files,
+				{ createdById: 'user-1', writeFence, agentFiles: [{ name: 'old.txt', fileSizeBytes: 3 }] },
+			);
+			expect(knowledgeFileService.uploadFiles).not.toHaveBeenCalled();
+		});
+	});
+
+	it('refuses an upload over the storage limit of the agent, creates no collection and removes the temp files', async () => {
+		const { service, catalogService, collectionFileService, storageUsage } = makeService();
+		storageUsage.assertAgentHasRoomForFiles.mockRejectedValue(
+			agentStorageLimitError({
+				limitBytes: 10,
+				usedBytes: 8,
+				requiredBytes: 5,
+				addition: 'files',
+			}),
+		);
+		const tempDir = await mkdtemp(path.join(tmpdir(), 'n8n-own-files-'));
+		const tempFilePath = path.join(tempDir, 'upload');
+		await writeFile(tempFilePath, 'hello');
+
+		try {
+			const ownFiles = await service.ownFiles(scope);
+			await expect(
+				ownFiles.upload(
+					[mock<Express.Multer.File>({ path: tempFilePath, size: 5 })],
+					{ identityId: 'service-account-1', agentName: 'Support agent', createdById: 'user-1' },
+					writeFence,
+				),
+			).rejects.toThrow('Not enough storage');
+
+			expect(storageUsage.assertAgentHasRoomForFiles).toHaveBeenCalledWith('agent-1', 5, {});
+			await expect(access(tempFilePath)).rejects.toThrow();
+			expect(catalogService.getOrCreatePrivateAgentCollection).not.toHaveBeenCalled();
+			expect(collectionFileService.uploadPrivateFiles).not.toHaveBeenCalled();
+		} finally {
+			await rm(tempDir, { recursive: true, force: true });
+		}
+	});
+
+	it('removes the temp files when the private collection cannot be created', async () => {
+		const { service, catalogService, collectionFileService } = makeService();
+		catalogService.getOrCreatePrivateAgentCollection.mockRejectedValue(
+			new Error('No personal project'),
+		);
+		const tempDir = await mkdtemp(path.join(tmpdir(), 'n8n-own-files-'));
+		const tempFilePath = path.join(tempDir, 'upload');
+		await writeFile(tempFilePath, 'hello');
+
+		try {
+			const ownFiles = await service.ownFiles(scope);
+			await expect(
+				ownFiles.upload(
+					[mock<Express.Multer.File>({ path: tempFilePath })],
+					{ identityId: 'service-account-1', agentName: 'Support agent', createdById: 'user-1' },
+					writeFence,
+				),
+			).rejects.toThrow('No personal project');
+
+			await expect(access(tempFilePath)).rejects.toThrow();
+			expect(collectionFileService.uploadPrivateFiles).not.toHaveBeenCalled();
+		} finally {
+			await rm(tempDir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('KnowledgeOwnFilesService with collections off', () => {
+	it('lists, reads and deletes the files of the private collection', async () => {
+		const { service, collectionRepository, collectionFileRepository, collectionFileService } =
+			makeService({ collectionsEnabled: false });
+		collectionRepository.findPrivateByAgentId.mockResolvedValue(privateCollection);
+		collectionFileRepository.findByCollectionId.mockResolvedValue([
+			mock<KnowledgeFile>({ id: 'file-1', name: 'guide.txt', createdAt }),
+		]);
+		collectionFileService.readPrivateFileContent.mockResolvedValue({
+			content: 'hello',
+			truncated: false,
+		});
+		collectionFileService.deletePrivateFile.mockResolvedValue(true);
+		const ownFiles = await service.ownFiles(scope);
+
+		expect((await ownFiles.list()).map(({ id }) => id)).toEqual(['file-1']);
+		await expect(ownFiles.readContent('file-1')).resolves.toEqual({
+			content: 'hello',
+			truncated: false,
+		});
+		await expect(ownFiles.delete('file-1', writeFence)).resolves.toBe(true);
+	});
+
+	it('stores an upload in agent_files and creates no private collection', async () => {
+		const { service, knowledgeFileService, catalogService, collectionFileService } = makeService({
+			collectionsEnabled: false,
+		});
+		const files = [mock<Express.Multer.File>()];
+
+		await (await service.ownFiles(scope)).upload(
+			files,
+			{ identityId: 'service-account-1', agentName: 'Support agent', createdById: 'user-1' },
+			writeFence,
+		);
+
+		expect(knowledgeFileService.uploadFiles).toHaveBeenCalledWith(scope, files, writeFence);
+		expect(catalogService.getOrCreatePrivateAgentCollection).not.toHaveBeenCalled();
+		expect(collectionFileService.uploadPrivateFiles).not.toHaveBeenCalled();
+	});
+});
