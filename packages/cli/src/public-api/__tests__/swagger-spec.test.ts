@@ -1,14 +1,53 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type { OpenAPIV3 } from 'openapi-types';
 import yaml from 'yaml';
 
 import {
+	copyEndpointUrlPlugin,
+	createSwaggerDocument,
 	GITBOOK_DISPLAY_NAME_FIELD,
 	GITBOOK_PARENT_TAG_FIELD,
 	stripGitBookParentTags,
 } from '../swagger-spec';
 
 vi.unmock('node:fs');
+
+describe('createSwaggerDocument', () => {
+	it('uses the instance API URL and keeps the configurable server', () => {
+		const specPath = path.resolve(__dirname, '..', 'v1', 'openapi.yml');
+		const spec = yaml.parse(fs.readFileSync(specPath, 'utf8')) as OpenAPIV3.Document;
+
+		const document = createSwaggerDocument(spec, 'https://n8n.example.org/team', 'public', 'v1');
+
+		expect(document.servers).toMatchObject([
+			{ url: 'https://n8n.example.org/team/public/v1' },
+			{ url: '{url}/api/v1', variables: { url: { default: 'https://example.com' } } },
+		]);
+	});
+});
+
+describe('copyEndpointUrlPlugin', () => {
+	it('copies the selected server URL and keeps path parameters intact', () => {
+		let selected = 'https://n8n.example.org/api/v1';
+		const render = copyEndpointUrlPlugin().wrapComponents.CopyToClipboardBtn('button', {
+			React: { createElement: (_, props) => props },
+			oas3Selectors: {
+				selectedServer: () => selected,
+				serverEffectiveValue: (server) => server.replace('{url}', 'https://other.example.org'),
+			},
+		});
+		const props = { textToCopy: '/workflows/{workflowId}' };
+
+		expect(render(props)).toMatchObject({
+			textToCopy: 'https://n8n.example.org/api/v1/workflows/{workflowId}',
+		});
+		selected = '{url}/api/v1';
+		expect(render(props)).toMatchObject({
+			textToCopy: 'https://other.example.org/api/v1/workflows/{workflowId}',
+		});
+	});
+});
 
 describe('stripGitBookParentTags', () => {
 	test('removes parent tags and keeps child tags, keeping the input unchanged', () => {
