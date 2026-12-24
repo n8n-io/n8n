@@ -1,18 +1,14 @@
 import { BadRequestError } from '@n8n/errors';
-import { jsonParse } from 'n8n-workflow';
-import type { z } from 'zod';
 
 import { entityFilePath, skillPlacement } from '../io/manifest-entry';
 import type { PackageReader } from '../io/package-reader';
+import { readSkillFiles, readSnapshotFile } from '../io/skill-files';
 import {
 	packageManifestSchema,
 	type ManifestEntry,
 	type PackageManifest,
 } from '../spec/manifest.schema';
-import {
-	serializedVersionedSkillSchema,
-	type SerializedVersionedSkill,
-} from '../spec/serialized/skill-snapshot.schema';
+import type { SerializedVersionedSkill } from '../spec/serialized/skill-snapshot.schema';
 import {
 	serializedVersionedAgentSchema,
 	type SerializedVersionedAgent,
@@ -28,30 +24,16 @@ export async function parseSkillSnapshotPackage(reader: PackageReader) {
 		);
 	}
 	const manifest = parsedManifest.data;
-	const skills = await readSnapshotFiles(reader, manifest);
-	const agents = await readEntries(
-		reader,
-		'agents',
-		manifest.agents,
-		serializedVersionedAgentSchema,
-	);
+	const skills = await readSkills(reader, manifest);
+	const agents = await readAgents(reader, manifest.agents);
 	validateSkillSnapshotReferences(manifest, skills, agents);
 	return { manifest, skills, agents };
 }
 
 export async function readSkillSnapshots(reader: PackageReader, manifest: PackageManifest) {
-	const skills = await readSnapshotFiles(reader, manifest);
+	const skills = await readSkills(reader, manifest);
 	validateSkillSnapshotReferences(manifest, skills, []);
 	return skills;
-}
-
-async function readSnapshotFiles(reader: PackageReader, manifest: PackageManifest) {
-	const entries = manifest.skills ?? [];
-	const files = await readEntries(reader, 'skills', entries, serializedVersionedSkillSchema);
-	return files.map((file, index) => ({
-		...file,
-		...skillPlacement(entries[index].target, manifest.projects),
-	}));
 }
 
 export function validateSkillSnapshotReferences(
@@ -92,30 +74,30 @@ export function validateSkillSnapshotReferences(
 	}
 }
 
-async function readEntries<T extends { id: string }>(
-	reader: PackageReader,
-	kind: 'agents' | 'skills',
-	entries: ManifestEntry[] = [],
-	schema: z.ZodType<T>,
-): Promise<T[]> {
-	const values: T[] = [];
+async function readSkills(reader: PackageReader, manifest: PackageManifest) {
+	const skills: SerializedVersionedSkill[] = [];
+	for (const entry of manifest.skills ?? []) {
+		const placement = skillPlacement(entry.target, manifest.projects);
+		const skill = await readSkillFiles(reader, entry.target);
+		if (skill.id !== entry.id) {
+			throw new BadRequestError(
+				`Skill metadata ID at ${entry.target} does not match the manifest.`,
+			);
+		}
+		skills.push({ ...skill, ...placement });
+	}
+	return skills;
+}
+
+async function readAgents(reader: PackageReader, entries: ManifestEntry[] = []) {
+	const values: SerializedVersionedAgent[] = [];
 	for (const entry of entries) {
-		const path = entityFilePath(kind, entry.target);
-		const file = await reader.readFile(path);
-		let raw: unknown;
-		try {
-			raw = jsonParse<unknown>(file.toString('utf-8'));
-		} catch (cause) {
-			throw BadRequestError.wrap(`Package file at ${path} is not valid JSON.`, cause);
-		}
-		const result = schema.safeParse(raw);
-		if (!result.success) {
-			throw BadRequestError.wrap(`Package file at ${path} failed schema validation.`, result.error);
-		}
-		if (result.data.id !== entry.id) {
+		const path = entityFilePath('agents', entry.target);
+		const agent = await readSnapshotFile(reader, path, serializedVersionedAgentSchema);
+		if (agent.id !== entry.id) {
 			throw new BadRequestError(`Package file ID at ${path} does not match the manifest.`);
 		}
-		values.push(result.data);
+		values.push(agent);
 	}
 	return values;
 }

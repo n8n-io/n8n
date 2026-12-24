@@ -1008,10 +1008,12 @@ it.each([false, true])(
 		const writer = new TarPackageWriter();
 		const versionId = '44444444-4444-4444-8444-444444444444';
 		writer.writeFile(
+			'skills/selected/skill-metadata.json',
+			JSON.stringify({ id: 'selected', currentVersionId: versionId }),
+		);
+		writer.writeFile(
 			'skills/selected/skill.json',
 			JSON.stringify({
-				id: 'selected',
-				currentVersionId: versionId,
 				snapshots: [
 					{
 						versionId,
@@ -1166,6 +1168,8 @@ it.each([
 				{
 					id,
 					scope: 'project',
+					availableToAssistant: false,
+					availableToMCP: false,
 					snapshots: [
 						{
 							versionId,

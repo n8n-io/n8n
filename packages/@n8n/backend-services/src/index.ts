@@ -45,6 +45,7 @@ export {
 export { UncacheableValueError } from './errors/cache-errors/uncacheable-value.error';
 export { PROJECT_OWNER_CACHE_KEY } from './services/cache/cache.constants';
 export { CacheService } from './services/cache/cache.service';
+export { CachedMetricQuery, CachedMetricQueryFactory } from './services/cache/cached-metric-query';
 export type { Hash, MaybeHash } from './services/cache/cache.types';
 export { RedisClientService } from './services/redis-client.service';
 export type { RedisClientType } from './services/redis.types';

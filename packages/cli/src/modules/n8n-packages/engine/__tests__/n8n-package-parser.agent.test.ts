@@ -8,6 +8,7 @@ import type { CredentialTypes } from '@/credential-types';
 import type { NodeTypes } from '@/node-types';
 
 import {
+	fixtureFiles,
 	looseAgentsFixture,
 	projectAgentsFixture,
 	writeAgentPackageFixture,
@@ -36,14 +37,15 @@ const agentTarget = 'agents/support';
 const agentPath = `${agentTarget}/agent.json`;
 
 function memoryReader(fixture: AgentPackageFixture): PackageReader {
+	const files = fixtureFiles(fixture);
 	return {
 		readManifest: async () => fixture.manifest,
 		readFile: async (filePath) => {
-			if (!(filePath in fixture.files)) throw new Error(`Missing ${filePath}`);
-			const content = fixture.files[filePath];
+			if (!(filePath in files)) throw new Error(`Missing ${filePath}`);
+			const content = files[filePath];
 			return Buffer.from(typeof content === 'string' ? content : JSON.stringify(content));
 		},
-		listEntries: async () => Object.keys(fixture.files),
+		listEntries: async () => Object.keys(files),
 	};
 }
 
@@ -422,7 +424,7 @@ describe('N8nPackageParser.getSkills', () => {
 		fixture.manifest.skills[0].id = 'invalid id';
 		fixture.files[skillPath] = { ...(fixture.files[skillPath] as object), id: 'invalid id' };
 		await expect(parser.getSkills(memoryReader(fixture))).rejects.toThrow(
-			`${skillPath} failed schema validation`,
+			'project/skills/support_source_skill/skill-metadata.json failed schema validation',
 		);
 	});
 });

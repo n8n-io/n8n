@@ -18,17 +18,21 @@ export const serializedSkillSnapshotSchema = z
 	})
 	.strict();
 
-export const serializedVersionedSkillSchema = z
+export const skillContentSchema = z.strictObject({
+	snapshots: z.array(serializedSkillSnapshotSchema).min(1),
+});
+export const skillMetadataSchema = z
 	.object({
 		id: skillIdSchema,
 		currentVersionId: snapshotVersionIdSchema.optional(),
-		snapshots: z.array(serializedSkillSnapshotSchema).min(1),
-		// Only an export with `includeSkillAvailability` writes these. Without them, an import
-		// keeps the destination values.
+		// If the switches are absent, import keeps the destination values.
 		availableToAssistant: z.boolean().optional(),
 		availableToMCP: z.boolean().optional(),
 	})
-	.strict()
+	.strict();
+
+export const serializedVersionedSkillSchema = skillMetadataSchema
+	.extend(skillContentSchema.shape)
 	.superRefine((skill, ctx) => {
 		const ids = new Set<string>();
 		for (const [index, snapshot] of skill.snapshots.entries()) {
@@ -53,8 +57,8 @@ export const serializedVersionedSkillSchema = z
 /** versionId is originVersionId ?? id, matched within the destination Skill. */
 export type SerializedSkillSnapshot = z.infer<typeof serializedSkillSnapshotSchema>;
 /** Followers and direct selections need currentVersionId. Pins alone do not. */
-export type SerializedVersionedSkill = z.infer<typeof serializedVersionedSkillSchema> &
-	SkillPlacement;
+export type SerializedSkillFiles = z.infer<typeof serializedVersionedSkillSchema>;
+export type SerializedVersionedSkill = SerializedSkillFiles & SkillPlacement;
 
 /** A package with only pinned references has no current snapshot. */
 export function packageSkillName({
