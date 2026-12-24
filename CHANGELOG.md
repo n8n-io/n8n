@@ -1,3 +1,12 @@
+## [2.50.20](https://github.com/n8n-io/n8n/compare/n8n@2.50.19...n8n@2.50.20) (2026-12-24)
+
+
+### Bug Fixes
+
+* **core:** Send Content-MD5 on S3 DeleteObjects requests ([#48492](https://github.com/n8n-io/n8n/issues/48492)) ([e03db37](https://github.com/n8n-io/n8n/commit/e03db3720deebce03ef37aebf4291b87d4a58d26))
+* **Linear Node:** Mark the API key as required ([#48624](https://github.com/n8n-io/n8n/issues/48624)) ([e81b24f](https://github.com/n8n-io/n8n/commit/e81b24f9aa5c176bd9149d2d20eac4f5c491b367))
+
+
 ## [2.50.19](https://github.com/n8n-io/n8n/compare/n8n@2.50.18...n8n@2.50.19) (2026-12-23)
 
 
