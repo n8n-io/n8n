@@ -1551,6 +1551,15 @@ describe('GlobalConfig', () => {
 			expect(consoleWarnMock).not.toHaveBeenCalled();
 		});
 
+		it('should keep the list when an element is not a string', () => {
+			expect(parse('["n8n-nodes-base.httpRequest@1", 4.1, {"a": 1}]')).toEqual([
+				'n8n-nodes-base.httpRequest@1',
+				'4.1',
+				'{"a":1}',
+			]);
+			expect(consoleWarnMock).not.toHaveBeenCalled();
+		});
+
 		it.each([
 			['a value that is not JSON', '[n8n-nodes-base.httpRequest@1]'],
 			['a JSON object', '{"n8n-nodes-base.httpRequest": 1}'],

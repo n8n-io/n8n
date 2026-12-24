@@ -123,6 +123,8 @@ export class NodeSoftExcludeService {
 	 * versions is split when only some of them are listed.
 	 */
 	markDeprecatedVersions(descriptions: INodeTypeDescription[]): INodeTypeDescription[] {
+		this.dropDefaultAndNewestVersions(descriptions);
+
 		const result = descriptions.flatMap((description): INodeTypeDescription[] => {
 			const versions = [description.version].flat();
 			const listed = versions.filter((v) => this.isVersionDeprecatedByAdmin(description.name, v));
@@ -147,6 +149,40 @@ export class NodeSoftExcludeService {
 		this.unverified.clear();
 
 		return result;
+	}
+
+	/**
+	 * Drops a listed default or newest version while the node keeps a version that is not listed.
+	 * New nodes start on the default version, and the version picker and the AI builders only move
+	 * a node up, so such an entry would leave no way to a supported version. Listing every version
+	 * deprecates the whole node, which stays allowed.
+	 */
+	private dropDefaultAndNewestVersions(descriptions: INodeTypeDescription[]) {
+		const byName = new Map<string, { versions: number[]; defaultVersion?: number }>();
+		for (const { name, version, defaultVersion } of descriptions) {
+			if (!this.adminDeprecated.has(name)) continue;
+			const node = byName.get(name) ?? { versions: [] };
+			node.versions.push(...[version].flat());
+			node.defaultVersion ??= defaultVersion;
+			byName.set(name, node);
+		}
+
+		for (const [name, { versions, defaultVersion }] of byName) {
+			const listed = this.adminDeprecated.get(name);
+			if (!listed || versions.every((v) => listed.has(v))) continue;
+
+			for (const version of new Set([
+				defaultVersion ?? Math.max(...versions),
+				Math.max(...versions),
+			])) {
+				if (!listed.delete(version)) continue;
+				this.unverified.delete(`${name}@${version}`);
+				this.logger.warn(
+					'Ignored an entry of N8N_DEPRECATED_NODE_VERSIONS. It is the default or newest version of a node that has other versions, so nodes on it could not move to a supported version. List every version to deprecate the whole node.',
+					{ entry: `${name}@${version}` },
+				);
+			}
+		}
 	}
 
 	registerSource(source: NodeSoftExcludeSource) {

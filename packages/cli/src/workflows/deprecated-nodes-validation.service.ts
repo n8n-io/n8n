@@ -171,7 +171,8 @@ export class DeprecatedNodesValidationService {
 
 	private deprecatedDescription(node: INode): INodeTypeDescription | undefined {
 		try {
-			// A node without a version is checked as version 0, which no node declares.
+			// A node without a version is checked as version 0, which no node declares, so it is
+			// deprecated when any version of its node is listed in N8N_DEPRECATED_NODE_VERSIONS.
 			const { description } = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion ?? 0);
 			return description.deprecated === true ? description : undefined;
 		} catch {

@@ -33,7 +33,11 @@ const deprecatedNodeVersionsSchema = z
 			return z.NEVER;
 		}
 	})
-	.pipe(z.array(z.string()));
+	// A non-string element stays in the list as text, so only that entry is ignored with a warning.
+	.pipe(z.array(z.unknown()))
+	.transform((entries) =>
+		entries.map((entry) => (typeof entry === 'string' ? entry : JSON.stringify(entry))),
+	);
 
 @Config
 export class NodesConfig {
@@ -64,7 +68,8 @@ export class NodesConfig {
 	 * `<nodeType>@<version>` entries, for example `["n8n-nodes-base.httpRequest@1"]`.
 	 * n8n applies the rules of `N8N_DEPRECATED_NODES_BLOCK` to a listed version, so saved
 	 * workflows keep running but you can't add or change a node on that version. The list
-	 * has no effect when `N8N_DEPRECATED_NODES_BLOCK` is `false`.
+	 * has no effect when `N8N_DEPRECATED_NODES_BLOCK` is `false`. n8n ignores a node's default
+	 * or newest version unless you list every version of that node.
 	 */
 	@Env('N8N_DEPRECATED_NODE_VERSIONS', deprecatedNodeVersionsSchema)
 	deprecatedNodeVersions: string[] = [];
