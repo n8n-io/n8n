@@ -327,6 +327,7 @@ erDiagram
 "public.agent_model_comparison" {
   varchar_36_ agentId FK
   json baseline
+  json candidateStartedAt
   timestamp_3__with_time_zone createdAt
   uuid createdBy FK
   text error

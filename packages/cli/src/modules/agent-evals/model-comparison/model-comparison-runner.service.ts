@@ -664,7 +664,12 @@ export class ModelComparisonRunner {
 				await this.cancelRuns([row], SPEND_CAP_USED_UP);
 				return false;
 			}
-			await this.runs.update(row.id, { status: 'running', startedAt: new Date() });
+			const startedAt = new Date();
+			await this.runs.update(row.id, { status: 'running', startedAt });
+			if (!row.isBaseline) {
+				// A replay replaces the runs, so the comparison keeps the first start of the candidate.
+				await this.comparisons.recordCandidateStart(comparisonId, row.modelKey, startedAt);
+			}
 			const modelOverride = row.isBaseline ? undefined : job.candidatesByKey.get(row.modelKey);
 			if (!row.isBaseline && !modelOverride) {
 				throw new UnexpectedError(`No candidate model for ${row.modelKey}`);

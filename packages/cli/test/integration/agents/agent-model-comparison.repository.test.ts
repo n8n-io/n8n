@@ -30,6 +30,7 @@ async function setup() {
 
 const baseline = { model: 'openai/gpt-4o-mini', credential: 'cred-1' };
 const candidate = { model: 'openai/gpt-4o', credential: 'cred-1' };
+const candidateKey = 'openai/gpt-4o@cred-1';
 
 describe('GoldCaseRepository', () => {
 	const repo = () => Container.get(GoldCaseRepository);
@@ -354,6 +355,70 @@ describe('ModelComparisonRepository', () => {
 		expect(saved?.replayedAt).toBeInstanceOf(Date);
 	});
 
+	it('records the first start of each candidate once', async () => {
+		const { owner, agent } = await setup();
+		const created = await create(agent.id, owner.id);
+		const untouched = await create(agent.id, owner.id);
+		const otherKey = 'anthropic/claude-sonnet-4@cred-2';
+		expect(created.candidateStartedAt).toBeNull();
+
+		await repo().recordCandidateStart(
+			created.id,
+			candidateKey,
+			new Date('2026-01-01T00:00:05.000Z'),
+		);
+		// A later start of the same candidate does not replace the first one.
+		await repo().recordCandidateStart(
+			created.id,
+			candidateKey,
+			new Date('2026-01-01T00:00:09.000Z'),
+		);
+		await repo().recordCandidateStart(created.id, otherKey, new Date('2026-01-01T00:00:07.000Z'));
+
+		expect((await repo().find(agent.id, created.id))?.candidateStartedAt).toEqual({
+			[candidateKey]: '2026-01-01T00:00:05.000Z',
+			[otherKey]: '2026-01-01T00:00:07.000Z',
+		});
+		expect((await repo().find(agent.id, untouched.id))?.candidateStartedAt).toBeNull();
+	});
+
+	it('keeps each first start when the candidates start at the same time', async () => {
+		const { owner, agent } = await setup();
+		const created = await create(agent.id, owner.id);
+		const keys = Array.from({ length: 5 }, (_, index) => `openai/model-${index}@cred-1`);
+
+		await Promise.all(
+			keys.map(
+				async (key) =>
+					await repo().recordCandidateStart(created.id, key, new Date('2026-01-01T00:00:05.000Z')),
+			),
+		);
+
+		const saved = await repo().find(agent.id, created.id);
+		expect(Object.keys(saved?.candidateStartedAt ?? {}).sort()).toEqual(keys);
+	});
+
+	it('keeps the first starts of the candidates when a replay claims the comparison', async () => {
+		const { owner, agent } = await setup();
+		const created = await create(agent.id, owner.id);
+		await repo().recordCandidateStart(
+			created.id,
+			candidateKey,
+			new Date('2026-01-01T00:00:05.000Z'),
+		);
+		await repo().update(created.id, { status: 'completed' });
+
+		expect(await repo().claimForReplay(agent.id, created.id)).toBe(true);
+		// The runs of the replay start later.
+		await repo().recordCandidateStart(created.id, candidateKey, new Date());
+
+		const saved = await repo().find(agent.id, created.id);
+		expect(saved?.candidateStartedAt).toEqual({ [candidateKey]: '2026-01-01T00:00:05.000Z' });
+		expect((await repo().listByAgent(agent.id))[0].candidateStartedAt).toEqual({
+			[candidateKey]: '2026-01-01T00:00:05.000Z',
+		});
+	});
+
 	it('removes only a finished comparison for the retention of checks', async () => {
 		const { owner, agent } = await setup();
 		const claimed = await create(agent.id, owner.id);
@@ -458,62 +523,6 @@ describe('ModelComparisonRunRepository', () => {
 			deviations: 2,
 		});
 		expect(listed).toHaveLength(2);
-	});
-
-	it('lists the tried models of the comparisons of one agent with the start of their first run', async () => {
-		const { owner, agent, other } = await setup();
-		const comparisons = Container.get(ModelComparisonRepository);
-		const repo = Container.get(ModelComparisonRunRepository);
-		const otherCandidate = { model: 'anthropic/claude-sonnet-4', credential: 'cred-2' };
-		const create = async (agentId: string) =>
-			await comparisons.create({
-				agentId,
-				createdBy: owner.id,
-				baseline,
-				models: [candidate, otherCandidate],
-				repeats: 2,
-				skipped: [],
-			});
-		const run = (comparisonId: string, modelKey: string, isBaseline: boolean, repeatIndex = 0) => ({
-			comparisonId,
-			goldCaseId: null,
-			originalThreadId: 'thread-1',
-			caseTitle: 'Where is my order?',
-			goal: 'Find the order',
-			userMessages: ['Where is my order?'],
-			modelKey,
-			model: modelKey.split('@')[0],
-			isBaseline,
-			repeatIndex,
-		});
-		const ran = await create(agent.id);
-		// A comparison that was cancelled before its runs were made.
-		await create(agent.id);
-		const ofOtherAgent = await create(other.id);
-		const [baselineRun, first, second, notStarted, otherAgentRun] = await repo.insertMany([
-			run(ran.id, 'openai/gpt-4o-mini@cred-1', true),
-			run(ran.id, 'openai/gpt-4o@cred-1', false, 0),
-			run(ran.id, 'openai/gpt-4o@cred-1', false, 1),
-			// A tried model whose runs never started.
-			run(ran.id, 'anthropic/claude-sonnet-4@cred-2', false),
-			run(ofOtherAgent.id, 'openai/gpt-4o@cred-1', false),
-		]);
-		await repo.update(baselineRun.id, { startedAt: new Date('2026-01-01T00:00:01.000Z') });
-		await repo.update(first.id, { startedAt: new Date('2026-01-01T00:00:05.000Z') });
-		await repo.update(second.id, { startedAt: new Date('2026-01-01T00:00:03.000Z') });
-		await repo.update(otherAgentRun.id, { startedAt: new Date('2026-01-01T00:00:02.000Z') });
-		expect(notStarted.startedAt).toBeNull();
-
-		const starts = await repo.listCandidateStartsByAgent(agent.id);
-
-		expect(starts).toEqual([
-			{
-				comparisonId: ran.id,
-				comparisonCreatedAt: ran.createdAt,
-				modelKey: 'openai/gpt-4o@cred-1',
-				startedAt: new Date('2026-01-01T00:00:03.000Z'),
-			},
-		]);
 	});
 
 	it('counts the runs and the finished runs of several comparisons in one call', async () => {

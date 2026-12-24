@@ -110,6 +110,7 @@ erDiagram
 "agent_model_comparison" {
   varchar_36_ agentId FK
   TEXT baseline
+  TEXT candidateStartedAt
   datetime_3_ createdAt
   varchar createdBy FK
   TEXT error

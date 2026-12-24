@@ -33,7 +33,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [agent_history](agent_history.md) | 11 |  | table |
 | [agent_knowledge_dependency](agent_knowledge_dependency.md) | 3 |  | table |
 | [agent_message_queue](agent_message_queue.md) | 10 |  | table |
-| [agent_model_comparison](agent_model_comparison.md) | 16 |  | table |
+| [agent_model_comparison](agent_model_comparison.md) | 17 |  | table |
 | [agent_model_comparison_recording](agent_model_comparison_recording.md) | 5 |  | table |
 | [agent_model_comparison_run](agent_model_comparison_run.md) | 31 |  | table |
 | [agent_model_dismissal](agent_model_dismissal.md) | 7 |  | table |
@@ -913,6 +913,7 @@ erDiagram
 "agent_model_comparison" {
   varchar_36_ agentId FK
   TEXT baseline
+  TEXT candidateStartedAt
   datetime_3_ createdAt
   varchar createdBy FK
   TEXT error

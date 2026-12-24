@@ -10,10 +10,6 @@ import type {
 	ModelComparisonRepository,
 } from '../../repositories/model-comparison.repository';
 import type {
-	CandidateStart,
-	ModelComparisonRunRepository,
-} from '../../repositories/model-comparison-run.repository';
-import type {
 	DismissalRow,
 	ModelDismissalRepository,
 } from '../../repositories/model-dismissal.repository';
@@ -23,22 +19,21 @@ const COMPARISON_ID = '11111111-1111-4111-8111-111111111111';
 const BASELINE = 'openai/gpt-4o@c1';
 const CANDIDATE = 'openrouter/amazon/nova@c2';
 
-const comparisonRow = (id = COMPARISON_ID, createdAt = new Date('2026-01-01T00:00:00Z')) =>
+const comparisonRow = (overrides: Partial<ComparisonRow> = {}) =>
 	({
-		id,
+		id: COMPARISON_ID,
 		agentId: 'agent-1',
-		createdAt,
+		createdAt: new Date('2026-01-01T00:00:00Z'),
+		startedAt: new Date('2026-01-01T00:00:00Z'),
 		baseline: { model: 'openai/gpt-4o', credential: 'c1' },
 		models: [{ model: 'openrouter/amazon/nova', credential: 'c2' }],
+		candidateStartedAt: null,
+		...overrides,
 	}) as ComparisonRow;
 
-/** The candidate of the comparison started its first run at `startedAt`. */
-const candidateStart = (startedAt = new Date('2026-01-01T00:05:00Z')): CandidateStart => ({
-	comparisonId: COMPARISON_ID,
-	comparisonCreatedAt: new Date('2026-01-01T00:00:00Z'),
-	modelKey: CANDIDATE,
-	startedAt,
-});
+/** A comparison in which the first run of the candidate started at 00:05. */
+const triedComparison = (overrides: Partial<ComparisonRow> = {}) =>
+	comparisonRow({ candidateStartedAt: { [CANDIDATE]: '2026-01-01T00:05:00.000Z' }, ...overrides });
 
 const dismissalRow = (overrides: Partial<DismissalRow> = {}) =>
 	({
@@ -65,14 +60,12 @@ describe('QualityDecisionService', () => {
 	const agents = mock<AgentRepository>();
 	const dismissals = mock<ModelDismissalRepository>();
 	const comparisons = mock<ModelComparisonRepository>();
-	const runs = mock<ModelComparisonRunRepository>();
 	const publishHistory = mock<AgentPublishHistoryRepository>();
 	const users = mock<UserRepository>();
 	const service = new QualityDecisionService(
 		agents,
 		dismissals,
 		comparisons,
-		runs,
 		publishHistory,
 		users,
 	);
@@ -82,7 +75,6 @@ describe('QualityDecisionService', () => {
 		agents.existsByIdAndProjectId.mockResolvedValue(true);
 		dismissals.listByAgent.mockResolvedValue([]);
 		comparisons.listByAgent.mockResolvedValue([]);
-		runs.listCandidateStartsByAgent.mockResolvedValue([]);
 		publishHistory.listActivations.mockResolvedValue([]);
 		users.findManyByIds.mockResolvedValue([]);
 	});
@@ -117,7 +109,7 @@ describe('QualityDecisionService', () => {
 		});
 
 		it('maps publish decisions with ISO dates', async () => {
-			runs.listCandidateStartsByAgent.mockResolvedValue([candidateStart()]);
+			comparisons.listByAgent.mockResolvedValue([triedComparison()]);
 			publishHistory.listActivations.mockResolvedValue([
 				activation('2026-01-01T10:00:00Z', 'openai/gpt-4o', 'c1'),
 				activation('2026-01-03T00:00:00Z', 'openrouter/amazon/nova', 'c2'),
@@ -140,19 +132,57 @@ describe('QualityDecisionService', () => {
 		it('gives no credit to a comparison in which the model never started a run', async () => {
 			// The comparison was cancelled before its runs started, then the user published the model.
 			comparisons.listByAgent.mockResolvedValue([comparisonRow()]);
-			runs.listCandidateStartsByAgent.mockResolvedValue([]);
 			publishHistory.listActivations.mockResolvedValue([
 				activation('2026-01-01T10:00:00Z', 'openai/gpt-4o', 'c1'),
 				activation('2026-01-03T00:00:00Z', 'openrouter/amazon/nova', 'c2'),
 			]);
 
 			expect((await service.list('p-1', 'agent-1')).published).toEqual([]);
-			expect(runs.listCandidateStartsByAgent).toHaveBeenCalledWith('agent-1');
+			expect(comparisons.listByAgent).toHaveBeenCalledWith('agent-1');
+		});
+
+		it('gives no credit to a comparison in which the first run of the model started after the publish', async () => {
+			comparisons.listByAgent.mockResolvedValue([
+				triedComparison({ candidateStartedAt: { [CANDIDATE]: '2026-01-03T00:00:01.000Z' } }),
+			]);
+			publishHistory.listActivations.mockResolvedValue([
+				activation('2026-01-01T10:00:00Z', 'openai/gpt-4o', 'c1'),
+				activation('2026-01-03T00:00:00Z', 'openrouter/amazon/nova', 'c2'),
+			]);
+
+			expect((await service.list('p-1', 'agent-1')).published).toEqual([]);
+		});
+
+		it('keeps the undone publish on its comparison after a replay of the comparison', async () => {
+			// 1. Publish A. 2. Compare B. 3. Publish B, then A again. 4. Replay the comparison: the
+			// comparison starts again after the publishes, but the first start of B stays.
+			comparisons.listByAgent.mockResolvedValue([
+				triedComparison({
+					startedAt: new Date('2026-01-05T00:00:00Z'),
+					replayedAt: new Date('2026-01-05T00:00:00Z'),
+				}),
+			]);
+			publishHistory.listActivations.mockResolvedValue([
+				activation('2026-01-01T10:00:00Z', 'openai/gpt-4o', 'c1'),
+				activation('2026-01-03T00:00:00Z', 'openrouter/amazon/nova', 'c2'),
+				activation('2026-01-04T00:00:00Z', 'openai/gpt-4o', 'c1'),
+			]);
+
+			expect((await service.list('p-1', 'agent-1')).published).toEqual([
+				{
+					modelKey: CANDIDATE,
+					decision: 'undone',
+					userId: 'user-2',
+					userName: 'Someone',
+					at: '2026-01-04T00:00:00.000Z',
+					comparisonId: COMPARISON_ID,
+				},
+			]);
 		});
 
 		describe('a dismissal and a later publish of the same model', () => {
 			beforeEach(() => {
-				runs.listCandidateStartsByAgent.mockResolvedValue([candidateStart()]);
+				comparisons.listByAgent.mockResolvedValue([triedComparison()]);
 				publishHistory.listActivations.mockResolvedValue([
 					activation('2026-01-01T10:00:00Z', 'openai/gpt-4o', 'c1'),
 					activation('2026-01-03T00:00:00Z', 'openrouter/amazon/nova', 'c2'),
@@ -175,7 +205,7 @@ describe('QualityDecisionService', () => {
 		});
 
 		it('drops a dismissal that the first publish of the agent supersedes', async () => {
-			runs.listCandidateStartsByAgent.mockResolvedValue([candidateStart()]);
+			comparisons.listByAgent.mockResolvedValue([triedComparison()]);
 			publishHistory.listActivations.mockResolvedValue([
 				activation('2026-01-03T00:00:00Z', 'openrouter/amazon/nova', 'c2'),
 				activation('2026-01-04T00:00:00Z', 'openai/gpt-4o', 'c1'),

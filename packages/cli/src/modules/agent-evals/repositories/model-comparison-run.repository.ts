@@ -1,10 +1,9 @@
 import type { ModelComparisonRunStatus } from '@n8n/api-types';
-import { BaseRepository, parseDbTime, TransactionRunner, type OperationContext } from '@n8n/db';
+import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
-import { AgentModelComparison } from '../entities/agent-model-comparison.entity';
 import { AgentModelComparisonRun } from '../entities/agent-model-comparison-run.entity';
 
 class ModelComparisonRunTable extends BaseRepository<AgentModelComparisonRun> {
@@ -47,14 +46,6 @@ export interface RunCounts {
 	finished: number;
 	/** The models with at least one completed or failed run. */
 	modelKeysWithRuns: string[];
-}
-
-/** A tried model of a comparison and the time that its first run started. */
-export interface CandidateStart {
-	comparisonId: string;
-	comparisonCreatedAt: Date;
-	modelKey: string;
-	startedAt: Date;
 }
 
 /** Keeps one INSERT below the bound-parameter limit of SQLite (each row has about 30 columns). */
@@ -152,43 +143,6 @@ export class ModelComparisonRunRepository {
 			counts.set(row.comparisonId, entry);
 		}
 		return counts;
-	}
-
-	/**
-	 * The tried models of each comparison of the agent, with the time that the first run of each model
-	 * started. A model with no started run is left out: the comparison did not try it. One query.
-	 */
-	async listCandidateStartsByAgent(
-		agentId: string,
-		ctx: OperationContext = {},
-	): Promise<CandidateStart[]> {
-		const rows = await this.table
-			.managerFor(ctx)
-			.createQueryBuilder(AgentModelComparisonRun, 'run')
-			.innerJoin(AgentModelComparison, 'comparison', 'comparison.id = run.comparisonId')
-			.select('run.comparisonId', 'comparisonId')
-			.addSelect('comparison.createdAt', 'comparisonCreatedAt')
-			.addSelect('run.modelKey', 'modelKey')
-			.addSelect('MIN(run.startedAt)', 'startedAt')
-			.where('comparison.agentId = :agentId', { agentId })
-			.andWhere('run.isBaseline = :isBaseline', { isBaseline: false })
-			.andWhere('run.startedAt IS NOT NULL')
-			.groupBy('run.comparisonId')
-			.addGroupBy('comparison.createdAt')
-			.addGroupBy('run.modelKey')
-			.getRawMany<{
-				comparisonId: string;
-				comparisonCreatedAt: Date | string;
-				modelKey: string;
-				startedAt: Date | string;
-			}>();
-		// SQLite gives the times as text.
-		return rows.map((row) => ({
-			comparisonId: row.comparisonId,
-			comparisonCreatedAt: parseDbTime(row.comparisonCreatedAt),
-			modelKey: row.modelKey,
-			startedAt: parseDbTime(row.startedAt),
-		}));
 	}
 
 	async listByComparison(comparisonId: string, ctx: OperationContext = {}): Promise<RunRow[]> {

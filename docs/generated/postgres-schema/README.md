@@ -34,7 +34,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.agent_history](public.agent_history.md) | 11 |  | BASE TABLE |
 | [public.agent_knowledge_dependency](public.agent_knowledge_dependency.md) | 3 |  | BASE TABLE |
 | [public.agent_message_queue](public.agent_message_queue.md) | 10 |  | BASE TABLE |
-| [public.agent_model_comparison](public.agent_model_comparison.md) | 16 |  | BASE TABLE |
+| [public.agent_model_comparison](public.agent_model_comparison.md) | 17 |  | BASE TABLE |
 | [public.agent_model_comparison_recording](public.agent_model_comparison_recording.md) | 5 |  | BASE TABLE |
 | [public.agent_model_comparison_run](public.agent_model_comparison_run.md) | 31 |  | BASE TABLE |
 | [public.agent_model_dismissal](public.agent_model_dismissal.md) | 7 |  | BASE TABLE |
@@ -932,6 +932,7 @@ erDiagram
 "public.agent_model_comparison" {
   varchar_36_ agentId FK
   json baseline
+  json candidateStartedAt
   timestamp_3__with_time_zone createdAt
   uuid createdBy FK
   text error

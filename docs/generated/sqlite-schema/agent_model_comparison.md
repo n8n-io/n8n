@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "agent_model_comparison" ("id" varchar PRIMARY KEY NOT NULL, "agentId" varchar(36) NOT NULL, "createdBy" varchar, "status" varchar(16) NOT NULL, "baseline" text NOT NULL, "models" text NOT NULL, "skipped" text, "repeats" integer NOT NULL, "error" text, "startedAt" datetime(3), "finishedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "trigger" varchar(16) NOT NULL DEFAULT ('manual'), "spendCapUsd" real, "replayedAt" datetime(3), CONSTRAINT "CHK_agent_model_comparison_status" CHECK (("status" IN ('queued', 'running', 'completed', 'failed', 'cancelled'))), CONSTRAINT "FK_7db618bb3d964275a9e8925a9d5" FOREIGN KEY ("createdBy") REFERENCES "user" ("id") ON DELETE SET NULL ON UPDATE NO ACTION, CONSTRAINT "FK_485b182008cb577768e61345a02" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE ON UPDATE NO ACTION)
+CREATE TABLE "agent_model_comparison" ("id" varchar PRIMARY KEY NOT NULL, "agentId" varchar(36) NOT NULL, "createdBy" varchar, "status" varchar(16) NOT NULL, "baseline" text NOT NULL, "models" text NOT NULL, "skipped" text, "repeats" integer NOT NULL, "error" text, "startedAt" datetime(3), "finishedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "trigger" varchar(16) NOT NULL DEFAULT ('manual'), "spendCapUsd" real, "replayedAt" datetime(3), "candidateStartedAt" TEXT, CONSTRAINT "CHK_agent_model_comparison_status" CHECK (("status" IN ('queued', 'running', 'completed', 'failed', 'cancelled'))), CONSTRAINT "FK_7db618bb3d964275a9e8925a9d5" FOREIGN KEY ("createdBy") REFERENCES "user" ("id") ON DELETE SET NULL ON UPDATE NO ACTION, CONSTRAINT "FK_485b182008cb577768e61345a02" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE ON UPDATE NO ACTION)
 ```
 
 </details>
@@ -17,6 +17,7 @@ CREATE TABLE "agent_model_comparison" ("id" varchar PRIMARY KEY NOT NULL, "agent
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | agentId | varchar(36) |  | false |  | [agents](agents.md) |  |
 | baseline | TEXT |  | false |  |  |  |
+| candidateStartedAt | TEXT |  | true |  |  |  |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 | createdBy | varchar |  | true |  | [user](user.md) |  |
 | error | TEXT |  | true |  |  |  |
@@ -62,6 +63,7 @@ erDiagram
 "agent_model_comparison" {
   varchar_36_ agentId FK
   TEXT baseline
+  TEXT candidateStartedAt
   datetime_3_ createdAt
   varchar createdBy FK
   TEXT error

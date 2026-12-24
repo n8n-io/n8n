@@ -595,6 +595,19 @@ describe('ModelComparisonRunner', () => {
 		expect(overrides.filter((o) => o?.model === CANDIDATE.model)).toEqual([CANDIDATE, CANDIDATE]);
 	});
 
+	it('records the first start of each candidate on the comparison, and not of the baseline', async () => {
+		await start();
+		await finished();
+
+		const recorded = comparisons.recordCandidateStart.mock.calls;
+		expect(recorded).toHaveLength(2);
+		for (const [comparisonId, modelKey, at] of recorded) {
+			expect(comparisonId).toBe('cmp-1');
+			expect(modelKey).toBe(`${CANDIDATE.model}@${CANDIDATE.credential}`);
+			expect(at).toBeInstanceOf(Date);
+		}
+	});
+
 	it('hands the goal and the user messages of the case to the conversation', async () => {
 		await start();
 		await finished();
