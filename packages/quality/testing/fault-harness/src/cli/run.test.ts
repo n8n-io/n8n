@@ -1,18 +1,8 @@
-import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import { MANIFEST_PATH, PLAYWRIGHT_DIR } from './manifest';
-import {
-	formatTable,
-	parseRunArgs,
-	refreshImage,
-	runFailed,
-	variantEnv,
-	variantImage,
-} from './run';
-
-vi.mock('node:child_process', () => ({ spawnSync: vi.fn(() => ({ status: 0 })) }));
+import { formatTable, parseRunArgs, runFailed, variantEnv } from './run';
 
 const row = { name: 'a', variant: 'before' as const, image: 'n8nio/n8n:1', passed: 2, total: 2 };
 
@@ -57,48 +47,6 @@ describe('formatTable', () => {
 	});
 });
 
-describe('refreshImage', () => {
-	const pulledImages = () =>
-		vi
-			.mocked(spawnSync)
-			.mock.calls.filter(([, args]) => args?.[0] === 'pull')
-			.map(([, args]) => args?.at(-1));
-
-	beforeEach(() => {
-		vi.mocked(spawnSync).mockClear();
-		vi.spyOn(console, 'log').mockImplementation(() => {});
-	});
-
-	it('pulls both images when Docker already has them', () => {
-		refreshImage('n8nio/n8n:nightly');
-
-		expect(pulledImages()).toEqual(['n8nio/n8n:nightly', 'n8nio/runners:nightly']);
-	});
-
-	it('does not pull a local build', () => {
-		refreshImage('n8nio/n8n:local');
-
-		expect(pulledImages()).toEqual([]);
-	});
-});
-
-describe('variantImage', () => {
-	const scenario = { spec: 'a.spec.ts', before: 'n8nio/n8n:1', after: 'n8nio/n8n:2' };
-	const nightly = 'n8nio/n8n:nightly';
-
-	it('replaces the after image', () => {
-		expect(variantImage(scenario, 'after', nightly)).toBe(nightly);
-	});
-
-	it('keeps the before image', () => {
-		expect(variantImage(scenario, 'before', nightly)).toBe('n8nio/n8n:1');
-	});
-
-	it('keeps a scenario without a fix out of the run', () => {
-		expect(variantImage({ ...scenario, after: null }, 'after', nightly)).toBeNull();
-	});
-});
-
 describe('variantEnv', () => {
 	afterEach(() => vi.unstubAllEnvs());
 
@@ -126,10 +74,10 @@ describe('parseRunArgs', () => {
 		});
 	});
 
-	it('reads scenarios, runs, variant, after image, out, manifest and playwright dir', () => {
+	it('reads scenarios, runs, variant, out, manifest and playwright dir', () => {
 		expect(
 			parseRunArgs(
-				'one two --runs 3 --variant after --after-image n8nio/n8n:nightly --out /out --manifest /m.json --playwright-dir /pw'.split(
+				'one two --runs 3 --variant after --out /out --manifest /m.json --playwright-dir /pw'.split(
 					' ',
 				),
 				now,
@@ -138,7 +86,6 @@ describe('parseRunArgs', () => {
 			scenarios: ['one', 'two'],
 			runs: 3,
 			variants: ['after'],
-			afterImage: 'n8nio/n8n:nightly',
 			out: '/out',
 			manifest: '/m.json',
 			playwrightDir: '/pw',
@@ -147,12 +94,6 @@ describe('parseRunArgs', () => {
 
 	it.each(['0', '-1', '1.5', 'x'])('rejects --runs %s', (runs) => {
 		expect(() => parseRunArgs([`--runs=${runs}`])).toThrow('--runs must be a positive integer');
-	});
-
-	it.each(['', 'n8nio/n8n', 'n8nio/runners:nightly'])('rejects --after-image "%s"', (image) => {
-		expect(() => parseRunArgs([`--after-image=${image}`])).toThrow(
-			'--after-image must look like n8nio/n8n:<tag>',
-		);
 	});
 
 	it('rejects an unknown variant', () => {

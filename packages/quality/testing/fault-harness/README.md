@@ -27,10 +27,9 @@ cd packages/quality/testing/fault-harness
 pnpm scenarios                                     # every scenario, both variants, 5 runs each
 pnpm scenarios worker-drain-long-task --runs 1     # one scenario, one run per variant
 pnpm scenarios --variant before                    # only the before images
-pnpm scenarios --variant after --after-image n8nio/n8n:nightly   # check a current build for regressions
 ```
 
-A `before` run passes only when it shows the bug as the spec describes. A `before` run that fails for another reason counts as a failure. `--after-image` pulls its image and the runners image again on every run, because a tag such as `nightly` moves. An image that cannot be pulled shows `image missing` and fails the run. A variant with no image shows `no image` and is skipped. The command exits with a non-zero code when any variant did not pass on every run.
+A `before` run passes only when it shows the bug as the spec describes. A `before` run that fails for another reason counts as a failure. An image that cannot be pulled shows `image missing` and fails the run. A variant with no image shows `no image` and is skipped. The command exits with a non-zero code when any variant did not pass on every run.
 
 ## Read the results
 
