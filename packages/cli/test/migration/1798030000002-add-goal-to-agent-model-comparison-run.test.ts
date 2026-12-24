@@ -8,6 +8,7 @@ import {
 import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { jsonParse } from 'n8n-workflow';
 
 const migration = 'AddGoalToAgentModelComparisonRun1798030000002';
 // These ids are uuid columns on Postgres.
@@ -18,7 +19,7 @@ const RUN_ID = '01890000-0000-7000-8000-000000000004';
 // A run whose gold case the user removed.
 const ORPHAN_RUN_ID = '01890000-0000-7000-8000-000000000005';
 
-describe('Agent model comparison run goal migration', () => {
+describe('Agent model comparison run goal and user messages migration', () => {
 	let dataSource: DataSource;
 
 	beforeAll(async () => {
@@ -52,7 +53,7 @@ describe('Agent model comparison run goal migration', () => {
 				agentId: 'agent-1',
 				threadId: 'thread-1',
 				state: 'gold',
-				userMessages: '[]',
+				userMessages: JSON.stringify(['Where is my order?', 'It is order 42']),
 				goal: 'Find the order',
 			});
 			await insert('agent_model_comparison', {
@@ -96,6 +97,21 @@ describe('Agent model comparison run goal migration', () => {
 		});
 	}
 
+	async function userMessagesById() {
+		return await withContext(async ({ escape, runQuery }) => {
+			const rows = await runQuery<Array<{ id: string; userMessages: unknown }>>(
+				`SELECT ${escape.columnName('id')}, ${escape.columnName('userMessages')} FROM ${escape.tableName('agent_model_comparison_run')}`,
+			);
+			// SQLite gives the JSON as text, Postgres gives it parsed.
+			return Object.fromEntries(
+				rows.map(({ id, userMessages }) => [
+					id,
+					typeof userMessages === 'string' ? jsonParse<unknown>(userMessages) : userMessages,
+				]),
+			);
+		});
+	}
+
 	afterAll(async () => {
 		await Container.get(DbConnection).close();
 	});
@@ -127,12 +143,13 @@ describe('Agent model comparison run goal migration', () => {
 		});
 	}
 
-	it('adds a nullable goal column and keeps the runs', async () => {
+	it('adds nullable goal and user messages columns and keeps the runs', async () => {
 		await runSingleMigration(migration);
 
 		await withContext(async ({ queryRunner, tablePrefix }) => {
 			const table = await queryRunner.getTable(`${tablePrefix}agent_model_comparison_run`);
 			expect(table?.findColumnByName('goal')?.isNullable).toBe(true);
+			expect(table?.findColumnByName('userMessages')?.isNullable).toBe(true);
 		});
 		await expectRunKept();
 	});
@@ -150,13 +167,31 @@ describe('Agent model comparison run goal migration', () => {
 		expect(await goalsById()).toEqual({ [RUN_ID]: 'Find the order', [ORPHAN_RUN_ID]: null });
 	});
 
-	it('reverts the goal column, keeps the runs, and runs again', async () => {
+	it('saves the current user messages of the gold case on the existing runs', async () => {
+		await runSingleMigration(migration);
+
+		// A later turn of the chat must not change the user messages of the existing runs.
+		await withContext(async ({ escape, runQuery }) => {
+			await runQuery(
+				`UPDATE ${escape.tableName('agent_gold_case')} SET ${escape.columnName('userMessages')} = :messages`,
+				{ messages: JSON.stringify(['Where is my order?', 'It is order 42', 'Thanks']) },
+			);
+		});
+
+		expect(await userMessagesById()).toEqual({
+			[RUN_ID]: ['Where is my order?', 'It is order 42'],
+			[ORPHAN_RUN_ID]: null,
+		});
+	});
+
+	it('reverts the goal and user messages columns, keeps the runs, and runs again', async () => {
 		await runSingleMigration(migration);
 		await undoLastSingleMigration();
 
 		await withContext(async ({ queryRunner, tablePrefix }) => {
 			const table = await queryRunner.getTable(`${tablePrefix}agent_model_comparison_run`);
 			expect(table?.findColumnByName('goal')).toBeUndefined();
+			expect(table?.findColumnByName('userMessages')).toBeUndefined();
 		});
 		await expectRunKept();
 

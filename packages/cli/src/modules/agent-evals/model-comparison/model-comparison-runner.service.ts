@@ -420,6 +420,7 @@ export class ModelComparisonRunner {
 					originalThreadId: planned.threadId,
 					caseTitle: planned.caseTitle,
 					goal: planned.goal,
+					userMessages: planned.userMessages,
 					modelKey: modelKeyOf(ref),
 					model: ref.model,
 					isBaseline,
@@ -487,7 +488,7 @@ export class ModelComparisonRunner {
 		const heartbeat = this.startHeartbeat(comparisonId);
 		try {
 			const existing = await this.runs.listByComparison(comparisonId);
-			const { cases, skipped } = await this.replayGoals(job, existing);
+			const { cases, skipped } = await this.replayCases(job, existing);
 			// The old runs stay until here, so a replay that fails before has not lost them.
 			if (cases.length === 0 && !signal.aborted) throw noCaseToReplay(skipped);
 			const plan = { ...job.plan, cases };
@@ -534,29 +535,36 @@ export class ModelComparisonRunner {
 	}
 
 	/**
-	 * The goals of a replay. A case uses the goal saved on its runs when the comparison started, so the
-	 * new runs and the baseline have the same goal, also after a user changed the goal of the gold case.
-	 * Only a case with no saved goal (a comparison from before the goal was saved) finds its goal again.
+	 * The cases of a replay. A case uses the goal, the user messages and the title saved on its runs when
+	 * the comparison started, so the new runs and the baseline get the same inputs, also after a user
+	 * changed the goal or continued the chat of the gold case. A case with no saved goal (a comparison
+	 * from before the goal was saved) finds its goal again. A case with no saved messages uses the
+	 * current messages of the gold case.
 	 */
-	private async replayGoals(
+	private async replayCases(
 		job: Job,
 		existing: RunRow[],
 	): Promise<{ cases: PlannedCase[]; skipped: SkippedCase[] }> {
-		const savedGoals = new Map<string, string>();
-		for (const row of existing) {
-			if (row.goldCaseId && row.goal?.trim() && !savedGoals.has(row.goldCaseId)) {
-				savedGoals.set(row.goldCaseId, row.goal);
-			}
-		}
-		const withoutGoal = job.plan.cases.filter(({ goldCaseId }) => !savedGoals.has(goldCaseId));
+		const saved = savedInputsByCase(existing);
+		const withSaved = job.plan.cases.map((item) => {
+			const inputs = saved.get(item.goldCaseId);
+			if (!inputs) return item;
+			return {
+				...item,
+				...(inputs.userMessages
+					? { userMessages: inputs.userMessages, caseTitle: inputs.caseTitle }
+					: {}),
+				...(inputs.goal ? { goal: inputs.goal } : {}),
+			};
+		});
+		const withoutGoal = withSaved.filter(({ goldCaseId }) => !saved.get(goldCaseId)?.goal);
 		const resolved =
 			withoutGoal.length > 0
 				? await this.planner.resolveGoals(job.user, job.projectId, job.agentId, withoutGoal)
 				: { cases: [], skipped: [] };
 		const resolvedById = new Map(resolved.cases.map((item) => [item.goldCaseId, item]));
-		const cases = job.plan.cases.flatMap((item) => {
-			const saved = savedGoals.get(item.goldCaseId);
-			if (saved !== undefined) return [{ ...item, goal: saved }];
+		const cases = withSaved.flatMap((item) => {
+			if (saved.get(item.goldCaseId)?.goal) return [item];
 			const found = resolvedById.get(item.goldCaseId);
 			return found ? [found] : [];
 		});
@@ -983,4 +991,33 @@ export class ModelComparisonRunner {
 						),
 		};
 	}
+}
+
+interface SavedCaseInputs {
+	goal: string | null;
+	userMessages: string[] | null;
+	caseTitle: string;
+}
+
+/**
+ * The inputs saved on the runs of each case. The runs of the baseline come first: the new runs must
+ * get the same inputs as the runs that they compare with.
+ */
+function savedInputsByCase(rows: RunRow[]): Map<string, SavedCaseInputs> {
+	const saved = new Map<string, SavedCaseInputs>();
+	const ordered = [
+		...rows.filter((row) => row.isBaseline),
+		...rows.filter((row) => !row.isBaseline),
+	];
+	for (const row of ordered) {
+		if (!row.goldCaseId) continue;
+		const entry = saved.get(row.goldCaseId) ?? { goal: null, userMessages: null, caseTitle: '' };
+		if (!entry.goal && row.goal?.trim()) entry.goal = row.goal;
+		if (!entry.userMessages && Array.isArray(row.userMessages)) {
+			entry.userMessages = row.userMessages;
+			entry.caseTitle = row.caseTitle;
+		}
+		saved.set(row.goldCaseId, entry);
+	}
+	return saved;
 }

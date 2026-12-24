@@ -21,6 +21,8 @@ export interface NewRun {
 	caseTitle: string;
 	/** The goal of the case when the comparison started. A replay and the report use this copy. */
 	goal: string;
+	/** The user messages of the case when the comparison started. A replay uses this copy. */
+	userMessages: string[];
 	modelKey: string;
 	model: string;
 	isBaseline: boolean;

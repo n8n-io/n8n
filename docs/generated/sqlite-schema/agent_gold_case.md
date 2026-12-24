@@ -143,6 +143,7 @@ erDiagram
   INTEGER totalTokens
   INTEGER turns
   datetime_3_ updatedAt
+  TEXT userMessages
   varchar_16_ verdict
   TEXT verdictReason
 }

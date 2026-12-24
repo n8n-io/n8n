@@ -138,6 +138,7 @@ erDiagram
   integer totalTokens
   integer turns
   timestamp_3__with_time_zone updatedAt
+  json userMessages
   varchar_16_ verdict
   text verdictReason
 }

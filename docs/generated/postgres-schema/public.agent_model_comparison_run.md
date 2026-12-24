@@ -32,6 +32,7 @@
 | totalTokens | integer |  | true |  |  |  |
 | turns | integer | 0 | false |  |  |  |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
+| userMessages | json |  | true |  |  | The user messages the run was given, saved when the comparison started |
 | verdict | varchar(16) |  | true |  |  | achieved, not_achieved or inconclusive. NULL when the goal check did not run |
 | verdictReason | text |  | true |  |  |  |
 
@@ -105,6 +106,7 @@ erDiagram
   integer totalTokens
   integer turns
   timestamp_3__with_time_zone updatedAt
+  json userMessages
   varchar_16_ verdict
   text verdictReason
 }

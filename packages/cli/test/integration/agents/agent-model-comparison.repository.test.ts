@@ -223,6 +223,7 @@ describe('ModelComparisonRepository', () => {
 				originalThreadId: 'thread-1',
 				caseTitle: 'Where is my order?',
 				goal: 'Find the order',
+				userMessages: ['Where is my order?'],
 				modelKey: 'openai/gpt-4o@cred-1',
 				model: 'openai/gpt-4o',
 				isBaseline: false,
@@ -238,11 +239,17 @@ describe('ModelComparisonRepository', () => {
 			.sort((a, b) => a.repeatIndex - b.repeatIndex)
 			.map(({ status }) => status);
 		expect(statuses).toEqual(['cancelled', 'cancelled', 'completed']);
-		// The run keeps the goal that it was given when the comparison started.
-		expect((await runs.listByComparison(stale.id)).map(({ goal }) => goal)).toEqual([
+		// The run keeps the goal and the user messages that it was given when the comparison started.
+		const stored = await runs.listByComparison(stale.id);
+		expect(stored.map(({ goal }) => goal)).toEqual([
 			'Find the order',
 			'Find the order',
 			'Find the order',
+		]);
+		expect(stored.map(({ userMessages }) => userMessages)).toEqual([
+			['Where is my order?'],
+			['Where is my order?'],
+			['Where is my order?'],
 		]);
 	});
 
@@ -372,6 +379,7 @@ describe('ModelComparisonRepository', () => {
 				originalThreadId: 'thread-1',
 				caseTitle: 'Where is my order?',
 				goal: 'Find the order',
+				userMessages: ['Where is my order?'],
 				modelKey: 'openai/gpt-4o@cred-1',
 				model: 'openai/gpt-4o',
 				isBaseline: false,
@@ -420,6 +428,7 @@ describe('ModelComparisonRunRepository', () => {
 				originalThreadId: 'thread-1',
 				caseTitle: 'Where is my order?',
 				goal: 'Find the order',
+				userMessages: ['Where is my order?'],
 				modelKey: 'openai/gpt-4o@cred-1',
 				model: 'openai/gpt-4o',
 				isBaseline: false,
@@ -473,6 +482,7 @@ describe('ModelComparisonRunRepository', () => {
 					originalThreadId: 'thread-1',
 					caseTitle: 'Where is my order?',
 					goal: 'Find the order',
+					userMessages: ['Where is my order?'],
 					modelKey: 'openai/gpt-4o@cred-1',
 					model: 'openai/gpt-4o',
 					isBaseline: false,
@@ -493,6 +503,7 @@ describe('ModelComparisonRunRepository', () => {
 				originalThreadId: 'thread-1',
 				caseTitle: 'Where is my order?',
 				goal: 'Find the order',
+				userMessages: ['Where is my order?'],
 				modelKey: 'anthropic/claude-sonnet-4@cred-2',
 				model: 'anthropic/claude-sonnet-4',
 				isBaseline: false,
