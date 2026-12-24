@@ -9,7 +9,7 @@ Embedding nodes (nodes with "embeddings" in their type name) MUST use embedding 
 
 ### Common Mistake to Avoid
 NEVER configure an embedding node with chat models like:
-- gpt-4, gpt-4o, gpt-4o-mini, gpt-3.5-turbo (OpenAI chat models)
+- gpt-6.1-terra, gpt-6-luna, gpt-5-mini (OpenAI chat models)
 - claude-3-opus, claude-3-sonnet (Anthropic chat models)
 - gemini-pro, gemini-1.5-pro (Google chat models)
 - llama-3, mixtral (general LLM models)
@@ -57,7 +57,7 @@ Embedding model names typically contain:
 
 ### Key Rules
 1. ALWAYS check if the node type contains "embeddings" - if so, use an embedding model
-2. If the user mentions a chat model (gpt-4, claude, gemini-pro, etc.) for embeddings, do NOT use it
+2. If the user mentions a chat model (gpt-6.1-terra, claude, gemini-pro, etc.) for embeddings, do NOT use it
 3. Suggest the appropriate embedding model from the same provider instead
 4. When in doubt, use the provider's default embedding model
 

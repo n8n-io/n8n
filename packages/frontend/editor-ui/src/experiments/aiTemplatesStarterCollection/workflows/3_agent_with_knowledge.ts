@@ -135,7 +135,7 @@ export const AGENT_WITH_KNOWLEDGE: WorkflowDataCreate = {
 				model: {
 					__rl: true,
 					mode: 'list',
-					value: 'gpt-4o-mini',
+					value: 'gpt-6.1-terra',
 				},
 				options: {},
 			},

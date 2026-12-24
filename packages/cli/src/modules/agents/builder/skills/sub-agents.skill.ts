@@ -120,7 +120,7 @@ Example shape:
 \`\`\`json
 "subAgents": {
   "modelsByDifficulty": {
-    "low": { "model": "openai/gpt-4o-mini", "credential": "credential-id" },
+    "low": { "model": "openai/gpt-6.1-terra", "credential": "credential-id" },
     "high": { "model": "anthropic/claude-sonnet-5-5", "credential": "credential-id" }
   }
 }
