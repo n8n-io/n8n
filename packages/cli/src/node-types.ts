@@ -88,6 +88,21 @@ export class NodeTypes implements INodeTypes {
 			: undefined;
 	}
 
+	private hasSameMarks(
+		nodeTypeName: string,
+		type: INodeType | IVersionedNodeType,
+		version: number,
+		marks: VersionMarks | undefined,
+	): boolean {
+		try {
+			const other = this.getVersionMarks(nodeTypeName, type, version);
+			return other?.deprecated === marks?.deprecated && other?.hidden === marks?.hidden;
+		} catch {
+			// A soft-excluded version does not exist for the editor.
+			return false;
+		}
+	}
+
 	/**
 	 * Resolves a tool-variant name (`…Tool`/`…HitlTool`) to the base node type it
 	 * is synthesized from, unless a real node with that name exists on disk.
@@ -120,7 +135,15 @@ export class NodeTypes implements INodeTypes {
 		const nodeType = this.loadNodesAndCredentials.getNode(nodeTypeName);
 		const { description } = NodeHelpers.getVersionedNodeType(nodeType.type, version);
 		const descriptionCopy = { ...description };
-		Object.assign(descriptionCopy, this.getVersionMarks(nodeTypeName, nodeType.type, version));
+		const marks = this.getVersionMarks(nodeTypeName, nodeType.type, version);
+		Object.assign(descriptionCopy, marks);
+		// The editor stores the description under every version it lists, so it lists only the
+		// versions that have the same marks.
+		if (Array.isArray(description.version)) {
+			descriptionCopy.version = description.version.filter((v) =>
+				this.hasSameMarks(nodeTypeName, nodeType.type, v, marks),
+			);
+		}
 
 		return {
 			description: descriptionCopy,

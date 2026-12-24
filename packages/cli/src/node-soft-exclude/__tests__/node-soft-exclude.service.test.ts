@@ -272,6 +272,24 @@ describe('NodeSoftExcludeService', () => {
 			expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { entry: 'x@1' });
 		});
 
+		it('applies an ignored entry after a package update adds a newer version, and warns one time', () => {
+			const logger = withList(['x@2']);
+
+			expect(service.markDeprecatedVersions([description('x', [1, 2])])).toEqual([
+				description('x', [1, 2]),
+			]);
+			expect(service.markDeprecatedVersions([description('x', [1, 2])])).toEqual([
+				description('x', [1, 2]),
+			]);
+			expect(logger.warn).toHaveBeenCalledTimes(1);
+
+			expect(service.markDeprecatedVersions([description('x', [1, 2, 3])])).toEqual([
+				description('x', [1, 3]),
+				{ ...description('x', [2]), deprecated: true },
+			]);
+			expect(service.isVersionDeprecatedByAdmin('x', 2)).toBe(true);
+		});
+
 		it('deprecates the whole node when the list names every version', () => {
 			const logger = withList(['x@1', 'x@2']);
 

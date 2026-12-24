@@ -78,7 +78,16 @@ export class NodeSoftExcludeService {
 	private state: SoftExcludeState = emptyState();
 
 	/** The listed versions by exact node type name. `N8N_OVERRIDE_SOFT_EXCLUDE` has no effect on them. */
-	private readonly adminDeprecated = new Map<string, Set<number>>();
+	private readonly listedVersions = new Map<string, Set<number>>();
+
+	/**
+	 * The listed versions that apply. Derived from `listedVersions` on every registry rebuild,
+	 * because a package update can change which version is a node's default or newest.
+	 */
+	private adminDeprecated = new Map<string, Set<number>>();
+
+	/** The entries already reported as a default or newest version, so a rebuild does not repeat the warning. */
+	private readonly reportedEntries = new Set<string>();
 
 	/** The list entries that no loaded node version matched yet. Empty after the first check. */
 	private readonly unverified = new Set<string>();
@@ -99,11 +108,12 @@ export class NodeSoftExcludeService {
 					);
 					continue;
 				}
-				const versions = this.adminDeprecated.get(parsed.name) ?? new Set<number>();
-				this.adminDeprecated.set(parsed.name, versions.add(parsed.version));
+				const versions = this.listedVersions.get(parsed.name) ?? new Set<number>();
+				this.listedVersions.set(parsed.name, versions.add(parsed.version));
 				this.unverified.add(`${parsed.name}@${parsed.version}`);
 			}
 		}
+		this.adminDeprecated = this.copyListedVersions();
 	}
 
 	/**
@@ -158,6 +168,7 @@ export class NodeSoftExcludeService {
 	 * deprecates the whole node, which stays allowed.
 	 */
 	private dropDefaultAndNewestVersions(descriptions: INodeTypeDescription[]) {
+		this.adminDeprecated = this.copyListedVersions();
 		const byName = new Map<string, { versions: number[]; defaultVersion?: number }>();
 		for (const { name, version, defaultVersion } of descriptions) {
 			if (!this.adminDeprecated.has(name)) continue;
@@ -176,13 +187,20 @@ export class NodeSoftExcludeService {
 				Math.max(...versions),
 			])) {
 				if (!listed.delete(version)) continue;
-				this.unverified.delete(`${name}@${version}`);
+				const entry = `${name}@${version}`;
+				this.unverified.delete(entry);
+				if (this.reportedEntries.has(entry)) continue;
+				this.reportedEntries.add(entry);
 				this.logger.warn(
 					'Ignored an entry of N8N_DEPRECATED_NODE_VERSIONS. It is the default or newest version of a node that has other versions, so nodes on it could not move to a supported version. List every version to deprecate the whole node.',
-					{ entry: `${name}@${version}` },
+					{ entry },
 				);
 			}
 		}
+	}
+
+	private copyListedVersions() {
+		return new Map([...this.listedVersions].map(([name, versions]) => [name, new Set(versions)]));
 	}
 
 	registerSource(source: NodeSoftExcludeSource) {

@@ -132,6 +132,18 @@ describe('NodeTypes with soft exclude', () => {
 			expect(listed.hidden).toBeUndefined();
 		});
 
+		it('lists only the versions with the same mark in a description that the editor reads', async () => {
+			await setUp([], withList('n8n-nodes-base.plain@1'));
+
+			// The editor stores a description under every version it lists.
+			expect(nodeTypes.getWithSourcePath('n8n-nodes-base.plain', 1).description.version).toEqual([
+				1,
+			]);
+			expect(nodeTypes.getWithSourcePath('n8n-nodes-base.plain', 2).description.version).toEqual([
+				2,
+			]);
+		});
+
 		it('marks the generated variant of a listed base version', async () => {
 			await setUp([], withList('n8n-nodes-base.risky@1'));
 
