@@ -4,10 +4,10 @@ import {
 	type AgentWebhookAuthentication,
 	type ChatIntegrationDescriptor,
 } from '@n8n/api-types';
-import { N8nCallout, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nCallout, N8nSelect2, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import type { PermissionsRecord } from '@n8n/permissions';
+import { computed } from 'vue';
 
 import type { AgentCredentialOption } from '../../components/AgentCredentialSelect.vue';
 import AgentIntegrationCredentialConnection from '../../components/AgentIntegrationCredentialConnection.vue';
@@ -41,6 +41,21 @@ const AUTHENTICATION_LABELS: Record<AgentWebhookAuthentication, BaseTextKey> = {
 	headerAuth: 'agents.channels.webhook.authentication.headerAuth',
 	jwtAuth: 'agents.channels.webhook.authentication.jwtAuth',
 };
+
+const authenticationItems = computed(() =>
+	AGENT_WEBHOOK_AUTHENTICATIONS.map((option) => ({
+		value: option,
+		label: i18n.baseText(AUTHENTICATION_LABELS[option]),
+	})),
+);
+
+function isWebhookAuthentication(value: unknown): value is AgentWebhookAuthentication {
+	return AGENT_WEBHOOK_AUTHENTICATIONS.some((option) => option === value);
+}
+
+function onAuthenticationChange(value: string | number | undefined) {
+	if (isWebhookAuthentication(value)) authentication.value = value;
+}
 </script>
 
 <template>
@@ -51,21 +66,15 @@ const AUTHENTICATION_LABELS: Record<AgentWebhookAuthentication, BaseTextKey> = {
 					{{ i18n.baseText('agents.channels.webhook.authentication.label') }}
 				</N8nText>
 			</label>
-			<N8nSelect
+			<N8nSelect2
 				id="webhook-authentication"
-				v-model="authentication"
+				:model-value="authentication"
+				:items="authenticationItems"
 				size="medium"
 				:disabled="loading"
-				:teleported="false"
 				data-testid="webhook-authentication"
-			>
-				<N8nOption
-					v-for="option in AGENT_WEBHOOK_AUTHENTICATIONS"
-					:key="option"
-					:value="option"
-					:label="i18n.baseText(AUTHENTICATION_LABELS[option])"
-				/>
-			</N8nSelect>
+				@update:model-value="onAuthenticationChange"
+			/>
 			<N8nCallout
 				v-if="authentication === 'none'"
 				theme="warning"
