@@ -94,6 +94,13 @@ const passedIteration: WorkflowTestCaseResult = {
 			dimension: 'structure',
 			status: 'pass',
 		},
+		{
+			name: 'valid-expressions',
+			description: 'All expressions are valid',
+			kind: 'deterministic',
+			dimension: 'structure',
+			status: 'error',
+		},
 	],
 	buildExpectationResults: [
 		{
@@ -175,6 +182,113 @@ const unverifiedIteration: WorkflowTestCaseResult = {
 	],
 };
 
+const agentScenario: ExecutionScenario = {
+	name: 'order-without-nuts',
+	description: 'The user has an allergy',
+	dataSetup: 'The menu has one salad',
+	successCriteria: '',
+	expectations: ['Suggests the salad'],
+};
+
+const agentTestCase: WorkflowTestCase = {
+	complexity: 'simple',
+	tags: [],
+	datasets: ['full'],
+	executionScenarios: [agentScenario],
+	agentRun: { keepMemory: true },
+};
+
+const agentUsage = { inputTokens: 300, outputTokens: 30, costUsd: 0.5 };
+const agentMemoryConfig = { enabled: true, storage: 'n8n' as const };
+const agentSideCall = {
+	task: 'title' as const,
+	model: 'anthropic/claude-haiku-4-5',
+	inputTokens: 40,
+	outputTokens: 6,
+	cost: 0.25,
+};
+
+const agentVerdict = {
+	expectation: 'order-without-nuts › Suggests the salad',
+	pass: true,
+	reason: 'The Agent suggested the salad.',
+};
+
+const agentIteration: WorkflowTestCaseResult = {
+	testCase: agentTestCase,
+	workflowBuildSuccess: true,
+	agentId: 'agent-1',
+	agentArtifact: {
+		agentId: 'agent-1',
+		config: {
+			name: 'Menu agent',
+			model: 'anthropic/claude-sonnet-4-6',
+			instructions: 'Help the user to order.',
+		},
+		skills: {},
+	},
+	buildExpectationResults: [agentVerdict],
+	executionScenarioResults: [
+		{
+			scenario: agentScenario,
+			success: true,
+			score: 1,
+			reasoning: 'All expectations passed.',
+			expectationResults: [agentVerdict],
+			agentId: 'agent-1',
+			agentTurnCount: 1,
+			durationMs: 5000,
+			agentTranscript: [
+				{
+					userMessage: 'What can I order without nuts?',
+					steps: [{ kind: 'agent-text', text: 'The salad has no nuts.' }],
+				},
+			],
+			agentEvalResult: {
+				runId: 'run-1',
+				success: true,
+				errors: [],
+				finalText: 'The salad has no nuts.',
+				model: 'anthropic/claude-sonnet-4-6',
+				toolCalls: [],
+				modelTurns: [],
+				usage: agentUsage,
+				turnTimings: [
+					{
+						startedAt: '2026-01-01T00:00:00.000Z',
+						firstTokenMs: 400,
+						endMs: 2500,
+						usage: agentUsage,
+					},
+				],
+				subAgentUsage: [
+					{
+						agent: 'agent-2',
+						agentName: 'Menu reader',
+						mode: 'delegated',
+						model: 'anthropic/claude-haiku-4-5',
+						usage: agentUsage,
+					},
+				],
+				sideCallUsage: [agentSideCall],
+				memoryConfig: agentMemoryConfig,
+				memory: {
+					observations: [{ threadId: 'thread-1', marker: 'important', text: 'Nut allergy' }],
+					episodicEntries: [
+						{ content: 'Has a nut allergy', createdAt: '2026-01-01T00:00:00.000Z' },
+					],
+					pendingCandidates: 0,
+					tasks: [{ taskKind: 'episodic', outcome: 'completed' }],
+				},
+				pinnedClock: { now: '2026-01-01T09:00:00.000Z', timezone: 'UTC' },
+				seed: { openingMessage: '', globalContext: '', toolHints: {}, warnings: [] },
+				skippedFeatures: [],
+				mockedCredentials: [],
+			},
+		},
+	],
+};
+
 function writeWorkflowResults(dir: string, iterations: WorkflowTestCaseResult[]): string {
 	return writeEvalResults(
 		aggregateResults(
@@ -186,7 +300,10 @@ function writeWorkflowResults(dir: string, iterations: WorkflowTestCaseResult[])
 		undefined,
 		undefined,
 		undefined,
-		new Map([[testCase, 'signups-to-channel']]),
+		new Map([
+			[testCase, 'signups-to-channel'],
+			[agentTestCase, 'menu-agent'],
+		]),
 		undefined,
 		undefined,
 	).jsonPath;
@@ -266,6 +383,11 @@ const EXAMPLES = [
 		schema: workflowEvalResultsSchema,
 		write: (dir: string) => writeWorkflowResults(dir, [unverifiedIteration, unverifiedIteration]),
 	},
+	{
+		file: 'direct-agent.json',
+		schema: workflowEvalResultsSchema,
+		write: (dir: string) => writeWorkflowResults(dir, [agentIteration]),
+	},
 	{ file: 'routing.json', schema: evalResultsSchema, write: writeRoutingResults },
 	{ file: 'approval-judge.json', schema: evalResultsSchema, write: writeApprovalJudgeResults },
 ];
@@ -340,16 +462,40 @@ const WORKFLOW_FIELDS = [
 ].map((field) => `testCases.0.${field}`);
 
 /** Not in every file, so the schema only checks their type. */
-const OPTIONAL_WORKFLOW_FIELDS = [
-	'testCaseFile',
-	'workflowJson',
-	'buildExpectationResultsPerRun.1.0.attribution',
-	'scenarios.0.runs.0.evalResult',
-	'scenarios.0.runs.0.evalResult.nodeResults',
-	'scenarios.0.runs.1.failureCategory',
-	'scenarios.0.runs.1.attribution',
-	'scenarios.0.runs.1.rootCause',
-].map((field) => `testCases.0.${field}`);
+const OPTIONAL_FIELDS = [
+	...[
+		'testCaseFile',
+		'workflowJson',
+		'workflowChecksPerRun.0.valid-expressions',
+		'buildExpectationResultsPerRun.1.0.attribution',
+		'scenarios.0.runs.0.evalResult',
+		'scenarios.0.runs.0.evalResult.nodeResults',
+		'scenarios.0.runs.1.failureCategory',
+		'scenarios.0.runs.1.attribution',
+		'scenarios.0.runs.1.rootCause',
+	].map((field) => ['workflow-multi-run.json', `testCases.0.${field}`] as const),
+	...[
+		'buildPath',
+		'agentArtifact',
+		'agentArtifactPerRun',
+		'scenarios.0.runs.0.expectationGraded',
+		'scenarios.0.runs.0.agentTurnCount',
+		'scenarios.0.runs.0.durationMs',
+		'scenarios.0.runs.0.transcript',
+		'scenarios.0.runs.0.memoryConfig',
+		'scenarios.0.runs.0.memoryState',
+		'scenarios.0.runs.0.pinnedClock',
+		'scenarios.0.runs.0.sideCallUsage',
+		'scenarios.0.runs.0.sideCallCostUsd',
+		'scenarios.0.runs.0.unpricedSideCalls',
+		'scenarios.0.runs.0.agentEvalResult.model',
+		'scenarios.0.runs.0.agentEvalResult.usage',
+		'scenarios.0.runs.0.agentEvalResult.memoryConfig',
+		'scenarios.0.runs.0.agentEvalResult.memory',
+		'scenarios.0.runs.0.agentEvalResult.turnTimings',
+		'scenarios.0.runs.0.agentEvalResult.subAgentUsage',
+	].map((field) => ['direct-agent.json', `testCases.0.${field}`] as const),
+];
 
 describe('eval-results.json format', () => {
 	const written = new Map<string, string>();
@@ -386,8 +532,8 @@ describe('eval-results.json format', () => {
 		expect(schema.safeParse(withField(read(file), field, retype)).success).toBe(false);
 	});
 
-	it.each(OPTIONAL_WORKFLOW_FIELDS)('rejects a file when %s gets another type', (field) => {
-		const changed = withField(read('workflow-multi-run.json'), field, retype);
+	it.each(OPTIONAL_FIELDS)('rejects %s when %s gets another type', (file, field) => {
+		const changed = withField(read(file), field, retype);
 		expect(workflowEvalResultsSchema.safeParse(changed).success).toBe(false);
 	});
 

@@ -6,7 +6,7 @@
 // `agentEvalResult`) is optional, because the server can be older or newer
 // than this harness.
 //
-// `./examples` has one file for each kind of result, made by the real writers.
+// `./examples` has files that the real writers made.
 // ---------------------------------------------------------------------------
 
 import { z } from 'zod/v3';
@@ -137,10 +137,29 @@ const agentUsageSchema = z
 	})
 	.passthrough();
 
+const memoryStateSchema = z
+	.object({
+		observations: z.array(
+			z.object({ threadId: z.string(), marker: z.string(), text: z.string() }).passthrough(),
+		),
+		episodicEntries: z.array(
+			z.object({ content: z.string(), createdAt: z.string() }).passthrough(),
+		),
+		pendingCandidates: z.number(),
+		tasks: z.array(
+			z
+				.object({ taskKind: z.string(), outcome: z.string(), error: z.string().optional() })
+				.passthrough(),
+		),
+	})
+	.passthrough();
+
 const agentEvalResultSchema = z
 	.object({
 		model: z.string().optional(),
 		usage: agentUsageSchema.optional(),
+		memoryConfig: z.record(z.unknown()).optional(),
+		memory: memoryStateSchema.optional(),
 		turnTimings: z
 			.array(
 				z
@@ -169,23 +188,6 @@ const agentEvalResultSchema = z
 					.passthrough(),
 			)
 			.optional(),
-	})
-	.passthrough();
-
-const memoryStateSchema = z
-	.object({
-		observations: z.array(
-			z.object({ threadId: z.string(), marker: z.string(), text: z.string() }).passthrough(),
-		),
-		episodicEntries: z.array(
-			z.object({ content: z.string(), createdAt: z.string() }).passthrough(),
-		),
-		pendingCandidates: z.number(),
-		tasks: z.array(
-			z
-				.object({ taskKind: z.string(), outcome: z.string(), error: z.string().optional() })
-				.passthrough(),
-		),
 	})
 	.passthrough();
 
@@ -252,7 +254,7 @@ export const workflowEvalResultsSchema = evalResultsSchema.extend({
 			workflowJson: z.record(z.unknown()).optional(),
 			agentArtifact: agentArtifactSchema.optional(),
 			agentArtifactPerRun: z.array(agentArtifactSchema.nullable()).optional(),
-			workflowChecksPerRun: z.array(z.record(z.enum(['pass', 'fail', 'n_a'])).nullable()),
+			workflowChecksPerRun: z.array(z.record(z.enum(['pass', 'fail', 'n_a', 'error'])).nullable()),
 			threadIds: z.array(z.string().nullable()),
 			transcriptPerRun: z.array(transcriptSchema.nullable()),
 			buildErrorPerRun: z.array(z.string().nullable()),

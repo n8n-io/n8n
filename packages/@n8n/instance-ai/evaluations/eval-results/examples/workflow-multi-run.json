@@ -23,6 +23,14 @@
           "fails": 0,
           "nA": 0,
           "errors": 0
+        },
+        "valid-expressions": {
+          "kind": "deterministic",
+          "dimension": "structure",
+          "passes": 0,
+          "fails": 0,
+          "nA": 0,
+          "errors": 1
         }
       }
     }
@@ -58,7 +66,8 @@
       "totalRuns": 2,
       "workflowChecksPerRun": [
         {
-          "no-unreachable-nodes": "pass"
+          "no-unreachable-nodes": "pass",
+          "valid-expressions": "error"
         },
         null
       ],

@@ -1,0 +1,246 @@
+{
+  "schemaVersion": 1,
+  "n8nCommit": "0123456789abcdef0123456789abcdef01234567",
+  "timestamp": "2026-01-01T00:00:00.000Z",
+  "duration": 1234,
+  "totalRuns": 1,
+  "summary": {
+    "testCases": 1,
+    "built": 1,
+    "scenariosTotal": 1,
+    "passAtK": 1,
+    "passHatK": 1,
+    "passRatePerIter": "100%",
+    "notVerified": 0,
+    "notTested": 0
+  },
+  "comparisonStatus": "not_attempted",
+  "testCases": [
+    {
+      "name": "",
+      "testCaseFile": "menu-agent",
+      "buildPath": "agent-direct",
+      "status": "verified",
+      "buildSuccessCount": 1,
+      "agentArtifact": {
+        "agentId": "agent-1",
+        "config": {
+          "name": "Menu agent",
+          "model": "anthropic/claude-sonnet-4-6",
+          "instructions": "Help the user to order."
+        },
+        "skills": {}
+      },
+      "agentArtifactPerRun": [
+        {
+          "agentId": "agent-1",
+          "config": {
+            "name": "Menu agent",
+            "model": "anthropic/claude-sonnet-4-6",
+            "instructions": "Help the user to order."
+          },
+          "skills": {}
+        }
+      ],
+      "totalRuns": 1,
+      "workflowChecksPerRun": [
+        null
+      ],
+      "buildExpectationResultsPerRun": [
+        [
+          {
+            "expectation": "order-without-nuts › Suggests the salad",
+            "pass": true,
+            "reason": "The Agent suggested the salad."
+          }
+        ]
+      ],
+      "buildExpectations": [
+        {
+          "expectation": "order-without-nuts › Suggests the salad",
+          "passCount": 1,
+          "evaluatedCount": 1,
+          "notTestedCount": 0,
+          "passAtK": 1,
+          "passHatK": 1
+        }
+      ],
+      "threadIds": [
+        null
+      ],
+      "transcriptPerRun": [
+        null
+      ],
+      "buildErrorPerRun": [
+        null
+      ],
+      "buildTimeoutPerRun": [
+        null
+      ],
+      "harnessUsagePerRun": [
+        null
+      ],
+      "scenarios": [
+        {
+          "name": "order-without-nuts",
+          "passCount": 0,
+          "evaluatedCount": 0,
+          "totalRuns": 1,
+          "passAtK": 0,
+          "passHatK": 0,
+          "runs": [
+            {
+              "workflowId": null,
+              "agentId": "agent-1",
+              "agentTurnCount": 1,
+              "durationMs": 5000,
+              "transcript": [
+                {
+                  "userMessage": "What can I order without nuts?",
+                  "steps": [
+                    {
+                      "kind": "agent-text",
+                      "text": "The salad has no nuts."
+                    }
+                  ]
+                }
+              ],
+              "expectationGraded": true,
+              "memoryConfig": {
+                "enabled": true,
+                "storage": "n8n"
+              },
+              "memoryState": {
+                "observations": [
+                  {
+                    "threadId": "thread-1",
+                    "marker": "important",
+                    "text": "Nut allergy"
+                  }
+                ],
+                "episodicEntries": [
+                  {
+                    "content": "Has a nut allergy",
+                    "createdAt": "2026-01-01T00:00:00.000Z"
+                  }
+                ],
+                "pendingCandidates": 0,
+                "tasks": [
+                  {
+                    "taskKind": "episodic",
+                    "outcome": "completed"
+                  }
+                ]
+              },
+              "sideCallUsage": [
+                {
+                  "task": "title",
+                  "model": "anthropic/claude-haiku-4-5",
+                  "inputTokens": 40,
+                  "outputTokens": 6,
+                  "cost": 0.25
+                }
+              ],
+              "sideCallCostUsd": 0.25,
+              "unpricedSideCalls": 0,
+              "pinnedClock": {
+                "now": "2026-01-01T09:00:00.000Z",
+                "timezone": "UTC"
+              },
+              "passed": true,
+              "score": 1,
+              "reasoning": "All expectations passed.",
+              "execErrors": [],
+              "agentEvalResult": {
+                "runId": "run-1",
+                "success": true,
+                "errors": [],
+                "finalText": "The salad has no nuts.",
+                "model": "anthropic/claude-sonnet-4-6",
+                "toolCalls": [],
+                "modelTurns": [],
+                "usage": {
+                  "inputTokens": 300,
+                  "outputTokens": 30,
+                  "costUsd": 0.5
+                },
+                "turnTimings": [
+                  {
+                    "startedAt": "2026-01-01T00:00:00.000Z",
+                    "firstTokenMs": 400,
+                    "endMs": 2500,
+                    "usage": {
+                      "inputTokens": 300,
+                      "outputTokens": 30,
+                      "costUsd": 0.5
+                    }
+                  }
+                ],
+                "subAgentUsage": [
+                  {
+                    "agent": "agent-2",
+                    "agentName": "Menu reader",
+                    "mode": "delegated",
+                    "model": "anthropic/claude-haiku-4-5",
+                    "usage": {
+                      "inputTokens": 300,
+                      "outputTokens": 30,
+                      "costUsd": 0.5
+                    }
+                  }
+                ],
+                "sideCallUsage": [
+                  {
+                    "task": "title",
+                    "model": "anthropic/claude-haiku-4-5",
+                    "inputTokens": 40,
+                    "outputTokens": 6,
+                    "cost": 0.25
+                  }
+                ],
+                "memoryConfig": {
+                  "enabled": true,
+                  "storage": "n8n"
+                },
+                "memory": {
+                  "observations": [
+                    {
+                      "threadId": "thread-1",
+                      "marker": "important",
+                      "text": "Nut allergy"
+                    }
+                  ],
+                  "episodicEntries": [
+                    {
+                      "content": "Has a nut allergy",
+                      "createdAt": "2026-01-01T00:00:00.000Z"
+                    }
+                  ],
+                  "pendingCandidates": 0,
+                  "tasks": [
+                    {
+                      "taskKind": "episodic",
+                      "outcome": "completed"
+                    }
+                  ]
+                },
+                "pinnedClock": {
+                  "now": "2026-01-01T09:00:00.000Z",
+                  "timezone": "UTC"
+                },
+                "seed": {
+                  "openingMessage": "",
+                  "globalContext": "",
+                  "toolHints": {},
+                  "warnings": []
+                },
+                "skippedFeatures": [],
+                "mockedCredentials": []
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
