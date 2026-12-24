@@ -3,7 +3,13 @@ import type { OutboundHttp } from '@n8n/backend-network';
 import type { SentryConfig, TracingSourcesConfig } from '@n8n/config';
 import { LOWEST_SHUTDOWN_PRIORITY, ShutdownMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { SpanStatusCode, type Span, type TracerProvider } from '@opentelemetry/api';
+import {
+	ROOT_CONTEXT,
+	SpanStatusCode,
+	trace,
+	type Span,
+	type TracerProvider,
+} from '@opentelemetry/api';
 import type { ErrorReporter } from 'n8n-core';
 import nock from 'nock';
 import { syncBuiltinESMExports } from 'node:module';
@@ -50,6 +56,7 @@ type Export = { headers: Record<string, unknown>; body: string };
 function interceptExport() {
 	const exports: Export[] = [];
 	nock(SENTRY_HOST)
+		.persist()
 		.post(SENTRY_PATH)
 		.reply(function (_uri, body) {
 			const raw = body as string;
@@ -113,6 +120,28 @@ describe('InternalSentryTraces', () => {
 		]) {
 			expect(exports[0].body).toContain(text);
 		}
+	});
+
+	it('sends a kept trace of more than 2,048 spans as a whole', async () => {
+		// The flush must not depend on how fast this machine sends the batches.
+		vi.spyOn(AbortSignal, 'timeout').mockReturnValue(new AbortController().signal);
+		const exports = interceptExport();
+		const { service } = setup();
+		const tracer = service.createProviders().get('n8n-mcp')!.getTracer('n8n-mcp');
+
+		tracer.startActiveSpan('bulk.root', (root) => {
+			const parent = trace.setSpan(ROOT_CONTEXT, root);
+			for (let index = 0; index < 3000; index++) {
+				tracer.startSpan('bulk.child', {}, parent).end();
+			}
+			root.setStatus({ code: SpanStatusCode.ERROR });
+			root.end();
+		});
+		await service.shutdown();
+
+		const sent = exports.map(({ body }) => body).join('');
+		expect(sent.split('bulk.child')).toHaveLength(3001);
+		expect(sent.split('bulk.root')).toHaveLength(2);
 	});
 
 	it('leaves out an empty environment and instance name', async () => {

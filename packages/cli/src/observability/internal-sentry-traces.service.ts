@@ -23,14 +23,15 @@ import { ErrorReporter } from 'n8n-core';
 import { N8N_VERSION, SENTRY_RELEASE } from '@/constants';
 
 import { createInternalSentryExporter } from './internal-sentry-exporter';
-import { InternalSentryRoute } from './internal-sentry-route';
+import { InternalSentryRoute, MAX_HELD_SPANS } from './internal-sentry-route';
 import { INTERNAL_SENTRY_SOURCES } from './internal-sentry-sources';
 
 const SHUTDOWN_FLUSH_TIMEOUT_MS = 5_000;
 
 // All limits and batch settings are explicit, so that no OTEL_* variable changes them.
 const BUFFER_CONFIG: BufferConfig = {
-	maxQueueSize: 2048,
+	// The route sends a whole trace at once.
+	maxQueueSize: MAX_HELD_SPANS,
 	scheduledDelayMillis: 5000,
 	maxExportBatchSize: 512,
 	exportTimeoutMillis: 30_000,
