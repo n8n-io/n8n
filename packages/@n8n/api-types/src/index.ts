@@ -758,6 +758,7 @@ export type {
 	AiPreferencesAppliedPayload,
 	InstanceAiSkillUpdatePayload,
 	InstanceAiErrorEvent,
+	InstanceAiErrorCode,
 	AssistantTracePayload,
 	InstanceAiNodeVersionChange,
 	InstanceAiNodeVersionChangesResult,
