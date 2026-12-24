@@ -5,6 +5,7 @@ import N8nScrollArea from './N8nScrollArea.vue';
 export default {
 	title: 'Core/ScrollArea',
 	component: N8nScrollArea,
+	tags: ['visual'],
 	argTypes: {
 		type: {
 			control: 'select',

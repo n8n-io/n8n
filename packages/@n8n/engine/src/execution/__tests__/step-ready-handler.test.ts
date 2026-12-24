@@ -94,7 +94,7 @@ function makeHandler(
 	responseSender: ExecutionResponseSender = noopExecutionResponseSender,
 	onStepSuspended?: () => void,
 	subExecutionStarter: SubExecutionStarter = makeSubExecutionStarter(),
-	stepJournalStore: StepJournalStore = { appendEntries: vi.fn() },
+	stepJournalStore: StepJournalStore = { appendEntries: vi.fn().mockResolvedValue(null) },
 ): StepReadyHandler {
 	return new StepReadyHandler(
 		executionStore,
@@ -204,7 +204,8 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		renewRoundStep: vi.fn(),
 		acknowledgeStartedRound: vi.fn(),
 		failWaitingStep: vi.fn().mockResolvedValue(true),
-		recordRound: vi.fn().mockResolvedValue(true),
+		scheduleRetry: vi.fn(),
+		recordRound: vi.fn().mockResolvedValue(0),
 		hasRounds: vi.fn().mockResolvedValue(false),
 		loadRound: vi.fn().mockResolvedValue(null),
 		loadAction: vi.fn().mockResolvedValue(null),
@@ -1030,7 +1031,7 @@ describe('StepReadyHandler', () => {
 
 	it('hands the executor a function that appends to the journal of the step with the attempt of its claim', async () => {
 		const stepJournalStore: StepJournalStore = {
-			appendEntries: vi.fn().mockResolvedValue(undefined),
+			appendEntries: vi.fn().mockResolvedValue({ attempt: 2, round: 0 }),
 		};
 		const executor: IStepExecutor = {
 			execute: vi.fn(async ({ appendToJournal }) => {
@@ -1446,8 +1447,10 @@ describe('StepReadyHandler waits', () => {
 			expect(stepStore.failStep).toHaveBeenCalledWith(
 				'step-a',
 				1,
+				// The engine's own error, so the step never runs again.
 				expect.objectContaining({
 					message: expect.stringContaining('declares a wait that can never resume') as string,
+					origin: 'engine',
 				}),
 			);
 			expect(queue.publish).toHaveBeenCalledWith({
@@ -1720,7 +1723,7 @@ describe('StepReadyHandler sub-executions', () => {
 
 		expect(stepStore.failWaitingStep).toHaveBeenCalledWith(
 			'step-a',
-			expect.objectContaining({ name: 'Error', message: 'admittance rejected' }),
+			expect.objectContaining({ name: 'Error', message: 'admittance rejected', origin: 'engine' }),
 		);
 		// The orchestrator announces the failure.
 		expect(publisher.publish).not.toHaveBeenCalledWith(
@@ -1878,7 +1881,7 @@ describe('StepReadyHandler sub-executions', () => {
 		expect(stepStore.failStep).toHaveBeenCalledWith(
 			'step-a',
 			1,
-			expect.objectContaining({ name: 'Error', message: 'admittance rejected' }),
+			expect.objectContaining({ name: 'Error', message: 'admittance rejected', origin: 'engine' }),
 		);
 		// The orchestrator announces the failure.
 		expect(publisher.publish).not.toHaveBeenCalledWith(
@@ -1965,7 +1968,7 @@ describe('StepReadyHandler actions', () => {
 	const failedWith = (message: string) =>
 		expect.objectContaining({ message: expect.stringContaining(message) as string });
 
-	it('records the round and announces it only to the orchestrator when the executor declares actions', async () => {
+	it('records the round and announces it when the executor declares actions', async () => {
 		const { handler, stepStore, executionStore, queue, lifecycleEventPublisher, onStepSuspended } =
 			setup({ actions });
 
@@ -1976,8 +1979,9 @@ describe('StepReadyHandler actions', () => {
 		expect(stepStore.completeStep).not.toHaveBeenCalled();
 		expect(stepStore.failStep).not.toHaveBeenCalled();
 		expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
-		expect(vi.mocked(lifecycleEventPublisher.publish).mock.calls.map(([e]) => e.type)).toEqual([
-			'step:started',
+		expect(vi.mocked(lifecycleEventPublisher.publish).mock.calls.map(([e]) => e)).toEqual([
+			expect.objectContaining({ type: 'step:started', stepId: 'step-a' }),
+			expect.objectContaining({ type: 'step:round-recorded', stepId: 'step-a', round: 0 }),
 		]);
 		expect(onStepSuspended).not.toHaveBeenCalled();
 		expect(executionStore.refreshLiveStatus).not.toHaveBeenCalled();
@@ -1996,7 +2000,7 @@ describe('StepReadyHandler actions', () => {
 				recordRound: vi.fn(async () => {
 					await Promise.resolve();
 					order.push('recordRound');
-					return true;
+					return 0;
 				}),
 			},
 		);
@@ -2011,7 +2015,7 @@ describe('StepReadyHandler actions', () => {
 	});
 
 	it('announces nothing when the round is not recorded', async () => {
-		const stepStore = makeStepStore({}, { recordRound: vi.fn().mockResolvedValue(false) });
+		const stepStore = makeStepStore({}, { recordRound: vi.fn().mockResolvedValue(null) });
 		const { handler, queue, lifecycleEventPublisher } = setup({ actions }, stepStore);
 
 		await handler.handle(event);
@@ -2042,6 +2046,12 @@ describe('StepReadyHandler actions', () => {
 			'step-a',
 			1,
 			failedWith('after it declared actions'),
+		);
+		// The engine's own error, so the step never runs again.
+		expect(stepStore.failStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			expect.objectContaining({ origin: 'engine' }),
 		);
 	});
 
@@ -2559,6 +2569,161 @@ describe('StepReadyHandler lifecycle events', () => {
 		});
 	});
 
+	const roundOfActions: ActionsDeclaration = {
+		actions: [{ nodeId: 'b', inputs: { kind: 'inputItem', itemIndex: 0 }, context: null }],
+		payload: {},
+	};
+
+	it.each([
+		['step:completed', { outputs: [[{ json: { ok: true } }]] }, { attempt: 2, round: 3 }],
+		['step:completed', { outputs: [[{ json: { ok: true } }]] }, undefined],
+		['step:round-recorded', { actions: roundOfActions }, { attempt: 2, round: 0 }],
+		['step:round-recorded', { actions: roundOfActions }, undefined],
+	])('points %s to the journal round of the run %#', async (type, result, journalRef) => {
+		const lifecycleEventPublisher = makeLifecycleEventPublisher();
+		const stepJournalStore: StepJournalStore = {
+			appendEntries: vi.fn().mockResolvedValue(journalRef ?? null),
+		};
+		const executor: IStepExecutor = {
+			execute: vi.fn(async ({ appendToJournal }) => {
+				await appendToJournal(journalRef ? [{ call: 1 }] : []);
+				return result;
+			}),
+		};
+		const handler = makeHandler(
+			makeExecutionStore(),
+			makeStepStore({ attempt: 2 }),
+			makeQueue(),
+			{ v1StepExecutor: executor },
+			lifecycleEventPublisher,
+			noopExecutionResponseSender,
+			undefined,
+			makeSubExecutionStarter(),
+			stepJournalStore,
+		);
+
+		await handler.handle(event);
+
+		const announced = vi
+			.mocked(lifecycleEventPublisher.publish)
+			.mock.calls.map(([e]) => e)
+			.find((e) => e.type === type);
+		expect(announced).toBeDefined();
+		expect(announced && 'journalRef' in announced ? announced.journalRef : undefined).toEqual(
+			journalRef,
+		);
+	});
+
+	it('points step:waiting to the journal round of the run', async () => {
+		const lifecycleEventPublisher = makeLifecycleEventPublisher();
+		const stepJournalStore: StepJournalStore = {
+			appendEntries: vi.fn().mockResolvedValue({ attempt: 2, round: 1 }),
+		};
+		const executor: IStepExecutor = {
+			execute: vi.fn(async ({ appendToJournal }) => {
+				await appendToJournal([{ call: 1 }]);
+				const wait: WaitDeclaration = { resumeBinding: 'execution' };
+				return { wait };
+			}),
+		};
+		const handler = makeHandler(
+			makeExecutionStore(),
+			makeStepStore({ attempt: 2 }),
+			makeQueue(),
+			{ v1StepExecutor: executor },
+			lifecycleEventPublisher,
+			noopExecutionResponseSender,
+			undefined,
+			makeSubExecutionStarter(),
+			stepJournalStore,
+		);
+
+		await handler.handle(event);
+
+		expect(lifecycleEventPublisher.publish).toHaveBeenCalledWith({
+			type: 'step:waiting',
+			...stepFields,
+			journalRef: { attempt: 2, round: 1 },
+		});
+	});
+
+	it('names the declaring step and the round on the events of a spawned step, and its action on the start', async () => {
+		const publisher = makeLifecycleEventPublisher();
+		const stepStore = makeStepStore(
+			{
+				id: 'step-s',
+				nodeId: 'b',
+				iteration: 0,
+				kind: 'spawned',
+				declaringStepId: 'step-a',
+				round: 2,
+				position: 0,
+			},
+			{
+				loadAction: vi.fn().mockResolvedValue({
+					nodeId: 'b',
+					inputs: { kind: 'inputItem', itemIndex: 0 },
+					context: { call: 'call-1' },
+				}),
+				loadStep: vi.fn().mockResolvedValue(stepRow('a', 'running')),
+				loadGraphStepsByKeys: vi.fn().mockResolvedValue({
+					[at('trigger')]: stepRow('trigger', 'completed', [[{ json: {} }]]),
+				}),
+			},
+		);
+		const handler = makeHandler(
+			makeExecutionStore(),
+			stepStore,
+			makeQueue(),
+			{ v1StepExecutor: makeExecutor() },
+			publisher,
+		);
+
+		await handler.handle({ type: 'step:ready', executionId: 'exec-1', stepId: 'step-s' });
+
+		const announced = vi.mocked(publisher.publish).mock.calls.map(([e]) => e);
+		expect(announced.map((e) => e.type)).toEqual(['step:started', 'step:completed']);
+		for (const e of announced) {
+			expect(e).toMatchObject({ stepId: 'step-s', spawnedBy: { stepId: 'step-a' } });
+		}
+		expect(announced[0]).toHaveProperty('actionContext', { call: 'call-1' });
+		expect(announced[1]).not.toHaveProperty('actionContext');
+	});
+
+	it('announces the start with the time before the inputs load', async () => {
+		vi.useFakeTimers({ now: new Date('2026-12-22T10:00:00.000Z') });
+		try {
+			const publisher = makeLifecycleEventPublisher();
+			const stepStore = makeStepStore(
+				{},
+				{
+					loadGraphStepsByKeys: vi.fn().mockImplementation(async () => {
+						vi.setSystemTime(new Date('2026-12-22T10:00:05.000Z'));
+						return await Promise.resolve({
+							[at('trigger')]: stepRow('trigger', 'completed', [{}]),
+						});
+					}),
+				},
+			);
+			const handler = makeHandler(
+				makeExecutionStore(),
+				stepStore,
+				makeQueue(),
+				{ v1StepExecutor: makeExecutor() },
+				publisher,
+			);
+
+			await handler.handle(event);
+
+			expect(vi.mocked(publisher.publish).mock.calls.map(([e]) => [e.type, e.at])).toEqual([
+				['step:started', '2026-12-22T10:00:00.000Z'],
+				['step:completed', '2026-12-22T10:00:05.000Z'],
+			]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it.each<[ResumeCause | null, WaitDeclaration | null, boolean]>([
 		[null, null, true],
 		[{ kind: 'deadline' }, { resumeAt: '2099-01-01T00:00:00.000Z', outputsAtDeadline: [[]] }, true],
@@ -3015,5 +3180,66 @@ describe('StepReadyHandler over loop iterations', () => {
 			/across a loop that has not ended/,
 		);
 		expect(executor.execute).not.toHaveBeenCalled();
+	});
+});
+
+describe('StepReadyHandler retries', () => {
+	it('runs the node again, on fresh inputs, when the deadline of a retry wait dispatches the step', async () => {
+		const stepStore = makeStepStore(
+			{
+				waitDeclaration: { resumeAt: '2020-01-01T00:00:00.000Z', retry: true },
+				resumeCause: { kind: 'deadline' },
+				attempt: 2,
+			},
+			{
+				loadGraphStepsByKeys: vi.fn().mockResolvedValue({
+					[at('trigger')]: stepRow('trigger', 'completed', [{ fresh: true }]),
+				}),
+			},
+		);
+		const queue = makeQueue();
+		const executor = makeExecutor();
+		const handler = makeHandler(makeExecutionStore(), stepStore, queue, {
+			v1StepExecutor: executor,
+		});
+
+		await handler.handle(event);
+
+		expect(executor.execute).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ inputs: [{ fresh: true }] }),
+		);
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			2,
+			[[{ json: { ok: true } }]],
+			null,
+		);
+		expect(queue.publish).toHaveBeenCalledWith({
+			type: 'step:settled',
+			executionId: 'exec-1',
+			stepId: 'step-a',
+		});
+	});
+
+	it('fails the step when the executor itself declares a retry wait', async () => {
+		const stepStore = makeStepStore();
+		const handler = makeHandler(makeExecutionStore(), stepStore, makeQueue(), {
+			v1StepExecutor: makeExecutor({
+				wait: { resumeAt: '2099-01-01T00:00:00.000Z', retry: true },
+			}),
+		});
+
+		await handler.handle(event);
+
+		expect(stepStore.suspendStep).not.toHaveBeenCalled();
+		// The engine's own error, so the step never runs again.
+		expect(stepStore.failStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			expect.objectContaining({
+				message: expect.stringContaining('retry wait') as string,
+				origin: 'engine',
+			}),
+		);
 	});
 });

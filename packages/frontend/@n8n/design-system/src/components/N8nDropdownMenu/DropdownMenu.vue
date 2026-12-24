@@ -44,7 +44,6 @@ const props = withDefaults(defineProps<DropdownMenuProps<T, D>>(), {
 	loadingMore: false,
 	searchable: false,
 	searchMode: 'internal',
-	searchPlaceholder: 'Search...',
 	searchDebounce: 0,
 	emptyText: 'No items',
 	width: '24rem',

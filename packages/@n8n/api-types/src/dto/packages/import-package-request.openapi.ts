@@ -1,5 +1,12 @@
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
+const skillConflictPolicy =
+	'A synced destination Skill always blocks import, even under `skip`. ' +
+	'`fail` rejects a difference in current Skill content. `new-version` applies the source content. ' +
+	'Under either policy, an unmapped source version can create a local version once even if the ' +
+	'content is identical. This requires `skill:update` on a matched Skill. Retries reuse the mapping. ' +
+	'`skip` keeps the current destination content.';
+
 export const importPackageRequestFieldDocs = {
 	preferenceConflictPolicy: {
 		description:
@@ -17,7 +24,7 @@ export const importPackageRequestFieldDocs = {
 		description:
 			'Explicit destination Skill removals as a JSON array. Consumers and source-managed Skills prevent removal.',
 	},
-	package: { description: 'Gzip-compressed tar package (`.n8np`).' },
+	package: { description: 'Gzip-compressed tar package (`.n8np`), format 1 only.' },
 	projectId: {
 		description:
 			"Target project id. Omit or send empty to import workflows and Agents into the caller's personal project. Standalone project Preferences require an explicit projectId, which can name a team or personal project.",
@@ -84,14 +91,14 @@ export const importPackageRequestFieldDocs = {
 	conflictPolicy: {
 		description:
 			'Applies to Agents, workflows, and Skills. `new-version` replaces ' +
-			'matched definitions and saves a changed skill as a new version. ' +
-			'`fail` rejects the import when an Agent or workflow matches, or when a matched skill ' +
-			'has other content. A matched skill with the same content is kept. ' +
-			'`skip` leaves matched definitions and skills unchanged. ' +
+			'matched Agent and workflow definitions. `fail` rejects the import when an Agent or workflow matches. ' +
+			'`skip` leaves matched definitions unchanged. ' +
+			skillConflictPolicy +
+			' Missing versions pinned by Agents can still require `skill:update` under `skip`. ' +
 			'All policies create entities and skills that have no match. ' +
 			'A new version of a project or instance skill applies to all Agents on the instance that ' +
 			'follow the skill, also Agents that are not in the package. ' +
-			'A standalone Skill conflict returns 409 with a `skill-conflict` issue. An Agent Skill dependency conflict returns 422 with an `agent-invalid` issue. ' +
+			'Skill conflicts, including Agent dependencies, return 409 with a `skill-conflict` issue. ' +
 			'Matched workflows also follow the package ' +
 			'archive state under `new-version`; this change needs `workflow:delete`. ' +
 			'This required field replaces `workflowConflictPolicy`. The old field is rejected.',
@@ -315,7 +322,8 @@ export const importPackageSelectionRequestFieldDocs = {
 			'What happens when a selected workflow matches an existing workflow by source id in the ' +
 			'target project. `new-version` (default) updates it and creates a new version; `fail` ' +
 			'rejects the import when any matching workflow exists; `skip` leaves matching workflows ' +
-			'unchanged. An archive state change also needs the `workflow:delete` scope.',
+			'unchanged. An archive state change also needs the `workflow:delete` scope. ' +
+			skillConflictPolicy,
 	},
 	idPolicy: {
 		description:

@@ -15,7 +15,6 @@ import { computed } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import type { GoldCaseUiState } from '@/features/agents/agentGoldCases.store';
-import AgentGoldCaseToggle from './AgentGoldCaseToggle.vue';
 
 interface SessionDropdownData {
 	date: string;
@@ -34,7 +33,7 @@ const props = defineProps<{
 	isDeletingSession?: boolean;
 	showStop?: boolean;
 	stopLoading?: boolean;
-	/** The gold case state of the session. Without it, the header shows no gold case toggle. */
+	/** The gold case state of the session. Without it, the menu shows no gold case item. */
 	goldCaseState?: GoldCaseUiState;
 }>();
 
@@ -68,6 +67,20 @@ const menuItems = computed<Array<DropdownMenuItemProps<string>>>(() => [
 				},
 			] satisfies Array<DropdownMenuItemProps<string>>)
 		: []),
+	...(props.goldCaseState
+		? ([
+				{
+					id: 'gold-case',
+					label: i18n.baseText(
+						props.goldCaseState === 'gold'
+							? 'agentSessions.example.action.remove'
+							: 'agentSessions.example.action.mark',
+					),
+					icon: { type: 'icon', value: 'thumbs-up' },
+					disabled: !props.hasSession,
+				},
+			] satisfies Array<DropdownMenuItemProps<string>>)
+		: []),
 	...(props.canDeleteSession
 		? ([
 				{
@@ -88,6 +101,7 @@ function onMenuSelect(action: string) {
 	if (action === 'export-session' && props.showLangsmithExport && !props.langsmithExportLoading) {
 		emit('langsmith-export');
 	}
+	if (action === 'gold-case' && props.goldCaseState) emit('gold-case-toggle');
 	if (action === 'delete-session' && props.canDeleteSession && !props.isDeletingSession) {
 		emit('delete-session');
 	}
@@ -140,12 +154,6 @@ function onMenuSelect(action: string) {
 			</N8nBreadcrumbs>
 		</div>
 		<div :class="$style.topBarRight">
-			<AgentGoldCaseToggle
-				v-if="props.goldCaseState"
-				variant="pill"
-				:state="props.goldCaseState"
-				@toggle="emit('gold-case-toggle')"
-			/>
 			<N8nTooltip placement="bottom" :content="i18n.baseText('agentSessions.actions')">
 				<N8nDropdownMenu
 					:items="menuItems"

@@ -17,6 +17,7 @@ import {
 	type ExecutionWaitSummary,
 } from '../execution-store';
 import { stepKeyId, type StepKey, type StepSlots, type StepStatus } from '../execution.types';
+import { neverRetry, type RetryDecision } from '../retry-decision';
 import { StepSettledHandler } from '../step-settled-handler';
 import {
 	StepNotFoundError,
@@ -159,6 +160,7 @@ function makeStepStore(
 		acknowledgeStartedRound: vi.fn(),
 		failStep: vi.fn(),
 		failWaitingStep: vi.fn(),
+		scheduleRetry: vi.fn().mockResolvedValue(true),
 		recordRound: vi.fn(),
 		hasRounds: vi.fn(),
 		loadRound: vi.fn(),
@@ -232,6 +234,8 @@ function makeHandler(
 			ErrorWorkflowStarter,
 			'startAfterFailure'
 		>,
+		decideRetry = neverRetry,
+		onRetryScheduled = vi.fn(),
 	} = {},
 ) {
 	const lifecycleEventPublisherFactory = new LifecycleEventPublisherFactory(
@@ -248,6 +252,8 @@ function makeHandler(
 			executionCanceller as CancelExecutionService,
 			logger,
 			errorWorkflowStarter as ErrorWorkflowStarter,
+			decideRetry,
+			onRetryScheduled,
 		),
 		executionStore,
 		stepQueue,
@@ -257,6 +263,7 @@ function makeHandler(
 		executionCanceller,
 		logger,
 		errorWorkflowStarter,
+		onRetryScheduled,
 	};
 }
 
@@ -386,24 +393,19 @@ describe('StepSettledHandler', () => {
 		});
 	});
 
-	it('plans successors while another step has failed, and leaves the failure to its own handler', async () => {
-		// b failed, but settled(c) is handled first. Only b's handler ends the
-		// execution, so c's handler plans as usual.
+	it('does not plan a step that reads a failed step, and leaves the failure to its own handler', async () => {
+		// b failed, but settled(c) is handled first. b's handler can still give
+		// b another run, so m waits for it, and only b's handler ends the execution.
 		const stepStore = makeStepStore({ id: 'step-c', nodeId: 'c' }, {}, [
 			...defaultSummaries,
 			summary('b', 'failed'),
 			summary('c', 'completed', [true]),
 		]);
-		const { handler, executionStore, stepQueue } = makeHandler(stepStore);
+		const { handler, executionStore } = makeHandler(stepStore);
 
 		await handler.handle({ ...event, stepId: 'step-c' });
 
-		expect(stepStore.createGraphSteps).toHaveBeenCalledExactlyOnceWith('exec-1', [
-			{ nodeId: 'm', iteration: 0, status: 'queued' },
-		]);
-		expect(stepQueue.publish).toHaveBeenCalledWith(
-			expect.objectContaining({ type: 'step:ready', stepId: 'step-m' }),
-		);
+		expect(stepStore.createGraphSteps).not.toHaveBeenCalled();
 		expect(executionStore.finishExecution).not.toHaveBeenCalledWith('exec-1', 'failed');
 		expect(stepStore.cancelPendingSteps).not.toHaveBeenCalled();
 	});
@@ -1523,6 +1525,7 @@ describe('StepSettledHandler lifecycle events', () => {
 			iteration: 0,
 			at: expect.any(String) as string,
 			error: { name: 'NodeOperationError', message: 'it broke', stack: 'at trace' },
+			journalRef: { attempt: 1 },
 		});
 		expect(lifecycleEventPublisher.publish).toHaveBeenNthCalledWith(2, {
 			type: 'execution:failed',
@@ -1678,6 +1681,7 @@ describe('StepSettledHandler lifecycle events', () => {
 				stepId: 'step-a',
 				// The row has no error, so the event names the node.
 				error: { name: 'Error', message: 'The node "A" failed' },
+				journalRef: { attempt: 1 },
 			}),
 		);
 		expect(responseSender.send).not.toHaveBeenCalled();
@@ -1705,4 +1709,137 @@ describe('StepSettledHandler lifecycle events', () => {
 			expect(lifecycleEventPublisher.publish).not.toHaveBeenCalled();
 		},
 	);
+});
+
+describe('StepSettledHandler retries', () => {
+	const error = { name: 'NodeApiError', message: 'service unavailable' };
+	const resumeAt = '2099-01-01T00:00:00.000Z';
+	const retry: RetryDecision = () => resumeAt;
+
+	it('never runs a failed step again by default', async () => {
+		const stepStore = makeStepStore({ status: 'failed', error, attempt: 1 });
+		const { handler, executionStore } = makeHandler(stepStore);
+
+		await handler.handle(event);
+
+		expect(stepStore.scheduleRetry).not.toHaveBeenCalled();
+		expect(executionStore.finishExecution).toHaveBeenCalledExactlyOnceWith('exec-1', 'failed');
+	});
+
+	it('gives a failed step another run at the decided time, and announces no failure', async () => {
+		const stepStore = makeStepStore({ status: 'failed', error, attempt: 1 });
+		const decideRetry = vi.fn(retry);
+		const { handler, executionStore, lifecycleEventPublisher, onRetryScheduled } = makeHandler(
+			stepStore,
+			{ decideRetry },
+		);
+
+		await handler.handle(event);
+
+		expect(decideRetry).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'a' }),
+			expect.objectContaining({ id: 'step-a', attempt: 1 }),
+		);
+		expect(stepStore.scheduleRetry).toHaveBeenCalledExactlyOnceWith('step-a', 1, {
+			resumeAt,
+			retry: true,
+		});
+		expect(onRetryScheduled).toHaveBeenCalledOnce();
+		// The step now waits, so the execution can be waiting too.
+		expect(executionStore.refreshLiveStatus).toHaveBeenCalledWith('exec-1');
+		expect(executionStore.finishExecution).not.toHaveBeenCalled();
+		expect(lifecycleEventPublisher.publish).not.toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'step:failed' }),
+		);
+	});
+
+	it.each([
+		['the engine wrote the error itself', { error: { ...error, origin: 'engine' as const } }],
+		[
+			'its sub-execution was cancelled',
+			{
+				resumeCause: {
+					kind: 'subExecution' as const,
+					executionId: 'child',
+					status: 'cancelled' as const,
+					error: { name: 'Error', message: 'cancelled' },
+				},
+			},
+		],
+	])('does not run a failed step again when %s', async (_, overrides) => {
+		const stepStore = makeStepStore({ status: 'failed', error, attempt: 1, ...overrides });
+		const decideRetry = vi.fn(retry);
+		const { handler, executionStore } = makeHandler(stepStore, { decideRetry });
+
+		await handler.handle(event);
+
+		expect(decideRetry).not.toHaveBeenCalled();
+		expect(stepStore.scheduleRetry).not.toHaveBeenCalled();
+		expect(executionStore.finishExecution).toHaveBeenCalledExactlyOnceWith('exec-1', 'failed');
+	});
+
+	it('does not run a failed step again when it declared actions, which is not supported yet', async () => {
+		// CET-1494: the rounds of the failed run would stay on the step.
+		const stepStore = makeStepStore(
+			{ status: 'failed', error, attempt: 1 },
+			{ hasRounds: vi.fn().mockResolvedValue(true) },
+		);
+		const { handler, executionStore } = makeHandler(stepStore, { decideRetry: retry });
+
+		await handler.handle(event);
+
+		expect(stepStore.scheduleRetry).not.toHaveBeenCalled();
+		expect(executionStore.finishExecution).toHaveBeenCalledExactlyOnceWith('exec-1', 'failed');
+	});
+
+	it('does nothing more when another handler of the same failure scheduled the retry first', async () => {
+		// Reconciliation can publish the settled event of a step a second time.
+		const stepStore = makeStepStore(
+			{ status: 'failed', error, attempt: 1 },
+			{ scheduleRetry: vi.fn().mockResolvedValue(false) },
+		);
+		const failed = await stepStore.loadStep('step-a');
+		vi.mocked(stepStore.loadStep)
+			.mockResolvedValueOnce(failed)
+			.mockResolvedValueOnce({ ...failed, status: 'waiting', attempt: 2 });
+		const { handler, executionStore, lifecycleEventPublisher } = makeHandler(stepStore, {
+			decideRetry: retry,
+		});
+
+		await handler.handle(event);
+
+		expect(executionStore.finishExecution).not.toHaveBeenCalled();
+		expect(lifecycleEventPublisher.publish).not.toHaveBeenCalled();
+	});
+
+	it('fails the execution when it ended before the retry was scheduled', async () => {
+		const stepStore = makeStepStore(
+			{ status: 'failed', error, attempt: 1 },
+			{ scheduleRetry: vi.fn().mockResolvedValue(false) },
+		);
+		const { handler, executionStore, lifecycleEventPublisher } = makeHandler(stepStore, {
+			decideRetry: retry,
+		});
+
+		await handler.handle(event);
+
+		expect(executionStore.finishExecution).toHaveBeenCalledExactlyOnceWith('exec-1', 'failed');
+		expect(lifecycleEventPublisher.publish).toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'step:failed', stepId: 'step-a' }),
+		);
+	});
+
+	it('does not ask for a retry in an execution that already ended', async () => {
+		const stepStore = makeStepStore({ status: 'failed', error, attempt: 1 });
+		const decideRetry = vi.fn(retry);
+		const { handler } = makeHandler(stepStore, {
+			decideRetry,
+			executionStore: makeExecutionStore({ status: 'cancelled' }),
+		});
+
+		await handler.handle(event);
+
+		expect(decideRetry).not.toHaveBeenCalled();
+		expect(stepStore.scheduleRetry).not.toHaveBeenCalled();
+	});
 });

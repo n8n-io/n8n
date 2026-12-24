@@ -1,6 +1,7 @@
 import type { AgentTraceCollectionService } from '../agent-trace-collection.service';
 import type { Mocked } from 'vitest';
 import { mockLogger } from '@n8n/backend-test-utils';
+import type { AgentsConfig } from '@n8n/config';
 import type { TransactionRunner } from '@n8n/db';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
@@ -52,6 +53,7 @@ import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import type { EventService } from '@n8n/backend-services';
 import { AgentQueueMetrics } from '../queue/agent-queue-metrics';
+import { runAsAgentTurnJob } from '../queue/agent-turn-job-context';
 import { testCluster } from './test-utils/cluster';
 
 const previewAccess = { accessScope: 'user' as const, ownerId: 'user-1' };
@@ -123,6 +125,7 @@ const projectDeletion = mock<AgentProjectDeletionRepository>();
 const executionMetrics = mock<AgentExecutionMetrics>();
 const traceCollection = mock<AgentTraceCollectionService>();
 const eventService = mock<EventService>();
+const agentsConfig = { turnTimeoutSeconds: 0 } as AgentsConfig;
 projectDeletion.withWritableProject.mockImplementation(
 	async (_projectId, write, ctx = {}) => await write(ctx),
 );
@@ -204,6 +207,7 @@ describe('AgentExecutionService', () => {
 			eventService,
 			testCluster({ instanceKey: 'instance-a' }),
 			new AgentQueueMetrics(),
+			agentsConfig,
 		);
 	});
 
@@ -727,13 +731,13 @@ describe('AgentExecutionService', () => {
 		});
 	});
 
-	async function startSnapshotExecution() {
+	async function startSnapshotExecution(executionId = 'execution-1') {
 		agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
 			thread: makeThread(),
 			created: false,
 		});
 		agentExecutionRepository.saveInContext.mockResolvedValue(
-			mock<AgentExecution>({ id: 'execution-1' }),
+			mock<AgentExecution>({ id: executionId }),
 		);
 		const params = {
 			access: previewAccess,
@@ -955,6 +959,24 @@ describe('AgentExecutionService', () => {
 			expect(agentExecutionRepository.saveInContext).not.toHaveBeenCalled();
 		});
 
+		it('interrupts only the turns of agent turn jobs when asked to', async () => {
+			// A turn of a workflow job, then a turn of an `agent-turns` job.
+			await startSnapshotExecution();
+			await runAsAgentTurnJob(async () => {
+				await startSnapshotExecution('execution-2');
+			});
+			const workflowJobSignal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.findRunningByIds.mockResolvedValue([]);
+
+			expect(service.localExecutionIds({ agentTurnJobsOnly: true })).toEqual(['execution-2']);
+
+			await service.interruptLocalExecutions({ agentTurnJobsOnly: true });
+
+			expect(agentExecutionRepository.findRunningByIds).toHaveBeenCalledWith(['execution-2']);
+			expect(workflowJobSignal.aborted).toBe(false);
+			expect(service.localExecutionIds()).toEqual(['execution-1']);
+		});
+
 		it('interrupts a turn whose reservation passed the check just before shutdown began', async () => {
 			agentExecutionRepository.findRunningByIds.mockResolvedValue([
 				{
@@ -1060,6 +1082,75 @@ describe('AgentExecutionService', () => {
 				source: 'slack',
 				local: true,
 			});
+		});
+
+		it('records a turn that the time limit stopped as an error, not a cancel', async () => {
+			vi.useFakeTimers();
+			agentsConfig.turnTimeoutSeconds = 5;
+			try {
+				await startSnapshotExecution();
+				const signal = service.getAbortSignal('execution-1');
+				agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+
+				vi.advanceTimersByTime(5_000);
+				expect(signal.aborted).toBe(true);
+
+				await service.finalizeExecution('execution-1', {
+					threadId: 'thread-1',
+					agentId: 'agent-1',
+					agentName: 'Agent',
+					projectId: 'project-1',
+					userMessage: 'Run',
+					record: makeMessageRecord({ finishReason: 'cancelled' }),
+				});
+
+				expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
+					'execution-1',
+					expect.objectContaining({
+						status: 'error',
+						error: expect.stringContaining('limit of 5 seconds'),
+					}),
+					{ ownerKey: 'instance-a' },
+					expect.anything(),
+					undefined,
+				);
+			} finally {
+				agentsConfig.turnTimeoutSeconds = 0;
+				vi.useRealTimers();
+			}
+		});
+
+		it('keeps the outcome of a turn that finished just before the time limit fired', async () => {
+			vi.useFakeTimers();
+			agentsConfig.turnTimeoutSeconds = 5;
+			try {
+				await startSnapshotExecution();
+				agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+
+				// The turn sent its finish chunk, then the limit fired during finalization.
+				vi.advanceTimersByTime(5_000);
+				expect(service.getAbortSignal('execution-1').aborted).toBe(true);
+
+				await service.finalizeExecution('execution-1', {
+					threadId: 'thread-1',
+					agentId: 'agent-1',
+					agentName: 'Agent',
+					projectId: 'project-1',
+					userMessage: 'Run',
+					record: makeMessageRecord({ finishReason: 'stop' }),
+				});
+
+				expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
+					'execution-1',
+					expect.objectContaining({ status: 'success', error: null }),
+					{ ownerKey: 'instance-a' },
+					expect.anything(),
+					undefined,
+				);
+			} finally {
+				agentsConfig.turnTimeoutSeconds = 0;
+				vi.useRealTimers();
+			}
 		});
 
 		it('stops local turns with an interrupted error', async () => {
@@ -1526,6 +1617,7 @@ describe('AgentExecutionService', () => {
 				eventService,
 				testCluster({ instanceKey: 'instance-a' }),
 				new AgentQueueMetrics(),
+				agentsConfig,
 			);
 
 			const record = makeMessageRecord({
@@ -1641,6 +1733,7 @@ describe('AgentExecutionService', () => {
 					eventService,
 					testCluster({ instanceKey: 'instance-a' }),
 					new AgentQueueMetrics(),
+					agentsConfig,
 				);
 
 				const record = makeMessageRecord({
@@ -1910,6 +2003,7 @@ describe('AgentExecutionService', () => {
 				tool_call_count: 1,
 				skill_load_count: 0,
 				loaded_skill_ids: [],
+				turn_location: 'main',
 			});
 		});
 
@@ -2439,6 +2533,7 @@ describe('AgentExecutionService', () => {
 				eventService,
 				testCluster({ instanceKey: 'instance-a' }),
 				new AgentQueueMetrics(),
+				agentsConfig,
 			);
 			const partial = [{ type: 'text', content: 'Partial', timestamp: 1, endTime: 2 }] as const;
 			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
@@ -3763,6 +3858,7 @@ describe('AgentExecutionService', () => {
 				eventService,
 				testCluster({ instanceKey: 'instance-a' }),
 				new AgentQueueMetrics(),
+				agentsConfig,
 				wakeupTimerRepository,
 			);
 
