@@ -1,6 +1,11 @@
 import { defineComponent, h, nextTick } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
-import { mockedStore, waitAllPromises } from '@/__tests__/utils';
+import {
+	clickDropdownItem,
+	getDropdownItems,
+	mockedStore,
+	waitAllPromises,
+} from '@/__tests__/utils';
 import * as usersApi from '@n8n/rest-api-client/api/users';
 import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -434,6 +439,39 @@ describe('WorkflowsView', () => {
 			// Reset filters
 			await userEvent.click(getByTestId('workflows-filter-reset'));
 			// Should hide the filter count
+			expect(queryByTestId('resources-list-filters-count')).not.toBeInTheDocument();
+		});
+
+		it('clears the status filter when All is selected', async () => {
+			await router.replace({ query: { status: 'true' } });
+			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
+
+			const { getByTestId, queryByTestId } = renderComponent({ pinia });
+			await waitAllPromises();
+
+			expect(getByTestId('resources-list-filters-count')).toHaveTextContent('1');
+
+			await userEvent.click(getByTestId('resources-list-filters-trigger'));
+			const items = await getDropdownItems(getByTestId('status-dropdown'));
+			const allOption = [...items].find((item) => item.textContent?.trim() === 'All');
+			expect(allOption).toBeDefined();
+			await clickDropdownItem(allOption as Element);
+
+			await waitFor(() => {
+				expect(router.currentRoute.value.query.status).toBeUndefined();
+				expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenLastCalledWith(
+					expect.any(String),
+					expect.any(Number),
+					expect.any(Number),
+					expect.any(String),
+					expect.objectContaining({
+						active: undefined,
+						isArchived: false,
+					}),
+					expect.any(Boolean),
+					expect.any(Boolean),
+				);
+			});
 			expect(queryByTestId('resources-list-filters-count')).not.toBeInTheDocument();
 		});
 
