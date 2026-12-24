@@ -1,3 +1,5 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -117,12 +119,52 @@ export async function planRun(specs, maxRunners, metrics) {
 	return plan;
 }
 
-export async function verifyRun(run) {
-	const result = await schedulerClient()('status', { run });
-	if (result.complete !== true) throw Error('DevHub E2E run is incomplete. Re-run all jobs.');
+function readReceipts() {
+	const dir = process.env.E2E_RECEIPTS;
+	if (!existsSync(dir)) return [];
+	return readdirSync(dir)
+		.filter((file) => file.endsWith('.json'))
+		.map((file) => {
+			const [attempt, , shard] = file.slice(0, -5).split('-');
+			return {
+				...JSON.parse(readFileSync(join(dir, file), 'utf8')),
+				attempt,
+				shard: Number(shard),
+			};
+		});
+}
+
+export function retrySpecs(plan, shard) {
+	const original = readReceipts().filter((receipt) => receipt.attempt === plan.attempt);
+	const own = original.find((receipt) => receipt.shard === shard);
+	if (own) {
+		const retry = own.failed.length ? own.failed : own.specs;
+		return plan.specs.filter((spec) => retry.includes(spec));
+	}
+	const finished = new Set(original.flatMap((receipt) => receipt.specs));
+	const missing = Array.from({ length: plan.shardCount }, (_, i) => i + 1).filter(
+		(id) => !original.some((receipt) => receipt.shard === id),
+	);
+	return plan.specs
+		.filter((spec) => !finished.has(spec))
+		.filter((_, i) => missing[i % missing.length] === shard);
+}
+
+export async function verifyRun(plan, receipts) {
+	if (plan.attempt === process.env.GITHUB_RUN_ATTEMPT) {
+		const result = await schedulerClient()('status', { run: plan.run });
+		if (result.complete === true) return;
+	} else {
+		const finished = new Set(
+			(receipts ?? readReceipts()).flatMap(({ specs, failed }) =>
+				specs.filter((spec) => !failed.includes(spec)),
+			),
+		);
+		if (plan.specs.every((spec) => finished.has(spec))) return;
+	}
+	throw Error('E2E run is incomplete. Re-run failed jobs.');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-	const { run } = JSON.parse(process.env.E2E_SCHEDULER);
-	await verifyRun(run);
+	await verifyRun(JSON.parse(process.env.E2E_SCHEDULER));
 }

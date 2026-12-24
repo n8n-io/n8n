@@ -340,7 +340,12 @@ async function selectImpact() {
 }
 
 function scheduledMatrix(plan, specs) {
-	const scheduler = JSON.stringify({ run: plan.run, specs: plan.specs });
+	const scheduler = JSON.stringify({
+		run: plan.run,
+		specs: plan.specs,
+		attempt: process.env.GITHUB_RUN_ATTEMPT,
+		shardCount: plan.shardCount,
+	});
 	appendFileSync(process.env.GITHUB_OUTPUT, 'scheduler=' + scheduler + '\n');
 	const images = getRequiredImages(
 		specs.flatMap((s) => s.capabilities),

@@ -36,8 +36,13 @@ requests can overlap these intervals and include the initial and final requests.
 If GitHub cannot issue an OIDC token, DevHub is unavailable during planning, or a file
 uses multiple fixture pools, CI uses static shards with the same durations.
 After a dynamic run starts, CI requires all runners to pass and DevHub to confirm
-completion. If the queue is lost or a dynamic job fails, use
-**Re-run all jobs**. A new attempt cannot use the previous queue.
+completion. Each runner saves a small GitHub artifact with its completed and failed files.
+
+Use **Re-run failed jobs** to retry a failed build or shard. If GitHub reuses the matrix,
+runners use the original selection, not the old queue. They retry their failed files and
+split unfinished work among runners that did not finish. If no runner started, they split
+the whole selection. The final check requires results for every selected file across attempts.
+**Re-run all jobs** creates a new plan.
 
 ## Static shard distribution
 

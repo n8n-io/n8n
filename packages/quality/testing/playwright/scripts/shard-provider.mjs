@@ -1,11 +1,14 @@
-import { relative, sep } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 import { schedulerClient } from './devhub-scheduler.mjs';
 import DeferredCurrents from './deferred-currents.mjs';
 
+function specPath(test) {
+	return relative(process.cwd(), test.location.file).split(sep).join('/');
+}
+
 function indexGroups(groups, workerKeys) {
-	const bySpec = Map.groupBy(groups, ([test]) =>
-		relative(process.cwd(), test.location.file).split(sep).join('/'),
-	);
+	const bySpec = Map.groupBy(groups, ([test]) => specPath(test));
 	const poolNames = new Map();
 	const manifest = {};
 	for (const spec of [...bySpec.keys()].sort()) {
@@ -78,7 +81,11 @@ export default class ShardProvider extends DeferredCurrents {
 	async preprocess(params) {
 		await super.preprocess(params);
 		const { suite, testRun } = params;
-		const { run } = JSON.parse(process.env.E2E_SCHEDULER);
+		const { run, attempt } = JSON.parse(process.env.E2E_SCHEDULER);
+		if (attempt !== process.env.GITHUB_RUN_ATTEMPT) {
+			this.drained = true;
+			return;
+		}
 		const runner = process.env.E2E_RUNNER;
 		const workerKeys = new Map(suite.allTests().map((test) => [test.id, testRun.workerKey(test)]));
 		const send = schedulerClient();
@@ -93,7 +100,11 @@ export default class ShardProvider extends DeferredCurrents {
 			const reply = await send('next', { run, runner, ...input });
 			this.lastClaimMs = Math.round(performance.now() - started);
 			this.claimMs += this.lastClaimMs;
-			if (signal.aborted || reply.batch === null) return [];
+			if (signal.aborted) return [];
+			if (reply.batch === null) {
+				this.drained = true;
+				return [];
+			}
 			batch = reply.batch;
 			const selected = assignedGroups(batch, runner, index);
 			this.tests = selected.flat();
@@ -141,7 +152,19 @@ export default class ShardProvider extends DeferredCurrents {
 
 	async onEnd(result) {
 		clearInterval(this.timer);
-		logTimings(attemptsFor(this.suite?.allTests() ?? []), this.claimMs);
+		const tests = this.suite?.allTests() ?? [];
+		logTimings(attemptsFor(tests), this.claimMs);
+		const { E2E_RECEIPTS, GITHUB_RUN_ATTEMPT, E2E_RUNNER } = process.env;
+		if (this.drained && E2E_RECEIPTS) {
+			const files = Map.groupBy(tests, specPath);
+			const specs = [...files.keys()];
+			const failed = specs.filter((spec) => files.get(spec).some((test) => !test.ok()));
+			mkdirSync(E2E_RECEIPTS, { recursive: true });
+			writeFileSync(
+				join(E2E_RECEIPTS, GITHUB_RUN_ATTEMPT + '-' + E2E_RUNNER + '.json'),
+				JSON.stringify({ specs, failed }),
+			);
+		}
 		return await super.onEnd(result);
 	}
 }

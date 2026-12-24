@@ -326,7 +326,7 @@ describe('Shard matrix from one Playwright list pass', () => {
 			0,
 		);
 		expect(readFileSync(output, 'utf8').trim()).toBe(
-			'scheduler=' + JSON.stringify({ run, specs: selected }),
+			'scheduler=' + JSON.stringify({ run, specs: selected, attempt: '1', shardCount: 2 }),
 		);
 	});
 

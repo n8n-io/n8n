@@ -15,12 +15,14 @@ function setup() {
 
 it('fails a green runner set when the broker still has outstanding work', async () => {
 	setup().mockResolvedValueOnce(Response.json({ complete: false, leases: [] }));
-	await expect(verifyRun('run')).rejects.toThrow('incomplete');
+	await expect(verifyRun({ run: 'run', attempt: process.env.GITHUB_RUN_ATTEMPT })).rejects.toThrow(
+		'incomplete',
+	);
 });
 
 it('accepts a complete run without requiring DevHub to store test results', async () => {
 	setup().mockResolvedValueOnce(Response.json({ complete: true, leases: [] }));
-	await verifyRun('run');
+	await verifyRun({ run: 'run', attempt: process.env.GITHUB_RUN_ATTEMPT });
 });
 
 it.each(['connection reset', 'truncated body'])(
@@ -67,4 +69,13 @@ it('falls back without logging a malformed plan response', async () => {
 	setup().mockResolvedValueOnce(new Response('private-response'));
 	await expect(planRun([spec], 1, {})).resolves.toBeUndefined();
 	expect(log.mock.calls.flat().join(' ')).not.toContain('private-response');
+});
+
+it('checks a previous plan against recorded files, not an expired DevHub run', async () => {
+	vi.stubEnv('GITHUB_RUN_ATTEMPT', '2');
+	const plan = { run: 'old', attempt: '1', specs: ['a', 'b'] };
+	const original = { specs: ['a', 'b'], failed: ['b'] };
+	await expect(verifyRun(plan, [])).rejects.toThrow('incomplete');
+	await expect(verifyRun(plan, [original])).rejects.toThrow('incomplete');
+	await verifyRun(plan, [original, { specs: ['b'], failed: [] }]);
 });

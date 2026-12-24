@@ -794,6 +794,19 @@ describe('test-e2e-reusable.yml', () => {
 	const cancelStep = stepNamed(workflow, 'test', 'Cancel Currents run if workflow is cancelled');
 	const revokeStep = stepNamed(workflow, 'test', 'Revoke Currents OIDC credential');
 
+	it('allows a reused schedule but blocks a missing selection before tests start', () => {
+		const guard = stepNamed(workflow, 'test', 'Reject missing scheduler plan');
+		const rejects = (scheduler) =>
+			evaluateStepCondition(
+				guard.if
+					.replaceAll('matrix.schedulerAttempt', "'1'")
+					.replaceAll('github.run_attempt', "'2'"),
+				{ inputs: { scheduler } },
+			);
+		assert.equal(rejects('scheduled'), false);
+		assert.equal(rejects(''), true);
+	});
+
 	it('loads n8n during scheduled image pulls and waits for both before running tests', () => {
 		const steps = workflow.jobs.test.steps;
 		const index = (name) => steps.indexOf(stepNamed(workflow, 'test', name));

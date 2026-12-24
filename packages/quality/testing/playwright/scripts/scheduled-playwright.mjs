@@ -1,9 +1,14 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { retrySpecs } from './devhub-scheduler.mjs';
 
-const { run, specs } = JSON.parse(process.env.E2E_SCHEDULER);
+const plan = JSON.parse(process.env.E2E_SCHEDULER);
 const runner = process.env.E2E_RUNNER;
-if (!runner || !run || !specs?.length) throw Error('Missing DevHub runner or plan');
+if (!runner || !plan.run || !plan.specs?.length) throw Error('Missing DevHub runner or plan');
+const retry = plan.attempt !== process.env.GITHUB_RUN_ATTEMPT;
+const specs = retry ? retrySpecs(plan, Number(runner.split('-')[1])) : plan.specs;
+if (retry) console.log('Re-running %d specs without the previous DevHub queue', specs.length);
+if (!specs.length) process.exit(0);
 if (process.env.CURRENTS_RECORD_KEY) {
 	if (!process.env.CURRENTS_PROJECT_ID || !process.env.CURRENTS_CI_BUILD_ID)
 		throw Error(
