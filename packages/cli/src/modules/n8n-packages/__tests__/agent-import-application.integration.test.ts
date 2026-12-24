@@ -2806,15 +2806,19 @@ describe('Skill snapshot packages', () => {
 		},
 	);
 
-	it('rejects an absent pinned snapshot before writing', async () => {
+	it.each([
+		['pinned', 'missing snapshot'],
+		['current', 'Inconsistent Skill'],
+	] as const)('rejects an absent %s snapshot before writing', async (missing, message) => {
 		const input = snapshotsFixture();
 		const skill = serializedVersionedSkillSchema.parse(
 			input.files['project/skills/shared/skill.json'],
 		);
-		skill.snapshots.shift();
+		if (missing === 'pinned') skill.snapshots.shift();
+		else skill.snapshots.pop();
 		input.files['project/skills/shared/skill.json'] = skill;
 		const before = await readSkillTables();
-		await expect(importSelected(input)).rejects.toThrow('missing snapshot');
+		await expect(importSelected(input)).rejects.toThrow(message);
 		expect(await readSkillTables()).toEqual(before);
 		expect(await agents.count()).toBe(0);
 	});

@@ -12,12 +12,11 @@ import {
 import {
 	LOOSE_PROJECT_SKILLS,
 	projectScopedDirectory,
-	writeManifestEntry,
+	writeSkillManifestEntry,
 } from '../../io/manifest-entry';
 import type { PackageWriter } from '../../io/package-writer';
 import type { ManifestEntry } from '../../spec/manifest.schema';
 import {
-	packageSkillName,
 	serializedVersionedSkillSchema,
 	type SerializedSkillSnapshot,
 } from '../../spec/serialized/skill-snapshot.schema';
@@ -127,18 +126,7 @@ export class SkillExporter {
 				ownerProjectId && !request.projectTargetsById?.size
 					? LOOSE_PROJECT_SKILLS
 					: projectScopedDirectory('skills', ownerProjectId, request.projectTargetsById);
-			entries.push(
-				await writeManifestEntry(
-					request.writer,
-					'skills',
-					directory,
-					{
-						id,
-						name: packageSkillName(serialized),
-					},
-					serialized,
-				),
-			);
+			entries.push(await writeSkillManifestEntry(request.writer, directory, serialized));
 		}
 		return { entries, snapshotIds };
 	}

@@ -137,7 +137,18 @@ Pins include their exact saved content. Direct selections and followers include 
 Export identities use `originVersionId ?? id`. Synced Skills
 use saved content without source access. Workflow mentions in Skill snapshots keep their source IDs.
 
-With `includeSkillAvailability`, each Skill file also carries `availableToAssistant` and
+Each Skill uses two files in the same target directory. Git does not need a
+committed manifest to read the pair. The files have one package entry.
+
+- `skill.json` contains `snapshots`. Each snapshot keeps its `versionId` with its `skill`
+  (name, description, instructions and supporting files) and `frontmatter`. Agent pins
+  refer to these UUIDs, not to array positions.
+- `skill-metadata.json` contains `id` and the optional `currentVersionId`.
+  The directory determines the scope.
+  A current UUID must identify a snapshot in the content file. A pins-only export can
+  omit the current UUID. Preview and import validate both files before planning writes.
+
+With `includeSkillAvailability`, the metadata file also carries `availableToAssistant` and
 `availableToMCP`. Import sets them when it uses the package content: a kept destination keeps its
 switches, and `fail` blocks a switch change. A switch change alone is an update without a new
 version.

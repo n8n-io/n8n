@@ -173,7 +173,25 @@ export async function writeAgentPackageFixture(
 	fixture: AgentPackageFixture,
 ): Promise<void> {
 	await writer.writeFile('manifest.json', JSON.stringify(fixture.manifest));
-	for (const [path, content] of Object.entries(fixture.files)) {
+	for (const [path, content] of Object.entries(fixtureFiles(fixture))) {
 		await writer.writeFile(path, typeof content === 'string' ? content : JSON.stringify(content));
 	}
+}
+
+export function fixtureFiles(fixture: AgentPackageFixture) {
+	const files = { ...fixture.files };
+	for (const [path, content] of Object.entries(fixture.files)) {
+		if (
+			path.endsWith('/skill.json') &&
+			content &&
+			typeof content === 'object' &&
+			'snapshots' in content &&
+			'id' in content
+		) {
+			const { snapshots, ...metadata } = content;
+			files[path] = { snapshots };
+			files[path.replace(/skill\.json$/, 'skill-metadata.json')] = metadata;
+		}
+	}
+	return files;
 }
