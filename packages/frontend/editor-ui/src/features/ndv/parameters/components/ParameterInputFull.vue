@@ -783,6 +783,7 @@ function removeOverride(clearField = false) {
 	position: absolute;
 	bottom: 100%;
 	right: 0;
+	padding-bottom: var(--spacing--4xs);
 	z-index: 1;
 	opacity: 0;
 	transition: opacity 100ms ease-in;
