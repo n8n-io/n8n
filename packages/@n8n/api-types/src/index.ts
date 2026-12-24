@@ -640,6 +640,8 @@ export {
 	instanceAiEvalAgentApprovalPolicySchema,
 	instanceAiEvalSeedAgentSchema,
 	instanceAiEvalSeedKnowledgeFileSchema,
+	instanceAiEvalSeedKnowledgeCollectionSchema,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_COUNT,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES,
@@ -675,6 +677,8 @@ export {
 	type InstanceAiEvalAgentTurnTiming,
 	type InstanceAiEvalAgentUsage,
 } from './schemas/instance-ai-eval-agent-usage.schema';
+
+export { findSeedKnowledgeCollectionIssues } from './schemas/instance-ai-eval-seed-knowledge-collection-issues';
 
 export type {
 	InstanceAiPromptConfiguration,
@@ -883,6 +887,7 @@ export type {
 	InstanceAiEvalSeedDataTable,
 	InstanceAiEvalSeedAgent,
 	InstanceAiEvalSeedKnowledgeFile,
+	InstanceAiEvalSeedKnowledgeCollection,
 	InstanceAiEvalSeedFolder,
 } from './schemas/instance-ai.schema';
 

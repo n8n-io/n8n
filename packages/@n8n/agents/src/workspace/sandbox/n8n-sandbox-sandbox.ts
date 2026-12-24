@@ -130,7 +130,7 @@ export class N8nSandboxServiceSandbox extends BaseSandbox {
 					env: this.compactEnv(options?.env),
 					workdir: options?.cwd,
 					timeoutMs: options?.timeout ?? this.timeout,
-					abortSignal: options?.abortSignal,
+					signal: options?.abortSignal,
 					onStdout: options?.onStdout,
 					onStderr: options?.onStderr,
 				}),

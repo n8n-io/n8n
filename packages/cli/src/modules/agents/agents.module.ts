@@ -56,6 +56,11 @@ export class AgentsModule implements ModuleInterface {
 		// class-decoration time — nothing else references this service.
 		await import('./agent-workflow-tool-resume.service.js');
 
+		const { limitPlatformWebhookBodySize } = await import(
+			'./integrations/platform-webhook-body-limit.js'
+		);
+		limitPlatformWebhookBodySize();
+
 		await import('./agents-catalog.controller.js');
 		await import('./agent-threads.controller.js');
 		await import('./agent-attention-flags.controller.js');
@@ -428,6 +433,7 @@ export class AgentsModule implements ModuleInterface {
 		const { AgentTask } = await import('./entities/agent-task.entity.js');
 		const { AgentWakeupTimer } = await import('./entities/agent-wakeup-timer.entity.js');
 		const { AgentTaskRunLock } = await import('./entities/agent-task-run-lock.entity.js');
+		const { AgentTurnRequest } = await import('./entities/agent-turn-request.entity.js');
 		const { AgentBudgetSpend } = await import('./entities/agent-budget-spend.entity.js');
 		const { AgentBudgetAppliedCall } = await import(
 			'./entities/agent-budget-applied-call.entity.js'
@@ -481,6 +487,7 @@ export class AgentsModule implements ModuleInterface {
 			AgentTask,
 			AgentWakeupTimer,
 			AgentTaskRunLock,
+			AgentTurnRequest,
 			AgentBudgetSpend,
 			AgentBudgetAppliedCall,
 			AgentTaskSnapshot,

@@ -23,6 +23,7 @@ import type { AgentChatSurface, AgentSessionMode } from './utils/agent-thread-ac
 import { isAgentExecutionInterrupted } from './agent-execution-interrupted.error';
 import { AgentExecutionRecordingError } from './agent-execution-recording.error';
 import { AgentTurnAlreadyRunningError } from './agent-turn-already-running.error';
+import { AgentTurnTimeoutError } from './agent-turn-timeout.error';
 import { AgentChatExecutionService } from './agent-chat-execution.service';
 import { SESSION_STOPPED_REASON } from './agent-session-stop-reason';
 import { AgentKnowledgeUsageTracker } from './agent-knowledge-usage-tracker';
@@ -529,10 +530,15 @@ export class AgentTurnExecutionService {
 			if (!isAbortError(state.executionError) && !isAgentExecutionInterrupted(state.executionError))
 				return false;
 		}
-		return (
-			turn.options.abortSignal?.aborted === true ||
-			(!state.receivedFinish && !recorder.suspended && recorder.getMessageRecord().error === null)
-		);
+		const signal = turn.options.abortSignal;
+		const completedOrSuspended = state.receivedFinish || recorder.suspended;
+		if (
+			signal?.aborted === true &&
+			!(completedOrSuspended && signal.reason instanceof AgentTurnTimeoutError)
+		) {
+			return true;
+		}
+		return !completedOrSuspended && recorder.getMessageRecord().error === null;
 	}
 
 	/** Store the new files of the sandbox `outputs/` before the turn ends, for each status. */
@@ -618,6 +624,11 @@ export class AgentTurnExecutionService {
 			if (cause instanceof AgentTurnAlreadyRunningError) throw cause;
 			throw new AgentExecutionRecordingError({ phase: 'create', cause, executionError });
 		}
+	}
+
+	/** Aborts when the execution is stopped or runs longer than the turn time limit. */
+	getAbortSignal(executionId: string): AbortSignal {
+		return this.agentExecutionService.getAbortSignal(executionId);
 	}
 
 	async finalizeExecution(args: {

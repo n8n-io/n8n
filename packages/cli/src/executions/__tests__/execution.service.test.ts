@@ -2171,7 +2171,7 @@ describe('ExecutionService', () => {
 	describe('getExecutionTags', () => {
 		it('should return mapped tags for an accessible execution', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOne.mockResolvedValue({
+			executionAnnotationRepository.findWithTagsByExecutionId.mockResolvedValue({
 				tags: [
 					{
 						id: 'tag-1',
@@ -2204,18 +2204,19 @@ describe('ExecutionService', () => {
 	describe('updateExecutionTags', () => {
 		it('should overwrite tags and return the updated list', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOneOrFail
-				.mockResolvedValueOnce({ id: 42 } as never)
-				.mockResolvedValueOnce({
-					tags: [
-						{
-							id: 'tag-1',
-							name: 'A',
-							createdAt: new Date('2025-01-01'),
-							updatedAt: new Date('2025-01-01'),
-						},
-					],
-				} as never);
+			executionAnnotationRepository.findByExecutionIdOrFail.mockResolvedValueOnce({
+				id: 42,
+			} as never);
+			executionAnnotationRepository.findWithTagsByExecutionIdOrFail.mockResolvedValueOnce({
+				tags: [
+					{
+						id: 'tag-1',
+						name: 'A',
+						createdAt: new Date('2025-01-01'),
+						updatedAt: new Date('2025-01-01'),
+					},
+				],
+			} as never);
 
 			const result = await executionService.updateExecutionTags('1', ['tag-1'], ['wf-1']);
 
@@ -2232,7 +2233,7 @@ describe('ExecutionService', () => {
 
 		it('should map a foreign-key-constraint violation to NotFoundError for missing tags', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOneOrFail.mockResolvedValue({ id: 42 } as never);
+			executionAnnotationRepository.findByExecutionIdOrFail.mockResolvedValue({ id: 42 } as never);
 			annotationTagMappingRepository.overwriteTags.mockRejectedValue(
 				new QueryFailedError(
 					'INSERT',
@@ -2250,7 +2251,7 @@ describe('ExecutionService', () => {
 
 		it('should let a non-foreign-key QueryFailedError propagate instead of mapping it to a 404', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOneOrFail.mockResolvedValue({ id: 42 } as never);
+			executionAnnotationRepository.findByExecutionIdOrFail.mockResolvedValue({ id: 42 } as never);
 			const dbError = new QueryFailedError(
 				'INSERT',
 				[],

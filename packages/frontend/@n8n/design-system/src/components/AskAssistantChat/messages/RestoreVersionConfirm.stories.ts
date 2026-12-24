@@ -4,6 +4,7 @@ import RestoreVersionConfirm from './RestoreVersionConfirm.vue';
 
 export default {
 	title: 'Areas/Assistant/RestoreVersionConfirm',
+	tags: ['visual'],
 	component: RestoreVersionConfirm,
 	parameters: {
 		docs: {

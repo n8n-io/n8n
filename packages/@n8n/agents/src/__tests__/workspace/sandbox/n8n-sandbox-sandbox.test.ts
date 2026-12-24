@@ -348,6 +348,17 @@ describe('getInstructions()', () => {
 	});
 });
 
+describe('executeCommand() cancellation', () => {
+	it('forwards the abort signal to the sandbox client', async () => {
+		const sandbox = new N8nSandboxServiceSandbox(makeDefaultOptions());
+		const { signal } = new AbortController();
+
+		await sandbox.executeCommand('ls', [], { abortSignal: signal });
+
+		expect(mockExec).toHaveBeenLastCalledWith('sb-123', expect.objectContaining({ signal }));
+	});
+});
+
 describe('executeCommand() env merging', () => {
 	it('merges constructor env with per-command env', async () => {
 		const sandbox = new N8nSandboxServiceSandbox({

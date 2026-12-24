@@ -51,7 +51,11 @@ import {
 	linkProjectToPromotionEnvironment,
 	type PromotionEnvironmentSummary,
 } from '../promotionsSettings.api';
-import { promotionEnvironmentBranch, promotionRepositoryLabel } from '../promotionsSettings.utils';
+import {
+	promotionDirectionIcon,
+	promotionEnvironmentBranch,
+	promotionRepositoryLabel,
+} from '../promotionsSettings.utils';
 
 const i18n = useI18n();
 const toast = useToast();
@@ -96,8 +100,17 @@ const directionItems = computed(() =>
 		label: i18n.baseText(`settings.promotions.projectEnvironments.direction.${value}`),
 	})),
 );
+// The same arrows as the Direction column, so each choice shows which way the changes move.
 const addItems = computed(() =>
-	directionItems.value.map(({ value, label }) => ({ id: value, label })),
+	directionItems.value.map(({ value, label }, index) => ({
+		id: value,
+		label,
+		icon: promotionDirectionIcon[value],
+		description: i18n.baseText(
+			`settings.promotions.projectEnvironments.direction.${value}.description`,
+		),
+		divided: index > 0,
+	})),
 );
 
 /** Only the projects that use an environment, because a filter on any other project shows nothing. */
@@ -347,35 +360,54 @@ async function onChangeOutdated() {
 	await focusRowMenu();
 }
 
-async function onProjectChanged() {
+async function onProjectChanged(stillInDefaultRepository: boolean) {
 	const change = projectChange.value;
 	projectChange.value = undefined;
 	await reloadEnvironments();
-	if (change?.to) showAddedToast(change.environment, change.to);
+	if (change?.to) showAddedToast(change.environment, change.to, stillInDefaultRepository);
 	else if (change?.from) showRemovedToast(change.environment, change.from);
 	await focusRowMenu();
 }
 
-function showChangeToast(environment: PromotionEnvironmentSummary, message: string) {
+function showChangeToast(
+	environment: PromotionEnvironmentSummary,
+	message: string,
+	warning = false,
+) {
 	toast.showMessage({
 		title: i18n.baseText('settings.promotions.projectEnvironments.project.toast.title', {
 			interpolate: { environment: environment.name },
 		}),
 		message: `${message} ${i18n.baseText('settings.promotions.projectEnvironments.project.toast.reminder')}`,
-		type: 'success',
+		type: warning ? 'warning' : 'success',
+		...(warning && { duration: 0 }),
 	});
 }
 
-function showAddedToast(environment: PromotionEnvironmentSummary, project: { name: string }) {
-	showChangeToast(
-		environment,
-		i18n.baseText(
-			environment.direction === 'promote'
-				? 'settings.promotions.projectEnvironments.project.toast.added.promote'
-				: 'settings.promotions.projectEnvironments.project.toast.added.apply',
-			{ interpolate: { project: project.name, environment: environment.name } },
-		),
+function showAddedToast(
+	environment: PromotionEnvironmentSummary,
+	project: { name: string },
+	stillInDefaultRepository = false,
+) {
+	const added = i18n.baseText(
+		environment.direction === 'promote'
+			? 'settings.promotions.projectEnvironments.project.toast.added.promote'
+			: 'settings.promotions.projectEnvironments.project.toast.added.apply',
+		{ interpolate: { project: project.name, environment: environment.name } },
 	);
+	if (!stillInDefaultRepository) {
+		showChangeToast(environment, added);
+		return;
+	}
+	const defaultName = defaultEnvironmentNames.value[environment.direction];
+	const notRemoved = defaultName
+		? i18n.baseText('settings.promotions.projectEnvironments.project.toast.added.notRemoved', {
+				interpolate: { default: defaultName },
+			})
+		: i18n.baseText(
+				'settings.promotions.projectEnvironments.project.toast.added.notRemovedWithoutName',
+			);
+	showChangeToast(environment, `${added} ${notRemoved}`, true);
 }
 
 function showRemovedToast(environment: PromotionEnvironmentSummary, project: { name: string }) {
@@ -571,6 +603,8 @@ async function onRemoved() {
 			<div :class="$style.spacer" />
 			<N8nActionDropdown
 				:items="addItems"
+				icon-size="small"
+				width="15rem"
 				placement="bottom-end"
 				data-test-id="promotion-project-environments-add"
 				@select="add"
@@ -600,6 +634,8 @@ async function onRemoved() {
 			<template #additionalContent>
 				<N8nActionDropdown
 					:items="addItems"
+					icon-size="small"
+					width="15rem"
 					placement="bottom"
 					data-test-id="promotion-project-environments-empty-add"
 					@select="add"

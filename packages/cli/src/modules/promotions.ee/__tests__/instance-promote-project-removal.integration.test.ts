@@ -604,45 +604,70 @@ describe('Linking a project to its own Promote environment', () => {
 		expect(linkedEvents()).toEqual([]);
 	});
 
-	it.each([
-		{
-			case: 'the remote is not reachable',
-			message: /^Could not complete the Git operation/,
-			cause: async () => {
-				await rename(remoteUrl, `${remoteUrl}.offline`);
-				return async () => await rename(`${remoteUrl}.offline`, remoteUrl);
-			},
-		},
-		{
-			case: 'the remote rejects the push',
-			message:
-				/^The Git host rejected the push\. .*base branch of the instance Promote environment\. .*branch protection and push rules.*provider credentials to push/,
-			cause: async () => {
-				const hook = path.join(remoteUrl, 'hooks', 'pre-receive');
-				await writeFile(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-				return async () => await rm(hook);
-			},
-		},
-	])(
-		'fails with the Git error when $case, and links after the cause is fixed',
-		async ({ message, cause }) => {
-			const before = await head();
-			const fix = await cause();
+	it('fails and saves nothing when another Git error occurs, and links after the cause is fixed', async () => {
+		const gitService = Container.get(PromotionsGitService);
+		const commitAndPush = gitService.commitAndPush.bind(gitService);
+		let concurrent = '';
+		vi.spyOn(gitService, 'commitAndPush').mockImplementationOnce(async (...args) => {
+			const tree = (await git(remoteUrl).raw(['rev-parse', 'main^{tree}'])).trim();
+			concurrent = (
+				await createFixtureGit(remoteUrl, {
+					config: ['user.name=n8n test', 'user.email=n8n-test@example.com'],
+				}).raw(['commit-tree', tree, '-p', 'main', '-m', 'Concurrent'])
+			).trim();
+			await git(remoteUrl).raw(['update-ref', 'refs/heads/main', concurrent]);
+			return await commitAndPush(...args);
+		});
 
-			const response = await link(ownPromote.id, orders.id);
-			await fix();
+		const response = await link(ownPromote.id, orders.id);
 
-			expect(response.status).toBe(400);
-			expect(response.body.message).toMatch(message);
-			expect(await head()).toBe(before);
-			expect(await linkRows()).toEqual([]);
-			expect(linkedEvents()).toEqual([]);
+		expect(response.status).toBe(400);
+		expect(response.body.message).toMatch(
+			/^The branch on the Git host has changes that n8n does not have yet/,
+		);
+		expect(await head()).toBe(concurrent);
+		expect(await linkRows()).toEqual([]);
+		expect(linkedEvents()).toEqual([]);
 
-			expect((await link(ownPromote.id, orders.id)).status).toBe(200);
-			expect(await commitsSince(before)).toBe(1);
-		},
-		30_000,
-	);
+		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
+		expect(await commitsSince(concurrent)).toBe(1);
+	}, 30_000);
+
+	it('saves the link with a warning when the Git host refuses the push, and the next Promote of the default environment removes the project', async () => {
+		const before = await head();
+		const hook = path.join(remoteUrl, 'hooks', 'pre-receive');
+		await writeFile(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+
+		const response = await link(ownPromote.id, orders.id);
+		await rm(hook);
+
+		expect(response.status, JSON.stringify(response.body)).toBe(200);
+		expect(response.body).toEqual({
+			projectId: orders.id,
+			environmentId: ownPromote.id,
+			warnings: [
+				{
+					message: expect.stringMatching(
+						/^The Git host rejected the push to the base branch of the default Promote environment, .*still holds the project\. The next Promote of the default environment includes its removal\.$/,
+					),
+				},
+			],
+		});
+		expect(await head()).toBe(before);
+		expect(await linkRows()).toEqual([
+			{ projectId: orders.id, environmentId: ownPromote.id, direction: 'promote' },
+		]);
+		expect(linkedEvents()).toHaveLength(1);
+		expect(linkedEvents()[0][1]).not.toHaveProperty('commitSha');
+		expect(linkedEvents()[0][1]).not.toHaveProperty('instanceEnvironmentId');
+
+		const promoted = await Container.get(PromotionsService).promote(defaultEnvironment.id, owner, {
+			commitMessage: 'Next',
+		});
+		expect(promoted.status).toBe('promoted');
+		const manifest = await branchManifest();
+		expect(manifest.projects?.map(({ id }) => id)).toEqual([billing.id]);
+	}, 30_000);
 
 	it('reports a new link once', async () => {
 		expect((await link(ownPromote.id, orders.id)).status).toBe(200);

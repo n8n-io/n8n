@@ -17,6 +17,7 @@
     "lint:fix": "oxlint --fix"
   },
   "dependencies": {
+    "@clack/core": "^1.6.0",
     "@clack/prompts": "^1.9.0",
     "@n8n/utils": "workspace:*",
     "bcryptjs": "catalog:",

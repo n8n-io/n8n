@@ -45,7 +45,11 @@ import {
 import { PromotionEnvironmentResolver } from './promotion-environment.resolver';
 import { ApplyPreviewService } from './apply-preview.service';
 import { PromotePreviewService } from './promote-preview.service';
-import { exportInstancePackage, type InstancePackage } from './instance-package';
+import {
+	applyComparisonShas,
+	exportInstancePackage,
+	type InstancePackage,
+} from './instance-package';
 import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
 import {
 	LocalPackageEntities,
@@ -53,6 +57,7 @@ import {
 	type LocalTag,
 } from './local-package-entities.service';
 import { PromotionsService } from './promotions.service';
+import { applyComparisonSha } from './workflow-blob-without-credential-names';
 
 const PROMOTION_SCOPES = {
 	promote: 'promotions:promote',
@@ -189,7 +194,9 @@ export class PromotionChangeService {
 		const instanceIndex = indexSide(
 			{
 				manifest: instance.manifest,
-				blobByPath: blobsByPath(instance.files),
+				// The same SHAs as the preview, so the detail of an unchanged resource has its revision.
+				blobByPath:
+					direction === 'apply' ? applyComparisonShas(instance) : blobsByPath(instance.files),
 				ownedCredentials,
 				visibleCredentialIds,
 			},
@@ -254,7 +261,7 @@ export class PromotionChangeService {
 			projectIds,
 		);
 		const instanceIndex = indexProjects(
-			{ manifest: instance.manifest, blobByPath: blobsByPath(instance.files) },
+			{ manifest: instance.manifest, blobByPath: applyComparisonShas(instance) },
 			projectIds,
 		);
 		const hiddenKeys = await unreadableCredentialKeys(user, keys, branchIndex, instanceIndex);
@@ -364,6 +371,9 @@ export class PromotionChangeService {
 			const branchSide = branchDetailSide(
 				branchContent,
 				fromBranch?.type === 'credential' ? branchCredentials.get(fromBranch.id) : undefined,
+				direction === 'apply' && fromBranch
+					? (content) => applyComparisonSha(fromBranch.path, content)
+					: gitBlobSha,
 			);
 			const instanceSide: DetailSide = fromInstance
 				? {
@@ -439,16 +449,18 @@ export function derivedCredentials(
 
 /**
  * One side of a resource on the branch. A credential shows its copy in the derived package,
- * without the values that Apply does not write. The revision stays the blob SHA of the file.
+ * without the values that Apply does not write. The revision stays the SHA of the file, which
+ * `sha` computes as the preview of the same direction does.
  */
 export function branchDetailSide(
 	content: string | undefined,
 	derivedCredential: SerializedCredential | undefined,
+	sha: (content: string) => string = gitBlobSha,
 ): DetailSide {
 	if (content === undefined) return { content: null, blobSha: null };
 	return {
 		content: derivedCredential ? JSON.stringify(derivedCredential) : content,
-		blobSha: gitBlobSha(content),
+		blobSha: sha(content),
 	};
 }
 
