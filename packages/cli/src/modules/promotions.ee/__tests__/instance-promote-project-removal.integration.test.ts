@@ -1431,6 +1431,30 @@ describe('A failure after the pushed removal from the repository of a Promote en
 		expect(unlinkedEvents()).toEqual([]);
 	}, 60_000);
 
+	it('Remove environment stops with 503 and keeps the environment when the lock is lost while n8n reads an empty list of links', async () => {
+		emit.mockClear();
+		const controller = new AbortController();
+		const restoreLease = abortableLease(() => ownPromote.id, controller.signal);
+		const links = linkRepository();
+		const findLinks = links.findLinksByEnvironmentIds.bind(links);
+		const linksSpy = vi
+			.spyOn(links, 'findLinksByEnvironmentIds')
+			.mockImplementation(async (...args) => {
+				const found = await findLinks(...args);
+				controller.abort();
+				return found;
+			});
+
+		const response = await deleteEnvironment(ownPromote.id);
+		restoreLease();
+		linksSpy.mockRestore();
+
+		expect(response.status, JSON.stringify(response.body)).toBe(503);
+		expect(
+			await Container.get(PromotionEnvironmentRepository).findExistingIds([ownPromote.id], {}),
+		).toEqual(new Set([ownPromote.id]));
+	});
+
 	it.each(actions)(
 		'$action says so when the database write fails after the push, and a retry finishes without a second commit',
 		async ({ run, kept, gone, failed, failWrite }) => {

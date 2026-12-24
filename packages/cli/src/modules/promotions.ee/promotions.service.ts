@@ -558,15 +558,13 @@ export class PromotionsService {
 	): Promise<ProjectLeaveOutcome> {
 		throwIfLockLost(signal);
 		const input = await this.resolver.resolveForEnvironment(environmentId, 'promote');
-		const outcome = await this.pushProjectRemoval(
+		return await this.pushProjectRemoval(
 			input,
 			project,
 			actor,
 			signal,
 			PROJECT_NOT_REMOVED_WARNING,
 		);
-		if (!outcome.commitSha) throwIfLockLost(signal);
-		return outcome;
 	}
 
 	private async pushProjectRemoval(

@@ -756,10 +756,7 @@ export class PromotionEnvironmentsService {
 				AFTER_PUSHED_REMOVAL.unlink,
 				{ environmentId, projectId: project.id, userId: user.id },
 				signal,
-				async () => {
-					throwIfLockLost(signal);
-					return await this.linkRepository.unlinkProject(project.id, environmentId);
-				},
+				async () => await this.linkRepository.unlinkProject(project.id, environmentId),
 			);
 			return { removed, removal };
 		});
@@ -773,7 +770,7 @@ export class PromotionEnvironmentsService {
 		write: () => Promise<T>,
 	): Promise<T> {
 		try {
-			if (commitSha) throwIfLockLost(signal);
+			throwIfLockLost(signal);
 			return await write();
 		} catch (error) {
 			if (!commitSha) throw error;
