@@ -8,6 +8,18 @@ describe('TracingSourcesConfig', () => {
 		vi.unstubAllEnvs();
 	});
 
+	describe('internalSentryTracesEnabled', () => {
+		test('is off when the switch is not set', () => {
+			expect(Container.get(TracingSourcesConfig).internalSentryTracesEnabled).toBe(false);
+		});
+
+		test('is on when the switch is true', () => {
+			vi.stubEnv('N8N_INTERNAL_SENTRY_TRACES_ENABLED', 'true');
+
+			expect(Container.get(TracingSourcesConfig).internalSentryTracesEnabled).toBe(true);
+		});
+	});
+
 	describe('microsoftAgent365ExportEnabled', () => {
 		test('is on when neither switch is set', () => {
 			expect(Container.get(TracingSourcesConfig).microsoftAgent365ExportEnabled).toBe(true);
