@@ -406,6 +406,29 @@ describe('renderBody', () => {
 		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
 	});
 
+	it('lists the findings that the rebuilt base adds', () => {
+		const body = renderBody(
+			[
+				{
+					source: 'RUNTIME_IMAGE',
+					pinned: 'n8nio/base:26.13.0-a@sha256:1',
+					newest: 'n8nio/base:26.13.0-b@sha256:2',
+					publishedAt: '2026-11-24T02:30:00Z',
+					runUrl: 'https://github.com/n8n-io/n8n/actions/runs/7',
+					gateSkipped: false,
+					platforms: [{ platform: 'linux/amd64', removed: [openssh, tiff], added: [musl] }],
+				},
+			],
+			{ runUrl: 'https://github.com/n8n-io/n8n/actions/runs/8' },
+		);
+		const addedAt = body.indexOf('Added findings:');
+		assert.ok(addedAt > body.indexOf('Removed findings:'));
+		assert.match(
+			body.slice(addedAt),
+			/\| CVE-3 \| HIGH \| musl \| 1\.0-r0 \| 1\.1-r0 \| linux\/amd64 \|/,
+		);
+	});
+
 	it('makes the PR not ready for auto-merge when a rebuilt image skipped the gate', () => {
 		const change = (source, gateSkipped) => ({
 			source,
