@@ -69,20 +69,32 @@ function compact(item: Json): Json {
 	);
 }
 
+/**
+ * The channel of a search result. Slack node 2.7 and later search with
+ * `assistant.search.context`, whose results carry flat `channel_id` and `channel_name`
+ * instead of a `channel` object.
+ */
+function searchChannel(message: Json): Json | undefined {
+	if (isObject(message.channel)) return message.channel;
+	if (message.channel_id === undefined) return undefined;
+	return { id: message.channel_id, name: message.channel_name };
+}
+
 export function slimSlackMessage(message: Json): Json {
-	const text = str(message.text) ?? textOfBlocks(message.blocks);
+	const text = str(message.text) ?? str(message.content) ?? textOfBlocks(message.blocks);
 	const botProfile = isObject(message.bot_profile) ? message.bot_profile : undefined;
 	const edited = isObject(message.edited) ? message.edited : undefined;
-	const channel = isObject(message.channel) ? message.channel : undefined;
+	const channel = searchChannel(message);
 
 	return compact({
-		ts: message.ts,
+		ts: message.ts ?? message.message_ts,
 		thread_ts: message.thread_ts,
-		user: message.user,
+		user: message.user ?? message.author_user_id,
 		username: message.username,
 		bot_id: message.bot_id,
 		bot_name: str(botProfile?.name),
 		app_id: message.app_id,
+		bot: message.is_author_bot === true ? true : undefined,
 		subtype: message.subtype,
 		text: text ? cut(text, SLIM_TEXT_MAX_CHARS) : undefined,
 		reply_count: message.reply_count,
@@ -119,13 +131,14 @@ export function slimSlackMessage(message: Json): Json {
  * helpers: which thread, how many replies, a person or a bot. About 80 characters.
  */
 export function listSlackMessage(message: Json): Json {
-	const channel = isObject(message.channel) ? message.channel : undefined;
+	const channel = searchChannel(message);
 	return compact({
-		ts: message.ts,
+		ts: message.ts ?? message.message_ts,
 		thread_ts: message.thread_ts,
 		reply_count: message.reply_count,
-		user: message.user,
+		user: message.user ?? message.author_user_id,
 		bot_id: message.bot_id,
+		bot: message.is_author_bot === true ? true : undefined,
 		subtype: message.subtype,
 		// Search results name the channel, so a search counts the user's messages per channel.
 		channel: channel ? compact({ id: channel.id, name: channel.name }) : undefined,

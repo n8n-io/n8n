@@ -91,6 +91,10 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
   also keeps `channel.id` and `channel.name`, so a `from:me` search counts the
   user's messages per channel without their text. It works for these two
   reads only.
+- **Count with search version 2.6:** for the `from:me` count, call
+  `read_node` with Slack node version 2.6 and `returnAll: true`: it pages
+  through every match. Version 2.7 and later search another way and return
+  at most 50 results per call, so a month of messages comes back cut off.
 - **Slim messages:** `read_node` returns each Slack message slim: `ts`,
   `thread_ts`, `user` or `username`, `bot_id`, `bot_name`, `app_id`,
   `subtype`, `text` (up to 4,000 characters, then marked shortened; taken from

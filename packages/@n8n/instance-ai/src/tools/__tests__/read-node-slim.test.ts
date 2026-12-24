@@ -147,6 +147,34 @@ describe('listOnly', () => {
 		);
 	});
 
+	it('counts a Slack 2.7 search result, which carries flat channel fields', () => {
+		const result = {
+			author_name: 'someone',
+			author_user_id: 'U123',
+			team_id: 'T1',
+			channel_id: 'C1',
+			channel_name: 'support',
+			message_ts: '2.0',
+			content: 'my message',
+			is_author_bot: false,
+			permalink: 'https://example.slack.com/archives/C1/p2',
+		};
+		expect(listSlackMessage(result)).toEqual({
+			ts: '2.0',
+			user: 'U123',
+			channel: { id: 'C1', name: 'support' },
+		});
+		expect(listSlackMessage({ ...result, channel_id: 'D9', channel_name: 'U999' })).toMatchObject({
+			dm: true,
+		});
+		expect(slimSlackMessage(result)).toMatchObject({
+			ts: '2.0',
+			user: 'U123',
+			text: 'my message',
+			channel: { id: 'C1', name: 'support' },
+		});
+	});
+
 	it('keeps the channel of a search result, to count messages per channel', () => {
 		expect(
 			listSlackMessage({

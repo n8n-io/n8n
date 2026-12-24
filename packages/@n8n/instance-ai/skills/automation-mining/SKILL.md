@@ -176,7 +176,8 @@ access check:
 
 - **Slack**: the user's own messages per channel, with `message` → `search`,
   query `from:me after:<day before window> before:<day after window>`,
-  `listOnly: true`, paged by week until every message is counted (a cut-off
+  `listOnly: true`, Slack node version 2.6 with `returnAll: true` (2.7
+  returns at most 50), paged by week until every message is counted (a cut-off
   search is not a count). Each result carries `channel.id` and
   `channel.name`; keep the IDs. A result marked `dm: true` is a direct
   message: drop it from the count and never read that conversation.
