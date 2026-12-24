@@ -17,8 +17,10 @@ import {
 	WorkflowRepository,
 	WorkflowHistoryRepository,
 	UserRepository,
+	WorkflowDependency,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource, IsNull } from '@n8n/typeorm';
 import type { NodesConfig } from '@n8n/config';
 import type { ContentImportContext, PolicyViolation } from '@n8n/decorators';
 import type { INode, INodeType } from 'n8n-workflow';
@@ -27,7 +29,7 @@ import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { DeprecatedNodesError } from '@/errors/response-errors/deprecated-nodes.error';
-import type { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
+import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
 import type { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
@@ -101,11 +103,69 @@ describe('ImportService', () => {
 			'WorkflowTagMapping',
 			'WorkflowHistory',
 			'WorkflowPublishHistory',
+			'WorkflowDependency',
 		]);
 	});
 
 	afterAll(async () => {
 		await testDb.terminate();
+	});
+
+	describe('re-import of an older export', () => {
+		const nodeOfType = (type: string): INode => ({
+			id: uuid(),
+			name: type,
+			type,
+			typeVersion: 1,
+			position: [0, 0],
+			parameters: {},
+		});
+
+		test('should not lower the version counter, and should index the imported nodes', async () => {
+			const workflowIndexService = Container.get(WorkflowIndexService);
+			const service = new ImportService(
+				mock(),
+				Container.get(CredentialsRepository),
+				tagRepository,
+				mock(),
+				mock(),
+				workflowIndexService,
+				mock(),
+				Container.get(UserRepository),
+				mockWorkflowService,
+				mockPolicyEnforcementService,
+				sharedWorkflowRepository,
+				workflowRepository,
+				mock(),
+			);
+			// The export was made at version 1. The workflow was then changed to version 5.
+			const exported = await createWorkflow({
+				nodes: [nodeOfType('n8n-nodes-base.manualTrigger')],
+			});
+			const newerNodes = [nodeOfType('n8n-nodes-base.errorTrigger')];
+			await workflowRepository.update(exported.id, { nodes: newerNodes, versionCounter: 5 });
+			await workflowIndexService.updateIndexForDraft({
+				...exported,
+				nodes: newerNodes,
+				versionCounter: 5,
+			});
+
+			await service.importWorkflows(
+				[{ ...exported, versionCounter: 1 }],
+				ownerPersonalProject.id,
+				owner.id,
+				{},
+			);
+
+			const stored = await workflowRepository.findOneByOrFail({ id: exported.id });
+			expect(stored.versionCounter).toBeGreaterThan(5);
+			const draftRows = await Container.get(DataSource).getRepository(WorkflowDependency).findBy({
+				workflowId: exported.id,
+				dependencyType: 'nodeType',
+				publishedVersionId: IsNull(),
+			});
+			expect(draftRows.map((row) => row.dependencyKey)).toEqual(['n8n-nodes-base.manualTrigger']);
+		});
 	});
 
 	test('should import credless and tagless workflow', async () => {

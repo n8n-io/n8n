@@ -5,7 +5,6 @@ import { Service } from '@n8n/di';
 import { ResponseError, UserError } from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
-import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { WorkflowService } from '@/workflows/workflow.service';
 
@@ -28,7 +27,6 @@ export class CliWorkflowPublisher {
 		private readonly ownershipService: OwnershipService,
 		private readonly workflowService: WorkflowService,
 		private readonly authRolesService: AuthRolesService,
-		private readonly workflowIndexService: WorkflowIndexService,
 		private readonly logger: Logger,
 	) {}
 
@@ -38,21 +36,10 @@ export class CliWorkflowPublisher {
 			throw new UserError(REPUBLISH_NOT_SUPPORTED);
 		}
 
-		const published = await this.workflowService.activateWorkflow(
-			await this.instanceOwner(),
-			workflowId,
-			{ versionId, source: 'cli' },
-		);
-
-		// Only a main instance listens to `workflow-activated` and indexes the published version.
-		// Lists that filter by trigger node type read that index, so index it here.
-		if (published.activeVersionId && published.activeVersion) {
-			await this.workflowIndexService.updateIndexForPublished(
-				published,
-				published.activeVersionId,
-				published.activeVersion.nodes,
-			);
-		}
+		await this.workflowService.activateWorkflow(await this.instanceOwner(), workflowId, {
+			versionId,
+			source: 'cli',
+		});
 	}
 
 	async unpublish(workflowId: string): Promise<void> {

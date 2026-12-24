@@ -23,8 +23,10 @@ import {
 	WorkflowRepository,
 	WorkflowTagMappingRepository,
 	ProjectRepository,
+	WorkflowDependency,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { UserError } from '@n8n/errors';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { INode, INodeType } from 'n8n-workflow';
@@ -62,6 +64,7 @@ import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-hi
 import { WorkflowValidationService } from '@/workflows/workflow-validation.service';
 import { ErrorWorkflowValidationService } from '@/workflows/error-workflow-validation.service';
 import { WorkflowService } from '@/workflows/workflow.service';
+import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
 
 import { createCustomRoleWithScopeSlugs, cleanupRolesAndScopes } from '../shared/db/roles';
 import { createOwner, createMember } from '../shared/db/users';
@@ -149,7 +152,7 @@ beforeAll(async () => {
 		Container.get(ExecutionBlockedWorkflowsProviderProxy), // executionBlockedWorkflowsProvider
 		mock(),
 		Container.get(ProjectScopeService), // projectScopeService
-		mock(),
+		Container.get(WorkflowIndexService), // workflowIndexService
 		Container.get(WorkflowVersionedSettingsService), // WorkflowVersionedSettingsService
 		mock(), // workflowCustomFields
 	);
@@ -183,6 +186,7 @@ afterEach(async () => {
 		'WorkflowPublishedVersion',
 		'WorkflowPublicationRetryState',
 		'WorkflowPublicationOutbox',
+		'WorkflowDependency',
 		'WorkflowEntity',
 		'WorkflowHistory',
 		'WorkflowPublishHistory',
@@ -528,6 +532,20 @@ describe('activateWorkflow()', () => {
 			{ kind: 'user', user: expect.objectContaining({ id: owner.id }) },
 		);
 		expect(updatedWorkflow.activeVersionId).toBe(workflow.versionId);
+	});
+
+	test('should index the node types of the activated version', async () => {
+		const owner = await createOwner();
+		const workflow = await createWorkflowWithHistory({}, owner);
+
+		await workflowService.activateWorkflow(owner, workflow.id);
+
+		const rows = await Container.get(DataSource).getRepository(WorkflowDependency).findBy({
+			workflowId: workflow.id,
+			publishedVersionId: workflow.versionId,
+			dependencyType: 'nodeType',
+		});
+		expect(rows.map((row) => row.dependencyKey)).toEqual(workflow.nodes.map((node) => node.type));
 	});
 
 	test('should activate current workflow version if no version provided', async () => {
@@ -1484,6 +1502,25 @@ describe('publishAsSystem()', () => {
 		// No lifecycle hook fires: the workflow's active state did not change, and
 		// hook consumers must not observe a phantom user-less activation.
 		expect(externalHooks.run).not.toHaveBeenCalled();
+	});
+
+	it('indexes the node types of the system-authored version', async () => {
+		const owner = await createOwner();
+		const workflow = await createActiveWorkflow({}, owner);
+
+		const result = await workflowService.publishAsSystem(
+			workflow.id,
+			{ nodes: systemNodes(), connections: {} },
+			workflow.activeVersionId as string,
+		);
+
+		if (!result.published) throw new Error('expected a publish');
+		const rows = await Container.get(DataSource).getRepository(WorkflowDependency).findBy({
+			workflowId: workflow.id,
+			publishedVersionId: result.versionId,
+			dependencyType: 'nodeType',
+		});
+		expect(rows.map((row) => row.dependencyKey)).toEqual(['n8n-nodes-base.scheduleTrigger']);
 	});
 
 	it('returns superseded for a workflow without an active version and writes nothing', async () => {

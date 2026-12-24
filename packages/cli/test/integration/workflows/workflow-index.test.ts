@@ -137,13 +137,12 @@ describe('WorkflowIndexService Integration', () => {
 		await setActiveVersion(savedWorkflow.id, publishedVersionId);
 		savedWorkflow.activeVersionId = publishedVersionId;
 
-		// Index the published version
-		eventService.emit('workflow-activated', {
-			user: createUserPayload(owner),
-			workflow: savedWorkflow,
-			workflowId: savedWorkflow.id,
-			publicApi: false,
-		});
+		// Index the published version, as `WorkflowService` does on publish
+		await workflowIndexService.updateIndexForPublished(
+			savedWorkflow,
+			publishedVersionId,
+			savedWorkflow.nodes,
+		);
 
 		// Wait for both draft and published entries to be indexed with their expected content
 		await retryUntil(async () => {
@@ -223,7 +222,7 @@ describe('WorkflowIndexService Integration', () => {
 		});
 	});
 
-	describe('workflow-activated event (published version indexing)', () => {
+	describe('published version indexing', () => {
 		it('should keep draft and published dependencies separate', async () => {
 			const owner = await createOwner();
 			const { workflow, publishedVersionId } = await createAndIndexDraftAndPublishedWorkflow(owner);
@@ -334,6 +333,39 @@ describe('WorkflowIndexService Integration', () => {
 			expect(getDependencyKeys(publishedDeps, 'webhookPath')).toContain('my-webhook');
 		});
 
+		it('should index the other workflows when a node has no parameters', async () => {
+			// The public API accepts a node without `parameters`.
+			const nodeWithoutParameters = {
+				id: 'node-4',
+				name: 'Execute Workflow',
+				type: 'n8n-nodes-base.executeWorkflow',
+				typeVersion: 1,
+				position: [0, 0],
+			} as unknown as INode;
+			const errorTriggerNode: INode = {
+				id: 'node-5',
+				name: 'Error Trigger',
+				type: 'n8n-nodes-base.errorTrigger',
+				typeVersion: 1,
+				position: [0, 0],
+				parameters: {},
+			};
+			const workflowWithoutParameters = await createWorkflow({ nodes: [nodeWithoutParameters] });
+			const errorWorkflow = await createWorkflow({ nodes: [errorTriggerNode] });
+			// `createWorkflow` writes index rows. Remove them, so that `buildIndex` has work to do.
+			await workflowDependencyRawRepo.delete({});
+
+			await workflowIndexService.buildIndex();
+
+			const deps = await workflowDependencyRawRepo.find({
+				where: { dependencyType: 'nodeType', publishedVersionId: IsNull() },
+			});
+			const keysOf = (workflowId: string) =>
+				deps.filter((d) => d.workflowId === workflowId).map((d) => d.dependencyKey);
+			expect(keysOf(workflowWithoutParameters.id)).toEqual(['n8n-nodes-base.executeWorkflow']);
+			expect(keysOf(errorWorkflow.id)).toEqual(['n8n-nodes-base.errorTrigger']);
+		});
+
 		it('should remove published dependencies of unpublished workflows', async () => {
 			const publishedWorkflow = await createWorkflow({ nodes: [httpRequestNode] });
 			await createWorkflowHistory(publishedWorkflow);
@@ -442,12 +474,11 @@ describe('WorkflowIndexService Integration', () => {
 			await createWorkflowHistory({ ...workflow, versionId: publishedVersionId });
 			await setActiveVersion(workflow.id, publishedVersionId);
 			workflow.activeVersionId = publishedVersionId;
-			eventService.emit('workflow-activated', {
-				user: createUserPayload(owner),
+			await workflowIndexService.updateIndexForPublished(
 				workflow,
-				workflowId: workflow.id,
-				publicApi: false,
-			});
+				publishedVersionId,
+				workflow.nodes,
+			);
 			await retryUntil(async () => {
 				const deps = await workflowDependencyRawRepo.find({
 					where: { workflowId: workflow.id, publishedVersionId },

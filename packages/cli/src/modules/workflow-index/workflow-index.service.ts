@@ -58,19 +58,8 @@ export class WorkflowIndexService {
 		this.eventService.on('workflow-deleted', async ({ workflowId }) => {
 			await this.removeDependenciesForWorkflow(workflowId);
 		});
-		this.eventService.on('workflow-activated', async ({ workflow }) => {
-			if (workflow.activeVersionId === null) {
-				this.logger.warn(
-					`Workflow ${workflow.id} activated with null activeVersionId. Skipping index update.`,
-				);
-				return;
-			}
-			await this.updateIndexForPublished(
-				workflow,
-				workflow.activeVersionId,
-				workflow.activeVersion?.nodes ?? workflow.nodes,
-			);
-		});
+		// `WorkflowService` writes the index of a published version itself, because not every
+		// process that publishes listens to events.
 		this.eventService.on('workflow-deactivated', async ({ workflow, workflowId }) => {
 			if (workflow.activeVersionId !== null) return;
 			await this.removePublishedDependenciesForWorkflow(workflowId);
@@ -252,10 +241,21 @@ export class WorkflowIndexService {
 			async (span) => {
 				nodes.forEach((node) => {
 					this.addNodeTypeDependencies(node, dependencyUpdates);
-					this.addCredentialDependencies(node, dependencyUpdates);
-					this.addDataTableDependencies(node, dependencyUpdates);
-					this.addWorkflowCallDependencies(node, dependencyUpdates);
-					this.addWebhookPathDependencies(node, dependencyUpdates);
+					// A node with unexpected content must not stop the indexing of the workflow,
+					// or of the workflows after it in `buildIndex`. Lists that filter by node type
+					// read this index.
+					try {
+						this.addCredentialDependencies(node, dependencyUpdates);
+						this.addDataTableDependencies(node, dependencyUpdates);
+						this.addWorkflowCallDependencies(node, dependencyUpdates);
+						this.addWebhookPathDependencies(node, dependencyUpdates);
+					} catch (e) {
+						const error = ensureError(e);
+						this.logger.warn(
+							`Failed to index node ${node.id} of workflow ${workflowId}: ${error.message}`,
+						);
+						this.errorReporter.warn(error);
+					}
 				});
 
 				this.addErrorWorkflowDependency(settings, dependencyUpdates);
@@ -437,7 +437,7 @@ export class WorkflowIndexService {
 		if (node.parameters?.['source'] === 'url') {
 			return undefined; // The sub-workflow is provided via a URL, so no dependency to track.
 		}
-		if (!('workflowId' in node.parameters)) {
+		if (!node.parameters || !('workflowId' in node.parameters)) {
 			// This happens when the node is first added to the canvas.
 			return undefined; // The workflowId is not present in the parameters, so no dependency to track.
 		}
