@@ -32,13 +32,15 @@ export function useTestWorldValues(
 	/** Values that did not come from the test world: saved, typed or in a list of the real service. */
 	const trusted = new Set<string>();
 
-	function onList(path: string, items: INodePropertyOptions[], fromTestWorld: boolean) {
-		for (const item of items) {
-			const key = parameterValueKey({ path: normalizeParameterPath(path), value: item.value });
-			if (fromTestWorld) listed.set(key, listItemLabel(item));
-			else trusted.add(key);
-		}
-		if (fromTestWorld) return;
+	const listKey = (path: string, { value }: INodePropertyOptions) =>
+		parameterValueKey({ path: normalizeParameterPath(path), value });
+
+	function onTestWorldList(path: string, items: INodePropertyOptions[]) {
+		for (const item of items) listed.set(listKey(path, item), listItemLabel(item));
+	}
+
+	function onRealList(path: string, items: INodePropertyOptions[]) {
+		for (const item of items) trusted.add(listKey(path, item));
 		testWorldValues.value = testWorldValues.value.filter(
 			(value) => !trusted.has(parameterValueKey(value)),
 		);
@@ -48,10 +50,8 @@ export function useTestWorldValues(
 		if (name !== 'getNodeParameterOptions' && name !== 'getResourceLocatorResults') return;
 		const [{ path, nodeTypeAndVersion }] = args;
 		if (nodeTypeAndVersion.name !== node.value?.type) return;
-		const fromTestWorld = nodeTypesStore.isParameterListSourceActive;
-		after((list) =>
-			onList(path, Array.isArray(list) ? list : (list?.results ?? []), fromTestWorld),
-		);
+		if (nodeTypesStore.isParameterListSourceActive) return;
+		after((list) => onRealList(path, Array.isArray(list) ? list : (list?.results ?? [])));
 	});
 	onScopeDispose(stopListening);
 
@@ -84,5 +84,5 @@ export function useTestWorldValues(
 
 	const message = computed(() => testWorldValuesMessage(i18n, testWorldValues.value));
 
-	return { testWorldValues, message };
+	return { testWorldValues, message, onTestWorldList };
 }

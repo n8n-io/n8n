@@ -7,6 +7,7 @@ import type { CredentialsFinderService, TelemetryProxy } from '@n8n/backend-serv
 import type { CredentialsRepository, SharedWorkflowRepository, User } from '@n8n/db';
 import nock from 'nock';
 import { DataTable } from 'n8n-nodes-base/dist/nodes/DataTable/DataTable.node';
+import { GoogleCalendar } from 'n8n-nodes-base/dist/nodes/Google/Calendar/GoogleCalendar.node';
 import { Linear } from 'n8n-nodes-base/dist/nodes/Linear/Linear.node';
 import { Postgres } from 'n8n-nodes-base/dist/nodes/Postgres/Postgres.node';
 import { Slack } from 'n8n-nodes-base/dist/nodes/Slack/Slack.node';
@@ -43,6 +44,7 @@ vi.mock('@/workflow-execute-additional-data', () => ({
 const SLACK_TOOL = 'n8n-nodes-base.slackTool';
 const LINEAR_TOOL = 'n8n-nodes-base.linearTool';
 const POSTGRES_TOOL = 'n8n-nodes-base.postgresTool';
+const CALENDAR_TOOL = 'n8n-nodes-base.googleCalendarTool';
 const DATA_TABLE_TOOL = 'n8n-nodes-base.dataTableTool';
 
 /**
@@ -59,6 +61,7 @@ describe('node setting lists of a test chat', () => {
 		[LINEAR_TOOL]: new Linear().getNodeType(1.1),
 		[POSTGRES_TOOL]: new Postgres().getNodeType(2.6),
 		[DATA_TABLE_TOOL]: new DataTable(),
+		[CALENDAR_TOOL]: new GoogleCalendar(),
 	};
 	const nodeTypes = mock<NodeTypes>();
 	nodeTypes.getByNameAndVersion.mockImplementation((name) => nodeTypeByName[name]);
@@ -179,9 +182,13 @@ describe('node setting lists of a test chat', () => {
 		const slack = nock('https://slack.com').get(/.*/).reply(200, { ok: true, channels: [] });
 		await openChat(new TsAiGym(logger));
 
-		const { result, hint } = await service.getResourceLocatorResults(owner, slackChannels);
+		const { result, hint, fromTestWorld } = await service.getResourceLocatorResults(
+			owner,
+			slackChannels,
+		);
 
 		expect(hint).toBeUndefined();
+		expect(fromTestWorld).toBe(true);
 		expect(result.results).toEqual([
 			{ name: 'general', value: 'C01GENERAL1' },
 			{ name: 'random', value: 'C01RANDOM01' },
@@ -218,6 +225,22 @@ describe('node setting lists of a test chat', () => {
 		expect(linear.isDone()).toBe(false);
 		// The Gym answered, so the LLM mock had nothing to do.
 		expect(llmMock.openWorld).not.toHaveBeenCalled();
+	});
+
+	it('does not report a list as test world values when the node has the list itself', async () => {
+		await openChat(new TsAiGym(logger));
+		const timezones = AgentTestWorldResourceLocatorRequestDto.parse({
+			path: 'parameters.timezone',
+			nodeTypeAndVersion: { name: CALENDAR_TOOL, version: 1.3 },
+			currentNodeParameters: { resource: 'calendar', operation: 'availability' },
+			methodName: 'getTimezones',
+			filter: 'Europe/Berlin',
+			testChatId: 'chat-1',
+		});
+
+		await expect(service.getResourceLocatorResults(owner, timezones)).resolves.toEqual({
+			result: { results: [{ name: 'Europe/Berlin', value: 'Europe/Berlin' }] },
+		});
 	});
 
 	it('opens no database connection for a lookup of a database node', async () => {

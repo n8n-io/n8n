@@ -1,11 +1,10 @@
 import {
 	NodeToolJsonConfigSchema,
 	type AgentJsonNodeToolConfig,
-	type OptionsRequestDto,
 	type ResourceLocatorRequestDto,
 } from '@n8n/api-types';
 import * as nodeTypesApi from '@n8n/rest-api-client/api/nodeTypes';
-import type { INode, INodeParameters } from 'n8n-workflow';
+import type { INode, INodeParameters, INodePropertyOptions } from 'n8n-workflow';
 import { createPinia, setActivePinia } from 'pinia';
 import { effectScope, shallowRef } from 'vue';
 
@@ -14,19 +13,15 @@ import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { withTestWorldValues } from '../utils/testWorldValues';
 import { useTestWorldValues } from './useTestWorldValues';
 
-vi.mock('@n8n/rest-api-client/api/nodeTypes', () => ({
-	getNodeParameterOptions: vi.fn(),
-	getResourceLocatorResults: vi.fn(),
-}));
+vi.mock('@n8n/rest-api-client/api/nodeTypes', () => ({ getResourceLocatorResults: vi.fn() }));
 
 const nodeType = 'n8n-nodes-base.slackTool';
-const request = {
+const channels: ResourceLocatorRequestDto = {
+	path: 'parameters.channelId',
 	nodeTypeAndVersion: { name: nodeType, version: 2.3 },
 	currentNodeParameters: {},
-	methodName: 'getItems',
+	methodName: 'getChannels',
 };
-const teams: OptionsRequestDto = { ...request, path: 'parameters.teamId' };
-const channels: ResourceLocatorRequestDto = { ...request, path: 'parameters.channelId' };
 
 const savedTool = (
 	nodeParameters: INodeParameters,
@@ -42,18 +37,8 @@ const general = { path: 'channelId', value: 'C1', name: 'general' };
 describe('useTestWorldValues', () => {
 	const node = shallowRef<INode | null>(null);
 	let scope: ReturnType<typeof effectScope>;
-	let leaveTestChat: () => void;
+	let form: ReturnType<typeof useTestWorldValues>;
 
-	const enterTestChat = () => {
-		leaveTestChat = useNodeTypesStore().setParameterListSource({
-			getOptions: async () => [
-				{ name: 'Engineering', value: 'team-1' },
-				{ name: 'Design', value: 'team-2' },
-			],
-			getResourceLocatorResults: async () => ({ results: [{ name: 'general', value: 'C1' }] }),
-			getResourceMapperFields: async () => ({ fields: [] }),
-		});
-	};
 	const setParameters = (parameters: INodeParameters) => {
 		node.value = {
 			id: '1',
@@ -67,19 +52,28 @@ describe('useTestWorldValues', () => {
 	const open = (tool: AgentJsonNodeToolConfig) => {
 		scope = effectScope();
 		setParameters(tool.node.nodeParameters as INodeParameters);
-		return scope.run(() => useTestWorldValues(shallowRef(tool), node))!;
+		form = scope.run(() => useTestWorldValues(shallowRef(tool), node))!;
+		return form;
+	};
+	const listTestChannels = () =>
+		form.onTestWorldList('parameters.channelId', [{ name: 'general', value: 'C1' }]);
+	const listTestTeam = (name: unknown, value: unknown) =>
+		form.onTestWorldList('parameters.teamId', [{ name, value } as INodePropertyOptions]);
+	const listRealChannels = async (
+		results: INodePropertyOptions[],
+		request: ResourceLocatorRequestDto = channels,
+	) => {
+		vi.mocked(nodeTypesApi.getResourceLocatorResults).mockResolvedValueOnce({ results });
+		await useNodeTypesStore().getResourceLocatorResults(request);
 	};
 
-	beforeEach(() => {
-		setActivePinia(createPinia());
-		enterTestChat();
-	});
+	beforeEach(() => setActivePinia(createPinia()));
 
 	afterEach(() => scope.stop());
 
-	it('marks a value picked from a test world list until the user picks another value', async () => {
+	it('marks a value picked from a test world list until the user picks another value', () => {
 		const { testWorldValues, message } = open(savedTool({}));
-		await useNodeTypesStore().getResourceLocatorResults(channels);
+		listTestChannels();
 		expect(message.value).toBeUndefined();
 
 		setParameters({ channelId: channel('C1') });
@@ -95,12 +89,12 @@ describe('useTestWorldValues', () => {
 		expect(message.value).toBeUndefined();
 	});
 
-	it('marks each value of a multiple choice, also in a repeated group', async () => {
-		const { testWorldValues, message } = open(savedTool({}));
-		await useNodeTypesStore().getNodeParameterOptions({
-			...teams,
-			path: 'parameters.filters.rules[1].teams',
-		});
+	it('marks each value of a multiple choice, also in a repeated group', () => {
+		const { testWorldValues, message, onTestWorldList } = open(savedTool({}));
+		onTestWorldList('parameters.filters.rules[1].teams', [
+			{ name: 'Engineering', value: 'team-1' },
+			{ name: 'Design', value: 'team-2' },
+		]);
 
 		setParameters({ filters: { rules: [{ teams: ['mine'] }, { teams: ['team-1', 'team-2'] }] } });
 		const marks = [
@@ -121,15 +115,9 @@ describe('useTestWorldValues', () => {
 		['a number as label', 42, '42'],
 		['an object as label', { text: 'Ops' }, 'team-9'],
 		['a very long label', '😀'.repeat(5000), '😀'.repeat(100)],
-	])('saves the mark of a list item with %s', async (_case, label, name) => {
+	])('saves the mark of a list item with %s', (_case, label, name) => {
 		const { testWorldValues } = open(savedTool({}));
-		leaveTestChat();
-		useNodeTypesStore().setParameterListSource({
-			getOptions: async () => [{ name: label as string, value: 'team-9' }],
-			getResourceLocatorResults: async () => ({ results: [] }),
-			getResourceMapperFields: async () => ({ fields: [] }),
-		});
-		await useNodeTypesStore().getNodeParameterOptions(teams);
+		listTestTeam(label, 'team-9');
 
 		setParameters({ teamId: 'team-9' });
 
@@ -144,15 +132,9 @@ describe('useTestWorldValues', () => {
 		['empty', ''],
 		['an object', { id: 'team-9' }],
 		['not a number', NaN],
-	])('does not mark a list value that is %s', async (_case, value) => {
+	])('does not mark a list value that is %s', (_case, value) => {
 		const { testWorldValues } = open(savedTool({}));
-		leaveTestChat();
-		useNodeTypesStore().setParameterListSource({
-			getOptions: async () => [{ name: 'Odd', value: value as string }],
-			getResourceLocatorResults: async () => ({ results: [] }),
-			getResourceMapperFields: async () => ({ fields: [] }),
-		});
-		await useNodeTypesStore().getNodeParameterOptions(teams);
+		listTestTeam('Odd', value);
 
 		setParameters({ teamId: value as string });
 
@@ -164,18 +146,18 @@ describe('useTestWorldValues', () => {
 		['set by an expression', { channelId: channel('={{ "C1" }}') }],
 		['of another parameter', { threadId: channel('C1') }],
 		['that the test world does not list', { channelId: channel('C2') }],
-	])('does not mark a value %s', async (_case, parameters) => {
+	])('does not mark a value %s', (_case, parameters) => {
 		const { testWorldValues } = open(savedTool({}));
-		await useNodeTypesStore().getResourceLocatorResults(channels);
+		listTestChannels();
 
 		setParameters(parameters);
 
 		expect(testWorldValues.value).toEqual([]);
 	});
 
-	it('does not mark a saved real value that the test world lists too', async () => {
+	it('does not mark a saved real value that the test world lists too', () => {
 		const { testWorldValues } = open(savedTool({ channelId: channel('C1') }));
-		await useNodeTypesStore().getResourceLocatorResults(channels);
+		listTestChannels();
 
 		setParameters({ channelId: channel('C1'), text: 'Hello' });
 		setParameters({ channelId: channel('C2') });
@@ -196,29 +178,28 @@ describe('useTestWorldValues', () => {
 
 	it('clears the mark when the list of the real service has the value', async () => {
 		const { testWorldValues } = open(savedTool({ channelId: channel('C1') }, [general]));
-		leaveTestChat();
-		vi.mocked(nodeTypesApi.getResourceLocatorResults).mockResolvedValueOnce({
-			results: [{ name: 'random', value: 'C2' }],
-		});
-		await useNodeTypesStore().getResourceLocatorResults(channels);
-		expect(testWorldValues.value).toEqual([general]);
-
-		vi.mocked(nodeTypesApi.getResourceLocatorResults).mockResolvedValueOnce({
-			results: [{ name: 'general', value: 'C1' }],
-		});
-		await useNodeTypesStore().getResourceLocatorResults(channels);
-		expect(testWorldValues.value).toEqual([]);
-	});
-
-	it('ignores the lists of another node type', async () => {
-		const { testWorldValues } = open(savedTool({}));
-		await useNodeTypesStore().getResourceLocatorResults({
+		await listRealChannels([{ name: 'random', value: 'C2' }]);
+		await listRealChannels([{ name: 'general', value: 'C1' }], {
 			...channels,
 			nodeTypeAndVersion: { name: 'n8n-nodes-base.discordTool', version: 2 },
 		});
+		expect(testWorldValues.value).toEqual([general]);
 
-		setParameters({ channelId: channel('C1') });
-
+		await listRealChannels([{ name: 'general', value: 'C1' }]);
 		expect(testWorldValues.value).toEqual([]);
+	});
+
+	it('keeps the mark when a list loads in a test chat, because that list is not real', async () => {
+		const { testWorldValues } = open(savedTool({ channelId: channel('C1') }, [general]));
+		const results = [{ name: 'general', value: 'C1' }];
+		useNodeTypesStore().setParameterListSource({
+			getOptions: async () => results,
+			getResourceLocatorResults: async () => ({ results }),
+			getResourceMapperFields: async () => ({ fields: [] }),
+		});
+
+		await useNodeTypesStore().getResourceLocatorResults(channels);
+
+		expect(testWorldValues.value).toEqual([general]);
 	});
 });

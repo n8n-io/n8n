@@ -432,16 +432,19 @@ function handleNodeNameUpdate(name: string) {
 	nodeName.value = name;
 }
 
-// Only a node tool reaches its service through the lists. An MCP server lists its own tools.
-const { hint: testWorldListHint } = useTestWorldNodeParameterLists(() =>
-	initialNode.value && toolModalData.value?.toolRef.type === 'node'
-		? toolModalData.value.agentId
-		: undefined,
-);
+const {
+	testWorldValues,
+	message: testWorldValuesMessage,
+	onTestWorldList,
+} = useTestWorldValues(initialToolRef, draftNode);
 
-const { testWorldValues, message: testWorldValuesMessage } = useTestWorldValues(
-	initialToolRef,
-	draftNode,
+// Only a node tool reaches its service through the lists. An MCP server lists its own tools.
+const { hint: testWorldListHint } = useTestWorldNodeParameterLists(
+	() =>
+		initialNode.value && toolModalData.value?.toolRef.type === 'node'
+			? toolModalData.value.agentId
+			: undefined,
+	onTestWorldList,
 );
 
 const credentialListeners = effectScope(true);
