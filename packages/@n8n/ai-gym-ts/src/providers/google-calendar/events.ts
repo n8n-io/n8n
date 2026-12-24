@@ -221,9 +221,11 @@ function applyTimes(
 		if (typeof time === 'string') return time;
 		event[side] = time;
 	}
-	const start = timeSeconds(event.start);
+	// The same moments as in a list: a `date` starts at midnight in the zone of the calendar.
+	const offset = offsetIn(calendar.timeZone);
+	const start = timeSeconds(event.start, offset);
 	if (start === undefined) return 'invalid start time';
-	const end = timeSeconds(event.end);
+	const end = timeSeconds(event.end, offset);
 	if (end === undefined) return 'invalid end time';
 	return end <= start ? 'timeRangeEmpty: end must be after start' : undefined;
 }

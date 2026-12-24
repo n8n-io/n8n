@@ -593,6 +593,33 @@ describe('Google Calendar with the time zone of n8n', () => {
 		expect(list.items?.map((item) => item.id)).toEqual(ids);
 	});
 
+	it.each([
+		// 24 December starts at 05:00Z in New York, and at 23:00Z on 23 December in Berlin.
+		[NEW_YORK, '2026-12-24T03:00:00Z', false],
+		[NEW_YORK, '2026-12-24T05:00:00Z', false],
+		[NEW_YORK, '2026-12-24T06:00:00Z', true],
+		['Europe/Berlin', '2026-12-23T23:30:00Z', true],
+	])(
+		'checks a day in %s against the end %s, on create and on update',
+		async (zone, dateTime, ok) => {
+			const api = await calendarIn(zone);
+			const start = { date: '2026-12-24' };
+			const end = { dateTime, timeZone: zone };
+			const outcome = ok
+				? { status: 'confirmed', start }
+				: { error: { code: 400, message: 'timeRangeEmpty: end must be after start' } };
+
+			expect(await api('POST', EVENTS, { start, end })).toMatchObject(outcome);
+
+			await api('POST', EVENTS, { id: 'holiday1', start, end: { date: '2026-12-25' } });
+			const update = { end: { ...end, date: null } };
+			expect(await api('PATCH', `${EVENTS}/holiday1`, update)).toMatchObject(outcome);
+			if (!ok) {
+				expect((await api('GET', `${EVENTS}/holiday1`)).end).toEqual({ date: '2026-12-25' });
+			}
+		},
+	);
+
 	it('sorts an all-day event by the start of its day in the calendar zone', async () => {
 		const api = await calendarIn(NEW_YORK);
 		await api('POST', EVENTS, {

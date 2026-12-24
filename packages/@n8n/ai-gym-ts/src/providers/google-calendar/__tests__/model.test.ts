@@ -68,6 +68,13 @@ describe('Google Calendar times', () => {
 		expect(formatTime(Date.UTC(2026, 11, 15, 9, 0, 0) / 1000)).toBe('2026-12-15T09:00:00Z');
 	});
 
+	it('keeps a time in UTC when the zone moves it out of the years of four digits', () => {
+		const last = parseTimestamp('9999-12-31T23:00:00Z') ?? 0;
+
+		expect(formatTime(last, offsetIn('Asia/Tokyo'))).toBe('9999-12-31T23:00:00Z');
+		expect(formatTime(last, offsetIn('America/New_York'))).toBe('9999-12-31T18:00:00-05:00');
+	});
+
 	it('reads a text field as the reference Gym does, and cuts it to the limit', () => {
 		expect(text('Team sync')).toBe('Team sync');
 		expect(text(5)).toBe('5');

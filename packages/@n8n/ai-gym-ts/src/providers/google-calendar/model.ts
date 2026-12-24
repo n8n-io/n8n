@@ -181,7 +181,10 @@ function fromLocal(local: number, offset: OffsetAt): number {
 /** `YYYY-MM-DDTHH:MM:SS` with the offset, for example `-05:00`, or `Z` for no offset. */
 export function formatTime(seconds: number, offset: OffsetAt = UTC): string {
 	const shift = offset(seconds);
-	const local = new Date((seconds + shift) * 1000).toISOString().slice(0, 19);
+	const iso = new Date((seconds + shift) * 1000).toISOString();
+	// RFC 3339 has years of four digits, so a time that the offset moves out of them stays in UTC.
+	if (shift !== 0 && !/^\d{4}-/.test(iso)) return formatTime(seconds);
+	const local = iso.slice(0, 19);
 	if (shift === 0) return `${local}Z`;
 	const minutes = Math.abs(shift) / 60;
 	const two = (value: number) => String(value).padStart(2, '0');
