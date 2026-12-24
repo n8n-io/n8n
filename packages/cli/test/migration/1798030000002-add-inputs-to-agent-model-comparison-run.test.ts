@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { jsonParse } from 'n8n-workflow';
 
-const migration = 'AddGoalToAgentModelComparisonRun1798030000002';
+const migration = 'AddInputsToAgentModelComparisonRun1798030000002';
 // These ids are uuid columns on Postgres.
 const IDENTITY_ID = '01890000-0000-7000-8000-000000000001';
 const CASE_ID = '01890000-0000-7000-8000-000000000002';

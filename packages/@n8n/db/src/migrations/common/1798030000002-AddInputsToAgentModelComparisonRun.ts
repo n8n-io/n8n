@@ -9,7 +9,7 @@ import type { MigrationContext, ReversibleMigration } from '../migration-types';
  * case has no goal keeps a NULL goal, and its report uses the current goal of the gold case.
  * Raw `ALTER TABLE` keeps SQLite from rebuilding `agent_model_comparison_run`.
  */
-export class AddGoalToAgentModelComparisonRun1798030000002 implements ReversibleMigration {
+export class AddInputsToAgentModelComparisonRun1798030000002 implements ReversibleMigration {
 	async up({ escape, runQuery, isPostgres }: MigrationContext) {
 		const tableName = escape.tableName('agent_model_comparison_run');
 		const goal = escape.columnName('goal');
