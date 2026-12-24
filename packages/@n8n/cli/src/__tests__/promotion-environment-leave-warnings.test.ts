@@ -22,6 +22,7 @@ const COMMANDS = [
 		args: { id: 'env-1', projectId: 'proj-1' },
 		method: 'removeProjectFromPromotionEnvironment',
 		json: { id: 'env-1', projectId: 'proj-1', removed: true },
+		success: 'Project proj-1 unlinked from promotion environment env-1.',
 	},
 	{
 		title: 'delete',
@@ -29,6 +30,7 @@ const COMMANDS = [
 		args: { id: 'env-1' },
 		method: 'deletePromotionEnvironment',
 		json: { id: 'env-1', deleted: true },
+		success: 'Promotion environment env-1 deleted.',
 	},
 ] as const;
 
@@ -60,7 +62,9 @@ describe.each(COMMANDS)('promotion-environment $title', (command) => {
 		await run.run();
 
 		expect(stderr).toHaveBeenCalledWith(`Warning: ${WARNING}`);
-		expect(stdout.mock.calls.join('\n')).not.toContain(WARNING);
+		const output = stdout.mock.calls.join('\n');
+		expect(output).toContain(command.success);
+		expect(output).not.toContain(WARNING);
 	});
 
 	it('keeps the warning in the JSON output only', async () => {
