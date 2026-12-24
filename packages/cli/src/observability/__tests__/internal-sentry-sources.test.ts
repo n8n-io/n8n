@@ -12,8 +12,10 @@ function span({
 	traceId = UNSAMPLED_TRACE_ID,
 	durationMs = 1,
 	status = SpanStatusCode.UNSET,
-}: { traceId?: string; durationMs?: number; status?: SpanStatusCode } = {}) {
+	method,
+}: { traceId?: string; durationMs?: number; status?: SpanStatusCode; method?: string } = {}) {
 	return mock<ReadableSpan>({
+		attributes: method ? { 'mcp.method.name': method } : {},
 		duration: [Math.floor(durationMs / 1000), (durationMs % 1000) * 1_000_000],
 		status: { code: status },
 		spanContext: () => ({ traceId, spanId: '00f067aa0ba902b7', traceFlags: 1 }),
@@ -34,12 +36,21 @@ describe('INTERNAL_SENTRY_SOURCES', () => {
 		expect(keeps(span(), [span({ status: SpanStatusCode.ERROR })])).toBe(true);
 	});
 
+	it('keeps a fast tool call that failed', () => {
+		const failed = span({ method: 'tools/call', status: SpanStatusCode.ERROR });
+
+		expect(keeps(failed)).toBe(true);
+	});
+
 	it.each([
-		[999, false],
-		[1000, true],
-		[2500, true],
-	])('keeps a trace whose root took %i ms: %s', (durationMs, expected) => {
-		expect(keeps(span({ durationMs }))).toBe(expected);
+		['tools/call', 4999, false],
+		['tools/call', 5000, true],
+		['tools/list', 999, false],
+		['tools/list', 1000, true],
+		[undefined, 999, false],
+		[undefined, 1000, true],
+	])('keeps a slow trace of the method %s after %i ms: %s', (method, durationMs, expected) => {
+		expect(keeps(span({ method, durationMs }))).toBe(expected);
 	});
 
 	it('does not count the duration of a child', () => {

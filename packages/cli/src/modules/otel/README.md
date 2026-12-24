@@ -60,8 +60,12 @@ and the OTel settings and `OTEL_*` variables of that export do not change the ro
 - A trace is complete when its first span ends. Then the rule of the source keeps or drops the
   whole trace. A child that starts later follows the same decision.
 - The sources are in `internal-sentry-sources.ts`. Each source has a tracer name and a rule that
-  gets the finished trace. The list is empty, so the route sends nothing until a feature adds its
-  source.
+  gets the finished trace.
+- The `n8n-mcp` rule is a draft for the MCP pilot to change. It keeps a trace with a failed span,
+  a tool call of 5 seconds or longer, another request of 1 second or longer, and 5% of the other
+  traces.
+- The `n8n-mcp` rule does not know notification streams, and does not keep all custom MCP calls
+  on the internal instance.
 - The route holds at most 10,000 spans of open traces, and at most 10,000 spans that wait for
   Sentry. Above the first limit, it drops the oldest open traces. Above the second limit, it
   drops the new trace. It drops a trace as a whole, but it drops a span alone when that span ends
@@ -75,6 +79,7 @@ Rules for a source:
 - Do not keep a span of the source active when you start a workflow or an agent. Add a span link
   instead.
 - Set the status to error for a failure. Leave it unset for a success.
+- For `n8n-mcp`, set `mcp.method.name` on the root span. The rule reads it.
 - Put error details in span attributes. Sentry drops span events.
 - Limit the size of attribute values. The route does not limit it.
 - Do not set `server.address`, `sentry.release` or `sentry.environment`. The route sets them.
