@@ -3,6 +3,7 @@ import type { RuleSettingsMap } from '@n8n/rules-engine';
 
 import type { CodeHealthContext } from './context.js';
 import { AgentsInstanceAiBoundaryRule } from './rules/agents-instance-ai-boundary.rule.js';
+import { AgentsReservedToolNamesRule } from './rules/agents-reserved-tool-names.rule.js';
 import { AdrConventionsRule } from './rules/adr-conventions.rule.js';
 import { CatalogViolationsRule } from './rules/catalog-violations.rule.js';
 import { DockerConventionsRule } from './rules/docker-conventions.rule.js';
@@ -27,6 +28,7 @@ import { WorkflowPrTargetSafetyRule } from './rules/workflow-pr-target-safety.ru
 
 export type { CodeHealthContext } from './context.js';
 export { AgentsInstanceAiBoundaryRule } from './rules/agents-instance-ai-boundary.rule.js';
+export { AgentsReservedToolNamesRule } from './rules/agents-reserved-tool-names.rule.js';
 export { AdrConventionsRule } from './rules/adr-conventions.rule.js';
 export { CatalogViolationsRule } from './rules/catalog-violations.rule.js';
 export { DockerConventionsRule } from './rules/docker-conventions.rule.js';
@@ -52,6 +54,11 @@ export { WorkflowPrTargetSafetyRule } from './rules/workflow-pr-target-safety.ru
 
 const defaultRuleSettings: RuleSettingsMap = {
 	'agents-instance-ai-boundary': {
+		enabled: true,
+		severity: 'error',
+		options: {},
+	},
+	'agents-reserved-tool-names': {
 		enabled: true,
 		severity: 'error',
 		options: {},
@@ -238,6 +245,7 @@ function mergeSettings(defaults: RuleSettingsMap, overrides?: RuleSettingsMap): 
 export function createDefaultRunner(settings?: RuleSettingsMap): RuleRunner<CodeHealthContext> {
 	const runner = new RuleRunner<CodeHealthContext>();
 	runner.registerRule(new AgentsInstanceAiBoundaryRule());
+	runner.registerRule(new AgentsReservedToolNamesRule());
 	runner.registerRule(new SkillsModuleBoundaryRule());
 	runner.registerRule(new KnowledgeModuleBoundaryRule());
 	runner.registerRule(new RepositoryCompositionRule());
