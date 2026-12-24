@@ -1,7 +1,7 @@
 import {
 	appendMissingDependencies,
 	buildInstancePromotionCommitMessage,
-	buildProjectRemovalCommitMessage,
+	buildProjectLeaveCommitMessage,
 	buildSelectionPromotionCommitMessage,
 } from '../promotion-commit-message';
 
@@ -132,13 +132,13 @@ describe('appendMissingDependencies', () => {
 	});
 });
 
-describe('buildProjectRemovalCommitMessage', () => {
+describe('buildProjectLeaveCommitMessage', () => {
 	it.each([
 		{ chars: 'line breaks and tabs', name: 'Orders\n\n\tEU' },
 		{ chars: 'a text direction override', name: 'Orders\u202EEU' },
 	])('puts a project name with $chars on one title line', ({ name }) => {
-		expect(buildProjectRemovalCommitMessage({ id: 'p1', name })).toBe(
-			'Move project "Orders EU" to its own Promote environment\n\nProject ID: p1',
+		expect(buildProjectLeaveCommitMessage({ id: 'p1', name })).toBe(
+			'Remove project "Orders EU" from this Promote environment\n\nProject ID: p1',
 		);
 	});
 });

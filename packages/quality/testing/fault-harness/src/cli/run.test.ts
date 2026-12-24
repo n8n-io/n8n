@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import { MANIFEST_PATH, PLAYWRIGHT_DIR } from './manifest';
-import { parseRunArgs, runFailed } from './run';
+import { formatTable, parseRunArgs, runFailed, variantEnv } from './run';
 
 const row = { name: 'a', variant: 'before' as const, image: 'n8nio/n8n:1', passed: 2, total: 2 };
 
@@ -35,6 +35,32 @@ describe('runFailed', () => {
 
 	it('does not fail on a variant that needs a licence', () => {
 		expect(runFailed([row, { ...row, passed: 0, total: 0, note: 'needs licence' }])).toBe(false);
+	});
+});
+
+describe('formatTable', () => {
+	it('lists the failures of a variant under its row', () => {
+		expect(formatTable([{ ...row, passed: 1, failures: ['run 2: boom'] }, row])).toBe(
+			[
+				'scenario | variant | image | passed',
+				'a | before | n8nio/n8n:1 | 1/2',
+				'  run 2: boom',
+				'a | before | n8nio/n8n:1 | 2/2',
+			].join('\n'),
+		);
+	});
+});
+
+describe('variantEnv', () => {
+	afterEach(() => vi.unstubAllEnvs());
+
+	it('uses the runners image of the variant over one set in the shell', () => {
+		vi.stubEnv('TEST_IMAGE_TASK_RUNNER', 'ghcr.io/n8n-io/runners:nightly');
+
+		expect(variantEnv('n8nio/n8n:2.38.3', 'before', '/out/a.json')).toMatchObject({
+			TEST_IMAGE_N8N: 'n8nio/n8n:2.38.3',
+			TEST_IMAGE_TASK_RUNNER: 'n8nio/runners:2.38.3',
+		});
 	});
 });
 

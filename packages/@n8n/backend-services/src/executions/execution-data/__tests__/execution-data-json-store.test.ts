@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/unbound-method */
 /* eslint-disable n8n-local-rules/no-uncaught-json-parse */
 
-import type { ErrorReporter, FsByteStoreService } from 'n8n-core';
+import { type ErrorReporter, type FsByteStoreService, shouldReportError } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import { CorruptedExecutionDataError } from '../corrupted-execution-data.error';
@@ -47,19 +47,50 @@ it('should surface a corrupted bundle as `CorruptedExecutionDataError`', async (
 	await expect(store.read(ref, 'fs')).rejects.toThrow(CorruptedExecutionDataError);
 });
 
-it('should report corrupted bundles from a batch read to the error reporter', async () => {
+it('should report each corrupt bundle once with a fixed diagnostic and keep valid bundles', async () => {
 	const good = createExecutionRef(workflowId, 'good');
-	const bad = createExecutionRef(workflowId, 'bad');
+	const malformed = createExecutionRef(workflowId, 'malformed');
+	const unsupported = createExecutionRef(workflowId, 'unsupported');
 	fsByteStore.read
-		.mockResolvedValueOnce(Buffer.from(JSON.stringify({ ...payload, version: 1 }), 'utf-8'))
-		.mockResolvedValueOnce(Buffer.from('invalid json{{{', 'utf-8'));
+		.mockResolvedValueOnce(Buffer.from(JSON.stringify({ ...payload, version: 1 })))
+		.mockResolvedValueOnce(Buffer.from('JSON_MARKER'))
+		.mockResolvedValueOnce(Buffer.from('{"version":"VERSION_MARKER"}'));
 
 	const bundles = await store.readMany([
 		{ ...good, storedAt: 'fs' },
-		{ ...bad, storedAt: 'fs' },
+		{ ...malformed, storedAt: 'fs' },
+		{ ...unsupported, storedAt: 'fs' },
 	]);
 
-	expect(bundles.has('good')).toBe(true);
-	expect(bundles.has('bad')).toBe(false);
-	expect(errorReporter.error).toHaveBeenCalledWith(expect.any(CorruptedExecutionDataError));
+	expect(bundles).toEqual(new Map([['good', { ...payload, version: 1 }]]));
+	expect(errorReporter.error).toHaveBeenCalledTimes(2);
+	for (const entry of [malformed, unsupported]) {
+		expect(errorReporter.error).toHaveBeenCalledWith(
+			expect.objectContaining({ extra: expect.objectContaining(entry) }),
+		);
+	}
+	for (const [reported] of errorReporter.error.mock.calls) {
+		expect(reported).toBeInstanceOf(CorruptedExecutionDataError);
+		expect(reported).toMatchObject({
+			message: 'Found corrupted execution data',
+			cause: expect.any(Error),
+		});
+		expect(shouldReportError(reported)).toBe(true);
+		let error = reported;
+		while (error instanceof Error) {
+			expect(error.message).not.toContain('MARKER');
+			expect(error.stack).not.toContain('MARKER');
+			error = error.cause;
+		}
+		expect(error).toBeUndefined();
+	}
+});
+
+it('should propagate a reportable storage 500 without treating it as corruption', async () => {
+	const failure = Object.assign(new Error('Storage request failed'), { statusCode: 500 });
+	fsByteStore.read.mockRejectedValueOnce(failure);
+
+	await expect(store.readMany([{ ...ref, storedAt: 'fs' }])).rejects.toBe(failure);
+	expect(shouldReportError(failure)).toBe(true);
+	expect(errorReporter.error).not.toHaveBeenCalled();
 });

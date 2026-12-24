@@ -21,6 +21,7 @@ import {
 	type User,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { randomUUID } from 'node:crypto';
 import { InstanceWriteAccessService } from '@n8n/backend-services';
 import { ForbiddenError } from '@n8n/errors';
 import { DataSource } from '@n8n/typeorm';
@@ -60,14 +61,15 @@ import { looseAgentsFixture, writeAgentPackageFixture } from './fixtures/agent-p
 import { streamToBuffer } from './utils/tar-support';
 import { ImportOrchestrator, type ImportOrchestrationInput } from '../engine/import-orchestrator';
 import { WorkflowPackageImporter } from '../engine/workflow-package-importer';
-import { SkillImporter } from '../entities/skill/skill-importer';
+import { PackageSkillSnapshots } from '../engine/package-skill-snapshots';
+import { applySelectedSkills } from '../engine/package-skill-plan';
 import type { PreparedAgent } from '../entities/agent/agent-import.types';
 import { TarPackageReader } from '../io/tar/tar-package-reader';
 import { TarPackageWriter } from '../io/tar/tar-package-writer';
 import { PackageImportConfig } from '../n8n-packages.config';
 import type { ImportConflictPolicy, WorkflowPublishingPolicy } from '../n8n-packages.types';
 import { serializedAgentSchema } from '../spec/serialized/agent.schema';
-import type { SerializedSkill } from '../spec/serialized/skill.schema';
+import type { SerializedVersionedSkill } from '../spec/serialized/skill-snapshot.schema';
 
 const license = new LicenseMocker();
 mockInstance(ActiveWorkflowManager);
@@ -318,8 +320,6 @@ it('plans cycles, typed bindings and task IDs without changing definitions or de
 		subAgents: { agents: [{ agentId: 'shared' }] },
 	});
 	const request = input([first, second]);
-	const review = sharedSkill('skill_review', 'project');
-	request.skills = [review];
 	request.workflows = [
 		{
 			entity: Object.assign(new WorkflowEntity(), {
@@ -362,9 +362,6 @@ it('plans cycles, typed bindings and task IDs without changing definitions or de
 	});
 	expect(a.config?.credential).toBe(plan.credentialPlan.stubIds.get('model-credential'));
 	expect(b.config?.credential).toBe(AI_GATEWAY_MANAGED_TAG);
-	expect(plan.agentPlan!.skills?.shared).toEqual([
-		expect.objectContaining({ skill: review, target: { projectId: project.id } }),
-	]);
 	expect(a.tools).toEqual(first.tools);
 	expect(a.config?.skills).toEqual(first.config?.skills);
 	expect(a.tasks).toEqual(first.tasks);
@@ -654,22 +651,12 @@ it('blocks unavailable Agent tool node types without changing destination record
 });
 
 it.each([
-	['skills', /hard to tell apart|same name/i],
 	['self-reference', /itself/],
 	['Teams connections', /only one Microsoft Teams connection/],
 ] as const)('uses the UI validation rule for %s', async (invalid, errorPattern) => {
 	const source = agent('source');
 	const request = input([source]);
-	if (invalid === 'skills') {
-		source.config!.skills = [
-			{ type: 'skill', id: 'skill_first' },
-			{ type: 'skill', id: 'skill_second' },
-		];
-		request.skills = [
-			sharedSkill('skill_first', 'project'),
-			sharedSkill('skill_second', 'project', 'review'),
-		];
-	} else if (invalid === 'self-reference') {
+	if (invalid === 'self-reference') {
 		source.config!.subAgents = { agents: [{ agentId: 'source' }] };
 	} else {
 		source.config!.integrations = [
@@ -688,12 +675,48 @@ it.each([
 	expect(await records()).toEqual(before);
 });
 
-function sharedSkill(id: string, scope: 'project' | 'instance', name = 'Review'): SerializedSkill {
+function sharedSkill(
+	id: string,
+	scope: 'project' | 'instance',
+	name = 'Review',
+): SerializedVersionedSkill {
+	const versionId = randomUUID();
 	return {
 		id,
 		scope,
-		skill: { name, description: 'Review.', instructions: 'Review the change.' },
-		frontmatter: null,
+		currentVersionId: versionId,
+		snapshots: [
+			{
+				versionId,
+				skill: { name, description: 'Review.', instructions: 'Review the change.' },
+				frontmatter: null,
+			},
+		],
+	};
+}
+
+async function dependencies(
+	inputs: ImportOrchestrationInput[],
+	skills: SerializedVersionedSkill[],
+) {
+	const plans = await planner.planPackage(inputs);
+	const request = importPackageRequest({
+		user: inputs[0].context.user,
+		packageBuffer: Buffer.alloc(0),
+		conflictPolicy: inputs[0].options.conflictPolicy,
+	});
+	const skillPlan = await Container.get(PackageSkillSnapshots).plan(
+		request,
+		skills,
+		[],
+		[],
+		plans,
+		{ allowedProjectIds: new Set(inputs.map(({ context }) => context.projectId)) },
+	);
+	return {
+		plans,
+		skillPlan,
+		apply: async () => await applySelectedSkills(request, skillPlan, plans, 'writes'),
 	};
 }
 
@@ -705,24 +728,26 @@ it.each(['create', 'update'] as const)(
 			await createSkill({
 				id: skill.id,
 				projectId: project.id,
-				content: toSkillContent({ ...skill.skill, instructions: 'Earlier instructions.' }),
+				content: toSkillContent({
+					...skill.snapshots[0].skill,
+					instructions: 'Earlier instructions.',
+				}),
 			});
 		}
 		const request = input([agent('source', { skills: [{ type: 'skill', id: skill.id }] })]);
-		request.skills = [skill];
-		const plan = await planner.plan(request);
-		expect(plan.blockingIssues).toEqual([]);
-		const skillPlan = plan.agentPlan?.skills;
-		if (!skillPlan) throw new Error('Expected a Skill plan');
-		expect(skillPlan.shared).toHaveLength(1);
+		const { skillPlan, apply } = await dependencies([request], [skill]);
+		expect(skillPlan.issues).toEqual([]);
+		expect(skillPlan.outcomes).toMatchObject([
+			{ status: action === 'create' ? 'created' : 'updated' },
+		]);
 		const before = await findLatestSkillVersion(skill.id);
 		const ids = await findSkillIds();
 
 		Container.get(InstanceWriteAccessService).setReadOnly(true);
-		await expect(planner.plan(request)).rejects.toThrow('protected instance');
-		await expect(Container.get(SkillImporter).applyShared(user, skillPlan)).rejects.toThrow(
-			'protected instance',
+		expect((await dependencies([request], [skill])).skillPlan.issues).toContainEqual(
+			expect.objectContaining({ message: expect.stringContaining('protected instance') }),
 		);
+		await expect(apply()).rejects.toThrow('changed after planning');
 		expect(await findLatestSkillVersion(skill.id)).toEqual(before);
 		expect(await findSkillIds()).toEqual(ids);
 	},
@@ -731,16 +756,16 @@ it.each(['create', 'update'] as const)(
 it('reports unavailable Skill dependencies before writes', async () => {
 	vi.spyOn(Container.get(SkillsGate), 'isEnabled', 'get').mockReturnValue(false);
 	const request = input([agent('source', { skills: [{ type: 'skill', id: 'skill_shared' }] })]);
-	request.skills = [sharedSkill('skill_shared', 'project')];
+	const skills = [sharedSkill('skill_shared', 'project')];
 	const before = await records();
-	const plan = await planner.plan(request);
-	expect(plan.blockingIssues).toEqual([
+	const { skillPlan } = await dependencies([request], skills);
+	expect(skillPlan.issues).toContainEqual(
 		expect.objectContaining({
-			type: 'agent-invalid',
-			path: 'skills.skill_shared',
+			type: 'skill-conflict',
+			skillId: 'skill_shared',
 			message: expect.stringContaining('unavailable'),
 		}),
-	]);
+	);
 	expect(await records()).toEqual(before);
 });
 
@@ -754,10 +779,14 @@ it.each([
 	await linkUserToProject(member, project, role.slug);
 	const request = input([agent('source', { skills: [{ type: 'skill', id: 'skill_shared' }] })]);
 	request.context.user = member;
-	request.skills = [sharedSkill('skill_shared', scope)];
+	const skills = [sharedSkill('skill_shared', scope)];
 	const before = await records();
-	await expect(planner.plan(request)).rejects.toThrow(
-		'You are not allowed to create or edit skills "Review" (skill_shared).',
+	expect((await dependencies([request], skills)).skillPlan.issues).toContainEqual(
+		expect.objectContaining({
+			type: 'skill-conflict',
+			skillId: 'skill_shared',
+			message: 'You do not have permission to import this skill.',
+		}),
 	);
 	expect(await records()).toEqual(before);
 	if (missing === 'skill:create') return;
@@ -765,7 +794,7 @@ it.each([
 		roleType: 'project',
 	});
 	await linkUserToProject(member, project, permitted.slug);
-	expect((await planner.plan(request)).blockingIssues).toEqual([]);
+	expect((await dependencies([request], skills)).skillPlan.issues).toEqual([]);
 });
 
 it('plans a copy of a skill whose ID belongs to another scope', async () => {
@@ -776,19 +805,19 @@ it('plans a copy of a skill whose ID belongs to another scope', async () => {
 	});
 	const request = input([agent('source', { skills: [{ type: 'skill', id: 'skill_shared' }] })]);
 	request.options.conflictPolicy = 'fail';
-	request.skills = [sharedSkill('skill_shared', 'project')];
+	const skills = [sharedSkill('skill_shared', 'project')];
 	const before = await findLatestSkillVersion('skill_shared');
-	const plan = await planner.plan(request);
-	expect(plan.blockingIssues).toEqual([]);
-	const writes = plan.agentPlan?.skills?.shared ?? [];
-	expect(writes).toEqual([
-		expect.objectContaining({
-			skill: expect.objectContaining({ id: expect.not.stringMatching('skill_shared') }),
-			target: { projectId: project.id },
-		}),
+	const { skillPlan } = await dependencies([request], skills);
+	expect(skillPlan.issues).toEqual([]);
+	expect(skillPlan.outcomes).toMatchObject([
+		{
+			sourceSkillId: 'skill_shared',
+			localId: expect.not.stringMatching('skill_shared'),
+			projectId: project.id,
+		},
 	]);
-	expect(plan.agentPlan?.items[0].config?.skills).toEqual([
-		{ type: 'skill', id: writes[0].skill.id },
+	expect(skillPlan.snapshots?.agents[0].bindings).toMatchObject([
+		{ id: skillPlan.outcomes[0].localId },
 	]);
 	expect(await findLatestSkillVersion('skill_shared')).toEqual(before);
 	await deleteSkill('skill_shared');
@@ -799,27 +828,26 @@ it('reports a skill when other scopes own its ID and the ID of its copy', async 
 		toSkillContent({ name, description: 'Other.', instructions: 'Other.' });
 	await createSkill({ id: 'skill_shared', projectId: null, content: content('Other') });
 	const request = input([agent('source', { skills: [{ type: 'skill', id: 'skill_shared' }] })]);
-	request.skills = [sharedSkill('skill_shared', 'project')];
+	const skills = [sharedSkill('skill_shared', 'project')];
 	// The first plan gives the ID of the copy.
-	const copyId = (await planner.plan(request)).agentPlan?.skills?.shared[0].skill.id ?? '';
+	const copyId = (await dependencies([request], skills)).skillPlan.outcomes[0].localId;
 	expect(copyId).not.toBe('');
 	await createSkill({ id: copyId, projectId: otherProject.id, content: content('Copy owner') });
-	const plan = await planner.plan(request);
-	expect(plan.blockingIssues).toEqual([
+	const { skillPlan } = await dependencies([request], skills);
+	expect(skillPlan.issues).toContainEqual(
 		expect.objectContaining({
-			type: 'agent-invalid',
-			sourceAgentId: 'source',
-			path: 'skills.skill_shared',
-			message: expect.stringContaining('already belongs to another'),
+			type: 'skill-conflict',
+			skillId: 'skill_shared',
+			message: expect.stringContaining('belongs to another'),
 		}),
-	]);
+	);
 	await deleteSkill('skill_shared');
 	await deleteSkill(copyId);
 });
 
 it.each([
-	['another skill with the same name', 'skill_other', 'REVIEW', 'already named "Review"'],
-	['changed content under fail', 'skill_shared', 'Review', 'already exists with different content'],
+	['another skill with the same name', 'skill_other', 'REVIEW', 'chosen current name'],
+	['changed content under fail', 'skill_shared', 'Review', 'Choose which current Skill content'],
 ] as const)('reports %s in the preview', async (_case, existingId, existingName, message) => {
 	await createSkill({
 		id: existingId,
@@ -828,17 +856,16 @@ it.each([
 	});
 	const request = input([agent('source', { skills: [{ type: 'skill', id: 'skill_shared' }] })]);
 	request.options.conflictPolicy = 'fail';
-	request.skills = [sharedSkill('skill_shared', 'project')];
+	const skills = [sharedSkill('skill_shared', 'project')];
 	const before = await findLatestSkillVersion(existingId);
-	const plan = await planner.plan(request);
-	expect(plan.blockingIssues).toEqual([
+	const { skillPlan } = await dependencies([request], skills);
+	expect(skillPlan.issues).toContainEqual(
 		expect.objectContaining({
-			type: 'agent-invalid',
-			sourceAgentId: 'source',
-			path: 'skills.skill_shared',
+			type: 'skill-conflict',
+			skillId: 'skill_shared',
 			message: expect.stringContaining(message),
 		}),
-	]);
+	);
 	expect(await findLatestSkillVersion(existingId)).toEqual(before);
 	await deleteSkill(existingId);
 });
@@ -850,15 +877,18 @@ it('reimports a changed instance skill across two projects', async () => {
 		input([agent('first', { skills: refs })]),
 		input([agent('second', { skills: refs })], otherProject.id),
 	];
-	for (const request of requests) request.skills = [skill];
 	async function applyPackage() {
-		const plans = await planner.planPackage(requests);
+		const { plans, skillPlan, apply } = await dependencies(requests, [skill]);
 		expect(plans.flatMap((plan) => plan.blockingIssues)).toEqual([]);
-		for (const plan of plans) await planner.apply(plan);
+		expect(skillPlan.issues).toEqual([]);
+		expect(skillPlan.outcomes).toHaveLength(1);
+		const { agentSkillRefs } = await apply();
+		for (const plan of plans) await planner.apply(plan, undefined, agentSkillRefs);
 	}
 	try {
 		await applyPackage();
-		skill.skill.instructions = 'Updated shared instructions.';
+		skill.currentVersionId = skill.snapshots[0].versionId = randomUUID();
+		skill.snapshots[0].skill.instructions = 'Updated shared instructions.';
 		await expect(applyPackage()).resolves.toBeUndefined();
 		expect(await findLatestSkillVersion(skill.id)).toMatchObject({
 			version: 2,
@@ -885,19 +915,25 @@ it('checks the names that the Agent keeps after a skipped skill', async () => {
 		}),
 	]);
 	request.options.conflictPolicy = 'skip';
-	request.skills = [
+	const skills = [
 		sharedSkill('skill_support', 'project', 'Support'),
 		sharedSkill('skill_review', 'project'),
 	];
-	const plan = await planner.plan(request);
-	// The kept skill is a project skill, so the project already has the name.
-	expect(plan.blockingIssues).toEqual([
-		expect.objectContaining({
-			type: 'agent-invalid',
-			path: 'skills.skill_review',
-			message: expect.stringContaining('already named "Review"'),
-		}),
-	]);
+	const { skillPlan } = await dependencies([request], skills);
+	expect(skillPlan.issues).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({
+				type: 'skill-conflict',
+				skillId: 'skill_review',
+				message: 'Final Skill name conflicts with Skill "skill_support".',
+			}),
+			expect.objectContaining({
+				type: 'skill-conflict',
+				skillId: 'skill_review',
+				message: 'Skill names conflict in Agent "source": "skill_support" and "skill_review".',
+			}),
+		]),
+	);
 	await deleteSkill('skill_support');
 });
 
@@ -907,20 +943,18 @@ it('reports two instance skills with names like each other in different project 
 		[agent('second', { skills: [{ type: 'skill', id: 'skill_two' }] })],
 		otherProject.id,
 	);
-	first.skills = second.skills = [
+	const skills = [
 		sharedSkill('skill_one', 'instance'),
 		sharedSkill('skill_two', 'instance', 'review'),
 	];
-	const [firstPlan, secondPlan] = await planner.planPackage([first, second]);
-	expect(firstPlan.blockingIssues).toEqual([]);
-	expect(secondPlan.blockingIssues).toEqual([
+	const { skillPlan } = await dependencies([first, second], skills);
+	expect(skillPlan.issues).toContainEqual(
 		expect.objectContaining({
-			type: 'agent-invalid',
-			sourceAgentId: 'second',
-			path: 'skills.skill_two',
-			message: expect.stringContaining('same name "review"'),
+			type: 'skill-conflict',
+			skillId: 'skill_two',
+			message: expect.stringContaining('Final Skill name conflicts'),
 		}),
-	]);
+	);
 });
 
 it('reports a rename that clashes with a skill of another Agent that follows the skill', async () => {
@@ -949,15 +983,16 @@ it('reports a rename that clashes with a skill of another Agent that follows the
 		{ skillId: 'skill_pricing' },
 	]);
 	const request = input([agent('source', { skills: [{ type: 'skill', id: 'skill_shared' }] })]);
-	request.skills = [sharedSkill('skill_shared', 'project', 'Pricing')];
-	const plan = await planner.plan(request);
-	expect(await planner.blockingIssues([plan], { mode: 'check', apiKeyScopes: undefined })).toEqual([
+	const skills = [sharedSkill('skill_shared', 'project', 'Pricing')];
+	const { skillPlan } = await dependencies([request], skills);
+	expect(skillPlan.issues).toContainEqual(
 		expect.objectContaining({
-			type: 'agent-invalid',
-			path: 'skills.skill_shared',
-			message: 'The Skill name conflicts with another Skill used by an Agent.',
+			type: 'skill-conflict',
+			skillId: 'skill_shared',
+			message:
+				'The chosen current name conflicts with another Skill used by a destination follower.',
 		}),
-	]);
+	);
 	await agents.delete({ id: 'follower' });
 	await deleteSkill('skill_shared');
 });
@@ -970,10 +1005,14 @@ it('keeps a name clash that the Agent already has', async () => {
 	});
 	const skills = [
 		sharedSkill('skill_first', 'project'),
-		sharedSkill('skill_second', 'project', 'review'),
+		sharedSkill('skill_second', 'instance', 'review'),
 	];
-	for (const { id, skill } of skills) {
-		await createSkill({ id, projectId: project.id, content: toSkillContent(skill) });
+	for (const { id, scope, snapshots } of skills) {
+		await createSkill({
+			id,
+			projectId: scope === 'project' ? project.id : null,
+			content: toSkillContent(snapshots[0].skill),
+		});
 	}
 	await Container.get(AgentSkillRepository).replaceDependencies(
 		'source',
@@ -984,11 +1023,7 @@ it('keeps a name clash that the Agent already has', async () => {
 			skills: skills.map(({ id }) => ({ type: 'skill' as const, id })),
 		}),
 	]);
-	request.skills = skills;
-	const plan = await planner.plan(request);
-	expect(plan.blockingIssues).not.toContainEqual(
-		expect.objectContaining({ path: expect.stringMatching(/^skills\./) }),
-	);
+	expect((await dependencies([request], skills)).skillPlan.issues).toEqual([]);
 	await agents.delete({ id: 'source' });
 });
 
@@ -1038,19 +1073,18 @@ it('reports two package skills with names that are hard to tell apart in one sco
 		agent('first', { skills: [{ type: 'skill', id: 'skill_one' }] }),
 		agent('second', { skills: [{ type: 'skill', id: 'skill_two' }] }),
 	]);
-	request.skills = [
+	const skills = [
 		sharedSkill('skill_one', 'project'),
 		sharedSkill('skill_two', 'project', 'review'),
 	];
-	const plan = await planner.plan(request);
-	expect(plan.blockingIssues).toEqual([
+	const { skillPlan } = await dependencies([request], skills);
+	expect(skillPlan.issues).toContainEqual(
 		expect.objectContaining({
-			type: 'agent-invalid',
-			sourceAgentId: 'second',
-			path: 'skills.skill_two',
-			message: expect.stringContaining('same name "review"'),
+			type: 'skill-conflict',
+			skillId: 'skill_two',
+			message: expect.stringContaining('Final Skill name conflicts'),
 		}),
-	]);
+	);
 });
 
 it.each(['create', 'update', 'publish', 'unpublish'] as const)(

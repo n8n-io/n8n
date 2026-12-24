@@ -36,7 +36,12 @@ import type { AgentExecutionService } from '../../agent-execution.service';
 import type { AgentMessageQueueService } from '../../agent-message-queue.service';
 import type { AgentChatExecutionService } from '../../agent-chat-execution.service';
 import { AgentTurnExecutionService } from '../../agent-turn-execution.service';
+import { AgentTurnTimeoutError } from '../../agent-turn-timeout.error';
 import type { AgentToolApprovalService } from '../../agent-tool-approval.service';
+import {
+	ToolGuardrailApprovalService,
+	type ToolGuardrailApprovalContext,
+} from '../../guardrail-approval';
 import { AgentRuntimeReconstructionService } from '../../agent-runtime-reconstruction.service';
 import {
 	encodeAgentSandboxHostMetadata,
@@ -231,6 +236,52 @@ describe('SubAgentRunner', () => {
 		});
 
 		expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledTimes(1);
+	});
+
+	it('stops a background child at its own time limit and fails it', async () => {
+		const execution = new AbortController();
+		agentExecutionService.getAbortSignal.mockReturnValue(execution.signal);
+		let childSignal: AbortSignal | undefined;
+		childAgent.stream.mockImplementation(async (_input, options) => {
+			childSignal = options?.abortSignal;
+			execution.abort(new AgentTurnTimeoutError(5));
+			return makeStreamResult([{ type: 'finish', finishReason: 'cancelled' }]);
+		});
+
+		// A background child has no parent signal.
+		await expect(
+			runner.run(spawnRequest, { parentAgentId, projectId, credentialProvider, runType: 'test' }),
+		).rejects.toBeInstanceOf(AgentTurnTimeoutError);
+
+		expect(childSignal?.aborted).toBe(true);
+		expect(agentExecutionService.finalizeExecution).toHaveBeenCalledWith(
+			'agent-execution-1',
+			expect.objectContaining({
+				record: expect.objectContaining({ finishReason: 'cancelled', error: null }),
+			}),
+		);
+	});
+
+	it('keeps the result of a child that finished just before its time limit fired', async () => {
+		const execution = new AbortController();
+		agentExecutionService.getAbortSignal.mockReturnValue(execution.signal);
+		childAgent.stream.mockImplementation(async () => {
+			execution.abort(new AgentTurnTimeoutError(5));
+			return makeStreamResult(defaultStreamChunks);
+		});
+
+		const result = await runner.run(spawnRequest, {
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'test',
+		});
+
+		expect(result.status).toBe('completed');
+		expect(agentExecutionService.finalizeExecution).toHaveBeenCalledWith(
+			'agent-execution-1',
+			expect.objectContaining({ record: expect.objectContaining({ finishReason: 'stop' }) }),
+		);
 	});
 
 	it('records the model calls of the child for its own agent, thread and execution', async () => {
@@ -1924,6 +1975,122 @@ describe('SubAgentRunner', () => {
 
 		expect(options?.guardrails?.hooks).toHaveLength(0);
 		expect(options?.guardrails?.onNotice).toBeDefined();
+	});
+
+	describe('review routing redaction', () => {
+		const guardrailApproval: ToolGuardrailApprovalContext = {
+			agentId: 'agent-1',
+			projectId,
+			published: true,
+			integrations: [],
+			configurations: [],
+		};
+		const approvalGuardrail = {
+			kind: 'keywords' as const,
+			id: 'g1',
+			stage: 'before' as const,
+			keywords: ['secret'],
+			response: 'approval' as const,
+			approvalConfigurationId: 'hitl-1',
+		};
+		const flaggedCall = {
+			toolCallId: 'tc-1',
+			toolName: 'read_file',
+			input: { note: 'a secret' },
+			runId: 'run-1',
+		};
+
+		function setupApprovalRouting() {
+			Container.set(AgentSpendLedger, mock<AgentSpendLedger>());
+			const approvalService = mock<ToolGuardrailApprovalService>();
+			approvalService.route.mockResolvedValue({ routed: true });
+			Container.set(ToolGuardrailApprovalService, approvalService);
+			reconstructionService.reconstructFromResolvedSource.mockResolvedValue({
+				agent: childAgent as never,
+				toolRegistry: new Map(),
+				mcpServerAttributions: new Map(),
+				toolGuardrails: [approvalGuardrail],
+				guardrailApproval,
+			});
+			return approvalService;
+		}
+
+		it('withholds the flagged value from review routing when the calling workflow redacts', async () => {
+			const approvalService = setupApprovalRouting();
+
+			await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'production',
+				approvalArgumentsRedacted: true,
+			});
+
+			const options = childAgent.stream.mock.calls[0]?.[1];
+			expect(options?.persistence?.hostMetadata).toMatchObject({
+				approvalArgumentsRedacted: true,
+			});
+			const toolHook = options?.guardrails?.hooks?.find((hook) => hook.beforeTool !== undefined);
+			await toolHook?.beforeTool?.(flaggedCall);
+			expect(approvalService.route).toHaveBeenCalledWith(
+				{ ...guardrailApproval, argumentsRedacted: true },
+				approvalGuardrail,
+				expect.objectContaining({ toolCallId: 'tc-1' }),
+				expect.objectContaining({ stage: 'before' }),
+			);
+		});
+
+		it('routes the flagged value as today when the calling workflow does not redact', async () => {
+			const approvalService = setupApprovalRouting();
+
+			await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'production',
+			});
+
+			const options = childAgent.stream.mock.calls[0]?.[1];
+			expect(options?.persistence?.hostMetadata).not.toHaveProperty('approvalArgumentsRedacted');
+			const toolHook = options?.guardrails?.hooks?.find((hook) => hook.beforeTool !== undefined);
+			await toolHook?.beforeTool?.(flaggedCall);
+			expect(approvalService.route).toHaveBeenCalledWith(
+				guardrailApproval,
+				approvalGuardrail,
+				expect.objectContaining({ toolCallId: 'tc-1' }),
+				expect.objectContaining({ stage: 'before' }),
+			);
+		});
+
+		it('keeps the redaction setting of the calling workflow when the child resumes', async () => {
+			const approvalService = setupApprovalRouting();
+			checkpointStorage.load.mockResolvedValue({
+				persistence: { hostMetadata: { approvalArgumentsRedacted: true } },
+			} as never);
+
+			await runner.resumeForeground(
+				{
+					...delegatedRequest,
+					childRunId: 'child-run-1',
+					childToolCallId: 'tool-call-1',
+					childThreadId: 'child-thread-1',
+					resumeData: { approved: true },
+					resumeContext: { agentId: 'agent-1' },
+					parentThreadId,
+				},
+				{ projectId, parentAgentId, credentialProvider, runType: 'production' },
+			);
+
+			const options = childAgent.resume.mock.calls[0]?.[2];
+			const toolHook = options?.guardrails?.hooks?.find((hook) => hook.beforeTool !== undefined);
+			await toolHook?.beforeTool?.(flaggedCall);
+			expect(approvalService.route).toHaveBeenCalledWith(
+				{ ...guardrailApproval, argumentsRedacted: true },
+				approvalGuardrail,
+				expect.objectContaining({ toolCallId: 'tc-1' }),
+				expect.objectContaining({ stage: 'before' }),
+			);
+		});
 	});
 
 	it('applies the self-delegation model while preserving the parent draft', async () => {

@@ -7,6 +7,6 @@
 		"noEmit": true,
 		"types": ["node", "vitest/globals"]
 	},
-	"include": ["src/**/*.ts", "src/**/*.js", "*.ts", "*.mts"],
+	"include": ["src/**/*.ts", "src/**/*.js", "*.ts"],
 	"exclude": ["**/node_modules/**"]
 }

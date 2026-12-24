@@ -214,7 +214,7 @@ describe('Package import batch validation', () => {
 		expect(allWorkflows.map((w) => w.sourceWorkflowId)).toEqual(['wf-source-1', 'wf-source-2']);
 	});
 
-	it('imports an older package whose manifest has exportedAt', async () => {
+	it('rejects a manifest with the obsolete exportedAt field', async () => {
 		const owner = await createOwner();
 
 		const tarBuffer = await buildImportPackageBuffer(
@@ -222,13 +222,10 @@ describe('Package import batch validation', () => {
 			{ manifestExtras: { exportedAt: '2026-05-18T12:00:00.000Z' } as Partial<PackageManifest> },
 		);
 
-		const result = await importPackage({ user: owner, packageBuffer: tarBuffer });
-
-		expect(result.workflows).toHaveLength(1);
-		expect(result.package).toEqual({
-			sourceN8nVersion: '1.0.0',
-			sourceId: 'integration-test-source',
-		});
+		await expect(importPackage({ user: owner, packageBuffer: tarBuffer })).rejects.toThrow(
+			'Package manifest failed validation',
+		);
+		expect(await Container.get(WorkflowRepository).count()).toBe(0);
 	});
 });
 
@@ -1075,7 +1072,7 @@ describe('Package import rejection cases', () => {
 		return await buildImportPackageBuffer([serializedWorkflow({ id: 'wf-x', name: 'X' })]);
 	}
 
-	it.each(['4', '99'])(
+	it.each(['2', '3', '4', '99'])(
 		'rejects unsupported format %s before content writes',
 		async (packageFormatVersion) => {
 			const owner = await createOwner();
@@ -1088,7 +1085,7 @@ describe('Package import rejection cases', () => {
 			);
 
 			await expect(importPackage({ user: owner, packageBuffer: tarBuffer })).rejects.toThrow(
-				`Package format ${packageFormatVersion} is not supported. Update the destination n8n instance`,
+				`Package format ${packageFormatVersion} is not supported. Expected format 1.`,
 			);
 			expect(await workflowRepo.count()).toBe(0);
 			expect(await projectRepo.count()).toBe(projectsBefore);

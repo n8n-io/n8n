@@ -1,5 +1,7 @@
 import type { SerializedWorkflow, SerializedWorkflowMetadata } from '@n8n/api-types';
 
+import { BadRequestError } from '@n8n/errors';
+
 import { formatEntityFile } from './entity-file-format';
 import type { PackageWriter } from './package-writer';
 import { generateSlug } from './slug.utils';
@@ -9,7 +11,7 @@ import type {
 	PackageManifest,
 	WorkflowManifestEntry,
 } from '../spec/manifest.schema';
-import { skillIdSchema } from '../spec/serialized/skill.schema';
+import { skillIdSchema, type SkillPlacement } from '../spec/serialized/skill.schema';
 
 /**
  * Derived from the manifest so a new collection cannot ship without a
@@ -80,6 +82,22 @@ export function projectScopedDirectory(
 ): string {
 	const prefix = ownerProjectId ? projectTargetsById?.get(ownerProjectId) : undefined;
 	return packageDirectory(collection, prefix);
+}
+
+// A loose package has a destination project but no project entry to name its directory.
+export const LOOSE_PROJECT_SKILLS = packageDirectory('skills', 'project');
+
+export function skillPlacement(target: string, projects: ManifestEntry[] = []): SkillPlacement {
+	const directory = target.substring(0, target.lastIndexOf('/'));
+	if (directory === packageDirectory('skills')) return { scope: 'instance' };
+	if (!projects.length && directory === LOOSE_PROJECT_SKILLS) return { scope: 'project' };
+	const owners = projects.filter(
+		(project) => directory === packageDirectory('skills', project.target),
+	);
+	if (owners.length !== 1) {
+		throw new BadRequestError(`Skill placement at ${target} must identify exactly one scope.`);
+	}
+	return { scope: 'project', sourceProjectId: owners[0].id };
 }
 
 export function entityFilePath(collection: ManifestEntityCollection, target: string): string {

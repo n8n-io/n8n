@@ -124,6 +124,18 @@ export class PromotionEnvironmentRepository {
 		return await this.table.managerFor(ctx).count(PromotionEnvironment, { where: { providerId } });
 	}
 
+	/** A project environment shares its provider with no other environment. Default ones can share. */
+	async isProviderTaken(
+		providerId: string,
+		scope: PromotionEnvironmentScope,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		return await this.table.managerFor(ctx).existsBy(PromotionEnvironment, {
+			providerId,
+			...(scope === 'instance' && { scope: 'projects' }),
+		});
+	}
+
 	async findExistingIds(ids: string[], ctx: OperationContext): Promise<Set<string>> {
 		if (ids.length === 0) return new Set();
 		const rows = await this.table

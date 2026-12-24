@@ -63,6 +63,18 @@ const TASK_STATUS_V1 = new Map<StepStatus, ExecutionStatus>([
 	['waiting', 'waiting'],
 ]);
 
+/**
+ * The v1 status of the task of a step. A step that waits only for the actions
+ * of its round, such as an agent while its tools run, still runs. As `waiting`,
+ * the editor takes it for a parked Wait node and stops its spinner.
+ */
+function toTaskStatus(
+	step: Pick<StepProgressDetail, 'status' | 'awaitsActions'>,
+): ExecutionStatus | undefined {
+	if (step.status === 'waiting' && step.awaitsActions) return 'running';
+	return TASK_STATUS_V1.get(step.status);
+}
+
 interface StepRun {
 	step: StepDetail;
 	nodeName: string;
@@ -106,7 +118,7 @@ export function toV1RunExecutionData(
 	const subNodeRuns = toSubNodeRuns(
 		steps,
 		journal,
-		(step) => TASK_STATUS_V1.get(step.status),
+		toTaskStatus,
 		(step) => runsByStepId.get(step.id)?.nodeName,
 	);
 	noteLinks(graph, [...runs, ...toolRuns(subNodeRuns)], links);
@@ -157,7 +169,7 @@ export interface ExecutionProgressRead {
 export function toV1RunsByNodeId({ steps, subExecutions }: ExecutionProgressRead): IRunData {
 	const runs: Array<{ step: StepProgressDetail; taskData: ITaskData }> = [];
 	for (const step of steps) {
-		const executionStatus = TASK_STATUS_V1.get(step.status);
+		const executionStatus = toTaskStatus(step);
 		if (executionStatus === undefined) continue;
 
 		runs.push({
@@ -228,7 +240,7 @@ function toStepRuns(graph: WorkflowGraph, steps: StepDetail[]): StepRun[] {
 
 	const runs: StepRun[] = [];
 	for (const step of steps) {
-		const executionStatus = TASK_STATUS_V1.get(step.status);
+		const executionStatus = toTaskStatus(step);
 		if (executionStatus === undefined) continue;
 
 		const nodeName = lineage.namesById.get(step.nodeId);

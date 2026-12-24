@@ -1,3 +1,4 @@
+import type { Fault } from './chaos/schedule';
 import type { BullState } from './probes';
 import { ENGINE_FINAL_STATUSES, FINAL_STATUSES } from './probes';
 import type { Effect, WorkloadRequest } from './workload';
@@ -66,6 +67,16 @@ export function everySuccessHasItsEffect({ executions, effects }: RunRecord): Vi
 	return without.length ? [{ invariant: 'every success has its effect', detail: without }] : [];
 }
 
+/** No execution crashed unless a kill fault ran. */
+export function noCrashWithoutKill({ executions }: RunRecord, faults: Fault[]): Violation[] {
+	const crashed = Object.entries(executions)
+		.filter(([, status]) => status === 'crashed')
+		.map(([id]) => id);
+	return crashed.length && !faults.some((f) => f.kind === 'kill')
+		? [{ invariant: 'no crash without a kill', detail: crashed }]
+		: [];
+}
+
 /** Nothing is left waiting or active in the queue. */
 export function queueDrained({ bull }: RunRecord): Violation[] {
 	return bull.wait.length || bull.active.length
@@ -78,11 +89,12 @@ const WORKLOAD_INVARIANTS = [
 	noAcceptedRequestLost,
 	noRepeatedEffects,
 	everySuccessHasItsEffect,
+	noCrashWithoutKill,
 	queueDrained,
 ];
 
-export function checkWorkload(record: RunRecord): Violation[] {
-	return WORKLOAD_INVARIANTS.flatMap((invariant) => invariant(record));
+export function checkWorkload(record: RunRecord, faults: Fault[]): Violation[] {
+	return WORKLOAD_INVARIANTS.flatMap((invariant) => invariant(record, faults));
 }
 
 export interface EngineExecution {
@@ -158,6 +170,9 @@ const ENGINE_INVARIANTS = [
 export function checkEngineWorkload(record: EngineRunRecord): Violation[] {
 	return ENGINE_INVARIANTS.flatMap((invariant) => invariant(record));
 }
+
+export const breaksAnyOf = (invariants: ReadonlySet<string>, violations: Violation[]): boolean =>
+	violations.some((v) => invariants.has(v.invariant));
 
 export interface LeadershipEvent {
 	instance: string;

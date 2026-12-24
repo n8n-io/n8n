@@ -80,6 +80,24 @@ export async function finishedAt(container: Container): Promise<number> {
 	);
 }
 
+/** Waits for the container to exit, and sends SIGKILL when it is still up at the timeout. */
+export async function exitOrKill(
+	container: Container,
+	timeoutMs: number,
+): Promise<{ killed: boolean; exit: ExitResult | undefined }> {
+	const exit = await waitForExit(container, timeoutMs);
+	if (exit) return { killed: false, exit };
+	await signal(container, 'SIGKILL');
+	const killedExit = await waitForExit(container, 10_000);
+	return { killed: true, exit: killedExit };
+}
+
+/** Ids in an `Enqueued execution N (job M)` log line, empty when the line has none. */
+export function enqueuedIds(line: string): { executionId: string; jobId: string } {
+	const match = /Enqueued execution (\d+) \(job (\d+)\)/.exec(line);
+	return { executionId: match?.[1] ?? '', jobId: match?.[2] ?? '' };
+}
+
 const MAX_LOG_BYTES = 256 * 1024 * 1024;
 
 export async function logs(container: Container): Promise<string> {

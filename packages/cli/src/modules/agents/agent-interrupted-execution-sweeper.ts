@@ -1,6 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 
+import { AgentClusterService } from './agent-cluster.service';
 import { AgentExecutionLiveness } from './agent-execution-liveness';
 import { AgentExecutionService } from './agent-execution.service';
 import { AgentBackgroundJobService } from './background/agent-background-job.service';
@@ -16,6 +17,7 @@ export class AgentInterruptedExecutionSweeper {
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly agentWakeService: AgentWakeService,
 		private readonly liveness: AgentExecutionLiveness,
+		private readonly cluster: AgentClusterService,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
@@ -30,14 +32,27 @@ export class AgentInterruptedExecutionSweeper {
 		}
 
 		const staleBefore = this.liveness.abandonedBefore();
+		const ownerGoneStaleBefore = this.liveness.ownerGoneAbandonedBefore();
+		// Null when the registry answer cannot be trusted. Then only the liveness rule applies.
+		const activeOwners = running.some(({ ownerKey }) => ownerKey)
+			? await this.cluster.activeInstanceKeys()
+			: null;
 		for (const execution of running) {
 			if (this.stopped(signal, 'finalize')) return;
 			try {
-				if (execution.updatedAt > staleBefore) continue;
-				if (await this.executionService.finalizeInterruptedExecution(execution, staleBefore)) {
+				const ownerGone =
+					activeOwners !== null && !!execution.ownerKey && !activeOwners.has(execution.ownerKey);
+				const cutoff = ownerGone ? ownerGoneStaleBefore : staleBefore;
+				if (execution.updatedAt > cutoff) continue;
+				if (
+					await this.executionService.finalizeInterruptedExecution(execution, {
+						staleBefore: cutoff,
+					})
+				) {
 					this.logger.info('Marked abandoned agent execution as interrupted', {
 						executionId: execution.id,
 						threadId: execution.threadId,
+						ownerGone,
 					});
 				}
 			} catch (error) {

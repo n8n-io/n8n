@@ -7,6 +7,7 @@ import { DatabaseIndependentRoutes } from '@/services/database-independent-route
 
 import { PrometheusActiveWorkflowMetricsService } from './active-workflow-metrics.service';
 import { PrometheusAgentMetricsService } from './agent-metrics.service';
+import { PrometheusAgentQueueMetricsService } from './agent-queue-metrics.service';
 import type { PrometheusMetricsCollector } from './base';
 import { PrometheusCacheMetricsService } from './cache-metrics.service';
 import { PrometheusCodeSandboxMetricsService } from './code-sandbox-metrics.service';
@@ -19,9 +20,7 @@ import { PrometheusEventBusMetricsService } from './event-bus-metrics.service';
 import { PrometheusExecutionDataMetricsService } from './execution-data-metrics.service';
 import { PrometheusExecutionLedgerMetricsService } from './execution-ledger-metrics.service';
 import { PrometheusExecutionLimitsMetricsService } from './execution-limits-metrics.service';
-import { PrometheusInstanceAiMetricsService } from './instance-ai-metrics.service';
 import { PrometheusInstanceRoleMetricsService } from './instance-role-metrics.service';
-import { PrometheusLeaseMetricsService } from './lease-metrics.service';
 import { PrometheusLicenseMetricsService } from './license-metrics.service';
 import { PrometheusMcpPostSaveMetricsService } from './mcp-post-save-metrics.service';
 import { PrometheusMemoryGuardMetricsService } from './memory-guard-metrics.service';
@@ -69,7 +68,6 @@ export class PrometheusMetricsService {
 		dnsCache: PrometheusDnsCacheMetricsService,
 		webhook: PrometheusWebhookAndFormMetricsService,
 		workflowInfo: PrometheusWorkflowInfoMetricsService,
-		instanceAi: PrometheusInstanceAiMetricsService,
 		agent: PrometheusAgentMetricsService,
 		mcpPostSave: PrometheusMcpPostSaveMetricsService,
 		dbPool: PrometheusDbPoolMetricsService,
@@ -81,11 +79,11 @@ export class PrometheusMetricsService {
 		memoryGuard: PrometheusMemoryGuardMetricsService,
 		executionLedger: PrometheusExecutionLedgerMetricsService,
 		executionLimits: PrometheusExecutionLimitsMetricsService,
-		lease: PrometheusLeaseMetricsService,
 		license: PrometheusLicenseMetricsService,
 		ssoLogin: PrometheusSsoLoginMetricsService,
 		modelUsage: PrometheusModelUsageMetricsService,
 		codeSandbox: PrometheusCodeSandboxMetricsService,
+		agentQueue: PrometheusAgentQueueMetricsService,
 		private readonly databaseIndependentRoutes: DatabaseIndependentRoutes,
 		private readonly moduleRegistry: ModuleRegistry,
 	) {
@@ -109,7 +107,6 @@ export class PrometheusMetricsService {
 			dnsCache,
 			webhook,
 			workflowInfo,
-			instanceAi,
 			agent,
 			mcpPostSave,
 			dbPool,
@@ -121,11 +118,11 @@ export class PrometheusMetricsService {
 			memoryGuard,
 			executionLedger,
 			executionLimits,
-			lease,
 			license,
 			ssoLogin,
 			modelUsage,
 			codeSandbox,
+			agentQueue,
 		];
 	}
 
@@ -149,7 +146,7 @@ export class PrometheusMetricsService {
 				this.logger.debug(
 					`Initialization of prometheus metrics: init '${collector.constructor.name}'.`,
 				);
-				collector.init(app, promClient);
+				collector.init({ app, promClient });
 			});
 	}
 

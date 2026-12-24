@@ -225,9 +225,14 @@ describe('PromotionReviewRepository', () => {
 
 	it('lists by latest activity, filters by Inbox state, and counts both states', async () => {
 		const { review: open } = await insertReview();
+		const { review: changesRequested } = await insertReview();
 		const { review: merged } = await insertReview();
 		const { review: closed } = await insertReview();
 		await reviewRepository.update({ id: open.id }, { createdAt: new Date('2026-01-01') });
+		await reviewRepository.update(
+			{ id: changesRequested.id },
+			{ state: 'changes_requested', createdAt: new Date('2025-12-31') },
+		);
 		await reviewRepository.update(
 			{ id: merged.id },
 			{
@@ -248,10 +253,16 @@ describe('PromotionReviewRepository', () => {
 		const openRows = await reviewRepository.findForInbox({ state: 'open', limit: 10 }, ALL);
 		const closedRows = await reviewRepository.findForInbox({ state: 'closed', limit: 10 }, ALL);
 
-		expect(openRows.map((r) => r.id)).toEqual([open.id]);
+		expect(openRows.map((r) => r.id)).toEqual([open.id, changesRequested.id]);
 		expect(openRows[0]?.environment?.id).toBe(environmentId);
 		expect(closedRows.map((r) => r.id)).toEqual([merged.id, closed.id]);
-		expect(await reviewRepository.countForInbox(ALL)).toEqual({ open: 1, closed: 2 });
+
+		// With two queries, a merge between them counts one review as open and closed.
+		const logQuery = vi.spyOn(reviewRepository.manager.connection.logger, 'logQuery');
+		const counts = await reviewRepository.countForInbox(ALL);
+		expect(logQuery).toHaveBeenCalledOnce();
+		logQuery.mockRestore();
+		expect(counts).toEqual({ open: 2, closed: 2 });
 	});
 
 	it('pages from each Inbox boundary when reviews share a timestamp', async () => {

@@ -3,6 +3,16 @@ import { z } from 'zod/v4';
 export const positiveIntSchema = z.coerce.number().int().positive();
 export const nonnegativeIntSchema = z.coerce.number().int().nonnegative();
 
+/** Whether the runtime knows this timezone. Accepts IANA names, their aliases and UTC offsets such as `+02:00`. */
+export const isValidTimeZone = (timeZone: string): boolean => {
+	try {
+		new Intl.DateTimeFormat('en-US', { timeZone });
+		return true;
+	} catch {
+		return false;
+	}
+};
+
 /**
  * A jitter ratio: a fraction in [0, 1). 0 disables jitter; 1 or above would
  * allow a zero or negative delay between ticks, so they are rejected.

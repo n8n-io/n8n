@@ -22,6 +22,8 @@ export interface Effect {
 
 const TABLE = 'fault_harness_effects';
 
+const LONG_JOB_INTERVAL_MS = 2_500;
+
 /** The body n8n sends with status 200 while its database migrates, before any webhook route runs. */
 export const STARTING_UP = 'n8n is starting up. Please wait';
 
@@ -45,7 +47,7 @@ export class Workload {
 
 	private readonly inFlight = new Map<Promise<void>, () => void>();
 
-	private timer?: NodeJS.Timeout;
+	private timers: NodeJS.Timeout[] = [];
 
 	private constructor(
 		private readonly harness: WorkloadHarness,
@@ -74,8 +76,8 @@ export class Workload {
 		webhook.parameters.options = { responseData: '={{ $execution.id }}' };
 		const record = nodes.postgresQuery(
 			'Record Effect',
-			`insert into ${TABLE} (execution_id, request_id) values ($1, $2)`,
-			'={{ [$execution.id, $json.body.requestId] }}',
+			`insert into ${TABLE} (execution_id, request_id) select $1, $2 from pg_sleep($3)`,
+			'={{ [$execution.id, $json.body.requestId, $json.body.holdSeconds] }}',
 			{ id: credentialId, name: 'fault-harness postgres' },
 		);
 		const workflowId = await harness.api.createWorkflow(
@@ -85,10 +87,14 @@ export class Workload {
 		return new Workload(harness, workflowId, path);
 	}
 
-	private fire() {
+	private fire(longJobMs: number) {
 		const requestId = nanoid(10);
 		const sentAt = Date.now();
-		const { result, abort } = this.harness.api.webhookInBackground(this.path, { requestId });
+		const holdSeconds = longJobMs / 1000;
+		const { result, abort } = this.harness.api.webhookInBackground(this.path, {
+			requestId,
+			holdSeconds,
+		});
 		const done = result.then(({ status, body, ms }) => {
 			this.requests.push({ requestId, sentAt, status, ms, ...readResponse(status, body) });
 			this.inFlight.delete(done);
@@ -100,15 +106,17 @@ export class Workload {
 		return this.requests.length;
 	}
 
-	/** Sends `perSecond` requests a second until stopped. */
-	start(perSecond: number) {
-		if (this.timer) throw new Error('workload already running');
-		this.timer = setInterval(() => this.fire(), Math.max(1, Math.round(1000 / perSecond)));
+	/** Sends `perSecond` requests a second until stopped, plus one that runs for `longJobMs` each 2.5 s when it is above 0. */
+	start(perSecond: number, longJobMs = 0) {
+		if (this.timers.length > 0) throw new Error('workload already running');
+		this.timers.push(setInterval(() => this.fire(0), Math.max(1, Math.round(1000 / perSecond))));
+		if (longJobMs > 0)
+			this.timers.push(setInterval(() => this.fire(longJobMs), LONG_JOB_INTERVAL_MS));
 	}
 
 	async stop(timeoutMs = 30_000): Promise<WorkloadRequest[]> {
-		clearInterval(this.timer);
-		this.timer = undefined;
+		for (const timer of this.timers) clearInterval(timer);
+		this.timers = [];
 		const aborter = setTimeout(() => {
 			for (const abort of this.inFlight.values()) abort();
 		}, timeoutMs);

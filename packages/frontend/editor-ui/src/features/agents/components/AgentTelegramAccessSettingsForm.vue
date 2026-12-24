@@ -179,7 +179,11 @@ defineExpose({ currentSettings, validationError, isDirty });
 						v-if="!disabled"
 						:class="$style.badgeRemove"
 						type="button"
-						:aria-label="'Remove ' + entry"
+						:aria-label="
+							i18n.baseText('agents.builder.addTrigger.telegram.users.remove', {
+								interpolate: { entry },
+							})
+						"
 						@click.stop="removeEntry(idx)"
 					>
 						<N8nIcon icon="x" size="small" />

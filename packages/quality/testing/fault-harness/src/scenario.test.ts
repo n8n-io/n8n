@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { logs, type Container } from './process';
 import {
 	anything,
 	atMost,
@@ -14,6 +15,8 @@ import {
 	variant,
 } from './scenario';
 
+vi.mock('./process', () => ({ logs: vi.fn() }));
+
 describe('Scenario', () => {
 	let dir: string;
 
@@ -23,7 +26,7 @@ describe('Scenario', () => {
 
 	afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-	it('fails the run on a failed check, after it stops the stack and attaches the record', async () => {
+	it('stops the stack, attaches the record and returns the failed checks of every verify', async () => {
 		const events: string[] = [];
 		const stop = async () => {
 			events.push('stop');
@@ -34,17 +37,37 @@ describe('Scenario', () => {
 			await Promise.resolve();
 		};
 		const s = new Scenario('demo', { n8nContainers: () => [], stop }, dir);
+		s.verify({ always: [['exit code', 1, is(0)]] });
+		s.verify({ always: [['status', 0, is(0)]] });
 
-		await expect(
-			s.run({ attach }, async () => {
-				s.verify({ always: [['exit code', 1, is(0)]] });
-				await Promise.resolve();
-			}),
-		).rejects.toThrow('failed checks: exit code: 1 is 0');
+		const failures = await s.finish({ attach, error: { message: 'boom' } });
+
+		expect(failures).toEqual(['failed check: exit code: 1 is 0']);
 		expect(events[0]).toBe('stop');
 		expect(events.slice(1).map((body) => JSON.parse(body) as unknown)).toMatchObject([
-			{ scenario: 'demo', failedChecks: ['exit code: 1 is 0'] },
+			{ scenario: 'demo', failedChecks: ['exit code: 1 is 0'], error: 'boom' },
 		]);
+	});
+
+	it('leaves out what a timed out body records while the stack stops', async () => {
+		const attach = vi.fn();
+		const stop = async () => {
+			s.verify({ always: [['exit code', 137, is(0)]] });
+			await Promise.resolve();
+		};
+		const s = new Scenario('demo', { n8nContainers: () => [], stop }, dir);
+
+		expect(await s.finish({ attach })).toEqual([]);
+		expect(JSON.parse(attach.mock.calls[0][1].body)).not.toHaveProperty('failedChecks');
+	});
+
+	it('returns and records a stack that does not stop', async () => {
+		const attach = vi.fn();
+		const stop = async () => await Promise.reject(new Error('still up'));
+		const s = new Scenario('demo', { n8nContainers: () => [], stop }, dir);
+
+		expect(await s.finish({ attach })).toEqual(['the stack did not stop: still up']);
+		expect(JSON.parse(attach.mock.calls[0][1].body)).toMatchObject({ stopError: 'still up' });
 	});
 
 	it('runs the always checks and the checks of its own variant only', () => {
@@ -66,20 +89,34 @@ describe('Scenario', () => {
 		expect(s.result.failedChecks).toEqual(failed);
 	});
 
-	it('keeps the failures of an earlier verify when a later one passes', async () => {
-		const s = new Scenario(
-			'demo',
-			{ n8nContainers: () => [], stop: async () => await Promise.resolve() },
-			dir,
-		);
+	describe('container logs', () => {
+		const container = (name: string) => ({
+			name,
+			role: 'main' as const,
+			container: {} as Container,
+		});
+		const n8nContainers = () => [container('main'), container('worker-1')];
 
-		await expect(
-			s.run({ attach: async () => await Promise.resolve() }, async () => {
-				s.verify({ always: [['first', 1, is(0)]] });
-				expect(s.verify({ always: [['second', 0, is(0)]] })).toEqual([]);
+		it('names each log it cannot read and still writes the others', async () => {
+			vi.mocked(logs).mockRejectedValueOnce(new Error('exited with 1')).mockResolvedValueOnce('ok');
+			const s = new Scenario('demo', { n8nContainers, stop: async () => {} }, dir);
+
+			await expect(s.collectLogs()).rejects.toThrow('logs not saved: main: exited with 1');
+			expect(readFileSync(join(dir, 'logs', 'worker-1.log'), 'utf8')).toBe('ok');
+		});
+
+		it('writes the logs before it stops the stack', async () => {
+			vi.mocked(logs).mockResolvedValue('ok');
+			let savedAtStop = false;
+			const stop = async () => {
+				savedAtStop = existsSync(join(dir, 'logs', 'worker-1.log'));
 				await Promise.resolve();
-			}),
-		).rejects.toThrow('failed checks: first: 1 is 0');
+			};
+
+			await new Scenario('demo', { n8nContainers, stop }, dir).finish({ attach: vi.fn() });
+
+			expect(savedAtStop).toBe(true);
+		});
 	});
 });
 
@@ -109,6 +146,7 @@ describe('matchers', () => {
 		['includes in a string', includes('ab'), 'xaby', 'xy'],
 		['includes with a value that is not an array or string', includes('ab'), 'ab', 12],
 		['excludes', excludes('ab'), 'xy', 'xaby'],
+		['excludes with a missing value', excludes('ab'), ['x'], undefined],
 	])('%s', (_label, expectation, pass, fail) => {
 		expect(expectation.test(pass)).toBe(true);
 		expect(expectation.test(fail)).toBe(false);

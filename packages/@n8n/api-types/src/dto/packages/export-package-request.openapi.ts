@@ -7,7 +7,7 @@ export const exportPackageRequestFieldDocs = {
 	},
 	includePreferences: {
 		description:
-			'Include the Preferences of selected team or personal projects. Requires projectIds. Defaults to false. Instance and user-scoped Preferences require explicit preferenceIds. Requires package format 2 support on the destination.',
+			'Include the Preferences of selected team or personal projects. Requires projectIds. Defaults to false. Instance and user-scoped Preferences require explicit preferenceIds. All packages require format 1 support on the destination.',
 	},
 	skillIds: {
 		description:
@@ -19,7 +19,7 @@ export const exportPackageRequestFieldDocs = {
 	},
 	includeSkillAvailability: {
 		description:
-			'Preview. Only instances with the preview turned on accept this option. It writes each exported Skill with its n8n Assistant and MCP client availability, and the import sets both. The package then uses format 3. Defaults to false.',
+			'Preview. Only instances with the preview turned on accept this option. It writes each exported Skill with its n8n Assistant and MCP client availability, without changing the package format. Defaults to false.',
 		example: true,
 	},
 	agentIds: {
@@ -55,7 +55,7 @@ export const exportPackageRequestFieldDocs = {
 	},
 	versionPolicy: {
 		description:
-			'Which version of each workflow and agent travels in the package. `latest` exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Dependencies that cannot be included cause the export to fail only when `dependencyPolicy` is `fail` or `include-in-package`. With `reference-only`, the export records them as external requirements. The selected version supplies the definition and its references. Workflow names, settings, and tags always use their current values. Agent IDs, names, and MCP availability always use their current values. Skills have no published versions. The package always contains the latest saved version of each skill, also under `published-strict`. The package does not pin skill versions.',
+			'Which version of each workflow and agent travels in the package. `latest` exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Dependencies that cannot be included cause the export to fail only when `dependencyPolicy` is `fail` or `include-in-package`. With `reference-only`, the export records them as external requirements. The selected version supplies the definition and its references. Workflow names, settings, and tags always use their current values. Agent IDs, names, and MCP availability always use their current values. Selected Skills use the latest saved version, even under `published-strict`. By default, Agent references follow the latest Skill version. The package includes Skill pins and their exact snapshots only when the Agent Skill promotions preview is enabled.',
 		example: 'latest' as const,
 	},
 	credentialExportPolicy: {

@@ -2711,6 +2711,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		environmentName,
 		direction,
 		projectId,
+		commitSha,
 		loginId,
 		loginSourceId,
 	}: RelayEventMap['promotion-environment-project-unlinked']) {
@@ -2722,6 +2723,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				environmentName,
 				direction,
 				projectId,
+				...(commitSha !== undefined && { commitSha }),
 				...(loginId !== undefined && { loginId }),
 				...(loginSourceId !== undefined && { loginSourceId }),
 			},

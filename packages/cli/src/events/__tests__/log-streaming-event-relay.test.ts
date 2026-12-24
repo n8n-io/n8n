@@ -4654,6 +4654,7 @@ describe('LogStreamingEventRelay', () => {
 					user: reviewer,
 					projectId: 'project-1',
 					requiredByProject,
+					requiredByInstance: !requiredByProject,
 				});
 
 				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
@@ -4678,6 +4679,7 @@ describe('LogStreamingEventRelay', () => {
 			eventService.emit('project-workflow-review-required-by-instance-updated', {
 				user: reviewer,
 				projectId: 'project-1',
+				requiredByProject: !requiredByInstance,
 				requiredByInstance,
 			});
 
@@ -5491,6 +5493,7 @@ describe('LogStreamingEventRelay', () => {
 			environmentName: 'Orders',
 			direction: 'promote',
 			projectId: 'project-1',
+			commitSha: 'b'.repeat(40),
 		} as const;
 
 		it('should log provider and environment changes without telemetry-only fields', () => {

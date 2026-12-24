@@ -421,6 +421,24 @@ describe('McpService scope enforcement', () => {
 		expect(getRegisteredToolNames(server).has('update_credential_description')).toBe(expected);
 	});
 
+	it.each([
+		{ scopes: ['credential:read'], expected: true },
+		{ scopes: ['credential:update'], expected: false },
+		{ scopes: undefined, expected: true },
+	])(
+		'registers the credential test and names it in the instructions for $scopes: $expected',
+		async ({ scopes, expected }) => {
+			const server = await buildService().getServer(user, mcpFeatureFlags(), undefined, {
+				grantedScopes: scopes,
+			});
+			const instructions =
+				(server as unknown as { server: { _instructions?: string } }).server._instructions ?? '';
+
+			expect(getRegisteredToolNames(server).has('test_credential')).toBe(expected);
+			expect(instructions.includes('test_credential')).toBe(expected);
+		},
+	);
+
 	it('every tool registered by getServer is covered by the scope map (drift guard)', async () => {
 		const server = await buildService().getServer(user, mcpFeatureFlags());
 		const registered = getRegisteredToolNames(server);
@@ -1063,9 +1081,9 @@ describe('McpService scope enforcement', () => {
 		});
 	});
 
-	it('registers the MCP app and the marked create tool when it is in scope', async () => {
+	it('registers the preview and create tool with workflow read and write scopes', async () => {
 		const server = await buildService().getServer(user, mcpFeatureFlags(), undefined, {
-			grantedScopes: ['workflow:write'],
+			grantedScopes: ['workflow:read', 'workflow:write'],
 		});
 
 		expect(getRegisteredToolNames(server)).toContain('create_workflow_from_code');

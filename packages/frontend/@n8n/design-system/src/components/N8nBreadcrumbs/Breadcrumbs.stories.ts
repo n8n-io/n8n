@@ -1,5 +1,6 @@
 import type { StoryFn } from '@storybook/vue3-vite';
 import { action } from 'storybook/actions';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import AsyncLoadingCacheDemo from './AsyncLoadingCacheDemo.vue';
 import Breadcrumbs from './Breadcrumbs.vue';
@@ -12,6 +13,7 @@ import Tags from '../N8nTags/Tags.vue';
 
 export default {
 	title: 'Core/Breadcrumbs',
+	tags: ['visual'],
 	component: Breadcrumbs,
 	argTypes: {
 		items: { control: 'object' },
@@ -58,6 +60,14 @@ const defaultTemplate: StoryFn = (args, { argTypes }) => ({
 export const Default = defaultTemplate.bind({});
 Default.args = {
 	items,
+};
+Default.parameters = {
+	visual: {
+		states: [
+			{ name: 'hover', action: 'hover', selector: 'a' },
+			{ name: 'focus', action: 'focus', selector: 'a' },
+		],
+	},
 };
 
 const playgroundItemCounts = [2, 3, 4, 5, 6] as const;
@@ -361,4 +371,17 @@ SmallWithHiddenItemsDisabled.args = {
 	showBorder: true,
 	items: items.slice(2),
 	pathTruncated: true,
+};
+
+/*
+ * Open state for the visual tests. The story clicks the button of the hidden
+ * items and waits until the menu shows. The menu teleports to `body`, so the
+ * screenshot is of the full viewport.
+ */
+export const WithHiddenItemsOpen = withHiddenItemsTemplate.bind({});
+WithHiddenItemsOpen.args = WithHiddenItems.args;
+WithHiddenItemsOpen.parameters = { visual: { target: 'viewport' } };
+WithHiddenItemsOpen.play = async ({ canvasElement }) => {
+	await userEvent.click(within(canvasElement).getByRole('button'));
+	await waitFor(async () => await expect(within(document.body).getByRole('menu')).toBeVisible());
 };

@@ -44,7 +44,8 @@ export const includes = (item: unknown): Expectation => ({
 
 export const excludes = (item: unknown): Expectation => ({
 	describe: `excludes ${JSON.stringify(item)}`,
-	test: (actual) => !includes(item).test(actual),
+	test: (actual) =>
+		(Array.isArray(actual) || typeof actual === 'string') && !includes(item).test(actual),
 });
 
 export const anything: Expectation = { describe: 'is anything', test: () => true };
@@ -52,6 +53,12 @@ export const anything: Expectation = { describe: 'is anything', test: () => true
 type Check = [label: string, actual: unknown, expected: Expectation];
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export interface ScenarioTestInfo {
+	readonly error?: { message?: string };
+	outputPath(...segments: string[]): string;
+	attach(name: string, options: { body: string; contentType: string }): Promise<void>;
+}
 
 export class Scenario {
 	readonly variant: Variant = variant();
@@ -112,51 +119,48 @@ export class Scenario {
 		return failed;
 	}
 
-	/** Writes every n8n container log to the output dir and returns them by name. */
+	/** Writes every n8n container log to the output dir and returns them by name; throws when one fails. */
 	async collectLogs(): Promise<Record<string, string>> {
 		const out: Record<string, string> = {};
+		const unsaved: string[] = [];
 		const dir = join(this.outputDir, 'logs');
 		mkdirSync(dir, { recursive: true });
 		for (const { name, container } of this.harness.n8nContainers()) {
 			try {
 				out[name] = await logs(container);
 				writeFileSync(join(dir, `${name}.log`), out[name]);
-			} catch {
-				out[name] = '';
+			} catch (error) {
+				unsaved.push(`${name}: ${message(error)}`);
 			}
 		}
+		if (unsaved.length > 0) throw new Error(`logs not saved: ${unsaved.join('; ')}`);
 		return out;
 	}
 
-	async run(
-		testInfo: {
-			attach(name: string, options: { body: string; contentType: string }): Promise<void>;
-		},
-		body: () => Promise<void>,
-	) {
-		const errors: unknown[] = [];
+	/** Saves the logs, stops the stack and attaches the record; returns what failed besides the test itself. */
+	async finish(testInfo: Pick<ScenarioTestInfo, 'error' | 'attach'>): Promise<string[]> {
+		// A test body that timed out still runs and can add to `result` while the stack stops.
+		const record: Record<string, unknown> = { ...this.result, timeline: [...this.timeline] };
+		const failures = ((record.failedChecks as string[] | undefined) ?? []).map(
+			(check) => `failed check: ${check}`,
+		);
+		if (testInfo.error) record.error = testInfo.error.message;
 		try {
-			await body();
+			await this.collectLogs();
 		} catch (error) {
-			errors.push(error);
-			this.result.error = message(error);
-			await this.collectLogs().catch(() => undefined);
+			record.logsError = message(error);
 		}
 		try {
 			await this.harness.stop();
 		} catch (error) {
-			errors.push(error);
-			this.result.stopError = message(error);
+			record.stopError = message(error);
+			failures.push(`the stack did not stop: ${message(error)}`);
 		}
-		const failed = (this.result.failedChecks as string[] | undefined) ?? [];
-		if (errors.length === 0 && failed.length > 0)
-			errors.push(new Error(`failed checks: ${failed.join('; ')}`));
-		this.result.scenarioMs = Date.now() - this.started;
-		this.result.timeline = this.timeline;
+		record.scenarioMs = Date.now() - this.started;
 		await testInfo.attach('scenario', {
-			body: JSON.stringify(this.result, null, 2),
+			body: JSON.stringify(record, null, 2),
 			contentType: 'application/json',
 		});
-		if (errors.length > 0) throw errors[0];
+		return failures;
 	}
 }

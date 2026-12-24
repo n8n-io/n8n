@@ -60,6 +60,7 @@ describe('DistributionCounterReporter', () => {
 		const { specs } = report([
 			listedTest('tests/e2e/b.spec.ts', describeB, 'b'),
 			listedTest('tests/e2e/b.spec.ts', suite([], fileB), 'a'),
+			listedTest('tests/e2e/a.spec.ts', skipped, 'c', 'skipped'),
 			listedTest('tests/e2e/a.spec.ts', fileA, 'a'),
 			listedTest('tests/e2e/skipped.spec.ts', skipped, 'a', 'skipped'),
 		]);
@@ -75,7 +76,7 @@ describe('DistributionCounterReporter', () => {
 				path: 'tests/e2e/a.spec.ts',
 				capabilities: ['email'],
 				services: [],
-				fixturePools: ['pool-a'],
+				fixturePools: ['pool-a', 'pool-c'],
 			},
 		]);
 	});

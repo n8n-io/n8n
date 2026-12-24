@@ -1,8 +1,11 @@
 export { FILES } from './hooks/spec';
 export { hook } from './hooks/control';
+export { scenarioFixture, type ScenarioFixtures } from './fixture';
 export { HarnessStack, stopAllStacks } from './stack';
 export { network } from './network';
 export {
+	enqueuedIds,
+	exitOrKill,
 	finishedAt,
 	freeze,
 	msUntilLog,
