@@ -52,9 +52,9 @@ A scenario is a Playwright spec in the fault-harness directory plus an entry in 
 
 ```ts
 import { test as base } from '@playwright/test';
-import { chain, FILES, is, nodes, scenarioFixture, signal, waitForExit, webhookPath } from '@n8n/fault-harness';
+import { chain, FILES, is, nodes, scenarioFixture, type ScenarioFixtures, signal, waitForExit, webhookPath } from '@n8n/fault-harness';
 
-const test = base.extend({ scenario: scenarioFixture });
+const test = base.extend<ScenarioFixtures>({ scenario: scenarioFixture });
 
 test('worker drain: a running job finishes before the worker exits', async ({ scenario }) => {
 	const { s, harness } = await scenario('drain-example', {
@@ -177,4 +177,4 @@ pnpm test                                  # unit tests, no Docker
 pnpm --filter @n8n/fault-harness test:docker    # contract tests against real stacks
 ```
 
-The Docker tests start real stacks one at a time. The smoke test runs on `n8nio/n8n:2.42.2`, or on the image in `TEST_IMAGE_N8N`. The network test checks that a delay, a cut and a restore change the link from a main to Postgres. The workload test checks that a healthy stack records one effect for each accepted request.
+The Docker tests start real stacks one at a time. The smoke test runs on `n8nio/n8n:2.42.2`, or on the image in `TEST_IMAGE_N8N`. The install test checks that every method in the catalogue installs in each scenario image you have locally, and lists the other images as skipped. The network test checks that a delay, a cut and a restore change the link from a main to Postgres. The workload test checks that a healthy stack records one effect for each accepted request.
