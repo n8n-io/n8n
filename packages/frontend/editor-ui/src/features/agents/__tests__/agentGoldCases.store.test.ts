@@ -134,6 +134,49 @@ describe('useAgentGoldCasesStore', () => {
 		expect(store.stateFor('t1')).toBe('gold');
 	});
 
+	describe('refreshMessages', () => {
+		it('saves a gold session again as gold, so the server takes its new user messages', async () => {
+			listGoldCases.mockResolvedValueOnce([record('t1', 'gold')]);
+			const store = useAgentGoldCasesStore();
+			await store.load('project-1', 'agent-1');
+			setGoldCaseState.mockResolvedValue({ state: 'gold' });
+
+			await store.refreshMessages('project-1', 'agent-1', 't1');
+
+			expect(setGoldCaseState).toHaveBeenCalledWith(
+				{ baseUrl: '/rest' },
+				'project-1',
+				'agent-1',
+				't1',
+				'gold',
+			);
+			expect(store.stateFor('t1')).toBe('gold');
+		});
+
+		it('does not touch a rejected or an unmarked session', async () => {
+			listGoldCases.mockResolvedValueOnce([record('t2', 'rejected')]);
+			const store = useAgentGoldCasesStore();
+			await store.load('project-1', 'agent-1');
+
+			await store.refreshMessages('project-1', 'agent-1', 't2');
+			await store.refreshMessages('project-1', 'agent-1', 'unknown');
+
+			expect(setGoldCaseState).not.toHaveBeenCalled();
+		});
+
+		it('rethrows a refused refresh and keeps the gold state', async () => {
+			listGoldCases.mockResolvedValueOnce([record('t1', 'gold')]);
+			const store = useAgentGoldCasesStore();
+			await store.load('project-1', 'agent-1');
+			setGoldCaseState.mockRejectedValue(new Error('A failed session cannot be a gold case.'));
+
+			await expect(store.refreshMessages('project-1', 'agent-1', 't1')).rejects.toThrow(
+				'A failed session cannot be a gold case.',
+			);
+			expect(store.stateFor('t1')).toBe('gold');
+		});
+	});
+
 	it('removes the record when the state is empty', async () => {
 		listGoldCases.mockResolvedValueOnce([record('t1', 'gold')]);
 		const store = useAgentGoldCasesStore();

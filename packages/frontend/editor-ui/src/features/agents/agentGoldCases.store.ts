@@ -130,6 +130,26 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		}
 	}
 
+	/**
+	 * Saves a gold session again as gold. The server then reads the session again and keeps all of its
+	 * user messages, also the ones that came after the user marked it. A session that is not gold is
+	 * not changed. The error is thrown when the server refuses.
+	 */
+	async function refreshMessages(
+		projectId: string,
+		agentId: string,
+		threadId: string,
+	): Promise<void> {
+		if (stateFor(threadId) !== 'gold') return;
+		await goldCasesApi.setGoldCaseState(
+			rootStore.restApiContext,
+			projectId,
+			agentId,
+			threadId,
+			'gold',
+		);
+	}
+
 	/** Shows the new goal at once. The goal goes back and the error is thrown when the server refuses. */
 	async function setGoal(
 		projectId: string,
@@ -159,6 +179,7 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		isLoadedFor,
 		load,
 		setState,
+		refreshMessages,
 		setGoal,
 	};
 });
