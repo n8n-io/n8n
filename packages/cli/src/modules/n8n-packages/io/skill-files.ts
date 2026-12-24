@@ -40,15 +40,15 @@ export async function readSkillFiles(
 	source: Pick<PackageReader, 'readFile'>,
 	target: string,
 ): Promise<SerializedSkillFiles> {
-	const content = await readSnapshotFile(
-		source,
-		entityFilePath('skills', target),
-		skillContentSchema,
-	);
 	const metadata = await readSnapshotFile(
 		source,
 		skillMetadataFilePath(target),
 		skillMetadataSchema,
+	);
+	const content = await readSnapshotFile(
+		source,
+		entityFilePath('skills', target),
+		skillContentSchema,
 	);
 	const result = serializedVersionedSkillSchema.safeParse({ ...metadata, ...content });
 	if (!result.success)

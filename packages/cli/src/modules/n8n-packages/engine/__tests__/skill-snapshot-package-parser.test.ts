@@ -124,6 +124,13 @@ it('rejects missing Skill metadata', async () => {
 	);
 });
 
+it('asks for a new export when a Skill uses the old single-file format', async () => {
+	const { reader, files, skill } = fixture();
+	files['skills/support/skill.json'] = skill;
+	delete files['skills/support/skill-metadata.json'];
+	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow('Export the package again.');
+});
+
 it('rejects a current snapshot absent from the content', async () => {
 	const { reader, skill } = fixture();
 	skill.snapshots.pop();
