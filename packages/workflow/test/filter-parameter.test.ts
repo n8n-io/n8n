@@ -7,6 +7,7 @@ import {
 	executeFilter,
 	executeFilterConditionAsync,
 	isSingleValueFilterOperator,
+	validateFilterParameter,
 } from '../src/node-parameters/filter-parameter';
 
 type DeepPartial<T> = {
@@ -1787,6 +1788,55 @@ describe('FilterParameter', () => {
 					);
 					expect(result).toBe(true);
 				});
+			});
+		});
+
+		describe('validateFilterParameter', () => {
+			const filterNodeProperty = {
+				displayName: 'Conditions',
+				name: 'conditions',
+				type: 'filter' as const,
+				default: {},
+			};
+
+			it('reports validation issues when parseFilterConditionValues returns an error result', () => {
+				const issues = validateFilterParameter(
+					filterNodeProperty,
+					filterFactory({
+						conditions: [
+							{
+								id: '1',
+								leftValue: 'not-a-number',
+								rightValue: 10,
+								operator: { operation: 'gt', type: 'number' },
+							},
+						],
+						options: { typeValidation: 'strict', version: 3 },
+					}),
+				);
+
+				expect(issues['conditions.0']).toBeDefined();
+				expect(issues['conditions.0'].length).toBeGreaterThan(0);
+				expect(issues['conditions.0'][0]).toContain("Wrong type: 'not-a-number'");
+			});
+
+			it('returns an empty object when all filter conditions are valid', () => {
+				const issues = validateFilterParameter(
+					filterNodeProperty,
+					filterFactory({
+						conditions: [
+							{
+								id: '1',
+								leftValue: 20,
+								rightValue: 10,
+								operator: { operation: 'gt', type: 'number' },
+							},
+						],
+						options: { typeValidation: 'strict', version: 3 },
+					}),
+				);
+
+				expect(issues).toEqual({});
 			});
 		});
 	});
