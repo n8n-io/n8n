@@ -199,6 +199,7 @@ export class NodeTypes implements INodeTypes {
 
 		// Cache key must include the version: a base node can be usable as a tool
 		// at several versions (e.g. Notion v2 vs v3), and they must not collide.
+		// Version 0 resolves to the default version, so it shares that entry.
 		const cacheKey = `${origType}?version=${version || 'default'}`;
 		const { loadedNodes } = this.loadNodesAndCredentials;
 		if (cacheKey in loadedNodes) {
