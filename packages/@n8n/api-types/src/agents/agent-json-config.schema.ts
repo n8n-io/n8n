@@ -459,7 +459,13 @@ export const NodeToolJsonConfigSchema = z
 			 * Only the editor uses this, for a warning. An entry counts only while the parameter
 			 * still has this value. A wrong shape is dropped, because a warning never blocks a save.
 			 */
-			testWorldValues: z.array(TestWorldValueSchema).catch([]).optional(),
+			testWorldValues: z
+				.array(TestWorldValueSchema)
+				.catch([])
+				.optional()
+				.describe(
+					'Set by the editor for a warning. Do not add or change it. Keep it when you edit the tool',
+				),
 		}),
 		requireApproval: z.boolean().optional(),
 	})
