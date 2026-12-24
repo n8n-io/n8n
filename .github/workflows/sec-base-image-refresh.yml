@@ -30,8 +30,14 @@ env:
   PR_LABELS: ''
   TRIVY_VERSION: v0.77.0
 
+# GitHub keeps one pending run for each group, and cancels the older pending run.
+# A chain run (workflow_run) gets its own group for each publish workflow. Then a
+# chain run does not wait behind the daily run, and no other run replaces it.
 concurrency:
-  group: sec-base-image-refresh
+  group: >-
+    ${{ github.event_name == 'workflow_run' &&
+    format('sec-base-image-refresh-chain-{0}', github.event.workflow_run.name) ||
+    'sec-base-image-refresh' }}
   cancel-in-progress: false
 
 jobs:
