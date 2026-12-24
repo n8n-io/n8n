@@ -1,3 +1,11 @@
+## [3.8.2](https://github.com/n8n-io/n8n/compare/n8n@3.8.1...n8n@3.8.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **core:** Remove SSO project access when the project roles claim is missing ([#48594](https://github.com/n8n-io/n8n/issues/48594)) ([617b8a2](https://github.com/n8n-io/n8n/commit/617b8a265501fe6b7f2dab3be4fad20ca5616d5e))
+
+
 ## [3.8.1](https://github.com/n8n-io/n8n/compare/n8n@3.8.0...n8n@3.8.1) (2026-12-23)
 
 
