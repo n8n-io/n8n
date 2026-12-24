@@ -1,0 +1,19 @@
+packages/modules/durable-leases/backend/src/__tests__/lease-metrics.service.test.ts
+  s_03c6a5c5d5f71f::t_f50c003366085b 53-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b69b54c6a5e72f43cb406f28aa6e49941215f8d4",
+  "prompts": {},
+  "sessions": {
+    "s_03c6a5c5d5f71f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e56712d8-b797-453b-abfd-e0296fb63ff4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
