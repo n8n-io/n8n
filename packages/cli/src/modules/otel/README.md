@@ -58,10 +58,11 @@ and the OTel settings and `OTEL_*` variables of that export do not change the ro
   restart.
 - The route stops when Sentry error reporting stops.
 - A trace is complete when its first span ends. Then the rule of the source keeps or drops the
-  whole trace. A child that starts later starts a new trace.
+  whole trace. A child that starts later follows the same decision.
 - The `n8n-mcp` rule keeps a trace with a failed span, a trace of 1 second or longer, and 5% of
   the other traces.
-- The route holds at most 1,000 open traces and 1,000 spans for each trace.
+- The route holds at most 10,000 spans of open traces. Above that, it drops the oldest open
+  traces as a whole and logs one warning.
 - The route is temporary. It stays until the pipeline supports several destinations.
 
 Rules for a source:
@@ -71,6 +72,7 @@ Rules for a source:
   instead.
 - Set the status to error for a failure. Leave it unset for a success.
 - Put error details in span attributes. Sentry drops span events.
+- Limit the size of attribute values. The route does not limit it.
 - Do not record message content unless the pilot has approval for it.
 - Do not add another source before the pipeline supports several destinations. Ask
   Governance & Observability first.
