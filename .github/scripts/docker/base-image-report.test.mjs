@@ -128,6 +128,75 @@ describe('statusOf', () => {
 		);
 	});
 
+	it('links the open chain PR while the base pin lags the OS pin that removed the finding', () => {
+		// The refresh PR merged: the OS pin no longer has CVE-1, but the base pin lags it.
+		const merged = [{ source: 'ALPINE_IMAGE', status: 'current', platforms: [platform()] }];
+		const chain = {
+			branch: 'base-image-refresh/chain-build-base-image',
+			url: 'https://github.com/n8n-io/n8n/pull/45003',
+		};
+		const withChain = (lagging, extraPrs = [chain]) => ({
+			...context(merged),
+			prs: [...prs, ...extraPrs],
+			lagging,
+		});
+		assert.deepEqual(statusOf('CVE-1 zlib', n8n, withChain(['RUNTIME_IMAGE'])), {
+			status: 'pr-open',
+			link: 'https://github.com/n8n-io/n8n/pull/45003',
+		});
+		// The chain PR of a Node update also pins the bases.
+		const nodeChain = {
+			branch: 'base-image-refresh/chain-node',
+			url: 'https://github.com/n8n-io/n8n/pull/45004',
+		};
+		assert.equal(
+			statusOf('CVE-1 zlib', n8n, withChain(['RUNTIME_IMAGE'], [nodeChain])).link,
+			'https://github.com/n8n-io/n8n/pull/45004',
+		);
+		// No open chain PR, or a base pin that does not lag: the status does not change.
+		assert.equal(
+			statusOf('CVE-1 zlib', n8n, withChain(['RUNTIME_IMAGE'], [])).status,
+			'needs-rebuild',
+		);
+		assert.equal(statusOf('CVE-1 zlib', n8n, withChain([])).status, 'needs-rebuild');
+		// Only the image whose own base pin lags.
+		assert.equal(
+			statusOf('CVE-1 zlib', n8n, withChain(['DEBIAN_RUNTIME_IMAGE'])).status,
+			'needs-rebuild',
+		);
+		const debian = IMAGES.find((image) => image.name === 'n8n-debian');
+		const debianMerged = [{ source: 'DEBIAN_IMAGE', status: 'current', platforms: [platform()] }];
+		assert.equal(
+			statusOf('CVE-1 bash', debian, {
+				...context(debianMerged, new Set(['CVE-1 bash'])),
+				prs: [chain],
+				lagging: ['DEBIAN_RUNTIME_IMAGE'],
+			}).status,
+			'pr-open',
+		);
+	});
+
+	it('keeps no-upstream-fix while the OS pin still has the finding, even with a chain PR open', () => {
+		const results = [
+			{
+				source: 'ALPINE_IMAGE',
+				status: 'no-upstream-fix',
+				platforms: [platform([], [finding('CVE-1')])],
+			},
+		];
+		const ctx = {
+			...context(results),
+			prs: [
+				{
+					branch: 'base-image-refresh/chain-build-base-image',
+					url: 'https://github.com/n8n-io/n8n/pull/45003',
+				},
+			],
+			lagging: ['RUNTIME_IMAGE'],
+		};
+		assert.equal(statusOf('CVE-1 zlib', n8n, ctx).status, 'no-upstream-fix');
+	});
+
 	it('only reports a rebuild for packages that the base upgrades', () => {
 		const result = {
 			source: 'ALPINE_IMAGE',

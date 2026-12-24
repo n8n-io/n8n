@@ -36,7 +36,16 @@ import {
 	readPin,
 	scan,
 } from './base-image-candidates.mjs';
-import { bakeFileAt, baseDistro, commitOf, resolveDigest } from './base-image-chain-pr.mjs';
+import {
+	BASE_WORKFLOW,
+	NODE_CHAIN,
+	bakeFileAt,
+	baseDistro,
+	chainBranchOf,
+	commitOf,
+	laggingBases,
+	resolveDigest,
+} from './base-image-chain-pr.mjs';
 import { upgradesAtBuild } from './base-image-rebuild.mjs';
 
 /**
@@ -46,6 +55,8 @@ export const LINES = [
 	{ line: 'stable', track: 'stable', nightly: 'nightly' },
 	{ line: 'beta', track: 'beta', nightly: 'nightly' },
 ];
+
+const BAKE_FILE = 'docker/docker-bake.hcl';
 
 const VERSION_TAG = /^n8n@(\d+)\.(\d+)\.(\d+)$/;
 
@@ -94,6 +105,9 @@ export const IMAGES = [
 
 const keyOf = (finding) => `${finding.id} ${finding.pkg}`;
 
+/** The branches of the chain PRs that pin the bases: the base chain and the Node chain. */
+const CHAIN_BRANCHES = [chainBranchOf(BASE_WORKFLOW), NODE_CHAIN.branch];
+
 const has = (findings, key) => findings.some((finding) => keyOf(finding) === key);
 
 /**
@@ -105,8 +119,13 @@ const has = (findings, key) => findings.some((finding) => keyOf(finding) === key
  * - `version-update`: a newer patch of the pinned tag removes it. A person updates the version.
  * - `no-upstream-fix`: the newest digest of the pinned tag still has it.
  * - `needs-rebuild`: the base installs or upgrades the package. A rebuild can fix it.
+ *
+ * After a refresh PR of the OS pin merges, the OS pin no longer has the
+ * finding, but the base pin of the image lags it (see baseLag) until the chain
+ * PR pins the new base. While that chain PR is open, the finding is `pr-open`
+ * with the link of the chain PR. `lagging` holds the base pins that lag.
  */
-export function statusOf(key, image, { results, nightlyKeys, prs, runUrl }) {
+export function statusOf(key, image, { results, nightlyKeys, prs, runUrl, lagging = [] }) {
 	if (nightlyKeys && !nightlyKeys.has(key)) return { status: 'fix-merged' };
 	const [, pkg] = key.split(' ');
 	const sources = results.filter(
@@ -133,7 +152,12 @@ export function statusOf(key, image, { results, nightlyKeys, prs, runUrl }) {
 	const upstream = sources.some((result) =>
 		result.platforms.some((platform) => has(platform.remaining, key)),
 	);
-	return { status: upstream ? 'no-upstream-fix' : 'needs-rebuild' };
+	if (upstream) return { status: 'no-upstream-fix' };
+	if (image.base && lagging.includes(image.runtime)) {
+		const chain = prs.find((pr) => CHAIN_BRANCHES.includes(pr.branch));
+		if (chain) return { status: 'pr-open', link: chain.url };
+	}
+	return { status: 'needs-rebuild' };
 }
 
 /**
@@ -273,6 +297,7 @@ async function main() {
 
 	const results = JSON.parse(readFileSync(values.candidates, 'utf8'));
 	const prs = await collectPullRequests();
+	const lagging = await laggingBases(readFileSync(BAKE_FILE, 'utf8'), bakeFileAt);
 	const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
 	const runUrl = `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
 	const trivy = execFileSync('trivy', ['--version', '--format', 'json'], { encoding: 'utf8' });
@@ -325,6 +350,7 @@ async function main() {
 					results,
 					prs,
 					runUrl,
+					lagging,
 				});
 				reports.push(report);
 				writeFileSync(
