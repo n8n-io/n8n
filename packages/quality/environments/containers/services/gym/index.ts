@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { GenericContainer, Wait } from 'testcontainers';
 
 import { TEST_CONTAINER_IMAGES } from '../../test-containers';
@@ -17,7 +18,9 @@ type GymResult = ServiceResult<ServiceMeta> & { tenant: GymTenant };
 export const gym: Service<GymResult> = {
 	description: 'AI Gym',
 	async start(network, projectName, _options, ctx) {
+		const harnessToken = randomUUID();
 		const container = await new GenericContainer(TEST_CONTAINER_IMAGES.gym)
+			.withEnvironment({ GYM_HARNESS_TOKEN: harnessToken })
 			.withCommand([
 				'--mode',
 				'gym',
@@ -48,7 +51,7 @@ export const gym: Service<GymResult> = {
 		if (!response.ok) throw new Error('Cannot read the Gym CA');
 		return {
 			container,
-			tenant: await createGymTenant(apiUrl),
+			tenant: await createGymTenant(apiUrl, harnessToken),
 			meta: {
 				n8nHostnames: Object.values(providers).map(({ hostname }) => hostname),
 				n8nFilesToMount: [{ content: await response.text(), target: CA_PATH }],

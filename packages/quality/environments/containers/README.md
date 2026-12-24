@@ -495,43 +495,13 @@ The `observability` capability shortcut handles this automatically: `test.use({ 
 
 ## AI Gym
 
-Use an image that has the standalone `ai-gym` executable as its entry point.
-The default is `n8n-gym:local`. Set `TEST_IMAGE_GYM` to use another image.
-The npm package contains a native Node.js addon, not this executable.
-
-For a local build, run these commands in the AI Gym source tree with Zig 0.17.0
-(tested at `5383d9dfd8b51480adce8d49db8115faae0e797b`). Use `x86_64-linux-musl`
-instead for an AMD64 Docker host.
+Sign in to `ghcr.io` with read access to the private `n8n-io/ai-gym` package, or set `TEST_IMAGE_GYM` to a local image.
 
 ```bash
-zig build -Doptimize=ReleaseSafe -Dtarget=aarch64-linux-musl -Dstrip=true
-docker build -t n8n-gym:local -f - zig-out/bin <<'EOF'
-FROM scratch
-COPY ai-gym /ai-gym
-ENTRYPOINT ["/ai-gym"]
-EOF
+pnpm stack --services gym
 ```
 
-From `packages/quality/environments/containers`, run `pnpm stack --services gym`.
-For Playwright, set `test.use({ capability: { services: ['gym'] } })`. The stack pins `slack.com`
-and `api.anthropic.com` to the Gym container address. It installs the Gym CA
-in the n8n containers.
-The reference server works with the default Docker security profile.
-Do not use external mode, the global `proxy` service, Keycloak or Redis TLS with Gym.
-The `mockServer` service provides a direct endpoint for a single credential. It does
-not set a global proxy. Use it when a test must inspect a model request body.
-
-Gym creates one tenant when the stack starts. Use `services.gym.slack` and
-`services.gym.anthropic` to access its providers. Tests on the same worker share
-state. Use distinct channels or prompts. Set `TEST_ISOLATION` in the capability
-environment when a suite needs a separate worker stack.
-To add a provider, define its hostname and helper in `services/gym/` and register
-it in `services/gym/tenant.ts`. The stack routes the provider hostname to Gym.
-
-For Send and Wait, use `const slack = await setupSlack(api, services.gym.slack)`.
-This helper creates a unique channel and an n8n credential. Pass
-`transform: slack.withCredential` when you import the workflow. Call
-`slack.deliveredBlocks()` when the workflow enters the waiting state. The worker removes the container and its state when it stops.
+Use `services.gym.slack` or `services.gym.anthropic` in Playwright. Tests on one worker share a tenant. Use a unique channel or prompt for each test.
 
 ## AI Gateway (LiteLLM)
 

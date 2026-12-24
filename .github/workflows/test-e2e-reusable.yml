@@ -135,6 +135,14 @@ jobs:
             pnpm turbo run install-browsers --filter=n8n-playwright
           fi
 
+      - name: Sign in to GHCR for AI Gym
+        if: contains(matrix.images, 'gym')
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
       - name: Start scheduled image pulls
         if: inputs.scheduler != ''
         run: |
