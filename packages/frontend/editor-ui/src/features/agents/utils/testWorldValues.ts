@@ -21,6 +21,15 @@ export function parameterValueKey({ path, value }: Pick<ParameterValue, 'path' |
 	return JSON.stringify([path, value]);
 }
 
+const MAX_LABEL_LENGTH = 100;
+
+/** The label of a list item. A node can return an item without one, or with one that is no text. */
+export function listItemLabel({ name, value }: { name: unknown; value: unknown }): string {
+	const label = typeof name === 'string' || typeof name === 'number' ? String(name).trim() : '';
+	// Counts characters and not UTF-16 units, so the cut never splits an emoji.
+	return [...(label || String(value))].slice(0, MAX_LABEL_LENGTH).join('');
+}
+
 /** The values of the parameters that a list can hold. Empty values are left out. */
 export function collectParameterValues(
 	parameter: unknown,
@@ -39,7 +48,7 @@ export function collectParameterValues(
 		);
 	}
 	return (typeof parameter === 'string' && parameter !== '') ||
-		typeof parameter === 'number' ||
+		(typeof parameter === 'number' && Number.isFinite(parameter)) ||
 		typeof parameter === 'boolean'
 		? [{ path, value: parameter, fromList }]
 		: [];

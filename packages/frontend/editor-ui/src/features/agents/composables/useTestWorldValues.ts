@@ -8,6 +8,7 @@ import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import type { AgentJsonToolRef } from '../types';
 import {
 	collectParameterValues,
+	listItemLabel,
 	normalizeParameterPath,
 	parameterValueKey,
 	testWorldValuesInUse,
@@ -32,9 +33,9 @@ export function useTestWorldValues(
 	const trusted = new Set<string>();
 
 	function onList(path: string, items: INodePropertyOptions[], fromTestWorld: boolean) {
-		for (const { name, value } of items) {
-			const key = parameterValueKey({ path: normalizeParameterPath(path), value });
-			if (fromTestWorld) listed.set(key, name);
+		for (const item of items) {
+			const key = parameterValueKey({ path: normalizeParameterPath(path), value: item.value });
+			if (fromTestWorld) listed.set(key, listItemLabel(item));
 			else trusted.add(key);
 		}
 		if (fromTestWorld) return;
@@ -48,7 +49,9 @@ export function useTestWorldValues(
 		const [{ path, nodeTypeAndVersion }] = args;
 		if (nodeTypeAndVersion.name !== node.value?.type) return;
 		const fromTestWorld = nodeTypesStore.isParameterListSourceActive;
-		after((list) => onList(path, Array.isArray(list) ? list : list.results, fromTestWorld));
+		after((list) =>
+			onList(path, Array.isArray(list) ? list : (list?.results ?? []), fromTestWorld),
+		);
 	});
 	onScopeDispose(stopListening);
 

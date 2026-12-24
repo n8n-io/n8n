@@ -1,7 +1,8 @@
-import type {
-	AgentJsonNodeToolConfig,
-	OptionsRequestDto,
-	ResourceLocatorRequestDto,
+import {
+	NodeToolJsonConfigSchema,
+	type AgentJsonNodeToolConfig,
+	type OptionsRequestDto,
+	type ResourceLocatorRequestDto,
 } from '@n8n/api-types';
 import * as nodeTypesApi from '@n8n/rest-api-client/api/nodeTypes';
 import type { INode, INodeParameters } from 'n8n-workflow';
@@ -10,6 +11,7 @@ import { effectScope, shallowRef } from 'vue';
 
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 
+import { withTestWorldValues } from '../utils/testWorldValues';
 import { useTestWorldValues } from './useTestWorldValues';
 
 vi.mock('@n8n/rest-api-client/api/nodeTypes', () => ({
@@ -111,6 +113,50 @@ describe('useTestWorldValues', () => {
 		// The rows move up when the user removes the first one.
 		setParameters({ filters: { rules: [{ teams: ['team-1', 'team-2'] }] } });
 		expect(testWorldValues.value).toEqual(marks);
+	});
+
+	it.each<[string, unknown, string]>([
+		['no label', null, 'team-9'],
+		['an empty label', ' ', 'team-9'],
+		['a number as label', 42, '42'],
+		['an object as label', { text: 'Ops' }, 'team-9'],
+		['a very long label', '😀'.repeat(5000), '😀'.repeat(100)],
+	])('saves the mark of a list item with %s', async (_case, label, name) => {
+		const { testWorldValues } = open(savedTool({}));
+		leaveTestChat();
+		useNodeTypesStore().setParameterListSource({
+			getOptions: async () => [{ name: label as string, value: 'team-9' }],
+			getResourceLocatorResults: async () => ({ results: [] }),
+			getResourceMapperFields: async () => ({ fields: [] }),
+		});
+		await useNodeTypesStore().getNodeParameterOptions(teams);
+
+		setParameters({ teamId: 'team-9' });
+
+		const tool = withTestWorldValues(savedTool({ teamId: 'team-9' }), testWorldValues.value);
+		expect(NodeToolJsonConfigSchema.parse(tool).node.testWorldValues).toEqual([
+			{ path: 'teamId', value: 'team-9', name },
+		]);
+	});
+
+	it.each<[string, unknown]>([
+		['null', null],
+		['empty', ''],
+		['an object', { id: 'team-9' }],
+		['not a number', NaN],
+	])('does not mark a list value that is %s', async (_case, value) => {
+		const { testWorldValues } = open(savedTool({}));
+		leaveTestChat();
+		useNodeTypesStore().setParameterListSource({
+			getOptions: async () => [{ name: 'Odd', value: value as string }],
+			getResourceLocatorResults: async () => ({ results: [] }),
+			getResourceMapperFields: async () => ({ fields: [] }),
+		});
+		await useNodeTypesStore().getNodeParameterOptions(teams);
+
+		setParameters({ teamId: value as string });
+
+		expect(testWorldValues.value).toEqual([]);
 	});
 
 	it.each<[string, INodeParameters]>([

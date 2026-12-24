@@ -457,9 +457,9 @@ export const NodeToolJsonConfigSchema = z
 		node: NodeConfigSchema.extend({
 			/**
 			 * Only the editor uses this, for a warning. An entry counts only while the parameter
-			 * still has this value.
+			 * still has this value. A wrong shape is dropped, because a warning never blocks a save.
 			 */
-			testWorldValues: z.array(TestWorldValueSchema).optional(),
+			testWorldValues: z.array(TestWorldValueSchema).catch([]).optional(),
 		}),
 		requireApproval: z.boolean().optional(),
 	})
