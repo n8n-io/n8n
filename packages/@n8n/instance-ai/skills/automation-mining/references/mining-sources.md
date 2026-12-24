@@ -191,7 +191,9 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
 ## Google Calendar
 
 - **Read:** `event` → `getAll` on the `primary` calendar, node version 1.3
-  or later, with `timeMin` and `timeMax` as ISO dates over the window. A
+  or later. Set the calendar as `{ "__rl": true, "mode": "list", "value":
+  "primary" }`: the `id` mode accepts only an email-shaped ID and rejects
+  `primary`. Use `timeMin` and `timeMax` as ISO dates over the window. A
   recurring meeting comes back as one event per occurrence, each with its
   `recurringEventId`. Credential: `googleCalendarOAuth2Api`.
 - **Count:** before the read screen, read with `listOnly: true`: title,
