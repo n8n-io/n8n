@@ -172,6 +172,103 @@ describe('Linear GraphQL API', () => {
 		});
 	});
 
+	describe('Get Many comments and attachments, as version 2 of the node lists them', () => {
+		const COMMENT_FIELDS =
+			'id body url createdAt updatedAt user { id displayName email } issue { id identifier title }';
+		const LISTS = {
+			comments: COMMENT_FIELDS,
+			attachments: 'id url title subtitle createdAt updatedAt issue { id identifier title }',
+		};
+		const LINK = `mutation AttachmentLinkURL($url: String!, $issueId: String!) {
+	attachmentLinkURL(url: $url, issueId: $issueId) { success } }`;
+
+		const list = async (
+			field: keyof typeof LISTS,
+			parentId: string,
+			page: { first: number; after?: unknown } = { first: 250 },
+		) => {
+			const reply = await gql(
+				`query GetMany($first: Int, $after: String, $parentId: String!) { issue(id: $parentId) {
+	${field}(first: $first, after: $after) { nodes { ${LISTS[field]} } pageInfo { hasNextPage endCursor } } } }`,
+				{ after: null, ...page, parentId },
+			);
+			return bodyOf(reply).data?.issue[field] as {
+				nodes: Array<Record<string, unknown>>;
+				pageInfo: { hasNextPage: boolean; endCursor: string | null };
+			};
+		};
+
+		beforeEach(async () => {
+			const team = await teamId();
+			for (const title of ['Talked about', 'Quiet']) {
+				await gql(CREATE_V2, { input: { title, teamId: team } });
+			}
+		});
+
+		it('gives the comments of the issue, the newest first, with the fields that the node asks for', async () => {
+			const created = await gql(
+				`mutation Mutate($input: CommentCreateInput!) {
+	commentCreate(input: $input) { success comment { ${COMMENT_FIELDS} } } }`,
+				{ input: { issueId: 'ENG-1', body: 'first' } },
+			);
+			await gql(COMMENT, { issueId: 'ENG-1', body: 'second' });
+			await gql(COMMENT, { issueId: 'ENG-2', body: 'on another issue' });
+
+			const { nodes, pageInfo } = await list('comments', 'ENG-1');
+
+			expect(nodes.map((comment) => comment.body)).toEqual(['second', 'first']);
+			const id = String(nodes[1].id);
+			expect(nodes[1]).toMatchObject({
+				url: `https://linear.app/acme/issue/ENG-1/talked-about#comment-${id.slice(0, 8)}`,
+				user: { displayName: 'Mia Ops' },
+				issue: { id: expect.any(String), identifier: 'ENG-1', title: 'Talked about' },
+			});
+			expect(nodes[1].updatedAt).toBe(nodes[1].createdAt);
+			// The reply to the create has the same record.
+			expect(bodyOf(created).data?.commentCreate.comment).toEqual(nodes[1]);
+			expect(pageInfo).toEqual({ hasNextPage: false, endCursor: expect.any(String) });
+		});
+
+		it('gives the attachments of the issue, the newest first, with the fields that the node asks for', async () => {
+			await gql(LINK, { issueId: 'ENG-1', url: 'https://example.com/1' });
+			await gql(LINK, { issueId: 'ENG-1', url: 'https://example.com/2' });
+			await gql(LINK, { issueId: 'ENG-2', url: 'https://example.com/3' });
+
+			const { nodes } = await list('attachments', 'ENG-1');
+
+			expect(nodes.map((attachment) => attachment.url)).toEqual([
+				'https://example.com/2',
+				'https://example.com/1',
+			]);
+			expect(nodes[0]).toMatchObject({
+				title: 'https://example.com/2',
+				subtitle: null,
+				issue: { identifier: 'ENG-1', title: 'Talked about' },
+			});
+			expect(nodes[0].createdAt).toEqual(expect.stringMatching(/Z$/));
+			expect(nodes[0].updatedAt).toBe(nodes[0].createdAt);
+		});
+
+		it('pages over the comments of the issue, and gives an empty page for an issue without any', async () => {
+			for (const body of ['one', 'two', 'three']) {
+				await gql(COMMENT, { issueId: 'ENG-1', body });
+				await gql(COMMENT, { issueId: 'ENG-2', body: `not ${body}` });
+			}
+
+			const first = await list('comments', 'ENG-1', { first: 2 });
+			expect(first.nodes.map((comment) => comment.body)).toEqual(['three', 'two']);
+			expect(first.pageInfo.hasNextPage).toBe(true);
+			const last = await list('comments', 'ENG-1', { first: 2, after: first.pageInfo.endCursor });
+			expect(last.nodes.map((comment) => comment.body)).toEqual(['one']);
+			expect(last.pageInfo.hasNextPage).toBe(false);
+
+			expect(await list('attachments', 'ENG-1')).toEqual({
+				nodes: [],
+				pageInfo: { hasNextPage: false, endCursor: null },
+			});
+		});
+	});
+
 	it('creates, reads, updates, lists, comments on and deletes an issue as the node does', async () => {
 		const created = await gql(CREATE, {
 			title: 'Fix login',
@@ -273,8 +370,11 @@ describe('Linear GraphQL API', () => {
 		'{ projects { nodes { id } } }',
 		'{ organization { id } }',
 		'{ comments { nodes { id } } }',
+		// Get Many issue relations and customer needs, as the node reads them.
+		'{ issueRelations { nodes { id } } }',
+		'{ customerNeeds { nodes { id } } }',
 		'mutation { issueArchive(id: "ENG-1") { success } }',
-	])('answers 501 for a field that only the reference Gym serves: %s', async (query) => {
+	])('answers 501 for a field of Linear that it does not serve: %s', async (query) => {
 		expect((await gql(query))?.statusCode).toBe(501);
 	});
 
