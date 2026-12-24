@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { selectRepresentatives } from './atlas.js';
+import { selectRepresentatives } from './representative-selection.js';
 import type { DiscoveredSpec } from './types.js';
 
 function spec(path: string): DiscoveredSpec {

@@ -7,7 +7,7 @@ interface Profile {
 	files: Set<string>;
 }
 
-/** Atlas Level 2. Compare only specs that hit the same functions in the changed files. */
+/** Compare only specs that hit the same functions in the changed files. */
 export function selectRepresentatives(
 	specs: DiscoveredSpec[],
 	map: ImpactMap,
@@ -48,7 +48,7 @@ export function selectRepresentatives(
 	return specs.filter(({ path }) => keep.has(path));
 }
 
-// At Level 2, one new file always meets the threshold. Repeated hits have less weight.
+// One new file always meets the threshold. Repeated hits have less weight.
 const WEIGHTS = [16, 4, 2, 1];
 const MIN_GAIN = 16;
 

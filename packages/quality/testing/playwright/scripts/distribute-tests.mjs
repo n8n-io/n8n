@@ -255,7 +255,7 @@ function discoverSpecs(project, grepInvert) {
 	}
 }
 
-const MIN_ATLAS_SPECS = 30;
+const MIN_SPECS_FOR_REPRESENTATIVE_SELECTION = 30;
 
 /** @returns {import('@n8n/test-impact').InternedImpactMap} */
 function readImpactMap() {
@@ -264,8 +264,12 @@ function readImpactMap() {
 	return JSON.parse(readFileSync(file, 'utf8'));
 }
 
-function atlasContext(files, specs) {
-	if (specs.size < MIN_ATLAS_SPECS || stripDependencyFiles(files).length !== files.length) return;
+function representativeSelectionContext(files, specs) {
+	if (
+		specs.size < MIN_SPECS_FOR_REPRESENTATIVE_SELECTION ||
+		stripDependencyFiles(files).length !== files.length
+	)
+		return;
 	try {
 		const map = readImpactMap();
 		// Startup hits expand to every mapped spec before project and quarantine filters.
@@ -273,12 +277,12 @@ function atlasContext(files, specs) {
 		const changed = files.filter((file) => Object.hasOwn(map.files, file));
 		if (map.sha && changed.length) return { sha: map.sha, changed };
 	} catch (error) {
-		console.error('Atlas: keep selection:', error);
+		console.error('Representative spec selection: keep original specs:', error);
 	}
 }
 
-function applyAtlas(specs, context) {
-	if (!context || specs.length < MIN_ATLAS_SPECS) return specs;
+function selectRepresentativeSpecs(specs, context) {
+	if (!context || specs.length < MIN_SPECS_FOR_REPRESENTATIVE_SELECTION) return specs;
 	try {
 		const map = readImpactMap();
 		if (
@@ -287,14 +291,16 @@ function applyAtlas(specs, context) {
 			!Array.isArray(context.changed) ||
 			!context.changed.length
 		) {
-			console.error('Atlas: keep selection because the coverage context does not match');
+			console.error(
+				'Representative spec selection: keep original specs because the coverage context does not match',
+			);
 			return specs;
 		}
 		const selected = selectRepresentatives(specs, decodeImpactMap(map), context.changed);
-		console.error(`Atlas Level 2: ${specs.length} → ${selected.length} specs`);
+		console.error(`Representative spec selection: ${specs.length} → ${selected.length} specs`);
 		return selected;
 	} catch (error) {
-		console.error('Atlas: keep selection:', error);
+		console.error('Representative spec selection: keep original specs:', error);
 		return specs;
 	}
 }
@@ -328,7 +334,12 @@ function resolveImpactAllowlist(filesCsv, base) {
 		unionSize: union.size,
 	});
 
-	return { specs: union, atlas: internal.length ? undefined : atlasContext(external, union) };
+	return {
+		specs: union,
+		representativeSelection: internal.length
+			? undefined
+			: representativeSelectionContext(external, union),
+	};
 }
 
 const args = process.argv.slice(2);
@@ -361,7 +372,10 @@ function parseImpactSelection(raw) {
 		Array.isArray(parsed.specs) &&
 		parsed.specs.every((specPath) => typeof specPath === 'string')
 	) {
-		return { specs: new Set(parsed.specs), atlas: parsed.atlas };
+		return {
+			specs: new Set(parsed.specs),
+			representativeSelection: parsed.representativeSelection,
+		};
 	}
 	throw new Error('Expected a valid impact selection');
 }
@@ -386,7 +400,7 @@ async function selectImpact() {
 		.filter((specPath) => specPath.startsWith(specFilter) && !QUARANTINE.has(specPath))
 		.sort((a, b) => a.localeCompare(b));
 	if (!specs.length && process.env.PLAYWRIGHT_FORCE_E2E === 'true') return { mode: 'broad' };
-	return { mode: 'scoped', specs, atlas: impact?.atlas };
+	return { mode: 'scoped', specs, representativeSelection: impact?.representativeSelection };
 }
 
 function scheduledMatrix(plan, specs) {
@@ -426,7 +440,10 @@ async function orchestrate() {
 		...loadMetrics(orchestration.metricsPath, rootDir),
 		...loadMetrics(process.env.PLAYWRIGHT_LIVE_METRICS, rootDir),
 	};
-	const selected = specs.length === runnable.length ? specs : applyAtlas(specs, impact?.atlas);
+	const selected =
+		specs.length === runnable.length
+			? specs
+			: selectRepresentativeSpecs(specs, impact?.representativeSelection);
 	if (matrixMode && args.includes('--devhub')) {
 		const plan = await planRun(selected, shards, metrics);
 		if (plan) return { matrix: scheduledMatrix(plan, selected) };

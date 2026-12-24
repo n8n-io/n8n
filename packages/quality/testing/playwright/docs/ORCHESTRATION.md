@@ -236,11 +236,11 @@ capabilities, and services. `distribute-tests.mjs` reads `orchestration` setting
 
 In PR CI, `Install & Build` runs impact selection with `--select-impact` before it requests a Docker image. If no product E2E specs match, CI skips the product E2E matrix and shards. Engine E2E and performance tests can still request the image. Otherwise, the matrix job passes the saved selection to `--from-impact --devhub` and plans the run while the image builds.
 
-### Atlas Level 2
+### Representative spec selection
 
 For a partial selection of at least 30 runnable specs, the matrix job can choose representative specs before it packs the shards. It skips this step for full runs, startup expansion, Playwright changes, and dependency changes. If the saved selection has no coverage context or the map revision differs, the job keeps the original selection.
 
-Atlas groups specs by the functions they hit in changed files and by their fixture pools, capabilities, and services. It keeps unmatched specs and at least one spec per group. Within a group, it prefers specs that cover different files outside the change. It ignores files that every member covers. Each file contributes 16, 4, 2, 1, then 0 points on successive hits. Atlas stops when no remaining spec adds 16 points. This preserves mapped file coverage in each group, not necessarily the same assertions.
+The selector groups specs by the functions they hit in changed files and by their fixture pools, capabilities, and services. It keeps unmatched specs and at least one spec per group. Within a group, it prefers specs that cover different files outside the change. It ignores files that every member covers. Each file contributes 16, 4, 2, 1, then 0 points on successive hits. The selector stops when no remaining spec adds 16 points. This preserves mapped file coverage in each group, not necessarily the same assertions.
 
 ## Scripts
 

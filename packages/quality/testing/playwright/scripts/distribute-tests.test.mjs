@@ -505,7 +505,7 @@ describe('Shard matrix from one Playwright list pass', () => {
 		expect(execFileSync.mock.calls[0][1]).toContain('--project=sqlite:e2e');
 	});
 
-	async function atlasMatrix({
+	async function representativeSelectionMatrix({
 		extra = '',
 		full = false,
 		drift = false,
@@ -546,7 +546,10 @@ describe('Shard matrix from one Playwright list pass', () => {
 	}
 
 	it('chooses representatives from runnable specs in each fixture pool after the CI handoff', async () => {
-		expect(await atlasMatrix()).toEqual(['tests/e2e/case-0.spec.ts', 'tests/e2e/case-1.spec.ts']);
+		expect(await representativeSelectionMatrix()).toEqual([
+			'tests/e2e/case-0.spec.ts',
+			'tests/e2e/case-1.spec.ts',
+		]);
 	});
 
 	it.each([
@@ -559,7 +562,7 @@ describe('Shard matrix from one Playwright list pass', () => {
 			{ extra: ',packages/quality/testing/playwright/fixtures/base.ts' },
 		],
 	])('keeps all selected specs when %s', async (_, options) => {
-		expect(await atlasMatrix(options)).toHaveLength(30);
+		expect(await representativeSelectionMatrix(options)).toHaveLength(30);
 	});
 
 	it('runs the full discovered suite from a saved broad impact selection', async () => {
