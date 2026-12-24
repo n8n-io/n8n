@@ -1572,7 +1572,8 @@ export function describeTestChatAcrossMains(
 				const mainB = startMain('main-b', undefined, store, withoutLock);
 				const testChatId = newTestChat();
 				const input = inputOf(testChatId);
-				await Promise.all([mainA, mainB].map((main) => main.sessions.holdTestChat(input)));
+				await mainA.sessions.holdTestChat(input);
+				await mainB.sessions.holdTestChat(input);
 				const onA = await mainA.sessions.openForDraftRun(input);
 				const onB = await mainB.sessions.openForDraftRun(input);
 
