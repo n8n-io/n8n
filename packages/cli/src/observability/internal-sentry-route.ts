@@ -4,7 +4,7 @@ import { trace, type Attributes, type Context } from '@opentelemetry/api';
 import type { Resource } from '@opentelemetry/resources';
 import type { ReadableSpan, Span, SpanProcessor } from '@opentelemetry/sdk-trace-base';
 
-import { withResource } from './span-resource';
+import { withResourceAndAttributes } from './span-resource';
 
 const MAX_HELD_TRACES = 1000;
 const MAX_SPANS_PER_TRACE = 1000;
@@ -141,6 +141,6 @@ export class InternalSentryRoute implements SpanProcessor {
 		const { isActive, next, resource, spanAttributes } = this.options;
 		if (!isActive()) return;
 
-		next.onEnd(withResource(span, resource, spanAttributes));
+		next.onEnd(withResourceAndAttributes(span, resource, spanAttributes));
 	}
 }
