@@ -1,6 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
 import type { Cluster, Redis } from 'ioredis';
+import { once } from 'node:events';
 
 /** How often to check that Redis answers a client. */
 const CHECK_INTERVAL_MS = 30 * Time.seconds.toMilliseconds;
@@ -46,12 +47,12 @@ export class RedisConnectionMonitor {
 		if (connection.status !== 'ready' || this.checking.has(connection)) return;
 
 		this.checking.add(connection);
+		const listeners = new AbortController();
 		try {
-			// An error is also a reply, or the client already knows that the connection is closed
-			const reply = connection.ping().then(
-				() => true,
-				() => true,
-			);
+			const reply = this.isAnsweredOrClosed(connection, listeners.signal);
+			// The result of the command is no evidence: with `commandTimeout`, it also fails when
+			// the connection is only slow
+			connection.ping().catch(() => {});
 
 			if (await this.isTrueWithin(reply, REPLY_TIMEOUT_MS)) return;
 			if (!(await this.isRedisAnswering(connection))) return;
@@ -61,13 +62,29 @@ export class RedisConnectionMonitor {
 			this.logger.warn('Redis connection is unresponsive, reconnecting');
 			connection.disconnect(true);
 		} finally {
+			listeners.abort();
 			this.checking.delete(connection);
 		}
 	}
 
+	/** Resolves when any data arrives, or when the client learns that the connection is closed. */
+	private async isAnsweredOrClosed({ stream }: Redis, signal: AbortSignal) {
+		try {
+			await Promise.race([once(stream, 'data', { signal }), once(stream, 'close', { signal })]);
+		} catch {
+			// The connection failed, or the check is over
+		}
+		return true;
+	}
+
 	private async isRedisAnswering(connection: Redis) {
-		// No retries: the retry strategy of the client can exit the process
-		const probe = connection.duplicate({ retryStrategy: () => null });
+		const probe = connection.duplicate({
+			// No retries: the retry strategy of the client can exit the process
+			retryStrategy: () => null,
+			// The client can have a short timeout, or reject commands until it is connected
+			commandTimeout: undefined,
+			enableOfflineQueue: true,
+		});
 		// Without a listener, ioredis prints connection errors to the console
 		probe.on('error', () => {});
 

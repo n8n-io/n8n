@@ -1,5 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { Cluster, Redis } from 'ioredis';
+import { EventEmitter } from 'node:events';
 import { mock } from 'vitest-mock-extended';
 
 import { RedisConnectionMonitor } from '../redis-connection-monitor';
@@ -13,14 +14,31 @@ const answerAfter =
 	async () =>
 		await new Promise((resolve) => setTimeout(() => resolve('PONG'), ms));
 
-const createConnection = (ping: Ping, probePing: Ping) => {
+/** A client with `commandTimeout` rejects the command, but a late reply still arrives on the socket. */
+const createConnection = (reply: Ping, probePing: Ping, commandTimeout?: number) => {
+	const stream = new EventEmitter();
+	const ping: Ping = async () => {
+		const answered = reply().then((pong) => {
+			stream.emit('data', pong);
+			return pong;
+		});
+		if (commandTimeout === undefined) return await answered;
+
+		return await new Promise((resolve, reject) => {
+			setTimeout(() => reject(new Error('Command timed out')), commandTimeout);
+			void answered.then(resolve);
+		});
+	};
+
 	const probe = mock<Redis>({ ping: vi.fn(probePing) });
 	const connection = mock<Redis>({
 		status: 'ready',
 		ping: vi.fn(ping),
 		duplicate: vi.fn(() => probe),
 	});
-	return { connection, probe };
+	// Set it here, because `mock()` adds listeners to the emitters that it receives
+	connection.stream = stream as Redis['stream'];
+	return { connection, probe, stream };
 };
 
 describe('RedisConnectionMonitor', () => {
@@ -44,13 +62,54 @@ describe('RedisConnectionMonitor', () => {
 		expect(probe.disconnect).toHaveBeenCalledTimes(1);
 	});
 
+	it('should reconnect a dead client whose commands time out', async () => {
+		const { connection } = createConnection(never, answerAfter(1), 500);
+		new RedisConnectionMonitor(connection, logger).start();
+
+		await vi.advanceTimersByTimeAsync(50_000);
+
+		expect(connection.disconnect).toHaveBeenCalledExactlyOnceWith(true);
+		// With the options of the client, the second connection could fail although Redis answers
+		expect(connection.duplicate).toHaveBeenCalledWith(
+			expect.objectContaining({ commandTimeout: undefined, enableOfflineQueue: true }),
+		);
+	});
+
+	it('should not reconnect when the connection closes during the check', async () => {
+		const { connection, stream } = createConnection(never, answerAfter(1));
+		new RedisConnectionMonitor(connection, logger).start();
+
+		await vi.advanceTimersByTimeAsync(35_000);
+		stream.emit('close');
+		await vi.advanceTimersByTimeAsync(20_000);
+
+		expect(connection.disconnect).not.toHaveBeenCalled();
+	});
+
+	it('should remove its listeners after each check while Redis is unreachable', async () => {
+		const { connection, stream } = createConnection(never, never);
+		new RedisConnectionMonitor(connection, logger).start();
+
+		await vi.advanceTimersByTimeAsync(119_000);
+
+		expect(connection.ping).toHaveBeenCalledTimes(3);
+		expect(stream.listenerCount('data')).toBe(0);
+		expect(stream.listenerCount('close')).toBe(0);
+	});
+
 	it.each([
-		['Redis answers in time', answerAfter(100), answerAfter(100)],
-		['a slow Redis answers both connections late', answerAfter(15_000), answerAfter(4_500)],
-		['Redis answers on no connection', never, never],
-		['the second connection fails', never, failed],
-	])('should not reconnect when %s', async (_, ping, probePing) => {
-		const { connection } = createConnection(ping, probePing);
+		['Redis answers in time', answerAfter(100), answerAfter(100), undefined],
+		[
+			'a slow Redis answers both connections late',
+			answerAfter(15_000),
+			answerAfter(4_500),
+			undefined,
+		],
+		['Redis answers after the command timeout', answerAfter(800), answerAfter(1), 500],
+		['Redis answers on no connection', never, never, undefined],
+		['the second connection fails', never, failed, undefined],
+	])('should not reconnect when %s', async (_, reply, probePing, commandTimeout) => {
+		const { connection } = createConnection(reply, probePing, commandTimeout);
 		new RedisConnectionMonitor(connection, logger).start();
 
 		await vi.advanceTimersByTimeAsync(59_000);

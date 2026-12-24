@@ -1,6 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
 import Redis from 'ioredis';
+import { EventEmitter } from 'node:events';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -208,7 +209,7 @@ describe('RedisClientService', () => {
 				vi.useFakeTimers();
 				const ping = vi.fn().mockResolvedValue('PONG');
 				mockedRedis.mockImplementationOnce(function () {
-					return { on: vi.fn(), status: 'ready', ping };
+					return { on: vi.fn(), status: 'ready', stream: new EventEmitter(), ping };
 				});
 
 				new RedisClientService(logger, globalConfig).createClient({ type });
