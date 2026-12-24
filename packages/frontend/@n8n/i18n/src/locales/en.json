@@ -6523,6 +6523,7 @@
 	"settings.promotions.projectEnvironments.project.toast.removed.notRemoved": "Its files are still in the {environment} repository, because the Git host rejected the change. Remove them by hand if needed.",
 	"settings.promotions.projectEnvironments.project.toast.reminder": "Linked any instances? Update their environments too.",
 	"settings.promotions.projectEnvironments.toast.removed": "Environment {name} removed",
+	"settings.promotions.projectEnvironments.toast.environmentRemoved.notRemoved": "The project files are still in the {environment} repository, because the Git host rejected the change. Remove them by hand if needed.",
 	"settings.promotions.projectEnvironments.toast.removed.notRemoved": "The files of {project} are still in the {environment} repository, because the Git host rejected the change. Remove them by hand if needed.",
 	"settings.promotions.projectEnvironments.toast.linkedInstances": "Linked any instances? Update their environments too.",
 	"settings.promotions.projectEnvironments.otherInstance.promote": "On the target instance, remove {project} from its Apply environment too.",

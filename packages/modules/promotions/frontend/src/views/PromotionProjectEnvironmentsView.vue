@@ -503,12 +503,12 @@ async function onRemoved(stillInRepository: boolean) {
 		}),
 		message: [
 			stillInRepository &&
-				i18n.baseText('settings.promotions.projectEnvironments.toast.removed.notRemoved', {
-					interpolate: {
-						project: environment.projects.map(({ name }) => name).join(', '),
-						environment: environment.name,
+				i18n.baseText(
+					'settings.promotions.projectEnvironments.toast.environmentRemoved.notRemoved',
+					{
+						interpolate: { environment: environment.name },
 					},
-				}),
+				),
 			i18n.baseText('settings.promotions.projectEnvironments.toast.linkedInstances'),
 		]
 			.filter(Boolean)

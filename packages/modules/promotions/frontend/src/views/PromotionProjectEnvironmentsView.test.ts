@@ -564,7 +564,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			expect(showMessage).toHaveBeenCalledWith({
 				title: 'Environment Shared staging removed',
 				message:
-					'The files of Finance, Marketing are still in the Shared staging repository, because the Git host rejected the change. Remove them by hand if needed. Linked any instances? Update their environments too.',
+					'The project files are still in the Shared staging repository, because the Git host rejected the change. Remove them by hand if needed. Linked any instances? Update their environments too.',
 				type: 'warning',
 				duration: 0,
 			}),
