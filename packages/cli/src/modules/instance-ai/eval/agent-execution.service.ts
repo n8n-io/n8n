@@ -63,8 +63,8 @@ import {
 	type McpMockCanonicalTool,
 	type McpMockToolCall,
 } from './mcp-mock-fetch';
-import { createLlmMockHandler } from './mock-handler';
-import { redactSecretValuePatterns, truncateForLlm } from './request-sanitizer';
+import { createLlmMockHandler } from '@/llm-mock/mock-handler';
+import { redactSecretValuePatterns, truncateForLlm } from '@/llm-mock/request-sanitizer';
 import { createWebSearchMock } from './web-search-mock';
 
 /**

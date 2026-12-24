@@ -10,7 +10,7 @@ import { createNodeRequestGuard } from '../node-request-guard';
 const mockHandler = vi.fn();
 const createLlmMockHandler = vi.fn((_options?: unknown) => mockHandler);
 
-vi.mock('../../instance-ai/eval/mock-handler', () => ({
+vi.mock('@/llm-mock/mock-handler', () => ({
 	createLlmMockHandler: (options?: unknown) => createLlmMockHandler(options),
 	isMockErrorSentinel: (res: { body: unknown }) =>
 		typeof res.body === 'object' && res.body !== null && '_evalMockError' in res.body,

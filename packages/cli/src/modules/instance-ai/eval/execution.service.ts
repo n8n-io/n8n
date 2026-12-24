@@ -81,7 +81,7 @@ import { createWebSearchMock } from './web-search-mock';
 import { EvalTimings } from './eval-timings';
 import { snapshotLedgerBody } from './ledger-snapshot';
 import { type InterceptedTurn, LlmWireServer } from './llm-wire-server';
-import { createLlmMockHandler } from './mock-handler';
+import { createLlmMockHandler } from '@/llm-mock/mock-handler';
 import { createNodeRunMockHandler } from './node-run-mock';
 import {
 	extractResponsesRequestModel,
