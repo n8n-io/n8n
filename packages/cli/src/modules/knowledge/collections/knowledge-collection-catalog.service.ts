@@ -459,7 +459,7 @@ export class KnowledgeCollectionCatalogService {
 	): Promise<KnowledgeCollection> {
 		await this.assertCanAccessProject(user, projectId, scope);
 
-		const collection = await this.collectionRepository.findByIdAndProjectId(
+		const collection = await this.collectionRepository.findSharedByIdAndProjectId(
 			collectionId,
 			projectId,
 			{},
