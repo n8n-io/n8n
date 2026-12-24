@@ -163,7 +163,7 @@ jobs:
           "${pull[@]}" || true
 
       - name: Filter specs to previous-attempt failures
-        if: github.run_attempt > 1 && matrix.specs != ''
+        if: github.run_attempt > 1 && matrix.specs != '' && matrix.staticAttempt != github.run_attempt
         id: filter-shard
         env:
           CANDIDATES: ${{ matrix.specs }}
@@ -229,7 +229,6 @@ jobs:
           $TEST_COMMAND --workers="$WORKERS" $SHARD_ARGS --pass-with-no-tests
         env:
           E2E_SCHEDULER: ${{ inputs.scheduler }}
-          GH_TOKEN: ${{ inputs.scheduler != '' && matrix.schedulerAttempt != github.run_attempt && github.token || '' }}
           E2E_RUNNER: shard-${{ matrix.shard }}
           FORK: ${{ github.event.pull_request.head.repo.fork == true }}
           # Protect args from template injections

@@ -326,14 +326,16 @@ describe('Shard matrix from one Playwright list pass', () => {
 			0,
 		);
 		expect(readFileSync(output, 'utf8').trim()).toBe(
-			'scheduler=' + JSON.stringify({ run, specs: selected, attempt: '1', shardCount: 2 }),
+			'scheduler=' + JSON.stringify({ run, specs: selected, attempt: '1' }),
 		);
 	});
 
 	it('uses the existing shard packer if plan creation times out, without posting a second plan', async () => {
+		vi.stubEnv('GITHUB_RUN_ATTEMPT', '2');
 		const request = schedulerRequest().mockRejectedValue(Error('timeout'));
 		const matrix = await matrixFor(['--devhub'], DISCOVERED);
 		expect(request).toHaveBeenCalledTimes(2);
+		expect(matrix.map((shard) => shard.staticAttempt)).toEqual(['2', '2', '2']);
 		expect(matrix.map((shard) => shard.specs)).toEqual([
 			'tests/e2e/m-slow.spec.ts',
 			'tests/e2e/a-vault.spec.ts',

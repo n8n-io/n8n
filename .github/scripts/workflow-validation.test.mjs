@@ -807,6 +807,20 @@ describe('test-e2e-reusable.yml', () => {
 		assert.equal(rejects(''), true);
 	});
 
+	it('filters failures only when a rerun reuses the static matrix', () => {
+		const step = stepNamed(workflow, 'test', 'Filter specs to previous-attempt failures');
+		const filters = (attempt) =>
+			evaluateStepCondition(
+				step.if
+					.replaceAll('github.run_attempt > 1', 'true')
+					.replaceAll('github.run_attempt', "'2'")
+					.replaceAll('matrix.staticAttempt', "'" + attempt + "'")
+					.replaceAll('matrix.specs', "'a.spec.ts b.spec.ts'"),
+			);
+		assert.equal(filters('2'), false);
+		assert.equal(filters('1'), true);
+	});
+
 	it('loads n8n during scheduled image pulls and waits for both before running tests', () => {
 		const steps = workflow.jobs.test.steps;
 		const index = (name) => steps.indexOf(stepNamed(workflow, 'test', name));

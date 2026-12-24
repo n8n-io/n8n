@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
-function probe(mode, attempt = 1, shard = 2) {
+function probe(mode, attempt = 1) {
 	const dir = mkdtempSync(join(tmpdir(), 'devhub-worker-'));
 	try {
 		const specs = ['a.spec.js', 'b.spec.js', 'c.spec.js'];
@@ -37,13 +37,10 @@ function probe(mode, attempt = 1, shard = 2) {
 					N8N_USER_FOLDER: dir,
 					PW_TEST_REPORTER: '',
 					PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'results.json'),
-					E2E_SCHEDULER: JSON.stringify({ run: 'test-run', specs, attempt: '1', shardCount: 2 }),
-					E2E_RUNNER: 'shard-' + shard,
+					E2E_SCHEDULER: JSON.stringify({ run: 'test-run', specs, attempt: '1' }),
+					E2E_RUNNER: 'shard-2',
 					GITHUB_RUN_ATTEMPT: String(attempt),
 					GITHUB_RUN_ID: '123',
-					GITHUB_REPOSITORY: 'sample/repo',
-					GITHUB_API_URL: 'https://github.invalid',
-					GH_TOKEN: 'offline',
 					JANITOR_FILTER_SHARD_URL: 'https://janitor.invalid/webhook/failed-specs',
 					ACTIONS_ID_TOKEN_REQUEST_URL: 'https://oidc.invalid/token',
 					ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'offline',
@@ -69,7 +66,9 @@ function probe(mode, attempt = 1, shard = 2) {
 			status: result.status,
 			output,
 			events: events(),
-			report: JSON.parse(readFileSync(join(dir, 'results.json'), 'utf8')),
+			report: existsSync(join(dir, 'results.json'))
+				? JSON.parse(readFileSync(join(dir, 'results.json'), 'utf8'))
+				: undefined,
 		};
 	} finally {
 		rmSync(dir, { force: true, recursive: true });
@@ -125,19 +124,12 @@ it('fails rather than running unclaimed tests when the broker loses the run', ()
 	expect(events.filter((e) => e.pid).map((e) => e.file)).toEqual(['b.spec.js']);
 }, 20000);
 
-it.each(['expired', 'expired-both'])(
-	'splits work once when no shard finished: %s',
-	(mode) => {
-		const results = [1, 2].map((shard) => probe(mode, 2, shard));
-		for (const { status, output } of results) expect(status, output).toBe(0);
-		expect(results.flatMap(({ report }) => report.suites.map((s) => s.file)).sort()).toEqual([
-			'a.spec.js',
-			'b.spec.js',
-			'c.spec.js',
-		]);
-	},
-	30000,
-);
+it('stops before running a guessed subset when DevHub cannot restore a shard', () => {
+	const { status, output, events } = probe('expired', 2);
+	expect(status, output).toBe(1);
+	expect(output).toContain('Re-run all jobs');
+	expect(events).toEqual([]);
+});
 
 it('retries only failed files from the actual assignment, not a static slice', () => {
 	const { status, output, report } = probe('retry', 2);
@@ -149,16 +141,4 @@ it('keeps unfinished work even when Currents only saw one failure', () => {
 	const { status, output, report } = probe('unfinished', 3);
 	expect(status, output).toBe(0);
 	expect(report.suites.map((s) => s.file)).toEqual(['b.spec.js', 'c.spec.js']);
-}, 30000);
-
-it('does not lose a failed file when only one shard retries after plan expiry', () => {
-	const { status, output, report } = probe('expired-partial', 2);
-	expect(status, output).toBe(0);
-	expect(report.suites.map((s) => s.file)).toEqual(['a.spec.js', 'b.spec.js', 'c.spec.js']);
-}, 30000);
-
-it('uses failed specs when assignments expired but the original completion check passed', () => {
-	const { status, output, report } = probe('expired-complete', 2);
-	expect(status, output).toBe(0);
-	expect(report.suites.map((s) => s.file)).toEqual(['a.spec.js', 'c.spec.js']);
 }, 30000);

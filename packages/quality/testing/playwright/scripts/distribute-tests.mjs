@@ -344,7 +344,6 @@ function scheduledMatrix(plan, specs) {
 		run: plan.run,
 		specs: plan.specs,
 		attempt: process.env.GITHUB_RUN_ATTEMPT,
-		shardCount: plan.shardCount,
 	});
 	appendFileSync(process.env.GITHUB_OUTPUT, 'scheduler=' + scheduler + '\n');
 	const images = getRequiredImages(
@@ -436,6 +435,7 @@ if (selectImpactMode) {
 			const matrix = result.shards.map((shard) => ({
 				shard: shard.shard,
 				specs: shard.specs.join(' '),
+				staticAttempt: args.includes('--devhub') ? process.env.GITHUB_RUN_ATTEMPT : undefined,
 				images: getRequiredImages(shard.capabilities, shard.services).join(' '),
 				...(includeMetadata
 					? {

@@ -388,7 +388,6 @@ jobs:
       needs.e2e-matrix.outputs.skip_tests != 'true'
     permissions:
       contents: read
-      actions: read
       id-token: write
     uses: ./.github/workflows/test-e2e-reusable.yml
     with:

@@ -40,9 +40,8 @@ A dynamic run requires all runners to pass and DevHub to confirm completion.
 Use **Re-run failed jobs** to retry a build or shard. If GitHub reuses the matrix,
 runners read their assignments from DevHub without reopening the old queue.
 They run unfinished work directly. Only a completed queue can use Janitor to narrow
-the retry to failed specs. If the plan expired, CI checks the original GitHub jobs.
-If E2E never started, the runners split the selection. Otherwise they use the original
-selection as the fallback. **Re-run all jobs** creates a fresh plan.
+the retry to failed specs. If DevHub cannot restore an assignment, the job stops.
+Use **Re-run all jobs** to create a new plan and run the full selection.
 
 ## Static shard distribution
 

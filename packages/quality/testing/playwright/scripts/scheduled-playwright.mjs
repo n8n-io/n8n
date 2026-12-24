@@ -3,41 +3,13 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { schedulerClient } from './devhub-scheduler.mjs';
 
-async function fallbackAssignment({ attempt, specs, shardCount }, runner) {
-	const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GH_TOKEN } = process.env;
-	const url = `${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${attempt}/jobs?per_page=100`;
-	const response = await fetch(url, {
-		headers: { authorization: 'Bearer ' + GH_TOKEN },
-		signal: AbortSignal.timeout(5000),
-	});
-	if (!response.ok) throw Error('Cannot check previous E2E jobs: HTTP ' + response.status);
-	const { jobs } = await response.json();
-	const shards = jobs.filter((job) => job.name.startsWith('E2E / Shard '));
-	const retrying =
-		shards.length === shardCount
-			? shards
-					.filter((job) => job.conclusion !== 'success')
-					.map((job) => job.name)
-					.sort()
-			: [];
-	const index = retrying.indexOf('E2E / Shard ' + runner.slice('shard-'.length));
-	if (index !== -1) specs = specs.filter((_, i) => i % retrying.length === index);
-	else if (jobs.some((job) => job.name === 'E2E' && job.conclusion === 'skipped'))
-		specs = specs.filter((_, i) => runner === 'shard-' + ((i % shardCount) + 1));
-	const complete = jobs.some(
-		(job) => job.name === 'E2E / Check scheduled specs' && job.conclusion === 'success',
-	);
-	return { specs, complete };
-}
-
 async function retrySpecs(plan, runner) {
 	const { specs, complete } = await schedulerClient()('retry', {
 		run: plan.run,
 		attempt: Number(plan.attempt),
 		runner,
 	}).catch((error) => {
-		console.warn('::warning::Could not restore E2E assignments. ' + error.message);
-		return fallbackAssignment(plan, runner);
+		throw Error('Cannot restore the DevHub assignment. Re-run all jobs.', { cause: error });
 	});
 	if (!Array.isArray(specs) || specs.some((spec) => !plan.specs.includes(spec)))
 		throw Error('Invalid DevHub retry assignment');
@@ -60,7 +32,6 @@ const replay = plan.attempt !== process.env.GITHUB_RUN_ATTEMPT;
 const specs = replay ? await retrySpecs(plan, runner) : plan.specs;
 if (replay) {
 	console.log('Retrying %d specs without the old queue', specs.length);
-	delete process.env.GH_TOKEN;
 	if (!specs.length) process.exit(0);
 }
 

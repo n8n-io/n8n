@@ -7,27 +7,11 @@ const stdoutUploads = new Set();
 globalThis.fetch = async (input, options) => {
 	const { pathname: path, hostname } = new URL(input);
 	if (hostname === 'oidc.invalid') return Response.json({ value: 'identity' });
-	if (hostname === 'github.invalid') {
-		if (process.env.MODE === 'expired')
-			return Response.json({ jobs: [{ name: 'E2E', conclusion: 'skipped' }] });
-		const jobs = [
-			{
-				name: 'E2E / Shard 1',
-				conclusion: process.env.MODE === 'expired-both' ? 'failure' : 'success',
-			},
-			{ name: 'E2E / Shard 2', conclusion: 'failure' },
-			{
-				name: 'E2E / Check scheduled specs',
-				conclusion: process.env.MODE === 'expired-complete' ? 'success' : 'failure',
-			},
-		];
-		return Response.json({ jobs });
-	}
 	if (path === '/webhook/failed-specs')
 		return Response.json({ intersection: ['a.spec.js', 'c.spec.js'] });
 	if (path === '/api/v1/ci/scheduler/retry') {
 		const { run, runner, attempt } = JSON.parse(options.body);
-		if (process.env.MODE.startsWith('expired'))
+		if (process.env.MODE === 'expired')
 			return Response.json({ error: 'Unknown run' }, { status: 400 });
 		if (run !== 'test-run' || runner !== 'shard-2' || attempt !== 1) throw Error('wrong lookup');
 		return Response.json({
