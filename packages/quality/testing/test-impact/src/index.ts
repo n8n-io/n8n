@@ -5,6 +5,7 @@
  * (shard bin-packing), and the V8 selection path. AST-based selection and
  * the Playwright fixture subpath land in later phases.
  */
+export * from './atlas.js';
 export * from './impact-map.js';
 export * from './line-scope.js';
 export * from './lockfile-impact.js';

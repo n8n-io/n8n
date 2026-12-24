@@ -232,10 +232,15 @@ playwright test --list                @n8n/test-impact              distribute-t
 `distribution-counter-reporter.ts`. The reporter writes each runnable spec's fixture pools,
 capabilities, and services. `distribute-tests.mjs` reads `orchestration` settings from
 `janitor.config.mjs` and spec durations from the metrics file, filters the specs, and calls
-`distributeShards` from `@n8n/test-impact` directly. It uses capabilities and services only
-to select the Docker images for each shard.
+`distributeShards` from `@n8n/test-impact` directly. It uses capabilities and services to select the Docker images for each shard.
 
 In PR CI, `Install & Build` runs impact selection with `--select-impact` before it requests a Docker image. If no product E2E specs match, CI skips the product E2E matrix and shards. Engine E2E and performance tests can still request the image. Otherwise, the matrix job passes the saved selection to `--from-impact --devhub` and plans the run while the image builds.
+
+### Atlas Level 2
+
+For a partial selection of at least 30 runnable specs, the matrix job can choose representative specs before it packs the shards. It skips this step for full runs, startup expansion, Playwright changes, and dependency changes. If the saved selection has no coverage context or the map revision differs, the job keeps the original selection.
+
+Atlas groups specs by the functions they hit in changed files and by their fixture pools, capabilities, and services. It keeps unmatched specs and at least one spec per group. Within a group, it prefers specs that cover different files outside the change. It ignores files that every member covers. Each file contributes 16, 4, 2, 1, then 0 points on successive hits. Atlas stops when no remaining spec adds 16 points. This preserves mapped file coverage in each group, not necessarily the same assertions.
 
 ## Scripts
 

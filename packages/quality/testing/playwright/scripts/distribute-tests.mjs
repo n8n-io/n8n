@@ -29,7 +29,13 @@
  *   node distribute-tests.mjs <shards> <index>                 # Specs for a single shard
  */
 
-import { distributeShards } from '@n8n/test-impact';
+import {
+	BOOT_SPEC,
+	decodeImpactMap,
+	distributeShards,
+	selectRepresentatives,
+	stripDependencyFiles,
+} from '@n8n/test-impact';
 import { execFileSync } from 'child_process';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -249,6 +255,50 @@ function discoverSpecs(project, grepInvert) {
 	}
 }
 
+const MIN_ATLAS_SPECS = 30;
+
+/** @returns {import('@n8n/test-impact').InternedImpactMap} */
+function readImpactMap() {
+	const file = resolveMapPath();
+	if (!file) throw new Error('Missing impact map');
+	return JSON.parse(readFileSync(file, 'utf8'));
+}
+
+function atlasContext(files, specs) {
+	if (specs.size < MIN_ATLAS_SPECS || stripDependencyFiles(files).length !== files.length) return;
+	try {
+		const map = readImpactMap();
+		// Startup hits expand to every mapped spec before project and quarantine filters.
+		if (map.specs.every((path) => path === BOOT_SPEC || specs.has(path))) return;
+		const changed = files.filter((file) => Object.hasOwn(map.files, file));
+		if (map.sha && changed.length) return { sha: map.sha, changed };
+	} catch (error) {
+		console.error('Atlas: keep selection:', error);
+	}
+}
+
+function applyAtlas(specs, context) {
+	if (!context || specs.length < MIN_ATLAS_SPECS) return specs;
+	try {
+		const map = readImpactMap();
+		if (
+			!map.sha ||
+			map.sha !== context.sha ||
+			!Array.isArray(context.changed) ||
+			!context.changed.length
+		) {
+			console.error('Atlas: keep selection because the coverage context does not match');
+			return specs;
+		}
+		const selected = selectRepresentatives(specs, decodeImpactMap(map), context.changed);
+		console.error(`Atlas Level 2: ${specs.length} → ${selected.length} specs`);
+		return selected;
+	} catch (error) {
+		console.error('Atlas: keep selection:', error);
+		return specs;
+	}
+}
+
 /**
  * Resolve the impact decision for a CI run: union AST + V8 selection over the
  * changed-files partition, OR broad if either analyzer bails.
@@ -278,7 +328,7 @@ function resolveImpactAllowlist(filesCsv, base) {
 		unionSize: union.size,
 	});
 
-	return union;
+	return { specs: union, atlas: internal.length ? undefined : atlasContext(external, union) };
 }
 
 const args = process.argv.slice(2);
@@ -311,22 +361,22 @@ function parseImpactSelection(raw) {
 		Array.isArray(parsed.specs) &&
 		parsed.specs.every((specPath) => typeof specPath === 'string')
 	) {
-		return new Set(parsed.specs);
+		return { specs: new Set(parsed.specs), atlas: parsed.atlas };
 	}
 	throw new Error('Expected a valid impact selection');
 }
 
-let impactSpecs = null;
-let impactEmpty = false;
+let impact = null;
 if (fromImpact) {
-	impactSpecs = parseImpactSelection(process.env.PLAYWRIGHT_IMPACT_SELECTION);
-	impactEmpty = impactSpecs !== null && impactSpecs.size === 0;
+	impact = parseImpactSelection(process.env.PLAYWRIGHT_IMPACT_SELECTION);
 } else if ((impactMode || selectImpactMode) && filesArg) {
-	impactSpecs = resolveImpactAllowlist(filesArg, baseArg);
-	impactEmpty = impactSpecs !== null && impactSpecs.size === 0;
+	impact = resolveImpactAllowlist(filesArg, baseArg);
 } else if (impactMode || selectImpactMode) {
 	console.error('Impact: no --files provided — running full suite');
 }
+
+const impactSpecs = impact?.specs ?? null;
+const impactEmpty = impactSpecs?.size === 0;
 
 async function selectImpact() {
 	if (impactSpecs === null) return { mode: 'broad' };
@@ -336,7 +386,7 @@ async function selectImpact() {
 		.filter((specPath) => specPath.startsWith(specFilter) && !QUARANTINE.has(specPath))
 		.sort((a, b) => a.localeCompare(b));
 	if (!specs.length && process.env.PLAYWRIGHT_FORCE_E2E === 'true') return { mode: 'broad' };
-	return { mode: 'scoped', specs };
+	return { mode: 'scoped', specs, atlas: impact?.atlas };
 }
 
 function scheduledMatrix(plan, specs) {
@@ -365,27 +415,26 @@ function scheduledMatrix(plan, specs) {
 
 async function orchestrate() {
 	const { orchestration, rootDir } = (await import('../janitor.config.mjs')).default;
-	const specs = discoverSpecs(project, grepInvert)
-		.filter(
-			({ path: specPath }) =>
-				specPath.startsWith(orchestration.specFilter ?? '') &&
-				!QUARANTINE.has(specPath) &&
-				(!impactSpecs || impactSpecs.has(specPath)),
-		)
+	const runnable = discoverSpecs(project, grepInvert).filter(
+		({ path }) => path.startsWith(orchestration.specFilter ?? '') && !QUARANTINE.has(path),
+	);
+	const specs = runnable
+		.filter(({ path }) => !impactSpecs || impactSpecs.has(path))
 		// The order of the specs changes the packing.
 		.sort((a, b) => a.path.localeCompare(b.path));
 	const metrics = {
 		...loadMetrics(orchestration.metricsPath, rootDir),
 		...loadMetrics(process.env.PLAYWRIGHT_LIVE_METRICS, rootDir),
 	};
+	const selected = specs.length === runnable.length ? specs : applyAtlas(specs, impact?.atlas);
 	if (matrixMode && args.includes('--devhub')) {
-		const plan = await planRun(specs, shards, metrics);
-		if (plan) return { matrix: scheduledMatrix(plan, specs) };
+		const plan = await planRun(selected, shards, metrics);
+		if (plan) return { matrix: scheduledMatrix(plan, selected) };
 	}
 	const durations = Object.fromEntries(
 		Object.entries(metrics).map(([path, data]) => [path, data.avgDuration]),
 	);
-	return distributeShards(specs, shards, durations, orchestration);
+	return distributeShards(selected, shards, durations, orchestration);
 }
 
 if (selectImpactMode) {
