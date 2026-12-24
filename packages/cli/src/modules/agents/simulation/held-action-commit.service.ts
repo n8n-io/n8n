@@ -221,6 +221,8 @@ export class HeldActionCommitService {
 							toolRegistry: runtime.toolRegistry,
 							guardrailModel: runtime.guardrailModel,
 							guardrailWorkflowContext: runtime.guardrailWorkflowContext,
+							// The test chat simulated the review, so the real write sends the real one.
+							guardrailApproval: runtime.guardrailApproval,
 						},
 					).guardrails?.hooks ?? [];
 

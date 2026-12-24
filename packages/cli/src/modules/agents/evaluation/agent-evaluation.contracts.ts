@@ -137,10 +137,9 @@ export interface AgentRuntimeInstrumentation {
 	toolCallInterceptor?: ToolCallInterceptor;
 	/**
 	 * When set, the run and its sub-agents simulate each human review as approved, and call this
-	 * with the ID of the tool call. `noReplay` is set when the replay of a held action cannot
-	 * make the simulated check. Set by test chats only: an evaluation starts its reviews.
+	 * with the ID of the tool call. Set by test chats only: an evaluation starts its reviews.
 	 */
-	onReviewSimulated?: (toolCallId: string, options?: { noReplay: true }) => void;
+	onReviewSimulated?: (toolCallId: string) => void;
 	/**
 	 * Leaves out the model provider's own tools (native web search and any
 	 * configured `providerTools`). They run inside the provider's call, where no

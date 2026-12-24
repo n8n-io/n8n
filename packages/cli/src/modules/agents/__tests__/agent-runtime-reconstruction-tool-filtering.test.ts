@@ -480,11 +480,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 		};
 
 		/** Runs the real guardrail hooks and the real review routing of a reconstructed runtime. */
-		async function setup(
-			run: 'chat' | 'sub-agent',
-			instrumentation?: AgentRuntimeInstrumentation,
-			guardrailConfig = reviewConfig,
-		) {
+		async function setup(run: 'chat' | 'sub-agent', instrumentation?: AgentRuntimeInstrumentation) {
 			vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(true);
 			const loader = mock<CallableWorkflowLoader>();
 			loader.loadWorkflow.mockResolvedValue({
@@ -496,8 +492,6 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 			const workflowRunner = mock<WorkflowRunner>();
 			workflowRunner.run.mockResolvedValue('execution-1');
 			Container.set(WorkflowRunner, workflowRunner);
-			Container.set(CallableWorkflowLoader, loader);
-			Container.set(SubworkflowPolicyChecker, mock<SubworkflowPolicyChecker>());
 			const logger = mock<Logger>();
 			Container.set(
 				ToolGuardrailApprovalService,
@@ -513,7 +507,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 			let runtime;
 			if (run === 'chat') {
 				const entity = makeAgentEntity([]);
-				(entity.agent as ProjectAgent).schema = storedAgentConfig(guardrailConfig);
+				(entity.agent as ProjectAgent).schema = storedAgentConfig(reviewConfig);
 				runtime = await service.reconstructFromAgentEntity(
 					entity,
 					mock<CredentialProvider>(),
@@ -524,7 +518,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 				);
 			} else {
 				runtime = await service.reconstructFromResolvedSource({
-					config: guardrailConfig,
+					config: reviewConfig,
 					memoryOwnerAgentId: 'sub-agent-1',
 					projectId,
 					credentialProvider: mock<AgentCredentialProvider>(),
@@ -544,21 +538,10 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 						modelGuardrails: runtime.modelGuardrails,
 						toolRegistry: runtime.toolRegistry,
 						guardrailApproval: runtime.guardrailApproval,
-						guardrailWorkflowContext: runtime.guardrailWorkflowContext,
 					},
 				).guardrails?.hooks ?? [];
 			return { hooks, workflowRunner, logger };
 		}
-
-		/** A check workflow that starts with Request from agent. */
-		const checkConfig: AgentJsonConfig = {
-			...reviewConfig,
-			config: {
-				guardrails: {
-					tools: [{ kind: 'workflow', id: 'g1', stage: 'before', workflowId: 'wf-review' }],
-				},
-			},
-		};
 
 		const flaggedCall = {
 			toolCallId: 'tc-1',
@@ -590,11 +573,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 			return {
 				name: 'send_slack',
 				description: 'Post to Slack',
-				metadata: {
-					kind: 'node',
-					nodeType: 'n8n-nodes-base.slack',
-					nodeParameters: { operation: 'post' },
-				},
+				metadata: { kind: 'node', nodeType: 'n8n-nodes-base.slack' },
 				handler: async () => {
 					const additionalData = mock<IWorkflowExecuteAdditionalData>();
 					session.instrumentation().configureToolAdditionalData?.(additionalData, {
@@ -658,38 +637,6 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 			},
 		);
 
-		it('starts no check workflow that asks for a decision in a test chat, but a live run does', async () => {
-			const session = testChatSession('llm-mock');
-			const test = await setup('chat', session.instrumentation(), checkConfig);
-			await expect(test.hooks[0].beforeTool?.(flaggedCall)).resolves.toBeUndefined();
-			expect(test.workflowRunner.run).not.toHaveBeenCalled();
-
-			const live = await setup('chat', undefined, checkConfig);
-			await live.hooks[0].beforeTool?.(flaggedCall);
-			expect(live.workflowRunner.run).toHaveBeenCalledTimes(1);
-		});
-
-		// Run replays with the guardrails of the chat agent, so it cannot make a check of a sub-agent.
-		it.each([
-			{ run: 'chat', held: true },
-			{ run: 'sub-agent', held: false },
-		] as const)(
-			'holds a call whose decision check was simulated only when Run makes the check ($run)',
-			async ({ run, held }) => {
-				const session = testChatSession('llm-mock');
-				const { hooks } = await setup(run, session.instrumentation(), checkConfig);
-				const tool = slackTool(session);
-
-				await hooks[0].beforeTool?.(flaggedCall);
-				await session.interceptor(
-					{ tool, toolCallId: 'tc-1', input: flaggedCall.input },
-					async () => await tool.handler!({}, {}),
-				);
-
-				expect(session.getHeldAction('tc-1') !== undefined).toBe(held);
-			},
-		);
-
 		/** An evaluation sets the same seams as a test chat, but it does not simulate reviews. */
 		function evaluationInstrumentation(): AgentRuntimeInstrumentation {
 			return {
@@ -698,18 +645,6 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 				configureToolAdditionalData: vi.fn(),
 			};
 		}
-
-		it('runs a check workflow that asks for a decision in an evaluation', async () => {
-			const { hooks, workflowRunner } = await setup(
-				'chat',
-				evaluationInstrumentation(),
-				checkConfig,
-			);
-
-			await hooks[0].beforeTool?.(flaggedCall);
-
-			expect(workflowRunner.run).toHaveBeenCalledTimes(1);
-		});
 
 		it.each([
 			{ name: 'live draft chat', run: 'chat' },

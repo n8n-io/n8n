@@ -69,10 +69,7 @@ import {
 } from '@/workflows/callable/callable-workflow-result';
 import { CallableWorkflowUnavailableError } from '@/workflows/callable/callable-workflow-unavailable.error';
 
-import type {
-	InstrumentToolAdditionalData,
-	SimulatedReview,
-} from '../evaluation/agent-evaluation.contracts';
+import type { InstrumentToolAdditionalData } from '../evaluation/agent-evaluation.contracts';
 import {
 	assertInstrumentedRunStaysOnMain,
 	InstrumentedRunUnsupportedError,
@@ -234,8 +231,6 @@ export interface WorkflowToolContext {
 	backgroundTasksEnabled?: boolean;
 	/** Eval-only additionalData decoration for the sub-execution — absent on every production path. */
 	instrumentToolAdditionalData?: InstrumentToolAdditionalData;
-	/** Set for a guardrail check of a test chat: a review check does not start. */
-	simulatedReview?: SimulatedReview;
 }
 
 /** {@link WorkflowToolContext} plus fields that only exist once a run does. */

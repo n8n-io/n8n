@@ -208,9 +208,6 @@ export class SimulationSession {
 	/** Tool calls whose human review this session simulated, dropped oldest first past the limit. */
 	private readonly simulatedReviews = new Set<string>();
 
-	/** Tool calls with a simulated check that the replay of a held action cannot make. */
-	private readonly noReplayCalls = new Set<string>();
-
 	private readonly heldActions = new Map<string, HeldActionDescriptor>();
 
 	private readonly committingActions = new Set<string>();
@@ -286,6 +283,14 @@ export class SimulationSession {
 		if (decision) this.simulatedReviews.delete(toolCallId);
 		this.decisions.delete(toolCallId);
 		return decision;
+	}
+
+	private recordSimulatedReview(toolCallId: string): void {
+		this.simulatedReviews.add(toolCallId);
+		if (this.simulatedReviews.size > MAX_PENDING_DECISIONS) {
+			const oldest = this.simulatedReviews.values().next().value;
+			if (oldest !== undefined) this.simulatedReviews.delete(oldest);
+		}
 	}
 
 	private recordLocalCall(toolCallId: string): void {
@@ -421,7 +426,7 @@ export class SimulationSession {
 		if (failed) active.evidence.delete('world_write');
 		const decision = foldSources(active.sources, active.evidence, active.fallbackReason);
 		if (decision) this.recordDecision(toolCallId, decision);
-		if (actionMode === 'write_hold' && !failed && !this.noReplayCalls.has(toolCallId)) {
+		if (actionMode === 'write_hold' && !failed) {
 			this.recordHeldAction({
 				actionId: toolCallId,
 				toolName: tool.name,
@@ -435,10 +440,7 @@ export class SimulationSession {
 	instrumentation(): AgentRuntimeInstrumentation {
 		return {
 			toolCallInterceptor: this.interceptor,
-			onReviewSimulated: (toolCallId, options) => {
-				addBounded(this.simulatedReviews, toolCallId);
-				if (options?.noReplay) addBounded(this.noReplayCalls, toolCallId);
-			},
+			onReviewSimulated: (toolCallId) => this.recordSimulatedReview(toolCallId),
 			mcpFetch: (serverName) => this.mcpFetch(serverName),
 			// Provider tools (native web search included) would run for real where no seam
 			// sees them. The fallback search tool runs through the interceptor instead.
@@ -679,14 +681,6 @@ export class SimulationSession {
 		);
 		return reply.body;
 	};
-}
-
-/** Drops the oldest ID past the limit. */
-function addBounded(ids: Set<string>, id: string): void {
-	ids.add(id);
-	if (ids.size <= MAX_PENDING_DECISIONS) return;
-	const oldest = ids.values().next().value;
-	if (oldest !== undefined) ids.delete(oldest);
 }
 
 function classifyTool(tool: BuiltTool): ToolClassification {
