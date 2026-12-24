@@ -18,7 +18,6 @@ import { PrometheusDnsCacheMetricsService } from './dns-cache-metrics.service';
 import { PrometheusEncryptionMetricsService } from './encryption-metrics.service';
 import { PrometheusEventBusMetricsService } from './event-bus-metrics.service';
 import { PrometheusExecutionDataMetricsService } from './execution-data-metrics.service';
-import { PrometheusExecutionLedgerMetricsService } from './execution-ledger-metrics.service';
 import { PrometheusExecutionLimitsMetricsService } from './execution-limits-metrics.service';
 import { PrometheusInstanceRoleMetricsService } from './instance-role-metrics.service';
 import { PrometheusLicenseMetricsService } from './license-metrics.service';
@@ -75,7 +74,6 @@ export class PrometheusMetricsService {
 		encryption: PrometheusEncryptionMetricsService,
 		systemTask: PrometheusSystemTaskMetricsService,
 		memoryGuard: PrometheusMemoryGuardMetricsService,
-		executionLedger: PrometheusExecutionLedgerMetricsService,
 		executionLimits: PrometheusExecutionLimitsMetricsService,
 		license: PrometheusLicenseMetricsService,
 		ssoLogin: PrometheusSsoLoginMetricsService,
@@ -113,7 +111,6 @@ export class PrometheusMetricsService {
 			encryption,
 			systemTask,
 			memoryGuard,
-			executionLedger,
 			executionLimits,
 			license,
 			ssoLogin,
