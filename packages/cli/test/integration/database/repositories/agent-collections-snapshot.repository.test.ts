@@ -120,16 +120,12 @@ describe('Collections snapshot repository methods', () => {
 	}
 
 	describe('KnowledgeCollectionRepository.findSharedSnapshotPage', () => {
-		it('returns shared collections with a home project, ordered by id', async () => {
+		it('returns only shared collections, ordered by id', async () => {
 			await createCollection('col-b');
 			await createCollection('col-a');
 			await createCollection('col-c');
 			const agent = await createAgent({ projectId });
-			await createCollection('col-private', {
-				kind: 'agent',
-				agentId: agent.id,
-				projectId: null,
-			});
+			await createCollection('col-private', { kind: 'agent', agentId: agent.id });
 
 			await expect(collectionRepo.findSharedSnapshotPage(null, 10, {})).resolves.toEqual([
 				{ id: 'col-a', projectId },

@@ -1,4 +1,5 @@
 import type {
+	GetInboxSummaryResponse,
 	InboxItem,
 	InboxSelfHealingItem,
 	InboxSourceType,
@@ -49,6 +50,9 @@ function page(
 		...overrides,
 	};
 }
+function summary(open: number, closed: number): GetInboxSummaryResponse {
+	return { counts: { open, closed }, partial: false, failedSources: [], disabledSources: [] };
+}
 function enableInbox() {
 	useSettingsStore().settings.inbox = {
 		enabled: true,
@@ -60,12 +64,7 @@ function enableInbox() {
 beforeEach(() => {
 	vi.resetAllMocks();
 	enableInbox();
-	vi.mocked(api.fetchInboxSummary).mockResolvedValue({
-		counts: { open: 2, closed: 1 },
-		partial: false,
-		failedSources: [],
-		disabledSources: [],
-	});
+	vi.mocked(api.fetchInboxSummary).mockResolvedValue(summary(2, 1));
 	waitingOrClosedRequest.mockResolvedValue(page());
 	authoredRequest.mockResolvedValue(page());
 	vi.mocked(api.fetchInbox).mockImplementation(async (context, query) =>
@@ -95,6 +94,18 @@ describe('Inbox list requests', () => {
 		pending.resolve(page());
 		await refresh;
 		expect(store.openCount).toBe(2);
+	});
+
+	it('keeps the counts empty when a logout resets the Inbox during a list load', async () => {
+		const pending = createDeferredPromise<ListInboxResponse>();
+		waitingOrClosedRequest.mockReturnValueOnce(pending.promise);
+		const store = useInboxStore();
+		const refresh = store.refreshListAndSummary();
+		store.reset();
+		pending.resolve(page());
+		await refresh;
+		expect(store.openCount).toBeNull();
+		expect(store.closedCount).toBeNull();
 	});
 
 	it('restarts from the first page and exposes a failed reload', async () => {
@@ -144,7 +155,7 @@ describe('Inbox list requests', () => {
 		await slice.loadMore();
 		expect(slice.nextCursor).toBe('partial-page');
 		expect(slice.items).toHaveLength(1);
-		await slice.retry();
+		await slice.loadMore();
 		expect(request).toHaveBeenLastCalledWith('partial-page');
 		expect(slice.items).toHaveLength(2);
 		expect(slice.partial).toBe(true);
@@ -262,7 +273,7 @@ it('starts a new cursor chain to recover a failed source after paging', async ()
 	await slice.fetchList();
 	expect(slice.items).toEqual([]);
 	expect(slice.nextCursor).toBeNull();
-	await slice.retry();
+	await slice.fetchList();
 	expect(request).toHaveBeenLastCalledWith();
 	expect(slice.items.map((item) => item.id)).toEqual(['recovered']);
 	expect(slice.nextCursor).toBe('complete-second');
@@ -294,7 +305,7 @@ it('continues healthy-source pagination when a summary disables another source',
 	expect(store.lists.waiting.items.map((item) => item.id)).toEqual(['first', 'older', 'oldest']);
 });
 
-it('requests the two Open categories and omits category for Closed', async () => {
+it('requests the two Open categories, then Closed without a category and with new counts', async () => {
 	const store = useInboxStore();
 	await store.refreshListAndSummary();
 	expect(api.fetchInbox).toHaveBeenCalledWith(expect.anything(), {
@@ -309,6 +320,8 @@ it('requests the two Open categories and omits category for Closed', async () =>
 		limit: 15,
 		cursor: undefined,
 	});
+	// Another user closes a review before the tab switch.
+	vi.mocked(api.fetchInboxSummary).mockResolvedValue(summary(1, 2));
 	await store.setActiveTab('closed');
 	expect(api.fetchInbox).toHaveBeenLastCalledWith(expect.anything(), {
 		state: 'closed',
@@ -316,9 +329,11 @@ it('requests the two Open categories and omits category for Closed', async () =>
 		limit: 15,
 		cursor: undefined,
 	});
+	expect(store.openCount).toBe(1);
+	expect(store.closedCount).toBe(2);
 });
 
-it('keeps each Open group cursor and retry independent', async () => {
+it('keeps each Open group cursor independent, also after a failed page', async () => {
 	waitingOrClosedRequest.mockResolvedValueOnce(
 		page([result('waiting')], { hasMore: true, nextCursor: 'waiting-2' }),
 	);
@@ -334,7 +349,7 @@ it('keeps each Open group cursor and retry independent', async () => {
 	expect(store.lists.waiting.error).toBeNull();
 	expect(store.lists.waiting.nextCursor).toBe('waiting-2');
 	expect(store.lists.authored.nextCursor).toBe('authored-2');
-	await store.lists.authored.retry();
+	await store.lists.authored.loadMore();
 	expect(authoredRequest).toHaveBeenLastCalledWith(
 		expect.anything(),
 		expect.objectContaining({ category: 'authored', cursor: 'authored-2' }),
@@ -354,7 +369,7 @@ it('requires both groups to be successfully empty before showing the Open empty 
 	authoredRequest.mockResolvedValueOnce(
 		page([], { partial: true, failedSources: ['workflow_review'] }),
 	);
-	await store.lists.authored.retry();
+	await store.lists.authored.fetchList();
 	expect(store.partial).toBe(true);
 	expect(store.isEmpty).toBe(false);
 	await store.lists.authored.fetchList();
@@ -414,11 +429,17 @@ it('updates a review decision without discarding loaded pages', async () => {
 	expect(api.fetchInbox).not.toHaveBeenCalled();
 });
 
-it('removes an approved review from Open and updates the counts', async () => {
+it('removes an approved review from Open and ends at the server counts', async () => {
 	const store = useInboxStore();
-	store.openCount = 2;
-	store.closedCount = 1;
+	store.openCount = 4;
+	store.closedCount = 7;
 	store.lists.waiting.items = [reviewItem('review'), result('review')];
+	// This count read starts before the approval and ends after it.
+	const olderRead = createDeferredPromise<GetInboxSummaryResponse>();
+	vi.mocked(api.fetchInboxSummary)
+		.mockReturnValueOnce(olderRead.promise)
+		.mockResolvedValueOnce(summary(1, 2));
+	const older = store.fetchSummary();
 	store.reconcileItemChange({
 		type: 'workflow_review',
 		id: 'review',
@@ -426,34 +447,9 @@ it('removes an approved review from Open and updates the counts', async () => {
 		decision: 'approved',
 	});
 	expect(store.lists.waiting.items).toEqual([result('review')]);
-	expect(store.openCount).toBe(1);
-	expect(store.closedCount).toBe(2);
-});
-
-it('keeps the counts when a late approval arrives after a refresh already closed the review', async () => {
-	const store = useInboxStore();
-	store.openCount = 1;
-	store.closedCount = 2;
-	store.lists.closed.items = [{ ...reviewItem('review'), state: 'closed', decision: 'approved' }];
-	store.reconcileItemChange({ type: 'workflow_review', id: 'review', state: 'closed' });
-	expect(store.openCount).toBe(1);
-	expect(store.closedCount).toBe(2);
-	expect(api.fetchInboxSummary).not.toHaveBeenCalled();
-});
-
-it('loads the counts when an approved review is not in a loaded page', async () => {
-	vi.mocked(api.fetchInboxSummary).mockResolvedValueOnce({
-		counts: { open: 1, closed: 2 },
-		partial: false,
-		failedSources: [],
-		disabledSources: [],
-	});
-	const store = useInboxStore();
-	store.openCount = 4;
-	store.closedCount = 7;
-	store.reconcileItemChange({ type: 'workflow_review', id: 'review', state: 'closed' });
+	olderRead.resolve(summary(2, 1));
+	await older;
 	await vi.waitFor(() => {
-		expect(api.fetchInboxSummary).toHaveBeenCalledOnce();
 		expect(store.openCount).toBe(1);
 		expect(store.closedCount).toBe(2);
 	});

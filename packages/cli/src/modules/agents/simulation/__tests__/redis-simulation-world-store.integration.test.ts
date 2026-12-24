@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import type { ILockService } from '@n8n/backend-common';
 import { Redis } from 'ioredis';
+import { mock } from 'vitest-mock-extended';
 
 import { RedisSimulationWorldStore } from '../redis-simulation-world-store';
 
@@ -25,7 +27,7 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('RedisSimulationWorldStore (real Red
 
 	beforeEach(() => {
 		prefix = `test-${randomUUID()}`;
-		store = new RedisSimulationWorldStore(client, prefix);
+		store = new RedisSimulationWorldStore(client, prefix, mock<ILockService>());
 	});
 
 	afterEach(async () => {
@@ -61,7 +63,7 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('RedisSimulationWorldStore (real Red
 
 	it('refuses a save over a stale revision', async () => {
 		const first = await store.save('chat', 'one', undefined, TTL, 0);
-		const onMainB = new RedisSimulationWorldStore(other, prefix);
+		const onMainB = new RedisSimulationWorldStore(other, prefix, mock<ILockService>());
 		const second = await onMainB.save('chat', 'two', first, TTL, 0);
 
 		// Main A still holds the first revision.
@@ -74,7 +76,7 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('RedisSimulationWorldStore (real Red
 
 	it('gives one of two saves over the same revision at the same time', async () => {
 		const first = await store.save('chat', 'one', undefined, TTL, 0);
-		const onMainB = new RedisSimulationWorldStore(other, prefix);
+		const onMainB = new RedisSimulationWorldStore(other, prefix, mock<ILockService>());
 
 		const saves = await Promise.all([
 			store.save('chat', 'from-a', first, TTL, 0),
@@ -149,7 +151,7 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('RedisSimulationWorldStore (real Red
 	it('refuses a save from before a reset, also when nothing was saved', async () => {
 		const before = await store.generation('chat');
 		const first = await store.save('chat', 'a', undefined, TTL, before);
-		const onMainB = new RedisSimulationWorldStore(other, prefix);
+		const onMainB = new RedisSimulationWorldStore(other, prefix, mock<ILockService>());
 
 		await onMainB.reset('chat', TTL);
 
@@ -187,7 +189,7 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('RedisSimulationWorldStore (real Red
 	});
 
 	it('gives a held action to one of two mains that claim it at the same time', async () => {
-		const onMainB = new RedisSimulationWorldStore(other, prefix);
+		const onMainB = new RedisSimulationWorldStore(other, prefix, mock<ILockService>());
 
 		const claims = await Promise.all([
 			store.claimAction('chat', 'tc-1', TTL),
@@ -199,7 +201,7 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('RedisSimulationWorldStore (real Red
 	});
 
 	it('does not release the claim of another main after its own claim expired', async () => {
-		const onMainB = new RedisSimulationWorldStore(other, prefix);
+		const onMainB = new RedisSimulationWorldStore(other, prefix, mock<ILockService>());
 		const expired = await store.claimAction('chat', 'tc-1', 50);
 		expect(expired).toEqual(expect.any(String));
 		await new Promise((resolve) => setTimeout(resolve, 150));
@@ -219,5 +221,34 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('RedisSimulationWorldStore (real Red
 		await new Promise((resolve) => setTimeout(resolve, 150));
 
 		await expect(store.claimAction('chat', 'tc-2', TTL)).resolves.toEqual(expect.any(String));
+	});
+
+	it('keeps the mark of a dropped save as long as a later saved world of the chat', async () => {
+		const first = await store.save('chat', 'a', undefined, TTL, 0);
+		await store.markSaveLost('chat', 0, TTL);
+
+		await store.save('chat', 'b', first, 2 * TTL, 0);
+
+		await expect(client.pttl(store.saveLostKey('chat', 0))).resolves.toBeGreaterThan(TTL);
+	});
+
+	it('does not mark a dropped save of a world from before a reset', async () => {
+		await store.reset('chat', TTL);
+
+		await store.markSaveLost('chat', 0, TTL);
+
+		await expect(store.hasSaveLost('chat', 0)).resolves.toBe(false);
+	});
+
+	it('keeps the mark of a dropped save on all mains until a main clears it', async () => {
+		const onMainB = new RedisSimulationWorldStore(other, prefix, mock<ILockService>());
+		await expect(store.hasSaveLost('chat', 0)).resolves.toBe(false);
+
+		await store.markSaveLost('chat', 0, TTL);
+
+		await expect(onMainB.hasSaveLost('chat', 0)).resolves.toBe(true);
+		await expect(onMainB.hasSaveLost('chat', 1)).resolves.toBe(false);
+		await onMainB.clearSaveLost('chat', 0);
+		await expect(store.hasSaveLost('chat', 0)).resolves.toBe(false);
 	});
 });

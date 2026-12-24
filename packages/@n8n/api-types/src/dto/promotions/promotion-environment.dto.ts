@@ -259,6 +259,10 @@ export class PromotionEnvironmentProjectPublicDto extends Z.class(
 	promotionEnvironmentProjectPublicSchema.shape,
 ) {}
 
+export class PromotionEnvironmentWarningsPublicDto extends Z.class({
+	warnings: z.array(promotionPromoteWarningSchema).optional(),
+}) {}
+
 export const PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE =
 	'promotions-project-has-open-reviews' as const;
 

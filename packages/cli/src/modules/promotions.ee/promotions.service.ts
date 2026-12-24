@@ -76,7 +76,7 @@ import {
 import {
 	appendMissingDependencies,
 	buildInstancePromotionCommitMessage,
-	buildProjectRemovalCommitMessage,
+	buildProjectLeaveCommitMessage,
 	buildSelectionPromotionCommitMessage,
 	type NamedRef,
 } from './promotion-commit-message';
@@ -145,9 +145,16 @@ type ProjectReconciliationResult = { deletedProjectIds: string[] };
 
 type ProjectRemoval = { instanceEnvironmentId: string; commitSha: string };
 
+export type ProjectLeaveOutcome = { commitSha?: string; warnings?: PromotionPromoteWarning[] };
+
 type ProjectRemovalOutcome = {
 	removal: ProjectRemoval | null;
 	warnings?: PromotionPromoteWarning[];
+};
+
+const PROJECT_NOT_REMOVED_WARNING: PromotionPromoteWarning = {
+	message:
+		'The Git host rejected the push to the base branch of this Promote environment, for example because the branch is protected. n8n made the change, but the repository of this environment still holds the files of the project. Remove them by hand if needed.',
 };
 
 const PROJECT_LINK_PUSH_REJECTED_WARNING: PromotionPromoteWarning = {
@@ -524,13 +531,49 @@ export class PromotionsService {
 		}
 	}
 
-	/** `removal` is null when the base branch does not exist yet, does not hold the project, or the Git host rejected the push. */
 	private async commitProjectRemoval(
 		input: PromotionOperationInput,
 		project: NamedRef,
 		actor: User,
 		signal: AbortSignal,
 	): Promise<ProjectRemovalOutcome> {
+		const { commitSha, warnings } = await this.pushProjectRemoval(
+			input,
+			project,
+			actor,
+			signal,
+			PROJECT_LINK_PUSH_REJECTED_WARNING,
+		);
+		return {
+			removal: commitSha ? { instanceEnvironmentId: input.environmentId, commitSha } : null,
+			...(warnings && { warnings }),
+		};
+	}
+
+	async removeProjectFromProjectEnvironment(
+		environmentId: string,
+		project: NamedRef,
+		actor: User,
+		signal: AbortSignal,
+	): Promise<ProjectLeaveOutcome> {
+		throwIfLockLost(signal);
+		const input = await this.resolver.resolveForEnvironment(environmentId, 'promote');
+		return await this.pushProjectRemoval(
+			input,
+			project,
+			actor,
+			signal,
+			PROJECT_NOT_REMOVED_WARNING,
+		);
+	}
+
+	private async pushProjectRemoval(
+		input: PromotionOperationInput,
+		project: NamedRef,
+		actor: User,
+		signal: AbortSignal,
+		rejectedWarning: PromotionPromoteWarning,
+	): Promise<ProjectLeaveOutcome> {
 		const checkout = {
 			remoteUrl: repositoryUrl(input),
 			credentials: await this.credentialsFor(input),
@@ -542,7 +585,7 @@ export class PromotionsService {
 			await this.ensureCheckout(input, signal);
 			await this.gitService.prepareCheckoutForPromotion(checkout);
 		} catch (error) {
-			if (error instanceof PromotionRemoteBranchMissingError) return { removal: null };
+			if (error instanceof PromotionRemoteBranchMissingError) return {};
 			throw error;
 		}
 
@@ -550,29 +593,26 @@ export class PromotionsService {
 		const removed = await this.workingCopy.removeProjectFolder(packageFolder, project.id, () =>
 			throwIfLockLost(signal),
 		);
-		if (!removed) return { removal: null };
+		if (!removed) return {};
 
 		try {
 			const { commitSha } = await this.gitService.commitAndPush({
 				...checkout,
 				author: this.commitAuthor(actor),
-				commitMessage: buildProjectRemovalCommitMessage(project),
+				commitMessage: buildProjectLeaveCommitMessage(project),
 				force: false,
 				stagePathspec: PACKAGE_SUBFOLDER,
 				onCheckoutRestored: async () => {},
 				beforePush: () => throwIfLockLost(signal),
 			});
-			return { removal: { instanceEnvironmentId: input.environmentId, commitSha } };
+			return { commitSha };
 		} catch (error) {
 			if (!(error instanceof PromotionPushRejectedError)) throw error;
-			this.logger.warn(
-				'The Git host rejected the push of the project removal. n8n links the project.',
-				{
-					instanceEnvironmentId: input.environmentId,
-					projectId: project.id,
-				},
-			);
-			return { removal: null, warnings: [PROJECT_LINK_PUSH_REJECTED_WARNING] };
+			this.logger.warn('The Git host rejected the push of the project removal', {
+				environmentId: input.environmentId,
+				projectId: project.id,
+			});
+			return { warnings: [rejectedWarning] };
 		}
 	}
 
