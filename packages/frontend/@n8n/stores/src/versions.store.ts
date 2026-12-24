@@ -19,7 +19,7 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 
 import { STORES } from './constants';
-import type { ModalOpeners } from './modalOpeners';
+import { useModalsStore } from './modals.store';
 import { useSettingsStore } from './settings.store';
 import { useRootStore } from './useRootStore';
 import { useUsersStore } from './users.store';
@@ -59,23 +59,7 @@ export const useVersionsStore = defineStore(STORES.VERSIONS, () => {
 	const settingsStore = useSettingsStore();
 	const usersStore = useUsersStore();
 
-	// Modal-open actions, registered at app bootstrap (see app/init.ts). Until then
-	// they no-op — warning in dev — so the store never reaches into `ui.store`.
-	const warnModalOpenerMissing = (action: string) => {
-		if (import.meta.env.DEV) {
-			console.warn(
-				`[versions.store] ${action} called before modal openers were registered; ignoring. Call registerModalOpeners() at app bootstrap.`,
-			);
-		}
-	};
-	const modalOpeners = ref<ModalOpeners>({
-		openModal: (name) => warnModalOpenerMissing(`openModal(${String(name)})`),
-		openModalWithData: (payload) =>
-			warnModalOpenerMissing(`openModalWithData(${String(payload.name)})`),
-	});
-	const registerModalOpeners = (openers: ModalOpeners) => {
-		modalOpeners.value = openers;
-	};
+	const modalsStore = useModalsStore();
 	const readWhatsNewArticlesStorage = useStorage(LOCAL_STORAGE_READ_WHATS_NEW_ARTICLES);
 	const lastDismissedWhatsNewCalloutStorage = useStorage(LOCAL_STORAGE_DISMISSED_WHATS_NEW_CALLOUT);
 
@@ -238,7 +222,7 @@ export const useVersionsStore = defineStore(STORES.VERSIONS, () => {
 								telemetry.track("User clicked on what's new notification", {
 									article_id: articleId,
 								});
-								modalOpeners.value.openModalWithData({
+								modalsStore.openModalWithData({
 									name: WHATS_NEW_MODAL_KEY,
 									data: { articleId },
 								});
@@ -286,7 +270,7 @@ export const useVersionsStore = defineStore(STORES.VERSIONS, () => {
 				title: 'Critical update available',
 				message,
 				onClick: () => {
-					modalOpeners.value.openModal(VERSIONS_MODAL_KEY);
+					modalsStore.openModal(VERSIONS_MODAL_KEY);
 				},
 				closeOnClick: true,
 				customClass: 'clickable',
@@ -309,7 +293,6 @@ export const useVersionsStore = defineStore(STORES.VERSIONS, () => {
 		fetchVersions,
 		setVersions,
 		initialize,
-		registerModalOpeners,
 		checkForNewVersions,
 		fetchWhatsNew,
 		whatsNew,

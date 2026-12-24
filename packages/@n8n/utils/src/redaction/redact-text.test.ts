@@ -1,5 +1,5 @@
 import { SUPPORTED_PII_CATEGORIES } from './pii-patterns';
-import { categorizedPlaceholder, redactDeep, redactText } from './redact-text';
+import { categorizedPlaceholder, redactDeep, redactText, redactUrlPath } from './redact-text';
 
 describe('redactText', () => {
 	it('redacts secrets and PII while keeping URL structure', () => {
@@ -144,6 +144,23 @@ describe('redactText', () => {
 	});
 });
 
+describe('redactUrlPath', () => {
+	it.each([
+		['/webhook/2tUt1wbLX592XDdX', '/webhook/REDACTED'],
+		['/workflow/2tUt1wbLX592XDdX/abcd1234abcd1234', '/workflow/2tUt1wbLX592XDdX/REDACTED'],
+		[
+			'/rest/workflows/2tUt1wbLX592XDdX/abcd1234abcd1234',
+			'/rest/workflows/2tUt1wbLX592XDdX/REDACTED',
+		],
+		['/rest/workflows/2tUt1wbLX592XDdX1', '/rest/workflows/REDACTED'],
+		['/hooks/workflows/2tUt1wbLX592XDdX', '/hooks/workflows/REDACTED'],
+		['/rest/hooks/2tUt1wbLX592XDdX', '/rest/hooks/REDACTED'],
+		['/orders/1234567890123456', '/orders/1234567890123456'],
+	])('keeps IDs but masks opaque tokens in %s', (path, expected) => {
+		expect(redactUrlPath(path, 'REDACTED')).toBe(expected);
+	});
+});
+
 describe('redactDeep', () => {
 	/** Nest `leaf` under `depth` levels of objects. */
 	const nest = (depth: number, leaf: unknown): unknown =>
@@ -192,5 +209,14 @@ describe('redactDeep', () => {
 
 	it('leaves primitives at the depth bound alone', () => {
 		expect(redactDeep(nest(8, 42)).value).toEqual(nest(8, 42));
+	});
+
+	it('keeps a __proto__ key as an own property and redacts inside it', () => {
+		const input: unknown = JSON.parse('{"__proto__":{"api_key":"secret one","note":"hi"}}');
+
+		const { value } = redactDeep(input, { redactSensitiveKeys: true });
+
+		expect(Object.getPrototypeOf(value)).toBe(Object.prototype);
+		expect(JSON.stringify(value)).toBe('{"__proto__":{"api_key":"[REDACTED]","note":"hi"}}');
 	});
 });

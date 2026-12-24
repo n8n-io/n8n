@@ -1,9 +1,10 @@
 import { Logger } from '@n8n/backend-common';
-import { TelemetryProxy } from '@n8n/backend-services';
-import { ApiKeyRepository, type AuthenticatedRequest, type OperationContext } from '@n8n/db';
+import { EventService, TelemetryProxy } from '@n8n/backend-services';
+import { ApiKeyRepository, type OperationContext, type User } from '@n8n/db';
 import type { SecurityContext } from '@n8n/permissions';
 import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { Request } from 'express';
 import { ErrorReporter } from 'n8n-core';
 import type { Mock } from 'vitest';
@@ -37,11 +38,15 @@ import {
 import type { McpController as McpControllerType, FlushableResponse } from '../mcp.controller';
 import { McpService } from '../mcp.service';
 import { McpSettingsService } from '../mcp.settings.service';
-import type { McpCallerAuth } from '@n8n/backend-services/auth';
+import type { McpAuthenticatedRequest } from '../mcp.types';
+import { McpConnectionTelemetry } from '../mcp-connection-telemetry.service';
 
 const mockHandleRequest = vi.fn().mockResolvedValue(undefined);
 
-type MockMcpHandler = { factory: () => Promise<unknown>; onerror?: (error: Error) => void };
+type MockMcpHandler = {
+	factory: (context: { era: string }) => Promise<unknown>;
+	onerror?: (error: Error) => void;
+};
 
 // The controller wires createMcpHandler (per-request server factory) through
 // toNodeHandler. The mocks run the factory when the node handler is invoked,
@@ -49,9 +54,10 @@ type MockMcpHandler = { factory: () => Promise<unknown>; onerror?: (error: Error
 // the transport, and a failure there is reported through `onerror` and answered
 // with an error status rather than rethrown — the SDK's handler never throws at
 // the caller, which is why the controller judges the outcome by status code.
-vi.mock('@modelcontextprotocol/server', () => ({
+vi.mock('@modelcontextprotocol/server', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@modelcontextprotocol/server')>()),
 	createMcpHandler: vi.fn(
-		(factory: () => Promise<unknown>, options?: { onerror?: (error: Error) => void }) => ({
+		(factory: MockMcpHandler['factory'], options?: { onerror?: (error: Error) => void }) => ({
 			factory,
 			onerror: options?.onerror,
 		}),
@@ -59,9 +65,11 @@ vi.mock('@modelcontextprotocol/server', () => ({
 }));
 vi.mock('@modelcontextprotocol/node', () => ({
 	toNodeHandler: vi.fn(
-		(handler: MockMcpHandler) => async (req: unknown, res: unknown, body?: unknown) => {
+		(handler: MockMcpHandler) => async (req: unknown, res: unknown, body?: { method?: string }) => {
 			try {
-				await handler.factory();
+				await handler.factory({
+					era: body?.method === 'server/discover' ? 'modern' : 'legacy',
+				});
 			} catch (error) {
 				handler.onerror?.(error as Error);
 				(res as FlushableResponse).statusCode = 500;
@@ -72,13 +80,8 @@ vi.mock('@modelcontextprotocol/node', () => ({
 	),
 }));
 
-type AuthenticatedMcpRequest = AuthenticatedRequest & {
-	mcpCaller?: McpCallerAuth;
-	mcpScopes?: string[];
-};
-
-const createReq = (overrides: Partial<AuthenticatedMcpRequest> = {}): AuthenticatedMcpRequest =>
-	({ user: { id: 'user-1' }, body: {}, ...overrides }) as unknown as AuthenticatedMcpRequest;
+const createReq = (overrides: Partial<McpAuthenticatedRequest> = {}): McpAuthenticatedRequest =>
+	({ user: { id: 'user-1' }, body: {}, ...overrides }) as unknown as McpAuthenticatedRequest;
 
 const createRes = (): FlushableResponse => {
 	const res = mock<FlushableResponse>();
@@ -95,7 +98,7 @@ describe('McpController', () => {
 	let controller: McpControllerType;
 	const logger = mock<Logger>();
 	const errorReporter = mock<ErrorReporter>();
-	const telemetry = { track: vi.fn() } as unknown as TelemetryProxy;
+	const telemetry = mock<TelemetryProxy>();
 	const mcpService = {
 		getServer: vi.fn(),
 		resolveFeatureFlags: vi.fn(),
@@ -105,6 +108,7 @@ describe('McpController', () => {
 	} as unknown as McpService;
 	const mcpSettingsService = { getEnabled: vi.fn() } as unknown as McpSettingsService;
 	const mcpProtectedResource = {
+		surface: 'instance-mcp',
 		getProtectedResourceMetadataUrl: vi
 			.fn()
 			.mockReturnValue(
@@ -114,6 +118,7 @@ describe('McpController', () => {
 
 	beforeEach(async () => {
 		vi.clearAllMocks();
+		telemetry.isEnabled.mockReturnValue(true);
 
 		// Default mock — the controller resolves the MCP feature flags for
 		// every request, so tests that don't care about them still need a sane
@@ -163,7 +168,44 @@ describe('McpController', () => {
 		expect(mcpService.getServer as unknown as Mock).toHaveBeenCalled();
 	});
 
-	test('tracks successful initialize connections with auth type and feature flags', async () => {
+	test('does not report an invalid initialize as a connection even at HTTP 200', async () => {
+		const res = createRes();
+		await controller.build(
+			createReq({
+				body: {
+					jsonrpc: '2.0',
+					id: 1,
+					method: 'initialize',
+					params: { clientInfo: { name: 'Claude' } },
+				},
+			}),
+			res,
+		);
+		expect(mcpService.recordDiscoveryConnection).toHaveBeenCalledWith(
+			'user-1',
+			'Claude',
+			undefined,
+		);
+		expect(telemetry.track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER,
+			expect.objectContaining({
+				request_category: 'initialize',
+				mcp_connection_status: 'error',
+				http_status: 200,
+			}),
+		);
+	});
+
+	test('keeps the connection fields without sending a grant identifier', async () => {
+		const unsubscribe = Container.get(McpConnectionTelemetry).subscribe();
+		Container.get(EventService).emit('oauth-flow-step', {
+			step: 'token',
+			outcome: 'ok',
+			surface: 'instance-mcp',
+			tokenId: 'issued-id',
+		});
+		unsubscribe();
+		expect(telemetry.track).not.toHaveBeenCalled();
 		(mcpSettingsService.getEnabled as Mock).mockResolvedValue(true);
 		(mcpService.getServer as unknown as Mock).mockReturnValue({
 			connect: vi.fn().mockResolvedValue(undefined),
@@ -171,16 +213,22 @@ describe('McpController', () => {
 		});
 		(mcpService.resolveFeatureFlags as Mock).mockResolvedValue({
 			preferencesNoteVariant: 'control',
+			minifiedInstructionsVariant: 'variant',
 		});
 		const res = createRes();
 
 		await controller.build(
 			createReq({
+				mcpTokenId: 'issued-id',
 				mcpCaller: { authType: 'oauth', clientId: 'client-abc' },
 				body: {
 					jsonrpc: '2.0',
 					method: 'initialize',
-					params: { clientInfo: { name: 'Claude', version: '1.0.0' } },
+					params: {
+						protocolVersion: '2025-11-25',
+						capabilities: {},
+						clientInfo: { name: 'Claude', version: '1.0.0' },
+					},
 				},
 			}),
 			res,
@@ -192,15 +240,45 @@ describe('McpController', () => {
 			clientId: 'client-abc',
 		});
 		// EOF Experiment cleanup
-		expect(telemetry.track).toHaveBeenCalledWith('User connected to MCP server', {
+		expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER, {
+			request_category: 'initialize',
 			user_id: 'user-1',
-			client_name: 'Claude',
-			client_version: '1.0.0',
+			client_name: 'claude',
+			client_version: '1.0',
 			auth_type: 'oauth',
 			mcp_connection_status: 'success',
 			'$feature/140_mcp_empty_preferences_note': 'control',
+			'$feature/166_minified_mcp_server_instructions': 'variant',
 		});
 	});
+
+	test.each(['service', 'person'] as const)(
+		'tracks the connection of a %s caller with the kind of the caller',
+		async (kind) => {
+			(mcpSettingsService.getEnabled as Mock).mockResolvedValue(true);
+			(mcpService.getServer as unknown as Mock).mockReturnValue({
+				connect: vi.fn().mockResolvedValue(undefined),
+				close: vi.fn().mockResolvedValue(undefined),
+			});
+
+			await controller.build(
+				createReq({
+					user: mock<User>({ id: 'user-1', kind }),
+					body: {
+						jsonrpc: '2.0',
+						method: 'initialize',
+						params: { clientInfo: { name: 'Claude', version: '1.0.0' } },
+					},
+				}),
+				createRes(),
+			);
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER,
+				expect.objectContaining({ user_id: 'user-1', user_kind: kind }),
+			);
+		},
+	);
 
 	test('tracks a server/discover handshake with client info and protocol version from _meta', async () => {
 		(mcpSettingsService.getEnabled as Mock).mockResolvedValue(true);
@@ -230,10 +308,11 @@ describe('McpController', () => {
 			res,
 		);
 
-		expect(telemetry.track).toHaveBeenCalledWith('User connected to MCP server', {
+		expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER, {
+			request_category: 'discover',
 			user_id: 'user-1',
-			client_name: 'Claude',
-			client_version: '3.0.0',
+			client_name: 'claude',
+			client_version: '3.0',
 			protocol_version: '2026-07-28',
 			auth_type: 'oauth',
 			mcp_connection_status: 'success',
@@ -273,10 +352,10 @@ describe('McpController', () => {
 		);
 
 		expect(telemetry.track).toHaveBeenCalledWith(
-			'User connected to MCP server',
+			TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER,
 			expect.objectContaining({
 				user_id: 'user-1',
-				client_name: 'Claude',
+				client_name: 'claude',
 				protocol_version: '2026-07-28',
 				mcp_connection_status: 'error',
 				error: 'MCP handshake failed',
@@ -307,7 +386,7 @@ describe('McpController', () => {
 		);
 
 		expect(telemetry.track).toHaveBeenCalledWith(
-			'User connected to MCP server',
+			TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER,
 			expect.objectContaining({
 				mcp_connection_status: 'error',
 				error: 'MCP handshake failed: no protocol version declared',
@@ -316,7 +395,7 @@ describe('McpController', () => {
 		);
 	});
 
-	test('reports the handler error when building the MCP server fails', async () => {
+	test('reports a handshake failure without sending the handler error', async () => {
 		(mcpSettingsService.getEnabled as Mock).mockResolvedValue(true);
 		(mcpService.getServer as unknown as Mock).mockRejectedValue(
 			new Error('tool schema conversion failed'),
@@ -336,10 +415,10 @@ describe('McpController', () => {
 		);
 
 		expect(telemetry.track).toHaveBeenCalledWith(
-			'User connected to MCP server',
+			TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER,
 			expect.objectContaining({
 				mcp_connection_status: 'error',
-				error: 'tool schema conversion failed',
+				error: 'MCP handshake failed',
 				http_status: 500,
 			}),
 		);
@@ -378,8 +457,7 @@ describe('McpController', () => {
 	});
 
 	// The 2026-07-28 revision drops `initialize`, so a modern client opens with
-	// `server/discover`. It is the other branch of `isConnectionHandshake`, which still
-	// labels the connection telemetry.
+	// `server/discover`. Both methods count as connection handshakes.
 	test('forwards server/discover to getServer as the connection handshake', async () => {
 		(mcpSettingsService.getEnabled as Mock).mockResolvedValue(true);
 		(mcpService.getServer as unknown as Mock).mockReturnValue({

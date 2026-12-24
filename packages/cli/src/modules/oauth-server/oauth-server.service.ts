@@ -46,6 +46,7 @@ import {
 } from './oauth-session.service';
 import { OAuthGrantService } from './oauth-grant.service';
 import type { OAuthFlowOutcome, OAuthFlowStep } from './oauth-server.events';
+import { oauthFlowContext } from './oauth-flow-context';
 import { OAuthTokenService } from './oauth-token.service';
 import { OAuthClientLimitReachedError } from './oauth.errors';
 import { isSameProtectedResource } from './resource-identity';
@@ -107,6 +108,8 @@ export type ConnectedOAuthClient = Omit<
 > & {
 	grantedAt: number;
 	scopes: string[];
+	/** Last time the client used this grant on an MCP server or a trigger. `null` if never. */
+	lastUsedAt: Date | null;
 	/** Consent owner; present only when listing across users (ownership=all). */
 	owner?: ConnectedOAuthClientOwner;
 };
@@ -186,6 +189,10 @@ export class OAuthServerService implements OAuthServerProvider {
 				if (!client) {
 					return await this.resolveVirtualClient(clientId);
 				}
+
+				// A service account client has no secret here, only hashed credentials. The flows of
+				// this store would accept it as a public client, so they do not see it at all.
+				if (client.serviceAccountId) return undefined;
 
 				// A persisted first-party row is only an FK placeholder (see `resolveVirtualClient`);
 				// the live resource decides, e.g. after a webhook is switched to bearer-only.
@@ -480,19 +487,48 @@ export class OAuthServerService implements OAuthServerProvider {
 		return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
 	}
 
+	/** Record requests that the controller or SDK rejects before the provider runs. */
+	recordRejectedRequest(
+		step: 'authorize' | 'token' | 'refresh',
+		outcome: OAuthFlowOutcome,
+		resource: unknown,
+	) {
+		const resourceUrl = typeof resource === 'string' ? resource : undefined;
+		if (!resourceUrl && oauthFlowContext.getStore()?.approvedResource === undefined) return;
+		this.recordFlowStep(step, outcome, resourceUrl);
+	}
+
 	/** Telemetry only. A failing listener must not change the result of the OAuth flow. */
 	private recordFlowStep(
 		step: OAuthFlowStep,
 		outcome: OAuthFlowOutcome,
 		resourceUrl: string | undefined,
 		resource?: ProtectedResource,
+		tokenId?: string,
 	): void {
 		try {
+			const context = oauthFlowContext.getStore();
+			if (context) {
+				// The provider and the SDK response can both report the same failure.
+				if (context.reported) return;
+				context.reported = true;
+				if (step === 'refresh' && outcome === 'ok' && resourceUrl && context.refreshedTokenId) {
+					const mcp = this.resourceRegistry.getById(INSTANCE_MCP_RESOURCE_ID);
+					const urls = mcp && (mcp.getResourceUrls?.() ?? [mcp.getResourceUrl()]);
+					if (urls?.includes(resourceUrl.replace(/\/$/, ''))) tokenId = context.refreshedTokenId;
+				}
+				if (step === 'token' && !resource && context.approvedResource !== undefined) {
+					resourceUrl =
+						context.approvedResource ??
+						this.resourceRegistry.getDefaultResource()?.getResourceUrl();
+				}
+			}
 			this.eventService.emit('oauth-flow-step', {
 				step,
 				outcome,
 				...(resourceUrl !== undefined && { resourceUrl }),
 				...(resource?.surface !== undefined && { surface: resource.surface }),
+				...(tokenId && { tokenId }),
 			});
 		} catch (error) {
 			this.logger.warn('Could not record an OAuth flow step', {
@@ -638,19 +674,15 @@ export class OAuthServerService implements OAuthServerProvider {
 				throw new InvalidGrantError('Invalid authorization code');
 			}
 
-			if (authRecord.resource) {
-				resolvedResourceUrl = authRecord.resource;
-			}
-
-			const tokenResource = await this.resolveAndValidateResourceIndicator(resourceStr);
-
 			// RFC 8707 §2.2: the authorization request's resource applies to the whole grant, so
 			// the token request may only name the resource the user approved. A code carrying no
 			// resource was approved against the registry's default resource — that is what the
 			// consent screen showed — so the token request may only name that one.
 			const approvedResource =
 				authRecord.resource ?? this.resourceRegistry.getDefaultResource()?.getResourceUrl();
+			resolvedResourceUrl = approvedResource;
 
+			const tokenResource = await this.resolveAndValidateResourceIndicator(resourceStr);
 			if (
 				tokenResource &&
 				!(
@@ -665,17 +697,18 @@ export class OAuthServerService implements OAuthServerProvider {
 				? await this.resourceRegistry.getByResourceUrl(approvedResource)
 				: this.resourceRegistry.getDefaultResource();
 
-			const tokens = await this.grantService.runForActiveUser(authRecord.userId, async (ctx) => {
+			const grant = await this.grantService.runForActiveUser(authRecord.userId, async (ctx) => {
 				await this.authorizationCodeService.markAuthorizationCodeAsUsed(authorizationCode, ctx);
 
 				const grantedScopes = authRecord.scope;
 
-				const { accessToken, refreshToken, audience } = this.tokenService.generateTokenPair(
-					authRecord.userId,
-					client.client_id,
-					approvedResource,
-					grantedScopes,
-				);
+				const { accessToken, refreshToken, audience, tokenId } =
+					this.tokenService.generateTokenPair(
+						authRecord.userId,
+						client.client_id,
+						approvedResource,
+						grantedScopes,
+					);
 
 				await this.tokenService.saveTokenPair(
 					accessToken,
@@ -687,7 +720,7 @@ export class OAuthServerService implements OAuthServerProvider {
 					ctx,
 				);
 
-				return {
+				const tokens = {
 					access_token: accessToken,
 					token_type: 'Bearer',
 					expires_in: this.tokenService.getAccessTokenExpirySeconds(),
@@ -696,12 +729,14 @@ export class OAuthServerService implements OAuthServerProvider {
 					// requested ones — the user picks them on the consent screen.
 					scope: grantedScopes.join(' '),
 				};
+				return { tokens, tokenId };
 			});
 			// Completion of the authorization-code grant is the point at which the user
 			// has finished the OAuth flow for this client. The authorization server is
 			// shared by every protected resource on the instance (MCP, forms, ...), so
 			// only grants targeting the instance MCP server count as MCP usage.
-			if (grantedResource?.id === INSTANCE_MCP_RESOURCE_ID) {
+			const isInstanceMcp = grantedResource?.id === INSTANCE_MCP_RESOURCE_ID;
+			if (isInstanceMcp) {
 				this.eventService.emit('mcp-oauth-completed', {
 					userId: authRecord.userId,
 					clientId: client.client_id,
@@ -709,14 +744,20 @@ export class OAuthServerService implements OAuthServerProvider {
 				});
 			}
 
-			this.recordFlowStep('token', 'ok', resolvedResourceUrl, grantedResource);
+			this.recordFlowStep(
+				'token',
+				'ok',
+				resolvedResourceUrl,
+				grantedResource,
+				isInstanceMcp ? grant.tokenId : undefined,
+			);
 
 			this.logger.debug('OAuth token exchange succeeded', {
 				clientId: client.client_id,
 				userId: authRecord.userId,
 			});
 
-			return tokens;
+			return grant.tokens;
 		} catch (error) {
 			this.recordFlowStep(
 				'token',
@@ -922,6 +963,7 @@ export class OAuthServerService implements OAuthServerProvider {
 				// bigint columns come back as strings on Postgres
 				grantedAt: Number(consent.grantedAt),
 				scopes: consent.scope,
+				lastUsedAt: consent.lastUsedAt ?? null,
 				...(listAll
 					? {
 							owner: ownerSummary(consent.user),

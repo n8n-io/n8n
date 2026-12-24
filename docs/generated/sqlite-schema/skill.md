@@ -63,6 +63,7 @@ erDiagram
   datetime_3_ updatedAt
 }
 "user" {
+  VARCHAR_36_ analyticsUserId
   datetime_3_ createdAt
   boolean disabled
   varchar_255_ email
@@ -118,10 +119,12 @@ erDiagram
   varchar id PK
   TEXT instructions
   varchar_128_ name
+  varchar originVersionId
   varchar_36_ skillId FK
   varchar_255_ sourceRevision
   datetime_3_ updatedAt
   INTEGER version
+  TEXT versionNote
 }
 "project" {
   datetime_3_ createdAt

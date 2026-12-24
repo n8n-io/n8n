@@ -45,9 +45,11 @@ export class SecretsProviderSettingsPage extends BasePage {
 		return this.getCardContainer(name).getByTestId('secrets-provider-project-badge');
 	}
 
-	/** Returns the action toggle (3-dot menu) for a specific provider card. */
-	getProviderCardActionToggle(name: string): Locator {
-		return this.getCardContainer(name).getByTestId('secrets-provider-action-toggle');
+	/** Returns the action dropdown button (3-dot menu) for a specific provider card. */
+	getProviderCardActions(name: string): Locator {
+		return this.getCardContainer(name)
+			.getByTestId('secrets-provider-action-toggle')
+			.getByRole('button');
 	}
 
 	/**
@@ -56,7 +58,7 @@ export class SecretsProviderSettingsPage extends BasePage {
 	 * @param action - The action label to click (e.g. 'Edit', 'Delete', 'Share')
 	 */
 	async selectCardAction(name: string, action: string): Promise<void> {
-		await this.getProviderCardActionToggle(name).click();
+		await this.getProviderCardActions(name).click();
 		await this.page.getByRole('menuitem', { name: action }).click();
 	}
 

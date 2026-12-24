@@ -1,4 +1,4 @@
-import { EventService, loginIdOf } from '@n8n/backend-services';
+import { EventService, loginOf } from '@n8n/backend-services';
 import { type OperationContext, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
@@ -14,8 +14,16 @@ import type { SystemDeletionActor } from '@/services/user.service';
 import type { Agent } from './entities/agent.entity';
 import { AgentRepository } from './repositories/agent.repository';
 
-/** Who caused n8n to create an agent service account. `startup` gives an instance agent its account. */
-export type ServiceAccountCreationActor = PolicyActor | { kind: 'system'; reason: 'startup' };
+/**
+ * Why n8n gives an instance agent its account: `startup` for a system agent, `first-use`
+ * for a sub-agent of a system agent when the first job of the sub-agent starts.
+ */
+export type InstanceAgentCreationReason = 'startup' | 'first-use';
+
+/** Who caused n8n to create an agent service account. */
+export type ServiceAccountCreationActor =
+	| PolicyActor
+	| { kind: 'system'; reason: InstanceAgentCreationReason };
 
 /** Links an agent to the service account that acts for it. */
 @Service()
@@ -52,7 +60,7 @@ export class AgentServiceAccountService implements ServiceAccountProjectSource {
 	): void {
 		this.eventService.emit('agent-service-account-created', {
 			...(actor.kind === 'user'
-				? { user: actor.user, loginId: loginIdOf(ctx) }
+				? { user: actor.user, ...loginOf(ctx) }
 				: {
 						user: null,
 						source: actor.reason,
@@ -107,7 +115,7 @@ export class AgentServiceAccountService implements ServiceAccountProjectSource {
 		const by =
 			actor.kind === 'system'
 				? { user: null, source: actor.reason }
-				: { user: actor, loginId: loginIdOf(ctx), ...(source && { source }) };
+				: { user: actor, ...loginOf(ctx), ...(source && { source }) };
 		this.eventService.emit('agent-service-account-deleted', {
 			...by,
 			serviceAccountId: agent.identityId,

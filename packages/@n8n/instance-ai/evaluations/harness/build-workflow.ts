@@ -322,6 +322,9 @@ export interface BuildResult {
 	 *  cascades to its subfolders). Deleted in `cleanupBuild` after the workflows,
 	 *  because a folder delete archives what it holds. */
 	createdFolderIds?: string[];
+	/** Knowledge collections a seed created in the thread's project. Deleted in
+	 *  `cleanupBuild`: an agent delete does not delete a shared collection. */
+	createdKnowledgeCollectionIds?: string[];
 	/** Maps each scenario seed table's declared NAME to the real id it was created
 	 *  under (empty) before the build turn, so each scenario can reset+seed its
 	 *  rows into the table the built workflow actually bound.
@@ -370,6 +373,8 @@ export interface BuildResult {
 	 *  was full. Applies to a successful build too: the agent can recover on a
 	 *  later turn, but the conversation is not the one the case grades. */
 	sandboxQuotaExceeded?: boolean;
+	/** Claude reported a failed connection to the configured MCP server at startup. */
+	mcpConnectionFailed?: boolean;
 	/** Evidence that the MODEL PROVIDER, not the builder, failed this build (a
 	 *  5xx/429 upstream of the n8n instance). Set only after the retry budget is
 	 *  spent. Routed to `framework_issue` with `PROVIDER_OUTAGE_ROOT_CAUSE`, so an
@@ -389,6 +394,9 @@ export function harnessFault(build: BuildResult): { reason: string; counted: boo
 			reason: `prior run staging did not land, so the case premise is missing: ${build.priorRunFailed}`,
 			counted: false,
 		};
+	}
+	if (build.mcpConnectionFailed) {
+		return { reason: 'Claude could not connect to the MCP server', counted: false };
 	}
 	if (build.sandboxQuotaExceeded) {
 		return {

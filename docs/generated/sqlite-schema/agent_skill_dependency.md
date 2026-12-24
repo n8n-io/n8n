@@ -68,6 +68,7 @@ erDiagram
   varchar_255_ projectId FK
   INTEGER publicationRevision
   INTEGER revision
+  INTEGER runtimeRevision
   TEXT schema
   varchar_16_ scope
   datetime_3_ setupCompletedAt
@@ -95,10 +96,12 @@ erDiagram
   varchar id PK
   TEXT instructions
   varchar_128_ name
+  varchar originVersionId
   varchar_36_ skillId FK
   varchar_255_ sourceRevision
   datetime_3_ updatedAt
   INTEGER version
+  TEXT versionNote
 }
 ```
 

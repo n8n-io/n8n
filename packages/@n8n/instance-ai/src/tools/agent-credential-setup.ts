@@ -81,7 +81,7 @@ export async function setupAgentCredentials(
 		);
 
 	const defaults = (await delegate?.getCredentialDefaults?.(target.agentId)) ?? NO_DEFAULTS;
-	const candidates = await listCandidates(context, requests, target.projectId);
+	const candidates = await listCandidates(context, requests, target);
 	const candidatesFor = (request: AgentCredentialRequest) =>
 		candidates.get(request.credentialType) ?? [];
 
@@ -107,6 +107,7 @@ export async function setupAgentCredentials(
 					...(request.suggestedName ? { suggestedName: request.suggestedName } : {}),
 					...(request.preferNew ? { preferNew: true } : {}),
 					...(request.setupHint ? { setupHint: request.setupHint } : {}),
+					target: 'agent' as const,
 				})),
 				credentialFlow: { stage: 'generic' },
 				projectId: target.projectId,
@@ -127,15 +128,23 @@ export async function setupAgentCredentials(
 	return await reportChoices(context, requests, choices);
 }
 
+/**
+ * The credentials that the Agent can use, by type. A credential that a workflow
+ * in the project accepts can still be one that the Agent rejects on save, for
+ * example the user's personal credential.
+ */
 async function listCandidates(
 	context: InstanceAiContext,
 	requests: AgentCredentialRequest[],
-	projectId: string,
+	target: { agentId: string; projectId: string },
 ): Promise<Map<string, CredentialCandidate[]>> {
+	const delegate = context.builderDelegate;
 	const types = [...new Set(requests.map((request) => request.credentialType))];
 	const entries = await Promise.all(
 		types.map(async (type) => {
-			const credentials = await context.credentialService.list({ type, projectId });
+			const credentials = delegate?.listAgentCredentials
+				? await delegate.listAgentCredentials(target.agentId, type)
+				: await context.credentialService.list({ type, projectId: target.projectId });
 			return [type, credentials.map(({ id, name }) => ({ id, name }))] as const;
 		}),
 	);

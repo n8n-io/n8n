@@ -223,7 +223,8 @@ describe('createEngineRuntime', () => {
 
 	it.each<{ name: string; roles: EngineRole[]; sweeps: Array<'waits' | 'reconciliation'> }>([
 		{ name: 'step-worker only', roles: ['step-worker'], sweeps: ['waits'] },
-		{ name: 'orchestrator only', roles: ['orchestrator'], sweeps: ['reconciliation'] },
+		// The orchestrator also sweeps waits: it schedules the deadline of a retry.
+		{ name: 'orchestrator only', roles: ['orchestrator'], sweeps: ['waits', 'reconciliation'] },
 		{ name: 'api only', roles: ['api'], sweeps: [] },
 	])('runs only the sweepers of its roles ($name)', async ({ roles, sweeps }) => {
 		const sweepers = {
@@ -275,6 +276,7 @@ describe('createEngineRuntime', () => {
 
 		expect(stores?.executionStore).toBeDefined();
 		expect(stores?.stepStore).toBeDefined();
+		expect(stores?.stepJournalStore).toBeDefined();
 	});
 
 	it('builds the external dependencies exactly once', () => {
@@ -345,6 +347,7 @@ describe('createEngineRuntime', () => {
 		expect(given.executionStore).toBe(wrapped.executionStore);
 		expect(given.stepStore).toBe(wrapped.stepStore);
 		expect(given.executionViewStore).toBe(wrapped.executionViewStore);
+		expect(given.stepJournalStore).toBe(wrapped.stepJournalStore);
 	});
 
 	it.each(ENGINE_ROLES)('wraps the stores when it runs only the %s role', (role) => {

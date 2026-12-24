@@ -12,7 +12,7 @@ import { COMMUNITY_NODES_INSTALLATION_DOCS_URL } from '@/features/settings/commu
 import { computed, ref, type ComponentPublicInstance } from 'vue';
 
 import NodeIcon from '@/app/components/NodeIcon.vue';
-import { getNodeIconSize } from '@/app/utils/nodeIcon';
+import { getNodeIconSize, NODE_ICON_SIZES } from '@/app/utils/nodeIcon';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import { isCommunityPackageName } from 'n8n-workflow';
 import OfficialIcon from 'virtual:icons/mdi/verified';
@@ -233,7 +233,8 @@ function onCommunityNodeTooltipClick(event: MouseEvent) {
 		@dragend="onDragEnd"
 	>
 		<template #icon>
-			<div :class="$style.iconWrapper">
+			<!-- The slot is as wide as the largest list icon, so the names line up when icons differ in size -->
+			<div :class="$style.iconWrapper" :style="{ minWidth: `${NODE_ICON_SIZES.nodeList.new}px` }">
 				<div v-if="isSubNodeType" :class="$style.subNodeBackground"></div>
 				<NodeIcon
 					:class="$style.nodeIcon"

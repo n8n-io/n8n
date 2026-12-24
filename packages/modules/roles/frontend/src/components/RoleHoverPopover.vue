@@ -46,7 +46,7 @@ const canEditRole = computed(() => canManageRoles.value && !props.role.systemRol
 
 // Count only UI-visible scopes (exclude implicit :list, :execute, :listProject), and leave out
 // the scopes of resources that the role editor hides.
-const hiddenResources = useHiddenRoleResources();
+const hiddenResources = useHiddenRoleResources('project');
 const visibleScopes = computed(
 	() => new Set(withoutHiddenScopes([...UI_VISIBLE_SCOPES], hiddenResources.value)),
 );

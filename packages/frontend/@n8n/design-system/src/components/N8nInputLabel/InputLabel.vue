@@ -36,6 +36,9 @@ const onLabelClick = (event: MouseEvent) => {
 	// first labelable descendant, unintentionally triggering slotted controls
 	if (!props.inputName) event.preventDefault();
 };
+
+// The info icon uses @click.prevent: a click on it must not activate the label.
+// That activation moves focus to the input and leaves the tooltip stuck closed.
 </script>
 
 <template>
@@ -82,6 +85,8 @@ const onLabelClick = (event: MouseEvent) => {
 					<span
 						v-if="tooltipText && label"
 						:class="[$style.infoIcon, showTooltip ? $style.visible : $style.hidden]"
+						data-test-id="input-label-info-icon"
+						@click.prevent
 					>
 						<N8nTooltip placement="top" :content-class="$style.tooltipPopper" :show-after="300">
 							<N8nIcon :class="$style.icon" icon="circle-help" size="small" />

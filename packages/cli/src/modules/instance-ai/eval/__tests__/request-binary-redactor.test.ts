@@ -129,4 +129,18 @@ describe('redactBinaryBody', () => {
 			expect(result[2]).toBe('plain-string');
 		});
 	});
+
+	describe('object keys', () => {
+		it('should keep __proto__ keys as own properties and redact inside them', () => {
+			const body = JSON.parse('{"__proto__":{"note":"hi"},"ok":1}') as Record<string, unknown>;
+			(body.__proto__ as Record<string, unknown>).file = Buffer.from('SECRET-RAW-BYTES');
+
+			const result = redactBinaryBody(body);
+
+			expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+			expect(JSON.stringify(result)).toBe(
+				'{"__proto__":{"note":"hi","file":{"__redacted":"buffer","contentType":"application/octet-stream","size":16}},"ok":1}',
+			);
+		});
+	});
 });

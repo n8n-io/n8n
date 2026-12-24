@@ -1,6 +1,13 @@
-import type { InboxCounts, InboxState, SelfHealingReviewState } from '@n8n/api-types';
+import type {
+	ExecutionSelfHealingStatus,
+	InboxCounts,
+	InboxState,
+	SelfHealingFixTarget,
+	SelfHealingReviewState,
+} from '@n8n/api-types';
 import {
 	BaseRepository,
+	chunkIds,
 	SharedWorkflow,
 	SharedWorkflowRepository,
 	TransactionRunner,
@@ -9,7 +16,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
-import type { Scope } from '@n8n/permissions';
+import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { DataSource } from '@n8n/typeorm';
 
 import { WorkflowSuggestion } from '../../workflow-suggestions/database/workflow-suggestion.entity';
@@ -57,6 +64,11 @@ type CooldownQuery = {
 	completedAfter: Date;
 };
 
+type WorkflowOpenFixSummary = {
+	openFixCount: number;
+	latestOpenFix: SelfHealingFixTarget;
+};
+
 @Service()
 export class SelfHealingResultRepository extends BaseRepository<SelfHealingResult> {
 	constructor(
@@ -68,7 +80,10 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 	}
 
 	private inboxQuery({ user, ...roles }: SelfHealingInboxAccess) {
-		const accessible = this.sharedWorkflows.buildSharedWorkflowIdsSubquery(user, roles);
+		const hasGlobalWorkflowAccess = hasGlobalScope(user, roles.globalScopes, { mode: 'allOf' });
+		const accessible = hasGlobalWorkflowAccess
+			? null
+			: this.sharedWorkflows.buildSharedWorkflowIdsSubquery(user, roles);
 		const query = this.createQueryBuilder('result')
 			.innerJoin(
 				SharedWorkflow,
@@ -76,9 +91,12 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 				'owner.workflowId = result.workflowId AND owner.projectId = result.projectId AND owner.role = :resultOwnerRole',
 				{ resultOwnerRole: 'workflow:owner' },
 			)
-			.innerJoin('result.configuration', 'configuration')
-			.where(`result.workflowId IN (${accessible.getQuery()})`)
-			.setParameters(accessible.getParameters());
+			.innerJoin('result.configuration', 'configuration');
+		if (accessible) {
+			query
+				.where(`result.workflowId IN (${accessible.getQuery()})`)
+				.setParameters(accessible.getParameters());
+		}
 		const inaccessibleSuggestion = query
 			.subQuery()
 			.select('1')
@@ -90,7 +108,9 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 			)
 			.where('target.selfHealingResultId = result.id')
 			.andWhere(
-				`(target.workflowId NOT IN (${accessible.getQuery()}) OR targetOwner.workflowId IS NULL)`,
+				accessible
+					? `(target.workflowId NOT IN (${accessible.getQuery()}) OR targetOwner.workflowId IS NULL)`
+					: 'targetOwner.workflowId IS NULL',
 			)
 			.getQuery();
 		query.andWhere(`NOT EXISTS ${inaccessibleSuggestion}`).setParameter('reviewerId', user.id);
@@ -211,6 +231,118 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 			open: Number(counts.find((row) => row.state === 'open')?.count ?? 0),
 			closed: Number(counts.find((row) => row.state === 'closed')?.count ?? 0),
 		};
+	}
+
+	/**
+	 * Summarizes reviewer-visible open results per workflow (count and newest target). Like
+	 * `openResultsForWorkflowQuery`, a result counts for its triggering workflow and for each
+	 * workflow that a pending suggestion changes.
+	 */
+	async findOpenSummaryByWorkflowIds(
+		access: SelfHealingInboxAccess,
+		workflowIds: string[],
+	): Promise<Map<string, WorkflowOpenFixSummary>> {
+		if (workflowIds.length === 0) return new Map();
+
+		// Look up candidate result-workflow pairs with separate indexed queries instead of an OR
+		// across a LEFT JOIN, which would prevent index use on self_healing_result.workflowId.
+		const [triggered, targeted] = await Promise.all([
+			this.createQueryBuilder('result')
+				.select('result.id', 'resultId')
+				.addSelect('result.workflowId', 'workflowId')
+				.where('result.workflowId IN (:...workflowIds)', { workflowIds })
+				.andWhere("result.reviewState = 'open'")
+				.getRawMany<{ resultId: string; workflowId: string }>(),
+			this.manager
+				.createQueryBuilder(WorkflowSuggestion, 'suggestion')
+				.select('suggestion.selfHealingResultId', 'resultId')
+				.addSelect('suggestion.workflowId', 'workflowId')
+				.innerJoin('suggestion.selfHealingResult', 'result')
+				.where('suggestion.workflowId IN (:...workflowIds)', { workflowIds })
+				.andWhere("suggestion.state = 'pending'")
+				.andWhere("result.reviewState = 'open'")
+				.getRawMany<{ resultId: string; workflowId: string }>(),
+		]);
+		const candidates = [...triggered, ...targeted];
+		if (candidates.length === 0) return new Map();
+
+		const workflowIdsByResultId = new Map<string, Set<string>>();
+		for (const { resultId, workflowId } of candidates) {
+			const workflowIdsForResult = workflowIdsByResultId.get(resultId) ?? new Set<string>();
+			workflowIdsByResultId.set(resultId, workflowIdsForResult.add(workflowId));
+		}
+
+		const visibleRows: SelfHealingResult[] = [];
+		for (const chunk of chunkIds([...workflowIdsByResultId.keys()])) {
+			const rows = await this.inboxQuery(access)
+				.select(['result.id', 'result.projectId', 'result.workflowId', 'result.updatedAt'])
+				.andWhere('result.id IN (:...candidateIds)', { candidateIds: chunk })
+				.andWhere("result.reviewState = 'open'")
+				.getMany();
+			visibleRows.push(...rows);
+		}
+		if (visibleRows.length === 0) return new Map();
+
+		// Match listForInbox ordering so the first row seen per workflow is its newest open fix.
+		visibleRows.sort(
+			(a, b) =>
+				b.updatedAt.getTime() - a.updatedAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+		);
+
+		const summaryByWorkflowId = new Map<string, WorkflowOpenFixSummary>();
+		for (const row of visibleRows) {
+			const target: SelfHealingFixTarget = {
+				resultId: row.id,
+				projectId: row.projectId,
+				workflowId: row.workflowId,
+			};
+			for (const workflowId of workflowIdsByResultId.get(row.id) ?? []) {
+				const existing = summaryByWorkflowId.get(workflowId);
+				if (existing) {
+					existing.openFixCount += 1;
+				} else {
+					summaryByWorkflowId.set(workflowId, {
+						openFixCount: 1,
+						latestOpenFix: target,
+					});
+				}
+			}
+		}
+		return summaryByWorkflowId;
+	}
+
+	async findOpenByExecutionIds(
+		access: SelfHealingInboxAccess,
+		executionIds: string[],
+	): Promise<Map<string, ExecutionSelfHealingStatus>> {
+		if (executionIds.length === 0) return new Map();
+
+		const rows = await this.inboxQuery(access)
+			.select([
+				'result.id',
+				'result.executionId',
+				'result.projectId',
+				'result.workflowId',
+				'result.outcome',
+			])
+			.andWhere('result.executionId IN (:...executionIds)', { executionIds })
+			.andWhere("result.reviewState = 'open'")
+			.orderBy('result.updatedAt', 'DESC')
+			.addOrderBy('result.id', 'ASC')
+			.getMany();
+
+		const byExecutionId = new Map<string, ExecutionSelfHealingStatus>();
+		for (const row of rows) {
+			if (!byExecutionId.has(row.executionId)) {
+				byExecutionId.set(row.executionId, {
+					resultId: row.id,
+					projectId: row.projectId,
+					workflowId: row.workflowId,
+					outcome: row.outcome,
+				});
+			}
+		}
+		return byExecutionId;
 	}
 
 	async getResult(

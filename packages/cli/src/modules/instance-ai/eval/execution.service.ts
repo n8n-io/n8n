@@ -11,7 +11,7 @@ import {
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { ensureHostsBypassProxy } from '@n8n/backend-network/proxy';
 import { NodeTypesProxy, PostHogClient } from '@n8n/backend-services';
-import { ExecutionsConfig, InstanceAiConfig } from '@n8n/config';
+import { InstanceAiConfig } from '@n8n/config';
 import { ProcessedDataRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
@@ -192,7 +192,6 @@ export class EvalExecutionService {
 		private readonly postHogClient: PostHogClient,
 		private readonly workflowRunner: WorkflowRunner,
 		private readonly activeExecutions: ActiveExecutions,
-		private readonly executionsConfig: ExecutionsConfig,
 		private readonly binaryDataService: BinaryDataService,
 		private readonly workflowStaticDataService: WorkflowStaticDataService,
 		private readonly loadNodesAndCredentials: LoadNodesAndCredentials,
@@ -237,16 +236,9 @@ export class EvalExecutionService {
 		budget: RunBudget | undefined,
 		sim?: SimRun,
 	): Promise<InstanceAiEvalExecutionResult> {
-		// Eval routes through WorkflowRunner with a configureAdditionalData closure
-		// that doesn't survive queue serialization. Refuse upfront so vendor calls
-		// can never leak to real providers from a worker that never wires the mock.
-		if (this.executionsConfig.mode === 'queue') {
-			return this.errorResult(
-				randomUUID(),
-				'Eval execution requires main process mode — queue mode is not supported.',
-			);
-		}
-
+		// Eval routes through WorkflowRunner with a configureAdditionalData closure.
+		// WorkflowRunner keeps such runs in this process, also in queue mode, so a
+		// worker that never wires the mock never runs them.
 		const workflowEntity = sim?.workflowEntity ?? (await this.findWorkflowToRun(workflowId, user));
 
 		if (!workflowEntity) {
@@ -377,10 +369,6 @@ export class EvalExecutionService {
 		failed: (message: string) => T,
 		run: (sim: SimRun) => Promise<T>,
 	): Promise<T> {
-		// Same reason as the mock: configureAdditionalData does not survive queue serialization.
-		if (this.executionsConfig.mode === 'queue') {
-			return failed('Eval execution requires main process mode — queue mode is not supported.');
-		}
 		const stored = await this.findWorkflowToRun(workflowId, user);
 		if (!stored) return failed(`Workflow ${workflowId} not found or not accessible`);
 
@@ -960,7 +948,18 @@ export class EvalExecutionService {
 			triggerPinData = {
 				[startNode.name]: this.writtenStartItems(startNode, workflowEntity, caller.triggerItems),
 			};
+		} else if (hints.triggerItems && !hints.triggerEmitsNoItems && this.polls(startNode)) {
+			// A polling trigger emits one item for each new record that the scenario gives.
+			triggerPinData = {
+				[startNode.name]: this.writtenStartItems(startNode, workflowEntity, hints.triggerItems),
+			};
 		} else {
+			// Any other start node emits one item, so extra items would run downstream nodes again.
+			if (hints.triggerItems && !hints.triggerEmitsNoItems) {
+				hints.warnings.push(
+					`Phase 1 gave ${hints.triggerItems.length} trigger items for start node "${startNode.name}", which does not poll; pinned the first`,
+				);
+			}
 			triggerPinData = this.buildTriggerPinData(
 				startNode,
 				hints.triggerContent,
@@ -1249,6 +1248,12 @@ export class EvalExecutionService {
 			if (nodeIssues) issues[node.name] = nodeIssues;
 		}
 		return Object.keys(issues).length > 0 ? issues : null;
+	}
+
+	/** A polling node emits one item for each new record it finds. */
+	private polls(node: INode): boolean {
+		const nodeType = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
+		return typeof nodeType?.poll === 'function';
 	}
 
 	/** Accept a Phase-1 start-node hint only when it names a real, enabled trigger-capable node. */

@@ -184,7 +184,7 @@ export { isUniqueConstraintError };
 export function reportError(error: Error, options?: ReportingOptions) {
 	if (isPolicyRefusal(error)) return;
 
-	if (!isResponseError(error) || error.httpStatusCode > 404) {
+	if (!isResponseError(error) || error.httpStatusCode >= 500) {
 		Container.get(ErrorReporter).error(error, options);
 	}
 }

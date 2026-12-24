@@ -496,3 +496,40 @@ describe('usageTokens', () => {
 		).toBe(30);
 	});
 });
+
+describe('turn labels with background wakes', () => {
+	const transcript: TranscriptTurn[] = [
+		{
+			userMessage: 'research Bend',
+			steps: [
+				{ kind: 'tool-call', toolName: 'delegate_subagent' },
+				{ kind: 'agent-text', text: 'Research started.' },
+			],
+		},
+		{
+			heading: 'Background jobs settled.',
+			backgroundWake: true,
+			steps: [
+				{ kind: 'tool-call', toolName: 'update_plan' },
+				{ kind: 'agent-text', text: 'Final report.' },
+			],
+		},
+		{ userMessage: 'thanks', steps: [{ kind: 'agent-text', text: 'You are welcome.' }] },
+	];
+
+	it('gives a wake the number of the user turn it follows', () => {
+		const headings = transcriptAsText(transcript)
+			.split('\n')
+			.filter((line) => line.startsWith('### '));
+		expect(headings).toEqual(['### Turn 1', '### Turn 1, background wake', '### Turn 2']);
+	});
+
+	it('labels agent narration and tool counts the same way', () => {
+		expect(agentTurnsAsText(transcript)).toBe(
+			'Turn 1: Research started.\n\nTurn 1, background wake: Final report.\n\nTurn 2: You are welcome.',
+		);
+		expect(perTurnToolCallCounts(transcript)).toBe(
+			'Turn 1: delegate_subagent×1\nTurn 1, background wake: update_plan×1',
+		);
+	});
+});

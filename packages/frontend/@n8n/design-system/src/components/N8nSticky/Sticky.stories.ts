@@ -8,6 +8,7 @@ import N8nResizeWrapper from '../N8nResizeWrapper/ResizeWrapper.vue';
 const meta: Meta<typeof N8nSticky> = {
 	title: 'Core/Sticky',
 	component: N8nSticky,
+	tags: ['visual'],
 	argTypes: {
 		backgroundColor: {
 			control: {
@@ -107,6 +108,10 @@ export const Default: Story = {
 export const Resizable: Story = {
 	args: {
 		...Default.args,
+	},
+	parameters: {
+		// The story root has no height, because the sticky is positioned absolutely in it.
+		visual: { target: 'viewport' },
 	},
 	render: (args) => ({
 		components: {

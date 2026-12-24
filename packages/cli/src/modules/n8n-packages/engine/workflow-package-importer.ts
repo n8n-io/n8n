@@ -18,7 +18,7 @@ import type { PackageReader } from '../io/package-reader';
 import { VariableParentPolicy } from '../n8n-packages.types';
 import type { ImportContext, ResolvedImportRequest } from '../n8n-packages.types';
 import { isPreferenceOnlyPackage, packageImportScopes } from './import-gates';
-import { toImportBlockedError } from './import-blocked.error';
+import { toImportBlockedError, throwWithSkillResults } from './import-blocked.error';
 import { PreferenceImportError } from './preference-import.error';
 import { PreferenceImporter } from '../entities/preference/preference.importer';
 import { ImportOrchestrator } from './import-orchestrator';
@@ -42,12 +42,7 @@ import {
 	placeByPolicy,
 } from './package-layout';
 import type { PackageManifest } from '../spec/manifest.schema';
-import {
-	planSelectedSkills,
-	applySelectedSkills,
-	addSkillResults,
-	throwWithSkillResults,
-} from './package-skill-plan';
+import { planSelectedSkills, applySelectedSkills, addSkillResults } from './package-skill-plan';
 
 /**
  * Imports loose top-level workflows, their folder shells, and credential & data table deps into a target project.
@@ -69,6 +64,7 @@ export class WorkflowPackageImporter {
 		reader: PackageReader,
 		manifest: PackageManifest,
 	): Promise<ImportOutcome> {
+		const { agents, skills } = await this.packageParser.getAgentsAndSkills(reader, manifest);
 		const preferencePlan =
 			manifest.preferences !== undefined || request.deletedPreferenceIds?.length
 				? await this.preferenceImporter.plan(request, reader, manifest)
@@ -80,7 +76,6 @@ export class WorkflowPackageImporter {
 			return { result: emptyImportResult(manifest, preferences), scopes: [], agentOutcomes: [] };
 		}
 		if (isSkillsOnlyPackage(manifest)) {
-			const skills = await this.packageParser.getSkills(reader);
 			let projectId = request.projectId;
 			if (
 				projectId === undefined &&
@@ -94,7 +89,7 @@ export class WorkflowPackageImporter {
 			});
 			await this.importPreflight.prepare([], reader, request.apiKeyScopes, skillPlan);
 			if (preferencePlan) await this.preferenceImporter.check(request, preferencePlan);
-			const outcomes = await applySelectedSkills(request, skillPlan);
+			const { outcomes } = await applySelectedSkills(request, skillPlan, []);
 			try {
 				const preferences = preferencePlan
 					? await this.preferenceImporter.apply(request, preferencePlan)
@@ -123,7 +118,6 @@ export class WorkflowPackageImporter {
 		};
 
 		const workflows = await this.packageParser.getWorkflows(reader);
-		const agents = manifest.agents?.length ? await this.packageParser.getAgents(reader) : [];
 		const credentialRequirements = identifyRequirements(
 			manifest.requirements?.credentials,
 			workflows,
@@ -192,7 +186,6 @@ export class WorkflowPackageImporter {
 			workflows,
 			credentialRequest,
 			agents,
-			skills: manifest.skills?.length ? await this.packageParser.getSkills(reader) : [],
 			skipEmptyWorkflowPublishing:
 				!manifest.workflows?.length && !manifest.agents?.length && !!manifest.skills,
 			agentRequirements: identifyRequirements(manifest.requirements?.agents, workflows, agents),
@@ -208,13 +201,9 @@ export class WorkflowPackageImporter {
 			checkRootPlacement: false,
 		});
 
-		const skillPlan = await planSelectedSkills(
-			request,
-			manifest,
-			draftPlan.input.skills ?? [],
-			[draftPlan],
-			{ destinationProjectId: context.projectId },
-		);
+		const skillPlan = await planSelectedSkills(request, manifest, skills, [draftPlan], {
+			destinationProjectId: context.projectId,
+		});
 		const [plan] = await this.importPreflight.prepare(
 			[draftPlan],
 			reader,
@@ -222,10 +211,17 @@ export class WorkflowPackageImporter {
 			skillPlan,
 		);
 		if (preferencePlan) await this.preferenceImporter.check(request, preferencePlan);
-		const skillOutcomes = await applySelectedSkills(request, skillPlan, 'writes');
+		const { outcomes: skillOutcomes, agentSkillRefs } = await applySelectedSkills(
+			request,
+			skillPlan,
+			[plan],
+			'writes',
+		);
 		try {
-			const content = await this.importOrchestrator.apply(plan);
-			skillOutcomes.push(...(await applySelectedSkills(request, skillPlan, 'removals')));
+			const content = await this.importOrchestrator.apply(plan, undefined, agentSkillRefs);
+			skillOutcomes.push(
+				...(await applySelectedSkills(request, skillPlan, [], 'removals')).outcomes,
+			);
 
 			const preferences = preferencePlan
 				? await this.preferenceImporter.apply(request, preferencePlan)
@@ -315,7 +311,7 @@ export class WorkflowPackageImporter {
 			projectId = personalProject.id;
 		}
 
-		// Skill-only imports check permissions for each planned action in SkillImporter.
+		// Skill-only imports check permissions for each planned action in the Skill plan.
 		const project = scopes.length
 			? await this.projectService.getProjectWithScope(user, projectId, scopes)
 			: await this.projectService.findProject(projectId);

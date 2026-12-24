@@ -73,8 +73,12 @@ export function createBudgetGuardrail(options: BudgetGuardrailOptions): ModelGua
 			}
 			return ALLOW;
 		},
-		async after(ctx, usage: TokenUsage | undefined): Promise<void> {
+		async after(
+			ctx,
+			usage: TokenUsage | undefined,
+		): Promise<GuardrailModelCallDecision | undefined> {
 			await recordBudgetSpend(options, ctx.callId, usage?.cost);
+			return undefined;
 		},
 	};
 }

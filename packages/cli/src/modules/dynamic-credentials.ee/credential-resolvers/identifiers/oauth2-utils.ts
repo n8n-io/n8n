@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import z from 'zod';
+import z from 'zod/v3';
 
 import { IdentifierValidationError } from './identifier-interface';
 
@@ -24,6 +24,21 @@ export type OAuth2Options = z.infer<typeof OAuth2OptionsSchema>;
 
 export function sha256(token: string): string {
 	return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+/**
+ * Fingerprints the resolver settings for a subject cache key.
+ *
+ * A cache hit skips resolution, so `parts` must hold every setting that can make
+ * resolution fail. JSON keeps the parts apart: `['a:b', 'c']` and `['a', 'b:c']`
+ * give different hashes.
+ *
+ */
+export function settingsFingerprint(
+	instanceSecret: string,
+	parts: Array<string | undefined>,
+): string {
+	return crypto.createHmac('sha256', instanceSecret).update(JSON.stringify(parts)).digest('hex');
 }
 
 /**

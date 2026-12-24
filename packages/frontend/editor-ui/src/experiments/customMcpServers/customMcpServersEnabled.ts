@@ -8,9 +8,15 @@ export const customMcpServersFlagEnabled = () =>
 	CUSTOM_MCP_SERVERS_EXPERIMENT.test;
 
 /**
- * Whether custom MCP servers are enabled on this instance: the PostHog flag is `test`
- * and the admin switch is not turned off. Reads reactive state.
+ * Whether custom MCP servers are enabled on this instance: the `mcp-servers` module is active,
+ * the PostHog flag is `test` and the admin switch is not turned off. An inactive module sends no
+ * settings, so the switch check alone reads it as on. Reads reactive state.
  */
-export const customMcpServersEnabled = () =>
-	customMcpServersFlagEnabled() &&
-	useSettingsStore().moduleSettings['mcp-servers']?.enabled !== false;
+export const customMcpServersEnabled = () => {
+	const settingsStore = useSettingsStore();
+	return (
+		settingsStore.isModuleActive('mcp-servers') &&
+		customMcpServersFlagEnabled() &&
+		settingsStore.moduleSettings['mcp-servers']?.enabled !== false
+	);
+};

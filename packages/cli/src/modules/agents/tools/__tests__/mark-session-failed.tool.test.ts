@@ -1,7 +1,5 @@
-import {
-	createMarkSessionFailedTool,
-	MARK_SESSION_FAILED_TOOL_NAME,
-} from '../mark-session-failed.tool';
+import { MARK_SESSION_FAILED_TOOL_NAME } from '../built-in-tool-names';
+import { createMarkSessionFailedTool } from '../mark-session-failed.tool';
 
 describe('createMarkSessionFailedTool', () => {
 	it('builds a tool with the correct name', () => {

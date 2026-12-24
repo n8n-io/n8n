@@ -1,12 +1,13 @@
 import type { CredentialProvider } from '@n8n/agents';
 import {
+	findUnmatchedMcpToolKeys,
 	rejectIfDynamicSelectorUsesFromAi,
 	rejectIfEmptyInstructions,
 	rejectIfUnsupportedNativeWebSearch,
 	type AgentConfigValidationMessages,
 } from '@n8n/ai-utilities/agent-config';
-import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import {
+	AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES,
 	AGENT_MODEL_PROVIDERS,
 	AGENT_SESSION_ORIGINS,
 	AGENT_SESSION_STATUSES,
@@ -17,6 +18,7 @@ import {
 	AgentWebhookSettingsSchema,
 	McpAuthenticationSchemaTypes,
 	McpOAuth2CredentialTypeSchema,
+	mcpToolPermissionsSchema,
 	agentSkillSchema,
 	agentTaskSchema,
 	projectSkillDetailsForModel,
@@ -73,6 +75,7 @@ import { AgentSecureRuntime } from '@/modules/agents/runtime/agent-secure-runtim
 import { getAgentConfigHash, getAgentSkillHash } from '@/modules/agents/utils/agent-config-hash';
 import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
 import { findUsableMcpCredential } from '@/modules/mcp-registry/mcp-credential-access';
+import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { OauthService } from '@/oauth/oauth.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -101,8 +104,10 @@ import type {
 	RegisterResourceFn,
 	RegisterToolFn,
 	ToolDefinition,
+	ToolShape,
 	UserCalledMCPToolEventPayload,
 } from '../../mcp.types';
+import { isoDateTimeSchema } from '../schemas';
 import { toolResult } from '../tool-result.utils';
 
 const MCP_SERVER_DISCOVERY_LIMIT = 20;
@@ -169,11 +174,21 @@ function integrationsChanged(current: AgentJsonConfig, next: unknown): boolean {
 	);
 }
 
-const TELEGRAM_SETTINGS_JSON_SCHEMA = zodSchemaToJsonSchema(AgentTelegramSettingsSchema);
-const WEBHOOK_SETTINGS_JSON_SCHEMA = zodSchemaToJsonSchema(AgentWebhookSettingsSchema);
+const settingsJsonSchemaOptions = {
+	target: 'draft-07',
+	io: 'input',
+	unrepresentable: 'any',
+} as const;
+const TELEGRAM_SETTINGS_JSON_SCHEMA = z.toJSONSchema(
+	AgentTelegramSettingsSchema,
+	settingsJsonSchemaOptions,
+);
+const WEBHOOK_SETTINGS_JSON_SCHEMA = z.toJSONSchema(
+	AgentWebhookSettingsSchema,
+	settingsJsonSchemaOptions,
+);
 
 const httpUrlSchema = z
-	.string()
 	.url()
 	.refine((value) => /^https?:\/\//i.test(value), { message: 'Must be a valid HTTP(S) URL' });
 
@@ -231,13 +246,13 @@ const revertAgentInput = {
 
 const listAgentVersionsInput = {
 	...agentIdentityShape,
-	limit: z.number().int().min(1).max(100).optional().default(20),
-	offset: z.number().int().min(0).optional().default(0),
+	limit: z.number().int().min(1).max(100).prefault(20),
+	offset: z.number().int().min(0).prefault(0),
 } satisfies z.ZodRawShape;
 
 const listAgentSessionsInput = {
 	...agentIdentityShape,
-	limit: z.number().int().min(1).max(50).optional().default(20),
+	limit: z.number().int().min(1).max(50).prefault(20),
 	cursor: z
 		.string()
 		.min(1)
@@ -248,8 +263,8 @@ const listAgentSessionsInput = {
 		.enum(AGENT_SESSION_ORIGINS)
 		.optional()
 		.describe('Where the session started. call_agent test runs have the origin mcp'),
-	updatedAfter: z.string().datetime().optional(),
-	updatedBefore: z.string().datetime().optional(),
+	updatedAfter: isoDateTimeSchema().optional(),
+	updatedBefore: isoDateTimeSchema().optional(),
 } satisfies z.ZodRawShape;
 
 const getAgentSessionInput = {
@@ -283,9 +298,9 @@ const searchAgentsInput = {
 	parentFolderId: z.string().min(1).max(36).nullable().optional(),
 	projectId: z.string().min(1).optional().describe('Restrict results to one project'),
 	query: z.string().optional().describe('Filter by Agent name'),
-	publishedOnly: z.boolean().optional().default(false),
+	publishedOnly: z.boolean().prefault(false),
 	excludeAgentId: z.string().optional().describe('Agent ID to omit, useful for sub-agent search'),
-	limit: z.number().int().min(1).max(100).optional().default(50),
+	limit: z.number().int().min(1).max(100).prefault(50),
 } satisfies z.ZodRawShape;
 
 const initialAgentConfigSchema = AgentJsonConfigBaseSchema.omit({
@@ -299,14 +314,14 @@ const initialAgentConfigSchema = AgentJsonConfigBaseSchema.omit({
 	// deriving from the base schema (ZodEffects has no .omit).
 	if (config.credential?.trim() && isDraftAgentConfig(config)) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			path: ['credential'],
 			message: 'A credential requires a model to be set',
 		});
 	}
 	if (config.tools?.some((tool) => tool.type === 'custom')) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			path: ['tools'],
 			message: 'Create custom tools with mutate_agent after creating the Agent',
 		});
@@ -340,7 +355,7 @@ const jsonPatchValueSchema = z.union([
 	z.number(),
 	z.string(),
 	z.array(z.unknown()),
-	z.record(z.unknown()),
+	z.record(z.string(), z.unknown()),
 ]);
 
 const jsonPatchOperationSchema = z.discriminatedUnion('op', [
@@ -353,7 +368,7 @@ const jsonPatchOperationSchema = z.discriminatedUnion('op', [
 ]);
 
 const mutationOperationSchema = z.discriminatedUnion('type', [
-	z.object({ type: z.literal('config.replace'), config: z.record(z.unknown()) }),
+	z.object({ type: z.literal('config.replace'), config: z.record(z.string(), z.unknown()) }),
 	z.object({
 		type: z.literal('config.patch'),
 		patch: z.array(jsonPatchOperationSchema).min(1),
@@ -413,19 +428,19 @@ const discoverAssetsInput = {
 
 const verifyMcpServerInput = {
 	projectId: z.string().min(1),
+	// Same rule as the Agent config: discovery returns a registry server by its title.
 	name: z
 		.string()
 		.min(1)
 		.max(64)
-		.regex(/^[a-zA-Z0-9_-]+$/),
+		.refine((name) => name.trim().length > 0, 'MCP server name cannot be blank'),
 	url: mcpEndpointUrlSchema.describe(
 		'HTTP(S) MCP server endpoint, or a registry `$self`-expression when metadata.nodeTypeName is set',
 	),
-	transport: z.enum(['sse', 'streamableHttp']).optional().default('streamableHttp'),
+	transport: z.enum(['sse', 'streamableHttp']).prefault('streamableHttp'),
 	authentication: z
 		.union([McpAuthenticationSchemaTypes, McpOAuth2CredentialTypeSchema])
-		.optional()
-		.default('none')
+		.prefault('none')
 		.describe('Authentication method; every value other than none requires credential'),
 	credential: z
 		.string()
@@ -434,6 +449,11 @@ const verifyMcpServerInput = {
 		.describe('Accessible credential ID; required when authentication is not none'),
 	metadata: z.object({ nodeTypeName: z.string().optional() }).optional(),
 	connectionTimeoutMs: z.number().int().min(1).max(120_000).optional(),
+	toolPermissions: mcpToolPermissionsSchema
+		.optional()
+		.describe(
+			'toolPermissions planned for this server entry. Verification fails when a toolPermissions.tools key matches no tool of the server. Keys are the raw tool names of the result.',
+		),
 } satisfies z.ZodRawShape;
 
 const updateIntegrationInput = {
@@ -462,7 +482,7 @@ const updateIntegrationInput = {
 			'Slack managed setup only: the workspaceId returned by a Slack connect call without credentialId',
 		),
 	settings: z
-		.record(z.unknown())
+		.record(z.string(), z.unknown())
 		.optional()
 		.describe(
 			'Integration settings; required for Telegram and API channel (type webhook) connect operations',
@@ -554,6 +574,7 @@ export class McpAgentToolsService {
 		private readonly slackSetup: McpAgentSlackSetup,
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly credentialsFinderService: CredentialsFinderService,
+		private readonly gatewayActionsFlagGate: GatewayActionsFlagGate,
 	) {}
 
 	/**
@@ -572,7 +593,7 @@ export class McpAgentToolsService {
 		ctx: OperationContext = {},
 	): void {
 		const isCallAgentAvailable = allowedToolNames?.has(MCP_CALL_AGENT_TOOL_NAME) ?? true;
-		const registerIfAllowed = <Input extends z.ZodRawShape>(tool: ToolDefinition<Input>): void => {
+		const registerIfAllowed = <Input extends ToolShape>(tool: ToolDefinition<Input>): void => {
 			if (allowedToolNames && !allowedToolNames.has(tool.name)) return;
 			registerTool(tool);
 		};
@@ -1994,12 +2015,20 @@ export class McpAgentToolsService {
 					}),
 				);
 				return {
-					providers: Object.values(catalog).map((provider) => ({
-						provider: provider.id,
-						name: provider.name,
-						modelCount: Object.keys(provider.models).length,
-					})),
-					hint: 'Pass provider (and optionally credentialId) to list the models of one provider.',
+					providers: [
+						...Object.values(catalog).map((provider) => ({
+							provider: provider.id,
+							name: provider.name,
+							modelCount: Object.keys(provider.models).length,
+						})),
+						{
+							provider: 'ollama',
+							name: 'Ollama',
+							requiresCredential: true,
+							credentialType: AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES.ollama[0],
+						},
+					],
+					hint: 'Pass provider to list its models. If the provider requires a credential, use list_credentials to find one of the indicated type, then pass its ID as credentialId.',
 				};
 			}
 			case 'integrations':
@@ -2037,10 +2066,14 @@ export class McpAgentToolsService {
 				});
 				return summaries.map((agent) => ({ agentId: agent.id, name: agent.name }));
 			}
-			case 'mcpServers':
+			case 'mcpServers': {
+				const options = {
+					includeGatewayActions: await this.gatewayActionsFlagGate.isEnabled(user),
+				};
 				return input.query
-					? await this.mcpRegistryService.search([input.query])
-					: await this.mcpRegistryService.list(MCP_SERVER_DISCOVERY_LIMIT);
+					? await this.mcpRegistryService.search([input.query], options)
+					: await this.mcpRegistryService.list(MCP_SERVER_DISCOVERY_LIMIT, options);
+			}
 		}
 	}
 
@@ -2084,6 +2117,16 @@ export class McpAgentToolsService {
 						await this.mcpRegistryService.getConnection(nodeTypeName),
 				},
 			);
+			const unmatchedKeys = input.toolPermissions
+				? findUnmatchedMcpToolKeys([input.toolPermissions], tools, { serverName: input.name })
+				: [];
+			if (unmatchedKeys.length > 0) {
+				return {
+					ok: false,
+					error: `toolPermissions.tools keys match no tool of the server: ${unmatchedKeys.join(', ')}. Valid tool names: ${tools.map((t) => t.name).join(', ')}.`,
+					tools,
+				};
+			}
 			return { ok: true, tools };
 		} catch (error) {
 			if (error instanceof OperationalError) {

@@ -491,6 +491,23 @@ describe('N8nListbox', () => {
 		expect(getByRole('option', { name: 'v2' })).not.toHaveAttribute('data-highlighted');
 	});
 
+	it('focuses the item under the pointer without scrolling it', async () => {
+		const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+		try {
+			const { getByRole } = render(HoverHarness);
+			await nextTick();
+			const option = getByRole('option', { name: 'v1' });
+
+			await userEvent.hover(option);
+
+			expect(option).toHaveFocus();
+			const call = focus.mock.instances.indexOf(option);
+			expect(focus.mock.calls[call]).toEqual([{ preventScroll: true }]);
+		} finally {
+			focus.mockRestore();
+		}
+	});
+
 	it('keeps an open row menu focused when the pointer leaves the row', async () => {
 		const { getByRole } = render(OpenMenuHarness);
 		await nextTick();

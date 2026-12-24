@@ -1,9 +1,9 @@
 import type { McpServerToolCallStatus, McpServerToolKind } from '@n8n/api-types';
-import { DateTimeColumn, dbNowLiteral, dbType } from '@n8n/db';
+import { DateTimeColumn, dbTxNowLiteral, dbType } from '@n8n/db';
 import { BaseEntity, Column, Entity, Index, PrimaryGeneratedColumn } from '@n8n/typeorm';
 
 // The migration has the same default. Without it on the entity, TypeORM inserts NULL on SQLite.
-const DB_NOW = dbNowLiteral(dbType === 'postgresdb');
+const DB_NOW = dbTxNowLiteral(dbType === 'postgresdb');
 
 /** One tool call made by an AI client through a custom MCP server. */
 @Entity({ name: 'mcp_server_tool_call' })
@@ -12,12 +12,22 @@ const DB_NOW = dbNowLiteral(dbType === 'postgresdb');
 @Index(['serverId', 'durationMs', 'id'])
 @Index(['serverId', 'toolName', 'id'])
 @Index(['serverId', 'status', 'id'])
+@Index(['serverId', 'isPreview', 'id'])
 export class McpServerToolCall extends BaseEntity {
 	@PrimaryGeneratedColumn()
 	id: number;
 
 	@Column({ type: 'uuid' })
 	serverId: string;
+
+	/** The version that answered. `null` for calls before versions existed. */
+	@Index()
+	@Column({ type: 'uuid', nullable: true })
+	versionId: string | null;
+
+	/** Whether the call came through the preview URL. */
+	@Column({ type: 'boolean', default: false })
+	isPreview: boolean;
 
 	@Index()
 	@Column({ type: 'uuid', nullable: true })

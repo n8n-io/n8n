@@ -1,7 +1,7 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	createRuntimeSkillRegistry,

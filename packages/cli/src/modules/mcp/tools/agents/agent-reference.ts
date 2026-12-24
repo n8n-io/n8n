@@ -1,6 +1,6 @@
 import { AgentJsonConfigBaseSchema, WORKFLOW_TOOL_TRIGGER_DISPLAY_NAME } from '@n8n/api-types';
 import { EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE } from 'n8n-workflow';
-import { zodToJsonSchema } from 'zod-to-json-schema';
+import { z } from 'zod';
 
 export const AGENT_BUILDER_REFERENCE_URI = 'n8n://agents/reference';
 
@@ -8,8 +8,11 @@ export const AGENT_BUILDER_REFERENCE_URI = 'n8n://agents/reference';
 // never part of the editable draft config the model reads and writes.
 const EditableAgentJsonConfigSchema = AgentJsonConfigBaseSchema.omit({ integrations: true });
 
-export const AGENT_CONFIG_JSON_SCHEMA = zodToJsonSchema(EditableAgentJsonConfigSchema, {
-	name: 'AgentJsonConfig',
+// The model writes this config, so describe the input side of the schema.
+export const AGENT_CONFIG_JSON_SCHEMA = z.toJSONSchema(EditableAgentJsonConfigSchema, {
+	target: 'draft-07',
+	io: 'input',
+	unrepresentable: 'any',
 });
 
 export const AGENT_BUILDER_GUIDE = `# n8n Agent management
@@ -232,7 +235,8 @@ transport, authentication, and credential. The server does not need to be attach
 first: verification opens a temporary connection and returns the server's live tools. validate_agent
 never performs this handshake, so an unverified entry can pass validation and still fail at runtime.
 Confirm the returned tools cover the requested capability and use the verified list instead of
-guessing tool names. If verification fails, report the error and resolve it with the user instead of
+guessing tool names. Verified tool names are the server's own names, without a server prefix; use
+them as the keys of toolPermissions.tools. If verification fails, report the error and resolve it with the user instead of
 persisting a broken server. Only when the user cannot supply the URL or credential yet, persist the
 known fields without inventing values and skip verification.
 `;

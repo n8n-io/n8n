@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import type { TableHeader } from '@n8n/design-system/legacy';
 import type { RouteLocationRaw } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { WorkflowResource } from '@/Interface';
 import ProjectCardBadge from '@/features/collaboration/projects/components/ProjectCardBadge.vue';
 import { useI18n } from '@n8n/i18n';

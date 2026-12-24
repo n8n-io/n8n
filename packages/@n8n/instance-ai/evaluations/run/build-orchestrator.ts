@@ -358,6 +358,15 @@ async function buildWorkflowViaMcpOnLane(config: {
 			}
 		: {};
 
+	// A prior turn may have saved a workflow. Keep it registered for cleanup, but do not grade it.
+	if (result.mcpConnectionFailed) {
+		return {
+			...failure(result.failureReason ?? 'MCP server failed to connect', transcript),
+			...seedFields,
+			mcpConnectionFailed: true,
+		};
+	}
+
 	// A conversation the build timeout ended is graded on what it saved, with its
 	// verdicts kept out of the rate, as on the Instance AI arm.
 	const timeoutField = result.timeout ? { timeout: result.timeout } : {};
@@ -481,6 +490,7 @@ export function createBuildOrchestrator(deps: BuildOrchestratorDeps): BuildOrche
 	// Nms") does not — that is the agent being slow on a healthy lane.
 	async function isTransportFailure(build: BuildResult, lane: LaneState): Promise<boolean> {
 		if (build.success) return false;
+		if (build.mcpConnectionFailed) return true;
 		if (
 			build.error !== undefined &&
 			(isTransientNetworkError(build.error) || isRequestAbort(build.error))

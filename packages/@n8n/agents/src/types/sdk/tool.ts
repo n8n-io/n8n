@@ -1,5 +1,6 @@
 import type { JSONSchema7 } from 'json-schema';
-import type { ZodType } from 'zod';
+import type { ZodType } from 'zod/v3';
+import type { z as z4 } from 'zod';
 
 import type { AgentExecutionCounter } from './agent';
 import type { GuardrailNotice } from './guardrail';
@@ -9,6 +10,9 @@ import type { ApprovalResumePayload } from '../../sdk/tool';
 import type { AgentEventData } from '../runtime/event';
 import type { BuiltTelemetry } from '../telemetry';
 import type { JSONObject, JSONValue } from '../utils/json';
+
+/** A zod 3 schema, or a zod 4 schema from a package that has moved to zod 4. */
+export type AnyZodSchema = ZodType | z4.ZodType;
 
 export interface ToolApprovalContext {
 	readonly approvedKeys: ReadonlySet<string>;
@@ -20,7 +24,7 @@ export interface ToolApprovalContext {
 
 export interface ToolSuspendOptions {
 	/** Schema for data accepted when resuming this specific suspension. */
-	resumeSchema?: ZodType | JSONSchema7;
+	resumeSchema?: AnyZodSchema | JSONSchema7;
 	/** Private serializable state restored only to the tool on resume or cancellation. */
 	continuation?: JSONValue;
 }
@@ -99,6 +103,8 @@ export interface ToolCallInterception {
 	tool: BuiltTool;
 	toolCallId: string;
 	input: unknown;
+	/** Aborts when the run stops. */
+	abortSignal?: AbortSignal;
 }
 
 /**
@@ -200,8 +206,8 @@ export interface BuiltTool {
 	 * than system instructions for usage decisions.
 	 */
 	readonly systemInstruction?: string;
-	readonly suspendSchema?: ZodType | JSONSchema7;
-	readonly resumeSchema?: ZodType | JSONSchema7;
+	readonly suspendSchema?: AnyZodSchema | JSONSchema7;
+	readonly resumeSchema?: AnyZodSchema | JSONSchema7;
 	readonly approval?: {
 		readonly required: boolean;
 		readonly conditional?: boolean;
@@ -246,8 +252,8 @@ export interface BuiltTool {
 	 * Input schema — either a Zod schema (SDK-defined tools) or a raw JSON Schema object
 	 * (MCP tools). Use `isZodSchema()` to distinguish between the two at runtime.
 	 */
-	readonly inputSchema?: ZodType | JSONSchema7;
-	readonly outputSchema?: ZodType | JSONSchema7;
+	readonly inputSchema?: AnyZodSchema | JSONSchema7;
+	readonly outputSchema?: AnyZodSchema | JSONSchema7;
 	/** True for tools sourced from an MCP server. */
 	readonly mcpTool?: boolean;
 	/** Name of the MCP server this tool belongs to. Set when mcpTool is true. */

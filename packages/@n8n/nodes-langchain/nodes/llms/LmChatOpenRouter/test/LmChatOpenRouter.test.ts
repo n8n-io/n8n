@@ -9,6 +9,8 @@ import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
 import type { Mock, Mocked } from 'vitest';
 
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
+
 import { LmChatOpenRouter } from '../LmChatOpenRouter.node';
 
 vi.mock('@langchain/openai');
@@ -169,8 +171,12 @@ describe('LmChatOpenRouter', () => {
 
 			await node.supplyData.call(ctx, 0);
 
-			const callArgs = MockedChatOpenAI.mock.calls[0][0];
-			expect(callArgs?.configuration?.fetch).toEqual(expect.any(Function));
+			vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}')));
+			try {
+				await expectFetchReachesBoundedFetch(MockedChatOpenAI, mockedAiClientFetch);
+			} finally {
+				vi.unstubAllGlobals();
+			}
 		});
 
 		describe('provider routing options', () => {

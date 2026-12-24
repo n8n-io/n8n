@@ -465,6 +465,9 @@ export interface TranscriptTurn {
 	/** Rendered on its own line before the turn, e.g. where a new session (thread)
 	 *  of a multi-session Agent run starts. */
 	heading?: string;
+	/** The Agent woke to receive background job results, with no user message.
+	 *  The turn keeps the number of the user turn it follows. */
+	backgroundWake?: boolean;
 }
 
 /** One ordered step within a turn: a slice of agent narration or a tool interaction. */

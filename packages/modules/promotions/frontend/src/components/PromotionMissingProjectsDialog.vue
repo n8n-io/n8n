@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ROLE, type PromotionMissingProject } from '@n8n/api-types';
+import type { PromotionMissingProject } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useToast } from '@n8n/composables/useToast';
 import {
+	N8nSpinner,
 	N8nButton,
 	N8nCheckbox,
 	N8nDialog,
@@ -38,6 +39,7 @@ const props = defineProps<{
 	open: boolean;
 	environmentName: string;
 	projects: PromotionMissingProject[];
+	preselected?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -54,7 +56,9 @@ const rolesStore = useRolesStore();
 const usersStore = useUsersStore();
 const { next: nextSearch } = useLatestFetch();
 
-const selected = reactive(new Set<string>());
+const selected = reactive(
+	new Set<string>(props.preselected ? props.projects.map(({ id }) => id) : []),
+);
 const states = reactive(new Map<string, RowState>());
 /** The user picked as project admin, by project ID. */
 const admins = reactive(new Map<string, string>());
@@ -153,21 +157,25 @@ function toggleAll() {
 	else for (const { id } of selectable.value) selected.add(id);
 }
 
+// Picking an admin selects the project, so the picker never needs to be locked.
 function setAdmin(projectId: string, userId: string) {
-	if (userId) admins.set(projectId, userId);
-	else admins.delete(projectId);
+	if (userId) {
+		admins.set(projectId, userId);
+		selected.add(projectId);
+	} else {
+		admins.delete(projectId);
+	}
 }
 
-// Instance owners and admins can open every project already, so the backend does not add them.
-const canBecomeProjectAdmin = (user: IUser) => user.role !== ROLE.Owner && user.role !== ROLE.Admin;
-
+// Every user can be picked. Instance owners and admins already have access to every
+// project, so the backend accepts them without saving a project role.
 async function searchUsers(query: string) {
 	const isLatest = nextSearch();
 	isLoadingUsers.value = true;
 	try {
 		const fullText = query.trim();
 		const users = await usersStore.fetchUsers({ filter: fullText ? { fullText } : undefined });
-		if (isLatest()) searchResults.value = users.filter(canBecomeProjectAdmin);
+		if (isLatest()) searchResults.value = users;
 	} catch (error) {
 		if (isLatest()) {
 			toast.showError(
@@ -332,6 +340,15 @@ async function submit() {
 							</td>
 							<td>
 								<div :class="$style.project">
+									<N8nText v-if="project.icon?.type === 'emoji'" color="text-dark">
+										{{ project.icon.value }}
+									</N8nText>
+									<!-- A project without an icon shows the default team project icon. -->
+									<N8nIcon
+										v-else
+										:icon="project.icon?.value ?? 'layers'"
+										:color="project.icon?.color ?? 'text-dark'"
+									/>
 									<N8nLink
 										v-if="hasProject(project.id)"
 										:to="{ name: VIEWS.PROJECTS_WORKFLOWS, params: { projectId: project.id } }"
@@ -339,10 +356,9 @@ async function submit() {
 										<N8nText bold>{{ project.name }}</N8nText>
 									</N8nLink>
 									<N8nText v-else bold color="text-dark">{{ project.name }}</N8nText>
-									<N8nIcon
+									<N8nSpinner
 										v-if="states.get(project.id)?.status === 'creating'"
-										icon="loader-circle"
-										spin
+										type="dots"
 										size="small"
 									/>
 								</div>
@@ -364,7 +380,7 @@ async function submit() {
 									:placeholder="
 										i18n.baseText('settings.promotions.missingProjects.dialog.adminPlaceholder')
 									"
-									:disabled="isSubmitting || !selected.has(project.id)"
+									:disabled="isSubmitting || isDone(project.id)"
 									:loading="isLoadingUsers"
 									:remote-method="debouncedSearchUsers"
 									:teleported="false"

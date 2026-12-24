@@ -109,7 +109,6 @@ describe('OauthService with managed app versions', () => {
 			mock(),
 			mock(),
 			mock(),
-			cipher,
 			mock(),
 			mock(),
 			mock(),

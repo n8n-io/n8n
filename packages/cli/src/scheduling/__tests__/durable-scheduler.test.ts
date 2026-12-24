@@ -5,7 +5,7 @@ import { ScheduledJobOwnerType } from '@n8n/constants';
 import type { DataSource, ScheduledJobRepository, ScheduledTaskRepository } from '@n8n/db';
 import type { Scheduler, SchedulerPasses } from '@n8n/scheduler';
 import { createScheduler } from '@n8n/scheduler';
-import type { InstanceSettings, Tracing } from 'n8n-core';
+import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import type { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
@@ -16,7 +16,9 @@ import type { PollTriggerTaskHandler } from '../poll-trigger-node/poll-trigger-t
 import { SCHEDULE_TRIGGER_TASK_TYPE } from '../schedule-trigger-node/schedule-trigger-task';
 import type { ScheduleTriggerTaskHandler } from '../schedule-trigger-node/schedule-trigger-task-handler';
 import type { AgentScheduledJobOwner } from '../agent-scheduled-job-owner';
+import type { AgentSessionScheduledJobOwner } from '../agent-session-scheduled-job-owner';
 import { SystemTaskScheduledJobOwner } from '../system-tasks/system-task-scheduled-job-owner';
+import type { AgentQualityCheckScheduledJobOwner } from '../agent-quality-check-scheduled-job-owner';
 import type { WorkflowScheduledJobOwner } from '../workflow-scheduled-job-owner';
 
 // Keep the real exports (e.g. pollLookaheadSeconds) so the wiring is tested
@@ -50,12 +52,12 @@ describe('DurableScheduler', () => {
 		const pollTriggerTaskHandler = mock<PollTriggerTaskHandler>({
 			taskType: POLL_TRIGGER_TASK_TYPE,
 		});
-		const tracing = mock<Tracing>();
 		const tasks = mock<ScheduledTaskRepository>();
 		tasks.readDbTime.mockResolvedValue(new Date());
 		const workflowOwner = mock<WorkflowScheduledJobOwner>();
 		const agentOwner = mock<AgentScheduledJobOwner>();
 		const systemTaskOwner = new SystemTaskScheduledJobOwner(mock<ScheduledJobRepository>());
+		const agentSessionOwner = mock<AgentSessionScheduledJobOwner>();
 		const eventService = mock<EventService>();
 		const scheduler = new DurableScheduler(
 			logger,
@@ -85,20 +87,20 @@ describe('DurableScheduler', () => {
 				},
 				workflows: { useWorkflowPublicationService },
 			}),
-			tracing,
 			scheduleTriggerTaskHandler,
 			pollTriggerTaskHandler,
 			mock<PrometheusSchedulerMetricsService>(),
 			workflowOwner,
 			agentOwner,
 			systemTaskOwner,
+			agentSessionOwner,
 			eventService,
+			mock<AgentQualityCheckScheduledJobOwner>(),
 		);
 		return {
 			scheduler,
 			inner,
 			logger,
-			tracing,
 			tasks,
 			workflowOwner,
 			agentOwner,
@@ -184,33 +186,6 @@ describe('DurableScheduler', () => {
 				expect.stringContaining('misfire grace'),
 				expect.anything(),
 			);
-		});
-	});
-
-	describe('tracer', () => {
-		// A fire span is opened from inside a timer callback armed while the claim
-		// span was active, so it needs a fresh trace instead of parenting under a
-		// (possibly already-closed) claim span; every other span parents normally.
-		it('routes a newTrace span through startNewTraceSpan, stripping the flag', async () => {
-			const { tracing } = makeScheduler();
-			const deps = vi.mocked(createScheduler).mock.calls.at(-1)?.[0];
-			const run = vi.fn();
-
-			await deps?.tracer?.startSpan({ name: 'Scheduler fire', newTrace: true }, run);
-
-			expect(tracing.startNewTraceSpan).toHaveBeenCalledWith({ name: 'Scheduler fire' }, run);
-			expect(tracing.startSpan).not.toHaveBeenCalled();
-		});
-
-		it('routes a plain span through startSpan', async () => {
-			const { tracing } = makeScheduler();
-			const deps = vi.mocked(createScheduler).mock.calls.at(-1)?.[0];
-			const run = vi.fn();
-
-			await deps?.tracer?.startSpan({ name: 'Scheduler materialize' }, run);
-
-			expect(tracing.startSpan).toHaveBeenCalledWith({ name: 'Scheduler materialize' }, run);
-			expect(tracing.startNewTraceSpan).not.toHaveBeenCalled();
 		});
 	});
 

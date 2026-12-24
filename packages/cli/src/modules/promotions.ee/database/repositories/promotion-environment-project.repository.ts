@@ -1,5 +1,12 @@
 import type { PromotionDirection } from '@n8n/api-types';
-import { BaseRepository, Project, TransactionRunner } from '@n8n/db';
+import {
+	BaseRepository,
+	isForeignKeyConstraintError,
+	isUniqueConstraintError,
+	type OperationContext,
+	Project,
+	TransactionRunner,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
@@ -28,24 +35,33 @@ export class PromotionEnvironmentProjectRepository extends BaseRepository<Promot
 
 	/**
 	 * Links a project without changing an existing link. Concurrent inserts race on
-	 * the (projectId, direction) primary key, and every caller then reads the link
-	 * that won. A link held by another environment is a conflict; the same link
-	 * again is a no-op.
+	 * the (projectId, direction) primary key, and the losers read the link that won.
+	 * A link held by another environment is a conflict; the same link again reports
+	 * `created: false`. Returns null when the environment or the project is gone.
+	 *
+	 * An environment links one project, and no index enforces it. Callers must hold the lock of
+	 * the environment and check that it links no other project before they call this.
 	 */
 	async linkProject(
 		projectId: string,
 		environmentId: string,
 		direction: PromotionDirection,
-	): Promise<PromotionEnvironmentProject> {
+	): Promise<{ link: PromotionEnvironmentProject; created: boolean } | null> {
 		const link = this.create({ projectId, environmentId, direction });
-		await this.createQueryBuilder().insert().values(link).orIgnore().execute();
+		try {
+			await this.insert(link);
+			return { link, created: true };
+		} catch (error) {
+			if (isForeignKeyConstraintError(error)) return null;
+			if (!isUniqueConstraintError(error)) throw error;
+		}
 		const stored = await this.findOneByOrFail({ projectId, direction });
 		if (stored.environmentId !== environmentId) {
 			throw new PromotionConflictError(
 				`This project already has a ${direction} promotion environment`,
 			);
 		}
-		return stored;
+		return { link: stored, created: false };
 	}
 
 	/**
@@ -66,23 +82,25 @@ export class PromotionEnvironmentProjectRepository extends BaseRepository<Promot
 		return rows.map((row) => row.projectId);
 	}
 
-	/** Team projects without their own environment for a direction, ordered for a stable export. */
-	async findTeamProjectIdsWithoutOwnEnvironment(direction: PromotionDirection): Promise<string[]> {
-		const ownEnvironment = this.createQueryBuilder()
-			.subQuery()
-			.select('1')
-			.from(PromotionEnvironmentProject, 'link')
-			.where('link.projectId = project.id')
-			.andWhere('link.direction = :direction')
-			.getQuery();
-		const rows = await this.manager
-			.createQueryBuilder(Project, 'project')
-			.select('project.id', 'id')
-			.where('project.type = :type', { type: 'team' })
-			.andWhere(`NOT EXISTS ${ownEnvironment}`, { direction })
-			.orderBy('project.id', 'ASC')
-			.getRawMany<{ id: string }>();
-		return rows.map(({ id }) => id);
+	async lockProjectIdsForEnvironmentDelete(
+		environmentId: string,
+		ctx: OperationContext,
+	): Promise<string[]> {
+		const manager = this.managerFor(ctx);
+		const rows = await manager.find(PromotionEnvironmentProject, {
+			select: { projectId: true },
+			where: { environmentId },
+			order: { projectId: 'ASC' },
+			// SQLite cannot lock rows.
+			lock:
+				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
+		});
+		return rows.map((row) => row.projectId);
+	}
+
+	async findProjectIdsWithOwnEnvironment(direction: PromotionDirection): Promise<string[]> {
+		const rows = await this.find({ where: { direction }, select: { projectId: true } });
+		return rows.map((row) => row.projectId);
 	}
 
 	/** Joins the team project of each link for its name, ordered by project ID. */

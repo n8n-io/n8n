@@ -1,11 +1,14 @@
-import type { AgentFileDto } from '@n8n/api-types';
+import {
+	KNOWLEDGE_FILE_CONTENT_MAX_BYTES,
+	type AgentFileDto,
+	type KnowledgeFileContentDto,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { isUniqueConstraintError, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { BadRequestError } from '@n8n/errors';
+import { BadRequestError, UnexpectedError } from '@n8n/errors';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
-import { formatMbOrGb } from '@n8n/utils/number/bytes';
 import { InstanceSettings } from 'n8n-core';
 import { createReadStream } from 'node:fs';
 import { unlink } from 'node:fs/promises';
@@ -20,7 +23,9 @@ import { createKnowledgeTelemetryHmac } from '../telemetry/helpers';
 import { KnowledgeFileRepository } from '../repositories/knowledge-file.repository';
 import { KnowledgeCollectionSourceService } from '../retrieval/collection-source.service';
 import { KnowledgeMirrorService } from '../retrieval/mirror.service';
+import { toKnowledgeFileContentDto } from './knowledge-file-content';
 import { KnowledgeFileStore, type KnowledgeFileStorageReference } from './knowledge-file-store';
+import { KnowledgeStorageUsageService } from './knowledge-storage-usage.service';
 import {
 	KnowledgeUploadError,
 	type KnowledgeUploadFailureReason,
@@ -47,7 +52,7 @@ export interface KnowledgeTextFile {
 type KnowledgeUploadMetadata = Pick<Express.Multer.File, 'originalname' | 'mimetype'>;
 
 /** A file to store, whether multer wrote it to disk or a caller passed its text. */
-interface KnowledgeUpload extends KnowledgeUploadMetadata {
+export interface KnowledgeUpload extends KnowledgeUploadMetadata {
 	size: number;
 	/** The original bytes, read once for the telemetry hash. */
 	readOriginal: () => AsyncIterable<Buffer> | Iterable<Buffer>;
@@ -61,7 +66,7 @@ const TEXT_MIME_TYPES: Record<string, string> = {
 	'.csv': 'text/csv',
 };
 
-function toTextUpload({ fileName, content }: KnowledgeTextFile): KnowledgeUpload {
+export function toTextUpload({ fileName, content }: KnowledgeTextFile): KnowledgeUpload {
 	const bytes = Buffer.from(content, 'utf-8');
 	return {
 		originalname: fileName,
@@ -85,7 +90,7 @@ function toTextUpload({ fileName, content }: KnowledgeTextFile): KnowledgeUpload
 export type KnowledgeWriteRunner = <T>(write: (ctx: OperationContext) => Promise<T>) => Promise<T>;
 
 /**
- * Upload, listing and deletion of the knowledge files of one consumer scope.
+ * Upload, listing, reading and deletion of the knowledge files of one consumer scope.
  * An upload or a delete also refreshes the sandbox mirror of the scope, and
  * the delete of the last file removes the sandbox, unless the scope still has
  * a file to search in a collection. The caller owns the availability and
@@ -104,6 +109,7 @@ export class KnowledgeFileService {
 		private readonly instanceSettings: InstanceSettings,
 		private readonly globalConfig: GlobalConfig,
 		private readonly config: KnowledgeConfig,
+		private readonly storageUsage: KnowledgeStorageUsageService,
 		logger: Logger,
 	) {
 		this.logger = logger.scoped('knowledge');
@@ -177,8 +183,9 @@ export class KnowledgeFileService {
 	}
 
 	/** Checks the size of text uploads here. Multer checks the size of file
-	 *  uploads, but text uploads do not go through multer. */
-	private validateTextUploads(uploads: KnowledgeUpload[]) {
+	 *  uploads, but text uploads do not go through multer. Public because the
+	 *  collection file service stores text uploads too. */
+	validateTextUploads(uploads: KnowledgeUpload[]) {
 		for (const upload of uploads) {
 			if (path.extname(upload.originalname).toLowerCase() === '.pdf') {
 				throw knowledgeFileTypeError();
@@ -195,6 +202,29 @@ export class KnowledgeFileService {
 	async listFiles(scope: KnowledgeConsumerScope): Promise<AgentFileDto[]> {
 		const files = await this.fileRepository.findByAgentId(scope.agentId, {});
 		return files.map((file) => toAgentFileDto(file));
+	}
+
+	/** Returns null when the scope has no file with this id. */
+	async readFileContent(
+		scope: KnowledgeConsumerScope,
+		fileId: string,
+	): Promise<KnowledgeFileContentDto | null> {
+		const file = await this.fileRepository.findByIdAndAgentId(fileId, scope.agentId, {});
+		return file ? await this.readStoredContent(file) : null;
+	}
+
+	/** Public because the collection file service reads its files through it. */
+	async readStoredContent(file: KnowledgeFileStorageReference): Promise<KnowledgeFileContentDto> {
+		// One byte above the limit tells the cut whether the file is longer.
+		const stored = await this.fileStore.readHead(
+			{ storedAt: file.storedAt, storageKey: file.storageKey },
+			KNOWLEDGE_FILE_CONTENT_MAX_BYTES + 1,
+		);
+		if (!stored) {
+			throw new UnexpectedError('The stored content of the knowledge file is missing');
+		}
+
+		return toKnowledgeFileContentDto(stored);
 	}
 
 	/**
@@ -261,7 +291,17 @@ export class KnowledgeFileService {
 		writeFence: KnowledgeWriteRunner,
 	): void {
 		// An empty write through the fence rejects when the consumer no longer accepts writes.
-		this.mirrorService.syncMirrorInBackground(scope, async () => await writeFence(async () => {}));
+		this.mirrorService.syncMirrorInBackground(
+			scope,
+			async () => await writeFence(async () => {}),
+			// An agent over its storage limit is not pre-warmed. Each search syncs the mirror anyway.
+			async () => !(await this.storageUsage.isOverLimit(scope.agentId, {})),
+		);
+	}
+
+	/** For callers that store multer files themselves. Call it before the temp file is removed. */
+	async hashUploadedFileForTelemetry(file: Express.Multer.File): Promise<string | undefined> {
+		return await this.hashUploadForTelemetry(this.toMulterUpload(file));
 	}
 
 	private async hashUploadForTelemetry(upload: KnowledgeUpload): Promise<string | undefined> {
@@ -390,17 +430,8 @@ export class KnowledgeFileService {
 		files: Array<Pick<KnowledgeUpload, 'originalname' | 'size'>>,
 	) {
 		const existingFiles = await this.fileRepository.findByAgentId(scope.agentId, {});
-		const existingTotalSizeBytes = existingFiles.reduce(
-			(total, file) => total + file.fileSizeBytes,
-			0,
-		);
 		const uploadTotalSizeBytes = files.reduce((total, file) => total + file.size, 0);
-		if (existingTotalSizeBytes + uploadTotalSizeBytes > this.config.maxTotalSizeBytes) {
-			throw new KnowledgeUploadError(
-				`Knowledge base limit reached. The total size can't be larger than ${formatMbOrGb(this.config.maxTotalSizeBytes)}.`,
-				'total_limit',
-			);
-		}
+		await this.storageUsage.assertAgentHasRoomForFiles(scope.agentId, uploadTotalSizeBytes, {});
 
 		const existingFileNames = new Set(existingFiles.map((file) => file.fileName));
 		const existingContentFileNames = new Set(

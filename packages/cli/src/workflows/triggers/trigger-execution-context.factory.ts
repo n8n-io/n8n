@@ -39,6 +39,7 @@ import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
 import { executeErrorWorkflow } from '@/execution-lifecycle/execute-error-workflow';
 import { ExecutionService } from '@/executions/execution.service';
 import { NodeTypes } from '@/node-types';
+import { isPolicyRefusal } from '@/policy/policy-violation.error';
 import type { ScheduleTriggerCollectionSession } from '@/scheduling/schedule-trigger-node/schedule-trigger-job-registrar';
 import { ScheduleTriggerJobRegistrar } from '@/scheduling/schedule-trigger-node/schedule-trigger-job-registrar';
 import { OwnershipService } from '@/services/ownership.service';
@@ -70,6 +71,10 @@ export type TriggerFailureHandler = (opts: {
 	/** Whether the registration whose trigger failed is still the current one of the node. */
 	isCurrentRegistration: () => boolean;
 }) => void;
+
+export type TriggerRunWorkflow = (
+	...args: Parameters<WorkflowExecutionService['runWorkflow']>
+) => Promise<string | undefined>;
 
 /** A poll run by a claimed occurrence: the fence of its writes, and the timeout of the occurrence. */
 export interface LeasedPoll {
@@ -136,6 +141,9 @@ export class TriggerExecutionContextFactory {
 	 * surfaces as an unhandled rejection instead of a logged error.
 	 */
 	private logTriggerExecutionFailure(error: unknown, workflowData: IWorkflowBase, node: INode) {
+		// The policy audit already warns about the refusal.
+		if (isPolicyRefusal(error)) return;
+
 		const failure = ensureError(error);
 		this.logger.error(failure.message, {
 			error: failure,
@@ -189,7 +197,10 @@ export class TriggerExecutionContextFactory {
 		// so the commit/discard that follows registration consumes the rules this
 		// attempt collected, never a concurrent attempt's.
 		scheduleCollectionSession: ScheduleTriggerCollectionSession,
+		runWorkflow?: TriggerRunWorkflow,
 	): IGetExecuteTriggerFunctions {
+		const run: TriggerRunWorkflow =
+			runWorkflow ?? (async (...args) => await this.workflowExecutionService.runWorkflow(...args));
 		return (
 			workflow: Workflow,
 			node: INode,
@@ -218,7 +229,7 @@ export class TriggerExecutionContextFactory {
 							this.engineV2ActiveTriggers.assertSupported({ responsePromise, donePromise }, data);
 						}
 
-						return await this.workflowExecutionService.runWorkflow(
+						return await run(
 							freshWorkflowData,
 							node,
 							data,

@@ -243,6 +243,16 @@ describe('AgentChatChip', () => {
 		await waitFor(() => expect(queryByTestId('agent-chat-chip-popover')).not.toBeInTheDocument());
 	});
 
+	it('closes when the user clicks outside the popover', async () => {
+		const { container, findByTestId, queryByTestId } = renderComponent();
+		await hoverChip(container);
+		await findByTestId('agent-chat-chip-popover');
+
+		await userEvent.click(document.body);
+
+		await waitFor(() => expect(queryByTestId('agent-chat-chip-popover')).not.toBeInTheDocument());
+	});
+
 	it('opens the settings when the chip is clicked', async () => {
 		const { container, emitted } = renderComponent({ props: { connected: true } });
 		await userEvent.click(container.querySelector('[data-test-id="agent-chat-chip"]')!);

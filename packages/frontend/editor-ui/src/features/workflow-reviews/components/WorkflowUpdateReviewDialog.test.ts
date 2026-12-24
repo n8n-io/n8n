@@ -353,12 +353,12 @@ describe('WorkflowUpdateReviewDialog', () => {
 		});
 
 		it('sends an empty review description when the prefilled value is cleared', async () => {
-			const { getByTestId, queryByTestId, goToStep2 } = await renderDialog();
+			const { getByTestId, goToStep2 } = await renderDialog();
 			await goToStep2();
 			await userEvent.clear(getByTestId('workflow-update-review-description-input'));
-			expect(
-				queryByTestId('workflow-update-review-description-character-count'),
-			).not.toBeInTheDocument();
+			expect(getByTestId('workflow-update-review-description-character-count')).toHaveTextContent(
+				'0/512',
+			);
 
 			await userEvent.click(getByTestId('workflow-update-review-submit-button'));
 

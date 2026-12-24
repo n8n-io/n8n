@@ -1,11 +1,10 @@
 import type { RuntimeSkill } from '@n8n/agents';
-import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import { McpServerConfigSchema, SHARED_BUILDER_TOOL_NAMES } from '@n8n/api-types';
 
-import { jsonSchemaToCompactText } from '../../json-config/schema-text-serializer';
+import { zodSchemaToCompactText } from '../../json-config/schema-text-serializer';
 import { INITIAL_BUILD_NOTE } from '../prompts/initial-build.prompt';
 
-const mcpServerSchemaText = jsonSchemaToCompactText(zodSchemaToJsonSchema(McpServerConfigSchema));
+const mcpServerSchemaText = zodSchemaToCompactText(McpServerConfigSchema);
 
 export function externalServicesSkill(): RuntimeSkill {
 	return {

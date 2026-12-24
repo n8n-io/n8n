@@ -1,4 +1,5 @@
 import { createRefreshingAuthFetch, proxyFetch } from '@n8n/ai-utilities';
+import { UnexpectedError } from '@n8n/errors';
 import {
 	assertUrlAllowed,
 	getCredentialAllowedDomains,
@@ -9,6 +10,7 @@ import {
 	type NodeEgressFilter,
 } from 'n8n-workflow';
 
+import { withoutHostEnvHeaders } from '../host-env-guard';
 import { wrapCustomModelEndpointErrorFetch } from './error-handling';
 import { asSent, buildRequestHeaders, credentialSecrets } from './headers';
 import type { AccessTokenSource } from './oauth2';
@@ -100,10 +102,70 @@ export function createCustomModelEndpointTokenSource(
 	return createClientCredentialsTokenSource(
 		endpoint.login,
 		createRefreshingAuthFetch({
-			baseFetch: options.baseFetch ?? createEndpointBaseFetch(egressFilter),
+			// The login request carries no host header either
+			baseFetch: withoutHostEnvHeaders(options.baseFetch ?? createEndpointBaseFetch(egressFilter)),
 			assertAllowedUrl: allowedUrlAssertion(ctx, credential, endpoint, egressFilter),
 		}),
 	);
+}
+
+/**
+ * The half that needs no node: it signs each request from the credential, and filters the
+ * credential out of what the gateway answers. A host other than a node calls it directly.
+ */
+export function createEndpointAuthFetch(options: {
+	endpoint: EndpointCredential;
+	baseFetch: typeof fetch;
+	/** Sent on every request, under the credential's own headers. */
+	requestHeaders?: Record<string, string>;
+	/** Values to filter out of the answer, besides those of the credential. */
+	secrets?: string[];
+	/** Required for an OAuth2 login. The caller owns the token and the checks of the token request. */
+	tokenSource?: AccessTokenSource;
+	assertAllowedUrl?: (url: string) => void | Promise<void>;
+}): typeof fetch {
+	const {
+		endpoint,
+		baseFetch,
+		requestHeaders = {},
+		secrets = [],
+		tokenSource,
+		assertAllowedUrl,
+	} = options;
+	if (endpoint.login.type === 'oauth2' && !tokenSource) {
+		throw new UnexpectedError('An OAuth2 login needs a token source');
+	}
+
+	const resolveHeaders = async () =>
+		buildRequestHeaders({
+			endpoint,
+			requestHeaders,
+			bearerToken: await tokenSource?.getToken(),
+		});
+
+	const authFetch = createRefreshingAuthFetch({
+		baseFetch: wrapCustomModelEndpointErrorFetch(baseFetch, [
+			...credentialSecrets(endpoint),
+			...secrets,
+		]),
+		resolveHeaders,
+		...(tokenSource && {
+			// The retry is a whole request again, so it needs the gateway headers too
+			refreshHeaders: async () => {
+				tokenSource.forgetToken();
+				return await resolveHeaders();
+			},
+		}),
+		assertAllowedUrl,
+	});
+
+	// Outside the refreshing fetch, so the host's headers are dropped from the request before
+	// the credential's own are merged in, and a redirect hop that leaves the origin (which
+	// merges none) is never handed a credential header.
+	return withoutHostEnvHeaders(async (input, init) => {
+		const stripped = withoutInheritedAuthorization(input, init);
+		return await authFetch(stripped.input, stripped.init);
+	});
 }
 
 export function createCustomModelEndpointAuthFetch(
@@ -125,40 +187,17 @@ export function createCustomModelEndpointAuthFetch(
 	},
 ): typeof fetch {
 	const { endpoint, egressFilter, baseFetch, contextHeaders = {}, userHeaders = {} } = options;
-	// Built here from the one list, so a header cannot be sent without also being filtered
-	const requestHeaders = { ...contextHeaders, ...userHeaders };
-	const assertAllowedUrl = allowedUrlAssertion(ctx, credential, endpoint, egressFilter);
 
-	const tokenSource =
-		options.tokenSource ?? createCustomModelEndpointTokenSource(ctx, credential, options);
-
-	const resolveHeaders = async () =>
-		buildRequestHeaders({
-			endpoint,
-			requestHeaders,
-			bearerToken: await tokenSource?.getToken(),
-		});
-
-	const authFetch = createRefreshingAuthFetch({
-		baseFetch: wrapCustomModelEndpointErrorFetch(baseFetch, [
-			...credentialSecrets(endpoint),
-			...Object.values(userHeaders)
-				.map(asSent)
-				.filter((value) => value.length > 0),
-		]),
-		resolveHeaders,
-		...(tokenSource && {
-			// The retry is a whole request again, so it needs the gateway headers too
-			refreshHeaders: async () => {
-				tokenSource.forgetToken();
-				return await resolveHeaders();
-			},
-		}),
-		assertAllowedUrl,
+	return createEndpointAuthFetch({
+		endpoint,
+		baseFetch,
+		// Built here from the one list, so a header cannot be sent without also being filtered
+		requestHeaders: { ...contextHeaders, ...userHeaders },
+		secrets: Object.values(userHeaders)
+			.map(asSent)
+			.filter((value) => value.length > 0),
+		tokenSource:
+			options.tokenSource ?? createCustomModelEndpointTokenSource(ctx, credential, options),
+		assertAllowedUrl: allowedUrlAssertion(ctx, credential, endpoint, egressFilter),
 	});
-
-	return async (input, init) => {
-		const stripped = withoutInheritedAuthorization(input, init);
-		return await authFetch(stripped.input, stripped.init);
-	};
 }

@@ -47,6 +47,9 @@ describe('eval-mock-helpers', () => {
 				'credentials',
 				'authHeader',
 				'connectionString',
+				// Also match a config pattern: the secret pattern must win.
+				'databasePassword',
+				'projectApiKey',
 			];
 			for (const name of secretNames) {
 				expect(isSecretCredentialProperty(credProp({ name }))).toBe(true);
@@ -94,10 +97,24 @@ describe('eval-mock-helpers', () => {
 			expect(isSecretCredentialProperty(credProp({ name: 'customField' }))).toBe(true);
 		});
 
-		it('should treat secret name patterns as secret even when type is non-string', () => {
-			// Secret name patterns take priority over type-based classification
+		it.each([
+			credProp({ name: 'allowUnauthorizedCerts', type: 'boolean', default: false }),
+			credProp({ name: 'tokenExpiredStatusCode', type: 'number', default: 401 }),
+			credProp({
+				name: 'authentication',
+				type: 'options',
+				default: 'basicAuth',
+				options: [{ name: 'Basic Auth', value: 'basicAuth' }],
+			}),
+		])('should classify non-string $name as config despite a secret-like name', (prop) => {
+			expect(isSecretCredentialProperty(prop)).toBe(false);
+		});
+
+		it('should classify a non-string property marked as password as secret', () => {
 			expect(
-				isSecretCredentialProperty(credProp({ name: 'apiKey', type: 'number', default: 0 })),
+				isSecretCredentialProperty(
+					credProp({ name: 'pin', type: 'number', default: 0, typeOptions: { password: true } }),
+				),
 			).toBe(true);
 		});
 	});
@@ -138,6 +155,48 @@ describe('eval-mock-helpers', () => {
 			expect(result.endpoint).toBe('<endpoint>');
 		});
 
+		it('should fill an empty config identifier with a placeholder that is valid in a URL', () => {
+			const result = buildEvalMockCredentials([
+				credProp({ name: 'accountSid' }),
+				credProp({ name: 'businessAccountId' }),
+				credProp({ name: 'tenantId' }),
+				credProp({ name: 'subdomain' }),
+				credProp({ name: 'shopSubdomain' }),
+				credProp({ name: 'database' }),
+			]);
+
+			expect(result.accountSid).toBe('mock-account-sid');
+			expect(result.businessAccountId).toBe('mock-business-account-id');
+			expect(result.tenantId).toBe('mock-tenant-id');
+			expect(result.subdomain).toBe('mock-subdomain');
+			expect(result.shopSubdomain).toBe('mock-shop-subdomain');
+			expect(result.database).toBe('mock-database');
+		});
+
+		it('should keep an empty URL-like config property empty', () => {
+			const result = buildEvalMockCredentials([
+				credProp({ name: 'url' }),
+				credProp({ name: 'baseUrl' }),
+				credProp({ name: 'host' }),
+				credProp({ name: 'endpoint' }),
+				credProp({ name: 'server' }),
+			]);
+
+			for (const name of ['url', 'baseUrl', 'host', 'endpoint', 'server']) {
+				expect(result[name]).toBe('');
+			}
+		});
+
+		it('should keep an empty options or hidden config property empty', () => {
+			const result = buildEvalMockCredentials([
+				credProp({ name: 'apiVersion', type: 'options', options: [] }),
+				credProp({ name: 'teamId', type: 'hidden' }),
+			]);
+
+			expect(result.apiVersion).toBe('');
+			expect(result.teamId).toBe('');
+		});
+
 		it('should handle a realistic credential with mixed secret and config properties', () => {
 			const result = buildEvalMockCredentials([
 				credProp({ name: 'accessKeyId' }),
@@ -163,6 +222,26 @@ describe('eval-mock-helpers', () => {
 			// Config
 			expect(result.region).toBe('us-east-1');
 			expect(result.customEndpoint).toBe('https://s3.amazonaws.com');
+		});
+
+		it('should keep the JWT key type default so the node signs with the passphrase', () => {
+			const result = buildEvalMockCredentials([
+				credProp({
+					name: 'keyType',
+					type: 'options',
+					default: 'passphrase',
+					options: [
+						{ name: 'Passphrase', value: 'passphrase' },
+						{ name: 'PEM Key', value: 'pemKey' },
+					],
+				}),
+				credProp({ name: 'secret', typeOptions: { password: true } }),
+				credProp({ name: 'algorithm', type: 'options', default: 'HS256' }),
+			]);
+
+			expect(result.keyType).toBe('passphrase');
+			expect(result.secret).toBe('<secret>');
+			expect(result.algorithm).toBe('HS256');
 		});
 
 		it('should always include oauthTokenData with access_token, token_type, and refresh_token', () => {
@@ -608,6 +687,72 @@ describe('eval-mock-helpers', () => {
 			const result = normalizeLegacyRequest(requestObj);
 
 			expect(result.body).toEqual({ grant_type: 'refresh_token', refresh_token: 'abc' });
+			expect(result.headers).toEqual({ 'content-type': 'application/x-www-form-urlencoded' });
+		});
+
+		it('keeps the headers of a `form` request and the content type it set', () => {
+			const withHeaders = normalizeLegacyRequest('https://api.example.com/token', {
+				method: 'POST',
+				headers: { Accept: 'application/json' },
+				form: { a: '1' },
+			});
+			const withContentType = normalizeLegacyRequest({
+				uri: 'https://api.example.com/token',
+				method: 'POST',
+				headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8' },
+				form: { a: '1' },
+			});
+
+			expect(withHeaders.headers).toEqual({
+				Accept: 'application/json',
+				'content-type': 'application/x-www-form-urlencoded',
+			});
+			expect(withContentType.headers).toEqual({
+				'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
+			});
+		});
+
+		it('replaces a content type that is not the form type on a `form` request', () => {
+			const result = normalizeLegacyRequest({
+				uri: 'https://api.example.com/token',
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+				form: { a: '1' },
+			});
+
+			expect(result.headers).toEqual({
+				Accept: 'application/json',
+				'content-type': 'application/x-www-form-urlencoded',
+			});
+		});
+
+		it('adds no form content type when the request has a body or multipart data', () => {
+			const withBody = normalizeLegacyRequest({
+				uri: 'https://api.example.com',
+				method: 'POST',
+				body: { a: 1 },
+				form: { b: 2 },
+			});
+			const multipart = normalizeLegacyRequest({
+				uri: 'https://api.example.com',
+				method: 'POST',
+				formData: { file: 'binary-part' },
+			});
+
+			expect(withBody.headers).toBeUndefined();
+			expect(multipart.headers).toBeUndefined();
+		});
+
+		it('adds the form content type whenever the `form` slot gives the body', () => {
+			const result = normalizeLegacyRequest({
+				uri: 'https://api.example.com',
+				method: 'POST',
+				body: null,
+				form: { a: '1' },
+			} as unknown as IRequestOptions);
+
+			expect(result.body).toEqual({ a: '1' });
+			expect(result.headers).toEqual({ 'content-type': 'application/x-www-form-urlencoded' });
 		});
 
 		it('should fold the multipart `formData` slot into body (string-uri form)', () => {

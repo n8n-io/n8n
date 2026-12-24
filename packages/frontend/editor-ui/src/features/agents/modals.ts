@@ -7,6 +7,7 @@ import {
 	AGENT_GUARDRAIL_MODAL_KEY,
 	AGENT_JSON_IMPORT_MODAL_KEY,
 	AGENT_SKILL_MODAL_KEY,
+	AGENT_KNOWLEDGE_FILE_VIEWER_MODAL_KEY,
 	AGENT_SUB_AGENTS_MODAL_KEY,
 	AGENT_TASK_MODAL_KEY,
 	AGENT_TOOLS_MODAL_KEY,
@@ -70,6 +71,18 @@ export const AGENTS_MODALS: ModalDefinition[] = [
 				projectId: '',
 				agentId: '',
 				onConfirm: () => {},
+			},
+		},
+	},
+	{
+		key: AGENT_KNOWLEDGE_FILE_VIEWER_MODAL_KEY,
+		component: async () => await import('./components/AgentKnowledgeFileViewerModal.vue'),
+		initialState: {
+			open: false,
+			data: {
+				source: 'mcp_server',
+				file: { id: '', fileName: '', mimeType: '', fileSizeBytes: 0 },
+				loadContent: async () => ({ content: '', truncated: false }),
 			},
 		},
 	},

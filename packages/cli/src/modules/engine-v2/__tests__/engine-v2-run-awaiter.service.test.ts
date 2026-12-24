@@ -126,6 +126,40 @@ describe('EngineV2RunAwaiter', () => {
 		expect(executionId).toBe(listenedId());
 	});
 
+	it('passes the started id to onStarted before the run ends', async () => {
+		emitWhileStarting();
+		const onStarted = vi.fn();
+		let settled = false;
+		const result = runs.runAndWait(data, { ...options, onStarted }).finally(() => (settled = true));
+		await untilWaiting();
+
+		expect(onStarted).toHaveBeenCalledTimes(1);
+		expect(onStarted).toHaveBeenCalledWith(listenedId());
+		expect(settled).toBe(false);
+
+		emit('execution:completed');
+		await expect(result).resolves.toMatchObject({ outcome: success });
+	});
+
+	it('does not call onStarted when the run does not start', async () => {
+		runner.run.mockRejectedValue(new Error('start failed'));
+		const onStarted = vi.fn();
+
+		await expect(runs.runAndWait(data, { ...options, onStarted })).rejects.toThrow('start failed');
+		expect(onStarted).not.toHaveBeenCalled();
+	});
+
+	it('keeps waiting when onStarted throws', async () => {
+		const onStarted = vi.fn(() => {
+			throw new Error('callback failed');
+		});
+
+		await expect(runs.runAndWait(data, { ...options, onStarted })).resolves.toMatchObject({
+			outcome: success,
+		});
+		expect(removeListener).toHaveBeenCalledTimes(1);
+	});
+
 	it.each([
 		['execution:completed', 'success'],
 		['execution:failed', 'error'],

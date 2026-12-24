@@ -13,6 +13,7 @@ import type {
 	McpServerToolErrorReason,
 	McpServerToolKind,
 	McpServerToolRefusalReason,
+	McpServerUrlTarget,
 } from '@n8n/api-types';
 import '@n8n/backend-services';
 
@@ -28,6 +29,24 @@ export type McpServerUpdatedField = 'name' | 'description';
 
 /** Tool fields tracked in `mcp-server-tool-updated`. */
 export type McpServerToolUpdatedField = 'tool_name' | 'description' | 'inputs';
+
+/** Builder write actions tracked when they fail in the backend service. */
+export type McpServerBuilderAction =
+	| 'create_server'
+	| 'update_server'
+	| 'change_url'
+	| 'delete_server'
+	| 'add_tool'
+	| 'update_tool'
+	| 'remove_tool';
+
+/** Bounded error category for a failed builder action, mapped from the error base class. */
+export type McpServerBuilderErrorReason =
+	| 'validation'
+	| 'conflict'
+	| 'not_found'
+	| 'permission'
+	| 'unexpected';
 
 /** The result of one draft call. */
 export type McpServerToolDraftStatus =
@@ -66,6 +85,21 @@ export interface McpServerEventMap {
 	'mcp-server-created': McpServerActor & { serverId: string; projectId: string };
 	'mcp-server-updated': McpServerActor & { serverId: string; fields: McpServerUpdatedField[] };
 	'mcp-server-url-changed': McpServerActor & { serverId: string; connectionCount: number };
+	'mcp-server-published': McpServerActor & {
+		serverId: string;
+		projectId: string;
+		versionNumber: number;
+		/** The number of capabilities of the published version. */
+		capabilityCount: number;
+		/** The number of capabilities that the publish added, changed, or removed. */
+		changedCapabilityCount: number;
+		firstPublish: boolean;
+	};
+	'mcp-server-unpublished': McpServerActor & {
+		serverId: string;
+		projectId: string;
+		versionNumber: number;
+	};
 	'mcp-server-deleted': McpServerActor & {
 		serverId: string;
 		projectId: string;
@@ -93,6 +127,13 @@ export interface McpServerEventMap {
 		toolKind: McpServerToolKind;
 		toolAgeSeconds: number;
 	};
+	'mcp-server-builder-action-failed': McpServerActor & {
+		action: McpServerBuilderAction;
+		errorReason: McpServerBuilderErrorReason;
+		errorName: string;
+		serverId?: string;
+		toolKind?: McpServerToolKind;
+	};
 	'mcp-server-tool-drafted': McpServerActor & {
 		serverId: string;
 		/** `both` for the first draft of a tool. One field for a "Generate" click. */
@@ -108,6 +149,8 @@ export interface McpServerEventMap {
 		userId: string;
 		clientName: string;
 		isCreator: boolean;
+		/** The URL that the client connected to: the server URL or the preview URL. */
+		target: McpServerUrlTarget;
 	};
 	'mcp-server-person-blocked': McpServerActor & { serverId: string; blockedUserId: string };
 	'mcp-server-access-restored': McpServerActor & { serverId: string; restoredUserId: string };
@@ -119,6 +162,10 @@ export interface McpServerEventMap {
 		clientName: string;
 		isCreator: boolean;
 		toolKind: McpServerToolKind;
+		/** The number of the published version that answered. Null for the preview, which serves the draft. */
+		versionNumber: number | null;
+		/** The call came to the preview URL. */
+		isPreview: boolean;
 		/** The trigger of a workflow tool run. Absent for an agent tool or a call that did not start a run. */
 		workflowTrigger?: CustomMcpWorkflowTriggerKind;
 		status: McpServerToolCallStatus;
@@ -133,6 +180,14 @@ export interface McpServerEventMap {
 		userId: string;
 		clientName: string;
 		skillId: string;
+	};
+	/** An AI client read a file of the server, as a resource or through a tool. */
+	'mcp-server-file-read': {
+		serverId: string;
+		userId: string;
+		clientName: string;
+		fileId: string;
+		via: 'resource' | 'tool';
 	};
 	/** An agent run hit the 5 minute hard stop after the tool call returned. */
 	'mcp-server-agent-run-stopped': {

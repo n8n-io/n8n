@@ -15,7 +15,7 @@
  * than inserting a duplicate row.
  */
 import { afterEach, expect, it } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { describeIf, createInMemoryAgentMemory, getModel } from './helpers';
 import { Agent, filterLlmMessages, Memory, Tool } from '../../index';

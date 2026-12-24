@@ -40,18 +40,18 @@ describe('n8n workflow list search', () => {
 	])('should request workflows from $baseUrl', async ({ baseUrl, expectedUrl }) => {
 		const context = mockDeep<ILoadOptionsFunctions>();
 		context.getCredentials.mockResolvedValue({ apiKey: 'test-api-key', baseUrl });
-		context.helpers.requestWithAuthentication.mockResolvedValue({
+		context.helpers.httpRequestWithAuthentication.mockResolvedValue({
 			data: [{ id: 1, name: 'Example Workflow' }],
 		});
 
 		const result = await searchWorkflows.call(context);
 
 		expect(context.getCredentials).toHaveBeenCalledWith('n8nApi');
-		expect(context.helpers.requestWithAuthentication).toHaveBeenCalledTimes(1);
-		const [credentialType, options] = context.helpers.requestWithAuthentication.mock.calls[0];
+		expect(context.helpers.httpRequestWithAuthentication).toHaveBeenCalledTimes(1);
+		const [credentialType, options] = context.helpers.httpRequestWithAuthentication.mock.calls[0];
 		expect(credentialType).toBe('n8nApi');
 		expect(options.method).toBe('GET');
-		expect(String(options.uri)).toBe(expectedUrl);
+		expect(String(options.url)).toBe(expectedUrl);
 		expect(options.headers).toEqual({ 'x-n8n-client': 'n8n-node' });
 		expect(result.results).toEqual([{ name: 'Example Workflow (#1)', value: 1 }]);
 	});

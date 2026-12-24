@@ -74,8 +74,8 @@ describe('UpdateOtelSettingsDto', () => {
 		assert(!result.success, 'Expected validation to fail for an invalid exporter endpoint');
 		expect(result.error.issues).toContainEqual(
 			expect.objectContaining({
-				code: 'invalid_string',
-				validation: 'url',
+				code: 'invalid_format',
+				format: 'url',
 				path: ['exporterEndpoint'],
 			}),
 		);
@@ -96,7 +96,7 @@ describe('UpdateOtelSettingsDto', () => {
 			assert(!result.success, `Expected ${exporterProtocol} to be an invalid exporter protocol`);
 			expect(result.error.issues).toContainEqual(
 				expect.objectContaining({
-					code: 'invalid_enum_value',
+					code: 'invalid_value',
 					path: ['exporterProtocol'],
 				}),
 			);
@@ -147,8 +147,8 @@ describe('UpdateOtelSettingsDto', () => {
 		assert(!result.success, 'Expected validation to fail for a grpc:// exporter endpoint');
 		expect(result.error.issues).toContainEqual(
 			expect.objectContaining({
-				code: 'invalid_string',
-				validation: 'regex',
+				code: 'invalid_format',
+				format: 'regex',
 				path: ['exporterEndpoint'],
 				message: 'Endpoint must start with http:// or https://. The scheme selects TLS.',
 			}),
@@ -212,7 +212,7 @@ describe('TestOtelTraceDto', () => {
 		assert(!result.success, 'Expected validation to fail for an unsupported exporter protocol');
 		expect(result.error.issues).toContainEqual(
 			expect.objectContaining({
-				code: 'invalid_enum_value',
+				code: 'invalid_value',
 				path: ['exporterProtocol'],
 			}),
 		);
@@ -247,8 +247,8 @@ describe('TestOtelTraceDto', () => {
 		assert(!result.success, 'Expected validation to fail for a grpc:// exporter endpoint');
 		expect(result.error.issues).toContainEqual(
 			expect.objectContaining({
-				code: 'invalid_string',
-				validation: 'regex',
+				code: 'invalid_format',
+				format: 'regex',
 				path: ['exporterEndpoint'],
 				message: 'Endpoint must start with http:// or https://. The scheme selects TLS.',
 			}),

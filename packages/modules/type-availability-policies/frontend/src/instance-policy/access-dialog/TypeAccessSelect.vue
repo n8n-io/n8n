@@ -1,18 +1,24 @@
 <script setup lang="ts">
 import { policyActionSchema, type PolicyAction } from '@n8n/api-types';
-import { N8nIcon, type IconColor, type IconName } from '@n8n/design-system';
+import { N8nIcon, N8nSpinner, N8nText } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
-import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
+
+import { ACCESS_ICON } from '../../policy-access/accessDisplay';
+import type { AccessOption } from '../../policy-access/accessOptions';
 
 const {
 	modelValue,
+	options,
 	label,
 	disabled = false,
 	loading = false,
 } = defineProps<{
 	/** `undefined` while the access of the type is not loaded. */
 	modelValue: PolicyAction | undefined;
+	/** The access that the scope of the dialog can set. */
+	options: readonly AccessOption[];
 	/** The name of the type, for the accessible label. */
 	label: string;
 	disabled?: boolean;
@@ -26,23 +32,6 @@ const {
 const emit = defineEmits<{ 'update:modelValue': [action: PolicyAction] }>();
 
 const i18n = useI18n();
-
-const ACCESS_LABEL_KEY: Record<PolicyAction, BaseTextKey> = {
-	allow: 'typeAvailabilityPolicies.access.allow',
-	deny: 'typeAvailabilityPolicies.access.deny',
-	delegate: 'typeAvailabilityPolicies.access.delegate',
-};
-
-// The design has no icon for a delegated type.
-const ACCESS_ICON: Partial<Record<PolicyAction, { icon: IconName; color: IconColor }>> = {
-	allow: { icon: 'check', color: 'success' },
-	deny: { icon: 'lock', color: 'danger' },
-};
-
-// The design offers only Allowed and Restricted. A type that the API delegated keeps its value.
-const options = computed<PolicyAction[]>(() =>
-	modelValue === 'delegate' ? ['allow', 'deny', 'delegate'] : ['allow', 'deny'],
-);
 
 const valueIcon = computed(() => (modelValue ? ACCESS_ICON[modelValue] : undefined));
 
@@ -68,11 +57,10 @@ function onChange(value: unknown) {
 		@update:model-value="onChange"
 	>
 		<template v-if="loading || valueIcon" #prefix>
-			<N8nIcon
+			<N8nSpinner
 				v-if="loading"
-				icon="loader-circle"
+				type="dots"
 				size="small"
-				spin
 				data-test-id="type-access-select-loading"
 			/>
 			<N8nIcon
@@ -84,19 +72,24 @@ function onChange(value: unknown) {
 			/>
 		</template>
 		<N8nOption
-			v-for="action in options"
-			:key="action"
-			:value="action"
-			:label="i18n.baseText(ACCESS_LABEL_KEY[action])"
+			v-for="option in options"
+			:key="option.access"
+			:value="option.access"
+			:label="i18n.baseText(option.label)"
+			:class="{ [$style.described]: option.description }"
 		>
 			<span :class="$style.option">
 				<N8nIcon
-					v-if="ACCESS_ICON[action]"
-					:icon="ACCESS_ICON[action].icon"
-					:color="ACCESS_ICON[action].color"
+					:icon="ACCESS_ICON[option.access].icon"
+					:color="ACCESS_ICON[option.access].color"
 					size="small"
 				/>
-				{{ i18n.baseText(ACCESS_LABEL_KEY[action]) }}
+				<span :class="$style.text">
+					{{ i18n.baseText(option.label) }}
+					<N8nText v-if="option.description" size="small" color="text-light">
+						{{ i18n.baseText(option.description) }}
+					</N8nText>
+				</span>
 			</span>
 		</N8nOption>
 	</N8nSelect>
@@ -120,5 +113,17 @@ function onChange(value: unknown) {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--3xs);
+}
+
+.text {
+	display: flex;
+	flex-direction: column;
+	line-height: var(--line-height--md);
+}
+
+// An option with a help line is two lines high. The default option has a fixed height of one line.
+.described:global(.el-select-dropdown__item) {
+	height: auto;
+	padding-block: var(--spacing--3xs);
 }
 </style>

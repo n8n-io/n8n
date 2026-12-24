@@ -1,4 +1,8 @@
-import type { ImportBlockingIssue, ImportedAgentChannel } from '@n8n/api-types';
+import type {
+	ImportBlockingIssue,
+	ImportedAgentChannel,
+	AgentJsonSkillConfig,
+} from '@n8n/api-types';
 import type { Scope } from '@n8n/permissions';
 
 import type { ProjectAgent } from '@/modules/agents/entities/agent.entity';
@@ -9,7 +13,6 @@ import type { PlannedAgentDestinations } from '@/modules/agents/utils/agent-defi
 import type { ImportContext } from '../../n8n-packages.types';
 import type { SerializedAgent, SerializedAgentMetadata } from '../../spec/serialized/agent.schema';
 import type { PublishingAction, PublishingBlockedReason, PublishingOutcome } from '../publishing';
-import type { SkillImportPlan } from '../skill/skill-import.types';
 import type { WorkflowArchiveTransition } from '../workflow/workflow-archive-transition';
 
 export type AgentPlanItem = PreparedAgent & {
@@ -25,7 +28,6 @@ export interface AgentImportPlan {
 	items: AgentPlanItem[];
 	plannedDestinations?: PlannedAgentDestinations;
 	issues: AgentImportIssue[];
-	skills?: SkillImportPlan;
 }
 
 export type PersistedAgentOutcome =
@@ -34,12 +36,14 @@ export type PersistedAgentOutcome =
 			status: 'created' | 'updated';
 			agent: ProjectAgent;
 			sourceAgentId: string;
+			skillRefs?: AgentJsonSkillConfig[];
 			publishingAction: PublishingAction;
 			blockedFromPublish?: PublishingBlockedReason;
 			channels: ImportedAgentChannel[];
 	  };
 
 export interface AgentImportOutcome {
+	skillRefs?: AgentJsonSkillConfig[];
 	status: PersistedAgentOutcome['status'];
 	agent: ProjectAgent;
 	sourceAgentId: string;
@@ -90,3 +94,6 @@ export function requiredAgentScopes(plan: AgentImportPlan): Scope[] {
 	}
 	return [...scopes];
 }
+
+export type ResolvedAgentSkills = { refs: AgentJsonSkillConfig[]; followedSkillChanged: boolean };
+export type ResolvedAgentSkillRefs = ReadonlyMap<string, ResolvedAgentSkills>;

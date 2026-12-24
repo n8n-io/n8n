@@ -1,5 +1,5 @@
 import type { Reporter, TestCase, TestResult } from '@playwright/test/reporter';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	ciMetricsContext,

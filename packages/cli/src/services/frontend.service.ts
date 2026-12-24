@@ -4,7 +4,6 @@ import { GlobalConfig, SecurityConfig } from '@n8n/config';
 import { LICENSE_FEATURES, LICENSE_QUOTAS, Time } from '@n8n/constants';
 import { WorkflowRepository } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
-import { createWriteStream } from 'fs';
 import { mkdir } from 'fs/promises';
 import uniq from 'lodash/uniq';
 import { BinaryDataConfig, InstanceSettings, type Types } from 'n8n-core';
@@ -15,6 +14,8 @@ import { UrlService } from '@n8n/backend-services';
 
 import { AiPreferenceSettingsService } from './ai-preference-settings.service';
 import { AiUsageService } from './ai-usage.service';
+import { LocalesService } from './locales/locales.service';
+import { TranslatedTypeFilesService } from './locales/translated-type-files.service';
 import { WorkflowReviewPolicyService } from './workflow-review-policy.service';
 
 import config from '@/config';
@@ -34,6 +35,7 @@ import { isServiceAccountsFeatureEnabled } from '@/services/service-accounts-fla
 import { getSamlLoginLabel, getCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
 import { UserManagementMailer } from '@/user-management/email';
 import { resolveFrontendHealthEndpointPath } from '@/utils/health-endpoint.util';
+import { writeJsonArrayFile } from '@/utils/write-json-array-file';
 import {
 	getWorkflowHistoryLicensePruneTime,
 	getWorkflowHistoryPruneTime,
@@ -50,6 +52,9 @@ export type PublicFrontendSettings = {
 
 	/** Used to localize login page UI */
 	defaultLocale: FrontendSettings['defaultLocale'];
+
+	/** Used to load the translations of the login page UI */
+	availableLocales: FrontendSettings['availableLocales'];
 
 	/** Used to bypass authentication on the workflows/demo page */
 	previewMode: FrontendSettings['previewMode'];
@@ -151,6 +156,8 @@ export class FrontendService {
 		private readonly workflowReviewPolicyService: WorkflowReviewPolicyService,
 		private readonly inboxService: InboxService,
 		private readonly aiPreferenceSettingsService: AiPreferenceSettingsService,
+		private readonly localesService: LocalesService,
+		private readonly translatedTypeFilesService: TranslatedTypeFilesService,
 	) {
 		loadNodesAndCredentials.addPostProcessor(async () => await this.generateTypes());
 		credentialsOverwrites.registerReloadHandler(async () => await this.generateTypes());
@@ -273,7 +280,8 @@ export class FrontendService {
 			},
 			personalizationSurveyEnabled:
 				this.globalConfig.personalization.enabled && this.globalConfig.diagnostics.enabled,
-			defaultLocale: this.globalConfig.defaultLocale,
+			defaultLocale: this.localesService.getDefaultLocale(),
+			availableLocales: this.localesService.getAvailableLocales(),
 			userManagement: {
 				// oxlint-disable-next-line typescript/no-deprecated
 				quota: this.license.getUsersLimit(),
@@ -373,6 +381,7 @@ export class FrontendService {
 				},
 				customRoles: false,
 				personalSpacePolicy: false,
+				executionLimits: false,
 				dataRedaction: false,
 				otelCustomSpanAttributes: false,
 				workflowReviews: false,
@@ -404,6 +413,8 @@ export class FrontendService {
 			ai: {
 				allowSendingParameterValues: true,
 				allowModelTraining: true,
+				// Stryker disable next-line BooleanLiteral: getSettings sets the real value on every call.
+				allowModelTrainingManagedByEnv: false,
 			},
 			aiPreferences: {
 				enabled: false,
@@ -488,6 +499,7 @@ export class FrontendService {
 		const nodeVersionIdentifiers = this.getNodeVersionIdentifiers(nodes);
 		await this.writeStaticJSON('node-versions', nodeVersionIdentifiers);
 		await this.writeStaticJSON('credentials', credentials);
+		await this.translatedTypeFilesService.write({ credentials, nodes });
 	}
 
 	async getSettings(): Promise<FrontendSettings> {
@@ -543,6 +555,8 @@ export class FrontendService {
 			// Show the instance as opted out rather than claim its traces train models.
 			this.settings.ai.allowModelTraining = false;
 		}
+		this.settings.ai.allowModelTrainingManagedByEnv =
+			this.aiUsageService.isModelTrainingManagedByEnv;
 
 		this.settings.aiPreferences = {
 			enabled: this.aiPreferenceSettingsService.isSwitchOn,
@@ -605,6 +619,7 @@ export class FrontendService {
 			namedVersions: this.license.isLicensed(LICENSE_FEATURES.NAMED_VERSIONS),
 			customRoles: this.licenseState.isCustomRolesLicensed(),
 			personalSpacePolicy: this.licenseState.isPersonalSpacePolicyLicensed(),
+			executionLimits: this.licenseState.isExecutionLimitsLicensed(),
 			dataRedaction: this.licenseState.isDataRedactionLicensed(),
 			otelCustomSpanAttributes: this.licenseState.isOtelCustomSpanAttributesLicensed(),
 			workflowReviews: this.licenseState.isWorkflowReviewsLicensed(),
@@ -744,6 +759,7 @@ export class FrontendService {
 		// Get full settings to ensure all required properties are initialized
 		const {
 			defaultLocale,
+			availableLocales,
 			userManagement: { authenticationMethod, showSetupOnFirstLoad, smtpSetup, passwordMinLength },
 			sso: { saml: ssoSaml, ldap: ssoLdap, oidc: ssoOidc },
 			authCookie,
@@ -757,6 +773,7 @@ export class FrontendService {
 		const publicSettings: PublicFrontendSettings = {
 			settingsMode: 'public',
 			defaultLocale,
+			availableLocales,
 			userManagement: {
 				authenticationMethod,
 				showSetupOnFirstLoad,
@@ -812,21 +829,7 @@ export class FrontendService {
 	): Promise<void> {
 		const { staticCacheDir } = this.instanceSettings;
 		const filePath = path.join(staticCacheDir, `types/${name}.json`);
-		const stream = createWriteStream(filePath, 'utf-8');
-
-		return await new Promise<void>((resolve, reject) => {
-			stream.on('error', reject);
-			stream.on('finish', resolve);
-
-			stream.write('[\n');
-			data.forEach((entry, index) => {
-				stream.write(JSON.stringify(entry));
-				if (index !== data.length - 1) stream.write(',');
-				stream.write('\n');
-			});
-			stream.write(']\n');
-			stream.end();
-		});
+		await writeJsonArrayFile(filePath, data);
 	}
 
 	private overwriteCredentialsProperties() {

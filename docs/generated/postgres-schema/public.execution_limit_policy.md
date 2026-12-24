@@ -5,6 +5,7 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
+| description | varchar(255) |  | true |  |  | Optional text that describes a named policy. NULL when the policy has no description |
 | id | uuid |  | false | [public.execution_limit_policy_assignment](public.execution_limit_policy_assignment.md) [public.execution_limit_policy_scope_assignment](public.execution_limit_policy_scope_assignment.md) |  | UUIDv7, made by the application |
 | maxExecutions | integer |  | true |  |  | Maximum number of executions for each project of the policy in one period. NULL for no limit |
 | name | varchar(128) |  | true |  |  | NULL for the policy that holds the own limits of one project |
@@ -40,6 +41,7 @@ erDiagram
 
 "public.execution_limit_policy" {
   timestamp_3__with_time_zone createdAt
+  varchar_255_ description
   uuid id
   integer maxExecutions
   varchar_128_ name

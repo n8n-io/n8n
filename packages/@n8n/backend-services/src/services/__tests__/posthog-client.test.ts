@@ -1,8 +1,10 @@
 import {
 	AGENTS_APPROVALS_FLAG,
+	AGENTS_MODEL_COMPARISON_FLAG,
 	AGENT_SANDBOX_FILES_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG,
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
+	INSTANCE_AI_SANDBOX_FILES_FLAG,
 	KNOWLEDGE_COLLECTIONS_FLAG,
 	SELF_HEALING_FLAG,
 	WORKFLOWS_IN_SKILLS_FLAG,
@@ -20,6 +22,14 @@ import { mock } from 'vitest-mock-extended';
 import { PostHogClient } from '../posthog-client';
 
 vi.mock('posthog-node');
+
+const environment = vi.hoisted(() => ({ inDevelopment: false }));
+vi.mock('@n8n/backend-common', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/backend-common')>()),
+	get inDevelopment() {
+		return environment.inDevelopment;
+	},
+}));
 
 function mockEvaluatedFlags(flags: FeatureFlags, payloads: FeatureFlagPayloads = {}) {
 	return {
@@ -283,6 +293,7 @@ describe('PostHog', () => {
 					flagKeys: [
 						AGENT_SANDBOX_FILES_FLAG,
 						INSTANCE_AI_CLOUD_BROWSER_FLAG,
+						INSTANCE_AI_SANDBOX_FILES_FLAG,
 						KNOWLEDGE_COLLECTIONS_FLAG,
 						SELF_HEALING_FLAG,
 						WORKFLOWS_IN_SKILLS_FLAG,
@@ -371,6 +382,7 @@ describe('PostHog', () => {
 					...flags,
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -402,6 +414,7 @@ describe('PostHog', () => {
 			expect(featureFlags).toEqual({
 				[AGENT_SANDBOX_FILES_FLAG]: false,
 				[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+				[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 				[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 				[SELF_HEALING_FLAG]: true,
 				[WORKFLOWS_IN_SKILLS_FLAG]: 'variant',
@@ -424,6 +437,7 @@ describe('PostHog', () => {
 				...flags,
 				[AGENT_SANDBOX_FILES_FLAG]: false,
 				[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+				[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 				[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 				[SELF_HEALING_FLAG]: false,
 				[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -434,6 +448,7 @@ describe('PostHog', () => {
 				...flags,
 				[AGENT_SANDBOX_FILES_FLAG]: false,
 				[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+				[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 				[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 				[SELF_HEALING_FLAG]: false,
 				[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -484,8 +499,10 @@ describe('PostHog', () => {
 				globalConfig.evaluation.collectionsEnabled = false;
 				globalConfig.evaluation.configEvalsEnabled = false;
 				globalConfig.evaluation.agentEvalsEnabled = false;
+				environment.inDevelopment = false;
 				globalConfig.workflows.groupsWithTriggersEnabled = false;
 				globalConfig.workflows.groupsWithManyBoundariesEnabled = false;
+				globalConfig.agents.sandboxFilesEnabled = false;
 				globalConfig.featureFlags.override = {};
 			});
 
@@ -499,6 +516,18 @@ describe('PostHog', () => {
 				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
 
 				expect(flags).toMatchObject({ '084_eval_collections': true });
+			});
+
+			it('force-enables the agent-sandbox-files flag when N8N_AGENTS_SANDBOX_FILES_ENABLED is set', async () => {
+				(PostHog.prototype.evaluateFlags as Mock).mockResolvedValue(mockEvaluatedFlags({}));
+				globalConfig.agents.sandboxFilesEnabled = true;
+
+				const ph = new PostHogClient(instanceSettings, globalConfig);
+				await ph.init();
+
+				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
+
+				expect(flags).toMatchObject({ '137_agent_sandbox_files': true });
 			});
 
 			it('force-enables the config-evaluations variant when N8N_CONFIG_EVALS_ENABLED is set', async () => {
@@ -572,6 +601,7 @@ describe('PostHog', () => {
 				expect(flags).toEqual({
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -597,6 +627,7 @@ describe('PostHog', () => {
 				expect(flags).toEqual({
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -638,6 +669,7 @@ describe('PostHog', () => {
 					featureFlags: {
 						[AGENT_SANDBOX_FILES_FLAG]: false,
 						[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+						[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 						[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 						[SELF_HEALING_FLAG]: false,
 						[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -670,6 +702,7 @@ describe('PostHog', () => {
 				expect(flags).toEqual({
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -707,6 +740,7 @@ describe('PostHog', () => {
 				expect(flags).toEqual({
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -728,6 +762,7 @@ describe('PostHog', () => {
 				expect(flags).toEqual({
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -749,6 +784,43 @@ describe('PostHog', () => {
 				expect(flags).toMatchObject({ '101_agent_evals': true });
 			});
 
+			it('turns the model comparison flag on in development', async () => {
+				(PostHog.prototype.evaluateFlags as Mock).mockResolvedValue(mockEvaluatedFlags({}));
+				environment.inDevelopment = true;
+
+				const ph = new PostHogClient(instanceSettings, globalConfig);
+				await ph.init();
+
+				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
+
+				expect(flags).toMatchObject({ [AGENTS_MODEL_COMPARISON_FLAG]: true });
+			});
+
+			it('keeps the model comparison flag off outside development', async () => {
+				(PostHog.prototype.evaluateFlags as Mock).mockResolvedValue(mockEvaluatedFlags({}));
+				environment.inDevelopment = false;
+
+				const ph = new PostHogClient(instanceSettings, globalConfig);
+				await ph.init();
+
+				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
+
+				expect(flags?.[AGENTS_MODEL_COMPARISON_FLAG]).not.toBe(true);
+			});
+
+			it('lets an explicit override turn the model comparison flag off in development', async () => {
+				(PostHog.prototype.evaluateFlags as Mock).mockResolvedValue(mockEvaluatedFlags({}));
+				environment.inDevelopment = true;
+				globalConfig.featureFlags.override = { [AGENTS_MODEL_COMPARISON_FLAG]: false };
+
+				const ph = new PostHogClient(instanceSettings, globalConfig);
+				await ph.init();
+
+				const flags = await ph.getFeatureFlags({ id: userId, createdAt });
+
+				expect(flags).toMatchObject({ [AGENTS_MODEL_COMPARISON_FLAG]: false });
+			});
+
 			it('falls back to the agent-evals override when PostHog throws', async () => {
 				(PostHog.prototype.evaluateFlags as Mock).mockRejectedValue(new Error('posthog down'));
 				globalConfig.evaluation.agentEvalsEnabled = true;
@@ -761,6 +833,7 @@ describe('PostHog', () => {
 				expect(flags).toEqual({
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,
@@ -785,6 +858,7 @@ describe('PostHog', () => {
 				expect(flags).toEqual({
 					[AGENT_SANDBOX_FILES_FLAG]: false,
 					[INSTANCE_AI_CLOUD_BROWSER_FLAG]: false,
+					[INSTANCE_AI_SANDBOX_FILES_FLAG]: false,
 					[KNOWLEDGE_COLLECTIONS_FLAG]: false,
 					[SELF_HEALING_FLAG]: false,
 					[WORKFLOWS_IN_SKILLS_FLAG]: false,

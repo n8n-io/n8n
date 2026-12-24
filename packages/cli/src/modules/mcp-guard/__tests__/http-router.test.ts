@@ -5,6 +5,7 @@ import { GOOGLE_SHEETS_PROFILE } from '../google-sheets-profile';
 import { GMAIL_PROFILE, OUTLOOK_PROFILE, TELEGRAM_PROFILE } from '../http-profiles';
 import type { McpCaller } from '../mcp-upstream';
 import type { CapturedRequest } from '../network';
+import { ReplayRecording, ReplaySession, readKey } from '../replay-store';
 import { currentRequestContext } from '../request-context';
 
 const result = (body: unknown, status = 200): CallToolResult => ({
@@ -875,5 +876,66 @@ describe('HttpGuardRouter with an id map', () => {
 		expect(res.status).toBe(200);
 		const sent = gym.callTool.mock.calls[0][1] as { body: { chat_id: number } };
 		expect(sent.body.chat_id).toBe(8761991977);
+	});
+});
+
+describe('HttpGuardRouter with a replay session', () => {
+	// Learns the key of a read from a first, ordinary run.
+	async function recordedKey(path: string): Promise<string> {
+		const { router, hydrator } = setup();
+		await router.handle(request('GET', path));
+		const [name, args] = hydrator.hydrate.mock.calls[0] as [string, Record<string, unknown>];
+		return readKey(name, args);
+	}
+
+	function withReplay(keys: string[]) {
+		const recording = new ReplayRecording();
+		for (const key of keys) recording.record(key, {});
+		const replay = new ReplaySession(recording);
+		return { replay, ...setup({ replay }) };
+	}
+
+	it('answers a recorded read from the gym, without the real service or the model', async () => {
+		const key = await recordedKey(`${LIST}/${ID}`);
+		const { router, replay, upstream, gym, hydrator } = withReplay([key]);
+
+		const res = await router.handle(request('GET', `${LIST}/${ID}`));
+
+		expect(res.status).toBe(200);
+		expect(upstream.callTool).not.toHaveBeenCalled();
+		expect(hydrator.hydrate).not.toHaveBeenCalled();
+		expect(gym.callTool).toHaveBeenCalledTimes(1);
+		expect(replay.report()).toMatchObject({ served: 1, deviations: 0 });
+	});
+
+	it('reads the real service for a read that was not recorded, and counts it', async () => {
+		const key = await recordedKey(`${LIST}/${ID}`);
+		const { router, replay, upstream, hydrator } = withReplay([key]);
+
+		await router.handle(request('GET', `${LIST}/other`));
+
+		expect(upstream.callTool).toHaveBeenCalledTimes(1);
+		expect(hydrator.hydrate).toHaveBeenCalledTimes(1);
+		expect(replay.report()).toMatchObject({ served: 0, deviations: 1 });
+	});
+
+	it('takes the usual path when the gym fails a recorded read, and counts it', async () => {
+		const key = await recordedKey(`${LIST}/${ID}`);
+		const { router, replay, upstream, gym } = withReplay([key]);
+		gym.callTool.mockResolvedValueOnce(result({ error: 'not found' }, 404));
+
+		await router.handle(request('GET', `${LIST}/${ID}`));
+
+		expect(upstream.callTool).toHaveBeenCalledTimes(1);
+		expect(replay.report()).toMatchObject({ served: 0, deviations: 1 });
+	});
+
+	it('does not count a write', async () => {
+		const { router, replay, upstream } = withReplay([]);
+
+		await router.handle(request('POST', `${LIST}/send`, { raw: 'abc' }));
+
+		expect(upstream.callTool).not.toHaveBeenCalled();
+		expect(replay.report()).toMatchObject({ served: 0, deviations: 0 });
 	});
 });

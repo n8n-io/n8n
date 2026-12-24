@@ -1,6 +1,6 @@
-import { useVueFlow, type GraphNode, type VueFlowStore } from '@vue-flow/core';
+import { Position, useVueFlow, useVueFlowStore, type InternalNode } from '@xyflow/vue';
 import { NodeConnectionTypes } from 'n8n-workflow';
-import { computed, ref, shallowRef } from 'vue';
+import { computed, shallowRef } from 'vue';
 import {
 	checkOverlap,
 	createEmptyCanvasRenderData,
@@ -16,7 +16,8 @@ import {
 	CanvasConnectionMode,
 	CanvasNodeRenderType,
 	createCanvasGroupNodeId,
-	type CanvasGroupNodeData,
+	type CanvasGroupNode,
+	type CanvasNode,
 	type CanvasNodeData,
 } from '../canvas.types';
 import { useCanvasLayout, type CanvasLayoutResult } from './useCanvasLayout';
@@ -39,7 +40,7 @@ import {
 	type NodeGroupLayoutComponent,
 } from './useCanvasNodeGroupLayout';
 
-vi.mock('@vue-flow/core');
+vi.mock('@xyflow/vue');
 
 function matchesGrid(result: CanvasLayoutResult) {
 	return result.nodes.every((node) => node.x % GRID_SIZE === 0 && node.y % GRID_SIZE === 0);
@@ -58,8 +59,8 @@ function containsBox(
 }
 
 function isGraphCanvasNode(
-	node: GraphNode<CanvasNodeData> | GraphNode<CanvasGroupNodeData>,
-): node is GraphNode<CanvasNodeData> {
+	node: InternalNode<CanvasNode> | InternalNode<CanvasGroupNode>,
+): node is InternalNode<CanvasNode> {
 	return 'connections' in node.data;
 }
 
@@ -67,7 +68,7 @@ describe('useCanvasLayout', () => {
 	type TestConnection = [sourceId: string, targetId: string, sourceIndex?: number];
 
 	function createTestSetup(
-		nodes: Array<GraphNode<CanvasNodeData> | GraphNode<CanvasGroupNodeData>>,
+		nodes: Array<InternalNode<CanvasNode> | InternalNode<CanvasGroupNode>>,
 		connections: TestConnection[],
 		selectedNodeIds?: string[],
 		canonicalConnections = connections,
@@ -77,22 +78,20 @@ describe('useCanvasLayout', () => {
 		const edges = connections.map(([sourceId, targetId, sourceIndex = 0]) =>
 			createCanvasGraphEdge(nodesById[sourceId], nodesById[targetId], { sourceIndex }),
 		);
-		const edgesById = Object.fromEntries(edges.map((edge) => [edge.id, edge]));
 
-		const selectedNodes = selectedNodeIds?.map((id) => nodesById[id]) ?? nodes;
+		for (const node of nodes) {
+			node.selected = selectedNodeIds?.includes(node.id) ?? true;
+		}
 
-		const vueFlowStoreMock = {
-			nodes: ref(nodes),
-			edges: ref(edges),
-			getSelectedNodes: ref(selectedNodes),
-			findNode: (nodeId: string) => nodesById[nodeId],
-			findEdge: (edgeId: string) => edgesById[edgeId],
-		} as unknown as VueFlowStore;
-
-		vi.mocked(useVueFlow).mockReturnValue(vueFlowStoreMock);
+		vi.mocked(useVueFlow).mockReturnValue({
+			getInternalNode: (nodeId: string) => nodesById[nodeId],
+		} as unknown as ReturnType<typeof useVueFlow>);
+		vi.mocked(useVueFlowStore).mockReturnValue({
+			nodes,
+			edges,
+		} as unknown as ReturnType<typeof useVueFlowStore>);
 
 		const { layout } = useCanvasLayout(
-			'test-canvas-id',
 			computed(() => false),
 			shallowRef<CanvasRenderData>(createEmptyCanvasRenderData()),
 		);
@@ -101,7 +100,7 @@ describe('useCanvasLayout', () => {
 	}
 
 	function seedCanonicalConnections(
-		nodesById: Record<string, GraphNode<CanvasNodeData> | GraphNode<CanvasGroupNodeData>>,
+		nodesById: Record<string, InternalNode<CanvasNode> | InternalNode<CanvasGroupNode>>,
 		connections: TestConnection[],
 	) {
 		for (const node of Object.values(nodesById)) {
@@ -268,6 +267,37 @@ describe('useCanvasLayout', () => {
 		const result = layout('all');
 		expect(result).toMatchSnapshot();
 		expect(matchesGrid(result)).toBe(true);
+	});
+
+	test('should order branches by the position of their target handle, not of their target node', () => {
+		const targetHandle = (nodeId: string, y: number) => ({
+			id: 'inputs/main/0',
+			nodeId,
+			type: 'target' as const,
+			position: Position.Left,
+			x: 0,
+			y,
+			width: 16,
+			height: 16,
+		});
+		const low = createCanvasGraphNode({ id: 'low', position: { x: 400, y: 0 } });
+		const high = createCanvasGraphNode({ id: 'high', position: { x: 400, y: 16 } });
+		// The node `low` is above the node `high`, but its handle is below the handle of `high`
+		low.internals.handleBounds = { source: null, target: [targetHandle('low', 200)] };
+		high.internals.handleBounds = { source: null, target: [targetHandle('high', 0)] };
+		const nodes = [createCanvasGraphNode({ id: 'source', position: { x: 0, y: 0 } }), low, high];
+
+		const { layout } = createTestSetup(nodes, [
+			['source', 'low'],
+			['source', 'high'],
+		]);
+		const result = layout('all');
+
+		const lowNode = result.nodes.find(({ id }) => id === 'low');
+		const highNode = result.nodes.find(({ id }) => id === 'high');
+		assert(lowNode);
+		assert(highNode);
+		expect(highNode.y).toBeLessThan(lowNode.y);
 	});
 
 	test.each([

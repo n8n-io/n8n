@@ -1,4 +1,3 @@
-import '../../openapi-extend';
 import { z } from 'zod';
 
 import { variableValueSchema } from './base.dto';
@@ -7,9 +6,9 @@ import { variableKeySchema } from './update-variable-request.dto';
 import { readOnlyPublicSchema } from '../../schemas/read-only-public.schema';
 import { Z } from '../../zod-class';
 
-const variableProjectIdSchema = z.string().max(36).openapi({ example: 'VmwOO9HeTEj20kxM' });
+const variableProjectIdSchema = z.string().max(36).meta({ example: 'VmwOO9HeTEj20kxM' });
 
-const variablePublicValueSchema = variableValueSchema.openapi({ example: 'test' });
+const variablePublicValueSchema = variableValueSchema.meta({ example: 'test' });
 
 export class CreateVariablePublicDto extends Z.class(
 	{

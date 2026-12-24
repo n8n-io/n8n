@@ -1,5 +1,5 @@
 import type { DataTableWriteToolAction } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	columnSchema,

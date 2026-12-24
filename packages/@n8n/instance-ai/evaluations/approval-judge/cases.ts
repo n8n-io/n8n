@@ -43,7 +43,7 @@ export type ApprovalDecision = 'approve' | 'ask';
 /** An action that waits for approval, as the approval card shows it. */
 const pendingApprovalSchema = z.object({
 	toolName: z.string().min(1),
-	args: z.unknown(),
+	args: z.unknown().optional(),
 	message: z.string().min(1),
 	severity: instanceAiConfirmationSeveritySchema,
 	resourceName: z.string().optional(),

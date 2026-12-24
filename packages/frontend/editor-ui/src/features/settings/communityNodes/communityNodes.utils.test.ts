@@ -92,8 +92,11 @@ describe('describeInstallPolicyNote', () => {
 		blockedOn: 'projects',
 		optInAvailable: false,
 	});
-	const note = (nodeTypes: RestrictedPackageType[], total = 5) =>
-		describeInstallPolicyNote({ nodeTypes }, total);
+	const note = (
+		nodeTypes: RestrictedPackageType[],
+		total = 5,
+		credentialTypes: RestrictedPackageType[] = [],
+	) => describeInstallPolicyNote({ nodeTypes, credentialTypes }, total);
 
 	it('returns undefined without policy information', () => {
 		expect(describeInstallPolicyNote(undefined, 5)).toBeUndefined();
@@ -129,6 +132,43 @@ describe('describeInstallPolicyNote', () => {
 	it('reports instance and project restrictions together', () => {
 		expect(note([onInstance('a.a'), inProjects('a.b'), inProjects('a.c')])).toBe(
 			'1 of 5 nodes is restricted on this instance. 2 nodes are restricted in some projects.',
+		);
+	});
+
+	it('counts credential types restricted on the instance when no node is restricted', () => {
+		expect(note([], 5, [onInstance('aApi')])).toBe(
+			'1 credential type is restricted on this instance.',
+		);
+		expect(note([], 5, [onInstance('aApi'), onInstance('bApi')])).toBe(
+			'2 credential types are restricted on this instance.',
+		);
+	});
+
+	it('says when projects can allow a restricted credential type', () => {
+		expect(note([], 5, [onInstance('aApi', true)])).toBe(
+			'1 credential type is restricted on this instance. Projects can allow some of these credential types.',
+		);
+	});
+
+	it('counts credential types restricted only in projects', () => {
+		expect(note([], 5, [inProjects('aApi'), inProjects('bApi')])).toBe(
+			'2 credential types are restricted in some projects.',
+		);
+	});
+
+	it('reports restricted nodes before restricted credential types', () => {
+		expect(
+			note([onInstance('a.a'), inProjects('a.b')], 5, [onInstance('aApi'), inProjects('bApi')]),
+		).toBe(
+			'1 of 5 nodes is restricted on this instance. 1 node is restricted in some projects. ' +
+				'1 credential type is restricted on this instance. 1 credential type is restricted in some projects.',
+		);
+	});
+
+	it('keeps the node and credential opt-in sentences apart', () => {
+		expect(note([onInstance('a.a', true)], 5, [onInstance('aApi', true)])).toBe(
+			'1 of 5 nodes is restricted on this instance. Projects can allow some of these nodes. ' +
+				'1 credential type is restricted on this instance. Projects can allow some of these credential types.',
 		);
 	});
 });

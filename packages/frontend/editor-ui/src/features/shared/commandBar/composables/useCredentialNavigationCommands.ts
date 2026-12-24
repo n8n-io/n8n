@@ -15,7 +15,7 @@ import type {
 	CommandBarSearchResult,
 	CommandGroup,
 } from '../types';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import CredentialIcon from '@/features/credentials/components/CredentialIcon.vue';
 

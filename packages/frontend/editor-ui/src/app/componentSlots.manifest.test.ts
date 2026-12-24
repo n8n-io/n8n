@@ -31,6 +31,7 @@ describe('registerComponentSlots', () => {
 		'node-tool-settings',
 		'parameter-input-list',
 		'save-button',
+		'assistant-usage',
 	] as const)('registers the %s slot lazily', (slot) => {
 		registerComponentSlots();
 

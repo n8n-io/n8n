@@ -8,7 +8,7 @@
  */
 
 import { isAbortError, Tool } from '@n8n/agents';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { InstanceAiContext, InstanceAiSandboxFiles } from '../../types';
 import { normalizeWorkspaceRelativePath } from '../../workspace/workspace-paths';

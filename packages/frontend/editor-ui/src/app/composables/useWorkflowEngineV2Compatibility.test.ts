@@ -1,14 +1,16 @@
-import { createTestNode } from '@/__tests__/mocks';
+import { createTestNode, mockNodeTypeDescription } from '@/__tests__/mocks';
 import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
 import {
 	createWorkflowDocumentId,
 	useWorkflowDocumentStore,
 	type WorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import type { EngineCompatibilityReason } from '@n8n/frontend-module-engine-v2';
 import { mockEngineV2Compatibility } from '@n8n/frontend-module-engine-v2/__tests__/mocks';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mount } from '@vue/test-utils';
+import { NodeConnectionTypes } from 'n8n-workflow';
 import { createPinia, setActivePinia } from 'pinia';
 import { defineComponent, shallowRef, type ShallowRef } from 'vue';
 
@@ -109,5 +111,47 @@ describe('useWorkflowEngineV2Compatibility', () => {
 		);
 
 		expect(result.reasons.value).toEqual([reason]);
+	});
+
+	describe('isNodeTypeIncompatible', () => {
+		const CHAT_MODEL = '@n8n/n8n-nodes-langchain.lmChatOpenAi';
+		const MEMORY = '@n8n/n8n-nodes-langchain.memoryBufferWindow';
+		const LLM_CHAIN = '@n8n/n8n-nodes-langchain.chainLlm';
+		const CHAT_TRIGGER = '@n8n/n8n-nodes-langchain.chatTrigger';
+
+		beforeEach(() => {
+			// Use the real type check, so that the node outputs reach it.
+			mockEngineV2Compatibility().isNodeTypeSupported.mockRestore();
+			useNodeTypesStore().setNodeTypes([
+				mockNodeTypeDescription({
+					name: CHAT_MODEL,
+					inputs: [],
+					outputs: [NodeConnectionTypes.AiLanguageModel],
+				}),
+				mockNodeTypeDescription({
+					name: MEMORY,
+					inputs: [],
+					outputs: [NodeConnectionTypes.AiMemory],
+				}),
+				mockNodeTypeDescription({
+					name: LLM_CHAIN,
+					inputs: [NodeConnectionTypes.Main, NodeConnectionTypes.AiLanguageModel],
+					outputs: [NodeConnectionTypes.Main],
+				}),
+				mockNodeTypeDescription({ name: CHAT_TRIGGER, inputs: [] }),
+			]);
+		});
+
+		it.each([
+			[CHAT_MODEL, false],
+			[MEMORY, true],
+			// Main nodes, also when the node creator lists them for a drag from a chat model.
+			[LLM_CHAIN, true],
+			[CHAT_TRIGGER, true],
+		])('uses the outputs of %s to check it (incompatible: %s)', (type, incompatible) => {
+			const { isNodeTypeIncompatible } = mountWithDocument(shallowRef(createDocument('w1')));
+
+			expect(isNodeTypeIncompatible(type)).toBe(incompatible);
+		});
 	});
 });

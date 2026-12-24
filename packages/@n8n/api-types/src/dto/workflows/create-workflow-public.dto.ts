@@ -7,7 +7,7 @@ import { Z } from '../../zod-class';
 export class CreateWorkflowPublicDto extends Z.class(
 	{
 		...workflowWritePublicShape,
-		description: z.string().optional().openapi(workflowCreateFieldDocs.description),
+		description: z.string().optional().meta(workflowCreateFieldDocs.description),
 	},
 	{ strict: true },
 ) {}

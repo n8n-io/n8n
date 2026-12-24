@@ -1,24 +1,42 @@
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
-import { BadRequestError, ConflictError } from '@n8n/errors';
+import type { Transaction, User } from '@n8n/db';
+import { BadRequestError, ConflictError, ForbiddenError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import { McpServerToolsService } from '../services/mcp-server-tools.service';
-import type { McpServer } from '../database/entities/mcp-server.entity';
-import type { McpServerRepository } from '../database/repositories/mcp-server.repository';
+import type {
+	McpServerRecord,
+	McpServerRepository,
+} from '../database/repositories/mcp-server.repository';
+import { McpServerNodeToolTextFixedError } from '../errors/mcp-server-node-tool-text-fixed.error';
+import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
+import { McpServerSkillTakenError } from '../errors/mcp-server-skill-taken.error';
 import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-taken.error';
 import { McpServerToolNotFoundError } from '../errors/mcp-server-tool-not-found.error';
+import { McpServerWorkflowToolTakenError } from '../errors/mcp-server-workflow-tool-taken.error';
 import type { SkillPort } from '../ports/skill.port';
 import type { WorkflowToolListItem } from '../ports/workflow-tool.port';
 import type { AgentToolPort } from '../ports/agent-tool.port';
 import type { NodeToolPort } from '../ports/node-tool.port';
 import { mockMcpServerPorts } from './test-utils/ports';
+import { FAKE_DRAFT_VERSION_ID, fakeDraft, fakeMcpServerDrafts } from './test-utils/drafts';
 
 const PROJECT_ID = 'project-1';
 const SERVER_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a01';
+const USER = mock<User>({ id: 'user-1' });
+/** The draft that the server has before a save. A save writes to `FAKE_DRAFT_VERSION_ID`. */
+const SERVER_VERSION_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a0d';
+
+function serverRecord() {
+	return mock<McpServerRecord>({
+		id: SERVER_ID,
+		projectId: PROJECT_ID,
+		versionId: SERVER_VERSION_ID,
+	});
+}
 
 function workflow(workflowId: string, name: string, description: string | null = null) {
 	return { workflowId, name, description } satisfies WorkflowToolListItem;
@@ -28,8 +46,8 @@ function setup(workflows: WorkflowToolListItem[], unusable: string[] = [], added
 	const servers = mock<McpServerRepository>();
 	const tools = mock<McpServerToolRepository>();
 	const { workflows: ports, textDrafts } = mockMcpServerPorts();
-	servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-	tools.listByServer.mockResolvedValue(
+	servers.findInProject.mockResolvedValue(serverRecord());
+	tools.listByVersion.mockResolvedValue(
 		added.map((targetId) => mock<McpServerTool>({ targetId, kind: 'workflow' })),
 	);
 	ports.list.mockResolvedValue(workflows);
@@ -48,6 +66,7 @@ function setup(workflows: WorkflowToolListItem[], unusable: string[] = [], added
 		mock<AgentToolPort>(),
 		mock<NodeToolPort>(),
 		mock<SkillPort>(),
+		fakeMcpServerDrafts(),
 	);
 	return { service, ports };
 }
@@ -60,7 +79,7 @@ describe('McpServerToolsService.findCandidates', () => {
 	it('checks only the workflows that it needs to fill the page', async () => {
 		const { service, ports } = setup(many);
 
-		const page = await service.findCandidates(PROJECT_ID, SERVER_ID, { limit: 5 });
+		const page = await service.findCandidates(USER, PROJECT_ID, SERVER_ID, { limit: 5 });
 
 		expect(page.candidates.map(({ name }) => name)).toEqual([
 			'Workflow 00',
@@ -81,7 +100,7 @@ describe('McpServerToolsService.findCandidates', () => {
 			['c'],
 		);
 
-		const page = await service.findCandidates(PROJECT_ID, SERVER_ID, { limit: 10 });
+		const page = await service.findCandidates(USER, PROJECT_ID, SERVER_ID, { limit: 10 });
 
 		expect(page.candidates).toEqual([
 			{ workflowId: 'a', name: 'Alpha', description: null, reason: null },
@@ -93,7 +112,7 @@ describe('McpServerToolsService.findCandidates', () => {
 		const { service, ports } = setup([workflow('a', 'Alpha')], [], ['a']);
 		ports.check.mockResolvedValue({ callable: false, reason: 'not_found' });
 
-		const page = await service.findCandidates(PROJECT_ID, SERVER_ID, {
+		const page = await service.findCandidates(USER, PROJECT_ID, SERVER_ID, {
 			limit: 10,
 			includeUnusable: true,
 		});
@@ -110,7 +129,7 @@ describe('McpServerToolsService.findCandidates', () => {
 			unpublished.map(({ workflowId }) => workflowId),
 		);
 
-		const page = await service.findCandidates(PROJECT_ID, SERVER_ID, { limit: 1 });
+		const page = await service.findCandidates(USER, PROJECT_ID, SERVER_ID, { limit: 1 });
 
 		expect(ports.check).toHaveBeenCalledTimes(200);
 		expect(page).toMatchObject({ candidates: [], unusable: 200, more: true });
@@ -119,7 +138,7 @@ describe('McpServerToolsService.findCandidates', () => {
 	it('lists the workflows that cannot be a tool, with the reason, on request', async () => {
 		const { service } = setup([workflow('a', 'Alpha'), workflow('b', 'Bravo')], ['b']);
 
-		const page = await service.findCandidates(PROJECT_ID, SERVER_ID, {
+		const page = await service.findCandidates(USER, PROJECT_ID, SERVER_ID, {
 			limit: 10,
 			includeUnusable: true,
 		});
@@ -138,7 +157,7 @@ describe('McpServerToolsService.findCandidates', () => {
 			workflow('c', 'Ticket history'),
 		]);
 
-		const page = await service.findCandidates(PROJECT_ID, SERVER_ID, {
+		const page = await service.findCandidates(USER, PROJECT_ID, SERVER_ID, {
 			query: 'lead',
 			limit: 10,
 		});
@@ -152,7 +171,7 @@ describe('McpServerToolsService reads for an approval card', () => {
 	it('reads the names of the given workflows, with no check', async () => {
 		const { service, ports } = setup([workflow('a', 'Alpha')]);
 
-		await expect(service.workflowNames(PROJECT_ID, ['a'])).resolves.toEqual([
+		await expect(service.workflowNames(USER, PROJECT_ID, ['a'])).resolves.toEqual([
 			{ workflowId: 'a', name: 'Alpha' },
 		]);
 		expect(ports.list).toHaveBeenCalledWith(PROJECT_ID, ['a']);
@@ -166,10 +185,11 @@ describe('McpServerToolsService.listTools', () => {
 		const tools = mock<McpServerToolRepository>();
 		const { workflows, textDrafts } = mockMcpServerPorts();
 		const now = new Date();
-		servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-		tools.listByServer.mockResolvedValue([
+		servers.findInProject.mockResolvedValue(serverRecord());
+		tools.listByVersion.mockResolvedValue([
 			mock<McpServerTool>({
 				id: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a04',
+				key: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a04',
 				serverId: SERVER_ID,
 				kind: 'workflow',
 				targetId: 'workflow-moved',
@@ -192,6 +212,7 @@ describe('McpServerToolsService.listTools', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			fakeMcpServerDrafts(),
 		);
 
 		const result = await service.listTools(PROJECT_ID, SERVER_ID);
@@ -207,10 +228,11 @@ describe('McpServerToolsService.listTools', () => {
 			const tools = mock<McpServerToolRepository>();
 			const { workflows, textDrafts } = mockMcpServerPorts();
 			const now = new Date();
-			servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-			tools.listByServer.mockResolvedValue([
+			servers.findInProject.mockResolvedValue(serverRecord());
+			tools.listByVersion.mockResolvedValue([
 				mock<McpServerTool>({
 					id: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a05',
+					key: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a05',
 					serverId: SERVER_ID,
 					kind: 'workflow',
 					targetId: 'workflow-fixed',
@@ -244,6 +266,7 @@ describe('McpServerToolsService.listTools', () => {
 				mock<AgentToolPort>(),
 				mock<NodeToolPort>(),
 				mock<SkillPort>(),
+				fakeMcpServerDrafts(),
 			);
 			return { service, workflows };
 		}
@@ -292,6 +315,7 @@ describe('McpServerToolsService.updateTool', () => {
 		const tools = mock<McpServerToolRepository>();
 		const tool = mock<McpServerTool>({
 			id: TOOL_ID,
+			key: TOOL_ID,
 			serverId: SERVER_ID,
 			kind: 'workflow',
 			targetId: 'workflow-1',
@@ -300,12 +324,12 @@ describe('McpServerToolsService.updateTool', () => {
 			createdAt: new Date(),
 			updatedAt: new Date(),
 		});
-		servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-		tools.findInServer.mockResolvedValue(tool);
-		tools.updateInServer.mockImplementation(
+		servers.findInProject.mockResolvedValue(serverRecord());
+		tools.findInVersion.mockResolvedValue(tool);
+		tools.updateInVersion.mockImplementation(
 			async (_serverId, _toolId, changes) => ({ ...tool, ...changes }) as McpServerTool,
 		);
-		tools.deleteInServer.mockResolvedValue(true);
+		tools.deleteInVersion.mockResolvedValue(true);
 		const events = mock<EventService>();
 		const { workflows, textDrafts } = mockMcpServerPorts();
 		workflows.check.mockResolvedValue({ callable: true });
@@ -323,6 +347,7 @@ describe('McpServerToolsService.updateTool', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			fakeMcpServerDrafts(),
 		);
 		return { service, tools, workflows, events, tool };
 	}
@@ -330,12 +355,17 @@ describe('McpServerToolsService.updateTool', () => {
 	it('marks an edit of the builder as edited and emits mcp-server-tool-updated', async () => {
 		const { service, tools, events } = setupTool();
 
-		await service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { description: 'New' }, ACTOR);
+		await service.updateTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, { description: 'New' }, ACTOR);
 
-		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
-			description: 'New',
-			draftSource: 'edited',
-		});
+		expect(tools.updateInVersion).toHaveBeenCalledWith(
+			FAKE_DRAFT_VERSION_ID,
+			TOOL_ID,
+			{
+				description: 'New',
+				draftSource: 'edited',
+			},
+			{},
+		);
 		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-updated', {
 			...ACTOR,
 			serverId: SERVER_ID,
@@ -351,6 +381,7 @@ describe('McpServerToolsService.updateTool', () => {
 		const assistantActor = { userId: 'user-1', source: 'assistant' as const, threadId: 'thread-1' };
 
 		await service.updateTool(
+			USER,
 			PROJECT_ID,
 			SERVER_ID,
 			TOOL_ID,
@@ -359,10 +390,15 @@ describe('McpServerToolsService.updateTool', () => {
 			'ai',
 		);
 
-		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
-			description: 'New',
-			draftSource: 'ai',
-		});
+		expect(tools.updateInVersion).toHaveBeenCalledWith(
+			FAKE_DRAFT_VERSION_ID,
+			TOOL_ID,
+			{
+				description: 'New',
+				draftSource: 'ai',
+			},
+			{},
+		);
 		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-updated', {
 			...assistantActor,
 			serverId: SERVER_ID,
@@ -377,6 +413,7 @@ describe('McpServerToolsService.updateTool', () => {
 		const { service, tools, workflows, events } = setupTool();
 
 		await service.updateTool(
+			USER,
 			PROJECT_ID,
 			SERVER_ID,
 			TOOL_ID,
@@ -391,14 +428,19 @@ describe('McpServerToolsService.updateTool', () => {
 
 		expect(workflows.listInputs).toHaveBeenCalledWith(PROJECT_ID, 'workflow-1');
 		// A change of only the input settings is not a change of the tool text.
-		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
-			toolData: {
-				inputs: {
-					days: { mode: 'ai', description: 'How many days.', required: false },
-					campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: true },
+		expect(tools.updateInVersion).toHaveBeenCalledWith(
+			FAKE_DRAFT_VERSION_ID,
+			TOOL_ID,
+			{
+				toolData: {
+					inputs: {
+						days: { mode: 'ai', description: 'How many days.', required: false },
+						campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: true },
+					},
 				},
 			},
-		});
+			{},
+		);
 		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-updated', {
 			...ACTOR,
 			serverId: SERVER_ID,
@@ -413,6 +455,7 @@ describe('McpServerToolsService.updateTool', () => {
 		const { service, tools, events } = setupTool();
 
 		await service.updateTool(
+			USER,
 			PROJECT_ID,
 			SERVER_ID,
 			TOOL_ID,
@@ -424,7 +467,7 @@ describe('McpServerToolsService.updateTool', () => {
 			ACTOR,
 		);
 
-		expect(tools.updateInServer).not.toHaveBeenCalled();
+		expect(tools.updateInVersion).not.toHaveBeenCalled();
 		expect(events.emit).not.toHaveBeenCalled();
 	});
 
@@ -432,6 +475,7 @@ describe('McpServerToolsService.updateTool', () => {
 		const { service, tools, events } = setupTool();
 
 		await service.updateTool(
+			USER,
 			PROJECT_ID,
 			SERVER_ID,
 			TOOL_ID,
@@ -442,7 +486,7 @@ describe('McpServerToolsService.updateTool', () => {
 			ACTOR,
 		);
 
-		expect(tools.updateInServer).toHaveBeenCalledTimes(1);
+		expect(tools.updateInVersion).toHaveBeenCalledTimes(1);
 		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-updated', {
 			...ACTOR,
 			serverId: SERVER_ID,
@@ -451,13 +495,18 @@ describe('McpServerToolsService.updateTool', () => {
 			fields: ['description', 'inputs'],
 			draftSource: 'edited',
 		});
-		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
-			description: 'New',
-			draftSource: 'edited',
-			toolData: {
-				inputs: { days: { mode: 'ai', description: 'The number of days.', required: true } },
+		expect(tools.updateInVersion).toHaveBeenCalledWith(
+			FAKE_DRAFT_VERSION_ID,
+			TOOL_ID,
+			{
+				description: 'New',
+				draftSource: 'edited',
+				toolData: {
+					inputs: { days: { mode: 'ai', description: 'The number of days.', required: true } },
+				},
 			},
-		});
+			{},
+		);
 	});
 });
 
@@ -471,6 +520,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 		const { workflows, textDrafts } = mockMcpServerPorts();
 		const tool = mock<McpServerTool>({
 			id: TOOL_ID,
+			key: TOOL_ID,
 			serverId: SERVER_ID,
 			kind: 'workflow',
 			targetId: 'workflow-1',
@@ -480,12 +530,13 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			createdAt: new Date(),
 			updatedAt: new Date(),
 		});
-		servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-		tools.findInServer.mockResolvedValue(tool);
-		tools.listByServer.mockResolvedValue([]);
+		servers.findInProject.mockResolvedValue(serverRecord());
+		tools.findInVersion.mockResolvedValue(tool);
+		tools.listByVersion.mockResolvedValue([]);
 		// The write reads the row again. By default the row did not change since the draft started.
-		tools.updateInServerFromCurrent.mockImplementation(
-			async (serverId, toolId, build) => await tools.updateInServer(serverId, toolId, build(tool)),
+		tools.updateInVersionFromCurrent.mockImplementation(
+			async (versionId, key, build, ctx) =>
+				await tools.updateInVersion(versionId, key, build(tool), ctx),
 		);
 		textDrafts.isAvailable.mockResolvedValue(true);
 		textDrafts.draft.mockResolvedValue({
@@ -510,6 +561,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			fakeMcpServerDrafts(),
 		);
 		const draft = async () =>
 			await service.draftTool(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID, ACTOR);
@@ -525,9 +577,24 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 		expect(events.emit).not.toHaveBeenCalled();
 	});
 
+	it('reads the tool from the current draft and writes the draft text to the new draft', async () => {
+		const { draft, tools, tool } = setupDraft();
+		tools.updateInVersion.mockResolvedValue(tool);
+
+		await draft();
+
+		expect(tools.findInVersion).toHaveBeenCalledWith(SERVER_VERSION_ID, TOOL_ID);
+		expect(tools.updateInVersionFromCurrent).toHaveBeenCalledWith(
+			FAKE_DRAFT_VERSION_ID,
+			TOOL_ID,
+			expect.any(Function),
+			{},
+		);
+	});
+
 	it('sends the draft event with the stage "tool"', async () => {
 		const { draft, tools, tool, events } = setupDraft();
-		tools.updateInServer.mockResolvedValue(tool);
+		tools.updateInVersion.mockResolvedValue(tool);
 
 		await draft();
 
@@ -554,7 +621,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 		const { draft, tools, tool, textDrafts, workflows } = setupDraft({
 			inputs: { days: { description: 'Days of the builder.', required: true } },
 		});
-		tools.updateInServer.mockResolvedValue(tool);
+		tools.updateInVersion.mockResolvedValue(tool);
 		workflows.describe.mockResolvedValue({
 			callable: true,
 			name: 'Campaign',
@@ -577,24 +644,29 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			status: 'drafted',
 			inputDescriptions: { campaign_id: 'The ID of the campaign.', days: 'The days.' },
 		});
-		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
-			toolName: 'get_campaign',
-			description: 'Returns one campaign.',
-			draftSource: 'ai',
-			toolData: {
-				inputs: {
-					days: { mode: 'ai', description: 'Days of the builder.', required: true },
-					campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: false },
+		expect(tools.updateInVersion).toHaveBeenCalledWith(
+			FAKE_DRAFT_VERSION_ID,
+			TOOL_ID,
+			{
+				toolName: 'get_campaign',
+				description: 'Returns one campaign.',
+				draftSource: 'ai',
+				toolData: {
+					inputs: {
+						days: { mode: 'ai', description: 'Days of the builder.', required: true },
+						campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: false },
+					},
 				},
 			},
-		});
+			{},
+		);
 	});
 
 	it('keeps fixed inputs unchanged when drafting a tool', async () => {
 		const { draft, tools, tool, textDrafts, workflows } = setupDraft({
 			inputs: { days: { mode: 'fixed', value: 30 } },
 		});
-		tools.updateInServer.mockResolvedValue(tool);
+		tools.updateInVersion.mockResolvedValue(tool);
 		workflows.describe.mockResolvedValue({
 			callable: true,
 			name: 'Campaign',
@@ -615,17 +687,22 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 
 		expect(result.status).toBe('drafted');
 		expect(result.inputDescriptions).toEqual({ campaign_id: 'The ID of the campaign.' });
-		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
-			toolName: 'get_campaign',
-			description: 'Returns one campaign.',
-			draftSource: 'ai',
-			toolData: {
-				inputs: {
-					days: { mode: 'fixed', value: 30 },
-					campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: false },
+		expect(tools.updateInVersion).toHaveBeenCalledWith(
+			FAKE_DRAFT_VERSION_ID,
+			TOOL_ID,
+			{
+				toolName: 'get_campaign',
+				description: 'Returns one campaign.',
+				draftSource: 'ai',
+				toolData: {
+					inputs: {
+						days: { mode: 'fixed', value: 30 },
+						campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: false },
+					},
 				},
 			},
-		});
+			{},
+		);
 	});
 
 	it('keeps a fixed value that the builder saved while the model wrote the draft', async () => {
@@ -634,11 +711,11 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			...tool,
 			toolData: { inputs: { days: { mode: 'fixed', value: 30 } } },
 		});
-		tools.updateInServerFromCurrent.mockImplementation(
-			async (serverId, toolId, build) =>
-				await tools.updateInServer(serverId, toolId, build(savedMeanwhile)),
+		tools.updateInVersionFromCurrent.mockImplementation(
+			async (versionId, key, build, ctx) =>
+				await tools.updateInVersion(versionId, key, build(savedMeanwhile), ctx),
 		);
-		tools.updateInServer.mockResolvedValue(tool);
+		tools.updateInVersion.mockResolvedValue(tool);
 		workflows.describe.mockResolvedValue({
 			callable: true,
 			name: 'Campaign',
@@ -657,17 +734,22 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 
 		await draft();
 
-		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
-			toolName: 'get_campaign',
-			description: 'Returns one campaign.',
-			draftSource: 'ai',
-			toolData: {
-				inputs: {
-					days: { mode: 'fixed', value: 30 },
-					campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: false },
+		expect(tools.updateInVersion).toHaveBeenCalledWith(
+			FAKE_DRAFT_VERSION_ID,
+			TOOL_ID,
+			{
+				toolName: 'get_campaign',
+				description: 'Returns one campaign.',
+				draftSource: 'ai',
+				toolData: {
+					inputs: {
+						days: { mode: 'fixed', value: 30 },
+						campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: false },
+					},
 				},
 			},
-		});
+			{},
+		);
 	});
 
 	it.each([undefined, 'description' as const])(
@@ -676,7 +758,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			const { service, tools, tool, textDrafts, workflows } = setupDraft({
 				inputs: { days: { mode: 'fixed', value: 30 } },
 			});
-			tools.updateInServer.mockResolvedValue(tool);
+			tools.updateInVersion.mockResolvedValue(tool);
 			workflows.describe.mockResolvedValue({
 				callable: true,
 				name: 'Campaign',
@@ -699,7 +781,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 
 	it('saves the name and the description when the input descriptions are broken', async () => {
 		const { draft, tools, tool, textDrafts, workflows } = setupDraft();
-		tools.updateInServer.mockResolvedValue(tool);
+		tools.updateInVersion.mockResolvedValue(tool);
 		workflows.describe.mockResolvedValue({
 			callable: true,
 			name: 'Campaign',
@@ -717,11 +799,16 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 		});
 
 		await expect(draft()).resolves.toMatchObject({ status: 'drafted', inputDescriptions: {} });
-		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
-			toolName: 'get_campaign',
-			description: 'Returns one campaign.',
-			draftSource: 'ai',
-		});
+		expect(tools.updateInVersion).toHaveBeenCalledWith(
+			FAKE_DRAFT_VERSION_ID,
+			TOOL_ID,
+			{
+				toolName: 'get_campaign',
+				description: 'Returns one campaign.',
+				draftSource: 'ai',
+			},
+			{},
+		);
 	});
 
 	it('drafts the description of one input without saving it when persist is false', async () => {
@@ -758,7 +845,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			tool: { toolName: 'old_name', description: 'Old text.' },
 			inputDescriptions: { days: 'The number of days, from 1 to 90.' },
 		});
-		expect(tools.updateInServer).not.toHaveBeenCalled();
+		expect(tools.updateInVersion).not.toHaveBeenCalled();
 	});
 
 	it.each([['unknown_input'], [undefined]])(
@@ -785,51 +872,57 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 
 	it('tries again when another draft took the name first', async () => {
 		const { draft, tools, tool } = setupDraft();
-		const competing = mock<McpServerTool>({ id: 'other-tool', toolName: 'get_campaign' });
-		tools.listByServer.mockResolvedValueOnce([]).mockResolvedValueOnce([tool, competing]);
-		tools.updateInServer
+		const competing = mock<McpServerTool>({
+			id: 'other-tool',
+			key: 'other-tool',
+			toolName: 'get_campaign',
+		});
+		tools.listByVersion.mockResolvedValueOnce([]).mockResolvedValueOnce([tool, competing]);
+		tools.updateInVersion
 			.mockRejectedValueOnce(new McpServerToolNameTakenError())
 			.mockResolvedValueOnce(tool);
 
 		await expect(draft()).resolves.toMatchObject({ status: 'drafted' });
-		expect(tools.updateInServer).toHaveBeenCalledTimes(2);
-		expect(tools.updateInServer).toHaveBeenNthCalledWith(
+		expect(tools.updateInVersion).toHaveBeenCalledTimes(2);
+		expect(tools.updateInVersion).toHaveBeenNthCalledWith(
 			1,
-			SERVER_ID,
+			FAKE_DRAFT_VERSION_ID,
 			TOOL_ID,
 			expect.objectContaining({ toolName: 'get_campaign' }),
+			{},
 		);
-		expect(tools.updateInServer).toHaveBeenNthCalledWith(
+		expect(tools.updateInVersion).toHaveBeenNthCalledWith(
 			2,
-			SERVER_ID,
+			FAKE_DRAFT_VERSION_ID,
 			TOOL_ID,
 			expect.objectContaining({ toolName: 'get_campaign_2' }),
+			{},
 		);
 	});
 
 	it('does not try again on another conflict', async () => {
 		const { draft, tools } = setupDraft();
 		const conflict = new ConflictError('Another conflict');
-		tools.updateInServer.mockRejectedValue(conflict);
+		tools.updateInVersion.mockRejectedValue(conflict);
 
 		await expect(draft()).rejects.toBe(conflict);
-		expect(tools.updateInServer).toHaveBeenCalledTimes(1);
+		expect(tools.updateInVersion).toHaveBeenCalledTimes(1);
 	});
 
 	it('stops after 10 tries when the name is taken each time', async () => {
 		const { draft, tools } = setupDraft();
-		tools.updateInServer.mockRejectedValue(new McpServerToolNameTakenError());
+		tools.updateInVersion.mockRejectedValue(new McpServerToolNameTakenError());
 
 		await expect(draft()).rejects.toBeInstanceOf(McpServerToolNameTakenError);
-		expect(tools.updateInServer).toHaveBeenCalledTimes(10);
+		expect(tools.updateInVersion).toHaveBeenCalledTimes(10);
 	});
 
 	it('gives a 404 when the tool is gone at save time', async () => {
 		const { draft, tools } = setupDraft();
-		tools.updateInServer.mockResolvedValue(null);
+		tools.updateInVersion.mockResolvedValue(null);
 
 		await expect(draft()).rejects.toBeInstanceOf(McpServerToolNotFoundError);
-		expect(tools.updateInServer).toHaveBeenCalledTimes(1);
+		expect(tools.updateInVersion).toHaveBeenCalledTimes(1);
 	});
 
 	it('returns a collision-free draft without saving when persist is false', async () => {
@@ -838,6 +931,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 		const { workflows, textDrafts } = mockMcpServerPorts();
 		const tool = mock<McpServerTool>({
 			id: TOOL_ID,
+			key: TOOL_ID,
 			serverId: SERVER_ID,
 			kind: 'workflow',
 			targetId: 'workflow-1',
@@ -846,10 +940,14 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			createdAt: new Date(),
 			updatedAt: new Date(),
 		});
-		const competing = mock<McpServerTool>({ id: 'other-tool', toolName: 'get_campaign' });
-		servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-		tools.findInServer.mockResolvedValue(tool);
-		tools.listByServer.mockResolvedValue([tool, competing]);
+		const competing = mock<McpServerTool>({
+			id: 'other-tool',
+			key: 'other-tool',
+			toolName: 'get_campaign',
+		});
+		servers.findInProject.mockResolvedValue(serverRecord());
+		tools.findInVersion.mockResolvedValue(tool);
+		tools.listByVersion.mockResolvedValue([tool, competing]);
 		textDrafts.isAvailable.mockResolvedValue(true);
 		textDrafts.draft.mockResolvedValue({
 			status: 'drafted',
@@ -872,6 +970,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			fakeMcpServerDrafts(),
 		);
 
 		const result = await service.draftTool(
@@ -888,7 +987,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			status: 'drafted',
 			tool: { toolName: 'get_campaign_2', description: 'Old text.' },
 		});
-		expect(tools.updateInServer).not.toHaveBeenCalled();
+		expect(tools.updateInVersion).not.toHaveBeenCalled();
 	});
 });
 
@@ -901,10 +1000,11 @@ describe('McpServerToolsService.getToolDetail', () => {
 		const { workflows, textDrafts } = mockMcpServerPorts();
 		const user = mock<User>();
 		const now = new Date();
-		servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-		tools.findInServer.mockResolvedValue(
+		servers.findInProject.mockResolvedValue(serverRecord());
+		tools.findInVersion.mockResolvedValue(
 			mock<McpServerTool>({
 				id: TOOL_ID,
+				key: TOOL_ID,
 				serverId: SERVER_ID,
 				kind: 'workflow',
 				targetId: 'workflow-1',
@@ -941,6 +1041,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			fakeMcpServerDrafts(),
 		);
 
 		const detail = await service.getToolDetail(user, PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -973,10 +1074,11 @@ describe('McpServerToolsService.getToolDetail', () => {
 		const tools = mock<McpServerToolRepository>();
 		const { workflows, textDrafts } = mockMcpServerPorts();
 		const now = new Date();
-		servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-		tools.findInServer.mockResolvedValue(
+		servers.findInProject.mockResolvedValue(serverRecord());
+		tools.findInVersion.mockResolvedValue(
 			mock<McpServerTool>({
 				id: TOOL_ID,
+				key: TOOL_ID,
 				serverId: SERVER_ID,
 				kind: 'workflow',
 				targetId: 'workflow-1',
@@ -1026,6 +1128,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			fakeMcpServerDrafts(),
 		);
 
 		const detail = await service.getToolDetail(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -1041,10 +1144,11 @@ describe('McpServerToolsService.getToolDetail', () => {
 		const tools = mock<McpServerToolRepository>();
 		const { workflows, textDrafts } = mockMcpServerPorts();
 		const now = new Date();
-		servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-		tools.findInServer.mockResolvedValue(
+		servers.findInProject.mockResolvedValue(serverRecord());
+		tools.findInVersion.mockResolvedValue(
 			mock<McpServerTool>({
 				id: TOOL_ID,
+				key: TOOL_ID,
 				serverId: SERVER_ID,
 				kind: 'node',
 				targetId: null,
@@ -1066,6 +1170,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			fakeMcpServerDrafts(),
 		);
 
 		const detail = await service.getToolDetail(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -1090,12 +1195,13 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 		const tools = mock<McpServerToolRepository>();
 		const { workflows, textDrafts } = mockMcpServerPorts();
 		const now = new Date();
-		servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-		tools.listByServer.mockResolvedValue([]);
-		tools.addWorkflowTools.mockImplementation(async (serverId, items) =>
+		servers.findInProject.mockResolvedValue(serverRecord());
+		tools.listByVersion.mockResolvedValue([]);
+		tools.addWorkflowTools.mockImplementation(async ({ serverId }, items) =>
 			items.map((item, position) =>
 				mock<McpServerTool>({
 					id: `7b0c2a52-3c1f-4f53-9a51-0c0d8c3a000${position}`,
+					key: `7b0c2a52-3c1f-4f53-9a51-0c0d8c3a000${position}`,
 					serverId,
 					kind: 'workflow',
 					targetId: item.workflowId,
@@ -1118,6 +1224,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			fakeMcpServerDrafts(),
 		);
 		return { service, tools, workflows };
 	}
@@ -1133,7 +1240,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 			nodeNames: ['When Executed by Another Workflow'],
 		});
 
-		const added = await service.addWorkflowTools(PROJECT_ID, SERVER_ID, ['wf-draft'], ACTOR, {
+		const added = await service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-draft'], ACTOR, {
 			allowDraft: true,
 			toolName: 'my_custom_tool',
 			description: 'Runs my draft.',
@@ -1157,7 +1264,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 		workflows.describe.mockResolvedValue({ callable: false, reason: 'not_published' });
 
 		await expect(
-			service.addWorkflowTools(PROJECT_ID, SERVER_ID, ['wf-draft'], {
+			service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-draft'], {
 				userId: 'user-1',
 				source: 'assistant',
 			}),
@@ -1169,7 +1276,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 		const { service } = setupAdd();
 
 		await expect(
-			service.addWorkflowTools(PROJECT_ID, SERVER_ID, ['wf-1', 'wf-2'], ACTOR, {
+			service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-1', 'wf-2'], ACTOR, {
 				toolName: 'shared_name',
 			}),
 		).rejects.toBeInstanceOf(BadRequestError);
@@ -1177,7 +1284,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 
 	it('rejects a duplicate custom tool name', async () => {
 		const { service, tools, workflows } = setupAdd();
-		tools.listByServer.mockResolvedValue([
+		tools.listByVersion.mockResolvedValue([
 			mock<McpServerTool>({ targetId: 'wf-other', toolName: 'taken_name' }),
 		]);
 		workflows.describe.mockResolvedValue({
@@ -1189,7 +1296,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 		});
 
 		await expect(
-			service.addWorkflowTools(PROJECT_ID, SERVER_ID, ['wf-1'], ACTOR, {
+			service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-1'], ACTOR, {
 				toolName: 'taken_name',
 			}),
 		).rejects.toBeInstanceOf(McpServerToolNameTakenError);
@@ -1210,7 +1317,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 			nodeNames: [],
 		});
 
-		await service.addWorkflowTools(PROJECT_ID, SERVER_ID, ['wf-1'], ACTOR, {
+		await service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-1'], ACTOR, {
 			allowDraft: true,
 			draftSource: 'ai',
 			inputDescriptions: {
@@ -1220,23 +1327,27 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 			},
 		});
 
-		expect(tools.addWorkflowTools).toHaveBeenCalledWith(SERVER_ID, [
-			expect.objectContaining({
-				workflowId: 'wf-1',
-				toolData: {
-					inputs: {
-						campaignId: { mode: 'ai', description: 'The ID of the campaign.', required: false },
+		expect(tools.addWorkflowTools).toHaveBeenCalledWith(
+			fakeDraft(SERVER_ID),
+			[
+				expect.objectContaining({
+					workflowId: 'wf-1',
+					toolData: {
+						inputs: {
+							campaignId: { mode: 'ai', description: 'The ID of the campaign.', required: false },
+						},
 					},
-				},
-			}),
-		]);
+				}),
+			],
+			{},
+		);
 	});
 
 	it('rejects input descriptions when adding more than one workflow', async () => {
 		const { service } = setupAdd();
 
 		await expect(
-			service.addWorkflowTools(PROJECT_ID, SERVER_ID, ['wf-1', 'wf-2'], ACTOR, {
+			service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-1', 'wf-2'], ACTOR, {
 				inputDescriptions: { campaignId: 'The ID of the campaign.' },
 			}),
 		).rejects.toBeInstanceOf(BadRequestError);
@@ -1250,8 +1361,8 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 		const servers = mock<McpServerRepository>();
 		const tools = mock<McpServerToolRepository>();
 		const { workflows, textDrafts } = mockMcpServerPorts();
-		servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-		tools.listByServer.mockResolvedValue([mock<McpServerTool>({ toolName: 'get_campaign' })]);
+		servers.findInProject.mockResolvedValue(serverRecord());
+		tools.listByVersion.mockResolvedValue([mock<McpServerTool>({ toolName: 'get_campaign' })]);
 		textDrafts.isAvailable.mockResolvedValue(true);
 		textDrafts.draft.mockResolvedValue({
 			status: 'drafted',
@@ -1276,6 +1387,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			fakeMcpServerDrafts(),
 		);
 
 		const result = await service.draftWorkflowTool(
@@ -1307,8 +1419,8 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 		const servers = mock<McpServerRepository>();
 		const tools = mock<McpServerToolRepository>();
 		const { workflows, textDrafts } = mockMcpServerPorts();
-		servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-		tools.listByServer.mockResolvedValue([]);
+		servers.findInProject.mockResolvedValue(serverRecord());
+		tools.listByVersion.mockResolvedValue([]);
 		textDrafts.isAvailable.mockResolvedValue(true);
 		textDrafts.draft.mockResolvedValue({
 			status: 'drafted',
@@ -1340,6 +1452,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			fakeMcpServerDrafts(),
 		);
 
 		const first = await service.draftWorkflowTool(
@@ -1378,6 +1491,7 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 		const now = new Date();
 		const tool = mock<McpServerTool>({
 			id: TOOL_ID,
+			key: TOOL_ID,
 			serverId: SERVER_ID,
 			kind: 'workflow',
 			targetId: 'workflow-1',
@@ -1389,9 +1503,9 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 			createdAt: now,
 			updatedAt: now,
 		});
-		servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-		tools.findInServer.mockResolvedValue(tool);
-		tools.updateInServer.mockImplementation(async (_serverId, _toolId, changes) => ({
+		servers.findInProject.mockResolvedValue(serverRecord());
+		tools.findInVersion.mockResolvedValue(tool);
+		tools.updateInVersion.mockImplementation(async (_serverId, _toolId, changes) => ({
 			...tool,
 			...changes,
 		}));
@@ -1432,6 +1546,7 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
+			fakeMcpServerDrafts(),
 		);
 		return { service, tools };
 	}
@@ -1440,6 +1555,7 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 		const { service, tools } = setupUpdate();
 
 		await service.updateTool(
+			USER,
 			PROJECT_ID,
 			SERVER_ID,
 			TOOL_ID,
@@ -1456,18 +1572,23 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 			ACTOR,
 		);
 
-		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
-			toolData: {
-				inputs: {
-					campaign_id: { mode: 'ai', description: 'The ID.', required: true },
-					days: { mode: 'fixed', value: 30 },
-					active: { mode: 'fixed', value: false },
-					tags: { mode: 'fixed', value: ['q4'] },
-					filters: { mode: 'fixed', value: { tier: 1 } },
-					extra: { mode: 'fixed', value: 'anything' },
+		expect(tools.updateInVersion).toHaveBeenCalledWith(
+			FAKE_DRAFT_VERSION_ID,
+			TOOL_ID,
+			{
+				toolData: {
+					inputs: {
+						campaign_id: { mode: 'ai', description: 'The ID.', required: true },
+						days: { mode: 'fixed', value: 30 },
+						active: { mode: 'fixed', value: false },
+						tags: { mode: 'fixed', value: ['q4'] },
+						filters: { mode: 'fixed', value: { tier: 1 } },
+						extra: { mode: 'fixed', value: 'anything' },
+					},
 				},
 			},
-		});
+			{},
+		);
 	});
 
 	it.each([
@@ -1481,6 +1602,7 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 
 		await expect(
 			service.updateTool(
+				USER,
 				PROJECT_ID,
 				SERVER_ID,
 				TOOL_ID,
@@ -1490,7 +1612,7 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 				ACTOR,
 			),
 		).rejects.toBeInstanceOf(BadRequestError);
-		expect(tools.updateInServer).not.toHaveBeenCalled();
+		expect(tools.updateInVersion).not.toHaveBeenCalled();
 	});
 });
 
@@ -1504,16 +1626,17 @@ describe('McpServerToolsService.removeTool', () => {
 			const tools = mock<McpServerToolRepository>();
 			const events = mock<EventService>();
 			const { workflows, textDrafts } = mockMcpServerPorts();
-			servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
-			tools.findInServer.mockResolvedValue(
+			servers.findInProject.mockResolvedValue(serverRecord());
+			tools.findInVersion.mockResolvedValue(
 				mock<McpServerTool>({
 					id: TOOL_ID,
+					key: TOOL_ID,
 					serverId: SERVER_ID,
 					kind: 'workflow',
 					createdAt: new Date('2026-12-04T11:50:00.000Z'),
 				}),
 			);
-			tools.deleteInServer.mockResolvedValue(true);
+			tools.deleteInVersion.mockResolvedValue(true);
 			const service = new McpServerToolsService(
 				servers,
 				tools,
@@ -1524,11 +1647,12 @@ describe('McpServerToolsService.removeTool', () => {
 				mock<AgentToolPort>(),
 				mock<NodeToolPort>(),
 				mock<SkillPort>(),
+				fakeMcpServerDrafts(),
 			);
 
 			await service.removeTool(PROJECT_ID, SERVER_ID, TOOL_ID, ACTOR);
 
-			expect(tools.deleteInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID);
+			expect(tools.deleteInVersion).toHaveBeenCalledWith(FAKE_DRAFT_VERSION_ID, TOOL_ID, {});
 			expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-removed', {
 				...ACTOR,
 				serverId: SERVER_ID,
@@ -1539,5 +1663,480 @@ describe('McpServerToolsService.removeTool', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+});
+
+describe('McpServerToolsService builder action failure events', () => {
+	const TOOL_ID = '8a4e32f0-2f89-4c8d-90a2-000000000001';
+	const UI_ACTOR = { userId: 'user-1', source: 'ui' as const };
+	const ASSISTANT_ACTOR = { userId: 'user-1', source: 'assistant' as const, threadId: 'thread-1' };
+	const MCP_ACTOR = { userId: 'user-1', source: 'mcp' as const };
+
+	function setupFailureTest() {
+		const servers = mock<McpServerRepository>();
+		const tools = mock<McpServerToolRepository>();
+		const { workflows, textDrafts, agents, nodes, skills } = mockMcpServerPorts();
+		const events = mock<EventService>();
+
+		servers.findInProject.mockResolvedValue(serverRecord());
+		tools.listByVersion.mockResolvedValue([]);
+		tools.listByVersionAndKind.mockResolvedValue([]);
+		agents.canAddAgents.mockResolvedValue(true);
+
+		const service = new McpServerToolsService(
+			servers,
+			tools,
+			workflows,
+			textDrafts,
+			events,
+			mock<Logger>(),
+			agents,
+			nodes,
+			skills,
+			fakeMcpServerDrafts(),
+		);
+		return { service, servers, tools, workflows, agents, nodes, skills, events };
+	}
+
+	it('emits add_tool failure with toolKind "workflow" and rethrows exact error', async () => {
+		const { service, tools, events } = setupFailureTest();
+		tools.listByVersion.mockResolvedValue([
+			mock<McpServerTool>({ kind: 'workflow', targetId: 'wf-1', toolName: 'my_tool' }),
+		]);
+
+		await expect(
+			service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-1'], UI_ACTOR),
+		).rejects.toBeInstanceOf(McpServerWorkflowToolTakenError);
+
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+			...UI_ACTOR,
+			action: 'add_tool',
+			errorReason: 'conflict',
+			errorName: 'McpServerWorkflowToolTakenError',
+			serverId: SERVER_ID,
+			toolKind: 'workflow',
+		});
+	});
+
+	it('emits add_tool permission failure with toolKind "agent" when user lacks agent permission', async () => {
+		const { service, agents, events } = setupFailureTest();
+		agents.canAddAgents.mockResolvedValue(false);
+
+		await expect(
+			service.addAgentTool(mock<User>(), PROJECT_ID, SERVER_ID, 'agent-1', ASSISTANT_ACTOR),
+		).rejects.toBeInstanceOf(ForbiddenError);
+
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+			...ASSISTANT_ACTOR,
+			action: 'add_tool',
+			errorReason: 'permission',
+			errorName: 'ForbiddenError',
+			serverId: SERVER_ID,
+			toolKind: 'agent',
+		});
+	});
+
+	it('emits add_tool validation failure with toolKind "node" when node check fails', async () => {
+		const { service, nodes, events } = setupFailureTest();
+		nodes.check.mockResolvedValue({ ok: false, message: 'Bad node configuration' });
+		const node = {
+			name: 'Slack',
+			nodeType: 'n8n-nodes-base.slack',
+			nodeTypeVersion: 1,
+			nodeParameters: {},
+			credentials: {},
+		};
+
+		await expect(
+			service.addNodeTool(mock<User>(), PROJECT_ID, SERVER_ID, node, MCP_ACTOR),
+		).rejects.toBeInstanceOf(BadRequestError);
+
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+			...MCP_ACTOR,
+			action: 'add_tool',
+			errorReason: 'validation',
+			errorName: 'BadRequestError',
+			serverId: SERVER_ID,
+			toolKind: 'node',
+		});
+	});
+
+	it('emits add_tool conflict failure with toolKind "skill" when skill is already added', async () => {
+		const { service, tools, events } = setupFailureTest();
+		tools.listByVersionAndKind.mockResolvedValue([
+			mock<McpServerTool>({ kind: 'skill', targetId: 'skill-1' }),
+		]);
+
+		await expect(
+			service.addSkills(mock<User>(), PROJECT_ID, SERVER_ID, ['skill-1'], UI_ACTOR),
+		).rejects.toBeInstanceOf(McpServerSkillTakenError);
+
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+			...UI_ACTOR,
+			action: 'add_tool',
+			errorReason: 'conflict',
+			errorName: 'McpServerSkillTakenError',
+			serverId: SERVER_ID,
+			toolKind: 'skill',
+		});
+	});
+
+	it('emits update_tool failure without toolKind on updateNodeTool when tool cannot be found', async () => {
+		const { service, tools, events } = setupFailureTest();
+		tools.findInVersion.mockResolvedValue(null);
+		const node = {
+			name: 'Slack',
+			nodeType: 'n8n-nodes-base.slack',
+			nodeTypeVersion: 1,
+			nodeParameters: {},
+			credentials: {},
+		};
+
+		await expect(
+			service.updateNodeTool(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID, node, UI_ACTOR),
+		).rejects.toBeInstanceOf(McpServerToolNotFoundError);
+
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+			...UI_ACTOR,
+			action: 'update_tool',
+			errorReason: 'not_found',
+			errorName: 'McpServerToolNotFoundError',
+			serverId: SERVER_ID,
+		});
+	});
+
+	it('sends no failure event when updateTool saved the change and the response read throws', async () => {
+		const { service, tools, agents, events } = setupFailureTest();
+		const tool = mock<McpServerTool>({
+			id: TOOL_ID,
+			key: TOOL_ID,
+			serverId: SERVER_ID,
+			kind: 'agent',
+			targetId: 'agent-1',
+			toolName: 'old_name',
+		});
+		tools.findInVersion.mockResolvedValue(tool);
+		tools.updateInVersion.mockResolvedValue(tool);
+		const readError = new Error('read failed');
+		agents.describe.mockRejectedValue(readError);
+
+		await expect(
+			service.updateTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'renamed' }, UI_ACTOR),
+		).rejects.toBe(readError);
+
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith(
+			'mcp-server-tool-updated',
+			expect.objectContaining({ serverId: SERVER_ID, toolId: TOOL_ID }),
+		);
+	});
+
+	it('emits remove_tool failure without serverId when the id is not a valid id', async () => {
+		const { service, events } = setupFailureTest();
+
+		await expect(
+			service.removeTool(PROJECT_ID, 'not a valid id', TOOL_ID, UI_ACTOR),
+		).rejects.toBeInstanceOf(McpServerNotFoundError);
+
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+			...UI_ACTOR,
+			action: 'remove_tool',
+			errorReason: 'not_found',
+			errorName: 'McpServerNotFoundError',
+		});
+	});
+
+	it('emits update_tool failure without toolKind when tool cannot be found', async () => {
+		const { service, tools, events } = setupFailureTest();
+		tools.findInVersion.mockResolvedValue(null);
+
+		await expect(
+			service.updateTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'renamed' }, UI_ACTOR),
+		).rejects.toBeInstanceOf(McpServerToolNotFoundError);
+
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+			...UI_ACTOR,
+			action: 'update_tool',
+			errorReason: 'not_found',
+			errorName: 'McpServerToolNotFoundError',
+			serverId: SERVER_ID,
+		});
+	});
+
+	it('emits update_tool failure with toolKind once the tool is loaded', async () => {
+		const { service, tools, events } = setupFailureTest();
+		tools.findInVersion.mockResolvedValue(
+			mock<McpServerTool>({ id: TOOL_ID, serverId: SERVER_ID, kind: 'node' }),
+		);
+
+		await expect(
+			service.updateTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'renamed' }, UI_ACTOR),
+		).rejects.toBeInstanceOf(McpServerNodeToolTextFixedError);
+
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+			...UI_ACTOR,
+			action: 'update_tool',
+			errorReason: 'validation',
+			errorName: 'McpServerNodeToolTextFixedError',
+			serverId: SERVER_ID,
+			toolKind: 'node',
+		});
+	});
+
+	it('emits update_tool conflict failure with toolKind and rethrows the exact error', async () => {
+		const { service, tools, events } = setupFailureTest();
+		const nameTaken = new McpServerToolNameTakenError();
+		tools.findInVersion.mockResolvedValue(
+			mock<McpServerTool>({ id: TOOL_ID, serverId: SERVER_ID, kind: 'workflow' }),
+		);
+		tools.updateInVersion.mockRejectedValue(nameTaken);
+
+		await expect(
+			service.updateTool(
+				USER,
+				PROJECT_ID,
+				SERVER_ID,
+				TOOL_ID,
+				{ toolName: 'taken_name' },
+				MCP_ACTOR,
+			),
+		).rejects.toBe(nameTaken);
+
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+			...MCP_ACTOR,
+			action: 'update_tool',
+			errorReason: 'conflict',
+			errorName: 'McpServerToolNameTakenError',
+			serverId: SERVER_ID,
+			toolKind: 'workflow',
+		});
+	});
+
+	it('emits remove_tool failure without toolKind when tool is missing, and with toolKind on later failure', async () => {
+		const { service, tools, events } = setupFailureTest();
+		tools.findInVersion.mockResolvedValue(null);
+
+		await expect(
+			service.removeTool(PROJECT_ID, SERVER_ID, TOOL_ID, UI_ACTOR),
+		).rejects.toBeInstanceOf(McpServerToolNotFoundError);
+
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+			...UI_ACTOR,
+			action: 'remove_tool',
+			errorReason: 'not_found',
+			errorName: 'McpServerToolNotFoundError',
+			serverId: SERVER_ID,
+		});
+
+		events.emit.mockClear();
+		const unexpected = new Error('db timeout');
+		tools.findInVersion.mockResolvedValue(
+			mock<McpServerTool>({ id: TOOL_ID, serverId: SERVER_ID, kind: 'skill' }),
+		);
+		tools.deleteInVersion.mockRejectedValue(unexpected);
+
+		await expect(service.removeTool(PROJECT_ID, SERVER_ID, TOOL_ID, ASSISTANT_ACTOR)).rejects.toBe(
+			unexpected,
+		);
+
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+			...ASSISTANT_ACTOR,
+			action: 'remove_tool',
+			errorReason: 'unexpected',
+			errorName: 'Error',
+			serverId: SERVER_ID,
+			toolKind: 'skill',
+		});
+	});
+});
+
+describe('McpServerToolsService workflow tool permissions', () => {
+	const TOOL_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a02';
+	const ACTOR = { userId: 'user-1', source: 'ui' as const };
+
+	function setupForbidden() {
+		const servers = mock<McpServerRepository>();
+		const tools = mock<McpServerToolRepository>();
+		const events = mock<EventService>();
+		const { workflows, textDrafts, agents, nodes, skills } = mockMcpServerPorts();
+		const tool = mock<McpServerTool>({
+			id: TOOL_ID,
+			key: TOOL_ID,
+			serverId: SERVER_ID,
+			kind: 'workflow',
+			targetId: 'wf-1',
+			toolName: 'my_tool',
+			description: 'Old',
+			draftSource: 'edited',
+			toolData: null,
+			position: 0,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		});
+		servers.findInProject.mockResolvedValue(serverRecord());
+		tools.findInVersion.mockResolvedValue(tool);
+		tools.updateInVersion.mockResolvedValue(tool);
+		workflows.canAddWorkflows.mockResolvedValue(false);
+		workflows.check.mockResolvedValue({ callable: true });
+		textDrafts.isAvailable.mockResolvedValue(true);
+
+		const service = new McpServerToolsService(
+			servers,
+			tools,
+			workflows,
+			textDrafts,
+			events,
+			mock<Logger>(),
+			agents,
+			nodes,
+			skills,
+			fakeMcpServerDrafts(),
+		);
+		return { service, tools, tool, workflows, textDrafts, events };
+	}
+
+	it('rejects listCandidates and findCandidates without workflow permissions', async () => {
+		const { service, workflows } = setupForbidden();
+
+		await expect(service.listCandidates(USER, PROJECT_ID, SERVER_ID)).rejects.toBeInstanceOf(
+			ForbiddenError,
+		);
+		await expect(
+			service.findCandidates(USER, PROJECT_ID, SERVER_ID, { limit: 10 }),
+		).rejects.toBeInstanceOf(ForbiddenError);
+		expect(workflows.list).not.toHaveBeenCalled();
+	});
+
+	it('rejects workflowNames without workflow permissions', async () => {
+		const { service, workflows } = setupForbidden();
+
+		await expect(service.workflowNames(USER, PROJECT_ID, ['wf-1'])).rejects.toBeInstanceOf(
+			ForbiddenError,
+		);
+		expect(workflows.list).not.toHaveBeenCalled();
+	});
+
+	it('rejects addWorkflowTools without workflow permissions and emits a failure event', async () => {
+		const { service, tools, workflows, events } = setupForbidden();
+
+		await expect(
+			service.addWorkflowTools(USER, PROJECT_ID, SERVER_ID, ['wf-1'], ACTOR),
+		).rejects.toBeInstanceOf(ForbiddenError);
+
+		expect(workflows.describe).not.toHaveBeenCalled();
+		expect(tools.addWorkflowTools).not.toHaveBeenCalled();
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+			...ACTOR,
+			action: 'add_tool',
+			errorReason: 'permission',
+			errorName: 'ForbiddenError',
+			serverId: SERVER_ID,
+			toolKind: 'workflow',
+		});
+	});
+
+	it('rejects draftWorkflowTool and workflow draftTool without workflow permissions', async () => {
+		const { service, workflows, textDrafts } = setupForbidden();
+
+		await expect(
+			service.draftWorkflowTool(USER, PROJECT_ID, SERVER_ID, { workflowId: 'wf-1' }, ACTOR),
+		).rejects.toBeInstanceOf(ForbiddenError);
+		await expect(
+			service.draftTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, ACTOR),
+		).rejects.toBeInstanceOf(ForbiddenError);
+
+		expect(workflows.describe).not.toHaveBeenCalled();
+		expect(textDrafts.draft).not.toHaveBeenCalled();
+	});
+
+	it('rejects input changes on updateTool without workflow permissions while keeping text edits', async () => {
+		const { service, tools, workflows } = setupForbidden();
+
+		await expect(
+			service.updateTool(
+				USER,
+				PROJECT_ID,
+				SERVER_ID,
+				TOOL_ID,
+				{ inputs: { days: { mode: 'fixed', value: 7 } } },
+				ACTOR,
+			),
+		).rejects.toBeInstanceOf(ForbiddenError);
+		expect(workflows.listInputs).not.toHaveBeenCalled();
+		expect(tools.updateInVersion).not.toHaveBeenCalled();
+
+		await service.updateTool(
+			USER,
+			PROJECT_ID,
+			SERVER_ID,
+			TOOL_ID,
+			{ description: 'Updated' },
+			ACTOR,
+		);
+		expect(tools.updateInVersion).toHaveBeenCalledWith(
+			FAKE_DRAFT_VERSION_ID,
+			TOOL_ID,
+			{ description: 'Updated', draftSource: 'edited' },
+			{},
+		);
+	});
+
+	it.each([
+		['add', false],
+		['inputs', false],
+		['text', true],
+		['remove', true],
+	] as const)('checks a restore with a workflow %s change', async (change, allowed) => {
+		const { service, tools, tool } = setupForbidden();
+		const restored = mock<McpServerTool>({
+			...tool,
+			id: 'earlier-row',
+			description: 'Earlier description',
+			toolData: change === 'inputs' ? { inputs: { days: { mode: 'fixed', value: 7 } } } : null,
+		});
+		tools.listByVersion.mockImplementation(async (versionId) => {
+			if (versionId === SERVER_VERSION_ID) return change === 'add' ? [] : [tool];
+			return change === 'remove' ? [] : [restored];
+		});
+
+		const result = service.assertCanRestoreAgents(USER, {
+			projectId: PROJECT_ID,
+			serverId: SERVER_ID,
+			versionId: 'earlier-version',
+			draftVersionId: SERVER_VERSION_ID,
+		});
+		if (allowed) await expect(result).resolves.toBeUndefined();
+		else await expect(result).rejects.toBeInstanceOf(ForbiddenError);
+	});
+});
+
+describe('McpServerToolsService.liveDependencies', () => {
+	it('records the latest version of each skill, and null for a deleted skill', async () => {
+		const tools = mock<McpServerToolRepository>();
+		const skills = mock<SkillPort>();
+		const { workflows: ports, textDrafts } = mockMcpServerPorts();
+		tools.listByVersion.mockResolvedValue([
+			mock<McpServerTool>({ kind: 'skill', targetId: 'skill-1' }),
+			mock<McpServerTool>({ kind: 'skill', targetId: 'skill-gone' }),
+		]);
+		skills.liveVersionIds.mockResolvedValue(new Map([['skill-1', 'skill-version-3']]));
+		const service = new McpServerToolsService(
+			mock<McpServerRepository>(),
+			tools,
+			ports,
+			textDrafts,
+			mock<EventService>(),
+			mock<Logger>(),
+			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
+			skills,
+			fakeMcpServerDrafts(),
+		);
+
+		const ctx = { trx: mock<Transaction>() };
+		await expect(service.liveDependencies(PROJECT_ID, 'version-1', ctx)).resolves.toEqual([
+			{ kind: 'skill', id: 'skill-1', versionId: 'skill-version-3' },
+			{ kind: 'skill', id: 'skill-gone', versionId: null },
+		]);
+		expect(skills.liveVersionIds).toHaveBeenCalledWith(['skill-1', 'skill-gone'], ctx);
 	});
 });

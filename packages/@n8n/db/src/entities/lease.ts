@@ -1,4 +1,4 @@
-import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
+import { Column, Entity, Index, PrimaryGeneratedColumn } from '@n8n/typeorm';
 
 import { DateTimeColumn, JsonColumn, WithTimestamps } from './abstract-entity';
 import { bigintStringToNumber } from '../utils/transformers';
@@ -6,12 +6,19 @@ import { bigintStringToNumber } from '../utils/transformers';
 /** One lease that should exist in a kind, and its current holder, if any. */
 @Entity({ name: 'lease' })
 @Index(['leaseKind', 'leaseSessionId'])
+@Index(['leaseKind', 'workflowId', 'nodeId'])
 export class Lease extends WithTimestamps {
-	@PrimaryColumn({ type: 'varchar', length: 24 })
+	@PrimaryGeneratedColumn()
+	id: number;
+
+	@Column({ type: 'varchar', length: 24 })
 	leaseKind: string;
 
-	@PrimaryColumn({ type: 'varchar', length: 255 })
-	key: string;
+	@Column({ type: 'varchar', length: 36, nullable: true })
+	workflowId: string | null;
+
+	@Column({ type: 'varchar', length: 64, nullable: true })
+	nodeId: string | null;
 
 	@JsonColumn()
 	data: Record<string, unknown>;
@@ -33,6 +40,9 @@ export class Lease extends WithTimestamps {
 
 	@DateTimeColumn({ nullable: true })
 	revokedAt: Date | null;
+
+	@DateTimeColumn({ nullable: true })
+	removedAt: Date | null;
 
 	@Column({ type: 'int', default: 0 })
 	failedStartAttempts: number;

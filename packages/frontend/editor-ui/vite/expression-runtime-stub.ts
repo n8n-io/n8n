@@ -20,6 +20,7 @@ export {
 	SecurityViolationError,
 	SyntaxError,
 	HostCallError,
+	RuntimeRestartingError,
 } from '../../../@n8n/expression-runtime/src/types';
 
 export {

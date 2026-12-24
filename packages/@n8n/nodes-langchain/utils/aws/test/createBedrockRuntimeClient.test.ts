@@ -25,11 +25,13 @@ describe('createBedrockRuntimeClient', () => {
 	let server: http.Server;
 	let port: number;
 	let requestCount = 0;
+	let lastAuthorizationHeader: string | undefined;
 	const originalEnv = { ...process.env };
 
 	beforeAll(async () => {
-		server = http.createServer((_req, res) => {
+		server = http.createServer((req, res) => {
 			requestCount++;
+			lastAuthorizationHeader = req.headers.authorization;
 			res.writeHead(200, { 'content-type': 'application/json' });
 			res.end(JSON.stringify(CONVERSE_RESPONSE));
 		});
@@ -48,6 +50,7 @@ describe('createBedrockRuntimeClient', () => {
 
 	beforeEach(() => {
 		requestCount = 0;
+		lastAuthorizationHeader = undefined;
 		process.env = { ...originalEnv };
 		delete process.env.HTTP_PROXY;
 		delete process.env.http_proxy;
@@ -108,6 +111,20 @@ describe('createBedrockRuntimeClient', () => {
 			expect.anything(),
 			expect.any(Function),
 		);
+	});
+
+	it.each([
+		{ name: 'with no bedrock token in the environment', bedrockToken: undefined },
+		{ name: 'with a bedrock token in the environment', bedrockToken: 'environment-token' },
+	])('signs runtime requests with SigV4 $name', async ({ bedrockToken }) => {
+		if (bedrockToken === undefined) delete process.env.AWS_BEARER_TOKEN_BEDROCK;
+		else process.env.AWS_BEARER_TOKEN_BEDROCK = bedrockToken;
+
+		await converse(`http://127.0.0.1:${port}`, allowAllFilter);
+
+		expect(lastAuthorizationHeader).toMatch(/^AWS4-HMAC-SHA256 /);
+		// The scheme alone is sent for any key the SDK finds, so name the one we passed in
+		expect(lastAuthorizationHeader).toContain('Credential=a/');
 	});
 
 	it('leaves the default endpoint outside the egress filter', async () => {

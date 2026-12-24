@@ -11,6 +11,7 @@ export const SUPPORTED_PRODUCTION_MCP_TRIGGERS = {
 	[WEBHOOK_NODE_TYPE]: 'Webhook Trigger',
 	[FORM_TRIGGER_NODE_TYPE]: 'Form Trigger',
 	[CHAT_TRIGGER_NODE_TYPE]: 'Chat Trigger',
+	[EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE]: 'When Executed by Another Workflow Trigger',
 };
 
 /**

@@ -1,4 +1,3 @@
-import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import {
 	AgentJsonConfigBaseSchema,
 	AgentModelSchema,
@@ -8,7 +7,7 @@ import {
 import type { ZodObject, ZodRawShape } from 'zod';
 import { z } from 'zod';
 
-import { jsonSchemaToCompactText } from '../../json-config/schema-text-serializer';
+import { zodSchemaToCompactText } from '../../json-config/schema-text-serializer';
 
 const BuilderPromptMemoryWorkerModelSchema = z.object({
 	model: AgentModelSchema,
@@ -77,6 +76,10 @@ export function getConfigRulesSection(): string {
   \`config.promptCaching: { "enabled": true, "anthropic": { "ttl": "5m" } }\`
   (\`"5m"\` or \`"1h"\`, default \`"1h"\`).
 - \`config.maxIterations\` caps the number of agent loop iterations per run. Do not set or change this unless the user explicitly asks.
+- If a tool call requires approval, do not add a separate text confirmation for
+  the same action to the agent instructions unless the user explicitly asks for
+  a separate step. The approval request asks for the decision. The agent can
+  still ask for missing inputs before it calls the tool.
 - Fresh agents need real \`instructions\` before config is written. \`model\`
   may be \`""\` and \`credential\` omitted in a draft while LLM setup is
   pending; fill both from a \`agent_builder_resolve_llm\` result before publishing.`;
@@ -84,7 +87,7 @@ export function getConfigRulesSection(): string {
 
 export function getSchemaReferenceSection(): string {
 	const zodSchema: ZodObject<ZodRawShape> = BuilderPromptAgentJsonConfigSchema;
-	const jsonSchemaText = jsonSchemaToCompactText(zodSchemaToJsonSchema(zodSchema));
+	const jsonSchemaText = zodSchemaToCompactText(zodSchema);
 	return `\
 #### Config Schema Reference
 

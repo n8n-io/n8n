@@ -122,6 +122,11 @@ const DEFAULT_LICENSE_RESPONSE: { data: ILicenseReadResponse } = {
 		license: {
 			planId: '',
 			planName: 'Community',
+			expiresAt: null,
+			lastRenewalAttemptAt: null,
+			lastRenewalSuccessAt: null,
+			lastRenewalError: null,
+			renewalFailingSince: null,
 		},
 	},
 };
@@ -142,6 +147,11 @@ const DEFAULT_POST_RESPONSE: { data: ILicensePostResponse } = {
 		license: {
 			planId: '',
 			planName: 'Community',
+			expiresAt: null,
+			lastRenewalAttemptAt: null,
+			lastRenewalSuccessAt: null,
+			lastRenewalError: null,
+			renewalFailingSince: null,
 		},
 		managementToken: '',
 	},

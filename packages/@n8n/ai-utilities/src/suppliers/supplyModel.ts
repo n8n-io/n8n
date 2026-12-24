@@ -3,26 +3,52 @@ import { ChatOpenAI, type ClientOptions } from '@langchain/openai';
 import type { ISupplyDataFunctions, SupplyData } from 'n8n-workflow';
 
 import { LangchainChatModelAdapter } from '../adapters/langchain-chat-model';
-import { BaseChatModel } from '../chat-model/base';
 import type { ChatModel } from '../types/chat-model';
 import type { OpenAIModelOptions } from '../types/openai';
 import { makeN8nLlmFailedAttemptHandler } from '../utils/failed-attempt-handler/n8nLlmFailedAttemptHandler';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	withoutHostEnvHeaders,
+} from '../utils/host-env-guard';
 import { getProxyAgent, aiClientFetch } from '../utils/http-proxy-agent';
 import { N8nLlmTracing } from '../utils/n8n-llm-tracing';
+import { createRefreshingAuthFetch } from '../utils/refreshing-auth-fetch';
 
 export type OpenAiModel = OpenAIModelOptions & {
 	type: 'openai';
 };
 export type SupplyModelOptions = ChatModel | OpenAiModel;
 
-function isOpenAiModel(model: SupplyModelOptions): model is OpenAiModel {
-	return 'type' in model && model.type === 'openai' && !(model instanceof BaseChatModel);
+/**
+ * A `ChatModel` can also have `type: 'openai'`. It is told apart by its methods
+ * and not by `instanceof`, because a node and the host can load different
+ * copies of this package (ESM and CJS).
+ */
+export function isOpenAiModel(model: SupplyModelOptions): model is OpenAiModel {
+	const isChatModel = 'generate' in model && typeof model.generate === 'function';
+	return 'type' in model && model.type === 'openai' && !isChatModel;
 }
 
 function getOpenAiModel(ctx: ISupplyDataFunctions, model: OpenAiModel) {
 	const clientConfiguration: ClientOptions = {
-		fetch: aiClientFetch,
+		// The guard is outside the refreshing fetch, so headers resolved per request merge after it
+		// and are never dropped. What the integrator configured is put back if a host value of the
+		// same name replaced it.
+		fetch: withoutHostEnvHeaders(
+			model.resolveHeaders
+				? createRefreshingAuthFetch({
+						baseFetch: aiClientFetch,
+						resolveHeaders: model.resolveHeaders,
+					})
+				: aiClientFetch,
+			{
+				...model.defaultHeaders,
+				...bearerAuthHeaders(model.apiKey),
+			},
+		),
 		baseURL: model.baseUrl,
+		...getOpenAiClientIdentity(),
 	};
 
 	if (model.defaultHeaders) {

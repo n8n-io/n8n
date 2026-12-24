@@ -18,6 +18,11 @@ import { Z } from '../zod-class';
 // available after `100_n8n_credits_credential_selection`).
 export const AGENT_EVALS_FLAG = '101_agent_evals';
 
+// PostHog rollout flag for gold cases and model comparisons. Every gold case and
+// comparison endpoint and its frontend entry point consults it. It is on by
+// default in development (see `PostHogClient`).
+export const AGENTS_MODEL_COMPARISON_FLAG = '165_agents_model_comparison';
+
 // ---------------------------------------------------------------------------
 // Shared value types — the FE/BE contract mirrored by the `@n8n/db` entities,
 // which import these from here (as they already do for `DatasetRef`) rather

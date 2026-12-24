@@ -1,0 +1,14 @@
+type: object
+properties:
+  kind:
+    type: string
+    enum:
+      - community
+  nodeType:
+    type: string
+  packageUrl:
+    type: string
+required:
+  - kind
+  - nodeType
+  - packageUrl

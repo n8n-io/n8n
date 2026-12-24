@@ -5,6 +5,7 @@ export interface InstalledTypeRestrictionsProvider {
 	/** `null` when no policy was evaluated, for example when policies are not licensed. */
 	describeRestrictions(input: {
 		nodeTypes: readonly string[];
+		credentialTypes: readonly string[];
 	}): Promise<PackagePolicyRestrictions | null>;
 }
 
@@ -18,6 +19,7 @@ export class InstalledTypeRestrictionsProxy implements InstalledTypeRestrictions
 
 	async describeRestrictions(input: {
 		nodeTypes: readonly string[];
+		credentialTypes: readonly string[];
 	}): Promise<PackagePolicyRestrictions | null> {
 		return (await this.provider?.describeRestrictions(input)) ?? null;
 	}
