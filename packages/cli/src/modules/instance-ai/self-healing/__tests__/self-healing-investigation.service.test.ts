@@ -1,6 +1,7 @@
 import type { SelfHealingConfigurationRepository } from '../database/self-healing-configuration.repository';
 import type { SelfHealingConfigurationService } from '../self-healing-configuration.service';
 import type { SelfHealingConfiguration } from '../database/self-healing-configuration.entity';
+import { ModelStreamStallError } from '@n8n/agents';
 import type { WorkflowSuggestionBaseline } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { InstanceAiConfig } from '@n8n/config';
@@ -16,6 +17,7 @@ import { BadRequestError, ConflictError, ForbiddenError } from '@n8n/errors';
 import { selfHealingOutputSchema, type CredentialResolutionResult } from '@n8n/instance-ai';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { RetryError } from 'ai';
 import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
@@ -27,6 +29,7 @@ import type { WorkflowSuggestionService } from '../../workflow-suggestions/workf
 import type { SelfHealingInvestigation } from '../database/self-healing-investigation.entity';
 import type { SelfHealingInvestigationRepository } from '../database/self-healing-investigation.repository';
 import type { SelfHealingResult } from '../database/self-healing-result.entity';
+import { assistantCreditsExhaustedError } from '../../turn-setup/assistant-credits';
 import type { SelfHealingRunResult } from '../self-healing-run';
 import { SelfHealingRunner } from '../self-healing-runner.service';
 import type { SelfHealingExecutionReferenceService } from '../self-healing-execution-reference.service';
@@ -560,6 +563,9 @@ describe('SelfHealingInvestigationService', () => {
 		delete run.output;
 
 		await expect(startAndFinish()).rejects.toBe(run.error);
+		expect(tracked(SELF_HEALING_FINISHED_INVESTIGATION)).toEqual([
+			expect.objectContaining({ termination_reason: 'errored', error_code: 'permission_denied' }),
+		]);
 		await vi.waitFor(() =>
 			expect(investigations.finishWithoutResult).toHaveBeenCalledWith(investigation.id),
 		);
@@ -732,8 +738,13 @@ describe('SelfHealingInvestigationService', () => {
 	});
 
 	it('releases the claim if the queue refuses the turn', async () => {
-		runtime.startInternalTurn.mockRejectedValue(new Error('Unavailable'));
+		runtime.startInternalTurn.mockRejectedValue(
+			Object.assign(new Error('Unavailable'), { code: 'ECONNREFUSED' }),
+		);
 		await service.start(input);
+		expect(tracked(SELF_HEALING_FINISHED_INVESTIGATION)).toEqual([
+			expect.objectContaining({ termination_reason: 'not_started', error_code: 'network_error' }),
+		]);
 		await vi.waitFor(() =>
 			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id),
 		);
@@ -864,6 +875,7 @@ describe('SelfHealingInvestigationService', () => {
 				turns: 3,
 				credits_charged: 2,
 			});
+			expect(finished).not.toHaveProperty('error_code');
 			expect(SELF_HEALING_FINISHED_INVESTIGATION.getValidationError(finished)).toBeNull();
 		});
 
@@ -951,16 +963,68 @@ describe('SelfHealingInvestigationService', () => {
 			}
 		});
 
+		it('reports the run error when the first attempt to finish the investigation fails', async () => {
+			run.status = 'errored';
+			run.error = assistantCreditsExhaustedError();
+			const cleanupError = new Error('Database unavailable');
+			investigations.finishWithoutResult.mockRejectedValueOnce(cleanupError);
+
+			await expect(startAndFinish()).rejects.toBe(cleanupError);
+
+			expect(tracked(SELF_HEALING_FINISHED_INVESTIGATION)).toEqual([
+				expect.objectContaining({ termination_reason: 'errored', error_code: 'quota_exhausted' }),
+			]);
+		});
+
+		it.each([
+			['quota_exhausted', assistantCreditsExhaustedError()],
+			[
+				'quota_exhausted',
+				new RetryError({
+					message: 'Retry failed',
+					reason: 'errorNotRetryable',
+					errors: [{ statusCode: 503 }, assistantCreditsExhaustedError()],
+				}),
+			],
+			['quota_exhausted', { statusCode: 403, cause: assistantCreditsExhaustedError() }],
+			['authentication_failed', { statusCode: 401 }],
+			['permission_denied', { response: { status: 403 } }],
+			['rate_limited', { status: 429 }],
+			['timeout', { cause: { code: 'ETIMEDOUT' } }],
+			['timeout', new ModelStreamStallError(30_000)],
+			['dns_failed', { code: 'ENOTFOUND' }],
+			['network_error', new TypeError('Fetch failed', { cause: { code: 'ECONNRESET' } })],
+			['unknown', { errorCode: 'private value', message: 'quota_exhausted' }],
+			['unknown', undefined],
+		] as const)('reports %s for an errored run', async (code, error) => {
+			run.status = 'errored';
+			run.error = error;
+
+			await startAndFinish();
+
+			const [finished] = tracked(SELF_HEALING_FINISHED_INVESTIGATION);
+			expect(finished).toMatchObject({
+				outcome: 'no_result',
+				termination_reason: 'errored',
+				error_code: code,
+			});
+			expect(SELF_HEALING_FINISHED_INVESTIGATION.getValidationError(finished)).toBeNull();
+		});
+
 		it.each([
 			['invalid_candidate', new BadRequestError('The candidate file is unavailable.')],
 			['workflow_changed', new ConflictError('Changed.')],
-			['save_failed', new Error('Database unavailable.')],
+			['save_failed', new Error('Database unavailable.', { cause: { code: 'ETIMEDOUT' } })],
 		])('reports %s when a valid answer is not saved', async (reason, error) => {
 			results.complete.mockRejectedValue(error);
 			await expect(startAndFinish()).rejects.toThrow(error);
 			await vi.waitFor(() =>
 				expect(tracked(SELF_HEALING_FINISHED_INVESTIGATION)).toEqual([
-					expect.objectContaining({ outcome: 'no_result', termination_reason: reason }),
+					expect.objectContaining({
+						outcome: 'no_result',
+						termination_reason: reason,
+						...(reason === 'save_failed' && { error_code: 'timeout' }),
+					}),
 				]),
 			);
 		});
