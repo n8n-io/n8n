@@ -1,7 +1,6 @@
 import { INLINE_SUB_AGENT_ID } from '@n8n/agents';
 import type { AgentSessionStopResponse } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { ExecutionsConfig } from '@n8n/config';
 import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
@@ -9,7 +8,8 @@ import { NotFoundError } from '@n8n/errors';
 import { Publisher } from '@n8n/backend-services';
 
 import { AgentExecutionThreadRepository } from './repositories/agent-execution-thread.repository';
-import { AgentExecutionService } from './agent-execution.service';
+import { AgentClusterService } from './agent-cluster.service';
+import { AgentExecutionService, type DurableStopRequest } from './agent-execution.service';
 import { AgentChatExecutionService } from './agent-chat-execution.service';
 import { AgentMessageQueueService } from './agent-message-queue.service';
 import { AgentQueuedTestStreamService } from './agent-queued-test-stream.service';
@@ -24,7 +24,7 @@ export class AgentSessionStopService {
 		private readonly executionService: AgentExecutionService,
 		private readonly messageQueue: AgentMessageQueueService,
 		private readonly publisher: Publisher,
-		private readonly executionsConfig: ExecutionsConfig,
+		private readonly cluster: AgentClusterService,
 		private readonly systemAgents: SystemAgentRegistry,
 		private readonly chatExecutionService: AgentChatExecutionService,
 		private readonly queuedStreams: AgentQueuedTestStreamService,
@@ -33,7 +33,20 @@ export class AgentSessionStopService {
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 		private readonly wakeupTimerService?: AgentWakeupTimerService,
 		private readonly logger?: Logger,
-	) {}
+	) {
+		this.executionService.onDurableStopRequest((request) => this.applyDurableStop(request));
+	}
+
+	/** Apply a stop request that the heartbeat of a local turn found on its row. */
+	private applyDurableStop({ executionId, agentId, threadId, stopRequest }: DurableStopRequest) {
+		if (stopRequest === 'session') {
+			this.onStopSession({ agentId, threadId, executionIds: [executionId], queueIds: [] });
+			return;
+		}
+		if (!this.chatExecutionService.abortLocalExecution(executionId, stopRequest)) {
+			this.executionService.stopExecution(executionId);
+		}
+	}
 
 	async stopSession(
 		projectId: string,
@@ -79,7 +92,7 @@ export class AgentSessionStopService {
 		const payload = { agentId, threadId, executionIds, queueIds };
 		this.onStopSession(payload);
 		try {
-			if (this.executionsConfig.mode === 'queue') {
+			if (this.cluster.shouldRelayAcrossProcesses()) {
 				await this.publisher.publishCommand({
 					command: 'stop-agent-session',
 					payload,
@@ -125,7 +138,7 @@ export class AgentSessionStopService {
 			this.chatExecutionService.stopSessionExecutions(agentId, threadId, [executionId]);
 			return true;
 		}
-		if (this.executionsConfig.mode !== 'queue') return false;
+		if (!this.cluster.shouldRelayAcrossProcesses()) return false;
 
 		await this.publisher.publishCommand({
 			command: 'stop-agent-session',
@@ -159,7 +172,7 @@ export class AgentSessionStopService {
 					queueIds,
 				};
 				this.onStopSession(payload);
-				if (this.executionsConfig.mode === 'queue')
+				if (this.cluster.shouldRelayAcrossProcesses())
 					await this.publisher.publishCommand({ command: 'stop-agent-session', payload });
 				if (thread.agentId)
 					await this.chatExecutionService.cancelProjectSessionWork(thread.agentId, thread.id);

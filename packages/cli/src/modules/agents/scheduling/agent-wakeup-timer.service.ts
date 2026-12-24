@@ -100,13 +100,13 @@ const isBusyWakeError = (error: unknown) =>
 	error instanceof LockAcquisitionTimeoutError ||
 	(error instanceof OperationalError && error.message.includes('deferring wakeup timer'));
 
-function validateWakeAt(wakeAt: Date): void {
+export function validateWakeAt(wakeAt: Date, nowMs: number = Date.now()): void {
 	const wakeMs = wakeAt.getTime();
 	if (!Number.isFinite(wakeMs)) {
 		throw new UserError('Wake time must be a valid timestamp.');
 	}
 
-	const delayMs = wakeMs - Date.now();
+	const delayMs = wakeMs - nowMs;
 	if (delayMs < WAKEUP_MIN_DELAY_MS) {
 		throw new UserError(
 			`Wake time must be at least ${Math.ceil(WAKEUP_MIN_DELAY_MS / 1000)} seconds in the future.`,
@@ -118,7 +118,7 @@ function validateWakeAt(wakeAt: Date): void {
 	}
 }
 
-function validateReason(rawReason: string): string {
+export function validateReason(rawReason: string): string {
 	const reason = rawReason.trim();
 	if (!reason) {
 		throw new UserError('Wakeup reason must not be empty.');
@@ -131,7 +131,7 @@ function validateReason(rawReason: string): string {
 	return reason;
 }
 
-function validateMetadata(
+export function validateMetadata(
 	metadata: Record<string, unknown> | null | undefined,
 ): Record<string, unknown> | null {
 	if (metadata === undefined || metadata === null) return null;

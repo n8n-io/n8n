@@ -600,6 +600,7 @@ describe('GlobalConfig', () => {
 			runtimeBackoffSeconds: 5,
 			handoverSeconds: 30,
 			disarmGraceSeconds: 10,
+			shutdownGraceSeconds: 10,
 			syncLockSeconds: 30,
 			fullPassSeconds: 300,
 		},
@@ -850,6 +851,10 @@ describe('GlobalConfig', () => {
 			channelReconcileIntervalSeconds: 60,
 			webhookChannelRateLimit: 300,
 			whatsAppAllowTemporaryToken: false,
+			runOnWorkers: false,
+			workerConcurrency: 30,
+			mainMaxTurns: 20,
+			turnTimeoutSeconds: 0,
 		},
 	} satisfies GlobalConfigShape;
 
@@ -1370,6 +1375,7 @@ describe('GlobalConfig', () => {
 			['N8N_LEASES_RUNTIME_BACKOFF_SECONDS', 'runtimeBackoffSeconds', 5, 2_147_483],
 			['N8N_LEASES_HANDOVER_SECONDS', 'handoverSeconds', 30, 2_147_483],
 			['N8N_LEASES_DISARM_GRACE_SECONDS', 'disarmGraceSeconds', 10, 2_147_483],
+			['N8N_LEASES_SHUTDOWN_GRACE_SECONDS', 'shutdownGraceSeconds', 10, 2_147_483],
 			['N8N_LEASES_SYNC_LOCK_SECONDS', 'syncLockSeconds', 30, 2_147_483],
 			['N8N_LEASES_FULL_PASS_SECONDS', 'fullPassSeconds', 300, 2_147_483],
 		] as const;

@@ -6,7 +6,7 @@ import {
 	NodeOperationError,
 	jsonParse,
 } from 'n8n-workflow';
-import type { z } from 'zod/v3';
+import type { z } from 'zod';
 
 function makeAllPropertiesRequired(schema: JSONSchema7): JSONSchema7 {
 	function isPropertySchema(property: unknown): property is JSONSchema7 {
@@ -65,9 +65,11 @@ export function generateSchemaFromExample(
 	return schema;
 }
 
-export function convertJsonSchemaToZod<T extends z.ZodTypeAny = z.ZodTypeAny>(schema: JSONSchema7) {
+export function convertJsonSchemaToZod<T extends z.ZodType = z.ZodType>(schema: JSONSchema7) {
 	return jsonSchemaToZod<T>(schema);
 }
+
+export { toolSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
 
 export function throwIfToolSchema(ctx: IExecuteFunctions, error: Error) {
 	if (error?.message?.includes('tool input did not match expected schema')) {
@@ -77,4 +79,18 @@ export function throwIfToolSchema(ctx: IExecuteFunctions, error: Error) {
 			This is most likely because some of your tools are configured to require a specific schema. This is not supported by Conversational Agent. Remove the schema from the tool configuration or use Tools agent instead.`,
 		);
 	}
+}
+
+/**
+ * The kind of a zod 3 or a zod 4 schema in lower case, for example `object` or `number`.
+ * `instanceof` against zod classes matches only one of the two versions.
+ */
+export function zodKind(schema: unknown): string | undefined {
+	if (typeof schema !== 'object' || schema === null) return undefined;
+	const internals = schema as {
+		_zod?: { def?: { type?: unknown } };
+		_def?: { typeName?: unknown };
+	};
+	const kind = internals._zod?.def?.type ?? internals._def?.typeName;
+	return typeof kind === 'string' ? kind.replace(/^Zod/, '').toLowerCase() : undefined;
 }

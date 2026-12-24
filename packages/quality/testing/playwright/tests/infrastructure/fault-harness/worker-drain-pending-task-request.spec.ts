@@ -1,30 +1,27 @@
-import { expect, test } from '@playwright/test';
+import { expect, test as base } from '@playwright/test';
 
 import {
 	below,
 	chain,
 	FILES,
-	hook,
 	is,
 	nodes,
-	HarnessStack,
-	Scenario,
 	signal,
-	stopAllStacks,
+	scenarioFixture,
+	type ScenarioFixtures,
 	waitForExit,
 	webhookPath,
 } from '@n8n/fault-harness';
 
 const GRACE_S = 10;
 
-test.afterEach(async () => await stopAllStacks());
+const test = base.extend<ScenarioFixtures>({ scenario: scenarioFixture });
 
 test(
 	'worker drain: a task request no runner accepts ends inside the shutdown window',
 	{ annotation: [{ type: 'owner', description: 'Core Execution' }] },
-	async () => {
-		const harness = await HarnessStack.start({
-			name: 'pending-request',
+	async ({ scenario }) => {
+		const { s, harness } = await scenario('worker-drain-pending-task-request', {
 			workers: 1,
 			runners: 'external',
 			scale: 3,
@@ -40,68 +37,64 @@ test(
 				},
 			],
 		});
-		const s = new Scenario('worker-drain-pending-task-request', harness, test.info().outputPath());
 
-		await s.run(test.info(), async () => {
-			await harness.api.signIn();
-			const path = webhookPath('pending');
-			const workflowId = await harness.api.createWorkflow(
-				chain('pending request', [
-					nodes.webhook(path),
-					nodes.code('Code', 'return [{ json: { ok: true } }];'),
-				]),
-			);
+		await harness.api.signIn();
+		const path = webhookPath('pending');
+		const workflowId = await harness.api.createWorkflow(
+			chain('pending request', [
+				nodes.webhook(path),
+				nodes.code('Code', 'return [{ json: { ok: true } }];'),
+			]),
+		);
 
-			const runner = harness.runner();
-			await s.step('runner-killed', async () => {
-				await signal(runner, 'SIGKILL');
-				await waitForExit(runner, 30_000);
-			});
+		const runner = harness.runner();
+		await s.step('runner-killed', async () => {
+			await signal(runner, 'SIGKILL');
+			await waitForExit(runner, 30_000);
+		});
 
-			const worker = harness.worker(1);
-			const hit = hook([worker], 'task-requested').waitHit(30_000);
-			const response = await s.step('webhook', async () => await harness.api.webhook(path));
-			expect(response.status, `webhook response: ${response.body}`).toBe(200);
-			s.mark('task-requested', (await hit).detail);
-			const [executionId] = await harness.db.executionsOf(workflowId);
+		const worker = harness.worker(1);
+		const hit = harness.hook('task-requested', [worker]).waitHit(30_000);
+		const response = await s.step('webhook', async () => await harness.api.webhook(path));
+		expect(response.status, `webhook response: ${response.body}`).toBe(200);
+		s.mark('task-requested', (await hit).detail);
+		const [executionId] = await harness.db.executionsOf(workflowId);
 
-			const sigtermAt = await signal(worker, 'SIGTERM');
-			s.mark('sigterm');
-			const exit = await waitForExit(worker, (GRACE_S + 30) * 1000);
-			s.mark('exited', exit);
-			const execution = await harness.db.waitForExecution(executionId, 15_000);
-			const requestTimedOut = await harness.db.executionDataContains(
-				executionId,
-				'Task request timed out',
-			);
-			const bull = await harness.redis.bull();
-			const logs = await s.collectLogs();
+		const sigtermAt = await signal(worker, 'SIGTERM');
+		s.mark('sigterm');
+		const exit = await waitForExit(worker, (GRACE_S + 30) * 1000);
+		s.mark('exited', exit);
+		const execution = await harness.db.waitForExecution(executionId, 15_000);
+		const requestTimedOut = await harness.db.executionDataContains(
+			executionId,
+			'Task request timed out',
+		);
+		const bull = await harness.redis.bull();
+		const logs = await s.collectLogs();
 
-			s.set({
-				executionId,
-				execution,
-				requestTimedOut,
-				bull,
-				shutdownTimedOut: logs['worker-1'].includes('Shutdown timed out after'),
-				exitCode: exit?.exitCode ?? null,
-				exitAfterSigtermMs: exit ? exit.exitedAt - sigtermAt : null,
-			});
+		s.set({
+			executionId,
+			execution,
+			requestTimedOut,
+			bull,
+			shutdownTimedOut: logs['worker-1'].includes('Shutdown timed out after'),
+			exitCode: exit?.exitCode ?? null,
+			exitAfterSigtermMs: exit ? exit.exitedAt - sigtermAt : null,
+		});
 
-			const failed = s.verify({
-				after: [
-					['worker exit code', exit?.exitCode, is(0)],
-					['exit inside the window', s.result.exitAfterSigtermMs, below(GRACE_S * 1000)],
-					['shutdown timed out', s.result.shutdownTimedOut, is(false)],
-					['execution status', execution.status, is('error')],
-					['execution failed on its task request', requestTimedOut, is(true)],
-				],
-				before: [
-					['shutdown timed out', s.result.shutdownTimedOut, is(true)],
-					['worker exit code', exit?.exitCode, is(1)],
-					['execution failed on its task request', requestTimedOut, is(false)],
-				],
-			});
-			expect(failed).toEqual([]);
+		s.verify({
+			after: [
+				['worker exit code', exit?.exitCode, is(0)],
+				['exit inside the window', s.result.exitAfterSigtermMs, below(GRACE_S * 1000)],
+				['shutdown timed out', s.result.shutdownTimedOut, is(false)],
+				['execution status', execution.status, is('error')],
+				['execution failed on its task request', requestTimedOut, is(true)],
+			],
+			before: [
+				['shutdown timed out', s.result.shutdownTimedOut, is(true)],
+				['worker exit code', exit?.exitCode, is(1)],
+				['execution failed on its task request', requestTimedOut, is(false)],
+			],
 		});
 	},
 );

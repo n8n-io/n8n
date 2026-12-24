@@ -30,7 +30,7 @@ describe('InstanceAiThreadTabsService', () => {
 		repository.findState.mockResolvedValue(state);
 
 		await expect(service.getState(THREAD_ID, USER_ID)).resolves.toEqual(state);
-		expect(repository.findState).toHaveBeenCalledWith(THREAD_ID, USER_ID);
+		expect(repository.findState).toHaveBeenCalledWith(THREAD_ID, USER_ID, {});
 	});
 
 	it('returns stored tabs that were saved before previewOpen existed, and keeps previewOpen when present', async () => {
@@ -60,7 +60,7 @@ describe('InstanceAiThreadTabsService', () => {
 	it('saves the tabs for the user and thread', async () => {
 		await service.saveState(THREAD_ID, USER_ID, state);
 
-		expect(repository.saveState).toHaveBeenCalledWith(THREAD_ID, USER_ID, state);
+		expect(repository.saveState).toHaveBeenCalledWith(THREAD_ID, USER_ID, state, {});
 	});
 
 	describe('showArtifactTab', () => {
@@ -71,7 +71,12 @@ describe('InstanceAiThreadTabsService', () => {
 				name: 'Sync',
 			});
 
-			expect(repository.updateState).toHaveBeenCalledWith(THREAD_ID, USER_ID, expect.any(Function));
+			expect(repository.updateState).toHaveBeenCalledWith(
+				THREAD_ID,
+				USER_ID,
+				expect.any(Function),
+				{},
+			);
 			const update = repository.updateState.mock.calls[0][2];
 			expect(update(state)).toEqual({
 				tabs: [...state.tabs, { type: 'workflow', id: 'wf-1', name: 'Sync' }],

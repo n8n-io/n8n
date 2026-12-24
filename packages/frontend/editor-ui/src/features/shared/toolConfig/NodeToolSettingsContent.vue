@@ -114,7 +114,10 @@ const nodeTypeDescription = computed(() => {
 	if (!props.initialNode) {
 		return null;
 	}
-	const description = nodeTypesStore.getNodeType(props.initialNode.type);
+	const description = nodeTypesStore.getNodeType(
+		props.initialNode.type,
+		props.initialNode.typeVersion,
+	);
 	if (!description) return null;
 
 	const withFilteredOperations = props.hiddenOperations?.length

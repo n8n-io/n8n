@@ -5,6 +5,7 @@ import type { ChatUI } from '../../../types/assistant';
 
 export default {
 	title: 'Areas/Assistant/ToolMessage',
+	tags: ['visual'],
 	component: ToolMessage,
 	parameters: {
 		docs: {

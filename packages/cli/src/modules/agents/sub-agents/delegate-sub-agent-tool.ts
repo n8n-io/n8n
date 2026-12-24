@@ -112,6 +112,11 @@ export function createN8nDelegateSubAgentTool(options: CreateN8nDelegateSubAgent
 					...runContext,
 					ctx: getRunOperationContext(request.parentHostContext),
 					...(parentEpisodicScope !== undefined ? { parentEpisodicScope } : {}),
+					// The redaction setting of the calling workflow rides the host
+					// metadata of the parent, the same as the sandbox scope does.
+					...(request.parentHostMetadata?.approvalArgumentsRedacted === true
+						? { approvalArgumentsRedacted: true }
+						: {}),
 					planTask: readPlanTaskContext(request.parentHostMetadata),
 					...rootBudgetSession(runContext, parentBudget, request.parentThreadId),
 					...(request.parentExecutionCounter !== undefined

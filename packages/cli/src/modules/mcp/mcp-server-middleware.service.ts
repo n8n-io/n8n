@@ -15,20 +15,22 @@ import {
 import type { SecurityContext } from '@n8n/permissions';
 import { NextFunction, Response, Request } from 'express';
 
-import { JwtService, TelemetryProxy } from '@n8n/backend-services';
+import { JwtService } from '@n8n/backend-services';
 import type { AuthFailureReason, TelemetryAuthContext } from '@n8n/backend-services/auth';
 
 import { OAuthClientUsageService } from '@/modules/oauth-server/oauth-client-usage.service';
 
 import { McpServerApiKeyService, type McpApiKeyResult } from './mcp-api-key.service';
+import { McpConnectionTelemetry } from './mcp-connection-telemetry.service';
 import { McpProtectedResource } from './mcp-protected-resource';
-import {
-	USER_CONNECTED_TO_MCP_EVENT,
-	UNAUTHORIZED_ERROR_MESSAGE,
-	MCP_ACCESS_DISABLED_ERROR_MESSAGE,
-} from './mcp.constants';
+import { UNAUTHORIZED_ERROR_MESSAGE, MCP_ACCESS_DISABLED_ERROR_MESSAGE } from './mcp.constants';
 import type { McpAuthenticatedRequest } from './mcp.types';
-import { getClientInfo, getProtocolVersion, isConnectionHandshake } from './mcp.utils';
+import {
+	getClientInfo,
+	getProtocolVersion,
+	getRequestCategory,
+	isConnectionHandshake,
+} from './mcp.utils';
 
 /** Pipeline reasons that have their own value in the MCP connection telemetry. */
 const TELEMETRY_REASONS: Partial<Record<RefusalReason, AuthFailureReason>> = {
@@ -82,7 +84,7 @@ export class McpServerMiddlewareService {
 		private readonly admission: ResourceAdmission,
 		private readonly userRepository: UserRepository,
 		private readonly jwtService: JwtService,
-		private readonly telemetry: TelemetryProxy,
+		private readonly telemetry: McpConnectionTelemetry,
 		private readonly logger: Logger,
 		private readonly clientUsage: OAuthClientUsageService,
 	) {}
@@ -101,7 +103,8 @@ export class McpServerMiddlewareService {
 
 			// Handshakes only — HEAD/GET probes of a hidden server aren't
 			// connection attempts worth tracking.
-			if (isConnectionHandshake(req.body)) {
+			const category = getRequestCategory(req);
+			if (isConnectionHandshake(category)) {
 				this.trackFailedConnection(req, MCP_ACCESS_DISABLED_ERROR_MESSAGE, 404);
 			}
 
@@ -193,6 +196,8 @@ export class McpServerMiddlewareService {
 			context.subjectClaim?.sourceId === SYSTEM_TRUSTED_SOURCE_ID &&
 			typeof tokenId === 'string'
 		) {
+			mcpReq.mcpTokenId = tokenId;
+			if (req.method === 'POST') this.telemetry.trackAuthenticatedPost(tokenId);
 			this.clientUsage.recordUseWhenServed(res, {
 				userId: user.id,
 				clientId: context.clientId,
@@ -270,15 +275,21 @@ export class McpServerMiddlewareService {
 		context?: TelemetryAuthContext,
 	) {
 		const clientInfo = getClientInfo(req);
-		const payload = {
+		this.telemetry.trackConnection({
+			request_category: getRequestCategory(req),
 			mcp_connection_status: 'error',
 			error,
 			http_status: httpStatus,
 			client_name: clientInfo?.name,
 			client_version: clientInfo?.version,
 			protocol_version: getProtocolVersion(req),
-			...context,
-		};
-		this.telemetry.track(USER_CONNECTED_TO_MCP_EVENT, payload);
+			reason: context?.reason,
+			auth_type: context?.auth_type,
+			// API key verification can return a raw exception message.
+			error_details:
+				context?.auth_type === 'api_key' && context.error_details
+					? context.reason
+					: context?.error_details,
+		});
 	}
 }

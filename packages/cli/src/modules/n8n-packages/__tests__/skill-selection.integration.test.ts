@@ -14,11 +14,11 @@ import {
 } from '@n8n/backend-test-utils';
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { randomUUID } from 'node:crypto';
 
 import { CredentialTypes } from '@/credential-types';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 import { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
-import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import { AgentUpdateBroadcaster } from '@/modules/agents/agent-update-broadcaster';
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
 import { AgentPublishHistoryRepository } from '@/modules/agents/repositories/agent-publish-history.repository';
@@ -46,18 +46,21 @@ import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.s
 import { importPackageRequest } from './fixtures/import-request';
 import { streamToBuffer } from './utils/tar-support';
 import { buildWorkflowCallingSubWorkflow } from './utils/test-builders';
-import { SkillImporter } from '../entities/skill/skill-importer';
+import { PackageSkillSnapshots } from '../engine/package-skill-snapshots';
+import { applySelectedSkills } from '../engine/package-skill-plan';
 import { N8nPackagesService } from '../n8n-packages.service';
 import { TarPackageReader } from '../io/tar/tar-package-reader';
 import { TarPackageWriter } from '../io/tar/tar-package-writer';
 import { N8nPackageParser } from '../engine/n8n-package-parser';
 import { ImportOrchestrator } from '../engine/import-orchestrator';
 import { PackageImportConfig } from '../n8n-packages.config';
-import type { SerializedSkill } from '../spec/serialized/skill.schema';
+import type {
+	SerializedVersionedSkill,
+	SerializedSkillSnapshot,
+} from '../spec/serialized/skill-snapshot.schema';
 import { parseSkillSnapshotPackage } from '../engine/skill-snapshot-package-parser';
 
 mockInstance(TelemetryProxy);
-mockInstance(AgentRuntimeCacheService);
 mockInstance(AgentUpdateBroadcaster);
 mockInstance(CredentialTypes).recognizes.mockReturnValue(true);
 const license = new LicenseMocker();
@@ -103,10 +106,48 @@ afterAll(async () => {
 	await testDb.terminate();
 });
 
-async function archive(skills: SerializedSkill[], version = '2', agentSkillIds?: string[]) {
+type SkillFixture = Pick<SerializedVersionedSkill, 'id' | 'scope'> &
+	Omit<SerializedSkillSnapshot, 'versionId'>;
+
+function versioned({ id, skill, frontmatter }: SkillFixture) {
+	const versionId = randomUUID();
+	return { id, currentVersionId: versionId, snapshots: [{ versionId, skill, frontmatter }] };
+}
+
+function skillEntry({ id, scope, skill }: SkillFixture) {
+	const target = scope === 'project' ? `project/skills/${id}` : `skills/${id}`;
+	return { id, name: skill.name, target };
+}
+
+async function review(
+	user: User,
+	selected: SkillFixture[],
+	deletedIds: string[] = [],
+	conflictPolicy: 'skip' | 'new-version' = 'new-version',
+) {
+	const request = importPackageRequest({ user, packageBuffer: Buffer.alloc(0), conflictPolicy });
+	const skills = selected.map((skill) => ({ ...versioned(skill), scope: skill.scope }));
+	const plan = await Container.get(PackageSkillSnapshots).plan(
+		request,
+		skills,
+		skills.map((skill) => ({
+			skill,
+			projectId: skill.scope === 'instance' ? null : destination.id,
+		})),
+		deletedIds,
+		[],
+		{ allowedProjectIds: new Set([destination.id]) },
+	);
+	return { ...plan, apply: async () => await applySelectedSkills(request, plan, []) };
+}
+
+async function archive(skills: SkillFixture[], version = '1', agentSkillIds?: string[]) {
 	const writer = new TarPackageWriter();
-	for (const skill of skills)
-		writer.writeFile(`skills/${skill.id}/skill.json`, JSON.stringify(skill));
+	const entries = skills.map((skill) => {
+		const entry = skillEntry(skill);
+		writer.writeFile(`${entry.target}/skill.json`, JSON.stringify(versioned(skill)));
+		return entry;
+	});
 	if (agentSkillIds) {
 		writer.writeFile(
 			'agents/imported/agent-metadata.json',
@@ -135,17 +176,17 @@ async function archive(skills: SerializedSkill[], version = '2', agentSkillIds?:
 			packageFormatVersion: version,
 			sourceN8nVersion: '2.0.0',
 			sourceId: 'source',
-			skills: skills.map(({ id, skill }) => ({ id, name: skill.name, target: `skills/${id}` })),
+			skills: entries,
 			...(agentSkillIds
 				? { agents: [{ id: 'imported-agent', name: 'Imported agent', target: 'agents/imported' }] }
 				: {}),
-			...(version === '2' ? { selectedSkillIds: skills.map(({ id }) => id) } : {}),
+			selectedSkillIds: skills.map(({ id }) => id),
 		}),
 	);
 	return await streamToBuffer(writer.finalize());
 }
 
-function packaged(id = 'skill_one', scope: 'project' | 'instance' = 'project'): SerializedSkill {
+function packaged(id = 'skill_one', scope: 'project' | 'instance' = 'project'): SkillFixture {
 	return {
 		id,
 		scope,
@@ -187,9 +228,14 @@ it.each(['project', 'instance'] as const)(
 		const packageBuffer = await streamToBuffer(exported.stream);
 		expect(exported.counts.skills).toBe(1);
 		const reader = new TarPackageReader(packageBuffer, new PackageImportConfig());
-		// Without Agent pins, a Skill selection keeps format 2, so older destinations can read it.
-		expect(await Container.get(N8nPackageParser).getManifest(reader)).toMatchObject({
-			packageFormatVersion: '2',
+		const manifest = await Container.get(N8nPackageParser).getManifest(reader);
+		const target = manifest.skills![0].target;
+		expect(target).toMatch(scope === 'project' ? /^project\/skills\/[^/]+$/ : /^skills\/[^/]+$/);
+		expect(
+			JSON.parse((await reader.readFile(`${target}/skill.json`)).toString()),
+		).not.toHaveProperty('scope');
+		expect(manifest).toMatchObject({
+			packageFormatVersion: '1',
 			selectedSkillIds: [id],
 		});
 		await deleteAllSkills();
@@ -340,8 +386,8 @@ it('exports a pinned Agent as a follower of the latest version without the previ
 	const parser = Container.get(N8nPackageParser);
 	const manifest = await parser.getManifest(reader);
 	expect(manifest.packageFormatVersion).toBe('1');
-	expect(await parser.getSkills(reader, manifest)).toEqual([
-		expect.objectContaining({ id, skill: expect.objectContaining({ instructions: 'Version 2.' }) }),
+	expect(await parser.getSkills(reader, manifest)).toMatchObject([
+		{ id, snapshots: [{ skill: { instructions: 'Version 2.' } }] },
 	]);
 	const [exportedAgent] = await parser.getAgents(reader);
 	expect(exportedAgent.config?.skills).toEqual([{ type: 'skill', id }]);
@@ -374,7 +420,7 @@ it.each([true, false])(
 			new PackageImportConfig(),
 		);
 		const manifest = await Container.get(N8nPackageParser).getManifest(reader);
-		expect(manifest.packageFormatVersion).toBe('2');
+		expect(manifest.packageFormatVersion).toBe('1');
 		const target = manifest.projects!.find(({ id }) => id === dependency.id)!.target;
 		expect(manifest.skills).toEqual([
 			expect.objectContaining({ id, target: expect.stringMatching(`^${target}/skills/`) }),
@@ -427,24 +473,16 @@ it.each([
 		});
 		const buffer = await streamToBuffer(exported.stream);
 		const reader = new TarPackageReader(buffer, new PackageImportConfig());
-		// Only an Agent pin needs Skill snapshots. A Skill selection alone keeps format 2.
-		if (pinned) {
-			const parsed = await parseSkillSnapshotPackage(reader);
-			expect(parsed.skills[0].snapshots).toEqual([
-				{ versionId: expect.any(String), skill: saved, frontmatter: content.frontmatter },
-			]);
-			expect(Object.keys(parsed.skills[0]).sort()).toEqual([
-				'currentVersionId',
-				'id',
-				'scope',
-				'snapshots',
-			]);
-		} else {
-			const parser = Container.get(N8nPackageParser);
-			const [skill] = await parser.getSkills(reader, await parser.getManifest(reader));
-			expect(skill).toMatchObject({ id, skill: saved, frontmatter: content.frontmatter });
-			expect(Object.keys(skill).sort()).toEqual(['frontmatter', 'id', 'scope', 'skill']);
-		}
+		const parsed = await parseSkillSnapshotPackage(reader);
+		expect(parsed.skills[0].snapshots).toEqual([
+			{ versionId: expect.any(String), skill: saved, frontmatter: content.frontmatter },
+		]);
+		expect(Object.keys(parsed.skills[0]).sort()).toEqual([
+			'currentVersionId',
+			'id',
+			'scope',
+			'snapshots',
+		]);
 		expect(await readSkillTables()).toEqual(before);
 		await deleteAllSkills();
 		if (agent) await Container.get(AgentRepository).delete(agent.id);
@@ -519,7 +557,7 @@ it.each([
 			new TarPackageReader(buffer, new PackageImportConfig()),
 		);
 		expect(manifest).toMatchObject({
-			packageFormatVersion: '2',
+			packageFormatVersion: '1',
 			selectedSkillIds: [id],
 			preferences: [expect.objectContaining({ id: preference.id })],
 		});
@@ -569,19 +607,15 @@ it('updates content and names through a new local version', async () => {
 	});
 });
 
-it('normalizes names before comparing content and rejects blank names before writes', async () => {
-	const skill = packaged();
-	skill.skill.name = `  ${content.name}  `;
-	const buffer = await archive([skill]);
-	await importSkills(buffer);
-	const repeated = await importSkills(buffer, { conflictPolicy: 'fail' });
-	expect(repeated.counts.skills).toMatchObject({ unchanged: 1, updated: 0 });
-	expect(await findLatestSkillVersion(skill.id)).toMatchObject({ name: content.name, version: 1 });
-	const blank = packaged('blank');
-	blank.skill.name = '   ';
-	await expect(importSkills(await archive([packaged('new'), blank]))).rejects.toThrow();
-	expect(await findSkillIds()).toEqual([skill.id]);
-});
+it.each(['  Writing guide  ', '   '])(
+	'rejects an invalid snapshot name %j before writes',
+	async (name) => {
+		const skill = packaged();
+		skill.skill.name = name;
+		await expect(importSkills(await archive([packaged('new'), skill]))).rejects.toThrow();
+		expect(await findSkillIds()).toEqual([]);
+	},
+);
 
 it('reports batch rename conflicts across scopes before applying the plan', async () => {
 	const projectSkill = packaged('project-skill');
@@ -694,7 +728,7 @@ it.each([false, true])(
 		const result = await importSkills(
 			await archive(
 				[instanceSkill, projectSkill],
-				'2',
+				'1',
 				both ? [projectSkill.id, instanceSkill.id] : [projectSkill.id],
 			),
 		);
@@ -801,12 +835,7 @@ it('requires the scope for each planned action', async () => {
 
 it('reports missing resource permission as a plan issue', async () => {
 	const member = await createMember();
-	const plan = await Container.get(SkillImporter).planSelected(
-		member,
-		[{ skill: packaged('instance', 'instance'), projectId: null }],
-		[],
-		'new-version',
-	);
+	const plan = await review(member, [packaged('instance', 'instance')]);
 	expect(plan.issues).toEqual([
 		expect.objectContaining({ type: 'skill-conflict', skillId: 'instance' }),
 	]);
@@ -821,11 +850,10 @@ it('reports missing resource permission as a plan issue', async () => {
 
 it('checks create access before reporting destination name conflicts', async () => {
 	const member = await createMember();
-	const importer = Container.get(SkillImporter);
-	const selected = [{ skill: packaged('incoming'), projectId: destination.id }];
-	const before = await importer.planSelected(member, selected, [], 'new-version');
+	const selected = [packaged('incoming')];
+	const before = await review(member, selected);
 	await createSkill({ id: 'existing', projectId: destination.id, content });
-	const after = await importer.planSelected(member, selected, [], 'new-version');
+	const after = await review(member, selected);
 	expect(after.issues).toEqual(before.issues);
 	expect(after.issues).toEqual([
 		{
@@ -834,18 +862,16 @@ it('checks create access before reporting destination name conflicts', async () 
 			message: 'You do not have permission to import this skill.',
 		},
 	]);
-	expect(after.writes.shared).toEqual([]);
 	expect(after.outcomes).toEqual([]);
 	expect(await findSkillIds()).toEqual(['existing']);
 });
 
 it('returns the same import issue for missing and unreadable Skills when writes are denied', async () => {
 	const member = await createMember();
-	const importer = Container.get(SkillImporter);
-	const selected = [{ skill: packaged('existing', 'instance'), projectId: null }];
-	const before = await importer.planSelected(member, selected, [], 'new-version');
+	const selected = [packaged('existing', 'instance')];
+	const before = await review(member, selected);
 	await createSkill({ id: 'existing', projectId: destination.id, content });
-	const after = await importer.planSelected(member, selected, [], 'new-version');
+	const after = await review(member, selected);
 	expect(after.issues).toEqual(before.issues);
 	expect(after.issues).toEqual([
 		{
@@ -854,21 +880,19 @@ it('returns the same import issue for missing and unreadable Skills when writes 
 			message: 'You do not have permission to import this skill.',
 		},
 	]);
-	expect(after.writes.shared).toEqual([]);
+	expect(after.outcomes).toEqual([]);
 });
 
 it('uses the same deletion result for missing and unreadable Skills', async () => {
 	const member = await createMember();
-	const importer = Container.get(SkillImporter);
-	const options = { allowedProjectIds: new Set<string>() };
-	const before = await importer.planSelected(member, [], ['existing'], 'new-version', options);
+	const before = await review(member, [], ['existing']);
 	await createSkill({ id: 'existing', projectId: destination.id, content });
-	const after = await importer.planSelected(member, [], ['existing'], 'new-version', options);
+	const after = await review(member, [], ['existing']);
 	expect(after.issues).toEqual(before.issues);
 	expect(after.issues).toEqual([]);
 	expect(after.removals).toEqual([]);
 	expect(after.outcomes).toEqual([]);
-	expect(await importer.applySelected(member, after)).toEqual([]);
+	expect((await after.apply()).outcomes).toEqual([]);
 	expect(await findSkill('existing')).not.toBeNull();
 });
 
@@ -908,7 +932,7 @@ it.each([false, true])(
 						type: 'skill-conflict',
 						skillId: skill.id,
 						message: allowed
-							? 'The Skill name conflicts with another Skill used by an Agent.'
+							? 'The chosen current name conflicts with another Skill used by a destination follower.'
 							: 'You do not have permission to import this skill.',
 					},
 				],
@@ -925,9 +949,8 @@ it('reports a consumer name conflict added after planning without consumer detai
 	const skill = packaged('instance', 'instance');
 	await importSkills(await archive([skill]));
 	skill.skill.name = 'Other guide';
-	const importer = Container.get(SkillImporter);
-	const plan = await importer.planSelected(owner, [{ skill, projectId: null }], [], 'new-version');
-	expect(await importer.renameIssues(plan.writes.shared)).toEqual([]);
+	const plan = await review(owner, [skill]);
+	expect(plan.issues).toEqual([]);
 	const other = await createSkill({ projectId: destination.id, content: { name: 'Other guide' } });
 	const agent = await createAgent({
 		name: 'Private consumer',
@@ -942,9 +965,7 @@ it('reports a consumer name conflict added after planning without consumer detai
 		],
 		{},
 	);
-	await expect(importer.applySelected(owner, plan)).rejects.toMatchObject({
-		message: 'The Skill name conflicts with another Skill used by an Agent.',
-	});
+	await expect(plan.apply()).rejects.toThrow('changed after planning');
 	expect(await findLatestSkillVersion(skill.id)).toMatchObject({ name: content.name, version: 1 });
 });
 
@@ -990,63 +1011,51 @@ it('removes only explicitly selected destination Skills', async () => {
 
 it('rechecks delete access before applying a reviewed plan', async () => {
 	await importSkills(await archive([packaged()]));
-	const importer = Container.get(SkillImporter);
-	const plan = await importer.planSelected(owner, [], ['skill_one'], 'new-version');
+	const plan = await review(owner, [], ['skill_one']);
 	expect(plan.issues).toEqual([]);
 	vi.spyOn(Container.get(SkillAccessService), 'requireAccess').mockRejectedValue(
 		new ForbiddenError('Access changed'),
 	);
-	await expect(importer.applySelected(owner, plan)).rejects.toThrow('Access changed');
+	await expect(plan.apply()).rejects.toThrow('Access changed');
 	expect(await findSkill('skill_one')).not.toBeNull();
 });
 
-it.each([
-	{ status: 'unchanged', withAgent: false },
-	{ status: 'skipped', withAgent: false },
-	{ status: 'unchanged', withAgent: true },
-	{ status: 'skipped', withAgent: true },
-])('keeps a $status source-managed Skill (Agent: $withAgent)', async ({ status, withAgent }) => {
-	const skill = packaged();
-	await importSkills(await archive([skill]));
-	vi.spyOn(Container.get(SkillService), 'isSourceManaged').mockResolvedValue(true);
-	if (status === 'skipped') skill.skill.instructions = 'Skip this edit';
-	const result = await importSkills(
-		await archive([skill], '2', withAgent ? [skill.id] : undefined),
-		{
-			conflictPolicy: status === 'skipped' ? 'skip' : 'new-version',
-		},
-	);
-	expect(result.skills).toEqual([expect.objectContaining({ localId: skill.id, status })]);
-	expect(await findLatestSkillVersion(skill.id)).toMatchObject({
-		version: 1,
-		instructions: content.instructions,
-	});
-});
-
-it.each([false, true])('rejects writes to source-managed Skills (Agent: %s)', async (withAgent) => {
-	const skill = packaged();
-	await importSkills(await archive([skill]));
-	vi.spyOn(Container.get(SkillService), 'isSourceManaged').mockResolvedValue(true);
-	skill.skill.instructions = 'New instructions';
-	await expect(
-		importSkills(await archive([skill], '2', withAgent ? [skill.id] : undefined)),
-	).rejects.toThrow('Import blocked');
-	expect(await findLatestSkillVersion(skill.id)).toMatchObject({ version: 1 });
-});
+it.each(['unchanged', 'skip', 'new-version'] as const)(
+	'rejects a source-managed destination even when the content policy is %s',
+	async (mode) => {
+		const skill = packaged();
+		const original = await archive([skill]);
+		await importSkills(original);
+		vi.spyOn(Container.get(SkillService), 'isSourceManaged').mockResolvedValue(true);
+		skill.skill.instructions = 'New instructions';
+		const buffer = mode === 'unchanged' ? original : await archive([skill]);
+		await expect(
+			importSkills(buffer, { conflictPolicy: mode === 'skip' ? 'skip' : 'new-version' }),
+		).rejects.toMatchObject({
+			meta: {
+				issues: expect.arrayContaining([
+					expect.objectContaining({
+						type: 'skill-conflict',
+						skillId: skill.id,
+						message: expect.stringContaining('managed by a source'),
+					}),
+				]),
+			},
+		});
+		expect(await findLatestSkillVersion(skill.id)).toMatchObject({
+			version: 1,
+			instructions: content.instructions,
+		});
+	},
+);
 
 it('detects edits between planning and applying', async () => {
 	await importSkills(await archive([packaged()]));
-	const importer = Container.get(SkillImporter);
 	const skill = packaged();
 	skill.skill.instructions = 'Reviewed instructions';
-	const plan = await importer.planSelected(
-		owner,
-		[{ skill, projectId: destination.id }],
-		[],
-		'new-version',
-	);
+	const plan = await review(owner, [skill]);
 	await createSkillVersion(skill.id, { ...content, instructions: 'A later edit' });
-	await expect(importer.applySelected(owner, plan)).rejects.toThrow('changed somewhere else');
+	await expect(plan.apply()).rejects.toThrow('changed after planning');
 	expect(await findLatestSkillVersion(skill.id)).toMatchObject({
 		version: 2,
 		instructions: 'A later edit',
@@ -1059,16 +1068,10 @@ it.each(['unchanged', 'skipped'] as const)(
 		const skill = packaged();
 		await importSkills(await archive([skill]));
 		if (status === 'skipped') skill.skill.instructions = 'Skip this change';
-		const importer = Container.get(SkillImporter);
-		const plan = await importer.planSelected(
-			owner,
-			[{ skill, projectId: destination.id }],
-			[],
-			'skip',
-		);
+		const plan = await review(owner, [skill], [], 'skip');
 		expect(plan.outcomes[0].status).toBe(status);
 		await createSkillVersion(skill.id, { ...content, instructions: 'Later edit' });
-		await expect(importer.applySelected(owner, plan)).rejects.toThrow('changed after planning');
+		await expect(plan.apply()).rejects.toThrow('changed after planning');
 		expect(await findLatestSkillVersion(skill.id)).toMatchObject({
 			version: 2,
 			instructions: 'Later edit',
@@ -1080,15 +1083,9 @@ it('rejects a source link added after planning', async () => {
 	const skill = packaged();
 	await importSkills(await archive([skill]));
 	skill.skill.instructions = 'Reviewed edit';
-	const importer = Container.get(SkillImporter);
-	const plan = await importer.planSelected(
-		owner,
-		[{ skill, projectId: destination.id }],
-		[],
-		'new-version',
-	);
+	const plan = await review(owner, [skill]);
 	vi.spyOn(Container.get(SkillService), 'isSourceManaged').mockResolvedValue(true);
-	await expect(importer.applySelected(owner, plan)).rejects.toThrow('now managed by a source');
+	await expect(plan.apply()).rejects.toThrow('changed after planning');
 	expect(await findLatestSkillVersion(skill.id)).toMatchObject({ version: 1 });
 });
 
@@ -1113,22 +1110,19 @@ it.each(['create', 'update', 'delete'] as const)(
 		if (action !== 'create') await importSkills(await archive([skill]));
 		const before = await findLatestSkillVersion(skill.id);
 		skill.skill.instructions = 'Reviewed instructions';
-		const importer = Container.get(SkillImporter);
-		const plan = await importer.planSelected(
-			owner,
-			action === 'delete' ? [] : [{ skill, projectId: destination.id }],
-			action === 'delete' ? [skill.id] : [],
-			'new-version',
-		);
+		const plan =
+			action === 'delete' ? await review(owner, [], [skill.id]) : await review(owner, [skill]);
 		expect(plan.issues).toEqual([]);
 
 		Container.get(InstanceWriteAccessService).setReadOnly(true);
-		await expect(importer.applySelected(owner, plan)).rejects.toThrow('protected instance');
+		await expect(plan.apply()).rejects.toThrow(
+			action === 'delete' ? 'protected instance' : 'changed after planning',
+		);
 		expect(await findLatestSkillVersion(skill.id)).toEqual(before);
 	},
 );
 
-it('reports unavailable Skills and rejects unsupported format versions', async () => {
+it('reports unavailable Skills before writing any data', async () => {
 	Container.get(ModuleRegistry).settings.set('agents', { enabled: false });
 	await expect(importSkills(await archive([packaged()]))).rejects.toMatchObject({
 		meta: {
@@ -1141,10 +1135,7 @@ it('reports unavailable Skills and rejects unsupported format versions', async (
 			],
 		},
 	});
-	Container.get(ModuleRegistry).settings.set('agents', { enabled: true });
-	await expect(importSkills(await archive([packaged()], '99'))).rejects.toThrow(
-		'Package format 99 is not supported. Update the destination n8n instance',
-	);
+
 	expect(await findSkillIds()).toEqual([]);
 });
 
@@ -1227,19 +1218,13 @@ it('keeps published pins and updates only consumers that follow latest', async (
 		{},
 	);
 	skill.skill.instructions = 'Use the new guide.';
-	const importer = Container.get(SkillImporter);
-	const plan = await importer.planSelected(
-		owner,
-		[{ skill, projectId: destination.id }],
-		[],
-		'new-version',
-	);
+	const plan = await review(owner, [skill]);
 	expect(plan.outcomes[0]).toMatchObject({ status: 'updated', followingAgentCount: 1 });
 	expect(await findLatestSkillVersion(skill.id)).toMatchObject({ version: 1 });
 	const refresh = vi
 		.spyOn(Container.get(SkillService), 'refreshFollowingAgents')
 		.mockResolvedValue();
-	await importer.applySelected(owner, plan);
+	await plan.apply();
 	expect(refresh).toHaveBeenCalledWith([follower.id]);
 	expect((await refs.readDraft(follower, {})).skills[skill.id].instructions).toBe(
 		'Use the new guide.',
@@ -1252,7 +1237,6 @@ it('keeps published pins and updates only consumers that follow latest', async (
 	);
 	await refs.replaceDraftRefs(follower, [], {});
 	await refs.replaceDraftRefs(pinned, [], {});
-	expect(await Container.get(SkillService).countFollowingAgents(skill.id)).toBe(0);
 	await expect(
 		importSkills(await archive([]), { deletedSkillIds: [skill.id] }),
 	).rejects.toMatchObject({
@@ -1265,13 +1249,7 @@ it('rechecks the destination scope before applying a reviewed plan', async () =>
 	const skill = packaged();
 	await importSkills(await archive([skill]));
 	skill.skill.instructions = 'New instructions';
-	const importer = Container.get(SkillImporter);
-	const plan = await importer.planSelected(
-		owner,
-		[{ skill, projectId: destination.id }],
-		[],
-		'new-version',
-	);
+	const plan = await review(owner, [skill]);
 	await Container.get(SkillService).moveTrusted(
 		skill.id,
 		{ projectId: null },
@@ -1279,7 +1257,7 @@ it('rechecks the destination scope before applying a reviewed plan', async () =>
 		{},
 		{ checkedSource: { projectId: destination.id } },
 	);
-	await expect(importer.applySelected(owner, plan)).rejects.toThrow('skill scope changed');
+	await expect(plan.apply()).rejects.toThrow('changed after planning');
 	expect(await findLatestSkillVersion(skill.id)).toMatchObject({ version: 1 });
 });
 
@@ -1401,11 +1379,11 @@ it('reports workflow and Skill conflicts together before writes', async () => {
 	});
 });
 
-it('reads legacy Skills collections without removing unselected destination Skills', async () => {
-	const { id } = await createSkill({ projectId: destination.id, content: { name: 'Keep' } });
-	const result = await importSkills(await archive([packaged()], '1'));
-	expect(result.counts.skills?.created).toBe(1);
-	expect(await findSkill(id)).not.toBeNull();
+it.each(['2', '3', '99'])('rejects format %s before writing Skills', async (version) => {
+	await expect(importSkills(await archive([packaged()], version))).rejects.toThrow(
+		`Package format ${version} is not supported. Expected format 1.`,
+	);
+	expect(await findSkillIds()).toEqual([]);
 });
 
 it('rejects invalid supporting file paths before creating Skills', async () => {
@@ -1439,11 +1417,47 @@ it('exports project Skills without Agents and retains an explicit empty collecti
 		new PackageImportConfig(),
 	);
 	expect(await Container.get(N8nPackageParser).getManifest(reader)).toMatchObject({
-		packageFormatVersion: '2',
+		packageFormatVersion: '1',
 		skills: [],
 		selectedSkillIds: [],
 	});
 });
+
+it.each([false, true])(
+	'previews and applies same-name project and instance Skills (include availability: %s)',
+	async (includeSkillAvailability) => {
+		process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
+		const project = await createTeamProject('Skills', owner);
+		const local = await createSkill({ projectId: project.id, content });
+		const global = await createSkill({ projectId: null, content });
+		const skillIds = [local.id, global.id];
+		const exported = await service.exportPackage({
+			user: owner,
+			projectIds: [project.id],
+			skillIds,
+			includeSkillAvailability,
+		});
+		const packageBuffer = await streamToBuffer(exported.stream);
+		await deleteAllSkills();
+		const plan = await service.planPackageSelection(
+			importPackageRequest({ user: owner, packageBuffer, conflictPolicy: 'new-version' }),
+			new TarPackageReader(packageBuffer, new PackageImportConfig()),
+			{ selectedProjectId: project.id, selectedWorkflowIds: [], selectedSkillIds: skillIds },
+			'check',
+		);
+		expect(plan.issues).toEqual([]);
+		expect(plan.skillPlan?.outcomes).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ localId: local.id, projectId: project.id }),
+				expect.objectContaining({ localId: global.id, projectId: null }),
+			]),
+		);
+		expect(await findSkillIds()).toEqual([]);
+		await service.applyPackagePlan(plan);
+		expect(await findSkill(local.id)).toMatchObject({ projectId: project.id });
+		expect(await findSkill(global.id)).toMatchObject({ projectId: null });
+	},
+);
 
 it('previews a project Skill selection without changing unselected Skills', async () => {
 	const project = await createTeamProject('Selected Skills', owner);

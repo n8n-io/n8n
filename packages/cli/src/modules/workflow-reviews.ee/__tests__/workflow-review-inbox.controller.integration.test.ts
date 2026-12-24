@@ -10,12 +10,14 @@ import type { Project, User, WorkflowReviewRequestState } from '@n8n/db';
 import {
 	UserRepository,
 	WorkflowRepository,
+	WorkflowReviewRequest,
 	WorkflowReviewRequestAuthorRepository,
 	WorkflowReviewRequestRepository,
 	WorkflowReviewRequestReviewerRepository,
 	WorkflowReviewRequestWorkflowRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource, type Repository } from '@n8n/typeorm';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { WorkflowReviewPolicyService } from '@/services/workflow-review-policy.service';
@@ -52,6 +54,7 @@ let memberAgent: SuperAgentTest;
 let viewerAgent: SuperAgentTest;
 
 let requestRepository: WorkflowReviewRequestRepository;
+let requestTable: Repository<WorkflowReviewRequest>;
 let workflowRepository: WorkflowReviewRequestWorkflowRepository;
 let authorRepository: WorkflowReviewRequestAuthorRepository;
 let reviewerRepository: WorkflowReviewRequestReviewerRepository;
@@ -62,6 +65,7 @@ let policyService: WorkflowReviewPolicyService;
 beforeAll(async () => {
 	await utils.initNodeTypes();
 	requestRepository = Container.get(WorkflowReviewRequestRepository);
+	requestTable = Container.get(DataSource).getRepository(WorkflowReviewRequest);
 	workflowRepository = Container.get(WorkflowReviewRequestWorkflowRepository);
 	authorRepository = Container.get(WorkflowReviewRequestAuthorRepository);
 	reviewerRepository = Container.get(WorkflowReviewRequestReviewerRepository);
@@ -289,11 +293,11 @@ describe('GET /inbox', () => {
 		);
 		await linkToNewWorkflow(secondRequest.id);
 
-		await requestRepository.update(openRequest.id, {
+		await requestTable.update(openRequest.id, {
 			createdAt: new Date('2026-10-01T00:00:00Z'),
 			updatedAt: new Date('2026-10-03T00:00:00Z'),
 		});
-		await requestRepository.update(secondRequest.id, {
+		await requestTable.update(secondRequest.id, {
 			createdAt: new Date('2026-10-02T00:00:00Z'),
 			updatedAt: new Date('2026-10-02T00:00:00Z'),
 		});
@@ -331,11 +335,11 @@ describe('GET /inbox', () => {
 		);
 		await linkToNewWorkflow(second.id);
 		const updatedAt = new Date('2026-10-03T00:00:00Z');
-		await requestRepository.update(openRequest.id, {
+		await requestTable.update(openRequest.id, {
 			createdAt: new Date('2026-10-01T00:00:00Z'),
 			updatedAt,
 		});
-		await requestRepository.update(second.id, {
+		await requestTable.update(second.id, {
 			createdAt: new Date('2026-10-02T00:00:00Z'),
 			updatedAt,
 		});
@@ -433,7 +437,7 @@ describe('GET /inbox', () => {
 		const firstId = firstPage.body.data.data[0].id as string;
 
 		// Delete the anchor row before requesting the next page.
-		await requestRepository.delete({ id: firstId });
+		await requestTable.delete({ id: firstId });
 
 		const secondPage = await ownerAgent
 			.get('/inbox')

@@ -53,7 +53,7 @@ export async function resumeDeclaringStep(
 /** The round that `step` waits on, or `null` when it waits on no round. */
 export function waitedRound(step: StepRecord): number | null {
 	const wait = step.status === 'waiting' ? step.waitDeclaration : null;
-	return wait && 'round' in wait ? wait.round : null;
+	return (wait && 'round' in wait ? wait.round : undefined) ?? null;
 }
 
 export function missingRoundError(

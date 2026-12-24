@@ -44,6 +44,16 @@ import { CredentialsHelper } from '../credentials-helper';
 
 const { OAUTH2_CREDENTIAL_TEST_SUCCEEDED, OAUTH2_CREDENTIAL_TEST_FAILED } = RESPONSE_ERROR_MESSAGES;
 
+/** What a connection test proves about a stored credential. */
+export type ConnectionTestOutcome =
+	| { status: 'passed' | 'failed'; message: string }
+	/** n8n only checked that an OAuth2 token is stored. */
+	| { status: 'token_stored' }
+	| {
+			status: 'untestable';
+			reason: 'no_test' | 'token_on_first_use' | 'end_user_connection';
+	  };
+
 // Covers TLS/SSL, protocol, and remaining network error codes not included in
 // @n8n/backend-network's isTransportFailure / isDnsFailure sets.
 const TLS_OR_PROTOCOL_ERROR_CODE_RE =
@@ -115,6 +125,21 @@ export class CredentialsTester {
 		return 'access_token' in oauthTokenData;
 	}
 
+	private static async oauth2CredTest(
+		this: ICredentialTestFunctions,
+		cred: ICredentialsDecrypted,
+	): Promise<INodeCredentialTestResult> {
+		return CredentialsTester.hasAccessToken(cred)
+			? {
+					status: 'OK',
+					message: OAUTH2_CREDENTIAL_TEST_SUCCEEDED,
+				}
+			: {
+					status: 'Error',
+					message: OAUTH2_CREDENTIAL_TEST_FAILED,
+				};
+	}
+
 	getCredentialTestFunction(
 		credentialType: string,
 	): ICredentialTestFunction | ICredentialTestRequestData | undefined {
@@ -162,20 +187,7 @@ export class CredentialsTester {
 						(this.credentialTypes.getParentTypes(name).includes('oAuth2Api') ||
 							name === 'oAuth2Api')
 					) {
-						return async function oauth2CredTest(
-							this: ICredentialTestFunctions,
-							cred: ICredentialsDecrypted,
-						): Promise<INodeCredentialTestResult> {
-							return CredentialsTester.hasAccessToken(cred)
-								? {
-										status: 'OK',
-										message: OAUTH2_CREDENTIAL_TEST_SUCCEEDED,
-									}
-								: {
-										status: 'Error',
-										message: OAUTH2_CREDENTIAL_TEST_FAILED,
-									};
-						};
+						return CredentialsTester.oauth2CredTest;
 					}
 
 					if (name === credentialType && !!testedBy) {
@@ -245,6 +257,10 @@ export class CredentialsTester {
 		if (credentialsDecrypted.data) {
 			// Keep all credentials data keys which have a secret value
 			credentialsDataSecretKeys = getExternalSecretExpressionPaths(credentialsDecrypted.data);
+			await this.credentialsHelper.limitExternalSecretProvidersToCredentialProject(
+				baseAdditionalData,
+				credentialsDecrypted.id,
+			);
 			credentialsDecrypted.data = await this.credentialsHelper.applyDefaultsAndOverwrites(
 				baseAdditionalData,
 				credentialsDecrypted.data,
@@ -363,6 +379,38 @@ export class CredentialsTester {
 			credentialTestFunction,
 			'default',
 		);
+	}
+
+	/** Runs `testCredentials` and reports what the result proves, not only OK or Error. */
+	async testConnection(
+		userId: User['id'],
+		credentialType: string,
+		credentialsDecrypted: ICredentialsDecrypted,
+	): Promise<ConnectionTestOutcome> {
+		const testFunction = this.getCredentialTestFunction(credentialType);
+		if (testFunction === undefined) return { status: 'untestable', reason: 'no_test' };
+
+		const { status, message } = await this.testCredentials(
+			userId,
+			credentialType,
+			credentialsDecrypted,
+		);
+
+		if (testFunction === CredentialsTester.oauth2CredTest) {
+			if (status === 'OK') return { status: 'token_stored' };
+
+			// This grant needs no sign-in: n8n gets the token when a node first uses the credential.
+			// `testCredentials` put the default grant type into the data. The message check keeps
+			// other errors, such as a secret that n8n cannot resolve, as failures.
+			if (
+				message === OAUTH2_CREDENTIAL_TEST_FAILED &&
+				credentialsDecrypted.data?.grantType === 'clientCredentials'
+			) {
+				return { status: 'untestable', reason: 'token_on_first_use' };
+			}
+		}
+
+		return { status: status === 'OK' ? 'passed' : 'failed', message };
 	}
 
 	/**

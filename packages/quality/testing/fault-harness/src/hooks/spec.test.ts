@@ -23,6 +23,19 @@ describe('hookSpecSchema', () => {
 		expect(hookSpecSchema.parse(spec)).toEqual(spec);
 	});
 
+	it.each([
+		{ kind: 'fault', phase: 'after', preserve: ['cancel'] },
+		{ kind: 'drop', returns: { ok: true } },
+	])('accepts %j', (fields) => {
+		const spec = { ...base, point: 'p', ...fields };
+		expect(hookSpecSchema.parse(spec)).toEqual(spec);
+	});
+
+	it('rejects a drop hook after the call', () => {
+		const spec = { ...base, point: 'p', kind: 'drop', phase: 'after' };
+		expect(hookSpecSchema.safeParse(spec).success).toBe(false);
+	});
+
 	it.each(['has space', 'dot.point', 'slash/point', ''])('rejects the point %j', (point) => {
 		expect(hookSpecSchema.safeParse({ ...base, point }).success).toBe(false);
 	});

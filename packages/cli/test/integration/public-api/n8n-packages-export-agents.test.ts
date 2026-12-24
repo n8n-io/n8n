@@ -32,7 +32,7 @@ import { TarPackageReader } from '@/modules/n8n-packages/io/tar/tar-package-read
 import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import type { ExportPackageEventCounts } from '@/modules/n8n-packages/n8n-packages.types';
 import { serializedAgentSchema } from '@/modules/n8n-packages/spec/serialized/agent.schema';
-import { serializedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill.schema';
+import { serializedVersionedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill-snapshot.schema';
 import { createAgent } from '@test-integration/db/agents';
 import { createFolder } from '@test-integration/db/folders';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
@@ -147,10 +147,11 @@ it('downloads an Agent with its skills, tools, tasks, and dependencies', async (
 	});
 	const {
 		id: skillId,
-		skill,
-		frontmatter,
-	} = serializedSkillSchema.parse(fixture.files['skills/support_source_skill/skill.json']);
-	await createSkill({
+		snapshots: [{ skill, frontmatter }],
+	} = serializedVersionedSkillSchema.parse(
+		fixture.files['project/skills/support_source_skill/skill.json'],
+	);
+	const { versionId } = await createSkill({
 		id: skillId,
 		projectId: project.id,
 		content: toSkillContent(skill, frontmatter),
@@ -185,10 +186,14 @@ it('downloads an Agent with its skills, tools, tasks, and dependencies', async (
 		tasks: { [`${agent.id}_task`]: { cronExpression: '0 9 * * *', timezone: null } },
 	});
 	expect(manifest.skills?.map(({ id }) => id)).toEqual([skillId]);
-	// The Agent follows its Skill, so the package keeps format 1 for older destinations.
 	expect(manifest.packageFormatVersion).toBe('1');
 	expect(await Container.get(N8nPackageParser).getSkills(reader)).toEqual([
-		{ id: skillId, scope: 'project', skill, frontmatter },
+		{
+			id: skillId,
+			scope: 'project',
+			currentVersionId: versionId,
+			snapshots: [{ versionId, skill, frontmatter }],
+		},
 	]);
 });
 
@@ -448,7 +453,7 @@ describe('Skill availability', () => {
 			caller,
 		);
 
-		expect(manifest.packageFormatVersion).toBe('3');
+		expect(manifest.packageFormatVersion).toBe('1');
 		expect(await Container.get(N8nPackageParser).getSkills(reader, manifest)).toEqual([
 			expect.objectContaining({ id, availableToAssistant: true, availableToMCP: false }),
 		]);

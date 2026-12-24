@@ -30,6 +30,7 @@ function makeService({ collectionsEnabled = true }: { collectionsEnabled?: boole
 	const collectionRepository = mock<KnowledgeCollectionRepository>();
 	collectionRepository.findAgentIds.mockResolvedValue([]);
 	collectionRepository.findCollectionIdsByAgentIds.mockResolvedValue(new Map());
+	collectionRepository.findPrivateIdsByAgentIds.mockResolvedValue(new Map());
 	collectionRepository.findFileTotals.mockResolvedValue(new Map());
 
 	const collectionUsage = mock<KnowledgeCollectionUsageProxy>();
@@ -104,6 +105,21 @@ describe('KnowledgeStorageUsageService', () => {
 			await expect(service.getAgentUsedBytes('agent-1', ctx)).resolves.toBe(900);
 		});
 
+		it('counts the private collection of the agent with its linked collections', async () => {
+			const { service, collectionRepository } = makeService();
+			collectionRepository.findCollectionIdsByAgentIds.mockResolvedValue(
+				new Map([['agent-1', ['c-1']]]),
+			);
+			collectionRepository.findPrivateIdsByAgentIds.mockResolvedValue(
+				new Map([['agent-1', 'private-1']]),
+			);
+			collectionRepository.findFileTotals.mockResolvedValue(
+				collectionTotals(['c-1', 600], ['private-1', 300]),
+			);
+
+			await expect(service.getAgentUsedBytes('agent-1', ctx)).resolves.toBe(900);
+		});
+
 		it('counts a collection once, also when the agent links it twice', async () => {
 			const { service, collectionRepository } = makeService();
 			collectionRepository.findCollectionIdsByAgentIds.mockResolvedValue(
@@ -114,7 +130,7 @@ describe('KnowledgeStorageUsageService', () => {
 			await expect(service.getAgentUsedBytes('agent-1', ctx)).resolves.toBe(600);
 		});
 
-		it('counts no collection while collections are off, and reads no links', async () => {
+		it('counts the private collection but no linked collection while collections are off, and reads no links', async () => {
 			const { service, fileRepository, collectionRepository } = makeService({
 				collectionsEnabled: false,
 			});
@@ -122,8 +138,14 @@ describe('KnowledgeStorageUsageService', () => {
 			collectionRepository.findCollectionIdsByAgentIds.mockResolvedValue(
 				new Map([['agent-1', ['c-1']]]),
 			);
+			collectionRepository.findPrivateIdsByAgentIds.mockResolvedValue(
+				new Map([['agent-1', 'private-1']]),
+			);
+			collectionRepository.findFileTotals.mockResolvedValue(
+				collectionTotals(['c-1', 600], ['private-1', 200]),
+			);
 
-			await expect(service.getAgentUsedBytes('agent-1', ctx)).resolves.toBe(300);
+			await expect(service.getAgentUsedBytes('agent-1', ctx)).resolves.toBe(500);
 			expect(collectionRepository.findCollectionIdsByAgentIds).not.toHaveBeenCalled();
 		});
 	});
@@ -306,6 +328,21 @@ describe('KnowledgeStorageUsageService', () => {
 			).rejects.toMatchObject({
 				meta: { scope: 'agent', limitBytes: LIMIT_BYTES, requiredBytes: 200, availableBytes: 199 },
 			});
+		});
+
+		it('counts the private collection of the agent', async () => {
+			const { service, collectionRepository } = makeServiceWithAgent({ ownBytes: 0, linked: [] });
+			collectionRepository.findPrivateIdsByAgentIds.mockResolvedValue(
+				new Map([['agent-1', 'private-1']]),
+			);
+			collectionRepository.findFileTotals.mockResolvedValue(
+				collectionTotals(['private-1', LIMIT_BYTES - 199], ['c-new', 200]),
+			);
+
+			await expect(
+				service.assertAgentHasRoomForCollection('agent-1', 'c-new', ctx),
+			).rejects.toMatchObject({ meta: { requiredBytes: 200, availableBytes: 199 } });
+			expect(collectionRepository.findFileTotals).toHaveBeenCalledWith(['private-1', 'c-new'], ctx);
 		});
 
 		it('reads the sizes of the linked and the new collection in one query, and no settings', async () => {

@@ -10,18 +10,17 @@ import { safeRegex } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
 
 import { KnowledgeFileStore } from '../files/knowledge-file-store';
+import { KnowledgeOwnFileReaderService } from '../files/knowledge-own-file-reader.service';
 import {
 	assertKnowledgeMirrorPath,
 	getKnowledgeMirrorPathDir,
 	getKnowledgeMirrorPaths,
 	type KnowledgeMirrorPaths,
-	tryKnowledgeContentFileName,
 } from '../files/storage-naming';
 import type { KnowledgeConsumerScope } from '../knowledge-consumer-scope';
 import type { KnowledgePreparationWait, KnowledgeRetrievalObserver } from '../knowledge-retriever';
 import type { KnowledgeSandboxHandle } from '../knowledge-sandbox-provider';
 import { KnowledgeSandboxProviderProxy } from '../knowledge-sandbox-provider-proxy';
-import { KnowledgeFileRepository } from '../repositories/knowledge-file.repository';
 import { KnowledgeCollectionSourceService } from './collection-source.service';
 import {
 	buildMirrorFinalizeCommand,
@@ -135,9 +134,9 @@ export class KnowledgeMirrorService {
 		private readonly agentsConfig: AgentsConfig,
 		logger: Logger,
 		private readonly sandboxProviderProxy: KnowledgeSandboxProviderProxy,
-		private readonly fileRepository: KnowledgeFileRepository,
 		private readonly fileStore: KnowledgeFileStore,
 		private readonly collectionSourceService: KnowledgeCollectionSourceService,
+		private readonly ownFileReader: KnowledgeOwnFileReaderService,
 	) {
 		this.logger = logger.scoped('knowledge');
 	}
@@ -242,34 +241,53 @@ export class KnowledgeMirrorService {
 	 * `assertWritable` rejects when the consumer no longer accepts knowledge
 	 * writes, for example while the agents module deletes the project.
 	 * `shouldSync` returns false to skip the pre-warm.
+	 * It logs an error and never rejects, so a caller does not have to await it.
 	 */
-	syncMirrorInBackground(
+	async syncMirrorInBackground(
 		scope: KnowledgeConsumerScope,
 		assertWritable: () => Promise<void>,
 		shouldSync: () => Promise<boolean> = async () => true,
-	): void {
-		void (async () => {
+	): Promise<void> {
+		try {
 			await assertWritable();
-			if (!(await shouldSync())) return;
+			if (!(await shouldSync())) {
+				return;
+			}
+
+			// A delete can remove the last file before or during this sync. With no file, no sandbox is necessary.
+			const references = await this.loadKnowledgeFileLookup(scope);
+			if (references.files.length === 0) {
+				return;
+			}
+
 			try {
-				const references = await this.loadKnowledgeFileLookup(scope);
 				const runtime = await this.acquireKnowledgeRuntime(scope);
 				await this.ensureMirrorSynced(runtime, references.files);
 			} finally {
 				// Remote sync must not hold a database lock. Remove a mirror that finishes after deletion.
+				let isWritable = true;
 				try {
 					await assertWritable();
 				} catch {
+					isWritable = false;
+				}
+
+				if (isWritable) {
+					const remaining = await this.loadKnowledgeFileLookup(scope);
+					if (remaining.files.length === 0) {
+						await this.sandboxProviderProxy.destroy(scope);
+					}
+				} else {
 					await this.sandboxProviderProxy.destroy(scope);
 				}
 			}
-		})().catch((error) => {
+		} catch (error) {
 			this.logger.warn('Agent knowledge mirror pre-warm failed', {
 				projectId: scope.projectId,
 				agentId: scope.agentId,
 				error: error instanceof Error ? error.message : String(error),
 			});
-		});
+		}
 	}
 
 	private async executeKnowledgeOperation(
@@ -441,7 +459,7 @@ export class KnowledgeMirrorService {
 		this.sandboxProviderProxy.assertConfiguration(scope);
 
 		const [ownFiles, collectionSource] = await Promise.all([
-			this.loadKnowledgeFileReferences(scope.agentId),
+			this.ownFileReader.listAgentReferences(scope.agentId),
 			this.collectionSourceService.loadSearchableCollections(scope),
 		]);
 		const files = [...ownFiles, ...collectionSource.files];
@@ -451,33 +469,6 @@ export class KnowledgeMirrorService {
 			byPath: new Map(files.map((file) => [file.file, file])),
 			byFileId: new Map(files.map((file) => [file.fileId, file])),
 		};
-	}
-
-	private async loadKnowledgeFileReferences(agentId: string): Promise<KnowledgeFileReference[]> {
-		const files = await this.fileRepository.findByAgentId(agentId, {});
-		return files.flatMap((file) => {
-			const name = tryKnowledgeContentFileName(file.fileName);
-			if (name === undefined) {
-				this.logger.warn('Skipped an agent knowledge file whose name cannot be a file name', {
-					agentId,
-					fileId: file.id,
-				});
-				return [];
-			}
-
-			return [
-				{
-					file: name,
-					fileId: file.id,
-					storedAt: file.storedAt,
-					storageKey: file.storageKey,
-					displayName: file.fileName,
-					mimeType: file.mimeType,
-					fileSizeBytes: file.fileSizeBytes,
-					createdAt: file.createdAt.toISOString(),
-				},
-			];
-		});
 	}
 
 	private resolveRequiredFile(

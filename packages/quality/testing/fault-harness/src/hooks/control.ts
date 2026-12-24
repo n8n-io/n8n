@@ -37,14 +37,11 @@ export function parseHookLine(line: string): HookLogLine | undefined {
 	return { at: Date.parse(iso), event, point, detail };
 }
 
-export const hitBetween = (log: string, point: string, fromMs: number, toMs: number) =>
+export const hitCount = (log: string, point: string): number =>
 	log
 		.split('\n')
 		.map(parseHookLine)
-		.some(
-			(line) =>
-				line?.event === 'hit' && line.point === point && line.at >= fromMs && line.at <= toMs,
-		);
+		.filter((line) => line?.event === 'hit' && line.point === point).length;
 
 export interface HookHit {
 	container: Container;

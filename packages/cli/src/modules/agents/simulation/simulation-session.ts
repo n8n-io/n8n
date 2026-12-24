@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomUUID } from 'node:crypto';
 
 import {
 	DELEGATE_SUB_AGENT_TOOL_NAME,
@@ -20,10 +19,10 @@ import {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
-import { UnexpectedError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 import type { EvalLlmMockHandler, EvalMockHttpResponse, EvalNodeMockHandler } from 'n8n-core';
-import type { IHttpRequestOptions } from 'n8n-workflow';
+import type { IHttpRequestOptions, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 
 import type { AgentRuntimeInstrumentation } from '../evaluation/agent-evaluation.contracts';
 import { InstrumentedRunUnsupportedError } from '../tools/instrumented-run-guard';
@@ -77,6 +76,11 @@ const LOCAL_TOOL_NAMES: ReadonlySet<string> = new Set([
 	'workspace_list_processes',
 	'workspace_kill_process',
 ]);
+
+/** The tool name that a backend sees for a lookup of node settings. */
+const LOOKUP_TOOL_NAME = 'node_settings_lookup';
+
+const MADE_UP_LOOKUP = 'The test world does not have this list yet.';
 
 /** Decisions nobody takes (an aborted call, for example) are dropped oldest first past this. */
 const MAX_PENDING_DECISIONS = 500;
@@ -194,8 +198,7 @@ export class SimulationSession {
 
 	private lostWorldDetail: string | undefined;
 
-	// A cached runtime keeps this session's hooks, so a replacement session needs its own runtime.
-	private readonly instanceId = randomUUID();
+	private onLostWorldShown: (() => void) | undefined;
 
 	private readonly activeCalls = new AsyncLocalStorage<ActiveToolCall>();
 
@@ -243,10 +246,6 @@ export class SimulationSession {
 		await this.saveWorldFn?.();
 	}
 
-	get runtimeCacheKey(): string {
-		return `simulation:${this.testChatId}:${this.instanceId}`;
-	}
-
 	/** For example after the agent's tools changed mid-chat. */
 	updateCapabilities(capabilities: ToolTestCapability[]): void {
 		this.capabilities = new Map(capabilities.map((tool) => [tool.toolName, tool]));
@@ -261,11 +260,23 @@ export class SimulationSession {
 		}
 	}
 
+	/**
+	 * The next tool call tells the user, then calls `onShown`. A message that already waits stays,
+	 * and `onShown` is then not called, because the user does not see `detail`.
+	 */
+	noteLostWorld(detail: string, onShown: () => void): void {
+		if (this.lostWorldDetail) return;
+		this.lostWorldDetail = detail;
+		this.onLostWorldShown = onShown;
+	}
+
 	/** The first tool call after a lost world tells the user, so the chat never goes on silently. */
 	private withLostWorldDetail(decision: ToolCallSimulation): ToolCallSimulation {
 		const lost = this.lostWorldDetail;
 		if (!lost) return decision;
 		this.lostWorldDetail = undefined;
+		this.onLostWorldShown?.();
+		this.onLostWorldShown = undefined;
 		return { ...decision, detail: decision.detail ? `${lost} ${decision.detail}` : lost };
 	}
 
@@ -448,6 +459,65 @@ export class SimulationSession {
 		};
 	}
 
+	/**
+	 * Sends the requests of a node settings lookup, for example the items of a dropdown, to the
+	 * world of this chat. Only the state of the world answers. A request that the world cannot
+	 * answer fails, and `failure()` then tells why. Nothing goes to the network.
+	 */
+	routeLookup(additionalData: IWorkflowExecuteAdditionalData): {
+		failure: () => string | undefined;
+		served: () => boolean;
+	} {
+		let failure: string | undefined;
+		let served = false;
+		const fail = (detail: string) => {
+			failure ??= detail;
+			return new OperationalError(detail);
+		};
+		const { world } = this;
+		additionalData.credentialsHelper = new TestRunCredentialsHelper(
+			additionalData.credentialsHelper,
+			world?.credentialValues
+				? async (credentialType) => await world.credentialValues?.(credentialType)
+				: undefined,
+		);
+		additionalData.evalLlmMockHandler = async (options, node) => {
+			if (!world) throw fail(this.unavailableDetail);
+			let reply: SimulatedReply;
+			try {
+				reply = validReply(
+					await world.handleRequest(
+						redactOutboundRequest({
+							protocol: 'http',
+							method: options.method ?? 'GET',
+							url: requestUrl(options),
+							headers: stringHeaders(options.headers),
+							body: options.body,
+						}),
+						{ toolName: LOOKUP_TOOL_NAME, nodeType: node.type, lookup: true },
+					),
+				);
+			} catch (error) {
+				reply = { outcome: 'unavailable', detail: errorDetail(error) };
+			}
+			if (reply.outcome !== 'served') {
+				throw fail(reply.detail ?? 'The test world does not support this request yet.');
+			}
+			if (reply.source !== 'world_state') throw fail(MADE_UP_LOOKUP);
+			served = true;
+			return {
+				body: NULL_BODY_STATUSES.has(reply.status) ? null : reply.body,
+				headers: reply.headers ?? {},
+				statusCode: reply.status,
+			};
+		};
+		// The last stop before the network: a request that the world did not answer never leaves.
+		additionalData.nodeRequestGuard = async () => {
+			throw fail('The test world does not answer this request.');
+		};
+		return { failure: () => failure, served: () => served };
+	}
+
 	private preflight(
 		classification: Extract<ToolClassification, { type: 'simulated' }>,
 	): ToolCallSimulation | undefined {
@@ -491,10 +561,7 @@ export class SimulationSession {
 					}),
 				);
 			} catch (error) {
-				reply = {
-					outcome: 'unavailable',
-					detail: error instanceof Error ? error.message : String(error),
-				};
+				reply = { outcome: 'unavailable', detail: errorDetail(error) };
 			}
 		}
 		if (reply.outcome === 'served') {
@@ -715,6 +782,10 @@ function responseHeaders(headers: Record<string, string | string[]> = {}): Heade
 		for (const item of Array.isArray(value) ? value : [value]) result.append(name, item);
 	}
 	return result;
+}
+
+function errorDetail(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
 }
 
 function parseJson(text: string): unknown {

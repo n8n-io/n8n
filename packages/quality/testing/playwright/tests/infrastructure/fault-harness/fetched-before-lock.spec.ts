@@ -1,26 +1,24 @@
-import { expect, test } from '@playwright/test';
+import { expect, test as base } from '@playwright/test';
 
 import {
 	chain,
+	enqueuedIds,
 	FILES,
-	hook,
 	is,
 	nodes,
-	HarnessStack,
-	Scenario,
-	stopAllStacks,
+	scenarioFixture,
+	type ScenarioFixtures,
 	waitForLog,
 	webhookPath,
 } from '@n8n/fault-harness';
 
-test.afterEach(async () => await stopAllStacks());
+const test = base.extend<ScenarioFixtures>({ scenario: scenarioFixture });
 
 test(
 	'job moved to active before the worker takes its lock is not failed as stalled',
 	{ annotation: [{ type: 'owner', description: 'Core Execution' }] },
-	async () => {
-		const harness = await HarnessStack.start({
-			name: 'before-lock',
+	async ({ scenario }) => {
+		const { s, harness } = await scenario('fetched-before-lock', {
 			workers: 1,
 			runners: 'internal',
 			scale: 6,
@@ -35,59 +33,54 @@ test(
 				},
 			],
 		});
-		const s = new Scenario('fetched-before-lock', harness, test.info().outputPath());
 
-		await s.run(test.info(), async () => {
-			await harness.api.signIn();
-			const path = webhookPath('before-lock');
-			await harness.api.createWorkflow(
-				chain('before lock', [
-					nodes.webhook(path),
-					nodes.code('Code', 'return [{ json: { ok: true } }];'),
-				]),
-			);
+		await harness.api.signIn();
+		const path = webhookPath('before-lock');
+		await harness.api.createWorkflow(
+			chain('before lock', [
+				nodes.webhook(path),
+				nodes.code('Code', 'return [{ json: { ok: true } }];'),
+			]),
+		);
 
-			const worker = harness.worker(1);
-			const point = hook([worker], 'fetched-before-lock');
-			await s.step('armed', async () => await point.arm());
-			const hit = point.waitHit(30_000);
-			const enqueued = waitForLog([harness.main()], 'Enqueued execution', 30_000);
-			const response = await s.step('webhook', async () => await harness.api.webhook(path));
-			expect(response.status, `webhook response: ${response.body}`).toBe(200);
-			await hit;
-			const match = /Enqueued execution (\d+) \(job (\d+)\)/.exec((await enqueued).line);
-			const executionId = match?.[1] ?? '';
-			const jobId = match?.[2] ?? '';
-			s.mark('hit', { jobId, executionId });
+		const worker = harness.worker(1);
+		const point = harness.hook('fetched-before-lock', [worker]);
+		await s.step('armed', async () => await point.arm());
+		const hit = point.waitHit(30_000);
+		const enqueued = waitForLog([harness.main()], 'Enqueued execution', 30_000);
+		const response = await s.step('webhook', async () => await harness.api.webhook(path));
+		expect(response.status, `webhook response: ${response.body}`).toBe(200);
+		await hit;
+		const { line } = await enqueued;
+		const { executionId, jobId } = enqueuedIds(line);
+		s.mark('hit', { jobId, executionId });
 
-			const execution = await s.step(
-				'execution-settled',
-				async () => await harness.db.waitForExecution(executionId, 90_000),
-			);
-			const bull = await harness.redis.bull(jobId);
-			await point.release(worker);
-			const logs = await s.collectLogs();
+		const execution = await s.step(
+			'execution-settled',
+			async () => await harness.db.waitForExecution(executionId, 90_000),
+		);
+		const bull = await harness.redis.bull(jobId);
+		await point.release(worker);
+		const logs = await s.collectLogs();
 
-			s.set({
-				jobId,
-				executionId,
-				execution,
-				bull,
-				stallLogged: logs.main.includes('stalled more than maxStalledCount'),
-			});
+		s.set({
+			jobId,
+			executionId,
+			execution,
+			bull,
+			stallLogged: logs.main.includes('stalled more than maxStalledCount'),
+		});
 
-			const failed = s.verify({
-				after: [
-					['execution status', execution.status, is('success')],
-					['execution failed as stalled', execution.stalledError, is(false)],
-					['main logs a stalled job', s.result.stallLogged, is(false)],
-				],
-				before: [
-					['execution failed as stalled', execution.stalledError, is(true)],
-					['main logs a stalled job', s.result.stallLogged, is(true)],
-				],
-			});
-			expect(failed).toEqual([]);
+		s.verify({
+			after: [
+				['execution status', execution.status, is('success')],
+				['execution failed as stalled', execution.stalledError, is(false)],
+				['main logs a stalled job', s.result.stallLogged, is(false)],
+			],
+			before: [
+				['execution failed as stalled', execution.stalledError, is(true)],
+				['main logs a stalled job', s.result.stallLogged, is(true)],
+			],
 		});
 	},
 );
