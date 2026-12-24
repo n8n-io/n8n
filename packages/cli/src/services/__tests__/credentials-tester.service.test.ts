@@ -24,6 +24,7 @@ import type { NodeTypes } from '@/node-types';
 import {
 	AUTH_PROBE_ACCEPTED_MESSAGE,
 	CredentialsTester,
+	hasOAuth2AccessToken,
 } from '@/services/credentials-tester.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 
@@ -773,6 +774,23 @@ describe('CredentialsTester', () => {
 				message: 'No value set for placeholder {{api_key}}',
 				outcome: 'unverified',
 			});
+		});
+	});
+
+	describe('hasOAuth2AccessToken', () => {
+		it('finds a top-level access token', () => {
+			expect(hasOAuth2AccessToken({ access_token: 'abc' })).toBe(true);
+		});
+
+		it("finds Slack's user token under authed_user", () => {
+			expect(
+				hasOAuth2AccessToken({ ok: true, authed_user: { id: 'U1', access_token: 'xoxp-1' } }),
+			).toBe(true);
+		});
+
+		it('fails without a token', () => {
+			expect(hasOAuth2AccessToken(undefined)).toBe(false);
+			expect(hasOAuth2AccessToken({ authed_user: { id: 'U1' } })).toBe(false);
 		});
 	});
 });

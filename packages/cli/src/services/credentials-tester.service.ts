@@ -51,6 +51,18 @@ export type CredentialAuthProbeResult = INodeCredentialTestResult & {
 	outcome: CredentialAuthProbeOutcome;
 };
 
+/**
+ * Whether OAuth2 token data holds an access token. Slack's user-token flow (`user_scope`
+ * only) returns no top-level `access_token`: the token sits under `authed_user`, where the
+ * Slack node reads it.
+ */
+export function hasOAuth2AccessToken(oauthTokenData: unknown): boolean {
+	if (!isObjectLiteral(oauthTokenData)) return false;
+	if ('access_token' in oauthTokenData) return true;
+	const authedUser = oauthTokenData.authed_user;
+	return isObjectLiteral(authedUser) && typeof authedUser.access_token === 'string';
+}
+
 @Service()
 export class CredentialsTester {
 	constructor(
@@ -62,11 +74,7 @@ export class CredentialsTester {
 	) {}
 
 	private static hasAccessToken(credentialsDecrypted: ICredentialsDecrypted) {
-		const oauthTokenData = credentialsDecrypted?.data?.oauthTokenData;
-
-		if (!isObjectLiteral(oauthTokenData)) return false;
-
-		return 'access_token' in oauthTokenData;
+		return hasOAuth2AccessToken(credentialsDecrypted?.data?.oauthTokenData);
 	}
 
 	getCredentialTestFunction(
