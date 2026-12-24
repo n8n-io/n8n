@@ -135,6 +135,13 @@ describe('Promotions in Public API', () => {
 		return clone;
 	}
 
+	function skipRepositoryRemoval() {
+		const removal = vi
+			.spyOn(Container.get(PromotionsService), 'removeProjectFromProjectEnvironment')
+			.mockResolvedValueOnce({});
+		onTestFinished(() => removal.mockRestore());
+	}
+
 	/** Resets the settings. No stored row, as on an instance that upgrades to this version. */
 	async function setPromotionSettings() {
 		await Container.get(SettingsRepository).delete({ key: 'promotions.requireApproval' });
@@ -231,7 +238,8 @@ describe('Promotions in Public API', () => {
 		});
 
 		const deleteResponse = await agent.delete(`/promotions/environments/${id}`);
-		expect(deleteResponse.status).toBe(204);
+		expect(deleteResponse.status).toBe(200);
+		expect(deleteResponse.body).toEqual({});
 		expect(await environmentRows().findOneBy({ id })).toBeNull();
 	});
 
@@ -260,9 +268,15 @@ describe('Promotions in Public API', () => {
 
 		const environment = await agent.get('/promotions/environments/not-a-uuid');
 		const missingProjects = await agent.get('/promotions/environments/not-a-uuid/missing-projects');
+		const deleted = await agent.delete('/promotions/environments/not-a-uuid');
+		const unlinked = await agent.delete(
+			`/promotions/environments/not-a-uuid/projects/${randomUUID()}`,
+		);
 
 		expect(environment.status).toBe(400);
 		expect(missingProjects.status).toBe(400);
+		expect(deleted.status).toBe(400);
+		expect(unlinked.status).toBe(400);
 	});
 
 	describe('settings', () => {
@@ -2215,10 +2229,10 @@ describe('Promotions in Public API', () => {
 		const emit = vi.spyOn(Container.get(EventService), 'emit');
 		onTestFinished(() => emit.mockRestore());
 
-		expect((await agent.delete(`/promotions/environments/${applyId}`)).status).toBe(204);
+		expect((await agent.delete(`/promotions/environments/${applyId}`)).status).toBe(200);
 		const inUse = await agent.delete(`/promotions/providers/${providerId}`);
 		const remaining = await agent.get(`/promotions/environments/${promoteId}`);
-		expect((await agent.delete(`/promotions/environments/${promoteId}`)).status).toBe(204);
+		expect((await agent.delete(`/promotions/environments/${promoteId}`)).status).toBe(200);
 
 		expect(inUse.status).toBe(409);
 		expect(remaining.body.provider.id).toBe(providerId);
@@ -2468,8 +2482,17 @@ describe('Promotions in Public API', () => {
 			expect(list.status).toBe(200);
 			expect(list.body).toEqual({ projectIds: [project.id] });
 
+			failClone();
+			const failed = await agent.delete(`/promotions/environments/${id}/projects/${project.id}`);
+			expect(failed.status).toBe(400);
+			expect(failed.body.message).toBe('Clone stopped for test');
+			const list2 = await agent.get(`/promotions/environments/${id}/projects`);
+			expect(list2.body).toEqual({ projectIds: [project.id] });
+
+			skipRepositoryRemoval();
 			const remove = await agent.delete(`/promotions/environments/${id}/projects/${project.id}`);
-			expect(remove.status).toBe(204);
+			expect(remove.status).toBe(200);
+			expect(remove.body).toEqual({});
 
 			const listAfter = await agent.get(`/promotions/environments/${id}/projects`);
 			expect(listAfter.body).toEqual({ projectIds: [] });
@@ -2616,10 +2639,32 @@ describe('Promotions in Public API', () => {
 				(await agent.post(`/promotions/environments/${id}/projects/${project.id}`)).status,
 			).toBe(200);
 
-			await agent.delete(`/promotions/environments/${id}`);
+			skipRepositoryRemoval();
+			expect((await agent.delete(`/promotions/environments/${id}`)).status).toBe(200);
 
 			expect(await linkOf(project.id)).toBeNull();
 			expect(await providerRows().count()).toBe(0);
+		});
+
+		it('refuses to remove a project or delete the environment with a key without promotions:manageEnvironments', async () => {
+			const agent = testServer.publicApiAgentFor(owner);
+			const id = await createProjectEnvironment(agent, 'First');
+			const project = await createTeamProject('Team project', owner);
+			expect(
+				(await agent.post(`/promotions/environments/${id}/projects/${project.id}`)).status,
+			).toBe(200);
+			const readOnly = testServer.publicApiAgentFor(
+				await createOwnerWithApiKey({ scopes: ['promotions:readEnvironments'] }),
+			);
+
+			const unlinked = await readOnly.delete(
+				`/promotions/environments/${id}/projects/${project.id}`,
+			);
+			const deleted = await readOnly.delete(`/promotions/environments/${id}`);
+
+			expect(unlinked.status).toBe(403);
+			expect(deleted.status).toBe(403);
+			expect(await linkOf(project.id)).toMatchObject({ environmentId: id });
 		});
 
 		it('removes the link when the project is deleted', async () => {
@@ -2736,7 +2781,7 @@ describe('Promotions in Public API', () => {
 			failClone();
 			const connect = await agent.post(`/promotions/environments/${id}/connect`);
 			expect(connect.body.message).toBe('Clone stopped for test');
-			expect((await agent.delete(`/promotions/environments/${id}`)).status).toBe(204);
+			expect((await agent.delete(`/promotions/environments/${id}`)).status).toBe(200);
 		});
 
 		it('lists the linked project of each environment', async () => {
