@@ -1,0 +1,26 @@
+packages/cli/src/modules/agents/simulation/__tests__/redis-simulation-world-store.integration.test.ts
+  h_8a472ace01776f 226-242,245,247,249-252
+packages/cli/src/modules/agents/simulation/__tests__/redis-simulation-world-store.test.ts
+  h_8a472ace01776f 28
+packages/cli/src/modules/agents/simulation/__tests__/simulation-world-store.test.ts
+  h_8a472ace01776f 88-107
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-world-across-mains.suite.ts
+  h_8a472ace01776f 1758-1782
+packages/cli/src/modules/agents/simulation/redis-simulation-world-store.ts
+  h_8a472ace01776f 21-23,84-94,156,220-227
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  h_8a472ace01776f 890-897
+packages/cli/src/modules/agents/simulation/simulation-world-store.ts
+  h_8a472ace01776f 82-84,151-155,202
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "177291efc4d76d80d3914475fea8e9686c8cd217",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

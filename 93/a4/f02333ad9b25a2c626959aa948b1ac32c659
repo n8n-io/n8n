@@ -1,0 +1,411 @@
+docs/backend/how-to/run-agent-turns-on-workers.md
+  s_8164dbb5a92e43::t_3f570107f6d70f 16-19,21,30,47-48
+packages/@n8n/api-types/src/dto/packages/workflow.schema.ts
+  s_8164dbb5a92e43::t_a650da736c316a 5
+packages/@n8n/api-types/src/index.ts
+  s_8164dbb5a92e43::t_b5e243af6bab5f 643-644,681-682,890
+packages/@n8n/api-types/src/schemas/__tests__/instance-ai-eval-seed-knowledge-collection-issues.test.ts
+  s_8164dbb5a92e43::t_4d490c24fd9b84 1-51
+packages/@n8n/api-types/src/schemas/__tests__/instance-ai.schema.test.ts
+  s_8164dbb5a92e43::t_488382c56032cb 46,1367-1388
+packages/@n8n/api-types/src/schemas/instance-ai-eval-seed-knowledge-collection-issues.ts
+  s_8164dbb5a92e43::t_c6a52676d324e4 1-60
+packages/@n8n/api-types/src/schemas/instance-ai.schema.ts
+  s_8164dbb5a92e43::t_6377792a1adc61 36-39,4203,4309-4337,4421-4429
+packages/@n8n/config/src/configs/__tests__/agents.config.test.ts
+  s_8164dbb5a92e43::t_c250d9fd3a054f 50-72
+packages/@n8n/config/src/configs/agents.config.ts
+  s_8164dbb5a92e43::t_980cb96245db79 8-10,263-265,279-287
+packages/@n8n/config/test/config.test.ts
+  s_8164dbb5a92e43::t_b5c3415be99817 857
+packages/@n8n/db/src/migrations/REVIEW.md
+  s_8164dbb5a92e43::t_8ee33d73217620 1-78
+packages/@n8n/db/src/repositories/__tests__/agent-eval-rating.repository.test.ts
+  s_8164dbb5a92e43::t_608ef915f3fd97 24,42-51,67,103,116
+packages/@n8n/db/src/repositories/__tests__/agent-eval-run.repository.test.ts
+  s_8164dbb5a92e43::t_507e15fac8e733 147
+packages/@n8n/db/src/repositories/agent-eval-rating.repository.ee.ts
+  s_8164dbb5a92e43::t_b02a692d911128 2,5,8,21-26,28-32,35-40,48,51-54,65-66,68-69,93
+packages/@n8n/db/src/repositories/agent-eval-run.repository.ee.ts
+  s_8164dbb5a92e43::t_e00f48480c6731 2,11-12,15-20,34,49-57,70-80,89-97,148-181
+packages/@n8n/db/src/repositories/execution-annotation.repository.ts
+  s_8164dbb5a92e43::t_e747ebcfde4d6b 2-3,5,7-13,16-65
+packages/@n8n/db/src/repositories/execution-metadata.repository.ts
+  s_8164dbb5a92e43::t_479bd9f96176b2 2,4,6-12,15-28
+packages/@n8n/instance-ai/evaluations/README.md
+  s_8164dbb5a92e43::t_d5d7ee582ab12c 1268-1301
+packages/@n8n/instance-ai/evaluations/__tests__/agent-run-schema.test.ts
+  s_8164dbb5a92e43::t_41785fedbe1f93 316-346
+packages/@n8n/instance-ai/evaluations/__tests__/direct-agent-run.test.ts
+  s_8164dbb5a92e43::t_d46ab5bafbcebd 84
+packages/@n8n/instance-ai/evaluations/clients/__tests__/n8n-client.test.ts
+  s_8164dbb5a92e43::t_fa7d042da1d0c0 454-511
+packages/@n8n/instance-ai/evaluations/clients/n8n-client.ts
+  s_8164dbb5a92e43::t_bac911d16aa660 33,116,130-144,1153-1157,1165,1176-1186,1192,1202,1210,1212-1213,1648-1679
+packages/@n8n/instance-ai/evaluations/harness/agent-run-schema.ts
+  s_8164dbb5a92e43::t_de7a97c373df61 305-319,492-495
+packages/@n8n/instance-ai/evaluations/harness/build-workflow.ts
+  s_8164dbb5a92e43::t_a1af163486b7b2 325-327
+packages/@n8n/instance-ai/evaluations/harness/cleanup.ts
+  s_8164dbb5a92e43::t_9bb99603d38b9e 187-203
+packages/@n8n/instance-ai/evaluations/harness/conversation-seed.ts
+  s_8164dbb5a92e43::t_12087d6bdd3335 12-13,204-210,441
+packages/@n8n/instance-ai/evaluations/run/direct-agent-run.ts
+  s_8164dbb5a92e43::t_9a25fb73c90caa 74,91,229-234,241,257,259,262-264,293
+packages/cli/src/__tests__/workflow-execute-additional-data.test.ts
+  s_8164dbb5a92e43::t_c751a5f55de72c 1983-1986,1989,1991,1994-1998,2019-2033,2035-2038,2040-2062
+packages/cli/src/__tests__/workflow-runner.integration.test.ts
+  s_8164dbb5a92e43::t_59d497a6c7b25b 1549-1563
+packages/cli/src/executions/__tests__/execution.service.test.ts
+  s_8164dbb5a92e43::t_6a91d12403b4e2 2174,2207-2219,2236,2254
+packages/cli/src/executions/execution.service.ts
+  s_8164dbb5a92e43::t_6b364fdbaae639 941-944,949-952,1087-1090,1110,1112-1115,1126-1127
+packages/cli/src/metrics/prometheus/__tests__/agent-queue-metrics.service.test.ts
+  s_8164dbb5a92e43::t_f94aee8604d96d 29,38
+packages/cli/src/metrics/prometheus/agent-queue-metrics.service.ts
+  s_8164dbb5a92e43::t_f470d0a10ded72 11,64-69,90-92
+packages/cli/src/middlewares/__tests__/body-parser.test.ts
+  s_8164dbb5a92e43::t_57ee32df438912 7,47-59
+packages/cli/src/middlewares/body-parser.ts
+  s_8164dbb5a92e43::t_60e49c7422910f 28-41,123
+packages/cli/src/modules/agent-evals/__tests__/agent-eval-interrupted-run-sweep.task.test.ts
+  s_8164dbb5a92e43::t_aef9f0ed8e69f0 1-89
+packages/cli/src/modules/agent-evals/__tests__/agent-eval-rating.repository.integration.test.ts
+  s_8164dbb5a92e43::t_4d4e12eba98c3f 78-86,88-98,103,109-110,112,123-131,133,144-145,147,156
+packages/cli/src/modules/agent-evals/__tests__/agent-eval-rating.service.test.ts
+  s_8164dbb5a92e43::t_d5639596202b7e 160-169,179-188,231,243,307,319,330
+packages/cli/src/modules/agent-evals/__tests__/agent-eval-run.repository.integration.test.ts
+  s_8164dbb5a92e43::t_68ea9960e3d15e 1-113
+packages/cli/src/modules/agent-evals/__tests__/agent-eval-runner.service.test.ts
+  s_8164dbb5a92e43::t_4c1f476b91b243 161,253,255-263,367-368,373,1434-1440,1442,1445
+packages/cli/src/modules/agent-evals/agent-eval-interrupted-run-sweep.task.ts
+  s_8164dbb5a92e43::t_1c61537484466f 1-68
+packages/cli/src/modules/agent-evals/agent-eval-rating.service.ts
+  s_8164dbb5a92e43::t_50b31e9497e256 65-74,94,108
+packages/cli/src/modules/agent-evals/agent-eval-runner.service.ts
+  s_8164dbb5a92e43::t_44c08e7812260f 69-72,157-159,570-572,574-576
+packages/cli/src/modules/agent-evals/agent-evals.module.ts
+  s_8164dbb5a92e43::t_cc4406eb75fb66 12-13,17-23,60-61
+packages/cli/src/modules/agents/__tests__/agent-execution-orchestrator.service.test.ts
+  s_8164dbb5a92e43::t_2cd3a54b424f58 284-290
+packages/cli/src/modules/agents/__tests__/agent-execution.service.test.ts
+  s_8164dbb5a92e43::t_1ce0fa0d0d7d37 4,128,210,1087-1155,1620,1736,2536,3861
+packages/cli/src/modules/agents/__tests__/agent-message-queue-consumer.service.test.ts
+  s_8164dbb5a92e43::t_fa20e1c3ac9610 226,229-230,239-243,245,265-268,294-299,301,303,308,312-331,333,369-462,997,999-1002,1030,1036
+packages/cli/src/modules/agents/__tests__/agent-queue-lifecycle.service.test.ts
+  s_8164dbb5a92e43::t_83c6149ac1c968 7,11-12,41-45
+packages/cli/src/modules/agents/__tests__/agent-task.service.test.ts
+  s_8164dbb5a92e43::t_de3fb659635610 30,156,179-180,1129-1144
+packages/cli/src/modules/agents/__tests__/agent-turn-execution.service.test.ts
+  s_8164dbb5a92e43::t_d985348789cfc3 26,546-596
+packages/cli/src/modules/agents/__tests__/agent-turn-gate.service.test.ts
+  s_8164dbb5a92e43::t_6b2b961d820e91 230-232,236
+packages/cli/src/modules/agents/__tests__/agent-turn-placement.service.test.ts
+  s_8164dbb5a92e43::t_c0926d08f61e29 66-72,225,266,269-276,289-296
+packages/cli/src/modules/agents/__tests__/agent-workflow-execution.service.test.ts
+  s_8164dbb5a92e43::t_d2e467898872e7 76,616-689,865-888
+packages/cli/src/modules/agents/__tests__/agent-workflow-tool-resume.service.test.ts
+  s_8164dbb5a92e43::t_7fe91ed3aae0d7 26-28,45-52,57-63,83-99,113-116,118-124,126-129,187,192,203-212,310-409
+packages/cli/src/modules/agents/agent-app-turn.service.ts
+  s_8164dbb5a92e43::t_888682cf45b280 1-231
+packages/cli/src/modules/agents/agent-draft.service.ts
+  s_8164dbb5a92e43::t_88d138142d0ca6 137-147
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  s_8164dbb5a92e43::t_0dd0c4d4ba23f7 95,990,994-1011,1570,1603,1641,1644-1646,1650,1652,1654,1656-1657
+packages/cli/src/modules/agents/agent-execution.service.ts
+  s_8164dbb5a92e43::t_5615a42b8f2c6e 14,77,318,324-326,564,647,650-653,955-975,981-983,2162-2173
+packages/cli/src/modules/agents/agent-message-queue-consumer.service.ts
+  s_8164dbb5a92e43::t_219315eced5b1a 1-5,159-161,198-201,209,211-215,217-218,221-225,229-231,249-250,278-285
+packages/cli/src/modules/agents/agent-task.service.ts
+  s_8164dbb5a92e43::t_5b19cf03a3763b 51-53,95-102,536-556,560-603,872
+packages/cli/src/modules/agents/agent-turn-execution.service.ts
+  s_8164dbb5a92e43::t_9c539a2470bd7d 26,533-541,629-633
+packages/cli/src/modules/agents/agent-turn-timeout.error.ts
+  s_8164dbb5a92e43::t_bd570fb3821edf 1-16
+packages/cli/src/modules/agents/agent-workflow-execution.service.ts
+  s_8164dbb5a92e43::t_ecd35640d43a18 47,399-402,675-678,772-790,808-814
+packages/cli/src/modules/agents/agent-workflow-tool-resume.service.ts
+  s_8164dbb5a92e43::t_0b62c6cf729432 14,30-33,36-38,61-64,67-70,77-79,96-103,108,113,124-156,267,269,273,285-295,436-438
+packages/cli/src/modules/agents/agents.module.ts
+  s_8164dbb5a92e43::t_fd437c661ebbfa 59-63
+packages/cli/src/modules/agents/background/__tests__/agent-wake.service.test.ts
+  s_8164dbb5a92e43::t_37184aa72abb51 41-43,79-83,122-134,151-154,480-528,548-587
+packages/cli/src/modules/agents/background/agent-wake.service.ts
+  s_8164dbb5a92e43::t_6624df7ce9271b 36-39,65-67,89-92,95-98,116-117,123-124,210-230,234-235,241-306,422,555
+packages/cli/src/modules/agents/evaluation/__tests__/agent-evaluation.service.test.ts
+  s_8164dbb5a92e43::t_3024a8bf8280d4 45,47-56,58,61,470,473
+packages/cli/src/modules/agents/integrations/__tests__/agent-chat-bridge.test.ts
+  s_8164dbb5a92e43::t_c8d4815f54f482 18,214-215
+packages/cli/src/modules/agents/integrations/__tests__/chat-integration.service.test.ts
+  s_8164dbb5a92e43::t_394cb18389295a 20,156-157,187,193,212-315,444,1061-1167
+packages/cli/src/modules/agents/integrations/__tests__/integration-message-context.test.ts
+  s_8164dbb5a92e43::t_71b990271d9b5e 4-5,33-77
+packages/cli/src/modules/agents/integrations/__tests__/n8n-memory.test.ts
+  s_8164dbb5a92e43::t_50f18ce8ccd980 26,268,1300
+packages/cli/src/modules/agents/integrations/__tests__/platform-webhook-body-limit.test.ts
+  s_8164dbb5a92e43::t_4832bcf4f7ec85 1-25
+packages/cli/src/modules/agents/integrations/__tests__/webhook-channel.service.test.ts
+  s_8164dbb5a92e43::t_b166149396648f 20,81-83,95-96,123-124,388-406,852-938
+packages/cli/src/modules/agents/integrations/agent-chat-bridge.ts
+  s_8164dbb5a92e43::t_f9d8bca99b3489 961,981
+packages/cli/src/modules/agents/integrations/agent-interrupted-reply-notifier.service.ts
+  s_8164dbb5a92e43::t_6712a348a69205 5,43-44,48-52,61
+packages/cli/src/modules/agents/integrations/chat-integration.service.ts
+  s_8164dbb5a92e43::t_bffb94fa064087 54,90-91,108-112,198-200,214,696-698,721-867,930-931,951-954,1081-1093,1234-1238,1248-1250,1438-1447,1459
+packages/cli/src/modules/agents/integrations/integration-message-context.service.ts
+  s_8164dbb5a92e43::t_e913cac245356c 459
+packages/cli/src/modules/agents/integrations/integration-message-context.ts
+  s_8164dbb5a92e43::t_e2dee10ba0ac8e 55-79
+packages/cli/src/modules/agents/integrations/n8n-memory.ts
+  s_8164dbb5a92e43::t_55ad05d4145291 218,676,724,787
+packages/cli/src/modules/agents/integrations/platform-webhook-body-limit.ts
+  s_8164dbb5a92e43::t_d546a51bd58562 1-38
+packages/cli/src/modules/agents/integrations/platforms/webhook/responses-api.ts
+  s_8164dbb5a92e43::t_d15462e493ae26 21
+packages/cli/src/modules/agents/integrations/platforms/webhook/webhook-channel.controller.ts
+  s_8164dbb5a92e43::t_9ffa16063bd0e3 6,33,52,56-63
+packages/cli/src/modules/agents/integrations/platforms/webhook/webhook-channel.service.ts
+  s_8164dbb5a92e43::t_d77029056a1eb8 16,28-34,55-67,71-72,86-103,117-120,135-148,156-157,161-181,202,233-234,237-262,284,302-333,337,347-352,363,367-375,468,486,504-507
+packages/cli/src/modules/agents/queue/agent-queue-lifecycle.service.ts
+  s_8164dbb5a92e43::t_02e31dc980fb22 8,12-15,51-52,54-58
+packages/cli/src/modules/agents/queue/agent-queue-metrics.ts
+  s_8164dbb5a92e43::t_3f11ac9bfa7dcd 45-46
+packages/cli/src/modules/agents/queue/agent-turn-placement.service.ts
+  s_8164dbb5a92e43::t_5aaf0e08a96594 23-26,30-36,106-108,130-133,145-149,151,153
+packages/cli/src/modules/agents/repositories/agent-message-queue.repository.ts
+  s_8164dbb5a92e43::t_de67cbc66e0300 144-147,149,152,155,159-161,306,314,318
+packages/cli/src/modules/agents/repositories/agent-resource.repository.ts
+  s_8164dbb5a92e43::t_a6e35092ff8962 1,3,10,18-23,25-29,32,34-36,48-54,63,65-66,71-75
+packages/cli/src/modules/agents/sub-agents/__tests__/sub-agent-runner.test.ts
+  s_8164dbb5a92e43::t_fe91ac268fffcd 39,241-286
+packages/cli/src/modules/agents/sub-agents/sub-agent-runner.ts
+  s_8164dbb5a92e43::t_7e890bf8ca5c61 60,473-479,500,545,589,628,711-720,759,784-788
+packages/cli/src/modules/agents/tools/__tests__/instrumented-run-guard.test.ts
+  s_8164dbb5a92e43::t_257f52e757a9e5 39
+packages/cli/src/modules/agents/tools/__tests__/workflow-tool-factory.test.ts
+  s_8164dbb5a92e43::t_fb4718fe83780e 14,205-313,1051-1055,1073-1077
+packages/cli/src/modules/agents/tools/workflow-tool-factory.ts
+  s_8164dbb5a92e43::t_624e0eb7323b73 19,99-104,433-439,453-458,494,499-505,507-510,517,519-534,536-537,549-551,608-620
+packages/cli/src/modules/apps/bindings/__tests__/app-agent.adapter.test.ts
+  s_8164dbb5a92e43::t_1ed64743df6829 8,11-15,20-21,54,65-86,89,98,477-485,790-892
+packages/cli/src/modules/apps/bindings/app-agent.adapter.ts
+  s_8164dbb5a92e43::t_119b7cc76214f0 11,20,23,49,56,65,199,278-281,283-289,304-317,378,380-392,394-395
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution-background-wakes.test.ts
+  s_8164dbb5a92e43::t_fccdc29b21a876 5,95
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution-memory.test.ts
+  s_8164dbb5a92e43::t_4a57bdf04f8659 5,76
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution-threads.test.ts
+  s_8164dbb5a92e43::t_d34e04ba8a78d0 5,63,68,143-156
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution.service.test.ts
+  s_8164dbb5a92e43::t_c66ba73da0ab73 12,150
+packages/cli/src/modules/instance-ai/eval/__tests__/assistant-agent-eval.controller.test.ts
+  s_8164dbb5a92e43::t_da233afb459aa3 425
+packages/cli/src/modules/instance-ai/eval/__tests__/eval.controller.test.ts
+  s_8164dbb5a92e43::t_98b393907dae5d 353-357,396
+packages/cli/src/modules/instance-ai/eval/__tests__/execution.service.test.ts
+  s_8164dbb5a92e43::t_b6ce8a34075f75 5
+packages/cli/src/modules/instance-ai/eval/__tests__/thread-restore-seed-artifacts.test.ts
+  s_8164dbb5a92e43::t_8b7d93f3947460 1,21-24,82-84,87-89,217-301,452-533
+packages/cli/src/modules/instance-ai/eval/agent-execution.service.ts
+  s_8164dbb5a92e43::t_0ca9765d83bff1 39,376,391-392,396-404,406
+packages/cli/src/modules/instance-ai/eval/eval.controller.ts
+  s_8164dbb5a92e43::t_d70c9df638b798 329,339
+packages/cli/src/modules/instance-ai/eval/execution.service.ts
+  s_8164dbb5a92e43::t_04d1be25213e1a 14,239-241
+packages/cli/src/modules/instance-ai/eval/thread-restore.service.ts
+  s_8164dbb5a92e43::t_a495b922c167ce 5,14,42-44,100-127,132-138,153-154,199-202,208,213,218-219,223,235,242,252,264,267-274,290,299,309-365,624-703
+packages/cli/src/modules/knowledge/collections/knowledge-collection-file.service.ts
+  s_8164dbb5a92e43::t_1ec6ab85820a8e 20-25,50,108,110-117,123-200,251-257,300,314,326,347,379,383
+packages/cli/src/modules/knowledge/files/knowledge-file.service.ts
+  s_8164dbb5a92e43::t_dfd2d8ff167d10 55,69,186-188
+packages/cli/src/modules/n8n-packages/__tests__/export-workflow-with-credentials.integration.test.ts
+  s_8164dbb5a92e43::t_e3871b99b62622 115,133-135,141-145,149,189-191,193-196
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/workflow.exporter.test.ts
+  s_8164dbb5a92e43::t_766f5e0aa7654e 237
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-importer.ts
+  s_8164dbb5a92e43::t_b82b59e4c458d4 484-486
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow.serializer.ts
+  s_8164dbb5a92e43::t_1f02e5ef78bac7 85
+packages/cli/src/modules/promotions.ee/__tests__/apply-preview.test.ts
+  s_8164dbb5a92e43::t_edf1cc599f4b68 475-478,480-489,492,494
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.parity.integration.test.ts
+  s_8164dbb5a92e43::t_65a550115c6fef 81-83,95-96,234,257
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.test.ts
+  s_8164dbb5a92e43::t_df123d668648b5 4,83-85,93,399-464,765-783
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.integration.test.ts
+  s_8164dbb5a92e43::t_88c1440dacd457 765,771-773
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_8164dbb5a92e43::t_b048952dbdc6a3 724-751,3410-3444,4063,4073,4080-4090,4093,4103-4110,4126-4127,4138,4140,4405-4406,4457-4458,4527-4528,4575,5207-5272
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_8164dbb5a92e43::t_1e7a07b4f68b2b 3920-3925
+packages/cli/src/modules/promotions.ee/__tests__/workflow-blob-without-credential-names.test.ts
+  s_8164dbb5a92e43::t_5d6ac6e5c6c1d4 1-62
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  s_8164dbb5a92e43::t_1c9bc37b935bdf 51-55,63,496-500,520,527-530
+packages/cli/src/modules/promotions.ee/apply-preview.ts
+  s_8164dbb5a92e43::t_dea2b404460053 469-472
+packages/cli/src/modules/promotions.ee/derived-package.ts
+  s_8164dbb5a92e43::t_97d51bc41fa0f6 227-229,231-233,241
+packages/cli/src/modules/promotions.ee/instance-package.ts
+  s_8164dbb5a92e43::t_3c892576330649 15-18,26-27,87,104-109,120-130
+packages/cli/src/modules/promotions.ee/package-references.ts
+  s_8164dbb5a92e43::t_b289d577335509 19-20,61,66
+packages/cli/src/modules/promotions.ee/promotion-change.service.ts
+  s_8164dbb5a92e43::t_22defbed72d72f 48-52,60,197-199,264,374-376,452-453,458,463
+packages/cli/src/modules/promotions.ee/workflow-blob-without-credential-names.ts
+  s_8164dbb5a92e43::t_932ebc7e1361b1 1-40
+packages/cli/src/services/__tests__/execution-metadata.service.test.ts
+  s_8164dbb5a92e43::t_ea5ddceb339520 19-20,33
+packages/cli/src/services/execution-metadata.service.ts
+  s_8164dbb5a92e43::t_9a9fcf3f4e8b47 19
+packages/cli/src/workflow-execute-additional-data.ts
+  s_8164dbb5a92e43::t_7adef2538b0a03 360,418,745,870,878-883,912,938,995
+packages/cli/src/workflow-runner.ts
+  s_8164dbb5a92e43::t_c7c44a2957184f 108-110,114,116-120
+packages/cli/test/integration/agents/agent-resource.repository.test.ts
+  s_8164dbb5a92e43::t_2c770494f4d3c0 3,5,10,16,20,28-29,32-48,50,54,58
+packages/cli/test/integration/agents/agent-thread-repository-queries.test.ts
+  s_8164dbb5a92e43::t_a9b4ca2daff58d 18,436-470
+packages/cli/test/integration/agents/agent-workflow-tool-resume.test.ts
+  s_8164dbb5a92e43::t_cbda4bb254910a 52-55
+packages/cli/test/integration/database/repositories/agent-background-job.repository.test.ts
+  s_8164dbb5a92e43::t_234077b7d22ea8 47,1310,1327-1330,1403,1420-1423
+packages/cli/test/integration/database/repositories/agent-execution.repository.test.ts
+  s_8164dbb5a92e43::t_5b146140b935b0 259,268
+packages/cli/test/integration/database/repositories/agent-memory-entry-candidate.repository.test.ts
+  s_8164dbb5a92e43::t_2ff5643c53aa98 11,20,32
+packages/cli/test/integration/database/repositories/agent-memory-entry.repository.test.ts
+  s_8164dbb5a92e43::t_1d4fbc531c80de 4,12,21,30
+packages/cli/test/integration/database/repositories/agent.repository.test.ts
+  s_8164dbb5a92e43::t_8b8846db616b8a 495-496
+packages/cli/test/integration/execution.service.integration.test.ts
+  s_8164dbb5a92e43::t_1a90e374198321 9,11,506-507
+packages/cli/test/integration/instance-ai/assistant-agent-eval.api.test.ts
+  s_8164dbb5a92e43::t_a08db8652fe775 132,189,253
+packages/cli/test/integration/services/execution-metadata.service.test.ts
+  s_8164dbb5a92e43::t_d933ee35698ebe 2,4,46-50
+packages/cli/test/integration/shared/db/executions.ts
+  s_8164dbb5a92e43::t_1dede804ac4af0 5,81
+packages/cli/test/migration/REVIEW.md
+  s_8164dbb5a92e43::t_437348c7b0cab5 1-19
+packages/core/src/execution-engine/index.ts
+  s_8164dbb5a92e43::t_919273aeef8f83 127-135
+packages/frontend/@n8n/design-system/src/components/N8nActionDropdown/ActionDropdown.vue
+  s_8164dbb5a92e43::t_ed7fba138051be 146-164,250-255
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuSearch.test.ts
+  s_8164dbb5a92e43::t_367933202d0fe3 5,17,24-33
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuSearch.vue
+  s_8164dbb5a92e43::t_44dc969b1490fb 4-5,20-21,63
+packages/frontend/@n8n/design-system/src/locale/lang/en.ts
+  s_8164dbb5a92e43::t_2f1eb99eb591ec 90
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_8164dbb5a92e43::t_c816a5f1051cc1 5105,6485-6486,13853
+packages/frontend/editor-ui/src/features/agents/components/AgentTelegramAccessSettingsForm.vue
+  s_8164dbb5a92e43::t_a9aa8ce91a8930 182-186
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionCapabilityItem.vue
+  s_8164dbb5a92e43::t_c1f01ba738c420 394
+packages/frontend/editor-ui/src/features/ndv/parameters/components/WorkflowSelectorParameterInput/WorkflowSelectorParameterInput.vue
+  s_8164dbb5a92e43::t_69ad3bab01bf0f 464-467
+packages/modules/apps/backend/src/bindings/app-binding-ports.ts
+  s_8164dbb5a92e43::t_294bb71b603d02 132-137
+packages/modules/apps/backend/src/runtime/__tests__/app-runtime.controller.test.ts
+  s_8164dbb5a92e43::t_dd54bd110632b4 877-900
+packages/modules/apps/backend/src/runtime/app-runtime.controller.ts
+  s_8164dbb5a92e43::t_96413167991566 497,518-519
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_8164dbb5a92e43::t_3cb05e0749b309 352,385
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  s_8164dbb5a92e43::t_61ea09c3466fe4 54-58,103,105-113,587-588,618-619
+packages/nodes-base/credentials/LinearApi.credentials.ts
+  s_8164dbb5a92e43::t_9c970391a1984c 16
+packages/nodes-base/credentials/test/LinearApi.credentials.test.ts
+  s_8164dbb5a92e43::t_a083ad6cc8f2ea 1-13
+packages/nodes-base/nodes/ExecuteWorkflow/ExecuteWorkflow/ExecuteWorkflow.node.test.ts
+  s_8164dbb5a92e43::t_7025125d44eb85 15,107-166
+packages/nodes-base/nodes/ExecuteWorkflow/ExecuteWorkflow/ExecuteWorkflow.node.ts
+  s_8164dbb5a92e43::t_1cae16f34ab397 1-6,324-325,398-401
+packages/quality/testing/fault-harness/README.md
+  s_8164dbb5a92e43::t_cf3686fc1ef173 106-117,164,178
+packages/quality/testing/fault-harness/package.json
+  s_8164dbb5a92e43::t_e821a972433050 13
+packages/quality/testing/fault-harness/src/chaos/execute.test.ts
+  s_8164dbb5a92e43::t_721e7b733ebeb6 1-98
+packages/quality/testing/fault-harness/src/chaos/execute.ts
+  s_8164dbb5a92e43::t_18f48f4e639337 1-47
+packages/quality/testing/fault-harness/src/chaos/run.ts
+  s_8164dbb5a92e43::t_2e271566a1f851 1-197
+packages/quality/testing/fault-harness/src/chaos/schedule.test.ts
+  s_8164dbb5a92e43::t_a0071ec837175d 1-112
+packages/quality/testing/fault-harness/src/chaos/schedule.ts
+  s_8164dbb5a92e43::t_3d14a0dc82a8f7 1-147
+packages/quality/testing/fault-harness/src/chaos/shrink.test.ts
+  s_8164dbb5a92e43::t_16ba335dba7669 1-102
+packages/quality/testing/fault-harness/src/chaos/shrink.ts
+  s_8164dbb5a92e43::t_a7e452b6561cc1 1,3-13,15-20,22-36,38,40-53,55-70
+packages/quality/testing/fault-harness/src/cli/chaos-args.test.ts
+  s_8164dbb5a92e43::t_4a44412b524064 1-62
+packages/quality/testing/fault-harness/src/cli/chaos-args.ts
+  s_8164dbb5a92e43::t_b7e2fcc561d7b5 1-117
+packages/quality/testing/fault-harness/src/cli/chaos.ts
+  s_8164dbb5a92e43::t_8dac6d64405828 1-97
+packages/quality/testing/fault-harness/src/hooks/catalogue.test.ts
+  s_8164dbb5a92e43::t_dab9cade7379fe 1-12
+packages/quality/testing/fault-harness/src/hooks/catalogue.ts
+  s_8164dbb5a92e43::t_5893a7d2036f2e 2,10-13
+packages/quality/testing/fault-harness/src/hooks/control.test.ts
+  s_8164dbb5a92e43::t_37d7539edbf89a 5,49-61
+packages/quality/testing/fault-harness/src/hooks/control.ts
+  s_8164dbb5a92e43::t_581c34419afc05 40-45
+packages/quality/testing/fault-harness/src/hooks/spec.ts
+  s_8164dbb5a92e43::t_855e57bfe196b0 8
+packages/quality/testing/fault-harness/src/invariants.test.ts
+  s_8164dbb5a92e43::t_8462a2b77150ee 1-151
+packages/quality/testing/fault-harness/src/invariants.ts
+  s_8164dbb5a92e43::t_4827b82740964b 1-101
+packages/quality/testing/fault-harness/src/n8n-client.test.ts
+  s_8164dbb5a92e43::t_86f06722490000 1-24
+packages/quality/testing/fault-harness/src/n8n-client.ts
+  s_8164dbb5a92e43::t_d2e3249ac60c71 5-6,74-80,97-131
+packages/quality/testing/fault-harness/src/probes.ts
+  s_8164dbb5a92e43::t_c43fa69f2029c2 6
+packages/quality/testing/fault-harness/src/workflows.ts
+  s_8164dbb5a92e43::t_5193cca42e17d9 33-45
+packages/quality/testing/fault-harness/src/workload.docker.test.ts
+  s_8164dbb5a92e43::t_cfe49569418b5b 1-42
+packages/quality/testing/fault-harness/src/workload.test.ts
+  s_8164dbb5a92e43::t_508ed4c4361aef 1-53
+packages/quality/testing/fault-harness/src/workload.ts
+  s_8164dbb5a92e43::t_c14f625b77c2ca 1-146
+packages/quality/testing/playwright/services/agent-api-helper.ts
+  s_8164dbb5a92e43::t_85ed388a9d5f5b 225-262,270-289,294-299,301
+packages/quality/testing/playwright/tests/infrastructure/agents/queue-mode-combinations.spec.ts
+  s_8164dbb5a92e43::t_c93cdee409feb4 1-539
+pnpm-lock.yaml
+  s_8164dbb5a92e43::t_4b60f1dd2fcaca 11880-11882
+scripts/experimental/rig/README.md
+  s_8164dbb5a92e43::t_720c2c018629e1 137-138
+scripts/experimental/rig/package.json
+  s_8164dbb5a92e43::t_bc6dffd019513b 20
+scripts/experimental/rig/src/commands/wizard.ts
+  s_8164dbb5a92e43::t_fabf64e68a3a82 28-39,141,143-144,196,208-227,230-235,242,250-262,274,276-326
+scripts/experimental/rig/src/ui/prompt.ts
+  s_8164dbb5a92e43::t_93ad6738497977 1-3,24-84
+scripts/experimental/rig/test/wizard.test.ts
+  s_8164dbb5a92e43::t_4573fec08eccd4 2-3,6-7,9,11-13,16-18,32-33,35,45-60,63-66,107,134-142,144-152,155-178,180-192,194-204
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "93a4f02333ad9b25a2c626959aa948b1ac32c659",
+  "prompts": {},
+  "sessions": {
+    "s_8164dbb5a92e43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "38c68a09-bf87-4f39-8d6d-aab00e4869ca",
+        "model": "unknown"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
