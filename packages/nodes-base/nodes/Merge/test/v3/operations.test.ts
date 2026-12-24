@@ -1520,6 +1520,19 @@ describe('Test MergeV3, combineByFields operation', () => {
 });
 
 describe('Test MergeV3, combineByPosition operation', () => {
+	it('adds the input number to every field when clash handling is set to addSuffix', async () => {
+		const nodeParameters = {
+			options: { clashHandling: { values: { resolveClash: 'addSuffix' } } },
+		};
+
+		const [[item]] = await mode.combineByPosition.execute.call(
+			createMockExecuteFunction(nodeParameters, node),
+			[[{ json: { id: 1 } }], [{ json: { id: 2, id_1: 3 } }]],
+		);
+
+		expect(item.json).toEqual({ id_1: 1, id_2: 2, id_1_2: 3 });
+	});
+
 	it('combine inputs', async () => {
 		const nodeParameters: IDataObject = {};
 

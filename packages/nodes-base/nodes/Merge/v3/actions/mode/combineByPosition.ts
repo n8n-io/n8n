@@ -67,13 +67,13 @@ export async function execute(
 		preferredInputIndex = inputsData.length - 1;
 	}
 
-	const preferred = inputsData[preferredInputIndex];
-
 	if (clashHandling.resolveClash === 'addSuffix') {
 		for (const [inputIndex, input] of inputsData.entries()) {
 			inputsData[inputIndex] = addSuffixToEntriesKeys(input, String(inputIndex + 1));
 		}
 	}
+
+	const preferred = inputsData[preferredInputIndex];
 
 	let numEntries: number;
 	if (includeUnpaired) {
