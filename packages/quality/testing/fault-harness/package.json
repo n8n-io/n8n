@@ -11,7 +11,7 @@
     "test:watch": "vitest",
     "scenarios": "tsx src/cli/run.ts",
     "chaos": "tsx src/cli/chaos.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsrs --fast --noEmit",
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "lint": "oxlint --quiet",
@@ -33,7 +33,7 @@
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "tsx": "catalog:",
-    "typescript": "catalog:typescript",
+    "tsrs": "catalog:",
     "vitest": "catalog:",
     "zod": "catalog:"
   }

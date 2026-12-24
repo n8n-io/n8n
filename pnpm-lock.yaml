@@ -870,6 +870,9 @@ catalogs:
     tsdown:
       specifier: ^0.23.10
       version: 0.23.10
+    tsrs:
+      specifier: 7.1.0
+      version: 7.1.0
     tsx:
       specifier: ^4.23.15
       version: 4.23.16
@@ -1067,9 +1070,6 @@ catalogs:
       specifier: 7.1.2
       version: 7.1.2
   typescript-tooling:
-    '@typescript/native':
-      specifier: npm:typescript@7.1.2
-      version: 7.1.2
     typescript:
       specifier: npm:@typescript/typescript6@6.0.2
       version: 6.0.2
@@ -1302,8 +1302,8 @@ importers:
         specifier: ^1.8.10
         version: 1.8.10
       tsc-watch:
-        specifier: ^6.2.0
-        version: 6.2.0(typescript@6.0.2)
+        specifier: ^7.2.1
+        version: 7.2.1(typescript@6.0.2)
       turbo:
         specifier: 2.11.4
         version: 2.11.4
@@ -1488,12 +1488,12 @@ importers:
       pg:
         specifier: 8.21.0
         version: 8.21.0(pg-native@3.8.0)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.16
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -1502,7 +1502,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -1527,9 +1527,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -1558,9 +1558,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -1673,12 +1673,12 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.16
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -1687,7 +1687,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
 
   packages/@n8n/ai-workflow-builder.ee:
     dependencies:
@@ -1805,19 +1805,19 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vitest@5.0.5)
       madge:
         specifier: ^8.0.0
-        version: 8.0.0(supports-color@8.1.1)(typescript@7.1.2)
+        version: 8.0.0(supports-color@8.1.1)(typescript@6.0.2)
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.16
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -1826,7 +1826,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
 
   packages/@n8n/api-types:
     dependencies:
@@ -1879,9 +1879,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -1909,9 +1909,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -1988,15 +1988,15 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -2100,15 +2100,15 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
 
   packages/@n8n/backend-services:
     dependencies:
@@ -2224,15 +2224,15 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -2274,7 +2274,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
     devDependencies:
       '@n8n/eslint-config':
         specifier: workspace:*
@@ -2291,9 +2291,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
 
   packages/@n8n/blob-storage:
     dependencies:
@@ -2361,9 +2361,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -2372,7 +2372,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
 
   packages/@n8n/chat-hub:
     dependencies:
@@ -2398,9 +2398,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -2440,7 +2440,10 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsx@4.23.16)(typescript@7.1.2)
+        version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)(typescript@7.1.2)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript
         version: 7.1.2
@@ -2487,9 +2490,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -2533,9 +2536,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -2573,9 +2576,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -2616,9 +2619,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -2729,9 +2732,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -2772,9 +2775,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -2796,9 +2799,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
 
   packages/@n8n/crdt:
     dependencies:
@@ -2824,9 +2827,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -2946,9 +2949,9 @@ importers:
       testcontainers:
         specifier: 'catalog:'
         version: 11.13.0(supports-color@8.1.1)
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -2957,7 +2960,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
 
   packages/@n8n/decorators:
     dependencies:
@@ -3010,9 +3013,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -3044,9 +3047,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -3135,9 +3138,9 @@ importers:
       supertest:
         specifier: ^7.1.1
         version: 7.1.1(supports-color@8.1.1)
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -3169,9 +3172,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -3215,9 +3218,6 @@ importers:
       '@typescript-eslint/utils':
         specifier: 'catalog:'
         version: 8.70.0(@typescript/typescript6@6.0.2)(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       eslint-config-prettier:
         specifier: ^10.1.5
         version: 10.1.5(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))
@@ -3245,6 +3245,9 @@ importers:
       globals:
         specifier: ^16.2.0
         version: 16.5.0
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -3321,9 +3324,6 @@ importers:
       '@typescript-eslint/rule-tester':
         specifier: 'catalog:'
         version: 8.70.0(@typescript/typescript6@6.0.2)(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       eslint-doc-generator:
         specifier: ^2.2.2
         version: 2.2.2(@typescript/typescript6@6.0.2)(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
@@ -3336,6 +3336,9 @@ importers:
       rimraf:
         specifier: 'catalog:'
         version: 6.0.1
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -3424,9 +3427,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -3443,9 +3446,6 @@ importers:
       '@n8n/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@vue/tsconfig':
         specifier: catalog:frontend
         version: 0.7.0(@typescript/typescript6@6.0.2)(vue@3.5.47(@typescript/typescript6@6.0.2))
@@ -3463,7 +3463,10 @@ importers:
         version: 6.0.1
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsx@4.23.16)
+        version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.16
@@ -3497,9 +3500,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
 
   packages/@n8n/imap:
     dependencies:
@@ -3534,9 +3537,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -3574,9 +3577,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -3710,6 +3713,9 @@ importers:
       playwright-core:
         specifier: 'catalog:'
         version: 1.66.0
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.16
@@ -3752,9 +3758,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -3786,9 +3792,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -3829,9 +3835,6 @@ importers:
       '@types/semver':
         specifier: 'catalog:'
         version: 7.7.0
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@vitejs/plugin-vue':
         specifier: catalog:frontend
         version: 6.1.1(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vue@3.5.47(@typescript/typescript6@6.0.2))
@@ -3841,6 +3844,9 @@ importers:
       semver:
         specifier: 7.8.6
         version: 7.8.6
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -3941,12 +3947,12 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.16
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -3975,9 +3981,6 @@ importers:
       '@types/chrome':
         specifier: 0.0.300
         version: 0.0.300
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@vitejs/plugin-vue':
         specifier: catalog:frontend
         version: 6.1.1(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vue@3.5.47(@typescript/typescript6@6.0.2))
@@ -3990,6 +3993,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -4064,12 +4070,12 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.16
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -4149,15 +4155,15 @@ importers:
       '@n8n/vitest-config':
         specifier: workspace:*
         version: link:../vitest-config
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -4231,9 +4237,9 @@ importers:
       testcontainers:
         specifier: 'catalog:'
         version: 11.13.0(supports-color@8.1.1)
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -4532,9 +4538,6 @@ importers:
       '@typescript-eslint/typescript-estree':
         specifier: 'catalog:'
         version: 8.70.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vitest@5.0.5)
@@ -4547,6 +4550,9 @@ importers:
       nock:
         specifier: 'catalog:'
         version: 14.0.14
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -4573,22 +4579,25 @@ importers:
         version: 5.0.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))
       eslint-plugin-import-x:
         specifier: 4.19.0
-        version: 4.19.0(eslint-import-resolver-node@0.3.9(supports-color@8.1.1))(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
+        version: 4.19.0(@typescript-eslint/parser@8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2))(@typescript-eslint/utils@8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2))(eslint-import-resolver-node@0.3.9(supports-color@8.1.1))(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
       eslint-plugin-lodash:
         specifier: ^8.0.0
         version: 8.0.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))
       eslint-plugin-n8n-nodes-base:
         specifier: 'catalog:'
-        version: 2.0.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.1.2)
+        version: 2.0.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)
       eslint-plugin-testing-library:
         specifier: 'catalog:'
-        version: 7.16.3(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.1.2)
+        version: 7.16.3(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)
       eslint-plugin-unused-imports:
         specifier: ^4.1.4
-        version: 4.1.4(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))
+        version: 4.1.4(@typescript-eslint/eslint-plugin@8.70.0(@typescript-eslint/parser@8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2))(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2))(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
+      oxlint-tsgolint:
+        specifier: 'catalog:'
+        version: 7.0.2007
     devDependencies:
       '@n8n/typescript-config':
         specifier: workspace:*
@@ -4596,9 +4605,9 @@ importers:
       '@types/node':
         specifier: ^20.17.50
         version: 20.19.41
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
 
   packages/@n8n/permissions:
     dependencies:
@@ -4624,9 +4633,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -4682,9 +4691,9 @@ importers:
       '@types/tmp':
         specifier: 0.2.6
         version: 0.2.6
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -4740,9 +4749,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -4751,7 +4760,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
 
   packages/@n8n/stylelint-config:
     dependencies:
@@ -4763,10 +4772,10 @@ importers:
         version: 4.0.9(postcss@8.5.32)
       stylelint:
         specifier: 'catalog:'
-        version: 16.23.0(supports-color@8.1.1)(typescript@7.1.2)
+        version: 16.23.0(supports-color@8.1.1)(typescript@6.0.2)
       stylelint-scss:
         specifier: ^6.12.1
-        version: 6.12.1(stylelint@16.23.0(supports-color@8.1.1)(typescript@7.1.2))
+        version: 6.12.1(stylelint@16.23.0(supports-color@8.1.1)(typescript@6.0.2))
     devDependencies:
       '@n8n/vitest-config':
         specifier: workspace:*
@@ -4777,9 +4786,9 @@ importers:
       rimraf:
         specifier: 'catalog:'
         version: 6.0.1
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -4814,9 +4823,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -4899,9 +4908,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -4910,7 +4919,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
 
   packages/@n8n/telemetry:
     dependencies:
@@ -4945,9 +4954,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -4985,9 +4994,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -5109,9 +5118,9 @@ importers:
       sqlite3:
         specifier: 5.1.7
         version: 5.1.7(patch_hash=9eb420edc639e2eda723dd5b30ec9548b5d68b720b285771ce22f3e83b2142d8)
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
 
   packages/@n8n/typescript-config: {}
 
@@ -5156,7 +5165,10 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsx@4.23.16)(typescript@7.1.2)
+        version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)(typescript@7.1.2)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript
         version: 7.1.2
@@ -5185,9 +5197,9 @@ importers:
       '@testing-library/vue':
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -5216,9 +5228,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -5292,9 +5304,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -6021,10 +6033,10 @@ importers:
         version: 7.1.1(supports-color@8.1.1)
       tsc-watch:
         specifier: ^7.2.1
-        version: 7.2.1(typescript@7.1.2)
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+        version: 7.2.1(typescript@6.0.2)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       validator:
         specifier: 13.15.26
         version: 13.15.26
@@ -6036,7 +6048,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
       yargs-parser:
         specifier: 21.1.1
         version: 21.1.1
@@ -6218,9 +6230,9 @@ importers:
       reflect-metadata:
         specifier: 'catalog:'
         version: 0.2.2
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -6229,7 +6241,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -6297,9 +6309,6 @@ importers:
       '@types/markdown-it-link-attributes':
         specifier: 'catalog:'
         version: 3.0.5
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@vitejs/plugin-vue':
         specifier: catalog:frontend
         version: 6.1.1(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vue@3.5.47(@typescript/typescript6@6.0.2))
@@ -6318,6 +6327,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -6397,9 +6409,6 @@ importers:
       '@types/lodash':
         specifier: 'catalog:'
         version: 4.17.17
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       element-plus:
         specifier: catalog:frontend
         version: 2.4.3(patch_hash=95b9793afc4529bc887bf7dac437131975e133feb7152dce68aa4b3c9b648aff)(vue@3.5.47(@typescript/typescript6@6.0.2))
@@ -6414,7 +6423,10 @@ importers:
         version: 2.2.4(@typescript/typescript6@6.0.2)(vue@3.5.47(@typescript/typescript6@6.0.2))
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsx@4.23.16)
+        version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -6596,9 +6608,6 @@ importers:
       '@types/sanitize-html':
         specifier: 'catalog:'
         version: 2.11.0
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@vitejs/plugin-vue':
         specifier: catalog:frontend
         version: 6.1.1(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vue@3.5.47(@typescript/typescript6@6.0.2))
@@ -6641,6 +6650,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -6693,9 +6705,6 @@ importers:
       '@typescript-eslint/rule-tester':
         specifier: 'catalog:'
         version: 8.70.0(@typescript/typescript6@6.0.2)(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -6705,6 +6714,9 @@ importers:
       rimraf:
         specifier: 'catalog:'
         version: 6.0.1
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -6740,7 +6752,10 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsx@4.23.16)(typescript@7.1.2)
+        version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)(typescript@7.1.2)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript
         version: 7.1.2
@@ -6787,15 +6802,15 @@ importers:
       '@n8n/vitest-config':
         specifier: workspace:*
         version: link:../../../@n8n/vitest-config
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -6863,9 +6878,6 @@ importers:
       '@types/lodash':
         specifier: 'catalog:'
         version: 4.17.17
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@vitejs/plugin-vue':
         specifier: catalog:frontend
         version: 6.1.1(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vue@3.5.47(@typescript/typescript6@6.0.2))
@@ -6875,6 +6887,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -6915,9 +6930,6 @@ importers:
       '@testing-library/vue':
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -6926,7 +6938,10 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsx@4.23.16)
+        version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -6944,20 +6959,20 @@ importers:
         version: link:../../../@n8n/vitest-config
       '@vitejs/plugin-vue':
         specifier: catalog:frontend
-        version: 6.1.1(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vue@3.5.47(typescript@7.1.2))
+        version: 6.1.1(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vue@3.5.47(typescript@6.0.2))
       unplugin-icons:
         specifier: catalog:frontend
         version: 23.0.1(@vue/compiler-sfc@3.5.47)
       vite-svg-loader:
         specifier: catalog:frontend
-        version: 5.1.0(vue@3.5.47(typescript@7.1.2))
+        version: 5.1.0(vue@3.5.47(typescript@6.0.2))
     devDependencies:
       '@n8n/typescript-config':
         specifier: workspace:*
         version: link:../../../@n8n/typescript-config
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -6992,9 +7007,6 @@ importers:
       '@testing-library/vue':
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -7003,7 +7015,10 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsx@4.23.16)
+        version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -7064,7 +7079,10 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsx@4.23.16)(typescript@7.1.2)
+        version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)(typescript@7.1.2)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript
         version: 7.1.2
@@ -7135,9 +7153,6 @@ importers:
       '@testing-library/vue':
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -7146,7 +7161,10 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsx@4.23.16)
+        version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -7226,9 +7244,6 @@ importers:
       '@types/react':
         specifier: 18.3.31
         version: 18.3.31
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@vitejs/plugin-vue':
         specifier: catalog:frontend
         version: 6.1.1(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vue@3.5.47(@typescript/typescript6@6.0.2))
@@ -7265,6 +7280,9 @@ importers:
       storybook-addon-vue-mdx:
         specifier: 3.0.0
         version: 3.0.0(@storybook/addon-docs@10.6.10(@types/react@18.3.31)(storybook@10.6.10(@types/react@18.3.31)(bufferutil@4.0.9)(prettier@3.6.2)(react@18.2.0)(utf-8-validate@5.0.10)))(@storybook/builder-vite@10.6.10(storybook@10.6.10(@types/react@18.3.31)(bufferutil@4.0.9)(prettier@3.6.2)(react@18.2.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)))(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(storybook@10.6.10(@types/react@18.3.31)(bufferutil@4.0.9)(prettier@3.6.2)(react@18.2.0)(utf-8-validate@5.0.10))(vue@3.5.47(@typescript/typescript6@6.0.2))
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -7539,9 +7557,6 @@ importers:
       '@types/semver':
         specifier: 'catalog:'
         version: 7.7.0
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@typescript/vfs':
         specifier: ^1.6.0
         version: 1.6.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -7713,6 +7728,9 @@ importers:
       timeago.js:
         specifier: ^4.0.2
         version: 4.0.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       type-fest:
         specifier: 5.8.0
         version: 5.8.0
@@ -7888,9 +7906,6 @@ importers:
       '@types/luxon':
         specifier: 'catalog:'
         version: 3.2.0
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@vue/test-utils':
         specifier: catalog:frontend
         version: 2.4.6
@@ -7903,6 +7918,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -8033,9 +8051,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -8044,7 +8062,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -8124,9 +8142,6 @@ importers:
       '@testing-library/vue':
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@vue/test-utils':
         specifier: catalog:frontend
         version: 2.4.6
@@ -8139,6 +8154,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -8218,15 +8236,15 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -8282,9 +8300,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -8293,7 +8311,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
 
   packages/modules/data-table/backend:
     dependencies:
@@ -8382,9 +8400,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -8393,7 +8411,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
 
   packages/modules/durable-leases/backend:
     dependencies:
@@ -8452,9 +8470,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -8463,7 +8481,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
 
   packages/modules/engine-v2/frontend:
     dependencies:
@@ -8516,9 +8534,6 @@ importers:
       '@testing-library/vue':
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -8528,6 +8543,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -8610,9 +8628,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -8621,7 +8639,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -8689,9 +8707,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -8700,7 +8718,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -8783,9 +8801,6 @@ importers:
       '@types/lodash':
         specifier: 'catalog:'
         version: 4.17.17
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -8795,6 +8810,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -8859,9 +8877,6 @@ importers:
       '@testing-library/vue':
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -8871,6 +8886,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -8980,9 +8998,6 @@ importers:
       '@types/lodash':
         specifier: 'catalog:'
         version: 4.17.17
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       n8n-workflow:
         specifier: workspace:*
         version: link:../../../workflow
@@ -8995,6 +9010,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -9086,9 +9104,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -9097,7 +9115,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -9201,9 +9219,6 @@ importers:
       '@types/lodash':
         specifier: 'catalog:'
         version: 4.17.17
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -9213,6 +9228,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -9277,15 +9295,15 @@ importers:
       '@testing-library/vue':
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -9389,9 +9407,6 @@ importers:
       '@types/lodash':
         specifier: 'catalog:'
         version: 4.17.17
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@vue/test-utils':
         specifier: catalog:frontend
         version: 2.4.6
@@ -9404,6 +9419,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -9492,9 +9510,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -9503,7 +9521,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -9586,9 +9604,6 @@ importers:
       '@testing-library/vue':
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -9598,6 +9613,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -9713,9 +9731,6 @@ importers:
       '@types/lodash':
         specifier: 'catalog:'
         version: 4.17.17
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vitest@5.0.5)
@@ -9731,6 +9746,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -9786,9 +9804,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -9859,9 +9877,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -9870,7 +9888,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -9947,9 +9965,6 @@ importers:
       '@testing-library/vue':
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -9959,6 +9974,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -10047,9 +10065,6 @@ importers:
       '@testing-library/vue':
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -10059,6 +10074,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -10177,9 +10195,6 @@ importers:
       '@types/lodash':
         specifier: 'catalog:'
         version: 4.17.17
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@vue/test-utils':
         specifier: catalog:frontend
         version: 2.4.6
@@ -10192,6 +10207,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -10265,9 +10283,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -10276,7 +10294,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -10365,9 +10383,6 @@ importers:
       '@types/lodash':
         specifier: 'catalog:'
         version: 4.17.17
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@vue/test-utils':
         specifier: catalog:frontend
         version: 2.4.6
@@ -10383,6 +10398,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -10462,9 +10480,6 @@ importers:
       '@testing-library/vue':
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vitest@5.0.5)
@@ -10480,6 +10495,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -10586,9 +10604,6 @@ importers:
       '@testing-library/vue':
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -10598,6 +10613,9 @@ importers:
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -10662,9 +10680,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -10673,7 +10691,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
 
   packages/nodes-base:
     dependencies:
@@ -11089,9 +11107,9 @@ importers:
       reflect-metadata:
         specifier: 'catalog:'
         version: 0.2.2
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -11100,7 +11118,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
 
   packages/packaging: {}
 
@@ -11124,9 +11142,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -11151,9 +11169,9 @@ importers:
       n8n-workflow:
         specifier: workspace:*
         version: link:../../../workflow
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -11194,9 +11212,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
 
   packages/quality/environments/containers:
     dependencies:
@@ -11258,12 +11276,12 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.16
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -11319,9 +11337,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -11353,9 +11371,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -11414,12 +11432,12 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.16
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -11451,12 +11469,12 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.16
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -11506,9 +11524,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -11529,10 +11547,10 @@ importers:
         version: 2.14.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
       '@memlab/api':
         specifier: 2.0.0
-        version: 2.0.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)
+        version: 2.0.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)
       '@memlab/heap-analysis':
         specifier: 2.0.0
-        version: 2.0.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)
+        version: 2.0.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)
       '@n8n/api-types':
         specifier: workspace:*
         version: link:../../../@n8n/api-types
@@ -11650,12 +11668,12 @@ importers:
       ts-morph:
         specifier: 'catalog:'
         version: 27.0.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.16
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -11693,9 +11711,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -11841,9 +11859,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
-      typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -11852,7 +11870,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -11902,15 +11920,15 @@ importers:
       '@types/bcryptjs':
         specifier: 'catalog:'
         version: 2.4.2
-      '@typescript/native':
-        specifier: catalog:typescript-tooling
-        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
@@ -17302,6 +17320,58 @@ packages:
 
   '@tsconfig/node16@16.1.8':
     resolution: {integrity: sha512-T/CfdwFry660WjZor56z0F3pxeCllt8KOxWcHFW6ZEuULKUObTDEMdgtctyuJPxwqyWDsvHRfxHaJ4FIICyoqQ==}
+
+  '@tsrs/darwin-arm64@7.1.0':
+    resolution: {integrity: sha512-n+Wyajwi6dKXjlyUS7Qh3LVUbJTgUEi1y6C+/s0hMt+zzq/E5F0gtqC8WhUHbxhJeYFR7XFD3TzZVO/hC6n3Qg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@tsrs/darwin-x64@7.1.0':
+    resolution: {integrity: sha512-wN2Rc18yxrbfIg6GEultdmr7pGNlQYFUElk/5vpqJ0lhfjgb0oUhKHlucjLkDlhP85KoNuU6ZhSBTAyi5qQB4g==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@tsrs/linux-arm64-gnu@7.1.0':
+    resolution: {integrity: sha512-/Ej76GLto1RIHJsQIKnkCqis0aIVi6BK0Y5WE+ZOAXCTlHiOOZFoQJP4BelIF5hM3wcO430xw/SkemjiuILPJw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@tsrs/linux-arm64-musl@7.1.0':
+    resolution: {integrity: sha512-ZK48+7ARSUJUQyEXZIPZb0lEYJa8sBkKOMzQybIxZg64yjFTvGomKb66n8dOJ+lywCm74J7SpJ3YxeZ5JTdqxA==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@tsrs/linux-x64-gnu@7.1.0':
+    resolution: {integrity: sha512-V7kG7ZCcySzxBL5pGMbUhJjCkKvWqWLsnLijMHaaXMxTRl233RS2uezDWQEQPfn+fBtPSXDMCDmifLVh9G0Tvg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@tsrs/linux-x64-musl@7.1.0':
+    resolution: {integrity: sha512-dWMDccdQ+/IRiwZ11dveCcTPSxAD+p97y8cYwa8gzolhITRUonSZeiHSZV5mTaCZ80yimL3BWWPjnAyMctFTrA==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@tsrs/win32-arm64@7.1.0':
+    resolution: {integrity: sha512-FNWE/8OiAMT/319tn12G2hPGETL9oVcJcK7E6KZg2JcQIntRaqrlhWgcSB3TRlYNN2WVqcTZPzKT3LCF/qfYPg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@tsrs/win32-x64@7.1.0':
+    resolution: {integrity: sha512-t8CVwCVu05ytGwcYdUv488VlPK/bOIiyO/6M/HCXVrW6vB/g8Yu2V82tpiqDzrOwb3C3BcCkEHTcIUFJfvgnKQ==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [win32]
 
   '@turbo/darwin-64@2.11.4':
     resolution: {integrity: sha512-fEmcQVa95k79tZjcay5b2A4cpR/VrlNUki4AN7EbA+32vj5C5rBUE1q3i2yOFxsB2n01sOlzIZ+s2p2zADCTig==}
@@ -26283,13 +26353,6 @@ packages:
     resolution: {integrity: sha512-Ibv4KAWfFkFdKJxnWfVtdOmB0Zi1RJVxcbPGiCDsFpCQSsmpWyuzHG3rQyI5YkobWwxFPEyQfu1hdo4qLG2zPw==}
     hasBin: true
 
-  tsc-watch@6.2.0:
-    resolution: {integrity: sha512-2LBhf9kjKXnz7KQ/puLHlozMzzUNHAdYBNMkg3eksQJ9GBAgMg8czznM83T5PmsoUvDnXzfIeQn2lNcIYDr8LA==}
-    engines: {node: '>=12.12.0'}
-    hasBin: true
-    peerDependencies:
-      typescript: '*'
-
   tsc-watch@7.2.1:
     resolution: {integrity: sha512-FcntBnz5bXGQ/q265acfDzU7xi6R/sgwMokI+Iu293n14Wu8ovAtcwqNfU9vv/DM1THlnmmxatSSyGOvWsSblg==}
     engines: {node: '>=12.12.0'}
@@ -26340,6 +26403,11 @@ packages:
 
   tslib@2.8.1:
     resolution: {integrity: sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==}
+
+  tsrs@7.1.0:
+    resolution: {integrity: sha512-6jCusprYTL125HEU/mbIkbNgGSz7WUCS5Hc6hWdRMffyNhJLOp/C0g83wl6To6woL+zIc7PKpHbMWSkQU+1DFA==}
+    engines: {node: '>=16.20.0'}
+    hasBin: true
 
   tsscmp@1.0.6:
     resolution: {integrity: sha512-LxhtAkPDTkVCMQjt2h6eBVY28KCjikZqZfMcC15YBeNjkgUpdCfBu5HoiOTDu86v6smE8yOjyEktJ8hlbANHQA==}
@@ -30580,17 +30648,17 @@ snapshots:
       '@types/react': 18.3.31
       react: 18.2.0
 
-  '@memlab/api@2.0.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)':
+  '@memlab/api@2.0.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)':
     dependencies:
-      '@memlab/core': 2.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)
-      '@memlab/e2e': 2.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)
-      '@memlab/heap-analysis': 2.0.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)
+      '@memlab/core': 2.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)
+      '@memlab/e2e': 2.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)
+      '@memlab/heap-analysis': 2.0.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)
       ansi: 0.3.1
       babar: 0.2.3
       chalk: 4.1.2
       fs-extra: 4.0.3
       minimist: 1.2.8
-      puppeteer: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)
+      puppeteer: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)
       puppeteer-core: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
       string-width: 4.2.3
       util.promisify: 1.1.3
@@ -30601,14 +30669,14 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@memlab/core@2.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)':
+  '@memlab/core@2.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)':
     dependencies:
       ansi: 0.3.1
       babar: 0.2.3
       chalk: 4.1.2
       fs-extra: 4.0.3
       minimist: 1.2.8
-      puppeteer: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)
+      puppeteer: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)
       puppeteer-core: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
       string-width: 4.2.3
       util.promisify: 1.1.3
@@ -30619,20 +30687,20 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@memlab/e2e@2.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)':
+  '@memlab/e2e@2.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)':
     dependencies:
       '@babel/generator': 7.29.20
       '@babel/parser': 7.29.20
       '@babel/template': 7.29.17
       '@babel/traverse': 7.29.20(supports-color@8.1.1)
-      '@memlab/core': 2.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)
+      '@memlab/core': 2.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)
       '@memlab/lens': 2.0.1
       ansi: 0.3.1
       babar: 0.2.3
       chalk: 4.1.2
       fs-extra: 4.0.3
       minimist: 1.2.8
-      puppeteer: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)
+      puppeteer: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)
       puppeteer-core: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
       string-width: 4.2.3
       util.promisify: 1.1.3
@@ -30643,16 +30711,16 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@memlab/heap-analysis@2.0.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)':
+  '@memlab/heap-analysis@2.0.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)':
     dependencies:
-      '@memlab/core': 2.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)
-      '@memlab/e2e': 2.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)
+      '@memlab/core': 2.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)
+      '@memlab/e2e': 2.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)
       ansi: 0.3.1
       babar: 0.2.3
       chalk: 4.1.2
       fs-extra: 4.0.3
       minimist: 1.2.8
-      puppeteer: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10)
+      puppeteer: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10)
       puppeteer-core: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
       string-width: 4.2.3
       util.promisify: 1.1.3
@@ -33351,6 +33419,30 @@ snapshots:
 
   '@tsconfig/node16@16.1.8': {}
 
+  '@tsrs/darwin-arm64@7.1.0':
+    optional: true
+
+  '@tsrs/darwin-x64@7.1.0':
+    optional: true
+
+  '@tsrs/linux-arm64-gnu@7.1.0':
+    optional: true
+
+  '@tsrs/linux-arm64-musl@7.1.0':
+    optional: true
+
+  '@tsrs/linux-x64-gnu@7.1.0':
+    optional: true
+
+  '@tsrs/linux-x64-musl@7.1.0':
+    optional: true
+
+  '@tsrs/win32-arm64@7.1.0':
+    optional: true
+
+  '@tsrs/win32-x64@7.1.0':
+    optional: true
+
   '@turbo/darwin-64@2.11.4':
     optional: true
 
@@ -33989,6 +34081,23 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  '@typescript-eslint/eslint-plugin@8.70.0(@typescript-eslint/parser@8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2))(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)':
+    dependencies:
+      '@eslint-community/regexpp': 4.12.2
+      '@typescript-eslint/parser': 8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)
+      '@typescript-eslint/scope-manager': 8.70.0
+      '@typescript-eslint/type-utils': 8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)
+      '@typescript-eslint/utils': 8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)
+      '@typescript-eslint/visitor-keys': 8.70.0
+      eslint: 9.29.0(jiti@2.7.0)(supports-color@8.1.1)
+      ignore: 7.0.5
+      natural-compare: 1.4.0
+      ts-api-utils: 2.5.0(typescript@6.0.2)
+      typescript: 6.0.2
+    transitivePeerDependencies:
+      - supports-color
+    optional: true
+
   '@typescript-eslint/parser@8.70.0(@typescript/typescript6@6.0.2)(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:
       '@typescript-eslint/scope-manager': 8.70.0
@@ -34000,6 +34109,19 @@ snapshots:
       typescript: '@typescript/typescript6@6.0.2'
     transitivePeerDependencies:
       - supports-color
+
+  '@typescript-eslint/parser@8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)':
+    dependencies:
+      '@typescript-eslint/scope-manager': 8.70.0
+      '@typescript-eslint/types': 8.70.0
+      '@typescript-eslint/typescript-estree': 8.70.0(supports-color@8.1.1)(typescript@6.0.2)
+      '@typescript-eslint/visitor-keys': 8.70.0
+      debug: 4.4.3(supports-color@8.1.1)
+      eslint: 9.29.0(jiti@2.7.0)(supports-color@8.1.1)
+      typescript: 6.0.2
+    transitivePeerDependencies:
+      - supports-color
+    optional: true
 
   '@typescript-eslint/project-service@8.70.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)':
     dependencies:
@@ -34019,12 +34141,12 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@typescript-eslint/project-service@8.70.0(supports-color@8.1.1)(typescript@7.1.2)':
+  '@typescript-eslint/project-service@8.70.0(supports-color@8.1.1)(typescript@6.0.2)':
     dependencies:
-      '@typescript-eslint/tsconfig-utils': 8.70.0(typescript@7.1.2)
+      '@typescript-eslint/tsconfig-utils': 8.70.0(typescript@6.0.2)
       '@typescript-eslint/types': 8.70.0
       debug: 4.4.3(supports-color@8.1.1)
-      typescript: 7.1.2
+      typescript: 6.0.2
     transitivePeerDependencies:
       - supports-color
 
@@ -34055,9 +34177,9 @@ snapshots:
     dependencies:
       typescript: 5.9.3
 
-  '@typescript-eslint/tsconfig-utils@8.70.0(typescript@7.1.2)':
+  '@typescript-eslint/tsconfig-utils@8.70.0(typescript@6.0.2)':
     dependencies:
-      typescript: 7.1.2
+      typescript: 6.0.2
 
   '@typescript-eslint/type-utils@8.70.0(@typescript/typescript6@6.0.2)(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:
@@ -34070,6 +34192,19 @@ snapshots:
       typescript: '@typescript/typescript6@6.0.2'
     transitivePeerDependencies:
       - supports-color
+
+  '@typescript-eslint/type-utils@8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)':
+    dependencies:
+      '@typescript-eslint/types': 8.70.0
+      '@typescript-eslint/typescript-estree': 8.70.0(supports-color@8.1.1)(typescript@6.0.2)
+      '@typescript-eslint/utils': 8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)
+      debug: 4.4.3(supports-color@8.1.1)
+      eslint: 9.29.0(jiti@2.7.0)(supports-color@8.1.1)
+      ts-api-utils: 2.5.0(typescript@6.0.2)
+      typescript: 6.0.2
+    transitivePeerDependencies:
+      - supports-color
+    optional: true
 
   '@typescript-eslint/types@8.70.0': {}
 
@@ -34103,18 +34238,18 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@typescript-eslint/typescript-estree@8.70.0(supports-color@8.1.1)(typescript@7.1.2)':
+  '@typescript-eslint/typescript-estree@8.70.0(supports-color@8.1.1)(typescript@6.0.2)':
     dependencies:
-      '@typescript-eslint/project-service': 8.70.0(supports-color@8.1.1)(typescript@7.1.2)
-      '@typescript-eslint/tsconfig-utils': 8.70.0(typescript@7.1.2)
+      '@typescript-eslint/project-service': 8.70.0(supports-color@8.1.1)(typescript@6.0.2)
+      '@typescript-eslint/tsconfig-utils': 8.70.0(typescript@6.0.2)
       '@typescript-eslint/types': 8.70.0
       '@typescript-eslint/visitor-keys': 8.70.0
       debug: 4.4.3(supports-color@8.1.1)
       minimatch: 11.0.12
       semver: 7.8.6
       tinyglobby: 0.2.17
-      ts-api-utils: 2.5.0(typescript@7.1.2)
-      typescript: 7.1.2
+      ts-api-utils: 2.5.0(typescript@6.0.2)
+      typescript: 6.0.2
     transitivePeerDependencies:
       - supports-color
 
@@ -34129,14 +34264,14 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@typescript-eslint/utils@8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.1.2)':
+  '@typescript-eslint/utils@8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)':
     dependencies:
       '@eslint-community/eslint-utils': 4.10.1(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))
       '@typescript-eslint/scope-manager': 8.70.0
       '@typescript-eslint/types': 8.70.0
-      '@typescript-eslint/typescript-estree': 8.70.0(supports-color@8.1.1)(typescript@7.1.2)
+      '@typescript-eslint/typescript-estree': 8.70.0(supports-color@8.1.1)(typescript@6.0.2)
       eslint: 9.29.0(jiti@2.7.0)(supports-color@8.1.1)
-      typescript: 7.1.2
+      typescript: 6.0.2
     transitivePeerDependencies:
       - supports-color
 
@@ -34325,11 +34460,11 @@ snapshots:
       vite: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
       vue: 3.5.47(@typescript/typescript6@6.0.2)
 
-  '@vitejs/plugin-vue@6.1.1(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vue@3.5.47(typescript@7.1.2))':
+  '@vitejs/plugin-vue@6.1.1(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vue@3.5.47(typescript@6.0.2))':
     dependencies:
       '@rolldown/pluginutils': 1.1.1
       vite: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
-      vue: 3.5.47(typescript@7.1.2)
+      vue: 3.5.47(typescript@6.0.2)
 
   '@vitest/browser-playwright@5.0.5(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(bufferutil@4.0.9)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(playwright@1.66.0)(utf-8-validate@5.0.10)(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vitest@5.0.5)':
     dependencies:
@@ -36119,15 +36254,6 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.2
 
-  cosmiconfig@9.0.0(typescript@7.1.2):
-    dependencies:
-      env-paths: 2.2.1
-      import-fresh: 3.3.0
-      js-yaml: 4.3.3
-      parse-json: 5.2.0
-    optionalDependencies:
-      typescript: 7.1.2
-
   cpu-features@0.0.10:
     dependencies:
       buildcheck: 0.0.6
@@ -37326,11 +37452,12 @@ snapshots:
       '@typescript-eslint/utils': 8.70.0(@typescript/typescript6@6.0.2)(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
       unrs-resolver: 1.13.0
 
-  eslint-import-context@0.2.2(unrs-resolver@1.13.0):
+  eslint-import-context@0.2.2(@typescript-eslint/utils@8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2))(unrs-resolver@1.13.0):
     dependencies:
       get-tsconfig: 4.14.3
       stable-hash-x: 0.2.0
     optionalDependencies:
+      '@typescript-eslint/utils': 8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)
       unrs-resolver: 1.13.0
 
   eslint-import-resolver-node@0.3.9(supports-color@8.1.1):
@@ -37395,7 +37522,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  eslint-plugin-import-x@4.19.0(eslint-import-resolver-node@0.3.9(supports-color@8.1.1))(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1):
+  eslint-plugin-import-x@4.19.0(@typescript-eslint/parser@8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2))(@typescript-eslint/utils@8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2))(eslint-import-resolver-node@0.3.9(supports-color@8.1.1))(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1):
     dependencies:
       '@typescript-eslint/types': 8.70.0
       cjs-module-lexer: 2.3.0
@@ -37403,13 +37530,15 @@ snapshots:
       debug: 4.4.3(supports-color@8.1.1)
       es-module-lexer: 3.0.4
       eslint: 9.29.0(jiti@2.7.0)(supports-color@8.1.1)
-      eslint-import-context: 0.2.2(unrs-resolver@1.13.0)
+      eslint-import-context: 0.2.2(@typescript-eslint/utils@8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2))(unrs-resolver@1.13.0)
       is-glob: 4.0.3
       minimatch: 11.0.12
       semver: 7.8.6
       stable-hash-x: 0.2.0
       unrs-resolver: 1.13.0
     optionalDependencies:
+      '@typescript-eslint/parser': 8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)
+      '@typescript-eslint/utils': 8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)
       eslint-import-resolver-node: 0.3.9(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
@@ -37465,9 +37594,9 @@ snapshots:
       - supports-color
       - typescript
 
-  eslint-plugin-n8n-nodes-base@2.0.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.1.2):
+  eslint-plugin-n8n-nodes-base@2.0.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2):
     dependencies:
-      '@typescript-eslint/utils': 8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.1.2)
+      '@typescript-eslint/utils': 8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)
       camel-case: 4.1.2
       eslint: 9.29.0(jiti@2.7.0)(supports-color@8.1.1)
       eslint-plugin-local: 1.0.0
@@ -37494,10 +37623,10 @@ snapshots:
       - supports-color
       - typescript
 
-  eslint-plugin-testing-library@7.16.3(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.1.2):
+  eslint-plugin-testing-library@7.16.3(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2):
     dependencies:
       '@typescript-eslint/scope-manager': 8.70.0
-      '@typescript-eslint/utils': 8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.1.2)
+      '@typescript-eslint/utils': 8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)
       eslint: 9.29.0(jiti@2.7.0)(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
@@ -37531,9 +37660,11 @@ snapshots:
     optionalDependencies:
       '@typescript-eslint/eslint-plugin': 8.70.0(@typescript-eslint/parser@8.70.0(@typescript/typescript6@6.0.2)(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1))(@typescript/typescript6@6.0.2)(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
 
-  eslint-plugin-unused-imports@4.1.4(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1)):
+  eslint-plugin-unused-imports@4.1.4(@typescript-eslint/eslint-plugin@8.70.0(@typescript-eslint/parser@8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2))(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2))(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1)):
     dependencies:
       eslint: 9.29.0(jiti@2.7.0)(supports-color@8.1.1)
+    optionalDependencies:
+      '@typescript-eslint/eslint-plugin': 8.70.0(@typescript-eslint/parser@8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2))(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2)
 
   eslint-plugin-vue@10.2.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(vue-eslint-parser@10.1.3(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)):
     dependencies:
@@ -39924,7 +40055,7 @@ snapshots:
 
   lz-utils@2.1.1: {}
 
-  madge@8.0.0(supports-color@8.1.1)(typescript@7.1.2):
+  madge@8.0.0(supports-color@8.1.1)(typescript@6.0.2):
     dependencies:
       chalk: 4.1.2
       commander: 7.2.0
@@ -39939,7 +40070,7 @@ snapshots:
       ts-graphviz: 2.1.6
       walkdir: 0.4.1
     optionalDependencies:
-      typescript: 7.1.2
+      typescript: 6.0.2
     transitivePeerDependencies:
       - supports-color
 
@@ -42731,11 +42862,11 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  puppeteer@24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@7.1.2)(utf-8-validate@5.0.10):
+  puppeteer@24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(typescript@6.0.2)(utf-8-validate@5.0.10):
     dependencies:
       '@puppeteer/browsers': 2.13.0(supports-color@8.1.1)
       chromium-bidi: 14.0.0(devtools-protocol@0.0.1595872)
-      cosmiconfig: 9.0.0(typescript@7.1.2)
+      cosmiconfig: 9.0.0(typescript@6.0.2)
       devtools-protocol: 0.0.1595872
       puppeteer-core: 24.41.0(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
       typed-query-selector: 2.12.1
@@ -43213,7 +43344,7 @@ snapshots:
 
   robust-predicates@3.0.3: {}
 
-  rolldown-plugin-dts@0.31.1(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(rolldown@1.5.0):
+  rolldown-plugin-dts@0.31.1(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(rolldown@1.5.0)(tsrs@7.1.0):
     dependencies:
       get-tsconfig: 5.0.0-beta.7
       obug: 3.0.0
@@ -43222,11 +43353,12 @@ snapshots:
     optionalDependencies:
       '@volar/typescript': 2.4.28(@typescript/typescript6@6.0.2)
       '@vue/language-core': 3.3.12
+      tsrs: 7.1.0
       typescript: '@typescript/typescript6@6.0.2'
     transitivePeerDependencies:
       - '@yuku-toolchain/wasm'
 
-  rolldown-plugin-dts@0.31.1(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(rolldown@1.5.0)(typescript@7.1.2):
+  rolldown-plugin-dts@0.31.1(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(rolldown@1.5.0)(tsrs@7.1.0)(typescript@7.1.2):
     dependencies:
       get-tsconfig: 5.0.0-beta.7
       obug: 3.0.0
@@ -43235,6 +43367,7 @@ snapshots:
     optionalDependencies:
       '@volar/typescript': 2.4.28(typescript@7.1.2)
       '@vue/language-core': 3.3.12
+      tsrs: 7.1.0
       typescript: 7.1.2
     transitivePeerDependencies:
       - '@yuku-toolchain/wasm'
@@ -44170,7 +44303,7 @@ snapshots:
       postcss: 8.5.32
       postcss-selector-parser: 7.2.1
 
-  stylelint-scss@6.12.1(stylelint@16.23.0(supports-color@8.1.1)(typescript@7.1.2)):
+  stylelint-scss@6.12.1(stylelint@16.23.0(supports-color@8.1.1)(typescript@6.0.2)):
     dependencies:
       css-tree: 3.1.0
       is-plain-object: 5.1.0
@@ -44180,7 +44313,7 @@ snapshots:
       postcss-resolve-nested-selector: 0.1.6
       postcss-selector-parser: 7.2.1
       postcss-value-parser: 4.2.0
-      stylelint: 16.23.0(supports-color@8.1.1)(typescript@7.1.2)
+      stylelint: 16.23.0(supports-color@8.1.1)(typescript@6.0.2)
 
   stylelint@16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1):
     dependencies:
@@ -44270,7 +44403,7 @@ snapshots:
       - supports-color
       - typescript
 
-  stylelint@16.23.0(supports-color@8.1.1)(typescript@7.1.2):
+  stylelint@16.23.0(supports-color@8.1.1)(typescript@6.0.2):
     dependencies:
       '@csstools/css-parser-algorithms': 3.0.5(@csstools/css-tokenizer@3.0.4)
       '@csstools/css-tokenizer': 3.0.4
@@ -44279,7 +44412,7 @@ snapshots:
       '@dual-bundle/import-meta-resolve': 4.1.0
       balanced-match: 2.0.0
       colord: 2.14.1
-      cosmiconfig: 9.0.0(typescript@7.1.2)
+      cosmiconfig: 9.0.0(typescript@6.0.2)
       css-functions-list: 3.2.3
       css-tree: 3.1.0
       debug: 4.4.3(supports-color@8.1.1)
@@ -44633,9 +44766,9 @@ snapshots:
     dependencies:
       typescript: 5.9.3
 
-  ts-api-utils@2.5.0(typescript@7.1.2):
+  ts-api-utils@2.5.0(typescript@6.0.2):
     dependencies:
-      typescript: 7.1.2
+      typescript: 6.0.2
 
   ts-dedent@2.2.0: {}
 
@@ -44644,6 +44777,10 @@ snapshots:
   ts-essentials@10.0.2(@typescript/typescript6@6.0.2):
     optionalDependencies:
       typescript: '@typescript/typescript6@6.0.2'
+
+  ts-essentials@10.0.2(typescript@6.0.2):
+    optionalDependencies:
+      typescript: 6.0.2
 
   ts-essentials@10.0.2(typescript@7.1.2):
     optionalDependencies:
@@ -44694,21 +44831,13 @@ snapshots:
       normalize-path: 3.0.0
       plimit-lit: 1.4.1
 
-  tsc-watch@6.2.0(typescript@6.0.2):
+  tsc-watch@7.2.1(typescript@6.0.2):
     dependencies:
       cross-spawn: 7.1.2
       node-cleanup: 2.1.2
       ps-tree: 1.2.0
       string-argv: 0.3.2
       typescript: 6.0.2
-
-  tsc-watch@7.2.1(typescript@7.1.2):
-    dependencies:
-      cross-spawn: 7.1.2
-      node-cleanup: 2.1.2
-      ps-tree: 1.2.0
-      string-argv: 0.3.2
-      typescript: 7.1.2
 
   tsconfig-paths@3.15.0:
     dependencies:
@@ -44723,7 +44852,7 @@ snapshots:
       minimist: 1.2.8
       strip-bom: 3.0.0
 
-  tsdown@0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsx@4.23.16):
+  tsdown@0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16):
     dependencies:
       cac: 7.1.1
       defu: 6.1.7
@@ -44733,7 +44862,7 @@ snapshots:
       obug: 3.0.0
       picomatch: 4.0.4
       rolldown: 1.5.0
-      rolldown-plugin-dts: 0.31.1(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(rolldown@1.5.0)
+      rolldown-plugin-dts: 0.31.1(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(rolldown@1.5.0)(tsrs@7.1.0)
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
       tinyps: 0.5.2
@@ -44749,7 +44878,7 @@ snapshots:
       - tsrs
       - vue-tsc
 
-  tsdown@0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsx@4.23.16)(typescript@7.1.2):
+  tsdown@0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)(typescript@7.1.2):
     dependencies:
       cac: 7.1.1
       defu: 6.1.7
@@ -44759,7 +44888,7 @@ snapshots:
       obug: 3.0.0
       picomatch: 4.0.4
       rolldown: 1.5.0
-      rolldown-plugin-dts: 0.31.1(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(rolldown@1.5.0)(typescript@7.1.2)
+      rolldown-plugin-dts: 0.31.1(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(rolldown@1.5.0)(tsrs@7.1.0)(typescript@7.1.2)
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
       tinyps: 0.5.2
@@ -44776,6 +44905,17 @@ snapshots:
       - vue-tsc
 
   tslib@2.8.1: {}
+
+  tsrs@7.1.0:
+    optionalDependencies:
+      '@tsrs/darwin-arm64': 7.1.0
+      '@tsrs/darwin-x64': 7.1.0
+      '@tsrs/linux-arm64-gnu': 7.1.0
+      '@tsrs/linux-arm64-musl': 7.1.0
+      '@tsrs/linux-x64-gnu': 7.1.0
+      '@tsrs/linux-x64-musl': 7.1.0
+      '@tsrs/win32-arm64': 7.1.0
+      '@tsrs/win32-x64': 7.1.0
 
   tsscmp@1.0.6: {}
 
@@ -45273,10 +45413,10 @@ snapshots:
       svgo: 3.3.5
       vue: 3.5.47(@typescript/typescript6@6.0.2)
 
-  vite-svg-loader@5.1.0(vue@3.5.47(typescript@7.1.2)):
+  vite-svg-loader@5.1.0(vue@3.5.47(typescript@6.0.2)):
     dependencies:
       svgo: 3.3.5
-      vue: 3.5.47(typescript@7.1.2)
+      vue: 3.5.47(typescript@6.0.2)
 
   vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3):
     dependencies:
@@ -45325,11 +45465,24 @@ snapshots:
       - '@vitest/ui'
       - jsdom
 
-  vitest-mock-extended@3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5):
+  vitest-mock-extended@3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5):
     dependencies:
-      ts-essentials: 10.0.2(typescript@7.1.2)
-      typescript: 7.1.2
+      ts-essentials: 10.0.2(typescript@6.0.2)
+      typescript: 6.0.2
       vitest: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
+    transitivePeerDependencies:
+      - '@vitest/browser'
+      - '@vitest/browser-playwright'
+      - '@vitest/coverage-istanbul'
+      - '@vitest/coverage-v8'
+      - '@vitest/ui'
+      - jsdom
+
+  vitest-mock-extended@3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(typescript@6.0.2)(vitest@5.0.5):
+    dependencies:
+      ts-essentials: 10.0.2(typescript@6.0.2)
+      typescript: 6.0.2
+      vitest: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
     transitivePeerDependencies:
       - '@vitest/browser'
       - '@vitest/browser-playwright'
@@ -45553,7 +45706,7 @@ snapshots:
     optionalDependencies:
       typescript: '@typescript/typescript6@6.0.2'
 
-  vue@3.5.47(typescript@7.1.2):
+  vue@3.5.47(typescript@6.0.2):
     dependencies:
       '@vue/compiler-dom': 3.5.47
       '@vue/compiler-sfc': 3.5.47
@@ -45561,7 +45714,7 @@ snapshots:
       '@vue/server-renderer': 3.5.47
       '@vue/shared': 3.5.47
     optionalDependencies:
-      typescript: 7.1.2
+      typescript: 6.0.2
 
   vuedraggable@4.1.0(patch_hash=eaa2c80f80cdc4293b0f1c9c0410823960f839fc15f155c8cb23666d5950e049)(vue@3.5.47(@typescript/typescript6@6.0.2)):
     dependencies:

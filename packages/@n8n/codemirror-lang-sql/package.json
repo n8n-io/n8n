@@ -7,14 +7,14 @@
     "test": "vitest run",
     "generate:sql:grammar": "lezer-generator --typeScript --output src/grammar.sql.ts src/sql.grammar",
     "generate": "pnpm generate:sql:grammar && pnpm format",
-    "build": "tsc -p tsconfig.build.json",
-    "build:unchecked": "tsc -p tsconfig.build.json --noCheck",
+    "build": "tsrs --fast -p tsconfig.build.json",
+    "build:unchecked": "tsrs --fast -p tsconfig.build.json --noCheck",
     "test:unit": "vitest run",
     "lint": "oxlint --quiet",
     "lint:fix": "oxlint --fix",
     "format": "biome format --write src test",
     "format:check": "biome ci src test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsrs --fast --noEmit"
   },
   "keywords": [
     "editor",
@@ -53,7 +53,7 @@
     "@n8n/typescript-config": "workspace:*",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
-    "typescript": "catalog:typescript",
+    "tsrs": "catalog:",
     "@n8n/vitest-config": "workspace:*",
     "vitest": "catalog:"
   },

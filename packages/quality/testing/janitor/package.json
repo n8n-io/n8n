@@ -14,8 +14,8 @@
   ],
   "scripts": {
     "clean": "rimraf dist .turbo",
-    "build:test-tooling": "tsc",
-    "dev": "tsc --watch",
+    "build:test-tooling": "tsrs --fast",
+    "dev": "tsrs --fast --watch",
     "test": "vitest run",
     "test:unit": "vitest run",
     "test:watch": "vitest",
@@ -24,7 +24,7 @@
     "format:check": "biome ci .",
 		"lint": "oxlint --quiet",
 		"lint:fix": "oxlint --fix",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsrs --fast --noEmit"
   },
   "keywords": [
     "playwright",
@@ -53,7 +53,7 @@
     "@vitest/coverage-v8": "catalog:",
 		"oxlint": "catalog:",
 		"oxlint-tsgolint": "catalog:",
-    "typescript": "catalog:typescript",
+    "tsrs": "catalog:",
     "vitest": "catalog:"
   }
 }

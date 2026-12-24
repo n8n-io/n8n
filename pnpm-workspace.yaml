@@ -296,6 +296,7 @@ catalog:
   tmp-promise: 3.0.3
   ts-morph: ^27.0.2
   tsdown: ^0.23.10
+  tsrs: 7.1.0
   tsx: ^4.23.15
   turndown: ^7.2.4
   typescript-eslint: 8.70.0
@@ -394,13 +395,13 @@ catalogs:
     '@storybook/vue3-vite': ^10.6.2
     eslint-plugin-storybook: ^10.6.2
     storybook: ^10.6.2
+  # Only for packages with a tool that loads the JS API of `typescript` 7 (e.g. tsdown).
   typescript:
     typescript: 7.1.2
-  # Side-by-side TS7: tsgo `tsc` for typecheck/build, plus the real TS6 JS API
-  # (as `typescript`) for tooling that still requires the classic TS6 compiler API
+  # Packages type-check and build with `tsrs`. This catalog gives the TS6 JS API
+  # (as `typescript`) to tools that still need it
   # (e.g. @vue/compiler-sfc, @typescript-eslint/*, unplugin-dts, @typescript/vfs).
   typescript-tooling:
-    '@typescript/native': 'npm:typescript@7.1.2'
     typescript: 'npm:@typescript/typescript6@6.0.2'
   undici-v6:
     undici: ^6.29.2

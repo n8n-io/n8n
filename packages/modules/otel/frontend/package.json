@@ -9,7 +9,7 @@
   },
   "scripts": {
     "clean": "rimraf .turbo",
-    "typecheck": "tsc --runExternalCode --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.vite.json",
+    "typecheck": "tsrs --fast --runExternalCode --noEmit -p tsconfig.json && tsrs --fast --noEmit -p tsconfig.vite.json",
     "test": "vitest run",
     "test:changed": "janitor test-scoped",
     "test:dev": "vitest",
@@ -48,7 +48,7 @@
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "stylelint": "catalog:",
-    "@typescript/native": "catalog:typescript-tooling",
+    "tsrs": "catalog:",
     "typescript": "catalog:typescript-tooling",
     "unplugin-icons": "catalog:frontend",
     "vite": "catalog:",

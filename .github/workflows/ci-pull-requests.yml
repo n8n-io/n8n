@@ -269,6 +269,9 @@ jobs:
     env:
       # The 8-vCPU runner has enough memory to check the editor alongside other packages.
       NODE_OPTIONS: --max-old-space-size=6144
+      # `tsrs --fast` can miss an error when checkers share results.
+      # Remove this when https://github.com/oxc-project/tsrs/issues/1481 is fixed.
+      TSRS_SHARED_RESULTS: '0'
       TYPECHECK_FILTERS: ${{ needs.install-and-build.outputs.typecheck_filters }}
     steps:
       - name: No affected packages
