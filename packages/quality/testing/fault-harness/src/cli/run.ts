@@ -98,7 +98,7 @@ export function formatTable(rows: Row[]): string {
 
 function pullImage(image: string): boolean {
 	console.log(`pulling ${image}`);
-	return spawnSync('docker', ['pull', '-q', image], { stdio: 'inherit' }).status === 0;
+	return spawnSync('docker', ['pull', image], { stdio: 'inherit' }).status === 0;
 }
 
 function ensureImage(image: string): boolean {
@@ -108,9 +108,10 @@ function ensureImage(image: string): boolean {
 	);
 }
 
-/** Pulls the image and its runners image over any local copy, because a tag such as `nightly` moves. */
+/** Pulls the image and its runners image over any local copy, because a tag such as `nightly` moves. A `local` tag exists only on this machine. */
 export function refreshImage(image: string): void {
-	for (const name of [image, runnersImage(image)]) {
+	const names = image.endsWith(':local') ? [] : [image, runnersImage(image)];
+	for (const name of names) {
 		if (!pullImage(name)) console.warn(`could not pull ${name}, a local copy can be out of date`);
 	}
 }

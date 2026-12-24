@@ -32,7 +32,7 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup-nodejs
         with:
-          build-command: pnpm turbo run build --filter=n8n-playwright^...
+          build-command: pnpm --filter=n8n-playwright build:host-deps
 
       - name: Run the scenarios
         env:
@@ -54,7 +54,9 @@ jobs:
     name: Notify Cats on fault harness failure
     runs-on: ubuntu-latest
     needs: [scenarios]
-    if: always() && needs.scenarios.result == 'failure' && github.event_name == 'schedule'
+    if: |
+      always() && github.event_name == 'schedule' &&
+      contains(fromJSON('["failure", "cancelled"]'), needs.scenarios.result)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

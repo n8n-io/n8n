@@ -58,16 +58,27 @@ describe('formatTable', () => {
 });
 
 describe('refreshImage', () => {
-	it('pulls both images when Docker already has them', () => {
-		vi.spyOn(console, 'log').mockImplementation(() => {});
-
-		refreshImage('n8nio/n8n:nightly');
-
-		const pulled = vi
+	const pulledImages = () =>
+		vi
 			.mocked(spawnSync)
 			.mock.calls.filter(([, args]) => args?.[0] === 'pull')
 			.map(([, args]) => args?.at(-1));
-		expect(pulled).toEqual(['n8nio/n8n:nightly', 'n8nio/runners:nightly']);
+
+	beforeEach(() => {
+		vi.mocked(spawnSync).mockClear();
+		vi.spyOn(console, 'log').mockImplementation(() => {});
+	});
+
+	it('pulls both images when Docker already has them', () => {
+		refreshImage('n8nio/n8n:nightly');
+
+		expect(pulledImages()).toEqual(['n8nio/n8n:nightly', 'n8nio/runners:nightly']);
+	});
+
+	it('does not pull a local build', () => {
+		refreshImage('n8nio/n8n:local');
+
+		expect(pulledImages()).toEqual([]);
 	});
 });
 

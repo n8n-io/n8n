@@ -55,9 +55,9 @@ A scenario is a Playwright spec in the fault-harness directory plus an entry in 
 
 ```ts
 import { test as base } from '@playwright/test';
-import { chain, FILES, is, nodes, scenarioFixture, signal, waitForExit, webhookPath } from '@n8n/fault-harness';
+import { chain, FILES, is, nodes, scenarioFixture, type ScenarioFixtures, signal, waitForExit, webhookPath } from '@n8n/fault-harness';
 
-const test = base.extend({ scenario: scenarioFixture });
+const test = base.extend<ScenarioFixtures>({ scenario: scenarioFixture });
 
 test('worker drain: a running job finishes before the worker exits', async ({ scenario }) => {
 	const { s, harness } = await scenario('drain-example', {
