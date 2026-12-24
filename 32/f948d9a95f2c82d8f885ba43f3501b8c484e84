@@ -1,0 +1,20 @@
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_317c9570f4acdf::t_224a0ca4430d45 138-144,2485,2492,2642
+  s_317c9570f4acdf::t_9f301ef2eb0dc8 271-274,278-279,2649-2667
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "32f948d9a95f2c82d8f885ba43f3501b8c484e84",
+  "prompts": {},
+  "sessions": {
+    "s_317c9570f4acdf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dab733cf-69d2-40b6-833c-3baed2e99150",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
