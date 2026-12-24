@@ -605,20 +605,32 @@ describe('Linking a project to its own Promote environment', () => {
 	});
 
 	it('fails and saves nothing when another Git error occurs, and links after the cause is fixed', async () => {
-		const before = await head();
-		await rename(remoteUrl, `${remoteUrl}.offline`);
+		const gitService = Container.get(PromotionsGitService);
+		const commitAndPush = gitService.commitAndPush.bind(gitService);
+		let concurrent = '';
+		vi.spyOn(gitService, 'commitAndPush').mockImplementationOnce(async (...args) => {
+			const tree = (await git(remoteUrl).raw(['rev-parse', 'main^{tree}'])).trim();
+			concurrent = (
+				await createFixtureGit(remoteUrl, {
+					config: ['user.name=n8n test', 'user.email=n8n-test@example.com'],
+				}).raw(['commit-tree', tree, '-p', 'main', '-m', 'Concurrent'])
+			).trim();
+			await git(remoteUrl).raw(['update-ref', 'refs/heads/main', concurrent]);
+			return await commitAndPush(...args);
+		});
 
 		const response = await link(ownPromote.id, orders.id);
-		await rename(`${remoteUrl}.offline`, remoteUrl);
 
 		expect(response.status).toBe(400);
-		expect(response.body.message).toMatch(/^Could not complete the Git operation/);
-		expect(await head()).toBe(before);
+		expect(response.body.message).toMatch(
+			/^The branch on the Git host has changes that n8n does not have yet/,
+		);
+		expect(await head()).toBe(concurrent);
 		expect(await linkRows()).toEqual([]);
 		expect(linkedEvents()).toEqual([]);
 
 		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
-		expect(await commitsSince(before)).toBe(1);
+		expect(await commitsSince(concurrent)).toBe(1);
 	}, 30_000);
 
 	it('saves the link with a warning when the Git host refuses the push, and the next Promote of the default environment removes the project', async () => {
