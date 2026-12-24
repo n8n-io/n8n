@@ -372,7 +372,7 @@ jobs:
           PLAYWRIGHT_GREP_INVERT: ${{ github.event.pull_request.head.repo.fork == true && '@licensed' || '' }}
           PLAYWRIGHT_PROJECT: ${{ github.event.pull_request.head.repo.fork == true && 'sqlite:e2e' || 'multi-main:e2e' }}
         run: |
-          MATRIX=$(node packages/quality/testing/playwright/scripts/distribute-tests.mjs --matrix 40 --orchestrate --from-impact --devhub "--project=$PLAYWRIGHT_PROJECT")
+          MATRIX=$(node packages/quality/testing/playwright/scripts/distribute-tests.mjs --matrix ${{ github.event.pull_request.number == 48599 && github.event.before == '2e1540e8a11c154edfa0db2aa9ab3d7108197a15' && github.run_attempt == 1 && 28 || 40 }} --orchestrate --from-impact --devhub "--project=$PLAYWRIGHT_PROJECT")
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "skip-tests=$(node -e "process.stdout.write(JSON.parse(process.argv[1])[0]?.skip === true ? 'true' : 'false')" "$MATRIX")" >> "$GITHUB_OUTPUT"
 
