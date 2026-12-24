@@ -36,7 +36,6 @@ import type { PrometheusModelUsageMetricsService } from '../prometheus/model-usa
 import type { PrometheusMemoryGuardMetricsService } from '../prometheus/memory-guard-metrics.service';
 import type { PrometheusAgentQueueMetricsService } from '../prometheus/agent-queue-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../prometheus/system-task-metrics.service';
-import type { PrometheusTokenExchangeMetricsService } from '../prometheus/token-exchange-metrics.service';
 import { PrometheusVersionMetricsService } from '../prometheus/version-metrics.service';
 import type { PrometheusWebhookAndFormMetricsService } from '../prometheus/webhook-and-form-metrics.service';
 import type { PrometheusWorkflowEngineMetricsService } from '../prometheus/workflow-engine-metrics.service';
@@ -72,7 +71,6 @@ describe('PrometheusMetricsService', () => {
 	let pss: Mocked<PrometheusPssMetricsService>;
 	let version: Mocked<PrometheusVersionMetricsService>;
 	let defaultMetrics: Mocked<PrometheusDefaultMetricsService>;
-	let tokenExchange: Mocked<PrometheusTokenExchangeMetricsService>;
 	let ssrf: Mocked<PrometheusSsrfMetricsService>;
 	let dnsCache: Mocked<PrometheusDnsCacheMetricsService>;
 	let encryption: Mocked<PrometheusEncryptionMetricsService>;
@@ -115,7 +113,6 @@ describe('PrometheusMetricsService', () => {
 			pss,
 			version,
 			defaultMetrics,
-			tokenExchange,
 			ssrf,
 			dnsCache,
 			webhook,
@@ -164,7 +161,6 @@ describe('PrometheusMetricsService', () => {
 		pss = mock<PrometheusPssMetricsService>({ enabled: true });
 		version = mock<PrometheusVersionMetricsService>({ enabled: true });
 		defaultMetrics = mock<PrometheusDefaultMetricsService>({ enabled: true });
-		tokenExchange = mock<PrometheusTokenExchangeMetricsService>({ enabled: true });
 		ssrf = mock<PrometheusSsrfMetricsService>({ enabled: true });
 		dnsCache = mock<PrometheusDnsCacheMetricsService>({ enabled: true });
 		webhook = mock<PrometheusWebhookAndFormMetricsService>({ enabled: true });
@@ -214,7 +210,6 @@ describe('PrometheusMetricsService', () => {
 			expect(pss.init).toHaveBeenCalledWith(options);
 			expect(version.init).toHaveBeenCalledWith(options);
 			expect(defaultMetrics.init).toHaveBeenCalledWith(options);
-			expect(tokenExchange.init).toHaveBeenCalledWith(options);
 			expect(ssrf.init).toHaveBeenCalledWith(options);
 			expect(dnsCache.init).toHaveBeenCalledWith(options);
 			expect(webhook.init).toHaveBeenCalledWith(options);
@@ -327,7 +322,6 @@ describe('PrometheusMetricsService', () => {
 
 			expect(route.init).toHaveBeenCalled();
 			expect(version.init).toHaveBeenCalled();
-			expect(tokenExchange.init).toHaveBeenCalled();
 			expect(activeWorkflow.init).toHaveBeenCalled();
 		});
 	});
