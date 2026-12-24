@@ -1,0 +1,24 @@
+packages/frontend/editor-ui/src/features/shared/nodeCreator/composables/useActionsGeneration.ts
+  s_90e5fb92934817::t_691a6901f0e0e2 188-190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "802c5f6674669b0a483369322cb5bfa3def32901",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_90e5fb92934817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc1694d1-4c88-4d2a-9468-c6028aa83a58",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+packages/@n8n/api-types/src/index.ts
+  h_8a472ace01776f 1293
+packages/@n8n/api-types/src/schemas/agent-safe-testing.schema.ts
+  h_8a472ace01776f 78-79,81,90-91
+packages/@n8n/telemetry/src/__tests__/registry-checks.test.ts
+  h_8a472ace01776f 1,310-318
+packages/@n8n/telemetry/src/events/agents.ts
+  h_8a472ace01776f 4,2173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e64f21a73eccb3743e00bad353cd1dd97d35f44e",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

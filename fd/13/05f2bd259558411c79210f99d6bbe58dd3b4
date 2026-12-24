@@ -1,0 +1,16 @@
+packages/cli/src/modules/agents/simulation/__tests__/gym-world-save-restore.test.ts
+  h_8a472ace01776f 455-529
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 715-717,720-724
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fd1305f2bd259558411c79210f99d6bbe58dd3b4",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

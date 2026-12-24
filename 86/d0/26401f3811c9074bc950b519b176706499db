@@ -1,0 +1,49 @@
+packages/cli/src/executions/pre-execution-checks/credentials-permission-checker.ts
+  s_e6bf957dae2e40::t_487d4b857bd614 265-266
+  s_e6bf957dae2e40::t_d77785621fce0b 267-268
+  s_e6bf957dae2e40::t_6d30a815335f97 264
+packages/@n8n/backend-services/src/credentials/__tests__/credentials-finder.service.test.ts
+  s_e6bf957dae2e40::t_10cdf7fc8c0bd2 536
+  s_e6bf957dae2e40::t_487d4b857bd614 527,532,541
+  s_e6bf957dae2e40::t_6d30a815335f97 528
+  s_e6bf957dae2e40::t_fb8c352a67c1d1 529-531,533-535,537-540,542-545
+packages/@n8n/backend-services/src/credentials/credentials-finder.service.ts
+  s_e6bf957dae2e40::t_e4af548c80219a 342-344,346
+  s_e6bf957dae2e40::t_487d4b857bd614 341
+  s_e6bf957dae2e40::t_e0e34e1d627dca 340
+  s_e6bf957dae2e40::t_6d30a815335f97 18,345
+  s_e6bf957dae2e40::t_41a63f418d81d6 19,347-348
+packages/cli/src/modules/redaction/executions/execution-redaction.service.ts
+  s_e6bf957dae2e40::t_99d11afd1e03bc 391,433-435,437,439-440,442
+  s_e6bf957dae2e40::t_487d4b857bd614 436,438,441
+  s_e6bf957dae2e40::t_e0e34e1d627dca 392
+  s_e6bf957dae2e40::t_6c4b27dee5e0af 13-15,22,393-394,413,415-420,425-427,626-637
+  s_e6bf957dae2e40::t_6f3e5500e7f646 638-640
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.service.test.ts
+  s_e6bf957dae2e40::t_b6d7b62547fcc2 1513-1522,1524-1531,1534-1544,1546-1549
+  s_e6bf957dae2e40::t_6d30a815335f97 68,1511,1532
+  s_e6bf957dae2e40::t_487d4b857bd614 69,1512,1523,1533,1545
+  s_e6bf957dae2e40::t_88abc08873ec76 1550,1574
+  s_e6bf957dae2e40::t_621688ea21f0a6 1551-1573,1575-1603
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.sub-workflow-credentials.integration.test.ts
+  s_e6bf957dae2e40::t_8c6d7f04ab6699 111,126-131
+  s_e6bf957dae2e40::t_e0e34e1d627dca 24-25
+  s_e6bf957dae2e40::t_88abc08873ec76 183-206
+  s_e6bf957dae2e40::t_7bc21455c78c2f 1-23,26-110,112-125,132-182,207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "86d026401f3811c9074bc950b519b176706499db",
+  "prompts": {},
+  "sessions": {
+    "s_e6bf957dae2e40": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "582d9301-0fb2-4216-a030-68d91c0ce9df",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}

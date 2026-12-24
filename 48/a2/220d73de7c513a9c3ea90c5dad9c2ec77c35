@@ -1,0 +1,42 @@
+packages/@n8n/backend-services/src/credentials/credentials-finder.service.ts
+  s_e6bf957dae2e40::t_e4af548c80219a 340,345,347-349,351
+  s_e6bf957dae2e40::t_487d4b857bd614 346
+  s_e6bf957dae2e40::t_41a63f418d81d6 19,352-353
+  s_e6bf957dae2e40::t_6d30a815335f97 18,341-344,350
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.sub-workflow-credentials.integration.test.ts
+  s_e6bf957dae2e40::t_7bc21455c78c2f 1-25,30-114,116-129,136-187
+  s_e6bf957dae2e40::t_8c6d7f04ab6699 26-29,115,130-135
+packages/@n8n/backend-services/src/credentials/__tests__/credentials-finder.service.test.ts
+  s_e6bf957dae2e40::t_fb8c352a67c1d1 529-531,533-535,537-540,542-545
+  s_e6bf957dae2e40::t_10cdf7fc8c0bd2 536
+  s_e6bf957dae2e40::t_487d4b857bd614 527,532,541
+  s_e6bf957dae2e40::t_6d30a815335f97 528
+packages/cli/src/executions/pre-execution-checks/credentials-permission-checker.ts
+  s_e6bf957dae2e40::t_487d4b857bd614 265-266
+  s_e6bf957dae2e40::t_d77785621fce0b 267-268
+  s_e6bf957dae2e40::t_6d30a815335f97 264
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.service.test.ts
+  s_e6bf957dae2e40::t_487d4b857bd614 69,1512,1523,1533,1545
+  s_e6bf957dae2e40::t_6d30a815335f97 68,1511,1532
+  s_e6bf957dae2e40::t_b6d7b62547fcc2 1513-1522,1524-1531,1534-1544,1546-1549
+packages/cli/src/modules/redaction/executions/execution-redaction.service.ts
+  s_e6bf957dae2e40::t_99d11afd1e03bc 387,426-428,430,432-433,435
+  s_e6bf957dae2e40::t_6d30a815335f97 388-391
+  s_e6bf957dae2e40::t_487d4b857bd614 429,431,434
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "48a2220d73de7c513a9c3ea90c5dad9c2ec77c35",
+  "prompts": {},
+  "sessions": {
+    "s_e6bf957dae2e40": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "582d9301-0fb2-4216-a030-68d91c0ce9df",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}

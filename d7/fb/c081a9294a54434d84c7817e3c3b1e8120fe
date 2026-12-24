@@ -1,0 +1,25 @@
+packages/cli/src/modules/n8n-packages/__tests__/export-project-to-directory.integration.test.ts
+  s_3aef7c42779c01::t_d4da0df88732df 12,58-63,82-87
+packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
+  s_3aef7c42779c01::t_d4da0df88732df 214-216,509
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_3aef7c42779c01::t_18e897bcbab02e 48,55,347,356,591-600,793,807
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.integration.test.ts
+  s_3aef7c42779c01::t_fd3fda84b755e4 40-41,161,163-175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "d7fbc081a9294a54434d84c7817e3c3b1e8120fe",
+  "prompts": {},
+  "sessions": {
+    "s_3aef7c42779c01": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "81f1e0ca-93e8-440c-917a-b7d96f880af2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

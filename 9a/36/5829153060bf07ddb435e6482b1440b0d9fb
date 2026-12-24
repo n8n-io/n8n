@@ -1,0 +1,47 @@
+packages/@n8n/ai-gym-ts/PROVIDERS.md
+  s_c9801ad9f13e8d::t_e3b8631c31fc64 71-73
+packages/@n8n/ai-gym-ts/SIGN-IN-TYPES.md
+  s_fcc2f1042c31f2::t_362647adccc82a 14
+packages/@n8n/ai-gym-ts/src/__tests__/sign-in-types.test.ts
+  s_fcc2f1042c31f2::t_bccc8d73819f1d 1,73-82,108-132
+packages/@n8n/ai-gym-ts/src/core/gym.ts
+  s_535ae484f6bfd0::t_f8412188e681a5 4,88-94
+packages/@n8n/ai-gym-ts/src/core/http.ts
+  s_c9801ad9f13e8d::t_3b946bc7ee3320 240-241,248-262
+packages/@n8n/ai-gym-ts/src/core/provider.ts
+  s_fcc2f1042c31f2::t_8aa12332d0e23d 122-154
+packages/@n8n/ai-gym-ts/src/core/tenant.ts
+  s_fcc2f1042c31f2::t_f24c78869b75af 5,465-467,530-540,735-740
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9a365829153060bf07ddb435e6482b1440b0d9fb",
+  "prompts": {},
+  "sessions": {
+    "s_535ae484f6bfd0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fb9e34ad-9243-4fb8-83b4-e98ec06eadb2",
+        "model": "unknown"
+      },
+      "human_author": "Thiago Pacheco <hi@sudoish.com>"
+    },
+    "s_c9801ad9f13e8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f18fbe16-5203-48fe-96e1-540f64c79c74",
+        "model": "unknown"
+      },
+      "human_author": "Thiago Pacheco <hi@sudoish.com>"
+    },
+    "s_fcc2f1042c31f2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "65c37069-4b88-4ccf-9a7c-a37c2380d8be",
+        "model": "unknown"
+      },
+      "human_author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

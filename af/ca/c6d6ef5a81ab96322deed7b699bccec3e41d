@@ -1,0 +1,617 @@
+packages/frontend/@n8n/design-system-docs/biome.jsonc
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-7
+packages/frontend/@n8n/design-system-docs/src/lib/docs-files.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-128
+packages/frontend/@n8n/design-system-docs/src/components/demos/Text/TextExampleSkillUpload.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-38
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectExamplePlanMode.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-81
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipDemoLabel.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-24
+packages/frontend/@n8n/design-system-docs/src/pages/patterns/[slug].md.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-21
+packages/frontend/@n8n/design-system-docs/src/components/demos/SearchAndFilter/SearchAndFilterDemoUsage.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-373
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutDemoAlert.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-44
+packages/frontend/@n8n/design-system-docs/src/vue-app.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-12
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaExampleSettingsSidebar.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-77
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerDemoConditional.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-52
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemoWithIcon.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-7
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuDemoSelection.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-46
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemoClearable.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-42
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogDemoDestructive.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-27
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerDemoReadOnly.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-10
+packages/frontend/@n8n/design-system-docs/src/components/demos/SearchAndFilter/SearchAndFilterDemoNoResults.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-59
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-13
+packages/frontend/@n8n/design-system-docs/tsconfig.json
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-20
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutExamplePublishIssues.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-25
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoCustomLabel.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-17
+packages/frontend/@n8n/design-system-docs/src/components/demos/Avatar/AvatarDemoWithName.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-18
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputDemoStates.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-42
+packages/frontend/@n8n/design-system-docs/src/components/demos/Text/TextDemoHeadings.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-27
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogDemoLoading.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-36
+packages/frontend/@n8n/design-system-docs/src/components/demos/Badge/BadgeDemoStatus.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-27
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemoIconOnly.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-7
+packages/frontend/@n8n/design-system-docs/src/styles/docs.css
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-357
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateDemoCards.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-17
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-14
+packages/frontend/@n8n/design-system-docs/src/components/docs/Search.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-240
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutExampleStaleFields.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-19
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxExampleEventSelection.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-71
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputExampleChangePassword.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-50
+packages/frontend/@n8n/design-system-docs/src/components/docs/PackageManagerTabs.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-173
+packages/frontend/@n8n/design-system-docs/scripts/docs.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-70
+packages/frontend/@n8n/design-system-docs/src/components/docs/Heading.astro
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-62
+packages/frontend/@n8n/design-system-docs/src/lib/design-tokens.test.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-92
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemoNoLabel.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-35
+packages/frontend/@n8n/design-system-docs/src/components/demos/HoverCard/HoverCardExampleDocumentation.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-58
+packages/frontend/@n8n/design-system-docs/src/components/docs/CodeBlock.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-191
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemoSizes.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-22
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputExampleVersionForm.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-53
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerExampleAgentHeader.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-28
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemoLink.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-7
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerExampleProjectSettings.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-57
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputDemoPassword.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-24
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-9
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-49
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerDemoColor.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-28
+packages/frontend/@n8n/design-system-docs/src/components/docs/CopyPage.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-212
+packages/frontend/@n8n/design-system-docs/src/components/docs/MobileNavToggle.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-46
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerDemoLabel.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-30
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoDisabled.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-27
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipDemoDisabledReason.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-9
+packages/frontend/@n8n/design-system-docs/src/components/docs/MarkdownOnly.astro
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-6
+packages/frontend/@n8n/design-system-docs/src/components/demos/ContextMenu/ContextMenuDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-33
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverExampleCoachmark.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-79
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupExampleAddDataTable.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-45
+packages/frontend/@n8n/design-system-docs/src/lib/demo-sources.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-15
+packages/frontend/@n8n/design-system-docs/src/lib/code-theme.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-54
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoOnOff.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoFamiliarActions.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-40
+packages/frontend/@n8n/design-system-docs/src/lib/design-tokens.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-324
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaExampleMetricStrip.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-53
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxExampleShowArchived.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-39
+packages/frontend/@n8n/design-system-docs/src/components/docs/Nav.astro
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-220
+packages/frontend/@n8n/design-system-docs/src/lib/component-markdown.test.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-115
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoLabelledAlternative.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-7
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogExampleDeleteWorkflow.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-99
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tabs/TabsExampleAgentBuilder.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-34
+packages/frontend/@n8n/design-system-docs/src/lib/docs-files.test.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-128
+packages/frontend/@n8n/design-system-docs/src/components/demos/HoverCard/HoverCardExampleTokenUsage.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-81
+packages/frontend/@n8n/design-system-docs/src/components/demos/HoverCard/HoverCardDemoInteractive.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-35
+packages/frontend/@n8n/design-system-docs/src/components/demos/CodeBlock/CodeBlockDemoLanguages.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-23
+packages/frontend/@n8n/design-system-docs/turbo.json
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-12
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputDemoAddons.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-25
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoControlGroup.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-67
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemoSelectAll.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-60
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-14
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaDemoScrollToBottom.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-69
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-14
+packages/frontend/@n8n/design-system-docs/src/components/demos/ContextMenu/ContextMenuExampleCanvasNode.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-168
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutDemoAction.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-19
+packages/frontend/@n8n/design-system-docs/tsconfig.vue.json
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1,3-6
+  s_366e9cb0a4ba32::t_e267d46cac3719 2
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogExampleConfirmPassword.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-66
+packages/frontend/@n8n/design-system-docs/src/components/demos/HoverCard/HoverCardDemoPreview.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-81
+packages/frontend/@n8n/design-system-docs/src/layouts/Layout.astro
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-48
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputDemoSizes.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoSettingsRow.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-29
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerExampleDataTable.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-68
+packages/frontend/@n8n/design-system-docs/src/components/demos/SearchAndFilter/SearchAndFilterDemoControls.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-103
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogExampleTopUp.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-53
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupDemoSingleOption.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-39
+packages/frontend/@n8n/design-system-docs/src/pages/design.md.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-9
+packages/frontend/@n8n/design-system-docs/README.md
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-35,37-98
+  s_366e9cb0a4ba32::t_e267d46cac3719 36
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-35
+packages/frontend/@n8n/design-system-docs/src/components/demos/Badge/BadgeExampleCredentialCard.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-28
+packages/frontend/@n8n/design-system-docs/src/lib/__tests__/docs-fixture.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-37
+packages/frontend/@n8n/design-system-docs/src/components/demos/Avatar/AvatarDemoEmpty.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-7
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverDemoPlacement.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-30
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipDemoPlacement.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardExampleEmptyState.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-71
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemoVariants.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-22
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-10
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupDemoDefault.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-11
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoLink.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-23
+packages/frontend/@n8n/design-system-docs/src/components/demos/CodeBlock/CodeBlockExampleWebhook.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-45
+packages/frontend/@n8n/design-system-docs/src/components/demos/Badge/BadgeDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-20
+packages/frontend/@n8n/design-system-docs/vize-check.config.mjs
+  s_366e9cb0a4ba32::t_e267d46cac3719 1-3
+packages/frontend/@n8n/design-system-docs/src/components/demos/ContextMenu/ContextMenuDemoNested.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-46
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogDemoContent.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-43
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-10
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogExampleDataRedaction.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-95
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemoDisabled.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-23
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardExampleNotFound.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-31
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipExampleVariableRow.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-36
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoSizes.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-28
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tabs/TabsDemoDefault.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-15
+.agents/skills/design-system/SKILL.md
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-45
+packages/frontend/@n8n/design-system-docs/AGENTS.md
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-28
+packages/frontend/@n8n/design-system-docs/astro.config.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-146
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemoLabel.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-24
+packages/frontend/@n8n/design-system-docs/src/components/demos/CodeBlock/CodeBlockDemoCollapse.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-24
+packages/frontend/@n8n/design-system-docs/src/components/docs/ThemeToggle.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-133
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerExampleSuggestedPrompts.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-80
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemoLoading.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-7
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoTooltip.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-9
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogDemoTabs.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-41
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogExampleAbout.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-41
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxExampleEula.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-51
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuExampleWorkflowCard.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-141
+packages/frontend/@n8n/design-system-docs/src/components/docs/PackageManagerCodeBlock.astro
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-17
+packages/frontend/AGENTS.md
+  s_366e9cb0a4ba32::t_a56ae227f7d9cf 35-38
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardDemoClickable.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-41
+packages/frontend/@n8n/design-system-docs/src/components/demos/SearchAndFilter/SearchAndFilterDemoSearchOnly.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-130
+packages/frontend/@n8n/design-system-docs/src/components/docs/AddToAgent.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-98
+packages/frontend/@n8n/design-system-docs/oxlint.config.mts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-15
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardExampleWorker.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-27
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerDemoIconsOnly.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-16
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateExampleCommunityNodes.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-13
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectExampleWorkflowReviews.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-36
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverExampleExecutionsFilter.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-85
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemoGhost.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-39
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaDemoType.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-46
+packages/frontend/@n8n/design-system-docs/src/components/demos/Text/TextDemoColor.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-27
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tabs/TabsExampleProject.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/CodeBlock/CodeBlockDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-24
+packages/frontend/@n8n/design-system-docs/src/components/docs/TableOfContents.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-238
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerExamplePageLoad.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-23
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tabs/TabsDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-18
+packages/frontend/@n8n/design-system-docs/src/lib/component-markdown.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-186
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-20
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemoLabel.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-67
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonExampleProjectHeader.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-74
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchExampleNodeParameters.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-36
+packages/frontend/@n8n/design-system-docs/src/components/demos/Text/TextDemoMessages.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-33
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectExampleSkillSourceMove.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-69
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuExampleWorkflow.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-151
+packages/frontend/@n8n/design-system-docs/src/components/demos/ContextMenu/ContextMenuDemoAdditionalActions.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-146
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-29
+packages/frontend/@n8n/design-system-docs/src/components/docs/CodeBlockWrapper.astro
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-20
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardDemoCustomContent.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-53
+packages/frontend/@n8n/design-system-docs/src/components/demos/Badge/BadgeDemoNew.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-19
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerDemoSizes.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-30
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonExampleMoreActions.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-48
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-28
+packages/frontend/@n8n/design-system-docs/src/components/demos/Avatar/AvatarExampleProjectSharing.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-26
+packages/frontend/@n8n/design-system-docs/src/lib/docs-markdown.test.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-84
+packages/frontend/@n8n/design-system-docs/src/lib/component-registry.test.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-91
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaExamplePullModal.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-67
+packages/frontend/@n8n/design-system-docs/scripts/docs.test.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-43
+packages/frontend/@n8n/design-system-docs/src/components/demos/Forms/FormsDemoValidation.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-63
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateDemoSmall.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-11
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoImmediateEffect.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-33
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipExampleNodeToolbar.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-34
+packages/frontend/@n8n/design-system-docs/src/styles/global.scss
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonExampleDeleteRole.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-36
+packages/frontend/@n8n/design-system-docs/.gitignore
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-5
+packages/frontend/@n8n/design-system-docs/src/components/demos/Text/TextDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-25
+packages/frontend/@n8n/design-system-docs/src/components/docs/RefTable.astro
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-192
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemoFlush.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-48
+packages/frontend/@n8n/design-system-docs/src/components/demos/HoverCard/HoverCardExampleMemory.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-88
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogDemoForm.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-73
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemoTrigger.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-51
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-11
+packages/frontend/@n8n/design-system-docs/src/components/docs/CodeLink.astro
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-45
+packages/frontend/@n8n/design-system-docs/src/components/demos/Avatar/AvatarExampleApiKeyOwner.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-61
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateDemoAdditionalContent.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-18
+packages/frontend/@n8n/design-system-docs/src/components/demos/Forms/FormsDemoLong.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-86
+packages/frontend/@n8n/design-system-docs/src/components/demos/Text/TextExampleParameterError.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-32
+.boundaries-baseline.json
+  s_366e9cb0a4ba32::t_5cb2630d65e721 2,46
+packages/frontend/@n8n/design-system-docs/src/pages/components/[slug].md.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-21
+packages/frontend/@n8n/design-system-docs/src/components/demos/CodeBlock/CodeBlockExampleChat.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-30
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputDemoSearch.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-27
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemoFooter.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-53
+packages/frontend/@n8n/design-system-docs/src/components/demos/Avatar/AvatarDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-7
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverDemoScrolling.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-39
+packages/frontend/@n8n/design-system-docs/src/components/demos/CodeBlock/CodeBlockExampleToolData.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-34
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerDemoNameInput.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-33
+packages/frontend/@n8n/design-system-docs/src/components/demos/Badge/BadgeDemoLabel.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-21
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuDemoSearchable.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-42
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupExampleDeleteFolder.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-57
+packages/frontend/@n8n/design-system-docs/src/components/demos/CodeBlock/CodeBlockDemoCopy.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-37
+packages/frontend/@n8n/design-system-docs/src/lib/component-registry.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-208
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutDemoDefault.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-55
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverDemoInteractive.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-52
+packages/frontend/@n8n/design-system-docs/src/components/demos/Checkbox/CheckboxDemoMultipleOptions.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-40
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutExampleMigrateResult.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-22
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoStates.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-28
+packages/frontend/@n8n/design-system-docs/src/components/demos/Badge/BadgeExampleMenu.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-51
+packages/frontend/@n8n/design-system-docs/src/layouts/DocsLayout.astro
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-60
+packages/frontend/@n8n/design-system-docs/src/plugins/remark-code-block.mjs
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-58
+packages/frontend/@n8n/design-system-docs/src/components/demos/Forms/FormsDemoDialog.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-155
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverExampleStickyColor.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-92
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardDemoHeaderFooter.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-54
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateExampleUpgrade.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-11
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaDemoEdgeFade.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-62
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateExampleSecretsVault.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-22
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuDemoActions.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-61
+packages/frontend/@n8n/design-system-docs/src/components/demos/HoverCard/HoverCardDemoSides.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-31
+packages/frontend/@n8n/design-system-docs/src/components/demos/Badge/BadgeExamplePublication.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-64
+.agents/skills/design-system/scripts/docs.mjs
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-84
+pnpm-workspace.yaml
+  s_366e9cb0a4ba32::t_a56ae227f7d9cf 358
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogDemoStacked.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-135
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputExampleSignin.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-60
+packages/frontend/@n8n/design-system-docs/src/components/demos/Forms/FormsDemoSettings.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-36
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemoSizes.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-55
+packages/frontend/@n8n/design-system-docs/src/components/demos/HoverCard/HoverCardDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-31
+packages/frontend/@n8n/design-system-docs/src/components/demos/Input/InputDemoTextarea.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-41
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-82
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverDemoControlled.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-125
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemoGroups.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-43
+packages/frontend/@n8n/design-system-docs/src/components/docs/CodeExample.astro
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-56
+packages/frontend/@n8n/design-system-docs/vize-lint.config.mjs
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-3
+packages/frontend/@n8n/design-system-docs/src/components/demos/Avatar/AvatarDemoSizes.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-25
+package.json
+  s_366e9cb0a4ba32::t_5cb2630d65e721 35
+packages/frontend/@n8n/design-system-docs/src/components/demos/EmptyState/EmptyStateDemoIcon.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-33
+packages/frontend/@n8n/design-system-docs/package.json
+  s_366e9cb0a4ba32::t_e267d46cac3719 19
+  s_366e9cb0a4ba32::t_5489a10f794765 50
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-18,20-49,51-53
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchExampleSecuritySettings.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-64
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuExampleChatHistory.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-167
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tabs/TabsDemoOverflow.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-27
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogDemoPaginated.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-90
+packages/frontend/@n8n/design-system-docs/vitest.config.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-14
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupExampleApiKeyScopes.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-64
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupDemoOrientation.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-34
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoSizes.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-27
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tabs/TabsDemoTrailingContent.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-23
+packages/frontend/@n8n/design-system-docs/src/lib/docs-markdown.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-164
+packages/frontend/@n8n/design-system-docs/src/components/demos/Avatar/AvatarDemoColors.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-10
+packages/frontend/@n8n/design-system-docs/src/pages/registry.json.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerExampleCapability.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-49
+packages/frontend/@n8n/design-system-docs/src/components/demos/Avatar/AvatarExampleAccountMenu.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-28
+packages/frontend/@n8n/design-system-docs/src/pages/index.md.ts
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-9
+packages/frontend/@n8n/design-system-docs/src/components/demos/Text/TextExampleSetupPanel.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-31
+packages/frontend/@n8n/design-system-docs/src/components/demos/Dialog/DialogExampleChannels.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-172
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonExampleDateFilter.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-58
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutDemo.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-9
+packages/frontend/@n8n/design-system-docs/src/plugins/remark-headings.mjs
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-101
+packages/frontend/@n8n/design-system-docs/src/components/demos/AlertDialog/AlertDialogExampleRevokeApiKey.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-62
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonExampleDismiss.vue
+  s_366e9cb0a4ba32::t_5cb2630d65e721 1-48
+.claude/plugins/n8n/skills/design-system
+  s_366e9cb0a4ba32::t_4f3abf158e9a84 1
+packages/frontend/@n8n/design-system-docs/src/pages/changelog.mdx
+  s_366e9cb0a4ba32::t_b27cee83d3e734 1-6
+packages/frontend/@n8n/design-system-docs/src/pages/components/_template.mdx
+  s_366e9cb0a4ba32::t_4cd2c58c5d6678 1-82
+packages/frontend/@n8n/design-system-docs/src/pages/components/alert-dialog.mdx
+  s_366e9cb0a4ba32::t_b898d8fc0b7a38 1-108
+packages/frontend/@n8n/design-system-docs/src/pages/components/avatar.mdx
+  s_366e9cb0a4ba32::t_674ec6fd17aa6b 1-98
+packages/frontend/@n8n/design-system-docs/src/pages/components/badge.mdx
+  s_366e9cb0a4ba32::t_ee3958d687865e 1-130
+packages/frontend/@n8n/design-system-docs/src/pages/components/button.mdx
+  s_366e9cb0a4ba32::t_a2944892219eaa 1-121
+packages/frontend/@n8n/design-system-docs/src/pages/components/callout.mdx
+  s_366e9cb0a4ba32::t_f519d4526fd2c7 1-135
+packages/frontend/@n8n/design-system-docs/src/pages/components/card.mdx
+  s_366e9cb0a4ba32::t_79944f6f2a5891 1-104
+packages/frontend/@n8n/design-system-docs/src/pages/components/checkbox.mdx
+  s_366e9cb0a4ba32::t_0ead30d3fe76b9 1-116
+packages/frontend/@n8n/design-system-docs/src/pages/components/code-block.mdx
+  s_366e9cb0a4ba32::t_f017525da49762 1-113
+packages/frontend/@n8n/design-system-docs/src/pages/components/context-menu.mdx
+  s_366e9cb0a4ba32::t_ef2e0d41127e01 1-87
+packages/frontend/@n8n/design-system-docs/src/pages/components/dialog.mdx
+  s_366e9cb0a4ba32::t_e3e82f891fafd9 1-126
+packages/frontend/@n8n/design-system-docs/src/pages/components/dropdown-menu.mdx
+  s_366e9cb0a4ba32::t_23ec7d38df943e 1-114
+packages/frontend/@n8n/design-system-docs/src/pages/components/hover-card.mdx
+  s_366e9cb0a4ba32::t_32549e81623ee2 1-120
+packages/frontend/@n8n/design-system-docs/src/pages/components/icon-button.mdx
+  s_366e9cb0a4ba32::t_07357a4d8a1458 1-122
+packages/frontend/@n8n/design-system-docs/src/pages/components/icon-picker.mdx
+  s_366e9cb0a4ba32::t_4f4ecc5e93edc2 1-120
+packages/frontend/@n8n/design-system-docs/src/pages/components/input.mdx
+  s_366e9cb0a4ba32::t_262f36f7ad7c41 1-137
+packages/frontend/@n8n/design-system-docs/src/pages/components/popover.mdx
+  s_366e9cb0a4ba32::t_8d9a50285a39b2 1-128
+packages/frontend/@n8n/design-system-docs/src/pages/components/radio-group.mdx
+  s_366e9cb0a4ba32::t_c19f9872239ba8 1-126
+packages/frontend/@n8n/design-system-docs/src/pages/components/scroll-area.mdx
+  s_366e9cb0a4ba32::t_0a5c57a2aebc2c 1-114
+packages/frontend/@n8n/design-system-docs/src/pages/components/select.mdx
+  s_366e9cb0a4ba32::t_b87f13b26b4d97 1-161
+packages/frontend/@n8n/design-system-docs/src/pages/components/spinner.mdx
+  s_366e9cb0a4ba32::t_ac368930e318dd 1-107
+packages/frontend/@n8n/design-system-docs/src/pages/components/switch.mdx
+  s_366e9cb0a4ba32::t_b3204ca2d03a21 1-101
+packages/frontend/@n8n/design-system-docs/src/pages/components/tabs.mdx
+  s_366e9cb0a4ba32::t_bcc1c2cfe09cd3 1-118
+packages/frontend/@n8n/design-system-docs/src/pages/components/text.mdx
+  s_366e9cb0a4ba32::t_e85fa48fb55981 1-106
+packages/frontend/@n8n/design-system-docs/src/pages/components/tooltip.mdx
+  s_366e9cb0a4ba32::t_ff97ee69a3d5e7 1-121
+packages/frontend/@n8n/design-system-docs/src/pages/get-started.mdx
+  s_366e9cb0a4ba32::t_9126e35df05d7f 1-78
+packages/frontend/@n8n/design-system-docs/src/pages/index.mdx
+  s_366e9cb0a4ba32::t_58563f09dd9425 1-22
+packages/frontend/@n8n/design-system-docs/src/pages/patterns/_template.mdx
+  s_366e9cb0a4ba32::t_90b770c875c55c 1-42
+packages/frontend/@n8n/design-system-docs/src/pages/patterns/forms.mdx
+  s_366e9cb0a4ba32::t_21625e893a90ac 1-106
+packages/frontend/@n8n/design-system-docs/src/pages/patterns/search-and-filter.mdx
+  s_366e9cb0a4ba32::t_1388abb37edaa9 1-119
+packages/frontend/@n8n/design-system/src/composables/useScrollEdges.ts
+  s_366e9cb0a4ba32::t_0c62efbaa57b33 69-70
+pnpm-lock.yaml
+  s_366e9cb0a4ba32::t_ea7b076820c877 888-890,909-911,918-920,1004-1006,1094-1097,1286,1336,1450,1453,1494,1524,1527,1545,1557,1588,1644,1647-1648,1676,1709,1712,1795-1796,1827,1848,1851,1894,1912,1942,2006,2018,2021,2030,2033,2089,2115,2130,2133,2236,2254,2257,2292-2293,2296,2299,2376,2391,2394,2413,2425,2462,2468,2496,2517,2545,2563,2585,2603,2646,2707,2756,2787,2802,2851,2854,2920-2921,2955,2979,2982,3040,3062,3074,3109-3110,3165,3187,3199,3281,3369,3454,3488,3567,3592,3607,3719,3742,3749,3752,3770,3782,3804,3819,3886,3962,3977,4032,4048,4062,4103,4194,4197,4217-4218,4255,4556,4570-4571,4574,4577,4639,4654,4706,4743,4749,4767,4770,4792,4804,4826,4841,4911,4926,4929,4957,4972,4997,5012,5175,5184,5192,5212,5243,5269-5270,5301,5316,5840-5841,5852,5977,5980,6055,6058,6171-6172,6218,6221,6248,6251,6268,6274-6275,6324,6327,6351,6430,6439,6519,6620,6623,6674,6685-6769,6817,6841,6850,6908,6941,7021,7030,7098,7107,7162,7171,7244,7253,7256,7314,7335,7338,7380,7648,7651,7731,7821-7822,7840,7843,7887,8015,8092-8093,8139,8142,8183-8184,8251,8321,8324,8361,8440,8458,8461,8528,8531,8610,8651-8652,8686,8689,8733-8734,8765,8768,8877,8953,9077,9144,9162,9165,9295,9368,9418-9419,9486,9539-9540,9568,9571,9680,9786,9813,9816,9859,9935,9938,10038,10138,10271,10274,10320,10338,10341,10462,10532,10559,10677,10735,10738,11007-11008,11123,11126,11162,11165,11200,11224,11305,11331,11354,11374,11389,11411,11423,11458-11459,11487,11507,11524,11536,11683,11708,11723,11797-11798,11826,11874,11877,11912,11935,12133-12142,12220-12234,12238-12240,12247-12249,12260-12270,12295-12304,12624-12627,12640-12645,12660-12663,12688-12691,12696-12699,12706-12711,12718-12721,12773-12778,12785-12790,12797-12813,12820-12825,12874-12879,13429-13449,13465-13467,13483-13485,13495-13497,16751-16753,18512-18518,18664-18668,18672-18701,18705-18710,18719-18740,18744-18775,18791-18801,18805-18807,19017-19021,19079-19083,19122-19125,19473-19475,19850-19853,20874-20876,20955-20957,20982-20984,21475-21477,21622-21625,21729-21732,21986-21988,22001-22003,22831-22833,22916-22919,23456-23458,23565-23567,23967-23970,24644-24646,25083-25087,25527-25529,25546-25549,25562-25567,26196-26199,26368-26375,26408-26411,27018-27023,27145-27147,27151-27153,27236-27239,27374-27377,27428-27447,27464-27475,27606-27710,27714-27716,27739-27746,28022-28025,28146-28149,28172-28175,28188-28191,28493-28509,28583-28617,28640-28666,28681-28688,28694,28710-28718,28732,28735,28741-28742,28764-28765,28777-28805,29539-29542,29563-29575,29591-29598,29632-29635,29640-29641,29646-29654,29662-29668,29708-29716,29724-29728,29734-29748,29754-29758,29806-29816,30296,30301,30563-30585,30616-30620,30646-30649,30665-30668,32065-32070,33356,33358,33394-33395,33888,33894-33897,34003,34010,35374-35385,35404,35406,35410,35417,35421,35427,35435,35446,35448,35458,35460,35513,35521,35572-35580,35585-35624,35627-35630,35648-35675,35680-35737,35770-35784,35795-35804,36036-36037,36085-36088,36134-36135,36346,36348,36352,36407,36594-36595,37006-37011,38172-38176,38250-38251,38331-38332,39056-39059,39213-39214,39320-39321,39710-39723,39762-39765,40586-40587,40695-40696,41227-41237,41465-41471,42381-42382,43172-43173,43601-43602,44211-44219,44262-44268,44285-44288,44396,44407,44413,44424,44443,44458,45117-45118,45303-45313,45362-45365,45971,45980-45981,45987,45999,46008-46009,46015,46027,46046,46171-46176,46317-46321,46328-46333,46386-46390,46438,46441,46522-46523,46566-46588,46602-46630,46667,46671,46673,46677,46679,46683,46685,46688,46690,46709-46712,46717,46736-46739,46764-46869,46872-46873,46896-46903,47255-47260,47348-47362,47376-47377,47405-47413
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "afcac6d6ef5a81ab96322deed7b699bccec3e41d",
+  "prompts": {},
+  "sessions": {
+    "s_366e9cb0a4ba32": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a299ba-48c2-7108-907c-dc912facc9cb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

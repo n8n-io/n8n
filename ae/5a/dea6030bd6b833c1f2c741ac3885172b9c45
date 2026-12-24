@@ -1,0 +1,27 @@
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  s_a400446307307e::t_7bfcb90dc81e54 76-77,198,200,235,266-278,280-282
+packages/modules/promotions/frontend/src/components/PromotionProjectChangeDialog.test.ts
+  s_a400446307307e::t_b5210936cd8623 89
+packages/modules/promotions/frontend/src/components/PromotionProjectPicker.test.ts
+  s_a400446307307e::t_b5210936cd8623 34-37,161-175
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_a400446307307e::t_b5210936cd8623 110-116,200,631-645,720-723
+packages/modules/promotions/frontend/src/components/PromotionProjectPicker.vue
+  s_a400446307307e::t_7bfcb90dc81e54 9-10,83,103-104,131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ae5adea6030bd6b833c1f2c741ac3885172b9c45",
+  "prompts": {},
+  "sessions": {
+    "s_a400446307307e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3588d77c-b868-4d1a-b3d7-3bb78cb3b2de",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

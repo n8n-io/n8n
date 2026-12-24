@@ -1,0 +1,24 @@
+packages/cli/src/services/locales/node-translations.ts
+  s_90e5fb92934817::t_2ad824fd771e9a 330-334
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "07dd9220470f55267076a5331bdc44c30d023307",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_90e5fb92934817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc1694d1-4c88-4d2a-9468-c6028aa83a58",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

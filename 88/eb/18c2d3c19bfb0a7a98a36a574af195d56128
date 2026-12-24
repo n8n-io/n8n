@@ -1,0 +1,71 @@
+packages/@n8n/json-schema-to-zod/src/parsers/parse-object.ts
+  s_3e384ac50adff8::t_2723c286a3ecfb 49,52-55,57-60,62-63
+  s_3e384ac50adff8::t_4ce0ce73067349 8,199-200,218-219,237-238
+packages/@n8n/json-schema-to-zod/src/parsers/parse-string.ts
+  s_3e384ac50adff8::t_48de13c7096df0 18-26,32,36,47,51,53,55
+  s_3e384ac50adff8::t_b18784b73e11b0 66-67
+  s_3e384ac50adff8::t_2a7593bea2a744 29
+packages/@n8n/nodes-langchain/utils/tests/schemaParsing.test.ts
+  s_3e384ac50adff8::t_b2c139f06efefb 507-532
+  s_3e384ac50adff8::t_df902d299e6432 2,472-506,539,541-551
+  s_3e384ac50adff8::t_0cc0a871cdc6ce 533-538,540
+packages/@n8n/json-schema-to-zod/src/parsers/parse-all-of.ts
+  s_3e384ac50adff8::t_4fdd5c02646744 6,46
+packages/@n8n/json-schema-to-zod/src/utils/intersection.ts
+  s_3e384ac50adff8::t_a7c588894523c1 24
+  s_3e384ac50adff8::t_ed95402b8871cc 1-23,25-38
+packages/@n8n/json-schema-to-zod/src/parsers/parse-enum.ts
+  s_3e384ac50adff8::t_29d8b978c542df 28-31
+  s_3e384ac50adff8::t_d90b249a7f5b38 25-27
+  s_3e384ac50adff8::t_d146ee7e4400a7 6-8,23-24
+packages/@n8n/json-schema-to-zod/test/parsers/parse-string.test.ts
+  s_3e384ac50adff8::t_b18784b73e11b0 43,49-52,76-78
+  s_3e384ac50adff8::t_bdd0de9e6be480 42,44-48,53-75,79-100
+packages/@n8n/json-schema-to-zod/src/parsers/parse-number.ts
+  s_3e384ac50adff8::t_97b9d3cb3f763e 13
+  s_3e384ac50adff8::t_7505efd56435f3 50-55
+  s_3e384ac50adff8::t_e7a8915ccb777c 14-22
+packages/@n8n/json-schema-to-zod/src/parsers/parse-schema.ts
+  s_3e384ac50adff8::t_2723c286a3ecfb 32-39
+packages/cli/src/modules/mcp-servers/node-tool.adapter.ts
+  s_3e384ac50adff8::t_3415aec13347a9 163-176,360,369-371
+  s_3e384ac50adff8::t_41500d9951b2c7 372
+packages/@n8n/json-schema-to-zod/src/parsers/parse-array.ts
+  s_3e384ac50adff8::t_7aafb33cf0ddab 10-14
+packages/@n8n/json-schema-to-zod/test/parsers/parse-schema.test.ts
+  s_3e384ac50adff8::t_eea5ef470bde46 41
+packages/cli/src/modules/mcp-servers/__tests__/node-tool.adapter.test.ts
+  s_3e384ac50adff8::t_0fe50a163097ae 14,438-450,452
+  s_3e384ac50adff8::t_d998afc4d6124c 451,453
+packages/@n8n/json-schema-to-zod/test/json-schema-to-zod.test.ts
+  s_3e384ac50adff8::t_bf53c066b5c022 255-278
+  s_3e384ac50adff8::t_04f6735105cdfd 169-188,247-254
+  s_3e384ac50adff8::t_f6e479b1ab8231 189-233
+packages/@n8n/ai-utilities/src/json-schema/tool-schema.ts
+  s_3e384ac50adff8::t_b2c139f06efefb 60-64
+  s_3e384ac50adff8::t_3415aec13347a9 34
+  s_3e384ac50adff8::t_e3b97239ac3770 1,17-20,25-26,43,52-57,68,72,84-87,90
+  s_3e384ac50adff8::t_a26e4a56916eeb 21-23,42,58-59,65-67,79-83,88-89,120
+  s_3e384ac50adff8::t_1c707fe41015ea 91-92
+packages/@n8n/json-schema-to-zod/test/parsers/parse-enum.test.ts
+  s_3e384ac50adff8::t_936555ca7f8772 14-17
+  s_3e384ac50adff8::t_04f6735105cdfd 38
+packages/@n8n/json-schema-to-zod/test/parsers/parse-number.test.ts
+  s_3e384ac50adff8::t_f0d6e04ed44d65 86-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "88eb18c2d3c19bfb0a7a98a36a574af195d56128",
+  "prompts": {},
+  "sessions": {
+    "s_3e384ac50adff8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2bacac76-7e28-4ac4-b899-1fb096cb9e8d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

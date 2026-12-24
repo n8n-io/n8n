@@ -1,0 +1,22 @@
+packages/cli/test/integration/inbound-auth-core/trusted-source-identity.service.integration.test.ts
+  s_ad1f0fc2326e4a::t_9a26c08cf5b19f 1797-1833
+  s_ad1f0fc2326e4a::t_c01d533ee3a725 490-516
+packages/cli/src/modules/inbound-auth-core/identity/trusted-source-identity.service.ts
+  s_ad1f0fc2326e4a::t_a3b53ba4bf6d80 63-66,294-296,403
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3c9d64a8fba1950e091f8353abf4eef2ed23ed5c",
+  "prompts": {},
+  "sessions": {
+    "s_ad1f0fc2326e4a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1efb3c30-ca22-4a3c-acc6-9757b00373e3",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

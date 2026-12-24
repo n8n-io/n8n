@@ -1,0 +1,39 @@
+packages/frontend/editor-ui/docs/adr/ADR-20261208-load-operator-translations-from-a-locales-folder-in-canvas-only-mode.md
+  s_30dffc88aa9561::t_68ac58c65c49b5 249-250
+packages/cli/src/services/locales/__tests__/translated-type-files.service.test.ts
+  s_bcb61d51859921::t_c4579d23adba27 251,349-371
+packages/cli/src/services/locales/translated-type-files.service.ts
+  s_bcb61d51859921::t_c4579d23adba27 4,18-19,85-109,114
+  s_bcb61d51859921::t_1e45a8d791566b 20-22
+packages/cli/src/server.ts
+  s_bcb61d51859921::t_c4579d23adba27 34-38,620,626-627,633
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f63b19f0e92e839efac2e96c44641e6b0fb17e00",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_30dffc88aa9561": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b2ede015-af53-4fa0-9c00-f07dc93ea5c1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    },
+    "s_bcb61d51859921": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6bf46c5d-9d99-46e9-a7a8-11a829d9a4ce",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

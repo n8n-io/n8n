@@ -1,0 +1,28 @@
+pnpm-lock.yaml
+  ai_agent 9885-9887
+packages/modules/promotions/frontend/package.json
+  s_232b4f381bdc9f::t_8b830c75e649d5 29
+packages/modules/promotions/frontend/src/components/PromotionProjectPicker.vue
+  s_232b4f381bdc9f::t_e7ab9de700eaa4 245-248,299-302
+  s_232b4f381bdc9f::t_4d1fbb12314523 14,20,117-118,173-179,341,353
+packages/modules/promotions/frontend/src/components/PromotionProjectPicker.test.ts
+  s_232b4f381bdc9f::t_932bdc6261aa11 208-216,222,228-243
+packages/modules/promotions/frontend/src/promotions.types.ts
+  s_232b4f381bdc9f::t_4d1fbb12314523 4,42-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "5f250bd6328f4a8957490170c9cc40b4568ec043",
+  "prompts": {},
+  "sessions": {
+    "s_232b4f381bdc9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ec22a33f-7842-4b89-b398-9eb4edc61faa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

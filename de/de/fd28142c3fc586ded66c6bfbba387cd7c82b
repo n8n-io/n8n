@@ -1,0 +1,16 @@
+packages/@n8n/agents/src/utils/__tests__/env-proxy-fetch.test.ts
+  h_8a472ace01776f 3,106-137
+packages/@n8n/agents/src/utils/env-proxy-fetch.ts
+  h_8a472ace01776f 39-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dedefd28142c3fc586ded66c6bfbba387cd7c82b",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

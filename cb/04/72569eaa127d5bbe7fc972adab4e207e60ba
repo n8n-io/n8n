@@ -1,0 +1,292 @@
+docs/generated/postgres-schema/README.md
+  h_8a472ace01776f 201,2622
+docs/generated/postgres-schema/public.activity_event.md
+  h_8a472ace01776f 75
+docs/generated/postgres-schema/public.agent_eval_dataset.md
+  h_8a472ace01776f 86
+docs/generated/postgres-schema/public.agent_eval_rating.md
+  h_8a472ace01776f 56
+docs/generated/postgres-schema/public.agent_eval_run.md
+  h_8a472ace01776f 70
+docs/generated/postgres-schema/public.agent_execution_threads.md
+  h_8a472ace01776f 197
+docs/generated/postgres-schema/public.agent_gold_case.md
+  h_8a472ace01776f 85
+docs/generated/postgres-schema/public.agent_history.md
+  h_8a472ace01776f 89
+docs/generated/postgres-schema/public.agent_model_comparison.md
+  h_8a472ace01776f 94
+docs/generated/postgres-schema/public.agent_publish_history.md
+  h_8a472ace01776f 84
+docs/generated/postgres-schema/public.agents.md
+  h_8a472ace01776f 470
+docs/generated/postgres-schema/public.ai_preference.md
+  h_8a472ace01776f 60
+docs/generated/postgres-schema/public.assistant_usage_event.md
+  h_8a472ace01776f 82
+docs/generated/postgres-schema/public.auth_identity.md
+  h_8a472ace01776f 45
+docs/generated/postgres-schema/public.chat_hub_agents.md
+  h_8a472ace01776f 126
+docs/generated/postgres-schema/public.chat_hub_sessions.md
+  h_8a472ace01776f 128
+docs/generated/postgres-schema/public.chat_hub_tools.md
+  h_8a472ace01776f 69
+docs/generated/postgres-schema/public.dynamic_credential_user_entry.md
+  h_8a472ace01776f 79
+docs/generated/postgres-schema/public.evaluation_collection.md
+  h_8a472ace01776f 62
+docs/generated/postgres-schema/public.idempotency_key.md
+  h_8a472ace01776f 60
+docs/generated/postgres-schema/public.instance_ai_mcp_registry_connections.md
+  h_8a472ace01776f 82
+docs/generated/postgres-schema/public.instance_ai_pending_confirmations.md
+  h_8a472ace01776f 91
+docs/generated/postgres-schema/public.instance_ai_thread_grants.md
+  h_8a472ace01776f 58
+docs/generated/postgres-schema/public.instance_ai_thread_tabs.md
+  h_8a472ace01776f 58
+docs/generated/postgres-schema/public.knowledge_collection.md
+  h_8a472ace01776f 95
+docs/generated/postgres-schema/public.knowledge_file.md
+  h_8a472ace01776f 67
+docs/generated/postgres-schema/public.knowledge_mcp_server_file.md
+  h_8a472ace01776f 71
+docs/generated/postgres-schema/public.knowledge_vector_store.md
+  h_8a472ace01776f 73
+docs/generated/postgres-schema/public.mcp_server.md
+  h_8a472ace01776f 78
+docs/generated/postgres-schema/public.mcp_server_block.md
+  h_8a472ace01776f 48
+docs/generated/postgres-schema/public.mcp_server_connection.md
+  h_8a472ace01776f 86
+docs/generated/postgres-schema/public.mcp_server_publish_event.md
+  h_8a472ace01776f 72
+docs/generated/postgres-schema/public.mcp_server_tool_call.md
+  h_8a472ace01776f 134
+docs/generated/postgres-schema/public.mcp_server_version.md
+  h_8a472ace01776f 65
+docs/generated/postgres-schema/public.migration_workflow_owner.md
+  h_8a472ace01776f 55
+docs/generated/postgres-schema/public.oauth_access_tokens.md
+  h_8a472ace01776f 80
+docs/generated/postgres-schema/public.oauth_authorization_codes.md
+  h_8a472ace01776f 83
+docs/generated/postgres-schema/public.oauth_client_credential.md
+  h_8a472ace01776f 84
+docs/generated/postgres-schema/public.oauth_refresh_tokens.md
+  h_8a472ace01776f 77
+docs/generated/postgres-schema/public.oauth_user_consents.md
+  h_8a472ace01776f 65
+docs/generated/postgres-schema/public.project.md
+  h_8a472ace01776f 90
+docs/generated/postgres-schema/public.project_relation.md
+  h_8a472ace01776f 74
+docs/generated/postgres-schema/public.promotion_review.md
+  h_8a472ace01776f 70
+docs/generated/postgres-schema/public.promotion_run.md
+  h_8a472ace01776f 59
+docs/generated/postgres-schema/public.role.md
+  h_8a472ace01776f 72
+docs/generated/postgres-schema/public.self_healing_configuration.md
+  h_8a472ace01776f 67
+docs/generated/postgres-schema/public.self_healing_configuration_reviewer.md
+  h_8a472ace01776f 51
+docs/generated/postgres-schema/public.self_healing_investigation.md
+  h_8a472ace01776f 82
+docs/generated/postgres-schema/public.self_healing_result.md
+  h_8a472ace01776f 89
+docs/generated/postgres-schema/public.service_account_details.md
+  h_8a472ace01776f 52
+docs/generated/postgres-schema/public.skill.md
+  h_8a472ace01776f 60
+docs/generated/postgres-schema/public.skill_source.md
+  h_8a472ace01776f 78
+docs/generated/postgres-schema/public.skill_version.md
+  h_8a472ace01776f 77
+docs/generated/postgres-schema/public.trusted_source_identity.md
+  h_8a472ace01776f 75
+docs/generated/postgres-schema/public.user.md
+  h_8a472ace01776f 7,47,131
+docs/generated/postgres-schema/public.user_api_keys.md
+  h_8a472ace01776f 58
+docs/generated/postgres-schema/public.user_favorites.md
+  h_8a472ace01776f 47
+docs/generated/postgres-schema/public.workflow_builder_session.md
+  h_8a472ace01776f 59
+docs/generated/postgres-schema/public.workflow_publish_history.md
+  h_8a472ace01776f 53
+docs/generated/postgres-schema/public.workflow_review_activity.md
+  h_8a472ace01776f 54
+docs/generated/postgres-schema/public.workflow_review_activity_comment.md
+  h_8a472ace01776f 62
+docs/generated/postgres-schema/public.workflow_review_request.md
+  h_8a472ace01776f 75
+docs/generated/postgres-schema/public.workflow_review_request_authors.md
+  h_8a472ace01776f 40
+docs/generated/postgres-schema/public.workflow_review_request_reviewers.md
+  h_8a472ace01776f 40
+docs/generated/postgres-schema/public.workflow_suggestion.md
+  h_8a472ace01776f 92
+docs/generated/postgres-schema/public.workflow_suggestion_activity.md
+  h_8a472ace01776f 57
+docs/generated/sqlite-schema/README.md
+  h_8a472ace01776f 200,2605
+docs/generated/sqlite-schema/activity_event.md
+  h_8a472ace01776f 79
+docs/generated/sqlite-schema/agent_eval_dataset.md
+  h_8a472ace01776f 91
+docs/generated/sqlite-schema/agent_eval_rating.md
+  h_8a472ace01776f 63
+docs/generated/sqlite-schema/agent_eval_run.md
+  h_8a472ace01776f 76
+docs/generated/sqlite-schema/agent_execution_threads.md
+  h_8a472ace01776f 195
+docs/generated/sqlite-schema/agent_gold_case.md
+  h_8a472ace01776f 90
+docs/generated/sqlite-schema/agent_history.md
+  h_8a472ace01776f 96
+docs/generated/sqlite-schema/agent_model_comparison.md
+  h_8a472ace01776f 98
+docs/generated/sqlite-schema/agent_publish_history.md
+  h_8a472ace01776f 88
+docs/generated/sqlite-schema/agents.md
+  h_8a472ace01776f 468
+docs/generated/sqlite-schema/ai_preference.md
+  h_8a472ace01776f 67
+docs/generated/sqlite-schema/assistant_usage_event.md
+  h_8a472ace01776f 88
+docs/generated/sqlite-schema/auth_identity.md
+  h_8a472ace01776f 61
+docs/generated/sqlite-schema/chat_hub_agents.md
+  h_8a472ace01776f 128
+docs/generated/sqlite-schema/chat_hub_sessions.md
+  h_8a472ace01776f 132
+docs/generated/sqlite-schema/chat_hub_tools.md
+  h_8a472ace01776f 72
+docs/generated/sqlite-schema/dynamic_credential_user_entry.md
+  h_8a472ace01776f 87
+docs/generated/sqlite-schema/evaluation_collection.md
+  h_8a472ace01776f 68
+docs/generated/sqlite-schema/idempotency_key.md
+  h_8a472ace01776f 65
+docs/generated/sqlite-schema/instance_ai_mcp_registry_connections.md
+  h_8a472ace01776f 87
+docs/generated/sqlite-schema/instance_ai_pending_confirmations.md
+  h_8a472ace01776f 96
+docs/generated/sqlite-schema/instance_ai_thread_grants.md
+  h_8a472ace01776f 67
+docs/generated/sqlite-schema/instance_ai_thread_tabs.md
+  h_8a472ace01776f 66
+docs/generated/sqlite-schema/knowledge_collection.md
+  h_8a472ace01776f 100
+docs/generated/sqlite-schema/knowledge_file.md
+  h_8a472ace01776f 70
+docs/generated/sqlite-schema/knowledge_mcp_server_file.md
+  h_8a472ace01776f 73
+docs/generated/sqlite-schema/knowledge_vector_store.md
+  h_8a472ace01776f 76
+docs/generated/sqlite-schema/mcp_server.md
+  h_8a472ace01776f 82
+docs/generated/sqlite-schema/mcp_server_block.md
+  h_8a472ace01776f 58
+docs/generated/sqlite-schema/mcp_server_connection.md
+  h_8a472ace01776f 94
+docs/generated/sqlite-schema/mcp_server_publish_event.md
+  h_8a472ace01776f 77
+docs/generated/sqlite-schema/mcp_server_tool_call.md
+  h_8a472ace01776f 135
+docs/generated/sqlite-schema/mcp_server_version.md
+  h_8a472ace01776f 71
+docs/generated/sqlite-schema/migration_workflow_owner.md
+  h_8a472ace01776f 63
+docs/generated/sqlite-schema/oauth_access_tokens.md
+  h_8a472ace01776f 89
+docs/generated/sqlite-schema/oauth_authorization_codes.md
+  h_8a472ace01776f 84
+docs/generated/sqlite-schema/oauth_client_credential.md
+  h_8a472ace01776f 89
+docs/generated/sqlite-schema/oauth_refresh_tokens.md
+  h_8a472ace01776f 80
+docs/generated/sqlite-schema/oauth_user_consents.md
+  h_8a472ace01776f 70
+docs/generated/sqlite-schema/project.md
+  h_8a472ace01776f 96
+docs/generated/sqlite-schema/project_relation.md
+  h_8a472ace01776f 82
+docs/generated/sqlite-schema/promotion_review.md
+  h_8a472ace01776f 78
+docs/generated/sqlite-schema/promotion_run.md
+  h_8a472ace01776f 67
+docs/generated/sqlite-schema/role.md
+  h_8a472ace01776f 80
+docs/generated/sqlite-schema/self_healing_configuration.md
+  h_8a472ace01776f 69
+docs/generated/sqlite-schema/self_healing_configuration_reviewer.md
+  h_8a472ace01776f 62
+docs/generated/sqlite-schema/self_healing_investigation.md
+  h_8a472ace01776f 83
+docs/generated/sqlite-schema/self_healing_result.md
+  h_8a472ace01776f 87
+docs/generated/sqlite-schema/service_account_details.md
+  h_8a472ace01776f 60
+docs/generated/sqlite-schema/skill.md
+  h_8a472ace01776f 66
+docs/generated/sqlite-schema/skill_source.md
+  h_8a472ace01776f 82
+docs/generated/sqlite-schema/skill_version.md
+  h_8a472ace01776f 80
+docs/generated/sqlite-schema/trusted_source_identity.md
+  h_8a472ace01776f 81
+docs/generated/sqlite-schema/user.md
+  h_8a472ace01776f 9,18,50,134
+docs/generated/sqlite-schema/user_api_keys.md
+  h_8a472ace01776f 65
+docs/generated/sqlite-schema/user_favorites.md
+  h_8a472ace01776f 53
+docs/generated/sqlite-schema/workflow_builder_session.md
+  h_8a472ace01776f 65
+docs/generated/sqlite-schema/workflow_publish_history.md
+  h_8a472ace01776f 61
+docs/generated/sqlite-schema/workflow_review_activity.md
+  h_8a472ace01776f 59
+docs/generated/sqlite-schema/workflow_review_activity_comment.md
+  h_8a472ace01776f 69
+docs/generated/sqlite-schema/workflow_review_request.md
+  h_8a472ace01776f 80
+docs/generated/sqlite-schema/workflow_review_request_authors.md
+  h_8a472ace01776f 51
+docs/generated/sqlite-schema/workflow_review_request_reviewers.md
+  h_8a472ace01776f 51
+docs/generated/sqlite-schema/workflow_suggestion.md
+  h_8a472ace01776f 93
+docs/generated/sqlite-schema/workflow_suggestion_activity.md
+  h_8a472ace01776f 63
+packages/@n8n/blob-storage/src/azure-blob/__tests__/azure-blob.service.ee.fake-endpoint.test.ts
+  h_8a472ace01776f 1-119
+packages/@n8n/blob-storage/src/azure-blob/__tests__/azure-blob.service.ee.test.ts
+  h_8a472ace01776f 2-3,35-39,46-59,217-268,272-289,309,320,327-328,332,337,342-343,352,364,368-382,385-408
+packages/@n8n/blob-storage/src/azure-blob/azure-blob.service.ee.ts
+  h_8a472ace01776f 5,120,151-160,231-269
+packages/@n8n/db/src/entities/person.ts
+  h_8a472ace01776f 58-67
+packages/@n8n/db/src/migrations/common/1797857716343-AddAnalyticsUserIdToUserTable.ts
+  h_8a472ace01776f 1-45
+packages/@n8n/db/src/repositories/person.repository.ts
+  h_8a472ace01776f 280-303
+packages/cli/test/integration/database/repositories/person.repository.test.ts
+  h_8a472ace01776f 242-282
+packages/cli/test/migration/1797857716343-add-analytics-user-id-to-user-table.test.ts
+  h_8a472ace01776f 1-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cb0472569eaa127d5bbe7fc972adab4e207e60ba",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

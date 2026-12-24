@@ -1,0 +1,25 @@
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuLoadMore.vue
+  s_1065fbf0669dba::t_5251a6aed3e1c2 48-56
+packages/frontend/editor-ui/src/features/ai/shared/components/ChatHistoryDropdown.vue
+  s_1065fbf0669dba::t_547a9edc9860e2 36-37,51-52,62,206-207,219
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.test.ts
+  s_1065fbf0669dba::t_2cae6c0514fbe3 945,957,959-967,970-974
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiThreadList.vue
+  s_1065fbf0669dba::t_9dbe3269dbd5cf 9,468-469,480,558
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dfc7ecac9f1e1150a62937e08be3488141e0b445",
+  "prompts": {},
+  "sessions": {
+    "s_1065fbf0669dba": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a298ac-c1ea-7404-bfb4-20fde59d91fb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

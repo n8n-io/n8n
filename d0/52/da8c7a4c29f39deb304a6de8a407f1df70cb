@@ -1,0 +1,27 @@
+packages/nodes-base/nodes/Microsoft/Teams/MicrosoftTeamsTrigger.node.ts
+  s_979579b45cd5ed::t_effaba9b605175 40,84-92,127-132
+packages/nodes-base/utils/microsoft/test/transport.test.ts
+  s_979579b45cd5ed::t_097f1b9af9b81d 7,546-554
+  s_979579b45cd5ed::t_da485884102c86 555
+packages/nodes-base/utils/microsoft/transport.ts
+  s_979579b45cd5ed::t_effaba9b605175 28-33,49-50,273-275,358
+  s_979579b45cd5ed::t_2e41fa6875aebf 27
+packages/nodes-base/nodes/Microsoft/Teams/v2/transport/index.ts
+  s_979579b45cd5ed::t_effaba9b605175 15,27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d052da8c7a4c29f39deb304a6de8a407f1df70cb",
+  "prompts": {},
+  "sessions": {
+    "s_979579b45cd5ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d46085c7-21f2-43a2-b653-130250f1ca8d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

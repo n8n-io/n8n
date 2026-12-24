@@ -1,0 +1,22 @@
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  s_317c9570f4acdf::t_3fb5c4a619cc7a 380-388
+packages/@n8n/cli/docs/commands/promotions.md
+  s_317c9570f4acdf::t_3fb5c4a619cc7a 1260-1264
+  s_317c9570f4acdf::t_c7e9ac59550439 299-301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "d1ce650b2dec1c3ce054589dd4af5fb6472d7071",
+  "prompts": {},
+  "sessions": {
+    "s_317c9570f4acdf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dab733cf-69d2-40b6-833c-3baed2e99150",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

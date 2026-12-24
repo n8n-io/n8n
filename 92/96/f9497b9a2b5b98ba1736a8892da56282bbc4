@@ -1,0 +1,23 @@
+packages/nodes-base/nodes/Microsoft/SharePoint/transport/index.ts
+  s_979579b45cd5ed::t_8ad9ab7297bb5a 201-202
+packages/nodes-base/credentials/common/azure-managed-identity.ts
+  s_979579b45cd5ed::t_8ad9ab7297bb5a 10-13,25-26
+packages/nodes-base/nodes/Microsoft/Teams/test/trigger/message-filters.test.ts
+  s_979579b45cd5ed::t_3d276e1a47abfe 744-750
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9296f9497b9a2b5b98ba1736a8892da56282bbc4",
+  "prompts": {},
+  "sessions": {
+    "s_979579b45cd5ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d46085c7-21f2-43a2-b653-130250f1ca8d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

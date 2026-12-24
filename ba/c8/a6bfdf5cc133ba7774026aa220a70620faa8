@@ -1,0 +1,147 @@
+packages/cli/src/modules/service-accounts/service-account-management.service.ts
+  s_bc8c702bc683f3::t_d3905ebc546fd3 26,49,107-110,112-115,124-128,309-313,322
+  s_bc8c702bc683f3::t_d1dbabcc0ac321 89-97,101
+packages/frontend/editor-ui/src/features/settings/users/components/GenerateClientSecretDialog.test.ts
+  s_bc8c702bc683f3::t_3a972a3902c45d 136,147-150
+  s_bc8c702bc683f3::t_7c38c98df17d2b 1-54,56,59,67-108,131-135,137-146,151-155
+packages/@n8n/api-types/src/service-accounts.ts
+  s_bc8c702bc683f3::t_f4fb800ff40918 20-21
+packages/frontend/editor-ui/src/features/settings/users/components/CreateServiceAccountDialog.vue
+  s_bc8c702bc683f3::t_4819c11450b6c4 78-79,81
+  s_bc8c702bc683f3::t_dbf099d6e21e98 1,5-16,18-19,21,23-31,33-40,44-49,55-56,58,65-66,74-77,82-94,96-102,104-114,116-118,121-123,134-171,174,181-204
+  s_bc8c702bc683f3::t_b27c2e54cecab4 3-4,17,20,32,57,67-73,95,103,172-173,175-177,178-180
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsServiceAccountView.vue
+  s_bc8c702bc683f3::t_b10e0ae7bdeb28 1-2,9-10,12-13,15-16,20-24,30-31,33,35-37,39-41,43,45-46,51-52,60,64-67,70,72-93,112-115,122,134,136-150,175-176,210,212-218,220-231,246,248-250,251-256,258-270,277
+  s_bc8c702bc683f3::t_2868392af46dc0 4-8,11,14,25-29,34,42,53-59,94-111,151-167,169-174,194-209,232-245,271-275
+  s_bc8c702bc683f3::t_dffd1a56a53a87 276
+  s_bc8c702bc683f3::t_d2a8a8e76004ff 211
+  s_bc8c702bc683f3::t_618f2e88f8712f 168,193
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsServiceAccountView.route.test.ts
+  s_bc8c702bc683f3::t_4819c11450b6c4 1-5,12-33,35-54,56-60,72
+packages/frontend/@n8n/rest-api-client/src/api/service-accounts.ts
+  s_bc8c702bc683f3::t_e931ad7e7dbf31 1-2,4-10,24-25,27-28,49-50,52-59,61-66,86-87
+  s_bc8c702bc683f3::t_41f0ca2db33cfd 26,29-30
+  s_bc8c702bc683f3::t_3a972a3902c45d 82-85
+  s_bc8c702bc683f3::t_51665c5b8a725d 11-23,51,60
+  s_bc8c702bc683f3::t_35fb5333fe3bbb 3,67-81
+  s_bc8c702bc683f3::t_2868392af46dc0 31-48,88-97,99
+  s_bc8c702bc683f3::t_215220cf79c97d 98
+packages/frontend/editor-ui/src/features/settings/users/components/ServiceAccountsTab.test.ts
+  s_bc8c702bc683f3::t_0e2f06d8cf3aba 1,31-33,35-37,39-42,47-52,75,92-103,112,124,126-127,129,132,135,139,201,205-210,270
+  s_bc8c702bc683f3::t_e9929056c6b84c 22-27,211-212,248-254,256
+  s_bc8c702bc683f3::t_eb6a9507af4f12 138
+  s_bc8c702bc683f3::t_41d23ccf23e478 255
+  s_bc8c702bc683f3::t_d90881a6a32b23 281
+  s_bc8c702bc683f3::t_e93069e6572634 2-10,14-21,28-30,72-74,76-91,104-111,113-123,125,128,130-131,133-134,136-137,140-141,202-204,257-258,271-280,282-283
+  s_bc8c702bc683f3::t_2868392af46dc0 11-13,34,38,43-46,53-71,213-247,259-268
+  s_bc8c702bc683f3::t_3d7ecec0d8cfff 269
+packages/@n8n/db/src/repositories/service-account.repository.ts
+  s_bc8c702bc683f3::t_d1dbabcc0ac321 3,7,100,104-113
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsUsersView.test.ts
+  s_bc8c702bc683f3::t_c1f59e8e75b83d 18-29,1335-1398
+  s_bc8c702bc683f3::t_416d1a2b1837f2 1399
+packages/frontend/@n8n/frontend-constants/src/views.ts
+  s_bc8c702bc683f3::t_d2d2005b4e9b7a 44
+packages/frontend/editor-ui/src/features/settings/users/composables/useServiceAccountRoles.test.ts
+  s_bc8c702bc683f3::t_3a972a3902c45d 60-62
+  s_bc8c702bc683f3::t_76b9bf9124a672 1-10,15-23,25-26,28-45,47-59,63-70
+  s_bc8c702bc683f3::t_42b9f5992ee407 11-14,24,27,46
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsUsersView.vue
+  s_bc8c702bc683f3::t_37639690f9b322 91,489
+  s_bc8c702bc683f3::t_b78a51483e07c2 97-99,520-563,566-596,598-614
+  s_bc8c702bc683f3::t_19cee2dd6daca4 639
+  s_bc8c702bc683f3::t_2aa785713845fd 3,32,43,76-90,92-96,100-101,488,490-507,509-519,615,636-638
+packages/frontend/editor-ui/src/app/router.ts
+  s_bc8c702bc683f3::t_d2d2005b4e9b7a 69-70,779,782-797,799-800
+  s_bc8c702bc683f3::t_169263c389f43e 798,801-802
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsServiceAccountView.test.ts
+  s_bc8c702bc683f3::t_b6f28775edb280 1-11,13-18,20-21,24-47,59-105,109-113,115-117,119-120,122-140,142-146,142-144,160-161,229-239,241-242
+  s_bc8c702bc683f3::t_41d23ccf23e478 22
+  s_bc8c702bc683f3::t_2868392af46dc0 12,48-58,114,118,121,141,184-227
+  s_bc8c702bc683f3::t_e3be8b9b91836f 228
+packages/cli/src/modules/service-accounts/service-accounts.controller.ts
+  s_bc8c702bc683f3::t_d1dbabcc0ac321 4,51
+packages/frontend/editor-ui/src/features/settings/users/components/ServiceAccountsTable.vue
+  s_bc8c702bc683f3::t_5688083c77c728 1-2,4,13-14,16-17,21-29,31-37,39-44,46-59,67,85-95,97-98,102-103,138-148,166-169,198-202,209-211,213-214
+  s_bc8c702bc683f3::t_cbcad2a8b6fb7b 3,45,60-65,104-109,121-137,149-151,176-197,203-208
+  s_bc8c702bc683f3::t_88c83184b5b639 18,38
+  s_bc8c702bc683f3::t_97f3a44eb81e7a 96,172-175
+  s_bc8c702bc683f3::t_2868392af46dc0 5-8,10-12,20,30,66,68-84,99-101,152-164
+  s_bc8c702bc683f3::t_977d16e9e86e4f 165
+  s_bc8c702bc683f3::t_8052938ec8109d 9
+packages/frontend/@n8n/rest-api-client/src/api/index.ts
+  s_bc8c702bc683f3::t_e931ad7e7dbf31 34
+packages/frontend/editor-ui/src/features/settings/users/components/ClientSecretRevealDialog.vue
+  s_bc8c702bc683f3::t_15258fc6522cb6 44
+  s_bc8c702bc683f3::t_cc50fafe34a95c 1-43,45-49,55-138
+  s_bc8c702bc683f3::t_3a972a3902c45d 50-54
+packages/frontend/editor-ui/src/features/settings/users/components/CreateServiceAccountDialog.test.ts
+  s_bc8c702bc683f3::t_41d23ccf23e478 90
+  s_bc8c702bc683f3::t_b9a0c8eadc6e2b 1-63,65,68,80-89,91-132
+packages/frontend/editor-ui/src/features/settings/users/components/ServiceAccountsTab.vue
+  s_bc8c702bc683f3::t_573bd1523b11b2 1,16,19,27-28,30,33-39,41-42,46-48,50,54-55,64,68-69,71-72,74,82,84,123-124,152-153,163-172,174-176,178-182,195-201,209,211-215,217-219,242-247,250,255-256
+  s_bc8c702bc683f3::t_97f3a44eb81e7a 18,20,40
+  s_bc8c702bc683f3::t_d90881a6a32b23 49,81
+  s_bc8c702bc683f3::t_37639690f9b322 31,177
+  s_bc8c702bc683f3::t_6fe57627bc9d1c 2-5,7,17,51,56,61,63,86-98,173,183-194,202-208,210,248-249,251-254
+  s_bc8c702bc683f3::t_2868392af46dc0 8-15,21-26,32,43,57-60,99-100,105-151,154-162,216,220-241
+  s_bc8c702bc683f3::t_d2a8a8e76004ff 101-104
+packages/frontend/editor-ui/src/features/settings/users/components/GenerateClientSecretDialog.vue
+  s_bc8c702bc683f3::t_15258fc6522cb6 1-46,57-61,68-70,82-125,127-129,132-134,145-153,155-157,159-160,162-166,168-170,178-190,191-199,202-222,228-229
+packages/cli/test/integration/service-accounts/service-account-credentials.api.test.ts
+  s_bc8c702bc683f3::t_8f39257a22245d 338-356
+packages/@n8n/api-types/src/dto/service-accounts/list-service-accounts-query.dto.ts
+  s_bc8c702bc683f3::t_d1dbabcc0ac321 1-10
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_bc8c702bc683f3::t_41f0ca2db33cfd 6279,6287,6289-6291
+  s_bc8c702bc683f3::t_ee5cb27f00bcb4 6308-6311,6313-6315,6334,6337-6339,6341-6343,6345-6349,6353
+  s_bc8c702bc683f3::t_6bc24dbb0b6a8f 6361-6362
+  s_bc8c702bc683f3::t_fb5f8d5b94af31 6280-6286,6288,6350-6352,6354-6355,6357-6360,6363-6376
+  s_bc8c702bc683f3::t_2868392af46dc0 6292-6307,6312,6316-6333,6336
+packages/cli/test/integration/service-accounts/service-accounts.api.test.ts
+  s_bc8c702bc683f3::t_a6b20288598493 279-332
+packages/frontend/editor-ui/src/features/settings/users/components/ServiceAccountsTable.test.ts
+  s_bc8c702bc683f3::t_e9929056c6b84c 78-80,82
+  s_bc8c702bc683f3::t_b36bec8c663c8c 1-59,84,91
+  s_bc8c702bc683f3::t_2868392af46dc0 60-77,83
+packages/frontend/editor-ui/src/features/settings/users/composables/useServiceAccountRoles.ts
+  s_bc8c702bc683f3::t_88c83184b5b639 1-2,4-14,37-44
+  s_bc8c702bc683f3::t_6bc24dbb0b6a8f 3,15-36
+packages/cli/src/modules/oauth-server/database/repositories/oauth-client-credential.repository.ts
+  s_bc8c702bc683f3::t_f4fb800ff40918 3,67-82
+  s_bc8c702bc683f3::t_2306b0ae3b3ce1 83-84
+packages/@n8n/api-types/src/dto/index.ts
+  s_bc8c702bc683f3::t_d1dbabcc0ac321 1062
+  s_bc8c702bc683f3::t_2868392af46dc0 1064-1067
+packages/frontend/editor-ui/src/features/settings/users/components/ClientSecretsTable.test.ts
+  s_bc8c702bc683f3::t_2868392af46dc0 1-77
+packages/@n8n/api-types/src/dto/service-accounts/create-service-account-credential.dto.ts
+  s_bc8c702bc683f3::t_2868392af46dc0 6-11
+packages/frontend/editor-ui/src/features/settings/users/components/ClientSecretsTable.vue
+  s_bc8c702bc683f3::t_2868392af46dc0 1-141
+packages/frontend/editor-ui/src/features/settings/users/users.types.ts
+  s_bc8c702bc683f3::t_2868392af46dc0 14-16
+packages/cli/src/modules/service-accounts/service-account-credentials.service.ts
+  s_bc8c702bc683f3::t_2868392af46dc0 1-5,21-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bac8a6bfdf5cc133ba7774026aa220a70620faa8",
+  "prompts": {},
+  "humans": {
+    "h_21437a83314767": {
+      "author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}

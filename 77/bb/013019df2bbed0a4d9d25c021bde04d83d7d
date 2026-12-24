@@ -1,0 +1,55 @@
+packages/frontend/editor-ui/src/features/settings/users/components/CreateServiceAccountDialog.vue
+  s_bc8c702bc683f3::t_a2038c55e1fe6b 2,41-43,50-54,59-64,115,119-120,124-133
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_bc8c702bc683f3::t_633c5c41fcfdfa 6300,6308
+  s_bc8c702bc683f3::t_a2038c55e1fe6b 6304,6320
+packages/frontend/editor-ui/src/features/settings/users/components/GenerateClientSecretDialog.vue
+  s_bc8c702bc683f3::t_e252523fec5954 51-56,63,77-78,158,161,167,171-177,200-201,223-227
+  s_bc8c702bc683f3::t_a2038c55e1fe6b 47-50,62,66-67,71-76,79-81,126,130-131,135-144,154
+  s_bc8c702bc683f3::t_32dd97cf9bc183 64-65
+packages/frontend/editor-ui/src/features/settings/users/components/CreateServiceAccountDialog.test.ts
+  s_bc8c702bc683f3::t_ab03dfdfabb248 64,66-67,69-79
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsServiceAccountView.vue
+  s_bc8c702bc683f3::t_a5a774f0fc8ee2 3,12,15-17,31,42-43,47-49,55,57,84-89,91-103,120,132-142,144,152,166,176
+  s_91c2707c7e0371::t_c6a0a299f2ecf8 127-131
+packages/frontend/editor-ui/src/features/settings/users/components/GenerateClientSecretDialog.test.ts
+  s_bc8c702bc683f3::t_40b0f2f9c0d2b0 118-130
+  s_bc8c702bc683f3::t_ab03dfdfabb248 55,57-58,60-66,109-115
+  s_bc8c702bc683f3::t_de9fe0e2cef0b5 116-117
+packages/frontend/editor-ui/src/features/settings/users/components/ServiceAccountsTable.vue
+  s_bc8c702bc683f3::t_fd4cf04be3055d 5,8,12,82-92,128-129,170
+packages/@n8n/db/src/repositories/service-account.repository.ts
+  s_bc8c702bc683f3::t_fd4cf04be3055d 97
+packages/frontend/editor-ui/src/features/settings/users/components/ServiceAccountsTab.vue
+  s_bc8c702bc683f3::t_633c5c41fcfdfa 39-40,45,49-50,56,58-60,63
+packages/frontend/editor-ui/src/features/settings/users/components/ServiceAccountsTab.test.ts
+  s_bc8c702bc683f3::t_0bbf84eb0d1154 139-175
+packages/frontend/editor-ui/src/features/settings/users/components/ServiceAccountsTable.test.ts
+  s_91c2707c7e0371::t_34251d7269fe43 63,67-72
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsServiceAccountView.test.ts
+  s_bc8c702bc683f3::t_9abfd9a2da21fe 18,22,94-96,147,151-172,184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "77bb013019df2bbed0a4d9d25c021bde04d83d7d",
+  "prompts": {},
+  "sessions": {
+    "s_91c2707c7e0371": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "dd7b3126-e487-4438-9318-7e9f62c61179",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    },
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

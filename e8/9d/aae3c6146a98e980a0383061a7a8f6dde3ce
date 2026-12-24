@@ -1,0 +1,16 @@
+packages/@n8n/db/src/migrations/common/1797860680538-AddTestChatHadWorldToAgentExecutionThreads.ts
+  h_8a472ace01776f 9
+packages/cli/test/migration/1797860680538-add-test-chat-had-world-to-agent-execution-threads.test.ts
+  h_8a472ace01776f 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e89daae3c6146a98e980a0383061a7a8f6dde3ce",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

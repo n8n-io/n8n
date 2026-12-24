@@ -1,0 +1,36 @@
+packages/modules/promotions/frontend/package.json
+  s_232b4f381bdc9f::t_8b830c75e649d5 29
+packages/modules/promotions/frontend/src/promotions.types.ts
+  s_232b4f381bdc9f::t_4d1fbb12314523 4,42-46
+packages/modules/promotions/frontend/src/components/PromotionProjectPicker.vue
+  s_232b4f381bdc9f::t_8e2e42e2063fd4 1-13,15-19,21-116,119-172,180-244,249-295,303-340,342-343,346,348-352,354-358
+  s_232b4f381bdc9f::t_4d1fbb12314523 14,20,117-118,173-179,341,353
+  s_232b4f381bdc9f::t_e7ab9de700eaa4 245-248,299-302
+  s_232b4f381bdc9f::t_692f715d34625c 296-298
+  s_232b4f381bdc9f::t_a93881b5b7943d 344-345
+  s_232b4f381bdc9f::t_6cc11b4d59fe8d 347
+packages/modules/promotions/frontend/src/components/PromotionProjectPicker.test.ts
+  s_232b4f381bdc9f::t_7da806b92372d5 1-207,217-220
+  s_232b4f381bdc9f::t_932bdc6261aa11 208-216,222,228-243
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_232b4f381bdc9f::t_7d0db0c39c6ce8 6254-6265
+  s_232b4f381bdc9f::t_cceb70e6a09128 6242-6253
+pnpm-lock.yaml
+  ai_agent 9885-9887
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e8fcd628c9c9e3db6a2d52e85b54f2faa01deed5",
+  "prompts": {},
+  "sessions": {
+    "s_232b4f381bdc9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ec22a33f-7842-4b89-b398-9eb4edc61faa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

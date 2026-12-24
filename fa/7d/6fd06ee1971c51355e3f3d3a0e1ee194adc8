@@ -1,0 +1,29 @@
+packages/nodes-base/package.json
+  s_979579b45cd5ed::t_01592c3ab19e95 268
+packages/nodes-base/credentials/test/MicrosoftEntraAgentIdApi.credentials.test.ts
+  s_979579b45cd5ed::t_7178a78650f4aa 77-83,85-90,92-113
+  s_979579b45cd5ed::t_25065e64fc2c10 123
+  s_979579b45cd5ed::t_0b43e6dbc85516 1-76,84,91,114-122,124-175
+packages/nodes-base/credentials/MicrosoftEntraServicePrincipalApi.credentials.ts
+  s_979579b45cd5ed::t_ff564a75ebc5a0 13-16,73,99,103-106
+packages/nodes-base/credentials/MicrosoftEntraAgentIdApi.credentials.ts
+  s_979579b45cd5ed::t_f855b5e61fcd4f 1-290
+packages/nodes-base/credentials/common/microsoft-entra-token.ts
+  s_979579b45cd5ed::t_d875044889cfa9 1-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fa7d6fd06ee1971c51355e3f3d3a0e1ee194adc8",
+  "prompts": {},
+  "sessions": {
+    "s_979579b45cd5ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d46085c7-21f2-43a2-b653-130250f1ca8d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

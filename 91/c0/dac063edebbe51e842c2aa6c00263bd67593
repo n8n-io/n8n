@@ -1,0 +1,544 @@
+.github/WORKFLOWS.md
+  h_8a472ace01776f 228,1003,1100-1101,1105,1460
+.github/actions/setup-nodejs/action.yml
+  h_8a472ace01776f 392
+.github/scripts/branch-replay.mjs
+  h_8a472ace01776f 11-12
+.github/scripts/determine-version-info.mjs
+  h_8a472ace01776f 13,151
+.github/scripts/docker/docker-tags.mjs
+  h_8a472ace01776f 12,82-90,94
+.github/scripts/sync-bundle-branch.mjs
+  h_8a472ace01776f 26
+.github/scripts/workflow-validation.test.mjs
+  h_8a472ace01776f 482,603-607
+.github/test-metrics/e2e-impact-map.json
+  h_8a472ace01776f 1
+.github/workflows/build-node-pc-image.yml
+  h_8a472ace01776f 172
+.github/workflows/ci-master.yml
+  h_8a472ace01776f 44-46
+.github/workflows/ci-pr-quality.yml
+  h_8a472ace01776f 246-247
+.github/workflows/ci-pull-requests.yml
+  h_8a472ace01776f 220-221
+.github/workflows/clean-stale-branches.yml
+  h_8a472ace01776f 47
+.github/workflows/docker-build-push.yml
+  h_8a472ace01776f 226,387,389,391,393,395,398
+.github/workflows/docker-sbom-probe.yml
+  h_8a472ace01776f 170
+.github/workflows/test-e2e-coverage-nightly.yml
+  h_8a472ace01776f 263,272
+.github/workflows/test-release-smoke.yml
+  h_8a472ace01776f 610
+.github/workflows/test-unit-reusable.yml
+  h_8a472ace01776f 81,438
+.github/workflows/test-visual-reusable.yml
+  h_8a472ace01776f 37
+.github/workflows/util-check-static-analysis.yml
+  h_8a472ace01776f 24-25
+docker/images/n8n/Dockerfile
+  h_8a472ace01776f 86-87,101-102,104-107
+docker/images/n8n/Dockerfile.debian
+  h_8a472ace01776f 72-73,90-91,93-96
+docs/generated/postgres-schema/README.md
+  h_8a472ace01776f 96,1547
+docs/generated/postgres-schema/public.execution_limit_policy.md
+  h_8a472ace01776f 8,44
+docs/generated/postgres-schema/public.execution_limit_policy_assignment.md
+  h_8a472ace01776f 44
+docs/generated/postgres-schema/public.execution_limit_policy_scope_assignment.md
+  h_8a472ace01776f 43
+docs/generated/sqlite-schema/README.md
+  h_8a472ace01776f 95,1528
+docs/generated/sqlite-schema/execution_limit_policy.md
+  h_8a472ace01776f 9,19,52
+docs/generated/sqlite-schema/execution_limit_policy_assignment.md
+  h_8a472ace01776f 54
+docs/generated/sqlite-schema/execution_limit_policy_scope_assignment.md
+  h_8a472ace01776f 53
+packages/@n8n/ai-utilities/package.json
+  h_8a472ace01776f 186
+packages/@n8n/api-types/src/dto/execution-limits/__tests__/execution-limit-policy.dto.test.ts
+  h_8a472ace01776f 67-92,110-111,123-131,257,268,276-289,294,306,311,316-322,330,334,341-347,355,369
+packages/@n8n/api-types/src/dto/execution-limits/execution-limit-policy.dto.ts
+  h_8a472ace01776f 16-17,25-35,41,56,124,131,133
+packages/@n8n/api-types/src/dto/index.ts
+  h_8a472ace01776f 1060
+packages/@n8n/blob-storage/package.json
+  h_8a472ace01776f 41
+packages/@n8n/codemirror-lang/package.json
+  h_8a472ace01776f 48
+packages/@n8n/db/src/migrations/common/1797603253744-AddDescriptionToExecutionLimitPolicy.ts
+  h_8a472ace01776f 1-23
+packages/@n8n/engine/src/database/__tests__/step-journal.integration.test.ts
+  h_8a472ace01776f 13,103-154
+packages/@n8n/engine/src/database/__tests__/step-kinds.integration.test.ts
+  h_8a472ace01776f 6,127,130,570,572-580,585,591-648
+packages/@n8n/engine/src/database/__tests__/typeorm-execution-view-store.test.ts
+  h_8a472ace01776f 8,33
+packages/@n8n/engine/src/database/typeorm-execution-view-store.ts
+  h_8a472ace01776f 21-24,27-62,306-307,318,326-330,338,344
+packages/@n8n/engine/src/execution/execution-view-store.ts
+  h_8a472ace01776f 1,10,103-115,135-151,154,156-157
+packages/@n8n/engine/src/execution/index.ts
+  h_8a472ace01776f 63
+packages/@n8n/engine/src/index.ts
+  h_8a472ace01776f 37,205
+packages/@n8n/engine/src/server/__tests__/workflow-executions.integration.test.ts
+  h_8a472ace01776f 1100-1107,1110-1119
+packages/@n8n/engine/src/server/api.types.ts
+  h_8a472ace01776f 1,8,57,92-109,157-170
+packages/@n8n/engine/src/server/index.ts
+  h_8a472ace01776f 8
+packages/@n8n/engine/src/server/routes/workflow-executions.handlers.ts
+  h_8a472ace01776f 150,161-165
+packages/@n8n/eslint-config/package.json
+  h_8a472ace01776f 60
+packages/@n8n/instance-ai/src/agent/__tests__/system-prompt.workflow-engine.test.ts
+  h_8a472ace01776f 54
+packages/@n8n/node-engine-compatibility/src/__tests__/acceptance-fixtures.ts
+  h_8a472ace01776f 329-333,335,340-357,375-377,379-381,383-402
+packages/@n8n/node-engine-compatibility/src/__tests__/agent-acceptance.integration.test.ts
+  h_8a472ace01776f 1,12,15,20-27,30,40,45,75,80,113,251-521,528-530,537,575-589,591,597,601,604,608-614,642-647,658,660,662,722-723,727,766-791,794-809,1098-1299
+packages/@n8n/node-engine-compatibility/src/__tests__/eligibility-comparison.ts
+  h_8a472ace01776f 17-22,32,34,37,40,73,93-145,153-156
+packages/@n8n/node-engine-compatibility/src/__tests__/engine-refusals.ts
+  h_8a472ace01776f 2-8,52-73,289-350,363-365,386-396
+packages/@n8n/node-engine-compatibility/src/__tests__/test-approval-node.ts
+  h_8a472ace01776f 1-54
+packages/@n8n/node-engine-compatibility/src/__tests__/v1-execution-read.test.ts
+  h_8a472ace01776f 1-7,271,282-283,292-296,306-309,781-1181
+packages/@n8n/node-engine-compatibility/src/index.ts
+  h_8a472ace01776f 9
+packages/@n8n/node-engine-compatibility/src/testing/engine-test-runtime.ts
+  h_8a472ace01776f 5-6,10,17,19-20,33-35,57-71,138,161-166,247-328
+packages/@n8n/node-engine-compatibility/src/testing/index.ts
+  h_8a472ace01776f 4-5
+packages/@n8n/node-engine-compatibility/src/v1-agent-runs.ts
+  h_8a472ace01776f 2-4,6-8,11-18,20-23,25-32,35-36,40-42,44-49,51-66,68-80,82,84-94,96-105,108-117,119-121,123-126,128-168,172-173,175-211,215-222,224-233,235-241,243-259,261-270,273-283
+packages/@n8n/node-engine-compatibility/src/v1-execution-read.ts
+  h_8a472ace01776f 11,31,88-97,101,103-112,116-118,125-129,178-184,300
+packages/@n8n/nodes-langchain/package.json
+  h_8a472ace01776f 211,228,231,236-237,240-241,283-284,292,297
+packages/@n8n/telemetry/src/events/agents.ts
+  h_8a472ace01776f 2167
+packages/@n8n/telemetry/src/events/instance-ai.ts
+  h_8a472ace01776f 574-583,587,591,603-738
+packages/@n8n/vitest-config/failure-reporter.test.ts
+  h_8a472ace01776f 1-108
+packages/@n8n/vitest-config/failure-reporter.ts
+  h_8a472ace01776f 1-107
+packages/@n8n/vitest-config/frontend.ts
+  h_8a472ace01776f 7-8,72
+packages/@n8n/vitest-config/node.ts
+  h_8a472ace01776f 9-10,92
+packages/@n8n/vitest-config/reporters.ts
+  h_8a472ace01776f 1-13
+packages/@n8n/workflow-engine-check/README.md
+  h_8a472ace01776f 11,17-18,21-22
+packages/@n8n/workflow-engine-check/src/__tests__/node-type-rule.test.ts
+  h_8a472ace01776f 49-50,54-56,111,164,177-211,218-223,232-266,272-273
+packages/@n8n/workflow-engine-check/src/__tests__/sub-node-rules.test.ts
+  h_8a472ace01776f 1-368
+packages/@n8n/workflow-engine-check/src/ai-sub-node-denylist.ts
+  h_8a472ace01776f 1-171
+packages/@n8n/workflow-engine-check/src/check-engine-v2-eligibility.ts
+  h_8a472ace01776f 6,15-17,29
+packages/@n8n/workflow-engine-check/src/converter-rules.ts
+  h_8a472ace01776f 10-11,19
+packages/@n8n/workflow-engine-check/src/index.ts
+  h_8a472ace01776f 1-6
+packages/@n8n/workflow-engine-check/src/node-type-denylist.ts
+  h_8a472ace01776f 11-17,23,49-93
+packages/@n8n/workflow-engine-check/src/node-type-rule.ts
+  h_8a472ace01776f 2,4-5,10,17-23,25-28,32-35
+packages/@n8n/workflow-engine-check/src/reason.ts
+  h_8a472ace01776f 31-54
+packages/@n8n/workflow-engine-check/src/sub-node-rules.ts
+  h_8a472ace01776f 1-139
+packages/@n8n/workflow-engine-check/src/sub-node-trees.ts
+  h_8a472ace01776f 1-85
+packages/@n8n/workflow-engine-check/src/types.ts
+  h_8a472ace01776f 45-54
+packages/@n8n/workflow-sdk/src/prompts/sdk-reference/engine-v2-rules.test.ts
+  h_8a472ace01776f 17-33
+packages/@n8n/workflow-sdk/src/prompts/sdk-reference/engine-v2-rules.ts
+  h_8a472ace01776f 2-3,5,9,140-144,146-147,149-192,249
+packages/@n8n/workflow-sdk/src/validation/engine-v2-support.test.ts
+  h_8a472ace01776f 162-222
+packages/@n8n/workflow-sdk/src/validation/engine-v2-support.ts
+  h_8a472ace01776f 71-84,123-126
+packages/cli/package.json
+  h_8a472ace01776f 118,125,132,136,139-140,146,156
+packages/cli/scripts/build.mjs
+  h_8a472ace01776f 44-49
+packages/cli/src/commands/__tests__/start.test.ts
+  h_8a472ace01776f 12,28-33,73-78,143-145,198-207,425-506
+packages/cli/src/commands/start.ts
+  h_8a472ace01776f 472-485,505-508,528-530
+packages/cli/src/executions/engine-v2-execution-reader.service.ts
+  h_8a472ace01776f 300-304,310
+packages/cli/src/modules/agents/__tests__/agent-runtime-reconstruction-cloud-browser.test.ts
+  h_8a472ace01776f 20,125-132,135,238,243,256,291,295,378-381,388,431-470
+packages/cli/src/modules/agents/__tests__/agent-task.service.test.ts
+  h_8a472ace01776f 1113,1156-1164
+packages/cli/src/modules/agents/__tests__/agent-tool-approval.service.test.ts
+  h_8a472ace01776f 128
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  h_8a472ace01776f 262-263,1645-1646,1692-1697,1711-1715
+packages/cli/src/modules/agents/agent-task.service.ts
+  h_8a472ace01776f 509-517,533,798
+packages/cli/src/modules/agents/agent-tool-approval.service.ts
+  h_8a472ace01776f 28,45
+packages/cli/src/modules/agents/background/__tests__/agent-background-job.service.test.ts
+  h_8a472ace01776f 29,1542-1605
+packages/cli/src/modules/agents/background/__tests__/sub-agent-background-runner.test.ts
+  h_8a472ace01776f 306-339
+packages/cli/src/modules/agents/background/agent-background-job.service.ts
+  h_8a472ace01776f 51,375,1124,1272-1283,1567
+packages/cli/src/modules/agents/background/sub-agent-background-runner.ts
+  h_8a472ace01776f 209,214,277,332-333,414
+packages/cli/src/modules/agents/cloud-browser/__tests__/cloud-browser-session-manager.test.ts
+  h_8a472ace01776f 7-11,78,83,85-90,445-569,678-680,702-706,1068,1134-1153,1155-1159,1161-1177
+packages/cli/src/modules/agents/cloud-browser/cloud-browser-session-manager.ts
+  h_8a472ace01776f 4,51-57,70-97,102-109,141-144,155-156,195-196,269-273,276,289,293,330,332,428-446,480,483-484,489-491,506,511,557,559-561,721,730,772-774,872-873,895-899,903-918,948-954,964,982-986,994-998,1019-1025
+packages/cli/src/modules/agents/cloud-browser/cloud-browser-tools.ts
+  h_8a472ace01776f 46,266,284,677
+packages/cli/src/modules/agents/repositories/agent-task-run-lock.repository.ts
+  h_8a472ace01776f 1,3,12-17,19-23,30,34,36-37,55-56,63-67,73-77,79-80,91-92
+packages/cli/src/modules/agents/repositories/agent-thread-grant.repository.ts
+  h_8a472ace01776f 1,7,11-19,21-29,32-33,36-39
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  h_8a472ace01776f 167-193,974-994,999-1008,1012,1242-1256
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 9,701-702,722-726
+packages/cli/src/modules/agents/sub-agents/__tests__/sub-agent-runner.test.ts
+  h_8a472ace01776f 1585-1609
+packages/cli/src/modules/agents/sub-agents/sub-agent-runner.ts
+  h_8a472ace01776f 498,566-570,748,821,846,856
+packages/cli/src/modules/agents/system-agents/__tests__/system-agent-chat.controller.test.ts
+  h_8a472ace01776f 874,876-900,927
+packages/cli/src/modules/agents/system-agents/__tests__/system-agent-execution.service.test.ts
+  h_8a472ace01776f 174,658-717,1135-1137
+packages/cli/src/modules/agents/system-agents/__tests__/system-agent-registration.service.test.ts
+  h_8a472ace01776f 8,33
+packages/cli/src/modules/agents/system-agents/system-agent-chat.controller.ts
+  h_8a472ace01776f 572-574
+packages/cli/src/modules/agents/system-agents/system-agent-execution.service.ts
+  h_8a472ace01776f 1121-1124,1126,1129-1137,1148-1150
+packages/cli/src/modules/agents/system-agents/system-agent-registration.service.ts
+  h_8a472ace01776f 11,32,39-43
+packages/cli/src/modules/agents/system-agents/system-agent.types.ts
+  h_8a472ace01776f 30-33,601-605,617-618,632-642,663-667,710-711,744-745,773-774
+packages/cli/src/modules/instance-ai/__tests__/credit-counting.test.ts
+  h_8a472ace01776f 124,134,201-217
+packages/cli/src/modules/instance-ai/__tests__/instance-ai-error-reporter.service.test.ts
+  h_8a472ace01776f 1-2,4,250,252-253,255-275,278-283
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.controller.test.ts
+  h_8a472ace01776f 22-26,81,126,146,1480,2267
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.module-init.test.ts
+  h_8a472ace01776f 20,67-69,150
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-agent.provider.test.ts
+  h_8a472ace01776f 56,142,164,167,366,374,376,398-410,416-425,427-434,437-445,466-517,632,641,677-678,707-708,948-949,960,984,988,1011-1014,1058,1062,1069,2721-2722
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-cloud-browser-telemetry.service.test.ts
+  h_8a472ace01776f 1-364
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-agent.provider.ts
+  h_8a472ace01776f 59,137-142,277,290,324,333,339,344,349,351,353-369,397-424,454-455,470-476,1311-1314,1622,1629-1630
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-background-job-results.ts
+  h_8a472ace01776f 10,37
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-browser-agent.ts
+  h_8a472ace01776f 6-9,52
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-cloud-browser-telemetry.service.ts
+  h_8a472ace01776f 1-218
+packages/cli/src/modules/instance-ai/instance-ai-credit.service.ts
+  h_8a472ace01776f 109,119,168-169,178,218,290
+packages/cli/src/modules/instance-ai/instance-ai.controller.ts
+  h_8a472ace01776f 52,104,744
+packages/cli/src/modules/instance-ai/instance-ai.module.ts
+  h_8a472ace01776f 65-69
+packages/cli/src/public-api/v1/controllers/execution-limit-policies.public.controller.ts
+  h_8a472ace01776f 193
+packages/cli/src/public-api/v1/controllers/execution-limits.public.controller.ts
+  h_8a472ace01776f 269
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/createExecutionLimitPolicy.generated.yml
+  h_8a472ace01776f 27-32
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/duplicateExecutionLimitPolicy.generated.yml
+  h_8a472ace01776f 8
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/getExecutionLimitScopePolicy.generated.yml
+  h_8a472ace01776f 8
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/listExecutionLimitPolicies.generated.yml
+  h_8a472ace01776f 38-43,77
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/updateExecutionLimitPolicy.generated.yml
+  h_8a472ace01776f 32-37
+packages/cli/src/public-api/v1/shared/spec/schemas/executionLimitPolicyDto.generated.yml
+  h_8a472ace01776f 13-18,52
+packages/cli/src/public-api/v1/shared/spec/schemas/executionLimitScopePolicyDto.generated.yml
+  h_8a472ace01776f 17-22,41
+packages/cli/src/workflows/triggers/__tests__/lease-trigger-registrar.test.ts
+  h_8a472ace01776f 9,15,29,51,104-120,152-164
+packages/cli/src/workflows/triggers/__tests__/leased-trigger-policy.test.ts
+  h_8a472ace01776f 20,29
+packages/cli/src/workflows/triggers/__tests__/leased-trigger-wiring.test.ts
+  h_8a472ace01776f 1-58
+packages/cli/src/workflows/triggers/__tests__/workflow-trigger-activator.test.ts
+  h_8a472ace01776f 2366,2383-2389
+packages/cli/src/workflows/triggers/lease-trigger-registrar.ts
+  h_8a472ace01776f 1,9,25-28,49-52,63,69-79
+packages/cli/src/workflows/triggers/leased-trigger-policy.ts
+  h_8a472ace01776f 22
+packages/cli/src/workflows/triggers/leased-trigger-wiring.ts
+  h_8a472ace01776f 1-46
+packages/cli/src/workflows/triggers/workflow-trigger-activator.ts
+  h_8a472ace01776f 549-551,570-576
+packages/cli/test/integration/agents/agent-thread-grant.repository.test.ts
+  h_8a472ace01776f 5,13,24,33,85,97,109,115
+packages/cli/test/integration/agents/agent-thread-repository-queries.test.ts
+  h_8a472ace01776f 423-425,427-428,430-431
+packages/cli/test/integration/public-api/execution-limit-policies.test.ts
+  h_8a472ace01776f 27,34-40,99,116-177,262-267,275,295,356-360,375
+packages/cli/test/integration/public-api/execution-limit-scopes.test.ts
+  h_8a472ace01776f 53-56,59,95-101,116-128
+packages/cli/test/integration/workflows/lease-trigger-registrar.test.ts
+  h_8a472ace01776f 1,3-7,9,12,15-19,81-112
+packages/cli/test/integration/workflows/workflow-publication-leased-triggers.test.ts
+  h_8a472ace01776f 1-167
+packages/cli/test/migration/1797603253744-add-description-to-execution-limit-policy.test.ts
+  h_8a472ace01776f 1-158
+packages/core/package.json
+  h_8a472ace01776f 51
+packages/core/src/errors/__tests__/error-reporter.sentry-sdk.test.ts
+  h_8a472ace01776f 166-168,208,214-222,265-267,350,362,394-402,409-418
+packages/core/src/errors/error-reporter.ts
+  h_8a472ace01776f 142-143,753-756
+packages/frontend/@n8n/design-system/README.md
+  h_8a472ace01776f 152,155-168
+packages/frontend/@n8n/design-system/package.json
+  h_8a472ace01776f 32,62
+packages/frontend/@n8n/design-system/scripts/check-node-icons.test.ts
+  h_8a472ace01776f 1-59
+packages/frontend/@n8n/design-system/scripts/check-node-icons.ts
+  h_8a472ace01776f 1-28
+packages/frontend/@n8n/design-system/src/components/N8nIcon/node-icon-names.test.ts
+  h_8a472ace01776f 1-13
+packages/frontend/@n8n/design-system/src/index.ts
+  h_8a472ace01776f 53-54
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/Combobox.stories.ts
+  h_8a472ace01776f 311-318,353,800-807,957,1163-1330
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/Combobox.test.ts
+  h_8a472ace01776f 67-130,1252-1315
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/Combobox.types.ts
+  h_8a472ace01776f 8-13,81-96,132-137
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/Combobox.vue
+  h_8a472ace01776f 66-67,379-397,399-405,516,604-609,642,898-911,918-923,928
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/ComboboxItem.vue
+  h_8a472ace01776f 9,21-25,33,55,74-80,96,122-127,135-145
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/component-combobox.md
+  h_8a472ace01776f 53-54,64-71
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/index.ts
+  h_8a472ace01776f 7-8
+packages/frontend/@n8n/design-system/vite.config.mts
+  h_8a472ace01776f 2,74-101,118
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_8a472ace01776f 1983-1989,2019-2021,6414,6447-6450,9614-9615
+packages/frontend/@n8n/stores/src/users.store.test.ts
+  h_8a472ace01776f 232-248
+packages/frontend/@n8n/stores/src/users.store.ts
+  h_8a472ace01776f 120-124
+packages/frontend/editor-ui/data/node-popularity.json
+  h_8a472ace01776f 4,8,12,16,24,28,32,36,40,44,48,52,56,60,64,68,72,76,80,84,88,92,100,104,108,112,116,124,128,132,136,140,144,148,152,156,160,164,172,176,180,184,188,192,196,200,204,208,212,216,220,224,228,232,240,244,248,252,256,260,264,268,276,280,284,288,292,296,300,304,308,312,316,320,324,328,332,336,340,344,348,352,356,364,368,372,376,380,384,388,392,396,400,404,408,412,420,424,428,432,436,440,444,448,452,456,460,468,472,476,480,484,488,492,496,500,504,508,512,516,520,524,528,532,536,540,544,548,552,556,560,564,568,572,576,580,584,588,592,596,600,604,608,612,616,620,624,628,632,636,640,644,648,652,656,660,664,668,672,676,680,684,688,692,696,704,708,712,716,720,724,728,732,736,740,744,748,752,756,760,764,768,772,776,780,784,788,792,796,800,804,808,812,816,820,824,828,832,836,840,844,848,852,856,860,864,868,872,876,880,884,888,892,896,900,904,908,912,916,920,924,928,932,936,940,944,948,952,960,964,968,972,976,980,984,988,992,996,1000,1004,1012,1016,1020,1024,1028,1032,1036,1040,1044,1048,1052,1056,1060,1064,1068,1072,1076,1080,1084,1088,1092,1096,1100,1104,1108,1112,1116,1120,1124,1128,1132,1136,1140,1144,1148,1152,1156,1160,1164,1168,1172,1176,1180,1184,1188,1192,1196,1200,1204,1208,1212,1216,1220,1224,1228,1232,1236,1244,1248,1252,1256,1260,1264,1268,1272,1276,1280,1284,1288,1292,1296,1300,1304,1308,1312,1316,1320,1324,1328,1332,1336,1340,1344,1348,1352,1356,1360,1364,1368,1372,1376,1380,1384,1388,1392,1396,1400,1404,1408,1412,1416,1420,1424,1428,1432,1436,1440,1444,1448,1452,1456,1460,1464,1468,1472,1476,1480,1484,1488,1492,1496,1500,1504,1508,1512,1516,1520,1524,1528,1532,1536,1544,1552,1556,1560,1564,1568,1572,1576,1580,1584,1588,1592,1596,1600,1604,1608,1612,1616,1620,1628,1632,1640,1644,1648,1652,1656,1660,1664,1668,1672,1676,1680,1684,1688,1692,1696,1700,1704,1708,1716,1720,1724,1728,1732,1736,1740,1744,1748,1752,1756,1760,1764,1768,1772,1776,1780,1784,1788,1792,1796,1800,1804,1808,1812,1816,1820,1824,1832,1836,1840,1844,1848,1852,1856,1860,1864,1868,1872,1876,1880,1884,1888,1892,1900,1908,1912,1916,1920,1924,1928,1932,1944,1948,1952,1956,1960,1964,1968,1972,1976,1980,1984,1988,1992,1996,2000,2004,2008,2012,2016,2020,2024,2028,2032,2036,2040,2044,2056,2060,2064,2068,2072,2076,2084,2088,2092,2096,2100,2108,2112,2116,2120,2124,2128,2132,2136,2140,2144,2148,2152,2156,2160,2164,2168,2172,2184,2188,2192,2196,2200,2204,2208,2216,2220,2224,2228,2232,2236,2240,2244,2256,2260,2264,2268,2272,2276,2280,2284,2288,2292,2296,2300,2304,2308,2324,2332,2336,2340,2344,2348,2352,2356,2360,2364,2368,2372,2376,2380,2384,2388,2392,2396,2400,2404,2412,2416,2420,2428,2432,2436,2444,2448,2452,2456,2460,2464,2468,2472,2476,2480,2492,2496,2500,2504,2512,2516,2520,2524,2528,2536,2544,2552,2560,2564,2568,2572,2584,2588,2596,2600,2616,2620,2624,2628,2632,2636,2640,2652,2656,2660,2664,2668,2672,2676,2680,2684,2688,2692,2696,2700,2704,2708,2712,2724,2728,2732,2736,2740,2744,2756,2760,2764,2772,2776,2780,2800,2804,2808,2812,2816,2824,2828,2832,2836,2844,2848,2856,2860,2868,2872,2876,2880,2884,2888,2892,2900,2920,2924,2932,2940,2944,2948,2952,2956,2960,2968,2976,2980,2984,2992,2996,3000,3012,3016,3020,3028,3032,3040,3044,3048,3052,3068,3080,3084,3088,3092,3100,3104,3108,3112,3116,3124,3128,3140,3148,3152,3160,3176,3180,3184,3188,3192,3196,3200,3208,3212,3220,3232,3236,3252,3256,3260,3264,3272,3276,3280,3288,3292,3312,3316,3324,3328,3336,3340,3344,3348,3352,3356,3360,3376,3380,3384,3396,3400,3408,3412,3420,3424,3428,3436,3444,3448,3452,3456,3460,3464,3468,3476,3480,3496,3512,3532,3540,3548,3568,3580,3584,3588,3592,3596,3608,3620,3624,3628,3632,3636,3640,3644,3656,3660,3672,3680,3684,3688,3696,3700,3708,3720,3724,3728,3732,3748,3756,3760,3772,3776,3784,3788,3792,3804,3808,3812,3820,3824,3840,3848,3860,3864,3868,3892,3896,3908,3928,3944,3960,3980,3996,4000
+packages/frontend/editor-ui/src/app/components/HintPopover.vue
+  h_8a472ace01776f 3,10,17,58-62,86
+packages/frontend/editor-ui/src/app/composables/useWorkflowEngineV2Compatibility.test.ts
+  h_8a472ace01776f 1,8,13,115-156
+packages/frontend/editor-ui/src/app/composables/useWorkflowEngineV2Compatibility.ts
+  h_8a472ace01776f 2,5,21,23,30-53
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatChip.test.ts
+  h_8a472ace01776f 246-255
+packages/frontend/editor-ui/src/features/agents/__tests__/N8nChatHintPopover.test.ts
+  h_8a472ace01776f 1,29,127-131,133-135,137-145
+packages/frontend/editor-ui/src/features/agents/__tests__/WorkflowToolConfigContent.test.ts
+  h_8a472ace01776f 62-66,70-74,77-80,82-94,96,98-99,101-106,108-120
+packages/frontend/editor-ui/src/features/agents/components/AgentCard.vue
+  h_8a472ace01776f 354
+packages/frontend/editor-ui/src/features/agents/components/AgentChatChip.vue
+  h_8a472ace01776f 3,5,146,189,191,207
+packages/frontend/editor-ui/src/features/agents/components/AgentTriggerListItem.vue
+  h_8a472ace01776f 19,51
+packages/frontend/editor-ui/src/features/agents/components/AgentTriggersList.vue
+  h_8a472ace01776f 9,339,341
+packages/frontend/editor-ui/src/features/agents/components/N8nChatHintPopover.vue
+  h_8a472ace01776f 28
+packages/frontend/editor-ui/src/features/agents/components/WorkflowToolConfigContent.vue
+  h_8a472ace01776f 7,11,272-292,298-301,317-320,374-382,384-394,396-416,663,669
+packages/frontend/editor-ui/src/features/agents/components/__tests__/AgentTriggerListItem.test.ts
+  h_8a472ace01776f 26-34
+packages/frontend/editor-ui/src/features/agents/composables/useAgentApi.test.ts
+  h_8a472ace01776f 78-82
+packages/frontend/editor-ui/src/features/agents/composables/useAgentApi.ts
+  h_8a472ace01776f 1135,1150
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/AddExecutionToDataset/AddExecutionToDatasetModal.vue
+  h_8a472ace01776f 13,18,61-65,110-128,132,149,181,194-202,269,271-272,275-276,308-310,315-316,318
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/Compare/WorkflowDiffTab.vue
+  h_8a472ace01776f 2,114-124,143,145,148-149,155,157,160-161
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/ListRuns/MetricsChart.vue
+  h_8a472ace01776f 8-9,29-36,62,64,68-69
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/SetupCollectionWizard/DatasetPicker.vue
+  h_8a472ace01776f 2,4,11,23-30,39,41-42,45-46
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/SetupCollectionWizard/SetupCollectionWizard.vue
+  h_8a472ace01776f 10,54-60,97-101,328,330,334,340,342,346
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/Tests/SuiteConfig.vue
+  h_8a472ace01776f 6,60-63,67-69,96,98,104
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiBrowserPreview.vue
+  h_8a472ace01776f 269-273,519,572,581
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiInputMenu.vue
+  h_8a472ace01776f 104,108,111-112,114-117,120-121,234-238,240-241
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/__tests__/InstanceAiBrowserPreview.test.ts
+  h_8a472ace01776f 422,502,520,823,839,866,923
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/__tests__/InstanceAiInputMenu.test.ts
+  h_8a472ace01776f 34,38
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/__tests__/useLocalBrowserCoachmark.test.ts
+  h_8a472ace01776f 2,6-9,11,59-69
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useLocalBrowserCoachmark.ts
+  h_8a472ace01776f 2,7-8,12,18,34,37-38
+packages/frontend/editor-ui/src/features/shared/nodeCreator/composables/useActions.test.ts
+  h_8a472ace01776f 131,146-178
+packages/frontend/editor-ui/src/features/shared/nodeCreator/composables/useActions.ts
+  h_8a472ace01776f 405-406,408-411,414
+packages/frontend/editor-ui/src/features/shared/toolsConnection/McpToolPermissionsEditor.vue
+  h_8a472ace01776f 3,147-152,261-267,269,402
+packages/frontend/editor-ui/src/features/shared/toolsConnection/__tests__/McpToolPermissionsEditor.test.ts
+  h_8a472ace01776f 1-2,36-61
+packages/modules/api-keys/frontend/package.json
+  h_8a472ace01776f 40
+packages/modules/engine-v2/frontend/package.json
+  h_8a472ace01776f 31
+packages/modules/engine-v2/frontend/src/composables/useEngineV2Compatibility.ts
+  h_8a472ace01776f 49-53,56
+packages/modules/engine-v2/frontend/src/engineV2Check.test.ts
+  h_8a472ace01776f 54,61-79
+packages/modules/engine-v2/frontend/src/engineV2Check.ts
+  h_8a472ace01776f 31-33
+packages/modules/engine-v2/frontend/src/engineV2ReasonText.ts
+  h_8a472ace01776f 34-45,65-94
+packages/modules/execution-limits/backend/src/__tests__/execution-limit-assignment.repository.integration.test.ts
+  h_8a472ace01776f 459,462,471
+packages/modules/execution-limits/backend/src/__tests__/execution-limit-assignment.service.integration.test.ts
+  h_8a472ace01776f 126,455,461,469,487,504,587,593-601,624,630,637,684-690,883,1449,1483
+packages/modules/execution-limits/backend/src/__tests__/execution-limit-policy-input.test.ts
+  h_8a472ace01776f 1-14
+packages/modules/execution-limits/backend/src/__tests__/execution-limit-policy.repository.integration.test.ts
+  h_8a472ace01776f 49-55,59-65,70-80,86-93,136,194,215,224,294-299,306
+packages/modules/execution-limits/backend/src/__tests__/execution-limit-policy.service.integration.test.ts
+  h_8a472ace01776f 52,61-87,149,228,237-278,415,417-421,430,542
+packages/modules/execution-limits/backend/src/__tests__/execution-limit-rules.test.ts
+  h_8a472ace01776f 11,60-68,306,310-326
+packages/modules/execution-limits/backend/src/__tests__/execution-limits-snapshot.test.ts
+  h_8a472ace01776f 138
+packages/modules/execution-limits/backend/src/__tests__/policy-rows.ts
+  h_8a472ace01776f 13-16
+packages/modules/execution-limits/backend/src/__tests__/service-setup.ts
+  h_8a472ace01776f 90
+packages/modules/execution-limits/backend/src/execution-limit-assignment.repository.ts
+  h_8a472ace01776f 32-34,228,235,240,275,278,285
+packages/modules/execution-limits/backend/src/execution-limit-assignment.service.ts
+  h_8a472ace01776f 139,144,261,281,283
+packages/modules/execution-limits/backend/src/execution-limit-policy-input.ts
+  h_8a472ace01776f 1-5,9-13,28-39,47
+packages/modules/execution-limits/backend/src/execution-limit-policy.entity.ts
+  h_8a472ace01776f 19-21
+packages/modules/execution-limits/backend/src/execution-limit-policy.repository.ts
+  h_8a472ace01776f 60-61,155
+packages/modules/execution-limits/backend/src/execution-limit-policy.service.ts
+  h_8a472ace01776f 17,39,61,68,96-99,106-107
+packages/modules/execution-limits/backend/src/execution-limit-rules.ts
+  h_8a472ace01776f 40,45-50,56,60-65
+packages/modules/execution-limits/backend/src/execution-limits.types.ts
+  h_8a472ace01776f 14-19,59-66
+packages/modules/execution-limits/frontend/src/components/LimitPolicyProjectsTable.test.ts
+  h_8a472ace01776f 1-4,6,8,10-32,34,36-52,54-61,64-80,83-84,86,88,90-91,93,96-106,109-117,120-128,131-143,146-270
+packages/modules/execution-limits/frontend/src/components/LimitPolicyProjectsTable.vue
+  h_8a472ace01776f 1-176
+packages/modules/inbox/frontend/package.json
+  h_8a472ace01776f 51
+packages/modules/instance-registry/frontend/package.json
+  h_8a472ace01776f 30
+packages/modules/log-streaming.ee/frontend/package.json
+  h_8a472ace01776f 39
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.test.ts
+  h_8a472ace01776f 443,483,522,639
+packages/modules/roles/frontend/package.json
+  h_8a472ace01776f 56
+packages/nodes-base/package.json
+  h_8a472ace01776f 949-950,953
+packages/packaging/README.md
+  h_8a472ace01776f 80-83
+packages/packaging/recipes/code-runtime/index.mjs
+  h_8a472ace01776f 1-3,5,29,39-42,45-49
+packages/packaging/recipes/code-runtime/recipe.test.mjs
+  h_8a472ace01776f 2-3,11-33,48-49,52,54,70,74-112
+packages/quality/environments/containers/package.json
+  h_8a472ace01776f 38-39
+packages/quality/policy/code-health/package.json
+  h_8a472ace01776f 44,50
+packages/quality/policy/code-health/src/rules/agents-instance-ai-boundary.rule.ts
+  h_8a472ace01776f 3,11-12,15-16,68-69,71-88,93,96,98,100,111
+packages/quality/policy/code-health/src/rules/experimental-isolation.rule.ts
+  h_8a472ace01776f 8,29
+packages/quality/policy/code-health/src/rules/knowledge-module-boundary.rule.ts
+  h_8a472ace01776f 3-4,11-12,15-16,43-44,47-48,52,56,59-60,79-81,84-88,92-103,107-145,147-148,150
+packages/quality/policy/code-health/src/rules/no-bulk-ast-load.test.ts
+  h_8a472ace01776f 1-24
+packages/quality/policy/code-health/src/rules/single-instance-lockfile.rule.test.ts
+  h_8a472ace01776f 120-141
+packages/quality/policy/code-health/src/rules/single-instance-lockfile.rule.ts
+  h_8a472ace01776f 10,48-51
+packages/quality/policy/code-health/src/rules/skills-module-boundary.rule.ts
+  h_8a472ace01776f 3,11-12,15-16,55-56,58,60-61,65,67-71,73,77-78,86-90
+packages/quality/policy/code-health/src/rules/typeorm-persistence-boundary.rule.ts
+  h_8a472ace01776f 3-5,72-77,80-100,111-112,116-126,129-133,136-141,180-183,190-196,204,206-207,209-210,215,226-239,242-260,266-272,274-276
+packages/quality/policy/code-health/src/single-instance/lockfile-splits.ts
+  h_8a472ace01776f 106-110,121-125,129
+packages/quality/policy/code-health/src/utils/cli-imports.test.ts
+  h_8a472ace01776f 7-15,97,111-112,114,117-148
+packages/quality/policy/code-health/src/utils/cli-imports.ts
+  h_8a472ace01776f 1-3,15-16,18-58,99-119,121-122,124-129,131-133,135,137-150,152-174,176-185,189-193
+packages/quality/testing/engine-parity/src/runners/v2-runner.ts
+  h_8a472ace01776f 128-130
+packages/quality/testing/janitor/src/core/test-run.test.ts
+  h_8a472ace01776f 50-69,102-105,158,166,216-228
+packages/quality/testing/janitor/src/core/test-run.ts
+  h_8a472ace01776f 99,103,105,111,118-119,180-181,185,195-201
+packages/quality/testing/playwright/scripts/coverage-analysis.mjs
+  h_8a472ace01776f 23,26-27,46-47,136,138-146,148-155,157-163,165-175,179-199,201-216,218-221,346,353-356,452-489,496-500,507-508,531
+packages/quality/testing/playwright/scripts/coverage-analysis.test.mjs
+  h_8a472ace01776f 1-133
+packages/quality/testing/playwright/tests/e2e/agents/agent-builder-chat-modes-interactions.spec.ts
+  h_8a472ace01776f 249,310-315
+packages/quality/testing/playwright/tests/e2e/api/send-and-wait-step-bound.spec.ts
+  h_8a472ace01776f 7,12-17,26-29,36,40,59,140-242,444-511
+packages/quality/testing/playwright/tests/e2e/building-blocks/credentials.spec.ts
+  h_8a472ace01776f 27-31,46-48
+packages/quality/testing/playwright/utils/log-streaming-sink.ts
+  h_8a472ace01776f 9
+packages/quality/testing/playwright/workflows/send-and-wait-step-bound-agent.json
+  h_8a472ace01776f 1-190
+pnpm-lock.yaml
+  h_8a472ace01776f 249-257,414-416,418-422,595-596,598-599,601-602,631-632,673-674,889-890,949,1039-1040,1042-1043,1045-1046,1048-1049,1051-1052,1054-1055,1057-1058,1060-1061,1078-1081,1162-1163,1187,1264,1276,1423,1457,1472,1499,1502,1505,1523,1535,1566,1575,1578,1581,1584,1587,1608,1640-1642,1654,1684,1687,1690,1699,1702,1705,1708,1711,1753,1756,1805,1823,1826,1829,1872,1887,1890,1917,1920,1984,1996,1999,2008,2011,2093,2108,2111,2214,2217,2232,2235,2274,2277,2301-2302,2354,2366,2369,2372,2391,2403,2440,2446,2474,2492,2495,2523,2538,2541,2563,2578,2581,2598-2600,2621,2624,2685,2734,2765,2777,2780,2829,2832,2933,2936,2954,2957,2960,3015,3037,3049,3073,3140,3162,3174,3183,3186,3199,3205,3208,3211,3214,3220,3223,3226,3229,3232,3234-3235,3238,3241,3244,3250,3253,3256,3271,3286,3294-3295,3320,3326,3329,3341,3344,3429,3472,3539,3542,3567,3579,3582,3630,3667,3670,3694,3721,3724,3727,3745,3757,3779,3791,3794,3837,3852,3855,3861,3937,3952,3983,4001,4007,4023,4075,4078,4108,4111,4114,4117,4138,4166,4169,4172,4230,4235-4236,4238-4239,4247-4248,4250-4251,4260,4263,4266,4269,4272,4275,4278,4281,4284,4287,4290,4293,4296,4299,4302,4305,4308,4311,4314,4317,4320,4368,4374,4376-4377,4379-4380,4386,4395,4401,4403-4404,4410,4418-4419,4437,4452,4467,4484-4486,4531,4535-4537,4544-4546,4549,4552,4564,4570,4573,4576,4579,4611,4623,4626,4638,4644,4647,4678,4715,4721,4736,4739,4742,4751,4764,4773,4776,4798,4810,4813,4883,4895,4898,4901,4929,4941,4944,4969,4981,4984,5147,5153,5156,5178,5181,5209,5212,5270,5285,5302-5303,5332-5333,5345,5555,5615,5624,5678,5765,5798,5943,5946,5959-5961,5981-5982,5991,6001-6003,6013-6015,6018,6021,6024-6027,6033,6184,6187,6191-6193,6211,6214,6217,6272,6287,6290,6293,6308,6314,6317,6375,6402,6405,6530-6532,6550,6553,6559,6583,6586,6589,6595,6598,6609-6610,6616,6619,6628,6634,6640,6655,6661,6674,6692,6695,6698,6701,6728,6731,6786,6789,6822,6847,6862,6908,6911,6923,6939,6985,6988,7049,7052,7131,7134,7137,7186,7189,7192,7195,7198,7201,7213,7216,7219,7222,7243,7246,7255,7261,7274,7472,7478,7487,7526,7529,7532,7559,7685,7715,7718,7724,7727,7863,7893,7899,7959,8020,8023,8026,8102,8129,8135,8205,8208,8290,8305,8308,8311,8375,8378,8381,8454,8460,8533,8536,8539,8612,8615,8618,8694,8721,8727,8797,8803,8891,8901-8903,8921,8927,8994,9009,9012,9015,9109,9139,9145,9171-9173,9212,9218,9330,9336,9415,9418,9421,9500,9524,9530,9624,9636,9657,9663,9666,9709,9782,9785,9788,9882,9888,9958,9982,9988,10082,10115,10121,10124,10170,10185,10188,10191,10270,10292-10294,10306,10312,10382,10403,10409,10497,10521,10527,10552,10582,10585,10588,10596-10597,10600,10609,10644-10645,10651,10653-10654,10660,10675,10771,10973,10976,10982,11009,11012,11015,11050,11071,11074,11116-11117,11119-11120,11181,11216-11218,11224,11234-11236,11239,11261,11273,11337,11374,11386,11473,11488,11533,11558,11573,11655,11676,11721,11724,11727,11785,12119-12120,12123-12124,12127-12129,12131-12133,12135-12137,12139-12141,12143-12145,12151-12152,12155-12156,12159-12160,12163-12164,12167-12168,12171-12172,12175-12176,12179-12180,12183-12184,12187-12188,12191-12193,12199-12201,12203-12205,12207,12209-12210,12213-12215,12217-12218,12221-12222,12230-12231,12239-12240,12243-12244,12250-12251,12382-12383,12386-12387,12390-12391,12394-12395,12398-12399,12402-12407,12410-12411,12418-12421,12426-12427,12430-12431,12440-12441,12444-12445,12452-12453,12460-12461,12492-12493,12496-12497,12500-12501,12504-12505,12508-12509,12512-12513,12516-12517,12520-12521,12524-12525,12534-12538,12627-12628,12631-12632,12635-12636,12643-12645,12647-12648,12651-12652,13004-13006,13371-13372,13387-13388,13422-13424,13426-13428,13430-13431,13434,13479-13484,13487-13488,13713-13715,13886,14775-14777,16735-16736,16739-16740,16750-16751,16762-16763,16778-16779,16786-16787,16831-16832,16834,16836-16837,16840,16845-16846,16848,16850-16851,16854-16856,16865-16866,16868,16879-16880,16886,16893-16894,16896-16897,16899-16901,16903-16904,16906-16907,16909-16911,17031-17032,17356-17358,17553-17555,17709-17711,18211-18212,18215,18217-18218,18220,18222-18223,18225,18227-18228,18230-18231,18239-18240,18243-18244,18247-18248,18251-18252,18255-18256,18258,18269-18270,18275-18276,18278-18279,18281,18286-18287,18915,19208-19209,19211-19212,19230-19231,19301-19302,19305-19308,19457-19458,19500-19503,19653-19656,19730-19735,19783-19806,19978,20199,20328-20329,20408-20412,20424-20425,20456-20457,20476-20479,20731-20732,20736-20738,20740,21117-21120,21154-21155,21369-21370,21397-21399,21405-21406,21602-21631,21639-21640,21707-21709,21956-21958,22198-22202,22392-22394,22749-22751,22770-22772,23256-23257,23259-23260,23262-23263,23265-23266,23268-23269,23272-23273,23275-23276,23278-23279,23281-23282,23284-23285,23287-23288,23290-23291,23293-23294,23296-23297,23299-23300,23302-23303,23305-23306,23308-23309,23311-23312,23314-23315,23317-23318,23320-23321,23323-23324,23326-23327,23329-23330,23332-23333,23335-23336,23338-23339,23341-23342,23344-23345,23347-23348,23659-23660,24313-24354,24362-24397,24402-24474,24483,24489,24495,24497-24498,24501-24502,24505-24515,24524,24555-24566,24716-24718,25129-25131,25196,25777-25778,25795-25796,25935-25940,25998-25999,26061-26062,26105-26106,26128-26129,26143-26149,26195-26198,26782-26783,26963-26964,26971-26972,26974-26976,27172-27173,27283-27285,27719,27756,27890,27896,27925,27928,27934-27935,27946,27976,27982,27987,27993,27997,27999-28002,28005,28007-28013,28016-28028,28031,28033-28039,28042-28053,28056,28058-28064,28067,28069-28075,28080-28087,28090,28092-28093,28095-28097,28101,28103-28107,28110,28112-28115,28118,28120-28125,28128-28141,28144,28146-28150,28153-28165,28168,28170-28173,28176,28178-28183,28186,28188-28192,28195-28211,28216-28219,28222,28224-28226,28229,28231-28233,28239,28241-28243,28246,28248-28252,28255,28257-28262,28265,28267-28273,28281,28283-28285,28293,28295-28299,28302,28304,28311,28313,28326-28327,28380,28469,28471-28472,28474,28477,28492,28495,28525,28536,28538,28540,28543,28570,28572,28575,28579,28589-28591,28594,28601,28603,28607,28609,28612,28614,28616,28618-28626,28636,28638-28645,28648,28652-28673,28675,28677-28678,28686,28692-28700,28703,28705,28707-28708,28713,28715-28719,28721,28723,28727,28732,28734,28739,28741,28743-28744,28751,28753,28755-28758,28762,28764,28766,28771,28773,28775,28777,28779,28787,28789,28791,28793,28795,28797,28799,28801,28803-28804,28806,28808-28809,28811,28813,28815,28817,28819,28821,28823,28825-28828,28830,28832-28833,28835,28837-28838,28840,28842-28843,28845,28847-28848,28850,28852-28854,28856,28858-28860,28862,28864-28865,28867,28869-28870,28872,28874,28877-28879,28881,28883,28885,28887,28889,28891-28892,28894,28896,28898-28904,28906,28908-28912,28916,28918-28920,28922,28924-28926,28928,28930-28935,28942,28944,28946-28948,28950,28952-28958,28960,28962-28963,28965,28967-28968,29095,29223,29235,29254,29258,29366,29369-29377,29379,29382-29383,29397,29399,29417,29419,29452,29469,29521-29522,29618,29787,29789,29792,29794,29821,29857,29859,29873-29874,29913,29915,29919,29921,29925,29927,29974-29976,29978,29980-29982,29984,29986,29996,30205,30208,30210,30213,30218,30225,30233,30263,30266,30269,30271-30275,30277,30279-30281,30290-30291,30302,30304-30305,30310,30314-30316,30319,30321,30323,30328-30329,30335,30338,30341,30343,30345-30346,30352,30358,30363,30365,30374,30379,30390,30392,30395,30397,30403,30406,30409,30411,30416,30418-30419,30423,30425,30427,30429,30438,30440-30442,30450,30452,30462,30464-30465,30475,30477,30481,30483,30485,30493,30495,30497,30505,30507,30514,30516-30517,30520,30522,30526,30528,30531,30533,30535,30582,30587,30674-30677,30907,31070,31077,31084,31091,31098,31163,31230-31231,31663,31665-31666,31796,31929,31936,32235,32392,32445,32503,32505,32507,32541,32544,32635,32637,32773,32775,32778,32780-32781,32793,32796,32798-32799,32810,32812-32813,32823,32837,32839-32840,32847,32885,32894,32898,32900,32904,32907,32909,32915,32917,32920,32924,32926-32933,32936,32938,32940,32948,32952,32956,32958-32964,32968,32971-32973,32976,32978-32980,33022,33025-33028,33039,33046-33053,33055,33057-33075,33178,33189,33201,33207,33549-33550,33779-33780,33942,33948,33950,34088,34091,34093-34094,34096,34104,34111,34116,34118-34119,34121,34125,34127-34128,34130,34134,34136,34139,34143,34145,34147,34149,34162,34164,34166,34168,34170,34172,34174,34178,34180,34188,34190-34193,34197-34199,34203,34205-34208,34213-34214,34218,34220-34221,34228,34233,34235,34239,34244,34246-34253,34429-34430,34434,34437,34440,34443,34446,34449,34452,34454-34455,34457-34458,34460-34463,34465,34469,34471,34473-34474,34476-34477,34479-34482,34484,34489,34492-34495,34498-34499,34502-34505,34507,34511,34513,34516-34519,34522-34523,34526-34529,34531,34535-34553,34556,34560-34563,34565-34573,34575,34578-34579,34582-34585,34587-34611,34621,34623,34625-34626,34629,34631,34633,34635,34638,34641,34644,34646,34648,34654,34656,34658,34660,34662-34664,34666-34668,34670-34678,34681,34683,34688-34695,34703,34705,34707,34775,34788,34934,34951,34985,35003,35107,35109,35175,35182,35329,35348,35350,35354,35404-35405,35489,35491-35492,35495-35496,35542,35603,35606,35667-35670,35789-35794,35796,35823,35888,35894-35895,35898-35900,35902,35908,36015,36017-36018,36022,36025,36027,36058,36087-36088,36119,36174-36175,36211,36230-36234,36273,36304,36306,36310,36312,36334-36337,36397-36448,36503-36507,36527-36528,36540,36544,36546,36558,36577-36578,36585,36611-36614,36616,36620-36624,36779,36877,36880-36881,36897,36978,37038,37129-37135,37144,37156,37181,37211-37212,37425,37427,37429,37431,37439,37449,37451,37454,37456,37461,37472,37475-37477,37480-37481,37483-37484,37488,37492-37493,37495,37499,37501-37502,37505,37512-37513,37520-37521,37526,37535,37537,37549,37557,37559,37562,37564,37566,37577,37579,37582,37584-37586,37591,37593-37597,37600,37603,37613,37615,37617,37619,37621-37622,37625,37627,37641,37643-37644,37650-37651,37679,37683,37685-37686,37692-37693,37721,37831,38148-38149,38176,38189,38266,38402,38441,38446,38450,38452-38453,38456,38458,38464,38470,38473,38480,38488,38781-38793,38808,38811,38813,38925,38927,38929,38931-38932,38941,38996,39003,39032,39177-39178,39366-39373,39582,39584-39586,39589,39655,39659,39670,39672-39675,39687,39694,39912-39913,39926-39927,40037,40049-40050,40187,40196,40206,40215,40227,40238,40251,40265,40276,40359,40705,40709,40711-40716,40718,40722,40724-40729,40731,40735,40737-40742,40744,40748,40750-40755,40757,40764-40767,40770-40775,40777,40781,40783-40788,40790,40793-40795,40797-40799,40801-40803,40805-40810,40812,40816,40818-40823,40825,40829,40831-40836,40838,40842,40844-40849,40851,40855,40857-40862,40864,40868,40870-40875,40877,40881,40883-40888,40890,40894,40896-40901,40903,40907,40909-40914,40916,40920,40922-40927,40929,40933,40935-40940,40942,40946,40948-40953,40955,40959,40961-40966,40968,40972,40974-40979,40981,40988,40991-41022,41024,41028,41030-41035,41037,41041,41043-41048,41050,41054,41056-41061,41063,41067,41069-41074,41076,41080,41082-41087,41089,41093,41095-41100,41102,41106,41110-41111,41113-41118,41120,41123-41133,41146,41210,41216,41238,41304,41432,41474,41478,41487,41626,41666,41685,41687-41688,42000,42069,42119,42150,42251-42287,42292-42293,42297,42299-42301,42303-42309,42311,42313-42314,42316,42318-42321,42323,42325-42328,42330,42332-42333,42335-42336,42338-42419,42423,42427-42437,42440,42444,42469-42481,42506,42514,42677,42876,42878,43118,43179,43264,43301-43303,43307,43309,43318-43320,43324,43326,43372,43418,43937,43939,43943,43945,44058,44116,44123,44125-44126,44129,44133,44139,44294-44299,44303,44308,44317,44320,44334,44341,44343-44344,44361,44364,44378,44385,44387-44388,44405,44408,44422,44429,44431-44432,44502,44509-44510,44524,44526,44578,44641,44656,44666-44671,44708,44715,44717,44759-44762,44833,44863,44865,44891,44893,44913,44930,44996,45057,45059-45060,45062-45063,45102-45103,45159,45211,45213,45226-45227,45250,45326,45428,45431,45433,45438-45439,45443,45448,45453,45456,45467,45473,45475,45477,45481-45488,45490,45494-45501,45503,45507-45514,45516,45518-45527,45529,45531-45533,45535-45540,45542,45544-45545,45547-45552,45554,45557-45558,45561-45562,45564-45565,45568-45569,45573-45577,45579,45582,45585-45586,45589-45590,45592-45593,45596-45597,45601-45604,45607,45646,45648,45652,45664-45665,45678,45681,45794,45798,45809,45813,45935,45944,45963-45964,46042,46047,46183
+pnpm-workspace.yaml
+  h_8a472ace01776f 99-101,157,160-161,220-222,232,248,330,411-418,441-447,533-535,559
+turbo.json
+  h_8a472ace01776f 204,245,256,276,317,352
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "91c0dac063edebbe51e842c2aa6c00263bd67593",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

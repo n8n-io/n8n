@@ -1,0 +1,16 @@
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-world-across-mains.suite.ts
+  h_8a472ace01776f 815-870
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  h_8a472ace01776f 651-655,658
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "16fdded6fa20a8c4c8979c75b812dbaf9298cc2b",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

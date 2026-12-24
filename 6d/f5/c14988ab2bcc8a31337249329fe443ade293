@@ -1,0 +1,14 @@
+packages/@n8n/api-types/src/dto/promotions/promotion-environment.dto.ts
+  h_9b272a633435fb 65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6df5c14988ab2bcc8a31337249329fe443ade293",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

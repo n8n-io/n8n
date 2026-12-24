@@ -1,0 +1,34 @@
+packages/frontend/editor-ui/src/features/settings/users/components/ClientSecretsTable.vue
+  s_bc8c702bc683f3::t_4ac050425873a8 76-78,133-138
+  s_bc8c702bc683f3::t_15200e166caea5 72-75,79,114-128,131-132,139-142,172-173,178-179
+packages/frontend/editor-ui/src/features/settings/users/components/ClientSecretsTable.test.ts
+  s_bc8c702bc683f3::t_c1c0f2c5e3123a 30-55
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsServiceAccountView.test.ts
+  s_bc8c702bc683f3::t_c1c0f2c5e3123a 436-442
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_bc8c702bc683f3::t_15200e166caea5 6546
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsServiceAccountView.vue
+  s_bc8c702bc683f3::t_49c5f2e665e819 16,258-259,261-274,405,410-419
+  s_bc8c702bc683f3::t_15200e166caea5 434-435
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8c8a90f843014a0977bbb6d6ee612ca73bfa6488",
+  "prompts": {},
+  "humans": {
+    "h_21437a83314767": {
+      "author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

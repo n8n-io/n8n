@@ -1,0 +1,40 @@
+.github/scripts/owners/sentry-ownership.mjs
+  h_ff37051c4f3725 1-389
+.github/scripts/owners/sentry-ownership.test.mjs
+  h_ff37051c4f3725 1-129
+.github/sentry/ownership-rules.txt
+  h_ff37051c4f3725 1-366
+.github/workflows/ci-owners-validation.yml
+  h_ff37051c4f3725 46-49
+packages/@n8n/errors/src/__tests__/package-name.test.ts
+  h_ff37051c4f3725 1-51
+packages/@n8n/errors/src/application.error.ts
+  h_ff37051c4f3725 4,33,35
+packages/@n8n/errors/src/base.error.ts
+  h_ff37051c4f3725 4,61,63
+packages/@n8n/errors/src/package-name.ts
+  h_ff37051c4f3725 1-37
+packages/core/src/errors/__tests__/error-reporter.sentry-sdk.test.ts
+  h_ff37051c4f3725 346
+packages/core/src/errors/__tests__/error-reporter.test.ts
+  h_ff37051c4f3725 232,358-359,365-377,737-738
+packages/core/src/errors/__tests__/team-ownership.test.ts
+  h_ff37051c4f3725 1-137
+packages/core/src/errors/error-reporter.ts
+  h_ff37051c4f3725 23-24,261-262,558-560
+packages/core/src/errors/ownership/team-ownership.generated.ts
+  h_ff37051c4f3725 1-447
+packages/core/src/errors/ownership/team-ownership.ts
+  h_ff37051c4f3725 1-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "be2aeae1c4a644b701e423e0edf803a1c72da4e9",
+  "prompts": {},
+  "humans": {
+    "h_ff37051c4f3725": {
+      "author": "Jani Jez <jani.jez@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,45 @@
+packages/cli/src/services/__tests__/project.service.ee.test.ts
+  s_b1b68f567cdd30::t_820cc6c0896fb7 184,192,246,249,267
+packages/cli/src/modules/oauth-server/__tests__/oauth.controller.integration.test.ts
+  s_b1b68f567cdd30::t_349454cff2fa46 68
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsUsersView.test.ts
+  s_b1b68f567cdd30::t_37ad4f7149ff7e 1347,1365-1366
+packages/cli/test/integration/services/project.service.test.ts
+  s_b1b68f567cdd30::t_2de92aaaf3e8c4 482,484-485,487-488,512
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credentials-grant.integration.test.ts
+  s_b1b68f567cdd30::t_349454cff2fa46 170,234
+packages/frontend/@n8n/stores/src/settings.store.test.ts
+  s_b1b68f567cdd30::t_37ad4f7149ff7e 352-365,367-368,370-372
+packages/frontend/editor-ui/src/features/collaboration/projects/views/ProjectSettings.test.ts
+  s_b1b68f567cdd30::t_37ad4f7149ff7e 1860-1862,1874-1875,1998
+packages/quality/testing/playwright/tests/e2e/mcp/mcp-oauth.spec.ts
+  s_b1b68f567cdd30::t_aaba7bd0e13670 59-63
+packages/cli/src/modules/inbound-auth-core/__tests__/external-identity.test.ts
+  s_b1b68f567cdd30::t_db101f47375f9c 27-28,63,87,285,349,389,398,406
+packages/cli/test/integration/inbound-auth-core/trusted-source-identity.service.integration.test.ts
+  s_b1b68f567cdd30::t_790d88f6b3cbca 1265
+  s_b1b68f567cdd30::t_e99927699efc7e 1798-1813,1815-1817,1819-1821
+packages/cli/src/modules/service-accounts/__tests__/service-accounts.module.test.ts
+  s_b1b68f567cdd30::t_6c921f77e6c4bc 65
+  s_b1b68f567cdd30::t_3231d9f2f248b0 18,66
+packages/cli/src/modules/oauth-server/__tests__/oauth-local-authorization-server.test.ts
+  s_b1b68f567cdd30::t_349454cff2fa46 58-59,61-65
+packages/quality/testing/playwright/tests/e2e/service-accounts/fixtures.ts
+  s_b1b68f567cdd30::t_aaba7bd0e13670 19-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8705ec02cdb0c0b91326a41cf8a9bb1cf6a33971",
+  "prompts": {},
+  "sessions": {
+    "s_b1b68f567cdd30": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ecb46856-6642-442b-ade8-4197acf1d291",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+packages/cli/src/modules/promotions.ee/__tests__/apply-preview.test.ts
+  s_03a60652f14efd::t_6dfaf2259026c6 475-478,480-489,492,494
+packages/cli/src/modules/promotions.ee/derived-package.ts
+  s_03a60652f14efd::t_774909983b98ce 241
+  s_03a60652f14efd::t_4cd104ace567b6 227
+  s_03a60652f14efd::t_e45f19fc54ef48 228-229,231-233
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow.serializer.ts
+  s_03a60652f14efd::t_a69ce5aefc5635 85
+packages/cli/src/modules/promotions.ee/package-references.ts
+  s_03a60652f14efd::t_ff41c1f530dc0e 19-20,61,66
+packages/cli/src/modules/promotions.ee/apply-preview.ts
+  s_03a60652f14efd::t_f4fc46bcd02ada 469-470
+  s_03a60652f14efd::t_ff41c1f530dc0e 471-472
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "5e5ed5ec08b49f322be512c86f83107dda2cae66",
+  "prompts": {},
+  "sessions": {
+    "s_03a60652f14efd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a741d677-f4b8-4cc3-a156-688ed3345a68",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

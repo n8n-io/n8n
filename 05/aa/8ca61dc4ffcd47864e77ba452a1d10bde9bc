@@ -1,0 +1,14 @@
+packages/frontend/@n8n/design-system/src/components/N8nButton/Button.legacy.scss
+  h_f8b427917eda26 24-25,28-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "05aa8ca61dc4ffcd47864e77ba452a1d10bde9bc",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

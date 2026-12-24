@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/app/plugins/sentry.test.ts
+  h_ff37051c4f3725 175,198-201,206-210
+packages/frontend/editor-ui/src/app/plugins/sentry.ts
+  h_ff37051c4f3725 359-362
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "662d1a8d71d3ee124872744ecf6113022d076e93",
+  "prompts": {},
+  "humans": {
+    "h_ff37051c4f3725": {
+      "author": "Jani Jez <jani.jez@n8n.io>"
+    }
+  }
+}

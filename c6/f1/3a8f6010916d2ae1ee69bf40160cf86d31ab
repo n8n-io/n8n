@@ -1,0 +1,21 @@
+packages/@n8n/ai-gym-ts/src/__tests__/sign-in-types.test.ts
+  s_fcc2f1042c31f2::t_e22e0e706eafb0 123-126
+packages/@n8n/ai-gym-ts/src/core/provider.ts
+  s_fcc2f1042c31f2::t_99e9069d9b966f 122-124,150-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c6f13a8f6010916d2ae1ee69bf40160cf86d31ab",
+  "prompts": {},
+  "sessions": {
+    "s_fcc2f1042c31f2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "65c37069-4b88-4ccf-9a7c-a37c2380d8be",
+        "model": "unknown"
+      },
+      "human_author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+packages/@n8n/node-cli/src/template/templates/shared/default/.agents/translations.md
+  s_5b0a554ec38dee::t_e7a638931d54ef 1-55
+packages/@n8n/node-cli/src/translations/load-package-types.ts
+  s_5b0a554ec38dee::t_981936341a5967 1-88,92,94-104
+  s_5b0a554ec38dee::t_3601b3c39cd0c0 89-91,93
+packages/@n8n/node-cli/src/translations/translation-keys.d.mts
+  s_5b0a554ec38dee::t_e01ab151812af1 1-23
+packages/@n8n/node-cli/src/commands/translations/extract.ts
+  s_5b0a554ec38dee::t_fe0421f3f1b3a8 1-81
+packages/@n8n/node-cli/src/translations/load-package-types.test.ts
+  s_5b0a554ec38dee::t_044b7bb511f662 1-223
+packages/@n8n/node-cli/src/commands/translations/extract.test.ts
+  s_5b0a554ec38dee::t_669b281af09c04 1-223
+packages/@n8n/node-cli/src/translations/extract-translations.ts
+  s_5b0a554ec38dee::t_07ac40fca4cd69 1-181
+packages/@n8n/node-cli/src/translations/translation-files.ts
+  s_5b0a554ec38dee::t_cf87e578536351 2-186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9baded95d1b3431e5715aab38f124909edfc5a28",
+  "prompts": {},
+  "sessions": {
+    "s_5b0a554ec38dee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4bed8b45-2b06-41c3-959d-743acce68e83",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Uddish Verma <uddish.verma@n8n.io>"
+    }
+  }
+}

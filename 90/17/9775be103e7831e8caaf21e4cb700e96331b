@@ -1,0 +1,11 @@
+packages/cli/test/integration/promotion-review-inbox.test.ts
+  s_b422c4505d6214::t_3f5abdd42cf9a5 562,938,950,954-956
+packages/cli/src/modules/promotions.ee/promotion-review-inbox.service.ts
+  s_b422c4505d6214::t_3f5abdd42cf9a5 319,321,655
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "90179775be103e7831e8caaf21e4cb700e96331b",
+  "prompts": {}
+}

@@ -1,0 +1,22 @@
+packages/cli/src/modules/oauth-server/oauth-authorization-code.service.ts
+  s_d424097eff51e7::t_5019cca79ab0cc 100-101
+packages/cli/src/modules/oauth-server/__tests__/oauth.controller.integration.test.ts
+  s_d424097eff51e7::t_bf4ef6033b331e 23,755-762,781,785,795
+  s_d424097eff51e7::t_5019cca79ab0cc 782-784
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "cb5aa180f922fb45e149c752a5be17ba8f387852",
+  "prompts": {},
+  "sessions": {
+    "s_d424097eff51e7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a230f8-405f-7532-80f0-ac9fdd69388c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

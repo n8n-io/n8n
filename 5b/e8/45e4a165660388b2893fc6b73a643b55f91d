@@ -1,0 +1,14 @@
+packages/cli/src/modules/agents/scheduling/wakeup-timer-tools.ts
+  h_7555c3ee6524cf 69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "5be845e4a165660388b2893fc6b73a643b55f91d",
+  "prompts": {},
+  "humans": {
+    "h_7555c3ee6524cf": {
+      "author": "Eugene Molodkin <eugene@n8n.io>"
+    }
+  }
+}

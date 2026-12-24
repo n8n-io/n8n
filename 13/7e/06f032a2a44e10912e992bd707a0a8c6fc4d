@@ -1,0 +1,50 @@
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_e9e0217d22883d::t_ab7c764ab0610c 718-719
+  s_e9e0217d22883d::t_65447c7e09710b 932,934-939
+  s_e9e0217d22883d::t_d3aa70f864bd14 1256,1274-1277
+  s_e9e0217d22883d::t_297082762312d1 1313
+  s_e9e0217d22883d::t_02d475d3623021 1334-1335
+  s_e9e0217d22883d::t_64897f96c2602b 1396-1397,1399-1412,1414-1415
+  s_e9e0217d22883d::t_5d706a52201495 3058-3061
+  s_e9e0217d22883d::t_1b326d62e998e8 3352-3353,3358
+  s_e9e0217d22883d::t_df38cd1f9464ee 3620-3621,3625
+  s_e9e0217d22883d::t_9772be993472d0 3633
+  s_e9e0217d22883d::t_a5c28c12e4a42d 3653-3655
+  s_e9e0217d22883d::t_75e30dee94b4bb 3972-3973,3983-3984,3993
+  s_e9e0217d22883d::t_dbfa5e92f3261b 4019-4020
+  s_e9e0217d22883d::t_e3381510cb9b15 4422-4423
+  s_3aef7c42779c01::t_6771aec3d40cbf 669,6829,7129
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  s_e9e0217d22883d::t_583ab56252aeb9 37
+  s_3aef7c42779c01::t_695029fef58fae 719-724,726-729,731,733-740,742-747
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_e9e0217d22883d::t_4a8637d60d92ae 148-151
+  s_3aef7c42779c01::t_18e897bcbab02e 592
+  s_e9e0217d22883d::t_5af3156d76b6f3 842
+  s_e9e0217d22883d::t_7d50aa1a4f1738 1899
+  s_3aef7c42779c01::t_7894c34d02ad6e 744-749,751-757
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "137e06f032a2a44e10912e992bd707a0a8c6fc4d",
+  "prompts": {},
+  "sessions": {
+    "s_3aef7c42779c01": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "81f1e0ca-93e8-440c-917a-b7d96f880af2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    },
+    "s_e9e0217d22883d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dee64f25-0283-4fa0-8439-a128e5b28a71",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+packages/cli/src/workflows/triggers/lease-trigger-registrar.ts
+  s_a8a84c18cae06d::t_bc0c5cf479a2d4 69-79
+  s_a8a84c18cae06d::t_4b0819ea4f555c 49-52
+  s_a8a84c18cae06d::t_84dd62a95989b3 63
+packages/cli/src/workflows/triggers/__tests__/lease-trigger-registrar.test.ts
+  s_a8a84c18cae06d::t_59b250ddcc5942 104
+  s_a8a84c18cae06d::t_0ac29c40f80aae 115-118
+  s_a8a84c18cae06d::t_c4d3c61a87639d 152-164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e14d0a5406d1f8c59d430d7e1890b43e41595dc4",
+  "prompts": {},
+  "sessions": {
+    "s_a8a84c18cae06d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "272d1ca1-dff6-4fe1-a680-c51e8e7f7485",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

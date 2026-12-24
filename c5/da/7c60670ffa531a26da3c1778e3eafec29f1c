@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentChannelCard.vue
+  s_91d7129b0f8e72::t_2ce16c18ded194 112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c5da7c60670ffa531a26da3c1778e3eafec29f1c",
+  "prompts": {},
+  "sessions": {
+    "s_91d7129b0f8e72": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2992d-2261-77d2-9c37-d492aa3468d5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

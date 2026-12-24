@@ -1,0 +1,42 @@
+packages/frontend/@n8n/design-system/src/components/N8nAiActivityStepResultSection/AiActivityStepResultSection.vue
+  h_f8b427917eda26 10
+packages/frontend/@n8n/design-system/src/components/N8nAlert/Alert.vue
+  h_f8b427917eda26 98,102,106,114,118,126,130,138,142,148,154,158,162,170,174
+packages/frontend/@n8n/design-system/src/components/N8nBreadcrumbs/Breadcrumbs.vue
+  h_f8b427917eda26 463
+packages/frontend/@n8n/design-system/src/components/N8nButton/Button.legacy.scss
+  h_f8b427917eda26 23,27,40,44
+packages/frontend/@n8n/design-system/src/components/N8nButton/Button.vue
+  h_f8b427917eda26 346-347,362,371
+packages/frontend/@n8n/design-system/src/components/N8nCommandBar/CommandBarItem.vue
+  h_f8b427917eda26 173,238
+packages/frontend/@n8n/design-system/src/components/N8nIconPicker/IconPicker.vue
+  h_f8b427917eda26 890
+packages/frontend/@n8n/design-system/src/components/N8nInputNumber/InputNumber.vue
+  h_f8b427917eda26 366
+packages/frontend/@n8n/design-system/src/components/N8nNodeCreatorNode/NodeCreatorNode.vue
+  h_f8b427917eda26 155,198
+packages/frontend/@n8n/design-system/src/components/N8nRadioGroup/RadioGroupItem.vue
+  h_f8b427917eda26 100-103,117
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRowConfigure/SettingsRowConfigure.vue
+  h_f8b427917eda26 45
+packages/frontend/@n8n/design-system/src/components/N8nSetupPanel/SetupPanel.vue
+  h_f8b427917eda26 445
+packages/frontend/@n8n/design-system/src/components/N8nText/Text.vue
+  h_f8b427917eda26 180
+packages/frontend/@n8n/design-system/src/components/VersionHistory/VersionHistoryGroup.vue
+  h_f8b427917eda26 127
+packages/frontend/@n8n/design-system/src/css/_tokens.scss
+  h_f8b427917eda26 388,392,396,400,613,619,1005,1009,1223,1229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "378b6a84ffc37939cdaabf67c09e935c3edeba2d",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

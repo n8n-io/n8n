@@ -1,0 +1,135 @@
+.agents/skills/design-system/SKILL.md
+  s_366e9cb0a4ba32::t_5a5dd4b8a1f18d 1-45
+.agents/skills/design-system/scripts/docs.mjs
+  s_366e9cb0a4ba32::t_8b5d20b9379ed2 1-84
+.boundaries-baseline.json
+  s_366e9cb0a4ba32::t_e9cf56efd791f2 2,46
+.claude/plugins/n8n/skills/design-system
+  s_366e9cb0a4ba32::t_1cbbcc4e9121d3 1
+package.json
+  s_366e9cb0a4ba32::t_65e21ee09aa286 35
+packages/frontend/@n8n/design-system-docs/.gitignore
+  s_366e9cb0a4ba32::t_1debf072cfcac5 1-5
+packages/frontend/@n8n/design-system-docs/AGENTS.md
+  s_366e9cb0a4ba32::t_7657a7fd7b2039 1-28
+packages/frontend/@n8n/design-system-docs/README.md
+  s_366e9cb0a4ba32::t_dbc22070b56a56 1-98
+packages/frontend/@n8n/design-system-docs/astro.config.ts
+  s_366e9cb0a4ba32::t_9df48ee2142712 1-146
+packages/frontend/@n8n/design-system-docs/biome.jsonc
+  s_366e9cb0a4ba32::t_6a20966fda7919 1-7
+packages/frontend/@n8n/design-system-docs/oxlint.config.mts
+  s_366e9cb0a4ba32::t_22f0d706e2eb3a 1-15
+packages/frontend/@n8n/design-system-docs/package.json
+  s_366e9cb0a4ba32::t_2d8ba3504404c8 1-53
+packages/frontend/@n8n/design-system-docs/scripts/docs.test.ts
+  s_366e9cb0a4ba32::t_8296e5263daae9 1-43
+packages/frontend/@n8n/design-system-docs/scripts/docs.ts
+  s_366e9cb0a4ba32::t_e22b6bf9b40a02 1-70
+packages/frontend/@n8n/design-system-docs/src/components/docs/CodeBlock.vue
+  s_366e9cb0a4ba32::t_83c624f0cb6a1f 1-191
+packages/frontend/@n8n/design-system-docs/src/components/docs/CodeBlockWrapper.astro
+  s_366e9cb0a4ba32::t_9666fbeff4d8f0 1-20
+packages/frontend/@n8n/design-system-docs/src/components/docs/CopyPage.vue
+  s_366e9cb0a4ba32::t_972d567ca39c5f 1-212
+packages/frontend/@n8n/design-system-docs/src/components/docs/Heading.astro
+  s_366e9cb0a4ba32::t_3ae73e730ad8e2 1-62
+packages/frontend/@n8n/design-system-docs/src/components/docs/MobileNavToggle.vue
+  s_366e9cb0a4ba32::t_692716d11a3412 1-46
+packages/frontend/@n8n/design-system-docs/src/components/docs/Nav.astro
+  s_366e9cb0a4ba32::t_f11026fff9a4d4 1-220
+packages/frontend/@n8n/design-system-docs/src/components/docs/Search.vue
+  s_366e9cb0a4ba32::t_0c8b457ff4bb1e 1-240
+packages/frontend/@n8n/design-system-docs/src/components/docs/TableOfContents.vue
+  s_366e9cb0a4ba32::t_24b968aa18905a 1-238
+packages/frontend/@n8n/design-system-docs/src/components/docs/ThemeToggle.vue
+  s_366e9cb0a4ba32::t_91f4d9bb5951b2 1-133
+packages/frontend/@n8n/design-system-docs/src/layouts/DocsLayout.astro
+  s_366e9cb0a4ba32::t_c2761c72114401 1-60
+packages/frontend/@n8n/design-system-docs/src/layouts/Layout.astro
+  s_366e9cb0a4ba32::t_f0889b53f8d020 1-48
+packages/frontend/@n8n/design-system-docs/src/lib/__tests__/docs-fixture.ts
+  s_366e9cb0a4ba32::t_7764ea1572b881 1-37
+packages/frontend/@n8n/design-system-docs/src/lib/code-theme.ts
+  s_366e9cb0a4ba32::t_12af831c318824 1-54
+packages/frontend/@n8n/design-system-docs/src/lib/component-markdown.test.ts
+  s_366e9cb0a4ba32::t_5e4b56d7c23e20 1-115
+packages/frontend/@n8n/design-system-docs/src/lib/component-markdown.ts
+  s_366e9cb0a4ba32::t_4ec26aa971770d 1-186
+packages/frontend/@n8n/design-system-docs/src/lib/component-registry.test.ts
+  s_366e9cb0a4ba32::t_ab1a4c21c8f048 1-91
+packages/frontend/@n8n/design-system-docs/src/lib/component-registry.ts
+  s_366e9cb0a4ba32::t_1e7161b5a3e6e6 1-208
+packages/frontend/@n8n/design-system-docs/src/lib/demo-sources.ts
+  s_366e9cb0a4ba32::t_6e88c68fb5f25f 1-15
+packages/frontend/@n8n/design-system-docs/src/lib/design-tokens.test.ts
+  s_366e9cb0a4ba32::t_16b33af60cd1f0 1-92
+packages/frontend/@n8n/design-system-docs/src/lib/design-tokens.ts
+  s_366e9cb0a4ba32::t_9384a27d3f3ce4 1-324
+packages/frontend/@n8n/design-system-docs/src/lib/docs-files.test.ts
+  s_366e9cb0a4ba32::t_ef3824fdff9819 1-128
+packages/frontend/@n8n/design-system-docs/src/lib/docs-files.ts
+  s_366e9cb0a4ba32::t_633130e405610f 1-128
+packages/frontend/@n8n/design-system-docs/src/lib/docs-markdown.test.ts
+  s_366e9cb0a4ba32::t_b65b312f45e08e 1-84
+packages/frontend/@n8n/design-system-docs/src/lib/docs-markdown.ts
+  s_366e9cb0a4ba32::t_0363a7aa471c8c 1-164
+packages/frontend/@n8n/design-system-docs/src/pages/changelog.mdx
+  s_366e9cb0a4ba32::t_b1c7cf5024ce9f 1-6
+packages/frontend/@n8n/design-system-docs/src/pages/components/[slug].md.ts
+  s_366e9cb0a4ba32::t_6b550f761b7489 1-21
+packages/frontend/@n8n/design-system-docs/src/pages/design.md.ts
+  s_366e9cb0a4ba32::t_07c49f1bac4450 1-9
+packages/frontend/@n8n/design-system-docs/src/pages/index.md.ts
+  s_366e9cb0a4ba32::t_7fd17e17fbe507 1-9
+packages/frontend/@n8n/design-system-docs/src/pages/patterns/[slug].md.ts
+  s_366e9cb0a4ba32::t_ec8e18b16a7ac8 1-21
+packages/frontend/@n8n/design-system-docs/src/pages/registry.json.ts
+  s_366e9cb0a4ba32::t_5bc3970b4e0fbd 1-26
+packages/frontend/@n8n/design-system-docs/src/plugins/remark-code-block.mjs
+  s_366e9cb0a4ba32::t_79dcdd2c1f9290 1-58
+packages/frontend/@n8n/design-system-docs/src/plugins/remark-headings.mjs
+  s_366e9cb0a4ba32::t_15f9b8221fdebf 1-101
+packages/frontend/@n8n/design-system-docs/src/styles/docs.css
+  s_366e9cb0a4ba32::t_e019d5719a68cc 1-357
+packages/frontend/@n8n/design-system-docs/src/styles/global.scss
+  s_366e9cb0a4ba32::t_30f52455090a58 1
+packages/frontend/@n8n/design-system-docs/src/vue-app.ts
+  s_366e9cb0a4ba32::t_684b8f02cb7971 1-12
+packages/frontend/@n8n/design-system-docs/tsconfig.json
+  s_366e9cb0a4ba32::t_27abbf4a50b532 1-20
+packages/frontend/@n8n/design-system-docs/tsconfig.vue.json
+  s_366e9cb0a4ba32::t_1d90ff5dc8c228 1-6
+packages/frontend/@n8n/design-system-docs/turbo.json
+  s_366e9cb0a4ba32::t_4eba393e43d1f4 1-12
+packages/frontend/@n8n/design-system-docs/vitest.config.ts
+  s_366e9cb0a4ba32::t_6ee43dadea0140 1-14
+packages/frontend/@n8n/design-system-docs/vize-check.config.mjs
+  s_366e9cb0a4ba32::t_88cfe093eb87d2 1-3
+packages/frontend/@n8n/design-system-docs/vize-lint.config.mjs
+  s_366e9cb0a4ba32::t_f97e1cbf88f468 1-3
+packages/frontend/@n8n/design-system/src/composables/useScrollEdges.ts
+  s_366e9cb0a4ba32::t_213d88c12d1ca3 69-70
+packages/frontend/AGENTS.md
+  s_366e9cb0a4ba32::t_1aebeffbdca8b8 35-38
+pnpm-lock.yaml
+  s_366e9cb0a4ba32::t_89f1fc6a11100c 888-890,909-911,918-920,1004-1006,1094-1097,1286,1336,1450,1453,1494,1524,1527,1545,1557,1588,1644,1647-1648,1676,1709,1712,1795-1796,1827,1848,1851,1894,1912,1942,2006,2018,2021,2030,2033,2089,2115,2130,2133,2236,2254,2257,2292-2293,2296,2299,2376,2391,2394,2413,2425,2462,2468,2496,2517,2545,2563,2585,2603,2646,2707,2756,2787,2802,2851,2854,2920-2921,2955,2979,2982,3040,3062,3074,3109-3110,3165,3187,3199,3281,3369,3454,3488,3567,3592,3607,3719,3742,3749,3752,3770,3782,3804,3819,3886,3962,3977,4032,4048,4062,4103,4194,4197,4217-4218,4255,4556,4570-4571,4574,4577,4639,4654,4706,4743,4749,4767,4770,4792,4804,4826,4841,4911,4926,4929,4957,4972,4997,5012,5175,5184,5192,5212,5243,5269-5270,5301,5316,5840-5841,5852,5977,5980,6055,6058,6171-6172,6218,6221,6248,6251,6268,6274-6275,6324,6327,6351,6430,6439,6519,6620,6623,6674,6685-6769,6817,6841,6850,6908,6941,7021,7030,7098,7107,7162,7171,7244,7253,7256,7314,7335,7338,7380,7648,7651,7731,7821-7822,7840,7843,7887,8015,8092-8093,8139,8142,8183-8184,8251,8321,8324,8361,8440,8458,8461,8528,8531,8610,8651-8652,8686,8689,8733-8734,8765,8768,8877,8953,9077,9144,9162,9165,9295,9368,9418-9419,9486,9539-9540,9568,9571,9680,9786,9813,9816,9859,9935,9938,10038,10138,10271,10274,10320,10338,10341,10462,10532,10559,10677,10735,10738,11007-11008,11123,11126,11162,11165,11200,11224,11305,11331,11354,11374,11389,11411,11423,11458-11459,11487,11507,11524,11536,11683,11708,11723,11797-11798,11826,11874,11877,11912,11935,12133-12142,12220-12234,12238-12240,12247-12249,12260-12270,12295-12304,12624-12627,12640-12645,12660-12663,12688-12691,12696-12699,12706-12711,12718-12721,12773-12778,12785-12790,12797-12813,12820-12825,12874-12879,13429-13449,13465-13467,13483-13485,13495-13497,16751-16753,18512-18518,18664-18668,18672-18701,18705-18710,18719-18740,18744-18775,18791-18801,18805-18807,19017-19021,19079-19083,19122-19125,19473-19475,19850-19853,20874-20876,20955-20957,20982-20984,21475-21477,21622-21625,21729-21732,21986-21988,22001-22003,22831-22833,22916-22919,23456-23458,23565-23567,23967-23970,24644-24646,25083-25087,25527-25529,25546-25549,25562-25567,26196-26199,26368-26375,26408-26411,27018-27023,27145-27147,27151-27153,27236-27239,27374-27377,27428-27447,27464-27475,27606-27710,27714-27716,27739-27746,28022-28025,28146-28149,28172-28175,28188-28191,28493-28509,28583-28617,28640-28666,28681-28688,28694,28710-28718,28732,28735,28741-28742,28764-28765,28777-28805,29539-29542,29563-29575,29591-29598,29632-29635,29640-29641,29646-29654,29662-29668,29708-29716,29724-29728,29734-29748,29754-29758,29806-29816,30296,30301,30563-30585,30616-30620,30646-30649,30665-30668,32065-32070,33356,33358,33394-33395,33888,33894-33897,34003,34010,35374-35385,35404,35406,35410,35417,35421,35427,35435,35446,35448,35458,35460,35513,35521,35572-35580,35585-35624,35627-35630,35648-35675,35680-35737,35770-35784,35795-35804,36036-36037,36085-36088,36134-36135,36346,36348,36352,36407,36594-36595,37006-37011,38172-38176,38250-38251,38331-38332,39056-39059,39213-39214,39320-39321,39710-39723,39762-39765,40586-40587,40695-40696,41227-41237,41465-41471,42381-42382,43172-43173,43601-43602,44211-44219,44262-44268,44285-44288,44396,44407,44413,44424,44443,44458,45117-45118,45303-45313,45362-45365,45971,45980-45981,45987,45999,46008-46009,46015,46027,46046,46171-46176,46317-46321,46328-46333,46386-46390,46438,46441,46522-46523,46566-46588,46602-46630,46667,46671,46673,46677,46679,46683,46685,46688,46690,46709-46712,46717,46736-46739,46764-46869,46872-46873,46896-46903,47255-47260,47348-47362,47376-47377,47405-47413
+pnpm-workspace.yaml
+  s_366e9cb0a4ba32::t_875d16406e0c1f 358
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "01f1adb08335bc7bd2137a58d154d89be9e5c52a",
+  "prompts": {},
+  "sessions": {
+    "s_366e9cb0a4ba32": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a299ba-48c2-7108-907c-dc912facc9cb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

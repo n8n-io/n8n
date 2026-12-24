@@ -1,0 +1,36 @@
+packages/@n8n/api-types/src/dto/promotions/promotion-preview.dto.ts
+  h_9b272a633435fb 96-104
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.test.ts
+  h_9b272a633435fb 9,617-671
+packages/cli/src/modules/promotions.ee/promote-dependency-check.service.ts
+  h_9b272a633435fb 20,23,26-36,51-68,74,95,110
+packages/cli/src/modules/promotions.ee/promote-dependency-check.ts
+  h_9b272a633435fb 163-183
+packages/cli/src/modules/promotions.ee/promote-preview.service.ts
+  h_9b272a633435fb 117,121-128,216-230
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionResource.generated.yml
+  h_9b272a633435fb 63-74
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_9b272a633435fb 13699-13700
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCard.test.ts
+  h_9b272a633435fb 192-208
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCard.vue
+  h_9b272a633435fb 30,85-97,232-241,308,310-316
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.vue
+  h_9b272a633435fb 201-206
+packages/modules/promotions/frontend/src/promotionPreview.tree.test.ts
+  h_9b272a633435fb 81-101
+packages/modules/promotions/frontend/src/promotionPreview.tree.ts
+  h_9b272a633435fb 80-83,101,179-182,198-200,287-289,301-304
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0238d6872b68f4856db3ef62dd2ce8e83dbfec58",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

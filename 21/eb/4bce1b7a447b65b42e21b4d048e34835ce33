@@ -1,0 +1,21 @@
+packages/frontend/editor-ui/src/app/components/MainHeader/MainHeader.vue
+  s_751a6b3e978459::t_9ea594a5ccf04e 42,136,139-142,198-212,214
+packages/frontend/editor-ui/src/app/components/MainHeader/MainHeader.test.ts
+  s_751a6b3e978459::t_4cd40fa081a531 10-14,16,32-46,49,51,53,111-113,204-297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "21eb4bce1b7a447b65b42e21b4d048e34835ce33",
+  "prompts": {},
+  "sessions": {
+    "s_751a6b3e978459": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "58cd5f44-b1eb-467b-9cd8-15a2f36bd749",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

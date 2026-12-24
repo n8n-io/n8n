@@ -1,0 +1,47 @@
+packages/@n8n/backend-network/src/http/axios/__tests__/invoke.test.ts
+  s_3978265b66703c::t_cc41d43c336e9a 3,5-6,11,125-130,134-135,138-143,146-162,168-174,176-196,198,200-201,203-205
+  s_3978265b66703c::t_9e8e888582044e 4,131-133,145,175,197
+  s_3978265b66703c::t_b13efb060a0d36 136-137,144
+  s_3978265b66703c::t_40005bb1a2e605 163-167
+  s_3978265b66703c::t_5a2b3609ba485d 199,202
+  s_3978265b66703c::t_d88dd76b6da1bd 206
+packages/nodes-base/nodes/HttpRequest/V3/HttpRequestV3.node.ts
+  s_3978265b66703c::t_e2dff4d20b0c0b 818-819,841,866,887,892-962,964-978,982,984-989,991-995,997-1029,1031-1032,1034-1042,1046-1074,1076,1078-1083,1085-1105,1107,1110-1114,1116-1120,1122-1127,1129,1131-1152,1154-1157,1161-1168,1171-1182,1187-1192,1194-1200,1202-1207,1210,1212-1221,1223,1231-1233,1235-1238,1240
+  s_3978265b66703c::t_4619f8ef99bfe2 191-203
+  s_3978265b66703c::t_06d7560629a0b1 824-826,831-832,834-835,851-859
+packages/nodes-base/nodes/Slack/V2/SlackV2.node.ts
+  s_3978265b66703c::t_f16347b29bd6b7 1468-1469,1473
+packages/@n8n/nodes-langchain/nodes/vendors/GoogleGemini/helpers/utils.ts
+  s_3978265b66703c::t_f16347b29bd6b7 236-237,241
+packages/nodes-base/nodes/Jira/Jira.node.ts
+  s_3978265b66703c::t_f16347b29bd6b7 1296-1297,1301
+packages/nodes-base/nodes/MondayCom/V2/actions/update/update.execute.ts
+  s_3978265b66703c::t_f16347b29bd6b7 75-76,80
+packages/nodes-base/nodes/HttpRequest/test/node/HttpRequestV3.test.ts
+  s_3978265b66703c::t_aa28b31e384357 2383-2384,2397,2403
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/v1/actions/file/upload.operation.ts
+  s_3978265b66703c::t_f16347b29bd6b7 89-92
+packages/@n8n/backend-network/src/http/axios/invoke.ts
+  s_3978265b66703c::t_b23092b21f86fc 10-12,20-48
+  s_3978265b66703c::t_ee839afc74c5a9 49
+packages/nodes-base/nodes/MondayCom/V2/actions/item/item.execute.ts
+  s_3978265b66703c::t_f16347b29bd6b7 613-614,618
+packages/nodes-base/nodes/Telegram/Telegram.node.ts
+  s_3978265b66703c::t_f16347b29bd6b7 2525-2526,2530
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "28183f5825bedc80638aae0a96eca127f55dbdae",
+  "prompts": {},
+  "sessions": {
+    "s_3978265b66703c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ee4d2ed-01c3-4d4e-a486-175f910d0f5f",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

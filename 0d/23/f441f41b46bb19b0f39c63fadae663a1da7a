@@ -1,0 +1,11 @@
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  ai_agent 732,741
+packages/modules/promotions/frontend/src/components/PromotionProjectChangeDialog.test.ts
+  ai_agent 158,168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "0d23f441f41b46bb19b0f39c63fadae663a1da7a",
+  "prompts": {}
+}

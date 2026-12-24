@@ -1,0 +1,29 @@
+packages/@n8n/permissions/src/roles/__tests__/promotion-project-access.test.ts
+  s_b422c4505d6214::t_c69ca2eb9705ed 3-4,45-53
+packages/@n8n/cli/src/__tests__/promotion-command-wiring.test.ts
+  s_b422c4505d6214::t_74c16f85668ca1 1,271-282
+packages/cli/src/services/__tests__/auth.roles.service.test.ts
+  s_b422c4505d6214::t_6450129b18dcc7 13-14,958-965,970-975,980-990,1016-1019,1035,1040-1046
+  ai_agent 1036-1039
+packages/modules/roles/frontend/src/components/RoleHoverPopover.test.ts
+  s_b422c4505d6214::t_82fe2306839402 85-88,129-139,145-163
+  ai_agent 140-143
+packages/@n8n/permissions/src/roles/__tests__/custom-role-scopes.test.ts
+  s_b422c4505d6214::t_9e7ab871dcaeb7 139-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "427e19d622d146d20d2c837b6a5c53a18686fb49",
+  "prompts": {},
+  "sessions": {
+    "s_b422c4505d6214": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "609d6e84-5947-4602-b649-ebed033adade",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

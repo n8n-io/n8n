@@ -1,0 +1,29 @@
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  ai_agent 332
+packages/cli/src/modules/promotions.ee/__tests__/working-copy-updater.test.ts
+  ai_agent 16,109,392,413-420,661-662,671-672,785-788,840,871-872,876,1343-1344,1348-1349
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  ai_agent 30-31,58-60,581-584,586-593
+packages/cli/src/modules/promotions.ee/working-copy-updater.ts
+  ai_agent 150-151,290-291,479,538-540,794
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  ai_agent 281-293,295-296
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.integration.test.ts
+  ai_agent 40-41,161,163-175
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  ai_agent 14-19,34,51-52,111-129,349-350,682-684,700-702,712
+packages/cli/src/modules/promotions.ee/__tests__/promote-empty-remote.integration.test.ts
+  ai_agent 127-130
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.service.test.ts
+  ai_agent 25,907-934
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  ai_agent 11,79,273,932-939,1372-1424,6853-6873,6875-6883,7172-7184,7198,7229,7247-7249,7275,7308
+packages/cli/src/modules/promotions.ee/__tests__/branch-placement.test.ts
+  ai_agent 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "62f5022543fb85eccd48a16b82ec49323ca6e717",
+  "prompts": {}
+}

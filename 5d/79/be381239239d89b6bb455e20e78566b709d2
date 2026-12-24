@@ -1,0 +1,21 @@
+packages/cli/src/modules/mcp-guard/__tests__/node-request-guard.test.ts
+  s_fcc2f1042c31f2::t_929bbd6773d6bd 82-100
+packages/cli/src/modules/mcp-guard/node-request-guard.ts
+  s_fcc2f1042c31f2::t_efcc4f95d4a8a3 59-62,67-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5d79be381239239d89b6bb455e20e78566b709d2",
+  "prompts": {},
+  "sessions": {
+    "s_fcc2f1042c31f2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "65c37069-4b88-4ccf-9a7c-a37c2380d8be",
+        "model": "unknown"
+      },
+      "human_author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

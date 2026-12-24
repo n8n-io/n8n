@@ -1,0 +1,27 @@
+packages/@n8n/backend-network/src/http/axios/utils.ts
+  s_3978265b66703c::t_a6570ed07b22e0 325-326,328-343,345-361
+packages/@n8n/backend-network/src/http/axios/invoke.ts
+  s_3978265b66703c::t_a6570ed07b22e0 3,5,10,13,17,28,31,33
+packages/@n8n/backend-network/src/http/axios/__tests__/invoke.test.ts
+  s_3978265b66703c::t_7398fc4c60a347 7,185-203,206
+  s_3978265b66703c::t_be0106c8553408 204-205,207-213
+packages/@n8n/backend-network/src/http/axios/__tests__/utils.test.ts
+  s_3978265b66703c::t_7398fc4c60a347 21,459-481
+  s_3978265b66703c::t_fb8633efff71d1 482
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d429b3339e397f1148509f5a96fdb3ae86072f1d",
+  "prompts": {},
+  "sessions": {
+    "s_3978265b66703c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ee4d2ed-01c3-4d4e-a486-175f910d0f5f",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

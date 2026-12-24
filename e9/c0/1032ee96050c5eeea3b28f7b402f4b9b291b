@@ -1,0 +1,26 @@
+packages/modules/type-availability-policies/frontend/src/transfer-preview/TransferPolicyWarning.vue
+  s_b8b70532fa106e::t_3132dfe4e7f743 199
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue
+  s_b8b70532fa106e::t_824d4ee5b1875d 5-6,981-982,988-993,996
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.test.ts
+  s_b8b70532fa106e::t_71253853d30ac3 954-957,960,963-966,968-970
+  s_b8b70532fa106e::t_f08d517babbaa5 958-959,961-962,967
+packages/frontend/editor-ui/src/features/workflow-reviews/reviewStatus.store.ts
+  s_b8b70532fa106e::t_2aa01b9c7c64b1 25,51-58,77,87,128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e9c01032ee96050c5eeea3b28f7b402f4b9b291b",
+  "prompts": {},
+  "sessions": {
+    "s_b8b70532fa106e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73d536cb-9801-442e-94e5-ecba4fe7dff6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

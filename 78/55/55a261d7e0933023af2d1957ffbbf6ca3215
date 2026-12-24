@@ -1,0 +1,23 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  ai_agent 6518
+packages/@n8n/cli/src/__tests__/promotion-environment-add-project.test.ts
+  ai_agent 8,51-67
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.service.test.ts
+  ai_agent 738,1176-1195
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  ai_agent 616-628,633-636,641
+packages/@n8n/cli/docs/commands/promotions.md
+  ai_agent 1256-1262
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  ai_agent 685-711,795-797,806
+packages/modules/promotions/frontend/src/components/PromotionProjectChangeDialog.test.ts
+  ai_agent 159,169
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  ai_agent 1300-1303
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "785555a261d7e0933023af2d1957ffbbf6ca3215",
+  "prompts": {}
+}

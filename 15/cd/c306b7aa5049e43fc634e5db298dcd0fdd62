@@ -1,0 +1,21 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiThreadList.vue
+  s_a77316f6931a48::t_a2de2b66fbaa1e 86-88,94
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/__tests__/InstanceAiThreadList.test.ts
+  s_a77316f6931a48::t_c5d73e1e1e8d46 444,452,558,560,563,565-566,569,608,628-633,636,646-651,655,657-660,669,673-676,706,721-724,732-735,751-754,765-768
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "15cdc306b7aa5049e43fc634e5db298dcd0fdd62",
+  "prompts": {},
+  "sessions": {
+    "s_a77316f6931a48": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a298c1-d87a-757d-9d1a-66083d437399",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_232b4f381bdc9f::t_cceb70e6a09128 6242-6253
+packages/modules/promotions/frontend/src/components/PromotionProjectPicker.vue
+  s_232b4f381bdc9f::t_8e2e42e2063fd4 1-244,248-295,299-346,348-358
+  s_232b4f381bdc9f::t_692f715d34625c 245-247,296-298
+  s_232b4f381bdc9f::t_6cc11b4d59fe8d 347
+packages/modules/promotions/frontend/src/components/PromotionProjectPicker.test.ts
+  s_232b4f381bdc9f::t_7da806b92372d5 1-220
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "89a34b08486072ff94585f52597dd1b0118ca4f8",
+  "prompts": {},
+  "sessions": {
+    "s_232b4f381bdc9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ec22a33f-7842-4b89-b398-9eb4edc61faa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

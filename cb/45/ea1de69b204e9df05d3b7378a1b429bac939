@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/composables/useTestWorldNodeParameterLists.test.ts
+  h_8a472ace01776f 90-121
+packages/frontend/editor-ui/src/features/agents/composables/useTestWorldNodeParameterLists.ts
+  h_8a472ace01776f 4,45,51-56,64,67-70,74-75,84,89,97,112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cb45ea1de69b204e9df05d3b7378a1b429bac939",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

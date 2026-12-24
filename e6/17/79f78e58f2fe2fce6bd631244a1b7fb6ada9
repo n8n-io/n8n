@@ -1,0 +1,41 @@
+packages/@n8n/telemetry/src/index.ts
+  s_42ae3f3a2087e5::t_6e9dd83943711e 24
+packages/cli/src/modules/oauth-server/service-account-usage-telemetry.service.ts
+  s_42ae3f3a2087e5::t_6e9dd83943711e 4,23,42
+packages/cli/src/telemetry/index.ts
+  s_42ae3f3a2087e5::t_7e9c572d0d7f4b 264
+  s_42ae3f3a2087e5::t_c16af11c2a3a4f 44-45
+  s_42ae3f3a2087e5::t_bc0bde4b51f6ee 43
+  s_42ae3f3a2087e5::t_c14473dbd79aa9 342
+  s_42ae3f3a2087e5::t_95454e76025882 18,159,262,270-272,306,325,534
+packages/@n8n/backend-services/src/index.ts
+  s_42ae3f3a2087e5::t_6e9dd83943711e 149
+packages/@n8n/backend-services/src/services/telemetry-proxy.service.ts
+  s_42ae3f3a2087e5::t_6e9dd83943711e 2,13-14,23,49
+packages/@n8n/telemetry/src/events/public-api.ts
+  s_42ae3f3a2087e5::t_6e9dd83943711e 4
+packages/cli/src/modules/agents/__tests__/agent-usage-telemetry.service.test.ts
+  s_42ae3f3a2087e5::t_6e9dd83943711e 32,36
+packages/cli/src/modules/agents/agent-usage-telemetry.service.ts
+  s_42ae3f3a2087e5::t_6e9dd83943711e 3,63,66-68,79,112
+packages/cli/src/telemetry/__tests__/telemetry.test.ts
+  s_42ae3f3a2087e5::t_b697ab1dda0bf1 1636,1642-1645,1648-1658
+  s_42ae3f3a2087e5::t_95454e76025882 1518-1519,1533-1534,1688
+  s_42ae3f3a2087e5::t_fc0de458e51aaf 1695-1705
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e61779f78e58f2fe2fce6bd631244a1b7fb6ada9",
+  "prompts": {},
+  "sessions": {
+    "s_42ae3f3a2087e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0b4ec550-cafc-4b94-aa87-b5a18a983654",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

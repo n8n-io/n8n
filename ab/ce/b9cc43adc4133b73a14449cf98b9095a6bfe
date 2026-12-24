@@ -1,0 +1,82 @@
+packages/cli/src/modules/agents/__tests__/agent-usage-telemetry.service.test.ts
+  s_42ae3f3a2087e5::t_ad0bf614335ebd 32,36
+  s_42ae3f3a2087e5::t_2fad0b358f86ae 203,250,262
+  s_42ae3f3a2087e5::t_9cb6e8d2b3cdea 123
+  s_42ae3f3a2087e5::t_51e55db25c7819 359
+packages/cli/src/modules/oauth-server/service-account-usage-telemetry.service.ts
+  s_42ae3f3a2087e5::t_345539909fd274 23
+  s_42ae3f3a2087e5::t_1051d899a7c1cb 42
+  s_42ae3f3a2087e5::t_d79b6b24b76728 4
+  s_42ae3f3a2087e5::t_a472afcb417ffb 49
+packages/@n8n/backend-services/src/services/telemetry-proxy.service.ts
+  s_42ae3f3a2087e5::t_9cb6e8d2b3cdea 2
+  s_42ae3f3a2087e5::t_aff732029827f9 26
+  s_42ae3f3a2087e5::t_909a535b2e64ed 5-7,16-17
+  s_42ae3f3a2087e5::t_61695c9c9e4b14 52
+packages/cli/src/modules/agents/agent-usage-telemetry.service.ts
+  s_42ae3f3a2087e5::t_a7756ef3dfd0a0 3
+  s_42ae3f3a2087e5::t_1051d899a7c1cb 66
+  s_42ae3f3a2087e5::t_68e9f80c572446 92
+  s_42ae3f3a2087e5::t_2c3cf018c2c015 63,67-68
+  s_42ae3f3a2087e5::t_a0721f18c1a0ad 79
+  s_42ae3f3a2087e5::t_ad0a02b610b39f 113
+  s_42ae3f3a2087e5::t_b08fc7083cf4e3 119
+packages/@n8n/telemetry/src/schemas.ts
+  s_42ae3f3a2087e5::t_08518f20e5e39e 23-27,29,31-32
+  s_42ae3f3a2087e5::t_ae8291b5246d5b 28,30
+packages/@n8n/telemetry/src/events/public-api.ts
+  s_42ae3f3a2087e5::t_9cb6e8d2b3cdea 32
+  s_42ae3f3a2087e5::t_1439ce61030ef6 4
+packages/@n8n/telemetry/src/events/internal-api.ts
+  s_42ae3f3a2087e5::t_40ad36735d0545 4
+  s_42ae3f3a2087e5::t_1c3d6299748440 26
+packages/@n8n/telemetry/src/events/service-accounts.ts
+  s_42ae3f3a2087e5::t_a433f6758529e4 4
+  s_42ae3f3a2087e5::t_ff63278c601cde 106
+packages/@n8n/telemetry/src/index.ts
+  s_42ae3f3a2087e5::t_7a8eefdc25999a 24
+packages/cli/src/telemetry/index.ts
+  s_42ae3f3a2087e5::t_6f4b868d5668bf 368
+  s_42ae3f3a2087e5::t_06efa77bf8591b 547
+  s_42ae3f3a2087e5::t_9036430761b71b 157
+  s_42ae3f3a2087e5::t_50fdc6d6a1ade4 326,334
+  s_42ae3f3a2087e5::t_9cb6e8d2b3cdea 19
+  s_42ae3f3a2087e5::t_7d00561973fab9 6
+  s_42ae3f3a2087e5::t_6a6d3ae103fb6b 260-261,269-272
+  s_42ae3f3a2087e5::t_9ca3f360f86622 344
+  s_42ae3f3a2087e5::t_26e6e823c14255 536
+  s_42ae3f3a2087e5::t_1051d899a7c1cb 264
+  s_42ae3f3a2087e5::t_8073644e0ca8cc 306,312
+  s_42ae3f3a2087e5::t_605a9691dc322b 262
+packages/@n8n/telemetry/src/events/agents.ts
+  s_42ae3f3a2087e5::t_630bcd64cd915f 8
+  s_42ae3f3a2087e5::t_df382e125729ee 846
+  s_42ae3f3a2087e5::t_d41a84f790a25c 874
+packages/@n8n/backend-services/src/index.ts
+  s_42ae3f3a2087e5::t_08d48c4f5dfbe6 149-153
+packages/cli/src/modules/oauth-server/__tests__/service-account-usage-telemetry.test.ts
+  s_42ae3f3a2087e5::t_9cb6e8d2b3cdea 226,228,230-236
+  s_42ae3f3a2087e5::t_4acd2c4939556f 225,227,229,237
+packages/cli/src/telemetry/__tests__/telemetry.test.ts
+  s_42ae3f3a2087e5::t_905a0acc0f0cfa 1533-1534
+  s_42ae3f3a2087e5::t_5f7b013c5c0abc 1518-1519
+  s_42ae3f3a2087e5::t_ad2f5c5f463e32 1484
+  s_42ae3f3a2087e5::t_6d026688ea0ac4 1677-1678,1691,1693
+  s_42ae3f3a2087e5::t_971e7e4765f72f 1634-1659
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "abceb9cc43adc4133b73a14449cf98b9095a6bfe",
+  "prompts": {},
+  "sessions": {
+    "s_42ae3f3a2087e5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0b4ec550-cafc-4b94-aa87-b5a18a983654",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

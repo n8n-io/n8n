@@ -1,0 +1,16 @@
+packages/frontend/@n8n/design-system/src/components/N8nAlert/Alert.vue
+  h_f8b427917eda26 100-103,118,122
+packages/frontend/@n8n/design-system/src/components/N8nRadioGroup/RadioGroupItem.vue
+  h_f8b427917eda26 117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "93b47eb12d19a5c99f04445b2f8b8a3daf5c8f55",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

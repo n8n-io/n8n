@@ -1,0 +1,88 @@
+packages/cli/src/telemetry/__tests__/telemetry.test.ts
+  s_495a73d322a81d::t_4e6a5e7c1e0fa0 664,674,684,706,715,724,742,758,768,820,829,838,849,871,1448,1591,1611,1723
+  s_495a73d322a81d::t_eca3521660c97d 1507-1512
+  s_495a73d322a81d::t_efb033c9c04eb3 1473-1506,1513-1526
+packages/@n8n/telemetry/src/events/public-api.ts
+  s_495a73d322a81d::t_b567ad7e70cb10 32-33
+  s_495a73d322a81d::t_1d3ed68fcffe34 34-36
+packages/cli/src/modules/oauth-server/service-account-usage-telemetry.service.ts
+  s_495a73d322a81d::t_9bd55b987b93b6 12,16-17,43-49,54-57,63,72-77
+packages/cli/src/modules/mcp/mcp.types.ts
+  s_495a73d322a81d::t_805fb2f59cf714 3,189-190
+packages/@n8n/telemetry/src/__tests__/public-api-usage.test.ts
+  s_495a73d322a81d::t_b63813157fa44c 7,32-41
+  s_495a73d322a81d::t_721c51b59c588a 42
+packages/cli/src/modules/oauth-server/__tests__/oauth-server.module.test.ts
+  s_495a73d322a81d::t_e9cea17e0bcf26 79-80,89-90,92
+packages/@n8n/telemetry/src/events/service-accounts.ts
+  s_495a73d322a81d::t_b567ad7e70cb10 30,117-120
+  s_495a73d322a81d::t_24803ecdc9a412 102
+  s_495a73d322a81d::t_8f1ef6ac115469 121
+packages/cli/src/public-api/public-api-controller.registry.ts
+  s_495a73d322a81d::t_805fb2f59cf714 354-356,363
+packages/cli/src/modules/mcp/__tests__/mcp.controller.test.ts
+  s_495a73d322a81d::t_407b6c45c60656 212-239
+  s_495a73d322a81d::t_52976c0168e002 3-8
+packages/cli/src/modules/oauth-server/oauth-server.module.ts
+  s_495a73d322a81d::t_805fb2f59cf714 42,44-46
+packages/cli/src/modules/inbound-auth-core/__tests__/public-api-oauth.strategy.test.ts
+  s_495a73d322a81d::t_4e6a5e7c1e0fa0 2,69-74
+packages/cli/src/events/__tests__/telemetry-event-relay.test.ts
+  s_495a73d322a81d::t_4e6a5e7c1e0fa0 2174,2186
+  s_495a73d322a81d::t_d6d7f86faf1949 2195-2215
+packages/cli/src/modules/oauth-server/service-account-usage-telemetry.event-relay.ts
+  s_495a73d322a81d::t_9bd55b987b93b6 6,22-23
+packages/cli/src/modules/mcp/mcp.controller.ts
+  s_495a73d322a81d::t_805fb2f59cf714 143
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credentials-grant.integration.test.ts
+  s_495a73d322a81d::t_db6bbcb2e6fdf7 753-782,796-797
+  s_495a73d322a81d::t_24803ecdc9a412 783-795
+packages/cli/src/modules/inbound-auth-core/resource-admission.ts
+  s_495a73d322a81d::t_9bd55b987b93b6 2,27,54-58
+  s_495a73d322a81d::t_014e987c9c90ee 59
+packages/cli/src/modules/oauth-server/__tests__/service-account-usage-telemetry.test.ts
+  s_495a73d322a81d::t_24803ecdc9a412 66,68,71-73
+  s_495a73d322a81d::t_6638ad6931d48d 54-65,67,69-70,74-77
+  s_495a73d322a81d::t_11c8fc91bc6307 197-248
+packages/cli/src/events/relays/telemetry.event-relay.ts
+  s_495a73d322a81d::t_805fb2f59cf714 1639,1648
+packages/cli/src/telemetry/index.ts
+  s_495a73d322a81d::t_b56ba38782234a 87
+  s_495a73d322a81d::t_6f7159aca9786f 15
+  s_495a73d322a81d::t_805fb2f59cf714 88,105,313,481,484
+packages/cli/src/modules/inbound-auth-core/__tests__/resource-admission.test.ts
+  s_495a73d322a81d::t_6a4f013ce93716 43
+  s_495a73d322a81d::t_4e6a5e7c1e0fa0 44-49
+  s_495a73d322a81d::t_bc30bb1305c5f1 2
+  s_495a73d322a81d::t_7ff95133ec9df2 181-223
+packages/cli/src/events/maps/relay.event-map.ts
+  s_495a73d322a81d::t_4718b691a57100 726
+  s_495a73d322a81d::t_35678343286605 1628-1633
+  s_495a73d322a81d::t_805fb2f59cf714 727
+packages/cli/src/telemetry/__tests__/telemetry-shutdown.test.ts
+  s_495a73d322a81d::t_4e6a5e7c1e0fa0 73,92
+packages/cli/src/public-api/__tests__/public-api-controller.registry.test.ts
+  s_495a73d322a81d::t_4e6a5e7c1e0fa0 53,384
+  s_495a73d322a81d::t_f654eff78018da 424-443
+  s_495a73d322a81d::t_c312fb3d4ba302 394-423
+packages/@n8n/telemetry/src/__tests__/service-account-usage.test.ts
+  s_495a73d322a81d::t_24803ecdc9a412 33,35
+  s_495a73d322a81d::t_cd4585ac3659bd 14,22,25-32,34,36,60-69,146-159
+  s_495a73d322a81d::t_19d6860dedb947 160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fe6af04ad78ef14a51e7c9e52748ab7b3cd7b215",
+  "prompts": {},
+  "sessions": {
+    "s_495a73d322a81d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1468f02f-815d-483d-a1a9-b638a00bc829",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

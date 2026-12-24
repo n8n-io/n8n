@@ -1,0 +1,26 @@
+packages/frontend/editor-ui/src/features/settings/users/components/ServiceAccountIdentity.vue
+  s_bc8c702bc683f3::t_e50c364bfe03db 54-67,72,74,76-77,90-93,97-98,100-108,116-119,124-132,139,143,148
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsServiceAccountView.vue
+  s_bc8c702bc683f3::t_e50c364bfe03db 228-229,231,236-239
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsServiceAccountView.test.ts
+  s_bc8c702bc683f3::t_d36d44e72f8bfd 5,26-31,33-41,135,141,361,375,384-402
+  s_bc8c702bc683f3::t_adbf9a522acddb 403
+packages/frontend/editor-ui/src/features/settings/users/components/ServiceAccountIdentity.test.ts
+  s_bc8c702bc683f3::t_d36d44e72f8bfd 261-310
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d1ca3c906f433cfdc2e1538098bae8e770a0e50e",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

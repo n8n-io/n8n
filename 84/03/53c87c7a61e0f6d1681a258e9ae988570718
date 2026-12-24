@@ -1,0 +1,38 @@
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.service.test.ts
+  s_e6bf957dae2e40::t_e6880ccd4e91b7 1973,1992-1995
+packages/@n8n/backend-services/src/credentials/__tests__/credentials-finder.service.test.ts
+  s_e6bf957dae2e40::t_7e4f637edcf350 865-876,878-881,883-889
+  s_e6bf957dae2e40::t_41d539bf33a6c8 877,882,890
+packages/cli/src/modules/redaction/executions/execution-redaction.service.ts
+  s_e6bf957dae2e40::t_0c132387c47081 555-557,562,574
+packages/@n8n/backend-services/src/credentials/credentials-finder.service.ts
+  s_e6bf957dae2e40::t_2fae0734ba0f36 52-74,77-80,85-103,356,366,381,383,386-390,392-411,413,420,422,424-425,427,435-436
+  s_e6bf957dae2e40::t_5095b3ef81fed5 373-376
+packages/cli/src/executions/pre-execution-checks/credentials-permission-checker.ts
+  s_e6bf957dae2e40::t_0c132387c47081 291
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.live-and-deleted-credentials.integration.test.ts
+  s_e6bf957dae2e40::t_8ab035b6c9ed5d 1-223
+  s_e6bf957dae2e40::t_03ec85e8610652 224-226
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.deleted-credentials.integration.test.ts
+  s_e6bf957dae2e40::t_b88c21c58be811 306,319,336,344-349,397-403,406-408,410
+  s_e6bf957dae2e40::t_169c6041cdbc5f 24,404-405,409
+  s_e6bf957dae2e40::t_f7b5c37032fe02 294,303-305,307-318,354-365,411
+  s_e6bf957dae2e40::t_1b3eb6f8b2c0c1 26-30
+  s_e6bf957dae2e40::t_12e9f9777f49ec 366,412
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "840353c87c7a61e0f6d1681a258e9ae988570718",
+  "prompts": {},
+  "sessions": {
+    "s_e6bf957dae2e40": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "582d9301-0fb2-4216-a030-68d91c0ce9df",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

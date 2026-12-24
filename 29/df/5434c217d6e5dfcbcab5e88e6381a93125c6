@@ -1,0 +1,48 @@
+biome.jsonc
+  h_8a472ace01776f 27-28
+packages/@n8n/instance-ai/evaluations/ARCHITECTURE.md
+  h_8a472ace01776f 128-133
+packages/@n8n/instance-ai/evaluations/__tests__/eval-results-dispatcher-contract.test.ts
+  h_8a472ace01776f 12,219-228,243,380,413,461,539,620,663,733,778,801,852,918,936
+packages/@n8n/instance-ai/evaluations/__tests__/fixtures/eval-results.partial-abort.json
+  h_8a472ace01776f 2
+packages/@n8n/instance-ai/evaluations/__tests__/write-partial-results.test.ts
+  h_8a472ace01776f 6,134,160,186-187,190
+packages/@n8n/instance-ai/evaluations/approval-judge/__tests__/eval-results.test.ts
+  h_8a472ace01776f 6,74-76
+packages/@n8n/instance-ai/evaluations/approval-judge/eval-results.ts
+  h_8a472ace01776f 16,92,97
+packages/@n8n/instance-ai/evaluations/eval-results/__tests__/examples.test.ts
+  h_8a472ace01776f 1-398
+packages/@n8n/instance-ai/evaluations/eval-results/__tests__/n8n-commit.test.ts
+  h_8a472ace01776f 1-75
+packages/@n8n/instance-ai/evaluations/eval-results/examples/approval-judge.json
+  h_8a472ace01776f 1-34
+packages/@n8n/instance-ai/evaluations/eval-results/examples/routing.json
+  h_8a472ace01776f 1-52
+packages/@n8n/instance-ai/evaluations/eval-results/examples/workflow-multi-run.json
+  h_8a472ace01776f 1-208
+packages/@n8n/instance-ai/evaluations/eval-results/examples/workflow-not-verified.json
+  h_8a472ace01776f 1-113
+packages/@n8n/instance-ai/evaluations/eval-results/n8n-commit.ts
+  h_8a472ace01776f 1-29
+packages/@n8n/instance-ai/evaluations/eval-results/schema.ts
+  h_8a472ace01776f 1-265
+packages/@n8n/instance-ai/evaluations/eval-results/write.ts
+  h_8a472ace01776f 1-31
+packages/@n8n/instance-ai/evaluations/routing/eval-results.ts
+  h_8a472ace01776f 13,88,93
+packages/@n8n/instance-ai/evaluations/run/persist.ts
+  h_8a472ace01776f 26,620
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "29df5434c217d6e5dfcbcab5e88e6381a93125c6",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

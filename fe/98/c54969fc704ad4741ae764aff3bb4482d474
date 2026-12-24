@@ -1,0 +1,24 @@
+packages/cli/src/metrics/prometheus/__tests__/code-sandbox-metrics.service.test.ts
+  h_8fb27e0cdf6d1e 38,54-75
+packages/cli/src/metrics/prometheus/code-sandbox-metrics.service.ts
+  h_8fb27e0cdf6d1e 45-54,63-66
+packages/modules/code-sandbox/backend/src/__tests__/task-builder.test.ts
+  h_8fb27e0cdf6d1e 16,207-209,211-229,232-239,241-256
+packages/modules/code-sandbox/backend/src/code-sandbox-backend.ts
+  h_8fb27e0cdf6d1e 71
+packages/modules/code-sandbox/backend/src/task-builder.ts
+  h_8fb27e0cdf6d1e 17-18,84,86,90,100,114,118-122,144,149-153,155,157,159,161,165-169
+packages/modules/code-sandbox/backend/src/task-metrics.ts
+  h_8fb27e0cdf6d1e 1,19-24,27,71,75-78,122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fe98c54969fc704ad4741ae764aff3bb4482d474",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,52 @@
+packages/frontend/editor-ui/docs/adr/ADR-20261208-load-operator-translations-from-a-locales-folder-in-canvas-only-mode.md
+  s_30dffc88aa9561::t_0dacec10b837b8 228-258,292-296
+  s_30dffc88aa9561::t_5e377603031c1d 297
+packages/cli/src/services/locales/node-translations.ts
+  s_30dffc88aa9561::t_29d4426f2d1f29 142-148,150,155-159
+packages/cli/src/services/locales/__tests__/locales.service.test.ts
+  s_30dffc88aa9561::t_779dd43a59e022 20-21
+  s_30dffc88aa9561::t_dc6d19c5d4591a 263
+  s_30dffc88aa9561::t_e58afd1b64a729 35-38
+packages/cli/src/services/locales/node-translations.service.ts
+  s_30dffc88aa9561::t_e58afd1b64a729 271-274
+  s_30dffc88aa9561::t_dc6d19c5d4591a 4,7-8,14,20-22,33-66,74-84,88-90,102-105,156-216,219-220,230-264,266-270,275-280
+packages/cli/src/services/locales/__tests__/node-translations.service.test.ts
+  s_30dffc88aa9561::t_779dd43a59e022 2,8-9,22-24,33-35,37-46,51,106-192,197-199,204-252,256-268
+  s_30dffc88aa9561::t_e58afd1b64a729 193-196,253-255
+  s_30dffc88aa9561::t_0209a0719a4eac 200-203
+  s_30dffc88aa9561::t_4abede60cd3cf3 269
+packages/cli/src/services/locales/__tests__/canvas-only-locales.service.test.ts
+  s_30dffc88aa9561::t_e58afd1b64a729 34-37
+  s_30dffc88aa9561::t_779dd43a59e022 11-12
+packages/cli/src/services/locales/__tests__/node-translations.test.ts
+  s_30dffc88aa9561::t_779dd43a59e022 132-177
+packages/cli/src/services/locales/read-locale-file.ts
+  s_30dffc88aa9561::t_29d4426f2d1f29 17-18,20-21,25,30,32-33
+packages/cli/src/services/locales/__tests__/translated-type-files.service.test.ts
+  s_30dffc88aa9561::t_779dd43a59e022 57-58,91-102,114,168-169,246-341
+  s_30dffc88aa9561::t_dc6d19c5d4591a 189
+  s_30dffc88aa9561::t_da7ab5ee771996 342
+packages/cli/src/services/locales/translated-type-files.service.ts
+  s_30dffc88aa9561::t_dc6d19c5d4591a 52-54,60,64,77,79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3282c0179c65c23ea3ca9c783ac46c0776898337",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_30dffc88aa9561": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b2ede015-af53-4fa0-9c00-f07dc93ea5c1",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

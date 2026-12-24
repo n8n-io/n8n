@@ -1,0 +1,23 @@
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.types.ts
+  s_d9e592db67e1bf::t_a9e4192765d882 173-174
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/canvasElementTypes.ts
+  s_d9e592db67e1bf::t_8e26cd3783ab69 6,8,31,71,76
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasMapping.ts
+  s_d9e592db67e1bf::t_346f363b507a35 18-23,214,234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "03923592053851851407c413cff5d6f647c092f8",
+  "prompts": {},
+  "sessions": {
+    "s_d9e592db67e1bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c539e14-95a1-417b-9d46-4bb591154f9d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

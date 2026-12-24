@@ -1,0 +1,43 @@
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsServiceAccountView.vue
+  s_bc8c702bc683f3::t_9712a05261af2e 11,36-40,78-91,178-190,301-309
+  s_bc8c702bc683f3::t_69cb0c8ed23055 310
+packages/frontend/editor-ui/src/features/settings/users/components/ServiceAccountsTab.vue
+  s_bc8c702bc683f3::t_e12a4a5a14f05a 118,138,200,205-207
+  s_bc8c702bc683f3::t_ca1436ee982ffc 21,27,39,119-128
+  s_bc8c702bc683f3::t_9a1e4c1ba393db 129
+packages/frontend/editor-ui/src/features/settings/users/components/ServiceAccountsTab.test.ts
+  s_bc8c702bc683f3::t_097247126e4dff 38-39,42-48,351-377
+  s_bc8c702bc683f3::t_db5ba35259e56c 378
+packages/frontend/@n8n/design-system/src/components/N8nSettingsPageHeader/SettingsPageHeader.vue
+  s_bc8c702bc683f3::t_b0fe988e97278d 49-50,120-122,141-142
+packages/frontend/@n8n/design-system/src/components/N8nSettingsPageHeader/SettingsPageHeader.test.ts
+  s_bc8c702bc683f3::t_b0fe988e97278d 41-60
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsServiceAccountView.test.ts
+  s_bc8c702bc683f3::t_1c78bc97e849d2 13-15,51-65,285-339
+  s_bc8c702bc683f3::t_1000bff87c312f 340
+packages/frontend/@n8n/design-system/src/components/N8nSettingsPageHeader/SettingsPageHeader.stories.ts
+  s_bc8c702bc683f3::t_b0fe988e97278d 3,131,134,145-149
+  s_bc8c702bc683f3::t_6e40156b2446d0 150
+packages/frontend/editor-ui/src/features/settings/users/components/ServiceAccountsTable.vue
+  s_bc8c702bc683f3::t_92a54296d4a168 5,11,33,128
+packages/frontend/editor-ui/src/features/settings/users/composables/useServiceAccountActions.ts
+  s_bc8c702bc683f3::t_92a54296d4a168 21-40
+  s_bc8c702bc683f3::t_488ee3bc8bdde2 1-16,45-135,137
+  s_bc8c702bc683f3::t_d677feb67cf2a7 17-20,41-44,136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8385757323317a2fa4a10ee382ec1ccd7683dc32",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+packages/cli/src/modules/agents/simulation/__tests__/test-world-node-parameters.test.ts
+  h_8a472ace01776f 9,11,13-14,45-46,60-61,78,93,98-103,217-286
+packages/cli/src/modules/agents/simulation/test-world-node-parameters.service.ts
+  h_8a472ace01776f 20,42-43,139-142,167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1eb9b73803bc289549f5947baa5f7ecace139d0e",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

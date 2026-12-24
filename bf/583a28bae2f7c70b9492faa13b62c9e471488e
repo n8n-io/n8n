@@ -1,0 +1,24 @@
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 11740-11742
+scripts/experimental/rig/README.md
+  h_8fb27e0cdf6d1e 137-138
+scripts/experimental/rig/package.json
+  h_8fb27e0cdf6d1e 20
+scripts/experimental/rig/src/commands/wizard.ts
+  h_8fb27e0cdf6d1e 28-39,206-225,228-233,240,248-260,272,274-323
+scripts/experimental/rig/src/ui/prompt.ts
+  h_8fb27e0cdf6d1e 1-3,26-78
+scripts/experimental/rig/test/wizard.test.ts
+  h_8fb27e0cdf6d1e 2-3,6-7,10,13-15,29-30,41-50,53-54,122-135,137-144,147-158,160-170
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bf583a28bae2f7c70b9492faa13b62c9e471488e",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

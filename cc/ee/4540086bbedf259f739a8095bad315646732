@@ -1,0 +1,28 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_9b272a633435fb 13751,13786
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCard.test.ts
+  h_9b272a633435fb 343-386
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCard.vue
+  h_9b272a633435fb 60,144-145,147-162,181-209,451-461
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCards.vue
+  h_9b272a633435fb 44,102
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.test.ts
+  h_9b272a633435fb 236-245
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.vue
+  h_9b272a633435fb 254-255,257-272,401-411
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  h_9b272a633435fb 321-322,326-338,342,344,2119-2120,2122,3428
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  h_9b272a633435fb 356-367,693-710,747
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ccee4540086bbedf259f739a8095bad315646732",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

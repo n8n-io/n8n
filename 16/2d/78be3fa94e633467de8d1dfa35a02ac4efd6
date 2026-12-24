@@ -1,0 +1,30 @@
+packages/cli/src/controllers/__tests__/node-types.controller.test.ts
+  s_90e5fb92934817::t_a154187590d075 24-25,39,41
+packages/cli/src/controllers/node-types.controller.ts
+  s_90e5fb92934817::t_fcf665a47aaa7d 93
+packages/cli/src/services/locales/__tests__/node-translations.service.test.ts
+  s_90e5fb92934817::t_a154187590d075 10,14-15,46,49-50,54-55,61,63,68,70,76,78,83,85,87
+packages/cli/src/services/locales/node-translations.service.ts
+  s_90e5fb92934817::t_fcf665a47aaa7d 105-108,112,124-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "162d78be3fa94e633467de8d1dfa35a02ac4efd6",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_90e5fb92934817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc1694d1-4c88-4d2a-9468-c6028aa83a58",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

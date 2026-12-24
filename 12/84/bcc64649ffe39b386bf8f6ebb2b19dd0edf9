@@ -1,0 +1,19 @@
+packages/modules/promotions/frontend/src/components/PromotionProjectPicker.vue
+  s_232b4f381bdc9f::t_a93881b5b7943d 344-345
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "1284bcc64649ffe39b386bf8f6ebb2b19dd0edf9",
+  "prompts": {},
+  "sessions": {
+    "s_232b4f381bdc9f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ec22a33f-7842-4b89-b398-9eb4edc61faa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

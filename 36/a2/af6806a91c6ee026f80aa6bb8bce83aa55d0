@@ -1,0 +1,22 @@
+packages/cli/src/modules/promotions.ee/__tests__/promote-empty-remote.integration.test.ts
+  h_9b272a633435fb 26-30,47,68-69,73
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  h_9b272a633435fb 78-82,1174-1176
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review-changes.integration.test.ts
+  h_9b272a633435fb 64,78,153,171
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  h_9b272a633435fb 156,960,962,964,1063-1064,5924-5925,6036-6037,6487-6488
+packages/cli/src/modules/promotions.ee/__tests__/utils/promotion-fixtures.ts
+  h_9b272a633435fb 36-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "36a2af6806a91c6ee026f80aa6bb8bce83aa55d0",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

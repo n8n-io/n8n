@@ -1,0 +1,14 @@
+packages/core/src/execution-engine/__tests__/workflow-execute-node-error-reporting.test.ts
+  h_ff37051c4f3725 169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "42518d386b753c64ee225c1c53fb664968e581ab",
+  "prompts": {},
+  "humans": {
+    "h_ff37051c4f3725": {
+      "author": "Jani Jez <jani.jez@n8n.io>"
+    }
+  }
+}

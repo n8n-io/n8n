@@ -1,0 +1,14 @@
+packages/cli/src/error-reporting/error-reporting-boot.ts
+  h_ff37051c4f3725 29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b078f6241a94ceb7f88e916196bd89b45d358ed0",
+  "prompts": {},
+  "humans": {
+    "h_ff37051c4f3725": {
+      "author": "Jani Jez <jani.jez@n8n.io>"
+    }
+  }
+}

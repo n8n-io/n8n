@@ -1,0 +1,23 @@
+packages/frontend/@n8n/design-system/src/components/N8nButtonGroup/ButtonGroup.vue
+  s_2f601820c87839::t_9e2cf0a9a5b584 24-25
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/SplitButton.vue
+  s_2f601820c87839::t_4b1b0873e59a67 73
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/WebFetchApprovalMessage.vue
+  s_2f601820c87839::t_4b1b0873e59a67 153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d26bf6a81e3c2b0b4adaa2a4463c293b2585c76b",
+  "prompts": {},
+  "sessions": {
+    "s_2f601820c87839": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a29dc7-6bb4-75a0-a68f-02ddbd779a08",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
