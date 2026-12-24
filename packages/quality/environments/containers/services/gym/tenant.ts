@@ -9,10 +9,10 @@ export const providers = { slack, anthropic };
 type Provider = keyof typeof providers;
 export type GymTenant = { [K in Provider]: ReturnType<(typeof providers)[K]['create']> };
 
-export async function createGymTenant(apiUrl: string): Promise<GymTenant> {
+export async function createGymTenant(apiUrl: string, harnessToken: string): Promise<GymTenant> {
 	const id = randomUUID();
-	const tenants = new GymClient(apiUrl + '/tenants');
-	const client = new GymClient(apiUrl + '/tenants/' + id);
+	const tenants = new GymClient(apiUrl + '/tenants', harnessToken);
+	const client = new GymClient(apiUrl + '/tenants/' + id, harnessToken);
 	const services = Object.keys(providers) as Provider[];
 	await tenants.request('', 'POST', { id, services });
 

@@ -405,6 +405,7 @@ jobs:
       needs.e2e-matrix.outputs.skip_tests != 'true'
     permissions:
       contents: read
+      packages: read
       id-token: write
     uses: ./.github/workflows/test-e2e-reusable.yml
     with:
@@ -432,6 +433,7 @@ jobs:
       needs.install-and-build.outputs.engine_e2e == 'true'
     permissions:
       contents: read
+      packages: read
       id-token: write
     uses: ./.github/workflows/test-e2e-reusable.yml
     with:

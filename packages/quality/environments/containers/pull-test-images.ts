@@ -66,8 +66,8 @@ function isValidImageKey(key: string): key is ImageKey {
 	return key in TEST_CONTAINER_IMAGES;
 }
 
-// No CI suite uses these, and LiteLLM alone is about 2.5 GB. Name them to pull them.
-const ON_DEMAND_IMAGE_KEYS = new Set<string>(['litellm']);
+// Request these explicitly. Gym is private and LiteLLM is about 2.5 GB.
+const ON_DEMAND_IMAGE_KEYS = new Set<string>(['gym', 'litellm']);
 
 function getRequestedImages(args: string[]): string[] {
 	if (args.length === 0) {
