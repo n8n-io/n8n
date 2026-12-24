@@ -33,6 +33,8 @@ export type WorkflowGuardrailCheck = (
 	toolName: string,
 	input: unknown,
 	stage?: 'before' | 'after',
+	/** The guarded tool call. Absent for a check of a model call. */
+	toolCallId?: string,
 ) => Promise<GuardrailResult>;
 
 export function createWorkflowGuardrailCheck(
@@ -41,7 +43,7 @@ export function createWorkflowGuardrailCheck(
 ): WorkflowGuardrailCheck {
 	const guardrailName = guardrail.name ?? guardrail.id;
 
-	return async (toolName, input, stage = 'before') => {
+	return async (toolName, input, stage = 'before', toolCallId) => {
 		try {
 			// Reload on every call, like the workflow tools: a fixed or removed
 			// check workflow surfaces as a failure on the next call, not a stale one.
@@ -125,7 +127,15 @@ export function createWorkflowGuardrailCheck(
 					executionMetadata: { [GUARDRAIL_CHECK_FOR_KEY]: context.agentId },
 				}),
 			};
-			const result = await executeWorkflow(workflow, entryNode, checkInput, runContext);
+			const { simulateGuardrailCheck } = context;
+			const result = simulateGuardrailCheck
+				? await simulateGuardrailCheck(
+						{ guardrailName, toolName, stage, ...(toolCallId ? { toolCallId } : {}) },
+						// The tool name makes the run use the simulation. Without it, the run is real.
+						async () =>
+							await executeWorkflow(workflow, entryNode, checkInput, runContext, false, toolName),
+					)
+				: await executeWorkflow(workflow, entryNode, checkInput, runContext);
 
 			if (result.error !== undefined || result.status !== 'success') {
 				return failed(
