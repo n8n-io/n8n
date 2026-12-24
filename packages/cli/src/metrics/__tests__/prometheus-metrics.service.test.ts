@@ -8,9 +8,8 @@ import { GlobalConfig, PrometheusMetricsConfig } from '@n8n/config';
 import { DbConnection } from '@n8n/db';
 import { ModuleMetadata } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
-import express from 'express';
+import type express from 'express';
 import { InstanceSettings } from 'n8n-core';
-import request from 'supertest';
 import { mock } from 'vitest-mock-extended';
 import promClient from 'prom-client';
 
@@ -105,6 +104,18 @@ describe('PrometheusMetricsService', () => {
 	let service: PrometheusMetricsService;
 	let metadata: ModuleMetadata;
 	let registry: ModuleRegistry;
+
+	async function scrapeMetrics() {
+		const handler = (app.get as Mock).mock.calls.find(([path]) => path === '/metrics')?.[1];
+		const res = mock<express.Response<string>>();
+		res.send.mockReturnValue(res);
+		await handler(mock<express.Request>(), res);
+
+		expect(res.setHeader).toHaveBeenCalledWith('Content-Type', promClient.register.contentType);
+		const body = res.send.mock.calls[0][0];
+		assert(typeof body === 'string');
+		return body;
+	}
 
 	const buildService = () =>
 		new PrometheusMetricsService(
@@ -287,14 +298,9 @@ describe('PrometheusMetricsService', () => {
 			expect(app.get).not.toHaveBeenCalled();
 			await ready;
 
-			const handler = (app.get as Mock).mock.calls.find((c) => c[0] === '/metrics')?.[1];
-			const res = mock<express.Response>();
-			res.send.mockReturnValue(res);
-			await handler(mock<express.Request>(), res);
-
-			expect(res.setHeader).toHaveBeenCalledWith('Content-Type', promClient.register.contentType);
+			const metrics = await scrapeMetrics();
 			for (const sample of ['core_version 1', 'module_first 1', 'module_second 2']) {
-				expect(res.send).toHaveBeenCalledWith(expect.stringContaining(sample));
+				expect(metrics).toContain(sample);
 			}
 		});
 
@@ -313,19 +319,16 @@ describe('PrometheusMetricsService', () => {
 			metadata.register('execution-ledger', { class: ExecutionLedgerModule });
 			await registry.initModules('main');
 
-			const server = express();
-			await service.init(server);
-			await service.init(server);
+			await service.init(app);
+			await service.init(app);
 			vi.spyOn(Date, 'now').mockReturnValue(1_767_225_600_000);
 			Container.get(EventService).emit('execution-ledger-fold-succeeded', { rows: 5 });
 			Container.get(EventService).emit('execution-ledger-fold-step-failed', { step: 'alpha' });
 
-			const first = await request(server).get('/metrics').expect(200);
-			const second = await request(server).get('/metrics').expect(200);
-			expect(second.text).toBe(first.text);
-			const samples = first.text
-				.split('\n')
-				.filter((line) => line.startsWith('test_execution_ledger_'));
+			const first = await scrapeMetrics();
+			const second = await scrapeMetrics();
+			expect(second).toBe(first);
+			const samples = first.split('\n').filter((line) => line.startsWith('test_execution_ledger_'));
 			expect(samples).toHaveLength(6);
 			expect(samples).toEqual(
 				expect.arrayContaining([

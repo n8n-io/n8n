@@ -17,7 +17,7 @@ vi.mock('../execution-ledger-metrics.service', async (importOriginal) => {
 });
 
 describe('ExecutionLedgerModule', () => {
-	it('skips the collector import while the module is inactive or Prometheus is off', async () => {
+	it('loads the collector only when Prometheus discovers the active module', async () => {
 		const metadata = new ModuleMetadata();
 		metadata.register('execution-ledger', { class: ExecutionLedgerModule });
 		const registry = new ModuleRegistry(metadata, mock(), mock(), mock(), mock());
