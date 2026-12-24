@@ -61,7 +61,7 @@ import { TsAiGym } from '../gym/ts-ai-gym';
 import { HeldActionCommitService } from '../held-action-commit.service';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
-import type { SimulationSession } from '../simulation-session';
+import { SIMULATED_REVIEW_DETAIL, type SimulationSession } from '../simulation-session';
 import {
 	HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
 	IDLE_SESSION_TTL_MS,
@@ -429,9 +429,12 @@ export function describeTestChatAcrossMains(
 		}
 
 		/** Runs one node tool as the agent runtime does, and returns its output items. */
-		async function callTool(session: SimulationSession, name: ToolName) {
+		async function callTool(
+			session: SimulationSession,
+			name: ToolName,
+			toolCallId = `tc-${++toolCalls}`,
+		) {
 			const node = nodeTools[name];
-			const toolCallId = `tc-${++toolCalls}`;
 			const tool: BuiltTool = {
 				name,
 				description: name,
@@ -678,6 +681,20 @@ export function describeTestChatAcrossMains(
 				]);
 				expect(mainB.replay).toHaveBeenCalledTimes(1);
 				expect(mainA.replay).not.toHaveBeenCalled();
+			});
+
+			it('says that a review was simulated when another main resumes the call', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				// The guardrail flags the call on main A. The call then waits for the user to confirm.
+				const waiting = await startTurn(mainA, testChatId);
+				waiting.instrumentation().onReviewSimulated?.('tc-review');
+				await waiting.saveWorld();
+
+				const resumed = await startTurn(mainB, testChatId);
+				await callTool(resumed, 'Send_Slack', 'tc-review');
+
+				expect(resumed.takeDecision('tc-review')?.detail).toBe(SIMULATED_REVIEW_DETAIL);
 			});
 
 			it('replays a held action once when two mains commit it at the same time', async () => {

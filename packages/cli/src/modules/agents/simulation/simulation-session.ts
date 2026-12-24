@@ -170,6 +170,8 @@ export interface SimulationSessionInit {
 	allowReadThrough?: boolean;
 	/** The held actions of a world that another main saved. */
 	heldActions?: HeldActionDescriptor[];
+	/** The tool calls whose simulated review another main saved, before their results came. */
+	simulatedReviews?: string[];
 	/** Saves the world and the held actions for the other mains. Never throws. */
 	saveWorld?: () => Promise<void>;
 	/** Set when the chat lost the world of its earlier turns. The first tool call shows it. */
@@ -228,6 +230,7 @@ export class SimulationSession {
 		this.saveWorldFn = init.saveWorld;
 		this.lostWorldDetail = init.lostWorldDetail;
 		for (const action of init.heldActions ?? []) this.recordHeldAction({ ...action });
+		for (const toolCallId of init.simulatedReviews ?? []) this.recordSimulatedReview(toolCallId);
 	}
 
 	/** Store that this chat is a test chat before the turn runs, so a later turn never runs live. */
@@ -297,6 +300,10 @@ export class SimulationSession {
 		if (decision) this.simulatedReviews.delete(toolCallId);
 		this.decisions.delete(toolCallId);
 		return decision;
+	}
+
+	listSimulatedReviews(): string[] {
+		return [...this.simulatedReviews];
 	}
 
 	private recordSimulatedReview(toolCallId: string): void {

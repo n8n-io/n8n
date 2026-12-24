@@ -922,7 +922,10 @@ describe('HeldActionCommitService', () => {
 		};
 
 		/** Runs one held action with the real guardrail hooks and the real review routing. */
-		async function runHeldAction(toolGuardrails: AgentToolGuardrailConfig[]) {
+		async function runHeldAction(
+			toolGuardrails: AgentToolGuardrailConfig[],
+			prepare?: (sessions: ReturnType<typeof sessionsWithClaims>, lock: AbortController) => void,
+		) {
 			const { session } = createSimulatedSession();
 			// The test chat simulated the review of this call, so nobody got it yet.
 			session.instrumentation().onReviewSimulated?.('tc-1');
@@ -930,6 +933,11 @@ describe('HeldActionCommitService', () => {
 			const realSlack = vi.fn().mockResolvedValue({ ok: true });
 			const simulationSessions = sessionsWithClaims();
 			simulationSessions.getSession.mockResolvedValue(session);
+			const lock = new AbortController();
+			simulationSessions.holdTestChat.mockResolvedValue({
+				signal: lock.signal,
+				release: async () => {},
+			});
 			const { runtime, runtimeLoader } = makeRuntime([
 				{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
 			]);
@@ -960,6 +968,7 @@ describe('HeldActionCommitService', () => {
 			const startReview = vi
 				.spyOn(workflowTools, 'executeWorkflow')
 				.mockResolvedValue({ executionId: 'execution-1', status: 'success' });
+			prepare?.(simulationSessions, lock);
 			const service = new HeldActionCommitService(
 				mock<Logger>(),
 				simulationSessions,
@@ -979,7 +988,12 @@ describe('HeldActionCommitService', () => {
 				workflowId: workflow.id,
 				toolName: request.toolName,
 			}));
-			return { results, reviews, realSlack };
+			const releasedClaims = simulationSessions.releaseHeldAction.mock.calls.map(
+				([, actionId, claim]) => ({ actionId, token: claim.token }),
+			);
+			// `ready` means that this main can run the action again.
+			const nextRun = session.beginCommitAction('tc-1').status;
+			return { results, reviews, realSlack, releasedClaims, nextRun };
 		}
 
 		afterEach(() => {
@@ -988,14 +1002,70 @@ describe('HeldActionCommitService', () => {
 		});
 
 		it('sends one real review and makes one real write', async () => {
-			const { results, reviews, realSlack } = await runHeldAction([reviewDeploy]);
+			const { results, reviews, realSlack, releasedClaims } = await runHeldAction([reviewDeploy]);
 
 			expect(results).toEqual([
 				{ actionId: 'tc-1', toolName: 'slack_post_message', status: 'done' },
 			]);
 			expect(realSlack).toHaveBeenCalledTimes(1);
 			expect(reviews).toEqual([{ workflowId: 'wf-review', toolName: 'slack_post_message' }]);
+			expect(releasedClaims).toEqual([]);
 		});
+
+		it('sends no review when another main already claimed the action', async () => {
+			const run = await runHeldAction([reviewDeploy], (sessions) => {
+				sessions.claimHeldAction.mockResolvedValue(undefined);
+			});
+
+			expect(run.results).toEqual([
+				{ actionId: 'tc-1', toolName: 'slack_post_message', status: 'already_committed' },
+			]);
+			expect(run.reviews).toEqual([]);
+			expect(run.realSlack).not.toHaveBeenCalled();
+			expect(run.releasedClaims).toEqual([]);
+		});
+
+		// A review cannot be taken back, so a lock that goes during the checks can still send one.
+		it.each([
+			{ when: 'before the claim', reviewCount: 0, releasedClaims: [] },
+			{
+				when: 'during the claim',
+				reviewCount: 0,
+				releasedClaims: [{ actionId: 'tc-1', token: 'claim-1' }],
+			},
+			{
+				when: 'during the guardrails',
+				reviewCount: 1,
+				releasedClaims: [{ actionId: 'tc-1', token: 'claim-1' }],
+			},
+		])(
+			'writes nothing and sends $reviewCount reviews when the lock is lost $when',
+			async ({ when, reviewCount, releasedClaims }) => {
+				const run = await runHeldAction([reviewDeploy], (sessions, lock) => {
+					if (when === 'before the claim') lock.abort();
+					if (when === 'during the claim') {
+						sessions.claimHeldAction.mockImplementation(async () => {
+							lock.abort();
+							return { token: 'claim-1' };
+						});
+					}
+					if (when === 'during the guardrails') {
+						vi.mocked(workflowTools.executeWorkflow).mockImplementation(async () => {
+							lock.abort();
+							return { executionId: 'execution-1', status: 'success' };
+						});
+					}
+				});
+
+				expect(run.results).toMatchObject([
+					{ actionId: 'tc-1', status: 'failed', error: expect.stringContaining('did not run') },
+				]);
+				expect(run.realSlack).not.toHaveBeenCalled();
+				expect(run.reviews).toHaveLength(reviewCount);
+				expect(run.releasedClaims).toEqual(releasedClaims);
+				expect(run.nextRun).toBe('ready');
+			},
+		);
 
 		// Like a live turn: the checks run in order and end at the first stop.
 		it.each([
@@ -1004,7 +1074,8 @@ describe('HeldActionCommitService', () => {
 		])(
 			'sends $reviewCount reviews and writes nothing when a check stops the action $order',
 			async ({ guardrails, reviewCount }) => {
-				const { results, reviews, realSlack } = await runHeldAction(guardrails);
+				const { results, reviews, realSlack, releasedClaims, nextRun } =
+					await runHeldAction(guardrails);
 
 				expect(results).toEqual([
 					{
@@ -1016,6 +1087,9 @@ describe('HeldActionCommitService', () => {
 				]);
 				expect(realSlack).not.toHaveBeenCalled();
 				expect(reviews).toHaveLength(reviewCount);
+				// Nothing was written, so any main can run the action again.
+				expect(releasedClaims).toEqual([{ actionId: 'tc-1', token: 'claim-1' }]);
+				expect(nextRun).toBe('ready');
 			},
 		);
 	});
