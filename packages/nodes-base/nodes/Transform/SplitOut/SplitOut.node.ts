@@ -267,19 +267,28 @@ export class SplitOut implements INodeType {
 				}
 			}
 
+			// Copy the item once and remove the split fields before the loop.
+			// Copying the full item per output item also copies the split
+			// array each time, which makes large arrays quadratic.
+			let otherFields: IDataObject | undefined;
+			if (include === 'allOtherFields' && splited.length > 0) {
+				otherFields = deepCopy(item);
+				for (const fieldToSplitOut of fieldsToSplitOut) {
+					if (!disableDotNotation) {
+						unset(otherFields, fieldToSplitOut);
+					} else {
+						delete otherFields[fieldToSplitOut];
+					}
+				}
+			}
+
 			for (const [elementIndex, splitEntry] of splited.entries()) {
 				let newItem: INodeExecutionData = splitEntry;
 
-				if (include === 'allOtherFields') {
-					const itemCopy = deepCopy(item);
-					for (const fieldToSplitOut of fieldsToSplitOut) {
-						if (!disableDotNotation) {
-							unset(itemCopy, fieldToSplitOut);
-						} else {
-							delete itemCopy[fieldToSplitOut];
-						}
-					}
-					newItem.json = { ...itemCopy, ...splitEntry.json };
+				if (otherFields !== undefined) {
+					// Copy per output item so nested fields stay isolated
+					// between output items and from the input item.
+					newItem.json = { ...deepCopy(otherFields), ...splitEntry.json };
 				}
 
 				if (include === 'selectedOtherFields') {
