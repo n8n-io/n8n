@@ -151,10 +151,18 @@ export async function getSapCredentialInfo(
  * Identity of a connection for caches that outlive one execution: the n8n
  * credential, the host and the logon fields. The logon fields are part of
  * it because an edited credential keeps its id but can address another
- * client or user. A rotating token is not part of it.
+ * client or user. For OAuth2 the access token is part of it: an End-user
+ * credential keeps one id but resolves to each user's own token. A token
+ * refresh costs one extra fetch.
  */
 export function connectionIdentity(context: SapContext, info: ISapCredentialInfo): string {
-	const { credentialType, credentials } = info;
+	const { credentialType, credentials, isOAuth2 } = info;
+	const accessToken = isOAuth2
+		? String(
+				(credentials as { oauthTokenData?: { access_token?: unknown } }).oauthTokenData
+					?.access_token ?? '',
+			)
+		: '';
 	const credentialId = context.getNode().credentials?.[credentialType]?.id ?? '';
 	const host = String(credentials.host ?? '')
 		.trim()
@@ -172,6 +180,7 @@ export function connectionIdentity(context: SapContext, info: ISapCredentialInfo
 				credentials.clientId ?? '',
 				credentials.accessTokenUrl ?? '',
 				credentials.sapClient ?? '',
+				accessToken,
 			].join('|'),
 		)
 		.digest('hex')

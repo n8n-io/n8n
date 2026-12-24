@@ -91,6 +91,32 @@ describe('connectionIdentity', () => {
 		expect(await identity(stored, credentialId)).not.toBe(await identity());
 	});
 
+	describe('OAuth2', () => {
+		const OAUTH = { host: 'https://sap.example.com', oauthTokenData: { access_token: 'token-a' } };
+
+		async function oauthIdentity(stored: Record<string, unknown>) {
+			const getCredentials = vi.fn().mockResolvedValue(stored);
+			const ctx = {
+				getNode: () => ({
+					name: 'SAP OData',
+					parameters: { authentication: 'sapODataOAuth2Api' },
+					credentials: { sapODataOAuth2Api: { id: 'cred-1', name: 'SAP' } },
+				}),
+				getNodeParameter: (name: string, _index: number, fallback: unknown) =>
+					name === 'authentication' ? 'sapODataOAuth2Api' : fallback,
+				getCredentials,
+			} as unknown as IExecuteFunctions;
+			return connectionIdentity(ctx, await getSapCredentialInfo(ctx));
+		}
+
+		// An End-user credential keeps one id but resolves to each user's own token
+		it('differs for another user of the same credential', async () => {
+			expect(
+				await oauthIdentity({ ...OAUTH, oauthTokenData: { access_token: 'token-b' } }),
+			).not.toBe(await oauthIdentity(OAUTH));
+		});
+	});
+
 	it('does not contain a credential value', async () => {
 		const value = await identity({ ...STORED, authentication: 'apiKey', apiKey: 'topsecretkey' });
 		expect(value).toMatch(/^[0-9a-f]{16}$/);
