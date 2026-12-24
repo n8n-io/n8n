@@ -20,7 +20,6 @@ import { PrometheusEventBusMetricsService } from './event-bus-metrics.service';
 import { PrometheusExecutionDataMetricsService } from './execution-data-metrics.service';
 import { PrometheusExecutionLedgerMetricsService } from './execution-ledger-metrics.service';
 import { PrometheusInstanceRoleMetricsService } from './instance-role-metrics.service';
-import { PrometheusLeaseMetricsService } from './lease-metrics.service';
 import { PrometheusLicenseMetricsService } from './license-metrics.service';
 import { PrometheusMcpPostSaveMetricsService } from './mcp-post-save-metrics.service';
 import { PrometheusMemoryGuardMetricsService } from './memory-guard-metrics.service';
@@ -78,7 +77,6 @@ export class PrometheusMetricsService {
 		systemTask: PrometheusSystemTaskMetricsService,
 		memoryGuard: PrometheusMemoryGuardMetricsService,
 		executionLedger: PrometheusExecutionLedgerMetricsService,
-		lease: PrometheusLeaseMetricsService,
 		license: PrometheusLicenseMetricsService,
 		ssoLogin: PrometheusSsoLoginMetricsService,
 		modelUsage: PrometheusModelUsageMetricsService,
@@ -117,7 +115,6 @@ export class PrometheusMetricsService {
 			systemTask,
 			memoryGuard,
 			executionLedger,
-			lease,
 			license,
 			ssoLogin,
 			modelUsage,

@@ -370,7 +370,7 @@ describe('N8nPackageParser.getAgents', () => {
 });
 
 describe('N8nPackageParser.getSkills', () => {
-	const skillPath = 'skills/support_source_skill/skill.json';
+	const skillPath = 'project/skills/support_source_skill/skill.json';
 	let fixture: AgentPackageFixture;
 
 	beforeEach(() => {

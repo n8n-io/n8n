@@ -229,7 +229,6 @@ describe('WorkingCopyUpdater', () => {
 				'projects/beta/project.json': JSON.stringify({ id: 'p2', name: 'Beta' }),
 				'projects/beta/skills/skill_triage/skill.json': JSON.stringify({
 					id: 'skill_triage',
-					scope: 'project',
 					skill: { name: 'Triage', description: 'Sort requests', instructions: 'Read requests.' },
 					frontmatter: null,
 				}),
@@ -249,7 +248,6 @@ describe('WorkingCopyUpdater', () => {
 				'projects/alpha/project.json': projectFile,
 				'projects/alpha/skills/skill_triage/skill.json': JSON.stringify({
 					id: 'skill_triage',
-					scope: 'project',
 					snapshots: [
 						{
 							versionId: '11111111-1111-4111-8111-111111111111',
@@ -677,7 +675,6 @@ describe('WorkingCopyUpdater', () => {
 			const currentVersionId = '11111111-1111-4111-8111-111111111111';
 			const skill = serializedVersionedSkillSchema.parse({
 				id: 'skill_triage',
-				scope: 'project',
 				currentVersionId,
 				snapshots: [
 					{

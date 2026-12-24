@@ -1,7 +1,7 @@
-import { agentSkillSchema, skillScopeSchema } from '@n8n/api-types';
+import { agentSkillSchema } from '@n8n/api-types';
 import { z } from 'zod';
 
-import { skillIdSchema } from './skill.schema';
+import { skillIdSchema, type SkillPlacement } from './skill.schema';
 
 export const snapshotVersionIdSchema = z.guid().toLowerCase();
 
@@ -21,7 +21,6 @@ export const serializedSkillSnapshotSchema = z
 export const serializedVersionedSkillSchema = z
 	.object({
 		id: skillIdSchema,
-		scope: skillScopeSchema,
 		currentVersionId: snapshotVersionIdSchema.optional(),
 		snapshots: z.array(serializedSkillSnapshotSchema).min(1),
 		// Only an export with `includeSkillAvailability` writes these. Without them, an import
@@ -54,13 +53,14 @@ export const serializedVersionedSkillSchema = z
 /** versionId is originVersionId ?? id, matched within the destination Skill. */
 export type SerializedSkillSnapshot = z.infer<typeof serializedSkillSnapshotSchema>;
 /** Followers and direct selections need currentVersionId. Pins alone do not. */
-export type SerializedVersionedSkill = z.infer<typeof serializedVersionedSkillSchema>;
+export type SerializedVersionedSkill = z.infer<typeof serializedVersionedSkillSchema> &
+	SkillPlacement;
 
 /** A package with only pinned references has no current snapshot. */
 export function packageSkillName({
 	snapshots,
 	currentVersionId,
-}: SerializedVersionedSkill): string {
+}: Pick<SerializedVersionedSkill, 'snapshots' | 'currentVersionId'>): string {
 	const current = snapshots.find(({ versionId }) => versionId === currentVersionId);
 	return (current ?? snapshots[0]).skill.name;
 }
