@@ -271,6 +271,11 @@ defineExpose({ focus, select });
 		height: 30px;
 		display: inline-table;
 		width: 100%;
+
+		:global(.cm-content) {
+			// Reserve the width of the xsmall expand button.
+			padding-right: var(--height--xs);
+		}
 	}
 
 	.prepend-section {

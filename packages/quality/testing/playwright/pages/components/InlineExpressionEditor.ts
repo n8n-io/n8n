@@ -117,12 +117,16 @@ export class InlineExpressionEditor {
 		await editor.pressSequentially(text);
 	}
 
+	getExpandButton(parameterName: string): Locator {
+		return this.getParameterInput(parameterName).getByTestId('expander');
+	}
+
 	/** Open the teleported expression modal for a parameter. */
 	async openModal(parameterName: string): Promise<void> {
 		await this.activate(parameterName);
 		const parameter = this.getParameterInput(parameterName);
 		await parameter.click();
-		await parameter.getByTestId('expander').click();
+		await this.getExpandButton(parameterName).click();
 		await this.page.getByTestId('expression-modal-input').waitFor({ state: 'visible' });
 	}
 
