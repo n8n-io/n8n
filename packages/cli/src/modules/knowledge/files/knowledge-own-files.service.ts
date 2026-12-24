@@ -18,6 +18,7 @@ import {
 	type KnowledgeFileUploadResult,
 	type KnowledgeWriteRunner,
 } from './knowledge-file.service';
+import { KnowledgeOwnFileReaderService } from './knowledge-own-file-reader.service';
 import { KnowledgeStorageUsageService } from './knowledge-storage-usage.service';
 import { cleanupUploadedTempFiles } from './knowledge-upload.middleware';
 import { toKnowledgeCollectionFileDto } from './storage-naming';
@@ -51,6 +52,7 @@ export interface KnowledgeOwnFiles {
  * the `agent_files` table with collections off. List, read and delete always use
  * both places, so a change of the flag hides no file. Callers do not read the
  * collections flag themselves.
+ * Retrieval reads the own files through `KnowledgeOwnFileReaderService`.
  */
 @Service()
 export class KnowledgeOwnFilesService {
@@ -62,6 +64,7 @@ export class KnowledgeOwnFilesService {
 		private readonly collectionRepository: KnowledgeCollectionRepository,
 		private readonly collectionFileRepository: KnowledgeCollectionFileRepository,
 		private readonly storageUsage: KnowledgeStorageUsageService,
+		private readonly ownFileReader: KnowledgeOwnFileReaderService,
 	) {}
 
 	async ownFiles(scope: KnowledgeConsumerScope): Promise<KnowledgeOwnFiles> {
@@ -92,7 +95,8 @@ export class KnowledgeOwnFilesService {
 	}
 
 	/**
-	 * The first upload creates the private collection. Until the files in
+	 * The first upload creates the private collection. An upload or a delete
+	 * refreshes the sandbox mirror as for `agent_files`. Until the files in
 	 * `agent_files` move to the private collection, this also reads them, and they
 	 * count for the upload checks. Remove `agentFiles` here after the move.
 	 */
@@ -143,6 +147,7 @@ export class KnowledgeOwnFilesService {
 						fileSizeBytes,
 					})),
 				});
+				this.knowledgeFileService.scheduleMirrorSync(scope, writeFence);
 				return results.map(({ file, contentHash }) => ({
 					file: toAgentFileDto(file, agentId),
 					contentHash,
@@ -162,18 +167,23 @@ export class KnowledgeOwnFilesService {
 
 				return await agentFiles.readContent(fileId);
 			},
-			// The fence of the agent guards the mirror refresh of `agent_files` only. A collection
-			// delete removes the row without a fence, as on the collection routes.
+			// The fence of the agent guards only the mirror refresh. A collection delete
+			// removes the row without a fence, as on the collection routes.
 			delete: async (fileId, writeFence) => {
 				const collection = await findCollection();
 				if (
-					collection &&
-					(await this.collectionFileService.deletePrivateFile(collection, fileId))
+					!collection ||
+					!(await this.collectionFileService.deletePrivateFile(collection, fileId))
 				) {
-					return true;
+					return await agentFiles.delete(fileId, writeFence);
 				}
 
-				return await agentFiles.delete(fileId, writeFence);
+				await this.knowledgeFileService.refreshMirrorAfterDelete(
+					scope,
+					await this.ownFileReader.hasFiles(scope.agentId),
+					writeFence,
+				);
+				return true;
 			},
 		};
 	}
