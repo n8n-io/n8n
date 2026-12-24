@@ -10,9 +10,6 @@ import { Z } from '../zod-class';
 export const goldCaseStateSchema = z.enum(['gold', 'rejected']);
 export type GoldCaseState = z.infer<typeof goldCaseStateSchema>;
 
-export const goldCaseSourceSchema = z.enum(['manual', 'automatic']);
-export type GoldCaseSource = z.infer<typeof goldCaseSourceSchema>;
-
 export interface GoldCaseRecord {
 	id: string;
 	/** The original session of the gold case. */
@@ -26,7 +23,6 @@ export interface GoldCaseRecord {
 	createdBy: string | null;
 	/** The name of that user. `null` when the user is gone. */
 	createdByName: string | null;
-	source: GoldCaseSource;
 }
 
 export const GOLD_CASE_GOAL_MAX_LENGTH = 1000;

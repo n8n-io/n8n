@@ -50,7 +50,6 @@ const goldRow = (overrides: Partial<GoldCaseRow> = {}) =>
 		userMessages: ['Where is my order?'],
 		goal: null,
 		createdBy: 'user-1',
-		source: 'manual',
 		...overrides,
 	}) as GoldCaseRow;
 
@@ -228,7 +227,6 @@ describe('GoldCaseService', () => {
 				userMessages: [],
 				goal: null,
 				createdBy: 'user-gone',
-				source: 'automatic',
 			}),
 		]);
 		threads.findManyByIds.mockResolvedValue([thread('t-a'), thread('t-b')]);
@@ -251,7 +249,6 @@ describe('GoldCaseService', () => {
 				goal: 'Find the order',
 				createdBy: 'user-1',
 				createdByName: 'Ada Lovelace',
-				source: 'manual',
 			},
 			{
 				id: 'b',
@@ -261,7 +258,6 @@ describe('GoldCaseService', () => {
 				goal: null,
 				createdBy: 'user-gone',
 				createdByName: null,
-				source: 'automatic',
 			},
 		]);
 	});

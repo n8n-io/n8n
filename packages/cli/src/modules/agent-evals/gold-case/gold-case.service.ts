@@ -127,7 +127,7 @@ export class GoldCaseService {
 		];
 		const creators = creatorIds.length > 0 ? await this.users.findManyByIds(creatorIds) : [];
 		const names = new Map(creators.map((creator) => [creator.id, renderAuthor(creator)]));
-		return visible.map(({ id, threadId, state, userMessages, goal, createdBy, source }) => ({
+		return visible.map(({ id, threadId, state, userMessages, goal, createdBy }) => ({
 			id,
 			threadId,
 			state,
@@ -135,7 +135,6 @@ export class GoldCaseService {
 			goal,
 			createdBy,
 			createdByName: (createdBy && names.get(createdBy)) ?? null,
-			source,
 		}));
 	}
 

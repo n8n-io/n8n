@@ -93,7 +93,6 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 				goal: null,
 				createdBy: null,
 				createdByName: null,
-				source: 'manual',
 				...known,
 				threadId,
 				state,

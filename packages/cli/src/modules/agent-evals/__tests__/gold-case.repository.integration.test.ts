@@ -38,12 +38,6 @@ afterAll(async () => {
 });
 
 describe('GoldCaseRepository (integration)', () => {
-	it('gives a new row the source manual', async () => {
-		const row = await newCase(await newAgentId());
-
-		expect(row.source).toBe('manual');
-	});
-
 	it('setGoalIfEmpty writes into a null goal and returns true', async () => {
 		const agentId = await newAgentId();
 		const row = await newCase(agentId);

@@ -33,7 +33,6 @@ const record = (
 	goal,
 	createdBy: null,
 	createdByName: null,
-	source: 'manual',
 });
 
 describe('useAgentGoldCasesStore', () => {
@@ -231,9 +230,9 @@ describe('useAgentGoldCasesStore', () => {
 		expect(store.goldCases.map((item) => item.threadId)).toEqual(['t2']);
 	});
 
-	it('keeps the author and the source of a known record, and defaults them for a new one', async () => {
+	it('keeps the author of a known record, and defaults them for a new one', async () => {
 		listGoldCases.mockResolvedValueOnce([
-			{ ...record('t1', 'rejected'), createdBy: 'u1', createdByName: 'Ada', source: 'automatic' },
+			{ ...record('t1', 'rejected'), createdBy: 'u1', createdByName: 'Ada' },
 		]);
 		const store = useAgentGoldCasesStore();
 		await store.load('project-1', 'agent-1');
@@ -246,12 +245,10 @@ describe('useAgentGoldCasesStore', () => {
 		expect(store.records.find((r) => r.threadId === 't1')).toMatchObject({
 			createdBy: 'u1',
 			createdByName: 'Ada',
-			source: 'automatic',
 		});
 		expect(store.records.find((r) => r.threadId === 't2')).toMatchObject({
 			createdBy: null,
 			createdByName: null,
-			source: 'manual',
 		});
 		expect(store.authorFor('t1')).toBe('Ada');
 		expect(store.authorFor('t2')).toBeNull();

@@ -29,7 +29,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [agent_execution_threads](agent_execution_threads.md) | 25 |  | table |
 | [agent_file_grants](agent_file_grants.md) | 4 |  | table |
 | [agent_files](agent_files.md) | 10 |  | table |
-| [agent_gold_case](agent_gold_case.md) | 10 |  | table |
+| [agent_gold_case](agent_gold_case.md) | 9 |  | table |
 | [agent_history](agent_history.md) | 11 |  | table |
 | [agent_knowledge_dependency](agent_knowledge_dependency.md) | 3 |  | table |
 | [agent_message_queue](agent_message_queue.md) | 10 |  | table |
@@ -875,7 +875,6 @@ erDiagram
   varchar createdBy FK
   TEXT goal
   varchar id PK
-  VARCHAR_16_ source
   varchar_16_ state
   varchar_128_ threadId
   datetime_3_ updatedAt

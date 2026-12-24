@@ -1136,7 +1136,6 @@ export type {
 } from './schemas/agent-evals.schema';
 export {
 	goldCaseStateSchema,
-	goldCaseSourceSchema,
 	GOLD_CASE_GOAL_MAX_LENGTH,
 	GoldCaseGoalDto,
 	GoldCaseStateDto,
@@ -1159,7 +1158,6 @@ export {
 } from './schemas/agent-model-comparison.schema';
 export type {
 	GoldCaseState,
-	GoldCaseSource,
 	GoldCaseRecord,
 	ModelRef,
 	ModelComparisonStatus,
