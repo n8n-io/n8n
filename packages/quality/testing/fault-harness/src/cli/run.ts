@@ -5,7 +5,14 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import type { Scenario } from './manifest';
-import { loadManifest, MANIFEST_PATH, PLAYWRIGHT_DIR, runnersImage, SPEC_DIR } from './manifest';
+import {
+	imageSchema,
+	loadManifest,
+	MANIFEST_PATH,
+	PLAYWRIGHT_DIR,
+	runnersImage,
+	SPEC_DIR,
+} from './manifest';
 import { readReport } from './report';
 import type { Variant } from '../scenario';
 
@@ -41,11 +48,15 @@ export function parseRunArgs(argv: string[], now = new Date()): RunOptions {
 	if (values.variant !== undefined && values.variant !== 'before' && values.variant !== 'after') {
 		throw new Error(`--variant must be before or after\n${USAGE}`);
 	}
+	const afterImage = values['after-image'];
+	if (afterImage !== undefined && !imageSchema.safeParse(afterImage).success) {
+		throw new Error(`--after-image must look like n8nio/n8n:<tag>\n${USAGE}`);
+	}
 	return {
 		scenarios: positionals,
 		runs,
 		variants: values.variant ? [values.variant] : ['before', 'after'],
-		afterImage: values['after-image'],
+		afterImage,
 		out: resolve(
 			values.out ??
 				join(tmpdir(), 'fault-harness-results', now.toISOString().replace(/[:.]/g, '-')),
@@ -85,11 +96,23 @@ export function formatTable(rows: Row[]): string {
 	].join('\n');
 }
 
-function ensureImage(image: string): boolean {
-	if (spawnSync('docker', ['image', 'inspect', image], { stdio: 'ignore' }).status === 0)
-		return true;
+function pullImage(image: string): boolean {
 	console.log(`pulling ${image}`);
 	return spawnSync('docker', ['pull', '-q', image], { stdio: 'inherit' }).status === 0;
+}
+
+function ensureImage(image: string): boolean {
+	return (
+		spawnSync('docker', ['image', 'inspect', image], { stdio: 'ignore' }).status === 0 ||
+		pullImage(image)
+	);
+}
+
+/** Pulls the image and its runners image over any local copy, because a tag such as `nightly` moves. */
+export function refreshImage(image: string): void {
+	for (const name of [image, runnersImage(image)]) {
+		if (!pullImage(name)) console.warn(`could not pull ${name}, a local copy can be out of date`);
+	}
 }
 
 /** The image a variant runs on; `afterImage` replaces only an `after` image that the scenario has. */
@@ -125,6 +148,8 @@ function main() {
 		);
 		process.exit(2);
 	}
+
+	if (options.afterImage && options.variants.includes('after')) refreshImage(options.afterImage);
 
 	mkdirSync(options.out, { recursive: true });
 	const rows: Row[] = [];

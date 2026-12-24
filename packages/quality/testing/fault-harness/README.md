@@ -30,7 +30,7 @@ pnpm scenarios --variant before                    # only the before images
 pnpm scenarios --variant after --after-image n8nio/n8n:nightly   # check a current build for regressions
 ```
 
-A `before` run passes only when it shows the bug as the spec describes. A `before` run that fails for another reason counts as a failure. An image that cannot be pulled shows `image missing` and fails the run. A variant with no image shows `no image` and is skipped. The command exits with a non-zero code when any variant did not pass on every run.
+A `before` run passes only when it shows the bug as the spec describes. A `before` run that fails for another reason counts as a failure. `--after-image` pulls its image and the runners image again on every run, because a tag such as `nightly` moves. An image that cannot be pulled shows `image missing` and fails the run. A variant with no image shows `no image` and is skipped. The command exits with a non-zero code when any variant did not pass on every run.
 
 The `test-fault-harness-nightly.yml` workflow runs the `after` variant of every scenario on the nightly image, so a change that brings a bug back fails the next run.
 

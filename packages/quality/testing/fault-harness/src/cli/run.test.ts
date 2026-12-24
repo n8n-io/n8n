@@ -1,8 +1,18 @@
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import { MANIFEST_PATH, PLAYWRIGHT_DIR } from './manifest';
-import { formatTable, parseRunArgs, runFailed, variantEnv, variantImage } from './run';
+import {
+	formatTable,
+	parseRunArgs,
+	refreshImage,
+	runFailed,
+	variantEnv,
+	variantImage,
+} from './run';
+
+vi.mock('node:child_process', () => ({ spawnSync: vi.fn(() => ({ status: 0 })) }));
 
 const row = { name: 'a', variant: 'before' as const, image: 'n8nio/n8n:1', passed: 2, total: 2 };
 
@@ -44,6 +54,20 @@ describe('formatTable', () => {
 				'a | before | n8nio/n8n:1 | 2/2',
 			].join('\n'),
 		);
+	});
+});
+
+describe('refreshImage', () => {
+	it('pulls both images when Docker already has them', () => {
+		vi.spyOn(console, 'log').mockImplementation(() => {});
+
+		refreshImage('n8nio/n8n:nightly');
+
+		const pulled = vi
+			.mocked(spawnSync)
+			.mock.calls.filter(([, args]) => args?.[0] === 'pull')
+			.map(([, args]) => args?.at(-1));
+		expect(pulled).toEqual(['n8nio/n8n:nightly', 'n8nio/runners:nightly']);
 	});
 });
 
@@ -112,6 +136,12 @@ describe('parseRunArgs', () => {
 
 	it.each(['0', '-1', '1.5', 'x'])('rejects --runs %s', (runs) => {
 		expect(() => parseRunArgs([`--runs=${runs}`])).toThrow('--runs must be a positive integer');
+	});
+
+	it.each(['', 'n8nio/n8n', 'n8nio/runners:nightly'])('rejects --after-image "%s"', (image) => {
+		expect(() => parseRunArgs([`--after-image=${image}`])).toThrow(
+			'--after-image must look like n8nio/n8n:<tag>',
+		);
 	});
 
 	it('rejects an unknown variant', () => {

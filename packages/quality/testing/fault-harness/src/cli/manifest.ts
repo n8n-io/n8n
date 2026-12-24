@@ -7,7 +7,7 @@ export const PLAYWRIGHT_DIR = resolve(__dirname, '..', '..', '..', 'playwright')
 export const SPEC_DIR = join('tests', 'infrastructure', 'fault-harness');
 export const MANIFEST_PATH = join(PLAYWRIGHT_DIR, SPEC_DIR, 'scenarios.json');
 
-const image = z
+export const imageSchema = z
 	.string()
 	.regex(
 		/^[\w./-]+\/n8n:[\w.-]+$/,
@@ -21,8 +21,8 @@ export const scenarioSchema = z
 			.regex(/^[A-Z]+-\d+$/)
 			.optional(),
 		spec: z.string().regex(/\.spec\.ts$/),
-		before: image.nullable(),
-		after: image.nullable(),
+		before: imageSchema.nullable(),
+		after: imageSchema.nullable(),
 		env: z.record(z.string().regex(/^FAULT_HARNESS_[A-Z_]+$/), z.string()).optional(),
 	})
 	.strict();
