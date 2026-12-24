@@ -22,15 +22,9 @@ export default class PromotionEnvironmentAddProject extends BaseCommand {
 				args.id,
 				args.projectId,
 			);
-			if (this.isJsonMode(flags)) {
-				this.output(result, flags);
-				return;
-			}
-			const { warnings = [], ...link } = result;
-			if (!flags.quiet) {
-				for (const warning of warnings) this.logToStderr(`Warning: ${warning.message}`);
-			}
-			this.output(link, flags);
+			const { warnings, ...link } = result;
+			this.printWarnings(warnings, flags);
+			this.output(this.isJsonMode(flags) ? result : link, flags);
 		});
 	}
 }
