@@ -31,7 +31,7 @@ Use these terms in code, comments and reviews. Keep definitions short. Add new t
 | **Live edge, dead edge** | An edge is live if its source step completed and filled the output slot. Otherwise it is dead. |
 | **Loop** | A cycle in the graph that a batch node controls. |
 | **Batch node** | The node that supplies the next items to a loop or ends it. |
-| **Pass** | One trip through a loop. Each pass starts after the previous pass settles. |
+| **Pass** | One trip through a loop. Each pass starts after the previous pass has ended. |
 | **Iteration** | The zero-based pass number of a step. Outside a loop, the iteration is 0. |
 
 ## Executions
@@ -58,9 +58,10 @@ Use these terms in code, comments and reviews. Keep definitions short. Add new t
 | **Graph step** | A step for a node that the graph reaches. The execution, node and iteration uniquely identify it. Only graph steps count toward execution completion. |
 | **Spawned step** | A step for an action. The declaring step, round and action position uniquely identify it. |
 | **Step status** | The state of a step (`StepStatus`): `queued`, `running`, `waiting`, `completed`, `failed`, `skipped` or `cancelled`. |
-| **Settled step** | A `completed`, `failed`, `skipped` or `cancelled` step. Its status and outputs are final. |
+| **Settled step** | A `completed`, `failed`, `skipped` or `cancelled` step. Its worker is done with it, and the orchestrator applies the outcome. A `failed` step can still change: the orchestrator can give it another run. The name is under review (CET-1593). |
+| **Ended step** | A `completed`, `skipped` or `cancelled` step (`ENDED_STEP_STATUSES`). Its status and outputs are final. Planning reads ended steps only. |
 | **Skipped step** | A step the engine creates in the `skipped` state because no incoming edge is live. |
-| **Decidable step** | A step whose predecessors have all settled. The engine can now run or skip it. |
+| **Decidable step** | A step whose predecessors have all ended. The engine can now run or skip it. |
 | **Announce** | Publish a queue message about a step, such as `step:settled`. |
 | **Step executor** | Host code that runs a `v1-node` step. |
 | **Shim** | Code in `@n8n/node-engine-compatibility` that runs v1 nodes and translates v1 calls into engine declarations. |
@@ -72,7 +73,8 @@ Use these terms in code, comments and reviews. Keep definitions short. Add new t
 | Term | Definition |
 | --- | --- |
 | **Wait** | A pause while a step has no outcome. Its status is `waiting`. |
-| **Wait declaration** | A condition that ends a wait (`WaitDeclaration`). Executors can specify a deadline, a request or whichever comes first (`ExecutorWaitDeclaration`). Only the engine declares waits for sub-executions or rounds. |
+| **Wait declaration** | A condition that ends a wait (`WaitDeclaration`). Executors can specify a deadline, a request or whichever comes first (`ExecutorWaitDeclaration`). Only the engine declares waits for sub-executions, rounds or retries. |
+| **Retry wait** | The wait of a failed step before its next run (`RetryWaitDeclaration`). Only the engine declares it. Its deadline runs the node again. |
 | **Resume** | Move a waiting step back to `queued`. |
 | **Resume cause** | A `ResumeCause` records a deadline, a request or the end of a sub-execution. Round completion has no separate `ResumeCause` variant. |
 | **Resume request** | An external request with a resume token, such as a webhook call, form submission or approval. |

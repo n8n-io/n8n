@@ -1190,7 +1190,7 @@ describe('PromotionsGitService (git operations)', () => {
 			{
 				case: 'a push that the Git host could not write',
 				output:
-					"To https://github.com/o/r.git\n!\trefs/heads/main:refs/heads/main\t[remote rejected] (failed to update ref)\nDone\nerror: failed to push some refs to 'https://github.com/o/r.git'",
+					"To https://github.com/o/r.git\n!\trefs/heads/main:refs/heads/main\t[remote rejected] (unable to migrate objects to permanent storage)\nDone\nerror: failed to push some refs to 'https://github.com/o/r.git'",
 				message: GENERIC_FAILURE,
 				rejected: false,
 			},

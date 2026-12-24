@@ -13,7 +13,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
-import { SkillImporter } from '@/modules/n8n-packages/entities/skill/skill-importer';
+import { PackageSkillSnapshots, SkillSnapshotPlanner } from '@/modules/n8n-packages/testing';
 import { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
@@ -553,6 +553,34 @@ describe('Skill source scope moves', () => {
 			const existing = await createSkill({ projectId: to.id, content: { name: 'Existing' } });
 			const service = Container.get(SkillService);
 			const detail = await service.get(ownerUser, existing.id);
+			const planner = Container.get(SkillSnapshotPlanner);
+			const plan = await planner.plan(ownerUser, {
+				conflictPolicy: 'new-version',
+				agents: [],
+				skills: [
+					['skill_new', 'New'],
+					[existing.id, 'Existing'],
+				].map(([id, name]) => {
+					const versionId = randomUUID();
+					return {
+						localId: id,
+						target: { projectId: to.id },
+						skill: {
+							id,
+							scope: 'project',
+							currentVersionId: versionId,
+							snapshots: [
+								{
+									versionId,
+									skill: { name, description: 'Imported', instructions: 'Test' },
+									frontmatter: null,
+								},
+							],
+						},
+					};
+				}),
+			});
+			expect(plan.issues).toEqual([]);
 			const locked = createDeferredPromise();
 			const release = createDeferredPromise();
 			const importing = createDeferredPromise();
@@ -573,32 +601,7 @@ describe('Skill source scope moves', () => {
 				baseSkillHash: detail.skillHash,
 			});
 			await locked.promise;
-			const imported = Container.get(SkillImporter).applyShared(ownerUser, {
-				sharedUsers: new Set(),
-				shared: [
-					{
-						skill: {
-							id: 'skill_new',
-							scope: 'project',
-							skill: { name: 'New', description: 'Test', instructions: 'Test' },
-							frontmatter: null,
-						},
-						target: { projectId: to.id },
-						usedBy: [],
-					},
-					{
-						skill: {
-							id: existing.id,
-							scope: 'project',
-							skill: { name: 'Existing', description: 'Imported', instructions: 'Test' },
-							frontmatter: null,
-						},
-						target: { projectId: to.id },
-						usedBy: [],
-						base: { skillHash: detail.skillHash, versionId: existing.versionId },
-					},
-				],
-			});
+			const imported = Container.get(PackageSkillSnapshots).apply({ user: ownerUser }, plan, []);
 			const refused = expect(imported).rejects.toThrow('changed');
 			try {
 				await importing.promise;

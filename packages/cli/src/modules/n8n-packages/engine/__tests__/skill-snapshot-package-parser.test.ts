@@ -1,7 +1,7 @@
 import { mock } from 'vitest-mock-extended';
 
 import type { PackageReader } from '../../io/package-reader';
-import type { SnapshotPackageManifest } from '../../spec/manifest.schema';
+import type { PackageManifest } from '../../spec/manifest.schema';
 import type { SerializedVersionedSkill } from '../../spec/serialized/skill-snapshot.schema';
 import type { SerializedVersionedAgent } from '../../spec/serialized/versioned-agent.schema';
 import { parseSkillSnapshotPackage } from '../skill-snapshot-package-parser';
@@ -15,9 +15,8 @@ function fixture() {
 		skill: { name: 'Support', description: 'Support rules', instructions: `Revision ${index}` },
 		frontmatter: { revision: index },
 	}));
-	const skill: SerializedVersionedSkill = {
+	const skill: Omit<SerializedVersionedSkill, 'scope'> = {
 		id: 'support',
-		scope: 'project',
 		currentVersionId: currentId,
 		snapshots,
 	};
@@ -34,8 +33,8 @@ function fixture() {
 			skills: [{ type: 'skill', id: skill.id, versionId: historicalId }],
 		},
 	};
-	const manifest: SnapshotPackageManifest = {
-		packageFormatVersion: '3',
+	const manifest: PackageManifest = {
+		packageFormatVersion: '1',
 		sourceId: 'source',
 		sourceN8nVersion: '3.6.0',
 		agents: [{ id: agent.id, name: agent.name, target: 'agents/support' }],
@@ -54,6 +53,25 @@ function fixture() {
 	return { manifest, skill, agent, reader, files };
 }
 
+it.each(['projects/unknown/skills/support', 'skills/nested/support', 'project/skills/support'])(
+	'rejects a Skill without one owning scope at %s',
+	async (target) => {
+		const { manifest, files, reader, skill } = fixture();
+		manifest.projects = [{ id: 'one', name: 'One', target: 'projects/one' }];
+		manifest.skills![0].target = target;
+		files[`${target}/skill.json`] = skill;
+		await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow('Skill placement');
+	},
+);
+
+it('rejects two projects that claim the same Skill directory', async () => {
+	const { manifest, files, reader, skill } = fixture();
+	manifest.projects = ['one', 'two'].map((id) => ({ id, name: id, target: 'projects/shared' }));
+	manifest.skills![0].target = 'projects/shared/skills/support';
+	files['projects/shared/skills/support/skill.json'] = skill;
+	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow('Skill placement');
+});
+
 it('resolves shared pins and followers without changing their binding mode', async () => {
 	const { manifest, skill, agent, reader, files } = fixture();
 	manifest.agents?.push({ id: 'follower', name: 'Follower', target: 'agents/follower' });
@@ -65,7 +83,7 @@ it('resolves shared pins and followers without changing their binding mode', asy
 	manifest.agents?.push({ id: 'shared-pin', name: 'Shared pin', target: 'agents/shared-pin' });
 	files['agents/shared-pin/agent.json'] = { ...agent, id: 'shared-pin' };
 	const parsed = await parseSkillSnapshotPackage(reader);
-	expect(parsed.skills).toEqual([skill]);
+	expect(parsed.skills).toEqual([{ ...skill, scope: 'instance' }]);
 	expect(parsed.agents.map(({ config }) => config?.skills)).toEqual([
 		agent.config?.skills,
 		[{ type: 'skill', id: skill.id }],
@@ -77,7 +95,9 @@ it('accepts a historical-only export without the source current snapshot', async
 	const { skill, reader } = fixture();
 	delete skill.currentVersionId;
 	skill.snapshots.pop();
-	expect((await parseSkillSnapshotPackage(reader)).skills).toEqual([skill]);
+	expect((await parseSkillSnapshotPackage(reader)).skills).toEqual([
+		{ ...skill, scope: 'instance' },
+	]);
 });
 
 it('accepts a directly selected Skill with its current snapshot', async () => {
@@ -86,7 +106,7 @@ it('accepts a directly selected Skill with its current snapshot', async () => {
 	delete manifest.agents;
 	expect(await parseSkillSnapshotPackage(reader)).toEqual({
 		manifest,
-		skills: [skill],
+		skills: [{ ...skill, scope: 'instance' }],
 		agents: [],
 	});
 });
@@ -155,7 +175,7 @@ it.each(['scope', 'frontmatter', 'files'] as const)('rejects invalid Skill %s', 
 	const { reader, files, skill } = fixture();
 	files['skills/support/skill.json'] = {
 		...skill,
-		...(field === 'scope' ? { scope: 'invalid' } : {}),
+		...(field === 'scope' ? { scope: 'project' } : {}),
 		snapshots: skill.snapshots.map((snapshot) => ({
 			...snapshot,
 			...(field === 'frontmatter' ? { frontmatter: [] } : {}),

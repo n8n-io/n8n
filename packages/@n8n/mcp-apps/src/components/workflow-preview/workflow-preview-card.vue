@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { N8nSpinner } from '@n8n/design-system';
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import type { WorkflowPreviewData } from '@mcp-apps/apps/workflow-preview/types';
 import { useI18n } from '@mcp-apps/i18n';
@@ -20,6 +20,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
 	open: [];
+	frameBlocked: [];
 	previewCrash: [message?: string];
 	previewError: [message: string];
 	previewSentChange: [value: boolean];
@@ -29,31 +30,22 @@ const { t } = useI18n();
 
 // Give the embedded editor enough time to load and emit its postMessage handshake.
 const PREVIEW_READY_TIMEOUT_MS = 8000;
-const previewReady = ref(false);
-const previewReadyOrigin = ref<string>();
 const iframeRef = ref<HTMLIFrameElement>();
 let previewReadyTimeout: ReturnType<typeof setTimeout> | undefined;
 
 watch(
 	() => [props.previewUrl, props.workflow] as const,
 	() => {
-		previewReady.value = false;
-		previewReadyOrigin.value = undefined;
 		emit('previewSentChange', false);
 		clearPreviewReadyTimeout();
 
 		previewReadyTimeout = setTimeout(() => {
-			if (!previewReady.value) {
-				emit('previewError', t('workflowPreview.error.previewUnavailable'));
-			}
+			previewReadyTimeout = undefined;
+			emit('previewError', t('workflowPreview.error.previewUnavailable'));
 		}, PREVIEW_READY_TIMEOUT_MS);
 	},
 	{ immediate: true },
 );
-
-watch([previewReady, () => props.workflow], () => {
-	void maybeSendWorkflowToPreview();
-});
 
 function clearPreviewReadyTimeout() {
 	if (!previewReadyTimeout) return;
@@ -61,15 +53,8 @@ function clearPreviewReadyTimeout() {
 	previewReadyTimeout = undefined;
 }
 
-async function maybeSendWorkflowToPreview() {
-	const iframe = iframeRef.value;
-	const previewOrigin = previewReadyOrigin.value;
-	if (!iframe?.contentWindow || !previewOrigin || !previewReady.value || props.previewSent) {
-		return;
-	}
-
-	await nextTick();
-	iframe.contentWindow.postMessage(
+function sendWorkflowToPreview(frame: Window, previewOrigin: string) {
+	frame.postMessage(
 		JSON.stringify({
 			command: 'openWorkflow',
 			workflow: props.workflow,
@@ -91,20 +76,17 @@ function getPreviewOrigin() {
 }
 
 function handlePreviewMessage(event: MessageEvent) {
-	if (event.source !== iframeRef.value?.contentWindow) return;
+	const frame = iframeRef.value?.contentWindow;
+	if (!frame || event.source !== frame || event.origin !== getPreviewOrigin()) return;
 
 	const message = readJsonMessage(event.data);
 	if (!message) return;
 
 	if (message.command === 'n8nReady') {
-		if (event.origin === 'null') return;
-
-		previewReadyOrigin.value = event.origin;
-		previewReady.value = true;
+		if (previewReadyTimeout === undefined) return;
 		clearPreviewReadyTimeout();
+		sendWorkflowToPreview(frame, event.origin);
 	} else if (message.command === 'error') {
-		if (event.origin !== previewReadyOrigin.value && event.origin !== getPreviewOrigin()) return;
-
 		emit('previewCrash', getPreviewErrorMessage(message));
 	}
 }
@@ -115,11 +97,24 @@ function getPreviewErrorMessage(message: Record<string, unknown>) {
 	return undefined;
 }
 
+function handlePolicyViolation(event: SecurityPolicyViolationEvent) {
+	if (previewReadyTimeout === undefined) return;
+	if (event.disposition !== 'enforce' || event.effectiveDirective !== 'frame-src') return;
+	const origin = getPreviewOrigin();
+	// Browsers can omit the path of a blocked cross-origin URL.
+	if (origin && (event.blockedURI === origin || event.blockedURI.startsWith(`${origin}/`))) {
+		clearPreviewReadyTimeout();
+		emit('frameBlocked');
+	}
+}
+
 onMounted(() => {
+	document.addEventListener('securitypolicyviolation', handlePolicyViolation);
 	window.addEventListener('message', handlePreviewMessage);
 });
 
 onBeforeUnmount(() => {
+	document.removeEventListener('securitypolicyviolation', handlePolicyViolation);
 	window.removeEventListener('message', handlePreviewMessage);
 	clearPreviewReadyTimeout();
 });

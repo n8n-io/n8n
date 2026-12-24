@@ -26,6 +26,7 @@ describe('PrometheusAgentQueueMetricsService', () => {
 		bridge.record({ type: 'turn-started', location: 'worker' });
 		bridge.record({ type: 'turn-started', location: 'worker' });
 		bridge.record({ type: 'relay-dropped', channel: 'stream' });
+		bridge.record({ type: 'turn-timed-out' });
 		bridge.record({ type: 'turn-held', reason: 'main-at-limit' });
 		bridge.record({ type: 'turn-held', reason: 'main-memory-high' });
 		bridge.record({ type: 'stream-skipped', reason: 'main-memory-high' });
@@ -34,6 +35,7 @@ describe('PrometheusAgentQueueMetricsService', () => {
 
 		expect(await valueOf('n8n_agent_turns_started_total', { location: 'worker' })).toBe(2);
 		expect(await valueOf('n8n_agent_relays_dropped_total', { channel: 'stream' })).toBe(1);
+		expect(await valueOf('n8n_agent_turns_timed_out_total')).toBe(1);
 		for (const reason of ['main-at-limit', 'main-memory-high']) {
 			expect(await valueOf('n8n_agent_turns_held_total', { reason })).toBe(1);
 		}

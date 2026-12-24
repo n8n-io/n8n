@@ -10,6 +10,7 @@ import N8nTabs from './Tabs.vue';
 export default {
 	title: 'Core/Tabs',
 	component: N8nTabs,
+	tags: ['visual'],
 	argTypes: {
 		variant: {
 			control: 'select',
@@ -91,6 +92,11 @@ Default.args = {
 	orientation: 'horizontal',
 	justified: false,
 	showBorder: false,
+};
+Default.parameters = {
+	visual: {
+		states: [{ name: 'hover', action: 'hover', selector: '[role="tab"][data-state="inactive"]' }],
+	},
 };
 
 export const WithTrailingCounters: StoryFn = () => ({

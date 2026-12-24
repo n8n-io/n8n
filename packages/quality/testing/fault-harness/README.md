@@ -101,13 +101,27 @@ Checks are plain data. `s.verify` takes `before`, `after` and `always` lists of 
 
 To add the scenario to `pnpm scenarios`, give it an entry in `scenarios.json`. The key is the scenario name, in lower case with dashes. The entry names the `spec` file, the released `before` and `after` images (`null` when no release has the fix yet), the `issue` it reproduces, and optionally `env` values whose names start with `FAULT_HARNESS_`. Two entries can share one spec and differ only in `env`; the external runner variants do this with `FAULT_HARNESS_RUNNERS=external`.
 
-When a spec hooks a method for the first time, add it to `src/hooks/catalogue.ts`, with `since` if older releases do not have it. A unit test fails when a spec hooks a method the catalogue does not list.
+When a spec hooks a method for the first time, add it to `src/hooks/catalogue.ts`, with `since` if older releases do not have it. A unit test fails when a spec hooks a method the catalogue does not list. The catalogue does not list the engine v2 chaos hooks. The stack start fails when one of them is not installed.
+
+## Chaos runs
+
+`pnpm chaos` starts a stack with one main and two workers, sends a steady webhook workload, and applies a random schedule of faults chosen from a seed. A fault can kill or stop a process, freeze it, delay or cut its link to Postgres or Redis, or arm a hook for a while that makes a worker fail a job or report a lock renewal as failed, so Bull stops renewing that job. Two faults on one container never overlap in time. Each 2.5 s, one more request starts an execution that runs for twice the Bull lock, so a renewal that fails early in the job lets its lock expire. The settle wait starts after the length of such a job. After the schedule, the run checks that every execution finished, no accepted request was lost, no run wrote its row twice, every successful run wrote its row, no execution crashed unless a kill fault ran, and the queue drained.
+
+```bash
+TEST_IMAGE_N8N=n8nio/n8n:2.42.2 pnpm chaos                       # random seed
+TEST_IMAGE_N8N=n8nio/n8n:2.42.2 pnpm chaos --seed 1234 --shrink  # replay a seed and shrink it
+TEST_IMAGE_N8N=n8nio/n8n:2.42.2 pnpm chaos --schedule shrunk.json # run a saved schedule
+```
+
+`pnpm chaos --engine in-process` or `--engine remote` runs the same workload on engine v2 instead, without the long jobs. The stack has one main and no workers; in remote mode it also has the `n8n engine` container with its own Postgres, and Redis. Hook faults fail an engine store call (the execution load in the start handler, the step claim in the ready handler, or the step load in the settled handler), or, in remote mode, kill the engine container just after a step completes. Freeze faults hit the main and, in remote mode, the engine container. Kill and stop faults hit only the engine container, because a restarted container gets a new host port and the REST client keeps the old one. So in-process mode leaves `kill` and `stop` out of the default `--kinds`, and rejects them. Network faults slow or cut the links between the main, the engine, their Postgres databases and Redis. After the schedule, the run reads the `n8n_engine` database and checks that every accepted request started exactly one execution, every execution reached a final status, no execution is `running` with no queued, running or waiting step, and no run wrote its row twice. The profile divides the engine reconciliation interval, its stale thresholds for queued and running work, and its wait sweep interval by 30, with `set` hooks. The engine then checks for stale work every 2 s, repairs a queued execution or step after 2 s, and fails a step left `running` by a crash after 20 s. So `--settle` defaults to 60 s here. Only an image that has the running-step repair (CAT-2938) repairs a step left `running`. On an older image such a step stays `running`, and a kill that lands while a step runs stays a violation.
+
+The run prints its seed and the schedule first. At the end it prints the command that replays the same image, schedule and workload. A schedule file can hold only faults that the generator can pick for the stack. For example, the run rejects a `kill` or `stop` on the main before it starts the stack. The command exits with a non-zero code when an invariant fails or a fault could not be applied. The run also lists each hook fault that no call hit while it was armed. It counts the hits of the point in the container log before the arm and after the disarm. Such a fault does not fail the run, but the run did not test it. With `--shrink`, a failing run removes faults one at a time while the schedule still fails. It stops when no single removal keeps the schedule failing, or when the budget runs out. The result is locally minimal, not always the smallest failing schedule, and it can be the empty schedule. The shrinker prints one line for each candidate run. It writes the result to `seed-<seed>-shrunk-<time>.json` in the output folder and prints the command that runs it with `--schedule`. A candidate fails only when it breaks an invariant that the first run broke. A seed fixes the schedule but not the outcome, because Docker timing still varies. So the shrinker runs each candidate up to `--repeats` times, stops early when the outcome is certain, and keeps the candidate only when it fails at least `--min-failures` times. The first run writes its logs and a `record.json` to `fault-harness-chaos/` under your system temporary directory, or to `--out`. The `record.json` also holds the run options. The shrink runs write no logs and no record, so replay the shrunk schedule to get them. Run `pnpm chaos --help` for the other options.
 
 ## How it works
 
 The harness builds on the `n8n-containers` stacks. It loads a preload script into every n8n process through `NODE_OPTIONS`. The preload wraps the methods named in the hook specs as their files load. The test arms and releases hooks by writing files inside the container. It reads hits from `[fault-harness]` lines in the container log. Signals, freezes and restarts use `docker kill`, `docker pause` and `docker start`. Network faults run `tc netem` in a short-lived sidecar that shares the network of the sender container. The harness builds the `n8n-fault-harness/netem` image on first use.
 
-`HarnessStack.start` starts a stack with its hooks. The stack has a REST client (`harness.api`), a Postgres probe (`harness.db`) and a Redis probe (`harness.redis`). The `scale` option divides the Bull lock, lock renewal and stall timeouts and the graceful shutdown window. A test that waits for a stalled job then takes seconds, not minutes. `scale` must be 1 or more. `env` can override any single value. `chain(name, nodes)` builds a workflow that runs the nodes in order, from `nodes.webhook` and `nodes.code`.
+`HarnessStack.start` starts a stack with its hooks. The stack has a REST client (`harness.api`), a Postgres probe (`harness.db`) and a Redis probe (`harness.redis`). The `engine` option runs engine v2 in the main (`in-process`) or in its own container (`container`, reached with `harness.engine()`), and `harness.engineDb` reads the engine database. `chain(name, nodes, ENGINE_V2_SETTINGS)` builds a workflow that runs on engine v2. The `scale` option divides the Bull lock, lock renewal and stall timeouts and the graceful shutdown window. A test that waits for a stalled job then takes seconds, not minutes. `scale` must be 1 or more. `env` can override any single value. `chain(name, nodes)` builds a workflow that runs the nodes in order, from `nodes.webhook` and `nodes.code`.
 
 Single-main stacks start with an empty licence, so a licence in your shell cannot change their results. A licence that the test sets in `env` still applies.
 
@@ -130,7 +144,7 @@ A hook wraps one method in a compiled n8n file. By default it pauses the call un
 | `returns` | Value that a `drop` resolves with |
 | `preserve` | For a `fault` after the call: methods to copy from the original return value onto the rejected promise |
 | `values` | For a `set` hook: JSON values to write onto the `target` object, such as `{ runningStepMs: 20000 }`. Each key must already be a writable data property of the target, so write a constant on the module that defines it, not on an `index.js` that re-exports it through a getter. Otherwise the hook logs `missing` and writes nothing. The only other fields a `set` hook takes are `point`, `file`, `roles`, `lazy` and `optional` |
-| `roles`, `lazy` | Containers that must show the hook installed before the test starts (`main` or `worker`; default `worker`); `lazy` skips that check for a file that loads only on first use |
+| `roles`, `lazy` | Containers that must show the hook installed before the test starts (`main`, `worker` or `engine`; default `worker`); `lazy` skips that check for a file that loads only on first use |
 | `optional` | For a file that older images do not have: the install check passes when the file never loads, and still fails when it loads without the method or keys |
 
 Paths in `where` and `detail` start at `args`, `this`, `scope.args` or `result`. If a `where` path throws, the hook logs `error` and the call runs as normal. A paused call continues by itself after two minutes if the test never releases it.
@@ -149,7 +163,7 @@ A test with shortened timeouts shows the mechanism of a bug, not its timing in p
 
 ## Clean up
 
-The tests call `stopAllStacks` after each test. If a process dies before that, remove what is left:
+The tests call `stopAllStacks` after each test, and `pnpm chaos` calls it on Ctrl-C. If a process dies before that, remove what is left:
 
 ```bash
 docker ps -aq --filter 'name=^harness-' | xargs docker rm -f
@@ -163,4 +177,4 @@ pnpm test                                  # unit tests, no Docker
 pnpm --filter @n8n/fault-harness test:docker    # contract tests against real stacks
 ```
 
-The Docker tests start real stacks one at a time. The smoke test runs on `n8nio/n8n:2.42.2`, or on the image in `TEST_IMAGE_N8N`. The network test checks that a delay, a cut and a restore change the link from a main to Postgres.
+The Docker tests start real stacks one at a time. The smoke test runs on `n8nio/n8n:2.42.2`, or on the image in `TEST_IMAGE_N8N`. The network test checks that a delay, a cut and a restore change the link from a main to Postgres. The workload test checks that a healthy stack records one effect for each accepted request.
