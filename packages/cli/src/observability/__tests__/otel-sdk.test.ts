@@ -251,7 +251,7 @@ describe('OtelSdk', () => {
 			expect(flushingProcessor.onEnd).not.toHaveBeenCalled();
 		});
 
-		it('does not replace or gate a tracer provider that another setup registered first', async () => {
+		it('does not replace a tracer provider that another setup registered first', async () => {
 			const foreignExporter = new InMemorySpanExporter();
 			new NodeTracerProvider({
 				spanProcessors: [new SimpleSpanProcessor(foreignExporter)],
@@ -674,6 +674,36 @@ describe('OtelSdk', () => {
 				).toBe(internalSentry);
 			},
 		);
+
+		it.each([true, false])(
+			'gives another OTel setup no internal-feature spans, and all other spans (switch: %s)',
+			(internalSentry) => {
+				const foreignExporter = new InMemorySpanExporter();
+				new NodeTracerProvider({
+					spanProcessors: [new SimpleSpanProcessor(foreignExporter)],
+				}).register();
+
+				createSdk({ internalSentry }).start();
+				for (const name of ['internal-feature', 'n8n-workflow', 'some-library']) {
+					trace.getTracer(name).startSpan('span').end();
+				}
+
+				expect(
+					foreignExporter.getFinishedSpans().map((span) => span.instrumentationScope.name),
+				).toEqual(['n8n-workflow', 'some-library']);
+			},
+		);
+
+		it('warns that no internal traces go to Sentry when OTEL_SDK_DISABLED is true', () => {
+			process.env.OTEL_SDK_DISABLED = 'true';
+
+			createSdk({ internalSentry: true }).start();
+
+			expect(logger.warn).toHaveBeenCalledTimes(2);
+			expect(logger.warn).toHaveBeenLastCalledWith(
+				'OTEL_SDK_DISABLED is true, so n8n sends no internal traces to Sentry',
+			);
+		});
 	});
 
 	describe('startObservability', () => {

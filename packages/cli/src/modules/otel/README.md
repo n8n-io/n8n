@@ -29,8 +29,9 @@ Only these tracers export spans:
 - A change to the OTel settings applies without a restart. The opt-in env vars above need one.
 - `OTEL_SDK_DISABLED=true` turns off all of OTel.
 - When another OTel setup is already registered at startup, for example with
-  `NODE_OPTIONS=--require @opentelemetry/auto-instrumentations-node/register`, n8n leaves it
-  alone. Workflow spans then go to that setup, and the n8n OTel settings have no effect.
+  `NODE_OPTIONS=--require @opentelemetry/auto-instrumentations-node/register`, n8n does not
+  replace it. Workflow spans then go to that setup, and the n8n OTel settings have no effect.
+  n8n turns off only the tracers of the internal sources there.
 - Workflow spans never join a trace that is active in the process. An inbound `traceparent`
   header still sets the parent.
 - n8n sends `traceparent` on outbound requests only when OTel is on and
