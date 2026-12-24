@@ -50,6 +50,14 @@ describe('PrometheusLeaseMetricsService', () => {
 		promClient.register.clear();
 	});
 
+	it.each([true, false])(
+		'is enabled only when lease metrics are on (%s)',
+		(includeLeaseMetrics) => {
+			config.includeLeaseMetrics = includeLeaseMetrics;
+			expect(collector.enabled).toBe(includeLeaseMetrics);
+		},
+	);
+
 	describe('before init', () => {
 		it('is not recording', () => {
 			expect(metrics.recording).toBe(false);

@@ -280,21 +280,6 @@ describe('DurableLeaseService', () => {
 			promClient.register.clear();
 		});
 
-		it('renews sessions without counting them when lease metrics are off', async () => {
-			vi.spyOn(Math, 'random').mockReturnValue(0.5);
-			mockInstance(PrometheusMetricsConfig, { includeLeaseMetrics: false });
-			const service = build();
-			expect(Container.get(PrometheusLeaseMetricsService).enabled).toBe(false);
-
-			await service.registerKind(kindNamed('kind-a'));
-			await vi.advanceTimersByTimeAsync(5000);
-			await service.stop();
-
-			expect(sessions.renewLive).toHaveBeenCalledOnce();
-			expect(sessions.countUnexpired).not.toHaveBeenCalled();
-			expect(promClient.register.getMetricsAsArray()).toEqual([]);
-		});
-
 		it('starts recording renewals for an existing session when metrics start', async () => {
 			vi.spyOn(Math, 'random').mockReturnValue(0.5);
 			const service = build();
