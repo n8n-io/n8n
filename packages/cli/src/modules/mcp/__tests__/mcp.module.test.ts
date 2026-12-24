@@ -7,9 +7,22 @@ import { McpProtectedResource } from '../mcp-protected-resource';
 import { McpModule } from '../mcp.module';
 import { McpSettingsController } from '../mcp.settings.controller';
 
+const collectorModuleLoaded = vi.hoisted(() => vi.fn());
+
+vi.mock('../prometheus-mcp-post-save-metrics.service', () => {
+	collectorModuleLoaded();
+	return {
+		PrometheusMcpPostSaveMetricsService: class PrometheusMcpPostSaveMetricsService {},
+	};
+});
+
 vi.mock('../mcp.controller', () => ({}));
 
 describe('McpModule', () => {
+	beforeEach(() => {
+		collectorModuleLoaded.mockClear();
+	});
+
 	it('refreshes the MCP settings when the license certificate changes', async () => {
 		const license = mockInstance(License);
 		const settingsController = mockInstance(McpSettingsController);
@@ -21,5 +34,14 @@ describe('McpModule', () => {
 		onCertRefresh('cert');
 
 		expect(settingsController.refreshMcpModuleSettings).toHaveBeenCalledTimes(1);
+	});
+
+	it('loads the metrics collector only when Prometheus requests it', async () => {
+		expect(collectorModuleLoaded).not.toHaveBeenCalled();
+
+		const [collector] = await new McpModule().prometheusMetrics();
+
+		expect(collectorModuleLoaded).toHaveBeenCalledOnce();
+		expect(collector.name).toBe('PrometheusMcpPostSaveMetricsService');
 	});
 });

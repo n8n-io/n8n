@@ -21,6 +21,15 @@ import { Server } from '@/server';
 import { ApiKeyAuthStrategy } from '@/services/api-key-auth.strategy';
 import { SessionCookieAuthStrategy } from '@/services/session-cookie-auth.strategy';
 
+const mcpMetricsCollectorLoaded = vi.hoisted(() => vi.fn());
+
+vi.mock('@/modules/mcp/prometheus-mcp-post-save-metrics.service', () => {
+	mcpMetricsCollectorLoaded();
+	return {
+		PrometheusMcpPostSaveMetricsService: class PrometheusMcpPostSaveMetricsService {},
+	};
+});
+
 vi.mock('@/public-api', () => ({
 	loadPublicApiVersions: async () => ({
 		apiRouters: [(_req: Request, _res: Response, next: NextFunction) => next()],
@@ -64,6 +73,12 @@ describe('Server', () => {
 			mock<EventService>(),
 			mock<InstanceSettings>({ isMultiMain: false }),
 		).configure();
+
+	it('does not load the MCP metrics collector when Prometheus is disabled', async () => {
+		await configure();
+
+		expect(mcpMetricsCollectorLoaded).not.toHaveBeenCalled();
+	});
 
 	it('fails startup if Prometheus discovery fails', async () => {
 		Container.get(GlobalConfig).endpoints.metrics.enable = true;
