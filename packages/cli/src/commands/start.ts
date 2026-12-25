@@ -21,13 +21,11 @@ import { Container } from '@n8n/di';
 import { McpServer } from '@n8n/n8n-nodes-langchain/mcp/core';
 import { sleep } from '@n8n/utils/sleep';
 import glob from 'fast-glob';
-import { createReadStream, createWriteStream, existsSync } from 'fs';
-import { mkdir } from 'fs/promises';
+import { existsSync } from 'fs';
+import { mkdir, readFile, rm, writeFile } from 'fs/promises';
 import { BinaryDataConfig } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
 import path from 'path';
-import replaceStream from 'replacestream';
-import { pipeline } from 'stream/promises';
 import { z } from 'zod/v3';
 
 import { ActiveExecutions } from '@/active-executions';
@@ -168,7 +166,6 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	private async generateStaticAssets() {
-		// Read the index file and replace the path placeholder
 		const n8nPath = this.globalConfig.path;
 		const hooksUrls = this.globalConfig.externalFrontendHooksUrls;
 
@@ -182,35 +179,44 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		const closingTitleTag = '</title>';
 		const { staticCacheDir } = this.instanceSettings;
-		const compileFile = async (fileName: string) => {
-			const filePath = path.join(EDITOR_UI_DIST_DIR, fileName);
-			if (/(index\.html)|.*\.(js|css)/.test(filePath) && existsSync(filePath)) {
-				const destFile = path.join(staticCacheDir, fileName);
-				await mkdir(path.dirname(destFile), { recursive: true });
-				const streams = [
-					createReadStream(filePath, 'utf-8'),
-					replaceStream('%CONFIG_TAGS%', this.generateConfigTags(), { ignoreCase: false }),
-					replaceStream('/{{BASE_PATH}}/', n8nPath, { ignoreCase: false }),
-					replaceStream('/%7B%7BBASE_PATH%7D%7D/', n8nPath, { ignoreCase: false }),
-					replaceStream('/%257B%257BBASE_PATH%257D%257D/', n8nPath, { ignoreCase: false }),
-				];
-				if (filePath.endsWith('index.html')) {
-					streams.push(
-						replaceStream('{{REST_ENDPOINT}}', this.globalConfig.endpoints.rest, {
-							ignoreCase: false,
-						}),
-						replaceStream(closingTitleTag, closingTitleTag + scriptsString, {
-							ignoreCase: false,
-						}),
-					);
-				}
-				streams.push(createWriteStream(destFile, 'utf-8'));
-				return await pipeline(streams);
-			}
+		const replacements: [string, string][] = [
+			['%CONFIG_TAGS%', this.generateConfigTags()],
+			['/{{BASE_PATH}}/', n8nPath],
+			['/%7B%7BBASE_PATH%7D%7D/', n8nPath],
+			['/%257B%257BBASE_PATH%257D%257D/', n8nPath],
+		];
+		const replacePlaceholders = (content: string, pairs: [string, string][]): string =>
+			pairs.reduce(
+				(result, [placeholder, value]) => result.replaceAll(placeholder, () => value),
+				content,
+			);
+		const writeCachedFile = async (fileName: string, content: string): Promise<void> => {
+			const destFile = path.join(staticCacheDir, fileName);
+			await mkdir(path.dirname(destFile), { recursive: true });
+			await writeFile(destFile, content, 'utf-8');
 		};
 
+		const indexPath = path.join(EDITOR_UI_DIST_DIR, 'index.html');
+		if (existsSync(indexPath)) {
+			const source = await readFile(indexPath, 'utf-8');
+			const content = replacePlaceholders(source, [
+				...replacements,
+				['{{REST_ENDPOINT}}', this.globalConfig.endpoints.rest],
+				[closingTitleTag, closingTitleTag + scriptsString],
+			]);
+			await writeCachedFile('index.html', content);
+		}
+
 		const files = await glob('**/*.{css,js}', { cwd: EDITOR_UI_DIST_DIR });
-		await Promise.all([compileFile('index.html'), ...files.map(compileFile)]);
+		for (const fileName of files) {
+			const source = await readFile(path.join(EDITOR_UI_DIST_DIR, fileName), 'utf-8');
+			const content = replacePlaceholders(source, replacements);
+			if (content === source) {
+				await rm(path.join(staticCacheDir, fileName), { force: true });
+			} else {
+				await writeCachedFile(fileName, content);
+			}
+		}
 	}
 
 	async init() {
