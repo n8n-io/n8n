@@ -22,6 +22,8 @@ import {
 	NODE_CREATOR_OPEN_SOURCES,
 	TIME_SAVED_NODE_TYPE,
 	EXECUTE_WORKFLOW_NODE_TYPE,
+	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+	ERROR_TRIGGER_NODE_TYPE,
 } from '@/app/constants';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 
@@ -664,6 +666,14 @@ const mcpToggleDisabled = computed(() => {
 
 const mcpToggleTooltip = computed(() => {
 	return i18n.baseText('workflowSettings.availableInMCP.tooltip');
+});
+
+const isTimeSavedSupported = computed(() => {
+	return !workflowDocumentStore.value.allNodes.some(
+		(node) =>
+			node.disabled !== true &&
+			(node.type === EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE || node.type === ERROR_TRIGGER_NODE_TYPE),
+	);
 });
 
 const savedTimeNodes = computed(() => {
@@ -2202,6 +2212,7 @@ onBeforeUnmount(() => {
 						</N8nSettingsRowGroup>
 					</N8nSettingsSection>
 					<N8nSettingsSection
+						v-if="isTimeSavedSupported"
 						:class="$style.section"
 						:title="i18n.baseText('workflowSettings.sections.insights')"
 					>
