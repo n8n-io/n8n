@@ -250,8 +250,10 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			id: sourceId,
 			name: z.string(),
 			consumers: consumersSchema,
-			/** Every change that the import would make, destructive or not. */
-			changes: z.array(promotionDataTableChangeSchema).min(1),
+			changes: z.array(promotionDataTableChangeSchema).meta({
+				description:
+					'Every change that the import would make, destructive or not. Empty when the user cannot read the data table.',
+			}),
 		})
 		.meta({ id: 'PromotionDataTableDestructiveChangeConflict' }),
 	/** The import refuses these workflows. `reason` holds the import detail, for logs and support. */

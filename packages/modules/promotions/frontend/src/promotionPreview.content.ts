@@ -38,6 +38,8 @@ export function sideState<Detail extends PromotionResourceDetail>(
 }
 
 export function hasUnreadableSide(detail: PromotionResourceDetail): boolean {
+	// The user cannot read this data table, so nothing is wrong with the file.
+	if (detail.type === 'dataTable' && detail.columnsHidden) return false;
 	return (
 		sideState(detail, 'before').kind === 'unreadable' ||
 		sideState(detail, 'after').kind === 'unreadable'

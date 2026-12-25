@@ -803,7 +803,11 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 									</N8nText>
 								</td>
 								<td>
-									<N8nText step="xs" color="text-base">{{ removedColumns(table.changes) }}</N8nText>
+									<N8nText step="xs" color="text-base">{{
+										table.changes.length > 0
+											? removedColumns(table.changes)
+											: i18n.baseText('promotions.preview.dataTable.columnsHidden')
+									}}</N8nText>
 								</td>
 							</tr>
 						</tbody>

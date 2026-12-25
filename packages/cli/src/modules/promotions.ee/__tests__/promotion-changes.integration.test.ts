@@ -1333,7 +1333,7 @@ describe('resources in the preview', () => {
 		]);
 	}, 60_000);
 
-	it('shows the local schema of a data table on Apply only to a role that can read data tables', async () => {
+	it('hides the columns of a data table on Apply from a role that cannot read data tables, which can still confirm the change', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Orders', owner);
 		const tables = Container.get(DataTableService);
@@ -1358,6 +1358,7 @@ describe('resources in the preview', () => {
 				'workflow:read',
 				'workflow:export',
 				'workflow:update',
+				'dataTable:update',
 			],
 			{ roleType: 'project' },
 		);
@@ -1380,6 +1381,7 @@ describe('resources in the preview', () => {
 			const inPreview = preview.resources.find(({ key }: PromotionResource) => key === tableKey);
 			return {
 				revision: preview.revision,
+				source: { ...preview.source, commitSha: preview.commitSha },
 				previewed: inPreview.revision,
 				detailed: details.details[0].revision,
 				details: JSON.stringify(details),
@@ -1397,12 +1399,13 @@ describe('resources in the preview', () => {
 
 		const shownToMember = await shownTo(member);
 		expect(shownToMember.details).not.toContain('localOnly');
+		expect(shownToMember.details).toContain('"columnsHidden":true');
 		const conflict = {
 			kind: 'data-table',
-			code: 'data-table-conflict',
+			code: 'destructive-change',
 			id: table.id,
 			name: 'Orders',
-			reason: 'schema-incompatible',
+			changes: [],
 			consumers: [
 				{
 					project: { id: project.id, name: 'Orders' },
@@ -1416,7 +1419,22 @@ describe('resources in the preview', () => {
 		expect(shownToMember.previewed).toEqual(shownToOwner.previewed);
 		expect(shownToMember.detailed).toEqual(shownToOwner.previewed);
 		await tables.addColumn(table.id, project.id, { name: 'addedLater', type: 'number' });
-		expect((await shownTo(member)).revision).not.toBe(shownToMember.revision);
+		const afterChange = await shownTo(member);
+		expect(afterChange.revision).not.toBe(shownToMember.revision);
+
+		const { body: applied } = await server
+			.publicApiAgentWithCookie(member)
+			.post(`/promotions/projects/${project.id}/apply/continue`)
+			.send({
+				workflowIds: [workflow.id],
+				expectedSource: afterChange.source,
+				expectedPreviewRevision: afterChange.revision,
+				confirmDestructiveChanges: true,
+			})
+			.expect(200);
+		expect(applied.status).toBe('applied');
+		const [current] = await tables.findDataTablesByIds([table.id]);
+		expect(current.columns.map(({ name }) => name)).toEqual(['customer']);
 	}, 60_000);
 
 	it('lists sub-workflows as references that the operation does not carry, with their own dependencies', async () => {

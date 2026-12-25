@@ -1256,6 +1256,31 @@ describe('PromotionPreviewView', () => {
 		);
 	});
 
+	it('should let the user confirm a data table change whose columns they cannot see', async () => {
+		vi.mocked(api.getPromotionPreview).mockResolvedValue(
+			previewWithCheck(
+				check({
+					conflicts: [
+						{ ...destructiveChange, id: 't1', changes: [], consumers: consumers('w1', 'w2') },
+					],
+				}),
+			),
+		);
+		vi.mocked(api.continueApplyProjectSelection).mockResolvedValue(applied);
+
+		const { getByTestId } = await renderApply();
+		expect(getByTestId('promotion-preview-blockers')).toHaveTextContent(
+			"You don't have permission to see the columns of this data table.",
+		);
+		await userEvent.click(getByTestId('promotion-preview-submit'));
+
+		expect(api.continueApplyProjectSelection).toHaveBeenCalledWith(
+			expect.anything(),
+			'p1',
+			expect.objectContaining({ confirmDestructiveChanges: true }),
+		);
+	});
+
 	it('should say why when this instance changed after the page loaded', async () => {
 		const { environmentId, git } = check();
 		vi.mocked(api.applyProjectSelection).mockResolvedValue({

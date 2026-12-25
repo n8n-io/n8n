@@ -537,6 +537,10 @@ export function toDetail({
 		case 'dataTable': {
 			const detail = { type, ...parseSides(serializedDataTableSchema) };
 			const { before: current, after: incoming } = detail;
+			// Only a table that the user cannot read has a hash without content.
+			if ([before, after].some(({ content, blobSha }) => content === null && blobSha !== null)) {
+				return { ...detail, columnsHidden: true };
+			}
 			if (!current || !incoming) return detail;
 			return { ...detail, dataTableChanges: diffDataTableSchema(incoming, current) };
 		}

@@ -477,7 +477,7 @@ export class ApplyPreviewService {
 
 	/**
 	 * A schema change names the columns on this instance, so only a user who can read the table gets
-	 * them. Any other user gets the conflict without the columns.
+	 * them. Any other user can still confirm the change, but does not see the columns.
 	 */
 	private async hideUnreadableSchemas(
 		user: User,
@@ -493,8 +493,7 @@ export class ApplyPreviewService {
 			conflicts: check.conflicts.map((conflict): PromotionBindingConflict => {
 				if (conflict.code !== 'destructive-change') return conflict;
 				if (typeof tables.get(conflict.id)?.content === 'string') return conflict;
-				const { changes: _, ...rest } = conflict;
-				return { ...rest, code: 'data-table-conflict', reason: 'schema-incompatible' };
+				return { ...conflict, changes: [] };
 			}),
 		};
 	}

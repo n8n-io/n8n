@@ -268,6 +268,8 @@ export const promotionResourceDetailSchema = z
 			.extend({
 				/** Column and name changes of a data table that exists on both sides. */
 				dataTableChanges: z.array(promotionDataTableChangeSchema).optional(),
+				/** True when a side is left out, because the user cannot read the data table. */
+				columnsHidden: z.boolean().optional(),
 			})
 			.meta({ id: 'PromotionDataTableResourceDetail' }),
 		resourceDetailSchema('variable', serializedVariableSchema)

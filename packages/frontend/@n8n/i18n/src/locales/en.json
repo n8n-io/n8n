@@ -14142,6 +14142,7 @@
 	"promotions.preview.tag.renamed": "All projects on this instance share tags, so Apply also renames this tag in other projects.",
 	"promotions.preview.tag.linked": "This instance has a tag with this name. Apply links it to the tag on the branch. The name stays the same.",
 	"promotions.preview.dataTable.columns": "Columns",
+	"promotions.preview.dataTable.columnsHidden": "You don't have permission to see the columns of this data table.",
 	"promotions.preview.dataTable.addColumn": "Adds column {column} ({type})",
 	"promotions.preview.dataTable.removeColumn": "Removes column {column}",
 	"promotions.preview.dataTable.removeColumnWithValues": "Removes column {column} and its values",
