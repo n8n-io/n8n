@@ -60,6 +60,7 @@ export { makeN8nLlmFailedAttemptHandler } from './utils/failed-attempt-handler/n
 export {
 	getProxyAgent,
 	aiClientFetch,
+	limitAiResponseBody,
 	getNodeProxyAgent,
 	proxyFetch,
 	type AgentTimeoutOptions,
@@ -133,6 +134,7 @@ export type { JSONArray, JSONObject, JSONValue } from './types/json';
 
 // Chat model classes
 export { LangchainChatModelAdapter } from './adapters/langchain-chat-model';
+export { AiSdkLanguageModelAdapter } from './adapters/ai-sdk-language-model';
 export { BaseChatModel } from './chat-model/base';
 
 // Memory base classes
@@ -148,6 +150,7 @@ export {
 	supplyModel,
 	getSuppliedModelOptions,
 	type SuppliedModel,
+	isOpenAiModel,
 	type SupplyModelOptions,
 	type OpenAiModel,
 } from './suppliers/supplyModel';

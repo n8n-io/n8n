@@ -11,7 +11,7 @@ import {
 	setChatOAuthToken,
 	setChatRefreshToken,
 } from './shell';
-import type { AuthenticationChatOption, ChatFrameIdentity, ChatShellSession } from './types';
+import type { ChatFrameIdentity, ChatShellSession } from './types';
 
 /** Absolute expiry for an access token the AS just minted, from the duration it reported. */
 function expiryFrom(expiresIn: number): number {
@@ -62,10 +62,7 @@ async function resolveCurrentSessionUserId(context: IWebhookFunctions): Promise<
  * `undefined` for the modes that identify nobody (`none`, `basicAuth`, `setup`).
  */
 export async function validateAuth(context: IWebhookFunctions): Promise<IUser | undefined> {
-	const authentication = context.getNodeParameter(
-		'authentication',
-		'none',
-	) as AuthenticationChatOption;
+	const authentication = context.getNodeParameter('authentication', 'none');
 	const req = context.getRequestObject();
 	const headers = context.getHeaderData();
 
@@ -156,6 +153,8 @@ export async function validateAuth(context: IWebhookFunctions): Promise<IUser | 
 				);
 			}
 		}
+	} else {
+		throw new ChatTriggerAuthorizationError(500, 'Unsupported authentication method!');
 	}
 
 	return;
@@ -350,11 +349,11 @@ export async function handleChatTokenRefresh(
 
 	const refreshed = await refreshChatSession(context, resourceUrl);
 	if (!refreshed) {
-		// The cookie stays. A concurrent refresh on the same path — a second tab — wins
-		// the AS's atomic rotation and has already written its rotated token here, so
-		// clearing would erase a live grant and take the winner down with the loser. A
-		// cookie the AS really has finished with self-heals instead: the next shell GET
-		// fails its refresh, redirects through the AS, and the callback overwrites it.
+		// The cookie stays. A second tab can refresh on the same path at the same time,
+		// and its response can still set a rotated token on this cookie. Clearing the
+		// cookie here could erase that token. A cookie that the AS no longer accepts
+		// repairs itself: the next shell GET fails its refresh, redirects through the AS,
+		// and the callback overwrites it.
 		res.status(401).json({ error: 'invalid_grant' });
 		res.end();
 		return;

@@ -4,8 +4,16 @@
 
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 import { Logger, isObjectLiteral } from '@n8n/backend-common';
+import {
+	httpStatusFromError,
+	isDnsFailure,
+	isHttpRequestError,
+	isTransportFailure,
+} from '@n8n/backend-network';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { AuthError, UserError } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
 import get from 'lodash/get';
 import { CredentialTestContext, ErrorReporter, ExecuteContext, RoutingNode } from 'n8n-core';
 import type {
@@ -35,6 +43,54 @@ import { createMockNodeTypes } from '../credentials/mock-node-types';
 import { CredentialsHelper } from '../credentials-helper';
 
 const { OAUTH2_CREDENTIAL_TEST_SUCCEEDED, OAUTH2_CREDENTIAL_TEST_FAILED } = RESPONSE_ERROR_MESSAGES;
+
+/** What a connection test proves about a stored credential. */
+export type ConnectionTestOutcome =
+	| { status: 'passed' | 'failed'; message: string }
+	/** n8n only checked that an OAuth2 token is stored. */
+	| { status: 'token_stored' }
+	| {
+			status: 'untestable';
+			reason: 'no_test' | 'token_on_first_use' | 'end_user_connection';
+	  };
+
+// Covers TLS/SSL, protocol, and remaining network error codes not included in
+// @n8n/backend-network's isTransportFailure / isDnsFailure sets.
+const TLS_OR_PROTOCOL_ERROR_CODE_RE =
+	/^(CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_VERIFY_|ERR_(TLS|SSL|NETWORK|SOCKET|BAD_REQUEST|BAD_RESPONSE)|EPROTO|EAI_|EADDR|HPE_)/;
+
+function isPositiveStatusCode(value: unknown): boolean {
+	const code = Number(value);
+	return Number.isFinite(code) && code > 0;
+}
+
+function isExpectedRequestError(error: unknown): boolean {
+	return (
+		error instanceof UserError ||
+		error instanceof AuthError ||
+		isHttpRequestError(error) ||
+		httpStatusFromError(error) !== undefined ||
+		(isRecord(error) &&
+			typeof error.code === 'string' &&
+			TLS_OR_PROTOCOL_ERROR_CODE_RE.test(error.code))
+	);
+}
+
+function isExpectedCredentialTestError(error: unknown): boolean {
+	// The transport and DNS guards already follow causes.
+	if (isExpectedRequestError(error) || isTransportFailure(error) || isDnsFailure(error)) {
+		return true;
+	}
+	// Stryker disable next-line ConditionalExpression: Non-null primitives also fall through without a routing status.
+	if (!isRecord(error)) return false;
+
+	const { cause, context, httpCode } = error;
+	return (
+		isExpectedRequestError(cause) ||
+		isPositiveStatusCode(httpCode) ||
+		(isRecord(context) && isRecord(context.data) && isPositiveStatusCode(context.data.status))
+	);
+}
 
 /** Auth-probe green verdict: states what a 2xx proves without claiming the
  *  key was verified — some services answer 2xx regardless of the credential. */
@@ -67,6 +123,21 @@ export class CredentialsTester {
 		if (!isObjectLiteral(oauthTokenData)) return false;
 
 		return 'access_token' in oauthTokenData;
+	}
+
+	private static async oauth2CredTest(
+		this: ICredentialTestFunctions,
+		cred: ICredentialsDecrypted,
+	): Promise<INodeCredentialTestResult> {
+		return CredentialsTester.hasAccessToken(cred)
+			? {
+					status: 'OK',
+					message: OAUTH2_CREDENTIAL_TEST_SUCCEEDED,
+				}
+			: {
+					status: 'Error',
+					message: OAUTH2_CREDENTIAL_TEST_FAILED,
+				};
 	}
 
 	getCredentialTestFunction(
@@ -116,20 +187,7 @@ export class CredentialsTester {
 						(this.credentialTypes.getParentTypes(name).includes('oAuth2Api') ||
 							name === 'oAuth2Api')
 					) {
-						return async function oauth2CredTest(
-							this: ICredentialTestFunctions,
-							cred: ICredentialsDecrypted,
-						): Promise<INodeCredentialTestResult> {
-							return CredentialsTester.hasAccessToken(cred)
-								? {
-										status: 'OK',
-										message: OAUTH2_CREDENTIAL_TEST_SUCCEEDED,
-									}
-								: {
-										status: 'Error',
-										message: OAUTH2_CREDENTIAL_TEST_FAILED,
-									};
-						};
+						return CredentialsTester.oauth2CredTest;
 					}
 
 					if (name === credentialType && !!testedBy) {
@@ -199,6 +257,10 @@ export class CredentialsTester {
 		if (credentialsDecrypted.data) {
 			// Keep all credentials data keys which have a secret value
 			credentialsDataSecretKeys = getExternalSecretExpressionPaths(credentialsDecrypted.data);
+			await this.credentialsHelper.limitExternalSecretProvidersToCredentialProject(
+				baseAdditionalData,
+				credentialsDecrypted.id,
+			);
 			credentialsDecrypted.data = await this.credentialsHelper.applyDefaultsAndOverwrites(
 				baseAdditionalData,
 				credentialsDecrypted.data,
@@ -317,6 +379,38 @@ export class CredentialsTester {
 			credentialTestFunction,
 			'default',
 		);
+	}
+
+	/** Runs `testCredentials` and reports what the result proves, not only OK or Error. */
+	async testConnection(
+		userId: User['id'],
+		credentialType: string,
+		credentialsDecrypted: ICredentialsDecrypted,
+	): Promise<ConnectionTestOutcome> {
+		const testFunction = this.getCredentialTestFunction(credentialType);
+		if (testFunction === undefined) return { status: 'untestable', reason: 'no_test' };
+
+		const { status, message } = await this.testCredentials(
+			userId,
+			credentialType,
+			credentialsDecrypted,
+		);
+
+		if (testFunction === CredentialsTester.oauth2CredTest) {
+			if (status === 'OK') return { status: 'token_stored' };
+
+			// This grant needs no sign-in: n8n gets the token when a node first uses the credential.
+			// `testCredentials` put the default grant type into the data. The message check keeps
+			// other errors, such as a secret that n8n cannot resolve, as failures.
+			if (
+				message === OAUTH2_CREDENTIAL_TEST_FAILED &&
+				credentialsDecrypted.data?.grantType === 'clientCredentials'
+			) {
+				return { status: 'untestable', reason: 'token_on_first_use' };
+			}
+		}
+
+		return { status: status === 'OK' ? 'passed' : 'failed', message };
 	}
 
 	/**
@@ -553,7 +647,9 @@ export class CredentialsTester {
 			await workflow.expression.acquireIsolate();
 			response = await routingNode.runNode();
 		} catch (error) {
-			this.errorReporter.error(error);
+			if (!isExpectedCredentialTestError(error)) {
+				this.errorReporter.error(error);
+			}
 			if (verdict === 'authProbe') {
 				return this.resolveAuthProbeVerdict(error, acceptedStatusCodes);
 			}

@@ -7,6 +7,7 @@ import { Agent, request as undiciRequest } from 'undici';
 import { createSilentLogConsumer } from '../helpers/utils';
 import { TEST_CONTAINER_IMAGES } from '../test-containers';
 import type { LoadBalancerResult } from './load-balancer';
+import { resolveN8nNativeHttps } from './n8n';
 import type { FileToMount, HelperContext, Service, ServiceResult, StartContext } from './types';
 
 const HOSTNAME = 'keycloak';
@@ -235,8 +236,9 @@ export const keycloak: Service<KeycloakResult> = {
 	getOptions(ctx) {
 		const lbResult = ctx.serviceResults.loadBalancer as LoadBalancerResult | undefined;
 		const port = ctx.allocatedPorts.loadBalancer ?? ctx.allocatedPorts.main;
+		const protocol = resolveN8nNativeHttps(ctx.config.env ?? {}, ctx.config.unsetEnv).protocol;
 		const baseUrl =
-			lbResult?.meta.baseUrl ?? `http://localhost:${port}${ctx.config.pathPrefix ?? '/'}`;
+			lbResult?.meta.baseUrl ?? `${protocol}://localhost:${port}${ctx.config.pathPrefix ?? '/'}`;
 		const baseWithSlash = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
 		return {
 			n8nCallbackUrl: new URL('rest/sso/oidc/callback', baseWithSlash).href,

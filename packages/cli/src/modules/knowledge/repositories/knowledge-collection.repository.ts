@@ -1,6 +1,14 @@
-import { BaseRepository, Project, TransactionRunner, type OperationContext } from '@n8n/db';
+import {
+	BaseRepository,
+	isForeignKeyConstraintError,
+	Project,
+	TransactionRunner,
+	type OperationContext,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, In, type EntityManager } from '@n8n/typeorm';
+import { NotFoundError, UnexpectedError } from '@n8n/errors';
+import { DataSource, In, Not, type EntityManager } from '@n8n/typeorm';
+import { generateNanoId } from '@n8n/utils/generate-nano-id';
 
 import {
 	AgentKnowledgeDependency,
@@ -15,8 +23,9 @@ export interface KnowledgeCollectionSummary {
 	homeProject: Pick<Project, 'id' | 'name' | 'type'>;
 	fileCount: number;
 	totalFileSizeBytes: number;
-	agentCount: number;
 }
+
+const AGENT_ID_BATCH_SIZE = 500;
 
 class KnowledgeCollectionTable extends BaseRepository<KnowledgeCollection> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -40,8 +49,240 @@ export class KnowledgeCollectionRepository {
 		return await this.table.managerFor(ctx).existsBy(KnowledgeCollection, { projectId, name });
 	}
 
+	/** A private collection is never returned, so the project routes do not show it. */
+	async findSharedByIdAndProjectId(
+		id: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<KnowledgeCollection | null> {
+		return await this.table
+			.managerFor(ctx)
+			.findOneBy(KnowledgeCollection, { id, projectId, kind: 'shared' });
+	}
+
+	/** The private collection of the agent, or null when the agent has none yet. */
+	async findPrivateByAgentId(
+		agentId: string,
+		ctx: OperationContext,
+	): Promise<KnowledgeCollection | null> {
+		return await this.table.managerFor(ctx).findOneBy(KnowledgeCollection, {
+			agentId,
+			kind: 'agent',
+		});
+	}
+
+	/** The id of the private collection of each agent that has one. */
+	async findPrivateIdsByAgentIds(
+		agentIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string>> {
+		if (agentIds.length === 0) {
+			return new Map();
+		}
+
+		const collections = await this.table.managerFor(ctx).find(KnowledgeCollection, {
+			select: ['id', 'agentId'],
+			where: { agentId: In(agentIds), kind: 'agent' },
+		});
+		const privateIds = new Map<string, string>();
+		for (const { id, agentId } of collections) {
+			if (agentId) {
+				privateIds.set(agentId, id);
+			}
+		}
+		return privateIds;
+	}
+
+	/** The ids of the agents that use the collection. */
+	async findAgentIds(collectionId: string, ctx: OperationContext): Promise<string[]> {
+		const dependencies = await this.table.managerFor(ctx).find(AgentKnowledgeDependency, {
+			select: ['agentId'],
+			where: { knowledgeCollectionId: collectionId },
+		});
+
+		return dependencies.map(({ agentId }) => agentId);
+	}
+
+	/** The ids of the agents that use any collection. */
+	async findAgentIdsWithCollections(ctx: OperationContext): Promise<string[]> {
+		const dependencies = await this.table.managerFor(ctx).find(AgentKnowledgeDependency, {
+			select: ['agentId'],
+		});
+
+		return [...new Set(dependencies.map(({ agentId }) => agentId))];
+	}
+
+	/** The ids of the collections that the agent uses. */
+	async findAgentCollectionIds(agentId: string, ctx: OperationContext): Promise<string[]> {
+		const dependencies = await this.table.managerFor(ctx).find(AgentKnowledgeDependency, {
+			select: ['knowledgeCollectionId'],
+			where: { agentId },
+		});
+
+		return dependencies.map(({ knowledgeCollectionId }) => knowledgeCollectionId);
+	}
+
+	/** The shared collections that the project owns. */
+	async findSharedByProjectId(
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<KnowledgeCollection[]> {
+		return await this.table.managerFor(ctx).findBy(KnowledgeCollection, {
+			projectId,
+			kind: 'shared',
+		});
+	}
+
+	/** Returns up to `limit` shared collections, sorted by id, after `afterId`. */
+	async findSharedSnapshotPage(
+		afterId: string | null,
+		limit: number,
+		ctx: OperationContext,
+	): Promise<{ id: string; projectId: string }[]> {
+		const query = this.table
+			.managerFor(ctx)
+			.createQueryBuilder(KnowledgeCollection, 'collection')
+			.select(['collection.id', 'collection.projectId'])
+			.where('collection.kind = :kind', { kind: 'shared' })
+			.orderBy('collection.id', 'ASC')
+			.limit(limit);
+
+		if (afterId) {
+			query.andWhere('collection.id > :afterId', { afterId });
+		}
+
+		const collections = await query.getMany();
+
+		return collections.map(({ id, projectId }) => ({ id, projectId }));
+	}
+
+	/** The ids of the collections that each agent uses. An agent without collections is not in the map. */
+	async findCollectionIdsByAgentIds(
+		agentIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string[]>> {
+		const collectionIdsByAgentId = new Map<string, string[]>();
+		if (agentIds.length === 0) {
+			return collectionIdsByAgentId;
+		}
+
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(AgentKnowledgeDependency, 'dependency')
+			.select('dependency.agentId', 'agentId')
+			.addSelect('dependency.knowledgeCollectionId', 'collectionId')
+			.where('dependency.agentId IN (:...agentIds)', { agentIds })
+			.getRawMany<{ agentId: string; collectionId: string }>();
+
+		for (const { agentId, collectionId } of rows) {
+			const collectionIds = collectionIdsByAgentId.get(agentId) ?? [];
+			collectionIds.push(collectionId);
+			collectionIdsByAgentId.set(agentId, collectionIds);
+		}
+
+		return collectionIdsByAgentId;
+	}
+
+	/** Returns whether the call added the link. `affected` counts an ignored duplicate as 0 on Postgres and SQLite. */
+	async addAgent(collectionId: string, agentId: string, ctx: OperationContext): Promise<boolean> {
+		try {
+			return await this.table.runInTransaction(ctx, async (manager) => {
+				const { queryRunner } = manager;
+				// Always set inside a transaction. The check only narrows the type.
+				if (queryRunner === undefined) throw new UnexpectedError('No query runner in transaction');
+
+				const [sql, parameters] = manager
+					.createQueryBuilder()
+					.insert()
+					.into(AgentKnowledgeDependency)
+					.values({ agentId, knowledgeCollectionId: collectionId })
+					.orIgnore()
+					.getQueryAndParameters();
+				const result = await queryRunner.query(sql, parameters, true);
+				return (result.affected ?? 0) > 0;
+			});
+		} catch (error) {
+			// The agent or the collection was deleted after the caller's checks.
+			if (isForeignKeyConstraintError(error)) {
+				throw new NotFoundError('Agent or knowledge collection not found');
+			}
+			throw error;
+		}
+	}
+
+	/** Returns whether the call removed the link. */
+	async removeAgent(
+		collectionId: string,
+		agentId: string,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		const result = await this.table
+			.managerFor(ctx)
+			.delete(AgentKnowledgeDependency, { agentId, knowledgeCollectionId: collectionId });
+		return (result.affected ?? 0) > 0;
+	}
+
+	async hasAny(): Promise<boolean> {
+		return await this.table.managerFor({}).exists(KnowledgeCollection);
+	}
+
 	async existsBySlug(slug: string, ctx: OperationContext): Promise<boolean> {
 		return await this.table.managerFor(ctx).existsBy(KnowledgeCollection, { slug });
+	}
+
+	/** Phase 1 rule: the agent has the collection and its project owns it. The link alone gives no access. */
+	async findSearchableByAgent(
+		agentId: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<KnowledgeCollection[]> {
+		return await this.searchableByAgentQuery(agentId, projectId, ctx)
+			.orderBy('collection.name', 'ASC')
+			.addOrderBy('collection.id', 'ASC')
+			.getMany();
+	}
+
+	/** Same rule as `findSearchableByAgent`. */
+	async hasSearchableByAgent(
+		agentId: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		return await this.searchableByAgentQuery(agentId, projectId, ctx).getExists();
+	}
+
+	/** Same rule as `findSearchableByAgent`, as a count. */
+	async countSearchableByAgent(
+		agentId: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<number> {
+		return await this.searchableByAgentQuery(agentId, projectId, ctx).getCount();
+	}
+
+	/** Same rule as `findSearchableByAgent`, with at least one file. */
+	async hasSearchableFileByAgent(
+		agentId: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		return await this.searchableByAgentQuery(agentId, projectId, ctx)
+			.innerJoin(KnowledgeFile, 'file', 'file.knowledgeCollectionId = collection.id')
+			.getExists();
+	}
+
+	private searchableByAgentQuery(agentId: string, projectId: string, ctx: OperationContext) {
+		return this.table
+			.managerFor(ctx)
+			.createQueryBuilder(KnowledgeCollection, 'collection')
+			.innerJoin(
+				AgentKnowledgeDependency,
+				'dependency',
+				'dependency.knowledgeCollectionId = collection.id AND dependency.agentId = :agentId',
+				{ agentId },
+			)
+			.where('collection.kind = :kind', { kind: 'shared' })
+			.andWhere('collection.projectId = :projectId', { projectId });
 	}
 
 	/**
@@ -70,6 +311,46 @@ export class KnowledgeCollectionRepository {
 		});
 	}
 
+	/**
+	 * Inserts the private collection of an agent and the owner row of its home
+	 * project, in one transaction. When a unique index refuses the collection,
+	 * nothing is inserted and no error occurs: the agent already has a private
+	 * collection, or another collection has the slug or the name. Read the
+	 * collection after the call to know which.
+	 */
+	async insertPrivateOrIgnore(
+		collection: Pick<KnowledgeCollection, 'name' | 'slug' | 'createdById'> & {
+			projectId: string;
+			agentId: string;
+		},
+		ctx: OperationContext,
+	): Promise<void> {
+		await this.table.runInTransaction(ctx, async (manager) => {
+			const { queryRunner } = manager;
+			// Always set inside a transaction. The check only narrows the type.
+			if (queryRunner === undefined) throw new UnexpectedError('No query runner in transaction');
+
+			const id = generateNanoId();
+			const [sql, parameters] = manager
+				.createQueryBuilder()
+				.insert()
+				.into(KnowledgeCollection)
+				.values({ ...collection, id, kind: 'agent', isGlobal: false })
+				.orIgnore()
+				.getQueryAndParameters();
+			const result = await queryRunner.query(sql, parameters, true);
+			if ((result.affected ?? 0) === 0) {
+				return;
+			}
+
+			await manager.insert(SharedKnowledgeCollection, {
+				knowledgeCollectionId: id,
+				projectId: collection.projectId,
+				role: 'knowledgeCollection:owner',
+			});
+		});
+	}
+
 	async findSharedSummaryById(
 		id: string,
 		ctx: OperationContext,
@@ -81,12 +362,12 @@ export class KnowledgeCollectionRepository {
 			return null;
 		}
 
-		const [summary] = await this.summarize([collection], manager);
+		const [summary] = await this.summarize([collection], ctx);
 		return summary ?? null;
 	}
 
 	/**
-	 * Returns the shared collections that the projects can use, newest first.
+	 * Returns the kind=shared collections that the projects can use, newest first.
 	 * It reads through the share rows, so a collection shared with a project
 	 * shows up for it too, once.
 	 */
@@ -111,35 +392,133 @@ export class KnowledgeCollectionRepository {
 		}
 
 		const collections = await query.getMany();
-		return await this.summarize(collections, manager);
+		return await this.summarize(collections, ctx);
+	}
+
+	/** Whether another collection of the project, not `exceptCollectionId`, uses the name. */
+	async isNameTakenInProject(
+		projectId: string,
+		name: string,
+		exceptCollectionId: string,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		return await this.table
+			.managerFor(ctx)
+			.existsBy(KnowledgeCollection, { projectId, name, id: Not(exceptCollectionId) });
+	}
+
+	async updateNameAndDescription(
+		id: string,
+		changes: Partial<Pick<KnowledgeCollection, 'name' | 'description'>>,
+		ctx: OperationContext,
+	): Promise<void> {
+		// `update` skips the entity hooks, so the update time is set here.
+		await this.table
+			.managerFor(ctx)
+			.update(KnowledgeCollection, { id, kind: 'shared' }, { ...changes, updatedAt: new Date() });
 	}
 
 	/**
-	 * Adds the home project and the totals to each collection. A collection
-	 * without a home project is left out: only shared collections have one.
+	 * Returns false when the project has no shared collection with this id. On PostgreSQL,
+	 * it also locks the collection until the transaction ends, so an upload or a new agent
+	 * link to it waits. SQLite runs one write transaction at a time, so it needs no lock.
+	 * Call it inside a transaction.
 	 */
+	async lockSharedInProject(
+		id: string,
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		return await this.lockInProject(id, projectId, 'shared', ctx);
+	}
+
+	/** Same as `lockSharedInProject`, for a collection of the given kind. */
+	async lockInProject(
+		id: string,
+		projectId: string,
+		kind: KnowledgeCollection['kind'],
+		ctx: OperationContext,
+	): Promise<boolean> {
+		const manager = this.table.managerFor(ctx);
+		const isPostgres = manager.connection.options.type === 'postgres';
+		const collection = await manager.findOne(KnowledgeCollection, {
+			select: { id: true },
+			where: { id, projectId, kind },
+			lock: isPostgres ? { mode: 'pessimistic_write' } : undefined,
+		});
+
+		return collection !== null;
+	}
+
+	/**
+	 * Gives the shared collection to the destination project: its `projectId` and a
+	 * new owner row, which replaces every share row, as a workflow move does. Call it
+	 * inside a transaction. A destination collection with the same name fails the
+	 * unique index.
+	 */
+	async transferShared(id: string, destinationProjectId: string, ctx: OperationContext) {
+		const manager = this.table.managerFor(ctx);
+
+		// `update` skips the entity hooks, so the update time is set here.
+		await manager.update(
+			KnowledgeCollection,
+			{ id, kind: 'shared' },
+			{ projectId: destinationProjectId, updatedAt: new Date() },
+		);
+		await manager.delete(SharedKnowledgeCollection, { knowledgeCollectionId: id });
+		await manager.insert(SharedKnowledgeCollection, {
+			knowledgeCollectionId: id,
+			projectId: destinationProjectId,
+			role: 'knowledgeCollection:owner',
+		});
+	}
+
+	async removeAgents(collectionId: string, agentIds: string[], ctx: OperationContext) {
+		const manager = this.table.managerFor(ctx);
+
+		// In batches: SQLite limits the number of bound parameters.
+		for (let start = 0; start < agentIds.length; start += AGENT_ID_BATCH_SIZE) {
+			await manager.delete(AgentKnowledgeDependency, {
+				knowledgeCollectionId: collectionId,
+				agentId: In(agentIds.slice(start, start + AGENT_ID_BATCH_SIZE)),
+			});
+		}
+	}
+
+	/**
+	 * Deletes nothing when the project has no shared collection with this id.
+	 * The database cascade deletes the file, vector store, share and agent link rows too.
+	 */
+	async deleteSharedInProject(id: string, projectId: string, ctx: OperationContext): Promise<void> {
+		await this.table.managerFor(ctx).delete(KnowledgeCollection, { id, projectId, kind: 'shared' });
+	}
+
+	/** The database cascade deletes the file, vector store and share rows too. */
+	async deletePrivateCollection(id: string, ctx: OperationContext): Promise<void> {
+		await this.table.managerFor(ctx).delete(KnowledgeCollection, { id, kind: 'agent' });
+	}
+
+	/** Adds the home project and the totals to each collection. */
 	private async summarize(
 		collections: KnowledgeCollection[],
-		manager: EntityManager,
+		ctx: OperationContext,
 	): Promise<KnowledgeCollectionSummary[]> {
+		const manager = this.table.managerFor(ctx);
 		const collectionIds = collections.map((collection) => collection.id);
-		const projectIds = [
-			...new Set(collections.flatMap((collection) => collection.projectId ?? [])),
-		];
+		const projectIds = [...new Set(collections.map((collection) => collection.projectId))];
 
 		if (projectIds.length === 0) {
 			return [];
 		}
 
-		// The three reads do not depend on each other.
-		const [homeProjects, fileTotals, agentCounts] = await Promise.all([
+		// The two reads do not depend on each other.
+		const [homeProjects, fileTotals] = await Promise.all([
 			this.findHomeProjects(projectIds, manager),
-			this.findFileTotals(collectionIds, manager),
-			this.findAgentCounts(collectionIds, manager),
+			this.findFileTotals(collectionIds, ctx),
 		]);
 
 		return collections.flatMap((collection) => {
-			const homeProject = collection.projectId ? homeProjects.get(collection.projectId) : undefined;
+			const homeProject = homeProjects.get(collection.projectId);
 
 			if (!homeProject) {
 				return [];
@@ -153,7 +532,6 @@ export class KnowledgeCollectionRepository {
 					homeProject,
 					fileCount: files?.fileCount ?? 0,
 					totalFileSizeBytes: files?.totalFileSizeBytes ?? 0,
-					agentCount: agentCounts.get(collection.id) ?? 0,
 				},
 			];
 		});
@@ -171,12 +549,20 @@ export class KnowledgeCollectionRepository {
 		return new Map(projects.map(({ id, name, type }) => [id, { id, name, type }]));
 	}
 
-	/** PostgreSQL returns COUNT and SUM as strings, so both go through `Number`. */
-	private async findFileTotals(
+	/**
+	 * The file count and total size of each collection. A collection
+	 * without files is not in the map.
+	 */
+	async findFileTotals(
 		collectionIds: string[],
-		manager: EntityManager,
+		ctx: OperationContext,
 	): Promise<Map<string, { fileCount: number; totalFileSizeBytes: number }>> {
-		const rows = await manager
+		if (collectionIds.length === 0) {
+			return new Map();
+		}
+
+		const rows = await this.table
+			.managerFor(ctx)
 			.createQueryBuilder(KnowledgeFile, 'file')
 			.select('file.knowledgeCollectionId', 'collectionId')
 			.addSelect('COUNT(*)', 'fileCount')
@@ -189,27 +575,12 @@ export class KnowledgeCollectionRepository {
 				totalFileSizeBytes: number | string;
 			}>();
 
+		// PostgreSQL returns COUNT and SUM as strings.
 		return new Map(
 			rows.map((row) => [
 				row.collectionId,
 				{ fileCount: Number(row.fileCount), totalFileSizeBytes: Number(row.totalFileSizeBytes) },
 			]),
 		);
-	}
-
-	/** PostgreSQL returns COUNT as a string, so it goes through `Number`. */
-	private async findAgentCounts(
-		collectionIds: string[],
-		manager: EntityManager,
-	): Promise<Map<string, number>> {
-		const rows = await manager
-			.createQueryBuilder(AgentKnowledgeDependency, 'dependency')
-			.select('dependency.knowledgeCollectionId', 'collectionId')
-			.addSelect('COUNT(*)', 'agentCount')
-			.where('dependency.knowledgeCollectionId IN (:...collectionIds)', { collectionIds })
-			.groupBy('dependency.knowledgeCollectionId')
-			.getRawMany<{ collectionId: string; agentCount: number | string }>();
-
-		return new Map(rows.map((row) => [row.collectionId, Number(row.agentCount)]));
 	}
 }

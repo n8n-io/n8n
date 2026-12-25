@@ -1,6 +1,6 @@
 import type { BaseTextKey, useI18n } from '@n8n/i18n';
 import { SUB_AGENT_TASK_DIFFICULTIES } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /**
  * Name of the SDK tool a parent agent calls to hand a task to a sub-agent.

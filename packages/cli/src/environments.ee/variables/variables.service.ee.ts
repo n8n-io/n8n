@@ -14,7 +14,7 @@ import { FeatureNotLicensedError } from '@/errors/feature-not-licensed.error';
 import { ForbiddenError, NotFoundError } from '@n8n/errors';
 import { VariableCountLimitReachedError } from '@/errors/variable-count-limit-reached.error';
 import { VariableValidationError } from '@/errors/variable-validation.error';
-import { CacheService, EventService, loginIdOf } from '@n8n/backend-services';
+import { CacheService, EventService, loginOf } from '@n8n/backend-services';
 import { ProjectService } from '@/services/project.service.ee';
 import { toUserLike } from '@/utils/to-user-like';
 
@@ -162,7 +162,7 @@ export class VariablesService {
 			variableId: id,
 			variableKey: existingVariable?.key ?? '',
 			...(existingVariable?.project?.id && { projectId: existingVariable.project.id }),
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 
@@ -249,7 +249,7 @@ export class VariablesService {
 			variableId: saveResult.id,
 			variableKey: saveResult.key,
 			...(variable.projectId && { projectId: variable.projectId }),
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 		await this.updateCache();
 		return saveResult;
@@ -326,7 +326,7 @@ export class VariablesService {
 			variableId: id,
 			variableKey: variable.key ?? existingVariable.key,
 			...(newProjectId && { projectId: newProjectId }),
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 		await this.updateCache();
 		return (await this.getCached(id))!;

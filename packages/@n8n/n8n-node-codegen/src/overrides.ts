@@ -1,15 +1,15 @@
 import type { INodeProperties } from 'n8n-workflow';
-import { pathToFileURL } from 'node:url';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
-import { parse } from './parse';
-
-const fieldsSchema = z.record(z.custom<Partial<INodeProperties>>());
+const fieldsSchema = z.record(z.string(), z.custom<Partial<INodeProperties>>());
 
 const entrySchema = z
 	.object({
 		exclude: z.string().optional(),
+		summary: z.string().trim().min(1).optional(),
 		flatten: z.string().optional(),
+		pagination: z.literal('offset').optional(),
+		eslintDisable: z.array(z.string()).optional(),
 		fields: fieldsSchema.optional(),
 		default: z.literal(true).optional(),
 	})
@@ -19,7 +19,7 @@ const overridesSchema = z
 	.object({ '*': z.object({ fields: fieldsSchema }).strict().optional() })
 	.catchall(entrySchema);
 
-const moduleSchema = z.object({
+export const overridesModuleSchema = z.object({
 	overrides: overridesSchema,
 	defaultResource: z.string().optional(),
 });
@@ -27,8 +27,3 @@ const moduleSchema = z.object({
 export type OverridesEntry = z.infer<typeof entrySchema>;
 
 export type Overrides = z.infer<typeof overridesSchema>;
-
-export async function loadOverrides(file: string): Promise<z.infer<typeof moduleSchema>> {
-	const loaded: unknown = await import(pathToFileURL(file).href);
-	return parse({ schema: moduleSchema, value: loaded, subject: `the overrides in ${file}` });
-}

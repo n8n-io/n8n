@@ -28,6 +28,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { ensureInstanceAgent } from '@test-integration/db/agents';
 
+import { AgentApprovalCleanupService } from '@/modules/agents/approval/agent-approval-cleanup.service';
 import { AgentServiceAccountService } from '@/modules/agents/agent-service-account.service';
 import { AgentUpdateBroadcaster } from '@/modules/agents/agent-update-broadcaster';
 import { AgentsService } from '@/modules/agents/agents.service';
@@ -160,6 +161,26 @@ describe('Agent service accounts', () => {
 		await expectServiceAccountWithPersonalProject(agent.id, 'Imported Agent');
 	});
 
+	it('does not collect the traces of an agent created from a complete definition', async () => {
+		agentsConfig.allowReportingTraces = true;
+		try {
+			const project = await createTeamProject();
+			const owner = await createOwner();
+
+			const agent = await agentsService.create(project.id, 'Imported Agent', {
+				id: nanoid(),
+				definition: { name: 'Imported Agent', tools: {}, config: null, tasks: new Map() },
+				user: owner,
+				actor: { kind: 'user', user: owner },
+			});
+
+			// The owner of the target instance decides, not the package.
+			expect(await agentRepo.findCollectTraces(agent.id)).toBe(false);
+		} finally {
+			agentsConfig.allowReportingTraces = false;
+		}
+	});
+
 	it('rejects an imported agent with a blank name', async () => {
 		const project = await createTeamProject();
 		const owner = await createOwner();
@@ -288,6 +309,8 @@ describe('Agent service accounts', () => {
 			await Container.get(SystemAgentRegistrationService).register({
 				agentId,
 				name: 'Assistant',
+				visibility: 'user',
+				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),
 			});
@@ -502,6 +525,25 @@ describe('Agent service accounts', () => {
 			expect(await dataSource().existsBy(User, { id: identityId })).toBe(true);
 		});
 
+		it('keeps the agent and its account when an approval reference remains after cleanup', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject(undefined, owner);
+			const { agent, identityId, personalProject } = await createAgentWithServiceAccount(
+				project.id,
+			);
+			const workflow = await createWorkflow({}, project);
+			await agentRepo.update(agent.id, { approvalWorkflowId: workflow.id });
+			vi.spyOn(Container.get(AgentApprovalCleanupService), 'cleanupAgent').mockResolvedValueOnce();
+
+			await expect(agentsService.delete(agent.id, owner, project.id)).rejects.toThrow(
+				ConflictError,
+			);
+
+			expect(await agentRepo.existsBy({ id: agent.id })).toBe(true);
+			expect(await dataSource().existsBy(User, { id: identityId })).toBe(true);
+			expect(await dataSource().existsBy(Project, { id: personalProject.id })).toBe(true);
+		});
+
 		it('keeps the agent row when the account row cannot be deleted', async () => {
 			const owner = await createOwner();
 			const project = await createTeamProject(undefined, owner);
@@ -606,14 +648,17 @@ describe('Agent service accounts', () => {
 			expect((await agentRepo.findOneByOrFail({ id: agent.id })).identityId).toBe(identityId);
 		});
 
-		it('deletes a service account that no agent uses', async () => {
+		// A service account is deleted only as a service account, with its own scope and event.
+		it('rejects a direct deletion of a service account that no agent uses', async () => {
 			const owner = await createOwner();
-			const { serviceAccount, project } =
+			const { serviceAccount } =
 				await Container.get(ServiceAccountService).create('Unused account');
 
-			await Container.get(UserService).deleteUser(owner, serviceAccount.id);
+			const result = Container.get(UserService).deleteUser(owner, serviceAccount.id);
 
-			await expectRemoved(serviceAccount.id, project.id);
+			await expect(result).rejects.toThrow(BadRequestError);
+			await expect(result).rejects.toThrow('This account is a service account');
+			expect(await dataSource().existsBy(User, { id: serviceAccount.id })).toBe(true);
 		});
 	});
 

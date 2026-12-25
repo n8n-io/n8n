@@ -93,7 +93,7 @@ export function createSearchHighlightPlugin(search: string | undefined) {
 			}
 
 			const highlighted =
-				options.highlight?.(token.content, langName, langAttrs) ??
+				options.highlight?.(token.content, langName, langAttrs) ||
 				createHtmlFragmentWithSearchHighlight(token.content, search);
 
 			if (highlighted.indexOf('<pre') === 0) {

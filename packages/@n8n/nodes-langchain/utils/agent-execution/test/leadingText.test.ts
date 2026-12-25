@@ -4,7 +4,7 @@ import { getGeminiAPI } from '@langchain/google-common/utils';
 import { AIMessage, AIMessageChunk, HumanMessage, ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { EngineResponse } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { buildSteps } from '../buildSteps';
 import { createEngineRequests } from '../createEngineRequests';

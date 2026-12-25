@@ -33,10 +33,7 @@ import { EVALUATION_TRIGGER_NODE_TYPE } from 'n8n-workflow';
 import { ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { EvaluationTestRunService } from '@/evaluation.ee/evaluation-test-run.service';
 import { TestRunnerService } from '@/evaluation.ee/test-runner/test-runner.service.ee';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 const tags = ['Evaluation'];
@@ -209,13 +206,15 @@ export class EvaluationsPublicController {
 	@ApiKeyScope('testRun:read')
 	@ProjectScope('workflow:read')
 	@ApiSummary('Retrieve test run cases')
-	@ApiDescription('Retrieve the per-case results of an evaluation test run.')
+	@ApiDescription(
+		'Retrieve the per-case results of an evaluation test run. Requires the `execution:read` project scope.',
+	)
 	@ApiTags(tags)
 	@ApiResponse(200, TestCaseExecutionListPublicDto)
 	@ApiErrorResponse(400)
 	@ApiErrorResponse(404)
 	async getTestCases(
-		_req: AuthenticatedRequest,
+		req: AuthenticatedRequest,
 		_res: Response,
 		@Param('workflowId', workflowIdParamSchema) workflowId: string,
 		@Param('runId', testRunIdParamSchema) runId: string,
@@ -223,10 +222,12 @@ export class EvaluationsPublicController {
 	): Promise<TestCaseExecutionListPublicDto> {
 		const { offset, limit } = resolveOffsetPagination(query);
 
-		const result = await this.evaluationTestRunService.findTestCasesAndCount(runId, workflowId, {
-			offset,
-			limit,
-		});
+		const result = await this.evaluationTestRunService.findTestCasesAndCount(
+			req.user,
+			runId,
+			workflowId,
+			{ offset, limit },
+		);
 		if (!result) throw new NotFoundError('Test run not found');
 
 		return {

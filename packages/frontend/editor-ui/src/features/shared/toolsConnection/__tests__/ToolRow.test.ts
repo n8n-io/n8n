@@ -10,6 +10,7 @@ import {
 	TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY,
 	TOOL_ICON_AVATAR_RENDERER_KEY,
 	type AgentConnectionItem,
+	type CollectionConnectionItem,
 	type McpServerConnectionItem,
 	type NodeConnectionItem,
 	type ServiceConnectionItem,
@@ -101,6 +102,172 @@ const baseService: ServiceConnectionItem = {
 };
 
 describe('ToolRow', () => {
+	describe('collection rows', () => {
+		const collection: CollectionConnectionItem = {
+			id: 'collection:support',
+			kind: 'collection',
+			collectionId: 'support',
+			title: 'Customer support',
+			description: 'Refunds and pricing',
+			status: 'none',
+			attached: false,
+			summary: '3 files',
+		};
+
+		function renderCollection(item: CollectionConnectionItem) {
+			return renderRow({
+				props: { item, connectLabel: 'Add collection', connectAriaLabel: 'Add Customer support' },
+				pinia: createTestingPinia(),
+			});
+		}
+
+		it('adds a collection that is not on the agent', async () => {
+			const { getByRole, getByTestId, emitted } = renderCollection(collection);
+
+			const add = getByRole('button', { name: 'Add Customer support' });
+			expect(add).toHaveTextContent('Add collection');
+			await userEvent.click(add);
+
+			expect(emitted('connect')).toEqual([[collection]]);
+			expect(getByTestId('tools-connection-row-summary')).toHaveTextContent('3 files');
+		});
+
+		it('disables only Add, with the reason in a tooltip, when the row has a reason', async () => {
+			const blocked = { ...collection, addDisabledReason: 'Needs a code sandbox' };
+			const { getByRole, findAllByText, emitted } = renderCollection(blocked);
+
+			const add = getByRole('button', { name: 'Add Customer support' });
+			expect(add).toHaveAttribute('aria-disabled', 'true');
+			await userEvent.hover(add);
+			expect(await findAllByText('Needs a code sandbox')).not.toHaveLength(0);
+
+			await userEvent.click(add);
+			expect(emitted('connect')).toBeUndefined();
+		});
+
+		it('keeps Remove usable on an added collection when the row has a reason', async () => {
+			const added = { ...collection, attached: true, addDisabledReason: 'Needs a code sandbox' };
+			const { getByTestId, emitted } = renderCollection(added);
+
+			await userEvent.click(getByTestId('tools-connection-row-remove'));
+
+			expect(emitted('disconnect')).toEqual([[added]]);
+		});
+
+		it('moves focus to the disabled Add when a focused Remove button turns into Add', async () => {
+			const blocked = { ...collection, addDisabledReason: 'Needs a code sandbox' };
+			const { getByTestId, rerender } = renderCollection({ ...blocked, attached: true });
+
+			getByTestId('tools-connection-row-remove').focus();
+			await userEvent.keyboard('{Enter}');
+			await rerender({ item: blocked });
+
+			await waitFor(() => expect(getByTestId('tools-connection-row-attach')).toHaveFocus());
+		});
+
+		describe('long names and descriptions', () => {
+			const title = 'Customer support '.repeat(10).trim();
+			const description = 'Refunds and pricing for every plan. '.repeat(20).trim();
+			const tooltipStub = {
+				props: ['content', 'disabled'],
+				template:
+					'<span><slot /><span v-if="!disabled" data-test-id="stub-tooltip-content"><slot name="content" /></span></span>',
+			};
+
+			function renderLong(size: { scroll: number; client: number }) {
+				vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(size.scroll);
+				vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(size.client);
+				return renderRow({
+					props: { item: { ...collection, title, description } },
+					pinia: createTestingPinia(),
+					global: { stubs: { N8nTooltip: tooltipStub } },
+				});
+			}
+
+			afterEach(() => vi.restoreAllMocks());
+
+			it('cuts the description and shows the full text on hover', async () => {
+				const { getByTestId } = renderLong({ scroll: 80, client: 32 });
+
+				const text = getByTestId('tools-connection-row-description');
+				await waitFor(() => expect(text).toHaveAttribute('data-cut', 'true'));
+				expect(
+					text.parentElement?.querySelector('[data-test-id="stub-tooltip-content"]'),
+				).toHaveTextContent(description);
+				expect(text.className).toMatch(/descriptionClamped/);
+			});
+
+			it('cuts the name to one line and shows the full name on hover', async () => {
+				vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900);
+				vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+				const { getByTestId } = renderLong({ scroll: 20, client: 20 });
+
+				const name = getByTestId('tools-connection-row-title');
+				await waitFor(() => expect(name).toHaveAttribute('data-cut', 'true'));
+				expect(name.className).toMatch(/titleClamped/);
+				expect(
+					name.parentElement?.querySelector('[data-test-id="stub-tooltip-content"]'),
+				).toHaveTextContent(title);
+			});
+
+			it('shows no tooltip for a name and a description that fit', () => {
+				const { getByTestId, queryByTestId } = renderLong({ scroll: 20, client: 20 });
+
+				expect(getByTestId('tools-connection-row-title')).not.toHaveAttribute('data-cut');
+				expect(queryByTestId('stub-tooltip-content')).toBeNull();
+			});
+
+			it('lets keyboard users focus a cut name and a cut description', async () => {
+				vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900);
+				vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+				const { getByTestId } = renderLong({ scroll: 80, client: 32 });
+
+				await waitFor(() =>
+					expect(getByTestId('tools-connection-row-title')).toHaveAttribute('tabindex', '0'),
+				);
+				expect(getByTestId('tools-connection-row-description')).toHaveAttribute('tabindex', '0');
+			});
+
+			it('keeps a name and a description that fit out of the tab order', () => {
+				const { getByTestId } = renderLong({ scroll: 20, client: 20 });
+
+				expect(getByTestId('tools-connection-row-title')).not.toHaveAttribute('tabindex');
+				expect(getByTestId('tools-connection-row-description')).not.toHaveAttribute('tabindex');
+			});
+		});
+
+		it('shows an added collection with a Remove action', async () => {
+			const added = { ...collection, attached: true };
+			const { getByTestId, emitted } = renderCollection(added);
+
+			expect(getByTestId('tools-connection-row-added')).toHaveTextContent('Added');
+			await userEvent.click(getByTestId('tools-connection-row-remove'));
+
+			expect(emitted('disconnect')).toEqual([[added]]);
+			expect(emitted('open-detail')).toBeUndefined();
+		});
+
+		it('moves focus to Remove when a focused add button turns into added', async () => {
+			const { getByTestId, rerender } = renderCollection(collection);
+
+			getByTestId('tools-connection-row-attach').focus();
+			await userEvent.keyboard('{Enter}');
+			await rerender({ item: { ...collection, attached: true } });
+
+			await waitFor(() => expect(getByTestId('tools-connection-row-remove')).toHaveFocus());
+		});
+
+		it('moves focus to Add when a focused Remove button turns into Add', async () => {
+			const { getByTestId, rerender } = renderCollection({ ...collection, attached: true });
+
+			getByTestId('tools-connection-row-remove').focus();
+			await userEvent.keyboard('{Enter}');
+			await rerender({ item: collection });
+
+			await waitFor(() => expect(getByTestId('tools-connection-row-attach')).toHaveFocus());
+		});
+	});
+
 	describe('skill rows', () => {
 		const skill: SkillConnectionItem = {
 			id: 'skill:tone',
@@ -131,6 +298,13 @@ describe('ToolRow', () => {
 			await userEvent.click(add);
 
 			expect(emitted('connect')).toEqual([[skill]]);
+		});
+
+		it('draws no icon on a skill row, also in a picker that does not set iconless', () => {
+			const { container } = renderSkill(skill);
+
+			expect(container.querySelector('[data-row-kind="skill"]')?.className).toMatch(/rowIconless/);
+			expect(container.querySelector('[data-test-id="tools-connection-row-main"] svg')).toBeNull();
 		});
 
 		it('shows an added skill as static text with no action', () => {
@@ -211,6 +385,14 @@ describe('ToolRow', () => {
 				await userEvent.hover(text);
 
 				expect(await findByTestId('stub-tooltip-content')).toHaveTextContent(description);
+			});
+
+			it('keeps a cut description out of the tab order, because the row is a button', async () => {
+				const { getByTestId } = renderLong({ scrollHeight: 80, clientHeight: 32 });
+
+				const text = getByTestId('tools-connection-row-description');
+				await waitFor(() => expect(text).toHaveAttribute('data-cut', 'true'));
+				expect(text).not.toHaveAttribute('tabindex');
 			});
 
 			it('shows no tooltip for a description that fits', async () => {

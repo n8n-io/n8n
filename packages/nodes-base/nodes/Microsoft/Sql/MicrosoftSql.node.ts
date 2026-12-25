@@ -5,11 +5,14 @@ import {
 	type ICredentialsDecrypted,
 	type ICredentialTestFunctions,
 	type IDataObject,
+	ExecutionBaseError,
+	type INode,
 	type INodeCredentialTestResult,
 	type INodeExecutionData,
 	type INodeType,
 	type INodeTypeDescription,
 	NodeConnectionTypes,
+	NodeOperationError,
 } from 'n8n-workflow';
 
 import { flatten, generatePairedItemData } from '@utils/utilities';
@@ -20,12 +23,22 @@ import {
 	configurePool,
 	createTableStruct,
 	deleteOperation,
+	describeConnectionError,
 	executeSqlQueryAndPrepareResults,
 	insertOperation,
 	resolveQuery,
 	updateOperation,
 } from './GenericFunctions';
 import type { ITables } from './interfaces';
+
+function toQueryError(node: INode, error: Error, itemIndex?: number) {
+	if (error instanceof ExecutionBaseError) return error;
+
+	const nodeError = new NodeOperationError(node, error, { itemIndex });
+	// The constructor replaces a message that contains a Node.js error code, e.g. EEXIST in the table name TableExists
+	nodeError.message = error.message;
+	return nodeError;
+}
 
 export class MicrosoftSql implements INodeType {
 	description: INodeTypeDescription = {
@@ -259,9 +272,12 @@ export class MicrosoftSql implements INodeType {
 					const pool = configurePool(credentials);
 					await pool.connect();
 				} catch (error) {
+					const description = describeConnectionError(error);
 					return {
 						status: 'Error',
-						message: error.message,
+						message: description
+							? `${error.message.replace(/\.$/, '')}. ${description}`
+							: error.message,
 					};
 				}
 				return {
@@ -288,9 +304,10 @@ export class MicrosoftSql implements INodeType {
 
 			if (this.continueOnFail()) {
 				return [[{ json: { error: error.message }, pairedItem }]];
-			} else {
-				throw error;
 			}
+			throw new NodeOperationError(this.getNode(), error, {
+				description: describeConnectionError(error),
+			});
 		}
 
 		const operation = this.getNodeParameter('operation', 0);
@@ -321,7 +338,7 @@ export class MicrosoftSql implements INodeType {
 						continue;
 					}
 					await pool.close();
-					throw error;
+					throw toQueryError(this.getNode(), error, i);
 				}
 			}
 
@@ -397,7 +414,7 @@ export class MicrosoftSql implements INodeType {
 				responseData = items;
 			} else {
 				await pool.close();
-				throw error;
+				throw toQueryError(this.getNode(), error);
 			}
 		}
 

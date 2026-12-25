@@ -62,7 +62,7 @@ const CLIENT_ID = '11111111-2222-3333-4444-555555555555';
 
 const renderComponent = createComponentRenderer(AgentChannelTeamsSetup);
 
-// N8nSwitch2 is a Reka UI switch: a button with aria-checked, not an input.
+// N8nSwitch is a Reka UI switch: a button with aria-checked, not an input.
 const checkedSwitch = (el: HTMLElement) => el.getAttribute('aria-checked') === 'true';
 
 // A picked credential has a bot ID, which unlocks the last two steps once verified.
@@ -947,6 +947,15 @@ describe('AgentChannelTeamsSetup', () => {
 			// Settings opens on the summary rather than on every control.
 			await expectSummary(getByTestId, 'agents.channels.teams.setup.availability.directChatOnly');
 			expect(queryByTestId('teams-scope-channels')).toBeNull();
+		});
+
+		it('starts availability open when a shared scope is configured', async () => {
+			const { getByTestId } = renderComponent({
+				props: settingsProps({ savedSettings: { teamChannels: true } }),
+			});
+
+			await waitFor(() => expect(getByTestId('teams-scope-channels')).toBeVisible());
+			expect(checkedSwitch(getByTestId('teams-scope-channels'))).toBe(true);
 		});
 
 		it('opens a collapsed panel with its chevron', async () => {

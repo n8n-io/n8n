@@ -9,7 +9,7 @@ import { computed } from 'vue';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { truncate } from '@n8n/utils/string/truncate';
 
-import { N8nOption, N8nSelect } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 type Props = {
 	nodes: IConnectedNode[];
 	modelValue: string | null;

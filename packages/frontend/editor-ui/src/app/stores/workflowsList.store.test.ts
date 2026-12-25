@@ -268,6 +268,24 @@ describe('useWorkflowsListStore', () => {
 			expect(result).toEqual(mockWorkflows);
 		});
 
+		it("should keep the count of each won't execute cause from the response", async () => {
+			vi.mocked(workflowsApi).getWorkflowsAndFolders.mockResolvedValue({
+				count: 1,
+				data: [],
+				executionBlockedCounts: { restrictedNode: 0, missingCredential: 1 },
+			});
+
+			await workflowsListStore.fetchWorkflowsPage();
+			expect(workflowsListStore.executionBlockedCounts).toEqual({
+				restrictedNode: 0,
+				missingCredential: 1,
+			});
+
+			vi.mocked(workflowsApi).getWorkflowsAndFolders.mockResolvedValue({ count: 0, data: [] });
+			await workflowsListStore.fetchWorkflowsPage();
+			expect(workflowsListStore.executionBlockedCounts).toBeUndefined();
+		});
+
 		it('should filter out folders from cache', async () => {
 			const mockData = [
 				{ id: '1', name: 'Workflow 1', resource: 'workflow' },
@@ -416,6 +434,22 @@ describe('useWorkflowsListStore', () => {
 				undefined,
 				undefined,
 				['id', 'name'],
+			);
+		});
+
+		it('should pass the filter that leaves out personal projects of other users', async () => {
+			vi.mocked(workflowsApi).getWorkflows.mockResolvedValue({
+				count: 0,
+				data: [],
+			});
+
+			await workflowsListStore.searchWorkflows({ excludePersonalProjectsOfOthers: true });
+
+			expect(workflowsApi.getWorkflows).toHaveBeenCalledWith(
+				expect.any(Object),
+				expect.objectContaining({ excludePersonalProjectsOfOthers: true }),
+				undefined,
+				undefined,
 			);
 		});
 

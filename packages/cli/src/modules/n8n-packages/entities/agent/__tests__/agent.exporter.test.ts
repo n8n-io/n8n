@@ -77,6 +77,31 @@ function setup() {
 }
 
 describe('AgentExporter', () => {
+	it('exports interaction definitions without local channel credentials or execution ownership', () => {
+		const { agent, draft } = setup();
+		if (!draft.schema) throw new Error('Expected an Agent definition');
+		draft.schema.hitlConfigurations = [
+			{ id: 'interaction_workflow', name: 'Review', method: 'workflow', workflowId: 'review' },
+			{
+				id: 'interaction_channel',
+				name: 'Approvals',
+				method: 'channel',
+				channel: 'slack',
+				credentialId: 'source-credential',
+				recipient: { kind: 'channel', id: 'C_REVIEW' },
+			},
+		];
+		agent.approvalWorkflowId = 'private-owner';
+		const content = new AgentSerializer().serialize(agent, draft, agent.integrations);
+		expect(content.config?.hitlConfigurations).toEqual([
+			draft.schema.hitlConfigurations[0],
+			{ ...draft.schema.hitlConfigurations[1], credentialId: '' },
+		]);
+		expect(JSON.stringify(content)).not.toContain('private-owner');
+		expect(JSON.stringify(content)).not.toContain('source-credential');
+		expect(draft.schema.hitlConfigurations[1]).toHaveProperty('credentialId', 'source-credential');
+	});
+
 	it.each([
 		{ policy: undefined, published: true, selected: 'draft' },
 		{ policy: ExportVersionPolicy.Latest, published: false, selected: 'draft' },
@@ -240,13 +265,50 @@ describe('AgentExporter', () => {
 		expect(snapshot?.content.tasks).toEqual({ [taskId]: { ...task, timezone: null } });
 	});
 
-	it('exports skill refs without version pins', async () => {
+	it('preserves draft Skill version pins and followers', async () => {
 		const { agent, draft, exporter } = setup();
-		draft.schema!.skills = [{ type: 'skill', id: 'support_source_skill', versionId: 'pinned' }];
+		draft.schema!.skills = [
+			{
+				type: 'skill',
+				id: 'support_source_skill',
+				versionId: '01900000-0000-4000-8000-000000000001',
+			},
+			{ type: 'skill', id: 'follower' },
+		];
 		const snapshot = await exporter.prepare(agent);
 		expect(snapshot?.content.config?.skills).toEqual([
-			{ type: 'skill', id: 'support_source_skill' },
+			{
+				type: 'skill',
+				id: 'support_source_skill',
+				versionId: '01900000-0000-4000-8000-000000000001',
+			},
+			{ type: 'skill', id: 'follower' },
 		]);
+	});
+
+	it('exports published Skill pins without loading Skill bodies', async () => {
+		const { agent, published, definitions, exporter } = setup();
+		agent.activeVersion!.schema = agent.schema;
+		published.schema!.skills = [
+			{
+				type: 'skill',
+				id: 'support_source_skill',
+				versionId: '01900000-0000-4000-8000-000000000002',
+			},
+		];
+		definitions.readVersion.mockImplementation(async (_version, _ctx, options) => {
+			if (options?.skills !== 'references') throw new Error('Skill content is unavailable');
+			return published;
+		});
+		const snapshot = await exporter.prepare(agent, ExportVersionPolicy.PublishedStrict);
+		expect(snapshot?.content.config?.skills).toEqual([
+			{
+				type: 'skill',
+				id: 'support_source_skill',
+				versionId: '01900000-0000-4000-8000-000000000002',
+			},
+		]);
+		expect(snapshot?.metadata.versionId).toBe('published-version');
 	});
 
 	it('exports empty body maps for a null configuration', async () => {

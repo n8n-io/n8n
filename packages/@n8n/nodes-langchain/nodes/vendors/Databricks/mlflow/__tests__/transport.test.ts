@@ -139,6 +139,19 @@ describe('createMlflowTransport', () => {
 			).rejects.toThrow('network down');
 		});
 
+		it.each(['ECONNREFUSED', 'ETIMEDOUT', '0', '999', '404.5'])(
+			'rethrows a NodeApiError when httpCode is not a valid HTTP status (%s)',
+			async (httpCode) => {
+				const error = new NodeApiError(ctx.getNode(), { code: httpCode });
+				mockHelpers.httpRequestWithAuthentication.mockRejectedValue(error);
+				const { request } = createMlflowTransport(ctx, credential);
+
+				await expect(
+					request({ method: 'GET', path: '/api/2.0/mlflow/experiments/get-by-name' }),
+				).rejects.toBe(error);
+			},
+		);
+
 		it('passes the credential domain allowlist through when the credential restricts domains', async () => {
 			const { request } = createMlflowTransport(ctx, {
 				...credential,

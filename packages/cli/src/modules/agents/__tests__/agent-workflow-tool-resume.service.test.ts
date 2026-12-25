@@ -11,6 +11,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { Publisher } from '@n8n/backend-services';
 
+import { AgentTurnAlreadyRunningError } from '../agent-turn-already-running.error';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import type { AgentRepository } from '../repositories/agent.repository';
@@ -22,6 +23,9 @@ import type { ChatIntegrationService } from '../integrations/chat-integration.se
 import type { IntegrationMessageContextService } from '../integrations/integration-message-context.service';
 import { encodeIntegrationMessageContext } from '../integrations/integration-message-context';
 import type { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
+import { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
+import { testCluster, type TestClusterOptions } from './test-utils/cluster';
+import { testTurns } from './test-utils/turns';
 
 const agentRun: RelatedAgentRun = {
 	agentId: 'agent-1',
@@ -38,11 +42,25 @@ const previewRun: RelatedAgentRun = {
 	userId: 'user-1',
 };
 
-function setup() {
+interface SetupOptions {
+	cluster?: TestClusterOptions;
+	placement?: { dispatchEnabled?: boolean; runsTurnsOnWorker?: boolean };
+	/** Whether an agent worker is up. Defaults to `placement.dispatchEnabled`. */
+	workers?: boolean;
+}
+
+function setup(options: SetupOptions = {}) {
 	const logger = mock<Logger>();
 	(logger.scoped as Mock).mockReturnValue(logger);
 	const bridge = mock<AgentChatBridge>();
 	const chatIntegrationService = mock<ChatIntegrationService>();
+	// Like the real service on a main: the reply uses the live bridge.
+	chatIntegrationService.leaseReplyBridge.mockImplementation(
+		async (agentId, _projectId, integrationType, credentialId) => {
+			const live = chatIntegrationService.getBridge(agentId, integrationType, credentialId);
+			return live ? { bridge: live, release: () => {} } : undefined;
+		},
+	);
 	const userRepository = mock<UserRepository>();
 	const agentTestRunService = mock<AgentTestRunService>();
 	const broadcaster = mock<AgentExecutionUpdateBroadcaster>();
@@ -62,6 +80,23 @@ function setup() {
 	const backgroundJobService = mock<AgentBackgroundJobService>();
 	const orchestratorService = mock<AgentExecutionOrchestratorService>();
 	const agentRepository = mock<AgentRepository>();
+	const cluster = testCluster(options.cluster);
+	const placement = mock<AgentTurnPlacement>({
+		dispatchEnabled: options.placement?.dispatchEnabled ?? false,
+		runsTurnsOnWorker: options.placement?.runsTurnsOnWorker ?? false,
+		sendsJobs:
+			(options.placement?.dispatchEnabled ?? false) ||
+			(options.placement?.runsTurnsOnWorker ?? false),
+	});
+	placement.isWorkerKind.mockImplementation((kind, platform) =>
+		AgentTurnPlacement.prototype.isWorkerKind.call(placement, kind, platform),
+	);
+	const workers = options.workers ?? options.placement?.dispatchEnabled ?? false;
+	placement.workersAvailable.mockResolvedValue(workers);
+	placement.retryAfterSeconds.mockResolvedValue(15);
+	const turns = testTurns({ cluster, placement });
+	// The job reaches the queue. The worker side is tested in the queued runner tests.
+	const sentToWorker = vi.spyOn(turns.queued, 'start').mockResolvedValue();
 	const service = new AgentWorkflowToolResumeService(
 		logger,
 		userRepository,
@@ -75,8 +110,23 @@ function setup() {
 		backgroundJobService,
 		orchestratorService,
 		agentRepository,
+		cluster,
+		placement,
+		turns.dispatcher,
+		turns.handlers,
 	);
+	/** Run the registered handler, as the runner of a worker does. */
+	const runHandler = async (status: string, run: RelatedAgentRun = agentRun) =>
+		await turns.handlers.run(
+			{ kind: 'workflow-tool-resume', agentRun: run, status },
+			{ turnId: 'turn-1', abortSignal: new AbortController().signal },
+			() => {},
+		);
 	return {
+		sentToWorker,
+		registeredMode: turns.handlers.modeOf('workflow-tool-resume'),
+		runHandler,
+		inProcess: turns.inProcess,
 		service,
 		logger,
 		bridge,
@@ -134,10 +184,12 @@ describe('AgentWorkflowToolResumeService production n8n Chat', () => {
 function afterContext(
 	status: IRun['status'],
 	parentAgentRun?: RelatedAgentRun,
+	executedInThisProcess = true,
 ): WorkflowExecuteAfterContext {
 	const data = createRunExecutionData({ resultData: { runData: {} } });
 	return mock<WorkflowExecuteAfterContext>({
 		executionId: 'exec-1',
+		executedInThisProcess,
 		runData: {
 			status,
 			// The engine stamps this only on runs that ended without error or wait.
@@ -148,6 +200,16 @@ function afterContext(
 }
 
 describe('AgentWorkflowToolResumeService → lifecycle wiring', () => {
+	it('does nothing on the process that only enqueued the sub-workflow', async () => {
+		const { service, bridge, chatIntegrationService, backgroundJobService } = setup();
+		chatIntegrationService.getBridge.mockReturnValue(bridge);
+
+		await service.handleWorkflowExecuteAfter(afterContext('success', agentRun, false));
+
+		expect(bridge.resumeInAgentThread).not.toHaveBeenCalled();
+		expect(backgroundJobService.settleWorkflowJobByExecutionId).not.toHaveBeenCalled();
+	});
+
 	it('resumes the agent run once the sub-workflow finishes', async () => {
 		const { service, bridge, chatIntegrationService } = setup();
 		chatIntegrationService.getBridge.mockReturnValue(bridge);
@@ -160,6 +222,22 @@ describe('AgentWorkflowToolResumeService → lifecycle wiring', () => {
 			'call-1',
 			{ type: 'workflow_finished', value: 'success' },
 			{ messageContext: null, allowLegacyThreadId: true },
+		);
+	});
+
+	it('keeps the settled approval available when another chat turn owns the thread', async () => {
+		const { service, bridge, chatIntegrationService, backgroundJobService } = setup();
+		chatIntegrationService.getBridge.mockReturnValue(bridge);
+		bridge.resumeInAgentThread.mockRejectedValueOnce(new AgentTurnAlreadyRunningError());
+
+		await service.handleWorkflowExecuteAfter(afterContext('success', agentRun));
+		expect(backgroundJobService.consumeSettledApprovals).not.toHaveBeenCalled();
+
+		await service.resumeIfSuspended(agentRun, 'success');
+		expect(bridge.resumeInAgentThread).toHaveBeenCalledTimes(2);
+		expect(backgroundJobService.consumeSettledApprovals).toHaveBeenCalledWith(
+			agentRun.runId,
+			agentRun.agentId,
 		);
 	});
 
@@ -226,6 +304,106 @@ describe('AgentWorkflowToolResumeService → lifecycle wiring', () => {
 			'Failed to resume agent run after sub-workflow completed',
 			expect.objectContaining({ agentId: 'agent-1', error: 'bridge is gone' }),
 		);
+	});
+});
+
+describe('AgentWorkflowToolResumeService → agent queue mode', () => {
+	const discordRun: RelatedAgentRun = { ...agentRun, integrationType: 'discord' };
+
+	it('registers a detached handler that runs the resume', async () => {
+		const { registeredMode, runHandler, chatIntegrationService, bridge } = setup();
+		chatIntegrationService.getBridge.mockReturnValue(bridge);
+
+		expect(registeredMode).toBe('detached');
+		await expect(runHandler('success')).resolves.toEqual({ outcome: 'done' });
+
+		expect(bridge.resumeInAgentThread).toHaveBeenCalled();
+	});
+
+	it('sends the resume to a worker from a main that dispatches', async () => {
+		const { service, sentToWorker, chatIntegrationService } = setup({
+			cluster: { queue: true },
+			placement: { dispatchEnabled: true },
+		});
+
+		await service.handleWorkflowExecuteAfter(afterContext('success', agentRun));
+
+		expect(sentToWorker).toHaveBeenCalledWith({
+			turnId: expect.any(String),
+			payload: { kind: 'workflow-tool-resume', agentRun, status: 'success' },
+			mustRun: true,
+		});
+		expect(chatIntegrationService.getBridge).not.toHaveBeenCalled();
+	});
+
+	it('runs the resume here when no worker is up', async () => {
+		const { service, sentToWorker, inProcess, chatIntegrationService, bridge } = setup({
+			cluster: { queue: true },
+			placement: { dispatchEnabled: true },
+			workers: false,
+		});
+		chatIntegrationService.getBridge.mockReturnValue(bridge);
+
+		await service.handleWorkflowExecuteAfter(afterContext('success', agentRun));
+		await inProcess.whenIdle();
+
+		expect(sentToWorker).not.toHaveBeenCalled();
+		expect(bridge.resumeInAgentThread).toHaveBeenCalled();
+	});
+
+	it('keeps a main-only platform on the mains', async () => {
+		const { service, sentToWorker, publisher, instanceSettings } = setup({
+			cluster: { queue: true, instanceType: 'worker' },
+			placement: { runsTurnsOnWorker: true },
+		});
+		Object.assign(instanceSettings, { isWorker: true });
+
+		await service.handleWorkflowExecuteAfter(afterContext('success', discordRun));
+
+		expect(sentToWorker).not.toHaveBeenCalled();
+		expect(publisher.publishCommand).toHaveBeenCalledWith({
+			command: 'resume-agent-workflow-tool',
+			payload: { agentRun: discordRun, status: 'success' },
+		});
+	});
+
+	it('sends the job only from the leader when a plain worker relays the resume', async () => {
+		const leader = setup({ cluster: { queue: true }, placement: { dispatchEnabled: true } });
+		const follower = setup({
+			cluster: { queue: true, isLeader: false },
+			placement: { dispatchEnabled: true },
+		});
+
+		await leader.service.handleResumeRelay({ agentRun, status: 'success' });
+		await follower.service.handleResumeRelay({ agentRun, status: 'success' });
+
+		expect(leader.sentToWorker).toHaveBeenCalledTimes(1);
+		expect(follower.sentToWorker).not.toHaveBeenCalled();
+		expect(follower.chatIntegrationService.getBridge).not.toHaveBeenCalled();
+	});
+
+	it('resumes a chat platform turn on a worker over a leased bridge', async () => {
+		const { runHandler, chatIntegrationService, messageContextService, bridge } = setup({
+			cluster: { queue: true, instanceType: 'worker' },
+			placement: { runsTurnsOnWorker: true },
+		});
+		messageContextService.getLatest.mockResolvedValue({
+			integrationConnectionId: 'slack:cred-2',
+			platform: 'slack',
+		} as never);
+		const release = vi.fn();
+		chatIntegrationService.leaseReplyBridge.mockResolvedValue({ bridge, release });
+
+		await runHandler('success');
+
+		expect(chatIntegrationService.leaseReplyBridge).toHaveBeenCalledWith(
+			'agent-1',
+			'project-1',
+			'slack',
+			'cred-2',
+		);
+		expect(bridge.resumeInAgentThread).toHaveBeenCalled();
+		expect(release).toHaveBeenCalled();
 	});
 });
 
@@ -490,6 +668,11 @@ describe('AgentWorkflowToolResumeService → preview chat', () => {
 });
 
 describe('AgentWorkflowToolResumeService → background job settlement', () => {
+	/** The sub-workflow connection map that decision collection reads. */
+	const subWorkflowConnections = () => ({
+		Fetch: { main: [[{ node: 'Set', type: 'main' as const, index: 0 }]] },
+	});
+
 	/** Like {@link afterContext}, with node output the settle serializes. */
 	function afterContextWithOutput(status: IRun['status']): WorkflowExecuteAfterContext {
 		const ctx = afterContext(status, agentRun);
@@ -497,6 +680,7 @@ describe('AgentWorkflowToolResumeService → background job settlement', () => {
 			Fetch: [{ data: { main: [[{ json: { page: 1 } }]] } } as never],
 			Set: [{ data: { main: [[{ json: { ok: true } }]] } } as never],
 		};
+		Object.assign(ctx, { workflow: { connections: subWorkflowConnections() } });
 		return ctx;
 	}
 
@@ -510,6 +694,7 @@ describe('AgentWorkflowToolResumeService → background job settlement', () => {
 			'exec-1',
 			{ status: 'completed', result: '{"Set":[{"ok":true}]}', error: null },
 			ctx.runData.data.resultData.runData,
+			subWorkflowConnections(),
 		);
 	});
 
@@ -534,6 +719,7 @@ describe('AgentWorkflowToolResumeService → background job settlement', () => {
 			'exec-1',
 			{ status: 'failed', result: null, error: 'boom' },
 			ctx.runData.data.resultData.runData,
+			subWorkflowConnections(),
 		);
 	});
 
@@ -563,5 +749,92 @@ describe('AgentWorkflowToolResumeService → background job settlement', () => {
 		await service.handleWorkflowExecuteAfter(afterContext('success', agentRun));
 
 		expect(bridge.resumeInAgentThread).toHaveBeenCalled();
+	});
+});
+
+describe('expired workflow approval continuation', () => {
+	it('resumes only while the original Agent is suspended', async () => {
+		const { service, checkpointStorage } = setup();
+		const resume = vi.spyOn(service, 'resume').mockResolvedValue();
+		await service.resumeIfSuspended(previewRun, 'canceled');
+		expect(resume).toHaveBeenCalledOnce();
+		checkpointStorage.getStatus.mockResolvedValue({ status: 'not-found' });
+		await service.resumeIfSuspended(previewRun, 'canceled');
+		expect(resume).toHaveBeenCalledOnce();
+	});
+});
+
+describe('AgentWorkflowToolResumeService tasks', () => {
+	it.each([true, false])(
+		'resumes a task in its original session (published=%s)',
+		async (published) => {
+			const {
+				service,
+				checkpointStorage,
+				orchestratorService,
+				chatIntegrationService,
+				userRepository,
+			} = setup();
+			const taskRun = {
+				...agentRun,
+				integrationType: 'task',
+				published,
+				userId: published ? undefined : 'user-1',
+			};
+			checkpointStorage.getStatus.mockResolvedValue({
+				status: 'active',
+				checkpoint: {
+					status: 'suspended',
+					persistence: { threadId: agentRun.threadId, resourceId: 'task:task-1' },
+				},
+			} as never);
+			userRepository.findOneBy.mockResolvedValue(mock<User>({ id: 'user-1' }));
+			orchestratorService.resumeForChat.mockImplementation(async function* () {});
+			await service.resume(taskRun, 'success');
+			expect(orchestratorService.resumeForChat).toHaveBeenCalledWith(
+				expect.objectContaining({
+					usePublishedVersion: published,
+					integrationType: 'task',
+					source: 'task',
+					allowBackgroundTasks: false,
+					expectedMemory: { threadId: agentRun.threadId, resourceId: 'task:task-1' },
+				}),
+			);
+			expect(chatIntegrationService.getBridge).not.toHaveBeenCalled();
+		},
+	);
+	it.each(['other-thread', 'integration:channel'])(
+		'rejects a task checkpoint outside its scope: %s',
+		async (invalid) => {
+			const { service, checkpointStorage, orchestratorService } = setup();
+			checkpointStorage.getStatus.mockResolvedValue({
+				status: 'active',
+				checkpoint: {
+					status: 'suspended',
+					persistence: {
+						threadId: invalid === 'other-thread' ? invalid : agentRun.threadId,
+						resourceId: invalid === 'other-thread' ? 'task:task-1' : invalid,
+					},
+				},
+			} as never);
+			await service.resume({ ...agentRun, integrationType: 'task', published: true }, 'success');
+			expect(orchestratorService.resumeForChat).not.toHaveBeenCalled();
+		},
+	);
+	it('retains a draft task when its initiating user is unavailable', async () => {
+		const { service, checkpointStorage, orchestratorService, userRepository } = setup();
+		checkpointStorage.getStatus.mockResolvedValue({
+			status: 'active',
+			checkpoint: {
+				status: 'suspended',
+				persistence: { threadId: agentRun.threadId, resourceId: 'task:task-1' },
+			},
+		} as never);
+		userRepository.findOneBy.mockResolvedValue(null);
+		await service.resume(
+			{ ...agentRun, integrationType: 'task', published: false, userId: 'missing' },
+			'success',
+		);
+		expect(orchestratorService.resumeForChat).not.toHaveBeenCalled();
 	});
 });

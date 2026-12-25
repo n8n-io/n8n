@@ -30,20 +30,14 @@ type TarInputFile = { fileName: string; data: Buffer };
  */
 async function createTar(files: TarInputFile[], gzipOutput: boolean): Promise<Buffer> {
 	// Lazy-load tar since it is only needed on this compress path.
-	const { Header, Pack, ReadEntry } = await import('tar');
+	const { WriteEntry, create } = await import('tar');
 
-	const pack = new Pack(gzipOutput ? { gzip: true } : {});
+	const entries = files.map(
+		({ fileName, data }) =>
+			new WriteEntry({ path: fileName, size: data.length, mode: 0o644, type: 'File' }, data),
+	);
 
-	for (const { fileName, data } of files) {
-		const entry = new ReadEntry(
-			new Header({ path: fileName, size: data.length, mode: 0o644, type: 'File' }),
-		);
-		entry.end(data);
-		pack.write(entry);
-	}
-	pack.end();
-
-	return await buffer(pack);
+	return await buffer(create(gzipOutput ? { gzip: true } : {}, entries));
 }
 
 const ALREADY_COMPRESSED = [

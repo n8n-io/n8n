@@ -123,8 +123,42 @@ describe('useCloudBrowserTasks', () => {
 				makeRuntime([makeNode({ toolCalls: [requestUserAction({ reason: 'Log in, please' })] })]),
 			);
 
-			expect(tasks.value[0].userAction).toEqual({ reason: 'Log in, please' });
+			expect(tasks.value[0].userAction).toEqual({ reason: 'Log in, please', userHasControl: true });
 		});
+
+		it('marks a request to sign in', () => {
+			const tasks = useCloudBrowserTasks(
+				makeRuntime([
+					makeNode({
+						toolCalls: [requestUserAction({ reason: 'Sign in, please', isLoginRequest: true })],
+					}),
+				]),
+			);
+
+			expect(tasks.value[0].userAction).toEqual({
+				reason: 'Sign in, please',
+				isLoginRequest: true,
+				userHasControl: true,
+			});
+		});
+
+		it.each([false, undefined, 'true'])(
+			'does not mark the request as a sign-in when isLoginRequest is %s',
+			(isLoginRequest) => {
+				const tasks = useCloudBrowserTasks(
+					makeRuntime([
+						makeNode({
+							toolCalls: [requestUserAction({ reason: 'Solve the CAPTCHA', isLoginRequest })],
+						}),
+					]),
+				);
+
+				expect(tasks.value[0].userAction).toEqual({
+					reason: 'Solve the CAPTCHA',
+					userHasControl: true,
+				});
+			},
+		);
 
 		it('is not set when the request call finished', () => {
 			const tasks = useCloudBrowserTasks(

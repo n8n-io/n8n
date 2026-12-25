@@ -50,6 +50,23 @@ describe('createNavigationTools', () => {
 				expect(() => getTool().inputSchema.parse({})).toThrow();
 			});
 
+			it('accepts https url', () => {
+				expect(() => getTool().inputSchema.parse({ url: 'https://example.com' })).not.toThrow();
+			});
+
+			it.each([
+				'javascript://example.com/%0Adocument.title',
+				'JAVASCRIPT://example.com/%0Adocument.title',
+				' javascript://example.com/%0Adocument.title',
+				'chrome://settings',
+				'file:///etc/passwd',
+				'data:text/html,<p>hi</p>',
+				'about:blank',
+				'not a url',
+			])('rejects %s, which is not an http or https URL', (url) => {
+				expect(() => getTool().inputSchema.parse({ url })).toThrow('Use an http or https URL.');
+			});
+
 			it('rejects non-string url', () => {
 				expect(() => getTool().inputSchema.parse({ url: 123 })).toThrow();
 			});

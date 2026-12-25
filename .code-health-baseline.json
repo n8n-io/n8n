@@ -157,36 +157,34 @@
 				"hash": "4a6882cb8d62"
 			}
 		],
-		"packages/node-dev/package.json": [
-			{
-				"rule": "catalog-violations",
-				"line": 48,
-				"message": "@oclif/core appears in 4 packages with 2 different versions — add to pnpm-workspace.yaml catalog",
-				"hash": "da9b64834300"
-			}
-		],
 		"packages/@n8n/cli/package.json": [
 			{
 				"rule": "catalog-violations",
 				"line": 84,
-				"message": "@oclif/core appears in 4 packages with 2 different versions — add to pnpm-workspace.yaml catalog",
-				"hash": "733c3960022e"
+				"message": "@oclif/core appears in 3 packages with 2 different versions — add to pnpm-workspace.yaml catalog",
+				"hash": "78dcf13f2250"
 			}
 		],
 		"packages/@n8n/node-cli/package.json": [
 			{
 				"rule": "catalog-violations",
-				"line": 53,
-				"message": "@oclif/core appears in 4 packages with 2 different versions — add to pnpm-workspace.yaml catalog",
-				"hash": "9711a9b00bf9"
+				"line": 54,
+				"message": "@oclif/core appears in 3 packages with 2 different versions — add to pnpm-workspace.yaml catalog",
+				"hash": "b6a694c807bc"
+			},
+			{
+				"rule": "catalog-violations",
+				"line": 49,
+				"message": "@clack/prompts appears in 2 packages with 2 different versions — add to pnpm-workspace.yaml catalog",
+				"hash": "9f6f61583b58"
 			}
 		],
 		"packages/quality/efficiency/scale/benchmark/package.json": [
 			{
 				"rule": "catalog-violations",
 				"line": 38,
-				"message": "@oclif/core appears in 4 packages with 2 different versions — add to pnpm-workspace.yaml catalog",
-				"hash": "e07bb1da47d7"
+				"message": "@oclif/core appears in 3 packages with 2 different versions — add to pnpm-workspace.yaml catalog",
+				"hash": "654187703480"
 			}
 		],
 		"packages/nodes-base/package.json": [
@@ -1326,31 +1324,9 @@
 		"packages/cli/src/executions/execution-data/db-store.ts": [
 			{
 				"rule": "typeorm-persistence-boundary",
-				"line": 1,
-				"message": "packages/cli imports the TypeORM re-export `In` from @n8n/db.",
-				"hash": "c19615f89980"
-			},
-			{
-				"rule": "typeorm-persistence-boundary",
 				"line": 2,
 				"message": "packages/cli imports the TypeORM re-export `EntityManager` from @n8n/db.",
 				"hash": "47398e9fd892"
-			}
-		],
-		"packages/cli/src/instance-settings-loader/loaders/log-streaming.instance-settings-loader.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 3,
-				"message": "packages/cli imports the TypeORM re-export `EntityManager` from @n8n/db.",
-				"hash": "b6baaab2dc92"
-			}
-		],
-		"packages/cli/src/modules/agents/agent-publish.service.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 15,
-				"message": "Business logic imports TypeORM directly.",
-				"hash": "9857b27c5bb1"
 			}
 		],
 		"packages/cli/src/modules/agents/agent-task.service.ts": [
@@ -1367,14 +1343,6 @@
 				"line": 18,
 				"message": "packages/cli imports the TypeORM re-export `In` from @n8n/db.",
 				"hash": "e893390cf6b7"
-			}
-		],
-		"packages/cli/src/modules/agents/instance-ai-builder-delegate.adapter.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 13,
-				"message": "Business logic imports TypeORM directly.",
-				"hash": "a2f27310e801"
 			}
 		],
 		"packages/cli/src/modules/breaking-changes/breaking-changes.service.ts": [
@@ -1481,22 +1449,6 @@
 				"hash": "afbc7f6b5ec7"
 			}
 		],
-		"packages/cli/src/modules/instance-ai/suspended-thread-persistence.service.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 3,
-				"message": "Business logic imports TypeORM directly.",
-				"hash": "5f8f9db2966f"
-			}
-		],
-		"packages/cli/src/modules/log-streaming.ee/log-streaming-destination.service.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 5,
-				"message": "Business logic imports TypeORM directly.",
-				"hash": "f31366dabfeb"
-			}
-		],
 		"packages/cli/src/modules/mcp/mcp-api-key.service.ts": [
 			{
 				"rule": "typeorm-persistence-boundary",
@@ -1533,14 +1485,6 @@
 				"line": 16,
 				"message": "Business logic imports TypeORM directly.",
 				"hash": "d060301c09ad"
-			}
-		],
-		"packages/cli/src/modules/provisioning.ee/role-resolver.service.ee.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 4,
-				"message": "Business logic imports TypeORM directly.",
-				"hash": "15464f0f7a2a"
 			}
 		],
 		"packages/cli/src/modules/source-control.ee/source-control-context.factory.ts": [
@@ -1595,22 +1539,6 @@
 				"line": 17,
 				"message": "Business logic imports TypeORM directly.",
 				"hash": "27681e00a358"
-			}
-		],
-		"packages/cli/src/scheduling/poll-trigger-node/poll-trigger-job-registrar.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 4,
-				"message": "packages/cli imports the TypeORM re-export `EntityManager` from @n8n/db.",
-				"hash": "faaf4ec6e197"
-			}
-		],
-		"packages/cli/src/scheduling/schedule-trigger-node/schedule-trigger-job-registrar.ts": [
-			{
-				"rule": "typeorm-persistence-boundary",
-				"line": 4,
-				"message": "packages/cli imports the TypeORM re-export `EntityManager` from @n8n/db.",
-				"hash": "795cfafd58f5"
 			}
 		],
 		"packages/cli/src/workflows/workflow-history/workflow-history.service.ts": [
@@ -1879,6 +1807,14 @@
 				"line": 8,
 				"message": ".github/workflows/ci-owners-review-recommendations.yml uses pull_request_target. Prefer pull_request — pull_request_target runs in the base-repo context with secrets exposed, which is unsafe when combined with PR-author-controlled code.",
 				"hash": "d8f14a75499b"
+			}
+		],
+		"scripts/experimental/rig/package.json": [
+			{
+				"rule": "catalog-violations",
+				"line": 21,
+				"message": "@clack/prompts appears in 2 packages with 2 different versions — add to pnpm-workspace.yaml catalog",
+				"hash": "eea984f2dfb7"
 			}
 		]
 	}

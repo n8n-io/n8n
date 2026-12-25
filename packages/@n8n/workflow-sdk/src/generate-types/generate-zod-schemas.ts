@@ -510,9 +510,6 @@ function mapNestedPropertyToZodSchemaInner(prop: NodeProperty, allowExpression: 
 		case 'collection':
 			return generateCollectionZodSchema(prop);
 
-		case 'button':
-			return primitiveElement('string', allowExpression);
-
 		case 'icon':
 			return ICON_ZOD_SCHEMA;
 
@@ -521,10 +518,10 @@ function mapNestedPropertyToZodSchemaInner(prop: NodeProperty, allowExpression: 
 			return WORKFLOW_SELECTOR_ZOD_SCHEMA;
 
 		case 'hidden':
-			return 'z.unknown()';
+			return 'z.unknown().optional()';
 
 		default:
-			return 'z.unknown()';
+			return 'z.unknown().optional()';
 	}
 }
 
@@ -731,12 +728,6 @@ function mapPropertyToZodSchemaInner(prop: NodeProperty, allowExpression: boolea
 		case 'collection':
 			return generateCollectionZodSchema(prop);
 
-		case 'button':
-			// Buttons with `hasInputField: true` (e.g. AiTransform's instructions)
-			// store the user-typed text; pure-action buttons store the default ''.
-			// In both cases the value is a string.
-			return primitiveElement('string', allowExpression);
-
 		case 'icon':
 			return ICON_ZOD_SCHEMA;
 
@@ -745,7 +736,7 @@ function mapPropertyToZodSchemaInner(prop: NodeProperty, allowExpression: boolea
 			return WORKFLOW_SELECTOR_ZOD_SCHEMA;
 
 		case 'hidden':
-			return 'z.unknown()';
+			return 'z.unknown().optional()';
 
 		case 'notice':
 		case 'curlImport':
@@ -754,7 +745,7 @@ function mapPropertyToZodSchemaInner(prop: NodeProperty, allowExpression: boolea
 			return ''; // Skip these types
 
 		default:
-			return 'z.unknown()';
+			return 'z.unknown().optional()';
 	}
 }
 

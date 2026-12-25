@@ -307,6 +307,14 @@ export class TypeORMAgentMemory
 		thread: Omit<Thread, 'createdAt' | 'updatedAt'>,
 		projectId: string,
 	): Promise<Thread> {
+		return (await this.createThreadWithProject(thread, projectId)).thread;
+	}
+
+	/** `saveThreadWithProject`, and whether this call created the thread or reused an existing row. */
+	async createThreadWithProject(
+		thread: Omit<Thread, 'createdAt' | 'updatedAt'>,
+		projectId: string,
+	): Promise<{ thread: Thread; created: boolean }> {
 		return await this.serializeThreadMutation(thread.id, async () => {
 			const existing = await this.threadRepo.findOneBy({ id: thread.id });
 			if (existing) {
@@ -318,7 +326,7 @@ export class TypeORMAgentMemory
 						`Thread ${thread.id} already exists with a different project binding`,
 					);
 				}
-				return toThread(existing);
+				return { thread: toThread(existing), created: false };
 			}
 
 			const saved = await this.threadRepo.save(
@@ -330,7 +338,7 @@ export class TypeORMAgentMemory
 					projectId,
 				}),
 			);
-			return toThread(saved);
+			return { thread: toThread(saved), created: true };
 		});
 	}
 

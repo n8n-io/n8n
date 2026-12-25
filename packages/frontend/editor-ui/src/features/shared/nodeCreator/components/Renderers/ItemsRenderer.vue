@@ -17,7 +17,7 @@ import SectionHeaderCreditsTag from '../SectionHeaderCreditsTag.vue';
 import { useViewStacks } from '../../composables/useViewStacks';
 import OpenTemplateItem from '../ItemTypes/OpenTemplateItem.vue';
 
-import { N8nLoading } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 export interface Props {
 	elements?: INodeCreateElement[];
 	activeIndex?: number;
@@ -103,22 +103,6 @@ function wrappedEmit(
 	}
 }
 
-function beforeEnter(el: HTMLElement) {
-	el.style.height = '0';
-}
-
-function enter(el: HTMLElement) {
-	el.style.height = `${el.scrollHeight}px`;
-}
-
-function beforeLeave(el: HTMLElement) {
-	el.style.height = `${el.scrollHeight}px`;
-}
-
-function leave(el: HTMLElement) {
-	el.style.height = '0';
-}
-
 onMounted(() => {
 	renderItems();
 });
@@ -141,15 +125,7 @@ watch(
 </script>
 
 <template>
-	<div
-		v-if="elements.length > 0"
-		:class="$style.itemsRenderer"
-		name="accordion"
-		@before-enter="beforeEnter"
-		@enter="enter"
-		@before-leave="beforeLeave"
-		@leave="leave"
-	>
+	<div v-if="elements.length > 0" :class="$style.itemsRenderer" name="accordion">
 		<slot />
 		<div v-for="(item, index) in elements" :key="item.uuid">
 			<div v-if="renderedItems.includes(item)">

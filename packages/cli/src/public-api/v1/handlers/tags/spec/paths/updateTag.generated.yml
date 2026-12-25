@@ -11,7 +11,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the tag.
+    description: The ID of the tag
     name: tagId
     in: path
 requestBody:

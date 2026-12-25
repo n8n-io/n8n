@@ -596,9 +596,239 @@ describe('MongoDB CRUD Node', () => {
 				['$replaceWith', '[{ "$replaceWith": "$1" }]', [{ $replaceWith: { $literal: '$owner' } }]],
 				['$redact', '[{ "$redact": "$1" }]', [{ $redact: { $literal: '$owner' } }]],
 				['$sortByCount', '[{ "$sortByCount": "$1" }]', [{ $sortByCount: { $literal: '$owner' } }]],
+				[
+					'$replaceRoot',
+					'[{ "$replaceRoot": { "newRoot": "$1" } }]',
+					[{ $replaceRoot: { newRoot: { $literal: '$owner' } } }],
+				],
+				[
+					'$lookup',
+					'[{ "$lookup": { "from": "orders", "let": { "given": "$1" }, "pipeline": [], "as": "orders" } }]',
+					[
+						{
+							$lookup: {
+								from: 'orders',
+								let: { given: { $literal: '$owner' } },
+								pipeline: [],
+								as: 'orders',
+							},
+						},
+					],
+				],
+				[
+					'$graphLookup',
+					'[{ "$graphLookup": { "from": "orders", "startWith": "$1", "connectFromField": "a", "connectToField": "b", "as": "x" } }]',
+					[
+						{
+							$graphLookup: {
+								from: 'orders',
+								startWith: { $literal: '$owner' },
+								connectFromField: 'a',
+								connectToField: 'b',
+								as: 'x',
+							},
+						},
+					],
+				],
+				[
+					'$bucketAuto',
+					'[{ "$bucketAuto": { "groupBy": "$1", "buckets": 2 } }]',
+					[{ $bucketAuto: { groupBy: { $literal: '$owner' }, buckets: 2 } }],
+				],
+				[
+					'$setWindowFields',
+					'[{ "$setWindowFields": { "partitionBy": "$1" } }]',
+					[{ $setWindowFields: { partitionBy: { $literal: '$owner' } } }],
+				],
 			])(
 				'keeps dollar-prefixed parameters literal in the %s stage',
 				async (_stage, query, expected) => {
+					const aggregateSpy = vi.spyOn(Collection.prototype, 'aggregate').mockReturnValue({
+						toArray: async () => [],
+					} as never);
+
+					await node.execute.call(mockQueryOperation('aggregate', {}, ['$owner'], query));
+
+					expect(aggregateSpy).toHaveBeenCalledWith(expected);
+				},
+			);
+
+			it.each([
+				[
+					'$lookup.let',
+					'[{ "$lookup": { "from": "o", "let": { "restrictSearchWithMatch": "$1" }, "pipeline": [], "as": "x" } }]',
+					[
+						{
+							$lookup: {
+								from: 'o',
+								let: { restrictSearchWithMatch: { $literal: '$owner' } },
+								pipeline: [],
+								as: 'x',
+							},
+						},
+					],
+				],
+				[
+					'$expr.$let.vars',
+					'[{ "$match": { "$expr": { "$let": { "vars": { "restrictSearchWithMatch": "$1" }, "in": true } } } }]',
+					[
+						{
+							$match: {
+								$expr: {
+									$let: { vars: { restrictSearchWithMatch: { $literal: '$owner' } }, in: true },
+								},
+							},
+						},
+					],
+				],
+			])(
+				'keeps dollar-prefixed parameters literal for a query-language field name in %s',
+				async (_position, query, expected) => {
+					const aggregateSpy = vi.spyOn(Collection.prototype, 'aggregate').mockReturnValue({
+						toArray: async () => [],
+					} as never);
+
+					await node.execute.call(mockQueryOperation('aggregate', {}, ['$owner'], query));
+
+					expect(aggregateSpy).toHaveBeenCalledWith(expected);
+				},
+			);
+
+			it.each([
+				[
+					'near coordinates',
+					'[{ "$lookup": { "from": "p", "let": { "lng": "$x" }, "pipeline": [{ "$geoNear": { "near": { "type": "Point", "coordinates": ["$1", 0] }, "distanceField": "d" } }], "as": "c" } }]',
+					{ type: 'Point', coordinates: [{ $literal: '$$lng' }, 0] },
+					'near',
+				],
+				[
+					'maxDistance',
+					'[{ "$lookup": { "from": "p", "let": { "r": "$x" }, "pipeline": [{ "$geoNear": { "near": [0, 0], "distanceField": "d", "maxDistance": "$1" } }], "as": "c" } }]',
+					{ $literal: '$$lng' },
+					'maxDistance',
+				],
+			])(
+				'keeps dollar-prefixed parameters literal in $geoNear %s',
+				async (_field, query, expectedValue, field) => {
+					const aggregateSpy = vi.spyOn(Collection.prototype, 'aggregate').mockReturnValue({
+						toArray: async () => [],
+					} as never);
+
+					await node.execute.call(mockQueryOperation('aggregate', {}, ['$$lng'], query));
+
+					const [pipeline] = aggregateSpy.mock.calls[0] as unknown as [
+						Array<{ $lookup: { pipeline: Array<{ $geoNear: Record<string, unknown> }> } }>,
+					];
+					expect(pipeline[0].$lookup.pipeline[0].$geoNear[field]).toEqual(expectedValue);
+				},
+			);
+
+			it('keeps dollar-prefixed parameters literal when a parameter supplies the field name', async () => {
+				const aggregateSpy = vi.spyOn(Collection.prototype, 'aggregate').mockReturnValue({
+					toArray: async () => [],
+				} as never);
+
+				await node.execute.call(
+					mockQueryOperation(
+						'aggregate',
+						{},
+						['restrictSearchWithMatch', '$owner'],
+						'[{ "$addFields": { "$1": "$2" } }]',
+					),
+				);
+
+				expect(aggregateSpy).toHaveBeenCalledWith([
+					{ $addFields: { restrictSearchWithMatch: { $literal: '$owner' } } },
+				]);
+			});
+
+			it.each([
+				['$match', '[{ "$match": { "owner": "$1" } }]', [{ $match: { owner: '$owner' } }]],
+				[
+					'$match with nested $expr',
+					'[{ "$match": { "$or": [{ "owner": "$1" }, { "$expr": { "$eq": ["$token", "$1"] } }] } }]',
+					[
+						{
+							$match: {
+								$or: [{ owner: '$owner' }, { $expr: { $eq: ['$token', { $literal: '$owner' }] } }],
+							},
+						},
+					],
+				],
+				[
+					'$lookup pipeline $match',
+					'[{ "$lookup": { "from": "orders", "pipeline": [{ "$match": { "owner": "$1" } }], "as": "orders" } }]',
+					[
+						{
+							$lookup: {
+								from: 'orders',
+								pipeline: [{ $match: { owner: '$owner' } }],
+								as: 'orders',
+							},
+						},
+					],
+				],
+				[
+					'$geoNear query',
+					'[{ "$geoNear": { "near": { "type": "Point", "coordinates": [0, 0] }, "distanceField": "d", "query": { "owner": "$1" } } }]',
+					[
+						{
+							$geoNear: {
+								near: { type: 'Point', coordinates: [0, 0] },
+								distanceField: 'd',
+								query: { owner: '$owner' },
+							},
+						},
+					],
+				],
+				[
+					'$graphLookup restrictSearchWithMatch',
+					'[{ "$graphLookup": { "from": "orders", "startWith": "$a", "connectFromField": "a", "connectToField": "b", "as": "x", "restrictSearchWithMatch": { "owner": "$1" } } }]',
+					[
+						{
+							$graphLookup: {
+								from: 'orders',
+								startWith: '$a',
+								connectFromField: 'a',
+								connectToField: 'b',
+								as: 'x',
+								restrictSearchWithMatch: { owner: '$owner' },
+							},
+						},
+					],
+				],
+				[
+					'$searchMeta',
+					'[{ "$searchMeta": { "text": { "query": "$1", "path": "title" } } }]',
+					[{ $searchMeta: { text: { query: '$owner', path: 'title' } } }],
+				],
+				[
+					'an author-written $literal',
+					'[{ "$lookup": { "from": "o", "let": { "given": { "$literal": "$1" } }, "pipeline": [], "as": "x" } }]',
+					[
+						{
+							$lookup: {
+								from: 'o',
+								let: { given: { $literal: '$owner' } },
+								pipeline: [],
+								as: 'x',
+							},
+						},
+					],
+				],
+				[
+					'$search',
+					'[{ "$search": { "text": { "query": "$1", "path": "title" } } }]',
+					[{ $search: { text: { query: '$owner', path: 'title' } } }],
+				],
+				[
+					'$vectorSearch filter',
+					'[{ "$vectorSearch": { "index": "i", "path": "p", "filter": { "owner": "$1" } } }]',
+					[{ $vectorSearch: { index: 'i', path: 'p', filter: { owner: '$owner' } } }],
+				],
+			])(
+				'keeps dollar-prefixed parameters unchanged in the %s position',
+				async (_position, query, expected) => {
 					const aggregateSpy = vi.spyOn(Collection.prototype, 'aggregate').mockReturnValue({
 						toArray: async () => [],
 					} as never);

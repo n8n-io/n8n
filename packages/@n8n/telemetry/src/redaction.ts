@@ -1,5 +1,5 @@
 import { SUPPORTED_PII_CATEGORIES } from '@n8n/utils/redaction/pii-patterns';
-import { DEFAULT_PLACEHOLDER, redactText } from '@n8n/utils/redaction/redact-text';
+import { categorizedPlaceholder, redactText } from '@n8n/utils/redaction/redact-text';
 import type { RedactionOptions } from '@n8n/utils/redaction/redact-text';
 
 /**
@@ -13,11 +13,23 @@ import type { RedactionOptions } from '@n8n/utils/redaction/redact-text';
  *
  * `preserveUrlStructure` keeps traced URLs readable; their value-bearing parts
  * are still redacted and secrets are matched first.
+ *
+ * Placeholders name the category (`[REDACTED:email]`), so analytics can still
+ * tell what kind of value was removed.
  */
 const TELEMETRY_REDACTION_OPTIONS: RedactionOptions = {
 	secrets: true,
 	detect: SUPPORTED_PII_CATEGORIES,
+	placeholder: categorizedPlaceholder,
 	preserveUrlStructure: true,
+};
+
+const SECRET_KEY_PLACEHOLDER = categorizedPlaceholder('secret');
+
+/** The same policy plus every date, for text that can hold a date of birth. */
+const TELEMETRY_REDACTION_WITH_DATES_OPTIONS: RedactionOptions = {
+	...TELEMETRY_REDACTION_OPTIONS,
+	detect: [...SUPPORTED_PII_CATEGORIES, 'date'],
 };
 
 /**
@@ -63,7 +75,7 @@ function toSnakeCase(key: string): string {
  * value through unscrubbed, replace it with a marker.
  */
 const MAX_PROPERTY_DEPTH = 5;
-const OVER_DEPTH_MARKER = '[REDACTED_DEPTH]';
+const OVER_DEPTH_MARKER = '[REDACTED:depth]';
 
 /** JSON-ish value accepted in a telemetry property bag. */
 type TelemetryValue = string | number | boolean | object | null | undefined;
@@ -75,12 +87,23 @@ export interface TelemetryTextOptions {
 	 * lose meaning truncated — a serialized workflow or execution payload.
 	 */
 	maxLength?: number;
+	/**
+	 * Also redact every date. Use it for user or Assistant prose, where a date of
+	 * birth has no shape of its own. Off by default, because most events carry
+	 * dates that analytics needs.
+	 */
+	redactDates?: boolean;
 }
+
+export type TelemetryPropertiesOptions = Pick<TelemetryTextOptions, 'redactDates'>;
 
 /** Scrub secrets/PII from a free-text telemetry value and cap its length. */
 export function redactTelemetryText(value: string, opts: TelemetryTextOptions = {}): string {
 	const maxLength = opts.maxLength ?? MAX_TELEMETRY_TEXT_LENGTH;
-	const redacted = redactText(value, TELEMETRY_REDACTION_OPTIONS).text;
+	const redacted = redactText(
+		value,
+		opts.redactDates ? TELEMETRY_REDACTION_WITH_DATES_OPTIONS : TELEMETRY_REDACTION_OPTIONS,
+	).text;
 
 	return redacted.length > maxLength ? `${redacted.slice(0, maxLength)}...` : redacted;
 }
@@ -89,7 +112,12 @@ function isNonNullObject(value: TelemetryValue): value is object {
 	return value !== null && typeof value === 'object';
 }
 
-function redactPropertyValue(key: string, value: TelemetryValue, depth: number): TelemetryValue {
+function redactPropertyValue(
+	key: string,
+	value: TelemetryValue,
+	depth: number,
+	opts: TelemetryPropertiesOptions,
+): TelemetryValue {
 	// Runs before the identifier exemption: a secret-shaped key wins over any
 	// key-based pass-through. Numbers/booleans are left alone — they can't carry
 	// a secret, and flags like `has_token` are worth keeping.
@@ -97,16 +125,16 @@ function redactPropertyValue(key: string, value: TelemetryValue, depth: number):
 		SECRET_KEY_PATTERN.test(toSnakeCase(key)) &&
 		(typeof value === 'string' || isNonNullObject(value))
 	) {
-		return DEFAULT_PLACEHOLDER;
+		return SECRET_KEY_PLACEHOLDER;
 	}
 
 	if (typeof value === 'string') {
-		return IDENTIFIER_KEY_PATTERN.test(key) ? value : redactTelemetryText(value);
+		return IDENTIFIER_KEY_PATTERN.test(key) ? value : redactTelemetryText(value, opts);
 	}
 
 	if (Array.isArray(value)) {
 		if (depth >= MAX_PROPERTY_DEPTH) return OVER_DEPTH_MARKER;
-		return value.map((entry: TelemetryValue) => redactPropertyValue(key, entry, depth + 1));
+		return value.map((entry: TelemetryValue) => redactPropertyValue(key, entry, depth + 1, opts));
 	}
 
 	if (isNonNullObject(value)) {
@@ -117,6 +145,7 @@ function redactPropertyValue(key: string, value: TelemetryValue, depth: number):
 				nestedKey,
 				nestedValue as TelemetryValue,
 				depth + 1,
+				opts,
 			);
 		}
 		return redacted;
@@ -134,10 +163,11 @@ function redactPropertyValue(key: string, value: TelemetryValue, depth: number):
  */
 export function redactTelemetryProperties<T extends Record<string, TelemetryValue>>(
 	properties: T,
+	opts: TelemetryPropertiesOptions = {},
 ): Record<string, TelemetryValue> {
 	const redacted: Record<string, TelemetryValue> = {};
 	for (const [key, value] of Object.entries(properties)) {
-		redacted[key] = redactPropertyValue(key, value, 0);
+		redacted[key] = redactPropertyValue(key, value, 0, opts);
 	}
 	return redacted;
 }

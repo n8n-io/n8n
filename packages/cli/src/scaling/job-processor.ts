@@ -60,6 +60,7 @@ import type {
 	RunningJob,
 	SendChunkMessage,
 } from './scaling.types';
+import { SubExecutionTracker } from './sub-execution-tracker';
 import { WebhookResponseRelay } from './webhook-response-relay';
 
 function isInvokableTool(value: unknown): value is Pick<Tool, 'invoke'> {
@@ -122,16 +123,19 @@ export class JobProcessor {
 		private readonly executionsConfig: ExecutionsConfig,
 		private readonly eventService: EventService,
 		private readonly webhookResponseRelay: WebhookResponseRelay,
+		private readonly subExecutionTracker: SubExecutionTracker,
 	) {
 		this.logger = this.logger.scoped('scaling');
 	}
 
 	async processJob(job: Job): Promise<JobResult> {
 		this.trackedJobs.set(String(job.id), job.data.executionId);
+		this.subExecutionTracker.startJob(job);
 		try {
 			return await this.runJob(job);
 		} finally {
 			this.trackedJobs.delete(String(job.id));
+			this.subExecutionTracker.endJob(job);
 		}
 	}
 
@@ -349,6 +353,7 @@ export class JobProcessor {
 			workflowRun = workflowExecute.processRunExecutionData(workflow);
 		} else {
 			const data: IWorkflowExecutionDataProcess = {
+				binaryDataAccess: execution.data.binaryDataAccess,
 				executionMode: execution.mode,
 				workflowData: execution.workflowData,
 				destinationNode: startData?.destinationNode,
@@ -544,6 +549,7 @@ export class JobProcessor {
 				mcpType: 'trigger',
 				sessionId: job.data.mcpSessionId,
 				messageId: job.data.mcpMessageId ?? '',
+				toolName,
 				response: toolResult, // Actual tool result
 				workerId: this.instanceSettings.hostId,
 			};
@@ -582,6 +588,7 @@ export class JobProcessor {
 			lastNodeExecuted: run.data.resultData.lastNodeExecuted,
 			usedDynamicCredentials: !!run.data.executionData?.runtimeData?.credentials,
 			metadata: run.data.resultData.metadata,
+			triggerNodeType: run.data.startData?.triggerNodeType,
 			waitTill: run.waitTill ?? null,
 			...(run.data.resultData.failedBeforeStart && {
 				failedBeforeStart: run.data.resultData.failedBeforeStart,

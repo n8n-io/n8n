@@ -1,0 +1,165 @@
+import { render } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import { flushPromises } from '@vue/test-utils';
+import { defineComponent, h, reactive } from 'vue';
+import type { ArtifactTurn } from '@/features/ai/instanceAi/artifactTurns';
+import InstanceAiMcpServerPreview from '@/features/ai/instanceAi/components/InstanceAiMcpServerPreview.vue';
+
+const { refresh, mounted, threadRef } = vi.hoisted(() => ({
+	refresh: vi.fn(),
+	mounted: vi.fn(),
+	threadRef: { current: undefined as unknown },
+}));
+
+interface TestThread {
+	artifactTurns: ArtifactTurn[];
+	activeArtifactId: string | undefined;
+	isSendingMessage: boolean;
+	isStreaming: boolean;
+}
+
+let thread: TestThread;
+
+vi.mock('@/features/ai/instanceAi/instanceAi.store', () => ({
+	useThread: () => threadRef.current,
+}));
+
+vi.mock('@n8n/frontend-module-mcp-servers', () => ({
+	loadMcpServerView: async () =>
+		defineComponent({
+			props: {
+				artifactMode: Boolean,
+				artifactProjectId: String,
+				artifactServerId: String,
+			},
+			emits: ['deleted', 'nameChange'],
+			setup(props, { expose, emit }) {
+				mounted(props.artifactServerId);
+				expose({ refresh });
+				return () =>
+					h('div', [
+						h('span', { 'data-test-id': 'artifact-mode' }, String(props.artifactMode)),
+						h('span', { 'data-test-id': 'server-id' }, props.artifactServerId),
+						h('span', { 'data-test-id': 'project-id' }, props.artifactProjectId),
+						h('button', {
+							'data-test-id': 'delete-btn',
+							onClick: () => emit('deleted', props.artifactServerId),
+						}),
+						h('button', {
+							'data-test-id': 'rename-btn',
+							onClick: () => emit('nameChange', 'Renamed server'),
+						}),
+					]);
+			},
+		}),
+}));
+
+const renderPreview = (
+	props: { projectId: string; serverId: string; refreshKey: number } = {
+		projectId: 'project-1',
+		serverId: 'srv-1',
+		refreshKey: 0,
+	},
+) =>
+	render(InstanceAiMcpServerPreview, {
+		props,
+		global: {
+			stubs: {
+				AgentBuildingIndicator: { template: '<div data-test-id="building-indicator" />' },
+			},
+		},
+	});
+
+const liveTurn = (args: Record<string, unknown>): ArtifactTurn => ({
+	id: 'turn-1',
+	role: 'assistant',
+	isLive: true,
+	toolCalls: [
+		{
+			toolCallId: 'tc-1',
+			toolName: 'custom-mcp-servers',
+			args,
+			result: undefined,
+			isLoading: true,
+		},
+	],
+});
+
+describe('InstanceAiMcpServerPreview', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		thread = reactive<TestThread>({
+			artifactTurns: [],
+			activeArtifactId: undefined,
+			isSendingMessage: false,
+			isStreaming: false,
+		});
+		threadRef.current = thread;
+	});
+
+	it('renders the server view in artifact mode and refreshes in place on refreshKey change', async () => {
+		const { rerender, getByTestId } = renderPreview();
+		await flushPromises();
+
+		expect(getByTestId('artifact-mode')).toHaveTextContent('true');
+		expect(getByTestId('server-id')).toHaveTextContent('srv-1');
+		expect(getByTestId('project-id')).toHaveTextContent('project-1');
+
+		await rerender({ projectId: 'project-1', serverId: 'srv-1', refreshKey: 1 });
+		await flushPromises();
+
+		expect(refresh).toHaveBeenCalledTimes(1);
+		expect(mounted).toHaveBeenCalledTimes(1);
+	});
+
+	it('mounts a fresh view when switching to another server', async () => {
+		const { rerender } = renderPreview();
+		await flushPromises();
+
+		await rerender({ projectId: 'project-1', serverId: 'srv-2', refreshKey: 0 });
+		await flushPromises();
+
+		expect(mounted).toHaveBeenCalledTimes(2);
+		expect(refresh).not.toHaveBeenCalled();
+	});
+
+	it('forwards deleted and name change events from the server view', async () => {
+		const { getByTestId, emitted } = renderPreview();
+		await flushPromises();
+
+		await userEvent.click(getByTestId('delete-btn'));
+		await userEvent.click(getByTestId('rename-btn'));
+
+		expect(emitted('deleted')).toEqual([['srv-1']]);
+		expect(emitted('nameChange')).toEqual([['Renamed server']]);
+	});
+
+	it('shows no building wave while the Assistant is idle', async () => {
+		const { queryByTestId } = renderPreview();
+		await flushPromises();
+
+		expect(queryByTestId('building-indicator')).not.toBeInTheDocument();
+	});
+
+	it('shows the building wave while a live turn works on this server', async () => {
+		const { findByTestId, queryByTestId } = renderPreview();
+		await flushPromises();
+
+		thread.artifactTurns = [liveTurn({ action: 'add-tools', serverId: 'srv-1' })];
+		expect(await findByTestId('building-indicator')).toBeInTheDocument();
+
+		thread.artifactTurns = [liveTurn({ action: 'add-tools', serverId: 'srv-2' })];
+		await flushPromises();
+		expect(queryByTestId('building-indicator')).not.toBeInTheDocument();
+	});
+
+	it('shows the building wave while a message about this server streams', async () => {
+		const { findByTestId } = renderPreview();
+		await flushPromises();
+
+		thread.activeArtifactId = 'srv-1';
+		thread.isStreaming = true;
+
+		expect(await findByTestId('building-indicator')).toBeInTheDocument();
+	});
+});

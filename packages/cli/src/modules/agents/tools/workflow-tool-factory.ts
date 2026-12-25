@@ -12,11 +12,11 @@ import {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
-import type { WorkflowEntity } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { sleep } from '@n8n/utils/sleep';
+import { collectBinaryDataIds, InstanceSettings } from 'n8n-core';
 import { DateTime } from 'luxon';
 import type {
 	IBinaryKeyData,
@@ -26,6 +26,7 @@ import type {
 	INodeExecutionData,
 	IPinData,
 	IRun,
+	IWorkflowBase,
 	IWorkflowExecutionDataProcess,
 	RelatedAgentRun,
 	WorkflowExecuteMode,
@@ -37,9 +38,9 @@ import {
 	TimeoutExecutionCancelledError,
 	isIndefiniteWait,
 } from 'n8n-workflow';
-import { OperationalError, UnexpectedError } from '@n8n/errors';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { v4 as uuid } from 'uuid';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { hostMetadataExecutionId } from '../types/agent-queued-message';
 import type { ActiveExecutions } from '@/active-executions';
@@ -49,6 +50,8 @@ import type { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks
 import type { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-executor';
 import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
 import type { WorkflowRunner } from '@/workflow-runner';
+
+import { runDetached, runNested } from '../queue/agent-turn-nesting';
 import {
 	detectTriggerNode,
 	inferInputSchema,
@@ -84,12 +87,20 @@ import {
 	settlementStatusForExecution,
 } from '../background/agent-background-job.service';
 import { sanitizeToolName } from '../json-config/agent-config-composition';
+import { readWorkflowCaller } from '../approval/workflow-caller';
+import { getRunOperationContext } from '../utils/run-operation-context';
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
 const DEFAULT_TIMEOUT_MS = 120_000;
+
+/**
+ * A queued tool run that has not started by then is cancelled. A full queue
+ * otherwise holds the agent for the whole `DEFAULT_TIMEOUT_MS`.
+ */
+const QUEUE_START_TIMEOUT_MS = 15_000;
 
 /** Only a bounded wait due within this window is blocked on; longer ones go to HITL. */
 const WAIT_POLL_ELIGIBLE_MS = 60_000;
@@ -164,6 +175,8 @@ export interface WorkflowToolExecutionResult extends WorkflowToolResult {
 	wait?: WorkflowWaitState;
 	/** Set only when the output has binary data, for {@link finishResult} to store. */
 	items?: Record<string, INodeExecutionData[]>;
+	/** Binary IDs that the execution received or created. */
+	binaryDataAccess?: string[];
 }
 
 function isWorkflowToolResponse(value: unknown): value is IExecuteResponsePromiseData {
@@ -197,6 +210,17 @@ export interface WorkflowToolContext {
 	previewChat?: boolean;
 	publishedN8nChat?: boolean;
 	userId?: string;
+	/**
+	 * User the workflow credential check uses. The marker `userId` stays the
+	 * interactive or attribution user. This one may be the publisher.
+	 */
+	actingUserId?: string;
+	/**
+	 * Set only for an interactive user. A guardrail check calls it before the
+	 * workflow runs. Published and integration runs leave it unset and keep the
+	 * project-scoped trust boundary.
+	 */
+	canExecuteWorkflow?: (workflowId: string) => Promise<boolean>;
 	/** See `RelatedAgentRun.agentServiceAccountId`. */
 	agentServiceAccountId?: string;
 	/** See `RelatedAgentRun.delegatingAgentId`. */
@@ -214,6 +238,10 @@ export interface WorkflowToolRunContext extends WorkflowToolContext {
 	abortSignal?: AbortSignal;
 	/** Stamped onto sub-executions so a Wait node finishing can wake this run. */
 	agentRun?: RelatedAgentRun;
+	/** Per-call execution budget. Defaults to {@link DEFAULT_TIMEOUT_MS}. */
+	timeoutMs?: number;
+	/** Stamped onto the execution's `resultData.metadata` at creation. */
+	executionMetadata?: Record<string, string>;
 }
 
 type WorkflowToolInputsConfig = NonNullable<
@@ -225,7 +253,7 @@ export function getFixedWorkflowToolInputs(
 	inputs: WorkflowToolInputsConfig | undefined,
 ): Record<string, unknown> {
 	if (!inputs) return {};
-	const fixed: Array<[string, unknown]> = [];
+	const fixed: [string, unknown][] = [];
 	for (const [name, binding] of Object.entries(inputs)) {
 		if (binding.mode === 'fixed') {
 			fixed.push([name, binding.value]);
@@ -313,10 +341,31 @@ async function resolveWorkflowToolInput(
 // ---------------------------------------------------------------------------
 
 export async function executeWorkflow(
-	workflow: WorkflowEntity,
+	workflow: IWorkflowBase,
 	triggerNode: INode,
 	inputData: Record<string, unknown>,
-	context: WorkflowToolRunContext,
+	context: Pick<
+		WorkflowToolRunContext,
+		| 'workflowRunner'
+		| 'subworkflowPolicyChecker'
+		| 'activeExecutions'
+		| 'projectId'
+		| 'executionMode'
+		| 'agentRun'
+		| 'abortSignal'
+		| 'instrumentToolAdditionalData'
+		| 'executionMetadata'
+		| 'timeoutMs'
+		| 'actingUserId'
+	> & {
+		executionProjectId?: string;
+		/**
+		 * True when the calling agent turn does not wait for the run. An agent
+		 * turn that the run starts then waits for room of its own, as it can
+		 * outlive the caller.
+		 */
+		detached?: boolean;
+	},
 	allOutputs = false,
 	/** Sanitized tool name for eval instrumentation; set only on instrumented runs. */
 	instrumentedToolName?: string,
@@ -333,6 +382,7 @@ export async function executeWorkflow(
 	const triggerPinData: IPinData = {
 		[triggerNode.name]: [{ json: inputData as IDataObject, ...(binary && { binary }) }],
 	};
+	const binaryDataAccess = collectBinaryDataIds(triggerPinData[triggerNode.name]);
 	const workflowData =
 		workflow.pinData === undefined ? workflow : { ...workflow, pinData: undefined };
 
@@ -341,18 +391,28 @@ export async function executeWorkflow(
 
 	// Build execution data following Instance AI adapter's pattern
 	const runData: IWorkflowExecutionDataProcess = {
+		binaryDataAccess,
+		...(context.executionProjectId ? { projectId: context.executionProjectId } : {}),
 		executionMode: context.executionMode,
 		workflowData,
 		startNodes: [{ name: triggerNode.name, sourceData: null }],
 		pinData: triggerPinData,
+		userId: context.actingUserId,
 		executionData: createRunExecutionData({
+			binaryDataAccess,
 			...(context.agentRun ? { parentAgentRun: context.agentRun } : {}),
 			startData: {},
 			resultData: {
 				pinData: triggerPinData,
 				runData: {},
-				// Saved as the execution's custom data: its requests went to a simulation or mock.
-				...(instrumented ? { metadata: { ...SIMULATED_RUN_METADATA } } : {}),
+				// Custom data on the execution. A guardrail check records which agent it
+				// covers. An instrumented run records that its requests went to a simulation.
+				...((context.executionMetadata !== undefined || instrumented) && {
+					metadata: {
+						...(instrumented ? { ...SIMULATED_RUN_METADATA } : {}),
+						...context.executionMetadata,
+					},
+				}),
 			},
 			executionData: {
 				contextData: {},
@@ -370,18 +430,31 @@ export async function executeWorkflow(
 		}),
 	};
 
+	// An agent on a worker already holds a worker slot. A tool run sent back to
+	// the queue can wait for a slot that agent turns hold, so run it here, as
+	// the Execute Workflow node does for sub-workflows.
+	if (Container.get(InstanceSettings).instanceType === 'worker') {
+		runData.runInCurrentProcess = true;
+	}
+
 	// Test runs and evals decorate the sub-execution's additionalData (HTTP mock
 	// handler, node guard, credentials helper). The closure only applies in this
-	// main process, so a run that would go to a queue worker or Engine v2 is
-	// refused here, before it starts.
+	// main process. The runner keeps a run with this hook on this main, also in
+	// queue mode. Engine v2 does not apply the hook, so that run is refused here.
 	let instrumentationApplied = false;
 	if (instrument && instrumentedToolName) {
-		assertInstrumentedRunStaysOnMain(workflow, context.executionMode);
+		assertInstrumentedRunStaysOnMain(workflow);
 		runData.configureAdditionalData = (additionalData) => {
 			instrument(additionalData, { toolName: instrumentedToolName, toolKind: 'workflow' });
 			instrumentationApplied = true;
 		};
 	}
+
+	// Only a run that goes to the queue can wait there for a free worker.
+	const mayWaitInQueue =
+		Container.get(GlobalConfig).executions.mode === 'queue' &&
+		!runData.runInCurrentProcess &&
+		runData.configureAdditionalData === undefined;
 
 	const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
 	let webhookResponse: IExecuteResponsePromiseData | undefined;
@@ -391,13 +464,10 @@ export async function executeWorkflow(
 		})
 		.catch(() => {});
 
-	const executionId = await workflowRunner.run(
-		runData,
-		undefined,
-		undefined,
-		undefined,
-		responsePromise,
-	);
+	// A Message an Agent node in the sub-workflow starts a nested turn. See `AgentTurnGate`.
+	const startRun = async () =>
+		await workflowRunner.run(runData, undefined, undefined, undefined, responsePromise);
+	const executionId = context.detached ? await runDetached(startRun) : await runNested(startRun);
 
 	// Backstop if the guard and `WorkflowRunner.run` ever disagree: `runMainProcess` awaits
 	// the closure before `run` returns, so a run that is still going without it left this
@@ -416,26 +486,55 @@ export async function executeWorkflow(
 
 	return await withWorkflowCancellation(executionId, workflow.id, context.abortSignal, async () => {
 		// Wait for completion with timeout protection
-		const timeoutMs = DEFAULT_TIMEOUT_MS;
+		const timeoutMs = context.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
 		let completedRun: IRun | undefined;
 		if (activeExecutions.has(executionId)) {
 			let timeoutId: NodeJS.Timeout | undefined;
+			let startCheckId: NodeJS.Timeout | undefined;
 			const timeoutPromise = new Promise<never>((_, reject) => {
 				timeoutId = setTimeout(() => {
 					reject(new Error(`Execution timed out after ${timeoutMs}ms`));
 				}, timeoutMs);
+				if (mayWaitInQueue) {
+					startCheckId = setTimeout(() => {
+						void hasNotStarted(executionId).then((notStarted) => {
+							if (notStarted) reject(new QueueStartTimeoutError());
+						});
+					}, QUEUE_START_TIMEOUT_MS);
+				}
 			});
+			const clearTimers = () => {
+				clearTimeout(timeoutId);
+				clearTimeout(startCheckId);
+			};
 
 			try {
 				completedRun = await Promise.race([
 					activeExecutions.getPostExecutePromise(executionId),
 					timeoutPromise,
 				]);
-				clearTimeout(timeoutId);
+				clearTimers();
 			} catch (error) {
-				clearTimeout(timeoutId);
+				clearTimers();
+				if (error instanceof QueueStartTimeoutError) {
+					try {
+						activeExecutions.stopExecution(
+							executionId,
+							new TimeoutExecutionCancelledError(executionId),
+						);
+					} catch {
+						// Execution may have started between the check and the cancel
+					}
+					return {
+						executionId,
+						status: 'error',
+						error: `Execution did not start within ${QUEUE_START_TIMEOUT_MS / 1000}s because all workers are busy or no worker is running, and was cancelled. Do not retry right away.`,
+					};
+				}
 				if (error instanceof Error && error.message.includes('timed out')) {
+					// The time limit counts queue time too. Read the status before the stop changes it.
+					const neverStarted = await hasNotStarted(executionId);
 					try {
 						activeExecutions.stopExecution(
 							executionId,
@@ -447,7 +546,9 @@ export async function executeWorkflow(
 					return {
 						executionId,
 						status: 'error',
-						error: `Execution timed out after ${timeoutMs}ms and was cancelled`,
+						error: neverStarted
+							? `Execution did not start within ${timeoutMs}ms because it waited in the queue, and was cancelled`
+							: `Execution timed out after ${timeoutMs}ms and was cancelled`,
 					};
 				}
 				throw error;
@@ -501,6 +602,19 @@ async function stopInstrumentedRun(
 			`The workflow ${reason}, and its execution ${executionId} could not be stopped. Stop it in the executions list.`,
 			{ cause: error },
 		);
+	}
+}
+
+/** A queued tool run did not start in time, because no worker took it. */
+class QueueStartTimeoutError extends Error {}
+
+/** A queued execution stays `new` until a worker or a concurrency slot picks it up. */
+async function hasNotStarted(executionId: string): Promise<boolean> {
+	try {
+		const execution = await Container.get(ExecutionPersistence).findSingleExecution(executionId);
+		return execution?.status === 'new';
+	} catch {
+		return false;
 	}
 }
 
@@ -570,6 +684,7 @@ function formatResult(
 		error: data?.resultData?.error?.message,
 		...(wait ? { wait } : {}),
 		...(hasBinary ? { items } : {}),
+		...(data?.binaryDataAccess?.length ? { binaryDataAccess: data.binaryDataAccess } : {}),
 	};
 }
 
@@ -629,15 +744,21 @@ function agentRunOf(
 ): RelatedAgentRun | undefined {
 	const threadId = ctx.persistence?.threadId;
 	if (!context.agentId || !threadId || !ctx.runId || !ctx.toolCallId) return undefined;
+	const requesterId = getRunOperationContext(ctx.hostContext).requester?.id;
 
 	return {
 		agentId: context.agentId,
+		workflowCaller: readWorkflowCaller(ctx.persistence?.hostMetadata?.workflowCaller),
 		projectId: context.projectId,
 		threadId,
 		runId: ctx.runId,
 		toolCallId: ctx.toolCallId,
 		...(context.integrationType ? { integrationType: context.integrationType } : {}),
+		...(context.integrationType === 'task'
+			? { published: context.usePublishedWorkflowVersion === true }
+			: {}),
 		...(context.userId ? { userId: context.userId } : {}),
+		...(requesterId ? { requesterId } : {}),
 		...(context.previewChat ? { previewChat: true } : {}),
 		...(context.publishedN8nChat ? { publishedN8nChat: true } : {}),
 		...(context.agentServiceAccountId
@@ -672,10 +793,11 @@ async function finishResult(
 	result: WorkflowToolExecutionResult,
 	context: Pick<WorkflowToolContext, 'agentId' | 'projectId'>,
 	ctx: WaitToolContext,
+	workflowId: string | undefined,
 	/** Input files of the tool call, so an unchanged input file keeps its file ID. */
 	inputFiles = new Map<string, AgentToolOutputFile>(),
 ): Promise<WorkflowToolResult> {
-	const { wait: _wait, items, ...rest } = result;
+	const { wait: _wait, items, binaryDataAccess, ...rest } = result;
 	const persistence = ctx.persistence;
 	if (!persistence?.threadId || !persistence.resourceId || !items) return rest;
 	const { threadId, resourceId } = persistence;
@@ -686,6 +808,8 @@ async function finishResult(
 		projectId: context.projectId,
 		threadId,
 		resourceId,
+		...(workflowId ? { workflowId } : {}),
+		...(binaryDataAccess?.length ? { binaryDataAccess } : {}),
 	};
 	const data = { ...rest.data };
 	const files: AgentToolOutputFile[] = [];
@@ -789,7 +913,7 @@ async function backgroundWaitingExecution(
 			const settlementStatus = settlementStatusForExecution(rawStatus);
 			const runData = full.data?.resultData?.runData;
 			// Store the files one time. The tool result and the job list the same file IDs.
-			const finished = await finishResult(fresh, context, ctx, inputFiles);
+			const finished = await finishResult(fresh, context, ctx, reference.workflowId, inputFiles);
 			await jobService.settle(jobId, {
 				status: settlementStatus,
 				result:
@@ -1114,6 +1238,14 @@ function assembleWorkflowTool(
 				inputFiles = new Map(Object.entries(pending.data.inputFiles ?? {}));
 			} else {
 				current = await loadCurrentWorkflow(context, reference);
+				if (
+					isRecord(ctx.continuation) &&
+					typeof ctx.continuation.__agentApprovalWorkflowVersion === 'string' &&
+					ctx.continuation.__agentApprovalWorkflowVersion !== current.workflow.versionId
+				)
+					throw new UserError(
+						'The tool workflow changed while approval was pending. Request approval again.',
+					);
 				const currentFullSchema = inferInputSchema(current.triggerNode, current.triggerType);
 				const { files, ...rest } = input;
 				const modelInput = acceptsFiles ? rest : input;
@@ -1152,7 +1284,7 @@ function assembleWorkflowTool(
 			// second execution, so say so.
 			if (result.status === 'waiting' && isWaitCancelled(ctx.resumeData)) {
 				return {
-					...(await finishResult(result, context, ctx, inputFiles)),
+					...(await finishResult(result, context, ctx, reference.workflowId, inputFiles)),
 					note: 'The user stopped waiting for this workflow. It is still paused — do not start it again.',
 				};
 			}
@@ -1160,7 +1292,7 @@ function assembleWorkflowTool(
 			// A wait due within the poll window resolves inline. Only a wait the poll
 			// did not settle is handed to the background.
 			if (result.status !== 'waiting') {
-				return await finishResult(result, context, ctx, inputFiles);
+				return await finishResult(result, context, ctx, reference.workflowId, inputFiles);
 			}
 
 			const waiting = result;
@@ -1185,7 +1317,7 @@ function assembleWorkflowTool(
 					}
 
 					if (result.status !== 'waiting' || !supportsHitl) {
-						return await finishResult(result, context, ctx, inputFiles);
+						return await finishResult(result, context, ctx, reference.workflowId, inputFiles);
 					}
 
 					current ??= await loadCurrentWorkflow(context, reference);

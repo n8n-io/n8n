@@ -2,13 +2,13 @@ import { screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import type { ProjectRole, AllRolesMap } from '@n8n/permissions';
-import type { TableOptions } from '@n8n/design-system';
+import type { TableOptions } from '@n8n/design-system/legacy';
 import ProjectMembersTable from './ProjectMembersTable.vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import type { ProjectMemberData } from '../projects.types';
 
 // Mock design system components
-vi.mock('@n8n/design-system', async (importOriginal) => {
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => {
 	const original = await importOriginal<object>();
 	return {
 		...original,
@@ -58,6 +58,13 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 				</div>
 			`,
 		},
+	};
+});
+
+vi.mock('@n8n/design-system', async (importOriginal) => {
+	const original = await importOriginal<object>();
+	return {
+		...original,
 		N8nUserInfo: {
 			name: 'N8nUserInfo',
 			props: {
@@ -120,7 +127,7 @@ vi.mock('./ProjectMembersRoleCell.vue', () => ({
 	},
 }));
 
-// Mock ProjectMembersActionsCell component to avoid dependence on design-system ActionToggle
+// Mock ProjectMembersActionsCell component to avoid dependence on design-system ActionDropdown
 vi.mock('./ProjectMembersActionsCell.vue', () => ({
 	default: {
 		name: 'ProjectMembersActionsCell',

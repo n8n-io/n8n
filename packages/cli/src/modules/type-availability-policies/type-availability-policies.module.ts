@@ -5,6 +5,7 @@ import { Container } from '@n8n/di';
 
 import {
 	CredentialRestrictionsProviderProxy,
+	ExecutionBlockedWorkflowsProviderProxy,
 	InstalledTypeRestrictionsProxy,
 	RestrictedNodeTypesProviderProxy,
 } from '@n8n/backend-services';
@@ -28,11 +29,18 @@ export class TypeAvailabilityPoliciesModule implements ModuleInterface {
 		await import('./credential-type-policy-project.controller.js');
 		await import('./available-types.controller.js');
 		await import('./available-credential-types.controller.js');
+		await import('./workflow-available-types.controller.js');
 		await import('./sub-workflow-policy-check.controller.js');
+		await import('./project-policies.controller.js');
 
 		// Side-effecting imports: `@PolicyCheck` registers the check on class definition.
 		await import('./node-type-policy.check.js');
 		await import('./credential-type-policy.check.js');
+
+		const { WontExecuteWorkflowsProvider } = await import('./wont-execute-workflows.provider.js');
+		Container.get(ExecutionBlockedWorkflowsProviderProxy).registerProvider(
+			Container.get(WontExecuteWorkflowsProvider),
+		);
 
 		const { NodeTypePolicyRestrictedTypesProvider } = await import(
 			'./restricted-node-types.provider.js'
@@ -48,11 +56,11 @@ export class TypeAvailabilityPoliciesModule implements ModuleInterface {
 			Container.get(CredentialTypePolicyRestrictionsProvider),
 		);
 
-		const { NodeTypePolicyInstalledTypeRestrictionsProvider } = await import(
+		const { TypeAvailabilityPolicyInstalledTypeRestrictionsProvider } = await import(
 			'./installed-type-restrictions.provider.js'
 		);
 		Container.get(InstalledTypeRestrictionsProxy).registerProvider(
-			Container.get(NodeTypePolicyInstalledTypeRestrictionsProvider),
+			Container.get(TypeAvailabilityPolicyInstalledTypeRestrictionsProvider),
 		);
 
 		// Loaded before the process takes work, so the first decision already reads memory.

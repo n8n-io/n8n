@@ -294,7 +294,8 @@ Enabled by `E2E_TESTS=true` (set automatically by the Playwright fixture base):
 | `instance-ai-remediation-guard.spec.ts` | 1 | Submitted-workflow preservation during setup remediation |
 | `instance-ai-sidebar.spec.ts` | 4 | Create, switch, rename, and delete threads |
 | `instance-ai-timeouts.spec.ts` | 1 | Stuck background-task timeout *(currently marked `fixme`)* |
-| `instance-ai-workflow-execution.spec.ts` | 5 | Workflow and node runs, results, and reruns |
+| `instance-ai-workflow-execution-runs.spec.ts` | 3 | Preview run button, full workflow runs, and individual node runs |
+| `instance-ai-workflow-execution-results.spec.ts` | 2 | Execution results in NDV output panel and workflow reruns |
 | `instance-ai-workflow-preview.spec.ts` | 4 | Auto-open, nodes, execution state, and close behavior |
 | `instance-ai-workflow-setup.spec.ts` | 10 | Credential, parameter, skip, group, and subnode setup flows *(currently `fixme` on SQLite/coverage and skipped on multi-main)* |
 | `thread-launcher.spec.ts` | 2 | Valid and invalid template deep links |

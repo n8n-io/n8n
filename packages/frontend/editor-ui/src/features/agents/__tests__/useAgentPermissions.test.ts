@@ -7,7 +7,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
-import { useAgentPermissions } from '../composables/useAgentPermissions';
+import { useAgentPermissions, useCanExecuteAnyAgent } from '../composables/useAgentPermissions';
 
 const PROJECT_ID = 'project-1';
 
@@ -189,5 +189,42 @@ describe('useAgentPermissions', () => {
 		expect(canDelete.value).toBe(false);
 		expect(canPublish.value).toBe(false);
 		expect(canUnpublish.value).toBe(false);
+	});
+});
+
+describe('useCanExecuteAnyAgent', () => {
+	let projectsStore: ReturnType<typeof mockedStore<typeof useProjectsStore>>;
+	let usersStore: ReturnType<typeof mockedStore<typeof useUsersStore>>;
+
+	beforeEach(() => {
+		setActivePinia(createTestingPinia());
+		projectsStore = mockedStore(useProjectsStore);
+		usersStore = mockedStore(useUsersStore);
+		projectsStore.myProjects = [];
+		usersStore.currentUser = null;
+	});
+
+	it('grants execute from global scopes when the user has no projects', () => {
+		usersStore.currentUser = { globalScopes: ['agent:execute'] } as never;
+
+		expect(useCanExecuteAnyAgent().value).toBe(true);
+	});
+
+	it('grants execute from one project when global scopes do not include it', () => {
+		usersStore.currentUser = { globalScopes: [] } as never;
+		projectsStore.myProjects = [makeProject(['agent:execute'])];
+
+		expect(useCanExecuteAnyAgent().value).toBe(true);
+	});
+
+	it('withholds execute when a project allows update but not execute', () => {
+		usersStore.currentUser = { globalScopes: [] } as never;
+		projectsStore.myProjects = [makeProject(['agent:update'])];
+
+		expect(useCanExecuteAnyAgent().value).toBe(false);
+	});
+
+	it('withholds execute when the user and their projects are absent', () => {
+		expect(useCanExecuteAnyAgent().value).toBe(false);
 	});
 });

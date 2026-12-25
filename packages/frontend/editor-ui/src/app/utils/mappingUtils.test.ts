@@ -266,6 +266,21 @@ describe('Mapping Utils', () => {
 			);
 		});
 
+		it('should generate an expression that reads a key with a backslash', () => {
+			const result = getMappedExpression({
+				nodeName: 'nodeName',
+				distanceFromActive: 1,
+				path: ['C:\\temp', "it's\\here"],
+			});
+			expect(result).toBe("{{ $json['C:\\\\temp']['it\\'s\\\\here'] }}");
+
+			// The expression must read the same keys back when it runs
+			const read = new Function('$json', `return ${result.slice(3, -3)}`) as (
+				json: unknown,
+			) => unknown;
+			expect(read({ 'C:\\temp': { "it's\\here": 42 } })).toBe(42);
+		});
+
 		it('should generate a mapped expression with various path elements', () => {
 			const input = {
 				nodeName: 'nodeName',
@@ -309,6 +324,16 @@ describe('Mapping Utils', () => {
 				);
 			});
 
+			test('should keep a backslash in the property name', () => {
+				expect(propertyNameFromExpression("{{ $json['C:\\\\temp'] }}")).toBe('C:\\temp');
+			});
+
+			test('should return a double-quoted key from the JSON view as it is', () => {
+				// The JSON view puts the raw key between double quotes, without escaping it
+				const key = 'a\\\\b';
+				expect(propertyNameFromExpression(`{{ $json["${key}"] }}`)).toBe(key);
+			});
+
 			test('should extract property name from previous node (nested)', () => {
 				expect(propertyNameFromExpression("{{ $json.foo['with spaces\\' here'] }}")).toBe(
 					"foo['with spaces\\' here']",
@@ -329,6 +354,16 @@ describe('Mapping Utils', () => {
 						"{{ $('Node's \"Name\" (copy)').item.json.foo['with spaces\\' here'] }}",
 					),
 				).toBe("foo['with spaces\\' here']");
+			});
+
+			test('should keep dot access after a root bracket key', () => {
+				expect(propertyNameFromExpression("{{ $json['my obj'].id }}")).toBe("['my obj'].id");
+			});
+
+			test('should keep dot access after a root bracket key from another node', () => {
+				expect(propertyNameFromExpression("{{ $('Node').item.json['my obj'].user.id }}")).toBe(
+					"['my obj'].user.id",
+				);
 			});
 
 			test('should handle nested bracket access', () => {
@@ -354,6 +389,7 @@ describe('Mapping Utils', () => {
 		test.each([
 			{ input: 'Normal node name (here)', output: 'Normal node name (here)' },
 			{ input: "'Should es'ape quotes here'", output: "\\'Should es\\'ape quotes here\\'" },
+			{ input: "back\\slash and quote'", output: "back\\\\slash and quote\\'" },
 		])('should escape "$input" to "$output"', ({ input, output }) => {
 			expect(escapeMappingString(input)).toEqual(output);
 		});

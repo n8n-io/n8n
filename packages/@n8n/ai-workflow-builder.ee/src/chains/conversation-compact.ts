@@ -2,7 +2,7 @@ import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
 import type { BaseMessage } from '@langchain/core/messages';
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import type { RunnableConfig } from '@langchain/core/runnables';
-import z from 'zod';
+import z from 'zod/v3';
 
 import { compactPromptTemplate } from '@/prompts/chains/compact.prompt';
 

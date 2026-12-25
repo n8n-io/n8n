@@ -1,3 +1,4 @@
+import type { Project } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 /**
@@ -7,6 +8,11 @@ import { Service } from '@n8n/di';
  */
 export interface WorkflowPublishGuard {
 	assertCanPublish(workflowId: string, target: WorkflowPublishTarget): Promise<void>;
+
+	findWorkflowsRequiringReviewAfterMove(
+		versions: Array<{ workflowId: string; versionId: string }>,
+		project: Pick<Project, 'id' | 'type'>,
+	): Promise<Set<string>>;
 }
 
 export interface WorkflowPublishTarget {
@@ -25,5 +31,14 @@ export class WorkflowPublishGuardProxy implements WorkflowPublishGuard {
 
 	async assertCanPublish(workflowId: string, target: WorkflowPublishTarget): Promise<void> {
 		await this.provider?.assertCanPublish(workflowId, target);
+	}
+
+	async findWorkflowsRequiringReviewAfterMove(
+		versions: Array<{ workflowId: string; versionId: string }>,
+		project: Pick<Project, 'id' | 'type'>,
+	): Promise<Set<string>> {
+		return (
+			(await this.provider?.findWorkflowsRequiringReviewAfterMove(versions, project)) ?? new Set()
+		);
 	}
 }

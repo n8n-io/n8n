@@ -1,5 +1,5 @@
 import { MockLanguageModelV3 } from 'ai/test';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { InMemoryMemory } from '../../runtime/memory/memory-store';
 import { generateResultToDelegateSubAgentOutput } from '../../runtime/tools/delegate-sub-agent-tool';

@@ -121,6 +121,20 @@ describe('ResourcesListLayout', () => {
 		expect(queryByTestId('resources-list-search')).not.toBeInTheDocument();
 	});
 
+	it('shows the unavailable state instead of the list and leaves the browser search shortcut available', async () => {
+		const { queryByTestId, getByText } = renderComponent({
+			props: { resources: TEST_WORKFLOWS, loading: true },
+			slots: { unavailable: () => 'No access to this list' },
+		});
+		await waitAllPromises();
+
+		expect(getByText('No access to this list')).toBeInTheDocument();
+		expect(queryByTestId('resources-list-search')).not.toBeInTheDocument();
+		const shortcut = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true });
+		window.dispatchEvent(shortcut);
+		expect(shortcut.defaultPrevented).toBe(false);
+	});
+
 	it('should render the list chrome while refreshing an empty list without an empty state', () => {
 		const { getByTestId } = renderComponent({
 			props: {
@@ -276,6 +290,35 @@ describe('ResourcesListLayout', () => {
 		expect(getByTestId('resources-list-filters-applied-info').textContent).toContain(
 			'Filters are applied.',
 		);
+	});
+
+	describe('with filters that a callout explains', () => {
+		const renderWithFilters = (filters: Record<string, boolean | string | string[]>) =>
+			renderComponent({
+				props: {
+					resources: TEST_WORKFLOWS,
+					type: 'list-paginated',
+					filters: { search: '', homeProject: '', ...filters },
+					filtersExplainedByCallout: ['executionBlockedBy'],
+				},
+			});
+
+		it('hides the info text when they are the only applied filters', async () => {
+			const { getByTestId } = renderWithFilters({ executionBlockedBy: ['restrictedNode'] });
+
+			await waitAllPromises();
+			expect(getByTestId('resources-list-filters-applied-info')).not.toBeVisible();
+		});
+
+		it('shows the info text when another filter is applied too', async () => {
+			const { getByTestId } = renderWithFilters({
+				executionBlockedBy: ['restrictedNode'],
+				tags: ['tag-1'],
+			});
+
+			await waitAllPromises();
+			expect(getByTestId('resources-list-filters-applied-info')).toBeVisible();
+		});
 	});
 
 	describe('uiConfig prop', () => {

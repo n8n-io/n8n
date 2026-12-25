@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { InboxWorkflowReviewItem, WorkflowReviewRequestSummary } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nEmptyState, N8nHeading, N8nLoading } from '@n8n/design-system';
+import { N8nEmptyState, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { storeToRefs } from 'pinia';
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
@@ -80,6 +81,17 @@ watch(
 		void activityStore.fetchFeed(id);
 	},
 	{ immediate: true },
+);
+
+// Another reviewer closed the review after this detail loaded.
+watch(
+	() => props.listItem?.state,
+	(state) => {
+		if (state !== 'closed' || detail.value?.id !== props.reviewId) return;
+		if (detail.value.state === 'closed') return;
+		void loadDetail(props.reviewId, selectionRevision);
+		void activityStore.fetchFeed(props.reviewId);
+	},
 );
 
 function asSentence(message: string) {
@@ -208,9 +220,9 @@ onBeforeUnmount(() => {
 				data-test-id="workflow-review-request-title-row"
 			>
 				<WorkflowReviewStatusDot :state="review.state" :decision="review.decision" />
-				<N8nHeading bold tag="h2" size="xlarge" data-test-id="workflow-review-request-title">{{
+				<N8nText bold tag="h2" step="xl" data-test-id="workflow-review-request-title">{{
 					review.title
-				}}</N8nHeading>
+				}}</N8nText>
 			</div>
 		</div>
 		<div :class="$style.mainBody">

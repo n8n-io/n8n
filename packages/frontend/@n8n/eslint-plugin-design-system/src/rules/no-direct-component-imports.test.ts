@@ -8,6 +8,7 @@ import {
 	wrappedComponentBans,
 	type WrappedComponentBan,
 } from './wrapped-component-bans.js';
+import { wrappedModuleBans, type WrappedModuleBan } from './wrapped-module-bans.js';
 
 const ruleTester = new RuleTester();
 
@@ -61,7 +62,10 @@ const dialogBan = requireBan('reka-ui', 'Dialog');
 const dateRangeBan = requireBan('reka-ui', 'DateRangePicker');
 const toggleBan = requireBan('reka-ui', 'Toggle');
 const menuBan = requireBan('element-plus', 'ElMenu');
+const dialogElementBan = requireBan('element-plus', 'ElDialog');
+const tabsBan = requireBan('element-plus', 'ElTabs');
 const radioBan = requireBan('reka-ui', 'RadioGroup');
+const tooltipBan = requireBan('reka-ui', 'Tooltip');
 
 const paginationWrapper =
 	'/repo/packages/frontend/@n8n/design-system/src/components/N8nPagination/reka-ui.ts';
@@ -83,12 +87,17 @@ ruleTester.run('no-direct-component-imports', NoDirectComponentImportsRule, {
 			})),
 		),
 		{
+			name: 'tooltip wrapper may read its provider context',
+			code: "import { injectTooltipProviderContext } from 'reka-ui';",
+			filename: wrapperFile('components/N8nTooltip', 'Tooltip.vue'),
+		},
+		{
 			name: 'a reka primitive that is not migrated yet',
 			code: "import { CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';",
 		},
 		{
 			name: 'an element-plus component that is not migrated yet',
-			code: "import { ElDialog } from 'element-plus';",
+			code: "import { ElDrawer } from 'element-plus';",
 		},
 		{
 			name: 'an element-plus service stays available',
@@ -138,12 +147,12 @@ ruleTester.run('no-direct-component-imports', NoDirectComponentImportsRule, {
 		{ name: 'element-plus default import bypass', code: "import ElementPlus from 'element-plus';" },
 		{
 			name: 'deep path star re-export in the allowed wrapper',
-			code: "export * from 'element-plus/es/components/menu';",
-			filename: wrapperFile('components/N8nNavigationDropdown', 'menu.ts'),
+			code: "export * from 'element-plus/es/components/tabs';",
+			filename: wrapperFile('components/N8nTabs', 'tabs.ts'),
 		},
 		{
 			name: 'a pending element-plus deep path',
-			code: "import Dialog from 'element-plus/es/components/dialog';",
+			code: "import Drawer from 'element-plus/es/components/drawer';",
 		},
 	],
 	invalid: [
@@ -283,7 +292,7 @@ ruleTester.run('no-direct-component-imports', NoDirectComponentImportsRule, {
 		},
 		{
 			name: 'only the unlisted specifier is flagged next to a pending import',
-			code: "import { ElDialog, ElButton } from 'element-plus';",
+			code: "import { ElDrawer, ElButton } from 'element-plus';",
 			errors: [
 				{
 					messageId: 'noDirectPrimitiveImport',
@@ -307,6 +316,12 @@ ruleTester.run('no-direct-component-imports', NoDirectComponentImportsRule, {
 			errors: [error('element-plus/es/components/menu-item', menuBan)],
 		},
 		{
+			name: 'tooltip context stays inside the tooltip wrapper',
+			code: "import { injectTooltipProviderContext } from 'reka-ui';",
+			filename: wrapperFile('components/N8nButton', 'Button.vue'),
+			errors: [error('injectTooltipProviderContext', tooltipBan)],
+		},
+		{
 			name: 'reka radio context helper',
 			code: "import { injectRadioGroupRootContext, injectRadioGroupItemContext } from 'reka-ui';",
 			errors: [
@@ -318,6 +333,31 @@ ruleTester.run('no-direct-component-imports', NoDirectComponentImportsRule, {
 			name: 'reka radio primitives outside the wrapper',
 			code: "import { RadioGroupRoot, RadioGroupItem } from 'reka-ui';",
 			errors: [error('RadioGroupRoot', radioBan), error('RadioGroupItem', radioBan)],
+		},
+		{
+			name: 'element-plus dialog points at N8nDialog',
+			code: "import { ElDialog } from 'element-plus';",
+			errors: [error('ElDialog', dialogElementBan)],
+		},
+		{
+			name: 'deep element-plus dialog path',
+			code: "import Dialog from 'element-plus/es/components/dialog';",
+			errors: [error('element-plus/es/components/dialog', dialogElementBan)],
+		},
+		{
+			name: 'element-plus tabs point at N8nTabs',
+			code: "import { ElTabs, ElTabPane } from 'element-plus';",
+			errors: [error('ElTabs', tabsBan), error('ElTabPane', tabsBan)],
+		},
+		{
+			name: 'deep element-plus tabs path',
+			code: "import Tabs from 'element-plus/es/components/tabs';",
+			errors: [error('element-plus/es/components/tabs', tabsBan)],
+		},
+		{
+			name: 'deep element-plus tab-pane path',
+			code: "import Pane from 'element-plus/es/components/tab-pane';",
+			errors: [error('element-plus/es/components/tab-pane', tabsBan)],
 		},
 		{
 			name: 'element-plus radio stays a direct primitive import',
@@ -346,7 +386,6 @@ ruleTester.run('no-direct-component-imports', NoDirectComponentImportsRule, {
 	],
 });
 
-const menuWrapper = wrapperFile('components/N8nNavigationDropdown', 'NavigationDropdown.vue');
 const radioWrapper = wrapperFile('components/N8nRadioGroup', 'RadioGroup.vue');
 
 vueRuleTester.run('no-direct-component-imports templates', NoDirectComponentImportsRule, {
@@ -357,9 +396,14 @@ vueRuleTester.run('no-direct-component-imports templates', NoDirectComponentImpo
 			code: template('<el-menu-button />'),
 		},
 		{
-			name: 'template tags in the allowed wrapper path',
-			filename: menuWrapper,
-			code: template('<el-menu><ElMenu /></el-menu>'),
+			name: 'dialog template tags in the allowed wrapper path',
+			filename: wrapperFile('components/N8nDialog', 'Dialog.vue'),
+			code: template('<el-dialog><ElDialog /></el-dialog>'),
+		},
+		{
+			name: 'tabs template tags in the allowed wrapper path',
+			filename: wrapperFile('components/N8nTabs', 'Tabs.vue'),
+			code: template('<el-tabs><ElTabPane /></el-tabs>'),
 		},
 		{
 			name: 'reka radio imports in the allowed wrapper path',
@@ -398,6 +442,30 @@ vueRuleTester.run('no-direct-component-imports templates', NoDirectComponentImpo
 			errors: [error('injectRadioGroupRootContext', radioBan)],
 		},
 		{
+			name: 'kebab-case dialog template tag',
+			filename: 'Component.vue',
+			code: template('<el-dialog />'),
+			errors: [error('el-dialog', dialogElementBan)],
+		},
+		{
+			name: 'PascalCase dialog template tag',
+			filename: 'Component.vue',
+			code: template('<ElDialog />'),
+			errors: [error('ElDialog', dialogElementBan)],
+		},
+		{
+			name: 'kebab-case tabs template tag',
+			filename: 'Component.vue',
+			code: template('<el-tabs><el-tab-pane /></el-tabs>'),
+			errors: [error('el-tabs', tabsBan), error('el-tab-pane', tabsBan)],
+		},
+		{
+			name: 'PascalCase tabs template tag',
+			filename: 'Component.vue',
+			code: template('<ElTabs><ElTabPane /></ElTabs>'),
+			errors: [error('ElTabs', tabsBan), error('ElTabPane', tabsBan)],
+		},
+		{
 			name: 'kebab-case radio template tag',
 			filename: 'Component.vue',
 			code: template('<el-radio />'),
@@ -421,3 +489,181 @@ vueRuleTester.run('no-direct-component-imports templates', NoDirectComponentImpo
 		},
 	],
 });
+
+const chartsBan = wrappedModuleBans.find((ban) => ban.library === 'vue-chartjs');
+if (chartsBan === undefined) throw new Error('Missing vue-chartjs module ban');
+
+const moduleError = (ban: WrappedModuleBan) => ({
+	messageId: 'noDirectWrappedModuleImport' as const,
+	data: { library: ban.library, entry: ban.entry },
+});
+
+const chartsEntry = wrapperFile('charts', 'index.ts');
+const chartsEntryWindowsPath =
+	'C:\\repo\\packages\\frontend\\@n8n\\design-system\\src\\charts\\index.ts';
+const editorChart = '/repo/packages/frontend/editor-ui/src/features/x/Chart.vue';
+
+ruleTester.run('no-direct-component-imports wrapped modules', NoDirectComponentImportsRule, {
+	valid: [
+		...wrappedModuleBans.flatMap((ban) =>
+			ban.allowedFolders.map((folder) => ({
+				name: `${ban.library} allowed in ${folder}`,
+				code: `import { createTypedChart } from '${ban.library}';\nimport type * as Lib from '${ban.library}';\nexport type { ChartComponentRef } from '${ban.library}';`,
+				filename: wrapperFile(folder, 'index.ts'),
+			})),
+		),
+		{
+			name: 'the entry folder with windows separators',
+			code: "import { createTypedChart } from 'vue-chartjs';",
+			filename: chartsEntryWindowsPath,
+		},
+		{
+			name: 'type query import in the entry folder',
+			code: "type Ref = import('vue-chartjs').ChartComponentRef;",
+			filename: chartsEntry,
+		},
+		{
+			name: 'type query import of another package',
+			code: "type Data = import('chart.js').ChartData;",
+			filename: editorChart,
+		},
+		{
+			name: 'dynamic import in the entry folder',
+			code: "const lib = await import('vue-chartjs');",
+			filename: chartsEntry,
+		},
+		{
+			name: 'the design-system entry',
+			code: "import { Bar, Line, type ChartComponentRef } from '@n8n/design-system/charts';",
+			filename: editorChart,
+		},
+		{
+			name: 'a package whose name only starts with the library name',
+			code: "import { thing } from 'vue-chartjs-extra';",
+			filename: editorChart,
+		},
+		{
+			name: 'chart.js itself stays available for types and plugins',
+			code: "import { type ChartData, Filler } from 'chart.js';",
+			filename: editorChart,
+		},
+		{
+			name: 'a dynamic import with a computed source',
+			code: 'const lib = await import(name);',
+			filename: editorChart,
+		},
+	],
+	invalid: [
+		...wrappedModuleBans.map((ban) => ({
+			name: `${ban.library} named import outside the entry`,
+			code: `import { Bar } from '${ban.library}';`,
+			filename: editorChart,
+			errors: [moduleError(ban)],
+		})),
+		{
+			name: 'aliased import',
+			code: "import { Line as LineChart } from 'vue-chartjs';",
+			errors: [moduleError(chartsBan)],
+		},
+		{
+			name: 'type-only import',
+			code: "import type { ChartComponentRef } from 'vue-chartjs';",
+			errors: [moduleError(chartsBan)],
+		},
+		{
+			name: 'inline type specifier',
+			code: "import { type ChartComponentRef } from 'vue-chartjs';",
+			errors: [moduleError(chartsBan)],
+		},
+		{
+			name: 'default import',
+			code: "import Lib from 'vue-chartjs';",
+			errors: [moduleError(chartsBan)],
+		},
+		{
+			name: 'namespace import',
+			code: "import * as Lib from 'vue-chartjs';",
+			errors: [moduleError(chartsBan)],
+		},
+		{ name: 'side-effect import', code: "import 'vue-chartjs';", errors: [moduleError(chartsBan)] },
+		{
+			name: 'subpath import',
+			code: "import { Bar } from 'vue-chartjs/dist/index.js';",
+			errors: [moduleError(chartsBan)],
+		},
+		{
+			name: 'named re-export',
+			code: "export { Bar } from 'vue-chartjs';",
+			errors: [moduleError(chartsBan)],
+		},
+		{
+			name: 'type re-export',
+			code: "export type { ChartComponentRef } from 'vue-chartjs';",
+			errors: [moduleError(chartsBan)],
+		},
+		{
+			name: 'star re-export',
+			code: "export * from 'vue-chartjs';",
+			errors: [moduleError(chartsBan)],
+		},
+		{
+			name: 'dynamic import',
+			code: "const lib = await import('vue-chartjs');",
+			errors: [moduleError(chartsBan)],
+		},
+		{
+			name: 'type query import',
+			code: "type Ref = import('vue-chartjs').ChartComponentRef;",
+			errors: [moduleError(chartsBan)],
+		},
+		{
+			name: 'type query import of a subpath',
+			code: "let chart: import('vue-chartjs/dist/index.js').ChartComponentRef;",
+			errors: [moduleError(chartsBan)],
+		},
+		{
+			name: 'import equals require',
+			code: "import Lib = require('vue-chartjs');",
+			errors: [moduleError(chartsBan)],
+		},
+		{
+			name: 'export import equals require',
+			code: "export import Lib = require('vue-chartjs');",
+			errors: [moduleError(chartsBan)],
+		},
+		{
+			name: 'a design-system file outside the entry folder',
+			code: "import { Bar } from 'vue-chartjs';",
+			filename: wrapperFile('components/N8nCard', 'Card.vue'),
+			errors: [moduleError(chartsBan)],
+		},
+		{
+			name: 'a folder name that only starts with the entry folder name',
+			code: "import { Bar } from 'vue-chartjs';",
+			filename: wrapperFile('charts-legacy', 'index.ts'),
+			errors: [moduleError(chartsBan)],
+		},
+	],
+});
+
+vueRuleTester.run(
+	'no-direct-component-imports wrapped modules in vue files',
+	NoDirectComponentImportsRule,
+	{
+		valid: [
+			{
+				name: 'a vue file in the entry folder',
+				filename: wrapperFile('charts', 'Chart.vue'),
+				code: '<script setup lang="ts">import { Bar } from \'vue-chartjs\';</script>',
+			},
+		],
+		invalid: [
+			{
+				name: 'a script setup import in a product component',
+				filename: editorChart,
+				code: '<script setup lang="ts">import { Line } from \'vue-chartjs\';</script>',
+				errors: [moduleError(chartsBan)],
+			},
+		],
+	},
+);

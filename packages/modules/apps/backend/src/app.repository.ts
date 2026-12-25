@@ -1,4 +1,4 @@
-import type { AppVisibility, CreateAppDto, ListAppsQueryDto, UpdateAppDto } from '@n8n/api-types';
+import type { CreateAppDto, ListAppsQueryDto, UpdateAppDto } from '@n8n/api-types';
 import {
 	BaseRepository,
 	escapeLike,
@@ -16,36 +16,41 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { App } from './app.entity';
 
-@Service()
-export class AppRepository extends BaseRepository<App> {
+class AppTable extends BaseRepository<App> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(App, dataSource.manager, transactionRunner);
 	}
+}
 
-	async findInProject(projectId: string, appId: string, ctx: OperationContext = {}) {
-		return await this.managerFor(ctx).findOneBy(App, { id: appId, projectId });
+@Service()
+export class AppRepository {
+	private readonly table: AppTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new AppTable(dataSource, transactionRunner);
 	}
 
-	async findById(appId: string, ctx: OperationContext = {}) {
-		return await this.managerFor(ctx).findOneBy(App, { id: appId });
+	async findInProject(projectId: string, appId: string, ctx: OperationContext) {
+		return await this.table.managerFor(ctx).findOneBy(App, { id: appId, projectId });
 	}
 
-	async findByNamespace(namespace: string, ctx: OperationContext = {}) {
-		return await this.managerFor(ctx).findOneBy(App, { namespace });
+	async findById(appId: string, ctx: OperationContext) {
+		return await this.table.managerFor(ctx).findOneBy(App, { id: appId });
+	}
+
+	async findByNamespace(namespace: string, ctx: OperationContext) {
+		return await this.table.managerFor(ctx).findOneBy(App, { namespace });
 	}
 
 	async setPublishedVersion(
 		projectId: string,
 		appId: string,
 		versionId: string | null,
-		visibility: AppVisibility | undefined,
 		ctx: OperationContext,
 	) {
-		await this.managerFor(ctx).update(
-			App,
-			{ id: appId, projectId },
-			{ publishedVersionId: versionId, ...(visibility && { visibility }) },
-		);
+		await this.table
+			.managerFor(ctx)
+			.update(App, { id: appId, projectId }, { publishedVersionId: versionId });
 		return await this.findInProject(projectId, appId, ctx);
 	}
 
@@ -55,7 +60,7 @@ export class AppRepository extends BaseRepository<App> {
 		versionId: string,
 		ctx: OperationContext,
 	) {
-		const result = await this.managerFor(ctx).update(
+		const result = await this.table.managerFor(ctx).update(
 			App,
 			{
 				id: appId,
@@ -66,8 +71,9 @@ export class AppRepository extends BaseRepository<App> {
 		return result.affected === 1;
 	}
 
-	async listIdsAfter(after: string | undefined, ctx: OperationContext = {}): Promise<string[]> {
-		const query = this.managerFor(ctx)
+	async listIdsAfter(after: string | undefined, ctx: OperationContext): Promise<string[]> {
+		const query = this.table
+			.managerFor(ctx)
 			.createQueryBuilder(App, 'app')
 			.select(['app.id'])
 			.orderBy('app.id', 'ASC')
@@ -77,21 +83,32 @@ export class AppRepository extends BaseRepository<App> {
 	}
 
 	async deleteInProject(projectId: string, appId: string, ctx: OperationContext): Promise<boolean> {
-		const result = await this.managerFor(ctx).delete(App, { id: appId, projectId });
+		const result = await this.table.managerFor(ctx).delete(App, { id: appId, projectId });
 		return result.affected === 1;
 	}
 
-	async projectExists(projectId: string, ctx: OperationContext = {}) {
-		return await this.managerFor(ctx).existsBy(Project, { id: projectId });
+	async findHostsInProjects(
+		projectIds: readonly string[],
+		ctx: OperationContext,
+	): Promise<Array<Pick<App, 'id' | 'namespace'>>> {
+		if (projectIds.length === 0) return [];
+		return await this.table.managerFor(ctx).find(App, {
+			select: { id: true, namespace: true },
+			where: { projectId: In([...projectIds]) },
+		});
+	}
+
+	async projectExists(projectId: string, ctx: OperationContext) {
+		return await this.table.managerFor(ctx).existsBy(Project, { id: projectId });
 	}
 
 	async createApp(
 		projectId: string,
 		dto: CreateAppDto & { id?: string },
-		ctx: OperationContext = {},
+		ctx: OperationContext,
 	): Promise<App> {
 		try {
-			const manager = this.managerFor(ctx);
+			const manager = this.table.managerFor(ctx);
 			const app = manager.create(App, {
 				...dto,
 				id: dto.id ?? uuidv7(),
@@ -112,7 +129,7 @@ export class AppRepository extends BaseRepository<App> {
 	async list(
 		projectIds: string[] | null,
 		{ skip, take, name, sortBy }: ListAppsQueryDto,
-		ctx: OperationContext = {},
+		ctx: OperationContext,
 	) {
 		if (projectIds?.length === 0) return { data: [], count: 0 };
 
@@ -124,7 +141,7 @@ export class AppRepository extends BaseRepository<App> {
 			});
 		}
 		const { column, direction } = parseListQuerySortBy(sortBy);
-		const manager = this.managerFor(ctx);
+		const manager = this.table.managerFor(ctx);
 		if (take === 0) return { data: [], count: await manager.countBy(App, where) };
 
 		const [data, count] = await manager.findAndCount(App, {
@@ -136,10 +153,10 @@ export class AppRepository extends BaseRepository<App> {
 		return { data, count };
 	}
 
-	async updateApp(projectId: string, appId: string, dto: UpdateAppDto, ctx: OperationContext = {}) {
+	async updateApp(projectId: string, appId: string, dto: UpdateAppDto, ctx: OperationContext) {
 		const where = { id: appId, projectId };
 		try {
-			return await this.runInTransaction(ctx, async (manager) => {
+			return await this.table.runInTransaction(ctx, async (manager) => {
 				const result = await manager.update(App, where, dto);
 				if (!result.affected) return null;
 

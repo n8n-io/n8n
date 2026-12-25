@@ -32,6 +32,16 @@ describe('Data Transformation Functions', () => {
 				expect(evaluate('={{ ({ test1: 1 }).hasField("test2") }}')).toBe(false);
 			});
 
+			test('should return false for inherited Object.prototype names', () => {
+				expect(evaluate('={{ ({}).hasField("toString") }}')).toBe(false);
+				expect(evaluate('={{ ({}).hasField("constructor") }}')).toBe(false);
+				expect(evaluate('={{ ({ test1: 1 }).hasField("hasOwnProperty") }}')).toBe(false);
+			});
+
+			test('should return true when an own field shadows a prototype name', () => {
+				expect(evaluate('={{ ({ toString: "custom" }).hasField("toString") }}')).toBe(true);
+			});
+
 			test('should return true for a key served through has/get traps without an own property descriptor', () => {
 				const target = { test1: 1 };
 				const proxy = new Proxy(target, {
@@ -219,6 +229,19 @@ describe('Data Transformation Functions', () => {
 				expect(objectExtensions.functions.toBoolean.doc).toBeUndefined();
 				expect(objectExtensions.functions.toDateTime.doc).toBeUndefined();
 			});
+		});
+
+		describe('documented examples', () => {
+			test.each(['removeFieldsContaining', 'toJsonString'])(
+				'%s examples should evaluate to their documented output',
+				(name) => {
+					const examples = objectExtensions.functions[name].doc?.examples ?? [];
+					expect(examples.length).toBeGreaterThan(0);
+					for (const { example, evaluated } of examples) {
+						expect(evaluate(`={{ ${example} }}`)).toEqual(evaluate(`={{ ${evaluated} }}`));
+					}
+				},
+			);
 		});
 	});
 });

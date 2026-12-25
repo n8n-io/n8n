@@ -1,7 +1,8 @@
 import { h } from 'vue';
-import type { PolicyViolation } from '@n8n/api-types';
+import { POLICY_VIOLATION_KIND, type PolicyViolation } from '@n8n/api-types';
 import { useToast, type NotificationHandle } from '@n8n/composables/useToast';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import {
 	PolicyViolationList,
 	type PolicyViolationListItem,
@@ -16,6 +17,8 @@ import type { INodeUi } from '@/Interface';
 import { hasNodeCredentialFilled } from '@/app/utils/nodes/nodeTransforms';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useUIStore } from '@/app/stores/ui.store';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useNodeVersionPickerFlag } from '@/features/ndv/settings/composables/useNodeVersionPickerFlag';
 import {
 	createWorkflowDocumentId,
 	useWorkflowDocumentStore,
@@ -43,17 +46,22 @@ export function usePolicyViolationToast() {
 	const toast = useToast();
 	const telemetry = useTelemetry();
 	const { labelOf } = usePolicyViolationLabels();
+	const nodeTypesStore = useNodeTypesStore();
+	const isVersionPickerEnabled = useNodeVersionPickerFlag();
 
 	function nodeIdsFor(
-		{ subject, subjectType }: PolicyViolationListItem,
+		{ subject, subjectType, kind }: PolicyViolationListItem,
 		documentId: WorkflowDocumentId,
 	): string[] {
 		const matcher = subjectType ? NODE_MATCHER[subjectType] : undefined;
 		if (subject === undefined || !matcher) return [];
 
-		return useWorkflowDocumentStore(documentId)
-			.allNodes.filter(matcher(subject))
-			.map((node) => node.id);
+		const nodes = useWorkflowDocumentStore(documentId).allNodes.filter(matcher(subject));
+		if (kind !== POLICY_VIOLATION_KIND.nodeTypeDeprecated) return nodes.map((node) => node.id);
+		// Nodes of the same type on a supported version are fine, so the jump skips them.
+		// Node types loaded before the deprecation mark no node, so the jump then keeps them all.
+		const deprecated = nodes.filter((node) => nodeTypesStore.isNodeDeprecated(node));
+		return (deprecated.length > 0 ? deprecated : nodes).map((node) => node.id);
 	}
 
 	function showPolicyViolationToast(
@@ -71,12 +79,19 @@ export function usePolicyViolationToast() {
 				message: h(PolicyViolationList, {
 					violations,
 					labelOf,
+					versionMoveHint: isVersionPickerEnabled.value,
 					isJumpable: (violation: PolicyViolationListItem) =>
 						isWorkflowDocumentOpenOnCanvas(documentId) &&
 						nodeIdsFor(violation, documentId).length > 0,
 					onJump: (violation: PolicyViolationListItem) => {
 						const ids = nodeIdsFor(violation, documentId);
-						if (ids.length > 0) canvasEventBus.emit('nodes:select', { ids, panIntoView: true });
+						if (ids.length === 0) return;
+						canvasEventBus.emit('nodes:select', { ids, panIntoView: true });
+						telemetry.track(TELEMETRY_EVENT.POLICIES.USER_JUMPED_TO_POLICY_VIOLATION, {
+							refused_action: refusedAction,
+							violation_kind: violation.kind,
+							violation_count: violations.length,
+						});
 					},
 				}),
 			},

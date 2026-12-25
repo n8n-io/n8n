@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { PLAN_TASK_METADATA_KEY } from '../../plans/agent-plan-task-context';
 import type { CredentialProvider } from '@n8n/agents';
 import { mock } from 'vitest-mock-extended';
-import type { ZodTypeAny } from 'zod';
+import type { ZodTypeAny } from 'zod/v3';
 
 import {
 	encodeAgentSandboxHostMetadata,
@@ -100,7 +100,11 @@ describe('delegate_subagent background mode', () => {
 		const { backgroundRunner, options } = setup();
 		const inherited = { planId: randomUUID(), planTaskId: randomUUID() };
 		const override = { planId: randomUUID(), planTaskId: randomUUID() };
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		const tool = createBackgroundDelegateTool(options);
 
 		await tool.handler!(
@@ -131,7 +135,11 @@ describe('delegate_subagent background mode', () => {
 	])('forwards a model task reference only with plan tasks enabled: %s', async (enabled, sent) => {
 		const { backgroundRunner, options } = setup();
 		const planTask = { planId: randomUUID(), planTaskId: randomUUID() };
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		const tool = createBackgroundDelegateTool({ ...options, planTasksEnabled: enabled });
 
 		const receipt = await tool.handler!(
@@ -150,7 +158,11 @@ describe('delegate_subagent background mode', () => {
 		'forwards string source execution metadata: %s',
 		async (id) => {
 			const { backgroundRunner, options } = setup();
-			backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+			backgroundRunner.spawn.mockResolvedValue({
+				status: 'started',
+				jobId: 'job-1',
+				childThreadId: 'job-thread-1',
+			});
 			const tool = createBackgroundDelegateTool(options);
 
 			await tool.handler!(
@@ -172,7 +184,11 @@ describe('delegate_subagent background mode', () => {
 
 	it.each([255, 256])('enforces the stored job title limit (%s characters)', async (length) => {
 		const { backgroundRunner, options } = setup();
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		const tool = createBackgroundDelegateTool(options);
 
 		const output = await tool.handler!(
@@ -182,6 +198,8 @@ describe('delegate_subagent background mode', () => {
 
 		if (length === 255) {
 			expect(output).toMatchObject({ status: 'started', jobId: 'job-1' });
+			// The model does not need the thread of the job.
+			expect(output).not.toHaveProperty('childThreadId');
 		} else {
 			expect(output).toMatchObject({ status: 'rejected' });
 			expect(backgroundRunner.spawn).not.toHaveBeenCalled();
@@ -195,7 +213,7 @@ describe('delegate_subagent background mode', () => {
 			const controller = new AbortController();
 			backgroundRunner.spawn.mockImplementation(async () => {
 				controller.abort(stop ? PARENT_TASK_CANCELLED_REASON : new Error('Connection closed'));
-				return { status: 'started', jobId: 'job-1' };
+				return { status: 'started', jobId: 'job-1', childThreadId: 'job-thread-1' };
 			});
 			const tool = createBackgroundDelegateTool(options);
 			await tool.handler!(
@@ -209,7 +227,11 @@ describe('delegate_subagent background mode', () => {
 
 	it('reads the parent thread and execution from ctx.persistence at call time', async () => {
 		const { backgroundRunner, options } = setup();
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		const tool = createBackgroundDelegateTool(options);
 
 		const output = await tool.handler!(
@@ -245,7 +267,11 @@ describe('delegate_subagent background mode', () => {
 
 	it('passes files to the background sub-agent', async () => {
 		const { backgroundRunner, options } = setup();
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		const tool = createBackgroundDelegateTool(options);
 
 		const output = await tool.handler!(
@@ -307,7 +333,11 @@ describe('delegate_subagent background mode', () => {
 
 	it('forwards context and expectedOutput to the spawn request', async () => {
 		const { backgroundRunner, options } = setup();
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		const tool = createBackgroundDelegateTool(options);
 
 		await tool.handler!(
@@ -330,7 +360,11 @@ describe('delegate_subagent background mode', () => {
 
 	it('forwards the parent execution id so the child execution links to the dispatching turn', async () => {
 		const { backgroundRunner, options } = setup();
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		const tool = createBackgroundDelegateTool(options);
 		const input = {
 			mode: 'background',
@@ -353,7 +387,11 @@ describe('delegate_subagent background mode', () => {
 
 	it('forwards the sandbox principal when the host scope matches the project', async () => {
 		const { backgroundRunner, options } = setup();
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		const tool = createBackgroundDelegateTool(options);
 		const input = {
 			mode: 'background',
@@ -384,7 +422,11 @@ describe('delegate_subagent background mode', () => {
 
 	it('spawns a copy of the parent for inline self-delegation, with its difficulty', async () => {
 		const { backgroundRunner, options } = setup();
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		const tool = createBackgroundDelegateTool(options);
 
 		const output = await tool.handler!(
@@ -409,7 +451,11 @@ describe('delegate_subagent background mode', () => {
 	it('binds an inline background job to the plan task from the model input', async () => {
 		const { backgroundRunner, options } = setup();
 		const planTask = { planId: randomUUID(), planTaskId: randomUUID() };
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		const tool = createBackgroundDelegateTool({ ...options, planTasksEnabled: true });
 
 		const output = await tool.handler!(
@@ -437,7 +483,11 @@ describe('delegate_subagent background mode', () => {
 
 	it('ignores difficulty for configured sub-agents — it only applies to self-delegation', async () => {
 		const { backgroundRunner, options } = setup();
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		const tool = createBackgroundDelegateTool(options);
 
 		await tool.handler!(
@@ -736,6 +786,7 @@ describe('background_jobs resume', () => {
 			status: 'ready',
 			jobs: [],
 			workflowsToRestart,
+			note: expect.stringContaining('Cancelled workflows are not restarted'),
 		});
 		expect(backgroundRunner.resumePaused).not.toHaveBeenCalled();
 	});
@@ -744,12 +795,12 @@ describe('background_jobs resume', () => {
 describe('background_jobs cancel', () => {
 	it('cancels within the calling thread only', async () => {
 		const { jobService, options } = setup();
-		jobService.cancel.mockResolvedValue('cancelled');
+		jobService.cancelFromTool.mockResolvedValue('cancelled');
 		const tool = createBackgroundJobsTool(options);
 
 		const output = await tool.handler!({ action: 'cancel', jobId: 'job-1' }, { persistence });
 
-		expect(jobService.cancel).toHaveBeenCalledWith('thread-1', 'job-1');
+		expect(jobService.cancelFromTool).toHaveBeenCalledWith('thread-1', 'job-1', undefined);
 		expect(output).toEqual({ status: 'cancelled' });
 	});
 
@@ -760,6 +811,6 @@ describe('background_jobs cancel', () => {
 		const output = await tool.handler!({ action: 'cancel', jobId: 'job-1' }, {});
 
 		expect(output).toEqual({ status: 'not-found' });
-		expect(jobService.cancel).not.toHaveBeenCalled();
+		expect(jobService.cancelFromTool).not.toHaveBeenCalled();
 	});
 });

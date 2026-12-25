@@ -1,5 +1,10 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
+import { screen, within } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import { routerKey } from 'vue-router';
+import router from '@/app/router';
+import { useUIStore } from '@/app/stores/ui.store';
 import { createTestingPinia } from '@pinia/testing';
 import CredentialResolverEditModal from '@/features/resolvers/components/CredentialResolverEditModal.vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -14,6 +19,7 @@ vi.mock('@n8n/composables/useToast', () => {
 	return {
 		useToast: () => ({
 			showError,
+			showMessage: vi.fn(),
 		}),
 	};
 });
@@ -24,19 +30,25 @@ vi.mock('@n8n/rest-api-client', async (importOriginal) => {
 		...actual,
 		getCredentialResolverTypes: vi.fn(),
 		getCredentialResolver: vi.fn(),
+		getCredentialResolverWorkflows: vi.fn(),
+		deleteCredentialResolver: vi.fn(),
 		createCredentialResolver: vi.fn(),
 		updateCredentialResolver: vi.fn(),
 	};
 });
 
-const ModalStub = {
+const DialogStub = {
+	props: ['header', 'description'],
 	template: `
-		<div>
-			<slot name="header" />
-			<slot name="content" />
+		<div role="dialog">
+			<h2 v-if="header">{{ header }}</h2>
+			<p v-if="description">{{ description }}</p>
+			<slot />
 		</div>
 	`,
 };
+
+const dialogPartStub = { template: '<div><slot /></div>' };
 
 const CredentialInputsStub = {
 	template: '<div data-test-id="credential-inputs" />',
@@ -44,7 +56,11 @@ const CredentialInputsStub = {
 
 const global = {
 	stubs: {
-		Modal: ModalStub,
+		Dialog: DialogStub,
+		DialogHeader: dialogPartStub,
+		DialogTitle: dialogPartStub,
+		DialogFooter: dialogPartStub,
+		DialogDescription: dialogPartStub,
 		CredentialInputs: CredentialInputsStub,
 	},
 };
@@ -258,6 +274,47 @@ describe('CredentialResolverEditModal', () => {
 		});
 	});
 
+	describe('Delete resolver', () => {
+		it('notifies the caller and closes the editor after confirmation', async () => {
+			const uiStore = mockedStore(useUIStore);
+			uiStore.modalsById = { [CREDENTIAL_RESOLVER_EDIT_MODAL_KEY]: { open: true } };
+			const onDelete = vi.fn();
+			vi.mocked(restApiClient.getCredentialResolver).mockResolvedValue({
+				id: 'resolver-1',
+				name: 'Existing Resolver',
+				type: 'test-resolver',
+				config: '{}',
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			});
+			vi.mocked(restApiClient.getCredentialResolverWorkflows).mockResolvedValue([
+				{ id: 'wf-1', name: 'My Workflow' },
+			]);
+			renderModal({
+				props: {
+					modalName: CREDENTIAL_RESOLVER_EDIT_MODAL_KEY,
+					data: { resolverId: 'resolver-1', onDelete },
+				},
+				pinia,
+				global: { provide: { [routerKey]: router } },
+			});
+
+			await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+			const dialog = within(
+				await screen.findByRole('dialog', { name: 'Delete Credential Resolver?' }),
+			);
+			expect(await dialog.findByRole('link', { name: 'My Workflow' })).toHaveAttribute(
+				'href',
+				'/workflow/wf-1',
+			);
+			expect(onDelete).not.toHaveBeenCalled();
+			await userEvent.click(dialog.getByRole('button', { name: 'Delete' }));
+
+			expect(onDelete).toHaveBeenCalledWith('resolver-1');
+			expect(uiStore.closeModal).toHaveBeenCalledWith(CREDENTIAL_RESOLVER_EDIT_MODAL_KEY);
+		});
+	});
+
 	describe('displayOptions filtering', () => {
 		it('should hide clientId and clientSecret when validation is oauth2-userinfo', async () => {
 			const { capturedProps, component } = createCredentialInputsSpy();
@@ -284,7 +341,16 @@ describe('CredentialResolverEditModal', () => {
 					data: { resolverId: 'oauth-resolver-id' },
 				},
 				pinia,
-				global: { stubs: { Modal: ModalStub, CredentialInputs: component } },
+				global: {
+					stubs: {
+						Dialog: DialogStub,
+						DialogHeader: dialogPartStub,
+						DialogTitle: dialogPartStub,
+						DialogFooter: dialogPartStub,
+						DialogDescription: dialogPartStub,
+						CredentialInputs: component,
+					},
+				},
 			});
 
 			await vi.waitFor(() => {
@@ -326,7 +392,16 @@ describe('CredentialResolverEditModal', () => {
 					data: { resolverId: 'oauth-resolver-id' },
 				},
 				pinia,
-				global: { stubs: { Modal: ModalStub, CredentialInputs: component } },
+				global: {
+					stubs: {
+						Dialog: DialogStub,
+						DialogHeader: dialogPartStub,
+						DialogTitle: dialogPartStub,
+						DialogFooter: dialogPartStub,
+						DialogDescription: dialogPartStub,
+						CredentialInputs: component,
+					},
+				},
 			});
 
 			await vi.waitFor(() => {
@@ -370,7 +445,16 @@ describe('CredentialResolverEditModal', () => {
 					data: { resolverId: 'oauth-resolver-id' },
 				},
 				pinia,
-				global: { stubs: { Modal: ModalStub, CredentialInputs: component } },
+				global: {
+					stubs: {
+						Dialog: DialogStub,
+						DialogHeader: dialogPartStub,
+						DialogTitle: dialogPartStub,
+						DialogFooter: dialogPartStub,
+						DialogDescription: dialogPartStub,
+						CredentialInputs: component,
+					},
+				},
 			});
 
 			await vi.waitFor(() => {

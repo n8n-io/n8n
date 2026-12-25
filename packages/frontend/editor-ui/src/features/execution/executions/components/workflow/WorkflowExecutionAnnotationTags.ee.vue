@@ -174,7 +174,6 @@ const onTagsEditEsc = () => {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--4xs);
-	max-width: 360px;
 
 	:global(.el-tag) {
 		display: flex;

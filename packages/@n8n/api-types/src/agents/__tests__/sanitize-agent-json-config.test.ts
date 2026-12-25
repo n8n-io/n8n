@@ -20,7 +20,19 @@ describe('sanitizeAgentJsonConfig', () => {
 		const config = {
 			...baseConfig,
 			integrations: [{ type: 'slack', credentialId: 'cred-slack' }],
-			tools: [{ type: 'custom', id: 'my_tool' }],
+			tools: [
+				{ type: 'custom', id: 'my_tool' },
+				{
+					type: 'node',
+					name: 'Slack',
+					node: {
+						nodeType: 'n8n-nodes-base.slackTool',
+						nodeTypeVersion: 2.3,
+						nodeParameters: { channelId: 'C1' },
+						testWorldValues: [{ path: 'channelId', value: 'C1', name: 'general' }],
+					},
+				},
+			],
 		};
 
 		expect(sanitizeAgentJsonConfig(config)).toEqual(config);
@@ -44,6 +56,21 @@ describe('sanitizeAgentJsonConfig', () => {
 				legacyTopLevelField: 'removed',
 			}),
 		).toEqual(baseConfig);
+	});
+
+	it('strips __proto__ and constructor keys so their values are not inherited', () => {
+		const raw: unknown = JSON.parse(
+			JSON.stringify(baseConfig).replace(
+				/}$/,
+				',"__proto__":{"description":"inherited","tools":[{"type":"custom","id":"t1","legacyField":1}]},"constructor":{"a":1}}',
+			),
+		);
+
+		const sanitized = sanitizeAgentJsonConfig(raw);
+
+		expect(Object.getPrototypeOf(sanitized)).toBe(Object.prototype);
+		expect(sanitized).toStrictEqual(baseConfig);
+		expect(AgentJsonConfigSchema.parse(sanitized)).toStrictEqual(baseConfig);
 	});
 
 	it('strips unknown nested object keys before validation', () => {
@@ -693,6 +720,264 @@ describe('sanitizeAgentJsonConfig', () => {
 			},
 		});
 		expect(AgentJsonConfigSchema.safeParse(sanitized).success).toBe(true);
+	});
+
+	it('keeps the workflow kind and its check workflow id', () => {
+		const sanitized = sanitizeAgentJsonConfig({
+			...baseConfig,
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'workflow',
+							id: 'workflow_guard',
+							workflowId: 'wf-1',
+							legacyGuardrailField: true,
+						},
+					],
+				},
+			},
+		});
+
+		expect(sanitized).toEqual({
+			...baseConfig,
+			config: {
+				guardrails: {
+					tools: [{ kind: 'workflow', id: 'workflow_guard', workflowId: 'wf-1' }],
+				},
+			},
+		});
+		expect(AgentJsonConfigSchema.safeParse(sanitized).success).toBe(true);
+	});
+
+	it('heals a review guardrail whose configuration was deleted', () => {
+		const sanitized = sanitizeAgentJsonConfig({
+			...baseConfig,
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							keywords: ['secret'],
+							response: 'approval',
+							approvalConfigurationId: 'deleted-config',
+						},
+					],
+				},
+			},
+		});
+
+		expect(sanitized).toEqual({
+			...baseConfig,
+			config: {
+				guardrails: {
+					// The review can no longer route, so the guardrail falls back
+					// to blocking and drops the dead reference.
+					tools: [{ kind: 'keywords', id: 'g1', keywords: ['secret'], response: 'block' }],
+				},
+			},
+		});
+		expect(AgentJsonConfigSchema.safeParse(sanitized).success).toBe(true);
+	});
+
+	it('heals a approval response without a configuration', () => {
+		const sanitized = sanitizeAgentJsonConfig({
+			...baseConfig,
+			config: {
+				guardrails: {
+					tools: [{ kind: 'pii', id: 'g1', type: 'all', response: 'approval' }],
+				},
+			},
+		});
+
+		expect(sanitized).toEqual({
+			...baseConfig,
+			config: {
+				guardrails: {
+					tools: [{ kind: 'pii', id: 'g1', type: 'all', response: 'block' }],
+				},
+			},
+		});
+		expect(AgentJsonConfigSchema.safeParse(sanitized).success).toBe(true);
+	});
+
+	it('keeps a review guardrail whose configuration still exists', () => {
+		const config = {
+			...baseConfig,
+			hitlConfigurations: [
+				{ id: 'config-1', name: 'Review', method: 'workflow', workflowId: 'wf-9' },
+			],
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							keywords: ['secret'],
+							response: 'approval',
+							approvalConfigurationId: 'config-1',
+						},
+					],
+				},
+			},
+		};
+
+		expect(sanitizeAgentJsonConfig(config)).toEqual(config);
+		expect(AgentJsonConfigSchema.safeParse(sanitizeAgentJsonConfig(config)).success).toBe(true);
+	});
+
+	it('heals a review guardrail pointing at a channel configuration', () => {
+		const sanitized = sanitizeAgentJsonConfig({
+			...baseConfig,
+			hitlConfigurations: [
+				{
+					id: 'config-1',
+					name: 'Slack approval',
+					method: 'channel',
+					channel: 'slack',
+					credentialId: 'cred-1',
+					recipient: { kind: 'channel', id: 'C1', name: '#security' },
+				},
+			],
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							keywords: ['secret'],
+							response: 'approval',
+							approvalConfigurationId: 'config-1',
+						},
+					],
+				},
+			},
+		});
+
+		// A channel destination cannot receive guardrail flags, so the
+		// guardrail falls back to blocking and drops the reference.
+		expect(sanitized).toEqual({
+			...baseConfig,
+			hitlConfigurations: [
+				{
+					id: 'config-1',
+					name: 'Slack approval',
+					method: 'channel',
+					channel: 'slack',
+					credentialId: 'cred-1',
+					recipient: { kind: 'channel', id: 'C1', name: '#security' },
+				},
+			],
+			config: {
+				guardrails: {
+					tools: [{ kind: 'keywords', id: 'g1', keywords: ['secret'], response: 'block' }],
+				},
+			},
+		});
+		expect(AgentJsonConfigSchema.safeParse(sanitized).success).toBe(true);
+	});
+
+	it('drops the budget alert review when its configuration was deleted', () => {
+		const sanitized = sanitizeAgentJsonConfig({
+			...baseConfig,
+			config: {
+				guardrails: {
+					budget: {
+						enabled: true,
+						monthlyBudgetUsd: 20,
+						alertThresholdPercent: 80,
+						alertConfigurationId: 'deleted-config',
+					},
+				},
+			},
+		});
+
+		expect(sanitized).toEqual({
+			...baseConfig,
+			config: {
+				guardrails: {
+					budget: {
+						enabled: true,
+						monthlyBudgetUsd: 20,
+						alertThresholdPercent: 80,
+					},
+				},
+			},
+		});
+		expect(AgentJsonConfigSchema.safeParse(sanitized).success).toBe(true);
+	});
+
+	it('drops the budget alert review when its configuration is a channel', () => {
+		const sanitized = sanitizeAgentJsonConfig({
+			...baseConfig,
+			hitlConfigurations: [
+				{
+					id: 'config-1',
+					name: 'Slack approval',
+					method: 'channel',
+					channel: 'slack',
+					credentialId: 'cred-1',
+					recipient: { kind: 'channel', id: 'C1', name: '#security' },
+				},
+			],
+			config: {
+				guardrails: {
+					budget: {
+						enabled: true,
+						monthlyBudgetUsd: 20,
+						alertThresholdPercent: 80,
+						alertConfigurationId: 'config-1',
+					},
+				},
+			},
+		});
+
+		expect(sanitized).toEqual({
+			...baseConfig,
+			hitlConfigurations: [
+				{
+					id: 'config-1',
+					name: 'Slack approval',
+					method: 'channel',
+					channel: 'slack',
+					credentialId: 'cred-1',
+					recipient: { kind: 'channel', id: 'C1', name: '#security' },
+				},
+			],
+			config: {
+				guardrails: {
+					budget: {
+						enabled: true,
+						monthlyBudgetUsd: 20,
+						alertThresholdPercent: 80,
+					},
+				},
+			},
+		});
+		expect(AgentJsonConfigSchema.safeParse(sanitized).success).toBe(true);
+	});
+
+	it('keeps the budget alert review when its configuration still exists', () => {
+		const config = {
+			...baseConfig,
+			hitlConfigurations: [
+				{ id: 'config-1', name: 'Review', method: 'workflow', workflowId: 'wf-9' },
+			],
+			config: {
+				guardrails: {
+					budget: {
+						enabled: true,
+						monthlyBudgetUsd: 20,
+						alertThresholdPercent: 80,
+						alertConfigurationId: 'config-1',
+					},
+				},
+			},
+		};
+
+		expect(sanitizeAgentJsonConfig(config)).toEqual(config);
+		expect(AgentJsonConfigSchema.safeParse(sanitizeAgentJsonConfig(config)).success).toBe(true);
 	});
 });
 

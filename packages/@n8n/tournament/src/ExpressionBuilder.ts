@@ -311,12 +311,24 @@ export const getParsedExpression = (expr: string): Array<ExpressionText | Parsed
 	});
 };
 
+/**
+ * Removes every statement after the first from a code chunk. The generated
+ * code contains the first statement only, so the scope analysis must see the
+ * same program.
+ */
+const keepFirstStatement = <T extends ExpressionText | ParsedCode>(chunk: T): T => {
+	if (chunk.type === 'code') {
+		chunk.parsed.program.body.splice(1);
+	}
+	return chunk;
+};
+
 export const getExpressionCode = (
 	expr: string,
 	dataNodeName: string,
 	hooks: TournamentHooks,
 ): [string, ExpressionAnalysis] => {
-	const chunks = getParsedExpression(expr);
+	const chunks = getParsedExpression(expr).map(keepFirstStatement);
 	const multiLineLiterals = createMultiLineLiteralFix(expr, dataNodeName, chunks);
 
 	const newProg = b.program([

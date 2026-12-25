@@ -6,6 +6,37 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { EditorEnabledFeaturesKey, WorkflowIdKey } from '@/app/constants/injectionKeys';
+import { InstanceAiEditorCapabilityKey } from '@/app/composables/useInstanceAiEditorCapability';
+
+// Experiment cleanup (158_build_manually_by_default)
+const { instanceAiOverride, buildManuallyStore, instanceAiReady } = vi.hoisted(() => ({
+	instanceAiOverride: { value: undefined as boolean | undefined },
+	buildManuallyStore: { isComposerVariant: false },
+	instanceAiReady: { value: true },
+}));
+
+vi.mock('@/app/composables/useEditorContext', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@/app/composables/useEditorContext')>();
+	return {
+		...actual,
+		useEditorContext: () => {
+			const context = actual.useEditorContext();
+			const override = instanceAiOverride.value;
+			return override === undefined
+				? context
+				: { ...context, instanceAi: computed(() => override) };
+		},
+	};
+});
+
+vi.mock('@/experiments/buildManuallyByDefault/stores/buildManuallyByDefault.store', () => ({
+	useBuildManuallyByDefaultStore: () => buildManuallyStore,
+}));
+
+vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => ({
+	useInstanceAiReady: () => computed(() => instanceAiReady.value),
+}));
+// EOF Experiment cleanup
 
 vi.mock('vue-router', () => ({
 	useRouter: () => ({ push: vi.fn() }),
@@ -54,7 +85,6 @@ describe('CanvasNodeChoicePrompt', () => {
 					[EditorEnabledFeaturesKey]: ref({
 						aiAssistant: false,
 						aiBuilder: false,
-						askAi: false,
 					}),
 				},
 			},
@@ -82,4 +112,47 @@ describe('CanvasNodeChoicePrompt', () => {
 			getByTestId('canvas-build-with-ai-button').querySelector('[data-icon="sparkles"]'),
 		).toBeInTheDocument();
 	});
+
+	// Experiment cleanup (158_build_manually_by_default)
+	describe('build manually by default composer arm', () => {
+		beforeEach(() => {
+			instanceAiOverride.value = true;
+			buildManuallyStore.isComposerVariant = false;
+			instanceAiReady.value = true;
+		});
+
+		afterEach(() => {
+			instanceAiOverride.value = undefined;
+		});
+
+		const renderWithInstanceAi = () =>
+			renderComponent({
+				pinia: setupStores({ isAiBuilderEnabled: true }),
+				global: { provide: { [InstanceAiEditorCapabilityKey]: { openWorkflow: vi.fn() } } },
+			});
+
+		it('shows the Build with AI tile outside the composer arm', () => {
+			expect(
+				renderWithInstanceAi().getByTestId('canvas-instance-ai-build-with-ai-button'),
+			).toBeInTheDocument();
+		});
+
+		it('hides the tile in the composer arm, where the composer replaces it', () => {
+			buildManuallyStore.isComposerVariant = true;
+
+			expect(
+				renderWithInstanceAi().queryByTestId('canvas-instance-ai-build-with-ai-button'),
+			).not.toBeInTheDocument();
+		});
+
+		it('keeps the tile in the composer arm until the Assistant setup is finished', () => {
+			buildManuallyStore.isComposerVariant = true;
+			instanceAiReady.value = false;
+
+			expect(
+				renderWithInstanceAi().getByTestId('canvas-instance-ai-build-with-ai-button'),
+			).toBeInTheDocument();
+		});
+	});
+	// EOF Experiment cleanup
 });

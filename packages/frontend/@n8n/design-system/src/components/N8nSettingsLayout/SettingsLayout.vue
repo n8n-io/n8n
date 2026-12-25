@@ -29,7 +29,7 @@ const emit = defineEmits<{ back: [] }>();
 </script>
 
 <template>
-	<component :is="tag" :class="$style.layout">
+	<component :is="tag" :class="[$style.layout, { [$style.withBack]: showBack || $slots.back }]">
 		<div v-if="showBack || $slots.back" :class="$style.backRow">
 			<slot name="back">
 				<N8nButton
@@ -66,9 +66,21 @@ const emit = defineEmits<{ back: [] }>();
 	box-sizing: border-box;
 }
 
+/* The settings shell already pads the page top. A subpage drops its own inset, so its heading
+   lines up with the heading of the parent page. */
+.withBack {
+	padding-top: 0;
+}
+
+/*
+ * The settings shell caps and centers the page column. Pin the back link to the top-leading
+ * corner of the shell's positioned scroll container instead, so it never moves in with the column.
+ */
 .backRow {
+	position: absolute;
+	top: var(--spacing--lg);
+	inset-inline-start: var(--spacing--lg);
 	display: flex;
-	width: 100%;
 }
 
 .backButton {

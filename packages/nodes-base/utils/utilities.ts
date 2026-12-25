@@ -1,4 +1,5 @@
 import get from 'lodash/get';
+import has from 'lodash/has';
 import isEqual from 'lodash/isEqual';
 import isNull from 'lodash/isNull';
 import isObject from 'lodash/isObject';
@@ -411,6 +412,15 @@ export const sanitizeDataPathKey = (item: IDataObject, key: string) => {
 };
 
 /**
+ * Returns the value at `path` from the object's own data, or `undefined` when the path
+ * resolves to an inherited member. With `disableDotNotation`, `path` is a single key.
+ */
+export function getOwnValue(data: IDataObject, path: string, disableDotNotation = false) {
+	if (disableDotNotation) return Object.hasOwn(data, path) ? data[path] : undefined;
+	return has(data, path) ? get(data, path) : undefined;
+}
+
+/**
  * Escape HTML
  *
  * @param {string} text The text to escape
@@ -482,6 +492,9 @@ export const removeTrailingSlash = (url: string) => {
 	return url;
 };
 
+// Postgres-only operations that, like select, send one query for each input item
+const POSTGRES_PER_ITEM_OPERATIONS = ['listSchemas', 'listTables'];
+
 export function addExecutionHints(
 	context: IExecuteFunctions,
 	node: INode,
@@ -489,9 +502,13 @@ export function addExecutionHints(
 	operation: string,
 	executeOnce: boolean | undefined,
 ) {
+	const runsOncePerItem =
+		operation === 'select' ||
+		(node.type === POSTGRES_NODE_TYPE && POSTGRES_PER_ITEM_OPERATIONS.includes(operation));
+
 	if (
 		(node.type === POSTGRES_NODE_TYPE || node.type === MYSQL_NODE_TYPE) &&
-		operation === 'select' &&
+		runsOncePerItem &&
 		items.length > 1 &&
 		!executeOnce
 	) {

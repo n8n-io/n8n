@@ -13,13 +13,15 @@ export class MicrosoftOutlook extends VersionedNodeType {
 			icon: 'file:outlook.svg',
 			subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 			description: 'Consume Microsoft Outlook API',
-			defaultVersion: 2,
+			defaultVersion: 2.2,
 			schemaPath: 'Microsoft/Outlook',
 		};
 
 		const nodeVersions: IVersionedNodeType['nodeVersions'] = {
 			1: new MicrosoftOutlookV1(baseDescription),
 			2: new MicrosoftOutlookV2(baseDescription),
+			2.1: new MicrosoftOutlookV2(baseDescription),
+			2.2: new MicrosoftOutlookV2(baseDescription),
 		};
 
 		super(nodeVersions, baseDescription);

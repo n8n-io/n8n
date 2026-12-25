@@ -31,10 +31,11 @@ const props = withDefaults(
 const emit = defineEmits<{ attachFiles: [] }>();
 const i18n = useI18n();
 const telemetry = useTelemetry();
-const { menuItems, disconnectedConnectionCount, refreshSkills } = useInstanceAiInputMenuItems(
-	() => emit('attachFiles'),
-	() => props.projectId,
-);
+const { menuItems, disconnectedConnectionCount, refreshSkills, handleSubMenuToggle, handleSearch } =
+	useInstanceAiInputMenuItems(
+		() => emit('attachFiles'),
+		() => props.projectId,
+	);
 
 const tooltip = computed(() => {
 	if (props.disabled && props.isStreaming) {
@@ -100,37 +101,42 @@ const menuAnchor = useTemplateRef<HTMLElement>('menuAnchor');
 			side="right"
 			align="center"
 			:side-offset="8"
+			hide-when-detached
 			show-arrow
 			:enable-scrolling="false"
 			suppress-auto-focus
-			:z-index="2200"
-			:content-class="$style.coachmark"
+			width="calc(var(--spacing--5xl) + var(--spacing--3xl))"
 		>
 			<template #content>
-				<div data-test-id="instance-ai-local-browser-coachmark">
-					<span :class="$style.coachmarkTitle">{{
+				<div :class="$style.coachmark" data-test-id="instance-ai-local-browser-coachmark">
+					<N8nText bold step="sm" color="text-dark">{{
 						i18n.baseText('instanceAi.cloudBrowser.localBrowserCoachmark.title')
-					}}</span>
-					<p :class="$style.coachmarkBody">
-						{{ i18n.baseText('instanceAi.cloudBrowser.localBrowserCoachmark.body') }}
-					</p>
+					}}</N8nText>
+					<N8nText step="2xs" color="text-base">{{
+						i18n.baseText('instanceAi.cloudBrowser.localBrowserCoachmark.body')
+					}}</N8nText>
 					<N8nButton
 						size="small"
-						:label="i18n.baseText('instanceAi.cloudBrowser.localBrowserCoachmark.gotIt')"
-						:class="$style.coachmarkButton"
+						variant="outline"
+						:label="i18n.baseText('generic.gotIt')"
 						data-test-id="instance-ai-local-browser-coachmark-got-it"
 						@click="localBrowserCoachmark.onDismissCoachmark()"
 					/>
 				</div>
 			</template>
 		</N8nPopover>
+		<!-- The "Open" submenu can list 40 resources. The same cap as the preview tab picker
+		makes them scroll under the search field. -->
 		<N8nDropdownMenu
 			:model-value="isOpen"
 			:items="menuItems"
 			placement="top-start"
+			sub-menu-max-height="320px"
 			:disabled="props.disabled"
 			data-test-id="instance-ai-input-menu"
 			@select="handleSelect"
+			@search="handleSearch"
+			@submenu:toggle="handleSubMenuToggle"
 			@update:model-value="handleUpdateDropdownModelValue"
 		>
 			<template #trigger>
@@ -224,39 +230,15 @@ const menuAnchor = useTemplateRef<HTMLElement>('menuAnchor');
 	display: inline-flex;
 }
 
-// Same look as the canvas and Ask mode coachmarks.
 .coachmark {
-	width: 250px;
-	padding: var(--spacing--xs);
-	background: var(--color--background--shade-2);
-	color: var(--color--foreground--tint-2);
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--spacing--2xs);
+	padding: var(--spacing--sm);
 
-	svg {
-		fill: var(--color--background--shade-2);
-		stroke: var(--color--background--shade-2);
-	}
-}
-
-.coachmarkTitle {
-	display: block;
-	padding-bottom: var(--spacing--4xs);
-	font-size: var(--font-size--sm);
-	font-weight: var(--font-weight--medium);
-	line-height: 1.45;
-}
-
-.coachmarkBody {
-	margin: 0;
-	font-size: var(--font-size--sm);
-	line-height: var(--line-height--xl);
-}
-
-.coachmarkButton {
-	margin-top: var(--spacing--2xs);
-	background-color: var(--color--primary);
-
-	&:hover {
-		background-color: var(--color--primary--shade-1);
+	button {
+		margin-top: var(--spacing--3xs);
 	}
 }
 

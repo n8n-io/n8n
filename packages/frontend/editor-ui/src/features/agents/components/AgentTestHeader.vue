@@ -97,6 +97,7 @@ function createNewSession() {
 		</div>
 
 		<div :class="$style.actions">
+			<slot name="actions" />
 			<N8nTooltip
 				v-if="props.hasTrace"
 				:content="i18n.baseText('agents.builder.preview.viewSession')"

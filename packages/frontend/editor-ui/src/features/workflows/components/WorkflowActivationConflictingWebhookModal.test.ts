@@ -9,13 +9,6 @@ import {
 import { waitFor } from '@testing-library/vue';
 import { CHAT_TRIGGER_NODE_TYPE, FORM_TRIGGER_NODE_TYPE, WEBHOOK_NODE_TYPE } from 'n8n-workflow';
 
-vi.mock('@/app/stores/ui.store', () => {
-	return {
-		useUIStore: vi.fn(() => ({
-			closeModal: vi.fn(),
-		})),
-	};
-});
 vi.mock('@n8n/stores/useRootStore', () => {
 	return {
 		useRootStore: vi.fn(() => ({
@@ -28,9 +21,8 @@ vi.mock('@n8n/stores/useRootStore', () => {
 const renderComponent = createComponentRenderer(WorkflowActivationConflictingWebhookModal, {
 	global: {
 		stubs: {
-			Modal: {
-				template:
-					'<div role="dialog"><slot name="header" /><slot name="content" /><slot name="footer" /></div>',
+			Dialog: {
+				template: '<div role="dialog"><slot /></div>',
 			},
 		},
 	},

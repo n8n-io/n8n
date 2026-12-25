@@ -13,6 +13,7 @@ const playgroundItemCounts = [2, 3, 4, 5, 6] as const;
 export default {
 	title: 'Core/SegmentControl',
 	component: N8nSegmentControl,
+	tags: ['visual'],
 	argTypes: {
 		size: {
 			control: 'select',
@@ -61,6 +62,14 @@ const Template: StoryFn = (args, { argTypes }) => ({
 export const Default = Template.bind({});
 Default.args = {
 	options: defaultOptions,
+};
+Default.parameters = {
+	visual: {
+		states: [
+			{ name: 'hover', action: 'hover', selector: '[role="radio"][data-state="unchecked"]' },
+			{ name: 'focus', action: 'focus', selector: '[role="radio"][data-state="checked"]' },
+		],
+	},
 };
 
 type PlaygroundItemCount = (typeof playgroundItemCounts)[number];

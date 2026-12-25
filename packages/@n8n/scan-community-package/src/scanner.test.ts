@@ -305,6 +305,59 @@ describe('lintDirectory', () => {
 		expect(result.passed).toBe(true);
 	});
 
+	it('reports warnings without failing the scan', async () => {
+		fixtureDir = makeFixturePackage({
+			'package.json': {
+				name: 'n8n-nodes-fixture',
+				version: '1.0.0',
+				description: 'A fixture community node package',
+				license: 'MIT',
+				author: { name: 'Test Author', email: 'test@example.com' },
+				keywords: ['n8n-community-node-package'],
+				peerDependencies: { 'n8n-workflow': '*' },
+				n8n: { n8nNodesApiVersion: 1, nodes: ['dist/nodes/Foo/Foo.node.js'] },
+			},
+			'index.js': 'module.exports = {};\n',
+		});
+
+		const result = await lintDirectory(fixtureDir);
+
+		expect(getExitCode(result)).toBe(EXIT_CODES.SCAN_SUCCEEDED);
+		expect(result.warnings).toContainEqual(
+			expect.objectContaining({
+				file: 'package.json',
+				rule: '@n8n/community-nodes/require-homepage',
+			}),
+		);
+	});
+
+	it('reports warnings next to errors, and keeps them out of the findings', async () => {
+		fixtureDir = makeFixturePackage({
+			'package.json': {
+				name: 'n8n-nodes-fixture',
+				version: '1.0.0',
+				keywords: ['n8n-community-node-package'],
+				peerDependencies: { 'n8n-workflow': '*' },
+				overrides: { 'change-case': '4.1.2' },
+			},
+			'index.js': 'module.exports = {};\n',
+		});
+
+		const result = await lintDirectory(fixtureDir);
+
+		expect(result.passed).toBe(false);
+		expect(result.findings?.map((finding) => finding.rule)).toContain(
+			'@n8n/community-nodes/no-overrides-field',
+		);
+		expect(result.findings?.map((finding) => finding.rule)).not.toContain(
+			'@n8n/community-nodes/require-homepage',
+		);
+		expect(result.warnings?.map((warning) => warning.rule)).toContain(
+			'@n8n/community-nodes/require-homepage',
+		);
+		expect(result.details, 'the details list the errors only').not.toContain('require-homepage');
+	});
+
 	it('flags forbidden lifecycle scripts in package.json', async () => {
 		fixtureDir = makeFixturePackage({
 			'package.json': {
@@ -510,10 +563,40 @@ describe('analyzeLocalPackage', () => {
 			message: 'ESLint violations found: 1 in the source, 1 in the package',
 		});
 		expect(getExitCode(result)).toBe(EXIT_CODES.SCAN_FAILED);
+		expect(
+			result.warnings
+				?.filter((warning) => warning.rule === '@n8n/community-nodes/require-homepage')
+				.map((warning) => warning.origin),
+			'a failed scan still reports the warnings of both lint runs',
+		).toEqual(['source', 'package']);
 		expect(result.findings?.map((f) => [f.origin, f.file])).toEqual([
 			['source', path.join('nodes', 'Foo', 'Foo.node.ts')],
 			['package', path.join('dist', 'nodes', 'Foo', 'Foo.node.js')],
 		]);
+	});
+
+	it('passes a package that only has warnings, and tells where they were found', async () => {
+		fixtureDir = makeFixturePackage({
+			'package.json': {
+				name: 'n8n-nodes-fixture',
+				version: '1.0.0',
+				description: 'A fixture community node package',
+				license: 'MIT',
+				author: { name: 'Test Author', email: 'test@example.com' },
+				keywords: ['n8n-community-node-package'],
+				peerDependencies: { 'n8n-workflow': '*' },
+				n8n: { n8nNodesApiVersion: 1, nodes: ['dist/nodes/Foo/Foo.node.js'] },
+			},
+			'dist/nodes/Foo/Foo.node.js': 'exports.Foo = class Foo {};\n',
+		});
+
+		const result = await analyzeLocalPackage(fixtureDir);
+
+		expect(getExitCode(result)).toBe(EXIT_CODES.SCAN_SUCCEEDED);
+		const homepageWarnings = (result.warnings ?? []).filter(
+			(warning) => warning.rule === '@n8n/community-nodes/require-homepage',
+		);
+		expect(homepageWarnings.map((warning) => warning.origin)).toEqual(['source', 'package']);
 	});
 
 	it('rejects a directory without a package.json', async () => {
@@ -597,7 +680,9 @@ describe('toJsonReport', () => {
 			check: null,
 			message: null,
 			findings: [],
+			warnings: [],
 			skippedChecks: [],
+			source: null,
 		});
 		expect(
 			toJsonReport({
@@ -607,6 +692,22 @@ describe('toJsonReport', () => {
 				skippedChecks: ['provenance', 'source'],
 			}),
 		).toMatchObject({ status: 'passed', skippedChecks: ['provenance', 'source'] });
+		const source = { owner: 'acme', repo: 'n8n-nodes-foo', gitCommit: 'a'.repeat(40) };
+		expect(
+			toJsonReport({ packageName: 'n8n-nodes-foo', version: '1.0.0', passed: true, source }),
+		).toMatchObject({ status: 'passed', source });
+		expect(
+			toJsonReport({
+				packageName: 'n8n-nodes-foo',
+				version: '1.0.0',
+				passed: true,
+				warnings: [{ ...finding, rule: '@n8n/community-nodes/require-homepage' }],
+			}),
+		).toMatchObject({
+			status: 'passed',
+			findings: [],
+			warnings: [{ ...finding, rule: '@n8n/community-nodes/require-homepage' }],
+		});
 		expect(
 			toJsonReport({
 				packageName: 'n8n-nodes-foo',

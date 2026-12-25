@@ -317,6 +317,51 @@ describe('validateAuth', () => {
 			});
 		});
 	});
+
+	describe('unsupported authentication modes', () => {
+		it.each(['unsupportedMode', 'BasicAuth'])(
+			'should throw 500 for unsupported authentication mode "%s"',
+			async (authentication) => {
+				mockContext.getNodeParameter.calledWith('authentication').mockReturnValue(authentication);
+				mockContext.getCredentials.mockResolvedValue({
+					user: 'admin',
+					password: 'secret',
+				} as ICredentialDataDecryptedObject);
+				mockContext.getRequestObject.mockReturnValue({
+					headers: {},
+				} as never);
+				mockContext.getHeaderData.mockReturnValue({});
+
+				const authCheck = validateAuth(mockContext);
+
+				await expect(authCheck).rejects.toThrow(ChatTriggerAuthorizationError);
+				await expect(authCheck).rejects.toMatchObject({
+					responseCode: 500,
+					message: 'Unsupported authentication method!',
+				});
+			},
+		);
+
+		it.each([
+			['empty string', ''],
+			['null', null],
+			['undefined', undefined],
+		])('should throw 500 for non-matching authentication value (%s)', async (_label, value) => {
+			mockContext.getNodeParameter.calledWith('authentication').mockReturnValue(value as never);
+			mockContext.getRequestObject.mockReturnValue({
+				headers: {},
+			} as never);
+			mockContext.getHeaderData.mockReturnValue({});
+
+			const authCheck = validateAuth(mockContext);
+
+			await expect(authCheck).rejects.toThrow(ChatTriggerAuthorizationError);
+			await expect(authCheck).rejects.toMatchObject({
+				responseCode: 500,
+				message: 'Unsupported authentication method!',
+			});
+		});
+	});
 });
 
 describe('establishChatSessionIdentity', () => {
@@ -800,9 +845,9 @@ describe('handleChatTokenRefresh', () => {
 		expect(mockContext.getResponseObject().json).toHaveBeenCalledWith({ error: 'invalid_grant' });
 	});
 
-	// A token a concurrent refresh already consumed loses the AS's atomic rotation
-	// race. The page must be told to stop — but the cookie belongs to the winner by
-	// then, so clearing it would erase a live grant.
+	// The AS can refuse the token while another tab holds a live grant in the same
+	// cookie. The page must be told to stop, but clearing the cookie would erase
+	// that grant.
 	it('answers 401 without touching the refresh cookie when the AS refuses the token', async () => {
 		mockContext.getRequestObject.mockReturnValue({
 			headers: { cookie: 'n8n-chat-oauth-refresh=consumed-token' },
@@ -820,8 +865,9 @@ describe('handleChatTokenRefresh', () => {
 		expect(res.json).toHaveBeenCalledWith({ error: 'invalid_grant' });
 	});
 
-	// Two tabs on one chat page share the single cookie slot on that path. The loser
-	// must leave the winner's rotated token alone: it is the only copy of the grant.
+	// Two tabs on one chat page share the single cookie slot on that path. A refused
+	// request must leave the token the other tab rotated alone: it is the only copy
+	// of the grant.
 	it('leaves a cookie a concurrent shell just rotated intact', async () => {
 		mockContext.getRequestObject.mockReturnValue({
 			headers: { cookie: 'n8n-chat-oauth-refresh=rotated-by-the-winner' },

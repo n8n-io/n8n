@@ -29,6 +29,10 @@ const withoutNodeTypes = (
 	return (nodeId) => !excludedSet.has(nodeId) && (nodeFilter?.(nodeId) ?? true);
 };
 
+/** Gateway credits actions are Agent MCP servers, not nodes to build with. */
+const isGatewayAction = (description: INodeTypeDescription): boolean =>
+	'gatewayAction' in description && Boolean(description.gatewayAction);
+
 const isBuiltinNodeId = (nodeId: string): boolean =>
 	BUILTIN_NODES_PACKAGES.some((pkg) => nodeId.startsWith(`${pkg}.`));
 
@@ -168,6 +172,9 @@ export class NodeCatalogService {
 	 */
 	private descriptionsById = new Map<string, INodeTypeDescription[]>();
 
+	/** Types that search never offers. A direct lookup still resolves them. */
+	private searchExcludedNodeTypes: string[] = [];
+
 	private initPromise: Promise<void> | undefined;
 
 	/**
@@ -291,7 +298,10 @@ export class NodeCatalogService {
 					: searchCodeBuilderNodes(nodeTypeParser, searchQueries);
 		}
 
-		const result = state.search(queries, withoutNodeTypes(nodeFilter, disabledNodeTypes));
+		const result = state.search(
+			queries,
+			withoutNodeTypes(nodeFilter, [...disabledNodeTypes, ...this.searchExcludedNodeTypes]),
+		);
 		state.cache.set(cacheKey, result);
 		return result;
 	}
@@ -546,7 +556,10 @@ export class NodeCatalogService {
 
 		if (onDiskIds.length > 0) {
 			const { getNodeTypes } = await import('@n8n/ai-utilities/node-catalog');
-			parts.push(getNodeTypes(onDiskIds, { nodeDefinitionDirs: this.nodeDefinitionDirs }));
+			const pinnedIds = await Promise.all(
+				onDiskIds.map(async (id) => await this.pinDefaultVersion(id)),
+			);
+			parts.push(getNodeTypes(pinnedIds, { nodeDefinitionDirs: this.nodeDefinitionDirs }));
 		}
 
 		if (errors.length > 0) {
@@ -571,6 +584,7 @@ export class NodeCatalogService {
 		const includeUninstalled = Boolean(options.includeUninstalled);
 		if (includeUninstalled) this.expireStaleUninstalledTier();
 
+		request = await this.withDefaultVersion(request);
 		const cacheKey = JSON.stringify([includeUninstalled, request]);
 		const cached = this.getDefinitionCache.get(cacheKey);
 		if (cached) return cached;
@@ -716,6 +730,7 @@ export class NodeCatalogService {
 	}
 
 	private indexDescriptions(descriptions: INodeTypeDescription[]): void {
+		this.searchExcludedNodeTypes = descriptions.filter(isGatewayAction).map(({ name }) => name);
 		this.descriptionsById.clear();
 		for (const description of descriptions) {
 			const existing = this.descriptionsById.get(description.name);
@@ -725,6 +740,36 @@ export class NodeCatalogService {
 				this.descriptionsById.set(description.name, [description]);
 			}
 		}
+	}
+
+	/**
+	 * Pin a request without a version to the node's default version when that
+	 * is not its latest. A newer version can be opt-in, so do not offer it by
+	 * default.
+	 */
+	private async withDefaultVersion(
+		request: NodeTypeDefinitionRequest,
+	): Promise<NodeTypeDefinitionRequest> {
+		if (request.version !== undefined) return request;
+		const candidates = this.descriptionsById.get(request.nodeId);
+		if (!candidates?.length) return request;
+
+		const { getDefaultNodeVersion, selectDefaultNodeDescription } = await import(
+			'@n8n/ai-utilities/node-catalog'
+		);
+		const description = selectDefaultNodeDescription(candidates);
+		if (!description) return request;
+		const defaultVersion = getDefaultNodeVersion(description);
+		const latestVersion = Math.max(...candidates.map(maxNodeVersion));
+		return defaultVersion < latestVersion
+			? { ...request, version: String(defaultVersion) }
+			: request;
+	}
+
+	private async pinDefaultVersion(id: NodeRequest): Promise<NodeRequest> {
+		const request = this.toDefinitionRequest(id);
+		const pinned = await this.withDefaultVersion(request);
+		return pinned === request ? id : pinned;
 	}
 
 	/**

@@ -269,6 +269,88 @@ describe('Disable MFA setup', () => {
 
 		expect((await getCurrentUser(earlierToken)).status).toBe(401);
 	});
+
+	test('should keep a pre-MFA session invalid after disabling MFA enabled at generation 0', async () => {
+		const { user, rawSecret } = await createUserWithMfaEnabled();
+		expect(user.sessionGeneration).toBe(0);
+		// Same hash as a session issued before the user enabled MFA.
+		const preMfaToken = Container.get(AuthService).issueJWT(
+			{ ...user, mfaEnabled: false } as Person,
+			false,
+			'test-browser-id',
+		);
+		const getCurrentUser = async (token: string) =>
+			await request(testServer.app)
+				.get(`/${REST_PATH_SEGMENT}/login`)
+				.set('Cookie', `${AUTH_COOKIE_NAME}=${token}`);
+
+		expect((await getCurrentUser(preMfaToken)).status).toBe(401);
+
+		await testServer
+			.authAgentFor(user)
+			.post('/mfa/disable')
+			.send({ mfaCode: new TOTPService().generateTOTP(rawSecret) })
+			.expect(200);
+
+		expect((await getCurrentUser(preMfaToken)).status).toBe(401);
+	});
+
+	test.each([
+		{
+			method: 'a TOTP code',
+			credential: (secret: string) => ({ mfaCode: new TOTPService().generateTOTP(secret) }),
+		},
+		{
+			method: 'a recovery code',
+			credential: (_: string, recoveryCodes: string[]) => ({ mfaRecoveryCode: recoveryCodes[0] }),
+		},
+	])(
+		'should keep a session issued before enabling MFA invalid after disabling MFA with $method',
+		async ({ credential }) => {
+			const user = await createUser();
+			const earlierToken = Container.get(AuthService).issueJWT(user, false, 'test-browser-id');
+			const getCurrentUser = async (token: string) =>
+				await request(testServer.app)
+					.get(`/${REST_PATH_SEGMENT}/login`)
+					.set('Cookie', `${AUTH_COOKIE_NAME}=${token}`);
+
+			expect((await getCurrentUser(earlierToken)).status).toBe(200);
+
+			const qrResponse = await testServer.authAgentFor(user).get('/mfa/qr').expect(200);
+			const { secret, recoveryCodes } = qrResponse.body.data;
+			const mfaCode = new TOTPService().generateTOTP(secret);
+
+			await testServer.authAgentFor(user).post('/mfa/verify').send({ mfaCode }).expect(200);
+			const enableResponse = await testServer
+				.authAgentFor(user)
+				.post('/mfa/enable')
+				.send({ mfaCode })
+				.expect(200);
+
+			const mfaToken = utils.getAuthToken(enableResponse);
+			expect(mfaToken).toBeDefined();
+			expect((await getCurrentUser(mfaToken!)).status).toBe(200);
+			expect((await getCurrentUser(earlierToken)).status).toBe(401);
+
+			const disableResponse = await request(testServer.app)
+				.post(`/${REST_PATH_SEGMENT}/mfa/disable`)
+				.set('Cookie', `${AUTH_COOKIE_NAME}=${mfaToken}`)
+				.send(credential(secret, recoveryCodes))
+				.expect(200);
+
+			const postDisableToken = utils.getAuthToken(disableResponse);
+			expect(postDisableToken).toBeDefined();
+			expect((await getCurrentUser(postDisableToken!)).status).toBe(200);
+
+			const personAfterDisable = await Container.get(DataSource).manager.findOneOrFail(Person, {
+				where: { id: user.id },
+			});
+			expect(personAfterDisable.mfaEnabled).toBe(false);
+			expect(personAfterDisable.mfaSecret).toBeNull();
+
+			expect((await getCurrentUser(earlierToken)).status).toBe(401);
+		},
+	);
 });
 
 describe('Change password with MFA enabled', () => {
@@ -375,6 +457,7 @@ describe('Login', () => {
 
 		expect(data.recoveryCodes).not.toBeDefined();
 		expect(data.mfaSecret).not.toBeDefined();
+		expect(data.sessionGeneration).not.toBeDefined();
 	});
 
 	test('POST /login with email/password should fail when mfa is enabled', async () => {

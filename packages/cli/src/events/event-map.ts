@@ -1,4 +1,7 @@
+import type { CodeSandboxMetricsEventMap } from '@n8n/backend-module-code-sandbox';
 import type { ExecutionLedgerMetricsEventMap } from '@n8n/backend-module-execution-ledger';
+import type { ExecutionLimitsMetricsEventMap } from '@n8n/backend-module-execution-limits';
+import type { ModelUsageMetricsEventMap } from '@n8n/backend-module-model-usage';
 import type {} from '@n8n/backend-services';
 
 import type { AgentMetricsEventMap } from './maps/agent-metrics.event-map';
@@ -25,5 +28,8 @@ declare module '@n8n/backend-services' {
 			WorkflowPublicationMetricsEventMap,
 			PollTriggerMetricsEventMap,
 			SystemTaskMetricsEventMap,
-			ExecutionLedgerMetricsEventMap {}
+			CodeSandboxMetricsEventMap,
+			ExecutionLedgerMetricsEventMap,
+			ExecutionLimitsMetricsEventMap,
+			ModelUsageMetricsEventMap {}
 }

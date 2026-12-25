@@ -55,16 +55,36 @@ export function isTriggerNode(
 	return hasTriggerGroup(descriptionValue) || isTriggerNodeClass(node);
 }
 
-/** Matches a non-main connection type, written as `NodeConnectionTypes.X` or the string literal. */
-function isNonMainConnectionType(node: TSESTree.Node | null | undefined): boolean {
-	const isEnumMember =
-		node?.type === AST_NODE_TYPES.MemberExpression &&
-		node.object.type === AST_NODE_TYPES.Identifier &&
-		node.object.name === 'NodeConnectionTypes' &&
-		node.property.type === AST_NODE_TYPES.Identifier &&
-		node.property.name !== 'Main';
-	const isStringLiteral = node?.type === AST_NODE_TYPES.Literal && node.value !== 'main';
-	return isEnumMember || isStringLiteral;
+/** `NodeConnectionTypes`, or `n8n_workflow_1.NodeConnectionTypes` as CommonJS compiles it */
+function isNodeConnectionTypes(node: TSESTree.Expression): boolean {
+	const name =
+		node.type === AST_NODE_TYPES.MemberExpression && !node.computed ? node.property : node;
+	return name.type === AST_NODE_TYPES.Identifier && name.name === 'NodeConnectionTypes';
+}
+
+/**
+ * Returns whether a connection entry is `main`, or null when it is only known at
+ * runtime. The entry can be a string, `NodeConnectionTypes.X`, or `{ type: … }`.
+ */
+export function isMainConnection(element: TSESTree.Node | null | undefined): boolean | null {
+	const connection =
+		element?.type === AST_NODE_TYPES.ObjectExpression
+			? (findStaticProperty(element, 'type')?.value ?? null)
+			: (element ?? null);
+	const value = getStringLiteralValue(connection);
+	if (value !== null) return value === 'main';
+
+	if (
+		connection?.type === AST_NODE_TYPES.MemberExpression &&
+		isNodeConnectionTypes(connection.object)
+	) {
+		const key =
+			!connection.computed && connection.property.type === AST_NODE_TYPES.Identifier
+				? connection.property.name
+				: getStringLiteralValue(connection.property);
+		if (key !== null) return key === 'Main';
+	}
+	return null;
 }
 
 export function isAiOnlyNode(descriptionValue: TSESTree.ObjectExpression): boolean {
@@ -72,13 +92,7 @@ export function isAiOnlyNode(descriptionValue: TSESTree.ObjectExpression): boole
 	const inputs = findArrayLiteralProperty(descriptionValue, 'inputs');
 	if (!outputs || inputs?.elements.length !== 0) return false;
 
-	return outputs.elements.some((element) => {
-		if (element?.type === AST_NODE_TYPES.ObjectExpression) {
-			const typeProperty = findObjectProperty(element, 'type');
-			return isNonMainConnectionType(typeProperty?.value);
-		}
-		return isNonMainConnectionType(element);
-	});
+	return outputs.elements.some((element) => isMainConnection(element) === false);
 }
 
 /**
@@ -201,6 +215,23 @@ export function findObjectProperty(
 	return property?.type === AST_NODE_TYPES.Property ? property : null;
 }
 
+/**
+ * Returns the property that sets `name` last, null when no property sets it, or
+ * undefined when a later spread or computed key could replace it.
+ */
+export function findStaticProperty(
+	object: TSESTree.ObjectExpression,
+	name: string,
+): TSESTree.Property | null | undefined {
+	for (const property of [...object.properties].reverse()) {
+		if (property.type !== AST_NODE_TYPES.Property) return undefined;
+		const key = getPropertyKeyName(property);
+		if (key === null) return undefined;
+		if (key === name) return property;
+	}
+	return null;
+}
+
 export function getLiteralValue(node: TSESTree.Node | null): string | boolean | number | null {
 	if (node?.type === AST_NODE_TYPES.Literal) {
 		return node.value as string | boolean | number | null;
@@ -239,13 +270,17 @@ export function findJsonProperty(
 	obj: TSESTree.ObjectExpression,
 	propertyName: string,
 ): TSESTree.Property | null {
-	const property = obj.properties.find(
-		(prop) =>
+	// JSON.parse keeps the last of duplicate keys, so that is the value n8n sees
+	for (const prop of [...obj.properties].reverse()) {
+		if (
 			prop.type === AST_NODE_TYPES.Property &&
 			prop.key.type === AST_NODE_TYPES.Literal &&
-			prop.key.value === propertyName,
-	);
-	return property?.type === AST_NODE_TYPES.Property ? property : null;
+			prop.key.value === propertyName
+		) {
+			return prop;
+		}
+	}
+	return null;
 }
 
 export function findArrayLiteralProperty(
@@ -257,6 +292,42 @@ export function findArrayLiteralProperty(
 		return property.value;
 	}
 	return null;
+}
+
+function isNodePropertiesArrayType(type: TSESTree.TypeNode | undefined): boolean {
+	const isNodeProperties = (element: TSESTree.TypeNode | undefined) =>
+		element?.type === AST_NODE_TYPES.TSTypeReference &&
+		element.typeName.type === AST_NODE_TYPES.Identifier &&
+		element.typeName.name === 'INodeProperties';
+
+	if (type?.type === AST_NODE_TYPES.TSArrayType) {
+		return isNodeProperties(type.elementType);
+	}
+	return (
+		type?.type === AST_NODE_TYPES.TSTypeReference &&
+		type.typeName.type === AST_NODE_TYPES.Identifier &&
+		type.typeName.name === 'Array' &&
+		isNodeProperties(type.typeArguments?.params[0])
+	);
+}
+
+/**
+ * Returns the array literal of a variable typed as `INodeProperties[]`, so
+ * that rules also check node properties defined outside a node class
+ */
+export function findNodePropertiesArray(
+	declarator: TSESTree.VariableDeclarator,
+): TSESTree.ArrayExpression | null {
+	let isTyped = isNodePropertiesArrayType(declarator.id.typeAnnotation?.typeAnnotation);
+	let current: TSESTree.Node | null = declarator.init;
+	while (
+		current?.type === AST_NODE_TYPES.TSAsExpression ||
+		current?.type === AST_NODE_TYPES.TSSatisfiesExpression
+	) {
+		isTyped ||= isNodePropertiesArrayType(current.typeAnnotation);
+		current = current.expression;
+	}
+	return isTyped && current?.type === AST_NODE_TYPES.ArrayExpression ? current : null;
 }
 
 export function hasArrayLiteralValue(

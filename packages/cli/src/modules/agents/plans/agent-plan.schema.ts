@@ -1,5 +1,5 @@
 import { UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const AGENT_PLAN_FORMAT_VERSION = 2;
 

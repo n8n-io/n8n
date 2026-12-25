@@ -19,16 +19,26 @@ on:
         default: true
 
 permissions:
-  pull-requests: write
-  issues: write # actions/stale uses the issues API for comments/labels
+  contents: read # comments, labels and closes use the n8n-assistant app token
 
 jobs:
   close-stale-community-prs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.N8N_ASSISTANT_APP_ID }}
+          private-key: ${{ secrets.N8N_ASSISTANT_PRIVATE_KEY }}
+          permission-pull-requests: write
+          permission-issues: write # actions/stale uses the issues API for comments/labels
+
       - uses: actions/stale@eb5cf3af3ac0a1aa4c9c45633dd1ae542a27a899 # v10.3.0
         with:
+          repo-token: ${{ steps.app-token.outputs.token }}
+
           # PRs only — never touch issues
           days-before-issue-stale: -1
           days-before-issue-close: -1

@@ -1,4 +1,8 @@
-import type { AgentBackgroundJobDto, AgentBackgroundJobSignal } from '@n8n/api-types';
+import type {
+	AgentBackgroundJobDto,
+	AgentBackgroundJobSignal,
+	AgentWakeupTimerDto,
+} from '@n8n/api-types';
 import type { BadgeVariant } from '@n8n/design-system';
 import type { ThinkingSegment } from '@/features/ai/shared/agentsChat/types';
 
@@ -14,7 +18,8 @@ export type EventKind =
 	| 'suspension'
 	| 'hitl-response'
 	| 'background-task-signal'
-	| 'background-task';
+	| 'background-task'
+	| 'wakeup';
 
 export type ToolCallOutcome = 'success' | 'error';
 /** A memory row shows a recall_memory or a flag_memory call. */
@@ -26,7 +31,7 @@ export type TimelineActivityStatus = 'running' | 'waiting' | 'completed' | 'fail
  */
 export type HitlRequestType = 'approval' | 'interaction' | 'wait';
 export type HitlResponseStatus = 'approved' | 'declined' | 'responded';
-export type TimelineStatusFilterKey = 'approved' | 'declined' | 'error';
+export type TimelineStatusFilterKey = 'approved' | 'declined' | 'error' | 'guardrail';
 
 /** Where the tokens of a turn or a thread went. */
 export interface TimelineTokenBreakdown {
@@ -59,6 +64,8 @@ export interface TimelineItem {
 	backgroundJobSignal?: AgentBackgroundJobSignal;
 	/** Current task state. The task ID stays stable across updates. */
 	backgroundTask?: AgentBackgroundJobDto;
+	/** Fired wakeup timer for this session or a spawned session (only set for `kind: 'wakeup'`). */
+	wakeupTimer?: AgentWakeupTimerDto;
 	/** Display name of the chat platform user who wrote the turn (only set for `kind: 'user'`). */
 	authorName?: string;
 	/** Files attached to the user turn (only set for `kind: 'user'`). */
@@ -89,6 +96,9 @@ export interface TimelineItem {
 	hitlResponse?: unknown;
 	hitlResponseStatus?: HitlResponseStatus;
 	hitlToolDisplayName?: string;
+	/** Decision workflow execution. This differs from the gated tool execution. */
+	approvalWorkflowId?: string;
+	approvalWorkflowExecutionId?: string;
 	/**
 	 * Configured node parameters from the agent's JSON config (only set for
 	 * `kind: 'node'`). Surfaced in the IO viewer so the user can see the node's
@@ -118,5 +128,5 @@ export type FilterOption =
 	| (BaseFilterOption & { presentation: 'swatch'; color: string })
 	| (BaseFilterOption & {
 			presentation: 'badge';
-			badgeTheme: Extract<BadgeVariant, 'outline' | 'success' | 'danger'>;
+			badgeTheme: Extract<BadgeVariant, 'outline' | 'success' | 'danger' | 'info'>;
 	  });

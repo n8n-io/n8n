@@ -39,9 +39,12 @@ type AgentPackageKeyHandling = {
 	activeVersion: 'exclude';
 	revision: 'exclude';
 	publicationRevision: 'exclude';
+	runtimeRevision: 'exclude';
 	setupCompletedAt: 'exclude';
 	identityId: 'exclude';
 	identity: 'exclude';
+	// Consent to share traces belongs to the instance owner, so an import starts with the instance default.
+	collectTraces: 'exclude';
 };
 
 const serializePayload = definePackageSerializationPayload<
@@ -81,14 +84,13 @@ export class AgentSerializer {
 		definition: AgentDefinition,
 		integrations: Agent['integrations'],
 	): SerializedAgent {
-		// Skills travel as their own package entries. An imported Agent follows the latest version.
 		const config = definition.schema
 			? {
 					...definition.schema,
 					integrations: withoutChannelCredentials(integrations),
-					...(definition.schema.skills
-						? { skills: definition.schema.skills.map(({ type, id }) => ({ type, id })) }
-						: {}),
+					hitlConfigurations: definition.schema.hitlConfigurations?.map((interaction) =>
+						interaction.method === 'channel' ? { ...interaction, credentialId: '' } : interaction,
+					),
 				}
 			: null;
 		const content = serializedAgentSchema.parse(

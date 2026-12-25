@@ -34,6 +34,11 @@ export interface AgentsChatInteractionRenderer {
  * tool step, and shows the host component in place of the default output
  * section when the step opens.
  *
+ * An extension can also render a footer for a finished tool call
+ * (`matchToolFooter` and `toolFooterComponent`). The chat does not change how
+ * it shows the call, and shows the host component after the tool steps of the
+ * message.
+ *
  * An extension can also render host events (`matchHostEvent`,
  * `hostEventComponent` and `hostEventPlacement`). The placement sets where the
  * assistant message shows the event. See `AgentsChatHostEventPlacement`.
@@ -50,13 +55,6 @@ export interface AgentsChatInteractionExtension<TInput = unknown> {
 	 * typed extension fits in an `AgentsChatInteractionExtension[]` list.
 	 */
 	getProps?(input: TInput): Record<string, unknown>;
-	/**
-	 * Resume data for an open card of this type, from the composer text. For
-	 * example, a review card where typed text means "request changes" returns
-	 * `{ approved: false, feedback: text }`. Return `undefined` to keep the
-	 * default: the chat cancels the card and steers the run with the text.
-	 */
-	composerResumeData?(input: TInput, text: string): unknown;
 	/**
 	 * True when the host renders the result of this tool call. The chat asks
 	 * only for calls that finished with an output, without an error or a cancel.
@@ -80,6 +78,13 @@ export interface AgentsChatInteractionExtension<TInput = unknown> {
 	 * or `ToolDataViews` so the label row looks like the default one.
 	 */
 	toolOutputComponent?: Component;
+	/**
+	 * True when the host renders a footer for this tool call. The chat asks only
+	 * for finished calls.
+	 */
+	matchToolFooter?(toolCall: ToolCall): boolean;
+	/** Renders a matched tool footer. It gets the finished call as the `toolCall` prop. */
+	toolFooterComponent?: Component;
 	/** True when this extension handles the host event. Usually a check on `event.name`. */
 	matchHostEvent?(event: AgentsChatHostEvent): boolean;
 	/**
@@ -127,7 +132,7 @@ export interface AgentsChatHostEventRenderer {
 	toolCallId?: string;
 }
 
-/** A host component that renders the result of one finished tool call. */
+/** A host component that renders the result or the footer of one finished tool call. */
 export interface AgentsChatToolResultRenderer {
 	key: string;
 	component: Component;
@@ -192,6 +197,23 @@ export function findToolOutputRenderer(
 }
 
 /**
+ * The first host extension that renders a footer for `toolCall`, or
+ * `undefined` when the call has no footer. Calls that run, wait for the user,
+ * fail, were canceled or have no output yet never have a footer.
+ */
+export function findToolFooterRenderer(
+	toolCall: ToolCall,
+	extensions: readonly AgentsChatInteractionExtension[],
+): AgentsChatToolResultRenderer | undefined {
+	if (!isFinishedToolCall(toolCall)) return undefined;
+	const extension = extensions.find(
+		(ext) => ext.toolFooterComponent && ext.matchToolFooter?.(toolCall),
+	);
+	if (!extension?.toolFooterComponent) return undefined;
+	return { key: extension.key, component: extension.toolFooterComponent };
+}
+
+/**
  * The first host extension that renders `event`, or `undefined` when no
  * extension renders it. The chat shows nothing for an unhandled event.
  */
@@ -253,8 +275,8 @@ export function appendHostEventSources(
 /**
  * Sorts host events into the slots of an assistant message, in arrival order.
  * `transient` events are kept only when `options.showTransient` is true.
- * `thinking` events go to `start` when the message has no thinking block, so
- * they still show. `tool-call` events go to `start` when their call is not in
+ * `thinking` events show as the first steps of the activity trace.
+ * `tool-call` events go to `start` when their call is not in
  * `options.stepToolCallIds`, the calls that the message shows as steps.
  * Unhandled events are dropped.
  */
@@ -263,7 +285,6 @@ export function getHostEventItems(
 	extensions: readonly AgentsChatInteractionExtension[],
 	options: {
 		showTransient: boolean;
-		hasThinkingBlock: boolean;
 		stepToolCallIds?: ReadonlySet<string>;
 	},
 ): AgentsChatHostEventItems {
@@ -284,10 +305,7 @@ export function getHostEventItems(
 			]);
 			continue;
 		}
-		if (
-			placement === HOST_EVENT_PLACEMENT.TOOL_CALL ||
-			(placement === HOST_EVENT_PLACEMENT.THINKING && !options.hasThinkingBlock)
-		) {
+		if (placement === HOST_EVENT_PLACEMENT.TOOL_CALL) {
 			placement = HOST_EVENT_PLACEMENT.START;
 		}
 		items[placement].push({ ...source, component, placement });

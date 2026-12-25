@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { BadRequestError } from '@n8n/errors';
 import type { ExecutionRequest } from '@/executions/execution.types';

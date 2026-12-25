@@ -130,37 +130,95 @@ export function getReferencedWorkflowIds(json: WorkflowJSON): string[] {
 	return referencedWorkflowIds;
 }
 
+type WorkflowNode = WorkflowJSON['nodes'][number];
+
+const typeAndNameKey = (node: WorkflowNode) => `${node.type}:${node.name}`;
+
+async function loadSavedNodesForWebhookIds(
+	workflowId: string | undefined,
+	ctx: InstanceAiContext,
+): Promise<WorkflowNode[]> {
+	if (!workflowId) return [];
+	try {
+		const existing = await ctx.workflowService.getAsWorkflowJSON(workflowId);
+		return existing.nodes ?? [];
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		throw new Error(
+			`Failed to load existing workflow ${workflowId} to preserve webhook IDs: ${message}`,
+			{ cause: error },
+		);
+	}
+}
+
 /**
- * Ensure webhook nodes have a webhookId so n8n registers clean URL paths.
- * For updates, preserve existing webhookIds by node name so URLs remain stable.
+ * Resolve the webhookId of a built node:
+ *   1. the saved ID of the node with the same node ID and type. It wins over an ID the
+ *      build holds, because the SDK creates a new ID for webhook nodes at `toJSON()`;
+ *   2. otherwise the ID the build holds, if no other node owns it;
+ *   3. otherwise the saved ID of the node with the same type and name, if no other node owns it.
+ * Each ID has one owner, so a copied node does not share the URL of the node it copies.
+ */
+function createWebhookIdResolver(
+	savedNodes: WorkflowNode[],
+	builtNodes: WorkflowNode[],
+): (node: WorkflowNode) => string | undefined {
+	const byNodeId = new Map<string, WorkflowNode>();
+	const byTypeAndName = new Map<string, WorkflowNode>();
+	for (const saved of savedNodes) {
+		if (!saved.webhookId) continue;
+		if (saved.id) byNodeId.set(saved.id, saved);
+		if (saved.name) byTypeAndName.set(typeAndNameKey(saved), saved);
+	}
+
+	const fromNodeId = (node: WorkflowNode) => {
+		const saved = node.id ? byNodeId.get(node.id) : undefined;
+		return saved?.type === node.type ? saved.webhookId : undefined;
+	};
+
+	// The owner of an ID is the node that matches its saved node by node ID, else the first
+	// node that holds it. A new node that takes the old name of a renamed node, or a copy
+	// of a node, then cannot take that node's ID.
+	const owners = new Map<string, WorkflowNode>();
+	for (const node of builtNodes) {
+		const webhookId = fromNodeId(node);
+		if (webhookId) owners.set(webhookId, node);
+	}
+	for (const node of builtNodes) {
+		if (node.webhookId && !owners.has(node.webhookId)) owners.set(node.webhookId, node);
+	}
+
+	return (node) => {
+		const kept = fromNodeId(node) ?? node.webhookId;
+		if (kept && owners.get(kept) === node) return kept;
+		const fromName = node.name ? byTypeAndName.get(typeAndNameKey(node))?.webhookId : undefined;
+		if (!fromName || owners.has(fromName)) return undefined;
+		owners.set(fromName, node);
+		return fromName;
+	};
+}
+
+/**
+ * Keep the saved webhookId of each node, so its webhook URL stays the same. On save,
+ * n8n gives a new webhookId to each node that has webhooks and no webhookId (for
+ * example Slack Trigger), and the external service then calls a URL that does not exist.
+ * Webhook-based nodes without a saved ID get a new one, so n8n registers clean URL paths.
  */
 export async function ensureWebhookIds(
 	json: WorkflowJSON,
 	workflowId: string | undefined,
 	ctx: InstanceAiContext,
 ): Promise<void> {
-	const existingWebhookIds = new Map<string, string>();
-	if (workflowId) {
-		try {
-			const existing = await ctx.workflowService.getAsWorkflowJSON(workflowId);
-			for (const node of existing.nodes ?? []) {
-				if (node.webhookId && node.name) {
-					existingWebhookIds.set(node.name, node.webhookId);
-				}
-			}
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			throw new Error(
-				`Failed to load existing workflow ${workflowId} to preserve webhook IDs: ${message}`,
-				{ cause: error },
-			);
-		}
-	}
+	const builtNodes = json.nodes ?? [];
+	const savedNodes = await loadSavedNodesForWebhookIds(workflowId, ctx);
+	const resolveWebhookId = createWebhookIdResolver(savedNodes, builtNodes);
 
-	for (const node of json.nodes ?? []) {
-		if (WEBHOOK_NODE_TYPES.has(node.type) && !node.webhookId) {
-			node.webhookId = (node.name && existingWebhookIds.get(node.name)) ?? randomUUID();
-		}
+	for (const node of builtNodes) {
+		const webhookId =
+			resolveWebhookId(node) ?? (WEBHOOK_NODE_TYPES.has(node.type) ? randomUUID() : undefined);
+		// Without an ID, the save gives a node with webhooks a new one.
+		if (webhookId) node.webhookId = webhookId;
+		else delete node.webhookId;
 	}
 }
 
@@ -400,11 +458,19 @@ function cloneWorkflowValue(value: WorkflowParameterValue): WorkflowParameterVal
 	if (isWorkflowParameterArray(value)) return value.map(cloneWorkflowValue);
 	if (!isDataObject(value)) return value;
 
-	const cloned: IDataObject = {};
-	for (const key of Object.keys(value)) {
-		cloned[key] = cloneWorkflowValue(value[key]);
-	}
-	return cloned;
+	return Object.fromEntries(
+		Object.entries(value).map(([key, entry]) => [key, cloneWorkflowValue(entry)]),
+	);
+}
+
+/** Merge each value of `next` with the value of `existing` under the same key. */
+function preserveObjectEntries(next: IDataObject, existing: IDataObject): IDataObject {
+	return Object.fromEntries(
+		Object.entries(next).map(([key, value]) => [
+			key,
+			preserveSetupValue(value, Object.hasOwn(existing, key) ? existing[key] : undefined),
+		]),
+	);
 }
 
 function isResourceLocator(value: WorkflowParameterValue): value is IDataObject {
@@ -451,11 +517,7 @@ function preserveSetupValue(
 	if (isDataObject(nextValue)) {
 		if (!isDataObject(existingValue)) return nextValue;
 
-		const preserved: IDataObject = {};
-		for (const key of Object.keys(nextValue)) {
-			preserved[key] = preserveSetupValue(nextValue[key], existingValue[key]);
-		}
-		return preserved;
+		return preserveObjectEntries(nextValue, existingValue);
 	}
 
 	return nextValue;
@@ -465,11 +527,7 @@ function preserveParameterValues(
 	nextParameters: IDataObject,
 	existingParameters: IDataObject,
 ): IDataObject {
-	const preserved: IDataObject = {};
-	for (const key of Object.keys(nextParameters)) {
-		preserved[key] = preserveSetupValue(nextParameters[key], existingParameters[key]);
-	}
-	return preserved;
+	return preserveObjectEntries(nextParameters, existingParameters);
 }
 
 /**

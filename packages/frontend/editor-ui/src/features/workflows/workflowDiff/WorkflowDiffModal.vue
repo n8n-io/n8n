@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import Modal from '@/app/components/Modal.vue';
 import WorkflowDiffView from '@/features/workflows/workflowDiff/WorkflowDiffView.vue';
 import { useToast } from '@n8n/composables/useToast';
 import { WORKFLOW_DIFF_MODAL_KEY } from '@/app/constants';
+import { useUIStore } from '@/app/stores/ui.store';
 import type { IWorkflowDb } from '@/Interface';
 import type { SourceControlledFileStatus } from '@n8n/api-types';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -16,8 +16,9 @@ import { useRoute, useRouter } from 'vue-router';
 import { telemetry } from '@/app/plugins/telemetry';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
-import { N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nDialog, N8nDialogBody, N8nIcon, N8nText } from '@n8n/design-system';
 
+defineOptions({ inheritAttrs: false });
 const props = defineProps<{
 	data: {
 		eventBus: EventBus;
@@ -28,7 +29,9 @@ const props = defineProps<{
 }>();
 
 const toast = useToast();
+const uiStore = useUIStore();
 const $style = useCssModule();
+const modalOpen = computed(() => uiStore.modalsById[WORKFLOW_DIFF_MODAL_KEY]?.open === true);
 const nodeTypesStore = useNodeTypesStore();
 const sourceControlStore = useSourceControlStore();
 const i18n = useI18n();
@@ -45,7 +48,7 @@ const manualAsyncConfiguration = {
 
 const isClosed = ref(false);
 
-const handleBeforeClose = () => {
+const handleBeforeClose = (): void => {
 	if (isClosed.value) return;
 	isClosed.value = true;
 
@@ -58,6 +61,16 @@ const handleBeforeClose = () => {
 		void router.replace({ query: newQuery });
 	}
 };
+
+function closeDialog() {
+	if (uiStore.modalsById[WORKFLOW_DIFF_MODAL_KEY]?.open !== true) return;
+	handleBeforeClose();
+	uiStore.closeModal(WORKFLOW_DIFF_MODAL_KEY);
+}
+
+function onDialogOpenUpdate(open: boolean) {
+	if (!open) closeDialog();
+}
 
 const handleEscapeKey = (event: KeyboardEvent) => {
 	if (event.key === 'Escape') {
@@ -125,6 +138,7 @@ const targetLabel = computed(() =>
 );
 
 onMounted(async () => {
+	props.data.eventBus.on('close', closeDialog);
 	document.addEventListener('keydown', handleEscapeKey, true);
 	await nodeTypesStore.loadNodeTypesIfNotLoaded();
 	void remote.execute();
@@ -137,24 +151,22 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+	props.data.eventBus.off('close', closeDialog);
 	document.removeEventListener('keydown', handleEscapeKey, true);
 });
 </script>
 
 <template>
-	<Modal
-		:event-bus="data.eventBus"
-		:name="WORKFLOW_DIFF_MODAL_KEY"
-		:custom-class="$style.workflowDiffModal"
-		height="100%"
-		width="100%"
-		max-width="100%"
-		max-height="100%"
-		:close-on-press-escape="false"
-		:show-close="false"
-		@before-close="handleBeforeClose"
+	<N8nDialog
+		:open="modalOpen"
+		size="cover"
+		:show-close-button="false"
+		:close-on-escape="false"
+		:aria-label="i18n.baseText('workflowDiff.compare')"
+		:container-class="$style.workflowDiffModal"
+		@update:open="onDialogOpenUpdate"
 	>
-		<template #content>
+		<N8nDialogBody :class="$style.diffBody" data-test-id="workflowDiff-modal">
 			<WorkflowDiffView
 				:source-workflow="sourceWorkflow"
 				:target-workflow="targetWorkflow"
@@ -207,27 +219,18 @@ onUnmounted(() => {
 					}}</N8nText>
 				</template>
 			</WorkflowDiffView>
-		</template>
-	</Modal>
+		</N8nDialogBody>
+	</N8nDialog>
 </template>
 
 <style module lang="scss">
 .workflowDiffModal {
-	margin-bottom: 0;
-	border-radius: 0;
+	--n8n-dialog-content--padding: 0;
+	overflow: hidden;
+}
 
-	:global(.el-dialog__header) {
-		display: none;
-		padding: 0;
-		margin: 0;
-	}
-
-	:global(.el-dialog__body) {
-		padding: 0;
-	}
-	:global(.el-dialog__headerbtn) {
-		display: none;
-	}
+.diffBody {
+	overflow: hidden;
 }
 
 .sourceBadge {

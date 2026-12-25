@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { N8nAiActivityStepButton, N8nIcon, N8nSpinner, N8nText } from '@n8n/design-system';
 import type { AgentChatResumeDto, AgentJsonConfig } from '@n8n/api-types';
 import { parseApprovalInput } from '@/features/ai/shared/agentsChat/messageMappers';
-import type { ApprovalResume } from '@/features/ai/shared/agentsChat/types';
+import type { ApprovalCardResume } from '@/features/ai/shared/agentsChat/types';
 import AgentChatMessageAttachments from '../AgentChatMessageAttachments.vue';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
 import { useI18n } from '@n8n/i18n';
@@ -46,7 +46,7 @@ const approvalInput = computed(() => {
 	return parseApprovalInput(task.value.approval.suspendPayload);
 });
 
-function submitApproval(resumeData: ApprovalResume) {
+function submitApproval(resumeData: ApprovalCardResume) {
 	const approval = task.value?.approval;
 	if (!approval || !approvalInput.value || props.approvalPending) return;
 	void props.respondToApproval?.({
@@ -139,7 +139,7 @@ function submitApproval(resumeData: ApprovalResume) {
 @use '@n8n/design-system/css/mixins/motion';
 
 .row .activityButton {
-	--ai-activity-step--padding: var(--spacing--2xs);
+	--n8n-ai-activity-step--padding: var(--spacing--2xs);
 	--button--color--background-hover: var(--background--hover);
 	--button--color--background-active: var(--background--active);
 }
@@ -148,7 +148,7 @@ function submitApproval(resumeData: ApprovalResume) {
 	display: flex;
 	flex-direction: column;
 	width: 100%;
-	--ai-activity-step--color: var(--text-color--subtle);
+	--n8n-ai-activity-step--color: var(--text-color--subtle);
 }
 
 .header {
@@ -199,11 +199,11 @@ function submitApproval(resumeData: ApprovalResume) {
 }
 
 .failed {
-	--ai-activity-step--color: var(--color--text--danger);
+	--n8n-ai-activity-step--color: var(--color--text--danger);
 }
 
 .cancelled {
-	--ai-activity-step--color: var(--text-color--disabled);
+	--n8n-ai-activity-step--color: var(--text-color--disabled);
 }
 
 .cancelledIcon {

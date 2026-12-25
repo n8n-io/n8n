@@ -1,5 +1,5 @@
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { defineStore } from 'pinia';
 
 export const useRecommendedTemplatesStore = defineStore('recommendedTemplates', () => {

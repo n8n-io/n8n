@@ -6,6 +6,7 @@
   "main": "index.ts",
   "scripts": {
     "stack": "tsx ./n8n-start-stack.ts",
+    "stack:prepare": "tsx ./prepare-stack-templates.ts",
     "stack:help": "tsx ./n8n-start-stack.ts --help",
     "stack:sqlite": "TESTCONTAINERS_REUSE_ENABLE=true npm run stack",
     "stack:postgres": "TESTCONTAINERS_REUSE_ENABLE=true npm run stack -- --postgres",
@@ -34,13 +35,16 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@aws-sdk/client-secrets-manager": "3.808.0",
+    "@aws-sdk/client-s3": "catalog:",
+    "@aws-sdk/client-secrets-manager": "catalog:",
+    "@azure/storage-blob": "catalog:",
     "@testcontainers/k3s": "catalog:",
     "@testcontainers/kafka": "catalog:",
     "@testcontainers/mysql": "catalog:",
     "@testcontainers/postgresql": "catalog:",
     "@testcontainers/redis": "catalog:",
     "get-port": "^7.1.0",
+    "ioredis": "catalog:",
     "mockserver-client": "^5.15.0",
     "kafkajs": "catalog:",
     "testcontainers": "catalog:",
@@ -49,6 +53,7 @@
   "devDependencies": {
     "@n8n/eslint-config": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
+    "@n8n/typescript-config": "workspace:*",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "tsx": "catalog:",

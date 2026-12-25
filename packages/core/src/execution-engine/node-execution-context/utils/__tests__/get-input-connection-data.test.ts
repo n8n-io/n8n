@@ -21,7 +21,8 @@ import type {
 import { NodeConnectionTypes, NodeOperationError, createRunExecutionData } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z as z4 } from 'zod';
+import { z } from 'zod/v3';
 
 import { ExecuteContext } from '../../execute-context';
 import { SupplyDataContext } from '../../supply-data-context';
@@ -588,6 +589,46 @@ describe('getInputConnectionData', () => {
 			expect(result).toEqual([mockTool]);
 			expect(supplyData).toHaveBeenCalled();
 		});
+
+		it('should not execute a node used as a tool when the signal of the tool call is aborted', async () => {
+			const execute = vi.fn().mockResolvedValue([[{ json: { result: 'success' } }]]);
+			const nodeAsToolType = mock<INodeType>({
+				supplyData: undefined,
+				execute,
+				description: {
+					name: 'nodeAsTool',
+					description: 'A node used as a tool',
+					outputs: [NodeConnectionTypes.AiTool],
+					properties: [],
+				},
+			});
+			const nodeAsTool = mock<INode>({
+				name: 'Node As Tool',
+				type: 'test.nodeAsTool',
+				disabled: false,
+				parameters: {},
+			});
+			nodeTypes.getByNameAndVersion
+				.calledWith(nodeAsTool.type, expect.anything())
+				.mockReturnValue(nodeAsToolType);
+			workflow.getNode.calledWith(nodeAsTool.name).mockReturnValue(nodeAsTool);
+			workflow.getParentNodes
+				.calledWith(agentNode.name, NodeConnectionTypes.AiTool)
+				.mockReturnValue([nodeAsTool.name]);
+			agentNodeType.description.inputs = [{ type: NodeConnectionTypes.AiTool, required: true }];
+			vi.spyOn(executeContext, 'getConnections').mockReturnValueOnce([
+				[{ node: nodeAsTool.name, type: NodeConnectionTypes.AiTool, index: 0 }],
+			]);
+			const [tool] = (await executeContext.getInputConnectionData(
+				NodeConnectionTypes.AiTool,
+				0,
+			)) as DynamicStructuredTool[];
+
+			const result = await tool.func({}, undefined, { signal: AbortSignal.abort() });
+
+			expect(result).toBe('Error during node execution: Execution was cancelled');
+			expect(execute).not.toHaveBeenCalled();
+		});
 	});
 });
 
@@ -778,9 +819,9 @@ describe('makeHandleToolInvocation', () => {
 		);
 		await handleToolInvocation(toolArgs);
 
-		expect(contextFactory).toHaveBeenCalledWith(0);
-		expect(contextFactory).toHaveBeenCalledWith(1);
-		expect(contextFactory).toHaveBeenCalledWith(2);
+		expect(contextFactory).toHaveBeenCalledWith(0, undefined);
+		expect(contextFactory).toHaveBeenCalledWith(1, undefined);
+		expect(contextFactory).toHaveBeenCalledWith(2, undefined);
 	});
 
 	describe('retry functionality', () => {
@@ -1043,6 +1084,30 @@ describe('makeHandleToolInvocation', () => {
 
 			await expect(result).rejects.toThrow('Execution was cancelled');
 			expect(connectedNodeType.execute).toHaveBeenCalledTimes(1);
+		});
+
+		it('should store the outcome of a tool call that is aborted during execution', async () => {
+			const connectedNode = mock<INode>({ name: 'Test Tool', retryOnFail: false });
+			const connectedNodeType = mock<INodeType>({
+				execute: vi.fn().mockImplementation(() => {
+					abortController.abort();
+					throw new Error('Execution failed');
+				}),
+			});
+
+			handleToolInvocation = makeHandleToolInvocation(
+				contextFactory,
+				connectedNode,
+				connectedNodeType,
+				runExecutionData,
+			);
+
+			await expect(handleToolInvocation(toolArgs)).rejects.toThrow('Execution was cancelled');
+			expect((mockContext as IExecuteFunctions).addOutputData).toHaveBeenCalledWith(
+				NodeConnectionTypes.AiTool,
+				0,
+				expect.objectContaining({ message: 'Execution was cancelled' }),
+			);
 		});
 
 		it('should complete successfully if not aborted', async () => {
@@ -1401,6 +1466,29 @@ describe('createHitlToolkit', () => {
 		const schemaShape = (wrappedTool.schema as z.ZodObject<z.ZodRawShape>).shape;
 		expect(schemaShape).toHaveProperty('toolParameters');
 		expect(schemaShape).toHaveProperty('hitlParameters');
+	});
+
+	it('wraps a zod 4 tool schema with zod 4, so the HITL parameters reach the model', () => {
+		const originalTool = new DynamicStructuredTool({
+			name: 'test_tool',
+			description: 'Test tool',
+			schema: z4.object({ input: z4.string() }),
+			func: async () => 'result',
+		});
+
+		const wrapped = createHitlToolkit(originalTool, hitlNode).tools[0].schema as z4.ZodObject;
+
+		expect(Object.keys(wrapped.shape)).toEqual(['toolParameters', 'hitlParameters']);
+		expect(
+			wrapped.safeParse({
+				toolParameters: { input: 'x' },
+				hitlParameters: { approvalRequired: true, message: 'ok' },
+			}).success,
+		).toBe(true);
+		expect(
+			wrapped.safeParse({ toolParameters: { input: 'x' }, hitlParameters: { message: 'ok' } })
+				.success,
+		).toBe(false);
 	});
 
 	it('should handle array of tools', () => {

@@ -15,7 +15,7 @@ import {
 	type CreateCredentialFn,
 } from './tools';
 import type { N8nClient } from '../../clients/n8n-client';
-import { createOneCredential } from '../../credentials/seeder';
+import { createOneCredential, type SimulatedCredentialData } from '../../credentials/seeder';
 import { buildAutoApprovePayload } from '../../harness/chat-loop';
 import type { NextMessageDecision } from '../../harness/chat-loop';
 import type { EvalLogger } from '../../harness/logger';
@@ -53,6 +53,8 @@ export interface CredentialCreationConfig {
 	nameCounts?: Map<string, number>;
 	/** The build's project. Absent: the client's personal project. */
 	projectId?: string;
+	/** Set in a run against simulated services: a credential of a type they issue is a real account there. */
+	simulatedData?: SimulatedCredentialData;
 }
 
 /**
@@ -103,6 +105,8 @@ export interface UserProxyConfig {
 	/** Wire this in to let `manual` create a real credential when a setup card
 	 *  shows zero existing candidates — see `CredentialCreationConfig`. */
 	credentialCreation?: CredentialCreationConfig;
+	/** What the user knows of their own accounts on the run's services. See `PromptContext`. */
+	accountNotes?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -131,6 +135,7 @@ export class UserProxyLlm {
 	private savedWorkflows: ReturnType<typeof savedWorkflowsFromEvents> = [];
 
 	private readonly credentialCreation?: CredentialCreationConfig;
+	private readonly accountNotes?: string;
 	/** Mutable running copy of `credentialCreation.allowlistedCredentialIds` —
 	 *  grows as `createCredential` mints new ones, since the allowlist endpoint
 	 *  replaces the whole list rather than appending. */
@@ -156,6 +161,7 @@ export class UserProxyLlm {
 				allowUserExecution: config.allowUserExecution,
 			});
 		this.credentialCreation = config.credentialCreation;
+		this.accountNotes = config.accountNotes;
 		this.allowlistedCredentialIds = config.credentialCreation?.allowlistedCredentialIds ?? [];
 		this.bypassCredentialTestIds = config.credentialCreation?.bypassCredentialTestIds ?? [];
 		this.createdCredentialNameCounts =
@@ -280,13 +286,20 @@ export class UserProxyLlm {
 			// throw here means that invariant broke, not a normal runtime failure.
 			throw new Error('createCredential invoked without a credentialCreation config');
 		}
-		const { client, threadId, createdCredentialIds, projectId } = this.credentialCreation;
+		const { client, threadId, createdCredentialIds, projectId, simulatedData } =
+			this.credentialCreation;
 		const created = await createOneCredential(
 			client,
 			credentialType,
 			undefined,
 			this.createdCredentialNameCounts,
-			{ logger: this.logger, setupHint: options?.setupHint, projectId },
+			{
+				logger: this.logger,
+				setupHint: options?.setupHint,
+				projectId,
+				// A credential that the user says does not authenticate keeps its placeholder token.
+				...(options?.works === false ? {} : { simulatedData }),
+			},
 		);
 		createdCredentialIds?.add(created.id);
 		this.allowlistedCredentialIds = [...this.allowlistedCredentialIds, created.id];
@@ -295,7 +308,9 @@ export class UserProxyLlm {
 		// Registering the bypass here — in the allowlist call the creation already
 		// makes — keeps it strictly before the confirmation response is sent, which
 		// is when the product runs that test. Keep this ordering if you refactor.
-		if (options?.works === true) {
+		// An account on a simulated service passes its real test, and a bypass would
+		// also turn its lookups off.
+		if (options?.works === true && !created.simulated) {
 			this.bypassCredentialTestIds = [...this.bypassCredentialTestIds, created.id];
 			this.bumpStat('credential-test-bypassed');
 		}
@@ -391,6 +406,7 @@ export class UserProxyLlm {
 			script: this.script,
 			actualTranscript: this.actualTranscript,
 			savedWorkflows: this.allowUserExecution ? this.savedWorkflows : undefined,
+			accountNotes: this.accountNotes,
 		};
 	}
 

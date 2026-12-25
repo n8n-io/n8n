@@ -71,9 +71,12 @@ export function useAgentChatTaskControls(options: AgentChatTaskControlsOptions) 
 
 	const {
 		jobs: backgroundJobs,
+		pendingWakeups: rawPendingWakeups,
 		respondToApproval,
 		stopAll,
+		cancelWakeups: rawCancelWakeups,
 		isStopping,
+		isCancellingWakeups: rawCancellingWakeups,
 	} = useAgentBackgroundJobs({
 		projectId: options.projectId,
 		agentId: options.agentId,
@@ -83,6 +86,21 @@ export function useAgentChatTaskControls(options: AgentChatTaskControlsOptions) 
 		receivedJobs: () =>
 			options.messages().flatMap((message) => message.backgroundJobSignal?.tasks ?? []),
 	});
+
+	const pendingWakeups = computed(() => rawPendingWakeups?.value ?? []);
+	const cancellingWakeups = computed(() => rawCancellingWakeups?.value ?? false);
+	const showPendingWakeups = computed(
+		() => options.backgroundJobsActive() && pendingWakeups.value.length > 0,
+	);
+	async function cancelWakeups() {
+		try {
+			await rawCancelWakeups?.();
+		} catch (error) {
+			if (!disposed) {
+				toast.showError(error, locale.baseText('agentSessions.waiting.cancelError'));
+			}
+		}
+	}
 
 	watch(completedPlanCalls, () => {
 		void refreshPlan();
@@ -427,6 +445,10 @@ export function useAgentChatTaskControls(options: AgentChatTaskControlsOptions) 
 		canStopBackgroundJobs,
 		backgroundStoppingIds,
 		backgroundStopLabel,
+		pendingWakeups,
+		showPendingWakeups,
+		cancellingWakeups,
+		cancelWakeups,
 		tasksStopping,
 		stopDisabled,
 		stopNotice,

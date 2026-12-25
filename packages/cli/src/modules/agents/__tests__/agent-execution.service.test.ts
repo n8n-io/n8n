@@ -1,16 +1,36 @@
+import type { AgentTraceCollectionService } from '../agent-trace-collection.service';
 import type { Mocked } from 'vitest';
 import { mockLogger } from '@n8n/backend-test-utils';
+import type { AgentsConfig } from '@n8n/config';
 import type { TransactionRunner } from '@n8n/db';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
 import type { AgentProjectDeletionRepository } from '../repositories/agent-project-deletion.repository';
 import type { ErrorReporter, StorageConfig } from 'n8n-core';
 
+import type { AgentAttentionFlagRepository } from '../repositories/agent-attention-flag.repository';
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import type { AgentExecutionMetrics } from '../agent-execution-metrics';
-import { AgentExecutionService, type RecordMessageParams } from '../agent-execution.service';
+import {
+	AgentExecutionService,
+	INTERRUPTED_EXECUTION_ERROR,
+	toSessionStatus,
+	type RecordMessageParams,
+} from '../agent-execution.service';
+import { AgentExecutionInterruptedError } from '../agent-execution-interrupted.error';
+import { AgentInstanceShuttingDownError } from '../agent-instance-shutting-down.error';
+import {
+	AGENT_EXECUTION_FAIL_CLOSED_DEADLINE_MS,
+	AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS,
+	AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS,
+	AGENT_EXECUTION_LIVENESS_GRACE_MS,
+	AGENT_EXECUTION_OWNER_GONE_GRACE_MS,
+} from '../agent-execution-liveness';
+import type { AgentWakeupTimer } from '../entities/agent-wakeup-timer.entity';
+import type { AgentWakeupTimerRepository } from '../repositories/agent-wakeup-timer.repository';
 import { SESSION_STOPPED_REASON } from '../agent-session-stop-reason';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
+import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
 import type { AgentUsageTelemetryService } from '../agent-usage-telemetry.service';
 import type {
 	AgentExecutionThread,
@@ -27,10 +47,14 @@ import type { AgentExecutionThreadRepository } from '../repositories/agent-execu
 import type { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 import type { AgentMessageRepository } from '../repositories/agent-message.repository';
 import type { AgentMessageQueueRepository } from '../repositories/agent-message-queue.repository';
-import { MARK_SESSION_FAILED_TOOL_NAME } from '../tools/mark-session-failed.tool';
+import { MARK_SESSION_FAILED_TOOL_NAME } from '../tools/built-in-tool-names';
 import { MAX_ITERATIONS_STOPPED_MESSAGE } from '../utils/fatal-session-outcome';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
+import type { EventService } from '@n8n/backend-services';
+import { AgentQueueMetrics } from '../queue/agent-queue-metrics';
+import { runAsAgentTurnJob } from '../queue/agent-turn-job-context';
+import { testCluster } from './test-utils/cluster';
 
 const previewAccess = { accessScope: 'user' as const, ownerId: 'user-1' };
 
@@ -99,6 +123,9 @@ function makeMessageRecord(overrides: Partial<MessageRecord> = {}): MessageRecor
 
 const projectDeletion = mock<AgentProjectDeletionRepository>();
 const executionMetrics = mock<AgentExecutionMetrics>();
+const traceCollection = mock<AgentTraceCollectionService>();
+const eventService = mock<EventService>();
+const agentsConfig = { turnTimeoutSeconds: 0 } as AgentsConfig;
 projectDeletion.withWritableProject.mockImplementation(
 	async (_projectId, write, ctx = {}) => await write(ctx),
 );
@@ -110,6 +137,7 @@ describe('AgentExecutionService', () => {
 	let n8nMemory: Mocked<N8nMemory>;
 	let memoryBackend: Mocked<N8nMemoryImplementation>;
 	let telemetry: Mocked<AgentUsageTelemetryService>;
+	let goalBasedTelemetry: Mocked<AgentGoalBasedTelemetryService>;
 	let agentExecutionLogStore: Mocked<AgentExecutionLogStore>;
 	let storageConfig: Mocked<StorageConfig>;
 	let errorReporter: Mocked<ErrorReporter>;
@@ -120,6 +148,7 @@ describe('AgentExecutionService', () => {
 	const txRunner = mock<TransactionRunner>();
 	const queueRepository = mock<AgentMessageQueueRepository>();
 	const messageRepository = mock<AgentMessageRepository>();
+	const attentionFlags = mock<AgentAttentionFlagRepository>();
 	let systemAgentRegistry: SystemAgentRegistry;
 
 	beforeEach(() => {
@@ -131,7 +160,7 @@ describe('AgentExecutionService', () => {
 
 		agentExecutionRepository = mock<AgentExecutionRepository>();
 		agentExecutionRepository.findRunningByThread.mockResolvedValue([]);
-		agentExecutionRepository.touchRunning.mockResolvedValue(true);
+		agentExecutionRepository.touchRunning.mockResolvedValue({ owned: true, stopRequest: null });
 		queueRepository.findActive.mockResolvedValue(null);
 		queueRepository.findHead.mockResolvedValue(null);
 		checkpointStorage.findSuspendedForThread.mockResolvedValue(null);
@@ -143,6 +172,7 @@ describe('AgentExecutionService', () => {
 		memoryBackend = mock<N8nMemoryImplementation>();
 		n8nMemory.getImplementation.mockReturnValue(memoryBackend);
 		telemetry = mock<AgentUsageTelemetryService>();
+		goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
 		agentExecutionLogStore = mock<AgentExecutionLogStore>();
 		storageConfig = mock<StorageConfig>({ modeTag: 'db' });
 		errorReporter = mock<ErrorReporter>();
@@ -169,8 +199,15 @@ describe('AgentExecutionService', () => {
 			messageRepository,
 			systemAgentRegistry,
 			projectDeletion,
+			attentionFlags,
 			integrationMessageContext,
 			executionMetrics,
+			goalBasedTelemetry,
+			traceCollection,
+			eventService,
+			testCluster({ instanceKey: 'instance-a' }),
+			new AgentQueueMetrics(),
+			agentsConfig,
 		);
 	});
 
@@ -185,6 +222,74 @@ describe('AgentExecutionService', () => {
 		);
 		return await service.finalizeExecution(executionId, params);
 	}
+
+	it.each([
+		['a finished run', undefined, 'stop', [['agent-run-ended', { threadId: 'thread-1' }]]],
+		['a resumed run', 'resumed' as const, 'stop', [['agent-run-ended', { threadId: 'thread-1' }]]],
+		// A suspended or paused run continues later, so it has not ended.
+		['a suspended run', 'suspended' as const, 'tool-calls', []],
+		['a paused run', undefined, 'paused', []],
+	])('tells if the run of the thread ended: %s', async (_, hitlStatus, finishReason, events) => {
+		agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
+			thread: makeThread(),
+			created: false,
+		});
+		agentExecutionRepository.create.mockImplementation((data) => data as AgentExecution);
+		agentExecutionRepository.saveInContext.mockResolvedValue({
+			id: 'execution-1',
+		} as AgentExecution);
+
+		await recordExecution({
+			threadId: 'thread-1',
+			agentId: 'agent-1',
+			agentName: 'Agent',
+			projectId: 'project-1',
+			userMessage: 'Run',
+			record: makeMessageRecord({ finishReason }),
+			hitlStatus,
+		});
+
+		expect(eventService.emit.mock.calls).toEqual(events);
+	});
+
+	it('tells that the run ended when the execution cannot be stored', async () => {
+		agentExecutionRepository.updateIfRunning.mockResolvedValue(false);
+
+		await expect(
+			service.finalizeExecution('execution-1', {
+				threadId: 'thread-1',
+				agentId: 'agent-1',
+				agentName: 'Agent',
+				projectId: 'project-1',
+				userMessage: 'Run',
+				record: makeMessageRecord(),
+			}),
+		).rejects.toThrow('no longer running');
+
+		expect(eventService.emit).toHaveBeenCalledWith('agent-run-ended', { threadId: 'thread-1' });
+	});
+
+	it.each([
+		['the sweep interrupted', true, [['agent-run-ended', { threadId: 'thread-1' }]]],
+		['another process settled first', false, []],
+	])('tells if a run that no process runs ended, when %s', async (_, finalized, events) => {
+		agentExecutionRepository.updateIfRunning.mockResolvedValue(finalized);
+
+		await service.finalizeInterruptedExecution(
+			{
+				id: 'execution-1',
+				threadId: 'thread-1',
+				startedAt: new Date(0),
+				updatedAt: new Date(0),
+				timeline: null,
+				source: null,
+				ownerKey: null,
+			},
+			{ staleBefore: new Date() },
+		);
+
+		expect(eventService.emit.mock.calls).toEqual(events);
+	});
 
 	it('broadcasts public usage fields without changing saved totals', () => {
 		const context = {
@@ -207,6 +312,44 @@ describe('AgentExecutionService', () => {
 			usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15, cost: 0.01 },
 		});
 		expect(agentExecutionThreadRepository.incrementUsage).not.toHaveBeenCalled();
+	});
+
+	describe('applyGeneratedTitle', () => {
+		const context = { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' };
+
+		it('stores the title and tells the open lists', async () => {
+			agentExecutionThreadRepository.setGeneratedTitle.mockResolvedValue(true);
+
+			await service.applyGeneratedTitle(context, 'Berlin rain alert', '🌧️');
+
+			expect(agentExecutionThreadRepository.setGeneratedTitle).toHaveBeenCalledWith(
+				'thread-1',
+				'Berlin rain alert',
+				'🌧️',
+			);
+			expect(executionUpdateBroadcaster.notifyThreadTitleUpdated).toHaveBeenCalledWith({
+				...context,
+				title: 'Berlin rain alert',
+				emoji: '🌧️',
+			});
+		});
+
+		it('sends no push when the thread already has a title', async () => {
+			agentExecutionThreadRepository.setGeneratedTitle.mockResolvedValue(false);
+
+			await service.applyGeneratedTitle(context, 'Berlin rain alert', null);
+
+			expect(executionUpdateBroadcaster.notifyThreadTitleUpdated).not.toHaveBeenCalled();
+		});
+
+		it('does not throw when the title cannot be stored', async () => {
+			agentExecutionThreadRepository.setGeneratedTitle.mockRejectedValue(new Error('db down'));
+
+			await expect(
+				service.applyGeneratedTitle(context, 'Berlin rain alert', null),
+			).resolves.toBeUndefined();
+			expect(executionUpdateBroadcaster.notifyThreadTitleUpdated).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('recordSideCallUsage', () => {
@@ -442,7 +585,7 @@ describe('AgentExecutionService', () => {
 			expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
 				id,
 				expect.objectContaining({ timeline: initialTimeline }),
-				undefined,
+				{ ownerKey: 'instance-a' },
 				expect.any(Object),
 				undefined,
 			);
@@ -516,26 +659,24 @@ describe('AgentExecutionService', () => {
 			);
 		});
 
-		it('keeps an execution alive until finalization and then synchronizes its title', async () => {
+		it('keeps an execution alive until finalization starts', async () => {
 			vi.useFakeTimers();
-			const titleLookupStarted = createDeferredPromise();
-			const titleLookup =
-				createDeferredPromise<Awaited<ReturnType<N8nMemoryImplementation['getThread']>>>();
+			const terminalWriteStarted = createDeferredPromise();
+			const terminalWrite = createDeferredPromise<boolean>();
 			try {
 				agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
 					thread: makeThread(),
 					created: false,
 				});
-				memoryBackend.getThread.mockImplementation(async () => {
-					titleLookupStarted.resolve();
-					return await titleLookup.promise;
-				});
 				agentExecutionRepository.create.mockImplementation((data) => data as AgentExecution);
 				agentExecutionRepository.saveInContext.mockResolvedValue({
 					id: 'execution-1',
 				} as AgentExecution);
-				agentExecutionRepository.touchRunning.mockResolvedValue(true);
-				agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+				agentExecutionRepository.touchRunning.mockResolvedValue({ owned: true, stopRequest: null });
+				agentExecutionRepository.updateIfRunning.mockImplementation(async () => {
+					terminalWriteStarted.resolve();
+					return await terminalWrite.promise;
+				});
 
 				const recording = service.startExecutionRecording(
 					{
@@ -550,9 +691,11 @@ describe('AgentExecutionService', () => {
 					new Date(),
 				);
 				const { executionId } = await recording;
-				expect(memoryBackend.getThread).not.toHaveBeenCalled();
 				await vi.advanceTimersByTimeAsync(30_000);
-				expect(agentExecutionRepository.touchRunning).toHaveBeenCalledWith('execution-1');
+				expect(agentExecutionRepository.touchRunning).toHaveBeenCalledWith(
+					'execution-1',
+					'instance-a',
+				);
 
 				expect(executionUpdateBroadcaster.notify).toHaveBeenCalledWith({
 					projectId: 'project-1',
@@ -563,7 +706,10 @@ describe('AgentExecutionService', () => {
 				expect(agentExecutionRepository.create).toHaveBeenCalledWith(
 					expect.objectContaining({ status: 'running' }),
 				);
-				expect(agentExecutionRepository.touchRunning).toHaveBeenCalledWith(executionId);
+				expect(agentExecutionRepository.touchRunning).toHaveBeenCalledWith(
+					executionId,
+					'instance-a',
+				);
 
 				const finalization = service.finalizeExecution(executionId, {
 					threadId: 'thread-1',
@@ -573,25 +719,25 @@ describe('AgentExecutionService', () => {
 					userMessage: 'Run',
 					record: makeMessageRecord(),
 				});
-				await titleLookupStarted.promise;
+				await terminalWriteStarted.promise;
 				await vi.advanceTimersByTimeAsync(30_000);
 				expect(agentExecutionRepository.touchRunning).toHaveBeenCalledOnce();
-				titleLookup.resolve(null);
+				terminalWrite.resolve(true);
 				await finalization;
 			} finally {
-				titleLookup.resolve(null);
+				terminalWrite.resolve(true);
 				vi.useRealTimers();
 			}
 		});
 	});
 
-	async function startSnapshotExecution() {
+	async function startSnapshotExecution(executionId = 'execution-1') {
 		agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
 			thread: makeThread(),
 			created: false,
 		});
 		agentExecutionRepository.saveInContext.mockResolvedValue(
-			mock<AgentExecution>({ id: 'execution-1' }),
+			mock<AgentExecution>({ id: executionId }),
 		);
 		const params = {
 			access: previewAccess,
@@ -627,8 +773,8 @@ describe('AgentExecutionService', () => {
 			const signal = service.getAbortSignal('execution-1');
 			agentExecutionRepository.touchRunning
 				.mockRejectedValueOnce(new Error('temporarily unavailable'))
-				.mockResolvedValueOnce(true)
-				.mockResolvedValue(false);
+				.mockResolvedValueOnce({ owned: true, stopRequest: null })
+				.mockResolvedValue({ owned: false });
 			await vi.advanceTimersByTimeAsync(30_000);
 			expect(signal.aborted).toBe(false);
 
@@ -656,6 +802,445 @@ describe('AgentExecutionService', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it('records this process as the owner and heartbeats with its key', async () => {
+		vi.useFakeTimers();
+		try {
+			agentExecutionRepository.create.mockImplementation((data) => data as AgentExecution);
+			await startSnapshotExecution();
+			expect(agentExecutionRepository.create).toHaveBeenCalledWith(
+				expect.objectContaining({ ownerKey: 'instance-a', stopRequest: null }),
+			);
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(agentExecutionRepository.touchRunning).toHaveBeenCalledWith(
+				'execution-1',
+				'instance-a',
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	describe('fail closed', () => {
+		beforeEach(() => vi.useFakeTimers());
+		afterEach(() => vi.useRealTimers());
+
+		it('aborts the turn at the failure limit, before the sweeper may settle its row', async () => {
+			// The row was written when the turn started. No heartbeat reaches the database after that.
+			const lastWrite = Date.now();
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.touchRunning.mockRejectedValue(new Error('database down'));
+
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS - 1);
+			expect(signal.aborted).toBe(false);
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(signal.aborted).toBe(true);
+			expect(String(signal.reason)).toContain('could not reach the database');
+			// No sweeper grace has passed yet, so no other process can have settled the row.
+			const rowAge = Date.now() - lastWrite;
+			expect(rowAge).toBeLessThan(AGENT_EXECUTION_LIVENESS_GRACE_MS);
+			expect(rowAge).toBeLessThan(AGENT_EXECUTION_OWNER_GONE_GRACE_MS);
+
+			// The aborted turn stops heartbeating.
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS * 2);
+			expect(agentExecutionRepository.touchRunning).toHaveBeenCalledTimes(2);
+		});
+
+		it('treats a hanging heartbeat as failed and still aborts before any sweeper grace', async () => {
+			const lastWrite = Date.now();
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.touchRunning.mockReturnValue(new Promise(() => {}));
+
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_FAIL_CLOSED_DEADLINE_MS - 1);
+			expect(signal.aborted).toBe(false);
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(signal.aborted).toBe(true);
+			expect(String(signal.reason)).toContain('could not reach the database');
+			const rowAge = Date.now() - lastWrite;
+			expect(rowAge).toBeLessThan(AGENT_EXECUTION_OWNER_GONE_GRACE_MS);
+			expect(rowAge).toBeLessThan(AGENT_EXECUTION_LIVENESS_GRACE_MS);
+		});
+
+		it('counts a turn it aborted as local when its own sweep settles the row later', async () => {
+			const running = {
+				id: 'execution-1',
+				threadId: 'thread-1',
+				startedAt: new Date(),
+				updatedAt: new Date(),
+				timeline: null,
+				ownerKey: 'instance-a',
+				source: 'slack',
+			};
+			const listener = vi.fn().mockResolvedValue(undefined);
+			service.onExecutionInterrupted(listener);
+			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+			agentExecutionThreadRepository.findOneBy.mockResolvedValue(makeThread());
+			await startSnapshotExecution();
+			agentExecutionRepository.touchRunning.mockRejectedValue(new Error('database down'));
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS);
+			expect(service.localExecutionIds()).toEqual([]);
+
+			// The turn's final write failed too, so the sweep in this process settles the row.
+			await service.finalizeInterruptedExecution(running, { staleBefore: new Date() });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(listener).toHaveBeenCalledWith(expect.objectContaining({ local: true }));
+
+			// The sweep used the entry up, so the set does not grow.
+			listener.mockClear();
+			await service.finalizeInterruptedExecution(running, { staleBefore: new Date() });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(listener).toHaveBeenCalledWith(expect.objectContaining({ local: false }));
+		});
+
+		it('tolerates one failed heartbeat when the next one gets through', async () => {
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.touchRunning
+				.mockRejectedValueOnce(new Error('database down'))
+				.mockResolvedValue({ owned: true, stopRequest: null });
+
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_LIVENESS_GRACE_MS * 2);
+			expect(signal.aborted).toBe(false);
+		});
+
+		it('counts the limit from the last heartbeat that reached the database', async () => {
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.touchRunning
+				.mockRejectedValueOnce(new Error('database down'))
+				.mockResolvedValueOnce({ owned: true, stopRequest: null })
+				.mockRejectedValue(new Error('database down'));
+
+			// Heartbeats at 30 s (fails) and 60 s (succeeds).
+			await vi.advanceTimersByTimeAsync(2 * AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS);
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS - 1);
+			expect(signal.aborted).toBe(false);
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(signal.aborted).toBe(true);
+		});
+	});
+
+	it('applies a durable stop request once through the registered handler', async () => {
+		vi.useFakeTimers();
+		try {
+			const handler = vi.fn();
+			service.onDurableStopRequest(handler);
+			await startSnapshotExecution();
+			agentExecutionRepository.touchRunning.mockResolvedValue({
+				owned: true,
+				stopRequest: 'session',
+			});
+
+			await vi.advanceTimersByTimeAsync(60_000);
+
+			expect(handler).toHaveBeenCalledTimes(1);
+			expect(handler).toHaveBeenCalledWith({
+				executionId: 'execution-1',
+				agentId: 'agent-1',
+				threadId: 'thread-1',
+				stopRequest: 'session',
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	describe('shutdown', () => {
+		it('refuses new turns after shutdown begins', async () => {
+			service.beginShutdown();
+
+			await expect(startSnapshotExecution()).rejects.toThrow(AgentInstanceShuttingDownError);
+			expect(agentExecutionRepository.saveInContext).not.toHaveBeenCalled();
+		});
+
+		it('interrupts only the turns of agent turn jobs when asked to', async () => {
+			// A turn of a workflow job, then a turn of an `agent-turns` job.
+			await startSnapshotExecution();
+			await runAsAgentTurnJob(async () => {
+				await startSnapshotExecution('execution-2');
+			});
+			const workflowJobSignal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.findRunningByIds.mockResolvedValue([]);
+
+			expect(service.localExecutionIds({ agentTurnJobsOnly: true })).toEqual(['execution-2']);
+
+			await service.interruptLocalExecutions({ agentTurnJobsOnly: true });
+
+			expect(agentExecutionRepository.findRunningByIds).toHaveBeenCalledWith(['execution-2']);
+			expect(workflowJobSignal.aborted).toBe(false);
+			expect(service.localExecutionIds()).toEqual(['execution-1']);
+		});
+
+		it('interrupts a turn whose reservation passed the check just before shutdown began', async () => {
+			agentExecutionRepository.findRunningByIds.mockResolvedValue([
+				{
+					id: 'execution-1',
+					threadId: 'thread-1',
+					startedAt: new Date(),
+					updatedAt: new Date(),
+					timeline: null,
+					ownerKey: 'instance-a',
+					source: null,
+				},
+			]);
+			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+			// Shutdown begins while the reservation transaction runs, so the drain finds no local turn.
+			agentExecutionRepository.saveInContext.mockImplementation(async () => {
+				service.beginShutdown();
+				expect(await service.interruptLocalExecutions()).toBe(0);
+				return mock<AgentExecution>({ id: 'execution-1' });
+			});
+			agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
+				thread: makeThread(),
+				created: false,
+			});
+
+			await service.startExecutionRecording(
+				{
+					access: previewAccess,
+					resourceId: 'user-1',
+					threadId: 'thread-1',
+					agentId: 'agent-1',
+					agentName: 'Agent',
+					projectId: 'project-1',
+					userMessage: 'Run',
+				},
+				new Date(),
+			);
+			const signal = service.getAbortSignal('execution-1');
+
+			await vi.waitFor(() => expect(signal.aborted).toBe(true));
+			expect(signal.reason).toBeInstanceOf(AgentExecutionInterruptedError);
+			expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
+				'execution-1',
+				expect.objectContaining({ status: 'interrupted' }),
+				{ ownerKey: 'instance-a' },
+				expect.any(Object),
+			);
+			expect(service.localExecutionIds()).toEqual([]);
+		});
+
+		it('marks local turns interrupted as their owner, then stops them', async () => {
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			const running = {
+				id: 'execution-1',
+				threadId: 'thread-1',
+				startedAt: new Date(),
+				updatedAt: new Date(),
+				timeline: null,
+				ownerKey: 'instance-a',
+				source: null,
+			};
+			agentExecutionRepository.findRunningByIds.mockResolvedValue([running]);
+			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+
+			expect(await service.interruptLocalExecutions()).toBe(1);
+
+			expect(agentExecutionRepository.findRunningByIds).toHaveBeenCalledWith(['execution-1']);
+			expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
+				'execution-1',
+				expect.objectContaining({ status: 'interrupted' }),
+				{ ownerKey: 'instance-a' },
+				expect.any(Object),
+			);
+			expect(signal.aborted).toBe(true);
+			expect(String(signal.reason)).toContain('n8n shut down');
+			expect(service.localExecutionIds()).toEqual([]);
+		});
+
+		it('tells the interrupted listener about each turn before it returns', async () => {
+			await startSnapshotExecution();
+			const listener = vi.fn().mockResolvedValue(undefined);
+			service.onExecutionInterrupted(listener);
+			agentExecutionRepository.findRunningByIds.mockResolvedValue([
+				{
+					id: 'execution-1',
+					threadId: 'thread-1',
+					startedAt: new Date(),
+					updatedAt: new Date(),
+					timeline: null,
+					ownerKey: 'instance-a',
+					source: 'slack',
+				},
+			]);
+			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+			agentExecutionThreadRepository.findOneBy.mockResolvedValue(makeThread());
+
+			await service.interruptLocalExecutions();
+
+			expect(listener).toHaveBeenCalledWith({
+				executionId: 'execution-1',
+				agentId: makeThread().agentId,
+				threadId: 'thread-1',
+				source: 'slack',
+				local: true,
+			});
+		});
+
+		it('records a turn that the time limit stopped as an error, not a cancel', async () => {
+			vi.useFakeTimers();
+			agentsConfig.turnTimeoutSeconds = 5;
+			try {
+				await startSnapshotExecution();
+				const signal = service.getAbortSignal('execution-1');
+				agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+
+				vi.advanceTimersByTime(5_000);
+				expect(signal.aborted).toBe(true);
+
+				await service.finalizeExecution('execution-1', {
+					threadId: 'thread-1',
+					agentId: 'agent-1',
+					agentName: 'Agent',
+					projectId: 'project-1',
+					userMessage: 'Run',
+					record: makeMessageRecord({ finishReason: 'cancelled' }),
+				});
+
+				expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
+					'execution-1',
+					expect.objectContaining({
+						status: 'error',
+						error: expect.stringContaining('limit of 5 seconds'),
+					}),
+					{ ownerKey: 'instance-a' },
+					expect.anything(),
+					undefined,
+				);
+			} finally {
+				agentsConfig.turnTimeoutSeconds = 0;
+				vi.useRealTimers();
+			}
+		});
+
+		it('keeps the outcome of a turn that finished just before the time limit fired', async () => {
+			vi.useFakeTimers();
+			agentsConfig.turnTimeoutSeconds = 5;
+			try {
+				await startSnapshotExecution();
+				agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+
+				// The turn sent its finish chunk, then the limit fired during finalization.
+				vi.advanceTimersByTime(5_000);
+				expect(service.getAbortSignal('execution-1').aborted).toBe(true);
+
+				await service.finalizeExecution('execution-1', {
+					threadId: 'thread-1',
+					agentId: 'agent-1',
+					agentName: 'Agent',
+					projectId: 'project-1',
+					userMessage: 'Run',
+					record: makeMessageRecord({ finishReason: 'stop' }),
+				});
+
+				expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
+					'execution-1',
+					expect.objectContaining({ status: 'success', error: null }),
+					{ ownerKey: 'instance-a' },
+					expect.anything(),
+					undefined,
+				);
+			} finally {
+				agentsConfig.turnTimeoutSeconds = 0;
+				vi.useRealTimers();
+			}
+		});
+
+		it('stops local turns with an interrupted error', async () => {
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.findRunningByIds.mockResolvedValue([]);
+
+			await service.interruptLocalExecutions();
+
+			expect(signal.reason).toBeInstanceOf(AgentExecutionInterruptedError);
+		});
+
+		it('still stops local turns when the database is unreachable', async () => {
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.findRunningByIds.mockRejectedValue(new Error('database down'));
+
+			expect(await service.interruptLocalExecutions()).toBe(0);
+
+			expect(signal.aborted).toBe(true);
+			expect(service.localExecutionIds()).toEqual([]);
+		});
+
+		it('aborts each interrupted turn before writing the next turn on shutdown', async () => {
+			await startSnapshotExecution();
+			agentExecutionRepository.saveInContext.mockResolvedValueOnce(
+				mock<AgentExecution>({ id: 'execution-2' }),
+			);
+			agentExecutionThreadRepository.findOrCreate.mockResolvedValueOnce({
+				thread: makeThread({ id: 'thread-2' }),
+				created: false,
+			});
+			await service.startExecutionRecording(
+				{
+					access: previewAccess,
+					resourceId: 'user-1',
+					threadId: 'thread-2',
+					agentId: 'agent-1',
+					agentName: 'Agent',
+					projectId: 'project-1',
+					userMessage: 'Run 2',
+				},
+				new Date(),
+			);
+
+			const firstSignal = service.getAbortSignal('execution-1');
+			const secondSignal = service.getAbortSignal('execution-2');
+			const secondWrite = createDeferredPromise<boolean>();
+			const now = new Date();
+
+			agentExecutionRepository.findRunningByIds.mockResolvedValue([
+				{
+					id: 'execution-1',
+					threadId: 'thread-1',
+					startedAt: now,
+					updatedAt: now,
+					timeline: null,
+					ownerKey: 'instance-a',
+					source: null,
+				},
+				{
+					id: 'execution-2',
+					threadId: 'thread-2',
+					startedAt: now,
+					updatedAt: now,
+					timeline: null,
+					ownerKey: 'instance-a',
+					source: null,
+				},
+			]);
+			agentExecutionRepository.updateIfRunning
+				.mockResolvedValueOnce(true)
+				.mockImplementationOnce(async () => await secondWrite.promise);
+
+			const interruptPromise = service.interruptLocalExecutions();
+
+			await vi.waitFor(() =>
+				expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledTimes(2),
+			);
+
+			expect(firstSignal.aborted).toBe(true);
+			expect(firstSignal.reason).toBeInstanceOf(AgentExecutionInterruptedError);
+			expect(secondSignal.aborted).toBe(false);
+
+			secondWrite.resolve(true);
+
+			expect(await interruptPromise).toBe(2);
+			expect(secondSignal.aborted).toBe(true);
+			expect(service.localExecutionIds()).toEqual([]);
+		});
 	});
 
 	it.each([false, true])(
@@ -849,7 +1434,7 @@ describe('AgentExecutionService', () => {
 		expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
 			'execution-1',
 			expect.objectContaining({ finishReason: 'guardrail', guardrailCode: 'budget.monthly' }),
-			undefined,
+			{ ownerKey: 'instance-a' },
 			expect.any(Object),
 			undefined,
 		);
@@ -923,7 +1508,7 @@ describe('AgentExecutionService', () => {
 		expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
 			'execution-1',
 			expect.objectContaining({ status: 'success', totalTokens: 5, model: 'mock' }),
-			undefined,
+			{ ownerKey: 'instance-a' },
 			expect.any(Object),
 			undefined,
 		);
@@ -953,7 +1538,7 @@ describe('AgentExecutionService', () => {
 				cacheReadTokens: 8,
 				cacheWriteTokens: 2,
 			}),
-			undefined,
+			{ ownerKey: 'instance-a' },
 			expect.any(Object),
 			undefined,
 		);
@@ -968,6 +1553,43 @@ describe('AgentExecutionService', () => {
 	});
 
 	describe('execution lifecycle', () => {
+		it.each([
+			['Provider failed', true],
+			[null, false],
+		] as const)('flags only error completions (%s)', async (error, shouldFlag) => {
+			await service.finalizeExecution('execution-1', {
+				threadId: 'thread-1',
+				agentId: 'agent-1',
+				agentName: 'Agent',
+				projectId: 'project-1',
+				userMessage: null,
+				record: makeMessageRecord({ error }),
+			});
+			if (shouldFlag) {
+				expect(attentionFlags.flagSession).toHaveBeenCalledWith(
+					'thread-1',
+					'session-error',
+					expect.any(Object),
+				);
+			} else {
+				expect(attentionFlags.flagSession).not.toHaveBeenCalled();
+			}
+		});
+
+		it('does not flag an execution that another writer already finalized', async () => {
+			agentExecutionRepository.updateIfRunning.mockResolvedValue(false);
+			await expect(
+				service.finalizeExecution('execution-1', {
+					threadId: 'thread-1',
+					agentId: 'agent-1',
+					agentName: 'Agent',
+					projectId: 'project-1',
+					userMessage: null,
+					record: makeMessageRecord({ error: 'Failed' }),
+				}),
+			).rejects.toThrow('Agent execution is no longer running');
+			expect(attentionFlags.flagSession).not.toHaveBeenCalled();
+		});
 		it('writes the timeline to blob storage in non-db mode', async () => {
 			storageConfig = mock<StorageConfig>({ modeTag: 'fs' });
 			service = new AgentExecutionService(
@@ -987,8 +1609,15 @@ describe('AgentExecutionService', () => {
 				messageRepository,
 				new SystemAgentRegistry(),
 				projectDeletion,
+				attentionFlags,
 				integrationMessageContext,
 				executionMetrics,
+				mock<AgentGoalBasedTelemetryService>(),
+				traceCollection,
+				eventService,
+				testCluster({ instanceKey: 'instance-a' }),
+				new AgentQueueMetrics(),
+				agentsConfig,
 			);
 
 			const record = makeMessageRecord({
@@ -1040,7 +1669,7 @@ describe('AgentExecutionService', () => {
 						},
 					},
 				}),
-				undefined,
+				{ ownerKey: 'instance-a' },
 				expect.any(Object),
 				undefined,
 			);
@@ -1096,8 +1725,15 @@ describe('AgentExecutionService', () => {
 					messageRepository,
 					new SystemAgentRegistry(),
 					projectDeletion,
+					attentionFlags,
 					integrationMessageContext,
 					executionMetrics,
+					mock<AgentGoalBasedTelemetryService>(),
+					traceCollection,
+					eventService,
+					testCluster({ instanceKey: 'instance-a' }),
+					new AgentQueueMetrics(),
+					agentsConfig,
 				);
 
 				const record = makeMessageRecord({
@@ -1153,7 +1789,7 @@ describe('AgentExecutionService', () => {
 						storedAt: 'db',
 						failureSummary: null,
 					}),
-					undefined,
+					{ ownerKey: 'instance-a' },
 					expect.any(Object),
 					undefined,
 				);
@@ -1266,10 +1902,11 @@ describe('AgentExecutionService', () => {
 			);
 		});
 
-		it('syncs a generated title from memory on later messages when the thread has no title yet', async () => {
+		it('does not copy the memory title when the execution ends', async () => {
+			// Every recorded run passes `onThreadTitle`, which stores the title while the run is live.
 			agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
 				thread: makeThread({ title: null }),
-				created: false,
+				created: true,
 			});
 			agentExecutionRepository.create.mockImplementation((data) => data as AgentExecution);
 			agentExecutionRepository.saveInContext.mockResolvedValue({
@@ -1288,34 +1925,7 @@ describe('AgentExecutionService', () => {
 				agentId: 'agent-1',
 				agentName: 'Agent',
 				projectId: 'project-1',
-				userMessage: 'Follow up',
-				record: makeMessageRecord(),
-			});
-
-			// The repository writes only to a thread without a title, so a rename during the turn stays.
-			expect(agentExecutionThreadRepository.setGeneratedTitle).toHaveBeenCalledWith(
-				'thread-1',
-				'Workflow builder chat',
-				null,
-			);
-		});
-
-		it('does not sync title from memory when the thread already has a title', async () => {
-			agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
-				thread: makeThread({ title: 'Existing title' }),
-				created: false,
-			});
-			agentExecutionRepository.create.mockImplementation((data) => data as AgentExecution);
-			agentExecutionRepository.saveInContext.mockResolvedValue({
-				id: 'execution-1',
-			} as AgentExecution);
-
-			await recordExecution({
-				threadId: 'thread-1',
-				agentId: 'agent-1',
-				agentName: 'Agent',
-				projectId: 'project-1',
-				userMessage: 'Follow up',
+				userMessage: 'Hello',
 				record: makeMessageRecord(),
 			});
 
@@ -1393,6 +2003,7 @@ describe('AgentExecutionService', () => {
 				tool_call_count: 1,
 				skill_load_count: 0,
 				loaded_skill_ids: [],
+				turn_location: 'main',
 			});
 		});
 
@@ -1555,7 +2166,7 @@ describe('AgentExecutionService', () => {
 					status: 'error',
 					error: MAX_ITERATIONS_STOPPED_MESSAGE,
 				}),
-				undefined,
+				{ ownerKey: 'instance-a' },
 				expect.any(Object),
 				undefined,
 			);
@@ -1577,6 +2188,48 @@ describe('AgentExecutionService', () => {
 				suspendPayload: { type: 'approval', toolName: 'send_channel_message' },
 			},
 		];
+
+		describe('trace collection', () => {
+			const params: RecordMessageParams = {
+				threadId: 'thread-1',
+				agentId: 'agent-1',
+				agentName: 'Agent',
+				projectId: 'project-1',
+				userMessage: 'Run',
+				record: makeMessageRecord(),
+				telemetry: {
+					userId: 'user-1',
+					runType: 'test',
+					configuration: mock<NonNullable<RecordMessageParams['telemetry']>['configuration']>(),
+				},
+			};
+
+			it('hands the stored turn to trace collection', async () => {
+				await service.finalizeExecution('execution-1', params);
+
+				expect(traceCollection.collectTurn).toHaveBeenCalledWith({
+					projectId: 'project-1',
+					agentId: 'agent-1',
+					threadId: 'thread-1',
+					executionId: 'execution-1',
+					userId: 'user-1',
+				});
+			});
+
+			it('does not wait for the trace to be sent', async () => {
+				traceCollection.collectTurn.mockReturnValueOnce(new Promise(() => {}));
+
+				await expect(service.finalizeExecution('execution-1', params)).resolves.toBe('execution-1');
+			});
+
+			it('does not collect a turn that failed to store', async () => {
+				agentExecutionRepository.updateIfRunning.mockRejectedValue(new Error('db down'));
+
+				await expect(service.finalizeExecution('execution-1', params)).rejects.toThrow('db down');
+
+				expect(traceCollection.collectTurn).not.toHaveBeenCalled();
+			});
+		});
 
 		describe('metrics', () => {
 			const params: RecordMessageParams = {
@@ -1636,8 +2289,10 @@ describe('AgentExecutionService', () => {
 						startedAt: new Date(0),
 						updatedAt: new Date(0),
 						timeline: null,
+						source: null,
+						ownerKey: null,
 					},
-					new Date(),
+					{ staleBefore: new Date() },
 				);
 
 				expect(finalized).toBe(true);
@@ -1679,7 +2334,7 @@ describe('AgentExecutionService', () => {
 			expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
 				'execution-1',
 				expect.objectContaining({ status: 'awaiting' }),
-				undefined,
+				{ ownerKey: 'instance-a' },
 				expect.any(Object),
 				undefined,
 			);
@@ -1703,7 +2358,7 @@ describe('AgentExecutionService', () => {
 			expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
 				'execution-1',
 				expect.objectContaining({ status: 'success' }),
-				undefined,
+				{ ownerKey: 'instance-a' },
 				expect.any(Object),
 				undefined,
 			);
@@ -1744,7 +2399,7 @@ describe('AgentExecutionService', () => {
 					storedAt: 'db',
 					failureSummary: null,
 				}),
-				undefined,
+				{ ownerKey: 'instance-a' },
 				expect.any(Object),
 				undefined,
 			);
@@ -1870,8 +2525,15 @@ describe('AgentExecutionService', () => {
 				messageRepository,
 				new SystemAgentRegistry(),
 				projectDeletion,
+				attentionFlags,
 				integrationMessageContext,
 				executionMetrics,
+				mock<AgentGoalBasedTelemetryService>(),
+				traceCollection,
+				eventService,
+				testCluster({ instanceKey: 'instance-a' }),
+				new AgentQueueMetrics(),
+				agentsConfig,
 			);
 			const partial = [{ type: 'text', content: 'Partial', timestamp: 1, endTime: 2 }] as const;
 			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
@@ -1885,7 +2547,7 @@ describe('AgentExecutionService', () => {
 					timeline: [...partial],
 					thread: makeThread(),
 				} as AgentExecution,
-				new Date(Date.now() - 120_000),
+				{ staleBefore: new Date(Date.now() - 120_000) },
 			);
 
 			await vi.waitFor(() =>
@@ -1902,18 +2564,18 @@ describe('AgentExecutionService', () => {
 					status: 'interrupted',
 					timeline: partial,
 					storedAt: 'db',
-					error: expect.stringContaining('n8n restarted'),
+					error: INTERRUPTED_EXECUTION_ERROR,
 					failureSummary: {
 						count: 1,
 						latest: {
 							kind: 'execution',
 							name: null,
-							message: expect.stringContaining('n8n restarted'),
+							message: INTERRUPTED_EXECUTION_ERROR,
 							occurredAt: expect.any(Number),
 						},
 					},
 				}),
-				expect.any(Date),
+				{ staleBefore: expect.any(Date) },
 				{},
 			);
 			expect(agentExecutionLogStore.write).not.toHaveBeenCalled();
@@ -1960,7 +2622,7 @@ describe('AgentExecutionService', () => {
 						},
 					},
 				}),
-				undefined,
+				{ ownerKey: 'instance-a' },
 				expect.any(Object),
 				undefined,
 			);
@@ -1995,10 +2657,16 @@ describe('AgentExecutionService', () => {
 			);
 			agentExecutionRepository.findLatestStatusesByThreadIds.mockResolvedValue(
 				new Map([
-					[recoveredThread.id, 'success'],
-					[cleanThread.id, 'success'],
-					[runningThread.id, 'running'],
-					[errorThread.id, 'error'],
+					[recoveredThread.id, { status: 'success', timeline: null }],
+					[cleanThread.id, { status: 'success', timeline: null }],
+					[
+						runningThread.id,
+						{
+							status: 'running',
+							timeline: [{ type: 'reasoning', content: 'Private reasoning', timestamp: 1 }],
+						},
+					],
+					[errorThread.id, { status: 'error', timeline: null }],
 				]),
 			);
 
@@ -2015,12 +2683,14 @@ describe('AgentExecutionService', () => {
 					id: cleanThread.id,
 					failureSummary: null,
 					status: 'succeeded',
+					latestActivity: null,
 					canContinueInPreview: false,
 				}),
 				expect.objectContaining({
 					id: runningThread.id,
 					failureSummary: null,
 					status: 'running',
+					latestActivity: { type: 'reasoning' },
 					canContinueInPreview: false,
 				}),
 				expect.objectContaining({ id: emptyThread.id, failureSummary: null, status: null }),
@@ -2032,10 +2702,101 @@ describe('AgentExecutionService', () => {
 				}),
 			]);
 		});
+
+		it.each([
+			{ previewOnly: false, latestActivity: { type: 'reasoning' } },
+			{ previewOnly: true, latestActivity: null },
+		])(
+			'loads running timelines only for full lists (previewOnly: $previewOnly)',
+			async ({ previewOnly, latestActivity }) => {
+				const runningThread = makeThread({ id: 'thread-running' });
+				agentExecutionThreadRepository.findByProjectIdPaginated.mockResolvedValue({
+					threads: [runningThread],
+					nextCursor: null,
+				});
+				agentExecutionRepository.findFirstUserMessageByThreadIds.mockResolvedValue(new Map());
+				agentExecutionRepository.findFirstSourceByThreadIds.mockResolvedValue(new Map());
+				agentExecutionRepository.findFailureSummariesByThreadIds.mockResolvedValue(new Map());
+				agentExecutionRepository.findLatestStatusesByThreadIds.mockImplementation(
+					async (_threadIds, { includeTimeline = true } = {}) =>
+						new Map([
+							[
+								runningThread.id,
+								{
+									status: 'running',
+									timeline: includeTimeline
+										? [{ type: 'reasoning', content: 'Thinking', timestamp: 1 }]
+										: null,
+								},
+							],
+						]),
+				);
+
+				const result = await service.getThreads('project-1', 'agent-1', 'user-1', 20, undefined, {
+					previewOnly,
+				});
+
+				expect(agentExecutionRepository.findLatestStatusesByThreadIds).toHaveBeenCalledWith(
+					[runningThread.id],
+					{ includeTimeline: !previewOnly },
+				);
+				expect(result.threads).toEqual([
+					expect.objectContaining({ id: runningThread.id, status: 'running', latestActivity }),
+				]);
+			},
+		);
+	});
+
+	describe('findFirstMessagePreviews', () => {
+		it('reads the first messages of all threads in one query and shortens them', async () => {
+			agentExecutionRepository.findFirstUserMessageByThreadIds.mockResolvedValue(
+				new Map([
+					['thread-1', '  Build a   daily\nrain alert  '],
+					['thread-2', 'x'.repeat(500)],
+					['thread-3', '   '],
+				]),
+			);
+
+			const previews = await service.findFirstMessagePreviews([
+				{ id: 'thread-1', agentName: 'Support' },
+				{ id: 'thread-2', agentName: 'Support' },
+				{ id: 'thread-3', agentName: 'Support' },
+				{ id: 'thread-4', agentName: 'Support' },
+			]);
+
+			expect(agentExecutionRepository.findFirstUserMessageByThreadIds).toHaveBeenCalledTimes(1);
+			expect(agentExecutionRepository.findFirstUserMessageByThreadIds).toHaveBeenCalledWith([
+				'thread-1',
+				'thread-2',
+				'thread-3',
+				'thread-4',
+			]);
+			expect(previews.get('thread-1')).toBe('Build a daily rain alert');
+			expect(previews.get('thread-2')).toHaveLength(200);
+			expect(previews.get('thread-2')?.endsWith('…')).toBe(true);
+			expect(previews.has('thread-3')).toBe(false);
+			expect(previews.has('thread-4')).toBe(false);
+		});
+
+		it('does not split an emoji at the cut', async () => {
+			agentExecutionRepository.findFirstUserMessageByThreadIds.mockResolvedValue(
+				new Map([['thread-1', `${'x'.repeat(198)}🌧️ rain`]]),
+			);
+
+			const previews = await service.findFirstMessagePreviews([
+				{ id: 'thread-1', agentName: 'Support' },
+			]);
+
+			expect(previews.get('thread-1')).toBe(`${'x'.repeat(198)}🌧…`);
+		});
 	});
 
 	describe('findN8nChatThreadsForAgents', () => {
 		const userId = 'user-1';
+
+		beforeEach(() => {
+			agentExecutionRepository.findFirstUserMessageByThreadIds.mockResolvedValue(new Map());
+		});
 
 		it('forwards the agent ids and page request to the repository', async () => {
 			agentExecutionThreadRepository.findN8nChatThreadsForOwner.mockResolvedValue({
@@ -2074,6 +2835,7 @@ describe('AgentExecutionService', () => {
 					{
 						id: 'thread-1',
 						title: 'Refund status',
+						firstMessage: null,
 						updatedAt: '2025-01-02T00:00:00.000Z',
 						agent: {
 							id: 'agent-1',
@@ -2112,6 +2874,10 @@ describe('AgentExecutionService', () => {
 	describe('findN8nChatThreadForAgents', () => {
 		const userId = 'user-1';
 
+		beforeEach(() => {
+			agentExecutionRepository.findFirstUserMessageByThreadIds.mockResolvedValue(new Map());
+		});
+
 		it('forwards the agent ids and thread id to the repository', async () => {
 			agentExecutionThreadRepository.findN8nChatThreadForOwner.mockResolvedValue(null);
 
@@ -2128,12 +2894,16 @@ describe('AgentExecutionService', () => {
 			agentExecutionThreadRepository.findN8nChatThreadForOwner.mockResolvedValue(
 				makeThreadWithAgent(),
 			);
+			agentExecutionRepository.findFirstUserMessageByThreadIds.mockResolvedValue(
+				new Map([['thread-1', 'Where is my refund?']]),
+			);
 
 			const result = await service.findN8nChatThreadForAgents(userId, ['agent-1'], 'thread-1');
 
 			expect(result).toEqual({
 				id: 'thread-1',
 				title: 'Refund status',
+				firstMessage: 'Where is my refund?',
 				updatedAt: '2025-01-02T00:00:00.000Z',
 				agent: { id: 'agent-1', name: 'Support', projectId: 'project-1' },
 			});
@@ -2203,6 +2973,62 @@ describe('AgentExecutionService', () => {
 			await expect(
 				service.canUseDraftThread('new-thread', 'project-1', 'agent-1', 'user-1'),
 			).resolves.toBe(allowed);
+		});
+	});
+
+	describe('classifyExistingDraftThread', () => {
+		it('classifies a preview chat thread in a single thread lookup', async () => {
+			const thread = makeThread();
+			agentExecutionThreadRepository.findOneBy.mockResolvedValue(thread);
+			agentExecutionRepository.findFirstSourceByThreadIds.mockResolvedValue(
+				new Map([[thread.id, 'chat']]),
+			);
+
+			await expect(
+				service.classifyExistingDraftThread(thread.id, 'project-1', 'agent-1', 'user-1'),
+			).resolves.toEqual({ usable: true, previewChat: true });
+			expect(agentExecutionThreadRepository.findOneBy).toHaveBeenCalledTimes(1);
+			expect(agentExecutionRepository.findFirstSourceByThreadIds).toHaveBeenCalledWith([thread.id]);
+		});
+
+		it('classifies a non-preview top-level draft thread as usable with previewChat false', async () => {
+			const thread = makeThread();
+			agentExecutionThreadRepository.findOneBy.mockResolvedValue(thread);
+			agentExecutionRepository.findFirstSourceByThreadIds.mockResolvedValue(
+				new Map([[thread.id, 'mcp']]),
+			);
+
+			await expect(
+				service.classifyExistingDraftThread(thread.id, 'project-1', 'agent-1', 'user-1'),
+			).resolves.toEqual({ usable: true, previewChat: false });
+			expect(agentExecutionThreadRepository.findOneBy).toHaveBeenCalledTimes(1);
+			expect(agentExecutionRepository.findFirstSourceByThreadIds).toHaveBeenCalledWith([thread.id]);
+		});
+
+		it('skips the first-source query for task threads', async () => {
+			const thread = makeThread({ taskId: 'task-1' });
+			agentExecutionThreadRepository.findOneBy.mockResolvedValue(thread);
+
+			await expect(
+				service.classifyExistingDraftThread(thread.id, 'project-1', 'agent-1', 'user-1'),
+			).resolves.toEqual({ usable: true, previewChat: false });
+			expect(agentExecutionRepository.findFirstSourceByThreadIds).not.toHaveBeenCalled();
+		});
+
+		it.each<{ name: string; thread: AgentExecutionThread | null }>([
+			{ name: 'missing thread', thread: null },
+			{ name: 'other owner', thread: makeThread({ ownerId: 'other-user' }) },
+			{ name: 'shared session', thread: makeThread({ accessScope: 'project', ownerId: null }) },
+			{ name: 'sub-agent session', thread: makeThread({ parentThreadId: 'parent' }) },
+			{ name: 'other project', thread: makeThread({ projectId: 'other-project' }) },
+			{ name: 'other agent', thread: makeThread({ agentId: 'other-agent' }) },
+		])('returns unusable without querying first source for $name', async ({ thread }) => {
+			agentExecutionThreadRepository.findOneBy.mockResolvedValue(thread);
+
+			await expect(
+				service.classifyExistingDraftThread('thread-1', 'project-1', 'agent-1', 'user-1'),
+			).resolves.toEqual({ usable: false, previewChat: false });
+			expect(agentExecutionRepository.findFirstSourceByThreadIds).not.toHaveBeenCalled();
 		});
 	});
 
@@ -2685,7 +3511,7 @@ describe('AgentExecutionService', () => {
 	});
 
 	describe('deleteThread', () => {
-		it('deletes thread memory, attachments, and the execution thread', async () => {
+		it('deletes thread memory, attachments, and the execution thread, and ends its run', async () => {
 			agentExecutionThreadRepository.deleteSession.mockResolvedValue({
 				status: 'deleted',
 				refs: { attachmentBinaryDataIds: ['binary-1'], executionLogs: [] },
@@ -2706,6 +3532,8 @@ describe('AgentExecutionService', () => {
 			expect(agentChatAttachmentService.deleteStoredData).toHaveBeenCalledWith(['binary-1'], {
 				threadId: 'thread-1',
 			});
+			// A suspended run can still hold a cloud browser session. This event releases it.
+			expect(eventService.emit).toHaveBeenCalledWith('agent-run-ended', { threadId: 'thread-1' });
 		});
 
 		it('deletes blob-stored logs when deleting a thread', async () => {
@@ -2749,6 +3577,7 @@ describe('AgentExecutionService', () => {
 			expect(n8nMemory.getImplementation).not.toHaveBeenCalled();
 			expect(memoryBackend.deleteThread).not.toHaveBeenCalled();
 			expect(agentChatAttachmentService.deleteStoredData).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalledWith('agent-run-ended', expect.anything());
 		});
 
 		it('clears the session bindings of the deleted thread after the delete', async () => {
@@ -2782,6 +3611,8 @@ describe('AgentExecutionService', () => {
 
 			expect(integrationMessageContext.findBoundThreadIds).not.toHaveBeenCalled();
 			expect(integrationMessageContext.clearSessionBindings).not.toHaveBeenCalled();
+			// The running turn still uses its session.
+			expect(eventService.emit).not.toHaveBeenCalledWith('agent-run-ended', expect.anything());
 		});
 
 		it('reports the deletion when the session bindings fail to clear', async () => {
@@ -2857,6 +3688,212 @@ describe('AgentExecutionService', () => {
 			expect(agentExecutionLogStore.delete).toHaveBeenCalledWith([
 				{ agentId: 'agent-1', threadId: 'thread-1', executionId: 'execution-1', storedAt: 'fs' },
 				{ agentId: 'agent-1', threadId: 'thread-2', executionId: 'execution-2', storedAt: 's3' },
+			]);
+		});
+	});
+
+	describe('activateExecution goal-based session start telemetry', () => {
+		const baseParams = {
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			agentName: 'Researcher',
+			threadId: 'thread-1',
+			resourceId: 'user-1',
+			userMessage: 'Hello',
+			access: previewAccess,
+			source: 'task',
+			telemetry: {
+				userId: 'user-1',
+				runType: 'production' as const,
+				configuration: {
+					model: 'openai/gpt-4o',
+					channels: [],
+					tool_types: [],
+					tool_count: 0,
+					num_skills: 0,
+					memory_type: 'none' as const,
+				},
+			},
+		};
+
+		it('tracks session start for a newly created top-level project agent thread', () => {
+			vi.useFakeTimers();
+			try {
+				const execution = mock<AgentExecution>({ id: 'exec-1' });
+				service.activateExecution(
+					{ execution, threadCreated: true, inputMessageIds: [] },
+					baseParams,
+				);
+
+				expect(goalBasedTelemetry.trackSessionStarted).toHaveBeenCalledExactlyOnceWith({
+					agentId: 'agent-1',
+					threadId: 'thread-1',
+					userId: 'user-1',
+					runType: 'production',
+					source: 'task',
+				});
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('does not track session start for an existing thread, delegated child thread, or system agent', () => {
+			vi.useFakeTimers();
+			try {
+				const execution = mock<AgentExecution>({ id: 'exec-2' });
+				systemAgentRegistry.register({ agentId: 'assistant', name: 'n8n Assistant' } as never);
+
+				service.activateExecution(
+					{ execution, threadCreated: false, inputMessageIds: [] },
+					baseParams,
+				);
+				service.activateExecution(
+					{ execution, threadCreated: true, inputMessageIds: [] },
+					{
+						...baseParams,
+						threadMetadata: { parentThreadId: 'parent-1', parentAgentId: 'agent-0' },
+					},
+				);
+				service.activateExecution(
+					{ execution, threadCreated: true, inputMessageIds: [] },
+					{ ...baseParams, agentId: 'assistant' },
+				);
+
+				expect(goalBasedTelemetry.trackSessionStarted).not.toHaveBeenCalled();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+	});
+
+	describe('toSessionStatus with pending wakeups', () => {
+		it.each([
+			['running', true, 'running'],
+			['error', true, 'error'],
+			['awaiting', true, 'awaiting'],
+			['success', true, 'awaiting'],
+			['cancelled', true, 'awaiting'],
+			[undefined, true, 'awaiting'],
+			['success', false, 'succeeded'],
+			['cancelled', false, 'cancelled'],
+			[undefined, false, null],
+		] as const)(
+			'derives status for latest=%s hasPendingWakeup=%s -> %s',
+			(latestStatus, hasPendingWakeup, expected) => {
+				expect(toSessionStatus(latestStatus, hasPendingWakeup)).toBe(expected);
+			},
+		);
+	});
+
+	describe('getThreadDetail wakeup timers', () => {
+		it('maps pending and fired wakeup timers into thread detail with targetThreadId for new_session', async () => {
+			const wakeupTimerRepository = mock<AgentWakeupTimerRepository>();
+			const createdAt = new Date('2026-12-15T10:00:00.000Z');
+			const wakeAt = new Date('2026-12-15T11:00:00.000Z');
+			const firedAt = new Date('2026-12-15T11:00:02.000Z');
+
+			wakeupTimerRepository.findPendingByThread.mockResolvedValue([
+				{
+					id: 'timer-pending',
+					agentId: 'agent-1',
+					projectId: 'project-1',
+					threadId: 'thread-1',
+					resourceId: 'draft-chat:user-1',
+					principalHash: null,
+					executionId: null,
+					wakeAt,
+					reason: 'Check build',
+					mode: 'same_session',
+					status: 'pending',
+					metadata: { source_app: 'calendar' },
+					firedAt: null,
+					cancelledAt: null,
+					createdAt,
+					updatedAt: createdAt,
+				} as unknown as AgentWakeupTimer,
+			]);
+			wakeupTimerRepository.findFiredByThread.mockResolvedValue([
+				{
+					id: 'timer-fired',
+					agentId: 'agent-1',
+					projectId: 'project-1',
+					threadId: 'thread-1',
+					resourceId: 'draft-chat:user-1',
+					principalHash: null,
+					executionId: null,
+					wakeAt,
+					reason: 'Run fresh follow-up',
+					mode: 'new_session',
+					status: 'fired',
+					metadata: null,
+					firedAt,
+					cancelledAt: null,
+					createdAt,
+					updatedAt: firedAt,
+				} as unknown as AgentWakeupTimer,
+			]);
+
+			const serviceWithTimers = new AgentExecutionService(
+				mockLogger(),
+				agentExecutionRepository,
+				agentExecutionThreadRepository,
+				n8nMemory,
+				telemetry,
+				agentChatAttachmentService,
+				agentExecutionLogStore,
+				storageConfig,
+				errorReporter,
+				executionUpdateBroadcaster,
+				checkpointStorage,
+				txRunner,
+				queueRepository,
+				messageRepository,
+				systemAgentRegistry,
+				projectDeletion,
+				attentionFlags,
+				integrationMessageContext,
+				executionMetrics,
+				goalBasedTelemetry,
+				traceCollection,
+				eventService,
+				testCluster({ instanceKey: 'instance-a' }),
+				new AgentQueueMetrics(),
+				agentsConfig,
+				wakeupTimerRepository,
+			);
+
+			agentExecutionThreadRepository.findOneBy.mockResolvedValue(makeThread());
+			agentExecutionRepository.findByThreadIdOrdered.mockResolvedValue([]);
+
+			const detail = await serviceWithTimers.getThreadDetail(
+				'thread-1',
+				'project-1',
+				'agent-1',
+				'user-1',
+			);
+
+			expect(detail?.pendingWakeups).toEqual([
+				expect.objectContaining({
+					id: 'timer-pending',
+					agentId: 'agent-1',
+					projectId: 'project-1',
+					threadId: 'thread-1',
+					status: 'pending',
+					mode: 'same_session',
+					reason: 'Check build',
+					metadata: { source_app: 'calendar' },
+					wakeAt: wakeAt.toISOString(),
+					createdAt: createdAt.toISOString(),
+				}),
+			]);
+			expect(detail?.firedWakeups).toEqual([
+				expect.objectContaining({
+					id: 'timer-fired',
+					status: 'fired',
+					mode: 'new_session',
+					targetThreadId: 'wakeup-timer-fired',
+					firedAt: firedAt.toISOString(),
+				}),
 			]);
 		});
 	});

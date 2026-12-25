@@ -276,6 +276,16 @@ describe('HTTP Node Utils', () => {
 			expect(sanitized.injected).toBeUndefined();
 		});
 
+		it('should keep an own __proto__ key when redacting secrets', () => {
+			const body = jsonParse('{"__proto__": {"token": "s3cret"}, "keep": 1}');
+			const requestOptions: IRequestOptions = { method: 'POST', uri: 'https://example.com', body };
+
+			const sanitized = sanitizeUiMessage(requestOptions, {}, ['s3cret']).body as IDataObject;
+
+			expect(Object.getPrototypeOf(sanitized)).toBe(Object.prototype);
+			expect(JSON.stringify(sanitized)).toBe(`{"__proto__":{"token":"${REDACTED}"},"keep":1}`);
+		});
+
 		it('should keep the placeholder when the body also carries auth data', () => {
 			const requestOptions: IRequestOptions = {
 				method: 'POST',

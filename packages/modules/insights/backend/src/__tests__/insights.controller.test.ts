@@ -61,7 +61,7 @@ describe('InsightsController', () => {
 			// ASSERT
 			expect(
 				insightsByPeriodRepository.getPreviousAndCurrentPeriodTypeAggregates,
-			).toHaveBeenCalledWith({ startDate: expect.any(Date), endDate: expect.any(Date) });
+			).toHaveBeenCalledWith({ startDate: expect.any(Date), endDate: expect.any(Date) }, {});
 
 			const callArgs =
 				insightsByPeriodRepository.getPreviousAndCurrentPeriodTypeAggregates.mock.calls[0][0];
@@ -98,6 +98,7 @@ describe('InsightsController', () => {
 					endDate: expect.any(Date),
 					projectId: undefined,
 				}),
+				{},
 			);
 
 			const callArgs =
@@ -139,6 +140,7 @@ describe('InsightsController', () => {
 					endDate: expect.any(Date),
 					projectId: undefined,
 				}),
+				{},
 			);
 
 			const callArgs =
@@ -197,11 +199,14 @@ describe('InsightsController', () => {
 
 				expect(
 					insightsByPeriodRepository.getPreviousAndCurrentPeriodTypeAggregates,
-				).toHaveBeenCalledWith({
-					startDate,
-					endDate,
-					projectId: 'test-project',
-				});
+				).toHaveBeenCalledWith(
+					{
+						startDate,
+						endDate,
+						projectId: 'test-project',
+					},
+					{},
+				);
 
 				expect(response).toEqual(expectedResponse);
 			});
@@ -222,7 +227,7 @@ describe('InsightsController', () => {
 
 				expect(
 					insightsByPeriodRepository.getPreviousAndCurrentPeriodTypeAggregates,
-				).toHaveBeenCalledWith(expect.objectContaining({ timeZone: 'Europe/Berlin' }));
+				).toHaveBeenCalledWith(expect.objectContaining({ timeZone: 'Europe/Berlin' }), {});
 			});
 
 			it('should default the endDate to today when not provided', async () => {
@@ -247,6 +252,7 @@ describe('InsightsController', () => {
 						endDate: expect.any(Date),
 						projectId: 'test-project',
 					}),
+					{},
 				);
 
 				const callArgs =
@@ -374,13 +380,16 @@ describe('InsightsController', () => {
 			});
 
 			// ASSERT
-			expect(insightsByPeriodRepository.getInsightsByWorkflow).toHaveBeenCalledWith({
-				startDate: expect.any(Date),
-				endDate: expect.any(Date),
-				skip: 0,
-				take: 5,
-				sortBy: 'total:desc',
-			});
+			expect(insightsByPeriodRepository.getInsightsByWorkflow).toHaveBeenCalledWith(
+				{
+					startDate: expect.any(Date),
+					endDate: expect.any(Date),
+					skip: 0,
+					take: 5,
+					sortBy: 'total:desc',
+				},
+				{},
+			);
 
 			const callArgs = insightsByPeriodRepository.getInsightsByWorkflow.mock.calls[0][0];
 			expectDatesClose(callArgs.startDate, sevenDaysAgo);
@@ -404,13 +413,16 @@ describe('InsightsController', () => {
 			});
 
 			// ASSERT
-			expect(insightsByPeriodRepository.getInsightsByWorkflow).toHaveBeenCalledWith({
-				startDate: expect.any(Date),
-				endDate: expect.any(Date),
-				skip: 0,
-				take: 5,
-				sortBy: 'total:desc',
-			});
+			expect(insightsByPeriodRepository.getInsightsByWorkflow).toHaveBeenCalledWith(
+				{
+					startDate: expect.any(Date),
+					endDate: expect.any(Date),
+					skip: 0,
+					take: 5,
+					sortBy: 'total:desc',
+				},
+				{},
+			);
 
 			const callArgs = insightsByPeriodRepository.getInsightsByWorkflow.mock.calls[0][0];
 			expectDatesClose(callArgs.startDate, sevenDaysAgo);
@@ -443,14 +455,17 @@ describe('InsightsController', () => {
 				});
 
 				// ASSERT
-				expect(insightsByPeriodRepository.getInsightsByWorkflow).toHaveBeenCalledWith({
-					startDate,
-					endDate,
-					skip: 5,
-					take: 10,
-					sortBy: 'failureRate:asc',
-					projectId: 'test-project',
-				});
+				expect(insightsByPeriodRepository.getInsightsByWorkflow).toHaveBeenCalledWith(
+					{
+						startDate,
+						endDate,
+						skip: 5,
+						take: 10,
+						sortBy: 'failureRate:asc',
+						projectId: 'test-project',
+					},
+					{},
+				);
 
 				expect(response).toEqual({
 					count: 3,
@@ -475,13 +490,16 @@ describe('InsightsController', () => {
 				});
 
 				// ASSERT
-				expect(insightsByPeriodRepository.getInsightsByWorkflow).toHaveBeenCalledWith({
-					startDate,
-					endDate: expect.any(Date),
-					skip: 0,
-					take: 5,
-					sortBy: 'total:desc',
-				});
+				expect(insightsByPeriodRepository.getInsightsByWorkflow).toHaveBeenCalledWith(
+					{
+						startDate,
+						endDate: expect.any(Date),
+						skip: 0,
+						take: 5,
+						sortBy: 'total:desc',
+					},
+					{},
+				);
 
 				const callArgs = insightsByPeriodRepository.getInsightsByWorkflow.mock.calls[0][0];
 				expectDatesClose(callArgs.endDate, today);
@@ -613,12 +631,15 @@ describe('InsightsController', () => {
 
 			const response = await controller.getInsightsByTime(authReq(), mock<Response>(), {});
 
-			expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith({
-				insightTypes: ['time_saved_min', 'runtime_ms', 'success', 'failure'],
-				startDate: expect.any(Date),
-				endDate: expect.any(Date),
-				periodUnit: 'day',
-			});
+			expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith(
+				{
+					insightTypes: ['time_saved_min', 'runtime_ms', 'success', 'failure'],
+					startDate: expect.any(Date),
+					endDate: expect.any(Date),
+					periodUnit: 'day',
+				},
+				{},
+			);
 
 			const callArgs = insightsByPeriodRepository.getInsightsByTime.mock.calls[0][0];
 			expectDatesClose(callArgs.startDate, sevenDaysAgo);
@@ -632,12 +653,15 @@ describe('InsightsController', () => {
 
 			const response = await controller.getInsightsByTime(authReq(), mock<Response>(), {});
 
-			expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith({
-				insightTypes: ['time_saved_min', 'runtime_ms', 'success', 'failure'],
-				startDate: expect.any(Date),
-				endDate: expect.any(Date),
-				periodUnit: 'day',
-			});
+			expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith(
+				{
+					insightTypes: ['time_saved_min', 'runtime_ms', 'success', 'failure'],
+					startDate: expect.any(Date),
+					endDate: expect.any(Date),
+					periodUnit: 'day',
+				},
+				{},
+			);
 
 			const callArgs = insightsByPeriodRepository.getInsightsByTime.mock.calls[0][0];
 			expectDatesClose(callArgs.startDate, sevenDaysAgo);
@@ -657,12 +681,15 @@ describe('InsightsController', () => {
 					endDate,
 				});
 
-				expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith({
-					insightTypes: ['time_saved_min', 'runtime_ms', 'success', 'failure'],
-					startDate,
-					endDate,
-					periodUnit: 'hour',
-				});
+				expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith(
+					{
+						insightTypes: ['time_saved_min', 'runtime_ms', 'success', 'failure'],
+						startDate,
+						endDate,
+						periodUnit: 'hour',
+					},
+					{},
+				);
 
 				expect(response).toEqual(expectedResponse);
 			});
@@ -674,13 +701,16 @@ describe('InsightsController', () => {
 					projectId: 'test-project',
 				});
 
-				expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith({
-					insightTypes: ['time_saved_min', 'runtime_ms', 'success', 'failure'],
-					startDate: expect.any(Date),
-					endDate: expect.any(Date),
-					periodUnit: 'day',
-					projectId: 'test-project',
-				});
+				expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith(
+					{
+						insightTypes: ['time_saved_min', 'runtime_ms', 'success', 'failure'],
+						startDate: expect.any(Date),
+						endDate: expect.any(Date),
+						periodUnit: 'day',
+						projectId: 'test-project',
+					},
+					{},
+				);
 
 				const callArgs = insightsByPeriodRepository.getInsightsByTime.mock.calls[0][0];
 				expectDatesClose(callArgs.startDate, sevenDaysAgo);
@@ -697,12 +727,15 @@ describe('InsightsController', () => {
 					startDate,
 				});
 
-				expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith({
-					insightTypes: ['time_saved_min', 'runtime_ms', 'success', 'failure'],
-					startDate,
-					endDate: expect.any(Date),
-					periodUnit: 'week',
-				});
+				expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith(
+					{
+						insightTypes: ['time_saved_min', 'runtime_ms', 'success', 'failure'],
+						startDate,
+						endDate: expect.any(Date),
+						periodUnit: 'week',
+					},
+					{},
+				);
 
 				const callArgs = insightsByPeriodRepository.getInsightsByTime.mock.calls[0][0];
 				expectDatesClose(callArgs.endDate, today);
@@ -793,12 +826,15 @@ describe('InsightsController', () => {
 
 			const response = await controller.getTimeSavedInsightsByTime(authReq(), mock<Response>(), {});
 
-			expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith({
-				insightTypes: ['time_saved_min'],
-				startDate: expect.any(Date),
-				endDate: expect.any(Date),
-				periodUnit: 'day',
-			});
+			expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith(
+				{
+					insightTypes: ['time_saved_min'],
+					startDate: expect.any(Date),
+					endDate: expect.any(Date),
+					periodUnit: 'day',
+				},
+				{},
+			);
 
 			const callArgs = insightsByPeriodRepository.getInsightsByTime.mock.calls[0][0];
 			expectDatesClose(callArgs.startDate, sevenDaysAgo);
@@ -815,13 +851,16 @@ describe('InsightsController', () => {
 					projectId: 'test-project',
 				});
 
-				expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith({
-					insightTypes: ['time_saved_min'],
-					startDate: expect.any(Date),
-					endDate: expect.any(Date),
-					periodUnit: 'day',
-					projectId: 'test-project',
-				});
+				expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith(
+					{
+						insightTypes: ['time_saved_min'],
+						startDate: expect.any(Date),
+						endDate: expect.any(Date),
+						periodUnit: 'day',
+						projectId: 'test-project',
+					},
+					{},
+				);
 
 				const callArgs = insightsByPeriodRepository.getInsightsByTime.mock.calls[0][0];
 				expectDatesClose(callArgs.startDate, sevenDaysAgo);
@@ -840,12 +879,15 @@ describe('InsightsController', () => {
 					endDate,
 				});
 
-				expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith({
-					insightTypes: ['time_saved_min'],
-					startDate,
-					endDate,
-					periodUnit: 'week',
-				});
+				expect(insightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith(
+					{
+						insightTypes: ['time_saved_min'],
+						startDate,
+						endDate,
+						periodUnit: 'week',
+					},
+					{},
+				);
 
 				expect(response).toEqual(expectedResponse);
 			});

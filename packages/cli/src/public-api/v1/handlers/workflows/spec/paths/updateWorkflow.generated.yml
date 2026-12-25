@@ -11,7 +11,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the workflow.
+    description: The ID of the workflow
     name: workflowId
     in: path
   - schema:
@@ -22,6 +22,7 @@ parameters:
       default: 'true'
       description: Whether to publish the update if the workflow is currently published. Set to `false` to save the change as a draft on the existing published version instead of releasing it. Has no effect on a workflow that isn't currently published.
     required: false
+    description: Whether to publish the update if the workflow is currently published. Set to `false` to save the change as a draft on the existing published version instead of releasing it. Has no effect on a workflow that isn't currently published.
     name: publishIfActive
     in: query
 requestBody:
@@ -40,8 +41,8 @@ requestBody:
             example: Workflow 1
           active:
             type: boolean
-            description: Deprecated. Check whether `activeVersionId` is not null instead.
             readOnly: true
+            description: Deprecated. Check whether `activeVersionId` is not null instead.
             deprecated: true
           activeVersionId:
             type: string
@@ -60,12 +61,12 @@ requestBody:
             readOnly: true
           versionId:
             type: string
-            description: Current version identifier used for optimistic locking
             readOnly: true
+            description: Current version identifier used for optimistic locking
           triggerCount:
             type: integer
-            description: Number of active trigger nodes in the workflow
             readOnly: true
+            description: Number of active trigger nodes in the workflow
           nodes:
             type: array
             items:
@@ -106,8 +107,8 @@ requestBody:
                   type: number
                 continueOnFail:
                   type: boolean
-                  description: use onError instead
                   example: false
+                  description: use onError instead
                   deprecated: true
                 onError:
                   type: string
@@ -188,8 +189,8 @@ requestBody:
                 example: 3600
               errorWorkflow:
                 type: string
-                description: The ID of the workflow that contains the error trigger node.
                 example: VzqKEW0ShTXA5vPj
+                description: The ID of the workflow that contains the error trigger node.
               timezone:
                 type: string
                 example: America/New_York
@@ -205,8 +206,8 @@ requestBody:
               engineType:
                 type: string
                 nullable: true
-                description: The execution engine that runs this workflow. n8n sets it on new workflows when the instance runs new workflows on engine v2 (`N8N_ENGINE_DEFAULT_TYPE=v2` with the `engine-v2` module enabled). It is included in workflow responses for reference, but any value sent when creating or updating a workflow is ignored.
                 example: v1
+                description: The execution engine that runs this workflow. n8n sets it on new workflows when the instance runs new workflows on engine v2 (`N8N_ENGINE_DEFAULT_TYPE=v2` with the `engine-v2` module enabled). It is included in workflow responses for reference, but any value sent when creating or updating a workflow is ignored.
               callerPolicy:
                 type: string
                 enum:
@@ -214,6 +215,7 @@ requestBody:
                   - none
                   - workflowsFromAList
                   - workflowsFromSameOwner
+                example: workflowsFromSameOwner
                 description: |-
                   Controls which workflows are allowed to call this workflow using the Execute Workflow node. Defaults to workflowsFromSameOwner.
 
@@ -222,11 +224,10 @@ requestBody:
                   - `none`: No other workflows can call this workflow (completely blocked)
                   - `workflowsFromSameOwner` (default): Only workflows owned by the same project can call this workflow
                   - `workflowsFromAList`: Only the workflows listed in `callerIds` can call this workflow
-                example: workflowsFromSameOwner
               callerIds:
                 type: string
-                description: Comma-separated list of workflow IDs allowed to call this workflow (only used with the workflowsFromAList policy)
                 example: 14, 18, 23
+                description: Comma-separated list of workflow IDs allowed to call this workflow (only used with the workflowsFromAList policy)
               timeSavedMode:
                 type: string
                 enum:
@@ -248,6 +249,7 @@ requestBody:
                   - non-manual
                   - manual-only
                   - all
+                example: non-manual
                 description: |-
                   Controls whether execution data is redacted for this workflow.
 
@@ -256,15 +258,14 @@ requestBody:
                   - `non-manual`: Redact production (non-manually triggered) executions only.
                   - `manual-only`: Redact manually triggered executions only.
                   - `all`: Redact all executions, manual and production.
-                example: non-manual
               redactCallerExecutions:
                 type: boolean
-                description: Controls whether a workflow that calls this workflow as a sub-workflow has its executions redacted on the same channels as this workflow. The calling execution keeps a copy of the output of this workflow. Defaults to true. Turn it off only when the output of this workflow is not sensitive. Redaction that this workflow received from its own sub-workflows always passes to the caller.
                 example: true
+                description: Controls whether a workflow that calls this workflow as a sub-workflow has its executions redacted on the same channels as this workflow. The calling execution keeps a copy of the output of this workflow. Defaults to true. Turn it off only when the output of this workflow is not sensitive. Redaction that this workflow received from its own sub-workflows always passes to the caller.
               availableInMCP:
                 type: boolean
-                description: Controls whether this workflow is reachable over the Model Context Protocol (MCP). Defaults to false. The workflow must be active and must hold at least one active Webhook node.
                 example: false
+                description: Controls whether this workflow is reachable over the Model Context Protocol (MCP). Defaults to false. The workflow must be active and must hold at least one active Webhook node.
               customTelemetryTags:
                 type: array
                 items:
@@ -329,13 +330,13 @@ requestBody:
           parentFolderId:
             type: string
             nullable: true
-            description: ID of the folder to move the workflow into. Pass null to move it to the project root; omit to leave its current folder unchanged.
             writeOnly: true
+            description: ID of the folder to move the workflow into. Pass null to move it to the project root; omit to leave its current folder unchanged.
             example: X8ovzm8lTQjcXRZQ
           meta:
             type: object
-            description: Workflow metadata such as template information
             readOnly: true
+            description: Workflow metadata such as template information
             properties:
               onboardingId:
                 type: string
@@ -395,6 +396,7 @@ requestBody:
                     type:
                       type: string
                       readOnly: true
+                  additionalProperties: {}
                 createdAt:
                   type: string
                   format: date-time
@@ -1140,7 +1142,7 @@ responses:
   '404':
     $ref: ../../../../shared/spec/responses/notFound.yml
   '409':
-    description: Conflict, e.g. re-publication blocked by an open workflow review (then `reason` and `workflowReviewRequestId` are present), re-publication of a version without an approved review when the instance requires one (then `reason` is `review_required` and `versionId` names the draft), or a webhook path conflict. A blocked re-publication still saves the update as a draft. To save without publishing, set `publishIfActive=false`.
+    description: Conflict, e.g. re-publication blocked by an open workflow review (then `reason` and `workflowReviewRequestId` are present), re-publication of a version without an approved review when the instance or the project requires one (then `reason` is `review_required` and `versionId` names the draft), or a webhook path conflict. A blocked re-publication still saves the update as a draft. To save without publishing, set `publishIfActive=false`.
     content:
       application/json:
         schema:

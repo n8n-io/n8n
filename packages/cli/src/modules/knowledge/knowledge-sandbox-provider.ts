@@ -25,9 +25,10 @@ export type KnowledgeSandboxHandle = {
 
 /**
  * What the knowledge module needs from a consumer: a sandbox to mirror knowledge
- * files into, a way to run commands in it, and its warm-up and teardown. The
- * agents module implements it over its sandbox runtime, which keeps ownership of
- * sandbox ids and lifecycle settings.
+ * files into, a way to run commands in it, its warm-up and teardown, and a refresh
+ * of the consumers that a change in this module reaches. The agents module
+ * implements it over its sandbox runtime, which keeps ownership of sandbox ids and
+ * lifecycle settings.
  */
 export interface KnowledgeSandboxProvider {
 	/** Throws when the sandbox is off or the scope cannot form a storage path. */

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import type {
+	InboxState,
 	SelfHealingOriginalAction,
 	SelfHealingResultActionResponse,
 	SelfHealingResultDetail,
 } from '@n8n/api-types';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nCallout, N8nEmptyState, N8nLoading } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nEmptyState } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	capabilities,
@@ -45,6 +47,7 @@ const props = defineProps<{
 	tab: 'activity' | 'changes';
 	onItemChange: (change: InboxItemChange) => void;
 	isSelected: (id: string) => boolean;
+	listState?: InboxState;
 }>();
 const emit = defineEmits<{ 'update:tab': [tab: 'activity' | 'changes'] }>();
 
@@ -127,6 +130,14 @@ watch(
 		void store.select(props.selection);
 	},
 	{ immediate: true },
+);
+
+// Another reviewer closed the result after this detail loaded.
+watch(
+	() => props.listState,
+	(state) => {
+		if (state === 'closed' && detail.value?.reviewState === 'open') void store.retryDetail();
+	},
 );
 
 // Track one view each time the user opens a result. An action or a refresh is not a new view.

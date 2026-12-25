@@ -2,7 +2,7 @@ import { useCanvasStore } from '@/app/stores/canvas.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { useRoute } from 'vue-router';
 
 /**

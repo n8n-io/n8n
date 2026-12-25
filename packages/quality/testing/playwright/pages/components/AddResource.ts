@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 
-import { ActionToggle } from './ActionToggle';
+import { ActionDropdown } from './action-dropdown';
 
 /**
  * AddResource component for creating workflows, credentials, folders, and data tables.
@@ -14,10 +14,10 @@ import { ActionToggle } from './ActionToggle';
  * await n8n.workflows.addResource.dataTable();
  */
 export class AddResource {
-	private readonly actionToggle: ActionToggle;
+	private readonly actionDropdown: ActionDropdown;
 
 	constructor(private page: Page) {
-		this.actionToggle = new ActionToggle(this.page);
+		this.actionDropdown = new ActionDropdown(this.page);
 	}
 
 	getWorkflowButton(): Locator {
@@ -34,7 +34,7 @@ export class AddResource {
 
 	async folder(): Promise<void> {
 		await this.page.getByTestId('add-resource').click();
-		await this.actionToggle.getAction('folder').click();
+		await this.actionDropdown.getAction('folder').click();
 	}
 
 	async dataTable(fromDataTableTab: boolean = true): Promise<void> {
@@ -42,7 +42,7 @@ export class AddResource {
 			await this.page.getByTestId('add-resource-dataTable').click();
 		} else {
 			await this.page.getByTestId('add-resource').click();
-			await this.actionToggle.getAction('dataTable').click();
+			await this.actionDropdown.getAction('dataTable').click();
 		}
 	}
 }

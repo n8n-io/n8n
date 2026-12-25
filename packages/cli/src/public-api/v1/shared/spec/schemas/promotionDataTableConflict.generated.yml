@@ -1,0 +1,64 @@
+type: object
+properties:
+  kind:
+    type: string
+    enum:
+      - data-table
+  code:
+    type: string
+    enum:
+      - data-table-conflict
+  id:
+    type: string
+    minLength: 1
+  name:
+    type: string
+  reason:
+    type: string
+    enum:
+      - missing
+      - id-conflict
+      - name-conflict
+      - schema-incompatible
+      - module-disabled
+      - permission-denied
+      - column-id-conflict
+  consumers:
+    type: array
+    items:
+      type: object
+      properties:
+        project:
+          type: object
+          properties:
+            id:
+              type: string
+              minLength: 1
+            name:
+              type: string
+          required:
+            - id
+            - name
+        workflows:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                minLength: 1
+              name:
+                type: string
+            required:
+              - id
+              - name
+          minItems: 1
+      required:
+        - project
+        - workflows
+    minItems: 1
+required:
+  - kind
+  - code
+  - reason
+  - consumers

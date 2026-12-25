@@ -1,12 +1,17 @@
 import type {
+	ActionsDeclaration,
 	CallerContext,
+	Continuation,
+	ItemSource,
 	SubExecutionResumeCause,
 	ExecutionMode,
+	StepError,
 	StepSlots,
 	TriggerOutputs,
 	ExecutorWaitDeclaration,
 	WorkflowDocument,
 } from '../execution';
+import type { JsonValue } from '../common';
 import type { GraphNode, WorkflowGraph } from '../graph';
 import type { LifecycleEventCallback } from '../lifecycle-events';
 import type { ResponseEmitter, ResponseExpectation } from '../response-channel';
@@ -21,9 +26,8 @@ import type { ResponseEmitter, ResponseExpectation } from '../response-channel';
  * the interfaces below.
  *
  * `inputs` and `outputs` are `StepSlots` (`JsonValue[]`), not `unknown`: the
- * engine routes data slot to slot and persists it to a `jsonb` column, so it
- * owns exactly one level of structure — the slot list — and anything crossing
- * this seam must survive a JSON round-trip. A slot's contents are
+ * engine routes data slot to slot and persists it to a `jsonb` column, so
+ * anything crossing this seam must survive a JSON round-trip. A slot's contents are
  * step-type-specific (for `v1-node`, the items of one v1 connection, i.e. one
  * element of `INodeExecutionData[][]`); keeping them opaque is what keeps this
  * package free of `n8n-workflow` / `n8n-core`.
@@ -47,7 +51,31 @@ export interface StepExecutionContext {
 	 * decide whether a node may stream. The emitter in `respond` obeys it too.
 	 */
 	responseExpectation: ResponseExpectation;
+	/** Set for a spawned step: the node of the step that declared the action it runs. */
+	declaringNodeId?: string;
+	/**
+	 * Set for a spawned step: the context of the action it runs, as the
+	 * declaring step wrote it. The engine passes it on without reading it.
+	 */
+	actionContext?: JsonValue;
 }
+
+/**
+ * Per input slot, in item order, the sources of the live edges that fed it.
+ * Empty for a slot no live edge fed. Several edges into one slot concatenate,
+ * so an executor that links items to their origin reads this.
+ */
+export type StepInputSources = ItemSource[][];
+
+/**
+ * Appends entries to the journal of the step that runs. The engine labels each
+ * entry with the step, the attempt and the round. Each call is one insert,
+ * separate from the write of the step result, so the entries stay whatever
+ * status the step ends in. A failed insert rejects the promise. The executor
+ * must await each call before its run ends. The engine does not wait for a
+ * pending call.
+ */
+export type StepJournalAppender = (payloads: JsonValue[]) => Promise<void>;
 
 /** A single step handed to an executor. */
 export interface StepExecutionRequest {
@@ -55,6 +83,8 @@ export interface StepExecutionRequest {
 	node: GraphNode;
 	/** Input slots gathered from predecessor steps; slot contents are opaque. */
 	inputs: StepSlots;
+	/** Where the items of each slot in `inputs` came from. */
+	inputSources: StepInputSources;
 	context: StepExecutionContext;
 	/**
 	 * Response emitter allows the step executor to send messages to the control
@@ -66,6 +96,10 @@ export interface StepExecutionRequest {
 	 * answers the node's sub-execution call from it instead of asking for a sub-execution again.
 	 */
 	resume?: SubExecutionResumeCause;
+	/** Set when the step continues after a round of actions. */
+	continuation?: Continuation;
+	/** The executor can call it at any time during the run. */
+	appendToJournal: StepJournalAppender;
 }
 
 /**
@@ -79,6 +113,13 @@ export type SubExecutionDeclaration = {
 	graph: WorkflowGraph;
 	workflow: WorkflowDocument;
 	triggerOutputs?: TriggerOutputs | null;
+	/**
+	 * The sub-execution's own deadline, ISO-8601, from its workflow's settings.
+	 * The engine caps it at the parent's deadline. Missing or `null` means none.
+	 */
+	deadline?: string | null;
+	/** Whether a failure of the sub-execution resolves an error workflow. See `StartExecutionRequest`. */
+	resolveErrorWorkflowOnFailure?: boolean;
 } & SubExecutionMode;
 
 /** Whether the step waits for the sub-execution, and what it completes with if not. */
@@ -96,9 +137,9 @@ export type SubExecutionMode =
 	  };
 
 /**
- * What running a step produced: its output slots, a wait, or a sub-execution.
- * Exclusive — a step that waits has no outputs yet, and the outputs a deadline
- * or a detached sub-execution would emit ride inside the declaration.
+ * What running a step produced: its output slots, a wait, a sub-execution, or
+ * actions. Exclusive — a step that waits has no outputs yet, and the outputs a
+ * deadline or a detached sub-execution would emit ride inside the declaration.
  *
  * The `?: never` members give every branch the same keys, so `result.wait`
  * reads on the union and narrows it — without them a caller could only test
@@ -110,16 +151,25 @@ export type StepExecutionResult =
 			outputs: StepSlots;
 			wait?: never;
 			subExecution?: never;
+			actions?: never;
 	  }
 	| {
 			wait: ExecutorWaitDeclaration;
 			outputs?: never;
 			subExecution?: never;
+			actions?: never;
 	  }
 	| {
 			subExecution: SubExecutionDeclaration;
 			outputs?: never;
 			wait?: never;
+			actions?: never;
+	  }
+	| {
+			actions: ActionsDeclaration;
+			outputs?: never;
+			wait?: never;
+			subExecution?: never;
 	  };
 
 /**
@@ -157,6 +207,61 @@ export interface ExecutionLocation {
  */
 export type ExecutionFilesDeleter = (execution: ExecutionLocation) => Promise<void>;
 
+/** File deleter for a host that writes no binary files. */
+export const noopExecutionFilesDeleter: ExecutionFilesDeleter = async () => {};
+
+/** The execution that failed and is due an error execution, as the engine stored it. */
+export interface ErrorWorkflowSource {
+	executionId: string;
+	workflowId: string;
+	/** The workflow captured at start. The host reads the error workflow settings from it. */
+	workflow: WorkflowDocument;
+	/** The host mode of the caller context. */
+	hostMode: string;
+	/** Whether it is a sub-execution. A sub-execution is never an error execution, even when hostMode === "error". */
+	hasParent: boolean;
+	/** The first failed step by settle time. Absent when the execution failed without a failed step. */
+	failedStep?: {
+		nodeName: string;
+		/** Without `stack`, because the host does not read it. */
+		error: Omit<StepError, 'stack'>;
+	};
+}
+
+/** What the host returns for an error workflow to start. The host minted the execution id. */
+export interface ErrorWorkflowStart {
+	kind: 'start';
+	executionId: string;
+	workflowId: string;
+	graph: WorkflowGraph;
+	workflow: WorkflowDocument;
+	triggerOutputs: TriggerOutputs | null;
+	callerContext: CallerContext;
+	/** Whether a failure of the error execution resolves an error workflow of its own. */
+	resolveErrorWorkflowOnFailure: boolean;
+	/**
+	 * The error execution's own deadline, ISO-8601, from its workflow's settings.
+	 * Missing or `null` means none.
+	 */
+	deadline?: string | null;
+}
+
+/** No error workflow runs. The decision is final, so the engine does not ask again. */
+export interface ErrorWorkflowNone {
+	kind: 'none';
+	reason: string;
+}
+
+export type ErrorWorkflowResolution = ErrorWorkflowStart | ErrorWorkflowNone;
+
+/**
+ * Resolves the error workflow of an ended execution. Throws on a transient
+ * failure, and the engine asks again later.
+ */
+export type ErrorWorkflowResolver = (
+	source: ErrorWorkflowSource,
+) => Promise<ErrorWorkflowResolution>;
+
 export interface ExternalDependencies {
 	/** Executes `v1-node` steps — supplied by the host in integrated mode. */
 	v1StepExecutor?: IStepExecutor;
@@ -164,8 +269,13 @@ export interface ExternalDependencies {
 	lifecycleEventCallback?: LifecycleEventCallback;
 	/**
 	 * Deletes the binary files of a pruned execution. The engine has no store of
-	 * its own, so the host that owns the store deletes them. A host that runs no
-	 * `v1-node` steps writes no files and can omit it.
+	 * its own, so the host that owns the store deletes them. Required when
+	 * retention is on. A host that writes no files passes `noopExecutionFilesDeleter`.
 	 */
 	deleteExecutionFiles?: ExecutionFilesDeleter;
+	/**
+	 * Resolves the error workflow of an ended execution. Without it, the engine
+	 * starts no error execution and clears every pending one.
+	 */
+	resolveErrorWorkflow?: ErrorWorkflowResolver;
 }

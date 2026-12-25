@@ -119,7 +119,7 @@ describe('ChatInputBase', () => {
 	});
 
 	it('switches Stop independently of composer tools when requested', async () => {
-		const { getByTestId, queryByTestId, rerender, emitted } = renderComponent({
+		const { getByTestId, queryByTestId, getByText, rerender, emitted } = renderComponent({
 			props: makeProps({
 				isStreaming: true,
 				canSubmit: false,
@@ -137,11 +137,12 @@ describe('ChatInputBase', () => {
 		expect(getByTestId('chat-input-voice-button')).toHaveAccessibleDescription(
 			'Stop the response to dictate',
 		);
-		expect(
-			document.getElementById(
-				getByTestId('chat-input-voice-button').getAttribute('aria-describedby')!,
-			),
-		).toBeVisible();
+		// Screen readers get the reason, but it does not show under the input.
+		expect(getByText('Stop the response to dictate')).toHaveStyle({
+			position: 'absolute',
+			width: '1px',
+			overflow: 'hidden',
+		});
 
 		await rerender({ isStreaming: false, showStopButton: true });
 		expect(getByTestId('instance-ai-stop-button')).toBeEnabled();
@@ -213,15 +214,28 @@ describe('ChatInputBase', () => {
 		expect(emitted().submit).toBeFalsy();
 	});
 
-	it('should emit tab on Tab keydown', () => {
+	it('should emit tab on Tab keydown when the host accepts Tab', () => {
+		const { getByRole, emitted } = renderComponent({
+			props: makeProps({ acceptsTab: true }),
+		});
+
+		const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+		getByRole('textbox').dispatchEvent(tab);
+
+		expect(emitted().tab).toBeTruthy();
+		expect(tab.defaultPrevented).toBe(true);
+	});
+
+	it('keeps normal Tab navigation when the host does not accept Tab', () => {
 		const { getByRole, emitted } = renderComponent({
 			props: makeProps(),
 		});
 
-		const textarea = getByRole('textbox');
-		textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+		const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+		getByRole('textbox').dispatchEvent(tab);
 
-		expect(emitted().tab).toBeTruthy();
+		expect(emitted().tab).toBeFalsy();
+		expect(tab.defaultPrevented).toBe(false);
 	});
 
 	it('should disable send button when canSubmit is false', () => {

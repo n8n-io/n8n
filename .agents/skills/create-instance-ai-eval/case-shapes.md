@@ -498,6 +498,11 @@ becoming a message the transcript builder would silently drop.
 
 #### `agents` — "here's an agent you already built, now change it"
 
+> To run the seeded Agent itself against a simulated user, with no assistant
+> turn (a case with `agentRun`), see
+> [create-agent-runtime-eval](../create-agent-runtime-eval/SKILL.md). This
+> section covers seeds that the assistant then changes.
+
 An n8n **Agent** is not a workflow, so it has its own slot: a project-scoped
 resource with a config *plus authored skill bodies*. Declare it and the restore
 creates it at its pinned id in the thread's project, with its skills, before the
@@ -610,8 +615,7 @@ Things worth knowing:
 - **Rules are checked at case load**: ids of at least 8 characters, unique; every
   `parentFolderId` names a declared folder; no cycles; trimmed names that pass n8n's
   folder-name rules; at most 20 folders.
-- **Needs a licensed instance** (`feat:folders`) with
-  `N8N_INSTANCE_AI_FOLDER_EXPLORATION_ENABLED=true`. An unlicensed instance fails the
+- **Needs a licensed instance** (`feat:folders`). An unlicensed instance fails the
   restore with a hint rather than running the case without its folder. Locally, after
   `/rest/e2e/reset`: `PATCH /rest/e2e/feature {"feature":"feat:folders","enabled":true}`.
 - **Keep it on disk for now.** The LangTracer case-write API does not store

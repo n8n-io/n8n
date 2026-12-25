@@ -7,6 +7,7 @@ import { $, echo, chalk, fs, tmpdir } from 'zx';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseAllDocuments } from 'yaml';
+import { workspace } from './production-closure.mjs';
 
 $.verbose = false;
 process.env.FORCE_COLOR = '1';
@@ -15,14 +16,17 @@ const IMAGE = process.env.SMOKE_IMAGE || 'n8nio/n8n:local';
 // Runners images to exec-check. Tracks DOCKER_BUILD_DISTROLESS so the same
 // flag drives both build and check. SMOKE_RUNNERS_IMAGES (comma-separated)
 // overrides both.
-const RUNNERS_IMAGES = process.env.SMOKE_RUNNERS_IMAGES
-	? process.env.SMOKE_RUNNERS_IMAGES.split(',')
-			.map((s) => s.trim())
-			.filter(Boolean)
-	: [
-			'n8nio/runners:local',
-			...(process.env.DOCKER_BUILD_DISTROLESS === 'true' ? ['n8nio/runners:local-distroless'] : []),
-		];
+const RUNNERS_IMAGES =
+	process.env.SMOKE_RUNNERS_IMAGES !== undefined
+		? process.env.SMOKE_RUNNERS_IMAGES.split(',')
+				.map((s) => s.trim())
+				.filter(Boolean)
+		: [
+				'n8nio/runners:local',
+				...(process.env.DOCKER_BUILD_DISTROLESS === 'true'
+					? ['n8nio/runners:local-distroless']
+					: []),
+			];
 const TIMEOUT = '45s';
 // Matches an n8n runtime image ref (e.g. `n8nio/n8n:2.4.4`, `ghcr.io/n8n-io/n8n@sha256:…`)
 // but not sidecars like `n8nio/runners:…` or controller images that happen to contain "n8n".
@@ -95,7 +99,7 @@ async function runWorkspaceDedupCheck() {
 			// pnpm names an injected workspace package after its `file:` path, which the
 			// dedicated-lockfile deploy writes as an absolute URL:
 			// `<name>@file++++home+runner+…+packages+<dir>_<hash>`.
-			const match = entry.match(/^(.+?)@file\+.*packages\+/);
+			const match = entry.match(workspace);
 			if (!match) continue;
 			const pkg = match[1].replace('+', '/');
 			variants.set(pkg, [...(variants.get(pkg) ?? []), entry]);
@@ -139,6 +143,7 @@ const DOCKER_SCRIPTS_DIR = path.resolve(
 	'../.github/scripts/docker',
 );
 const IMAGE_SCRIPT_CHECKS = [
+	['global npm modules load in image', 'global-npm-smoke-check.mjs', 'root'],
 	['kafka native binding loads in image', 'kafka-native-smoke-check.mjs'],
 	['Edit Image native bindings and fonts work in image', 'edit-image-native-smoke-check.mjs'],
 	['native addons work and no build toolchain in image', 'native-addons-smoke-check.mjs'],
@@ -147,15 +152,44 @@ const EXPECTED_PNPM_VERSION = (
 	await fs.readJson(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../package.json'))
 ).packageManager.replace('pnpm@', '');
 
-async function runImageScriptCheck([name, script]) {
+async function runImageScriptCheck([name, script, user]) {
+	const flags = user ? ['--user', user] : [];
 	try {
 		await $({
 			timeout: TIMEOUT,
-		})`docker run --rm --entrypoint node -v ${`${path.join(DOCKER_SCRIPTS_DIR, script)}:/tmp/check.mjs:ro`} ${IMAGE} /tmp/check.mjs`;
+		})`docker run --rm ${flags} --entrypoint node -v ${`${path.join(DOCKER_SCRIPTS_DIR, script)}:/tmp/check.mjs:ro`} ${IMAGE} /tmp/check.mjs`;
 		echo(chalk.green(`✓ ${name}`));
 		return true;
 	} catch (err) {
 		return reportFailure(name, err);
+	}
+}
+
+// Private nodes load n8n-workflow from the app. Community packages install in
+// the user's data directory, not the global npm directory.
+async function runNodeExtensionCheck() {
+	const name = 'private and community node dependencies load as node';
+	const script = `
+		cd /tmp
+		export NODE_PATH=/usr/local/lib/node_modules/n8n/node_modules
+		node -e "require('n8n-workflow')"
+		mkdir fixture
+		echo '{"name":"n8n-nodes-smoke","version":"1.0.0"}' > fixture/package.json
+		echo 'module.exports = 42' > fixture/index.js
+		npm pack --offline --silent ./fixture
+		mkdir -p ~/.n8n/nodes
+		cd ~/.n8n/nodes
+		npm install --offline /tmp/n8n-nodes-smoke-1.0.0.tgz
+		node -e "require('node:assert').strictEqual(require('n8n-nodes-smoke'), 42)"
+	`;
+	try {
+		await $({
+			timeout: TIMEOUT,
+		})`docker run --rm --network none --user node --entrypoint sh ${IMAGE} -ec ${script}`;
+		echo(chalk.green(`✓ ${name}`));
+		return true;
+	} catch (error) {
+		return reportFailure(name, error);
 	}
 }
 
@@ -196,24 +230,24 @@ async function runRunnersPnpmCheck(image) {
 	}
 }
 
-// Derived images add packages with `pnpm add` in the JS runner directory (docs:
-// "Adding extra dependencies"). pnpm prunes packages the recorded importer no
-// longer needs, so a deploy that records the closure differently makes this
-// delete the runner instead of extending it. Fails when pnpm cannot run, prunes,
-// or the added package and the runner no longer both resolve.
-// `minimum-release-age=0` mirrors the Dockerfile: the check is about the closure
-// shape, not about how fresh the latest uuid is.
+// Derived images add packages in a separate virtual store. The deployed store
+// must stay intact, and both the runner and the added packages must resolve.
 const RUNNER_JS_DIR = '/opt/runners/task-runner-javascript';
+const SIX_WHEEL =
+	'six==1.17.0 --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274';
 
 async function runRunnersExtensionCheck(image) {
-	const name = `pnpm add extends the JS runner in ${image}`;
+	const name = `pnpm and uv extend the JS and Python runners in ${image}`;
 	const script = [
 		`cd ${RUNNER_JS_DIR}`,
 		'before=$(ls node_modules/.pnpm | wc -l)',
-		'pnpm add uuid --save-prod --no-lockfile --config.minimum-release-age=0',
+		'pnpm add moment uuid --config.minimum-release-age=4320',
 		'after=$(ls node_modules/.pnpm | wc -l)',
-		'[ "$after" -gt "$before" ] || { echo "pnpm add pruned the closure: $before -> $after packages"; exit 1; }',
-		`node -e "require('uuid'); require('moment'); require.resolve('n8n-core')"`,
+		'[ "$after" -eq "$before" ] || { echo "pnpm add changed the deployed store: $before -> $after packages"; exit 1; }',
+		"node -e \"require('uuid').v4(); require('moment').utc(); require.resolve('n8n-core')\"",
+		'cd /opt/runners/task-runner-python',
+		`echo '${SIX_WHEEL}' | uv pip install --verify-hashes --only-binary :all: -r -`,
+		'.venv/bin/python -I -c "import six, src.main; assert six.PY3"',
 	].join(' && ');
 	try {
 		await $({
@@ -262,9 +296,10 @@ const ok = (
 	await Promise.all([
 		...invocations.map(run),
 		runWorkspaceDedupCheck(),
+		runNodeExtensionCheck(),
 		...IMAGE_SCRIPT_CHECKS.map(runImageScriptCheck),
 		...RUNNERS_IMAGES.map(runRunnersInterpreterCheck),
-		// The distroless image ships no shell or pnpm; only the standard image is extendable.
+		// Only the Alpine and Debian runners ship a shell, pnpm and uv.
 		...RUNNERS_IMAGES.filter((image) => !image.endsWith('-distroless')).map(runRunnersPnpmCheck),
 		...RUNNERS_IMAGES.filter((image) => !image.endsWith('-distroless')).map(
 			runRunnersExtensionCheck,

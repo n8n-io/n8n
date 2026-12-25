@@ -1,17 +1,19 @@
 import type { AgentIntegrationConfig, ImportedAgentChannel } from '@n8n/api-types';
 import { ProjectScopeService, UrlService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
-import { BadRequestError, ForbiddenError, UserError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError, UnexpectedError, UserError } from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
 
 import { AgentConfigService } from '@/modules/agents/agent-config.service';
 import { AgentConfigPreparationService } from '@/modules/agents/agent-config-preparation.service';
 import { AgentPolicyService } from '@/modules/agents/agent-policy.service';
+import { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
 import { AgentPublishService } from '@/modules/agents/agent-publish.service';
 import { AgentsService } from '@/modules/agents/agents.service';
 import { AgentsSettingsService } from '@/modules/agents/agents-settings.service';
 import type { CompleteAgentDefinition } from '@/modules/agents/utils/agent-definition';
 import type { ProjectAgent } from '@/modules/agents/entities/agent.entity';
+import { composeJsonConfig } from '@/modules/agents/json-config/agent-config-composition';
 import {
 	resolveImportedChannels,
 	type ImportedChannel,
@@ -23,6 +25,7 @@ import { AgentImportMatchService } from './agent-import-match.service';
 import {
 	requiredAgentScopes,
 	type AgentImportMatchContext,
+	type ResolvedAgentSkillRefs,
 	type AgentImportPlan,
 	type AgentImportIssue,
 	type AgentPlanItem,
@@ -30,9 +33,7 @@ import {
 	type PersistedAgentOutcome,
 } from './agent-import.types';
 import { LayoutConflictPolicy, type ImportEntityProperties } from '../../n8n-packages.types';
-import type { SerializedSkill } from '../../spec/serialized/skill.schema';
 import { decideImportConflictAction } from '../import-conflict-policy';
-import { SkillImporter } from '../skill/skill-importer';
 import { decideWorkflowArchiveTransition } from '../workflow/workflow-archive-transition';
 import { derivePublishedState } from '../workflow/workflow-published-state';
 import { decidePublishingAction } from '../workflow/workflow-publishing-policy';
@@ -53,14 +54,13 @@ export class AgentImporter {
 		private readonly publishService: AgentPublishService,
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly settingsService: AgentsSettingsService,
-		private readonly skillImporter: SkillImporter,
 		private readonly urlService: UrlService,
+		private readonly skillRefs: AgentSkillRefsService,
 	) {}
 
 	async plan(
 		context: AgentImportMatchContext,
 		agents: PreparedAgent[],
-		skills: SerializedSkill[],
 		options: AgentImportOptions,
 	): Promise<AgentImportPlan> {
 		const plan: AgentImportPlan = {
@@ -97,15 +97,6 @@ export class AgentImporter {
 		const active = plan.items.filter(({ action }) => action !== 'skip');
 		if (active.length > 0) await this.settingsService.assertEnabled();
 		for (const item of active) plan.issues.push(...agentBodyIssues(item));
-		const skillPlan = await this.skillImporter.plan(
-			context,
-			plan.items,
-			skills,
-			options.conflictPolicy,
-		);
-		plan.skills = skillPlan.plan;
-		plan.issues.push(...skillPlan.issues);
-		for (const item of plan.items) useSkillCopies(item, skillPlan.copyIds);
 		return plan;
 	}
 
@@ -154,14 +145,16 @@ export class AgentImporter {
 	async apply(
 		context: AgentImportMatchContext,
 		plan: AgentImportPlan,
+		agentSkillRefs?: ResolvedAgentSkillRefs,
 	): Promise<PersistedAgentOutcome[]> {
 		const outcomes: PersistedAgentOutcome[] = [];
+		if (
+			plan.items.some((item) => item.action !== 'skip' && !agentSkillRefs?.has(item.sourceAgentId))
+		) {
+			throw new UnexpectedError('Resolved Skill references are required before importing Agents.');
+		}
 		// The project has been created. Pending-project planning grants no apply-time exception.
-		await this.assertScopes(
-			{ ...context, projectPendingCreation: false },
-			requiredAgentScopes(plan),
-		);
-		if (plan.skills) await this.skillImporter.applyShared(context.user, plan.skills);
+		await this.assertCanApply(context, plan);
 		for (const item of plan.items) {
 			if (item.action === 'skip') {
 				outcomes.push({
@@ -172,14 +165,18 @@ export class AgentImporter {
 				continue;
 			}
 			const definition = completeDefinition(item);
+			const resolved = agentSkillRefs?.get(item.sourceAgentId);
+			if (definition.config) {
+				definition.config = {
+					...definition.config,
+					skills: resolved?.refs,
+				};
+			}
 			const options = {
 				metadata: {
 					availableInMCP: item.availableInMCP,
 				},
 				plannedDestinations: plan.plannedDestinations,
-				writeSkills: plan.skills
-					? this.skillImporter.writerFor(plan.skills, item.sourceAgentId)
-					: undefined,
 			};
 			let agent: ProjectAgent;
 			if (item.action === 'create') {
@@ -201,6 +198,7 @@ export class AgentImporter {
 						...options,
 						// Shared skill writes do not change the revision of the Agents that follow them.
 						expectedRevision: item.existing.revision,
+						followedSkillChanged: resolved?.followedSkillChanged,
 						allowArchivedUpdate: item.existing.isArchived,
 					},
 				);
@@ -219,6 +217,7 @@ export class AgentImporter {
 				agent,
 				sourceAgentId: item.sourceAgentId,
 				publishingAction: item.publishingAction,
+				skillRefs: resolved?.refs.length ? await this.skillRefs.refsForDraft(agent, {}) : [],
 				channels,
 				...(channels.some(({ status }) => status === 'setup-required')
 					? { blockedFromPublish: 'channel-setup-required' as const }
@@ -339,11 +338,22 @@ export class AgentImporter {
 			if (id !== tool.descriptor.name)
 				throw new UserError(`Custom tool "${id}" must use its descriptor name as its ID.`);
 		}
+		const previousConfig = item.existing
+			? composeJsonConfig(item.existing, await this.skillRefs.refsForDraft(item.existing, {}))
+			: null;
 		const definition = await this.configPreparation.validateDefinition(
 			item.sourceAgentId,
 			completeDefinition(item),
+			previousConfig,
 		);
 		return { ...item, config: definition.config };
+	}
+
+	async assertCanApply(context: AgentImportMatchContext, plan: AgentImportPlan): Promise<void> {
+		await this.assertScopes(
+			{ ...context, projectPendingCreation: false },
+			requiredAgentScopes(plan),
+		);
 	}
 
 	private async assertScopes(context: AgentImportMatchContext, scopes: Scope[]): Promise<void> {
@@ -366,15 +376,6 @@ function withImportedChannels<T extends PreparedAgent & { channels: ImportedChan
 	if (!item.config || !source) return item;
 	const { integrations, channels } = resolveImportedChannels(destination, source);
 	return { ...item, config: { ...item.config, integrations }, channels };
-}
-
-/** Points the skill refs of the Agent to the copies that the import uses. */
-function useSkillCopies(item: AgentPlanItem, copyIds: Map<string, string>): void {
-	if (!item.config?.skills) return;
-	item.config.skills = item.config.skills.map((ref) => ({
-		...ref,
-		id: copyIds.get(ref.id) ?? ref.id,
-	}));
 }
 
 function completeDefinition(item: PreparedAgent): CompleteAgentDefinition {

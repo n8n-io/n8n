@@ -7,7 +7,8 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { DEBOUNCE_TIME, VIEWS } from '@/app/constants';
+import { DEBOUNCE_TIME } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { PROJECT_DATA_TABLES, DATA_TABLE_VIEW } from '@/features/core/dataTable/constants';
 import {
 	CHAT_CONVERSATION_VIEW,
@@ -170,6 +171,7 @@ export function useCommandBar() {
 	const navigationGroups = computed<CommandGroup[]>(() => {
 		const groups = [
 			workflowNavigationGroup,
+			instanceAiCommandGroup,
 			agentNavigationGroup,
 			projectNavigationGroup,
 			credentialNavigationGroup,
@@ -182,7 +184,9 @@ export function useCommandBar() {
 	const actionGroups = computed<CommandGroup[]>(() => [
 		...contextualGroups.value,
 		instanceAiCommandGroup,
-		...navigationGroups.value.filter((group) => group !== nodeCommandGroup),
+		...navigationGroups.value.filter(
+			(group) => group !== nodeCommandGroup && group !== instanceAiCommandGroup,
+		),
 		executionNavigationGroup,
 		contextCommandGroup,
 		genericCommandGroup,
@@ -422,6 +426,7 @@ export function useCommandBar() {
 			command_id: item.id,
 			command_section: item.section,
 			view: routeName.value,
+			tab: activeTab.value,
 			parent_command_id: scope.value?.id,
 		});
 	}

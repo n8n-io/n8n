@@ -3,7 +3,7 @@ import type {
 	ApplySelectionDto,
 	ContinueApplySelectionDto,
 	PromoteSelectionRequestDto,
-	PromoteSelectionResultDto,
+	PromotePackageResultDto,
 	PromotionDirection,
 	PromotionInstanceApplyPreview,
 	PromotionPreview,
@@ -11,6 +11,7 @@ import type {
 	PromotionResourceDetailsRequestDto,
 	PromotionReviewChanges,
 	PromotionReviewDetailsRequestDto,
+	PromotionSettings,
 } from '@n8n/api-types';
 import type { IRestApiContext, PublicApiContext } from '@n8n/rest-api-client';
 import { makePublicApiRequest, makeRestApiRequest } from '@n8n/rest-api-client';
@@ -90,7 +91,7 @@ export async function promoteProjectSelection(
 	context: PublicApiContext,
 	projectId: string,
 	payload: PromoteSelectionRequestDto,
-): Promise<PromoteSelectionResultDto> {
+): Promise<PromotePackageResultDto> {
 	return await makePublicApiRequest(
 		context,
 		'POST',
@@ -125,4 +126,16 @@ export async function continueApplyProjectSelection(
 		`/promotions/projects/${projectId}/apply/continue`,
 		payload,
 	);
+}
+
+export async function getPromotionSettings(context: PublicApiContext): Promise<PromotionSettings> {
+	return await makePublicApiRequest(context, 'GET', '/promotions/settings');
+}
+
+/** Sends only the changed settings, so another admin's newer change to the others stays. */
+export async function updatePromotionSettings(
+	context: PublicApiContext,
+	changes: Partial<PromotionSettings>,
+): Promise<PromotionSettings> {
+	return await makePublicApiRequest(context, 'PATCH', '/promotions/settings', changes);
 }

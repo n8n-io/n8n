@@ -18,8 +18,8 @@ import { useDraftWorkflowPreviewEnabled } from '@/experiments/instanceAiDraftWor
 import { currentSentence } from '../../shared/thinking.utils';
 
 import { useSteadyValue } from './useSteadyValue';
-import { ThinkingWordKey } from './useThinkingWords';
-import { getAgentActivityKey, getAgentSectionTitle, isActiveBuilderAgent } from '../builderAgents';
+import { ThinkingWordKey } from '../../shared/composables/useThinkingWords';
+import { getAgentActivityKey, getAgentSectionTitle } from '../builderAgents';
 import { useToolLabel } from '../toolLabels';
 
 export interface RunActivity {
@@ -134,6 +134,7 @@ function findWaitingConfirmation(node: InstanceAiAgentNode): InstanceAiConfirmat
 }
 
 function waitingLabelKey(confirmation: InstanceAiConfirmation): BaseTextKey {
+	if (confirmation.setupRequests?.length) return 'instanceAi.activity.waiting.setup';
 	if (confirmation.credentialRequests?.length || confirmation.credentialFlow) {
 		return 'instanceAi.activity.waiting.credentials';
 	}
@@ -261,7 +262,8 @@ export function useRunActivity() {
 			.find(
 				(m) =>
 					m.role === 'assistant' &&
-					(m.isStreaming || (m.agentTree?.children.some(isActiveBuilderAgent) ?? false)),
+					(m.isStreaming ||
+						(m.agentTree?.children.some((child) => child.status === 'active') ?? false)),
 			);
 		if (!lastMsg?.agentTree) return thinking();
 

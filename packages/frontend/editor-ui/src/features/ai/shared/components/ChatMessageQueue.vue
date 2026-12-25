@@ -12,6 +12,7 @@ import {
 	N8nTooltip,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { chatTokensToPlainText } from '@n8n/utils/chat-tokens';
 import type { ChatMessageQueueSteerAction, ChatMessageQueueItem } from './chatMessageQueue.types';
 
 const props = defineProps<{
@@ -103,6 +104,7 @@ watch(
 			<N8nScrollArea
 				as-child
 				type="hover"
+				edge-fade="y"
 				max-height="calc(var(--height--lg) * 5)"
 				:class="$style.queueScrollArea"
 			>
@@ -152,9 +154,9 @@ watch(
 								aria-hidden="true"
 								:class="$style.queueIcon"
 							/>
-							<div :class="$style.queuePreview" :title="item.message">
+							<div :class="$style.queuePreview" :title="chatTokensToPlainText(item.message)">
 								<N8nText v-if="item.message" bold step="xs" color="text-light">{{
-									item.message
+									chatTokensToPlainText(item.message)
 								}}</N8nText>
 							</div>
 							<N8nHoverCard v-if="item.attachmentNames?.length" side="top">
@@ -244,7 +246,6 @@ watch(
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/motion';
 @use '@n8n/design-system/css/mixins/utils';
-@use '@n8n/design-system/css/mixins/mixins';
 
 .messageQueueEntrance {
 	@include motion.fade-in-up;
@@ -253,7 +254,6 @@ watch(
 .queueScrollArea {
 	min-height: 0;
 	height: auto;
-	@include mixins.scroll-mask(bottom);
 }
 
 .backgroundJobList {

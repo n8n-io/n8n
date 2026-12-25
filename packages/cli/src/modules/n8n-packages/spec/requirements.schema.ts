@@ -17,7 +17,7 @@ export const packageCredentialRequirementSchema = z
 		for (const field of ['name', 'type'] as const) {
 			if (credential[field] === undefined) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					path: [field],
 					message: `Credential ${field} is required for workflow consumers`,
 				});
@@ -58,7 +58,7 @@ export const packageTagRequirementSchema = z.object({
 export const packageNodeTypeRequirementSchema = z.object({
 	type: z.string().min(1),
 	// `finite()`: JSON like `1e999` parses to Infinity (mirrors the workflow node schema).
-	typeVersion: z.number().finite(),
+	typeVersion: z.number(),
 	...requirementUsage,
 });
 
@@ -84,7 +84,7 @@ function assertNoDuplicateKey<T>(
 		const key = keyOf(entry);
 		if (seen.has(key)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `Duplicate ${label}: ${key}`,
 			});
 		}

@@ -1,6 +1,7 @@
 import { resolveMcpRegistryConnection } from '../mcp-registry-connection';
 import {
 	AI_GATEWAY_MCP_SLUG_PREFIX,
+	isAiGatewayAction,
 	isAiGatewayMcpServer,
 	type McpRegistryAiGatewayPair,
 	type McpRegistryServer,
@@ -13,6 +14,8 @@ function findPair(
 	canLoad: (server: McpRegistryServer) => boolean,
 ): { twinSlug: string; pair: McpRegistryAiGatewayPair } | undefined {
 	if (!isAiGatewayMcpServer(server) || !server.slug.startsWith(AI_GATEWAY_MCP_SLUG_PREFIX)) return;
+	// An action is its own server, even when a registry row has the same name.
+	if (isAiGatewayAction(server)) return;
 	const twin = activeBySlug.get(server.slug.slice(AI_GATEWAY_MCP_SLUG_PREFIX.length));
 	if (!twin || isAiGatewayMcpServer(twin) || !canLoad(twin)) return;
 	const connection = resolveMcpRegistryConnection(server);
