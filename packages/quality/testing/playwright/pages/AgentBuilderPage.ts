@@ -90,6 +90,32 @@ export class AgentBuilderPage extends BasePage {
 			.getByText(name, { exact: true });
 	}
 
+	async openAddTriggerModal(): Promise<void> {
+		await this.getConfiguration()
+			.locator(
+				'[data-testid="agent-triggers-add-trigger"], [data-testid="agent-channels-add-channel"]',
+			)
+			.click();
+	}
+
+	private getTriggerModal(): Locator {
+		return this.page.locator('[data-testid="agent-channel-modal"]');
+	}
+
+	getTriggerCard(name: string): Locator {
+		return this.getTriggerModal()
+			.locator('[data-testid="agent-channel-card"]')
+			.filter({ has: this.page.getByText(name, { exact: true }) });
+	}
+
+	getTriggerCardDescription(name: string): Locator {
+		return this.getTriggerCard(name).locator('[data-testid="agent-channel-description"]');
+	}
+
+	getTriggerCardRequirement(name: string): Locator {
+		return this.getTriggerCard(name).locator('[data-testid="agent-channel-requirement"]');
+	}
+
 	async getConfigurationWidthRatio(): Promise<number> {
 		const layout = await this.getLayout().boundingBox();
 		const configuration = await this.getConfiguration().boundingBox();
