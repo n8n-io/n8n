@@ -1,8 +1,11 @@
+import { EPubLoader } from '@langchain/community/document_loaders/fs/epub';
 import type { Document } from '@langchain/core/documents';
 import type { TextSplitter } from '@langchain/textsplitters';
 import type { IBinaryData, IExecuteFunctions, INode, INodeExecutionData } from 'n8n-workflow';
 import { BINARY_ENCODING, NodeOperationError } from 'n8n-workflow';
-import { Readable } from 'stream';
+import { createWriteStream, existsSync, readdirSync } from 'fs';
+import { tmpdir } from 'os';
+import { Readable, Writable } from 'stream';
 import type { Mock } from 'vitest';
 import type { DeepMockProxy } from 'vitest-mock-extended';
 
@@ -62,6 +65,12 @@ vi.mock('src/utils/loaders/n8n-pdf-loader', () => ({
 		};
 	}),
 }));
+
+// Pass through to the real fs, so a test can make one temporary file write fail
+vi.mock('fs', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('fs')>();
+	return { ...actual, createWriteStream: vi.fn(actual.createWriteStream) };
+});
 
 const getMetadataFiltersValues = helpers.getMetadataFiltersValues as unknown as Mock;
 
@@ -318,6 +327,99 @@ describe('N8nBinaryLoader', () => {
 			const result = await loader.processItem(item, 0);
 
 			expect(result).toEqual([]);
+		});
+	});
+
+	describe('EPUB temporary file', () => {
+		const epubBinaryData: IBinaryData = {
+			mimeType: 'application/epub+zip',
+			data: Buffer.from('epub bytes').toString(BINARY_ENCODING),
+		};
+		const epubItem: INodeExecutionData = { json: {}, binary: { data: epubBinaryData } };
+
+		beforeEach(() => {
+			mockContext.getNodeParameter.mockImplementation((param: string) => {
+				if (param === 'binaryMode') return 'singleFile';
+				if (param === 'loader') return 'epubLoader';
+				return undefined;
+			});
+			mockContext.helpers.assertBinaryData.mockReturnValue(epubBinaryData);
+		});
+
+		const tmpFilePassedToLoader = () => vi.mocked(EPubLoader).mock.calls[0][0] as string;
+
+		it('should remove the temporary file after the EPUB is loaded', async () => {
+			const loader = new N8nBinaryLoader(mockContext, '', 'data');
+			const result = await loader.processItem(epubItem, 0);
+
+			expect(result).toEqual([expect.objectContaining({ pageContent: 'epub content' })]);
+			expect(tmpFilePassedToLoader()).toContain('epub-loader-');
+			expect(existsSync(tmpFilePassedToLoader())).toBe(false);
+		});
+
+		it('should remove the temporary file when the EPUB cannot be loaded', async () => {
+			vi.mocked(EPubLoader).mockImplementationOnce(function () {
+				return {
+					load: vi.fn().mockRejectedValue(new Error('Invalid EPUB')),
+				} as unknown as EPubLoader;
+			});
+
+			const loader = new N8nBinaryLoader(mockContext, '', 'data');
+			await expect(loader.processItem(epubItem, 0)).rejects.toThrow('Invalid EPUB');
+
+			expect(existsSync(tmpFilePassedToLoader())).toBe(false);
+		});
+
+		it('should remove the temporary file when the EPUB cannot be written to it', async () => {
+			const epubTmpFiles = () => readdirSync(tmpdir()).filter((f) => f.startsWith('epub-loader-'));
+			const before = epubTmpFiles();
+			vi.mocked(createWriteStream).mockImplementationOnce(
+				() =>
+					new Writable({
+						write: (_chunk, _encoding, done) => done(new Error('Disk full')),
+					}) as ReturnType<typeof createWriteStream>,
+			);
+
+			const loader = new N8nBinaryLoader(mockContext, '', 'data');
+			await expect(loader.processItem(epubItem, 0)).rejects.toThrow('Disk full');
+
+			expect(createWriteStream).toHaveBeenCalledWith(expect.stringContaining('epub-loader-'));
+
+			expect(EPubLoader).not.toHaveBeenCalled();
+			expect(epubTmpFiles()).toEqual(before);
+		});
+	});
+
+	describe('loaders that read the data directly', () => {
+		const processWith = async (loaderType: string, mimeType: string) => {
+			mockContext.getNodeParameter.mockImplementation((param: string) => {
+				if (param === 'binaryMode') return 'singleFile';
+				if (param === 'loader') return loaderType;
+				return undefined;
+			});
+			const binaryData: IBinaryData = {
+				mimeType,
+				data: Buffer.from('file bytes').toString(BINARY_ENCODING),
+			};
+			mockContext.helpers.assertBinaryData.mockReturnValue(binaryData);
+
+			const loader = new N8nBinaryLoader(mockContext, '', 'data');
+			return await loader.processItem({ json: {}, binary: { data: binaryData } }, 0);
+		};
+
+		it('should process DOCX file', async () => {
+			const result = await processWith(
+				'docxLoader',
+				'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+			);
+
+			expect(result).toEqual([expect.objectContaining({ pageContent: 'docx content' })]);
+		});
+
+		it('should process markdown file with the text loader', async () => {
+			const result = await processWith('textLoader', 'text/markdown');
+
+			expect(result).toEqual([expect.objectContaining({ pageContent: 'text content' })]);
 		});
 	});
 
