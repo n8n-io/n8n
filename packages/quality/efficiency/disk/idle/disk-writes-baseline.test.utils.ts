@@ -9,6 +9,8 @@ const WINDOW_MS = 60_000;
 async function readWriteCounters(container: N8NStack['containers'][number]) {
 	const { exitCode, output } = await container.exec(['cat', '/sys/fs/cgroup/io.stat']);
 	expect(exitCode).toBe(0);
+	expect(output).toMatch(/\bwios=\d+/);
+	expect(output).toMatch(/\bwbytes=\d+/);
 
 	const sum = (field: string) =>
 		[...output.matchAll(new RegExp(`\\b${field}=(\\d+)`, 'g'))].reduce(
@@ -37,6 +39,8 @@ export function runDiskWritesBaseline({
 				const before = await readWriteCounters(main);
 				await sleep(WINDOW_MS);
 				const after = await readWriteCounters(main);
+				expect(after.operations).toBeGreaterThanOrEqual(before.operations);
+				expect(after.bytes).toBeGreaterThanOrEqual(before.bytes);
 
 				const seconds = WINDOW_MS / 1000;
 				const writesPerSecond = (after.operations - before.operations) / seconds;
