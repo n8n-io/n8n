@@ -42,7 +42,7 @@ describe('promotionMissingDependencySchema', () => {
 	});
 
 	it.each([
-		['kind', 'dataTable'],
+		['kind', 'folder'],
 		['group', 'shared'],
 		['reason', 'deleted'],
 	])('rejects an unknown %s', (field, value) => {

@@ -420,6 +420,13 @@ function outsideAccessOnApply({
 			detail: i18n.baseText('promotions.preview.blockers.credential.notUsable'),
 		};
 	}
+	// The data table does not exist where the workflows look for it, so nobody can add it here.
+	if (kind === 'dataTable') {
+		return {
+			status: status('outside'),
+			detail: i18n.baseText('promotions.preview.blockers.dataTable.notFound'),
+		};
+	}
 	const detailKey = kind === 'workflow' ? OUTSIDE_WORKFLOW_DETAILS[reason] : undefined;
 	const detail = detailKey && i18n.baseText(detailKey);
 	// The workflow is on this instance, so the row offers nothing to add.
@@ -796,7 +803,11 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 									</N8nText>
 								</td>
 								<td>
-									<N8nText step="xs" color="text-base">{{ removedColumns(table.changes) }}</N8nText>
+									<N8nText step="xs" color="text-base">{{
+										table.changes.length > 0
+											? removedColumns(table.changes)
+											: i18n.baseText('promotions.preview.dataTable.columnsHidden')
+									}}</N8nText>
 								</td>
 							</tr>
 						</tbody>

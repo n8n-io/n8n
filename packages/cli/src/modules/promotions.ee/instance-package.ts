@@ -37,6 +37,8 @@ export const PROMOTION_EXPORT_DEFAULTS = {
 	includeTags: true,
 	// Archived workflows travel too, so the target archives them instead of removing them.
 	includeArchived: true,
+	// One workflow with a deleted data table must not stop the promotion of all the others.
+	keepMissingDataTableReferences: true,
 	versionPolicy: ExportVersionPolicy.Latest,
 	credentialExportPolicy: CredentialExportPolicy.ExpressionsAndSettings,
 	allowCredentialValueTransfer: true,

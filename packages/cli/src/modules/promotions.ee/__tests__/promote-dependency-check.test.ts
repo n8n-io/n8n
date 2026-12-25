@@ -369,6 +369,35 @@ describe('checkPromoteDependencies', () => {
 		});
 	});
 
+	describe('data tables', () => {
+		it('warns about a data table that the export has no file for', () => {
+			const manifest: PackageManifest = {
+				...exportOf({
+					dataTables: [
+						{ id: 'dt1', name: 'Orders', usedBy: usedBy('wf') },
+						{ id: 'dt-deleted', name: 'dt-deleted', usedBy: usedBy('wf') },
+					],
+				}),
+				dataTables: [
+					{ id: 'dt1', name: 'Orders', target: `${ALPHA.target}/data-tables/orders-dt1` },
+				],
+			};
+
+			expect(check({ manifest })).toEqual({
+				missingDependencies: [],
+				warnings: [
+					{
+						kind: 'dataTable',
+						code: 'missing-on-source',
+						id: 'dt-deleted',
+						name: 'dt-deleted',
+						consumers: CONSUMERS,
+					},
+				],
+			});
+		});
+	});
+
 	describe('variables', () => {
 		const manifest = exportOf({ variables: [{ name: 'region', usedBy: usedBy('wf') }] });
 

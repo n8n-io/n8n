@@ -283,6 +283,7 @@ export class PromotionChangeService {
 				tableProjectId: null,
 			}),
 			this.localEntities.dataTables(
+				user,
 				unindexed.flatMap((key) =>
 					key.startsWith(tablePrefix) ? [key.slice(tablePrefix.length)] : [],
 				),
@@ -342,6 +343,7 @@ export class PromotionChangeService {
 		const localTables =
 			direction === 'apply'
 				? await this.localEntities.dataTables(
+						user,
 						keys.flatMap((key) => {
 							const resource = branchIndex.get(key);
 							return resource?.type === 'dataTable' && !instanceIndex.has(key) ? [resource.id] : [];
@@ -535,6 +537,10 @@ export function toDetail({
 		case 'dataTable': {
 			const detail = { type, ...parseSides(serializedDataTableSchema) };
 			const { before: current, after: incoming } = detail;
+			// Only a table that the user cannot read has a hash without content.
+			if ([before, after].some(({ content, blobSha }) => content === null && blobSha !== null)) {
+				return { ...detail, columnsHidden: true };
+			}
 			if (!current || !incoming) return detail;
 			return { ...detail, dataTableChanges: diffDataTableSchema(incoming, current) };
 		}

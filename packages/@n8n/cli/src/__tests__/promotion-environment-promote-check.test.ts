@@ -54,7 +54,7 @@ const CHECK: PromotionPromoteCheck = {
 
 const WARNINGS = [
 	'Warnings (1)',
-	'These references point to something that does not exist on the source instance.',
+	'These references point to something that does not exist on the source instance, or that you cannot access.',
 	'  Variable "API_URL": used by Weekly report, Invoices',
 ];
 

@@ -91,6 +91,7 @@ function check(
 			instanceWorkflows: new Map(),
 			readableProjectIds: new Set(),
 			callerPolicyDefault: 'workflowsFromSameOwner',
+			dataTableProjectIds: new Map(),
 			...facts,
 		},
 		projectOf: (id) => [ALPHA, BETA].find((project) => project.id === id) ?? { id, name: id },

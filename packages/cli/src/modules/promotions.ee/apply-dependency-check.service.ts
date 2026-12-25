@@ -1,3 +1,5 @@
+import { ModuleRegistry } from '@n8n/backend-common';
+import { DataTableService } from '@n8n/backend-module-data-table';
 import { CredentialsFinderService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -19,7 +21,11 @@ import { ProjectService } from '@/services/project.service.ee';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import type { ApplyDependencyFacts, ReferencedWorkflowState } from './apply-dependency-check';
-import type { CredentialReference, WorkflowReference } from './package-references';
+import type {
+	CredentialReference,
+	DataTableReference,
+	WorkflowReference,
+} from './package-references';
 
 /** Reads what the list of missing dependencies of an Apply needs to know about this instance. */
 @Service()
@@ -33,6 +39,8 @@ export class ApplyDependencyCheckService {
 		private readonly credentialsFinder: CredentialsFinderService,
 		private readonly workflowFinder: WorkflowFinderService,
 		private readonly globalConfig: GlobalConfig,
+		private readonly dataTableService: DataTableService,
+		private readonly moduleRegistry: ModuleRegistry,
 	) {}
 
 	/**
@@ -56,6 +64,7 @@ export class ApplyDependencyCheckService {
 		applied,
 		references,
 		credentialReferences,
+		dataTableReferences,
 		wholeInstance,
 		selectionOpen,
 	}: {
@@ -68,6 +77,8 @@ export class ApplyDependencyCheckService {
 		references: WorkflowReference[];
 		/** The credentials that `applied` reference. */
 		credentialReferences: CredentialReference[];
+		/** The data tables that `applied` reference. */
+		dataTableReferences: DataTableReference[];
 		/** An Apply of the whole instance deletes the team projects that the package lacks. */
 		wholeInstance: boolean;
 		/** The user applies a selection of the plan, which the caller does not know yet. */
@@ -98,6 +109,7 @@ export class ApplyDependencyCheckService {
 			unusableCredentials,
 			credentialNames,
 			readableWorkflowIds,
+			dataTableProjectIds,
 		] = await Promise.all([
 			this.credentialProjectIds(user, missingCredentialProjectIds(plan, inventory), plan),
 			this.readableProjectIds(user, projectIdsOf(holders)),
@@ -113,6 +125,7 @@ export class ApplyDependencyCheckService {
 			this.workflowFinder.findWorkflowIdsWithScopeForUser([...localNames.keys()], user, [
 				'workflow:read',
 			]),
+			this.dataTableProjectIds(dataTableReferences, inventory),
 		]);
 
 		return {
@@ -130,7 +143,24 @@ export class ApplyDependencyCheckService {
 			instanceWorkflows,
 			readableProjectIds,
 			callerPolicyDefault: this.globalConfig.workflows.callerPolicyDefaultOption,
+			dataTableProjectIds,
 		};
+	}
+
+	/**
+	 * Does not depend on what the user can read: a workflow can use a table that the user cannot
+	 * read. The check returns no name and no project of a table.
+	 */
+	private async dataTableProjectIds(
+		references: DataTableReference[],
+		inventory: PackageDirectoryInventory,
+	): Promise<Map<string, string>> {
+		if (!this.moduleRegistry.isActive('data-table')) return new Map();
+		const onBranch = new Set(inventory.dataTables.map(({ dataTable }) => dataTable.id));
+		const tables = await this.dataTableService.findDataTablesByIds(
+			references.map(({ id }) => id).filter((id) => !onBranch.has(id)),
+		);
+		return new Map(tables.map(({ id, projectId }) => [id, projectId]));
 	}
 
 	/**
