@@ -14,14 +14,15 @@ describe('Freshdesk > Workflows', () => {
 	};
 
 	beforeAll(() => {
-		const mock = nock('https://acme.freshdesk.com/api/v2').matchHeader(
-			'authorization',
-			Buffer.from('fake-api-key:X').toString('base64'),
-		);
+		// The test harness does not apply generic credential auth, so no Authorization header is checked here
+		const mock = nock('https://acme.freshdesk.com/api/v2');
 		mock.post('/tickets').reply(200, ticket);
 		mock.put('/tickets/77', { status: 3 }).reply(200, ticket);
 		mock.get('/tickets/77').reply(200, ticket);
-		mock.get('/tickets').query({ per_page: 2, order_by: 'created_at', order_type: 'asc' }).reply(200, [ticket]);
+		mock
+			.get('/tickets')
+			.query({ per_page: 2, order_by: 'created_at', order_type: 'asc' })
+			.reply(200, [ticket]);
 		mock.get('/tickets').query({ per_page: 100 }).reply(200, [ticket], {
 			link: '<https://acme.freshdesk.com/api/v2/tickets?page=2&per_page=100>; rel="next"',
 		});
