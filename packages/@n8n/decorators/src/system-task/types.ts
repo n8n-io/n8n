@@ -37,10 +37,8 @@ export interface SystemTask {
 /**
  * Where a task's occurrences run.
  *
- * A cluster task runs once for the whole cluster, on a main. It runs on the
- * durable scheduler when the scheduler is enabled, and on the leader timer
- * otherwise. An instance task runs in every instance of the types it names,
- * on a timer, with no coordination.
+ * A cluster task runs once for the whole cluster, on a main. An instance task
+ * runs in every instance of the types it names, on a timer, with no coordination.
  */
 export type SystemTaskTarget = ClusterTarget | LeaderTimerTarget | InstanceTarget;
 
@@ -56,7 +54,7 @@ export interface ClusterTarget {
 	readonly instanceTypes?: never;
 }
 
-/** A cluster task that runs on the leader timer only. */
+/** A cluster task that runs on the leader timer only, also when the durable scheduler is enabled. */
 export interface LeaderTimerTarget {
 	readonly scope: 'cluster';
 	readonly scheduler?: never;

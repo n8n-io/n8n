@@ -1,6 +1,5 @@
 import { mockLogger, testDb } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
-import type { SchedulerConfig } from '@n8n/config';
 import {
 	DbLockService,
 	LicenseMetricsRepository,
@@ -60,7 +59,6 @@ describe.skipIf(!isPostgres)('WorkflowStatisticsRollupTask', () => {
 				statisticsService,
 				agentExecutionStatisticsRepository,
 			),
-			mock<SchedulerConfig>({ leaseDurationSeconds: 60 }),
 		);
 	});
 

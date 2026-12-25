@@ -717,7 +717,7 @@ describe('SystemTaskRunner', () => {
 			expect(dummy.runCount).toBe(1);
 		});
 
-		it('keeps a task that has not migrated on its timer', async () => {
+		it('keeps a task with no scheduler options on the leader timer while the scheduler is active', async () => {
 			const { runner, metadata, durableScheduler } = setup(durably);
 			metadata.register(DummySystemTask);
 

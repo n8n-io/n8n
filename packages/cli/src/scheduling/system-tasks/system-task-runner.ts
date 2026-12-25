@@ -177,7 +177,7 @@ export class SystemTaskRunner {
 				name: task.name,
 				schedule,
 			});
-			// The leader timer is deprecated for task authors, but it still runs their tasks.
+			// `ClusterTarget.leaderTimer` is deprecated, but it still applies while the durable scheduler is off.
 			// oxlint-disable-next-line typescript/no-deprecated
 			const { leaderTimer } = target;
 			this.leaderTaskRunner.add(task, schedule, {

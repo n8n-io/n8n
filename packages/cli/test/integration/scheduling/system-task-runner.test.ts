@@ -7,10 +7,11 @@ import { DataSource, ScheduledJobRepository, ScheduledTaskRepository } from '@n8
 import {
 	clusterTarget,
 	intervalFromSeconds,
+	leaderTimerTarget,
 	SystemTask,
 	SystemTaskMetadata,
 } from '@n8n/decorators';
-import type { SystemTaskSchedule } from '@n8n/decorators';
+import type { SystemTaskSchedule, SystemTaskTarget } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { ErrorReporter, InstanceSettings } from 'n8n-core';
 import { Tracing } from 'n8n-core';
@@ -51,7 +52,7 @@ class IntegrationRunnerTask implements SystemTask {
 
 	readonly schedule: SystemTaskSchedule = intervalFromSeconds(3600);
 
-	readonly target = clusterTarget({
+	readonly target: SystemTaskTarget = clusterTarget({
 		scheduler: { retryOnFailure: true },
 		leaderTimer: { runOnTakeover: true },
 	});
@@ -64,6 +65,11 @@ class IntegrationRunnerTask implements SystemTask {
 	}
 }
 
+@SystemTask()
+class LeaderTimerRunnerTask extends IntegrationRunnerTask {
+	readonly target = leaderTimerTarget({ runOnTakeover: true });
+}
+
 type Main = { runner: SystemTaskRunner; scheduler: DurableScheduler };
 
 type MainOptions = {
@@ -71,6 +77,7 @@ type MainOptions = {
 	/** `N8N_SCHEDULER_ENABLED` on this main. */
 	durable: boolean;
 	leader?: boolean;
+	task?: typeof IntegrationRunnerTask;
 };
 
 const LOOPS = { intervalMs: 100, timeoutMs: 20_000 };
@@ -87,7 +94,12 @@ describe('system task runner across mains over one database', () => {
 
 	// Every loop runs each second. The lease is long so a held run is not renewed
 	// while a test backdates its expiry.
-	const buildMain = ({ hostId, durable, leader = true }: MainOptions): Main => {
+	const buildMain = ({
+		hostId,
+		durable,
+		leader = true,
+		task = IntegrationRunnerTask,
+	}: MainOptions): Main => {
 		const base = Container.get(GlobalConfig);
 		const globalConfig = {
 			...base,
@@ -157,7 +169,7 @@ describe('system task runner across mains over one database', () => {
 			eventService,
 		);
 		const metadata = new SystemTaskMetadata();
-		metadata.register(IntegrationRunnerTask);
+		metadata.register(task);
 		const runner = new SystemTaskRunner(
 			logger,
 			metadata,
@@ -258,6 +270,18 @@ describe('system task runner across mains over one database', () => {
 
 		expect(await storedJobs()).toBe(0);
 		expect(await storedOccurrences()).toBe(0);
+	});
+
+	it('removes the stored job of a task that moved to the leader timer on a boot with the durable scheduler on', async () => {
+		await boot({ hostId: 'main-old', durable: true, leader: false });
+		expect(await storedJobs()).toBe(1);
+		expect(await storedOccurrences()).toBe(1);
+
+		await boot({ hostId: 'main-new', durable: true, task: LeaderTimerRunnerTask });
+
+		expect(await storedJobs()).toBe(0);
+		expect(await storedOccurrences()).toBe(0);
+		await retryUntil(() => expect(runs).toEqual([TIMER_RUN]));
 	});
 
 	it("hands a run that outlives its lease to the other main and ignores the stalled main's late finish", async () => {
