@@ -14,6 +14,7 @@ import {
 	NPM_PROVENANCE_PREDICATE_TYPE,
 	type PackageMetadata,
 } from './provenance.js';
+import { canLoadNodes, checkUsableAsTool, loadNodes } from './node-descriptions.js';
 
 // Cap registry/tarball requests; axios has no default timeout, so a stalled
 // connection would otherwise hang the scan indefinitely.
@@ -49,6 +50,7 @@ export const CHECKS = {
 	PROVENANCE: 'provenance',
 	SOURCE_REPOSITORY: 'source',
 	ESLINT: 'eslint',
+	DESCRIPTION: 'description',
 } as const;
 
 export type Check = (typeof CHECKS)[keyof typeof CHECKS];
@@ -655,6 +657,115 @@ const listPublishedFiles = (packageDir: string): string[] => {
 	return packResults.flatMap((packResult) => packResult.files.map((file) => file.path));
 };
 
+const wholeFileFinding = (file: string, rule: string | null, message: string): Finding => ({
+	file,
+	line: 1,
+	column: 1,
+	rule,
+	message,
+	origin: 'package',
+});
+
+/**
+ * Returns the node files in `n8n.nodes` that npm would publish, because the lint
+ * step checked only these. Each other node file gets a warning.
+ */
+const findPublishedNodeFiles = (
+	packageDir: string,
+	packageJson: unknown,
+	publishedJsFiles: readonly string[],
+): { files: string[]; warnings: Finding[] } => {
+	const nodes = field(field(packageJson, 'n8n'), 'nodes');
+	// npm lists normalized paths, and the lint step accepts any path that starts with `dist/`
+	const declaredFiles = (Array.isArray(nodes) ? nodes : [])
+		.filter((file) => typeof file === 'string')
+		.map((file) => path.posix.normalize(file));
+	const published = new Set(publishedJsFiles);
+
+	const files = declaredFiles.filter((file) => published.has(file));
+	const warnings = declaredFiles
+		.filter((file) => !published.has(file))
+		.map((file) =>
+			wholeFileFinding(
+				file,
+				null,
+				fs.existsSync(path.join(packageDir, file))
+					? 'npm would not publish this node file, so the scanner did not check its description.'
+					: 'This node file does not exist. Build the package to check its description.',
+			),
+		);
+	return { files, warnings };
+};
+
+const formatDescriptionFindings = (findings: readonly Finding[]): string =>
+	findings.map((finding) => `${finding.file}\n  ${finding.message}  (${finding.rule})`).join('\n');
+
+/**
+ * Loads the built nodes and checks their descriptions, for rules that need the
+ * whole description. ESLint cannot read a description that the node builds
+ * from other files, for example from spread variables or imported properties.
+ */
+export const checkNodeDescriptions = async (
+	packageDir: string,
+	packageJson: unknown,
+	publishedJsFiles: readonly string[],
+): Promise<AnalysisResult> => {
+	const { files, warnings: fileWarnings } = findPublishedNodeFiles(
+		packageDir,
+		packageJson,
+		publishedJsFiles,
+	);
+	if (files.length === 0) return { passed: true, warnings: fileWarnings };
+
+	let nodes: Awaited<ReturnType<typeof loadNodes>>;
+	try {
+		nodes = await loadNodes(packageDir, files);
+	} catch (error: unknown) {
+		const message = `Could not load the nodes to check their descriptions: ${errorMessage(error)}`;
+		return {
+			passed: true,
+			warnings: [...fileWarnings, wholeFileFinding('package.json', null, message)],
+		};
+	}
+
+	const warnings = [
+		...fileWarnings,
+		...nodes.flatMap((node) =>
+			'error' in node
+				? [
+						wholeFileFinding(
+							node.file,
+							null,
+							`Could not load the node to check its description: ${node.error}`,
+						),
+					]
+				: [],
+		),
+	];
+	const problems = await Promise.all(nodes.map(checkUsableAsTool));
+	const findings = problems
+		.filter((problem) => problem !== null)
+		.map((problem) => wholeFileFinding(problem.file, problem.rule, problem.message));
+
+	if (findings.length === 0) return { passed: true, warnings };
+	return {
+		passed: false,
+		check: CHECKS.DESCRIPTION,
+		message: `Node description violations found: ${findings.length} in the package`,
+		details: formatDescriptionFindings(findings),
+		findings,
+		warnings,
+	};
+};
+
+const withDescriptionResult = (
+	lintResult: AnalysisResult,
+	descriptionResult: AnalysisResult,
+): AnalysisResult => {
+	const warnings = [...(lintResult.warnings ?? []), ...(descriptionResult.warnings ?? [])];
+	return { ...descriptionResult, warnings };
+};
+
 /**
  * Lints a package directory on disk the way a published package is linted, so
  * authors can check it before they submit. npm provenance and the attested
@@ -678,16 +789,27 @@ export const analyzeLocalPackage = async (packageDir: string): Promise<PackageSc
 	}
 
 	stdout.write(`Analyzing "${label}"...`);
-	const result = mergeResults(
+	const lintResult = mergeResults(
 		await lintDirectory(packageDir, SOURCE_FILE_PATTERNS),
 		await lintDirectory(packageDir, [
 			'package.json',
 			...publishedJsFiles.map((file) => glob.escapePath(file)),
 		]),
 	);
+	// Loading a node runs its code, so only a package that passed the lint rules is loaded
+	const result =
+		lintResult.passed && canLoadNodes()
+			? withDescriptionResult(
+					lintResult,
+					await checkNodeDescriptions(packageDir, packageJson, publishedJsFiles),
+				)
+			: lintResult;
 	writeAnalyzed(label, result);
 
-	return { packageName, version, ...result, skippedChecks: LOCAL_SKIPPED_CHECKS };
+	const skippedChecks = canLoadNodes()
+		? LOCAL_SKIPPED_CHECKS
+		: [...LOCAL_SKIPPED_CHECKS, CHECKS.DESCRIPTION];
+	return { packageName, version, ...result, skippedChecks };
 };
 
 export const analyzePackageByName = async (
