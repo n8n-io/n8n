@@ -44,6 +44,7 @@ import {
 import { SourceControlRemoteAheadError } from './source-control-remote-ahead.error';
 import { SourceControlScopedService } from './source-control-scoped.service';
 import { SourceControlStatusService } from './source-control-status.service.ee';
+import type { ExportableTagEntity } from './types/exportable-tags';
 import type { ImportResult } from './types/import-result';
 import type { SourceControlGetStatus } from './types/source-control-get-status';
 import type { SourceControlPreferences } from './types/source-control-preferences';
@@ -834,7 +835,7 @@ export class SourceControlService {
 		type: SourceControlledFile['type'];
 		id?: string;
 		commit?: string;
-	}): Promise<IWorkflowToImport> {
+	}): Promise<IWorkflowToImport & { tags: ExportableTagEntity[] }> {
 		await this.sanityCheck();
 		const context = await this.sourceControlContextFactory.createContext(user);
 		switch (type) {
@@ -852,7 +853,11 @@ export class SourceControlService {
 					`${SOURCE_CONTROL_WORKFLOW_EXPORT_FOLDER}/${id}.json`,
 					commit,
 				);
-				return jsonParse<IWorkflowToImport>(content);
+				return {
+					...jsonParse<IWorkflowToImport>(content),
+					// Git keeps tags in their own file, not in the workflow file.
+					tags: await this.sourceControlImportService.getRemoteWorkflowTags(context, id),
+				};
 			}
 			default:
 				throw new BadRequestError(`Unsupported file type: ${type}`);
