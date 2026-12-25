@@ -82,6 +82,15 @@ const plan = (
 	{ entry, tried, results = [upstream()], skipGate = false, at = now, spec = base, gateHours } = {},
 ) => planTarget(spec, { hcl, results, entry, tried, now: at, skipGate, gateHours, deps });
 
+describe('TARGETS', () => {
+	it('rebuilds only the Alpine base: the Debian base gets its fixes from the snapshot', () => {
+		assert.deepEqual(
+			TARGETS.map((spec) => spec.target),
+			['base'],
+		);
+	});
+});
+
 describe('sourceKeys', () => {
 	it('gives the findings of the pinned OS image, not those of the newest digest', () => {
 		const keys = sourceKeys({
@@ -145,37 +154,6 @@ describe('planTarget: find a rebuild', () => {
 			calls.available.map((call) => `${call.platform}: ${call.pkgs.join(',')}`),
 			['linux/amd64: ', 'linux/arm64: openssh-client-common'],
 		);
-	});
-
-	it('checks the Debian base with the Debian image', async () => {
-		const debian = TARGETS.find((spec) => spec.target === 'base-debian');
-		const debianPin = readPin(hcl, 'DEBIAN_RUNTIME_IMAGE');
-		const client = finding('CVE-6', 'openssh-client', '1:10.0p1-7+deb13u4');
-		const libc = finding('CVE-7', 'libc6');
-		const inherited = [
-			libc,
-			finding('CVE-8', 'zlib1g'),
-			finding('CVE-9', 'openssl-provider-legacy'),
-			finding('CVE-10', 'bash'),
-		];
-		const { deps, calls } = fakes({
-			scans: { [`${debianPin.repository}@${debianPin.digest}`]: [client, ...inherited] },
-			available: new Set(['openssh-client', 'libc6', 'zlib1g', 'openssl-provider-legacy', 'bash']),
-		});
-		const results = [upstream(), upstream('no-upstream-fix', inherited, 'DEBIAN_IMAGE')];
-		const result = await plan(deps, { spec: debian, results });
-		assert.equal(result.dispatch, true);
-		assert.equal(result.entry.pinned, debianPin.ref);
-		assert.deepEqual(result.entry.keys, [
-			'CVE-6 openssh-client',
-			'CVE-7 libc6',
-			'CVE-8 zlib1g',
-			'CVE-9 openssl-provider-legacy',
-		]);
-		assert.equal(calls.available[0].distro, 'debian');
-		assert.equal(calls.available[0].ref, readPin(hcl, 'DEBIAN_IMAGE').ref);
-		assert.ok(calls.distros.length > 0);
-		for (const distro of calls.distros) assert.match(distro, /^debian\/\d+$/);
 	});
 
 	it('does not rebuild when the OS repository has no fix yet', async () => {
@@ -327,22 +305,6 @@ describe('planTarget: follow a rebuild', () => {
 		await plan(deps, { entry: pending() });
 		const current = `alpine/${alpinePin.tag.split('.').slice(0, 2).join('.')}`;
 		assert.deepEqual(new Set(calls.distros), new Set(['alpine/3.1', current]));
-	});
-
-	it('pins the Debian base from its own tag', async () => {
-		const debian = TARGETS.find((spec) => spec.target === 'base-debian');
-		const debianPin = readPin(hcl, 'DEBIAN_RUNTIME_IMAGE');
-		const { deps } = fakes({
-			run: run(),
-			scans: { [`${debianPin.repository}@${debianPin.digest}`]: [openssh, musl] },
-		});
-		const result = await plan(deps, {
-			spec: debian,
-			entry: pending({ pinned: debianPin.ref }),
-			at: now + DAY,
-		});
-		assert.equal(result.change.source, 'DEBIAN_RUNTIME_IMAGE');
-		assert.match(result.change.newest, new RegExp(`^n8nio/base:[0-9.]+-debian-${sha}@`));
 	});
 
 	it('keeps the rebuilt base in the 24-hour gate, then pins it', async () => {

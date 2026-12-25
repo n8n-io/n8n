@@ -27,6 +27,9 @@ import {
 	summarizeReport,
 	gateHoursFromEnv,
 	isFallbackStatus,
+	moveSnapshot,
+	snapshotTime,
+	toSnapshot,
 	isUpstreamGateStatus,
 	notPinnedReason,
 	withNotPinned,
@@ -501,6 +504,27 @@ describe('reviewReasons', () => {
 		assert.deepEqual(reviewReasons({ gateSkipped: true, gateHours: 24 }), [
 			'a manual run skipped the 24-hour gate',
 		]);
+	});
+});
+
+describe('Debian snapshots', () => {
+	const bake = (snapshot) => `variable "DEBIAN_SNAPSHOT" { default = "${snapshot}" }\n`;
+
+	it('writes a snapshot.debian.org timestamp rounded down to the hour, and reads it back', () => {
+		assert.equal(toSnapshot(Date.parse('2026-12-24T13:47:11.500Z')), '20261224T130000Z');
+		assert.equal(snapshotTime('20261224T130000Z'), Date.parse('2026-12-24T13:00:00Z'));
+		assert.ok(Number.isNaN(snapshotTime('2026-12-24')));
+	});
+
+	it('moves the snapshot up to the build time of a new DEBIAN_IMAGE, rounded up, and never back', () => {
+		assert.equal(
+			moveSnapshot(bake('20261123T000000Z'), '2026-12-20T07:30:00Z'),
+			bake('20261220T080000Z'),
+		);
+		assert.equal(
+			moveSnapshot(bake('20261224T000000Z'), '2026-12-20T07:30:00Z'),
+			bake('20261224T000000Z'),
+		);
 	});
 });
 

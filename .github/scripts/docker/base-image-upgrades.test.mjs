@@ -4,18 +4,20 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { readVariable } from './base-image-chain-pr.mjs';
+import { readVariable, setVariable } from './base-image-candidates.mjs';
 import {
 	ALPINE_NEW_PACKAGES,
+	baseFindingsOf,
 	diffUpgrades,
 	parseCandidates,
 	parseUpgrades,
 	pinnedFindings,
+	planDebian,
 	planUpgrades,
 	renderBody,
+	renderSection,
 	renderUpgrades,
 	scopeFindings,
-	setVariable,
 } from './base-image-upgrades.mjs';
 
 const HOUR = 60 * 60 * 1000;
@@ -66,6 +68,25 @@ describe('parseUpgrades and renderUpgrades', () => {
 
 	it('stops at an entry that is not pkg>=version', () => {
 		assert.throws(() => parseUpgrades('busybox=1.38.0-r13'), /busybox=1\.38\.0-r13 is not/);
+	});
+
+	it('reads and writes the pkg=version entries of Debian, with epochs and tildes', () => {
+		const upgrades = parseUpgrades('libssl3t64=3.5.10-1~deb13u1 git=1:2.47.3-0+deb13u1', '=');
+		assert.deepEqual(
+			[...upgrades],
+			[
+				['libssl3t64', '3.5.10-1~deb13u1'],
+				['git', '1:2.47.3-0+deb13u1'],
+			],
+		);
+		assert.equal(
+			renderUpgrades(upgrades, '='),
+			'git=1:2.47.3-0+deb13u1 libssl3t64=3.5.10-1~deb13u1',
+		);
+		assert.throws(
+			() => parseUpgrades('libc6>=2.41', '='),
+			/libc6>=2\.41 is not <package>=<version>/,
+		);
 	});
 });
 
@@ -184,6 +205,109 @@ describe('planUpgrades', () => {
 	});
 });
 
+describe('planDebian', () => {
+	const libc = {
+		...finding('CVE-7', 'libc6', '2.41-12+deb13u7'),
+		platforms: ['linux/amd64', 'linux/arm64'],
+	};
+	const git = {
+		...finding('CVE-8', 'git', '1:2.47.3-0+deb13u2'),
+		platforms: ['linux/amd64', 'linux/arm64'],
+	};
+	/** The candidates of the snapshot on both platforms: package -> [version, fixed versions]. */
+	const snapshot = (entries) => {
+		const candidates = new Map(
+			Object.entries(entries).map(([pkg, [version, fixed]]) => [pkg, { version, fixed }]),
+		);
+		return new Map([
+			['linux/amd64', candidates],
+			['linux/arm64', candidates],
+		]);
+	};
+	const debian = (overrides) =>
+		planDebian({
+			currentSnapshot: '20261210T000000Z',
+			current: new Map(),
+			baseFindings: [libc, git],
+			findings: [libc],
+			available: snapshot({}),
+			candidate: '20261223T120000Z',
+			imageCreated: Date.parse('2026-11-23T00:00:00Z'),
+			...overrides,
+		});
+
+	it('moves the snapshot when it fixes a finding of the base, and pins the inherited packages', () => {
+		const plan = debian({
+			available: snapshot({
+				libc6: ['2.41-12+deb13u7', ['2.41-12+deb13u7']],
+				git: ['1:2.47.3-0+deb13u2', ['1:2.47.3-0+deb13u2']],
+			}),
+		});
+		assert.equal(plan.snapshot, '20261223T120000Z');
+		// git is a package that the base installs: the new snapshot fixes it, with no entry.
+		assert.equal(renderUpgrades(plan.upgrades, '='), 'libc6=2.41-12+deb13u7');
+		assert.deepEqual(
+			plan.fixes.map((f) => f.pkg),
+			['libc6', 'git'],
+		);
+	});
+
+	it('keeps the snapshot and the list while no fix passed the gate', () => {
+		const plan = debian({ current: new Map([['libc6', '2.41-12+deb13u6']]) });
+		assert.equal(plan.snapshot, '20261210T000000Z');
+		assert.equal(renderUpgrades(plan.upgrades, '='), 'libc6=2.41-12+deb13u6');
+		// The OS image has the fix now: the entry leaves the list.
+		assert.equal(
+			debian({ current: new Map([['libc6', '2.41-12+deb13u6']]), findings: [] }).upgrades.size,
+			0,
+		);
+	});
+
+	it('moves a snapshot that is older than the build time of DEBIAN_IMAGE, and never moves it back', () => {
+		const old = debian({ currentSnapshot: '20261120T000000Z' });
+		assert.equal(old.snapshot, '20261223T120000Z');
+		assert.deepEqual(old.fixes, []);
+		assert.equal(debian({ currentSnapshot: '' }).snapshot, '20261223T120000Z');
+		const later = debian({
+			currentSnapshot: '20261224T000000Z',
+			available: snapshot({ libc6: ['2.41-12+deb13u7', ['2.41-12+deb13u7']] }),
+		});
+		assert.equal(later.snapshot, '20261224T000000Z');
+	});
+
+	it('leaves out an inherited package that the new snapshot does not have on each platform', () => {
+		const plan = debian({
+			available: new Map([
+				[
+					'linux/amd64',
+					new Map([['libc6', { version: '2.41-12+deb13u7', fixed: ['2.41-12+deb13u7'] }]]),
+				],
+				['linux/arm64', new Map()],
+			]),
+			baseFindings: [git, { ...libc, platforms: ['linux/amd64'] }],
+		});
+		assert.equal(plan.snapshot, '20261223T120000Z');
+		assert.equal(plan.upgrades.size, 0);
+		assert.match(
+			plan.waiting[0].reason,
+			/the snapshot 20261223T120000Z has no version with the fix/,
+		);
+	});
+});
+
+describe('baseFindingsOf', () => {
+	it('lists each finding of the base once, with its platforms', () => {
+		const scans = new Map([
+			['linux/amd64', { findings: [busybox, sslClient] }],
+			['linux/arm64', { findings: [busybox] }],
+		]);
+		assert.deepEqual(
+			baseFindingsOf(scans).map((f) => `${f.pkg} ${f.platforms.join('+')}`),
+			['busybox linux/amd64+linux/arm64', 'ssl_client linux/amd64'],
+		);
+	});
+});
+
 describe('renderBody', () => {
 	const runUrl = 'https://github.com/n8n-io/n8n/actions/runs/9';
 
@@ -194,16 +318,16 @@ describe('renderBody', () => {
 			Object.values(diffUpgrades(current, next)).map((entries) => entries.map(([pkg]) => pkg)),
 			[['ssl_client'], ['busybox'], ['zlib']],
 		);
-		const body = renderBody({
+		const section = renderSection({
 			variable: 'ALPINE_UPGRADES',
 			current,
 			next,
 			findings: [busyboxLow, busybox, sslClient],
-			newPackages: [],
-			runUrl,
 			gateHours: 24,
 		});
+		const body = renderBody([section], { runUrl });
 		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
+		assert.match(body, /### `ALPINE_UPGRADES`/);
 		assert.match(body, /\| `ssl_client` \| `>=1\.38\.0-r13` \| CVE-1 \(HIGH\) \|/);
 		assert.match(
 			body,
@@ -211,18 +335,43 @@ describe('renderBody', () => {
 		);
 		assert.match(body, /these packages leave the list: `zlib`\./);
 		assert.match(body, /passed the 24-hour package gate/);
+		assert.match(body, /\(\[run\]\(https:\/\/github\.com\/n8n-io\/n8n\/actions\/runs\/9\)\)/);
 	});
 
-	it('makes the PR not ready for auto-merge when an upgrade adds a package', () => {
-		const body = renderBody({
+	it('writes one introduction and one auto-merge line for both bases', () => {
+		const alpine = renderSection({
 			variable: 'ALPINE_UPGRADES',
 			current: new Map(),
 			next: parseUpgrades('busybox>=1.38.0-r13'),
 			findings: [busybox],
-			newPackages: ['libfoo'],
-			runUrl,
 			gateHours: 24,
 		});
+		const debian = renderSection({
+			variable: 'DEBIAN_UPGRADES',
+			current: new Map(),
+			next: parseUpgrades('libc6=2.41-12+deb13u7', '='),
+			findings: [finding('CVE-7', 'libc6', '2.41-12+deb13u7')],
+			gateHours: 24,
+			op: '=',
+			snapshot: {
+				variable: 'DEBIAN_SNAPSHOT',
+				from: '20261210T000000Z',
+				to: '20261223T120000Z',
+				fixes: [finding('CVE-7', 'libc6', '2.41-12+deb13u7'), finding('CVE-8', 'git', '1:2.47.3')],
+			},
+		});
+		const body = renderBody([alpine, debian], { runUrl });
+		assert.equal(body.match(/Ready for auto-merge/g).length, 1);
+		assert.equal(body.match(/This PR upgrades/g).length, 1);
+		assert.match(body, /### `ALPINE_UPGRADES`[\s\S]*### `DEBIAN_UPGRADES`/);
+		assert.match(body, /`DEBIAN_SNAPSHOT`: `20261210T000000Z` → `20261223T120000Z`\./);
+		assert.match(body, /older than the 24-hour package gate/);
+		assert.match(body, /It fixes: CVE-7 \(libc6\), CVE-8 \(git\)\./);
+		assert.match(body, /\| `libc6` \| `=2\.41-12\+deb13u7` \| CVE-7 \(HIGH\) \|/);
+	});
+
+	it('makes the PR not ready for auto-merge when an upgrade adds a package', () => {
+		const body = renderBody([], { newPackages: ['libfoo'], runUrl });
 		assert.match(
 			body,
 			/\*\*Ready for auto-merge: no\.\*\* .* Reasons: an upgrade adds packages to the image \(libfoo\)\./,

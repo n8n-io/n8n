@@ -52,6 +52,13 @@ variable "ALPINE_UPGRADES" { default = "" }
 variable "DEBIAN_IMAGE" {
   default = "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
 }
+# Every apt command of the Debian base reads snapshot.debian.org at this time, so
+# the same commit always installs the same packages. It is older than the
+# package gate, and never older than the build time of DEBIAN_IMAGE.
+# sec-base-image-refresh.yml moves it when a fix passes the gate.
+variable "DEBIAN_SNAPSHOT" { default = "20261224T000000Z" }
+# The inherited Debian packages that the base upgrades, as pkg=version from DEBIAN_SNAPSHOT.
+variable "DEBIAN_UPGRADES" { default = "" }
 variable "PYTHON_IMAGE" {
   default = "python:3.13.18-alpine3.25@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d"
 }
@@ -203,7 +210,12 @@ target "base-debian" {
   inherits = ["base"]
   target   = "debian"
   # The Debian base takes only the fonts from Alpine, so an Alpine upgrade does not rebuild it.
-  args     = { DEBIAN_IMAGE = DEBIAN_IMAGE, ALPINE_UPGRADES = "" }
+  args = {
+    DEBIAN_IMAGE    = DEBIAN_IMAGE
+    DEBIAN_SNAPSHOT = DEBIAN_SNAPSHOT
+    DEBIAN_UPGRADES = DEBIAN_UPGRADES
+    ALPINE_UPGRADES = ""
+  }
   tags     = tags(BASE_DEBIAN_TAGS, "n8nio/base:${NODE_VERSION}-debian")
 }
 

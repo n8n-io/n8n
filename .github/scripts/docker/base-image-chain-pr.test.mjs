@@ -110,6 +110,18 @@ describe('baseLag', () => {
 		const spec = { pin: 'RUNTIME_IMAGE', source: 'ALPINE_IMAGE', args: ['ALPINE_UPGRADES'] };
 		assert.equal((await baseLag(upgraded, spec, async () => empty)).lags, true);
 		assert.equal((await baseLag(upgraded, spec, async () => upgraded)).lags, false);
+		// The Debian base follows its snapshot and its list.
+		const debianSpec = {
+			pin: 'DEBIAN_RUNTIME_IMAGE',
+			source: 'DEBIAN_IMAGE',
+			args: ['DEBIAN_SNAPSHOT', 'DEBIAN_UPGRADES'],
+		};
+		const moved = hcl.replace(
+			/(variable "DEBIAN_SNAPSHOT" \{ default = ")[^"]+/,
+			'$120991231T000000Z',
+		);
+		assert.notEqual(moved, hcl);
+		assert.equal((await baseLag(moved, debianSpec, async () => hcl)).lags, true);
 		// A bake file from before the variable reads as an empty list.
 		const older = empty.replace('variable "ALPINE_UPGRADES" { default = "" }\n', '');
 		assert.notEqual(older, empty);

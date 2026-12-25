@@ -187,7 +187,7 @@ describe('statusOf', () => {
 		assert.equal(statusOf('CVE-1 zlib', n8n, ctx).status, 'no-upstream-fix');
 	});
 
-	it('only reports a rebuild for packages that the base upgrades', () => {
+	it('reports a rebuild for every package of the Debian base, which the snapshot covers', () => {
 		const result = {
 			source: 'ALPINE_IMAGE',
 			status: 'no-upstream-fix',
@@ -202,7 +202,7 @@ describe('statusOf', () => {
 		assert.equal(statusOf('CVE-2 libc6', debian, ctx).status, 'needs-rebuild');
 		assert.equal(statusOf('CVE-2 libzstd1', debian, ctx).status, 'needs-rebuild');
 		assert.equal(statusOf('CVE-2 libssl3t64', debian, ctx).status, 'needs-rebuild');
-		assert.equal(statusOf('CVE-2 bash', debian, ctx).status, 'no-upstream-fix');
+		assert.equal(statusOf('CVE-2 bash', debian, ctx).status, 'needs-rebuild');
 	});
 
 	it('does not attribute other distroless packages to the Node builder', () => {

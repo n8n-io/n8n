@@ -74,6 +74,50 @@ export function readPin(hcl, name) {
 	return { name, ref: match[1], ...ref.groups };
 }
 
+/** The default of a plain string variable of the bake file, or '' when it has none. */
+export function readVariable(hcl, name) {
+	return (
+		new RegExp(`^variable "${name}" \\{\\s*default = "([^"]*)"\\s*\\}`, 'm').exec(hcl)?.[1] ?? ''
+	);
+}
+
+/** Sets the default of a plain string variable of the bake file, which must be there once. */
+export function setVariable(hcl, name, value) {
+	const line = new RegExp(`^(variable "${name}" \\{\\s*default = ")[^"]*("\\s*\\})`, 'gm');
+	const count = [...hcl.matchAll(line)].length;
+	if (count !== 1) throw new Error(`${BAKE_FILE} has ${count} plain string defaults for ${name}`);
+	return hcl.replace(line, (_, start, end) => `${start}${value}${end}`);
+}
+
+/**
+ * A snapshot.debian.org timestamp (20261224T000000Z), rounded down to the hour,
+ * so that one hour of runs gives the same snapshot.
+ */
+export function toSnapshot(ms) {
+	const iso = new Date(Math.floor(ms / 3_600_000) * 3_600_000).toISOString();
+	return iso.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+}
+
+/** The time of a snapshot.debian.org timestamp, or NaN when it is not one. */
+export function snapshotTime(snapshot) {
+	const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(snapshot);
+	return m ? Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`) : Number.NaN;
+}
+
+/**
+ * Sets DEBIAN_SNAPSHOT to the build time of a new DEBIAN_IMAGE when the
+ * snapshot is older. An older snapshot can have dependencies that are older
+ * than the packages in the image. The snapshot never moves back.
+ */
+export function moveSnapshot(hcl, created) {
+	const current = readVariable(hcl, 'DEBIAN_SNAPSHOT');
+	// Round up, so that the snapshot is never before the build of the image.
+	const next = toSnapshot(Math.ceil(Date.parse(created) / 3_600_000) * 3_600_000);
+	return snapshotTime(current) >= snapshotTime(next)
+		? hcl
+		: setVariable(hcl, 'DEBIAN_SNAPSHOT', next);
+}
+
 /**
  * The severities that Trivy gives, the most severe first. The scans keep every
  * fixable finding: each scanner takes the severity from another source, so a
@@ -479,6 +523,23 @@ function findDigest(repository, tag) {
 	}
 }
 
+/** The build time of an image (`created` of its config), from the first platform that has one. */
+export function imageCreated(ref) {
+	const out = execFileSync(
+		'docker',
+		['buildx', 'imagetools', 'inspect', ref, '--format', '{{json .Image}}'],
+		{
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'pipe'],
+		},
+	);
+	const image = JSON.parse(out);
+	const images = image?.config ? [image] : Object.values(image ?? {});
+	const created = images.map((entry) => entry?.created).find(Boolean);
+	if (!created) throw new Error(`No build time for ${ref}`);
+	return created;
+}
+
 function resolveDigest(repository, tag) {
 	const out = execFileSync(
 		'docker',
@@ -755,6 +816,9 @@ async function main() {
 						result = withNotPinned(applyGate(earlier, fallback.publisher, gate()), result);
 				}
 			}
+			// A new DEBIAN_IMAGE also moves DEBIAN_SNAPSHOT (see moveSnapshot), so keep its build time.
+			if (name === 'DEBIAN_IMAGE' && result.status === 'ready')
+				result = { ...result, newestCreated: imageCreated(result.newest) };
 			console.log(`${name}: ${result.status} (${result.newest})`);
 			results.push(result);
 		}
