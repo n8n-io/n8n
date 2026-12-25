@@ -78,6 +78,20 @@ export const describeCommonTests = (
 		});
 	});
 
+	describe('setRuntimeCredential', () => {
+		it('forwards the alias and the value to the additionalData callback', async () => {
+			additionalData.setRuntimeCredential.mockReset();
+
+			await context.setRuntimeCredential('token', 'Bearer xyz');
+
+			expect(additionalData.setRuntimeCredential).toHaveBeenCalledWith(
+				runExecutionData,
+				'token',
+				'Bearer xyz',
+			);
+		});
+	});
+
 	describe('getExecutionCancelSignal', () => {
 		it('should return the abort signal', () => {
 			expect(context.getExecutionCancelSignal()).toBe(abortSignal);

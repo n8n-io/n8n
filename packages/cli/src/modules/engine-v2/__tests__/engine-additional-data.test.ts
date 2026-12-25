@@ -223,6 +223,7 @@ describe('EngineAdditionalDataBuilder', () => {
 			['executeAgent', 'Agents'],
 			['listAgents', 'Agents'],
 			['getRuntimeCredential', 'Runtime credentials'],
+			['setRuntimeCredential', 'Runtime credentials'],
 		] as const)('%s rejects and names the feature', async (method, feature) => {
 			const data = build() as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
 

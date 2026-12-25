@@ -50,6 +50,17 @@ describe('RuntimeCredentialsService', () => {
 		});
 	});
 
+	describe('hasRule', () => {
+		it('is true only for an alias that the rules configure', () => {
+			config.sensitiveFieldRules = '{"api_key":{"nodeType":"*","path":"headers.authorization"}}';
+			service.init();
+
+			expect(service.hasRule('api_key')).toBe(true);
+			expect(service.hasRule('token')).toBe(false);
+			expect(service.hasRule('toString')).toBe(false);
+		});
+	});
+
 	describe('strip', () => {
 		const initWith = (rules: SensitiveFieldRules) => {
 			config.sensitiveFieldRules = JSON.stringify(rules);
