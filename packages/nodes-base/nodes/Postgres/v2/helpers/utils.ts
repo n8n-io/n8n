@@ -74,16 +74,24 @@ export function parsePostgresError(
 	queries: QueryWithValues[],
 	itemIndex?: number,
 ) {
+	const queryIndex = itemIndex;
+	let resolvedItemIndex =
+		queries.length && queryIndex !== undefined
+			? (queries[queryIndex]?.itemIndex ?? queryIndex)
+			: itemIndex;
+	let failedQueryIndex = queryIndex ?? 0;
+
 	if (error.message.includes('syntax error at or near') && queries.length) {
 		try {
 			const snippet = error.message.match(/syntax error at or near "(.*)"/)[1] as string;
-			const failedQureryIndex = queries.findIndex((query) => query.query.includes(snippet));
+			const matchedQueryIndex = queries.findIndex((query) => query.query.includes(snippet));
 
-			if (failedQureryIndex !== -1) {
-				if (!itemIndex) {
-					itemIndex = failedQureryIndex;
+			if (matchedQueryIndex !== -1) {
+				failedQueryIndex = matchedQueryIndex;
+				if (resolvedItemIndex === undefined) {
+					resolvedItemIndex = queries[matchedQueryIndex].itemIndex ?? matchedQueryIndex;
 				}
-				const failedQuery = queries[failedQureryIndex].query;
+				const failedQuery = queries[matchedQueryIndex].query;
 				const lines = failedQuery.split('\n');
 				const lineIndex = lines.findIndex((line) => line.includes(snippet));
 				const errorMessage = `Syntax error at line ${lineIndex + 1} near "${snippet}"`;
@@ -96,8 +104,8 @@ export function parsePostgresError(
 	const errorDescription = error.description ? error.description : error.detail || error.hint;
 	let description = errorDescription;
 
-	if (!description && queries[itemIndex || 0]?.query) {
-		description = `Failed query: ${queries[itemIndex || 0].query}`;
+	if (!description && queries[failedQueryIndex]?.query) {
+		description = `Failed query: ${queries[failedQueryIndex].query}`;
 	}
 
 	if (error.message.includes('ECONNREFUSED')) {
@@ -124,7 +132,7 @@ export function parsePostgresError(
 	return new NodeOperationError(node, error as Error, {
 		message,
 		description,
-		itemIndex,
+		itemIndex: resolvedItemIndex,
 	});
 }
 
@@ -493,13 +501,15 @@ export function configureQueryRunner(
 				returnData = queryResults
 					.map((result, i) => {
 						return this.helpers.constructExecutionMetaData(wrapData(result as IDataObject[]), {
-							itemData: { item: i },
+							itemData: { item: queries[i]?.itemIndex ?? i },
 						});
 					})
 					.flat();
 
 				if (!returnData.length) {
-					const pairedItem = generatePairedItemData(queries.length);
+					const pairedItem = queries.some((query) => query.itemIndex !== undefined)
+						? queries.map((query, i) => ({ item: query.itemIndex ?? i }))
+						: generatePairedItemData(queries.length);
 
 					if ((options?.nodeVersion as number) < 2.3) {
 						if (emptyReturnData.length) {
@@ -531,6 +541,7 @@ export function configureQueryRunner(
 			returnData = await db.tx(async (transaction) => {
 				const result: INodeExecutionData[] = [];
 				for (let i = 0; i < queries.length; i++) {
+					const itemIndex = queries[i].itemIndex ?? i;
 					try {
 						const query = queries[i].query;
 						const values = queries[i].values;
@@ -559,14 +570,14 @@ export function configureQueryRunner(
 
 						const executionData = this.helpers.constructExecutionMetaData(
 							wrapData(transactionResults),
-							{ itemData: { item: i } },
+							{ itemData: { item: itemIndex } },
 						);
 
 						result.push(...executionData);
 					} catch (err) {
 						const error = parsePostgresError(node, err, queries, i);
 						if (!continueOnFail) throw error;
-						result.push(prepareErrorItem(error, i));
+						result.push(prepareErrorItem(error, itemIndex));
 						return result;
 					}
 				}
@@ -578,6 +589,7 @@ export function configureQueryRunner(
 			returnData = await db.task(async (task) => {
 				const result: INodeExecutionData[] = [];
 				for (let i = 0; i < queries.length; i++) {
+					const itemIndex = queries[i].itemIndex ?? i;
 					try {
 						const query = queries[i].query;
 						const values = queries[i].values;
@@ -604,14 +616,14 @@ export function configureQueryRunner(
 
 						const executionData = this.helpers.constructExecutionMetaData(
 							wrapData(transactionResults),
-							{ itemData: { item: i } },
+							{ itemData: { item: itemIndex } },
 						);
 
 						result.push(...executionData);
 					} catch (err) {
 						const error = parsePostgresError(node, err, queries, i);
 						if (!continueOnFail) throw error;
-						result.push(prepareErrorItem(error, i));
+						result.push(prepareErrorItem(error, itemIndex));
 					}
 				}
 				return result;
@@ -1067,6 +1079,13 @@ export const getWhereClauses = (ctx: IExecuteFunctions, itemIndex: number): Wher
 	return whereClausesValues as WhereClause[];
 };
 
+function getPairedItemIndex(pairedItem: INodeExecutionData['pairedItem']): number | undefined {
+	if (typeof pairedItem === 'number') return pairedItem;
+	if (Array.isArray(pairedItem)) return pairedItem[0]?.item;
+	return pairedItem?.item;
+}
+
+/** Runs queries and, in `independently` mode, merges query outputs with pre-query errors by input item index. */
 export const runQueriesAndHandleErrors = async (
 	runQueries: QueriesRunner,
 	queries: QueryWithValues[],
@@ -1081,17 +1100,31 @@ export const runQueriesAndHandleErrors = async (
 	}
 
 	const returnData = await runQueries(queries, nodeOptions);
+	if (errorItemsMap.size === 0) {
+		return returnData;
+	}
 
-	const total = returnData.length + errorItemsMap.size;
-	const result = new Array<INodeExecutionData>(total);
-	let returnDataIndex = 0;
-	for (let i = 0; i < total; i++) {
-		const errorItem = errorItemsMap.get(i);
-		if (errorItem) {
-			result[i] = errorItem;
-		} else if (returnDataIndex < returnData.length) {
-			result[i] = returnData[returnDataIndex++];
+	const sortedErrors = Array.from(errorItemsMap.entries()).sort(([a], [b]) => a - b);
+	const result: INodeExecutionData[] = [];
+	let errorIndex = 0;
+
+	for (const item of returnData) {
+		const itemIndex = getPairedItemIndex(item.pairedItem);
+		while (
+			errorIndex < sortedErrors.length &&
+			(itemIndex !== undefined
+				? sortedErrors[errorIndex][0] < itemIndex
+				: sortedErrors[errorIndex][0] <= result.length)
+		) {
+			result.push(sortedErrors[errorIndex][1]);
+			errorIndex++;
 		}
+		result.push(item);
+	}
+
+	while (errorIndex < sortedErrors.length) {
+		result.push(sortedErrors[errorIndex][1]);
+		errorIndex++;
 	}
 
 	return result;

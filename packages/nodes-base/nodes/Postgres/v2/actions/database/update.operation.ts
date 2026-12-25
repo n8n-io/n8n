@@ -358,7 +358,7 @@ export async function execute(
 
 			[query, values] = addReturning(query, outputColumns, values);
 
-			queries.push({ query, values });
+			queries.push(queries.length === i ? { query, values } : { query, values, itemIndex: i });
 		} catch (e) {
 			if (this.continueOnFail()) {
 				const error = e instanceof Error ? e : String(e);

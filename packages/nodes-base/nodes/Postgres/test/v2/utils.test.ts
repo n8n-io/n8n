@@ -880,4 +880,30 @@ describe('Test PostgresV2, runQueriesAndHandleErrors', () => {
 			]);
 		},
 	);
+
+	it('should preserve multi-row query outputs before subsequent pre-query error items in independently mode', async () => {
+		const runQueries: QueriesRunner = vi.fn().mockResolvedValue([
+			{ json: { id: 1, row: 'a' }, pairedItem: [{ item: 0 }] },
+			{ json: { id: 1, row: 'b' }, pairedItem: [{ item: 0 }] },
+			{ json: { id: 3, row: 'c' }, pairedItem: [{ item: 2 }] },
+		]);
+		const queries: QueryWithValues[] = [
+			{ query: 'UPDATE my_table SET x = 1 RETURNING *', values: [] },
+			{ query: 'UPDATE my_table SET x = 3 RETURNING *', values: [], itemIndex: 2 },
+		];
+		const nodeOptions: PostgresNodeOptions = { queryBatching: 'independently' };
+		const errorItemsMap: Map<number, INodeExecutionData> = new Map();
+		errorItemsMap.set(1, { json: { error: new Error('Validation failed') }, pairedItem: { item: 1 } });
+		errorItemsMap.set(3, { json: { error: new Error('Trailing failed') }, pairedItem: { item: 3 } });
+
+		const result = await runQueriesAndHandleErrors(runQueries, queries, nodeOptions, errorItemsMap);
+
+		expect(result).toEqual([
+			{ json: { id: 1, row: 'a' }, pairedItem: [{ item: 0 }] },
+			{ json: { id: 1, row: 'b' }, pairedItem: [{ item: 0 }] },
+			{ json: { error: new Error('Validation failed') }, pairedItem: { item: 1 } },
+			{ json: { id: 3, row: 'c' }, pairedItem: [{ item: 2 }] },
+			{ json: { error: new Error('Trailing failed') }, pairedItem: { item: 3 } },
+		]);
+	});
 });
