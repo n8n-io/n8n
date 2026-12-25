@@ -7,6 +7,7 @@ import {
 	DbConnectionOptions,
 	TransactionRunner,
 	WorkflowPublicationOutboxRepository,
+	WorkflowPublicationRetryStateRepository,
 } from '@n8n/db';
 import type { WorkflowPublicationOutboxStatus } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -141,6 +142,7 @@ describe('WorkflowPublicationOutboxCleanupTask', () => {
 				{ manager: otherRunner.manager } as DataSource,
 				Container.get(GlobalConfig),
 				Container.get(TransactionRunner),
+				Container.get(WorkflowPublicationRetryStateRepository),
 			);
 		});
 

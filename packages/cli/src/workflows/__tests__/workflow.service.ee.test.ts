@@ -1,4 +1,3 @@
-import type { GlobalConfig } from '@n8n/config';
 import type {
 	CredentialsEntity,
 	CredentialsRepository,
@@ -12,6 +11,7 @@ import type {
 	WorkflowPublishHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
+import type { WorkflowsConfig } from '@n8n/config';
 import { BadRequestError, ForbiddenError, UserError } from '@n8n/errors';
 import type { EntityManager, UpdateResult } from '@n8n/typeorm';
 import type { INode, IWorkflowBase } from 'n8n-workflow';
@@ -86,11 +86,10 @@ describe('EnterpriseWorkflowService', () => {
 			nodeTypes,
 			credentialsPermissionChecker,
 			workflowHistoryRepository,
+			mock<WorkflowsConfig>({ useWorkflowPublicationService: false }),
+			mock(), // workflowTransferService
 			workflowPublishGuard,
 			mock(), // eventService
-			mock<GlobalConfig>({ workflows: { useWorkflowPublicationService: false } }),
-			mock(), // outboxRepository
-			mock(), // workflowPublicationNotifier
 		);
 	});
 

@@ -1,13 +1,22 @@
 import { createActiveWorkflow, createWorkflow, newWorkflow, testDb } from '@n8n/backend-test-utils';
 import { WorkflowsConfig } from '@n8n/config';
+import type { Logger } from '@n8n/backend-common';
 import { UNPUBLISH_VERSION_SENTINEL } from '@n8n/db';
 import {
+	DbConnectionOptions,
 	WorkflowPublicationOutboxRepository,
 	WorkflowPublicationRetryStateRepository,
 	WorkflowRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import assert from 'node:assert';
+import { createRequire } from 'node:module';
+import { mock } from 'vitest-mock-extended';
+
+const { TypeOrmTransactionRunner } = createRequire(__filename)(
+	'@n8n/db/dist/services/typeorm-transaction',
+) as typeof import('@n8n/db/dist/services/typeorm-transaction');
 
 describe('WorkflowPublicationOutboxRepository', () => {
 	let repository: WorkflowPublicationOutboxRepository;
@@ -703,6 +712,113 @@ describe('WorkflowPublicationOutboxRepository', () => {
 			await repository.enqueueByWorkflowIds(workflowIds, 'reconcile');
 
 			expect(await repository.countBy({ status: 'pending' })).toBe(1100);
+		});
+	});
+
+	describe('enqueueMovedWorkflows', () => {
+		beforeEach(async () => {
+			await testDb.truncate(['WorkflowEntity', 'WorkflowHistory', 'WorkflowPublishHistory']);
+		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'the move holds a pending record until it commits',
+			async () => {
+				const workflow = await createActiveWorkflow();
+				await repository.enqueue(workflow.id, workflow.activeVersionId!, 'startup');
+
+				const moveDataSource = new DataSource(Container.get(DbConnectionOptions).getOptions());
+				await moveDataSource.initialize();
+				let claimedDuringMove: unknown = 'not claimed';
+				try {
+					await new TypeOrmTransactionRunner(moveDataSource, mock<Logger>()).run(
+						{},
+						async (ctx) => {
+							await repository.enqueueMovedWorkflows([workflow.id], [], ctx);
+							claimedDuringMove = await repository.claimNextPendingRecord();
+						},
+					);
+				} finally {
+					await moveDataSource.destroy();
+				}
+
+				expect(claimedDuringMove).toBeNull();
+			},
+		);
+	});
+
+	describe.runIf(process.env.DB_TYPE === 'postgresdb')('bulk enqueue lock order', () => {
+		const FIRST_ID = 'wf-a';
+		const LAST_ID = 'wf-z';
+		let blockerDataSource: DataSource;
+		let probeDataSource: DataSource;
+
+		beforeAll(async () => {
+			blockerDataSource = new DataSource(Container.get(DbConnectionOptions).getOptions());
+			probeDataSource = new DataSource(Container.get(DbConnectionOptions).getOptions());
+			await blockerDataSource.initialize();
+			await probeDataSource.initialize();
+		});
+
+		afterAll(async () => {
+			await blockerDataSource.destroy();
+			await probeDataSource.destroy();
+		});
+
+		beforeEach(async () => {
+			await testDb.truncate(['WorkflowEntity', 'WorkflowHistory', 'WorkflowPublishHistory']);
+			await createActiveWorkflow({ id: LAST_ID });
+			await createActiveWorkflow({ id: FIRST_ID });
+		});
+
+		/** Whether `bulkEnqueue` holds the record of `FIRST_ID` while it waits for the record of `LAST_ID`. */
+		async function takesFirstIdBeforeLastId(bulkEnqueue: () => Promise<void>): Promise<boolean> {
+			const outboxTable = probeDataSource
+				.getMetadata('WorkflowPublicationOutbox')
+				.tablePath.split('.')
+				.map((part) => `"${part}"`)
+				.join('.');
+			const insertPending = `INSERT INTO ${outboxTable} ("workflowId", "publishedVersionId", "status", "reason") VALUES ($1, 'v', 'pending', 'publish')`;
+			const blocker = blockerDataSource.createQueryRunner();
+			const probe = probeDataSource.createQueryRunner();
+			await blocker.startTransaction();
+			await blocker.query(insertPending, [LAST_ID]);
+			const enqueued = bulkEnqueue();
+			let waitingLocks = 0;
+			for (let attempt = 0; waitingLocks === 0 && attempt < 100; attempt++) {
+				await new Promise((resolve) => setTimeout(resolve, 50));
+				const [row]: Array<{ count: number }> = await probe.query(
+					'SELECT count(*)::int AS count FROM pg_locks WHERE NOT granted',
+				);
+				waitingLocks = row.count;
+			}
+			await probe.startTransaction();
+			await probe.query("SET LOCAL lock_timeout = '500ms'");
+			const firstIdTaken = await probe.query(insertPending, [FIRST_ID]).then(
+				() => false,
+				() => true,
+			);
+			await probe.rollbackTransaction();
+			await blocker.rollbackTransaction();
+			await enqueued;
+			await probe.release();
+			await blocker.release();
+			return firstIdTaken;
+		}
+
+		it('the leader enqueue takes the records in id order', async () => {
+			const firstIdTaken = await takesFirstIdBeforeLastId(
+				async () => await repository.enqueueByWorkflowIds([LAST_ID, FIRST_ID], 'startup'),
+			);
+
+			expect(firstIdTaken).toBe(true);
+		});
+
+		it('the move enqueue takes the records in id order', async () => {
+			const firstIdTaken = await takesFirstIdBeforeLastId(
+				async () => await repository.enqueueMovedWorkflows([LAST_ID, FIRST_ID], [], {}),
+			);
+
+			expect(firstIdTaken).toBe(true);
 		});
 	});
 
