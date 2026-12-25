@@ -768,14 +768,14 @@ describe('SystemTaskRunner', () => {
 			await expect(systemTaskOwner.findExisting(['dummy'])).resolves.toEqual(new Set(['dummy']));
 		});
 
-		it('does not declare a task it keeps on a timer to the job owner', async () => {
-			dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
-			const { runner, metadata, systemTaskOwner } = setup({ schedulerActive: false });
+		it('keeps the job of a task it runs on the leader timer from reconciliation, not from the stale cleanup', async () => {
+			const { runner, metadata, systemTaskOwner } = setup(durably);
 			metadata.register(DummySystemTask);
 
 			await initRunner(runner);
 
-			await expect(systemTaskOwner.findExisting(['dummy'])).resolves.toEqual(new Set());
+			await expect(systemTaskOwner.findExisting(['dummy'])).resolves.toEqual(new Set(['dummy']));
+			expect(systemTaskOwner.isAlive('dummy', {})).toBe(false);
 		});
 
 		it.each([0, -5, 2.5, NaN, Infinity, 2_147_484])(

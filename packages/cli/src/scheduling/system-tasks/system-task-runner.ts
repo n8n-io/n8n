@@ -189,6 +189,7 @@ export class SystemTaskRunner {
 			// `ClusterTarget.leaderTimer` is deprecated, but it still applies while the durable scheduler is off.
 			// oxlint-disable-next-line typescript/no-deprecated
 			const { leaderTimer } = target;
+			this.systemTaskOwner.declareLeaderTimer(task.name);
 			this.leaderTaskRunner.add(task, schedule, {
 				runOnStart: leaderTimer?.runOnTakeover,
 				retryDelaySeconds: leaderTimer?.retryDelaySeconds,

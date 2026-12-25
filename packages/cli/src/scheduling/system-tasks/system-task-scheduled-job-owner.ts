@@ -8,15 +8,18 @@ import { stampedByNewerVersion } from './system-task-version-stamp';
 
 /**
  * Marks a system task as the owner of its own durable job, one per task, so
- * `ownerId` is the task name and there is no member. For reconciliation and for
- * the startup cleanup, a task exists while this instance runs it durably or
- * while a newer version stamped its job.
+ * `ownerId` is the task name and there is no member. For the startup cleanup, a
+ * task exists while this instance runs it durably or while a newer version
+ * stamped its job. Reconciliation also keeps the job of a task that this
+ * instance runs on the leader timer, because only the leader removes that job.
  */
 @Service()
 export class SystemTaskScheduledJobOwner implements ScheduledJobOwnerResolver {
 	readonly ownerType = ScheduledJobOwnerType.SystemTask;
 
 	private readonly durableTaskNames = new Set<string>();
+
+	private readonly leaderTimerTaskNames = new Set<string>();
 
 	constructor(private readonly jobs: ScheduledJobRepository) {}
 
@@ -30,8 +33,17 @@ export class SystemTaskScheduledJobOwner implements ScheduledJobOwnerResolver {
 		this.durableTaskNames.add(taskName);
 	}
 
+	/** Record that this instance runs the task on the leader timer. */
+	declareLeaderTimer(taskName: string): void {
+		this.leaderTimerTaskNames.add(taskName);
+	}
+
 	async findExisting(ownerIds: string[]): Promise<Set<string>> {
-		const existing = new Set(ownerIds.filter((name) => this.durableTaskNames.has(name)));
+		const existing = new Set(
+			ownerIds.filter(
+				(name) => this.durableTaskNames.has(name) || this.leaderTimerTaskNames.has(name),
+			),
+		);
 		const undeclared = ownerIds.filter((name) => !existing.has(name));
 		if (undeclared.length > 0) {
 			const rows = await this.jobs.findPayloadsByOwnerIds(this.ownerType, undeclared);

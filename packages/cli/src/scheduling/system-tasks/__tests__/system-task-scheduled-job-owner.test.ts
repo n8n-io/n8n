@@ -46,6 +46,15 @@ describe('SystemTaskScheduledJobOwner', () => {
 			expect(jobs.findPayloadsByOwnerIds).not.toHaveBeenCalled();
 		});
 
+		it('reports a task this instance runs on the leader timer as existing, without reading its row', async () => {
+			owner.declareLeaderTimer('prune-executions');
+
+			await expect(owner.findExisting(['prune-executions'])).resolves.toEqual(
+				new Set(['prune-executions']),
+			);
+			expect(jobs.findPayloadsByOwnerIds).not.toHaveBeenCalled();
+		});
+
 		it('reports a task nothing declared as gone', async () => {
 			jobs.findPayloadsByOwnerIds.mockResolvedValue([row('prune-executions', {})]);
 
