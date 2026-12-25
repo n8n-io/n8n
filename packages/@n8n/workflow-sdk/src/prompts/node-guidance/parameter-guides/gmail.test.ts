@@ -10,4 +10,9 @@ describe('GMAIL_GUIDE', () => {
 	it('does not give the message output shape as the shape of a thread', () => {
 		expect(GMAIL_GUIDE.content).toContain('thread:get');
 	});
+
+	it('distinguishes recoverable trash from permanent delete', () => {
+		expect(GMAIL_GUIDE.content).toContain('operation "trash"');
+		expect(GMAIL_GUIDE.content).toContain('Operation "delete" permanently deletes');
+	});
 });

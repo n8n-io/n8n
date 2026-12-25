@@ -1783,6 +1783,34 @@ describe('generate-types', () => {
 			expect(header.match(/unconditional only/g)?.length).toBe(1);
 		});
 
+		it('matches builder hints against the version of the generated file', () => {
+			const node: NodeTypeDescription = {
+				name: 'n8n-nodes-test.mail',
+				displayName: 'Mail',
+				group: ['transform'],
+				version: [1, 2, 2.2],
+				inputs: ['main'],
+				outputs: ['main'],
+				properties: [],
+				builderHint: {
+					extraTypeDefContent: [
+						{
+							displayOptions: {
+								show: { operation: ['delete'], '@version': [{ _cnd: { gte: 2 } }] },
+							},
+							content: 'Use trash for recoverable mail',
+						},
+					],
+				},
+			};
+			const generate = (version: number) =>
+				generateTypes.generateDiscriminatorFile(node, version, { operation: 'delete' }, []);
+
+			expect(generate(1)).not.toContain('Use trash for recoverable mail');
+			expect(generate(2)).toContain('Use trash for recoverable mail');
+			expect(generate(2.2)).toContain('Use trash for recoverable mail');
+		});
+
 		it('should skip variations whose displayOptions do not match the combo', () => {
 			const node: NodeTypeDescription & { builderHint?: unknown } = {
 				name: 'n8n-nodes-test.partialMatch',
