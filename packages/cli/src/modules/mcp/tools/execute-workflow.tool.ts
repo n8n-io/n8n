@@ -41,6 +41,7 @@ import {
 import { getMcpWorkflow, type FoundWorkflow } from './workflow-validation.utils';
 
 import type { McpService } from '@/modules/mcp/mcp.service';
+import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import type { WorkflowRunner } from '@/workflow-runner';
 import {
 	inferInputSchema,
@@ -325,14 +326,29 @@ const buildRunData = async (
 		mcpMessageId,
 	};
 
-	// Set the trigger node as the start node and pin data for it
-	// This will enable us to run the workflow from the trigger node with the provided inputs without waiting for an actual trigger event
-	runData.startNodes = [{ name: triggerNode.name, sourceData: null }];
-
 	const triggerPinData = await getPinDataForTrigger(triggerNode, inputs, settings);
 	const workflowPinData = isManualExecution ? (workflow.pinData ?? {}) : {};
 	runData.pinData = { ...workflowPinData, ...triggerPinData };
 
+	// Engine v2 cannot start a run at a pinned node, so a v2 run sets no start node.
+	const runsOnEngineV2 = Container.get(EngineV2Dispatcher).handlesWorkflow(
+		runData.workflowData,
+		runData.executionMode,
+	);
+
+	// A manual v2 run names its trigger, and the engine reads the output of that trigger
+	// from the pin data.
+	if (runsOnEngineV2 && runData.executionMode === 'manual') {
+		runData.triggerToStartFrom = { name: triggerNode.name };
+		return runData;
+	}
+
+	// Set the trigger node as the start node and pin data for it
+	// This will enable us to run the workflow from the trigger node with the provided inputs without waiting for an actual trigger event
+	if (!runsOnEngineV2) runData.startNodes = [{ name: triggerNode.name, sourceData: null }];
+
+	// A production v2 run reads the output of the trigger from the execution stack, as it
+	// does for a run that a webhook started.
 	runData.executionData = createRunExecutionData({
 		startData: {},
 		resultData: {
