@@ -4,7 +4,7 @@ import { useI18n } from '@n8n/i18n';
 import { useMessage } from '@/app/composables/useMessage';
 import type { IUpdateInformation } from '@/Interface';
 import type { SecretProviderTypeResponse } from '@n8n/api-types';
-import type { IParameterLabel } from 'n8n-workflow';
+import type { INodeProperties, IParameterLabel } from 'n8n-workflow';
 import {
 	SECRETS_PROVIDER_CONNECTION_MODAL_KEY,
 	MODAL_CONFIRM,
@@ -26,6 +26,7 @@ import {
 	N8nInputLabel,
 	N8nMenuItem,
 	N8nNotice,
+	N8nSegmentControl,
 	N8nText,
 	N8nInfoTip,
 	N8nTooltip,
@@ -183,6 +184,18 @@ function handleProviderTypeChange(providerType: string) {
 
 function handleSettingChange(update: IUpdateInformation) {
 	modal.updateSettings(update.name, update.value);
+}
+
+function isSegmentedProperty(property: INodeProperties) {
+	return property.type === 'options' && property.typeOptions?.segmentedControl === true;
+}
+
+function segmentOptions(property: INodeProperties) {
+	return (property.options ?? []).flatMap((option) =>
+		'value' in option && typeof option.value === 'string'
+			? [{ label: option.name, value: option.value }]
+			: [],
+	);
 }
 
 async function handleSave() {
@@ -469,6 +482,21 @@ onMounted(async () => {
 										@submit.prevent
 									>
 										<N8nNotice v-if="property.type === 'notice'" :content="property.displayName" />
+										<div v-else-if="isSegmentedProperty(property)" class="mb-l">
+											<N8nInputLabel :label="property.displayName" />
+											<N8nSegmentControl
+												:model-value="
+													(modal.connectionSettings.value[property.name] as string | undefined) ??
+													(property.default as string)
+												"
+												:options="segmentOptions(property)"
+												:disabled="modal.isReadOnly.value"
+												:data-test-id="`secrets-provider-property-${property.name}`"
+												@update:model-value="
+													(value) => handleSettingChange({ name: property.name, value })
+												"
+											/>
+										</div>
 										<ParameterInputExpanded
 											v-else
 											:ref="(el) => modal.setParameterValidationState(property.name, el)"
