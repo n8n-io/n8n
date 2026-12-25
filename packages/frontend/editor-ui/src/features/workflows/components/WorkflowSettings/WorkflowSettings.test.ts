@@ -7,9 +7,14 @@ import userEvent from '@testing-library/user-event';
 import { SYSTEM_RESOLVER_ID, type FrontendSettings } from '@n8n/api-types';
 import { i18n, i18nInstance } from '@n8n/i18n';
 import { createComponentRenderer } from '@/__tests__/render';
-import { createTestWorkflow } from '@/__tests__/mocks';
+import { createTestNode, createTestWorkflow } from '@/__tests__/mocks';
 import { getDropdownItems, mockedStore, type MockedStore } from '@/__tests__/utils';
-import { EnterpriseEditionFeature, EXECUTE_WORKFLOW_NODE_TYPE } from '@/app/constants';
+import {
+	EnterpriseEditionFeature,
+	EXECUTE_WORKFLOW_NODE_TYPE,
+	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+	ERROR_TRIGGER_NODE_TYPE,
+} from '@/app/constants';
 import {
 	CREDENTIAL_RESOLVER_EDIT_MODAL_KEY,
 	WORKFLOW_SETTINGS_MODAL_KEY,
@@ -630,6 +635,27 @@ describe('WorkflowSettingsVue', () => {
 			const [, data] = workflowsStore.updateWorkflow.mock.calls[0];
 			expect(data.settings?.[setting]).toBe(expected);
 			expect(workflowDocumentStore.getSettingsSnapshot()[setting]).toBe(expected);
+		},
+	);
+
+	it('should show time saved settings for a regular workflow', async () => {
+		const { getByTestId } = createComponent({ pinia });
+
+		await waitFor(() => {
+			expect(getByTestId('workflow-settings-time-saved-per-execution')).toBeVisible();
+		});
+	});
+
+	it.each([EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE, ERROR_TRIGGER_NODE_TYPE])(
+		'should hide time saved settings for trigger %s',
+		async (triggerType) => {
+			workflowDocumentStore.setNodes([createTestNode({ type: triggerType, typeVersion: 1 })]);
+
+			const { queryByTestId } = createComponent({ pinia });
+
+			await waitFor(() => {
+				expect(queryByTestId('workflow-settings-time-saved-per-execution')).not.toBeInTheDocument();
+			});
 		},
 	);
 
