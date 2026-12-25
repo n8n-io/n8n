@@ -40,6 +40,20 @@ async function createTar(files: TarInputFile[], gzipOutput: boolean): Promise<Bu
 	return await buffer(create(gzipOutput ? { gzip: true } : {}, entries));
 }
 
+/** Returns a file name that no other file in the archive uses, for example `a (1).txt`. */
+function getUniqueFileName(fileName: string, usedFileNames: Set<string>) {
+	const { ext } = parse(fileName);
+	const baseName = fileName.slice(0, fileName.length - ext.length);
+	let uniqueFileName = fileName;
+
+	for (let count = 1; usedFileNames.has(uniqueFileName); count++) {
+		uniqueFileName = `${baseName} (${count})${ext}`;
+	}
+
+	usedFileNames.add(uniqueFileName);
+	return uniqueFileName;
+}
+
 const ALREADY_COMPRESSED = [
 	'7z',
 	'aifc',
@@ -420,14 +434,19 @@ export class Compression implements INodeType {
 
 					const zipData: fflate.Zippable = {};
 					const tarFiles: TarInputFile[] = [];
+					const usedFileNames = new Set<string>();
 					const binaryObject: IBinaryKeyData = {};
 
 					for (const [index, binaryPropertyName] of binaryPropertyNames.entries()) {
 						const binaryData = this.helpers.assertBinaryData(i, binaryPropertyName);
 						const binaryDataBuffer = await this.helpers.getBinaryDataBuffer(i, binaryPropertyName);
+						const entryName = getUniqueFileName(
+							binaryData.fileName ?? binaryPropertyName,
+							usedFileNames,
+						);
 
 						if (outputFormat === 'zip') {
-							zipData[binaryData.fileName as string] = [
+							zipData[entryName] = [
 								binaryDataBuffer,
 								{
 									level: ALREADY_COMPRESSED.includes(binaryData.fileExtension as string) ? 0 : 6,
@@ -435,7 +454,7 @@ export class Compression implements INodeType {
 							];
 						} else if (outputFormat === 'tar' || outputFormat === 'targz') {
 							tarFiles.push({
-								fileName: binaryData.fileName as string,
+								fileName: entryName,
 								data: binaryDataBuffer,
 							});
 						} else if (outputFormat === 'gzip') {
