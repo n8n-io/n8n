@@ -2355,6 +2355,75 @@ describe('AgentValidationService — structured issues', () => {
 		expect(runtimeResult).toEqual({ missing: [] });
 	});
 
+	it('resolves a workflow tool in another project with caller policy "any"', async () => {
+		const { service, agentRepository, workflowRepository } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				...runnableConfig,
+				tools: [{ type: 'workflow', workflowId: 'wf-foreign', workflow: 'Foreign Tool' }],
+			}),
+		);
+		workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+			{
+				id: 'wf-foreign',
+				name: 'Foreign Tool',
+				activeVersionId: 'version-1',
+				nodes: [executeWorkflowTriggerNode],
+			},
+		] as never);
+
+		const result = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+			'publish',
+		);
+
+		// Direct workflow tools resolve with the cross-project union.
+		expect(workflowRepository.findManyByAgentToolReferences).toHaveBeenCalledWith(
+			projectId,
+			['wf-foreign'],
+			[],
+			true,
+		);
+		expect(result.issues).toEqual([]);
+	});
+
+	it('flags an unpublished workflow tool in another project with caller policy "any" as not published', async () => {
+		const { service, agentRepository, workflowRepository } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				...runnableConfig,
+				tools: [{ type: 'workflow', workflowId: 'wf-foreign', workflow: 'Foreign Tool' }],
+			}),
+		);
+		workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+			{
+				id: 'wf-foreign',
+				name: 'Foreign Tool',
+				activeVersionId: null,
+				nodes: [executeWorkflowTriggerNode],
+			},
+		] as never);
+
+		const result = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+			'publish',
+		);
+
+		// not_published, not missing_reference: the workflow resolved cross-project.
+		expect(result.issues).toEqual([
+			{
+				code: 'incompatible_reference',
+				path: 'tools.0.workflowId',
+				capability: { kind: 'tool', id: 'Foreign Tool', index: 0, toolType: 'workflow' },
+				reason: 'not_published',
+			},
+		]);
+	});
+
 	describe('workflows that skills mention', () => {
 		function mentionSetup({ flag = true, tools = [] as AgentJsonConfig['tools'] } = {}) {
 			const setup = makeService();
@@ -2484,6 +2553,27 @@ describe('AgentValidationService — structured issues', () => {
 					reason: 'not_in_project',
 				},
 			]);
+		});
+
+		it('resolves mentioned workflows without the cross-project union', async () => {
+			const { service, workflowRepository } = mentionSetup();
+			workflowRepository.findManyByAgentToolReferences.mockResolvedValue([draftWorkflow] as never);
+
+			await validateMentionPublish(service, user);
+
+			// Skill workflow tools stay project-scoped: no cross-project flag.
+			expect(workflowRepository.findManyByAgentToolReferences).toHaveBeenCalledWith(
+				projectId,
+				['wf-mentioned'],
+				[],
+				false,
+			);
+			expect(workflowRepository.findManyByAgentToolReferences).not.toHaveBeenCalledWith(
+				projectId,
+				['wf-mentioned'],
+				[],
+				true,
+			);
 		});
 
 		it('reports a mentioned workflow outside the project of the agent as not found when the user cannot read it', async () => {

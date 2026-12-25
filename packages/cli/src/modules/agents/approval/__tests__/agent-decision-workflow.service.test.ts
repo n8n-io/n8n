@@ -999,6 +999,70 @@ it('passes the reviewed workflow version to the protected tool', async () => {
 		}),
 	);
 });
+
+function crossProjectToolFixture() {
+	const fixture = setup(configuration, ['review'], {
+		kind: 'workflow',
+		workflowId: 'cross-project-tool',
+		workflowName: 'Cross Project Tool',
+	});
+	Container.set(WorkflowRunner, mock<WorkflowRunner>());
+	vi.spyOn(workflowTools, 'executeWorkflow').mockResolvedValue({
+		executionId: 'child',
+		status: 'waiting',
+	});
+	fixture.loader.loadWorkflow.mockImplementation(
+		async (_project, reference) =>
+			({
+				id: reference.workflowId,
+				versionId:
+					reference.workflowId === 'cross-project-tool' ? 'tool-version' : 'decision-version',
+				nodes: [{ name: 'Decision', type: 'n8n-nodes-base.agentDecisionTrigger' }],
+				settings: {},
+			}) as WorkflowEntity,
+	);
+	fixture.jobs.findWorkflowJobByExecutionId.mockResolvedValue(
+		mock<AgentBackgroundJob>({ id: 'job', status: 'running' }),
+	);
+	fixture.executions.findSingleExecution.mockResolvedValue({
+		status: 'waiting',
+	} as IExecutionResponse);
+	const context: InterruptibleToolContext = {
+		...fixture.context,
+		continuation: undefined,
+		suspendPayload: undefined,
+		runId: 'run',
+		persistence: workflowPersistence(),
+	};
+	return { ...fixture, context };
+}
+
+it('resolves a cross-project workflow tool target and records its version', async () => {
+	const { wrapped, context, loader, suspend } = crossProjectToolFixture();
+	expect(await wrapped.handler?.({}, context)).toBe('waiting');
+	expect(loader.loadWorkflow).toHaveBeenCalledWith(
+		'project',
+		{ workflowId: 'cross-project-tool', workflowName: 'Cross Project Tool' },
+		{ usePublishedVersion: false, includeCrossProjectCallable: true },
+	);
+	expect(suspend).toHaveBeenCalledWith(
+		expect.anything(),
+		expect.objectContaining({
+			continuation: expect.objectContaining({ workflowVersionId: 'tool-version' }),
+		}),
+	);
+});
+
+it('keeps the decision workflow lookup project-scoped for a workflow tool', async () => {
+	const { wrapped, context, loader } = crossProjectToolFixture();
+	await wrapped.handler?.({}, context);
+	// The exact options object fails if a cross-project flag leaks into this lookup.
+	expect(loader.loadWorkflow).toHaveBeenCalledWith(
+		'project',
+		{ workflowId: 'workflow', workflowName: 'Review' },
+		{ usePublishedVersion: false },
+	);
+});
 it('does not treat an unknown continuation as a prior approval', async () => {
 	const { wrapped, context, handler } = setup();
 	await expect(

@@ -1267,7 +1267,12 @@ export class SimulationSessionService {
 		const gaps = new Map<string, string>();
 		const refs = (config.tools ?? []).flatMap((ref) => (ref.type === 'workflow' ? [ref] : []));
 		if (refs.length === 0) return gaps;
-		const workflows = await findWorkflowToolWorkflows(this.workflowRepository, refs, projectId);
+		const workflows = await findWorkflowToolWorkflows(
+			this.workflowRepository,
+			refs,
+			projectId,
+			true,
+		);
 		for (const ref of refs) {
 			const workflow = workflows.get(ref.workflowId ?? ref.workflow);
 			const gap = workflow ? instrumentedRunGap(workflow) : undefined;

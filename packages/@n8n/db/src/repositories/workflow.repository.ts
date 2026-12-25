@@ -116,6 +116,7 @@ export function agentToolReferenceWhere(
 	projectId: string,
 	workflowIds: string[],
 	legacyWorkflowNames: string[],
+	crossProjectCallableIds: string[] = [],
 ): Array<FindOptionsWhere<WorkflowEntity>> {
 	const where: Array<FindOptionsWhere<WorkflowEntity>> = [];
 	if (workflowIds.length > 0) {
@@ -123,6 +124,10 @@ export function agentToolReferenceWhere(
 	}
 	if (legacyWorkflowNames.length > 0) {
 		where.push({ name: In(legacyWorkflowNames), shared: { projectId } });
+	}
+	if (crossProjectCallableIds.length > 0) {
+		// Workflows callable from other projects, allowed by policy.
+		where.push({ id: In(crossProjectCallableIds) });
 	}
 	return where;
 }
@@ -804,12 +809,77 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		return [...workflows.values()];
 	}
 
+	/**
+	 * The subset of the given workflow ids whose caller policy allows calls from
+	 * any project, with the project id of each workflow's owner. A workflow with
+	 * no stored policy counts when the default caller policy is "any".
+	 */
+	async findIdsWithAnyCallerPolicy(
+		workflowIds: string[],
+	): Promise<Array<{ id: string; ownerProjectId: string | null }>> {
+		if (workflowIds.length === 0) return [];
+
+		const rows = await this.manager
+			.createQueryBuilder()
+			.select('cpw.id', 'id')
+			.addSelect('owner.projectId', 'ownerProjectId')
+			.from(WorkflowEntity, 'cpw')
+			.leftJoin('cpw.shared', 'owner', 'owner.role = :ownerRole', {
+				ownerRole: 'workflow:owner',
+			})
+			.where('cpw.id IN (:...workflowIds)', { workflowIds })
+			.andWhere(this.anyCallerPolicyCondition('cpw.settings'))
+			.getRawMany<{ id: string; ownerProjectId: string | null }>();
+
+		return rows;
+	}
+
+	/**
+	 * Every unarchived workflow whose caller policy allows calls from any
+	 * project. Only a minimal set of columns is loaded, because the rows can
+	 * belong to projects that the caller has no access to.
+	 */
+	async findManyCallableByAnyProject(): Promise<WorkflowEntity[]> {
+		return await this.createQueryBuilder('workflow')
+			.select([
+				'workflow.id',
+				'workflow.name',
+				'workflow.nodes',
+				'workflow.activeVersionId',
+				'workflow.isArchived',
+				'workflow.updatedAt',
+			])
+			.where('workflow.isArchived = :isArchived', { isArchived: false })
+			.andWhere(this.anyCallerPolicyCondition('workflow.settings'))
+			.getMany();
+	}
+
+	/** SQL condition that matches workflows whose caller policy allows calls from any project. */
+	private anyCallerPolicyCondition(settingsColumn: string): string {
+		const callerPolicy = this.settingsTextValue(settingsColumn, 'callerPolicy');
+		const conditions = [`${callerPolicy} = 'any'`];
+		if (this.globalConfig.workflows.callerPolicyDefaultOption === 'any') {
+			// No stored policy means the default policy applies.
+			conditions.push(`${callerPolicy} IS NULL`);
+		}
+		return `(${conditions.join(' OR ')})`;
+	}
+
 	async findManyByAgentToolReferences(
 		projectId: string,
 		workflowIds: string[],
 		legacyWorkflowNames: string[],
+		includeCrossProjectCallable?: boolean,
 	) {
-		const where = agentToolReferenceWhere(projectId, workflowIds, legacyWorkflowNames);
+		const crossProjectCallableIds = includeCrossProjectCallable
+			? (await this.findIdsWithAnyCallerPolicy(workflowIds)).map((row) => row.id)
+			: [];
+		const where = agentToolReferenceWhere(
+			projectId,
+			workflowIds,
+			legacyWorkflowNames,
+			crossProjectCallableIds,
+		);
 		if (where.length === 0) return [];
 
 		return await this.find({
@@ -858,14 +928,24 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		projectId: string,
 		reference: { workflowId?: string; workflowName: string },
 		options: { withActiveVersion?: boolean; ctx?: OperationContext } = {},
+		includeCrossProjectCallable?: boolean,
 	) {
-		const workflowWhere: FindOptionsWhere<WorkflowEntity> =
+		const where: Array<FindOptionsWhere<WorkflowEntity>> =
 			reference.workflowId !== undefined
-				? { id: reference.workflowId }
-				: { name: reference.workflowName };
+				? [{ id: reference.workflowId, shared: { projectId } }]
+				: [{ name: reference.workflowName, shared: { projectId } }];
 
+		if (includeCrossProjectCallable && reference.workflowId !== undefined) {
+			const anyPolicyIds = (await this.findIdsWithAnyCallerPolicy([reference.workflowId])).map(
+				(row) => row.id,
+			);
+			if (anyPolicyIds.length > 0) {
+				// Workflows callable from other projects, allowed by policy.
+				where.push({ id: In(anyPolicyIds) });
+			}
+		}
 		return await this.managerFor(options.ctx ?? {}).findOne(WorkflowEntity, {
-			where: { ...workflowWhere, shared: { projectId } },
+			where,
 			relations: options.withActiveVersion ? ['shared', 'activeVersion'] : ['shared'],
 		});
 	}

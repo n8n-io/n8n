@@ -360,7 +360,8 @@ export class AgentContextService {
 	}
 
 	/**
-	 * Reads live publish state for attached workflow tools the user may read.
+	 * Reads live publish state for attached workflow tools the user may read,
+	 * plus referenced workflows in other projects whose caller policy is "any".
 	 * Keeps `config` immutable so `configHash` matches the stored draft config.
 	 */
 	private async resolveWorkflowToolStates(
@@ -373,19 +374,25 @@ export class AgentContextService {
 			this.workflowRepository,
 			refs,
 			projectId,
+			true,
 		);
 		const workflowIds = [
 			...new Set(Array.from(workflowsByReference.values(), (workflow) => workflow.id)),
 		];
 		if (workflowIds.length === 0) return [];
-		const readableIds = await this.workflowFinderService.findWorkflowIdsWithScopeForUser(
-			workflowIds,
-			user,
-			['workflow:read'],
-		);
+		const [readableIds, anyPolicyRows] = await Promise.all([
+			this.workflowFinderService.findWorkflowIdsWithScopeForUser(workflowIds, user, [
+				'workflow:read',
+			]),
+			this.workflowRepository.findIdsWithAnyCallerPolicy(workflowIds),
+		]);
+		const loadIds = new Set(readableIds);
+		for (const row of anyPolicyRows) {
+			if (row.ownerProjectId !== projectId) loadIds.add(row.id);
+		}
 		const workflows =
-			readableIds.size > 0
-				? await this.workflowRepository.findByIds([...readableIds], {
+			loadIds.size > 0
+				? await this.workflowRepository.findByIds([...loadIds], {
 						fields: ['name', 'activeVersionId', 'versionId', 'isArchived'],
 					})
 				: [];

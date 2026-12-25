@@ -533,12 +533,13 @@ export class AgentValidationService {
 		guardrailWorkflowsById: Map<string, WorkflowEntity>;
 	}> {
 		const subAgentIds = new Set<string>();
-		const workflowRefs = [
-			...extractAgentWorkflowRefs(ctx.config).filter(
-				(ref) => (ref.enabled !== false || skillWorkflowTools.length > 0) && ref.workflow,
-			),
-			...skillWorkflowTools.map(({ tool }) => tool),
-		];
+		// Direct workflow tools may target a workflow in another project when that
+		// workflow has the caller policy "any". Skill workflow tools stay
+		// project-scoped, so they resolve without the cross-project union.
+		const directWorkflowRefs = extractAgentWorkflowRefs(ctx.config).filter(
+			(ref) => (ref.enabled !== false || skillWorkflowTools.length > 0) && ref.workflow,
+		);
+		const skillWorkflowRefs = skillWorkflowTools.map(({ tool }) => tool);
 		const guardrailCheckWorkflowIds = extractGuardrailCheckWorkflowIds(ctx.config);
 
 		for (const ref of ctx.config.subAgents?.agents ?? []) {
@@ -548,9 +549,10 @@ export class AgentValidationService {
 			}
 		}
 
-		const [agents, workflowsByReference, guardrailCheckWorkflows] = await Promise.all([
+		const [agents, directWorkflows, skillWorkflows, guardrailCheckWorkflows] = await Promise.all([
 			this.agentRepository.findByIdsAndProjectId([...subAgentIds], ctx.projectId),
-			findWorkflowToolWorkflows(this.workflowRepository, workflowRefs, ctx.projectId),
+			findWorkflowToolWorkflows(this.workflowRepository, directWorkflowRefs, ctx.projectId, true),
+			findWorkflowToolWorkflows(this.workflowRepository, skillWorkflowRefs, ctx.projectId),
 			guardrailCheckWorkflowIds.length > 0
 				? this.workflowRepository.findManyByAgentToolReferences(
 						ctx.projectId,
@@ -561,7 +563,7 @@ export class AgentValidationService {
 		]);
 		return {
 			agentsById: new Map(agents.map((agent) => [agent.id, agent])),
-			workflowsByReference,
+			workflowsByReference: new Map([...directWorkflows, ...skillWorkflows]),
 			guardrailWorkflowsById: new Map(
 				guardrailCheckWorkflows.map((workflow) => [workflow.id, workflow]),
 			),

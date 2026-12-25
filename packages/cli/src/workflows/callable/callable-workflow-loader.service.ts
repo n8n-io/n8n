@@ -23,6 +23,7 @@ export interface LoadCallableWorkflowOptions {
 	 * never been published.
 	 */
 	usePublishedVersion?: boolean;
+	includeCrossProjectCallable?: boolean;
 }
 
 /** Loads a workflow of a project that another feature runs as a callable, such as an agent tool. */
@@ -44,6 +45,7 @@ export class CallableWorkflowLoader {
 			projectId,
 			reference,
 			{ withActiveVersion: options.usePublishedVersion === true, ctx: options.ctx },
+			options.includeCrossProjectCallable,
 		);
 		if (!workflow || workflow.isArchived) return null;
 

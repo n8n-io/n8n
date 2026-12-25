@@ -140,6 +140,7 @@ function makeService() {
 	credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
 	agentTaskRepository.findByAgentId.mockResolvedValue([]);
 	workflowRepository.findManyByAgentToolReferences.mockResolvedValue([]);
+	workflowRepository.findIdsWithAnyCallerPolicy.mockResolvedValue([]);
 
 	const workflowFinderService = mock<WorkflowFinderService>();
 	workflowFinderService.findWorkflowIdsWithScopeForUser.mockImplementation(
@@ -381,6 +382,127 @@ describe('AgentConfigService', () => {
 			await expect(
 				configPreparation.prepareDefinition(agentId, definition, projectId, user),
 			).rejects.toThrow('Workflow "wf-missing" is missing or inaccessible.');
+		});
+
+		it('saves a workflow tool that targets a workflow in another project with caller policy "any"', async () => {
+			const { configPreparation, credentialsService, workflowRepository, workflowFinderService } =
+				makeService();
+			const definition: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: {
+					...baseConfig,
+					tools: [{ type: 'workflow', workflowId: 'wf-foreign', workflow: 'Foreign Tool' }],
+				},
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(configPreparation, 'validateDefinition').mockResolvedValue(definition);
+			mockAccessibleCredentials(credentialsService, ['model-credential']);
+			workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+				{ id: 'wf-foreign', name: 'Foreign Tool' },
+			] as never);
+			// The user has no read access, but the workflow is callable from any project.
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
+			workflowFinderService.findExistingWorkflowIds.mockResolvedValue(new Set(['wf-foreign']));
+			workflowRepository.findIdsWithAnyCallerPolicy.mockResolvedValue([
+				{ id: 'wf-foreign', ownerProjectId: 'other-project' },
+			]);
+
+			await expect(
+				configPreparation.prepareDefinition(agentId, definition, projectId, user),
+			).resolves.toBeDefined();
+		});
+
+		it('rejects a workflow tool that targets an inaccessible workflow without caller policy "any"', async () => {
+			const { configPreparation, credentialsService, workflowRepository, workflowFinderService } =
+				makeService();
+			const definition: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: {
+					...baseConfig,
+					tools: [{ type: 'workflow', workflowId: 'wf-foreign', workflow: 'Foreign Tool' }],
+				},
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(configPreparation, 'validateDefinition').mockResolvedValue(definition);
+			mockAccessibleCredentials(credentialsService, ['model-credential']);
+			workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+				{ id: 'wf-foreign', name: 'Foreign Tool' },
+			] as never);
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
+			workflowFinderService.findExistingWorkflowIds.mockResolvedValue(new Set(['wf-foreign']));
+
+			await expect(
+				configPreparation.prepareDefinition(agentId, definition, projectId, user),
+			).rejects.toThrow('Workflow "wf-foreign" is missing or inaccessible.');
+		});
+
+		it('rejects an inaccessible workflow tool in the same project even with caller policy "any"', async () => {
+			const { configPreparation, credentialsService, workflowRepository, workflowFinderService } =
+				makeService();
+			const definition: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: {
+					...baseConfig,
+					tools: [{ type: 'workflow', workflowId: 'wf-local', workflow: 'Local Tool' }],
+				},
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(configPreparation, 'validateDefinition').mockResolvedValue(definition);
+			mockAccessibleCredentials(credentialsService, ['model-credential']);
+			workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+				{ id: 'wf-local', name: 'Local Tool' },
+			] as never);
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
+			workflowFinderService.findExistingWorkflowIds.mockResolvedValue(new Set(['wf-local']));
+			// Same owner project: the exemption only covers foreign-owned workflows.
+			workflowRepository.findIdsWithAnyCallerPolicy.mockResolvedValue([
+				{ id: 'wf-local', ownerProjectId: projectId },
+			]);
+
+			await expect(
+				configPreparation.prepareDefinition(agentId, definition, projectId, user),
+			).rejects.toThrow('Workflow "wf-local" is missing or inaccessible.');
+		});
+
+		it('rejects a guardrail check workflow in another project even with caller policy "any"', async () => {
+			vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(true);
+			const { configPreparation, credentialsService, workflowRepository, workflowFinderService } =
+				makeService();
+			const definition: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: {
+					...baseConfig,
+					tools: [{ type: 'workflow', workflowId: 'wf-tool', workflow: 'Foreign Tool' }],
+					config: {
+						guardrails: {
+							tools: [{ kind: 'workflow', id: 'check_1', workflowId: 'wf-guard' }],
+						},
+					},
+				},
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(configPreparation, 'validateDefinition').mockResolvedValue(definition);
+			mockAccessibleCredentials(credentialsService, ['model-credential']);
+			workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+				{ id: 'wf-tool', name: 'Foreign Tool' },
+			] as never);
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
+			workflowFinderService.findExistingWorkflowIds.mockResolvedValue(
+				new Set(['wf-tool', 'wf-guard']),
+			);
+			// Both workflows are callable from any project; only the tool ref is exempt.
+			workflowRepository.findIdsWithAnyCallerPolicy.mockResolvedValue([
+				{ id: 'wf-tool', ownerProjectId: 'other-project' },
+				{ id: 'wf-guard', ownerProjectId: 'other-project' },
+			]);
+
+			await expect(
+				configPreparation.prepareDefinition(agentId, definition, projectId, user),
+			).rejects.toThrow('Workflow "wf-guard" is missing or inaccessible.');
 		});
 	});
 

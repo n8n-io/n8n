@@ -485,6 +485,7 @@ describe('SimulationSessionService', () => {
 			'project-1',
 			[],
 			['Create ticket'],
+			true,
 		);
 		expect(tools).toContainEqual(
 			expect.objectContaining({ toolName: 'create-ticket', testability: 'blocked' }),
