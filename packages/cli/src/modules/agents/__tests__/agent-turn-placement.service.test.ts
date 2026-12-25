@@ -68,8 +68,9 @@ async function mayClaim(
 	kind: QueuedTurnKind,
 	queuedAt: Date,
 	platform?: string,
+	simulation?: { mode?: 'test' | 'live'; testChat?: boolean },
 ) {
-	const claim = await placement.claimQueued(kind, queuedAt, platform);
+	const claim = await placement.claimQueued(kind, queuedAt, platform, simulation);
 	claim?.release();
 	return claim !== undefined;
 }
@@ -119,6 +120,27 @@ describe('AgentTurnPlacement', () => {
 		const { placement } = setup({ instances: [agentWorker] });
 		expect(await placement.goesToWorker('preview')).toBe(true);
 		expect(await mayClaim(placement, 'preview', recent())).toBe(false);
+	});
+
+	it('keeps a preview test chat on the main, even when a worker advertises', async () => {
+		const { placement } = setup({ instances: [agentWorker] });
+		expect(placement.isWorkerKind('preview', undefined, { mode: 'test' })).toBe(false);
+		expect(placement.isWorkerKind('preview', undefined, { testChat: true })).toBe(false);
+		expect(await placement.goesToWorker('preview', undefined, { mode: 'test' })).toBe(false);
+		expect(await placement.goesToWorker('preview', undefined, { testChat: true })).toBe(false);
+		expect(await mayClaim(placement, 'preview', recent())).toBe(false);
+		expect(await mayClaim(placement, 'preview', recent(), undefined, { mode: 'test' })).toBe(true);
+	});
+
+	it('does not let a worker claim a preview test chat', async () => {
+		const { placement } = setup({
+			cluster: { queue: true, instanceType: 'worker' },
+			instances: [agentWorker],
+		});
+		expect(await mayClaim(placement, 'preview', recent())).toBe(true);
+		expect(await mayClaim(placement, 'preview', recent(), undefined, { testChat: true })).toBe(
+			false,
+		);
 	});
 
 	it('runs turns on a worker in queue mode with the setting, unless its concurrency is 0', () => {

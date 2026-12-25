@@ -262,10 +262,11 @@ describe('AgentMessageQueueConsumer', () => {
 			placement.workersAvailable.mockResolvedValue(true);
 			placement.claimQueued.mockResolvedValue(undefined);
 			placement.isWorkerKind.mockImplementation(
-				(kind, platform) =>
-					kind === 'preview' ||
-					kind === 'n8n_chat' ||
-					(kind === 'integration' && platform === 'slack'),
+				(kind, platform, simulation) =>
+					!(kind === 'preview' && (simulation?.mode === 'test' || simulation?.testChat === true)) &&
+					(kind === 'preview' ||
+						kind === 'n8n_chat' ||
+						(kind === 'integration' && platform === 'slack')),
 			);
 			consumer = new AgentMessageQueueConsumer(
 				queue,
@@ -339,6 +340,20 @@ describe('AgentMessageQueueConsumer', () => {
 				expect(turnQueue.enqueueDrain).toHaveBeenCalledWith('session', TURN_PRIORITY.chat);
 				// The leader scan also sends jobs for missed notifications.
 				expect(turnQueue.enqueueDrain).toHaveBeenCalledWith('missed', TURN_PRIORITY.chat);
+			});
+		});
+
+		it('does not send a drain job for a preview test chat', async () => {
+			repository.findNextPending.mockResolvedValue({ kind: 'preview', mode: 'test' });
+			repository.findDispatchableThreadIds.mockResolvedValue([]);
+			startDispatchingMain();
+			queue.onAvailable?.('session');
+
+			await vi.waitFor(() => expect(repository.findNextPending).toHaveBeenCalledWith('session'));
+			expect(turnQueue.enqueueDrain).not.toHaveBeenCalled();
+			expect(placement.isWorkerKind).toHaveBeenCalledWith('preview', undefined, {
+				mode: 'test',
+				testChat: undefined,
 			});
 		});
 

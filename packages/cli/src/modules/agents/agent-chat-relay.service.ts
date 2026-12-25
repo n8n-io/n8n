@@ -167,7 +167,12 @@ export class AgentChatRelayService {
 			if (!input) return;
 			attachments = input.payload.attachments;
 			abortSignal.throwIfAborted();
-			const toWorker = await this.placement.goesToWorker(input.payload.kind);
+			const toWorker =
+				input.payload.kind === 'preview'
+					? await this.placement.goesToWorker(input.payload.kind, undefined, {
+							mode: input.payload.mode,
+						})
+					: await this.placement.goesToWorker(input.payload.kind);
 			if (await this.placement.queueFull(toWorker)) {
 				send(busyEvent('queue-full', await this.placement.retryAfterSeconds()));
 				return;

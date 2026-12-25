@@ -157,8 +157,17 @@ export class AgentMessageQueueConsumer {
 		if (!this.placement.dispatchEnabled || !(await this.placement.workersAvailable())) return;
 		try {
 			const next = await this.repository.findNextPending(threadId);
+			if (!next) return;
 			// Chat platform messages go to workers only for the platforms that placement allows.
-			if (!next || !this.placement.isWorkerKind(next.kind, next.platform)) return;
+			// Preview test chats stay on mains, because workers do not share the simulation world.
+			const workerKind =
+				next.kind === 'preview'
+					? this.placement.isWorkerKind(next.kind, next.platform, {
+							mode: next.mode,
+							testChat: next.testChat,
+						})
+					: this.placement.isWorkerKind(next.kind, next.platform);
+			if (!workerKind) return;
 			await this.turnQueue.enqueueDrain(threadId, DRAIN_PRIORITY);
 		} catch (error) {
 			// The leader scan sends it again, and after the fallback wait a main runs it.
@@ -213,16 +222,23 @@ export class AgentMessageQueueConsumer {
 						item.payload.kind === 'integration'
 							? (item.message.origin?.source ?? undefined)
 							: undefined;
+					const simulation =
+						item.payload.kind === 'preview'
+							? { mode: item.payload.mode, testChat: thread.testChat }
+							: undefined;
 					// The last check: a place counts as taken until the execution starts, so take it
 					// only when every other check passed. Placement also leaves worker turns to workers,
 					// and keeps the platforms that need the connection of a main off workers.
 					const takePlace = async () => {
 						turnClaim?.release();
-						turnClaim = await this.placement.claimQueued(
-							item.payload.kind,
-							item.createdAt,
-							platform,
-						);
+						turnClaim = simulation
+							? await this.placement.claimQueued(
+									item.payload.kind,
+									item.createdAt,
+									platform,
+									simulation,
+								)
+							: await this.placement.claimQueued(item.payload.kind, item.createdAt, platform);
 						return turnClaim !== undefined;
 					};
 					if (item.payload.kind !== 'integration') return await takePlace();

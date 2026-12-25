@@ -1,4 +1,4 @@
-import { AGENT_TURNS_CAPABILITY } from '@n8n/api-types';
+import { AGENT_TURNS_CAPABILITY, type AgentChatMode } from '@n8n/api-types';
 import { AgentsConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 
@@ -10,6 +10,12 @@ import { type AgentTurnClaim, AgentTurnGate } from './agent-turn-gate.service';
 import { AgentTurnQueue } from './agent-turn-queue.service';
 
 export type QueuedTurnKind = AgentQueueDispatch['kind'];
+
+/** Preview test chats keep their world on the process that ran the last turn. */
+export type TurnSimulationPlacement = {
+	mode?: AgentChatMode;
+	testChat?: boolean;
+};
 
 /** The claim of a turn on a worker. Workers do not use the gate of mains. */
 const WORKER_CLAIM: AgentTurnClaim = {
@@ -23,7 +29,9 @@ const WORKER_CLAIM: AgentTurnClaim = {
  * `integration` turns go to workers only for `WORKER_PLATFORMS`. `system` turns
  * (n8n Assistant) always stay on mains: the Assistant registers its provider,
  * workspace lease and tool closures only on main instances, so a worker cannot
- * build the runtime of a system turn.
+ * build the runtime of a system turn. Preview test chats also stay on mains:
+ * workers do not share the simulation world, so a later turn or a Run of held
+ * actions on a main would not find it.
  */
 const WORKER_KINDS: ReadonlySet<QueuedTurnKind> = new Set(['preview', 'n8n_chat']);
 
@@ -104,9 +112,26 @@ export class AgentTurnPlacement {
 	}
 
 	/** `platform` is the chat platform of an `integration` turn. */
-	isWorkerKind(kind: QueuedTurnKind, platform?: string): boolean {
+	isWorkerKind(
+		kind: QueuedTurnKind,
+		platform?: string,
+		simulation?: TurnSimulationPlacement,
+	): boolean {
+		if (this.staysOnMainForTestChat(kind, simulation)) return false;
 		if (kind === 'integration') return platform !== undefined && WORKER_PLATFORMS.has(platform);
 		return WORKER_KINDS.has(kind);
+	}
+
+	/**
+	 * A test chat keeps its world in the memory of the process that ran the turn.
+	 * Mains share that world through Redis. Workers do not, so a test chat stays
+	 * on a main.
+	 */
+	private staysOnMainForTestChat(
+		kind: QueuedTurnKind,
+		simulation?: TurnSimulationPlacement,
+	): boolean {
+		return kind === 'preview' && (simulation?.mode === 'test' || simulation?.testChat === true);
 	}
 
 	/**
@@ -127,9 +152,15 @@ export class AgentTurnPlacement {
 	}
 
 	/** Whether a queued message of this kind goes to an agent worker now. */
-	async goesToWorker(kind: QueuedTurnKind, platform?: string): Promise<boolean> {
+	async goesToWorker(
+		kind: QueuedTurnKind,
+		platform?: string,
+		simulation?: TurnSimulationPlacement,
+	): Promise<boolean> {
 		return (
-			this.dispatchEnabled && this.isWorkerKind(kind, platform) && (await this.workersAvailable())
+			this.dispatchEnabled &&
+			this.isWorkerKind(kind, platform, simulation) &&
+			(await this.workersAvailable())
 		);
 	}
 
@@ -146,11 +177,14 @@ export class AgentTurnPlacement {
 		kind: QueuedTurnKind,
 		queuedAt: Date,
 		platform?: string,
+		simulation?: TurnSimulationPlacement,
 	): Promise<AgentTurnClaim | undefined> {
 		if (this.cluster.isWorker) {
-			return this.runsTurnsOnWorker && this.isWorkerKind(kind, platform) ? WORKER_CLAIM : undefined;
+			return this.runsTurnsOnWorker && this.isWorkerKind(kind, platform, simulation)
+				? WORKER_CLAIM
+				: undefined;
 		}
-		if (await this.goesToWorker(kind, platform)) return undefined;
+		if (await this.goesToWorker(kind, platform, simulation)) return undefined;
 		return this.gate.claimQueued(queuedAt.getTime());
 	}
 
