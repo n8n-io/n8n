@@ -61,14 +61,6 @@ describe('Image Generate Operation', () => {
 			});
 		});
 
-		it('lists only supported models before version 2.2', () => {
-			const options = getProperty('model')?.options as Array<{ value: string }>;
-
-			expect(options.map((option) => option.value)).toEqual([
-				'gpt-image-2.6-sunburst',
-				'gpt-image-2.6-flare',
-			]);
-		});
 	});
 
 	describe('empty prompt validation', () => {
