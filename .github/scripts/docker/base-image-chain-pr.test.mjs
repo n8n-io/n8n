@@ -100,6 +100,20 @@ describe('baseLag', () => {
 		assert.equal(lagging.lags, true);
 	});
 
+	it('lags when the upgrades of the base changed after the build', async () => {
+		const upgraded = hcl.replace(
+			'variable "ALPINE_UPGRADES" { default = "" }',
+			'variable "ALPINE_UPGRADES" { default = "busybox>=1.38.0-r13" }',
+		);
+		assert.notEqual(upgraded, hcl);
+		const spec = { pin: 'RUNTIME_IMAGE', source: 'ALPINE_IMAGE', args: ['ALPINE_UPGRADES'] };
+		assert.equal((await baseLag(upgraded, spec, async () => hcl)).lags, true);
+		assert.equal((await baseLag(upgraded, spec, async () => upgraded)).lags, false);
+		// A bake file from before the variable reads as an empty list.
+		const older = hcl.replace('variable "ALPINE_UPGRADES" { default = "" }\n', '');
+		assert.equal((await baseLag(hcl, spec, async () => older)).lags, false);
+	});
+
 	it('lags when the tag of the base has no commit', async () => {
 		const pin = readPin(hcl, 'RUNTIME_IMAGE');
 		const untagged = hcl.replace(pin.ref, `n8nio/base:26.15.1@${pin.digest}`);
