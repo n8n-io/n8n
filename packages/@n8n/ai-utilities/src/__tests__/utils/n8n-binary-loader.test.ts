@@ -2,6 +2,8 @@ import type { Document } from '@langchain/core/documents';
 import type { TextSplitter } from '@langchain/textsplitters';
 import type { IBinaryData, IExecuteFunctions, INode, INodeExecutionData } from 'n8n-workflow';
 import { BINARY_ENCODING, NodeOperationError } from 'n8n-workflow';
+import { EPubLoader } from '@langchain/community/document_loaders/fs/epub';
+import { existsSync } from 'fs';
 import { Readable } from 'stream';
 import type { Mock } from 'vitest';
 import type { DeepMockProxy } from 'vitest-mock-extended';
@@ -578,5 +580,42 @@ describe('N8nBinaryLoader', () => {
 		const result = await loader.processItem(item, 0);
 
 		expect(result).toBeInstanceOf(Array);
+	});
+
+	describe('EPUB temp file', () => {
+		const processEpub = async () => {
+			mockContext.getNodeParameter.mockImplementation((param: string) => {
+				if (param === 'binaryMode') return 'singleFile';
+				if (param === 'loader') return 'epubLoader';
+				return undefined;
+			});
+			const epub: IBinaryData = {
+				mimeType: 'application/epub+zip',
+				data: Buffer.from('epub bytes').toString(BINARY_ENCODING),
+			};
+			mockContext.helpers.assertBinaryData.mockReturnValue(epub);
+
+			const loader = new N8nBinaryLoader(mockContext, '', 'data');
+			return await loader.processItem({ json: {}, binary: { data: epub } }, 0);
+		};
+
+		const tmpFilePath = () => (EPubLoader as unknown as Mock).mock.calls[0][0] as string;
+
+		it('should delete the temp file after loading', async () => {
+			const result = await processEpub();
+
+			expect(result).toEqual([expect.objectContaining({ pageContent: 'epub content' })]);
+			expect(tmpFilePath()).toContain('epub-loader-');
+			expect(existsSync(tmpFilePath())).toBe(false);
+		});
+
+		it('should delete the temp file when loading fails', async () => {
+			(EPubLoader as unknown as Mock).mockImplementationOnce(function () {
+				return { load: vi.fn().mockRejectedValue(new Error('broken epub')) };
+			});
+
+			await expect(processEpub()).rejects.toThrow('broken epub');
+			expect(existsSync(tmpFilePath())).toBe(false);
+		});
 	});
 });
