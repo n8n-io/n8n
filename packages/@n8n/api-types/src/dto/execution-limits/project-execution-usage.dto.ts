@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
-import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 import {
 	ExecutionUsageDto,
 	toExecutionUsage,
@@ -56,8 +55,8 @@ const projectUsageListItemShape = {
 export class ProjectExecutionUsageListItemDto extends Z.class(projectUsageListItemShape) {}
 
 /**
- * Read-only execution usage of one team or personal project. Shared by the internal and public
- * API. With no policy, every field except `source` and `projectId` is null.
+ * Read-only execution usage of one team or personal project. With no policy, every field except
+ * `source` and `projectId` is null.
  */
 export class ProjectExecutionUsageDto extends Z.class({
 	...projectUsageListItemShape,
@@ -99,21 +98,11 @@ export class ProjectExecutionUsageDto extends Z.class({
 	}),
 }) {}
 
-export class ProjectExecutionUsageListDto extends Z.class({
-	data: z.array(ProjectExecutionUsageListItemDto.schema),
-	nextCursor: z.string().nullable(),
-}) {}
-
 /** One page of the internal list, selected by `skip` and `take`. `count` is the number of items on all pages. */
 export interface ProjectExecutionUsagePage {
 	count: number;
 	data: ProjectExecutionUsageListItemDto[];
 }
-
-export class ListProjectExecutionUsageQueryDto extends Z.class({
-	limit: publicApiPaginationSchema.limit,
-	cursor: z.string().optional(),
-}) {}
 
 /** The usage of one project that has a policy, with the limit of that policy. */
 export type ProjectUsageWithPolicySource = {
