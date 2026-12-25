@@ -55,6 +55,15 @@ describe('RestrictedNodePopover', () => {
 		expect(screen.queryByTestId('node-restricted-popover')).not.toBeInTheDocument();
 	});
 
+	it('shows a lock by default and a help icon where the host asks for one', async () => {
+		const { rerender } = renderPopover({ active: false });
+		expect(screen.getByTestId('node-restricted-icon')).toHaveAttribute('data-icon', 'lock');
+
+		await rerender({ markerIcon: 'circle-help' });
+
+		expect(screen.getByTestId('node-restricted-icon')).toHaveAttribute('data-icon', 'circle-help');
+	});
+
 	it('marks the lock as handling Escape only while the card is open', async () => {
 		const { rerender } = renderPopover({ active: false });
 		const marker = () => screen.getByTestId('node-restricted-icon').parentElement as HTMLElement;

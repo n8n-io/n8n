@@ -12,6 +12,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import type { DeepReadonly } from 'vue';
 
 import { TOOL_CALL_STATE } from '@/features/ai/shared/agentsChat/constants';
+import { isPolicyRefusedToolOutput } from '@/features/ai/shared/agentsChat/toolPolicyRefusal';
 import type { ChatMessage, ToolCall } from '@/features/ai/shared/agentsChat/types';
 
 import type { ArtifactToolCall, ArtifactTurn } from '../artifactTurns';
@@ -47,13 +48,16 @@ export function toArtifactToolCall(toolCall: DeepReadonly<ToolCall>): ArtifactTo
 		toolCall.tool,
 		isRecord(toolCall.input) ? toolCall.input : {},
 	);
+	// A failed call has no result. The readers check `result.success` and would read an
+	// error payload as a result. A policy refusal keeps its output as the result, because
+	// the restriction markers of the chat read its violations. It has no `success` field.
+	const keepsResult = error === undefined || isPolicyRefusedToolOutput(toolCall.output);
 	return {
 		toolCallId: toolCall.toolCallId,
 		toolName,
 		args,
-		// A failed call has no result. The readers check `result.success` and would
-		// read an error payload as a result.
-		...(error === undefined ? { result: toolCall.output } : { error }),
+		...(keepsResult ? { result: toolCall.output } : {}),
+		...(error === undefined ? {} : { error }),
 		isLoading: IN_FLIGHT_STATES.has(toolCall.state),
 	};
 }

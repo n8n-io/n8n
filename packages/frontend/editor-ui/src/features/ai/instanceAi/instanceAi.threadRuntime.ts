@@ -79,6 +79,7 @@ import { createArtifactPreviewMemory } from './artifactPreviewMemory';
 import { toArtifactTurns } from './agentTreeArtifactTurns';
 import { useBuiltWorkflowViewedTelemetry } from './useBuiltWorkflowViewedTelemetry';
 import { useResourceRegistry } from './useResourceRegistry';
+import { useRestrictedTypes } from './restrictedTypes';
 import {
 	buildThreadArtifactsContext,
 	createDisplayedExecutionReader,
@@ -719,6 +720,7 @@ export function createThreadRuntime(
 		mcpServerTarget: () =>
 			getMcpServerTargetFromThreadMetadata(hooks.getThreadMetadata?.(threadId)),
 	});
+	const restrictedTypes = useRestrictedTypes(() => artifactTurns.value);
 
 	const { feedbackByResponseId, rateableResponseId, submitFeedback, resetFeedback } =
 		useResponseFeedback({
@@ -1917,6 +1919,7 @@ export function createThreadRuntime(
 		producedArtifacts,
 		resourceNameIndex,
 		linkableResourceNameIndex,
+		restrictedTypes,
 		producedArtifactOrigins,
 		activeArtifactId,
 		setActiveArtifactId,

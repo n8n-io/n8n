@@ -22,7 +22,37 @@ describe('InstanceAiMarkdown with the shared renderer', () => {
 			id: 'thread-1',
 			resourceNameIndex: new Map(),
 			linkableResourceNameIndex: new Map(),
+			restrictedTypes: [],
 		} as unknown as ThreadRuntime;
+	});
+
+	it('marks a restricted type of the thread in a settled reply only', async () => {
+		thread.restrictedTypes = [
+			{
+				name: 'Gmail Trigger',
+				violation: {
+					kind: 'node-type-unavailable',
+					checkId: 'node-type-availability',
+					message: 'Blocked',
+					subject: 'n8n-nodes-base.gmailTrigger',
+					subjectType: 'nodeType',
+					scope: 'instance',
+				},
+			},
+		];
+		const content = 'The Gmail Trigger node is restricted on this instance.';
+
+		const settled = renderComponent({ props: { content } });
+		const streaming = renderComponent({ props: { content, streaming: true } });
+		await flushPromises();
+
+		expect(
+			settled.container.querySelector('[data-test-id="chat-restricted-type-marker"]'),
+		).not.toBeNull();
+		expect(settled.container.textContent).toContain(content);
+		expect(
+			streaming.container.querySelector('[data-test-id="chat-restricted-type-marker"]'),
+		).toBeNull();
 	});
 
 	it('renders markdown and filters internal blocks', () => {

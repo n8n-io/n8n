@@ -3,6 +3,7 @@ import {
 	AGENT_CHAT_MARKDOWN_HOST_KEY,
 	type AgentChatMarkdownHost,
 } from '../components/agentChatInjectionKeys';
+import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -83,6 +84,48 @@ describe('AgentMarkdownChunk', () => {
 		await wrapper.get('a').trigger('click');
 		expect(prevented).toBe(true);
 		expect(openWorkflowPreview).toHaveBeenCalledExactlyOnceWith('w1');
+	});
+
+	it('marks a restricted type that the host reports, and only with a host', async () => {
+		const source = 'The **Gmail Trigger** node is restricted on this instance.';
+		const host: AgentChatMarkdownHost = {
+			resources: () => [],
+			linkableResources: () => [],
+			restrictedTypes: () => [
+				{
+					name: 'Gmail Trigger',
+					violation: {
+						kind: 'node-type-unavailable',
+						checkId: 'node-type-availability',
+						message: 'Blocked',
+						subject: 'n8n-nodes-base.gmailTrigger',
+						subjectType: 'nodeType',
+						scope: 'instance',
+					},
+				},
+			],
+			artifactLinks: {
+				artifactHref: (_type, id) => `/workflow/${id}`,
+				routerPathHref: (path) => path,
+				toRouterPath: (href) => ({ pathname: href, fullPath: href }),
+			},
+		};
+		const withHost = mount(AgentMarkdownChunk, {
+			props: { source },
+			global: {
+				plugins: [createTestingPinia()],
+				provide: { [AGENT_CHAT_MARKDOWN_HOST_KEY as symbol]: host },
+			},
+		});
+		const withoutHost = mount(AgentMarkdownChunk, {
+			props: { source },
+			global: { plugins: [createTestingPinia()] },
+		});
+		await flushPromises();
+
+		expect(withHost.find('[data-test-id="chat-restricted-type-marker"]').exists()).toBe(true);
+		expect(withHost.text()).toContain('The Gmail Trigger node is restricted on this instance.');
+		expect(withoutHost.find('[data-test-id="chat-restricted-type-marker"]').exists()).toBe(false);
 	});
 
 	it('routes agent Preview links outside the standalone Agents UI without a provider', async () => {

@@ -1,7 +1,10 @@
 import type { ComputedRef, InjectionKey } from 'vue';
 
 import type { useArtifactLinks } from '@/features/ai/instanceAi/artifactLinks';
-import type { ChatResource } from '@/features/ai/shared/components/ChatMarkdown/ChatMarkdown.utils';
+import type {
+	ChatResource,
+	ChatRestrictedType,
+} from '@/features/ai/shared/components/ChatMarkdown/ChatMarkdown.utils';
 
 /** Builds a chat attachment's download/thumbnail URL for the panel's channel. */
 export type AgentAttachmentUrlBuilder = (attachmentId: string) => string;
@@ -49,6 +52,8 @@ export interface AgentChatMarkdownHost {
 	resources: () => readonly ChatResource[];
 	/** The resources that the agent made or changed. Their names in a reply become links. */
 	linkableResources: () => readonly ChatResource[];
+	/** The types that a policy blocks. A mention of one in a reply gets the restriction marker. */
+	restrictedTypes?: () => readonly ChatRestrictedType[];
 	artifactLinks: Pick<
 		ReturnType<typeof useArtifactLinks>,
 		'artifactHref' | 'routerPathHref' | 'toRouterPath'
