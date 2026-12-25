@@ -99,7 +99,6 @@ describe('test GoogleDriveV2: file copy', () => {
 			'POST',
 			requestPath`/drive/v3/files/fileIDxxxxxx/copy`,
 			{
-				copyRequiresWriterPermission: false,
 				name: 'Copy of test01.png',
 				parents: [],
 			},
@@ -139,7 +138,6 @@ describe('test GoogleDriveV2: file copy', () => {
 			'POST',
 			requestPath`/drive/v3/files/fileIDxxxxxx/copy`,
 			{
-				copyRequiresWriterPermission: false,
 				name: 'Copy of original.png',
 				parents: [],
 			},
@@ -179,7 +177,6 @@ describe('test GoogleDriveV2: file copy', () => {
 			'POST',
 			requestPath`/drive/v3/files/fileIDxxxxxx/copy`,
 			{
-				copyRequiresWriterPermission: false,
 				name: 'Copy of from-url.pdf',
 				parents: [],
 			},
@@ -205,6 +202,57 @@ describe('test GoogleDriveV2: file copy', () => {
 		await copy.execute.call(fakeExecuteFunction, 0);
 
 		expect(googleApiRequestMock).toHaveBeenCalledTimes(1);
+		expect(googleApiRequestMock).toHaveBeenCalledWith(
+			'POST',
+			requestPath`/drive/v3/files/fileIDxxxxxx/copy`,
+			{
+				name: 'explicit.png',
+				parents: [],
+			},
+			copyQs,
+		);
+	});
+
+	it('does not send copyRequiresWriterPermission when the option is not set', async () => {
+		const nodeParameters = {
+			operation: 'copy',
+			fileId: {
+				__rl: true,
+				value: 'fileIDxxxxxx',
+				mode: 'id',
+			},
+			name: 'explicit.png',
+			sameFolder: true,
+			options: {},
+		};
+
+		const fakeExecuteFunction = createMockExecuteFunction(nodeParameters, driveNode);
+
+		await copy.execute.call(fakeExecuteFunction, 0);
+
+		const body = googleApiRequestMock.mock.calls[0][2] as Record<string, unknown>;
+		expect(body).not.toHaveProperty('copyRequiresWriterPermission');
+	});
+
+	it('sends copyRequiresWriterPermission when the option is set to false', async () => {
+		const nodeParameters = {
+			operation: 'copy',
+			fileId: {
+				__rl: true,
+				value: 'fileIDxxxxxx',
+				mode: 'id',
+			},
+			name: 'explicit.png',
+			sameFolder: true,
+			options: {
+				copyRequiresWriterPermission: false,
+			},
+		};
+
+		const fakeExecuteFunction = createMockExecuteFunction(nodeParameters, driveNode);
+
+		await copy.execute.call(fakeExecuteFunction, 0);
+
 		expect(googleApiRequestMock).toHaveBeenCalledWith(
 			'POST',
 			requestPath`/drive/v3/files/fileIDxxxxxx/copy`,
