@@ -13,6 +13,7 @@ import type { CustomFieldValuesProxyService } from '@/services/custom-field-valu
 function passthroughCustomFieldValues() {
 	const customFieldValues = mock<CustomFieldValuesProxyService>();
 	customFieldValues.addTo.mockImplementation(async (_resource, items) => items);
+	customFieldValues.listFilter.mockImplementation(async (filter) => filter);
 	return customFieldValues;
 }
 
