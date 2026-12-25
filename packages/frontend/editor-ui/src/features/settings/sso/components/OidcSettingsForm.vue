@@ -5,7 +5,13 @@ import { SupportedProtocols, useSSOStore } from '../sso.store';
 import { useI18n } from '@n8n/i18n';
 import { I18nT } from 'vue-i18n';
 
-import { N8nInput, N8nSelect2, type SelectOptionBase, type SelectValue } from '@n8n/design-system';
+import {
+	N8nCombobox,
+	N8nInput,
+	N8nSelect2,
+	type SelectOptionBase,
+	type SelectValue,
+} from '@n8n/design-system';
 import { computed, onMounted, ref } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
@@ -19,12 +25,14 @@ import EnabledStateDot from './EnabledStateDot.vue';
 import RoleMappingRuleEditor from '../provisioning/components/RoleMappingRuleEditor.vue';
 import UserRoleProvisioningDropdown from '../provisioning/components/UserRoleProvisioningDropdown.vue';
 import { openSafeUrl } from '@/app/utils/htmlUtils';
+import { useEnvFeatureFlag } from '@/features/shared/envFeatureFlag/useEnvFeatureFlag';
 
 const i18n = useI18n();
 const ssoStore = useSSOStore();
 const telemetry = useTelemetry();
 const toast = useToast();
 const message = useMessage();
+const { check: envFeatureFlag } = useEnvFeatureFlag();
 
 const savingForm = ref<boolean>(false);
 const roleMappingRuleEditorRef = ref<InstanceType<typeof RoleMappingRuleEditor> | null>(null);
@@ -88,6 +96,49 @@ const isAdditionalScopesInvalid = computed(() =>
 	[',', ';'].some((c) => additionalScopes.value.includes(c)),
 );
 
+// The settings of triggers that use the SSO source. Without the flag, the form keeps the stored values.
+const isSsoSourceOnTriggers = computed(() => envFeatureFlag.value('SSO_TRUSTED_SOURCE_TRIGGERS'));
+const accessTokenAudience = ref('');
+// An empty user claim means `sub`, the default of the source.
+const userClaim = ref('');
+const userClaimSearch = ref('');
+const DEFAULT_USER_CLAIM = 'sub';
+// IdPs put the user ID in different access token claims. The list shows the usual ones, and an
+// admin can type another claim name.
+const userClaimHints = computed<Record<string, string>>(() => ({
+	sub: i18n.baseText('settings.sso.settings.oidc.userClaim.hint.default'),
+	oid: i18n.baseText('settings.sso.settings.oidc.userClaim.hint.entra'),
+	uid: i18n.baseText('settings.sso.settings.oidc.userClaim.hint.okta'),
+}));
+const isUserClaimSearchInvalid = computed(() => userClaimSearch.value.trim().startsWith('='));
+const userClaimItems = computed(() => {
+	const presets = Object.entries(userClaimHints.value).map(([value, hint]) => ({
+		value,
+		label: value,
+		keywords: [hint],
+	}));
+	const custom = [userClaim.value.trim(), userClaimSearch.value.trim()].filter(
+		(value, index, values) =>
+			value !== '' &&
+			!value.startsWith('=') &&
+			!(value in userClaimHints.value) &&
+			values.indexOf(value) === index,
+	);
+	// An empty group still draws its divider, so the custom group is added only when it has items.
+	return [
+		{ type: 'group' as const, items: presets },
+		...(custom.length
+			? [{ type: 'group' as const, items: custom.map((value) => ({ value, label: value })) }]
+			: []),
+	];
+});
+const userClaimHint = (value: string) =>
+	userClaimHints.value[value] ?? i18n.baseText('settings.sso.settings.oidc.userClaim.hint.custom');
+const onUserClaimSelect = (value: string | string[] | undefined) => {
+	const claim = typeof value === 'string' ? value.trim() : '';
+	userClaim.value = claim === DEFAULT_USER_CLAIM ? '' : claim;
+};
+
 const getOidcConfig = async () => {
 	const config = await ssoStore.getOidcConfig();
 
@@ -99,6 +150,8 @@ const getOidcConfig = async () => {
 		config.authenticationContextClassReference?.join(',') || '';
 	additionalScopes.value = config.additionalScopes ?? '';
 	rpInitiatedLogoutEnabled.value = config.rpInitiatedLogoutEnabled ?? false;
+	accessTokenAudience.value = config.accessTokenAudience ?? '';
+	userClaim.value = config.userClaim ?? '';
 };
 
 const loadOidcConfig = async () => {
@@ -132,6 +185,8 @@ const cannotSaveOidcSettings = computed(() => {
 			ssoStore.oidcConfig?.prompt === prompt.value &&
 			ssoStore.oidcConfig?.additionalScopes === additionalScopes.value &&
 			ssoStore.oidcConfig?.rpInitiatedLogoutEnabled === rpInitiatedLogoutEnabled.value &&
+			(ssoStore.oidcConfig?.accessTokenAudience ?? '') === accessTokenAudience.value.trim() &&
+			(ssoStore.oidcConfig?.userClaim ?? '') === userClaim.value.trim() &&
 			!isUserRoleProvisioningChanged.value &&
 			!isRuleMappingDirty &&
 			storedAcrString === authenticationContextClassReference.value &&
@@ -201,6 +256,8 @@ async function onOidcSettingsSave(provisioningChangesConfirmed: boolean = false)
 			authenticationContextClassReference: acrArray,
 			additionalScopes: additionalScopes.value,
 			rpInitiatedLogoutEnabled: rpInitiatedLogoutEnabled.value,
+			accessTokenAudience: accessTokenAudience.value.trim() || undefined,
+			userClaim: userClaim.value.trim() || undefined,
 		});
 		const provisioningResult = await saveProvisioningConfig(isDisablingOidcLogin);
 
@@ -419,6 +476,56 @@ onMounted(async () => {
 					</I18nT>
 				</small>
 			</div>
+			<template v-if="isSsoSourceOnTriggers">
+				<div :class="$style.group">
+					<label
+						>{{ i18n.baseText('settings.sso.settings.oidc.accessTokenAudience.label') }}
+						<span :class="$style.optional">{{
+							i18n.baseText('settings.sso.settings.oidc.additionalScopes.optional')
+						}}</span>
+					</label>
+					<N8nInput
+						:model-value="accessTokenAudience"
+						:disabled="isSsoManagedByEnv"
+						type="text"
+						data-test-id="oidc-access-token-audience"
+						:placeholder="
+							i18n.baseText('settings.sso.settings.oidc.accessTokenAudience.placeholder')
+						"
+						@update:model-value="(v: string) => (accessTokenAudience = v)"
+					/>
+					<small>{{ i18n.baseText('settings.sso.settings.oidc.accessTokenAudience.help') }}</small>
+				</div>
+				<div :class="$style.group">
+					<label for="oidc-user-claim"
+						>{{ i18n.baseText('settings.sso.settings.oidc.userClaim.label') }}
+						<span :class="$style.optional">{{
+							i18n.baseText('settings.sso.settings.oidc.additionalScopes.optional')
+						}}</span>
+					</label>
+					<N8nCombobox
+						id="oidc-user-claim"
+						:model-value="userClaim || DEFAULT_USER_CLAIM"
+						:items="userClaimItems"
+						:disabled="isSsoManagedByEnv"
+						size="large"
+						data-test-id="oidc-user-claim"
+						:placeholder="i18n.baseText('settings.sso.settings.oidc.userClaim.placeholder')"
+						:empty-text="
+							isUserClaimSearchInvalid
+								? i18n.baseText('settings.sso.settings.oidc.userClaim.invalid')
+								: undefined
+						"
+						@update:model-value="onUserClaimSelect"
+						@update:search-term="(term: string) => (userClaimSearch = term)"
+					>
+						<template #item-trailing="{ item, ui }">
+							<span :class="[ui.class, $style.claimHint]">{{ userClaimHint(item.value) }}</span>
+						</template>
+					</N8nCombobox>
+					<small>{{ i18n.baseText('settings.sso.settings.oidc.userClaim.help') }}</small>
+				</div>
+			</template>
 		</div>
 		<div :class="$style.card">
 			<div :class="$style.settingsItem">

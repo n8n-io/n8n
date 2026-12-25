@@ -591,6 +591,133 @@ describe('SettingsSso View', () => {
 			);
 		});
 
+		describe('trigger settings', () => {
+			const storedConfig = {
+				...oidcConfig,
+				clientId: 'sso-client',
+				clientSecret: 'sso-secret',
+				accessTokenAudience: 'api://default',
+				userClaim: 'uid',
+			};
+
+			const renderOidcForm = (triggersFlag: 'true' | 'false') => {
+				mockedStore(useSettingsStore).settings.envFeatureFlags = {
+					N8N_ENV_FEAT_SSO_TRUSTED_SOURCE_TRIGGERS: triggersFlag,
+				} as ReturnType<typeof useSettingsStore>['settings']['envFeatureFlags'];
+				ssoStore.isEnterpriseOidcEnabled = true;
+				ssoStore.isOidcLoginEnabled = true;
+				ssoStore.selectedAuthProtocol = SupportedProtocols.OIDC;
+				ssoStore.oidcConfig = { ...storedConfig, loginEnabled: true };
+				ssoStore.getOidcConfig.mockResolvedValue({ ...storedConfig, loginEnabled: true });
+				ssoStore.saveOidcConfig.mockResolvedValue({ ...storedConfig, loginEnabled: true });
+				return renderView();
+			};
+
+			const getUserClaimInput = async (getByTestId: (id: string) => HTMLElement) => {
+				const input = await waitFor(() =>
+					within(getByTestId('oidc-user-claim')).getByRole('combobox'),
+				);
+				if (!(input instanceof HTMLInputElement)) throw new Error('User claim input not found');
+				return input;
+			};
+
+			const getOpenListbox = async () =>
+				await waitFor(() => {
+					const listbox = document.querySelector('[role="listbox"][data-state="open"]');
+					if (!(listbox instanceof HTMLElement)) throw new Error('User claim list not open');
+					return listbox;
+				});
+
+			beforeAll(() => {
+				Element.prototype.scrollIntoView = vi.fn();
+			});
+
+			it('saves the access token audience and a listed user claim when the SSO source is on triggers', async () => {
+				const { getByTestId } = renderOidcForm('true');
+
+				const audience = await waitFor(() => getByTestId('oidc-access-token-audience'));
+				await waitFor(() => expect(audience).toHaveValue('api://default'));
+				await userEvent.clear(audience);
+				await userEvent.type(audience, ' api://n8n ');
+
+				const claim = await getUserClaimInput(getByTestId);
+				await waitFor(() => expect(claim).toHaveValue('uid'));
+				await userEvent.click(claim);
+				const listbox = await getOpenListbox();
+				expect(within(listbox).getByRole('option', { name: /^uid/ })).toHaveTextContent('Okta');
+				await userEvent.click(within(listbox).getByRole('option', { name: /^oid/ }));
+				await clickSave();
+
+				expect(ssoStore.saveOidcConfig).toHaveBeenCalledWith(
+					expect.objectContaining({ accessTokenAudience: 'api://n8n', userClaim: 'oid' }),
+				);
+			});
+
+			it('saves a user claim that is not in the list', async () => {
+				const { getByTestId } = renderOidcForm('true');
+
+				const claim = await getUserClaimInput(getByTestId);
+				await waitFor(() => expect(claim).toHaveValue('uid'));
+				await userEvent.clear(claim);
+				await userEvent.type(claim, 'employee_id');
+				const listbox = await getOpenListbox();
+				const custom = await within(listbox).findByRole('option', { name: /^employee_id/ });
+				expect(custom).toHaveTextContent('Custom claim');
+				await userEvent.click(custom);
+				await waitFor(() => expect(claim).toHaveValue('employee_id'));
+				await clickSave();
+
+				expect(ssoStore.saveOidcConfig).toHaveBeenCalledWith(
+					expect.objectContaining({ userClaim: 'employee_id' }),
+				);
+			});
+
+			it('saves no user claim when the admin selects the default sub', async () => {
+				const { getByTestId } = renderOidcForm('true');
+
+				const claim = await getUserClaimInput(getByTestId);
+				await waitFor(() => expect(claim).toHaveValue('uid'));
+				await userEvent.click(claim);
+				const listbox = await getOpenListbox();
+				await userEvent.click(within(listbox).getByRole('option', { name: /^sub/ }));
+				await clickSave();
+
+				expect(ssoStore.saveOidcConfig).toHaveBeenCalledWith(
+					expect.objectContaining({ userClaim: undefined }),
+				);
+			});
+
+			it('offers no expression as the user claim', async () => {
+				const { getByTestId } = renderOidcForm('true');
+
+				const claim = await getUserClaimInput(getByTestId);
+				await waitFor(() => expect(claim).toHaveValue('uid'));
+				await userEvent.clear(claim);
+				await userEvent.type(claim, '=uid');
+				const listbox = await getOpenListbox();
+
+				expect(
+					await within(listbox).findByText('Enter a claim name. Expressions are not allowed.'),
+				).toBeVisible();
+				expect(within(listbox).queryByRole('option', { name: /^=uid/ })).not.toBeInTheDocument();
+			});
+
+			it('hides the fields without the flag and keeps the stored values on save', async () => {
+				const { getByTestId, queryByTestId } = renderOidcForm('false');
+
+				await waitFor(() => expect(getByTestId('oidc-client-id')).toHaveValue('sso-client'));
+				expect(queryByTestId('oidc-access-token-audience')).not.toBeInTheDocument();
+				expect(queryByTestId('oidc-user-claim')).not.toBeInTheDocument();
+
+				await userEvent.type(getByTestId('oidc-additional-scopes'), 'groups');
+				await clickSave();
+
+				expect(ssoStore.saveOidcConfig).toHaveBeenCalledWith(
+					expect.objectContaining({ accessTokenAudience: 'api://default', userClaim: 'uid' }),
+				);
+			});
+		});
+
 		it('shows error message to user when OIDC config save fails', async () => {
 			const error = new Error('Save failed');
 			ssoStore.saveOidcConfig.mockRejectedValue(error);

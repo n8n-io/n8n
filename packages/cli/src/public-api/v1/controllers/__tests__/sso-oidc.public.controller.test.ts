@@ -79,4 +79,32 @@ describe('SsoOidcPublicController', () => {
 		const [, eventPayload] = eventService.emit.mock.calls[0];
 		expect(JSON.stringify(eventPayload)).not.toContain('new-secret');
 	});
+
+	it('setOidcConfiguration keeps the stored trigger settings, which the public API does not have', async () => {
+		const withTriggerSettings = {
+			...stored,
+			accessTokenAudience: 'api://default',
+			userClaim: 'uid',
+		};
+		oidcService.getRedactedConfig.mockReturnValue(withTriggerSettings);
+		oidcService.loadConfig.mockResolvedValueOnce({
+			...withTriggerSettings,
+			discoveryEndpoint: new URL(stored.discoveryEndpoint),
+		});
+		const body = { ...stored, clientId: 'new-client' } as UpdateOidcConfigurationPublicDto;
+
+		const result = await controller.setOidcConfiguration(
+			mock<AuthenticatedRequest>({ user: { id: '123' } }),
+			mock(),
+			body,
+		);
+
+		expect(oidcService.updateConfig).toHaveBeenCalledWith({
+			...body,
+			accessTokenAudience: 'api://default',
+			userClaim: 'uid',
+		});
+		expect(result).not.toHaveProperty('accessTokenAudience');
+		expect(result).not.toHaveProperty('userClaim');
+	});
 });

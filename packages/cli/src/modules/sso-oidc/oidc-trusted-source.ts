@@ -10,8 +10,10 @@ import {
  * goes in the `sso-login` block. `identity` keeps its defaults, so the provider can be shared with
  * other surfaces without carrying SSO-specific rules.
  *
- * With `onTriggers`, the source is also accepted on the trigger surface for tokens issued to the
- * SSO client, and `authentication.client` holds the SSO client, so a trigger can sign users in.
+ * With `onTriggers`, the source is also accepted on the trigger surface for access tokens with the
+ * audience of the settings, the client ID when the settings have none. `authentication.client`
+ * holds the SSO client, so a trigger can sign users in. The user claim of the settings identifies
+ * the trigger caller.
  */
 export function fromOidcSettings(
 	settings: OidcConfigDto,
@@ -29,7 +31,11 @@ export function fromOidcSettings(
 			discovery: metadataUrl ? { mode: 'manual', metadataUrl } : { mode: 'auto' },
 			keys: { kind: 'jwks-uri' },
 			...(trigger && { client: trigger.client }),
+			...(trigger?.missingTokenType && { missingTokenType: trigger.missingTokenType }),
 		},
+		...(trigger?.subjectClaim && {
+			identity: { claimMapping: { subject: trigger.subjectClaim } },
+		}),
 		surfaces: {
 			'sso-login': { audiences: [settings.clientId] },
 			...(trigger && { trigger: trigger.surface }),
@@ -45,6 +51,8 @@ export function fromOidcSettings(
 				acrValues: settings.authenticationContextClassReference,
 				additionalScopes: settings.additionalScopes,
 				rpInitiatedLogoutEnabled: settings.rpInitiatedLogoutEnabled,
+				accessTokenAudience: settings.accessTokenAudience || undefined,
+				userClaim: settings.userClaim || undefined,
 			},
 		},
 	};
@@ -73,5 +81,7 @@ export function toOidcSettings(config: TrustedSourceConfigLatest): OidcConfigDto
 		additionalScopes: oidc.additionalScopes,
 		emailVerifiedRequired: oidc.emailVerifiedRequired,
 		rpInitiatedLogoutEnabled: oidc.rpInitiatedLogoutEnabled,
+		...(oidc.accessTokenAudience && { accessTokenAudience: oidc.accessTokenAudience }),
+		...(oidc.userClaim && { userClaim: oidc.userClaim }),
 	};
 }
