@@ -11,10 +11,10 @@ describe('ProductionHold', () => {
 	});
 
 	/** Resolves with whether the held execution was let through. */
-	const isAdmitted = async (promise: Promise<void>) => {
+	const isAdmitted = async (promise: Promise<boolean>) => {
 		let admitted = false;
-		void promise.then(() => {
-			admitted = true;
+		void promise.then((wasAdmitted) => {
+			admitted = wasAdmitted;
 		});
 		await new Promise(process.nextTick);
 		return admitted;

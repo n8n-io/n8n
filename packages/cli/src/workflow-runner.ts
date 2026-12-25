@@ -28,6 +28,7 @@ import type {
 	IRun,
 	WorkflowExecuteMode,
 	IWorkflowExecutionDataProcess,
+	WebhookResponseMode,
 } from 'n8n-workflow';
 import {
 	CRASHABLE_EXECUTION_STATUSES,
@@ -516,6 +517,7 @@ export class WorkflowRunner {
 		realtime?: boolean,
 		existingExecution?: ResumableExecution,
 		responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
+		responseMode?: WebhookResponseMode,
 		prepareExecution?: WorkflowRunner['prepareNewExecution'],
 	): Promise<string> {
 		// The engine v2 path owns the whole run: it keeps no control-plane
@@ -534,6 +536,7 @@ export class WorkflowRunner {
 		data.telemetryMetadata = { ...data.telemetryMetadata, origin: getExecutionOrigin(data) };
 
 		const establishContextError = await this.establishContextForPersistence(data);
+		const deferOnReceivedStartup = responseMode === 'onReceived' && existingExecution === undefined;
 
 		if (!establishContextError) {
 			try {
@@ -618,7 +621,33 @@ export class WorkflowRunner {
 					data,
 					prepared.admission,
 					inProcessLease?.acquire,
+					responseMode,
 				);
+
+				if (deferOnReceivedStartup) {
+					// The run is admitted and registered; reserve capacity and start it in the
+					// background so the webhook response is not blocked on the concurrency queue.
+					if (inProcessLease) {
+						void this.activeExecutions
+							.getPostExecutePromise(executionId)
+							.then(inProcessLease.release, inProcessLease.release);
+					}
+					void this.startOnReceivedExecution(
+						data,
+						executionId,
+						executionWorkflow,
+						loadStaticData,
+						realtime,
+						responsePromise,
+						onQueueWorker,
+					).catch((error) => {
+						this.logger.error('Background execution start failed for onReceived webhook', {
+							executionId,
+							error,
+						});
+					});
+					return executionId;
+				}
 			}
 
 			if (responsePromise) {
@@ -648,6 +677,7 @@ export class WorkflowRunner {
 					shouldReloadStaticData,
 					existingExecution,
 					executionWorkflow,
+					this.executionsConfig.mode === 'regular' || existingExecution !== undefined,
 				);
 			}
 		} catch (error) {
@@ -731,6 +761,81 @@ export class WorkflowRunner {
 		return new StreamingWebhookResponseHeartbeat(data.httpResponse);
 	}
 
+	private async startOnReceivedExecution(
+		data: IWorkflowExecutionDataProcess,
+		executionId: string,
+		executionWorkflow: Workflow | undefined,
+		loadStaticData?: boolean,
+		realtime?: boolean,
+		responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
+		onQueueWorker = runsOnQueueWorker(this.executionsConfig, data),
+	): Promise<void> {
+		try {
+			await this.activeExecutions.waitForActivation(executionId);
+		} catch (error) {
+			await this.failExecution(
+				data,
+				executionId,
+				error as ExecutionError & { node?: INode },
+				'startFailed',
+				responsePromise,
+			);
+			return;
+		}
+		if (!this.activeExecutions.has(executionId)) return;
+
+		if (responsePromise) this.activeExecutions.attachResponsePromise(executionId, responsePromise);
+		const heartbeat = this.setupV1StreamingHeartbeat(data);
+		const workflowId = data.workflowData.id;
+
+		try {
+			if (onQueueWorker) {
+				await this.enqueueExecution(executionId, workflowId, data, loadStaticData, realtime);
+			} else {
+				await this.runMainProcess(
+					executionId,
+					data,
+					loadStaticData === true,
+					undefined,
+					executionWorkflow,
+					this.executionsConfig.mode === 'regular',
+				);
+			}
+		} catch (error) {
+			heartbeat?.stop();
+			await this.failExecution(
+				data,
+				executionId,
+				error as ExecutionError & { node?: INode },
+				'startFailed',
+				responsePromise,
+			);
+			return;
+		}
+
+		if (
+			!onQueueWorker ||
+			this.instanceSettings.instanceType === 'worker' ||
+			data.executionMode === 'manual' ||
+			data.executionMode === 'chat'
+		) {
+			void this.activeExecutions.getPostExecutePromise(executionId).catch((error) => {
+				if (error instanceof ExecutionCancelledError) return;
+				this.errorReporter.error(error, { extra: { executionId, workflowId } });
+				this.logger.error('There was an error in the post-execution promise', {
+					error,
+					executionId,
+					workflowId,
+					workflowName: data.workflowData.name,
+				});
+			});
+		}
+
+		if (heartbeat) {
+			void this.activeExecutions.getPostExecutePromise(executionId).finally(() => heartbeat.stop());
+		}
+	}
+
 	private resolvePinData(data: IWorkflowExecutionDataProcess): IPinData | undefined {
 		if (['manual', 'evaluation'].includes(data.executionMode)) {
 			return data.pinData ?? data.workflowData.pinData;
@@ -769,6 +874,7 @@ export class WorkflowRunner {
 		loadStaticData?: boolean,
 		existingExecution?: ResumableExecution,
 		executionWorkflow?: Workflow,
+		executionAlreadyMarkedRunning = false,
 	): Promise<void> {
 		const workflowId = data.workflowData.id;
 		if (loadStaticData === true && workflowId) {
@@ -834,7 +940,9 @@ export class WorkflowRunner {
 			{ executionId },
 		);
 		let workflowExecution: PCancelable<IRun>;
-		await this.executionRepository.setRunning(executionId); // write
+		if (!executionAlreadyMarkedRunning) {
+			await this.executionRepository.setRunning(executionId);
+		}
 
 		try {
 			const lifecycleHooks = getLifecycleHooksForRegularMain(data, executionId);
