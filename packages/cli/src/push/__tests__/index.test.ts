@@ -1,6 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { User } from '@n8n/db';
+import { Container } from '@n8n/di';
 import type { Application } from 'express';
 import type { Server, ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
@@ -20,6 +21,8 @@ import type { PushConfig } from '../push.config';
 vi.mock('ws', async () => ({
 	Server: vi.fn(),
 }));
+// Mocks the methods but keeps the class, so `instanceof` works.
+vi.mock('@/push/websocket.push');
 vi.unmock('@/push');
 vi.mock('@n8n/backend-common', async () => {
 	return {
@@ -39,7 +42,8 @@ describe('Push', () => {
 
 	let push: Push;
 	const sseBackend = mockInstance(SSEPush);
-	const wsBackend = mockInstance(WebSocketPush);
+	const wsBackend = new WebSocketPush(mock(), mock());
+	Container.set(WebSocketPush, wsBackend);
 
 	beforeEach(() => {
 		vi.resetAllMocks();

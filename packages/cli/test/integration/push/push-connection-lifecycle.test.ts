@@ -7,7 +7,7 @@ import type { User } from '@n8n/db';
 import { PersonRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
-import type { AddressInfo } from 'node:net';
+import assert from 'node:assert';
 import { mock } from 'vitest-mock-extended';
 import { WebSocket } from 'ws';
 
@@ -34,8 +34,9 @@ describe('Push connection lifecycle', () => {
 	};
 
 	const open = (pushRef: string, token: string) => {
-		const { port } = testServer.httpServer.address() as AddressInfo;
-		const client = new WebSocket(`ws://127.0.0.1:${port}/rest/push?pushRef=${pushRef}`, {
+		const address = testServer.httpServer.address();
+		assert(address !== null && typeof address === 'object');
+		const client = new WebSocket(`ws://127.0.0.1:${address.port}/rest/push?pushRef=${pushRef}`, {
 			headers: { cookie: `${AUTH_COOKIE_NAME}=${token}` },
 		});
 		clients.push(client);

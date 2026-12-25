@@ -15,11 +15,8 @@ type PushTarget<Connection> = {
 	pushRef: string;
 	userId: User['id'];
 	connection: Connection;
-	expiryTimer?: NodeJS.Timeout;
+	expiresAt?: Date;
 };
-
-/** `setTimeout` fires at once for a longer delay. */
-const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 
 /** User ids are UUIDs with no `:`, so two pairs never share a key. */
 const connectionKey = (pushRef: string, userId: User['id']): string => `${userId}:${pushRef}`;
@@ -65,20 +62,10 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 
 		if (existing) {
 			// Make sure to remove the existing connection of this user with the same ID
-			clearTimeout(existing.expiryTimer);
 			this.close(existing.connection);
 		}
 
-		const target: PushTarget<Connection> = { pushRef, userId, connection };
-		this.connections.set(key, target);
-
-		if (expiresAt) {
-			// A client with a newer session connects again after the close.
-			target.expiryTimer = setTimeout(
-				() => this.disconnect(target),
-				Math.min(expiresAt.getTime() - Date.now(), MAX_TIMER_DELAY_MS),
-			);
-		}
+		this.connections.set(key, { pushRef, userId, connection, expiresAt });
 	}
 
 	/**
@@ -116,9 +103,7 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 	protected remove(pushRef: string, userId: User['id']): void {
 		this.logger.debug('Removed editor-UI session', { pushRef });
 
-		const key = connectionKey(pushRef, userId);
-		clearTimeout(this.connections.get(key)?.expiryTimer);
-		this.connections.delete(key);
+		this.connections.delete(connectionKey(pushRef, userId));
 	}
 
 	private sendTo(
@@ -140,9 +125,16 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 		}
 	}
 
+	/** Closes connections with an expired session. A client with a newer session connects again. */
 	private pingAll(): void {
-		for (const { connection } of this.connections.values()) {
-			this.ping(connection);
+		const now = new Date();
+
+		for (const target of [...this.connections.values()]) {
+			if (target.expiresAt && target.expiresAt <= now) {
+				this.disconnect(target);
+			} else {
+				this.ping(target.connection);
+			}
 		}
 	}
 

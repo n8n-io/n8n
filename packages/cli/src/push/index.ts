@@ -19,7 +19,12 @@ import { EventService, MAX_PUBSUB_PAYLOAD_BYTES, Publisher } from '@n8n/backend-
 import { routedPath } from '@/utils/request-path';
 
 import { validateSseOrigin, validateWebSocketOrigin } from './origin-validator';
-import { isPushResponse, isSSEPushRequest, isWebSocketPushRequest } from './push-helpers';
+import {
+	isPushResponse,
+	isSSEPushRequest,
+	isWebSocketPush,
+	isWebSocketPushRequest,
+} from './push-helpers';
 import { PushConfig } from './push.config';
 import { SSEPush } from './sse.push';
 import {
@@ -159,25 +164,22 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 			throw new BadRequestError(connectionError);
 		}
 
+		const { backend } = this;
 		const expiresAt = this.authService.getSessionExpiry(req);
 
-		if (req.ws) {
-			const backend = this.backend as WebSocketPush;
-			const connection = req.ws;
-			backend.add(pushRef, user.id, connection, expiresAt);
-			void this.closeIfSessionEnded(req, () =>
-				backend.closeConnection(pushRef, user.id, connection),
-			);
-		} else if (!this.useWebSockets) {
-			const backend = this.backend as SSEPush;
+		if (isWebSocketPush(backend)) {
+			if (!ws) {
+				res.status(401).send('Unauthorized');
+				return;
+			}
+			backend.add(pushRef, user.id, ws, expiresAt);
+			void this.closeIfSessionEnded(req, () => backend.closeConnection(pushRef, user.id, ws));
+		} else {
 			const connection = { req, res };
 			backend.add(pushRef, user.id, connection, expiresAt);
 			void this.closeIfSessionEnded(req, () =>
 				backend.closeConnection(pushRef, user.id, connection),
 			);
-		} else {
-			res.status(401).send('Unauthorized');
-			return;
 		}
 
 		this.emit('editorUiConnected', pushRef);
