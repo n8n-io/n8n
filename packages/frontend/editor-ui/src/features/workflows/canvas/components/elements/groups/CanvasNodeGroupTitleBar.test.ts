@@ -25,23 +25,23 @@ const removeSelectedNodesMock = vi.fn();
 const selectedNodesRef = { value: [] as Array<{ id: string }> };
 // Mutable so tests can drive zoom-based gating.
 const viewportRef = { value: { x: 0, y: 0, zoom: 1 } };
-vi.mock('@vue-flow/core', () => ({
+vi.mock('@xyflow/vue', () => ({
 	Handle: {
 		name: 'Handle',
-		props: ['id', 'type', 'position', 'connectable', 'connectableStart', 'connectableEnd'],
+		props: ['id', 'type', 'position', 'isConnectable', 'isConnectableStart', 'isConnectableEnd'],
 		render() {
 			const handle = this as unknown as {
 				id: string;
-				connectable: boolean;
-				connectableStart: boolean;
-				connectableEnd: boolean;
+				isConnectable: boolean;
+				isConnectableStart: boolean;
+				isConnectableEnd: boolean;
 			};
 			return h('div', {
 				class: 'vue-flow__handle',
 				'data-handle-id': handle.id,
-				'data-connectable': String(handle.connectable),
-				'data-connectable-start': String(handle.connectableStart),
-				'data-connectable-end': String(handle.connectableEnd),
+				'data-connectable': String(handle.isConnectable),
+				'data-connectable-start': String(handle.isConnectableStart),
+				'data-connectable-end': String(handle.isConnectableEnd),
 			});
 		},
 	},
@@ -89,7 +89,6 @@ describe('CanvasNodeGroupTitleBar', () => {
 		props: Partial<{
 			data: CanvasGroupNodeData;
 			autofocusGroupId: string | null;
-			dimensions: { width: number; height: number };
 			readOnly: boolean;
 			selected: boolean;
 			canExtract: boolean;
@@ -107,7 +106,6 @@ describe('CanvasNodeGroupTitleBar', () => {
 			props: {
 				data: props.data ?? makeData(),
 				autofocusGroupId: props.autofocusGroupId ?? null,
-				dimensions: props.dimensions,
 				readOnly: props.readOnly ?? false,
 				selected: props.selected ?? false,
 				canExtract: props.canExtract ?? false,
@@ -593,28 +591,31 @@ describe('CanvasNodeGroupTitleBar', () => {
 			expect(wrapper.getByTestId('canvas-node-group-status-warning')).toBeTruthy();
 		});
 
-		it('shows the validation issues triangle when executionStatus is issues', () => {
-			const wrapper = render({
-				data: makeData({ executionStatus: 'issues' }),
-			});
-			expect(wrapper.getByTestId('canvas-node-group-status-issues')).toBeTruthy();
-			// Issues must not render the execution-error mark.
-			expect(wrapper.queryByTestId('canvas-node-group-status-error')).toBeNull();
-		});
+		it.each([
+			{ status: 'issues', other: 'setup' },
+			{ status: 'setup', other: 'issues' },
+		] as const)(
+			'shows only the $status icon when executionStatus is $status',
+			({ status, other }) => {
+				const wrapper = render({
+					data: makeData({ executionStatus: status }),
+				});
+				expect(wrapper.getByTestId(`canvas-node-group-status-${status}`)).toBeTruthy();
+				expect(wrapper.queryByTestId(`canvas-node-group-status-${other}`)).toBeNull();
+				// Validation statuses must not render the execution-error mark.
+				expect(wrapper.queryByTestId('canvas-node-group-status-error')).toBeNull();
+			},
+		);
 
-		it('hides the status mark when the group is expanded (member nodes show their own)', () => {
-			const wrapper = render({
-				data: makeData({ executionStatus: 'success', isCollapsed: false }),
-			});
-			expect(wrapper.queryByTestId('canvas-node-group-status-success')).toBeNull();
-		});
-
-		it('hides the validation issues triangle when the group is expanded', () => {
-			const wrapper = render({
-				data: makeData({ executionStatus: 'issues', isCollapsed: false }),
-			});
-			expect(wrapper.queryByTestId('canvas-node-group-status-issues')).toBeNull();
-		});
+		it.each(['success', 'issues', 'setup'] as const)(
+			'hides the %s status icon when the group is expanded (member nodes show their own)',
+			(status) => {
+				const wrapper = render({
+					data: makeData({ executionStatus: status, isCollapsed: false }),
+				});
+				expect(wrapper.queryByTestId(`canvas-node-group-status-${status}`)).toBeNull();
+			},
+		);
 
 		it('applies a hashed `running` class when executionStatus is running', () => {
 			const wrapper = render({
@@ -622,6 +623,15 @@ describe('CanvasNodeGroupTitleBar', () => {
 			});
 			const root = wrapper.getByTestId('canvas-node-group');
 			expect([...root.classList].some((c) => /running/i.test(c))).toBe(true);
+			expect(root.querySelector('[class*="statusRing"]')).not.toBeNull();
+		});
+
+		it('renders no status ring when a running group is expanded', () => {
+			const wrapper = render({
+				data: makeData({ executionStatus: 'running', isCollapsed: false }),
+			});
+			const root = wrapper.getByTestId('canvas-node-group');
+			expect(root.querySelector('[class*="statusRing"]')).toBeNull();
 		});
 
 		it('applies a hashed `waiting` class when executionStatus is waiting', () => {
@@ -630,6 +640,7 @@ describe('CanvasNodeGroupTitleBar', () => {
 			});
 			const root = wrapper.getByTestId('canvas-node-group');
 			expect([...root.classList].some((c) => /waiting/i.test(c))).toBe(true);
+			expect(root.querySelector('[class*="statusRing"]')).not.toBeNull();
 		});
 	});
 
@@ -716,35 +727,6 @@ describe('CanvasNodeGroupTitleBar', () => {
 			});
 			const title = within(wrapper.getByTestId('canvas-node-group-title'));
 			const input = title.getByTestId('inline-edit-input') as HTMLInputElement;
-
-			await waitFor(() => {
-				expect(input).toHaveFocus();
-				expect(input.selectionStart).toBe(0);
-				expect(input.selectionEnd).toBe(input.value.length);
-				expect(wrapper.emitted()['title:focused']).toEqual([['g1']]);
-			});
-		});
-
-		it('waits for VueFlow to initialize node dimensions before focusing the title', async () => {
-			const wrapper = render({
-				data: makeData({ isCollapsed: false }),
-				autofocusGroupId: 'g1',
-				dimensions: { width: 0, height: 0 },
-			});
-			const title = within(wrapper.getByTestId('canvas-node-group-title'));
-			const input = title.getByTestId('inline-edit-input') as HTMLInputElement;
-
-			await flushPromises();
-
-			expect(input).not.toHaveFocus();
-			expect(wrapper.emitted()['title:focused']).toBeUndefined();
-
-			await wrapper.rerender({
-				data: makeData({ isCollapsed: false }),
-				autofocusGroupId: 'g1',
-				dimensions: { width: 500, height: GROUP_HEADER_HEIGHT },
-				readOnly: false,
-			});
 
 			await waitFor(() => {
 				expect(input).toHaveFocus();

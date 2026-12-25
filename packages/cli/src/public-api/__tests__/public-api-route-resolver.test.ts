@@ -1,6 +1,7 @@
 import {
 	ApiDescription,
 	ApiErrorResponse,
+	ApiHidden,
 	ApiKeyScope,
 	ApiResponse,
 	ApiSummary,
@@ -29,6 +30,7 @@ import { jsonRequestBody } from '@/public-api/media-types/request-body/json.requ
 
 import {
 	apiKeyScopesSatisfy,
+	resolveDocumentedPublicApiRoutes,
 	resolvePublicApiRoutes,
 	resolveRouteArgs,
 	scopeRequirementToString,
@@ -224,6 +226,30 @@ describe('public-api-route-resolver', () => {
 			expect(scopesInRequirement({ allOf: ['tag:list', 'tag:read'] })).toEqual([
 				'tag:list',
 				'tag:read',
+			]);
+		});
+	});
+
+	describe('resolveDocumentedPublicApiRoutes', () => {
+		it('leaves out a route marked @ApiHidden and keeps its visible siblings', () => {
+			class WidgetsPublicController {
+				@Get('/')
+				@ApiResponse(200)
+				list() {}
+
+				@Post('/')
+				@ApiResponse(201)
+				@ApiHidden()
+				create() {}
+			}
+			markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+			expect(resolveDocumentedPublicApiRoutes().map((route) => route.handlerName)).toEqual([
+				'list',
+			]);
+			expect(resolvePublicApiRoutes().map((route) => route.handlerName)).toEqual([
+				'list',
+				'create',
 			]);
 		});
 	});

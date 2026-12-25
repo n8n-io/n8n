@@ -5,26 +5,50 @@ import type {
 	AgentN8nChatThreadsResponse,
 	AgentSessionPreviewAccess,
 	AgentSessionQueryFilters,
+	AgentSessionLatestActivity,
 	AgentSessionStatus,
 	AgentTokenUsage,
+	AgentWakeupTimerDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { AgentsConfig } from '@n8n/config';
 import type { StorageLocation } from '@n8n/blob-storage';
 import { TransactionRunner, type OperationContext } from '@n8n/db';
+import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import chunk from 'lodash/chunk';
 import groupBy from 'lodash/groupBy';
 import { ErrorReporter, StorageConfig } from 'n8n-core';
 
 import { ConflictError, OperationalError, UnexpectedError } from '@n8n/errors';
-import type { AgentRunTelemetryType, IAgentConfigurationTelemetryProperties } from '@/interfaces';
-import { Telemetry } from '@/telemetry';
 
 import { AgentProjectDeletionRepository } from './repositories/agent-project-deletion.repository';
+import { AgentAttentionFlagRepository } from './repositories/agent-attention-flag.repository';
 import { AgentChatAttachmentService } from './agent-chat-attachment.service';
+import type {
+	AgentRunTelemetryType,
+	IAgentConfigurationTelemetryProperties,
+} from './agent-telemetry.types';
+import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
+import { AgentUsageTelemetryService } from './agent-usage-telemetry.service';
 import type { StoredAttachmentRef } from './types/agent-chat-attachment';
+import {
+	AgentExecutionMetrics,
+	type AgentMetricsSubject,
+	type FinishedAgentExecutionStatus,
+} from './agent-execution-metrics';
+import {
+	AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS,
+	AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS,
+	AGENT_EXECUTION_HEARTBEAT_TIMEOUT_MS,
+} from './agent-execution-liveness';
+import { AgentTraceCollectionService } from './agent-trace-collection.service';
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
+import { AgentExecutionInterruptedError } from './agent-execution-interrupted.error';
+import { AgentInstanceShuttingDownError } from './agent-instance-shutting-down.error';
+import { getBackgroundApproval } from './approval/decision-continuation';
 import { AgentTurnAlreadyRunningError } from './agent-turn-already-running.error';
 import { SESSION_STOPPED_REASON } from './agent-session-stop-reason';
 import { AgentMessageQueueRepository } from './repositories/agent-message-queue.repository';
@@ -44,20 +68,31 @@ import {
 	AgentExecutionThread,
 	type AgentThreadAccess,
 } from './entities/agent-execution-thread.entity';
-import { AgentExecution, type AgentExecutionHitlStatus } from './entities/agent-execution.entity';
+import {
+	AgentExecution,
+	type AgentExecutionHitlStatus,
+	type AgentExecutionStopRequest,
+} from './entities/agent-execution.entity';
+import { AgentClusterService } from './agent-cluster.service';
+import { AgentTurnTimeoutError } from './agent-turn-timeout.error';
+import { AgentQueueMetrics, type AgentTurnLocation } from './queue/agent-queue-metrics';
+import { isInAgentTurnJob } from './queue/agent-turn-job-context';
 import { isProjectAgent } from './entities/agent.entity';
 import type { MessageRecord, TimelineEvent } from './execution-recorder';
 import {
 	AgentExecutionLogStore,
 	type AgentExecutionLogRef,
 } from './execution-log/agent-execution-log-store';
+import { IntegrationMessageContextService } from './integrations/integration-message-context.service';
 import { N8nMemory } from './integrations/n8n-memory';
 import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
 import {
 	draftChatMemoryResourceId,
 	productionChatMemoryResourceId,
+	publicApiMemoryResourceId,
 } from './utils/agent-memory-scope';
 import {
+	canContinuePublicApiThread,
 	canContinueThreadInN8nChat,
 	canContinueThreadInPreview,
 	canUseTopLevelDraftThread,
@@ -65,17 +100,22 @@ import {
 	type AgentSessionMode,
 } from './utils/agent-thread-access';
 import { AgentExecutionThreadRepository } from './repositories/agent-execution-thread.repository';
+import { AgentWakeupTimerRepository } from './repositories/agent-wakeup-timer.repository';
+import { toAgentWakeupTimerDto, wakeupTargetThreadId } from './scheduling/agent-wakeup-timer-job';
 import type { AgentExecutionThreadMetadata } from './repositories/agent-execution-thread.repository';
 import {
 	AgentExecutionRepository,
 	type AgentExecutionLinks,
 	type RunningAgentExecution,
+	type RunningRowGuard,
 } from './repositories/agent-execution.repository';
 import {
 	computeExecutionFailureSummary,
 	type ThreadFailureSummary,
 } from './utils/execution-failure-summary';
 import { applyFatalSessionOutcome } from './utils/fatal-session-outcome';
+import type { ChatHistoryPageRequest } from './utils/chat-history-page';
+import { latestSessionActivity } from './utils/latest-session-activity';
 
 export interface RecordMessageParams {
 	threadId: string;
@@ -126,7 +166,7 @@ export interface StartExecutionParams extends Omit<RecordMessageParams, 'record'
 
 export interface AgentExecutionReservation {
 	execution: AgentExecution;
-	needsTitleSync: boolean;
+	threadCreated?: boolean;
 	inputMessageIds: string[];
 }
 
@@ -138,6 +178,14 @@ interface TimelineSnapshotParams extends AgentExecutionLogRef {
 export interface ThreadDetail {
 	thread: AgentExecutionThread;
 	executions: AgentExecution[];
+	pendingWakeups?: AgentWakeupTimerDto[];
+	firedWakeups?: AgentWakeupTimerDto[];
+}
+
+/** One page of a thread's turns, oldest first. */
+export interface ThreadDetailPage extends ThreadDetail {
+	/** Whether the thread has turns older than this page. */
+	hasOlder: boolean;
 }
 
 export interface ThreadListItem
@@ -151,18 +199,72 @@ export interface ThreadListItem
 	source: string | null;
 	failureSummary: ThreadFailureSummary | null;
 	status: AgentSessionStatus | null;
+	nextWakeAt?: string | null;
+	latestActivity?: AgentSessionLatestActivity | null;
 }
 
 const TIMELINE_SNAPSHOT_RETRY_DELAY_MS = 1_000;
+
+/**
+ * Shown to users as-is. The cause can be a restart, a shutdown, a crash or a
+ * process that lost its database, so do not name one of them.
+ */
+export const INTERRUPTED_EXECUTION_ERROR =
+	'Agent execution stopped before it finished, because the n8n process that ran it shut down or stopped responding.';
+
+/** A running turn that this process marked as interrupted. */
+export interface InterruptedExecution {
+	executionId: string;
+	agentId: string;
+	threadId: string;
+	/** Where the turn came from, e.g. 'chat' or 'slack'. */
+	source: string | null;
+	/**
+	 * The turn ran in this process. Its reply path is still live and reports
+	 * the stop itself, so a listener must not report it again.
+	 */
+	local: boolean;
+}
+
+/** A stop request that the heartbeat found on the row of a local turn. */
+export interface DurableStopRequest {
+	executionId: string;
+	agentId: string;
+	threadId: string;
+	stopRequest: AgentExecutionStopRequest;
+}
 
 @Service()
 export class AgentExecutionService {
 	/** Batch size mirrors ExecutionPersistence.bulkDeletionBatchSize. */
 	private static readonly logDeletionBatchSize = 500;
 
-	private static readonly heartbeatIntervalMs = 30_000;
-
 	private readonly heartbeatTimers = new Map<string, NodeJS.Timeout>();
+
+	/** Turns of this process that an `agent-turns` job started, see `runAsAgentTurnJob`. */
+	private readonly agentTurnJobExecutions = new Set<string>();
+
+	/** Thread of each turn that runs in this process, for durable stop requests. */
+	private readonly activeExecutions = new Map<string, { agentId: string; threadId: string }>();
+
+	private stopRequestHandler?: (request: DurableStopRequest) => void;
+
+	private interruptedHandler?: (execution: InterruptedExecution) => Promise<void>;
+
+	/** Interrupt notices in flight. Shutdown waits for them before channels close. */
+	private readonly interruptNotices = new Set<Promise<void>>();
+
+	/**
+	 * Turns that this process aborted because their heartbeat could not reach the
+	 * database, so their row may still be running. Their reply path already
+	 * reported the stop, so a later sweep in this process counts them as local.
+	 * An entry leaves when the turn's own final write or the sweep settles the row.
+	 */
+	private readonly abortedLocally = new Set<string>();
+
+	/** Set when this process shuts down. It refuses new turns from then on. */
+	private shuttingDown = false;
+
 	private readonly executionControllers = new Map<string, AbortController>();
 
 	private readonly pendingTimelineSnapshots = new Map<
@@ -172,8 +274,6 @@ export class AgentExecutionService {
 
 	private readonly timelineSnapshotWrites = new Map<string, Promise<void>>();
 	private readonly pausedTimelineSnapshots = new Set<string>();
-
-	private readonly executionsNeedingTitleSync = new Set<string>();
 
 	/**
 	 * Side-call cost report ids with an in-flight transaction. Concurrent
@@ -195,7 +295,7 @@ export class AgentExecutionService {
 		private readonly agentExecutionRepository: AgentExecutionRepository,
 		private readonly agentExecutionThreadRepository: AgentExecutionThreadRepository,
 		private readonly n8nMemory: N8nMemory,
-		private readonly telemetry: Telemetry,
+		private readonly agentUsageTelemetry: AgentUsageTelemetryService,
 		private readonly agentChatAttachmentService: AgentChatAttachmentService,
 		private readonly agentExecutionLogStore: AgentExecutionLogStore,
 		private readonly storageConfig: StorageConfig,
@@ -207,7 +307,44 @@ export class AgentExecutionService {
 		private readonly messageRepository: AgentMessageRepository,
 		private readonly systemAgents: SystemAgentRegistry,
 		private readonly projectDeletion: AgentProjectDeletionRepository,
-	) {}
+		private readonly attentionFlags: AgentAttentionFlagRepository,
+		private readonly integrationMessageContext: IntegrationMessageContextService,
+		private readonly metrics: AgentExecutionMetrics,
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
+		private readonly traceCollection: AgentTraceCollectionService,
+		private readonly eventService: EventService,
+		private readonly cluster: AgentClusterService,
+		private readonly queueMetrics: AgentQueueMetrics,
+		private readonly agentsConfig: AgentsConfig,
+		private readonly wakeupTimerRepository?: AgentWakeupTimerRepository,
+	) {
+		this.queueMetrics.registerGauges({ localTurns: () => this.heartbeatTimers.size });
+	}
+
+	/** Timers that stop turns which run longer than `N8N_AGENTS_TURN_TIMEOUT`. */
+	private readonly turnTimeouts = new Map<string, NodeJS.Timeout>();
+
+	private get turnLocation(): AgentTurnLocation {
+		return this.cluster.isWorker ? 'worker' : 'main';
+	}
+
+	/**
+	 * The heartbeat calls this handler when it finds a stop request on the row
+	 * of a local turn. The stop service registers it, because it owns the
+	 * logic for each stop scope.
+	 */
+	onDurableStopRequest(handler: (request: DurableStopRequest) => void): void {
+		this.stopRequestHandler = handler;
+	}
+
+	/**
+	 * Called after this process marks a turn as interrupted, for example to tell
+	 * a chat platform user that the reply will not come. The chat integration
+	 * service registers it, because it owns the platform connections.
+	 */
+	onExecutionInterrupted(handler: (execution: InterruptedExecution) => Promise<void>): void {
+		this.interruptedHandler = handler;
+	}
 
 	async startExecutionRecording(
 		params: StartExecutionParams,
@@ -231,6 +368,8 @@ export class AgentExecutionService {
 		ctx: OperationContext,
 		lockedQueueThread?: AgentExecutionThread,
 	): Promise<AgentExecutionReservation> {
+		// A turn that starts now cannot finish before the process exits.
+		if (this.shuttingDown) throw new AgentInstanceShuttingDownError();
 		return await this.projectDeletion.withWritableProject(
 			params.projectId,
 			async (ctx) => await this.reserveWritableExecution(params, startedAt, ctx, lockedQueueThread),
@@ -275,6 +414,8 @@ export class AgentExecutionService {
 			hitlStatus: null,
 			source: params.source ?? null,
 			attachments: null,
+			ownerKey: this.cluster.instanceKey,
+			stopRequest: null,
 		});
 		const inserted = await this.agentExecutionRepository.saveInContext(execution, ctx);
 
@@ -304,7 +445,7 @@ export class AgentExecutionService {
 		}
 		return {
 			execution: inserted,
-			needsTitleSync: prepared.created || !prepared.thread.title,
+			threadCreated: prepared.created,
 			inputMessageIds,
 		};
 	}
@@ -348,6 +489,10 @@ export class AgentExecutionService {
 		return [message.id];
 	}
 
+	async findBackgroundApprovalToolCalls(agentId: string, threadId: string): Promise<string[]> {
+		return await this.checkpointStorage.findBackgroundApprovalToolCalls(agentId, threadId);
+	}
+
 	private async checkAdmission(params: StartExecutionParams, ctx: OperationContext) {
 		const { threadId, agentId, resumeRunId, queueItemId } = params;
 		const running = await this.agentExecutionRepository.findRunningByThread(threadId, ctx);
@@ -362,6 +507,17 @@ export class AgentExecutionService {
 				throw new AgentTurnAlreadyRunningError();
 			}
 			const predecessorId = checkpointExecutionId(checkpoint.checkpoint);
+			const backgroundApproval = getBackgroundApproval(checkpoint.checkpoint);
+			if (
+				backgroundApproval &&
+				(running.length ||
+					active ||
+					(await this.checkpointStorage.findSuspendedForThread(agentId, threadId, ctx, {
+						includeBackground: false,
+					})))
+			) {
+				throw new AgentTurnAlreadyRunningError();
+			}
 			const legacyPredecessor = !predecessorId && !active && params.allowSuspendedPredecessor;
 			if (
 				running.some(({ id }) => id !== predecessorId) &&
@@ -373,13 +529,18 @@ export class AgentExecutionService {
 				checkpoint.checkpoint.persistence?.hostMetadata?.[EXECUTION_METADATA_KEY];
 			return {
 				queueItem: active,
-				predecessorId: typeof inputExecutionId === 'string' ? inputExecutionId : undefined,
+				predecessorId:
+					!backgroundApproval && typeof inputExecutionId === 'string'
+						? inputExecutionId
+						: undefined,
 			};
 		}
 		if (
 			running.length ||
 			active ||
-			(await this.checkpointStorage.findSuspendedForThread(agentId, threadId, ctx))
+			(await this.checkpointStorage.findSuspendedForThread(agentId, threadId, ctx, {
+				includeBackground: false,
+			}))
 		) {
 			throw new AgentTurnAlreadyRunningError();
 		}
@@ -390,18 +551,44 @@ export class AgentExecutionService {
 
 	/** Activate only after the reservation transaction commits. */
 	activateExecution(
-		{ execution, needsTitleSync }: AgentExecutionReservation,
+		{ execution, threadCreated }: AgentExecutionReservation,
 		params: StartExecutionParams,
 	): void {
 		this.executionControllers.set(execution.id, new AbortController());
+		this.activeExecutions.set(execution.id, {
+			agentId: params.agentId,
+			threadId: params.threadId,
+		});
 		this.startHeartbeat(execution.id);
-		if (needsTitleSync) this.executionsNeedingTitleSync.add(execution.id);
+		this.metrics.started(execution.id, metricsSubjectOf(params));
+		this.startTurnTimeout(execution.id);
+		this.queueMetrics.record({ type: 'turn-started', location: this.turnLocation });
+		if (this.shuttingDown) {
+			// The reservation passed the shutdown check just before shutdown began,
+			// and the drain may already be done. The turn cannot finish before the
+			// process exits, so interrupt it as the drain would.
+			void this.interruptExecutions([execution.id]);
+		}
 		this.executionUpdateBroadcaster.notify({
 			projectId: params.projectId,
 			agentId: params.agentId,
 			threadId: params.threadId,
 			executionId: execution.id,
 		});
+		if (
+			threadCreated &&
+			!params.threadMetadata?.parentThreadId &&
+			!this.systemAgents.has(params.agentId) &&
+			params.telemetry
+		) {
+			void this.goalBasedTelemetry.trackSessionStarted({
+				agentId: params.agentId,
+				threadId: params.threadId,
+				userId: params.telemetry.userId ?? params.access.ownerId ?? undefined,
+				runType: params.telemetry.runType,
+				source: params.source,
+			});
+		}
 	}
 
 	getAbortSignal(executionId: string): AbortSignal {
@@ -457,9 +644,13 @@ export class AgentExecutionService {
 	}
 
 	async finalizeExecution(executionId: string, params: RecordMessageParams): Promise<string> {
+		const abortReason: unknown = this.executionControllers.get(executionId)?.signal.reason;
 		this.stopHeartbeat(executionId);
 		this.pendingTimelineSnapshots.delete(executionId);
-		const record = applyFatalSessionOutcome(params.record);
+		const timedOutRecord = withTimeoutOutcome(params.record, abortReason);
+		// Count only turns that the limit stopped, not ones that finished as it fired.
+		if (timedOutRecord !== params.record) this.queueMetrics.record({ type: 'turn-timed-out' });
+		const record = applyFatalSessionOutcome(timedOutRecord);
 		const settled = record === params.record ? params : { ...params, record };
 		const status = executionStatus(settled);
 		const stoppedAt = new Date(record.startTime + record.duration);
@@ -474,10 +665,21 @@ export class AgentExecutionService {
 
 		try {
 			await this.writeTerminalExecution(executionId, settled, status, stoppedAt, failureSummary);
+			this.abortedLocally.delete(executionId);
+			// Report as soon as the outcome is stored. A failed write leaves the row
+			// running, and the sweep counts it as interrupted.
+			this.reportFinishedExecution(settled, status);
 
 			// Save the terminal row first. A rejected finalization must not replace a stored blob.
 			await this.moveFinalTimelineToBlob(executionId, settled, storedAt);
 			await this.completeRecordedExecution(settled, executionId, status);
+			void this.traceCollection.collectTurn({
+				projectId: params.projectId,
+				agentId: params.agentId,
+				threadId: params.threadId,
+				executionId,
+				userId: params.telemetry?.userId,
+			});
 
 			this.executionUpdateBroadcaster.notify({
 				projectId: params.projectId,
@@ -492,7 +694,10 @@ export class AgentExecutionService {
 			this.errorReporter.error(error);
 			throw error;
 		} finally {
-			this.executionsNeedingTitleSync.delete(executionId);
+			// The run ended, unless it is suspended or paused: then it waits for the user and continues.
+			if (params.hitlStatus !== 'suspended' && params.record.finishReason !== 'paused') {
+				this.eventService.emit('agent-run-ended', { threadId: params.threadId });
+			}
 		}
 	}
 
@@ -512,58 +717,138 @@ export class AgentExecutionService {
 		}
 	}
 
+	/** Settle a running execution whose process died, for example in a restart. */
 	async finalizeInterruptedExecution(
 		execution: RunningAgentExecution,
-		staleBefore: Date,
+		guard: RunningRowGuard,
 	): Promise<boolean> {
-		const timeline = execution.timeline ?? [];
-		const stoppedAt = new Date();
-		const error =
-			'Agent execution stopped because n8n restarted, for example after a crash or an update.';
-		const duration = execution.startedAt
-			? Math.max(0, stoppedAt.getTime() - execution.startedAt.getTime())
-			: 0;
+		return await this.finalizeAbandonedExecution(execution, 'interrupted', guard);
+	}
+
+	/**
+	 * Settle a running execution that no process runs as stopped by the user.
+	 * Without `staleBefore`, the caller knows that no process owns the execution.
+	 */
+	async finalizeCancelledExecution(
+		execution: RunningAgentExecution,
+		staleBefore?: Date,
+	): Promise<boolean> {
+		return await this.finalizeAbandonedExecution(execution, 'cancelled', { staleBefore });
+	}
+
+	/** Whether a run in this process owns the execution. */
+	isActive(executionId: string): boolean {
+		return this.executionControllers.has(executionId);
+	}
+
+	private async finalizeAbandonedExecution(
+		execution: RunningAgentExecution,
+		status: AbandonedExecutionStatus,
+		guard: RunningRowGuard,
+	): Promise<boolean> {
+		const values = abandonedExecutionValues(execution, status, new Date());
 		const finalized = await this.txRunner.run({}, async (ctx) => {
 			if (!(await this.agentExecutionThreadRepository.lockById(execution.threadId, ctx)))
 				return false;
-			return await this.agentExecutionRepository.updateIfRunning(
-				execution.id,
-				{
-					status: 'interrupted',
-					stoppedAt,
-					duration,
-					timeline: timeline.length > 0 ? timeline : null,
-					storedAt: 'db',
-					error,
-					failureSummary: computeExecutionFailureSummary({
-						timeline,
-						status: 'interrupted',
-						error,
-						stoppedAt: stoppedAt.getTime(),
-					}),
-				},
-				staleBefore,
-				ctx,
-			);
+			return await this.agentExecutionRepository.updateIfRunning(execution.id, values, guard, ctx);
 		});
-		if (finalized) void this.notifyInterruptedExecution(execution);
+		if (finalized) {
+			this.eventService.emit('agent-run-ended', { threadId: execution.threadId });
+			// `delete` is true when this process aborted the turn earlier.
+			const local =
+				this.heartbeatTimers.has(execution.id) || this.abortedLocally.delete(execution.id);
+			const notice = this.notifyAbandonedExecution(execution, status, local).finally(() =>
+				this.interruptNotices.delete(notice),
+			);
+			this.interruptNotices.add(notice);
+		}
 		return finalized;
 	}
 
-	private async notifyInterruptedExecution(execution: RunningAgentExecution): Promise<void> {
+	/** Refuse new turns. Turns that already run continue. */
+	beginShutdown(): void {
+		this.shuttingDown = true;
+	}
+
+	/**
+	 * Mark the turns that still run in this process as interrupted, then stop
+	 * them. The process is about to exit, so the turns cannot finish. Returns
+	 * the number of rows that this call marked. With `agentTurnJobsOnly`, only
+	 * the turns that an `agent-turns` job started.
+	 */
+	async interruptLocalExecutions(options: { agentTurnJobsOnly?: boolean } = {}): Promise<number> {
+		const executionIds = this.localExecutionIds(options);
+		if (executionIds.length === 0) return 0;
+		return await this.interruptExecutions(executionIds);
+	}
+
+	private async interruptExecutions(executionIds: string[]): Promise<number> {
+		const ownerKey = this.cluster.instanceKey ?? undefined;
+		const shutdownReason = 'Agent execution stopped because n8n shut down';
+		const aborted = new Set<string>();
+		let interrupted = 0;
+
+		try {
+			const running = await this.agentExecutionRepository.findRunningByIds(executionIds);
+			for (const execution of running) {
+				try {
+					// Write the outcome first. The aborted turn then finds its row already final.
+					if (await this.finalizeInterruptedExecution(execution, { ownerKey })) interrupted++;
+				} catch (error) {
+					this.logger.warn('Failed to mark an agent execution as interrupted on shutdown', {
+						executionId: execution.id,
+						error: error instanceof Error ? error.message : String(error),
+					});
+				} finally {
+					// Stop this turn right after its write commits, before another process can
+					// claim the next queued message on the same thread.
+					this.abortLostExecution(execution.id, shutdownReason);
+					aborted.add(execution.id);
+				}
+			}
+		} catch (error) {
+			// The sweeper on another process interrupts these rows when this owner is gone.
+			this.logger.warn('Failed to read running agent executions on shutdown', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+
+		for (const executionId of executionIds) {
+			if (!aborted.has(executionId)) this.abortLostExecution(executionId, shutdownReason);
+		}
+		await Promise.allSettled([...this.interruptNotices]);
+		return interrupted;
+	}
+
+	/** The process that ran the execution is gone, so metrics count it as interrupted. */
+	private async notifyAbandonedExecution(
+		execution: RunningAgentExecution,
+		status: AbandonedExecutionStatus,
+		local: boolean,
+	): Promise<void> {
 		try {
 			const thread = await this.agentExecutionThreadRepository.findOneBy({
 				id: execution.threadId,
 			});
 			if (!thread) return;
+			this.metrics.interrupted({ agentId: thread.agentId, parentAgentId: thread.parentAgentId });
 			this.executionUpdateBroadcaster.notify({
 				projectId: thread.projectId,
 				agentId: thread.agentId,
 				threadId: execution.threadId,
 				executionId: execution.id,
 			});
+			// A cancelled turn was stopped on purpose. Only an interrupted one needs a notice.
+			if (status !== 'interrupted') return;
+			await this.interruptedHandler?.({
+				executionId: execution.id,
+				agentId: thread.agentId,
+				threadId: execution.threadId,
+				source: execution.source ?? null,
+				local,
+			});
 		} catch (error) {
-			this.logger.warn('Failed to resolve an interrupted agent execution update', {
+			this.logger.warn('Failed to resolve an abandoned agent execution update', {
 				executionId: execution.id,
 				threadId: execution.threadId,
 				error: error instanceof Error ? error.message : String(error),
@@ -571,36 +856,143 @@ export class AgentExecutionService {
 		}
 	}
 
+	/**
+	 * Refresh the row's liveness time every heartbeat. When a heartbeat fails
+	 * or times out and none has reached the database for
+	 * `AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS`, the turn aborts itself
+	 * ("fail closed"). That happens by `AGENT_EXECUTION_FAIL_CLOSED_DEADLINE_MS`,
+	 * before any sweeper grace lets another process settle the row.
+	 */
 	private startHeartbeat(executionId: string): void {
+		const ownerKey = this.cluster.instanceKey;
+		// Start time of the last heartbeat that reached the database. Its write is not older.
+		let lastSuccess = Date.now();
+		let stopApplied = false;
+		// False once the turn ended or a heartbeat aborted it. Late answers are ignored then.
+		const isCurrent = () => this.heartbeatTimers.get(executionId) === timer;
 		const timer = setInterval(() => {
-			void this.agentExecutionRepository
-				.touchRunning(executionId)
-				.then((owned) => {
-					if (!owned) this.abortLostExecution(executionId);
+			const startedAt = Date.now();
+			void withTimeout(
+				this.agentExecutionRepository.touchRunning(executionId, ownerKey),
+				AGENT_EXECUTION_HEARTBEAT_TIMEOUT_MS,
+				() => new OperationalError('Agent execution heartbeat timed out'),
+			)
+				.then((heartbeat) => {
+					if (!isCurrent()) return;
+					lastSuccess = Math.max(lastSuccess, startedAt);
+					if (!heartbeat.owned) {
+						this.abortLostExecution(executionId, 'Agent execution ownership was lost');
+						return;
+					}
+					if (heartbeat.stopRequest && !stopApplied) {
+						stopApplied = true;
+						this.applyDurableStop(executionId, heartbeat.stopRequest);
+					}
 				})
 				.catch((error: unknown) => {
+					if (!isCurrent()) return;
+					const failingForMs = Date.now() - lastSuccess;
 					this.logger.warn('Failed to heartbeat a running agent execution', {
 						executionId,
+						failingForMs,
 						error: error instanceof Error ? error.message : String(error),
 					});
+					// Fail closed: the sweeper will soon treat this turn as abandoned.
+					if (failingForMs >= AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS) {
+						// The row stays running if the turn's final write fails too.
+						this.abortedLocally.add(executionId);
+						this.abortLostExecution(
+							executionId,
+							'Agent execution stopped because n8n could not reach the database',
+						);
+					}
 				});
-		}, AgentExecutionService.heartbeatIntervalMs);
+		}, AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS);
 		timer.unref();
 		this.heartbeatTimers.set(executionId, timer);
+		if (isInAgentTurnJob()) this.agentTurnJobExecutions.add(executionId);
 	}
 
-	private abortLostExecution(executionId: string): void {
-		this.executionControllers
-			.get(executionId)
-			?.abort(new OperationalError('Agent execution ownership was lost'));
+	private applyDurableStop(executionId: string, stopRequest: AgentExecutionStopRequest): void {
+		const active = this.activeExecutions.get(executionId);
+		if (!active) return;
+		this.logger.info('Applying a durable stop request to a running agent execution', {
+			executionId,
+			stopRequest,
+		});
+		try {
+			if (this.stopRequestHandler) {
+				this.stopRequestHandler({ executionId, stopRequest, ...active });
+			} else {
+				this.stopExecution(executionId);
+			}
+		} catch (error) {
+			this.errorReporter.error(error);
+		}
+	}
+
+	private abortLostExecution(executionId: string, reason: string): void {
+		this.executionControllers.get(executionId)?.abort(new AgentExecutionInterruptedError(reason));
 		this.stopHeartbeat(executionId);
+	}
+
+	/** A metrics failure must not fail an execution that is already stored. */
+	private reportFinishedExecution(
+		params: RecordMessageParams,
+		status: FinishedAgentExecutionStatus,
+	): void {
+		try {
+			this.metrics.finished(
+				metricsSubjectOf(params),
+				{ status, hitlStatus: params.hitlStatus },
+				params.record,
+			);
+		} catch (error) {
+			this.errorReporter.error(error);
+		}
+	}
+
+	/**
+	 * Stop a turn that runs longer than the configured cap. A turn that parks
+	 * on an approval finishes its execution, so the wait does not count.
+	 */
+	private startTurnTimeout(executionId: string): void {
+		const timeoutSeconds = this.agentsConfig.turnTimeoutSeconds;
+		if (!timeoutSeconds || timeoutSeconds <= 0) return;
+		const timer = setTimeout(() => {
+			this.turnTimeouts.delete(executionId);
+			const controller = this.executionControllers.get(executionId);
+			if (!controller || controller.signal.aborted) return;
+			this.logger.warn('Stopping an agent execution that ran longer than the time limit', {
+				executionId,
+				timeoutSeconds,
+			});
+			controller.abort(new AgentTurnTimeoutError(timeoutSeconds));
+		}, timeoutSeconds * 1_000);
+		timer.unref();
+		this.turnTimeouts.set(executionId, timer);
 	}
 
 	private stopHeartbeat(executionId: string): void {
 		const timer = this.heartbeatTimers.get(executionId);
 		if (timer) clearInterval(timer);
 		this.heartbeatTimers.delete(executionId);
+		this.agentTurnJobExecutions.delete(executionId);
+		const timeout = this.turnTimeouts.get(executionId);
+		if (timeout) clearTimeout(timeout);
+		this.turnTimeouts.delete(executionId);
 		this.executionControllers.delete(executionId);
+		this.activeExecutions.delete(executionId);
+		this.metrics.stopped(executionId);
+	}
+
+	/**
+	 * Ids of the turns that run in this process. With `agentTurnJobsOnly`, only
+	 * the turns that an `agent-turns` job started.
+	 */
+	localExecutionIds({ agentTurnJobsOnly = false }: { agentTurnJobsOnly?: boolean } = {}): string[] {
+		const ids = [...this.heartbeatTimers.keys()];
+		return agentTurnJobsOnly ? ids.filter((id) => this.agentTurnJobExecutions.has(id)) : ids;
 	}
 
 	private ensureTimelineSnapshotWrite(executionId: string): void {
@@ -663,9 +1055,6 @@ export class AgentExecutionService {
 			status,
 			duration: record.duration,
 		});
-		if (this.executionsNeedingTitleSync.has(executionId)) {
-			await this.syncTitleFromMemory(threadId, agentId);
-		}
 	}
 
 	/**
@@ -692,26 +1081,34 @@ export class AgentExecutionService {
 	}
 
 	/**
-	 * Try to read the title from the SDK memory thread and sync it to our execution thread.
-	 * The SDK's titleGeneration runs fire-and-forget after the first message,
-	 * so the title is typically available by the second message.
+	 * Store a generated title on a thread that has none, and tell the open lists.
+	 * The SDK reports the title as soon as it is stored, which can be mid-turn.
+	 * Best-effort: a failure must not break the turn.
 	 */
-	private async syncTitleFromMemory(threadId: string, agentId: string): Promise<void> {
+	async applyGeneratedTitle(
+		{ projectId, agentId, threadId }: { projectId: string; agentId: string; threadId: string },
+		title: string,
+		emoji: string | null,
+	): Promise<void> {
 		try {
-			const memoryThread = await this.n8nMemory.getImplementation(agentId).getThread(threadId);
-			if (memoryThread?.title) {
-				const emoji =
-					memoryThread.metadata && typeof memoryThread.metadata.emoji === 'string'
-						? memoryThread.metadata.emoji
-						: null;
-				await this.agentExecutionThreadRepository.setGeneratedTitle(
-					threadId,
-					memoryThread.title,
-					emoji,
-				);
-			}
-		} catch {
-			// Memory thread may not exist (agent without memory configured) — ignore
+			const applied = await this.agentExecutionThreadRepository.setGeneratedTitle(
+				threadId,
+				title,
+				emoji,
+			);
+			if (!applied) return;
+			this.executionUpdateBroadcaster.notifyThreadTitleUpdated({
+				projectId,
+				agentId,
+				threadId,
+				title,
+				...(emoji && { emoji }),
+			});
+		} catch (error) {
+			this.logger.warn('Failed to store the generated thread title', {
+				threadId,
+				error: error instanceof Error ? error.message : String(error),
+			});
 		}
 	}
 
@@ -737,21 +1134,46 @@ export class AgentExecutionService {
 			if (!deletion) return null;
 			if (deletion.status === 'busy') return deletion;
 
+			// The memory delete removes the row that lists the bound threads, so read it first.
+			const boundThreadIds = await this.integrationMessageContext.findBoundThreadIds(threadId, ctx);
 			await this.n8nMemory.getImplementation(agentId).deleteThread(threadId, ctx);
-			return deletion;
+			return { ...deletion, boundThreadIds };
 		});
 		if (!result) return false;
 		if (result.status === 'busy') {
 			throw new ConflictError('The session has active work and cannot be deleted');
 		}
-		const { refs } = result;
+		const { refs, boundThreadIds } = result;
+		// A suspended run does not block the delete. Its run cannot continue now, so release what it holds.
+		this.eventService.emit('agent-run-ended', { threadId });
 
-		// The thread is already deleted, so a failed blob delete only leaves orphaned bytes.
+		// The thread is already deleted, so a failed cleanup here only leaves stale data.
 		await Promise.all([
 			this.agentChatAttachmentService.deleteStoredData(refs.attachmentBinaryDataIds, { threadId }),
 			this.deleteThreadExecutionLogs(agentId, threadId, refs.executionLogs),
+			this.clearSessionBindings(threadId, boundThreadIds),
+			this.cancelDeletedThreadWakeups(threadId),
 		]);
 		return true;
+	}
+
+	/**
+	 * Unbinds the recipient threads that a task session messaged, so replies
+	 * stop pointing at the deleted session. Runs after the commit: on SQLite a
+	 * write from inside the delete transaction would wait for that transaction.
+	 * If it fails, `IntegrationMessageContextService.resolveSession` ignores the
+	 * stale binding and the next reply or task send clears it.
+	 */
+	private async clearSessionBindings(threadId: string, boundThreadIds: string[]): Promise<void> {
+		if (boundThreadIds.length === 0) return;
+		try {
+			await this.integrationMessageContext.clearSessionBindings(threadId, boundThreadIds);
+		} catch (error) {
+			this.logger.warn('Failed to clear the session bindings of a deleted thread', {
+				threadId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 	}
 
 	private async deleteThreadExecutionLogs(
@@ -863,7 +1285,12 @@ export class AgentExecutionService {
 			filters,
 		);
 
-		return { ...page, threads: await this.toThreadListItems(page.threads, userId) };
+		return {
+			...page,
+			threads: await this.toThreadListItems(page.threads, userId, {
+				includeActivity: !filters.previewOnly,
+			}),
+		};
 	}
 
 	/**
@@ -883,7 +1310,11 @@ export class AgentExecutionService {
 				agentIds,
 				options,
 			);
-		return { data: threads.map(toN8nChatThreadSummary), nextCursor };
+		const previews = await this.findFirstMessagePreviews(threads);
+		return {
+			data: threads.map((thread) => toN8nChatThreadSummary(thread, previews.get(thread.id))),
+			nextCursor,
+		};
 	}
 
 	/**
@@ -902,7 +1333,28 @@ export class AgentExecutionService {
 			agentIds,
 			threadId,
 		);
-		return thread ? toN8nChatThreadSummary(thread) : null;
+		if (!thread) return null;
+		const previews = await this.findFirstMessagePreviews([thread]);
+		return toN8nChatThreadSummary(thread, previews.get(thread.id));
+	}
+
+	/**
+	 * A short preview of the first visible user message of each thread. Thread
+	 * lists show it until the thread has a title. One query for the whole page:
+	 * the lists do not load the thread history.
+	 */
+	async findFirstMessagePreviews(
+		threads: Array<Pick<AgentExecutionThread, 'id' | 'agentName'>>,
+	): Promise<Map<string, string>> {
+		const messages = await this.agentExecutionRepository.findFirstUserMessageByThreadIds(
+			threads.map(({ id }) => id),
+		);
+		const previews = new Map<string, string>();
+		for (const { id, agentName } of threads) {
+			const preview = toFirstMessagePreview(messages.get(id) ?? null, agentName);
+			if (preview) previews.set(id, preview);
+		}
+		return previews;
 	}
 
 	/** How many of the user's own n8n Chat threads reference each agent, for the usage sort. */
@@ -913,22 +1365,46 @@ export class AgentExecutionService {
 		return await this.agentExecutionThreadRepository.countN8nChatThreadsByAgent(userId, projectIds);
 	}
 
+	private async cancelDeletedThreadWakeups(threadId: string): Promise<void> {
+		try {
+			const { Container } = await import('@n8n/di');
+			const { AgentWakeupTimerService } = await import(
+				'./scheduling/agent-wakeup-timer.service.js'
+			);
+			await Container.get(AgentWakeupTimerService).cleanupDeletedThread(threadId);
+		} catch (error) {
+			this.logger.warn('Failed to deprovision wakeup timers for deleted thread', {
+				threadId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
 	private async toThreadListItems(
 		threads: AgentExecutionThread[],
 		userId: string,
+		{ includeActivity }: { includeActivity: boolean },
 	): Promise<ThreadListItem[]> {
 		if (threads.length === 0) return [];
 		const threadIds = threads.map((t) => t.id);
-		const [messageMap, sourceMap, failureSummaryMap, latestStatusMap] = await Promise.all([
-			this.agentExecutionRepository.findFirstUserMessageByThreadIds(threadIds),
-			this.agentExecutionRepository.findFirstSourceByThreadIds(threadIds),
-			this.agentExecutionRepository.findFailureSummariesByThreadIds(threadIds),
-			this.agentExecutionRepository.findLatestStatusesByThreadIds(threadIds),
-		]);
+		const [previews, sourceMap, failureSummaryMap, latestExecutionMap, nextWakeupMap] =
+			await Promise.all([
+				this.findFirstMessagePreviews(threads),
+				this.agentExecutionRepository.findFirstSourceByThreadIds(threadIds),
+				this.agentExecutionRepository.findFailureSummariesByThreadIds(threadIds),
+				this.agentExecutionRepository.findLatestStatusesByThreadIds(threadIds, {
+					includeTimeline: includeActivity,
+				}),
+				this.wakeupTimerRepository?.findNextPendingByThreadIds(threadIds) ??
+					Promise.resolve(new Map()),
+			]);
 
 		return threads.map((thread) => {
 			const { ownerId: _ownerId, accessScope: _accessScope, owner: _owner, ...t } = thread;
 			const source = sourceMap.get(t.id) ?? null;
+			const latestExecution = latestExecutionMap.get(t.id);
+			const nextWakeup = nextWakeupMap.get(t.id);
+			const status = toSessionStatus(latestExecution?.status, Boolean(nextWakeup));
 			return {
 				...t,
 				canContinueInPreview: canContinueThreadInPreview(
@@ -937,10 +1413,15 @@ export class AgentExecutionService {
 					source,
 					this.systemAgents.has(thread.agentId),
 				),
-				firstMessage: cleanUserMessage(messageMap.get(t.id) ?? null, t.agentName),
+				firstMessage: previews.get(t.id) ?? null,
 				source,
 				failureSummary: failureSummaryMap.get(t.id) ?? null,
-				status: toSessionStatus(latestStatusMap.get(t.id)),
+				status,
+				nextWakeAt: nextWakeup ? nextWakeup.nextWakeAt.toISOString() : null,
+				latestActivity:
+					latestExecution?.status === 'running'
+						? latestSessionActivity(latestExecution.timeline)
+						: null,
 			};
 		});
 	}
@@ -959,17 +1440,101 @@ export class AgentExecutionService {
 		if (!thread) return null;
 		if (!threadBelongsTo(thread, projectId, agentId, userId)) return null;
 
-		const executions = await this.agentExecutionRepository.findByThreadIdOrdered(threadId);
-		await this.hydrateExecutionInputs(executions, thread.agentName);
+		const [executions, pendingTimers, firedTimers] = await Promise.all([
+			this.agentExecutionRepository.findByThreadIdOrdered(threadId),
+			this.wakeupTimerRepository?.findPendingByThread(threadId) ?? Promise.resolve([]),
+			this.wakeupTimerRepository?.findFiredByThread?.(threadId) ?? Promise.resolve([]),
+		]);
+		await this.hydrateExecutionInputs(executions, thread.agentName, agentId);
 		await this.hydrateTimelines(agentId, threadId, executions);
-		return { thread, executions };
+		const pendingWakeups: AgentWakeupTimerDto[] = pendingTimers.map(toAgentWakeupTimerDto);
+		const firedWakeups: AgentWakeupTimerDto[] = (firedTimers ?? []).map((timer) => ({
+			...toAgentWakeupTimerDto(timer),
+			...(timer.mode === 'new_session' ? { targetThreadId: wakeupTargetThreadId(timer) } : {}),
+		}));
+		return {
+			thread,
+			executions,
+			...(pendingWakeups.length > 0 ? { pendingWakeups } : {}),
+			...(firedWakeups.length > 0 ? { firedWakeups } : {}),
+		};
+	}
+
+	/**
+	 * Get the newest `limit` turns of a thread before `before`, oldest first.
+	 * Validates projectId and agentId ownership.
+	 *
+	 * A page never splits a continuation, such as a resume after a suspension,
+	 * from the execution that it continues. The transcript merges the tool calls
+	 * and the input messages of these executions, so they must load together.
+	 * Thus a page can hold more than `limit` executions.
+	 */
+	async getThreadDetailPage(
+		threadId: string,
+		projectId: string,
+		agentId: string,
+		userId: string,
+		{ limit, before }: ChatHistoryPageRequest,
+	): Promise<ThreadDetailPage | null> {
+		const thread = await this.agentExecutionThreadRepository.findOneBy({ id: threadId });
+		if (!thread) return null;
+		if (!threadBelongsTo(thread, projectId, agentId, userId)) return null;
+
+		const rows = await this.agentExecutionRepository.findByThreadIdNewestFirst(
+			threadId,
+			limit + 1,
+			before,
+		);
+		const executions = rows.slice(0, limit);
+		let older: AgentExecution | undefined = rows[limit];
+		// A page with older turns checks once whether its oldest turn continues the
+		// next older one. Each continuation adds up to two queries, but
+		// continuations are rare.
+		while (older && (await this.continues(executions[executions.length - 1], older))) {
+			executions.push(older);
+			[older] = await this.agentExecutionRepository.findByThreadIdNewestFirst(threadId, 1, older);
+		}
+		executions.reverse();
+
+		await this.hydrateExecutionInputs(executions, thread.agentName, agentId);
+		await this.hydrateTimelines(agentId, threadId, executions);
+		return { thread, executions, hasOlder: older !== undefined };
+	}
+
+	/**
+	 * The timeline of one execution of a thread, also when it moved to blob
+	 * storage. `null` when the thread has no execution with this id, or the
+	 * execution has no readable timeline. Does not check access to the thread.
+	 */
+	async findExecutionTimeline(
+		agentId: string,
+		threadId: string,
+		executionId: string,
+	): Promise<TimelineEvent[] | null> {
+		const execution = await this.agentExecutionRepository.findExecution(executionId);
+		if (execution?.threadId !== threadId) return null;
+		await this.hydrateTimelines(agentId, threadId, [execution]);
+		return execution.timeline;
+	}
+
+	/**
+	 * Whether `execution` continues `older`, the execution before it. A resume
+	 * from before input messages were linked has no links, but it has the
+	 * `resumed` status.
+	 */
+	private async continues(execution: AgentExecution, older: AgentExecution): Promise<boolean> {
+		if (execution.hitlStatus === 'resumed') return true;
+		return await this.messageRepository.continuesExecution(execution.id, older.id);
 	}
 
 	private async hydrateExecutionInputs(
 		executions: AgentExecution[],
 		agentName: string,
+		agentId: string,
 	): Promise<void> {
 		const inputs = await this.messageRepository.findExecutionInputs(executions.map(({ id }) => id));
+		// A system agent can read the resources of a message from its stored model input.
+		const provider = this.systemAgents.get(agentId);
 		const seen = new Set<string>();
 
 		for (const execution of executions) {
@@ -987,6 +1552,11 @@ export class AgentExecutionService {
 				if (message.origin?.hidden) continue;
 				const dto = this.inputMessageToDto(message, execution.id, agentName);
 				if (!dto) continue;
+				const references =
+					message.modelContent && provider?.readMessageReferences
+						? provider.readMessageReferences(message.modelContent)
+						: [];
+				if (references.length > 0) dto.references = references;
 				execution.inputMessages.push(dto);
 			}
 			const parts = execution.inputMessages.flatMap(({ content }) => content);
@@ -1115,6 +1685,38 @@ export class AgentExecutionService {
 		return await this.canUseUnrecordedThread(threadId, agentId, draftChatMemoryResourceId(userId));
 	}
 
+	/**
+	 * Classify an existing draft thread in one lookup: unusable, non-preview draft
+	 * (such as task, system agent, MCP, or Instance AI), or Preview Chat.
+	 * Skips the first-source query whenever the thread cannot be a Preview Chat thread.
+	 */
+	async classifyExistingDraftThread(
+		threadId: string,
+		projectId: string,
+		agentId: string,
+		userId: string,
+	): Promise<{ usable: boolean; previewChat: boolean }> {
+		const thread = await this.findThreadById(threadId);
+		if (
+			!thread ||
+			!threadBelongsTo(thread, projectId, agentId, userId) ||
+			!canUseTopLevelDraftThread(thread, userId)
+		) {
+			return { usable: false, previewChat: false };
+		}
+
+		if (thread.taskId !== null || this.systemAgents.has(thread.agentId)) {
+			return { usable: true, previewChat: false };
+		}
+
+		const sources = await this.agentExecutionRepository.findFirstSourceByThreadIds([threadId]);
+
+		return {
+			usable: true,
+			previewChat: canContinueThreadInPreview(thread, userId, sources.get(threadId), false),
+		};
+	}
+
 	async canUseProductionChatThread(
 		threadId: string,
 		projectId: string,
@@ -1140,6 +1742,34 @@ export class AgentExecutionService {
 			return false;
 		const sources = await this.agentExecutionRepository.findFirstSourceByThreadIds([threadId]);
 		return canContinueThreadInN8nChat(
+			thread,
+			userId,
+			sources.get(threadId),
+			this.systemAgents.has(thread.agentId),
+		);
+	}
+
+	async canUsePublicApiThread(
+		threadId: string,
+		projectId: string,
+		agentId: string,
+		userId: string,
+		sessionMode: AgentSessionMode,
+	): Promise<boolean> {
+		const thread = await this.findThreadById(threadId);
+		if (!thread)
+			return (
+				sessionMode === 'new' &&
+				(await this.canUseUnrecordedThread(threadId, agentId, publicApiMemoryResourceId(userId)))
+			);
+		if (
+			thread.projectId !== projectId ||
+			thread.agentId !== agentId ||
+			!canUseTopLevelDraftThread(thread, userId)
+		)
+			return false;
+		const sources = await this.agentExecutionRepository.findFirstSourceByThreadIds([threadId]);
+		return canContinuePublicApiThread(
 			thread,
 			userId,
 			sources.get(threadId),
@@ -1227,13 +1857,17 @@ export class AgentExecutionService {
 				const finalized = await this.txRunner.run({}, async (ctx) => {
 					if (!(await this.agentExecutionThreadRepository.lockById(params.threadId, ctx)))
 						return false;
-					return await this.agentExecutionRepository.updateIfRunning(
+					const updated = await this.agentExecutionRepository.updateIfRunning(
 						executionId,
 						terminalValues,
-						undefined,
+						{ ownerKey: this.cluster.instanceKey ?? undefined },
 						ctx,
 						record.totalCost ?? undefined,
 					);
+					if (updated && status === 'error') {
+						await this.attentionFlags.flagSession(params.threadId, 'session-error', ctx);
+					}
+					return updated;
 				});
 				if (!finalized) {
 					throw new OperationalError('Agent execution is no longer running', {
@@ -1431,13 +2065,14 @@ export class AgentExecutionService {
 		if (status === 'awaiting' || !params.telemetry) return;
 		const { agentId, threadId, record } = params;
 		try {
-			this.telemetry.trackAgentTurnFinished({
+			this.agentUsageTelemetry.trackAgentTurnFinished({
 				agent_id: agentId,
 				user_id: params.telemetry.userId,
 				thread_id: threadId,
 				run_type: params.telemetry.runType,
 				source: params.source,
 				turn_status: status === 'success' ? 'succeeded' : 'failed',
+				turn_location: this.turnLocation,
 				configuration: params.telemetry.configuration,
 				...buildAgentTurnMetrics(record),
 			});
@@ -1453,10 +2088,30 @@ export class AgentExecutionService {
 
 export function toSessionStatus(
 	latestStatus: AgentExecutionStatus | undefined,
+	hasPendingWakeup = false,
 ): AgentSessionStatus | null {
+	if (latestStatus === 'running' || latestStatus === 'error' || latestStatus === 'awaiting') {
+		return latestStatus;
+	}
+	if (hasPendingWakeup) return 'awaiting';
 	if (!latestStatus) return null;
 	if (latestStatus === 'success') return 'succeeded';
 	return latestStatus;
+}
+
+/** Lists truncate the preview again for display. This cap only keeps the responses small. */
+const FIRST_MESSAGE_PREVIEW_MAX_CHARS = 200;
+
+function toFirstMessagePreview(message: string | null, agentName: string): string | null {
+	const cleaned = cleanUserMessage(message, agentName)?.replace(/\s+/g, ' ');
+	if (!cleaned) return null;
+	// Cut by code points, so an emoji at the cut does not become a lone surrogate.
+	const chars = Array.from(cleaned);
+	if (chars.length <= FIRST_MESSAGE_PREVIEW_MAX_CHARS) return cleaned;
+	return `${chars
+		.slice(0, FIRST_MESSAGE_PREVIEW_MAX_CHARS - 1)
+		.join('')
+		.trimEnd()}…`;
 }
 
 function cleanUserMessage(message: string | null, agentName: string): string | null {
@@ -1468,9 +2123,57 @@ function cleanUserMessage(message: string | null, agentName: string): string | n
 	return cleaned.length > 0 ? cleaned : null;
 }
 
+type AbandonedExecutionStatus = Extract<AgentExecutionStatus, 'interrupted' | 'cancelled'>;
+
+/** Terminal values for a running execution that no process finishes. */
+function abandonedExecutionValues(
+	execution: RunningAgentExecution,
+	status: AbandonedExecutionStatus,
+	stoppedAt: Date,
+) {
+	const timeline = execution.timeline ?? [];
+	// A stopped run shows as stopped, not as failed.
+	const error = status === 'interrupted' ? INTERRUPTED_EXECUTION_ERROR : null;
+	return {
+		status,
+		stoppedAt,
+		duration: execution.startedAt
+			? Math.max(0, stoppedAt.getTime() - execution.startedAt.getTime())
+			: 0,
+		timeline: timeline.length > 0 ? timeline : null,
+		storedAt: 'db' as const,
+		error,
+		...(status === 'cancelled' ? { finishReason: 'cancelled' } : {}),
+		failureSummary: computeExecutionFailureSummary({
+			timeline,
+			status,
+			error,
+			stoppedAt: stoppedAt.getTime(),
+		}),
+	};
+}
+
+function metricsSubjectOf(
+	params: Pick<RecordMessageParams, 'agentId' | 'threadMetadata'>,
+): AgentMetricsSubject {
+	return { agentId: params.agentId, parentAgentId: params.threadMetadata?.parentAgentId };
+}
+
+/**
+ * The runtime reports an aborted turn as cancelled. A turn that the time limit
+ * stopped failed, so record it as an error with the reason. A turn that had
+ * already finished or parked on an approval when the limit fired keeps its outcome.
+ */
+function withTimeoutOutcome(record: MessageRecord, abortReason: unknown): MessageRecord {
+	if (!(abortReason instanceof AgentTurnTimeoutError) || record.finishReason !== 'cancelled') {
+		return record;
+	}
+	return { ...record, finishReason: 'error', error: abortReason.message };
+}
+
 function executionStatus(
 	params: Pick<RecordMessageParams, 'record' | 'hitlStatus' | 'source'>,
-): AgentExecution['status'] {
+): FinishedAgentExecutionStatus {
 	const { record } = params;
 	if (record.error !== null || record.finishReason === 'error') return 'error';
 	if (record.finishReason === 'cancelled') return 'cancelled';
@@ -1494,7 +2197,10 @@ function isApprovalSuspension(event: TimelineEvent): boolean {
 
 /** Maps a thread (with `agent` and `agent.activeVersion` loaded) to the
  *  cross-agent n8n Chat thread list shape. */
-function toN8nChatThreadSummary(thread: AgentExecutionThread): AgentN8nChatThreadSummary {
+function toN8nChatThreadSummary(
+	thread: AgentExecutionThread,
+	firstMessage: string | undefined,
+): AgentN8nChatThreadSummary {
 	// The callers narrow `agentIds` to chat-reachable project agents.
 	if (!isProjectAgent(thread.agent)) {
 		throw new UnexpectedError(`Thread ${thread.id} does not belong to a project agent`);
@@ -1502,6 +2208,7 @@ function toN8nChatThreadSummary(thread: AgentExecutionThread): AgentN8nChatThrea
 	return {
 		id: thread.id,
 		title: thread.title,
+		firstMessage: firstMessage ?? null,
 		updatedAt: thread.updatedAt.toISOString(),
 		agent: { ...toAgentRef(thread.agent), projectId: thread.agent.projectId },
 	};

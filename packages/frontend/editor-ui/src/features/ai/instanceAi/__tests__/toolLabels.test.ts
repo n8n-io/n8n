@@ -1,10 +1,26 @@
-import { describe, test, expect, vi } from 'vitest';
-import { getToolIcon, useToolLabel } from '../toolLabels';
+import { describe, test, expect, vi, beforeEach, onTestFinished } from 'vitest';
+import { useToolLabel } from '../toolLabels';
 import type { InstanceAiToolCallState } from '@n8n/api-types';
+
+const draftWorkflowPreview = vi.hoisted(() => ({ value: true }));
+
+vi.mock('@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewEnabled', () => ({
+	useDraftWorkflowPreviewEnabled: () => draftWorkflowPreview,
+}));
+
+vi.mock('@/app/stores/nodeTypes.store', () => ({
+	useNodeTypesStore: () => ({
+		getNodeType: (name: string) =>
+			({
+				'n8n-nodes-base.slack': { displayName: 'Slack' },
+				'n8n-nodes-base.gmail': { displayName: 'Gmail' },
+			})[name] ?? null,
+	}),
+}));
 
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({
-		baseText: (key: string) => {
+		baseText: (key: string, options?: { interpolate?: Record<string, string> }) => {
 			const translations: Record<string, string> = {
 				'instanceAi.tools.ask_user': 'Asking user',
 				'instanceAi.tools.agent_builder_ask_questions': 'Asking questions',
@@ -16,6 +32,16 @@ vi.mock('@n8n/i18n', () => ({
 				'instanceAi.tools.agent-context.config': 'Reading agent config',
 				'instanceAi.tools.agent-context.sessions': 'Checking agent sessions',
 				'instanceAi.tools.get_node_types': 'Reading node schema',
+				'instanceAi.tools.get_node_types.detail': 'Reading {list}',
+				'instanceAi.tools.search_nodes': 'Searching nodes',
+				'instanceAi.tools.search_nodes.detail': 'Searching for {list}',
+				'instanceAi.tools.list.more': '{items} and {count} more',
+				'instanceAi.tools.workspace_write_file': 'Writing file',
+				'instanceAi.tools.workspace_str_replace_file': 'Editing file',
+				'instanceAi.tools.workflow_builder_build_workflow': 'Generating workflow',
+				'instanceAi.tools.workflowSource.writing': 'Writing {name}',
+				'instanceAi.tools.workflowSource.editing': 'Editing {name}',
+				'instanceAi.tools.workflowSource.building': 'Building {name}',
 				'instanceAi.tools.agent_builder_get_node_types': 'Reading node schema',
 				'instanceAi.tools.list_credentials': 'Inspecting credentials',
 				'instanceAi.tools.setup_credentials': 'Setting up credentials',
@@ -52,12 +78,17 @@ vi.mock('@n8n/i18n', () => ({
 				'instanceAi.tools.load_skill.templateFallback': 'template',
 				'instanceAi.tools.data_tables.query': 'Querying data table',
 				'instanceAi.tools.data_tables.insert-rows': 'Inserting rows',
+				'instanceAi.tools.change_data_tables': 'Changing data tables',
 				'instanceAi.stepTimeline.showData': 'Show data',
 				'instanceAi.stepTimeline.hideData': 'Hide data',
 				'instanceAi.stepTimeline.showBrief': 'Show brief',
 				'instanceAi.stepTimeline.hideBrief': 'Hide brief',
 			};
-			return translations[key] ?? key;
+			const text = translations[key] ?? key;
+			return Object.entries(options?.interpolate ?? {}).reduce(
+				(result, [name, value]) => result.replace(`{${name}}`, value),
+				text,
+			);
 		},
 	}),
 }));
@@ -72,55 +103,7 @@ function makeToolCall(overrides: Partial<InstanceAiToolCallState> = {}): Instanc
 	};
 }
 
-describe('getToolIcon', () => {
-	test('returns default icon for removed delegate tool', () => {
-		expect(getToolIcon('delegate')).toBe('wrench');
-	});
-
-	test('returns share for tools ending with -with-agent', () => {
-		expect(getToolIcon('build-workflow-with-agent')).toBe('share');
-	});
-
-	test('returns share for resolve_integration', () => {
-		expect(getToolIcon('resolve_integration')).toBe('share');
-	});
-
-	test('returns table for data-table tools', () => {
-		expect(getToolIcon('data_tables')).toBe('table');
-		expect(getToolIcon('list_data_tables')).toBe('table');
-		expect(getToolIcon('insert_data_table_rows')).toBe('table');
-	});
-
-	test('returns workflow for workflow-related tools', () => {
-		expect(getToolIcon('workflow_builder_workflows')).toBe('workflow');
-		expect(getToolIcon('workflow_builder_executions')).toBe('workflow');
-		expect(getToolIcon('workflow_builder_nodes')).toBe('workflow');
-		expect(getToolIcon('templates')).toBe('workflow');
-		expect(getToolIcon('agent_builder_search_nodes')).toBe('workflow');
-		expect(getToolIcon('agent_builder_get_node_types')).toBe('workflow');
-		expect(getToolIcon('submit-workflow')).toBe('workflow');
-		expect(getToolIcon('materialize-node-type')).toBe('workflow');
-	});
-
-	test('returns search for research tools', () => {
-		expect(getToolIcon('research')).toBe('search');
-	});
-
-	test('returns brain for memory/task-control tools', () => {
-		expect(getToolIcon('updateWorkingMemory')).toBe('brain');
-		expect(getToolIcon('workflow_builder_task_control')).toBe('brain');
-	});
-
-	test('treats removed plan tool as an ordinary unknown icon', () => {
-		expect(getToolIcon('plan')).toBe('wrench');
-	});
-
-	test('returns key-round for credential tools', () => {
-		expect(getToolIcon('credentials')).toBe('key-round');
-		expect(getToolIcon('workflow_builder_credentials')).toBe('key-round');
-		expect(getToolIcon('setup_credentials')).toBe('key-round');
-	});
-
+describe('useToolLabel', () => {
 	test.each([
 		['credentials', 'list', 'Inspecting credentials'],
 		['credentials', 'get', 'Inspecting credentials'],
@@ -141,58 +124,6 @@ describe('getToolIcon', () => {
 		expect(getToolLabel(toolName, { action })).toBe(label);
 	});
 
-	test('returns file-text for filesystem tools', () => {
-		expect(getToolIcon('filesystem')).toBe('file-text');
-	});
-
-	test('returns folder for workspace tools', () => {
-		expect(getToolIcon('workspace')).toBe('folder');
-		expect(getToolIcon('list_projects')).toBe('folder');
-		expect(getToolIcon('move_workflow_to_folder')).toBe('folder');
-		expect(getToolIcon('workspace_execute_command')).toBe('folder');
-		expect(getToolIcon('workspace_read_file')).toBe('folder');
-	});
-
-	test('returns book-open for skill tools', () => {
-		expect(getToolIcon('agent_builder_create_skills')).toBe('book-open');
-		expect(getToolIcon('list_skills')).toBe('book-open');
-		expect(getToolIcon('read_skill')).toBe('book-open');
-		expect(getToolIcon('agent_builder_update_skill')).toBe('book-open');
-		expect(getToolIcon('load_skill')).toBe('book-open');
-	});
-
-	test('returns book-open for n8n docs tool', () => {
-		expect(getToolIcon('n8n-docs')).toBe('book-open');
-	});
-
-	test('returns history for the activity tool', () => {
-		expect(getToolIcon('activity')).toBe('history');
-	});
-
-	test('returns message-square for the conversation-history tool', () => {
-		expect(getToolIcon('conversation-history')).toBe('message-square');
-	});
-
-	test('returns wrench as default', () => {
-		expect(getToolIcon('unknown-tool')).toBe('wrench');
-	});
-
-	test('keeps the wrench icon for prefixed builder tools without a dedicated mapping', () => {
-		expect(getToolIcon('ask_user')).toBe('wrench');
-		expect(getToolIcon('workflow_builder_build_workflow')).toBe('workflow');
-	});
-
-	test('resolves legacy builder tool names to the current icon', () => {
-		expect(getToolIcon('data-tables')).toBe('table');
-		expect(getToolIcon('workflows')).toBe('workflow');
-		expect(getToolIcon('credentials')).toBe('key-round');
-		expect(getToolIcon('task-control')).toBe('brain');
-		expect(getToolIcon('create_skills')).toBe('book-open');
-		expect(getToolIcon('get_node_types')).toBe('workflow');
-	});
-});
-
-describe('useToolLabel', () => {
 	test('getToolLabel returns translated label when found', () => {
 		const { getToolLabel } = useToolLabel();
 		expect(getToolLabel('read_config')).toBe('Reading agent config');
@@ -289,6 +220,13 @@ describe('useToolLabel', () => {
 		expect(getToolLabel('data_tables', { action: 'insert-rows' })).toBe('Inserting rows');
 	});
 
+	test('getToolLabel gives the batch data table tool its own label', () => {
+		const { getToolLabel } = useToolLabel();
+		expect(
+			getToolLabel('change_data_tables', { changes: [{ action: 'insert-rows', table: 'Leads' }] }),
+		).toBe('Changing data tables');
+	});
+
 	test('getToolLabel returns action-specific n8n docs labels', () => {
 		const { getToolLabel } = useToolLabel();
 		expect(getToolLabel('n8n-docs')).toBe('Reading n8n docs');
@@ -356,5 +294,110 @@ describe('useToolLabel', () => {
 	test('getHideLabel treats removed plan tool as an ordinary unknown tool', () => {
 		const { getHideLabel } = useToolLabel();
 		expect(getHideLabel(makeToolCall({ toolName: 'plan' }))).toBe('Hide data');
+	});
+});
+
+describe('detailed node lookup labels', () => {
+	const { getToolLabel } = useToolLabel();
+
+	test('lists the node search queries', () => {
+		expect(getToolLabel('search_nodes', { queries: ['gmail', 'slack'], query: 'gmail' })).toBe(
+			'Searching for gmail, slack',
+		);
+	});
+
+	test('shortens a long list of queries', () => {
+		expect(getToolLabel('search_nodes', { queries: ['a', 'b', 'c', 'd', 'e'] })).toBe(
+			'Searching for a, b, c and 2 more',
+		);
+	});
+
+	test('lists the node types by their display names', () => {
+		expect(
+			getToolLabel('get_node_types', {
+				nodeTypes: ['n8n-nodes-base.slack', { nodeType: 'n8n-nodes-base.gmail' }, 'acme.thing'],
+			}),
+		).toBe('Reading Slack, Gmail, acme.thing');
+	});
+
+	test('keeps the short labels without arguments', () => {
+		expect(getToolLabel('search_nodes')).toBe('Searching nodes');
+		expect(getToolLabel('search_nodes', { categories: ['ai'] })).toBe('Searching nodes');
+		expect(getToolLabel('get_node_types')).toBe('Reading node schema');
+	});
+});
+
+describe('workflow source labels', () => {
+	const { getToolLabel } = useToolLabel();
+	const path = 'src/workflows/daily-invoice_processing.workflow.ts';
+
+	test('names the workflow, never the file', () => {
+		expect(getToolLabel('workspace_write_file', { path })).toBe('Writing daily invoice processing');
+		expect(getToolLabel('workspace_str_replace_file', { path })).toBe(
+			'Editing daily invoice processing',
+		);
+		expect(getToolLabel('workflow_builder_build_workflow', { filePath: path })).toBe(
+			'Building daily invoice processing',
+		);
+	});
+
+	test('keeps the short labels for other files', () => {
+		expect(getToolLabel('workspace_write_file', { path: 'notes/plan.md' })).toBe('Writing file');
+		expect(getToolLabel('workspace_write_file')).toBe('Writing file');
+		expect(getToolLabel('workflow_builder_build_workflow')).toBe('Generating workflow');
+	});
+});
+
+describe('labels for the control group of the experiment', () => {
+	const { getToolLabel } = useToolLabel();
+
+	beforeEach(() => {
+		draftWorkflowPreview.value = false;
+		return () => {
+			draftWorkflowPreview.value = true;
+		};
+	});
+
+	test('keeps the short labels of node lookups', () => {
+		expect(getToolLabel('search_nodes', { queries: ['gmail', 'slack'] })).toBe('Searching nodes');
+		expect(getToolLabel('get_node_types', { nodeTypes: ['n8n-nodes-base.slack'] })).toBe(
+			'Reading node schema',
+		);
+	});
+
+	test('keeps the short labels of workflow source writes', () => {
+		const path = 'src/workflows/daily-invoice_processing.workflow.ts';
+		expect(getToolLabel('workspace_write_file', { path })).toBe('Writing file');
+		expect(getToolLabel('workflow_builder_build_workflow', { filePath: path })).toBe(
+			'Generating workflow',
+		);
+	});
+});
+
+describe('specific tool labels', () => {
+	const { getSpecificToolLabel } = useToolLabel();
+	const path = 'src/workflows/daily-invoice_processing.workflow.ts';
+
+	test('gives the specific label of a node lookup or a workflow source write', () => {
+		expect(getSpecificToolLabel('search_nodes', { queries: ['gmail'] })).toBe(
+			'Searching for gmail',
+		);
+		expect(getSpecificToolLabel('workspace_write_file', { path })).toBe(
+			'Writing daily invoice processing',
+		);
+	});
+
+	test('gives no label for a tool without a specific label', () => {
+		expect(getSpecificToolLabel('list_credentials', {})).toBeUndefined();
+		expect(getSpecificToolLabel('search_nodes')).toBeUndefined();
+	});
+
+	test('gives no label in the control group of the experiment', () => {
+		draftWorkflowPreview.value = false;
+		onTestFinished(() => {
+			draftWorkflowPreview.value = true;
+		});
+
+		expect(getSpecificToolLabel('search_nodes', { queries: ['gmail'] })).toBeUndefined();
 	});
 });

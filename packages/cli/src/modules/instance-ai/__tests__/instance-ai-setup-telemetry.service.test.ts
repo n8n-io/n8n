@@ -1,13 +1,12 @@
 import type { InstanceAiAdminSettingsResponse } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import type { EventService } from '@n8n/backend-services';
+import type { EventService, TelemetryProxy } from '@n8n/backend-services';
 import type { GlobalConfig, InstanceAiConfig } from '@n8n/config';
 import type { SettingsRepository } from '@n8n/db';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mock } from 'vitest-mock-extended';
 
 import type { InstanceCredentialBroker } from '@/credentials/instance-credential-broker';
-import type { Telemetry } from '@/telemetry';
 
 import type {
 	AdminCredentialSelection,
@@ -26,7 +25,7 @@ const emptySelection: AdminCredentialSelection = {
 describe('InstanceAiSetupTelemetryService', () => {
 	const logger = mock<Logger>();
 	const eventService = mock<EventService>();
-	const telemetry = mock<Telemetry>();
+	const telemetry = mock<TelemetryProxy>();
 	const settingsRepository = mock<SettingsRepository>();
 	const instanceCredentialBroker = mock<InstanceCredentialBroker>();
 	const settingsService = mock<InstanceAiSettingsService>();
@@ -54,6 +53,7 @@ describe('InstanceAiSetupTelemetryService', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		Object.assign(settingsService, { environmentSearchProvider: undefined });
 		logger.scoped.mockReturnValue(logger);
 		globalConfig.deployment.type = 'default';
 		Object.assign(globalConfig.instanceAi, {
@@ -76,7 +76,7 @@ describe('InstanceAiSetupTelemetryService', () => {
 	describe('event subscription', () => {
 		it('reports changes carried by the settings-updated event and ignores events without selections', async () => {
 			const [eventName, handler] = eventService.on.mock.calls[0];
-			expect(eventName).toBe('instance-ai-settings-updated');
+			expect(eventName).toBe('assistant-settings-updated');
 
 			handler({ mcpSettingsChanged: false });
 			handler({
@@ -217,6 +217,26 @@ describe('InstanceAiSetupTelemetryService', () => {
 			searchEnvConfigured: true,
 			searchDisabled: false,
 		} as unknown as InstanceAiAdminSettingsResponse;
+
+		it.each([
+			['searxng', 'searxng'],
+			['native', 'native'],
+			['disabled', null],
+		] as const)('reports env %s despite a Brave key', async (env, expectedProvider) => {
+			globalConfig.instanceAi.braveSearchApiKey = 'env-search-key';
+			globalConfig.instanceAi.searxngUrl = 'https://search.example.com';
+			Object.assign(settingsService, { environmentSearchProvider: env });
+			settingsService.getAdminSettings.mockResolvedValue({
+				...envConfiguredResponse,
+				searchNative: env === 'native',
+				searchDisabled: env === 'disabled',
+			});
+
+			await expect(service.buildSetupSnapshot()).resolves.toMatchObject({
+				web_search_source: 'env',
+				web_search_provider: expectedProvider,
+			});
+		});
 
 		it('emits setup completed with the env snapshot when the last piece is env-configured', async () => {
 			globalConfig.instanceAi.braveSearchApiKey = 'env-search-key';

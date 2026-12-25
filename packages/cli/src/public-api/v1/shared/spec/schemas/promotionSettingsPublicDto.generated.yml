@@ -1,0 +1,18 @@
+type: object
+properties:
+  reviewsEnabled:
+    type: boolean
+    description: 'Whether promotion reviews are on. `false`: every promote pushes to the base branch, whatever the Promote environment and `requireApproval` say. The default is `true`.'
+  requireApproval:
+    type: string
+    enum:
+      - whenConfigured
+      - alwaysRequired
+    description: 'Whether a promote needs a review. `whenConfigured`: each Promote environment uses its own review setting. `alwaysRequired`: every promote with a `gitlab` provider pushes a new branch and opens a merge request. A `git` provider has no reviews, so each Promote environment keeps its own setting.'
+  projectEnvironments:
+    type: boolean
+    description: Whether project environments are on for this instance.
+required:
+  - reviewsEnabled
+  - requireApproval
+  - projectEnvironments

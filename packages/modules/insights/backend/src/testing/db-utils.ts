@@ -20,7 +20,7 @@ async function getWorkflowSharing(workflow: IWorkflowBase) {
 
 export async function createMetadata(workflow: WorkflowEntity) {
 	const insightsMetadataRepository = Container.get(InsightsMetadataRepository);
-	const alreadyExisting = await insightsMetadataRepository.findOneBy({ workflowId: workflow.id });
+	const alreadyExisting = await insightsMetadataRepository.findByWorkflowId(workflow.id, {});
 
 	if (alreadyExisting) {
 		return alreadyExisting;
@@ -38,9 +38,7 @@ export async function createMetadata(workflow: WorkflowEntity) {
 		metadata.projectId = workflowSharing.project.id;
 	}
 
-	await insightsMetadataRepository.save(metadata);
-
-	return metadata;
+	return await insightsMetadataRepository.saveFixtureMetadata(metadata, {});
 }
 
 export async function createRawInsightsEvent(
@@ -61,7 +59,8 @@ export async function createRawInsightsEvent(
 	if (parameters.timestamp) {
 		event.timestamp = parameters.timestamp.toUTC().toJSDate();
 	}
-	return await insightsRawRepository.save(event);
+	const [saved] = await insightsRawRepository.saveFixtureEvents([event], {});
+	return saved;
 }
 
 export async function createRawInsightsEvents(
@@ -85,7 +84,7 @@ export async function createRawInsightsEvents(
 		}
 		return event;
 	});
-	await insightsRawRepository.save(events);
+	await insightsRawRepository.saveFixtureEvents(events, {});
 }
 
 export async function createCompactedInsightsEvent(
@@ -107,5 +106,5 @@ export async function createCompactedInsightsEvent(
 	event.periodUnit = parameters.periodUnit;
 	event.periodStart = parameters.periodStart.toUTC().startOf(parameters.periodUnit).toJSDate();
 
-	return await insightsByPeriodRepository.save(event);
+	return await insightsByPeriodRepository.saveFixtureEvent(event, {});
 }

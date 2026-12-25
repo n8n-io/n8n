@@ -1,90 +1,132 @@
-import { ASSISTANT_SKILLS_FLAG, SKILL_SYNC_FLAG } from '@n8n/api-types';
+import { WORKFLOWS_IN_SKILLS_FLAG } from '@n8n/api-types';
+import type { ModuleRegistry } from '@n8n/backend-common';
 import type { PostHogClient } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import type { ModuleSettings } from '@n8n/decorators';
 import { NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
-import { AssistantSkillsFlagGate } from '../services/assistant-skills-flag-gate';
 import type { SkillUsage } from '../services/skill-usage.contracts';
-import { SkillSyncFlagGate } from '../services/skill-sync-flag-gate';
+import { SkillSyncGate } from '../services/skill-sync-gate';
+import type { SkillSyncSettingsService } from '../services/skill-sync-settings.service';
 import { SkillUsageProxy } from '../services/skill-usage-proxy.service';
+import { WorkflowsInSkillsFlagGate } from '../services/workflows-in-skills-flag-gate';
 import { SkillsGate } from '../services/skills-gate';
 
 describe('skills gates', () => {
-	function createGates() {
-		const proxy = new SkillUsageProxy();
-		const skillsGate = new SkillsGate(proxy);
-		const postHog = mock<PostHogClient>();
-		const assistantGate = new AssistantSkillsFlagGate(skillsGate, postHog);
-		const syncGate = new SkillSyncFlagGate(skillsGate, postHog);
-		return { proxy, skillsGate, postHog, assistantGate, syncGate };
+	function consumerSettings({ agents = false, assistant = false, mcp = false } = {}) {
+		return new Map<string, ModuleSettings>([
+			['agents', { enabled: agents }],
+			['instance-ai', { enabled: assistant }],
+			['mcp', { mcpAccessEnabled: mcp }],
+		]);
 	}
 
-	const user = mock<User>({ id: 'user-1' });
+	function createGates(settings = consumerSettings({ agents: true })) {
+		const proxy = new SkillUsageProxy();
+		const moduleRegistry = { settings } as unknown as ModuleRegistry;
+		const skillsGate = new SkillsGate(proxy, moduleRegistry);
+		const postHog = mock<PostHogClient>();
+		const skillSyncSettings = mock<SkillSyncSettingsService>();
+		skillSyncSettings.isEnabled.mockReturnValue(true);
+		const syncGate = new SkillSyncGate(skillsGate, skillSyncSettings);
+		const mentionsGate = new WorkflowsInSkillsFlagGate(skillsGate, postHog);
+		return { proxy, skillsGate, postHog, syncGate, skillSyncSettings, mentionsGate };
+	}
 
-	it('keeps both gates off until the agents module registers its SkillUsage', async () => {
-		const { skillsGate, postHog, assistantGate } = createGates();
-		postHog.getFeatureFlagForInstance.mockResolvedValue(true);
+	it('keeps skills off until the agents module registers its SkillUsage', () => {
+		const { skillsGate } = createGates();
 
 		expect(skillsGate.isEnabled).toBe(false);
-		expect(await assistantGate.isEnabled()).toBe(false);
+	});
+
+	it.each(['agents', 'assistant', 'mcp'] as const)(
+		'turns skills on while only %s is on',
+		(consumer) => {
+			const { proxy, skillsGate } = createGates(consumerSettings({ [consumer]: true }));
+			proxy.register(mock<SkillUsage>());
+
+			expect(skillsGate.isEnabled).toBe(true);
+		},
+	);
+
+	it('turns skills off while all consumers are off', () => {
+		const { proxy, skillsGate } = createGates(consumerSettings());
+		proxy.register(mock<SkillUsage>());
+
+		expect(skillsGate.isEnabled).toBe(false);
+	});
+
+	it('keeps skills off without the agents module, even with every consumer on', () => {
+		const { skillsGate } = createGates(
+			consumerSettings({ agents: true, assistant: true, mcp: true }),
+		);
+
+		expect(skillsGate.isEnabled).toBe(false);
+	});
+
+	it('treats a consumer module without settings as off', () => {
+		const { proxy, skillsGate } = createGates(new Map());
+		proxy.register(mock<SkillUsage>());
+
+		expect(skillsGate.isEnabled).toBe(false);
+	});
+
+	it('keeps workflow mentions off while skills are off, whatever the flag says', async () => {
+		const { postHog, mentionsGate } = createGates();
+		postHog.getFeatureFlagForInstance.mockResolvedValue('variant');
+
+		expect(await mentionsGate.isEnabled()).toBe(false);
 		expect(postHog.getFeatureFlagForInstance).not.toHaveBeenCalled();
 	});
 
 	it.each([
-		{ flag: true, expected: true },
+		{ flag: 'variant', expected: true },
+		{ flag: 'control', expected: false },
+		{ flag: true, expected: false },
 		{ flag: false, expected: false },
-		{ flag: 'test', expected: false },
 		{ flag: undefined, expected: false },
 	])(
-		'turns Assistant skills on only for the flag value true (flag: $flag)',
+		'turns workflow mentions on only for the flag value variant (flag: $flag)',
 		async ({ flag, expected }) => {
-			const { proxy, skillsGate, postHog, assistantGate } = createGates();
+			const { proxy, postHog, mentionsGate } = createGates();
 			postHog.getFeatureFlagForInstance.mockResolvedValue(flag);
-
 			proxy.register(mock<SkillUsage>());
 
-			expect(skillsGate.isEnabled).toBe(true);
-			expect(await assistantGate.isEnabled()).toBe(expected);
-			expect(postHog.getFeatureFlagForInstance).toHaveBeenCalledWith(ASSISTANT_SKILLS_FLAG);
+			expect(await mentionsGate.isEnabled()).toBe(expected);
+			expect(postHog.getFeatureFlagForInstance).toHaveBeenCalledWith(WORKFLOWS_IN_SKILLS_FLAG);
 		},
 	);
 
-	it('keeps Skill Sync off while skills are off, whatever the flag says', async () => {
-		const { postHog, syncGate } = createGates();
-		postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: true });
+	it('keeps Skill Sync off while skills are off, even with the switch on', () => {
+		const { syncGate } = createGates();
 
-		expect(await syncGate.isEnabled(user)).toBe(false);
-		await expect(syncGate.assertEnabled(user)).rejects.toThrow(NotFoundError);
-		expect(postHog.getFeatureFlags).not.toHaveBeenCalled();
+		expect(syncGate.isEnabled).toBe(false);
+		expect(() => syncGate.assertEnabled()).toThrow(NotFoundError);
 	});
 
 	it.each([
-		{ flag: true, expected: true },
-		{ flag: false, expected: false },
-		{ flag: 'test', expected: false },
-		{ flag: undefined, expected: false },
+		{ switchOn: true, expected: true },
+		{ switchOn: false, expected: false },
 	])(
-		'turns Skill Sync on only for the user flag value true (flag: $flag)',
-		async ({ flag, expected }) => {
-			const { proxy, postHog, syncGate } = createGates();
-			postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: flag });
+		'turns Skill Sync on only with the switch on (switch: $switchOn)',
+		({ switchOn, expected }) => {
+			const { proxy, syncGate, skillSyncSettings } = createGates();
+			skillSyncSettings.isEnabled.mockReturnValue(switchOn);
 			proxy.register(mock<SkillUsage>());
 
-			expect(await syncGate.isEnabled(user)).toBe(expected);
-			expect(postHog.getFeatureFlags).toHaveBeenCalledWith(user);
+			expect(syncGate.isEnabled).toBe(expected);
 		},
 	);
 
-	it('answers 404 for a user without the Skill Sync flag', async () => {
-		const { proxy, postHog, syncGate } = createGates();
+	it('answers 404 while the Skill Sync switch is off', () => {
+		const { proxy, syncGate, skillSyncSettings } = createGates();
 		proxy.register(mock<SkillUsage>());
 
-		postHog.getFeatureFlags.mockResolvedValue({});
-		await expect(syncGate.assertEnabled(user)).rejects.toThrow(NotFoundError);
+		skillSyncSettings.isEnabled.mockReturnValue(false);
+		expect(() => syncGate.assertEnabled()).toThrow(NotFoundError);
 
-		postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: true });
-		await expect(syncGate.assertEnabled(user)).resolves.toBeUndefined();
+		skillSyncSettings.isEnabled.mockReturnValue(true);
+		expect(() => syncGate.assertEnabled()).not.toThrow();
 	});
 
 	it('gives empty answers before the agents module registers its SkillUsage', async () => {
@@ -143,8 +185,32 @@ describe('skills gates', () => {
 		expect(usage.findUsage).toHaveBeenCalledWith('skill-1', 'all', {});
 		expect(usage.countUsingAgents).toHaveBeenCalledWith(['skill-1'], ctx);
 		expect(usage.findUsingAgentIds).toHaveBeenCalledWith('skill-1', ctx);
-		expect(usage.assertRenameKeepsNamesApart).toHaveBeenCalledWith('skill-1', 'Old', 'New', ctx);
+		expect(usage.assertRenameKeepsNamesApart).toHaveBeenCalledWith(
+			'skill-1',
+			'Old',
+			'New',
+			ctx,
+			undefined,
+		);
 		expect(usage.findFollowingAgentIds).toHaveBeenCalledWith('skill-1', ctx);
 		expect(usage.refreshAgents).toHaveBeenCalledWith(['agent-1'], 'push-ref');
+	});
+
+	it('passes planned names to the registered SkillUsage', async () => {
+		const { proxy } = createGates();
+		const usage = mock<SkillUsage>();
+		proxy.register(usage);
+		const ctx = { trx: undefined };
+		const plannedNames = new Map([['skill-2', 'Renamed']]);
+
+		await proxy.assertRenameKeepsNamesApart('skill-1', 'Old', 'New', ctx, plannedNames);
+
+		expect(usage.assertRenameKeepsNamesApart).toHaveBeenCalledWith(
+			'skill-1',
+			'Old',
+			'New',
+			ctx,
+			plannedNames,
+		);
 	});
 });

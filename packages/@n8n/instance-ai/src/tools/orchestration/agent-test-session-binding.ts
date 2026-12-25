@@ -4,7 +4,7 @@
  * follow-up turns must still resolve that reference so `get-session` stays
  * available after the first message.
  */
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { getThread, patchThread } from '../../storage/thread-patch';
 import type { InstanceAiContext } from '../../types';

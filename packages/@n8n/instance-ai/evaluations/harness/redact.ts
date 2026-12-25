@@ -65,11 +65,9 @@ function redactHintValue(value: unknown, depth: number, key?: string): unknown {
 		return value.map((entry) => redactHintValue(entry, depth + 1, key));
 	}
 	if (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
-		const out: Record<string, unknown> = {};
-		for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-			out[k] = redactHintValue(v, depth + 1, k);
-		}
-		return out;
+		return Object.fromEntries(
+			Object.entries(value).map(([k, v]) => [k, redactHintValue(v, depth + 1, k)]),
+		);
 	}
 	return value;
 }
@@ -86,15 +84,16 @@ export function redactSecrets(value: unknown, depth = 0): unknown {
 		return value.map((entry) => redactSecrets(entry, depth + 1));
 	}
 	if (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
-		const out: Record<string, unknown> = {};
-		for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-			out[k] = HINT_KEYS.has(k)
-				? redactHintValue(v, depth + 1)
-				: isSecretKey(k)
-					? '[REDACTED]'
-					: redactSecrets(v, depth + 1);
-		}
-		return out;
+		return Object.fromEntries(
+			Object.entries(value).map(([k, v]) => [
+				k,
+				HINT_KEYS.has(k)
+					? redactHintValue(v, depth + 1)
+					: isSecretKey(k)
+						? '[REDACTED]'
+						: redactSecrets(v, depth + 1),
+			]),
+		);
 	}
 	return value;
 }
@@ -148,11 +147,9 @@ export function redactSecretsInTextDeep(value: unknown, depth = 0): unknown {
 		return value.map((entry) => redactSecretsInTextDeep(entry, depth + 1));
 	}
 	if (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
-		const out: Record<string, unknown> = {};
-		for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-			out[k] = redactSecretsInTextDeep(v, depth + 1);
-		}
-		return out;
+		return Object.fromEntries(
+			Object.entries(value).map(([k, v]) => [k, redactSecretsInTextDeep(v, depth + 1)]),
+		);
 	}
 	return value;
 }

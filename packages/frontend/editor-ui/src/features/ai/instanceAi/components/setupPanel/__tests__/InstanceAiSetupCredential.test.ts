@@ -1002,6 +1002,7 @@ describe('InstanceAiSetupCredential', () => {
 		expect(mocks.authorize).toHaveBeenCalledWith('serviceApi', 'test.service', {
 			workflowId: 'wf',
 			projectId: 'workflow-project',
+			credentialFetchScope: { workflowId: 'wf', forAssistant: true },
 			data: { apiKey: 'client-secret' },
 			name: 'Service account',
 			onAuthorizationStarted: expect.any(Function),
@@ -1104,8 +1105,7 @@ describe('InstanceAiSetupCredential', () => {
 		async (isPrivate) => {
 			const store = mockedStore(useCredentialsStore);
 			const credential = { ...savedCredential, isResolvable: isPrivate };
-			store.hasUsableCredentialsForScope = vi.fn().mockReturnValue(true);
-			store.getUsableCredentialByType = vi.fn().mockReturnValue([credential]);
+			store.getUsableCredentialsForScope = vi.fn().mockReturnValue({ [credential.id]: credential });
 			store.getCredentialById = vi.fn().mockReturnValue(credential);
 			const rendered = renderComponent({
 				props: {
@@ -1128,11 +1128,11 @@ describe('InstanceAiSetupCredential', () => {
 		},
 	);
 
-	it('gives the picker no credentials while the store holds another scope', async () => {
+	it('gives the picker no credentials until the Assistant scope is fetched', async () => {
 		const store = mockedStore(useCredentialsStore);
 		const credential = { ...savedCredential, isResolvable: true };
-		store.hasUsableCredentialsForScope = vi.fn().mockReturnValue(false);
-		store.getUsableCredentialByType = vi.fn().mockReturnValue([credential]);
+		store.getUsableCredentialsForScope = vi.fn().mockReturnValue(undefined);
+		store.usableCredentials = { [credential.id]: credential };
 		store.getCredentialById = vi.fn().mockReturnValue(credential);
 		const rendered = renderComponent({
 			props: {
@@ -1152,8 +1152,9 @@ describe('InstanceAiSetupCredential', () => {
 
 	it('offers an existing credential before the announced workflow node exists', async () => {
 		const store = mockedStore(useCredentialsStore);
-		store.hasUsableCredentialsForScope = vi.fn().mockReturnValue(true);
-		store.getUsableCredentialByType = vi.fn().mockReturnValue([savedCredential]);
+		store.getUsableCredentialsForScope = vi
+			.fn()
+			.mockReturnValue({ [savedCredential.id]: savedCredential });
 		const rendered = renderComponent({ props: { node: undefined, nodes: [] } });
 		await flushPromises();
 		expect(rendered.queryByLabelText('API key')).toBeNull();
@@ -1189,14 +1190,17 @@ describe('InstanceAiSetupCredential', () => {
 		expect(JSON.stringify(rendered.emitted('askForHelp'))).not.toContain('private-draft');
 		expect(rendered.getByLabelText('API key')).toHaveValue('private-draft');
 		await rendered.rerender({ helpDisabled: true });
-		expect(rendered.getByRole('button', { name: 'Help me find my API key' })).toBeDisabled();
+		expect(rendered.getByRole('button', { name: 'Help me find my API key' })).toHaveAttribute(
+			'aria-disabled',
+			'true',
+		);
 	});
 
 	it('explains why Help is unavailable while the assistant is building', async () => {
 		const view = renderComponent({ props: { helpDisabled: true } });
 		const button = view.getByRole('button', { name: 'Help me find my API key' });
-		expect(button).toBeDisabled();
-		await userEvent.hover(button.parentElement!);
+		expect(button).toHaveAttribute('aria-disabled', 'true');
+		await userEvent.hover(button);
 		expect(await view.findByTestId('tooltip-content')).toHaveTextContent(
 			'The assistant is still working. Help will be available when it finishes.',
 		);
@@ -1204,12 +1208,32 @@ describe('InstanceAiSetupCredential', () => {
 		expect(view.emitted('askForHelp')).toBeUndefined();
 	});
 
+	it('keeps the help explanation focusable while a connection is pending', async () => {
+		const request = Promise.withResolvers<ICredentialsResponse>();
+		mockedStore(useCredentialsStore).createNewCredential.mockReturnValueOnce(request.promise);
+		const view = renderComponent({ props: { helpDisabled: true } });
+		await flushPromises();
+		await fireEvent.update(view.getByLabelText('API key'), 'test-key');
+		await userEvent.click(view.getByRole('button', { name: 'Save' }));
+		expect(mockedStore(useCredentialsStore).createNewCredential).toHaveBeenCalledTimes(1);
+		const help = view.getByRole('button', { name: 'Help me find my API key' });
+		expect(help).toHaveAttribute('aria-disabled', 'true');
+		expect(help).not.toBeDisabled();
+		help.focus();
+		expect(help).toHaveFocus();
+		await userEvent.keyboard('{Enter} ');
+		expect(view.emitted('askForHelp')).toBeUndefined();
+		request.resolve(savedCredential);
+		await flushPromises();
+	});
+
 	it.each([false, true])(
 		'lets users return to their existing credential through the menu, credits: %s',
 		async (useCredits) => {
 			const store = mockedStore(useCredentialsStore);
-			store.hasUsableCredentialsForScope = vi.fn().mockReturnValue(true);
-			store.getUsableCredentialByType = vi.fn().mockReturnValue([savedCredential]);
+			store.getUsableCredentialsForScope = vi
+				.fn()
+				.mockReturnValue({ [savedCredential.id]: savedCredential });
 			const rendered = renderComponent({
 				props: { pendingCredential: { id: savedCredential.id, name: savedCredential.name } },
 			});

@@ -6,7 +6,7 @@ import {
 	type InstanceAiWebSearchSource,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { EventService, TelemetryProxy } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type { InstanceAiConfig, DeploymentConfig } from '@n8n/config';
 import { SettingsRepository } from '@n8n/db';
@@ -16,7 +16,6 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { InstanceCredentialBroker } from '@/credentials/instance-credential-broker';
 import type { InstanceCredentialUse } from '@/credentials/instance-credential-broker';
-import { Telemetry } from '@/telemetry';
 
 import {
 	CREDENTIAL_TO_MODEL_PROVIDER,
@@ -46,7 +45,7 @@ function extractModelName(model: string): string {
 /**
  * Reports the n8n Assistant setup funnel: which components an admin configured
  * through the UI, and the once-per-instance setup completion. Listens to
- * `instance-ai-settings-updated` so the settings service stays free of
+ * `assistant-settings-updated` so the settings service stays free of
  * telemetry concerns; saves that carry no credential selections (e.g.
  * multi-main reloads) are ignored. Never throws into its callers: telemetry
  * must not fail a settings save or module init.
@@ -64,7 +63,7 @@ export class InstanceAiSetupTelemetryService {
 		private readonly logger: Logger,
 		globalConfig: GlobalConfig,
 		eventService: EventService,
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
 		private readonly settingsRepository: SettingsRepository,
 		private readonly instanceCredentialBroker: InstanceCredentialBroker,
 		private readonly settingsService: InstanceAiSettingsService,
@@ -73,7 +72,7 @@ export class InstanceAiSetupTelemetryService {
 		this.config = globalConfig.instanceAi;
 		this.deploymentConfig = globalConfig.deployment;
 
-		eventService.on('instance-ai-settings-updated', ({ credentialSelections }) => {
+		eventService.on('assistant-settings-updated', ({ credentialSelections }) => {
 			if (!credentialSelections) return;
 			void this.reportSetupChanges(
 				credentialSelections.previous,
@@ -156,6 +155,12 @@ export class InstanceAiSetupTelemetryService {
 			};
 		}
 		if (source === 'env') {
+			if (response.searchDisabled) return { web_search_source: 'env', web_search_provider: null };
+			if (response.searchNative) return { web_search_source: 'env', web_search_provider: 'native' };
+			const selected = this.settingsService.environmentSearchProvider;
+			if (selected === 'brave' || selected === 'searxng') {
+				return { web_search_source: 'env', web_search_provider: selected };
+			}
 			const provider = this.config.braveSearchApiKey.trim()
 				? 'brave'
 				: this.config.searxngUrl.trim()
@@ -163,7 +168,10 @@ export class InstanceAiSetupTelemetryService {
 					: null;
 			return { web_search_source: 'env', web_search_provider: provider };
 		}
-		return { web_search_source: source, web_search_provider: null };
+		return {
+			web_search_source: source,
+			web_search_provider: source === 'native' ? 'native' : null,
+		};
 	}
 
 	/**
@@ -229,12 +237,19 @@ export class InstanceAiSetupTelemetryService {
 		next: AdminCredentialSelection,
 		connectionUpdated: boolean,
 	): Promise<void> {
-		const changed = connectionUpdated || previous.searchCredentialId !== next.searchCredentialId;
-		if (!changed || !next.searchCredentialId) return;
+		const changed =
+			connectionUpdated ||
+			previous.searchCredentialId !== next.searchCredentialId ||
+			previous.searchNative !== next.searchNative;
+		if (!changed || !(next.searchCredentialId || next.searchNative)) return;
 		const [provider, previousProvider] = await Promise.all([
-			this.searchProviderForCredential(next.searchCredentialId),
-			this.searchProviderForCredential(previous.searchCredentialId),
-		]);
+			next.searchNative
+				? Promise.resolve('native' as const)
+				: this.searchProviderForCredential(next.searchCredentialId),
+			previous.searchNative
+				? Promise.resolve('native' as const)
+				: this.searchProviderForCredential(previous.searchCredentialId),
+		] as const);
 		if (!provider) return;
 		this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_CONFIGURED_AI_ASSISTANT_WEB_SEARCH, {
 			provider,

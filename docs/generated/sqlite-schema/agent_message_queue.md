@@ -86,11 +86,13 @@ erDiagram
   varchar_16_ hitlStatus
   varchar_36_ id PK
   varchar_255_ model
+  varchar_64_ ownerKey
   varchar_36_ parentExecutionId FK
   INTEGER promptTokens
   varchar_32_ source
   datetime_3_ startedAt
   varchar_16_ status
+  varchar_16_ stopRequest
   datetime_3_ stoppedAt
   varchar_2_ storedAt
   varchar_128_ threadId FK
@@ -120,6 +122,8 @@ erDiagram
   datetime_3_ createdAt
   varchar_8_ emoji
   varchar_128_ id PK
+  boolean isReplay
+  boolean isTestChat
   varchar ownerId FK
   varchar_36_ parentAgentId
   varchar_128_ parentThreadId
@@ -128,6 +132,9 @@ erDiagram
   varchar_32_ taskId
   TEXT taskStop
   varchar_36_ taskVersionId FK
+  boolean testChatHadWorld
+  TEXT testChatSimulator
+  VARCHAR_32_ testTaskId
   varchar_255_ title
   INTEGER totalCompletionTokens
   REAL totalCost

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import type { ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
+import type { CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import type { IWorkflowDb } from '@/Interface';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createEventBus } from '@n8n/utils/event-bus';
-import type { ViewportTransform } from '@vue-flow/core';
-import { getRectOfNodes, useVueFlow } from '@vue-flow/core';
+import type { Viewport } from '@xyflow/vue';
+import { getNodesBounds, setupVueFlow } from '@xyflow/vue';
 import { throttledRef } from '@vueuse/core';
+import { isPresent } from '@/app/utils/typesUtils';
 import {
 	computed,
 	effectScope,
@@ -18,8 +19,17 @@ import {
 	watch,
 	type EffectScope,
 } from 'vue';
-import type { CanvasEventBusEvents, GroupExpansionMode } from '../canvas.types';
-import { createEmptyCanvasRenderData, type CanvasRenderData } from '../canvas.utils';
+import type {
+	CanvasConnection,
+	CanvasEventBusEvents,
+	CanvasNodeOrGroup,
+	GroupExpansionMode,
+} from '../canvas.types';
+import {
+	createEmptyCanvasRenderData,
+	nodeNeedsCredentialSetup,
+	type CanvasRenderData,
+} from '../canvas.utils';
 import { useCanvasMapping } from '../composables/useCanvasMapping';
 import {
 	aggregateGroupExecution,
@@ -34,6 +44,7 @@ import { buildNodeGroupLayoutComponents } from '../composables/useCanvasNodeGrou
 import { ContextMenuGroupViewKey } from '@/features/shared/contextMenu/composables/contextMenuGroupView';
 import Canvas from './Canvas.vue';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import { useEditorContext } from '@/app/composables/useEditorContext';
 import { useWorkflowDocumentRenderData } from '@/app/stores/workflowDocument/useWorkflowDocumentRenderData';
 import { useExperimentalNdvStore } from '../experimental/experimentalNdv.store';
 import { useAgentNodeCanvasGeometryStore } from '@/features/agents/agentNodeCanvasGeometry.store';
@@ -54,7 +65,7 @@ const props = withDefaults(
 		executing?: boolean;
 		suppressInteraction?: boolean;
 		stripedBackground?: boolean;
-		initialViewport?: ViewportTransform | null;
+		initialViewport?: Viewport | null;
 	}>(),
 	{
 		id: 'canvas',
@@ -68,6 +79,7 @@ const props = withDefaults(
 );
 
 const canvasRef = useTemplateRef('canvas');
+const canvasContainerRef = useTemplateRef('canvasContainer');
 const $style = useCssModule();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 
@@ -93,7 +105,14 @@ watch(
 );
 onScopeDispose(() => renderDataScope?.stop());
 
-const { onNodesInitialized, viewport, viewportRef, getNodes, fitBounds } = useVueFlow(props.id);
+// Vue Flow 2 reads a number as pixels. This percentage gives the same space as the padding ratio 0.15 of Vue Flow 1.
+const ENSURE_VISIBLE_PADDING = '6.5%';
+
+// This component owns the Vue Flow store of its canvas: Canvas.vue and everything below it use it
+const { onNodesInitialized, viewport, getNodes, getInternalNode, fitBounds } = setupVueFlow<
+	CanvasNodeOrGroup,
+	CanvasConnection
+>({ id: props.id });
 
 const nodes = computed(() => {
 	return props.showFallbackNodes
@@ -132,6 +151,7 @@ const suppressInteractionRef = computed(() => props.suppressInteraction ?? false
 const experimentalNdvStore = useExperimentalNdvStore();
 const isExperimentalNdvActive = computed(() => experimentalNdvStore.isActive(viewport.value.zoom));
 const agentNodeGeometryStore = useAgentNodeCanvasGeometryStore();
+const { credentialSetupWarnings } = useEditorContext();
 
 const {
 	nodes: mappedWorkflowNodes,
@@ -145,6 +165,9 @@ const {
 	allGroups,
 	nodeGroupView,
 	isExperimentalNdvActive,
+	isNodeSetupRequired: (id) =>
+		credentialSetupWarnings.value &&
+		nodeNeedsCredentialSetup(workflowDocumentStore.value.getNodeById(id)),
 	getAgentNodeHeight: (id) => agentNodeGeometryStore.getNodeHeight(props.id, id),
 });
 
@@ -229,12 +252,12 @@ const mappedNodesThrottled = throttledRef(mappedNodes, 200);
 const mappedConnectionsThrottled = throttledRef(mappedConnections, 200);
 
 defineExpose({
-	executeContextMenuAction: (action: ContextMenuAction, nodeIds: string[]) =>
-		canvasRef.value?.executeContextMenuAction(action, nodeIds),
+	executeCanvasMenuAction: (action: CanvasMenuAction, nodeIds: string[]) =>
+		canvasRef.value?.executeCanvasMenuAction(action, nodeIds),
 	ensureNodesAreVisible: (ids: string[]) => {
-		const canvasElement = viewportRef.value;
+		const canvasElement = canvasContainerRef.value;
 
-		if (!canvasElement) {
+		if (!canvasElement || ids.length === 0) {
 			return;
 		}
 
@@ -242,6 +265,8 @@ defineExpose({
 		const targetNodes = getNodes.value.filter((node) => ids.includes(node.id));
 
 		if (targetNodes.length === 0) {
+			// The canvas selects the nodes and pans to them when they mount
+			props.eventBus.emit('nodes:select', { ids, panIntoView: true });
 			return;
 		}
 
@@ -252,7 +277,9 @@ defineExpose({
 			const canvasHeight = canvasElement.clientHeight;
 
 			// Get the rect of the newly added nodes
-			const nodesRect = getRectOfNodes(targetNodes);
+			const nodesRect = getNodesBounds(
+				targetNodes.map(({ id }) => getInternalNode(id)).filter(isPresent),
+			);
 
 			// Check if nodes are visible in current viewport
 			const screenX = nodesRect.x * vp.zoom + vp.x;
@@ -288,7 +315,7 @@ defineExpose({
 					height: maxY - minY,
 				};
 
-				void fitBounds(combinedRect, { padding: 0.15, duration: 100 });
+				void fitBounds(combinedRect, { padding: ENSURE_VISIBLE_PADDING, duration: 100 });
 			}
 
 			props.eventBus.emit('nodes:select', { ids });
@@ -300,7 +327,7 @@ defineExpose({
 
 <template>
 	<div :class="$style.wrapper" data-test-id="canvas-wrapper">
-		<div id="canvas" :class="$style.canvas">
+		<div id="canvas" ref="canvasContainer" :class="$style.canvas">
 			<Canvas
 				:id="id"
 				ref="canvas"

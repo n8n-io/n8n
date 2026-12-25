@@ -30,6 +30,28 @@ export function isBatchStepConfig(config: unknown): config is BatchStepConfig {
 	return typeof batchSize === 'number' && Number.isInteger(batchSize) && batchSize >= 1;
 }
 
+/**
+ * When a failed step of the node runs again. The engine reads it each time a
+ * step of the node fails.
+ *
+ * The record is stored with each execution, so a field or value that is added
+ * later must keep the meaning of the records written before it.
+ */
+export interface RetryPolicy {
+	/**
+	 * Which errors the policy retries. `any-error` retries every error of the
+	 * node. Later values name a narrower class, for example the errors that a
+	 * node marks as safe to retry.
+	 */
+	retryOn: 'any-error';
+	stopAfter: {
+		/** How many runs the step gets in total, the first one included. */
+		attempts: number;
+	};
+	/** How long the step waits before each next run. Absent means no wait. */
+	initialDelayMs?: number;
+}
+
 export interface GraphNode {
 	/** Deterministic from the source workflow, so re-converting yields the same graph. */
 	id: string;
@@ -38,6 +60,18 @@ export interface GraphNode {
 	type: StepType;
 	/** Step-type-specific configuration; some step types (e.g. trigger) carry none. */
 	config?: StepConfig;
+	/**
+	 * True when a second run of the node has the same effect as one run. The
+	 * caller that builds the graph sets it. The engine reads it only to decide
+	 * if it can run a step again after the worker of the step stopped. Absent
+	 * means false.
+	 */
+	idempotent?: boolean;
+	/**
+	 * When a failed step of the node runs again. Absent means never: the
+	 * failure fails the execution. Only a `v1-node` step can have a policy.
+	 */
+	retryPolicy?: RetryPolicy;
 }
 
 export interface GraphEdge {
@@ -54,6 +88,10 @@ export interface GraphEdge {
 }
 
 export interface WorkflowGraph {
+	/**
+	 * The order decides how the items of several edges into one input slot
+	 * concatenate: see `compareByConcatenationOrder`.
+	 */
 	nodes: GraphNode[];
 	edges: GraphEdge[];
 }

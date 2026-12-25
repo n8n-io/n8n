@@ -13,14 +13,11 @@ import {
 import { randomUUID } from 'node:crypto';
 
 import type { Logger } from '../logger';
-import type { BuilderTemplatesService } from './builder-templates-service';
 import { SnapshotManager } from './snapshot-manager';
 
 export type InstanceAiDaytonaSandboxConfig = DaytonaSandboxConfig & {
 	/** Running n8n version, used to resolve a versioned prebuilt snapshot. */
 	n8nVersion?: string;
-	/** Prefix prepended to the Daytona sandbox name and surfaced as a label. */
-	namePrefix?: string;
 };
 
 export type InstanceAiSandboxConfig =
@@ -31,11 +28,9 @@ export type InstanceAiSandboxConfig =
 export type SandboxConfig = InstanceAiSandboxConfig;
 export { type SandboxInstance, type SandboxProvider };
 
-export type InstanceAiCreateSandboxOptions = CreateSandboxOptions &
-	(
-		| { useSnapshotFallback?: false }
-		| { useSnapshotFallback: true; templatesService: BuilderTemplatesService }
-	);
+export type InstanceAiCreateSandboxOptions = CreateSandboxOptions & {
+	useSnapshotFallback?: boolean;
+};
 
 const NOOP_LOGGER: Logger = {
 	info: () => {},
@@ -62,7 +57,6 @@ function toSharedDaytonaSandboxConfig(
 		},
 	};
 	delete sharedConfig.n8nVersion;
-	delete sharedConfig.namePrefix;
 	delete sharedConfig.snapshot;
 	return sharedConfig;
 }
@@ -97,7 +91,6 @@ export async function createSandbox(
 		typeof config.image === 'string' ? config.image : undefined,
 		logger,
 		config.n8nVersion,
-		options.templatesService,
 	);
 
 	const isProxyMode = config.getAuthToken !== undefined;

@@ -1,4 +1,3 @@
-import { useCredentialDescriptionsExperiment } from '@/experiments/credentialDescriptions/useCredentialDescriptionsExperiment';
 import type { QuickConnectOption, QuickConnectPineconeOption } from '@n8n/api-types';
 import { MODAL_CONFIRM } from '@/app/constants';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -18,7 +17,6 @@ import { useMessage } from '@/app/composables/useMessage';
 import { useUsersStore } from '@n8n/stores/users.store';
 
 export function useQuickConnect() {
-	const { isEnabled: credentialDescriptionsEnabled } = useCredentialDescriptionsExperiment();
 	const settingsStore = useSettingsStore();
 	const telemetry = useTelemetry();
 	const message = useMessage();
@@ -83,6 +81,19 @@ export function useQuickConnect() {
 		return undefined;
 	}
 
+	/**
+	 * Node-scoped match when a node is active; credential-type match for
+	 * node-less surfaces (Agent Builder, credentials list), which have no
+	 * node type to scope the option by package.
+	 */
+	function getQuickConnectOptionForContext(
+		credentialType: string,
+		nodeType: string | undefined,
+	): QuickConnectOption | undefined {
+		if (nodeType) return getQuickConnectOption(credentialType, nodeType);
+		return getQuickConnectOptionByCredentialTypes([credentialType]);
+	}
+
 	async function connectToPinecone(quickConnectOption: QuickConnectPineconeOption) {
 		const { ConnectPopup } = await import('@pinecone-database/connect');
 
@@ -142,7 +153,7 @@ export function useQuickConnect() {
 
 	async function connect(connectParams: {
 		credentialTypeName: string;
-		nodeType: string;
+		nodeType: string | undefined;
 		source: 'node_type' | 'credential_type';
 		serviceName: string;
 		projectId?: string;
@@ -156,19 +167,19 @@ export function useQuickConnect() {
 		telemetry.track('User clicked quick connect button', {
 			source,
 			credential_type: credentialTypeName,
-			node_type: nodeType,
+			node_type: nodeType ?? null,
 		});
 
 		if (isOAuthCredentialType(credentialTypeName)) {
 			const credential =
 				connectParams.projectId ||
 				connectParams.workflowId ||
-				(credentialDescriptionsEnabled.value && connectParams.description !== undefined)
+				connectParams.description !== undefined
 					? await createAndAuthorize(credentialTypeName, nodeType, {
 							projectId: connectParams.projectId,
 							workflowId: connectParams.workflowId,
 							credentialFetchScope: connectParams.credentialFetchScope,
-							...(credentialDescriptionsEnabled.value && connectParams.description !== undefined
+							...(connectParams.description !== undefined
 								? { description: connectParams.description }
 								: {}),
 						})
@@ -176,7 +187,7 @@ export function useQuickConnect() {
 			return credential;
 		}
 
-		const quickConnectOption = getQuickConnectOption(credentialTypeName, nodeType);
+		const quickConnectOption = getQuickConnectOptionForContext(credentialTypeName, nodeType);
 		if (quickConnectOption) {
 			const credentialType = credentialsStore.getCredentialTypeByName(credentialTypeName);
 			if (!credentialType) {
@@ -213,7 +224,7 @@ export function useQuickConnect() {
 					{
 						id: '',
 						name: credentialType.displayName,
-						...(credentialDescriptionsEnabled.value && connectParams.description !== undefined
+						...(connectParams.description !== undefined
 							? { description: connectParams.description }
 							: {}),
 						type: credentialTypeName,
@@ -244,6 +255,7 @@ export function useQuickConnect() {
 	return {
 		loading,
 		getQuickConnectOption,
+		getQuickConnectOptionForContext,
 		getQuickConnectOptionByPackageName,
 		getQuickConnectOptionByCredentialTypes,
 		connect,

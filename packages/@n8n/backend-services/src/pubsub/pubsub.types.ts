@@ -69,10 +69,13 @@ export namespace PubSub {
 		export type StopAgentSession = ToCommand<'stop-agent-session'>;
 		export type RelayAgentMessageQueueUpdate = ToCommand<'relay-agent-message-queue-update'>;
 		export type RelayAgentBackgroundJobsUpdate = ToCommand<'relay-agent-background-tasks-update'>;
+		export type RelayAgentThreadTitleUpdate = ToCommand<'relay-agent-thread-title-update'>;
 		export type RelayAgentUpdate = ToCommand<'relay-agent-update'>;
 		export type ResumeAgentWorkflowTool = ToCommand<'resume-agent-workflow-tool'>;
 		export type CancelAgentBackgroundJob = ToCommand<'cancel-agent-background-job'>;
 		export type WakeAgentBackgroundJob = ToCommand<'wake-agent-background-job'>;
+		export type AgentQueueAvailable = ToCommand<'agent-queue-available'>;
+		export type ResetAgentTestRun = ToCommand<'reset-agent-test-run'>;
 		export type RelayChatStreamEvent = ToCommand<'relay-chat-stream-event'>;
 		export type RelayInstanceAiEvent = ToCommand<'relay-instance-ai-event'>;
 		export type RelayInstanceAiTaskControl = ToCommand<'relay-instance-ai-task-control'>;
@@ -89,16 +92,24 @@ export namespace PubSub {
 		export type ReloadInstanceAiSettings = ToCommand<'reload-instance-ai-settings'>;
 		export type SelfHealingFailure = ToCommand<'self-healing-failure'>;
 		export type ReloadAgentsSettings = ToCommand<'reload-agents-settings'>;
+		export type ReloadMcpSettings = ToCommand<'reload-mcp-settings'>;
+		export type ReloadMcpServersSettings = ToCommand<'reload-mcp-servers-settings'>;
+		export type ReloadSkillSyncSettings = ToCommand<'reload-skill-sync-settings'>;
+		export type ReloadKnowledgeCollectionsSettings =
+			ToCommand<'reload-knowledge-collections-settings'>;
+		export type ReloadAiPreferenceSettings = ToCommand<'reload-ai-preference-settings'>;
 		export type CancelTestRun = ToCommand<'cancel-test-run'>;
 		export type CancelCollection = ToCommand<'cancel-collection'>;
 		export type AgentChatIntegrationChanged = ToCommand<'agent-chat-integration-changed'>;
 		export type AgentChatSubscriptionChanged = ToCommand<'agent-chat-subscription-changed'>;
 		export type AgentChatLeaderChannelRequest = ToCommand<'agent-chat-leader-channel-request'>;
 		export type AgentChatLeaderChannelResult = ToCommand<'agent-chat-leader-channel-result'>;
-		export type AgentConfigChanged = ToCommand<'agent-config-changed'>;
 		export type AgentTasksChanged = ToCommand<'agent-tasks-changed'>;
+		export type AgentWakeupChanged = ToCommand<'agent-wakeup-changed'>;
 		export type RedactionFloorChanged = ToCommand<'redaction-floor-changed'>;
 		export type ReloadTypeAvailabilityPolicies = ToCommand<'reload-type-availability-policies'>;
+		export type ReloadSoftExcludedNodes = ToCommand<'reload-soft-excluded-nodes'>;
+		export type ReloadExecutionLimits = ToCommand<'reload-execution-limits'>;
 		export type PromotionEnvironmentChanged = ToCommand<'promotion-environment-changed'>;
 	}
 
@@ -128,10 +139,13 @@ export namespace PubSub {
 		| Commands.StopAgentSession
 		| Commands.RelayAgentMessageQueueUpdate
 		| Commands.RelayAgentBackgroundJobsUpdate
+		| Commands.RelayAgentThreadTitleUpdate
 		| Commands.RelayAgentUpdate
 		| Commands.ResumeAgentWorkflowTool
 		| Commands.CancelAgentBackgroundJob
 		| Commands.WakeAgentBackgroundJob
+		| Commands.AgentQueueAvailable
+		| Commands.ResetAgentTestRun
 		| Commands.RelayChatStreamEvent
 		| Commands.RelayInstanceAiEvent
 		| Commands.RelayInstanceAiTaskControl
@@ -150,16 +164,23 @@ export namespace PubSub {
 		| Commands.ReloadInstanceAiSettings
 		| Commands.SelfHealingFailure
 		| Commands.ReloadAgentsSettings
+		| Commands.ReloadMcpSettings
+		| Commands.ReloadMcpServersSettings
+		| Commands.ReloadSkillSyncSettings
+		| Commands.ReloadKnowledgeCollectionsSettings
+		| Commands.ReloadAiPreferenceSettings
 		| Commands.CancelTestRun
 		| Commands.CancelCollection
 		| Commands.AgentChatIntegrationChanged
 		| Commands.AgentChatSubscriptionChanged
 		| Commands.AgentChatLeaderChannelRequest
 		| Commands.AgentChatLeaderChannelResult
-		| Commands.AgentConfigChanged
 		| Commands.AgentTasksChanged
+		| Commands.AgentWakeupChanged
 		| Commands.RedactionFloorChanged
 		| Commands.ReloadTypeAvailabilityPolicies
+		| Commands.ReloadSoftExcludedNodes
+		| Commands.ReloadExecutionLimits
 		| Commands.PromotionEnvironmentChanged;
 
 	// ----------------------------------

@@ -3,7 +3,7 @@
 exports[`TableHeaderControlsButton > Disabled columns > should render correctly when only disabled columns exist 1`] = `
 "<div class="container" width="260px" max-height="300px" scroll-type="auto">
   <trigger>
-    <n8n-button-stub icon="sliders-horizontal" variant="outline" size="medium" loading="false" icononly="false" disabled="false" class="false"></n8n-button-stub>
+    <n8n-button-stub icon="sliders-horizontal" variant="outline" size="medium" loading="false" icononly="false" disabled="false" focusablewhendisabled="false" class="false"></n8n-button-stub>
   </trigger>
   <content>
     <div class="contentContainer">
@@ -17,7 +17,7 @@ exports[`TableHeaderControlsButton > Disabled columns > should render correctly 
 exports[`TableHeaderControlsButton > should render correctly with all columns hidden 1`] = `
 "<div class="container" width="260px" max-height="300px" scroll-type="auto">
   <trigger>
-    <n8n-button-stub icon="sliders-horizontal" variant="outline" size="medium" loading="false" icononly="false" disabled="false" class="false"></n8n-button-stub>
+    <n8n-button-stub icon="sliders-horizontal" variant="outline" size="medium" loading="false" icononly="false" disabled="false" focusablewhendisabled="false" class="false"></n8n-button-stub>
   </trigger>
   <content>
     <div class="contentContainer">
@@ -25,24 +25,24 @@ exports[`TableHeaderControlsButton > should render correctly with all columns hi
       <div style="display: flex; flex-direction: column; gap: 2;" data-testid="hidden-columns-section">
         <h4 class="header">Hidden columns</h4>
         <fieldset class="column hidden" data-testid="hidden-column" data-column-key="col1">
-          <n8n-icon-stub icon="grip-vertical" spin="false" class="grip hidden"></n8n-icon-stub><label>Column 1</label>
-          <n8n-icon-stub icon="eye-off" spin="false" class="visibilityToggle" data-testid="visibility-toggle-hidden"></n8n-icon-stub>
+          <n8n-icon-stub icon="grip-vertical" class="grip hidden"></n8n-icon-stub><label>Column 1</label>
+          <n8n-icon-stub icon="eye-off" class="visibilityToggle" data-testid="visibility-toggle-hidden"></n8n-icon-stub>
         </fieldset>
         <fieldset class="column hidden" data-testid="hidden-column" data-column-key="col2">
-          <n8n-icon-stub icon="grip-vertical" spin="false" class="grip hidden"></n8n-icon-stub><label>Column 2</label>
-          <n8n-icon-stub icon="eye-off" spin="false" class="visibilityToggle" data-testid="visibility-toggle-hidden"></n8n-icon-stub>
+          <n8n-icon-stub icon="grip-vertical" class="grip hidden"></n8n-icon-stub><label>Column 2</label>
+          <n8n-icon-stub icon="eye-off" class="visibilityToggle" data-testid="visibility-toggle-hidden"></n8n-icon-stub>
         </fieldset>
         <fieldset class="column hidden" data-testid="hidden-column" data-column-key="col3">
-          <n8n-icon-stub icon="grip-vertical" spin="false" class="grip hidden"></n8n-icon-stub><label>Column 3</label>
-          <n8n-icon-stub icon="eye-off" spin="false" class="visibilityToggle" data-testid="visibility-toggle-hidden"></n8n-icon-stub>
+          <n8n-icon-stub icon="grip-vertical" class="grip hidden"></n8n-icon-stub><label>Column 3</label>
+          <n8n-icon-stub icon="eye-off" class="visibilityToggle" data-testid="visibility-toggle-hidden"></n8n-icon-stub>
         </fieldset>
         <fieldset class="column hidden" data-testid="hidden-column" data-column-key="col4">
-          <n8n-icon-stub icon="grip-vertical" spin="false" class="grip hidden"></n8n-icon-stub><label>Column 4</label>
-          <n8n-icon-stub icon="eye-off" spin="false" class="visibilityToggle" data-testid="visibility-toggle-hidden"></n8n-icon-stub>
+          <n8n-icon-stub icon="grip-vertical" class="grip hidden"></n8n-icon-stub><label>Column 4</label>
+          <n8n-icon-stub icon="eye-off" class="visibilityToggle" data-testid="visibility-toggle-hidden"></n8n-icon-stub>
         </fieldset>
         <fieldset class="column hidden" data-testid="hidden-column" data-column-key="col5">
-          <n8n-icon-stub icon="grip-vertical" spin="false" class="grip hidden"></n8n-icon-stub><label>Column 5</label>
-          <n8n-icon-stub icon="eye-off" spin="false" class="visibilityToggle" data-testid="visibility-toggle-hidden"></n8n-icon-stub>
+          <n8n-icon-stub icon="grip-vertical" class="grip hidden"></n8n-icon-stub><label>Column 5</label>
+          <n8n-icon-stub icon="eye-off" class="visibilityToggle" data-testid="visibility-toggle-hidden"></n8n-icon-stub>
         </fieldset>
       </div>
     </div>
@@ -53,7 +53,7 @@ exports[`TableHeaderControlsButton > should render correctly with all columns hi
 exports[`TableHeaderControlsButton > should render correctly with all columns visible 1`] = `
 "<div class="container" width="260px" max-height="300px" scroll-type="auto">
   <trigger>
-    <n8n-button-stub icon="sliders-horizontal" variant="outline" size="medium" loading="false" icononly="false" disabled="false" class="false"></n8n-button-stub>
+    <n8n-button-stub icon="sliders-horizontal" variant="outline" size="medium" loading="false" icononly="false" disabled="false" focusablewhendisabled="false" class="false"></n8n-button-stub>
   </trigger>
   <content>
     <div class="contentContainer">
@@ -62,36 +62,36 @@ exports[`TableHeaderControlsButton > should render correctly with all columns vi
         <div class="columnWrapper">
           <!--v-if-->
           <fieldset class="column draggable" draggable="true" data-testid="visible-column" data-column-key="col1">
-            <n8n-icon-stub icon="grip-vertical" spin="false" class="grip"></n8n-icon-stub><label>Column 1</label>
-            <n8n-icon-stub icon="eye" spin="false" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
+            <n8n-icon-stub icon="grip-vertical" class="grip"></n8n-icon-stub><label>Column 1</label>
+            <n8n-icon-stub icon="eye" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
           </fieldset>
         </div>
         <div class="columnWrapper">
           <!--v-if-->
           <fieldset class="column draggable" draggable="true" data-testid="visible-column" data-column-key="col2">
-            <n8n-icon-stub icon="grip-vertical" spin="false" class="grip"></n8n-icon-stub><label>Column 2</label>
-            <n8n-icon-stub icon="eye" spin="false" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
+            <n8n-icon-stub icon="grip-vertical" class="grip"></n8n-icon-stub><label>Column 2</label>
+            <n8n-icon-stub icon="eye" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
           </fieldset>
         </div>
         <div class="columnWrapper">
           <!--v-if-->
           <fieldset class="column draggable" draggable="true" data-testid="visible-column" data-column-key="col3">
-            <n8n-icon-stub icon="grip-vertical" spin="false" class="grip"></n8n-icon-stub><label>Column 3</label>
-            <n8n-icon-stub icon="eye" spin="false" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
+            <n8n-icon-stub icon="grip-vertical" class="grip"></n8n-icon-stub><label>Column 3</label>
+            <n8n-icon-stub icon="eye" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
           </fieldset>
         </div>
         <div class="columnWrapper">
           <!--v-if-->
           <fieldset class="column draggable" draggable="true" data-testid="visible-column" data-column-key="col4">
-            <n8n-icon-stub icon="grip-vertical" spin="false" class="grip"></n8n-icon-stub><label>Column 4</label>
-            <n8n-icon-stub icon="eye" spin="false" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
+            <n8n-icon-stub icon="grip-vertical" class="grip"></n8n-icon-stub><label>Column 4</label>
+            <n8n-icon-stub icon="eye" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
           </fieldset>
         </div>
         <div class="columnWrapper">
           <!--v-if-->
           <fieldset class="column draggable" draggable="true" data-testid="visible-column" data-column-key="col5">
-            <n8n-icon-stub icon="grip-vertical" spin="false" class="grip"></n8n-icon-stub><label>Column 5</label>
-            <n8n-icon-stub icon="eye" spin="false" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
+            <n8n-icon-stub icon="grip-vertical" class="grip"></n8n-icon-stub><label>Column 5</label>
+            <n8n-icon-stub icon="eye" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
           </fieldset>
         </div><!-- Drop zone at the end -->
         <div class="endDropZone" data-testid="end-drop-zone">
@@ -107,7 +107,7 @@ exports[`TableHeaderControlsButton > should render correctly with all columns vi
 exports[`TableHeaderControlsButton > should render correctly with mixed visible and hidden columns 1`] = `
 "<div class="container" width="260px" max-height="300px" scroll-type="auto">
   <trigger>
-    <n8n-button-stub icon="sliders-horizontal" variant="outline" size="medium" loading="false" icononly="false" disabled="false" class="false"></n8n-button-stub>
+    <n8n-button-stub icon="sliders-horizontal" variant="outline" size="medium" loading="false" icononly="false" disabled="false" focusablewhendisabled="false" class="false"></n8n-button-stub>
   </trigger>
   <content>
     <div class="contentContainer">
@@ -116,22 +116,22 @@ exports[`TableHeaderControlsButton > should render correctly with mixed visible 
         <div class="columnWrapper">
           <!--v-if-->
           <fieldset class="column draggable" draggable="true" data-testid="visible-column" data-column-key="col1">
-            <n8n-icon-stub icon="grip-vertical" spin="false" class="grip"></n8n-icon-stub><label>Column 1</label>
-            <n8n-icon-stub icon="eye" spin="false" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
+            <n8n-icon-stub icon="grip-vertical" class="grip"></n8n-icon-stub><label>Column 1</label>
+            <n8n-icon-stub icon="eye" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
           </fieldset>
         </div>
         <div class="columnWrapper">
           <!--v-if-->
           <fieldset class="column draggable" draggable="true" data-testid="visible-column" data-column-key="col2">
-            <n8n-icon-stub icon="grip-vertical" spin="false" class="grip"></n8n-icon-stub><label>Column 2</label>
-            <n8n-icon-stub icon="eye" spin="false" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
+            <n8n-icon-stub icon="grip-vertical" class="grip"></n8n-icon-stub><label>Column 2</label>
+            <n8n-icon-stub icon="eye" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
           </fieldset>
         </div>
         <div class="columnWrapper">
           <!--v-if-->
           <fieldset class="column draggable" draggable="true" data-testid="visible-column" data-column-key="col4">
-            <n8n-icon-stub icon="grip-vertical" spin="false" class="grip"></n8n-icon-stub><label>Column 4</label>
-            <n8n-icon-stub icon="eye" spin="false" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
+            <n8n-icon-stub icon="grip-vertical" class="grip"></n8n-icon-stub><label>Column 4</label>
+            <n8n-icon-stub icon="eye" class="visibilityToggle" data-testid="visibility-toggle-visible"></n8n-icon-stub>
           </fieldset>
         </div><!-- Drop zone at the end -->
         <div class="endDropZone" data-testid="end-drop-zone">
@@ -141,12 +141,12 @@ exports[`TableHeaderControlsButton > should render correctly with mixed visible 
       <div style="display: flex; flex-direction: column; gap: 2;" data-testid="hidden-columns-section">
         <h4 class="header">Hidden columns</h4>
         <fieldset class="column hidden" data-testid="hidden-column" data-column-key="col3">
-          <n8n-icon-stub icon="grip-vertical" spin="false" class="grip hidden"></n8n-icon-stub><label>Column 3</label>
-          <n8n-icon-stub icon="eye-off" spin="false" class="visibilityToggle" data-testid="visibility-toggle-hidden"></n8n-icon-stub>
+          <n8n-icon-stub icon="grip-vertical" class="grip hidden"></n8n-icon-stub><label>Column 3</label>
+          <n8n-icon-stub icon="eye-off" class="visibilityToggle" data-testid="visibility-toggle-hidden"></n8n-icon-stub>
         </fieldset>
         <fieldset class="column hidden" data-testid="hidden-column" data-column-key="col5">
-          <n8n-icon-stub icon="grip-vertical" spin="false" class="grip hidden"></n8n-icon-stub><label>Column 5</label>
-          <n8n-icon-stub icon="eye-off" spin="false" class="visibilityToggle" data-testid="visibility-toggle-hidden"></n8n-icon-stub>
+          <n8n-icon-stub icon="grip-vertical" class="grip hidden"></n8n-icon-stub><label>Column 5</label>
+          <n8n-icon-stub icon="eye-off" class="visibilityToggle" data-testid="visibility-toggle-hidden"></n8n-icon-stub>
         </fieldset>
       </div>
     </div>
@@ -157,7 +157,7 @@ exports[`TableHeaderControlsButton > should render correctly with mixed visible 
 exports[`TableHeaderControlsButton > should render correctly with no columns 1`] = `
 "<div class="container" width="260px" max-height="300px" scroll-type="auto">
   <trigger>
-    <n8n-button-stub icon="sliders-horizontal" variant="outline" size="medium" loading="false" icononly="false" disabled="false" class="false"></n8n-button-stub>
+    <n8n-button-stub icon="sliders-horizontal" variant="outline" size="medium" loading="false" icononly="false" disabled="false" focusablewhendisabled="false" class="false"></n8n-button-stub>
   </trigger>
   <content>
     <div class="contentContainer">

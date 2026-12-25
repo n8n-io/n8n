@@ -1,11 +1,16 @@
 import { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
+import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
 import { AgentExecutionThreadRepository } from '../repositories/agent-execution-thread.repository';
 import { TransactionRunner, type OperationContext, type Transaction } from '@n8n/db';
 import { randomUUID } from 'node:crypto';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentPlanService } from '../agent-plan.service';
-import { AgentPlanValidationError, type AgentPlanDocument } from '../plans/agent-plan.schema';
+import {
+	AgentPlanValidationError,
+	storeAgentPlan,
+	type AgentPlanDocument,
+} from '../plans/agent-plan.schema';
 import {
 	AgentPlanRepository,
 	AgentPlanWriteConflictError,
@@ -15,11 +20,14 @@ import {
 const repository = mock<AgentPlanRepository>();
 const ctx: OperationContext = { trx: mock<Transaction>() };
 const tx = mock<TransactionRunner>();
+const threads = mock<AgentExecutionThreadRepository>();
+const goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
 const service = new AgentPlanService(
 	repository,
 	tx,
-	mock<AgentExecutionThreadRepository>(),
+	threads,
 	mock<AgentExecutionUpdateBroadcaster>(),
+	goalBasedTelemetry,
 );
 const data: AgentPlanDocument = {
 	title: 'Plan',
@@ -224,5 +232,59 @@ describe('AgentPlanService', () => {
 		expect(result.data).toEqual(data);
 		expect(result.readiness).toEqual({ ready: [], blocked: [] });
 		expect(repository.closePlan).toHaveBeenCalledWith(write, ctx);
+	});
+
+	it('tracks plan creation telemetry with isFirstPlan and excludes empty placeholder groups from taskCount', async () => {
+		const dataWithEmptyGroup: AgentPlanDocument = {
+			...data,
+			items: [
+				...data.items,
+				{
+					id: randomUUID(),
+					kind: 'group',
+					title: 'Future phase',
+					description: 'To be filled after research',
+					status: 'pending',
+					dependsOn: [],
+					startedAt: null,
+					endedAt: null,
+					tasks: [],
+				},
+			],
+		};
+		const planWithEmptyGroup = { ...record, data: storeAgentPlan(dataWithEmptyGroup) };
+		const input = {
+			id: record.id,
+			threadId: record.threadId,
+			formatVersion: 2,
+			data: dataWithEmptyGroup,
+		};
+		threads.lockById.mockResolvedValue({
+			id: record.threadId,
+			agentId: 'agent-1',
+			ownerId: 'user-1',
+		} as never);
+		repository.findLatestPlan.mockResolvedValueOnce(null).mockResolvedValueOnce(record as never);
+		repository.createActivePlan.mockResolvedValue(planWithEmptyGroup);
+
+		await service.createActivePlan(input, ctx);
+		await service.createActivePlan(input, ctx);
+
+		expect(goalBasedTelemetry.trackPlanCreated).toHaveBeenNthCalledWith(1, {
+			agentId: 'agent-1',
+			threadId: record.threadId,
+			planId: record.id,
+			userId: 'user-1',
+			isFirstPlan: true,
+			taskCount: 1,
+		});
+		expect(goalBasedTelemetry.trackPlanCreated).toHaveBeenNthCalledWith(2, {
+			agentId: 'agent-1',
+			threadId: record.threadId,
+			planId: record.id,
+			userId: 'user-1',
+			isFirstPlan: false,
+			taskCount: 1,
+		});
 	});
 });

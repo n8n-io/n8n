@@ -3,7 +3,7 @@ import { Service } from '@n8n/di';
 import { createHmac, timingSafeEqual } from 'crypto';
 import type { ICredentialContext } from 'n8n-workflow';
 import { parse as parseQueryString } from 'querystring';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { IdentifierValidationError, type ITokenIdentifier } from './identifier-interface';
 

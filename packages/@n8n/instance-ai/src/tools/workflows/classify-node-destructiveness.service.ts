@@ -18,7 +18,7 @@
 
 import { isRecord } from '@n8n/utils/is-record';
 import { isAiRootNodeType, type WorkflowJSON } from '@n8n/workflow-sdk';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { isTriggerNodeType } from './workflow-json-utils';
 import { AGENT_TOOL_NODE_TYPE, createVerificationGraph } from './verification-graph';
@@ -67,7 +67,6 @@ const SAFE_NODE_TYPES = new Set([
 	'n8n-nodes-base.sort',
 	'n8n-nodes-base.limit',
 	'n8n-nodes-base.removeDuplicates',
-	'n8n-nodes-base.itemLists',
 	'n8n-nodes-base.renameKeys',
 	'n8n-nodes-base.dateTime',
 	'n8n-nodes-base.html',
@@ -115,11 +114,7 @@ const DESTRUCTIVE_NODE_TYPES = new Map<string, string>([
 	],
 ]);
 
-const CODE_NODE_TYPES = new Set([
-	'n8n-nodes-base.code',
-	'n8n-nodes-base.function',
-	'n8n-nodes-base.functionItem',
-]);
+const CODE_NODE_TYPES = new Set(['n8n-nodes-base.code']);
 
 const FORM_NODE_TYPE = 'n8n-nodes-base.form';
 const WAIT_NODE_TYPE = 'n8n-nodes-base.wait';

@@ -3,7 +3,7 @@ import { clusterTarget, intervalFromSeconds, SystemTask } from '@n8n/decorators'
 import type { SystemTaskSchedule } from '@n8n/decorators';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
-import { Telemetry } from '@/telemetry';
+import { TelemetryProxy } from '@n8n/backend-services';
 
 import { SelfHealingConfigurationRepository } from './database/self-healing-configuration.repository';
 
@@ -32,13 +32,15 @@ export class SelfHealingConfigurationSnapshotTask implements SystemTask {
 
 	constructor(
 		private readonly configurations: SelfHealingConfigurationRepository,
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
 	) {}
 
 	async run(signal: AbortSignal): Promise<void> {
-		// An instance with zero configurations still reports, to count where the feature is available.
 		const counts = await this.configurations.getAdoptionCounts();
 		if (signal.aborted) return;
+
+		// An instance without configurations adds no adoption data, so it sends no row.
+		if (counts.configurationCount === 0) return;
 
 		this.telemetry.track(
 			TELEMETRY_EVENT.SELF_HEALING.INSTANCE_REPORTED_SELF_HEALING_CONFIGURATION,

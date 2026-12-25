@@ -68,6 +68,42 @@ export const WORKFLOW_REVIEWS_TELEMETRY = defineTelemetryEvents({
 				),
 		}),
 	},
+	USER_CLOSED_WORKFLOW_REVIEW: {
+		name: 'User closed workflow review',
+		description:
+			'A user closed an open review without approving it. The review keeps its last decision. A system close fires "Workflow review closed" instead.',
+		properties: z.object({
+			user_id: z.string(),
+			workflow_review_request_id: z.string(),
+			workflow_id: z.string(),
+			workflow_version_id: z
+				.string()
+				.nullable()
+				.describe('Null when the pinned version was pruned before the close'),
+		}),
+	},
+	USER_UPDATED_PROJECT_WORKFLOW_REVIEW_REQUIREMENT: {
+		name: 'User updated project workflow review requirement',
+		description:
+			'A user changed one of the two settings that require a review before publish in a team project: Require approval in the project settings, or the option for this project in the instance settings. Fires once per change, not when the same value is saved again. A project requires a review when one of the two settings is on, or when the instance requires reviews for all projects (see "User updated instance policies").',
+		properties: z.object({
+			user_id: z.string(),
+			user_role: z
+				.string()
+				.optional()
+				.describe(
+					'The instance role of the user. Shows if an instance owner or admin made the change. Other roles changed it through a project role',
+				),
+			project_id: z.string(),
+			changed_setting: z
+				.enum(['required_by_project', 'required_by_instance'])
+				.describe(
+					"'required_by_project' = Require approval in the project settings; 'required_by_instance' = the option for this project in the instance settings",
+				),
+			required_by_project: z.boolean().describe('The project setting after the change'),
+			required_by_instance: z.boolean().describe('The instance option after the change'),
+		}),
+	},
 	USER_COMMENTED_ON_WORKFLOW_REVIEW: {
 		name: 'User commented on workflow review',
 		description: 'A comment was posted on an open review.',

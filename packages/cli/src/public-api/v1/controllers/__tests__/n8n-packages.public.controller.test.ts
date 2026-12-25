@@ -34,6 +34,8 @@ const EXPORT_COUNTS = {
 
 const DEFAULT_SERVICE_OPTIONS = {
 	user: { id: 'user-1' },
+	skillIds: [],
+	includeSkills: false,
 	agentIds: [],
 	workflowIds: [],
 	folderIds: [],
@@ -121,13 +123,47 @@ describe('N8nPackagesPublicController', () => {
 			expect(mockService.exportPackage).not.toHaveBeenCalled();
 		});
 
-		it('throws BadRequestError when neither workflowIds, folderIds nor projectIds are provided', async () => {
+		it('throws BadRequestError when no resource IDs are provided', async () => {
 			const caught = await runAndCatch({}, ['workflow:export']);
 
 			expect(caught).toBeInstanceOf(BadRequestError);
 			expect(caught).toMatchObject({
-				message: 'At least one agentId, workflowId, folderId, or projectId is required',
+				message:
+					'At least one skillId, agentId, workflowId, folderId, projectId, or preferenceId is required',
 			});
+			expect(mockService.exportPackage).not.toHaveBeenCalled();
+		});
+
+		it('exports selected Skills with only skill:export', async () => {
+			mockExportStream();
+			expect(await runAndCatch({ skillIds: ['guide'] }, ['skill:export'])).toBeUndefined();
+			expect(mockService.exportPackage).toHaveBeenCalledWith({
+				...DEFAULT_SERVICE_OPTIONS,
+				skillIds: ['guide'],
+			});
+		});
+
+		it('requires every export grant for a mixed Skill and workflow selection', async () => {
+			for (const scopes of [['skill:export'], ['workflow:export'], ['skill:create']]) {
+				expect(
+					await runAndCatch({ skillIds: ['guide'], workflowIds: ['workflow'] }, scopes),
+				).toBeInstanceOf(ForbiddenError);
+			}
+			expect(mockService.exportPackage).not.toHaveBeenCalled();
+			mockExportStream();
+			expect(
+				await runAndCatch({ skillIds: ['guide'], workflowIds: ['workflow'] }, [
+					'skill:export',
+					'workflow:export',
+				]),
+			).toBeUndefined();
+		});
+
+		it('requires skill:export when project Skills are selected', async () => {
+			const caught = await runAndCatch({ projectIds: ['project'], includeSkills: true }, [
+				'project:export',
+			]);
+			expect(caught).toBeInstanceOf(ForbiddenError);
 			expect(mockService.exportPackage).not.toHaveBeenCalled();
 		});
 
@@ -161,6 +197,19 @@ describe('N8nPackagesPublicController', () => {
 
 			expect(caught).toBeInstanceOf(ForbiddenError);
 			expect(mockService.exportPackage).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			{ preferenceIds: ['00000000-0000-4000-8000-000000000001'] },
+			{ includePreferences: true },
+		])('requires the Preference export grant with project selection: %j', async (selection) => {
+			const body = { projectIds: ['project-1'], ...selection };
+			expect(await runAndCatch(body, ['project:export'])).toBeInstanceOf(ForbiddenError);
+			expect(mockService.exportPackage).not.toHaveBeenCalled();
+
+			mockExportStream();
+			expect(await runAndCatch(body, ['project:export', 'aiPreference:export'])).toBeUndefined();
+			expect(mockService.exportPackage).toHaveBeenCalledWith(expect.objectContaining(selection));
 		});
 
 		it('does not reject upfront without variable:list scope; forwards canExportVariableValues=false for the service to enforce', async () => {

@@ -1,5 +1,10 @@
-import type { SkillListItem, SkillSourceConnectResponse } from '@n8n/api-types';
+import type {
+	SkillListItem,
+	SkillSourceCheckResponse,
+	SkillSourceConnectResponse,
+} from '@n8n/api-types';
 import type { ProxyServer } from 'n8n-containers/services/proxy';
+import type { N8NStack } from 'n8n-containers/stack';
 import { nanoid } from 'nanoid';
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -15,16 +20,11 @@ test.use({
 		services: ['proxy'],
 		env: {
 			N8N_ENABLED_MODULES: 'agents',
-			N8N_FEATURE_FLAG_OVERRIDES: JSON.stringify({ '136_skill_sync': true }),
+			N8N_SKILL_SYNC_MANAGED_BY_ENV: 'true',
+			N8N_SKILL_SYNC_ENABLED: 'true',
 			TEST_ISOLATION: 'skill-source-updates',
 		},
 	},
-});
-
-test.beforeEach(async ({ setupRequirements }) => {
-	await setupRequirements({
-		storage: { N8N_EXPERIMENT_OVERRIDES: JSON.stringify({ '136_skill_sync': true }) },
-	});
 });
 
 /** Serve a fixed GitHub revision. All n8n API requests reach the real backend. */
@@ -71,15 +71,43 @@ async function serveRevision(
 	});
 }
 
+/** Move only this import outside the manual check interval. */
+async function backdateSourceCheck(stack: N8NStack, sourceId: string) {
+	if (stack.serviceResults.postgres) {
+		expect(sourceId).toMatch(/^[0-9a-f-]+$/i);
+		const result = await stack.services.postgres.exec(
+			`UPDATE skill_source SET "lastCheckedAt" = "lastCheckedAt" - INTERVAL '1 minute'
+			 WHERE id = '${sourceId}'`,
+		);
+		expect(result.trim()).toBe('UPDATE 1');
+		return;
+	}
+
+	const [main] = stack.findContainers(/-n8n$/);
+	const { exitCode, output } = await main.exec([
+		'node',
+		'--no-warnings',
+		'-p',
+		`const { DatabaseSync } = require('node:sqlite');
+		const home = process.env.N8N_USER_FOLDER || require('node:os').homedir();
+		const db = new DatabaseSync(home + '/.n8n/database.sqlite');
+		db.prepare("UPDATE skill_source SET lastCheckedAt = datetime(lastCheckedAt, '-1 minute') WHERE id = ?")
+			.run(process.argv[1]).changes`,
+		sourceId,
+	]);
+	expect(exitCode, output).toBe(0);
+	expect(output.trim()).toBe('1');
+}
+
 test.describe(
 	'Skill source updates',
 	{ annotation: [{ type: 'owner', description: 'Context' }] },
 	() => {
 		test('connects a source, checks it, and accepts only the selected update', async ({
 			n8n,
+			n8nContainer,
 			services,
 		}, testInfo) => {
-			test.setTimeout(120_000);
 			const repository = `skills-${nanoid().toLowerCase()}`;
 			await serveRevision(
 				services.proxy,
@@ -101,6 +129,7 @@ test.describe(
 			const {
 				data: { sourceId, imported },
 			} = (await (await connected).json()) as { data: SkillSourceConnectResponse };
+			expect(imported.map(({ name }) => name).sort()).toEqual(['docx', 'xlsx']);
 
 			await serveRevision(
 				services.proxy,
@@ -109,25 +138,21 @@ test.describe(
 				'Use Markdown headings.',
 				testInfo.outputPath('after'),
 			);
-			// Import starts the one-minute check interval. Retry through the same UI action.
-			await expect
-				.poll(
-					async () => {
-						const checked = n8n.page.waitForResponse(
-							(response) =>
-								new URL(response.url()).pathname === `/rest/skill-sources/${sourceId}/check`,
-						);
-						await skills.checkForUpdates(sourceId);
-						return (await (await checked).json()).data.throttled;
-					},
-					{ timeout: 70_000, intervals: [5_000] },
-				)
-				.toBe(false);
+			await backdateSourceCheck(n8nContainer, sourceId);
+			const checked = n8n.page.waitForResponse(
+				(response) =>
+					new URL(response.url()).pathname === `/rest/skill-sources/${sourceId}/check` &&
+					response.request().method() === 'POST',
+			);
+			await skills.checkForUpdates(sourceId);
+			const { data } = (await (await checked).json()) as { data: SkillSourceCheckResponse };
+			expect(data).toMatchObject({ throttled: false, updatesFound: 2 });
 			await n8n.notifications.waitForNotificationAndClose(`Checked acme/${repository}`);
 			await expect(skills.getUpdateBadge(sourceId)).toHaveText('2 updates');
 			await skills.getUpdateBadge(sourceId).click();
 			await expect(skills.getDiff()).toContainText('Use plain text.');
 			await expect(skills.getDiff()).toContainText('Use Markdown headings.');
+			await expect(skills.getUpdateCheckbox('docx')).toBeChecked();
 			await skills.getUpdateCheckbox('xlsx').uncheck();
 			await skills.getAcceptButton().click();
 			await expect(skills.getUpdateDialog()).toBeHidden();

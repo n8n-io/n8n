@@ -35,10 +35,7 @@ export class WorkflowComposer {
 	 */
 	async createWorkflow(workflowName = 'My New Workflow') {
 		await this.n8n.workflows.addResource.workflow();
-		await this.n8n.canvas.setWorkflowName(workflowName);
-		await this.n8n.page.keyboard.press('Enter');
-
-		await this.n8n.canvas.waitForSaveWorkflowCompleted();
+		await this.n8n.canvas.saveNewWorkflow(workflowName);
 	}
 
 	/**
@@ -48,40 +45,29 @@ export class WorkflowComposer {
 	 */
 	async createWorkflowFromSidebar(workflowName = 'My New Workflow') {
 		await this.n8n.sideBar.addWorkflowFromUniversalAdd('Personal');
-		await this.n8n.canvas.setWorkflowName(workflowName);
-		await this.n8n.page.keyboard.press('Enter');
-
-		await this.n8n.canvas.waitForSaveWorkflowCompleted();
+		await this.n8n.canvas.saveNewWorkflow(workflowName);
 	}
 
-	/**
-	 * Duplicates a workflow via the duplicate modal UI.
-	 * Verifies the form interaction completes without errors.
-	 * Note: This opens a new window/tab with the duplicated workflow but doesn't interact with it.
-	 * @param name - The name for the duplicated workflow
-	 * @param tag - Optional tag to add to the workflow
-	 */
-	async duplicateWorkflow(name: string, tag?: string): Promise<void> {
-		await this.n8n.workflowMenu.openDuplicate();
+	async duplicateWorkflow(name: string, tag?: string): Promise<n8nPage> {
+		const menu = this.n8n.workflowMenu;
+		await menu.openDuplicate();
 
-		const modal = this.n8n.workflowMenu.getDuplicateModal();
-		await expect(modal).toBeVisible();
-
-		const nameInput = this.n8n.workflowMenu.getDuplicateNameInput();
-		await expect(nameInput).toBeVisible();
-		await nameInput.press('ControlOrMeta+a');
+		// The dialog loads the suggested name asynchronously.
+		const nameInput = menu.getDuplicateNameInput();
+		await expect(nameInput).toHaveValue(/\S/);
 		await nameInput.fill(name);
 
 		if (tag) {
-			const tagsInput = this.n8n.workflowMenu.getDuplicateTagsInput();
-			await tagsInput.fill(tag);
-			await tagsInput.press('Enter');
-			await tagsInput.press('Escape');
+			await menu.getDuplicateTagsInput().fill(tag);
+			await this.n8n.canvas.getTagDropdownItems().filter({ hasText: tag }).click();
+			await expect(menu.getDuplicateModal()).toContainText(tag);
+			// Close the dropdown without Escape, which restores the previous tags.
+			await nameInput.click();
 		}
 
-		const saveButton = this.n8n.workflowMenu.getDuplicateSaveButton();
-		await expect(saveButton).toBeVisible();
-		await saveButton.click();
+		return await this.n8n.start.fromNewPage(async () => {
+			await menu.getDuplicateSaveButton().click();
+		});
 	}
 
 	/**

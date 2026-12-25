@@ -214,7 +214,7 @@ describe('Package import batch validation', () => {
 		expect(allWorkflows.map((w) => w.sourceWorkflowId)).toEqual(['wf-source-1', 'wf-source-2']);
 	});
 
-	it('imports an older package whose manifest has exportedAt', async () => {
+	it('rejects a manifest with the obsolete exportedAt field', async () => {
 		const owner = await createOwner();
 
 		const tarBuffer = await buildImportPackageBuffer(
@@ -222,13 +222,10 @@ describe('Package import batch validation', () => {
 			{ manifestExtras: { exportedAt: '2026-05-18T12:00:00.000Z' } as Partial<PackageManifest> },
 		);
 
-		const result = await importPackage({ user: owner, packageBuffer: tarBuffer });
-
-		expect(result.workflows).toHaveLength(1);
-		expect(result.package).toEqual({
-			sourceN8nVersion: '1.0.0',
-			sourceId: 'integration-test-source',
-		});
+		await expect(importPackage({ user: owner, packageBuffer: tarBuffer })).rejects.toThrow(
+			'Package manifest failed validation',
+		);
+		expect(await Container.get(WorkflowRepository).count()).toBe(0);
 	});
 });
 
@@ -450,6 +447,28 @@ describe('Package import idPolicy: source', () => {
 			status: 'updated',
 		});
 		expect(await Container.get(WorkflowRepository).findOneBy({ id: 'STILTON' })).toBeNull();
+	});
+
+	it('rejects an invalid source id on an update, and leaves the matched workflow unchanged', async () => {
+		const owner = await createOwner();
+		const project = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
+			owner.id,
+		);
+		const existing = await seedExistingWorkflow(project, 'Stilton v1', 'a.b');
+
+		await expect(
+			importPackage({
+				user: owner,
+				packageBuffer: await buildImportPackageBuffer([
+					serializedWorkflow({ id: 'a.b', name: 'Stilton v2' }),
+				]),
+				conflictPolicy: ImportConflictPolicy.NewVersion,
+				idPolicy: WorkflowIdPolicy.Source,
+			}),
+		).rejects.toThrow('Invalid workflow ids in package: a.b');
+
+		const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: existing.id });
+		expect(stored.name).toBe('Stilton v1');
 	});
 
 	it('updates in place when re-imported into the same folder', async () => {
@@ -1053,26 +1072,25 @@ describe('Package import rejection cases', () => {
 		return await buildImportPackageBuffer([serializedWorkflow({ id: 'wf-x', name: 'X' })]);
 	}
 
-	it('rejects packages with an invalid manifest', async () => {
-		const owner = await createOwner();
-		const writer = new TarPackageWriter();
-		writer.writeFile(
-			'manifest.json',
-			JSON.stringify({
-				packageFormatVersion: '99',
-				sourceN8nVersion: '1.0.0',
-				sourceId: 'bad-manifest',
-			}),
-		);
-		const tarBuffer = await streamToBuffer(writer.finalize());
+	it.each(['2', '3', '4', '99'])(
+		'rejects unsupported format %s before content writes',
+		async (packageFormatVersion) => {
+			const owner = await createOwner();
+			const workflowRepo = Container.get(WorkflowRepository);
+			const projectRepo = Container.get(ProjectRepository);
+			const projectsBefore = await projectRepo.count();
+			const tarBuffer = await buildImportPackageBuffer(
+				[serializedWorkflow({ id: 'unsupported-format', name: 'Support' })],
+				{ manifestExtras: { packageFormatVersion } as Partial<PackageManifest> },
+			);
 
-		await expect(
-			importPackage({
-				user: owner,
-				packageBuffer: tarBuffer,
-			}),
-		).rejects.toThrow(BadRequestError);
-	});
+			await expect(importPackage({ user: owner, packageBuffer: tarBuffer })).rejects.toThrow(
+				`Package format ${packageFormatVersion} is not supported. Expected format 1.`,
+			);
+			expect(await workflowRepo.count()).toBe(0);
+			expect(await projectRepo.count()).toBe(projectsBefore);
+		},
+	);
 
 	it('rejects a workflow without its metadata file', async () => {
 		const owner = await createOwner();

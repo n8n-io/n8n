@@ -38,9 +38,7 @@ const renderWithEvents = (events: PublishTimelineEvent[], options: RenderOptions
 	const { adoptionDate = null, engineV2ModuleActive = false } = options;
 	const pinia = createTestingPinia({ stubActions: false });
 	const workflowHistoryStore = mockedStore(useWorkflowHistoryStore);
-	mockedStore(useSettingsStore).isModuleActive.mockImplementation(
-		(name: string) => engineV2ModuleActive && name === 'engine-v2',
-	);
+	mockedStore(useSettingsStore).settings.activeModules = engineV2ModuleActive ? ['engine-v2'] : [];
 
 	workflowHistoryStore.getPublishTimeline.mockResolvedValue(events);
 	workflowHistoryStore.getVersionFirstAdoptionDate.mockResolvedValue(adoptionDate);
@@ -566,8 +564,7 @@ describe('WorkflowPublishTimelineContent', () => {
 			});
 			const retryButton = await findByRole('button', { name: 'Retry' });
 			expect(queryByText('This workflow has no publish history yet.')).not.toBeInTheDocument();
-			fireEvent.click(retryButton);
-			fireEvent.click(retryButton);
+			await Promise.all([fireEvent.click(retryButton), fireEvent.click(retryButton)]);
 			expect(workflowHistoryStore.getPublishTimeline).toHaveBeenCalledTimes(2);
 			pending.resolve([buildEvent()]);
 			expect(await findByText('Published')).toBeInTheDocument();

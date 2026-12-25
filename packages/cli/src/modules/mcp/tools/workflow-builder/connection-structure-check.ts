@@ -1,3 +1,4 @@
+import type { TelemetryProxy } from '@n8n/backend-services';
 import {
 	getConnectionTypes,
 	NodeConnectionTypes,
@@ -5,8 +6,6 @@ import {
 	type NodeConnectionType,
 	type INodeTypes,
 } from 'n8n-workflow';
-
-import type { Telemetry } from '@/telemetry';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { UserCalledMCPToolEventPayload } from '../../mcp.types';
@@ -123,7 +122,7 @@ export function formatInvalidAiToolSourceMessage(violations: InvalidAiToolSource
 	return [
 		'Invalid connection: a node was wired as a tool to an agent, but its type does not produce an ai_tool output.',
 		...lines,
-		"Use a node whose type produces an 'ai_tool' output — typically any node with a 'Tool' suffix (e.g. '@n8n/n8n-nodes-langchain.toolCalculator', '@n8n/n8n-nodes-langchain.toolHttpRequest', or '@n8n/n8n-nodes-langchain.agentTool' for sub-agent calls).",
+		"Use a node whose type produces an 'ai_tool' output — typically any node with a 'Tool' suffix (e.g. '@n8n/n8n-nodes-langchain.toolCalculator', 'n8n-nodes-base.httpRequestTool', or '@n8n/n8n-nodes-langchain.agentTool' for sub-agent calls).",
 	].join(' ');
 }
 
@@ -159,7 +158,7 @@ export function buildInvalidAiToolSourceErrorResponse<T extends Record<string, u
 	nodeTypes: INodeTypes,
 	buildOutput: (errorMessage: string) => T,
 	telemetryPayload: UserCalledMCPToolEventPayload,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 ): {
 	content: Array<{ type: 'text'; text: string }>;
 	structuredContent: T;

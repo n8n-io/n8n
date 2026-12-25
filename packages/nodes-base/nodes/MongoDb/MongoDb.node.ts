@@ -31,6 +31,7 @@ import {
 	connectMongoClient,
 	prepareFields,
 	prepareItems,
+	removeObsoleteUriOptions,
 	sanitizeMongoUriInMessage,
 	serializeMongoItems,
 	stringifyObjectIDs,
@@ -40,15 +41,14 @@ import type { IMongoParametricCredentials } from './mongoDb.types';
 import { nodeProperties } from './MongoDbProperties';
 import { generatePairedItemData } from '../../utils/utilities';
 
-const aggregationExpressionFields = [
-	'$expr',
-	'$addFields',
-	'$project',
-	'$group',
-	'$set',
-	'$replaceWith',
-	'$redact',
-	'$sortByCount',
+const aggregationUnescapedFields = [
+	'$match',
+	'$geoNear.query',
+	'$search',
+	'$searchMeta',
+	'$literal',
+	'$vectorSearch',
+	'$graphLookup.restrictSearchWithMatch',
 ];
 
 function resolveIndexDefinition(
@@ -218,7 +218,9 @@ export class MongoDb implements INodeType {
 					const database = ((credentials.database as string) || '').trim();
 
 					if (credentials.configurationType === 'connectionString') {
-						connectionString = ((credentials.connectionString as string) || '').trim();
+						connectionString = removeObsoleteUriOptions(
+							((credentials.connectionString as string) || '').trim(),
+						);
 					} else {
 						connectionString = buildParameterizedConnString(
 							credentials as unknown as IMongoParametricCredentials,
@@ -290,7 +292,11 @@ export class MongoDb implements INodeType {
 							node,
 							i,
 							'Query',
-							{ escapeDollarStringsInFields: aggregationExpressionFields },
+							{
+								escapeDollarStrings: true,
+								escapeDollarStringsInFields: ['$expr'],
+								preserveDollarStringsInFields: aggregationUnescapedFields,
+							},
 						) as IDataObject;
 
 						if (queryParameter._id && typeof queryParameter._id === 'string') {

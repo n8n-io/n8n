@@ -4,7 +4,7 @@ import {
 	ResolvePasswordTokenQueryDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { EventService, PasswordUtility } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
 import { GLOBAL_OWNER_ROLE, PersonRepository } from '@n8n/db';
 import {
@@ -23,6 +23,7 @@ import { AuthService } from '@/auth/auth.service';
 import { RESPONSE_ERROR_MESSAGES } from '@/constants';
 import {
 	BadRequestError,
+	BaseError,
 	ForbiddenError,
 	InternalServerError,
 	NotFoundError,
@@ -33,7 +34,6 @@ import { License } from '@/license';
 import { MfaService } from '@/mfa/mfa.service';
 import { createJitterMiddleware } from '@/middlewares';
 import { AuthlessRequest } from '@/requests';
-import { PasswordUtility } from '@/services/password.utility';
 import { UserService } from '@/services/user.service';
 import {
 	isOidcCurrentAuthenticationMethod,
@@ -146,12 +146,7 @@ export class PasswordResetController {
 					messageType: 'Reset password',
 					publicApi: false,
 				});
-				if (error instanceof Error) {
-					throw new InternalServerError(
-						`Please contact your administrator: ${error.message}`,
-						error,
-					);
-				}
+				throw error;
 			}
 
 			this.logger.info('Sent password reset email successfully', { userId: person.id, email });
@@ -163,7 +158,11 @@ export class PasswordResetController {
 
 			this.eventService.emit('user-password-reset-request-click', { user: person });
 		} catch (error) {
-			// Catch any unexpected errors to prevent information leakage
+			// Catch all errors to prevent information leakage, and report only the unexpected ones
+			if (error instanceof BaseError && !error.shouldReport) {
+				this.logger.debug('Password reset request failed', { error });
+				return;
+			}
 			this.errorReporter.error(
 				new Error('Unexpected error in forgot password endpoint', { cause: error }),
 			);

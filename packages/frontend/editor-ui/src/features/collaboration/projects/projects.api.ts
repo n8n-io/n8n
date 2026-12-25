@@ -4,23 +4,10 @@ import type { Project, ProjectListItem, ProjectsCount } from './projects.types';
 import type { CreateProjectDto, UpdateProjectDto } from '@n8n/api-types';
 import type { AssignableProjectRole } from '@n8n/permissions';
 
-export { addProjectMembers, getProject } from '@n8n/rest-api-client';
+export { addProjectMembers, getProject, searchProjects } from '@n8n/rest-api-client';
 
 export const getAllProjects = async (context: IRestApiContext): Promise<ProjectListItem[]> => {
 	return await makeRestApiRequest(context, 'GET', '/projects');
-};
-
-export const searchProjects = async (
-	context: IRestApiContext,
-	params: {
-		search?: string;
-		take?: number;
-		skip?: number;
-		type?: 'personal' | 'team';
-		activated?: boolean;
-	},
-): Promise<{ count: number; data: ProjectListItem[] }> => {
-	return await getFullApiResponse<ProjectListItem[]>(context, 'GET', '/projects', params);
 };
 
 // Returns projects the caller can pick as share targets, including peer
@@ -34,6 +21,8 @@ export const searchShareableProjects = async (
 		skip?: number;
 		type?: 'personal' | 'team';
 		activated?: boolean;
+		/** Only for pickers where a share to a service account has an effect. */
+		includeServiceAccounts?: boolean;
 	},
 ): Promise<{ count: number; data: ProjectListItem[] }> => {
 	return await getFullApiResponse<ProjectListItem[]>(

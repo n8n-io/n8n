@@ -1,9 +1,3 @@
-import { baseConfig } from '@n8n/stylelint-config/base';
+import { frontendConfig } from '@n8n/stylelint-config/frontend';
 
-export default {
-	...baseConfig,
-	rules: {
-		...baseConfig.rules,
-		'@n8n/css-var-naming': [true, { severity: 'error' }],
-	},
-};
+export default frontendConfig;

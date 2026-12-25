@@ -32,6 +32,16 @@ import {
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { OwnershipService } from '@/services/ownership.service';
 import { UrlService } from '@n8n/backend-services';
+import { z } from 'zod/v3';
+
+// A malformed optional field is dropped, so that the balance still loads.
+const walletResponseSchema = z.object({
+	budget: z.number(),
+	balance: z.number(),
+	hasEverToppedUp: z.boolean().catch(false),
+	state: z.enum(['healthy', 'running_low', 'empty']).optional().catch(undefined),
+	autoTopUpEnabled: z.boolean().optional().catch(undefined),
+});
 
 interface GatewayTokenResponse {
 	token: string;
@@ -39,12 +49,19 @@ interface GatewayTokenResponse {
 }
 
 /** Who a request made on a user's behalf is for. The gateway bills and attributes it by this. */
-export interface AiGatewayRequestAttribution {
-	/** The Instance AI thread that owns the task. */
-	instanceAiThreadId: string;
-	/** An Instance AI background task. The gateway bills these requests to Assistant credits. */
-	instanceAiTaskId: string;
-}
+export type AiGatewayRequestAttribution =
+	| {
+			/** The Instance AI thread that owns the task. */
+			instanceAiThreadId: string;
+			/** An Instance AI background task. The gateway bills these requests to Assistant credits. */
+			instanceAiTaskId: string;
+	  }
+	| {
+			/** The agent that the request is for. */
+			agentId: string;
+			/** The project of the agent. An instance agent has none. */
+			projectId?: string;
+	  };
 
 /** A gateway response with a status that is not 2xx. */
 export interface AiGatewayErrorResponse {
@@ -59,6 +76,13 @@ interface GatewayUrlContext {
 	agentId?: string;
 	instanceAiThreadId?: string;
 	instanceAiTaskId?: string;
+}
+
+function toRegistryProvider({
+	name,
+	websiteUrl,
+}: NonNullable<AiGatewayMcpServer['provider']>): NonNullable<McpRegistryServer['provider']> {
+	return { name, ...(websiteUrl ? { websiteUrl } : {}) };
 }
 
 /**
@@ -99,6 +123,8 @@ function toAiGatewayRegistryServer(server: AiGatewayMcpServer, baseUrl: string):
 		status: 'active',
 		requiredCapabilities: [AI_GATEWAY_MCP_CAPABILITY],
 		...(server.tags ? { tags: server.tags } : {}),
+		...(server.kind === 'action' ? { aiGatewayKind: 'action' as const } : {}),
+		...(server.provider ? { provider: toRegistryProvider(server.provider) } : {}),
 	};
 }
 
@@ -331,9 +357,33 @@ export class AiGatewayService {
 		});
 
 		return {
-			[providerConfig.apiKeyField]: jwt,
+			...this.buildTokenFields(credentialType, providerConfig.apiKeyField, jwt),
 			...urlFields,
 		};
+	}
+
+	/**
+	 * Where the gateway token goes in the synthetic credential. OAuth2 credentials sign
+	 * requests with `oauthTokenData.access_token` and ignore a flat key field, so the token
+	 * goes there for any type that extends `oAuth2Api`.
+	 */
+	private buildTokenFields(
+		credentialType: string,
+		apiKeyField: string,
+		jwt: string,
+	): ICredentialDataDecryptedObject {
+		const isOAuth2 =
+			credentialType === 'oAuth2Api' ||
+			this.credentialTypes.getParentTypes(credentialType).includes('oAuth2Api');
+		if (isOAuth2) {
+			// Only `access_token` is set. The credential type's `preAuthentication` still runs on
+			// it, so one that decodes or rewrites the token would break, and nodes that read other
+			// token fields (such as Salesforce's `instance_url`) get `undefined`. Check both before
+			// serving another OAuth2 credential type through the gateway.
+			return { oauthTokenData: { access_token: jwt, token_type: 'Bearer' } };
+		}
+
+		return { [apiKeyField]: jwt };
 	}
 
 	/**
@@ -361,7 +411,7 @@ export class AiGatewayService {
 		path: string;
 		body?: unknown;
 		userId: string;
-		attribution: AiGatewayRequestAttribution;
+		attribution?: AiGatewayRequestAttribution;
 		mapErrorResponse?: (response: AiGatewayErrorResponse) => Error;
 		/** The request fails when no response arrives within this time. */
 		timeoutMs?: number;
@@ -373,7 +423,7 @@ export class AiGatewayService {
 		const baseUrl = this.requireBaseUrl();
 		const token = await this.getOrFetchToken(userId, timeoutMs);
 		const gatewayPath = `${AiGatewayService.GATEWAY_PATH_PREFIX}/${provider}`;
-		const url = this.buildGatewayUrl(baseUrl, gatewayPath, attribution);
+		const url = this.buildGatewayUrl(baseUrl, gatewayPath, attribution ?? {});
 		return await this.gatewayRequest<T>({
 			method,
 			url: `${url}${path}`,
@@ -463,15 +513,11 @@ export class AiGatewayService {
 	}
 
 	private parseWalletResponse(data: unknown): AiGatewayWalletResponse {
-		const d = data as { budget?: unknown; balance?: unknown; hasEverToppedUp?: unknown };
-		if (typeof d.budget !== 'number' || typeof d.balance !== 'number') {
+		const parsed = walletResponseSchema.safeParse(data);
+		if (!parsed.success) {
 			throw new UserError('Gateway credits returned an invalid wallet response.');
 		}
-		return {
-			budget: d.budget,
-			balance: d.balance,
-			hasEverToppedUp: d.hasEverToppedUp === true,
-		};
+		return parsed.data;
 	}
 
 	/**
@@ -685,7 +731,8 @@ export class AiGatewayService {
 	async fetchAiGatewayMcpServers(signal?: AbortSignal): Promise<McpRegistryServer[]> {
 		const baseUrl = this.requireBaseUrl();
 		const data = await this.gatewayRequest<unknown>(
-			{ method: 'GET', url: `${baseUrl}/v1/gateway/mcp-servers`, signal },
+			// The AI Gateway lists actions only for clients that ask, so older n8n versions never get them.
+			{ method: 'GET', url: `${baseUrl}/v1/gateway/mcp-servers?actions=true`, signal },
 			'Failed to fetch Gateway credits MCP servers',
 		);
 		const parsed = AiGatewayMcpServersResponse.safeParse(data);

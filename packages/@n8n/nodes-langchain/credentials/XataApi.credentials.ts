@@ -8,7 +8,7 @@ import type {
 export class XataApi implements ICredentialType {
 	name = 'xataApi';
 
-	displayName = 'Xata Api';
+	displayName = 'Xata API';
 
 	documentationUrl = 'xata';
 

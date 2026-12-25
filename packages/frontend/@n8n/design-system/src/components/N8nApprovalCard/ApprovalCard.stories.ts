@@ -5,6 +5,7 @@ import N8nApprovalCard from './ApprovalCard.vue';
 
 const meta = {
 	title: 'Areas/Assistant/ApprovalCard',
+	tags: ['visual'],
 	component: N8nApprovalCard,
 	args: {
 		title: 'The agent wants to run the Calculator tool.',
@@ -83,6 +84,25 @@ export const NarrowWithLongLabel: Story = {
 			{ key: 'allow-once', icon: 'check', label: 'Allow once' },
 			{ key: 'deny', icon: 'ban', label: 'Deny', withArrow: false },
 		],
+	},
+};
+
+export const LongDescription: Story = {
+	args: {
+		title: 'Allow n8n Assistant to change 2 data tables?',
+		description: ['Customers', 'Orders']
+			.map((table) =>
+				[
+					`Data table "${table}":`,
+					'Create the table with columns "name" (text), "email" (text), "amount" (number)',
+					'Add 20 rows',
+					...Array.from(
+						{ length: 20 },
+						(_, index) => `Row ${index + 1}: set "name" to "Person ${index + 1}"`,
+					),
+				].join('\n'),
+			)
+			.join('\n\n'),
 	},
 };
 

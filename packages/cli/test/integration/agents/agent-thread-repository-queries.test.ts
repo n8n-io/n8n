@@ -3,6 +3,8 @@ import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import { v4 as uuid } from 'uuid';
 
+import { createAgent as createTestAgent } from '@test-integration/db/agents';
+
 import type { Agent } from '@/modules/agents/entities/agent.entity';
 import { AgentChatAttachment } from '@/modules/agents/entities/agent-chat-attachment.entity';
 import { AgentChatAttachmentRepository } from '@/modules/agents/repositories/agent-chat-attachment.repository';
@@ -13,6 +15,7 @@ import { AgentMessageQueueRepository } from '@/modules/agents/repositories/agent
 import { AgentMessageRepository } from '@/modules/agents/repositories/agent-message.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentThreadGrantRepository } from '@/modules/agents/repositories/agent-thread-grant.repository';
+import type { AgentQueueDispatch } from '@/modules/agents/types/agent-queued-message';
 
 import { createMember } from '../shared/db/users';
 
@@ -65,9 +68,14 @@ describe('Agent thread repository queries for system agents', () => {
 	});
 
 	async function createAgent(name: string): Promise<Agent> {
-		return await agentRepo.save(
-			agentRepo.create({ id: uuid(), name, projectId, integrations: [], tools: {}, skills: {} }),
-		);
+		return await createTestAgent({
+			id: uuid(),
+			name,
+			projectId,
+			integrations: [],
+			tools: {},
+			skills: {},
+		});
 	}
 
 	async function createThread(
@@ -413,15 +421,50 @@ describe('Agent thread repository queries for system agents', () => {
 		it('removes one grant of one thread', async () => {
 			const thread = await createThread();
 			const other = await createThread();
-			await grantRepo.grant(thread.id, 'tool-a');
-			await grantRepo.grant(thread.id, 'tool-b');
-			await grantRepo.grant(other.id, 'tool-a');
+			await grantRepo.grant(thread.id, 'tool-a', {});
+			await grantRepo.grant(thread.id, 'tool-b', {});
+			await grantRepo.grant(other.id, 'tool-a', {});
 
-			await grantRepo.revoke(thread.id, 'tool-a');
-			await grantRepo.revoke(thread.id, 'missing');
+			await grantRepo.revoke(thread.id, 'tool-a', {});
+			await grantRepo.revoke(thread.id, 'missing', {});
 
-			expect(await grantRepo.findKeys(thread.id)).toEqual(new Set(['tool-b']));
-			expect(await grantRepo.findKeys(other.id)).toEqual(new Set(['tool-a']));
+			expect(await grantRepo.findKeys(thread.id, {})).toEqual(new Set(['tool-b']));
+			expect(await grantRepo.findKeys(other.id, {})).toEqual(new Set(['tool-a']));
+		});
+	});
+
+	describe('AgentMessageQueueRepository.findNextPending', () => {
+		async function enqueue(threadId: string, source: string, dispatch: AgentQueueDispatch) {
+			const message = await messageRepo.createInput(
+				{
+					threadId,
+					resourceId: ownerId,
+					content: { role: 'user', content: [{ type: 'text', text: 'Input' }] },
+					origin: { source },
+				},
+				{},
+			);
+			return await queueRepo.enqueue(threadId, message.id, dispatch, {});
+		}
+
+		it('returns the chat platform of a chat platform message, so placement can send it to a worker', async () => {
+			const thread = await createThread();
+			// Only `kind` matters here. The rest of an integration dispatch is not read.
+			const integration = { kind: 'integration' } as unknown as AgentQueueDispatch;
+			await enqueue(thread.id, 'slack', integration);
+
+			expect(await queueRepo.findNextPending(thread.id)).toEqual({
+				kind: 'integration',
+				platform: 'slack',
+			});
+		});
+
+		it('returns only the kind of other messages, and nothing for an empty thread', async () => {
+			const thread = await createThread();
+			expect(await queueRepo.findNextPending(thread.id)).toBeNull();
+
+			await enqueue(thread.id, 'system', { kind: 'system' });
+			expect(await queueRepo.findNextPending(thread.id)).toEqual({ kind: 'system' });
 		});
 	});
 

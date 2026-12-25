@@ -63,6 +63,19 @@ git config remote.pushDefault origin     # if multiple remotes exist (skips remo
 9. **Use `gh stack link` for external tool workflows.** When branches are managed by an external tool (jj, Sapling, etc.), use `gh stack link branch-a branch-b`. `link` does not rely on local tracking state and is intended for API-driven PR and stack management. Provide at least two branches/PRs to create or update a stack, or a stack number followed by the new branches/PRs to append them to the top of an existing stack (e.g. `gh stack link 7 branch-c`).
 10. **Use `gh stack merge --yes` to merge stacked PRs.** `gh pr merge` does not work with stacked PRs. In a non-interactive terminal `gh stack merge` runs without prompting and merges the entire stack (bottom to top) atomically; pass `--yes` to be explicit. Scope the merge by passing a pull request number (`gh stack merge 42 --yes` merges everything up to and including PR #42) or a stack number (`gh stack merge 7 --yes`, which needs no local checkout). Choose the method with `--squash`, `--rebase`, `--merge`, or `--merge-method <method>`; without one, the last-used method is used. The merge is all-or-nothing — if any PR can't be merged, none are, and the failure reason is reported. Only basic pull request state is checked before merging (open and not a draft); bypassing merge requirements is not supported for stacks. If the base branch uses a merge queue, the stack is added to the queue instead of merging directly: the queue chooses the merge method (any method you pass is ignored with a warning), and the pull requests are added to the queue together but merge as the queue processes them, so they may land in separate groups rather than all at once.
 
+### n8n CI and stack hygiene
+
+Every push, cascading rebase, or bottom-PR merge triggers CI on every active PR above it. Follow these rules to avoid quadratic CI churn:
+
+1. **Keep active (ready-for-review) layers in a stack to 3–5 PRs.** Keep later WIP layers local with `gh stack add` or in draft until lower layers are close to landing. Upper-stack drafts do not run CI, while deep chains of ready-for-review PRs trigger quadratic CI fan-out on rebases and partial merges.
+2. **Batch fixes before pushing.** Apply review fixes across lower branches, run `gh stack rebase --no-trunk`, and run `gh stack push` once. Do not push after every single comment.
+3. **Avoid unnecessary trunk rebases mid-review.** Rebase onto `master` only to resolve a conflict or right before merge.
+4. **Batch-merge approved layers.** When multiple consecutive layers are approved, merge from the highest approved PR (`gh stack merge <top-approved-pr> --yes`) instead of merging one PR at a time. Each 1-by-1 merge triggers a cascading rebase and new CI runs on every open PR above it.
+5. **Know how n8n PR CI treats drafts:**
+   - Upper-stack draft PRs (draft + non-trunk base) skip `ci-pull-requests.yml` unless labeled `run-ci`.
+   - Bottom-of-stack and standalone draft PRs run build, lint, typecheck, unit, and DB tests, and skip E2E unless labeled `force-e2e`.
+   - Marking a PR ready for review (`ready_for_review`) runs full CI and E2E automatically.
+
 **Never do any of the following — each triggers an interactive prompt or TUI that will hang:**
 - ❌ `gh stack view` or `gh stack view --short` — always use `gh stack view --json`
 - ❌ `gh stack submit` without `--auto` — always use `gh stack submit --auto`

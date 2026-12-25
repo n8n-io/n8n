@@ -26,7 +26,7 @@ export class AppStorageCleanupTask implements SystemTask {
 		let after: string | undefined;
 		while (true) {
 			signal.throwIfAborted();
-			const ids = await this.apps.listIdsAfter(after);
+			const ids = await this.apps.listIdsAfter(after, {});
 			if (!ids.length) break;
 			for (const id of ids) {
 				try {

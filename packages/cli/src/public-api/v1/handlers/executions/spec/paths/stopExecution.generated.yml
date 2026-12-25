@@ -13,7 +13,7 @@ parameters:
       type: integer
       minimum: 1
     required: true
-    description: The ID of the execution.
+    description: The ID of the execution
     name: executionId
     in: path
 responses:
@@ -49,9 +49,9 @@ responses:
               description: The time at which the execution stopped. Absent when no stop time was recorded.
             finished:
               type: boolean
-              description: Whether the execution ran to completion. Use `status` instead.
               example: false
               deprecated: true
+              description: Whether the execution ran to completion. Use `status` instead.
             status:
               type: string
               enum:

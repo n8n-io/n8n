@@ -4,7 +4,10 @@ import { setActivePinia } from 'pinia';
 import { fireEvent } from '@testing-library/vue';
 import type { AgentCapabilitySummary, InlineAgentConfig } from '@n8n/api-types';
 import CanvasNodeAgent from './CanvasNodeAgent.vue';
-import { createCanvasNodeProvide } from '@/features/workflows/canvas/__tests__/utils';
+import {
+	createCanvasNodeProvide,
+	withVueFlowProvider,
+} from '@/features/workflows/canvas/__tests__/utils';
 import { CanvasNodeRenderType } from '@/features/workflows/canvas/canvas.types';
 import { inlineAgentToCapabilitySummary } from '@/features/agents/utils/inlineAgent';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -70,7 +73,7 @@ vi.mock('@/app/stores/workflowDocument.store', async (importOriginal) => {
 	};
 });
 
-const renderComponent = createComponentRenderer(CanvasNodeAgent, {
+const renderComponent = createComponentRenderer(withVueFlowProvider(CanvasNodeAgent), {
 	global: {
 		stubs: {
 			CredentialIcon: true,
@@ -157,6 +160,32 @@ describe('CanvasNodeAgent', () => {
 		const { getByTestId } = renderWithAgent('agent-1');
 
 		expect(getByTestId('canvas-node-agent')).not.toHaveClass('restricted');
+	});
+
+	it('renders no status ring while the node is idle', () => {
+		const { getByTestId } = renderWithAgent('agent-1');
+
+		expect(getByTestId('canvas-node-agent').querySelector('.statusRing')).toBeNull();
+	});
+
+	it.each([
+		['running', { running: true }],
+		['waiting', { running: false, status: 'waiting' as const }],
+	])('renders the status ring while the node is %s', (state, execution) => {
+		const { getByTestId } = renderComponent({
+			global: {
+				provide: createCanvasNodeProvide({
+					data: {
+						type: 'n8n-nodes-base.messageAnAgent',
+						execution,
+						render: { type: CanvasNodeRenderType.Agent, options: { agentSource: 'inline' } },
+					},
+				}),
+			},
+		});
+
+		expect(getByTestId('canvas-node-agent')).toHaveClass(state);
+		expect(getByTestId('canvas-node-agent').querySelector('.statusRing')).not.toBeNull();
 	});
 
 	it('shows the embedded picker and emits update when an agent is selected (empty state)', async () => {

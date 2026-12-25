@@ -6,17 +6,24 @@ import type {
 	ResumeOptions,
 	RunOptions,
 	SideCallUsageReport,
+	ThreadTitleUpdate,
 	StreamChunk,
 } from '@n8n/agents';
-import type { AgentBackgroundJobSignal } from '@n8n/api-types';
+import { runWithModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
+import type { AgentBackgroundJobSignal, ToolCallSimulation } from '@n8n/api-types';
+import type { OperationContext } from '@n8n/db';
+import type { Principal } from '@n8n/permissions';
 import { Logger } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 
 import type { AgentChatSurface, AgentSessionMode } from './utils/agent-thread-access';
+import { isAgentExecutionInterrupted } from './agent-execution-interrupted.error';
 import { AgentExecutionRecordingError } from './agent-execution-recording.error';
 import { AgentTurnAlreadyRunningError } from './agent-turn-already-running.error';
+import { AgentTurnTimeoutError } from './agent-turn-timeout.error';
 import { AgentChatExecutionService } from './agent-chat-execution.service';
 import { SESSION_STOPPED_REASON } from './agent-session-stop-reason';
 import { AgentKnowledgeUsageTracker } from './agent-knowledge-usage-tracker';
@@ -39,6 +46,8 @@ import {
 } from './agent-execution.service';
 import { ExecutionRecorder } from './execution-recorder';
 import type { ToolRegistry } from './tool-registry';
+import { withChatScope } from '../mcp-guard/chat-scope';
+import { withAgentAccount } from './utils/run-operation-context';
 import { streamAgentChunks } from './utils/agent-stream';
 import { MAX_ITERATIONS_STOPPED_MESSAGE } from './utils/fatal-session-outcome';
 import { createAttributionTracker } from './utils/mcp-attribution';
@@ -60,6 +69,13 @@ export type AgentTurnRequest = { recording: StartExecutionParams } & (
 );
 
 interface ExecuteTurnConfig {
+	/** The `ctx` of this run. The runtime passes it to tool handlers as the host context. */
+	ctx?: OperationContext;
+	/**
+	 * The agent's service account, for a published run. The run then acts as this
+	 * account: `ctx.security` names it.
+	 */
+	agentAccount?: Principal;
 	admittedExecution?: AgentExecutionAdmission;
 	onAdmitted?: () => Promise<void>;
 	/** Runs when the agent runtime starts. An abort before it means the agent did not run. */
@@ -68,6 +84,11 @@ interface ExecuteTurnConfig {
 	toolRegistry: ToolRegistry;
 	mcpServerAttributions: Map<string, string>;
 	context: RecordingContext;
+	/**
+	 * The memory resource of the files that the turn stores from its sandbox.
+	 * A system chat sets it, because it reads its files by resource.
+	 */
+	fileResourceId?: string;
 	prepare: () => Promise<AgentTurnRequest>;
 	backgroundJobSignal?: AgentBackgroundJobSignal;
 	/** The chat surface this turn runs under. Undefined for integrations and tasks. */
@@ -76,6 +97,8 @@ interface ExecuteTurnConfig {
 	acceptsSteering?: boolean;
 	/** Adds one host instruction when the agent tries to stop. See `AgentCompletingBoundaryHook`. */
 	onCompletingBoundary?: AgentCompletingBoundaryHook;
+	/** More fields for the model calls of the turn. See `SystemAgentTurnHandle.modelCallContext`. */
+	modelCallContext?: Required<Pick<ModelCallContext, 'workflowId' | 'executionId'>>;
 	/**
 	 * The controller of the chat turn. Defaults to a new controller. A cancel
 	 * aborts it, and the caller can abort it to stop the turn at any time. The
@@ -100,6 +123,8 @@ interface ExecuteTurnConfig {
 	formatError?: (error: unknown) => Promise<FormattedTurnError | undefined>;
 	/** Called once with the recorder of the turn, so that a host can record its own events. */
 	onRecorderCreated?: (recorder: ExecutionRecorder) => void;
+	/** Reads the test-run route of a settled tool call so the timeline persists it. */
+	getToolSimulation?: (toolCallId: string) => ToolCallSimulation | undefined;
 }
 
 interface TurnExecutionState {
@@ -144,6 +169,7 @@ export class AgentTurnExecutionService {
 		private readonly toolApprovalService: AgentToolApprovalService,
 		private readonly knowledgeUsageTracker: AgentKnowledgeUsageTracker,
 		private readonly sandboxFiles: AgentSandboxFilesService,
+		private readonly eventService: EventService,
 	) {}
 
 	async getSessionMode(threadId: string): Promise<AgentSessionMode> {
@@ -205,21 +231,27 @@ export class AgentTurnExecutionService {
 				return;
 			}
 
-			state.executionError = error;
-			const formatted = await config.formatError?.(error);
-			recorder.record({ type: 'error', error: formatted?.message ?? error });
+			// The runtime throws a plain abort error when this process interrupts the
+			// turn, for example at shutdown. Throw the reason instead, so callers can
+			// tell the user that the turn was interrupted, also from a worker.
+			const reason: unknown = turn?.options.abortSignal?.reason;
+			const thrown =
+				isAgentExecutionInterrupted(reason) && !isAgentExecutionInterrupted(error) ? reason : error;
+			state.executionError = thrown;
+			const formatted = await config.formatError?.(thrown);
+			recorder.record({ type: 'error', error: formatted?.message ?? thrown });
 			recorder.record({ type: 'finish', finishReason: 'error' });
-			throw error;
+			throw thrown;
 		} finally {
 			this.sandboxFiles.untrackRun(threadId, activeRun);
 			chatControl?.dispose();
 			if (turn && state.executionId) {
 				try {
 					await this.settleTurn(turn, config, recorder, state.executionId, state, chatControl);
-					await config.onSettled?.(recorder.suspended);
 				} finally {
 					await this.messageQueue.settle(config.context.threadId, state.executionId);
 				}
+				await config.onSettled?.(recorder.suspended);
 			}
 		}
 	}
@@ -257,12 +289,41 @@ export class AgentTurnExecutionService {
 		};
 	}
 
+	/** The `ctx` that the tools of this run get. A published run acts as the agent's account. */
+	private runOperationContext(config: ExecuteTurnConfig): OperationContext {
+		const ctx = config.ctx ?? {};
+		return config.agentAccount ? withAgentAccount(ctx, config.agentAccount) : ctx;
+	}
+
+	/** Audit one event for each published run. A resume continues the run, so it sends none. */
+	private emitRunStarted(
+		turn: AgentTurnRequest,
+		config: ExecuteTurnConfig,
+		state: TurnExecutionState,
+		runId: string,
+	) {
+		if (!config.agentAccount) return;
+		const { source, taskId } = turn.recording;
+		const requesterId = config.ctx?.requester?.id;
+		this.eventService.emit('agent-run-started', {
+			serviceAccountId: config.agentAccount.id,
+			agentId: config.context.agentId,
+			projectId: config.context.projectId,
+			runId,
+			...(state.executionId !== undefined && { executionId: state.executionId }),
+			...(source !== undefined && { source }),
+			...(taskId !== undefined && { taskId }),
+			...(requesterId !== undefined && { requesterId }),
+		});
+	}
+
 	private async startTurn(
 		turn: AgentTurnRequest,
 		config: ExecuteTurnConfig,
 		recorder: ExecutionRecorder,
 		state: TurnExecutionState,
 	): Promise<ReadableStream<StreamChunk>> {
+		turn.options.hostContext = this.runOperationContext(config);
 		turn.options.approvalContext = await this.toolApprovalService.createContext(
 			turn.recording,
 			config.toolRegistry,
@@ -271,21 +332,32 @@ export class AgentTurnExecutionService {
 		if (turn.type === 'start') {
 			state.executionStarted = true;
 			config.onRuntimeStarted?.();
-			const started = await config.agentInstance.stream(turn.input, turn.options);
+			// The guard of test runs gives each chat its own simulated tenant, see mcp-guard/chat-scope.ts.
+			const started = await withChatScope(
+				config.context.threadId,
+				async () => await config.agentInstance.stream(turn.input, turn.options),
+				config.context.agentId,
+			);
 			state.runId = started.runId;
+			this.emitRunStarted(turn, config, state, started.runId);
 			return started.stream;
 		}
 
 		const { options, resumeData } = turn;
-		const resumed = await config.agentInstance.resume('stream', resumeData, {
-			...options,
-			onResumeClaimed: async () => {
-				state.executionStarted = true;
-				config.onRuntimeStarted?.();
-				recorder.recordHitlResponse(options.toolCallId, resumeData);
-				await options.onResumeClaimed?.();
-			},
-		});
+		const resumed = await withChatScope(
+			config.context.threadId,
+			async () =>
+				await config.agentInstance.resume('stream', resumeData, {
+					...options,
+					onResumeClaimed: async () => {
+						state.executionStarted = true;
+						config.onRuntimeStarted?.();
+						recorder.recordHitlResponse(options.toolCallId, resumeData);
+						await options.onResumeClaimed?.();
+					},
+				}),
+			config.context.agentId,
+		);
 		state.runId = resumed.runId;
 		return resumed.stream;
 	}
@@ -314,6 +386,20 @@ export class AgentTurnExecutionService {
 				continue;
 			}
 
+			// The runtime reports an abort mid-stream as a plain abort error chunk. When
+			// shutdown or a lost heartbeat interrupted the turn, report that reason
+			// instead, so the chat replies show the "send it again" text.
+			const abortReason = turn.options.abortSignal?.reason;
+			if (
+				chunk.type === 'error' &&
+				turn.options.abortSignal?.aborted &&
+				isAgentExecutionInterrupted(abortReason) &&
+				!isAgentExecutionInterrupted(chunk.error)
+			) {
+				const { isAbortError } = await import('@n8n/agents');
+				if (isAbortError(chunk.error)) chunk = { ...chunk, error: abortReason };
+			}
+
 			// Report requested stops consistently across chat and integration streams.
 			if (
 				(chunk.type === 'error' || chunk.type === 'finish') &&
@@ -330,6 +416,9 @@ export class AgentTurnExecutionService {
 			if (chunk.type === 'error') {
 				const formatted = await config.formatError?.(chunk.error);
 				recorder.record({ ...chunk, error: formatted?.message ?? chunk.error });
+			} else if (chunk.type === 'tool-result') {
+				const simulation = config.getToolSimulation?.(chunk.toolCallId);
+				recorder.record(simulation ? { ...chunk, simulation } : chunk);
 			} else {
 				recorder.record(chunk);
 			}
@@ -436,12 +525,20 @@ export class AgentTurnExecutionService {
 	): Promise<boolean> {
 		if (state.executionError !== undefined) {
 			const { isAbortError } = await import('@n8n/agents');
-			if (!isAbortError(state.executionError)) return false;
+			// An interrupted turn reports the interrupt reason in place of its abort
+			// error, for the reply text only. It still ends as cancelled.
+			if (!isAbortError(state.executionError) && !isAgentExecutionInterrupted(state.executionError))
+				return false;
 		}
-		return (
-			turn.options.abortSignal?.aborted === true ||
-			(!state.receivedFinish && !recorder.suspended && recorder.getMessageRecord().error === null)
-		);
+		const signal = turn.options.abortSignal;
+		const completedOrSuspended = state.receivedFinish || recorder.suspended;
+		if (
+			signal?.aborted === true &&
+			!(completedOrSuspended && signal.reason instanceof AgentTurnTimeoutError)
+		) {
+			return true;
+		}
+		return !completedOrSuspended && recorder.getMessageRecord().error === null;
 	}
 
 	/** Store the new files of the sandbox `outputs/` before the turn ends, for each status. */
@@ -450,7 +547,12 @@ export class AgentTurnExecutionService {
 		const workspace = config.agentInstance.getWorkspace();
 		if (!workspace) return;
 		const { agentId, projectId, threadId } = config.context;
-		await this.sandboxFiles.syncOutputs(workspace, { agentId, projectId, threadId });
+		await this.sandboxFiles.syncOutputs(workspace, {
+			agentId,
+			projectId,
+			threadId,
+			...(config.fileResourceId ? { resourceId: config.fileResourceId } : {}),
+		});
 	}
 
 	/** Give the host the outcome of the turn before the record is final. */
@@ -522,6 +624,11 @@ export class AgentTurnExecutionService {
 			if (cause instanceof AgentTurnAlreadyRunningError) throw cause;
 			throw new AgentExecutionRecordingError({ phase: 'create', cause, executionError });
 		}
+	}
+
+	/** Aborts when the execution is stopped or runs longer than the turn time limit. */
+	getAbortSignal(executionId: string): AbortSignal {
+		return this.agentExecutionService.getAbortSignal(executionId);
 	}
 
 	async finalizeExecution(args: {
@@ -738,6 +845,14 @@ export class AgentTurnExecutionService {
 			};
 		}
 
+		if (turn.type === 'start' ? turn.options.persistence : turn.options.continuationInstruction) {
+			const backgroundCalls = await this.agentExecutionService.findBackgroundApprovalToolCalls(
+				config.context.agentId,
+				config.context.threadId,
+			);
+			if (backgroundCalls?.length) turn.options.pendingBackgroundToolCallIds = backgroundCalls;
+		}
+
 		const steer =
 			chatControl && config.acceptsSteering !== false
 				? async (boundary: AgentInputBoundary) => {
@@ -780,7 +895,51 @@ export class AgentTurnExecutionService {
 			void this.agentExecutionService.recordSideCallUsage(executionId, threadId, report);
 			await callerOnSideCallUsage?.(report);
 		};
-		return await this.startTurn(turn, config, recorder, state);
+		turn.options.onThreadTitle = this.threadTitleHandler(
+			config.context,
+			turn.options.onThreadTitle,
+		);
+		// The system chat runs the system agents of the n8n Assistant, such as the Assistant itself
+		// and self-healing. Their calls are recorded as Assistant calls. The agent ID tells which one.
+		const caller: Pick<ModelCallContext, 'callerType' | 'credential'> =
+			config.chatSurface === 'system'
+				? { callerType: 'instance-ai', credential: { managedBy: 'assistant' } }
+				: { callerType: 'agent' };
+		// Every model call of the turn, side calls included, is recorded for this agent and thread.
+		const modelCallContext: ModelCallContext = {
+			...caller,
+			projectId: config.context.projectId,
+			agentId: config.context.agentId,
+			threadId,
+			executionId,
+			userId: turn.recording.telemetry?.userId ?? chatControl?.userId,
+			// Last, so a workflow that the turn works on comes with its own execution.
+			...config.modelCallContext,
+		};
+		return await runWithModelCallContext(
+			modelCallContext,
+			async () => await this.startTurn(turn, config, recorder, state),
+		);
+	}
+
+	/**
+	 * The `onThreadTitle` callback of a recorded run. The SDK stores a generated
+	 * title beside the run. This copies it to the thread list as soon as it
+	 * exists, so open lists do not wait for the run to end. Every recorded run
+	 * must pass it: no other path copies the title to the thread list.
+	 */
+	threadTitleHandler(
+		context: { projectId: string; agentId: string; threadId: string },
+		callerOnThreadTitle?: (update: ThreadTitleUpdate) => void | Promise<void>,
+	): (update: ThreadTitleUpdate) => Promise<void> {
+		return async (update) => {
+			await this.agentExecutionService.applyGeneratedTitle(
+				context,
+				update.title,
+				update.emoji ?? null,
+			);
+			await callerOnThreadTitle?.(update);
+		};
 	}
 
 	private *streamStartTurnNotices(

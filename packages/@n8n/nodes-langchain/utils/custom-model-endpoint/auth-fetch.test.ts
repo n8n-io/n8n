@@ -1,6 +1,6 @@
 import type { ICredentialDataDecryptedObject, INode, NodeEgressFilter } from 'n8n-workflow';
 
-import { createCustomModelEndpointAuthFetch } from './auth-fetch';
+import { createCustomModelEndpointAuthFetch, createEndpointAuthFetch } from './auth-fetch';
 import type { CustomModelEndpointFetchContext } from './auth-fetch';
 import type { EndpointCredential, LoginMethod } from './types';
 
@@ -42,7 +42,7 @@ function authFetchFor(
 		credential?: ICredentialDataDecryptedObject;
 		egressFilter?: NodeEgressFilter;
 		responses?: Response[];
-		requestHeaders?: Record<string, string>;
+		contextHeaders?: Record<string, string>;
 	} = {},
 ) {
 	const { calls, fetchImpl } = recordingFetch(overrides.responses);
@@ -50,7 +50,7 @@ function authFetchFor(
 		endpoint,
 		egressFilter: overrides.egressFilter ?? allowAll,
 		baseFetch: fetchImpl,
-		requestHeaders: overrides.requestHeaders,
+		contextHeaders: overrides.contextHeaders,
 	});
 	return { calls, authFetch };
 }
@@ -60,6 +60,46 @@ const redirectTo = (location: string) => new Response(null, { status: 302, heade
 const restrictedTo = (domains: string): ICredentialDataDecryptedObject => ({
 	allowedHttpRequestDomains: 'domains',
 	allowedDomains: domains,
+});
+
+describe('createEndpointAuthFetch', () => {
+	const endpoint: EndpointCredential = {
+		baseUrl: 'https://gateway.example.com/v1',
+		login: {
+			type: 'oauth2',
+			tokenUrl: 'https://login.example.com/token',
+			clientId: 'client',
+			clientSecret: 'secret',
+			scope: '',
+			sendCredentialsIn: 'header',
+		},
+		gatewayHeaders: { 'x-team': 'platform' },
+	};
+
+	it('signs a request with the token of the source and the gateway headers', async () => {
+		const baseFetch = vi.fn<typeof fetch>(async () => new Response('{}'));
+		const authFetch = createEndpointAuthFetch({
+			endpoint,
+			baseFetch,
+			tokenSource: { getToken: async () => 'token-1', forgetToken: () => {} },
+		});
+
+		await authFetch('https://gateway.example.com/v1/chat/completions', {
+			headers: { authorization: 'Bearer client-key' },
+		});
+
+		const sent = new Headers(baseFetch.mock.calls[0][1]?.headers);
+		expect(Object.fromEntries(sent)).toEqual({
+			authorization: 'Bearer token-1',
+			'x-team': 'platform',
+		});
+	});
+
+	it('needs a token source for an OAuth2 login', () => {
+		expect(() => createEndpointAuthFetch({ endpoint, baseFetch: vi.fn<typeof fetch>() })).toThrow(
+			'An OAuth2 login needs a token source',
+		);
+	});
 });
 
 describe('createCustomModelEndpointAuthFetch', () => {
@@ -97,7 +137,7 @@ describe('createCustomModelEndpointAuthFetch', () => {
 			{ type: 'header', name: 'X-Api-Key', prefix: 'Token', key: 'secret' },
 			{ 'X-Gateway-Team': 'platform' },
 		);
-		const { calls, authFetch } = authFetchFor(endpoint, { requestHeaders: { 'X-Run-Id': '42' } });
+		const { calls, authFetch } = authFetchFor(endpoint, { contextHeaders: { 'X-Run-Id': '42' } });
 
 		await authFetch(BASE_URL);
 
@@ -173,6 +213,140 @@ describe('createCustomModelEndpointAuthFetch', () => {
 			await authFetch(BASE_URL);
 
 			expect(seen).toEqual([BASE_URL, 'https://gateway.example.com/v2/chat']);
+		});
+	});
+
+	describe('an OAuth2 client credentials login', () => {
+		const TOKEN_URL = 'https://login.example.com/oauth2/token';
+		const oauth2 = endpointWith({
+			type: 'oauth2',
+			tokenUrl: TOKEN_URL,
+			clientId: 'client-1',
+			clientSecret: 'cs-9f2a71c4ab',
+			scope: '',
+			sendCredentialsIn: 'header',
+		});
+
+		function routedFetch(gatewayStatuses: number[]) {
+			const calls: Array<{ url: string; headers: Headers }> = [];
+			const statuses = [...gatewayStatuses];
+			let issued = 0;
+			const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
+				const url = input instanceof Request ? input.url : input.toString();
+				calls.push({ url, headers: new Headers(init?.headers ?? {}) });
+				if (url === TOKEN_URL) {
+					issued += 1;
+					return new Response(
+						JSON.stringify({ access_token: `tok-9f2a71c4ab-${issued}`, expires_in: 3600 }),
+						{
+							status: 200,
+						},
+					);
+				}
+				return new Response('{}', { status: statuses.shift() ?? 200 });
+			};
+			return { calls, fetchImpl: fetchImpl as unknown as typeof fetch };
+		}
+
+		const gatewayCalls = (calls: Array<{ url: string; headers: Headers }>) =>
+			calls.filter((c) => c.url !== TOKEN_URL);
+
+		it('sends the token it fetched from the login server', async () => {
+			const { calls, fetchImpl } = routedFetch([200]);
+			const authFetch = createCustomModelEndpointAuthFetch(
+				ctx,
+				{},
+				{
+					endpoint: oauth2,
+					egressFilter: allowAll,
+					baseFetch: fetchImpl,
+				},
+			);
+
+			await authFetch(BASE_URL);
+
+			expect(gatewayCalls(calls)[0].headers.get('authorization')).toBe('Bearer tok-9f2a71c4ab-1');
+		});
+
+		it('fetches a new token once when the gateway rejects the old one', async () => {
+			const { calls, fetchImpl } = routedFetch([401, 200]);
+			const authFetch = createCustomModelEndpointAuthFetch(
+				ctx,
+				{},
+				{
+					endpoint: oauth2,
+					egressFilter: allowAll,
+					baseFetch: fetchImpl,
+				},
+			);
+
+			const response = await authFetch(BASE_URL);
+
+			expect(response.status).toBe(200);
+			expect(gatewayCalls(calls).map((c) => c.headers.get('authorization'))).toEqual([
+				'Bearer tok-9f2a71c4ab-1',
+				'Bearer tok-9f2a71c4ab-2',
+			]);
+		});
+
+		it('still carries the gateway headers on the retry after a refresh', async () => {
+			const { calls, fetchImpl } = routedFetch([401, 200]);
+			const authFetch = createCustomModelEndpointAuthFetch(
+				ctx,
+				{},
+				{
+					endpoint: { ...oauth2, gatewayHeaders: { 'X-Tenant': 'acme' } },
+					egressFilter: allowAll,
+					baseFetch: fetchImpl,
+					contextHeaders: { 'x-n8n-workflow-id': 'wf-1' },
+				},
+			);
+
+			await authFetch(BASE_URL);
+
+			expect(
+				gatewayCalls(calls).map((c) => [
+					c.headers.get('x-tenant'),
+					c.headers.get('x-n8n-workflow-id'),
+				]),
+			).toEqual([
+				['acme', 'wf-1'],
+				['acme', 'wf-1'],
+			]);
+		});
+
+		it('gives up after the second rejection rather than looping', async () => {
+			const { calls, fetchImpl } = routedFetch([401, 401]);
+			const authFetch = createCustomModelEndpointAuthFetch(
+				ctx,
+				{},
+				{
+					endpoint: oauth2,
+					egressFilter: allowAll,
+					baseFetch: fetchImpl,
+				},
+			);
+
+			const response = await authFetch(BASE_URL);
+
+			expect(response.status).toBe(401);
+			expect(gatewayCalls(calls)).toHaveLength(2);
+		});
+
+		it('fails before reaching the gateway when the login server is not an allowed domain', async () => {
+			const { calls, fetchImpl } = routedFetch([200]);
+			const authFetch = createCustomModelEndpointAuthFetch(
+				ctx,
+				restrictedTo('gateway.example.com'),
+				{
+					endpoint: oauth2,
+					egressFilter: allowAll,
+					baseFetch: fetchImpl,
+				},
+			);
+
+			await expect(authFetch(BASE_URL)).rejects.toThrow('Domain not allowed');
+			expect(gatewayCalls(calls)).toHaveLength(0);
 		});
 	});
 });

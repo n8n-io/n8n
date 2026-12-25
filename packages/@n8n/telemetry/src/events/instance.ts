@@ -106,12 +106,48 @@ export const INSTANCE_TELEMETRY = defineTelemetryEvents({
 			smtp_set_up: z.boolean(),
 			ldap_allowed: z.boolean(),
 			saml_enabled: z.boolean(),
+			public_api_disabled: z
+				.boolean()
+				.describe('The operator switched the Public API off with N8N_PUBLIC_API_DISABLED'),
+			public_api_swagger_ui_disabled: z
+				.boolean()
+				.describe(
+					'The operator switched the Swagger UI of the Public API off with N8N_PUBLIC_API_SWAGGERUI_DISABLED',
+				),
 			license_plan_name: z.string(),
 			license_tenant_id: z.number(),
 			binary_data_s3: z
 				.boolean()
 				.describe('S3 binary data is selected, available and licensed, all three'),
 			multi_main_setup_enabled: z.boolean(),
+			worker_pools_enabled: z
+				.boolean()
+				.describe(
+					'The operator switched worker pools on with N8N_WORKER_POOLS_ENABLED. Pools also need a license, which is in the license features',
+				),
+			workflow_engine: z
+				.object({
+					engine_v2_enabled: z
+						.boolean()
+						.describe('The engine-v2 module is active, so workflows can run on engine v2'),
+					new_workflow_engine: z
+						.enum(['v1', 'v2'])
+						.describe(
+							'Engine a new workflow gets when its creator does not choose one. v2 only when engine_v2_enabled and N8N_ENGINE_DEFAULT_TYPE is v2',
+						),
+					engine_v2_mode: z
+						.enum(['in-process', 'remote'])
+						.optional()
+						.describe(
+							'Where the engine v2 data plane runs (N8N_ENGINE_MODE). Absent when engine_v2_enabled is false',
+						),
+				})
+				.describe('Workflow engine setup. Workflow counts by engine are on the pulse event'),
+			code_tasks_backend: z
+				.enum(['task-runners', 'sandbox'])
+				.describe(
+					'Backend that runs Code node tasks (N8N_CODE_TASKS_BACKEND). The task runners mode applies only to task-runners',
+				),
 			instance_ai: z
 				.object({
 					sandbox_enabled: z.boolean(),
@@ -149,6 +185,12 @@ export const INSTANCE_TELEMETRY = defineTelemetryEvents({
 				// JSON Schema. It reaches the warehouse as an ISO timestamp via JSON.stringify.
 				.unknown()
 				.describe('Date of the oldest workflow, absent when the instance has none'),
+			license_consumer_id: z
+				.string()
+				.optional()
+				.describe(
+					'License server consumer ID of the stored license, absent without a license or with an ephemeral one. Changes when the instance activates again',
+				),
 			otel: z.object({
 				enabled: z.boolean(),
 				include_node_spans: z.boolean(),

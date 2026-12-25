@@ -1,14 +1,8 @@
 import { DEFAULT_MISFIRE_GRACE_SECONDS, MAX_TIMER_DELAY_SECONDS, Time } from '@n8n/constants';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { Config, Env } from '../decorators';
-import { positiveIntSchema } from '../schemas';
-
-/**
- * A jitter ratio: a fraction in [0, 1). 0 disables jitter; 1 or above would
- * allow a zero or negative delay between ticks, so they are rejected.
- */
-const jitterRatioSchema = z.number({ coerce: true }).nonnegative().lt(1);
+import { jitterRatioSchema, positiveIntSchema } from '../schemas';
 
 /**
  * Configuration for the durable scheduler: the engine that runs time-based
@@ -253,12 +247,13 @@ export class SchedulerConfig {
 	triggerNodeMode: 'legacy' | 'new' = 'new';
 
 	/**
-	 * Whether nodes that poll on a schedule (e.g. checking an inbox or API on an
-	 * interval) are scheduled by the durable scheduler instead of n8n's
-	 * in-process timer. Off by default; requires {@link enabled} to also be on.
+	 * Whether poll triggers (nodes that check an inbox or API on an interval) run
+	 * on the durable scheduler, which also needs `N8N_SCHEDULER_ENABLED` and
+	 * `N8N_USE_WORKFLOW_PUBLICATION_SERVICE` on. Set to false to go back to n8n's
+	 * in-process timer. This variable will be removed in a future version.
 	 */
 	@Env('N8N_SCHEDULER_POLL_TRIGGERS_ENABLED')
-	enabledForPollTriggers: boolean = false;
+	enabledForPollTriggers: boolean = true;
 
 	/**
 	 * How long, in seconds, a single poll of an external source (an inbox, an API)
@@ -276,57 +271,38 @@ export class SchedulerConfig {
 	pollTimeoutSeconds: number = 45;
 
 	/**
-	 * Whether a poll trigger's cursor advance and the execution it produced are saved
-	 * together, atomically. When disabled, a crash between the two can leave a poll
-	 * pointing past items whose execution was never saved (or vice versa).
-	 *
-	 * Requires {@link enabled} and {@link enabledForPollTriggers} to also be on;
-	 * on its own it has no effect.
-	 *
-	 * The env var name keeps its historic `N8N_POLLER_` prefix from before this flag
-	 * moved into the scheduler config; it is referenced by the rollout plan, so do
-	 * not rename it mid-ramp.
+	 * Whether a poll trigger saves its cursor and the execution it produced
+	 * together, atomically, which also needs `N8N_SCHEDULER_ENABLED`,
+	 * `N8N_SCHEDULER_POLL_TRIGGERS_ENABLED` and
+	 * `N8N_USE_WORKFLOW_PUBLICATION_SERVICE` on. Set to false to save them
+	 * separately, so a crash between the two can leave a poll pointing past items
+	 * whose execution was never saved. This variable will be removed in a future
+	 * version.
 	 */
 	@Env('N8N_POLLER_DURABLE_CURSORS_ENABLED')
-	durableCursorsEnabled: boolean = false;
+	durableCursorsEnabled: boolean = true;
 
 	/**
-	 * Whether n8n's internal maintenance jobs (for example pruning old executions,
-	 * compacting insights data, or renewing the license) are scheduled by the
-	 * durable scheduler instead of n8n's in-process timers. Off by default;
-	 * requires {@link enabled} to also be on.
+	 * Whether the durable scheduler runs agent scheduled tasks instead of n8n's
+	 * in-process timer. Requires `N8N_SCHEDULER_ENABLED` to also be on. Set to
+	 * false to keep agent scheduled tasks on the in-process timer. This variable
+	 * will be removed in a future version.
 	 *
-	 * In a multi-instance setup, only turn this on once every instance runs a
-	 * version of n8n that supports it. While older and newer versions run side by
-	 * side (for example during a rolling deploy), the older instances still run
-	 * these jobs on their own timers, so the same job could run twice at the
-	 * same time.
-	 *
-	 * Give every instance the same value, and the same {@link enabled}.
-	 */
-	@Env('N8N_SCHEDULER_SYSTEM_TASKS_ENABLED')
-	enabledForSystemTasks: boolean = false;
-
-	/**
-	 * Whether the durable scheduler runs agent scheduled tasks instead of the
-	 * in-process timer of n8n. Off by default. Requires {@link enabled} to also
-	 * be on.
-	 *
-	 * In a multi-instance setup, turn this on only when every instance runs a
-	 * version of n8n that supports it. While older and newer versions run side by
-	 * side (for example during a rolling deploy), the older leader still runs
-	 * these tasks on its own timer. Then the same task can run twice.
-	 *
-	 * Give every main the same value. A main that starts with this flag off
-	 * removes the durable agent-task jobs, also the ones that a main with the
-	 * flag on has created.
+	 * Give every main instance the same value and the same
+	 * `N8N_SCHEDULER_ENABLED`. A main instance that starts with this flag off
+	 * removes durable agent-task jobs, including ones created by a main instance
+	 * with the flag on. During a rolling upgrade from a version where this flag
+	 * is off (including the previous default), older leaders still run these
+	 * tasks on their own timer, so a task can run twice. If an older main
+	 * instance starts during the rollout, it removes those durable jobs, so
+	 * restart the new main instances after the rollout finishes.
 	 *
 	 * The two schedulers differ on a DST spring-forward: a time inside the
-	 * skipped hour runs at the moment the clock jumps on the in-process timer,
-	 * and shifts forward by the skipped hour on the durable scheduler.
+	 * skipped hour runs when the clock jumps on the in-process timer, and shifts
+	 * forward by the skipped hour on the durable scheduler.
 	 */
 	@Env('N8N_SCHEDULER_AGENT_TASKS_ENABLED')
-	enabledForAgentTasks: boolean = false;
+	enabledForAgentTasks: boolean = true;
 
 	/**
 	 * How many times a scheduled run may be reclaimed (for example after a crash)

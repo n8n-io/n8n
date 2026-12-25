@@ -546,7 +546,7 @@ function onOptionMouseEnter(idx: number) {
 						icon-only
 						:disabled="isFirstQuestion"
 						data-test-id="plan-mode-pagination-back"
-						aria-label="Previous question"
+						:aria-label="i18n.baseText('aiAssistant.builder.planMode.questions.previousQuestion')"
 						@click="goToPrevious"
 					>
 						<N8nIcon icon="chevron-left" size="xsmall" />
@@ -562,7 +562,7 @@ function onOptionMouseEnter(idx: number) {
 						icon-only
 						:disabled="isLastQuestion"
 						data-test-id="plan-mode-pagination-forward"
-						aria-label="Next question"
+						:aria-label="i18n.baseText('aiAssistant.builder.planMode.questions.nextQuestion')"
 						@click="goToNextWithoutAnswer"
 					>
 						<N8nIcon icon="chevron-right" size="xsmall" />
@@ -597,6 +597,8 @@ function onOptionMouseEnter(idx: number) {
 </template>
 
 <style lang="scss" module>
+@use '@/features/ai/shared/styles/question-option-rows' as questionOptions;
+
 .wrapper {
 	display: flex;
 	flex-direction: column;
@@ -650,23 +652,7 @@ function onOptionMouseEnter(idx: number) {
 		opacity: 1;
 	}
 
-	&.activeSelected {
-		background-color: var(--color--primary);
-
-		.numberBadge {
-			background-color: var(--color--orange-400);
-			color: white;
-		}
-
-		.optionLabel {
-			color: white;
-		}
-
-		.arrowIndicator {
-			opacity: 1;
-			color: white;
-		}
-	}
+	@include questionOptions.active-selected;
 
 	&:disabled {
 		color: var(--color--text--tint-1);

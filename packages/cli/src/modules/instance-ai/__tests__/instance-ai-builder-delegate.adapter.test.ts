@@ -1,4 +1,5 @@
 import type { BuiltTool, CredentialProvider } from '@n8n/agents';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import type { InstanceAiCredentialService } from '@n8n/instance-ai';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -8,7 +9,6 @@ import type { AgentContextService } from '@/modules/agents/agent-context.service
 import type { AgentDraftService } from '@/modules/agents/agent-draft.service';
 import type { AgentsBuilderService } from '@/modules/agents/builder/agents-builder.service';
 import { builderTelemetrySessionProperties } from '@/modules/agents/builder/builder-session';
-import type { Telemetry } from '@/telemetry';
 
 import { InstanceAiBuilderDelegateAdapterService } from '../instance-ai-builder-delegate.adapter';
 
@@ -26,9 +26,9 @@ function setup(options: { useEvalModelCatalog?: boolean } = {}) {
 	const builder = mock<AgentsBuilderService>();
 	const drafts = mock<AgentDraftService>();
 	const context = mock<AgentContextService>();
-	const telemetry = mock<Telemetry>();
+	const telemetry = mock<TelemetryProxy>();
 	const user = mock<User>({ id: 'user-1' });
-	const providerFor = vi.fn(() => mock<CredentialProvider>());
+	const providerFor = vi.fn((_agentId: string) => mock<CredentialProvider>());
 	const credentials = mock<InstanceAiCredentialService>();
 	const service = new InstanceAiBuilderDelegateAdapterService(builder, drafts, context, telemetry);
 	const delegate = service.createDelegate(user, 'project-1', providerFor, credentials, options);
@@ -116,6 +116,23 @@ describe('InstanceAiBuilderDelegateAdapterService', () => {
 			...expected,
 			outcome: 'skipped',
 		});
+	});
+
+	it("lists Agent credentials from the target Agent's credential provider", async () => {
+		const { builder, delegate, user, providerFor, credentials } = setup();
+		const listed = [{ id: 'cred-1', name: 'Team Slack', type: 'slackApi' }];
+		builder.listSetupCredentials.mockResolvedValue(listed);
+
+		await expect(delegate.listAgentCredentials?.('agent-1', 'slackApi')).resolves.toBe(listed);
+
+		expect(providerFor).toHaveBeenCalledWith('agent-1');
+		expect(builder.listSetupCredentials).toHaveBeenCalledWith(
+			user,
+			'project-1',
+			providerFor.mock.results[0].value,
+			'slackApi',
+		);
+		expect(credentials.list).not.toHaveBeenCalled();
 	});
 
 	it('creates the agent inside the Assistant session, so the creation event carries it', async () => {

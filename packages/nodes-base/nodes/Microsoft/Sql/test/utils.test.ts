@@ -1,15 +1,17 @@
 import { Request } from 'mssql';
 import type { IResult } from 'mssql';
 import type mssql from 'mssql';
-import type { IDataObject, IExecuteFunctions, INodeExecutionData } from 'n8n-workflow';
+import type { IDataObject, IExecuteFunctions, INode, INodeExecutionData } from 'n8n-workflow';
 
 import type { MockInstance } from 'vitest';
 
 import {
+	bindQueryParameters,
 	configurePool,
 	copyInputItem,
 	createTableStruct,
 	deleteOperation,
+	describeConnectionError,
 	escapeIdentifier,
 	escapeTableName,
 	executeSqlQueryAndPrepareResults,
@@ -528,6 +530,35 @@ describe('MSSQL tests', () => {
 
 			expect(querySpy).toHaveBeenCalledWith('SELECT * FROM users');
 		});
+
+		it('should pass a [bracketed] identifier containing $1 through unchanged when no values are set', async () => {
+			const pool = { request: () => new Request() } as any as mssql.ConnectionPool;
+			await executeSqlQueryAndPrepareResults.call(
+				thisArg,
+				pool,
+				'SELECT * FROM [Company$1]',
+				0,
+				[],
+			);
+
+			expect(querySpy).toHaveBeenCalledWith('SELECT * FROM [Company$1]');
+		});
+	});
+
+	describe('bindQueryParameters', () => {
+		const node = { name: 'Microsoft SQL' } as unknown as INode;
+
+		it('should not throw for a $N inside a [bracketed] identifier when no values are set', () => {
+			expect(bindQueryParameters(node, new Request(), 'SELECT * FROM [Company$1]')).toBe(
+				'SELECT * FROM [Company$1]',
+			);
+		});
+
+		it('should throw naming the unbound placeholder outside the [bracketed] identifier', () => {
+			expect(() =>
+				bindQueryParameters(node, new Request(), '[Co$Tbl$9] WHERE a = $1 AND b = $2', ['x']),
+			).toThrow('The query references $2, but only 1 query parameter(s) are set');
+		});
 	});
 
 	describe('escapeIdentifier', () => {
@@ -609,6 +640,54 @@ describe('MSSQL tests', () => {
 		it('should set missing properties to null', () => {
 			const item = makeItem({ id: 1 });
 			expect(copyInputItem(item, ['id', 'name'])).toEqual({ id: 1, name: null });
+		});
+	});
+
+	describe('describeConnectionError', () => {
+		// The shape of the mssql ConnectionError that pool.connect() rejects with.
+		const driverError = (code: string, cause?: unknown) =>
+			Object.assign(new Error('Failed to connect to db.example:1433'), {
+				code,
+				originalError: new Error('Failed to connect to db.example:1433', { cause }),
+			});
+
+		it.each([
+			[
+				'a refused connection',
+				driverError(
+					'ESOCKET',
+					new AggregateError([
+						new Error('connect ECONNREFUSED ::1:1433'),
+						new Error('connect ECONNREFUSED 127.0.0.1:1433'),
+					]),
+				),
+				'Error code: ESOCKET. Cause: connect ECONNREFUSED ::1:1433; connect ECONNREFUSED 127.0.0.1:1433',
+			],
+			[
+				'an unknown host',
+				driverError('ESOCKET', new Error('getaddrinfo ENOTFOUND db.example')),
+				'Error code: ESOCKET. Cause: getaddrinfo ENOTFOUND db.example',
+			],
+			['a timeout', driverError('ETIMEOUT'), 'Error code: ETIMEOUT'],
+			['a login failure', driverError('ELOGIN'), 'Error code: ELOGIN'],
+			[
+				// The pool's `error` event rejects with the tedious error, which has no `originalError`.
+				'an unwrapped tedious error',
+				Object.assign(
+					new Error('Connection lost - read ECONNRESET', { cause: new Error('read ECONNRESET') }),
+					{ code: 'ESOCKET' },
+				),
+				'Error code: ESOCKET. Cause: read ECONNRESET',
+			],
+			[
+				'a cause that is not an error',
+				driverError('ESOCKET', 'socket closed'),
+				'Error code: ESOCKET',
+			],
+			['an error without driver details', new Error('Connection failed'), undefined],
+			['a value that is not an error', 'Connection failed', undefined],
+		])('should describe %s', (_, error, expected) => {
+			expect(describeConnectionError(error)).toBe(expected);
 		});
 	});
 });

@@ -20,5 +20,8 @@ export type NodeTypeAvailability = {
 	optInAvailable?: boolean;
 };
 
-/** Response of `GET /projects/:projectId/available-types`. */
+/**
+ * Response of `GET /projects/:projectId/available-types` and
+ * `GET /workflows/:workflowId/available-types`.
+ */
 export type AvailableTypesResponse = NodeTypeAvailability[];

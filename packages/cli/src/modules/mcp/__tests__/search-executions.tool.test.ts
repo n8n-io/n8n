@@ -1,11 +1,12 @@
+import { TelemetryProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { User } from '@n8n/db';
 import type { ExecutionSummary } from 'n8n-workflow';
 import type { Mock } from 'vitest';
+import z from 'zod';
 
 import { encodeExecutionCursor } from '@/executions/execution-cursor';
 import { ExecutionListService } from '@/executions/execution-list.service';
-import { Telemetry } from '@/telemetry';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { createSearchExecutionsTool } from '../tools/search-executions.tool';
@@ -30,7 +31,7 @@ describe('search-executions MCP tool', () => {
 	const time = '2026-09-07T12:00:00.000Z';
 	let executionListService: ExecutionListService;
 	let workflowFinderService: WorkflowFinderService;
-	let telemetry: Telemetry;
+	let telemetry: TelemetryProxy;
 
 	beforeEach(() => {
 		executionListService = mockInstance(ExecutionListService, {
@@ -53,7 +54,7 @@ describe('search-executions MCP tool', () => {
 				settings: { availableInMCP: true },
 			}),
 		});
-		telemetry = mockInstance(Telemetry, {
+		telemetry = mockInstance(TelemetryProxy, {
 			track: vi.fn(),
 		});
 	});
@@ -117,6 +118,42 @@ describe('search-executions MCP tool', () => {
 		});
 	});
 
+	test('returns ISO strings for Date and string values, and null for missing values', async () => {
+		(executionListService.findPageWithCount as Mock).mockResolvedValue({
+			results: [
+				createExecution({
+					id: uuid,
+					startedAt: new Date('2024-06-01T10:00:00.000Z'),
+					stoppedAt: new Date('2024-06-01T10:01:00.000Z'),
+					waitTill: new Date('2024-06-02T10:00:00.000Z'),
+				}),
+				createExecution({ id: 'exec-2' }),
+				createExecution({ id: 'exec-3', startedAt: null, stoppedAt: undefined }),
+			],
+			count: 3,
+			estimated: false,
+			nextCursor: null,
+		});
+		const tool = createTool();
+
+		const result = await tool.handler({} as never, {} as never);
+
+		const dates = {
+			startedAt: '2024-06-01T10:00:00.000Z',
+			stoppedAt: '2024-06-01T10:01:00.000Z',
+		};
+		expect(result.structuredContent).toMatchObject({
+			data: [
+				{ id: uuid, ...dates, waitTill: '2024-06-02T10:00:00.000Z' },
+				{ id: 'exec-2', ...dates, waitTill: null },
+				{ id: 'exec-3', startedAt: null, stoppedAt: null, waitTill: null },
+			],
+		});
+		expect(z.object(tool.config.outputSchema!).safeParse(result.structuredContent).success).toBe(
+			true,
+		);
+	});
+
 	test('filters by workflowId and validates MCP access', async () => {
 		await createTool().handler({ workflowId: 'wf-1' } as never, {} as never);
 
@@ -156,14 +193,21 @@ describe('search-executions MCP tool', () => {
 		await createTool().handler({ limit: 500 } as never, {} as never);
 
 		const query = (executionListService.findPageWithCount as Mock).mock.calls[0][0];
-		expect(query.range.limit).toBe(200);
+		expect(query.range.limit).toBe(100);
+	});
+
+	test('refuses a limit above the maximum in the input schema', () => {
+		const { inputSchema } = createTool().config;
+
+		expect(inputSchema?.limit.safeParse(100).success).toBe(true);
+		expect(inputSchema?.limit.safeParse(101).success).toBe(false);
 	});
 
 	test('uses default limit when not provided', async () => {
 		await createTool().handler({} as never, {} as never);
 
 		const query = (executionListService.findPageWithCount as Mock).mock.calls[0][0];
-		expect(query.range.limit).toBe(200);
+		expect(query.range.limit).toBe(100);
 	});
 
 	// The tool does not bound the page itself. It hands the decoded cursor over,
@@ -182,7 +226,7 @@ describe('search-executions MCP tool', () => {
 			position,
 		);
 		const query = (executionListService.findPageWithCount as Mock).mock.calls[0][0];
-		expect(query.range).toEqual({ limit: 200 });
+		expect(query.range).toEqual({ limit: 100 });
 	});
 
 	test('returns an error for an invalid cursor', async () => {

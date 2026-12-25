@@ -23,6 +23,8 @@ export async function createPool(
 		user: credentials.user,
 		password: credentials.password,
 		multipleStatements: true,
+		// Write values in a form that every SQL mode reads the same way
+		noBackslashEscapes: true,
 		supportBigNumbers: true,
 		decimalNumbers: false,
 	};
@@ -38,6 +40,9 @@ export async function createPool(
 			connectionOptions.ssl.cert = formatPemBlock(credentials.clientCertificate);
 			connectionOptions.ssl.key = formatPemBlock(credentials.clientPrivateKey);
 		}
+	} else {
+		// MySQL 8 needs the server's RSA key to sign in with caching_sha2_password when SSL is off
+		connectionOptions.allowPublicKeyRetrieval = true;
 	}
 
 	if (options?.nodeVersion && (options.nodeVersion as number) >= 2.1) {
@@ -48,8 +53,12 @@ export async function createPool(
 		connectionOptions.connectionLimit = options.connectionLimit as number;
 	}
 
-	if (options?.connectTimeout) {
-		connectionOptions.connectTimeout = options.connectTimeout as number;
+	const optionMs = Number(options?.connectionTimeout ?? 0) * 1000;
+	const connectTimeoutMs =
+		optionMs > 0 && Number.isFinite(optionMs) ? optionMs : credentials.connectTimeout;
+
+	if (connectTimeoutMs) {
+		connectionOptions.connectTimeout = connectTimeoutMs;
 	}
 
 	if (options?.largeNumbersOutput === 'text') {

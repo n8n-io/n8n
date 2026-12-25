@@ -1,13 +1,8 @@
-import type {
-	ICredentialsBase,
-	IExecutionBase,
-	IExecutionDb,
-	ITagBase,
-	IWorkflowDb,
-} from '@n8n/db';
+import type { ExecutionRunBy } from '@n8n/api-types';
+import type { ICredentialsBase, IExecutionBase, IExecutionDb, IWorkflowDb } from '@n8n/db';
 import type { AssignableGlobalRole } from '@n8n/permissions';
 import type { IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
-import type { Application, Response } from 'express';
+import type { Response } from 'express';
 import type {
 	ExecutionError,
 	ICredentialDataDecryptedObject,
@@ -16,23 +11,18 @@ import type {
 	IRun,
 	ITelemetryTrackProperties,
 	IWorkflowBase,
-	CredentialLoadingDetails,
 	WorkflowExecuteMode,
 	ExecutionStatus,
 	ExecutionSummary,
 	IWorkflowExecutionDataProcess,
 	IExecutionContext,
+	WorkflowExecutionCaller,
 	WorkflowExecutionSource,
 	ExecutionStorageLocation,
 } from 'n8n-workflow';
 import type PCancelable from 'p-cancelable';
 
-import type { ActiveWorkflowManager } from '@/active-workflow-manager';
-import type { ExternalHooks } from '@/external-hooks';
-
-export interface ICredentialsTypeData {
-	[key: string]: CredentialLoadingDetails;
-}
+import type { LicenseRenewalHealth } from '@/license';
 
 export interface ICredentialsOverwrite {
 	[key: string]: ICredentialDataDecryptedObject;
@@ -60,21 +50,8 @@ export interface ParsedCredentialsOverwrites {
 }
 
 // ----------------------------------
-//               tags
-// ----------------------------------
-
-export interface ITagToImport extends ITagBase {
-	createdAt?: string;
-	updatedAt?: string;
-}
-
-// ----------------------------------
 //            workflows
 // ----------------------------------
-
-export interface IWorkflowResponse extends IWorkflowBase {
-	id: string;
-}
 
 export interface IWorkflowVersionMetadata {
 	versionMetadata?: {
@@ -113,8 +90,6 @@ export type ICredentialsDecryptedDb = ICredentialsBase & ICredentialsDecrypted;
 
 export type ICredentialsDecryptedResponse = ICredentialsDecryptedDb;
 
-export type SaveExecutionDataType = 'all' | 'none';
-
 /** Payload for updating an execution. */
 export type UpdateExecutionPayload = Omit<IExecutionDb, 'id' | 'createdAt' | 'storedAt'>;
 
@@ -130,20 +105,19 @@ export interface IExecutionFlattedResponse extends IExecutionFlatted {
 	retryOf?: string;
 	/** See {@link IExecutionResponse.dataTooLargeToDisplay}. When true, `data` is empty. */
 	dataTooLargeToDisplay?: boolean;
+	/**
+	 * Who started this execution. `null` when no account started it. The controller
+	 * always sets it, so a missing value means a response from another endpoint.
+	 */
+	runBy?: ExecutionRunBy | null;
+	/** The account that started this execution. The controller replaces it with `runBy`. */
+	startedById?: string | null;
 }
 
 export interface IExecutionsListResponse {
 	count: number;
 	results: ExecutionSummary[];
 	estimated: boolean;
-}
-
-export interface ExecutionStopResult {
-	finished?: boolean;
-	mode: WorkflowExecuteMode;
-	startedAt: Date;
-	stoppedAt?: Date;
-	status: ExecutionStatus;
 }
 
 export interface IExecutionsCurrentSummary {
@@ -196,14 +170,6 @@ export interface IExecutingWorkflowData {
 	isQueueJob?: boolean;
 }
 
-export interface IActiveDirectorySettings {
-	enabled: boolean;
-}
-
-export interface IPackageVersions {
-	cli: string;
-}
-
 export interface IWorkflowErrorData {
 	[key: string]: any;
 	execution?: {
@@ -211,7 +177,8 @@ export interface IWorkflowErrorData {
 		url?: string;
 		retryOf?: string;
 		error: ExecutionError;
-		lastNodeExecuted: string;
+		/** Absent when the failed run has no failed node. */
+		lastNodeExecuted?: string;
 		mode: WorkflowExecuteMode;
 		executionContext?: IExecutionContext;
 	};
@@ -250,71 +217,15 @@ export interface IExecutionTrackProperties extends ITelemetryTrackProperties {
 	mock_data_sources?: string;
 	/** Number of credentials the run uses only through the acting user's own access. */
 	personal_credentials_count?: number;
-}
-
-export interface IAgentExecutionTrackProperties extends ITelemetryTrackProperties {
-	agent_id: string;
+	/** Mode that started the run, for example `webhook`. Absent when the run has no run data. */
+	execution_mode?: WorkflowExecuteMode;
+	/** Recorded trigger type. Absent when the execution starts without a trigger or has no record. */
+	trigger_node_type?: string;
 	/**
-	 * n8n user ID, present only when the agent run has direct n8n user context —
-	 * so in-app chat and manual task runs, but never chat integrations or cron.
+	 * The agent, parent workflow, public API call or Instance AI that started the run. Absent when
+	 * none did.
 	 */
-	user_id?: string;
-	run_type: AgentRunTelemetryType;
-	source?: string;
-	/**
-	 * Fresh user turns only. Resume continuations and delegated child runs do not
-	 * increment this count.
-	 */
-	message_count?: number;
-	/** AI SDK usage from agent, title, memory generation, and embedding calls. */
-	token_count?: number;
-	/** Tool invocations only. Resuming a suspended tool does not double-count it. */
-	tool_call_count?: number;
-}
-
-export type AgentRunTelemetryType = 'test' | 'production';
-
-export type AgentTurnTelemetryStatus = 'succeeded' | 'failed';
-
-export type AgentTelemetryMemoryType =
-	| 'none'
-	| 'n8n'
-	| 'n8n_observational'
-	| 'n8n_episodic'
-	| 'n8n_observational_episodic';
-
-export interface IAgentConfigurationTelemetryProperties {
-	model: string | null;
-	channels: string[];
-	tool_types: string[];
-	tool_count: number;
-	num_skills: number;
-	memory_type: AgentTelemetryMemoryType;
-}
-
-export interface IAgentTurnFinishedTrackProperties extends ITelemetryTrackProperties {
-	agent_id: string;
-	user_id?: string;
-	/** Internal aggregation key only. This must never be emitted to telemetry. */
-	thread_id: string;
-	run_type: AgentRunTelemetryType;
-	source?: string;
-	/** Absent for saved agents; 'inline' for node-embedded agent definitions. */
-	agent_type?: 'inline';
-	turn_status: AgentTurnTelemetryStatus;
-	configuration: IAgentConfigurationTelemetryProperties;
-	latency_ms: number;
-	cost: number;
-	/**
-	 * Tokens for this turn only, from the same recorded usage as `cost` — so the
-	 * two reconcile. Narrower than the token count on `Agent execution count`,
-	 * which also covers LLM calls belonging to no turn.
-	 */
-	token_count: number;
-	tool_call_count: number;
-	/** Successful `load_skill` calls that activated a skill in this turn. */
-	skill_load_count?: number;
-	loaded_skill_ids?: string[];
+	execution_caller?: WorkflowExecutionCaller;
 }
 
 // ----------------------------------
@@ -336,7 +247,7 @@ export interface ILicenseReadResponse {
 	license: {
 		planId: string;
 		planName: string;
-	};
+	} & LicenseRenewalHealth;
 }
 
 export interface ILicensePostResponse extends ILicenseReadResponse {
@@ -346,11 +257,4 @@ export interface ILicensePostResponse extends ILicenseReadResponse {
 export interface Invitation {
 	email: string;
 	role: AssignableGlobalRole;
-}
-
-export interface N8nApp {
-	app: Application;
-	restEndpoint: string;
-	externalHooks: ExternalHooks;
-	activeWorkflowManager: ActiveWorkflowManager;
 }

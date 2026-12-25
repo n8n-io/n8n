@@ -105,7 +105,8 @@ test.describe(
 			expect(execution.status).toBe('success');
 			const after = flatted.parse(execution.data).resultData.runData.After[0].data.main[0][0];
 			expect(after.json.approved).toBe(true);
-			expect(await tap(api, approve, secret)).toBe(409);
+			// Engine v1 drops the per-wait approvalWaitId when the wait ends (404); engine v2 keeps the step record (409).
+			expect([404, 409]).toContain(await tap(api, approve, secret));
 		});
 	},
 );

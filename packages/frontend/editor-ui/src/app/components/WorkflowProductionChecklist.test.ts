@@ -11,7 +11,7 @@ import {
 import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
 import { useEvaluationStore } from '@/features/ai/evaluation.ee/evaluation.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { useWorkflowSettingsCache } from '@/app/composables/useWorkflowsCache';
+import { actionTypes, useWorkflowSettingsCache } from '@/app/composables/useWorkflowsCache';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useMessage } from '@/app/composables/useMessage';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -22,18 +22,37 @@ import type { SourceControlPreferences } from '@/features/integrations/sourceCon
 import {
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	WORKFLOW_ACTIVE_MODAL_KEY,
-	VIEWS,
 	MODAL_CONFIRM,
 	ERROR_WORKFLOW_DOCS_URL,
 	TIME_SAVED_DOCS_URL,
 	EVALUATIONS_DOCS_URL,
 	ERROR_TRIGGER_NODE_TYPE,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import { createTestNode } from '@/__tests__/mocks';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { MCP_DOCS_PAGE_URL, MCP_SETTINGS_VIEW } from '@n8n/frontend-module-mcp';
+import type { ChecklistCreditsItem } from '@/experiments/gatewayCreditsTopUpNudges/composables/useProductionChecklistCreditsItem';
+
+const gatewayCreditsItemMock = ref<ChecklistCreditsItem | null>(null);
+let gatewayCreditsWorkflowMock:
+	| { workflowId: () => string | undefined; nodes: () => unknown[]; isPublished: () => boolean }
+	| undefined;
+vi.mock(
+	'@/experiments/gatewayCreditsTopUpNudges/composables/useProductionChecklistCreditsItem',
+	() => ({
+		useProductionChecklistCreditsItem: (workflow: typeof gatewayCreditsWorkflowMock) => {
+			gatewayCreditsWorkflowMock = workflow;
+			return { item: gatewayCreditsItemMock };
+		},
+	}),
+);
+const openTopUpMock = vi.fn();
+vi.mock('@/app/composables/useAiGatewayTopUp', () => ({
+	useAiGatewayTopUp: () => ({ openTopUp: openTopUpMock }),
+}));
 
 vi.mock('vue-router', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('vue-router')>();
@@ -205,6 +224,73 @@ describe('WorkflowProductionChecklist', () => {
 		mockN8nSuggestedActionsProps = {};
 		mockN8nSuggestedActionsEmits = {};
 		mockEvaluationSetOutputsNodeExist.value = false;
+		gatewayCreditsItemMock.value = null;
+	});
+
+	describe('Gateway credits action', () => {
+		const creditsItem = {
+			title: 'Turn on auto top-up',
+			description: 'About 40 runs of this automation left.',
+			actionLabel: 'Set auto top-up',
+			variant: 'warning' as const,
+			completed: false,
+		};
+
+		it('lists the credits action first and opens the top-up flow', async () => {
+			gatewayCreditsItemMock.value = creditsItem;
+
+			renderComponent({ pinia: createTestingPinia() });
+			await vi.waitFor(() =>
+				expect(mockN8nSuggestedActionsProps.actions?.length).toBeGreaterThan(0),
+			);
+
+			expect(mockN8nSuggestedActionsProps.actions[0]).toEqual({
+				id: 'gatewayCredits',
+				...creditsItem,
+			});
+
+			// The item reads the open workflow.
+			expect(gatewayCreditsWorkflowMock?.isPublished()).toBe(true);
+			expect(gatewayCreditsWorkflowMock?.workflowId()).toBe(
+				workflowDocumentStoreRef.value?.workflowId,
+			);
+			expect(gatewayCreditsWorkflowMock?.nodes()).toEqual(workflowDocumentStoreRef.value?.allNodes);
+
+			expect(openTopUpMock).not.toHaveBeenCalled();
+			mockN8nSuggestedActionsEmits['action-click']('gatewayCredits');
+			await nextTick();
+			expect(openTopUpMock).toHaveBeenCalledWith({ source: 'production_checklist' });
+		});
+
+		it('hides the credits action when the user ignored it', async () => {
+			gatewayCreditsItemMock.value = creditsItem;
+			vi.mocked(workflowsCache.getMergedWorkflowSettings).mockResolvedValue({
+				suggestedActions: { gatewayCredits: { ignored: true } },
+			});
+
+			renderComponent({ pinia: createTestingPinia() });
+			await vi.waitFor(() => expect(workflowsCache.getMergedWorkflowSettings).toHaveBeenCalled());
+			await nextTick();
+
+			const ids = (mockN8nSuggestedActionsProps.actions ?? []).map(({ id }: { id: string }) => id);
+			expect(ids).not.toContain('gatewayCredits');
+		});
+
+		it('hides the checklist when the user ignored all items before the credits action existed', async () => {
+			gatewayCreditsItemMock.value = creditsItem;
+			const olderTypes = actionTypes.filter((type) => type !== 'gatewayCredits');
+			vi.mocked(workflowsCache.getMergedWorkflowSettings).mockResolvedValue({
+				suggestedActions: Object.fromEntries(olderTypes.map((type) => [type, { ignored: true }])),
+			});
+
+			const { container } = renderComponent({ pinia: createTestingPinia() });
+
+			await vi.waitFor(() =>
+				expect(
+					container.querySelector('[data-test-id="n8n-suggested-actions-stub"]'),
+				).not.toBeInTheDocument(),
+			);
+		});
 	});
 
 	describe('Action visibility', () => {
@@ -507,6 +593,7 @@ describe('WorkflowProductionChecklist', () => {
 					'timeSaved',
 					'workflow-mcp-access',
 					'instance-mcp-access',
+					'gatewayCredits',
 				]);
 				expect(telemetry.track).toHaveBeenCalledWith(
 					'user clicked ignore suggested actions for all workflows',
@@ -575,6 +662,212 @@ describe('WorkflowProductionChecklist', () => {
 			await vi.waitFor(() => {
 				expect(mockN8nSuggestedActionsProps.open).toBe(true);
 			});
+		});
+
+		it('should not open popover or record first activation when auto-open is disabled', async () => {
+			workflowsCache.getWorkflowSettings = vi.fn().mockResolvedValue({
+				suggestedActions: {},
+				firstActivatedAt: undefined,
+			});
+
+			workflowDocumentStoreRef.value?.setActiveState({
+				activeVersionId: null,
+				activeVersion: null,
+			});
+
+			renderComponent({ pinia: createTestingPinia(), props: { disableAutoOpen: true } });
+			await flushPromises();
+
+			workflowDocumentStoreRef.value?.setActiveState({
+				activeVersionId: 'v1',
+				activeVersion: null,
+			});
+			await flushPromises();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(mockN8nSuggestedActionsProps.open).toBe(false);
+			expect(workflowsCache.getWorkflowSettings).not.toHaveBeenCalled();
+			expect(workflowsCache.updateFirstActivatedAt).not.toHaveBeenCalled();
+		});
+
+		it('should open popover when auto-open is enabled after an activation while it was disabled', async () => {
+			workflowsCache.getWorkflowSettings = vi.fn().mockResolvedValue({
+				suggestedActions: {},
+				firstActivatedAt: undefined,
+			});
+
+			workflowDocumentStoreRef.value?.setActiveState({
+				activeVersionId: null,
+				activeVersion: null,
+			});
+
+			const { rerender } = renderComponent({
+				pinia: createTestingPinia(),
+				props: { disableAutoOpen: true },
+			});
+			await flushPromises();
+
+			workflowDocumentStoreRef.value?.setActiveState({
+				activeVersionId: 'v1',
+				activeVersion: null,
+			});
+			await flushPromises();
+
+			expect(workflowsCache.updateFirstActivatedAt).not.toHaveBeenCalled();
+
+			await rerender({ disableAutoOpen: false });
+
+			await vi.waitFor(() => {
+				expect(workflowsCache.updateFirstActivatedAt).toHaveBeenCalledWith(mockWorkflow.id);
+			});
+
+			await vi.waitFor(() => {
+				expect(mockN8nSuggestedActionsProps.open).toBe(true);
+			});
+		});
+
+		it('should not open popover when auto-open is enabled without an activation while it was disabled', async () => {
+			workflowsCache.getWorkflowSettings = vi.fn().mockResolvedValue({
+				suggestedActions: {},
+				firstActivatedAt: undefined,
+			});
+
+			workflowDocumentStoreRef.value?.setActiveState({
+				activeVersionId: null,
+				activeVersion: null,
+			});
+
+			const { rerender } = renderComponent({
+				pinia: createTestingPinia(),
+				props: { disableAutoOpen: true },
+			});
+			await flushPromises();
+
+			await rerender({ disableAutoOpen: false });
+			await flushPromises();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(mockN8nSuggestedActionsProps.open).not.toBe(true);
+			expect(workflowsCache.updateFirstActivatedAt).not.toHaveBeenCalled();
+		});
+
+		it('should defer the activation when auto-open is disabled while settings load', async () => {
+			let resolveSettings: (settings: object) => void = () => {};
+			workflowsCache.getWorkflowSettings = vi
+				.fn()
+				.mockReturnValueOnce(
+					new Promise((resolve) => {
+						resolveSettings = resolve;
+					}),
+				)
+				.mockResolvedValue({ firstActivatedAt: undefined });
+
+			workflowDocumentStoreRef.value?.setActiveState({
+				activeVersionId: null,
+				activeVersion: null,
+			});
+
+			const { rerender } = renderComponent({ pinia: createTestingPinia() });
+			await flushPromises();
+
+			workflowDocumentStoreRef.value?.setActiveState({
+				activeVersionId: 'v1',
+				activeVersion: null,
+			});
+			await flushPromises();
+			expect(workflowsCache.getWorkflowSettings).toHaveBeenCalledTimes(1);
+
+			await rerender({ disableAutoOpen: true });
+			resolveSettings({ firstActivatedAt: undefined });
+			await flushPromises();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(mockN8nSuggestedActionsProps.open).not.toBe(true);
+			expect(workflowsCache.updateFirstActivatedAt).not.toHaveBeenCalled();
+
+			await rerender({ disableAutoOpen: false });
+
+			await vi.waitFor(() => {
+				expect(mockN8nSuggestedActionsProps.open).toBe(true);
+			});
+			expect(workflowsCache.updateFirstActivatedAt).toHaveBeenCalledWith(mockWorkflow.id);
+		});
+
+		it('should defer the activation when auto-open is disabled before an open modal closes', async () => {
+			workflowsCache.getWorkflowSettings = vi.fn().mockResolvedValue({
+				firstActivatedAt: undefined,
+			});
+
+			const pinia = createTestingPinia();
+			uiStore = useUIStore(pinia);
+			// @ts-expect-error - mocking readonly property
+			uiStore.isAnyModalOpen = true;
+
+			workflowDocumentStoreRef.value?.setActiveState({
+				activeVersionId: null,
+				activeVersion: null,
+			});
+
+			const { rerender } = renderComponent({ pinia });
+			await flushPromises();
+
+			workflowDocumentStoreRef.value?.setActiveState({
+				activeVersionId: 'v1',
+				activeVersion: null,
+			});
+			await flushPromises();
+
+			await rerender({ disableAutoOpen: true });
+			// @ts-expect-error - mocking readonly property
+			uiStore.isAnyModalOpen = false;
+			await flushPromises();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(mockN8nSuggestedActionsProps.open).not.toBe(true);
+			expect(workflowsCache.updateFirstActivatedAt).not.toHaveBeenCalled();
+
+			await rerender({ disableAutoOpen: false });
+
+			await vi.waitFor(() => {
+				expect(mockN8nSuggestedActionsProps.open).toBe(true);
+			});
+			expect(workflowsCache.updateFirstActivatedAt).toHaveBeenCalledWith(mockWorkflow.id);
+		});
+
+		it('should record the first activation only when the popover opens after a modal closes', async () => {
+			workflowsCache.getWorkflowSettings = vi.fn().mockResolvedValue({
+				firstActivatedAt: undefined,
+			});
+
+			const pinia = createTestingPinia();
+			uiStore = useUIStore(pinia);
+			// @ts-expect-error - mocking readonly property
+			uiStore.isAnyModalOpen = true;
+
+			workflowDocumentStoreRef.value?.setActiveState({
+				activeVersionId: null,
+				activeVersion: null,
+			});
+
+			renderComponent({ pinia });
+			await flushPromises();
+
+			workflowDocumentStoreRef.value?.setActiveState({
+				activeVersionId: 'v1',
+				activeVersion: null,
+			});
+			await flushPromises();
+
+			expect(mockN8nSuggestedActionsProps.open).not.toBe(true);
+			expect(workflowsCache.updateFirstActivatedAt).not.toHaveBeenCalled();
+
+			// @ts-expect-error - mocking readonly property
+			uiStore.isAnyModalOpen = false;
+
+			await vi.waitFor(() => {
+				expect(mockN8nSuggestedActionsProps.open).toBe(true);
+			});
+			expect(workflowsCache.updateFirstActivatedAt).toHaveBeenCalledWith(mockWorkflow.id);
 		});
 
 		it('should not open popover automatically if workflow was previously activated', async () => {
@@ -749,6 +1042,17 @@ describe('WorkflowProductionChecklist', () => {
 
 				expect(mockN8nSuggestedActionsProps.open).toBe(false);
 				expect(workflowsCache.updateFirstActivatedAt).not.toHaveBeenCalled();
+			});
+
+			it('counts the workflow as published for the credits item once the publication is confirmed', async () => {
+				renderWithPublicationService();
+				await flushPromises();
+
+				publishOptimistically();
+				expect(gatewayCreditsWorkflowMock?.isPublished()).toBe(false);
+
+				workflowDocumentStoreRef.value?.setPublicationStatus({ status: 'published' });
+				expect(gatewayCreditsWorkflowMock?.isPublished()).toBe(true);
 			});
 
 			it('should open popover once the publication is confirmed', async () => {
@@ -927,6 +1231,197 @@ describe('WorkflowProductionChecklist', () => {
 				]);
 			});
 		});
+
+		it('should reactively update error workflow completion when workflow settings are saved', async () => {
+			renderComponent({ pinia: createTestingPinia() });
+			await flushPromises();
+
+			expect(mockN8nSuggestedActionsProps.actions).toEqual([
+				{
+					id: 'errorWorkflow',
+					title: 'workflowProductionChecklist.errorWorkflow.title',
+					description: 'workflowProductionChecklist.errorWorkflow.description',
+					moreInfoLink: ERROR_WORKFLOW_DOCS_URL,
+					completed: false,
+				},
+				{
+					id: 'timeSaved',
+					title: 'workflowProductionChecklist.timeSaved.title',
+					description: 'workflowProductionChecklist.timeSaved.description',
+					moreInfoLink: TIME_SAVED_DOCS_URL,
+					completed: false,
+				},
+			]);
+
+			workflowDocumentStoreRef.value?.setSettings({
+				executionOrder: 'v1',
+				errorWorkflow: 'error-workflow-id',
+			});
+			await nextTick();
+
+			expect(mockN8nSuggestedActionsProps.actions).toEqual([
+				{
+					id: 'errorWorkflow',
+					title: 'workflowProductionChecklist.errorWorkflow.title',
+					description: 'workflowProductionChecklist.errorWorkflow.description',
+					moreInfoLink: ERROR_WORKFLOW_DOCS_URL,
+					completed: true,
+				},
+				{
+					id: 'timeSaved',
+					title: 'workflowProductionChecklist.timeSaved.title',
+					description: 'workflowProductionChecklist.timeSaved.description',
+					moreInfoLink: TIME_SAVED_DOCS_URL,
+					completed: false,
+				},
+			]);
+
+			// Clearing the error workflow in settings strips DEFAULT before calling setSettings
+			workflowDocumentStoreRef.value?.setSettings({
+				executionOrder: 'v1',
+			});
+			await nextTick();
+
+			expect(mockN8nSuggestedActionsProps.actions).toEqual([
+				{
+					id: 'errorWorkflow',
+					title: 'workflowProductionChecklist.errorWorkflow.title',
+					description: 'workflowProductionChecklist.errorWorkflow.description',
+					moreInfoLink: ERROR_WORKFLOW_DOCS_URL,
+					completed: false,
+				},
+				{
+					id: 'timeSaved',
+					title: 'workflowProductionChecklist.timeSaved.title',
+					description: 'workflowProductionChecklist.timeSaved.description',
+					moreInfoLink: TIME_SAVED_DOCS_URL,
+					completed: false,
+				},
+			]);
+		});
+
+		it('should reactively update time saved completion when workflow settings are saved', async () => {
+			renderComponent({ pinia: createTestingPinia() });
+			await flushPromises();
+
+			expect(mockN8nSuggestedActionsProps.actions).toEqual([
+				{
+					id: 'errorWorkflow',
+					title: 'workflowProductionChecklist.errorWorkflow.title',
+					description: 'workflowProductionChecklist.errorWorkflow.description',
+					moreInfoLink: ERROR_WORKFLOW_DOCS_URL,
+					completed: false,
+				},
+				{
+					id: 'timeSaved',
+					title: 'workflowProductionChecklist.timeSaved.title',
+					description: 'workflowProductionChecklist.timeSaved.description',
+					moreInfoLink: TIME_SAVED_DOCS_URL,
+					completed: false,
+				},
+			]);
+
+			workflowDocumentStoreRef.value?.setSettings({
+				executionOrder: 'v1',
+				timeSavedPerExecution: 10,
+				timeSavedMode: 'fixed',
+			});
+			await nextTick();
+
+			expect(mockN8nSuggestedActionsProps.actions).toEqual([
+				{
+					id: 'errorWorkflow',
+					title: 'workflowProductionChecklist.errorWorkflow.title',
+					description: 'workflowProductionChecklist.errorWorkflow.description',
+					moreInfoLink: ERROR_WORKFLOW_DOCS_URL,
+					completed: false,
+				},
+				{
+					id: 'timeSaved',
+					title: 'workflowProductionChecklist.timeSaved.title',
+					description: 'workflowProductionChecklist.timeSaved.description',
+					moreInfoLink: TIME_SAVED_DOCS_URL,
+					completed: true,
+				},
+			]);
+
+			workflowDocumentStoreRef.value?.setSettings({
+				executionOrder: 'v1',
+			});
+			await nextTick();
+
+			expect(mockN8nSuggestedActionsProps.actions).toEqual([
+				{
+					id: 'errorWorkflow',
+					title: 'workflowProductionChecklist.errorWorkflow.title',
+					description: 'workflowProductionChecklist.errorWorkflow.description',
+					moreInfoLink: ERROR_WORKFLOW_DOCS_URL,
+					completed: false,
+				},
+				{
+					id: 'timeSaved',
+					title: 'workflowProductionChecklist.timeSaved.title',
+					description: 'workflowProductionChecklist.timeSaved.description',
+					moreInfoLink: TIME_SAVED_DOCS_URL,
+					completed: false,
+				},
+			]);
+		});
+
+		it('should reactively update workflow MCP access completion when workflow settings are saved', async () => {
+			const pinia = createTestingPinia();
+			settingsStore = useSettingsStore(pinia);
+
+			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(true);
+			vi.spyOn(settingsStore, 'moduleSettings', 'get').mockReturnValue({
+				mcp: {
+					mcpAccessEnabled: true,
+					mcpManagedByEnv: false,
+					autoExposeNewWorkflows: false,
+					preferencesEnabled: true,
+					skillsEnabled: false,
+				},
+			});
+
+			renderComponent({ pinia });
+			await flushPromises();
+
+			expect(mockN8nSuggestedActionsProps.actions).toContainEqual({
+				id: 'workflow-mcp-access',
+				title: 'mcp.productionChecklist.title',
+				description: 'mcp.productionChecklist.workflow.description',
+				moreInfoLink: MCP_DOCS_PAGE_URL,
+				completed: false,
+			});
+
+			workflowDocumentStoreRef.value?.setSettings({
+				executionOrder: 'v1',
+				availableInMCP: true,
+			});
+			await nextTick();
+
+			expect(mockN8nSuggestedActionsProps.actions).toContainEqual({
+				id: 'workflow-mcp-access',
+				title: 'mcp.productionChecklist.title',
+				description: 'mcp.productionChecklist.workflow.description',
+				moreInfoLink: MCP_DOCS_PAGE_URL,
+				completed: true,
+			});
+
+			workflowDocumentStoreRef.value?.setSettings({
+				executionOrder: 'v1',
+				availableInMCP: false,
+			});
+			await nextTick();
+
+			expect(mockN8nSuggestedActionsProps.actions).toContainEqual({
+				id: 'workflow-mcp-access',
+				title: 'mcp.productionChecklist.title',
+				description: 'mcp.productionChecklist.workflow.description',
+				moreInfoLink: MCP_DOCS_PAGE_URL,
+				completed: false,
+			});
+		});
 	});
 
 	describe('MCP Actions', () => {
@@ -964,7 +1459,13 @@ describe('WorkflowProductionChecklist', () => {
 
 			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(true);
 			vi.spyOn(settingsStore, 'moduleSettings', 'get').mockReturnValue({
-				mcp: { mcpAccessEnabled: false, mcpManagedByEnv: false, autoExposeNewWorkflows: false },
+				mcp: {
+					mcpAccessEnabled: false,
+					mcpManagedByEnv: false,
+					autoExposeNewWorkflows: false,
+					preferencesEnabled: true,
+					skillsEnabled: false,
+				},
 			});
 			vi.spyOn(usersStore, 'isAdmin', 'get').mockReturnValue(true);
 
@@ -988,7 +1489,13 @@ describe('WorkflowProductionChecklist', () => {
 
 			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(true);
 			vi.spyOn(settingsStore, 'moduleSettings', 'get').mockReturnValue({
-				mcp: { mcpAccessEnabled: false, mcpManagedByEnv: false, autoExposeNewWorkflows: false },
+				mcp: {
+					mcpAccessEnabled: false,
+					mcpManagedByEnv: false,
+					autoExposeNewWorkflows: false,
+					preferencesEnabled: true,
+					skillsEnabled: false,
+				},
 			});
 			vi.spyOn(usersStore, 'isAdmin', 'get').mockReturnValue(false);
 			vi.spyOn(usersStore, 'isInstanceOwner', 'get').mockReturnValue(false);
@@ -1009,7 +1516,13 @@ describe('WorkflowProductionChecklist', () => {
 
 			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(true);
 			vi.spyOn(settingsStore, 'moduleSettings', 'get').mockReturnValue({
-				mcp: { mcpAccessEnabled: false, mcpManagedByEnv: false, autoExposeNewWorkflows: false },
+				mcp: {
+					mcpAccessEnabled: false,
+					mcpManagedByEnv: false,
+					autoExposeNewWorkflows: false,
+					preferencesEnabled: true,
+					skillsEnabled: false,
+				},
 			});
 			vi.spyOn(usersStore, 'isAdmin', 'get').mockReturnValue(true);
 
@@ -1034,7 +1547,13 @@ describe('WorkflowProductionChecklist', () => {
 
 			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(true);
 			vi.spyOn(settingsStore, 'moduleSettings', 'get').mockReturnValue({
-				mcp: { mcpAccessEnabled: true, mcpManagedByEnv: false, autoExposeNewWorkflows: false },
+				mcp: {
+					mcpAccessEnabled: true,
+					mcpManagedByEnv: false,
+					autoExposeNewWorkflows: false,
+					preferencesEnabled: true,
+					skillsEnabled: false,
+				},
 			});
 
 			renderComponent({ pinia });
@@ -1056,7 +1575,13 @@ describe('WorkflowProductionChecklist', () => {
 
 			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(true);
 			vi.spyOn(settingsStore, 'moduleSettings', 'get').mockReturnValue({
-				mcp: { mcpAccessEnabled: true, mcpManagedByEnv: false, autoExposeNewWorkflows: false },
+				mcp: {
+					mcpAccessEnabled: true,
+					mcpManagedByEnv: false,
+					autoExposeNewWorkflows: false,
+					preferencesEnabled: true,
+					skillsEnabled: false,
+				},
 			});
 
 			workflowDocumentStoreRef.value?.setSettings({
@@ -1083,7 +1608,13 @@ describe('WorkflowProductionChecklist', () => {
 
 			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(true);
 			vi.spyOn(settingsStore, 'moduleSettings', 'get').mockReturnValue({
-				mcp: { mcpAccessEnabled: true, mcpManagedByEnv: false, autoExposeNewWorkflows: false },
+				mcp: {
+					mcpAccessEnabled: true,
+					mcpManagedByEnv: false,
+					autoExposeNewWorkflows: false,
+					preferencesEnabled: true,
+					skillsEnabled: false,
+				},
 			});
 
 			workflowsCache.getMergedWorkflowSettings = vi.fn().mockResolvedValue({
@@ -1108,7 +1639,13 @@ describe('WorkflowProductionChecklist', () => {
 
 			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(true);
 			vi.spyOn(settingsStore, 'moduleSettings', 'get').mockReturnValue({
-				mcp: { mcpAccessEnabled: false, mcpManagedByEnv: false, autoExposeNewWorkflows: false },
+				mcp: {
+					mcpAccessEnabled: false,
+					mcpManagedByEnv: false,
+					autoExposeNewWorkflows: false,
+					preferencesEnabled: true,
+					skillsEnabled: false,
+				},
 			});
 			vi.spyOn(usersStore, 'isAdmin', 'get').mockReturnValue(true);
 
@@ -1133,7 +1670,13 @@ describe('WorkflowProductionChecklist', () => {
 
 			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(true);
 			vi.spyOn(settingsStore, 'moduleSettings', 'get').mockReturnValue({
-				mcp: { mcpAccessEnabled: true, mcpManagedByEnv: false, autoExposeNewWorkflows: false },
+				mcp: {
+					mcpAccessEnabled: true,
+					mcpManagedByEnv: false,
+					autoExposeNewWorkflows: false,
+					preferencesEnabled: true,
+					skillsEnabled: false,
+				},
 			});
 
 			renderComponent({ pinia });

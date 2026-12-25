@@ -10,6 +10,7 @@ const stub = { render: () => null };
 
 const projectAppsRoute = AppsModule.routes?.find((route) => route.name === PROJECT_APPS);
 const appDetailRoute = AppsModule.routes?.find((route) => route.name === APP_DETAIL_VIEW);
+const overviewAppsTab = AppsModule.projectTabs?.overview?.[0];
 const projectAppsTab = AppsModule.projectTabs?.project?.[0];
 
 function createTestRouter() {
@@ -83,6 +84,11 @@ describe('AppsModule', () => {
 	});
 
 	describe('project apps tab', () => {
+		it('marks the Apps tabs with a Preview badge', () => {
+			expect(overviewAppsTab?.hasPreviewBadge).toBe(true);
+			expect(projectAppsTab?.hasPreviewBadge).toBe(true);
+		});
+
 		it('is available when the user can list apps in the project', () => {
 			provideScopes(['app:list']);
 

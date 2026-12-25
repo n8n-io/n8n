@@ -10,7 +10,6 @@ import { useUIStore } from '@/app/stores/ui.store';
 import {
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	WORKFLOW_ACTIVE_MODAL_KEY,
-	VIEWS,
 	MODAL_CONFIRM,
 	EVALUATIONS_DOCS_URL,
 	ERROR_WORKFLOW_DOCS_URL,
@@ -18,6 +17,7 @@ import {
 	TIME_SAVED_NODE_TYPE,
 	ERROR_TRIGGER_NODE_TYPE,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useMessage } from '@/app/composables/useMessage';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
@@ -28,9 +28,12 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
 import { useWorkflowEvaluationState } from '@/features/ai/evaluation.ee/composables/useWorkflowEvaluationState';
+import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
+import { useProductionChecklistCreditsItem } from '@/experiments/gatewayCreditsTopUpNudges/composables/useProductionChecklistCreditsItem';
 
-defineProps<{
+const props = defineProps<{
 	hideTrigger?: boolean;
+	disableAutoOpen?: boolean;
 }>();
 
 const i18n = useI18n();
@@ -46,6 +49,7 @@ const sourceControlStore = useSourceControlStore();
 const settingsStore = useSettingsStore();
 const usersStore = useUsersStore();
 const workflowDocumentStore = inject(WorkflowDocumentStoreKey, null);
+const { openTopUp } = useAiGatewayTopUp();
 
 const isPopoverOpen = ref(false);
 const cachedSettings = ref<WorkflowSettings | null>(null);
@@ -105,20 +109,35 @@ const isMcpAccessEnabled = computed(() => {
 
 const canToggleInstanceMCPAccess = computed(() => isOwner.value || isAdmin.value);
 
+type ChecklistAction = {
+	id: ActionType;
+	title: string;
+	description: string;
+	moreInfoLink?: string;
+	actionLabel?: string;
+	variant?: 'default' | 'warning';
+	completed: boolean;
+};
+
 const availableActions = computed(() => {
 	if (workflowsCache.isCacheLoading.value) {
 		return [];
 	}
 	const hasPublishedVersion = !!workflowDocumentStore?.value?.activeVersionId;
 
-	const actions: Array<{
-		id: ActionType;
-		title: string;
-		description: string;
-		moreInfoLink: string;
-		completed: boolean;
-	}> = [];
+	const actions: ChecklistAction[] = [];
 	const suggestedActionSettings = cachedSettings.value?.suggestedActions ?? {};
+
+	// "Ignore all" from before this item did not store it. Then all the other types are ignored.
+	const isCreditsItemIgnored =
+		!!suggestedActionSettings.gatewayCredits?.ignored ||
+		actionTypes.every(
+			(type) => type === 'gatewayCredits' || suggestedActionSettings[type]?.ignored,
+		);
+	// Listed first: running out of credits stops the production runs.
+	if (gatewayCreditsItem.value && !isCreditsItemIgnored) {
+		actions.push({ id: 'gatewayCredits', ...gatewayCreditsItem.value });
+	}
 
 	// Error workflow action
 	if (
@@ -239,6 +258,9 @@ async function handleActionClick(actionId: string) {
 			// Open workflow settings modal
 			uiStore.openModal(WORKFLOW_SETTINGS_MODAL_KEY);
 			break;
+		case 'gatewayCredits':
+			void openTopUp({ source: 'production_checklist' });
+			break;
 		case 'instance-mcp-access':
 			// Open settings page
 			await router.push({ name: MCP_SETTINGS_VIEW });
@@ -322,34 +344,85 @@ const isConfirmedActive = computed(() => {
 	return true;
 });
 
+const { item: gatewayCreditsItem } = useProductionChecklistCreditsItem({
+	workflowId: () => workflowDocumentStore?.value?.workflowId,
+	nodes: () => nodes.value,
+	isPublished: () => isConfirmedActive.value,
+});
+
+// Set when an activation arrives while auto-open is disabled. firstActivatedAt
+// stays unset, and the activation is handled once auto-open is enabled again.
+let hasDeferredActivation = false;
+
+async function handleConfirmedActivation() {
+	const workflowId = workflowDocumentStore?.value?.workflowId ?? '';
+	// Make sure the checklist opens only on the first activation, also when the
+	// workflow loads as active before onMounted has read the cache.
+	const { firstActivatedAt } = await workflowsCache.getWorkflowSettings(workflowId);
+
+	// Auto-open can be disabled while the settings load, e.g. after a route change
+	if (props.disableAutoOpen) {
+		hasDeferredActivation = true;
+		return;
+	}
+
+	if (!firstActivatedAt && isAnyModalOpen.value) {
+		// Defer opening until any open modal closes so the popover doesn't paint
+		// over it. Record the first activation only when the popover opens.
+		const stop = watch(isAnyModalOpen, async (isOpen) => {
+			if (isOpen) {
+				return;
+			}
+
+			stop();
+			if (props.disableAutoOpen) {
+				hasDeferredActivation = true;
+				return;
+			}
+
+			openSuggestedActions();
+			await workflowsCache.updateFirstActivatedAt(workflowId);
+		});
+		return;
+	}
+
+	if (!firstActivatedAt) {
+		setTimeout(() => {
+			openSuggestedActions();
+		}, 0); // Ensure UI is ready and availableActions.length > 0
+	}
+
+	// Update firstActivatedAt after opening popover
+	await workflowsCache.updateFirstActivatedAt(workflowId);
+}
+
 // Watch for workflow activation
 watch(isConfirmedActive, async (isActive, wasActive) => {
-	if (isActive && !wasActive) {
-		const workflowId = workflowDocumentStore?.value?.workflowId ?? '';
-		// Make sure the checklist opens only on the first activation, also when the
-		// workflow loads as active before onMounted has read the cache.
-		const { firstActivatedAt } = await workflowsCache.getWorkflowSettings(workflowId);
-		if (!firstActivatedAt) {
-			if (isAnyModalOpen.value) {
-				// Defer opening until any open modal closes so the popover
-				// doesn't paint over it.
-				const stop = watch(isAnyModalOpen, (isOpen) => {
-					if (!isOpen) {
-						stop();
-						openSuggestedActions();
-					}
-				});
-			} else {
-				setTimeout(() => {
-					openSuggestedActions();
-				}, 0); // Ensure UI is ready and availableActions.length > 0
-			}
+	if (!isActive || wasActive) {
+		return;
+	}
+
+	if (props.disableAutoOpen) {
+		hasDeferredActivation = true;
+		return;
+	}
+
+	await handleConfirmedActivation();
+});
+
+watch(
+	() => props.disableAutoOpen,
+	async (isDisabled) => {
+		if (isDisabled || !hasDeferredActivation) {
+			return;
 		}
 
-		// Update firstActivatedAt after opening popover
-		await workflowsCache.updateFirstActivatedAt(workflowId);
-	}
-});
+		hasDeferredActivation = false;
+		if (isConfirmedActive.value) {
+			await handleConfirmedActivation();
+		}
+	},
+);
 
 onMounted(async () => {
 	await loadWorkflowSettings();

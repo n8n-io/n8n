@@ -1,0 +1,32 @@
+type: object
+properties:
+  kind:
+    type: string
+    enum:
+      - change-column-type
+  column:
+    type: string
+  from:
+    type: string
+    enum:
+      - string
+      - number
+      - boolean
+      - date
+  to:
+    type: string
+    enum:
+      - string
+      - number
+      - boolean
+      - date
+  destructive:
+    type: boolean
+    enum:
+      - true
+required:
+  - kind
+  - column
+  - from
+  - to
+  - destructive

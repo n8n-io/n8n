@@ -9,7 +9,6 @@ export interface TeamsAgentAppManifest {
 	manifestVersion: string;
 	version: string;
 	id: string;
-	packageName: string;
 	developer: {
 		name: string;
 		websiteUrl: string;
@@ -37,6 +36,8 @@ export interface TeamsAgentAppManifest {
 	}>;
 	permissions: string[];
 	validDomains: string[];
+	/** Manifest v1.25+: opts the app in to shared and private channels. Teams rejects uploads without it. */
+	supportsChannelFeatures: 'tier1';
 	/** Required alongside resource-specific permissions; omitted without them. */
 	webApplicationInfo?: {
 		id: string;

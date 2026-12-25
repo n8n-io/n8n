@@ -25,14 +25,14 @@ describe('ParameterOptions', () => {
 	});
 
 	it('renders default options properly', () => {
-		const { getByTestId } = renderComponent(ParameterOptions, {
+		const { getByRole, getByTestId } = renderComponent(ParameterOptions, {
 			props: {
 				parameter: DEFAULT_PARAMETER,
 				isReadOnly: false,
 			},
 		});
 		expect(getByTestId('parameter-options-container')).toBeInTheDocument();
-		expect(getByTestId('action-toggle')).toBeInTheDocument();
+		expect(getByRole('button', { name: 'Actions' })).toBeInTheDocument();
 		expect(getByTestId('radio-button-fixed')).toBeInTheDocument();
 		expect(getByTestId('radio-button-expression')).toBeInTheDocument();
 	});
@@ -48,9 +48,9 @@ describe('ParameterOptions', () => {
 			},
 			global: {
 				stubs: {
-					N8nActionToggle: {
-						props: ['size'],
-						template: '<div data-test-id="action-toggle" :data-size="size" />',
+					ActionDropdown: {
+						props: ['activatorSize'],
+						template: '<div data-test-id="action-dropdown" :data-size="activatorSize" />',
 					},
 					N8nIconButton: {
 						props: ['size'],
@@ -61,12 +61,12 @@ describe('ParameterOptions', () => {
 		});
 
 		expect(container.querySelector('.n8n-segment-control')).toHaveClass('mini');
-		expect(getByTestId('action-toggle')).toHaveAttribute('data-size', 'xsmall');
+		expect(getByTestId('action-dropdown')).toHaveAttribute('data-size', 'xsmall');
 		expect(getByTestId('parameter-delete-button')).toHaveAttribute('data-size', 'xsmall');
 	});
 
 	it("doesn't render expression with showExpression set to false", () => {
-		const { getByTestId, queryByTestId } = renderComponent(ParameterOptions, {
+		const { getByRole, getByTestId, queryByTestId } = renderComponent(ParameterOptions, {
 			props: {
 				parameter: DEFAULT_PARAMETER,
 				isReadOnly: false,
@@ -75,7 +75,7 @@ describe('ParameterOptions', () => {
 			},
 		});
 		expect(getByTestId('parameter-options-container')).toBeInTheDocument();
-		expect(getByTestId('action-toggle')).toBeInTheDocument();
+		expect(getByRole('button', { name: 'Actions' })).toBeInTheDocument();
 		expect(queryByTestId('radio-button-fixed')).not.toBeInTheDocument();
 		expect(queryByTestId('radio-button-expression')).not.toBeInTheDocument();
 	});
@@ -112,7 +112,7 @@ describe('ParameterOptions', () => {
 			{ label: 'Action 1', value: 'action1' },
 			{ label: 'Action 2', value: 'action2' },
 		];
-		const { getByTestId } = renderComponent(ParameterOptions, {
+		const { getByRole } = renderComponent(ParameterOptions, {
 			props: {
 				parameter: DEFAULT_PARAMETER,
 				value: 'manual',
@@ -120,12 +120,11 @@ describe('ParameterOptions', () => {
 				customActions: CUSTOM_ACTIONS,
 			},
 		});
-		const actionToggle = getByTestId('action-toggle');
-		const actionToggleButton = within(actionToggle).getByRole('button');
-		expect(actionToggleButton).toBeVisible();
-		await userEvent.click(actionToggleButton);
-		const actionToggleId = actionToggleButton.getAttribute('aria-controls');
-		const actionDropdown = document.getElementById(actionToggleId as string) as HTMLElement;
+		const actionButton = getByRole('button', { name: 'Actions' });
+		expect(actionButton).toBeVisible();
+		await userEvent.click(actionButton);
+		const actionDropdownId = actionButton.getAttribute('aria-controls');
+		const actionDropdown = document.getElementById(actionDropdownId as string) as HTMLElement;
 		expect(actionDropdown).toBeInTheDocument();
 		// All custom actions should be rendered
 		CUSTOM_ACTIONS.forEach((action) => {
@@ -157,5 +156,19 @@ describe('ParameterOptions', () => {
 		expect(getByTestId('radio-button-fixed')).toBeInTheDocument();
 		await userEvent.click(getByTestId('radio-button-fixed'));
 		await waitFor(() => expect(emitted('update:modelValue')).toEqual([['removeExpression']]));
+	});
+
+	it('should stop clicks on the actions button from bubbling to ancestor elements', async () => {
+		const onParentClick = vi.fn();
+		const { container, getByRole } = renderComponent(ParameterOptions, {
+			props: {
+				parameter: DEFAULT_PARAMETER,
+				value: 'manual',
+				isReadOnly: false,
+			},
+		});
+		container.addEventListener('click', onParentClick);
+		await userEvent.click(getByRole('button', { name: 'Actions' }));
+		expect(onParentClick).not.toHaveBeenCalled();
 	});
 });

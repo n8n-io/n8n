@@ -76,7 +76,10 @@ export function parseDiscordError(this: IExecuteFunctions, error: any, itemIndex
 				'Something has to be send to the channel whether it is a message, an embed or a file';
 		}
 	}
-	return new NodeOperationError(this.getNode(), errorData || error, errorOptions);
+
+	// Response data without a message gives an empty error, keep the original error instead
+	const hasMessage = typeof errorData === 'string' || errorData?.message;
+	return new NodeOperationError(this.getNode(), (hasMessage && errorData) || error, errorOptions);
 }
 
 export function prepareErrorData(this: IExecuteFunctions, error: any, i: number) {
@@ -161,19 +164,19 @@ export function prepareEmbeds(this: IExecuteFunctions, embeds: IDataObject[]) {
 			if (embedReturnData.color && typeof embedReturnData.color === 'string') {
 				embedReturnData.color = parseInt(embedReturnData.color.replace('#', ''), 16);
 			}
-			if (embedReturnData.video) {
+			if (embedReturnData.video && typeof embedReturnData.video === 'string') {
 				embedReturnData.video = {
 					url: embedReturnData.video,
 					width: 1270,
 					height: 720,
 				};
 			}
-			if (embedReturnData.thumbnail) {
+			if (embedReturnData.thumbnail && typeof embedReturnData.thumbnail === 'string') {
 				embedReturnData.thumbnail = {
 					url: embedReturnData.thumbnail,
 				};
 			}
-			if (embedReturnData.image) {
+			if (embedReturnData.image && typeof embedReturnData.image === 'string') {
 				embedReturnData.image = {
 					url: embedReturnData.image,
 				};

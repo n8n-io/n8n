@@ -1,7 +1,18 @@
 <script setup lang="ts" generic="T = string, D = never">
 import { useDebounceFn } from '@vueuse/core';
-import { computed, inject, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
+import {
+	computed,
+	inject,
+	nextTick,
+	onBeforeUnmount,
+	ref,
+	useId,
+	watch,
+	watchPostEffect,
+} from 'vue';
 
+import { useDeferredLoading } from '../../composables/useDeferredLoading';
+import { useScrollEdges } from '../../composables/useScrollEdges';
 import {
 	DropdownMenuExternalNavigationKey,
 	type DropdownMenuExternalNavigationController,
@@ -19,16 +30,19 @@ import {
 	scrollHighlightedItemIntoView,
 } from './DropdownMenu.utils';
 import N8nDropdownMenuSearch from './DropdownMenuSearch.vue';
+import { useDropdownFooterNavigation } from './composables/useDropdownFooterNavigation';
 
 defineOptions({ name: 'N8nDropdownMenuSearchableContent' });
 
 const props = withDefaults(
 	defineProps<{
 		open: boolean;
+		loading?: boolean;
 		items: Array<DropdownMenuItemProps<T, D>>;
 		searchPlaceholder?: string;
 		searchDebounce?: number;
 		searchMode?: DropdownMenuSearchMode;
+		menuId?: string;
 		isSubMenu?: boolean;
 		/**
 		 * Highlights the first navigable item when the content opens, as a keyboard-opened
@@ -38,9 +52,10 @@ const props = withDefaults(
 		highlightFirstItemOnOpen?: boolean;
 	}>(),
 	{
-		searchPlaceholder: 'Search...',
+		loading: false,
 		searchDebounce: 0,
 		searchMode: 'internal',
+		menuId: undefined,
 		isSubMenu: false,
 		highlightFirstItemOnOpen: false,
 	},
@@ -55,8 +70,9 @@ const emit = defineEmits<{
 }>();
 
 const slots = defineSlots<
-	Pick<DropdownMenuSlots<T, D>, 'search-prefix' | 'search-suffix'> & {
+	Pick<DropdownMenuSlots<T, D>, 'search-prefix' | 'search-suffix' | 'footer'> & {
 		default?: (props: {
+			showLoading: boolean;
 			highlightedIndex: number;
 			openSubMenuIndex: number;
 			onSubMenuOpenChange: (index: number, open: boolean) => void;
@@ -68,6 +84,7 @@ const slots = defineSlots<
 >();
 
 const itemsContainerRef = ref<HTMLElement | null>(null);
+const { scrollMaskAttrs } = useScrollEdges(itemsContainerRef, { axis: 'vertical' });
 const searchRef = ref<{ focus: (options?: FocusOptions) => void } | null>(null);
 const searchTerm = ref('');
 const openSubMenuIndex = ref(-1);
@@ -76,7 +93,19 @@ const externalNavigation = inject(DropdownMenuExternalNavigationKey, null);
 let searchSequence = 0;
 let unregisterExternalNavigation: (() => void) | undefined;
 
+const { showLoading } = useDeferredLoading({
+	loading: () => props.loading,
+	hasItems: () => props.items.length > 0,
+});
+// Only visible rows can take the highlight. The footer stays available during loading.
+const navigableItems = computed(() => (showLoading.value ? [] : props.items));
 const highlightedIndex = ref(-1);
+const {
+	footer: footerRef,
+	actions: footerActions,
+	activeAction: activeFooterAction,
+	activeId: activeFooterId,
+} = useDropdownFooterNavigation();
 // A first-item highlight that found no navigable item yet; applied when items change.
 let firstItemHighlightPending = false;
 
@@ -93,6 +122,7 @@ const scrollHighlightedItem = () => {
 	// Reka/browser focus work can reset the scroll after Vue's update,
 	// so re-apply it on the next frame.
 	requestAnimationFrame(() => {
+		if (!props.open) return;
 		scrollHighlightedItemIntoView(itemsContainerRef.value);
 		refocusNavigationTarget();
 	});
@@ -102,10 +132,27 @@ const navigate = async (direction: 'up' | 'down') => {
 	closeOpenSubMenu();
 	firstItemHighlightPending = false;
 
-	if (direction === 'down') {
-		highlightedIndex.value = getNextValidIndex(props.items, highlightedIndex.value, 1);
+	const step = direction === 'down' ? 1 : -1;
+	if (activeFooterAction.value) {
+		const index = footerActions.value.indexOf(activeFooterAction.value);
+		const nextAction = footerActions.value[index + step];
+		if (nextAction) {
+			activeFooterAction.value = nextAction;
+		} else if (direction === 'up') {
+			const lastItem = navigableItems.value.findLastIndex(isNavigableItem);
+			if (lastItem >= 0) {
+				activeFooterAction.value = undefined;
+				highlightedIndex.value = lastItem;
+			}
+		}
 	} else {
-		highlightedIndex.value = getNextValidIndex(props.items, highlightedIndex.value, -1);
+		const nextIndex = getNextValidIndex(navigableItems.value, highlightedIndex.value, step);
+		if (direction === 'down' && nextIndex === highlightedIndex.value && footerActions.value[0]) {
+			highlightedIndex.value = -1;
+			activeFooterAction.value = footerActions.value[0];
+		} else {
+			highlightedIndex.value = nextIndex;
+		}
 	}
 
 	await nextTick();
@@ -115,7 +162,7 @@ const navigate = async (direction: 'up' | 'down') => {
 const openHighlightedSubMenu = (): boolean => {
 	if (highlightedIndex.value < 0) return false;
 
-	const item = props.items[highlightedIndex.value];
+	const item = navigableItems.value[highlightedIndex.value];
 	if (item && !item.disabled && hasSubMenu(item)) {
 		handleSubMenuOpenChange(highlightedIndex.value, true);
 		return true;
@@ -126,6 +173,7 @@ const openHighlightedSubMenu = (): boolean => {
 
 const resetHighlightedItem = () => {
 	highlightedIndex.value = -1;
+	activeFooterAction.value = undefined;
 };
 
 const updateHighlightedItem = (
@@ -167,7 +215,8 @@ const resetNavigation = () => {
 };
 
 const highlightFirstItem = () => {
-	highlightedIndex.value = getNextValidIndex(props.items, -1, 1);
+	highlightedIndex.value = getNextValidIndex(navigableItems.value, -1, 1);
+	activeFooterAction.value = highlightedIndex.value < 0 ? footerActions.value[0] : undefined;
 };
 
 const highlightFirstItemWhenAvailable = () => {
@@ -176,7 +225,7 @@ const highlightFirstItemWhenAvailable = () => {
 };
 
 const handleSubMenuOpenChange = (index: number, open: boolean) => {
-	const item = props.items[index];
+	const item = navigableItems.value[index];
 	if (item) {
 		emit('submenu:toggle', item.id, open);
 	}
@@ -187,6 +236,7 @@ const handleSubMenuOpenChange = (index: number, open: boolean) => {
 	} else if (openSubMenuIndex.value === index) {
 		openSubMenuIndex.value = -1;
 		void nextTick(() => {
+			activeFooterAction.value = undefined;
 			highlightedIndex.value = index;
 			refocusNavigationTarget();
 		});
@@ -194,9 +244,14 @@ const handleSubMenuOpenChange = (index: number, open: boolean) => {
 };
 
 const selectHighlightedItem = (): boolean => {
+	if (activeFooterAction.value) {
+		activeFooterAction.value.click();
+		return true;
+	}
+
 	if (highlightedIndex.value < 0) return false;
 
-	const item = props.items[highlightedIndex.value];
+	const item = navigableItems.value[highlightedIndex.value];
 	if (!isNavigableItem(item)) return false;
 
 	if (hasSubMenu(item) && !item.selectable) {
@@ -216,10 +271,11 @@ const closeOpenSubMenu = () => {
 };
 
 const handleItemHover = (index: number) => {
-	const item = props.items[index];
+	const item = navigableItems.value[index];
 	if (!isNavigableItem(item)) return;
 
 	firstItemHighlightPending = false;
+	activeFooterAction.value = undefined;
 	highlightedIndex.value = index;
 	externalNavigation?.activate(externalNavigationController);
 
@@ -228,14 +284,51 @@ const handleItemHover = (index: number) => {
 	});
 };
 
+const handleFooterPointerMove = (event: PointerEvent) => {
+	if (event.pointerType !== 'mouse') return;
+	const path = event.composedPath();
+	const action = footerActions.value.find((item) => path.includes(item));
+	if (!action) return;
+
+	event.preventDefault();
+	firstItemHighlightPending = false;
+	highlightedIndex.value = -1;
+	activeFooterAction.value = action;
+	externalNavigation?.activate(externalNavigationController);
+
+	// Leaving a result can move focus to the menu content in Reka.
+	requestAnimationFrame(() => {
+		if (props.open && activeFooterAction.value === action) refocusNavigationTarget();
+	});
+};
+
 const getItemDomId = (index: number) => getSearchableItemDomId(instanceId, index);
 
-const activeDescendantId = computed(() =>
-	highlightedIndex.value >= 0 ? getItemDomId(highlightedIndex.value) : undefined,
-);
+const activeDescendantId = ref<string>();
+
+watchPostEffect(() => {
+	const index = highlightedIndex.value;
+	if (index < 0) {
+		activeDescendantId.value = activeFooterId.value;
+		return;
+	}
+
+	const item = navigableItems.value[index];
+	const id = getItemDomId(index);
+	if (!item || !hasSubMenu(item)) {
+		activeDescendantId.value = item ? id : undefined;
+		return;
+	}
+
+	// Read Reka's trigger ID after the rows update. Filtering can move the trigger.
+	activeDescendantId.value = itemsContainerRef.value?.querySelector(
+		`[data-searchable-item-id="${CSS.escape(id)}"]`,
+	)?.id;
+});
 
 const handleSearchKeydown = (event: KeyboardEvent) => {
 	if (event.isComposing || event.keyCode === 229) return;
+	if (footerRef.value && event.composedPath().includes(footerRef.value)) return;
 
 	switch (event.key) {
 		case 'Escape':
@@ -254,7 +347,7 @@ const handleSearchKeydown = (event: KeyboardEvent) => {
 
 		case 'ArrowUp':
 			event.preventDefault();
-			if (highlightedIndex.value > 0) {
+			if (highlightedIndex.value > 0 || activeFooterAction.value) {
 				void navigate('up');
 			}
 			break;
@@ -286,15 +379,15 @@ const handleExternalKeydown = (event: KeyboardEvent): boolean => {
 
 	switch (event.key) {
 		case 'ArrowDown':
-			if (!props.items.some(isNavigableItem)) return false;
+			if (!footerActions.value.length && !navigableItems.value.some(isNavigableItem)) return false;
 			event.preventDefault();
 			void navigate('down');
 			return true;
 
 		case 'ArrowUp':
-			if (highlightedIndex.value < 0) return false;
+			if (highlightedIndex.value < 0 && !activeFooterAction.value) return false;
 			event.preventDefault();
-			if (highlightedIndex.value > 0) void navigate('up');
+			if (highlightedIndex.value > 0 || activeFooterAction.value) void navigate('up');
 			return true;
 
 		case 'ArrowRight':
@@ -368,13 +461,10 @@ watch(activeDescendantId, () => {
 	}
 });
 
-watch(
-	() => props.items,
-	(newItems, oldItems) => {
-		updateHighlightedItem(newItems, oldItems);
-		if (firstItemHighlightPending && highlightedIndex.value < 0) highlightFirstItemWhenAvailable();
-	},
-);
+watch(navigableItems, (newItems, oldItems) => {
+	updateHighlightedItem(newItems, oldItems);
+	if (firstItemHighlightPending && highlightedIndex.value < 0) highlightFirstItemWhenAvailable();
+});
 
 onBeforeUnmount(unregisterNavigation);
 
@@ -382,13 +472,18 @@ defineExpose({ resetNavigation, highlightFirstItem });
 </script>
 
 <template>
-	<div :class="$style.content" @keydown.capture="handleSearchKeydown">
+	<div
+		:class="$style.content"
+		:data-footer-highlighted="activeFooterAction ? '' : undefined"
+		@keydown.capture="handleSearchKeydown"
+	>
 		<N8nDropdownMenuSearch
 			v-if="searchMode === 'internal'"
 			ref="searchRef"
 			:model-value="searchTerm"
 			:placeholder="searchPlaceholder"
 			:aria-active-descendant="activeDescendantId"
+			:aria-controls="menuId"
 			@update:model-value="handleSearchUpdate"
 		>
 			<template v-if="slots['search-prefix']" #search-prefix>
@@ -399,8 +494,9 @@ defineExpose({ resetNavigation, highlightFirstItem });
 			</template>
 		</N8nDropdownMenuSearch>
 
-		<div ref="itemsContainerRef" :class="$style.items">
+		<div ref="itemsContainerRef" :class="$style.items" v-bind="scrollMaskAttrs">
 			<slot
+				:show-loading="showLoading"
 				:highlighted-index="highlightedIndex"
 				:open-sub-menu-index="openSubMenuIndex"
 				:on-sub-menu-open-change="handleSubMenuOpenChange"
@@ -409,28 +505,49 @@ defineExpose({ resetNavigation, highlightFirstItem });
 				:get-item-dom-id="getItemDomId"
 			/>
 		</div>
+		<div
+			v-if="slots.footer"
+			ref="footerRef"
+			:class="$style.footer"
+			@pointermove.capture="handleFooterPointerMove"
+		>
+			<slot name="footer" />
+		</div>
 	</div>
 </template>
 
 <style module lang="scss">
+@use '../../css/mixins/mixins' as scrollbar-mixins;
+
 .content {
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
 	max-height: inherit;
+
+	// The first row is empty when the search input is external.
+	&:has(> .footer) {
+		display: grid;
+		grid-template-rows: auto minmax(var(--height--2xl), 1fr) auto;
+	}
+}
+
+/** Match the items inset, and divide the footer from the list across the full width **/
+.footer {
+	grid-row: 3;
+	padding: var(--spacing--4xs);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	border-top: var(--border);
+	@include scrollbar-mixins.hoverable-scroll-bar;
 }
 
 .items {
+	grid-row: 2;
 	min-height: 0;
 	overflow-y: auto;
-	scroll-padding-bottom: var(--spacing--sm);
 	scrollbar-width: none;
-	mask-image: linear-gradient(
-		to bottom,
-		black 0,
-		black calc(100% - var(--spacing--sm)),
-		transparent 100%
-	);
+	@include scrollbar-mixins.scroll-mask-when-y;
 
 	&::-webkit-scrollbar {
 		display: none;

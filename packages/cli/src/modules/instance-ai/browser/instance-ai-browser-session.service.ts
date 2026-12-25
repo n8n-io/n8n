@@ -18,9 +18,8 @@ import { nanoid } from 'nanoid';
 import { timingSafeEqual } from 'node:crypto';
 
 import { CredentialsService } from '@/credentials/credentials.service';
-import { Push } from '@/push';
-import { UrlService } from '@n8n/backend-services';
-import { Telemetry } from '@/telemetry';
+import { CredentialsOverwrites } from '@/credentials-overwrites';
+import { EventService, PushProxy, UrlService, TelemetryProxy } from '@n8n/backend-services';
 
 import { BrowserLocalMcpServer } from './browser-local-mcp-server';
 import {
@@ -66,11 +65,13 @@ export class InstanceAiBrowserSessionService {
 	constructor(
 		logger: Logger,
 		private readonly urlService: UrlService,
-		private readonly push: Push,
+		private readonly push: PushProxy,
 		private readonly userRepository: UserRepository,
 		private readonly credentialsService: CredentialsService,
 		private readonly globalConfig: GlobalConfig,
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
+		private readonly eventService: EventService,
+		private readonly credentialsOverwrites: CredentialsOverwrites,
 	) {
 		this.logger = logger.scoped('instance-ai');
 	}
@@ -188,8 +189,13 @@ export class InstanceAiBrowserSessionService {
 			secretsBuffer: createInMemorySecretsBuffer(),
 			createCredential: async (payload: CreateCredentialPayload) =>
 				await createBrowserCredential(
-					this.userRepository,
-					this.credentialsService,
+					{
+						userRepository: this.userRepository,
+						credentialsService: this.credentialsService,
+						credentialsOverwrites: this.credentialsOverwrites,
+						eventService: this.eventService,
+						logger: this.logger,
+					},
 					userId,
 					payload,
 				),

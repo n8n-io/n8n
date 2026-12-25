@@ -7,10 +7,12 @@ import type {
 	WorkflowTransferResult,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { GlobalConfig } from '@n8n/config';
 import type {
 	CredentialUsedByWorkflow,
+	ListQueryDb,
+	OperationContext,
 	User,
-	WorkflowEntity,
 	WorkflowWithSharingsAndCredentials,
 	WorkflowWithSharingsMetaDataAndCredentials,
 } from '@n8n/db';
@@ -23,6 +25,9 @@ import {
 	SharedWorkflowRepository,
 	WorkflowRepository,
 	WorkflowHistoryRepository,
+	WorkflowEntity,
+	WorkflowPublicationOutboxRepository,
+	WorkflowPublicationReason,
 	WorkflowPublishHistoryRepository,
 } from '@n8n/db';
 import type { PolicyDecision } from '@n8n/decorators';
@@ -46,11 +51,18 @@ import {
 } from 'n8n-workflow';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
-import { CredentialsFinderService, WorkflowMutationHooksProxy } from '@n8n/backend-services';
+import {
+	CredentialsFinderService,
+	EventService,
+	WorkflowMutationHooksProxy,
+	WorkflowPublishGuardProxy,
+	loginOf,
+} from '@n8n/backend-services';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { EnterpriseCredentialsService } from '@/credentials/credentials.service.ee';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks/credentials-permission-checker';
 import { FolderNotFoundError } from '@/errors/folder-not-found.error';
+import type { RelayEventMap, WorkflowActionSource } from '@/events/maps/relay.event-map';
 import { BadRequestError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
 import { TransferWorkflowError } from '@/errors/response-errors/transfer-workflow.error';
 import { TriggerCredentialAccessError } from '@/errors/trigger-credential-access.error';
@@ -64,9 +76,11 @@ import {
 } from '@/policy/policy-enforcement.service';
 import { findPolicyViolations } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
+import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { ProjectService } from '@/services/project.service.ee';
 import { stripToolSuffix } from '@/utils';
 
+import { WorkflowPublicationNotifier } from './publication/workflow-publication-notifier';
 import { WorkflowFinderService } from './workflow-finder.service';
 
 /**
@@ -100,6 +114,12 @@ export type CredentialGuardOptions = {
 	readOnlyNodeEdits?: 'restore' | 'reject';
 	/** Node fields the caller's payload never carries. The credential guard strips these when comparing with a saved node. */
 	unsentNodeFields?: readonly string[];
+	/**
+	 * Credential ids that a node can reference while this instance holds no credential with the
+	 * id. A package import sets it for a credential that it leaves unresolved. The guard still
+	 * refuses the id of a credential that exists and that the user cannot use.
+	 */
+	allowMissingCredentialIds?: ReadonlySet<string>;
 };
 
 const EDITABLE_NODE_FIELDS = ['name', 'position', 'disabled'] as const;
@@ -112,6 +132,16 @@ const TRANSFER_PREVIEW_CONCURRENCY = 5;
 /** One entry per restricted type, however many workflows in a folder use it. */
 function restrictedTypeKey({ kind, subjectType, subject, message }: PolicyViolation): string {
 	return JSON.stringify([kind, subjectType, subject ?? message]);
+}
+
+function isOwnedBy(workflow: WorkflowEntity, project: Project): boolean {
+	return workflow.shared.find((s) => s.role === 'workflow:owner')?.project.id === project.id;
+}
+
+function publishedVersionChangedError(workflow: WorkflowEntity) {
+	return new TransferWorkflowError(
+		`The published version of workflow "${workflow.name}" changed during the move. Try again.`,
+	);
 }
 
 /** A project move refuses workflows the destination already owns. The preview refuses them too. */
@@ -151,6 +181,11 @@ export class EnterpriseWorkflowService {
 		private readonly nodeTypes: NodeTypes,
 		private readonly credentialsPermissionChecker: CredentialsPermissionChecker,
 		private readonly workflowHistoryRepository: WorkflowHistoryRepository,
+		private readonly workflowPublishGuard: WorkflowPublishGuardProxy,
+		private readonly eventService: EventService,
+		private readonly globalConfig: GlobalConfig,
+		private readonly outboxRepository: WorkflowPublicationOutboxRepository,
+		private readonly workflowPublicationNotifier: WorkflowPublicationNotifier,
 	) {}
 
 	async shareWithProjects(
@@ -190,7 +225,21 @@ export class EnterpriseWorkflowService {
 		workflow: WorkflowWithSharingsAndCredentials,
 	): WorkflowWithSharingsMetaDataAndCredentials {
 		const workflowWithMetaData = this.ownershipService.addOwnedByAndSharedWith(workflow);
+		return this.withoutShared(workflow, workflowWithMetaData);
+	}
 
+	/** Like `addOwnerAndSharings`, plus the account kind of each project, for the share modal. */
+	async addOwnerSharingsAndAccountKinds(
+		workflow: WorkflowWithSharingsAndCredentials,
+	): Promise<WorkflowWithSharingsMetaDataAndCredentials> {
+		const workflowWithMetaData = await this.ownershipService.addSharingWithAccountKinds(workflow);
+		return this.withoutShared(workflow, workflowWithMetaData);
+	}
+
+	private withoutShared(
+		workflow: WorkflowWithSharingsAndCredentials,
+		workflowWithMetaData: ListQueryDb.Workflow.WithOwnedByAndSharedWith,
+	): WorkflowWithSharingsMetaDataAndCredentials {
 		const { shared: _shared, ...enrichedWorkflow } = { ...workflow, ...workflowWithMetaData };
 
 		return {
@@ -292,7 +341,13 @@ export class EnterpriseWorkflowService {
 		workflowId: string,
 		user: User,
 		restoredNodes: INode[] = [],
-		guardOptions: Pick<CredentialGuardOptions, 'readOnlyNodeEdits' | 'unsentNodeFields'> = {},
+		{
+			allowMissingCredentialIds,
+			...guardOptions
+		}: Pick<
+			CredentialGuardOptions,
+			'readOnlyNodeEdits' | 'unsentNodeFields' | 'allowMissingCredentialIds'
+		> = {},
 	) {
 		const previousVersion = await this.workflowRepository.get({ id: workflowId });
 
@@ -300,10 +355,12 @@ export class EnterpriseWorkflowService {
 			throw new NotFoundError('Workflow not found');
 		}
 
-		const allCredentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
-			user,
-			{ workflowId },
-		);
+		const allCredentials: Array<{ id: string }> = [
+			...(await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
+				workflowId,
+			})),
+			...(await this.findMissingCredentialIds(allowMissingCredentialIds)).map((id) => ({ id })),
+		];
 
 		const options = {
 			allowUninspectableSource: this.canUseEveryCredential(user),
@@ -340,6 +397,17 @@ export class EnterpriseWorkflowService {
 				'Invalid workflow credentials - make sure you have access to all credentials and try again.',
 			);
 		}
+	}
+
+	/**
+	 * The ids among `ids` that no credential on this instance has. A reference to such an id gives
+	 * access to no credential.
+	 */
+	async findMissingCredentialIds(ids: Iterable<string> = []): Promise<string[]> {
+		const candidates = [...new Set(ids)];
+		if (candidates.length === 0) return [];
+		const existing = new Set(await this.credentialsRepository.findExistingIds(candidates));
+		return candidates.filter((id) => !existing.has(id));
 	}
 
 	private async findNodesAsHistoryStoredThem(
@@ -807,6 +875,8 @@ export class EnterpriseWorkflowService {
 		destinationProjectId: string,
 		shareCredentials: string[] = [],
 		destinationParentFolderId?: string,
+		options?: { publicApi?: PublicApiCaller; source?: WorkflowActionSource },
+		ctx: OperationContext = {},
 	): Promise<WorkflowTransferResult | undefined> {
 		// 1. get workflow
 		const workflow = await this.workflowFinderService.findWorkflowForUser(
@@ -860,6 +930,7 @@ export class EnterpriseWorkflowService {
 				parentFolder = await this.folderRepository.findOneOrFailFolderInProject(
 					destinationParentFolderId,
 					destinationProjectId,
+					'workflow',
 				);
 			} catch {
 				throw new TransferWorkflowError(
@@ -876,13 +947,21 @@ export class EnterpriseWorkflowService {
 		}
 
 		// 7. transfer the workflow
-		await this.transferWorkflowOwnership(user, [workflow], destinationProject);
+		const unpublishedWorkflowIds = await this.transferOwnershipWithReviewRule(
+			user,
+			[workflow],
+			wasActive ? [workflowId] : [],
+			destinationProject,
+			{ publicApi: options?.publicApi ?? false, source: options?.source, ...loginOf(ctx) },
+		);
 
 		// 8. share credentials into the destination project
 		await this.shareCredentialsWithProject(user, shareCredentials, destinationProject.id);
 
 		// 9. Move workflow to the right folder if any
 		await this.workflowRepository.update({ id: workflow.id }, { parentFolder });
+
+		if (unpublishedWorkflowIds.has(workflowId)) return { reviewRequired: true };
 
 		// 10. try to activate it again if it was active. The destination's policy can refuse
 		// the republish, and then the move unpublishes the workflow.
@@ -919,11 +998,17 @@ export class EnterpriseWorkflowService {
 		assertNoneOwnedBy([workflow], destinationProject);
 
 		const { transfer, publish } = await this.evaluateTransferInto(workflow, destinationProject.id);
+		const requiringReview = await this.findWorkflowsRequiringReviewForPreview(
+			[workflow],
+			destinationProject,
+		);
 
 		return {
 			restricted: transfer.violations,
 			unpublishReasons: publish.violations,
-			checkFailed: hasCheckErrors(transfer) || hasCheckErrors(publish),
+			...(publish.violations.length === 0 &&
+				requiringReview?.has(workflow.id) && { reviewRequired: true }),
+			checkFailed: hasCheckErrors(transfer) || hasCheckErrors(publish) || requiringReview === null,
 		};
 	}
 
@@ -938,7 +1023,11 @@ export class EnterpriseWorkflowService {
 		destinationProjectId: string,
 	): Promise<FolderTransferPreview> {
 		try {
-			await this.folderRepository.findOneOrFailFolderInProject(sourceFolderId, sourceProjectId);
+			await this.folderRepository.findOneOrFailFolderInProject(
+				sourceFolderId,
+				sourceProjectId,
+				'workflow',
+			);
 		} catch {
 			throw new FolderNotFoundError(sourceFolderId);
 		}
@@ -968,32 +1057,57 @@ export class EnterpriseWorkflowService {
 
 		await this.assertCanMoveAll(user, workflows);
 		assertNoneOwnedBy(workflows, destinationProject);
-		if (!checksAnything) return preview;
+
+		const requiringReview = await this.findWorkflowsRequiringReviewForPreview(
+			workflows,
+			destinationProject,
+		);
+		preview.checkFailed = requiringReview === null;
 
 		const limit = pLimit(TRANSFER_PREVIEW_CONCURRENCY);
-		const decisions = await Promise.all(
-			workflows.map(
-				async (workflow) =>
-					await limit(async () => await this.evaluateTransferInto(workflow, destinationProject.id)),
-			),
-		);
+		const decisions = checksAnything
+			? await Promise.all(
+					workflows.map(
+						async (workflow) =>
+							await limit(
+								async () => await this.evaluateTransferInto(workflow, destinationProject.id),
+							),
+					),
+				)
+			: [];
 
 		const restricted = new Map<string, PolicyViolation>();
-		for (const [index, { transfer, publish }] of decisions.entries()) {
-			const workflow = workflows[index];
-
+		for (const { transfer, publish } of decisions) {
 			for (const violation of transfer.violations) {
 				const key = restrictedTypeKey(violation);
 				if (!restricted.has(key)) restricted.set(key, violation);
-			}
-			if (publish.violations.length > 0) {
-				preview.workflowsToUnpublish.push({ id: workflow.id, name: workflow.name });
 			}
 			preview.checkFailed ||= hasCheckErrors(transfer) || hasCheckErrors(publish);
 		}
 
 		preview.restricted = [...restricted.values()];
+		preview.workflowsToUnpublish = workflows.flatMap(({ id, name }, index) => {
+			if (decisions[index]?.publish.violations.length) return [{ id, name }];
+			return requiringReview?.has(id) ? [{ id, name, reviewRequired: true as const }] : [];
+		});
 		return preview;
+	}
+
+	private async findWorkflowsRequiringReviewForPreview(
+		workflows: WorkflowEntity[],
+		destinationProject: Project,
+	): Promise<Set<string> | null> {
+		try {
+			return await this.workflowPublishGuard.findWorkflowsRequiringReviewAfterMove(
+				workflows.flatMap(({ id, activeVersionId }) =>
+					activeVersionId ? [{ workflowId: id, versionId: activeVersionId }] : [],
+				),
+				destinationProject,
+			);
+		} catch (error) {
+			this.logger.error('Failed to check the review requirement of a move', { error });
+			return null;
+		}
 	}
 
 	/** A move republishes the published version, so that version is judged at the publish point. */
@@ -1052,7 +1166,7 @@ export class EnterpriseWorkflowService {
 
 	async getFolderUsedCredentials(user: User, folderId: string, projectId: string) {
 		try {
-			await this.folderRepository.findOneOrFailFolderInProject(folderId, projectId);
+			await this.folderRepository.findOneOrFailFolderInProject(folderId, projectId, 'workflow');
 		} catch {
 			throw new FolderNotFoundError(folderId);
 		}
@@ -1107,14 +1221,23 @@ export class EnterpriseWorkflowService {
 
 		// 4. checks
 
-		if (destinationParentFolderId !== PROJECT_ROOT) {
-			await this.folderRepository.findOneOrFailFolderInProject(
-				destinationParentFolderId,
-				destinationProjectId,
-			);
-		}
+		try {
+			if (destinationParentFolderId !== PROJECT_ROOT) {
+				await this.folderRepository.findOneOrFailFolderInProject(
+					destinationParentFolderId,
+					destinationProjectId,
+					'workflow',
+				);
+			}
 
-		await this.folderRepository.findOneOrFailFolderInProject(sourceFolderId, sourceProjectId);
+			await this.folderRepository.findOneOrFailFolderInProject(
+				sourceFolderId,
+				sourceProjectId,
+				'workflow',
+			);
+		} catch {
+			throw new NotFoundError('Folder not found in the requested project');
+		}
 
 		await this.assertCanMoveAll(user, workflows);
 		assertNoneOwnedBy(workflows, destinationProject);
@@ -1127,7 +1250,13 @@ export class EnterpriseWorkflowService {
 		await Promise.all(deactivateWorkflowsPromises);
 
 		// 6. transfer the workflows
-		await this.transferWorkflowOwnership(user, workflows, destinationProject);
+		const unpublishedWorkflowIds = await this.transferOwnershipWithReviewRule(
+			user,
+			workflows,
+			activeWorkflows.map((workflow) => workflow.id),
+			destinationProject,
+			{ publicApi: false },
+		);
 
 		// 7. share credentials into the destination project
 		await this.shareCredentialsWithProject(user, shareCredentials, destinationProject.id);
@@ -1144,6 +1273,10 @@ export class EnterpriseWorkflowService {
 
 		const unpublishedWorkflows: UnpublishedWorkflow[] = [];
 		for (const workflow of activeWorkflows) {
+			if (unpublishedWorkflowIds.has(workflow.id)) {
+				unpublishedWorkflows.push({ id: workflow.id, name: workflow.name, reviewRequired: true });
+				continue;
+			}
 			const result = await this.attemptWorkflowReactivation(
 				workflow.id,
 				workflow.activeVersionId,
@@ -1219,19 +1352,97 @@ export class EnterpriseWorkflowService {
 		}
 	}
 
+	private async transferOwnershipWithReviewRule(
+		user: User,
+		workflows: WorkflowEntity[],
+		removedWorkflowIds: string[],
+		destinationProject: Project,
+		caller: Pick<
+			RelayEventMap['workflow-deactivated'],
+			'publicApi' | 'source' | 'loginId' | 'loginSourceId'
+		>,
+	): Promise<Set<string>> {
+		const toUnpublish = new Map<string, WorkflowEntity>();
+		try {
+			const movedWorkflows = workflows.filter(
+				(workflow) => !isOwnedBy(workflow, destinationProject),
+			);
+			const currentVersionIds = new Map(
+				(
+					await this.workflowRepository.findByIds(
+						movedWorkflows.map((workflow) => workflow.id),
+						{ fields: ['activeVersionId'] },
+					)
+				).map(({ id, activeVersionId }) => [id, activeVersionId]),
+			);
+			const requiringReview = await this.workflowPublishGuard.findWorkflowsRequiringReviewAfterMove(
+				[...currentVersionIds].flatMap(([workflowId, versionId]) =>
+					versionId ? [{ workflowId, versionId }] : [],
+				),
+				destinationProject,
+			);
+
+			for (const workflow of movedWorkflows) {
+				if (!requiringReview.has(workflow.id)) continue;
+				if (currentVersionIds.get(workflow.id) !== workflow.activeVersionId) {
+					throw publishedVersionChangedError(workflow);
+				}
+			}
+
+			for (const workflow of await this.workflowRepository.findByIds([...requiringReview])) {
+				toUnpublish.set(workflow.id, workflow);
+			}
+			if (toUnpublish.size < requiringReview.size) {
+				throw new TransferWorkflowError('A workflow changed during the move. Try again.');
+			}
+
+			await this.transferWorkflowOwnership(user, workflows, destinationProject, toUnpublish);
+		} catch (error) {
+			await this.restoreTriggersAfterFailedMove(removedWorkflowIds);
+			throw error;
+		}
+
+		for (const workflow of toUnpublish.values()) {
+			const deactivatedVersionId = workflow.activeVersionId;
+			// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active field in sync for event consumers.
+			workflow.active = false;
+			workflow.activeVersionId = null;
+			workflow.activeVersion = null;
+			this.eventService.emit('workflow-deactivated', {
+				user,
+				workflowId: workflow.id,
+				workflow,
+				deactivatedVersionId,
+				reason: 'review-required',
+				projectId: destinationProject.id,
+				...caller,
+			});
+		}
+
+		return new Set(toUnpublish.keys());
+	}
+
+	private async restoreTriggersAfterFailedMove(workflowIds: string[]) {
+		for (const workflowId of workflowIds) {
+			try {
+				await this.activeWorkflowManager.add(workflowId, 'update');
+			} catch (error) {
+				this.logger.error(
+					`Failed to register the triggers of workflow "${workflowId}" again after a failed move`,
+					{ workflowId, error },
+				);
+			}
+		}
+	}
+
 	private async transferWorkflowOwnership(
 		user: User,
 		workflows: WorkflowEntity[],
 		destinationProject: Project,
+		toUnpublish: Map<string, WorkflowEntity> = new Map(),
 	) {
-		// Resolved before the transaction rewrites the sharings. Workflows already
-		// owned by the destination are folder moves, not project transfers.
 		const movedWorkflowIds = workflows
-			.filter(
-				(workflow) =>
-					workflow.shared.find((s) => s.role === 'workflow:owner')?.project.id !==
-					destinationProject.id,
-			)
+			.filter((workflow) => !isOwnedBy(workflow, destinationProject))
 			.map((workflow) => workflow.id);
 
 		await this.workflowRepository.manager.transaction(async (trx) => {
@@ -1247,8 +1458,41 @@ export class EnterpriseWorkflowService {
 						role: 'workflow:owner',
 					}),
 				);
+
+				const loaded = toUnpublish.get(workflow.id);
+				if (!loaded || !this.isActiveWorkflow(workflow)) continue;
+
+				const { affected } = await trx.update(
+					WorkflowEntity,
+					{ id: workflow.id, activeVersionId: workflow.activeVersionId },
+					{
+						// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync with publication state.
+						active: false,
+						activeVersionId: null,
+						updatedAt: loaded.updatedAt,
+					},
+				);
+				if (!affected) throw publishedVersionChangedError(workflow);
+				await this.workflowPublishHistoryRepository.addRecord(
+					{
+						workflowId: workflow.id,
+						versionId: workflow.activeVersionId,
+						event: 'deactivated',
+						userId: user.id,
+					},
+					trx,
+				);
+				if (this.globalConfig.workflows.useWorkflowPublicationService) {
+					await this.outboxRepository.enqueue(
+						workflow.id,
+						workflow.activeVersionId,
+						WorkflowPublicationReason.Publish,
+						trx,
+					);
+				}
 			}
 		});
+		if (toUnpublish.size > 0) this.workflowPublicationNotifier.requestDrain();
 
 		// Update workflow project cache entries
 		for (const workflow of workflows) {

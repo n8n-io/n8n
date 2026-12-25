@@ -2,6 +2,8 @@ import type {
 	AiPreferenceCountDto,
 	AiPreferenceListDto,
 	AiPreferenceRequestDto,
+	AiPreferenceUpdateRequestDto,
+	AiPreferenceSettingsRequestDto,
 } from '@n8n/api-types';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import type { IRestApiContext } from '@n8n/rest-api-client';
@@ -39,11 +41,23 @@ export async function createPreference(
 export async function updatePreference(
 	context: IRestApiContext,
 	id: string,
-	payload: AiPreferenceRequestDto,
+	payload: AiPreferenceUpdateRequestDto,
 ): Promise<Preference> {
 	return await makeRestApiRequest<Preference>(context, 'PATCH', `${ENDPOINT}/${id}`, payload);
 }
 
 export async function deletePreference(context: IRestApiContext, id: string): Promise<void> {
 	await makeRestApiRequest(context, 'DELETE', `${ENDPOINT}/${id}`);
+}
+
+export async function updatePreferenceSettings(
+	context: IRestApiContext,
+	payload: AiPreferenceSettingsRequestDto,
+): Promise<AiPreferenceSettingsRequestDto> {
+	return await makeRestApiRequest<AiPreferenceSettingsRequestDto>(
+		context,
+		'PATCH',
+		'/ai-preference-settings',
+		payload,
+	);
 }

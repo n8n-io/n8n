@@ -1,17 +1,12 @@
-import type { Scope } from '@n8n/permissions';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
-import { capabilityRegistry } from '@n8n/frontend-module-sdk';
-import userEvent from '@testing-library/user-event';
-import { waitFor } from '@testing-library/vue';
+import { getProject, type Project } from '@n8n/rest-api-client/api/projects';
+import { screen } from '@testing-library/vue';
+import { flushPromises } from '@vue/test-utils';
 
-import { PUBLISHED_URL, providePermissions, testApp } from '../../__tests__/fixtures';
-import { updateApp } from '../../apps.api';
+import { PUBLISHED_URL, testApp } from '../../__tests__/fixtures';
 import AppSharePopover from './AppSharePopover.vue';
 
-vi.mock('../../apps.api');
-
-const { showError } = vi.hoisted(() => ({ showError: vi.fn() }));
-vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError }) }));
+vi.mock('@n8n/rest-api-client/api/projects', () => ({ getProject: vi.fn() }));
 
 const published = testApp({ publishedVersionId: 'v2', publishedUrl: PUBLISHED_URL });
 
@@ -21,68 +16,40 @@ const renderComponent = createComponentRenderer(AppSharePopover, {
 		stubs: {
 			N8nPopover: { template: '<div><slot name="trigger" /><slot name="content" /></div>' },
 			AppLinkField: { props: ['url'], template: '<span data-test-id="link">{{ url }}</span>' },
-			AppVisibilitySelect: {
-				props: ['modelValue', 'disabled'],
-				emits: ['update:modelValue'],
-				template:
-					'<button data-test-id="visibility" :disabled="disabled" @click="$emit(\'update:modelValue\', \'instance\')">{{ modelValue }}</button>',
-			},
 		},
 	},
 });
 
 describe('AppSharePopover', () => {
 	afterEach(() => {
-		capabilityRegistry.clear();
 		vi.clearAllMocks();
 	});
 
-	it('shows the link and the current visibility', () => {
-		providePermissions(['app:update']);
-		const { getByTestId } = renderComponent();
+	it('shows the link and the project that can open the app', async () => {
+		vi.mocked(getProject).mockResolvedValue({
+			id: 'project-1',
+			name: 'Sales',
+			type: 'team',
+		} as Project);
+		renderComponent();
 
-		expect(getByTestId('link')).toHaveTextContent(PUBLISHED_URL);
-		expect(getByTestId('visibility')).toHaveTextContent('project');
-	});
+		const name = await screen.findByText('Sales');
 
-	it('saves a new visibility at once and emits the updated app', async () => {
-		providePermissions(['app:update']);
-		vi.mocked(updateApp).mockResolvedValue({ ...published, visibility: 'instance' });
-		const { getByTestId, emitted } = renderComponent();
-
-		await userEvent.click(getByTestId('visibility'));
-
-		await waitFor(() =>
-			expect(emitted('updated')).toEqual([[{ ...published, visibility: 'instance' }]]),
+		expect(name.tagName).toBe('STRONG');
+		expect(screen.getByTestId('link')).toHaveTextContent(PUBLISHED_URL);
+		expect(screen.getByTestId('app-project-access-note')).toHaveTextContent(
+			'This app is available to everyone in the Sales project',
 		);
-		expect(updateApp).toHaveBeenCalledWith(expect.anything(), 'project-1', 'app-1', {
-			visibility: 'instance',
-		});
+		expect(getProject).toHaveBeenCalledWith(expect.anything(), 'project-1');
 	});
 
-	it.each<[string, Scope[], boolean]>([
-		['without the update scope', ['app:read'], false],
-		['in a read-only instance', ['app:update'], true],
-	])('shows the visibility as read-only %s', (_case, scopes, readOnly) => {
-		providePermissions(scopes, readOnly);
-		const { getByTestId } = renderComponent();
+	it('falls back to this project when the project cannot be loaded', async () => {
+		vi.mocked(getProject).mockRejectedValue(new Error('offline'));
+		renderComponent();
+		await flushPromises();
 
-		expect(getByTestId('visibility')).toBeDisabled();
-	});
-
-	it('shows an error toast when the save fails', async () => {
-		providePermissions(['app:update']);
-		vi.mocked(updateApp).mockRejectedValue(new Error('denied'));
-		const { getByTestId, emitted } = renderComponent();
-
-		await userEvent.click(getByTestId('visibility'));
-
-		await waitFor(() =>
-			expect(showError).toHaveBeenCalledWith(
-				expect.any(Error),
-				'Could not change who can open the app',
-			),
+		expect(screen.getByTestId('app-project-access-note')).toHaveTextContent(
+			'This app is available to everyone in this project',
 		);
-		expect(emitted('updated')).toBeUndefined();
 	});
 });

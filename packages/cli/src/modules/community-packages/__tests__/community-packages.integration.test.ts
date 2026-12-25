@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import path from 'path';
 
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { CommunityPackagesConfig } from '@/modules/community-packages/community-packages.config';
 import { CommunityPackagesModule } from '@/modules/community-packages/community-packages.module';
 import { CommunityPackagesService } from '@/modules/community-packages/community-packages.service';
 import type { InstalledNodes } from '@/modules/community-packages/installed-nodes.entity';
@@ -59,6 +60,9 @@ beforeAll(async () => {
 
 beforeEach(() => {
 	vi.resetAllMocks();
+	// Most tests here assert the npm-based update check, which only runs when
+	// unverified packages are enabled - opt in instead of relying on the default.
+	Container.get(CommunityPackagesConfig).unverifiedEnabled = true;
 	communityPackagesService.withLoadStatus.mockImplementation((packages) => packages);
 });
 
@@ -340,5 +344,50 @@ describe('node API compatibility at startup', () => {
 			'n8n-nodes-explicit',
 			'n8n-nodes-legacy',
 		]);
+	});
+
+	describe('when community packages are not loaded', () => {
+		let config: CommunityPackagesConfig;
+		let originalSettings: InstanceSettings;
+
+		beforeEach(() => {
+			config = Container.get(CommunityPackagesConfig);
+			originalSettings = Container.get(InstanceSettings);
+			mockInstance(InstanceSettings, { nodesDownloadDir: downloadDir });
+			vi.mocked(Container.get(Logger).warn).mockClear();
+		});
+
+		afterEach(() => {
+			config.enabled = true;
+			config.preventLoading = false;
+			Container.set(InstanceSettings, originalSettings);
+		});
+
+		test.each([
+			['N8N_COMMUNITY_PACKAGES_ENABLED', { enabled: false }],
+			['N8N_COMMUNITY_PACKAGES_PREVENT_LOADING', { preventLoading: true }],
+		])(
+			'registers no loaders and logs the installed packages when %s is set',
+			async (setting, overrides) => {
+				writePackage('n8n-nodes-good');
+				Object.assign(config, overrides);
+
+				const loaders = await Container.get(CommunityPackagesModule).nodeLoaders();
+
+				expect(loaders).toEqual([]);
+				expect(Container.get(Logger).warn).toHaveBeenCalledWith(
+					expect.stringMatching(new RegExp(`${setting}.*n8n-nodes-good`)),
+				);
+			},
+		);
+
+		test('logs nothing when no packages are installed', async () => {
+			config.enabled = false;
+
+			const loaders = await Container.get(CommunityPackagesModule).nodeLoaders();
+
+			expect(loaders).toEqual([]);
+			expect(Container.get(Logger).warn).not.toHaveBeenCalled();
+		});
 	});
 });

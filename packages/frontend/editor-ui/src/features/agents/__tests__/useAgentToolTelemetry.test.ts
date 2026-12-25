@@ -75,4 +75,13 @@ describe('useAgentToolTelemetry', () => {
 			source: 'manual',
 		});
 	});
+
+	it('fires "User created guardrail check workflow" with the workflow and agent', () => {
+		useAgentToolTelemetry('agent-42').trackGuardrailCheckWorkflowCreated('wf-new');
+
+		expect(trackMock).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.AGENTS.USER_CREATED_GUARDRAIL_CHECK_WORKFLOW,
+			{ workflow_id: 'wf-new', agent_id: 'agent-42' },
+		);
+	});
 });

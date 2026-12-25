@@ -4,6 +4,7 @@ import path from 'node:path';
 import { mergeConfig } from 'vite';
 import { configDefaults } from 'vitest/config';
 
+import { mcpToolConformance } from './vitest.mcp-tool-conformance';
 import { workspaceDistExternals } from './vitest.workspace-externals';
 
 /**
@@ -50,6 +51,14 @@ const alias = {
 		__dirname,
 		'../modules/execution-ledger/backend/src/execution-ledger.module.ts',
 	),
+	'@n8n/backend-module-execution-limits/module': path.resolve(
+		__dirname,
+		'../modules/execution-limits/backend/src/execution-limits.module.ts',
+	),
+	'@n8n/backend-module-execution-limits': path.resolve(
+		__dirname,
+		'../modules/execution-limits/backend/src/index.ts',
+	),
 	'@n8n/backend-module-workflow-builder/module': path.resolve(
 		__dirname,
 		'../modules/workflow-builder/backend/src/workflow-builder.module.ts',
@@ -58,6 +67,27 @@ const alias = {
 		__dirname,
 		'../modules/workflow-builder/backend/src/index.ts',
 	),
+	'@n8n/backend-module-mcp-servers/testing': path.resolve(
+		__dirname,
+		'../modules/mcp-servers/backend/src/testing/index.ts',
+	),
+	'@n8n/backend-module-mcp-servers/module': path.resolve(
+		__dirname,
+		'../modules/mcp-servers/backend/src/mcp-servers.module.ts',
+	),
+	'@n8n/backend-module-mcp-servers': path.resolve(
+		__dirname,
+		'../modules/mcp-servers/backend/src/index.ts',
+	),
+	'@n8n/backend-module-apps/hosting': path.resolve(
+		__dirname,
+		'../modules/apps/backend/src/serving/apps-hosting.service.ts',
+	),
+	'@n8n/backend-module-apps/module': path.resolve(
+		__dirname,
+		'../modules/apps/backend/src/apps.module.ts',
+	),
+	'@n8n/backend-module-apps': path.resolve(__dirname, '../modules/apps/backend/src/index.ts'),
 	'@n8n/mcp-apps/server': path.resolve(__dirname, '../@n8n/mcp-apps/src/server/index.ts'),
 	'@n8n/telemetry': path.resolve(__dirname, '../@n8n/telemetry/src'),
 	'@': path.resolve(__dirname, 'src'),
@@ -75,6 +105,7 @@ export const baseConfig = mergeConfig(createVitestConfigWithDecorators(), {
 	plugins: [
 		workspaceDistExternals(),
 		tscDecoratorTransform({ filePredicate: (fileName) => /\.(entity|config)\.ts$/.test(fileName) }),
+		mcpToolConformance(),
 	],
 	resolve: { alias },
 	test: {
@@ -83,6 +114,15 @@ export const baseConfig = mergeConfig(createVitestConfigWithDecorators(), {
 		// mocks into the `@n8n/di` Container (`mockInstance`), and a shared worker
 		// would leak that state across files.
 		pool: 'forks',
+		// The CJS entry points and setup files must share the version and key provider.
+		server: {
+			deps: {
+				external: [
+					/\/backend-common\/dist\/n8n-version\.js$/,
+					/\/core\/dist\/encryption\/encryption-key-proxy\.js$/,
+				],
+			},
+		},
 		globalSetup: ['./test/global-setup.ts'],
 		setupFiles: [
 			'./test/setup-test-folder.ts',

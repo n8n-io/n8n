@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import type { AgentJsonVectorStoreConfig, AgentVectorStoreProvider } from '@n8n/api-types';
-import { VECTOR_STORE_NAME_REGEX, VECTOR_STORE_USE_WHEN_MAX_LENGTH } from '@n8n/api-types';
+import {
+	getVectorStoreToolName,
+	VECTOR_STORE_NAME_REGEX,
+	VECTOR_STORE_USE_WHEN_MAX_LENGTH,
+} from '@n8n/api-types';
 import {
 	N8nButton,
 	N8nDialogDescription,
@@ -20,6 +24,7 @@ import { useUIStore } from '@/app/stores/ui.store';
 import CredentialIcon from '@/features/credentials/components/CredentialIcon.vue';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { getProviderCredentialTypes } from '../model-providers';
 import { testAgentVectorStore } from '../composables/useAgentApi';
@@ -64,6 +69,7 @@ const uiStore = useUIStore();
 const { showMessage, showError } = useToast();
 const rootStore = useRootStore();
 const credentialsStore = useCredentialsStore();
+const credentialTypes = useCredentialTypesLoad();
 const projectsStore = useProjectsStore();
 const modalOpen = computed(() => uiStore.modalsById[props.modalName]?.open === true);
 
@@ -194,9 +200,9 @@ const nameError = computed(() => {
 		return i18n.baseText('agents.builder.vectorStores.modal.name.validation.pattern');
 	}
 	const otherNames = props.data.existingNames.filter((otherName) => otherName !== existing?.name);
-	// '-' becomes '_' in the generated tool name. Compare the generated forms.
-	const sanitize = (value: string) => value.replace(/-/g, '_');
-	if (otherNames.some((otherName) => sanitize(otherName) === sanitize(trimmed))) {
+	// Two stores must not register the same search tool, so compare the derived tool names.
+	const toolName = getVectorStoreToolName(trimmed);
+	if (otherNames.some((otherName) => getVectorStoreToolName(otherName) === toolName)) {
 		return i18n.baseText('agents.builder.vectorStores.modal.name.validation.duplicate');
 	}
 	return '';
@@ -244,10 +250,14 @@ function onEmbeddingModelUpdate(model: string) {
 async function loadCredentials() {
 	credentialsLoading.value = true;
 	try {
-		const allCredentials = await credentialsStore.fetchUsableCredentials({
-			projectId: props.data.projectId,
-			forAgent: true,
-		});
+		const [allCredentials] = await Promise.all([
+			credentialsStore.fetchUsableCredentials({
+				projectId: props.data.projectId,
+				forAgent: true,
+			}),
+			// The type labels below need the credential types. A failure only removes the labels.
+			credentialTypes.whenSettled(),
+		]);
 		const types = new Set<string>();
 		for (const definition of Object.values(AGENT_VECTOR_STORE_PROVIDER_DEFINITIONS)) {
 			types.add(definition.credentialType);

@@ -6,11 +6,13 @@ import {
 	RoleService,
 	JwtService,
 	PostHogClient,
+	loginOf,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type { AuthIdentity, OperationContext, Person, PublicUser } from '@n8n/db';
 import {
 	isPerson,
+	isServiceAccount,
 	TransactionRunner,
 	Project,
 	ProjectRelation,
@@ -37,9 +39,11 @@ import {
 import type { IUserSettings } from 'n8n-workflow';
 import { validate as uuidValidate } from 'uuid';
 
+import { LocalesService } from './locales/locales.service';
 import { OwnershipService } from './ownership.service';
 import { ProjectService } from './project.service.ee';
 import { PublicApiKeyService } from './public-api-key.service';
+import { ServiceAccountUsageProxy } from './service-account-usage-proxy.service';
 
 import { RESPONSE_ERROR_MESSAGES } from '@/constants';
 import {
@@ -49,7 +53,6 @@ import {
 	NotFoundError,
 	UserError,
 } from '@n8n/errors';
-import { loginIdOf } from '@/events/login-id';
 import { ExternalHooks } from '@/external-hooks';
 import type { Invitation } from '@/interfaces';
 import { License } from '@/license';
@@ -74,6 +77,16 @@ export const INVITE_ROLE_MANAGED_MESSAGE =
 /** The system as the actor of a user deletion that no user asked for. */
 export type SystemDeletionActor = Extract<PolicyActor, { kind: 'system' }> & { reason: 'scim' };
 
+/**
+ * Removes what acts as a service account, such as an agent, when the account goes.
+ * `cleanUp` runs after the work of the account moved. `deleteInTransaction` runs in
+ * the transaction that deletes the account, before the account row goes.
+ */
+export type ServiceAccountOwnerRemoval = {
+	cleanUp: () => Promise<void>;
+	deleteInTransaction: (ctx: OperationContext) => Promise<void>;
+};
+
 @Service()
 export class UserService {
 	constructor(
@@ -96,6 +109,8 @@ export class UserService {
 		private readonly personRepository: PersonRepository,
 		private readonly scimSwitchReader: ScimSwitchReader,
 		private readonly txRunner: TransactionRunner,
+		private readonly serviceAccountUsage: ServiceAccountUsageProxy,
+		private readonly localesService: LocalesService,
 	) {}
 
 	/** Updates the profile or password of a person. A service account id is a no-op. */
@@ -134,6 +149,23 @@ export class UserService {
 		await this.userRepository.save(account);
 
 		return account.settings;
+	}
+
+	/** Multi-language support is a feature for OEM partners only. The partners maintain the translations. */
+	async changeLocale(userId: string, locale: string | null) {
+		const account = await this.userRepository.findOneBy({ id: userId });
+		if (!account) throw new NotFoundError('User not found');
+
+		const settings = { ...account.settings };
+		delete settings.locale;
+		if (locale !== null) {
+			const code = this.localesService.toAvailableCode(locale);
+			if (code === undefined) throw new BadRequestError(`The locale "${locale}" is not available`);
+			settings.locale = code;
+		}
+
+		account.settings = settings;
+		await this.userRepository.save(account);
 	}
 
 	async findUserWithAuthIdentities(userId: string): Promise<Person> {
@@ -197,8 +229,16 @@ export class UserService {
 	/** The fields of the account without its secrets. */
 	private publicFields(user: User): Omit<PublicUser, 'role' | 'isOwner'> {
 		if (isPerson(user)) {
-			const { password, updatedAt, authIdentities, mfaRecoveryCodes, mfaSecret, role, ...rest } =
-				user;
+			const {
+				password,
+				updatedAt,
+				authIdentities,
+				mfaRecoveryCodes,
+				mfaSecret,
+				sessionGeneration,
+				role,
+				...rest
+			} = user;
 			return { ...rest, signInType: authIdentities?.[0]?.providerType ?? 'email' };
 		}
 
@@ -291,7 +331,7 @@ export class UserService {
 						publicApi,
 						emailSent: result.emailSent,
 						inviteeRole: role, // same role for all invited users
-						loginId: loginIdOf(ctx),
+						...loginOf(ctx),
 					});
 				} catch (e) {
 					if (e instanceof Error) {
@@ -299,7 +339,7 @@ export class UserService {
 							user: owner,
 							messageType: 'New user invite',
 							publicApi,
-							loginId: loginIdOf(ctx),
+							...loginOf(ctx),
 						});
 						// Do not log inviteAcceptUrl: it contains a live JWT that must not appear in logs
 						this.logger.error('Failed to send email', {
@@ -634,6 +674,9 @@ export class UserService {
 	 *
 	 * The actor is a user, or the system for a deletion that no user asked for,
 	 * such as a SCIM deletion from the identity provider.
+	 *
+	 * Rejects the service account of an agent. The agent deletion deletes that
+	 * account with {@link deleteServiceAccount}.
 	 */
 	async deleteUser(
 		actor: User | SystemDeletionActor,
@@ -641,6 +684,44 @@ export class UserService {
 		transferId?: string,
 		publicApi: PublicApiCaller = false,
 		ctx: OperationContext = {},
+	) {
+		return await this.deleteAccount(actor, idToDelete, transferId, publicApi, ctx, {
+			allowServiceAccount: false,
+		});
+	}
+
+	/**
+	 * Deletes a service account. The user management for people refuses service
+	 * accounts, so only `ServiceAccountService.remove` calls this: for the
+	 * account of an agent that is being deleted, and for a standalone account.
+	 *
+	 * `owner` is what acts as the account, such as an agent. Its cleanup runs
+	 * after the work of the account moved or was deleted. Its row goes in the
+	 * transaction that deletes the account, because both rows must go together.
+	 */
+	async deleteServiceAccount(
+		actor: User | SystemDeletionActor,
+		idToDelete: string,
+		transferId: string | undefined,
+		ctx: OperationContext,
+		owner: ServiceAccountOwnerRemoval,
+	) {
+		return await this.deleteAccount(actor, idToDelete, transferId, false, ctx, {
+			allowServiceAccount: true,
+			owner,
+		});
+	}
+
+	private async deleteAccount(
+		actor: User | SystemDeletionActor,
+		idToDelete: string,
+		transferId: string | undefined,
+		publicApi: PublicApiCaller,
+		ctx: OperationContext,
+		{
+			allowServiceAccount,
+			owner,
+		}: { allowServiceAccount: boolean; owner?: ServiceAccountOwnerRemoval },
 	) {
 		// A user also has a `kind` (person or service), so test the value.
 		const systemActor = actor.kind === 'system' ? actor : null;
@@ -666,6 +747,18 @@ export class UserService {
 
 		if (userToDelete.role.slug === GLOBAL_OWNER_ROLE.slug) {
 			throw new ForbiddenError('Instance owner cannot be deleted.');
+		}
+
+		if (!allowServiceAccount && isServiceAccount(userToDelete)) {
+			const agent = await this.serviceAccountUsage.findAgent(userToDelete.id);
+			if (agent) {
+				throw new BadRequestError(
+					`This service account belongs to the agent "${agent.name}". Delete the agent instead.`,
+				);
+			}
+			throw new BadRequestError(
+				'This account is a service account. Delete it in the service accounts settings instead.',
+			);
 		}
 
 		const personalProjectToDelete = await this.projectRepository.getPersonalProjectForUserOrFail(
@@ -739,16 +832,39 @@ export class UserService {
 		}
 
 		// Clean up user-owned module data before account deletion, including on transfer.
-		await ownershipTransferService.deleteUserOwnedModuleResources([userToDelete.id]);
+		await ownershipTransferService.deleteUserOwnedModuleResources([userToDelete.id], {
+			actor,
+			transferId,
+			ctx,
+		});
 
-		await this.txRunner.run({}, async (ctx) => {
-			await ownershipTransferService.finalizeUserDeletion(
+		await owner?.cleanUp();
+
+		const afterUserDeleted = await this.txRunner.run({}, async (ctx) => {
+			await owner?.deleteInTransaction(ctx);
+			const afterCommit = await ownershipTransferService.finalizeUserDeletion(
 				userToDelete.id,
 				personalProjectToDelete.id,
 				ctx,
 			);
 			await this.userRepository.deleteAccount(userToDelete.id, personalProjectToDelete.id, ctx);
+
+			return afterCommit;
 		});
+
+		// Module work that must wait for the commit, such as a file delete outside the database.
+		await afterUserDeleted();
+
+		// The cascade deletes the variables of the personal project. Refresh the cache so they
+		// no longer count against the variables limit.
+		try {
+			await (await this.getVariablesService()).updateCache();
+		} catch (error) {
+			this.logger.warn('Failed to refresh the variables cache on user delete', {
+				userId: idToDelete,
+				error: error instanceof Error ? error.message : error,
+			});
+		}
 
 		this.eventService.emit('user-deleted', {
 			// No user acts in a system deletion, so the event names the system.
@@ -757,12 +873,16 @@ export class UserService {
 			publicApi,
 			targetUserOldStatus: isPerson(userToDelete) && userToDelete.isPending ? 'invited' : 'active',
 			targetUserId: idToDelete,
+			targetUserKind: userToDelete.kind,
 			migrationStrategy: transferId ? 'transfer_data' : 'delete_data',
 			migrationUserId: transfereeId,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
-		await this.externalHooks.run('user.deleted', [await this.toPublic(userToDelete)]);
+		// The cloud hooks are for people. A service account has its own audit event.
+		if (!isServiceAccount(userToDelete)) {
+			await this.externalHooks.run('user.deleted', [await this.toPublic(userToDelete)]);
+		}
 
 		return { success: true };
 	}
@@ -834,6 +954,13 @@ export class UserService {
 	private async getWorkflowService() {
 		const { WorkflowService } = await import('@/workflows/workflow.service.js');
 		return Container.get(WorkflowService);
+	}
+
+	private async getVariablesService() {
+		const { VariablesService } = await import(
+			'@/environments.ee/variables/variables.service.ee.js'
+		);
+		return Container.get(VariablesService);
 	}
 
 	private async getCredentialsService() {

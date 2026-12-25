@@ -404,10 +404,34 @@ describe('plannedCredentialUpdates', () => {
 		expect(plannedCredentialUpdates(policy, plans)).toEqual(new Map());
 	});
 
+	it('keeps an overwrite update and a selected update of one destination in one group', () => {
+		const none = { missing: [], updates: [], unchanged: [] };
+		const selected = candidate({ sourceId: 'selected-1', usedBy: [] });
+
+		const saves = plannedCredentialUpdates('overwrite', [
+			{ updates: [candidate()], selected: none },
+			{ updates: [], selected: { ...none, updates: [selected] } },
+		]);
+
+		expect(saves).toEqual(new Map([['target-1', [candidate(), selected]]]));
+	});
+
+	it.each(['fail', 'keep-existing'] as const)(
+		'saves only the selected updates under %s',
+		(policy) => {
+			const selected = candidate({ sourceId: 'selected-1', usedBy: [] });
+			const saves = plannedCredentialUpdates(policy, [
+				{ updates: [candidate()], selected: { missing: [], updates: [selected], unchanged: [] } },
+			]);
+
+			expect(saves).toEqual(new Map([['target-1', [selected]]]));
+		},
+	);
+
 	describe('description', () => {
 		const stored = { name: 'Same', data: {}, description: 'Old' };
 
-		it('detects a changed description when descriptions are on', () => {
+		it('detects a changed description', () => {
 			expect(credentialDiffers(stored, { name: 'Same', description: 'New' })).toBe(true);
 		});
 

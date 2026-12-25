@@ -3,7 +3,7 @@ import { testDb, testModules } from '@n8n/backend-test-utils';
 import { ProjectRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { convertArrayToReadableStream, MockLanguageModelV3 } from 'ai/test';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { AgentMessageQueueConsumer } from '@/modules/agents/agent-message-queue-consumer.service';
 import { N8NCheckpointStorage } from '@/modules/agents/integrations/n8n-checkpoint-storage';
@@ -89,6 +89,8 @@ describe('System agent turn abort', () => {
 	const provider: SystemAgentProvider = {
 		agentId: AGENT_ID,
 		name: 'Test System Agent',
+		visibility: 'user',
+		authorizeUser: async () => true,
 		authorize: async () => true,
 		async prepareTurn(turn: SystemAgentTurn) {
 			probe.turnSignal = turn.abortSignal;

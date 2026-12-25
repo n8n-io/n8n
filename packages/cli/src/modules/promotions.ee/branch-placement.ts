@@ -5,7 +5,10 @@ import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schem
  * entity files on disk (not manifest.json).
  * Credentials and variables are excluded: they are derived from workflow files on import.
  */
-export type BranchLayout = Pick<PackageManifest, 'projects' | 'folders' | 'workflows'>;
+export type BranchLayout = Pick<
+	PackageManifest,
+	'projects' | 'folders' | 'workflows' | 'agents' | 'skills'
+>;
 
 /** Entry kinds whose target is a directory that holds other entries. */
 const CONTAINER_KINDS = ['projects', 'folders'] as const;
@@ -45,16 +48,6 @@ export function containerMoves(existing: BranchLayout, staging: PackageManifest)
 	}
 
 	return moves.sort((a, b) => b.from.length - a.from.length);
-}
-
-/** Rewrite a branch path through the deepest move that covers it, in any move order. */
-export function remapPath(target: string, moves: readonly ContainerMove[]): string {
-	let move: ContainerMove | undefined;
-	for (const m of moves) {
-		if (target !== m.from && !isUnder(target, m.from)) continue;
-		if (move === undefined || m.from.length > move.from.length) move = m;
-	}
-	return move ? `${move.to}${target.slice(move.from.length)}` : target;
 }
 
 /**

@@ -3,6 +3,8 @@ import { defineComponent, nextTick, onMounted, watchEffect } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises } from '@vue/test-utils';
 import { AI_GATEWAY_MANAGED_TAG, type McpRegistryServerResponse } from '@n8n/api-types';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { NodeConnectionTypes, type INodeTypeDescription } from 'n8n-workflow';
 
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
@@ -10,8 +12,8 @@ import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-avai
 import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
-import { getWorkflow } from '@/app/api/workflows';
-import { VIEWS } from '@/app/constants';
+import { getNewWorkflowData, getWorkflow } from '@/app/api/workflows';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { SAMPLE_SUBWORKFLOW_TRIGGER_ID } from '@/app/constants/samples';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -24,6 +26,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useUsersStore } from '@n8n/stores/users.store';
+import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store';
 import type {
 	ToolConnectionItem,
 	WorkflowConnectionItem,
@@ -33,6 +36,8 @@ import type { IWorkflowDb } from '@/Interface';
 import type { ToolPickerMode } from '../components/AgentCapabilitiesSection.types';
 import AgentToolsConnectionModalWrapper from '../components/AgentToolsConnectionModalWrapper.vue';
 import type { AgentToolConfigData } from '../components/AgentToolConfigContent.vue';
+import type { ToolGuardrailsWiring } from '../components/AgentToolGuardrailsSection.vue';
+import { AGENT_GUARDRAIL_MODAL_KEY } from '../constants';
 import type { AgentJsonMcpServerConfig, AgentJsonToolRef } from '../types';
 
 const showMessageMock = vi.fn();
@@ -54,6 +59,7 @@ vi.mock('vue-router', async (importOriginal) => ({
 
 vi.mock('@/app/api/workflows', () => ({
 	getWorkflow: vi.fn(),
+	getNewWorkflowData: vi.fn(),
 }));
 
 const { discoverMcpConnectionMock, fetchMcpRegistryCatalogMock } = vi.hoisted(() => ({
@@ -189,7 +195,7 @@ const AgentModalMultiStepStub = defineComponent({
 const AgentToolConfigFormStub = defineComponent({
 	name: 'AgentToolConfigForm',
 	props: ['data'],
-	emits: ['update:restricted'],
+	emits: ['update:restricted', 'open-guardrail'],
 	setup(props, { emit, expose }) {
 		watchEffect(() => {
 			configFormData = props.data as AgentToolConfigData;
@@ -206,6 +212,7 @@ const AgentToolConfigFormStub = defineComponent({
 			}
 		});
 		expose({
+			getToolDraft: () => ('toolRef' in props.data ? props.data.toolRef : undefined),
 			confirm: () => {
 				const data = props.data as AgentToolConfigData;
 				const result =
@@ -227,7 +234,14 @@ const AgentToolConfigFormStub = defineComponent({
 		});
 		return {};
 	},
-	template: '<div data-test-id="agent-tool-config-form-stub" />',
+	template: `
+		<div data-test-id="agent-tool-config-form-stub">
+			<button
+				data-test-id="stub-open-guardrail"
+				@click="$emit('open-guardrail', { guardrail: null, kind: 'keywords' })"
+			/>
+		</div>
+	`,
 });
 
 const ToolsConnectionModalStub = defineComponent({
@@ -338,6 +352,9 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		aiGatewayStore.isNodeTypeVersionSupported = vi.fn().mockReturnValue(true);
 		aiGatewayStore.isCredentialTypeSupported = vi.fn().mockReturnValue(false);
 		nodeTypesStore.getNodeVersions = vi.fn().mockReturnValue([1]);
+		// The node types are in the store by default. The node types tests below empty it.
+		nodeTypesStore.hasNodeTypes = true;
+		nodeTypesStore.loadNodeTypesIfNotLoaded = vi.fn().mockResolvedValue(undefined);
 		const credentialsStore = mockedStore(useCredentialsStore);
 		credentialsStore.fetchCredentialTypes = vi.fn().mockResolvedValue(undefined);
 		credentialsStore.fetchAllCredentials = vi.fn().mockResolvedValue([]);
@@ -362,6 +379,7 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		};
 		workflowsListStore.searchWorkflows = vi.fn().mockResolvedValue([]);
 		workflowsStore.createNewWorkflow.mockReset();
+		vi.mocked(getNewWorkflowData).mockResolvedValue({ name: 'My workflow' });
 		mockedStore(useUsersStore).isAdminOrOwner = true;
 
 		uiStore.modalStateById = {
@@ -414,11 +432,25 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		mcpServers: AgentJsonMcpServerConfig[] = [],
 		projectId = PROJECT_ID,
 		mode: ToolPickerMode = 'tools',
+		guardrails?: ToolGuardrailsWiring,
+		resumeToolRef?: AgentJsonToolRef,
+		takeWorkflowToolDraft?: InstanceType<
+			typeof AgentToolsConnectionModalWrapper
+		>['$props']['data']['takeWorkflowToolDraft'],
 	) {
 		return renderComponent({
 			props: {
 				modalName: MODAL_NAME,
-				data: { tools, mcpServers, onConfirm, projectId, mode },
+				data: {
+					tools,
+					mcpServers,
+					onConfirm,
+					projectId,
+					mode,
+					...(guardrails ? { guardrails } : {}),
+					...(resumeToolRef ? { resumeToolRef } : {}),
+					takeWorkflowToolDraft,
+				},
 			},
 		});
 	}
@@ -496,6 +528,33 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			projectId: PROJECT_ID,
 		});
 		expect(credentialsStore.fetchUsableCredentials).toHaveBeenCalledTimes(1);
+		expect(modalAttrs.loading).toBe(false);
+	});
+
+	it('shows the loading screen until the node types are loaded', async () => {
+		nodeTypesStore.hasNodeTypes = false;
+		const { promise, resolve } = Promise.withResolvers<void>();
+		nodeTypesStore.loadNodeTypesIfNotLoaded = vi.fn().mockReturnValue(promise);
+		render();
+		await flushPromises();
+
+		expect(nodeTypesStore.loadNodeTypesIfNotLoaded).toHaveBeenCalled();
+		expect(modalAttrs.loading).toBe(true);
+
+		resolve();
+		await flushPromises();
+
+		expect(modalAttrs.loading).toBe(false);
+	});
+
+	it('stops loading when the node types fail to load', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		nodeTypesStore.hasNodeTypes = false;
+		nodeTypesStore.loadNodeTypesIfNotLoaded = vi.fn().mockRejectedValue(new Error('node types'));
+		render();
+
+		await flushPromises();
+
 		expect(modalAttrs.loading).toBe(false);
 	});
 
@@ -602,6 +661,27 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			label: 'Create workflow',
 		});
 		expect(createAction).not.toHaveProperty('description');
+	});
+
+	it('returns to the configuration step with a new workflow tool draft', async () => {
+		const draft = {
+			type: 'workflow',
+			workflow: 'Send report',
+			workflowId: 'wf-1',
+			name: 'Send weekly report',
+			description: 'Use for weekly reports.',
+			allOutputs: true,
+		} satisfies AgentJsonToolRef;
+		const onConfirm = vi.fn();
+
+		render([], onConfirm, [], PROJECT_ID, 'workflows', undefined, undefined, () => ({ draft }));
+		await flushPromises();
+
+		expect(getConfigData()).toMatchObject({ toolRef: draft });
+		expect(onConfirm).not.toHaveBeenCalled();
+
+		await saveConfiguration(draft);
+		expect(onConfirm).toHaveBeenCalledWith({ tools: [draft], mcpServers: [] });
 	});
 
 	it('installs an uninstalled community tool before adding it, and adds the installed type', async () => {
@@ -954,6 +1034,8 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		it('creates a compatible workflow and attaches it after configuration is saved', async () => {
 			const existingTool = toolRef(WIKIPEDIA.name);
 			const onConfirm = vi.fn();
+			// The server picks the next free default name.
+			vi.mocked(getNewWorkflowData).mockResolvedValueOnce({ name: 'My workflow 1' });
 			workflowsStore.createNewWorkflow.mockResolvedValueOnce({
 				...WORKFLOW,
 				id: 'new-workflow-id',
@@ -1024,6 +1106,9 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			const error = new Error('network down');
 			const onConfirm = vi.fn();
 			workflowsStore.createNewWorkflow.mockRejectedValueOnce(error);
+			// The tab opens during the click, so a failed create must close it again.
+			const tab = { location: { href: '' }, opener: {}, close: vi.fn() };
+			windowOpenMock.mockReturnValueOnce(tab as unknown as Window);
 
 			render([], onConfirm, [], PROJECT_ID, 'workflows');
 			await flushPromises();
@@ -1031,7 +1116,9 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			await flushPromises();
 
 			expect(onConfirm).not.toHaveBeenCalled();
-			expect(windowOpenMock).not.toHaveBeenCalled();
+			expect(windowOpenMock).toHaveBeenCalledTimes(1);
+			expect(tab.close).toHaveBeenCalledTimes(1);
+			expect(tab.location.href).toBe('');
 			expect(showErrorMock).toHaveBeenCalledWith(error, expect.any(String), {
 				message: expect.any(String),
 			});
@@ -1323,6 +1410,181 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			).toBeUndefined();
 		});
 
+		describe('Gateway credits actions', () => {
+			const readWebPage: McpRegistryServerResponse = {
+				slug: 'n8n-connect-read-web-page',
+				nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+				name: 'com.n8n/gateway-action-read-web-page',
+				title: 'Read web page',
+				description: 'Read one web page as clean markdown, billed to Gateway credits',
+				tagline: 'Read a web page',
+				version: '1.0.1',
+				updatedAt: '2026-12-01T10:00:00.000Z',
+				icons: [],
+				credentials: [
+					{
+						credentialType: 'n8nConnectReadWebPageMcpAiGatewayApi',
+						name: 'Gateway credits',
+						value: 'aiGateway',
+					},
+				],
+				tools: [{ name: 'read_web_page' }],
+				isTemplated: false,
+				isOfficial: true,
+				status: 'active',
+				aiGatewayKind: 'action',
+			};
+
+			let adoptionNudgesStore: ReturnType<
+				typeof mockedStore<typeof useGatewayCreditsAdoptionNudgesStore>
+			>;
+
+			// The catalog lists actions for all users. The modal offers them only to the variant group.
+			beforeEach(() => {
+				adoptionNudgesStore = mockedStore(useGatewayCreditsAdoptionNudgesStore);
+				adoptionNudgesStore.isInExperiment = true;
+				adoptionNudgesStore.shouldShowNudges = true;
+				adoptionNudgesStore.trackExposure = vi.fn();
+			});
+
+			describe('adoption experiment', () => {
+				it('lists no action for the control group, but tracks the exposure', async () => {
+					adoptionNudgesStore.shouldShowNudges = false;
+					fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+					render();
+					await flushPromises();
+
+					expect(getItems().some((item) => item.id === `registry:${readWebPage.slug}`)).toBe(false);
+					expect(adoptionNudgesStore.trackExposure).toHaveBeenCalledWith('agent_tools_modal');
+				});
+
+				it('tracks the exposure for the variant group', async () => {
+					fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+					render();
+					await flushPromises();
+
+					expect(adoptionNudgesStore.trackExposure).toHaveBeenCalledWith('agent_tools_modal');
+				});
+
+				it('tracks no exposure outside the experiment', async () => {
+					adoptionNudgesStore.isInExperiment = false;
+					adoptionNudgesStore.shouldShowNudges = false;
+					render();
+					await flushPromises();
+
+					expect(adoptionNudgesStore.trackExposure).not.toHaveBeenCalled();
+				});
+
+				it('tracks no exposure while Gateway credits are off', async () => {
+					settingsStore.isAiGatewayEnabled = false;
+					fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+					render();
+					await flushPromises();
+
+					expect(adoptionNudgesStore.trackExposure).not.toHaveBeenCalled();
+				});
+			});
+
+			it('reports that the user started adding an action', async () => {
+				const track = vi.spyOn(useTelemetry(), 'track');
+				fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+				render([], vi.fn());
+				await flushPromises();
+
+				const item = getItems().find(({ id }) => id === `registry:${readWebPage.slug}`);
+				emitSelectCredential(item!, 'n8nConnectReadWebPageMcpAiGatewayApi', AI_GATEWAY_MANAGED_TAG);
+				await flushPromises();
+
+				expect(track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.AGENTS.USER_STARTED_ADDING_AGENT_TOOL,
+					expect.objectContaining({ tool_type: 'gateway_action', source: 'manual' }),
+				);
+			});
+
+			// No own tab: the action sits in the Gateway credits tab, after its nodes.
+			it('puts an action in the Gateway credits tab after the nodes, not under Connectors', async () => {
+				fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+				render();
+				await flushPromises();
+
+				const items = getItems();
+				const action = items.find((item) => item.id === `registry:${readWebPage.slug}`);
+				expect(action).toMatchObject({ category: 'n8n-connect', freeCredits: true });
+				expect(items.indexOf(action!)).toBeGreaterThan(
+					items.findIndex((item) => item.id === `n8n-connect:${SLACK.name}`),
+				);
+			});
+
+			it('keeps a saved action in the Gateway credits tab', async () => {
+				fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+				render([], vi.fn(), [
+					{
+						name: 'Read web page',
+						url: 'https://gateway.example.com/v1/gateway/mcp/read-web-page',
+						transport: 'streamableHttp',
+						authentication: 'none',
+						credential: AI_GATEWAY_MANAGED_TAG,
+						metadata: { nodeTypeName: readWebPage.nodeTypeName },
+					},
+				]);
+				await flushPromises();
+
+				expect(getItems().find((item) => item.id.startsWith('mcp:'))).toMatchObject({
+					category: 'n8n-connect',
+					status: 'connected',
+				});
+			});
+
+			// The Gateway credits tab is gone then, so the action stays findable under Connectors.
+			it.each([
+				{ gateway: false, variant: true },
+				{ gateway: true, variant: false },
+			])(
+				'keeps saved actions under Connectors with gateway=$gateway and variant=$variant',
+				async ({ gateway, variant }) => {
+					settingsStore.isAiGatewayEnabled = gateway;
+					adoptionNudgesStore.shouldShowNudges = variant;
+					aiGatewayStore.isNodeSupported = vi.fn().mockReturnValue(false);
+					fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+					render([], vi.fn(), [
+						{
+							name: 'Read web page',
+							url: 'https://gateway.example.com/v1/gateway/mcp/read-web-page',
+							transport: 'streamableHttp',
+							authentication: 'none',
+							credential: AI_GATEWAY_MANAGED_TAG,
+							metadata: { nodeTypeName: readWebPage.nodeTypeName },
+						},
+					]);
+					await flushPromises();
+
+					expect(modalAttrs.categories as string[]).not.toContain('n8n-connect');
+					expect(getItems().find((item) => item.id.startsWith('mcp:'))).toMatchObject({
+						category: 'mcp',
+					});
+				},
+			);
+
+			// The stored action rows stay while Gateway credits are off, so the modal hides them.
+			it('lists no action while Gateway credits are off', async () => {
+				settingsStore.isAiGatewayEnabled = false;
+				fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+				render();
+				await flushPromises();
+
+				expect(getItems().some((item) => item.id === `registry:${readWebPage.slug}`)).toBe(false);
+			});
+
+			it('shows the Gateway credits tab for actions when no node is gateway-eligible', async () => {
+				aiGatewayStore.isNodeSupported = vi.fn().mockReturnValue(false);
+				fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+				render();
+				await flushPromises();
+
+				expect(modalAttrs.categories as string[]).toContain('n8n-connect');
+			});
+		});
+
 		it('hides the n8n-connect tab when the gateway is disabled', async () => {
 			settingsStore.isAiGatewayEnabled = false;
 			render();
@@ -1590,6 +1852,150 @@ describe('AgentToolsConnectionModalWrapper', () => {
 				`nodeType:${WIKIPEDIA.name}`,
 			]);
 			expect(nodeItems.every((item) => !('restriction' in item && item.restriction))).toBe(true);
+		});
+	});
+
+	describe('tool guardrails wiring', () => {
+		it('hands the wiring to the configure step of a connected tool', async () => {
+			// A connected node row activates "add another instance"; a restricted
+			// one opens the existing configuration, which is the path the
+			// guardrails section rides on.
+			mockRestrictedNodeTypes({ [SLACK.name]: 'instance' });
+			const guardrails: ToolGuardrailsWiring = {
+				getGuardrails: () => [],
+				getTools: () => [],
+				onUpdateGuardrails: vi.fn(),
+			};
+
+			render([toolRef(SLACK.name)], vi.fn(), [], PROJECT_ID, 'tools', guardrails);
+			await flushPromises();
+
+			const connected = getItems().find((item) => item.status === 'connected');
+			emitOpenDetail(connected!);
+			await flushPromises();
+
+			const data = getConfigData();
+			const handed =
+				data.kind !== 'mcpServer' && data.kind !== 'registryMcpServer'
+					? data.guardrails
+					: undefined;
+			expect(handed).toBeDefined();
+			// Props arrive behind a reactive proxy, so compare the wiring's own
+			// functions rather than the wrapper object identity.
+			expect(handed?.getGuardrails).toBe(guardrails.getGuardrails);
+			expect(handed?.getTools).toBe(guardrails.getTools);
+			expect(handed?.onUpdateGuardrails).toBe(guardrails.onUpdateGuardrails);
+		});
+
+		it('adds no wiring to the configure step of a tool being added', async () => {
+			const guardrails: ToolGuardrailsWiring = {
+				getGuardrails: () => [],
+				getTools: () => [],
+				onUpdateGuardrails: vi.fn(),
+			};
+
+			render([], vi.fn(), [], PROJECT_ID, 'tools', guardrails);
+			await flushPromises();
+
+			const wikipedia = getItems().find((item) => item.id === `nodeType:${WIKIPEDIA.name}`);
+			emitOpenDetail(wikipedia!);
+			await flushPromises();
+
+			const data = getConfigData();
+			expect(
+				data.kind !== 'mcpServer' && data.kind !== 'registryMcpServer'
+					? data.guardrails
+					: 'unexpected mcp data',
+			).toBeUndefined();
+		});
+
+		it('adds no wiring when the host passes none', async () => {
+			mockRestrictedNodeTypes({ [SLACK.name]: 'instance' });
+			render([toolRef(SLACK.name)]);
+			await flushPromises();
+
+			const connected = getItems().find((item) => item.status === 'connected');
+			emitOpenDetail(connected!);
+			await flushPromises();
+
+			const data = getConfigData();
+			expect(
+				data.kind !== 'mcpServer' && data.kind !== 'registryMcpServer'
+					? data.guardrails
+					: 'unexpected mcp data',
+			).toBeUndefined();
+		});
+
+		it('closes itself and hands over to the guardrail modal, stashing the tool to resume', async () => {
+			// A connected node row activates "add another instance"; a restricted
+			// one opens the existing configuration, which the guardrails flow rides on.
+			mockRestrictedNodeTypes({ [SLACK.name]: 'instance' });
+			const guardrails: ToolGuardrailsWiring = {
+				getGuardrails: () => [],
+				getTools: () => [],
+				onUpdateGuardrails: vi.fn(),
+			};
+			const ref = toolRef(SLACK.name);
+
+			render([ref], vi.fn(), [], PROJECT_ID, 'tools', guardrails);
+			await flushPromises();
+
+			const connected = getItems().find((item) => item.status === 'connected');
+			emitOpenDetail(connected!);
+			await flushPromises();
+
+			const openGuardrail = document.querySelector('[data-test-id="stub-open-guardrail"]');
+			if (!(openGuardrail instanceof HTMLElement)) throw new Error('Missing stub emit button');
+			openGuardrail.click();
+			await flushPromises();
+
+			// The wrapper closes and stashes the tool being configured.
+			expect(uiStore.closeModal).toHaveBeenCalledWith(MODAL_NAME);
+			const stashed = uiStore.modalStateById[MODAL_NAME].data as {
+				resumeToolRef?: AgentJsonToolRef;
+			};
+			expect(stashed.resumeToolRef).toEqual(ref);
+			// The guardrail modal receives the request and the wiring.
+			expect(uiStore.openModalWithData).toHaveBeenCalledWith(
+				expect.objectContaining({
+					name: AGENT_GUARDRAIL_MODAL_KEY,
+					data: expect.objectContaining({
+						guardrail: null,
+						kind: 'keywords',
+						onUpdateGuardrails: guardrails.onUpdateGuardrails,
+					}),
+				}),
+			);
+			const call = vi.mocked(uiStore.openModalWithData).mock.calls.at(-1)?.[0] as unknown as {
+				data: { onExit: () => void };
+			};
+			expect(typeof call.data.onExit).toBe('function');
+
+			// The exit callback reopens the wrapper.
+			const openModalSpy = vi.spyOn(uiStore, 'openModal');
+			call.data.onExit();
+			expect(openModalSpy).toHaveBeenCalledWith(MODAL_NAME);
+		});
+
+		it('reopens on the Guardrails tab of the stashed tool after a guardrail edit', async () => {
+			const guardrails: ToolGuardrailsWiring = {
+				getGuardrails: () => [],
+				getTools: () => [],
+				onUpdateGuardrails: vi.fn(),
+			};
+			const ref = toolRef(SLACK.name);
+
+			render([ref], vi.fn(), [], PROJECT_ID, 'tools', guardrails, ref);
+			await flushPromises();
+
+			// The resume lands directly on the tool's config step, not the picker.
+			const data = getConfigData();
+			expect(data).toMatchObject({ toolRef: ref, initialTab: 'guardrails' });
+			// The stash is consumed, so a later manual open starts at the picker.
+			const stored = uiStore.modalStateById[MODAL_NAME].data as {
+				resumeToolRef?: AgentJsonToolRef;
+			};
+			expect(stored.resumeToolRef).toBeUndefined();
 		});
 	});
 });

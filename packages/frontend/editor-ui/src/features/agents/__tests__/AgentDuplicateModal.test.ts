@@ -20,7 +20,6 @@ vi.mock('@n8n/i18n', () => {
 
 const stubs = {
 	AgentModal: AgentModalTestStub,
-	N8nHeading: { template: '<h2><slot /></h2>' },
 	N8nText: { template: '<span v-bind="$attrs"><slot /></span>' },
 	N8nButton: {
 		props: ['disabled', 'loading'],

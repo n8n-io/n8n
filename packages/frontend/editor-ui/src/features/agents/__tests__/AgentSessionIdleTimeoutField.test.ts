@@ -40,7 +40,7 @@ vi.mock('@n8n/design-system', async () => {
 		`,
 	});
 
-	const N8nSwitch2 = defineComponent({
+	const N8nSwitch = defineComponent({
 		props: {
 			modelValue: { type: Boolean, default: false },
 			disabled: { type: Boolean, default: false },
@@ -65,7 +65,7 @@ vi.mock('@n8n/design-system', async () => {
 	return {
 		N8nText: { template: '<span><slot /></span>' },
 		N8nInputNumber,
-		N8nSwitch2,
+		N8nSwitch,
 	};
 });
 

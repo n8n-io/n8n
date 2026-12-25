@@ -168,7 +168,7 @@ function seedDeclaringAgent(): CaseSeed {
 				id: 'AgentMcpRepairSeed01',
 				config: {
 					name: 'Notion research',
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					instructions: 'Research company notes.',
 				},
 			},
@@ -193,9 +193,57 @@ describe('caseDisplayPrompt', () => {
 			}),
 		).toBe('[attached workflow: Batch loop]');
 	});
+
+	describe('a direct Agent run, which has no conversation', () => {
+		const directRun = { agentRun: {} };
+
+		it('uses the case description', () => {
+			expect(
+				caseDisplayPrompt({
+					...directRun,
+					description: 'Quotes the trial price',
+					seed: seedDeclaringAgent(),
+				}),
+			).toBe('Quotes the trial price');
+		});
+
+		it('falls back to the name of the Agent under test', () => {
+			expect(caseDisplayPrompt({ ...directRun, seed: seedDeclaringAgent() })).toBe(
+				'[agent: Notion research]',
+			);
+		});
+
+		it('names the Agent agentRun.agent picks', () => {
+			const seed = seedDeclaringAgent();
+			if (seed.mode !== 'inline') throw new Error('inline seed expected');
+			const second = {
+				...seed.agents[0],
+				id: 'AgentBillingSeed0002',
+				config: { ...seed.agents[0].config, name: 'Billing' },
+			};
+
+			expect(
+				caseDisplayPrompt({
+					agentRun: { agent: 'AgentBillingSeed0002' },
+					seed: { ...seed, agents: [...seed.agents, second] },
+				}),
+			).toBe('[agent: Billing]');
+		});
+	});
 });
 
 describe('transcriptAsText', () => {
+	it('puts a turn heading before the turn, so sessions read as separate threads', () => {
+		const transcript: TranscriptTurn[] = [
+			{ heading: '## Session 1', userMessage: 'hi', steps: [] },
+			{ userMessage: 'still here', steps: [] },
+			{ heading: '## Session 2', userMessage: 'back again', steps: [] },
+		];
+		const lines = transcriptAsText(transcript).split('\n');
+		expect(lines.indexOf('## Session 2')).toBe(lines.indexOf('User: back again') - 2);
+		expect(lines[0]).toBe('## Session 1');
+	});
+
 	it('surfaces tool-call args and result so the judge sees what each call did', () => {
 		const transcript: TranscriptTurn[] = [
 			{
@@ -446,5 +494,42 @@ describe('usageTokens', () => {
 				{ openai: { cachedPromptTokens: 80 } },
 			).cacheRead,
 		).toBe(30);
+	});
+});
+
+describe('turn labels with background wakes', () => {
+	const transcript: TranscriptTurn[] = [
+		{
+			userMessage: 'research Bend',
+			steps: [
+				{ kind: 'tool-call', toolName: 'delegate_subagent' },
+				{ kind: 'agent-text', text: 'Research started.' },
+			],
+		},
+		{
+			heading: 'Background jobs settled.',
+			backgroundWake: true,
+			steps: [
+				{ kind: 'tool-call', toolName: 'update_plan' },
+				{ kind: 'agent-text', text: 'Final report.' },
+			],
+		},
+		{ userMessage: 'thanks', steps: [{ kind: 'agent-text', text: 'You are welcome.' }] },
+	];
+
+	it('gives a wake the number of the user turn it follows', () => {
+		const headings = transcriptAsText(transcript)
+			.split('\n')
+			.filter((line) => line.startsWith('### '));
+		expect(headings).toEqual(['### Turn 1', '### Turn 1, background wake', '### Turn 2']);
+	});
+
+	it('labels agent narration and tool counts the same way', () => {
+		expect(agentTurnsAsText(transcript)).toBe(
+			'Turn 1: Research started.\n\nTurn 1, background wake: Final report.\n\nTurn 2: You are welcome.',
+		);
+		expect(perTurnToolCallCounts(transcript)).toBe(
+			'Turn 1: delegate_subagent×1\nTurn 1, background wake: update_plan×1',
+		);
 	});
 });

@@ -3,7 +3,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import type { IUser } from '@n8n/rest-api-client/api/users';
 import type { RouteLocationNormalized } from 'vue-router';
 import { ROLE } from '@n8n/api-types';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 vi.mock('@n8n/stores/users.store', () => ({
 	useUsersStore: vi.fn(),

@@ -1,9 +1,6 @@
 {
     "type": "object",
     "properties": {
-        "@odata.etag": {
-            "type": "string"
-        },
         "bccRecipients": {
             "type": "array",
             "items": {
@@ -83,7 +80,10 @@
             }
         },
         "from": {
-            "type": "object",
+            "type": [
+                "string",
+                "object"
+            ],
             "properties": {
                 "emailAddress": {
                     "type": "object",
@@ -201,5 +201,5 @@
             "type": "string"
         }
     },
-    "version": 11
+    "version": 12
 }

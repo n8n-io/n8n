@@ -112,11 +112,11 @@ export const multipartRequestBody: RequestBodyHandler = {
 		return mergeMultipartInput(req);
 	},
 
-	formatValidationError(error: ZodError) {
-		const [issue] = error.errors;
+	formatValidationError(error: ZodError, input: unknown) {
+		const [issue] = error.issues;
 		if (issue?.code === 'unrecognized_keys' && issue.keys.length > 0) {
 			return `Unexpected form field "${issue.keys[0]}"`;
 		}
-		return formatValidationError('body', error);
+		return formatValidationError('body', error, input);
 	},
 };

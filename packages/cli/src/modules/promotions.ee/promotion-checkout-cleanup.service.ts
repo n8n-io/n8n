@@ -25,8 +25,8 @@ type EnvironmentChange = EnvironmentChangedCommand['change'];
  *
  * A request that cleans up runs its database change through this service. The service
  * takes the environment lock before the change, removes the descriptor and moves the
- * folders to trash inside the lock. It deletes the trash and publishes to the other
- * mains after it releases the lock, so the environment is not busy when the other
+ * folders to trash inside the lock. After it releases the lock, it publishes to the
+ * other mains and then deletes the trash. The environment is not busy when the other
  * mains get the message.
  *
  * The startup check and the messages from other mains take no lock: with a lock that
@@ -53,8 +53,15 @@ export class PromotionCheckoutCleanupService {
 	 * Runs `deleteRows` inside the environment lock, then removes the whole folder. Also
 	 * removes the host keys, because a deleted environment cannot connect again.
 	 */
-	async deleteEnvironment<T>(environmentId: string, deleteRows: () => Promise<T>): Promise<T> {
-		return await this.changeThenRemove([environmentId], 'deleted', deleteRows);
+	async deleteEnvironment<T>(
+		environmentId: string,
+		deleteRows: (signal: AbortSignal) => Promise<T>,
+	): Promise<T> {
+		return await this.changeThenRemove(
+			[environmentId],
+			'deleted',
+			async ([signal]) => await deleteRows(signal),
+		);
 	}
 
 	/**
@@ -91,8 +98,10 @@ export class PromotionCheckoutCleanupService {
 	 * path. Takes one lock for each of them, then runs `update` and resets their checkouts.
 	 */
 	async changeHostUrl<T>(providerId: string, update: () => Promise<T>): Promise<T> {
-		const environmentIds =
-			await this.environmentRepository.findIdsWithRepositoryPathByProvider(providerId);
+		const environmentIds = await this.environmentRepository.findIdsWithRepositoryPathByProvider(
+			providerId,
+			{},
+		);
 		return await this.changeThenRemove(environmentIds, 'updated', update);
 	}
 
@@ -110,7 +119,7 @@ export class PromotionCheckoutCleanupService {
 		}
 		try {
 			const folderIds = await this.workingDirectory.listEnvironmentIds();
-			const existingIds = await this.environmentRepository.findExistingIds(folderIds);
+			const existingIds = await this.environmentRepository.findExistingIds(folderIds, {});
 			const orphanedIds = folderIds.filter((id) => !existingIds.has(id));
 			if (orphanedIds.length === 0) return;
 			this.logger.debug('Removing promotion checkouts of deleted environments', {
@@ -149,7 +158,7 @@ export class PromotionCheckoutCleanupService {
 	}
 
 	private async purgeIfDeleted(environmentIds: string[]) {
-		const existingIds = await this.environmentRepository.findExistingIds(environmentIds);
+		const existingIds = await this.environmentRepository.findExistingIds(environmentIds, {});
 		for (const environmentId of environmentIds) {
 			if (existingIds.has(environmentId)) {
 				this.logger.warn('Kept the promotion checkout of an environment that still exists', {
@@ -163,7 +172,7 @@ export class PromotionCheckoutCleanupService {
 
 	private async resetIfStale(environmentId: string) {
 		try {
-			const environment = await this.environmentRepository.findByIdWithProvider(environmentId);
+			const environment = await this.environmentRepository.findByIdWithProvider(environmentId, {});
 			if (!environment) {
 				await this.purge(environmentId);
 				return;
@@ -206,12 +215,12 @@ export class PromotionCheckoutCleanupService {
 	private async changeThenRemove<T>(
 		environmentIds: string[],
 		environmentChange: EnvironmentChange,
-		change: () => Promise<T>,
+		change: (signals: AbortSignal[]) => Promise<T>,
 	): Promise<T> {
 		const removal = environmentChange === 'deleted' ? 'purge' : 'reset';
 		const { result, trashed } = await this.holdLocks(environmentIds, async (signals) => {
 			signals.forEach(throwIfLockLost);
-			const changed = await change();
+			const changed = await change(signals);
 			const keptIds: string[] = [];
 			// Check each lock just before its removal, because a lease can expire during the change.
 			const trashed = await this.removeLocally(environmentIds, removal, (index) => {
@@ -247,10 +256,13 @@ export class PromotionCheckoutCleanupService {
 		);
 	}
 
-	/** Runs after the locks are released. */
+	/**
+	 * Runs after the locks are released. Publishes before the trash deletion, so that a
+	 * Connect on another main is less likely to start before the message arrives.
+	 */
 	private async finish(trashed: string[], environmentIds: string[], change: EnvironmentChange) {
-		await this.deleteTrash(trashed);
 		this.publishToOtherMains(environmentIds, change);
+		await this.deleteTrash(trashed);
 	}
 
 	/** For the paths without a lock. */

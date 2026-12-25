@@ -21,10 +21,7 @@ const approval = AgentApprovalSchema.optional().describe(
 	'Channel actions that need approval before they run. Absent = no approval required',
 );
 
-const createCredIntegrationSchema = <
-	Value extends string,
-	Settings extends z.ZodTypeAny | z.ZodEffects<z.ZodTypeAny>,
->(
+const createCredIntegrationSchema = <Value extends string, Settings extends z.ZodType>(
 	typeName: Value,
 	settingsSchema: Settings,
 ) =>
@@ -35,10 +32,7 @@ const createCredIntegrationSchema = <
 		approval,
 	});
 
-const createDraftCredIntegrationSchema = <
-	Value extends string,
-	Settings extends z.ZodTypeAny | z.ZodEffects<z.ZodTypeAny>,
->(
+const createDraftCredIntegrationSchema = <Value extends string, Settings extends z.ZodType>(
 	typeName: Value,
 	settingsSchema: Settings,
 ) =>
@@ -49,6 +43,19 @@ const createDraftCredIntegrationSchema = <
 		approval,
 	});
 
+export const AgentChatAccessEntrySchema = z
+	.object({
+		kind: z.enum(['conversation', 'identity']),
+		id: z.string().min(1).max(128),
+		name: z.string().min(1).max(256),
+	})
+	.strict();
+
+export type AgentChatAccessEntry = z.infer<typeof AgentChatAccessEntrySchema>;
+
+/** An unset list allows everyone. An empty list allows no one. */
+export const AgentChatAllowlistSchema = z.array(AgentChatAccessEntrySchema).optional();
+
 export const AGENT_TELEGRAM_ACCESS_MODES = ['private', 'public'] as const;
 
 /** Minutes of inactivity after which a channel starts a fresh session. Unset or `null` disables rotation. */
@@ -56,7 +63,12 @@ const sessionIdleTimeoutMinutes = z.number().int().positive().nullable().optiona
 
 export const AgentTelegramSettingsSchema = z
 	.object({
-		accessMode: z.enum(AGENT_TELEGRAM_ACCESS_MODES),
+		// Builders read this description in the config schema reference.
+		accessMode: z
+			.enum(AGENT_TELEGRAM_ACCESS_MODES)
+			.describe(
+				'The channel setup asks the user for this and allowedUsers. Omit settings when you add the channel',
+			),
 		allowedUsers: z
 			.array(
 				z
@@ -67,7 +79,7 @@ export const AgentTelegramSettingsSchema = z
 						'Enter a valid Telegram user ID (numbers only) or username (letters, numbers, underscores)',
 					),
 			)
-			.default([])
+			.prefault([])
 			.transform((items) => [...new Set(items)]),
 		sessionIdleTimeoutMinutes,
 	})
@@ -75,7 +87,7 @@ export const AgentTelegramSettingsSchema = z
 	.superRefine((settings, ctx) => {
 		if (settings.accessMode === 'private' && settings.allowedUsers.length === 0) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['allowedUsers'],
 				message: 'Add at least one Telegram user ID or username',
 			});
@@ -91,6 +103,7 @@ export const AgentSlackSettingsSchema = z
 		messagingExperience: z.enum(SLACK_MESSAGING_EXPERIENCES),
 		/** Require a mention in shared conversations. Unset keeps automatic thread replies. */
 		onlyRespondWhenMentioned: z.boolean().optional(),
+		chatAllowlist: AgentChatAllowlistSchema,
 		sessionIdleTimeoutMinutes,
 	})
 	.strict();
@@ -189,14 +202,14 @@ export const AgentTeamsSettingsSchema = z
 		// nothing, and would read to the user as if it were in effect.
 		if (value.readAllChannelMessages && !value.teamChannels) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['readAllChannelMessages'],
 				message: 'Turn on team channels before reading all channel messages',
 			});
 		}
 		if (value.readAllGroupMessages && !value.groupChats) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['readAllGroupMessages'],
 				message: 'Turn on group and meeting chats before reading all group messages',
 			});
@@ -294,7 +307,7 @@ const draftCredentialIntegrations = [
 const n8nChatIntegration = z
 	.object({
 		type: z.literal('n8n_chat'),
-		credentialId: z.literal('').default(''),
+		credentialId: z.literal('').prefault(''),
 	})
 	.strict();
 

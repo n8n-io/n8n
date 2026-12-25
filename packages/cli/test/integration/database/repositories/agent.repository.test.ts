@@ -1,7 +1,7 @@
+import type { FolderService } from '@/services/folder.service';
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import type { AgentIntegrationConfig, AgentJsonConfig } from '@n8n/api-types';
 import { createTeamProject, mockLogger, testDb, testModules } from '@n8n/backend-test-utils';
-import type { GlobalConfig } from '@n8n/config';
 import {
 	Person,
 	TransactionRunner,
@@ -15,15 +15,19 @@ import { v4 as uuid } from 'uuid';
 import { mock } from 'vitest-mock-extended';
 import type { CredentialsFinderService } from '@n8n/backend-services';
 
+import { createAgent as createTestAgent } from '@test-integration/db/agents';
+
 import { registerSkillUsage } from '@/modules/agents/register-skill-usage';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { TagService } from '@/services/tag.service';
 import { AgentConfigPreparationService } from '@/modules/agents/agent-config-preparation.service';
 import { AgentConfigService } from '@/modules/agents/agent-config.service';
+import { AgentServiceAccountService } from '@/modules/agents/agent-service-account.service';
 import { AgentsService } from '@/modules/agents/agents.service';
 import { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
 import type { AgentPolicyService } from '@/modules/agents/agent-policy.service';
 import type { AgentSaveCompletionService } from '@/modules/agents/agent-save-completion.service';
+import type { AgentSkillVersionTelemetryService } from '@/modules/agents/agent-skill-version-telemetry.service';
 import type { AgentSetupCompletionService } from '@/modules/agents/agent-setup-completion.service';
 import { AgentTaskService } from '@/modules/agents/agent-task.service';
 import type { Agent } from '@/modules/agents/entities/agent.entity';
@@ -45,6 +49,7 @@ import {
 	storedSkillRefs,
 	type AgentFixtureOverrides,
 } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 const writingSkill = {
 	name: 'Writing',
@@ -61,7 +66,7 @@ describe('AgentRepository', () => {
 	let projectId: string;
 
 	async function createAgent(overrides: AgentFixtureOverrides = {}): Promise<Agent> {
-		const agent = agentRepo.create({
+		return await createTestAgent({
 			id: uuid(),
 			name: 'Test Agent',
 			projectId,
@@ -71,8 +76,7 @@ describe('AgentRepository', () => {
 			versionId: 'version-1',
 			activeVersionId: null,
 			...overrides,
-		} as Partial<Agent>);
-		return await agentRepo.save(agent);
+		} as Partial<Agent> & { projectId: string });
 	}
 
 	async function createHistory(agentId: string, versionId: string) {
@@ -194,7 +198,6 @@ describe('AgentRepository', () => {
 				mock(),
 				mock(),
 				mock(),
-				mock(),
 				taskRepo,
 				mock(),
 				mock(),
@@ -221,9 +224,13 @@ describe('AgentRepository', () => {
 				mock<AgentSetupCompletionService>(),
 				mock(),
 				definitionService,
-				mock<GlobalConfig>({ tags: { disabled: false } }),
-				mock<TagService>(),
 				mock(),
+				mock<TagService>(),
+				mock<FolderService>(),
+				mock(),
+				Container.get(AgentServiceAccountService),
+				mock<AgentSkillVersionTelemetryService>(),
+				mock<CustomFieldValuesProxyService>(),
 			);
 			const person = Object.assign(new Person(), { firstName: 'Test', lastName: 'User' });
 			const id = uuid();
@@ -290,7 +297,7 @@ describe('AgentRepository', () => {
 		it('rolls back a config save when task cleanup fails and can retry the complete write', async () => {
 			const schema: AgentJsonConfig = {
 				name: 'Agent',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Help users',
 				tasks: [{ type: 'task', id: 'task-remove', enabled: false }],
 			};
@@ -325,6 +332,8 @@ describe('AgentRepository', () => {
 				Container.get(AgentSkillRefsService),
 				mock<ChatIntegrationRegistry>(),
 				definitionService,
+				mock<AgentSkillVersionTelemetryService>(),
+				mock<CustomFieldValuesProxyService>(),
 			);
 			const deleteTasks = taskRepo.deleteForAgent.bind(taskRepo);
 			vi.spyOn(taskRepo, 'deleteForAgent').mockImplementationOnce(async (id, ids, ctx) => {
@@ -483,6 +492,8 @@ describe('AgentRepository', () => {
 				transactionRunner,
 				Container.get(AgentSkillRefsService),
 				definitionService,
+				mock(),
+				mock(),
 			);
 			const readTask = taskRepo.findByIdAndAgentId.bind(taskRepo);
 			vi.spyOn(taskRepo, 'findByIdAndAgentId').mockImplementationOnce(async (id, agentId) => {
@@ -851,7 +862,7 @@ describe('AgentRepository', () => {
 		it('writes channel state and revision without changing the definition', async () => {
 			const agent = await createAgent({
 				name: 'Original name',
-				schema: { name: 'Original name', model: 'anthropic/claude-sonnet-4-5', instructions: 'Hi' },
+				schema: { name: 'Original name', model: 'anthropic/claude-sonnet-5-5', instructions: 'Hi' },
 				versionId: 'version-1',
 			});
 
@@ -1295,6 +1306,24 @@ describe('AgentRepository', () => {
 
 			expect(page.count).toBe(agents.length);
 			expect(page.data).toHaveLength(1);
+		});
+	});
+
+	describe('runtime revision', () => {
+		it('advances the revision and keeps updatedAt', async () => {
+			const agent = await createAgent();
+			const before = await agentRepo.findOneByOrFail({ id: agent.id });
+
+			await agentRepo.bumpRuntimeRevision(agent.id);
+			await agentRepo.bumpRuntimeRevision(agent.id);
+
+			expect(await agentRepo.findRuntimeRevision(agent.id)).toBe(before.runtimeRevision + 2);
+			const after = await agentRepo.findOneByOrFail({ id: agent.id });
+			expect(after.updatedAt.getTime()).toBe(before.updatedAt.getTime());
+		});
+
+		it('returns null for an agent that does not exist', async () => {
+			expect(await agentRepo.findRuntimeRevision(uuid())).toBeNull();
 		});
 	});
 

@@ -20,6 +20,7 @@ const props = withDefaults(defineProps<ButtonProps>(), {
 	size: 'medium',
 	loading: false,
 	disabled: false,
+	focusableWhenDisabled: false,
 });
 
 // Map legacy size values to current ones
@@ -45,6 +46,13 @@ const buttonType = computed(() => {
 });
 
 const isDisabled = computed(() => props.disabled || props.loading);
+const isFocusableDisabled = computed(
+	() =>
+		componentTag.value === 'button' &&
+		props.disabled &&
+		props.focusableWhenDisabled &&
+		!props.loading,
+);
 
 const classes = computed(() =>
 	cn(
@@ -77,16 +85,44 @@ const handleClick = (event: MouseEvent) => {
 		event.preventDefault();
 	}
 };
+
+const blockDisabledActivation = (event: Event) => {
+	if (!isFocusableDisabled.value) return;
+
+	// aria-disabled does not block handlers or the native form action.
+	event.preventDefault();
+	event.stopImmediatePropagation();
+};
+
+const blockDisabledKeyActivation = (event: KeyboardEvent) => {
+	if (event.key === 'Enter' || event.key === ' ') {
+		blockDisabledActivation(event);
+	}
+};
+
+// Capture guards run before consumer handlers and handlers on slot content.
+const disabledActivationListeners = computed(() =>
+	isFocusableDisabled.value
+		? {
+				clickCapture: blockDisabledActivation,
+				keydownCapture: blockDisabledKeyActivation,
+				keyupCapture: blockDisabledKeyActivation,
+			}
+		: {},
+);
 </script>
 
 <template>
 	<component
 		:is="componentTag"
+		v-on="disabledActivationListeners"
 		v-bind="attrs"
 		:type="buttonType"
 		:href="href"
 		:rel="href ? 'nofollow noopener noreferrer' : undefined"
-		:disabled="componentTag === 'button' ? isDisabled || undefined : undefined"
+		:disabled="
+			componentTag === 'button' ? (isDisabled && !isFocusableDisabled) || undefined : undefined
+		"
 		:aria-disabled="isDisabled || undefined"
 		:aria-busy="loading || undefined"
 		:tabindex="componentTag === 'a' && isDisabled ? -1 : attrs.tabindex"
@@ -307,8 +343,8 @@ const handleClick = (event: MouseEvent) => {
 	}
 
 	&.destructive {
-		--button--color--background: light-dark(var(--color--red-500), var(--color--red-600));
-		--button--color--background-hover: light-dark(var(--color--red-600), var(--color--red-500));
+		--button--color--background: var(--color--red-600);
+		--button--color--background-hover: light-dark(var(--color--red-700), var(--color--red-500));
 		--button--color--background-active: light-dark(var(--color--red-600), var(--color--red-400));
 		--button--color: var(--color--neutral-white);
 		--button--shadow: light-dark(
@@ -323,7 +359,7 @@ const handleClick = (event: MouseEvent) => {
 			0 1px 3px 0 var(--color--black-alpha-100),
 			0 1px 3px 0 var(--color--black-alpha-200)
 		);
-		--button--border-color: light-dark(var(--color--red-500), var(--color--red-600));
+		--button--border-color: var(--color--red-600);
 		--button--border-color--hover: light-dark(var(--color--red-600), var(--color--red-500));
 		--button--border-color--active: light-dark(var(--color--red-600), var(--color--red-400));
 		--button--border--shadow: 0 0 0 1px var(--button--border-color);
@@ -332,10 +368,10 @@ const handleClick = (event: MouseEvent) => {
 	}
 
 	&.success {
-		--button--color--background: light-dark(var(--color--green-600), var(--color--green-700));
-		--button--color--background-hover: light-dark(var(--color--green-700), var(--color--green-600));
+		--button--color--background: var(--color--green-700);
+		--button--color--background-hover: light-dark(var(--color--green-800), var(--color--green-600));
 		--button--color--background-active: light-dark(
-			var(--color--green-700),
+			var(--color--green-800),
 			var(--color--green-500)
 		);
 		--button--color: var(--color--neutral-white);

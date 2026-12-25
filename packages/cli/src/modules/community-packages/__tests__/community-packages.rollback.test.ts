@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { mock } from 'vitest-mock-extended';
 
+import { CredentialTypeConflictError } from '@/errors/response-errors/credential-type-conflict.error';
 import type { License } from '@/license';
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import type { Publisher } from '@n8n/backend-services';
@@ -190,6 +191,27 @@ describe('CommunityPackagesService install rollback (real filesystem)', () => {
 			expect(await ledgerDependencies()).toEqual({ [PACKAGE_NAME]: '1.0.0' });
 		});
 
+		test('keeps the existing package and reports the clashing credential types', async () => {
+			const conflictError = new CredentialTypeConflictError(PACKAGE_NAME, {
+				awsAssumeRole: 'n8n-nodes-base',
+			});
+			loadNodesAndCredentials.loadPackage.mockRejectedValueOnce(conflictError);
+
+			// Unwrapped, so the caller sees which credential types clash.
+			await expect(
+				communityPackagesService.installPackage(PACKAGE_NAME, undefined, undefined, {
+					rejectCredentialTypeConflicts: true,
+				}),
+			).rejects.toBe(conflictError);
+
+			expect(logger.error).toHaveBeenCalledWith(conflictError.message);
+			expect(existsSync(markerPath())).toBe(true);
+			expect(loadNodesAndCredentials.loadPackage).toHaveBeenCalledTimes(2);
+			// The restored package is loaded without the check, so it keeps working.
+			expect(loadNodesAndCredentials.loadPackage).toHaveBeenNthCalledWith(2, PACKAGE_NAME);
+			expect(await ledgerDependencies()).toEqual({ [PACKAGE_NAME]: '1.0.0' });
+		});
+
 		test('keeps the existing package when the downloaded one has no loadable nodes', async () => {
 			loadNodesAndCredentials.loadPackage.mockResolvedValueOnce(
 				mock<PackageDirectoryLoader>({ loadedNodes: [] }),
@@ -341,7 +363,7 @@ describe('CommunityPackagesService install rollback (real filesystem)', () => {
 					n8n: { n8nNodesApiVersion: oneMinorAboveSupported },
 				};
 				// The follower resolves the version to install from the leader's database record.
-				installedPackageRepository.findOne.mockResolvedValue(
+				installedPackageRepository.findByPackageNameWithNodes.mockResolvedValue(
 					mock<InstalledPackages>({ packageName: PACKAGE_NAME, installedVersion: '2.0.0' }),
 				);
 
@@ -389,7 +411,7 @@ describe('CommunityPackagesService install rollback (real filesystem)', () => {
 		test('restores the previous version from the database instead of dropping the entry', async () => {
 			// Unlike the shared beforeEach's valid ledger, this one can't be read at all.
 			await writeFile(path.join(nodesDownloadDir, 'package.json'), 'not valid json', 'utf-8');
-			installedPackageRepository.find.mockResolvedValue([
+			installedPackageRepository.findAllWithNodes.mockResolvedValue([
 				mock<InstalledPackages>({ packageName: PACKAGE_NAME, installedVersion: '1.0.0' }),
 			]);
 			loadNodesAndCredentials.loadPackage.mockRejectedValueOnce(new Error('broken package'));
@@ -412,7 +434,7 @@ describe('CommunityPackagesService install rollback (real filesystem)', () => {
 	describe('pub/sub follower', () => {
 		// The follower installs the version the leader stored, so the record has to be there.
 		beforeEach(() => {
-			installedPackageRepository.findOne.mockResolvedValue(
+			installedPackageRepository.findByPackageNameWithNodes.mockResolvedValue(
 				mock<InstalledPackages>({ packageName: PACKAGE_NAME, installedVersion: '2.0.0' }),
 			);
 		});

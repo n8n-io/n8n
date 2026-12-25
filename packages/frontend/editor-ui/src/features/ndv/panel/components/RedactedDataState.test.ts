@@ -84,6 +84,30 @@ describe('RedactedDataState', () => {
 		});
 	});
 
+	describe('redaction for a deleted credential', () => {
+		const description = i18n.baseText('ndv.redacted.credentialDeleted.description');
+
+		it('says the credential was deleted and keeps the reveal button', () => {
+			const { getByText, queryByText, getByTestId, queryByTestId } = renderComponent({
+				props: { title: 'Redacted', reason: 'credential_deleted', canReveal: true },
+			});
+
+			expect(getByText(description)).toBeInTheDocument();
+			expect(queryByText(i18n.baseText('ndv.redacted.description.link'))).not.toBeInTheDocument();
+			expect(queryByTestId('redacted-data-share-credential')).not.toBeInTheDocument();
+			expect(getByTestId('ndv-reveal-redacted-data')).toBeInTheDocument();
+		});
+
+		it('shows no reveal button when the viewer cannot reveal it', () => {
+			const { getByText, queryByTestId } = renderComponent({
+				props: { title: 'Redacted', reason: 'credential_deleted', canReveal: false },
+			});
+
+			expect(getByText(description)).toBeInTheDocument();
+			expect(queryByTestId('ndv-reveal-redacted-data')).not.toBeInTheDocument();
+		});
+	});
+
 	describe('credential redaction', () => {
 		const credentialToShare = { id: 'alice-gmail', name: "Alice's Gmail" };
 		const props: InstanceType<typeof RedactedDataState>['$props'] = {

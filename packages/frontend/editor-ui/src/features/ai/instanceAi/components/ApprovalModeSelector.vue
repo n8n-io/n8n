@@ -15,7 +15,7 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
-import { useMenuTriggerTooltip } from '../composables/useMenuTriggerTooltip';
+import { useMenuTriggerTooltip } from '@/app/composables/useMenuTriggerTooltip';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 
 const props = defineProps<{
@@ -32,9 +32,9 @@ const telemetry = useTelemetry();
 const open = ref(false);
 const { isTooltipDisabled } = useMenuTriggerTooltip(open);
 
-// A failed load hides the selector, so each new composer asks again.
+// Without loaded preferences the selector stays hidden, so each new composer loads them.
 onMounted(() => {
-	void settingsStore.fetchPreferencesAfterFailure();
+	void settingsStore.ensurePreferences();
 });
 
 const items = computed<ModeItem[]>(() => [
@@ -74,7 +74,7 @@ async function onSelect(value: unknown) {
 
 <template>
 	<div
-		v-if="settingsStore.approvalModesAvailable"
+		v-if="settingsStore.preferencesLoaded"
 		:class="$style.container"
 		data-test-id="instance-ai-approval-mode-selector"
 	>
@@ -111,14 +111,13 @@ async function onSelect(value: unknown) {
 
 			<template #item-label="{ item }">
 				<span :class="$style.itemStack">
-					<N8nText tag="span" size="medium">{{ item.label }}</N8nText>
-					<N8nText tag="span" size="small" color="text-base">
+					<N8nText tag="span" step="sm" color="text-dark">
+						{{ item.label }}
+					</N8nText>
+					<N8nText tag="span" step="xs" color="text-base">
 						{{ item.data?.description }}
 					</N8nText>
 				</span>
-			</template>
-			<template #item-trailing="{ item }">
-				<N8nIcon v-if="item.checked" icon="check" size="small" />
 			</template>
 		</N8nDropdownMenu>
 	</div>
@@ -131,7 +130,7 @@ async function onSelect(value: unknown) {
 }
 
 .trigger {
-	padding-inline: var(--spacing--3xs);
+	padding-inline: var(--spacing--2xs);
 	height: var(--spacing--lg);
 	gap: var(--spacing--4xs);
 }
@@ -147,8 +146,10 @@ async function onSelect(value: unknown) {
 
 .itemStack {
 	display: flex;
+	flex: 1;
 	flex-direction: column;
-	gap: var(--spacing--5xs);
+	gap: var(--spacing--4xs);
+	min-width: 0;
 	white-space: normal;
 }
 </style>

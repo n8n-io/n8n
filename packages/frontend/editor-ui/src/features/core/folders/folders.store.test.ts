@@ -4,6 +4,7 @@ import { faker } from '@faker-js/faker';
 
 import { useFoldersStore } from './folders.store';
 import * as foldersApi from './folders.api';
+import * as workflowsApi from '@/app/api/workflows';
 import * as workflowsEEApi from '@/app/api/workflows.ee';
 import type { IUsedCredential } from '@/features/credentials/credentials.types';
 import type { ChangeLocationSearchResponseItem } from './folders.types';
@@ -71,6 +72,7 @@ describe('folders.store', () => {
 				{
 					skip: 0,
 					take: 100,
+					resourceType: 'workflow',
 					sortBy: 'updatedAt:desc',
 				},
 				{
@@ -98,6 +100,7 @@ describe('folders.store', () => {
 				{
 					skip: 0,
 					take: 100,
+					resourceType: 'workflow',
 					sortBy: 'updatedAt:desc',
 				},
 				{
@@ -135,6 +138,7 @@ describe('folders.store', () => {
 				{
 					skip: 0,
 					take: 100,
+					resourceType: 'workflow',
 					sortBy: 'updatedAt:desc',
 				},
 				{
@@ -150,6 +154,7 @@ describe('folders.store', () => {
 				{
 					skip: 100,
 					take: 100,
+					resourceType: 'workflow',
 					sortBy: 'updatedAt:desc',
 				},
 				{
@@ -177,6 +182,37 @@ describe('folders.store', () => {
 				},
 			});
 		});
+
+		it('fetches Agent destinations with the same name and subtree filters', async () => {
+			const folder = createFolder();
+			vi.spyOn(foldersApi, 'getProjectFolders').mockResolvedValue({ count: 1, data: [folder] });
+
+			const available = await foldersStore.fetchFoldersAvailableForMove(
+				projectId,
+				folderId,
+				{ name: 'Support' },
+				'agent',
+			);
+
+			expect(available).toEqual([{ ...folder, resource: 'folder' }]);
+			expect(foldersApi.getProjectFolders).toHaveBeenCalledWith(
+				rootStore.restApiContext,
+				projectId,
+				{ resourceType: 'agent', skip: 0, take: 100, sortBy: 'updatedAt:desc' },
+				{ excludeFolderIdAndDescendants: folderId, name: 'Support' },
+				selectFields,
+			);
+		});
+
+		it('stops paging if concurrent changes leave a page empty', async () => {
+			vi.spyOn(foldersApi, 'getProjectFolders').mockResolvedValue({ count: 1, data: [] });
+
+			await expect(
+				foldersStore.fetchFoldersAvailableForMove(projectId, folderId, {}, 'agent'),
+			).resolves.toEqual([]);
+
+			expect(foldersApi.getProjectFolders).toHaveBeenCalledOnce();
+		});
 	});
 
 	describe('fetchFolderUsedCredentials', () => {
@@ -203,6 +239,36 @@ describe('folders.store', () => {
 				folderId,
 			);
 		});
+	});
+
+	describe('fetchTotalWorkflowsAndFoldersCount', () => {
+		it.each([
+			{ page: 'shared page', onlySharedWithMe: true, includeFolders: undefined, sharedFlag: true },
+			{
+				page: 'project page',
+				onlySharedWithMe: false,
+				includeFolders: true,
+				sharedFlag: undefined,
+			},
+		])(
+			'sends only the flags that are on for the $page',
+			async ({ onlySharedWithMe, includeFolders, sharedFlag }) => {
+				vi.spyOn(workflowsApi, 'getWorkflowsAndFolders').mockResolvedValue({
+					count: 0,
+					data: [],
+				});
+
+				await foldersStore.fetchTotalWorkflowsAndFoldersCount('p1', undefined, onlySharedWithMe);
+
+				expect(workflowsApi.getWorkflowsAndFolders).toHaveBeenCalledWith(
+					rootStore.restApiContext,
+					{ projectId: 'p1', parentFolderId: undefined },
+					{ skip: 0, take: 1 },
+					includeFolders,
+					sharedFlag,
+				);
+			},
+		);
 	});
 
 	describe('moveFolderToProject', () => {

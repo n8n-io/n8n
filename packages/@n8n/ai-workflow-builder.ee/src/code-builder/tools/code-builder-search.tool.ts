@@ -11,7 +11,7 @@ import {
 	type CodeBuilderSearchToolOptions,
 	type NodeTypeParser,
 } from '@n8n/ai-utilities/node-catalog';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /**
  * Create the simplified node search tool for code builder.

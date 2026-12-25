@@ -30,30 +30,30 @@
     }
   },
   "scripts": {
-    "build": "tsc",
-    "build:unchecked": "tsc --noCheck",
+    "build:lint-config": "tsc",
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "lint": "node -e \"process.exit(0)\"",
-    "test": "node ../../../scripts/lint-parity/verify-raw-enum-bridge.mjs",
-    "test:unit": "node ../../../scripts/lint-parity/verify-raw-enum-bridge.mjs",
+    "test": "node ../../../scripts/lint-parity/verify-raw-enum-bridge.mjs && node --test dist/configs/vize.test.js dist/configs/frontend.test.js",
+    "test:unit": "node ../../../scripts/lint-parity/verify-raw-enum-bridge.mjs && node --test dist/configs/vize.test.js dist/configs/frontend.test.js",
     "typecheck": "tsc --noEmit",
     "watch": "tsc --watch"
   },
   "devDependencies": {
     "@n8n/typescript-config": "workspace:*",
     "@types/node": "catalog:",
-    "typescript": "catalog:typescript-tooling"
+    "typescript": "catalog:typescript"
   },
   "dependencies": {
     "@n8n/eslint-config": "workspace:*",
     "@n8n/eslint-plugin-design-system": "workspace:*",
     "@stylistic/eslint-plugin": "^5.0.0",
     "eslint-plugin-import-x": "^4.15.2",
-    "eslint-plugin-n8n-nodes-base": "catalog:",
     "eslint-plugin-lodash": "^8.0.0",
+    "eslint-plugin-n8n-nodes-base": "catalog:",
+    "eslint-plugin-testing-library": "catalog:",
     "eslint-plugin-unused-imports": "^4.1.4",
     "oxlint": "catalog:"
   },

@@ -29,7 +29,7 @@ import {
 import { setTimeout as delay } from 'node:timers/promises';
 import { homedir, tmpdir } from 'os';
 import { join } from 'path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	type ClaudeSession,
@@ -207,6 +207,8 @@ export const MCP_BUILD_KEY_SUPPORT: Record<
 	// declaring them needs no build-side setup.
 	processExpectations: 'supported',
 	outcomeExpectations: 'supported',
+	// Read by a `--mocking sim` run after the build; the build needs nothing from it.
+	simSetup: 'supported',
 	// Forbidden legacy key — the schema rejects it at load, so it can never
 	// reach this check; classified only to keep the map schema-complete.
 	buildExpectations: 'supported',
@@ -220,6 +222,8 @@ export const MCP_BUILD_KEY_SUPPORT: Record<
 	// Restored into the build user's project before `claude` starts; the earlier
 	// conversation goes to `claude` as text (see run/mcp-seed.ts).
 	seed: 'supported',
+	// A direct Agent run never reaches the builder (run/direct-agent-run.ts).
+	agentRun: 'supported',
 	datasets: 'supported',
 };
 
@@ -394,12 +398,12 @@ async function runClaude(context: ClaudeRunContext, turn: ClaudeTurnOptions): Pr
 			env: {
 				...process.env,
 				MCP_TIMEOUT: String(settings.mcpTimeoutMs),
+				// Disable auto-memory for all builds so cases and iterations do not share memory files.
+				CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
 				...(isolation
 					? {
 							CLAUDE_CONFIG_DIR: isolation.configDir,
 							CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-							// An empty home has no memory: without this, `claude` spends a call reading it.
-							CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
 						}
 					: {}),
 			},
@@ -449,7 +453,7 @@ async function runClaude(context: ClaudeRunContext, turn: ClaudeTurnOptions): Pr
 			// summary is dropped, so the caller treats it as unfinished.
 			const capture = spawnError
 				? emptyCapture()
-				: parseClaudeStream(stdout, sanitizeServerName(settings.serverName));
+				: parseClaudeStream(stdout, sanitizeServerName(settings.serverName), settings.serverName);
 			if (timedOut) capture.session = undefined;
 			settle(capture);
 		});
@@ -559,6 +563,7 @@ export interface McpBuildResult {
 	logFile: string | null;
 	/** Short reason for the final failure (e.g. `no-stdout`, a claude subtype). */
 	failureReason?: string;
+	mcpConnectionFailed?: boolean;
 	/** The last attempt's conversation: user messages, narration and MCP tool calls. */
 	transcript: TranscriptTurn[];
 	/** Set when the build timeout ended the conversation. Anything saved before
@@ -587,6 +592,7 @@ interface ConversationAttempt {
 	durationMs: number;
 	/** The last turn's session; undefined when that turn never finished. */
 	lastSession: ClaudeSession | undefined;
+	mcpConnectionFailed?: boolean;
 	timedOut: boolean;
 	/** The user turn (1-based) in flight, or about to start, when time ran out. */
 	timeoutTurn?: number;
@@ -659,6 +665,10 @@ async function runConversationAttempt(opts: {
 		if (turn.timedOut) attempt.timeoutTurn = attempt.transcript.length;
 		attempt.spawnError = turn.spawnError;
 
+		if (capture.mcpConnectionFailed) {
+			attempt.mcpConnectionFailed = true;
+			break;
+		}
 		if (!driver || turn.timedOut || turn.spawnError) break;
 		if (capture.session?.subtype !== 'success' || !sessionId) break;
 
@@ -684,7 +694,7 @@ async function runConversationAttempt(opts: {
 	// The tool result is authoritative; the trailer covers a missed or unparsable result.
 	// A seeded case may edit an existing workflow, or only inspect one: a finished
 	// conversation then builds that workflow, as on the Instance AI arm.
-	const finished = attempt.lastSession?.subtype === 'success';
+	const finished = !attempt.mcpConnectionFailed && attempt.lastSession?.subtype === 'success';
 	const agentId = updatedAgentIds.at(-1) ?? (finished ? opts.seededAgentIds?.[0] : undefined);
 	attempt.agent ??= agentId === undefined ? undefined : { id: agentId };
 	attempt.workflowId =
@@ -780,6 +790,7 @@ export async function buildWorkflowViaMcp(opts: {
 	let agent: CreatedAgent | undefined;
 	let lastLogFile: string | null = null;
 	let failureReason: string | undefined;
+	let mcpConnectionFailed = false;
 	let transcript: TranscriptTurn[] = [];
 	let totalCostUsd = 0;
 	let totalTurns = 0;
@@ -826,6 +837,17 @@ export async function buildWorkflowViaMcp(opts: {
 					elapsedMs: settings.buildTimeoutMs ?? 0,
 				}
 			: undefined;
+		if (result.mcpConnectionFailed) {
+			// Standalone manifest builds retry missing workflows up to the configured limit.
+			if (!createDriver && !result.workflowId && !result.agent && attempt < settings.maxAttempts)
+				continue;
+			workflowId = result.workflowId;
+			mcpConnectionFailed = true;
+			finished = false;
+			failureReason = 'MCP server failed to connect';
+			log(`  [${label}] ${failureReason} (log: ${logFile})`);
+			break;
+		}
 		if (result.workflowId || result.agent) {
 			workflowId = result.workflowId;
 			failureReason = undefined;
@@ -884,7 +906,7 @@ export async function buildWorkflowViaMcp(opts: {
 	}
 
 	const built = [workflowId, agent ? `agent ${agent.id}` : undefined].filter(Boolean).join(', ');
-	if (!built) {
+	if (!built || mcpConnectionFailed) {
 		const attempts = attemptsUsed === 1 ? '1 attempt' : `${String(attemptsUsed)} attempts`;
 		log(`  [${slug}#${String(iteration)}] FAILED after ${attempts}`);
 	} else {
@@ -898,7 +920,8 @@ export async function buildWorkflowViaMcp(opts: {
 		turns: totalTurns,
 		durationMs: totalDurationMs,
 		logFile: lastLogFile,
-		failureReason: built ? undefined : failureReason,
+		failureReason,
+		...(mcpConnectionFailed ? { mcpConnectionFailed } : {}),
 		transcript,
 		...(timeout ? { timeout } : {}),
 		finished,

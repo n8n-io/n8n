@@ -20,14 +20,19 @@ export type TelemetryCatalogEntry = {
 	properties: TelemetryCatalogProperty[];
 };
 
+// zod 4.6 writes a discriminated union as `oneOf` and a plain union as `anyOf`.
+function unionMembers(schema: Record<string, unknown>): Array<Record<string, unknown>> | undefined {
+	const members = schema.oneOf ?? schema.anyOf;
+	return Array.isArray(members) ? members.filter(isRecord) : undefined;
+}
+
 function typeSummary(schema: Record<string, unknown>): string {
 	if ('const' in schema) return JSON.stringify(schema.const);
 	if (Array.isArray(schema.enum)) {
 		return schema.enum.map((value) => JSON.stringify(value)).join(' | ');
 	}
-	if (Array.isArray(schema.anyOf)) {
-		return schema.anyOf.filter(isRecord).map(typeSummary).join(' | ');
-	}
+	const members = unionMembers(schema);
+	if (members) return members.map(typeSummary).join(' | ');
 	if (typeof schema.type === 'string') return schema.type;
 	if (Array.isArray(schema.type)) return schema.type.join(' | ');
 	return 'unknown';
@@ -39,9 +44,7 @@ export function buildCatalog(registry: TelemetryEventRegistry): TelemetryCatalog
 		for (const [key, entry] of Object.entries(events)) {
 			const schema: unknown = z.toJSONSchema(entry.properties);
 			const schemaRecord = isRecord(schema) ? schema : {};
-			const variants = (
-				Array.isArray(schemaRecord.anyOf) ? schemaRecord.anyOf.filter(isRecord) : [schemaRecord]
-			).map((variant) => ({
+			const variants = (unionMembers(schemaRecord) ?? [schemaRecord]).map((variant) => ({
 				required: new Set(Array.isArray(variant.required) ? variant.required : []),
 				properties: isRecord(variant.properties) ? variant.properties : {},
 			}));

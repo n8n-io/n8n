@@ -8,7 +8,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import http from 'http';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /** 1×1 transparent PNG in base64 (smallest valid PNG). Used for image tool tests. */
 export const TINY_PNG =

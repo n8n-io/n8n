@@ -12,6 +12,7 @@ import type { DispatchReporter, TaskHandler, TaskHandlerRegistry, TaskRun } from
 import type { ExecutorTracing, FireResult } from '../tracing';
 
 const HOST = 'main-abc';
+const CLAIMED_AT = Date.parse('2026-07-01T00:00:00.000Z');
 
 const claimedTask = (overrides: Partial<ClaimedTask> = {}): ClaimedTask => ({
 	id: '1',
@@ -42,6 +43,7 @@ const setup = (options?: Partial<ExecutorOptions>) => {
 	const store = mock<ExecutorTaskStore>();
 	const registry = mock<TaskHandlerRegistry>();
 	const timer = mock<PrecisionTimer>();
+	timer.now.mockReturnValue(CLAIMED_AT);
 	const hooks = {
 		onLeaseShorterThanLookahead: vi.fn(),
 		onLeaseShorterThanRenewalInterval: vi.fn(),
@@ -231,7 +233,7 @@ describe('Executor.fire', () => {
 		registry.resolve.mockReturnValue(handler);
 		store.beginDispatch.mockResolvedValue(0);
 
-		const result = await executor.fire(HOST, claimedTask());
+		const result = await executor.fire(HOST, claimedTask(), CLAIMED_AT);
 
 		expect(result).toEqual({ outcome: 'skipped-not-owned' });
 		expect(handler.execute).not.toHaveBeenCalled();
@@ -247,7 +249,7 @@ describe('Executor.fire', () => {
 		registry.resolve.mockReturnValue(handler);
 		const task = claimedTask();
 
-		const result = await executor.fire(HOST, task);
+		const result = await executor.fire(HOST, task, CLAIMED_AT);
 
 		expect(result).toEqual({ outcome: 'completed' });
 		expect(handler.execute).toHaveBeenCalledWith(
@@ -286,7 +288,7 @@ describe('Executor.fire', () => {
 		registry.resolve.mockReturnValue(handler);
 		const task = claimedTask();
 
-		const result = await executor.fire(HOST, task);
+		const result = await executor.fire(HOST, task, CLAIMED_AT);
 
 		expect(result).toEqual({ outcome: 'completed' });
 		expect(store.markDispatched).toHaveBeenCalledWith({
@@ -309,7 +311,7 @@ describe('Executor.fire', () => {
 		registry.resolve.mockReturnValue(handler);
 		const task = claimedTask();
 
-		const result = await executor.fire(HOST, task);
+		const result = await executor.fire(HOST, task, CLAIMED_AT);
 
 		expect(result).toEqual({ outcome: 'completed' });
 		expect(store.markDispatched).toHaveBeenCalledWith({
@@ -339,7 +341,7 @@ describe('Executor.fire', () => {
 		store.completeTask.mockResolvedValue(1);
 		registry.resolve.mockReturnValue(handler);
 
-		await executor.fire(HOST, claimedTask());
+		await executor.fire(HOST, claimedTask(), CLAIMED_AT);
 
 		expect(store.markDispatched).toHaveBeenCalledTimes(1);
 	});
@@ -360,7 +362,7 @@ describe('Executor.fire', () => {
 		registry.resolve.mockReturnValue(handler);
 		const task = claimedTask();
 
-		const result = await executor.fire(HOST, task);
+		const result = await executor.fire(HOST, task, CLAIMED_AT);
 
 		// Losing the marker only costs a redelivery; the fire itself still succeeded.
 		expect(result).toEqual({ outcome: 'completed' });
@@ -388,7 +390,11 @@ describe('Executor.fire', () => {
 		});
 		registry.resolve.mockReturnValue(handler);
 
-		const result = await executor.fire(HOST, claimedTask({ attempts: 0, maxAttempts: 3 }));
+		const result = await executor.fire(
+			HOST,
+			claimedTask({ attempts: 0, maxAttempts: 3 }),
+			CLAIMED_AT,
+		);
 
 		expect(result).toEqual({ outcome: 'rescheduled', errorMessage: 'post-dispatch failure' });
 		expect(order).toEqual(['markDispatched', 'rescheduleTask']);
@@ -410,7 +416,11 @@ describe('Executor.fire', () => {
 
 		// Last attempt (the default): the effect already happened, so the task
 		// must not be recorded failed for work that was done.
-		const result = await executor.fire(HOST, claimedTask({ attempts: 0, maxAttempts: 1 }));
+		const result = await executor.fire(
+			HOST,
+			claimedTask({ attempts: 0, maxAttempts: 1 }),
+			CLAIMED_AT,
+		);
 
 		expect(result).toEqual({ outcome: 'completed' });
 		expect(store.completeTask).toHaveBeenCalledTimes(1);
@@ -425,7 +435,7 @@ describe('Executor.fire', () => {
 		registry.resolve.mockReturnValue(handler);
 		const task = claimedTask({ leaseEpoch: 7 });
 
-		await executor.fire(HOST, task);
+		await executor.fire(HOST, task, CLAIMED_AT);
 
 		expect(store.beginDispatch).toHaveBeenCalledWith(
 			{
@@ -450,7 +460,7 @@ describe('Executor.fire', () => {
 		store.completeTask.mockRejectedValue(new Error('db down'));
 		const task = claimedTask({ attempts: 0, maxAttempts: 3 });
 
-		await expect(executor.fire(HOST, task)).rejects.toThrow('db down');
+		await expect(executor.fire(HOST, task, CLAIMED_AT)).rejects.toThrow('db down');
 
 		// A completeTask failure must not be recorded as a task failure/retry.
 		expect(store.failTaskTerminal).not.toHaveBeenCalled();
@@ -465,7 +475,7 @@ describe('Executor.fire', () => {
 		registry.resolve.mockReturnValue(handler);
 		const task = claimedTask({ attempts: 0, maxAttempts: 3, leaseEpoch: 7 });
 
-		const result = await executor.fire(HOST, task);
+		const result = await executor.fire(HOST, task, CLAIMED_AT);
 
 		expect(result).toEqual({ outcome: 'rescheduled', errorMessage: 'boom' });
 		// nextAttempt = 1 -> backoff(1) = 5000ms (asserted as a literal to decouple the oracle).
@@ -485,7 +495,7 @@ describe('Executor.fire', () => {
 		registry.resolve.mockReturnValue(handler);
 		const task = claimedTask({ attempts: 1, maxAttempts: 3, leaseEpoch: 7 });
 
-		await executor.fire(HOST, task);
+		await executor.fire(HOST, task, CLAIMED_AT);
 
 		// nextAttempt = 2 -> backoff(2) = 10000ms; proves it's backoff(attempts+1), not backoff(attempts).
 		expect(store.rescheduleTask).toHaveBeenCalledWith(
@@ -503,7 +513,7 @@ describe('Executor.fire', () => {
 		registry.resolve.mockReturnValue(handler);
 		const task = claimedTask({ attempts: 0, maxAttempts: 1, leaseEpoch: 7 });
 
-		const result = await executor.fire(HOST, task);
+		const result = await executor.fire(HOST, task, CLAIMED_AT);
 
 		expect(result).toEqual({ outcome: 'dead-lettered', errorMessage: 'boom' });
 		expect(store.failTaskTerminal).toHaveBeenCalledWith(
@@ -522,7 +532,7 @@ describe('Executor.fire', () => {
 		// nextAttempt = 3 == maxAttempts -> terminal, not another retry.
 		const task = claimedTask({ attempts: 2, maxAttempts: 3, leaseEpoch: 7 });
 
-		await executor.fire(HOST, task);
+		await executor.fire(HOST, task, CLAIMED_AT);
 
 		expect(store.failTaskTerminal).toHaveBeenCalledWith(
 			{ host: HOST, id: task.id, claimedEpoch: 7 },
@@ -536,7 +546,7 @@ describe('Executor.fire', () => {
 		registry.resolve.mockReturnValue(undefined);
 		const task = claimedTask({ taskType: 'gone', leaseEpoch: 7 });
 
-		const result = await executor.fire(HOST, task);
+		const result = await executor.fire(HOST, task, CLAIMED_AT);
 
 		expect(result).toEqual({ outcome: 'skipped-no-handler' });
 		// Resolved before beginDispatch, so a handler-less task never takes the dispatch mutex.
@@ -557,7 +567,9 @@ describe('Executor.fire', () => {
 		store.releaseClaim.mockRejectedValue(failure);
 		const task = claimedTask({ taskType: 'gone' });
 
-		await expect(executor.fire(HOST, task)).resolves.toEqual({ outcome: 'skipped-no-handler' });
+		await expect(executor.fire(HOST, task, CLAIMED_AT)).resolves.toEqual({
+			outcome: 'skipped-no-handler',
+		});
 
 		expect(hooks.onReleaseError).toHaveBeenCalledWith(task.id, failure);
 	});
@@ -570,7 +582,7 @@ describe('Executor.fire', () => {
 		registry.resolve.mockReturnValue(handler);
 		const task = claimedTask();
 
-		const result = await executor.fire(HOST, task);
+		const result = await executor.fire(HOST, task, CLAIMED_AT);
 
 		expect(tracing.fire).toHaveBeenCalledTimes(1);
 		expect(tracing.fire).toHaveBeenCalledWith(HOST, task, expect.any(Function));
@@ -586,14 +598,14 @@ describe('Executor.fire', () => {
 		// is no result to return; the error must propagate as-is.
 		store.completeTask.mockRejectedValue(new Error('db down'));
 
-		await expect(executor.fire(HOST, claimedTask())).rejects.toThrow('db down');
+		await expect(executor.fire(HOST, claimedTask(), CLAIMED_AT)).rejects.toThrow('db down');
 
 		await expect(tracing.fire.mock.results[0].value).rejects.toThrow('db down');
 	});
 });
 
 describe('Executor.fire metrics hooks', () => {
-	it('calls onDispatch with the lag against the timer clock when a task fires', async () => {
+	it('calls onDispatch with the task and lag against the timer clock when a task fires', async () => {
 		const { store, registry, timer, hooks, executor } = setup();
 		store.beginDispatch.mockResolvedValue(1);
 		store.completeTask.mockResolvedValue(1);
@@ -602,9 +614,13 @@ describe('Executor.fire metrics hooks', () => {
 		// Fired 3s after runAt.
 		timer.now.mockReturnValue(new Date('2026-07-01T00:00:03.000Z').getTime());
 
-		await executor.fire(HOST, task);
+		await executor.fire(HOST, task, CLAIMED_AT);
 
-		expect(hooks.onDispatch).toHaveBeenCalledWith(task.taskType, 3);
+		expect(hooks.onDispatch).toHaveBeenCalledWith(task, {
+			lagSeconds: 3,
+			claimLagSeconds: 0,
+			postClaimDelaySeconds: 3,
+		});
 		expect(hooks.onDispatch).toHaveBeenCalledTimes(1);
 	});
 
@@ -621,9 +637,13 @@ describe('Executor.fire metrics hooks', () => {
 		// Fired 2s after runAt (62s after scheduledFor); lag is measured from runAt.
 		timer.now.mockReturnValue(new Date('2026-07-01T00:01:02.000Z').getTime());
 
-		await executor.fire(HOST, task);
+		await executor.fire(HOST, task, task.runAt.getTime());
 
-		expect(hooks.onDispatch).toHaveBeenCalledWith(task.taskType, 2);
+		expect(hooks.onDispatch).toHaveBeenCalledWith(task, {
+			lagSeconds: 2,
+			claimLagSeconds: 0,
+			postClaimDelaySeconds: 2,
+		});
 	});
 
 	it('clamps dispatch lag to zero when the timer fires before runAt', async () => {
@@ -635,17 +655,63 @@ describe('Executor.fire metrics hooks', () => {
 		// Timer fires 1s before runAt; a negative sample must be clamped to 0.
 		timer.now.mockReturnValue(new Date('2026-07-01T00:00:04.000Z').getTime());
 
-		await executor.fire(HOST, task);
+		await executor.fire(HOST, task, CLAIMED_AT);
 
-		expect(hooks.onDispatch).toHaveBeenCalledWith(task.taskType, 0);
+		expect(hooks.onDispatch).toHaveBeenCalledWith(task, {
+			lagSeconds: 0,
+			claimLagSeconds: 0,
+			postClaimDelaySeconds: 0,
+		});
 	});
+
+	it.each([
+		{
+			scenario: 'already overdue when claimed',
+			claimedAt: '2026-07-01T00:00:59.000Z',
+			firedAt: '2026-07-01T00:00:59.000Z',
+			expected: { lagSeconds: 59, claimLagSeconds: 59, postClaimDelaySeconds: 0 },
+		},
+		{
+			scenario: 'claimed early via lookahead and delayed past runAt',
+			claimedAt: '2026-06-30T23:59:56.000Z',
+			firedAt: '2026-07-01T00:00:45.000Z',
+			expected: { lagSeconds: 45, claimLagSeconds: 0, postClaimDelaySeconds: 45 },
+		},
+		{
+			scenario: 'overdue at claim and delayed further before dispatch',
+			claimedAt: '2026-07-01T00:00:20.000Z',
+			firedAt: '2026-07-01T00:00:45.000Z',
+			expected: { lagSeconds: 45, claimLagSeconds: 20, postClaimDelaySeconds: 25 },
+		},
+	])(
+		'splits dispatch lag into claim lag and post-claim delay when $scenario',
+		async ({ claimedAt, firedAt, expected }) => {
+			const { store, registry, timer, hooks, executor } = setup();
+			const task = claimedTask({ runAt: new Date('2026-07-01T00:00:00.000Z') });
+			registry.registeredTypes.mockReturnValue([task.taskType]);
+			registry.resolve.mockReturnValue(succeeds());
+			store.claimDueTasks.mockResolvedValue([task]);
+			store.beginDispatch.mockResolvedValue(1);
+			store.completeTask.mockResolvedValue(1);
+			timer.now
+				.mockReturnValueOnce(new Date(claimedAt).getTime())
+				.mockReturnValueOnce(new Date(firedAt).getTime());
+
+			await executor.claimAndSchedule(HOST);
+			const scheduledCallback = timer.schedule.mock.calls[0][1];
+			scheduledCallback();
+
+			await vi.waitFor(() => expect(hooks.onDispatch).toHaveBeenCalledTimes(1));
+			expect(hooks.onDispatch).toHaveBeenCalledWith(task, expected);
+		},
+	);
 
 	it('calls no hooks when the row is gone or reclaimed', async () => {
 		const { store, registry, hooks, executor } = setup();
 		registry.resolve.mockReturnValue({ execute: vi.fn() });
 		store.beginDispatch.mockResolvedValue(0);
 
-		await executor.fire(HOST, claimedTask());
+		await executor.fire(HOST, claimedTask(), CLAIMED_AT);
 
 		expect(hooks.onDispatch).not.toHaveBeenCalled();
 		expect(hooks.onFire).not.toHaveBeenCalled();
@@ -660,7 +726,7 @@ describe('Executor.fire metrics hooks', () => {
 		registry.resolve.mockReturnValue(succeeds());
 		const task = claimedTask();
 
-		await executor.fire(HOST, task);
+		await executor.fire(HOST, task, CLAIMED_AT);
 
 		expect(hooks.onFire).toHaveBeenCalledWith(task.taskType, 'success');
 		expect(hooks.onFire).toHaveBeenCalledTimes(1);
@@ -674,7 +740,7 @@ describe('Executor.fire metrics hooks', () => {
 		registry.resolve.mockReturnValue({ execute: vi.fn().mockRejectedValue(new Error('boom')) });
 		const task = claimedTask({ attempts: 0, maxAttempts: 3 });
 
-		await executor.fire(HOST, task);
+		await executor.fire(HOST, task, CLAIMED_AT);
 
 		expect(hooks.onRetry).toHaveBeenCalledWith(task.taskType);
 		expect(hooks.onRetry).toHaveBeenCalledTimes(1);
@@ -688,7 +754,7 @@ describe('Executor.fire metrics hooks', () => {
 		registry.resolve.mockReturnValue({ execute: vi.fn().mockRejectedValue(new Error('boom')) });
 		const task = claimedTask({ attempts: 0, maxAttempts: 1 });
 
-		await executor.fire(HOST, task);
+		await executor.fire(HOST, task, CLAIMED_AT);
 
 		expect(hooks.onFire).toHaveBeenCalledWith(task.taskType, 'failure');
 		expect(hooks.onFire).toHaveBeenCalledTimes(1);
@@ -705,19 +771,27 @@ describe('Executor.fire metrics hooks', () => {
 		store.rescheduleTask.mockResolvedValue(0);
 
 		// Success path with a 0-row complete.
-		const completedResult = await executor.fire(HOST, claimedTask());
+		const completedResult = await executor.fire(HOST, claimedTask(), CLAIMED_AT);
 		expect(completedResult).toEqual({ outcome: 'skipped-not-owned' });
 		expect(hooks.onFire).not.toHaveBeenCalled();
 
 		// Retry path with a 0-row reschedule. The handler did fail, so the result
 		// keeps its error message even though the failure was not recorded.
 		registry.resolve.mockReturnValue({ execute: vi.fn().mockRejectedValue(new Error('boom')) });
-		const retryResult = await executor.fire(HOST, claimedTask({ attempts: 0, maxAttempts: 3 }));
+		const retryResult = await executor.fire(
+			HOST,
+			claimedTask({ attempts: 0, maxAttempts: 3 }),
+			CLAIMED_AT,
+		);
 		expect(retryResult).toEqual({ outcome: 'skipped-not-owned', errorMessage: 'boom' });
 		expect(hooks.onRetry).not.toHaveBeenCalled();
 
 		// Terminal-failure path with a 0-row failTaskTerminal.
-		const terminalResult = await executor.fire(HOST, claimedTask({ attempts: 0, maxAttempts: 1 }));
+		const terminalResult = await executor.fire(
+			HOST,
+			claimedTask({ attempts: 0, maxAttempts: 1 }),
+			CLAIMED_AT,
+		);
 		expect(terminalResult).toEqual({ outcome: 'skipped-not-owned', errorMessage: 'boom' });
 		expect(hooks.onFire).not.toHaveBeenCalled();
 	});
@@ -733,16 +807,16 @@ describe('Executor.fire metrics hooks', () => {
 
 		// Success path with a 0-row complete.
 		const task = claimedTask();
-		await executor.fire(HOST, task);
+		await executor.fire(HOST, task, CLAIMED_AT);
 		expect(hooks.onLeaseLost).toHaveBeenCalledTimes(1);
 
 		// Retry path with a 0-row reschedule.
 		registry.resolve.mockReturnValue({ execute: vi.fn().mockRejectedValue(new Error('boom')) });
-		await executor.fire(HOST, claimedTask({ attempts: 0, maxAttempts: 3 }));
+		await executor.fire(HOST, claimedTask({ attempts: 0, maxAttempts: 3 }), CLAIMED_AT);
 		expect(hooks.onLeaseLost).toHaveBeenCalledTimes(2);
 
 		// Terminal-failure path with a 0-row failTaskTerminal.
-		await executor.fire(HOST, claimedTask({ attempts: 0, maxAttempts: 1 }));
+		await executor.fire(HOST, claimedTask({ attempts: 0, maxAttempts: 1 }), CLAIMED_AT);
 		expect(hooks.onLeaseLost).toHaveBeenCalledTimes(3);
 
 		expect(hooks.onLeaseLost).toHaveBeenCalledWith(task.taskType);
@@ -763,7 +837,11 @@ describe('Executor.fire metrics hooks', () => {
 			}),
 		});
 
-		const result = await executor.fire(HOST, claimedTask({ attempts: 0, maxAttempts: 1 }));
+		const result = await executor.fire(
+			HOST,
+			claimedTask({ attempts: 0, maxAttempts: 1 }),
+			CLAIMED_AT,
+		);
 
 		expect(result).toEqual({ outcome: 'skipped-not-owned', errorMessage: 'boom' });
 		expect(hooks.onLeaseLost).toHaveBeenCalledTimes(1);
@@ -784,7 +862,9 @@ describe('Executor.fire metrics hooks', () => {
 			batchSize: 100,
 		});
 
-		await expect(executor.fire(HOST, claimedTask())).resolves.toEqual({ outcome: 'completed' });
+		await expect(executor.fire(HOST, claimedTask(), CLAIMED_AT)).resolves.toEqual({
+			outcome: 'completed',
+		});
 	});
 });
 
@@ -838,7 +918,7 @@ describe('Executor.fire lease renewal', () => {
 		store.completeTask.mockResolvedValue(1);
 		const task = claimedTask();
 
-		const firing = executor.fire(HOST, task);
+		const firing = executor.fire(HOST, task, CLAIMED_AT);
 		await vi.advanceTimersByTimeAsync(2 * RENEWAL_INTERVAL_MS);
 
 		expect(store.renewLease).toHaveBeenCalledTimes(2);
@@ -863,7 +943,7 @@ describe('Executor.fire lease renewal', () => {
 		store.rescheduleTask.mockResolvedValue(0);
 		const task = claimedTask({ maxAttempts: 3 });
 
-		const firing = executor.fire(HOST, task);
+		const firing = executor.fire(HOST, task, CLAIMED_AT);
 		await vi.advanceTimersByTimeAsync(RENEWAL_INTERVAL_MS);
 
 		expect(signal().reason).toBeInstanceOf(LeaseLostError);
@@ -882,7 +962,7 @@ describe('Executor.fire lease renewal', () => {
 		store.completeTask.mockResolvedValue(0);
 		const task = claimedTask();
 
-		const firing = executor.fire(HOST, task);
+		const firing = executor.fire(HOST, task, CLAIMED_AT);
 		await vi.advanceTimersByTimeAsync(RENEWAL_INTERVAL_MS);
 
 		// The reaper completes a dispatched occurrence, so no other run takes over.
@@ -908,7 +988,7 @@ describe('Executor.fire lease renewal', () => {
 			store.rescheduleTask.mockResolvedValue(0);
 			const task = claimedTask({ maxAttempts: 3 });
 
-			const firing = executor.fire(HOST, task);
+			const firing = executor.fire(HOST, task, CLAIMED_AT);
 			await vi.advanceTimersByTimeAsync(RENEWAL_INTERVAL_MS);
 
 			// Without a stored marker the reaper redelivers the occurrence to another run.
@@ -926,7 +1006,7 @@ describe('Executor.fire lease renewal', () => {
 		store.renewLease.mockRejectedValue(new Error('db down'));
 		const task = claimedTask({ maxAttempts: 3 });
 
-		void executor.fire(HOST, task);
+		void executor.fire(HOST, task, CLAIMED_AT);
 		await vi.advanceTimersByTimeAsync(LEASE_SECONDS * 1_000);
 
 		expect(signal().reason).toBeInstanceOf(LeaseLostError);
@@ -941,7 +1021,7 @@ describe('Executor.fire lease renewal', () => {
 		store.rescheduleTask.mockResolvedValue(0);
 		const task = claimedTask({ maxAttempts: 3 });
 
-		const firing = executor.fire(HOST, task);
+		const firing = executor.fire(HOST, task, CLAIMED_AT);
 		await vi.advanceTimersByTimeAsync(LEASE_SECONDS * 1_000);
 
 		// The reaper of another instance may reclaim the expired lease and run it again.
@@ -963,7 +1043,7 @@ describe('Executor.fire lease renewal', () => {
 		store.renewLease.mockReturnValue(new Promise(() => {}));
 		store.rescheduleTask.mockResolvedValue(1);
 
-		const firing = executor.fire(HOST, claimedTask({ maxAttempts: 3 }));
+		const firing = executor.fire(HOST, claimedTask({ maxAttempts: 3 }), CLAIMED_AT);
 		const responseDelayMs = 4_000;
 		await vi.advanceTimersByTimeAsync(responseDelayMs);
 		finishDispatch(1);
@@ -992,7 +1072,7 @@ describe('Executor.fire lease renewal', () => {
 			store.failTaskTerminal.mockResolvedValue(1);
 			const task = claimedTask({ maxAttempts });
 
-			const firing = executor.fire(HOST, task);
+			const firing = executor.fire(HOST, task, CLAIMED_AT);
 			await vi.advanceTimersByTimeAsync(LEASE_SECONDS * 1_000);
 
 			await expect(firing).resolves.toMatchObject({ outcome });
@@ -1013,7 +1093,7 @@ describe('Executor.fire lease renewal', () => {
 			store.rescheduleTask.mockResolvedValue(1);
 			const task = claimedTask({ maxAttempts: 3, timeoutSeconds: TIMEOUT_SECONDS });
 
-			const firing = executor.fire(HOST, task);
+			const firing = executor.fire(HOST, task, CLAIMED_AT);
 			await vi.advanceTimersByTimeAsync(TIMEOUT_MS - 1);
 			expect(signal().aborted).toBe(false);
 			expect(hooks.onTaskTimeout).not.toHaveBeenCalled();
@@ -1045,7 +1125,7 @@ describe('Executor.fire lease renewal', () => {
 			store.rescheduleTask.mockResolvedValue(1);
 			const task = claimedTask({ maxAttempts: 3, timeoutSeconds: TIMEOUT_SECONDS });
 
-			const firing = executor.fire(HOST, task);
+			const firing = executor.fire(HOST, task, CLAIMED_AT);
 			await vi.advanceTimersByTimeAsync(DISPATCH_DELAY_MS);
 			const run = vi.mocked(handler.execute).mock.calls[0][2];
 			expect(run.remainingMs()).toBe(TIMEOUT_MS - DISPATCH_DELAY_MS);
@@ -1071,7 +1151,7 @@ describe('Executor.fire lease renewal', () => {
 			store.renewLease.mockResolvedValue(true);
 			const task = claimedTask({ timeoutSeconds: TIMEOUT_SECONDS });
 
-			void executor.fire(HOST, task);
+			void executor.fire(HOST, task, CLAIMED_AT);
 			await vi.advanceTimersByTimeAsync(TIMEOUT_MS);
 			const renewals = store.renewLease.mock.calls.length;
 			expect(renewals).toBeGreaterThan(0);
@@ -1093,7 +1173,7 @@ describe('Executor.fire lease renewal', () => {
 			store.completeTask.mockResolvedValue(1);
 			const task = claimedTask({ maxAttempts: 3, timeoutSeconds: TIMEOUT_SECONDS });
 
-			const firing = executor.fire(HOST, task);
+			const firing = executor.fire(HOST, task, CLAIMED_AT);
 			await vi.advanceTimersByTimeAsync(TIMEOUT_MS);
 
 			expect(signal().reason).toBeInstanceOf(TaskTimeoutError);
@@ -1111,7 +1191,7 @@ describe('Executor.fire lease renewal', () => {
 			store.completeTask.mockResolvedValue(1);
 			const task = claimedTask({ timeoutSeconds: TIMEOUT_SECONDS });
 
-			const firing = executor.fire(HOST, task);
+			const firing = executor.fire(HOST, task, CLAIMED_AT);
 			await vi.advanceTimersByTimeAsync(TIMEOUT_MS - 1);
 			finish();
 			await expect(firing).resolves.toEqual({ outcome: 'completed' });
@@ -1134,7 +1214,7 @@ describe('Executor.fire lease renewal', () => {
 			store.renewLease.mockResolvedValue(false);
 			const task = claimedTask({ timeoutSeconds: TIMEOUT_SECONDS });
 
-			void executor.fire(HOST, task);
+			void executor.fire(HOST, task, CLAIMED_AT);
 			await vi.advanceTimersByTimeAsync(TIMEOUT_MS);
 
 			expect(signal.reason).toBeInstanceOf(LeaseLostError);
@@ -1152,7 +1232,7 @@ describe('Executor.fire lease renewal', () => {
 		store.completeTask.mockResolvedValue(1);
 		const task = claimedTask();
 
-		const firing = executor.fire(HOST, task);
+		const firing = executor.fire(HOST, task, CLAIMED_AT);
 		await vi.advanceTimersByTimeAsync(RENEWAL_INTERVAL_MS);
 
 		expect(hooks.onLeaseRenewalError).toHaveBeenCalledWith(task, failure);

@@ -6,11 +6,14 @@ import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 
 import { KnowledgeConfig } from '../knowledge.config';
-import { KnowledgeUploadError, type KnowledgeUploadFailureReason } from './knowledge-upload.error';
+import {
+	type KnowledgeUploadFailureReason,
+	knowledgeFileTypeError,
+} from './knowledge-upload.error';
 
 const allowedKnowledgeFileExtensions = new Set<string>(ALLOWED_AGENT_FILE_EXTENSIONS);
 
-export function isAllowedKnowledgeFile(file: Pick<Express.Multer.File, 'originalname'>) {
+export function hasAllowedKnowledgeFileExtension(file: Pick<Express.Multer.File, 'originalname'>) {
 	const extension = path.extname(file.originalname).toLowerCase();
 
 	return allowedKnowledgeFileExtensions.has(extension);
@@ -54,15 +57,12 @@ export class KnowledgeUploadMiddleware {
 	constructor(private readonly config: KnowledgeConfig) {
 		this.upload = multer({
 			storage: multer.diskStorage({}),
+			// Browsers send file names as UTF-8. Multer reads them as Latin-1 by default.
+			defParamCharset: 'utf8',
 			limits: { fileSize: config.maxFileSizeBytes },
 			fileFilter: (_req, file, done) => {
-				if (!isAllowedKnowledgeFile(file)) {
-					done(
-						new KnowledgeUploadError(
-							'Only CSV, PDF, Markdown, and TXT files are allowed',
-							'file_type',
-						),
-					);
+				if (!hasAllowedKnowledgeFileExtension(file)) {
+					done(knowledgeFileTypeError());
 					return;
 				}
 

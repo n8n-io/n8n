@@ -1,8 +1,8 @@
+import type { TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import z from 'zod';
 
 import type { AiGatewayService } from '@/services/ai-gateway.service';
-import type { Telemetry } from '@/telemetry';
 
 import { LIST_N8N_GATEWAY_SERVICES_TOOL_NAME, USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
@@ -24,17 +24,17 @@ const outputSchema = {
 		.optional()
 		.describe('Node types Gateway credits cover (e.g. "@n8n/n8n-nodes-langchain.openAi").'),
 	supportedActions: z
-		.record(z.record(z.array(z.string())))
+		.record(z.string(), z.record(z.string(), z.array(z.string())))
 		.optional()
 		.describe(
 			'Per-node allowlist keyed by node type, then resource (or `__operation_only__` for nodes without a resource dimension). Values are supported operation names.',
 		),
 	minNodeTypeVersion: z
-		.record(z.number())
+		.record(z.string(), z.number())
 		.optional()
 		.describe('Minimum `typeVersion` per node type for Gateway credits coverage.'),
 	hiddenNodeProperties: z
-		.record(z.array(z.string()))
+		.record(z.string(), z.array(z.string()))
 		.optional()
 		.describe(
 			'Per-node property names hidden from the user when Gateway credits provide the credential.',
@@ -53,7 +53,7 @@ const outputSchema = {
 export const createListN8nGatewayServicesTool = (
 	user: User,
 	aiGatewayService: AiGatewayService,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 ): ToolDefinition<typeof inputSchema> => ({
 	name: LIST_N8N_GATEWAY_SERVICES_TOOL_NAME,
 	config: {

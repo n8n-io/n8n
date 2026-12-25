@@ -1,3 +1,4 @@
+import { TelemetryProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { type OperationContext, User, WorkflowEntity } from '@n8n/db';
 import type { SecurityContext } from '@n8n/permissions';
@@ -5,7 +6,6 @@ import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { CollaborationService } from '@/collaboration/collaboration.service';
-import { Telemetry } from '@/telemetry';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowService } from '@/workflows/workflow.service';
 
@@ -28,11 +28,14 @@ vi.mock('@n8n/ai-workflow-builder', () => ({
 const parseResult = (result: { content: Array<{ type: string; text?: string }> }) =>
 	JSON.parse((result.content[0] as { type: 'text'; text: string }).text) as Record<string, unknown>;
 
+const errorText = (result: { content: unknown[] }) =>
+	(result.content[0] as { type: 'text'; text: string }).text;
+
 describe('archive-workflow MCP tool', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
 	let workflowFinderService: WorkflowFinderService;
 	let workflowService: WorkflowService;
-	let telemetry: Telemetry;
+	let telemetry: TelemetryProxy;
 	let collaborationService: CollaborationService;
 
 	const mockExistingWorkflow = Object.assign(new WorkflowEntity(), {
@@ -51,7 +54,7 @@ describe('archive-workflow MCP tool', () => {
 			findWorkflowForUser: vi.fn().mockResolvedValue(mockExistingWorkflow),
 		});
 		workflowService = mockInstance(WorkflowService);
-		telemetry = mockInstance(Telemetry, {
+		telemetry = mockInstance(TelemetryProxy, {
 			track: vi.fn(),
 		});
 		collaborationService = mockInstance(CollaborationService, {
@@ -132,9 +135,9 @@ describe('archive-workflow MCP tool', () => {
 			const tool = createTool();
 			const result = await tool.handler({ workflowId: 'wf-1' }, {} as never);
 
-			const response = parseResult(result);
 			expect(result.isError).toBe(true);
-			expect(response.error).toContain('being edited by a user');
+			expect(result.structuredContent).toBeUndefined();
+			expect(errorText(result)).toContain('being edited by a user');
 			expect(workflowService.archive).not.toHaveBeenCalled();
 		});
 
@@ -161,10 +164,9 @@ describe('archive-workflow MCP tool', () => {
 			const tool = createTool();
 			const result = await tool.handler({ workflowId: 'wf-missing' }, {} as never);
 
-			const response = parseResult(result);
 			expect(result.isError).toBe(true);
-			expect(response.error).toContain('not found or');
-			expect(response.error).toContain('permission to access');
+			expect(errorText(result)).toContain('not found or');
+			expect(errorText(result)).toContain('permission to access');
 		});
 
 		test('returns error when service throws', async () => {
@@ -173,9 +175,8 @@ describe('archive-workflow MCP tool', () => {
 			const tool = createTool();
 			const result = await tool.handler({ workflowId: 'wf-1' }, {} as never);
 
-			const response = parseResult(result);
 			expect(result.isError).toBe(true);
-			expect(response.error).toBe('Database connection lost');
+			expect(errorText(result)).toBe('Database connection lost');
 		});
 
 		test('tracks telemetry on success', async () => {

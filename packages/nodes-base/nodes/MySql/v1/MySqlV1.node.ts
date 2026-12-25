@@ -15,11 +15,16 @@ import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 import { oldVersionNotice } from '@utils/descriptions';
 import { resolveQueryReplacementSegments } from '@utils/sql-query-parameters';
-import { getResolvables } from '@utils/utilities';
+import { resolveExpressions } from '@utils/utilities';
 
 import { createConnection, searchTables } from './GenericFunctions';
 import type { QueryValues } from '../v2/helpers/interfaces';
-import { escapeSqlIdentifier, prepareSafeQuery } from '../v2/helpers/utils';
+import {
+	assertFormatterCanRead,
+	escapeSqlIdentifier,
+	prepareSafeQuery,
+	quoteAfterBackslashError,
+} from '../v2/helpers/utils';
 
 const versionDescription: INodeTypeDescription = {
 	displayName: 'MySQL',
@@ -191,7 +196,7 @@ const versionDescription: INodeTypeDescription = {
 					type: 'options',
 					options: [
 						{
-							name: 'Low Prioirity',
+							name: 'Low Priority',
 							value: 'LOW_PRIORITY',
 							description:
 								'Delays execution of the INSERT until no other clients are reading from the table',
@@ -205,7 +210,7 @@ const versionDescription: INodeTypeDescription = {
 					],
 					default: 'LOW_PRIORITY',
 					description:
-						'Ignore any ignorable errors that occur while executing the INSERT statement',
+						'The priority to give the INSERT statement. MySQL applies it only to storage engines with table-level locking, such as MyISAM, and not to InnoDB.',
 					displayOptions: {
 						show: {
 							'/operation': ['insert'],
@@ -334,14 +339,11 @@ export class MySqlV1 implements INodeType {
 
 			try {
 				const queryQueue = items.map(async (_, index) => {
-					let rawQuery = (this.getNodeParameter('query', index) as string).trim();
-
-					for (const resolvable of getResolvables(rawQuery)) {
-						rawQuery = rawQuery.replace(
-							resolvable,
-							this.evaluateExpression(resolvable, index) as string,
-						);
-					}
+					const rawQuery = resolveExpressions(
+						(this.getNodeParameter('query', index) as string).trim(),
+						(resolvable) => this.evaluateExpression(resolvable, index),
+						{ legacy: true },
+					);
 
 					const options = this.getNodeParameter('options', index, {});
 					let queryReplacement = options.queryReplacement ?? [];
@@ -360,9 +362,14 @@ export class MySqlV1 implements INodeType {
 
 					const { query, values } = prepareSafeQuery(rawQuery, queryReplacement as QueryValues);
 
-					return values.length
-						? await connection.query(query, values)
-						: await connection.query(query);
+					try {
+						assertFormatterCanRead(this.getNode(), query, values, index);
+						return values.length
+							? await connection.query(query, values)
+							: await connection.query(query);
+					} catch (error) {
+						throw quoteAfterBackslashError(this.getNode(), error, index) ?? error;
+					}
 				});
 
 				returnItems = ((await Promise.all(queryQueue)) as mysql2.OkPacket[][]).reduce(

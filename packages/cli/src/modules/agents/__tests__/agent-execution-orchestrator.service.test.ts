@@ -1,3 +1,4 @@
+import type { EventService } from '@n8n/backend-services';
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
 import type { AgentMessageSteeringService } from '../agent-message-steering.service';
 import {
@@ -20,39 +21,44 @@ import {
 	N8N_CHAT_INTEGRATION_TYPE,
 	type AgentBackgroundJobSignal,
 	type AgentJsonConfig,
+	type AgentToolGuardrailConfig,
 	type BudgetGuardrailConfig,
 } from '@n8n/api-types';
+import type { LanguageModel } from 'ai';
+import { MockLanguageModelV3 } from 'ai/test';
 import { mockLogger } from '@n8n/backend-test-utils';
 import { LockService, type Logger } from '@n8n/backend-common';
 import type { AiConfig } from '@n8n/config';
-import type { UserRepository, User } from '@n8n/db';
+import type { AgentExecutionStatisticsRepository, UserRepository, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { OperationalError, UserError } from '@n8n/errors';
-import type { InstanceSettings } from 'n8n-core';
+import { testCluster } from './test-utils/cluster';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
+import type { AgentUsageTelemetryService } from '../agent-usage-telemetry.service';
 import type { AgentsSettingsService } from '../agents-settings.service';
 
 import type { ExternalHooks } from '@/external-hooks';
-import type { Telemetry } from '@/telemetry';
-import type { Publisher } from '@n8n/backend-services';
+import type { Publisher, TelemetryProxy } from '@n8n/backend-services';
 import { CredentialsService } from '@/credentials/credentials.service';
 
 import type { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
 import type { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
+import { readReviewRequester } from '../approval/review-requester';
 import {
 	AgentChatExecutionService,
 	AgentTurnAlreadyRunningError,
 } from '../agent-chat-execution.service';
 import type { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
+import type { AgentExecutionLiveness } from '../agent-execution-liveness';
 import type { AgentExecutionService } from '../agent-execution.service';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { AgentRunTracingService } from '../agent-run-tracing.service';
-import type { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
+import type { AgentRuntimeLoaderService } from '../agent-runtime-loader.service';
 import { AgentExecutionRecordingError } from '../agent-execution-recording.error';
 import { AgentTestRunService } from '../agent-test-run.service';
 import { AgentTurnExecutionService } from '../agent-turn-execution.service';
@@ -86,10 +92,13 @@ import {
 	readIntegrationMessageContext,
 } from '../integrations/integration-message-context';
 import type { ToolRegistry } from '../tool-registry';
+import { ToolGuardrailApprovalService } from '../guardrail-approval';
 import { AgentN8nChatUnavailableError } from '../agent-n8n-chat-unavailable.error';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
+import type { SimulationSessionService } from '../simulation/simulation-session.service';
+import type { SimulationSession } from '../simulation/simulation-session';
 
 // Draft runs check `agent:read`; these tests run as a user who holds it.
 vi.mock('@/permissions.ee/check-access', () => ({
@@ -129,7 +138,7 @@ const selectedContext: IntegrationMessageContext = {
 
 const schema: AgentJsonConfig = {
 	name: 'Support Agent',
-	model: 'anthropic/claude-sonnet-4-5',
+	model: 'anthropic/claude-sonnet-5-5',
 	instructions: 'Help users',
 };
 
@@ -174,6 +183,23 @@ function makeFailingStream(error: Error): ReadableStream<StreamChunk> {
 	});
 }
 
+/** A minimal mock model for guardrail-model wiring tests. */
+function mockLanguageModel(): LanguageModel {
+	return new MockLanguageModelV3({
+		provider: 'mock',
+		modelId: 'guardrail-test',
+		doGenerate: {
+			content: [{ type: 'text', text: '{"confidenceScore":0,"flagged":false}' }],
+			finishReason: { unified: 'stop', raw: 'stop' },
+			usage: {
+				inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+				outputTokens: { total: 1, text: 1, reasoning: 0 },
+			},
+			warnings: [],
+		},
+	});
+}
+
 function makeRuntime(
 	chunks: StreamChunk[] = [{ type: 'finish', finishReason: 'stop' }],
 	mcpServerAttributions = new Map<string, string>(),
@@ -185,7 +211,7 @@ function makeRuntime(
 		budget,
 		agent: {
 			name: 'Runtime Agent',
-			snapshot: { model: { provider: 'anthropic', name: 'claude-sonnet-4-5' } },
+			snapshot: { model: { provider: 'anthropic', name: 'claude-sonnet-5-5' } },
 			stream: vi
 				.fn()
 				.mockResolvedValue({ runId: 'runtime-run-1', stream: makeReadableStream(chunks) }),
@@ -204,7 +230,6 @@ function makeRuntime(
 		projectId,
 		agentId,
 		telemetryConfiguration: telemetryContext.configuration,
-		toolAccessCheckedAt: Date.now(),
 	};
 }
 
@@ -223,15 +248,17 @@ function makeService(sandboxEnabled = false) {
 		executionService,
 		checkpointStorage,
 		mock<Publisher>(),
-		mock<InstanceSettings>(),
+		testCluster(),
 		mock<AgentExecutionUpdateBroadcaster>(),
 		mock<AgentMessageSteeringService>(),
 		backgroundJobs,
 		new SystemAgentRegistry(),
+		mock<AgentExecutionLiveness>(),
 	);
-	const telemetry = mock<Telemetry>();
+	const telemetry = mock<AgentUsageTelemetryService>();
 	const knowledgeUsageTracker = mock<AgentKnowledgeUsageTracker>();
-	const runtimeCacheService = mock<AgentRuntimeCacheService>();
+	const runtimeLoader = mock<AgentRuntimeLoaderService>();
+	runtimeLoader.closeRuntime.mockResolvedValue(undefined);
 	const contextService = new IntegrationMessageContextService(
 		mock<AgentThreadRepository>(),
 		mock<AgentResourceRepository>(),
@@ -240,9 +267,12 @@ function makeService(sandboxEnabled = false) {
 	const integrationMessageContextService = Object.assign(contextService, {
 		getLatest: vi.spyOn(contextService, 'getLatest'),
 		setLatest: vi.spyOn(contextService, 'setLatest').mockResolvedValue(undefined),
+		getEpisodicScope: vi.spyOn(contextService, 'getEpisodicScope').mockResolvedValue(undefined),
+		setEpisodicScope: vi.spyOn(contextService, 'setEpisodicScope').mockResolvedValue(undefined),
 	});
 	const agentRunTracingService = mock<AgentRunTracingService>();
 	const externalHooks = mock<ExternalHooks>();
+	const agentExecutionStatisticsRepository = mock<AgentExecutionStatisticsRepository>();
 	const agentSandboxRuntimeService = mock<AgentSandboxRuntimeService>({
 		isEnabled: () => sandboxEnabled,
 	});
@@ -251,6 +281,13 @@ function makeService(sandboxEnabled = false) {
 	const bridge = mock<AgentChatBridge>();
 	Container.set(ChatIntegrationService, chatIntegrationService);
 	chatIntegrationService.getBridge.mockReturnValue(bridge);
+	// Like the real service on a main: the reply uses the live bridge.
+	chatIntegrationService.leaseReplyBridge.mockImplementation(
+		async (id, _projectId, integrationType, credentialId) => {
+			const live = chatIntegrationService.getBridge(id, integrationType, credentialId);
+			return live ? { bridge: live, release: () => {} } : undefined;
+		},
+	);
 	integrationMessageContextService.getLatest.mockResolvedValue({
 		integrationConnectionId: 'slack:credential-1',
 		platform: 'slack',
@@ -273,6 +310,10 @@ function makeService(sandboxEnabled = false) {
 	Container.set(AgentBudgetAlertService, mock<AgentBudgetAlertService>());
 
 	executionService.canUseDraftThread.mockResolvedValue(true);
+	executionService.classifyExistingDraftThread.mockResolvedValue({
+		usable: true,
+		previewChat: true,
+	});
 	executionService.findThreadById.mockResolvedValue({
 		id: 'thread-1',
 		projectId,
@@ -304,9 +345,10 @@ function makeService(sandboxEnabled = false) {
 			toolApprovalService,
 			knowledgeUsageTracker,
 			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
 		),
 		telemetry,
-		runtimeCacheService,
+		runtimeLoader,
 		integrationMessageContextService,
 		agentRunTracingService,
 		externalHooks,
@@ -319,10 +361,12 @@ function makeService(sandboxEnabled = false) {
 		settingsService,
 		createAgentSkillRefsService(),
 		userRepository,
+		agentExecutionStatisticsRepository,
 	);
 
 	return {
 		service,
+		agentExecutionStatisticsRepository,
 		logger,
 		userRepository,
 		cancellations,
@@ -336,7 +380,7 @@ function makeService(sandboxEnabled = false) {
 		toolApprovalService,
 		telemetry,
 		knowledgeUsageTracker,
-		runtimeCacheService,
+		runtimeLoader,
 		integrationMessageContextService,
 		agentRunTracingService,
 		externalHooks,
@@ -359,8 +403,10 @@ describe('background approvals', () => {
 
 	it('delivers a published approval through its stored connection and reply thread', async () => {
 		const { service, chatIntegrationService, bridge } = makeService();
-		const approval: NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>> = {
-			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+		const approval: NonNullable<
+			Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>
+		> = {
+			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
 			runId: 'child-run-1',
 			token: 'gate-1',
 			metadata: {
@@ -442,7 +488,7 @@ describe('background approvals', () => {
 				},
 			},
 			'Research',
-			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
 		);
 
 		expect(executionService.canUseProductionChatThread).toHaveBeenCalledWith(
@@ -472,7 +518,7 @@ describe('background approvals', () => {
 					},
 				},
 				'Research',
-				mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+				mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
 			),
 		).rejects.toBeInstanceOf(UserError);
 		expect(chatIntegrationService.getBridge).not.toHaveBeenCalled();
@@ -487,8 +533,7 @@ describe('background approvals', () => {
 		{ user: mock<User>({ id: 'other-user' }) },
 		{ usePublishedVersion: true, messageContext: structuredClone(selectedContext) },
 	])('rejects a background approval from another Preview scope: %j', async (other) => {
-		const { service, backgroundJobRepository, backgroundJobs, runtimeCacheService } =
-			makeService(false);
+		const { service, backgroundJobRepository, backgroundJobs, runtimeLoader } = makeService(false);
 		backgroundJobRepository.findById.mockResolvedValue(
 			mock<AgentBackgroundJob>({
 				id: 'job-1',
@@ -499,8 +544,9 @@ describe('background approvals', () => {
 				status: 'suspended',
 			}),
 		);
-		backgroundJobs.getApproval.mockResolvedValue(
-			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>({
+		backgroundJobs.getOpenSuspension.mockResolvedValue(
+			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
+				kind: 'approval',
 				token: 'gate-1',
 				scope: { projectId, principalHash: userPrincipalHash },
 			}),
@@ -520,7 +566,42 @@ describe('background approvals', () => {
 			),
 		).rejects.toBeInstanceOf(UserError);
 		expect(backgroundJobs.resume).not.toHaveBeenCalled();
-		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
+	});
+
+	it("refuses a user action from a project agent's chat", async () => {
+		const { service, backgroundJobRepository, backgroundJobs, runtimeLoader } = makeService(false);
+		backgroundJobRepository.findById.mockResolvedValue(
+			mock<AgentBackgroundJob>({
+				id: 'job-1',
+				parentAgentId: agentId,
+				parentThreadId: 'thread-1',
+				parentResourceId: 'draft-chat:user-1',
+				parentPrincipalHash: userPrincipalHash,
+				status: 'suspended',
+			}),
+		);
+		backgroundJobs.getOpenSuspension.mockResolvedValue(
+			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
+				kind: 'userAction',
+				token: 'gate-1',
+				scope: { projectId, principalHash: userPrincipalHash },
+			}),
+		);
+		await expect(
+			collect(
+				service.resumeForChat({
+					agentId,
+					projectId,
+					runId: 'background-job-job-1',
+					toolCallId: 'gate-1',
+					resumeData: { returned: true },
+					usePublishedVersion: false,
+					user,
+				}),
+			),
+		).rejects.toThrow('This background approval is no longer available');
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -540,8 +621,9 @@ describe('background approvals', () => {
 				status: 'suspended',
 			}),
 		);
-		backgroundJobs.getApproval.mockResolvedValue({
-			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+		backgroundJobs.getOpenSuspension.mockResolvedValue({
+			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
+			kind: 'approval',
 			token: 'gate-1',
 			scope: { projectId, principalHash: integrationPrincipalHash },
 			metadata: {
@@ -568,11 +650,20 @@ describe('background approvals', () => {
 	});
 
 	it.each([false, true])('resumes only the waiting child with published=%s', async (published) => {
-		const { service, backgroundJobRepository, backgroundJobs, runtimeCacheService } =
+		const { service, agentRepository, backgroundJobRepository, backgroundJobs, runtimeLoader } =
 			makeService(true);
 		const runner = mock<SubAgentBackgroundRunner>();
 		Container.set(SubAgentBackgroundRunner, runner);
 		Container.set(CredentialsService, mock<CredentialsService>());
+		if (published) {
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				mock<ProjectAgent>({
+					activeVersion: mock<NonNullable<ProjectAgent['activeVersion']>>({
+						publishedById: 'publisher-1',
+					}),
+				}),
+			);
+		}
 		const principalHash = published ? integrationPrincipalHash : userPrincipalHash;
 		const job = mock<AgentBackgroundJob>({
 			id: 'job-1',
@@ -589,8 +680,9 @@ describe('background approvals', () => {
 			...selectedContext,
 			replyTarget: { type: 'thread', threadId: 'slack:reply-thread:1' },
 		};
-		backgroundJobs.getApproval.mockResolvedValue({
-			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+		backgroundJobs.getOpenSuspension.mockResolvedValue({
+			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
+			kind: 'approval',
 			token: 'gate-1',
 			scope: { projectId, principalHash },
 			metadata: {
@@ -627,9 +719,10 @@ describe('background approvals', () => {
 				parentAgentId: agentId,
 				runType: published ? 'production' : 'test',
 				workflowToolExecutionMode: published ? 'integrated' : 'manual',
+				...(published ? { publishedById: 'publisher-1' } : {}),
 			}),
 		);
-		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 	});
 
 	it('resumes a production n8n Chat approval without a messageContext match or a scoped user', async () => {
@@ -651,8 +744,9 @@ describe('background approvals', () => {
 			status: 'suspended',
 		});
 		backgroundJobRepository.findById.mockResolvedValue(job);
-		backgroundJobs.getApproval.mockResolvedValue({
-			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+		backgroundJobs.getOpenSuspension.mockResolvedValue({
+			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
+			kind: 'approval',
 			token: 'gate-1',
 			scope: { projectId, principalHash: userPrincipalHash },
 			metadata: {
@@ -712,8 +806,9 @@ describe('background approvals', () => {
 			status: 'suspended',
 		});
 		backgroundJobRepository.findById.mockResolvedValue(job);
-		backgroundJobs.getApproval.mockResolvedValue({
-			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+		backgroundJobs.getOpenSuspension.mockResolvedValue({
+			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
+			kind: 'approval',
 			token: 'gate-1',
 			scope: { projectId, principalHash: userPrincipalHash },
 			metadata: {
@@ -766,8 +861,9 @@ describe('background approvals', () => {
 			status: 'suspended',
 		});
 		backgroundJobRepository.findById.mockResolvedValue(job);
-		backgroundJobs.getApproval.mockResolvedValue({
-			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+		backgroundJobs.getOpenSuspension.mockResolvedValue({
+			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
+			kind: 'approval',
 			token: 'gate-1',
 			scope: { projectId, principalHash: userPrincipalHash },
 			metadata: {
@@ -794,7 +890,7 @@ describe('background approvals', () => {
 				}),
 			),
 		).rejects.toBeInstanceOf(AgentN8nChatUnavailableError);
-		expect(backgroundJobs.getApproval).not.toHaveBeenCalled();
+		expect(backgroundJobs.getOpenSuspension).not.toHaveBeenCalled();
 	});
 });
 
@@ -841,9 +937,9 @@ describe('AgentExecutionOrchestratorService', () => {
 	it.each(['chat', 'schedule'] as const)(
 		'rejects a disabled %s run before reconstruction',
 		async (source) => {
-			const { service, runtimeCacheService, settingsService, executionService, agentRepository } =
+			const { service, runtimeLoader, settingsService, executionService, agentRepository } =
 				makeService();
-			runtimeCacheService.getRuntime.mockRejectedValue(new Error('runtime setup failed'));
+			runtimeLoader.loadRuntime.mockRejectedValue(new Error('runtime setup failed'));
 			agentRepository.findByIdAndProjectId.mockResolvedValue({
 				id: agentId,
 				name: 'Support Agent',
@@ -868,14 +964,14 @@ describe('AgentExecutionOrchestratorService', () => {
 						});
 
 			await expect(collect(stream)).rejects.toThrow('Agents are disabled');
-			expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+			expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 			expect(executionService.startExecutionRecording).not.toHaveBeenCalled();
 		},
 	);
 
 	it('sends the knowledge use of the runtime run when the turn ends', async () => {
-		const { service, runtimeCacheService, knowledgeUsageTracker } = makeService();
-		runtimeCacheService.getRuntime.mockResolvedValue(makeRuntime());
+		const { service, runtimeLoader, knowledgeUsageTracker } = makeService();
+		runtimeLoader.loadRuntime.mockResolvedValue(makeRuntime());
 
 		await collect(
 			service.executeForChat({
@@ -894,9 +990,37 @@ describe('AgentExecutionOrchestratorService', () => {
 		);
 	});
 
+	it.each([
+		{ source: 'mcp', expected: 'mcp' },
+		{ source: undefined, expected: N8N_CHAT_INTEGRATION_TYPE },
+	])(
+		'records requester source $expected for a draft run with source $source',
+		async ({ source, expected }) => {
+			const { service, runtimeLoader } = makeService();
+			const runtime = makeRuntime();
+			runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+
+			await collect(
+				service.executeForChat({
+					agentId,
+					projectId,
+					user,
+					message: 'Hello',
+					memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+					...(source ? { source } : {}),
+				}),
+			);
+
+			expect(readReviewRequester(runtime.agent.stream.mock.calls[0][1]?.persistence)).toEqual({
+				id: user.id,
+				source: expected,
+			});
+		},
+	);
+
 	it('sends the knowledge use even when recording the turn fails', async () => {
-		const { service, runtimeCacheService, executionService, knowledgeUsageTracker } = makeService();
-		runtimeCacheService.getRuntime.mockResolvedValue(makeRuntime());
+		const { service, runtimeLoader, executionService, knowledgeUsageTracker } = makeService();
+		runtimeLoader.loadRuntime.mockResolvedValue(makeRuntime());
 		executionService.finalizeExecution.mockRejectedValue(new Error('database unavailable'));
 
 		await expect(
@@ -918,8 +1042,8 @@ describe('AgentExecutionOrchestratorService', () => {
 	});
 
 	it('finishes an admitted queued run after Agents is disabled', async () => {
-		const { service, runtimeCacheService, settingsService, executionService } = makeService();
-		runtimeCacheService.getRuntime.mockResolvedValue(makeRuntime());
+		const { service, runtimeLoader, settingsService, executionService } = makeService();
+		runtimeLoader.loadRuntime.mockResolvedValue(makeRuntime());
 		settingsService.assertEnabled.mockRejectedValue(new UserError('Agents are disabled'));
 
 		await collect(
@@ -953,20 +1077,29 @@ describe('AgentExecutionOrchestratorService', () => {
 			automaticPreviewContinuation = false,
 			announceExecution = true,
 			onBudgetNotice,
+			onGuardrailNotice,
 			budget,
 			runtimeChunks,
+			scheduleTest = false,
 		}: {
 			abortSignal?: AbortSignal;
+			scheduleTest?: boolean;
 			previewChat?: boolean;
 			automaticPreviewContinuation?: boolean;
 			announceExecution?: boolean;
 			onBudgetNotice?: () => void;
+			onGuardrailNotice?: () => void;
 			budget?: BudgetGuardrailConfig;
 			runtimeChunks?: StreamChunk[];
 		} = {}) {
 			const fixtures = makeService();
 			const runtime = makeRuntime(runtimeChunks, undefined, budget);
-			fixtures.runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+			fixtures.runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+			if (scheduleTest) {
+				fixtures.executionService.findThreadById.mockResolvedValue(
+					mock<AgentExecutionThread>({ id: 'thread-1', testTaskId: 'task-1' }),
+				);
+			}
 			fixtures.checkpointStorage.getStatus.mockResolvedValue({
 				status: 'active',
 				checkpoint: makeCheckpoint(),
@@ -986,6 +1119,17 @@ describe('AgentExecutionOrchestratorService', () => {
 							...(announceExecution ? { onExecutionStarted } : {}),
 							previewChat,
 							...(onBudgetNotice ? { onBudgetNotice } : {}),
+							// The Preview queue admits the one turn of a schedule test.
+							...(scheduleTest
+								? {
+										admittedExecution: {
+											executionId: 'admitted-1',
+											startedAt: new Date(),
+											inputMessageIds: ['message-1'],
+										},
+									}
+								: {}),
+							...(onGuardrailNotice ? { onGuardrailNotice } : {}),
 							abortSignal,
 						})
 					: fixtures.service.resumeForChat({
@@ -1000,6 +1144,7 @@ describe('AgentExecutionOrchestratorService', () => {
 							...(announceExecution ? { onExecutionStarted } : {}),
 							chatSurface: previewChat ? 'preview' : undefined,
 							...(onBudgetNotice ? { onBudgetNotice } : {}),
+							...(onGuardrailNotice ? { onGuardrailNotice } : {}),
 							automaticPreviewContinuation,
 							abortSignal,
 						});
@@ -1012,6 +1157,48 @@ describe('AgentExecutionOrchestratorService', () => {
 				sdkStart: operation === 'start' ? runtime.agent.stream : runtime.agent.resume,
 			};
 		}
+
+		it('builds the runtime of a schedule test without background tasks', async () => {
+			const { stream, runtimeLoader } = makeTurn({ previewChat: true, scheduleTest: true });
+
+			await collect(stream);
+
+			expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
+				expect.objectContaining({ previewChat: true, allowBackgroundTasks: false }),
+			);
+		});
+
+		it.runIf(operation === 'start')(
+			'refuses a turn of a schedule test that the Preview queue did not admit',
+			async () => {
+				// MCP `call_agent` and the Instance AI draft test run a turn without the queue.
+				const { runtimeLoader, executionService, service } = makeTurn({
+					scheduleTest: true,
+				});
+				const stream = service.executeForChat({
+					agentId,
+					projectId,
+					user,
+					message: 'Follow up',
+					memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+					sessionMode: 'existing',
+				});
+
+				await expect(collect(stream)).rejects.toThrow('A schedule test runs once');
+				expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
+				expect(executionService.startExecutionRecording).not.toHaveBeenCalled();
+			},
+		);
+
+		it('resumes a schedule test without background tasks on every surface', async () => {
+			const { stream, runtimeLoader } = makeTurn({ scheduleTest: true });
+
+			await collect(stream);
+
+			expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
+				expect.objectContaining({ allowBackgroundTasks: false }),
+			);
+		});
 
 		it('finishes an admitted turn when Agents is disabled', async () => {
 			const { stream, settingsService, onExecutionStarted, executionService } = makeTurn();
@@ -1059,7 +1246,76 @@ describe('AgentExecutionOrchestratorService', () => {
 				executionService.startExecutionRecording.mock.invocationCallOrder[0],
 			);
 			expect(sdkStart.mock.calls[0].at(-1)).toMatchObject({ approvalContext });
+			if (operation === 'start') {
+				expect(readReviewRequester(runtime.agent.stream.mock.calls[0][1]?.persistence)).toEqual({
+					id: user.id,
+					source: 'preview',
+				});
+			} else {
+				expect(runtime.agent.resume.mock.calls[0][2].hostMetadata).not.toHaveProperty(
+					'n8nAgentReviewRequester',
+				);
+			}
 		});
+
+		it.each([true, false])(
+			'reports a failed guardrail review request only when previewChat is %s',
+			async (previewChat) => {
+				const route = vi
+					.fn<ToolGuardrailApprovalService['route']>()
+					.mockResolvedValue({ routed: false, reason: 'no_trigger' });
+				Container.set(ToolGuardrailApprovalService, mock<ToolGuardrailApprovalService>({ route }));
+				const onGuardrailNotice = vi.fn();
+				const { stream, sdkStart, runtime } = makeTurn({ previewChat, onGuardrailNotice });
+				Object.assign(runtime, {
+					toolRegistry: new Map([
+						['read_file', { kind: 'node', nodeType: 'n8n-nodes-base.readBinaryFile' }],
+					]) as ToolRegistry,
+					toolGuardrails: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							response: 'approval',
+							approvalConfigurationId: 'config-1',
+							keywords: ['secret'],
+							tools: [{ type: 'node', name: 'read_file' }],
+						},
+					] as AgentToolGuardrailConfig[],
+					guardrailApproval: {
+						agentId,
+						projectId,
+						published: false,
+						integrations: [],
+						configurations: [
+							{ id: 'config-1', name: 'Review', method: 'workflow', workflowId: 'wf-9' },
+						],
+					},
+				});
+				await collect(stream);
+
+				const options = sdkStart.mock.calls[0]?.[operation === 'start' ? 1 : 2] as
+					| (RunOptions & ExecutionOptions)
+					| undefined;
+				const decision = await options?.guardrails?.hooks.at(-1)?.beforeTool?.({
+					toolCallId: 'tc-1',
+					toolName: 'read_file',
+					input: { note: 'a secret' },
+					runId: 'run-1',
+				});
+
+				// The call continues either way. Only the preview chat shows the failure.
+				expect(decision).toBeUndefined();
+				if (previewChat) {
+					expect(onGuardrailNotice).toHaveBeenCalledExactlyOnceWith({
+						code: 'guardrail.keywords.g1',
+						reason: 'no_trigger',
+					});
+				} else {
+					expect(onGuardrailNotice).not.toHaveBeenCalled();
+				}
+			},
+		);
 
 		it.each([true, false])(
 			'wires onBudgetNotice into the budget guardrail only when previewChat is %s',
@@ -1081,8 +1337,9 @@ describe('AgentExecutionOrchestratorService', () => {
 
 				const ctx = {
 					callId: 'call-1',
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					source: 'turn' as const,
+					input: '',
 				};
 				await hook.before(ctx);
 				// 17 crosses the alert line of 16 (80% of 20).
@@ -1102,8 +1359,9 @@ describe('AgentExecutionOrchestratorService', () => {
 		);
 
 		it('rejects a competing preview without creating an execution or claiming a resume', async () => {
-			const { stream, onExecutionStarted, sdkStart, executionService, runtimeCacheService } =
-				makeTurn({ previewChat: true });
+			const { stream, onExecutionStarted, sdkStart, executionService, runtimeLoader } = makeTurn({
+				previewChat: true,
+			});
 			executionService.startExecutionRecording.mockRejectedValue(
 				new AgentTurnAlreadyRunningError(),
 			);
@@ -1111,7 +1369,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			expect(onExecutionStarted).not.toHaveBeenCalled();
 			expect(sdkStart).not.toHaveBeenCalled();
 			expect(executionService.startExecutionRecording).toHaveBeenCalledOnce();
-			expect(runtimeCacheService.releaseRuntimeLease).toHaveBeenCalledOnce();
+			expect(runtimeLoader.closeRuntime).toHaveBeenCalledOnce();
 		});
 
 		if (operation === 'resume') {
@@ -1404,7 +1662,7 @@ describe('AgentExecutionOrchestratorService', () => {
 		it.each(['startExecutionRecording', 'finalizeExecution'] as const)(
 			'reports the recording phase when %s fails',
 			async (recordingOperation) => {
-				const { stream, sdkStart, executionService, onExecutionRecorded, runtimeCacheService } =
+				const { stream, sdkStart, executionService, onExecutionRecorded, runtimeLoader } =
 					makeTurn();
 				const error = new Error('recording unavailable');
 				executionService[recordingOperation].mockRejectedValue(error);
@@ -1418,7 +1676,7 @@ describe('AgentExecutionOrchestratorService', () => {
 				});
 
 				expect(onExecutionRecorded).not.toHaveBeenCalled();
-				expect(runtimeCacheService.releaseRuntimeLease).toHaveBeenCalledTimes(1);
+				expect(runtimeLoader.closeRuntime).toHaveBeenCalledTimes(1);
 				if (creationFailed) {
 					expect(sdkStart).not.toHaveBeenCalled();
 					expect(executionService.finalizeExecution).not.toHaveBeenCalled();
@@ -1436,14 +1694,8 @@ describe('AgentExecutionOrchestratorService', () => {
 		);
 
 		it('finalizes the failed attempt and releases the runtime when the SDK rejects', async () => {
-			const {
-				stream,
-				sdkStart,
-				executionService,
-				runtimeCacheService,
-				runtime,
-				onExecutionRecorded,
-			} = makeTurn();
+			const { stream, sdkStart, executionService, runtimeLoader, runtime, onExecutionRecorded } =
+				makeTurn();
 			const error = new Error('SDK setup failed');
 			sdkStart.mockRejectedValue(error);
 
@@ -1461,13 +1713,11 @@ describe('AgentExecutionOrchestratorService', () => {
 				expect.arrayContaining([expect.objectContaining({ type: 'hitl-response' })]),
 			);
 			expect(onExecutionRecorded).toHaveBeenCalledWith('execution-1');
-			expect(runtimeCacheService.releaseRuntimeLease).toHaveBeenCalledExactlyOnceWith(
-				runtime.agent,
-			);
+			expect(runtimeLoader.closeRuntime).toHaveBeenCalledExactlyOnceWith(runtime.agent, agentId);
 		});
 
 		it('retains the SDK error when finalization also fails', async () => {
-			const { stream, sdkStart, executionService, runtimeCacheService } = makeTurn();
+			const { stream, sdkStart, executionService, runtimeLoader } = makeTurn();
 			const executionError = new Error('SDK rejected the attempt');
 			const cause = new Error('database unavailable');
 			sdkStart.mockRejectedValue(executionError);
@@ -1480,15 +1730,16 @@ describe('AgentExecutionOrchestratorService', () => {
 				executionError,
 				cause,
 			});
-			expect(runtimeCacheService.releaseRuntimeLease).toHaveBeenCalledOnce();
+			expect(runtimeLoader.closeRuntime).toHaveBeenCalledOnce();
 		});
 
 		it.each(['before recording', 'after recording', 'during grant lookup'] as const)(
 			'does not invoke the SDK when cancelled %s',
 			async (when) => {
 				const controller = new AbortController();
-				const { stream, sdkStart, executionService, runtimeCacheService, toolApprovalService } =
-					makeTurn({ abortSignal: controller.signal });
+				const { stream, sdkStart, executionService, runtimeLoader, toolApprovalService } = makeTurn(
+					{ abortSignal: controller.signal },
+				);
 				const grantLookup = createDeferredPromise<ToolApprovalContext>();
 				if (when === 'before recording') {
 					controller.abort();
@@ -1531,7 +1782,7 @@ describe('AgentExecutionOrchestratorService', () => {
 						}),
 					);
 				}
-				expect(runtimeCacheService.releaseRuntimeLease).toHaveBeenCalledTimes(
+				expect(runtimeLoader.closeRuntime).toHaveBeenCalledTimes(
 					when === 'before recording' ? 0 : 1,
 				);
 			},
@@ -1678,8 +1929,9 @@ describe('AgentExecutionOrchestratorService', () => {
 			);
 			if (operation === 'start')
 				expect(fixtures.executionService.finalizeExecution).toHaveBeenCalledOnce();
-			expect(fixtures.runtimeCacheService.releaseRuntimeLease).toHaveBeenCalledExactlyOnceWith(
+			expect(fixtures.runtimeLoader.closeRuntime).toHaveBeenCalledExactlyOnceWith(
 				fixtures.runtime.agent,
+				agentId,
 			);
 		});
 
@@ -1688,7 +1940,7 @@ describe('AgentExecutionOrchestratorService', () => {
 				service,
 				executionService,
 				checkpointStorage,
-				runtimeCacheService,
+				runtimeLoader,
 				runtime,
 				onExecutionRecorded,
 			} = makeTurn();
@@ -1697,6 +1949,9 @@ describe('AgentExecutionOrchestratorService', () => {
 				mock<AgentValidationService>(),
 				service,
 				checkpointStorage,
+				mock<SimulationSessionService>(),
+				mock<TelemetryProxy>(),
+				mockLogger(),
 			);
 			const finalization = createDeferredPromise<string>();
 			executionService.finalizeExecution.mockReturnValue(finalization.promise);
@@ -1718,7 +1973,7 @@ describe('AgentExecutionOrchestratorService', () => {
 						})
 			).then((result) => {
 				settled = true;
-				expect(runtimeCacheService.releaseRuntimeLease).toHaveBeenCalledWith(runtime.agent);
+				expect(runtimeLoader.closeRuntime).toHaveBeenCalledWith(runtime.agent, agentId);
 				return result;
 			});
 			await vi.waitFor(() => expect(executionService.finalizeExecution).toHaveBeenCalled());
@@ -1726,7 +1981,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			expect(onChunk).toHaveBeenCalledWith({ type: 'finish', finishReason: 'stop' });
 			expect(settled).toBe(false);
 			expect(onExecutionRecorded).not.toHaveBeenCalled();
-			expect(runtimeCacheService.releaseRuntimeLease).not.toHaveBeenCalled();
+			expect(runtimeLoader.closeRuntime).not.toHaveBeenCalled();
 
 			finalization.resolve('finalized-execution');
 			await expect(execution).resolves.toEqual({
@@ -1744,7 +1999,7 @@ describe('AgentExecutionOrchestratorService', () => {
 				executionService,
 				onExecutionRecorded,
 				wakeService,
-				runtimeCacheService,
+				runtimeLoader,
 				runtime,
 			} = makeTurn();
 			const cancel = vi.fn();
@@ -1759,7 +2014,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			const finalization = createDeferredPromise<string>();
 			executionService.finalizeExecution.mockReturnValue(finalization.promise);
 
-			expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+			expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 			await stream.next();
 			await stream.next();
 			const closing = stream.return(undefined);
@@ -1769,7 +2024,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			expect(sdkStream.locked).toBe(false);
 			expect(onExecutionRecorded).not.toHaveBeenCalled();
 			expect(wakeService.onParentTurnFinished).not.toHaveBeenCalled();
-			expect(runtimeCacheService.releaseRuntimeLease).not.toHaveBeenCalled();
+			expect(runtimeLoader.closeRuntime).not.toHaveBeenCalled();
 			expect(executionService.finalizeExecution).toHaveBeenCalledWith(
 				'execution-1',
 				expect.objectContaining({
@@ -1789,25 +2044,23 @@ describe('AgentExecutionOrchestratorService', () => {
 				wakeService.onParentTurnFinished.mock.invocationCallOrder[0],
 			);
 			expect(wakeService.onParentTurnFinished.mock.invocationCallOrder[0]).toBeLessThan(
-				runtimeCacheService.releaseRuntimeLease.mock.invocationCallOrder[0],
+				runtimeLoader.closeRuntime.mock.invocationCallOrder[0],
 			);
-			expect(runtimeCacheService.releaseRuntimeLease).toHaveBeenCalledExactlyOnceWith(
-				runtime.agent,
-			);
+			expect(runtimeLoader.closeRuntime).toHaveBeenCalledExactlyOnceWith(runtime.agent, agentId);
 		});
 	});
 
 	it.each([false, true])(
 		'settles headless errors after finalization and runtime release (persistence failure: %s)',
 		async (failFinalization) => {
-			const { service, executionService, runtimeCacheService, checkpointStorage } = makeService();
+			const { service, executionService, runtimeLoader, checkpointStorage } = makeService();
 			const executionError = new Error('model failed');
 			const usage = { promptTokens: 2, completionTokens: 3, totalTokens: 5, cost: 0.01 };
 			const runtime = makeRuntime([
 				{ type: 'error', error: executionError },
 				{ type: 'finish', finishReason: 'error', model: 'mock-model', usage },
 			]);
-			runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+			runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 			const validation = mock<AgentValidationService>();
 			validation.validateAgentIsRunnable.mockResolvedValue({ missing: [] });
 			const testRun = new AgentTestRunService(
@@ -1815,6 +2068,9 @@ describe('AgentExecutionOrchestratorService', () => {
 				validation,
 				service,
 				checkpointStorage,
+				mock<SimulationSessionService>(),
+				mock<TelemetryProxy>(),
+				mockLogger(),
 			);
 			const finalization = createDeferredPromise<string>();
 			executionService.finalizeExecution.mockReturnValue(finalization.promise);
@@ -1831,7 +2087,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			void outcome.then(settled);
 			await vi.waitFor(() => expect(executionService.finalizeExecution).toHaveBeenCalled());
 			expect(settled).not.toHaveBeenCalled();
-			expect(runtimeCacheService.releaseRuntimeLease).not.toHaveBeenCalled();
+			expect(runtimeLoader.closeRuntime).not.toHaveBeenCalled();
 
 			if (failFinalization) finalization.reject(new Error('database unavailable'));
 			else finalization.resolve('execution-1');
@@ -1846,7 +2102,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			} else {
 				expect(error).toBe(executionError);
 			}
-			expect(runtimeCacheService.releaseRuntimeLease).toHaveBeenCalledWith(runtime.agent);
+			expect(runtimeLoader.closeRuntime).toHaveBeenCalledWith(runtime.agent, agentId);
 			expect(executionService.finalizeExecution).toHaveBeenCalledWith(
 				'execution-1',
 				expect.objectContaining({
@@ -2091,7 +2347,7 @@ describe('AgentExecutionOrchestratorService', () => {
 	});
 
 	it('attributes an approval-gated tool on the resumed segment, not on the suspended one', async () => {
-		const { service, executionService, checkpointStorage, runtimeCacheService } = makeService();
+		const { service, executionService, checkpointStorage, runtimeLoader } = makeService();
 		executionService.startExecutionRecording.mockImplementation(async (_params, startedAt) => ({
 			executionId: 'execution-running',
 			startedAt,
@@ -2143,7 +2399,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			status: 'active',
 			checkpoint: { persistence: { threadId: 'thread-1', resourceId: 'resource-1' } },
 		} as never);
-		runtimeCacheService.getRuntime.mockResolvedValue(resumed);
+		runtimeLoader.loadRuntime.mockResolvedValue(resumed);
 
 		const resumedChunks = await collect(
 			service.resumeForChat({
@@ -2274,10 +2530,239 @@ describe('AgentExecutionOrchestratorService', () => {
 		expect(executionService.finalizeExecution).toHaveBeenCalled();
 	});
 
+	it('runs a test run on its own simulated runtime without background jobs', async () => {
+		const { service, runtimeLoader } = makeService();
+		runtimeLoader.loadRuntime.mockResolvedValue(
+			makeRuntime([{ type: 'finish', finishReason: 'stop' }]),
+		);
+		const session = mock<SimulationSession>();
+		const simulation = vi.fn().mockResolvedValue(session);
+
+		await collect(
+			service.executeForChat({
+				agentId,
+				projectId,
+				message: 'hello',
+				user,
+				memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+				simulation,
+			}),
+		);
+
+		expect(simulation).toHaveBeenCalledWith('thread-1');
+		expect(session.markTestChat).toHaveBeenCalled();
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
+			expect.objectContaining({ simulation: session, allowBackgroundTasks: false }),
+		);
+	});
+
+	describe('test chat isolation', () => {
+		async function runTestTurn() {
+			const { service, runtimeLoader, wakeService } = makeService();
+			const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
+			runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+			await collect(
+				service.executeForChat({
+					agentId,
+					projectId,
+					message: 'hello',
+					user,
+					memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+					simulation: vi.fn().mockResolvedValue(mock<SimulationSession>()),
+				}),
+			);
+			return { runtime, runtimeLoader, wakeService };
+		}
+
+		it("runs in the test chat's own sandbox, never the user's live draft sandbox", async () => {
+			const { runtime, runtimeLoader } = await runTestTurn();
+			const testChatHash = hashAgentSandboxPrincipal({
+				type: 'test-chat',
+				userId,
+				threadId: 'thread-1',
+			});
+
+			expect(testChatHash).not.toBe(userPrincipalHash);
+			expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
+				expect.objectContaining({ sandboxPrincipalHash: testChatHash }),
+			);
+			expect(runtime.agent.stream.mock.calls[0][1]?.persistence?.hostMetadata).toMatchObject(
+				encodeAgentSandboxHostMetadata({ projectId, principalHash: testChatHash }),
+			);
+		});
+
+		it('turns episodic memory off, so simulated results never reach live chats', async () => {
+			const { runtime } = await runTestTurn();
+
+			expect(runtime.agent.stream.mock.calls[0][1]?.persistence?.hostMetadata).toMatchObject(
+				encodeEpisodicScopeMetadata({ disabled: true }),
+			);
+		});
+
+		it('cannot start background jobs, so no background sub-agent runs outside the test run', async () => {
+			const { runtimeLoader, wakeService } = await runTestTurn();
+
+			expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
+				expect.objectContaining({ allowBackgroundTasks: false }),
+			);
+			// A wake is a new agent turn without a simulation session, so it would run live.
+			expect(wakeService.onParentTurnFinished).not.toHaveBeenCalled();
+		});
+
+		it('still delivers background results after a live draft turn', async () => {
+			const { service, runtimeLoader, wakeService } = makeService();
+			runtimeLoader.loadRuntime.mockResolvedValue(
+				makeRuntime([{ type: 'finish', finishReason: 'stop' }]),
+			);
+			await collect(
+				service.executeForChat({
+					agentId,
+					projectId,
+					message: 'hello',
+					user,
+					memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+					simulation: vi.fn().mockResolvedValue(undefined),
+				}),
+			);
+
+			expect(wakeService.onParentTurnFinished).toHaveBeenCalledWith('thread-1');
+		});
+
+		it('never runs a background wake on a test chat', async () => {
+			const { service, executionService, runtimeLoader } = makeService();
+			executionService.findThreadById.mockResolvedValue({
+				id: 'thread-1',
+				projectId,
+				agentId,
+				accessScope: 'project',
+				ownerId: null,
+				testChat: true,
+			} as never);
+
+			await expect(
+				service.executeForWake({
+					backgroundJobSignal,
+					agentId,
+					projectId,
+					message: 'Wake',
+					memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+					identity: { type: 'draft', user, principalHash: userPrincipalHash },
+					abortSignal: new AbortController().signal,
+				}),
+			).rejects.toThrow('A test chat does not run background wakes');
+			expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
+		});
+
+		it('keeps live draft chats in the shared draft sandbox with episodic memory on', async () => {
+			const { service, runtimeLoader } = makeService();
+			const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
+			runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+			await collect(
+				service.executeForChat({
+					agentId,
+					projectId,
+					message: 'hello',
+					user,
+					memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+					simulation: vi.fn().mockResolvedValue(undefined),
+				}),
+			);
+
+			expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
+				expect.objectContaining({ sandboxPrincipalHash: userPrincipalHash }),
+			);
+			expect(runtime.agent.stream.mock.calls[0][1]?.persistence?.hostMetadata).not.toHaveProperty(
+				EPISODIC_SCOPE_METADATA_KEY,
+			);
+		});
+	});
+
+	it('does not run the agent when the test chat marker cannot be stored', async () => {
+		const { service, runtimeLoader } = makeService();
+		const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+		const session = mock<SimulationSession>();
+		session.markTestChat.mockRejectedValue(new Error('Could not mark the test chat'));
+
+		await expect(
+			collect(
+				service.executeForChat({
+					agentId,
+					projectId,
+					message: 'hello',
+					user,
+					memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+					simulation: vi.fn().mockResolvedValue(session),
+				}),
+			),
+		).rejects.toThrow('Could not mark the test chat');
+
+		expect(session.markTestChat).toHaveBeenCalled();
+		expect(runtime.agent.stream).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['no resolver', undefined],
+		['a resolver that finds no session', vi.fn().mockResolvedValue(undefined)],
+	])('never resumes a test chat live, with %s', async (_name, simulation) => {
+		const { service, executionService, runtimeLoader, checkpointStorage } = makeService();
+		executionService.findThreadById.mockResolvedValue({
+			id: 'thread-1',
+			projectId,
+			agentId,
+			accessScope: 'project',
+			ownerId: null,
+			testChat: true,
+		} as never);
+		checkpointStorage.getStatus.mockResolvedValueOnce({
+			status: 'active',
+			checkpoint: { persistence: { threadId: 'thread-1', resourceId: 'resource-1' } },
+		} as never);
+
+		await expect(
+			collect(
+				service.resumeForChat({
+					agentId,
+					projectId,
+					runId: 'run-1',
+					toolCallId: 'tc-1',
+					resumeData: { approved: true },
+					...(simulation ? { simulation } : {}),
+				}),
+			),
+		).rejects.toThrow('This test chat can only resume as a test run');
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
+	});
+
+	it('marks the test chat before the agent runs', async () => {
+		const { service, runtimeLoader } = makeService();
+		const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+		const session = mock<SimulationSession>();
+		session.markTestChat.mockResolvedValue(undefined);
+
+		await collect(
+			service.executeForChat({
+				agentId,
+				projectId,
+				message: 'hello',
+				user,
+				memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+				simulation: vi.fn().mockResolvedValue(session),
+			}),
+		);
+
+		expect(session.markTestChat).toHaveBeenCalledOnce();
+		expect(session.markTestChat.mock.invocationCallOrder[0]).toBeLessThan(
+			runtime.agent.stream.mock.invocationCallOrder[0],
+		);
+	});
+
 	it('executes in-app chat against the draft runtime with the caller source', async () => {
 		const {
+			agentExecutionStatisticsRepository,
 			service,
-			runtimeCacheService,
+			runtimeLoader,
 			executionService,
 			integrationMessageContextService,
 			agentRunTracingService,
@@ -2285,7 +2770,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			telemetry,
 		} = makeService();
 		const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 
 		await collect(
 			service.executeForChat({
@@ -2298,7 +2783,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			}),
 		);
 
-		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith({
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith({
 			agentId,
 			projectId,
 			integrationType: N8N_CHAT_INTEGRATION_TYPE,
@@ -2320,6 +2805,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			integrationMessageContextService.setLatest.mock.invocationCallOrder[0] ?? 0,
 		).toBeLessThan(runtime.agent.stream.mock.invocationCallOrder[0] ?? 0);
 		expect(externalHooks.run).not.toHaveBeenCalled();
+		expect(agentExecutionStatisticsRepository.recordAgentExecution).not.toHaveBeenCalled();
 		expect(executionService.finalizeExecution).toHaveBeenCalledWith(
 			'execution-1',
 			expect.objectContaining({
@@ -2336,7 +2822,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			expect.objectContaining({
 				source: 'instance-ai',
 				threadId: 'thread-1',
-				modelId: 'anthropic/claude-sonnet-4-5',
+				modelId: 'anthropic/claude-sonnet-5-5',
 			}),
 		);
 		const options = runtime.agent.stream.mock.calls[0][1] as ExecutionOptions;
@@ -2361,8 +2847,12 @@ describe('AgentExecutionOrchestratorService', () => {
 	it.each(['chat', 'wake', 'approval'] as const)(
 		'rejects an inaccessible draft %s before runtime acquisition',
 		async (operation) => {
-			const { service, executionService, runtimeCacheService } = makeService();
+			const { service, executionService, runtimeLoader } = makeService();
 			executionService.canUseDraftThread.mockResolvedValue(false);
+			executionService.classifyExistingDraftThread.mockResolvedValue({
+				usable: false,
+				previewChat: false,
+			});
 			let result: Promise<unknown>;
 			if (operation === 'chat') {
 				result = collect(
@@ -2393,26 +2883,27 @@ describe('AgentExecutionOrchestratorService', () => {
 						identity: { type: 'draft', user, principalHash: userPrincipalHash },
 					},
 					'Research',
-					mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+					mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
 				);
 			}
 
 			await expect(result).rejects.toThrow('Session not found');
-			expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+			expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 			expect(executionService.startExecutionRecording).not.toHaveBeenCalled();
 		},
 	);
 
 	it('executes published integration chat with integration-scoped runtime', async () => {
 		const {
+			agentExecutionStatisticsRepository,
 			service,
-			runtimeCacheService,
+			runtimeLoader,
 			executionService,
 			agentRunTracingService,
 			externalHooks,
 		} = makeService();
 		const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 
 		await collect(
 			service.executeForChatPublished({
@@ -2427,12 +2918,17 @@ describe('AgentExecutionOrchestratorService', () => {
 			}),
 		);
 
-		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith({
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith({
 			agentId,
 			projectId,
 			integrationType: 'slack',
 			usePublishedVersion: true,
 			sandboxPrincipalHash: integrationPrincipalHash,
+		});
+		expect(readReviewRequester(runtime.agent.stream.mock.calls[0][1]?.persistence)).toEqual({
+			id: 'platform-user-1',
+			name: 'alice',
+			source: 'slack',
 		});
 		// The model sees the labelled text; the transcript keeps the plain text and the author.
 		expect(runtime.agent.stream).toHaveBeenCalledWith(
@@ -2453,9 +2949,10 @@ describe('AgentExecutionOrchestratorService', () => {
 			expect.any(Date),
 		);
 		expect(externalHooks.run).toHaveBeenCalledWith('agent.preExecute', [agentId]);
+		expect(agentExecutionStatisticsRepository.recordAgentExecution).toHaveBeenCalledTimes(1);
 		expect(externalHooks.run).toHaveBeenCalledTimes(1);
 		expect(externalHooks.run.mock.invocationCallOrder[0] ?? 0).toBeLessThan(
-			runtimeCacheService.getRuntime.mock.invocationCallOrder[0] ?? 0,
+			runtimeLoader.loadRuntime.mock.invocationCallOrder[0] ?? 0,
 		);
 		expect(executionService.finalizeExecution).toHaveBeenCalledWith(
 			'execution-1',
@@ -2472,18 +2969,42 @@ describe('AgentExecutionOrchestratorService', () => {
 		);
 	});
 
+	it('passes the ctx of an n8n Chat run to the runtime and to the agent run options', async () => {
+		const { service, agentRepository, runtimeLoader, executionService } = makeService();
+		agentRepository.isN8nChatPublished.mockResolvedValue(true);
+		executionService.canUseProductionChatThread.mockResolvedValue(true);
+		const runtime = makeRuntime();
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+		const ctx = { requester: { id: user.id, type: 'person' as const, role: {} as never } };
+
+		await collect(
+			service.executeForN8nChatPublished({
+				agentId,
+				projectId,
+				user,
+				ctx,
+				message: 'Hello',
+				memory: { threadId: 'thread-1', resourceId: 'n8n-chat-production:user-1' },
+			}),
+		);
+
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(expect.objectContaining({ ctx }));
+		expect(runtime.agent.stream.mock.calls[0][1]?.hostContext).toBe(ctx);
+	});
+
 	it('runs production n8n Chat with a published user-owned session', async () => {
 		const {
+			agentExecutionStatisticsRepository,
 			service,
 			agentRepository,
-			runtimeCacheService,
+			runtimeLoader,
 			executionService,
 			integrationMessageContextService,
 		} = makeService();
 		agentRepository.isN8nChatPublished.mockResolvedValue(true);
 		executionService.canUseProductionChatThread.mockResolvedValue(true);
 		const runtime = makeRuntime();
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 
 		await collect(
 			service.executeForN8nChatPublished({
@@ -2495,7 +3016,8 @@ describe('AgentExecutionOrchestratorService', () => {
 			}),
 		);
 
-		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+		expect(agentExecutionStatisticsRepository.recordAgentExecution).toHaveBeenCalledTimes(1);
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
 			expect.objectContaining({
 				integrationType: N8N_CHAT_INTEGRATION_TYPE,
 				usePublishedVersion: true,
@@ -2504,7 +3026,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			}),
 		);
 		// Background tasks have parity with Preview: no `allowBackgroundTasks: false` gate.
-		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
 			expect.not.objectContaining({ allowBackgroundTasks: expect.anything() }),
 		);
 		// n8n Chat accepts steering, same as Preview, so the turn gets an
@@ -2514,6 +3036,10 @@ describe('AgentExecutionOrchestratorService', () => {
 		// same as Preview.
 		expect(runtime.agent.stream.mock.calls[0][1]?.persistence?.hostMetadata).toMatchObject({
 			[BACKGROUND_PAUSE_USER_TURN_KEY]: true,
+		});
+		expect(readReviewRequester(runtime.agent.stream.mock.calls[0][1]?.persistence)).toEqual({
+			id: user.id,
+			source: N8N_CHAT_INTEGRATION_TYPE,
 		});
 		expect(integrationMessageContextService.setLatest).toHaveBeenCalledWith(
 			'thread-1',
@@ -2537,14 +3063,14 @@ describe('AgentExecutionOrchestratorService', () => {
 	});
 
 	it('attaches the budget guardrail saved on the published runtime', async () => {
-		const { service, agentRepository, runtimeCacheService, executionService } = makeService();
+		const { service, agentRepository, runtimeLoader, executionService } = makeService();
 		agentRepository.isN8nChatPublished.mockResolvedValue(true);
 		executionService.canUseProductionChatThread.mockResolvedValue(true);
 		const runtime = {
 			...makeRuntime(),
 			budget: { enabled: true, sessionCostCapUsd: 1 },
 		};
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 
 		await collect(
 			service.executeForN8nChatPublished({
@@ -2562,8 +3088,84 @@ describe('AgentExecutionOrchestratorService', () => {
 		expect(hooks.filter((hook) => hook.after)).toHaveLength(1);
 	});
 
+	it('attaches the tool guardrails saved on the published runtime to the turn', async () => {
+		const { service, agentRepository, runtimeLoader, executionService } = makeService();
+		agentRepository.isN8nChatPublished.mockResolvedValue(true);
+		executionService.canUseProductionChatThread.mockResolvedValue(true);
+		const runtime = {
+			...makeRuntime(),
+			toolRegistry: new Map([
+				['read_file', { kind: 'node', nodeType: 'n8n-nodes-base.readBinaryFile' }],
+			]) as ToolRegistry,
+			toolGuardrails: [
+				{
+					kind: 'keywords',
+					id: 'g1',
+					stage: 'before',
+					keywords: ['secret'],
+					tools: [{ type: 'node', name: 'read_file' }],
+				},
+			] as AgentToolGuardrailConfig[],
+		};
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+
+		await collect(
+			service.executeForN8nChatPublished({
+				agentId,
+				projectId,
+				user,
+				message: 'Hello',
+				memory: { threadId: 'thread-1', resourceId: 'n8n-chat-production:user-1' },
+			}),
+		);
+
+		const options = runtime.agent.stream.mock.calls[0][1] as ExecutionOptions;
+		const hooks = options.guardrails?.hooks ?? [];
+		expect(hooks).toHaveLength(1);
+
+		// The hook is the configured guardrail, wired through to the run.
+		const stop = await hooks[0].beforeTool?.({
+			toolCallId: 'tc-1',
+			toolName: 'read_file',
+			input: { note: 'a secret' },
+			runId: 'run-1',
+		});
+		expect(stop).toEqual({ action: 'stop', code: 'guardrail.keywords.g1' });
+	});
+
+	it('attaches the guardrail model saved on the published runtime to the turn', async () => {
+		const { service, agentRepository, runtimeLoader, executionService } = makeService();
+		agentRepository.isN8nChatPublished.mockResolvedValue(true);
+		executionService.canUseProductionChatThread.mockResolvedValue(true);
+		const guardrailModel = mockLanguageModel();
+		const runtime = {
+			...makeRuntime(),
+			toolRegistry: new Map([['read_file', { kind: 'node' }]]) as ToolRegistry,
+			toolGuardrails: [{ kind: 'nsfw', id: 'g1', stage: 'before' }] as AgentToolGuardrailConfig[],
+			guardrailModel,
+		};
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+
+		await collect(
+			service.executeForN8nChatPublished({
+				agentId,
+				projectId,
+				user,
+				message: 'Hello',
+				memory: { threadId: 'thread-1', resourceId: 'n8n-chat-production:user-1' },
+			}),
+		);
+
+		// The model kind built a hook from the runtime's model: the configured
+		// model instance reached withToolGuardrails through the turn options.
+		const options = runtime.agent.stream.mock.calls[0][1] as ExecutionOptions;
+		const hooks = options.guardrails?.hooks ?? [];
+		expect(hooks).toHaveLength(1);
+		expect(hooks[0].beforeTool).toBeTypeOf('function');
+	});
+
 	it('rejects a production turn with a foreign thread or memory scope', async () => {
-		const { service, agentRepository, runtimeCacheService, executionService } = makeService();
+		const { service, agentRepository, runtimeLoader, executionService } = makeService();
 		agentRepository.isN8nChatPublished.mockResolvedValue(true);
 		for (const resourceId of ['draft-chat:user-1', 'n8n-chat-production:other-user']) {
 			await expect(
@@ -2590,11 +3192,11 @@ describe('AgentExecutionOrchestratorService', () => {
 				}),
 			),
 		).rejects.toThrow('Session not found');
-		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 	});
 
 	it('rejects n8n Chat when the agent is no longer published', async () => {
-		const { service, agentRepository, runtimeCacheService } = makeService();
+		const { service, agentRepository, runtimeLoader } = makeService();
 		agentRepository.isN8nChatPublished.mockResolvedValue(false);
 
 		await expect(
@@ -2608,11 +3210,11 @@ describe('AgentExecutionOrchestratorService', () => {
 				}),
 			),
 		).rejects.toThrow('This agent is not available in n8n Chat');
-		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 	});
 
 	it('checks publication before the resource id on a published n8n Chat turn', async () => {
-		const { service, agentRepository, runtimeCacheService } = makeService();
+		const { service, agentRepository, runtimeLoader } = makeService();
 		agentRepository.isN8nChatPublished.mockResolvedValue(false);
 
 		await expect(
@@ -2626,11 +3228,146 @@ describe('AgentExecutionOrchestratorService', () => {
 				}),
 			),
 		).rejects.toThrow('This agent is not available in n8n Chat');
-		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
+	});
+
+	it('runs a Public API turn on the published version with a user-owned session', async () => {
+		const { service, executionService, runtimeLoader, agentExecutionStatisticsRepository } =
+			makeService();
+		executionService.canUsePublicApiThread.mockResolvedValue(true);
+		const runtime = makeRuntime();
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+
+		await collect(
+			service.executeForPublicApiPublished({
+				agentId,
+				projectId,
+				user,
+				message: 'Hello',
+				memory: { threadId: 'thread-1', resourceId: 'public-api:user-1' },
+			}),
+		);
+
+		expect(agentExecutionStatisticsRepository.recordAgentExecution).toHaveBeenCalledTimes(1);
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
+			expect.objectContaining({
+				integrationType: 'public_api',
+				usePublishedVersion: true,
+				attributionUserId: user.id,
+				sandboxPrincipalHash: userPrincipalHash,
+				// A synchronous channel: no background task wakes, so no background tasks.
+				allowBackgroundTasks: false,
+			}),
+		);
+		expect(readReviewRequester(runtime.agent.stream.mock.calls[0][1]?.persistence)).toEqual({
+			id: user.id,
+			source: 'public_api',
+		});
+		expect(executionService.startExecutionRecording).toHaveBeenCalledWith(
+			expect.objectContaining({
+				access: { accessScope: 'user', ownerId: user.id },
+				source: 'public_api',
+				telemetry: expect.objectContaining({ runType: 'production', userId: user.id }),
+				previewChat: undefined,
+				// No chat surface shows the run, so mid-turn steering is off;
+				// the stop endpoint aborts the run instead.
+				acceptsSteering: false,
+			}),
+			expect.any(Date),
+		);
+	});
+
+	it('routes the monthly budget alert to the review on a Public API turn', async () => {
+		const { service, executionService, runtimeLoader } = makeService();
+		executionService.canUsePublicApiThread.mockResolvedValue(true);
+		const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }], undefined, {
+			enabled: true,
+			monthlyBudgetUsd: 20,
+			alertThresholdPercent: 80,
+			alertConfigurationId: 'rev-1',
+		});
+		const approvalContext = {
+			agentId,
+			projectId,
+			published: true,
+			integrations: [],
+			configurations: [{ id: 'rev-1', name: 'Review', method: 'workflow', workflowId: 'wf-9' }],
+		};
+		Object.assign(runtime, { guardrailApproval: approvalContext });
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+
+		await collect(
+			service.executeForPublicApiPublished({
+				agentId,
+				projectId,
+				user,
+				message: 'Hello',
+				memory: { threadId: 'thread-1', resourceId: 'public-api:user-1' },
+			}),
+		);
+
+		const options = runtime.agent.stream.mock.calls[0][1] as RunOptions & ExecutionOptions;
+		const hook = options.guardrails?.hooks.find((candidate) => candidate.after);
+		if (!hook?.before || !hook.after) throw new Error('Expected a budget guardrail hook');
+		const ctx = {
+			callId: 'call-1',
+			model: 'anthropic/claude-sonnet-5-5',
+			source: 'turn' as const,
+			input: '',
+		};
+		await hook.before(ctx);
+		// 17 crosses the alert line of 16 (80% of 20).
+		await hook.after(ctx, { promptTokens: 1, completionTokens: 1, totalTokens: 2, cost: 17 });
+
+		// The review delivery reads the month spend first, so it lands a tick later.
+		await vi.waitFor(() => {
+			expect(Container.get(AgentBudgetAlertService).notifyMonthlyThreshold).toHaveBeenCalledWith(
+				expect.objectContaining({
+					agentId,
+					alertThresholdPercent: 80,
+					alertConfigurationId: 'rev-1',
+					approvalContext,
+					monthlyBudgetUsd: 20,
+				}),
+			);
+		});
+	});
+
+	it('rejects a Public API turn with a foreign thread or memory scope', async () => {
+		const { service, executionService, runtimeLoader } = makeService();
+		executionService.canUsePublicApiThread.mockResolvedValue(true);
+		for (const resourceId of ['draft-chat:user-1', 'public-api:other-user']) {
+			await expect(
+				collect(
+					service.executeForPublicApiPublished({
+						agentId,
+						projectId,
+						user,
+						message: 'Hello',
+						memory: { threadId: 'thread-1', resourceId },
+					}),
+				),
+			).rejects.toThrow('Session not found');
+		}
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
+
+		executionService.canUsePublicApiThread.mockResolvedValue(false);
+		await expect(
+			collect(
+				service.executeForPublicApiPublished({
+					agentId,
+					projectId,
+					user,
+					message: 'Hello',
+					memory: { threadId: 'thread-1', resourceId: 'public-api:user-1' },
+				}),
+			),
+		).rejects.toThrow('Session not found');
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 	});
 
 	it('rejects an in-app chat turn with a foreign memory scope', async () => {
-		const { service, runtimeCacheService } = makeService();
+		const { service, runtimeLoader } = makeService();
 
 		await expect(
 			collect(
@@ -2643,11 +3380,11 @@ describe('AgentExecutionOrchestratorService', () => {
 				}),
 			),
 		).rejects.toThrow('Session not found');
-		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 	});
 
 	it('rejects a production resume with a different sandbox principal', async () => {
-		const { service, agentRepository, checkpointStorage, executionService, runtimeCacheService } =
+		const { service, agentRepository, checkpointStorage, executionService, runtimeLoader } =
 			makeService();
 		agentRepository.isN8nChatPublished.mockResolvedValue(true);
 		executionService.canUseProductionChatThread.mockResolvedValue(true);
@@ -2682,16 +3419,16 @@ describe('AgentExecutionOrchestratorService', () => {
 				}),
 			),
 		).rejects.toThrow('unavailable');
-		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 	});
 
 	it.each(['none', 'startExecutionRecording', 'finalizeExecution'] as const)(
 		'reports preview initialization failures with the recording outcome (%s)',
 		async (failure) => {
-			const { service, runtimeCacheService, executionService, agentRepository } = makeService();
+			const { service, runtimeLoader, executionService, agentRepository } = makeService();
 			const executionError = new Error('runtime initialization failed');
 			const cause = new Error('recording unavailable');
-			runtimeCacheService.getRuntime.mockRejectedValue(executionError);
+			runtimeLoader.loadRuntime.mockRejectedValue(executionError);
 			agentRepository.findByIdAndProjectId.mockResolvedValue({
 				id: agentId,
 				name: 'Support Agent',
@@ -2730,10 +3467,10 @@ describe('AgentExecutionOrchestratorService', () => {
 	);
 
 	it('does not record a runtime failure when cancellation arrives during agent lookup', async () => {
-		const { service, runtimeCacheService, executionService, agentRepository } = makeService();
+		const { service, runtimeLoader, executionService, agentRepository } = makeService();
 		const controller = new AbortController();
 		const agent = createDeferredPromise<ProjectAgent | null>();
-		runtimeCacheService.getRuntime.mockRejectedValue(new Error('runtime initialization failed'));
+		runtimeLoader.loadRuntime.mockRejectedValue(new Error('runtime initialization failed'));
 		agentRepository.findByIdAndProjectId.mockReturnValue(agent.promise);
 
 		const result = collect(
@@ -2755,7 +3492,7 @@ describe('AgentExecutionOrchestratorService', () => {
 	});
 
 	it('does not mark an unclaimed resume error stream as an accepted human response', async () => {
-		const { service, runtimeCacheService, executionService, checkpointStorage } = makeService();
+		const { service, runtimeLoader, executionService, checkpointStorage } = makeService();
 		const runtime = makeRuntime();
 		runtime.agent.resume.mockResolvedValue({
 			stream: makeReadableStream([
@@ -2763,7 +3500,7 @@ describe('AgentExecutionOrchestratorService', () => {
 				{ type: 'finish', finishReason: 'error' },
 			]),
 		});
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 		checkpointStorage.getStatus.mockResolvedValue({
 			status: 'active',
 			checkpoint: makeCheckpoint(),
@@ -2788,9 +3525,9 @@ describe('AgentExecutionOrchestratorService', () => {
 	it.each([false, true])(
 		'installs a captured context before starting, including when metadata writes fail: %s',
 		async (writeFails) => {
-			const { service, runtimeCacheService, integrationMessageContextService } = makeService();
+			const { service, runtimeLoader, integrationMessageContextService } = makeService();
 			const runtime = makeRuntime();
-			runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+			runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 			if (writeFails)
 				integrationMessageContextService.setLatest.mockRejectedValue(
 					new Error('database unavailable'),
@@ -2844,9 +3581,9 @@ describe('AgentExecutionOrchestratorService', () => {
 			resourceId: string,
 			episodicScope?: Parameters<typeof encodeEpisodicScopeMetadata>[0],
 		) {
-			const { service, runtimeCacheService } = makeService();
+			const { service, runtimeLoader } = makeService();
 			const runtime = makeRuntime();
-			runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+			runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 			await collect(
 				service.executeForChatPublished({
 					agentId,
@@ -2882,14 +3619,67 @@ describe('AgentExecutionOrchestratorService', () => {
 
 			expect(hostMetadata).not.toHaveProperty(EPISODIC_SCOPE_METADATA_KEY);
 		});
+
+		it('persists the channel episodic scope on admitted turns and reuses it on integration wakes', async () => {
+			const { service, runtimeLoader, integrationMessageContextService } = makeService();
+			const scope = { writeScopeId: 'slack:T1:C1', readScopeIds: ['slack:T1:C1'] };
+			const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
+			runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+			integrationMessageContextService.getLatest.mockResolvedValue({
+				...selectedContext,
+				replyTarget: { type: 'thread' as const, threadId: 'slack:channel-1:1' },
+			});
+			integrationMessageContextService.getEpisodicScope.mockResolvedValue(scope);
+
+			await collect(
+				service.executeForChatPublished({
+					agentId,
+					projectId,
+					message: 'hello',
+					memory: { threadId: 'thread-1', resourceId: 'integration:slack:U1' },
+					messageContext: selectedContext,
+					integrationType: 'slack',
+					sandboxPrincipalHash: integrationPrincipalHash,
+					episodicScope: scope,
+				}),
+			);
+
+			expect(integrationMessageContextService.setEpisodicScope).toHaveBeenCalledWith(
+				'thread-1',
+				'integration:slack:U1',
+				scope,
+			);
+
+			await service.executeForWake({
+				backgroundJobSignal,
+				agentId,
+				projectId,
+				message: '<background-jobs-settled>[]</background-jobs-settled>',
+				memory: { threadId: 'thread-1', resourceId: 'integration:slack:U1' },
+				identity: {
+					type: 'published',
+					integrationType: 'slack',
+					principalHash: integrationPrincipalHash,
+				},
+				abortSignal: new AbortController().signal,
+			});
+
+			expect(integrationMessageContextService.getEpisodicScope).toHaveBeenCalledWith(
+				'thread-1',
+				'integration:slack:U1',
+			);
+			expect(runtime.agent.stream.mock.calls[1][1]?.persistence?.hostMetadata).toMatchObject(
+				encodeEpisodicScopeMetadata(scope),
+			);
+		});
 	});
 
 	it.each(['new', 'existing'] as const)(
 		'preserves %s intent when recording a failed runtime build',
 		async (sessionMode) => {
-			const { service, runtimeCacheService, executionService, agentRepository } = makeService();
+			const { service, runtimeLoader, executionService, agentRepository } = makeService();
 			const buildError = new UserError('Credential "OpenAI" not found');
-			runtimeCacheService.getRuntime.mockRejectedValue(buildError);
+			runtimeLoader.loadRuntime.mockRejectedValue(buildError);
 			// A plain object: `mock<ProjectAgent>()` proxies nested fields, which breaks the
 			// telemetry builder's array handling of `schema`.
 			agentRepository.findByIdAndProjectId.mockResolvedValue({
@@ -2939,11 +3729,11 @@ describe('AgentExecutionOrchestratorService', () => {
 	);
 
 	it('finalizes an admitted execution when disabled and the runtime build fails', async () => {
-		const { service, runtimeCacheService, executionService, agentRepository, settingsService } =
+		const { service, runtimeLoader, executionService, agentRepository, settingsService } =
 			makeService();
 		settingsService.assertEnabled.mockRejectedValue(new UserError('Agents are disabled'));
 		const buildError = new UserError('Credential "OpenAI" not found');
-		runtimeCacheService.getRuntime.mockRejectedValue(buildError);
+		runtimeLoader.loadRuntime.mockRejectedValue(buildError);
 		agentRepository.findByIdAndProjectId.mockResolvedValue({
 			id: agentId,
 			name: 'Support Agent',
@@ -2981,9 +3771,9 @@ describe('AgentExecutionOrchestratorService', () => {
 	});
 
 	it('records a failed runtime build for an archived agent and rethrows the build error', async () => {
-		const { service, runtimeCacheService, executionService, agentRepository } = makeService();
+		const { service, runtimeLoader, executionService, agentRepository } = makeService();
 		const buildError = new UserError('Agent is archived. Restore the agent before running it.');
-		runtimeCacheService.getRuntime.mockRejectedValue(buildError);
+		runtimeLoader.loadRuntime.mockRejectedValue(buildError);
 		agentRepository.findByIdAndProjectId.mockResolvedValue({
 			id: agentId,
 			name: 'Support Agent',
@@ -3019,9 +3809,9 @@ describe('AgentExecutionOrchestratorService', () => {
 	});
 
 	it('rethrows the build error without recording when the agent no longer exists', async () => {
-		const { service, runtimeCacheService, executionService, agentRepository } = makeService();
+		const { service, runtimeLoader, executionService, agentRepository } = makeService();
 		const buildError = new Error('boom');
-		runtimeCacheService.getRuntime.mockRejectedValue(buildError);
+		runtimeLoader.loadRuntime.mockRejectedValue(buildError);
 		agentRepository.findByIdAndProjectId.mockResolvedValue(null);
 
 		await expect(
@@ -3042,14 +3832,15 @@ describe('AgentExecutionOrchestratorService', () => {
 
 	it('executes published scheduled tasks with task-scoped runtime and metadata', async () => {
 		const {
+			agentExecutionStatisticsRepository,
 			service,
-			runtimeCacheService,
+			runtimeLoader,
 			executionService,
 			agentRunTracingService,
 			externalHooks,
 		} = makeService();
 		const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 
 		await collect(
 			service.executeForTaskPublished({
@@ -3062,7 +3853,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			}),
 		);
 
-		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith({
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith({
 			agentId,
 			projectId,
 			integrationType: 'task',
@@ -3071,9 +3862,10 @@ describe('AgentExecutionOrchestratorService', () => {
 			allowBackgroundTasks: false,
 		});
 		expect(externalHooks.run).toHaveBeenCalledWith('agent.preExecute', [agentId]);
+		expect(agentExecutionStatisticsRepository.recordAgentExecution).toHaveBeenCalledTimes(1);
 		expect(externalHooks.run).toHaveBeenCalledTimes(1);
 		expect(externalHooks.run.mock.invocationCallOrder[0] ?? 0).toBeLessThan(
-			runtimeCacheService.getRuntime.mock.invocationCallOrder[0] ?? 0,
+			runtimeLoader.loadRuntime.mock.invocationCallOrder[0] ?? 0,
 		);
 		expect(executionService.finalizeExecution).toHaveBeenCalledWith(
 			'execution-1',
@@ -3092,8 +3884,32 @@ describe('AgentExecutionOrchestratorService', () => {
 		);
 	});
 
+	it('continues a published turn when the usage counter cannot be saved', async () => {
+		const { service, runtimeLoader, agentExecutionStatisticsRepository, logger } = makeService();
+		const error = new Error('Database unavailable');
+		agentExecutionStatisticsRepository.recordAgentExecution.mockRejectedValue(error);
+		runtimeLoader.loadRuntime.mockResolvedValue(makeRuntime());
+
+		await collect(
+			service.executeForTaskPublished({
+				agentId,
+				projectId,
+				message: 'run task',
+				memory: { threadId: 'thread-1', resourceId: 'task-run-1' },
+				taskId: 'task-1',
+				taskVersionId: 'version-1',
+			}),
+		);
+
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalled();
+		expect(logger.error).toHaveBeenCalledWith('Failed to record agent execution statistic', {
+			error,
+		});
+	});
+
 	it('does not execute a published scheduled task when the agent quota hook rejects it', async () => {
-		const { service, runtimeCacheService, externalHooks } = makeService();
+		const { agentExecutionStatisticsRepository, service, runtimeLoader, externalHooks } =
+			makeService();
 		const quotaError = new UserError('Execution quota exhausted');
 		externalHooks.run.mockRejectedValue(quotaError);
 
@@ -3110,13 +3926,20 @@ describe('AgentExecutionOrchestratorService', () => {
 			),
 		).rejects.toBe(quotaError);
 
-		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
+		expect(agentExecutionStatisticsRepository.recordAgentExecution).not.toHaveBeenCalled();
 	});
 
 	it('does not run the quota hook for manually started scheduled tasks', async () => {
-		const { service, runtimeCacheService, externalHooks, executionService } = makeService();
+		const {
+			agentExecutionStatisticsRepository,
+			service,
+			runtimeLoader,
+			externalHooks,
+			executionService,
+		} = makeService();
 		const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 
 		await collect(
 			service.executeForTaskNow({
@@ -3130,11 +3953,12 @@ describe('AgentExecutionOrchestratorService', () => {
 		);
 
 		expect(externalHooks.run).not.toHaveBeenCalled();
+		expect(agentExecutionStatisticsRepository.recordAgentExecution).not.toHaveBeenCalled();
 		expect(executionService.startExecutionRecording).toHaveBeenCalledWith(
 			expect.objectContaining({ access: { accessScope: 'project', ownerId: null } }),
 			expect.any(Date),
 		);
-		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
 			expect.objectContaining({
 				sandboxPrincipalHash: userPrincipalHash,
 				allowBackgroundTasks: false,
@@ -3148,11 +3972,12 @@ describe('AgentExecutionOrchestratorService', () => {
 				}),
 			}),
 		);
+		expect(readReviewRequester(runtime.agent.stream.mock.calls[0][1]?.persistence)).toBeUndefined();
 	});
 
 	it('requests pending job results after a chat turn and ignores request errors', async () => {
 		const first = makeService();
-		first.runtimeCacheService.getRuntime.mockResolvedValue(makeRuntime());
+		first.runtimeLoader.loadRuntime.mockResolvedValue(makeRuntime());
 
 		await collect(
 			first.service.executeForChat({
@@ -3167,7 +3992,7 @@ describe('AgentExecutionOrchestratorService', () => {
 		expect(first.wakeService.onParentTurnFinished).toHaveBeenCalledWith('thread-1');
 
 		const failing = makeService();
-		failing.runtimeCacheService.getRuntime.mockResolvedValue(makeRuntime());
+		failing.runtimeLoader.loadRuntime.mockResolvedValue(makeRuntime());
 		failing.wakeService.onParentTurnFinished.mockRejectedValue(
 			new Error('wake service unavailable'),
 		);
@@ -3188,12 +4013,12 @@ describe('AgentExecutionOrchestratorService', () => {
 	it.each([{ tasks: [] }, backgroundJobSignal])(
 		'records a stop acknowledgement without a results event for tasks %j',
 		async ({ tasks }) => {
-			const { service, runtimeCacheService, executionService } = makeService();
+			const { service, runtimeLoader, executionService } = makeService();
 			const runtime = makeRuntime([
 				{ type: 'text-delta', id: 'text-1', delta: 'The plan is stopped.' },
 				{ type: 'finish', finishReason: 'stop' },
 			]);
-			runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+			runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 			await service.executeForWake({
 				backgroundJobSignal: { tasks },
 				pauseReport: true,
@@ -3224,8 +4049,28 @@ describe('AgentExecutionOrchestratorService', () => {
 		},
 	);
 
+	it('rejects a wake on a schedule test session', async () => {
+		const { service, runtimeLoader, executionService } = makeService();
+		executionService.findThreadById.mockResolvedValue(
+			mock<AgentExecutionThread>({ id: 'thread-1', testTaskId: 'task-1' }),
+		);
+
+		await expect(
+			service.executeForWake({
+				backgroundJobSignal: { tasks: [] },
+				agentId,
+				projectId,
+				message: 'Results are ready.',
+				memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+				identity: { type: 'draft', user, principalHash: userPrincipalHash },
+				abortSignal: new AbortController().signal,
+			}),
+		).rejects.toThrow('A schedule test session takes no background job wake');
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
+	});
+
 	it('blocks tools and rejects a pause report interrupted by its guardrail', async () => {
-		const { service, runtimeCacheService } = makeService();
+		const { service, runtimeLoader } = makeService();
 		const runtime = makeRuntime([
 			{
 				type: 'finish',
@@ -3233,7 +4078,7 @@ describe('AgentExecutionOrchestratorService', () => {
 				guardrail: { code: 'background-pause-report' },
 			},
 		]);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 		await expect(
 			service.executeForWake({
 				backgroundJobSignal: { tasks: [] },
@@ -3261,7 +4106,7 @@ describe('AgentExecutionOrchestratorService', () => {
 	});
 
 	it('records a background continuation while Agents is disabled', async () => {
-		const { service, runtimeCacheService, executionService, settingsService } = makeService();
+		const { service, runtimeLoader, executionService, settingsService } = makeService();
 		settingsService.assertEnabled.mockRejectedValue(new UserError('Agents are disabled'));
 		const runtime = makeRuntime();
 		let streamController!: ReadableStreamDefaultController<StreamChunk>;
@@ -3274,7 +4119,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			runId: 'run-1',
 			getState: vi.fn(),
 		});
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 		const wake = service.executeForWake({
 			backgroundJobSignal,
 			agentId,
@@ -3327,9 +4172,9 @@ describe('AgentExecutionOrchestratorService', () => {
 	it.each(['startExecutionRecording', 'finalizeExecution'] as const)(
 		'does not deliver wake output when %s fails',
 		async (operation) => {
-			const { service, runtimeCacheService, executionService, bridge } = makeService();
+			const { service, runtimeLoader, executionService, bridge } = makeService();
 			const runtime = makeRuntime();
-			runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+			runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 			executionService[operation].mockRejectedValue(new Error('recording unavailable'));
 			await expect(
 				service.executeForWake({
@@ -3347,19 +4192,19 @@ describe('AgentExecutionOrchestratorService', () => {
 				}),
 			).rejects.toBeInstanceOf(AgentExecutionRecordingError);
 			expect(bridge.deliverWakeResponse).not.toHaveBeenCalled();
-			expect(runtimeCacheService.releaseRuntimeLease).toHaveBeenCalledWith(runtime.agent);
+			expect(runtimeLoader.closeRuntime).toHaveBeenCalledWith(runtime.agent, agentId);
 		},
 	);
 
 	it('runs a draft wake without a chat client and hides its input from execution history', async () => {
-		const { service, runtimeCacheService, executionService, externalHooks, wakeService, bridge } =
+		const { service, runtimeLoader, executionService, externalHooks, wakeService, bridge } =
 			makeService();
 		const runtime = makeRuntime([
 			{ type: 'text-start', id: 'text-1' },
 			{ type: 'text-delta', id: 'text-1', delta: 'Handled the background result.' },
 			{ type: 'finish', finishReason: 'stop' },
 		]);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 		const abortSignal = new AbortController().signal;
 
 		await service.executeForWake({
@@ -3372,11 +4217,18 @@ describe('AgentExecutionOrchestratorService', () => {
 			abortSignal,
 		});
 
-		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith({
+		expect(executionService.classifyExistingDraftThread).toHaveBeenCalledExactlyOnceWith(
+			'thread-1',
+			projectId,
+			agentId,
+			user.id,
+		);
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith({
 			agentId,
 			projectId,
 			integrationType: N8N_CHAT_INTEGRATION_TYPE,
 			usePublishedVersion: false,
+			previewChat: true,
 			user,
 			sandboxPrincipalHash: userPrincipalHash,
 		});
@@ -3416,12 +4268,68 @@ describe('AgentExecutionOrchestratorService', () => {
 		expect(wakeService.onParentTurnFinished).not.toHaveBeenCalled();
 	});
 
+	it('keeps previewChat unset on a wake for a non-preview draft thread', async () => {
+		const { service, runtimeLoader, executionService } = makeService();
+		executionService.classifyExistingDraftThread.mockResolvedValue({
+			usable: true,
+			previewChat: false,
+		});
+		const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+
+		await service.executeForWake({
+			backgroundJobSignal,
+			agentId,
+			projectId,
+			message: '<background-jobs-settled>[]</background-jobs-settled>',
+			memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+			identity: { type: 'draft', user, principalHash: userPrincipalHash },
+			abortSignal: new AbortController().signal,
+		});
+
+		expect(executionService.classifyExistingDraftThread).toHaveBeenCalledExactlyOnceWith(
+			'thread-1',
+			projectId,
+			agentId,
+			user.id,
+		);
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith({
+			agentId,
+			projectId,
+			integrationType: N8N_CHAT_INTEGRATION_TYPE,
+			usePublishedVersion: false,
+			user,
+			sandboxPrincipalHash: userPrincipalHash,
+		});
+	});
+
+	it('rejects a draft wake when the thread is unusable', async () => {
+		const { service, executionService, runtimeLoader } = makeService();
+		executionService.classifyExistingDraftThread.mockResolvedValue({
+			usable: false,
+			previewChat: false,
+		});
+
+		await expect(
+			service.executeForWake({
+				backgroundJobSignal,
+				agentId,
+				projectId,
+				message: '<background-jobs-settled>[]</background-jobs-settled>',
+				memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+				identity: { type: 'draft', user, principalHash: userPrincipalHash },
+				abortSignal: new AbortController().signal,
+			}),
+		).rejects.toThrow('Session not found');
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
+	});
+
 	it.each(['draft', 'published'] as const)(
 		'records a failed %s wake without delivering its output',
 		async (type) => {
-			const { service, runtimeCacheService, executionService, wakeService, bridge } = makeService();
+			const { service, runtimeLoader, executionService, wakeService, bridge } = makeService();
 			const cause = new Error('provider unavailable');
-			runtimeCacheService.getRuntime.mockResolvedValue(
+			runtimeLoader.loadRuntime.mockResolvedValue(
 				makeRuntime([
 					{ type: 'error', error: cause },
 					{ type: 'finish', finishReason: 'error' },
@@ -3458,10 +4366,45 @@ describe('AgentExecutionOrchestratorService', () => {
 		},
 	);
 
+	it('counts a published wake only when its runtime starts after a retry', async () => {
+		const { service, runtimeLoader, agentExecutionStatisticsRepository } = makeService();
+		const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+		const controller = new AbortController();
+		const config = {
+			agentId,
+			projectId,
+			message: 'Wake',
+			backgroundJobSignal,
+			memory: { threadId: 'thread-1', resourceId: 'integration:slack:user-1' },
+			identity: {
+				type: 'published' as const,
+				integrationType: 'slack',
+				principalHash: integrationPrincipalHash,
+			},
+		};
+
+		await expect(
+			service.executeForWake({
+				...config,
+				abortSignal: controller.signal,
+				onAdmitted: async () => controller.abort(),
+			}),
+		).rejects.toThrow();
+		expect(runtime.agent.stream).not.toHaveBeenCalled();
+		expect(agentExecutionStatisticsRepository.recordAgentExecution).not.toHaveBeenCalled();
+
+		await service.executeForWake({ ...config, abortSignal: new AbortController().signal });
+
+		expect(runtime.agent.stream).toHaveBeenCalledTimes(1);
+		expect(agentExecutionStatisticsRepository.recordAgentExecution).toHaveBeenCalledTimes(1);
+	});
+
 	it('delivers a published wake through the stored connection and reply thread', async () => {
 		const {
+			agentExecutionStatisticsRepository,
 			service,
-			runtimeCacheService,
+			runtimeLoader,
 			externalHooks,
 			chatIntegrationService,
 			bridge,
@@ -3479,7 +4422,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			{ type: 'finish', finishReason: 'stop' },
 		];
 		const runtime = makeRuntime(chunks);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 
 		await service.executeForWake({
 			backgroundJobSignal,
@@ -3495,7 +4438,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			abortSignal: new AbortController().signal,
 		});
 
-		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith({
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith({
 			agentId,
 			projectId,
 			integrationType: 'slack',
@@ -3506,6 +4449,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			encodeEpisodicScopeMetadata({ disabled: true }),
 		);
 		expect(externalHooks.run).toHaveBeenCalledWith('agent.preExecute', [agentId]);
+		expect(agentExecutionStatisticsRepository.recordAgentExecution).toHaveBeenCalledTimes(1);
 		expect(chatIntegrationService.getBridge).toHaveBeenCalledWith(agentId, 'slack', 'credential-1');
 		// The third argument keeps a card the woken turn raises addressed to the
 		// person the conversation belongs to, on platforms that can target one.
@@ -3522,17 +4466,12 @@ describe('AgentExecutionOrchestratorService', () => {
 	});
 
 	it('records a production n8n Chat wake in the owning user session', async () => {
-		const {
-			service,
-			agentRepository,
-			executionService,
-			runtimeCacheService,
-			chatIntegrationService,
-		} = makeService();
+		const { service, agentRepository, executionService, runtimeLoader, chatIntegrationService } =
+			makeService();
 		const runtime = makeRuntime();
 		agentRepository.isN8nChatPublished.mockResolvedValue(true);
 		executionService.canUseProductionChatThread.mockResolvedValue(true);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 
 		await service.executeForWake({
 			backgroundJobSignal,
@@ -3548,7 +4487,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			abortSignal: new AbortController().signal,
 		});
 
-		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
 			expect.objectContaining({
 				integrationType: N8N_CHAT_INTEGRATION_TYPE,
 				usePublishedVersion: true,
@@ -3572,11 +4511,11 @@ describe('AgentExecutionOrchestratorService', () => {
 	});
 
 	it('keeps a production n8n Chat wake connected to its lease signal after admission', async () => {
-		const { service, agentRepository, executionService, runtimeCacheService } = makeService();
+		const { service, agentRepository, executionService, runtimeLoader } = makeService();
 		const runtime = makeRuntime();
 		agentRepository.isN8nChatPublished.mockResolvedValue(true);
 		executionService.canUseProductionChatThread.mockResolvedValue(true);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 		const lease = new AbortController();
 		let abortedDuringTurn: boolean | undefined;
 		runtime.agent.stream.mockImplementation(
@@ -3608,7 +4547,7 @@ describe('AgentExecutionOrchestratorService', () => {
 	});
 
 	it('throws instead of silently dropping a production n8n Chat wake that fails its published check', async () => {
-		const { service, agentRepository, runtimeCacheService } = makeService();
+		const { service, agentRepository, runtimeLoader } = makeService();
 		agentRepository.isN8nChatPublished.mockResolvedValue(false);
 
 		await expect(
@@ -3626,11 +4565,11 @@ describe('AgentExecutionOrchestratorService', () => {
 				abortSignal: new AbortController().signal,
 			}),
 		).rejects.toBeInstanceOf(OperationalError);
-		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 	});
 
 	it('throws instead of silently dropping a production n8n Chat wake for a thread the user can no longer use', async () => {
-		const { service, agentRepository, executionService, runtimeCacheService } = makeService();
+		const { service, agentRepository, executionService, runtimeLoader } = makeService();
 		agentRepository.isN8nChatPublished.mockResolvedValue(true);
 		executionService.canUseProductionChatThread.mockResolvedValue(false);
 
@@ -3650,17 +4589,17 @@ describe('AgentExecutionOrchestratorService', () => {
 			}),
 		).rejects.toBeInstanceOf(OperationalError);
 		// A silent return would mark the background job results consumed and lose them.
-		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 	});
 
 	it('rejects a wake when chat delivery fails and releases the runtime', async () => {
-		const { service, executionService, runtimeCacheService, bridge } = makeService();
+		const { service, executionService, runtimeLoader, bridge } = makeService();
 		const runtime = makeRuntime();
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 		const error = new Error('Slack is unavailable');
 		bridge.deliverWakeResponse.mockImplementation(async () => {
 			expect(executionService.finalizeExecution).toHaveBeenCalled();
-			expect(runtimeCacheService.releaseRuntimeLease).not.toHaveBeenCalled();
+			expect(runtimeLoader.closeRuntime).not.toHaveBeenCalled();
 			throw error;
 		});
 
@@ -3680,7 +4619,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			}),
 		).rejects.toBe(error);
 
-		expect(runtimeCacheService.releaseRuntimeLease).toHaveBeenCalledWith(runtime.agent);
+		expect(runtimeLoader.closeRuntime).toHaveBeenCalledWith(runtime.agent, agentId);
 	});
 
 	it.each(['context', 'connection'] as const)(
@@ -3688,7 +4627,7 @@ describe('AgentExecutionOrchestratorService', () => {
 		async (missing) => {
 			const {
 				service,
-				runtimeCacheService,
+				runtimeLoader,
 				integrationMessageContextService,
 				chatIntegrationService,
 				bridge,
@@ -3712,10 +4651,90 @@ describe('AgentExecutionOrchestratorService', () => {
 				}),
 			).rejects.toBeInstanceOf(OperationalError);
 
-			expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+			expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 			expect(bridge.deliverWakeResponse).not.toHaveBeenCalled();
 		},
 	);
+
+	it('runs a new_session integration wake in isolation without auto-delivering to the old thread', async () => {
+		const { service, runtimeLoader, integrationMessageContextService, executionService, bridge } =
+			makeService();
+		const runtime = makeRuntime([
+			{ type: 'text-delta', id: 'text-1', delta: 'Started fresh.' },
+			{ type: 'finish', finishReason: 'stop' },
+		]);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+		const onAdmitted = vi.fn(async () => {});
+
+		await service.executeForWake({
+			agentId,
+			projectId,
+			message: 'Wake up in a new session.',
+			memory: { threadId: 'thread-new', resourceId: 'integration:slack:user-1' },
+			sessionMode: 'new',
+			onAdmitted,
+			identity: {
+				type: 'published',
+				integrationType: 'slack',
+				principalHash: integrationPrincipalHash,
+			},
+			abortSignal: new AbortController().signal,
+		});
+
+		expect(integrationMessageContextService.getLatest).not.toHaveBeenCalled();
+		expect(integrationMessageContextService.getEpisodicScope).not.toHaveBeenCalled();
+		expect(integrationMessageContextService.setLatest).not.toHaveBeenCalled();
+		expect(integrationMessageContextService.setEpisodicScope).not.toHaveBeenCalled();
+		expect(bridge.deliverWakeResponse).not.toHaveBeenCalled();
+		expect(onAdmitted).toHaveBeenCalledOnce();
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
+			expect.objectContaining({ allowBackgroundTasks: false }),
+		);
+		expect(executionService.startExecutionRecording).toHaveBeenCalledWith(
+			expect.objectContaining({
+				threadId: 'thread-new',
+				sessionMode: 'new',
+			}),
+			expect.any(Date),
+		);
+	});
+
+	it('records a failed start with sessionMode new when runtime creation fails on a new_session wake', async () => {
+		const { service, agentRepository, executionService, runtimeLoader } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue({
+			id: agentId,
+			name: 'Support Agent (draft)',
+			schema: { name: 'Support Agent (draft)', tools: [], skills: [] },
+			activeVersion: { schema: { name: 'Support Agent', tools: [], skills: [] } },
+			integrations: [],
+		} as unknown as ProjectAgent);
+		const runtimeError = new Error('Model credentials missing');
+		runtimeLoader.loadRuntime.mockRejectedValue(runtimeError);
+
+		await expect(
+			service.executeForWake({
+				agentId,
+				projectId,
+				message: 'Wake up in a new session.',
+				memory: { threadId: 'thread-new', resourceId: 'integration:slack:user-1' },
+				sessionMode: 'new',
+				identity: {
+					type: 'published',
+					integrationType: 'slack',
+					principalHash: integrationPrincipalHash,
+				},
+				abortSignal: new AbortController().signal,
+			}),
+		).rejects.toBe(runtimeError);
+
+		expect(executionService.startExecutionRecording).toHaveBeenCalledWith(
+			expect.objectContaining({
+				threadId: 'thread-new',
+				sessionMode: 'new',
+			}),
+			expect.any(Date),
+		);
+	});
 
 	it('adds the max-iterations assistant text before the finish chunk and persists it', async () => {
 		const { service, executionService } = makeService();
@@ -3892,11 +4911,63 @@ describe('AgentExecutionOrchestratorService', () => {
 		).resolves.toEqual({ messages: [], activeExecutionId: 'execution-1' });
 	});
 
+	it('returns one page of turns with the cursor of its oldest turn', async () => {
+		const { service, executionService } = makeService();
+		const createdAt = new Date('2026-04-26T10:00:00.000Z');
+		executionService.getThreadDetailPage.mockResolvedValue({
+			thread: { id: 'thread-1' },
+			executions: [
+				{ id: 'execution-2', userMessage: 'Hi', createdAt, timeline: [] },
+				{ id: 'execution-3', userMessage: 'Again', createdAt, timeline: [] },
+			],
+			hasOlder: true,
+		} as never);
+
+		const result = await service.getConversationHistory({
+			threadId: 'thread-1',
+			projectId,
+			agentId,
+			userId,
+			page: { limit: 2 },
+		});
+
+		expect(executionService.getThreadDetailPage).toHaveBeenCalledWith(
+			'thread-1',
+			projectId,
+			agentId,
+			userId,
+			{ limit: 2 },
+		);
+		expect(executionService.getThreadDetail).not.toHaveBeenCalled();
+		expect(result?.messages.map(({ id }) => id)).toEqual(['execution-2:user', 'execution-3:user']);
+		expect(result?.nextCursor).toBe('2026-04-26T10:00:00.000Z|execution-2');
+	});
+
+	it('returns no cursor on the oldest page', async () => {
+		const { service, executionService } = makeService();
+		executionService.getThreadDetailPage.mockResolvedValue({
+			thread: { id: 'thread-1' },
+			executions: [{ id: 'execution-1', userMessage: 'Hi', createdAt: new Date(), timeline: [] }],
+			hasOlder: false,
+		} as never);
+
+		const result = await service.getConversationHistory({
+			threadId: 'thread-1',
+			projectId,
+			agentId,
+			userId,
+			page: { limit: 2 },
+		});
+
+		expect(result?.nextCursor).toBeNull();
+	});
+
 	it('rejects expired checkpoints and resumes active checkpoints without passing resourceId', async () => {
 		const {
+			agentExecutionStatisticsRepository,
 			service,
 			checkpointStorage,
-			runtimeCacheService,
+			runtimeLoader,
 			executionService,
 			externalHooks,
 			wakeService,
@@ -3921,7 +4992,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			status: 'active',
 			checkpoint: { persistence: { threadId: 'thread-1', resourceId: 'platform-user-1' } },
 		} as never);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 
 		const abortController = new AbortController();
 		await collect(
@@ -3947,6 +5018,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			}),
 		);
 		expect(externalHooks.run).not.toHaveBeenCalled();
+		expect(agentExecutionStatisticsRepository.recordAgentExecution).not.toHaveBeenCalled();
 		// After the resumed turn, request any job results that arrived during the approval wait.
 		expect(wakeService.onParentTurnFinished).toHaveBeenCalledWith('thread-1');
 		expect(JSON.stringify(runtime.agent.resume.mock.calls[0])).not.toContain('platform-user-1');
@@ -3976,7 +5048,7 @@ describe('AgentExecutionOrchestratorService', () => {
 	it.each(['private', 'deleted'] as const)(
 		'rejects a %s thread on the project checkpoint path',
 		async (state) => {
-			const { service, checkpointStorage, executionService, runtimeCacheService } = makeService();
+			const { service, checkpointStorage, executionService, runtimeLoader } = makeService();
 			checkpointStorage.getStatus.mockResolvedValue({
 				status: 'active',
 				checkpoint: {
@@ -4007,7 +5079,7 @@ describe('AgentExecutionOrchestratorService', () => {
 					}),
 				),
 			).rejects.toThrow('does not belong to this chat');
-			expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+			expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 			expect(executionService.startExecutionRecording).not.toHaveBeenCalled();
 		},
 	);
@@ -4015,7 +5087,7 @@ describe('AgentExecutionOrchestratorService', () => {
 	it.each([false, true])(
 		'installs an interaction on the checkpoint memory only after a successful claim: %s',
 		async (claimed) => {
-			const { service, runtimeCacheService, checkpointStorage, integrationMessageContextService } =
+			const { service, runtimeLoader, checkpointStorage, integrationMessageContextService } =
 				makeService();
 			const previous: IntegrationMessageContext = {
 				...selectedContext,
@@ -4036,7 +5108,7 @@ describe('AgentExecutionOrchestratorService', () => {
 				),
 			});
 			const runtime = makeRuntime();
-			runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+			runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 			runtime.agent.resume.mockImplementation(async (_method, _data, options: ResumeOptions) => {
 				expect(integrationMessageContextService.setLatest).not.toHaveBeenCalled();
 				expect(
@@ -4081,7 +5153,7 @@ describe('AgentExecutionOrchestratorService', () => {
 				expect(integrationMessageContextService.setLatest).not.toHaveBeenCalled();
 			}
 			expect(integrationMessageContextService.getLatest).not.toHaveBeenCalled();
-			expect(runtimeCacheService.releaseRuntimeLease).toHaveBeenCalledWith(runtime.agent);
+			expect(runtimeLoader.closeRuntime).toHaveBeenCalledWith(runtime.agent, agentId);
 		},
 	);
 
@@ -4100,7 +5172,7 @@ describe('AgentExecutionOrchestratorService', () => {
 		],
 		['leaves a checkpoint on another resource alone', 'task:task-1', undefined, false],
 	])('on resume, %s', async (_label, resourceId, stored, expectsDisabled) => {
-		const { service, checkpointStorage, runtimeCacheService } = makeService();
+		const { service, checkpointStorage, runtimeLoader } = makeService();
 		const memory = { threadId: 'thread-1', resourceId };
 		checkpointStorage.getStatus.mockResolvedValue({
 			status: 'active',
@@ -4110,7 +5182,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			),
 		});
 		const runtime = makeRuntime();
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 		runtime.agent.resume.mockImplementation(async (_method, _data, options: ResumeOptions) => {
 			await options.onResumeClaimed?.();
 			return {
@@ -4137,7 +5209,7 @@ describe('AgentExecutionOrchestratorService', () => {
 	});
 
 	it('reconstructs a resumed runtime from the persisted sandbox scope', async () => {
-		const { service, checkpointStorage, runtimeCacheService } = makeService(true);
+		const { service, checkpointStorage, runtimeLoader } = makeService(true);
 		const runtime = makeRuntime();
 		checkpointStorage.getStatus.mockResolvedValue({
 			status: 'active',
@@ -4152,7 +5224,7 @@ describe('AgentExecutionOrchestratorService', () => {
 				},
 			},
 		} as never);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 
 		await collect(
 			service.resumeForChat({
@@ -4165,13 +5237,13 @@ describe('AgentExecutionOrchestratorService', () => {
 			}),
 		);
 
-		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
 			expect.objectContaining({ sandboxPrincipalHash: integrationPrincipalHash }),
 		);
 	});
 
 	it('resumes a Run now approval as the starter when another member approves', async () => {
-		const { service, checkpointStorage, runtimeCacheService, userRepository } = makeService(true);
+		const { service, checkpointStorage, runtimeLoader, userRepository } = makeService(true);
 		const approver = mock<User>({ id: 'user-2' });
 		const starter = mock<User>({ id: userId, disabled: false });
 		const runtime = makeRuntime();
@@ -4192,7 +5264,7 @@ describe('AgentExecutionOrchestratorService', () => {
 				},
 			},
 		} as never);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 
 		await collect(
 			service.resumeForChat({
@@ -4209,7 +5281,7 @@ describe('AgentExecutionOrchestratorService', () => {
 		);
 
 		expect(userRepository.findByIdWithRole).toHaveBeenCalledWith(userId);
-		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
 			expect.objectContaining({
 				user: starter,
 				sandboxPrincipalHash: userPrincipalHash,
@@ -4218,7 +5290,7 @@ describe('AgentExecutionOrchestratorService', () => {
 	});
 
 	it('rejects a draft resume when the checkpoint principal differs from the caller', async () => {
-		const { service, checkpointStorage, runtimeCacheService } = makeService(true);
+		const { service, checkpointStorage, runtimeLoader } = makeService(true);
 		checkpointStorage.getStatus.mockResolvedValue({
 			status: 'active',
 			checkpoint: makeCheckpoint(
@@ -4236,7 +5308,7 @@ describe('AgentExecutionOrchestratorService', () => {
 				},
 			),
 		});
-		runtimeCacheService.getRuntime.mockResolvedValue(makeRuntime());
+		runtimeLoader.loadRuntime.mockResolvedValue(makeRuntime());
 
 		await expect(
 			collect(
@@ -4252,11 +5324,65 @@ describe('AgentExecutionOrchestratorService', () => {
 				}),
 			),
 		).rejects.toThrow('unavailable');
-		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['resumes a test chat in its own sandbox', 'test-chat', true],
+		['never resumes a test chat in the shared draft sandbox', 'n8n-user', false],
+	] as const)('%s', async (_label, checkpointPrincipal, resumes) => {
+		const { service, checkpointStorage, runtimeLoader, executionService } = makeService(true);
+		const testChatHash = hashAgentSandboxPrincipal({
+			type: 'test-chat',
+			userId,
+			threadId: 'thread-1',
+		});
+		executionService.findThreadById.mockResolvedValue(
+			mock<AgentExecutionThread>({ id: 'thread-1', testChat: true }),
+		);
+		checkpointStorage.getStatus.mockResolvedValue({
+			status: 'active',
+			checkpoint: makeCheckpoint(
+				{},
+				{
+					threadId: 'thread-1',
+					resourceId: 'draft-chat:user-1',
+					hostMetadata: encodeAgentSandboxHostMetadata({
+						projectId,
+						principalHash: checkpointPrincipal === 'test-chat' ? testChatHash : userPrincipalHash,
+					}),
+				},
+			),
+		});
+		runtimeLoader.loadRuntime.mockResolvedValue(makeRuntime());
+
+		const run = collect(
+			service.resumeForChat({
+				agentId,
+				projectId,
+				runId: 'run-1',
+				toolCallId: 'tc-1',
+				resumeData: { value: 'yes' },
+				user,
+				usePublishedVersion: false,
+				integrationType: N8N_CHAT_INTEGRATION_TYPE,
+				simulation: vi.fn().mockResolvedValue(mock<SimulationSession>()),
+			}),
+		);
+
+		if (resumes) {
+			await run;
+			expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
+				expect.objectContaining({ sandboxPrincipalHash: testChatHash }),
+			);
+		} else {
+			await expect(run).rejects.toThrow('unavailable');
+			expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
+		}
 	});
 
 	it('rejects an old checkpoint without sandbox scope when workspaces are enabled', async () => {
-		const { service, checkpointStorage, runtimeCacheService } = makeService(true);
+		const { service, checkpointStorage, runtimeLoader } = makeService(true);
 		checkpointStorage.getStatus.mockResolvedValue({
 			status: 'active',
 			checkpoint: { persistence: { threadId: 'thread-1', resourceId: 'platform-user-1' } },
@@ -4274,11 +5400,11 @@ describe('AgentExecutionOrchestratorService', () => {
 				}),
 			),
 		).rejects.toThrow('unavailable');
-		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 	});
 
 	it('persists an aborted resumed stream as cancelled without discarding partial output', async () => {
-		const { service, checkpointStorage, runtimeCacheService, executionService } = makeService();
+		const { service, checkpointStorage, runtimeLoader, executionService } = makeService();
 		const abortController = new AbortController();
 		const runtime = makeRuntime([
 			{ type: 'text-start', id: 'text-1' },
@@ -4290,7 +5416,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			status: 'active',
 			checkpoint: { persistence: { threadId: 'thread-1', resourceId: 'resource-1' } },
 		} as never);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 		const stream = service.resumeForChat({
 			agentId,
 			projectId,
@@ -4356,7 +5482,7 @@ describe('AgentExecutionOrchestratorService', () => {
 	});
 
 	it('does not resume a checkpoint outside the expected draft memory scope', async () => {
-		const { service, checkpointStorage, runtimeCacheService } = makeService();
+		const { service, checkpointStorage, runtimeLoader } = makeService();
 		checkpointStorage.getStatus.mockResolvedValue({
 			status: 'active',
 			checkpoint: makeCheckpoint(),
@@ -4380,11 +5506,11 @@ describe('AgentExecutionOrchestratorService', () => {
 			).rejects.toThrow('Checkpoint run-1 does not belong to this chat');
 		}
 
-		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 	});
 
 	it('does not directly cancel or resume a delegated child checkpoint', async () => {
-		const { service, checkpointStorage, runtimeCacheService } = makeService();
+		const { service, checkpointStorage, runtimeLoader } = makeService();
 		const checkpoint = makeCheckpoint(
 			{},
 			{
@@ -4416,7 +5542,7 @@ describe('AgentExecutionOrchestratorService', () => {
 				}),
 			),
 		).rejects.toThrow('Delegated actions must be resumed through their parent agent');
-		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 	});
 
 	it.each([false, true])(
@@ -4510,9 +5636,96 @@ describe('AgentExecutionOrchestratorService', () => {
 		expect(checkpointStorage.delete).toHaveBeenNthCalledWith(3, 'run-1', agentId);
 	});
 
+	it('continues the agent conversation after an external approval', async () => {
+		const { service, checkpointStorage, runtimeLoader } = makeService();
+		const toolCallId = 'tc-1';
+		const toolName = 'send';
+		const runId = 'run-1';
+		const call = { toolCallId, toolName, input: {} };
+		checkpointStorage.getStatus.mockResolvedValue({
+			status: 'active',
+			checkpoint: {
+				status: 'suspended',
+				persistence: { threadId: 'thread-1', resourceId: 'platform-user-1' },
+				pendingToolCalls: {
+					[toolCallId]: {
+						...call,
+						runId,
+						suspended: true,
+						suspendPayload: { type: 'workflow_wait' },
+						resumeSchema: {},
+						continuation: {
+							__agentDecisionWorkflow: true,
+							executionId: 'execution-1',
+							definitionHash: 'hash',
+							backgroundApproval: true,
+						},
+					},
+				},
+				messageList: {
+					messages: [
+						{
+							id: 'm-1',
+							createdAt: new Date(0),
+							role: 'assistant',
+							content: [{ ...call, type: 'tool-call', state: 'pending' }],
+						},
+					],
+					historyIds: [],
+					inputIds: [],
+					responseIds: ['m-1'],
+				},
+			},
+		});
+		const result: StreamChunk = {
+			type: 'tool-result',
+			toolCallId,
+			toolName,
+			output: {},
+		};
+		const reply: StreamChunk = {
+			type: 'text-delta',
+			id: 'reply',
+			delta: 'I sent the report.',
+		};
+		const runtime = makeRuntime([
+			{
+				type: 'tool-approval',
+				phase: 'resolved',
+				toolCallId,
+				toolName,
+				response: { approved: true },
+			},
+			result,
+			reply,
+			{ type: 'finish', finishReason: 'stop' },
+		]);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
+
+		const resumeData = { type: 'workflow_finished', value: 'success' };
+		const chunks = await collect(
+			service.resumeForChat({
+				agentId,
+				projectId,
+				runId,
+				toolCallId,
+				resumeData,
+				integrationType: 'slack',
+			}),
+		);
+		expect(runtime.agent.resume).toHaveBeenCalledWith(
+			'stream',
+			resumeData,
+			expect.objectContaining({
+				continuationInstruction: expect.stringContaining('continue the original request'),
+			}),
+		);
+		expect(chunks).toContainEqual(result);
+		expect(chunks.filter((chunk) => chunk.type === 'text-delta')).toEqual([reply]);
+	});
+
 	it('passes tracing telemetry returned by AgentRunTracingService into stream() and resume()', async () => {
-		const { service, checkpointStorage, runtimeCacheService, agentRunTracingService } =
-			makeService();
+		const { service, checkpointStorage, runtimeLoader, agentRunTracingService } = makeService();
 		const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
 		const fakeTelemetry = {
 			enabled: true,
@@ -4545,7 +5758,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			status: 'active',
 			checkpoint: { persistence: { threadId: 'thread-1', resourceId: 'platform-user-1' } },
 		} as never);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 
 		await collect(
 			service.resumeForChat({
@@ -4570,7 +5783,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			const {
 				service,
 				checkpointStorage,
-				runtimeCacheService,
+				runtimeLoader,
 				executionService,
 				agentRunTracingService,
 				telemetry,
@@ -4582,7 +5795,7 @@ describe('AgentExecutionOrchestratorService', () => {
 				status: 'active',
 				checkpoint: { persistence: { threadId: 'thread-1', resourceId: 'platform-user-1' } },
 			} as never);
-			runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+			runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 			executionService.findLatestSuspendedRun.mockResolvedValueOnce({
 				source: 'telegram',
 			} as never);
@@ -4622,20 +5835,15 @@ describe('AgentExecutionOrchestratorService', () => {
 	);
 
 	it('falls back to source "unknown" when no suspended execution is found on resume', async () => {
-		const {
-			service,
-			checkpointStorage,
-			runtimeCacheService,
-			executionService,
-			agentRunTracingService,
-		} = makeService();
+		const { service, checkpointStorage, runtimeLoader, executionService, agentRunTracingService } =
+			makeService();
 		const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
 
 		checkpointStorage.getStatus.mockResolvedValueOnce({
 			status: 'active',
 			checkpoint: { persistence: { threadId: 'thread-1', resourceId: 'platform-user-1' } },
 		} as never);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 		executionService.findLatestSuspendedRun.mockResolvedValueOnce(null);
 
 		await collect(
@@ -4659,7 +5867,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			service,
 			agentRepository,
 			checkpointStorage,
-			runtimeCacheService,
+			runtimeLoader,
 			executionService,
 			agentRunTracingService,
 		} = makeService();
@@ -4679,7 +5887,7 @@ describe('AgentExecutionOrchestratorService', () => {
 				},
 			},
 		} as never);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 
 		await collect(
 			service.resumeForChat({
@@ -4697,7 +5905,7 @@ describe('AgentExecutionOrchestratorService', () => {
 
 		expect(executionService.findLatestSuspendedRun).not.toHaveBeenCalled();
 		// The published runtime resolves tools project-wide and attributes the run to the chat user.
-		const runtimeParams = runtimeCacheService.getRuntime.mock.calls[0][0];
+		const runtimeParams = runtimeLoader.loadRuntime.mock.calls[0][0];
 		expect(runtimeParams.user).toBeUndefined();
 		expect(runtimeParams.attributionUserId).toBe(user.id);
 		expect(agentRunTracingService.build).toHaveBeenCalledWith(
@@ -4709,8 +5917,8 @@ describe('AgentExecutionOrchestratorService', () => {
 		);
 	});
 
-	it('records resumed chat executions as suspended when they suspend again', async () => {
-		const { service, checkpointStorage, runtimeCacheService, executionService, wakeService } =
+	it('records a repeat suspension and requests a wake for settled background approvals', async () => {
+		const { service, checkpointStorage, runtimeLoader, executionService, wakeService } =
 			makeService();
 		const runtime = makeRuntime([
 			{
@@ -4725,7 +5933,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			status: 'active',
 			checkpoint: { persistence: { threadId: 'thread-1', resourceId: 'platform-user-1' } },
 		} as never);
-		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		runtimeLoader.loadRuntime.mockResolvedValue(runtime);
 
 		await collect(
 			service.resumeForChat({
@@ -4742,8 +5950,8 @@ describe('AgentExecutionOrchestratorService', () => {
 			'execution-1',
 			expect.objectContaining({ threadId: 'thread-1', userMessage: null, hitlStatus: 'suspended' }),
 		);
-		expect(wakeService.onParentTurnFinished).not.toHaveBeenCalled();
-		expect(runtimeCacheService.releaseRuntimeLease).toHaveBeenCalledExactlyOnceWith(runtime.agent);
+		expect(wakeService.onParentTurnFinished).toHaveBeenCalledExactlyOnceWith('thread-1');
+		expect(runtimeLoader.closeRuntime).toHaveBeenCalledExactlyOnceWith(runtime.agent, agentId);
 	});
 });
 

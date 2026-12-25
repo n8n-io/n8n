@@ -1,10 +1,15 @@
 import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
-import { TransactionRunner } from '@n8n/db';
+import type { TransactionRunner } from '@n8n/db';
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore a type-only EventService import; keep the import.
-import { EventService, type PostHogClient } from '@n8n/backend-services';
+import type {
+	EventService,
+	PostHogClient,
+	TelemetryProxy,
+	UrlService,
+} from '@n8n/backend-services';
 /* eslint-disable @typescript-eslint/unbound-method -- mock-based tests intentionally reference unbound methods */
 import type { AgentIntegrationConfig, AgentJsonConfig } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import type { CredentialsRepository, User } from '@n8n/db';
 import { BadRequestError, OperationalError, UserError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mock } from 'vitest-mock-extended';
@@ -13,12 +18,11 @@ import type { InstanceSettings } from 'n8n-core';
 import type { CredentialsService } from '@/credentials/credentials.service';
 
 import { N8nChatFlagService } from '../integrations/platforms/n8n-chat/n8n-chat-flag.service';
-import type { Telemetry } from '@/telemetry';
 
 import { AgentIntegrationPersistenceService } from '../agent-integration-persistence.service';
 import { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
-import type { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import type { AgentSetupCompletionService } from '../agent-setup-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import type { ProjectAgent } from '../entities/agent.entity';
 import type {
 	AgentChatIntegration,
@@ -40,7 +44,7 @@ const blankConfig: AgentJsonConfig = {
 
 const configuredConfig: AgentJsonConfig = {
 	name: 'Support Agent',
-	model: 'anthropic/claude-sonnet-4-5',
+	model: 'anthropic/claude-sonnet-5-5',
 	instructions: 'Help users',
 };
 
@@ -61,13 +65,14 @@ type SetupOptions = {
  */
 function setup(options: SetupOptions = {}) {
 	const agentRepository = mock<AgentRepository>();
-	const runtimeCacheService = mock<AgentRuntimeCacheService>();
 	const chatIntegrationRegistry = mock<ChatIntegrationRegistry>();
 	const eventService = mock<EventService>();
-	const telemetry = mock<Telemetry>();
+	const telemetry = mock<TelemetryProxy>();
 	const credentialsService = mock<CredentialsService>();
 	const setupCompletionService = mock<AgentSetupCompletionService>();
 	const postHogClient = mock<PostHogClient>();
+	const urlService = mock<UrlService>();
+	urlService.getWebhookBaseUrl.mockReturnValue('https://n8n.example.com/');
 
 	const row = {
 		id: agentId,
@@ -106,7 +111,6 @@ function setup(options: SetupOptions = {}) {
 	return {
 		service: new AgentIntegrationPersistenceService(
 			agentRepository,
-			runtimeCacheService,
 			chatIntegrationRegistry,
 			eventService,
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users): remove only the mock<EventService>() argument.
@@ -114,6 +118,7 @@ function setup(options: SetupOptions = {}) {
 				telemetry,
 				mock<InstanceSettings>(),
 				mock<EventService>(),
+				mock<CredentialsRepository>(),
 			),
 			credentialsService,
 			setupCompletionService,
@@ -121,17 +126,19 @@ function setup(options: SetupOptions = {}) {
 			new N8nChatFlagService(postHogClient),
 			mock<AgentDefinitionService>(),
 			historyTransactionRunner(),
+			urlService,
+			mock<AgentSkillVersionTelemetryService>(),
 		),
 		agent,
 		row,
 		agentRepository,
-		runtimeCacheService,
 		chatIntegrationRegistry,
 		eventService,
 		telemetry,
 		credentialsService,
 		setupCompletionService,
 		postHogClient,
+		urlService,
 	};
 }
 
@@ -259,6 +266,73 @@ describe('AgentIntegrationPersistenceService', () => {
 			expect(integrations.map((i) => i.type)).toEqual(['slack']);
 		});
 
+		it('adds setup steps for the builder but not to the public catalog', async () => {
+			const { service, postHogClient, chatIntegrationRegistry } = setupGate();
+			postHogClient.getFeatureFlags.mockResolvedValue({});
+			chatIntegrationRegistry.listPublic.mockReturnValue([
+				{
+					...slack,
+					builderGuidance: {
+						capabilities: ['respond'],
+						useIntegrationWhen: [],
+						useNodeToolWhen: [],
+						setupSteps: ['Create a new Slack app.'],
+					},
+				},
+			] as never);
+
+			const [builderSlack] = await service.listBuilderChatIntegrations(user);
+			const [publicSlack] = service.listChatIntegrations();
+
+			expect(builderSlack.setupSteps).toEqual(['Create a new Slack app.']);
+			expect(publicSlack).not.toHaveProperty('setupSteps');
+		});
+
+		it('warns the builder when a channel cannot reach a local webhook URL', async () => {
+			const { service, postHogClient, chatIntegrationRegistry, urlService } = setupGate();
+			postHogClient.getFeatureFlags.mockResolvedValue({});
+			urlService.getWebhookBaseUrl.mockReturnValue('http://localhost:5678/');
+			chatIntegrationRegistry.listPublic.mockReturnValue([
+				{ ...slack, displayLabel: 'Slack', needsPublicWebhookUrl: true },
+				{ ...slack, type: 'telegram', displayLabel: 'Telegram', needsPublicWebhookUrl: false },
+			] as never);
+
+			const [builderSlack, builderTelegram] = await service.listBuilderChatIntegrations(user);
+			const [publicSlack] = service.listChatIntegrations();
+
+			expect(builderSlack.webhookUrlWarning).toContain('http://localhost:5678/');
+			expect(builderSlack.webhookUrlWarning).toContain('N8N_WEBHOOK_URL');
+			expect(builderTelegram).not.toHaveProperty('webhookUrlWarning');
+			expect(publicSlack).not.toHaveProperty('webhookUrlWarning');
+		});
+
+		it('does not warn when the webhook URL is public', async () => {
+			const { service, postHogClient, chatIntegrationRegistry } = setupGate();
+			postHogClient.getFeatureFlags.mockResolvedValue({});
+			chatIntegrationRegistry.listPublic.mockReturnValue([
+				{ ...slack, displayLabel: 'Slack', needsPublicWebhookUrl: true },
+			] as never);
+
+			const [builderSlack] = await service.listBuilderChatIntegrations(user);
+
+			expect(builderSlack).not.toHaveProperty('webhookUrlWarning');
+		});
+
+		it('lists one warning for each published channel that needs a public URL', () => {
+			const { service, chatIntegrationRegistry, urlService } = setupGate();
+			urlService.getWebhookBaseUrl.mockReturnValue('http://localhost:5678/');
+			const integrations: Record<string, unknown> = {
+				slack: { displayLabel: 'Slack', needsPublicWebhookUrl: true },
+				telegram: { displayLabel: 'Telegram', needsPublicWebhookUrl: false },
+			};
+			chatIntegrationRegistry.get.mockImplementation((type) => integrations[type] as never);
+
+			const warnings = service.webhookUrlWarnings(['slack', 'slack', 'telegram', 'unknown']);
+
+			expect(warnings).toHaveLength(1);
+			expect(warnings[0]).toMatch(/^Slack sends its events/);
+		});
+
 		it('leaves the public catalog without n8n Chat', () => {
 			const { service } = setupGate();
 
@@ -267,8 +341,8 @@ describe('AgentIntegrationPersistenceService', () => {
 	});
 
 	describe('adding a channel', () => {
-		it('appends to an empty list, starts a draft, and invalidates the runtime cache', async () => {
-			const { service, agent, row, runtimeCacheService, eventService } = setup();
+		it('appends to an empty list and starts a draft', async () => {
+			const { service, agent, row, eventService } = setup();
 
 			const result = await service.applyIntegrationDelta(
 				agent,
@@ -282,7 +356,6 @@ describe('AgentIntegrationPersistenceService', () => {
 			expect(agent.integrations).toEqual(row.integrations);
 			expect(agent.versionId).toBe(row.versionId);
 			expect(agent.revision).toBe(1);
-			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 			expect(eventService.emit).toHaveBeenCalledWith('agent-saved', { agentId });
 		});
 
@@ -512,7 +585,7 @@ describe('AgentIntegrationPersistenceService', () => {
 
 	describe('removing a channel', () => {
 		it('removes only the matching entry and reports it for runtime teardown', async () => {
-			const { service, agent, row, runtimeCacheService } = setup({
+			const { service, agent, row } = setup({
 				integrations: [
 					{ type: 'slack', credentialId: 'slack-1' },
 					{ type: 'linear', credentialId: 'linear-1' },
@@ -529,7 +602,6 @@ describe('AgentIntegrationPersistenceService', () => {
 			expect(result.removed).toEqual({ type: 'slack', credentialId: 'slack-1' });
 			expect(row.integrations).toEqual([{ type: 'linear', credentialId: 'linear-1' }]);
 			expect(row.versionId).not.toBe(row.activeVersionId);
-			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 		});
 
 		it('writes nothing when the list is empty', async () => {
@@ -842,7 +914,6 @@ describe('AgentIntegrationPersistenceService', () => {
 
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 				projectId,
-				excludePersonalRoute: true,
 				excludeResolvable: true,
 			});
 			expect(emitSetupCompleted).toHaveBeenCalledOnce();
@@ -888,7 +959,7 @@ describe('AgentIntegrationPersistenceService', () => {
 					changed_parts: ['triggers'],
 					changed_settings: [],
 					trigger_count: 1,
-					event_version: '2',
+					event_version: '3',
 				}),
 			);
 			expect(telemetry.track).not.toHaveBeenCalledWith(
@@ -914,7 +985,7 @@ describe('AgentIntegrationPersistenceService', () => {
 					agent_id: agentId,
 					changed_parts: ['triggers'],
 					trigger_count: 2,
-					event_version: '2',
+					event_version: '3',
 				}),
 			);
 			expect(telemetry.track).not.toHaveBeenCalledWith(

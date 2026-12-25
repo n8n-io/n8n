@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 vi.mock('@n8n/instance-ai', () => ({
 	workflowLoopStateSchema: z.string(),
@@ -15,7 +15,7 @@ import type { ProjectRepository, UserRepository, WorkflowRepository } from '@n8n
 import type { Request, Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
-import { ForbiddenError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError } from '@n8n/errors';
 
 import type { InstanceAiMemoryService } from '../instance-ai-memory.service';
 import { InstanceAiTestController } from '../instance-ai-test.controller';
@@ -171,11 +171,11 @@ describe('InstanceAiTestController', () => {
 			} as never);
 			instanceAiService.startStuckBackgroundTaskForTest.mockResolvedValue(simulation);
 
-			const result = await controller.startBackgroundTimeoutSimulation({
-				userId: 'user-1',
-				threadId: 'thread-1',
-			});
+			const req = mock<Request>({ body: { userId: 'user-1', threadId: 'thread-1' } });
 
+			const result = await controller.startBackgroundTimeoutSimulation(req);
+
+			expect(userRepo.findOneByOrFail).toHaveBeenCalledWith({ id: 'user-1' });
 			expect(memoryService.ensureThread).toHaveBeenCalledWith(
 				'user-1',
 				'thread-1',
@@ -189,8 +189,20 @@ describe('InstanceAiTestController', () => {
 			expect(result).toEqual(simulation);
 		});
 
+		it('should reject a request without a userId instead of picking any user', async () => {
+			const req = { body: {} } as Request;
+
+			await expect(controller.startBackgroundTimeoutSimulation(req)).rejects.toThrow(
+				BadRequestError,
+			);
+			expect(userRepo.findOneByOrFail).not.toHaveBeenCalled();
+			expect(memoryService.ensureThread).not.toHaveBeenCalled();
+		});
+
 		it('should run the liveness sweep at a simulated time', async () => {
-			const result = await controller.runLivenessSweep({ now: 123 });
+			const req = mock<Request>({ body: { now: 123 } });
+
+			const result = await controller.runLivenessSweep(req);
 
 			expect(instanceAiService.runLivenessSweepForTest).toHaveBeenCalledWith(123);
 			expect(result).toEqual({ ok: true });

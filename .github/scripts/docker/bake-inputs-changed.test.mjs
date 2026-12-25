@@ -47,8 +47,8 @@ describe('changedTargets', () => {
 	});
 
 	it('reports a changed build arg', () => {
-		const before = bakeInputs(plan({ DHI_REF: 'dhi.io/node:26.13.0@sha256:a' }), ['base']);
-		const after = bakeInputs(plan({ DHI_REF: 'dhi.io/node:26.13.0@sha256:b' }), ['base']);
+		const before = bakeInputs(plan({ NODE_VERSION: '26.13.0' }), ['base']);
+		const after = bakeInputs(plan({ NODE_VERSION: '26.13.1' }), ['base']);
 		assert.deepEqual(changedTargets(before, after), ['base']);
 	});
 

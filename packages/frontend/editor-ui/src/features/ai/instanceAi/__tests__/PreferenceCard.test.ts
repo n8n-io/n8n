@@ -132,18 +132,24 @@ async function openModal(): Promise<HTMLTextAreaElement> {
 	return wrapper.querySelector('textarea')!;
 }
 
-function scopeOptionLabels() {
-	return Array.from(document.querySelectorAll('li.el-select-dropdown__item')).map(
-		(li) => li.textContent?.trim() ?? '',
-	);
+async function openScopeSelect() {
+	await userEvent.click(screen.getByTestId('instance-ai-preference-modal-scope'));
+}
+
+async function scopeOptionLabels() {
+	await openScopeSelect();
+	return screen.getAllByRole('option').map((option) => option.textContent?.trim() ?? '');
 }
 
 async function pickScope(label: string) {
-	const option = Array.from(document.querySelectorAll('li.el-select-dropdown__item')).find((li) =>
-		li.textContent?.includes(label),
-	);
+	await openScopeSelect();
+	const option = screen.getAllByRole('option').find((node) => node.textContent?.includes(label));
 	if (!option) throw new Error(`No scope option "${label}"`);
 	await userEvent.click(option);
+}
+
+function scopeSelect() {
+	return screen.getByTestId('instance-ai-preference-modal-scope');
 }
 
 /** One `ai_preference` row, as the by-id lookup returns it. */
@@ -539,6 +545,9 @@ describe('PreferenceCard', () => {
 	});
 
 	describe('the edit modal', () => {
+		beforeEach(() => {
+			resolvedRows(preferenceRow());
+		});
 		// The same scope label, required mark, cap, and counter as the settings page modal.
 		it('opens with the stored text and "Just you" selected, and the select is enabled', async () => {
 			renderActive();
@@ -549,18 +558,15 @@ describe('PreferenceCard', () => {
 			expect(screen.getByTestId('instance-ai-preference-modal-counter')).toHaveTextContent(
 				`${STORED_TEXT.length} / ${AI_PREFERENCE_CONTENT_MAX_LENGTH}`,
 			);
-			const scopeInput = screen
-				.getByTestId('instance-ai-preference-modal-scope')
-				.querySelector('input');
-			expect(scopeInput).not.toBeDisabled();
-			expect(scopeInput).toHaveValue('settings.context.preferences.scope.user');
+			expect(scopeSelect()).not.toHaveAttribute('data-disabled');
+			expect(scopeSelect()).toHaveTextContent('settings.context.preferences.scope.user');
 		});
 
 		it('offers the bound project when the user may write it, and no instance option to a member', async () => {
 			renderActive();
 			await openModal();
 
-			const labels = scopeOptionLabels();
+			const labels = await scopeOptionLabels();
 			expect(labels).toContain('settings.context.preferences.scope.user');
 			expect(labels).toContain('instanceAi.preferenceCard.scope.project:{"name":"Marketing"}');
 			expect(labels).not.toContain('settings.context.preferences.scope.instance');
@@ -579,7 +585,7 @@ describe('PreferenceCard', () => {
 			renderActive();
 			await openModal();
 
-			expect(scopeOptionLabels()).toEqual(['settings.context.preferences.scope.user']);
+			expect(await scopeOptionLabels()).toEqual(['settings.context.preferences.scope.user']);
 		});
 
 		it('offers everyone on the instance to a user with the global create scope', async () => {
@@ -588,10 +594,11 @@ describe('PreferenceCard', () => {
 			renderActive();
 			await openModal();
 
-			expect(scopeOptionLabels()).toContain('settings.context.preferences.scope.instance');
+			expect(await scopeOptionLabels()).toContain('settings.context.preferences.scope.instance');
 		});
 
 		it('keeps the current scope as an option even when the user may not write it any more', async () => {
+			resolvedRows(preferenceRow({ userId: null, projectId: 'thread-project' }));
 			// Review focus 4: the select must show the truth about where the row is.
 			const projectsStore = mockedStore(useProjectsStore);
 			projectsStore.myProjects = [
@@ -612,10 +619,7 @@ describe('PreferenceCard', () => {
 			});
 			await openModal();
 
-			const scopeInput = screen
-				.getByTestId('instance-ai-preference-modal-scope')
-				.querySelector('input');
-			expect(scopeInput).toHaveValue(
+			expect(scopeSelect()).toHaveTextContent(
 				'instanceAi.preferenceCard.scope.project:{"name":"Marketing"}',
 			);
 			expect(screen.getByTestId('instance-ai-preference-modal-save')).toBeDisabled();
@@ -646,6 +650,7 @@ describe('PreferenceCard', () => {
 
 			await waitFor(() =>
 				expect(editPreferenceCard).toHaveBeenCalledWith(expect.anything(), 'thread-1', 'pref-1', {
+					expectedUpdatedAt: '2026-09-24T00:00:00.000Z',
 					runId: 'run-1',
 					toolCallId: 'tc-1',
 					content: STORED_TEXT,
@@ -679,6 +684,7 @@ describe('PreferenceCard', () => {
 
 			await waitFor(() =>
 				expect(editPreferenceCard).toHaveBeenCalledWith(expect.anything(), 'thread-1', 'pref-1', {
+					expectedUpdatedAt: '2026-09-24T00:00:00.000Z',
 					runId: 'run-1',
 					toolCallId: 'tc-1',
 					content: 'Keep replies brief.',
@@ -710,6 +716,7 @@ describe('PreferenceCard', () => {
 		});
 
 		it('names the caller when a row moves into the user scope, which has no prior owner', async () => {
+			resolvedRows(preferenceRow({ userId: null }));
 			editPreferenceCard.mockResolvedValue({
 				preference: { id: 'pref-1', content: STORED_TEXT },
 				event: editedEvent,
@@ -735,6 +742,42 @@ describe('PreferenceCard', () => {
 					expect.objectContaining({ scope: 'user', userId: 'user-1', projectId: null }),
 				),
 			);
+		});
+
+		it('keeps the draft version after another save refreshes the store', async () => {
+			editPreferenceCard.mockRejectedValue(
+				new Error('The Preference changed. Reload it and try again.'),
+			);
+			renderActive();
+			const input = await openModal();
+			await userEvent.clear(input);
+			await userEvent.type(input, 'My unsaved edit');
+			resolvedRows(
+				preferenceRow({ content: 'Other tab edit', updatedAt: '2026-09-25T00:00:00.000Z' }),
+			);
+			await userEvent.click(screen.getByTestId('instance-ai-preference-modal-save'));
+			expect(editPreferenceCard).toHaveBeenCalledWith(
+				expect.anything(),
+				'thread-1',
+				'pref-1',
+				expect.objectContaining({
+					content: 'My unsaved edit',
+					expectedUpdatedAt: '2026-09-24T00:00:00.000Z',
+				}),
+			);
+			expect(input).toHaveValue('My unsaved edit');
+			expect(screen.getByTestId('instance-ai-preference-modal-error')).toHaveTextContent(
+				'The Preference changed.',
+			);
+		});
+
+		it('does not save a card before its saved version is available', async () => {
+			resolvedRows();
+			renderActive();
+			const input = await openModal();
+			expect(input).toBeDisabled();
+			expect(screen.getByTestId('instance-ai-preference-modal-save')).toBeDisabled();
+			expect(editPreferenceCard).not.toHaveBeenCalled();
 		});
 
 		it('disables Save while the text is unchanged', async () => {
@@ -786,6 +829,7 @@ describe('PreferenceCard', () => {
 
 			await waitFor(() =>
 				expect(editPreferenceCard).toHaveBeenCalledWith(expect.anything(), 'thread-1', 'pref-1', {
+					expectedUpdatedAt: '2026-09-24T00:00:00.000Z',
 					runId: 'run-1',
 					toolCallId: 'tc-1',
 					content: 'Keep replies brief.',
@@ -1041,10 +1085,7 @@ describe('PreferenceCard', () => {
 
 			await openModal();
 
-			const scopeInput = screen
-				.getByTestId('instance-ai-preference-modal-scope')
-				.querySelector('input');
-			expect(scopeInput).toHaveValue(
+			expect(scopeSelect()).toHaveTextContent(
 				'instanceAi.preferenceCard.scope.project:{"name":"Marketing"}',
 			);
 			// The row is where the select says, so Save has nothing to accept.
@@ -1057,16 +1098,14 @@ describe('PreferenceCard', () => {
 			const contextStore = resolvedRows();
 			renderActive();
 			await openModal();
-			const scopeInput = () =>
-				screen.getByTestId('instance-ai-preference-modal-scope').querySelector('input');
-			expect(scopeInput()).toHaveValue('settings.context.preferences.scope.user');
+			expect(scopeSelect()).toHaveTextContent('settings.context.preferences.scope.user');
 
 			contextStore.rowById = new Map([
 				['pref-1', preferenceRow({ userId: null, projectId: 'thread-project' })],
 			]) as never;
 
 			await waitFor(() =>
-				expect(scopeInput()).toHaveValue(
+				expect(scopeSelect()).toHaveTextContent(
 					'instanceAi.preferenceCard.scope.project:{"name":"Marketing"}',
 				),
 			);
@@ -1074,7 +1113,7 @@ describe('PreferenceCard', () => {
 		});
 
 		it('hands the store the row a save returned', async () => {
-			const contextStore = resolvedRows();
+			const contextStore = resolvedRows(preferenceRow());
 			const saved = preferenceRow({ content: 'Keep replies brief.' });
 			editPreferenceCard.mockResolvedValue({ preference: saved, event: editedEvent });
 			renderActive();

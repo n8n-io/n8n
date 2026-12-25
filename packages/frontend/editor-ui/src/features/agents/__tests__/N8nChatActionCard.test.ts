@@ -2,7 +2,8 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import { N8nButton, N8nSelect } from '@n8n/design-system';
+import { N8nButton } from '@n8n/design-system';
+import { N8nSelect } from '@n8n/design-system/legacy';
 
 import N8nChatActionCard from '../components/interactive/N8nChatActionCard.vue';
 import type { N8nChatInteractionInput } from '@/features/ai/shared/agentsChat/n8nChatInteraction';

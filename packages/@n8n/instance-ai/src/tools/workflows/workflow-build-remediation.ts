@@ -1,4 +1,7 @@
+import { POLICY_VIOLATION_KIND } from '@n8n/api-types';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
+import { isRecord } from '@n8n/utils/is-record';
+import { hasPolicyRefusalMarker } from 'n8n-workflow';
 
 import type { WorkflowSourceCompileFailureReason } from './workflow-source-compiler';
 import { isOutsideThreadProjectError } from '../../errors/outside-thread-project.error';
@@ -91,6 +94,22 @@ export function createSaveFailureRemediation(
 			reason: 'workflow_outside_thread_project',
 			guidance:
 				"The workflow is outside this conversation's project, so this conversation cannot change it. Stop editing and tell the user to start a conversation in the project that owns the workflow.",
+		});
+	}
+
+	if (
+		hasPolicyRefusalMarker(error) &&
+		isRecord(error) &&
+		Array.isArray(error.violations) &&
+		error.violations.length > 0 &&
+		error.violations.every(
+			(v: unknown) => isRecord(v) && v.kind === POLICY_VIOLATION_KIND.nodeTypeUnavailable,
+		)
+	) {
+		return createCodeFixableRemediation({
+			reason: 'node_type_unavailable',
+			guidance:
+				'Use search_nodes to find allowed alternatives for the blocked node types in the save error. Replace them in the source and rebuild. If no suitable alternative exists, explain the policy restriction to the user.',
 		});
 	}
 

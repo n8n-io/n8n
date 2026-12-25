@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nLoading } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import type { AgentTeamsIntegrationSettings } from '@n8n/api-types';
 import { computed, onMounted, ref, watch } from 'vue';
 

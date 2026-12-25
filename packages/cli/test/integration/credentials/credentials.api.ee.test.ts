@@ -40,6 +40,7 @@ import {
 	createAdmin,
 	createManyUsers,
 	createOwner,
+	createServiceAccountWithProject,
 	createUser,
 	createUserShell,
 } from '../shared/db/users';
@@ -378,7 +379,7 @@ describe('GET /credentials/for-workflow', () => {
 			expect(response.body.data).toEqual([]);
 		});
 
-		test('omits a credential shared directly with the user when forAgent is true', async () => {
+		test('returns a credential shared directly with the user when forAgent is true', async () => {
 			const teamProject = await createTeamProject();
 			await linkUserToProject(member, teamProject, 'project:editor');
 
@@ -387,6 +388,41 @@ describe('GET /credentials/for-workflow', () => {
 
 			const response = await testServer
 				.authAgentFor(member)
+				.get('/credentials/for-workflow')
+				.query({ projectId: teamProject.id, forAgent: 'true' });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data).toHaveLength(1);
+			expect(response.body.data[0]).toMatchObject({ id: sharedCredential.id });
+		});
+
+		test('omits a resolvable credential when forAgent is true', async () => {
+			const teamProject = await createTeamProject();
+			await linkUserToProject(member, teamProject, 'project:editor');
+
+			const resolvable = await saveCredential(randomCredentialPayload({ isResolvable: true }), {
+				user: owner,
+			});
+			await shareCredentialWithUsers(resolvable, [member]);
+
+			const response = await testServer
+				.authAgentFor(member)
+				.get('/credentials/for-workflow')
+				.query({ projectId: teamProject.id, forAgent: 'true' });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data).toEqual([]);
+		});
+
+		test('omits a credential the user cannot use when forAgent is true', async () => {
+			const teamProject = await createTeamProject();
+			await linkUserToProject(anotherMember, teamProject, 'project:editor');
+
+			const sharedCredential = await saveCredential(randomCredentialPayload(), { user: owner });
+			await shareCredentialWithUsers(sharedCredential, [member]);
+
+			const response = await testServer
+				.authAgentFor(anotherMember)
 				.get('/credentials/for-workflow')
 				.query({ projectId: teamProject.id, forAgent: 'true' });
 
@@ -893,12 +929,14 @@ describe('GET /credentials/:id', () => {
 					name: member2.createPersonalProjectName(),
 					icon: null,
 					type: member2PersonalProject.type,
+					accountKind: 'person',
 				},
 				{
 					id: member3PersonalProject.id,
 					name: member3.createPersonalProjectName(),
 					icon: null,
 					type: member3PersonalProject.type,
+					accountKind: 'person',
 				},
 			]),
 		});
@@ -1932,5 +1970,34 @@ describe('project role with credential visibility but not use', () => {
 
 		expect(response.statusCode).toBe(200);
 		expect(mockCredentialsTester.testCredentials).toHaveBeenCalled();
+	});
+});
+
+describe('credential shared with a service account', () => {
+	test('shows the service account share with its account kind and lets the owner revoke it', async () => {
+		const serviceAccount = await createServiceAccountWithProject();
+		const serviceAccountProject = await projectRepository.getPersonalProjectForUserOrFail(
+			serviceAccount.id,
+		);
+		const savedCredential = await saveCredential(randomCredentialPayload(), { user: owner });
+		await shareCredentialWithProjects(savedCredential, [serviceAccountProject]);
+
+		const response = await authOwnerAgent.get(`/credentials/${savedCredential.id}`).expect(200);
+
+		expect(response.body.data.homeProject).toMatchObject({
+			id: ownerPersonalProject.id,
+			accountKind: 'person',
+		});
+		expect(response.body.data.sharedWithProjects).toEqual([
+			expect.objectContaining({ id: serviceAccountProject.id, accountKind: 'service' }),
+		]);
+
+		await authOwnerAgent
+			.put(`/credentials/${savedCredential.id}/share`)
+			.send({ shareWithIds: [] })
+			.expect(200);
+
+		const sharings = await getCredentialSharings(savedCredential);
+		expect(sharings.map((sharing) => sharing.projectId)).toEqual([ownerPersonalProject.id]);
 	});
 });

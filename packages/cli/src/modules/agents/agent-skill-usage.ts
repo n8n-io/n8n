@@ -1,6 +1,6 @@
 import type { SkillAgentOption, SkillUsedBy } from '@n8n/api-types';
 import type { OperationContext } from '@n8n/db';
-import { Container, Service } from '@n8n/di';
+import { Service } from '@n8n/di';
 import {
 	renameIntroducesClash,
 	SkillAgentNameTakenError,
@@ -68,6 +68,10 @@ export class AgentSkillUsage extends SkillUsage {
 		return await this.agentSkillRepository.findUsingAgentIds(skillId, ctx);
 	}
 
+	async findUsingAgentIdsBySkill(skillIds: string[], ctx: OperationContext) {
+		return await this.agentSkillRepository.findUsingAgentIdsBySkill(skillIds, ctx);
+	}
+
 	async findSkillIdsUsedByAgent(agentId: string, ctx: OperationContext) {
 		return await this.agentSkillRepository.findSkillIdsUsedByAgent(agentId, ctx);
 	}
@@ -88,6 +92,7 @@ export class AgentSkillUsage extends SkillUsage {
 		oldName: string,
 		newName: string,
 		ctx: OperationContext,
+		plannedNames?: ReadonlyMap<string, string>,
 	): Promise<void> {
 		const agents = await this.agentSkillRepository.findFollowingAgents(skillId, ctx);
 		const refs = await this.agentSkillRepository.findDependencies(
@@ -101,7 +106,9 @@ export class AgentSkillUsage extends SkillUsage {
 		const nameOf = await this.skillRuntime.runtimeNames(agents.flatMap(otherRefs), ctx);
 		const clashing = agents.filter((agent) =>
 			renameIntroducesClash(
-				otherRefs(agent).flatMap((ref) => nameOf(ref) ?? []),
+				otherRefs(agent).flatMap(
+					(ref) => (ref.versionId ? undefined : plannedNames?.get(ref.id)) ?? nameOf(ref) ?? [],
+				),
 				oldName,
 				newName,
 			),
@@ -120,10 +127,6 @@ export class AgentSkillUsage extends SkillUsage {
 
 	async refreshAgents(agentIds: string[], excludePushRef?: string): Promise<void> {
 		if (agentIds.length === 0) return;
-		// Imported on use: the runtime cache depends on services that depend on this one.
-		const { AgentRuntimeCacheService } = await import('./agent-runtime-cache.service.js');
-		const cache = Container.get(AgentRuntimeCacheService);
-		for (const agentId of agentIds) cache.clearRuntimes(agentId);
 		for (const agent of await this.agentRepository.findProjectIdsByIds(agentIds)) {
 			this.agentUpdateBroadcaster.notify(
 				{ projectId: agent.projectId, agentId: agent.id, source: 'user' },

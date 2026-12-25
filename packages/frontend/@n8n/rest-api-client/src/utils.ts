@@ -1,4 +1,4 @@
-import { getBrowserId } from '@n8n/constants';
+import { getBrowserId, N8N_CLIENT_EDITOR_UI, N8N_CLIENT_HEADER } from '@n8n/constants';
 import { assert } from '@n8n/utils/assert';
 import type {
 	AxiosRequestConfig,
@@ -158,10 +158,12 @@ export async function requestResponse<T = unknown>(
 		method,
 		url: endpoint,
 		baseURL,
-		headers: headers ?? {},
+		headers: { ...headers },
 		responseType,
 	};
+	// Same-origin n8n calls only. External hosts get no extra header and no CORS preflight.
 	if (baseURL.startsWith('/')) {
+		options.headers![N8N_CLIENT_HEADER] = N8N_CLIENT_EDITOR_UI;
 		options.headers!['browser-id'] = getBrowserId();
 	}
 	if (
@@ -224,9 +226,9 @@ export async function requestResponse<T = unknown>(
  * @param method HTTP method
  * @param endpoint relative path to the API endpoint
  * @param data request data
- * @returns data and total count
+ * @returns data and total count, and the other fields of the response that `Extra` names
  */
-export async function getFullApiResponse<T>(
+export async function getFullApiResponse<T, Extra extends object = Record<never, never>>(
 	context: IRestApiContext,
 	method: Method,
 	endpoint: string,
@@ -240,7 +242,7 @@ export async function getFullApiResponse<T>(
 		data,
 	});
 
-	return response as { count: number; data: T };
+	return response as { count: number; data: T } & Extra;
 }
 
 export async function makeRestApiRequest<T>(
@@ -323,6 +325,10 @@ export async function streamRequest<T extends object>(
 		'browser-id': getBrowserId(),
 		'Content-Type': 'application/json',
 	};
+	// Same-origin n8n calls only, as in requestResponse.
+	if (context.baseUrl.startsWith('/')) {
+		headers[N8N_CLIENT_HEADER] = N8N_CLIENT_EDITOR_UI;
+	}
 	const assistantRequest: RequestInit = {
 		headers,
 		method: 'POST',

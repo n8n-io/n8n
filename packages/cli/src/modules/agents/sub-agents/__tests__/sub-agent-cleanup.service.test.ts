@@ -1,10 +1,9 @@
 import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
-import { TransactionRunner } from '@n8n/db';
+import type { TransactionRunner } from '@n8n/db';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { mock } from 'vitest-mock-extended';
 
-import type { AgentRuntimeCacheService } from '../../agent-runtime-cache.service';
 import type { ProjectAgent } from '../../entities/agent.entity';
 import type { AgentRepository } from '../../repositories/agent.repository';
 import { SubAgentCleanupService } from '../sub-agent-cleanup.service';
@@ -19,7 +18,7 @@ function makeAgent(overrides: AgentFixtureOverrides = {}): ProjectAgent {
 		projectId,
 		schema: {
 			name: 'Parent',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			instructions: 'Delegate work',
 		} as AgentJsonConfig,
 		...overrides,
@@ -28,19 +27,17 @@ function makeAgent(overrides: AgentFixtureOverrides = {}): ProjectAgent {
 
 function makeService() {
 	const agentRepository = mock<AgentRepository>();
-	const runtimeCacheService = mock<AgentRuntimeCacheService>();
 
 	agentRepository.saveDraftFenced.mockResolvedValue(true);
 
 	const service = new SubAgentCleanupService(
 		mockLogger(),
 		agentRepository,
-		runtimeCacheService,
 		historyTransactionRunner(),
 		mock<AgentDefinitionService>(),
 	);
 
-	return { service, agentRepository, runtimeCacheService };
+	return { service, agentRepository };
 }
 
 describe('SubAgentCleanupService', () => {
@@ -49,14 +46,14 @@ describe('SubAgentCleanupService', () => {
 	});
 
 	it('removes the sub-agent reference from a parent that configures it, preserving other refs', async () => {
-		const { service, agentRepository, runtimeCacheService } = makeService();
+		const { service, agentRepository } = makeService();
 		const parent = makeAgent({
 			id: 'parent-1',
 			versionId: 'v1',
 			activeVersionId: 'v1',
 			schema: {
 				name: 'Parent',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Delegate work',
 				subAgents: {
 					maxChildren: 5,
@@ -81,16 +78,15 @@ describe('SubAgentCleanupService', () => {
 		expect(agentRepository.saveDraftFenced).toHaveBeenCalledWith(parent, {}, undefined, {
 			allowArchivedUpdate: true,
 		});
-		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith('parent-1');
 	});
 
 	it('leaves a parent that does not reference the sub-agent untouched', async () => {
-		const { service, agentRepository, runtimeCacheService } = makeService();
+		const { service, agentRepository } = makeService();
 		const parent = makeAgent({
 			id: 'parent-2',
 			schema: {
 				name: 'Parent',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Delegate work',
 				subAgents: { agents: [{ agentId: 'other-child' }] },
 			} as AgentJsonConfig,
@@ -100,16 +96,15 @@ describe('SubAgentCleanupService', () => {
 		await service.removeSubAgentFromParents(childAgentId, projectId);
 
 		expect(agentRepository.saveDraftFenced).not.toHaveBeenCalled();
-		expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
 	});
 
 	it('skips the child agent itself and agents with no subAgents config', async () => {
-		const { service, agentRepository, runtimeCacheService } = makeService();
+		const { service, agentRepository } = makeService();
 		const child = makeAgent({
 			id: childAgentId,
 			schema: {
 				name: 'Child',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'x',
 				subAgents: { agents: [{ agentId: childAgentId }] },
 			} as AgentJsonConfig,
@@ -120,17 +115,16 @@ describe('SubAgentCleanupService', () => {
 		await service.removeSubAgentFromParents(childAgentId, projectId);
 
 		expect(agentRepository.saveDraftFenced).not.toHaveBeenCalled();
-		expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
 	});
 
 	it('re-applies the removal to a fresh load when the revision fence is lost', async () => {
-		const { service, agentRepository, runtimeCacheService } = makeService();
+		const { service, agentRepository } = makeService();
 		const makeParent = () =>
 			makeAgent({
 				id: 'parent-1',
 				schema: {
 					name: 'Parent',
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					instructions: 'x',
 					subAgents: { agents: [{ agentId: childAgentId }] },
 				} as AgentJsonConfig,
@@ -146,17 +140,16 @@ describe('SubAgentCleanupService', () => {
 
 		expect(agentRepository.saveDraftFenced).toHaveBeenCalledTimes(2);
 		expect(reloaded.schema?.subAgents?.agents).toEqual([]);
-		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith('parent-1');
 	});
 
 	it('gives up after repeated fence losses without failing the caller', async () => {
-		const { service, agentRepository, runtimeCacheService } = makeService();
+		const { service, agentRepository } = makeService();
 		const makeParent = () =>
 			makeAgent({
 				id: 'parent-1',
 				schema: {
 					name: 'Parent',
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					instructions: 'x',
 					subAgents: { agents: [{ agentId: childAgentId }] },
 				} as AgentJsonConfig,
@@ -170,16 +163,15 @@ describe('SubAgentCleanupService', () => {
 		).resolves.toBeUndefined();
 
 		expect(agentRepository.saveDraftFenced).toHaveBeenCalledTimes(3);
-		expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
 	});
 
 	it('updates every matching parent when multiple agents reference the sub-agent', async () => {
-		const { service, agentRepository, runtimeCacheService } = makeService();
+		const { service, agentRepository } = makeService();
 		const parentA = makeAgent({
 			id: 'parent-a',
 			schema: {
 				name: 'Parent A',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'x',
 				subAgents: { agents: [{ agentId: childAgentId }] },
 			} as AgentJsonConfig,
@@ -188,7 +180,7 @@ describe('SubAgentCleanupService', () => {
 			id: 'parent-b',
 			schema: {
 				name: 'Parent B',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'x',
 				subAgents: { agents: [{ agentId: childAgentId }] },
 			} as AgentJsonConfig,
@@ -198,8 +190,6 @@ describe('SubAgentCleanupService', () => {
 		await service.removeSubAgentFromParents(childAgentId, projectId);
 
 		expect(agentRepository.saveDraftFenced).toHaveBeenCalledTimes(2);
-		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith('parent-a');
-		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith('parent-b');
 	});
 });
 

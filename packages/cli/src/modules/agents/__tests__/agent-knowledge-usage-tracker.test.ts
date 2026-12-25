@@ -1,7 +1,6 @@
+import type { TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mock } from 'vitest-mock-extended';
-
-import type { Telemetry } from '@/telemetry';
 
 import {
 	AgentKnowledgeUsageTracker,
@@ -14,7 +13,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 	});
 
 	it('counts each kind of knowledge call of a run', () => {
-		const tracker = new AgentKnowledgeUsageTracker(mock<Telemetry>());
+		const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
 
 		tracker.startToolCall('run-1', 'file_find')({ failed: false, contentChars: 0 });
 		tracker.startToolCall('run-1', 'file_search')({ failed: false, contentChars: 0 });
@@ -31,11 +30,15 @@ describe('AgentKnowledgeUsageTracker', () => {
 			vector_store_content_chars: 0,
 			file_failed_count: 0,
 			vector_store_failed_count: 0,
+			collection_file_find_count: 0,
+			collection_file_search_count: 0,
+			collection_file_read_count: 0,
+			collection_file_failed_count: 0,
 		});
 	});
 
 	it('sums the content characters of a run by kind', () => {
-		const tracker = new AgentKnowledgeUsageTracker(mock<Telemetry>());
+		const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
 
 		tracker.startToolCall('run-1', 'file_find')({ failed: false, contentChars: 100 });
 		tracker.startToolCall('run-1', 'file_search')({ failed: false, contentChars: 250 });
@@ -50,7 +53,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 	});
 
 	it('counts a failed call and adds no content characters', () => {
-		const tracker = new AgentKnowledgeUsageTracker(mock<Telemetry>());
+		const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
 
 		tracker.startToolCall('run-1', 'file_read')({ failed: true });
 		tracker.startToolCall('run-1', 'file_read')({ failed: false, contentChars: 500 });
@@ -66,8 +69,125 @@ describe('AgentKnowledgeUsageTracker', () => {
 		});
 	});
 
+	describe('collection files', () => {
+		it.each([
+			['file_find', 'collection_file_find_count'],
+			['file_search', 'collection_file_search_count'],
+			['file_read', 'collection_file_read_count'],
+		] as const)('counts a %s call that hit a collection file', (call, key) => {
+			const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
+
+			tracker.startToolCall(
+				'run-1',
+				call,
+			)({ failed: false, contentChars: 10, showedCollectionFile: true });
+			tracker.startToolCall(
+				'run-1',
+				call,
+			)({ failed: false, contentChars: 10, showedCollectionFile: false });
+			tracker.startToolCall('run-1', call)({ failed: false, contentChars: 10 });
+
+			expect(tracker.takeRunUsage('run-1')).toMatchObject({ [key]: 1 });
+		});
+
+		it('never counts a vector store search as a collection hit', () => {
+			const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
+
+			tracker.startToolCall(
+				'run-1',
+				'vector_store_search',
+			)({
+				failed: false,
+				contentChars: 10,
+				showedCollectionFile: true,
+			});
+
+			expect(tracker.takeRunUsage('run-1')).toMatchObject({
+				collection_file_find_count: 0,
+				collection_file_search_count: 0,
+				collection_file_read_count: 0,
+			});
+		});
+
+		it('keeps the existing counts when a call hits a collection file', () => {
+			const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
+
+			tracker.startToolCall(
+				'run-1',
+				'file_read',
+			)({
+				failed: false,
+				contentChars: 40,
+				showedCollectionFile: true,
+			});
+
+			expect(tracker.takeRunUsage('run-1')).toMatchObject({
+				file_read_count: 1,
+				file_content_chars: 40,
+				file_failed_count: 0,
+				collection_file_read_count: 1,
+			});
+		});
+
+		it.each(['file_find', 'file_search', 'file_read'] as const)(
+			'counts a failed %s call that named only collection paths',
+			(call) => {
+				const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
+
+				tracker.startToolCall('run-1', call)({ failed: true, targetedOnlyCollections: true });
+
+				expect(tracker.takeRunUsage('run-1')).toMatchObject({
+					file_failed_count: 1,
+					collection_file_failed_count: 1,
+				});
+			},
+		);
+
+		it('does not count a failed call that is not scoped to collections', () => {
+			const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
+
+			tracker.startToolCall('run-1', 'file_read')({ failed: true });
+			tracker.startToolCall('run-1', 'file_read')({ failed: true, targetedOnlyCollections: false });
+
+			expect(tracker.takeRunUsage('run-1')).toMatchObject({
+				file_failed_count: 2,
+				collection_file_failed_count: 0,
+			});
+		});
+
+		it('drops a collection hit that arrives after its run ended', () => {
+			const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
+			const finish = tracker.startToolCall('run-1', 'file_read');
+			tracker.takeRunUsage('run-1');
+
+			finish({ failed: false, contentChars: 10, showedCollectionFile: true });
+
+			expect(tracker.takeRunUsage('run-1')).toBeUndefined();
+		});
+
+		it('sends the collection counts in the event', () => {
+			const telemetry = mock<TelemetryProxy>();
+			const tracker = new AgentKnowledgeUsageTracker(telemetry);
+			tracker.startToolCall(
+				'run-1',
+				'file_find',
+			)({
+				failed: false,
+				contentChars: 10,
+				showedCollectionFile: true,
+			});
+
+			tracker.sendRunUsage('run-1', { agentId: 'agent-1', runType: 'production' });
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_RUN_USED_KNOWLEDGE,
+				expect.objectContaining({ collection_file_find_count: 1 }),
+			);
+		});
+	});
+
 	it('counts a call that has not finished when its run ends', () => {
-		const tracker = new AgentKnowledgeUsageTracker(mock<Telemetry>());
+		const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
 
 		tracker.startToolCall('run-1', 'file_read');
 
@@ -79,7 +199,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 	});
 
 	it('drops the result of a call that finishes after its run ended', () => {
-		const tracker = new AgentKnowledgeUsageTracker(mock<Telemetry>());
+		const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
 		const finishToolCall = tracker.startToolCall('run-1', 'file_read');
 		tracker.takeRunUsage('run-1');
 
@@ -89,7 +209,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 	});
 
 	it('keeps a late result out of the next part of a run with the same run id', () => {
-		const tracker = new AgentKnowledgeUsageTracker(mock<Telemetry>());
+		const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
 		const finishFirstPart = tracker.startToolCall('run-1', 'file_read');
 		tracker.takeRunUsage('run-1');
 		tracker.startToolCall('run-1', 'file_search')({ failed: false, contentChars: 100 });
@@ -104,7 +224,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 	});
 
 	it('keeps concurrent runs apart', () => {
-		const tracker = new AgentKnowledgeUsageTracker(mock<Telemetry>());
+		const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
 
 		tracker.startToolCall('run-1', 'file_search')({ failed: false, contentChars: 300 });
 		tracker.startToolCall('run-2', 'vector_store_search')({ failed: false, contentChars: 900 });
@@ -124,7 +244,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 	});
 
 	it('forgets a run after its usage is taken', () => {
-		const tracker = new AgentKnowledgeUsageTracker(mock<Telemetry>());
+		const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
 		tracker.startToolCall('run-1', 'file_read')({ failed: false, contentChars: 0 });
 
 		tracker.takeRunUsage('run-1');
@@ -133,13 +253,13 @@ describe('AgentKnowledgeUsageTracker', () => {
 	});
 
 	it('returns nothing for a run without knowledge calls', () => {
-		const tracker = new AgentKnowledgeUsageTracker(mock<Telemetry>());
+		const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
 
 		expect(tracker.takeRunUsage('run-1')).toBeUndefined();
 	});
 
 	it('ignores a call without a run id', () => {
-		const tracker = new AgentKnowledgeUsageTracker(mock<Telemetry>());
+		const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
 
 		tracker.startToolCall(undefined, 'file_search')({ failed: false, contentChars: 0 });
 
@@ -148,7 +268,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 
 	it('keeps a run that makes no knowledge calls for several hours', () => {
 		vi.useFakeTimers();
-		const tracker = new AgentKnowledgeUsageTracker(mock<Telemetry>());
+		const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
 		tracker.startToolCall('long-run', 'file_search')({ failed: false, contentChars: 0 });
 
 		vi.advanceTimersByTime(6 * 60 * 60 * 1000);
@@ -159,7 +279,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 
 	it('drops a run without calls for more than a day', () => {
 		vi.useFakeTimers();
-		const tracker = new AgentKnowledgeUsageTracker(mock<Telemetry>());
+		const tracker = new AgentKnowledgeUsageTracker(mock<TelemetryProxy>());
 		tracker.startToolCall('stale-run', 'file_search')({ failed: false, contentChars: 0 });
 
 		vi.advanceTimersByTime(24 * 60 * 60 * 1000 + 1);
@@ -173,7 +293,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 		const day = 24 * 60 * 60 * 1000;
 		const now = new Date('2026-10-26T12:00:00.000Z');
 
-		function sendRun(telemetry: Telemetry, results: KnowledgeToolCallResult[]) {
+		function sendRun(telemetry: TelemetryProxy, results: KnowledgeToolCallResult[]) {
 			const tracker = new AgentKnowledgeUsageTracker(telemetry);
 			for (const result of results) {
 				tracker.startToolCall('run-1', 'file_read')(result);
@@ -190,7 +310,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 
 		it('sends the age stats in full days of the files that the run read', () => {
 			vi.useFakeTimers({ now });
-			const telemetry = mock<Telemetry>();
+			const telemetry = mock<TelemetryProxy>();
 
 			sendRun(telemetry, [
 				readOf('file-a', 30.1),
@@ -213,7 +333,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 
 		it('counts a file read more than once as one file', () => {
 			vi.useFakeTimers({ now });
-			const telemetry = mock<Telemetry>();
+			const telemetry = mock<TelemetryProxy>();
 
 			sendRun(telemetry, [
 				readOf('file-a', 30),
@@ -234,7 +354,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 
 		it('lists the ages in the order the reads started, also when they end in another order', () => {
 			vi.useFakeTimers({ now });
-			const telemetry = mock<Telemetry>();
+			const telemetry = mock<TelemetryProxy>();
 			const tracker = new AgentKnowledgeUsageTracker(telemetry);
 			const finishFirstRead = tracker.startToolCall('run-1', 'file_read');
 			const finishSecondRead = tracker.startToolCall('run-1', 'file_read');
@@ -251,7 +371,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 
 		it('lists the ages of the first 25 files only', () => {
 			vi.useFakeTimers({ now });
-			const telemetry = mock<Telemetry>();
+			const telemetry = mock<TelemetryProxy>();
 			const reads = Array.from({ length: 30 }, (_, index) => readOf(`file-${index}`, index));
 
 			sendRun(telemetry, reads);
@@ -264,7 +384,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 		});
 
 		it('sends the search stats of each kind that the run searched', () => {
-			const telemetry = mock<Telemetry>();
+			const telemetry = mock<TelemetryProxy>();
 			const tracker = new AgentKnowledgeUsageTracker(telemetry);
 			const fileSearch = (result: KnowledgeToolCallResult) =>
 				tracker.startToolCall('run-1', 'file_search')(result);
@@ -301,7 +421,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 		});
 
 		it('sends no search stats for a kind that the run did not search', () => {
-			const telemetry = mock<Telemetry>();
+			const telemetry = mock<TelemetryProxy>();
 			const tracker = new AgentKnowledgeUsageTracker(telemetry);
 			tracker.startToolCall('run-1', 'file_read')({ failed: false, contentChars: 10 });
 			tracker.startToolCall('run-1', 'file_find')({ failed: false, contentChars: 10 });
@@ -314,7 +434,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 		});
 
 		it('sends no ages when the run read no file', () => {
-			const telemetry = mock<Telemetry>();
+			const telemetry = mock<TelemetryProxy>();
 
 			sendRun(telemetry, [{ failed: false, contentChars: 10 }, { failed: true }]);
 
@@ -324,8 +444,115 @@ describe('AgentKnowledgeUsageTracker', () => {
 			expect(properties).not.toHaveProperty('file_age_days_first_25');
 		});
 
+		describe('waiting times to prepare the sandbox and the mirror', () => {
+			function waitOf(sandboxWaitMs: number, mirrorWaitMs: number): KnowledgeToolCallResult {
+				return {
+					failed: false,
+					contentChars: 10,
+					preparationWait: { sandboxWaitMs, mirrorWaitMs },
+				};
+			}
+
+			it('lists the waits in the order the calls started, also when they end in another order', () => {
+				const telemetry = mock<TelemetryProxy>();
+				const tracker = new AgentKnowledgeUsageTracker(telemetry);
+				const finishFirstSearch = tracker.startToolCall('run-1', 'file_search');
+				const finishRead = tracker.startToolCall('run-1', 'file_read');
+
+				finishRead(waitOf(200, 0));
+				finishFirstSearch(waitOf(3000, 850));
+				tracker.sendRunUsage('run-1', { agentId: 'agent-1', runType: 'production' });
+
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.AGENTS.AGENT_RUN_USED_KNOWLEDGE,
+					expect.objectContaining({
+						file_sandbox_wait_ms_first_25: [3000, 200],
+						file_mirror_wait_ms_first_25: [850, 0],
+					}),
+				);
+			});
+
+			it('leaves out calls without a wait, so both lists keep the same positions', () => {
+				const telemetry = mock<TelemetryProxy>();
+				const tracker = new AgentKnowledgeUsageTracker(telemetry);
+				tracker.startToolCall('run-1', 'file_search')(waitOf(3000, 850));
+				tracker.startToolCall('run-1', 'file_find')({ failed: false, contentChars: 10 });
+				tracker.startToolCall('run-1', 'file_read')({ failed: true });
+				tracker.startToolCall('run-1', 'vector_store_search')({ failed: false, contentChars: 10 });
+				tracker.startToolCall('run-1', 'file_search')(waitOf(200, 0));
+
+				tracker.sendRunUsage('run-1', { agentId: 'agent-1', runType: 'production' });
+
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.AGENTS.AGENT_RUN_USED_KNOWLEDGE,
+					expect.objectContaining({
+						file_sandbox_wait_ms_first_25: [3000, 200],
+						file_mirror_wait_ms_first_25: [850, 0],
+					}),
+				);
+			});
+
+			it('lists the wait of a call that failed after the sandbox step', () => {
+				const telemetry = mock<TelemetryProxy>();
+
+				sendRun(telemetry, [
+					{ failed: true, preparationWait: { sandboxWaitMs: 3000, mirrorWaitMs: 900 } },
+				]);
+
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.AGENTS.AGENT_RUN_USED_KNOWLEDGE,
+					expect.objectContaining({
+						file_sandbox_wait_ms_first_25: [3000],
+						file_mirror_wait_ms_first_25: [900],
+					}),
+				);
+			});
+
+			it('lists the waits of the first 25 calls only', () => {
+				const telemetry = mock<TelemetryProxy>();
+				const results = Array.from({ length: 30 }, (_, index) => waitOf(index, index * 10));
+
+				sendRun(telemetry, results);
+
+				const [, properties] = telemetry.track.mock.calls[0];
+				expect(properties).toMatchObject({
+					file_sandbox_wait_ms_first_25: Array.from({ length: 25 }, (_, index) => index),
+					file_mirror_wait_ms_first_25: Array.from({ length: 25 }, (_, index) => index * 10),
+				});
+			});
+
+			it('drops the wait of a call that finishes after its run ended', () => {
+				const telemetry = mock<TelemetryProxy>();
+				const tracker = new AgentKnowledgeUsageTracker(telemetry);
+				tracker.startToolCall('run-1', 'file_search')(waitOf(3000, 850));
+				const finishLateSearch = tracker.startToolCall('run-1', 'file_search');
+
+				tracker.sendRunUsage('run-1', { agentId: 'agent-1', runType: 'production' });
+				finishLateSearch(waitOf(200, 0));
+				tracker.startToolCall('run-1', 'file_find')({ failed: false, contentChars: 10 });
+				tracker.sendRunUsage('run-1', { agentId: 'agent-1', runType: 'production' });
+
+				const [[, firstPart], [, secondPart]] = telemetry.track.mock.calls;
+				expect(firstPart).toMatchObject({
+					file_sandbox_wait_ms_first_25: [3000],
+					file_mirror_wait_ms_first_25: [850],
+				});
+				expect(secondPart).not.toHaveProperty('file_sandbox_wait_ms_first_25');
+			});
+
+			it('sends no waits when no call reached the sandbox', () => {
+				const telemetry = mock<TelemetryProxy>();
+
+				sendRun(telemetry, [{ failed: false, contentChars: 10 }, { failed: true }]);
+
+				const [, properties] = telemetry.track.mock.calls[0];
+				expect(properties).not.toHaveProperty('file_sandbox_wait_ms_first_25');
+				expect(properties).not.toHaveProperty('file_mirror_wait_ms_first_25');
+			});
+		});
+
 		it('sends the counts of a run that used knowledge, then forgets the run', () => {
-			const telemetry = mock<Telemetry>();
+			const telemetry = mock<TelemetryProxy>();
 			const tracker = new AgentKnowledgeUsageTracker(telemetry);
 			tracker.startToolCall('run-1', 'file_search')({ failed: false, contentChars: 300 });
 			tracker.startToolCall('run-1', 'vector_store_search')({ failed: false, contentChars: 900 });
@@ -352,13 +579,17 @@ describe('AgentKnowledgeUsageTracker', () => {
 					vector_store_content_chars: 900,
 					file_failed_count: 0,
 					vector_store_failed_count: 0,
+					collection_file_find_count: 0,
+					collection_file_search_count: 0,
+					collection_file_read_count: 0,
+					collection_file_failed_count: 0,
 				},
 			);
 			expect(tracker.takeRunUsage('run-1')).toBeUndefined();
 		});
 
 		it('leaves out user_id for a run without a user', () => {
-			const telemetry = mock<Telemetry>();
+			const telemetry = mock<TelemetryProxy>();
 			const tracker = new AgentKnowledgeUsageTracker(telemetry);
 			tracker.startToolCall('run-1', 'file_read')({ failed: false, contentChars: 0 });
 
@@ -371,7 +602,7 @@ describe('AgentKnowledgeUsageTracker', () => {
 		});
 
 		it('sends nothing for a run without knowledge calls', () => {
-			const telemetry = mock<Telemetry>();
+			const telemetry = mock<TelemetryProxy>();
 			const tracker = new AgentKnowledgeUsageTracker(telemetry);
 
 			tracker.sendRunUsage('run-1', { agentId: 'agent-1', runType: 'production' });

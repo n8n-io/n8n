@@ -1,4 +1,5 @@
 import { Logger } from '@n8n/backend-common';
+import { PushProxy, TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import {
@@ -15,9 +16,7 @@ import { InstanceSettings } from 'n8n-core';
 import { UnexpectedError } from '@n8n/errors';
 import { nanoid } from 'nanoid';
 
-import { Push } from '@/push';
 import { AiService } from '@/services/ai.service';
-import { Telemetry } from '@/telemetry';
 
 import { InstanceAiThreadRepository } from './repositories/instance-ai-thread.repository';
 
@@ -88,9 +87,9 @@ export class InstanceAiCreditService {
 	constructor(
 		logger: Logger,
 		private readonly aiService: AiService,
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
 		private readonly instanceSettings: InstanceSettings,
-		private readonly push: Push,
+		private readonly push: PushProxy,
 		private readonly threadRepo: InstanceAiThreadRepository,
 	) {
 		this.logger = logger.scoped('instance-ai');
@@ -107,6 +106,7 @@ export class InstanceAiCreditService {
 		dedupeId: string,
 		call: { model: string; usage: HelperModelUsageReport['usage'] },
 		source: 'chat' | 'self_healing' = 'chat',
+		taskId?: string,
 	): Promise<number | undefined> {
 		try {
 			return await this.claimRunUsage(
@@ -116,6 +116,7 @@ export class InstanceAiCreditService {
 				tokenUsageToBuilderUsageItems(call.model, call.usage),
 				'completed',
 				source,
+				taskId,
 			);
 		} catch (error) {
 			this.logger.warn('Failed to claim Assistant side-call usage', {
@@ -164,6 +165,8 @@ export class InstanceAiCreditService {
 	 *
 	 * `thread.metadata.creditsUsed` is a best-effort *display* total only — the
 	 * authoritative ledger is the service-side claimedCount.
+	 *
+	 * `taskId` is the background job of the task that used the credits, for telemetry.
 	 */
 	async claimRunUsage(
 		user: User,
@@ -172,6 +175,7 @@ export class InstanceAiCreditService {
 		usage: BuilderUsageItem[],
 		status: TraceStatus,
 		source: 'chat' | 'self_healing' = 'chat',
+		taskId?: string,
 	): Promise<number | undefined> {
 		if (!this.aiService.isProxyEnabled()) {
 			this.logger.debug('Skipping Instance AI credit claim: proxy disabled', {
@@ -211,6 +215,7 @@ export class InstanceAiCreditService {
 				instance_id: this.instanceSettings.instanceId,
 				user_id: user.id,
 				thread_id: threadId,
+				...(taskId && { task_id: taskId }),
 				agent_run_id: dedupeId,
 				status,
 				source,
@@ -249,7 +254,9 @@ export class InstanceAiCreditService {
 		// best-effort display/telemetry: it must never release the lock or report
 		// a billing failure. `push`/`telemetry` are fire-and-forget; the thread
 		// total write is the only awaited risk, so it is isolated in its helper.
-		const totalCreditsUsed = await this.accumulateThreadCredits(user, threadId, delta);
+		// Self-healing stores the charge on its result, not on an Assistant conversation.
+		const totalCreditsUsed =
+			source === 'chat' ? await this.accumulateThreadCredits(user, threadId, delta) : undefined;
 
 		this.logger.debug('Claimed Instance AI credits', {
 			threadId,
@@ -280,6 +287,7 @@ export class InstanceAiCreditService {
 			instance_id: this.instanceSettings.instanceId,
 			user_id: user.id,
 			thread_id: threadId,
+			...(taskId && { task_id: taskId }),
 			agent_run_id: dedupeId,
 			status,
 			source,

@@ -11,6 +11,7 @@ import {
 	type INodeType,
 	type INodeTypeDescription,
 } from 'n8n-workflow';
+import { parse } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { promisify } from 'util';
 
@@ -29,20 +30,14 @@ type TarInputFile = { fileName: string; data: Buffer };
  */
 async function createTar(files: TarInputFile[], gzipOutput: boolean): Promise<Buffer> {
 	// Lazy-load tar since it is only needed on this compress path.
-	const { Header, Pack, ReadEntry } = await import('tar');
+	const { WriteEntry, create } = await import('tar');
 
-	const pack = new Pack(gzipOutput ? { gzip: true } : {});
+	const entries = files.map(
+		({ fileName, data }) =>
+			new WriteEntry({ path: fileName, size: data.length, mode: 0o644, type: 'File' }, data),
+	);
 
-	for (const { fileName, data } of files) {
-		const entry = new ReadEntry(
-			new Header({ path: fileName, size: data.length, mode: 0o644, type: 'File' }),
-		);
-		entry.end(data);
-		pack.write(entry);
-	}
-	pack.end();
-
-	return await buffer(pack);
+	return await buffer(create(gzipOutput ? { gzip: true } : {}, entries));
 }
 
 const ALREADY_COMPRESSED = [
@@ -80,7 +75,7 @@ export class Compression implements INodeType {
 		iconColor: 'green',
 		group: ['transform'],
 		subtitle: '={{$parameter["operation"]}}',
-		version: [1, 1.1],
+		version: [1, 1.1, 1.2],
 		description: 'Compress and decompress files',
 		defaults: {
 			name: 'Compression',
@@ -355,7 +350,11 @@ export class Compression implements INodeType {
 						} else if (['gz', 'gzip'].includes(fileExtension)) {
 							const file = await boundedGunzip(binaryDataBuffer, maxDecompressedSize);
 
-							const fileName = binaryData.fileName?.split('.')[0];
+							// The extension is added again below, so keep all of the name except the last extension
+							const fileName =
+								nodeVersion >= 1.2 && binaryData.fileName
+									? parse(binaryData.fileName.replace(/\.(gz|gzip)$/i, '')).name
+									: binaryData.fileName?.split('.')[0];
 							let fileExtension;
 							let mimeType;
 
@@ -449,16 +448,27 @@ export class Compression implements INodeType {
 								outputPrefix = this.getNodeParameter('binaryPropertyOutput', i, 'data');
 								binaryProperty = `${outputPrefix}${index ? index : ''}`;
 
+								let fileExtension = binaryData.fileExtension
+									? `.${binaryData.fileExtension.toLowerCase()}`
+									: '';
+
 								fileName = this.getNodeParameter('fileName', i, '') as string;
 								if (!fileName) {
-									fileName = binaryData.fileName?.split('.')[0];
+									if (nodeVersion >= 1.2 && binaryData.fileName) {
+										// The extension is added again below, so keep all of the name except the last extension
+										const parsedFileName = parse(binaryData.fileName);
+										fileName = parsedFileName.name;
+										// Binary data can have a file name without extension metadata
+										if (!fileExtension) {
+											fileExtension = parsedFileName.ext.toLowerCase();
+										}
+									} else {
+										fileName = binaryData.fileName?.split('.')[0];
+									}
 								} else {
 									fileName = fileName.replace(/\.(gz|gzip)$/, '');
 								}
 
-								const fileExtension = binaryData.fileExtension
-									? `.${binaryData.fileExtension.toLowerCase()}`
-									: '';
 								filePath = `${fileName}${fileExtension}.gz`;
 							} else {
 								outputPrefix = this.getNodeParameter('outputPrefix', 0) as string;

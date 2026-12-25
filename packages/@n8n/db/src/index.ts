@@ -3,8 +3,10 @@ export {
 	WithCreatedAt,
 	WithTimestamps,
 	WithTimestampsAndStringId,
+	WithUpdatedAt,
 	jsonColumnType,
 	datetimeColumnType,
+	binaryColumnType,
 	dbType,
 	JsonColumn,
 	DateTimeColumn,
@@ -14,13 +16,17 @@ export {
 export { generateNanoId } from '@n8n/utils/generate-nano-id';
 export { chunkIds } from './utils/chunk-ids';
 export {
-	dbNowLiteral,
-	dbNowPlusMsLiteral,
+	dbTxNowLiteral,
+	dbTxNowPlusMsLiteral,
+	dbClockNowLiteral,
+	dbClockNowPlusMsLiteral,
 	parseDbTime,
+	toSqliteDbTime,
 } from './utils/dialect-time';
 export { toDialectQuery } from './utils/dialect-sql';
 export { escapeLike, LIKE_ESCAPE_CLAUSE } from './utils/escape-like';
 export { generateHostInstanceId } from './utils/generators';
+export { isDatabaseConnectionError } from './utils/is-database-connection-error';
 export { isEntityNotFoundError } from './utils/is-entity-not-found-error';
 export { isForeignKeyConstraintError } from './utils/is-foreign-key-constraint-error';
 export { isStringArray } from './utils/is-string-array';
@@ -66,7 +72,7 @@ export * from './migrations/migration-types';
 export { DbConnection, type ManagedPostgresMarkers } from './connection/db-connection';
 export { DbConnectionMetrics } from './connection/db-connection-metrics';
 export { DbConnectionOptions } from './connection/db-connection-options';
-export type { DbPoolStats } from './connection/db-pool-stats';
+export { readPoolStats, type DbPoolStats } from './connection/db-pool-stats';
 
 export { AuthRolesService } from './services/auth.roles.service';
 export { DbLock, DbLockService } from './services/db-lock.service';

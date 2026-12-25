@@ -4,15 +4,22 @@ import {
 	createObservationLogReflectFn,
 	extendRuntimeSkillSource,
 	Memory,
+	providerTools,
 } from '@n8n/agents';
-import { SPLIT_BUILDER_TOOLS } from '@n8n/api-types';
+import {
+	NATIVE_WEB_SEARCH_DEFAULTS_BY_PROVIDER,
+	SPLIT_BUILDER_TOOLS,
+	supportsInstanceAiNativeSearch,
+} from '@n8n/api-types';
 
+import { applyAgentOutputLimit } from './apply-agent-output-limit';
 import { applyAgentThinking } from './apply-agent-thinking';
 import {
 	addSafeMcpTools,
 	createClaimedToolNames,
 	type McpToolNameValidationError,
 } from './mcp-tool-name-validation';
+import { resolveModelIdString, resolveModelProvider } from './model-config-identity';
 import { applyApprovalReview } from '../approval-review/approval-review';
 import { holdProbeTelemetry } from '../approval-review/probe-telemetry';
 import { listConnectedMcpServices } from '../mcp/connected-mcp-services';
@@ -27,6 +34,7 @@ import {
 import { createToolsFromLocalMcpServer } from '../tools/create-tools-from-mcp-server';
 import {
 	ALWAYS_LOADED_TOOL_NAMES,
+	DOMAIN_TOOL_IDS,
 	getMcpToolGroup,
 	getToolGroup,
 	getToolGroupDescription,
@@ -36,6 +44,7 @@ import {
 	buildAgentTraceInputs,
 	mergeTraceRunInputs,
 	modelIdTraceMetadata,
+	setTraceApprovalMode,
 	setTraceModelId,
 	setTracePromptVersion,
 } from '../tracing/langsmith-tracing';
@@ -79,6 +88,19 @@ function splitDeferredTools(tools: InstanceAiToolRegistry) {
 	}
 
 	return { coreTools, deferredTools };
+}
+
+function nativeSearchTool(model: ModelConfig, context: InstanceAiContext) {
+	if (!context.nativeWebSearch || context.permissions?.webSearch !== 'always_allow') return;
+	const provider = resolveModelProvider(model);
+	const id = resolveModelIdString(model);
+	if (!provider || !id || !supportsInstanceAiNativeSearch(provider, id.slice(id.indexOf('/') + 1)))
+		return;
+	if (provider === 'anthropic')
+		return providerTools.anthropicWebSearch(NATIVE_WEB_SEARCH_DEFAULTS_BY_PROVIDER.anthropic.args);
+	if (provider === 'openai')
+		return providerTools.openaiWebSearch(NATIVE_WEB_SEARCH_DEFAULTS_BY_PROVIDER.openai.args);
+	return;
 }
 
 export async function createInstanceAgent(
@@ -158,7 +180,11 @@ export async function createInstanceAgent(
 
 	// Keep MCP tools from shadowing domain or orchestration tools. Former split tool
 	// names stay reserved so persisted calls still resolve through their legacy actions.
+	const search = orchestrationContext?.disabledToolNames?.has(DOMAIN_TOOL_IDS.RESEARCH)
+		? undefined
+		: nativeSearchTool(modelId, domainContext);
 	const reservedToolNames = new Set<string>([
+		...(search ? [search.name, 'web_search'] : []),
 		...getActiveOrchestratorDomainToolNames(domainContext),
 		...orchestrationTools.keys(),
 		...Object.keys(SPLIT_BUILDER_TOOLS),
@@ -220,11 +246,28 @@ export async function createInstanceAgent(
 			conversationHistoryEnabled: Boolean(context.conversationHistoryService),
 			preferenceSavingEnabled: Boolean(context.aiPreferenceService),
 			skillManagementEnabled: Boolean(context.skillService),
+			customMcpServersEnabled: Boolean(context.customMcpServerService),
+			mcpRegistryEnabled:
+				orchestratorDomainTools.has(DOMAIN_TOOL_IDS.MCP_SERVERS) &&
+				allOrchestratorTools.has(DOMAIN_TOOL_IDS.MCP_SERVERS),
+			agentArchiveEnabled:
+				orchestratorDomainTools.has(DOMAIN_TOOL_IDS.ARCHIVE_AGENT) &&
+				allOrchestratorTools.has(DOMAIN_TOOL_IDS.ARCHIVE_AGENT),
+			// The host only sets `startCloudBrowserTask` when the cloud browser is enabled for the instance.
+			cloudBrowserEnabled: Boolean(orchestrationContext?.startCloudBrowserTask),
 			setupPanelEnabled: isSetupPanelEnabled(context),
+			// After the skill filter, so a disabled tool is not named in the prompt.
+			fileImportEnabled: allOrchestratorTools.has(DOMAIN_TOOL_IDS.IMPORT_FILES),
+			fileListingEnabled: allOrchestratorTools.has(DOMAIN_TOOL_IDS.LIST_FILES),
+			fileSharingEnabled: allOrchestratorTools.has(DOMAIN_TOOL_IDS.SHARE_FILES),
+			fileViewingEnabled: allOrchestratorTools.has(DOMAIN_TOOL_IDS.VIEW_FILE),
+			feedbackToolEnabled: allOrchestratorTools.has(DOMAIN_TOOL_IDS.SEND_FEEDBACK),
+			engineSetup: context.engineSetup,
 			workspaceRoot:
 				orchestrationContext?.workspace && orchestrationContext.workspaceRoot
 					? orchestrationContext.workspaceRoot
 					: undefined,
+			sandboxNetworkAccessDisabled: orchestrationContext?.sandboxNetworkAccessDisabled,
 		},
 	);
 
@@ -233,6 +276,7 @@ export async function createInstanceAgent(
 		orchestrationContext?.promptConfiguration?.version,
 	);
 	setTraceModelId(orchestrationContext?.tracing, modelId);
+	setTraceApprovalMode(orchestrationContext?.tracing, context.approvalMode);
 	const functionId = 'instance-ai.orchestrator';
 	const telemetry = orchestrationContext?.tracing?.getTelemetry?.({
 		agentRole: 'orchestrator',
@@ -249,6 +293,7 @@ export async function createInstanceAgent(
 		})
 		.tool(toolRegistryValues(runtimeTools))
 		.checkpoint(options.checkpointStore ?? 'memory');
+	if (search) agent.providerTool(search);
 	if (mcpConnectionFailures.length > 0) {
 		agent.mcpConnectionFailures(mcpConnectionFailures);
 	}
@@ -257,6 +302,7 @@ export async function createInstanceAgent(
 	if (options.thinkingEnabled !== false) {
 		applyAgentThinking(agent, modelId);
 	}
+	applyAgentOutputLimit(agent, modelId, options.maxOutputTokens);
 	if (hasDeferrableTools) {
 		// Tool catalog mode keeps the toolset fixed for the whole run, so the prompt cache
 		// survives, and a deferred tool costs one call_tool call instead of a load step.
@@ -301,7 +347,7 @@ export async function createInstanceAgent(
 	if (orchestrationContext?.workspace) agent.workspace(orchestrationContext.workspace);
 	if (skills) {
 		agent.skills(skills);
-		agent.contextCueProvider(createInstanceAiContextCueProvider());
+		agent.contextCueProvider(createInstanceAiContextCueProvider(context.engineSetup));
 	}
 
 	if (options.memory) {

@@ -35,8 +35,9 @@ export function buildConfigureChannelTool(deps: ChannelSetupDeps): BuiltTool {
 		.legacyNames(...getLegacyBuilderToolNames(CONFIGURE_CHANNEL_TOOL_NAME))
 		.description(
 			'Configure one chat channel for the target agent. Pass a `type` returned by agent-context ' +
-				'type "integrations"; do not infer channel names. A setup card lets the user create the ' +
-				'channel credential (for n8n_chat: confirm the agent description) or skip. The card ' +
+				'type "integrations"; do not infer channel names. A setup card lets the user create a new ' +
+				'channel credential for this agent (for n8n_chat: confirm the agent description) or ' +
+				'skip. It cannot select an existing credential. The card ' +
 				'saves the channel without publishing the agent, so do not use the credential tools or ' +
 				'config writes for channel credentials. Results that need an action carry `nextStep`: ' +
 				'follow it.',

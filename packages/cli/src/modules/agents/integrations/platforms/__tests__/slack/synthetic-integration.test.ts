@@ -140,8 +140,30 @@ describe('Slack channel integration scenarios', () => {
 		},
 	);
 
+	// AGENT-1629: Keep code delimiters, indentation, and literal asterisks.
+	it('passes literal asterisks and code to the Agent unchanged', async () => {
+		const text =
+			'a * b * c, 𝑎*b*c, and `*x* @U_BOT <https://example.com> <!channel> &lt;https://example.com/literal&gt;`\n\n```\n  x = s • a\n  a*b*c\n  curl <https://example.com>\n```';
+		const fixtures = slackReplayFixtures({
+			mention: slackEventCallback({ event: { text: `<@U_BOT> ${text}`, thread_ts: undefined } }),
+		});
+		const ctx = await createSlackReplayContext(fixtures);
+		try {
+			await ctx.sendWebhook(fixtures.mention);
+			expect(ctx.agentExecutor.executeForChatPublished).toHaveBeenCalledWith(
+				expect.objectContaining({
+					message: text
+						.replaceAll('<https://example.com>', 'https://example.com')
+						.replace('&lt;https://example.com/literal&gt;', '<https://example.com/literal>'),
+				}),
+			);
+		} finally {
+			await ctx.shutdown();
+		}
+	});
+
 	it('handles Slack URL verification without an active connection', () => {
-		const integration = new SlackIntegration(mock<AgentRepository>());
+		const integration = new SlackIntegration(mock<AgentRepository>(), mock());
 
 		expect(
 			integration.handleUnauthenticatedWebhook({
@@ -152,6 +174,36 @@ describe('Slack channel integration scenarios', () => {
 				body: { type: 'url_verification', challenge: 'url-verification-challenge' },
 			}),
 		).toEqual({ status: 200, body: { challenge: 'url-verification-challenge' } });
+	});
+
+	it('posts the access denial in the existing Slack DM without running the agent', async () => {
+		const fixtures = slackReplayFixtures({
+			mention: slackEventCallback({
+				event: {
+					type: 'message',
+					text: 'Hello',
+					channel: 'D_DM',
+					channel_type: 'im',
+					thread_ts: undefined,
+				},
+			}),
+		});
+		const ctx = await createSlackReplayContext(fixtures, {
+			settings: { messagingExperience: 'agent', onlyRespondWhenMentioned: true, chatAllowlist: [] },
+		});
+		try {
+			await ctx.sendWebhook(fixtures.mention);
+
+			expect(ctx.agentExecutor.executeForChatPublished).not.toHaveBeenCalled();
+			expect(ctx.lastPost()?.body).toMatchObject({
+				channel: 'D_DM',
+				text: 'I do not have permission to chat here, please ask your administrator to enable access',
+			});
+			expect(ctx.apiCalls.map(({ method }) => method)).not.toContain('chat.postEphemeral');
+			expect(ctx.apiCalls.map(({ method }) => method)).not.toContain('conversations.open');
+		} finally {
+			await ctx.shutdown();
+		}
 	});
 
 	it.each([undefined, true])(

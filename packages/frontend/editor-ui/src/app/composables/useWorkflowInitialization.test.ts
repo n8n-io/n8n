@@ -1,17 +1,29 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ref, shallowRef, defineComponent, h } from 'vue';
+import { ref, computed, reactive, shallowRef, defineComponent, h } from 'vue';
 import { setActivePinia } from 'pinia';
+import { useRoute } from 'vue-router';
 import { createTestingPinia } from '@pinia/testing';
 import { render } from '@testing-library/vue';
+import { flushPromises } from '@vue/test-utils';
 
 import { useWorkflowInitialization } from './useWorkflowInitialization';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useUIStore } from '@/app/stores/ui.store';
 import { mockedStore } from '@/__tests__/utils';
 import type { IWorkflowDb } from '@/Interface';
+import { ResponseError } from '@n8n/rest-api-client';
+import { useToast } from '@n8n/composables/useToast';
+import * as workflowsApi from '@/app/api/workflows';
+import { useWorkflowId } from '@/app/composables/useWorkflowId';
+import {
+	disposeWorkflowDocumentStore,
+	useWorkflowDocumentStore,
+} from '@/app/stores/workflowDocument.store';
 
 const mockSetDocumentTitle = vi.hoisted(() => vi.fn());
 const mockResetDocumentTitle = vi.hoisted(() => vi.fn());
@@ -148,10 +160,11 @@ function renderWithComposable(
 	workflowDocumentStoreRef = shallowRef<typeof mockWorkflowDocumentStore | null>(
 		mockWorkflowDocumentStore,
 	),
+	options?: Parameters<typeof useWorkflowInitialization>[0],
 ) {
 	const TestComponent = defineComponent({
 		setup() {
-			const init = useWorkflowInitialization();
+			const init = useWorkflowInitialization(options);
 			callback(init);
 			return () => h('div');
 		},
@@ -228,6 +241,52 @@ describe('useWorkflowInitialization', () => {
 		});
 	});
 
+	describe('initializeData', () => {
+		it('waits for the shared node types load and sends no second request', async () => {
+			const nodeTypesStore = mockedStore(useNodeTypesStore);
+			const { promise, resolve } = Promise.withResolvers<void>();
+			nodeTypesStore.loadNodeTypesIfNotLoaded.mockReturnValueOnce(promise);
+
+			let initializeData!: () => Promise<void>;
+			renderWithComposable((init) => {
+				initializeData = init.initializeData;
+			});
+
+			let done = false;
+			const initializing = initializeData().then(() => {
+				done = true;
+			});
+			await flushPromises();
+
+			expect(nodeTypesStore.loadNodeTypesIfNotLoaded).toHaveBeenCalledTimes(1);
+			expect(nodeTypesStore.getNodeTypes).not.toHaveBeenCalled();
+			expect(done).toBe(false);
+
+			resolve();
+			await initializing;
+			expect(done).toBe(true);
+		});
+	});
+
+	describe('initializeData when the node types do not load', () => {
+		it('shows the types-load error with the cause', async () => {
+			const nodeTypesStore = mockedStore(useNodeTypesStore);
+			const error = new Error('data worker failed');
+			nodeTypesStore.loadNodeTypesIfNotLoaded.mockRejectedValueOnce(error);
+
+			let initializeData!: () => Promise<void>;
+			renderWithComposable((init) => {
+				initializeData = init.initializeData;
+			});
+			await initializeData();
+
+			const { showError } = vi.mocked(useToast).mock.results[0].value;
+			expect(showError).toHaveBeenCalledWith(error, 'nodeView.showError.mounted1.title', {
+				message: 'nodeView.showError.mounted1.message:',
+			});
+		});
+	});
+
 	describe('new workflow home project', () => {
 		function initializeNewWorkflow() {
 			let initializeWorkspaceForNewWorkflow!: () => Promise<void>;
@@ -294,6 +353,43 @@ describe('useWorkflowInitialization', () => {
 			expect(mockRouter.replace.mock.invocationCallOrder[0]).toBeLessThan(
 				fetchWorkflow.mock.invocationCallOrder[0],
 			);
+		});
+	});
+
+	describe('workflow load failure', () => {
+		async function failToOpenWorkflow(options?: Parameters<typeof useWorkflowInitialization>[0]) {
+			const error = new ResponseError('Forbidden', { httpStatusCode: 403 });
+			mockedStore(useWorkflowsListStore).fetchWorkflow.mockRejectedValue(error);
+
+			let init!: ReturnType<typeof useWorkflowInitialization>;
+			renderWithComposable(
+				(composable) => {
+					init = composable;
+				},
+				undefined,
+				options,
+			);
+			await init.initializeWorkspaceForExistingWorkflow('wf-1');
+			return error;
+		}
+
+		it('opens the access page when the user cannot access the workflow', async () => {
+			await failToOpenWorkflow();
+
+			expect(mockRouter.replace).toHaveBeenCalledWith({
+				name: VIEWS.ENTITY_UNAUTHORIZED,
+				params: { entityType: 'workflow' },
+			});
+		});
+
+		it('passes the error to onLoadError and stays on the page', async () => {
+			const onLoadError = vi.fn();
+
+			const error = await failToOpenWorkflow({ onLoadError });
+
+			expect(onLoadError).toHaveBeenCalledWith(error, 'wf-1');
+			expect(mockRouter.replace).not.toHaveBeenCalled();
+			expect(mockRouter.push).not.toHaveBeenCalled();
 		});
 	});
 
@@ -391,6 +487,202 @@ describe('useWorkflowInitialization', () => {
 
 			expect(mockWorkflowDocumentStore.setHomeProject).not.toHaveBeenCalled();
 			expect(mockWorkflowDocumentStore.setScopes).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('overlapping initialization runs', () => {
+		function createDocumentStore(id: string) {
+			return {
+				...mockWorkflowDocumentStore,
+				workflowId: id,
+				setName: vi.fn(),
+				setHomeProject: vi.fn(),
+				setScopes: vi.fn(),
+				setParentFolder: vi.fn(),
+				setHydrated: vi.fn(),
+				onNameChange: vi.fn(),
+			};
+		}
+
+		async function startNewWorkflowThenOpenExisting() {
+			const workflowIdRef = ref('new-wf');
+			vi.mocked(useWorkflowId).mockReturnValueOnce(computed(() => workflowIdRef.value));
+			const route = reactive({ ...mockRoute });
+			route.query = { new: 'true' };
+			route.meta = { nodeView: true };
+			vi.mocked(useRoute).mockReturnValueOnce(route as unknown as ReturnType<typeof useRoute>);
+
+			const newWorkflowStore = createDocumentStore('new-wf');
+			const existingWorkflowStore = createDocumentStore('existing-wf');
+			vi.mocked(useWorkflowDocumentStore).mockReturnValueOnce(
+				newWorkflowStore as unknown as ReturnType<typeof useWorkflowDocumentStore>,
+			);
+			mockInitializeWorkspace.mockResolvedValueOnce({
+				workflowDocumentStore: existingWorkflowStore,
+			});
+
+			const newWorkflowData = Promise.withResolvers<{ name: string; settings: object }>();
+			vi.mocked(workflowsApi.getNewWorkflowData).mockReturnValueOnce(
+				newWorkflowData.promise as ReturnType<typeof workflowsApi.getNewWorkflowData>,
+			);
+			const existingWorkflowData = Promise.withResolvers<IWorkflowDb>();
+			mockedStore(useWorkflowsListStore).fetchWorkflow.mockReturnValueOnce(
+				existingWorkflowData.promise,
+			);
+
+			let init!: ReturnType<typeof useWorkflowInitialization>;
+			renderWithComposable((composable) => {
+				init = composable;
+			});
+
+			const newWorkflowRun = init.initializeWorkflow(true);
+			await flushPromises();
+			workflowIdRef.value = 'existing-wf';
+			route.query = {};
+			const existingWorkflowRun = init.initializeWorkflow(true);
+
+			return {
+				init,
+				existingWorkflowStore,
+				newWorkflowRun,
+				existingWorkflowRun,
+				resolveNewWorkflow: () => newWorkflowData.resolve({ name: 'My workflow', settings: {} }),
+				resolveExistingWorkflow: () =>
+					existingWorkflowData.resolve({ id: 'existing-wf', name: 'Existing' } as IWorkflowDb),
+			};
+		}
+
+		it('keeps loading until the latest run opens its workflow', async () => {
+			const run = await startNewWorkflowThenOpenExisting();
+			await flushPromises();
+
+			run.resolveNewWorkflow();
+			const newWorkflowCompleted = await run.newWorkflowRun;
+			await flushPromises();
+
+			const isLoadingAfterSupersededRun = run.init.isLoading.value;
+			const initializedIdAfterSupersededRun = run.init.initializedWorkflowId.value;
+
+			run.resolveExistingWorkflow();
+			const existingWorkflowCompleted = await run.existingWorkflowRun;
+
+			expect(newWorkflowCompleted).toBe(false);
+			expect(existingWorkflowCompleted).toBe(true);
+			expect(isLoadingAfterSupersededRun).toBe(true);
+			expect(initializedIdAfterSupersededRun).toBeUndefined();
+			expect(run.init.isLoading.value).toBe(false);
+			expect(run.init.initializedWorkflowId.value).toBe('existing-wf');
+			expect(run.init.currentWorkflowDocumentStore.value).toBe(run.existingWorkflowStore);
+		});
+
+		it('does not write to the newer workflow document from a superseded run', async () => {
+			const run = await startNewWorkflowThenOpenExisting();
+			await flushPromises();
+
+			run.resolveExistingWorkflow();
+			await run.existingWorkflowRun;
+			run.resolveNewWorkflow();
+			await run.newWorkflowRun;
+			await flushPromises();
+
+			expect(run.existingWorkflowStore.setName).not.toHaveBeenCalled();
+			expect(run.existingWorkflowStore.setHomeProject).not.toHaveBeenCalled();
+			expect(run.existingWorkflowStore.setHydrated).not.toHaveBeenCalled();
+			expect(run.init.isLoading.value).toBe(false);
+			expect(run.init.initializedWorkflowId.value).toBe('existing-wf');
+			expect(run.init.currentWorkflowDocumentStore.value).toBe(run.existingWorkflowStore);
+		});
+
+		it('keeps the newer document store when a superseded run finishes opening its workflow', async () => {
+			const workflowIdRef = ref('wf-x');
+			vi.mocked(useWorkflowId).mockReturnValueOnce(computed(() => workflowIdRef.value));
+			mockRoute.name = VIEWS.WORKFLOW;
+
+			const storeX = createDocumentStore('wf-x');
+			const storeY = createDocumentStore('wf-y');
+			const workspaceX = Promise.withResolvers<{ workflowDocumentStore: typeof storeX }>();
+			mockInitializeWorkspace
+				.mockReturnValueOnce(workspaceX.promise)
+				.mockResolvedValueOnce({ workflowDocumentStore: storeY });
+			mockedStore(useWorkflowsListStore).fetchWorkflow.mockImplementation(
+				async (id: string) => ({ id, name: id }) as IWorkflowDb,
+			);
+			const storeRef = shallowRef<typeof mockWorkflowDocumentStore | null>(null);
+
+			let init!: ReturnType<typeof useWorkflowInitialization>;
+			renderWithComposable((composable) => {
+				init = composable;
+			}, storeRef);
+
+			const runX = init.initializeWorkflow(true);
+			await flushPromises();
+			workflowIdRef.value = 'wf-y';
+			await init.initializeWorkflow(true);
+
+			workspaceX.resolve({ workflowDocumentStore: storeX });
+			await runX;
+
+			expect(storeRef.value).toBe(storeY);
+			expect(vi.mocked(disposeWorkflowDocumentStore)).toHaveBeenCalledWith(storeX);
+			expect(vi.mocked(disposeWorkflowDocumentStore)).not.toHaveBeenCalledWith(storeY);
+			expect(init.initializedWorkflowId.value).toBe('wf-y');
+		});
+
+		it('lets a forced refresh finish when an unforced run finds the workflow already initialized', async () => {
+			mockRoute.name = VIEWS.WORKFLOW;
+			const firstStore = createDocumentStore('wf-1');
+			const refreshedStore = createDocumentStore('wf-1');
+			mockInitializeWorkspace
+				.mockResolvedValueOnce({ workflowDocumentStore: firstStore })
+				.mockResolvedValueOnce({ workflowDocumentStore: refreshedStore });
+			const refreshedWorkflow = Promise.withResolvers<IWorkflowDb>();
+			mockedStore(useWorkflowsListStore)
+				.fetchWorkflow.mockResolvedValueOnce({ id: 'wf-1', name: 'v1' } as IWorkflowDb)
+				.mockReturnValueOnce(refreshedWorkflow.promise);
+			const storeRef = shallowRef<typeof mockWorkflowDocumentStore | null>(null);
+
+			let init!: ReturnType<typeof useWorkflowInitialization>;
+			renderWithComposable((composable) => {
+				init = composable;
+			}, storeRef);
+
+			await init.initializeWorkflow(true);
+			const refresh = init.initializeWorkflow(true);
+			await flushPromises();
+			await init.initializeWorkflow(false);
+
+			refreshedWorkflow.resolve({ id: 'wf-1', name: 'v2' } as IWorkflowDb);
+			await refresh;
+
+			expect(storeRef.value).toBe(refreshedStore);
+			expect(init.isLoading.value).toBe(false);
+		});
+
+		it('does not open an in-flight workflow after a template blank redirect supersedes it', async () => {
+			mockRoute.name = VIEWS.WORKFLOW;
+			const workflowIdRef = ref('wf-x');
+			vi.mocked(useWorkflowId).mockReturnValueOnce(computed(() => workflowIdRef.value));
+			const workflowX = Promise.withResolvers<IWorkflowDb>();
+			mockedStore(useWorkflowsListStore).fetchWorkflow.mockReturnValueOnce(workflowX.promise);
+			const storeRef = shallowRef<typeof mockWorkflowDocumentStore | null>(null);
+
+			let init!: ReturnType<typeof useWorkflowInitialization>;
+			renderWithComposable((composable) => {
+				init = composable;
+			}, storeRef);
+
+			const runX = init.initializeWorkflow(true);
+			await flushPromises();
+			useUIStore().isBlankRedirect = true;
+			workflowIdRef.value = 'new-wf';
+			await init.initializeWorkflow(true);
+
+			workflowX.resolve({ id: 'wf-x', name: 'X' } as IWorkflowDb);
+			const completed = await runX;
+
+			expect(completed).toBe(false);
+			expect(mockInitializeWorkspace).not.toHaveBeenCalled();
+			expect(storeRef.value).toBeNull();
 		});
 	});
 

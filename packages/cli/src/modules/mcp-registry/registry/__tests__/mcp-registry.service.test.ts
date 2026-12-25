@@ -1,11 +1,10 @@
 import type { Logger } from '@n8n/backend-common';
+import type { Publisher, PushProxy } from '@n8n/backend-services';
 import type { GlobalConfig } from '@n8n/config';
 import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
-import type { Push } from '@/push';
-import type { Publisher } from '@n8n/backend-services';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
 
 import { resolveMcpRegistryConnection } from '../../mcp-registry-connection';
@@ -24,6 +23,7 @@ import {
 	firecrawlMockServer,
 	linearMockServer,
 	notionMockServer,
+	readWebPageAiGatewayActionMockServer,
 } from '../mock-servers';
 
 const DB_NOW = new Date('2026-05-01T00:00:00.000Z');
@@ -59,32 +59,26 @@ function createService(options: CreateServiceOptions = {}) {
 		instanceType: options.instanceType ?? 'main',
 	});
 	const loadNodesAndCredentials = mock<LoadNodesAndCredentials>({ loaders: {} });
-	const push = mock<Push>({ broadcast: vi.fn() });
+	const push = mock<PushProxy>({ broadcast: vi.fn() });
 	const publisher = mock<Publisher>({ publishCommand: vi.fn().mockResolvedValue(undefined) });
 
 	if (options.storedServers === null) {
-		repository.find.mockResolvedValue([]);
-		repository.findBy.mockResolvedValue([]);
+		repository.findAll.mockResolvedValue([]);
+		repository.findActive.mockResolvedValue([]);
+		repository.findBySlugs.mockResolvedValue([]);
+		repository.findBySlug.mockResolvedValue(null);
 	} else {
 		const servers = options.storedServers ?? [notionMockServer, linearMockServer];
 		const entities = servers.map(toMockEntity);
-		repository.find.mockResolvedValue(entities);
-		repository.findBy.mockImplementation(async (where) => {
-			if (Array.isArray(where)) {
-				const slugs = new Set(where.map((condition) => condition.slug));
-				return entities.filter((e) => slugs.has(e.slug));
-			}
-			if (where && 'status' in where) {
-				return entities.filter((e) => e.status === where.status);
-			}
-			return entities;
+		repository.findAll.mockResolvedValue(entities);
+		repository.findActive.mockResolvedValue(entities.filter((e) => e.status === 'active'));
+		repository.findBySlugs.mockImplementation(async (slugs) => {
+			const slugSet = new Set(slugs);
+			return entities.filter((e) => slugSet.has(e.slug));
 		});
-		repository.findOneBy.mockImplementation(async (where) => {
-			if (where && 'slug' in where) {
-				return entities.find((e) => e.slug === where.slug) ?? null;
-			}
-			return null;
-		});
+		repository.findBySlug.mockImplementation(
+			async (slug) => entities.find((e) => e.slug === slug) ?? null,
+		);
 	}
 
 	apiClient.fetchServersMetadata.mockResolvedValue([]);
@@ -168,6 +162,40 @@ describe('McpRegistryService', () => {
 		});
 	});
 
+	// The actions are part of an experiment. Only callers that checked the flag ask for them.
+	describe('Gateway credits actions in discovery', () => {
+		function createActionService() {
+			const created = createService({
+				storedServers: [notionMockServer, readWebPageAiGatewayActionMockServer],
+				aiGateway: { enabled: true },
+			});
+			const loader = Object.create(McpRegistryNodeLoader.prototype) as McpRegistryNodeLoader;
+			loader.isSupportedCredentialType = vi.fn().mockReturnValue(true);
+			created.loadNodesAndCredentials.loaders[MCP_REGISTRY_PACKAGE_NAME] = loader;
+			return created;
+		}
+
+		it('leaves actions out of search and list by default', async () => {
+			const { service } = createActionService();
+
+			expect(await service.search(['read web page'])).toEqual([]);
+			expect((await service.list(10)).map((result) => result.slug)).toEqual(['notion']);
+		});
+
+		it('includes actions when the caller asks for them', async () => {
+			const { service } = createActionService();
+			const options = { includeGatewayActions: true };
+
+			expect((await service.search(['read web page'], options)).map((r) => r.slug)).toEqual([
+				'n8n-connect-read-web-page',
+			]);
+			expect((await service.list(10, options)).map((r) => r.slug)).toEqual([
+				'notion',
+				'n8n-connect-read-web-page',
+			]);
+		});
+	});
+
 	describe('getAll / get', () => {
 		it('returns active servers by default', async () => {
 			const deprecated: McpRegistryServer = {
@@ -234,7 +262,7 @@ describe('McpRegistryService', () => {
 			const servers = await service.getBySlugs([]);
 
 			expect(servers).toEqual([]);
-			expect(repository.findBy).not.toHaveBeenCalled();
+			expect(repository.findBySlugs).not.toHaveBeenCalled();
 		});
 
 		it('returns mapped servers for getBySlugs', async () => {
@@ -242,7 +270,7 @@ describe('McpRegistryService', () => {
 
 			const servers = await service.getBySlugs(['notion', 'linear']);
 
-			expect(repository.findBy).toHaveBeenCalledWith([{ slug: 'notion' }, { slug: 'linear' }]);
+			expect(repository.findBySlugs).toHaveBeenCalledWith(['notion', 'linear'], {});
 			expect(servers).toEqual([notionMockServer, linearMockServer]);
 		});
 
@@ -393,6 +421,7 @@ describe('McpRegistryService', () => {
 			expect(repository.upsertFetchedServers).toHaveBeenCalledWith(
 				[toEntity(unsupportedServer)],
 				DB_NOW,
+				{},
 			);
 		});
 

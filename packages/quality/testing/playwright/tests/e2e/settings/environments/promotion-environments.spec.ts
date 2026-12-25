@@ -51,15 +51,15 @@ test.describe(
 			);
 			await promotions.saveEnvironment();
 			expect((await connect).ok()).toBe(true);
-			await expect(promotions.getEnvironmentStatus('apply')).toHaveText('Connected');
+			await expect(promotions.getEnvironmentCard('apply')).toBeVisible();
 
-			const providerDelete = n8n.page.waitForResponse(
+			const environmentDelete = n8n.page.waitForResponse(
 				(response) =>
-					response.url().includes('/promotions/providers/') &&
+					response.url().includes('/promotions/environments/') &&
 					response.request().method() === 'DELETE',
 			);
 			await promotions.removeEnvironment('apply');
-			expect((await providerDelete).ok()).toBe(true);
+			expect((await environmentDelete).ok()).toBe(true);
 			await expect(promotions.getAddEnvironmentButton('apply')).toBeVisible();
 		});
 	},

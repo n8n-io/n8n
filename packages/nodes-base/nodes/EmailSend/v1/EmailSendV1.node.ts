@@ -1,3 +1,4 @@
+import { egressFilteredGetSocket } from '@n8n/backend-network/smtp';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -20,6 +21,7 @@ const versionDescription: INodeTypeDescription = {
 	group: ['output'],
 	version: 1,
 	description: 'Sends an Email',
+	annotations: { effect: 'write', destructive: false, idempotent: false },
 	defaults: {
 		name: 'Send Email',
 	},
@@ -168,6 +170,7 @@ export class EmailSendV1 implements INodeType {
 					host: credentials.host as string,
 					port: credentials.port as number,
 					secure: credentials.secure as boolean,
+					getSocket: egressFilteredGetSocket(this.helpers.getSecureEgressFilter()),
 				};
 
 				if (credentials.user || credentials.password) {

@@ -2,22 +2,27 @@ import type { Mocked } from 'vitest';
 import type { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { Person, Transaction, User, UserRepository } from '@n8n/db';
+import { SYSTEM_TRUSTED_SOURCE_ID } from '@n8n/inbound-auth';
 import type { Inbound, RefusalReason, Refused, ResourceAdmission } from '@n8n/inbound-auth';
 import type { Principal, SecurityContext } from '@n8n/permissions';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { mock, mockDeep } from 'vitest-mock-extended';
 import type { InstanceSettings } from 'n8n-core';
 
-import { JwtService } from '@n8n/backend-services';
-import { Telemetry } from '@/telemetry';
+import { EventService, JwtService, TelemetryProxy } from '@n8n/backend-services';
+
+import type { OAuthClientUsageService } from '@/modules/oauth-server/oauth-client-usage.service';
 
 import { McpServerApiKeyService } from '../mcp-api-key.service';
 import { MCP_CLIENT_INFO_META_KEY, MCP_PROTOCOL_VERSION_META_KEY } from '../mcp.constants';
+import { McpConnectionTelemetry } from '../mcp-connection-telemetry.service';
 import { McpProtectedResource } from '../mcp-protected-resource';
 import { McpServerMiddlewareService } from '../mcp-server-middleware.service';
 import type { McpAuthenticatedRequest } from '../mcp.types';
 
+const CONNECTION_EVENT = TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER;
 const RESOURCE_URL = 'https://n8n.example.com/mcp-server/http';
 const CHALLENGE =
 	'Bearer resource_metadata="https://n8n.example.com/.well-known/oauth-protected-resource/mcp-server/http"';
@@ -27,6 +32,7 @@ const mockReqWith = (authHeader: string | undefined, body?: unknown) => {
 		// `extractBearer` reads the headers object, not `req.header()`.
 		headers: authHeader === undefined ? {} : { authorization: authHeader },
 		method: 'POST',
+		mcpTokenId: undefined,
 		originalUrl: '/mcp-server/http',
 		ip: '203.0.113.7',
 	});
@@ -60,12 +66,23 @@ const context: SecurityContext = {
 	tokenScopes: ['workflow:read'],
 };
 
+/** A context from n8n's own authorization server, which owns the local consents. */
+const localContext: SecurityContext = {
+	...context,
+	subjectClaim: {
+		sourceId: SYSTEM_TRUSTED_SOURCE_ID,
+		issuer: 'http://localhost:5678',
+		subject: 'user-123',
+	},
+};
+
 let mcpServerApiKeyService: Mocked<McpServerApiKeyService>;
 let mcpProtectedResource: Mocked<McpProtectedResource>;
 let admission: Mocked<ResourceAdmission>;
 let userRepository: Mocked<UserRepository>;
-let telemetry: Mocked<Telemetry>;
+let telemetry: Mocked<TelemetryProxy>;
 let logger: Mocked<Logger>;
+let clientUsage: Mocked<OAuthClientUsageService>;
 let service: McpServerMiddlewareService;
 
 describe('McpServerMiddlewareService', () => {
@@ -76,8 +93,10 @@ describe('McpServerMiddlewareService', () => {
 		}) as Mocked<McpProtectedResource>;
 		admission = mock<ResourceAdmission>();
 		userRepository = mock<UserRepository>();
-		telemetry = mockInstance(Telemetry);
+		telemetry = mockInstance(TelemetryProxy);
+		telemetry.isEnabled.mockReturnValue(true);
 		logger = mock<Logger>();
+		clientUsage = mock<OAuthClientUsageService>();
 
 		service = new McpServerMiddlewareService(
 			mcpServerApiKeyService,
@@ -85,8 +104,14 @@ describe('McpServerMiddlewareService', () => {
 			admission,
 			userRepository,
 			jwtService,
-			telemetry,
+			new McpConnectionTelemetry(
+				new EventService(),
+				telemetry,
+				mcpProtectedResource,
+				instanceSettings,
+			),
 			logger,
+			clientUsage,
 		);
 	});
 
@@ -142,12 +167,13 @@ describe('McpServerMiddlewareService', () => {
 				params: { clientInfo: { name: 'Claude', version: '1.0.0' } },
 			});
 
-			expect(telemetry.track).toHaveBeenCalledWith('User connected to MCP server', {
+			expect(telemetry.track).toHaveBeenCalledWith(CONNECTION_EVENT, {
+				request_category: 'initialize',
 				mcp_connection_status: 'error',
 				error: 'MCP access is disabled',
 				http_status: 404,
-				client_name: 'Claude',
-				client_version: '1.0.0',
+				client_name: 'claude',
+				client_version: '1.0',
 			});
 		});
 
@@ -174,6 +200,33 @@ describe('McpServerMiddlewareService', () => {
 			expect(next).not.toHaveBeenCalled();
 		};
 
+		it('still answers the challenge when telemetry fails', async () => {
+			telemetry.track.mockImplementationOnce(() => {
+				throw new Error('offline');
+			});
+			const { res, next } = await run(undefined);
+			expectUnauthorized(res, next, 'Unauthorized: Authorization header not sent');
+		});
+
+		it('reports a signed-out GET probe without starting an OAuth attempt', async () => {
+			const req = mockReqWith(undefined);
+			req.method = 'GET';
+			const res = mockRes();
+			const next = vi.fn();
+
+			await service.getAuthMiddleware()(req, res, next);
+
+			expectUnauthorized(res, next, 'Unauthorized: Authorization header not sent');
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				CONNECTION_EVENT,
+				expect.objectContaining({
+					request_category: 'get_probe',
+					reason: 'missing_authorization_header',
+				}),
+			);
+		});
+
 		describe('a header without a bearer', () => {
 			it('refuses a missing header with no-credential and keeps the telemetry', async () => {
 				const { res, next } = await run(undefined);
@@ -186,7 +239,8 @@ describe('McpServerMiddlewareService', () => {
 					expect.objectContaining({ reason: 'no-credential' }),
 				);
 				expectUnauthorized(res, next, 'Unauthorized: Authorization header not sent');
-				expect(telemetry.track).toHaveBeenCalledWith('User connected to MCP server', {
+				expect(telemetry.track).toHaveBeenCalledWith(CONNECTION_EVENT, {
+					request_category: 'other',
 					mcp_connection_status: 'error',
 					http_status: 401,
 					error: 'Unauthorized',
@@ -215,7 +269,7 @@ describe('McpServerMiddlewareService', () => {
 					`Unauthorized: Invalid authorization header format - ${problem}`,
 				);
 				expect(telemetry.track).toHaveBeenCalledWith(
-					'User connected to MCP server',
+					CONNECTION_EVENT,
 					expect.objectContaining({
 						reason: 'invalid_bearer_format',
 						auth_type: 'unknown',
@@ -266,6 +320,49 @@ describe('McpServerMiddlewareService', () => {
 				expect(logger.info).not.toHaveBeenCalled();
 			});
 
+			it('records the use of a local OAuth client grant once the endpoint served the request', async () => {
+				admission.admit.mockResolvedValue({ ok: true, context: localContext });
+				const token = jwt.sign(
+					{ iss: 'http://localhost:5678', sub: 'user-123', jti: 'token-1' },
+					'any-secret',
+				);
+
+				const { req, res, next } = await run(`Bearer ${token}`);
+
+				expect(next).toHaveBeenCalled();
+				expect(req.mcpTokenId).toBe('token-1');
+				expect(clientUsage.recordUseWhenServed).toHaveBeenCalledWith(res, {
+					userId: 'user-123',
+					clientId: 'client-abc',
+					tokenId: 'token-1',
+					accessToken: token,
+				});
+			});
+
+			it('does not record local grant use for a token without a token id', async () => {
+				admission.admit.mockResolvedValue({ ok: true, context: localContext });
+				const token = jwt.sign({ iss: 'http://localhost:5678', sub: 'user-123' }, 'any-secret');
+
+				const { req, next } = await run(`Bearer ${token}`);
+
+				expect(next).toHaveBeenCalled();
+				expect(req.mcpTokenId).toBeUndefined();
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
+			it('does not record local grant use for a token from an external trusted source', async () => {
+				const token = jwt.sign(
+					{ iss: 'https://idp.example', sub: 'idp-alice', jti: 'token-1' },
+					'any-secret',
+				);
+
+				const { req, next } = await run(`Bearer ${token}`);
+
+				expect(next).toHaveBeenCalled();
+				expect(req.mcpTokenId).toBeUndefined();
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
 			it('keeps what earlier middleware put on the operation context', async () => {
 				const req = mockReqWith(`Bearer ${signIssuerToken('https://idp.example')}`);
 				const earlier = { trx: mock<Transaction>() };
@@ -299,8 +396,9 @@ describe('McpServerMiddlewareService', () => {
 					withoutClient,
 				);
 				expectUnauthorized(res, next, 'Unauthorized: not-an-access-token');
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
 				expect(telemetry.track).toHaveBeenCalledWith(
-					'User connected to MCP server',
+					CONNECTION_EVENT,
 					expect.objectContaining({
 						reason: 'invalid_token',
 						auth_type: 'oauth',
@@ -320,8 +418,9 @@ describe('McpServerMiddlewareService', () => {
 					context,
 				);
 				expectUnauthorized(res, next, 'Unauthorized: unknown-subject');
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
 				expect(telemetry.track).toHaveBeenCalledWith(
-					'User connected to MCP server',
+					CONNECTION_EVENT,
 					expect.objectContaining({ reason: 'user_not_found', auth_type: 'oauth' }),
 				);
 			});
@@ -348,7 +447,7 @@ describe('McpServerMiddlewareService', () => {
 					expect(admission.challenge).toHaveBeenCalledWith(refused);
 					expectUnauthorized(res, next, `Unauthorized: ${reason}`);
 					expect(telemetry.track).toHaveBeenCalledWith(
-						'User connected to MCP server',
+						CONNECTION_EVENT,
 						expect.objectContaining({
 							reason: telemetryReason,
 							auth_type: 'oauth',
@@ -433,7 +532,7 @@ describe('McpServerMiddlewareService', () => {
 				});
 				expectUnauthorized(res, next, 'Unauthorized');
 				expect(telemetry.track).toHaveBeenCalledWith(
-					'User connected to MCP server',
+					CONNECTION_EVENT,
 					expect.objectContaining({ reason: 'invalid_token', auth_type: 'api_key' }),
 				);
 				expect(logger.warn).toHaveBeenCalledTimes(1);
@@ -461,7 +560,7 @@ describe('McpServerMiddlewareService', () => {
 				expect(admission.admit).toHaveBeenCalled();
 				expectUnauthorized(res, next, 'Unauthorized: unknown-issuer');
 				expect(telemetry.track).toHaveBeenCalledWith(
-					'User connected to MCP server',
+					CONNECTION_EVENT,
 					expect.objectContaining({
 						reason: 'invalid_token',
 						auth_type: 'unknown',
@@ -502,15 +601,45 @@ describe('McpServerMiddlewareService', () => {
 			});
 		});
 
-		it('should track telemetry with client info from request body', async () => {
-			await run(undefined, { params: { clientInfo: { name: 'test-client', version: '1.0.0' } } });
+		it('keeps request data and verification errors out of telemetry', async () => {
+			mcpServerApiKeyService.verifyApiKey.mockResolvedValueOnce({
+				user: null,
+				context: {
+					reason: 'invalid_token',
+					auth_type: 'api_key',
+					error_details: 'private diagnostic',
+				},
+			});
+			const { res, next } = await run('Bearer test-credential', {
+				method: 'initialize',
+				params: {
+					clientInfo: { name: 'https://client.example', version: { code: 'private' } },
+					_meta: { [MCP_PROTOCOL_VERSION_META_KEY]: '203.0.113.7' },
+				},
+			});
 
-			expect(telemetry.track).toHaveBeenCalledWith('User connected to MCP server', {
+			expectUnauthorized(res, next, 'Unauthorized: private diagnostic');
+			expect(telemetry.track.mock.calls[0][1]).toEqual({
+				request_category: 'initialize',
 				mcp_connection_status: 'error',
 				http_status: 401,
 				error: 'Unauthorized',
-				client_name: 'test-client',
-				client_version: '1.0.0',
+				client_name: 'other',
+				auth_type: 'api_key',
+				reason: 'invalid_token',
+				error_details: 'invalid_token',
+			});
+		});
+
+		it('should track telemetry with client info from request body', async () => {
+			await run(undefined, { params: { clientInfo: { name: 'test-client', version: '1.0.0' } } });
+
+			expect(telemetry.track).toHaveBeenCalledWith(CONNECTION_EVENT, {
+				request_category: 'other',
+				mcp_connection_status: 'error',
+				http_status: 401,
+				error: 'Unauthorized',
+				client_name: 'other',
 				auth_type: 'unknown',
 				error_details: 'Authorization header not sent',
 				reason: 'missing_authorization_header',
@@ -534,12 +663,13 @@ describe('McpServerMiddlewareService', () => {
 			});
 
 			expectUnauthorized(res, next, 'Unauthorized: Authorization header not sent');
-			expect(telemetry.track).toHaveBeenCalledWith('User connected to MCP server', {
+			expect(telemetry.track).toHaveBeenCalledWith(CONNECTION_EVENT, {
+				request_category: 'discover',
 				mcp_connection_status: 'error',
 				http_status: 401,
 				error: 'Unauthorized',
-				client_name: 'Claude',
-				client_version: '3.0.0',
+				client_name: 'claude',
+				client_version: '3.0',
 				protocol_version: '2026-07-28',
 				auth_type: 'unknown',
 				error_details: 'Authorization header not sent',

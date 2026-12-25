@@ -3,7 +3,7 @@
 /* eslint-disable n8n-local-rules/no-interpolation-in-regular-string -- `${...}` is literal corpus data, not a template */
 
 import * as Helpers from './helpers';
-import { createRunExecutionData } from '../src';
+import { createRunExecutionData, ExpressionError } from '../src';
 import type { IExecuteData } from '../src/interfaces';
 import { Workflow } from '../src/workflow';
 
@@ -250,8 +250,6 @@ describe('Expression — compatibility corpus', () => {
 		$secrets: { vault: { token: 'placeholder' } },
 		$pageCount: 2,
 	};
-
-	const ENGINE = process.env.N8N_EXPRESSION_ENGINE ?? 'vm';
 
 	const evaluate = (expr: string) =>
 		expression.getParameterValue(
@@ -834,6 +832,7 @@ describe('Expression — compatibility corpus', () => {
 			'={{ $("Rates").isExecuted ? $("Rates").last().json.cardId : "not run" }}',
 			'c2',
 		],
+		['Number.format() with an invalid locale', "={{ (1234.5678).format('0,0.00') }}", undefined],
 	];
 
 	it.each(CASES)('%s', (_name, expr, want) => {
@@ -880,19 +879,20 @@ describe('Expression — compatibility corpus', () => {
 		['"}}"', '={{ "}}" }}'],
 		['"{{" + "}}"', '={{ "{{" + "}}" }}'],
 		['literal {{ }} braces? {{ 1 + 1', '=literal {{ }} braces? {{ 1 + 1 }}'],
-		['dot URL path segment', '={{ toPathSegment("..") }}'],
 	];
 
 	it.each(REJECTED)('rejects: %s', (_name, expr) => {
 		expect(() => evaluate(expr)).toThrow();
 	});
 
-	// ── known engine divergences ──────────────────────────────────────────
-	const ENGINE_DIVERGENCES: Array<[string, string, unknown, unknown]> = [
-		['Number.format()', "={{ (1234.5678).format('0,0.00') }}", undefined, '1234.5678'],
+	// ── URL path segments that toPathSegment must refuse ─────────────────
+	const REJECTED_PATH_SEGMENTS: Array<[string, string]> = [
+		['dot URL path segment', '={{ toPathSegment("..") }}'],
+		['URL path segment that cannot be encoded (string)', '=/items/{{ toPathSegment("\\ud800") }}'],
+		['URL path segment that cannot be encoded (object)', '={{ toPathSegment({ toString: 1 }) }}'],
 	];
 
-	it.each(ENGINE_DIVERGENCES)('divergent: %s', (_name, expr, legacyWant, vmWant) => {
-		expect(evaluate(expr)).toStrictEqual(ENGINE === 'legacy' ? legacyWant : vmWant);
+	it.each(REJECTED_PATH_SEGMENTS)('rejects: %s', (_name, expr) => {
+		expect(() => evaluate(expr)).toThrow(ExpressionError);
 	});
 });

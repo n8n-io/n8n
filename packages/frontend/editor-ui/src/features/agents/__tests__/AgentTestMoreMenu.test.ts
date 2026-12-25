@@ -29,6 +29,10 @@ const { clipboardCopy, getThreadDetail, routerResolve, showError, showMessage } 
 );
 
 const pushListeners = new Set<(event: PushMessage) => void>();
+vi.mock('../composables/useAgentsN8nChatVariantC', () => ({
+	n8nChatOriginLabelKey: () => 'agentSessions.origin.n8nChat',
+}));
+
 vi.mock('@/app/stores/pushConnection.store', () => ({
 	usePushConnectionStore: () => ({
 		pushConnect: vi.fn(),
@@ -169,7 +173,7 @@ const defaultProps = {
 	isExporting: false,
 	isDeletingSession: false,
 	canDeleteSession: true,
-	getConversationMarkdown: function getConversationMarkdown() {
+	getConversationMarkdown: async function getConversationMarkdown() {
 		return '**User:**\n\nHello';
 	},
 } satisfies MenuProps;
@@ -258,7 +262,7 @@ describe('AgentTestMoreMenu', function describeMenu() {
 	});
 
 	it('does not copy an empty conversation', async function skipsEmptyConversation() {
-		const wrapper = mountMenu({ getConversationMarkdown: vi.fn().mockReturnValue('') });
+		const wrapper = mountMenu({ getConversationMarkdown: vi.fn().mockResolvedValue('') });
 
 		getDropdown(wrapper).vm.$emit('select', 'copy-conversation');
 		await flushPromises();

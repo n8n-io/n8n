@@ -18,7 +18,6 @@ import { UserError } from '@n8n/errors';
 
 import { registerSkillUsage } from '@/modules/agents/register-skill-usage';
 import { AgentPublishService } from '@/modules/agents/agent-publish.service';
-import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
 import { AgentSkillsService } from '@/modules/agents/agent-skills.service';
 import { AgentTaskService } from '@/modules/agents/agent-task.service';
@@ -71,7 +70,6 @@ describe('Agent skills in the skills module', () => {
 
 	beforeAll(async () => {
 		mockInstance(Telemetry);
-		mockInstance(AgentRuntimeCacheService);
 		mockInstance(AgentTaskService).requestReconcile.mockResolvedValue(undefined);
 		const validation = mockInstance(AgentValidationService);
 		validation.validateAgentEntityConfiguration.mockResolvedValue({ status: 'valid', issues: [] });
@@ -754,7 +752,7 @@ describe('Agent skills in the skills module', () => {
 		expect(await findSkill(refs![0].id)).toMatchObject({ projectId: project.id, source: 'agent' });
 
 		// The skill belongs to the project, so it outlives the agent.
-		await agentsService.delete(agent.id, project.id);
+		await agentsService.delete(agent.id, owner, project.id);
 		expect(await findSkill(refs![0].id)).not.toBeNull();
 	});
 });

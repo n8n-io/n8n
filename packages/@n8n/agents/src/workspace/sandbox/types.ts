@@ -1,4 +1,5 @@
 import type { CreateSandboxFromImageParams } from '@daytona/sdk';
+import type { SandboxVolumeRequest } from '@n8n/sandbox-client';
 
 import type { BaseFilesystemOptions } from '../filesystem/base-filesystem';
 import type {
@@ -64,6 +65,8 @@ export interface DisabledSandboxConfig extends SandboxConfigBase {
 
 export interface EnabledSandboxConfigBase extends SandboxConfigBase {
 	enabled: true;
+	/** Outbound network policy. When omitted, keep the provider's current behavior. */
+	egress?: 'none' | 'public';
 	/**
 	 * When true, the provider deletes the sandbox once it goes idle instead of leaving it
 	 * stopped. Used for throwaway sandboxes (e.g. eval runs) so they don't accumulate.
@@ -102,6 +105,7 @@ export interface N8nSandboxConfig extends EnabledSandboxConfigBase {
 	 * generates a random id, which no other process can rediscover later.
 	 */
 	id?: string;
+	volumes?: SandboxVolumeRequest[];
 }
 
 export type SandboxConfig = DisabledSandboxConfig | DaytonaSandboxConfig | N8nSandboxConfig;

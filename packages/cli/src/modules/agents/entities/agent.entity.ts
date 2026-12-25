@@ -5,6 +5,7 @@ import {
 	JsonColumn,
 	Project,
 	TagEntity,
+	WorkflowEntity,
 	User,
 	WithTimestampsAndStringId,
 } from '@n8n/db';
@@ -43,7 +44,12 @@ export function isProjectAgent<T extends Pick<Agent, 'projectId'>>(
 }
 
 @Entity({ name: 'agents' })
+@Index('IDX_agents_project_folder', ['projectId', 'parentFolderId'])
+@Index(['approvalWorkflowId'])
 export class Agent extends WithTimestampsAndStringId {
+	@Column({ type: 'varchar', length: 36, nullable: true })
+	parentFolderId: string | null;
+
 	@Column({ type: 'varchar', length: 128 })
 	name: string;
 
@@ -62,6 +68,17 @@ export class Agent extends WithTimestampsAndStringId {
 	 */
 	@Column({ type: 'varchar', length: 16, default: 'project' })
 	scope: AgentScope;
+
+	/** Private backing workflow for channel approval executions. It has no user shares. */
+	@Column({ type: 'varchar', length: 36, nullable: true })
+	approvalWorkflowId: string | null;
+
+	@ManyToOne(() => WorkflowEntity, { onDelete: 'RESTRICT', nullable: true })
+	@JoinColumn({
+		name: 'approvalWorkflowId',
+		foreignKeyConstraintName: 'FK_agent_approval_execution_owner',
+	})
+	approvalWorkflow?: Relation<WorkflowEntity> | null;
 
 	@JsonColumn({ nullable: true, default: null })
 	schema: StoredAgentConfig | null;
@@ -90,6 +107,10 @@ export class Agent extends WithTimestampsAndStringId {
 	@Column({ default: false })
 	availableInMCP: boolean;
 
+	/** Whether the owner shares this agent's traces with the n8n team. */
+	@Column({ default: false })
+	collectTraces: boolean;
+
 	/** An archived agent is unpublished, hidden from lists and read-only until a user restores it. */
 	@Column({ default: false })
 	isArchived: boolean;
@@ -115,16 +136,15 @@ export class Agent extends WithTimestampsAndStringId {
 
 	/**
 	 * The identity this agent acts as. Today it is always a service account.
-	 * Null for an instance agent, and for an agent created while agent service
-	 * accounts were off.
+	 * Every agent has one. The identity cannot be deleted while the agent exists.
 	 */
 	@Index({ unique: true, where: '"identityId" IS NOT NULL' })
-	@Column({ type: 'uuid', nullable: true })
-	identityId: string | null;
+	@Column({ type: 'uuid' })
+	identityId: string;
 
-	@ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+	@ManyToOne(() => User, { nullable: false, onDelete: 'RESTRICT' })
 	@JoinColumn({ name: 'identityId', foreignKeyConstraintName: 'FK_agents_identity' })
-	identity?: Relation<User> | null;
+	identity?: Relation<User>;
 
 	/** Draft revision. Fenced saves advance it to reject stale draft writes. */
 	@Column({ type: 'int', default: 0 })
@@ -133,6 +153,14 @@ export class Agent extends WithTimestampsAndStringId {
 	/** Changes on publication and live connection edits, independently of draft saves. */
 	@Column({ type: 'int', default: 0 })
 	publicationRevision: number;
+
+	/**
+	 * Advances on each change that makes cached runtimes stale (config, skills,
+	 * knowledge, dependencies, integrations). A process compares it on a cache
+	 * hit, so a lost invalidation message cannot keep an old runtime alive.
+	 */
+	@Column({ type: 'int', default: 0 })
+	runtimeRevision: number;
 
 	/**
 	 * Agent tags, read through the `agents_tags` join table. Unidirectional:

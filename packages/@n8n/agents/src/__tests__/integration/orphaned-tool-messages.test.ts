@@ -1,5 +1,5 @@
 import { expect, it, afterEach } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { describeIf, getModel, createInMemoryAgentMemory } from './helpers';
 import { Agent, Memory, Tool } from '../../index';

@@ -7,6 +7,7 @@ import { mock } from 'vitest-mock-extended';
 import { CodeSandboxBackend } from '../code-sandbox-backend';
 import { CodeSandboxModule } from '../code-sandbox.module';
 import { InvalidCodeSandboxConfigError } from '../errors/invalid-code-sandbox-config.error';
+import { ScopeClient } from '../scope-client';
 
 describe('CodeSandboxModule', () => {
 	beforeEach(() => {
@@ -18,7 +19,10 @@ describe('CodeSandboxModule', () => {
 		const config = mock<CodeSandboxConfig>({
 			url: 'https://code-sandbox.example.com',
 			apiKey: 'secret',
+			jsRuntimeVolumeUrl: '',
 		});
+
+		Container.set(ScopeClient, mock<ScopeClient>());
 
 		new CodeSandboxModule(mockLogger(), config).start();
 
@@ -26,7 +30,7 @@ describe('CodeSandboxModule', () => {
 	});
 
 	it('fails to start with an invalid config', () => {
-		const config = mock<CodeSandboxConfig>({ url: '', apiKey: '' });
+		const config = mock<CodeSandboxConfig>({ url: '', apiKey: '', jsRuntimeVolumeUrl: '' });
 		const module = new CodeSandboxModule(mockLogger(), config);
 		const set = vi.spyOn(Container, 'set');
 

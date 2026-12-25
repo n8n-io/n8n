@@ -1,0 +1,84 @@
+diff --git a/lib/install.js b/lib/install.js
+index 51839cc..14b9c29 100644
+--- a/lib/install.js
++++ b/lib/install.js
+@@ -64,13 +64,13 @@ function place_binary_authenticated(opts, targetDir, callback) {
+         log.info('install', `unpacking ${entry.path}`);
+       };
+ 
+-      dataStream.pipe(extract(targetDir, countExtractions))
+-        .on('error', (e) => {
+-          callback(e);
+-        })
+-        .on('close', () => {
++      extractStream(dataStream, targetDir, countExtractions)
++        .then(() => {
+           log.info('install', `extracted file count: ${extractions}`);
+           callback();
++        })
++        .catch((e) => {
++          callback(e);
+         });
+     });
+   } catch (e) {
+@@ -135,25 +135,14 @@ function place_binary(uri, targetDir, opts, callback) {
+         throw new Error(`response status ${res.status} ${res.statusText} on ${sanitized}`);
+       }
+       const dataStream = res.body;
++      let extractions = 0;
++      const countExtractions = (entry) => {
++        extractions += 1;
++        log.info('install', `unpacking ${entry.path}`);
++      };
+ 
+-      return new Promise((resolve, reject) => {
+-        let extractions = 0;
+-        const countExtractions = (entry) => {
+-          extractions += 1;
+-          log.info('install', `unpacking ${entry.path}`);
+-        };
+-
+-        dataStream.pipe(extract(targetDir, countExtractions))
+-          .on('error', (e) => {
+-            reject(e);
+-          });
+-        dataStream.on('end', () => {
+-          resolve(`extracted file count: ${extractions}`);
+-        });
+-        dataStream.on('error', (e) => {
+-          reject(e);
+-        });
+-      });
++      return extractStream(dataStream, targetDir, countExtractions)
++        .then(() => `extracted file count: ${extractions}`);
+     })
+     .then((text) => {
+       if (text && text.authenticated) {
+@@ -168,11 +157,12 @@ function place_binary(uri, targetDir, opts, callback) {
+     });
+ }
+ 
+-function extract(to, onentry) {
++function extractStream(input, to, onentry) {
+   return tar.extract({
+     cwd: to,
+     strip: 1,
+-    onentry
++    input,
++    onEntry: onentry
+   });
+ }
+ 
+@@ -197,9 +187,9 @@ function extract_from_local(from, targetDir, callback) {
+     callback();
+   }
+ 
+-  fs.createReadStream(from).pipe(extract(targetDir, countExtractions))
+-    .on('close', afterExtract)
+-    .on('error', afterExtract);
++  extractStream(fs.createReadStream(from), targetDir, countExtractions)
++    .then(() => afterExtract())
++    .catch(afterExtract);
+ }
+ 
+ function do_build(gyp, argv, callback) {

@@ -11,43 +11,19 @@ See the [self-healing contract](../../../cli/src/modules/instance-ai/self-healin
 
 `default@1` is the standard profile. It has no skill variants.
 
-`concise@1` (INS-1195) keeps every `default@1` policy and skill. It changes only
-the system prompt version, which selects a different `## Communication Style`
-block: sentence-level limits, one concrete next step, light formatting, and a
-worked example. Each published system prompt version binds one style block
-through `createSystemPromptRenderer`, so the general prompt body holds no
-profile-specific conditions.
-
-Measured against `default@1` over three runs each of the LangTracer case
-`response-style-verbose-recap` (baseline suite, `response-style` tier): 30% less
-emitted text, roughly half the bold and bullet density, and the share of
-sentences longer than 20 words down from 18% to 15%. That case grades whichever
-profile the lane runs, so set `N8N_EVAL_PROMPT_VERSION=concise@1` to measure
-this arm.
-
-The PostHog flag `124_instance_ai_concise_style` assigns `concise@1` to a user.
-The flag is off by default. Its enabled arm is `variant`.
-
 ## Selection and recovery
 
-The version is the first of: the request's `promptVersion` for this turn, the
-version already selected for the thread (both share one slot, so a request pin
-replaces the thread's), the instance-wide operator pin
-`N8N_INSTANCE_AI_PROMPT_VERSION`, then `concise@1` when the concise style flag
-is on. Otherwise selection uses `default@1`. The flag is read again on each user
-turn, and checkpoints do not store it.
-
-The operator pin is instance-wide so the two system prompts never fragment the
-prompt cache within one instance. An unknown pin fails the run instead of
-silently serving the default profile; the rest of n8n is unaffected.
+A request's `promptVersion` replaces the thread's selected version. If neither
+specifies a version, the backend uses `N8N_INSTANCE_AI_PROMPT_VERSION`. If the
+setting is empty, it uses `default@1`. If the operator pin is unavailable,
+the backend logs a warning and uses `default@1`.
 
 Internal follow-ups retain the selected version. Checkpoints store the request
 pin in `persistence.hostMetadata.promptVersion`. They do not store the operator
-pin or the experiment assignment, so a resumed run derives those again. Change
-or remove `N8N_INSTANCE_AI_PROMPT_VERSION` while a run is suspended, and the
-resumed run uses the new value. If a stored version is no longer registered
+pin. If you change or remove `N8N_INSTANCE_AI_PROMPT_VERSION` while a run is
+suspended, the resumed run uses the new value. If a stored version is no longer registered
 after deployment, recovery selects the default profile and records `fallbackFrom`.
-An unknown explicit request pin is rejected instead of silently falling back.
+The backend rejects unknown versions in new requests.
 
 ## Define a variant
 
@@ -78,7 +54,6 @@ From this package:
 
 ```sh
 pnpm prompts:print --profile default@1
-pnpm prompts:print --profile concise@1
 ```
 
 The output contains the system prompt, selected skill bodies, and a manifest.
@@ -91,7 +66,7 @@ Traces include `prompt_configuration` and the rendered `system_prompt_hash`.
 Thread status includes `promptConfiguration` with the selected version and skill
 hash. Both include fallback information when available.
 
-Trace metadata also includes `prompt_version`, such as `concise@1`, for
+Trace metadata also includes `prompt_version`, such as `default@1`, for
 filtering. The same property is sent with `instance_ai_run_finished`,
 `Builder sent message`, `Builder satisfied user intent`, and
 `Builder generation errored`. It identifies the resolved profile for that run,
@@ -109,28 +84,21 @@ Keep pinned case files local while the LangTracer case-write contract does not
 carry their version field. Existing suites can use the runner's environment
 override without changing their stored cases.
 
-## Active skills and compaction
+## Loaded skills and compaction
 
-The agents SDK retains loaded skill IDs outside the conversation text. It renders
-their current bodies in a cached instruction block, so memory compaction can
-remove large tool results without removing the active instructions.
+`load_skill` returns the skill body once, as a plain tool result. The SDK does not
+track or persist active-skill state, and it does not inject the body again. The
+body stays in conversation history as the `load_skill` result. When memory compaction
+removes the tool result, the model must call `load_skill` again to get the body.
 
-Checkpoints retain the IDs. Memory backends can implement `BuiltMemory.skillState`
-to retain them across separate runs. The in-memory backend and Instance AI's
-database adapter provide this store. It is scoped by thread, resource, and agent.
-Custom memory backends need this optional store for cross-run retention after
-compaction. Resumes always load content from the selected catalog; removed skills
-are dropped, and a changed version replaces the old body.
-
-Tools that inline skill guidance should use `ToolContext.loadSkill`. This activates
-the selected skill and avoids persisting another copy of its instructions in a
-tool result. Ordinary tool output remains untrusted data for memory extraction.
+Tools that need skill guidance tell the model to call `load_skill`. They do not
+load the skill themselves.
 
 ## Roll back or remove a profile
 
 Switch the assignment to default for new user messages. Internal follow-ups keep
 their selected version until that user turn ends. New turns resolve the assignment
-again, and active IDs load their bodies from the newly selected catalog.
+again, and later `load_skill` calls read from the newly selected catalog.
 
 To retire a version, remove its profile entry after deciding whether existing
 checkpoints may use the default fallback. Remove unreferenced variants and

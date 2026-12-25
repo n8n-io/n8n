@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { BaseTextKey } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
-import { N8nButton, N8nHeading, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 const router = useRouter();
 
 const props = defineProps<{
@@ -25,9 +25,9 @@ function onButtonClick() {
 		<N8nIcon icon="triangle-alert" :class="$style.icon" />
 		<div :class="$style.message">
 			<div>
-				<N8nHeading size="2xlarge">
+				<N8nText step="2xl">
 					{{ i18n.baseText(messageKey) }}
-				</N8nHeading>
+				</N8nText>
 			</div>
 			<div>
 				<N8nText v-if="errorCode" size="large">

@@ -16,6 +16,7 @@ function setup() {
 	const agents = mock<Dependencies[1]>();
 	const defaultModel = mock<Dependencies[2]>();
 	const agentResponseMapper = mock<Dependencies[3]>();
+	const knowledge = mock<Dependencies[4]>();
 	settings.assertEnabled.mockResolvedValue(undefined);
 	defaultModel.resolve.mockResolvedValue(null);
 	agents.createOrAdopt.mockResolvedValue({
@@ -39,8 +40,14 @@ function setup() {
 		configHash: 'mapped-hash',
 		versionId: 'v1',
 	} as never);
-	const service = new AgentDraftService(settings, agents, defaultModel, agentResponseMapper);
-	return { service, settings, agents, defaultModel, agentResponseMapper };
+	const service = new AgentDraftService(
+		settings,
+		agents,
+		defaultModel,
+		agentResponseMapper,
+		knowledge,
+	);
+	return { service, settings, agents, defaultModel, agentResponseMapper, knowledge };
 }
 
 const user = mock<User>({ id: 'user-1' });
@@ -245,7 +252,47 @@ describe('AgentDraftService', () => {
 		});
 		vi.mocked(userHasScopes).mockResolvedValue(false);
 		await expect(service.deleteDraft(user, 'project-1', 'agent-1')).rejects.toThrow(ForbiddenError);
-		expect(agents.delete).toHaveBeenCalledExactlyOnceWith('agent-1', 'project-1');
+		expect(agents.delete).toHaveBeenCalledExactlyOnceWith('agent-1', user, 'project-1');
 		expect(agents.createOrAdopt).not.toHaveBeenCalled();
+	});
+
+	describe('attachKnowledgeFiles', () => {
+		const files = [{ fileName: 'faq.md', content: '# FAQ' }];
+
+		it('stores the files and returns the stored count', async () => {
+			const { service, knowledge } = setup();
+			knowledge.uploadTextFiles.mockResolvedValue([mock(), mock()]);
+
+			const stored = await service.attachKnowledgeFiles(user, 'project-1', 'agent-1', files);
+
+			expect(stored).toBe(2);
+			expect(userHasScopes).toHaveBeenCalledWith(user, ['agent:update'], false, {
+				projectId: 'project-1',
+			});
+			expect(knowledge.uploadTextFiles).toHaveBeenCalledExactlyOnceWith(
+				'agent-1',
+				'project-1',
+				files,
+			);
+		});
+
+		it('refuses a user who cannot update agents in the project', async () => {
+			const { service, knowledge } = setup();
+			vi.mocked(userHasScopes).mockResolvedValue(false);
+
+			await expect(
+				service.attachKnowledgeFiles(user, 'project-1', 'agent-1', files),
+			).rejects.toThrow(ForbiddenError);
+			expect(knowledge.uploadTextFiles).not.toHaveBeenCalled();
+		});
+
+		it('propagates upload errors', async () => {
+			const { service, knowledge } = setup();
+			knowledge.uploadTextFiles.mockRejectedValue(new Error('too large'));
+
+			await expect(
+				service.attachKnowledgeFiles(user, 'project-1', 'agent-1', files),
+			).rejects.toThrow('too large');
+		});
 	});
 });

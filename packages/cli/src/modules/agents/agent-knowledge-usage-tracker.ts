@@ -1,10 +1,12 @@
+import { TelemetryProxy } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { smartDecimal } from '@n8n/utils/number/smart-decimal';
 
-import type { AgentRunTelemetryType } from '@/interfaces';
-import { Telemetry } from '@/telemetry';
+import type { KnowledgePreparationWait } from '@/modules/knowledge/knowledge-retriever';
+
+import type { AgentRunTelemetryType } from './agent-telemetry.types';
 
 export type KnowledgeToolCall = 'file_find' | 'file_search' | 'file_read' | 'vector_store_search';
 
@@ -12,16 +14,27 @@ export type KnowledgeToolCall = 'file_find' | 'file_search' | 'file_read' | 'vec
  * A failed call sends no knowledge content, so it has no characters to count.
  * `readFile` is the file that a successful read used, with its upload time.
  * `searchDurationMs`, `emptySearch` and `errorType` describe search calls only.
+ * `preparationWait` is set when a file call reached the sandbox, also when it failed.
+ * `showedCollectionFile` is true when the output that the model sees shows at least one collection file.
+ * `targetedOnlyCollections` is true when every path that the failed call targeted is a collection path.
  */
 export type KnowledgeToolCallResult =
 	| {
 			failed: false;
 			contentChars: number;
+			showedCollectionFile?: boolean;
 			readFile?: { fileId: string; uploadedAt: string };
 			searchDurationMs?: number;
 			emptySearch?: boolean;
+			preparationWait?: KnowledgePreparationWait;
 	  }
-	| { failed: true; searchDurationMs?: number; errorType?: string };
+	| {
+			failed: true;
+			targetedOnlyCollections?: boolean;
+			searchDurationMs?: number;
+			errorType?: string;
+			preparationWait?: KnowledgePreparationWait;
+	  };
 
 type SearchKind = 'file' | 'vector_store';
 
@@ -50,6 +63,10 @@ export interface KnowledgeRunUsage {
 	vector_store_content_chars: number;
 	file_failed_count: number;
 	vector_store_failed_count: number;
+	collection_file_find_count: number;
+	collection_file_search_count: number;
+	collection_file_read_count: number;
+	collection_file_failed_count: number;
 }
 
 const usageKeyByCall: Record<KnowledgeToolCall, keyof KnowledgeRunUsage> = {
@@ -73,6 +90,12 @@ const failedKeyByCall: Record<KnowledgeToolCall, keyof KnowledgeRunUsage> = {
 	vector_store_search: 'vector_store_failed_count',
 };
 
+const showedCollectionFileKeyByCall: Partial<Record<KnowledgeToolCall, keyof KnowledgeRunUsage>> = {
+	file_find: 'collection_file_find_count',
+	file_search: 'collection_file_search_count',
+	file_read: 'collection_file_read_count',
+};
+
 /**
  * A run that never ends, for example after a crash, is dropped after this time.
  * It is far longer than any real run, so a long run keeps its counts.
@@ -87,6 +110,8 @@ interface TrackedRun {
 	/** Each file that the run read, by file id, with its upload time and the place of its first read call. */
 	readFiles: Map<string, { uploadedAt: number; toolCallOrder: number }>;
 	searches: Partial<Record<SearchKind, SearchStats>>;
+	/** The sandbox and mirror wait of each file call that reached the sandbox, with the place of the call. */
+	preparationWaits: Array<{ sandboxWaitMs: number; mirrorWaitMs: number; toolCallOrder: number }>;
 }
 
 /**
@@ -98,7 +123,7 @@ interface TrackedRun {
 export class AgentKnowledgeUsageTracker {
 	private readonly runs = new Map<string, TrackedRun>();
 
-	constructor(private readonly telemetry: Telemetry) {}
+	constructor(private readonly telemetry: TelemetryProxy) {}
 
 	sendRunUsage(
 		runId: string,
@@ -117,6 +142,7 @@ export class AgentKnowledgeUsageTracker {
 			...trackedRun.usage,
 			...fileAges(trackedRun, Date.now()),
 			...searchProperties(trackedRun),
+			...preparationWaitProperties(trackedRun),
 		});
 	}
 
@@ -138,6 +164,7 @@ export class AgentKnowledgeUsageTracker {
 			startedToolCalls: 0,
 			readFiles: new Map(),
 			searches: {},
+			preparationWaits: [],
 		};
 		const toolCallOrder = run.startedToolCalls++;
 		run.usage[usageKeyByCall[call]]++;
@@ -152,8 +179,15 @@ export class AgentKnowledgeUsageTracker {
 
 			if (result.failed) {
 				run.usage[failedKeyByCall[call]]++;
+				if (result.targetedOnlyCollections && call !== 'vector_store_search') {
+					run.usage.collection_file_failed_count++;
+				}
 			} else {
 				run.usage[contentKeyByCall[call]] += result.contentChars;
+				const showedCollectionFileKey = showedCollectionFileKeyByCall[call];
+				if (result.showedCollectionFile && showedCollectionFileKey) {
+					run.usage[showedCollectionFileKey]++;
+				}
 				if (result.readFile) {
 					recordReadFile(run, result.readFile, toolCallOrder);
 				}
@@ -162,6 +196,10 @@ export class AgentKnowledgeUsageTracker {
 			const searchKind = searchKindByCall[call];
 			if (searchKind && result.searchDurationMs !== undefined) {
 				recordSearch(run, searchKind, result);
+			}
+
+			if (result.preparationWait) {
+				run.preparationWaits.push({ ...result.preparationWait, toolCallOrder });
 			}
 
 			run.lastToolCallAt = Date.now();
@@ -286,6 +324,22 @@ function searchProperties({ searches: { file, vector_store: vectorStore } }: Tra
 	};
 }
 
+/** The waits of the first 25 file calls that reached the sandbox, in the order they started. Empty when none did. */
+function preparationWaitProperties({ preparationWaits }: TrackedRun) {
+	if (preparationWaits.length === 0) {
+		return {};
+	}
+
+	const firstWaits = [...preparationWaits]
+		.sort((a, b) => a.toolCallOrder - b.toolCallOrder)
+		.slice(0, 25);
+
+	return {
+		file_sandbox_wait_ms_first_25: firstWaits.map(({ sandboxWaitMs }) => sandboxWaitMs),
+		file_mirror_wait_ms_first_25: firstWaits.map(({ mirrorWaitMs }) => mirrorWaitMs),
+	};
+}
+
 function emptyUsage(): KnowledgeRunUsage {
 	return {
 		file_find_count: 0,
@@ -296,5 +350,9 @@ function emptyUsage(): KnowledgeRunUsage {
 		vector_store_content_chars: 0,
 		file_failed_count: 0,
 		vector_store_failed_count: 0,
+		collection_file_find_count: 0,
+		collection_file_search_count: 0,
+		collection_file_read_count: 0,
+		collection_file_failed_count: 0,
 	};
 }

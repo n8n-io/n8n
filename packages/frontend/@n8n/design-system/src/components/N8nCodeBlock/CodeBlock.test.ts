@@ -1,6 +1,7 @@
 import { fireEvent, render, waitFor } from '@testing-library/vue';
 import type * as ElementPlus from 'element-plus';
 import { ElNotification } from 'element-plus';
+import { nextTick } from 'vue';
 
 import CodeBlock from './CodeBlock.vue';
 
@@ -9,19 +10,20 @@ vi.mock('element-plus', async (importOriginal) => {
 	return { ...elementPlus, ElNotification: vi.fn() };
 });
 
-const writeText = vi.fn<Clipboard['writeText']>();
-
-function setClipboard(clipboard?: Pick<Clipboard, 'writeText'>) {
-	Object.defineProperty(navigator, 'clipboard', {
-		configurable: true,
-		value: clipboard,
-	});
-}
+// jsdom has no async Clipboard API, so copies go through the legacy `execCommand` fallback.
+const execCommand = vi.fn<(command: string) => boolean>();
+let copiedText: string | undefined;
 
 describe('N8nCodeBlock', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		setClipboard({ writeText });
+		copiedText = undefined;
+		execCommand.mockImplementation(() => {
+			copiedText = document.querySelector('textarea')?.value;
+			return true;
+		});
+		Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand });
+		Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
 	});
 
 	it('normalizes the language', () => {
@@ -29,6 +31,7 @@ describe('N8nCodeBlock', () => {
 			props: { code: 'const active = true;', language: ' TypeScript ' },
 		});
 		expect(container.querySelector('.hljs-keyword')).toHaveTextContent('const');
+		expect(container.querySelector('code')).toHaveClass('hljs', 'language-typescript');
 	});
 
 	it('escapes unknown languages', () => {
@@ -36,6 +39,7 @@ describe('N8nCodeBlock', () => {
 		const { container } = render(CodeBlock, { props: { code, language: 'unknown-language' } });
 		expect(container.querySelector('code')?.textContent).toBe(code);
 		expect(container.querySelector('code img')).toBeNull();
+		expect(container.querySelector('code')?.className).toBe('hljs');
 	});
 
 	it('renders highlighted code', () => {
@@ -45,6 +49,16 @@ describe('N8nCodeBlock', () => {
 
 		expect(container.querySelector('code')).toHaveTextContent('const active = true;');
 		expect(container.querySelector('.hljs-keyword')).toHaveTextContent('const');
+		expect(container.querySelector('code')).toHaveClass('hljs', 'language-typescript');
+	});
+
+	it('adds the language class for JSON', () => {
+		const { container } = render(CodeBlock, {
+			props: { code: '{"key": 1}', language: 'json' },
+		});
+
+		expect(container.querySelector('code')).toHaveClass('hljs', 'language-json');
+		expect(container.querySelector('.hljs-attr')).toHaveTextContent('"key"');
 	});
 
 	it('copies code and emits the copy event', async () => {
@@ -53,14 +67,17 @@ describe('N8nCodeBlock', () => {
 
 		await fireEvent.click(getByRole('button', { name: 'Copy code' }));
 
-		expect(writeText).toHaveBeenCalledWith(code);
+		expect(execCommand).toHaveBeenCalledWith('copy');
+		expect(copiedText).toBe(code);
 		expect(emitted('copy')).toEqual([[code]]);
 		expect(getByRole('button', { name: 'Copied to clipboard' })).toBeInTheDocument();
 		expect(ElNotification).not.toHaveBeenCalled();
 	});
 
 	it('reports copy failure without emitting a copy event', async () => {
-		writeText.mockRejectedValueOnce(new Error('Clipboard unavailable'));
+		execCommand.mockImplementationOnce(() => {
+			throw new Error('Clipboard unavailable');
+		});
 		const { emitted, getByRole } = render(CodeBlock, { props: { code: 'example' } });
 
 		await fireEvent.click(getByRole('button', { name: 'Copy code' }));
@@ -75,7 +92,9 @@ describe('N8nCodeBlock', () => {
 	it('clears success feedback when a later copy fails', async () => {
 		const { emitted, getByRole } = render(CodeBlock, { props: { code: 'example' } });
 		await fireEvent.click(getByRole('button', { name: 'Copy code' }));
-		writeText.mockRejectedValueOnce(new Error('Clipboard unavailable'));
+		execCommand.mockImplementationOnce(() => {
+			throw new Error('Clipboard unavailable');
+		});
 
 		await fireEvent.click(getByRole('button', { name: 'Copied to clipboard' }));
 
@@ -100,13 +119,9 @@ describe('N8nCodeBlock', () => {
 		}
 	});
 
-	it.each([
-		{ copyable: false, clipboard: { writeText } },
-		{ copyable: true, clipboard: undefined },
-	])('hides the copy action when unavailable', ({ copyable, clipboard }) => {
-		setClipboard(clipboard);
+	it('hides the copy action when the block is not copyable', () => {
 		const { queryByRole } = render(CodeBlock, {
-			props: { code: 'const active = true;', copyable },
+			props: { code: 'const active = true;', copyable: false },
 		});
 
 		expect(queryByRole('button', { name: 'Copy code' })).not.toBeInTheDocument();
@@ -134,5 +149,53 @@ describe('N8nCodeBlock', () => {
 
 		expect(emitted('update:collapsed')).toEqual([[false]]);
 		await waitFor(() => expect(getByRole('button', { name: 'Collapse code' })).toBeInTheDocument());
+	});
+
+	it('keeps the preview fade when the code fits', async () => {
+		const { container } = render(CodeBlock, {
+			props: { code: 'const active = true;' },
+		});
+		const pre = container.querySelector('pre');
+		if (!pre) throw new Error('Code block scroller was not rendered');
+
+		Object.defineProperty(pre, 'scrollHeight', { configurable: true, value: 80 });
+		Object.defineProperty(pre, 'clientHeight', { configurable: true, value: 280 });
+		Object.defineProperty(pre, 'scrollTop', { configurable: true, writable: true, value: 0 });
+		pre.dispatchEvent(new Event('scroll'));
+		await nextTick();
+
+		expect(pre).toHaveClass('previewFade');
+		expect(pre).not.toHaveAttribute('data-scroll-mask-top');
+		expect(pre).not.toHaveAttribute('data-scroll-mask-bottom');
+	});
+
+	it('sets the bottom fade while content remains and clears it at the end', async () => {
+		const { container } = render(CodeBlock, {
+			props: { code: 'const active = true;\n'.repeat(40) },
+		});
+		const pre = container.querySelector('pre');
+		if (!pre) throw new Error('Code block scroller was not rendered');
+
+		function setMetric(name: 'scrollHeight' | 'clientHeight' | 'scrollTop', value: number) {
+			Object.defineProperty(pre, name, { configurable: true, writable: true, value });
+		}
+
+		setMetric('scrollHeight', 400);
+		setMetric('clientHeight', 280);
+		setMetric('scrollTop', 0);
+		pre.dispatchEvent(new Event('scroll'));
+		await nextTick();
+
+		expect(pre).not.toHaveClass('previewFade');
+		expect(pre).toHaveAttribute('data-scroll-mask-bottom', '');
+		expect(pre).not.toHaveAttribute('data-scroll-mask-top');
+
+		setMetric('scrollTop', 120);
+		pre.dispatchEvent(new Event('scroll'));
+		await nextTick();
+
+		expect(pre).not.toHaveClass('previewFade');
+		expect(pre).not.toHaveAttribute('data-scroll-mask-bottom');
+		expect(pre).toHaveAttribute('data-scroll-mask-top', '');
 	});
 });
