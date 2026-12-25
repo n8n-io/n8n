@@ -18,6 +18,7 @@ import {
 	generateContentLengthHeader,
 	getBeforeRedirectFn,
 	getHostFromRequestObject,
+	getRequestBodyStreams,
 	getRedirectLocation,
 	getUrlFromProxyConfig,
 	isIgnoreStatusErrorConfig,
@@ -453,6 +454,30 @@ describe('destroyRequestBody', () => {
 
 		expect(file.destroyed).toBe(true);
 		expect(listed.destroyed).toBe(true);
+	});
+
+	it('should destroy the streams that a FormData body holds', () => {
+		const file = new PassThrough();
+		const formData = new FormData();
+		formData.append('name', 'n8n');
+		formData.append('file', file, { filename: 'a.txt' });
+
+		destroyRequestBody(formData);
+
+		expect(file.destroyed).toBe(true);
+	});
+
+	it('should destroy the streams that were listed before the FormData dropped them', () => {
+		const file = new PassThrough();
+		const formData = new FormData();
+		formData.append('file', file, { filename: 'a.txt' });
+		const streams = getRequestBodyStreams(formData);
+		formData.destroy();
+
+		destroyRequestBody(formData, streams);
+
+		expect(streams).toEqual([file]);
+		expect(file.destroyed).toBe(true);
 	});
 
 	it('should not read a Buffer body as form fields', () => {

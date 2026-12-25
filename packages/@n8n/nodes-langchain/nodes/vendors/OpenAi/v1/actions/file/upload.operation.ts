@@ -1,6 +1,7 @@
 import FormData from 'form-data';
 import type { INodeProperties, IExecuteFunctions, INodeExecutionData } from 'n8n-workflow';
 import { updateDisplayOptions, NodeOperationError, requestPath } from 'n8n-workflow';
+import { Readable } from 'node:stream';
 
 import { getBinaryDataFile } from '../../../helpers/binary-data';
 import { apiRequest } from '../../../transport';
@@ -85,6 +86,10 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 			},
 		];
 	} catch (error) {
+		// A request that succeeds owns the stream. The transport closes it when the request closes.
+		if (fileContent instanceof Readable) {
+			fileContent.destroy();
+		}
 		if (
 			error.message.includes('Bad request') &&
 			error.description?.includes('Expected file to have JSONL format')

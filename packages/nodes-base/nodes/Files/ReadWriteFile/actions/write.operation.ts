@@ -5,7 +5,7 @@ import type {
 	JsonObject,
 } from 'n8n-workflow';
 import { BINARY_ENCODING, NodeApiError } from 'n8n-workflow';
-import type { Readable } from 'stream';
+import { Readable } from 'stream';
 
 import { updateDisplayOptions } from '@utils/utilities';
 
@@ -103,11 +103,18 @@ export async function execute(this: IExecuteFunctions, items: INodeExecutionData
 			}
 
 			// Write the file to disk
-			await this.helpers.writeContentToFile(
-				await this.helpers.resolvePath(fileName),
-				fileContent,
-				flag,
-			);
+			try {
+				await this.helpers.writeContentToFile(
+					await this.helpers.resolvePath(fileName),
+					fileContent,
+					flag,
+				);
+			} finally {
+				// A failure before the stream is read leaves its file handle open until garbage collection.
+				if (fileContent instanceof Readable) {
+					fileContent.destroy();
+				}
+			}
 
 			if (item.binary !== undefined) {
 				// Create a shallow copy of the binary data so that the old
