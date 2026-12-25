@@ -32,6 +32,29 @@ export class AgentBuilderPage extends BasePage {
 		return this.page.locator('[data-testid="agent-triggers-preview-chat-button"]');
 	}
 
+	getSuggestedChatTrigger(): Locator {
+		return this.page
+			.locator('[data-testid="agent-triggers-channel"]')
+			.filter({ hasText: 'Suggested' });
+	}
+
+	async getChatTriggerTextOffset(): Promise<number> {
+		return await this.getSuggestedChatTrigger().evaluate(async (row) => {
+			await document.fonts.ready;
+			// Measure the text itself. The row can stretch its child elements to the same height.
+			const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+			const range = document.createRange();
+			const centers: number[] = [];
+			while (walker.nextNode()) {
+				if (!walker.currentNode.textContent?.trim()) continue;
+				range.selectNodeContents(walker.currentNode);
+				const { y, height } = range.getBoundingClientRect();
+				centers.push(y + height / 2);
+			}
+			return Math.max(...centers) - Math.min(...centers);
+		});
+	}
+
 	async hoverTestButtonWarning(button: Locator): Promise<void> {
 		await button.hover();
 	}
