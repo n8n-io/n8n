@@ -1,3 +1,4 @@
+import { snakeCase } from 'change-case';
 import type {
 	IExecuteFunctions,
 	IDataObject,
@@ -1327,7 +1328,7 @@ export class Freshdesk implements INodeType {
 							qs.updated_since = options.updatedSince as string;
 						}
 						if (options.orderBy) {
-							qs.order_by = options.orderBy as string;
+							qs.order_by = snakeCase(options.orderBy as string);
 						}
 						if (options.order) {
 							qs.order_type = options.order as string;
