@@ -68,7 +68,7 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 
 		if (this.useWebSockets) this.backend.on('message', (msg) => this.emit('message', msg));
 
-		eventService.on('user-logged-out', ({ user }) => this.onUserLoggedOut(user.id));
+		eventService.on('user-logged-out', async ({ user }) => await this.onUserLoggedOut(user.id));
 	}
 
 	getBackend() {
@@ -246,20 +246,20 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 		}
 	}
 
-	private onUserLoggedOut(userId: User['id']) {
+	private async onUserLoggedOut(userId: User['id']) {
 		this.backend.closeConnectionsOfUser(userId);
 
-		if (this.instanceSettings.isMultiMain) {
-			void this.publisher
-				.publishCommand({
-					command: 'close-push-connections',
-					payload: { userId },
-				})
-				.catch((error) => {
-					this.logger.warn('Could not tell the other mains to close push connections', {
-						error: ensureError(error).message,
-					});
-				});
+		if (!this.instanceSettings.isMultiMain) return;
+
+		try {
+			await this.publisher.publishCommand({
+				command: 'close-push-connections',
+				payload: { userId },
+			});
+		} catch (error) {
+			this.logger.warn('Could not tell the other mains to close push connections', {
+				error: ensureError(error).message,
+			});
 		}
 	}
 
