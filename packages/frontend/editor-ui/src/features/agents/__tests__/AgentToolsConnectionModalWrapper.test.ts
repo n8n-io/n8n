@@ -62,6 +62,13 @@ vi.mock('@/app/api/workflows', () => ({
 	getNewWorkflowData: vi.fn(),
 }));
 
+const getCrossProjectCallableWorkflowsMock = vi.hoisted(() =>
+	vi.fn().mockResolvedValue([] as unknown[]),
+);
+vi.mock('../attachableWorkflows.api', () => ({
+	getCrossProjectCallableWorkflows: getCrossProjectCallableWorkflowsMock,
+}));
+
 const { discoverMcpConnectionMock, fetchMcpRegistryCatalogMock } = vi.hoisted(() => ({
 	discoverMcpConnectionMock: vi.fn(),
 	fetchMcpRegistryCatalogMock: vi.fn().mockResolvedValue([]),
@@ -378,6 +385,7 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			[NodeConnectionTypes.AiTool]: [SLACK.name, WIKIPEDIA.name],
 		};
 		workflowsListStore.searchWorkflows = vi.fn().mockResolvedValue([]);
+		getCrossProjectCallableWorkflowsMock.mockResolvedValue([]);
 		workflowsStore.createNewWorkflow.mockReset();
 		vi.mocked(getNewWorkflowData).mockResolvedValue({ name: 'My workflow' });
 		mockedStore(useUsersStore).isAdminOrOwner = true;
@@ -1029,6 +1037,45 @@ describe('AgentToolsConnectionModalWrapper', () => {
 				(i): i is WorkflowConnectionItem => i.kind === 'workflow' && i.id === 'workflow:wf-1',
 			);
 			expect(workflowItem?.warning).toBeUndefined();
+		});
+
+		it('lists callable workflows from other projects and attaches one', async () => {
+			const foreign = {
+				id: 'wf-foreign',
+				name: 'Scheduled Weather Check',
+				isArchived: false,
+				nodes: [{ type: 'n8n-nodes-base.executeWorkflowTrigger', name: 'When called' }],
+				homeProject: { id: 'project-2', name: 'Other project' },
+			};
+			getCrossProjectCallableWorkflowsMock.mockResolvedValue([foreign]);
+			const onConfirm = vi.fn();
+
+			await renderWithWorkflow(onConfirm);
+
+			expect(getCrossProjectCallableWorkflowsMock).toHaveBeenCalledWith(
+				expect.anything(),
+				PROJECT_ID,
+			);
+			const items = getItems();
+			expect(items.filter((i) => i.kind === 'workflow').map((i) => i.id)).toEqual([
+				'workflow:wf-1',
+				'workflow:wf-foreign',
+			]);
+
+			const foreignItem = items.find((i) => i.id === 'workflow:wf-foreign')!;
+			getWorkflowMock.mockResolvedValueOnce(foreign as unknown as IWorkflowDb);
+			emitConnect(foreignItem);
+			await flushPromises();
+
+			expect(getWorkflowMock).toHaveBeenCalledWith(expect.anything(), 'wf-foreign');
+			expect(getConfigData()).toMatchObject({
+				toolRef: {
+					type: 'workflow',
+					workflowId: 'wf-foreign',
+					workflow: 'Scheduled Weather Check',
+				},
+			});
+			expect(onConfirm).not.toHaveBeenCalled();
 		});
 
 		it('creates a compatible workflow and attaches it after configuration is saved', async () => {

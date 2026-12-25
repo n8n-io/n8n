@@ -23,7 +23,7 @@ import {
 } from '@/features/agents/agents.eventBus';
 import { AGENT_BUILDER_VIEW, AGENT_PREVIEW_VIEW } from '@/features/agents/constants';
 import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
-import { useAgentToolCatalog } from '../composables/useAgentToolCatalog';
+import { mergeWorkflowsById, useAgentToolCatalog } from '../composables/useAgentToolCatalog';
 import type { WorkflowToolRef } from '../types';
 import { listWorkflowToolInputFields } from '../utils/workflowToolInputFields';
 import WorkflowToolInputs from './WorkflowToolInputs.vue';
@@ -47,7 +47,13 @@ const triggerLabel = workflowToolTriggerLabel();
 const route = useRoute();
 const router = useRouter();
 const instanceAiReady = useInstanceAiReady();
-const { availableWorkflows, projectWorkflows, loadWorkflows } = useAgentToolCatalog();
+const {
+	availableWorkflows,
+	availableCrossProjectWorkflows,
+	projectWorkflows,
+	crossProjectWorkflows,
+	loadWorkflows,
+} = useAgentToolCatalog();
 const isAskingAssistant = ref(false);
 const onPublishHelpAccepted = inject(WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY, undefined);
 const isAgentUi = computed(
@@ -75,7 +81,7 @@ const isIdUnresolvable = ref(false);
 
 async function reloadWorkflows() {
 	isLoadingWorkflows.value = true;
-	workflowsLoaded.value = await loadWorkflows(props.projectId);
+	workflowsLoaded.value = await loadWorkflows(props.projectId, true);
 	isLoadingWorkflows.value = false;
 }
 
@@ -105,9 +111,28 @@ function matchesReference(candidate: { id: string; name: string }) {
 		: candidate.name === workflow.value;
 }
 
-const matchingProjectWorkflows = computed(() => projectWorkflows.value.filter(matchesReference));
-const matchingAvailableWorkflows = computed(() =>
-	availableWorkflows.value.filter(matchesReference),
+const matchingProjectWorkflows = computed(() => {
+	// Id refs match across projects; legacy name-only refs stay
+	// project-scoped, because the backend resolves names in the agent's
+	// project only. A same-named workflow in another project must not take
+	// over the reference.
+	const pool =
+		workflowId.value !== undefined
+			? mergeWorkflowsById(projectWorkflows.value, crossProjectWorkflows.value)
+			: projectWorkflows.value;
+	return pool.filter(matchesReference);
+});
+const matchingAvailableWorkflows = computed(() => {
+	const pool =
+		workflowId.value !== undefined
+			? mergeWorkflowsById(availableWorkflows.value, availableCrossProjectWorkflows.value)
+			: availableWorkflows.value;
+	return pool.filter(matchesReference);
+});
+
+/** Ids that came from another project, so the option can name the owning project. */
+const crossProjectIds = computed(
+	() => new Set(availableCrossProjectWorkflows.value.map((workflow) => workflow.id)),
 );
 
 /** Resolve an exact id, or a unique legacy name. */
@@ -187,11 +212,16 @@ async function askAssistantToPublish() {
  * selectable.
  */
 const workflowOptions = computed(() =>
-	[...availableWorkflows.value]
+	[...mergeWorkflowsById(availableWorkflows.value, availableCrossProjectWorkflows.value)]
 		.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
 		.map((candidate) => ({
 			id: candidate.id,
 			name: candidate.name,
+			// Rendered in a <bdi> so an RTL project name cannot reorder the meta.
+			projectName:
+				crossProjectIds.value.has(candidate.id) && candidate.homeProject?.name
+					? candidate.homeProject.name
+					: undefined,
 			meta: [dateformat(candidate.updatedAt, 'd mmm yyyy, HH:MM'), candidate.description]
 				.filter(Boolean)
 				.join(' · '),
@@ -286,8 +316,8 @@ const workflowItems = computed(() => {
 	return items;
 });
 
-function workflowMeta(id: string | number) {
-	return workflowOptions.value.find((option) => option.id === id)?.meta;
+function workflowOption(id: string | number) {
+	return workflowOptions.value.find((option) => option.id === id);
 }
 
 function handleSelectWorkflow(optionId: string) {
@@ -323,7 +353,10 @@ function handleEnterWorkflowId(id: string) {
 	const trimmed = id.trim();
 	if (!trimmed) return;
 
-	const known = availableWorkflows.value.find((candidate) => candidate.id === trimmed);
+	const known = mergeWorkflowsById(
+		availableWorkflows.value,
+		availableCrossProjectWorkflows.value,
+	).find((candidate) => candidate.id === trimmed);
 	isIdUnresolvable.value = !known;
 	if (known) applyTarget(known);
 }
@@ -394,10 +427,12 @@ defineExpose({
 						@update:model-value="onWorkflowChange"
 					>
 						<template #item-label="{ item }">
-							<div v-if="workflowMeta(item.value)" :class="$style.option">
+							<div v-if="workflowOption(item.value)" :class="$style.option">
 								<N8nText size="small" bold>{{ item.label }}</N8nText>
 								<N8nText size="xsmall" color="text-light" :class="$style.optionMeta">
-									{{ workflowMeta(item.value) }}
+									<template v-if="workflowOption(item.value)?.projectName"
+										><bdi>{{ workflowOption(item.value)?.projectName }}</bdi> · </template
+									>{{ workflowOption(item.value)?.meta }}
 								</N8nText>
 							</div>
 							<template v-else>{{ item.label }}</template>

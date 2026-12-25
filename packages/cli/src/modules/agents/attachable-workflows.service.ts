@@ -1,8 +1,11 @@
 import { SUPPORTED_WORKFLOW_TOOL_TRIGGERS } from '@n8n/api-types';
+import type { IConnections, INode } from 'n8n-workflow';
 import type { User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { hasGlobalScope } from '@n8n/permissions';
 
+import { ProjectService } from '@/services/project.service.ee';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 /** A workflow that can be attached to an agent as a `type: "workflow"` tool. */
@@ -12,6 +15,23 @@ export interface AttachableWorkflow {
 	/** The published agent can only call published workflows. */
 	published: boolean;
 	triggerType: string;
+}
+
+/**
+ * A workflow from another project that the agent builder workflow picker can
+ * offer. Shaped like the project search result so the same compatibility
+ * filter applies, plus the owning project so the picker can show it.
+ */
+export interface CrossProjectAttachableWorkflow {
+	id: string;
+	name: string;
+	description: string | null;
+	isArchived: boolean;
+	activeVersionId: string | null;
+	nodes: INode[];
+	connections: IConnections;
+	updatedAt: Date;
+	homeProject: { id: string; name: string } | null;
 }
 
 const SUPPORTED_TRIGGER_TYPES: readonly string[] = SUPPORTED_WORKFLOW_TOOL_TRIGGERS;
@@ -32,6 +52,7 @@ export class AttachableWorkflowsService {
 	constructor(
 		private readonly workflowFinderService: WorkflowFinderService,
 		private readonly workflowRepository: WorkflowRepository,
+		private readonly projectService: ProjectService,
 	) {}
 
 	async list(user: User, projectId: string, searchTerm = ''): Promise<AttachableWorkflow[]> {
@@ -72,5 +93,51 @@ export class AttachableWorkflowsService {
 				];
 			})
 			.slice(0, MAX_ATTACHABLE_WORKFLOWS);
+	}
+
+	/**
+	 * Workflows owned by other projects whose caller policy lets any project
+	 * call them, in the shape the agent builder workflow picker needs. Rows
+	 * owned by `projectId` are left out: the project search already lists
+	 * them. No row cap — the picker lists every match, like the project
+	 * search does.
+	 *
+	 * The rows carry the full workflow definition, so a row is returned only
+	 * when the user has `workflow:read` in the owning project.
+	 */
+	async listCallableFromOtherProjects(
+		projectId: string,
+		user: User,
+	): Promise<CrossProjectAttachableWorkflow[]> {
+		const [readableProjectIds, callable] = await Promise.all([
+			// `null` means every project, sparing global-read callers the lookup.
+			hasGlobalScope(user, ['workflow:read'], { mode: 'allOf' })
+				? Promise.resolve(null)
+				: this.projectService.getProjectIdsWithScope(user, ['workflow:read']),
+			this.workflowRepository.findManyCallableByAnyProject(),
+		]);
+
+		return callable
+			.filter((workflow) => {
+				const owner = workflow.shared?.find((share) => share.role === 'workflow:owner');
+				// Rows owned by this project come from the project search instead.
+				if (!owner || owner.projectId === projectId) return false;
+				// The definition leaves the server only for projects the user can read.
+				return readableProjectIds === null || readableProjectIds.includes(owner.projectId);
+			})
+			.map((workflow) => {
+				const owner = workflow.shared?.find((share) => share.role === 'workflow:owner');
+				return {
+					id: workflow.id,
+					name: workflow.name,
+					description: workflow.description,
+					isArchived: workflow.isArchived,
+					activeVersionId: workflow.activeVersionId,
+					nodes: workflow.nodes,
+					connections: workflow.connections,
+					updatedAt: workflow.updatedAt,
+					homeProject: owner?.project ? { id: owner.project.id, name: owner.project.name } : null,
+				};
+			});
 	}
 }
