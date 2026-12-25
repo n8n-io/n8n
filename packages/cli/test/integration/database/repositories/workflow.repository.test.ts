@@ -1413,6 +1413,26 @@ describe('WorkflowRepository', () => {
 
 				expect(workflows.map((workflow) => workflow.id)).toEqual([callable.id]);
 			});
+
+			it('loads the picker columns and only the owner share with its project', async () => {
+				const { otherProject } = await setupProjects();
+				const callable = await createOwnedWorkflow(otherProject.id, {
+					name: 'Callable',
+					description: 'Callable description',
+					settings: { callerPolicy: 'any' },
+				});
+
+				const [workflow] = await workflowRepository.findManyCallableByAnyProject();
+
+				expect(workflow.id).toBe(callable.id);
+				expect(workflow.description).toBe('Callable description');
+				expect(workflow.nodes).toEqual(callable.nodes);
+				expect(workflow.connections).toEqual(callable.connections);
+				expect(workflow.shared).toHaveLength(1);
+				expect(workflow.shared[0].role).toBe('workflow:owner');
+				expect(workflow.shared[0].projectId).toBe(otherProject.id);
+				expect(workflow.shared[0].project?.name).toBe('other-project');
+			});
 		});
 
 		describe('findManyByAgentToolReferences', () => {

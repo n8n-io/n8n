@@ -91,13 +91,12 @@ const workflowOptions = computed(() =>
 		.map((workflow) => ({
 			id: workflow.id,
 			name: workflow.name,
-			meta: [
-				...(crossProjectIds.value.has(workflow.id) && workflow.homeProject?.name
-					? [workflow.homeProject.name]
-					: []),
-				dateformat(workflow.updatedAt, 'd mmm yyyy, HH:MM'),
-				workflow.description,
-			]
+			// Rendered in a <bdi> so an RTL project name cannot reorder the meta.
+			projectName:
+				crossProjectIds.value.has(workflow.id) && workflow.homeProject?.name
+					? workflow.homeProject.name
+					: undefined,
+			meta: [dateformat(workflow.updatedAt, 'd mmm yyyy, HH:MM'), workflow.description]
 				.filter(Boolean)
 				.join(' · '),
 		})),
@@ -201,7 +200,9 @@ function openWorkflow() {
 					<div :class="$style.option">
 						<N8nText size="small" bold>{{ option.name }}</N8nText>
 						<N8nText size="xsmall" color="text-light" :class="$style.optionMeta">
-							{{ option.meta }}
+							<template v-if="option.projectName"
+								><bdi>{{ option.projectName }}</bdi> · </template
+							>{{ option.meta }}
 						</N8nText>
 					</div>
 				</N8nOption>
