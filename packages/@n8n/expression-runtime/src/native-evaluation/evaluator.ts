@@ -361,7 +361,8 @@ function contentWeight(value: unknown, budget: number, depth = 0): number {
 	if (depth > MAX_DEPTH) throw new EngineFallbackError('too_deep');
 	if (typeof value === 'string') return value.length;
 	if (!isObj(value)) return 1;
-	if (!isPlainData(value)) throw new EngineFallbackError('unsupported_type');
+	if (value.isProxy === true || !isPlainData(value))
+		throw new EngineFallbackError('unsupported_type');
 
 	let weight = 1;
 	if (isArray(value)) {
