@@ -1,5 +1,10 @@
-import type { ChatHubConversationModel, ChatProviderSettingsDto } from '@n8n/api-types';
-import type { PolicyCleared } from '@n8n/decorators';
+import {
+	POLICY_VIOLATION_KIND,
+	type ChatHubConversationModel,
+	type ChatProviderSettingsDto,
+	type PolicyViolation,
+} from '@n8n/api-types';
+import type { PolicyCleared, PolicyDecision } from '@n8n/decorators';
 import type { Logger, ModuleName, ModuleRegistry } from '@n8n/backend-common';
 import { WorkflowVersionedSettingsService } from '@n8n/backend-services';
 import type { Project, WorkflowRepository, SharedWorkflowRepository, User } from '@n8n/db';
@@ -10,6 +15,7 @@ import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { DeprecatedNodesError } from '@/errors/response-errors/deprecated-nodes.error';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import type { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -27,6 +33,16 @@ import { NODE_NAMES } from '../chat-hub.constants';
 import type { ChatHubSettingsService } from '../chat-hub.settings.service';
 import type { SemanticSearchOptions } from '../chat-hub.types';
 import type { ChatHubMessageRepository } from '../chat-message.repository';
+
+const toolNode = (name: string, type: string, extra: Partial<INode> = {}): INode => ({
+	id: `id-${name}`,
+	name,
+	type,
+	typeVersion: 1,
+	position: [0, 0],
+	parameters: {},
+	...extra,
+});
 
 describe('ChatHubWorkflowService', () => {
 	const logger = mock<Logger>();
@@ -100,6 +116,8 @@ describe('ChatHubWorkflowService', () => {
 			async (workflow: unknown) => ({ ...(workflow as object), id: 'workflow-123' }) as never,
 		);
 		policyEnforcementService.enforceWorkflowSave.mockResolvedValue(mock());
+		policyEnforcementService.hasChecksFor.mockReturnValue(true);
+		policyEnforcementService.evaluateWorkflowSave.mockResolvedValue({ violations: [] });
 
 		(sharedWorkflowRepository.create as Mock) = vi.fn().mockReturnValue({});
 	});
@@ -1639,15 +1657,6 @@ __metadata__"
 	});
 
 	describe('tool type authorization', () => {
-		const toolNode = (name: string, type: string): INode => ({
-			id: `id-${name}`,
-			name,
-			type,
-			typeVersion: 1,
-			position: [0, 0],
-			parameters: {},
-		});
-
 		const storedTools = [
 			toolNode('Shell', 'n8n-nodes-base.executeCommandTool'),
 			toolNode('Code', '@n8n/n8n-nodes-langchain.toolCode'),
@@ -1709,6 +1718,175 @@ __metadata__"
 			expect(
 				await getToolNodeNames(chatUser, { provider: 'custom-agent', agentId: 'agent-1' }),
 			).toEqual(['Slack']);
+		});
+	});
+
+	describe('policy-blocked tools', () => {
+		const violation = (kind: keyof typeof POLICY_VIOLATION_KIND, subject: string) =>
+			({
+				kind: POLICY_VIOLATION_KIND[kind],
+				checkId: kind,
+				message: `${subject} is blocked`,
+				subject,
+				scope: 'instance',
+			}) as PolicyViolation;
+
+		const dateTool = toolNode('Date', 'n8n-nodes-base.dateTimeTool');
+		const slackTool = toolNode('Slack', 'n8n-nodes-base.slackTool', {
+			credentials: { slackApi: { id: 'cred-2', name: 'Slack' } },
+		});
+		const dateBlocked = violation('nodeTypeUnavailable', dateTool.type);
+
+		const member = { id: 'user-123', role: { slug: 'global:member' } } as User;
+		const baseModel: ChatHubConversationModel = { provider: 'openai', model: 'gpt-4' };
+
+		/** The policy decision for each tool, by tool name; a tool not listed passes. */
+		function decideByTool(decisions: Record<string, PolicyDecision>) {
+			policyEnforcementService.evaluateWorkflowSave.mockImplementation(
+				async ({ workflow }) => decisions[workflow.nodes[0].name] ?? { violations: [] },
+			);
+		}
+
+		beforeEach(() => {
+			chatHubSettingsService.ensureModelIsAllowed.mockResolvedValue(undefined);
+			chatHubSettingsService.getProviderSettings.mockResolvedValue(mock<ChatProviderSettingsDto>());
+			chatHubSettingsService.getSemanticSearchOptions.mockResolvedValue(null);
+			chatHubCredentialsService.findPersonalProject.mockResolvedValue(
+				mock<Project>({ id: 'project-789' }),
+			);
+		});
+
+		async function prepare(tools: INode[], model: ChatHubConversationModel = baseModel) {
+			return await service.prepareReplyWorkflow(
+				member,
+				'session-456',
+				{ openAiApi: { id: 'cred-1', name: '' } },
+				model,
+				[],
+				'Hello',
+				tools,
+				[],
+				'UTC',
+				{},
+				defaultExecutionMetadata,
+			);
+		}
+
+		const nodeNames = (nodes: readonly INode[]) => nodes.map((node) => node.name);
+
+		it('should send without a tool that a policy blocks, and report it', async () => {
+			decideByTool({ Date: { violations: [dateBlocked] } });
+
+			const result = await prepare([dateTool, slackTool]);
+
+			expect(nodeNames(result.workflowData.nodes)).not.toContain('Date');
+			expect(nodeNames(result.workflowData.nodes)).toContain('Slack');
+			expect(result.droppedTools).toEqual({ toolNames: ['Date'], violations: [dateBlocked] });
+			expect(policyEnforcementService.evaluateWorkflowSave).toHaveBeenCalledTimes(2);
+			expect(policyEnforcementService.evaluateWorkflowSave).toHaveBeenCalledWith({
+				workflow: expect.objectContaining({ id: null, nodes: [dateTool] }),
+				storedWorkflow: null,
+				projectId: 'project-789',
+			});
+			expect(policyEnforcementService.enforceWorkflowSave).toHaveBeenCalledTimes(1);
+			const [enforced] = policyEnforcementService.enforceWorkflowSave.mock.calls[0];
+			expect(nodeNames(enforced.workflow.nodes)).not.toContain('Date');
+		});
+
+		it('should drop a tool for a blocked credential type', async () => {
+			const slackBlocked = violation('credentialTypeUnavailable', 'slackApi');
+			decideByTool({ Slack: { violations: [slackBlocked] } });
+
+			const result = await prepare([dateTool, slackTool]);
+
+			expect(result.droppedTools).toEqual({ toolNames: ['Slack'], violations: [slackBlocked] });
+		});
+
+		it('should keep a tool whose violations are not about an unavailable type', async () => {
+			decideByTool({ Date: { violations: [violation('nodeTypeDeprecated', dateTool.type)] } });
+
+			const result = await prepare([dateTool]);
+
+			expect(result.droppedTools).toBeUndefined();
+			expect(nodeNames(result.workflowData.nodes)).toContain('Date');
+		});
+
+		it('should keep a tool whose policy check could not complete', async () => {
+			decideByTool({
+				Date: {
+					violations: [dateBlocked],
+					checkErrors: [{ checkId: 'node-type-policy', correlationId: 'corr-1' }],
+				},
+				Slack: { violations: [violation('credentialTypeUnavailable', 'slackApi')] },
+			});
+
+			const result = await prepare([dateTool, slackTool]);
+
+			expect(result.droppedTools?.toolNames).toEqual(['Slack']);
+			expect(nodeNames(result.workflowData.nodes)).toContain('Date');
+		});
+
+		it('should report a violation once when it blocks several tools', async () => {
+			const otherDateTool = toolNode('Other date', dateTool.type);
+			decideByTool({
+				Date: { violations: [dateBlocked] },
+				'Other date': { violations: [dateBlocked] },
+			});
+
+			const result = await prepare([dateTool, otherDateTool]);
+
+			expect(result.droppedTools).toEqual({
+				toolNames: ['Date', 'Other date'],
+				violations: [dateBlocked],
+			});
+		});
+
+		it('should keep every tool and leave the refusal to the enforced save when a node that is not a tool is blocked', async () => {
+			const error = new PolicyViolationError([
+				violation('nodeTypeUnavailable', '@n8n/n8n-nodes-langchain.lmChatOpenAi'),
+			]);
+			policyEnforcementService.enforceWorkflowSave.mockRejectedValue(error);
+
+			await expect(prepare([dateTool])).rejects.toBe(error);
+
+			const [enforced] = policyEnforcementService.enforceWorkflowSave.mock.calls[0];
+			expect(nodeNames(enforced.workflow.nodes)).toContain('Date');
+		});
+
+		it('should not evaluate the policy when there are no tools', async () => {
+			const result = await prepare([]);
+
+			expect(policyEnforcementService.evaluateWorkflowSave).not.toHaveBeenCalled();
+			expect(result.droppedTools).toBeUndefined();
+		});
+
+		it('should not evaluate the policy when no policy checks a save', async () => {
+			policyEnforcementService.hasChecksFor.mockReturnValue(false);
+
+			const result = await prepare([dateTool]);
+
+			expect(policyEnforcementService.evaluateWorkflowSave).not.toHaveBeenCalled();
+			expect(result.droppedTools).toBeUndefined();
+		});
+
+		it('should drop a blocked tool of a custom agent', async () => {
+			chatHubAgentRepository.getOneById.mockResolvedValue(
+				mock<ChatHubAgent>({
+					id: 'agent-1',
+					provider: 'openai',
+					model: 'gpt-4',
+					credentialId: 'cred-1',
+					systemPrompt: '',
+					files: [],
+				}),
+			);
+			chatHubToolService.getToolDefinitionsForAgent.mockResolvedValue([dateTool, slackTool]);
+			decideByTool({ Date: { violations: [dateBlocked] } });
+
+			const result = await prepare([], { provider: 'custom-agent', agentId: 'agent-1' });
+
+			expect(result.droppedTools?.toolNames).toEqual(['Date']);
+			expect(nodeNames(result.workflowData.nodes)).toContain('Slack');
 		});
 	});
 });

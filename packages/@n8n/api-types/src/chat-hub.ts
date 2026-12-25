@@ -12,6 +12,7 @@ import {
 } from 'n8n-workflow';
 import { z } from 'zod';
 
+import type { PolicyViolation } from './schemas/policy-violation.schema';
 import { TimeZoneSchema } from './schemas/timezone.schema';
 import { Z } from './zod-class';
 
@@ -622,6 +623,12 @@ export interface ChatHubModuleSettings {
 	agentUploadMaxSizeMb: number;
 }
 
+/** Tools the server did not run for a message, because a policy blocks a type they use. */
+export interface ChatHubDroppedTools {
+	toolNames: string[];
+	violations: PolicyViolation[];
+}
+
 /**
  * Response returned immediately when sending a message via WebSocket streaming.
  * Message IDs are not included as they come via WebSocket events (chatHubStreamBegin).
@@ -629,6 +636,7 @@ export interface ChatHubModuleSettings {
 export interface ChatSendMessageResponse {
 	/** Status indicating streaming has started */
 	status: 'streaming';
+	droppedTools?: ChatHubDroppedTools;
 }
 
 /**

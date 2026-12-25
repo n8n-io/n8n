@@ -5,6 +5,7 @@ import type {
 	ChatSessionId,
 	ChatAttachment,
 	ChatHubLLMProvider,
+	ChatHubDroppedTools,
 } from '@n8n/api-types';
 import type { INodeCredentials, IRunExecutionData, IWorkflowBase } from 'n8n-workflow';
 import { IconOrEmojiSchema } from 'n8n-workflow';
@@ -105,6 +106,7 @@ export type PreparedChatWorkflow = {
 	workflowData: IWorkflowBase;
 	executionData: IRunExecutionData;
 	responseMode: ChatTriggerResponseMode;
+	droppedTools?: ChatHubDroppedTools;
 };
 
 export interface SemanticSearchOptions {
