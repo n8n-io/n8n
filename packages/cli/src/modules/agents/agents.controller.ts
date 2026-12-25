@@ -131,6 +131,7 @@ export class AgentsController {
 	async listAttachableWorkflows(req: AuthenticatedRequest<{ projectId: string }>) {
 		return await this.attachableWorkflowsService.listCallableFromOtherProjects(
 			req.params.projectId,
+			req.user,
 		);
 	}
 

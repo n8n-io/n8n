@@ -17,6 +17,7 @@ import { AgentRunnableStateService } from '../agent-runnable-state.service';
 import type { AgentsService } from '../agents.service';
 import type { AgentValidationService } from '../agent-validation.service';
 import { AgentsController } from '../agents.controller';
+import type { AttachableWorkflowsService } from '../attachable-workflows.service';
 import type { AgentWriteLockService } from '../agent-write-lock.service';
 import {
 	expectProjectScopedAgentRoutes,
@@ -81,6 +82,7 @@ function makeController({
 			agentConfigService,
 			mock<WorkflowDependencyQueryService>(),
 			passthroughCustomFieldValues(),
+			mock<AttachableWorkflowsService>(),
 		),
 		agentsService,
 		agentPublishService,

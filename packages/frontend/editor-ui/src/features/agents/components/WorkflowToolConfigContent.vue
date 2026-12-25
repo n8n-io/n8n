@@ -111,14 +111,24 @@ function matchesReference(candidate: { id: string; name: string }) {
 		: candidate.name === workflow.value;
 }
 
-const matchingProjectWorkflows = computed(() =>
-	mergeWorkflowsById(projectWorkflows.value, crossProjectWorkflows.value).filter(matchesReference),
-);
-const matchingAvailableWorkflows = computed(() =>
-	mergeWorkflowsById(availableWorkflows.value, availableCrossProjectWorkflows.value).filter(
-		matchesReference,
-	),
-);
+const matchingProjectWorkflows = computed(() => {
+	// Id refs match across projects; legacy name-only refs stay
+	// project-scoped, because the backend resolves names in the agent's
+	// project only. A same-named workflow in another project must not take
+	// over the reference.
+	const pool =
+		workflowId.value !== undefined
+			? mergeWorkflowsById(projectWorkflows.value, crossProjectWorkflows.value)
+			: projectWorkflows.value;
+	return pool.filter(matchesReference);
+});
+const matchingAvailableWorkflows = computed(() => {
+	const pool =
+		workflowId.value !== undefined
+			? mergeWorkflowsById(availableWorkflows.value, availableCrossProjectWorkflows.value)
+			: availableWorkflows.value;
+	return pool.filter(matchesReference);
+});
 
 /** Ids that came from another project, so the option can name the owning project. */
 const crossProjectIds = computed(
@@ -207,13 +217,12 @@ const workflowOptions = computed(() =>
 		.map((candidate) => ({
 			id: candidate.id,
 			name: candidate.name,
-			meta: [
-				...(crossProjectIds.value.has(candidate.id) && candidate.homeProject?.name
-					? [candidate.homeProject.name]
-					: []),
-				dateformat(candidate.updatedAt, 'd mmm yyyy, HH:MM'),
-				candidate.description,
-			]
+			// Rendered in a <bdi> so an RTL project name cannot reorder the meta.
+			projectName:
+				crossProjectIds.value.has(candidate.id) && candidate.homeProject?.name
+					? candidate.homeProject.name
+					: undefined,
+			meta: [dateformat(candidate.updatedAt, 'd mmm yyyy, HH:MM'), candidate.description]
 				.filter(Boolean)
 				.join(' · '),
 		})),
@@ -307,8 +316,8 @@ const workflowItems = computed(() => {
 	return items;
 });
 
-function workflowMeta(id: string | number) {
-	return workflowOptions.value.find((option) => option.id === id)?.meta;
+function workflowOption(id: string | number) {
+	return workflowOptions.value.find((option) => option.id === id);
 }
 
 function handleSelectWorkflow(optionId: string) {
@@ -418,10 +427,12 @@ defineExpose({
 						@update:model-value="onWorkflowChange"
 					>
 						<template #item-label="{ item }">
-							<div v-if="workflowMeta(item.value)" :class="$style.option">
+							<div v-if="workflowOption(item.value)" :class="$style.option">
 								<N8nText size="small" bold>{{ item.label }}</N8nText>
 								<N8nText size="xsmall" color="text-light" :class="$style.optionMeta">
-									{{ workflowMeta(item.value) }}
+									<template v-if="workflowOption(item.value)?.projectName"
+										><bdi>{{ workflowOption(item.value)?.projectName }}</bdi> · </template
+									>{{ workflowOption(item.value)?.meta }}
 								</N8nText>
 							</div>
 							<template v-else>{{ item.label }}</template>

@@ -124,6 +124,13 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 
 const TRIGGER_TYPE: string = SUPPORTED_WORKFLOW_TOOL_TRIGGERS[0];
 
+const getCrossProjectCallableWorkflowsMock = vi.hoisted(() =>
+	vi.fn<(context: unknown, projectId: string) => Promise<unknown[]>>(async () => []),
+);
+vi.mock('../attachableWorkflows.api', () => ({
+	getCrossProjectCallableWorkflows: getCrossProjectCallableWorkflowsMock,
+}));
+
 function workflow(
 	name: string,
 	overrides: {
@@ -217,6 +224,7 @@ describe('WorkflowToolConfigContent', () => {
 		instanceAiReadyRef.value = false;
 		createTestingPinia({ stubActions: false });
 		setProjectWorkflows([workflow('Notify Sales'), workflow('Invoice Sender')]);
+		getCrossProjectCallableWorkflowsMock.mockResolvedValue([]);
 	});
 
 	it('does not render the warning notice banner and places Workflow before When to use this workflow', () => {
@@ -396,6 +404,52 @@ describe('WorkflowToolConfigContent', () => {
 		const { findByTestId } = renderComponent({ props: { initialRef: createRef() } });
 
 		expect(await findByTestId('agent-workflow-tool-target-duplicate')).toBeTruthy();
+	});
+
+	it('resolves a legacy name-only reference to the project workflow when a foreign workflow shares the name', async () => {
+		setProjectWorkflows([workflow('Notify Sales', { id: 'wf-1' })]);
+		getCrossProjectCallableWorkflowsMock.mockResolvedValue([
+			{
+				...workflow('Notify Sales', { id: 'wf-foreign' }),
+				homeProject: { id: 'project-2', name: 'Other project' },
+			},
+		]);
+
+		const { findByTestId, queryByTestId, getByRole, onConfirm } = renderForm(createRef());
+
+		// The backend resolves names in the agent's project only, so the foreign
+		// same-named row is not a candidate: no duplicate warning, and the saved
+		// reference points at the project workflow.
+		await findByTestId('workflow-option-wf-1');
+		expect(queryByTestId('agent-workflow-tool-target-duplicate')).toBeNull();
+		expect(queryByTestId('agent-workflow-tool-target-missing')).toBeNull();
+
+		await fireEvent.click(getByRole('button', { name: 'Save' }));
+
+		expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ workflowId: 'wf-1' }));
+	});
+
+	it('treats a name-only reference as missing when only a foreign workflow has the name', async () => {
+		setProjectWorkflows([workflow('Invoice Sender', { id: 'wf-2' })]);
+		getCrossProjectCallableWorkflowsMock.mockResolvedValue([
+			{
+				...workflow('Notify Sales', { id: 'wf-foreign' }),
+				homeProject: { id: 'project-2', name: 'Other project' },
+			},
+		]);
+
+		const { findByTestId, getByRole, onConfirm } = renderForm(createRef());
+
+		// The reference must not silently switch to the other project's
+		// workflow: the target reads as missing until the user explicitly picks
+		// the foreign row, which stores its id.
+		expect(await findByTestId('agent-workflow-tool-target-missing')).toBeTruthy();
+
+		await fireEvent.click(getByRole('button', { name: 'Save' }));
+
+		const payload = onConfirm.mock.calls[0][0] as WorkflowToolRef;
+		expect(payload.workflow).toBe('Notify Sales');
+		expect(payload.workflowId).toBeUndefined();
 	});
 
 	it('shows the update time and description on every option', async () => {

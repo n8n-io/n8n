@@ -3,7 +3,9 @@ import type { IConnections, INode } from 'n8n-workflow';
 import type { User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { hasGlobalScope } from '@n8n/permissions';
 
+import { ProjectService } from '@/services/project.service.ee';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 /** A workflow that can be attached to an agent as a `type: "workflow"` tool. */
@@ -50,6 +52,7 @@ export class AttachableWorkflowsService {
 	constructor(
 		private readonly workflowFinderService: WorkflowFinderService,
 		private readonly workflowRepository: WorkflowRepository,
+		private readonly projectService: ProjectService,
 	) {}
 
 	async list(user: User, projectId: string, searchTerm = ''): Promise<AttachableWorkflow[]> {
@@ -98,16 +101,29 @@ export class AttachableWorkflowsService {
 	 * owned by `projectId` are left out: the project search already lists
 	 * them. No row cap — the picker lists every match, like the project
 	 * search does.
+	 *
+	 * The rows carry the full workflow definition, so a row is returned only
+	 * when the user has `workflow:read` in the owning project.
 	 */
 	async listCallableFromOtherProjects(
 		projectId: string,
+		user: User,
 	): Promise<CrossProjectAttachableWorkflow[]> {
-		const callable = await this.workflowRepository.findManyCallableByAnyProject();
+		const [readableProjectIds, callable] = await Promise.all([
+			// `null` means every project, sparing global-read callers the lookup.
+			hasGlobalScope(user, ['workflow:read'], { mode: 'allOf' })
+				? Promise.resolve(null)
+				: this.projectService.getProjectIdsWithScope(user, ['workflow:read']),
+			this.workflowRepository.findManyCallableByAnyProject(),
+		]);
 
 		return callable
 			.filter((workflow) => {
 				const owner = workflow.shared?.find((share) => share.role === 'workflow:owner');
-				return owner?.projectId !== projectId;
+				// Rows owned by this project come from the project search instead.
+				if (!owner || owner.projectId === projectId) return false;
+				// The definition leaves the server only for projects the user can read.
+				return readableProjectIds === null || readableProjectIds.includes(owner.projectId);
 			})
 			.map((workflow) => {
 				const owner = workflow.shared?.find((share) => share.role === 'workflow:owner');

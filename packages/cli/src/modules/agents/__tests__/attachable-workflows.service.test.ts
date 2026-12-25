@@ -1,6 +1,7 @@
 import type { User, WorkflowEntity, WorkflowRepository } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
+import type { ProjectService } from '@/services/project.service.ee';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { AttachableWorkflowsService } from '../attachable-workflows.service';
@@ -26,9 +27,15 @@ function setup() {
 	const workflowFinderService = mock<WorkflowFinderService>();
 	const workflowRepository = mock<WorkflowRepository>();
 	workflowRepository.findManyCallableByAnyProject.mockResolvedValue([]);
-	const service = new AttachableWorkflowsService(workflowFinderService, workflowRepository);
-	const user = mock<User>({ id: 'user-1' });
-	return { service, workflowFinderService, workflowRepository, user };
+	const projectService = mock<ProjectService>();
+	projectService.getProjectIdsWithScope.mockResolvedValue([]);
+	const service = new AttachableWorkflowsService(
+		workflowFinderService,
+		workflowRepository,
+		projectService,
+	);
+	const user = mock<User>({ id: 'user-1', role: { slug: 'global:member', scopes: [] } });
+	return { service, workflowFinderService, workflowRepository, projectService, user };
 }
 
 describe('AttachableWorkflowsService', () => {
@@ -251,8 +258,18 @@ describe('AttachableWorkflowsService', () => {
 	});
 
 	describe('listCallableFromOtherProjects', () => {
-		it('returns picker-shaped rows with the owning project', async () => {
-			const { service, workflowRepository } = setup();
+		const ownerShare = (projectId: string, name: string) =>
+			[
+				{
+					role: 'workflow:owner',
+					projectId,
+					project: { id: projectId, name },
+				},
+			] as never;
+
+		it('returns full picker-shaped rows with the owning project the user can read', async () => {
+			const { service, workflowRepository, projectService, user } = setup();
+			projectService.getProjectIdsWithScope.mockResolvedValue(['project-2']);
 			workflowRepository.findManyCallableByAnyProject.mockResolvedValue([
 				wf({
 					id: 'foreign',
@@ -262,18 +279,13 @@ describe('AttachableWorkflowsService', () => {
 					activeVersionId: 'v-1',
 					nodes: [executeWorkflowTrigger],
 					connections: { Start: { main: [[]] } },
-					shared: [
-						{
-							role: 'workflow:owner',
-							projectId: 'project-2',
-							project: { id: 'project-2', name: 'Other project' },
-						},
-					] as never,
+					shared: ownerShare('project-2', 'Other project'),
 				}),
 			]);
 
-			const result = await service.listCallableFromOtherProjects('project-1');
+			const result = await service.listCallableFromOtherProjects('project-1', user);
 
+			expect(projectService.getProjectIdsWithScope).toHaveBeenCalledWith(user, ['workflow:read']);
 			expect(result).toEqual([
 				{
 					id: 'foreign',
@@ -289,35 +301,66 @@ describe('AttachableWorkflowsService', () => {
 			]);
 		});
 
-		it('excludes workflows owned by the given project', async () => {
-			const { service, workflowRepository } = setup();
+		it('leaves out workflows owned by projects the user cannot read', async () => {
+			const { service, workflowRepository, projectService, user } = setup();
+			// The user reads project-3 only, so the project-2 row must not leave
+			// the server.
+			projectService.getProjectIdsWithScope.mockResolvedValue(['project-3']);
+			workflowRepository.findManyCallableByAnyProject.mockResolvedValue([
+				wf({
+					id: 'foreign',
+					name: 'Foreign callable',
+					nodes: [executeWorkflowTrigger],
+					shared: ownerShare('project-2', 'Other project'),
+				}),
+			]);
+
+			const result = await service.listCallableFromOtherProjects('project-1', user);
+
+			expect(result).toEqual([]);
+		});
+
+		it('still excludes workflows owned by the given project when the user can read it', async () => {
+			const { service, workflowRepository, projectService, user } = setup();
+			projectService.getProjectIdsWithScope.mockResolvedValue(['project-1', 'project-2']);
 			workflowRepository.findManyCallableByAnyProject.mockResolvedValue([
 				wf({
 					id: 'own',
 					name: 'Own callable',
-					shared: [
-						{
-							role: 'workflow:owner',
-							projectId: 'project-1',
-							project: { id: 'project-1', name: 'This project' },
-						},
-					] as never,
+					nodes: [executeWorkflowTrigger],
+					shared: ownerShare('project-1', 'This project'),
 				}),
 				wf({
 					id: 'foreign',
 					name: 'Foreign callable',
-					shared: [
-						{
-							role: 'workflow:owner',
-							projectId: 'project-2',
-							project: { id: 'project-2', name: 'Other project' },
-						},
-					] as never,
+					nodes: [executeWorkflowTrigger],
+					shared: ownerShare('project-2', 'Other project'),
 				}),
 			]);
 
-			const result = await service.listCallableFromOtherProjects('project-1');
+			const result = await service.listCallableFromOtherProjects('project-1', user);
 
+			expect(result.map((workflow) => workflow.id)).toEqual(['foreign']);
+		});
+
+		it('skips the project lookup for a user with global workflow:read', async () => {
+			const { service, workflowRepository, projectService } = setup();
+			const globalReader = mock<User>({
+				id: 'admin-1',
+				role: { slug: 'custom:global', scopes: [{ slug: 'workflow:read' }] },
+			});
+			workflowRepository.findManyCallableByAnyProject.mockResolvedValue([
+				wf({
+					id: 'foreign',
+					name: 'Foreign callable',
+					nodes: [executeWorkflowTrigger],
+					shared: ownerShare('project-2', 'Other project'),
+				}),
+			]);
+
+			const result = await service.listCallableFromOtherProjects('project-1', globalReader);
+
+			expect(projectService.getProjectIdsWithScope).not.toHaveBeenCalled();
 			expect(result.map((workflow) => workflow.id)).toEqual(['foreign']);
 		});
 	});
