@@ -1,13 +1,14 @@
+import { DURATION_BUCKETS_SECONDS } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { PrometheusMetricsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
+import type {
+	PrometheusMetricsCollector,
+	PrometheusMetricsCollectorOptions,
+} from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import promClient from 'prom-client';
 
-import { AgentExecutionProbe } from '@/modules/agents/agent-execution-probe';
-
-import type { PrometheusMetricsCollector } from './base';
-import { DURATION_BUCKETS_SECONDS } from './constant';
+import { AgentExecutionProbe } from './agent-execution-probe';
 
 /**
  * Collects metrics for the executions of the Agents runtime: chat and
@@ -28,7 +29,7 @@ export class PrometheusAgentMetricsService implements PrometheusMetricsCollector
 		return this.config.includeAgentMetrics;
 	}
 
-	init() {
+	init({ promClient }: PrometheusMetricsCollectorOptions) {
 		const prefix = this.config.prefix;
 
 		const executionsTotal = new promClient.Counter({

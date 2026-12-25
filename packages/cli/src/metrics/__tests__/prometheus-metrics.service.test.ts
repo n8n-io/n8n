@@ -24,7 +24,6 @@ import type { PrometheusDnsCacheMetricsService } from '../prometheus/dns-cache-m
 import type { PrometheusEncryptionMetricsService } from '../prometheus/encryption-metrics.service';
 import type { PrometheusEventBusMetricsService } from '../prometheus/event-bus-metrics.service';
 import type { PrometheusExecutionDataMetricsService } from '../prometheus/execution-data-metrics.service';
-import type { PrometheusAgentMetricsService } from '../prometheus/agent-metrics.service';
 import type { PrometheusInstanceRoleMetricsService } from '../prometheus/instance-role-metrics.service';
 import type { PrometheusMcpPostSaveMetricsService } from '../prometheus/mcp-post-save-metrics.service';
 import type { PrometheusPollTriggerMetricsService } from '../prometheus/poll-trigger-metrics.service';
@@ -81,7 +80,6 @@ describe('PrometheusMetricsService', () => {
 	let encryption: Mocked<PrometheusEncryptionMetricsService>;
 	let webhook: Mocked<PrometheusWebhookAndFormMetricsService>;
 	let workflowInfo: Mocked<PrometheusWorkflowInfoMetricsService>;
-	let agent: Mocked<PrometheusAgentMetricsService>;
 	let mcpPostSave: Mocked<PrometheusMcpPostSaveMetricsService>;
 	let dbPool: Mocked<PrometheusDbPoolMetricsService>;
 	let workflowPublication: Mocked<PrometheusWorkflowPublicationMetricsService>;
@@ -133,7 +131,6 @@ describe('PrometheusMetricsService', () => {
 			dnsCache,
 			webhook,
 			workflowInfo,
-			agent,
 			mcpPostSave,
 			dbPool,
 			workflowPublication,
@@ -180,7 +177,6 @@ describe('PrometheusMetricsService', () => {
 		dnsCache = mock<PrometheusDnsCacheMetricsService>({ enabled: true });
 		webhook = mock<PrometheusWebhookAndFormMetricsService>({ enabled: true });
 		workflowInfo = mock<PrometheusWorkflowInfoMetricsService>({ enabled: true });
-		agent = mock<PrometheusAgentMetricsService>({ enabled: true });
 		mcpPostSave = mock<PrometheusMcpPostSaveMetricsService>({ enabled: true });
 		dbPool = mock<PrometheusDbPoolMetricsService>({ enabled: true });
 		workflowPublication = mock<PrometheusWorkflowPublicationMetricsService>({ enabled: true });
@@ -228,7 +224,6 @@ describe('PrometheusMetricsService', () => {
 			expect(dnsCache.init).toHaveBeenCalledWith(options);
 			expect(webhook.init).toHaveBeenCalledWith(options);
 			expect(workflowInfo.init).toHaveBeenCalledWith(options);
-			expect(agent.init).toHaveBeenCalledWith(options);
 			expect(mcpPostSave.init).toHaveBeenCalledWith(options);
 			expect(dbPool.init).toHaveBeenCalledWith(options);
 			expect(workflowPublication.init).toHaveBeenCalledWith(options);

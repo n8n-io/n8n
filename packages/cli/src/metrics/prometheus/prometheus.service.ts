@@ -6,7 +6,6 @@ import promClient from 'prom-client';
 import { DatabaseIndependentRoutes } from '@/services/database-independent-routes.service';
 
 import { PrometheusActiveWorkflowMetricsService } from './active-workflow-metrics.service';
-import { PrometheusAgentMetricsService } from './agent-metrics.service';
 import { PrometheusAgentQueueMetricsService } from './agent-queue-metrics.service';
 import type { PrometheusMetricsCollector } from './base';
 import { PrometheusCacheMetricsService } from './cache-metrics.service';
@@ -65,7 +64,6 @@ export class PrometheusMetricsService {
 		dnsCache: PrometheusDnsCacheMetricsService,
 		webhook: PrometheusWebhookAndFormMetricsService,
 		workflowInfo: PrometheusWorkflowInfoMetricsService,
-		agent: PrometheusAgentMetricsService,
 		mcpPostSave: PrometheusMcpPostSaveMetricsService,
 		dbPool: PrometheusDbPoolMetricsService,
 		workflowPublication: PrometheusWorkflowPublicationMetricsService,
@@ -102,7 +100,6 @@ export class PrometheusMetricsService {
 			dnsCache,
 			webhook,
 			workflowInfo,
-			agent,
 			mcpPostSave,
 			dbPool,
 			workflowPublication,
