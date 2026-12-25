@@ -28,8 +28,6 @@ const MAX_WALKED_OCCURRENCES = 1_000;
  * counting them, and resumes from now, rather than replaying the whole backlog.
  *
  * The pending timeout is unref'd, so it never keeps the process alive on its own.
- *
- * @remarks Temporary: removed once every task runs on the durable scheduler
  */
 export class SystemTaskTimer {
 	private timer: NodeJS.Timeout | undefined;

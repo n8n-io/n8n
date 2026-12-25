@@ -116,7 +116,9 @@ export class SystemTaskRunner {
 			for (const durableTask of this.durableTasks) {
 				await this.jobRegistrar.provision(durableTask);
 			}
-			await this.jobRegistrar.removeStale();
+			if (this.instanceSettings.isLeader) {
+				await this.jobRegistrar.removeStale();
+			}
 		}
 	}
 
@@ -125,6 +127,13 @@ export class SystemTaskRunner {
 	startLeaderTimers(): void {
 		if (this.initialized && !this.isShuttingDown) {
 			this.leaderTaskRunner.start(new Date());
+		}
+	}
+
+	@OnLeaderTakeover()
+	async removeStaleJobs(): Promise<void> {
+		if (this.initialized && !this.isShuttingDown) {
+			await this.jobRegistrar.removeStale();
 		}
 	}
 
@@ -177,9 +186,10 @@ export class SystemTaskRunner {
 				name: task.name,
 				schedule,
 			});
-			// The leader timer is deprecated for task authors, but it still runs their tasks.
+			// `ClusterTarget.leaderTimer` is deprecated, but it still applies while the durable scheduler is off.
 			// oxlint-disable-next-line typescript/no-deprecated
 			const { leaderTimer } = target;
+			this.systemTaskOwner.declareLeaderTimer(task.name);
 			this.leaderTaskRunner.add(task, schedule, {
 				runOnStart: leaderTimer?.runOnTakeover,
 				retryDelaySeconds: leaderTimer?.retryDelaySeconds,
