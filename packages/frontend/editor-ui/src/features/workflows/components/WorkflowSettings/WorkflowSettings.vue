@@ -91,6 +91,7 @@ import WorkflowCustomTelemetryTags from '@/features/workflows/components/Workflo
 import WorkflowSettingsRowTitle from '@/features/workflows/components/WorkflowSettings/WorkflowSettingsRowTitle.vue';
 import { useWorkflowSettingsLayout } from '@/features/workflows/components/WorkflowSettings/useWorkflowSettingsLayout';
 import { useRemoteSearch } from '@n8n/composables/useRemoteSearch';
+import { useRedactionControls } from './useRedactionControls';
 import {
 	confirmEngineV2Switch,
 	findEngineV2Issues,
@@ -635,6 +636,17 @@ const isCallerRedactionSettingVisible = computed(
 const isManualRedactionDisabledByProduction = computed(
 	() => redactProductionData.value !== 'redact',
 );
+
+const { isProductionRedactionDisabled, isManualRedactionDisabled, isCallerRedactionDisabled } =
+	useRedactionControls({
+		isLicensed: isDataRedactionLicensed,
+		isReadOnly: isWorkflowSettingsReadOnly,
+		isProductionLocked: isProductionRedactionLocked,
+		isManualLocked: isManualRedactionLocked,
+		isCallerLocked: isCallerRedactionLocked,
+		hasDynamicCredentials: workflowHasDynamicCredentials,
+		isManualDisabledByProduction: isManualRedactionDisabledByProduction,
+	});
 
 watch(redactProductionData, (newVal) => {
 	if (newVal !== 'redact' && redactManualData.value === 'redact') {
@@ -1942,7 +1954,7 @@ onBeforeUnmount(() => {
 									<template #info>
 										<WorkflowSettingsRowTitle
 											:title="i18n.baseText('workflowSettings.redactProductionData')"
-											:disabled="!isDataRedactionLicensed || isProductionRedactionLocked"
+											:disabled="isProductionRedactionDisabled"
 										>
 											<N8nIcon
 												v-if="isProductionRedactionLocked"
@@ -1981,7 +1993,7 @@ onBeforeUnmount(() => {
 											class="ignore-key-press-canvas"
 											:class="[
 												$style.control,
-												{ [$style['control--disabled']]: isProductionRedactionLocked },
+												{ [$style['control--disabled']]: isProductionRedactionDisabled },
 											]"
 										>
 											<N8nTooltip
@@ -2010,12 +2022,7 @@ onBeforeUnmount(() => {
 													size="medium"
 													:model-value="redactProductionData"
 													:items="redactionItems"
-													:disabled="
-														!isDataRedactionLicensed ||
-														readOnlyEnv ||
-														isProductionRedactionLocked ||
-														workflowHasDynamicCredentials
-													"
+													:disabled="isProductionRedactionDisabled"
 													:placeholder="i18n.baseText('workflowSettings.selectOption')"
 													data-test-id="workflow-settings-redact-production-select"
 													@update:model-value="onRedactProductionDataChange"
@@ -2045,11 +2052,7 @@ onBeforeUnmount(() => {
 									<template #info>
 										<WorkflowSettingsRowTitle
 											:title="i18n.baseText('workflowSettings.redactManualData')"
-											:disabled="
-												!isDataRedactionLicensed ||
-												isManualRedactionLocked ||
-												isManualRedactionDisabledByProduction
-											"
+											:disabled="isManualRedactionDisabled"
 										>
 											<N8nIcon
 												v-if="isManualRedactionLocked"
@@ -2088,10 +2091,7 @@ onBeforeUnmount(() => {
 											class="ignore-key-press-canvas"
 											:class="[
 												$style.control,
-												{
-													[$style['control--disabled']]:
-														isManualRedactionLocked || isManualRedactionDisabledByProduction,
-												},
+												{ [$style['control--disabled']]: isManualRedactionDisabled },
 											]"
 										>
 											<N8nTooltip
@@ -2127,12 +2127,7 @@ onBeforeUnmount(() => {
 													size="medium"
 													:model-value="redactManualData"
 													:items="redactionItems"
-													:disabled="
-														!isDataRedactionLicensed ||
-														readOnlyEnv ||
-														isManualRedactionLocked ||
-														isManualRedactionDisabledByProduction
-													"
+													:disabled="isManualRedactionDisabled"
 													:placeholder="i18n.baseText('workflowSettings.selectOption')"
 													data-test-id="workflow-settings-redact-manual-select"
 													@update:model-value="onRedactManualDataChange"
@@ -2149,7 +2144,7 @@ onBeforeUnmount(() => {
 									<template #info>
 										<WorkflowSettingsRowTitle
 											:title="i18n.baseText('workflowSettings.redactCallerExecutions')"
-											:disabled="!isDataRedactionLicensed || isCallerRedactionLocked"
+											:disabled="isCallerRedactionDisabled"
 										>
 											<N8nIcon v-if="isCallerRedactionLocked" icon="lock" size="xsmall" />
 											<template #tooltip>
@@ -2186,9 +2181,7 @@ onBeforeUnmount(() => {
 												</template>
 												<N8nSwitch
 													size="large"
-													:disabled="
-														!isDataRedactionLicensed || readOnlyEnv || isCallerRedactionLocked
-													"
+													:disabled="isCallerRedactionDisabled"
 													:aria-label="i18n.baseText('workflowSettings.redactCallerExecutions')"
 													:model-value="workflowSettings.redactCallerExecutions !== false"
 													data-test-id="workflow-settings-redact-caller-executions"
