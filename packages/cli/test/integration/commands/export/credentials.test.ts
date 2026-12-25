@@ -1,12 +1,17 @@
 import { createTeamProject, mockInstance, testDb } from '@n8n/backend-test-utils';
+import type { Project } from '@n8n/db';
 import { CredentialsEntity, CredentialsRepository } from '@n8n/db';
+import type { PolicyViolation } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import type { MockInstance } from 'vitest';
 
 import { ExportCredentialsCommand } from '@/commands/export/credentials';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { setupTestCommand } from '@test-integration/utils/test-command';
 
 import { createCredentials, encryptCredentialData } from '../../shared/db/credentials';
@@ -118,4 +123,78 @@ test('should export credentials by project with --projectId', async () => {
 	expect(exportedData).toHaveLength(1);
 	expect(exportedData[0].id).toBe(credentialInProjectA.id);
 	expect(exportedData[0].name).toBe('Project A credential');
+});
+
+describe('credential policy', () => {
+	const violation: PolicyViolation = {
+		kind: 'credential-type-unavailable',
+		checkId: 'test.check',
+		message: 'not allowed',
+	};
+
+	let enforceCredentialDecrypt: MockInstance<PolicyEnforcementService['enforceCredentialDecrypt']>;
+
+	const createEncryptedCredential = async (
+		attributes: Partial<CredentialsEntity>,
+		project?: Project,
+	) =>
+		await createCredentials(
+			await encryptCredentialData(
+				Object.assign(new CredentialsEntity(), {
+					name: 'Account',
+					type: 'test',
+					data: { apiKey: 'test-key' },
+					...attributes,
+				}),
+			),
+			project,
+		);
+
+	beforeEach(() => {
+		enforceCredentialDecrypt = vi.spyOn(
+			Container.get(PolicyEnforcementService),
+			'enforceCredentialDecrypt',
+		);
+	});
+
+	afterEach(() => {
+		enforceCredentialDecrypt.mockRestore();
+	});
+
+	test('exports without the credential policy when the data stays encrypted', async () => {
+		await createEncryptedCredential({ type: 'blockedApi' });
+		enforceCredentialDecrypt.mockRejectedValue(new PolicyViolationError([violation]));
+		const outputFile = path.join(testOutputDir, 'output.json');
+
+		await command.run(['--all', `--output=${outputFile}`]);
+
+		const exported: Array<{ type: string; data: unknown }> = JSON.parse(
+			fs.readFileSync(outputFile, 'utf-8'),
+		);
+		expect(exported).toHaveLength(1);
+		expect(typeof exported[0].data).toBe('string');
+		expect(enforceCredentialDecrypt).not.toHaveBeenCalled();
+	});
+
+	test.each([
+		{ scope: 'project', attributes: {}, ownerProjectId: (project: Project) => project.id },
+		{
+			scope: 'instance',
+			attributes: { usageScope: 'instance' as const },
+			ownerProjectId: () => null,
+		},
+	])('judges a $scope credential on its policy scope', async ({ attributes, ownerProjectId }) => {
+		const project = await createTeamProject();
+		const credential = await createEncryptedCredential(attributes, project);
+		const outputFile = path.join(testOutputDir, 'output.json');
+
+		await command.run([`--id=${credential.id}`, '--decrypted', `--output=${outputFile}`]);
+
+		expect(enforceCredentialDecrypt).toHaveBeenCalledWith(
+			expect.objectContaining({ credentialId: credential.id, projectId: ownerProjectId(project) }),
+			{ kind: 'system', reason: 'cli-export' },
+		);
+		const exported: Array<{ data: unknown }> = JSON.parse(fs.readFileSync(outputFile, 'utf-8'));
+		expect(exported[0].data).toEqual({ apiKey: 'test-key' });
+	});
 });

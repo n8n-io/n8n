@@ -250,6 +250,7 @@ describe('InstanceAiVerificationService', () => {
 
 			expect(settingsService.resolveSandboxConnectionForVerification).toHaveBeenCalledWith(
 				connection,
+				user,
 			);
 			expect(createSandboxMock).toHaveBeenCalledWith({
 				enabled: true,

@@ -34,6 +34,10 @@ export type PolicySystemReason =
 	/** Inside a run, or at its admission. Runs are not attributed to the user who started them. */
 	| 'execution'
 	| 'cli-import'
+	/** `export:credentials --decrypted`, which writes the secret out of n8n. */
+	| 'cli-export'
+	/** A feature that sends its assigned instance credential to its provider, such as the sandbox. */
+	| 'instance-credential'
 	/** Trigger registration that no request asked for directly, such as startup or a retry. */
 	| 'activation'
 	/** The publication outbox. The publish request itself was checked with its user. */

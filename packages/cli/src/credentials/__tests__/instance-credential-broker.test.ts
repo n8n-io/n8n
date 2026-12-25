@@ -159,10 +159,48 @@ describe('InstanceCredentialBroker', () => {
 		assignmentRepository.findAssignedCredential.mockResolvedValue(null);
 
 		await expect(broker.resolveForUse(credentialUse)).resolves.toBeNull();
+		await expect(broker.readAssigned(credentialUse)).resolves.toBeNull();
+		expect(credentialsService.decryptForUse).not.toHaveBeenCalled();
 		expect(credentialsService.decrypt).not.toHaveBeenCalled();
 	});
 
-	it('resolves a credential through the shared decrypt path', async () => {
+	it('resolves a credential through the credential policy as the system', async () => {
+		const credential = mock<CredentialsEntity>({
+			id: 'credential-id',
+			name: 'Primary model',
+			type: 'openAiApi',
+			usageScope: 'instance',
+		});
+		assignmentRepository.findAssignedCredential.mockResolvedValue({
+			credentialId: credential.id,
+			credential,
+		});
+		credentialsService.decryptForUse.mockResolvedValue({ apiKey: 'secret' });
+
+		await expect(broker.resolveForUse(credentialUse)).resolves.toEqual({
+			id: credential.id,
+			name: credential.name,
+			type: credential.type,
+			data: { apiKey: 'secret' },
+		});
+		expect(credentialsService.decryptForUse).toHaveBeenCalledWith(
+			credential,
+			{ kind: 'system', reason: 'instance-credential' },
+			null,
+		);
+		expect(credentialsService.decrypt).not.toHaveBeenCalled();
+		expect(logger.debug).toHaveBeenCalledWith('Resolved instance credential', {
+			credentialUseId,
+			credentialId: credential.id,
+		});
+		expect(assignmentRepository.findAssignedCredential).toHaveBeenCalledWith(
+			credentialUseId,
+			['openAiApi'],
+			undefined,
+		);
+	});
+
+	it('reads the assigned credential without the credential policy', async () => {
 		const credential = mock<CredentialsEntity>({
 			id: 'credential-id',
 			name: 'Primary model',
@@ -175,21 +213,50 @@ describe('InstanceCredentialBroker', () => {
 		});
 		credentialsService.decrypt.mockResolvedValue({ apiKey: 'secret' });
 
-		await expect(broker.resolveForUse(credentialUse)).resolves.toEqual({
+		await expect(broker.readAssigned(credentialUse)).resolves.toEqual({
 			id: credential.id,
 			name: credential.name,
 			type: credential.type,
 			data: { apiKey: 'secret' },
 		});
 		expect(credentialsService.decrypt).toHaveBeenCalledWith(credential, true);
-		expect(logger.debug).toHaveBeenCalledWith('Resolved instance credential', {
-			credentialUseId,
-			credentialId: credential.id,
+		expect(credentialsService.decryptForUse).not.toHaveBeenCalled();
+	});
+
+	it('checks the credential policy of the user for a credential', async () => {
+		const credential = { id: 'credential-id', type: 'openAiApi' };
+		const user = mock<User>();
+
+		await broker.enforceUse(credential, user);
+
+		expect(credentialsService.enforceCredentialUse).toHaveBeenCalledWith(
+			credential,
+			{ kind: 'user', user },
+			null,
+		);
+	});
+
+	it('reads a credential that the use accepts without the credential policy', async () => {
+		const credential = mock<CredentialsEntity>({
+			id: 'credential-id',
+			name: 'Other model',
+			type: 'openAiApi',
 		});
-		expect(assignmentRepository.findAssignedCredential).toHaveBeenCalledWith(
-			credentialUseId,
+		assignmentRepository.findAvailableCredential.mockResolvedValue(credential);
+		credentialsService.decrypt.mockResolvedValue({ apiKey: 'secret' });
+
+		await expect(broker.readAvailable(credentialUse, credential.id)).resolves.toEqual({
+			id: credential.id,
+			name: credential.name,
+			type: credential.type,
+			data: { apiKey: 'secret' },
+		});
+		expect(assignmentRepository.findAvailableCredential).toHaveBeenCalledWith(
+			credential.id,
 			['openAiApi'],
 			undefined,
 		);
+		expect(credentialsService.decrypt).toHaveBeenCalledWith(credential, true);
+		expect(credentialsService.decryptForUse).not.toHaveBeenCalled();
 	});
 });

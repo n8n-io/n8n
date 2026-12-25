@@ -47,10 +47,20 @@ credential types fail closed.
    ```
 
 5. **Resolve at runtime** with the credential use. The broker reads the assignment,
-   repeats the policy checks, and decrypts the credential on the server:
+   repeats the type checks, applies the credential policy with the system as the actor,
+   and decrypts the credential on the server. Use it when the secret goes to a provider:
 
    ```typescript
    await broker.resolveForUse(MY_FEATURE_CREDENTIAL_USE);
+   ```
+
+   To show, compare or rewrite the assigned credential, use `readAssigned`, or
+   `readAvailable` for another credential that the use accepts. They apply no credential
+   policy, so do not send their secret out of n8n. If a request with a user must send
+   it, call `enforceUse` with that user first:
+
+   ```typescript
+   await broker.readAssigned(MY_FEATURE_CREDENTIAL_USE);
    ```
 
 Apply your feature's deployment and license gates before broker calls; the broker

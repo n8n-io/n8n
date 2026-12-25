@@ -10,6 +10,8 @@ import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
 
 import { UnprocessableRequestError } from '@n8n/errors';
 
+import type { PolicyActor } from '@/policy/policy-enforcement-backend';
+
 import { CredentialsService } from './credentials.service';
 import {
 	InstanceCredentialUseRegistry,
@@ -22,6 +24,15 @@ type InstanceCredentialSummary = Pick<CredentialsEntity, 'id' | 'name' | 'type'>
 
 export interface ResolvedInstanceCredential extends InstanceCredentialSummary {
 	data: ICredentialDataDecryptedObject;
+}
+
+const INSTANCE_USE_ACTOR: PolicyActor = { kind: 'system', reason: 'instance-credential' };
+
+function toResolved(
+	credential: CredentialsEntity,
+	data: ICredentialDataDecryptedObject,
+): ResolvedInstanceCredential {
+	return { id: credential.id, name: credential.name, type: credential.type, data };
 }
 
 @Service()
@@ -73,32 +84,30 @@ export class InstanceCredentialBroker {
 		return await this.assignmentRepository.findAssignedCredentialId(credentialUse.id, ctx);
 	}
 
+	/** Reads the assigned credential to send its secret to the provider, as the system. */
 	async resolveForUse(
 		credentialUse: InstanceCredentialUse,
 		ctx?: OperationContext,
 	): Promise<ResolvedInstanceCredential | null> {
-		const registeredUse = this.useRegistry.get(credentialUse.id);
-		const credentialUseId = registeredUse.id;
-		const assignment = await this.assignmentRepository.findAssignedCredential(
-			credentialUseId,
-			registeredUse.credentialTypes,
-			ctx,
-		);
-		if (!assignment) return null;
-		const { credentialId, credential } = assignment;
-		if (!credential) throw this.invalidCredentialError(credentialUseId, credentialId);
+		const credential = await this.findAssigned(credentialUse, ctx);
+		if (!credential) return null;
 
-		const resolved = {
-			id: credential.id,
-			name: credential.name,
-			type: credential.type,
-			data: await this.credentialsService.decrypt(credential, true),
-		};
+		const resolved = await this.resolveWithPolicy(credential, INSTANCE_USE_ACTOR);
 		this.logger.debug('Resolved instance credential', {
-			credentialUseId,
+			credentialUseId: credentialUse.id,
 			credentialId: credential.id,
 		});
 		return resolved;
+	}
+
+	/** Reads the assigned credential to show, compare or rewrite it, with no credential policy. */
+	async readAssigned(
+		credentialUse: InstanceCredentialUse,
+		ctx?: OperationContext,
+	): Promise<ResolvedInstanceCredential | null> {
+		const credential = await this.findAssigned(credentialUse, ctx);
+		if (!credential) return null;
+		return toResolved(credential, await this.credentialsService.decrypt(credential, true));
 	}
 
 	/**
@@ -111,6 +120,58 @@ export class InstanceCredentialBroker {
 		user: User,
 		ctx?: OperationContext,
 	): Promise<ResolvedInstanceCredential> {
+		const credential = await this.findAvailable(credentialUse, credentialId, ctx);
+		return await this.resolveWithPolicy(credential, { kind: 'user', user });
+	}
+
+	/** Reads a credential that the use accepts to show, compare or rewrite it, with no credential policy. */
+	async readAvailable(
+		credentialUse: InstanceCredentialUse,
+		credentialId: string,
+		ctx?: OperationContext,
+	): Promise<ResolvedInstanceCredential> {
+		const credential = await this.findAvailable(credentialUse, credentialId, ctx);
+		return toResolved(credential, await this.credentialsService.decrypt(credential, true));
+	}
+
+	/**
+	 * Applies the credential policy of `user` to a secret that `readAssigned` or `readAvailable`
+	 * gave, before the caller sends it to the provider.
+	 */
+	async enforceUse(credential: Pick<CredentialsEntity, 'id' | 'type'>, user: User): Promise<void> {
+		await this.credentialsService.enforceCredentialUse(credential, { kind: 'user', user }, null);
+	}
+
+	private async resolveWithPolicy(
+		credential: CredentialsEntity,
+		actor: PolicyActor,
+	): Promise<ResolvedInstanceCredential> {
+		// An instance credential has no owning project
+		const data = await this.credentialsService.decryptForUse(credential, actor, null);
+		return toResolved(credential, data);
+	}
+
+	private async findAssigned(
+		credentialUse: InstanceCredentialUse,
+		ctx?: OperationContext,
+	): Promise<CredentialsEntity | null> {
+		const registeredUse = this.useRegistry.get(credentialUse.id);
+		const assignment = await this.assignmentRepository.findAssignedCredential(
+			registeredUse.id,
+			registeredUse.credentialTypes,
+			ctx,
+		);
+		if (!assignment) return null;
+		const { credentialId, credential } = assignment;
+		if (!credential) throw this.invalidCredentialError(registeredUse.id, credentialId);
+		return credential;
+	}
+
+	private async findAvailable(
+		credentialUse: InstanceCredentialUse,
+		credentialId: string,
+		ctx?: OperationContext,
+	): Promise<CredentialsEntity> {
 		const registeredUse = this.useRegistry.get(credentialUse.id);
 		const credential = await this.assignmentRepository.findAvailableCredential(
 			credentialId,
@@ -118,13 +179,7 @@ export class InstanceCredentialBroker {
 			ctx,
 		);
 		if (!credential) throw this.invalidCredentialError(registeredUse.id, credentialId);
-		return {
-			id: credential.id,
-			name: credential.name,
-			type: credential.type,
-			// An instance credential has no owning project
-			data: await this.credentialsService.decryptForUse(credential, { kind: 'user', user }, null),
-		};
+		return credential;
 	}
 
 	private invalidCredentialError(credentialUseId: string, credentialId: string) {
