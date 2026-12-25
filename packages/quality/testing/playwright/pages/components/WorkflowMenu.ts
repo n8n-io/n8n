@@ -125,10 +125,10 @@ export class WorkflowMenu {
 	}
 
 	getDuplicateTagsInput(): Locator {
-		return this.getDuplicateModal().locator('.el-select__tags input');
+		return this.getDuplicateModal().getByRole('combobox');
 	}
 
 	getDuplicateSaveButton(): Locator {
-		return this.getDuplicateModal().getByRole('button', { name: /duplicate|save/i });
+		return this.getDuplicateModal().getByRole('button', { name: 'Duplicate', exact: true });
 	}
 }
