@@ -15,6 +15,7 @@ import type { N8nOutputParser } from '@utils/output_parsers/N8nOutputParser';
 
 import { getTools, prepareMessages, preparePrompt } from '../../common';
 import type { AgentOptions } from '../types';
+import { buildToolImageMessage } from './toolImageMessage';
 
 /**
  * Context specific to a single item's processing
@@ -44,8 +45,6 @@ export async function prepareItemContext(
 	response?: EngineResponse<RequestResponseMetadata>,
 	model?: BaseChatModel,
 ): Promise<ItemContext> {
-	const steps = buildSteps(response, itemIndex);
-
 	const input = getPromptInputByType({
 		ctx,
 		i: itemIndex,
@@ -59,6 +58,12 @@ export async function prepareItemContext(
 	const outputParser = await getOptionalOutputParser(ctx, itemIndex);
 	const tools = await getTools(ctx, outputParser);
 	const options = ctx.getNodeParameter('options', itemIndex) as AgentOptions;
+	const passthroughBinaryImages = options.passthroughBinaryImages ?? true;
+	const steps = buildSteps(
+		response,
+		itemIndex,
+		passthroughBinaryImages ? { binaryMode: ctx.getWorkflowSettings()?.binaryMode } : undefined,
+	);
 
 	if (options.enableStreaming === undefined) {
 		options.enableStreaming = true;
@@ -67,11 +72,15 @@ export async function prepareItemContext(
 	// Prepare the prompt messages and prompt template.
 	const messages = await prepareMessages(ctx, itemIndex, {
 		systemMessage: options.systemMessage,
-		passthroughBinaryImages: options.passthroughBinaryImages ?? true,
+		passthroughBinaryImages,
 		passthroughBinaryPdfs: options.passthroughBinaryPdfs ?? false,
 		outputParser,
 		model,
 	});
+	if (passthroughBinaryImages) {
+		const toolImages = await buildToolImageMessage(ctx, steps);
+		if (toolImages) messages.push(toolImages);
+	}
 	const prompt: ChatPromptTemplate = preparePrompt(messages);
 
 	return {

@@ -69,30 +69,33 @@ describe('getOutputParserSchema', () => {
 });
 
 describe('extractBinaryMessages', () => {
-	it('should extract a binary message from the input data when no id is provided', async () => {
-		const fakeItem = {
-			json: {},
-			binary: {
-				img1: {
-					mimeType: 'image/png',
-					// simulate that data already includes 'base64'
-					data: 'data:image/png;base64,sampledata',
+	it.each(['image/png', 'image/svg+xml'])(
+		'extracts a %s input image without an id',
+		async (mimeType) => {
+			const fakeItem = {
+				json: {},
+				binary: {
+					img1: {
+						mimeType,
+						// simulate that data already includes 'base64'
+						data: `data:${mimeType};base64,sampledata`,
+					},
 				},
-			},
-		};
-		mockContext.getInputData.mockReturnValue([fakeItem]);
+			};
+			mockContext.getInputData.mockReturnValue([fakeItem]);
 
-		const humanMsg: HumanMessage = await extractBinaryMessages(mockContext, 0, {
-			passthroughBinaryImages: true,
-			passthroughBinaryPdfs: true,
-		});
-		// Expect the HumanMessage's content to be an array containing one binary message.
-		expect(Array.isArray(humanMsg.content)).toBe(true);
-		expect(humanMsg.content[0]).toEqual({
-			type: 'image_url',
-			image_url: { url: 'data:image/png;base64,sampledata' },
-		});
-	});
+			const humanMsg: HumanMessage = await extractBinaryMessages(mockContext, 0, {
+				passthroughBinaryImages: true,
+				passthroughBinaryPdfs: true,
+			});
+			// Expect the HumanMessage's content to be an array containing one binary message.
+			expect(Array.isArray(humanMsg.content)).toBe(true);
+			expect(humanMsg.content[0]).toEqual({
+				type: 'image_url',
+				image_url: { url: `data:${mimeType};base64,sampledata` },
+			});
+		},
+	);
 
 	it('should extract a binary message using binary stream if id is provided', async () => {
 		const fakeItem = {
