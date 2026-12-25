@@ -16,16 +16,20 @@ const properties: INodeProperties[] = [
 		displayName: 'Model',
 		name: 'model',
 		type: 'options',
-		default: 'gpt-image-2.6-sunburst',
+		default: 'dall-e-3',
 		description: 'The model to use for image generation',
 		options: [
 			{
-				name: 'GPT Image 2.6 Sunburst',
-				value: 'gpt-image-2.6-sunburst',
+				name: 'DALL·E 2',
+				value: 'dall-e-2',
 			},
 			{
-				name: 'GPT Image 2.6 Flare',
-				value: 'gpt-image-2.6-flare',
+				name: 'DALL·E 3',
+				value: 'dall-e-3',
+			},
+			{
+				name: 'GPT Image 1',
+				value: 'gpt-image-1',
 			},
 		],
 		displayOptions: {
@@ -49,7 +53,7 @@ const properties: INodeProperties[] = [
 		type: 'string',
 		placeholder: 'e.g. A cute cat eating a dinosaur',
 		description:
-			'A text description of the desired image(s). The maximum length depends on the model.',
+			'A text description of the desired image(s). The maximum length is 1000 characters for dall-e-2 and 4000 characters for dall-e-3.',
 		default: '',
 		typeOptions: {
 			rows: 2,
