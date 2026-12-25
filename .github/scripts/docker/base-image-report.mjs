@@ -8,7 +8,9 @@
  * its fix (see statusOf), from the result of the refresh run in
  * base-image-candidates.mjs.
  *
- * Usage: node base-image-report.mjs --candidates <json> --out <dir>
+ * Usage: node base-image-report.mjs --candidates <json> --out <dir> [--upgrades <json>]
+ * --upgrades is the plan of base-image-upgrades.mjs (--plan). Without it, the
+ * report does not show the states of the package upgrades.
  * Needs git, docker buildx and trivy. Writes one JSON for each image to --out, and
  * a summary to $GITHUB_STEP_SUMMARY.
  */
@@ -16,6 +18,7 @@
 import { execFileSync } from 'node:child_process';
 import {
 	appendFileSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -27,7 +30,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-import { branchOf, collectPullRequests } from './base-image-alerts.mjs';
+import { UPGRADES_BRANCH, branchOf, collectPullRequests } from './base-image-alerts.mjs';
 import {
 	PLATFORMS,
 	SEVERITIES,
@@ -119,8 +122,13 @@ const has = (findings, key) => findings.some((finding) => keyOf(finding) === key
  *   waits for the upstream gate. The name tells the hours of UPSTREAM_GATE_HOURS.
  * - `publisher-check-failed`, `no-publish-time`: a digest removes it, but the refresh holds it back and sends an alert.
  * - `version-update`: a newer patch of the pinned tag removes it. A person updates the version.
- * - `no-upstream-fix`: the newest digest of the pinned tag still has it.
- * - `needs-rebuild`: the base installs or upgrades the package. A rebuild can fix it.
+ * - `in-package-gate`: the OS repository has a fix, which waits for the package gate (see base-image-upgrades.mjs).
+ * - `no-upstream-fix`: the newest digest of the pinned tag still has it, and the OS repository has no fix.
+ * - `needs-rebuild`: a build of the base fixes it: the base installs the package, or the
+ *   upgrades list on master has it, and the next build of the base and its chain PR take it.
+ *
+ * The upgrades PR of the base also gives `pr-open`, with its link. `upgrades`
+ * holds the states of the upgrades of each OS image (see upgradeState).
  *
  * After a refresh PR of the OS pin merges, the base pin of the image lags the
  * OS pin (see baseLag) until the chain PR pins the new base. While that chain
@@ -128,7 +136,7 @@ const has = (findings, key) => findings.some((finding) => keyOf(finding) === key
  * of the chain PR. `chains` maps a base pin that lags to { link, removed } (see
  * chainFixes).
  */
-export function statusOf(key, image, { results, nightlyKeys, prs, runUrl, chains = {} }) {
+export function statusOf(key, image, { results, nightlyKeys, prs, runUrl, chains = {}, upgrades }) {
 	if (nightlyKeys && !nightlyKeys.has(key)) return { status: 'fix-merged' };
 	const [, pkg] = key.split(' ');
 	const sources = results.filter(
@@ -154,14 +162,23 @@ export function statusOf(key, image, { results, nightlyKeys, prs, runUrl, chains
 		if (result.status === 'version-update' && removes(result.versionUpdate.platforms))
 			return { status: 'version-update', link: runUrl };
 	}
+	const upgrade = image.base && upgrades?.find((state) => state.source === image.base);
+	if (upgrade?.pr.includes(key)) {
+		return {
+			status: 'pr-open',
+			link: prs.find((pr) => pr.branch === UPGRADES_BRANCH)?.url ?? null,
+		};
+	}
+	if (upgrade?.gate.includes(key)) return { status: 'in-package-gate' };
 	const chain = image.base ? chains[image.runtime] : undefined;
 	if (chain?.removed.has(key)) return { status: 'pr-open', link: chain.link };
-	if (upgradesAtBuild(image.base, pkg)) return { status: 'needs-rebuild' };
 	const upstream = sources.some((result) =>
 		result.platforms.some((platform) => has(platform.remaining, key)),
 	);
-	if (upstream) return { status: 'no-upstream-fix' };
-	return { status: 'needs-rebuild' };
+	if (upgrade?.listed.includes(pkg)) return { status: 'needs-rebuild' };
+	// Without the plan of the upgrades, any package of the Debian base can get a fix.
+	if (!upgrade && upgradesAtBuild(image.base, pkg)) return { status: 'needs-rebuild' };
+	return { status: upstream ? 'no-upstream-fix' : 'needs-rebuild' };
 }
 
 /**
@@ -335,12 +352,21 @@ async function cachedRuntimeDistro(image, gitRef) {
 
 async function main() {
 	const { values } = parseArgs({
-		options: { candidates: { type: 'string' }, out: { type: 'string' } },
+		options: {
+			candidates: { type: 'string' },
+			out: { type: 'string' },
+			upgrades: { type: 'string' },
+		},
 	});
 	if (!values.candidates || !values.out) throw new Error('--candidates and --out are required');
 
 	const results = JSON.parse(readFileSync(values.candidates, 'utf8'));
 	const prs = await collectPullRequests();
+	// The rebuild job can fail before it writes the plan. Then the report has no upgrade states.
+	const upgrades =
+		values.upgrades && existsSync(values.upgrades)
+			? JSON.parse(readFileSync(values.upgrades, 'utf8'))
+			: undefined;
 	const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
 	const runUrl = `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
 	const trivy = execFileSync('trivy', ['--version', '--format', 'json'], { encoding: 'utf8' });
@@ -398,6 +424,7 @@ async function main() {
 					prs,
 					runUrl,
 					chains,
+					upgrades,
 				});
 				reports.push(report);
 				writeFileSync(
