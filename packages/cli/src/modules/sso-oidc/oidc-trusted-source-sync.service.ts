@@ -6,7 +6,9 @@ import { Container, Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import {
 	migrateToLatest,
+	oidcTriggerOf,
 	trustedSourceConfigSchemaFor,
+	withOidcTrigger,
 	type TrustedSource,
 	type TrustedSourceConfigLatest,
 } from '@n8n/inbound-auth';
@@ -22,6 +24,7 @@ import {
 	type SsoLoginWrite,
 	TrustedSourceDbStore,
 } from '@/modules/inbound-auth-core/trusted-source.store';
+import { isSsoSourceOnTriggersEnabled } from '@/sso.ee/sso-trusted-source-flag';
 
 import { OIDC_TRUSTED_SOURCE_NAME } from './constants';
 import type { InvalidOidcSettingsCode, StoredOidcSettings } from './oidc-settings';
@@ -58,12 +61,19 @@ type StartupOutcome =
 /** The stored config drops keys set to `undefined`, so equal settings must compare equal. */
 const normalized = (value: object | undefined) => value && omitBy(value, isUndefined);
 
-/** Whether `holder` holds the OIDC login part and surface that `config` describes. */
+/**
+ * Whether `holder` holds the OIDC login part and surface that `config` describes, and the trigger
+ * surface settings and client that a save of `config` leaves on it.
+ */
 const holdsSameOidcLogin = (holder: TrustedSource, config: TrustedSourceConfigLatest): boolean =>
 	isEqual(normalized(holder.config['sso-login']?.oidc), normalized(config['sso-login']?.oidc)) &&
 	isEqual(
 		normalized(holder.config.surfaces['sso-login']),
 		normalized(config.surfaces['sso-login']),
+	) &&
+	isEqual(
+		oidcTriggerOf(withOidcTrigger(holder.config, oidcTriggerOf(config))),
+		oidcTriggerOf(holder.config),
 	);
 
 /**
@@ -180,7 +190,7 @@ export class OidcTrustedSourceSyncService {
 		}
 
 		const { settings } = stored;
-		const parsed = trustedSourceConfigSchemaFor('admin').safeParse(fromOidcSettings(settings));
+		const parsed = trustedSourceConfigSchemaFor('admin').safeParse(this.configOf(settings));
 		if (!parsed.success) {
 			return await this.reportInvalid(
 				store,
@@ -324,8 +334,12 @@ export class OidcTrustedSourceSyncService {
 			name: OIDC_TRUSTED_SOURCE_NAME,
 			issuer,
 			protocol: 'oidc',
-			config: fromOidcSettings(settings),
+			config: this.configOf(settings),
 		};
+	}
+
+	private configOf(settings: OidcConfigDto) {
+		return fromOidcSettings(settings, { onTriggers: isSsoSourceOnTriggersEnabled() });
 	}
 
 	private reportChanges(

@@ -13,6 +13,7 @@ import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import { Cipher } from 'n8n-core';
 import type * as openidClient from 'openid-client';
+import type { MockInstance } from 'vitest';
 
 import { TrustedSourceEntity } from '@/modules/inbound-auth-core/database/entities/trusted-source.entity';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
@@ -213,6 +214,49 @@ describe('OIDC settings saved before the upgrade', () => {
 
 		expect(discoveryMock).not.toHaveBeenCalled();
 		expect(await rows.count()).toBe(0);
+	});
+});
+
+describe('OIDC settings with the SSO source on triggers', () => {
+	let emitSpy: MockInstance<EventService['emit']>;
+	const startupOutcomes = () =>
+		emitSpy.mock.calls
+			.filter(([name]) => name === 'sso-trusted-source-startup-checked')
+			.map(([, payload]) => (payload as { outcome: string }).outcome);
+
+	beforeEach(() => {
+		emitSpy = vi.spyOn(Container.get(EventService), 'emit');
+	});
+
+	afterEach(() => {
+		emitSpy.mockRestore();
+		vi.unstubAllEnvs();
+	});
+
+	it('give the source the trigger settings at the next start, and are unchanged on the start after', async () => {
+		await storeSettings();
+		await start();
+		vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE_TRIGGERS', 'true');
+
+		await start();
+		await start();
+
+		const source = await ssoSource();
+		expect(source.config.surfaces.trigger).toEqual({ audiences: ['sso-client'] });
+		expect(startupOutcomes()).toEqual(['created', 'updated', 'unchanged']);
+	});
+
+	it('take the trigger settings off the source at the next start with the flag off', async () => {
+		vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE_TRIGGERS', 'true');
+		await storeSettings();
+		await start();
+		vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE_TRIGGERS', 'false');
+
+		await start();
+
+		const source = await ssoSource();
+		expect(source.config.surfaces).toEqual({ 'sso-login': { audiences: ['sso-client'] } });
+		expect(startupOutcomes()).toEqual(['created', 'updated']);
 	});
 });
 

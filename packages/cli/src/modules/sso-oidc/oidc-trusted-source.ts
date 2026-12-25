@@ -1,13 +1,24 @@
 import type { OidcConfigDto } from '@n8n/api-types';
-import type { TrustedSourceConfigInput, TrustedSourceConfigLatest } from '@n8n/inbound-auth';
+import {
+	oidcTriggerFor,
+	type TrustedSourceConfigInput,
+	type TrustedSourceConfigLatest,
+} from '@n8n/inbound-auth';
 
 /**
- * The trusted-source config that mirrors the OIDC settings. Everything only the SSO login uses,
- * the client included, goes in the `sso-login` block. `authentication` and `identity` keep their defaults, so
- * the provider can later be shared with other surfaces without carrying SSO-specific rules.
+ * The trusted-source config that mirrors the OIDC settings. Everything only the SSO login uses
+ * goes in the `sso-login` block. `identity` keeps its defaults, so the provider can be shared with
+ * other surfaces without carrying SSO-specific rules.
+ *
+ * With `onTriggers`, the source is also accepted on the trigger surface for tokens issued to the
+ * SSO client, and `authentication.client` holds the SSO client, so a trigger can sign users in.
  */
-export function fromOidcSettings(settings: OidcConfigDto): TrustedSourceConfigInput {
+export function fromOidcSettings(
+	settings: OidcConfigDto,
+	{ onTriggers = false }: { onTriggers?: boolean } = {},
+): TrustedSourceConfigInput {
 	const metadataUrl = httpsUrl(settings.discoveryEndpoint);
+	const trigger = onTriggers ? oidcTriggerFor(settings) : undefined;
 	return {
 		version: 3,
 		authentication: {
@@ -17,8 +28,12 @@ export function fromOidcSettings(settings: OidcConfigDto): TrustedSourceConfigIn
 			// the network rules of the SSO login, which also allow an internal http provider.
 			discovery: metadataUrl ? { mode: 'manual', metadataUrl } : { mode: 'auto' },
 			keys: { kind: 'jwks-uri' },
+			...(trigger && { client: trigger.client }),
 		},
-		surfaces: { 'sso-login': { audiences: [settings.clientId] } },
+		surfaces: {
+			'sso-login': { audiences: [settings.clientId] },
+			...(trigger && { trigger: trigger.surface }),
+		},
 		'sso-login': {
 			oidc: {
 				enabled: settings.loginEnabled,

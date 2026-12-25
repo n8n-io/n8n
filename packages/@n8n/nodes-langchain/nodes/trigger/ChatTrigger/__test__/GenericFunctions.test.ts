@@ -1,4 +1,9 @@
-import type { ICredentialDataDecryptedObject, IWebhookFunctions } from 'n8n-workflow';
+import {
+	WorkflowConfigurationError,
+	type ICredentialDataDecryptedObject,
+	type INode,
+	type IWebhookFunctions,
+} from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { ChatTriggerAuthorizationError } from '../error';
@@ -419,6 +424,24 @@ describe('establishChatSessionIdentity', () => {
 		});
 	});
 
+	it('passes a configuration error of the flow start to the visitor, and hides other errors', async () => {
+		mockContext.getRequestObject.mockReturnValue({
+			query: {},
+			headers: {},
+			originalUrl: '/webhook/abc/chat',
+		} as never);
+		const shown = new WorkflowConfigurationError(mock<INode>(), 'SSO is not available');
+		mockContext.beginN8nOAuth2Flow.mockRejectedValueOnce(shown);
+
+		await expect(establishChatSessionIdentity(mockContext, resourceUrl)).rejects.toBe(shown);
+
+		mockContext.beginN8nOAuth2Flow.mockRejectedValueOnce(new Error('Unknown trusted source: x'));
+
+		await expect(establishChatSessionIdentity(mockContext, resourceUrl)).rejects.toThrow(
+			'Chat OAuth2 flow failed',
+		);
+	});
+
 	it('completes the AS callback, hands both cookies off, and redirects to the clean shell URL', async () => {
 		mockContext.getRequestObject.mockReturnValue({
 			query: { code: 'auth-code', state: 'flow-state' },
@@ -591,6 +614,67 @@ describe('establishChatSessionIdentity', () => {
 
 		expect(result).toBeNull();
 		expect(mockContext.beginN8nOAuth2Flow).toHaveBeenCalledWith(resourceUrl);
+		expect(mockContext.getResponseObject().cookie).toHaveBeenCalledWith(
+			'n8n-chat-oauth-retry',
+			'1',
+			expect.objectContaining({ httpOnly: true, path: '/webhook/abc/chat' }),
+		);
+	});
+
+	// The provider gives the same kind of token on each attempt, so a second restart would
+	// send the visitor between n8n and the provider without end.
+	it('stops with 403 when the token of the provider is refused again after a restart', async () => {
+		mockContext.getRequestObject.mockReturnValue({
+			query: {},
+			headers: {
+				cookie: `${oauthCookie('refused-token', Date.now() + 3_600_000)}; n8n-chat-oauth-retry=1`,
+			},
+			originalUrl: '/webhook/abc/chat',
+		} as never);
+		mockContext.validateN8nOAuth2Token.mockResolvedValue({ valid: false, reason: 'invalid_token' });
+
+		const result = await establishChatSessionIdentity(mockContext, resourceUrl);
+
+		const res = mockContext.getResponseObject();
+		expect(result).toBeNull();
+		expect(mockContext.beginN8nOAuth2Flow).not.toHaveBeenCalled();
+		expect(res.status).toHaveBeenCalledWith(403);
+		expect(res.send).toHaveBeenCalledWith('Sign-in failed');
+		expect(res.clearCookie).toHaveBeenCalledWith('n8n-chat-oauth-retry', expect.any(Object));
+	});
+
+	it('stops with 403 when the callback fails again after a restart', async () => {
+		mockContext.getRequestObject.mockReturnValue({
+			query: { code: 'auth-code', state: 'the-state' },
+			headers: { cookie: 'n8n-chat-oauth-retry=1' },
+			originalUrl: '/webhook/abc/chat?code=auth-code&state=the-state',
+		} as never);
+		mockContext.completeN8nOAuth2Flow.mockResolvedValue({ valid: false, reason: 'invalid_grant' });
+
+		const result = await establishChatSessionIdentity(mockContext, resourceUrl);
+
+		expect(result).toBeNull();
+		expect(mockContext.beginN8nOAuth2Flow).not.toHaveBeenCalled();
+		expect(mockContext.getResponseObject().status).toHaveBeenCalledWith(403);
+	});
+
+	it('removes the restart mark when the sign-in succeeds', async () => {
+		mockContext.getRequestObject.mockReturnValue({
+			query: {},
+			headers: {
+				cookie: `${oauthCookie('as-token', Date.now() + 3_600_000)}; n8n-chat-oauth-retry=1`,
+			},
+			originalUrl: '/webhook/abc/chat',
+		} as never);
+		mockContext.validateN8nOAuth2Token.mockResolvedValue({ valid: true, user });
+
+		const result = await establishChatSessionIdentity(mockContext, resourceUrl);
+
+		expect(result).toMatchObject({ visitor: user, authToken: 'as-token' });
+		expect(mockContext.getResponseObject().clearCookie).toHaveBeenCalledWith(
+			'n8n-chat-oauth-retry',
+			expect.any(Object),
+		);
 	});
 
 	// A reload mid-conversation: the 60-second one-hop cookie is long gone, but the
