@@ -20,7 +20,9 @@ import type { WorkflowEntity } from './workflow-entity';
 // `agentId` in `dependencyInfo`.
 // Version 4: the `credentialId` rows of a disabled node carry `disabled: true`
 // in `dependencyInfo`.
-export const WORKFLOW_DEPENDENCY_INDEX_VERSION = 4;
+// Version 5: the indexer records `dataTableName` rows for data tables that a
+// node selects by name, instead of `dataTableId` rows that hold the name.
+export const WORKFLOW_DEPENDENCY_INDEX_VERSION = 5;
 
 /** The `dependencyInfo` of a `credentialId` row. */
 export type CredentialDependencyInfo = {
@@ -33,6 +35,7 @@ export type CredentialDependencyInfo = {
 export type DependencyType =
 	| 'credentialId'
 	| 'dataTableId'
+	| 'dataTableName'
 	| 'errorWorkflow'
 	| 'nodeType'
 	| 'webhookPath'
@@ -69,7 +72,7 @@ export class WorkflowDependency extends WithCreatedAt {
 
 	/**
 	 * The type of the dependency.
-	 * credentialId | dataTableId | errorWorkflow | nodeType | webhookPath | workflowCall | workflowIndexed
+	 * credentialId | dataTableId | dataTableName | errorWorkflow | nodeType | webhookPath | workflowCall | workflowIndexed
 	 */
 	@Column({ length: 32 })
 	@Index()
