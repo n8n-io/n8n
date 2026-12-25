@@ -1934,36 +1934,37 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 			return;
 		}
 
-		const dbType = this.globalConfig.database.type;
+		// Read the dependency index, not the `nodes` JSON. A text search in `nodes`
+		// reads the full column of each workflow, and no index can serve it.
+		// The rows of the published version decide for a published workflow.
+		// The draft rows decide for a workflow that is not published, and for a
+		// published workflow whose published version is not in the index yet.
+		const indexedWorkflow = qb.escape('triggerDepWorkflow');
+		const publishedVersionRows = this.manager
+			.createQueryBuilder(WorkflowDependency, 'triggerDepPublished')
+			.select('1')
+			.where(`triggerDepPublished.workflowId = ${indexedWorkflow}.${qb.escape('id')}`)
+			.andWhere(
+				`triggerDepPublished.publishedVersionId = ${indexedWorkflow}.${qb.escape('activeVersionId')}`,
+			);
 
-		// Left join the activeVersion relation if not already joined
-		// We must also addSelect to ensure TypeORM includes the join when using raw SQL in andWhere
-		if (!qb.expressionMap.aliases.find((alias) => alias.name === 'activeVersion')) {
-			qb.leftJoin('workflow.activeVersion', 'activeVersion').addSelect('activeVersion.versionId');
-		}
+		const subQuery = this.manager
+			.createQueryBuilder(WorkflowDependency, 'triggerDep')
+			.select('triggerDep.workflowId')
+			.innerJoin(
+				WorkflowEntity,
+				'triggerDepWorkflow',
+				'triggerDepWorkflow.id = triggerDep.workflowId',
+			)
+			.where('triggerDep.dependencyType = :triggerDepType', { triggerDepType: 'nodeType' })
+			.andWhere('triggerDep.dependencyKey IN (:...triggerNodeTypes)', { triggerNodeTypes })
+			.andWhere(
+				'(triggerDep.publishedVersionId = triggerDepWorkflow.activeVersionId' +
+					` OR (triggerDep.publishedVersionId IS NULL AND NOT EXISTS (${publishedVersionRows.getQuery()})))`,
+			);
 
-		// Build OR conditions for each trigger node type
-		const conditions: string[] = [];
-		const parameters: Record<string, string> = {};
-
-		triggerNodeTypes.forEach((triggerNodeType, index) => {
-			const paramName = `triggerNodeType${index}`;
-			parameters[paramName] = `%${triggerNodeType}%`;
-
-			// Use COALESCE to check activeVersion.nodes if exists (workflow is active),
-			// otherwise fall back to workflow.nodes (draft workflows)
-			// In PostgreSQL, cast JSON column to text for LIKE operator
-			if (['postgresdb'].includes(dbType)) {
-				conditions.push(
-					`COALESCE("activeVersion"."nodes"::text, "workflow"."nodes"::text) LIKE :${paramName}`,
-				);
-			} else {
-				// SQLite stores nodes as text
-				conditions.push(`COALESCE(activeVersion.nodes, workflow.nodes) LIKE :${paramName}`);
-			}
-		});
-
-		qb.andWhere(`(${conditions.join(' OR ')})`, parameters);
+		qb.andWhere(`workflow.id IN (${subQuery.getQuery()})`);
+		qb.setParameters(subQuery.getParameters());
 	}
 
 	/**
@@ -2450,15 +2451,16 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 
 	/**
 	 * Find workflows that need draft indexing - unindexed (no draft entries in workflow_dependency),
-	 * outdated (versionCounter > workflowVersionId in workflow_dependency for drafts), or indexed
+	 * outdated (versionCounter <> workflowVersionId in workflow_dependency for drafts), or indexed
 	 * by an older indexer version (indexVersionId < WORKFLOW_DEPENDENCY_INDEX_VERSION).
 	 *
-	 * NOTE: we use a simple batch limit instead of proper pagination because we use this
-	 * method to retrieve workflows and then index them immediately - so they won't be returned
-	 * again in the next call anyway.
-	 *
+	 * The result is ordered by id. Give `afterId` to get the next page: a workflow that could not
+	 * be indexed is returned again, so a caller that only uses the batch limit can loop.
 	 */
-	async findWorkflowsNeedingIndexing(batchSize?: number): Promise<WorkflowEntity[]> {
+	async findWorkflowsNeedingIndexing(
+		batchSize?: number,
+		afterId?: string,
+	): Promise<WorkflowEntity[]> {
 		const qb = this.createQueryBuilder('workflow');
 		const workflowIdAlias = 'workflowId';
 		const maxVersionIdAlias = 'maxVersionId';
@@ -2495,13 +2497,25 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 
 		// Include workflows that are either:
 		// 1. Unindexed (no draft dependency entries exist)
-		// 2. Outdated (workflow version is newer than indexed version)
+		// 2. Outdated (the indexed version is not the workflow version). An indexed version above
+		//    the workflow version comes from an older import that lowered the version counter.
 		// 3. Indexed by an older indexer version
-		qb.where(`${qb.escape(depAlias)}.${qb.escape(workflowIdAlias)} IS NULL`)
-			.orWhere(`workflow.versionCounter > ${qb.escape(depAlias)}.${qb.escape(maxVersionIdAlias)}`)
-			.orWhere(`${qb.escape(depAlias)}.${qb.escape(minIndexVersionAlias)} < :indexVersion`, {
-				indexVersion: WORKFLOW_DEPENDENCY_INDEX_VERSION,
-			});
+		qb.where(
+			new Brackets((sub) => {
+				sub
+					.where(`${qb.escape(depAlias)}.${qb.escape(workflowIdAlias)} IS NULL`)
+					.orWhere(
+						`workflow.versionCounter <> ${qb.escape(depAlias)}.${qb.escape(maxVersionIdAlias)}`,
+					)
+					.orWhere(`${qb.escape(depAlias)}.${qb.escape(minIndexVersionAlias)} < :indexVersion`, {
+						indexVersion: WORKFLOW_DEPENDENCY_INDEX_VERSION,
+					});
+			}),
+		);
+		if (afterId !== undefined) {
+			qb.andWhere('workflow.id > :afterId', { afterId });
+		}
+		qb.orderBy('workflow.id', 'ASC');
 		if (batchSize) {
 			qb.limit(batchSize);
 		}
@@ -2517,9 +2531,12 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	 *   or the matching rows were written by an older indexer version
 	 *
 	 * This includes the activeVersion relation for efficiency.
+	 *
+	 * The result is ordered by id. Give `afterId` to get the next page.
 	 */
 	async findWorkflowsNeedingPublishedVersionIndexing(
 		batchSize?: number,
+		afterId?: string,
 	): Promise<WorkflowEntity[]> {
 		const qb = this.createQueryBuilder('workflow');
 		const depAlias = 'dep';
@@ -2565,6 +2582,10 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		qb.leftJoin('workflow.activeVersion', 'activeVersion');
 		qb.addSelect(['activeVersion.versionId', 'activeVersion.nodes']);
 
+		if (afterId !== undefined) {
+			qb.andWhere('workflow.id > :afterId', { afterId });
+		}
+		qb.orderBy('workflow.id', 'ASC');
 		if (batchSize) {
 			qb.limit(batchSize);
 		}

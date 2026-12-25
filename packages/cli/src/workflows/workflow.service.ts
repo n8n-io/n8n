@@ -1342,6 +1342,12 @@ export class WorkflowService {
 					userId: user.id,
 				});
 
+				await this._indexPublishedVersion(
+					workflow,
+					workflow.activeVersionId,
+					workflow.activeVersion?.nodes ?? workflow.nodes,
+				);
+
 				this.eventService.emit('workflow-activated', {
 					user,
 					workflowId,
@@ -1608,6 +1614,9 @@ export class WorkflowService {
 				nodes: versionToActivate.nodes,
 				connections: versionToActivate.connections,
 			});
+
+			// The hook can change `versionToActivate.nodes`; index the nodes that are registered.
+			await this._indexPublishedVersion(activatedWorkflow, versionIdToActivate, nodesToPublish);
 
 			this.eventService.emit('workflow-activated', {
 				user,
@@ -1964,7 +1973,33 @@ export class WorkflowService {
 		// waiting for the next poll cycle.
 		this.workflowPublicationNotifier.requestDrain();
 
+		await this._indexPublishedVersion(workflow, versionId, versionData.nodes);
+
 		return { published: true, versionId };
+	}
+
+	/**
+	 * Writes the index rows of a published version. Lists that filter by trigger node
+	 * type read these rows. Every publish path calls this, also in processes that do not
+	 * listen to events, for example `n8n import:workflow` and `n8n publish:workflow`.
+	 * A failure does not stop the publish: the next `buildIndex` writes the rows.
+	 */
+	private async _indexPublishedVersion(
+		workflow: WorkflowEntity,
+		publishedVersionId: string,
+		publishedNodes: INode[],
+	): Promise<void> {
+		try {
+			await this.workflowIndexService.updateIndexForPublished(
+				workflow,
+				publishedVersionId,
+				publishedNodes,
+			);
+		} catch (error) {
+			this.logger.warn(`Failed to index the published version of workflow ${workflow.id}`, {
+				error: ensureError(error),
+			});
+		}
 	}
 
 	/**

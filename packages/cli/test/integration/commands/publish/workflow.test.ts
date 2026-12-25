@@ -11,9 +11,11 @@ import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import {
 	AuthRolesService,
+	DataSource,
 	RoleRepository,
 	type User,
 	WebhookRepository,
+	WorkflowDependency,
 	WorkflowPublicationOutboxRepository,
 	WorkflowPublicationOutboxStatus,
 	WorkflowPublishHistoryRepository,
@@ -91,6 +93,7 @@ beforeEach(async () => {
 		'WorkflowPublishHistory',
 		'WebhookEntity',
 		'WorkflowPublicationOutbox',
+		'WorkflowDependency',
 		'SharedWorkflow',
 		'User',
 	]);
@@ -201,6 +204,32 @@ test('publish:workflow records deactivated and activated by the owner and enqueu
 		workflowId: workflow.id,
 	});
 	expect(outbox.map(({ status }) => status)).toEqual([WorkflowPublicationOutboxStatus.Pending]);
+});
+
+test('publish:workflow indexes the node types of the published version', async () => {
+	// The CLI process does not run the index listeners of a main instance. Without index rows
+	// for the published version, lists that filter by trigger node type use the draft rows.
+	const workflow = await createWorkflowWithTriggerAndHistory({}, owner);
+	const errorTrigger: INode = {
+		id: 'error-trigger',
+		name: 'Error Trigger',
+		type: 'n8n-nodes-base.errorTrigger',
+		typeVersion: 1,
+		position: [0, 0],
+		parameters: {},
+	};
+	const { versionId: olderVersionId } = await createWorkflowHistoryItem(workflow.id, {
+		nodes: [errorTrigger],
+	});
+
+	await command.run([`--id=${workflow.id}`, `--versionId=${olderVersionId}`]);
+
+	const publishedRows = await Container.get(DataSource).getRepository(WorkflowDependency).findBy({
+		workflowId: workflow.id,
+		publishedVersionId: olderVersionId,
+		dependencyType: 'nodeType',
+	});
+	expect(publishedRows.map(({ dependencyKey }) => dependencyKey)).toEqual([errorTrigger.type]);
 });
 
 test('publish:workflow rejects a webhook path that another published workflow holds', async () => {

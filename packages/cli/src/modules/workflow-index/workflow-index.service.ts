@@ -22,6 +22,10 @@ const LOOP_LIMIT = 1_000_000_000;
 // Placeholder key for workflows with no dependencies.
 const WORKFLOW_INDEXED_PLACEHOLDER_KEY = '__INDEXED__';
 
+// The length of the `dependencyKey` column. Postgres rejects a longer value, and with it
+// all rows of the workflow, because they are written in one insert.
+const MAX_DEPENDENCY_KEY_LENGTH = 255;
+
 /**
  * Service for managing the workflow dependency index. The index tracks dependencies such as node types,
  * credentials, workflow calls, and webhook paths used by each workflow. The service builds the index on server start
@@ -58,19 +62,8 @@ export class WorkflowIndexService {
 		this.eventService.on('workflow-deleted', async ({ workflowId }) => {
 			await this.removeDependenciesForWorkflow(workflowId);
 		});
-		this.eventService.on('workflow-activated', async ({ workflow }) => {
-			if (workflow.activeVersionId === null) {
-				this.logger.warn(
-					`Workflow ${workflow.id} activated with null activeVersionId. Skipping index update.`,
-				);
-				return;
-			}
-			await this.updateIndexForPublished(
-				workflow,
-				workflow.activeVersionId,
-				workflow.activeVersion?.nodes ?? workflow.nodes,
-			);
-		});
+		// `WorkflowService` writes the index of a published version itself, because not every
+		// process that publishes listens to events.
 		this.eventService.on('workflow-deactivated', async ({ workflow, workflowId }) => {
 			if (workflow.activeVersionId !== null) return;
 			await this.removePublishedDependenciesForWorkflow(workflowId);
@@ -82,14 +75,17 @@ export class WorkflowIndexService {
 			{ name: 'WorkflowIndex build', op: 'workflow-index.build' },
 			async (span) => {
 				const draftCount = await this.buildIndexInternal(
-					async (batchSize) =>
-						await this.workflowRepository.findWorkflowsNeedingIndexing(batchSize),
+					async (batchSize, afterId) =>
+						await this.workflowRepository.findWorkflowsNeedingIndexing(batchSize, afterId),
 					'draft',
 				);
 
 				const publishedCount = await this.buildIndexInternal(
-					async (batchSize) =>
-						await this.workflowRepository.findWorkflowsNeedingPublishedVersionIndexing(batchSize),
+					async (batchSize, afterId) =>
+						await this.workflowRepository.findWorkflowsNeedingPublishedVersionIndexing(
+							batchSize,
+							afterId,
+						),
 					'published',
 				);
 
@@ -108,14 +104,20 @@ export class WorkflowIndexService {
 	}
 
 	private async buildIndexInternal(
-		unindexedWorkflowFinder: (batchSize: number) => Promise<IWorkflowDb[]>,
+		unindexedWorkflowFinder: (batchSize: number, afterId?: string) => Promise<IWorkflowDb[]>,
 		dependencyType: 'draft' | 'published',
 	): Promise<number> {
 		const batchSize = this.batchSize;
 		let processedCount = 0;
+		let failedCount = 0;
+		// The finder returns workflows ordered by id. A workflow that was not indexed (the write
+		// failed, or it was skipped) is still returned by the finder, so the next batch starts
+		// after the last id of this batch. Otherwise the same failing workflows come back in
+		// each batch, and the workflows after them are never indexed.
+		let afterId: string | undefined;
 
 		while (processedCount < LOOP_LIMIT) {
-			const workflows = await unindexedWorkflowFinder(batchSize);
+			const workflows = await unindexedWorkflowFinder(batchSize, afterId);
 
 			if (workflows.length === 0) {
 				break;
@@ -123,8 +125,9 @@ export class WorkflowIndexService {
 
 			// Build the index for each workflow in the batch.
 			for (const workflow of workflows) {
+				let indexed: boolean;
 				if (dependencyType === 'draft') {
-					await this.updateIndexForDraft(workflow);
+					indexed = await this.updateIndexForDraft(workflow);
 				} else {
 					const publishedNodes = workflow.activeVersion?.nodes;
 					if (!publishedNodes) {
@@ -133,11 +136,17 @@ export class WorkflowIndexService {
 						);
 						continue;
 					}
-					await this.updateIndexForPublished(workflow, workflow.activeVersionId!, publishedNodes);
+					indexed = await this.updateIndexForPublished(
+						workflow,
+						workflow.activeVersionId!,
+						publishedNodes,
+					);
 				}
+				if (!indexed) failedCount++;
 			}
 
 			processedCount += workflows.length;
+			afterId = workflows[workflows.length - 1].id;
 			this.logger.debug(`Indexed ${processedCount} ${dependencyType} workflows so far`);
 
 			// If we got fewer workflows than the batch size, we're done.
@@ -152,10 +161,17 @@ export class WorkflowIndexService {
 			this.errorReporter.warn(new Error(message));
 		}
 
+		if (failedCount > 0) {
+			this.logger.warn(
+				`Could not index ${failedCount} ${dependencyType} workflows. The next start of a main instance tries again.`,
+			);
+		}
+
 		return processedCount;
 	}
 
-	async updateIndexForDraft(workflow: IWorkflowBase) {
+	/** @returns `false` if the index rows could not be written */
+	async updateIndexForDraft(workflow: IWorkflowBase): Promise<boolean> {
 		const dependencyUpdates = new WorkflowDependencies(
 			workflow.id,
 			workflow.versionCounter,
@@ -169,11 +185,12 @@ export class WorkflowIndexService {
 		);
 	}
 
+	/** @returns `false` if the index rows could not be written */
 	async updateIndexForPublished(
 		workflow: IWorkflowBase,
 		publishedVersionId: string,
 		publishedNodes: INode[],
-	) {
+	): Promise<boolean> {
 		const dependencyUpdates = new WorkflowDependencies(
 			workflow.id,
 			workflow.versionCounter,
@@ -219,8 +236,10 @@ export class WorkflowIndexService {
 	/**
 	 * Update the dependency index for a given workflow.
 	 *
-	 * NOTE: this should generally be handled via events, rather than called directly.
-	 * The exception is during workflow imports where it's simpler to call directly.
+	 * NOTE: the draft index is written through events (`workflow-created`, `workflow-saved`),
+	 * and directly by imports. The published index is written directly by `WorkflowService`
+	 * on each publish path, not through an event, because not every process that publishes
+	 * listens to events.
 	 *
 	 * IMPORTANT: The indexer's input set (`nodes` and `settings`) is mirrored by
 	 * the `workflow_version_increment` DB trigger, which only bumps
@@ -236,7 +255,7 @@ export class WorkflowIndexService {
 		nodes: INode[],
 		workflowName?: string,
 		settings?: IWorkflowSettings,
-	) {
+	): Promise<boolean> {
 		const indexType = dependencyUpdates.publishedVersionId ? 'published' : 'draft';
 		const workflowId = dependencyUpdates.workflowId;
 
@@ -252,13 +271,26 @@ export class WorkflowIndexService {
 			async (span) => {
 				nodes.forEach((node) => {
 					this.addNodeTypeDependencies(node, dependencyUpdates);
-					this.addCredentialDependencies(node, dependencyUpdates);
-					this.addDataTableDependencies(node, dependencyUpdates);
-					this.addWorkflowCallDependencies(node, dependencyUpdates);
-					this.addWebhookPathDependencies(node, dependencyUpdates);
+					// A node with unexpected content must not stop the indexing of the workflow,
+					// or of the workflows after it in `buildIndex`. Lists that filter by node type
+					// read this index.
+					try {
+						this.addCredentialDependencies(node, dependencyUpdates);
+						this.addDataTableDependencies(node, dependencyUpdates);
+						this.addWorkflowCallDependencies(node, dependencyUpdates);
+						this.addWebhookPathDependencies(node, dependencyUpdates);
+					} catch (e) {
+						const error = ensureError(e);
+						this.logger.warn(
+							`Failed to index node ${node.id} of workflow ${workflowId}: ${error.message}`,
+						);
+						this.errorReporter.warn(error);
+					}
 				});
 
 				this.addErrorWorkflowDependency(settings, dependencyUpdates);
+
+				this.removeOverlongKeys(dependencyUpdates);
 
 				// If no dependencies were extracted, add a placeholder to mark the workflow as indexed
 				if (dependencyUpdates.dependencies.length === 0) {
@@ -283,14 +315,34 @@ export class WorkflowIndexService {
 					);
 					this.errorReporter.error(error);
 					span.setStatus({ code: SpanStatus.error });
-					return;
+					return false;
 				}
 				this.logger.debug(
 					`Workflow ${indexType} dependency index ${updated ? 'updated' : 'skipped'} for workflow ${workflowId}`,
 				);
 				span.setStatus({ code: SpanStatus.ok });
+				return true;
 			},
 		);
+	}
+
+	/**
+	 * Remove the rows with a key that is too long for the `dependencyKey` column, for example
+	 * a long webhook path or a long expression in a workflow selector. Postgres rejects such a
+	 * value, and with it all rows of the workflow, also the `nodeType` rows.
+	 */
+	private removeOverlongKeys(dependencyUpdates: WorkflowDependencies) {
+		const { dependencies, workflowId } = dependencyUpdates;
+		for (let i = dependencies.length - 1; i >= 0; i--) {
+			const { dependencyKey, dependencyType } = dependencies[i];
+			// Postgres counts characters (code points), not UTF-16 code units.
+			if (typeof dependencyKey !== 'string') continue;
+			if ([...dependencyKey].length <= MAX_DEPENDENCY_KEY_LENGTH) continue;
+			this.logger.warn(
+				`Not indexing a ${dependencyType} dependency of workflow ${workflowId}, because its key is longer than ${MAX_DEPENDENCY_KEY_LENGTH} characters`,
+			);
+			dependencies.splice(i, 1);
+		}
 	}
 
 	private addNodeTypeDependencies(node: INode, dependencyUpdates: WorkflowDependencies): void {
@@ -437,7 +489,7 @@ export class WorkflowIndexService {
 		if (node.parameters?.['source'] === 'url') {
 			return undefined; // The sub-workflow is provided via a URL, so no dependency to track.
 		}
-		if (!('workflowId' in node.parameters)) {
+		if (!node.parameters || !('workflowId' in node.parameters)) {
 			// This happens when the node is first added to the canvas.
 			return undefined; // The workflowId is not present in the parameters, so no dependency to track.
 		}
