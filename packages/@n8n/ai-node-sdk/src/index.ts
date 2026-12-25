@@ -16,11 +16,8 @@ export type { JSONArray, JSONObject, JSONValue } from '@n8n/ai-utilities';
 export type { ServerSentEventMessage } from '@n8n/ai-utilities';
 export { getParametersJsonSchema } from '@n8n/ai-utilities';
 
-// Chat model types
-export type { ChatModel, ChatModelConfig } from '@n8n/ai-utilities';
-
-// Chat model base classes
-export { BaseChatModel } from '@n8n/ai-utilities';
+// Custom chat models (deprecated)
+export { BaseChatModel, type ChatModel, type ChatModelConfig } from './chat-model';
 
 // Memory types
 export type { ChatHistory, ChatMemory } from '@n8n/ai-utilities';
