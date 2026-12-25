@@ -63,9 +63,7 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 
 		if (this.useWebSockets) this.backend.on('message', (msg) => this.emit('message', msg));
 
-		eventService.on('user-logged-out', ({ user, browserId }) =>
-			this.onSessionEnded({ userId: user.id, browserId }),
-		);
+		eventService.on('user-logged-out', ({ user }) => this.onUserLoggedOut(user.id));
 	}
 
 	getBackend() {
@@ -161,19 +159,19 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 			throw new BadRequestError(connectionError);
 		}
 
-		const session = this.authService.getSession(req);
+		const expiresAt = this.authService.getSessionExpiry(req);
 
 		if (req.ws) {
 			const backend = this.backend as WebSocketPush;
 			const connection = req.ws;
-			backend.add(pushRef, user.id, connection, session);
+			backend.add(pushRef, user.id, connection, expiresAt);
 			void this.closeIfSessionEnded(req, () =>
 				backend.closeConnection(pushRef, user.id, connection),
 			);
 		} else if (!this.useWebSockets) {
 			const backend = this.backend as SSEPush;
 			const connection = { req, res };
-			backend.add(pushRef, user.id, connection, session);
+			backend.add(pushRef, user.id, connection, expiresAt);
 			void this.closeIfSessionEnded(req, () =>
 				backend.closeConnection(pushRef, user.id, connection),
 			);
@@ -231,7 +229,7 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 
 	/**
 	 * A session can end after the auth middleware and before the connection is
-	 * registered. `onSessionEnded` does not find the connection then, so check
+	 * registered. `onUserLoggedOut` does not find the connection then, so check
 	 * again after the registration.
 	 */
 	private async closeIfSessionEnded(req: AuthenticatedRequest, close: () => void) {
@@ -246,15 +244,14 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 		}
 	}
 
-	private onSessionEnded({ userId, browserId }: { userId: User['id']; browserId?: string }) {
-		this.backend.closeSession(userId, browserId);
+	private onUserLoggedOut(userId: User['id']) {
+		this.backend.closeConnectionsOfUser(userId);
 
-		// Each main holds its own connections.
 		if (this.instanceSettings.isMultiMain) {
 			void this.publisher
 				.publishCommand({
 					command: 'close-push-connections',
-					payload: { userId, browserId },
+					payload: { userId },
 				})
 				.catch((error) => {
 					this.logger.warn('Could not tell the other mains to close push connections', {
@@ -265,8 +262,8 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 	}
 
 	@OnPubSubEvent('close-push-connections', { instanceType: 'main' })
-	handleClosePushConnections({ userId, browserId }: { userId: User['id']; browserId?: string }) {
-		this.backend.closeSession(userId, browserId);
+	handleClosePushConnections({ userId }: { userId: User['id'] }) {
+		this.backend.closeConnectionsOfUser(userId);
 	}
 
 	/**

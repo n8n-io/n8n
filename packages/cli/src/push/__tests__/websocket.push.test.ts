@@ -65,15 +65,15 @@ describe('WebSocketPush', () => {
 		expect(mockWebSocket1.listenerCount('message')).toBe(1);
 	});
 
-	describe('when the session of a connection expires', () => {
+	describe('session expiry', () => {
 		const inOneHour = () => new Date(Date.now() + 60 * 60 * 1000);
 
-		it('closes the connection and stops using it', async () => {
+		it('closes the connection and stops using it when its session expires', async () => {
 			const push = new WebSocketPush(mock<Logger>(), mock<ErrorReporter>());
 			const socket = createMockWebSocket();
 			const onMessage = vi.fn();
 			push.on('message', onMessage);
-			push.add(pushRef1, userId, socket, { expiresAt: inOneHour() });
+			push.add(pushRef1, userId, socket, inOneHour());
 
 			await vi.advanceTimersByTimeAsync(60 * 60 * 1000 - 1);
 			expect(socket.close).not.toHaveBeenCalled();
@@ -89,13 +89,11 @@ describe('WebSocketPush', () => {
 			expect(onMessage).not.toHaveBeenCalled();
 		});
 
-		it('keeps a newer connection with the same push ref', () => {
+		it('keeps a newer connection with the same push ref when the older session expires', () => {
 			const push = new WebSocketPush(mock<Logger>(), mock<ErrorReporter>());
 			const newSocket = createMockWebSocket();
-			push.add(pushRef1, userId, createMockWebSocket(), { expiresAt: inOneHour() });
-			push.add(pushRef1, userId, newSocket, {
-				expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
-			});
+			push.add(pushRef1, userId, createMockWebSocket(), inOneHour());
+			push.add(pushRef1, userId, newSocket, new Date(Date.now() + 2 * 60 * 60 * 1000));
 
 			vi.advanceTimersByTime(60 * 60 * 1000);
 
@@ -106,9 +104,7 @@ describe('WebSocketPush', () => {
 		it('keeps a connection open when the session lasts longer than the timer limit', () => {
 			const push = new WebSocketPush(mock<Logger>(), mock<ErrorReporter>());
 			const socket = createMockWebSocket();
-			push.add(pushRef1, userId, socket, {
-				expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
-			});
+			push.add(pushRef1, userId, socket, new Date(Date.now() + 90 * 24 * 60 * 60 * 1000));
 
 			vi.advanceTimersByTime(1000);
 

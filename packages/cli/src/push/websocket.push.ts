@@ -5,7 +5,6 @@ import { UnexpectedError } from '@n8n/errors';
 import type WebSocket from 'ws';
 
 import { AbstractPush } from './abstract.push';
-import type { PushSession } from './types';
 
 function heartbeat(this: WebSocket) {
 	this.isAlive = true;
@@ -13,11 +12,11 @@ function heartbeat(this: WebSocket) {
 
 @Service()
 export class WebSocketPush extends AbstractPush<WebSocket> {
-	add(pushRef: string, userId: User['id'], connection: WebSocket, session?: PushSession) {
+	add(pushRef: string, userId: User['id'], connection: WebSocket, expiresAt?: Date) {
 		connection.isAlive = true;
 		connection.on('pong', heartbeat);
 
-		super.add(pushRef, userId, connection, session);
+		super.add(pushRef, userId, connection, expiresAt);
 
 		const onMessage = async (data: WebSocket.RawData) => {
 			try {

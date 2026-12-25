@@ -463,10 +463,7 @@ describe('POST /logout', () => {
 		await ownerAgent.post('/logout').expect(200);
 
 		expect(logoutEvents()).toEqual([
-			[
-				'user-logged-out',
-				{ user: expect.objectContaining({ id: owner.id }), browserId: expect.any(String) },
-			],
+			['user-logged-out', { user: expect.objectContaining({ id: owner.id }) }],
 		]);
 
 		ownerAgent.jar.setCookie(`${AUTH_COOKIE_NAME}=${cookie!.value}`);

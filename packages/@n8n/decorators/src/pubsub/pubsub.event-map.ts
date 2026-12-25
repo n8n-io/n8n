@@ -156,11 +156,9 @@ export type PubSubCommandMap = {
 		asBinary: boolean;
 	};
 
-	/** Close the push connections that a user opened from one browser. */
+	/** Close all push connections of a user. */
 	'close-push-connections': {
 		userId: string;
-		/** Hashed browser id from the auth cookie. */
-		browserId?: string;
 	};
 
 	'relay-agent-execution-update': {

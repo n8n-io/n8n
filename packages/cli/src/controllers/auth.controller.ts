@@ -310,10 +310,7 @@ export class AuthController {
 		await this.authService.invalidateToken(req);
 		this.authService.clearCookie(res);
 
-		this.eventService.emit('user-logged-out', {
-			user: req.user,
-			browserId: this.authService.getSession(req)?.browserId,
-		});
+		this.eventService.emit('user-logged-out', { user: req.user });
 
 		return { loggedOut: true };
 	}

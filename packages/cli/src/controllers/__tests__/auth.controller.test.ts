@@ -828,20 +828,13 @@ describe('AuthController', () => {
 			const user = mock<User>({ id: '123' });
 			const req = mock<AuthenticatedRequest>({ user });
 			const res = mock<Response>();
-			vi.mocked(authService.getSession).mockReturnValue({
-				browserId: 'browser-1',
-				expiresAt: new Date(),
-			});
 
 			const result = await controller.logout(req, res);
 
 			expect(authService.invalidateToken).toHaveBeenCalledWith(req);
 			expect(authService.clearCookie).toHaveBeenCalledWith(res);
 			expect(eventsService.emit).toHaveBeenCalledTimes(1);
-			expect(eventsService.emit).toHaveBeenCalledWith('user-logged-out', {
-				user,
-				browserId: 'browser-1',
-			});
+			expect(eventsService.emit).toHaveBeenCalledWith('user-logged-out', { user });
 			expect(result).toEqual({ loggedOut: true });
 		});
 	});

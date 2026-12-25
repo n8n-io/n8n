@@ -14,7 +14,6 @@ import type { StringValue as TimeUnitValue } from 'ms';
 import { AUTH_COOKIE_NAME, RESPONSE_ERROR_MESSAGES } from '@/constants';
 import { AuthError, ForbiddenError } from '@n8n/errors';
 import type { AuthRequestRejectionReason } from '@/events/maps/relay.event-map';
-import type { PushSession } from '@/push/types';
 import type { UserLike } from '@/types/user-like.types';
 import { getRoutePattern } from '@/utils/route-pattern';
 import { License } from '@/license';
@@ -342,12 +341,12 @@ export class AuthService {
 		// and a session for a different user overrides them on the form pages.
 	}
 
-	/** Describes the session of a request that already passed the auth middleware. */
-	getSession(req: AuthenticatedRequest): PushSession | undefined {
+	/** When the session of a request that already passed the auth middleware expires. */
+	getSessionExpiry(req: AuthenticatedRequest): Date | undefined {
 		const token = this.getCookieToken(req);
 		const payload: unknown = token && this.jwtService.decodeUnverified(token);
 		if (!isIssuedJWT(payload)) return undefined;
-		return { browserId: payload.browserId, expiresAt: new Date(payload.exp * 1000) };
+		return new Date(payload.exp * 1000);
 	}
 
 	/** Whether the session of a request ended after the request passed the auth middleware. */

@@ -1,4 +1,4 @@
-import { createOwner } from '@test-integration/db/users';
+import { createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 import { Logger } from '@n8n/backend-common';
 import { EventService, type Publisher } from '@n8n/backend-services';
@@ -28,19 +28,22 @@ describe('Push connection lifecycle', () => {
 	let owner: User;
 	let push: Push;
 
-	const open = async (pushRef: string, browserId?: string) => {
-		const person = await Container.get(PersonRepository).findByIdWithRole(owner.id);
-		const token = Container.get(AuthService).issueJWT(person!, false, browserId);
+	const issueToken = async (user: User, browserId: string) => {
+		const person = await Container.get(PersonRepository).findByIdWithRole(user.id);
+		return Container.get(AuthService).issueJWT(person!, false, browserId);
+	};
+
+	const open = (pushRef: string, token: string) => {
 		const { port } = testServer.httpServer.address() as AddressInfo;
 		const client = new WebSocket(`ws://127.0.0.1:${port}/rest/push?pushRef=${pushRef}`, {
 			headers: { cookie: `${AUTH_COOKIE_NAME}=${token}` },
 		});
 		clients.push(client);
-		return { client, token };
+		return client;
 	};
 
-	const connect = async (pushRef: string, browserId?: string) => {
-		const { client } = await open(pushRef, browserId);
+	const connect = async (pushRef: string, token: string) => {
+		const client = open(pushRef, token);
 		await vi.waitFor(() => expect(push.hasPushRef(pushRef)).toBe(true));
 		return client;
 	};
@@ -68,57 +71,50 @@ describe('Push connection lifecycle', () => {
 		for (const client of clients.splice(0)) client.terminate();
 	});
 
-	it('closes the connections of a browser when its session ends', async () => {
-		const firstTab = await connect('first-tab', BROWSER_ID);
-		const secondTab = await connect('second-tab', BROWSER_ID);
-		const otherBrowser = await connect('other-browser', 'other-browser-id');
+	it('closes the connections of the user in all browsers when the user logs out', async () => {
+		const member = await createMember();
+		const tab = await connect('tab', await issueToken(owner, BROWSER_ID));
+		const otherBrowser = await connect(
+			'other-browser',
+			await issueToken(owner, 'other-browser-id'),
+		);
+		const otherUser = await connect('other-user', await issueToken(member, BROWSER_ID));
 
 		await testServer.authAgentFor(owner).post('/logout').expect(200);
 
 		await vi.waitFor(() => {
-			expect(firstTab.readyState).toBe(WebSocket.CLOSED);
-			expect(secondTab.readyState).toBe(WebSocket.CLOSED);
+			expect(tab.readyState).toBe(WebSocket.CLOSED);
+			expect(otherBrowser.readyState).toBe(WebSocket.CLOSED);
 		});
-		expect(push.hasPushRef('first-tab')).toBe(false);
-		expect(push.hasPushRef('second-tab')).toBe(false);
-		expect(otherBrowser.readyState).toBe(WebSocket.OPEN);
-		expect(push.hasPushRef('other-browser')).toBe(true);
+		expect(push.hasPushRef('tab')).toBe(false);
+		expect(push.hasPushRef('other-browser')).toBe(false);
+		expect(otherUser.readyState).toBe(WebSocket.OPEN);
+		expect(push.hasPushRef('other-user')).toBe(true);
 	});
 
-	it('closes a connection that has no browser id when a session of the user ends', async () => {
-		const client = await connect('no-browser-id');
-
+	it('lets a browser that is still logged in connect again after a logout in another browser', async () => {
+		const token = await issueToken(owner, 'other-browser-id');
+		const closedClient = await connect('other-browser', token);
 		await testServer.authAgentFor(owner).post('/logout').expect(200);
+		await vi.waitFor(() => expect(closedClient.readyState).toBe(WebSocket.CLOSED));
 
-		await vi.waitFor(() => expect(client.readyState).toBe(WebSocket.CLOSED));
-		expect(push.hasPushRef('no-browser-id')).toBe(false);
+		const newClient = await connect('other-browser', token);
+
+		expect(newClient.readyState).toBe(WebSocket.OPEN);
 	});
 
-	it('closes all connections of the user when the ended session has no browser id', async () => {
-		const client = await connect('with-browser-id', BROWSER_ID);
-		const { token } = await open('without-browser-id');
-
-		await testServer.authlessAgent
-			.post('/logout')
-			.set('Cookie', `${AUTH_COOKIE_NAME}=${token}`)
-			.expect(200);
-
-		await vi.waitFor(() => expect(client.readyState).toBe(WebSocket.CLOSED));
-		expect(push.hasPushRef('with-browser-id')).toBe(false);
-	});
-
-	it('closes a connection when the session check fails', async () => {
+	it('closes a new connection when the check for an ended session fails', async () => {
 		vi.spyOn(Container.get(AuthService), 'hasSessionEnded').mockRejectedValueOnce(
 			new Error('Database is not available'),
 		);
 
-		const { client } = await open('failed-check', BROWSER_ID);
+		const client = open('failed-check', await issueToken(owner, BROWSER_ID));
 
 		await vi.waitFor(() => expect(client.readyState).toBe(WebSocket.CLOSED));
 		expect(push.hasPushRef('failed-check')).toBe(false);
 	});
 
-	it('closes a connection when its session ends during the connection setup', async () => {
+	it('closes a new connection when the user logs out during the connection setup', async () => {
 		let continueSetup!: () => void;
 		const setupPaused = new Promise<void>((resolve) => (continueSetup = resolve));
 		const isMFAEnforced = vi
@@ -127,7 +123,8 @@ describe('Push connection lifecycle', () => {
 				await setupPaused;
 				return false;
 			});
-		const { client, token } = await open('early-end', BROWSER_ID);
+		const token = await issueToken(owner, BROWSER_ID);
+		const client = open('early-end', token);
 		await vi.waitFor(() => expect(isMFAEnforced).toHaveBeenCalledTimes(1));
 
 		await testServer.authlessAgent

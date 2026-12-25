@@ -594,8 +594,6 @@ export type RelayEventMap = ModuleEventMap & {
 
 	'user-logged-out': {
 		user: UserLike;
-		/** Hashed browser id from the auth cookie. */
-		browserId?: string;
 	};
 
 	'user-login-failed': {

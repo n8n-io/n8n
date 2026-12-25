@@ -73,23 +73,23 @@ describe('Push routing', () => {
 		);
 	});
 
-	it('tells the other mains when a session ends', () => {
+	it('tells the other mains to close the connections when a user logs out', () => {
 		publisher.publishCommand.mockResolvedValueOnce();
 		createPush({ isWorker: false, isMultiMain: true });
 
-		eventService.emit('user-logged-out', { user: { id: USER_A }, browserId: 'browser-1' });
+		eventService.emit('user-logged-out', { user: { id: USER_A } });
 
 		expect(publisher.publishCommand).toHaveBeenCalledWith({
 			command: 'close-push-connections',
-			payload: { userId: USER_A, browserId: 'browser-1' },
+			payload: { userId: USER_A },
 		});
 	});
 
-	it('logs a warning when it cannot tell the other mains that a session ended', async () => {
+	it('logs a warning when it cannot tell the other mains to close the connections', async () => {
 		createPush({ isWorker: false, isMultiMain: true });
 		publisher.publishCommand.mockRejectedValueOnce(new Error('Connection is closed.'));
 
-		eventService.emit('user-logged-out', { user: { id: USER_A }, browserId: 'browser-1' });
+		eventService.emit('user-logged-out', { user: { id: USER_A } });
 
 		await vi.waitFor(() =>
 			expect(logger.warn).toHaveBeenCalledWith(expect.any(String), {
@@ -98,20 +98,19 @@ describe('Push routing', () => {
 		);
 	});
 
-	it('closes only the connections of the ended session when another main reports it', () => {
-		const expiresAt = new Date(Date.now() + 60_000);
-		const socket = createMockWebSocket();
-		const otherBrowserSocket = createMockWebSocket();
+	it('closes only the connections of the same user when another main reports a logout', () => {
+		const firstSocket = createMockWebSocket();
+		const secondSocket = createMockWebSocket();
 		const otherUserSocket = createMockWebSocket();
-		backend.add('ref-1', USER_A, socket, { browserId: 'browser-1', expiresAt });
-		backend.add('ref-2', USER_A, otherBrowserSocket, { browserId: 'browser-2', expiresAt });
-		backend.add('ref-3', USER_B, otherUserSocket, { browserId: 'browser-1', expiresAt });
+		backend.add('ref-1', USER_A, firstSocket);
+		backend.add('ref-2', USER_A, secondSocket);
+		backend.add('ref-3', USER_B, otherUserSocket);
 		const push = createPush({ isWorker: false, isMultiMain: true });
 
-		push.handleClosePushConnections({ userId: USER_A, browserId: 'browser-1' });
+		push.handleClosePushConnections({ userId: USER_A });
 
-		expect(socket.close).toHaveBeenCalledTimes(1);
-		expect(otherBrowserSocket.close).not.toHaveBeenCalled();
+		expect(firstSocket.close).toHaveBeenCalledTimes(1);
+		expect(secondSocket.close).toHaveBeenCalledTimes(1);
 		expect(otherUserSocket.close).not.toHaveBeenCalled();
 		expect(publisher.publishCommand).not.toHaveBeenCalled();
 	});

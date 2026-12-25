@@ -5,7 +5,7 @@ import { Service } from '@n8n/di';
 import { ErrorReporter } from 'n8n-core';
 import { jsonStringify } from 'n8n-workflow';
 
-import type { OnPushMessage, PushSession } from '@/push/types';
+import type { OnPushMessage } from '@/push/types';
 
 export interface AbstractPushEvents {
 	message: OnPushMessage;
@@ -15,7 +15,6 @@ type PushTarget<Connection> = {
 	pushRef: string;
 	userId: User['id'];
 	connection: Connection;
-	session?: PushSession;
 	expiryTimer?: NodeJS.Timeout;
 };
 
@@ -57,7 +56,7 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 		pushRef: string,
 		userId: User['id'],
 		connection: Connection,
-		session?: PushSession,
+		expiresAt?: Date,
 	): void {
 		this.logger.debug('Add editor-UI session', { pushRef });
 
@@ -70,14 +69,14 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 			this.close(existing.connection);
 		}
 
-		const target: PushTarget<Connection> = { pushRef, userId, connection, session };
+		const target: PushTarget<Connection> = { pushRef, userId, connection };
 		this.connections.set(key, target);
 
-		if (session) {
+		if (expiresAt) {
 			// A client with a newer session connects again after the close.
 			target.expiryTimer = setTimeout(
 				() => this.disconnect(target),
-				Math.min(session.expiresAt.getTime() - Date.now(), MAX_TIMER_DELAY_MS),
+				Math.min(expiresAt.getTime() - Date.now(), MAX_TIMER_DELAY_MS),
 			);
 		}
 	}
@@ -91,20 +90,10 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 		this.close(connection);
 	}
 
-	/**
-	 * Closes the connections that a user opened from one browser. If the session
-	 * or the connection has no browser id, the browsers can be the same, so the
-	 * connection closes too. A client that still has a session connects again.
-	 */
-	closeSession(userId: User['id'], browserId: string | undefined): void {
+	/** Closes all connections of a user. A client that still has a session connects again. */
+	closeConnectionsOfUser(userId: User['id']): void {
 		for (const target of [...this.connections.values()]) {
-			const targetBrowserId = target.session?.browserId;
-			if (
-				target.userId === userId &&
-				(browserId === undefined || targetBrowserId === undefined || targetBrowserId === browserId)
-			) {
-				this.disconnect(target);
-			}
+			if (target.userId === userId) this.disconnect(target);
 		}
 	}
 
