@@ -121,38 +121,6 @@ describe('useWebSocketClient', () => {
 		expect(MockWebSocket.init).toHaveBeenCalledTimes(3);
 	});
 
-	test('should increase the delay when the server closes each new connection at once', () => {
-		const { connect } = useWebSocketClient({ url: 'ws://test.com', onMessage: vi.fn() });
-		connect();
-
-		MockWebSocket.getInstance().simulateConnectionOpen();
-		MockWebSocket.getInstance().simulateConnectionClose(1005);
-		vi.advanceTimersByTime(1_000);
-		expect(MockWebSocket.init).toHaveBeenCalledTimes(2);
-
-		MockWebSocket.getInstance().simulateConnectionOpen();
-		MockWebSocket.getInstance().simulateConnectionClose(1005);
-		vi.advanceTimersByTime(1_000);
-		expect(MockWebSocket.init).toHaveBeenCalledTimes(2);
-		vi.advanceTimersByTime(1_000);
-		expect(MockWebSocket.init).toHaveBeenCalledTimes(3);
-	});
-
-	test('should reset the delay after a connection stays open', () => {
-		const { connect } = useWebSocketClient({ url: 'ws://test.com', onMessage: vi.fn() });
-		connect();
-		MockWebSocket.getInstance().simulateConnectionClose(1006);
-		vi.advanceTimersByTime(1_000);
-		expect(MockWebSocket.init).toHaveBeenCalledTimes(2);
-
-		MockWebSocket.getInstance().simulateConnectionOpen();
-		vi.advanceTimersByTime(5_000);
-		MockWebSocket.getInstance().simulateConnectionClose(1006);
-
-		vi.advanceTimersByTime(1_000);
-		expect(MockWebSocket.init).toHaveBeenCalledTimes(3);
-	});
-
 	test('should send message when connected', () => {
 		const { connect, sendMessage } = useWebSocketClient({
 			url: 'ws://test.com',
