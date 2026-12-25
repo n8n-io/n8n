@@ -1,5 +1,9 @@
 import {
+	createTeamProject,
 	createWorkflowWithHistory,
+	setPublishedVersionAsOwner,
+	findProject,
+	getPersonalProject,
 	mockInstance,
 	setActiveVersion,
 	testDb,
@@ -7,6 +11,7 @@ import {
 import { WorkflowsConfig } from '@n8n/config';
 import { NODE_ID_MAX_LENGTH } from '@n8n/constants';
 import {
+	SharedWorkflowRepository,
 	WorkflowHistoryRepository,
 	WorkflowPublicationOutboxRepository,
 	WorkflowPublicationTriggerStatusRepository,
@@ -120,7 +125,7 @@ describe('WorkflowPublicationOutboxConsumer (integration)', () => {
 			owner,
 		);
 		await setActiveVersion(workflow.id, workflow.versionId);
-		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 		await activeWorkflowManager.add(workflow.id, 'activate');
 
 		expect(activeWorkflowTriggers.get(workflow.id)?.has(unchanged.id)).toBe(true);
@@ -165,7 +170,7 @@ describe('WorkflowPublicationOutboxConsumer (integration)', () => {
 			owner,
 		);
 		await setActiveVersion(workflow.id, workflow.versionId);
-		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 		await activeWorkflowManager.add(workflow.id, 'activate');
 
 		// Simulate a crash mid-add that left `missing` unregistered while `present`
@@ -196,7 +201,7 @@ describe('WorkflowPublicationOutboxConsumer (integration)', () => {
 		const trigger = scheduleNode('only');
 		const workflow = await createWorkflowWithHistory({ active: true, nodes: [trigger] }, owner);
 		await setActiveVersion(workflow.id, workflow.versionId);
-		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 		await activeWorkflowManager.add(workflow.id, 'activate');
 
 		const responseBefore = activeWorkflowTriggers.get(workflow.id)?.get(trigger.id);
@@ -225,7 +230,7 @@ describe('WorkflowPublicationOutboxConsumer (integration)', () => {
 		const trigger = scheduleNode('only');
 		const workflow = await createWorkflowWithHistory({ active: true, nodes: [trigger] }, owner);
 		await setActiveVersion(workflow.id, workflow.versionId);
-		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 		await activeWorkflowManager.add(workflow.id, 'activate');
 
 		// New version keeps the same trigger (a non-trigger node could have changed).
@@ -304,7 +309,7 @@ describe('WorkflowPublicationOutboxConsumer (integration)', () => {
 		const running = scheduleNode('running');
 		const workflow = await createWorkflowWithHistory({ active: true, nodes: [running] }, owner);
 		await setActiveVersion(workflow.id, workflow.versionId);
-		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 		await activeWorkflowManager.add(workflow.id, 'activate');
 
 		// Write the version directly, as an older release or an external client could.
@@ -409,6 +414,100 @@ describe('WorkflowPublicationOutboxConsumer (integration)', () => {
 	});
 });
 
+describe('published project of the mapping (integration)', () => {
+	const publishedProjectOf = async (workflowId: string) =>
+		(await publishedVersionRepository.findOneByOrFail({ workflowId })).publishedProjectId;
+
+	const mappingOf = async (workflowId: string) => {
+		const { publishedVersionId, publishedProjectId } =
+			await publishedVersionRepository.findOneByOrFail({ workflowId });
+		return { publishedVersionId, publishedProjectId };
+	};
+
+	const applyPublish = async (workflowId: string, versionId: string) => {
+		await outboxRepository.enqueue(workflowId, versionId, 'publish');
+		const record = await outboxRepository.claimNextPendingRecord();
+		await consumer.processRecord(record!, abortSignal);
+	};
+
+	test('a first publish writes the owner project to the mapping', async () => {
+		const owner = await createOwner();
+		const ownerProject = await getPersonalProject(owner);
+		const workflow = await createWorkflowWithHistory(
+			{ active: true, nodes: [scheduleNode('only')] },
+			owner,
+		);
+		await setActiveVersion(workflow.id, workflow.versionId);
+
+		await applyPublish(workflow.id, workflow.versionId);
+
+		expect(await publishedProjectOf(workflow.id)).toBe(ownerProject.id);
+	});
+
+	/** A published workflow with the mapping column set, and a new version of the same trigger. */
+	const publishedInProject = async (projectId: string) => {
+		const trigger = scheduleNode('only');
+		const project = await findProject(projectId);
+		const workflow = await createWorkflowWithHistory({ active: true, nodes: [trigger] }, project);
+		await setActiveVersion(workflow.id, workflow.versionId);
+		await publishedVersionRepository.setPublishedVersion(
+			workflow.id,
+			workflow.versionId,
+			projectId,
+		);
+		const newVersionId = uuid();
+		await createWorkflowHistoryItem(workflow.id, {
+			versionId: newVersionId,
+			nodes: [trigger],
+			connections: {},
+		});
+		return { workflow, newVersionId };
+	};
+
+	const addOwnerRow = async (workflowId: string, projectId: string) =>
+		await Container.get(SharedWorkflowRepository).insert({
+			workflowId,
+			projectId,
+			role: 'workflow:owner',
+		});
+
+	test('a publish while two owner rows exist writes the owner row that equals the column', async () => {
+		const firstProject = await createTeamProject();
+		const secondProject = await createTeamProject();
+		const { workflow, newVersionId } = await publishedInProject(firstProject.id);
+		await addOwnerRow(workflow.id, secondProject.id);
+		const [, higherId] = await Container.get(SharedWorkflowRepository).findOwnerProjectIds(
+			workflow.id,
+		);
+		await publishedVersionRepository.update(
+			{ workflowId: workflow.id },
+			{ publishedProjectId: higherId },
+		);
+
+		await applyPublish(workflow.id, newVersionId);
+
+		expect(await mappingOf(workflow.id)).toEqual({
+			publishedVersionId: newVersionId,
+			publishedProjectId: higherId,
+		});
+	});
+
+	test('a publish after an owner change keeps the column of the old owner', async () => {
+		const oldOwner = await createTeamProject();
+		const newOwner = await createTeamProject();
+		const { workflow, newVersionId } = await publishedInProject(oldOwner.id);
+		await Container.get(SharedWorkflowRepository).delete({ workflowId: workflow.id });
+		await addOwnerRow(workflow.id, newOwner.id);
+
+		await applyPublish(workflow.id, newVersionId);
+
+		expect(await mappingOf(workflow.id)).toEqual({
+			publishedVersionId: newVersionId,
+			publishedProjectId: oldOwner.id,
+		});
+	});
+});
+
 describe('leader stepdown (integration)', () => {
 	let lifecycleLock: WorkflowPublicationLifecycleLock;
 	let deactivator: PublishedWorkflowTriggerDeactivator;
@@ -423,7 +522,7 @@ describe('leader stepdown (integration)', () => {
 		const trigger = scheduleNode('running');
 		const workflow = await createWorkflowWithHistory({ active: true, nodes: [trigger] }, owner);
 		await setActiveVersion(workflow.id, workflow.versionId);
-		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 		await activeWorkflowManager.add(workflow.id, 'activate');
 		expect(activeWorkflowTriggers.isActive(workflow.id)).toBe(true);
 

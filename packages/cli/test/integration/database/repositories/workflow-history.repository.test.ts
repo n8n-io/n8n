@@ -3,6 +3,7 @@ import {
 	createWorkflow,
 	createWorkflowHistory,
 	setActiveVersion,
+	setPublishedVersionAsOwner,
 	testDb,
 } from '@n8n/backend-test-utils';
 import {
@@ -509,10 +510,7 @@ describe('WorkflowHistoryRepository', () => {
 			await createWorkflowHistory(workflow);
 
 			// The published version has advanced away from current/active
-			await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
-				workflow.id,
-				vPublished,
-			);
+			await setPublishedVersionAsOwner(workflow.id, vPublished);
 
 			const repository = Container.get(WorkflowHistoryRepository);
 
@@ -1074,6 +1072,7 @@ describe('WorkflowHistoryRepository', () => {
 				await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
 					workflow.id,
 					idOf('published'),
+					null,
 				);
 				await Container.get(WorkflowPublishHistoryRepository).insert({
 					workflowId: workflow.id,

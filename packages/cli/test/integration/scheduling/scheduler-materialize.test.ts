@@ -397,6 +397,7 @@ describe('scheduler materialization', () => {
 			await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
 				workflow.id,
 				workflow.versionId,
+				null,
 			);
 			workflowId = workflow.id;
 			nodeId = uuid();

@@ -1,10 +1,14 @@
-import { testDb, createWorkflowWithHistory, setActiveVersion } from '@n8n/backend-test-utils';
+import {
+	createWorkflowWithHistory,
+	setPublishedVersionAsOwner,
+	setActiveVersion,
+	testDb,
+} from '@n8n/backend-test-utils';
 import {
 	DataSource,
 	ExecutionRepository,
 	ScheduledJobRepository,
 	ScheduledTaskRepository,
-	WorkflowPublishedVersionRepository,
 	WorkflowRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -108,10 +112,7 @@ describe('schedule-trigger occurrence to a real execution', () => {
 			owner,
 		);
 		await setActiveVersion(workflow.id, workflow.versionId);
-		await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
-			workflow.id,
-			workflow.versionId,
-		);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 		return { workflow, triggerNodeId };
 	};
 
