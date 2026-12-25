@@ -2,10 +2,13 @@ import type { McpRegistryDiscoveryResponse } from '@n8n/api-types';
 import type { AuthenticatedRequest, User } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { BadRequestError } from '@n8n/errors';
+import { BadRequestError, ServiceUnavailableError } from '@n8n/errors';
+import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
+import type { SystemTaskRunner } from '@/scheduling/system-tasks/system-task-runner';
 import type { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
+
 import type { McpConnectionDiscoveryService } from '../mcp-connection-discovery.service';
 import { McpRegistryController } from '../mcp-registry.controller';
 import { pairAiGatewayServers } from '../registry/mcp-registry-ai-gateway';
@@ -24,8 +27,9 @@ describe('McpRegistryController', () => {
 	const service = mock<McpRegistryService>();
 	const discoveryService = mock<McpConnectionDiscoveryService>();
 	const gate = mock<GatewayActionsFlagGate>();
+	const systemTaskRunner = mock<SystemTaskRunner>();
 	const req = mock<AuthenticatedRequest>({ user: mock<User>() });
-	const controller = new McpRegistryController(service, discoveryService, gate);
+	const controller = new McpRegistryController(service, discoveryService, gate, systemTaskRunner);
 	const routes = Container.get(ControllerRegistryMetadata).getControllerMetadata(
 		McpRegistryController as never,
 	).routes;
@@ -44,6 +48,20 @@ describe('McpRegistryController', () => {
 			});
 		},
 	);
+
+	it('refresh requires the global MCP manage scope', () => {
+		expect(routes.get('refresh')?.accessScope).toEqual({
+			scope: 'mcp:manage',
+			globalOnly: true,
+		});
+	});
+
+	it('gates every route with an explicit global access scope', () => {
+		for (const [, route] of routes.entries()) {
+			expect(route.accessScope).toBeDefined();
+			expect(route.accessScope?.globalOnly).toBe(true);
+		}
+	});
 
 	describe('listServers', () => {
 		it('returns active servers projected to the public response shape', async () => {
@@ -174,5 +192,37 @@ describe('McpRegistryController', () => {
 			).rejects.toBeInstanceOf(BadRequestError);
 			expect(discoveryService.discover).not.toHaveBeenCalled();
 		});
+	});
+
+	describe('refresh', () => {
+		it.each(['enqueued', 'already_queued'] as const)(
+			'returns 202 with status %s when the refresh task is accepted',
+			async (status) => {
+				const res = mock<Response>();
+				systemTaskRunner.enqueueOneOff.mockResolvedValue(status);
+
+				await expect(controller.refresh(mock<AuthenticatedRequest>(), res)).resolves.toEqual({
+					status,
+				});
+
+				expect(systemTaskRunner.enqueueOneOff).toHaveBeenCalledExactlyOnceWith(
+					'mcp-registry-refresh',
+				);
+				expect(res.status).toHaveBeenCalledExactlyOnceWith(202);
+			},
+		);
+
+		it.each(['not_found', 'unavailable'] as const)(
+			'throws ServiceUnavailableError when the refresh task returns %s',
+			async (result) => {
+				const res = mock<Response>();
+				systemTaskRunner.enqueueOneOff.mockResolvedValue(result);
+
+				await expect(controller.refresh(mock<AuthenticatedRequest>(), res)).rejects.toBeInstanceOf(
+					ServiceUnavailableError,
+				);
+				expect(res.status).not.toHaveBeenCalled();
+			},
+		);
 	});
 });

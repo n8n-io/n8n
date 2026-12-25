@@ -84,6 +84,12 @@ export type McpRegistryDiscoveredConnection = {
 
 export type McpRegistryDiscoveryFailureReason = 'authentication' | 'server_unavailable' | 'unknown';
 
+export type McpRegistryRefreshStatus = 'enqueued' | 'already_queued';
+
+export type McpRegistryRefreshResponse = {
+	status: McpRegistryRefreshStatus;
+};
+
 export type McpRegistryDiscoveryResponse =
 	| {
 			status: 'connected';
