@@ -12,10 +12,7 @@ import { ExecutionService } from '@/executions/execution.service';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
-import {
-	SelfHealingTemporaryWorkflowRepository,
-	TEMPORARY_VERIFICATION_RETENTION_MS,
-} from './database/self-healing-temporary-workflow.repository';
+import { SelfHealingTemporaryWorkflowRepository } from './database/self-healing-temporary-workflow.repository';
 
 type TemporaryWorkflowInput = {
 	user: User;
@@ -93,8 +90,10 @@ export class SelfHealingTemporaryWorkflowService {
 		signal = signal ? AbortSignal.any([signal, deadline]) : deadline;
 		if (signal?.aborted) return;
 
-		const before = new Date(Date.now() - TEMPORARY_VERIFICATION_RETENTION_MS);
-		for (const workflowId of await this.workflows.findAbandonedIds(before)) {
+		const before = new Date(
+			Date.now() - SelfHealingTemporaryWorkflowRepository.TEMPORARY_VERIFICATION_RETENTION_MS,
+		);
+		for (const workflowId of await this.workflows.findAbandonedIds(before, {})) {
 			if (signal?.aborted) return;
 
 			await this.cleanup(workflowId, signal);
@@ -104,20 +103,20 @@ export class SelfHealingTemporaryWorkflowService {
 	async cleanup(workflowId: string, signal?: AbortSignal): Promise<void> {
 		try {
 			if (signal?.aborted) return;
-			for (const executionId of await this.workflows.findUnfinishedExecutionIds(workflowId)) {
+			for (const executionId of await this.workflows.findUnfinishedExecutionIds(workflowId, {})) {
 				if (signal?.aborted) return;
 				await this.executionService.stop(executionId, [workflowId]);
 			}
 
 			// Cancellation can return before a worker finishes its final writes.
 			if (signal?.aborted) return;
-			if (!(await this.workflows.canDelete(workflowId))) return;
+			if (!(await this.workflows.canDelete(workflowId, {}))) return;
 
 			if (signal?.aborted) return;
 			// An execution deletion already in progress finishes before cleanup stops.
 			await this.executions.hardDeleteByWorkflowId(workflowId);
 			if (signal?.aborted) return;
-			await this.workflows.deleteTemporary(workflowId);
+			await this.workflows.deleteTemporary(workflowId, {});
 		} catch (error) {
 			if (signal?.aborted) return;
 			this.logger.warn('Could not clean up an Assistant verification workflow.', {
