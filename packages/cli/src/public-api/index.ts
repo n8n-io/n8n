@@ -1,17 +1,16 @@
-import { UrlService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type { Router, ErrorRequestHandler, RequestHandler } from 'express';
 import express from 'express';
 import fs from 'fs/promises';
 import path from 'path';
-import type { JsonObject } from 'swagger-ui-express';
+import type { OpenAPIV3 } from 'openapi-types';
 
 import { rememberRawBody } from '@/idempotency/idempotency-request';
 
 import { PublicApiControllerRegistry } from './public-api-controller.registry';
 import { PublicApiRateLimitSettingsService } from './public-api-rate-limit-settings.service';
-import { stripGitBookParentTags } from './swagger-spec';
+import { copyEndpointUrlPlugin, createSwaggerDocument } from './swagger-spec';
 import { sendPublicApiErrorResponse } from './v1/public-api-error-response';
 
 import { License } from '@/license';
@@ -87,15 +86,13 @@ function createLazySwaggerMiddleware(
 
 			const YAML = await import('yaml');
 			const spec = await fs.readFile(openApiSpecPath, 'utf-8');
-			const openapiSpec = YAML.parse(spec) as JsonObject;
-			const swaggerDocument = stripGitBookParentTags(openapiSpec);
-			// add the server depending on the config so the user can interact with the API
-			// from the Swagger UI
-			swaggerDocument.server = [
-				{
-					url: `${Container.get(UrlService).getInstanceBaseUrl()}/${publicApiEndpoint}/${version}}`,
-				},
-			];
+			const openapiSpec = YAML.parse(spec) as OpenAPIV3.Document;
+			const swaggerDocument = createSwaggerDocument(
+				openapiSpec,
+				n8nPath,
+				publicApiEndpoint,
+				version,
+			);
 
 			const { serveFiles, setup } = await import('swagger-ui-express');
 			const swaggerThemePath = path.join(__dirname, 'swagger-theme.css');
@@ -106,7 +103,7 @@ function createLazySwaggerMiddleware(
 				customSiteTitle: 'n8n Public API UI',
 				customfavIcon: `${n8nPath}favicon.ico`,
 				swaggerOptions: {
-					plugins: [scopeBadgePlugin],
+					plugins: [scopeBadgePlugin, copyEndpointUrlPlugin],
 				},
 			};
 			cachedRouter = express.Router();
