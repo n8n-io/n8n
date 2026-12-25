@@ -311,10 +311,13 @@ export class ActiveCampaign implements INodeType {
 		let endpoint: RequestPath;
 		let returnAll = false;
 		let dataKey: string | undefined;
+		let paginationKey: string | undefined;
 
 		for (let i = 0; i < items.length; i++) {
 			try {
+				returnAll = false;
 				dataKey = undefined;
+				paginationKey = undefined;
 				resource = this.getNodeParameter('resource', 0);
 				operation = this.getNodeParameter('operation', 0);
 
@@ -386,8 +389,9 @@ export class ActiveCampaign implements INodeType {
 							delete qs.orderBy;
 						}
 
+						paginationKey = 'contacts';
 						if (simple) {
-							dataKey = 'contacts';
+							dataKey = paginationKey;
 						}
 
 						endpoint = requestPath`/api/3/contacts`;
@@ -463,8 +467,9 @@ export class ActiveCampaign implements INodeType {
 							qs.limit = this.getNodeParameter('limit', i);
 						}
 
+						paginationKey = 'accounts';
 						if (simple) {
-							dataKey = 'accounts';
+							dataKey = paginationKey;
 						}
 
 						endpoint = requestPath`/api/3/accounts`;
@@ -632,8 +637,9 @@ export class ActiveCampaign implements INodeType {
 							qs.limit = this.getNodeParameter('limit', i);
 						}
 
+						paginationKey = 'lists';
 						if (simple) {
-							dataKey = 'lists';
+							dataKey = paginationKey;
 						}
 
 						endpoint = requestPath`/api/3/lists`;
@@ -688,8 +694,9 @@ export class ActiveCampaign implements INodeType {
 							qs.limit = this.getNodeParameter('limit', i);
 						}
 
+						paginationKey = 'tags';
 						if (simple) {
-							dataKey = 'tags';
+							dataKey = paginationKey;
 						}
 
 						endpoint = requestPath`/api/3/tags`;
@@ -795,8 +802,9 @@ export class ActiveCampaign implements INodeType {
 							qs.limit = this.getNodeParameter('limit', i);
 						}
 
+						paginationKey = 'deals';
 						if (simple) {
-							dataKey = 'deals';
+							dataKey = paginationKey;
 						}
 
 						endpoint = requestPath`/api/3/deals`;
@@ -894,8 +902,9 @@ export class ActiveCampaign implements INodeType {
 							qs.limit = this.getNodeParameter('limit', i);
 						}
 
+						paginationKey = 'connections';
 						if (simple) {
-							dataKey = 'connections';
+							dataKey = paginationKey;
 						}
 
 						endpoint = requestPath`/api/3/connections`;
@@ -994,8 +1003,9 @@ export class ActiveCampaign implements INodeType {
 							qs.limit = this.getNodeParameter('limit', i);
 						}
 
+						paginationKey = 'ecomOrders';
 						if (simple) {
-							dataKey = 'ecomOrders';
+							dataKey = paginationKey;
 						}
 
 						endpoint = requestPath`/api/3/ecomOrders`;
@@ -1083,8 +1093,9 @@ export class ActiveCampaign implements INodeType {
 							qs.limit = this.getNodeParameter('limit', i);
 						}
 
+						paginationKey = 'ecomCustomers';
 						if (simple) {
-							dataKey = 'ecomCustomers';
+							dataKey = paginationKey;
 						}
 
 						endpoint = requestPath`/api/3/ecomCustomers`;
@@ -1129,8 +1140,9 @@ export class ActiveCampaign implements INodeType {
 							qs.limit = this.getNodeParameter('limit', i);
 						}
 
+						paginationKey = 'ecomOrderProducts';
 						if (simple) {
-							dataKey = 'ecomOrderProducts';
+							dataKey = paginationKey;
 						}
 
 						endpoint = requestPath`/api/3/ecomOrderProducts`;
@@ -1156,6 +1168,7 @@ export class ActiveCampaign implements INodeType {
 						body,
 						qs,
 						dataKey,
+						paginationKey,
 					);
 				} else {
 					responseData = await activeCampaignApiRequest.call(
