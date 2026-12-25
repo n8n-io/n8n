@@ -1,35 +1,26 @@
 import { EventService } from '@n8n/backend-services';
-import { CodeExecutionConfig, PrometheusMetricsConfig } from '@n8n/config';
+import { PrometheusMetricsConfig } from '@n8n/config';
 import promClient from 'prom-client';
+import { mock } from 'vitest-mock-extended';
 
 import { PrometheusCodeSandboxMetricsService } from '../code-sandbox-metrics.service';
 
 describe('PrometheusCodeSandboxMetricsService', () => {
 	let eventService: EventService;
-	let codeExecution: CodeExecutionConfig;
-	let service: PrometheusCodeSandboxMetricsService;
 
 	beforeEach(() => {
 		eventService = new EventService();
-		codeExecution = new CodeExecutionConfig();
-		codeExecution.backend = 'sandbox';
 		const config = new PrometheusMetricsConfig();
 		config.prefix = 'test_';
-		service = new PrometheusCodeSandboxMetricsService(config, codeExecution, eventService);
+		const service = new PrometheusCodeSandboxMetricsService(config, eventService);
+		service.init({ app: mock(), promClient });
 	});
 
 	afterEach(() => {
 		promClient.register.clear();
 	});
 
-	it('only enables the collector for the sandbox backend', () => {
-		expect(service.enabled).toBe(true);
-		codeExecution.backend = 'task-runners';
-		expect(service.enabled).toBe(false);
-	});
-
 	it('counts a task that recovers after retries once and exports measured phases in seconds', async () => {
-		service.init();
 		eventService.emit('code-sandbox-task-finished', {
 			outcome: 'success',
 			durationMs: 1250,
@@ -53,7 +44,6 @@ describe('PrometheusCodeSandboxMetricsService', () => {
 	});
 
 	it('counts failures by code but excludes cancellations and records zero retries', async () => {
-		service.init();
 		const timings = { durationMs: 100, phasesMs: {}, retries: 0 };
 		eventService.emit('code-sandbox-task-finished', {
 			...timings,
