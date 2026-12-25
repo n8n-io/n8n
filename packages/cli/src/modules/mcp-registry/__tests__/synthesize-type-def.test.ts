@@ -120,4 +120,86 @@ describe('synthesizeNodeTypeDef', () => {
 			expect(() => synthesizeNodeTypeDef(description)).toThrow('Cannot synthesize type definition');
 		});
 	});
+
+	describe('multi-version nodes with @version conditions', () => {
+		const multiVersionDescription: INodeTypeDescription = {
+			displayName: 'Demo',
+			name: 'CUSTOM.demoNode',
+			group: ['transform'],
+			description: 'demo',
+			version: [1, 1.1],
+			defaultVersion: 1.1,
+			defaults: { name: 'Demo' },
+			inputs: ['main'],
+			outputs: ['main'],
+			credentials: [],
+			properties: [
+				{
+					displayName: 'Enable Masking',
+					name: 'enableMasking',
+					type: 'boolean',
+					default: false,
+					displayOptions: { show: { '@version': [1] } },
+				},
+				{
+					displayName: 'History Mode',
+					name: 'historyMode',
+					type: 'options',
+					default: 'fields',
+					options: [
+						{ name: 'Fields', value: 'fields' },
+						{ name: 'JSON', value: 'json' },
+					],
+					displayOptions: { show: { '@version': [{ _cnd: { gte: 1.1 } }] } },
+				},
+				{
+					displayName: 'Entities',
+					name: 'entities',
+					type: 'string',
+					default: '',
+					displayOptions: { show: { '@version': [1] } },
+				},
+				{
+					displayName: 'Entities',
+					name: 'entities',
+					type: 'multiOptions',
+					default: [],
+					options: [
+						{ name: 'Person', value: 'person' },
+						{ name: 'Email', value: 'email' },
+					],
+					displayOptions: { show: { '@version': [{ _cnd: { gte: 1.1 } }] } },
+				},
+			],
+		};
+
+		it('generates version-specific fields when an explicit version is requested', () => {
+			const v1 = synthesizeNodeTypeDef(multiVersionDescription, 1);
+			expect(v1).toContain('enableMasking?: boolean');
+			expect(v1).toContain('entities?: string');
+			expect(v1).not.toContain('historyMode');
+
+			const v11 = synthesizeNodeTypeDef(multiVersionDescription, 1.1);
+			expect(v11).toContain('historyMode?:');
+			expect(v11).toContain("'person'");
+			expect(v11).toContain("'email'");
+			expect(v11).not.toContain('enableMasking');
+		});
+
+		it('uses defaultVersion when no explicit version is provided, and falls back to max version', () => {
+			const defaulted = synthesizeNodeTypeDef(multiVersionDescription);
+			expect(defaulted).toContain('Version 1.1');
+			expect(defaulted).toContain('historyMode?:');
+			expect(defaulted).not.toContain('enableMasking');
+
+			const withoutDefault: INodeTypeDescription = {
+				...multiVersionDescription,
+				defaultVersion: undefined,
+			};
+			const maxed = synthesizeNodeTypeDef(withoutDefault);
+			expect(maxed).toContain('Version 1.1');
+			expect(maxed).toContain('historyMode?:');
+			expect(maxed).not.toContain('enableMasking');
+		});
+	});
 });

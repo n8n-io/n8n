@@ -1,4 +1,4 @@
-import { generateNodeTypeFile } from '@n8n/workflow-sdk';
+import { generateNodeTypeFile, generateSingleVersionTypeFile } from '@n8n/workflow-sdk';
 import type { NodeTypeDescription as SdkNodeTypeDescription } from '@n8n/workflow-sdk';
 import type { INodeTypeDescription } from 'n8n-workflow';
 
@@ -21,7 +21,7 @@ import type { INodeTypeDescription } from 'n8n-workflow';
  * nodes should catch and degrade gracefully rather than failing the whole
  * request.
  */
-export function synthesizeNodeTypeDef(description: INodeTypeDescription): string {
+export function synthesizeNodeTypeDef(description: INodeTypeDescription, version?: number): string {
 	const visibleDescription = {
 		...description,
 		properties: description.properties.filter((property) => property.type !== 'hidden'),
@@ -29,6 +29,23 @@ export function synthesizeNodeTypeDef(description: INodeTypeDescription): string
 
 	if (!isSdkNodeTypeDescription(visibleDescription)) {
 		throw new Error(`Cannot synthesize type definition for ${description.name}`);
+	}
+
+	const versions = Array.isArray(visibleDescription.version)
+		? visibleDescription.version
+		: typeof visibleDescription.version === 'number'
+			? [visibleDescription.version]
+			: [];
+
+	if (versions.length > 1) {
+		const resolvedVersion =
+			version !== undefined && versions.includes(version)
+				? version
+				: typeof visibleDescription.defaultVersion === 'number' &&
+						versions.includes(visibleDescription.defaultVersion)
+					? visibleDescription.defaultVersion
+					: Math.max(...versions);
+		return generateSingleVersionTypeFile(visibleDescription, resolvedVersion);
 	}
 
 	return generateNodeTypeFile(visibleDescription);
