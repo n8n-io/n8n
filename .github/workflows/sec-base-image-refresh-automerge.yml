@@ -1,0 +1,59 @@
+name: 'Security: Base Image Refresh Auto-merge'
+
+# Approves a PR of sec-base-image-refresh.yml and sets it to auto-merge, after
+# the Docker smoke test passed on the PR head. The smoke test is not a required
+# check, so an earlier auto-merge can merge before the smoke test ends. Only a
+# PR whose body tells that it is ready for auto-merge gets it. See
+# .github/scripts/docker/base-image-automerge.mjs for all the checks.
+#
+# The repository variable BASE_REFRESH_AUTOMERGE turns it on: 'true'.
+
+on:
+  workflow_run:
+    workflows: ['Docker Build Smoke Test']
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the refresh PR
+    if: >-
+      github.repository == 'n8n-io/n8n' && vars.BASE_REFRESH_AUTOMERGE == 'true' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'base-image-refresh/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      pull-request-number: ${{ steps.check.outputs.pull-request-number }}
+    steps:
+      # The default branch. The job does not run code from the PR.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the PR and the smoke run
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node .github/scripts/docker/base-image-automerge.mjs --run-id "$RUN_ID"
+
+  approve-and-automerge:
+    needs: [check]
+    if: needs.check.outputs.pull-request-number != ''
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: n8n-io/github-actions/.github/workflows/approve-and-set-automerge.yml@8fe337080c0386a17ce3c857b61db606c9430f4b
+    secrets: inherit
+    with:
+      pull-request-number: ${{ needs.check.outputs.pull-request-number }}
+      enable-automerge: true
