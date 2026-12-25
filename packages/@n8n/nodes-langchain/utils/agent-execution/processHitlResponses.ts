@@ -1,6 +1,7 @@
 import { NodeConnectionTypes } from 'n8n-workflow';
 import type { EngineResponse, EngineRequest, IDataObject, ExecuteNodeResult } from 'n8n-workflow';
 
+import { buildToolkitToolInput } from './createEngineRequests';
 import type { RequestResponseMetadata } from './types';
 
 /**
@@ -129,7 +130,7 @@ export function processHitlResponses(
 			continue;
 		}
 
-		const { hitl } = actionResponse.action.metadata;
+		const { hitl, mcpOriginalToolName } = actionResponse.action.metadata;
 		// Each HITL response belongs to the item that requested it. Responses for items
 		// outside this batch are processed when their own batch runs.
 		const itemIndex = actionResponse.action.metadata.itemIndex ?? 0;
@@ -142,11 +143,11 @@ export function processHitlResponses(
 		if (approved === true) {
 			hasApprovedHitlTools = true;
 
-			const input: IDataObject =
-				typeof hitl.originalInput === 'object'
-					? { ...hitl.originalInput }
-					: { input: hitl.originalInput };
-			input.tool = hitl.toolName;
+			const originalInput =
+				typeof hitl.originalInput === 'object' ? hitl.originalInput : { input: hitl.originalInput };
+			const input = mcpOriginalToolName
+				? buildToolkitToolInput(originalInput, mcpOriginalToolName, true)
+				: { ...originalInput, tool: hitl.toolName };
 
 			pendingGatedToolActions.push({
 				actionType: 'ExecutionNodeAction' as const,
@@ -156,6 +157,7 @@ export function processHitlResponses(
 				id: toolId,
 				metadata: {
 					itemIndex,
+					...(mcpOriginalToolName && { toolName: hitl.toolName }),
 					// Set the parent node to the HITL node for proper log tree structure
 					parentNodeName: actionResponse.action.nodeName,
 				},

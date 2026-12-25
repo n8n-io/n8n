@@ -19,7 +19,14 @@ export async function executeEngineAction(
 	action: Action,
 	tools: ConnectedTool[],
 ): Promise<ExecuteNodeResult<RequestResponseMetadata>> {
-	const tool = tools.find((t) => t.name === action.metadata?.toolName);
+	const originalName = action.metadata?.mcpOriginalToolName;
+	const tool = tools.find((candidate) =>
+		originalName
+			? candidate.metadata?.isMcpTool === true &&
+				candidate.metadata.sourceNodeName === action.nodeName &&
+				(candidate.metadata.mcpOriginalToolName ?? candidate.name) === originalName
+			: candidate.name === action.metadata?.toolName && !candidate.metadata?.mcpOriginalToolName,
+	);
 	if (!tool) {
 		return errorResult(
 			node,

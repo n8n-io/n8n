@@ -257,6 +257,25 @@ function extractModelText(
 	return text?.trim() ? text : undefined;
 }
 
+export function buildToolkitToolInput(
+	toolInput: IDataObject,
+	toolName: string,
+	isMcpTool: boolean,
+): IDataObject {
+	const input = { ...toolInput };
+	delete input[INTERNAL_TOOL_ARG_STASH_KEY];
+	if (isMcpTool) {
+		const stashedArguments: IDataObject = {};
+		if ('tool' in input) stashedArguments.tool = input.tool;
+		if ('toolCallId' in input) stashedArguments.toolCallId = input.toolCallId;
+		if (Object.keys(stashedArguments).length > 0) {
+			input[INTERNAL_TOOL_ARG_STASH_KEY] = stashedArguments;
+		}
+	}
+	input.tool = toolName;
+	return input;
+}
+
 /**
  * Creates engine requests from tool calls.
  * Maps tool call information to the format expected by the n8n engine
@@ -300,28 +319,22 @@ export function createEngineRequests(
 			const toolInput = toolCall.toolInput as IDataObject;
 			const hitlMetadata = extractHitlMetadata(metadata, toolCall.tool, toolInput);
 			const modelText = extractModelText(toolCall, sharedMessageLog);
+			const mcpOriginalToolName = metadata.isMcpTool ? metadata.mcpOriginalToolName : undefined;
 
-			let input: IDataObject = toolInput;
-			if (metadata.isFromToolkit) {
-				input = { ...input };
-				delete input[INTERNAL_TOOL_ARG_STASH_KEY];
-				if (metadata.isMcpTool) {
-					const stashedArguments: IDataObject = {};
-					if ('tool' in input) stashedArguments.tool = input.tool;
-					if ('toolCallId' in input) stashedArguments.toolCallId = input.toolCallId;
-					if (Object.keys(stashedArguments).length > 0) {
-						input[INTERNAL_TOOL_ARG_STASH_KEY] = stashedArguments;
-					}
-				}
-				input.tool = toolCall.tool;
-			}
+			let input = metadata.isFromToolkit
+				? buildToolkitToolInput(
+						toolInput,
+						mcpOriginalToolName ?? toolCall.tool,
+						metadata.isMcpTool === true,
+					)
+				: toolInput;
 			if (hitlMetadata) {
 				// HITL node input. Tool name and parameters come from the tool call itself and are
 				// set last, so the approval message shows the call that runs after approval.
 				input = buildHitlNodeInput(
 					foundTool,
 					toolInput.hitlParameters as IDataObject | undefined,
-					toolCall.tool,
+					mcpOriginalToolName ?? toolCall.tool,
 					hitlMetadata.originalInput,
 				);
 			}
@@ -336,6 +349,7 @@ export function createEngineRequests(
 					itemIndex,
 					hitl: hitlMetadata,
 					toolName: toolCall.tool,
+					...(mcpOriginalToolName && { mcpOriginalToolName }),
 					...(modelText && { modelText }),
 					...extractThinkingMetadata(toolCall, sharedMessageLog, sharedAdditionalKwargs),
 				},
