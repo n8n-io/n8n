@@ -14,6 +14,7 @@ import {
 	pinnedFindings,
 	planDebian,
 	planUpgrades,
+	upgradeState,
 	renderBody,
 	renderSection,
 	renderUpgrades,
@@ -162,7 +163,7 @@ describe('planUpgrades', () => {
 		const { upgrades, waiting } = plan('', [busybox], available);
 		assert.equal(upgrades.size, 0);
 		assert.deepEqual(waiting, [
-			{ pkg: 'busybox', reason: '`1.38.0-r13` is in the 24-hour package gate' },
+			{ pkg: 'busybox', reason: '`1.38.0-r13` is in the 24-hour package gate', gate: true },
 		]);
 		// The workflow sets the hours of the gate.
 		assert.equal(plan('', [busybox], available, 12).upgrades.get('busybox'), '1.38.0-r13');
@@ -313,6 +314,39 @@ describe('planDebian', () => {
 		});
 		assert.equal(plan.snapshot, '20261210T000000Z');
 		assert.equal(renderUpgrades(plan.upgrades, '='), 'libc6=2.41-12+deb13u6');
+	});
+});
+
+describe('upgradeState', () => {
+	it('tells the report which findings the upgrades PR fixes and which wait for the gate', () => {
+		const state = upgradeState({
+			source: 'DEBIAN_IMAGE',
+			current: parseUpgrades('libc6=2.41-12+deb13u6', '='),
+			next: parseUpgrades('libc6=2.41-12+deb13u7', '='),
+			changed: true,
+			findings: [finding('CVE-7', 'libc6', '2.41-12+deb13u7')],
+			fixes: [finding('CVE-8', 'git', '1:2.47.3')],
+			gate: [finding('CVE-9', 'tar', '1.35'), finding('CVE-8', 'git', '1:2.47.3')],
+		});
+		assert.deepEqual(state, {
+			source: 'DEBIAN_IMAGE',
+			pr: ['CVE-7 libc6', 'CVE-8 git'],
+			gate: ['CVE-9 tar'],
+			listed: ['libc6'],
+		});
+	});
+
+	it('lists no PR finding when the list does not change', () => {
+		const current = parseUpgrades('busybox>=1.38.0-r13');
+		const state = upgradeState({
+			source: 'ALPINE_IMAGE',
+			current,
+			next: current,
+			changed: false,
+			findings: [busybox],
+		});
+		assert.deepEqual(state.pr, []);
+		assert.deepEqual(state.listed, ['busybox']);
 	});
 });
 

@@ -288,8 +288,9 @@ jobs:
   # The repository is public, so anyone signed in to GitHub can download the report.
   report:
     name: Publish the Trivy report of the released images
-    needs: refresh
-    # A failed PR or alert step of the refresh must not stop the report.
+    # The report reads the upgrades plan of the rebuild job.
+    needs: [refresh, rebuild]
+    # A failed PR or alert step of the refresh, or a failed rebuild, must not stop the report.
     if: ${{ !cancelled() && needs.refresh.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -324,10 +325,19 @@ jobs:
         with:
           name: base-image-candidates
 
+      # The rebuild job can fail before it writes the plan. Then the report has no upgrade states.
+      - name: Download the upgrades plan
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: base-image-upgrades
+
       - name: Scan the released images
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node .github/scripts/docker/base-image-report.mjs --candidates base-image-candidates.json --out report
+        run: |
+          node .github/scripts/docker/base-image-report.mjs --candidates base-image-candidates.json \
+            --out report --upgrades base-image-upgrades.json
 
       # A skipped line fails the scan step, but the reports of the other lines are complete.
       - name: Upload the report
@@ -457,7 +467,17 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           node .github/scripts/docker/base-image-upgrades.mjs --candidates base-image-candidates.json \
-            --body upgrades-pr.md
+            --body upgrades-pr.md --plan base-image-upgrades.json
+
+      # The report reads the plan: which findings the upgrades PR fixes, and which wait for the gate.
+      - name: Upload the upgrades plan
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: base-image-upgrades
+          path: base-image-upgrades.json
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Generate GitHub App token for the upgrades PR
         id: upgrades-token

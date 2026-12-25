@@ -8,6 +8,7 @@ import {
 	WAIT_MS,
 	chainsOf,
 	isReady,
+	upgradesCovered,
 	nodeMismatch,
 	planAlerts,
 	renderAlerts,
@@ -318,6 +319,63 @@ describe('isReady', () => {
 		assert.equal(isReady('Intro.\n\n**Ready for auto-merge: yes.**\n'), true);
 		assert.equal(isReady('**Ready for auto-merge: no.** A person must review this PR.'), false);
 		assert.equal(isReady(null), false);
+	});
+});
+
+describe('planAlerts for the package upgrades', () => {
+	const stale = withRemaining('ALPINE_IMAGE', 'no-upstream-fix', [
+		finding('CVE-1', 'HIGH', 'busybox'),
+		finding('CVE-2', 'HIGH', 'musl'),
+	]);
+	const old = {
+		findings: {
+			'ALPINE_IMAGE CVE-1 busybox': ago(STALE_MS),
+			'ALPINE_IMAGE CVE-2 musl': ago(STALE_MS),
+		},
+	};
+
+	it('sends no 7-day alert for a finding that the upgrades of the base cover', () => {
+		const covered = new Map([['ALPINE_IMAGE', new Set(['busybox'])]]);
+		const { alerts, state } = planAlerts([stale], old, { now, covered });
+		assert.equal(alerts.length, 1);
+		assert.match(
+			alerts[0],
+			/1 finding fixable for 7 days or more without a new digest: CVE-2 \(HIGH: musl\)\./,
+		);
+		// The count of the covered finding goes on, in case the upgrade stops.
+		assert.equal(state.findings['ALPINE_IMAGE CVE-1 busybox'], ago(STALE_MS));
+	});
+
+	it('reads the covered packages from the bake file on master and from the open upgrades PR', async () => {
+		const bake = (alpine, debian) =>
+			`variable "ALPINE_UPGRADES" { default = "${alpine}" }\nvariable "DEBIAN_UPGRADES" { default = "${debian}" }\n`;
+		const prs = [{ branch: 'base-image-refresh/upgrades', sha: 'c'.repeat(40) }];
+		const asked = [];
+		const covered = await upgradesCovered(bake('busybox>=1.38.0-r13', ''), prs, async (sha) => {
+			asked.push(sha);
+			return bake('ssl_client>=1.38.0-r13', 'libc6=2.41-12+deb13u7');
+		});
+		assert.deepEqual(asked, ['c'.repeat(40)]);
+		assert.deepEqual([...covered.get('ALPINE_IMAGE')].sort(), ['busybox', 'ssl_client']);
+		assert.deepEqual([...covered.get('DEBIAN_IMAGE')], ['libc6']);
+		const none = await upgradesCovered(bake('', ''), [], async () => {
+			throw new Error('no PR to read');
+		});
+		assert.equal(none.get('ALPINE_IMAGE').size, 0);
+	});
+
+	it('alerts when the upgrades PR stays open for 48 hours', () => {
+		const pr = {
+			number: 45006,
+			url: 'https://github.com/n8n-io/n8n/pull/45006',
+			branch: 'base-image-refresh/upgrades',
+			createdAt: ago(WAIT_MS),
+			ready: true,
+			failedChecks: [],
+		};
+		assert.deepEqual(planAlerts([], {}, { now, prs: [pr] }).alerts, [
+			'<https://github.com/n8n-io/n8n/pull/45006|#45006> is open for 2 days without a merge.',
+		]);
 	});
 });
 
