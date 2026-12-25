@@ -2,7 +2,6 @@ import type { RedisChatMessageHistoryInput } from '@langchain/redis';
 import { RedisChatMessageHistory } from '@langchain/redis';
 import { BufferMemory, BufferWindowMemory } from '@langchain/classic/memory';
 import {
-	NodeOperationError,
 	type INodeType,
 	type INodeTypeDescription,
 	type ISupplyDataFunctions,
@@ -134,6 +133,13 @@ export class MemoryRedisChat implements INodeType {
 				host: credentials.host as string,
 				port: credentials.port as number,
 				tls: credentials.ssl === true,
+				connectTimeout: 10000,
+				reconnectStrategy: (retries: number, cause: Error) => {
+					if (cause?.name === 'ErrorReply' || retries >= 3) {
+						return cause;
+					}
+					return Math.min(2 ** retries * 500, 2000);
+				},
 			},
 			database: credentials.database as number,
 		};
@@ -149,9 +155,8 @@ export class MemoryRedisChat implements INodeType {
 			...redisOptions,
 		});
 
-		client.on('error', async (error: Error) => {
-			await client.quit();
-			throw new NodeOperationError(this.getNode(), 'Redis Error: ' + error.message);
+		client.on('error', (error: Error) => {
+			this.logger?.error(`Redis Error: ${error.message}`, { error });
 		});
 
 		const redisChatConfig: RedisChatMessageHistoryInput = {
@@ -179,8 +184,14 @@ export class MemoryRedisChat implements INodeType {
 			...kOptions,
 		});
 
+		const logger = this.logger;
+
 		async function closeFunction() {
-			void client.disconnect();
+			if (client.isOpen) {
+				await client.disconnect().catch((error: unknown) => {
+					logger?.debug('Failed to disconnect Redis client', { error });
+				});
+			}
 		}
 
 		return {
