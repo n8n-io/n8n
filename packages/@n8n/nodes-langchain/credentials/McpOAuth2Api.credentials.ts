@@ -27,5 +27,14 @@ export class McpOAuth2Api implements ICredentialType {
 			description:
 				"Optional. The exact protected resource URL required by the MCP server. Leave empty to use the server's default, discovered automatically.",
 		},
+		{
+			displayName: 'Scope',
+			name: 'requestedScope',
+			type: 'string',
+			displayOptions: { show: { useDynamicClientRegistration: [true] } },
+			default: '',
+			description:
+				'Enter the scopes to request, separated by spaces. Leave empty to discover scopes each time you connect.',
+		},
 	];
 }

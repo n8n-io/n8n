@@ -43,6 +43,8 @@ export interface OAuth2CredentialData {
 		resource?: string;
 	};
 	useDynamicClientRegistration?: boolean;
+	/** User input for automatic registration. The resolved scope is stored in `scope`. */
+	requestedScope?: string;
 	serverUrl?: string;
 	/*
 	 * Resource indicator lifecycle:
