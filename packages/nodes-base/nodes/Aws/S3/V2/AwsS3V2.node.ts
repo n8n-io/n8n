@@ -83,13 +83,13 @@ export class AwsS3V2 implements INodeType {
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const items = this.getInputData();
 		const returnData: INodeExecutionData[] = [];
-		const qs: IDataObject = {};
 		let responseData;
 		const resource = this.getNodeParameter('resource', 0);
 		const operation = this.getNodeParameter('operation', 0);
 		const { credentials } = await getAwsCredentials(this);
 
 		for (let i = 0; i < items.length; i++) {
+			const qs: IDataObject = {};
 			let headers: IDataObject = {};
 			try {
 				if (resource === 'bucket') {
@@ -180,7 +180,7 @@ export class AwsS3V2 implements INodeType {
 
 					//https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListBuckets.html
 					if (operation === 'getAll') {
-						const returnAll = this.getNodeParameter('returnAll', 0);
+						const returnAll = this.getNodeParameter('returnAll', i);
 						if (returnAll) {
 							responseData = await awsApiRequestRESTAllItems.call(
 								this,
@@ -190,7 +190,7 @@ export class AwsS3V2 implements INodeType {
 								requestPath``,
 							);
 						} else {
-							qs.limit = this.getNodeParameter('limit', 0);
+							qs.limit = this.getNodeParameter('limit', i);
 							responseData = await awsApiRequestRESTAllItems.call(
 								this,
 								'ListAllMyBucketsResult.Buckets.Bucket',
@@ -213,7 +213,7 @@ export class AwsS3V2 implements INodeType {
 					if (operation === 'search') {
 						const bucketName = this.getNodeParameter('bucketName', i) as string;
 						const { servicePath, basePath } = bucketTarget(this.getNode(), bucketName);
-						const returnAll = this.getNodeParameter('returnAll', 0);
+						const returnAll = this.getNodeParameter('returnAll', i);
 						const additionalFields = this.getNodeParameter('additionalFields', i);
 
 						if (additionalFields.prefix) {
@@ -269,7 +269,7 @@ export class AwsS3V2 implements INodeType {
 								region,
 							);
 						} else {
-							qs['max-keys'] = this.getNodeParameter('limit', 0);
+							qs['max-keys'] = this.getNodeParameter('limit', i);
 							const rawResponse = await awsApiRequestREST.call(
 								this,
 								servicePath,
@@ -427,8 +427,8 @@ export class AwsS3V2 implements INodeType {
 					if (operation === 'getAll') {
 						const bucketName = this.getNodeParameter('bucketName', i) as string;
 						const { servicePath, basePath } = bucketTarget(this.getNode(), bucketName);
-						const returnAll = this.getNodeParameter('returnAll', 0);
-						const options = this.getNodeParameter('options', 0);
+						const returnAll = this.getNodeParameter('returnAll', i);
+						const options = this.getNodeParameter('options', i);
 
 						if (options.folderKey) {
 							qs.prefix = options.folderKey as string;
@@ -460,7 +460,7 @@ export class AwsS3V2 implements INodeType {
 								region as string,
 							);
 						} else {
-							qs.limit = this.getNodeParameter('limit', 0);
+							qs.limit = this.getNodeParameter('limit', i);
 							responseData = await awsApiRequestRESTAllItems.call(
 								this,
 								'ListBucketResult.Contents',
@@ -711,8 +711,8 @@ export class AwsS3V2 implements INodeType {
 					if (operation === 'getAll') {
 						const bucketName = this.getNodeParameter('bucketName', i) as string;
 						const { servicePath, basePath } = bucketTarget(this.getNode(), bucketName);
-						const returnAll = this.getNodeParameter('returnAll', 0);
-						const options = this.getNodeParameter('options', 0);
+						const returnAll = this.getNodeParameter('returnAll', i);
+						const options = this.getNodeParameter('options', i);
 
 						if (options.folderKey) {
 							qs.prefix = options.folderKey as string;
@@ -746,7 +746,7 @@ export class AwsS3V2 implements INodeType {
 								region as string,
 							);
 						} else {
-							qs.limit = this.getNodeParameter('limit', 0);
+							qs.limit = this.getNodeParameter('limit', i);
 							responseData = await awsApiRequestRESTAllItems.call(
 								this,
 								'ListBucketResult.Contents',
