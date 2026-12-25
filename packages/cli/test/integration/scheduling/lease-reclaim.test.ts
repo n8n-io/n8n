@@ -1,9 +1,5 @@
 import { Logger } from '@n8n/backend-common';
-import {
-	DurableLeaseService,
-	LeaseMetricsSink,
-	type LeaseTransaction,
-} from '@n8n/backend-module-durable-leases';
+import { DurableLeaseService, type LeaseTransaction } from '@n8n/backend-module-durable-leases';
 import { testDb } from '@n8n/backend-test-utils';
 import { LeasesConfig } from '@n8n/config';
 import {
@@ -16,9 +12,12 @@ import {
 	type RunOptions,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
-import type { Lease, LeaseSpec } from '@n8n/leases';
+import type { Lease, LeaseMetrics, LeaseSpec } from '@n8n/leases';
 import { DataSource } from '@n8n/typeorm';
 import { InstanceSettings } from 'n8n-core';
+import { mock } from 'vitest-mock-extended';
+
+type LeaseMetricsSink = ConstructorParameters<typeof DurableLeaseService>[7];
 
 type TriggerLease = Lease<LeaseTransaction, 'workflow-trigger'>;
 
@@ -105,7 +104,7 @@ describe('lease reclaim by the same instance', () => {
 			Container.get(LeaseSessionRepository),
 			leases,
 			Container.get(TransactionRunner),
-			Container.get(LeaseMetricsSink),
+			mock<LeaseMetricsSink>({ resolve: () => mock<LeaseMetrics>({ recording: false }) }),
 		);
 	});
 
