@@ -15,6 +15,7 @@ import {
 	type ActionDropdownItem,
 	N8nActionDropdown,
 	N8nButton,
+	N8nButtonGroup,
 	N8nIconButton,
 	N8nSpinner,
 	N8nTooltip,
@@ -1040,7 +1041,7 @@ onBeforeUnmount(() => {
 			-->
 			<ClarifyPublishingHeaderMessage :show="showPublishNudge" />
 			<!-- EOF Experiment cleanup -->
-			<div
+			<N8nButtonGroup
 				:class="[
 					$style.buttonGroup,
 					clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
@@ -1083,10 +1084,7 @@ onBeforeUnmount(() => {
 						</div>
 					</template>
 					<N8nButton
-						:class="[
-							$style.groupButtonLeft,
-							clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
-						]"
+						:class="clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition"
 						:loading="autoSaveForPublish || isCheckingReviewStatus"
 						:disabled="!publishButtonConfig.enabled || shouldDisablePublishButton"
 						:focusable-when-disabled="!!publishButtonConfig.tooltip && !publishButtonConfig.loading"
@@ -1131,10 +1129,7 @@ onBeforeUnmount(() => {
 				>
 					<template #activator>
 						<N8nIconButton
-							:class="[
-								$style.groupButtonRight,
-								clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
-							]"
+							:class="clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition"
 							:variant="showPublishNudge ? 'brand' : 'ghost'"
 							icon="chevron-down"
 							:disabled="shouldDisableActionDropdown"
@@ -1146,7 +1141,7 @@ onBeforeUnmount(() => {
 						<WorkflowReviewRequiredToggle :workflow-id="props.id" :locked-by="approvalRequiredBy" />
 					</template>
 				</N8nActionDropdown>
-			</div>
+			</N8nButtonGroup>
 		</div>
 		<template v-if="isWorkflowReviewsEnabled">
 			<WorkflowPublishChoiceDialog
@@ -1232,7 +1227,6 @@ onBeforeUnmount(() => {
 }
 
 .buttonGroup {
-	display: inline-flex;
 	border: var(--border);
 	border-radius: var(--radius--full);
 }
@@ -1254,38 +1248,13 @@ $publish-nudge-transition: var(--duration--base) var(--easing--ease-out);
 // The ring uses the same colour, so it matches the button.
 .buttonGroupNudge {
 	--publish-nudge--color: var(--background--brand);
+	// The `brand` variant has dark text, so the divider is dark too.
+	--button-group--divider-color: color-mix(in srgb, var(--color--neutral-black) 40%, transparent);
 
 	box-shadow: 0 0 0 var(--spacing--4xs)
 		color-mix(in srgb, var(--publish-nudge--color) 30%, transparent);
-
-	.groupButtonRight {
-		// The `brand` variant has dark text, so the divider is dark too.
-		border-left-color: color-mix(in srgb, var(--color--neutral-black) 40%, transparent);
-	}
 }
 // EOF Experiment cleanup
-
-.groupButtonLeft,
-.groupButtonLeft:disabled,
-.groupButtonLeft:hover:disabled {
-	border-top-right-radius: 0;
-	border-bottom-right-radius: 0;
-	border-right-color: transparent;
-}
-
-.groupButtonLeft:hover {
-	border-right-color: inherit;
-}
-
-.groupButtonRight {
-	border-top-left-radius: 0;
-	border-bottom-left-radius: 0;
-	border-left: var(--border);
-}
-
-.buttonGroup:has(.groupButtonLeft:not([aria-disabled='true']):hover) .groupButtonRight {
-	border-left-color: transparent;
-}
 
 .indicatorDot {
 	height: var(--spacing--2xs);

@@ -80,6 +80,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 		props: ['disabled', 'variant', 'icon', 'label'],
 		emits: ['click'],
 	},
+	N8nButtonGroup: { template: '<div><slot /></div>' },
 	N8nDialog: {
 		template: '<div v-if="open"><slot /></div>',
 		props: ['open'],

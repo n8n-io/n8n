@@ -68,6 +68,7 @@ export { default as N8nSetupPanel } from './N8nSetupPanel/SetupPanel.vue';
 export type { SetupPanelItem, SetupPanelProps } from './N8nSetupPanel/SetupPanel.types';
 export { default as N8nSetupConnection } from './N8nSetupConnection/SetupConnection.vue';
 export type { SetupConnectionProps } from './N8nSetupConnection/SetupConnection.types';
+export { default as N8nButtonGroup } from './N8nButtonGroup';
 export { default as N8nButtonList } from './N8nButtonList';
 export type { ButtonListOrientation, ButtonListProps, ButtonListVariant } from './N8nButtonList';
 export { default as N8nCallout } from './N8nCallout';
