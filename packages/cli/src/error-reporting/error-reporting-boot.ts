@@ -4,7 +4,7 @@ import { Container } from '@n8n/di';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { ErrorReporter, instanceTypeFromArgv } from 'n8n-core';
 
-import { N8N_RELEASE_DATE, N8N_VERSION } from '@/constants';
+import { N8N_RELEASE_DATE, SENTRY_RELEASE } from '@/constants';
 import { resolveBackendHealthEndpointPath } from '@/utils/health-endpoint.util';
 
 export async function initErrorReporting(): Promise<void> {
@@ -27,7 +27,7 @@ export async function initErrorReporting(): Promise<void> {
 			serverType: instanceTypeFromArgv(process.argv),
 			dsn: backendDsn,
 			environment,
-			release: `n8n@${N8N_VERSION}`,
+			release: SENTRY_RELEASE,
 			serverName: deploymentName,
 			releaseDate: N8N_RELEASE_DATE,
 			withEventLoopBlockDetection: eventLoopBlockDetectionEnabled,
