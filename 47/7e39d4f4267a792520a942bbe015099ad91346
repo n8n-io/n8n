@@ -1,0 +1,50 @@
+packages/@n8n/api-types/src/dto/promotions/promotion-preview.dto.ts
+  s_15d20760ddf84c::t_f6b25453706e0c 271-272
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  s_15d20760ddf84c::t_f6b25453706e0c 480,496
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_15d20760ddf84c::t_f6b25453706e0c 14145
+packages/@n8n/api-types/src/dto/promotions/promotion-apply-check.dto.ts
+  s_15d20760ddf84c::t_f6b25453706e0c 253-256
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCard.test.ts
+  s_15d20760ddf84c::t_ba44b909e2c16f 186-199
+  s_15d20760ddf84c::t_35415eda3ae8e5 185
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCard.vue
+  s_15d20760ddf84c::t_f6b25453706e0c 259-266,268
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_15d20760ddf84c::t_f6b25453706e0c 784,838
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_15d20760ddf84c::t_ba44b909e2c16f 1259-1283
+packages/modules/promotions/frontend/src/components/preview/PromotionBlockers.vue
+  s_15d20760ddf84c::t_f6b25453706e0c 806-810
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  s_15d20760ddf84c::t_ba44b909e2c16f 1336,1361,1384,1402,1405,1408,1422-1437
+packages/modules/promotions/frontend/src/promotionPreview.content.ts
+  s_15d20760ddf84c::t_f6b25453706e0c 41-42
+packages/cli/src/modules/promotions.ee/promotion-change.service.ts
+  s_15d20760ddf84c::t_f6b25453706e0c 540-543
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getInstanceApplyChangeDetails.generated.yml
+  s_15d20760ddf84c::t_273a8fc27d5138 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionChangeDetails.generated.yml
+  s_15d20760ddf84c::t_8f64fcbcd15a3e 8
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionDataTableDestructiveChangeConflict.generated.yml
+  s_15d20760ddf84c::t_5f5337b875d3b7 70
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionDataTableResourceDetail.generated.yml
+  s_15d20760ddf84c::t_619b62095564f0 135-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "477e39d4f4267a792520a942bbe015099ad91346",
+  "prompts": {},
+  "sessions": {
+    "s_15d20760ddf84c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dfc4f31c-b7fd-4526-977d-cb874ddd5561",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
