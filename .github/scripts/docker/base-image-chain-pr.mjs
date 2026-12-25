@@ -27,7 +27,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { readNodeVersion } from '../resolve-node-version.mjs';
-import { distroOf, readPin } from './base-image-candidates.mjs';
+import { distroOf, readPin, readVariable } from './base-image-candidates.mjs';
 import { GROUPS, autoMergeOutput, renderAutoMerge, updatePins } from './base-image-pin-pr.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
@@ -55,15 +55,12 @@ export function baseDistro(hcl, source) {
  */
 export const BASE_PINS = [
 	{ pin: 'RUNTIME_IMAGE', source: 'ALPINE_IMAGE', args: ['ALPINE_UPGRADES'] },
-	{ pin: 'DEBIAN_RUNTIME_IMAGE', source: 'DEBIAN_IMAGE', args: [] },
+	{
+		pin: 'DEBIAN_RUNTIME_IMAGE',
+		source: 'DEBIAN_IMAGE',
+		args: ['DEBIAN_SNAPSHOT', 'DEBIAN_UPGRADES'],
+	},
 ];
-
-/** The default of a plain string variable of the bake file, or '' when it has none. */
-export function readVariable(hcl, name) {
-	return (
-		new RegExp(`^variable "${name}" \\{\\s*default = "([^"]*)"\\s*\\}`, 'm').exec(hcl)?.[1] ?? ''
-	);
-}
 
 /**
  * Whether a base pin lags its OS pin: the OS pin in the bake file at the

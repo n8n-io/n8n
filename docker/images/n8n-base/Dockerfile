@@ -38,9 +38,22 @@ RUN apk add --no-cache ca-certificates git openssh-client-default tini tzdata \
 
 # The Alpine target does not take a Debian pin.
 FROM ${DEBIAN_IMAGE:-scratch} AS debian-root
+# Every apt command reads snapshot.debian.org at DEBIAN_SNAPSHOT, so the same
+# commit installs the same packages (see docker-bake.hcl). DEBIAN_UPGRADES lists
+# the inherited packages with a fix, as pkg=version.
+ARG DEBIAN_SNAPSHOT
+ARG DEBIAN_UPGRADES
 RUN set -eu; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends --only-upgrade libc6 libc-bin login.defs passwd; \
+    test -n "$DEBIAN_SNAPSHOT"; \
+    # The image has no CA certificates yet. apt checks the signature of each Release file.
+    sed -i -E "s#^URIs: http://deb.debian.org/(debian|debian-security)\$#URIs: http://snapshot.debian.org/archive/\1/${DEBIAN_SNAPSHOT}#" \
+        /etc/apt/sources.list.d/debian.sources; \
+    test "$(grep -c '^URIs: http://snapshot.debian.org/archive/' /etc/apt/sources.list.d/debian.sources)" = 2; \
+    # A snapshot can be past Valid-Until. A failed download stops the build.
+    apt-get -o Acquire::Check-Valid-Until=false -o APT::Update::Error-Mode=any update; \
+    if [ -n "$DEBIAN_UPGRADES" ]; then \
+        apt-get install -y --no-install-recommends --only-upgrade $DEBIAN_UPGRADES; \
+    fi; \
     apt-get install -y --no-install-recommends \
         ca-certificates git openssh-client tini tzdata tar gzip graphicsmagick \
         libaio1t64 libatomic1 libstdc++6 libsasl2-2 libssl3t64 liblz4-1 libzstd1 libxxhash0 zlib1g \

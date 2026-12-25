@@ -14,10 +14,21 @@
  *
  * The result is ALPINE_UPGRADES in docker/docker-bake.hcl: a list of
  * `pkg>=version`. With `>=`, a build never installs a version below the fix,
- * and it does not fail when the repository publishes a newer `-rN`. A change
- * of the list opens the upgrades PR. The merge changes an input of the base,
- * so master builds the base again, and the chain PR pins it. When a new
- * digest of the OS image has the fix, the package leaves the list.
+ * and it does not fail when the repository publishes a newer `-rN`.
+ *
+ * On Debian, every apt command of the base build reads snapshot.debian.org at
+ * DEBIAN_SNAPSHOT, so the same commit always gives the same packages. The
+ * snapshot at `now - UPSTREAM_GATE_HOURS` gives the packages that are older
+ * than the gate. When a finding of the pinned base has a fix there, the
+ * snapshot moves to that time. This also moves the packages that the base
+ * installs. The inherited packages in scope go to DEBIAN_UPGRADES as
+ * `pkg=version`: the snapshot keeps each version. The snapshot never moves
+ * back, and it is never older than the build time of DEBIAN_IMAGE.
+ *
+ * A change of a list or of the snapshot opens the upgrades PR. The merge
+ * changes an input of the base, so master builds the base again, and the
+ * chain PR pins it. When a new digest of the OS image has the fix, the
+ * package leaves the list.
  *
  * Usage: node base-image-upgrades.mjs --candidates <json> --body <file>
  * Needs docker and trivy. Reads the hours of the package gate from
@@ -40,18 +51,33 @@ import {
 	SEVERITIES,
 	gateHoursFromEnv,
 	gateMs,
+	imageCreated,
 	readPin,
+	readVariable,
 	scan,
+	setVariable,
+	snapshotTime,
+	toSnapshot,
 } from './base-image-candidates.mjs';
-import { baseDistro, commitOf, bakeFileAt, readVariable } from './base-image-chain-pr.mjs';
+import { BASE_PINS, baseDistro, baseLag, commitOf, bakeFileAt } from './base-image-chain-pr.mjs';
 import { autoMergeOutput, renderAutoMerge } from './base-image-pin-pr.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
 export const UPGRADES_BRANCH = 'base-image-refresh/upgrades';
 
-/** The bases whose inherited packages get upgrades, with the bake variable of their list. */
+/**
+ * The bases whose inherited packages get upgrades, with the bake variable of
+ * their list and the operator of its entries.
+ */
 export const UPGRADE_TARGETS = [
-	{ pin: 'RUNTIME_IMAGE', source: 'ALPINE_IMAGE', variable: 'ALPINE_UPGRADES' },
+	{ pin: 'RUNTIME_IMAGE', source: 'ALPINE_IMAGE', variable: 'ALPINE_UPGRADES', op: '>=' },
+	{
+		pin: 'DEBIAN_RUNTIME_IMAGE',
+		source: 'DEBIAN_IMAGE',
+		variable: 'DEBIAN_UPGRADES',
+		snapshot: 'DEBIAN_SNAPSHOT',
+		op: '=',
+	},
 ];
 
 /**
@@ -78,33 +104,55 @@ export const ALPINE_NEW_PACKAGES = `apk update -q >/dev/null || exit 3
 out=$(apk add --simulate --no-cache --upgrade "$@") || exit 4
 printf '%s\\n' "$out" | sed -n 's/^([0-9]*\\/[0-9]*) Installing \\([^ ]*\\).*/\\1/p'`;
 
+/**
+ * The first lines of the Debian scripts. They point apt at snapshot.debian.org
+ * at the snapshot in $1, as the debian-root stage of n8n-base does. The image
+ * has no CA certificates, so the URIs use HTTP. apt checks the signature of
+ * each Release file. The Release files of a snapshot can be past Valid-Until,
+ * and a failed download must stop the script, not fall back to old lists.
+ */
+const DEBIAN_SNAPSHOT_SOURCES = `snapshot=$1
+shift
+sed -i -E "s#^URIs: http://deb.debian.org/(debian|debian-security)\\$#URIs: http://snapshot.debian.org/archive/\\1/$snapshot#" /etc/apt/sources.list.d/debian.sources
+[ "$(grep -c '^URIs: http://snapshot.debian.org/archive/' /etc/apt/sources.list.d/debian.sources)" = 2 ] || exit 4
+apt-get -qq -o Acquire::Check-Valid-Until=false -o APT::Update::Error-Mode=any update >/dev/null || exit 3`;
+
+/** As ALPINE_CANDIDATES, for the snapshot in $1. Debian has no build time: the snapshot is the gate. */
+const DEBIAN_CANDIDATES = `${DEBIAN_SNAPSHOT_SOURCES}
+while read -r pkg fixed; do
+  version=$(apt-cache policy "$pkg" | awk '/Candidate:/ { print $2 }')
+  [ -n "$version" ] && [ "$version" != "(none)" ] || continue
+  if dpkg --compare-versions "$version" ge "$fixed"; then echo "$pkg $fixed $version"; fi
+done`;
+
+/** As ALPINE_NEW_PACKAGES, for the snapshot in $1. */
+const DEBIAN_NEW_PACKAGES = `${DEBIAN_SNAPSHOT_SOURCES}
+apt-get install -s --no-install-recommends --only-upgrade "$@" | sed -n 's/^Inst \\([^ ]*\\) (.*/\\1/p'`;
+
 const keyOf = (finding) => `${finding.id} ${finding.pkg}`;
 
-/** The upgrades of a bake variable (`pkg>=version pkg>=version`), as a map of package to version. */
-export function parseUpgrades(value) {
+/**
+ * The upgrades of a bake variable, as a map of package to version. `op` is the
+ * operator of the entries: `>=` on Alpine (`pkg>=version`), `=` on Debian.
+ */
+export function parseUpgrades(value, op = '>=') {
 	const upgrades = new Map();
 	for (const entry of value.split(/\s+/).filter(Boolean)) {
-		const match = /^([^\s>=]+)>=(\S+)$/.exec(entry);
-		if (!match) throw new Error(`${entry} is not <package>>=<version>`);
-		upgrades.set(match[1], match[2]);
+		const at = entry.indexOf(op);
+		const [pkg, version] = at > 0 ? [entry.slice(0, at), entry.slice(at + op.length)] : [];
+		if (!pkg || !version || /[>=]/.test(pkg))
+			throw new Error(`${entry} is not <package>${op}<version>`);
+		upgrades.set(pkg, version);
 	}
 	return upgrades;
 }
 
 /** The value of an upgrades bake variable, sorted by package so the same list gives the same text. */
-export const renderUpgrades = (upgrades) =>
+export const renderUpgrades = (upgrades, op = '>=') =>
 	[...upgrades]
 		.sort(([a], [b]) => a.localeCompare(b))
-		.map(([pkg, version]) => `${pkg}>=${version}`)
+		.map(([pkg, version]) => `${pkg}${op}${version}`)
 		.join(' ');
-
-/** Sets the default of a plain string variable of the bake file, which must be there once. */
-export function setVariable(hcl, name, value) {
-	const line = new RegExp(`^(variable "${name}" \\{\\s*default = ")[^"]*("\\s*\\})`, 'gm');
-	const count = [...hcl.matchAll(line)].length;
-	if (count !== 1) throw new Error(`${BAKE_FILE} has ${count} plain string defaults for ${name}`);
-	return hcl.replace(line, (_, start, end) => `${start}${value}${end}`);
-}
 
 /**
  * The findings of the pinned OS image on one platform of a candidates result:
@@ -188,6 +236,66 @@ export function planUpgrades({ current, findings, available, now, gateHours }) {
 	return { upgrades, waiting };
 }
 
+/** The findings of a base, once for each CVE and package, with their platforms. `scans` maps platforms to scans. */
+export function baseFindingsOf(scans) {
+	const findings = new Map();
+	for (const [platform, result] of scans) {
+		for (const finding of result.findings) {
+			const entry = findings.get(keyOf(finding)) ?? { ...finding, platforms: [] };
+			entry.platforms.push(platform);
+			findings.set(keyOf(finding), entry);
+		}
+	}
+	return [...findings.values()];
+}
+
+/**
+ * The next Debian snapshot and upgrades list. `baseFindings` are the findings
+ * of the pinned base, `findings` the inherited findings in scope (see
+ * scopeFindings), and `available` maps each platform to the candidates of the
+ * snapshot `candidate` (see parseCandidates). The snapshot moves to
+ * `candidate` when it fixes a finding of the base, or when the current
+ * snapshot is older than `imageCreated`, the build time of DEBIAN_IMAGE. Then
+ * each inherited package in scope gets its version of the new snapshot. When
+ * the snapshot does not move, the list keeps its entries for the packages
+ * that the OS image still has a finding for.
+ */
+export function planDebian({
+	currentSnapshot,
+	current,
+	baseFindings,
+	findings,
+	available,
+	candidate,
+	imageCreated: created,
+}) {
+	const fixedAt = (finding) =>
+		finding.platforms.every((platform) =>
+			available.get(platform)?.get(finding.pkg)?.fixed.includes(fixedOf(finding)),
+		);
+	const fixes = baseFindings.filter(fixedAt);
+	// A missing or broken snapshot counts as the oldest one, so the next plan sets it.
+	const currentTime = snapshotTime(currentSnapshot);
+	const since = Number.isNaN(currentTime) ? Number.NEGATIVE_INFINITY : currentTime;
+	const tooOld = since < created;
+	const move = (fixes.length > 0 || tooOld) && snapshotTime(candidate) > since;
+	const upgrades = new Map();
+	const waiting = [];
+	for (const pkg of new Set(findings.map((finding) => finding.pkg))) {
+		if (!move) {
+			if (current.has(pkg)) upgrades.set(pkg, current.get(pkg));
+			continue;
+		}
+		const found = PLATFORMS.map((platform) => available.get(platform)?.get(pkg));
+		if (found.every(Boolean) && new Set(found.map((entry) => entry.version)).size === 1) {
+			upgrades.set(pkg, found[0].version);
+		} else {
+			waiting.push({ pkg, reason: `the snapshot ${candidate} has no version with the fix` });
+		}
+	}
+	return { snapshot: move ? candidate : currentSnapshot, upgrades, fixes, waiting };
+}
+
 /** The changes from the `current` list to the `next` list. */
 export function diffUpgrades(current, next) {
 	return {
@@ -197,19 +305,23 @@ export function diffUpgrades(current, next) {
 	};
 }
 
-/** The Markdown body of the upgrades PR. */
-export function renderBody({ variable, current, next, findings, newPackages, runUrl, gateHours }) {
+/** The section of one base in the upgrades PR body. `op` is the operator of the entries. */
+export function renderSection({
+	variable,
+	current,
+	next,
+	findings,
+	gateHours,
+	op = '>=',
+	snapshot,
+}) {
 	const { added, changed, removed } = diffUpgrades(current, next);
-	const reasons =
-		newPackages.length > 0
-			? [`an upgrade adds packages to the image (${newPackages.join(', ')})`]
-			: [];
 	const lines = [
-		`This PR upgrades inherited OS packages of \`n8nio/base\` that have a fix in the OS repository. The OS image has no new digest with the fix yet. It changes \`${variable}\` in \`docker/docker-bake.hcl\`. After the merge, master builds the base again, and the chain PR pins it.`,
+		`### \`${variable}\``,
 		'',
-		renderAutoMerge({ ready: reasons.length === 0, reasons }),
-		'',
-		`Each version passed the ${gateHours}-hour package gate on each platform.`,
+		snapshot
+			? `\`${snapshot.variable}\`: \`${snapshot.from || '(none)'}\` → \`${snapshot.to}\`. Every apt command of the Debian base reads this snapshot, which is older than the ${gateHours}-hour package gate. It also moves the packages that the base installs. It fixes: ${snapshot.fixes.map((finding) => `${finding.id} (${finding.pkg})`).join(', ') || 'no finding of the base; the snapshot was older than the build time of DEBIAN_IMAGE'}.`
+			: `Each version passed the ${gateHours}-hour package gate on each platform.`,
 		'',
 	];
 	if (added.length + changed.length > 0) {
@@ -225,8 +337,8 @@ export function renderBody({ variable, current, next, findings, newPackages, run
 							a.id.localeCompare(b.id),
 					)
 					.map((finding) => `${finding.id} (${finding.severity})`);
-				const from = current.has(pkg) ? `\`>=${current.get(pkg)}\` → ` : '';
-				return `| \`${pkg}\` | ${from}\`>=${version}\` | ${ids.join(', ')} |`;
+				const from = current.has(pkg) ? `\`${op}${current.get(pkg)}\` → ` : '';
+				return `| \`${pkg}\` | ${from}\`${op}${version}\` | ${ids.join(', ')} |`;
 			}),
 			'',
 		);
@@ -237,8 +349,23 @@ export function renderBody({ variable, current, next, findings, newPackages, run
 			'',
 		);
 	}
-	lines.push(`_Opened by \`sec-base-image-refresh.yml\` ([run](${runUrl}))._`);
-	return `${lines.join('\n')}\n`;
+	return lines;
+}
+
+/** The Markdown body of the upgrades PR: one section for each base that changes. */
+export function renderBody(sections, { newPackages = [], runUrl }) {
+	const reasons =
+		newPackages.length > 0
+			? [`an upgrade adds packages to the image (${newPackages.join(', ')})`]
+			: [];
+	return `${[
+		'This PR upgrades inherited OS packages of `n8nio/base` that have a fix in the OS repository, before a new digest of the OS image has the fix. It changes the build args below in `docker/docker-bake.hcl`. After the merge, master builds the base again, and the chain PR pins it.',
+		'',
+		renderAutoMerge({ ready: reasons.length === 0, reasons }),
+		'',
+		...sections.flat(),
+		`_Opened by \`sec-base-image-refresh.yml\` ([run](${runUrl}))._`,
+	].join('\n')}\n`;
 }
 
 /** Runs a shell script in an image on one platform. */
@@ -277,8 +404,8 @@ async function main() {
 	const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
 	const runUrl = `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
 	const workDir = mkdtempSync(path.join(tmpdir(), 'base-image-upgrades-'));
-	const bodies = [];
-	const reasons = [];
+	const sections = [];
+	const newPackagesAll = [];
 	const summary = ['## Package upgrades of n8nio/base', ''];
 	try {
 		for (const target of UPGRADE_TARGETS) {
@@ -287,43 +414,75 @@ async function main() {
 			const pin = readPin(hcl, target.pin);
 			const builtFrom = commitOf(pin.ref);
 			const distro = builtFrom ? baseDistro(await bakeFileAt(builtFrom), target.source) : null;
-			const basePackages = new Map(
+			const scans = new Map(
 				PLATFORMS.map((platform) => [
 					platform,
-					new Set(scan(`${pin.repository}@${pin.digest}`, platform, workDir, distro).packages),
+					scan(`${pin.repository}@${pin.digest}`, platform, workDir, distro),
 				]),
+			);
+			const basePackages = new Map(
+				[...scans].map(([platform, result]) => [platform, new Set(result.packages)]),
 			);
 			const findings = scopeFindings(source, basePackages);
-			const input = [
-				...new Set(findings.map((finding) => `${finding.pkg} ${fixedOf(finding)}\n`)),
-			].join('');
-			const available = new Map(
-				PLATFORMS.map((platform) => [
-					platform,
-					parseCandidates(
-						findings.length > 0 ? runIn(source.pinned, platform, ALPINE_CANDIDATES, { input }) : '',
-					),
-				]),
-			);
-			const current = parseUpgrades(readVariable(hcl, target.variable));
-			const { upgrades, waiting } = planUpgrades({
-				current,
-				findings,
-				available,
-				now: Date.now(),
-				gateHours,
-			});
+			const current = parseUpgrades(readVariable(hcl, target.variable), target.op);
+			const lines = (list) =>
+				[...new Set(list.map((finding) => `${finding.pkg} ${fixedOf(finding)}\n`))].join('');
+			const candidatesIn = (script, input, args = []) =>
+				new Map(
+					PLATFORMS.map((platform) => [
+						platform,
+						parseCandidates(input ? runIn(source.pinned, platform, script, { input, args }) : ''),
+					]),
+				);
+			let plan;
+			const currentSnapshot = target.snapshot ? readVariable(hcl, target.snapshot) : null;
+			if (target.snapshot) {
+				// The findings of the base must come from a build of the current pins and snapshot.
+				const spec = BASE_PINS.find((entry) => entry.pin === target.pin);
+				if ((await baseLag(hcl, spec, bakeFileAt)).lags) {
+					summary.push(
+						`- \`${target.variable}\`: the base is not built from the current pins yet, so a chain PR is due.`,
+					);
+					continue;
+				}
+				const candidate = toSnapshot(Date.now() - gateMs(gateHours));
+				const baseFindings = baseFindingsOf(scans);
+				plan = planDebian({
+					currentSnapshot,
+					current,
+					baseFindings,
+					findings,
+					available: candidatesIn(DEBIAN_CANDIDATES, lines([...baseFindings, ...findings]), [
+						candidate,
+					]),
+					candidate,
+					imageCreated: Date.parse(imageCreated(source.pinned)),
+				});
+			} else {
+				plan = planUpgrades({
+					current,
+					findings,
+					available: candidatesIn(ALPINE_CANDIDATES, lines(findings)),
+					now: Date.now(),
+					gateHours,
+				});
+			}
+			const { upgrades, waiting } = plan;
 			for (const { pkg, reason } of waiting) summary.push(`- \`${pkg}\` waits: ${reason}.`);
-			if (renderUpgrades(upgrades) === renderUpgrades(current)) {
+			const snapshotMoved = target.snapshot && plan.snapshot !== currentSnapshot;
+			const list = renderUpgrades(upgrades, target.op);
+			if (!snapshotMoved && list === renderUpgrades(current, target.op)) {
 				summary.push(`- \`${target.variable}\`: no change.`);
 				continue;
 			}
+			const snapshotArgs = target.snapshot ? [plan.snapshot] : [];
+			const script = target.snapshot ? DEBIAN_NEW_PACKAGES : ALPINE_NEW_PACKAGES;
 			const newPackages = [
 				...new Set(
 					PLATFORMS.flatMap((platform) =>
 						upgrades.size > 0
-							? runIn(source.pinned, platform, ALPINE_NEW_PACKAGES, {
-									args: renderUpgrades(upgrades).split(' '),
+							? runIn(source.pinned, platform, script, {
+									args: [...snapshotArgs, ...list.split(' ')],
 								})
 									.split('\n')
 									.filter(Boolean)
@@ -331,31 +490,45 @@ async function main() {
 					),
 				),
 			];
-			if (newPackages.length > 0)
-				reasons.push(`an upgrade adds packages to the image (${newPackages.join(', ')})`);
-			hcl = setVariable(hcl, target.variable, renderUpgrades(upgrades));
-			bodies.push(
-				renderBody({
+			hcl = setVariable(hcl, target.variable, list);
+			if (snapshotMoved) hcl = setVariable(hcl, target.snapshot, plan.snapshot);
+			newPackagesAll.push(...newPackages);
+			sections.push(
+				renderSection({
 					variable: target.variable,
 					current,
 					next: upgrades,
 					findings,
-					newPackages,
-					runUrl,
 					gateHours,
+					op: target.op,
+					snapshot: snapshotMoved
+						? {
+								variable: target.snapshot,
+								from: currentSnapshot,
+								to: plan.snapshot,
+								fixes: plan.fixes,
+							}
+						: undefined,
 				}),
 			);
-			summary.push(`- \`${target.variable}\`: \`${renderUpgrades(upgrades) || '(empty)'}\`.`);
+			summary.push(`- \`${target.variable}\`: \`${list || '(empty)'}\`.`);
+			if (snapshotMoved) summary.push(`- \`${target.snapshot}\`: \`${plan.snapshot}\`.`);
 		}
 	} finally {
 		rmSync(workDir, { recursive: true, force: true });
 	}
 
-	const changed = bodies.length > 0;
+	const changed = sections.length > 0;
+	const newPackages = [...new Set(newPackagesAll)];
+	const reasons =
+		newPackages.length > 0
+			? [`an upgrade adds packages to the image (${newPackages.join(', ')})`]
+			: [];
 	if (changed) {
+		const body = renderBody(sections, { newPackages, runUrl });
 		writeFileSync(BAKE_FILE, hcl);
-		writeFileSync(values.body, bodies.join('\n'));
-		summary.push('', '### The upgrades PR', '', ...bodies);
+		writeFileSync(values.body, body);
+		summary.push('', '### The upgrades PR', '', body);
 	}
 	console.log(summary.join('\n'));
 	if (process.env.GITHUB_STEP_SUMMARY)
