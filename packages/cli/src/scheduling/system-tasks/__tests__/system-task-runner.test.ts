@@ -615,6 +615,20 @@ describe('SystemTaskRunner', () => {
 
 			expect(jobRegistrar.removeStale).toHaveBeenCalledOnce();
 		});
+
+		it('leaves stale jobs on a follower boot and removes them on takeover', async () => {
+			const { runner, jobRegistrar } = setup({
+				...durably,
+				isLeader: false,
+				instanceRole: 'follower',
+			});
+
+			await initRunner(runner);
+			expect(jobRegistrar.removeStale).not.toHaveBeenCalled();
+
+			await runner.removeStaleJobs();
+			expect(jobRegistrar.removeStale).toHaveBeenCalledOnce();
+		});
 	});
 
 	describe('routing', () => {

@@ -116,7 +116,9 @@ export class SystemTaskRunner {
 			for (const durableTask of this.durableTasks) {
 				await this.jobRegistrar.provision(durableTask);
 			}
-			await this.jobRegistrar.removeStale();
+			if (this.instanceSettings.isLeader) {
+				await this.jobRegistrar.removeStale();
+			}
 		}
 	}
 
@@ -125,6 +127,13 @@ export class SystemTaskRunner {
 	startLeaderTimers(): void {
 		if (this.initialized && !this.isShuttingDown) {
 			this.leaderTaskRunner.start(new Date());
+		}
+	}
+
+	@OnLeaderTakeover()
+	async removeStaleJobs(): Promise<void> {
+		if (this.initialized && !this.isShuttingDown) {
+			await this.jobRegistrar.removeStale();
 		}
 	}
 

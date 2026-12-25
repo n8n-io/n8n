@@ -272,12 +272,21 @@ describe('system task runner across mains over one database', () => {
 		expect(await storedOccurrences()).toBe(0);
 	});
 
-	it('removes the stored job of a task that moved to the leader timer on a boot with the durable scheduler on', async () => {
+	it('keeps the stored job of a task that moved to the leader timer until a new main takes over', async () => {
 		await boot({ hostId: 'main-old', durable: true, leader: false });
 		expect(await storedJobs()).toBe(1);
 		expect(await storedOccurrences()).toBe(1);
 
-		await boot({ hostId: 'main-new', durable: true, task: LeaderTimerRunnerTask });
+		const newMain = await boot({
+			hostId: 'main-new',
+			durable: true,
+			leader: false,
+			task: LeaderTimerRunnerTask,
+		});
+		expect(await storedJobs()).toBe(1);
+
+		await newMain.runner.removeStaleJobs();
+		newMain.runner.startLeaderTimers();
 
 		expect(await storedJobs()).toBe(0);
 		expect(await storedOccurrences()).toBe(0);
