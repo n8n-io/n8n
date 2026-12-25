@@ -2,10 +2,13 @@ import type { Logger } from '@n8n/backend-common';
 import type { TelemetryProxy } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
 import type { User } from '@n8n/db';
+import { Container } from '@n8n/di';
+import { OperationalError } from '@n8n/errors';
 import { normalizePinData } from '@n8n/workflow-sdk';
 import { formatRedactedError } from '@n8n/instance-ai/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import { truncate } from '@n8n/utils/string/truncate';
 import {
 	type ExecutionStatus,
@@ -24,9 +27,15 @@ import {
 import z from 'zod';
 
 import type { ActiveExecutions } from '@/active-executions';
-import { loadExecutionForViewer } from '@/executions/execution-viewer-reader';
+import type { ExecutionIdV2 } from '@/executions/execution-id';
+import {
+	loadEngineV2ExecutionMetadataForViewer,
+	loadExecutionForViewer,
+} from '@/executions/execution-viewer-reader';
 import { findCredentialRefusal } from '@/executions/pre-execution-checks';
 import type { McpService } from '@/modules/mcp/mcp.service';
+import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
+import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import type { WorkflowRunner } from '@/workflow-runner';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
@@ -67,6 +76,9 @@ const inputSchema = z.object({
 });
 
 const MAX_NODE_RESULTS = 50;
+
+/** The data plane client sets no request timeout of its own. */
+const ENGINE_V2_CALL_TIMEOUT_MS = 5_000;
 const MAX_ERROR_LENGTH = 500;
 
 type NodeResult = {
@@ -323,24 +335,21 @@ export async function testWorkflow(
 		(await workflowFinderService.findWorkflowHeadForUser(workflowId, user, ['execution:read'])) !==
 			null;
 
-	const executionId = await workflowRunner.run(runData);
+	const timeoutMs = timeoutSeconds * Time.seconds.toMilliseconds;
+	const run = Container.get(EngineV2Dispatcher).routesToEngineV2(runData)
+		? await runOnEngineV2(runData, triggerNode.name, user, timeoutMs)
+		: await runOnEngineV1(
+				runData,
+				credentialRefusal,
+				activeExecutions,
+				workflowRunner,
+				mcpService,
+				timeoutMs,
+			);
+	if ('refusal' in run)
+		return { executionId: run.executionId, status: 'error', error: run.refusal };
 
-	// The runner finalizes a refused run before it returns, so there is nothing to wait for.
-	if (credentialRefusal && !activeExecutions.has(executionId)) {
-		return {
-			executionId,
-			status: 'error',
-			error: [credentialRefusal.message, credentialRefusal.description].filter(Boolean).join('. '),
-		};
-	}
-
-	const data = await waitForExecutionResult(
-		executionId,
-		activeExecutions,
-		mcpService,
-		timeoutSeconds * Time.seconds.toMilliseconds,
-	);
-	const hasError = data.status === 'error' || data.data.resultData?.error;
+	const { executionId, status, hasError } = run;
 	const viewedResultData =
 		hasError || canReadExecution
 			? await loadResultDataForViewer(executionId, user, logger)
@@ -349,7 +358,7 @@ export async function testWorkflow(
 		canReadExecution && viewedResultData ? summarizeNodeResults(viewedResultData.runData) : {};
 
 	if (!hasError) {
-		return { executionId, status: data.status, ...nodeSummary };
+		return { executionId, status, ...nodeSummary };
 	}
 
 	return {
@@ -360,6 +369,94 @@ export async function testWorkflow(
 			: REDACTION_CHECK_FAILED_MESSAGE,
 		...nodeSummary,
 	};
+}
+
+type TestRun =
+	| { executionId: string; status: ExecutionStatus; hasError: boolean }
+	| { executionId: string; refusal: string };
+
+async function runOnEngineV1(
+	runData: IWorkflowExecutionDataProcess,
+	credentialRefusal: Awaited<ReturnType<typeof findCredentialRefusal>>,
+	activeExecutions: ActiveExecutions,
+	workflowRunner: WorkflowRunner,
+	mcpService: McpService,
+	timeoutMs: number,
+): Promise<TestRun> {
+	const executionId = await workflowRunner.run(runData);
+
+	// The runner finalizes a refused run before it returns, so there is nothing to wait for.
+	if (credentialRefusal && !activeExecutions.has(executionId)) {
+		return {
+			executionId,
+			refusal: [credentialRefusal.message, credentialRefusal.description]
+				.filter(Boolean)
+				.join('. '),
+		};
+	}
+
+	const data = await waitForExecutionResult(executionId, activeExecutions, mcpService, timeoutMs);
+	return {
+		executionId,
+		status: data.status,
+		hasError: data.status === 'error' || Boolean(data.data.resultData?.error),
+	};
+}
+
+/**
+ * Engine v2 cannot start a run at a pinned node, so the run names its trigger, and the
+ * engine reads the output of that trigger from the pin data. The end of the run comes
+ * from the lifecycle events of the data plane, because `ActiveExecutions` knows only
+ * engine v1 runs.
+ */
+async function runOnEngineV2(
+	{ startNodes: _, executionData: __, ...runData }: IWorkflowExecutionDataProcess,
+	triggerName: string,
+	user: User,
+	timeoutMs: number,
+): Promise<TestRun> {
+	// Loaded here, because only an engine v2 run needs the module code.
+	const { EngineV2RunAwaiter } = await import(
+		'@/modules/engine-v2/engine-v2-run-awaiter.service.js'
+	);
+	const { executionId, outcome } = await Container.get(EngineV2RunAwaiter).runAndWait(
+		{ ...runData, triggerToStartFrom: { name: triggerName } },
+		{ timeoutMs },
+	);
+
+	if (outcome.kind === 'finished') {
+		return { executionId, status: outcome.status, hasError: outcome.status === 'error' };
+	}
+	// As in engine v1, a run that waits ends the test.
+	if (outcome.kind === 'paused') return { executionId, status: 'waiting', hasError: false };
+
+	// The end event can be lost, so the data plane says if the run ended.
+	const status = await readEngineV2Status(executionId, user);
+	if (status !== undefined && status !== 'new' && status !== 'running') {
+		return { executionId, status, hasError: status === 'error' };
+	}
+
+	await withTimeout(
+		Container.get(EngineDataPlaneProxyService).cancelExecution(executionId),
+		ENGINE_V2_CALL_TIMEOUT_MS,
+		() => new OperationalError('Cancelling the engine v2 run timed out'),
+	).catch(() => {
+		// A failed or slow cancel must not hide the timeout.
+	});
+	throw new McpExecutionTimeoutError(executionId, timeoutMs);
+}
+
+async function readEngineV2Status(
+	executionId: ExecutionIdV2,
+	user: User,
+): Promise<ExecutionStatus | undefined> {
+	return await withTimeout(
+		loadEngineV2ExecutionMetadataForViewer(executionId, user, ['workflow:execute']),
+		ENGINE_V2_CALL_TIMEOUT_MS,
+		() => new OperationalError('Reading the engine v2 run status timed out'),
+	)
+		.then((execution) => execution?.status)
+		.catch(() => undefined);
 }
 
 async function loadResultDataForViewer(executionId: string, user: User, logger: Logger) {
