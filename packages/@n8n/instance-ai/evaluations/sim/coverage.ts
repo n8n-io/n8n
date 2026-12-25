@@ -139,9 +139,17 @@ export interface CredentialSource {
 	request: Record<string, unknown>;
 }
 
+/** What narrows the choice when more than one service issues a credential type (`aws`, `googleApi`). */
+export interface CredentialSourceHint {
+	/** The node that uses the credential: a service that names the node as its own comes first. */
+	nodeType?: string;
+	/** Services to prefer: the ones a run has accounts on. */
+	services?: string[];
+}
+
 export interface SimCatalog {
 	serviceForHost(host: string): SimService | undefined;
-	credentialSource(type: string): CredentialSource | undefined;
+	credentialSource(type: string, hint?: CredentialSourceHint): CredentialSource | undefined;
 }
 
 function hostMatches(pattern: string, host: string): boolean {
@@ -154,18 +162,18 @@ export function buildCatalog(services: SimService[]): SimCatalog {
 	// Shared hosts and credential types (googleapis.com, googleSheetsOAuth2Api): a dedicated
 	// service beats a combined one (google-sheets over google), so the one with fewer hosts wins.
 	const ranked = [...services].sort((a, b) => a.hosts.length - b.hosts.length);
-	const sources = new Map<string, CredentialSource>();
+	// One source for each service that issues the type, in ranked order.
+	const sources = new Map<string, CredentialSource[]>();
 	for (const service of ranked) {
 		for (const info of service.credentialInfo) {
 			if (!info.n8nType) continue;
-			const current = sources.get(info.n8nType);
-			if (!current || (info.isDefault && current.service === service)) {
-				// A tenant spans every service, so the request names the service.
-				sources.set(info.n8nType, {
-					service,
-					request: { service: service.slug, credential: info.id },
-				});
-			}
+			const list = sources.get(info.n8nType) ?? [];
+			// A tenant spans every service, so the request names the service.
+			const source = { service, request: { service: service.slug, credential: info.id } };
+			const own = list.findIndex((s) => s.service === service);
+			if (own === -1) list.push(source);
+			else if (info.isDefault) list[own] = source;
+			sources.set(info.n8nType, list);
 		}
 	}
 	return {
@@ -173,7 +181,17 @@ export function buildCatalog(services: SimService[]): SimCatalog {
 			const h = host.toLowerCase();
 			return ranked.find((s) => s.hosts.some((pattern) => hostMatches(pattern, h)));
 		},
-		credentialSource: (type) => sources.get(type),
+		// Several services can issue one type: every AWS service issues `aws`. The node says
+		// which one it calls. The fewest hosts alone would give an S3 node to another service.
+		credentialSource: (type, hint) => {
+			const list = sources.get(type) ?? [];
+			const nodeType = hint?.nodeType?.replace(/Tool$/, '');
+			return (
+				(nodeType ? list.find((s) => s.service.nodeTypes?.includes(nodeType)) : undefined) ??
+				(hint?.services ? list.find((s) => hint.services?.includes(s.service.slug)) : undefined) ??
+				list[0]
+			);
+		},
 	};
 }
 
@@ -259,7 +277,7 @@ export function classifyNode(
 			reason: `the simulation issues none of ${required.map((o) => o.type).join(', ')} (${node.type})`,
 		};
 	}
-	const source = catalog.credentialSource(pick.type);
+	const source = catalog.credentialSource(pick.type, { nodeType: node.type });
 	if (!source) return { kind: 'mocked', reason: `no source for ${pick.type}` };
 	if (source.service.modelProvider) {
 		return { kind: 'mocked', reason: 'the eval answers AI model calls' };
