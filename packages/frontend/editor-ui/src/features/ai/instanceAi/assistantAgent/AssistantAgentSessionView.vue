@@ -9,11 +9,13 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { truncate } from '@n8n/utils/string/truncate';
 import { formatThreadTitle } from '@/features/agents/utils/thread-title';
 import { computed, provide, ref, watch } from 'vue';
+import type { TimelineItem } from '@/features/agents/session-timeline.types';
 import { useRouter } from 'vue-router';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import AgentSessionTimelineHeader from '@/features/agents/components/AgentSessionTimelineHeader.vue';
 import AgentSessionTimelinePanel from '@/features/agents/components/AgentSessionTimelinePanel.vue';
+import AgentSessionDetails from '@/features/agents/components/session-details/AgentSessionDetails.vue';
 import { SESSION_TIMELINE_SHOW_COST_KEY } from '@/features/agents/components/agentChatInjectionKeys';
 import { getSystemAgentThread } from '@/features/agents/composables/useAgentApi';
 import { useAgentExecutionUpdates } from '@/features/agents/composables/useAgentExecutionUpdates';
@@ -84,6 +86,7 @@ const threadId = computed(() => props.threadId);
 // Populated by the panel's `loaded` event, so the header does not fetch the thread again.
 const thread = ref<AgentExecutionThread | null>(null);
 const executions = ref<AgentExecution[]>([]);
+const timelineItems = ref<TimelineItem[]>([]);
 const hasLoadedThread = computed(() => thread.value?.id === props.threadId);
 
 function onPanelLoaded(detail: ThreadDetail | null) {
@@ -225,7 +228,6 @@ const closeTimeline = useBackOrFallback(threadRoute);
 			:session-options="sessionOptions"
 			:show-langsmith-export="false"
 			:langsmith-export-loading="false"
-			:metadata="hasLoadedThread ? sessionMetadata : undefined"
 			:has-session="hasLoadedThread"
 			@copy-link="copySessionLink"
 			@breadcrumb-select="router.push(threadRoute)"
@@ -242,6 +244,7 @@ const closeTimeline = useBackOrFallback(threadRoute);
 				:agent-name="thread?.agentName"
 				channel="system"
 				@loaded="onPanelLoaded"
+				@items-change="timelineItems = $event"
 			/>
 			<div v-else-if="lookupFailed" :class="$style.status" role="alert">
 				<N8nText>{{ i18n.baseText('instanceAi.thread.loadError') }}</N8nText>
@@ -252,6 +255,11 @@ const closeTimeline = useBackOrFallback(threadRoute);
 			<div v-else :class="$style.status">
 				<N8nSpinner />
 			</div>
+			<AgentSessionDetails
+				v-if="summary && hasLoadedThread"
+				:metadata="sessionMetadata"
+				:items="timelineItems"
+			/>
 		</div>
 	</div>
 </template>

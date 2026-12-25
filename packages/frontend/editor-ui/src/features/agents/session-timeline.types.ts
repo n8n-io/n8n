@@ -33,6 +33,23 @@ export type HitlRequestType = 'approval' | 'interaction' | 'wait';
 export type HitlResponseStatus = 'approved' | 'declined' | 'responded';
 export type TimelineStatusFilterKey = 'approved' | 'declined' | 'error' | 'guardrail';
 
+/** The kinds of alert in the session details panel. `sessionAlertsOf` defines which events they come from. */
+export type SessionAlertKind =
+	| Extract<TimelineStatusFilterKey, 'error' | 'guardrail'>
+	| Extract<NonNullable<TimelineItem['executionStatus']>, 'interrupted'>
+	| Extract<HitlRequestType, 'approval'>;
+
+export interface SessionAlert {
+	/** The `timelineItemKey` of the event. */
+	key: string;
+	kind: SessionAlertKind;
+	label: string;
+	/** The state of a request to a person: its response, or `pending` without one. */
+	status?: SessionAlertStatus;
+}
+
+export type SessionAlertStatus = HitlResponseStatus | 'pending';
+
 /** Where the tokens of a turn or a thread went. */
 export interface TimelineTokenBreakdown {
 	/** Input tokens, cached input included. */
