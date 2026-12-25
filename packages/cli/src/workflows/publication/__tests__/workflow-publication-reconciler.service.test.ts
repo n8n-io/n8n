@@ -18,6 +18,7 @@ import type {
 } from 'n8n-core';
 
 import type { NonWebhookTriggerRegistrar } from '@/workflows/triggers/non-webhook-trigger-registrar';
+import type { UncoveredTriggerRegistrations } from '@/workflows/triggers/uncovered-trigger-registrations';
 
 import type { PublishedWorkflowTriggerDeactivator } from '../published-workflow-trigger-deactivator';
 import type { WorkflowPublicationLifecycleLock } from '../workflow-publication-lifecycle-lock';
@@ -42,6 +43,7 @@ const lifecycleLock = mock<WorkflowPublicationLifecycleLock>();
 const workflowRepository = mock<WorkflowRepository>();
 const activeWorkflowTriggers = mock<ActiveWorkflowTriggers>();
 const triggerDeactivator = mock<PublishedWorkflowTriggerDeactivator>();
+const uncoveredTriggerRegistrations = mock<UncoveredTriggerRegistrations>();
 
 let service: WorkflowPublicationReconciler;
 
@@ -79,6 +81,7 @@ beforeEach(() => {
 	lifecycleLock.runExclusive.mockImplementation(async ({ fn }) => await fn());
 	lifecycleLock.isLocked.mockReturnValue(false);
 	triggerDeactivator.sweepGhostTriggers.mockResolvedValue(0);
+	uncoveredTriggerRegistrations.findWorkflowIds.mockResolvedValue([]);
 	service = new WorkflowPublicationReconciler(
 		logger,
 		config,
@@ -94,6 +97,7 @@ beforeEach(() => {
 		workflowRepository,
 		activeWorkflowTriggers,
 		triggerDeactivator,
+		uncoveredTriggerRegistrations,
 	);
 });
 
@@ -358,6 +362,61 @@ describe('WorkflowPublicationReconciler', () => {
 
 			expect(triggerDeactivator.sweepGhostTriggers).not.toHaveBeenCalled();
 			expect(triggerStatusRepository.findActivatedInMemoryTriggers).toHaveBeenCalled();
+		});
+	});
+
+	describe('uncovered trigger registrations', () => {
+		it('does not read the registrations on an interval pass after a check that succeeded', async () => {
+			await service.reconcile('startup');
+			await service.reconcile('reconcile');
+
+			expect(uncoveredTriggerRegistrations.findWorkflowIds).toHaveBeenCalledTimes(1);
+		});
+
+		it('reads the registrations once when two passes overlap', async () => {
+			await Promise.all([service.reconcile('startup'), service.reconcile('reconcile')]);
+
+			expect(uncoveredTriggerRegistrations.findWorkflowIds).toHaveBeenCalledTimes(1);
+		});
+
+		it('reads the registrations on a leader takeover', async () => {
+			service.startReconciler();
+
+			await service.reconcileOnLeaderTakeover();
+
+			expect(uncoveredTriggerRegistrations.findWorkflowIds).toHaveBeenCalledTimes(1);
+		});
+
+		describe('for a workflow that an earlier step enqueued', () => {
+			beforeEach(() => {
+				triggerStatusRepository.findActivatedInMemoryTriggers.mockResolvedValue([
+					{ workflowId: 'wf-1', nodeId: 'n1' },
+				]);
+				uncoveredTriggerRegistrations.findWorkflowIds.mockResolvedValue(['wf-1']);
+			});
+
+			it('does not enqueue the workflow again', async () => {
+				await service.reconcile('startup');
+
+				expect(outboxRepository.enqueueByWorkflowIds).toHaveBeenCalledTimes(1);
+			});
+
+			it('removes the registrations of the workflow', async () => {
+				await service.reconcile('startup');
+
+				expect(uncoveredTriggerRegistrations.remove).toHaveBeenCalledWith(['wf-1']);
+			});
+		});
+
+		it('reports the pass as a success when the check fails', async () => {
+			uncoveredTriggerRegistrations.findWorkflowIds.mockRejectedValue(new Error('DB error'));
+
+			await service.reconcile('startup');
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'workflow-publication-reconciliation',
+				expect.objectContaining({ result: 'success' }),
+			);
 		});
 	});
 
