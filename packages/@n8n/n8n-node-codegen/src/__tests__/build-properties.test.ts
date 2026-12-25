@@ -113,6 +113,26 @@ describe('buildProperties', () => {
 		]);
 	});
 
+	it('should show a required parameter outside Options and without required when a field override sets required to false', () => {
+		const properties = build(
+			row(
+				'updateOtelSettings',
+				{
+					method: 'PUT',
+					parameters: [parameter('exporterHeaders', { location: 'body', required: true })],
+				},
+				{ exporterHeaders: { required: false } },
+			),
+		);
+
+		const headers = named(properties, 'exporterHeaders');
+		expect(headers).toMatchObject({
+			routing: { send: { type: 'body', property: 'exporterHeaders' } },
+		});
+		expect(headers).not.toHaveProperty('required');
+		expect(named(properties, 'options')).toBeUndefined();
+	});
+
 	it('should send a field with a request property to that path in the body', () => {
 		const properties = build(
 			row('addUsersToProject', {
@@ -341,6 +361,63 @@ describe('buildProperties', () => {
 		);
 
 		expect(limit.typeOptions).toEqual({ minValue: 10 });
+	});
+
+	it('should start a limit at 1 when the spec excludes a minimum of 0', () => {
+		const [, , , limit] = build(
+			row('getWorkflows', {
+				paginated: true,
+				parameters: [
+					parameter('limit', {
+						schema: { type: 'integer', default: 100, minimum: 0, exclusiveMinimum: true },
+					}),
+				],
+			}),
+		);
+
+		expect(limit.typeOptions).toEqual({ minValue: 1 });
+	});
+
+	it('should set the minimum and the default of an integer field above an excluded minimum', () => {
+		const properties = build(
+			row('updateRateLimitSettings', {
+				method: 'PUT',
+				parameters: [
+					parameter('windowSeconds', {
+						location: 'body',
+						required: true,
+						schema: { type: 'integer', minimum: 0, exclusiveMinimum: true },
+					}),
+				],
+			}),
+		);
+
+		expect(named(properties, 'windowSeconds')).toMatchObject({
+			type: 'number',
+			default: 1,
+			typeOptions: { minValue: 1 },
+		});
+	});
+
+	it('should keep an excluded minimum of a decimal field as the minimum and the default', () => {
+		const properties = build(
+			row('updateSampling', {
+				method: 'PUT',
+				parameters: [
+					parameter('sampleRate', {
+						location: 'body',
+						required: true,
+						schema: { type: 'number', minimum: 0, exclusiveMinimum: true },
+					}),
+				],
+			}),
+		);
+
+		expect(named(properties, 'sampleRate')).toMatchObject({
+			type: 'number',
+			default: 0,
+			typeOptions: { minValue: 0 },
+		});
 	});
 
 	it('should show a required limit of a paginated operation once, as a required field, when Return All is off', () => {

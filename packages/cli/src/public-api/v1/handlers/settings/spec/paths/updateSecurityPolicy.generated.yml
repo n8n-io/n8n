@@ -16,11 +16,11 @@ requestBody:
         properties:
           personalSpacePublishing:
             type: boolean
-            description: Whether members may publish workflows and agents from their personal space.
+            description: Whether members may publish workflows and agents from their personal space
             example: false
           personalSpaceSharing:
             type: boolean
-            description: Whether members may share workflows and credentials from their personal space.
+            description: Whether members may share workflows and credentials from their personal space
             example: false
           redactionEnforcement:
             type: object
@@ -31,19 +31,22 @@ requestBody:
                   - off
                   - production
                   - all
-                description: Minimum execution-data redaction level enforced across the instance.
+                description: Minimum execution-data redaction level enforced across the instance
                 example: production
             required:
               - floor
             additionalProperties: false
           publishedPersonalWorkflowsCount:
             type: integer
+            readOnly: true
             description: Read-only usage count returned by GET. Ignored on write so a GET response can be sent back as a PUT body.
           sharedPersonalWorkflowsCount:
             type: integer
+            readOnly: true
             description: Read-only usage count returned by GET. Ignored on write so a GET response can be sent back as a PUT body.
           sharedPersonalCredentialsCount:
             type: integer
+            readOnly: true
             description: Read-only usage count returned by GET. Ignored on write so a GET response can be sent back as a PUT body.
         required:
           - personalSpacePublishing

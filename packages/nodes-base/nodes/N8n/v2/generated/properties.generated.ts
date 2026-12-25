@@ -73,6 +73,18 @@ export const properties: INodeProperties[] = [
 				value: "project"
 			},
 			{
+				name: "Security Policy",
+				value: "securityPolicy"
+			},
+			{
+				name: "Settings OTel",
+				value: "settingsOtel"
+			},
+			{
+				name: "Settings Rate Limit",
+				value: "settingsRateLimit"
+			},
+			{
 				name: "Tag",
 				value: "tag"
 			},

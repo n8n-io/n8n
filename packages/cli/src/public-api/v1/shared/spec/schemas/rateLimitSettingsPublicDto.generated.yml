@@ -2,7 +2,7 @@ type: object
 properties:
   enabled:
     type: boolean
-    description: Whether Public API rate limiting is enabled.
+    description: Whether Public API rate limiting is enabled
   globalReadLimit:
     type: integer
     minimum: 0
@@ -11,7 +11,7 @@ properties:
     type: integer
     minimum: 0
     exclusiveMinimum: true
-    description: The window for the global read limit, in seconds.
+    description: The window for the global read limit, in seconds
   globalWriteLimit:
     type: integer
     minimum: 0
@@ -20,7 +20,7 @@ properties:
     type: integer
     minimum: 0
     exclusiveMinimum: true
-    description: The window for the global write limit, in seconds.
+    description: The window for the global write limit, in seconds
   endpointReadLimit:
     type: integer
     minimum: 0
@@ -29,7 +29,7 @@ properties:
     type: integer
     minimum: 0
     exclusiveMinimum: true
-    description: The window for the endpoint read limit, in seconds.
+    description: The window for the endpoint read limit, in seconds
   endpointWriteLimit:
     type: integer
     minimum: 0
@@ -38,7 +38,7 @@ properties:
     type: integer
     minimum: 0
     exclusiveMinimum: true
-    description: The window for the endpoint write limit, in seconds.
+    description: The window for the endpoint write limit, in seconds
   envManagedFields:
     type: array
     items:
