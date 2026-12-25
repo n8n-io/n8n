@@ -38,6 +38,7 @@ import { useWorkflowHelpers } from '@/app/composables/useWorkflowHelpers';
 import { useWorkflowNormalization } from '@/app/composables/useWorkflowNormalization';
 import { getExecutionErrorToastConfiguration } from '@/features/execution/executions/executions.utils';
 import {
+	AGENT_NODE_TYPE,
 	DEFAULT_STICKY_HEIGHT,
 	DEFAULT_STICKY_WIDTH,
 	EnterpriseEditionFeature,
@@ -193,6 +194,7 @@ import {
 	injectWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
 import { serializeNode } from '@/app/utils/nodes/nodeTransforms';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
 type AddNodeData = Partial<INodeUi> & {
 	type: string;
@@ -208,6 +210,7 @@ type AddNodesBaseOptions = {
 	keepPristine?: boolean;
 	telemetry?: boolean;
 	viewport?: ViewportBoundaries;
+	initializationDone?: Promise<void>;
 };
 
 type AddNodesOptions = AddNodesBaseOptions & {
@@ -1354,7 +1357,12 @@ export function useCanvasOperations() {
 					newNode.placeholder = true;
 				}
 				addedNodes.push(newNode);
-				options.addedNodesByInputIndex?.set(index, newNode);
+				if (options.addedNodesByInputIndex) {
+					options.addedNodesByInputIndex.set(index, newNode);
+				} else if (!options.keepPristine && node.parameters === undefined) {
+					// The command bar adds a node by type. Its connection already exists here.
+					initializeAgentPrompt(newNode);
+				}
 			} catch (error) {
 				toast.showError(error, i18n.baseText('error'));
 				console.error(error);
@@ -1374,6 +1382,30 @@ export function useCanvasOperations() {
 		}
 
 		return addedNodes;
+	}
+
+	function initializeAgentPrompt(node: INodeUi, suppliedParameters?: INodeParameters) {
+		if (
+			node.type !== AGENT_NODE_TYPE ||
+			suppliedParameters?.promptType !== undefined ||
+			node.parameters.promptType !== 'auto'
+		) {
+			return;
+		}
+
+		const document = workflowDocumentStore.value;
+		if (
+			document.getParentNodes(node.name, NodeConnectionTypes.Main, 1).length === 0 ||
+			document.checkIfNodeHasChatParent(node.name)
+		) {
+			return;
+		}
+
+		// Start from the supplied parameters to exclude the default chat input expression.
+		const updatedNode = { ...node, parameters: { ...suppliedParameters, promptType: 'define' } };
+		resolveNodeParameters(updatedNode, requireNodeTypeDescription(node.type, node.typeVersion));
+		// AddNodeCommand holds the live node. A separate command would overwrite later edits on redo.
+		document.setNodeParameters({ name: node.name, value: updatedNode.parameters });
 	}
 
 	function updatePositionForNodeWithMultipleInputs(node: INodeUi) {
@@ -1453,7 +1485,14 @@ export function useCanvasOperations() {
 			createConnectionToLastInteractedWithNode(nodeData, options);
 		}
 
-		void nextTick(() => {
+		// Read the input node type before batch initialization resets lastInteractedWith.
+		const inputNodeType = lastInteractedWithNode.value?.type;
+
+		void nextTick(async () => {
+			if (options.initializationDone) {
+				await options.initializationDone;
+			}
+
 			if (!options.keepPristine) {
 				uiStore.markStateDirty();
 			}
@@ -1483,7 +1522,7 @@ export function useCanvasOperations() {
 							: 'ndv';
 
 			if (options.telemetry) {
-				trackAddNode(nodeData, options, nextView);
+				trackAddNode(nodeData, options, nextView, inputNodeType);
 			}
 
 			if (!isStickyNode) {
@@ -1630,13 +1669,18 @@ export function useCanvasOperations() {
 		createConnection(primaryConnection, trackOptions);
 	}
 
-	function trackAddNode(nodeData: INodeUi, options: AddNodeOptions, nextView?: TelemetryNdvType) {
+	function trackAddNode(
+		nodeData: INodeUi,
+		options: AddNodeOptions,
+		nextView?: TelemetryNdvType,
+		inputNodeType?: string,
+	) {
 		switch (nodeData.type) {
 			case STICKY_NODE_TYPE:
 				trackAddStickyNoteNode();
 				break;
 			default:
-				trackAddDefaultNode(nodeData, options, nextView);
+				trackAddDefaultNode(nodeData, options, nextView, inputNodeType);
 		}
 	}
 
@@ -1650,6 +1694,7 @@ export function useCanvasOperations() {
 		nodeData: INodeUi,
 		options: AddNodeOptions,
 		nextView?: TelemetryNdvType,
+		inputNodeType?: string,
 	) {
 		// Extract action-related parameters from node parameters if available
 		const nodeParameters = nodeData.parameters;
@@ -1665,7 +1710,7 @@ export function useCanvasOperations() {
 			is_auto_add: options.isAutoAdd,
 			workflow_id: workflowDocumentStore.value.workflowId,
 			drag_and_drop: options.dragAndDrop,
-			input_node_type: lastInteractedWithNode.value?.type,
+			input_node_type: inputNodeType,
 			resource,
 			operation,
 			action: options.actionName,
@@ -4108,130 +4153,141 @@ export function useCanvasOperations() {
 		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 		const connectionCountBeforeFill =
 			emptyGroupAnchorId && replacementGroup ? getGroupConnectionCount(replacementGroup) : 0;
+		const initialization = createDeferredPromise();
 		if (trackHistory && trackBulk) {
 			historyStore.startRecordingUndo();
 		}
 
-		const addedNodesByInputIndex = new Map<number, INodeUi>();
-		const addedNodes = await addNodes(nodes, {
-			...options,
-			trackHistory,
-			trackBulk: false,
-			telemetry: true,
-			addedNodesByInputIndex,
-		});
+		try {
+			const addedNodesByInputIndex = new Map<number, INodeUi>();
+			const addedNodes = await addNodes(nodes, {
+				...options,
+				trackHistory,
+				trackBulk: false,
+				telemetry: true,
+				addedNodesByInputIndex,
+				initializationDone: initialization.promise,
+			});
 
-		const connections: CanvasConnectionCreateData[] = addedConnections.flatMap(({ from, to }) => {
-			const fromNode = addedNodesByInputIndex.get(from.nodeIndex);
-			const toNode = addedNodesByInputIndex.get(to.nodeIndex);
-			if (!fromNode || !toNode) return [];
+			const connections: CanvasConnectionCreateData[] = addedConnections.flatMap(({ from, to }) => {
+				const fromNode = addedNodesByInputIndex.get(from.nodeIndex);
+				const toNode = addedNodesByInputIndex.get(to.nodeIndex);
+				if (!fromNode || !toNode) return [];
 
-			const type = from.type ?? to.type ?? NodeConnectionTypes.Main;
+				const type = from.type ?? to.type ?? NodeConnectionTypes.Main;
 
-			return [
-				{
-					source: fromNode.id,
-					sourceHandle: createCanvasConnectionHandleString({
-						mode: CanvasConnectionMode.Output,
-						type: isValidNodeConnectionType(type) ? type : NodeConnectionTypes.Main,
-						index: from.outputIndex ?? 0,
-					}),
-					target: toNode.id,
-					targetHandle: createCanvasConnectionHandleString({
-						mode: CanvasConnectionMode.Input,
-						type: isValidNodeConnectionType(type) ? type : NodeConnectionTypes.Main,
-						index: to.inputIndex ?? 0,
-					}),
-					data: {
-						source: {
+				return [
+					{
+						source: fromNode.id,
+						sourceHandle: createCanvasConnectionHandleString({
+							mode: CanvasConnectionMode.Output,
+							type: isValidNodeConnectionType(type) ? type : NodeConnectionTypes.Main,
 							index: from.outputIndex ?? 0,
-							type,
-						},
-						target: {
+						}),
+						target: toNode.id,
+						targetHandle: createCanvasConnectionHandleString({
+							mode: CanvasConnectionMode.Input,
+							type: isValidNodeConnectionType(type) ? type : NodeConnectionTypes.Main,
 							index: to.inputIndex ?? 0,
-							type,
+						}),
+						data: {
+							source: {
+								index: from.outputIndex ?? 0,
+								type,
+							},
+							target: {
+								index: to.inputIndex ?? 0,
+								type,
+							},
 						},
 					},
-				},
-			];
-		});
+				];
+			});
 
-		await addConnections(connections, { trackHistory, trackBulk: false });
+			await addConnections(connections, { trackHistory, trackBulk: false });
 
-		let replacementGroupId: string | undefined;
-		if (addedNodes.length > 0 && options.replaceNodeId) {
-			// Auto-added helpers can follow the node that the user selected, so they
-			// must not become the replacement target.
-			const replacementNodeIndex = nodes.findLastIndex((node) => !node.isAutoAdd);
-			const replacementNode =
-				replacementNodeIndex === -1
-					? addedNodes.at(-1)
-					: addedNodesByInputIndex.get(replacementNodeIndex);
-			if (replacementNode) {
-				const didReplace = replaceNode(options.replaceNodeId, replacementNode.id, {
-					trackHistory,
-					trackBulk: false,
-					// The batch connections are already part of the candidate graph. Let
-					// grouped replacement validate the whole batch as one unit before the
-					// remaining batch nodes are added to the group below.
-					additionalGroupNodeIds: addedNodes.map((node) => node.id),
-				});
-				if (didReplace) {
-					replacementGroupId = workflowDocumentStore.value.getGroupForNode(replacementNode.id)?.id;
+			let replacementGroupId: string | undefined;
+			if (addedNodes.length > 0 && options.replaceNodeId) {
+				// Auto-added helpers can follow the node that the user selected, so they
+				// must not become the replacement target.
+				const replacementNodeIndex = nodes.findLastIndex((node) => !node.isAutoAdd);
+				const replacementNode =
+					replacementNodeIndex === -1
+						? addedNodes.at(-1)
+						: addedNodesByInputIndex.get(replacementNodeIndex);
+				if (replacementNode) {
+					const didReplace = replaceNode(options.replaceNodeId, replacementNode.id, {
+						trackHistory,
+						trackBulk: false,
+						// The batch connections are already part of the candidate graph. Let
+						// grouped replacement validate the whole batch as one unit before the
+						// remaining batch nodes are added to the group below.
+						additionalGroupNodeIds: addedNodes.map((node) => node.id),
+					});
+					if (didReplace) {
+						replacementGroupId = workflowDocumentStore.value.getGroupForNode(
+							replacementNode.id,
+						)?.id;
+					}
 				}
 			}
-		}
 
-		if (replacementGroupId) {
-			const groupBeforeExtend = workflowDocumentStore.value.getGroupById(replacementGroupId);
-			if (groupBeforeExtend) {
-				// A creator result can include helpers for the selected node. Keep the
-				// connected batch together when it replaces a grouped node.
-				const beforeSnapshot = { ...groupBeforeExtend, nodeIds: [...groupBeforeExtend.nodeIds] };
-				workflowDocumentStore.value.addNodesToGroup(
-					replacementGroupId,
-					addedNodes.map((node) => node.id),
-				);
-				const groupAfterExtend = workflowDocumentStore.value.getGroupById(replacementGroupId);
-				if (
-					trackHistory &&
-					groupAfterExtend &&
-					groupAfterExtend.nodeIds.length !== beforeSnapshot.nodeIds.length
-				) {
-					historyStore.pushCommandToUndo(
-						new UpdateNodeGroupCommand(
-							beforeSnapshot,
-							{ ...groupAfterExtend, nodeIds: [...groupAfterExtend.nodeIds] },
-							Date.now(),
-						),
+			if (replacementGroupId) {
+				const groupBeforeExtend = workflowDocumentStore.value.getGroupById(replacementGroupId);
+				if (groupBeforeExtend) {
+					// A creator result can include helpers for the selected node. Keep the
+					// connected batch together when it replaces a grouped node.
+					const beforeSnapshot = { ...groupBeforeExtend, nodeIds: [...groupBeforeExtend.nodeIds] };
+					workflowDocumentStore.value.addNodesToGroup(
+						replacementGroupId,
+						addedNodes.map((node) => node.id),
 					);
+					const groupAfterExtend = workflowDocumentStore.value.getGroupById(replacementGroupId);
+					if (
+						trackHistory &&
+						groupAfterExtend &&
+						groupAfterExtend.nodeIds.length !== beforeSnapshot.nodeIds.length
+					) {
+						historyStore.pushCommandToUndo(
+							new UpdateNodeGroupCommand(
+								beforeSnapshot,
+								{ ...groupAfterExtend, nodeIds: [...groupAfterExtend.nodeIds] },
+								Date.now(),
+							),
+						);
+					}
 				}
 			}
-		}
 
-		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
-		if (emptyGroupAnchorId && replacementGroupId) {
-			const groupAfterFill = workflowDocumentStore.value.getGroupById(replacementGroupId);
-			if (groupAfterFill) {
-				const nodeCountAfter = groupAfterFill.nodeIds.filter((nodeId) => {
-					const node = workflowDocumentStore.value.getNodeById(nodeId);
-					return node !== undefined && !isEmptyGroupAnchor(node);
-				}).length;
-				trackEmptyGroupEvent(TELEMETRY_EVENT.WORKFLOW.USER_FILLED_EMPTY_GROUP, {
-					...groupEventIdentity(groupAfterFill.id),
-					node_count_after: nodeCountAfter,
-					connection_count_before_fill: connectionCountBeforeFill,
-				});
+			// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+			if (emptyGroupAnchorId && replacementGroupId) {
+				const groupAfterFill = workflowDocumentStore.value.getGroupById(replacementGroupId);
+				if (groupAfterFill) {
+					const nodeCountAfter = groupAfterFill.nodeIds.filter((nodeId) => {
+						const node = workflowDocumentStore.value.getNodeById(nodeId);
+						return node !== undefined && !isEmptyGroupAnchor(node);
+					}).length;
+					trackEmptyGroupEvent(TELEMETRY_EVENT.WORKFLOW.USER_FILLED_EMPTY_GROUP, {
+						...groupEventIdentity(groupAfterFill.id),
+						node_count_after: nodeCountAfter,
+						connection_count_before_fill: connectionCountBeforeFill,
+					});
+				}
+			}
+
+			// Resolve the default after batch and replacement connections exist.
+			for (const [index, node] of addedNodesByInputIndex) {
+				initializeAgentPrompt(node, nodes[index].parameters);
+			}
+
+			return { addedNodes };
+		} finally {
+			initialization.resolve();
+			uiStore.resetLastInteractedWith();
+			if (trackHistory && trackBulk) {
+				historyStore.stopRecordingUndo();
 			}
 		}
-
-		uiStore.resetLastInteractedWith();
-
-		if (trackHistory && trackBulk) {
-			historyStore.stopRecordingUndo();
-		}
-
-		return { addedNodes };
 	}
 
 	function fitView() {

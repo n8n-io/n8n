@@ -1,4 +1,13 @@
-import { createTestNode, createTestWorkflow, mockNodeTypeDescription } from '@/__tests__/mocks';
+import {
+	createTestNode,
+	createTestNodeProperties,
+	createTestWorkflow,
+	mockNodeTypeDescription,
+} from '@/__tests__/mocks';
+import { useRoute } from 'vue-router';
+import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
+import { useHistoryHelper } from '@/app/composables/useHistoryHelper';
+import { useUIStore } from '@/app/stores/ui.store';
 import type { AddedNodesAndConnections } from '@/Interface';
 import { cleanup, waitFor, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
@@ -26,6 +35,7 @@ import AboutModal from '@/app/components/AboutModal.vue';
 import { useInstanceRegistryStore } from '@n8n/frontend-module-instance-registry';
 import NodeView from './NodeView.vue';
 import {
+	AGENT_NODE_TYPE,
 	GOOGLE_GMAIL_NODE_TYPE,
 	NODE_CREATOR_OPEN_SOURCES,
 	NO_OP_NODE_TYPE,
@@ -879,6 +889,56 @@ describe('NodeView', () => {
 				},
 			});
 		});
+	});
+
+	it('keeps edits to an Agent when undoing and redoing its addition after a Manual Trigger', async () => {
+		const trigger = createTestNode({ type: MANUAL_TRIGGER_NODE_TYPE, name: 'Manual Trigger' });
+		useNodeTypesStore().setNodeTypes([
+			mockNodeTypeDescription({ name: MANUAL_TRIGGER_NODE_TYPE }),
+			mockNodeTypeDescription({
+				name: AGENT_NODE_TYPE,
+				version: 3.1,
+				properties: [
+					createTestNodeProperties({
+						name: 'promptType',
+						default: 'auto',
+						validateType: undefined,
+					}),
+					createTestNodeProperties({ name: 'text', validateType: undefined }),
+					createTestNodeProperties({
+						name: 'hasOutputParser',
+						type: 'boolean',
+						default: false,
+						validateType: undefined,
+					}),
+				],
+			}),
+		]);
+		workflowDocumentStore.setNodes([trigger]);
+		renderNodeView();
+		let history!: ReturnType<typeof useHistoryHelper>;
+		let canvas!: ReturnType<typeof useCanvasOperations>;
+		renderComponent(
+			defineComponent({
+				setup() {
+					history = useHistoryHelper(useRoute(), shallowRef(workflowDocumentStore.documentId));
+					canvas = useCanvasOperations();
+					return () => null;
+				},
+			}),
+		);
+
+		useUIStore().lastInteractedWithNodeId = trigger.id;
+		await canvas.addNodesAndConnections([{ type: AGENT_NODE_TYPE, name: 'Agent' }], [], {});
+		expect(workflowDocumentStore.getNodeByName('Agent')?.parameters.promptType).toBe('define');
+		const edits = { promptType: 'define', text: 'Summarize the input', hasOutputParser: true };
+		workflowDocumentStore.setNodeParameters({ name: 'Agent', value: edits });
+
+		await history.undo();
+		expect(workflowDocumentStore.allNodes).toEqual([trigger]);
+		await history.redo();
+		expect(workflowDocumentStore.getParentNodes('Agent')).toEqual([trigger.name]);
+		expect(workflowDocumentStore.getNodeByName('Agent')?.parameters).toEqual(edits);
 	});
 
 	describe('Trigger node selection', () => {
