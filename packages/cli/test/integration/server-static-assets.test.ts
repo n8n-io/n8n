@@ -4,7 +4,7 @@ import { mockInstance, mockLogger, testDb } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import { EMBEDDED_SETTINGS_GLOBAL, HTML_NONCE_PLACEHOLDER } from '@n8n/constants';
 import { Container } from '@n8n/di';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -40,6 +40,14 @@ vi.mock('@/mfa/helpers', () => ({
 	isMfaFeatureEnabled: () => false,
 }));
 
+const editorUi = vi.hoisted(() => ({ distDir: '' }));
+vi.mock('@/constants', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/constants')>()),
+	get EDITOR_UI_DIST_DIR() {
+		return editorUi.distDir;
+	},
+}));
+
 /** The static mount differs per `frontendService` state, so both are built and checked. */
 const MOUNTS = ['without a frontend service', 'with a frontend service'] as const;
 type Mount = (typeof MOUNTS)[number];
@@ -49,6 +57,8 @@ const SCHEMA_MARKER = 'node-schema-marker';
 const BROWSER_ID = 'test-browser-id';
 const CATALOG_FILE = 'de.6fa8ce5ab2f85192.json';
 const CATALOG_CONTENT = '{"generic.save":"Speichern"}';
+const DIST_ONLY_CONTENT = 'dist-only';
+const CACHED_CONTENT = 'cached-copy';
 
 const PUBLIC_SETTINGS = {
 	settingsMode: 'public',
@@ -140,6 +150,12 @@ describe('Server static assets', () => {
 		writeFileSync(path.join(staticCacheDir, 'assets', 'emscripten-module-uFzwHH0Y.wasm'), 'wasm');
 		writeFileSync(path.join(staticCacheDir, 'assets', 'index-uFzwHH0Y.js'), 'js');
 
+		editorUi.distDir = mkdtempSync(path.join(tmpdir(), 'n8n-editor-dist-'));
+		mkdirSync(path.join(editorUi.distDir, 'assets'));
+		writeFileSync(path.join(editorUi.distDir, 'assets', 'dist-only.js'), DIST_ONLY_CONTENT);
+		writeFileSync(path.join(editorUi.distDir, 'assets', 'both.js'), 'original');
+		writeFileSync(path.join(staticCacheDir, 'assets', 'both.js'), CACHED_CONTENT);
+
 		const resolvedDir = path.join(staticCacheDir, 'resolved');
 		mkdirSync(resolvedDir);
 		const iconFilePath = path.join(resolvedDir, 'example.svg');
@@ -213,6 +229,7 @@ describe('Server static assets', () => {
 			}
 		}
 		await testDb.terminate();
+		rmSync(editorUi.distDir, { recursive: true, force: true });
 	});
 
 	beforeEach(() => {
@@ -249,6 +266,25 @@ describe('Server static assets', () => {
 			expect(statusCode).toBe(200);
 			expect(headers['cache-control']).toBe(cacheControl);
 		});
+
+		test.runIf(mount === 'with a frontend service')(
+			'serves an editor file without a cached copy from the editor dist folder',
+			async () => {
+				const { statusCode, body } = await get('/assets/dist-only.js', ports[mount]);
+
+				expect(statusCode).toBe(200);
+				expect(body).toBe(DIST_ONLY_CONTENT);
+			},
+		);
+
+		test.runIf(mount === 'with a frontend service')(
+			'serves the cached copy of an editor file before the original',
+			async () => {
+				const { body } = await get('/assets/both.js', ports[mount]);
+
+				expect(body).toBe(CACHED_CONTENT);
+			},
+		);
 
 		describe('type files', () => {
 			const assertProtected = async (requestPath: string, method = 'GET') => {

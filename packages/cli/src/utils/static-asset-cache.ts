@@ -9,7 +9,7 @@ const HASHED_WASM_FILE_NAME = /-[\w-]{8}\.wasm$/;
 
 /**
  * Tells if the file is a build asset whose name changes when its content changes.
- * Only `.wasm` files qualify: n8n rewrites the `.js` and `.css` files at startup
+ * Only `.wasm` files qualify: n8n rewrites some `.js` and `.css` files at startup
  * with instance config, so their content can change under the same name.
  */
 export function isImmutableAsset(filePath: string): boolean {
