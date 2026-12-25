@@ -1,11 +1,21 @@
 import { useToast } from '@n8n/composables/useToast';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import { createComponentRenderer, waitAllPromises } from '@n8n/frontend-test-utils';
+import {
+	createComponentRenderer,
+	defaultSettings,
+	waitAllPromises,
+} from '@n8n/frontend-test-utils';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
+import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { createPinia } from 'pinia';
-import { EXECUTION_LIMITS_INSTANCE_VIEW } from '../execution-limits.constants';
+import {
+	EXECUTION_LIMITS_INSTANCE_VIEW,
+	EXECUTION_LIMITS_MODULE_ID,
+	EXECUTION_LIMITS_PROJECT_POLICIES_ENV_FLAG,
+	EXECUTION_LIMITS_READ_SCOPE,
+} from '../execution-limits.constants';
 import { useInstanceLimitStore } from '../instance/instance-limit.store';
 import ExecutionLimitsView from './ExecutionLimitsView.vue';
 
@@ -27,6 +37,22 @@ vi.mock('@n8n/composables/useToast', () => {
 });
 
 const renderView = createComponentRenderer(ExecutionLimitsView);
+
+function openProjectPolicies(pinia: ReturnType<typeof createPinia>) {
+	const settingsStore = useSettingsStore(pinia);
+	settingsStore.settings.activeModules = [EXECUTION_LIMITS_MODULE_ID];
+	settingsStore.settings.enterprise = { ...defaultSettings.enterprise, executionLimits: true };
+	settingsStore.settings.envFeatureFlags = {
+		[EXECUTION_LIMITS_PROJECT_POLICIES_ENV_FLAG]: 'true',
+	};
+	useRBACStore(pinia).setGlobalScopes([EXECUTION_LIMITS_READ_SCOPE]);
+}
+
+function policiesRequests() {
+	return vi
+		.mocked(makeRestApiRequest)
+		.mock.calls.filter(([, , endpoint]) => endpoint === '/execution-limits/policies');
+}
 
 describe('ExecutionLimitsView', () => {
 	beforeEach(() => {
@@ -117,6 +143,28 @@ describe('ExecutionLimitsView', () => {
 		await waitAllPromises();
 
 		expect(document.title).toBe('Workflow limits - n8n[BETA]');
+	});
+
+	it('shows the Project policies section when project policies are readable', async () => {
+		vi.mocked(makeRestApiRequest).mockImplementation(async (_context, _method, endpoint) =>
+			endpoint === '/execution-limits/policies'
+				? { data: [], nextCursor: null }
+				: { periodUnit: 'month', maxExecutions: 1000 },
+		);
+		const pinia = createPinia();
+		openProjectPolicies(pinia);
+		const { findByRole } = renderView({ pinia });
+
+		expect(await findByRole('heading', { name: 'Project policies' })).toBeInTheDocument();
+		expect(policiesRequests()).toHaveLength(1);
+	});
+
+	it('hides the Project policies section and sends no policy request when project policies are not readable', async () => {
+		const { queryByRole } = renderView({ pinia: createPinia() });
+		await waitAllPromises();
+
+		expect(queryByRole('heading', { name: 'Project policies' })).not.toBeInTheDocument();
+		expect(policiesRequests()).toHaveLength(0);
 	});
 
 	it('returns to the Policies page when the back button is clicked', async () => {
