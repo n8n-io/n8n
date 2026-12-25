@@ -30,8 +30,6 @@ import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createAdmin, createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 
-const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
-
 const testServer = utils.setupTestServer({
 	endpointGroups: ['service-accounts', 'users'],
 	modules: ['oauth-server'],
@@ -75,12 +73,7 @@ beforeAll(async () => {
 	member = await createMember();
 });
 
-beforeEach(() => {
-	vi.stubEnv(FLAG, 'true');
-});
-
 afterEach(async () => {
-	vi.unstubAllEnvs();
 	vi.restoreAllMocks();
 	await repo(User).delete({ kind: 'service' });
 });

@@ -24,12 +24,8 @@ const ENTRA_MAPPING = ClaimMappingSchema.parse({
 	scopes: 'scp',
 });
 
-async function translate(
-	claims: Record<string, unknown>,
-	mapping: ClaimMapping = DEFAULT_MAPPING,
-	readKind = false,
-) {
-	return await translateClaims(claims, mapping, logger, readKind);
+async function translate(claims: Record<string, unknown>, mapping: ClaimMapping = DEFAULT_MAPPING) {
+	return await translateClaims(claims, mapping, logger);
 }
 
 const INVALID_KIND = {
@@ -64,6 +60,7 @@ describe('translateClaims', () => {
 
 			expect(identity).toEqual({
 				subject: 'user-1',
+				kind: 'person',
 				email: 'ada@example.com',
 				emailVerified: true,
 				displayName: 'Ada Lovelace',
@@ -87,6 +84,7 @@ describe('translateClaims', () => {
 
 			expect(identity).toEqual({
 				subject: 'oid-1',
+				kind: 'person',
 				email: 'ada@contoso.com',
 				emailVerified: true,
 				clientId: 'app-1',
@@ -284,7 +282,7 @@ describe('translateClaims', () => {
 		/** The subject comes from `id`, so a row can leave `sub` absent or give it any type. */
 		const BY_ID = ClaimMappingSchema.parse({ subject: 'id' });
 		const kindOf = async (claims: Record<string, unknown>, mapping: ClaimMapping = BY_ID) =>
-			expectOk(await translate({ id: 'subject-1', ...claims }, mapping, true)).kind;
+			expectOk(await translate({ id: 'subject-1', ...claims }, mapping)).kind;
 
 		it.each([
 			[
@@ -348,7 +346,7 @@ describe('translateClaims', () => {
 				...own,
 			});
 
-			expect(expectOk(await translate(claims, BY_ID, true)).kind).toBe('person');
+			expect(expectOk(await translate(claims, BY_ID)).kind).toBe('person');
 		});
 
 		it.each([
@@ -388,9 +386,7 @@ describe('translateClaims', () => {
 		])('rejects a mapped kind with %s', async (_label, value) => {
 			const mapping = ClaimMappingSchema.parse({ kind: 'account_kind' });
 
-			expect(await translate({ sub: 'u1', account_kind: value }, mapping, true)).toEqual(
-				INVALID_KIND,
-			);
+			expect(await translate({ sub: 'u1', account_kind: value }, mapping)).toEqual(INVALID_KIND);
 		});
 
 		it.each([
@@ -399,7 +395,7 @@ describe('translateClaims', () => {
 		])('rejects a kind expression that %s', async (_label, kind) => {
 			const mapping = ClaimMappingSchema.parse({ kind });
 
-			expect(await translate({ sub: 'u1', gty: 'client-credentials' }, mapping, true)).toEqual(
+			expect(await translate({ sub: 'u1', gty: 'client-credentials' }, mapping)).toEqual(
 				INVALID_KIND,
 			);
 		});
@@ -407,20 +403,10 @@ describe('translateClaims', () => {
 		it('reports a missing subject before a mapped kind that is not a kind', async () => {
 			const mapping = ClaimMappingSchema.parse({ kind: 'account_kind' });
 
-			expect(await translate({ account_kind: 'robot' }, mapping, true)).toEqual({
+			expect(await translate({ account_kind: 'robot' }, mapping)).toEqual({
 				ok: false,
 				reason: 'unknown-subject',
 			});
-		});
-
-		it('does not read the kind unless the caller asks for it', async () => {
-			const mapping = ClaimMappingSchema.parse({ kind: "={{ 'robot' }}" });
-
-			const builtIn = expectOk(await translate({ sub: 'abc', client_id: 'abc' }));
-			const mapped = expectOk(await translate({ sub: 'u1' }, mapping));
-
-			expect(builtIn).not.toHaveProperty('kind');
-			expect(mapped).not.toHaveProperty('kind');
 		});
 	});
 

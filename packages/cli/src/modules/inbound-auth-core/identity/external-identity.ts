@@ -105,7 +105,6 @@ async function translateClaimsWith(
 	claims: Readonly<Record<string, unknown>>,
 	mapping: ClaimMapping,
 	logger: Logger,
-	readKind: boolean,
 ): Promise<Result<ExternalIdentity>> {
 	const subject = nonEmptyStringExact(
 		Object.hasOwn(claims, mapping.subject) ? claims[mapping.subject] : undefined,
@@ -132,13 +131,9 @@ async function translateClaimsWith(
 		: undefined;
 	const authTime = toAuthTime(claims['auth_time']);
 
-	let kind: PrincipalType | undefined;
-	if (readKind) {
-		const value = mapping.kind === undefined ? detectKind(claims) : await read(mapping.kind);
-		if (value !== 'person' && value !== 'service') {
-			return { ok: false, reason: 'invalid-kind', detail: INVALID_KIND_DETAIL };
-		}
-		kind = value;
+	const kind = mapping.kind === undefined ? detectKind(claims) : await read(mapping.kind);
+	if (kind !== 'person' && kind !== 'service') {
+		return { ok: false, reason: 'invalid-kind', detail: INVALID_KIND_DETAIL };
 	}
 
 	const assurance = acr || amr || authTime ? { acr, amr, authTime } : undefined;
@@ -147,7 +142,7 @@ async function translateClaimsWith(
 		ok: true,
 		value: {
 			subject,
-			...(kind !== undefined && { kind }),
+			kind,
 			email,
 			emailVerified: toVerified(await read(mapping.emailVerified)),
 			displayName: nonEmptyString(await read(mapping.displayName)),
@@ -164,9 +159,8 @@ export async function translateClaims(
 	claims: Readonly<Record<string, unknown>>,
 	mapping: ClaimMapping,
 	logger: Logger,
-	readKind: boolean,
 ): Promise<Result<ExternalIdentity>> {
 	return await Expression.withStandaloneResolver(
-		async (resolve) => await translateClaimsWith(resolve, claims, mapping, logger, readKind),
+		async (resolve) => await translateClaimsWith(resolve, claims, mapping, logger),
 	);
 }

@@ -320,7 +320,7 @@ describe('GET /projects/sharing-candidates', () => {
 			return resp.body.data as Array<Project & { accountKind?: string }>;
 		}
 
-		test('owner sees the service account project with its account kind when the flag is on', async () => {
+		test('owner sees the agent account project with its account kind when the agents switch is on', async () => {
 			agentsConfig.serviceAccountsEnabled = true;
 			const [owner, serviceAccount] = await Promise.all([
 				createOwner(),
@@ -341,11 +341,11 @@ describe('GET /projects/sharing-candidates', () => {
 			expect(teamProject?.accountKind).toBeUndefined();
 		});
 
-		test('a picker that does not ask for service accounts gets none', async () => {
+		test('a picker that does not ask for service accounts gets no agent account', async () => {
 			agentsConfig.serviceAccountsEnabled = true;
 			const [owner, serviceAccount] = await Promise.all([
 				createOwner(),
-				createServiceAccountWithProject(),
+				createServiceAccountWithProject(GLOBAL_AGENT_ROLE),
 			]);
 			const [ownerPersonal, serviceAccountPersonal] = await Promise.all([
 				getPersonalProject(owner),
@@ -358,12 +358,12 @@ describe('GET /projects/sharing-candidates', () => {
 			expect(projects.find((p) => p.id === ownerPersonal.id)?.accountKind).toBe('person');
 		});
 
-		test('member does not see a service account that acts for none of their projects', async () => {
+		test('member does not see an agent account that acts for none of their projects', async () => {
 			agentsConfig.serviceAccountsEnabled = true;
 			const [member, peer, serviceAccount] = await Promise.all([
 				createMember(),
 				createMember(),
-				createServiceAccountWithProject(),
+				createServiceAccountWithProject(GLOBAL_AGENT_ROLE),
 			]);
 			const [peerPersonal, serviceAccountPersonal] = await Promise.all([
 				getPersonalProject(peer),
@@ -380,12 +380,12 @@ describe('GET /projects/sharing-candidates', () => {
 			['member', createMember],
 			['owner', createOwner],
 		])(
-			'%s does not see the service account project when the flag is off',
+			'%s does not see the agent account project when the agents switch is off',
 			async (_, createCaller) => {
 				agentsConfig.serviceAccountsEnabled = false;
 				const [caller, serviceAccount] = await Promise.all([
 					createCaller(),
-					createServiceAccountWithProject(),
+					createServiceAccountWithProject(GLOBAL_AGENT_ROLE),
 				]);
 				const [callerPersonal, serviceAccountPersonal] = await Promise.all([
 					getPersonalProject(caller),
@@ -431,11 +431,11 @@ describe('GET /projects account kind', () => {
 	test.each([
 		['member', createMember],
 		['owner', createOwner],
-	])('%s does not see service account projects when the flag is off', async (_, createCaller) => {
+	])('%s sees no agent account projects when the agents switch is off', async (_, createCaller) => {
 		agentsConfig.serviceAccountsEnabled = false;
 		const [caller, serviceAccount] = await Promise.all([
 			createCaller(),
-			createServiceAccountWithProject(),
+			createServiceAccountWithProject(GLOBAL_AGENT_ROLE),
 		]);
 		const team = await createTeamProject(undefined, caller);
 		const [callerPersonal, serviceAccountPersonal] = await Promise.all([

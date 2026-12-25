@@ -21,8 +21,6 @@ import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createAdmin, createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 
-const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
-
 const testServer = utils.setupTestServer({
 	endpointGroups: ['service-accounts', 'users', 'project'],
 	modules: ['oauth-server'],
@@ -60,13 +58,11 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-	vi.stubEnv(FLAG, 'true');
 	emit = vi.spyOn(Container.get(EventService), 'emit');
 	runHook = vi.spyOn(Container.get(ExternalHooks), 'run');
 });
 
 afterEach(async () => {
-	vi.unstubAllEnvs();
 	vi.restoreAllMocks();
 	// Deleting the accounts also deletes their details, clients and project relations.
 	await Container.get(DataSource).getRepository(User).delete({ kind: 'service' });
@@ -426,15 +422,6 @@ describe('sharing with a service account', () => {
 		const account = await createOk();
 
 		expect(await sharingCandidateIds(member)).toContain(await personalProjectIdOf(account.id));
-	});
-
-	test('with the flag off, nobody can pick it', async () => {
-		const account = await createOk();
-		vi.stubEnv(FLAG, '');
-
-		const projectId = await personalProjectIdOf(account.id);
-		expect(await sharingCandidateIds(member)).not.toContain(projectId);
-		expect(await sharingCandidateIds(owner)).not.toContain(projectId);
 	});
 
 	test('the accounts of agents stay out while the agents switch is off', async () => {

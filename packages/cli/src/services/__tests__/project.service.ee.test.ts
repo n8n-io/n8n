@@ -173,7 +173,6 @@ describe('ProjectService', () => {
 		});
 
 		afterEach(() => {
-			vi.unstubAllEnvs();
 			agentsConfig.serviceAccountsEnabled = false;
 		});
 
@@ -182,7 +181,7 @@ describe('ProjectService', () => {
 			projectRepository.findAllProjectsAndCount.mock.calls[0]?.[0] ??
 			projectRepository.getShareableProjectsAndCount.mock.calls[0]?.[1];
 
-		it('offers no service account with both switches off', async () => {
+		it('offers no agent account with the agents switch off', async () => {
 			await projectService.getShareableProjectsAndCount(member, {
 				...options,
 				includeServiceAccounts: true,
@@ -190,13 +189,11 @@ describe('ProjectService', () => {
 
 			expect(listed()).toEqual({
 				...options,
-				serviceAccounts: { agents: false, standalone: false },
+				serviceAccounts: { agents: false, standalone: true },
 			});
 		});
 
 		it('offers standalone accounts, like people, without being asked', async () => {
-			vi.stubEnv('N8N_ENV_FEAT_SERVICE_ACCOUNTS', 'true');
-
 			await projectService.getShareableProjectsAndCount(member, options);
 
 			expect(listed()).toEqual({
@@ -206,7 +203,6 @@ describe('ProjectService', () => {
 		});
 
 		it('offers a member the agents of their own projects next to the standalone accounts', async () => {
-			vi.stubEnv('N8N_ENV_FEAT_SERVICE_ACCOUNTS', 'true');
 			agentsConfig.serviceAccountsEnabled = true;
 
 			await projectService.getShareableProjectsAndCount(member, {
@@ -221,7 +217,6 @@ describe('ProjectService', () => {
 		});
 
 		it('offers an admin every account when both kinds are shareable', async () => {
-			vi.stubEnv('N8N_ENV_FEAT_SERVICE_ACCOUNTS', 'true');
 			agentsConfig.serviceAccountsEnabled = true;
 
 			await projectService.getShareableProjectsAndCount(admin, {
@@ -230,22 +225,6 @@ describe('ProjectService', () => {
 			});
 
 			expect(listed()).toEqual({ ...options, serviceAccounts: undefined });
-			expect(projectRelationRepository.findAllByUser).not.toHaveBeenCalled();
-		});
-
-		it('offers an admin only the agent accounts with the service accounts flag off', async () => {
-			agentsConfig.serviceAccountsEnabled = true;
-
-			await projectService.getShareableProjectsAndCount(admin, {
-				...options,
-				includeServiceAccounts: true,
-			});
-
-			// A filter on the kind, not a list of every agent account.
-			expect(listed()).toEqual({
-				...options,
-				serviceAccounts: { agents: true, standalone: false },
-			});
 			expect(projectRelationRepository.findAllByUser).not.toHaveBeenCalled();
 		});
 	});
@@ -264,10 +243,10 @@ describe('ProjectService', () => {
 
 			const result = await projectService.getAccessibleProjectsAndCount(adminUser, options);
 
-			// With both service account switches off, no personal project of an account shows.
+			// With the agents switch off, no personal project of an agent account shows.
 			expect(projectRepository.findAllProjectsAndCount).toHaveBeenCalledWith({
 				...options,
-				serviceAccounts: { agents: false, standalone: false },
+				serviceAccounts: { agents: false, standalone: true },
 			});
 			expect(result).toEqual({ projects: expected[0], count: expected[1] });
 		});
@@ -285,7 +264,7 @@ describe('ProjectService', () => {
 
 			expect(projectRepository.getAccessibleProjectsAndCount).toHaveBeenCalledWith('member-user', {
 				...options,
-				serviceAccounts: { agents: false, standalone: false },
+				serviceAccounts: { agents: false, standalone: true },
 			});
 			expect(result).toEqual({ projects: expected[0], count: expected[1] });
 		});

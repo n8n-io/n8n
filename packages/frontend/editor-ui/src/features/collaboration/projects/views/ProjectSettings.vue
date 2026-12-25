@@ -139,8 +139,8 @@ let latestUserSearchId = 0;
 const userSearchResults = ref<typeof usersStore.allUsers>([]);
 
 /**
- * Owners and admins can add standalone service accounts, with the feature flag on. The list of
- * service accounts leaves out the accounts of agents.
+ * Owners and admins can add standalone service accounts, when the modules of the service accounts
+ * are active. The list of service accounts leaves out the accounts of agents.
  */
 const canAddServiceAccounts = computed(
 	() =>
@@ -808,7 +808,7 @@ const searchUsers = async (query: string) => {
 			if (users.status === 'rejected') throw users.reason;
 			if (list.status === 'fulfilled') serviceAccounts = list.value.items;
 		} else {
-			// With the flag off, only the users load, as before.
+			// A user who cannot add service accounts loads only the users.
 			await usersStore.fetchUsers({ take: 50, filter });
 		}
 		// Only the latest request may set the results and the loading state.
