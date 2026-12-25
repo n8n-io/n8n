@@ -15,6 +15,8 @@ export class SplitInBatchesV3 implements INodeType {
 		iconColor: 'dark-green',
 		group: ['organization'],
 		version: 3,
+		// Not idempotent: a second run continues from the batch cursor in the node context.
+		annotations: { effect: 'read', destructive: false, idempotent: false },
 		description: 'Split data into batches and iterate over each batch',
 		defaults: {
 			name: 'Loop Over Items',
