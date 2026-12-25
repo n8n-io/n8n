@@ -1,0 +1,63 @@
+operationId: getInstanceExecutionLimitStatus
+tags:
+  - ExecutionLimits
+summary: 'Preview: Retrieve the status of the instance execution limit'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Returns the instance execution limit and its status in the current period: the period unit, the limit, the executions that remain, and the start of the next period. If no limit was ever set, returns `periodUnit: month` and `maxExecutions: null`.
+
+  - Only workflow executions in the trigger, webhook, CLI, retry, and evaluation modes count. Each one counts one time, when it starts. Manual, chat, sub-workflow, error workflow, and agent executions do not count, and neither do executions that n8n Assistant starts. An execution that the limit blocks does not count.
+  - A period uses UTC days. A day starts at 00:00 UTC, a week starts on Monday, and a month is the calendar month. `resetsAt` is the start of the next period.
+  - `remaining` is the number of executions left in the current period. It is never below 0, for example after the limit was lowered. It is `null` when there is no maximum.
+  - The count can be a few seconds behind the latest executions.
+
+  Requires the `executionLimit:read` API key scope.
+x-required-scope: executionLimit:read
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            periodUnit:
+              type: string
+              enum:
+                - day
+                - week
+                - month
+              description: The period over which the instance counts its executions.
+              example: month
+            maxExecutions:
+              type: integer
+              nullable: true
+              minimum: 1
+              maximum: 2147483647
+              description: Maximum executions of the instance per period, or null when the instance has no limit.
+              example: 100000
+            remaining:
+              type: integer
+              nullable: true
+              minimum: 0
+              description: Executions left in the current period, never below 0. Null when the instance has no limit.
+              example: 57500
+            resetsAt:
+              type: string
+              format: date-time
+              description: Start of the next period, at 00:00 UTC.
+              example: 2027-01-01T00:00:00.000Z
+          required:
+            - periodUnit
+            - maxExecutions
+            - remaining
+            - resetsAt
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml
