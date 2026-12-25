@@ -60,4 +60,11 @@ describe('getBuilderRuntimeSkills', () => {
 			expect(instructions).toContain(`## ${heading}\n`);
 		}
 	});
+
+	it('uses active OpenAI model IDs in sub-agents inline model examples', () => {
+		const instructions = instructionsOf('agent-builder-sub-agents');
+
+		expect(instructions).toContain('openai/gpt-6.1-terra');
+		expect(instructions).not.toMatch(/gpt-4o-mini|gpt-4\.1-mini/);
+	});
 });
