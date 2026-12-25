@@ -1,0 +1,62 @@
+---
+import { N8nIcon } from '@n8n/design-system';
+import type { HTMLAttributes } from 'astro/types';
+
+interface Props extends HTMLAttributes<'h2'> {
+	level: 1 | 2 | 3 | 4 | 5 | 6;
+	id: string;
+}
+
+const { level, id, ...attributes } = Astro.props;
+const Tag = `h${level}` as const;
+---
+
+<Tag {...attributes} id={id} class:list={["docs-heading", Astro.props.class]}>
+  <a class="heading-anchor" href={`#${id}`} aria-label="Link to this section">
+    <N8nIcon icon="link" size="medium" />
+  </a>
+  <slot />
+</Tag>
+
+<style lang="scss" scoped>
+  @use "@n8n/design-system/css/mixins/_focus.scss" as focus;
+  .docs-heading {
+    position:relative;
+    &:active {
+      color:inherit;
+    }
+  }
+
+  .heading-anchor {
+    position:absolute;
+    left:calc(var(--spacing--lg) * -1);
+    width:var(--spacing--lg);
+    inset-block:0;
+    display:grid;
+    place-items:center;
+    text-decoration: none;
+    opacity: 0;
+    border-radius:var(--radius--full);
+    border:1px solid transparent;
+
+    &:focus-visible {
+      @include focus.focus-ring-with-border;
+    }
+
+    > span {
+      color: var(--text-color--subtle);
+      font-size:70%;
+    }
+  }
+
+  .docs-heading:hover > .heading-anchor,
+  .heading-anchor:focus-visible {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .heading-anchor {
+      opacity: 1;
+    }
+  }
+</style>
