@@ -27,6 +27,7 @@ import { computed, ref, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { useCreateMcpServerDialog } from '../composables/useCreateMcpServerDialog';
+import { useMcpServerNaming } from '../mcp-servers.naming';
 import { useMcpServerSlugField } from '../composables/useMcpServerSlugField';
 import { createMcpServer } from '../mcp-servers.api';
 import { MCP_SERVER_VIEW } from '../mcp-servers.constants';
@@ -34,6 +35,7 @@ import { getMcpServerPermissions } from '../mcp-servers.permissions';
 import McpServerSlugField from './McpServerSlugField.vue';
 
 const i18n = useI18n();
+const naming = useMcpServerNaming();
 const route = useRoute();
 const router = useRouter();
 const rootStore = useRootStore();
@@ -145,7 +147,7 @@ async function onCreate() {
 <template>
 	<N8nDialog
 		:open="dialog.state.open"
-		:header="i18n.baseText('mcpServers.create.title')"
+		:header="naming.text('createTitle')"
 		:aria-description="i18n.baseText('mcpServers.create.ariaDescription')"
 		size="medium"
 		data-test-id="create-mcp-server-dialog"

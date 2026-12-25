@@ -21,8 +21,10 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { onMounted, ref } from 'vue';
 
 import { getMcpServersSettings, updateMcpServersSettings } from '../mcp-servers.api';
+import { useMcpServerNaming } from '../mcp-servers.naming';
 
 const i18n = useI18n();
+const naming = useMcpServerNaming();
 const toast = useToast();
 const telemetry = useTelemetry();
 const rootStore = useRootStore();
@@ -70,7 +72,7 @@ async function saveEnabled(enabled: boolean) {
 }
 
 onMounted(async () => {
-	documentTitle.set(i18n.baseText('settings.mcpServers'));
+	documentTitle.set(naming.text('settingsTitle'));
 	await loadSettings();
 });
 </script>
@@ -78,7 +80,7 @@ onMounted(async () => {
 <template>
 	<N8nSettingsLayout :class="$style.layout" data-test-id="mcp-servers-settings">
 		<N8nSettingsPageHeader
-			:title="i18n.baseText('settings.mcpServers')"
+			:title="naming.text('settingsTitle')"
 			:description="i18n.baseText('settings.mcpServers.description')"
 			:show-docs-link="false"
 		>
@@ -95,7 +97,7 @@ onMounted(async () => {
 		<N8nSettingsSection v-else-if="settings">
 			<N8nSettingsRowGroup>
 				<N8nSettingsEnableRow
-					:title="i18n.baseText('settings.mcpServers.enable.label')"
+					:title="naming.text('settingsEnableLabel')"
 					:description="i18n.baseText('settings.mcpServers.enable.description')"
 					:enabled="settings.enabled"
 					:disabled="isSaving"

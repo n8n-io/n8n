@@ -27,6 +27,7 @@ import { useRouter } from 'vue-router';
 
 import { listMcpServers } from '../mcp-servers.api';
 import { MCP_SERVERS_DOCS_URL, PROJECT_MCP_SERVERS } from '../mcp-servers.constants';
+import { useMcpServerNaming } from '../mcp-servers.naming';
 
 export type McpServerMenuAction = 'rename' | 'copy-share-link' | 'copy-url' | 'delete';
 
@@ -54,6 +55,7 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+const naming = useMcpServerNaming();
 const router = useRouter();
 const rootStore = useRootStore();
 const latestFetch = useLatestFetch();
@@ -131,7 +133,7 @@ const breadcrumbItems = computed<PathItem[]>(() => [
 	},
 	{
 		id: PROJECT_MCP_SERVERS,
-		label: i18n.baseText('mcpServers.tab'),
+		label: naming.text('tab'),
 		href: router.resolve(mcpListRoute.value).href,
 	},
 ]);
@@ -142,7 +144,7 @@ const switcherOptions = computed<Array<DropdownMenuItemProps<string>>>(() => {
 		return [
 			{
 				id: EMPTY_OPTION_ID,
-				label: i18n.baseText('mcpServers.server.header.switcher.empty'),
+				label: naming.text('switcherEmpty'),
 				disabled: true,
 			},
 		];
@@ -201,7 +203,7 @@ function onBreadcrumbSelect(item: PathItem) {
 							placement="bottom-start"
 							searchable
 							:search-placeholder="i18n.baseText('generic.search')"
-							:empty-text="i18n.baseText('mcpServers.list.noResults')"
+							:empty-text="naming.text('listNoResults')"
 							data-test-id="mcp-server-header-switcher"
 							@search="onSwitcherSearch"
 							@select="onSwitcherSelect"
@@ -227,7 +229,7 @@ function onBreadcrumbSelect(item: PathItem) {
 								<div :class="$style.switcherFooter">
 									<N8nDropdownMenuItem
 										id="__new_mcp_server__"
-										:label="i18n.baseText('mcpServers.server.header.switcher.newServer')"
+										:label="naming.text('switcherNew')"
 										:icon="{ type: 'icon', value: 'plus' }"
 										test-id="mcp-server-header-new-server"
 										@select="emit('create-server')"

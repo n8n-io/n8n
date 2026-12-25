@@ -397,3 +397,7 @@ export interface WorkflowDocument {
  * it, the component uses the document that it injects.
  */
 export type UseWorkflowDocument = (options?: { provide?: boolean }) => WorkflowDocument;
+
+// Experiment cleanup (176_custom_mcp_server_naming)
+export type CustomMcpServerNamingVariant = 'control' | 'mcp_toolkit' | 'mcp';
+// EOF Experiment cleanup

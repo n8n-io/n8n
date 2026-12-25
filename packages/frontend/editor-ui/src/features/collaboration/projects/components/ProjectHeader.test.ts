@@ -48,7 +48,8 @@ const mcpServers = vi.hoisted(() => ({ enabled: true, openCreateMcpServerDialog:
 vi.mock('@/experiments/customMcpServers/customMcpServersEnabled', () => ({
 	customMcpServersEnabled: () => mcpServers.enabled,
 }));
-vi.mock('@n8n/frontend-module-mcp-servers', () => ({
+vi.mock('@n8n/frontend-module-mcp-servers', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/frontend-module-mcp-servers')>()),
 	useOpenCreateMcpServerDialog: () => mcpServers.openCreateMcpServerDialog,
 }));
 

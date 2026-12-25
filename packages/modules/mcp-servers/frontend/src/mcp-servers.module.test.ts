@@ -134,6 +134,15 @@ describe('McpServersModule', () => {
 			});
 		});
 
+		it('updates tab and settings labels from the naming experiment capability', () => {
+			setUp({ flag: true, enabled: true, globalScopes: ['mcpServer:manage'] });
+			capabilityRegistry.provide(capabilities.customMcpServerNamingVariant, () => 'mcp_toolkit');
+
+			expect(overviewTab?.label).toBe('MCP Toolkits');
+			expect(projectTab?.label).toBe('MCP Toolkits');
+			expect(settingsPage()?.label).toBe('MCP toolkits');
+		});
+
 		it('shows the tabs only when both the flag and the admin switch are on', () => {
 			setUp({ flag: true, enabled: true, scopes: ['mcpServer:list'] });
 			expect(overviewTab?.available?.()).toBe(true);

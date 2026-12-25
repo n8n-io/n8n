@@ -18,9 +18,11 @@ import { useCreateMcpServerDialog } from '../composables/useCreateMcpServerDialo
 import { useMcpServerUrl } from '../composables/useMcpServerUrl';
 import { listMcpServers } from '../mcp-servers.api';
 import { MCP_SERVER_VIEW } from '../mcp-servers.constants';
+import { useMcpServerNaming } from '../mcp-servers.naming';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
 
 const i18n = useI18n();
+const naming = useMcpServerNaming();
 const route = useRoute();
 const router = useRouter();
 const rootStore = useRootStore();
@@ -126,15 +128,15 @@ function openServer(server: McpServerListItem) {
 		<template #empty>
 			<N8nEmptyState
 				:icon="emptyStateIcon"
-				:heading="i18n.baseText('mcpServers.empty.heading')"
-				:description="i18n.baseText('mcpServers.empty.description')"
+				:heading="naming.text('emptyHeading')"
+				:description="naming.text('emptyDescription')"
 				data-test-id="mcp-servers-empty-state"
 			>
 				<template v-if="canCreate" #additionalContent>
 					<N8nButton
 						variant="solid"
 						size="large"
-						:label="i18n.baseText('mcpServers.create.button')"
+						:label="naming.text('createButton')"
 						data-test-id="mcp-servers-empty-create"
 						@click="createDialog.open(projectId)"
 					/>
@@ -146,7 +148,7 @@ function openServer(server: McpServerListItem) {
 				<N8nInput
 					v-model="search"
 					:class="$style.search"
-					:placeholder="i18n.baseText('mcpServers.list.search')"
+					:placeholder="naming.text('listSearch')"
 					size="medium"
 					clearable
 					data-test-id="mcp-servers-search"
@@ -171,7 +173,7 @@ function openServer(server: McpServerListItem) {
 					color="text-light"
 					data-test-id="mcp-servers-no-results"
 				>
-					{{ i18n.baseText('mcpServers.list.noResults') }}
+					{{ naming.text('listNoResults') }}
 				</N8nText>
 			</div>
 		</template>

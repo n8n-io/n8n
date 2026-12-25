@@ -11,6 +11,13 @@ export {
 } from './mcp-servers.constants';
 export { useOpenCreateMcpServerDialog } from './composables/useCreateMcpServerDialog';
 export { listMcpServers } from './mcp-servers.api';
+// Experiment cleanup (176_custom_mcp_server_naming)
+export {
+	MCP_SERVER_NAMING_KEYS,
+	getMcpServerNamingKey,
+	type McpServerNamingSurface,
+} from './mcp-servers.naming';
+// EOF Experiment cleanup
 
 // Lazy, so the shell's eager import of this entry keeps the view out of the boot chunk.
 export const loadMcpServerView = async () => (await import('./views/McpServerView.vue')).default;

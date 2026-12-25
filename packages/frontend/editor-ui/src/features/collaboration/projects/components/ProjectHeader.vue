@@ -40,6 +40,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { useCreateApp } from '@n8n/frontend-module-apps';
 import { useOpenCreateMcpServerDialog } from '@n8n/frontend-module-mcp-servers';
+import { useCustomMcpServerNaming } from '@/experiments/customMcpServers/customMcpServerNaming';
 import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
 
 // Lazy, so the badges and their preview code stay out of the boot chunk.
@@ -56,6 +57,7 @@ const telemetry = useTelemetry();
 const { createAgent } = useCreateAgent();
 const { createApp } = useCreateApp();
 const openCreateMcpServerDialog = useOpenCreateMcpServerDialog();
+const mcpServerNaming = useCustomMcpServerNaming();
 const usersStore = useUsersStore();
 const favoritesStore = useFavoritesStore();
 
@@ -282,7 +284,7 @@ const createAppButton = computed(() => ({
 const isCustomMcpServersEnabled = computed(() => customMcpServersEnabled());
 const createMcpServerButton = computed(() => ({
 	value: ACTION_TYPES.MCP_SERVER,
-	label: i18n.baseText('mcpServers.create.button'),
+	label: mcpServerNaming.text('createButton'),
 	icon: sourceControlStore.preferences.branchReadOnly ? ('lock' as IconName) : undefined,
 	size: 'mini' as const,
 	// On Overview the dialog lets the builder pick a project, so the check uses the home project.
@@ -415,7 +417,7 @@ const menu = computed(() => {
 	if (isCustomMcpServersEnabled.value && selectedMainButtonType.value !== ACTION_TYPES.MCP_SERVER) {
 		items.push({
 			value: ACTION_TYPES.MCP_SERVER,
-			label: i18n.baseText('mcpServers.create.button'),
+			label: mcpServerNaming.text('createButton'),
 			disabled: createMcpServerButton.value.disabled,
 		});
 	}
