@@ -1,0 +1,372 @@
+.github/scripts/workflow-validation.test.mjs
+  h_ccd48d8f60042b 797-837
+.github/workflows/ci-pull-requests.yml
+  h_ccd48d8f60042b 191,336-338,340,375,399
+.github/workflows/test-e2e-reusable.yml
+  h_ccd48d8f60042b 45-48,83-84,90-91,100-105,138-145,152-163,166,177,213-220,231-233,295-315
+docs/generated/postgres-schema/README.md
+  h_ccd48d8f60042b 448
+docs/generated/postgres-schema/public.knowledge_collection.md
+  h_ccd48d8f60042b 15,23,33,57
+docs/generated/postgres-schema/public.project.md
+  h_ccd48d8f60042b 55
+docs/generated/sqlite-schema/README.md
+  h_ccd48d8f60042b 430
+docs/generated/sqlite-schema/knowledge_collection.md
+  h_ccd48d8f60042b 9,26,34,61
+docs/generated/sqlite-schema/project.md
+  h_ccd48d8f60042b 61
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/golden.json
+  h_ccd48d8f60042b 6,3472-3483,7700-7715
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/graphql-document.test.ts
+  h_ccd48d8f60042b 5,90-107
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/graphql.test.ts
+  h_ccd48d8f60042b 36-44,112-174
+packages/@n8n/ai-gym-ts/src/providers/linear/conformance-allowed.ts
+  h_ccd48d8f60042b 131-136
+packages/@n8n/ai-gym-ts/src/providers/linear/conformance.ts
+  h_ccd48d8f60042b 228
+packages/@n8n/ai-gym-ts/src/providers/linear/graphql-document.ts
+  h_ccd48d8f60042b 150-167,287-312
+packages/@n8n/ai-gym-ts/src/providers/linear/graphql.ts
+  h_ccd48d8f60042b 21,135,327-328,339,360-362,364-365,434-452,509-519,576
+packages/@n8n/ai-gym-ts/src/providers/linear/node-queries.ts
+  h_ccd48d8f60042b 13-15
+packages/@n8n/api-types/src/agents/__tests__/agent-json-config.schema.test.ts
+  h_ccd48d8f60042b 3,1789-1809
+packages/@n8n/api-types/src/agents/__tests__/sanitize-agent-json-config.test.ts
+  h_ccd48d8f60042b 23-35
+packages/@n8n/api-types/src/agents/agent-json-config.schema.ts
+  h_ccd48d8f60042b 440-448,457-469,1161
+packages/@n8n/api-types/src/dto/index.ts
+  h_ccd48d8f60042b 961
+packages/@n8n/api-types/src/dto/promotions/promotion-environment.dto.ts
+  h_ccd48d8f60042b 262-265
+packages/@n8n/api-types/src/schemas/agent-safe-testing.schema.ts
+  h_ccd48d8f60042b 186-187
+packages/@n8n/backend-common/src/index.ts
+  h_ccd48d8f60042b 25
+packages/@n8n/backend-common/src/locking/lock-service.interface.ts
+  h_ccd48d8f60042b 11
+packages/@n8n/cli/docs/commands/promotions.md
+  h_ccd48d8f60042b 301-309,1266-1279
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  h_ccd48d8f60042b 383-397
+packages/@n8n/cli/src/__tests__/promotion-environment-leave-warnings.test.ts
+  h_ccd48d8f60042b 1-99
+packages/@n8n/cli/src/base-command.ts
+  h_ccd48d8f60042b 148-158
+packages/@n8n/cli/src/client.ts
+  h_ccd48d8f60042b 278-280,514,544-546
+packages/@n8n/cli/src/commands/promotion-environment/add-project.ts
+  h_ccd48d8f60042b 25-27
+packages/@n8n/cli/src/commands/promotion-environment/delete.ts
+  h_ccd48d8f60042b 7,18-19,23
+packages/@n8n/cli/src/commands/promotion-environment/remove-project.ts
+  h_ccd48d8f60042b 7,23-27,31
+packages/@n8n/db/src/migrations/common/1798026468000-RequireProjectOnKnowledgeCollection.ts
+  h_ccd48d8f60042b 1-132
+packages/@n8n/db/src/migrations/sqlite/1798026468000-RequireProjectOnKnowledgeCollection.ts
+  h_ccd48d8f60042b 1-11
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  h_ccd48d8f60042b 5496
+packages/cli/src/events/maps/relay.event-map.ts
+  h_ccd48d8f60042b 2211-2212
+packages/cli/src/events/relays/log-streaming.event-relay.ts
+  h_ccd48d8f60042b 2714,2726
+packages/cli/src/modules/agents/__tests__/agent-knowledge.controller.test.ts
+  h_ccd48d8f60042b 86-91
+packages/cli/src/modules/agents/__tests__/agent-knowledge.service.test.ts
+  h_ccd48d8f60042b 16,35,78,82-84,86-99,108,118,144-146,268,271,282-285,303-306,331,348,374
+packages/cli/src/modules/agents/__tests__/agent-test-run.controller.test.ts
+  h_ccd48d8f60042b 349-352
+packages/cli/src/modules/agents/__tests__/agent-test-run.service.test.ts
+  h_ccd48d8f60042b 83,802-885
+packages/cli/src/modules/agents/agent-knowledge.controller.ts
+  h_ccd48d8f60042b 90-95
+packages/cli/src/modules/agents/agent-knowledge.service.ts
+  h_ccd48d8f60042b 22-25,31,57,64,69-70,72-74,81-85,104-105,115-116,127-128,195,217,222,229
+packages/cli/src/modules/agents/agent-test-run.service.ts
+  h_ccd48d8f60042b 41-44,324,356,526,530,535-550,557,570,575-576,600
+packages/cli/src/modules/agents/simulation/__tests__/held-action-commit.service.test.ts
+  h_ccd48d8f60042b 30-33,704,727,777,1044-1077,1089,1094,1096,1102,1104,1108-1109,1120-1181,1210-1229,1247
+packages/cli/src/modules/agents/simulation/__tests__/redis-simulation-world-store.integration.test.ts
+  h_ccd48d8f60042b 2,4,30,66,79,154,192,204,225-253
+packages/cli/src/modules/agents/simulation/__tests__/redis-simulation-world-store.test.ts
+  h_ccd48d8f60042b 1,21,28,32
+packages/cli/src/modules/agents/simulation/__tests__/simulation-world-store.test.ts
+  h_ccd48d8f60042b 88-107
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-world-across-mains.integration.test.ts
+  h_ccd48d8f60042b 2-4,6-8,40-51
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-world-across-mains.suite.ts
+  h_ccd48d8f60042b 44-45,47-48,51,69,71,215-218,1220-1223,1533-1997
+packages/cli/src/modules/agents/simulation/__tests__/test-world-node-parameters.test.ts
+  h_ccd48d8f60042b 10,47,64,185-188,191,230-245
+packages/cli/src/modules/agents/simulation/held-action-commit.service.ts
+  h_ccd48d8f60042b 36-38,84-98,158-159,162-163,182,186,196,215-217,222,224-227,231,239,241,243-268,272,276-281,283,297-298,301-302,333-335,343-346,349
+packages/cli/src/modules/agents/simulation/redis-simulation-world-store.ts
+  h_ccd48d8f60042b 3,21-23,84-94,105-106,119-123,156,210-236,279
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  h_ccd48d8f60042b 6,86-113,122,169-170,234-341,746,854-860,883-886,926-928,1102,1393-1394,1520-1523
+packages/cli/src/modules/agents/simulation/simulation-session.ts
+  h_ccd48d8f60042b 201-202,263-272,278-279,469,472,507,518
+packages/cli/src/modules/agents/simulation/simulation-world-store.ts
+  h_ccd48d8f60042b 3-4,66-92,110-111,114-116,151-155,193-216,243-246
+packages/cli/src/modules/agents/simulation/test-world-node-parameters.service.ts
+  h_ccd48d8f60042b 170-171
+packages/cli/src/modules/apps/bindings/__tests__/app-workflow.adapter.test.ts
+  h_ccd48d8f60042b 441-459
+packages/cli/src/modules/apps/bindings/app-workflow.adapter.ts
+  h_ccd48d8f60042b 481
+packages/cli/src/modules/knowledge/AGENTS.md
+  h_ccd48d8f60042b 19-37
+packages/cli/src/modules/knowledge/collections/__tests__/knowledge-collection-catalog.service.test.ts
+  h_ccd48d8f60042b 5,11-17,85,347-416,433,445,456,465,471,494,588,728,743,1157
+packages/cli/src/modules/knowledge/collections/__tests__/knowledge-collection-file.service.test.ts
+  h_ccd48d8f60042b 11,13-16,94-98,385,388,391,398,563-635,845
+packages/cli/src/modules/knowledge/collections/knowledge-collection-catalog.service.ts
+  h_ccd48d8f60042b 177-221,507
+packages/cli/src/modules/knowledge/collections/knowledge-collection-file.service.ts
+  h_ccd48d8f60042b 8,15,25,61-75,119,121-124,144-148,155-156,162-201,203-216,218,228,267-271,295,305-306,324-332,334-337,354-360,362,365,370,387-388,395-398,403,421,425-426,436,445-446,452-454,458-460,464,475-493,496-521,526,537-548,575-579,581
+packages/cli/src/modules/knowledge/entities/knowledge-collection.entity.ts
+  h_ccd48d8f60042b 7-8,10-12,19,35-36,42-43
+packages/cli/src/modules/knowledge/entities/knowledge-file.entity.ts
+  h_ccd48d8f60042b 7-9
+packages/cli/src/modules/knowledge/files/__tests__/knowledge-file-cleanup.service.test.ts
+  h_ccd48d8f60042b 54,64-67,74-76,79-82,87,92,94,108
+packages/cli/src/modules/knowledge/files/__tests__/knowledge-file.service.test.ts
+  h_ccd48d8f60042b 14,21,28,190-191,196,208,216-217,222,234-238,252-256,954-968,1139-1157
+packages/cli/src/modules/knowledge/files/__tests__/knowledge-own-file-reader.service.test.ts
+  h_ccd48d8f60042b 1-160
+packages/cli/src/modules/knowledge/files/__tests__/knowledge-own-files.service.test.ts
+  h_ccd48d8f60042b 1-533
+packages/cli/src/modules/knowledge/files/__tests__/knowledge-storage-usage.service.test.ts
+  h_ccd48d8f60042b 33,108-122,133,141-146,148,333-347
+packages/cli/src/modules/knowledge/files/knowledge-file-cleanup.service.ts
+  h_ccd48d8f60042b 17,32-35,37-42
+packages/cli/src/modules/knowledge/files/knowledge-file.service.ts
+  h_ccd48d8f60042b 23-24,30,108-109,114,261-279,282,290-291,293,427-439,444,448-449
+packages/cli/src/modules/knowledge/files/knowledge-own-file-reader.service.ts
+  h_ccd48d8f60042b 1-112
+packages/cli/src/modules/knowledge/files/knowledge-own-files.service.ts
+  h_ccd48d8f60042b 1-253
+packages/cli/src/modules/knowledge/files/knowledge-storage-usage.service.ts
+  h_ccd48d8f60042b 36,94-95,97,102,174-195,203-207
+packages/cli/src/modules/knowledge/repositories/__tests__/knowledge-file-cleanup.repository.test.ts
+  h_ccd48d8f60042b 30-54
+packages/cli/src/modules/knowledge/repositories/knowledge-collection-file.repository.ts
+  h_ccd48d8f60042b 33-38
+packages/cli/src/modules/knowledge/repositories/knowledge-collection.repository.ts
+  h_ccd48d8f60042b 11,52-53,58-93,136,156,314-353,431-440,446,496-501,508,521
+packages/cli/src/modules/knowledge/repositories/knowledge-file-cleanup.repository.ts
+  h_ccd48d8f60042b 6,12,18,22-55
+packages/cli/src/modules/knowledge/repositories/knowledge-file.repository.ts
+  h_ccd48d8f60042b 77-81
+packages/cli/src/modules/knowledge/retrieval/__tests__/knowledge-retrieval.service.test.ts
+  h_ccd48d8f60042b 3,19,25,34,39-40,44,61,88,99,117,139
+packages/cli/src/modules/knowledge/retrieval/__tests__/mirror.service.test.ts
+  h_ccd48d8f60042b 12-13,34-38,40-41,44,47-55,144,150,161,185-186,194-195,203,210,219-223,234-251,260-265,350-352,365,370,374,381,391-392,398,438,456-458,479-480,486,510-512,539-541,558-560,574-576,592-594,603-604,609,636-638,735,835,839-840,843
+packages/cli/src/modules/knowledge/retrieval/knowledge-retrieval.service.ts
+  h_ccd48d8f60042b 3,28,41,63,68-71
+packages/cli/src/modules/knowledge/retrieval/mirror.service.ts
+  h_ccd48d8f60042b 13,139,244,246,250-251,253-262,268,272-280,284,290,462
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  h_ccd48d8f60042b 81-84,103-106,462,807,810,815-821,832,857-859,877-878,909-958,960,963,967,977-983,996,998,1005-1006,1044,1050,1055,1135-1138,1140,1142-1198,1209,1212-1213,1236-1237,1243-1482
+packages/cli/src/modules/promotions.ee/__tests__/promotion-commit-message.test.ts
+  h_ccd48d8f60042b 4,135,140-141
+packages/cli/src/modules/promotions.ee/__tests__/promotion-environments.service.test.ts
+  h_ccd48d8f60042b 172,786
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review.repository.integration.test.ts
+  h_ccd48d8f60042b 228,232-235,256,259-265
+packages/cli/src/modules/promotions.ee/database/repositories/promotion-review.repository.ts
+  h_ccd48d8f60042b 178-191
+packages/cli/src/modules/promotions.ee/promotion-checkout-cleanup.service.ts
+  h_ccd48d8f60042b 56-64,218,223
+packages/cli/src/modules/promotions.ee/promotion-commit-message.ts
+  h_ccd48d8f60042b 93-94
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  h_ccd48d8f60042b 12,28-35,39,63,72,80-94,326-330,339-350,352,374,380,474,483,487,489-493,502,505,512,686-788
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  h_ccd48d8f60042b 79,148-149,155-159,540-576,588,596,602,608,611-615
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  h_ccd48d8f60042b 23,437,440-441,445,452-457,617,620,622,626,634-635
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/deletePromotionEnvironment.generated.yml
+  h_ccd48d8f60042b 8,21,23-28,41-42
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/removeProjectFromPromotionEnvironment.generated.yml
+  h_ccd48d8f60042b 8,27,29-34,47-48
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionEnvironmentWarningsPublicDto.generated.yml
+  h_ccd48d8f60042b 1-13
+packages/cli/test/integration/agents/agent-knowledge-cleanup.test.ts
+  h_ccd48d8f60042b 26-27,41-48,66-67,81-98,107,110-151,154-155,164-191,195,199-201,205-206,211,217-218,220-222,228-229,231
+packages/cli/test/integration/database/repositories/agent-collections-snapshot.repository.test.ts
+  h_ccd48d8f60042b 123,128
+packages/cli/test/integration/database/repositories/knowledge-collection-file.repository.test.ts
+  h_ccd48d8f60042b 68,77,103,106,109
+packages/cli/test/integration/knowledge/agent-own-files.api.test.ts
+  h_ccd48d8f60042b 1-341
+packages/cli/test/integration/knowledge/knowledge-collection-files.api.test.ts
+  h_ccd48d8f60042b 188-189
+packages/cli/test/integration/public-api/promotions.test.ts
+  h_ccd48d8f60042b 138-144,241-242,271-274,278-279,2232,2235,2485-2492,2494-2495,2642-2643,2649-2669,2784
+packages/cli/test/migration/1798026468000-require-project-on-knowledge-collection.test.ts
+  h_ccd48d8f60042b 1-182
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_ccd48d8f60042b 6523,6526-6527,6587,12511
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentCapabilitiesSection.test.ts
+  h_ccd48d8f60042b 1564-1585
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentToolConfigForm.test.ts
+  h_ccd48d8f60042b 286-323
+packages/frontend/editor-ui/src/features/agents/components/AgentCapabilitiesSection.vue
+  h_ccd48d8f60042b 33,402-406,414-417
+packages/frontend/editor-ui/src/features/agents/components/AgentToolConfigForm.vue
+  h_ccd48d8f60042b 35,37,405-407,435-440,442-447,490-496
+packages/frontend/editor-ui/src/features/agents/composables/useTestWorldNodeParameterLists.test.ts
+  h_ccd48d8f60042b 41,50,78-96
+packages/frontend/editor-ui/src/features/agents/composables/useTestWorldNodeParameterLists.ts
+  h_ccd48d8f60042b 1,4,48,50-53,75-76,78,83,94,103
+packages/frontend/editor-ui/src/features/agents/composables/useTestWorldValues.test.ts
+  h_ccd48d8f60042b 1-264
+packages/frontend/editor-ui/src/features/agents/composables/useTestWorldValues.ts
+  h_ccd48d8f60042b 1-104
+packages/frontend/editor-ui/src/features/agents/utils/testWorldValues.ts
+  h_ccd48d8f60042b 1-94
+packages/modules/inbox/frontend/README.md
+  h_ccd48d8f60042b 6-7,10-12
+packages/modules/inbox/frontend/src/inbox.store.test.ts
+  h_ccd48d8f60042b 2,53-55,67,99-110,158,276,308,323-324,332-333,336,352,372,432,434-435,437-442,450-451
+packages/modules/inbox/frontend/src/inbox.store.ts
+  h_ccd48d8f60042b 173,311,314,316,320,334-335,351
+packages/modules/inbox/frontend/src/reviews/WorkflowReviewDetail.test.ts
+  h_ccd48d8f60042b 81-88,90,94
+packages/modules/inbox/frontend/src/reviews/WorkflowReviewDetail.vue
+  h_ccd48d8f60042b 86-96
+packages/modules/inbox/frontend/src/self-healing/SelfHealingResultDetail.test.ts
+  h_ccd48d8f60042b 298-308
+packages/modules/inbox/frontend/src/self-healing/SelfHealingResultDetail.vue
+  h_ccd48d8f60042b 3,50,135-142
+packages/modules/inbox/frontend/src/views/InboxView.test.ts
+  h_ccd48d8f60042b 20,60,109-110,193,201-206,312-315,764-767,863,933-943,945-983
+packages/modules/inbox/frontend/src/views/InboxView.vue
+  h_ccd48d8f60042b 14,50,52,120-125,245-246,279
+packages/modules/promotions/frontend/src/components/PromotionEnvironmentRemoveDialog.vue
+  h_ccd48d8f60042b 24,49,74,76-80,91
+packages/modules/promotions/frontend/src/components/PromotionProjectChangeDialog.test.ts
+  h_ccd48d8f60042b 42,65,71,123,179-197
+packages/modules/promotions/frontend/src/components/PromotionProjectChangeDialog.vue
+  h_ccd48d8f60042b 28,42,67-72,110-115,122,128-143
+packages/modules/promotions/frontend/src/promotionsSettings.api.ts
+  h_ccd48d8f60042b 13,174,193
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  h_ccd48d8f60042b 193-194,500,553-573,634,734-801
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  h_ccd48d8f60042b 363-366,370-390,396,398,403-409,415-417,426-431,455,492,504-517
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.test.ts
+  h_ccd48d8f60042b 101
+packages/quality/environments/containers/resource-tracker.ts
+  h_ccd48d8f60042b 102,112-117
+packages/quality/environments/containers/tests/resource-tracker.test.ts
+  h_ccd48d8f60042b 30-69
+packages/quality/testing/fault-harness/README.md
+  h_ccd48d8f60042b 55,57,180
+packages/quality/testing/fault-harness/src/cli/manifest.test.ts
+  h_ccd48d8f60042b 1,10-13
+packages/quality/testing/fault-harness/src/fixture.ts
+  h_ccd48d8f60042b 9-13
+packages/quality/testing/fault-harness/src/hooks/catalogue.test.ts
+  h_ccd48d8f60042b 1-3,5,7,9-10,16-28
+packages/quality/testing/fault-harness/src/hooks/catalogue.ts
+  h_ccd48d8f60042b 11-13,15-19,21-36
+packages/quality/testing/fault-harness/src/hooks/install.docker.test.ts
+  h_ccd48d8f60042b 1-60
+packages/quality/testing/fault-harness/src/hooks/spec.ts
+  h_ccd48d8f60042b 8-14
+packages/quality/testing/fault-harness/src/index.ts
+  h_ccd48d8f60042b 3,6-15
+packages/quality/testing/fault-harness/src/n8n-client.ts
+  h_ccd48d8f60042b 59-63,71
+packages/quality/testing/fault-harness/src/probes.test.ts
+  h_ccd48d8f60042b 1-37
+packages/quality/testing/fault-harness/src/probes.ts
+  h_ccd48d8f60042b 10-11,73,75-81
+packages/quality/testing/fault-harness/src/process.ts
+  h_ccd48d8f60042b 76-93
+packages/quality/testing/fault-harness/src/stack.test.ts
+  h_ccd48d8f60042b 71-81
+packages/quality/testing/fault-harness/src/stack.ts
+  h_ccd48d8f60042b 40-43,104,181-184
+packages/quality/testing/fault-harness/src/workflows.ts
+  h_ccd48d8f60042b 33-45
+packages/quality/testing/playwright/docs/ORCHESTRATION.md
+  h_ccd48d8f60042b 5-46,67-68,176,218,238
+packages/quality/testing/playwright/package.json
+  h_ccd48d8f60042b 87
+packages/quality/testing/playwright/quality-config.ts
+  h_ccd48d8f60042b 19-20,26
+packages/quality/testing/playwright/scripts/deferred-currents.mjs
+  h_ccd48d8f60042b 1-77
+packages/quality/testing/playwright/scripts/devhub-scheduler.mjs
+  h_ccd48d8f60042b 1-132
+packages/quality/testing/playwright/scripts/devhub-scheduler.test.mjs
+  h_ccd48d8f60042b 1-79
+packages/quality/testing/playwright/scripts/distribute-tests.mjs
+  h_ccd48d8f60042b 34,40,209-218,338,342-365,381-388,407-409,417,435,438
+packages/quality/testing/playwright/scripts/distribute-tests.test.mjs
+  h_ccd48d8f60042b 2,251-357,433-453
+packages/quality/testing/playwright/scripts/distribution-counter-reporter.test.ts
+  h_ccd48d8f60042b 63,79
+packages/quality/testing/playwright/scripts/distribution-counter-reporter.ts
+  h_ccd48d8f60042b 62-63,94-99
+packages/quality/testing/playwright/scripts/fixtures/scheduler-offline.cjs
+  h_ccd48d8f60042b 1-72
+packages/quality/testing/playwright/scripts/scheduled-playwright.mjs
+  h_ccd48d8f60042b 1-56
+packages/quality/testing/playwright/scripts/scheduled-playwright.test.mjs
+  h_ccd48d8f60042b 1-144
+packages/quality/testing/playwright/scripts/shard-provider.mjs
+  h_ccd48d8f60042b 1-147
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/ecs-style-stop-runner-gone.spec.ts
+  h_ccd48d8f60042b 1-128
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/ecs-style-stop.spec.ts
+  h_ccd48d8f60042b 1-124
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/fetched-before-lock.spec.ts
+  h_ccd48d8f60042b 1-86
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/scenarios.json
+  h_ccd48d8f60042b 1-92
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/stalled-success-leak.spec.ts
+  h_ccd48d8f60042b 1-130
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/worker-drain-dequeued-after-stop.spec.ts
+  h_ccd48d8f60042b 1-122
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/worker-drain-detached-subworkflow.spec.ts
+  h_ccd48d8f60042b 1-125
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/worker-drain-enqueued-error-workflow.spec.ts
+  h_ccd48d8f60042b 1-112
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/worker-drain-fetched-job.spec.ts
+  h_ccd48d8f60042b 1-111
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/worker-drain-long-task.spec.ts
+  h_ccd48d8f60042b 1-107
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/worker-drain-own-error-workflow.spec.ts
+  h_ccd48d8f60042b 1-120
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/worker-drain-pending-task-request.spec.ts
+  h_ccd48d8f60042b 1-100
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/worker-drain-rejected-run.spec.ts
+  h_ccd48d8f60042b 1-90
+patches/playwright@1.66.0.patch
+  h_ccd48d8f60042b 1-193
+pnpm-lock.yaml
+  h_ccd48d8f60042b 1241,1579,4285,7238,7253,11552-11554,29430,30267,30320,32146,32831,34341,34345,34360,34364,42152,45392,45420
+pnpm-workspace.yaml
+  h_ccd48d8f60042b 602
+turbo.json
+  h_ccd48d8f60042b 205,253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "efb19799f0e8dc106af2705f8985162a0f9761dc",
+  "prompts": {},
+  "humans": {
+    "h_ccd48d8f60042b": {
+      "author": "Jessie Auguste <jessie.auguste@n8n.io>"
+    }
+  }
+}

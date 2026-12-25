@@ -1,0 +1,19 @@
+docs/backend/lifecycle.md
+  s_de2d00654ee551::t_553965b2371e7f 34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5d35552015de0cc0bdc2f7d64d0968bf1dc2a4be",
+  "prompts": {},
+  "sessions": {
+    "s_de2d00654ee551": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7d75c707-a8d8-4b66-910e-34522c7a1f74",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jessie Auguste <jessie.auguste@n8n.io>"
+    }
+  }
+}

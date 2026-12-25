@@ -1,0 +1,16 @@
+packages/core/src/observability/tracing/__tests__/span-sampling.test.ts
+  h_ff37051c4f3725 231-234,238-249
+packages/core/src/observability/tracing/span-sampling.ts
+  h_ff37051c4f3725 44-46,138-139,158-163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3ef051f1a5096563eb547df1d7724c6e204daf58",
+  "prompts": {},
+  "humans": {
+    "h_ff37051c4f3725": {
+      "author": "Jani Jez <jani.jez@n8n.io>"
+    }
+  }
+}

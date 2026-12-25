@@ -1,0 +1,18 @@
+packages/cli/src/__tests__/license-renewal-grace.test.ts
+  h_ccd48d8f60042b 1-336
+packages/cli/src/__tests__/license.test.ts
+  h_ccd48d8f60042b 5-10,592-596,775,782-786,867,931,947-949,988-990,1007-1009,1063,1068,1084-1086,1114-1116,1135-1137,1165,1169-1171,1182-1184,1204-1206,1215-1220,1226,1239-1241,1262-1267,1272,1329,1331,1353,1355-1357,1409,1412,1433,1436-1438,1459,1462-1464
+packages/cli/src/license.ts
+  h_ccd48d8f60042b 108-110,169,196,427-434,503-505,528-536
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f4314178e17ebb271fe408607bd083e30ddc8a03",
+  "prompts": {},
+  "humans": {
+    "h_ccd48d8f60042b": {
+      "author": "Jessie Auguste <jessie.auguste@n8n.io>"
+    }
+  }
+}

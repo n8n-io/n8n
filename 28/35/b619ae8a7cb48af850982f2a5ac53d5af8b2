@@ -1,0 +1,33 @@
+.github/WORKFLOWS.md
+  s_5444d30367b8ed::t_53493baaef51ec 901
+.github/workflows/test-fault-harness-nightly.yml
+  s_5444d30367b8ed::t_c425642edbf3c2 1-70
+packages/quality/testing/fault-harness/README.md
+  s_5444d30367b8ed::t_99cd258ae3e488 30,35-36,183
+packages/quality/testing/fault-harness/src/cli/manifest.ts
+  s_5444d30367b8ed::t_ab385faf4ee630 30-31
+packages/quality/testing/fault-harness/src/cli/run.test.ts
+  s_5444d30367b8ed::t_68d26de5f13d68 5,50-66,94,97,106
+packages/quality/testing/fault-harness/src/cli/run.ts
+  s_5444d30367b8ed::t_b7a01e708def26 7,13,19,32,48,95-102,134
+packages/quality/testing/fault-harness/src/hooks/install.docker.test.ts
+  s_5444d30367b8ed::t_208d69aad550b6 10,17-22,26-35,37-60
+turbo.json
+  s_5444d30367b8ed::t_c7588327db9947 205,253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2835b619ae8a7cb48af850982f2a5ac53d5af8b2",
+  "prompts": {},
+  "sessions": {
+    "s_5444d30367b8ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "398b02e3-623e-41c2-a839-01f03907645e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
