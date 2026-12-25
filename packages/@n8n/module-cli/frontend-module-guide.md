@@ -336,6 +336,17 @@ routes: [
 If `meta.middleware` has no `'custom'` entry, the route resolves. The state of the module then
 makes no difference.
 
+### Routes that read a feature flag
+
+A `beforeEnter` guard that reads a PostHog flag can run before the flags arrive. When the login
+response has no flags, the PostHog SDK sends them later, and until then each flag reads as off.
+Set `meta.waitForFeatureFlags: true` on the route. The global guard of the shell then waits for
+pending flags, at most 3 seconds, before `beforeEnter` runs.
+
+Do not wait in `beforeEnter` itself. Vue Router does not cancel the redirect of a guard when a
+newer navigation starts during the wait, so a late redirect can replace the page that the person
+opened since. After the global guard, Vue Router cancels the old navigation as it should.
+
 ### Placeholder page for licensed features
 
 An unlicensed module is inactive, so its settings links and routes disappear. To show a paywall

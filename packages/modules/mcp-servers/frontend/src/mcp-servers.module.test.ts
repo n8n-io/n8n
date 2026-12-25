@@ -162,6 +162,24 @@ describe('McpServersModule', () => {
 	});
 
 	describe('routes', () => {
+		it('makes the shell wait for late feature flags before each route guard', () => {
+			const guarded = (McpServersModule.routes ?? []).filter(
+				(candidate) => 'beforeEnter' in candidate,
+			);
+
+			expect(guarded.map((candidate) => candidate.name)).toEqual([
+				MCP_SERVERS_SETTINGS_VIEW,
+				MCP_SERVERS_LIST_VIEW,
+				PROJECT_MCP_SERVERS,
+				MCP_SERVER_VIEW,
+				MCP_SERVER_CONNECTIONS_VIEW,
+				MCP_SERVER_LOGS_VIEW,
+			]);
+			for (const candidate of guarded) {
+				expect(candidate.meta?.waitForFeatureFlags).toBe(true);
+			}
+		});
+
 		it('opens the settings route when the flag is on, even while the admin switch is off', async () => {
 			setUp({ flag: true, enabled: false });
 			const router = createTestRouter();

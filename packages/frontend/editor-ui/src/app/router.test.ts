@@ -367,6 +367,72 @@ describe('router', () => {
 		});
 	});
 
+	describe('routes that wait for feature flags', () => {
+		const FLAG = 'route-wait-test-flag';
+		const FLAG_ROUTE = 'RouteWaitTestView';
+		const FALLBACK_ROUTE = 'RouteWaitFallbackView';
+		let waitForFeatureFlagsSpy: MockInstance | undefined;
+		let releaseFlags = () => {};
+
+		/** Holds the flag wait open until the test calls `releaseFlags`. */
+		function holdPendingFlags() {
+			waitForFeatureFlagsSpy = vi.spyOn(usePostHog(), 'waitForFeatureFlags').mockImplementation(
+				async () =>
+					await new Promise((resolve) => {
+						releaseFlags = () => resolve(null);
+					}),
+			);
+		}
+
+		beforeEach(async () => {
+			router.addRoute({
+				path: '/route-wait-fallback',
+				name: FALLBACK_ROUTE,
+				component: App,
+				meta: { middleware: ['authenticated'] },
+			});
+			router.addRoute({
+				path: '/route-wait',
+				name: FLAG_ROUTE,
+				component: App,
+				meta: { middleware: ['authenticated'], waitForFeatureFlags: true },
+				beforeEnter: () => usePostHog().getVariant(FLAG) === 'test' || { name: FALLBACK_ROUTE },
+			});
+			await router.push('/workflows');
+		});
+
+		afterEach(() => {
+			waitForFeatureFlagsSpy?.mockRestore();
+			router.removeRoute(FLAG_ROUTE);
+			router.removeRoute(FALLBACK_ROUTE);
+			delete usePostHog().overrides[FLAG];
+		});
+
+		test('runs the route guard after the pending flags arrive', async () => {
+			holdPendingFlags();
+			const navigation = router.push('/route-wait');
+			await vi.waitFor(() => expect(waitForFeatureFlagsSpy).toHaveBeenCalledTimes(1));
+
+			usePostHog().overrides[FLAG] = { value: 'test' };
+			releaseFlags();
+			await navigation;
+
+			expect(router.currentRoute.value.name).toBe(FLAG_ROUTE);
+		});
+
+		test('drops the waiting navigation, with no redirect, when a newer navigation starts', async () => {
+			holdPendingFlags();
+			const navigation = router.push('/route-wait');
+			await vi.waitFor(() => expect(waitForFeatureFlagsSpy).toHaveBeenCalledTimes(1));
+
+			await router.push('/workflow/router-test-reset');
+			releaseFlags();
+			await navigation;
+
+			expect(router.currentRoute.value.name).toBe(VIEWS.WORKFLOW);
+		});
+	});
+
 	describe('root / redirect', () => {
 		// Call the root guard directly to check its first redirect before the router resolves it.
 		const instanceAiModuleSettings = {
