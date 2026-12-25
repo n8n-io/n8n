@@ -479,7 +479,7 @@ describe('PromotionEnvironmentView', () => {
 		);
 	});
 
-	it('leaves the Generic Git review setting unlocked while approval is always required', async () => {
+	it('hides the review setting for a Generic Git environment and keeps its stored value', async () => {
 		getPromotionSettings.mockResolvedValue({
 			reviewsEnabled: true,
 			requireApproval: 'alwaysRequired',
@@ -488,15 +488,26 @@ describe('PromotionEnvironmentView', () => {
 		api.fetchPromotionEnvironment.mockResolvedValue(
 			applyEnvironment({
 				direction: 'promote',
-				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
 			}),
 		);
+		api.updatePromotionEnvironment.mockResolvedValue(applyEnvironment());
 		await renderAt('/edit/environment-apply');
 
-		const review = await screen.findByRole('checkbox', { name: /Send to a branch first/ });
+		await screen.findByTestId('promotion-environment-branch-input');
 		await waitFor(() => expect(getPromotionSettings).toHaveBeenCalled());
-		expect(review).not.toBeChecked();
-		expect(review).toBeEnabled();
+		expect(screen.queryByTestId('promotion-environment-create-branch')).toBeNull();
+
+		await userEvent.click(screen.getByTestId('promotion-environment-save'));
+		await waitFor(() =>
+			expect(api.updatePromotionEnvironment).toHaveBeenCalledWith(
+				expect.anything(),
+				'environment-apply',
+				expect.objectContaining({
+					settings: expect.objectContaining({ createBranchOnPromotion: true }),
+				}),
+			),
+		);
 	});
 
 	it('hides the review setting while promotion reviews are off', async () => {
@@ -524,12 +535,20 @@ describe('PromotionEnvironmentView', () => {
 		api.fetchPromotionEnvironment.mockResolvedValue(
 			applyEnvironment({
 				direction: 'promote',
+				provider: { ...gitProvider, id: 'provider-gitlab', type: 'gitlab' as const },
+				remote: {
+					schemaVersion: 1,
+					remoteUrl: repository.remoteUrl,
+					repositoryPath: repository.fullPath,
+				},
 				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
 			}),
 		);
+		api.fetchPromotionRepositories.mockResolvedValue({ data: [repository], nextCursor: null });
+		api.fetchPromotionBranches.mockResolvedValue({ data: [], nextCursor: null });
 		await renderAt('/edit/environment-apply');
 
-		const review = await screen.findByRole('checkbox', { name: /Send to a branch first/ });
+		const review = await screen.findByRole('checkbox', { name: /Require review before promoting/ });
 		await waitFor(() => expect(getPromotionSettings).toHaveBeenCalled());
 		expect(review).toBeEnabled();
 		expect(screen.queryByText(/Require approval is set to Always required/)).toBeNull();
@@ -681,6 +700,32 @@ describe('PromotionEnvironmentView', () => {
 					direction: 'promote',
 					settings: { schemaVersion: 1, baseBranchName: 'develop', createBranchOnPromotion: true },
 				}),
+			);
+		});
+
+		it('does not offer the review setting on a Generic Git project Promote environment', async () => {
+			api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment()]);
+			api.createPromotionEnvironment.mockResolvedValue(projectEnvironment());
+			await renderAt('/project-environments/add/promote');
+
+			await createGitProvider();
+			await fillInput(
+				'promotion-environment-remote-url-input',
+				'git@git.example.com:team/billing.git',
+			);
+			await fillInput('promotion-environment-name-input', 'Billing');
+			expect(screen.queryByTestId('promotion-environment-create-branch')).toBeNull();
+			await userEvent.click(screen.getByTestId('promotion-environment-save'));
+
+			await waitFor(() =>
+				expect(api.createPromotionEnvironment).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.objectContaining({
+						scope: 'projects',
+						direction: 'promote',
+						settings: expect.objectContaining({ createBranchOnPromotion: false }),
+					}),
+				),
 			);
 		});
 

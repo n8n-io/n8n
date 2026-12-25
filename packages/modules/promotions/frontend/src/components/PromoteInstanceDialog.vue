@@ -104,14 +104,12 @@ const dialogTitle = computed(() =>
 	}),
 );
 
-// The server overrides the environment setting: no branch while reviews are off, and a new
-// branch for a provider with reviews when "Require approval" is "Always required". Undefined
-// while the policy is unknown and could change the result.
+// The server overrides the environment setting: no branch for a provider without reviews or
+// while reviews are off, and a new branch when "Require approval" is "Always required".
+// Undefined while the policy is unknown and could change the result.
 const createsBranch = computed(() => {
+	if (!supportsPromotionReviews(props.providerType)) return false;
 	if (isReviewsOff.value === true) return false;
-	if (!props.createBranchOnPromotion && !supportsPromotionReviews(props.providerType)) {
-		return false;
-	}
 	if (isReviewsOff.value === undefined) return undefined;
 	return props.createBranchOnPromotion || isAlwaysRequired.value;
 });
@@ -127,13 +125,9 @@ const bodyText = computed(() => {
 			interpolate: { environment: props.environmentName },
 		});
 	}
-	return createsBranch.value
-		? i18n.baseText('settings.promotions.promote.dialog.body.newBranch', {
-				interpolate: { environment: props.environmentName },
-			})
-		: i18n.baseText('settings.promotions.promote.dialog.body.toBranch', {
-				interpolate: { environment: props.environmentName },
-			});
+	return i18n.baseText('settings.promotions.promote.dialog.body.toBranch', {
+		interpolate: { environment: props.environmentName },
+	});
 });
 
 // The note about projects with their own environment shows only while that feature is on.
