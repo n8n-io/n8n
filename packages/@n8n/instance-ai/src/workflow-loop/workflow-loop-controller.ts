@@ -16,6 +16,7 @@ import { nanoid } from 'nanoid';
 import {
 	MAX_POST_SUBMIT_REMEDIATION_SUBMITS,
 	MAX_PRE_SAVE_SUBMIT_FAILURES,
+	POLICY_REFUSAL_REASON,
 	createRemediation,
 	remainingPostSubmitRemediations,
 } from './remediation';
@@ -80,7 +81,9 @@ export function handleBuildOutcome(
 
 	const normalizedState = state;
 	const attempt = makeAttempt(normalizedState, 'build', attempts);
-	const isRepairSubmit = Boolean(normalizedState.successfulSubmitSeen);
+	// A policy refusal waits for the user's choice. It is not an automatic repair, so it does not use the budget.
+	const usesSubmitBudget = outcome.remediation?.reason !== POLICY_REFUSAL_REASON;
+	const isRepairSubmit = Boolean(normalizedState.successfulSubmitSeen) && usesSubmitBudget;
 	const postSubmitRemediationSubmitsUsed = isRepairSubmit
 		? (normalizedState.postSubmitRemediationSubmitsUsed ?? 0) + 1
 		: (normalizedState.postSubmitRemediationSubmitsUsed ?? 0);
@@ -94,9 +97,10 @@ export function handleBuildOutcome(
 	applyRemediationToAttempt(attempt, effectiveRemediation);
 
 	if (!outcome.submitted) {
-		const preSaveSubmitFailures = normalizedState.successfulSubmitSeen
-			? (normalizedState.preSaveSubmitFailures ?? 0)
-			: (normalizedState.preSaveSubmitFailures ?? 0) + 1;
+		const preSaveSubmitFailures =
+			normalizedState.successfulSubmitSeen || !usesSubmitBudget
+				? (normalizedState.preSaveSubmitFailures ?? 0)
+				: (normalizedState.preSaveSubmitFailures ?? 0) + 1;
 		const preSaveBudgetExhausted =
 			!normalizedState.successfulSubmitSeen &&
 			preSaveSubmitFailures >= MAX_PRE_SAVE_SUBMIT_FAILURES;
