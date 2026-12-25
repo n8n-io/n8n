@@ -40,7 +40,7 @@ const properties: INodeProperties[] = [
 	},
 	{
 		...modelRLC('imageGenerateModelSearch'),
-		default: { mode: 'list', value: 'gpt-image-1-mini' },
+		default: { mode: 'list', value: 'gpt-image-2.6-sunburst' },
 		displayOptions: {
 			show: {
 				'@version': [{ _cnd: { gte: 2.2 } }],
