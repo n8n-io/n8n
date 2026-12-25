@@ -23,7 +23,7 @@ import { strToU8, zipSync } from 'fflate';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
 import type { VNode } from 'vue';
 import { mock } from 'vitest-mock-extended';
-import { nextTick, reactive, ref } from 'vue';
+import { h, nextTick, reactive, ref } from 'vue';
 
 import { clickDropdownItem, getDropdownItems } from '@/__tests__/utils';
 import {
@@ -52,8 +52,13 @@ const showMessageMock = vi.fn();
 const showErrorMock = vi.fn();
 const trackMock = vi.fn();
 const saveAsMock = vi.fn();
+const usageNoticeMock = vi.fn();
 
 vi.mock('file-saver', () => ({ saveAs: (...args: unknown[]) => saveAsMock(...args) }));
+vi.mock('@n8n/frontend-module-mcp-servers', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/frontend-module-mcp-servers')>()),
+	mcpServerUsageNotice: async (...args: unknown[]) => await usageNoticeMock(...args),
+}));
 
 vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: trackMock }),
@@ -230,6 +235,8 @@ describe('SettingsSkillsView', () => {
 		showErrorMock.mockClear();
 		trackMock.mockClear();
 		saveAsMock.mockClear();
+		usageNoticeMock.mockReset();
+		usageNoticeMock.mockResolvedValue(null);
 		skillsStore.fetchAgents.mockResolvedValue([{ id: 'agent-1', name: 'Support bot' }]);
 		skillsStore.fetchCreators.mockResolvedValue([
 			{ id: 'user-2', email: 'ada@example.com', firstName: 'Ada', lastName: 'Lovelace' },
@@ -2081,6 +2088,31 @@ describe('SettingsSkillsView', () => {
 
 		expect(confirmMock).toHaveBeenCalled();
 		expect(skillsStore.deleteSkill).toHaveBeenCalledWith('s1');
+	});
+
+	it('lists the custom MCP servers that serve the skill in the delete confirmation', async () => {
+		usageNoticeMock.mockResolvedValue(h('ul', { 'data-test-id': 'usage-notice' }, 'Sales tools'));
+		skillsStore.skills = [skill()];
+		skillsStore.count = 1;
+		const { getByTestId } = renderView();
+		await new Promise(process.nextTick);
+
+		await userEvent.click(getByTestId('skill-actions').querySelector('button')!);
+		await waitFor(() =>
+			expect(document.querySelector('[data-test-id="action-delete"]')).toBeInTheDocument(),
+		);
+		await userEvent.click(document.querySelector('[data-test-id="action-delete"]')!);
+		await waitFor(() => expect(confirmMock).toHaveBeenCalled());
+
+		expect(usageNoticeMock).toHaveBeenCalledWith('skill', 's1');
+		const message = confirmMock.mock.lastCall?.[0] as VNode;
+		const confirmation = render({ render: () => message });
+		expect(
+			confirmation.getByText(
+				"This will permanently delete the skill and all its versions. This can't be undone.",
+			),
+		).toBeVisible();
+		expect(confirmation.getByTestId('usage-notice')).toHaveTextContent('Sales tools');
 	});
 
 	describe('move from the row menu', () => {

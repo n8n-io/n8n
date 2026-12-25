@@ -11,6 +11,7 @@ export {
 } from './mcp-servers.constants';
 export { useOpenCreateMcpServerDialog } from './composables/useCreateMcpServerDialog';
 export { listMcpServers } from './mcp-servers.api';
+export { mcpServerUsageNotice } from './mcp-server-usage';
 
 // Lazy, so the shell's eager import of this entry keeps the view out of the boot chunk.
 export const loadMcpServerView = async () => (await import('./views/McpServerView.vue')).default;

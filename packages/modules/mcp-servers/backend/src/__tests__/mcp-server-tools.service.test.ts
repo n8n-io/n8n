@@ -2140,3 +2140,30 @@ describe('McpServerToolsService.liveDependencies', () => {
 		expect(skills.liveVersionIds).toHaveBeenCalledWith(['skill-1', 'skill-gone'], ctx);
 	});
 });
+
+describe('McpServerToolsService.canDeleteTarget', () => {
+	it.each([
+		['workflow', 'workflows'],
+		['agent', 'agents'],
+		['skill', 'skills'],
+	] as const)('asks the port of a %s', async (kind, portName) => {
+		const ports = mockMcpServerPorts();
+		const user = mock<User>();
+		ports[portName].canDelete.mockResolvedValue(true);
+		const service = new McpServerToolsService(
+			mock<McpServerRepository>(),
+			mock<McpServerToolRepository>(),
+			ports.workflows,
+			ports.textDrafts,
+			mock<EventService>(),
+			mock<Logger>(),
+			ports.agents,
+			ports.nodes,
+			ports.skills,
+			fakeMcpServerDrafts(),
+		);
+
+		await expect(service.canDeleteTarget(user, kind, 'target-1')).resolves.toBe(true);
+		expect(ports[portName].canDelete).toHaveBeenCalledWith(user, 'target-1');
+	});
+});

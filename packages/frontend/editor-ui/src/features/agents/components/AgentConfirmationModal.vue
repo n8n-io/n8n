@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, type VNode } from 'vue';
 import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { useUIStore } from '@/app/stores/ui.store';
 import AgentModal from './modals/AgentModal.vue';
@@ -8,6 +8,8 @@ export type AgentConfirmationModalData = {
 	title: string;
 	description: string;
 	descriptionEmphasis?: string;
+	/** More content under the description, for example the custom MCP servers that use the agent. */
+	details?: VNode;
 	confirmButtonText: string;
 	cancelButtonText: string;
 	isDestructive?: boolean;
@@ -23,6 +25,7 @@ const props = defineProps<{
 
 const uiStore = useUIStore();
 const modalOpen = computed(() => uiStore.modalsById[props.modalName]?.open === true);
+const Details = () => props.data.details ?? null;
 const submitting = ref(false);
 
 function closeModal() {
@@ -66,12 +69,15 @@ async function onOpenChange(open: boolean) {
 	>
 		<div :class="$style.content">
 			<N8nIcon :class="$style.icon" icon="triangle-alert" color="warning" size="xlarge" />
-			<N8nText size="medium">
-				{{ props.data.description }}
-				<strong v-if="props.data.descriptionEmphasis" :class="$style.descriptionEmphasis">
-					{{ props.data.descriptionEmphasis }}
-				</strong>
-			</N8nText>
+			<div :class="$style.body">
+				<N8nText size="medium">
+					{{ props.data.description }}
+					<strong v-if="props.data.descriptionEmphasis" :class="$style.descriptionEmphasis">
+						{{ props.data.descriptionEmphasis }}
+					</strong>
+				</N8nText>
+				<Details />
+			</div>
 		</div>
 		<template #footerActions>
 			<N8nButton variant="outline" size="medium" :disabled="submitting" @click="onCancel">
@@ -95,6 +101,12 @@ async function onOpenChange(open: boolean) {
 	flex-direction: row;
 	align-items: center;
 	gap: var(--spacing--xs);
+}
+
+.body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
 }
 
 .descriptionEmphasis {

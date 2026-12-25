@@ -1,6 +1,8 @@
+import { mcpServerUsageNotice } from '@n8n/frontend-module-mcp-servers';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
+import type { VNode } from 'vue';
 import { MODAL_CONFIRM } from '@/app/constants';
 import { archiveAgent, unarchiveAgent } from './useAgentApi';
 import { useAgentConfirmationModal } from './useAgentConfirmationModal';
@@ -23,22 +25,30 @@ export function useAgentArchive() {
 	const { showMessage, showError } = useToast();
 	const { openAgentConfirmationModal } = useAgentConfirmationModal();
 
-	async function confirmArchivePublished(agentName: string): Promise<boolean> {
+	/** The card passes a list row; the builder header passes the full agent. */
+	type ArchiveTarget = Pick<AgentResource, 'id' | 'name' | 'projectId' | 'activeVersionId'>;
+
+	async function confirmArchive(agent: ArchiveTarget, usageNotice: VNode | null): Promise<boolean> {
 		const confirmed = await openAgentConfirmationModal({
-			title: locale.baseText('agents.archive.modal.title', { interpolate: { name: agentName } }),
-			description: locale.baseText('agents.archive.modal.description'),
+			title: locale.baseText('agents.archive.modal.title', { interpolate: { name: agent.name } }),
+			description: locale.baseText(
+				agent.activeVersionId !== null
+					? 'agents.archive.modal.description'
+					: 'agents.archive.modal.descriptionNotPublished',
+			),
+			details: usageNotice ?? undefined,
 			confirmButtonText: locale.baseText('menuActions.archive'),
 			cancelButtonText: locale.baseText('generic.cancel'),
 		});
 		return confirmed === MODAL_CONFIRM;
 	}
 
-	/** The card passes a list row; the builder header passes the full agent. */
-	type ArchiveTarget = Pick<AgentResource, 'id' | 'name' | 'projectId' | 'activeVersionId'>;
-
 	async function archive(agent: ArchiveTarget): Promise<AgentResource | null> {
-		// Archive unpublishes the agent, so a published agent needs a confirmation.
-		if (agent.activeVersionId !== null && !(await confirmArchivePublished(agent.name))) return null;
+		// Archive unpublishes the agent and takes it out of the custom MCP servers that use it. So a
+		// published agent, or an agent that a server uses, needs a confirmation.
+		const usageNotice = await mcpServerUsageNotice('agent', agent.id);
+		const mustConfirm = agent.activeVersionId !== null || usageNotice !== null;
+		if (mustConfirm && !(await confirmArchive(agent, usageNotice))) return null;
 		if (agentIdsInFlight.has(agent.id)) return null;
 
 		agentIdsInFlight.add(agent.id);

@@ -18,8 +18,25 @@ import {
 } from '../list-mcp-server-tool-calls.dto';
 import { UpdateMcpServerToolDto } from '../update-mcp-server-tool.dto';
 import { UpdateMcpServerDto } from '../update-mcp-server.dto';
+import { McpServerUsageQueryDto } from '../mcp-server-usage-query.dto';
 
 describe('MCP server DTOs', () => {
+	it.each(['workflow', 'agent', 'skill'])('accepts the usage query of a %s', (kind) => {
+		expect(McpServerUsageQueryDto.parse({ kind, targetId: 'wf-1' })).toEqual({
+			kind,
+			targetId: 'wf-1',
+		});
+	});
+
+	it.each([
+		{ kind: 'node', targetId: 'node-1' },
+		{ kind: 'workflow', targetId: '' },
+		{ kind: 'workflow', targetId: 'a'.repeat(37) },
+		{ kind: 'workflow' },
+	])('rejects the usage query %j', (query) => {
+		expect(McpServerUsageQueryDto.safeParse(query).success).toBe(false);
+	});
+
 	it('trims the name and the slug, and gives an empty description by default', () => {
 		expect(CreateMcpServerDto.parse({ name: ' Sales tools ', slug: ' sales-tools ' })).toEqual({
 			name: 'Sales tools',

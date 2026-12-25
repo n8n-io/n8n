@@ -9,6 +9,7 @@ import {
 } from '@n8n/backend-module-mcp-servers';
 import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ForbiddenError, NotFoundError } from '@n8n/errors';
 
 import {
 	McpSkillCodec,
@@ -17,7 +18,7 @@ import {
 	SKILL_MD_PATH,
 	toFileContents,
 } from '@/modules/mcp/tools/skills/skill-codec';
-import { SkillService, SkillsGate } from '@/modules/skills';
+import { SkillAccessService, SkillService, SkillsGate } from '@/modules/skills';
 
 /**
  * The skills of custom MCP servers, through the codec of the instance MCP. A server serves the
@@ -32,6 +33,7 @@ export class SkillAdapter extends SkillPort {
 		private readonly codec: McpSkillCodec,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly skillsGate: SkillsGate,
+		private readonly skillAccess: SkillAccessService,
 	) {
 		super();
 	}
@@ -42,6 +44,18 @@ export class SkillAdapter extends SkillPort {
 	 */
 	private get skillsActive(): boolean {
 		return this.moduleRegistry.isActive('skills') && this.skillsGate.isEnabled;
+	}
+
+	async canDelete(user: User, skillId: string): Promise<boolean> {
+		if (!this.skillsActive) return false;
+		try {
+			await this.skillAccess.requireAccess(user, skillId, 'delete');
+			return true;
+		} catch (error) {
+			// A skill that the user cannot see answers 404, and a skill that they cannot delete 403.
+			if (error instanceof NotFoundError || error instanceof ForbiddenError) return false;
+			throw error;
+		}
 	}
 
 	async check(

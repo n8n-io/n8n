@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { h } from 'vue';
 import type { AgentResource } from '../types';
 import { useAgentArchive } from '../composables/useAgentArchive';
 
@@ -9,6 +10,11 @@ const mocks = vi.hoisted(() => ({
 	unarchiveAgent: vi.fn(),
 	upsertProjectAgentsListCache: vi.fn(),
 	showError: vi.fn(),
+	mcpServerUsageNotice: vi.fn(),
+}));
+
+vi.mock('@n8n/frontend-module-mcp-servers', () => ({
+	mcpServerUsageNotice: mocks.mcpServerUsageNotice,
 }));
 
 vi.mock('../composables/useAgentApi', () => ({
@@ -46,6 +52,38 @@ describe('useAgentArchive', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mocks.archiveAgent.mockResolvedValue({ id: 'agent-1', isArchived: true });
+		mocks.mcpServerUsageNotice.mockResolvedValue(null);
+	});
+
+	it('asks before it archives an unpublished agent that a custom MCP server uses, and lists the servers', async () => {
+		const notice = h('ul', 'Sales tools');
+		mocks.mcpServerUsageNotice.mockResolvedValue(notice);
+		mocks.openAgentConfirmationModal.mockResolvedValue('confirm');
+
+		await useAgentArchive().archive(agent(null));
+
+		expect(mocks.mcpServerUsageNotice).toHaveBeenCalledWith('agent', 'agent-1');
+		expect(mocks.openAgentConfirmationModal).toHaveBeenCalledWith(
+			expect.objectContaining({
+				description: 'agents.archive.modal.descriptionNotPublished',
+				details: notice,
+			}),
+		);
+		expect(mocks.archiveAgent).toHaveBeenCalledWith({}, 'project-1', 'agent-1');
+	});
+
+	it('lists the custom MCP servers in the confirmation of a published agent', async () => {
+		const notice = h('ul', 'Sales tools');
+		mocks.mcpServerUsageNotice.mockResolvedValue(notice);
+		mocks.openAgentConfirmationModal.mockResolvedValue('cancel');
+
+		const updated = await useAgentArchive().archive(agent('v1'));
+
+		expect(mocks.openAgentConfirmationModal).toHaveBeenCalledWith(
+			expect.objectContaining({ description: 'agents.archive.modal.description', details: notice }),
+		);
+		expect(updated).toBeNull();
+		expect(mocks.archiveAgent).not.toHaveBeenCalled();
 	});
 
 	it('archives an unpublished agent without a confirmation', async () => {

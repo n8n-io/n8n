@@ -34,6 +34,7 @@ import {
 	type SkillCatalogEntry,
 } from '@n8n/api-types';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { mcpServerUsageNotice } from '@n8n/frontend-module-mcp-servers';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
@@ -1193,18 +1194,23 @@ async function onDelete(skill: SkillListItem, onDeleted?: () => void) {
 	);
 	let removeSource = false;
 	const warning = i18n.baseText('settings.context.skills.delete.confirm.message');
+	// A delete takes the skill out of the custom MCP servers that serve it.
+	const usageNotice = await mcpServerUsageNotice('skill', skill.id);
 	const confirmed = await message.confirm(
-		source
+		source || usageNotice
 			? h('div', { class: $style.confirmation }, [
 					h('p', warning),
-					h(N8nCheckbox, {
-						label: i18n.baseText('settings.context.skills.delete.removeSource', {
-							interpolate: { source: source.label },
-						}),
-						'onUpdate:modelValue': (checked: boolean) => {
-							removeSource = checked;
-						},
-					}),
+					source
+						? h(N8nCheckbox, {
+								label: i18n.baseText('settings.context.skills.delete.removeSource', {
+									interpolate: { source: source.label },
+								}),
+								'onUpdate:modelValue': (checked: boolean) => {
+									removeSource = checked;
+								},
+							})
+						: null,
+					usageNotice,
 				])
 			: warning,
 		i18n.baseText('settings.context.skills.delete.confirm.title'),

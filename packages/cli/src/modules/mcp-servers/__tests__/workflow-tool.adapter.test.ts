@@ -14,6 +14,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 import type { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-loader.service';
 import type { CallableWorkflowRunner } from '@/workflows/callable/callable-workflow-runner.service';
 import { CallableWorkflowUnavailableError } from '@/workflows/callable/callable-workflow-unavailable.error';
+import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { WorkflowToolAdapter } from '../workflow-tool.adapter';
 
@@ -30,23 +31,42 @@ function setup() {
 	const workflows = mock<WorkflowRepository>();
 	const workflowLoader = mock<CallableWorkflowLoader>();
 	const executionService = mock<ExecutionService>();
+	const workflowFinder = mock<WorkflowFinderService>();
 	return {
 		runner,
 		sharedWorkflows,
 		workflows,
 		workflowLoader,
 		executionService,
+		workflowFinder,
 		adapter: new WorkflowToolAdapter(
 			runner,
 			sharedWorkflows,
 			workflows,
 			workflowLoader,
 			executionService,
+			workflowFinder,
 		),
 	};
 }
 
 describe('WorkflowToolAdapter', () => {
+	it.each([
+		['can', true],
+		['cannot', false],
+	])('tells that the user %s archive or delete the workflow', async (_, readable) => {
+		const { adapter, workflowFinder } = setup();
+		const user = mock<User>();
+		workflowFinder.findWorkflowForUser.mockResolvedValue(
+			readable ? mock<WorkflowEntity>({ id: WORKFLOW_ID }) : null,
+		);
+
+		await expect(adapter.canDelete(user, WORKFLOW_ID)).resolves.toBe(readable);
+		expect(workflowFinder.findWorkflowForUser).toHaveBeenCalledWith(WORKFLOW_ID, user, [
+			'workflow:delete',
+		]);
+	});
+
 	it('checks workflow list, read, and execute scopes on the project in canAddWorkflows', async () => {
 		const { adapter } = setup();
 		const user = mock<User>({ id: 'user-1' });

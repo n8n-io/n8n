@@ -1,4 +1,4 @@
-import type { McpServerPreviewAccess, ProjectType } from '@n8n/api-types';
+import type { McpServerPreviewAccess, McpServerToolKind, ProjectType } from '@n8n/api-types';
 import {
 	BaseRepository,
 	isUniqueConstraintError,
@@ -290,6 +290,37 @@ export class McpServerRepository {
 				deletedAt: IsNull(),
 				...(projectIds !== null && { projectId: In(projectIds) }),
 			},
+			order: { updatedAt: 'DESC', id: 'ASC' },
+		});
+		return await this.toRecords(servers, 'draft', ctx);
+	}
+
+	/**
+	 * The servers that are not deleted and whose draft or published version has a tool of `kind`
+	 * for `targetId`, with the fields of each draft. Newest change first.
+	 */
+	async listUsing(
+		kind: McpServerToolKind,
+		targetId: string,
+		ctx: OperationContext = {},
+	): Promise<McpServerRecord[]> {
+		const manager = this.table.managerFor(ctx);
+		const rows = await manager
+			.createQueryBuilder(McpServerTool, 'tool')
+			.select('tool.serverId', 'serverId')
+			.distinct(true)
+			.innerJoin(
+				McpServer,
+				'server',
+				'(server.draftVersionId = tool.versionId OR server.publishedVersionId = tool.versionId)',
+			)
+			.where('server.deletedAt IS NULL')
+			.andWhere('tool.kind = :kind', { kind })
+			.andWhere('tool.targetId = :targetId', { targetId })
+			.getRawMany<{ serverId: string }>();
+		if (rows.length === 0) return [];
+		const servers = await manager.find(McpServer, {
+			where: { id: In(rows.map((row) => row.serverId)), deletedAt: IsNull() },
 			order: { updatedAt: 'DESC', id: 'ASC' },
 		});
 		return await this.toRecords(servers, 'draft', ctx);

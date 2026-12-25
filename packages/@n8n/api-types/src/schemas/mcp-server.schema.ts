@@ -400,6 +400,21 @@ export const mcpServerListItemSchema = mcpServerSchema.extend({
 });
 export type McpServerListItem = z.infer<typeof mcpServerListItemSchema>;
 
+/** The kinds of resources that a server uses by id, and that a person can archive or delete. */
+export const mcpServerUsageKindSchema = z.enum(['workflow', 'agent', 'skill']);
+export type McpServerUsageKind = z.infer<typeof mcpServerUsageKindSchema>;
+
+/**
+ * The servers whose draft or published version uses one workflow, agent, or skill. `servers` has
+ * the servers that the person can read. `hiddenCount` counts the other servers. It is 0 when the
+ * person cannot archive or delete the resource.
+ */
+export const mcpServerUsageSchema = z.object({
+	servers: z.array(z.object({ id: z.string(), name: z.string(), projectId: z.string() })),
+	hiddenCount: z.number().int().nonnegative(),
+});
+export type McpServerUsage = z.infer<typeof mcpServerUsageSchema>;
+
 /**
  * The share page of a server, for anyone with the link. `projectName` names who can connect: the
  * team project, or the owner of a personal project. It is `null` for an owner with no name.

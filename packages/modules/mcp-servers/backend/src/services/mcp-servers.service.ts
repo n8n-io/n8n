@@ -4,6 +4,8 @@ import {
 	type McpServerListItem,
 	type McpServerResponse,
 	type McpServerSlugAvailability,
+	type McpServerUsage,
+	type McpServerUsageKind,
 	type PublishMcpServerDto,
 	type UpdateMcpServerDto,
 } from '@n8n/api-types';
@@ -124,6 +126,29 @@ export class McpServersService {
 			await this.servers.listInProjects(projectIds),
 			(projectId) => readable === null || readable.has(projectId),
 		);
+	}
+
+	/**
+	 * The servers whose draft or published version uses the workflow, agent, or skill. It names the
+	 * servers that `user` can read. It counts the others only for a user who can archive or delete
+	 * the resource: the person who sees the warning before that action. For all other users the
+	 * count stays 0.
+	 */
+	async listUsing(user: User, kind: McpServerUsageKind, targetId: string): Promise<McpServerUsage> {
+		const servers = await this.servers.listUsing(kind, targetId);
+		if (servers.length === 0) return { servers: [], hiddenCount: 0 };
+		const readableProjectIds = await this.projectScopeService.getProjectIds(user, [
+			'mcpServer:read',
+		]);
+		// `null` means a global scope: the user can read the servers of every project.
+		const readable = readableProjectIds === null ? null : new Set(readableProjectIds);
+		const visible = servers.filter((server) => readable === null || readable.has(server.projectId));
+		const hidden = servers.length - visible.length;
+		const canCount = hidden > 0 && (await this.toolsService.canDeleteTarget(user, kind, targetId));
+		return {
+			servers: visible.map(({ id, name, projectId }) => ({ id, name, projectId })),
+			hiddenCount: canCount ? hidden : 0,
+		};
 	}
 
 	async get(projectId: string, serverId: string): Promise<McpServerResponse> {
