@@ -24,6 +24,10 @@ import { UserError } from '@n8n/errors';
 import { CacheService } from '@n8n/backend-services';
 
 import { AgentChatAttachmentService, AgentFileLimitError } from '../agent-chat-attachment.service';
+import {
+	INTERRUPTED_REPLY_TEXT,
+	isAgentExecutionInterrupted,
+} from '../agent-execution-interrupted.error';
 import { AgentMessageQueueService } from '../agent-message-queue.service';
 import {
 	queuedAccessSender,
@@ -209,6 +213,7 @@ interface OpenSuspension {
 }
 
 function errorText(error: unknown): string {
+	if (isAgentExecutionInterrupted(error)) return INTERRUPTED_REPLY_TEXT;
 	const rateLimitMessage = rateLimitMessageFromError(error);
 	if (rateLimitMessage !== undefined) return `⚠️ ${rateLimitMessage}`;
 	if (isAttachmentValidationError(error)) {
@@ -804,6 +809,11 @@ export class AgentChatBridge {
 		);
 	}
 
+	/** Tell the platform user that a turn stopped and its reply will not come. */
+	async deliverInterruptedNotice(threadId: string): Promise<void> {
+		await this.chat.thread(threadId).post(INTERRUPTED_REPLY_TEXT);
+	}
+
 	async deliverBackgroundApproval(
 		threadId: string,
 		{
@@ -948,7 +958,7 @@ export class AgentChatBridge {
 		idleTimeoutMinutes: number | null,
 	): Promise<string> {
 		const resources = Container.get(AgentResourceRepository);
-		const state = await resources.findChatSessionGeneration(baseId);
+		const state = await resources.findChatSessionGeneration(baseId, {});
 		if (!forceRotate && !state && !idleTimeoutMinutes) return baseId;
 
 		const now = Date.now();
@@ -968,7 +978,7 @@ export class AgentChatBridge {
 		// Otherwise this thread has never been touched by either mechanism, or
 		// the timeout was turned off after an earlier reset — nothing to track.
 		if (rotate || idleTimeoutMinutes !== null) {
-			await resources.saveChatSessionGeneration(baseId, { generation, lastActivityAt: now });
+			await resources.saveChatSessionGeneration(baseId, { generation, lastActivityAt: now }, {});
 		}
 		return generation === 0 ? baseId : `${baseId}#${generation}`;
 	}

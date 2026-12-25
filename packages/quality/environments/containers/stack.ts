@@ -402,6 +402,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 		user,
 		n8nContainer,
 		startupTimeoutMs,
+		abortOnContainerExit,
 	} = config;
 
 	if (userHomeHostDir && (mains > 1 || workers > 0 || webhooks > 0)) {
@@ -723,6 +724,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 				user,
 				n8nContainer,
 				startupTimeoutMs,
+				abortOnContainerExit,
 			});
 			startupDeadline.throwIfAborted();
 			telemetry.finishStage();

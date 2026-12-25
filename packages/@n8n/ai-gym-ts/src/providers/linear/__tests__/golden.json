@@ -3,7 +3,7 @@
 		"producedBy": "@n8n/ai-gym@0.13.0",
 		"platform": "darwin-arm64",
 		"node": "v26.12.0",
-		"recordedAt": "2026-12-10T15:48:00.211Z",
+		"recordedAt": "2026-12-24T01:28:32.796Z",
 		"masking": "Masked as <masked>: Slack timestamps, UUIDs, ISO times, tokens, and the keys next_cursor, cursor, created, updated, last_set, date_create, gitBranchName and requestId. Spreadsheet IDs become <doc-id>. A case can mask more paths (new Slack channel IDs). MCP tool lists are keyed by tool name, and JSON in an MCP text result is compared field by field (#json)."
 	},
 	"services": ["linear"],
@@ -3467,6 +3467,18 @@
 					"body.data.workflowStates.nodes[4].team.createdAt": "<masked>",
 					"body.data.workflowStates.pageInfo.hasNextPage": "false",
 					"body.data.workflowStates.pageInfo.endCursor": "\"Yzo1\""
+				}
+			},
+			{
+				"name": "GraphQL issueLabels (node)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=utf-8\"",
+					"body.data.issueLabels.nodes": "[]",
+					"body.data.issueLabels.pageInfo.hasNextPage": "false",
+					"body.data.issueLabels.pageInfo.endCursor": "null"
 				}
 			},
 			{
@@ -7683,6 +7695,22 @@
 					"body.data.workflowStates.nodes[4].team.createdAt": "<masked>",
 					"body.data.workflowStates.pageInfo.hasNextPage": "false",
 					"body.data.workflowStates.pageInfo.endCursor": "\"Yzo1\""
+				}
+			},
+			{
+				"name": "GraphQL issueLabels (node)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=utf-8\"",
+					"body.data.issueLabels.nodes[0].id": "<masked>",
+					"body.data.issueLabels.nodes[0].name": "\"Bug\"",
+					"body.data.issueLabels.nodes[0].color": "\"#eb5757\"",
+					"body.data.issueLabels.nodes[0].description": "null",
+					"body.data.issueLabels.nodes[0].createdAt": "<masked>",
+					"body.data.issueLabels.pageInfo.hasNextPage": "false",
+					"body.data.issueLabels.pageInfo.endCursor": "\"Yzox\""
 				}
 			},
 			{

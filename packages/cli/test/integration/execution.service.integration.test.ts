@@ -6,8 +6,9 @@ import {
 } from '@n8n/backend-test-utils';
 import { DatabaseConfig, GlobalConfig } from '@n8n/config';
 import type { ExecutionSummaries, User } from '@n8n/db';
-import { ExecutionMetadataRepository, ExecutionRepository, WorkflowRepository } from '@n8n/db';
+import { ExecutionMetadata, ExecutionRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
 
 import { COMPLETED_STATUSES, ExecutionListV1Service } from '@/executions/execution-list-v1.service';
@@ -502,7 +503,8 @@ describe('ExecutionService', () => {
 
 			const [firstId, secondId] = await executionRepository.getAllIds();
 
-			const executionMetadataRepository = Container.get(ExecutionMetadataRepository);
+			const executionMetadataRepository =
+				Container.get(DataSource).getRepository(ExecutionMetadata);
 
 			await executionMetadataRepository.save({
 				key: 'key1',

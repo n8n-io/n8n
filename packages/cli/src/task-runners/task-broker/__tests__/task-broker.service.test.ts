@@ -1622,7 +1622,7 @@ describe('TaskBroker', () => {
 			expect(requesterCallback).toHaveBeenCalledWith({
 				type: 'broker:requestexpired',
 				requestId: 'request1',
-				reason: 'timeout',
+				reason: 'no-runner',
 			});
 		});
 
@@ -2061,7 +2061,7 @@ describe('TaskBroker', () => {
 			expect(requesterCallback).toHaveBeenCalledWith({
 				type: 'broker:requestexpired',
 				requestId: 'request1',
-				reason: 'timeout',
+				reason: 'not-picked-up',
 			});
 		});
 
@@ -2211,7 +2211,7 @@ describe('TaskBroker', () => {
 			expect(requesterCallback).toHaveBeenCalledWith({
 				type: 'broker:requestexpired',
 				requestId: 'request1',
-				reason: 'timeout',
+				reason: 'no-runner',
 			});
 		});
 	});
@@ -2419,7 +2419,7 @@ describe('TaskBroker', () => {
 			expect(requesterCallback).toHaveBeenCalledWith({
 				type: 'broker:requestexpired',
 				requestId: 'request1',
-				reason: 'timeout',
+				reason: 'no-runner',
 			});
 		});
 
@@ -2517,7 +2517,7 @@ describe('TaskBroker', () => {
 			expect(requesterCallback).toHaveBeenCalledWith({
 				type: 'broker:requestexpired',
 				requestId: 'request1',
-				reason: 'timeout',
+				reason: 'no-runner',
 			});
 
 			handleTimeoutSpy.mockRestore();
@@ -2555,7 +2555,7 @@ describe('TaskBroker', () => {
 				expect(requesterCallback).toHaveBeenCalledWith({
 					type: 'broker:requestexpired',
 					requestId: 'request1',
-					reason: 'timeout',
+					reason: 'draining',
 				});
 			});
 
@@ -2583,7 +2583,7 @@ describe('TaskBroker', () => {
 				expect(requesterCallback).toHaveBeenCalledWith({
 					type: 'broker:requestexpired',
 					requestId: 'request1',
-					reason: 'timeout',
+					reason: 'draining',
 				});
 			});
 
@@ -2619,7 +2619,37 @@ describe('TaskBroker', () => {
 				expect(requesterCallback).toHaveBeenCalledWith({
 					type: 'broker:requestexpired',
 					requestId: 'request1',
-					reason: 'timeout',
+					reason: 'no-runner',
+				});
+			});
+
+			it('reports `draining` for a request whose own timeout is due before the deadline while draining', async () => {
+				vi.useFakeTimers();
+
+				const requesterId = 'requester1';
+				const requesterCallback = vi.fn();
+				taskBroker.registerRequester(requesterId, requesterCallback);
+
+				const request: TaskRequest = {
+					requestId: 'request1',
+					requesterId,
+					taskType: 'taskType1',
+					timeout: taskBroker['createRequestTimeout']('request1'),
+				};
+				taskBroker.taskRequested(request);
+
+				vi.advanceTimersByTime(30_000);
+
+				taskBroker.capTaskTimeoutsForShutdown(Date.now() + 120_000);
+				taskBroker.startDraining();
+
+				vi.advanceTimersByTime(30_000);
+				await Promise.resolve();
+
+				expect(requesterCallback).toHaveBeenCalledWith({
+					type: 'broker:requestexpired',
+					requestId: 'request1',
+					reason: 'draining',
 				});
 			});
 
@@ -2671,9 +2701,243 @@ describe('TaskBroker', () => {
 				expect(requesterCallback).toHaveBeenCalledWith({
 					type: 'broker:requestexpired',
 					requestId: 'request1',
-					reason: 'timeout',
+					reason: 'draining',
 				});
 			});
+		});
+	});
+
+	describe('request expiry reason', () => {
+		const REQUEST_TIMEOUT_MS = 60_000;
+
+		const requesterCallback = vi.fn<RequesterMessageCallback>();
+		const emitLifecycleEvent = vi.fn();
+
+		beforeEach(() => {
+			vi.useFakeTimers();
+			requesterCallback.mockReset();
+			emitLifecycleEvent.mockReset();
+
+			taskBroker = new TaskBroker(
+				mock(),
+				mock<TaskRunnersConfig>({
+					taskRequestTimeout: 60,
+					taskTimeout: 300,
+					taskAcceptTimeout: 2,
+				}),
+				mock<TaskRunnerLifecycleEvents>({ emit: emitLifecycleEvent }),
+				mock(),
+			);
+			taskBroker.registerRequester('requester1', requesterCallback);
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		const requestTask = async (requestId: string, taskType = 'javascript') =>
+			await taskBroker.onRequesterMessage('requester1', {
+				type: 'requester:taskrequest',
+				requestId,
+				taskType,
+			});
+
+		const connectRunner = (
+			id: string,
+			{
+				taskType = 'javascript',
+				onAccept = () => {},
+				isReachable = () => true,
+			}: {
+				taskType?: string;
+				onAccept?: (taskId: string) => void;
+				isReachable?: () => boolean;
+			} = {},
+		) =>
+			taskBroker.registerRunner(
+				{ id, taskTypes: [taskType], lastSeen: new Date() },
+				(message) => {
+					if (message.type === 'broker:taskofferaccept') onAccept(message.taskId);
+				},
+				isReachable,
+			);
+
+		const offerTask = async (runnerId: string, taskType = 'javascript') =>
+			await taskBroker.onRunnerMessage(runnerId, {
+				type: 'runner:taskoffer',
+				offerId: `offer-${runnerId}`,
+				taskType,
+				validFor: 5_000,
+			});
+
+		/** Connects a launcher, which defers the task it is matched with and disconnects to start a runner. */
+		const connectLauncher = (id: string) =>
+			connectRunner(id, {
+				onAccept: (taskId) => {
+					void taskBroker.onRunnerMessage(id, { type: 'runner:taskdeferred', taskId });
+					taskBroker.deregisterRunner(id, new Error('Launcher disconnected'));
+				},
+			});
+
+		/** Connects a runner that accepts one task and never completes it. */
+		const connectBusyRunner = async (id: string) => {
+			connectRunner(id, {
+				onAccept: (taskId) => {
+					void taskBroker.onRunnerMessage(id, { type: 'runner:taskaccepted', taskId });
+				},
+			});
+			requesterCallback.mockImplementation((message) => {
+				if (message.type !== 'broker:taskready') return;
+				void taskBroker.onRequesterMessage('requester1', {
+					type: 'requester:tasksettings',
+					taskId: message.taskId,
+					settings: {},
+				});
+			});
+			await requestTask(`long-task-of-${id}`);
+			await offerTask(id);
+			await vi.advanceTimersByTimeAsync(0);
+		};
+
+		const expiryReasonOf = (requestId: string) =>
+			requesterCallback.mock.calls
+				.map(([message]) => message)
+				.filter((message) => message.type === 'broker:requestexpired')
+				.find((message) => message.requestId === requestId)?.reason;
+
+		it('is `no-runner` when no runner is connected', async () => {
+			await requestTask('request1');
+			await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+
+			expect(expiryReasonOf('request1')).toBe('no-runner');
+		});
+
+		it.each([
+			{ connected: 'javascript', requested: 'python' },
+			{ connected: 'python', requested: 'javascript' },
+		])(
+			'is `no-runner` for a $requested task when only the $connected runner is connected',
+			async ({ connected, requested }) => {
+				connectRunner('runner1', { taskType: connected });
+
+				await requestTask('request1', requested);
+				await offerTask('runner1', connected);
+				await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+
+				expect(expiryReasonOf('request1')).toBe('no-runner');
+			},
+		);
+
+		it('is `runner-not-started` when the launcher deferred the task but no runner connected', async () => {
+			connectLauncher('launcher1');
+
+			await requestTask('request1');
+			await offerTask('launcher1');
+			await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+
+			expect(expiryReasonOf('request1')).toBe('runner-not-started');
+		});
+
+		it('is `runner-not-started` when another language has a connected runner', async () => {
+			connectRunner('js-runner');
+			connectRunner('py-launcher', {
+				taskType: 'python',
+				onAccept: (taskId) => {
+					void taskBroker.onRunnerMessage('py-launcher', { type: 'runner:taskdeferred', taskId });
+					taskBroker.deregisterRunner('py-launcher', new Error('Launcher disconnected'));
+				},
+			});
+
+			await requestTask('request1', 'python');
+			await offerTask('py-launcher', 'python');
+			await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+
+			expect(expiryReasonOf('request1')).toBe('runner-not-started');
+		});
+
+		it('is `no-runner` when the launched runner connected and then disconnected', async () => {
+			connectLauncher('launcher1');
+			await requestTask('request1');
+			await offerTask('launcher1');
+			await vi.advanceTimersByTimeAsync(1_000);
+
+			connectRunner('runner1', {
+				onAccept: () => taskBroker.deregisterRunner('runner1', new Error('Runner crashed')),
+			});
+			await offerTask('runner1');
+			await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+
+			expect(expiryReasonOf('request1')).toBe('no-runner');
+		});
+
+		it('is `at-capacity` when the task was deferred earlier but every runner is now busy', async () => {
+			connectLauncher('launcher1');
+			await requestTask('request1');
+			await offerTask('launcher1');
+			// Let the first request wait, so the runner takes the other task.
+			const [deferred] = taskBroker.getPendingTaskRequests();
+			taskBroker.setPendingTaskRequests([]);
+			await connectBusyRunner('runner1');
+			taskBroker.setPendingTaskRequests([deferred]);
+
+			await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+
+			expect(expiryReasonOf('request1')).toBe('at-capacity');
+		});
+
+		it('is `not-picked-up` when one of the runners is idle', async () => {
+			await connectBusyRunner('runner1');
+			connectRunner('runner2');
+
+			await requestTask('request1');
+			await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+
+			expect(expiryReasonOf('request1')).toBe('not-picked-up');
+		});
+
+		it('is `not-picked-up` when a busy runner has not acknowledged the task yet', async () => {
+			await connectBusyRunner('runner1');
+
+			await requestTask('request1');
+			await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1_000);
+			// `runner1` acknowledges only its first task, so replace its callback with a silent one.
+			connectRunner('runner1');
+			await offerTask('runner1');
+			await vi.advanceTimersByTimeAsync(1_000);
+
+			expect(expiryReasonOf('request1')).toBe('not-picked-up');
+		});
+
+		it('is `not-picked-up` when a busy runner never acknowledged the task it was matched with', async () => {
+			await connectBusyRunner('runner1');
+
+			await requestTask('request1');
+			// `runner1` acknowledges only its first task, so replace its callback with a silent one.
+			connectRunner('runner1');
+			await offerTask('runner1');
+			// The missed acknowledgement gives the request a full new timeout.
+			await vi.advanceTimersByTimeAsync(2_000);
+			await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+
+			expect(expiryReasonOf('request1')).toBe('not-picked-up');
+		});
+
+		it('is `not-picked-up` for a silent runner, also when the expiry disconnects it', async () => {
+			let isReachable = true;
+			connectRunner('runner1', { isReachable: () => isReachable });
+			// The WebSocket server closes the connection synchronously on this event.
+			emitLifecycleEvent.mockImplementation(() => {
+				isReachable = false;
+			});
+
+			await requestTask('request1');
+			await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+			await requestTask('request2');
+			await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+
+			expect(isReachable).toBe(false);
+			expect(expiryReasonOf('request1')).toBe('not-picked-up');
+			expect(expiryReasonOf('request2')).toBe('not-picked-up');
 		});
 	});
 });

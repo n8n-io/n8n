@@ -78,6 +78,7 @@ export {
 	type LeaseHoldEnding,
 	type LeaseHolderFence,
 	type LeaseKeyColumn,
+	type LeaseStatusRow,
 	type StoredLeaseDigest,
 	type StoredLeaseKey,
 	LEASE_KEY_COLUMNS,

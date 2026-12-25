@@ -10,7 +10,8 @@ export async function searchModels(
 ): Promise<INodeListSearchResult> {
 	const credentials = await this.getCredentials('anthropicApi');
 	const egressFilter = this.helpers.getSecureEgressFilter();
-	const baseURL = (credentials.url as string) ?? 'https://api.anthropic.com';
+	// `||` as in the node: a cleared URL field is stored as '' and must still reach the default host
+	const baseURL = (credentials.url as string) || 'https://api.anthropic.com';
 
 	// Shared with the agents model catalog: endpoint, auth, and newest-first
 	// ordering live in @n8n/ai-utilities/model-discovery. The credential's

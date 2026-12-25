@@ -31,7 +31,10 @@ import {
 	updateWorkflowToolRef,
 } from '../composables/useAgentToolRefAdapter';
 import { nodeToMcpServer } from '../composables/useMcpServerAdapter';
+import { useTestWorldNodeParameterLists } from '@/features/agents/composables/useTestWorldNodeParameterLists';
+import { useTestWorldValues } from '../composables/useTestWorldValues';
 import { isRestrictedByInlineTool } from '../utils/validationIssues';
+import { withTestWorldValues } from '../utils/testWorldValues';
 import { hitlMcpServerKey, hitlToolKey } from '../utils/hitlConfiguration';
 import type {
 	AgentJsonMcpServerConfig,
@@ -399,7 +402,9 @@ function getEditedTool(): AgentJsonToolRef | undefined {
 	}
 
 	const node = nodeContentRef.value?.getNode();
-	return node ? updateToolRefFromNode(tool, node) : undefined;
+	return node
+		? withTestWorldValues(updateToolRefFromNode(tool, node), testWorldValues.value)
+		: undefined;
 }
 
 function getToolDraft(): AgentJsonToolRef | undefined {
@@ -426,6 +431,21 @@ function changeTitle(name: string) {
 function handleNodeNameUpdate(name: string) {
 	nodeName.value = name;
 }
+
+const {
+	testWorldValues,
+	message: testWorldValuesMessage,
+	onTestWorldList,
+} = useTestWorldValues(initialToolRef, draftNode);
+
+// Only a node tool reaches its service through the lists. An MCP server lists its own tools.
+const { hint: testWorldListHint } = useTestWorldNodeParameterLists(
+	() =>
+		initialNode.value && toolModalData.value?.toolRef.type === 'node'
+			? toolModalData.value.agentId
+			: undefined,
+	onTestWorldList,
+);
 
 const credentialListeners = effectScope(true);
 credentialListeners.run(() => {
@@ -459,6 +479,20 @@ defineExpose({ canSave, confirm, getToolDraft, remove, changeTitle });
 			data-test-id="inline-restricted-tool-callout"
 		>
 			{{ i18n.baseText('agents.toolConfig.restrictedInlineTool' as BaseTextKey) }}
+		</N8nCallout>
+		<N8nCallout v-if="testWorldListHint" theme="info" data-test-id="test-world-list-hint">
+			{{
+				i18n.baseText('agents.toolConfig.testWorldListHint', {
+					interpolate: { hint: testWorldListHint },
+				})
+			}}
+		</N8nCallout>
+		<N8nCallout
+			v-if="testWorldValuesMessage"
+			theme="warning"
+			data-test-id="test-world-values-warning"
+		>
+			{{ testWorldValuesMessage }}
 		</N8nCallout>
 		<N8nText
 			v-if="submitCount && !canSave"

@@ -13,7 +13,7 @@ import { N8nClient } from './n8n-client';
 import type { Container } from './process';
 import { poll } from './poll';
 import { logs } from './process';
-import { PostgresProbe, RedisProbe } from './probes';
+import { EngineProbe, PostgresProbe, RedisProbe } from './probes';
 import { licenceEnv, scaledTimeouts } from './timeouts';
 
 export interface StackOptions {
@@ -27,10 +27,19 @@ export interface StackOptions {
 	env?: Record<string, string>;
 	/** n8n image for this stack. The runners image stays the one TEST_IMAGE_N8N selects, so use it with internal runners. */
 	image?: string;
+	/** Runs engine v2 in the main (`in-process`) or in a separate `n8n engine` container. */
+	engine?: 'in-process' | 'container';
 }
+
+export const CONTROL_POSTGRES = /(?<!-engine)-postgres$/;
+export const ENGINE_POSTGRES = /-engine-postgres$/;
 
 const byName = (containers: Container[]): Container[] =>
 	[...containers].sort((a, b) => a.getName().localeCompare(b.getName(), 'en', { numeric: true }));
+
+/** Cuts the name so that a container name with the longest service suffix is a valid host name of 63 characters. */
+const projectNameOf = (name: string): string =>
+	`harness-${name.slice(0, 14)}-${process.pid}-${Date.now().toString(36)}`;
 
 const running = new Set<HarnessStack>();
 const starting = new Set<Promise<unknown>>();
@@ -55,6 +64,9 @@ export class HarnessStack {
 
 	readonly redis: RedisProbe;
 
+	/** The engine v2 database; on the stack Postgres in-process, on its own Postgres with an engine container. */
+	readonly engineDb: EngineProbe;
+
 	private stopping?: Promise<void>;
 
 	private readonly returnedHits = new Set<string>();
@@ -64,8 +76,20 @@ export class HarnessStack {
 		readonly hooks: HarnessHookSpec[],
 	) {
 		this.api = new N8nClient(stack.baseUrl);
-		this.db = new PostgresProbe(async (command) => await this.execIn(/-postgres$/, command));
+		this.db = new PostgresProbe(async (command) => await this.execIn(CONTROL_POSTGRES, command));
 		this.redis = new RedisProbe(async (command) => await this.execIn(/-redis$/, command));
+		this.engineDb = new EngineProbe(async (query) => {
+			const dedicated = this.stack.findContainers(ENGINE_POSTGRES).length > 0;
+			return await this.execIn(dedicated ? ENGINE_POSTGRES : CONTROL_POSTGRES, [
+				'psql',
+				'-U',
+				dedicated ? 'engine_user' : 'n8n_user',
+				'-d',
+				'n8n_engine',
+				'-tAc',
+				query,
+			]);
+		});
 	}
 
 	static async start(options: StackOptions): Promise<HarnessStack> {
@@ -77,13 +101,15 @@ export class HarnessStack {
 		const hooks = parseHookSpecs(options.hooks ?? []);
 		const mains = options.mains ?? 1;
 		const creating = createN8NStack({
-			projectName: `harness-${options.name}-${process.pid}-${Date.now().toString(36)}`,
+			projectName: projectNameOf(options.name),
 			postgres: true,
 			mains,
 			workers: options.workers,
 			image: options.image,
+			engine: options.engine,
 			// A busy Docker VM can take well over the default 60 s to migrate and start.
 			startupTimeoutMs: 300_000,
+			abortOnContainerExit: true,
 			env: {
 				N8N_RUNNERS_MODE: options.runners,
 				N8N_RUNNERS_ENABLED: 'true',
@@ -122,6 +148,12 @@ export class HarnessStack {
 		return harness;
 	}
 
+	main(index = 1): Container {
+		const found = this.mains()[index - 1];
+		if (!found) throw new Error(`main ${index} not found`);
+		return found;
+	}
+
 	mains(): Container[] {
 		return byName(this.stack.findContainers(/-n8n(-main-\d+)?$/));
 	}
@@ -136,13 +168,28 @@ export class HarnessStack {
 		return byName(this.stack.findContainers(/-n8n-worker-\d+$/));
 	}
 
+	/** The `n8n engine` container of a stack with `engine: 'container'`. */
+	engine(): Container {
+		const [found] = this.engines();
+		if (!found) throw new Error('engine container not found');
+		return found;
+	}
+
+	engines(): Container[] {
+		return this.stack.findContainers(/-n8n-engine$/);
+	}
+
+	runner(): Container {
+		return this.container(/-task-runner$/);
+	}
+
 	container(pattern: RegExp): Container {
 		const [found] = this.stack.findContainers(pattern);
 		if (!found) throw new Error(`container ${String(pattern)} not found`);
 		return found;
 	}
 
-	/** Every n8n process container with its role and a short name: main, main-2, worker-1, ... */
+	/** Every n8n process container with its role and a short name: main, main-2, worker-1, ..., engine */
 	n8nContainers(): Array<{ name: string; role: Role; container: Container }> {
 		return [
 			...this.mains().map((container, index) => ({
@@ -153,6 +200,11 @@ export class HarnessStack {
 			...this.workers().map((container, index) => ({
 				name: `worker-${index + 1}`,
 				role: 'worker' as const,
+				container,
+			})),
+			...this.engines().map((container) => ({
+				name: 'engine',
+				role: 'engine' as const,
 				container,
 			})),
 		];

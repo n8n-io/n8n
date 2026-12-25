@@ -49,12 +49,30 @@ ruleTester.run('no-emoji-in-options', NoEmojiInOptionsRule, {
 			`,
 		},
 		{
-			name: 'non .node.ts file is ignored',
+			name: 'class that is not a node in a helper file',
 			filename: '/tmp/helper.ts',
 			code: `
 				export class TestNode {
 					description = { displayName: '🚀 Rocket' };
 				}
+			`,
+		},
+		{
+			name: 'node properties without emoji in a helper file',
+			filename: '/tmp/resources/getAll.ts',
+			code: `
+				import type { INodeProperties } from 'n8n-workflow';
+
+				export const fields: INodeProperties[] = [
+					{ displayName: 'Limit', name: 'limit', type: 'number', default: 50 },
+				];
+			`,
+		},
+		{
+			name: 'array that is not typed as node properties',
+			filename: '/tmp/resources/getAll.ts',
+			code: `
+				export const labels = [{ displayName: 'Rocket 🚀', name: 'rocket' }];
 			`,
 		},
 		{
@@ -96,6 +114,61 @@ ruleTester.run('no-emoji-in-options', NoEmojiInOptionsRule, {
 		},
 	],
 	invalid: [
+		{
+			name: 'node properties declared in a function inside the node description',
+			filename: '/tmp/TestNode.node.ts',
+			code: `
+				import type { INodeProperties, INodeType, INodeTypeDescription } from 'n8n-workflow';
+
+				export class TestNode implements INodeType {
+					description: INodeTypeDescription = {
+						displayName: 'Test',
+						name: 'test',
+						properties: (() => {
+							const fields: INodeProperties[] = [
+								{ displayName: 'Limit 🎉', name: 'limit', type: 'number', default: 50 },
+							];
+							return fields;
+						})(),
+					};
+				}
+			`,
+			errors: [{ messageId: 'emojiInOption', data: { key: 'displayName', emoji: '🎉' } }],
+		},
+		{
+			name: 'node properties in a helper file',
+			filename: '/tmp/resources/getAll.ts',
+			code: `
+				import type { INodeProperties } from 'n8n-workflow';
+
+				export const fields: INodeProperties[] = [
+					{ displayName: 'Limit 🎉', name: 'limit', type: 'number', default: 50 },
+				];
+			`,
+			errors: [{ messageId: 'emojiInOption', data: { key: 'displayName', emoji: '🎉' } }],
+		},
+		{
+			name: 'node properties checked with satisfies',
+			filename: '/tmp/resources/getAll.ts',
+			code: `
+				import type { INodeProperties } from 'n8n-workflow';
+
+				export const fields = [
+					{ displayName: 'Limit 🎉', name: 'limit', type: 'number', default: 50 },
+				] satisfies Array<INodeProperties>;
+			`,
+			errors: [{ messageId: 'emojiInOption', data: { key: 'displayName', emoji: '🎉' } }],
+		},
+		{
+			name: 'node class in a file without the .node.ts suffix',
+			filename: '/tmp/TestNode.ts',
+			code: createNodeCode(`
+				displayName: '🚀 Node',
+				name: 'testNode',
+				properties: [],
+			`),
+			errors: [{ messageId: 'emojiInOption', data: { key: 'displayName', emoji: '🚀' } }],
+		},
 		{
 			name: 'emoji in option name of a versioned node assigning description in its constructor',
 			filename: '/tmp/v1/TestNodeV1.node.ts',

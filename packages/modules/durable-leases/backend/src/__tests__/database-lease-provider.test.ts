@@ -280,9 +280,59 @@ describe('DatabaseLeaseProvider', () => {
 		expect(stopSync).toHaveBeenCalledTimes(2);
 	});
 
-	it('rejects status with an unexpected error', async () => {
+	it('maps the status rows of a registered kind with its maxFailedStarts', async () => {
+		const EXHAUSTED = {
+			key: { workflowId: 'a' },
+			state: 'failing',
+			detail: 'exhausted',
+			attempts: 5,
+			lastError: null,
+			holder: null,
+			fencingToken: 1,
+		};
+		leases.fetchStatusRows.mockResolvedValue([
+			{
+				key: { workflowId: 'a' },
+				fencingToken: 1,
+				failedStartAttempts: 5,
+				lastError: null,
+				ready: false,
+				revoked: false,
+				holderHostId: null,
+				holderLive: false,
+			},
+		]);
+		await provider.registerHolder('test-kind', { ...options, maxFailedStarts: 5 }, hold);
+
+		const statuses = await provider.status('test-kind', [{ workflowId: 'a' }]);
+
+		expect(statuses).toEqual([EXHAUSTED]);
+		expect(leases.fetchStatusRows).toHaveBeenCalledWith(
+			'test-kind',
+			[{ workflowId: 'a' }],
+			expect.anything(),
+		);
+	});
+
+	it('reads each requested key once', async () => {
+		leases.fetchStatusRows.mockResolvedValue([]);
+		await provider.registerHolder('test-kind', options, hold);
+
+		await provider.status('test-kind', [{ workflowId: 'a' }, { workflowId: 'a' }]);
+
+		expect(leases.fetchStatusRows).toHaveBeenCalledWith(
+			'test-kind',
+			[{ workflowId: 'a' }],
+			expect.anything(),
+		);
+	});
+
+	it('rejects status with an operational error for a kind it skipped after stop', async () => {
+		await provider.stop();
+		await provider.registerHolder('test-kind', options, hold);
+
 		await expect(provider.status('test-kind', [{ workflowId: 'a' }])).rejects.toThrow(
-			UnexpectedError,
+			OperationalError,
 		);
 	});
 

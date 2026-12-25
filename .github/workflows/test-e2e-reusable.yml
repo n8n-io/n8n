@@ -42,6 +42,10 @@ on:
         required: false
         default: false
         type: boolean
+      scheduler:
+        description: 'DevHub run ID and selected files. Empty for static shards.'
+        type: string
+        default: ''
       pre-generated-matrix:
         description: 'Pre-generated shard matrix JSON. Defaults to 1 shard; multi-shard callers pass their own.'
         required: false
@@ -72,20 +76,19 @@ env:
   CURRENTS_CI_BUILD_ID: ${{ github.repository }}-${{ github.run_id }}-${{ github.run_attempt }}
   CURRENTS_PROJECT_ID: ${{ inputs.currents-project-id }}
 
-permissions: {}
-
 jobs:
   test:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    permissions:
-      contents: read
-      id-token: write
+    outputs:
+      replay: ${{ matrix.schedulerAttempt != '' && matrix.schedulerAttempt != github.run_attempt && 'true' || '' }}
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(inputs.pre-generated-matrix) }}
     name: Shard ${{ matrix.shard }}
+    env:
+      PULL_IMAGES_COMMAND: pnpm --filter n8n-containers exec tsx pull-test-images.ts ${{ matrix.images }}
 
     steps:
       - name: Checkout
@@ -93,6 +96,12 @@ jobs:
         with:
           fetch-depth: 1
           ref: ${{ inputs.branch || github.ref }}
+
+      - name: Reject missing scheduler plan
+        if: matrix.schedulerAttempt != '' && inputs.scheduler == ''
+        run: |
+          echo '::error::Missing DevHub selection. Re-run the shard matrix.'
+          exit 1
 
       - name: Setup Environment
         uses: ./.github/actions/setup-nodejs
@@ -126,18 +135,35 @@ jobs:
             pnpm turbo run install-browsers --filter=n8n-playwright
           fi
 
+      - name: Start scheduled image pulls
+        if: inputs.scheduler != ''
+        run: |
+          read -ra pull <<< "$PULL_IMAGES_COMMAND"
+          exec 9>"$RUNNER_TEMP/e2e-pull.log"
+          flock 9
+          nohup "${pull[@]}" </dev/null >&9 2>&1 &
+
       - name: Load n8n image from cache
         if: ${{ inputs.test-mode == 'docker-artifact' }}
         uses: ./.github/actions/load-n8n-docker
         with:
           build-variant: ${{ inputs.build-variant }}
 
-      - name: Pre-pull Test Container Images
-        if: ${{ !contains(inputs.test-command, 'test:local') }}
-        run: pnpm --filter n8n-containers exec tsx pull-test-images.ts ${{ matrix.images }} || true
+      - name: Wait for scheduled image pulls
+        if: inputs.scheduler != ''
+        run: |
+          flock -w 90 "$RUNNER_TEMP/e2e-pull.log" true ||
+            echo '::warning::Image pre-pull is still running. Testcontainers can pull missing images.'
+          cat "$RUNNER_TEMP/e2e-pull.log"
+
+      - name: Pre-pull static shard images
+        if: ${{ inputs.scheduler == '' && !contains(inputs.test-command, 'test:local') }}
+        run: |
+          read -ra pull <<< "$PULL_IMAGES_COMMAND"
+          "${pull[@]}" || true
 
       - name: Filter specs to previous-attempt failures
-        if: github.run_attempt > 1 && matrix.specs != ''
+        if: github.run_attempt > 1 && matrix.specs != '' && matrix.staticAttempt != github.run_attempt
         id: filter-shard
         env:
           CANDIDATES: ${{ matrix.specs }}
@@ -148,6 +174,7 @@ jobs:
           echo "specs=$FILTERED" >> "$GITHUB_OUTPUT"
 
       - name: Resolve shard args
+        if: inputs.scheduler == ''
         id: shard-args
         env:
           # On retry, prefer the filtered subset (failed specs from previous attempt)
@@ -183,6 +210,14 @@ jobs:
       - name: Run Tests
         if: steps.shard-args.outputs.skip != 'true'
         run: |
+          if [ -n "$E2E_SCHEDULER" ]; then
+            if [ "$FORK" = true ]; then
+              args=(--project=sqlite:e2e --grep-invert=@licensed)
+            else
+              args=(--project=multi-main:e2e)
+            fi
+            exec pnpm --filter=n8n-playwright exec node scripts/scheduled-playwright.mjs --workers=1 "${args[@]}"
+          fi
           # --pass-with-no-tests makes Playwright exit 0 when the selected specs
           # resolve to zero runnable tests. Covers the impact-map vs current-suite
           # skew window: a spec the committed coverage map points at may have been
@@ -193,6 +228,9 @@ jobs:
           # shellcheck disable=SC2086
           $TEST_COMMAND --workers="$WORKERS" $SHARD_ARGS --pass-with-no-tests
         env:
+          E2E_SCHEDULER: ${{ inputs.scheduler }}
+          E2E_RUNNER: shard-${{ matrix.shard }}
+          FORK: ${{ github.event.pull_request.head.repo.fork == true }}
           # Protect args from template injections
           TEST_COMMAND: ${{ inputs.test-command }}
           # Uses pre-distributed specs if orchestration enabled, otherwise falls back to Playwright sharding
@@ -254,3 +292,24 @@ jobs:
       - name: Revoke Currents OIDC credential
         if: ${{ always() && env.CURRENTS_RECORD_KEY != '' }}
         run: pnpm --filter=n8n-playwright exec currents ci auth revoke || true
+
+  scheduler-status:
+    name: Check scheduled specs
+    needs: test
+    if: ${{ !cancelled() && inputs.scheduler != '' }}
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.branch || github.ref }}
+          persist-credentials: false
+          sparse-checkout: packages/quality/testing/playwright/scripts/devhub-scheduler.mjs
+          sparse-checkout-cone-mode: false
+      - name: Verify all selected specs finished
+        if: needs.test.outputs.replay != 'true'
+        env:
+          E2E_SCHEDULER: ${{ inputs.scheduler }}
+        run: node packages/quality/testing/playwright/scripts/devhub-scheduler.mjs

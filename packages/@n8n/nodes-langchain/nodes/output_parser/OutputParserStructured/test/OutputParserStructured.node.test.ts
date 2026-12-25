@@ -211,7 +211,7 @@ describe('OutputParserStructured', () => {
 						undefined,
 						(e) => e,
 					),
-				).rejects.toThrow('Expected number, received null');
+				).rejects.toThrow('expected number, received null');
 			});
 		});
 
@@ -394,7 +394,7 @@ describe('OutputParserStructured', () => {
 						undefined,
 						(e) => e,
 					),
-				).rejects.toThrow('Required');
+				).rejects.toThrow('received undefined');
 			});
 
 			it('should throw on wrong type', async () => {
@@ -426,7 +426,7 @@ describe('OutputParserStructured', () => {
 						undefined,
 						(e) => e,
 					),
-				).rejects.toThrow('Expected number, received string');
+				).rejects.toThrow('expected number, received string');
 			});
 
 			it('should parse array output', async () => {
@@ -556,7 +556,7 @@ describe('OutputParserStructured', () => {
 							undefined,
 							(e) => e,
 						),
-					).rejects.toThrow('Required');
+					).rejects.toThrow('received undefined');
 				});
 
 				it('should require all fields in array items from JSON example', async () => {
@@ -606,7 +606,7 @@ describe('OutputParserStructured', () => {
 							undefined,
 							(e) => e,
 						),
-					).rejects.toThrow('Required');
+					).rejects.toThrow('received undefined');
 				});
 
 				it('should raise schema fit error when passing in empty object', async () => {

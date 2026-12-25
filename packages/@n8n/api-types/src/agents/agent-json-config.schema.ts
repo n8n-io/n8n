@@ -437,6 +437,15 @@ export const WorkflowToolJsonConfigSchema = z
 	})
 	.strict();
 
+/** A value of a node tool that the user picked from a list of a test chat, so from its test world. */
+const TestWorldValueSchema = z.object({
+	/** The path of the parameter, without the indexes of repeated groups: `options.items.channelId`. */
+	path: z.string(),
+	value: z.union([z.string(), z.number(), z.boolean()]),
+	/** The label of the value in the list. */
+	name: z.string(),
+});
+
 export const NodeToolJsonConfigSchema = z
 	.object({
 		approvalRoute: AgentApprovalRouteSchema.optional(),
@@ -445,7 +454,19 @@ export const NodeToolJsonConfigSchema = z
 		name: z.string().min(1),
 		description: z.string().optional(),
 		inputSchema: z.never().optional(),
-		node: NodeConfigSchema,
+		node: NodeConfigSchema.extend({
+			/**
+			 * Only the editor uses this, for a warning. An entry counts only while the parameter
+			 * still has this value. A wrong shape is dropped, because a warning never blocks a save.
+			 */
+			testWorldValues: z
+				.array(TestWorldValueSchema)
+				.catch([])
+				.optional()
+				.describe(
+					'Set by the editor for a warning. Do not add or change it. Keep it when you edit the tool',
+				),
+		}),
 		requireApproval: z.boolean().optional(),
 	})
 	.strict();
@@ -1137,6 +1158,7 @@ export type AgentJsonSkillConfig = z.infer<typeof AgentJsonSkillConfigSchema>;
 export type AgentJsonTaskConfig = z.infer<typeof AgentJsonTaskConfigSchema>;
 export type AgentJsonMemoryConfig = z.infer<typeof MemoryConfigSchema>;
 export type AgentPersonalisationConfig = z.infer<typeof AgentPersonalisationConfigSchema>;
+export type TestWorldValue = z.infer<typeof TestWorldValueSchema>;
 export type NodeToolConfig = z.infer<typeof NodeConfigSchema>;
 export type AgentJsonMcpServerConfig = z.infer<typeof McpServerConfigSchema>;
 export type McpAuthenticationSchemaType = z.infer<typeof McpAuthenticationSchemaTypes>;

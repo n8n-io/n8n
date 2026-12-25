@@ -1314,6 +1314,39 @@ describe('SamlService', () => {
 			);
 			expect(provisioningService.provisionExpressionMappedRolesForUser).not.toHaveBeenCalled();
 		});
+
+		it('provisions project roles when the project role attribute is missing', async () => {
+			const samlAttributes = {
+				email: 'foo@bar.com',
+				firstName: '',
+				lastName: '',
+				userPrincipalName: 'foo@bar.com',
+			};
+			const mockUser = Object.assign(new Person(), {
+				id: '123',
+				email: samlAttributes.email,
+				authIdentities: [
+					{ providerType: 'saml', providerId: samlAttributes.userPrincipalName } as any,
+				],
+			});
+
+			provisioningService.isExpressionMappingEnabled = vi.fn().mockResolvedValue(false);
+			vi.spyOn(samlService, 'getAttributesFromLoginResponse').mockResolvedValue({
+				mapped: samlAttributes,
+				raw: {},
+			});
+			authIdentityRepository.findByProviderIdWithUser.mockResolvedValue({
+				user: mockUser,
+			} as any);
+
+			await samlService.handleSamlLogin(mock<express.Request>(), 'post');
+
+			// The provisioning service treats the missing attribute as "no project roles".
+			expect(provisioningService.provisionProjectRolesForUser).toHaveBeenCalledWith(
+				mockUser.id,
+				undefined,
+			);
+		});
 	});
 
 	describe('loadFromDbAndApplySamlPreferences', () => {

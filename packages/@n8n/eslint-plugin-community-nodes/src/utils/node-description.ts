@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { findObjectProperty, getStringLiteralValue } from './ast-utils.js';
-import { codexPathOf, isContainedWithin, readPackageJsonN8n } from './file-utils.js';
+import { codexPathOf, isContainedWithin, readPackageJsonN8n, sourcePathOf } from './file-utils.js';
 
 export type CodexOwner =
 	| { readonly status: 'unregistered' }
@@ -29,8 +29,7 @@ export function findCodexOwner(packageJsonPath: string, codexPath: string): Code
 	const codex = path.resolve(codexPath);
 
 	for (const registeredPath of readPackageJsonN8n(packageJsonPath).nodes) {
-		const sourcePath = registeredPath.replace(/^dist\//, '').replace(/js$/, 'ts');
-		const nodeFiles = [registeredPath, sourcePath];
+		const nodeFiles = [registeredPath, sourcePathOf(registeredPath)];
 		const nextToCodex = nodeFiles.find(
 			(nodePath) => resolveInPackage(packageDir, codexPathOf(nodePath)) === codex,
 		);

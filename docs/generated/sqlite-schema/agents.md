@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "agents" ("id" varchar(36) PRIMARY KEY NOT NULL, "name" varchar(128) NOT NULL, "projectId" varchar(255), "integrations" text NOT NULL DEFAULT ('[]'), "schema" text, "tools" text NOT NULL DEFAULT ('{}'), "skills" text NOT NULL DEFAULT ('{}'), "versionId" varchar(36), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "activeVersionId" varchar(36), "availableInMCP" boolean NOT NULL DEFAULT (false), "setupCompletedAt" datetime(3), "revision" integer NOT NULL DEFAULT (0), "scope" varchar(16) NOT NULL DEFAULT ('project'), "publicationRevision" integer NOT NULL DEFAULT (0), "isArchived" boolean NOT NULL DEFAULT (false), "identityId" varchar NOT NULL, "parentFolderId" varchar(36), "approvalWorkflowId" varchar(36), "collectTraces" BOOLEAN NOT NULL DEFAULT FALSE, CONSTRAINT "CHK_agents_scope" CHECK ((((("scope" IN ('project', 'instance')))))), CONSTRAINT "CHK_agents_scope_project" CHECK ((((("scope" = 'instance') = ("projectId" IS NULL))))), CONSTRAINT "CHK_agents_folder_scope" CHECK ((("scope" != 'instance' OR "parentFolderId" IS NULL))), CONSTRAINT "FK_a30d560207c4071d98aa03c179c" FOREIGN KEY ("projectId") REFERENCES "project" ("id") ON DELETE CASCADE ON UPDATE NO ACTION, CONSTRAINT "FK_940597dfe9753375309ce6aeea0" FOREIGN KEY ("activeVersionId") REFERENCES "agent_history" ("versionId") ON DELETE SET NULL ON UPDATE NO ACTION, CONSTRAINT "FK_agents_parent_folder" FOREIGN KEY ("parentFolderId") REFERENCES "folder" ("id") ON DELETE RESTRICT ON UPDATE NO ACTION, CONSTRAINT "FK_agents_identity" FOREIGN KEY ("identityId") REFERENCES "user" ("id") ON DELETE RESTRICT, CONSTRAINT "FK_agent_approval_execution_owner" FOREIGN KEY ("approvalWorkflowId") REFERENCES "workflow_entity" ("id") ON DELETE RESTRICT)
+CREATE TABLE "agents" ("id" varchar(36) PRIMARY KEY NOT NULL, "name" varchar(128) NOT NULL, "projectId" varchar(255), "integrations" text NOT NULL DEFAULT ('[]'), "schema" text, "tools" text NOT NULL DEFAULT ('{}'), "skills" text NOT NULL DEFAULT ('{}'), "versionId" varchar(36), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "activeVersionId" varchar(36), "availableInMCP" boolean NOT NULL DEFAULT (false), "setupCompletedAt" datetime(3), "revision" integer NOT NULL DEFAULT (0), "scope" varchar(16) NOT NULL DEFAULT ('project'), "publicationRevision" integer NOT NULL DEFAULT (0), "isArchived" boolean NOT NULL DEFAULT (false), "identityId" varchar NOT NULL, "parentFolderId" varchar(36), "approvalWorkflowId" varchar(36), "collectTraces" BOOLEAN NOT NULL DEFAULT FALSE, "runtimeRevision" integer NOT NULL DEFAULT 0, CONSTRAINT "CHK_agents_scope" CHECK ((((("scope" IN ('project', 'instance')))))), CONSTRAINT "CHK_agents_scope_project" CHECK ((((("scope" = 'instance') = ("projectId" IS NULL))))), CONSTRAINT "CHK_agents_folder_scope" CHECK ((("scope" != 'instance' OR "parentFolderId" IS NULL))), CONSTRAINT "FK_a30d560207c4071d98aa03c179c" FOREIGN KEY ("projectId") REFERENCES "project" ("id") ON DELETE CASCADE ON UPDATE NO ACTION, CONSTRAINT "FK_940597dfe9753375309ce6aeea0" FOREIGN KEY ("activeVersionId") REFERENCES "agent_history" ("versionId") ON DELETE SET NULL ON UPDATE NO ACTION, CONSTRAINT "FK_agents_parent_folder" FOREIGN KEY ("parentFolderId") REFERENCES "folder" ("id") ON DELETE RESTRICT ON UPDATE NO ACTION, CONSTRAINT "FK_agents_identity" FOREIGN KEY ("identityId") REFERENCES "user" ("id") ON DELETE RESTRICT, CONSTRAINT "FK_agent_approval_execution_owner" FOREIGN KEY ("approvalWorkflowId") REFERENCES "workflow_entity" ("id") ON DELETE RESTRICT)
 ```
 
 </details>
@@ -29,6 +29,7 @@ CREATE TABLE "agents" ("id" varchar(36) PRIMARY KEY NOT NULL, "name" varchar(128
 | projectId | varchar(255) |  | true |  | [project](project.md) |  |
 | publicationRevision | INTEGER | 0 | false |  |  |  |
 | revision | INTEGER | 0 | false |  |  |  |
+| runtimeRevision | INTEGER | 0 | false |  |  |  |
 | schema | TEXT |  | true |  |  |  |
 | scope | varchar(16) | 'project' | false |  |  |  |
 | setupCompletedAt | datetime(3) |  | true |  |  |  |
@@ -119,6 +120,7 @@ erDiagram
   varchar_255_ projectId FK
   INTEGER publicationRevision
   INTEGER revision
+  INTEGER runtimeRevision
   TEXT schema
   varchar_16_ scope
   datetime_3_ setupCompletedAt
@@ -280,6 +282,7 @@ erDiagram
   varchar_32_ taskId
   TEXT taskStop
   varchar_36_ taskVersionId FK
+  boolean testChatHadWorld
   TEXT testChatSimulator
   VARCHAR_32_ testTaskId
   varchar_255_ title

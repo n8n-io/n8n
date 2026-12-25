@@ -773,11 +773,33 @@ describe('NextCloud Node', () => {
 					'OCS-APIRequest': true,
 					'Content-Type': 'application/x-www-form-urlencoded',
 				},
-				body: 'userid=alice&email=alice@example.com&displayName=Alice',
+				body: 'userid=alice&email=alice%40example.com&displayName=Alice',
 			});
 			expectOcsUri(requestOptions(requestWithAuthentication).uri);
 			expect(result).toEqual([
 				[{ json: { id: '123', url: 'https://nc.example.com/s/abc' }, pairedItem: { item: 0 } }],
+			]);
+		});
+
+		it('sends &, =, + and % in every create value unchanged', async () => {
+			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+				parameters: {
+					resource: 'user',
+					operation: 'create',
+					userId: '1+1=2 & 100%',
+					email: 'r=d+1%20&100%@example.com',
+					additionalFields: { displayName: 'R&D = 100% + 1' },
+				},
+			});
+			requestWithAuthentication.mockResolvedValue(ocsSuccessResponse);
+
+			await executeNode(executeFunctions);
+
+			const body = requestOptions(requestWithAuthentication).body as string;
+			expect([...new URLSearchParams(body)]).toEqual([
+				['userid', '1+1=2 & 100%'],
+				['email', 'r=d+1%20&100%@example.com'],
+				['displayName', 'R&D = 100% + 1'],
 			]);
 		});
 
@@ -912,10 +934,53 @@ describe('NextCloud Node', () => {
 			expect(requestOptions(requestWithAuthentication)).toMatchObject({
 				method: 'PUT',
 				uri: `${baseUrl}/ocs/v1.php/cloud/users/alice`,
-				body: 'key=email&value=alice.updated@example.com',
+				body: 'key=email&value=alice.updated%40example.com',
 			});
 			expectOcsUri(requestOptions(requestWithAuthentication).uri);
 			expect(result).toEqual([[{ json: { status: 'ok' }, pairedItem: { item: 0 } }]]);
+		});
+
+		it('sends &, =, + and % in the update key and value unchanged', async () => {
+			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+				parameters: {
+					resource: 'user',
+					operation: 'update',
+					userId: 'alice',
+					updateFields: {
+						field: {
+							key: 'web=site+1&100%',
+							value: 'https://example.com/?q=100%20+ R&D',
+						},
+					},
+				},
+			});
+			requestWithAuthentication.mockResolvedValue(ocsSuccessResponse);
+
+			await executeNode(executeFunctions);
+
+			const body = requestOptions(requestWithAuthentication).body as string;
+			expect([...new URLSearchParams(body)]).toEqual([
+				['key', 'web=site+1&100%'],
+				['value', 'https://example.com/?q=100%20+ R&D'],
+			]);
+		});
+
+		it('sends +, & and % in a website value unchanged', async () => {
+			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+				parameters: {
+					resource: 'user',
+					operation: 'update',
+					userId: 'alice',
+					updateFields: { field: { key: 'website', value: 'https://example.com/R+D & 100%' } },
+				},
+			});
+			requestWithAuthentication.mockResolvedValue(ocsSuccessResponse);
+
+			await executeNode(executeFunctions);
+
+			expect(requestOptions(requestWithAuthentication).body).toBe(
+				'key=website&value=https%3A%2F%2Fexample.com%2FR%2BD+%26+100%25',
+			);
 		});
 	});
 
