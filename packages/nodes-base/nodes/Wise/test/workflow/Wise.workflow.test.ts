@@ -33,8 +33,8 @@ describe('Wise > Workflows', () => {
 			.get('/v1/rates')
 			.query(true)
 			.reply(200, [{ rate: 1.08 }]);
-		api.get(`/v1/profiles/${profileId}`).reply(200, { id: profileId, type: 'personal' });
-		api.get('/v1/profiles').reply(200, [{ id: profileId, type: 'personal' }]);
+		api.get(`/v2/profiles/${profileId}`).reply(200, { id: profileId, type: 'personal' });
+		api.get('/v2/profiles').reply(200, [{ id: profileId, type: 'personal' }]);
 		api.get('/v1/accounts').reply(200, [{ id: 3001 }]);
 		api.post('/v2/quotes').reply(200, { id: quoteId });
 		api.get(`/v2/quotes/${quoteId}`).reply(200, { id: quoteId });
