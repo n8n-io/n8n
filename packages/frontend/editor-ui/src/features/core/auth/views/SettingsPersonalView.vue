@@ -40,6 +40,7 @@ import {
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nSettingsRow,
+	N8nSwitch,
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
 	N8nText,
@@ -629,6 +630,32 @@ onBeforeUnmount(() => {
 								</span>
 							</template>
 						</N8nSelect2>
+					</template>
+				</N8nSettingsRow>
+				<N8nSettingsRow
+					:title="i18n.baseText('settings.personal.railLabels')"
+					:description="i18n.baseText('settings.personal.railLabels.description')"
+				>
+					<template #action>
+						<N8nSwitch
+							v-model="uiStore.railLabelsShown"
+							size="large"
+							:aria-label="i18n.baseText('settings.personal.railLabels')"
+							data-test-id="rail-labels-switch"
+						/>
+					</template>
+				</N8nSettingsRow>
+				<N8nSettingsRow
+					:title="i18n.baseText('settings.personal.railLargeIcons')"
+					:description="i18n.baseText('settings.personal.railLargeIcons.description')"
+				>
+					<template #action>
+						<N8nSwitch
+							v-model="uiStore.railLargeIcons"
+							size="large"
+							:aria-label="i18n.baseText('settings.personal.railLargeIcons')"
+							data-test-id="rail-large-icons-switch"
+						/>
 					</template>
 				</N8nSettingsRow>
 			</N8nSettingsRowGroup>

@@ -14,7 +14,7 @@ test.describe(
 				await n8n.workflows.cards.openCardActions(folderCard);
 				await n8n.workflows.cards.getCardAction('open').click();
 				await n8n.breadcrumbs.renameCurrentBreadcrumb('Renamed');
-				await n8n.breadcrumbs.getHomeProjectBreadcrumb().click();
+				await n8n.breadcrumbs.getListRootBreadcrumb().click();
 				await expect(n8n.workflows.cards.getFolder('Renamed')).toBeVisible();
 			});
 

@@ -17,7 +17,7 @@ test.describe(
 				INSTANCE_OWNER_CREDENTIALS.password,
 			);
 
-			await expect(n8n.sideBar.getSettings()).toBeVisible();
+			await expect(n8n.sideBar.getAccountMenuTrigger()).toBeVisible();
 		});
 	},
 );

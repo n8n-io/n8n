@@ -41,9 +41,10 @@ export class ResourceCards {
 		return this.getCredential(name).getByTestId('credential-global-badge');
 	}
 
+	/** The row menu shows on hover; a click hovers the row first. */
 	getCardActions(card: Locator): Locator {
 		return card
-			.getByTestId('card-append')
+			.locator('[data-row-menu]')
 			.locator('.action-dropdown-container, [data-test-id="folder-card-actions"]')
 			.getByRole('button')
 			.filter({ visible: true });
@@ -72,11 +73,22 @@ export class ResourceCards {
 		await this.clickCardAction(folderCard, 'delete');
 	}
 
+	/** Clicks the name: the middle of the row can be on the project link. */
 	async clickWorkflowCard(workflowName: string): Promise<void> {
-		await this.getWorkflow(workflowName).getByTestId('card-content').click();
+		await this.getWorkflow(workflowName).getByTestId('workflow-card-name').click();
 	}
 
+	/** Click the name: in the Overview, the middle of a row is its project badge. */
+	async clickFirstWorkflowCard(): Promise<void> {
+		await this.getWorkflows().first().getByTestId('workflow-card-name').click();
+	}
+
+	/** Click the name: other cells of the row, such as the project badge, keep their clicks. */
 	async clickCredentialCard(credentialName: string): Promise<void> {
-		await this.getCredential(credentialName).getByTestId('card-content').click();
+		await this.getCredential(credentialName)
+			.getByTestId('card-content')
+			.locator('h2')
+			.filter({ hasText: credentialName })
+			.click();
 	}
 }

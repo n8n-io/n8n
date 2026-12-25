@@ -55,10 +55,6 @@ vi.mock('@/app/stores/favorites.store', () => ({
 	useFavoritesStore: () => favoritesStoreMock,
 }));
 
-vi.mock('@/features/collaboration/projects/projects.store', () => ({
-	useProjectsStore: () => ({ personalProject: { id: 'personal-project' } }),
-}));
-
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError: vi.fn() }),
 }));
@@ -74,6 +70,11 @@ const settingsStoreMock = {
 
 vi.mock('@n8n/stores/settings.store', () => ({
 	useSettingsStore: () => settingsStoreMock,
+}));
+
+// The card reads the agent's project for its ownership badge.
+vi.mock('@/features/collaboration/projects/projects.store', () => ({
+	useProjectsStore: () => ({ myProjects: [], personalProject: { id: 'personal-project' } }),
 }));
 
 const mcpStoreMock = {

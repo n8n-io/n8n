@@ -139,6 +139,17 @@ export class NotificationsPage {
 		}
 	}
 
+	/**
+	 * Closes the notifications until none is left. Use it before a click on a control in the
+	 * bottom-right corner, where the notifications stack and can cover it.
+	 */
+	async closeAll(): Promise<void> {
+		await expect(async () => {
+			await this.quickCloseAll();
+			await expect(this.page.locator('.el-notification')).toHaveCount(0, { timeout: 1000 });
+		}).toPass({ timeout: 10000 });
+	}
+
 	getModalOverlay(): Locator {
 		return this.page.locator('.el-overlay').first();
 	}

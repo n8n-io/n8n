@@ -5,6 +5,7 @@ import ResourcesListLayout from '@/app/components/layouts/ResourcesListLayout.vu
 import type { Resource } from '@/Interface';
 import type router from 'vue-router';
 import { waitAllPromises } from '@/__tests__/utils';
+import userEvent from '@testing-library/user-event';
 import type { ProjectSharingData } from '@/features/collaboration/projects/projects.types';
 
 const TEST_HOME_PROJECT: ProjectSharingData = vi.hoisted(() => ({
@@ -101,23 +102,24 @@ describe('ResourcesListLayout', () => {
 	});
 
 	it('should render loading skeleton', () => {
-		const { container } = renderComponent({
+		const { getByTestId } = renderComponent({
 			props: {
 				loading: true,
 			},
 		});
 
-		expect(container.querySelectorAll('.el-skeleton__p')).toHaveLength(25);
+		const skeleton = getByTestId('resources-list-skeleton');
+		expect(skeleton.querySelectorAll('[data-column="name"]')).toHaveLength(10);
 	});
 
 	it('should render loading skeleton instead of list chrome while refreshing an empty list', () => {
-		const { container, queryByTestId } = renderComponent({
+		const { getByTestId, queryByTestId } = renderComponent({
 			props: {
 				resourcesRefreshing: true,
 			},
 		});
 
-		expect(container.querySelectorAll('.el-skeleton__p')).toHaveLength(25);
+		expect(getByTestId('resources-list-skeleton')).toBeInTheDocument();
 		expect(queryByTestId('resources-list-search')).not.toBeInTheDocument();
 	});
 
@@ -156,6 +158,47 @@ describe('ResourcesListLayout', () => {
 		});
 
 		expect(getByTestId('resources-list-search')).toBeInTheDocument();
+	});
+
+	it('keeps the rows on screen during a refresh, however long it takes', async () => {
+		vi.useFakeTimers();
+		try {
+			const { getByTestId, queryByTestId, rerender } = renderComponent({
+				props: {
+					resources: TEST_WORKFLOWS,
+					type: 'list-paginated',
+				},
+				slots: { item: '<div data-test-id="row">Row</div>' },
+			});
+
+			await rerender({ resourcesRefreshing: true });
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(getByTestId('paginated-list')).toBeInTheDocument();
+			expect(queryByTestId('resources-list-skeleton')).not.toBeInTheDocument();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('shows the skeleton at once when a refresh starts with no rows to keep', async () => {
+		vi.useFakeTimers();
+		try {
+			const { getByTestId, queryByTestId, rerender } = renderComponent({
+				props: {
+					resources: [],
+					type: 'list-paginated',
+					filters: { search: 'no match', homeProject: '' },
+				},
+			});
+			expect(getByTestId('resources-list-empty')).toBeInTheDocument();
+
+			await rerender({ resourcesRefreshing: true });
+
+			expect(getByTestId('resources-list-skeleton')).toBeInTheDocument();
+			expect(queryByTestId('resources-list-empty')).not.toBeInTheDocument();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('should render scrollable list based on `type` prop', () => {
@@ -204,10 +247,10 @@ describe('ResourcesListLayout', () => {
 
 		expect(getByTestId('paginated-list')).toContainElement(getByTestId('folder-list'));
 		expect(getByTestId('resources-list-search')).toBeInTheDocument();
-		expect(queryByTestId('resources-list-pagination')).not.toBeInTheDocument();
+		expect(queryByTestId('resources-list-load-more')).not.toBeInTheDocument();
 	});
 
-	it('keeps folder content before resources and preserves resource pagination', () => {
+	it('keeps folder content before resources', () => {
 		const { getByTestId } = renderComponent({
 			props: {
 				type: 'list-paginated',
@@ -223,10 +266,9 @@ describe('ResourcesListLayout', () => {
 		expect(getByTestId('folder-list').nextElementSibling).toContainElement(
 			getByTestId('paginated-list').querySelector('[data-test-id="resource-card"]'),
 		);
-		expect(getByTestId('resources-list-pagination')).toBeInTheDocument();
 	});
 
-	it('should load sort & page size from local storage', async () => {
+	it('should load the sort from local storage', async () => {
 		const { emitted } = renderComponent({
 			props: {
 				resources: TEST_WORKFLOWS,
@@ -235,7 +277,295 @@ describe('ResourcesListLayout', () => {
 		});
 		await waitAllPromises();
 		expect(emitted()['update:pagination-and-sort']).toBeTruthy();
-		expect(emitted()['update:pagination-and-sort'].pop()).toEqual([TEST_LOCAL_STORAGE_VALUES]);
+		// The list loads more on scroll, so a saved page size does not apply
+		expect(emitted()['update:pagination-and-sort'].pop()).toEqual([
+			{ sort: TEST_LOCAL_STORAGE_VALUES.sort },
+		]);
+	});
+
+	it('should change the sort from the sort menu', async () => {
+		const { getByTestId, findAllByTestId, emitted } = renderComponent({
+			props: {
+				resources: TEST_WORKFLOWS,
+				// A full list does not save the sort to the URL, which needs a real router
+				type: 'list-full',
+			},
+		});
+		await waitAllPromises();
+
+		await userEvent.click(getByTestId('resources-list-sort'));
+		const items = await findAllByTestId('resources-list-sort-item');
+		expect(items.map((item) => item.textContent?.trim())).toEqual([
+			'Sort by last updated',
+			'Sort by last created',
+			'Sort by name (A-Z)',
+			'Sort by name (Z-A)',
+		]);
+
+		await userEvent.click(items[2]);
+		await waitAllPromises();
+
+		expect(emitted()['update:pagination-and-sort'].pop()).toEqual([{ sort: 'nameAsc' }]);
+	});
+
+	describe('load more', () => {
+		let observerCallback: IntersectionObserverCallback | undefined;
+		const observe = vi.fn();
+
+		beforeEach(() => {
+			observerCallback = undefined;
+			observe.mockClear();
+			vi.stubGlobal(
+				'IntersectionObserver',
+				vi.fn(function (callback: IntersectionObserverCallback) {
+					observerCallback = callback;
+					return { observe, disconnect: vi.fn(), unobserve: vi.fn() };
+				}),
+			);
+		});
+
+		afterEach(() => {
+			vi.unstubAllGlobals();
+		});
+
+		it('should show a placeholder instead of pagination while more resources exist', async () => {
+			const { queryByTestId, getByTestId } = renderComponent({
+				props: {
+					resources: TEST_WORKFLOWS,
+					type: 'list-paginated',
+					totalItems: TEST_WORKFLOWS.length + 10,
+				},
+			});
+			await waitAllPromises();
+
+			expect(queryByTestId('resources-list-pagination')).not.toBeInTheDocument();
+			expect(getByTestId('resources-list-load-more')).toBeInTheDocument();
+		});
+
+		it('should not show the placeholder when all resources are loaded', async () => {
+			const { queryByTestId } = renderComponent({
+				props: {
+					resources: TEST_WORKFLOWS,
+					type: 'list-paginated',
+					totalItems: TEST_WORKFLOWS.length,
+				},
+			});
+			await waitAllPromises();
+
+			expect(queryByTestId('resources-list-load-more')).not.toBeInTheDocument();
+		});
+
+		it('should emit load-more when the end of the list is near', async () => {
+			const { emitted, getByTestId } = renderComponent({
+				props: {
+					resources: TEST_WORKFLOWS,
+					type: 'list-paginated',
+					totalItems: TEST_WORKFLOWS.length + 10,
+				},
+			});
+			await waitAllPromises();
+
+			expect(observe).toHaveBeenCalledWith(getByTestId('resources-list-load-more'));
+			expect(emitted()['load-more']).toBeUndefined();
+
+			observerCallback?.(
+				[{ isIntersecting: true } as IntersectionObserverEntry],
+				{} as IntersectionObserver,
+			);
+
+			expect(emitted()['load-more']).toHaveLength(1);
+		});
+
+		it('observes the end again after a batch that adds no rows', async () => {
+			const { rerender } = renderComponent({
+				props: {
+					resources: TEST_WORKFLOWS,
+					type: 'list-paginated',
+					totalItems: TEST_WORKFLOWS.length + 10,
+				},
+			});
+			await waitAllPromises();
+
+			await rerender({ resourcesLoadingMore: true });
+			observe.mockClear();
+			await rerender({ resourcesLoadingMore: false });
+			await waitAllPromises();
+
+			expect(observe).toHaveBeenCalledTimes(1);
+		});
+
+		it('waits for a scroll before it loads more after a failed batch', async () => {
+			const { rerender } = renderComponent({
+				props: {
+					resources: TEST_WORKFLOWS,
+					type: 'list-paginated',
+					totalItems: TEST_WORKFLOWS.length + 10,
+				},
+			});
+			await waitAllPromises();
+
+			await rerender({ resourcesLoadingMore: true });
+			observe.mockClear();
+			await rerender({ resourcesLoadingMore: false, resourcesLoadMoreFailed: true });
+			await waitAllPromises();
+			expect(observe).not.toHaveBeenCalled();
+
+			window.dispatchEvent(new Event('scroll'));
+			await waitAllPromises();
+			expect(observe).toHaveBeenCalledTimes(1);
+		});
+
+		it('loads more again when the failure clears without a scroll', async () => {
+			const { rerender } = renderComponent({
+				props: {
+					resources: TEST_WORKFLOWS,
+					type: 'list-paginated',
+					totalItems: TEST_WORKFLOWS.length + 10,
+				},
+			});
+			await waitAllPromises();
+
+			await rerender({ resourcesLoadMoreFailed: true });
+			observe.mockClear();
+			await rerender({ resourcesLoadMoreFailed: false });
+			await waitAllPromises();
+
+			expect(observe).toHaveBeenCalledTimes(1);
+		});
+
+		it('should show the total count in the column header', async () => {
+			const { getByTestId } = renderComponent({
+				props: {
+					resources: TEST_WORKFLOWS,
+					type: 'list-paginated',
+					totalItems: 123,
+					listColumns: [{ key: 'name', label: 'Name' }],
+				},
+			});
+			await waitAllPromises();
+
+			expect(getByTestId('resources-list-count')).toHaveTextContent('123');
+		});
+
+		describe('column sorting', () => {
+			const sortableColumns = [
+				{
+					key: 'name',
+					label: 'Name',
+					sorts: [
+						{ key: 'nameAsc', direction: 'ascending' as const },
+						{ key: 'nameDesc', direction: 'descending' as const },
+					],
+				},
+				{
+					key: 'updated',
+					label: 'Last updated',
+					sorts: [
+						{ key: 'lastUpdated', direction: 'descending' as const },
+						{ key: 'updatedAsc', direction: 'ascending' as const },
+					],
+				},
+			];
+
+			it('sorts the list when the user clicks a column heading, and toggles the direction', async () => {
+				const { getByTestId, emitted } = renderComponent({
+					props: {
+						resources: TEST_WORKFLOWS,
+						type: 'list-full',
+						listColumns: sortableColumns,
+						sortOptions: ['lastUpdated', 'updatedAsc', 'nameAsc', 'nameDesc'],
+					},
+				});
+				await waitAllPromises();
+
+				await userEvent.click(getByTestId('resources-list-sort-name'));
+				await waitAllPromises();
+				expect(emitted()['update:pagination-and-sort'].pop()).toEqual([{ sort: 'nameAsc' }]);
+				expect(getByTestId('resources-list-sort-name')).toHaveAttribute(
+					'aria-label',
+					'Name, sorted ascending',
+				);
+
+				await userEvent.click(getByTestId('resources-list-sort-name'));
+				await waitAllPromises();
+				expect(emitted()['update:pagination-and-sort'].pop()).toEqual([{ sort: 'nameDesc' }]);
+
+				await userEvent.click(getByTestId('resources-list-sort-updated'));
+				await waitAllPromises();
+				expect(emitted()['update:pagination-and-sort'].pop()).toEqual([{ sort: 'lastUpdated' }]);
+
+				await userEvent.click(getByTestId('resources-list-sort-updated'));
+				await waitAllPromises();
+				expect(emitted()['update:pagination-and-sort'].pop()).toEqual([{ sort: 'updatedAsc' }]);
+			});
+
+			it('sorts a date column oldest first', async () => {
+				const { getAllByTestId, getByTestId } = renderComponent({
+					props: {
+						resources: [
+							{
+								...TEST_WORKFLOWS[0],
+								name: 'Older',
+								updatedAt: '2024-01-01T00:00:00.000Z',
+							} as Resource,
+							{
+								...TEST_WORKFLOWS[1],
+								name: 'Newer',
+								updatedAt: '2025-01-01T00:00:00.000Z',
+							} as Resource,
+						],
+						type: 'list-full',
+						listColumns: sortableColumns,
+						sortOptions: ['lastUpdated', 'updatedAsc', 'nameAsc', 'nameDesc'],
+					},
+					slots: {
+						default:
+							'<template #default="{ data }"><div data-test-id="row">{{ data.name }}</div></template>',
+					},
+				});
+				await waitAllPromises();
+				const names = () => getAllByTestId('row').map((row) => row.textContent?.trim());
+
+				expect(names()).toEqual(['Newer', 'Older']);
+
+				await userEvent.click(getByTestId('resources-list-sort-updated'));
+				await waitAllPromises();
+				expect(names()).toEqual(['Older', 'Newer']);
+			});
+
+			it('shows plain headings when the list cannot be sorted', async () => {
+				const { queryByTestId } = renderComponent({
+					props: {
+						resources: TEST_WORKFLOWS,
+						type: 'list-full',
+						listColumns: sortableColumns,
+						uiConfig: { searchEnabled: true, showFiltersDropdown: true, sortEnabled: false },
+					},
+				});
+				await waitAllPromises();
+
+				expect(queryByTestId('resources-list-sort-name')).not.toBeInTheDocument();
+			});
+		});
+
+		it.each([
+			{ name: 'prepended rows only', loadedCount: 2, shown: true },
+			{ name: 'no rows', loadedCount: 0, shown: false },
+		])('should show the column header for $name', async ({ loadedCount, shown }) => {
+			const { queryByTestId } = renderComponent({
+				props: {
+					resources: [],
+					type: 'list-paginated',
+					totalItems: loadedCount,
+					loadedCount,
+					hasEmptyState: false,
+					listColumns: [{ key: 'name', label: 'Name' }],
+				},
+			});
+			await waitAllPromises();
+
+			expect(queryByTestId('resources-list-header') !== null).toBe(shown);
+		});
 	});
 
 	it('should display info text if filters are applied', async () => {

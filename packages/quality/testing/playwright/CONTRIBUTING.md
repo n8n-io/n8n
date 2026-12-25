@@ -290,7 +290,9 @@ export class ProjectComposer {
     credentialFieldName: string,
     credentialValue: string,
   ) {
-    await this.n8n.sideBar.openNewCredentialDialogForProject(projectName);
+    await this.n8n.sideBar.openProject(projectName);
+    await this.n8n.sideBar.clickCredentialsLink();
+    await this.n8n.workflows.addResource.credential();
     await this.n8n.credentials.openNewCredentialDialogFromCredentialList(credentialType);
     await this.n8n.credentials.fillCredentialField(credentialFieldName, credentialValue);
     await this.n8n.credentials.saveCredential();
