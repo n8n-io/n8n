@@ -49,6 +49,7 @@ import { NodeTypes } from '@/node-types';
 import { withExpressionIsolate } from '@/utils';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 
+import { toJobFinishedError } from './job-finished-error';
 import type {
 	Job,
 	JobFinishedMessage,
@@ -582,7 +583,7 @@ export class JobProcessor {
 		return {
 			success: run.status !== 'error' && run.data.resultData.error === undefined,
 			status: run.status,
-			error: run.data.resultData.error,
+			error: toJobFinishedError(run.data.resultData.error),
 			startedAt,
 			stoppedAt: run.stoppedAt!,
 			lastNodeExecuted: run.data.resultData.lastNodeExecuted,
