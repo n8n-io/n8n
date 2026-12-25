@@ -135,10 +135,18 @@ export function toJsonString(value: string): string {
 	return JSON.stringify(value);
 }
 
+// Text between underscores that are not inside a word. The text ends before the next
+// underscore that could start emphasis, so a long line is not searched again for each one.
+const UNDERSCORE_EMPHASIS_REGEX =
+	/(?<![\p{L}\p{M}\p{N}_])(_{1,3})((?!_)\S(?:(?:(?![^\p{L}\p{M}\p{N}_]_).)*?\S)?)\1(?![\p{L}\p{M}\p{N}_])/gu;
+
 function removeMarkdown(value: string): string {
 	let output = value;
 	try {
-		output = output.replace(/^([\s\t]*)([*\-+]|\d\.)\s+/gm, '$1');
+		output = output
+			.replace(/^([\s\t]*)([*\-+]|\d\.)\s+/gm, '$1')
+			// Later list numbers. Up to three digits, to keep a year at the start of a line
+			.replace(/^([ \t]*)\d{2,3}\.[ \t]+(?=\S)/gm, '$1');
 
 		output = output
 			// Header
@@ -165,8 +173,12 @@ function removeMarkdown(value: string): string {
 			// Remove reference-style links?
 			.replace(/^\s{1,2}\[(.*?)\]: (\S+)( ".*?")?\s*$/g, '')
 			// Remove atx-style headers
-			.replace(/^#{1,6}\s*([^#]*)\s*(#{1,6})?/gm, '$1')
-			.replace(/([*_]{1,3})(\S.*?\S)\1/g, '$2')
+			.replace(/^#{1,6}[ \t]*(.*)$/gm, (_, heading: string) =>
+				heading.replace(/(?:^|[ \t])#+[ \t]*$/, ''),
+			)
+			// Remove emphasis. An underscore inside a word is text, e.g. my_file_name
+			.replace(/(\*{1,3})(\S.*?\S)\1/g, '$2')
+			.replace(UNDERSCORE_EMPHASIS_REGEX, '$2')
 			.replace(/(`{3,})(.*?)\1/gm, '$2')
 			.replace(/^-{3,}\s*$/g, '')
 			.replace(/`(.+?)`/g, '$1')
