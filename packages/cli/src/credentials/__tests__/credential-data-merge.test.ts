@@ -1,6 +1,11 @@
-import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
+import type { ICredentialDataDecryptedObject, INodeProperties } from 'n8n-workflow';
 
-import { mergeCredentialData, type CredentialArrayMergeMode } from '../credential-data-merge';
+import {
+	getFieldsWithStringDefault,
+	mergeCredentialData,
+	omitBlankFieldsWithDefault,
+	type CredentialArrayMergeMode,
+} from '../credential-data-merge';
 
 const EXPRESSION = '={{ $vars.apiKey }}';
 const OTHER_EXPRESSION = '={{ $vars.otherKey }}';
@@ -307,5 +312,54 @@ describe('mergeCredentialData', () => {
 
 			expect(result).toEqual({ config: {} });
 		});
+	});
+});
+
+describe('getFieldsWithStringDefault', () => {
+	const property = (name: string, defaultValue: INodeProperties['default']): INodeProperties => ({
+		displayName: name,
+		name,
+		type: 'string',
+		default: defaultValue,
+	});
+
+	it('returns the fields with a non-empty string default', () => {
+		const fields = getFieldsWithStringDefault([
+			property('server', 'https://api.github.com'),
+			property('appId', ''),
+			property('port', 443),
+			property('ssl', true),
+			property('headers', {}),
+		]);
+
+		expect([...fields]).toEqual(['server']);
+	});
+});
+
+describe('omitBlankFieldsWithDefault', () => {
+	it('leaves out a blank field that has a default', () => {
+		const result = omitBlankFieldsWithDefault(
+			{ server: '', appId: '', port: 443 },
+			new Set(['server']),
+		);
+
+		expect(result).toEqual({ appId: '', port: 443 });
+	});
+
+	it('keeps a field with a default that has a value', () => {
+		const result = omitBlankFieldsWithDefault(
+			{ server: 'https://github.example.com', apiKey: EXPRESSION },
+			new Set(['server', 'apiKey']),
+		);
+
+		expect(result).toEqual({ server: 'https://github.example.com', apiKey: EXPRESSION });
+	});
+
+	it('does not change the input', () => {
+		const data = { server: '' };
+
+		omitBlankFieldsWithDefault(data, new Set(['server']));
+
+		expect(data).toEqual({ server: '' });
 	});
 });

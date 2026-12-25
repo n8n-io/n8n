@@ -188,6 +188,7 @@ describe('SourceControlImportService', () => {
 		// Default: nothing is published, so pull deletions never wait on an unpublish.
 		workflowPublishedVersionRepository.getPublishedVersionId.mockResolvedValue(null);
 		credentialsRepository.find.mockResolvedValue([]);
+		credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([]);
 		// Default: deleted projects own no credentials.
 		sharedCredentialsRepository.findOwnedCredentialsByProjects.mockResolvedValue([]);
 		variablesRepository.find.mockResolvedValue([]);
@@ -2479,6 +2480,60 @@ describe('SourceControlImportService', () => {
 				clientSecret: '',
 				port: 443,
 				ssl: true,
+			});
+		});
+
+		describe('fields left at their default value', () => {
+			const candidates: SourceControlledFile[] = [
+				{
+					file: '/mock/credential_stubs/cred1.json',
+					id: 'cred1',
+					name: 'GitHub App',
+					type: 'credential',
+					status: 'created',
+					location: 'local',
+					conflict: false,
+					updatedAt: '',
+				},
+			];
+
+			// A stub carries a field left at its default as `''`.
+			const stub = {
+				id: 'cred1',
+				name: 'GitHub App',
+				type: 'githubAppApi',
+				data: { server: '', appId: '' },
+				ownedBy: null,
+				isGlobal: false,
+			};
+
+			beforeEach(() => {
+				credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([
+					{
+						displayName: 'GitHub Server',
+						name: 'server',
+						type: 'string',
+						default: 'https://api.github.com',
+					},
+					{ displayName: 'App ID', name: 'appId', type: 'string', default: '' },
+				]);
+				fsReadFile.mockResolvedValue(JSON.stringify(stub));
+				sharedCredentialsRepository.find.mockResolvedValue([]);
+				credentialsRepository.upsert.mockResolvedValue({
+					identifiers: [],
+					generatedMaps: [],
+					raw: [],
+				});
+			});
+
+			it('should not store a blank value for a new credential', async () => {
+				const setData = vi.spyOn(Credentials.prototype, 'setData');
+				credentialsRepository.find.mockResolvedValue([]);
+
+				await service.importCredentialsFromWorkFolder(candidates, mockUserId);
+
+				expect(setData).toHaveBeenCalledWith({ appId: '' });
+				setData.mockRestore();
 			});
 		});
 

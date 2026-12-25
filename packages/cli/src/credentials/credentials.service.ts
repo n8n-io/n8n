@@ -2139,6 +2139,18 @@ export class CredentialsService {
 	}
 
 	/**
+	 * All the properties of a credential type, including those of the types it extends.
+	 * Empty for an unknown type.
+	 */
+	getCredentialTypePropertiesWithParents(credentialType: string): INodeProperties[] {
+		try {
+			return this.credentialTypes.getProperties(credentialType);
+		} catch {
+			return [];
+		}
+	}
+
+	/**
 	 * Shared (static, non-resolvable) fields whose value changed vs. the stored
 	 * credential. `newData` must be un-redacted (see `prepareUpdateData`).
 	 */
