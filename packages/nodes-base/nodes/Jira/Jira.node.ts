@@ -1346,7 +1346,7 @@ export class Jira implements INodeType {
 			}
 			//https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-attachments/#api-rest-api-3-attachment-id-get
 			if (operation === 'get') {
-				const download = this.getNodeParameter('download', 0);
+				const downloads: Array<{ attachment: INodeExecutionData; binaryPropertyName: string }> = [];
 				for (let i = 0; i < length; i++) {
 					try {
 						const attachmentId = this.getNodeParameter('attachmentId', i) as string;
@@ -1363,6 +1363,13 @@ export class Jira implements INodeType {
 							{ itemData: { item: i } },
 						);
 
+						if (this.getNodeParameter('download', i)) {
+							const binaryPropertyName = this.getNodeParameter('binaryProperty', i);
+							for (const attachment of executionData) {
+								downloads.push({ attachment, binaryPropertyName });
+							}
+						}
+
 						returnData.push(...executionData);
 					} catch (error) {
 						if (this.continueOnFail()) {
@@ -1376,45 +1383,41 @@ export class Jira implements INodeType {
 						throw error;
 					}
 				}
-				if (download) {
-					const binaryPropertyName = this.getNodeParameter('binaryProperty', 0);
-					for (const [index, attachment] of returnData.entries()) {
-						if (attachment.json.error) continue;
-						try {
-							returnData[index].binary = {};
+				for (const { attachment, binaryPropertyName } of downloads) {
+					try {
+						attachment.binary = {};
 
-							const buffer = await jiraSoftwareCloudApiRequest.call(
-								this,
-								requestPath``,
-								'GET',
-								{},
-								{},
-								attachment?.json.content as string,
-								{
-									json: false,
-									encoding: null,
-									useStream: true,
-									sendCredentialsOnCrossOriginRedirect: false,
-								},
-							);
+						const buffer = await jiraSoftwareCloudApiRequest.call(
+							this,
+							requestPath``,
+							'GET',
+							{},
+							{},
+							attachment.json.content as string,
+							{
+								json: false,
+								encoding: null,
+								useStream: true,
+								sendCredentialsOnCrossOriginRedirect: false,
+							},
+						);
 
-							returnData[index].binary[binaryPropertyName] = await this.helpers.prepareBinaryData(
-								buffer as Buffer,
-								attachment.json.filename as string,
-								attachment.json.mimeType as string,
-							);
-						} catch (error) {
-							if (this.continueOnFail()) {
-								returnData[index].json = { error: error.message };
-								continue;
-							}
-							throw error;
+						attachment.binary[binaryPropertyName] = await this.helpers.prepareBinaryData(
+							buffer as Buffer,
+							attachment.json.filename as string,
+							attachment.json.mimeType as string,
+						);
+					} catch (error) {
+						if (this.continueOnFail()) {
+							attachment.json = { error: error.message };
+							continue;
 						}
+						throw error;
 					}
 				}
 			}
 			if (operation === 'getAll') {
-				const download = this.getNodeParameter('download', 0);
+				const downloads: Array<{ attachment: INodeExecutionData; binaryPropertyName: string }> = [];
 				for (let i = 0; i < length; i++) {
 					try {
 						const issueKey = this.getNodeParameter('issueKey', i) as string;
@@ -1440,6 +1443,13 @@ export class Jira implements INodeType {
 							{ itemData: { item: i } },
 						);
 
+						if (this.getNodeParameter('download', i)) {
+							const binaryPropertyName = this.getNodeParameter('binaryProperty', i);
+							for (const attachment of executionData) {
+								downloads.push({ attachment, binaryPropertyName });
+							}
+						}
+
 						returnData.push(...executionData);
 					} catch (error) {
 						if (this.continueOnFail()) {
@@ -1453,38 +1463,34 @@ export class Jira implements INodeType {
 						throw error;
 					}
 				}
-				if (download) {
-					const binaryPropertyName = this.getNodeParameter('binaryProperty', 0);
-					for (const [index, attachment] of returnData.entries()) {
-						if (attachment.json.error) continue;
-						try {
-							returnData[index].binary = {};
-							const buffer = await jiraSoftwareCloudApiRequest.call(
-								this,
-								requestPath``,
-								'GET',
-								{},
-								{},
-								attachment.json.content as string,
-								{
-									json: false,
-									encoding: null,
-									useStream: true,
-									sendCredentialsOnCrossOriginRedirect: false,
-								},
-							);
-							returnData[index].binary[binaryPropertyName] = await this.helpers.prepareBinaryData(
-								buffer as Buffer,
-								attachment.json.filename as string,
-								attachment.json.mimeType as string,
-							);
-						} catch (error) {
-							if (this.continueOnFail()) {
-								returnData[index].json = { error: error.message };
-								continue;
-							}
-							throw error;
+				for (const { attachment, binaryPropertyName } of downloads) {
+					try {
+						attachment.binary = {};
+						const buffer = await jiraSoftwareCloudApiRequest.call(
+							this,
+							requestPath``,
+							'GET',
+							{},
+							{},
+							attachment.json.content as string,
+							{
+								json: false,
+								encoding: null,
+								useStream: true,
+								sendCredentialsOnCrossOriginRedirect: false,
+							},
+						);
+						attachment.binary[binaryPropertyName] = await this.helpers.prepareBinaryData(
+							buffer as Buffer,
+							attachment.json.filename as string,
+							attachment.json.mimeType as string,
+						);
+					} catch (error) {
+						if (this.continueOnFail()) {
+							attachment.json = { error: error.message };
+							continue;
 						}
+						throw error;
 					}
 				}
 			}

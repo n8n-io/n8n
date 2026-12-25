@@ -481,6 +481,79 @@ describe('Jira Node', () => {
 				downloadOptions,
 			);
 		});
+
+		describe('with several input items', () => {
+			const attachments = ['1', '2', '3'].map((id) => ({
+				id,
+				filename: `${id}.txt`,
+				mimeType: 'text/plain',
+				content: `https://example.atlassian.net/rest/api/3/attachment/content/${id}`,
+			}));
+
+			const mockItems = (operation: 'get' | 'getAll', perItem: IDataObject[]) => {
+				executeFunctionsMock.getInputData.mockReturnValue(perItem.map(() => ({ json: {} })));
+				executeFunctionsMock.getNodeParameter.mockImplementation(((name: string, i: number) => {
+					if (name === 'resource') return 'issueAttachment';
+					if (name === 'operation') return operation;
+					if (name === 'jiraVersion') return 'cloud';
+					if (name === 'returnAll') return true;
+					return perItem[i][name];
+				}) as IExecuteFunctions['getNodeParameter']);
+			};
+
+			const binaryFields = (rows: INodeExecutionData[]) =>
+				rows.map((row) => Object.keys(row.binary ?? {}));
+
+			it('should put each file in the field set for its own item', async () => {
+				mockItems('get', [
+					{ attachmentId: '1', download: true, binaryProperty: 'invoice' },
+					{ attachmentId: '2', download: false },
+					{ attachmentId: '3', download: true, binaryProperty: 'receipt' },
+				]);
+				jiraSoftwareCloudApiRequestMock
+					.mockResolvedValueOnce(attachments[0])
+					.mockResolvedValueOnce(attachments[1])
+					.mockResolvedValueOnce(attachments[2])
+					.mockResolvedValue(Buffer.from('content'));
+
+				const [rows] = await jiraNode.execute.call(executeFunctionsMock);
+
+				expect(binaryFields(rows)).toEqual([['invoice'], [], ['receipt']]);
+				expect(jiraSoftwareCloudApiRequestMock).toHaveBeenCalledTimes(5);
+			});
+
+			it('should use the settings of the issue an attachment belongs to', async () => {
+				mockItems('getAll', [
+					{ issueKey: 'KEY-1', download: true, binaryProperty: 'invoice' },
+					{ issueKey: 'KEY-2', download: true, binaryProperty: 'receipt' },
+				]);
+				jiraSoftwareCloudApiRequestMock
+					.mockResolvedValueOnce({ fields: { attachment: attachments.slice(0, 2) } })
+					.mockResolvedValueOnce({ fields: { attachment: attachments.slice(2) } })
+					.mockResolvedValue(Buffer.from('content'));
+
+				const [rows] = await jiraNode.execute.call(executeFunctionsMock);
+
+				expect(binaryFields(rows)).toEqual([['invoice'], ['invoice'], ['receipt']]);
+			});
+
+			it('should keep the settings aligned after an item that fails', async () => {
+				executeFunctionsMock.continueOnFail.mockReturnValue(true);
+				mockItems('getAll', [
+					{ issueKey: 'KEY-1', download: true, binaryProperty: 'invoice' },
+					{ issueKey: 'KEY-2', download: true, binaryProperty: 'receipt' },
+				]);
+				jiraSoftwareCloudApiRequestMock
+					.mockRejectedValueOnce(new Error('Issue does not exist'))
+					.mockResolvedValueOnce({ fields: { attachment: attachments.slice(0, 2) } })
+					.mockResolvedValue(Buffer.from('content'));
+
+				const [rows] = await jiraNode.execute.call(executeFunctionsMock);
+
+				expect(rows[0]).toEqual({ json: { error: 'Issue does not exist' } });
+				expect(binaryFields(rows)).toEqual([[], ['receipt'], ['receipt']]);
+			});
+		});
 	});
 
 	describe('continueOnFail', () => {
