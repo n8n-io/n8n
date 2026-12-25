@@ -59,7 +59,7 @@ describe('sso/saml/samlHelpers', () => {
 	});
 
 	describe('getMappedSamlAttributesFromFlowResult', () => {
-		test('returns the mapped attributes from the flow result', () => {
+		test('maps an omitted project roles attribute to an empty list when provisioning is enabled', () => {
 			const flowResult = {
 				extract: {
 					attributes: {
@@ -93,6 +93,7 @@ describe('sso/saml/samlHelpers', () => {
 					firstName: 'test',
 					lastName: 'test',
 					userPrincipalName: 'test',
+					n8nProjectRoles: [],
 				},
 				missingAttributes: [],
 				rawAttributes: {
@@ -189,6 +190,7 @@ describe('sso/saml/samlHelpers', () => {
 			expect(result).toEqual({
 				attributes: {
 					email: 'test@test.com',
+					n8nProjectRoles: [],
 				},
 				missingAttributes: ['userPrincipalName', 'firstName', 'lastName'],
 				rawAttributes: { email: 'test@test.com' },
@@ -229,6 +231,7 @@ describe('sso/saml/samlHelpers', () => {
 					firstName: 'test',
 					lastName: 'test',
 					userPrincipalName: 'test',
+					n8nProjectRoles: [],
 				},
 				missingAttributes: [],
 				rawAttributes: {
@@ -363,6 +366,7 @@ describe('sso/saml/samlHelpers', () => {
 			jitClaimNames,
 		);
 
+		expect(result.attributes?.n8nProjectRoles).toBeUndefined();
 		expect(result.rawAttributes).toEqual({
 			email: 'test@test.com',
 			firstName: 'test',
