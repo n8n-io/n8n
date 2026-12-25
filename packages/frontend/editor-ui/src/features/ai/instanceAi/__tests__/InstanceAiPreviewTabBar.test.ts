@@ -18,16 +18,33 @@ import {
 import type { ArtifactThread } from '../artifactThread';
 import { HOVER_DELAY } from '@/app/constants/durations';
 import { useSkillsStore } from '@/features/settings/context/skills.store';
+import { useFavoritesStore } from '@/app/stores/favorites.store';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { agentsEventBus } from '@/features/agents/agents.eventBus';
 import { createArtifactTestRouter } from './artifactTestRouter';
 
 const mockCopy = vi.fn();
 const mockShowMessage = vi.fn();
+const mockShowToast = vi.fn(() => ({ close: vi.fn() }));
+const mockShowError = vi.fn();
 const mockSearchWorkflows = vi.hoisted(() => vi.fn());
+const mockGetWorkflowById = vi.hoisted(() => vi.fn());
+const mockFetchWorkflow = vi.hoisted(() => vi.fn());
+const mockDeleteWorkflow = vi.hoisted(() => vi.fn());
 const mockFetchDataTablesApi = vi.hoisted(() => vi.fn());
 const mockListAgentsPage = vi.hoisted(() => vi.fn());
+const mockGetAgent = vi.hoisted(() => vi.fn());
+const mockDeleteAgent = vi.hoisted(() => vi.fn());
 
 vi.mock('@/features/agents/composables/useAgentApi', () => ({
 	listAgentsPage: mockListAgentsPage,
+	getAgent: mockGetAgent,
+	getAgentConfig: vi.fn(),
+	updateAgentConfig: vi.fn(),
+	deleteAgent: mockDeleteAgent,
+	archiveAgent: vi.fn(),
+	unarchiveAgent: vi.fn(),
 }));
 
 vi.mock('@/features/core/dataTable/dataTable.api', () => ({
@@ -35,7 +52,12 @@ vi.mock('@/features/core/dataTable/dataTable.api', () => ({
 }));
 
 vi.mock('@/app/stores/workflowsList.store', () => ({
-	useWorkflowsListStore: () => ({ searchWorkflows: mockSearchWorkflows }),
+	useWorkflowsListStore: () => ({
+		searchWorkflows: mockSearchWorkflows,
+		getWorkflowById: mockGetWorkflowById,
+		fetchWorkflow: mockFetchWorkflow,
+		deleteWorkflow: mockDeleteWorkflow,
+	}),
 }));
 
 vi.mock('@n8n/composables/useClipboard', () => ({
@@ -43,7 +65,11 @@ vi.mock('@n8n/composables/useClipboard', () => ({
 }));
 
 vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({ showMessage: mockShowMessage }),
+	useToast: () => ({
+		showMessage: mockShowMessage,
+		showToast: mockShowToast,
+		showError: mockShowError,
+	}),
 }));
 
 const workflowTab: ArtifactTab = {
@@ -152,13 +178,25 @@ describe('InstanceAiPreviewTabBar', () => {
 	beforeEach(() => {
 		mockCopy.mockReset();
 		mockShowMessage.mockReset();
+		mockShowToast.mockReset().mockReturnValue({ close: vi.fn() });
+		mockShowError.mockReset();
 		mockCopy.mockResolvedValue(undefined);
 		mockSearchWorkflows.mockReset();
 		mockSearchWorkflows.mockResolvedValue([]);
+		mockGetWorkflowById.mockReset();
+		mockGetWorkflowById.mockReturnValue(undefined);
+		mockFetchWorkflow.mockReset();
+		mockFetchWorkflow.mockResolvedValue(undefined);
+		mockDeleteWorkflow.mockReset();
+		mockDeleteWorkflow.mockResolvedValue(undefined);
 		mockFetchDataTablesApi.mockReset();
 		mockFetchDataTablesApi.mockResolvedValue({ count: 0, data: [] });
 		mockListAgentsPage.mockReset();
 		mockListAgentsPage.mockResolvedValue({ count: 0, data: [] });
+		mockGetAgent.mockReset();
+		mockGetAgent.mockResolvedValue(null);
+		mockDeleteAgent.mockReset();
+		mockDeleteAgent.mockResolvedValue(undefined);
 		vi.spyOn(window, 'open').mockImplementation(() => null);
 	});
 
@@ -460,6 +498,125 @@ describe('InstanceAiPreviewTabBar', () => {
 			await selectContextMenuItem('Open in editor');
 
 			expect(window.open).toHaveBeenCalledWith('/home/agents', '_blank', 'noopener');
+		});
+
+		it('shows agent actions below Open in editor and Copy link, separated by a divider, and executes them', async () => {
+			const pinia = createTestingPinia();
+			const settingsStore = useSettingsStore(pinia);
+			vi.spyOn(settingsStore, 'isFoldersFeatureEnabled', 'get').mockReturnValue(true);
+			const projectsStore = useProjectsStore(pinia);
+			projectsStore.myProjects = [
+				{
+					id: 'proj-1',
+					name: 'Team',
+					scopes: ['agent:read', 'agent:update', 'agent:delete'],
+				} as (typeof projectsStore.myProjects)[number],
+			];
+			const favoritesStore = useFavoritesStore(pinia);
+			const openVersionHistorySpy = vi.fn();
+			agentsEventBus.on('openVersionHistory', openVersionHistorySpy);
+
+			try {
+				const { container } = renderComponent({
+					pinia,
+					props: { tabs: [agentTab], activeTabId: 'agent-1' },
+				});
+
+				await openAgentTabContextMenu(container, 'agent-1');
+				let menuItems: HTMLElement[] = [];
+				await waitFor(() => {
+					menuItems = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+					expect(menuItems.map((item) => item.textContent?.trim())).toEqual([
+						'Open in editor',
+						'Copy link',
+						'Move to folder',
+						'Edit description',
+						'Favorite',
+						'Export JSON',
+						'Import JSON',
+						'Version history',
+						'Archive',
+					]);
+				});
+
+				// The first agent action sits inside a separated group below the static tab actions.
+				const moveGroup = menuItems[2].parentElement?.parentElement;
+				const staticGroup = menuItems[0].parentElement?.parentElement;
+				expect(moveGroup).not.toBe(staticGroup);
+				expect(moveGroup?.className).toMatch(/separated/);
+
+				await fireEvent.click(menuItems[4]);
+				expect(favoritesStore.toggleFavorite).toHaveBeenCalledWith('agent-1', 'agent');
+
+				await openAgentTabContextMenu(container, 'agent-1');
+				await selectContextMenuItem('Version history');
+				expect(openVersionHistorySpy).toHaveBeenCalledWith({ agentId: 'agent-1' });
+			} finally {
+				agentsEventBus.off('openVersionHistory', openVersionHistorySpy);
+			}
+		});
+	});
+
+	describe('workflow artifact context menu', () => {
+		it('shows workflow actions below Open in editor and Copy link with destructive archive at the bottom', async () => {
+			mockGetWorkflowById.mockReturnValue({
+				id: 'wf-1',
+				name: 'My Workflow',
+				isArchived: false,
+				scopes: ['workflow:read', 'workflow:update', 'workflow:delete'],
+			});
+			const pinia = createTestingPinia();
+			const favoritesStore = useFavoritesStore(pinia);
+
+			const { container } = renderComponent({
+				pinia,
+				props: { tabs: [workflowTab], activeTabId: 'wf-1' },
+			});
+
+			await openAgentTabContextMenu(container, 'wf-1');
+			let menuItems: HTMLElement[] = [];
+			await waitFor(() => {
+				menuItems = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+				expect(menuItems.map((item) => item.textContent?.trim())).toEqual([
+					'Open in editor',
+					'Copy link',
+					'Rename',
+					'Edit description and tags',
+					'Favorite',
+					'Duplicate',
+					'Export JSON',
+					'Import JSON',
+					'Version history',
+					'Settings',
+					'Archive',
+				]);
+			});
+
+			const renameGroup = menuItems[2].parentElement?.parentElement;
+			const staticGroup = menuItems[0].parentElement?.parentElement;
+			expect(renameGroup).not.toBe(staticGroup);
+			expect(renameGroup?.className).toMatch(/separated/);
+			expect(menuItems.at(-1)?.className).toMatch(/destructive/);
+
+			await fireEvent.click(menuItems[4]);
+			expect(favoritesStore.toggleFavorite).toHaveBeenCalledWith('wf-1', 'workflow');
+		});
+
+		it.each([
+			['data-table', dataTableTab],
+			['draft workflow', { ...workflowTab, id: 'draft:flow', draft: true }],
+		])('keeps only the two static tab actions for %s tabs', async (_label, tab) => {
+			const { container } = renderComponent({
+				props: { tabs: [tab], activeTabId: tab.id },
+			});
+
+			await openAgentTabContextMenu(container, tab.id);
+			await waitFor(() => {
+				const labels = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
+					(item) => item.textContent?.trim(),
+				);
+				expect(labels).toEqual(['Open in editor', 'Copy link']);
+			});
 		});
 	});
 
