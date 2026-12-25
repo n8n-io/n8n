@@ -27,4 +27,23 @@ describe('N8nTableBase', () => {
 		});
 		expect(getByTestId('table-base-scroll').style.maxHeight).toBe('527px');
 	});
+
+	it('uses the row and header heights of the flat variant for the height cap', () => {
+		const { getByTestId } = render(N8nTableBase, {
+			props: { maxDisplayedRows: 10, variant: 'flat' },
+			slots: {
+				default: '<thead><tr><th>Col</th></tr></thead><tbody><tr><td>row</td></tr></tbody>',
+			},
+		});
+		expect(getByTestId('table-base-scroll').style.maxHeight).toBe('569px');
+	});
+
+	it('marks the flat variant', () => {
+		const { getByTestId } = render(N8nTableBase, {
+			props: { variant: 'flat' },
+			slots: { default: '<tbody><tr><td>row</td></tr></tbody>' },
+		});
+		const table = getByTestId('table-base-scroll').parentElement;
+		expect(table?.className).toMatch(/flat/);
+	});
 });

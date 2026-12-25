@@ -25,7 +25,9 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { DEBOUNCE_TIME } from '@/app/constants';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
-import { COLLAPSED_MAIN_SIDEBAR_WIDTH, useSidebarLayout } from '@/app/composables/useSidebarLayout';
+import { useSidebarLayout } from '@/app/composables/useSidebarLayout';
+import { APP_NAV_RAIL_WIDTH } from '@/app/components/appNavigation/appNavigation.constants';
+import { useUIStore } from '@/app/stores/ui.store';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useToast } from '@n8n/composables/useToast';
 import { provideThread, useInstanceAiStore } from './instanceAi.store';
@@ -129,7 +131,7 @@ const i18n = useI18n();
 const router = useRouter();
 const route = useRoute();
 const { width: windowWidth } = useWindowSize();
-const { isCollapsed: isMainSidebarCollapsed, sidebarWidth: mainSidebarWidth } = useSidebarLayout();
+const { isCollapsed: isMainSidebarCollapsed } = useSidebarLayout();
 const toast = useToast();
 
 const conversationRef = useTemplateRef<InstanceType<typeof InstanceAiConversation>>('conversation');
@@ -541,9 +543,12 @@ function suppressPanelTransitionsUntilStableRender() {
 // --- Preview panel resize (when canvas is visible) ---
 const threadAreaRef = useTemplateRef<HTMLElement>('threadArea');
 const { width: threadAreaWidth } = useElementSize(threadAreaRef);
-const mainSidebarOccupiedWidth = computed(() =>
-	isMainSidebarCollapsed.value ? COLLAPSED_MAIN_SIDEBAR_WIDTH : (mainSidebarWidth.value ?? 0),
-);
+// On the Assistant pages the navigation docks its panel unless the user collapsed it.
+const uiStore = useUIStore();
+const mainSidebarOccupiedWidth = computed(() => {
+	// Expanded, the single sidebar takes the place of the rail.
+	return isMainSidebarCollapsed.value ? APP_NAV_RAIL_WIDTH : uiStore.navigationWidth;
+});
 const availableWidthForPinnedArtifactsPanel = computed(
 	() => windowWidth.value - mainSidebarOccupiedWidth.value,
 );
@@ -1303,7 +1308,6 @@ function handleNewThreadClick() {
 	min-width: 0;
 	overflow: hidden;
 	position: relative;
-	background-color: var(--color--background--light-2);
 }
 
 .canvasArea {

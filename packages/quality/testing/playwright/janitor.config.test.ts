@@ -193,7 +193,7 @@ describe('InstanceAiPage scope configuration', () => {
 				`export class ${className} {
 				get container() { return this.page.getByTestId('instance-ai-container'); }
 				getNewThreadButton() {
-					return this.page.getByTestId('project-instance-ai-menu-item').getByRole('menuitem', { name: 'Assistant', exact: true });
+					return this.page.getByTestId('app-nav-assistant');
 				}
 			}`,
 			);
@@ -212,10 +212,9 @@ describe('InstanceAiPage scope configuration', () => {
 		"this.page.getByTestId('instance-ai-thread-list').getByRole('button')",
 		"this.page.getByRole('dialog').getByTestId('input-panel')",
 		"this.page.getByTestId('tool-credential-picker-search').getByRole('textbox')",
-		"this.page.getByTestId('project-instance-ai-menu-item')",
-		"this.page.getByTestId('project-instance-ai-menu-item').getByRole('menuitem', { name: 'Other action', exact: true })",
-		"this.page.getByTestId('other-menu-item').getByRole('menuitem', { name: 'Assistant', exact: true })",
-		"this.page.getByTestId('project-instance-ai-menu-item').getByRole('menuitem', { name: 'Assistant', exact: true }).getByRole('button')",
+		"this.page.getByTestId('app-nav-overview')",
+		"this.page.getByTestId('app-nav-assistant').getByRole('button')",
+		"this.page.getByTestId('app-nav-panel').getByTestId('app-nav-assistant')",
 	])('reports an unscoped Assistant control: %s', (locator) => {
 		const project = new Project({ useInMemoryFileSystem: true });
 		const file = project.createSourceFile(
@@ -245,7 +244,7 @@ describe('InstanceAiPage scope configuration', () => {
 		);
 
 		const violations = new ScopeLockdownRule().analyzeProject(project, [file]);
-		expect(violations).toHaveLength(10);
+		expect(violations).toHaveLength(11);
 		expect(violations.every(({ message }) => message.includes('Unscoped locator'))).toBe(true);
 	});
 });

@@ -9,7 +9,9 @@ import {
 	N8nText,
 	N8nTooltip,
 	type DropdownMenuItemProps,
+	type IconName,
 } from '@n8n/design-system';
+import type { RouteLocationRaw } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { useElementOverflow } from '@n8n/composables/useElementOverflow';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -29,11 +31,21 @@ import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHe
 import { useUIStore } from '@/app/stores/ui.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
+import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
+import { useResourceCenterStore } from '@/experiments/resourceCenter/stores/resourceCenter.store';
+import { trackTemplatesClick, TemplateClickSource } from '@/experiments/utils';
 
 /** A help row either opens a link or carries a caption, like the version on About. */
 type HelpEntry = DropdownMenuItemProps<string, { href?: string; caption?: string }>;
 
-const props = defineProps<{ isCollapsed: boolean }>();
+const props = withDefaults(
+	defineProps<{
+		isCollapsed: boolean;
+		/** Draw the hairline above the account row. A host with its own divider turns it off. */
+		showDivider?: boolean;
+	}>(),
+	{ showDivider: true },
+);
 
 const i18n = useI18n();
 const router = useRouter();
@@ -46,6 +58,8 @@ const uiStore = useUIStore();
 const usersStore = useUsersStore();
 const versionsStore = useVersionsStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
+const templatesStore = useTemplatesStore();
+const resourceCenterStore = useResourceCenterStore();
 
 const isOpen = ref(false);
 
@@ -175,6 +189,70 @@ const helpEntries = computed<HelpEntry[]>(() => [
 	},
 ]);
 
+const isResourceCenterEnabled = computed(() => resourceCenterStore.isFeatureEnabled());
+
+type WorkspaceItem = {
+	id: 'resource-center' | 'templates';
+	label: string;
+	icon: IconName;
+	available: boolean;
+	route?: RouteLocationRaw;
+	href?: string;
+};
+
+// The rows that the old sidebar showed above the account row.
+const workspaceItems = computed<WorkspaceItem[]>(() =>
+	(
+		[
+			{
+				// Resource Center replaces Templates when the experiment is on.
+				id: 'resource-center',
+				icon: 'lightbulb',
+				label: i18n.baseText('experiments.resourceCenter.sidebar'),
+				available: isResourceCenterEnabled.value,
+				route: { name: VIEWS.RESOURCE_CENTER },
+			},
+			{
+				// In-app templates, when a custom templates host is set.
+				id: 'templates',
+				icon: 'grid-2x2',
+				label: i18n.baseText('generic.templates'),
+				available:
+					settingsStore.isTemplatesEnabled &&
+					templatesStore.hasCustomTemplatesHost &&
+					!isResourceCenterEnabled.value,
+				route: { name: VIEWS.TEMPLATES },
+			},
+			{
+				// The website templates otherwise.
+				id: 'templates',
+				icon: 'grid-2x2',
+				label: i18n.baseText('generic.templates'),
+				available:
+					settingsStore.isTemplatesEnabled &&
+					!templatesStore.hasCustomTemplatesHost &&
+					!isResourceCenterEnabled.value,
+				href: templatesStore.websiteTemplateRepositoryURL,
+			},
+		] satisfies WorkspaceItem[]
+	).filter((item) => item.available),
+);
+
+function onWorkspaceItem(item: WorkspaceItem) {
+	switch (item.id) {
+		case 'templates':
+			trackTemplatesClick(TemplateClickSource.sidebarButton);
+			break;
+		default:
+			break;
+	}
+	if (item.href) {
+		window.open(item.href, '_blank', 'noopener');
+	} else if (item.route) {
+		void router.push(item.route);
+	}
+}
+
 type AccountMenuItem = InferTelemetryProps<
 	typeof TELEMETRY_EVENT.PLATFORM.USER_CLICKED_ACCOUNT_MENU_ITEM
 >['item'];
@@ -191,7 +269,8 @@ function onCloudConsole() {
 	void pageRedirectionHelper.goToDashboard();
 }
 
-function onPersonalSettings() {
+// One row opens all settings. The settings sidebar lists the personal and the instance pages.
+function onSettings() {
 	track('personal_settings');
 	void router.push({ name: VIEWS.PERSONAL_SETTINGS });
 }
@@ -238,7 +317,10 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 <template>
 	<div
 		ref="accountEl"
-		:class="[$style.account, { [$style.collapsed]: isCollapsed }]"
+		:class="[
+			$style.account,
+			{ [$style.collapsed]: isCollapsed, [$style.withoutDivider]: !showDivider },
+		]"
 		data-test-id="main-sidebar-account"
 	>
 		<MainSidebarCloudConsoleCoachmark
@@ -254,7 +336,7 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 			:disabled="!showNameTooltip"
 			:content="fullName"
 			placement="right"
-			:show-after="500"
+			:show-after="600"
 		>
 			<N8nDropdownMenu
 				v-model="isOpen"
@@ -273,12 +355,8 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 						data-test-id="main-sidebar-account-trigger"
 					>
 						<span :class="$style.avatar">
-							<!-- Expanded: the avatar is the row's icon, so it takes the icon's 16px. -->
-							<N8nAvatar
-								:first-name="user?.firstName"
-								:last-name="user?.lastName"
-								:size="isCollapsed ? 'small' : 'xxsmall'"
-							/>
+							<!-- The avatar is the row's icon. It is 20px in both states, a step up from the icons. -->
+							<N8nAvatar :first-name="user?.firstName" :last-name="user?.lastName" size="xsmall" />
 							<span
 								v-if="hasUnread"
 								:class="[$style.dot, $style.unreadDot]"
@@ -289,7 +367,6 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 							<span ref="nameEl" :class="$style.name" data-test-id="main-sidebar-account-name">{{
 								fullName
 							}}</span>
-							<N8nIcon icon="chevrons-up-down" size="large" :class="$style.chevron" />
 						</template>
 					</button>
 				</template>
@@ -303,7 +380,7 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 								:disabled="!isHeaderNameTruncated"
 								:content="fullName"
 								placement="top-start"
-								:show-after="500"
+								:show-after="600"
 							>
 								<span
 									ref="headerNameEl"
@@ -317,7 +394,7 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 								:disabled="!isHeaderEmailTruncated"
 								:content="email"
 								placement="top-start"
-								:show-after="500"
+								:show-after="600"
 							>
 								<span
 									ref="headerEmailEl"
@@ -345,13 +422,27 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 							</template>
 						</N8nDropdownMenuItem>
 						<N8nDropdownMenuItem
-							id="personal-settings"
-							test-id="main-sidebar-account-personal-settings"
+							id="settings"
+							test-id="main-sidebar-account-settings"
 							:divided="showCloudConsole"
-							:label="i18n.baseText('mainSidebar.personalSettings')"
-							:icon="{ type: 'icon', value: 'circle-user-round' }"
-							@select="onPersonalSettings"
+							:label="i18n.baseText('mainSidebar.settings')"
+							:icon="{ type: 'icon', value: 'settings' }"
+							@select="onSettings"
 						/>
+						<N8nDropdownMenuItem
+							v-for="(item, index) in workspaceItems"
+							:id="`workspace-${item.id}`"
+							:key="`${item.id}-${index}`"
+							:test-id="`main-sidebar-account-${item.id}`"
+							:divided="index === 0"
+							:label="item.label"
+							:icon="{ type: 'icon', value: item.icon }"
+							@select="onWorkspaceItem(item)"
+						>
+							<template v-if="item.href" #item-trailing="{ ui }">
+								<N8nIcon icon="external-link" size="small" :class="[ui.class, $style.external]" />
+							</template>
+						</N8nDropdownMenuItem>
 						<N8nDropdownMenuItem
 							v-if="hasWhatsNew"
 							id="whats-new"
@@ -415,7 +506,11 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 @use '@n8n/design-system/css/mixins/utils';
 
 .account {
-	padding: var(--spacing--3xs);
+	// Space between the rows above and the divider.
+	margin-top: var(--spacing--3xs);
+	// No side inset: the row lines up with the nav items above, edge to edge. With the footer
+	// padding under it, the row has the same space above and below.
+	padding: var(--spacing--2xs) 0 var(--spacing--5xs);
 	// A hairline at half strength: the row belongs to the block above, it is not a new section.
 	border-top: var(--border-width) var(--border-style)
 		color-mix(in srgb, var(--border-color) 50%, transparent);
@@ -428,12 +523,19 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 	&.collapsed {
 		display: flex;
 		justify-content: center;
+		margin-top: 0;
 		padding: var(--spacing--3xs) 0 var(--spacing--2xs);
 		border-top: var(--border);
 	}
+
+	&.withoutDivider {
+		margin-top: 0;
+		padding-top: 0;
+		border-top: none;
+	}
 }
 
-// Same box, padding, gap and text as the menu items above, so the row reads as one of them.
+// Same box, padding, gap, text and hover as the nav items above, so the row reads as one of them.
 .trigger {
 	display: flex;
 	align-items: center;
@@ -444,7 +546,8 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 	border: 1px solid transparent;
 	border-radius: var(--radius);
 	background: none;
-	color: var(--color--text--shade-1);
+	// The label color of the sidebar rows. Hover darkens it, as it does there.
+	color: var(--n8n-menu-item--label-color, var(--text-color));
 	font: inherit;
 	text-align: left;
 	cursor: pointer;
@@ -454,11 +557,8 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 
 	&:hover,
 	&[data-state='open'] {
-		background-color: var(--color--background--light-1);
-
-		.chevron {
-			color: var(--color--text--shade-1);
-		}
+		background-color: var(--background--hover);
+		color: var(--color--text--shade-1);
 	}
 
 	// Pressed: a nudge, not a bounce. The release snaps back with the same curve.
@@ -471,28 +571,14 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 		outline-offset: -1px;
 	}
 
+	// Collapsed, the trigger is a rail item: the same box, shape and hover fill as the icons above.
 	.collapsed & {
-		width: var(--height--sm);
-		height: var(--height--sm);
+		width: var(--spacing--xl);
+		height: var(--spacing--xl);
 		padding: 0;
 		gap: 0;
-		border-radius: var(--radius--full);
+		border-radius: var(--radius);
 		justify-content: center;
-
-		// The avatar fills the circle, so the states draw a ring around it instead of a fill.
-		&:hover {
-			background: none;
-			box-shadow:
-				0 0 0 2px var(--menu--color--background),
-				0 0 0 3px var(--border-color);
-		}
-
-		&[data-state='open'] {
-			background: none;
-			box-shadow:
-				0 0 0 2px var(--menu--color--background),
-				0 0 0 3px var(--focus--border-color);
-		}
 	}
 }
 
@@ -502,14 +588,10 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	// The icon column of the rows above: a 24px box with the glyph centred in it.
+	// The icon box of the nav items. The 20px avatar sits centered in it, so the name starts
+	// where their labels start.
 	width: var(--spacing--lg);
 	height: var(--spacing--lg);
-
-	.collapsed & {
-		width: var(--height--sm);
-		height: var(--height--sm);
-	}
 }
 
 .dot {
@@ -521,16 +603,10 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 
 .unreadDot {
 	position: absolute;
-	// Clips the avatar's corner rather than the column's: the avatar sits 4px inside the box.
-	top: var(--spacing--5xs);
-	right: var(--spacing--5xs);
+	top: calc(-1 * var(--spacing--5xs));
+	right: calc(-1 * var(--spacing--5xs));
 	// The ring lifts the dot off the avatar, like a badge on an app icon.
 	box-shadow: 0 0 0 2px var(--menu--color--background);
-
-	.collapsed & {
-		top: 0;
-		right: 0;
-	}
 }
 
 .name {
@@ -540,12 +616,6 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--regular);
 	line-height: var(--font-size--lg);
-}
-
-.chevron {
-	flex: none;
-	color: var(--color--text--tint-1);
-	transition: color var(--duration--snappy) var(--easing--ease-out);
 }
 
 /*
@@ -627,8 +697,7 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.trigger,
-	.chevron {
+	.trigger {
 		transition: none;
 	}
 

@@ -32,7 +32,7 @@ async function setupProjectWithWorkflowAndSignInAsMember({
 	await n8n.api.signin('member', 0);
 	await n8n.navigate.toHome();
 	await n8n.sideBar.clickProjectMenuItem(createdProjectName);
-	await n8n.workflows.cards.getWorkflows().first().click();
+	await n8n.workflows.cards.clickFirstWorkflowCard();
 	await expect(n8n.canvas.canvasPane()).toBeVisible();
 	await expect(n8n.canvas.getLoadingMask()).toBeHidden({ timeout: 30000 });
 	await expect(n8n.canvas.getLoadingMask()).not.toBeAttached();

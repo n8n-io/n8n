@@ -150,23 +150,26 @@ function statusTooltip(item: InboxItem) {
 
 <style module lang="scss">
 .card {
+	/* A plain row: the list draws a line between the rows. The card's own hover and focus
+	rules read these variables, so the row sets its colors through them. */
+	--card--border: none;
+	--card--shadow: none;
+	--card--color--background: transparent;
+	--card--color--background--hover: var(--background--hover);
+
 	cursor: pointer;
 	padding: var(--spacing--xs);
 	align-items: stretch;
-	border: var(--border-width) solid var(--border-color);
 }
 
-.card:hover:not(.selected) {
-	background-color: var(--background--hover);
-	border-color: transparent;
-}
-
+/* Clicking a row also focuses it, so the selected color covers hover and focus too. */
 .selected {
-	background-color: var(--background--active);
-	border-color: transparent;
+	--card--color--background: var(--background--active);
+	--card--color--background--hover: var(--background--active);
 }
 .card:focus-visible {
-	border-color: var(--focus--border-color);
+	outline: var(--focus--border-width) solid var(--focus--border-color);
+	outline-offset: calc(-1 * var(--focus--border-width));
 }
 .cardContent {
 	display: flex;

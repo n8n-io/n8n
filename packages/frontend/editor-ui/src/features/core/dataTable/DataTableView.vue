@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import ProjectHeader from '@/features/collaboration/projects/components/ProjectHeader.vue';
 import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
-import { InsightsSummary, useInsightsStore } from '@n8n/frontend-module-insights';
 
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import DataTableCard from '@/features/core/dataTable/components/DataTableCard.vue';
@@ -25,20 +24,56 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import ResourcesListLayout from '@/app/components/layouts/ResourcesListLayout.vue';
+import {
+	RESOURCE_LIST_COLUMN_WIDTH,
+	type ResourceListColumn,
+	useResourceListColumns,
+} from '@/app/components/layouts/resourceListColumns';
 import ResourcesListEmptyState from '@/app/components/layouts/ResourcesListEmptyState.vue';
 import { DEBOUNCE_TIME } from '@/app/constants';
 import { useDependencies } from '@/app/composables/useDependencies';
+import {
+	type BatchRange,
+	joinRanges,
+	useLoadMoreBatches,
+} from '@n8n/composables/useLoadMoreBatches';
 
 const i18n = useI18n();
 const route = useRoute();
 const router = useRouter();
 const projectPages = useProjectPages();
+
+const resourceListColumns = useResourceListColumns();
+
+const listColumns = computed<ResourceListColumn[]>(() => [
+	resourceListColumns.name(),
+	{
+		key: 'size',
+		label: i18n.baseText('resourcesList.column.size'),
+		width: RESOURCE_LIST_COLUMN_WIDTH.narrow,
+		priority: 2,
+		sorts: [
+			{ key: 'sizeDesc', direction: 'descending' },
+			{ key: 'sizeAsc', direction: 'ascending' },
+		],
+	},
+	{
+		key: 'columns',
+		label: i18n.baseText('resourcesList.column.columns'),
+		width: RESOURCE_LIST_COLUMN_WIDTH.narrow,
+		priority: 3,
+	},
+	...(projectPages.isOverviewSubPage ? [resourceListColumns.location()] : []),
+	resourceListColumns.updated(),
+	resourceListColumns.created(),
+	resourceListColumns.dependencies(),
+	resourceListColumns.actions(),
+]);
 const { callDebounced } = useDebounce();
 const documentTitle = useDocumentTitle();
 const toast = useToast();
 
 const dataTableStore = useDataTableStore();
-const insightsStore = useInsightsStore();
 const projectsStore = useProjectsStore();
 const sourceControlStore = useSourceControlStore();
 const uiStore = useUIStore();
@@ -46,8 +81,7 @@ const { fetchDependencyCounts } = useDependencies();
 
 const loading = ref(true);
 
-const currentPage = ref(1);
-const pageSize = ref(DEFAULT_DATA_TABLE_PAGE_SIZE);
+const batches = useLoadMoreBatches(DEFAULT_DATA_TABLE_PAGE_SIZE);
 
 const SEARCH_DEBOUNCE_TIME = getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH);
 // Sorting by size involves potentially expensive extra DB queries so we
@@ -93,7 +127,9 @@ const addDataTableDisabledTooltip = computed(() =>
 
 const DATA_TABLE_SORT_MAP = {
 	lastUpdated: 'updatedAt:desc',
+	updatedAsc: 'updatedAt:asc',
 	lastCreated: 'createdAt:desc',
+	createdAsc: 'createdAt:asc',
 	nameAsc: 'name:asc',
 	nameDesc: 'name:desc',
 	sizeAsc: 'size:asc',
@@ -107,39 +143,65 @@ const delayedLoading = debounce(() => {
 	loading.value = true;
 }, 300);
 
-const fetchDataTables = async () => {
-	const projectIdFilter = projectPages.isOverviewSubPage ? '' : projectsStore.currentProjectId;
-	try {
-		delayedLoading();
-		await dataTableStore.fetchDataTables(
-			projectIdFilter ?? '',
-			currentPage.value,
-			pageSize.value,
-			{
-				name: filters.value.search === '' ? undefined : filters.value.search,
-				projectId: filters.value.homeProject === '' ? undefined : filters.value.homeProject,
-			},
-			currentSort.value,
-		);
-	} catch (error) {
-		toast.showError(error, 'Error loading data tables');
-	} finally {
-		delayedLoading.cancel();
-		loading.value = false;
+// The project, filters and sort of the current list
+const getListQuery = () => ({
+	projectId: (projectPages.isOverviewSubPage ? '' : projectsStore.currentProjectId) ?? '',
+	filter: {
+		name: filters.value.search === '' ? undefined : filters.value.search,
+		projectId: filters.value.homeProject === '' ? undefined : filters.value.homeProject,
+	},
+	sortBy: currentSort.value,
+});
 
-		const dataTableIds = dataTableStore.dataTables.map((dt) => dt.id);
-		void fetchDependencyCounts(dataTableIds, 'dataTable');
+const fetchDataTablesRange = async (range: BatchRange) => {
+	const { projectId, filter, sortBy } = getListQuery();
+	return await dataTableStore.fetchDataTablesRange(projectId, range, filter, sortBy);
+};
+
+const stopLoading = () => {
+	delayedLoading.cancel();
+	loading.value = false;
+};
+
+const fetchDataTables = async () => {
+	delayedLoading();
+	try {
+		// The list changes once, when every range is in, so it never shows a part of the rows.
+		await batches.refresh(fetchDataTablesRange, (pages) => {
+			const response = joinRanges(pages);
+			dataTableStore.setDataTables(response);
+			void fetchDependencyCounts(
+				response.data.map((dt) => dt.id),
+				'dataTable',
+			);
+			stopLoading();
+		});
+	} catch (error) {
+		stopLoading();
+		toast.showError(error, 'Error loading data tables');
+	}
+};
+
+const loadMoreDataTables = async () => {
+	try {
+		await batches.loadMore(dataTableStore.dataTables.length, fetchDataTablesRange, (response) => {
+			const newTables = dataTableStore.appendDataTables(response);
+			if (newTables.length > 0) {
+				void fetchDependencyCounts(
+					newTables.map((dt) => dt.id),
+					'dataTable',
+				);
+			}
+			return newTables.length > 0;
+		});
+	} catch (error) {
+		toast.showError(error, i18n.baseText('resourcesList.loadMore.error'));
 	}
 };
 
 const onPaginationUpdate = async (payload: SortingAndPaginationUpdates) => {
-	if (payload.page) {
-		currentPage.value = payload.page;
-	}
-	if (payload.pageSize) {
-		pageSize.value = payload.pageSize;
-	}
 	if (payload.sort) {
+		batches.reset();
 		currentSort.value =
 			DATA_TABLE_SORT_MAP[payload.sort as keyof typeof DATA_TABLE_SORT_MAP] ?? 'updatedAt:desc';
 	}
@@ -157,7 +219,7 @@ const onAddModalClick = () => {
 };
 
 const onSearchUpdated = async (search: string) => {
-	currentPage.value = 1;
+	batches.reset();
 	filters.value.search = search;
 
 	if (search) {
@@ -203,10 +265,14 @@ watch(
 		:resources="dataTableResources"
 		:initialize="fetchDataTables"
 		:type-props="{ itemSize: 80 }"
+		:list-columns="listColumns"
 		:loading="false"
 		:disabled="false"
 		:total-items="totalCount"
+		:custom-page-size="DEFAULT_DATA_TABLE_PAGE_SIZE"
 		:resources-refreshing="loading"
+		:resources-loading-more="batches.isLoadingMore.value"
+		:resources-load-more-failed="batches.loadMoreFailed.value"
 		:sort-options="Object.keys(DATA_TABLE_SORT_MAP)"
 		:dont-perform-sorting-and-filtering="true"
 		:ui-config="{
@@ -218,16 +284,10 @@ watch(
 		:persist-key-exclusions="PERSIST_KEY_EXCLUSIONS"
 		@update:search="onSearchUpdated"
 		@update:pagination-and-sort="onPaginationUpdate"
+		@load-more="loadMoreDataTables"
 	>
 		<template #header>
-			<ProjectHeader main-button="dataTable">
-				<InsightsSummary
-					v-if="projectPages.isOverviewSubPage && insightsStore.isSummaryEnabled"
-					:loading="insightsStore.weeklySummary.isLoading"
-					:summary="insightsStore.weeklySummary.state"
-					time-range="week"
-				/>
-			</ProjectHeader>
+			<ProjectHeader main-button="dataTable" />
 		</template>
 		<template #empty>
 			<ResourcesListEmptyState
@@ -239,7 +299,6 @@ watch(
 		</template>
 		<template #item="{ item: data }">
 			<DataTableCard
-				class="mb-2xs"
 				:data-table="data as DataTableResource"
 				:show-ownership-badge="projectPages.isOverviewSubPage"
 				:schema-read-only="readOnlyEnv"

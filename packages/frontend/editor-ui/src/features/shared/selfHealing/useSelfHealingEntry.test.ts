@@ -1,8 +1,5 @@
 import { INBOX_VIEW } from '@n8n/frontend-constants/inbox';
-import {
-	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
-	SELF_HEALING_CONFIGURATION_VIEW,
-} from '@n8n/frontend-constants/self-healing';
+import { SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createPinia, setActivePinia } from 'pinia';
@@ -187,7 +184,7 @@ describe('useSelfHealingEntry', () => {
 					includeSubWorkflows: false,
 				}),
 			).toEqual({
-				name: PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
+				name: SELF_HEALING_CONFIGURATION_VIEW,
 				params: { projectId: 'proj-personal', configurationId: 'new' },
 				query: {
 					scope: 'selected',
@@ -197,7 +194,7 @@ describe('useSelfHealingEntry', () => {
 			});
 
 			expect(entry.getConfigurationLocation('proj-personal', 42)).toEqual({
-				name: PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
+				name: SELF_HEALING_CONFIGURATION_VIEW,
 				params: { projectId: 'proj-personal', configurationId: '42' },
 			});
 		});
@@ -315,7 +312,7 @@ describe('useSelfHealingEntry', () => {
 				},
 			);
 			expect(push).toHaveBeenCalledWith({
-				name: PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
+				name: SELF_HEALING_CONFIGURATION_VIEW,
 				params: { projectId: 'proj-personal', configurationId: '12' },
 			});
 		});

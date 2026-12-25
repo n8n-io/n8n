@@ -95,7 +95,6 @@ const onLogout = () => {
 		@resizeend="onResizeEnd"
 	>
 		<MainSidebarHeader
-			hide-create
 			:is-collapsed="isCollapsed"
 			@collapse="toggleCollapse"
 			@open-command-bar="openCommandBar"

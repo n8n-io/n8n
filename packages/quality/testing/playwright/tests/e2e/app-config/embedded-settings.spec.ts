@@ -82,7 +82,7 @@ test.describe(
 			const settingsRequests = recordSettingsRequests(n8n.page);
 
 			await n8n.workflows.goto();
-			await expect(n8n.sideBar.getSettings()).toBeVisible();
+			await expect(n8n.sideBar.getAccountMenuTrigger()).toBeVisible();
 
 			expect(settingsRequests).toHaveLength(1);
 		});

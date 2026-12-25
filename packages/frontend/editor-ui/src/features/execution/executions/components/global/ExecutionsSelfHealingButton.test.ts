@@ -1,9 +1,6 @@
 import type { SelfHealingConfigurationDto } from '@n8n/api-types';
 import { fetchConfigurations } from '@n8n/frontend-module-self-healing';
-import {
-	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
-	SELF_HEALING_CONFIGURATION_VIEW,
-} from '@n8n/frontend-constants/self-healing';
+import { SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import userEvent from '@testing-library/user-event';
@@ -115,7 +112,7 @@ describe('ExecutionsSelfHealingButton', () => {
 
 		expect(fetchConfigurationsMock).toHaveBeenCalledWith(expect.anything(), 'proj-personal');
 		expect(push).toHaveBeenCalledWith({
-			name: PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
+			name: SELF_HEALING_CONFIGURATION_VIEW,
 			params: { projectId: 'proj-personal', configurationId: 'new' },
 		});
 	});

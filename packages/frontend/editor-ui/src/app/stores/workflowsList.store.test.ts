@@ -268,6 +268,25 @@ describe('useWorkflowsListStore', () => {
 			expect(result).toEqual(mockWorkflows);
 		});
 
+		it('should leave the counts to the caller when it fetches a range', async () => {
+			vi.mocked(workflowsApi).getWorkflowsAndFolders.mockResolvedValue({
+				count: 7,
+				data: [],
+				executionBlockedCounts: { restrictedNode: 1, missingCredential: 0 },
+			});
+
+			const response = await workflowsListStore.fetchWorkflowsRange(undefined, {
+				skip: 0,
+				take: 50,
+			});
+
+			// A list can drop a response that a newer request replaced, so the store keeps its counts.
+			expect(response.count).toBe(7);
+			expect(response.executionBlockedCounts).toEqual({ restrictedNode: 1, missingCredential: 0 });
+			expect(workflowsListStore.totalWorkflowCount).toBe(0);
+			expect(workflowsListStore.executionBlockedCounts).toBeUndefined();
+		});
+
 		it("should keep the count of each won't execute cause from the response", async () => {
 			vi.mocked(workflowsApi).getWorkflowsAndFolders.mockResolvedValue({
 				count: 1,
