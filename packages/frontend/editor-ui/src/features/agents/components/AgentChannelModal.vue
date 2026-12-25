@@ -735,6 +735,7 @@ watch(
 	<AgentModalMultiStep
 		:open="open"
 		:stacked="stacked"
+		size="3xlarge"
 		:step="currentStep"
 		:title="headerText"
 		:editable-title="isScheduleSelected"
