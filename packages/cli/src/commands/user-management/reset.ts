@@ -10,6 +10,10 @@ import {
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 
+import { POLICY_BLOCKED_RESET_INSTRUCTION } from '@/constants';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
+import { OwnershipTransferService } from '@/services/ownership-transfer/ownership-transfer.service';
+
 import { BaseCommand } from '../base-command';
 
 const defaultUserProps = {
@@ -26,11 +30,27 @@ const defaultUserProps = {
 	description: 'Resets the database to the default user state',
 })
 export class Reset extends BaseCommand {
+	async init() {
+		await super.init();
+		await this.initLicense();
+		await this.initPolicyEnforcement();
+	}
+
 	async run(): Promise<void> {
 		const owner = await this.getInstanceOwner();
-		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
-			owner.id,
-		);
+		const projectRepository = Container.get(ProjectRepository);
+		const personalProject = await projectRepository.getPersonalProjectForUserOrFail(owner.id);
+		const ownershipTransferService = Container.get(OwnershipTransferService);
+
+		// Check every source first: the moves below are separate updates with no transaction.
+		const projects = await projectRepository.find({ select: { id: true } });
+		for (const { id } of projects) {
+			if (id === personalProject.id) continue;
+			await ownershipTransferService.enforceTransferPolicy(id, personalProject.id, {
+				kind: 'system',
+				reason: 'cli-reset',
+			});
+		}
 
 		await Container.get(SharedWorkflowRepository).makeOwnerOfAllWorkflows(personalProject);
 		await Container.get(SharedCredentialsRepository).makeOwnerOfAllCredentials(personalProject);
@@ -73,6 +93,7 @@ export class Reset extends BaseCommand {
 	async catch(error: Error): Promise<void> {
 		this.logger.error('Error resetting database. See log messages for details.');
 		this.logger.error(error.message);
+		if (error instanceof PolicyViolationError) this.logger.error(POLICY_BLOCKED_RESET_INSTRUCTION);
 		process.exit(1);
 	}
 }
