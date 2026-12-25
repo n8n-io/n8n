@@ -151,6 +151,14 @@ export class SecurityConfig {
 	awsSystemCredentialsAccess: boolean = false;
 
 	/**
+	 * Whether Google Cloud credentials can use the Application Default Credentials of the host
+	 * that runs n8n, such as a GKE Workload Identity or a Compute Engine service account. Enable
+	 * it only when every user who can create credentials may use that identity.
+	 */
+	@Env('N8N_GCP_SYSTEM_CREDENTIALS_ACCESS_ENABLED')
+	gcpSystemCredentialsAccess: boolean = false;
+
+	/**
 	 * Which AWS system-credential sources resolve via the AWS SDK instead of the legacy
 	 * hand-rolled HTTP resolver. Accepts `all`, `none`, or a comma-separated subset of:
 	 * `environment`, `roleForServiceAccount`, `podIdentity`, `containerMetadata`, `instanceMetadata`.
