@@ -31,6 +31,7 @@ export interface ICredentialsResponse
 	isManaged: boolean;
 	isGlobal?: boolean;
 	isResolvable?: boolean;
+	needsSetup?: boolean;
 	usageScope?: 'project' | 'instance';
 	/**
 	 * How this credential reaches the workflow being edited: `project` when the

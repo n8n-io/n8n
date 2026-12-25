@@ -1,6 +1,9 @@
 import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
-import type { LicenseState } from '@n8n/backend-common';
+import type { LicenseState, Logger } from '@n8n/backend-common';
+import { Time } from '@n8n/constants';
 import type { CredentialsEntity } from '@n8n/db';
+import { UnexpectedError } from '@n8n/errors';
+import { CREDENTIAL_ERRORS, CredentialDataError, type Credentials } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
@@ -41,12 +44,16 @@ describe('WontExecuteWorkflowsProvider', () => {
 	const restrictedWorkflowRepository = mock<RestrictedWorkflowRepository>();
 	const policyEnforcementService = mock<PolicyEnforcementService>();
 	const credentialsService = mock<CredentialsService>();
+	const logger = mock<Logger>();
+	const policyLogger = mock<Logger>();
+	logger.scoped.mockReturnValue(policyLogger);
 	const provider = new WontExecuteWorkflowsProvider(
 		service,
 		licenseState,
 		restrictedWorkflowRepository,
 		policyEnforcementService,
 		credentialsService,
+		logger,
 	);
 
 	/** The query of the workflows that match any of the causes. */
@@ -261,6 +268,131 @@ describe('WontExecuteWorkflowsProvider', () => {
 			credentialsService.hasNoData.mockRejectedValue(new Error('connection lost'));
 
 			await expect(needsSetupQuery()).rejects.toThrow('connection lost');
+		});
+	});
+
+	describe('unreadable credential warning', () => {
+		const START = new Date('2026-01-01T00:00:00Z');
+		const decryptionError = (id: string) =>
+			new CredentialDataError(
+				mock<Credentials>({ id }),
+				CREDENTIAL_ERRORS.DECRYPTION_FAILED,
+				new UnexpectedError('Encryption key not found: key-1'),
+			);
+
+		// Each case builds its own provider, because a provider keeps the time of its last warning.
+		const newProvider = () => {
+			logger.scoped.mockReturnValue(policyLogger);
+			return new WontExecuteWorkflowsProvider(
+				service,
+				licenseState,
+				restrictedWorkflowRepository,
+				policyEnforcementService,
+				credentialsService,
+				logger,
+			);
+		};
+
+		/** `unreadable` credentials fail to decrypt and `e1` is empty; every other credential has data. */
+		const givenCredentials = (
+			ids: string[],
+			unreadable: Record<string, CredentialDataError> = {},
+		) => {
+			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue(ids.map(credential));
+			credentialsService.hasNoData.mockImplementation(async (c, onUnreadable) => {
+				const error = unreadable[c.id];
+				if (error) {
+					onUnreadable?.(error);
+					return true;
+				}
+				return c.id === 'e1';
+			});
+		};
+
+		const request = async (workflowsProvider: WontExecuteWorkflowsProvider) =>
+			(await workflowsProvider.findExecutionBlockedWorkflowIds(['credentialNeedsSetup'])).anyCause;
+
+		beforeEach(() => {
+			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.setSystemTime(START);
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('warns once with the count, the first credential and the reason, and still selects every empty credential', async () => {
+			givenCredentials(['u1', 'u2', 'e1', 'f1'], {
+				u1: decryptionError('u1'),
+				u2: decryptionError('u2'),
+			});
+
+			await expect(request(newProvider())).resolves.toBe(NEEDS_SETUP_QUERY);
+
+			expect(policyLogger.warn).toHaveBeenCalledTimes(1);
+			expect(policyLogger.warn).toHaveBeenCalledWith(
+				`Cannot read the data of credentials that running workflows use (count: 2, first: u1): ${CREDENTIAL_ERRORS.DECRYPTION_FAILED} (Encryption key not found: key-1)`,
+				{
+					count: 2,
+					firstCredentialId: 'u1',
+					reason: CREDENTIAL_ERRORS.DECRYPTION_FAILED,
+					cause: 'Encryption key not found: key-1',
+				},
+			);
+			expect(
+				restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery,
+			).toHaveBeenCalledWith(['u1', 'u2', 'e1'], {});
+		});
+
+		it('writes no second warning in the next 59 minutes', async () => {
+			givenCredentials(['u1'], { u1: decryptionError('u1') });
+			const workflowsProvider = newProvider();
+			await request(workflowsProvider);
+
+			vi.setSystemTime(new Date(START.getTime() + 59 * Time.minutes.toMilliseconds));
+			await request(workflowsProvider);
+
+			expect(policyLogger.warn).toHaveBeenCalledTimes(1);
+		});
+
+		it('writes a second warning 60 minutes after the first', async () => {
+			givenCredentials(['u1'], { u1: decryptionError('u1') });
+			const workflowsProvider = newProvider();
+			await request(workflowsProvider);
+
+			vi.setSystemTime(new Date(START.getTime() + 60 * Time.minutes.toMilliseconds));
+			await request(workflowsProvider);
+
+			expect(policyLogger.warn).toHaveBeenCalledTimes(2);
+		});
+
+		it('writes no warning when the data of every credential can be read, also when some is empty', async () => {
+			givenCredentials(['e1', 'f1']);
+
+			await request(newProvider());
+
+			expect(policyLogger.warn).not.toHaveBeenCalled();
+		});
+
+		it('leaves the cause out when the failure is not a failed decryption, as it can quote decrypted text', async () => {
+			givenCredentials(['u1'], {
+				u1: new CredentialDataError(
+					mock<Credentials>({ id: 'u1' }),
+					CREDENTIAL_ERRORS.INVALID_JSON,
+					new SyntaxError('Unexpected token'),
+				),
+			});
+
+			await request(newProvider());
+
+			expect(policyLogger.warn).toHaveBeenCalledWith(
+				`Cannot read the data of credentials that running workflows use (count: 1, first: u1): ${CREDENTIAL_ERRORS.INVALID_JSON}`,
+				{
+					count: 1,
+					firstCredentialId: 'u1',
+					reason: CREDENTIAL_ERRORS.INVALID_JSON,
+				},
+			);
 		});
 	});
 

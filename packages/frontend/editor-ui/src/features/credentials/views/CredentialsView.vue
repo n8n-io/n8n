@@ -25,8 +25,7 @@ import { isCredentialsResource } from '@/app/utils/typeGuards';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
 import pickBy from 'lodash/pickBy';
-import type { ICredentialType, ICredentialsDecrypted } from 'n8n-workflow';
-import { isCredentialDataEmpty } from 'n8n-workflow';
+import type { ICredentialType } from 'n8n-workflow';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import { useCredentialsStore } from '../credentials.store';
@@ -104,17 +103,6 @@ const filters = ref<Filters>({
 } as Filters);
 const loading = ref(false);
 
-const needsSetup = (credential: ICredentialsResponse): boolean => {
-	// Private (resolvable) credentials store their connection data per-user via a
-	// resolver, so their own `data` is always empty and they never need setup.
-	if (credential.isResolvable) return false;
-
-	const dataObject = credential.data as unknown as ICredentialsDecrypted['data'];
-	if (!dataObject) return false;
-
-	return isCredentialDataEmpty(dataObject);
-};
-
 const typeAvailabilityPoliciesStore = useTypeAvailabilityPoliciesStore();
 const { fromCredentialRestriction } = useCredentialTypeUsability();
 
@@ -142,7 +130,7 @@ const allCredentials = computed<Resource[]>(() =>
 		scopes: credential.scopes,
 		sharedWithProjects: credential.sharedWithProjects,
 		readOnly: !getResourcePermissions(credential.scopes).credential.update,
-		needsSetup: needsSetup(credential),
+		needsSetup: credential.needsSetup === true,
 		isGlobal: credential.isGlobal,
 		isResolvable: credential.isResolvable,
 		connectedByMe: credential.connectedByMe,
