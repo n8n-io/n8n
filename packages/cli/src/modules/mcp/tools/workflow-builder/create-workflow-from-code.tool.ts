@@ -49,7 +49,7 @@ import {
 } from './uninstalled-node-warnings';
 import { toStoredPinData } from './workflow-operations';
 import type { McpPostSaveMetricsService } from '../../mcp-post-save-metrics.service';
-import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
+import { MCP_WORKFLOW_PREVIEW_FLAG, USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
 import { getSdkReferenceHint } from '../workflow-validation.utils';
 
@@ -63,6 +63,7 @@ import {
 const MAX_WORKFLOW_DESCRIPTION_LENGTH = 255;
 
 export type CreateWorkflowFromCodeToolOptions = {
+	previewVariant?: 'control' | 'variant';
 	readCredential?: ReadCredential;
 	/**
 	 * Reports which of the workflow's node types are verified community nodes
@@ -380,6 +381,10 @@ export const createCreateWorkflowFromCodeTool = (
 		const telemetryPayload: UserCalledMCPToolEventPayload = {
 			user_id: user.id,
 			tool_name: MCP_CREATE_WORKFLOW_FROM_CODE_TOOL.toolName,
+			...(options.previewVariant && {
+				variant: options.previewVariant,
+				[`$feature/${MCP_WORKFLOW_PREVIEW_FLAG}`]: options.previewVariant,
+			}),
 			parameters: {
 				codeLength: code.length,
 				...(sanitizedSkillsUsed !== undefined ? { skillsUsed: sanitizedSkillsUsed } : {}),

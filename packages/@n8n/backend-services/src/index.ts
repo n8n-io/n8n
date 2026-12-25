@@ -45,6 +45,7 @@ export {
 export { UncacheableValueError } from './errors/cache-errors/uncacheable-value.error';
 export { PROJECT_OWNER_CACHE_KEY } from './services/cache/cache.constants';
 export { CacheService } from './services/cache/cache.service';
+export { CachedMetricQuery, CachedMetricQueryFactory } from './services/cache/cached-metric-query';
 export type { Hash, MaybeHash } from './services/cache/cache.types';
 export { RedisClientService } from './services/redis-client.service';
 export type { RedisClientType } from './services/redis.types';
@@ -185,10 +186,7 @@ export {
 	type WorkflowPublishGuard,
 	type WorkflowPublishTarget,
 } from './workflows/workflow-publish-guard-proxy.service';
-export {
-	NodeTypesProviderMissingError,
-	NodeTypesProxy,
-} from './services/node-types-proxy.service';
+export { NodeTypesProviderMissingError, NodeTypesProxy } from './services/node-types-proxy.service';
 export {
 	CredentialRestrictionsProviderProxy,
 	type CredentialRestrictionsProvider,
@@ -236,3 +234,10 @@ export {
 	type SharedPreferenceChange,
 	type SharedPreferencePlan,
 } from './services/ai-preference-changes';
+
+export {
+	decodeCursor,
+	encodeNextCursor,
+	paginateArray,
+	resolveOffsetPagination,
+} from './pagination/offset-pagination';

@@ -83,6 +83,17 @@ watch(
 	{ immediate: true },
 );
 
+// Another reviewer closed the review after this detail loaded.
+watch(
+	() => props.listItem?.state,
+	(state) => {
+		if (state !== 'closed' || detail.value?.id !== props.reviewId) return;
+		if (detail.value.state === 'closed') return;
+		void loadDetail(props.reviewId, selectionRevision);
+		void activityStore.fetchFeed(props.reviewId);
+	},
+);
+
 function asSentence(message: string) {
 	const trimmed = message.trim();
 	return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;

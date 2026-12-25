@@ -112,7 +112,9 @@ describe('KnowledgeProjectDeletionRepository', () => {
 			await Container.get(UserRepository).deleteAccount(member.id, personalProjectId, ctx);
 		});
 		await locked.promise;
-		const upload = otherMain.withWritableProject(personalProjectId, write, {});
+		const uploadRefused = expect(
+			otherMain.withWritableProject(personalProjectId, write, {}),
+		).rejects.toThrow('This project is being deleted');
 
 		try {
 			await new Promise((resolve) => setTimeout(resolve, 25));
@@ -121,8 +123,7 @@ describe('KnowledgeProjectDeletionRepository', () => {
 			release.resolve(undefined);
 		}
 
-		await accountDeletion;
-		await expect(upload).rejects.toThrow('This project is being deleted');
+		await Promise.all([accountDeletion, uploadRefused]);
 		expect(write).not.toHaveBeenCalled();
 	});
 

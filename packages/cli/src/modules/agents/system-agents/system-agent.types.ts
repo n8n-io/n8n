@@ -630,6 +630,17 @@ export interface SystemAgentProvider<TLease = unknown> {
 		threadId: string;
 	}): Promise<SystemAgentSubAgentModel>;
 	/**
+	 * Called when the user answered a card of a background job of this agent,
+	 * and the job runs on with the answer. `card` is what the job's tool asked.
+	 * A failing hook only logs a warning.
+	 */
+	onBackgroundJobCardAnswered?(scope: {
+		user: User;
+		thread: AgentExecutionThread;
+		card: { toolName: string; suspendPayload: unknown };
+		resumeData: unknown;
+	}): void;
+	/**
 	 * Returns the message that tells this agent that its background jobs
 	 * ended. The runtime queues it as a hidden message on the thread, and the
 	 * agent answers it in a normal turn.

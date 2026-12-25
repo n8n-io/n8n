@@ -5,10 +5,11 @@ import type {
 	InstanceAiWebSearchSource,
 } from '@n8n/api-types';
 
-export type InstanceAiSearchState = 'set' | 'env' | 'disabled' | 'notset';
+export type InstanceAiSearchState = 'set' | 'env' | 'disabled' | 'native' | 'notset';
 
 const SEARCH_STATE_BY_SOURCE: Record<InstanceAiWebSearchSource, InstanceAiSearchState> = {
 	ui: 'set',
+	native: 'native',
 	env: 'env',
 	disabled: 'disabled',
 	none: 'notset',
@@ -28,9 +29,13 @@ export function deriveInstanceAiConfiguration(
 	);
 	const modelConfigured = state !== null && state.modelSource !== 'none';
 	const sandboxConfigured = state !== null && state.sandboxSource !== 'none';
-	const searchState: InstanceAiSearchState = state
+	let searchState: InstanceAiSearchState = state
 		? SEARCH_STATE_BY_SOURCE[state.webSearchSource]
 		: 'notset';
+	if (settings?.searchEnvConfigured) {
+		if (settings.searchDisabled) searchState = 'disabled';
+		else if (settings.searchNative) searchState = 'native';
+	}
 
 	return {
 		modelCredential,

@@ -72,6 +72,15 @@ describe('research tool', () => {
 			expect(result.error?.issues).toEqual([expect.objectContaining({ path, message })]);
 		});
 
+		it('keeps only URL fetching when the model handles web search', () => {
+			const { inputSchema } = createResearchTool(createMockContext({ nativeWebSearch: true }));
+			if (!(inputSchema instanceof z.ZodType)) throw new Error('Expected a Zod input schema');
+			expect(inputSchema.safeParse({ action: 'web-search', query: 'example' }).success).toBe(false);
+			expect(inputSchema.safeParse({ action: 'fetch-url', url: 'https://n8n.io' }).success).toBe(
+				true,
+			);
+		});
+
 		it('should accept each action with its own fields', () => {
 			expect(parseInput({ action: 'web-search', query: 'n8n' }).success).toBe(true);
 			expect(parseInput({ action: 'fetch-url', url: 'https://n8n.io' }).success).toBe(true);

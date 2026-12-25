@@ -60,6 +60,11 @@
 		"@n8n/vitest-config#build:lint-config": { "dependsOn": [], "inputs": ["package.json"] },
 		"@n8n/playwright-janitor#build": { "dependsOn": [], "inputs": ["package.json"] },
 		"@n8n/playwright-janitor#build:unchecked": { "dependsOn": [], "inputs": ["package.json"] },
+		// Only stack:prepare runs this script. Do not invalidate downstream builds when it changes.
+		"n8n-containers#build": { "inputs": ["$TURBO_DEFAULT$", "!prepare-stack-templates.ts"] },
+		"n8n-containers#build:unchecked": {
+			"inputs": ["$TURBO_DEFAULT$", "!prepare-stack-templates.ts"]
+		},
 		"n8n-editor-ui#build": {
 			"dependsOn": ["^build"],
 			"outputs": ["dist/**"],
@@ -96,30 +101,16 @@
 		},
 		// A build can clean dist or restore it from cache. Run the package's check after
 		// its build so that neither task overwrites the other's incremental state.
-		// Packages that run `vize check` load their config from `@n8n/oxlint-config/vize-check`.
 		"typecheck": {
-			"dependsOn": [
-				"build",
-				"^build",
-				"@n8n/vitest-config#build:test-tooling",
-				"@n8n/oxlint-config#build:lint-config"
-			]
+			"dependsOn": ["build", "^build", "@n8n/vitest-config#build:test-tooling"]
 		},
-		// Vize checks the editor source without the Vite build output.
+		// The type check reads the editor source without the Vite build output.
 		"n8n-editor-ui#typecheck": {
-			"dependsOn": [
-				"^build",
-				"@n8n/vitest-config#build:test-tooling",
-				"@n8n/oxlint-config#build:lint-config"
-			]
+			"dependsOn": ["^build", "@n8n/vitest-config#build:test-tooling"]
 		},
 		// Storybook opts out of the workspace build.
 		"@n8n/storybook#typecheck": {
-			"dependsOn": [
-				"^build",
-				"@n8n/vitest-config#build:test-tooling",
-				"@n8n/oxlint-config#build:lint-config"
-			]
+			"dependsOn": ["^build", "@n8n/vitest-config#build:test-tooling"]
 		},
 		"n8n-playwright#typecheck": {
 			"dependsOn": [
@@ -201,9 +192,17 @@
 			]
 		},
 		"test": {
+			"passThroughEnv": ["ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"],
 			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
+		},
+		"@n8n/fault-harness#test": {
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
+			"passThroughEnv": ["CHANGED_FILES"],
+			"inputs": ["$TURBO_DEFAULT$", "../playwright/tests/infrastructure/fault-harness/**"]
 		},
 		"@n8n/oxlint-config#test": {
 			"dependsOn": ["^build:lint-config", "build:lint-config", "//#test-inputs"],
@@ -241,9 +240,17 @@
 			"cache": false
 		},
 		"test:unit": {
+			"passThroughEnv": ["ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"],
 			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
+		},
+		"@n8n/fault-harness#test:unit": {
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
+			"passThroughEnv": ["CHANGED_FILES"],
+			"inputs": ["$TURBO_DEFAULT$", "../playwright/tests/infrastructure/fault-harness/**"]
 		},
 		"@n8n/oxlint-config#test:unit": {
 			"dependsOn": ["^build:lint-config", "build:lint-config", "//#test-inputs"],
@@ -251,6 +258,7 @@
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
 		},
 		"@n8n/eslint-config#test:unit": {
+			"passThroughEnv": ["ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"],
 			"dependsOn": [
 				"^build:lint-config",
 				"@n8n/vitest-config#build:test-tooling",
@@ -270,6 +278,7 @@
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
 		},
 		"@n8n/n8n-node-codegen#test:unit": {
+			"passThroughEnv": ["ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"],
 			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"],
@@ -310,6 +319,7 @@
 			]
 		},
 		"@n8n/module-cli#test:unit": {
+			"passThroughEnv": ["ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"],
 			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"],
@@ -344,6 +354,7 @@
 			"cache": false
 		},
 		"test:integration": {
+			"passThroughEnv": ["ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"],
 			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]

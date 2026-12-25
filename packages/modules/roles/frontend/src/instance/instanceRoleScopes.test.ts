@@ -650,9 +650,10 @@ describe('system roles', () => {
 		expect(optionsInState(GLOBAL_MEMBER_SCOPES, 'indeterminate')).toEqual(['tag: Manage']);
 	});
 
-	it('Member fully grants MCP use, n8n Assistant use, Users View, Tags View, Variables View and API keys Manage own, and nothing else', () => {
+	it('Member fully grants MCP use, n8n Assistant use, Users View, Tags View, Custom fields View, Variables View and API keys Manage own, and nothing else', () => {
 		expect(optionsInState(GLOBAL_MEMBER_SCOPES, 'checked').sort()).toEqual([
 			'apiKey: Manage own',
+			'customField: View',
 			'settings: AiAssistant use',
 			'settings: Mcp use',
 			'tag: View',
@@ -675,10 +676,12 @@ describe('getPresetScopes', () => {
 		const settingsGroup = INSTANCE_SCOPE_GROUP_LIST.find((g) => g.resource === 'settings')!;
 		const apiKeyGroup = INSTANCE_SCOPE_GROUP_LIST.find((g) => g.resource === 'apiKey')!;
 		const variableGroup = INSTANCE_SCOPE_GROUP_LIST.find((g) => g.resource === 'variable')!;
+		const customFieldGroup = INSTANCE_SCOPE_GROUP_LIST.find((g) => g.resource === 'customField')!;
 		const mcpUse = settingsGroup.options.find((o) => o.key === 'Mcp use')!;
 		const aiAssistantUse = settingsGroup.options.find((o) => o.key === 'AiAssistant use')!;
 		const manageOwn = apiKeyGroup.options.find((o) => o.key === 'Manage own')!;
 		const variableView = variableGroup.options.find((o) => o.key === 'View')!;
+		const customFieldView = customFieldGroup.options.find((o) => o.key === 'View')!;
 
 		const preset = getPresetScopes(GLOBAL_MEMBER_SCOPES);
 
@@ -688,6 +691,7 @@ describe('getPresetScopes', () => {
 				...aiAssistantUse.scopes,
 				...manageOwn.scopes,
 				...variableView.scopes,
+				...customFieldView.scopes,
 				...MANDATORY_INSTANCE_SCOPES,
 			]),
 		);

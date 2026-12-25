@@ -1,12 +1,11 @@
 import { BaseRule } from '@n8n/rules-engine';
 import type { Violation } from '@n8n/rules-engine';
 import fg from 'fast-glob';
-import { Project } from 'ts-morph';
 import { spawnSync } from 'node:child_process';
 import * as path from 'node:path';
 
 import type { CodeHealthContext } from '../context.js';
-import { importReferences, isWithin } from '../utils/cli-imports.js';
+import { importReferences, isWithin, parseSourceFile } from '../utils/cli-imports.js';
 import { parsePackageJson } from '../utils/package-json-scanner.js';
 
 const EXPERIMENTAL_DIR = 'scripts/experimental';
@@ -23,15 +22,11 @@ export class ExperimentalIsolationRule extends BaseRule<CodeHealthContext> {
 		const packageNames = fg
 			.sync('*/package.json', { cwd: experimentalDir, absolute: true })
 			.map((file) => parsePackageJson(file).packageName);
-		const project = new Project({
-			skipAddingFilesFromTsConfig: true,
-			skipFileDependencyResolution: true,
-		});
 
 		// A relative path into the directory from outside it always names its last segment.
 		const terms = ['experimental', ...packageNames];
 		return candidateFiles(rootDir, terms).flatMap((filePath) =>
-			importReferences(project.addSourceFileAtPath(filePath)).flatMap(({ specifier, line }) => {
+			importReferences(parseSourceFile(filePath)).flatMap(({ specifier, line }) => {
 				const reachesIn = specifier.startsWith('.')
 					? isWithin(experimentalDir, path.resolve(path.dirname(filePath), specifier))
 					: packageNames.some((name) => specifier === name || specifier.startsWith(`${name}/`));

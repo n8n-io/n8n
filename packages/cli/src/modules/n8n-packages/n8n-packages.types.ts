@@ -282,11 +282,6 @@ export interface ExportPackageRequest {
 	skillIds?: string[];
 	/** Include every Skill owned by the selected projects. */
 	includeSkills?: boolean;
-	/**
-	 * Writes the n8n Assistant and MCP client availability of each exported Skill. The Skills then
-	 * use the versioned shape, so the package is format 3.
-	 */
-	includeSkillAvailability?: boolean;
 	/** The caller's operation context. Audit events read the login of a service account from it. */
 	ctx?: OperationContext;
 	agentIds?: string[];
@@ -323,6 +318,8 @@ export interface ExportPackageRequest {
 	dependencyPolicy?: ExportDependencyPolicy;
 	versionPolicy?: ExportVersionPolicy;
 	credentialExportPolicy?: CredentialExportPolicy;
+	/** Internal Promote and Apply comparisons can transfer readable credential data. */
+	allowCredentialValueTransfer?: boolean;
 }
 
 export type PackageImportSource = 'package-import' | 'git-pull';
@@ -353,10 +350,11 @@ export type ImportRequest = {
 	ImportTagProperties;
 
 /**
- * Only promotions can leave a credential unresolved or leave projects out. A public import
+ * Only promotions can use these options. A public import
  * request with one of these options does not compile.
  */
 type PromotionOnlyOptions = {
+	allowCredentialValueTransfer?: never;
 	allowUnresolvedCredentialIds?: never;
 	excludedProjectIds?: never;
 };
@@ -461,6 +459,8 @@ export type ResolvedImportFolderProperties = ImportFolderProperties &
  * defaults.
  */
 export type PromotionLayoutProperties = {
+	/** Apply can transfer values from Git to readable credentials in the destination projects. */
+	allowCredentialValueTransfer?: boolean;
 	/** Omitted means `fail`. */
 	layoutConflictPolicy?: LayoutConflictPolicy;
 	/** Omitted means `allow`. */
@@ -479,7 +479,7 @@ export type PromotionLayoutProperties = {
 	excludedProjectIds?: ReadonlySet<string>;
 	/**
 	 * The scope that an import into an existing project needs. Omitted means `project:update`.
-	 * A project Apply uses `promotions:apply`, so that the "Who can apply" setting decides.
+	 * A project Apply uses `promotions:apply`, so that the project role decides.
 	 */
 	projectWriteScope?: 'project:update' | 'promotions:apply';
 };

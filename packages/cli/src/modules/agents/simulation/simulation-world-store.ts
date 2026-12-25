@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { type ILockService, InProcessLockService, LockNamespace } from '@n8n/backend-common';
+
 /**
  * A store that the mains of an instance share, for the saved worlds of test chats. After each
  * turn, the main that ran the turn saves the world of the chat. A main that does not hold the
@@ -61,6 +63,33 @@ export interface SimulationWorldStore {
 	 * when the claim of `token` expired and another main claimed the action since.
 	 */
 	releaseAction(key: string, actionId: string, token: string): Promise<void>;
+
+	/**
+	 * Runs `fn` while this main holds the lock of the chat. A turn and a Run of held actions
+	 * hold it, so only one of them works on the saved world at a time. Fails with a
+	 * `LockAcquisitionTimeoutError` when the lock stays held for `waitTimeoutMs`. The lock
+	 * of a main that stops expires `leaseTtlMs` after its last renewal. The signal of `fn` aborts
+	 * when this main loses the lock while `fn` runs.
+	 */
+	withChatLock<T>(
+		key: string,
+		fn: (signal: AbortSignal) => Promise<T>,
+		options: { waitTimeoutMs: number; leaseTtlMs: number },
+	): Promise<T>;
+
+	/**
+	 * Records that a main dropped its save of the chat, for `ttlMs`. The mark stays until a turn
+	 * of the chat, on any main, tells the user, and at least as long as each world saved after
+	 * it. It belongs to the reset generation of the dropped world. When the chat was reset since,
+	 * nothing is recorded: the check and the write are one atomic step.
+	 */
+	markSaveLost(key: string, generation: number, ttlMs: number): Promise<void>;
+
+	/** True while the mark of a dropped save is there. */
+	hasSaveLost(key: string, generation: number): Promise<boolean>;
+
+	/** Removes the mark of a dropped save, after a turn told the user. */
+	clearSaveLost(key: string, generation: number): Promise<void>;
 }
 
 /**
@@ -78,7 +107,12 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 
 	private readonly generations = new Map<string, { value: number; expiresAt: number }>();
 
+	private readonly lostSaves = new Map<string, number>();
+
 	private lastRevision = 0;
+
+	/** The mains of one process share this store, so a lock in this process is enough. */
+	private readonly locks: ILockService = new InProcessLockService();
 
 	constructor(private readonly now: () => number = Date.now) {}
 
@@ -114,6 +148,11 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 		this.entries.set(key, { revision, data, expiresAt });
 		// The generation must not expire before a world saved in it.
 		if (current && current.expiresAt < expiresAt) current.expiresAt = expiresAt;
+		// A world must not live longer than the message about a save that was dropped before it.
+		const lostKey = saveLostKeyOf(key, generation);
+		const lostUntil = this.lostSaves.get(lostKey);
+		if (lostUntil !== undefined && lostUntil > now && lostUntil < expiresAt)
+			this.lostSaves.set(lostKey, expiresAt);
 		// A claim must not expire before a world that still lists its action as pending.
 		for (const actionId of pendingActionIds) {
 			const claim = this.claims.get(claimKeyOf(key, actionId));
@@ -151,6 +190,30 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 		if (this.claims.get(claimKey)?.token === token) this.claims.delete(claimKey);
 	}
 
+	async withChatLock<T>(
+		key: string,
+		fn: (signal: AbortSignal) => Promise<T>,
+		options: { waitTimeoutMs: number; leaseTtlMs: number },
+	): Promise<T> {
+		return await this.locks.withLease(LockNamespace.AGENT_TEST_CHAT, key, fn, options);
+	}
+
+	async markSaveLost(key: string, generation: number, ttlMs: number): Promise<void> {
+		if ((this.liveGeneration(key)?.value ?? 0) !== generation) return;
+		const now = this.now();
+		for (const [other, until] of this.lostSaves) if (until <= now) this.lostSaves.delete(other);
+		this.lostSaves.set(saveLostKeyOf(key, generation), now + ttlMs);
+	}
+
+	async hasSaveLost(key: string, generation: number): Promise<boolean> {
+		const until = this.lostSaves.get(saveLostKeyOf(key, generation));
+		return until !== undefined && until > this.now();
+	}
+
+	async clearSaveLost(key: string, generation: number): Promise<void> {
+		this.lostSaves.delete(saveLostKeyOf(key, generation));
+	}
+
 	private live(key: string) {
 		const entry = this.entries.get(key);
 		if (entry && entry.expiresAt <= this.now()) {
@@ -175,6 +238,10 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 			if (until <= now) this.claims.delete(claimKey);
 		}
 	}
+}
+
+function saveLostKeyOf(key: string, generation: number): string {
+	return `${key}\u0000${generation}`;
 }
 
 function claimKeyOf(key: string, actionId: string): string {

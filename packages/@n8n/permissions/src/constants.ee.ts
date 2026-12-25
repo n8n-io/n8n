@@ -70,6 +70,7 @@ export const RESOURCES = {
 		'readReviews',
 		'approveReviews',
 	] as const,
+	customField: ['create', 'read', 'update', 'delete'] as const,
 	tag: [...DEFAULT_OPERATIONS] as const,
 	user: [
 		'resetPassword',
@@ -271,6 +272,10 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES = [
 	'externalSecretsProvider:update',
 	// Work in projects
 	'breakingChanges:list',
+	'customField:create',
+	'customField:delete',
+	'customField:read',
+	'customField:update',
 	'dataTable:list',
 	'insights:list',
 	'insights:read',

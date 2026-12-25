@@ -22,7 +22,6 @@ const api = vi.hoisted(() => ({
 	fetchPromotionEnvironments: vi.fn<typeof PromotionsApi.fetchPromotionEnvironments>(),
 	fetchPromotionEnvironment: vi.fn<typeof PromotionsApi.fetchPromotionEnvironment>(),
 	deletePromotionEnvironment: vi.fn<typeof PromotionsApi.deletePromotionEnvironment>(),
-	deleteProviderIfUnused: vi.fn<typeof PromotionsApi.deleteProviderIfUnused>(),
 	connectPromotionCheckout: vi.fn<typeof PromotionsApi.connectPromotionCheckout>(),
 	fetchMissingPromotionProjects: vi.fn<typeof PromotionsApi.fetchMissingPromotionProjects>(),
 	fetchPromoteCheck: vi.fn<typeof PromotionsApi.fetchPromoteCheck>(),
@@ -99,6 +98,7 @@ async function testConnection(card: HTMLElement) {
 describe('PromotionsSettingsView', () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
+		api.deletePromotionEnvironment.mockResolvedValue({});
 		api.fetchMissingPromotionProjects.mockResolvedValue({
 			environmentId: applyEnvironment.id,
 			git: null,
@@ -131,27 +131,22 @@ describe('PromotionsSettingsView', () => {
 		},
 	);
 
-	it('shows the Promotion reviews and Project access settings to a user who manages environments', async () => {
+	it('shows the Promotion reviews settings to a user who manages environments', async () => {
 		useRBACStore().setGlobalScopes([
 			...PROMOTIONS_SETTINGS_SCOPES,
 			'promotions:manageEnvironments',
 		]);
 		api.fetchPromotionEnvironments.mockResolvedValue([]);
 		getPromotionSettings.mockResolvedValue({
-			whoCanPromote: 'projectAdmins',
-			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			reviewsEnabled: true,
 			requireApproval: 'whenConfigured',
 			projectEnvironments: false,
 		});
 		renderView();
 
-		const section = await screen.findByTestId('promotion-project-access-section');
-		expect(within(section).getByRole('combobox', { name: 'Who can promote' })).toBeVisible();
-		expect(within(section).getByRole('combobox', { name: 'Who can apply' })).toBeVisible();
-
-		const reviews = screen.getByTestId('promotion-reviews-section');
+		const reviews = await screen.findByTestId('promotion-reviews-section');
+		expect(screen.queryByText('Project access')).not.toBeInTheDocument();
+		expect(screen.queryByRole('combobox', { name: /Who can (promote|apply)/ })).toBeNull();
 		expect(
 			await within(reviews).findByRole('switch', { name: 'Enable promotion reviews' }),
 		).toBeVisible();
@@ -197,7 +192,7 @@ describe('PromotionsSettingsView', () => {
 		expect(api.fetchMissingPromotionProjects).toHaveBeenCalledTimes(2);
 	});
 
-	it('removes the environment, then its provider', async () => {
+	it('removes the environment', async () => {
 		useRBACStore().setGlobalScopes([...PROMOTIONS_SETTINGS_SCOPES, 'project:create']);
 		api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
 		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
@@ -223,11 +218,7 @@ describe('PromotionsSettingsView', () => {
 			expect.anything(),
 			'environment-apply',
 		);
-		expect(api.deleteProviderIfUnused).toHaveBeenCalledWith(expect.anything(), 'provider-ssh');
 		expect(showMessage).toHaveBeenCalledWith({ title: 'Environment removed', type: 'success' });
-		expect(api.deletePromotionEnvironment.mock.invocationCallOrder[0]).toBeLessThan(
-			api.deleteProviderIfUnused.mock.invocationCallOrder[0],
-		);
 	});
 
 	it.each([
@@ -535,15 +526,12 @@ describe('PromotionsSettingsView', () => {
 	});
 
 	describe('project environments setting', () => {
-		// What the server stored. The Project access rows read the same settings.
+		// What the server stored.
 		let stored: boolean;
 
 		beforeEach(() => {
 			stored = false;
 			getPromotionSettings.mockImplementation(async () => ({
-				whoCanPromote: 'instanceAdmins',
-				whoCanApprove: 'instanceAdmins',
-				whoCanApply: 'instanceAdmins',
 				reviewsEnabled: true,
 				requireApproval: 'whenConfigured',
 				projectEnvironments: stored,

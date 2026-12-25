@@ -1,4 +1,4 @@
-import type { AgentBackgroundJobsResponse } from '@n8n/api-types';
+import type { AgentBackgroundJobsResponse, AgentWakeupTimerDto } from '@n8n/api-types';
 import { redactDeep } from '@n8n/utils/redaction/redact-text';
 import { isRecord } from '@n8n/utils/is-record';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
@@ -9,8 +9,10 @@ import { CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME } from '../cloud-browser/clou
 /** The background jobs of a thread, as the chat routes return them. */
 export function toBackgroundJobsResponse(
 	jobs: Awaited<ReturnType<AgentBackgroundJobService['listCurrentGroupForThread']>>,
+	pendingWakeups?: AgentWakeupTimerDto[],
 ): AgentBackgroundJobsResponse {
 	return {
+		...(pendingWakeups?.length ? { pendingWakeups } : {}),
 		pendingTaskIds: jobs
 			.filter(
 				(job) =>

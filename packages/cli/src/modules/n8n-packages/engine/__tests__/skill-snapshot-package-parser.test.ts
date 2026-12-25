@@ -1,7 +1,8 @@
 import { mock } from 'vitest-mock-extended';
 
+import { readSkillFiles } from '../../io/skill-files';
 import type { PackageReader } from '../../io/package-reader';
-import type { SnapshotPackageManifest } from '../../spec/manifest.schema';
+import type { PackageManifest } from '../../spec/manifest.schema';
 import type { SerializedVersionedSkill } from '../../spec/serialized/skill-snapshot.schema';
 import type { SerializedVersionedAgent } from '../../spec/serialized/versioned-agent.schema';
 import { parseSkillSnapshotPackage } from '../skill-snapshot-package-parser';
@@ -15,9 +16,8 @@ function fixture() {
 		skill: { name: 'Support', description: 'Support rules', instructions: `Revision ${index}` },
 		frontmatter: { revision: index },
 	}));
-	const skill: SerializedVersionedSkill = {
+	const skill: Omit<SerializedVersionedSkill, 'scope'> = {
 		id: 'support',
-		scope: 'project',
 		currentVersionId: currentId,
 		snapshots,
 	};
@@ -34,8 +34,8 @@ function fixture() {
 			skills: [{ type: 'skill', id: skill.id, versionId: historicalId }],
 		},
 	};
-	const manifest: SnapshotPackageManifest = {
-		packageFormatVersion: '3',
+	const manifest: PackageManifest = {
+		packageFormatVersion: '1',
 		sourceId: 'source',
 		sourceN8nVersion: '3.6.0',
 		agents: [{ id: agent.id, name: agent.name, target: 'agents/support' }],
@@ -43,16 +43,37 @@ function fixture() {
 	};
 	const reader = mock<PackageReader>();
 	reader.readManifest.mockImplementation(async () => manifest);
+	const { snapshots: versions, ...metadata } = skill;
 	const files: Record<string, unknown> = {
 		'agents/support/agent.json': agent,
-		'skills/support/skill.json': skill,
+		'skills/support/skill.json': { snapshots: versions },
+		'skills/support/skill-metadata.json': metadata,
 	};
 	reader.readFile.mockImplementation(async (path) => {
 		if (!(path in files)) throw new Error(`Missing file: ${path}`);
 		return Buffer.from(JSON.stringify(files[path]));
 	});
-	return { manifest, skill, agent, reader, files };
+	return { manifest, skill, metadata, agent, reader, files };
 }
+
+it.each(['projects/unknown/skills/support', 'skills/nested/support', 'project/skills/support'])(
+	'rejects a Skill without one owning scope at %s',
+	async (target) => {
+		const { manifest, files, reader, skill } = fixture();
+		manifest.projects = [{ id: 'one', name: 'One', target: 'projects/one' }];
+		manifest.skills![0].target = target;
+		files[`${target}/skill.json`] = skill;
+		await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow('Skill placement');
+	},
+);
+
+it('rejects two projects that claim the same Skill directory', async () => {
+	const { manifest, files, reader, skill } = fixture();
+	manifest.projects = ['one', 'two'].map((id) => ({ id, name: id, target: 'projects/shared' }));
+	manifest.skills![0].target = 'projects/shared/skills/support';
+	files['projects/shared/skills/support/skill.json'] = skill;
+	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow('Skill placement');
+});
 
 it('resolves shared pins and followers without changing their binding mode', async () => {
 	const { manifest, skill, agent, reader, files } = fixture();
@@ -65,7 +86,7 @@ it('resolves shared pins and followers without changing their binding mode', asy
 	manifest.agents?.push({ id: 'shared-pin', name: 'Shared pin', target: 'agents/shared-pin' });
 	files['agents/shared-pin/agent.json'] = { ...agent, id: 'shared-pin' };
 	const parsed = await parseSkillSnapshotPackage(reader);
-	expect(parsed.skills).toEqual([skill]);
+	expect(parsed.skills).toEqual([{ ...skill, scope: 'instance' }]);
 	expect(parsed.agents.map(({ config }) => config?.skills)).toEqual([
 		agent.config?.skills,
 		[{ type: 'skill', id: skill.id }],
@@ -73,11 +94,57 @@ it('resolves shared pins and followers without changing their binding mode', asy
 	]);
 });
 
-it('accepts a historical-only export without the source current snapshot', async () => {
+it('reads a metadata-only edit without a manifest or a change to snapshot identity', async () => {
+	const { skill, reader, files, metadata } = fixture();
+	files['skills/support/skill-metadata.json'] = { ...metadata, availableToMCP: false };
+	expect(await readSkillFiles({ readFile: reader.readFile }, 'skills/support')).toEqual({
+		...skill,
+		availableToMCP: false,
+	});
+});
+
+it('reads edited content without a manifest and keeps the current snapshot after reordering', async () => {
 	const { skill, reader } = fixture();
+	skill.snapshots.reverse();
+	skill.snapshots[0].skill.instructions = 'Edited';
+	const result = await readSkillFiles({ readFile: reader.readFile }, 'skills/support');
+	expect(result.currentVersionId).toBe(currentId);
+	expect(result.snapshots[0]).toMatchObject({
+		versionId: currentId,
+		skill: { instructions: 'Edited' },
+		frontmatter: { revision: 1 },
+	});
+});
+
+it('rejects missing Skill metadata', async () => {
+	const { reader, files } = fixture();
+	delete files['skills/support/skill-metadata.json'];
+	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow(
+		'skills/support/skill-metadata.json',
+	);
+});
+
+it('asks for a new export when a Skill uses the old single-file format', async () => {
+	const { reader, files, skill } = fixture();
+	files['skills/support/skill.json'] = skill;
+	delete files['skills/support/skill-metadata.json'];
+	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow('Export the package again.');
+});
+
+it('rejects a current snapshot absent from the content', async () => {
+	const { reader, skill } = fixture();
+	skill.snapshots.pop();
+	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow('Inconsistent Skill');
+});
+
+it('accepts a historical-only export without the source current snapshot', async () => {
+	const { skill, reader, metadata } = fixture();
+	delete metadata.currentVersionId;
 	delete skill.currentVersionId;
 	skill.snapshots.pop();
-	expect((await parseSkillSnapshotPackage(reader)).skills).toEqual([skill]);
+	expect((await parseSkillSnapshotPackage(reader)).skills).toEqual([
+		{ ...skill, scope: 'instance' },
+	]);
 });
 
 it('accepts a directly selected Skill with its current snapshot', async () => {
@@ -86,7 +153,7 @@ it('accepts a directly selected Skill with its current snapshot', async () => {
 	delete manifest.agents;
 	expect(await parseSkillSnapshotPackage(reader)).toEqual({
 		manifest,
-		skills: [skill],
+		skills: [{ ...skill, scope: 'instance' }],
 		agents: [],
 	});
 });
@@ -108,15 +175,15 @@ it.each([
 	['selected', 'Selected Skill "support" has no current snapshot.'],
 	['skill', 'Agent "agent" references missing Skill "support".'],
 ] as const)('rejects a missing %s dependency', async (kind, message) => {
-	const { skill, agent, manifest, reader } = fixture();
+	const { skill, metadata, agent, manifest, reader } = fixture();
 	if (kind === 'pin') skill.snapshots.shift();
 	if (kind === 'follower') {
 		agent.config!.skills![0].versionId = undefined;
-		delete skill.currentVersionId;
+		delete metadata.currentVersionId;
 	}
 	if (kind === 'selected') {
 		manifest.selectedSkillIds = [skill.id];
-		delete skill.currentVersionId;
+		delete metadata.currentVersionId;
 	}
 	if (kind === 'skill') manifest.skills = [];
 	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow(message);
@@ -125,16 +192,20 @@ it.each([
 it('matches pins within their own Skill', async () => {
 	const { skill, manifest, reader, files } = fixture();
 	manifest.skills?.push({ id: 'other', name: 'Other', target: 'skills/other' });
-	files['skills/other/skill.json'] = { ...skill, id: 'other' };
+	files['skills/other/skill.json'] = { snapshots: skill.snapshots };
+	files['skills/other/skill-metadata.json'] = {
+		id: 'other',
+		currentVersionId: currentId,
+	};
 	expect((await parseSkillSnapshotPackage(reader)).skills.map(({ id }) => id)).toEqual([
 		'support',
 		'other',
 	]);
-	skill.snapshots = skill.snapshots.slice(1);
+	files['skills/support/skill.json'] = { snapshots: skill.snapshots.slice(1) };
 	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow('missing snapshot');
 });
 
-it.each(['skills/support/skill.json', 'agents/support/agent.json'])(
+it.each(['skills/support/skill-metadata.json', 'agents/support/agent.json'])(
 	'rejects mismatched manifest identities at %s',
 	async (path) => {
 		const { reader, files } = fixture();
@@ -152,10 +223,10 @@ it('rejects invalid JSON and missing files', async () => {
 });
 
 it.each(['scope', 'frontmatter', 'files'] as const)('rejects invalid Skill %s', async (field) => {
-	const { reader, files, skill } = fixture();
+	const { reader, files, skill, metadata } = fixture();
+	if (field === 'scope')
+		files['skills/support/skill-metadata.json'] = { ...metadata, scope: 'project' };
 	files['skills/support/skill.json'] = {
-		...skill,
-		...(field === 'scope' ? { scope: 'invalid' } : {}),
 		snapshots: skill.snapshots.map((snapshot) => ({
 			...snapshot,
 			...(field === 'frontmatter' ? { frontmatter: [] } : {}),
@@ -166,7 +237,9 @@ it.each(['scope', 'frontmatter', 'files'] as const)('rejects invalid Skill %s', 
 		})),
 	};
 	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow(
-		'Package file at skills/support/skill.json failed schema validation.',
+		field === 'scope'
+			? 'skill-metadata.json failed schema validation'
+			: 'skill.json failed schema validation',
 	);
 });
 

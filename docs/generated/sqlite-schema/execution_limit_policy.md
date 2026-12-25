@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "execution_limit_policy" ("id" varchar PRIMARY KEY NOT NULL, "name" varchar(128), "periodUnit" varchar(16) NOT NULL, "maxExecutions" integer, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_execution_limit_policy_max_executions_positive" CHECK ("maxExecutions" > 0), CONSTRAINT "CHK_execution_limit_policy_periodUnit" CHECK ("periodUnit" IN ('day', 'week', 'month')))
+CREATE TABLE "execution_limit_policy" ("id" varchar PRIMARY KEY NOT NULL, "name" varchar(128), "periodUnit" varchar(16) NOT NULL, "maxExecutions" integer, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "description" VARCHAR(255), CONSTRAINT "CHK_execution_limit_policy_max_executions_positive" CHECK ("maxExecutions" > 0), CONSTRAINT "CHK_execution_limit_policy_periodUnit" CHECK ("periodUnit" IN ('day', 'week', 'month')))
 ```
 
 </details>
@@ -16,6 +16,7 @@ CREATE TABLE "execution_limit_policy" ("id" varchar PRIMARY KEY NOT NULL, "name"
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
+| description | VARCHAR(255) |  | true |  |  |  |
 | id | varchar |  | false | [execution_limit_policy_assignment](execution_limit_policy_assignment.md) [execution_limit_policy_scope_assignment](execution_limit_policy_scope_assignment.md) |  |  |
 | maxExecutions | INTEGER |  | true |  |  |  |
 | name | varchar(128) |  | true |  |  |  |
@@ -48,6 +49,7 @@ erDiagram
 
 "execution_limit_policy" {
   datetime_3_ createdAt
+  VARCHAR_255_ description
   varchar id PK
   INTEGER maxExecutions
   varchar_128_ name

@@ -1,0 +1,56 @@
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { schedulerClient } from './devhub-scheduler.mjs';
+
+async function retrySpecs(plan, runner) {
+	const { specs, complete } = await schedulerClient()('retry', {
+		run: plan.run,
+		attempt: Number(plan.attempt),
+		runner,
+	}).catch((error) => {
+		throw Error('Cannot restore the DevHub assignment. Re-run all jobs.', { cause: error });
+	});
+	if (!Array.isArray(specs) || specs.some((spec) => !plan.specs.includes(spec)))
+		throw Error('Invalid DevHub retry assignment');
+	if (complete !== true || !specs.length) return specs;
+	const cli = fileURLToPath(new URL('../../janitor/dist/cli.js', import.meta.url));
+	const filtered = execFileSync(process.execPath, [cli, 'filter-shard'], {
+		input: specs.join('\n'),
+		encoding: 'utf8',
+	})
+		.trim()
+		.split(/\s+/);
+	const failed = specs.filter((spec) => filtered.includes(spec));
+	return failed.length ? failed : specs;
+}
+
+const plan = JSON.parse(process.env.E2E_SCHEDULER);
+const runner = process.env.E2E_RUNNER;
+if (!runner || !plan.run || !plan.specs?.length) throw Error('Missing DevHub runner or plan');
+const replay = plan.attempt !== process.env.GITHUB_RUN_ATTEMPT;
+const specs = replay ? await retrySpecs(plan, runner) : plan.specs;
+if (replay) {
+	console.log('Retrying %d specs without the old queue', specs.length);
+	if (!specs.length) process.exit(0);
+}
+
+if (process.env.CURRENTS_RECORD_KEY) {
+	if (!process.env.CURRENTS_PROJECT_ID || !process.env.CURRENTS_CI_BUILD_ID)
+		throw Error(
+			'Scheduled reporting requires CURRENTS_RECORD_KEY, CURRENTS_PROJECT_ID and CURRENTS_CI_BUILD_ID',
+		);
+	if (
+		process.env.PW_TEST_REPORTER ||
+		process.argv.some((arg) => arg.includes('@currents/playwright'))
+	)
+		throw Error('Do not combine scheduled reporting with another Currents reporter');
+	process.env.CURRENTS_MACHINE_ID = runner;
+}
+
+if (!replay)
+	process.env.PW_TEST_REPORTER = fileURLToPath(new URL('./shard-provider.mjs', import.meta.url));
+const require = createRequire(import.meta.url);
+const exactPaths = specs.map((spec) => '/' + RegExp.escape(spec) + '$');
+process.argv.splice(2, 0, 'test', ...exactPaths);
+require('@playwright/test/cli');

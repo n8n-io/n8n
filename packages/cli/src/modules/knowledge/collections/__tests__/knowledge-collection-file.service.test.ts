@@ -8,9 +8,17 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { mock } from 'vitest-mock-extended';
 
-import type { KnowledgeFile } from '../../entities';
+import type { KnowledgeCollection, KnowledgeFile } from '../../entities';
 import type { KnowledgeFileStore } from '../../files/knowledge-file-store';
-import type { KnowledgeFileService } from '../../files/knowledge-file.service';
+import type {
+	KnowledgeFileService,
+	KnowledgeWriteRunner,
+} from '../../files/knowledge-file.service';
+import {
+	agentsStorageLimitError,
+	KnowledgeStorageLimitError,
+} from '../../files/knowledge-storage-limit.error';
+import type { KnowledgeStorageUsageService } from '../../files/knowledge-storage-usage.service';
 import { KnowledgeUploadError } from '../../files/knowledge-upload.error';
 import type { KnowledgeConfig } from '../../knowledge.config';
 import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
@@ -76,13 +84,18 @@ function makeService({
 	const config = mock<KnowledgeConfig>({ maxTotalSizeBytes });
 	const projectDeletionRepository = mock<KnowledgeProjectDeletionRepository>();
 	const collectionRepository = mock<KnowledgeCollectionRepository>();
+	const storageUsage = mock<KnowledgeStorageUsageService>();
 	const logger = mock<Logger>();
 	logger.scoped.mockReturnValue(logger);
 
 	projectDeletionRepository.withWritableProject.mockImplementation(
 		async (_projectId, write, ctx) => await write(ctx),
 	);
-	collectionRepository.lockSharedInProject.mockResolvedValue(true);
+	collectionRepository.lockInProject.mockResolvedValue(true);
+	catalogService.getInProject.mockImplementation(
+		async (_user, ref) =>
+			({ id: ref.collectionId, projectId: ref.projectId, kind: 'shared' }) as KnowledgeCollection,
+	);
 
 	fileRepository.findByCollectionId.mockResolvedValue([]);
 	fileRepository.saveUploadedFile.mockImplementation(async (file) => makeFile(file));
@@ -104,9 +117,11 @@ function makeService({
 			config,
 			projectDeletionRepository,
 			collectionRepository,
+			storageUsage,
 			logger,
 		),
 		catalogService,
+		storageUsage,
 		collectionRepository,
 		fileRepository,
 		fileStore,
@@ -264,8 +279,37 @@ describe('KnowledgeCollectionFileService', () => {
 				files: [makeMulterFile({ size: 2 }), makeMulterFile({ originalname: 'more.txt', size: 3 })],
 			});
 
-			await expect(upload).rejects.toThrow(KnowledgeUploadError);
-			await expect(upload).rejects.toMatchObject({ reason: 'total_limit' });
+			await expect(upload).rejects.toThrow(KnowledgeStorageLimitError);
+			await expect(upload).rejects.toMatchObject({
+				reason: 'total_limit',
+				meta: { limit: 'storage', scope: 'collection', limitBytes: 10 },
+			});
+			expect(fileStore.write).not.toHaveBeenCalled();
+		});
+
+		it('asks whether each agent of the collection has room for the whole upload', async () => {
+			const { service, storageUsage } = makeService();
+
+			await service.uploadFiles({
+				user,
+				projectId,
+				collectionId,
+				files: [makeMulterFile({ size: 2 }), makeMulterFile({ originalname: 'more.txt', size: 3 })],
+			});
+
+			expect(storageUsage.assertCollectionAgentsHaveRoom).toHaveBeenCalledWith(collectionId, 5, {});
+		});
+
+		it('stores nothing when an agent of the collection goes over its limit', async () => {
+			const { service, storageUsage, fileStore } = makeService();
+			const refusal = agentsStorageLimitError(10, [
+				{ id: 'agent-1', name: 'Alpha', projectId, usedBytes: 9 },
+			]);
+			storageUsage.assertCollectionAgentsHaveRoom.mockRejectedValue(refusal);
+
+			await expect(
+				service.uploadFiles({ user, projectId, collectionId, files: [makeMulterFile()] }),
+			).rejects.toBe(refusal);
 			expect(fileStore.write).not.toHaveBeenCalled();
 		});
 
@@ -338,19 +382,20 @@ describe('KnowledgeCollectionFileService', () => {
 
 			await service.uploadFiles({ user, projectId, collectionId, files: [makeMulterFile()] });
 
-			expect(collectionRepository.lockSharedInProject).toHaveBeenCalledWith(
+			expect(collectionRepository.lockInProject).toHaveBeenCalledWith(
 				collectionId,
 				projectId,
+				'shared',
 				projectWriteCtx,
 			);
-			expect(collectionRepository.lockSharedInProject.mock.invocationCallOrder[0]).toBeLessThan(
+			expect(collectionRepository.lockInProject.mock.invocationCallOrder[0]).toBeLessThan(
 				fileRepository.saveUploadedFile.mock.invocationCallOrder[0],
 			);
 		});
 
 		it('answers not found, saves no row and deletes the bytes when a move took the collection out of the project first', async () => {
 			const { service, collectionRepository, fileRepository, fileStore } = makeService();
-			collectionRepository.lockSharedInProject.mockResolvedValue(false);
+			collectionRepository.lockInProject.mockResolvedValue(false);
 
 			await expect(
 				service.uploadFiles({ user, projectId, collectionId, files: [makeMulterFile()] }),
@@ -515,6 +560,79 @@ describe('KnowledgeCollectionFileService', () => {
 		});
 	});
 
+	describe('uploadPrivateFiles', () => {
+		const privateCollection = {
+			id: 'private-1',
+			projectId: 'personal-1',
+			kind: 'agent',
+		} as KnowledgeCollection;
+
+		it('locks the private collection and runs the project fence inside the fence of the agent, in its transaction', async () => {
+			const {
+				service,
+				catalogService,
+				collectionRepository,
+				fileRepository,
+				projectDeletionRepository,
+			} = makeService();
+			const agentCtx: OperationContext = { trx: mock<Transaction>() };
+			const writeFence = vi.fn(async (write) => await write(agentCtx)) as KnowledgeWriteRunner;
+
+			await service.uploadPrivateFiles(privateCollection, [makeMulterFile()], {
+				createdById: 'user-1',
+				writeFence,
+				agentFiles: [],
+			});
+
+			expect(catalogService.getInProject).not.toHaveBeenCalled();
+			expect(projectDeletionRepository.withWritableProject).toHaveBeenCalledWith(
+				'personal-1',
+				expect.any(Function),
+				agentCtx,
+			);
+			expect(collectionRepository.lockInProject).toHaveBeenCalledWith(
+				'private-1',
+				'personal-1',
+				'agent',
+				agentCtx,
+			);
+			expect(fileRepository.saveUploadedFile).toHaveBeenCalledWith(
+				expect.objectContaining({ knowledgeCollectionId: 'private-1', createdById: 'user-1' }),
+				agentCtx,
+			);
+		});
+
+		it('counts the files of the agent for the total size limit', async () => {
+			const { service, fileStore } = makeService({ maxTotalSizeBytes: 10 });
+
+			await expect(
+				service.uploadPrivateFiles(privateCollection, [makeMulterFile({ size: 5 })], {
+					createdById: 'user-1',
+					writeFence: async (write) => await write({}),
+					agentFiles: [{ name: 'old.txt', fileSizeBytes: 6 }],
+				}),
+			).rejects.toMatchObject({ reason: 'total_limit' });
+			expect(fileStore.write).not.toHaveBeenCalled();
+		});
+
+		it('refuses a stored name that a file of the agent has, with the agent wording', async () => {
+			const { service, fileStore } = makeService();
+
+			await expect(
+				service.uploadPrivateFiles(
+					privateCollection,
+					[makeMulterFile({ originalname: 'old.pdf' })],
+					{
+						createdById: 'user-1',
+						writeFence: async (write) => await write({}),
+						agentFiles: [{ name: 'old.txt', fileSizeBytes: 3 }],
+					},
+				),
+			).rejects.toThrow('A knowledge file named "old.pdf" already exists for this agent');
+			expect(fileStore.write).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('replaceFile', () => {
 		const oldFile = makeFile({ id: 'old-file', name: 'report.txt', fileSizeBytes: 6 });
 
@@ -623,6 +741,61 @@ describe('KnowledgeCollectionFileService', () => {
 			expect(fileStore.write).not.toHaveBeenCalled();
 		});
 
+		it('asks the agents of the collection for room for the added bytes only', async () => {
+			const { service, storageUsage } = makeReplaceService();
+
+			await service.replaceFile({
+				user,
+				projectId,
+				collectionId,
+				fileId: 'old-file',
+				file: makeMulterFile({ originalname: 'report.txt', size: 9 }),
+			});
+
+			expect(storageUsage.assertCollectionAgentsHaveRoom).toHaveBeenCalledWith(collectionId, 3, {});
+		});
+
+		it.each([
+			['the same size', 6],
+			['a smaller size', 2],
+		])('checks no limit when the new file has %s', async (_case, size) => {
+			// The collection is over its limit and its agents are over theirs: a replace makes room.
+			const { service, storageUsage } = makeReplaceService({ maxTotalSizeBytes: 1 });
+			storageUsage.assertCollectionAgentsHaveRoom.mockRejectedValue(
+				agentsStorageLimitError(1, [{ id: 'agent-1', name: 'Alpha', projectId, usedBytes: 8 }]),
+			);
+
+			await expect(
+				service.replaceFile({
+					user,
+					projectId,
+					collectionId,
+					fileId: 'old-file',
+					file: makeMulterFile({ originalname: 'report.txt', size }),
+				}),
+			).resolves.toMatchObject({ file: { fileName: 'report.txt' } });
+			expect(storageUsage.assertCollectionAgentsHaveRoom).not.toHaveBeenCalled();
+		});
+
+		it('refuses a larger file when an agent of the collection would go over its limit', async () => {
+			const { service, storageUsage, fileStore } = makeReplaceService();
+			const refusal = agentsStorageLimitError(10, [
+				{ id: 'agent-1', name: 'Alpha', projectId, usedBytes: 8 },
+			]);
+			storageUsage.assertCollectionAgentsHaveRoom.mockRejectedValue(refusal);
+
+			await expect(
+				service.replaceFile({
+					user,
+					projectId,
+					collectionId,
+					fileId: 'old-file',
+					file: makeMulterFile({ originalname: 'report.txt', size: 7 }),
+				}),
+			).rejects.toBe(refusal);
+			expect(fileStore.write).not.toHaveBeenCalled();
+		});
+
 		it.each([
 			['another name', 'budget.md'],
 			['the name of another file of the collection', 'other.txt'],
@@ -669,7 +842,7 @@ describe('KnowledgeCollectionFileService', () => {
 
 		it('keeps the old file when a move took the collection out of the project first', async () => {
 			const { service, collectionRepository, fileRepository, fileStore } = makeReplaceService();
-			collectionRepository.lockSharedInProject.mockResolvedValue(false);
+			collectionRepository.lockInProject.mockResolvedValue(false);
 
 			await expect(
 				service.replaceFile({

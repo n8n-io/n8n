@@ -5,7 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useSettingsStore } from '@n8n/stores/settings.store';
 
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store';
 import { listAgentsPage } from '@/features/agents/composables/useAgentApi';
 import { mockedStore } from '@/__tests__/utils';
 
@@ -33,6 +35,7 @@ describe('useAssistantMentionAvailability', () => {
 			enabled?: boolean;
 			projectId?: string;
 			artifacts?: WorkflowArtifactReference[];
+			offersGatewayActions?: boolean;
 		} = {},
 	) {
 		const enabled = ref(options.enabled ?? true);
@@ -41,7 +44,12 @@ describe('useAssistantMentionAvailability', () => {
 		const scope = effectScope();
 		let availability!: ReturnType<typeof useAssistantMentionAvailability>;
 		scope.run(() => {
-			availability = useAssistantMentionAvailability({ enabled, projectId, artifacts });
+			availability = useAssistantMentionAvailability({
+				enabled,
+				projectId,
+				artifacts,
+				offersGatewayActions: options.offersGatewayActions,
+			});
 		});
 		return { availability, artifacts, enabled, projectId, scope };
 	}
@@ -145,5 +153,76 @@ describe('useAssistantMentionAvailability', () => {
 
 		expect(availability.isAvailable.value).toBe(true);
 		scope.stop();
+	});
+
+	describe('Gateway credits actions in a project without resources', () => {
+		let nudges: ReturnType<typeof mockedStore<typeof useGatewayCreditsAdoptionNudgesStore>>;
+		let gateway: ReturnType<typeof mockedStore<typeof useAiGatewayStore>>;
+
+		beforeEach(() => {
+			mockedStore(useSettingsStore).isAiGatewayEnabled = true;
+			gateway = mockedStore(useAiGatewayStore);
+			gateway.balance = 5;
+			nudges = mockedStore(useGatewayCreditsAdoptionNudgesStore);
+			nudges.isInExperiment = true;
+			nudges.shouldShowNudges = true;
+			vi.mocked(useWorkflowsListStore().searchWorkflows).mockResolvedValue([] as never);
+		});
+
+		async function setupChecked(offersGatewayActions = true) {
+			const result = setup({ projectId: 'project-1', offersGatewayActions });
+			await vi.waitFor(() => expect(result.availability.isLoading.value).toBe(false));
+			return result;
+		}
+
+		it('is available in the variant group, and counts the exposure', async () => {
+			const { availability, scope } = await setupChecked();
+
+			expect(availability.isAvailable.value).toBe(true);
+			expect(gateway.fetchWallet).toHaveBeenCalled();
+			expect(nudges.trackExposure).toHaveBeenCalledWith('assistant_mention_picker');
+			scope.stop();
+		});
+
+		it('stays unavailable in the control group, but counts the exposure', async () => {
+			nudges.shouldShowNudges = false;
+			const { availability, scope } = await setupChecked();
+
+			expect(availability.isAvailable.value).toBe(false);
+			expect(nudges.trackExposure).toHaveBeenCalledWith('assistant_mention_picker');
+			scope.stop();
+		});
+
+		it.each([
+			['the balance is empty', () => (gateway.balance = 0)],
+			['Gateway credits are off', () => (mockedStore(useSettingsStore).isAiGatewayEnabled = false)],
+			['the user is outside the experiment', () => (nudges.isInExperiment = false)],
+		])('stays unavailable and counts nothing when %s', async (_, arrange) => {
+			arrange();
+			const { availability, scope } = await setupChecked();
+
+			expect(availability.isAvailable.value).toBe(false);
+			expect(nudges.trackExposure).not.toHaveBeenCalled();
+			scope.stop();
+		});
+
+		it('stays unavailable for a picker that lists no actions', async () => {
+			const { availability, scope } = await setupChecked(false);
+
+			expect(availability.isAvailable.value).toBe(false);
+			expect(nudges.trackExposure).not.toHaveBeenCalled();
+			scope.stop();
+		});
+
+		it('counts no exposure on load in a project with a workflow', async () => {
+			vi.mocked(useWorkflowsListStore().searchWorkflows).mockResolvedValue([
+				{ id: 'workflow-1' },
+			] as never);
+			const { availability, scope } = await setupChecked();
+
+			expect(availability.isAvailable.value).toBe(true);
+			expect(nudges.trackExposure).not.toHaveBeenCalled();
+			scope.stop();
+		});
 	});
 });

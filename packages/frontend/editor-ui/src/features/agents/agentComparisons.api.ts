@@ -3,6 +3,8 @@ import type {
 	ModelComparisonReport,
 	ModelComparisonSummary,
 	ModelRef,
+	QualityCheckSchedule,
+	SaveQualityCheckScheduleDto,
 } from '@n8n/api-types';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
@@ -42,6 +44,22 @@ export const startComparison = async (
 		'POST',
 		comparisonsPath(projectId, agentId),
 		input,
+	);
+};
+
+/** Runs the tried models of a finished comparison again. Without `goldCaseIds`, on every example. */
+export const replayComparison = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	comparisonId: string,
+	goldCaseIds?: string[],
+) => {
+	return await makeRestApiRequest<{ id: string }>(
+		context,
+		'POST',
+		`${comparisonsPath(projectId, agentId)}/${comparisonId}/replay`,
+		{ goldCaseIds },
 	);
 };
 
@@ -93,5 +111,34 @@ export const deleteComparison = async (
 		context,
 		'DELETE',
 		`${comparisonsPath(projectId, agentId)}/${comparisonId}`,
+	);
+};
+
+const schedulePath = (projectId: string, agentId: string) =>
+	`/projects/${projectId}/agents/v2/${agentId}/quality-check-schedule`;
+
+export const getQualityCheckSchedule = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+) => {
+	return await makeRestApiRequest<QualityCheckSchedule | null>(
+		context,
+		'GET',
+		schedulePath(projectId, agentId),
+	);
+};
+
+export const saveQualityCheckSchedule = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	body: Pick<SaveQualityCheckScheduleDto, 'cadence' | 'spendCapUsd'>,
+) => {
+	return await makeRestApiRequest<QualityCheckSchedule>(
+		context,
+		'PUT',
+		schedulePath(projectId, agentId),
+		body,
 	);
 };

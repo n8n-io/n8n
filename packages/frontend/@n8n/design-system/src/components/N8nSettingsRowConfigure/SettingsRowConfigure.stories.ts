@@ -4,6 +4,7 @@ import N8nSettingsRowConfigure from './SettingsRowConfigure.vue';
 
 const meta = {
 	title: 'Areas/Settings/SettingsRowConfigure',
+	tags: ['visual'],
 	component: N8nSettingsRowConfigure,
 	argTypes: {
 		value: { control: 'text' },

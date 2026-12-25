@@ -14,6 +14,12 @@ properties:
         maxLength: 128
         description: The name of the policy. Each policy has a different name.
         example: Standard team
+      description:
+        type: string
+        nullable: true
+        maxLength: 255
+        description: An optional description of the policy, or null when the policy has none. Spaces at the start and the end are removed. A description with no other characters is stored as null.
+        example: Limits for the teams on the standard plan.
       periodUnit:
         type: string
         enum:
@@ -32,6 +38,7 @@ properties:
     required:
       - id
       - name
+      - description
       - periodUnit
       - maxExecutions
     description: The named policy of the scope, or null when the scope has no policy.

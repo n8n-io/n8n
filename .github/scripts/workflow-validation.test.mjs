@@ -479,7 +479,7 @@ describe('draft and upper-stack draft PR CI gating', () => {
 			prPolicyIf,
 			/!contains\(github\.event\.pull_request\.labels\.\*\.name, 'run-ci'\)/,
 		);
-		for (const base of ['master', '3.x', '1.x', '2.x']) {
+		for (const base of ['master', '1.x', '2.x']) {
 			assert.ok(prPolicyIf.includes(`base.ref != '${base}'`), `missing ${base} check`);
 		}
 		for (const prefix of ['release/', 'release-candidate/', 'bundle/']) {
@@ -600,7 +600,11 @@ describe('PR CI policy contract (.github/ci-filters/pull-requests.yml)', () => {
 			const matches = [...raw.matchAll(/n8n-io\/github-actions\/ci-filter@([0-9a-f]{40})/g)];
 			assert.ok(matches.length > 0, `${file} has no pinned ci-filter action reference`);
 			for (const [, sha] of matches) {
-				assert.equal(sha, depSha, `${file} ci-filter SHA (${sha}) differs from package.json (${depSha})`);
+				assert.equal(
+					sha,
+					depSha,
+					`${file} ci-filter SHA (${sha}) differs from package.json (${depSha})`,
+				);
 			}
 		}
 	});
@@ -789,6 +793,47 @@ describe('test-e2e-reusable.yml', () => {
 	const a11yUpload = stepNamed(workflow, 'test', 'Upload Accessibility Report');
 	const cancelStep = stepNamed(workflow, 'test', 'Cancel Currents run if workflow is cancelled');
 	const revokeStep = stepNamed(workflow, 'test', 'Revoke Currents OIDC credential');
+
+	it('allows a reused schedule but blocks a missing selection before tests start', () => {
+		const guard = stepNamed(workflow, 'test', 'Reject missing scheduler plan');
+		const rejects = (scheduler) =>
+			evaluateStepCondition(
+				guard.if
+					.replaceAll('matrix.schedulerAttempt', "'1'")
+					.replaceAll('github.run_attempt', "'2'"),
+				{ inputs: { scheduler } },
+			);
+		assert.equal(rejects('scheduled'), false);
+		assert.equal(rejects(''), true);
+	});
+
+	it('filters failures only when a rerun reuses the static matrix', () => {
+		const step = stepNamed(workflow, 'test', 'Filter specs to previous-attempt failures');
+		const filters = (attempt) =>
+			evaluateStepCondition(
+				step.if
+					.replaceAll('github.run_attempt > 1', 'true')
+					.replaceAll('github.run_attempt', "'2'")
+					.replaceAll('matrix.staticAttempt', "'" + attempt + "'")
+					.replaceAll('matrix.specs', "'a.spec.ts b.spec.ts'"),
+			);
+		assert.equal(filters('2'), false);
+		assert.equal(filters('1'), true);
+	});
+
+	it('loads n8n during scheduled image pulls and waits for both before running tests', () => {
+		const steps = workflow.jobs.test.steps;
+		const index = (name) => steps.indexOf(stepNamed(workflow, 'test', name));
+		const start = index('Start scheduled image pulls');
+		const load = index('Load n8n image from cache');
+		const finish = index('Wait for scheduled image pulls');
+		assert.ok(index('Setup Environment') < start);
+		assert.ok(start < load && load < finish && finish < index('Run Tests'));
+		for (const step of [steps[start], steps[finish]]) {
+			assert.equal(evaluateStepCondition(step.if, { inputs: resolveInputs(workflow) }), false);
+			assert.equal(evaluateStepCondition(step.if, { inputs: { scheduler: 'scheduled' } }), true);
+		}
+	});
 
 	describe('skip-shard-upload-when-recording input', () => {
 		it('is an optional boolean that defaults to false', () => {

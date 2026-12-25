@@ -4,19 +4,22 @@ import type { Mysql2PoolConnection, MysqlNodeCredentials } from '../helpers/inte
 import { quoteSqlIdentifier } from '../helpers/utils';
 import { createPool } from '../transport';
 
-// A SHOW statement names its column after the database or the filter, so the value is read by position.
+// A SHOW statement names its column after the database, so the value is read by position.
+// The filter is applied here: SHOW ... LIKE reads only a string literal, and the client writes a
+// value with a backslash as an expression. The match ignores case, as LIKE does on servers with
+// case-insensitive names.
 async function showNames(
 	connection: Mysql2PoolConnection,
 	statement: string,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
-	const query = filter ? connection.format(`${statement} LIKE ?`, [`%${filter}%`]) : statement;
-	const response = (await connection.query(query))[0];
+	const response = (await connection.query(statement))[0];
+	const search = filter?.toLowerCase();
 
-	const results = (response as IDataObject[]).map((row) => {
-		const name = Object.values(row)[0] as string;
-		return { name, value: name };
-	});
+	const results = (response as IDataObject[])
+		.map((row) => Object.values(row)[0] as string)
+		.filter((name) => !search || name.toLowerCase().includes(search))
+		.map((name) => ({ name, value: name }));
 
 	return { results };
 }

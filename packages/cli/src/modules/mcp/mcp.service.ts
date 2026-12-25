@@ -80,6 +80,8 @@ import {
 	MCP_MINIFIED_INSTRUCTIONS_FLAG,
 	MCP_PREVIEW_RENDER_REQUESTED_EVENT,
 	MCP_SKILLS_EXTENSION_FLAG,
+	MCP_TEST_CREDENTIAL_TOOL_NAME,
+	MCP_WORKFLOW_PREVIEW_FLAG,
 	USER_CALLED_MCP_TOOL_EVENT,
 } from './mcp.constants';
 import { FOLDER_FEATURE_TOOLS, getAllowedToolNames, TOOLS_BY_SCOPE } from './mcp-scopes';
@@ -149,6 +151,7 @@ import {
 	createGetInstanceActivityTool,
 } from './tools/instance-activity.tool';
 import { createListCredentialsTool } from './tools/list-credentials.tool';
+import { createTestCredentialTool } from './tools/test-credential.tool';
 import { createUpdateCredentialDescriptionTool } from './tools/update-credential-description.tool';
 import { createListN8nGatewayServicesTool } from './tools/list-n8n-gateway-services.tool';
 import { createListTagsTool } from './tools/list-tags.tool';
@@ -514,8 +517,7 @@ export class McpService {
 	 *
 	 * `featureFlags` is the caller's per-request resolution (see
 	 * `resolveFeatureFlags`). This method trusts it for per-user flags and
-	 * reads the instance-level custom MCP servers PostHog flag directly through
-	 * `areCustomMcpServerToolsAvailable`.
+	 * resolves the custom MCP server and workflow preview flags by instance.
 	 *
 	 * The rest of `auth` labels tool-call events: how the request authenticated
 	 * and, for OAuth, which registered client it authenticated as, so usage can
@@ -589,6 +591,7 @@ export class McpService {
 						? (MIGRATION_REPORT_TARGET_VERSION ?? undefined)
 						: undefined,
 					isCustomMcpServersEnabled: customMcpServersInstructionsEnabled,
+					isCredentialTestEnabled: allowedToolNames?.has(MCP_TEST_CREDENTIAL_TOOL_NAME) ?? true,
 					useMinifiedInstructions: featureFlags.minifiedInstructionsVariant === 'variant',
 				}),
 			},
@@ -758,6 +761,7 @@ export class McpService {
 			this.telemetry,
 		);
 		registerIfAllowed(listCredentialsTool);
+		registerIfAllowed(createTestCredentialTool(user, this.credentialsService, this.telemetry));
 		registerIfAllowed(
 			createUpdateCredentialDescriptionTool(user, this.credentialsService, this.telemetry, ctx),
 		);
@@ -1123,6 +1127,15 @@ export class McpService {
 		);
 	}
 
+	private async resolveWorkflowPreviewVariant() {
+		try {
+			const flag = await this.postHogClient.getFeatureFlagForInstance(MCP_WORKFLOW_PREVIEW_FLAG);
+			return flag === 'control' || flag === 'variant' ? flag : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+
 	private async registerBuilderTools(
 		server: McpServer,
 		user: User,
@@ -1200,6 +1213,17 @@ export class McpService {
 		const validateNodeTool = createValidateNodeTool(user, this.telemetry);
 		registerIfAllowed(validateNodeTool);
 
+		// The preview reads the new workflow with get_workflow_details.
+		const previewEligible =
+			this.globalConfig.endpoints.mcpAppsEnabled &&
+			(!allowedToolNames ||
+				(allowedToolNames.has(MCP_CREATE_WORKFLOW_FROM_CODE_TOOL.toolName) &&
+					allowedToolNames.has('get_workflow_details')));
+		const previewVariant =
+			previewEligible && this.globalConfig.diagnostics.enabled
+				? await this.resolveWorkflowPreviewVariant()
+				: undefined;
+
 		const createTool = createCreateWorkflowFromCodeTool(
 			user,
 			this.workflowCreationService,
@@ -1215,18 +1239,14 @@ export class McpService {
 				...uninstalledNodeOptions,
 				readCredential,
 				maxWorkflowCodeLength,
+				previewVariant,
 			},
 			this.logger,
 			this.postSaveMetrics,
 			ctx,
 		);
 
-		// The preview app only accompanies the create tool, so both are gated
-		// together by the granted scopes. The app tool goes through the same
-		// registrar as every other tool (schema bridging + instrumentation);
-		// only its _meta marks it as backed by the preview app resource.
-		const createToolAllowed = !allowedToolNames || allowedToolNames.has(createTool.name);
-		if (this.globalConfig.endpoints.mcpAppsEnabled && createToolAllowed) {
+		if (previewEligible && previewVariant !== 'control') {
 			const appTelemetry = this.buildMcpAppTelemetryConfig();
 			registerWorkflowPreviewApp(server, {
 				instanceOrigin: appTelemetry.instanceOrigin,

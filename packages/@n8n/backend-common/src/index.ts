@@ -22,6 +22,7 @@ export { CliParser } from './cli-parser';
 export { TypedEmitter } from './typed-emitter';
 
 export { LockService } from './locking/lock.service';
+export { InProcessLockService } from './locking/in-process-lock.service';
 export {
 	SingleFlightLease,
 	type SingleFlightLeaseOptions,
@@ -31,3 +32,5 @@ export {
 	LockNamespace,
 	LockAcquisitionTimeoutError,
 } from './locking/lock-service.interface';
+
+export * from './prometheus';

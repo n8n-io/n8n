@@ -175,6 +175,18 @@ export interface AgentTestRunResetResponse {
 	reset: boolean;
 }
 
+/**
+ * The items of a node setting of a node tool in a test chat, for example a dropdown. They come
+ * from the world of the chat, never from the real service.
+ */
+export interface AgentTestWorldLookupResponse<T> {
+	result: T;
+	/** Why the result is empty, for example because the test chat has no world yet. */
+	hint?: string;
+	/** Set when the test world answered a request for the list, so its items can be test-only. */
+	fromTestWorld?: boolean;
+}
+
 /** The most held write actions a test chat keeps, and so the most one commit can replay. */
 export const AGENT_TEST_RUN_MAX_HELD_ACTIONS = 500;
 

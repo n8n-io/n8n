@@ -57,8 +57,8 @@ export class ExecutionLimitPolicyRepository {
 			.findOneBy(ExecutionLimitPolicy, { id, name: Not(IsNull()) });
 		if (!row?.name) return null;
 
-		const { name, periodUnit, maxExecutions } = row;
-		return { id: row.id, name, periodUnit, maxExecutions };
+		const { name, description, periodUnit, maxExecutions } = row;
+		return { id: row.id, name, description, periodUnit, maxExecutions };
 	}
 
 	async isPolicyNameUsed(name: string, ctx: OperationContext): Promise<boolean> {
@@ -152,6 +152,7 @@ export class ExecutionLimitPolicyRepository {
 			.createQueryBuilder(ExecutionLimitPolicy, 'policy')
 			.select('policy.id', 'id')
 			.addSelect('policy.name', 'name')
+			.addSelect('policy.description', 'description')
 			.addSelect('policy.periodUnit', 'periodUnit')
 			.addSelect('policy.maxExecutions', 'maxExecutions')
 			.addSelect(

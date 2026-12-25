@@ -5,6 +5,12 @@ import type { IconSize } from '../../../types/icon';
 
 export type ComboboxValue = string;
 
+/**
+ * How the menu width is chosen.
+ * The content width tokens override this.
+ */
+export type ComboboxMenuWidth = 'trigger' | 'content';
+
 export type ComboboxOptionBase<TValue extends ComboboxValue = ComboboxValue> = {
 	type?: 'item';
 	value: TValue;
@@ -24,6 +30,12 @@ export type ComboboxOptionBase<TValue extends ComboboxValue = ComboboxValue> = {
 	 * keywords are checked.
 	 */
 	keywords?: string[];
+	/**
+	 * Keep this item in the menu while the search filters the other items.
+	 * Use it for actions such as Create or Manage.
+	 * @default false
+	 */
+	alwaysVisible?: boolean;
 	/**
 	 * Called when the item is chosen. Call `event.preventDefault()` to keep the
 	 * selection from updating (e.g. footer actions that open a modal).
@@ -72,9 +84,27 @@ export type ComboboxProps = Omit<
 	align?: ComboboxContentProps['align'];
 	/** Leading visual when the selected item has no icon. */
 	icon?: IconOrEmoji;
+	/**
+	 * How a menu item label fits when it is wider than the menu.
+	 * `wrap` breaks the label onto more than one line.
+	 * `truncate` keeps the label on one line and ends it with an ellipsis.
+	 * The closed field stays on one line.
+	 * @default 'truncate'
+	 */
+	itemOverflow?: ComboboxItemOverflow;
+	/**
+	 * How the menu width is chosen.
+	 * `trigger` matches the input width.
+	 * `content` sizes the menu to its item labels. The menu stays at least `--spacing--4xl` wide.
+	 * The content width tokens override either value.
+	 * @default 'trigger'
+	 */
+	menuWidth?: ComboboxMenuWidth;
 	placeholder?: string;
 	autoFocus?: boolean;
 	emptyText?: string;
+	/** Maximum number of characters allowed in the search input. */
+	maxlength?: number;
 	items?: ComboboxItem[];
 	contentClass?: string;
 	id?: string;
@@ -103,9 +133,17 @@ export type ComboboxEmits = ComboboxRootEmits<ComboboxValue | ComboboxValue[] | 
 	 * Text in the combobox input. Fires as the user types and when a selection resets that text.
 	 */
 	'update:searchTerm': [value: string];
+	/** Escape was pressed in the combobox input. */
+	escape: [];
 };
 
 export type ComboboxSizes = InputSize;
+
+/**
+ * How a menu item label fits when it is wider than the menu.
+ * The closed field stays on one line.
+ */
+export type ComboboxItemOverflow = 'wrap' | 'truncate';
 
 type ComboboxItemUi = { class: string; size?: IconSize; strokeWidth?: number };
 
