@@ -23,7 +23,7 @@ export class CustomFieldsController {
 	constructor(private readonly customFields: CustomFieldsService) {}
 
 	@Get('/')
-	@GlobalScope('customField:read')
+	@GlobalScope('customField:list')
 	async list(_req: AuthenticatedRequest, _res: Response): Promise<CustomFieldDefinitionResponse[]> {
 		return await this.customFields.list();
 	}

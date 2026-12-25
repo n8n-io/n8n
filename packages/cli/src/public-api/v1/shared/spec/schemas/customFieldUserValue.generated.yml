@@ -1,0 +1,22 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - user
+  value:
+    type: object
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+      email:
+        type: string
+    required:
+      - id
+      - name
+      - email
+required:
+  - type
+  - value

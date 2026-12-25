@@ -1,0 +1,76 @@
+operationId: createCustomField
+tags:
+  - CustomField
+summary: Create a custom field
+description: |-
+  Create a custom field definition. Only the select types can have options. The key and the type cannot change after the create.
+
+  Requires the `customField:create` API key scope.
+x-required-scope: customField:create
+parameters:
+  - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          key:
+            type: string
+            maxLength: 64
+            pattern: ^[a-z][a-z0-9_]*$
+          label:
+            type: string
+            minLength: 1
+            maxLength: 128
+          type:
+            type: string
+            enum:
+              - single-select
+              - multi-select
+              - user
+          required:
+            type: boolean
+            default: false
+          appliesTo:
+            type: array
+            items:
+              type: string
+              enum:
+                - workflow
+                - agent
+            minItems: 1
+          options:
+            type: array
+            items:
+              type: string
+              minLength: 1
+              maxLength: 128
+        required:
+          - key
+          - label
+          - type
+          - appliesTo
+        additionalProperties: false
+responses:
+  '201':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/customFieldDefinitionPublicDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '422':
+    $ref: ../../../../shared/spec/responses/unprocessableEntity.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

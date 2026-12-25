@@ -49,6 +49,15 @@ requestBody:
                 - descriptor
           availableInMCP:
             type: boolean
+          customFields:
+            type: object
+            additionalProperties: true
+            description: Custom field values to set, keyed by custom field key. Keys that are not in the map stay unchanged. A value is an option or user ID, or an object with an option or user ID or an option label. A multi-select takes an array. `null` clears the value. Ignored when custom fields are disabled.
+            example:
+              department:
+                label: Finance
+              region:
+                - label: EU
         required:
           - name
         additionalProperties: false
@@ -172,6 +181,21 @@ responses:
                 - parentFolderId
                 - createdAt
                 - updatedAt
+            customFields:
+              type: object
+              additionalProperties:
+                oneOf:
+                  - $ref: ../../../../shared/spec/schemas/customFieldSingleSelectValue.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/customFieldMultiSelectValue.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/customFieldUserValue.generated.yml
+                discriminator:
+                  propertyName: type
+                  mapping:
+                    single-select: ../../../../shared/spec/schemas/customFieldSingleSelectValue.generated.yml
+                    multi-select: ../../../../shared/spec/schemas/customFieldMultiSelectValue.generated.yml
+                    user: ../../../../shared/spec/schemas/customFieldUserValue.generated.yml
+                type: object
+              description: Custom field values, keyed by custom field key. Present only when custom fields are enabled.
           required:
             - id
             - name

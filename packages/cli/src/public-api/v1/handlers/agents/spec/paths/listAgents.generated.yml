@@ -16,6 +16,14 @@ parameters:
     required: false
     name: projectId
     in: query
+  - schema:
+      type: string
+      description: Filter by custom field values. A JSON object from custom field key to the value to match, for example `{"department":"Finance"}`. A value matches an option label (case-insensitive), an option ID or a user ID. All keys must match. Ignored when custom fields are disabled.
+      example: '{"department":"Finance"}'
+    required: false
+    description: Filter by custom field values. A JSON object from custom field key to the value to match, for example `{"department":"Finance"}`. A value matches an option label (case-insensitive), an option ID or a user ID. All keys must match. Ignored when custom fields are disabled.
+    name: customFields
+    in: query
 responses:
   '200':
     description: Operation successful.
@@ -49,6 +57,21 @@ responses:
                     type: string
                   updatedAt:
                     type: string
+                  customFields:
+                    type: object
+                    additionalProperties:
+                      oneOf:
+                        - $ref: ../../../../shared/spec/schemas/customFieldSingleSelectValue.generated.yml
+                        - $ref: ../../../../shared/spec/schemas/customFieldMultiSelectValue.generated.yml
+                        - $ref: ../../../../shared/spec/schemas/customFieldUserValue.generated.yml
+                      discriminator:
+                        propertyName: type
+                        mapping:
+                          single-select: ../../../../shared/spec/schemas/customFieldSingleSelectValue.generated.yml
+                          multi-select: ../../../../shared/spec/schemas/customFieldMultiSelectValue.generated.yml
+                          user: ../../../../shared/spec/schemas/customFieldUserValue.generated.yml
+                      type: object
+                    description: Custom field values, keyed by custom field key. Present only when custom fields are enabled.
                 required:
                   - id
                   - name

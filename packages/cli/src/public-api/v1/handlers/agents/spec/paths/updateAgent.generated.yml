@@ -30,6 +30,15 @@ requestBody:
           configHash:
             type: string
             nullable: true
+          customFields:
+            type: object
+            additionalProperties: true
+            description: Custom field values to set, keyed by custom field key. Keys that are not in the map stay unchanged. A value is an option or user ID, or an object with an option or user ID or an option label. A multi-select takes an array. `null` clears the value. Ignored when custom fields are disabled.
+            example:
+              department:
+                label: Finance
+              region:
+                - label: EU
           id: {}
           name: {}
           projectId: {}
