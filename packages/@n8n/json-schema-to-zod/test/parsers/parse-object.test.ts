@@ -101,7 +101,9 @@ describe('parseObject', () => {
 				},
 				{ path: [], seen: new Map() },
 			),
-		).toMatchZod(z.object({ myString: z.string() }).catchall(z.any()));
+		).toMatchZod(
+			z.object({ myString: z.string() }).catchall(z.any()).meta({ additionalProperties: {} }),
+		);
 	});
 
 	test('With properties - should handle additionalProperties when provided a schema', () => {
@@ -119,7 +121,12 @@ describe('parseObject', () => {
 				},
 				{ path: [], seen: new Map() },
 			),
-		).toMatchZod(z.object({ myString: z.string() }).catchall(z.number()));
+		).toMatchZod(
+			z
+				.object({ myString: z.string() })
+				.catchall(z.number())
+				.meta({ additionalProperties: { type: 'number' } }),
+		);
 	});
 
 	test('Without properties - should handle additionalProperties when set to false', () => {
@@ -484,7 +491,10 @@ describe('parseObject', () => {
 			additionalProperties: { type: 'boolean' },
 		};
 
-		const expected = z.object({ a: z.string(), b: z.number().optional() }).catchall(z.boolean());
+		const expected = z
+			.object({ a: z.string(), b: z.number().optional() })
+			.catchall(z.boolean())
+			.meta({ additionalProperties: { type: 'boolean' } });
 
 		const result = parseObject(schema, { path: [], seen: new Map() });
 
@@ -553,7 +563,8 @@ describe('parseObject', () => {
 						}
 					}
 				}
-			});
+			})
+			.meta({ additionalProperties: { type: 'array', items: {} } });
 
 		const result = parseObject(schema, { path: [], seen: new Map() });
 
@@ -646,6 +657,15 @@ describe('parseObject', () => {
 						}
 					}
 				}
+			})
+			.meta({
+				additionalProperties: {
+					anyOf: [
+						{ type: 'array', items: {} },
+						{ minItems: 1, type: 'array', items: {} },
+						{ type: 'boolean' },
+					],
+				},
 			});
 
 		const result = parseObject(schema, { path: [], seen: new Map() });
@@ -913,6 +933,14 @@ describe('parseObject', () => {
 						}
 					}
 				}
+			})
+			.meta({
+				additionalProperties: {
+					anyOf: [
+						{ type: 'array', items: {} },
+						{ minItems: 1, type: 'array', items: {} },
+					],
+				},
 			});
 
 		const result = parseObject(schema, { path: [], seen: new Map() });
