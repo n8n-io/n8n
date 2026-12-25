@@ -45,6 +45,17 @@ export type Finding = {
 	readonly origin?: 'source' | 'package';
 };
 
+/** An inline ESLint comment, for example `// eslint-disable-next-line`, that can change what the scan reports. */
+export type Suppression = {
+	readonly file: string;
+	readonly line: number;
+	readonly column: number;
+	/** The text of the comment, from its start to the end of the line. */
+	readonly comment: string;
+	/** Which download the file is in: the attested source repository or the npm tarball. */
+	readonly origin?: 'source' | 'package';
+};
+
 export const CHECKS = {
 	PROVENANCE: 'provenance',
 	SOURCE_REPOSITORY: 'source',
@@ -73,6 +84,8 @@ export type AnalysisResult =
 			readonly check?: never;
 			/** ESLint warnings. They never fail a scan. */
 			readonly warnings?: readonly Finding[];
+			/** Inline ESLint comments. They never fail a scan, but they need a manual review. */
+			readonly suppressions?: readonly Suppression[];
 	  }
 	| {
 			readonly passed: false;
@@ -81,6 +94,8 @@ export type AnalysisResult =
 			readonly findings?: readonly Finding[];
 			/** ESLint warnings. They never fail a scan. */
 			readonly warnings?: readonly Finding[];
+			/** Inline ESLint comments. They never fail a scan, but they need a manual review. */
+			readonly suppressions?: readonly Suppression[];
 			/** The check that did not pass. Not set when the scan failed before the first check. */
 			readonly check?: Check;
 			/** The scan could not finish, so the package was not fully checked. */
@@ -109,6 +124,7 @@ export type JsonReport = {
 	readonly message: string | null;
 	readonly findings: readonly Finding[];
 	readonly warnings: readonly Finding[];
+	readonly suppressions: readonly Suppression[];
 	readonly skippedChecks: readonly Check[];
 	readonly source: SourceRepo | null;
 };
@@ -146,6 +162,7 @@ export const toJsonReport = (scan: PackageScan): JsonReport => ({
 	message: scan.message ?? null,
 	findings: scan.findings ?? [],
 	warnings: scan.warnings ?? [],
+	suppressions: scan.suppressions ?? [],
 	skippedChecks: scan.skippedChecks ?? [],
 	source: scan.source ?? null,
 });
@@ -488,13 +505,40 @@ const findingsWithSeverity = (
 			})),
 	);
 
+// Matches every comment that ESLint reads as inline config: `eslint-disable*`,
+// `eslint-enable`, `eslint <rule>: ...`, `global(s)` and `exported`. It also
+// matches the same text in strings, so it can report too much, but never too little.
+const INLINE_CONFIG_PATTERN =
+	/(?:\/\/|\/\*)\s*(?:eslint(?:-[a-z-]+)?|globals?|exported)(?=\s|\*|$)/gm;
+
+/**
+ * Finds inline ESLint comments in the raw text of the files. The search does
+ * not parse the files, so a file that a parser rejects can't hide a comment.
+ */
+export const findSuppressions = (packageDir: string, files: readonly string[]): Suppression[] =>
+	files.flatMap((file) => {
+		const text = fs.readFileSync(file, 'utf8');
+		return [...text.matchAll(INLINE_CONFIG_PATTERN)].map((match) => {
+			const before = text.slice(0, match.index);
+			const lineStart = before.lastIndexOf('\n') + 1;
+			const lineEnd = text.indexOf('\n', match.index);
+			return {
+				file: path.relative(packageDir, file),
+				line: before.split('\n').length,
+				column: match.index - lineStart + 1,
+				comment: text.slice(match.index, lineEnd === -1 ? undefined : lineEnd).trim(),
+			};
+		});
+	});
+
 export const lintDirectory = async (
 	packageDir: string,
 	filePatterns = ['**/*.js', '**/*.ts', '**/*.json'],
 ): Promise<AnalysisResult> => {
+	// Inline comments let authors turn off a rule that reports a false positive.
+	// The scan lists every inline comment in `suppressions` for a manual review.
 	const eslint = new ESLint({
 		cwd: packageDir,
-		allowInlineConfig: false,
 		overrideConfigFile: true,
 		overrideConfig: await buildScanConfig(),
 	});
@@ -514,6 +558,7 @@ export const lintDirectory = async (
 			return { passed: true, message: 'No files found to analyze' };
 		}
 
+		const suppressions = findSuppressions(packageDir, filesToLint);
 		const results = await eslint.lintFiles(filesToLint);
 		const findings = findingsWithSeverity(packageDir, results, ESLINT_SEVERITY.ERROR);
 		const warnings = findingsWithSeverity(packageDir, results, ESLINT_SEVERITY.WARNING);
@@ -529,10 +574,11 @@ export const lintDirectory = async (
 				details: formattedResults,
 				findings,
 				warnings,
+				suppressions,
 			};
 		}
 
-		return { passed: true, warnings };
+		return { passed: true, warnings, suppressions };
 	} catch (error: unknown) {
 		console.error(error);
 		return {
@@ -544,8 +590,10 @@ export const lintDirectory = async (
 	}
 };
 
-const withOrigin = (findings: readonly Finding[] | undefined, origin: Finding['origin']) =>
-	(findings ?? []).map((finding) => ({ ...finding, origin }));
+const withOrigin = <T extends Finding | Suppression>(
+	items: readonly T[] | undefined,
+	origin: Finding['origin'],
+): T[] => (items ?? []).map((item) => ({ ...item, origin }));
 
 const findingsFrom = (result: AnalysisResult, origin: Finding['origin']): Finding[] =>
 	withOrigin(result.findings, origin);
@@ -566,8 +614,12 @@ const mergeResults = (
 		...withOrigin(sourceResult.warnings, 'source'),
 		...withOrigin(packageResult.warnings, 'package'),
 	];
+	const suppressions = [
+		...withOrigin(sourceResult.suppressions, 'source'),
+		...withOrigin(packageResult.suppressions, 'package'),
+	];
 	const failures = [sourceResult, packageResult].filter((result) => !result.passed);
-	if (failures.length === 0) return { passed: true, warnings };
+	if (failures.length === 0) return { passed: true, warnings, suppressions };
 
 	const sourceFindings = findingsFrom(sourceResult, 'source');
 	const packageFindings = findingsFrom(packageResult, 'package');
@@ -587,6 +639,7 @@ const mergeResults = (
 		details: details || undefined,
 		findings: [...sourceFindings, ...packageFindings],
 		warnings,
+		suppressions,
 		check: CHECKS.ESLINT,
 		incomplete: incompleteRuns.length > 0,
 	};
