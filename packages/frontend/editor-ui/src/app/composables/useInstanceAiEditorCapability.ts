@@ -1,5 +1,5 @@
 import { inject, type InjectionKey } from 'vue';
-import type { InstanceAiPrefillType } from '@n8n/api-types';
+import type { InstanceAiHandoffContext, InstanceAiPrefillType } from '@n8n/api-types';
 
 export type InstanceAiEditorActionSource =
 	| 'canvas_action_button'
@@ -9,7 +9,8 @@ export type InstanceAiEditorActionSource =
 	| 'node_error_view'
 	| 'node_version_banner'
 	| 'workflow_menu'
-	| 'workflow_error_nudge';
+	| 'workflow_error_nudge'
+	| 'manual_workflow_runs_on_its_own'; // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 
 /**
  * A first message that n8n wrote for a workflow hand-off. With an opener, the host
@@ -19,6 +20,8 @@ export type InstanceAiEditorActionSource =
 export interface InstanceAiWorkflowOpener {
 	message: string;
 	prefillType: InstanceAiPrefillType;
+	/** Context that the server reads to brief the first turn. */
+	context?: InstanceAiHandoffContext;
 }
 
 /** The credential type (and optional node) the user wants setup guidance for. */

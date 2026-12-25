@@ -13,6 +13,7 @@ import {
 	SKILLS_DISCOVER_FLAG,
 	WORKFLOWS_IN_SKILLS_FLAG,
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
+	MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_FLAG,
 } from '@n8n/api-types';
 
 function createExperiment<
@@ -337,6 +338,12 @@ export const CLARIFY_PUBLISHING_EXPERIMENT = createExperiment('169_clarify_publi
 });
 // EOF Experiment cleanup
 
+// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+export const MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT = createExperiment(
+	MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_FLAG,
+);
+// EOF Experiment cleanup
+
 export const FORCE_FIRST_WORKFLOW_EXPERIMENT = createExperiment('151_force_first_workflow');
 
 export const EXPERIMENTS_TO_TRACK = [
@@ -409,5 +416,8 @@ export const EXPERIMENTS_TO_TRACK = [
 	FRONTEND_DATA_WORKER_EXPERIMENT.name,
 	// Experiment cleanup (169_clarify_publishing)
 	CLARIFY_PUBLISHING_EXPERIMENT.name,
+	// EOF Experiment cleanup
+	// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+	MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT.name,
 	// EOF Experiment cleanup
 ];

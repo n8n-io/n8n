@@ -70,6 +70,7 @@ export const STORES = {
 	EXPERIMENT_OPEN_WORKFLOW_IN_ASSISTANT: 'openWorkflowInAssistant',
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	EXPERIMENT_UNPUBLISHED_WORKFLOWS_REMINDER: 'unpublishedWorkflowsReminder',
+	EXPERIMENT_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN: 'manualWorkflowRunsOnItsOwn',
 	// EOF Experiment cleanup
 	// Experiment cleanup (169_clarify_publishing)
 	EXPERIMENT_CLARIFY_PUBLISHING: 'clarifyPublishing',

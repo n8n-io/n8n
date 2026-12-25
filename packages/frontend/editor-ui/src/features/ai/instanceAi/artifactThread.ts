@@ -12,7 +12,7 @@ import type { SetupPanelMetadataStore } from './composables/useSetupPanelActions
 import { useThread } from './instanceAi.store';
 import type { PendingHandoff } from './instanceAi.threadRuntime';
 import type { InstanceAiMessageAuthorship } from './prefills';
-import type { ResourceEntry } from './useResourceRegistry';
+import type { ArtifactOrigin, ResourceEntry } from './useResourceRegistry';
 
 type ArtifactPreviewMemory = ReturnType<typeof createArtifactPreviewMemory>;
 
@@ -34,6 +34,8 @@ export interface ArtifactThread extends ArtifactPreviewMemory {
 	/** The messages of the thread, in the shape that the artifact readers read. */
 	artifactTurns: readonly ArtifactTurn[];
 	producedArtifacts: ReadonlyMap<string, ResourceEntry>;
+	/** How each produced artifact entered the thread, for example built by the Assistant. */
+	producedArtifactOrigins?: ReadonlyMap<string, ArtifactOrigin>;
 	resourceNameIndex: ReadonlyMap<string, ResourceEntry>;
 	pendingWorkflowAttachment: InstanceAiWorkflowAttachment | null;
 	hydrationStatus: 'idle' | 'hydrating' | 'ready';

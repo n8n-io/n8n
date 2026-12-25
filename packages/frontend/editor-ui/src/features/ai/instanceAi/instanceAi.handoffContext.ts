@@ -25,6 +25,11 @@ export function handoffContextKey(context: InstanceAiHandoffContext): string {
 		return `${context.source}:${context.workflowId}`;
 	}
 	// EOF Experiment cleanup
+	// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+	if (context.source === 'manual-workflow-runs-on-its-own') {
+		return `${context.source}:${context.workflowId}`;
+	}
+	// EOF Experiment cleanup
 
 	return `${context.source}:${context.credential.credentialType}:${context.credential.id ?? context.credential.displayName}`;
 }

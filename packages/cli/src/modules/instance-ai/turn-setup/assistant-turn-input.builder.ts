@@ -92,6 +92,7 @@ import {
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 import { resolveUnpublishedWorkflowsReminderHandoff } from '../unpublished-workflows-reminder/unpublished-workflows-reminder-handoff';
 // EOF Experiment cleanup
+import { resolveManualWorkflowRunsOnItsOwnHandoff } from '../manual-workflow-runs-on-its-own/manual-workflow-runs-on-its-own-handoff'; // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 import { ONBOARDING_OPENING } from '../onboarding-opening';
 import { type OrchestratorResumeReason } from '../tracing';
 
@@ -298,6 +299,7 @@ export class AssistantTurnInputBuilder {
 			skillScope,
 			preferencesNoteVariant,
 			unpublishedWorkflowsReminderEnabled, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+			manualWorkflowRunsOnItsOwnEnabled, // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 		} = environment;
 		const { eventBus } = runtime;
 		const {
@@ -377,6 +379,16 @@ export class AssistantTurnInputBuilder {
 			// server finds eligible. Others get the plain hand-off block.
 			handoffContextBlock =
 				(await resolveUnpublishedWorkflowsReminderHandoff(handoffContext, user)) ??
+				buildHandoffContextBlock(handoffContext);
+		} else if (
+			handoffContext?.source === 'manual-workflow-runs-on-its-own' &&
+			manualWorkflowRunsOnItsOwnEnabled
+		) {
+			// Experiment cleanup (P-GROX-1970 manual workflow runs on its own): remove this branch.
+			// Only the treatment arm gets the instructions, and only for a manual workflow that
+			// the server finds working. Others get the plain hand-off block.
+			handoffContextBlock =
+				(await resolveManualWorkflowRunsOnItsOwnHandoff(handoffContext, user)) ??
 				buildHandoffContextBlock(handoffContext);
 		} else {
 			handoffContextBlock = buildHandoffContextBlock(handoffContext);
