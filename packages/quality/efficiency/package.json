@@ -5,10 +5,11 @@
 		"test:all": "playwright test",
 		"test:images": "playwright test --project='image-efficiency:*'",
 		"test:memory": "playwright test --project=memory-baselines",
+		"test:disk": "playwright test --project=disk-baselines",
 		"report": "playwright show-report",
-		"lint": "oxlint --quiet playwright.config.ts images memory/idle",
+		"lint": "oxlint --quiet playwright.config.ts images memory/idle disk/idle",
 		"typecheck": "tsc --noEmit",
-		"format:check": "biome ci playwright.config.ts images memory/idle"
+		"format:check": "biome ci playwright.config.ts images memory/idle disk/idle"
 	},
 	"peerDependencies": {
 		"zod": "catalog:"
