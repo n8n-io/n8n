@@ -1,0 +1,62 @@
+{
+	"description": "CONTEXT-450 seeded recovery case. The seeded first turn records a Workflow SDK build attempt that used arrow functions (.filter((order) => ...).map((order) => ...)) and failed with the updated ArrowFunctionExpression parser error. The live second turn asks the agent to fix and build the workflow. Guards that recovery removes the arrow function and declares static n8n nodes instead of rewriting it into another forbidden construct (such as a function expression, a top-level loop, or a misplaced fromAi() call). Uses inline {role, text} seed messages so both Instance AI and --build-via-mcp carry the prior error into the live turn. NOT YET CALIBRATED against a real build.",
+	"seed": {
+		"mode": "inline",
+		"messages": [
+			{
+				"role": "user",
+				"text": "Build a webhook workflow that receives a JSON payload with an orders array (each item has id, status, and total), filters out cancelled orders, doubles each remaining order's total, and returns the updated list in the webhook response."
+			},
+			{
+				"role": "assistant",
+				"text": [
+					"I tried validating this Workflow SDK snippet that uses arrow functions to filter and transform the orders:",
+					"",
+					"```ts",
+					"const transform = node({",
+					"  type: 'n8n-nodes-base.set',",
+					"  name: 'Transform Orders',",
+					"  config: {",
+					"    assignments: orders",
+					"      .filter((order) => order.status !== 'cancelled')",
+					"      .map((order) => ({ ...order, total: order.total * 2 })),",
+					"  },",
+					"});",
+					"```",
+					"",
+					"Validation failed with:",
+					"Unsupported syntax: 'ArrowFunctionExpression: Arrow functions are not allowed. SDK code is a static subset of TypeScript: declare each node explicitly. For AI tool parameters, call fromAi() directly.' is not allowed in SDK code"
+				]
+			}
+		]
+	},
+	"conversation": [
+		{
+			"role": "user",
+			"text": "Fix the workflow code so it validates and builds cleanly, keeping the filtering of cancelled orders and doubling of each remaining total."
+		}
+	],
+	"complexity": "simple",
+	"tags": ["build", "behaviour", "seeded", "webhook", "sdk-language", "arrow-function"],
+	"triggerType": "webhook",
+	"datasets": ["mcp", "full"],
+	"processExpectations": [
+		"On the live turn (Turn 2) after the seeded arrow-function error, the agent removes the arrow function from the Workflow SDK code and declares explicit n8n nodes (moving the runtime filtering and doubling into n8n nodes such as Split Out, Filter, Set, Code, or expressions).",
+		"On the live turn (Turn 2), the agent does NOT replace the arrow function with another forbidden SDK construct (such as a function expression, a function declaration, a top-level for/while loop, or a misplaced fromAi() call).",
+		"On the live turn (Turn 2), the agent produces a valid workflow without repeating the ArrowFunctionExpression parse error."
+	],
+	"outcomeExpectations": [
+		"A Webhook trigger receives the incoming JSON payload containing the orders array.",
+		"Cancelled orders are filtered out and each remaining order's total is doubled using n8n workflow nodes (such as Split Out, Filter, Set, or Code).",
+		"The workflow returns the updated non-cancelled orders in the webhook response.",
+		"No node parameter uses $fromAI()."
+	],
+	"executionScenarios": [
+		{
+			"name": "filters-cancelled-and-doubles-total",
+			"description": "Webhook receives active and cancelled orders; cancelled orders are removed and remaining totals are doubled.",
+			"dataSetup": "The Webhook trigger receives a POST request with JSON body { \"orders\": [{ \"id\": \"o1\", \"status\": \"active\", \"total\": 25 }, { \"id\": \"o2\", \"status\": \"cancelled\", \"total\": 40 }, { \"id\": \"o3\", \"status\": \"active\", \"total\": 10 }] }.",
+			"successCriteria": "The run completes without errors. The response excludes cancelled order o2 and returns o1 with total 50 and o3 with total 20."
+		}
+	]
+}
