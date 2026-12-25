@@ -1,3 +1,4 @@
+import { snakeCase } from 'change-case';
 import type {
 	IExecuteFunctions,
 	IDataObject,
@@ -96,9 +97,26 @@ export class Freshdesk implements INodeType {
 			{
 				name: 'freshdeskApi',
 				required: true,
+				displayOptions: { show: { authentication: ['apiKey'] } },
+			},
+			{
+				name: 'freshdeskOAuth2Api',
+				required: true,
+				displayOptions: { show: { authentication: ['oAuth2'] } },
 			},
 		],
 		properties: [
+			{
+				displayName: 'Authentication',
+				name: 'authentication',
+				type: 'options',
+				options: [
+					{ name: 'API Key', value: 'apiKey' },
+					{ name: 'OAuth2', value: 'oAuth2' },
+				],
+				// Existing workflows have no value saved for this parameter, so they keep using the API key
+				default: 'apiKey',
+			},
 			{
 				displayName: 'Resource',
 				name: 'resource',
@@ -971,15 +989,15 @@ export class Freshdesk implements INodeType {
 						options: [
 							{
 								name: 'Created At',
-								value: 'created_at',
+								value: 'createdAt',
 							},
 							{
 								name: 'Due By',
-								value: 'due_by',
+								value: 'dueBy',
 							},
 							{
 								name: 'Updated At',
-								value: 'updated_at',
+								value: 'updatedAt',
 							},
 						],
 						default: '',
@@ -1310,7 +1328,7 @@ export class Freshdesk implements INodeType {
 							qs.updated_since = options.updatedSince as string;
 						}
 						if (options.orderBy) {
-							qs.order_by = options.orderBy as string;
+							qs.order_by = snakeCase(options.orderBy as string);
 						}
 						if (options.order) {
 							qs.order_type = options.order as string;
