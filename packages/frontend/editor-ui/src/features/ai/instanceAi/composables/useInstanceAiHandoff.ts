@@ -18,6 +18,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { jsonParse } from 'n8n-workflow';
 
 import type { InstanceAiCredentialContext } from '@/app/composables/useInstanceAiEditorCapability';
+import { shouldReportError } from '@/app/plugins/sentry';
 import type { IWorkflowDb } from '@/Interface';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
@@ -720,7 +721,9 @@ export function useInstanceAiHandoff() {
 			error = thrown;
 		}
 		console.error('[instance-ai] Hand-off navigation failed', error);
-		captureException(error, { tags: { source: 'instance-ai-handoff' } });
+		if (shouldReportError(error)) {
+			captureException(error, { tags: { source: 'instance-ai-handoff' } });
+		}
 		clearPendingThreadHandoff(threadId);
 		// Silent: the open-failed toast below already tells the user.
 		await instanceAiStore.deleteThread(threadId, { silent: true });
