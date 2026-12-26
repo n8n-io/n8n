@@ -187,6 +187,70 @@ describe('statusOf', () => {
 		assert.equal(statusOf('CVE-1 zlib', n8n, ctx).status, 'no-upstream-fix');
 	});
 
+	it('gives the states of the package upgrades of the base', () => {
+		const inOs = [
+			{
+				source: 'ALPINE_IMAGE',
+				status: 'no-upstream-fix',
+				platforms: [
+					platform([], [finding('CVE-1', 'HIGH', 'busybox'), finding('CVE-2', 'HIGH', 'musl')]),
+				],
+			},
+		];
+		const upgradesPr = {
+			branch: 'base-image-refresh/upgrades',
+			url: 'https://github.com/n8n-io/n8n/pull/45006',
+		};
+		const keys = new Set(['CVE-1 busybox', 'CVE-2 musl', 'CVE-3 zlib']);
+		const ctx = (upgrades, extraPrs = [upgradesPr], chains = {}) => ({
+			...context(inOs, keys),
+			prs: [...prs, ...extraPrs],
+			upgrades,
+			chains,
+		});
+		const state = {
+			source: 'ALPINE_IMAGE',
+			pr: ['CVE-1 busybox'],
+			gate: ['CVE-2 musl'],
+			listed: [],
+		};
+		assert.deepEqual(statusOf('CVE-1 busybox', n8n, ctx([state])), {
+			status: 'pr-open',
+			link: 'https://github.com/n8n-io/n8n/pull/45006',
+		});
+		assert.deepEqual(statusOf('CVE-2 musl', n8n, ctx([state])), { status: 'in-package-gate' });
+		// The list on master has busybox: the next build of the base and its chain PR take it.
+		const merged = { source: 'ALPINE_IMAGE', pr: [], gate: [], listed: ['busybox'] };
+		assert.equal(statusOf('CVE-1 busybox', n8n, ctx([merged])).status, 'needs-rebuild');
+		const chains = {
+			RUNTIME_IMAGE: {
+				link: 'https://github.com/n8n-io/n8n/pull/45007',
+				removed: new Set(['CVE-1 busybox']),
+			},
+		};
+		assert.equal(
+			statusOf('CVE-1 busybox', n8n, ctx([merged], [], chains)).link,
+			'https://github.com/n8n-io/n8n/pull/45007',
+		);
+		// No fix in the OS repository, and no upgrade.
+		assert.equal(statusOf('CVE-2 musl', n8n, ctx([merged])).status, 'no-upstream-fix');
+		// The upgrades PR comes before a new OS digest that waits for the upstream gate.
+		const waiting = [
+			{
+				source: 'ALPINE_IMAGE',
+				status: 'in-24h-gate',
+				platforms: [platform([finding('CVE-1', 'HIGH', 'busybox')], [])],
+			},
+		];
+		assert.deepEqual(statusOf('CVE-1 busybox', n8n, { ...ctx([state]), results: waiting }), {
+			status: 'pr-open',
+			link: 'https://github.com/n8n-io/n8n/pull/45006',
+		});
+		// The upgrades of one OS image do not apply to another image.
+		const debian = IMAGES.find((image) => image.name === 'n8n-debian');
+		assert.notEqual(statusOf('CVE-1 busybox', debian, ctx([state])).status, 'pr-open');
+	});
+
 	it('reports a rebuild for every package of the Debian base, which the snapshot covers', () => {
 		const result = {
 			source: 'ALPINE_IMAGE',
