@@ -12,7 +12,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the agent.
+    description: The ID of the agent
     name: agentId
     in: path
 requestBody:
@@ -25,11 +25,11 @@ requestBody:
           message:
             type: string
             minLength: 1
-            description: The message to send to the agent.
+            description: The message to send to the agent
           sessionId:
             type: string
             minLength: 1
-            description: The session to continue.
+            description: The session to continue
         required:
           - message
         additionalProperties: false
