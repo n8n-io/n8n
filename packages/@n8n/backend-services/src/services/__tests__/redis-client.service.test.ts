@@ -1,6 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
 import Redis from 'ioredis';
+import { EventEmitter } from 'node:events';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -191,6 +192,33 @@ describe('RedisClientService', () => {
 			expect.objectContaining({
 				reconnectOnError: expect.any(Function),
 			}),
+		);
+	});
+
+	describe('dead connections', () => {
+		it.each([
+			['bclient(bull)', 30_000, 0],
+			['work-queue-consumer(n8n)', undefined, 1],
+			['client(bull)', undefined, 1],
+			['subscriber(bull)', undefined, 1],
+			['cache(n8n)', undefined, 1],
+			['publisher(n8n)', undefined, 1],
+		] as const)(
+			'should give %s a socket timeout of %s and check it %s times in 30 seconds',
+			async (type, socketTimeout, checks) => {
+				vi.useFakeTimers();
+				const ping = vi.fn().mockResolvedValue('PONG');
+				mockedRedis.mockImplementationOnce(function () {
+					return { on: vi.fn(), status: 'ready', stream: new EventEmitter(), ping };
+				});
+
+				new RedisClientService(logger, globalConfig).createClient({ type });
+				await vi.advanceTimersByTimeAsync(30_000);
+				vi.useRealTimers();
+
+				expect(mockedRedis.mock.calls[0][0].socketTimeout).toBe(socketTimeout);
+				expect(ping).toHaveBeenCalledTimes(checks);
+			},
 		);
 	});
 
