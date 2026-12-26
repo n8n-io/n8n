@@ -14,6 +14,7 @@ import type {
 } from '../database/repositories/type-availability-policy-scope.repository';
 import type { TypeAvailabilityPolicyRepository } from '../database/repositories/type-availability-policy.repository';
 import { listedNodeTypes } from '../listed-node-types';
+import { policedNodeBaseName } from '../package-resolver';
 import type { PolicyAction, PolicyRule } from '../policy-rule.types';
 import type { TypeAvailabilityPolicySnapshot } from '../type-availability-policy-snapshot';
 import { TypeAvailabilityPolicyService } from '../type-availability-policy.service';
@@ -138,7 +139,7 @@ describe('TypeAvailabilityPolicyService project policy reads', () => {
 	const summarize = async (types = NODE_TYPES, hidden: string[] = []) =>
 		await service.summarizeProjectPolicies(NODE_TYPES_KIND, types, (verdicts, rules) =>
 			listedNodeTypes(verdicts, {
-				resolveBaseName: (name) => nodeTypes.resolveBaseName(name),
+				baseNameOf: (name) => policedNodeBaseName(nodeTypes, name),
 				hiddenTypes: new Set(hidden),
 				rules,
 			}),
@@ -328,7 +329,7 @@ describe('TypeAvailabilityPolicyService project policy reads', () => {
 		const byType = async (types = NODE_TYPES, hidden: string[] = []) =>
 			await service.getProjectPoliciesByType(NODE_TYPES_KIND, types, (verdicts, rules) =>
 				listedNodeTypes(verdicts, {
-					resolveBaseName: (name) => nodeTypes.resolveBaseName(name),
+					baseNameOf: (name) => policedNodeBaseName(nodeTypes, name),
 					hiddenTypes: new Set(hidden),
 					rules,
 				}),

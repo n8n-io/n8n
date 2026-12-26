@@ -50,10 +50,11 @@ function resolvePackageOrUndefined(
  * same list already matches every type the later rule would match.
  *
  * A name selector is shadowed by an earlier, identical name selector, or by an earlier name
- * selector for the base node it is a synthetic tool variant of — `gmail` matches `gmailTool`
- * too, so a later `gmailTool` rule is dead. A package selector matches every type in that
- * package, so it also shadows a later name selector scoped to that same package. A name
- * selector never shadows a package selector: one type can't cover a whole package.
+ * selector for the base node that it follows — `gmail` matches `gmailTool` and `code` matches
+ * `toolCode` too, so a later `gmailTool` or `toolCode` rule is dead. A package selector matches
+ * every type in that package, so it also shadows a later name selector scoped to that same
+ * package. A name selector never shadows a package selector: one type can't cover a whole
+ * package.
  *
  * An `extends` selector shadows a later `name` or `extends` selector whose type is the same one
  * or built on it. Nothing else shadows an `extends`: its family can span several packages.

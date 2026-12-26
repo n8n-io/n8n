@@ -15,6 +15,11 @@ import {
 	type User,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import {
+	AGENT_TOOL_LANGCHAIN_NODE_TYPE,
+	CODE_NODE_TYPE,
+	CODE_TOOL_LANGCHAIN_NODE_TYPE,
+} from 'n8n-workflow';
 
 import { NodeTypes } from '@/node-types';
 import { createMember, createOwner } from '@test-integration/db/users';
@@ -39,7 +44,7 @@ const GMAIL = 'n8n-nodes-base.gmail';
 const GMAIL_TOOL = 'n8n-nodes-base.gmailTool';
 const GMAIL_HITL_TOOL = 'n8n-nodes-base.gmailHitlTool';
 /** A real node whose name ends in `Tool`. It is not a variant of anything. */
-const REAL_TOOL = '@n8n/n8n-nodes-langchain.mcpClientTool';
+const REAL_TOOL = AGENT_TOOL_LANGCHAIN_NODE_TYPE;
 
 let owner: User;
 let member: User;
@@ -188,14 +193,18 @@ describe('GET /node-type-policies/usage', () => {
 			});
 		});
 
-		test('adds an entry for the base type when only a variant is in use', async () => {
-			await draftWorkflow(projectA, [GMAIL_TOOL]);
+		// A generated variant, and a real tool node that follows a base node.
+		test.each([
+			[GMAIL, GMAIL_TOOL],
+			[CODE_NODE_TYPE, CODE_TOOL_LANGCHAIN_NODE_TYPE],
+		])('adds an entry for the base type %s when only %s is in use', async (base, tool) => {
+			await draftWorkflow(projectA, [tool]);
 
 			const response = await testServer.authAgentFor(owner).get(INSTANCE_USAGE).expect(200);
 
 			expect(response.body.data).toEqual({
-				[GMAIL]: { uses: 1, workflows: 1, activeWorkflows: 0, projects: 1 },
-				[GMAIL_TOOL]: { uses: 1, workflows: 1, activeWorkflows: 0, projects: 1 },
+				[base]: { uses: 1, workflows: 1, activeWorkflows: 0, projects: 1 },
+				[tool]: { uses: 1, workflows: 1, activeWorkflows: 0, projects: 1 },
 			});
 		});
 

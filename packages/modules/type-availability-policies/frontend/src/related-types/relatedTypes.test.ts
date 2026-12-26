@@ -1,4 +1,9 @@
-import type { INodeCredentialDescription, INodeTypeDescription } from 'n8n-workflow';
+import {
+	MCP_CLIENT_NODE_TYPE,
+	MCP_CLIENT_TOOL_NODE_TYPE,
+	type INodeCredentialDescription,
+	type INodeTypeDescription,
+} from 'n8n-workflow';
 
 import {
 	buildCredentialTypeIndex,
@@ -28,6 +33,12 @@ function nodeType(
 		...extra,
 	};
 }
+
+/** MCP Client Tool follows the rule of MCP Client, and both list the same credential type. */
+const MCP_CLIENT_AND_TOOL = [
+	nodeType(MCP_CLIENT_NODE_TYPE, ['mcpOAuth2Api']),
+	nodeType(MCP_CLIENT_TOOL_NODE_TYPE, ['mcpOAuth2Api']),
+];
 
 function relatedTo(name: string, descriptions: INodeTypeDescription[]) {
 	return getRelatedTypes(name, buildCredentialTypeIndex(descriptions));
@@ -206,6 +217,10 @@ describe('getRelatedTypes', () => {
 		expect(relatedTo('n8n-nodes-base.gmail', descriptions).nodeTypes).toEqual([]);
 	});
 
+	it('leaves out a tool node that follows the rule of its base node', () => {
+		expect(relatedTo(MCP_CLIENT_NODE_TYPE, MCP_CLIENT_AND_TOOL).nodeTypes).toEqual([]);
+	});
+
 	it('does not follow a chain of related node types', () => {
 		const descriptions = [
 			nodeType('n8n-nodes-base.a', ['aApi']),
@@ -306,6 +321,12 @@ describe('getCredentialRelatedTypes', () => {
 
 		expect(relatedToCredential('gmailOAuth2', descriptions).nodeTypes).toEqual([
 			'n8n-nodes-base.gmail',
+		]);
+	});
+
+	it('leaves out a tool node that follows the rule of its base node', () => {
+		expect(relatedToCredential('mcpOAuth2Api', MCP_CLIENT_AND_TOOL).nodeTypes).toEqual([
+			MCP_CLIENT_NODE_TYPE,
 		]);
 	});
 

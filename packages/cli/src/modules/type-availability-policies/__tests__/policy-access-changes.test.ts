@@ -1,5 +1,11 @@
 import type { TypeAccessChange } from '@n8n/api-types';
+import { CODE_TOOL_LANGCHAIN_NODE_TYPE } from 'n8n-workflow';
 
+import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import type { NodeTypes } from '@/node-types';
+
+import { NODE_TYPES_KIND } from '../constants';
+import { policedTypeFor } from '../package-resolver';
 import { applyAccessChanges, applyProjectAccessChanges } from '../policy-access-changes';
 import {
 	evaluateComposedType,
@@ -20,10 +26,13 @@ const CODE = 'n8n-nodes-base.code';
 const COMMUNITY = 'n8n-nodes-community.thing';
 
 /** Stands in for `NodeTypes.resolveBaseName`: `gmailTool` and `gmailHitlTool` are variants of `gmail`. */
-const nodePolicedType = (name: string): PolicedType => ({
-	name,
-	baseName: name === GMAIL_TOOL || name === GMAIL_HITL_TOOL ? GMAIL : name,
-});
+const nodeTypes = {
+	resolveBaseName: (name: string) =>
+		name === GMAIL_TOOL || name === GMAIL_HITL_TOOL
+			? { baseName: GMAIL, isSyntheticTool: true }
+			: { baseName: name, isSyntheticTool: false },
+} as unknown as NodeTypes;
+const nodePolicedType = policedTypeFor(NODE_TYPES_KIND, nodeTypes, {} as LoadNodesAndCredentials);
 
 /** `googleOAuth2Api` and `googleSheetsOAuth2Api` are built on `oAuth2Api`. */
 const credentialAncestors: Record<string, string[]> = {
@@ -338,6 +347,26 @@ describe('applyAccessChanges', () => {
 			expect(accessOf(after, GMAIL_TOOL)).toBe('allow');
 			expect(accessOf(after, GMAIL)).toBe('deny');
 		});
+
+		it.each<TypeAccessChange['access']>(['inherit', 'deny'])(
+			'%s on Code removes a dead Code Tool rule, so Code Tool follows Code',
+			(access) => {
+				// The Code Tool rule never matches: the Code rule before it matches Code Tool too.
+				const before = [
+					rule('deny-code', 'deny', { kind: 'name', value: CODE }),
+					rule('allow-code-tool', 'allow', { kind: 'name', value: CODE_TOOL_LANGCHAIN_NODE_TYPE }),
+				];
+
+				const after = applyAccessChanges(
+					instanceOf(before, 'deny'),
+					[{ type: CODE, access }],
+					nodeResolvers(),
+				);
+
+				expect(after.map((r) => r.id)).not.toContain('allow-code-tool');
+				expect(accessOf(after, CODE_TOOL_LANGCHAIN_NODE_TYPE, 'deny')).toBe('deny');
+			},
+		);
 
 		it.each([
 			[
