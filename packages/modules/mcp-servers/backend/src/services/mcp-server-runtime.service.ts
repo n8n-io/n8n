@@ -277,6 +277,9 @@ type CallOutcome = {
 	workflowTrigger?: CustomMcpWorkflowTriggerKind;
 };
 
+/** The outcome of a tool that n8n adds to the server: a skill tool or a resource tool. */
+type BuiltInToolOutcome = Pick<CallOutcome, 'result' | 'status' | 'errorReason'>;
+
 function truncateCodePoints(value: string, maxLength: number): string {
 	return Array.from(value).slice(0, maxLength).join('');
 }
@@ -471,11 +474,21 @@ export class McpServerRuntimeService {
 				const tool = await this.tools.findByName(server.versionId, request.params.name);
 				const isSkillTool = SKILL_TOOLS.some(({ name }) => name === request.params.name);
 				if ((!tool || tool.kind === 'skill') && isSkillTool && skillToolsFor(ctx.mcpReq.envelope)) {
-					return await this.callSkillTool(server, caller, skillIds, request, signals.requestTrace);
+					return await this.traceBuiltInTool(
+						{ toolName: request.params.name, toolKind: 'skill' },
+						caller,
+						signals.requestTrace,
+						async () => await this.runSkillTool(server, caller, skillIds, request),
+					);
 				}
 				const isResourceTool = RESOURCE_TOOLS.some(({ name }) => name === request.params.name);
 				if ((!tool || tool.kind === 'skill') && isResourceTool && hasFiles) {
-					return await this.callResourceTool(server, caller, request);
+					return await this.traceBuiltInTool(
+						{ toolName: request.params.name, toolKind: 'resource' },
+						caller,
+						signals.requestTrace,
+						async () => await this.runResourceTool(server, caller, request),
+					);
 				}
 				// A skill row holds a key in the tool name column. It is not a tool.
 				if (!tool || tool.kind === 'skill') {
@@ -588,30 +601,46 @@ export class McpServerRuntimeService {
 	}
 
 	/** `list_resources` and `read_resource`: the same reads as `resources/list` and `resources/read`. */
-	private async callResourceTool(
+	private async runResourceTool(
 		server: McpServerRecord,
 		caller: McpServerCaller,
 		request: CallToolRequest,
-	): Promise<CallToolResult> {
+	): Promise<BuiltInToolOutcome> {
 		if (request.params.name === MCP_SERVER_RESOURCE_TOOL_NAMES.list) {
 			const files = (await this.listFiles(server)).map((file) => {
 				const { uri, name, mimeType } = toFileResource(file);
 				return { name, uri, mimeType };
 			});
 			return {
-				content: [{ type: 'text', text: JSON.stringify({ files }) }],
-				structuredContent: { files },
+				status: 'success',
+				result: {
+					content: [{ type: 'text', text: JSON.stringify({ files }) }],
+					structuredContent: { files },
+				},
 			};
 		}
 		const args = readResourceArguments.safeParse(request.params.arguments ?? {});
-		if (!args.success) return errorResult('Send the "uri" of a file from list_resources.');
+		if (!args.success) {
+			return {
+				status: 'error',
+				errorReason: 'invalid_input',
+				result: errorResult('Send the "uri" of a file from list_resources.'),
+			};
+		}
 		const fileId = parseFileUri(args.data.uri);
 		const read = fileId ? await this.readFile(server, fileId) : null;
 		if (!fileId || !read) {
-			return errorResult(`This server has no file ${args.data.uri}. Call list_resources.`);
+			return {
+				status: 'error',
+				errorReason: 'not_found',
+				result: errorResult(`This server has no file ${args.data.uri}. Call list_resources.`),
+			};
 		}
 		this.trackFileRead(server, caller, fileId, 'tool');
-		return { content: [{ type: 'text', text: servedText(read) }] };
+		return {
+			status: 'success',
+			result: { content: [{ type: 'text', text: servedText(read) }] },
+		};
 	}
 
 	/** Telemetry only. A failed client name lookup never fails the read. */
@@ -672,20 +701,18 @@ export class McpServerRuntimeService {
 		});
 	}
 
-	/** Records the call in the trace only. The tool call log and its event are for the tools of a builder. */
-	private async callSkillTool(
-		server: McpServerRecord,
+	/**
+	 * Runs a tool that n8n adds to the server. Records the call in the trace only, because the tool
+	 * call log and its event are for the tools of a builder.
+	 */
+	private async traceBuiltInTool(
+		tool: { toolName: string; toolKind: 'skill' | 'resource' },
 		caller: McpServerCaller,
-		skillIds: string[],
-		request: CallToolRequest,
-		requestTrace?: McpRequestTrace,
+		requestTrace: McpRequestTrace | undefined,
+		run: () => Promise<BuiltInToolOutcome>,
 	): Promise<CallToolResult> {
 		const startedAt = new Date();
-		const toolTrace = requestTrace?.startToolCall({
-			toolName: request.params.name,
-			toolKind: 'skill',
-			startedAt,
-		});
+		const toolTrace = requestTrace?.startToolCall({ ...tool, startedAt });
 		const endTrace = async (
 			outcome: Pick<McpToolCallEnd, 'status' | 'errorReason'>,
 		): Promise<void> => {
@@ -694,7 +721,7 @@ export class McpServerRuntimeService {
 			toolTrace?.end({ ...outcome, clientName, durationMs });
 		};
 		try {
-			const { result, ...outcome } = await this.runSkillTool(server, caller, skillIds, request);
+			const { result, ...outcome } = await run();
 			await endTrace(outcome);
 			return result;
 		} catch (error) {
@@ -709,7 +736,7 @@ export class McpServerRuntimeService {
 		caller: McpServerCaller,
 		skillIds: string[],
 		request: CallToolRequest,
-	): Promise<Pick<CallOutcome, 'result' | 'status' | 'errorReason'>> {
+	): Promise<BuiltInToolOutcome> {
 		if (request.params.name === MCP_SERVER_SKILL_TOOL_NAMES.list) {
 			const page = await this.skills.list(server.projectId, skillIds, 0, skillIds.length);
 			const list = toSkillList(page.skills);
