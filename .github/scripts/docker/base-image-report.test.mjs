@@ -37,6 +37,7 @@ const prs = [
 	{ branch: 'base-image-refresh/daily', url: 'https://github.com/n8n-io/n8n/pull/45000' },
 	{ branch: 'base-image-refresh/review', url: 'https://github.com/n8n-io/n8n/pull/45001' },
 	{ branch: 'base-image-refresh/node', url: 'https://github.com/n8n-io/n8n/pull/45002' },
+	{ branch: 'base-image-refresh/python', url: 'https://github.com/n8n-io/n8n/pull/45005' },
 ];
 const context = (results, nightlyKeys = new Set(['CVE-1 zlib'])) => ({
 	results,
@@ -82,6 +83,21 @@ describe('statusOf', () => {
 		assert.deepEqual(statusOf('CVE-1 libatomic1', distroless, ctx), {
 			status: 'pr-open',
 			link: 'https://github.com/n8n-io/n8n/pull/45002',
+		});
+	});
+
+	it('links the Python PR of a Python update that removes the finding', () => {
+		const runners = IMAGES.find((image) => image.name === 'runners');
+		const python = {
+			source: 'PYTHON_IMAGE',
+			status: 'ready',
+			group: 'python',
+			platforms: [platform([finding('CVE-1', 'HIGH', 'sqlite-libs')])],
+		};
+		const ctx = context([python], new Set(['CVE-1 sqlite-libs']));
+		assert.deepEqual(statusOf('CVE-1 sqlite-libs', runners, ctx), {
+			status: 'pr-open',
+			link: 'https://github.com/n8n-io/n8n/pull/45005',
 		});
 	});
 
