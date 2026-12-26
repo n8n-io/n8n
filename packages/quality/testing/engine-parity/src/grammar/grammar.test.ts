@@ -3,7 +3,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { toSdkCode } from '../compile/to-sdk';
-import { generatedCaseArb, parityCaseArb } from './arbitrary';
+import { generatedCaseArb, parityCaseArb, toIr } from './arbitrary';
 import { getEntry, outputCount } from './catalog';
 import { blockSize, lowerBlock, newLowerState } from './combinators';
 import type { Block } from './combinators';
@@ -77,7 +77,7 @@ describe('grammar', () => {
 		expect(second).toEqual(first);
 	});
 
-	it.each(['smoke', 'branching', 'loops', 'code', 'subWorkflows'])(
+	it.each(['smoke', 'branching', 'loops', 'code', 'subWorkflows', 'multiTrigger'])(
 		'makes eligible workflows with valid ports for the "%s" rule set',
 		(name) => {
 			const cases = sample(name);
@@ -92,10 +92,9 @@ describe('grammar', () => {
 		},
 	);
 
-	it('keeps each case within the node limit', () => {
-		const { limits } = ruleSets.smoke;
-		for (const parityCase of sample('smoke')) {
-			expect(parityCase.workflow.nodes.length).toBeLessThanOrEqual(limits.nodes);
+	it.each(['smoke', 'multiTrigger'])('keeps %s cases within the node limit', (name) => {
+		for (const { workflow } of sample(name)) {
+			expect(workflow.nodes.length).toBeLessThanOrEqual(ruleSets[name].limits.nodes);
 		}
 	});
 
@@ -106,6 +105,85 @@ describe('grammar', () => {
 
 		expect(cases.length).toBeGreaterThan(0);
 		for (const { ir } of cases) expect(toSdkCode(ir)).toContain('n8n-nodes-base.switch');
+	});
+
+	it('always adds at least one extra trigger for multiTrigger', () => {
+		for (const { ir } of sample('multiTrigger')) {
+			expect(ir.triggers.length).toBeGreaterThan(1);
+		}
+	});
+
+	it('resolves shared references from the trigger that fires', () => {
+		const [generated] = fc.sample(generatedCaseArb(ruleSets.multiTrigger), { seed: 1, numRuns: 1 });
+		const value = { $expr: { kind: 'count', source: { kind: 'node', pick: 0 } } };
+		const step: Block = { kind: 'node', node: { catalogId: 'set.manual', params: { value } } };
+		const ir = toIr({
+			...generated,
+			main: { kind: 'chain', blocks: [step, step, step] },
+			extraTriggers: [{ attach: 0.5 }],
+			fired: 1,
+		});
+
+		expect(ir.nodes.slice(1).map((node) => node.params.value)).toEqual([
+			'={{ $("Trigger 2").all().length }}',
+			'={{ $("Trigger 2").all().length }}',
+		]);
+	});
+
+	it('often attaches extra triggers beyond the first main node', () => {
+		const cases = fc.sample(generatedCaseArb(ruleSets.multiTrigger), { seed: 42, numRuns: 500 });
+		let shared = 0;
+		let later = 0;
+		for (const generated of cases) {
+			const ir = toIr(generated);
+			const main = reachable(ir.triggers[0].key, ir, true);
+			if (main.size < 2) continue;
+			for (const { key } of ir.triggers.slice(1)) {
+				const target = ir.edges.find(({ from }) => from === key)!.to;
+				if (!main.has(target)) continue;
+				shared++;
+				if (target !== ir.nodes[0].key) later++;
+			}
+		}
+		expect(later / shared).toBeGreaterThan(0.3);
+	});
+
+	it('fires either trigger about equally often in two-trigger workflows', () => {
+		const cases = fc.sample(generatedCaseArb(ruleSets.multiTrigger), { seed: 42, numRuns: 1000 });
+		const pairs = cases.filter(({ extraTriggers }) => extraTriggers.length === 1).map(toIr);
+		const main = pairs.filter((ir) => ir.firedTrigger === ir.triggers[0].key);
+		expect(main.length / pairs.length).toBeGreaterThan(0.4);
+		expect(main.length / pairs.length).toBeLessThan(0.6);
+	});
+
+	it('requires room for two triggers and one shared node', () => {
+		const rules = ruleSets.multiTrigger;
+		const withLimit = (nodes: number) =>
+			parityCaseArb({ ...rules, limits: { ...rules.limits, nodes } });
+
+		expect(() => withLimit(2)).toThrow('two triggers and a main node');
+		const [{ ir }] = fc.sample(withLimit(3), { seed: 42, numRuns: 1 });
+		expect(ir.triggers).toHaveLength(2);
+		expect(ir.nodes).toHaveLength(1);
+		expect(ir.edges.map(({ to }) => to)).toEqual([ir.nodes[0].key, ir.nodes[0].key]);
+	});
+
+	it('gives each extra trigger either a private branch or a shared target', () => {
+		const fired = new Set<string>();
+		for (const { ir, workflow } of sample('multiTrigger')) {
+			const [main, ...extras] = ir.triggers;
+			const mainNodes = reachable(main.key, ir, true);
+			for (const { key } of extras) {
+				const targets = ir.edges.filter((edge) => edge.from === key);
+				expect(targets).toHaveLength(1);
+				if (key === ir.firedTrigger) {
+					fired.add(mainNodes.has(targets[0].to) ? 'shared' : 'private');
+				}
+			}
+			const { reasons } = checkEngineV2Eligibility(workflow);
+			expect(reasons.map(({ code }) => code)).not.toContain('INPUT_SLOT_CONVERGENCE');
+		}
+		expect(fired).toEqual(new Set(['shared', 'private']));
 	});
 
 	it('counts only the Switch arms that get an output', () => {
@@ -195,7 +273,7 @@ describe('grammar', () => {
 		expect(scripts).not.toMatch(/\$input\.(first|last|all)\(/);
 	});
 
-	it.each(['loops', 'code', 'subWorkflows'])(
+	it.each(['loops', 'code', 'subWorkflows', 'multiTrigger'])(
 		'makes cases that the SDK can print as code for the "%s" rule set',
 		(name) => {
 			for (const parityCase of sample(name, 3, 20)) {
@@ -220,7 +298,9 @@ describe('grammar', () => {
 		expect(nested).toBe(true);
 		for (const parityCase of cases) {
 			for (const irNode of calls(parityCase)) {
-				expect(parityCase.subWorkflows[String(irNode.params.workflowId)]).toBeDefined();
+				expect(parityCase.subWorkflows[String(irNode.params.workflowId)].id).toBe(
+					String(irNode.params.workflowId),
+				);
 			}
 		}
 	});

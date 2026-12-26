@@ -40,7 +40,7 @@ export interface ExprScope {
 }
 
 // Not fc.double: most doubles in [0, 1) are near 0, so almost every pick would select the trigger.
-const pick = fc.noBias(fc.integer({ min: 0, max: 999 })).map((n) => n / 1000);
+export const pick = fc.noBias(fc.integer({ min: 0, max: 999 })).map((n) => n / 1000);
 
 export function itemSourceArb(
 	rules: ParityRules,
