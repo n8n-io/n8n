@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 
+import type { SSEPush } from './sse.push';
 import type { PushRequest, PushResponse, SSEPushRequest, WebSocketPushRequest } from './types';
+import { WebSocketPush } from './websocket.push';
 
 export function isPushRequest(req: Request): req is PushRequest {
 	return 'pushRef' in req.query && typeof req.query.pushRef === 'string';
@@ -13,6 +15,10 @@ export function isSSEPushRequest(req: Request): req is SSEPushRequest {
 
 export function isWebSocketPushRequest(req: Request): req is WebSocketPushRequest {
 	return isPushRequest(req) && 'ws' in req && req.ws !== undefined;
+}
+
+export function isWebSocketPush(backend: SSEPush | WebSocketPush): backend is WebSocketPush {
+	return backend instanceof WebSocketPush;
 }
 
 export function isPushResponse(res: Response): res is PushResponse {

@@ -156,6 +156,11 @@ export type PubSubCommandMap = {
 		asBinary: boolean;
 	};
 
+	/** Close all push connections of a user. */
+	'close-push-connections': {
+		userId: string;
+	};
+
 	'relay-agent-execution-update': {
 		data: PushPayload<'agentExecutionUpdated'>;
 		userIds: string[];

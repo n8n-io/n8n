@@ -21,7 +21,7 @@ import { Push } from '@/push';
 import { CacheService, CollaborationState } from '@n8n/backend-services';
 
 describe('CollaborationService', () => {
-	mockInstance(Push, new Push(mock(), mock(), mock(), mock(), mock()));
+	mockInstance(Push, new Push(mock(), mock(), mock(), mock(), mock(), mock()));
 	let pushService: Push;
 	let collaborationService: CollaborationService;
 	let owner: User;

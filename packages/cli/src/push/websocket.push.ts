@@ -12,11 +12,11 @@ function heartbeat(this: WebSocket) {
 
 @Service()
 export class WebSocketPush extends AbstractPush<WebSocket> {
-	add(pushRef: string, userId: User['id'], connection: WebSocket) {
+	add(pushRef: string, userId: User['id'], connection: WebSocket, expiresAt?: Date) {
 		connection.isAlive = true;
 		connection.on('pong', heartbeat);
 
-		super.add(pushRef, userId, connection);
+		super.add(pushRef, userId, connection, expiresAt);
 
 		const onMessage = async (data: WebSocket.RawData) => {
 			try {
@@ -34,6 +34,9 @@ export class WebSocketPush extends AbstractPush<WebSocket> {
 				if (await this.isClientHeartbeat(msg)) {
 					return;
 				}
+
+				// Messages can still arrive while a removed connection closes.
+				if (this.getConnection(pushRef, userId) !== connection) return;
 
 				this.onMessageReceived(pushRef, userId, msg);
 			} catch (error) {

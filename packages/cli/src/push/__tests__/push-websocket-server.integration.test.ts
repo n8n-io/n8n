@@ -91,6 +91,7 @@ describe('Push WebSocket server', () => {
 			logger,
 			mock(),
 			mock(),
+			mock(),
 		);
 		push.setupPushServer('rest', server, app);
 

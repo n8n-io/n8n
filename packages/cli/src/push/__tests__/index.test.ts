@@ -1,6 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { User } from '@n8n/db';
+import { Container } from '@n8n/di';
 import type { Application } from 'express';
 import type { Server, ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
@@ -8,6 +9,7 @@ import type { MockInstance } from 'vitest';
 import { captor, mock } from 'vitest-mock-extended';
 import { type WebSocket, Server as WSServer } from 'ws';
 
+import type { AuthService } from '@/auth/auth.service';
 import { BadRequestError } from '@n8n/errors';
 import { Push } from '@/push';
 import { SSEPush } from '@/push/sse.push';
@@ -19,6 +21,8 @@ import type { PushConfig } from '../push.config';
 vi.mock('ws', async () => ({
 	Server: vi.fn(),
 }));
+// Mocks the methods but keeps the class, so `instanceof` works.
+vi.mock('@/push/websocket.push');
 vi.unmock('@/push');
 vi.mock('@n8n/backend-common', async () => {
 	return {
@@ -33,14 +37,18 @@ describe('Push', () => {
 	const user = mock<User>({ id: 'user-id' });
 	const config = mock<PushConfig>();
 	const logger = mock<Logger>();
+	const authService = mock<AuthService>();
+	const expiresAt = new Date('2030-01-01');
 
 	let push: Push;
 	const sseBackend = mockInstance(SSEPush);
-	const wsBackend = mockInstance(WebSocketPush);
+	const wsBackend = new WebSocketPush(mock(), mock());
+	Container.set(WebSocketPush, wsBackend);
 
 	beforeEach(() => {
 		vi.resetAllMocks();
 		logger.scoped.mockReturnValue(logger);
+		authService.getSessionExpiry.mockReturnValue(expiresAt);
 	});
 
 	describe('setupPushServer', () => {
@@ -53,7 +61,7 @@ describe('Push', () => {
 		describe('sse backend', () => {
 			test('should not create a WebSocket server', () => {
 				config.backend = 'sse';
-				push = new Push(config, mock(), logger, mock(), mock());
+				push = new Push(config, mock(), logger, authService, mock(), mock());
 
 				push.setupPushServer(restEndpoint, server, app);
 
@@ -63,7 +71,7 @@ describe('Push', () => {
 
 			test('should not claim the push path for upgrade requests', () => {
 				config.backend = 'sse';
-				push = new Push(config, mock(), logger, mock(), mock());
+				push = new Push(config, mock(), logger, authService, mock(), mock());
 
 				expect(push.isWebSocketPath('/rest/push', restEndpoint)).toBe(false);
 			});
@@ -77,7 +85,7 @@ describe('Push', () => {
 
 			beforeEach(() => {
 				config.backend = 'websocket';
-				push = new Push(config, mock(), logger, mock(), mock());
+				push = new Push(config, mock(), logger, authService, mock(), mock());
 				// `new WSServer()` constructs the mock; return the stub from a function.
 				wssSpy.mockImplementation(function () {
 					return wsServer;
@@ -153,7 +161,7 @@ describe('Push', () => {
 
 			beforeEach(() => {
 				config.backend = backendName;
-				push = new Push(config, mock(), logger, mock(), mock());
+				push = new Push(config, mock(), logger, authService, mock(), mock());
 				req.ws = backendName === 'sse' ? undefined : ws;
 			});
 
@@ -205,7 +213,7 @@ describe('Push', () => {
 				push.handleRequest(req, res);
 
 				if (backendName === 'sse') {
-					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, { req, res });
+					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, { req, res }, expiresAt);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				} else {
 					expect(ws.send).toHaveBeenCalledWith('Invalid origin!');
@@ -248,7 +256,7 @@ describe('Push', () => {
 					push.handleRequest(req, res);
 
 					// ASSERT
-					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection);
+					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, expiresAt);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
 			});
@@ -293,7 +301,7 @@ describe('Push', () => {
 						push.handleRequest(req, res);
 
 						// ASSERT
-						expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection);
+						expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, expiresAt);
 						expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 					} else {
 						// Expected behavior: connection should be rejected
@@ -332,7 +340,7 @@ describe('Push', () => {
 				push.handleRequest(req, res);
 
 				const connection = backendName === 'sse' ? { req, res } : ws;
-				expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection);
+				expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, expiresAt);
 				expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 			});
 
@@ -358,7 +366,7 @@ describe('Push', () => {
 
 					push.handleRequest(req, res);
 
-					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection);
+					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, expiresAt);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
 
@@ -372,7 +380,7 @@ describe('Push', () => {
 
 					push.handleRequest(req, res);
 
-					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection);
+					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, expiresAt);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
 
@@ -385,7 +393,7 @@ describe('Push', () => {
 
 					push.handleRequest(req, res);
 
-					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection);
+					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, expiresAt);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
 
@@ -398,7 +406,7 @@ describe('Push', () => {
 
 					push.handleRequest(req, res);
 
-					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection);
+					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, expiresAt);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
 			});

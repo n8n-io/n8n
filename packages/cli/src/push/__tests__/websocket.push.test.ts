@@ -65,6 +65,45 @@ describe('WebSocketPush', () => {
 		expect(mockWebSocket1.listenerCount('message')).toBe(1);
 	});
 
+	describe('session expiry', () => {
+		const inSeconds = (seconds: number) => new Date(Date.now() + seconds * 1000);
+
+		it('closes the connection and stops using it at the first ping after its session expires', async () => {
+			const push = new WebSocketPush(mock<Logger>(), mock<ErrorReporter>());
+			const socket = createMockWebSocket();
+			const onMessage = vi.fn();
+			push.on('message', onMessage);
+			push.add(pushRef1, userId, socket, inSeconds(90));
+
+			await vi.advanceTimersByTimeAsync(60 * 1000);
+			expect(socket.ping).toHaveBeenCalledTimes(1);
+			expect(socket.close).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(60 * 1000);
+
+			expect(socket.ping).toHaveBeenCalledTimes(1);
+			expect(socket.close).toHaveBeenCalledTimes(1);
+
+			// The client did not confirm the close yet
+			push.sendToAll(pushMessage);
+			socket.emit('message', Buffer.from(JSON.stringify({ type: 'test' })));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(socket.send).not.toHaveBeenCalled();
+			expect(onMessage).not.toHaveBeenCalled();
+		});
+
+		it('keeps a newer connection with the same push ref when the older session expires', () => {
+			const push = new WebSocketPush(mock<Logger>(), mock<ErrorReporter>());
+			const newSocket = createMockWebSocket();
+			push.add(pushRef1, userId, createMockWebSocket(), inSeconds(30));
+			push.add(pushRef1, userId, newSocket, inSeconds(90));
+
+			vi.advanceTimersByTime(60 * 1000);
+
+			expect(newSocket.close).not.toHaveBeenCalled();
+			expect(push.hasPushRef(pushRef1)).toBe(true);
+		});
+	});
+
 	it('closes a connection', () => {
 		webSocketPush.add(pushRef1, userId, mockWebSocket1);
 

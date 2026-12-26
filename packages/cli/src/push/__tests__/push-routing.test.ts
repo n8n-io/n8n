@@ -1,6 +1,6 @@
 import type { PushMessage } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import type { Publisher } from '@n8n/backend-services';
+import { EventService, type Publisher } from '@n8n/backend-services';
 import { Container } from '@n8n/di';
 import { EventEmitter } from 'events';
 import type { InstanceSettings } from 'n8n-core';
@@ -39,6 +39,7 @@ describe('Push routing', () => {
 
 	const logger = mock<Logger>();
 	const publisher = mock<Publisher>();
+	const eventService = new EventService();
 	let backend: WebSocketPush;
 
 	const createPush = (flags: { isWorker: boolean; isMultiMain: boolean }) =>
@@ -48,10 +49,12 @@ describe('Push routing', () => {
 			logger,
 			mock(),
 			publisher,
+			eventService,
 		);
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		eventService.removeAllListeners();
 		logger.scoped.mockReturnValue(logger);
 		backend = new WebSocketPush(mock(), mock());
 		Container.set(WebSocketPush, backend);
@@ -68,6 +71,48 @@ describe('Push routing', () => {
 				payload: expect.objectContaining({ pushRef: PUSH_REF }),
 			}),
 		);
+	});
+
+	it('tells the other mains to close the connections when a user logs out', () => {
+		publisher.publishCommand.mockResolvedValueOnce();
+		createPush({ isWorker: false, isMultiMain: true });
+
+		eventService.emit('user-logged-out', { user: { id: USER_A } });
+
+		expect(publisher.publishCommand).toHaveBeenCalledWith({
+			command: 'close-push-connections',
+			payload: { userId: USER_A },
+		});
+	});
+
+	it('logs a warning when it cannot tell the other mains to close the connections', async () => {
+		createPush({ isWorker: false, isMultiMain: true });
+		publisher.publishCommand.mockRejectedValueOnce(new Error('Connection is closed.'));
+
+		eventService.emit('user-logged-out', { user: { id: USER_A } });
+
+		await vi.waitFor(() =>
+			expect(logger.warn).toHaveBeenCalledWith(expect.any(String), {
+				error: 'Connection is closed.',
+			}),
+		);
+	});
+
+	it('closes only the connections of the same user when another main reports a logout', () => {
+		const firstSocket = createMockWebSocket();
+		const secondSocket = createMockWebSocket();
+		const otherUserSocket = createMockWebSocket();
+		backend.add('ref-1', USER_A, firstSocket);
+		backend.add('ref-2', USER_A, secondSocket);
+		backend.add('ref-3', USER_B, otherUserSocket);
+		const push = createPush({ isWorker: false, isMultiMain: true });
+
+		push.handleClosePushConnections({ userId: USER_A });
+
+		expect(firstSocket.close).toHaveBeenCalledTimes(1);
+		expect(secondSocket.close).toHaveBeenCalledTimes(1);
+		expect(otherUserSocket.close).not.toHaveBeenCalled();
+		expect(publisher.publishCommand).not.toHaveBeenCalled();
 	});
 
 	it('relays every message on a worker', () => {

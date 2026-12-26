@@ -41,6 +41,7 @@ export const IMMEDIATE_COMMANDS = new Set<PubSub.Command['command']>([
 	'add-webhooks-triggers-and-pollers',
 	'remove-triggers-and-pollers',
 	'relay-execution-lifecycle-event',
+	'close-push-connections',
 	'relay-chat-stream-event',
 	'relay-agent-execution-update',
 	'relay-agent-queued-chat',

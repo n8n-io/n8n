@@ -107,6 +107,7 @@ function createMainServer(): Server {
 		logger,
 		signedInAuthService(),
 		mock(),
+		mock(),
 	);
 	Container.set(Push, push);
 	Container.set(ChatServer, new ChatServer(mock<ChatService>()));

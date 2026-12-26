@@ -1,9 +1,10 @@
 import type { PushMessage } from '@n8n/api-types';
 import { inProduction, Logger, TypedEmitter } from '@n8n/backend-common';
 import type { PushSender } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import type { AuthenticatedRequest, User } from '@n8n/db';
 import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { toMb } from '@n8n/utils/number/bytes';
 import type { Application } from 'express';
 import { ServerResponse } from 'http';
@@ -14,11 +15,16 @@ import { Server as WSServer } from 'ws';
 
 import { AuthService } from '@/auth/auth.service';
 import { BadRequestError, InternalServerError } from '@n8n/errors';
-import { MAX_PUBSUB_PAYLOAD_BYTES, Publisher } from '@n8n/backend-services';
+import { EventService, MAX_PUBSUB_PAYLOAD_BYTES, Publisher } from '@n8n/backend-services';
 import { routedPath } from '@/utils/request-path';
 
 import { validateSseOrigin, validateWebSocketOrigin } from './origin-validator';
-import { isPushResponse, isSSEPushRequest, isWebSocketPushRequest } from './push-helpers';
+import {
+	isPushResponse,
+	isSSEPushRequest,
+	isWebSocketPush,
+	isWebSocketPushRequest,
+} from './push-helpers';
 import { PushConfig } from './push.config';
 import { SSEPush } from './sse.push';
 import {
@@ -55,11 +61,14 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 		private readonly logger: Logger,
 		private readonly authService: AuthService,
 		private readonly publisher: Publisher,
+		eventService: EventService,
 	) {
 		super();
 		this.logger = this.logger.scoped('push');
 
 		if (this.useWebSockets) this.backend.on('message', (msg) => this.emit('message', msg));
+
+		eventService.on('user-logged-out', async ({ user }) => await this.onUserLoggedOut(user.id));
 	}
 
 	getBackend() {
@@ -155,13 +164,22 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 			throw new BadRequestError(connectionError);
 		}
 
-		if (req.ws) {
-			(this.backend as WebSocketPush).add(pushRef, user.id, req.ws);
-		} else if (!this.useWebSockets) {
-			(this.backend as SSEPush).add(pushRef, user.id, { req, res });
+		const { backend } = this;
+		const expiresAt = this.authService.getSessionExpiry(req);
+
+		if (isWebSocketPush(backend)) {
+			if (!ws) {
+				res.status(401).send('Unauthorized');
+				return;
+			}
+			backend.add(pushRef, user.id, ws, expiresAt);
+			void this.closeIfSessionEnded(req, () => backend.closeConnection(pushRef, user.id, ws));
 		} else {
-			res.status(401).send('Unauthorized');
-			return;
+			const connection = { req, res };
+			backend.add(pushRef, user.id, connection, expiresAt);
+			void this.closeIfSessionEnded(req, () =>
+				backend.closeConnection(pushRef, user.id, connection),
+			);
 		}
 
 		this.emit('editorUiConnected', pushRef);
@@ -209,6 +227,45 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 	@OnShutdown()
 	onShutdown() {
 		this.backend.closeAllConnections();
+	}
+
+	/**
+	 * A session can end after the auth middleware and before the connection is
+	 * registered. `onUserLoggedOut` does not find the connection then, so check
+	 * again after the registration.
+	 */
+	private async closeIfSessionEnded(req: AuthenticatedRequest, close: () => void) {
+		try {
+			if (await this.authService.hasSessionEnded(req)) close();
+		} catch (error) {
+			this.logger.warn('Could not check the session of a push connection', {
+				error: ensureError(error).message,
+			});
+			// The client connects again, which repeats the check.
+			close();
+		}
+	}
+
+	private async onUserLoggedOut(userId: User['id']) {
+		this.backend.closeConnectionsOfUser(userId);
+
+		if (!this.instanceSettings.isMultiMain) return;
+
+		try {
+			await this.publisher.publishCommand({
+				command: 'close-push-connections',
+				payload: { userId },
+			});
+		} catch (error) {
+			this.logger.warn('Could not tell the other mains to close push connections', {
+				error: ensureError(error).message,
+			});
+		}
+	}
+
+	@OnPubSubEvent('close-push-connections', { instanceType: 'main' })
+	handleClosePushConnections({ userId }: { userId: User['id'] }) {
+		this.backend.closeConnectionsOfUser(userId);
 	}
 
 	/**

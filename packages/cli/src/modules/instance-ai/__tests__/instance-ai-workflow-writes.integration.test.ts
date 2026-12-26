@@ -39,7 +39,7 @@ import { InstanceAiThreadRepository } from '../repositories/instance-ai-thread.r
 describe('Instance AI workflow writes (integration)', () => {
 	mockInstance(ActiveWorkflowManager);
 	mockInstance(TelemetryProxy);
-	mockInstance(Push, new Push(mock(), mock(), mock(), mock(), mock()));
+	mockInstance(Push, new Push(mock(), mock(), mock(), mock(), mock(), mock()));
 
 	const EDITOR_CLIENT_ID = 'editor-client-id';
 
