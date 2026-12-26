@@ -1,8 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { readVariable } from './base-image-chain-pr.mjs';
 import {
+	ALPINE_NEW_PACKAGES,
 	diffUpgrades,
 	parseCandidates,
 	parseUpgrades,
@@ -221,5 +225,34 @@ describe('renderBody', () => {
 			body,
 			/\*\*Ready for auto-merge: no\.\*\* .* Reasons: an upgrade adds packages to the image \(libfoo\)\./,
 		);
+	});
+});
+
+/** Runs a package script with a fake package manager that runs `add`. */
+function runWithFake(script, name, add, args) {
+	const dir = mkdtempSync(path.join(tmpdir(), 'fake-pm-'));
+	try {
+		const fake = path.join(dir, name);
+		writeFileSync(fake, `#!/bin/sh\ncase "$1" in add|install) ${add} ;; esac\nexit 0\n`);
+		chmodSync(fake, 0o755);
+		return execFileSync('sh', ['-c', script, 'sh', ...args], {
+			encoding: 'utf8',
+			env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+			stdio: ['ignore', 'pipe', 'ignore'],
+		});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+describe('ALPINE_NEW_PACKAGES', () => {
+	it('prints the packages that the upgrade adds', () => {
+		const add =
+			"printf '(1/2) Upgrading busybox (1.37.0-r9 -> 1.37.0-r13)\\n(2/2) Installing libfoo (1.0-r0)\\n'";
+		assert.equal(runWithFake(ALPINE_NEW_PACKAGES, 'apk', add, ['busybox>=1.37.0-r13']), 'libfoo\n');
+	});
+
+	it('fails when apk cannot simulate the upgrade, so no PR is ready without a check', () => {
+		assert.throws(() => runWithFake(ALPINE_NEW_PACKAGES, 'apk', 'exit 1', ['busybox>=9']));
 	});
 });
