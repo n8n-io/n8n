@@ -104,6 +104,15 @@ export class InstanceSettingsLoaderConfig {
 	@Env('N8N_WORKFLOW_REVIEWS_ALWAYS_REQUIRED')
 	workflowReviewsAlwaysRequired: boolean = false;
 
+	/**
+	 * Which executions n8n redacts in every workflow. One of `none`, `production`, or
+	 * `manual-and-production`. With `none`, each workflow uses its own redaction settings.
+	 * n8n reads this only when `N8N_SECURITY_POLICY_MANAGED_BY_ENV` is true, and it has no
+	 * effect without a data redaction license.
+	 */
+	@Env('N8N_DATA_REDACTION_ENFORCEMENT_SCOPE')
+	dataRedactionEnforcementScope: string = 'none';
+
 	// --- SAML ---
 
 	/** XML metadata string from the identity provider. */
@@ -148,6 +157,14 @@ export class InstanceSettingsLoaderConfig {
 	@Env('N8N_MCP_ACCESS_ENABLED')
 	mcpAccessEnabled: boolean = false;
 
+	/**
+	 * Whether MCP clients can use the Skills extension when `N8N_MCP_MANAGED_BY_ENV` is true.
+	 * If you leave this unset, n8n keeps the saved setting. Without a saved setting, access
+	 * is off on Enterprise and on for other plans.
+	 */
+	@Env('N8N_MCP_SKILLS_ENABLED')
+	mcpSkillsEnabled?: boolean;
+
 	// --- Skill Sync ---
 
 	/**
@@ -165,6 +182,16 @@ export class InstanceSettingsLoaderConfig {
 	 */
 	@Env('N8N_SKILL_SYNC_ENABLED')
 	skillSyncEnabled: boolean = false;
+
+	// --- Knowledge collections ---
+
+	/**
+	 * Whether environment variables control the collections setting. When true,
+	 * `N8N_KNOWLEDGE_COLLECTIONS_ENABLED` turns collections on or off and admins can't change
+	 * the setting in the UI. When false, admins control the setting in the UI.
+	 */
+	@Env('N8N_KNOWLEDGE_COLLECTIONS_MANAGED_BY_ENV')
+	knowledgeCollectionsManagedByEnv: boolean = false;
 
 	/**
 	 * Whether MCP clients can read and save user preferences. n8n reads this value only when

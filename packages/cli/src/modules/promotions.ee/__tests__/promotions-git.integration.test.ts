@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-import { startSelfSignedGitServer, TLS_VERIFICATION_ERROR } from '@test/self-signed-git-server';
+import { startSelfSignedGitServer } from '@test/self-signed-git-server';
 
 import { STALE_GIT_LOCK_AGE_MS } from '../constants';
 import { PromotionLockLostError } from '../promotion-environment-lock.service';
@@ -58,6 +58,8 @@ describe('Promotion Git TLS trust', () => {
 	beforeEach(() => {
 		process.env = { ...originalEnv };
 		delete process.env.GIT_SSL_CAINFO;
+		delete process.env.GIT_SSL_CAPATH;
+		delete process.env.SSL_CERT_DIR;
 	});
 
 	afterAll(async () => {
@@ -77,13 +79,68 @@ describe('Promotion Git TLS trust', () => {
 	};
 
 	it('rejects a self-signed certificate without GIT_SSL_CAINFO', async () => {
-		await expect(listRemote()).rejects.toThrow(TLS_VERIFICATION_ERROR);
+		// libcurl words a failed certificate check differently per version and TLS library.
+		await expect(listRemote()).rejects.toThrow(
+			/SSL certificate (?:problem|OpenSSL verify result)|server (?:certificate )?verification failed/,
+		);
 	});
 
 	it('trusts the certificate when GIT_SSL_CAINFO names it', async () => {
 		process.env.GIT_SSL_CAINFO = server.certPath;
 
 		await expect(listRemote()).resolves.toBeUndefined();
+	});
+
+	// The Docker image sets SSL_CERT_DIR when /opt/custom-certificates holds certificates.
+	const useCertificatesDir = async () => {
+		const certificatesDir = path.join(server.dir, 'custom-certificates');
+		await mkdir(certificatesDir, { recursive: true });
+		// OpenSSL finds a certificate in a folder by its subject hash.
+		const hash = execFileSync('openssl', ['x509', '-hash', '-noout', '-in', server.certPath], {
+			encoding: 'utf8',
+		}).trim();
+		await writeFile(path.join(certificatesDir, `${hash}.0`), await readFile(server.certPath));
+		process.env.SSL_CERT_DIR = certificatesDir;
+	};
+
+	const clone = async (folder: string) => {
+		const rootFolder = path.join(server.dir, folder);
+		return await new PromotionsGitService(mockLogger())
+			.clone({
+				remoteUrl: server.repositoryUrl,
+				credentials: { authType: 'token', username: 'git-user', password: 'git-password' },
+				paths: {
+					rootFolder,
+					repositoryFolder: path.join(rootFolder, 'repository'),
+					nextRepositoryFolder: path.join(rootFolder, 'repository-next'),
+					sshDir: path.join(rootFolder, 'ssh'),
+					trashFolder: path.join(rootFolder, 'trash'),
+				},
+				branchName: 'main',
+				environmentId: 'environment-1',
+			})
+			.catch((e: unknown) => e);
+	};
+
+	it('trusts a certificate in the SSL_CERT_DIR folder of the n8n process for Promotions', async () => {
+		await useCertificatesDir();
+
+		await expect(clone('checkout-trusted')).resolves.toBeUndefined();
+	});
+
+	it('keeps the shared HTTPS config, which Source Control uses, away from SSL_CERT_DIR', async () => {
+		await useCertificatesDir();
+
+		await expect(listRemote()).rejects.toThrow(
+			/SSL certificate (?:problem|OpenSSL verify result)|server (?:certificate )?verification failed/,
+		);
+	});
+
+	it('explains an untrusted certificate with a fixed message', async () => {
+		const error = await clone('checkout-untrusted');
+
+		expect(error).toBeInstanceOf(PromotionGitError);
+		expect((error as Error).message).toMatch(/^Could not verify the Git host's certificate\./);
 	});
 });
 
@@ -218,6 +275,20 @@ describe('Promotion Git reads at a commit', () => {
 		await mkdir(path.join(repositoryFolder, 'n8n'), { recursive: true });
 		await writeFile(path.join(repositoryFolder, 'n8n', 'a.json'), '{}');
 		await writeFile(path.join(repositoryFolder, 'n8n', 'b.json'), '{}');
+		// Project beta holds a file over the size limit for one entry.
+		const alpha = path.join(repositoryFolder, 'n8n', 'projects', 'alpha-p1');
+		const betaWorkflow = path.join(
+			repositoryFolder,
+			'n8n',
+			'projects',
+			'beta-p2',
+			'workflows',
+			'big-w1',
+		);
+		await mkdir(alpha, { recursive: true });
+		await mkdir(betaWorkflow, { recursive: true });
+		await writeFile(path.join(alpha, 'project.json'), '{}');
+		await writeFile(path.join(betaWorkflow, 'workflow.json'), 'x'.repeat(2048));
 		git('add', '--all');
 		git(
 			'-c',
@@ -243,32 +314,52 @@ describe('Promotion Git reads at a commit', () => {
 		maxPathLength: 100,
 	};
 
+	const readTree = async (options: { limits: typeof limits; projectId?: string }) =>
+		await new PromotionsGitService(mockLogger()).readTreeAtCommit({
+			remoteUrl: pathToFileURL(repositoryFolder).href,
+			credentials: { authType: 'token', username: 'git-user', password: 'git-password' },
+			paths: {
+				rootFolder: tmpRoot,
+				repositoryFolder,
+				nextRepositoryFolder: path.join(tmpRoot, 'next'),
+				sshDir: path.join(tmpRoot, 'ssh'),
+				trashFolder: path.join(tmpRoot, 'trash'),
+			},
+			branchName: 'main',
+			environmentId: 'environment-1',
+			commitSha,
+			directory: 'n8n',
+			...options,
+		});
+
+	it('reads the slice of a project, and checks the limits only on the slice', async () => {
+		await expect(readTree({ limits })).rejects.toThrow(
+			'Package entry "projects/beta-p2/workflows/big-w1/workflow.json" exceeds the maximum allowed uncompressed size per entry',
+		);
+
+		const files = await readTree({ limits: { ...limits, maxEntries: 3 }, projectId: 'p1' });
+
+		expect([...files.keys()].sort()).toEqual([
+			'a.json',
+			'b.json',
+			'projects/alpha-p1/project.json',
+		]);
+	});
+
 	it.each([
-		{ limit: 'file count', lowered: { maxEntries: 1 }, error: 'Package contains too many entries' },
+		{
+			limit: 'file count',
+			lowered: { maxEntries: 1 },
+			error: /^Package contains too many entries$/,
+		},
 		{
 			limit: 'path length',
 			lowered: { maxPathLength: 5 },
-			error: 'Package entry path exceeds the maximum allowed length',
+			// The message names the path, so a person can find the file.
+			error: /^Package entry path "a.json" exceeds the maximum allowed length$/,
 		},
 	])('rejects a package over the $limit limit, as Apply does', async ({ lowered, error }) => {
-		await expect(
-			new PromotionsGitService(mockLogger()).readTreeAtCommit({
-				remoteUrl: pathToFileURL(repositoryFolder).href,
-				credentials: { authType: 'token', username: 'git-user', password: 'git-password' },
-				paths: {
-					rootFolder: tmpRoot,
-					repositoryFolder,
-					nextRepositoryFolder: path.join(tmpRoot, 'next'),
-					sshDir: path.join(tmpRoot, 'ssh'),
-					trashFolder: path.join(tmpRoot, 'trash'),
-				},
-				branchName: 'main',
-				environmentId: 'environment-1',
-				commitSha,
-				directory: 'n8n',
-				limits: { ...limits, ...lowered },
-			}),
-		).rejects.toThrow(error);
+		await expect(readTree({ limits: { ...limits, ...lowered } })).rejects.toThrow(error);
 	});
 });
 
@@ -333,8 +424,9 @@ describe('Promotion Git lock files left by a stopped Git process', () => {
 		const prepared = await gitService.prepareCheckoutForPromotion(operation);
 		expect(prepared.commitSha).toBe(movedSha);
 
-		await mkdir(path.join(operation.paths.repositoryFolder, 'n8n'), { recursive: true });
-		await writeFile(path.join(operation.paths.repositoryFolder, 'n8n', 'manifest.json'), '{}');
+		const projectFolder = path.join(operation.paths.repositoryFolder, 'n8n', 'projects', 'p1');
+		await mkdir(projectFolder, { recursive: true });
+		await writeFile(path.join(projectFolder, 'project.json'), '{}');
 		const { commitSha } = await gitService.commitAndPush({
 			...operation,
 			author: { name: 'n8n', email: 'n8n@example.com' },
@@ -348,6 +440,28 @@ describe('Promotion Git lock files left by a stopped Git process', () => {
 			(await remote.git.raw(['ls-remote', remote.bareDir, 'refs/heads/main'])).split('\t')[0],
 		).toBe(commitSha);
 		await expect(stat(trackingRefLock())).rejects.toMatchObject({ code: 'ENOENT' });
+	});
+
+	it('explains a push to the moved branch from the output that simple-git gives', async () => {
+		const projectFolder = path.join(operation.paths.repositoryFolder, 'n8n', 'projects', 'p1');
+		await mkdir(projectFolder, { recursive: true });
+		await writeFile(path.join(projectFolder, 'project.json'), '{}');
+
+		const error = await gitService
+			.commitAndPush({
+				...operation,
+				author: { name: 'n8n', email: 'n8n@example.com' },
+				commitMessage: 'Promote',
+				force: false,
+				stagePathspec: 'n8n',
+				onCheckoutRestored: async () => {},
+			})
+			.catch((e: unknown) => e);
+
+		expect(error).toBeInstanceOf(PromotionGitError);
+		expect((error as Error).message).toBe(
+			'The branch on the Git host has changes that n8n does not have yet. Try again to include them.',
+		);
 	});
 
 	it('removes an old lock file, so Apply and the change list read the moved branch', async () => {
@@ -379,10 +493,14 @@ describe('Promotion Git lock files left by a stopped Git process', () => {
 	it('keeps a recent lock file, which a running Git command on another main can hold', async () => {
 		await writeTrackingRefLock(0);
 
-		await expect(gitService.listBranchTree({ ...operation, pathspecs: ['n8n'] })).rejects.toThrow(
-			PromotionGitError,
-		);
+		const error = await gitService
+			.listBranchTree({ ...operation, pathspecs: ['n8n'] })
+			.catch((e: unknown) => e);
 
+		expect(error).toBeInstanceOf(PromotionGitError);
+		expect((error as Error).message).toBe(
+			'A Git lock file blocks the n8n checkout. Try again in a few minutes.',
+		);
 		await expect(stat(trackingRefLock())).resolves.toBeDefined();
 	});
 });

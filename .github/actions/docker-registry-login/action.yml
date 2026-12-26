@@ -13,15 +13,11 @@ inputs:
     description: 'Login to DockerHub'
     required: false
     default: 'false'
-  login-dhi:
-    description: 'Login to Docker Hardened Images registry (dhi.io)'
-    required: false
-    default: 'false'
   dockerhub-username:
-    description: 'DockerHub username (required if login-dockerhub or login-dhi is true)'
+    description: 'DockerHub username (required if login-dockerhub is true)'
     required: false
   dockerhub-password:
-    description: 'DockerHub password (required if login-dockerhub or login-dhi is true)'
+    description: 'DockerHub password (required if login-dockerhub is true)'
     required: false
 
 runs:
@@ -46,11 +42,3 @@ runs:
       run: |
         node .github/scripts/retry.mjs --attempts 3 --delay 10 \
           'echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin'
-
-    - name: Login to DHI Registry
-      if: inputs.login-dhi == 'true'
-      uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
-      with:
-        registry: dhi.io
-        username: ${{ inputs.dockerhub-username }}
-        password: ${{ inputs.dockerhub-password }}

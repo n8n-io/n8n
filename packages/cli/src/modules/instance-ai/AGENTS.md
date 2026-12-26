@@ -1,10 +1,10 @@
 # Instance AI backend
 
-Follow the CLI and repository instructions.
+Follow the repository instructions.
 
 ## Agents boundary
 
-- Call the focused Agent services directly. Use only the service and contract paths documented in [Agents guidance](../agents/AGENTS.md) and enforced by `agents-instance-ai-boundary`.
+- Call the focused Agent services directly. Use only the allowed service and contract paths enforced by `agents-instance-ai-boundary` (`packages/quality/policy/code-health/src/rules/agents-instance-ai-boundary.rule.ts`) and follow the responsibility split in [Agents guidance](../agents/AGENTS.md).
 - Use the public `@n8n/agents` SDK entry points. Do not import its source files.
 - Keep Assistant adapters, context presentation, required artifacts, and builder instructions here.
 - Run Agent Builder tools in the orchestrator. Keep its model policy, billing, and run telemetry here. Do not restore the builder sub-agent runtime.

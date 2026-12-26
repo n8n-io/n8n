@@ -48,7 +48,8 @@ const getProxyFromFixture = (
 	activeNode: string,
 	mode?: WorkflowExecuteMode,
 	opts?: {
-		throwOnMissingExecutionData: boolean;
+		throwOnMissingExecutionData?: boolean;
+		throwOnEvaluateExpression?: boolean;
 		connectionType?: NodeConnectionType;
 		runIndex?: number;
 		additionalKeys?: IWorkflowDataProxyAdditionalKeys;
@@ -1174,6 +1175,29 @@ describe('WorkflowDataProxy', () => {
 				expect(proxy.$fromAI('safe')).toBe('ok');
 				expect(proxy.$fromAI('evil', '', 'string', 'fallback')).toBe('fallback');
 			});
+
+			test.each(['', '   '])(
+				'ignores a wrapped query envelope when a numeric query placeholder is omitted (%j)',
+				(blank) => {
+					const wrappedOmitted = buildProxy({ query: { input: 'Search' } });
+					expect(wrappedOmitted.$fromAI('query', 'Result count', 'number', blank)).toBeUndefined();
+					expect(wrappedOmitted.$fromAI('query', 'Result count', 'Number', blank)).toBeUndefined();
+					expect(wrappedOmitted.$fromAI('query', 'Result count', 'number', 5)).toBe(5);
+					expect(wrappedOmitted.$fromAI('query', 'Result count', 'number')).toBeUndefined();
+
+					const wrappedZero = buildProxy({ query: { input: 'Search', query: 0 } });
+					expect(wrappedZero.$fromAI('query', 'Result count', 'number', blank)).toBe(0);
+
+					const wrappedFive = buildProxy({ query: { input: 'Search', query: 5 } });
+					expect(wrappedFive.$fromAI('query', 'Result count', 'number', blank)).toBe(5);
+
+					const unwrappedZero = buildProxy({ query: 0 });
+					expect(unwrappedZero.$fromAI('query', 'Result count', 'number', blank)).toBe(0);
+
+					const unwrappedJson = buildProxy({ query: { filter: 'active' } });
+					expect(unwrappedJson.$fromAI('query', 'Filter', 'json')).toEqual({ filter: 'active' });
+				},
+			);
 		});
 	});
 
@@ -1555,6 +1579,28 @@ describe('WorkflowDataProxy', () => {
 		test('should allow specifying run index', () => {
 			const itemProxy = proxy.$item(1, 0);
 			expect(itemProxy.$json.data).toBe(160);
+		});
+	});
+
+	describe('$evaluateExpression', () => {
+		const fixture = loadFixture('base');
+
+		test('should throw when disabled', () => {
+			const proxy = getProxyFromFixture(fixture.workflow, fixture.run, 'End', undefined, {
+				throwOnEvaluateExpression: true,
+			});
+			expect(() => proxy.$evaluateExpression('{{ 1 + 1 }}')).toThrow(
+				'The function "$evaluateExpression" is not available in this context',
+			);
+		});
+
+		test('should stay disabled on proxies returned by $item()', () => {
+			const proxy = getProxyFromFixture(fixture.workflow, fixture.run, 'End', undefined, {
+				throwOnEvaluateExpression: true,
+			});
+			expect(() => proxy.$item(1).$item(1).$evaluateExpression('{{ 1 + 1 }}')).toThrow(
+				'The function "$evaluateExpression" is not available in this context',
+			);
 		});
 	});
 

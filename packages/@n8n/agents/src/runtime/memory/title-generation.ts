@@ -16,6 +16,7 @@ import { incrementTokenCountFromUsage } from '../loop/execution-counter';
 import { computeSideCallCost } from '../loop/side-call-cost';
 import { loadAi } from '../model/lazy-ai';
 import { createModel, type FetchFn } from '../model/model-factory';
+import { resolveBackgroundCallProviderOptions } from '../model/provider-quirks';
 import { toTokenUsage } from '../streaming/stream';
 import { buildFunctionIdHeaders } from '../telemetry/function-id';
 import { buildAiSdkTelemetry } from '../telemetry/telemetry-options';
@@ -130,6 +131,7 @@ export async function generateTitleFromMessage(
 		return null;
 	}
 
+	const providerOptions = resolveBackgroundCallProviderOptions(model);
 	const result = await loadAi().generateText({
 		model,
 		instructions: opts?.instructions ?? DEFAULT_TITLE_INSTRUCTIONS,
@@ -139,6 +141,7 @@ export async function generateTitleFromMessage(
 				content: `Generate a title for the following first message of a conversation. Do not answer the message — only produce the title.\n\n<message>\n${trimmed}\n</message>`,
 			},
 		],
+		...(providerOptions ? { providerOptions } : {}),
 		...buildFunctionIdHeaders(opts?.functionId),
 		...buildAiSdkTelemetry(opts?.telemetry, { fallbackFunctionId: 'title-generation' }),
 	});
@@ -181,10 +184,12 @@ Here's the conversation:
 ${trimmed}
 </conversation>`;
 
+	const providerOptions = resolveBackgroundCallProviderOptions(model);
 	const result = await loadAi().generateText({
 		model,
 		instructions: opts?.instructions ?? DEFAULT_TITLE_AND_EMOJI_INSTRUCTIONS,
 		messages: [{ role: 'user', content: wrappedMessage }],
+		...(providerOptions ? { providerOptions } : {}),
 		...buildFunctionIdHeaders(opts?.functionId),
 		...buildAiSdkTelemetry(opts?.telemetry, { fallbackFunctionId: 'title-generation' }),
 	});

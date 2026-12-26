@@ -1,5 +1,6 @@
 import { chatWithAssistant } from '@/features/ai/assistant/assistant.api';
-import { type VIEWS, EDITABLE_CANVAS_VIEWS } from '@/app/constants';
+import { EDITABLE_CANVAS_VIEWS } from '@/app/constants';
+import type { VIEWS } from '@n8n/frontend-constants/views';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
 import { ASSISTANT_ENABLED_VIEWS } from './constants';
 import { STORES } from '@n8n/stores';

@@ -2,6 +2,7 @@ import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { captureException } from '@sentry/vue';
 import type { BaseTextKey } from '@n8n/i18n';
+import { shouldReportError } from '@/app/plugins/sentry';
 
 export interface ErrorHandlerOptions {
 	/** Source identifier for Sentry tags (e.g., 'ai-builder', 'workflow-editor') */
@@ -36,12 +37,14 @@ export function useErrorHandler(options: ErrorHandlerOptions) {
 
 		console.error(`[${options.source}${context ? ` - ${context}` : ''}]`, error);
 
-		captureException(error, {
-			tags: {
-				source: options.source,
-				context,
-			},
-		});
+		if (shouldReportError(error)) {
+			captureException(error, {
+				tags: {
+					source: options.source,
+					context,
+				},
+			});
+		}
 
 		const title =
 			errorOptions?.title ?? (options.titleKey ? i18n.baseText(options.titleKey) : 'Error');

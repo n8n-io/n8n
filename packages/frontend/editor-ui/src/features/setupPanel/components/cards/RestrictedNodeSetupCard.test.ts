@@ -9,6 +9,12 @@ import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { nodeViewEventBus } from '@/app/event-bus';
 import type { INodeUi } from '@/Interface';
 import type { TypeRestriction } from '@n8n/frontend-module-type-availability-policies';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+
+const { track } = vi.hoisted(() => ({ track: vi.fn() }));
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
 
 vi.mock('@/app/components/NodeIcon.vue', () => ({
 	default: {
@@ -71,6 +77,18 @@ describe('RestrictedNodeSetupCard', () => {
 
 		expect(onReplaceNode).toHaveBeenCalledWith('gmail-1');
 		nodeViewEventBus.off('replaceNode', onReplaceNode);
+	});
+
+	it('reports a replace from the setup panel with the scope of the restriction', async () => {
+		track.mockClear();
+		const { getByTestId } = render();
+
+		await userEvent.click(getByTestId('setup-card-replace-node'));
+
+		expect(track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_CLICKED_REPLACE_RESTRICTED_NODE,
+			{ scope: 'instance', source: 'setup_panel' },
+		);
 	});
 
 	it('offers only the contact action on a read-only canvas', () => {

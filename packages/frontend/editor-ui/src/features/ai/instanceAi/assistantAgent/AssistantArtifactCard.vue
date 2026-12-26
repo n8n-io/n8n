@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue';
 
-import { formatArtifactMetadata } from '@/features/ai/instanceAi/artifactCardMetadata';
 import { useArtifactThread } from '@/features/ai/instanceAi/artifactThread';
 import ArtifactCard from '@/features/ai/instanceAi/components/ArtifactCard.vue';
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
@@ -18,12 +17,8 @@ const artifact = computed(() => cards?.value.get(props.toolCall.toolCallId));
 const entry = computed(() =>
 	artifact.value ? thread.producedArtifacts.get(artifact.value.resourceId) : undefined,
 );
-const metadata = computed(() =>
-	formatArtifactMetadata(
-		props.toolCall.endTime === undefined
-			? undefined
-			: new Date(props.toolCall.endTime).toISOString(),
-	),
+const completedAt = computed(() =>
+	props.toolCall.endTime === undefined ? undefined : new Date(props.toolCall.endTime).toISOString(),
 );
 </script>
 
@@ -35,6 +30,6 @@ const metadata = computed(() =>
 		:resource-id="artifact.resourceId"
 		:project-id="artifact.projectId"
 		:archived="entry?.archived"
-		:metadata="metadata"
+		:completed-at="completedAt"
 	/>
 </template>

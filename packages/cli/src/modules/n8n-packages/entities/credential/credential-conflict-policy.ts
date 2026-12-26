@@ -37,9 +37,8 @@ export type UpdatableCredential = Pick<
 >;
 
 /**
- * Whether a matched destination credential is in the update scope of the conflict policy. Any
- * other match is only bound: it never changes and never blocks. A match in scope also needs
- * `credential:update`, else it blocks: see `CredentialImporter`.
+ * Only a destination project can change its own credentials. Other matches only bind.
+ * CredentialImporter checks the permission for each operation.
  */
 export function isUpdateCandidate(
 	credential: UpdatableCredential,
@@ -194,17 +193,21 @@ export function credentialConflicts(
 }
 
 /**
- * The destination credentials that the import writes, each with the package credentials that
- * resolve to it. Only `overwrite` writes. Divergence blocks the import, so all entries of one
- * destination write the same payload.
+ * Every destination credential that the import saves, grouped by destination: the updates under
+ * `overwrite`, plus the selected credential updates under any policy.
  */
 export function plannedCredentialUpdates(
 	policy: CredentialConflictPolicy,
-	plans: Array<Pick<CredentialImportPlan, 'updates'>>,
+	plans: Array<
+		Pick<CredentialImportPlan, 'updates'> & Partial<Pick<CredentialImportPlan, 'selected'>>
+	>,
 ): Map<string, CredentialUpdateCandidate[]> {
-	if (policy !== CredentialConflictPolicy.Overwrite) return new Map();
-
-	return groupByTarget(plans.flatMap(({ updates }) => updates));
+	return groupByTarget([
+		...(policy === CredentialConflictPolicy.Overwrite
+			? plans.flatMap(({ updates }) => updates)
+			: []),
+		...plans.flatMap(({ selected }) => selected?.updates ?? []),
+	]);
 }
 
 /**

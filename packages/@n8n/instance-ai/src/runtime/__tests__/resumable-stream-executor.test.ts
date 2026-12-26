@@ -100,6 +100,21 @@ describe('normalizeStreamSource', () => {
 		await expect(source.text).resolves.toBe('Hello');
 	});
 
+	it('keeps the text of each native step apart', async () => {
+		const source = normalizeStreamSource({
+			runId: 'agent-run-1',
+			stream: readableFromChunks([
+				textChunk('Saving the fix now.'),
+				{ type: 'finish-step' },
+				{ type: 'start-step' },
+				textChunk('The fix is saved.'),
+			]),
+			getState: vi.fn(),
+		});
+
+		await expect(source.text).resolves.toBe('Saving the fix now.\n\nThe fix is saved.');
+	});
+
 	it('handles native stream errors when the caller does not read text', async () => {
 		const error = new Error('Connection closed');
 		const source = normalizeStreamSource({

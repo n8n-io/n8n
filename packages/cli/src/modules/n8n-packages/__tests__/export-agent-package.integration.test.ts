@@ -1,3 +1,4 @@
+import { ModuleRegistry } from '@n8n/backend-common';
 import { AgentJsonConfigSchema } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
@@ -16,6 +17,7 @@ import { AgentVersionSkillDependency } from '@/modules/agents/entities/agent-ver
 import type { Agent } from '@/modules/agents/entities/agent.entity';
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
 import { AgentHistory } from '@/modules/agents/entities/agent-history.entity';
+import { AgentTaskSnapshot } from '@/modules/agents/entities/agent-task-snapshot.entity';
 import { AgentTaskSnapshotRepository } from '@/modules/agents/repositories/agent-task-snapshot.repository';
 import { AgentTaskRepository } from '@/modules/agents/repositories/agent-task.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
@@ -47,8 +49,11 @@ import { PackageImportConfig } from '../n8n-packages.config';
 import { ExportVersionPolicy } from '../n8n-packages.types';
 import type { ManifestEntry, PackageManifest } from '../spec/manifest.schema';
 import { serializedAgentSchema, type SerializedAgent } from '../spec/serialized/agent.schema';
-import { serializedSkillSchema } from '../spec/serialized/skill.schema';
-import { SkillExporter } from '../entities/skill/skill.exporter';
+import {
+	skillContentSchema,
+	serializedVersionedSkillSchema,
+} from '../spec/serialized/skill-snapshot.schema';
+import { SkillExporter, type SkillExportRequest } from '../entities/skill/skill.exporter';
 import { looseAgentsFixture } from './fixtures/agent-package-fixtures';
 import { streamToBuffer } from './utils/tar-support';
 
@@ -59,7 +64,12 @@ const parser = new N8nPackageParser(
 	mock<CredentialTypes>(),
 );
 const limits = new PackageImportConfig();
-const sources: Array<{ agent: Agent; draft: SerializedAgent; published: SerializedAgent }> = [];
+const sources: {
+	agent: Agent;
+	draft: SerializedAgent;
+	published: SerializedAgent;
+	draftSkillVersionId: string;
+}[] = [];
 let project: Project;
 let owner: User;
 let exporter: AgentExporter;
@@ -77,7 +87,9 @@ async function readSourceRecords() {
 			.getRepository(AgentHistory)
 			.find({ order: { versionId: 'ASC' } }),
 		taskRepository.find({ order: { id: 'ASC' } }),
-		taskSnapshotRepository.find({ order: { versionId: 'ASC', taskId: 'ASC' } }),
+		Container.get(DataSource)
+			.getRepository(AgentTaskSnapshot)
+			.find({ order: { versionId: 'ASC', taskId: 'ASC' } }),
 		// The skill rows of the agents, so an export that changes them fails too.
 		readSkillTables(),
 		manager.find(AgentSkillDependency, { order: { agentId: 'ASC', skillId: 'ASC' } }),
@@ -91,6 +103,7 @@ beforeAll(async () => {
 	await testModules.loadModules(['skills', 'agents', 'n8n-packages']);
 	await testDb.init();
 	registerSkillUsage();
+	Container.get(ModuleRegistry).settings.set('agents', { enabled: true });
 	agentRepository = Container.get(AgentRepository);
 	historyRepository = Container.get(AgentHistoryRepository);
 	taskRepository = Container.get(AgentTaskRepository);
@@ -104,9 +117,9 @@ beforeAll(async () => {
 		// A skill of a saved agent is a skill of the skills module: it has its own id, no
 		// `enabled` flag on the ref, and no `allowedTools`.
 		const skillId = `${draft.id}_skill`;
-		const { skill: draftSkill, frontmatter } = serializedSkillSchema.parse(
-			fixture.files[`skills/${skillId}/skill.json`],
-		);
+		const {
+			snapshots: [{ skill: draftSkill, frontmatter }],
+		} = serializedVersionedSkillSchema.parse(fixture.files[`project/skills/${skillId}/skill.json`]);
 		draft.config = {
 			...AgentJsonConfigSchema.parse(draft.config),
 			skills: [{ type: 'skill', id: skillId }],
@@ -124,7 +137,11 @@ beforeAll(async () => {
 			projectId: project.id,
 			content: toSkillContent(publishedSkill, frontmatter),
 		});
-		await createSkillVersion(skillId, toSkillContent(draftSkill, frontmatter));
+		published.config.skills = [{ type: 'skill', id: skillId, versionId: publishedSkillVersionId }];
+		const { versionId: draftSkillVersionId } = await createSkillVersion(
+			skillId,
+			toSkillContent(draftSkill, frontmatter),
+		);
 		published.tools.shared_tool.code = 'throw new Error("Published tool must not run");';
 		published.tasks[`${entry.id}_task`] = {
 			name: 'Published schedule',
@@ -171,14 +188,21 @@ beforeAll(async () => {
 				taskId,
 				enabled: false,
 				...task,
+				timezone: task.timezone ?? null,
 			})),
+			{},
 		);
 		await agentRepository.setActiveVersionFenced(
 			agent.id,
 			agent.publicationRevision,
 			history.versionId,
 		);
-		sources.push({ agent: (await agentRepository.findById(agent.id))!, draft, published });
+		sources.push({
+			agent: (await agentRepository.findById(agent.id))!,
+			draft,
+			published,
+			draftSkillVersionId,
+		});
 	}
 });
 
@@ -191,6 +215,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+	delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
 	await rm(directory, { recursive: true, force: true });
 });
 
@@ -210,7 +235,7 @@ it.each([
 		const archive = new TarPackageWriter();
 		const loose = new DirectoryPackageWriter(directory);
 		const entries: ManifestEntry[] = [];
-		const skillUsers: Array<{ agentId: string; projectId: string; skillIds: string[] }> = [];
+		const skillUsers: SkillExportRequest['agents'] = [];
 		for (const { agent } of sources) {
 			const snapshot = (await exporter.prepare(agent, policy))!;
 			expect(snapshot.projectId).toBe(project.id);
@@ -218,14 +243,13 @@ it.each([
 			expect(await exporter.write(snapshot, loose, prefix)).toEqual(entry);
 			entries.push(entry);
 			skillUsers.push({
-				agentId: agent.id,
 				projectId: project.id,
-				skillIds: (snapshot.content.config?.skills ?? []).map(({ id }) => id),
+				skills: snapshot.content.config?.skills ?? [],
 			});
 		}
 		const projectTargetsById = prefix ? new Map([[project.id, prefix]]) : undefined;
 		const skillExporter = Container.get(SkillExporter);
-		const skillEntries = await skillExporter.export({
+		const skillExport = await skillExporter.export({
 			user: owner,
 			writer: archive,
 			agents: skillUsers,
@@ -238,11 +262,11 @@ it.each([
 				agents: skillUsers,
 				projectTargetsById,
 			}),
-		).toEqual(skillEntries);
+		).toEqual(skillExport);
 		const manifest: PackageManifest = {
 			...looseAgentsFixture().manifest,
 			agents: entries,
-			skills: skillEntries,
+			skills: skillExport.entries,
 			requirements: undefined,
 			projects: prefix ? [{ id: project.id, name: project.name, target: prefix }] : undefined,
 		};
@@ -277,18 +301,29 @@ it.each([
 				},
 			});
 		}
-		// Every policy exports the latest saved skill version, with its frontmatter.
 		const skills = await parser.getSkills(archiveReader);
 		expect(await parser.getSkills(directoryReader)).toEqual(skills);
-		expect(skillEntries.every(({ target }) => target.startsWith(`${basePrefix}skills/`))).toBe(
-			true,
-		);
+		expect(
+			skillExport.entries.every(({ target }) =>
+				target.startsWith(`${prefix || 'project'}/skills/`),
+			),
+		).toBe(true);
 		expect(skills).toEqual(
-			sources.map(({ agent }) => ({
+			sources.map(({ agent, published, draftSkillVersionId }) => ({
 				id: `${agent.id}_skill`,
 				scope: 'project',
-				skill: expect.objectContaining({ instructions: 'Read references/guide.md.' }),
-				frontmatter: { license: 'MIT' },
+				...(prefix ? { sourceProjectId: project.id } : {}),
+				...(selected === 'draft' ? { currentVersionId: draftSkillVersionId } : {}),
+				snapshots: [
+					{
+						versionId:
+							selected === 'draft' ? draftSkillVersionId : published.config!.skills![0].versionId,
+						skill: expect.objectContaining({
+							instructions: selected === 'draft' ? 'Read references/guide.md.' : 'Published skill',
+						}),
+						frontmatter: { license: 'MIT' },
+					},
+				],
 			})),
 		);
 		expect(await readSourceRecords()).toEqual(before);
@@ -304,13 +339,17 @@ it('exports a skill whose ID contains hyphens', async () => {
 		content: toSkillContent(body),
 	});
 	const writer = new DirectoryPackageWriter(directory);
-	const entries = await Container.get(SkillExporter).export({
+	const { entries } = await Container.get(SkillExporter).export({
 		user: owner,
 		writer,
-		agents: [{ agentId: sources[0].agent.id, projectId: project.id, skillIds: ['release-notes'] }],
+		agents: [{ projectId: project.id, skills: [{ id: 'release-notes' }] }],
 	});
 	expect(entries).toEqual([
-		{ id: 'release-notes', name: 'Release notes', target: 'skills/release-notes-release-notes' },
+		{
+			id: 'release-notes',
+			name: 'Release notes',
+			target: 'project/skills/release-notes-release-notes',
+		},
 	]);
 	await deleteSkill('release-notes');
 });
@@ -321,6 +360,46 @@ it('rejects a stale draft through the definition service', async () => {
 		ConflictError,
 	);
 });
+
+it.each([
+	{ versionPolicy: ExportVersionPolicy.Latest, preview: true, pinned: false },
+	{ versionPolicy: ExportVersionPolicy.PublishedStrict, preview: true, pinned: true },
+	{ versionPolicy: ExportVersionPolicy.PublishedStrict, preview: false, pinned: false },
+])(
+	'writes format 1 for $versionPolicy with preview $preview (pinned: $pinned)',
+	async ({ versionPolicy, preview, pinned }) => {
+		if (preview) process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
+		const agent = sources[0].agent;
+		const writer = new CapturingWriter();
+		const { manifest } = await Container.get(N8nPackagesService).exportPackageToWriter(
+			{ user: owner, agentIds: [agent.id], versionPolicy },
+			writer,
+		);
+
+		// Without the preview flag, the published version follows the latest Skill version.
+		expect(manifest.packageFormatVersion).toBe('1');
+		expect(manifest.skills).toEqual([expect.objectContaining({ id: `${agent.id}_skill` })]);
+		const skillFile = writer.files.find(({ path }) => path.endsWith('/skill.json'));
+		const metadata = writer.files.find(({ path }) => path.endsWith('/skill-metadata.json'));
+		const exportedSkill = skillContentSchema.parse(JSON.parse(skillFile!.content));
+		const versionId = pinned
+			? sources[0].published.config!.skills![0].versionId
+			: sources[0].draftSkillVersionId;
+		expect(exportedSkill.snapshots.map((snapshot) => snapshot.versionId)).toEqual([versionId]);
+		expect(JSON.parse(metadata!.content)).toEqual({
+			id: `${agent.id}_skill`,
+			...(preview ? { availableToAssistant: false, availableToMCP: false } : {}),
+			...(pinned ? {} : { currentVersionId: versionId }),
+		});
+		const agentFile = writer.files.find(({ path }) => path.endsWith('/agent.json'));
+		const exportedAgent = serializedAgentSchema.parse(JSON.parse(agentFile!.content));
+		expect(exportedAgent.config?.skills).toEqual([
+			pinned
+				? { type: 'skill', id: `${agent.id}_skill`, versionId }
+				: { type: 'skill', id: `${agent.id}_skill` },
+		]);
+	},
+);
 
 it('exports channels without credential IDs and requires no channel-only credential', async () => {
 	const model = await saveCredential(

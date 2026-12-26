@@ -8,6 +8,7 @@ import { AiPreference } from '../entities';
 import { BaseRepository } from './base-repository';
 import type { OperationContext } from '../services/transaction';
 import { TransactionRunner } from '../services/transaction';
+import { chunkIds } from '../utils/chunk-ids';
 import { escapeLike, LIKE_ESCAPE_CLAUSE } from '../utils/escape-like';
 import { isUniqueConstraintError } from '../utils/is-unique-constraint-error';
 
@@ -153,11 +154,16 @@ export class AiPreferenceRepository extends BaseRepository<AiPreference> {
 	}
 
 	async findByIdsWithRelations(ids: string[], ctx: OperationContext = {}): Promise<AiPreference[]> {
-		if (ids.length === 0) return [];
-		return await this.managerFor(ctx).find(AiPreference, {
-			where: { id: In(ids) },
-			relations: RELATIONS,
-		});
+		const rows: AiPreference[] = [];
+		for (const chunk of chunkIds(ids)) {
+			rows.push(
+				...(await this.managerFor(ctx).find(AiPreference, {
+					where: { id: In(chunk) },
+					relations: RELATIONS,
+				})),
+			);
+		}
+		return rows;
 	}
 
 	/** No visibility filter. The service authorizes the row before it returns or acts on it. */

@@ -1,21 +1,29 @@
-import { mockInstance, testDb } from '@n8n/backend-test-utils';
-import type { PolicyRule } from '@n8n/api-types';
+import {
+	createTeamProject,
+	getPersonalProject,
+	mockInstance,
+	testDb,
+} from '@n8n/backend-test-utils';
+import type { PolicyRule, TypeProjectAccessResponse } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { UninstalledCommunityNodes } from '@/modules/type-availability-policies/community-node-types';
 import { NODE_TYPES_KIND } from '@/modules/type-availability-policies/constants';
 import { HiddenNodeTypes } from '@/modules/type-availability-policies/hidden-node-types';
 import { TypeAvailabilityPolicyService } from '@/modules/type-availability-policies/type-availability-policy.service';
 import { NodeTypes } from '@/node-types';
-import { createMember, createOwner } from '@test-integration/db/users';
+import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
+import { createMember, createOwner, createUser } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 
 import { fakeResolveBaseName } from './shared/workflow-index';
 
 const nodeTypes = mockInstance(NodeTypes);
 const hiddenNodeTypes = mockInstance(HiddenNodeTypes);
+const uninstalledCommunityNodes = mockInstance(UninstalledCommunityNodes);
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['type-availability-policies'],
@@ -73,6 +81,7 @@ afterAll(() => {
 
 beforeEach(() => {
 	hiddenNodeTypes.get.mockResolvedValue(new Set());
+	uninstalledCommunityNodes.list.mockClear().mockResolvedValue([]);
 	nodeTypes.getKnownTypes.mockReturnValue(knownTypes([SLACK, NOTION, GMAIL]));
 	nodeTypes.resolveBaseName.mockImplementation((name) => ({
 		baseName: name,
@@ -191,6 +200,7 @@ describe('GET /node-type-policies/instance/access', () => {
 				access: 'allow',
 				matchedRuleId: null,
 			})),
+			uninstalledCommunityTypes: [],
 		});
 	});
 
@@ -214,12 +224,60 @@ describe('GET /node-type-policies/instance/access', () => {
 				{ name: NOTION, access: 'delegate', matchedRuleId: 'delegate-notion' },
 				{ name: GMAIL, access: 'allow', matchedRuleId: null },
 			],
+			uninstalledCommunityTypes: [],
 		});
 
 		const write = await agent
 			.put(`${NODE_ROUTE}/instance`)
 			.send({ rules: [], defaultAction: 'allow', version: response.body.data.version });
 		expect(write.statusCode).toBe(200);
+	});
+});
+
+describe('GET /node-type-policies/instance/access with community nodes that are not installed', () => {
+	const BROWSERLESS = 'n8n-nodes-browserless.browserless';
+
+	test('lists a catalog node apart from the installed types, with the access that a rule gives it', async () => {
+		uninstalledCommunityNodes.list.mockResolvedValue([
+			{ name: BROWSERLESS, displayName: 'Browserless', iconUrl: 'https://cdn.example.com/b.svg' },
+		]);
+		await putInstancePolicy(NODE_ROUTE, [
+			{ id: 'deny-browserless', action: 'deny', selector: { kind: 'name', value: BROWSERLESS } },
+		]);
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.get(`${NODE_ROUTE}/instance/access`)
+			.query({ includeUninstalledCommunityTypes: 'true' });
+
+		expect(response.statusCode).toBe(200);
+		expect(uninstalledCommunityNodes.list).toHaveBeenCalledWith(new Set([SLACK, NOTION, GMAIL]));
+		expect(response.body.data.types.map(({ name }: { name: string }) => name)).toEqual([
+			SLACK,
+			NOTION,
+			GMAIL,
+		]);
+		expect(response.body.data.uninstalledCommunityTypes).toEqual([
+			{
+				name: BROWSERLESS,
+				access: 'deny',
+				matchedRuleId: 'deny-browserless',
+				displayName: 'Browserless',
+				iconUrl: 'https://cdn.example.com/b.svg',
+			},
+		]);
+	});
+
+	test('reads no catalog when the request does not ask for it', async () => {
+		uninstalledCommunityNodes.list.mockResolvedValue([
+			{ name: BROWSERLESS, displayName: 'Browserless' },
+		]);
+
+		const response = await testServer.authAgentFor(owner).get(`${NODE_ROUTE}/instance/access`);
+
+		expect(response.statusCode).toBe(200);
+		expect(uninstalledCommunityNodes.list).not.toHaveBeenCalled();
+		expect(response.body.data.uninstalledCommunityTypes).toEqual([]);
 	});
 });
 
@@ -521,5 +579,274 @@ describe('PATCH /instance/access', () => {
 			version: attached.body.data.version,
 			rules: [],
 		});
+	});
+});
+
+describe('PATCH /instance/access returns the access of the version that it wrote', () => {
+	const BROWSERLESS = 'n8n-nodes-browserless.browserless';
+
+	const readAccess = async (route: string, query: Record<string, string> = {}): Promise<unknown> =>
+		(await testServer.authAgentFor(owner).get(`${route}/instance/access`).query(query)).body.data;
+
+	test.each([
+		[NODE_ROUTE, SLACK],
+		[CREDENTIAL_ROUTE, 'slackApi'],
+	])('%s/instance/access returns what a read after the write returns', async (route, type) => {
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`${route}/instance/access`)
+			.send({ changes: [{ type, access: 'deny' }], version: 0 });
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.access.version).toBe(response.body.data.version);
+		expect(response.body.data.access).toEqual(await readAccess(route));
+	});
+
+	test.each([
+		[NODE_ROUTE, SLACK],
+		[CREDENTIAL_ROUTE, 'slackApi'],
+	])(
+		'%s/instance/access returns what a read returns after a save that updates the policy',
+		async (route, type) => {
+			const first = await testServer
+				.authAgentFor(owner)
+				.patch(`${route}/instance/access`)
+				.send({ changes: [{ type, access: 'deny' }], version: 0 });
+			expect(first.statusCode).toBe(200);
+
+			const response = await testServer
+				.authAgentFor(owner)
+				.patch(`${route}/instance/access`)
+				.send({ changes: [{ type, access: 'allow' }], version: first.body.data.version });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data.version).toBe(first.body.data.version + 1);
+			expect(response.body.data.access.version).toBe(response.body.data.version);
+			expect(response.body.data.access).toEqual(await readAccess(route));
+		},
+	);
+
+	test.each([
+		[NODE_ROUTE, SLACK],
+		[CREDENTIAL_ROUTE, 'slackApi'],
+	])(
+		'%s/instance/access returns the access of the read version when nothing changes',
+		async (route, type) => {
+			const response = await testServer
+				.authAgentFor(owner)
+				.patch(`${route}/instance/access`)
+				.send({ changes: [{ type, access: 'inherit' }], version: 0 });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data.version).toBe(0);
+			expect(response.body.data.access).toEqual(await readAccess(route));
+		},
+	);
+
+	test('lists the community nodes that are not installed when the request asks for them', async () => {
+		uninstalledCommunityNodes.list.mockResolvedValue([
+			{ name: BROWSERLESS, displayName: 'Browserless' },
+		]);
+		const query = { includeUninstalledCommunityTypes: 'true' };
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`${NODE_ROUTE}/instance/access`)
+			.query(query)
+			.send({ changes: [{ type: SLACK, access: 'deny' }], version: 0 });
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.access.uninstalledCommunityTypes).toEqual([
+			{ name: BROWSERLESS, access: 'allow', matchedRuleId: null, displayName: 'Browserless' },
+		]);
+		expect(response.body.data.access).toEqual(await readAccess(NODE_ROUTE, query));
+	});
+
+	test('reads no catalog when the request does not ask for it', async () => {
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`${NODE_ROUTE}/instance/access`)
+			.send({ changes: [{ type: SLACK, access: 'deny' }], version: 0 });
+
+		expect(response.statusCode).toBe(200);
+		expect(uninstalledCommunityNodes.list).not.toHaveBeenCalled();
+		expect(response.body.data.access.uninstalledCommunityTypes).toEqual([]);
+	});
+
+	test('keeps a row for a hidden node type that the write names', async () => {
+		hiddenNodeTypes.get.mockResolvedValue(new Set([GMAIL]));
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`${NODE_ROUTE}/instance/access`)
+			.send({ changes: [{ type: GMAIL, access: 'deny' }], version: 0 });
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.access.types.map(({ name }: { name: string }) => name)).toEqual([
+			SLACK,
+			NOTION,
+			GMAIL,
+		]);
+	});
+});
+
+describe('GET /project-access', () => {
+	const NOTION_TRIGGER = 'n8n-nodes-base.notionTrigger';
+	const ANTHROPIC = '@n8n/n8n-nodes-langchain.lmChatAnthropic';
+	const NODE_TYPES = [SLACK, NOTION, NOTION_TRIGGER, ANTHROPIC];
+
+	const rule = (id: string, action: 'allow' | 'deny', value: string): PolicyRule => ({
+		id,
+		action,
+		selector: { kind: 'name', value },
+	});
+
+	async function putProjectPolicy(
+		kind: 'node' | 'credential',
+		projectId: string,
+		rules: PolicyRule[],
+	) {
+		const response = await testServer
+			.authAgentFor(owner)
+			.put(`/projects/${projectId}/${kind}-type-policies/project`)
+			.send({ rules, defaultAction: 'allow', version: 0 });
+		expect(response.statusCode).toBe(200);
+	}
+
+	const requestProjectAccess = (route: string, query: { name?: string }, user = owner) =>
+		testServer.authAgentFor(user).get(`${route}/project-access`).query(query);
+
+	async function projectAccess(route: string, name: string) {
+		const response = await requestProjectAccess(route, { name });
+		expect(response.statusCode).toBe(200);
+		return response.body.data as TypeProjectAccessResponse;
+	}
+
+	const accessOf = (response: TypeProjectAccessResponse, projectId: string) =>
+		response.projects.find((project) => project.projectId === projectId);
+
+	beforeEach(() => {
+		nodeTypes.getKnownTypes.mockReturnValue(knownTypes(NODE_TYPES));
+		// The unknown-name check reads this registry; the mock above does not reach it.
+		Object.defineProperty(Container.get(LoadNodesAndCredentials), 'knownNodes', {
+			configurable: true,
+			value: knownTypes(NODE_TYPES),
+		});
+	});
+
+	afterEach(() => {
+		delete (Container.get(LoadNodesAndCredentials) as { knownNodes?: unknown }).knownNodes;
+	});
+
+	test('an instance deny locks the type in every team project, even with a project allow', async () => {
+		const projects = await Promise.all(
+			Array.from({ length: 9 }, async (_, i) => await createTeamProject(`Team ${i}`)),
+		);
+		await putInstancePolicy(NODE_ROUTE, [rule('i1', 'deny', NOTION_TRIGGER)]);
+		await putProjectPolicy('node', projects[0].id, [rule('p1', 'allow', NOTION_TRIGGER)]);
+
+		const response = await projectAccess(NODE_ROUTE, NOTION_TRIGGER);
+
+		expect(response.instance).toEqual({
+			name: NOTION_TRIGGER,
+			access: 'deny',
+			matchedRuleId: 'i1',
+		});
+		for (const project of projects) {
+			expect(accessOf(response, project.id)).toEqual({
+				projectId: project.id,
+				access: 'deny',
+				source: 'instance-lock',
+			});
+		}
+	});
+
+	test('a project deny shows as set by the project; the others follow the instance', async () => {
+		const restricting = await createTeamProject('Restricting');
+		const other = await createTeamProject('Other');
+		await putProjectPolicy('node', restricting.id, [rule('p1', 'deny', NOTION)]);
+
+		const response = await projectAccess(NODE_ROUTE, NOTION);
+
+		expect(accessOf(response, restricting.id)).toMatchObject({ access: 'deny', source: 'project' });
+		expect(accessOf(response, other.id)).toMatchObject({ access: 'allow', source: 'instance' });
+	});
+
+	test('leaves out a personal project', async () => {
+		const personal = await getPersonalProject(owner);
+
+		const response = await projectAccess(NODE_ROUTE, NOTION);
+
+		expect(accessOf(response, personal.id)).toBeUndefined();
+	});
+
+	test('a credential extends deny locks the credentials that extend it', async () => {
+		const project = await createTeamProject('Credentials');
+		await putInstancePolicy(CREDENTIAL_ROUTE, [
+			{ id: 'i1', action: 'deny', selector: { kind: 'extends', value: 'oAuth2Api' } },
+		]);
+
+		const response = await projectAccess(CREDENTIAL_ROUTE, 'googleSheetsOAuth2Api');
+
+		expect(accessOf(response, project.id)).toMatchObject({
+			access: 'deny',
+			source: 'instance-lock',
+		});
+	});
+
+	test('accepts a node name with a slash', async () => {
+		const project = await createTeamProject('Slash');
+		await putProjectPolicy('node', project.id, [rule('p1', 'deny', ANTHROPIC)]);
+
+		const response = await projectAccess(NODE_ROUTE, ANTHROPIC);
+
+		expect(accessOf(response, project.id)).toMatchObject({ access: 'deny', source: 'project' });
+	});
+
+	test.each([
+		{ route: NODE_ROUTE, name: 'n8n-nodes-base.doesNotExist' },
+		{ route: NODE_ROUTE, name: 'slackApi' },
+		{ route: CREDENTIAL_ROUTE, name: SLACK },
+		{ route: NODE_ROUTE, name: 'toString' },
+		{ route: CREDENTIAL_ROUTE, name: 'toString' },
+	])('$route/project-access returns 404 for the unknown name $name', async ({ route, name }) => {
+		expect((await requestProjectAccess(route, { name })).statusCode).toBe(404);
+	});
+
+	test.each([
+		{ case: 'no name', query: {} },
+		{ case: 'an empty name', query: { name: '' } },
+		{ case: 'a name over 255 characters', query: { name: 'x'.repeat(256) } },
+	])('returns 400 for $case', async ({ query }) => {
+		expect((await requestProjectAccess(NODE_ROUTE, query)).statusCode).toBe(400);
+	});
+
+	test.each([
+		{ route: NODE_ROUTE, name: SLACK, otherScope: 'credentialTypePolicy:manage' },
+		{ route: CREDENTIAL_ROUTE, name: 'slackApi', otherScope: 'nodeTypePolicy:manage' },
+	])(
+		'$route/project-access rejects a user with only $otherScope with 403',
+		async ({ route, name, otherScope }) => {
+			const role = await createCustomRoleWithScopeSlugs([otherScope], { roleType: 'global' });
+			const user = await createUser({ role });
+
+			expect((await requestProjectAccess(route, { name }, user)).statusCode).toBe(403);
+		},
+	);
+
+	test.each([
+		{ route: NODE_ROUTE, name: SLACK },
+		{ route: CREDENTIAL_ROUTE, name: 'slackApi' },
+	])('$route/project-access rejects a member with 403', async ({ route, name }) => {
+		expect((await requestProjectAccess(route, { name }, member)).statusCode).toBe(403);
+	});
+
+	test.each([
+		{ route: NODE_ROUTE, name: SLACK },
+		{ route: CREDENTIAL_ROUTE, name: 'slackApi' },
+	])('$route/project-access rejects an owner with 403 when unlicensed', async ({ route, name }) => {
+		testServer.license.disable(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES);
+
+		expect((await requestProjectAccess(route, { name })).statusCode).toBe(403);
 	});
 });

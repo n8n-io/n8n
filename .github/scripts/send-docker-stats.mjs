@@ -75,7 +75,10 @@ if (dockerManifest) {
 
 	if (dockerManifest.buildDurationMs != null) {
 		metrics.push(
-			metric('docker-build-duration', dockerManifest.buildDurationMs / 1000, 's', { platform }),
+			metric('docker-build-duration', dockerManifest.buildDurationMs / 1000, 's', {
+				platform,
+				image: process.env.DOCKER_BUILD_TARGET ?? 'combined',
+			}),
 		);
 	}
 }

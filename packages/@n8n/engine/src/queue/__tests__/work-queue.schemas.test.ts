@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import { orchestrationMessageSchema, stepMessageSchema } from '../work-queue.schemas';
 import type { OrchestrationMessage, StepMessage } from '../work-queue.types';
@@ -14,6 +14,7 @@ describe('orchestrationMessageSchema', () => {
 	it.each<OrchestrationMessage>([
 		{ type: 'execution:enqueued', executionId: 'exec-1' },
 		{ type: 'step:settled', executionId: 'exec-1', stepId: 'step-1' },
+		{ type: 'round:recorded', executionId: 'exec-1', stepId: 'step-1' },
 	])('accepts a $type message', (message) => {
 		expect(orchestrationMessageSchema.parse(message)).toEqual(message);
 	});
@@ -22,6 +23,7 @@ describe('orchestrationMessageSchema', () => {
 		['a step message', { type: 'step:ready', executionId: 'exec-1', stepId: 'step-1' }],
 		['an empty execution id', { type: 'execution:enqueued', executionId: '' }],
 		['a settled step without a step id', { type: 'step:settled', executionId: 'exec-1' }],
+		['a recorded round without a step id', { type: 'round:recorded', executionId: 'exec-1' }],
 		['a value that is not an object', 'exec-1'],
 	])('rejects %s', (_case, message) => {
 		expect(orchestrationMessageSchema.safeParse(message).success).toBe(false);

@@ -33,7 +33,9 @@ export class Example1790000000000 implements ReversibleMigration {
 		${up}
 	}
 
-	async down() {}
+	async down(context: MigrationContext) {
+		context.logger.debug('rollback');
+	}
 }
 `;
 }
@@ -484,6 +486,68 @@ describe('MigrationConventionsRule', () => {
 			expect(violations.map((v) => v.message.split('. ')[0])).toEqual([
 				'Column `id` chains `.notNull` with `.primary`',
 			]);
+		});
+	});
+
+	describe('extended migration conventions', () => {
+		it('flags class name timestamp mismatch and empty down() on ReversibleMigration', async () => {
+			const content = `import type { MigrationContext, ReversibleMigration } from '../migration-types';
+export class WrongSuffix1790000000001 implements ReversibleMigration {
+	async up(_context: MigrationContext) {}
+	async down() {}
+}`;
+			const violations = await analyzeAdded(content);
+			expect(violations.map((v) => v.message)).toEqual(
+				expect.arrayContaining([
+					expect.stringContaining('does not end with the filename timestamp'),
+					expect.stringContaining('Empty `down()` method'),
+				]),
+			);
+		});
+
+		it('flags queryRunner.query, queryRunner.manager, console.log, and uuid_generate_v4', async () => {
+			const up = [
+				"await context.queryRunner.query('SELECT uuid_generate_v4()');",
+				'const m = context.queryRunner.manager;',
+				"console.log('hi', m);",
+			].join('\n\t\t');
+
+			const violations = await analyzeAdded(migration(up));
+			expect(violations).toHaveLength(4);
+		});
+
+		it('flags deprecated .timestamp and .autoGenerate DSL members', async () => {
+			const up = [
+				"await createTable('job').withColumns(",
+				"\tcolumn('id').int.primary.autoGenerate,",
+				"\tcolumn('createdAt').timestamp,",
+				');',
+			].join('\n\t\t');
+
+			const violations = await analyzeAdded(migration(up));
+			expect(violations).toHaveLength(2);
+			expect(violations.map((v) => v.message)).toEqual(
+				expect.arrayContaining([
+					expect.stringContaining('deprecated `.autoGenerate`'),
+					expect.stringContaining('deprecated `.timestamp`'),
+				]),
+			);
+		});
+
+		it('flags duplicate SQLite table rebuilds, _entity suffix, common dialect SQL, and notNull+SET NULL', async () => {
+			const up = [
+				"await createTable('job_entity')",
+				"\t.withColumns(column('parentId').varchar(36).notNull)",
+				"\t.withForeignKey('parentId', { tableName: 'parent', columnName: 'id', onDelete: 'SET NULL' });",
+				"await createTable('temp_workflow_entity').withColumns(column('id').int.primary);",
+				"await addColumns('job', [column('a').text], { recreatesOnSqlite: true });",
+				"await addColumns('job', [column('b').text], { recreatesOnSqlite: true });",
+				"if (context.isPostgres) { await runQuery(`ALTER TABLE #{escape.tableName('job')} ALTER COLUMN a TYPE text`); }",
+				"await runQuery(`ALTER TABLE #{escape.tableName('job')} ALTER COLUMN a TYPE text`);",
+			].join('\n\t\t');
+
+			const violations = await analyzeAdded(migration(up));
+			expect(violations).toHaveLength(4);
 		});
 	});
 });

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useLoadingService } from '@/app/composables/useLoadingService';
 import { useI18n } from '@n8n/i18n';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { onMounted } from 'vue';

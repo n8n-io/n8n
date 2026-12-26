@@ -1,4 +1,4 @@
-import { stripSnapshotSuffix } from './model-snapshot-alias';
+import { stripSnapshotSuffix } from '@n8n/api-types';
 
 /** Google's models API returns ids as `models/<id>`; the AI SDK expects the bare id. */
 const GOOGLE_MODEL_ID_PREFIX = 'models/';

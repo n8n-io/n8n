@@ -1,11 +1,14 @@
+// eslint-disable-next-line lodash/import-scope -- the bundled lodash.js is patched separately
+import { set as bundledSet } from 'lodash';
 import set from 'lodash/set';
 
 // Guards the lodash@4.18.1 patch (patches/lodash@4.18.1.patch): while walking a
 // dot-notation path, `baseSet` reuses the value already present at a segment only
 // when it is an own property, otherwise it creates a fresh object. A segment that
 // matches an inherited member is therefore stored as plain own data instead of
-// being followed onto an object shared through the prototype chain. These tests
-// fail if the patch is ever dropped (e.g. on a lodash bump).
+// being followed onto an object shared through the prototype chain. An own field
+// that references a function or a prototype object is replaced the same way.
+// These tests fail if the patch is ever dropped (e.g. on a lodash bump).
 describe('lodash/set patch', () => {
 	const originalToStringCall = Object.prototype.toString.call;
 	afterEach(() => {
@@ -42,5 +45,25 @@ describe('lodash/set patch', () => {
 		set(obj, 'list[0].name', 'n');
 
 		expect(obj).toEqual({ a: { b: { c: 1 } }, list: [{ name: 'n' }] });
+	});
+});
+
+describe.each([
+	['lodash/set', set],
+	['lodash', bundledSet],
+])('%s patch with shared built-ins', (_, setFn) => {
+	it.each([
+		['a function', Object],
+		['a prototype object', Object.prototype],
+	])('replaces an own field that references %s instead of writing into it', (__, shared) => {
+		const key = 'n8nSharedMarker';
+		const obj = { f: shared };
+
+		setFn(obj, `f.${key}`, 1);
+		const written = Object.hasOwn(shared, key);
+		Reflect.deleteProperty(shared, key);
+
+		expect(written).toBe(false);
+		expect(obj.f).toEqual({ [key]: 1 });
 	});
 });

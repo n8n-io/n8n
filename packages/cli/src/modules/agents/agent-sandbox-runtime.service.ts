@@ -37,7 +37,7 @@ const LABEL_AGENT_ID = 'n8n-agent-id';
 const LABEL_SANDBOX_KIND = 'n8n-agent-sandbox-kind';
 const LABEL_PRINCIPAL_HASH = 'n8n-agent-principal-hash';
 
-const DEFAULT_SANDBOX_IMAGE = 'daytonaio/sandbox:0.5.0';
+const DEFAULT_SANDBOX_IMAGE = 'daytonaio/sandbox:0.11.0';
 const WORKSPACE_AUTO_STOP_INTERVAL_MINUTES = 5;
 const WORKSPACE_AUTO_ARCHIVE_INTERVAL_MINUTES = 60;
 const WORKSPACE_AUTO_DELETE_INTERVAL_MINUTES = 24 * 60;

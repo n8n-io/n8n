@@ -160,6 +160,7 @@ describe('WorkflowIndexService', () => {
 						}),
 					]),
 				}),
+				{},
 			);
 		});
 
@@ -214,6 +215,7 @@ describe('WorkflowIndexService', () => {
 						}),
 					]),
 				}),
+				{},
 			);
 		});
 
@@ -239,7 +241,80 @@ describe('WorkflowIndexService', () => {
 						}),
 					]),
 				}),
+				{},
 			);
+		});
+
+		it('should report only safe structural metadata when called workflowId cannot be determined', async () => {
+			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
+
+			const workflow = createWorkflow([
+				createNode({
+					id: 'node-1',
+					type: 'n8n-nodes-base.executeWorkflow',
+					parameters: {
+						workflowId: { mode: 'list', value: null },
+						customerEmail: 'alice@example.com',
+						apiSecret: 'secret-token-value',
+					},
+				}),
+				createNode({
+					id: 'node-2',
+					type: 'n8n-nodes-base.executeWorkflow',
+					parameters: {
+						workflowId: null,
+						prompt: 'private customer text',
+					},
+				}),
+				createNode({
+					id: 'node-3',
+					type: 'n8n-nodes-base.executeWorkflow',
+					parameters: {
+						workflowId: ['secret-array-value'],
+					},
+				}),
+			]);
+
+			await service.updateIndexForDraft(workflow);
+
+			expect(mockErrorReporter.warn).toHaveBeenCalledTimes(3);
+			expect(mockErrorReporter.warn).toHaveBeenNthCalledWith(
+				1,
+				'While indexing, could not determine called workflow ID from n8n-nodes-base.executeWorkflow node node-1',
+				{
+					extra: {
+						nodeType: 'n8n-nodes-base.executeWorkflow',
+						workflowIdValueType: 'object',
+					},
+				},
+			);
+			expect(mockErrorReporter.warn).toHaveBeenNthCalledWith(
+				2,
+				'While indexing, could not determine called workflow ID from n8n-nodes-base.executeWorkflow node node-2',
+				{
+					extra: {
+						nodeType: 'n8n-nodes-base.executeWorkflow',
+						workflowIdValueType: 'null',
+					},
+				},
+			);
+			expect(mockErrorReporter.warn).toHaveBeenNthCalledWith(
+				3,
+				'While indexing, could not determine called workflow ID from n8n-nodes-base.executeWorkflow node node-3',
+				{
+					extra: {
+						nodeType: 'n8n-nodes-base.executeWorkflow',
+						workflowIdValueType: 'array',
+					},
+				},
+			);
+
+			const serializedCalls = JSON.stringify(mockErrorReporter.warn.mock.calls);
+			expect(serializedCalls).not.toContain('alice@example.com');
+			expect(serializedCalls).not.toContain('secret-token-value');
+			expect(serializedCalls).not.toContain('private customer text');
+			expect(serializedCalls).not.toContain('secret-array-value');
+			expect(serializedCalls).not.toContain('customerEmail');
 		});
 
 		it('should create workflowCall dependencies for sub-workflow tool and retriever nodes', async () => {
@@ -289,6 +364,7 @@ describe('WorkflowIndexService', () => {
 						}),
 					]),
 				}),
+				{},
 			);
 		});
 
@@ -314,6 +390,7 @@ describe('WorkflowIndexService', () => {
 						}),
 					]),
 				}),
+				{},
 			);
 		});
 
@@ -347,7 +424,74 @@ describe('WorkflowIndexService', () => {
 						}),
 					]),
 				}),
+				{},
 			);
+		});
+
+		it('should add the called agentId to the nodeType row of each Message an Agent node', async () => {
+			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
+
+			const workflow = createWorkflow([
+				createNode({
+					id: 'node-1',
+					type: 'n8n-nodes-base.messageAnAgent',
+					parameters: { agentSource: 'referenced', agentId: { mode: 'list', value: 'agent-1' } },
+				}),
+				createNode({
+					id: 'node-2',
+					type: 'n8n-nodes-base.messageAnAgentTool',
+					parameters: { agentId: { mode: 'id', value: 'agent-1' } },
+				}),
+			]);
+
+			await service.updateIndexForDraft(workflow);
+
+			const [, updates] =
+				mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mock.calls[0];
+			expect(updates.dependencies).toEqual([
+				expect.objectContaining({
+					dependencyType: 'nodeType',
+					dependencyKey: 'n8n-nodes-base.messageAnAgent',
+					dependencyInfo: { nodeId: 'node-1', nodeVersion: 1, agentId: 'agent-1' },
+				}),
+				expect.objectContaining({
+					dependencyType: 'nodeType',
+					dependencyKey: 'n8n-nodes-base.messageAnAgentTool',
+					dependencyInfo: { nodeId: 'node-2', nodeVersion: 1, agentId: 'agent-1' },
+				}),
+			]);
+		});
+
+		it('should not add agentId for inline agents, expressions or empty ids', async () => {
+			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
+
+			const workflow = createWorkflow([
+				createNode({
+					id: 'node-1',
+					type: 'n8n-nodes-base.messageAnAgent',
+					parameters: { agentSource: 'inline', agentId: { mode: 'id', value: 'agent-1' } },
+				}),
+				createNode({
+					id: 'node-2',
+					type: 'n8n-nodes-base.messageAnAgent',
+					parameters: { agentId: { mode: 'id', value: '={{ $json.agentId }}' } },
+				}),
+				createNode({
+					id: 'node-3',
+					type: 'n8n-nodes-base.messageAnAgent',
+					parameters: { agentId: { mode: 'list', value: '' } },
+				}),
+			]);
+
+			await service.updateIndexForDraft(workflow);
+
+			const [, updates] =
+				mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mock.calls[0];
+			expect(updates.dependencies.map((dep) => dep.dependencyInfo)).toEqual([
+				{ nodeId: 'node-1', nodeVersion: 1 },
+				{ nodeId: 'node-2', nodeVersion: 1 },
+				{ nodeId: 'node-3', nodeVersion: 1 },
+			]);
 		});
 
 		it('should handle multiple credentials on a single node', async () => {
@@ -388,6 +532,47 @@ describe('WorkflowIndexService', () => {
 						}),
 					]),
 				}),
+				{},
+			);
+		});
+
+		it('flags the credential rows of a disabled node only', async () => {
+			mockWorkflowDependencyRepository.updateDependenciesForWorkflow.mockResolvedValue(true);
+
+			const workflow = createWorkflow([
+				createNode({
+					id: 'node-1',
+					type: 'n8n-nodes-base.httpRequest',
+					disabled: true,
+					credentials: { httpAuth: { id: 'cred-1', name: 'Basic Auth' } },
+				}),
+				createNode({
+					id: 'node-2',
+					type: 'n8n-nodes-base.httpRequest',
+					disabled: false,
+					credentials: { httpAuth: { id: 'cred-2', name: 'Basic Auth' } },
+				}),
+			]);
+
+			await service.updateIndexForDraft(workflow);
+
+			expect(mockWorkflowDependencyRepository.updateDependenciesForWorkflow).toHaveBeenCalledWith(
+				'workflow-123',
+				expect.objectContaining({
+					dependencies: expect.arrayContaining([
+						expect.objectContaining({
+							dependencyType: 'credentialId',
+							dependencyKey: 'cred-1',
+							dependencyInfo: { nodeId: 'node-1', nodeVersion: 1, disabled: true },
+						}),
+						expect.objectContaining({
+							dependencyType: 'credentialId',
+							dependencyKey: 'cred-2',
+							dependencyInfo: { nodeId: 'node-2', nodeVersion: 1 },
+						}),
+					]),
+				}),
+				{},
 			);
 		});
 
@@ -606,6 +791,7 @@ describe('WorkflowIndexService', () => {
 						}),
 					]),
 				}),
+				{},
 			);
 
 			// Verify only the placeholder exists (exactly 1 dependency)
@@ -641,6 +827,7 @@ describe('WorkflowIndexService', () => {
 						}),
 					]),
 				}),
+				{},
 			);
 
 			// Verify only the placeholder exists (exactly 1 dependency)
@@ -679,6 +866,7 @@ describe('WorkflowIndexService', () => {
 						}),
 					]),
 				}),
+				{},
 			);
 			// Should NOT contain the draft node type
 			expect(mockWorkflowDependencyRepository.updateDependenciesForWorkflow).toHaveBeenCalledWith(
@@ -690,6 +878,7 @@ describe('WorkflowIndexService', () => {
 						}),
 					]),
 				}),
+				{},
 			);
 		});
 
@@ -714,6 +903,7 @@ describe('WorkflowIndexService', () => {
 						}),
 					]),
 				}),
+				{},
 			);
 		});
 
@@ -734,6 +924,7 @@ describe('WorkflowIndexService', () => {
 				expect.objectContaining({
 					publishedVersionId: null,
 				}),
+				{},
 			);
 		});
 	});
@@ -832,10 +1023,12 @@ describe('WorkflowIndexService', () => {
 			expect(mockWorkflowDependencyRepository.updateDependenciesForWorkflow).toHaveBeenCalledWith(
 				'workflow-123',
 				expect.any(Object),
+				{},
 			);
 			expect(mockWorkflowDependencyRepository.updateDependenciesForWorkflow).toHaveBeenCalledWith(
 				'workflow-456',
 				expect.any(Object),
+				{},
 			);
 		});
 
@@ -897,6 +1090,7 @@ describe('WorkflowIndexService', () => {
 				expect(mockWorkflowDependencyRepository.updateDependenciesForWorkflow).toHaveBeenCalledWith(
 					`workflow-${i}`,
 					expect.any(Object),
+					{},
 				);
 			}
 		});

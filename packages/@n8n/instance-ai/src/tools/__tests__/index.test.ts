@@ -682,14 +682,8 @@ describe('domain tool construction', () => {
 	});
 });
 
-it.each([true, false, undefined])(
-	'gates description updates when the flag is %s',
-	(credentialDescriptionsEnabled) => {
-		const context = mock<InstanceAiContext>({
-			credentialDescriptionsEnabled,
-			currentUserAttachments: [],
-		});
-		const names = getActiveOrchestratorDomainToolNames(context);
-		expect(names.has('update_credential_description')).toBe(credentialDescriptionsEnabled === true);
-	},
-);
+it('registers the description update tool', () => {
+	const context = mock<InstanceAiContext>({ currentUserAttachments: [] });
+	const names = getActiveOrchestratorDomainToolNames(context);
+	expect(names.has('update_credential_description')).toBe(true);
+});

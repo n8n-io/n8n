@@ -16,6 +16,8 @@ import {
 	analyzeWorkflow,
 	applyNodeChanges,
 	buildCompletedReport,
+	findParametersWithSecrets,
+	SECRET_PARAMETERS_GUIDANCE,
 } from '../workflows/setup-workflow.service';
 import { FULL_PAYLOAD_TOO_LARGE_NOTE, STRUCTURE_ONLY_NOTE } from '../workflows/summarize-workflow';
 import { validateWorkflowConfig } from '../workflows/validate-workflow.service';
@@ -37,6 +39,8 @@ vi.mock('../workflows/setup-workflow.service', () => ({
 	applyCredentialHints: vi.fn(),
 	applyNodeChanges: vi.fn().mockResolvedValue({ applied: [], failed: [] }),
 	buildCompletedReport: vi.fn().mockReturnValue([]),
+	findParametersWithSecrets: vi.fn().mockReturnValue([]),
+	SECRET_PARAMETERS_GUIDANCE: 'Move the secret into a credential.',
 }));
 
 vi.mock('../workflows/validate-workflow.service', () => ({
@@ -461,7 +465,11 @@ describe('workflows tool', () => {
 			const input = { action: 'restore-version', workflowId: 'wf1', versionId: 'v1' } as never;
 
 			await executeTool(tool, input, {} as never);
-			expect(onArtifactChanged).toHaveBeenCalledWith({ type: 'workflow', id: 'wf1' });
+			expect(onArtifactChanged).toHaveBeenCalledWith({
+				type: 'workflow',
+				id: 'wf1',
+				change: 'modified',
+			});
 
 			onArtifactChanged.mockClear();
 			await expect(executeTool(tool, input, {} as never)).resolves.toMatchObject({
@@ -2832,126 +2840,18 @@ describe('workflows tool', () => {
 	});
 
 	describe('setup action', () => {
-		describe('trigger-test save state', () => {
-			const savedState = {
-				publishState: {
-					live: 'stale' as const,
-					savedVersionId: 'v-test',
-					activeVersionId: 'v-live',
-				},
-				publishStateNote: 'This save is a draft.',
-			};
-			const failures = [{ nodeName: 'Missing', error: 'Node not found' }];
-			const input = { action: 'setup', workflowId: 'wf1' };
-			const resumeData = { approved: true, action: 'test-trigger', testTriggerNode: 'Slack' };
-
-			it('preserves the saved revision when a trigger-test apply only partially succeeds', async () => {
-				vi.mocked(applyNodeChanges).mockResolvedValueOnce({
-					applied: ['Slack'],
-					failed: failures,
-					...savedState,
-				});
-				const context = createMockContext();
-				const result = await executeTool(createWorkflowToolRouter(context), input, { resumeData });
-
-				expect(result).toMatchObject({ success: false, failedNodes: failures, ...savedState });
-				expect(context.executionService.run).not.toHaveBeenCalled();
-			});
-
-			it('does not report a revision when saving before a trigger test fails', async () => {
-				vi.mocked(applyNodeChanges).mockResolvedValueOnce({ applied: [], failed: failures });
-				const result = await executeTool(createWorkflowToolRouter(createMockContext()), input, {
-					resumeData,
-				});
-
-				expect(result.success).toBe(false);
-				expect(result.publishState).toBeUndefined();
-				expect(result.publishStateNote).toBeUndefined();
-			});
-
-			it('preserves the saved revision when refreshed credential hints are invalid', async () => {
-				const fixture = templatedSetupFixture({ testUrl: 'https://status.example.net/me' });
-				vi.mocked(analyzeWorkflow).mockResolvedValueOnce([fixture.request] as never);
-				vi.mocked(applyNodeChanges).mockResolvedValueOnce({
-					applied: ['Fetch account'],
-					failed: [],
-					...savedState,
-				});
-				const context = createMockContext();
-				vi.mocked(context.executionService.run).mockResolvedValue({ status: 'success' } as never);
-				const result = await executeTool(createWorkflowToolRouter(context, 'full'), fixture.input, {
-					resumeData: { ...resumeData, testTriggerNode: 'Fetch account' },
-				});
-
-				expect(result).toMatchObject({ error: 'invalid_credential_hints', ...savedState });
-			});
-
-			it.each(['apply', 'cancel', 'rollback-failure'])(
-				'reports the final save outcome after a trigger test followed by %s',
-				async (ending) => {
-					const context = createMockContext();
-					vi.mocked(context.executionService.run).mockResolvedValue({ status: 'success' } as never);
-					vi.mocked(analyzeWorkflow).mockResolvedValue([]);
-					vi.mocked(applyNodeChanges).mockResolvedValueOnce({
-						applied: ['Slack'],
-						failed: [],
-						...savedState,
-					});
-					const tool = createWorkflowToolRouter(context);
-					const suspend = vi.fn();
-					await executeTool(tool, input, { resumeData, suspend });
-					expect(suspend).toHaveBeenCalledTimes(1);
-
-					const finalState = {
-						publishState: {
-							live: 'stale' as const,
-							savedVersionId: 'v-final',
-							activeVersionId: 'v-live',
-						},
-					};
-					if (ending === 'apply') {
-						vi.mocked(applyNodeChanges).mockResolvedValueOnce({
-							applied: ['Slack'],
-							failed: [],
-							...finalState,
-						});
-					} else if (ending === 'cancel') {
-						vi.mocked(context.workflowService.updateFromWorkflowJSON).mockResolvedValue({
-							id: 'wf1',
-							versionId: 'v-final',
-							activeVersionId: 'v-live',
-							checksum: 'final-checksum',
-						} as never);
-					} else {
-						vi.mocked(context.workflowService.updateFromWorkflowJSON).mockRejectedValue(
-							new Error('Rollback failed'),
-						);
-						await expect(
-							executeTool(tool, input, { resumeData: { approved: false } }),
-						).rejects.toThrow('Rollback failed');
-						return;
-					}
-
-					const result = await executeTool(tool, input, {
-						resumeData: { approved: ending === 'apply' },
-					});
-					expect(result).toMatchObject({ success: true, ...finalState });
-					expect(result.deferred === true).toBe(ending === 'cancel');
-					expect(context.workflowService.get).not.toHaveBeenCalled();
-				},
+		it('does not change the workflow or report a saved revision when setup is declined', async () => {
+			const context = createMockContext();
+			vi.mocked(analyzeWorkflow).mockResolvedValueOnce([]);
+			const result = await executeTool(
+				createWorkflowToolRouter(context),
+				{ action: 'setup', workflowId: 'wf1' },
+				{ resumeData: { approved: false } },
 			);
 
-			it('does not report a saved revision when setup is declined without a trigger test', async () => {
-				const context = createMockContext();
-				vi.mocked(analyzeWorkflow).mockResolvedValueOnce([]);
-				const result = await executeTool(createWorkflowToolRouter(context), input, {
-					resumeData: { approved: false },
-				});
-
-				expect(result).toMatchObject({ success: true, deferred: true });
-				expect(result).not.toHaveProperty('publishState');
-				expect(context.workflowService.updateFromWorkflowJSON).not.toHaveBeenCalled();
-			});
+			expect(result).toMatchObject({ success: true, deferred: true });
+			expect(result).not.toHaveProperty('publishState');
+			expect(context.workflowService.updateFromWorkflowJSON).not.toHaveBeenCalled();
 		});
 
 		it.each([false, true])(
@@ -3456,7 +3356,8 @@ describe('workflows tool', () => {
 			expect(result).toMatchObject({
 				success: false,
 				denied: true,
-				reason: 'User did not approve credential use with https://api.example.com.',
+				reason:
+					'The user chose not to use this credential with https://api.example.com. The user answered this card. "Approve for me" (Auto mode) never answers it.',
 			});
 			expect(analyzeWorkflow).not.toHaveBeenCalled();
 		});
@@ -3595,6 +3496,29 @@ describe('workflows tool', () => {
 				{ 'HTTP Request': { url: 'https://example.com/api' } },
 				['HTTP Request'],
 			);
+		});
+
+		it('reports applied parameters that look like secrets, with guidance', async () => {
+			(analyzeWorkflow as Mock).mockResolvedValue([]);
+			(applyNodeChanges as Mock).mockResolvedValue({ applied: ['HTTP Request'], failed: [] });
+			(findParametersWithSecrets as Mock).mockReturnValueOnce([
+				{ nodeName: 'HTTP Request', parameterNames: ['url'] },
+			]);
+			const nodeParameters = {
+				'HTTP Request': { url: 'https://api.example.com/run?token=abc123def456ghi789' },
+			};
+
+			const tool = createWorkflowToolRouter(createMockContext());
+			const result = await executeTool(tool, { action: 'setup', workflowId: 'wf1' }, {
+				resumeData: { approved: true, action: 'apply', nodeParameters },
+			} as never);
+
+			expect(findParametersWithSecrets).toHaveBeenCalledWith(nodeParameters, ['HTTP Request']);
+			expect(result).toMatchObject({
+				success: true,
+				parametersWithSecrets: [{ nodeName: 'HTTP Request', parameterNames: ['url'] }],
+				parametersWithSecretsGuidance: SECRET_PARAMETERS_GUIDANCE,
+			});
 		});
 
 		it('returns a failed result when the save fails so nothing counts as applied', async () => {
@@ -3970,29 +3894,6 @@ describe('workflows tool', () => {
 				expect(result).not.toHaveProperty('skippedByUser');
 			});
 
-			it('keeps skipped cards out of the panel a trigger test rebuilds', async () => {
-				// The re-suspend re-derives the requests from scratch, so it has to partition again —
-				// otherwise testing a trigger mid-session puts back the card the user dismissed.
-				(analyzeWorkflow as Mock).mockResolvedValue([slackRequest, sheetsRequest]);
-				(applyNodeChanges as Mock).mockResolvedValue({ applied: [], failed: [] });
-				const context = createGrantAwareContext(['workflows:setup-skip:cred:slackApi']);
-				(context.executionService.run as Mock).mockResolvedValue({ status: 'success' });
-				const suspend = vi.fn();
-
-				const tool = createWorkflowToolRouter(context);
-				await executeTool(tool, { action: 'setup', workflowId: 'wf1' }, {
-					suspend,
-					resumeData: {
-						approved: true,
-						action: 'test-trigger',
-						testTriggerNode: 'Log to Sheet',
-					},
-				} as never);
-
-				expect(suspend).toHaveBeenCalledTimes(1);
-				expect(suspend.mock.calls[0][0]).toMatchObject({ setupRequests: [sheetsRequest] });
-			});
-
 			describe('nodes the build left out of setup', () => {
 				// The build changed only the Sheets node; Slack is pre-existing and unconfigured.
 				function createScopedContext() {
@@ -4045,80 +3946,6 @@ describe('workflows tool', () => {
 						nodesStillNeedingSetup: [{ nodeName: 'Log to Sheet' }],
 					});
 				});
-
-				it('keeps them out of the panel a trigger test rebuilds', async () => {
-					const context = createScopedContext();
-					(context.executionService.run as Mock).mockResolvedValue({ status: 'success' });
-					const suspend = vi.fn();
-
-					const tool = createWorkflowToolRouter(context);
-					await executeTool(tool, { action: 'setup', workflowId: 'wf1' }, {
-						suspend,
-						resumeData: {
-							approved: true,
-							action: 'test-trigger',
-							testTriggerNode: 'Log to Sheet',
-						},
-					} as never);
-
-					expect(suspend.mock.calls[0][0]).toMatchObject({ setupRequests: [sheetsRequest] });
-				});
-			});
-
-			it('revalidates the credential test destination after a trigger test', async () => {
-				const fixture = templatedSetupFixture({ testUrl: 'https://status.example.net/me' });
-				(analyzeWorkflow as Mock).mockResolvedValue([fixture.request]);
-				(applyNodeChanges as Mock).mockResolvedValue({ applied: [], failed: [] });
-				const context = createGrantAwareContext();
-				(context.executionService.run as Mock).mockResolvedValue({ status: 'success' });
-				const suspend = vi.fn();
-
-				const tool = createWorkflowToolRouter(context, 'full');
-				const result = await executeTool(tool, fixture.input, {
-					suspend,
-					resumeData: {
-						approved: true,
-						action: 'test-trigger',
-						testTriggerNode: 'Fetch account',
-					},
-				} as never);
-
-				expect(result).toMatchObject({ error: 'invalid_credential_hints' });
-				expect(suspend).not.toHaveBeenCalled();
-			});
-
-			it('checks refreshed credential test destinations against skipped node URLs', async () => {
-				const fixture = templatedSetupFixture({
-					testUrl: 'https://api.example.com/v1/action',
-				});
-				const skippedRequest = {
-					node: {
-						name: 'Run action',
-						type: 'n8n-nodes-base.httpRequest',
-						parameters: { url: fixture.recipe.testUrl },
-					},
-					credentialType: 'httpHeaderAuth',
-					needsAction: true,
-					credentialNeedsAction: true,
-				};
-				(analyzeWorkflow as Mock).mockResolvedValue([fixture.request, skippedRequest]);
-				(applyNodeChanges as Mock).mockResolvedValue({ applied: [], failed: [] });
-				const context = createGrantAwareContext(['workflows:setup-skip:cred:httpHeaderAuth']);
-				(context.executionService.run as Mock).mockResolvedValue({ status: 'success' });
-				const suspend = vi.fn();
-
-				const tool = createWorkflowToolRouter(context, 'full');
-				const result = await executeTool(tool, fixture.input, {
-					suspend,
-					resumeData: {
-						approved: true,
-						action: 'test-trigger',
-						testTriggerNode: 'Fetch account',
-					},
-				} as never);
-
-				expect(result).toMatchObject({ error: 'invalid_credential_hints' });
-				expect(suspend).not.toHaveBeenCalled();
 			});
 
 			it('keeps another node Slack skip when only a parameter was completed', async () => {
@@ -4175,32 +4002,6 @@ describe('workflows tool', () => {
 					includeSettled: true,
 					appliedCredentialIds: ['cred-new'],
 				});
-			});
-
-			it('hands just-applied credential ids to the trigger-test analysis', async () => {
-				(analyzeWorkflow as Mock).mockResolvedValue([]);
-				(applyNodeChanges as Mock).mockResolvedValue({ applied: ['Call Replicate'], failed: [] });
-				const context = createMockContext();
-				(context.executionService.run as Mock).mockResolvedValue({ status: 'success' });
-				const suspend = vi.fn();
-
-				const tool = createWorkflowToolRouter(context, 'full');
-				await executeTool(tool, { action: 'setup', workflowId: 'wf1' }, {
-					suspend,
-					resumeData: {
-						approved: true,
-						action: 'test-trigger',
-						testTriggerNode: 'Receive Photo Request',
-						credentials: { 'Call Replicate': { httpBearerAuth: 'cred-new' } },
-					},
-				} as never);
-
-				expect(analyzeWorkflow).toHaveBeenCalledWith(
-					context,
-					'wf1',
-					{ 'Receive Photo Request': { status: 'success' } },
-					{ appliedCredentialIds: ['cred-new'] },
-				);
 			});
 
 			it('does not vouch for a credential id whose application failed', async () => {

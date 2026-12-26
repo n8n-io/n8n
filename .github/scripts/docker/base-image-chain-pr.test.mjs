@@ -68,6 +68,7 @@ describe('planNodeChain', () => {
 		assert.deepEqual(plan.changes, []);
 		assert.deepEqual(plan.missing, [
 			`n8nio/node-patched:26.13.9-${sha}-dev`,
+			`n8nio/node-patched:26.13.9-debian-${sha}-dev`,
 			`n8nio/node-pc:26.13.9-${sha}-dev`,
 		]);
 	});
@@ -81,7 +82,13 @@ describe('planNodeChain', () => {
 		assert.deepEqual(plan.missing, []);
 		assert.deepEqual(
 			plan.changes.map((change) => change.source),
-			['RUNTIME_IMAGE', 'DEBIAN_RUNTIME_IMAGE', 'N8N_BUILDER_IMAGE', 'PC_BUILDER_IMAGE'],
+			[
+				'RUNTIME_IMAGE',
+				'DEBIAN_RUNTIME_IMAGE',
+				'N8N_BUILDER_IMAGE',
+				'N8N_DEBIAN_BUILDER_IMAGE',
+				'PC_BUILDER_IMAGE',
+			],
 		);
 	});
 });
@@ -118,7 +125,10 @@ describe('planPins', () => {
 
 	it('skips a pin that already points at the published image', async () => {
 		const pinned = /variable "RUNTIME_IMAGE" \{\s*default = "([^"@]+)@([^"]+)"/.exec(hcl);
+		const pinnedVersion = /^n8nio\/base:([0-9.]+)-/.exec(pinned[1])[1];
+		const publishedHcl = `variable "NODE_VERSION" { default = "${pinnedVersion}" }`;
 		const changes = await planPins(hcl, 'build-base-image.yml', pinned[1].split('-').at(-1), {
+			publishedHcl,
 			resolve: (tag) => (tag === pinned[1] ? pinned[2] : digest('d')),
 			contains: async () => true,
 		});
@@ -131,15 +141,14 @@ describe('planPins', () => {
 	it('reads the tag versions from the bake file of the published commit', async () => {
 		const tags = [];
 		await planPins(hcl, 'build-base-image.yml', sha, {
-			publishedHcl: hcl.replaceAll(/dhi\.io\/node:[0-9.]+-/g, 'dhi.io/node:1.2.3-'),
+			publishedHcl: 'variable "NODE_VERSION" { default = "1.2.3" }',
 			resolve: (tag) => {
 				tags.push(tag);
 				return null;
 			},
 			contains: async () => true,
 		});
-		assert.equal(tags.length, 2);
-		assert.ok(tags.every((tag) => tag.includes(':1.2.3-')));
+		assert.deepEqual(tags, [`n8nio/base:1.2.3-${sha}`, `n8nio/base:1.2.3-debian-${sha}`]);
 	});
 
 	it('never moves a pin back to an older image', async () => {
@@ -170,12 +179,14 @@ describe('planPins', () => {
 		});
 		assert.deepEqual(tags, [
 			`n8nio/node-patched:26.13.9-${sha}-dev`,
+			`n8nio/node-patched:26.13.9-debian-${sha}-dev`,
 			`n8nio/node-pc:26.13.9-${sha}-dev`,
 		]);
 		assert.deepEqual(
 			changes.map((change) => [change.source, change.newest]),
 			[
 				['N8N_BUILDER_IMAGE', `n8nio/node-patched:26.13.9-${sha}-dev@${digest('b')}`],
+				['N8N_DEBIAN_BUILDER_IMAGE', `n8nio/node-patched:26.13.9-debian-${sha}-dev@${digest('b')}`],
 				['PC_BUILDER_IMAGE', `n8nio/node-pc:26.13.9-${sha}-dev@${digest('b')}`],
 			],
 		);
@@ -191,7 +202,7 @@ describe('planPins', () => {
 			},
 		});
 		assert.deepEqual(changes, []);
-		assert.equal(asked.length, 2);
+		assert.equal(asked.length, 3);
 		assert.ok(asked.every((older) => /^[0-9a-f]{40}$/.test(older)));
 	});
 
@@ -221,6 +232,7 @@ describe('renderBody', () => {
 		);
 		assert.match(body, /\[publish run\]\(https:\/\/github\.com\/n8n-io\/n8n\/actions\/runs\/2\)/);
 		assert.match(body, /\| `RUNTIME_IMAGE` \| `n8nio\/base:26@a` \| `n8nio\/base:26-x@b` \|/);
+		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
 	});
 
 	it('explains that the Node update pins all images together', () => {

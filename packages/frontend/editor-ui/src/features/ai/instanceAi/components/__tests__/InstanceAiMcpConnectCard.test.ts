@@ -167,6 +167,7 @@ describe('InstanceAiMcpConnectCard', () => {
 		expect(telemetryMock.trackFirstCredentialConnectionStart).toHaveBeenCalledWith('brave');
 		expect(connectServerMock).toHaveBeenCalledWith({
 			slug: 'brave',
+			title: 'Brave Search',
 			credentialType: 'braveMcpOAuth2Api',
 		});
 		expect(emitted().resolve).toEqual([[{ approved: true, connectedSlugs: ['brave'] }]]);
@@ -336,6 +337,7 @@ describe('InstanceAiMcpConnectCard', () => {
 
 		expect(connectServerMock).toHaveBeenCalledWith({
 			slug: 'brave',
+			title: 'Brave',
 			credentialType: 'braveMcpOAuth2Api',
 		});
 	});
@@ -408,6 +410,7 @@ describe('InstanceAiMcpConnectCard', () => {
 			expect(telemetryMock.trackNewCredentialConnectionStart).toHaveBeenCalledWith('brave');
 			expect(connectServerMock).toHaveBeenCalledWith({
 				slug: 'brave',
+				title: 'Brave Search',
 				credentialType: 'braveMcpOAuth2Api',
 			});
 		});
@@ -457,6 +460,7 @@ describe('InstanceAiMcpConnectCard', () => {
 
 			expect(connectServerMock).toHaveBeenCalledWith({
 				slug: 'duck',
+				title: 'Duck Search',
 				credentialType: 'braveMcpOAuth2Api',
 			});
 		});

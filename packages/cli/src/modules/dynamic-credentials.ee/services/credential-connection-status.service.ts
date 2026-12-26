@@ -6,6 +6,7 @@ import {
 	RoleRepository,
 	SharedCredentialsRepository,
 	UserRepository,
+	type OperationContext,
 	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -162,6 +163,17 @@ export class CredentialConnectionStatusService implements ICredentialConnectionS
 
 		const pairs = entries.map((e) => ({ credentialId: e.credentialId, userId: e.userId }));
 		await this.deleteOrphanedPairs(pairs, manager);
+	}
+
+	async cleanupOrphanedEntriesForUsersInContext(
+		userIds: string[],
+		ctx: OperationContext,
+	): Promise<void> {
+		if (userIds.length === 0) return;
+
+		await this.roleRepository.runInTransaction(ctx, async (em) => {
+			await this.cleanupOrphanedEntriesForUsers(userIds, em);
+		});
 	}
 
 	/**

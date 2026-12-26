@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createAgentWithInterruptibleTool, describeIf, getModel } from './helpers';
 import { parseJudgeResponse } from '../../evals/parse-judge-response';

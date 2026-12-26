@@ -6,7 +6,6 @@ export interface ErrorHandlerResult {
 	options?: {
 		description?: string;
 		type?: string;
-		level: 'error';
 		metadata?: JsonObject;
 	};
 }
@@ -37,7 +36,6 @@ export function createErrorFromParameters(
 			options: {
 				description: isString(errorObject.description) ? errorObject.description : undefined,
 				type: isString(errorObject.type) ? errorObject.type : undefined,
-				level: 'error',
 				metadata: errorObject,
 			},
 		};

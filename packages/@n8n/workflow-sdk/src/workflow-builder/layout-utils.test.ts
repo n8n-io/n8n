@@ -16,6 +16,7 @@ import {
 	getWorkflowNodeDimensions,
 	resolveNodePorts,
 } from './layout-utils';
+import { Tournament } from '@n8n/tournament';
 import { Expression, type INodeTypes } from 'n8n-workflow';
 
 import type {
@@ -662,6 +663,10 @@ describe('getWorkflowNodeDimensions', () => {
 			nodes: [jsonNode('Router', 'test.router'), jsonNode('A', 'n8n-nodes-base.noOp')],
 			connections: { Router: { main: [[{ node: 'A', type: 'main', index: 0 }]] } },
 		};
+
+		beforeAll(() => {
+			Expression.registerLegacyEvaluator(Tournament);
+		});
 
 		it('sizes a node by its declared ports, with the parameter defaults filled in', async () => {
 			const dimensions = getWorkflowNodeDimensions(json, await resolveNodePorts(json, nodeTypes));

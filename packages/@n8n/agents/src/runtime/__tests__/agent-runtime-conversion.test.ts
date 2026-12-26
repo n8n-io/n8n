@@ -306,56 +306,41 @@ describe('toAiMessages + fromAiMessages — round-trip', () => {
 		});
 	});
 
-	it('keeps only the last Anthropic signature when assistant responses are adjacent', () => {
-		const input: Message[] = [
-			{
-				role: 'assistant',
-				content: [
-					{
-						type: 'reasoning',
-						text: 'First response reasoning',
-						providerMetadata: { anthropic: { signature: 'first-signature' } },
-					},
-					{ type: 'text', text: 'First response' },
-				],
-			},
-			{
-				role: 'assistant',
-				content: [
-					{
-						type: 'reasoning',
-						text: 'Second response reasoning',
-						providerMetadata: { anthropic: { signature: 'second-signature' } },
-					},
-					{ type: 'text', text: 'Second response' },
-				],
-			},
-		];
+	it.each([
+		{
+			name: 'only the last Anthropic reasoning',
+			replay: (id: string) => ({ providerMetadata: { anthropic: { signature: id } } }),
+			kept: ['second'],
+		},
+		{
+			name: 'only the last Bedrock reasoning',
+			replay: (id: string) => ({
+				providerOptions: { amazonBedrock: { signature: id }, bedrock: { signature: id } },
+			}),
+			kept: ['second'],
+		},
+		{
+			name: 'every OpenAI reasoning item',
+			replay: (id: string) => ({ providerOptions: { openai: { itemId: id } } }),
+			kept: ['first', 'second'],
+		},
+	])('keeps $name when assistant responses are adjacent', ({ replay, kept }) => {
+		const response = (id: string): Message => ({
+			role: 'assistant',
+			content: [
+				{ type: 'reasoning', text: id, ...replay(id) },
+				{ type: 'text', text: `${id} response` },
+			],
+		});
 
-		const aiMessages = toAiMessages(input);
-		const content = aiMessages.map(
-			(message) =>
-				(
-					message as {
-						content: Array<{
-							type: string;
-							text?: string;
-							providerOptions?: { anthropic?: { signature?: string } };
-						}>;
-					}
-				).content,
+		const parts = toAiMessages([response('first'), response('second')]).flatMap((message) =>
+			message.role === 'assistant' && Array.isArray(message.content) ? message.content : [],
 		);
+		const texts = (type: string) =>
+			parts.flatMap((part) => (part.type === type && 'text' in part ? [part.text] : []));
 
-		expect(content.flatMap((parts) => parts).filter((part) => part.type === 'text')).toEqual([
-			{ type: 'text', text: 'First response' },
-			{ type: 'text', text: 'Second response' },
-		]);
-		expect(
-			content
-				.flatMap((parts) => parts)
-				.map((part) => part.providerOptions?.anthropic?.signature)
-				.filter((signature) => signature !== undefined),
-		).toEqual(['second-signature']);
+		expect(texts('reasoning')).toEqual(kept);
+		expect(texts('text')).toEqual(['first response', 'second response']);
 	});
 
 	it('copies OpenAI reasoning replay metadata into providerOptions on replay', () => {

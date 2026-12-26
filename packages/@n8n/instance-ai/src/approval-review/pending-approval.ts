@@ -2,6 +2,7 @@ import { APPROVAL_SUSPEND_SCHEMA } from '@n8n/agents';
 import type { BuiltTool } from '@n8n/agents';
 import {
 	AGENT_BUILDER_TOOL_NAMES,
+	callCarriesInputFiles,
 	instanceAiApprovalDetailsSchema,
 	instanceAiConfirmationSeveritySchema,
 	isDataTableWriteToolAction,
@@ -64,11 +65,6 @@ const ALWAYS_ASK_TOOLS: ReadonlySet<string> = new Set([
 	DOMAIN_TOOL_IDS.DELETE_CREDENTIAL,
 	// Without a target folder, the folder's workflows are archived with it.
 	DOMAIN_TOOL_IDS.DELETE_FOLDER,
-	// These can be undone, but each one stops or replaces a workflow that the user
-	// relies on, and requests for them are often unclear.
-	DOMAIN_TOOL_IDS.ARCHIVE_WORKFLOW,
-	DOMAIN_TOOL_IDS.UNPUBLISH_WORKFLOW,
-	DOMAIN_TOOL_IDS.RESTORE_WORKFLOW_VERSION,
 	// Archiving an Agent unpublishes it and stops its channels and schedules.
 	DOMAIN_TOOL_IDS.ARCHIVE_AGENT,
 ]);
@@ -89,15 +85,15 @@ function isSkillActionRequiringReview(
 	);
 }
 
-/**
- * A deleted custom MCP server cuts off every AI client that uses it, and a removed tool breaks
- * the clients that call it. Both always ask the user.
- */
-function isCustomMcpServerRemoval(approval: Pick<PendingApproval, 'toolName' | 'args'>): boolean {
+/** Only a person can approve a removal, a change to production, or a draft reset. */
+function isCustomMcpServerActionRequiringReview(
+	approval: Pick<PendingApproval, 'toolName' | 'args'>,
+): boolean {
 	return (
 		approval.toolName === DOMAIN_TOOL_IDS.CUSTOM_MCP_SERVERS &&
 		isRecord(approval.args) &&
-		(approval.args.action === 'delete' || approval.args.action === 'remove-tool')
+		typeof approval.args.action === 'string' &&
+		['delete', 'remove-tool', 'publish', 'unpublish', 'revert'].includes(approval.args.action)
 	);
 }
 
@@ -141,10 +137,12 @@ export function routeApproval(
 	if (
 		ALWAYS_ASK_TOOLS.has(approval.toolName) ||
 		isSkillActionRequiringReview(approval) ||
-		isCustomMcpServerRemoval(approval)
+		isCustomMcpServerActionRequiringReview(approval)
 	) {
 		return 'always-ask';
 	}
+	// A run with conversation files can send them to an outside service, so a person confirms it.
+	if (callCarriesInputFiles(approval.toolName, approval.args)) return 'always-ask';
 	if (LOW_RISK_TOOLS.has(approval.toolName)) return 'low-risk';
 	return 'judge';
 }

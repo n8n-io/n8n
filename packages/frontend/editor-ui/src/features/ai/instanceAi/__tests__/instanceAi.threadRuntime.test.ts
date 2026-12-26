@@ -1393,10 +1393,9 @@ describe('createThreadRuntime - SSE and hydration', () => {
 				prefill_type: null,
 				prefill_id: null,
 				prompt_modified: null,
-				mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0 },
+				mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0, gateway_action: 0 },
 				attachment_count: 0,
 				selected_element_count: 0,
-				approval_mode: 'unavailable',
 			},
 		);
 		expect(mockTelemetryTrack).toHaveBeenNthCalledWith(
@@ -1410,10 +1409,9 @@ describe('createThreadRuntime - SSE and hydration', () => {
 				prefill_type: null,
 				prefill_id: null,
 				prompt_modified: null,
-				mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0 },
+				mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0, gateway_action: 0 },
 				attachment_count: 0,
 				selected_element_count: 0,
-				approval_mode: 'unavailable',
 			},
 		);
 		expect(warnSpy).toHaveBeenCalledWith(
@@ -1491,10 +1489,9 @@ describe('createThreadRuntime - SSE and hydration', () => {
 					prefill_type: 'handoff_setup_panel_execute',
 					prefill_id: null,
 					prompt_modified: false,
-					mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0 },
+					mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0, gateway_action: 0 },
 					attachment_count: 0,
 					selected_element_count: 0,
-					approval_mode: 'unavailable',
 				},
 			);
 		});
@@ -1545,13 +1542,14 @@ describe('createThreadRuntime - SSE and hydration', () => {
 				node: 1,
 				group: 1,
 				agent: 0,
+				gateway_action: 0,
 			},
 		});
 
 		expect(mockTelemetryTrack).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE,
 			expect.objectContaining({
-				mention_counts: { total: 3, workflow: 1, node: 1, group: 1, agent: 0 },
+				mention_counts: { total: 3, workflow: 1, node: 1, group: 1, agent: 0, gateway_action: 0 },
 				attachment_count: 3,
 				selected_element_count: 1,
 			}),
@@ -1573,7 +1571,7 @@ describe('createThreadRuntime - SSE and hydration', () => {
 				{ type: 'workflow', id: 'workflow-mentioned', name: 'Orders' },
 				{ type: 'workflow', id: 'workflow-handoff', name: 'Canvas' },
 			],
-			mentionCounts: { total: 1, workflow: 1, node: 0, group: 0, agent: 0 },
+			mentionCounts: { total: 1, workflow: 1, node: 0, group: 0, agent: 0, gateway_action: 0 },
 			mentionedWorkflowIds: ['workflow-mentioned'],
 		});
 		await nextTick();
@@ -1590,7 +1588,7 @@ describe('createThreadRuntime - SSE and hydration', () => {
 		const sent = await runtime.sendMessage('Look at this', {
 			authorship: USER_TYPED_MESSAGE,
 			attachments: [{ type: 'workflow', id: 'workflow-mentioned', name: 'Orders' }],
-			mentionCounts: { total: 1, workflow: 1, node: 0, group: 0, agent: 0 },
+			mentionCounts: { total: 1, workflow: 1, node: 0, group: 0, agent: 0, gateway_action: 0 },
 			mentionedWorkflowIds: ['workflow-mentioned'],
 		});
 		await nextTick();
@@ -1622,10 +1620,9 @@ describe('createThreadRuntime - SSE and hydration', () => {
 				prefill_type: null,
 				prefill_id: null,
 				prompt_modified: null,
-				mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0 },
+				mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0, gateway_action: 0 },
 				attachment_count: 0,
 				selected_element_count: 0,
-				approval_mode: 'unavailable',
 			},
 		);
 		expect(warnSpy).not.toHaveBeenCalled();
@@ -1633,18 +1630,19 @@ describe('createThreadRuntime - SSE and hydration', () => {
 	});
 
 	test.each([
-		{ available: false, metadata: undefined, expected: 'unavailable' },
-		{ available: true, metadata: undefined, expected: 'auto' },
+		// Without loaded preferences the mode is not known.
+		{ preferencesLoaded: false, metadata: undefined, expected: undefined },
+		{ preferencesLoaded: true, metadata: undefined, expected: 'auto' },
 		{
-			available: true,
+			preferencesLoaded: true,
 			metadata: { instanceAiAgentBuilderTarget: { agentId: 'agent-1', projectId: 'project-1' } },
 			expected: 'auto',
 		},
 	])(
 		'sendMessage tracks the approval mode $expected',
-		async ({ available, metadata, expected }) => {
+		async ({ preferencesLoaded, metadata, expected }) => {
 			const settingsStore = mockedStore(useInstanceAiSettingsStore);
-			settingsStore.approvalModesAvailable = available;
+			settingsStore.preferencesLoaded = preferencesLoaded;
 			settingsStore.approvalMode = 'auto';
 			const runtime = createThreadRuntime(activeThreadId, {
 				onTitleUpdated: vi.fn(),
@@ -1684,10 +1682,9 @@ describe('createThreadRuntime - SSE and hydration', () => {
 				prefill_type: null,
 				prefill_id: null,
 				prompt_modified: null,
-				mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0 },
+				mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0, gateway_action: 0 },
 				attachment_count: 0,
 				selected_element_count: 0,
-				approval_mode: 'unavailable',
 			},
 		);
 		expect(warnSpy).toHaveBeenCalledWith(
@@ -1721,10 +1718,9 @@ describe('createThreadRuntime - SSE and hydration', () => {
 				prefill_type: 'suggestion_catalog',
 				prefill_id: 'v4-engineering-data-management-1',
 				prompt_modified: true,
-				mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0 },
+				mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0, gateway_action: 0 },
 				attachment_count: 0,
 				selected_element_count: 0,
-				approval_mode: 'unavailable',
 			},
 		);
 		warnSpy.mockRestore();
@@ -2039,7 +2035,7 @@ describe('createThreadRuntime - response timing telemetry', () => {
 					response_kind: 'completed',
 					action_source: INSTANCE_AI_THREAD_SOURCE_FALLBACK,
 					tab_visible: false,
-					mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0 },
+					mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0, gateway_action: 0 },
 					attachment_count: 0,
 					selected_element_count: 0,
 				},
@@ -2055,7 +2051,7 @@ describe('createThreadRuntime - response timing telemetry', () => {
 					response_kind: 'completed',
 					action_source: INSTANCE_AI_THREAD_SOURCE_FALLBACK,
 					tab_visible: false,
-					mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0 },
+					mention_counts: { total: 0, workflow: 0, node: 0, group: 0, agent: 0, gateway_action: 0 },
 					attachment_count: 0,
 					selected_element_count: 0,
 				},
@@ -2083,6 +2079,7 @@ describe('createThreadRuntime - response timing telemetry', () => {
 				node: 1,
 				group: 1,
 				agent: 0,
+				gateway_action: 0,
 			},
 		});
 		finishRun('run-with-context', 'completed');
@@ -2090,7 +2087,7 @@ describe('createThreadRuntime - response timing telemetry', () => {
 
 		expect(responseMetricCalls()[0][1]).toMatchObject({
 			run_id: 'run-with-context',
-			mention_counts: { total: 3, workflow: 1, node: 1, group: 1, agent: 0 },
+			mention_counts: { total: 3, workflow: 1, node: 1, group: 1, agent: 0, gateway_action: 0 },
 			attachment_count: 3,
 			selected_element_count: 1,
 		});

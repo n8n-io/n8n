@@ -121,8 +121,7 @@ describe('AddWaitingStatusToAgentExecution migration', () => {
 	});
 
 	it('maps an awaiting execution to error on rollback', async () => {
-		// The SQLite subclass turns foreign keys off and opens its own transaction.
-		await dataSource.undoLastMigration({ transaction: 'none' });
+		await dataSource.undoLastMigration({ transaction: 'each' });
 
 		await withContext(async (ctx) => {
 			const executions = await ctx.runQuery<Array<{ status: string }>>(

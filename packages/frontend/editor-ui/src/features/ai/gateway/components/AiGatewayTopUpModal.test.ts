@@ -179,6 +179,13 @@ describe('AiGatewayTopUpModal.vue', () => {
 			source: 'ai-gateway-premium-models',
 			campaign: 'upgrade-ai-gateway-premium-models',
 		},
+		{
+			variant: 'requestLimit',
+			title: 'Upgrade your plan to send larger requests',
+			description: /each request with Gateway credits can cost up to \$0\.50/,
+			source: 'ai-gateway-request-limit',
+			campaign: 'upgrade-ai-gateway-request-limit',
+		},
 	] as const)(
 		'shows the $variant upgrade copy without services',
 		async ({ variant, title, description, source, campaign }) => {

@@ -3,14 +3,19 @@ import {
 	createTeamProject,
 	getPersonalProject,
 	linkUserToProject,
+	mockInstance,
 	testDb,
 } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 
+import { HiddenNodeTypes } from '@/modules/type-availability-policies/hidden-node-types';
 import { createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
+
+// An access write lists the node types, and the test instance has no static node file.
+mockInstance(HiddenNodeTypes).get.mockResolvedValue(new Set());
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['type-availability-policies'],
@@ -140,6 +145,7 @@ describe('node type availability policy project controller project admin happy p
 			rules: [],
 			defaultAction: 'allow',
 			version: 0,
+			warnings: [],
 		});
 	});
 

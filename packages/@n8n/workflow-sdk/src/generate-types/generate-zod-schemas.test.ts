@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import {
 	narrowDisplayOptionsByDisabled,
 	type NodeProperty,
@@ -104,6 +106,41 @@ describe('mapPropertyToZodSchema for resourceMapper', () => {
 		const schema = mapPropertyToZodSchema(prop);
 
 		expect(schema).toBe('resourceMapperValueSchema');
+	});
+});
+
+describe('mapPropertyToZodSchema for hidden and unknown types', () => {
+	// zod 4 rejects a missing z.unknown() key, so these schemas must be optional.
+	const hidden: NodeProperty = {
+		name: 'internal',
+		displayName: 'Internal',
+		type: 'hidden',
+		default: '',
+	};
+	const unknownType = { ...hidden, type: 'futureType' } as unknown as NodeProperty;
+	const inCollection = (option: NodeProperty): NodeProperty => ({
+		name: 'options',
+		displayName: 'Options',
+		type: 'collection',
+		default: {},
+		options: [option],
+	});
+	const toSchema = (prop: NodeProperty) =>
+		// eslint-disable-next-line @typescript-eslint/no-implied-eval
+		new Function('z', `return ${mapPropertyToZodSchema(prop)}`)(z) as z.ZodType;
+
+	it.each([
+		['hidden', hidden],
+		['unknown type', unknownType],
+	])('allows a missing %s field', (_, prop) => {
+		expect(z.object({ field: toSchema(prop) }).safeParse({}).success).toBe(true);
+	});
+
+	it.each([
+		['hidden', hidden],
+		['unknown type', unknownType],
+	])('allows a missing %s field in a collection', (_, prop) => {
+		expect(toSchema(inCollection(prop)).safeParse({}).success).toBe(true);
 	});
 });
 
@@ -2388,41 +2425,7 @@ describe('mapPropertyToZodSchema for display-only callout property', () => {
 	});
 });
 
-describe('mapPropertyToZodSchema for data-carrying button and icon types', () => {
-	it('maps a top-level button property to stringOrExpression (covers AiTransform instructions)', () => {
-		const prop = {
-			name: 'instructions',
-			displayName: 'Instructions',
-			type: 'button',
-			default: '',
-			typeOptions: { buttonConfig: { hasInputField: true } },
-		} as unknown as NodeProperty;
-
-		expect(mapPropertyToZodSchema(prop)).toBe('stringOrExpression');
-	});
-
-	it('maps a button nested inside a collection to stringOrExpression', () => {
-		const prop = {
-			name: 'options',
-			displayName: 'Options',
-			type: 'collection',
-			default: {},
-			options: [
-				{
-					name: 'instructions',
-					displayName: 'Instructions',
-					type: 'button',
-					default: '',
-				},
-			],
-		} as unknown as NodeProperty;
-
-		const schema = mapPropertyToZodSchema(prop);
-
-		expect(schema).not.toContain('z.unknown()');
-		expect(schema).toContain('instructions: stringOrExpression.optional()');
-	});
-
+describe('mapPropertyToZodSchema for data-carrying icon types', () => {
 	it('maps a top-level icon property to a { type, value } object schema (covers ChatTrigger)', () => {
 		const prop = {
 			name: 'agentIcon',

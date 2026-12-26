@@ -15,8 +15,8 @@ import {
 	WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
 import { ExecutionsConfig, GlobalConfig, SsrfProtectionConfig, WorkflowsConfig } from '@n8n/config';
-import { Time } from '@n8n/constants';
 import { ExecutionRepository, WorkflowRepository } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { JSONSchema7 } from 'json-schema';
 import {
@@ -54,6 +54,7 @@ import type {
 } from 'n8n-workflow';
 import {
 	ManualExecutionCancelledError,
+	SystemShutdownExecutionCancelledError,
 	Workflow,
 	createRunExecutionData,
 	isTriggerNodeType,
@@ -78,7 +79,7 @@ import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import type { AiEventPayload } from '@/events/maps/ai.event-map';
 import { getLifecycleHooksForSubExecutions } from '@/execution-lifecycle/execution-lifecycle-hooks';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
-import { isManualOrChatExecution } from '@/executions/execution.utils';
+import { isManualOrChatExecution, isUserInitiated } from '@/executions/execution.utils';
 import { FailedRunFactory } from '@/executions/failed-run-factory';
 import {
 	CredentialsPermissionChecker,
@@ -88,10 +89,12 @@ import {
 import type { UpdateExecutionPayload } from '@/interfaces';
 import { NodeTypes } from '@/node-types';
 import { Push } from '@/push';
+import { SubExecutionTracker } from '@/scaling/sub-execution-tracker';
 import { getExecutionOrigin } from '@/telemetry/execution-origin';
 import { findSubworkflowStart } from '@/utils';
 import { buildSubWorkflowError } from '@/utils/sub-workflow-error';
 import * as WorkflowHelpers from '@/workflow-helpers';
+import { determineWorkflowDeadline } from '@/workflows/workflow-deadline';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import { getWorkflowProjectDetailsSafe } from '@/workflows/utils';
 
@@ -203,14 +206,9 @@ async function fetchWorkflowData(
 	if (workflowInfo.id !== undefined) {
 		const workflowId = normalizeWorkflowId(workflowInfo.id, parentWorkflowId);
 
-		const baseRelations = ['activeVersion'];
-		const relations = Container.get(GlobalConfig).tags.disabled
-			? [...baseRelations]
-			: [...baseRelations, 'tags'];
-
 		const workflowFromDb = await Container.get(WorkflowRepository).get(
 			{ id: workflowId },
-			{ relations },
+			{ relations: ['activeVersion', 'tags'] },
 		);
 
 		if (workflowFromDb === undefined || workflowFromDb === null) {
@@ -335,40 +333,6 @@ export async function getPublishedWorkflowData(
 }
 
 /**
- * Determines a workflow's deadline given its start time, its settings
- * and global execution config.
- */
-function determineWorkflowDeadline(
-	startTime: number,
-	workflowSettings: IWorkflowSettings | undefined,
-	executionsConfig: ExecutionsConfig,
-): number | undefined {
-	const effectiveMaxTimeout =
-		executionsConfig.maxTimeout > 0 ? executionsConfig.maxTimeout : Infinity;
-
-	if (workflowSettings?.executionTimeout !== undefined) {
-		// A defined timeout of <= 0 means the workflow's own timeout is explicitly
-		// disabled, so it runs unbounded rather than falling back to the global
-		// default. Otherwise it is clamped to the configurable maximum. This mirrors
-		// the main-workflow path in workflow-runner.ts and job-processor.ts.
-		if (workflowSettings.executionTimeout <= 0) {
-			return undefined;
-		}
-		return (
-			startTime +
-			Math.min(workflowSettings.executionTimeout, effectiveMaxTimeout) * Time.seconds.toMilliseconds
-		);
-	}
-	if (executionsConfig.timeout > 0) {
-		return (
-			startTime +
-			Math.min(executionsConfig.timeout, effectiveMaxTimeout) * Time.seconds.toMilliseconds
-		);
-	}
-	return undefined;
-}
-
-/**
  * Resolves a sub-workflow deadline depending on its parent.
  */
 function resolveSubworkflowDeadline(
@@ -393,6 +357,7 @@ export async function executeWorkflow(
 	additionalData: IWorkflowExecuteAdditionalData,
 	options: ExecuteWorkflowOptions,
 ): Promise<ExecuteWorkflowData> {
+	options.abortSignal?.throwIfAborted();
 	const activeExecutions = Container.get(ActiveExecutions);
 
 	// Use draft sub-workflows for manual/chat executions to enable
@@ -431,24 +396,27 @@ export async function executeWorkflow(
 	}
 
 	const { OwnershipService } = await import('@/services/ownership.service.js');
-	const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+	const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
 		Container.get(OwnershipService),
 		workflowData.id,
 	);
 
+	let admission: PolicyCleared<'executionAdmission'>;
 	try {
-		await Container.get(WorkflowPreExecute).run(
+		({ admission } = await Container.get(WorkflowPreExecute).run(
 			workflowData,
 			runData.executionMode,
 			runData.source,
 			undefined,
 			projectId,
-		);
+			projectType,
+		));
 	} catch (error) {
 		throw PreExecuteBlockedError.unwrap(error);
 	}
 
-	const executionId = await activeExecutions.add({ ...runData, projectId });
+	options.abortSignal?.throwIfAborted();
+	const executionId = await activeExecutions.addNewRun({ ...runData, projectId }, admission);
 
 	Container.get(EventService).emit('workflow-executed', {
 		user: additionalData.userId ? { id: additionalData.userId } : undefined,
@@ -465,6 +433,9 @@ export async function executeWorkflow(
 	// must be evaluated against the triggering user, not the parent's project.
 	const isInlineSubworkflow = workflowInfo.code !== undefined && workflowInfo.id === undefined;
 
+	const subExecutionTracker = Container.get(SubExecutionTracker);
+	subExecutionTracker.addSubExecution(executionId, options.parentExecution?.executionId);
+
 	const executionPromise = startExecution(
 		additionalData,
 		options,
@@ -472,7 +443,7 @@ export async function executeWorkflow(
 		runData,
 		workflowData,
 		isInlineSubworkflow,
-	);
+	).finally(() => subExecutionTracker.removeSubExecution(executionId));
 
 	if (options.doNotWaitToFinish) {
 		// Nothing awaits a detached sub-workflow. `startExecution` stores its failure, or logs
@@ -771,6 +742,7 @@ async function startExecution(
 	let hooks: ExecutionLifecycleHooks | undefined;
 	// Why the run stopped, while no node of the sub-workflow can have run.
 	let blockedReason: ExecutionBlockedReason | undefined = 'startFailed';
+	let canceledBeforeStart = false;
 
 	let data;
 	try {
@@ -868,8 +840,12 @@ async function startExecution(
 			additionalData.rootExecutionMode ?? options.executionMode;
 		// Propagate the eval run id so sub-workflows of an eval run expose `$evaluation.runId`
 		additionalDataIntegrated.evaluationRunId = additionalData.evaluationRunId;
-		// A simulated-services eval run sends its sub-workflows' requests to the sim server too
-		additionalDataIntegrated.evalEgressProxy = additionalData.evalEgressProxy;
+		// A sub-workflow of a guarded run stays guarded. An eval run that sets a guard also
+		// sets the LLM mock that answers the hosts the guard refuses, so the two go together.
+		if (additionalData.nodeRequestGuard) {
+			additionalDataIntegrated.nodeRequestGuard = additionalData.nodeRequestGuard;
+			additionalDataIntegrated.evalLlmMockHandler = additionalData.evalLlmMockHandler;
+		}
 		if (additionalData.httpResponse) {
 			additionalDataIntegrated.httpResponse = additionalData.httpResponse;
 		}
@@ -887,6 +863,23 @@ async function startExecution(
 		additionalDataIntegrated.executionTimeoutTimestamp = subworkflowDeadline;
 
 		const runExecutionData = runData.executionData as IRunExecutionData;
+
+		// The engine runs the first node at once, so a cancel after the start can come too late
+		// to stop it. Nothing awaits between this check and the attach below.
+		if (activeExecutions.isRefusingNewInProcessExecutions()) {
+			canceledBeforeStart = true;
+			Container.get(Logger).warn(
+				'Refused to start a sub-workflow because the worker is shutting down',
+				{ executionId, workflowId: workflowData.id },
+			);
+			throw new SystemShutdownExecutionCancelledError(executionId);
+		}
+
+		// The parent can stop while the child is registered. A detached child now runs independently.
+		if (!options.doNotWaitToFinish && options.abortSignal?.aborted) {
+			canceledBeforeStart = true;
+			throw new ManualExecutionCancelledError(executionId);
+		}
 
 		// Execute the workflow
 		const workflowExecute = new WorkflowExecute(
@@ -916,6 +909,7 @@ async function startExecution(
 			startTime,
 		);
 		if (blockedReason) fullRunData.data.resultData.failedBeforeStart = blockedReason;
+		if (canceledBeforeStart) fullRunData.status = 'canceled';
 		// The failed run is a new object without the recorded start data.
 		(fullRunData.data.startData ??= {}).triggerNodeType =
 			runData.executionData?.startData?.triggerNodeType;
@@ -939,7 +933,9 @@ async function startExecution(
 			fullExecutionData.workflowId = workflowData.id;
 		}
 
-		activeExecutions.finalizeExecution(executionId, fullRunData);
+		// Other failures unregister before the save. A draining worker can then exit before
+		// a detached run's failure is saved.
+		if (!canceledBeforeStart) activeExecutions.finalizeExecution(executionId, fullRunData);
 
 		// The engine's own save may have finished the run already. Only the write that did records `ended`.
 		const saveFailure = async () => {
@@ -993,6 +989,10 @@ async function startExecution(
 		} catch (recordError) {
 			logUnrecordedFailure(recordError);
 		}
+
+		// A draining worker can exit as soon as nothing is registered, and a detached caller
+		// does not wait for this run, so unregister a refused run only after its save.
+		if (canceledBeforeStart) activeExecutions.finalizeExecution(executionId, fullRunData);
 
 		// The engine mutates `runData.executionData` in place, so a mid-run crash may leave
 		// credential flags on already-executed tasks.
@@ -1059,23 +1059,6 @@ export function sendDataToUI(
  * param currentNodeParameters - The parameters of the currently executing node
  * param executionTimeoutTimestamp - The timestamp (in ms) when the execution should time out
  */
-/**
- * Whether a person asked for this run. Anything outside this set either carries
- * no user at all, or carries the publishing user that `WorkflowPublisherService`
- * attaches for attribution — and a stand-in for "who owns this workflow" must
- * not be read as "who asked for this".
- *
- * Deliberately broader than {@link isManualOrChatExecution}: a retry and an
- * evaluation are started by a real user too, and both carried a `userId` long
- * before any of this existed.
- */
-function isUserInitiated(executionMode: WorkflowExecuteMode | undefined): boolean {
-	if (!executionMode) return false;
-	return (['manual', 'chat', 'retry', 'evaluation'] as WorkflowExecuteMode[]).includes(
-		executionMode,
-	);
-}
-
 export async function getBase({
 	userId,
 	workflowId,

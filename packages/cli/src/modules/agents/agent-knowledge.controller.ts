@@ -1,3 +1,4 @@
+import type { KnowledgeFileContentDto } from '@n8n/api-types';
 import { TelemetryProxy } from '@n8n/backend-services';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -11,14 +12,20 @@ import { BadRequestError, NotFoundError } from '@n8n/errors';
 import type { KnowledgeFileUploadResult } from '@/modules/knowledge/files/knowledge-file.service';
 import { KnowledgeUploadError } from '@/modules/knowledge/files/knowledge-upload.error';
 import {
+	toUploadedFilesTelemetry,
+	uploadFailureReason,
+} from '@/modules/knowledge/telemetry/upload-telemetry';
+import {
 	KnowledgeUploadMiddleware,
 	cleanupUploadedTempFiles,
 	multerFailureReason,
 } from '@/modules/knowledge/files/knowledge-upload.middleware';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 
-import { AgentKnowledgeService } from './agent-knowledge.service';
-import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
+import {
+	AgentKnowledgeService,
+	type AgentKnowledgeCollectionLinkResult,
+} from './agent-knowledge.service';
 
 const knowledgeUploadMiddleware = Container.get(KnowledgeUploadMiddleware);
 const KNOWLEDGE_FILES_FIELD = 'files';
@@ -28,7 +35,6 @@ export class AgentKnowledgeController {
 	constructor(
 		private readonly agentKnowledgeService: AgentKnowledgeService,
 		private readonly knowledgeAvailabilityService: KnowledgeAvailabilityService,
-		private readonly runtimeCacheService: AgentRuntimeCacheService,
 		private readonly telemetry: TelemetryProxy,
 	) {}
 
@@ -81,8 +87,12 @@ export class AgentKnowledgeController {
 				throw new BadRequestError('No files uploaded');
 			}
 
-			const uploadedFiles = await this.agentKnowledgeService.uploadFiles(agentId, projectId, files);
-			this.runtimeCacheService.clearRuntimes(agentId);
+			const uploadedFiles = await this.agentKnowledgeService.uploadFiles(
+				req.user,
+				agentId,
+				projectId,
+				files,
+			);
 			this.trackUploadedFiles(req.user.id, projectId, agentId, uploadedFiles);
 			return uploadedFiles.map(({ file }) => file);
 		} catch (error) {
@@ -93,6 +103,19 @@ export class AgentKnowledgeController {
 			this.trackUploadFailed(req, projectId, agentId, files.length, error);
 			throw error;
 		}
+	}
+
+	@Get('/:agentId/files/:fileId/content')
+	@ProjectScope('agent:read')
+	async getFileContent(
+		_req: AuthenticatedRequest<{ projectId: string }>,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Param('agentId') agentId: string,
+		@Param('fileId') fileId: string,
+	): Promise<KnowledgeFileContentDto> {
+		this.assertFileKnowledgeEnabled();
+		return await this.agentKnowledgeService.readFileContent(agentId, projectId, fileId);
 	}
 
 	@Delete('/:agentId/files/:fileId')
@@ -107,8 +130,6 @@ export class AgentKnowledgeController {
 		this.assertFileKnowledgeEnabled();
 
 		const deleted = await this.agentKnowledgeService.deleteFile(agentId, projectId, fileId);
-
-		this.runtimeCacheService.clearRuntimes(agentId);
 
 		if (deleted) {
 			this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_REMOVED_AGENT_KNOWLEDGE, {
@@ -141,8 +162,20 @@ export class AgentKnowledgeController {
 		@Param('agentId') agentId: string,
 		@Param('collectionId') collectionId: string,
 	) {
-		await this.agentKnowledgeService.addCollection(req.user, agentId, projectId, collectionId);
-		this.runtimeCacheService.clearRuntimes(agentId);
+		const result = await this.agentKnowledgeService.addCollection(
+			req.user,
+			agentId,
+			projectId,
+			collectionId,
+		);
+		this.trackCollectionLink(
+			TELEMETRY_EVENT.AGENTS.USER_ADDED_KNOWLEDGE_COLLECTION_TO_AGENT,
+			req.user.id,
+			projectId,
+			agentId,
+			collectionId,
+			result,
+		);
 		return { success: true };
 	}
 
@@ -155,9 +188,46 @@ export class AgentKnowledgeController {
 		@Param('agentId') agentId: string,
 		@Param('collectionId') collectionId: string,
 	) {
-		await this.agentKnowledgeService.removeCollection(req.user, agentId, projectId, collectionId);
-		this.runtimeCacheService.clearRuntimes(agentId);
+		const result = await this.agentKnowledgeService.removeCollection(
+			req.user,
+			agentId,
+			projectId,
+			collectionId,
+		);
+		this.trackCollectionLink(
+			TELEMETRY_EVENT.AGENTS.USER_REMOVED_KNOWLEDGE_COLLECTION_FROM_AGENT,
+			req.user.id,
+			projectId,
+			agentId,
+			collectionId,
+			result,
+		);
 		return { success: true };
+	}
+
+	private trackCollectionLink(
+		event:
+			| typeof TELEMETRY_EVENT.AGENTS.USER_ADDED_KNOWLEDGE_COLLECTION_TO_AGENT
+			| typeof TELEMETRY_EVENT.AGENTS.USER_REMOVED_KNOWLEDGE_COLLECTION_FROM_AGENT,
+		userId: string,
+		projectId: string,
+		agentId: string,
+		collectionId: string,
+		result: AgentKnowledgeCollectionLinkResult,
+	) {
+		// A repeat add or remove changes nothing, and missing counts would send a wrong event.
+		if (!result.changed || !result.counts) return;
+
+		this.telemetry.track(event, {
+			agent_id: agentId,
+			collection_id: collectionId,
+			project_id: projectId,
+			user_id: userId,
+			agent_published: result.agentPublished,
+			collection_agent_count: result.counts.collectionAgentCount,
+			agent_collection_count: result.counts.agentCollectionCount,
+			collection_file_count: result.counts.collectionFileCount,
+		});
 	}
 
 	private trackUploadedFiles(
@@ -166,21 +236,11 @@ export class AgentKnowledgeController {
 		agentId: string,
 		uploadedFiles: KnowledgeFileUploadResult[],
 	) {
-		const files = uploadedFiles.map(({ file, contentHash }) => ({
-			...(contentHash === undefined ? {} : { content_hash: contentHash }),
-			mime_type: file.mimeType,
-			size_bytes: file.fileSizeBytes,
-		}));
-
-		const totalBytes = files.reduce((sum, file) => sum + file.size_bytes, 0);
-
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_UPLOADED_AGENT_KNOWLEDGE_FILES, {
 			agent_id: agentId,
 			project_id: projectId,
 			user_id: userId,
-			file_count: files.length,
-			total_bytes: totalBytes,
-			files,
+			...toUploadedFilesTelemetry(uploadedFiles),
 		});
 	}
 
@@ -191,12 +251,8 @@ export class AgentKnowledgeController {
 		fileCount: number,
 		error: unknown,
 	) {
-		// A disabled knowledge base or a missing agent is not a rejected upload.
-		if (error instanceof NotFoundError) {
-			return;
-		}
-
-		const reason = error instanceof KnowledgeUploadError ? error.reason : 'unknown';
+		const reason = uploadFailureReason(error);
+		if (reason === undefined) return;
 
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_FAILED_AGENT_KNOWLEDGE_UPLOAD, {
 			stage: 'server',

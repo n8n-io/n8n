@@ -1,6 +1,6 @@
 import type { ListSystemAgentThreadsQueryDto } from '@n8n/api-types';
 import type { AuthenticatedRequest, User } from '@n8n/db';
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
@@ -12,6 +12,9 @@ import type { AgentExecutionService } from '../../agent-execution.service';
 import type { AgentMemoryTraceService } from '../../agent-memory-trace.service';
 import type { AgentMessageQueueService } from '../../agent-message-queue.service';
 import type { FlushableResponse } from '../../agent-sse-stream';
+import type { AgentBackgroundJobService } from '../../background/agent-background-job.service';
+import type { CloudBrowserSessionManager } from '../../cloud-browser/cloud-browser-session-manager';
+import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
 import { AgentTurnAlreadyRunningError } from '../../agent-turn-already-running.error';
 import type { AgentChatAttachment } from '../../entities/agent-chat-attachment.entity';
 import type { AgentExecutionThread } from '../../entities/agent-execution-thread.entity';
@@ -43,6 +46,8 @@ function setup() {
 	const executionService = mock<AgentExecutionService>();
 	executionService.findFirstMessagePreviews.mockResolvedValue(new Map());
 	const memoryTrace = mock<AgentMemoryTraceService>();
+	const backgroundJobService = mock<AgentBackgroundJobService>();
+	const cloudBrowserSessions = mock<CloudBrowserSessionManager>();
 	systemAgents.getUsableThread.mockResolvedValue(thread);
 	systemAgents.findUsableThread.mockResolvedValue(thread);
 	systemAgents.resourceIdFor.mockImplementation(({ id }) => `system-chat:${id}`);
@@ -58,6 +63,8 @@ function setup() {
 		memory,
 		executionService,
 		memoryTrace,
+		backgroundJobService,
+		cloudBrowserSessions,
 	);
 	return {
 		controller,
@@ -71,6 +78,8 @@ function setup() {
 		memory,
 		executionService,
 		memoryTrace,
+		backgroundJobService,
+		cloudBrowserSessions,
 	};
 }
 
@@ -556,7 +565,7 @@ describe('SystemAgentChatController', () => {
 				agentId: AGENT_ID,
 				resourceId: 'system-chat:user-1',
 				// Uploads, and the files that the sandbox stored for the chat.
-				sources: ['system_chat', 'sandbox'],
+				sources: ['system_chat', 'sandbox', 'tool'],
 			});
 		});
 
@@ -593,6 +602,486 @@ describe('SystemAgentChatController', () => {
 		});
 	});
 
+	describe('background jobs', () => {
+		const params = { agentId: AGENT_ID, threadId: 'thread-1' };
+
+		it('lists the background jobs of the thread', async () => {
+			const { controller, systemAgents, backgroundJobService } = setup();
+			const createdAt = new Date('2026-12-08T10:00:00.000Z');
+			backgroundJobService.listCurrentGroupForThread.mockResolvedValue([
+				{ id: 'job-1', title: 'Find the price', kind: 'subagent', status: 'running', createdAt },
+			] as Awaited<ReturnType<AgentBackgroundJobService['listCurrentGroupForThread']>>);
+
+			await expect(controller.getBackgroundJobs(request(params))).resolves.toEqual({
+				pendingTaskIds: [],
+				tasks: [
+					{
+						id: 'job-1',
+						title: 'Find the price',
+						kind: 'subagent',
+						status: 'running',
+						startedAt: createdAt.toISOString(),
+					},
+				],
+			});
+			expect(systemAgents.findUsableThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+			expect(backgroundJobService.listCurrentGroupForThread).toHaveBeenCalledWith(
+				AGENT_ID,
+				'thread-1',
+			);
+		});
+
+		it('cancels one job and returns the jobs of the thread', async () => {
+			const { controller, systemAgents, backgroundJobService } = setup();
+			backgroundJobService.cancelForUser.mockResolvedValue('cancelled');
+			backgroundJobService.listCurrentGroupForThread.mockResolvedValue([]);
+
+			await expect(
+				controller.cancelBackgroundJob(request({ ...params, jobId: 'job-1' })),
+			).resolves.toEqual({ pendingTaskIds: [], tasks: [] });
+			expect(systemAgents.getThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+			expect(backgroundJobService.cancelForUser).toHaveBeenCalledWith(
+				AGENT_ID,
+				'thread-1',
+				'job-1',
+			);
+		});
+
+		it('refuses a job that is not a job of the thread', async () => {
+			const { controller, backgroundJobService } = setup();
+			backgroundJobService.cancelForUser.mockResolvedValue('not-found');
+
+			const call = controller.cancelBackgroundJob(request({ ...params, jobId: 'job-1' }));
+
+			await expect(call).rejects.toThrow(NotFoundError);
+			await expect(call).rejects.toThrow('Background job not found');
+		});
+
+		it('cancels the jobs of the thread for the user on stop', async () => {
+			const { controller, systemAgents, backgroundJobService } = setup();
+			backgroundJobService.listCurrentGroupForThread.mockResolvedValue([]);
+
+			await expect(controller.stopBackgroundJobs(request(params))).resolves.toEqual({
+				pendingTaskIds: [],
+				tasks: [],
+			});
+			expect(systemAgents.getThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+			expect(backgroundJobService.cancelForSession).toHaveBeenCalledWith(AGENT_ID, 'thread-1', {
+				wakeParent: true,
+			});
+		});
+
+		describe('approval of a job', () => {
+			const answer = {
+				runId: 'background-job-job-1',
+				toolCallId: 'token-1',
+				resumeData: { approved: true },
+			};
+			const job = mock<AgentBackgroundJob>({ id: 'job-1' });
+
+			it('answers the approval that a job of the thread waits for', async () => {
+				const { controller, systemAgents, backgroundJobService } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(job);
+
+				await expect(
+					controller.resumeBackgroundJob(request(params), mock<Response>(), answer),
+				).resolves.toEqual({ resumed: true });
+				// Answering continues the work, so the user must still be able to use the thread.
+				expect(systemAgents.getUsableThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+				expect(backgroundJobService.findJobOfThread).toHaveBeenCalledWith(
+					AGENT_ID,
+					'thread-1',
+					'job-1',
+				);
+				expect(systemAgents.resumeBackgroundJob).toHaveBeenCalledWith({
+					user,
+					thread,
+					job,
+					toolCallId: 'token-1',
+					resumeData: { approved: true },
+				});
+			});
+
+			it.each([
+				['a job that is not a job of the thread', 'background-job-job-1', undefined],
+				// Even when a job happens to have the id that follows the prefix.
+				['a run that is not a background job', 'run-1', job],
+			])('refuses %s', async (_, runId, jobOfThread) => {
+				const { controller, systemAgents, backgroundJobService } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobOfThread);
+
+				await expect(
+					controller.resumeBackgroundJob(request(params), mock<Response>(), { ...answer, runId }),
+				).rejects.toThrow('This background approval is no longer available');
+				expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('cloud browser live view of a job', () => {
+			const jobParams = { ...params, jobId: 'job-1' };
+
+			it("gives the owner the live view of the browser of the job's own thread", async () => {
+				const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(
+					mock<AgentBackgroundJob>({ childThreadId: 'child-thread-1' }),
+				);
+				cloudBrowserSessions.getLiveView.mockResolvedValue({
+					status: 'live',
+					liveViewUrl: 'https://live.example/view',
+					userInControl: false,
+					sessionId: 'sess-1',
+					windowId: 'page-1',
+				});
+
+				await expect(
+					controller.getBackgroundJobCloudBrowserLiveView(request(jobParams)),
+				).resolves.toEqual({
+					status: 'live',
+					liveViewUrl: 'https://live.example/view',
+					userInControl: false,
+					sessionId: 'sess-1',
+					windowId: 'page-1',
+				});
+				expect(systemAgents.getUsableThread).toHaveBeenCalledWith(AGENT_ID, user, 'thread-1');
+				expect(backgroundJobService.findJobOfThread).toHaveBeenCalledWith(
+					AGENT_ID,
+					'thread-1',
+					'job-1',
+				);
+				expect(cloudBrowserSessions.getLiveView).toHaveBeenCalledWith('child-thread-1', 'user-1');
+			});
+
+			it('refuses a job that is not a job of the thread', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(undefined);
+
+				const call = controller.getBackgroundJobCloudBrowserLiveView(request(jobParams));
+
+				await expect(call).rejects.toThrow(NotFoundError);
+				await expect(call).rejects.toThrow('Background job not found');
+				expect(cloudBrowserSessions.getLiveView).not.toHaveBeenCalled();
+			});
+
+			it('gives no session for a job that has no thread yet', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(
+					mock<AgentBackgroundJob>({ childThreadId: null }),
+				);
+
+				await expect(
+					controller.getBackgroundJobCloudBrowserLiveView(request(jobParams)),
+				).resolves.toEqual({
+					status: 'no-session',
+				});
+				expect(cloudBrowserSessions.getLiveView).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('cloud browser control of a job', () => {
+			const jobParams = { ...params, jobId: 'job-1' };
+			const jobWith = (fields: Partial<AgentBackgroundJob>) =>
+				mock<AgentBackgroundJob>({
+					status: 'running',
+					pauseRequestId: null,
+					childThreadId: 'child-thread-1',
+					...fields,
+				});
+			const openSuspension = (kind: 'approval' | 'userAction') =>
+				({ kind, token: 'token-1' }) as Awaited<
+					ReturnType<AgentBackgroundJobService['getOpenSuspension']>
+				>;
+
+			it("gives the owner control of the browser of the job's own thread", async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({}));
+				cloudBrowserSessions.giveControlToUser.mockReturnValue(true);
+
+				await expect(
+					controller.takeBackgroundJobCloudBrowserControl(request(jobParams)),
+				).resolves.toEqual({ userInControl: true });
+				expect(backgroundJobService.findJobOfThread).toHaveBeenCalledWith(
+					AGENT_ID,
+					'thread-1',
+					'job-1',
+				);
+				expect(cloudBrowserSessions.giveControlToUser).toHaveBeenCalledWith(
+					'child-thread-1',
+					'user-1',
+				);
+			});
+
+			it.each([
+				['a browser of another user, or no browser', 'child-thread-1', false],
+				['no thread yet', null, true],
+			])('gives no control of a job with %s', async (_, childThreadId, sessionAnswer) => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({ childThreadId }));
+				cloudBrowserSessions.giveControlToUser.mockReturnValue(sessionAnswer);
+
+				const call = controller.takeBackgroundJobCloudBrowserControl(request(jobParams));
+
+				await expect(call).rejects.toThrow(NotFoundError);
+				await expect(call).rejects.toThrow('This background task has no open browser');
+			});
+
+			it.each([
+				[
+					'take',
+					async (controller: SystemAgentChatController) =>
+						await controller.takeBackgroundJobCloudBrowserControl(request(jobParams)),
+				],
+				[
+					'return',
+					async (controller: SystemAgentChatController) =>
+						await controller.returnBackgroundJobCloudBrowserControl(
+							request(jobParams),
+							mock<Response>(),
+							{ note: 'Done.' },
+						),
+				],
+			])('refuses to %s control of a job that is not a job of the thread', async (_, call) => {
+				const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(undefined);
+
+				await expect(call(controller)).rejects.toThrow('Background job not found');
+				expect(cloudBrowserSessions.giveControlToUser).not.toHaveBeenCalled();
+				expect(cloudBrowserSessions.returnControlToAgent).not.toHaveBeenCalled();
+				expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
+			});
+
+			it('answers the job with the note when it already waits for the user', async () => {
+				const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
+				const job = jobWith({ status: 'suspended' });
+				backgroundJobService.findJobOfThread.mockResolvedValue(job);
+				backgroundJobService.getOpenSuspension.mockResolvedValue(openSuspension('userAction'));
+
+				await expect(
+					controller.returnBackgroundJobCloudBrowserControl(request(jobParams), mock<Response>(), {
+						note: 'Use the work account.',
+					}),
+				).resolves.toEqual({ userInControl: false, loginWillBeSaved: false });
+				expect(systemAgents.resumeBackgroundJob).toHaveBeenCalledWith({
+					user,
+					thread,
+					job,
+					toolCallId: 'token-1',
+					resumeData: { returned: true, note: 'Use the work account.' },
+				});
+				// The resumed tool call keeps the note.
+				expect(cloudBrowserSessions.returnControlToAgent).toHaveBeenCalledExactlyOnceWith(
+					'child-thread-1',
+				);
+				// The user did not ask to save the login, and saw no offer to save it.
+				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
+				expect(cloudBrowserSessions.reportLoginSaveDeclined).not.toHaveBeenCalled();
+			});
+
+			it('reports that the user skipped the offer to save the login, while they still have control', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({ status: 'suspended' }));
+				backgroundJobService.getOpenSuspension.mockResolvedValue(openSuspension('userAction'));
+
+				await controller.returnBackgroundJobCloudBrowserControl(
+					request(jobParams),
+					mock<Response>(),
+					{
+						shouldSaveLogin: false,
+					},
+				);
+
+				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
+				expect(cloudBrowserSessions.reportLoginSaveDeclined).toHaveBeenCalledWith(
+					'child-thread-1',
+					'user-1',
+				);
+				// The session can tell whether the user could save the login only while they have control.
+				expect(
+					cloudBrowserSessions.reportLoginSaveDeclined.mock.invocationCallOrder[0],
+				).toBeLessThan(cloudBrowserSessions.returnControlToAgent.mock.invocationCallOrder[0]);
+			});
+
+			it.each([
+				['saves the login', true],
+				['tells the user that the login is not saved when the session cannot save it', false],
+			])(
+				'%s when the user asks for it, marked before the job continues',
+				async (_, sessionCanSave) => {
+					const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
+					backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({ status: 'suspended' }));
+					backgroundJobService.getOpenSuspension.mockResolvedValue(openSuspension('userAction'));
+					cloudBrowserSessions.markLoginToSave.mockResolvedValue(sessionCanSave);
+
+					await expect(
+						controller.returnBackgroundJobCloudBrowserControl(
+							request(jobParams),
+							mock<Response>(),
+							{
+								shouldSaveLogin: true,
+							},
+						),
+					).resolves.toEqual({ userInControl: false, loginWillBeSaved: sessionCanSave });
+					expect(cloudBrowserSessions.markLoginToSave).toHaveBeenCalledWith(
+						'child-thread-1',
+						'user-1',
+					);
+					expect(cloudBrowserSessions.reportLoginSaveDeclined).not.toHaveBeenCalled();
+					// The session can save the login only while the user has control.
+					expect(cloudBrowserSessions.markLoginToSave.mock.invocationCallOrder[0]).toBeLessThan(
+						systemAgents.resumeBackgroundJob.mock.invocationCallOrder[0],
+					);
+				},
+			);
+
+			it('saves no login for a job that has no thread yet', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({ childThreadId: null }));
+
+				await expect(
+					controller.returnBackgroundJobCloudBrowserControl(request(jobParams), mock<Response>(), {
+						shouldSaveLogin: true,
+					}),
+				).resolves.toEqual({ userInControl: false, loginWillBeSaved: false });
+				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
+			});
+
+			it.each([
+				['runs', jobWith({}), undefined],
+				['waits for an approval', jobWith({ status: 'suspended' }), openSuspension('approval')],
+				// A stopped job is continued from the job list, not here.
+				[
+					'was stopped',
+					jobWith({ status: 'suspended', pauseRequestId: 'pause-1' }),
+					openSuspension('userAction'),
+				],
+			])('gives control back without answering a job that %s', async (_, job, pending) => {
+				const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(job);
+				backgroundJobService.getOpenSuspension.mockResolvedValue(pending);
+
+				await expect(
+					controller.returnBackgroundJobCloudBrowserControl(request(jobParams), mock<Response>(), {
+						note: 'Done.',
+					}),
+				).resolves.toEqual({ userInControl: false, loginWillBeSaved: false });
+				expect(cloudBrowserSessions.returnControlToAgent).toHaveBeenCalledWith(
+					'child-thread-1',
+					'Done.',
+				);
+				expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
+			});
+
+			// Control that went back now would leave the job waiting with nothing to answer it.
+			it('refuses to give control back while a call of the agent starts to wait for the user', async () => {
+				const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({}));
+				cloudBrowserSessions.isAgentWaitingForUser.mockReturnValue(true);
+
+				const call = controller.returnBackgroundJobCloudBrowserControl(
+					request(jobParams),
+					mock<Response>(),
+					{ note: 'Done.', shouldSaveLogin: true },
+				);
+
+				await expect(call).rejects.toThrow(ConflictError);
+				await expect(call).rejects.toThrow('The agent is busy. Try again in a moment.');
+				expect(cloudBrowserSessions.isAgentWaitingForUser).toHaveBeenCalledWith('child-thread-1');
+				expect(cloudBrowserSessions.returnControlToAgent).not.toHaveBeenCalled();
+				expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
+				// The refused request changes nothing, so no login is saved without the user knowing.
+				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
+			});
+
+			it.each(['completed', 'failed', 'cancelled'] as const)(
+				'keeps the note of the user out of a job that is %s',
+				async (status) => {
+					const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
+					backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({ status }));
+
+					await expect(
+						controller.returnBackgroundJobCloudBrowserControl(
+							request(jobParams),
+							mock<Response>(),
+							{ note: 'Done.' },
+						),
+					).resolves.toEqual({ userInControl: false, loginWillBeSaved: false });
+					expect(cloudBrowserSessions.returnControlToAgent).not.toHaveBeenCalled();
+					expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
+				},
+			);
+		});
+
+		describe('cloud browser login to save of a job', () => {
+			const jobParams = { ...params, jobId: 'job-1' };
+
+			it("gives the owner the login that they can save in the browser of the job's own thread", async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(
+					mock<AgentBackgroundJob>({ childThreadId: 'child-thread-1' }),
+				);
+				cloudBrowserSessions.getLoginToSave.mockResolvedValue({
+					domain: 'github.com',
+					replacesSavedLoginFrom: new Date('2026-12-01T10:00:00.000Z'),
+				});
+
+				await expect(
+					controller.getBackgroundJobCloudBrowserLoginToSave(request(jobParams)),
+				).resolves.toEqual({
+					domain: 'github.com',
+					replacesSavedLoginFrom: '2026-12-01T10:00:00.000Z',
+				});
+				expect(cloudBrowserSessions.getLoginToSave).toHaveBeenCalledWith(
+					'child-thread-1',
+					'user-1',
+				);
+			});
+
+			it('gives a login without a date when the user has no saved login for the site', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(
+					mock<AgentBackgroundJob>({ childThreadId: 'child-thread-1' }),
+				);
+				cloudBrowserSessions.getLoginToSave.mockResolvedValue({ domain: 'github.com' });
+
+				await expect(
+					controller.getBackgroundJobCloudBrowserLoginToSave(request(jobParams)),
+				).resolves.toEqual({ domain: 'github.com' });
+			});
+
+			it.each([
+				['the session cannot save one', 'child-thread-1'],
+				['the job has no thread yet', null],
+			])('gives no login to save when %s', async (_, childThreadId) => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(
+					mock<AgentBackgroundJob>({ childThreadId }),
+				);
+				cloudBrowserSessions.getLoginToSave.mockResolvedValue(undefined);
+
+				await expect(
+					controller.getBackgroundJobCloudBrowserLoginToSave(request(jobParams)),
+				).resolves.toEqual({});
+			});
+
+			it('refuses a job that is not a job of the thread', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(undefined);
+
+				await expect(
+					controller.getBackgroundJobCloudBrowserLoginToSave(request(jobParams)),
+				).rejects.toThrow('Background job not found');
+				expect(cloudBrowserSessions.getLoginToSave).not.toHaveBeenCalled();
+			});
+		});
+
+		it('lists no jobs for a session that has no thread', async () => {
+			const { controller, systemAgents, backgroundJobService } = setup();
+			systemAgents.findUsableThread.mockResolvedValue(null);
+
+			await expect(controller.getBackgroundJobs(request(params))).resolves.toEqual({ tasks: [] });
+			expect(backgroundJobService.listCurrentGroupForThread).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('session files', () => {
 		it('lists the files of a usable thread in the scope of the download route', async () => {
 			const { controller, attachments, systemAgents } = setup();
@@ -617,7 +1106,7 @@ describe('SystemAgentChatController', () => {
 			expect(attachments.listForSystemAgentThread).toHaveBeenCalledWith('thread-1', {
 				agentId: AGENT_ID,
 				resourceId: 'system-chat:user-1',
-				sources: ['system_chat', 'sandbox'],
+				sources: ['system_chat', 'sandbox', 'tool'],
 			});
 		});
 

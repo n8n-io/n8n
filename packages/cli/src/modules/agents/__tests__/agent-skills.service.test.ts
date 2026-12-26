@@ -10,9 +10,9 @@ import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
-import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
 import { AgentSkillsService } from '../agent-skills.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { ProjectAgent } from '../entities/agent.entity';
 import { composeJsonConfig } from '../json-config/agent-config-composition';
@@ -75,10 +75,10 @@ describe('AgentSkillsService', () => {
 	let skillAccess: Mocked<SkillAccessService>;
 	let skillRefs: FakeAgentSkillRefsService;
 	let transactionRunner: Mocked<TransactionRunner>;
-	let runtimeCacheService: Mocked<AgentRuntimeCacheService>;
 	let modificationTelemetry: Mocked<AgentModificationTelemetryService>;
 	let agentUpdateBroadcaster: Mocked<AgentUpdateBroadcaster>;
 	let projectScopeService: Mocked<ProjectScopeService>;
+	let skillVersionTelemetry: Mocked<AgentSkillVersionTelemetryService>;
 
 	function givenAgent(overrides: AgentFixtureOverrides = {}) {
 		const agent = makeAgent(overrides);
@@ -93,8 +93,6 @@ describe('AgentSkillsService', () => {
 		agentRepository = mock<AgentRepository>();
 		skillService = mock<SkillService>();
 		skillRefs = createAgentSkillRefsService();
-		runtimeCacheService = mock<AgentRuntimeCacheService>();
-		Container.set(AgentRuntimeCacheService, runtimeCacheService);
 		agentRepository.saveDraftFenced.mockResolvedValue(true);
 		modificationTelemetry = mock<AgentModificationTelemetryService>();
 		agentUpdateBroadcaster = mock<AgentUpdateBroadcaster>();
@@ -112,6 +110,7 @@ describe('AgentSkillsService', () => {
 		skillAccess.assertCanCreate.mockImplementation(
 			async (...args) => await realAccess.assertCanCreate(...args),
 		);
+		skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 		service = new AgentSkillsService(
 			mockLogger(),
 			agentRepository,
@@ -119,6 +118,7 @@ describe('AgentSkillsService', () => {
 				mock<EventService>(),
 				agentUpdateBroadcaster,
 				modificationTelemetry,
+				skillVersionTelemetry,
 			),
 			skillRefs,
 			skillService,
@@ -126,6 +126,7 @@ describe('AgentSkillsService', () => {
 			transactionRunner,
 			projectScopeService,
 			mock<AgentDefinitionService>(),
+			skillVersionTelemetry,
 		);
 	});
 
@@ -174,20 +175,33 @@ describe('AgentSkillsService', () => {
 			expect(skillRefs.replaceDraftRefs).toHaveBeenCalledWith(agent, refs, {});
 			expect(transactionRunner.run).toHaveBeenCalledTimes(1);
 			expect(agentRepository.saveDraftFenced).toHaveBeenCalledTimes(1);
-			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledTimes(1);
 			expect(result.configHash).toBe(getAgentConfigHash(composeJsonConfig(agent, refs)));
 		});
 
 		it('reports a skill that a person made in the agent builder, with the method sent', async () => {
 			givenAgent({ schema: baseConfig });
-
-			await service.createAndAttachSkill(agentId, projectId, skill, context, 'project', 'upload');
+			const attribution = {
+				navigation_source: 'agent_picker' as const,
+				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+				add_entry_point: 'agent_picker' as const,
+				recommended_skill_id: 'research' as const,
+			};
+			await service.createAndAttachSkill(
+				agentId,
+				projectId,
+				skill,
+				context,
+				'project',
+				'upload',
+				attribution,
+			);
 
 			expect(skillService.trackCreated).toHaveBeenCalledWith(
-				'user-1',
+				user,
 				['skill_new1'],
 				'agent',
 				'upload',
+				attribution,
 			);
 		});
 
@@ -200,10 +214,11 @@ describe('AgentSkillsService', () => {
 			await service.createAndAttachSkills(agentId, projectId, [skill], { user, modifiedBy });
 
 			expect(skillService.trackCreated).toHaveBeenCalledWith(
-				'user-1',
+				user,
 				['skill_new1'],
 				source,
 				'ai',
+				undefined,
 			);
 		});
 
@@ -623,7 +638,6 @@ describe('AgentSkillsService', () => {
 			);
 			// The other agents get a refresh after the commit. This agent gets the save completion.
 			expect(skillService.refreshFollowingAgents).toHaveBeenCalledWith(['agent-2'], 'push-ref-1');
-			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 			expect(agentUpdateBroadcaster.notify).toHaveBeenCalledWith(
 				{ projectId, agentId, source: 'user' },
 				'push-ref-1',
@@ -666,6 +680,12 @@ describe('AgentSkillsService', () => {
 			const agent = givenAgent({
 				schema: { ...baseConfig, skills: [{ type: 'skill', id: 'skill_a', versionId: pinId }] },
 			});
+			const draftPinState = {
+				draft_skill_count: 1,
+				draft_pinned_skill_count: 0,
+				draft_outdated_pinned_skill_count: 0,
+			};
+			skillVersionTelemetry.recordVersionChanges.mockResolvedValueOnce(draftPinState);
 
 			await service.updateSkill(
 				agentId,
@@ -688,6 +708,19 @@ describe('AgentSkillsService', () => {
 				expect.objectContaining({ baseSkillHash: getAgentSkillHash(skill) }),
 				'user-1',
 				{},
+			);
+			expect(skillVersionTelemetry.recordVersionChanges).toHaveBeenCalledWith({
+				agentId,
+				projectId,
+				userId: 'user-1',
+				surface: 'user',
+				origin: 'skill_edit_unpin',
+				previousSkillRefs: [{ type: 'skill', id: 'skill_a', versionId: pinId }],
+				nextSkillRefs: [{ type: 'skill', id: 'skill_a' }],
+			});
+			expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
+			expect(modificationTelemetry.record).toHaveBeenCalledWith(
+				expect.objectContaining({ draftSkillPinState: draftPinState }),
 			);
 		});
 
@@ -712,6 +745,7 @@ describe('AgentSkillsService', () => {
 			);
 			expect(skillRefs.unpinDraftRef).not.toHaveBeenCalled();
 			expect(skillService.saveTrusted).not.toHaveBeenCalled();
+			expect(skillVersionTelemetry.recordVersionChanges).not.toHaveBeenCalled();
 		});
 
 		it('rejects a stale base hash without saving', async () => {
@@ -848,7 +882,6 @@ describe('AgentSkillsService', () => {
 				allowArchivedUpdate: false,
 			});
 			expect(skillService.delete).not.toHaveBeenCalled();
-			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 		});
 
 		it('rejects a skill that is not attached to the agent', async () => {

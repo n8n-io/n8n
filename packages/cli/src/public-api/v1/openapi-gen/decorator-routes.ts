@@ -1,12 +1,14 @@
-// Must run before importing any controller/DTO module — see zod-extend.ts
-import './zod-extend';
-
 // Side-effect import: populates ControllerRegistryMetadata with every @PublicApiController before
 // resolvePublicApiRoutes()
 import '../controllers';
 
 import type { RouteConfig } from '@asteasolutions/zod-to-openapi';
-import type { ApiKeyScopeRequirement, BinaryResponse, ResponseDtoClass } from '@n8n/decorators';
+import type {
+	ApiKeyScopeRequirement,
+	BinaryResponse,
+	Method,
+	ResponseDtoClass,
+} from '@n8n/decorators';
 import { UnexpectedError } from '@n8n/errors';
 import { z } from 'zod';
 
@@ -14,7 +16,7 @@ import { honorsIdempotencyKey } from '@/idempotency/idempotency-request';
 import type { ResolvedPublicApiRoute } from '@/public-api/public-api-route-resolver';
 import {
 	isRequestBodyRequired,
-	resolvePublicApiRoutes,
+	resolveDocumentedPublicApiRoutes,
 	scopeRequirementToString,
 	scopesInRequirement,
 	toOpenApiPathTemplate,
@@ -75,7 +77,7 @@ export const ERROR_RESPONSE_DESCRIPTIONS: Record<DocumentedErrorStatus, string> 
 };
 
 /** A `ResponseDtoClass` narrowed to the two fields the generator actually reads off it. */
-export type NamedResponseDto = ResponseDtoClass & { schema: z.ZodTypeAny; name: string };
+export type NamedResponseDto = ResponseDtoClass & { schema: z.ZodType; name: string };
 
 function hasNamedSchema(dto: unknown): dto is NamedResponseDto {
 	if (dto === null || (typeof dto !== 'object' && typeof dto !== 'function')) {
@@ -88,7 +90,7 @@ function hasNamedSchema(dto: unknown): dto is NamedResponseDto {
  * Lets the generator swap a DTO's inline schema for a registry-registered one, so a schema shared
  * across operations is emitted once and `$ref`d rather than duplicated inline.
  */
-export type SchemaResolver = (dto: NamedResponseDto, schema: z.ZodTypeAny) => z.ZodTypeAny;
+export type SchemaResolver = (dto: NamedResponseDto, schema: z.ZodType) => z.ZodType;
 
 const inlineResolver: SchemaResolver = (_dto, schema) => schema;
 
@@ -96,11 +98,11 @@ const inlineResolver: SchemaResolver = (_dto, schema) => schema;
  * Response DTOs referenced by more than one decorator route are hoisted into a shared, `$ref`d component
  * instead of inlining at each use site. A single-use schema stays inline.
  */
-export function getSharedResponseSchemas(): Map<NamedResponseDto, z.ZodTypeAny> {
+export function getSharedResponseSchemas(): Map<NamedResponseDto, z.ZodType> {
 	const seen = new Set<NamedResponseDto>();
-	const shared = new Map<NamedResponseDto, z.ZodTypeAny>();
+	const shared = new Map<NamedResponseDto, z.ZodType>();
 
-	for (const route of resolvePublicApiRoutes()) {
+	for (const route of resolveDocumentedPublicApiRoutes()) {
 		if (!route.responseDto || !hasNamedSchema(route.responseDto)) {
 			continue;
 		}
@@ -127,12 +129,12 @@ export function getSharedResponseSchemas(): Map<NamedResponseDto, z.ZodTypeAny> 
  */
 function buildQueryConfig(route: ResolvedPublicApiRoute): {
 	parameters?: RouteConfig['parameters'];
-	requestQuery?: z.AnyZodObject;
+	requestQuery?: z.ZodObject;
 } {
 	if (!route.requestQueryDto) return {};
 
-	const shape = route.requestQueryDto.schema.shape as Record<string, z.ZodTypeAny>;
-	const generatedShape: Record<string, z.ZodTypeAny> = {};
+	const shape = route.requestQueryDto.schema.shape as Record<string, z.ZodType>;
+	const generatedShape: Record<string, z.ZodType> = {};
 	const parameters: NonNullable<RouteConfig['parameters']> = [];
 
 	for (const [key, fieldSchema] of Object.entries(shape)) {
@@ -154,8 +156,8 @@ function buildQueryConfig(route: ResolvedPublicApiRoute): {
  * Builds the zod object for the route's path parameters (one per `@Param('name')`), which
  * zod-to-openapi turns into `in: path` parameters.
  */
-function buildPathParams(route: ResolvedPublicApiRoute): z.AnyZodObject | undefined {
-	const shape: Record<string, z.ZodTypeAny> = {};
+function buildPathParams(route: ResolvedPublicApiRoute): z.ZodObject | undefined {
+	const shape: Record<string, z.ZodType> = {};
 	for (const arg of route.args) {
 		if (arg.type === 'param') shape[arg.key] = arg.schema ?? z.string();
 	}
@@ -342,7 +344,7 @@ export interface GeneratedDecoratorOperation {
 	/** Where to write the generated fragment, relative to the `v1` directory. */
 	outputPath: string;
 	pathKey: string;
-	method: RouteConfig['method'];
+	method: Method;
 	config: RouteConfig;
 }
 
@@ -355,7 +357,7 @@ export interface GeneratedDecoratorOperation {
 export function getDecoratorGeneratedOperations(
 	resolveSchema: SchemaResolver = inlineResolver,
 ): GeneratedDecoratorOperation[] {
-	const publicApiRoutes = resolvePublicApiRoutes();
+	const publicApiRoutes = resolveDocumentedPublicApiRoutes();
 
 	return publicApiRoutes.map((route) => {
 		const pathKey = toOpenApiPathTemplate(route.path);

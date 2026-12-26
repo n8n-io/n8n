@@ -126,6 +126,7 @@ erDiagram
   varchar retryOf
   varchar retrySuccessId
   datetime startedAt
+  VARCHAR_36_ startedById
   varchar status
   datetime stoppedAt
   varchar_2_ storedAt
@@ -139,6 +140,7 @@ erDiagram
   varchar_36_ activeVersionId FK
   varchar_36_ approvalWorkflowId FK
   boolean availableInMCP
+  BOOLEAN collectTraces
   datetime_3_ createdAt
   varchar_36_ id PK
   varchar identityId FK
@@ -149,6 +151,7 @@ erDiagram
   varchar_255_ projectId FK
   INTEGER publicationRevision
   INTEGER revision
+  INTEGER runtimeRevision
   TEXT schema
   varchar_16_ scope
   datetime_3_ setupCompletedAt
@@ -184,11 +187,13 @@ erDiagram
   varchar_16_ hitlStatus
   varchar_36_ id PK
   varchar_255_ model
+  varchar_64_ ownerKey
   varchar_36_ parentExecutionId FK
   INTEGER promptTokens
   varchar_32_ source
   datetime_3_ startedAt
   varchar_16_ status
+  varchar_16_ stopRequest
   datetime_3_ stoppedAt
   varchar_2_ storedAt
   varchar_128_ threadId FK

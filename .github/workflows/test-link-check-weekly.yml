@@ -12,7 +12,7 @@ jobs:
   check:
     name: Check links in packages/
     if: github.repository == 'n8n-io/n8n'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-2vcpu-ubuntu-2204' }}
+    runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-2vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-2vcpu-ubuntu-2204' }}
     timeout-minutes: 20
     env:
       LYCHEE_VERSION: '0.24.2'

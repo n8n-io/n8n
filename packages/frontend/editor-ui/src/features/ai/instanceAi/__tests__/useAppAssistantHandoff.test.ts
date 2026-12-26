@@ -243,7 +243,7 @@ describe('useAppAssistantHandoff', () => {
 		let threadsStore: ReturnType<typeof mockedStore<typeof useAssistantAgentThreadsStore>>;
 
 		beforeEach(() => {
-			mockedStore(useInstanceAiSettingsStore).newThreadsUseAssistantAgent = true;
+			mockedStore(useInstanceAiSettingsStore).isAssistantAgentEnabled = true;
 			threadsStore = mockedStore(useAssistantAgentThreadsStore);
 			threadsStore.knownThreads = [];
 			vi.mocked(listSystemAgentThreads).mockResolvedValue({ data: [], nextCursor: null });

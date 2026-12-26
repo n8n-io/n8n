@@ -6,6 +6,12 @@ export type TelemetryEventInput = {
 	readonly name: string;
 	readonly description: string;
 	readonly properties: ZodType;
+	/**
+	 * The event has no `user_id` on purpose: it describes an instance, or an action of a person
+	 * who is not signed in. PostHog drops it and the warehouse keeps it. The backend does not warn
+	 * about the missing `user_id` for such an event.
+	 */
+	readonly userIdOptional?: true;
 };
 
 export type TelemetryEventDef = TelemetryEventInput & {

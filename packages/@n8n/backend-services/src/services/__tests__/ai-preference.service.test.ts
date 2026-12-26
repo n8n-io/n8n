@@ -103,7 +103,7 @@ describe('AiPreferenceService', () => {
 				{ projectId: 'team-1', scopes: ['projectAiPreference:create'] },
 				{ projectId: 'team-2', scopes: ['projectAiPreference:create'] },
 			]);
-			projectRepository.findForPreferenceTarget.mockImplementation(async (id) =>
+			projectRepository.findById.mockImplementation(async (id) =>
 				mock<Project>({ id, type: 'team' }),
 			);
 			aiPreferenceRepository.findForTarget.mockResolvedValue([]);
@@ -126,7 +126,7 @@ describe('AiPreferenceService', () => {
 
 			expect(roleService.rolesWithScope).toHaveBeenCalledOnce();
 			expect(projectRelationRepository.getAccessibleProjectsByRoles).toHaveBeenCalledOnce();
-			expect(projectRepository.findForPreferenceTarget.mock.calls).toEqual([
+			expect(projectRepository.findById.mock.calls).toEqual([
 				['team-1', ctx],
 				['team-2', ctx],
 			]);
@@ -456,7 +456,7 @@ describe('AiPreferenceService', () => {
 		/** Gives the member one role in the project that grants the named scopes only. */
 		function allowProjectOperations(...allowed: string[]) {
 			grantMemberships([{ projectId: 'p-1', scopes: allowed }]);
-			projectRepository.findForPreferenceTarget.mockResolvedValue(teamProject);
+			projectRepository.findById.mockResolvedValue(teamProject);
 		}
 
 		it('reports only what a create-only project role holds, not the whole set', async () => {
@@ -680,9 +680,7 @@ describe('AiPreferenceService', () => {
 			aiPreferenceRepository.findByIdWithRelations.mockResolvedValue(
 				row({ id: 'pref-1', content: 'Rule.', userId: null, projectId: 'project-1' }),
 			);
-			projectRepository.findForPreferenceTarget.mockResolvedValue(
-				mock<Project>({ id: 'project-1' }),
-			);
+			projectRepository.findById.mockResolvedValue(mock<Project>({ id: 'project-1' }));
 
 			await service.update(owner, 'pref-1', { content: 'A better rule.' });
 

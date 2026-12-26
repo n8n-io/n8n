@@ -1,0 +1,54 @@
+type: object
+properties:
+  key:
+    type: string
+  type:
+    type: string
+    enum:
+      - tag
+  before:
+    type: object
+    nullable: true
+    properties:
+      id:
+        type: string
+        minLength: 1
+      name:
+        type: string
+        minLength: 1
+    required:
+      - id
+      - name
+    additionalProperties: false
+  after:
+    type: object
+    nullable: true
+    properties:
+      id:
+        type: string
+        minLength: 1
+      name:
+        type: string
+        minLength: 1
+    required:
+      - id
+      - name
+    additionalProperties: false
+  revision:
+    type: object
+    properties:
+      before:
+        type: string
+        nullable: true
+      after:
+        type: string
+        nullable: true
+    required:
+      - before
+      - after
+required:
+  - key
+  - type
+  - before
+  - after
+  - revision

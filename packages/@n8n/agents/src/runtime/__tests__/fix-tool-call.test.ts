@@ -1,5 +1,5 @@
 import type { InvalidToolInputError, NoSuchToolError } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { BuiltTool } from '../../types';
 import { fixToolCall } from '../tools/fix-tool-call';

@@ -3,6 +3,7 @@ import {
 	SetProjectTypeAccessDto,
 	type CredentialTypeUsageResponse,
 	type ProjectTypeAccessResponse,
+	type ProjectTypeAccessWriteResult,
 } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import { AuthenticatedRequest } from '@n8n/db';
@@ -13,7 +14,10 @@ import { CredentialTypes } from '@/credential-types';
 
 import { CREDENTIAL_TYPES_KIND } from './constants';
 import { TypeUsageRepository } from './database/repositories/type-usage.repository';
-import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
+import {
+	TypeAvailabilityPolicyService,
+	type AccessWritePolicy,
+} from './type-availability-policy.service';
 
 /**
  * Project-scope REST surface for a project's own credential type availability policy row. Same
@@ -36,7 +40,7 @@ export class CredentialTypePolicyProjectController {
 	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
 	@ProjectScope('credentialTypePolicy:manage')
 	async getProjectPolicy(req: AuthenticatedRequest<{ projectId: string }>) {
-		const effective = await this.service.getEffectivePolicy(
+		const effective = await this.service.getEffectivePolicyWithWarnings(
 			CREDENTIAL_TYPES_KIND,
 			req.params.projectId,
 		);
@@ -46,6 +50,7 @@ export class CredentialTypePolicyProjectController {
 			rules: effective.rules,
 			defaultAction: effective.defaultAction,
 			version: effective.version,
+			warnings: effective.warnings,
 		};
 	}
 
@@ -78,13 +83,14 @@ export class CredentialTypePolicyProjectController {
 		req: AuthenticatedRequest<{ projectId: string }>,
 		_res: Response,
 		@Body dto: SetProjectTypeAccessDto,
-	) {
-		const result = await this.service.setTypeAccess(
+	): Promise<AccessWritePolicy & ProjectTypeAccessWriteResult> {
+		const result = await this.service.setProjectTypeAccess(
 			CREDENTIAL_TYPES_KIND,
 			req.params.projectId,
 			dto.changes,
 			dto.version,
 			req.user.id,
+			Object.keys(this.credentialTypes.getKnownTypes()),
 		);
 
 		return {
@@ -93,6 +99,7 @@ export class CredentialTypePolicyProjectController {
 			defaultAction: result.defaultAction,
 			version: result.version,
 			warnings: result.warnings,
+			access: result.access,
 		};
 	}
 

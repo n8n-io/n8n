@@ -23,7 +23,7 @@ vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError: mockShowError, showMessage: mockShowMessage }),
 }));
 
-vi.mock('@n8n/design-system', async (importOriginal) => ({
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
 	...(await importOriginal()),
 	useMessage: () => ({ confirm: mockConfirm }),
 }));
@@ -209,7 +209,7 @@ describe('InstanceRoleView', () => {
 		});
 
 		it('leaves the scopes of hidden resources out of the Admin preset', async () => {
-			// The Apps module and the MCP servers module are off in this test.
+			// The Apps, MCP servers and custom fields modules are off in this test.
 			rolesStore.processedInstanceRoles = [
 				{ ...mockSystemRole, scopes: [...GLOBAL_ADMIN_SCOPES] },
 			] as typeof rolesStore.processedInstanceRoles;
@@ -219,12 +219,23 @@ describe('InstanceRoleView', () => {
 			await fillName(container, 'Support');
 			await waitFor(() => expect(getByTestId('role-preset-global:admin')).toBeInTheDocument());
 			await userEvent.click(getByTestId('role-preset-global:admin'));
+			await waitFor(() =>
+				expect(getByTestId('scope-option-settings-manage').getAttribute('aria-checked')).toBe(
+					'true',
+				),
+			);
+			const halfChecked = Array.from(
+				container.querySelectorAll('[data-test-id^="scope-option-"]'),
+			).filter((el) => el.getAttribute('aria-checked') === 'mixed');
+			expect(halfChecked).toHaveLength(0);
 			await userEvent.click(getByRole('button', { name: 'Create' }));
 
 			await waitFor(() => expect(rolesStore.createRole).toHaveBeenCalled());
 			const { scopes } = rolesStore.createRole.mock.calls[0][0];
 			expect(scopes).toContain('tag:create');
-			expect(scopes.filter((scope: string) => /^(app|mcpServer):/.test(scope))).toEqual([]);
+			expect(scopes.filter((scope: string) => /^(app|mcpServer|customField):/.test(scope))).toEqual(
+				[],
+			);
 		});
 
 		it('populates scopes from a system-role preset', async () => {

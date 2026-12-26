@@ -8,7 +8,7 @@ import {
 import { UnexpectedError } from '@n8n/errors';
 import { diffText } from '@n8n/utils/diff-text';
 import isEqual from 'lodash/isEqual';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { SkillSourceLink } from '../database/entities/skill-source-link.entity';
 import type { SkillContent } from './skill-content-hash';

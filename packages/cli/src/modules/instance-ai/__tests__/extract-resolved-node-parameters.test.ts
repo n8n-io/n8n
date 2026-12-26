@@ -180,6 +180,27 @@ describe('extractResolvedNodeParameters', () => {
 		});
 	});
 
+	it('keeps __proto__ parameter keys in the resolved tree', async () => {
+		const trigger = makeNode('Trigger', 'n8n-nodes-base.manualTrigger');
+		const params = JSON.parse(
+			'{"__proto__":{"url":"=https://api.example.com/users/{{ $json.userId }}"}}',
+		) as INodeParameters;
+		const set = makeNode('Set', 'n8n-nodes-base.set', params);
+		const execution = asExecution(
+			makeResolutionExecution({
+				nodes: [trigger, set],
+				connections: connect('Trigger', 'Set'),
+				runData: { Trigger: [makeTaskData([{ userId: 99 }])] },
+			}),
+		);
+
+		const result = await extractResolvedNodeParameters(nodeTypes, execution, 'Set');
+
+		expect(JSON.stringify(parseResolved(result.resolved))).toBe(
+			'{"__proto__":{"url":"https://api.example.com/users/99"}}',
+		);
+	});
+
 	it('tags emptyResolutions touching $vars (and other unreconstructable contexts) with reason="unreconstructable-context"', async () => {
 		// $vars is injected as {} during replay, so $vars.foo silently resolves to
 		// undefined. Without the tag, the agent reads this as a real workflow bug

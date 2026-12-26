@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useMediaQuery, useMutationObserver } from '@vueuse/core';
+import { computed, ref } from 'vue';
+
 import { useI18n } from '../../composables/useI18n';
 import N8nButton from '../N8nButton';
 
@@ -16,6 +19,22 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+
+// The bar uses the inverse of the page theme (dark bar on a light page, light bar on a dark
+// page). Give its buttons the same inverse theme, so they are styled for the bar's surface.
+const bodyTheme = ref(document.body.dataset.theme);
+useMutationObserver(
+	document.body,
+	() => {
+		bodyTheme.value = document.body.dataset.theme;
+	},
+	{ attributes: true, attributeFilter: ['data-theme'] },
+);
+const prefersDark = useMediaQuery('(prefers-color-scheme: dark)');
+const buttonTheme = computed(() => {
+	const pageIsDark = bodyTheme.value ? bodyTheme.value === 'dark' : prefersDark.value;
+	return pageIsDark ? 'light' : 'dark';
+});
 
 const getSelectedText = () => {
 	const key =
@@ -38,23 +57,25 @@ const handleClearSelection = () => {
 		<span>
 			{{ getSelectedText() }}
 		</span>
-		<!-- Custom bulk actions; defaults to the delete button for existing consumers -->
-		<slot name="actions">
+		<span :data-theme="buttonTheme" :class="$style.actions">
+			<!-- Custom bulk actions; defaults to the delete button for existing consumers -->
+			<slot name="actions">
+				<N8nButton
+					variant="solid"
+					data-test-id="delete-selected-button"
+					:label="t('generic.delete')"
+					:class="$style.button"
+					@click="handleDeleteSelected"
+				/>
+			</slot>
 			<N8nButton
-				variant="outline"
-				data-test-id="delete-selected-button"
-				:label="t('generic.delete')"
+				variant="solid"
+				data-test-id="clear-selection-button"
+				:label="t('selectedItemsInfo.clearSelection')"
 				:class="$style.button"
-				@click="handleDeleteSelected"
+				@click="handleClearSelection"
 			/>
-		</slot>
-		<N8nButton
-			variant="outline"
-			data-test-id="clear-selection-button"
-			:label="t('selectedItemsInfo.clearSelection')"
-			:class="$style.button"
-			@click="handleClearSelection"
-		/>
+		</span>
 	</div>
 </template>
 
@@ -73,6 +94,10 @@ const handleClearSelection = () => {
 	color: var(--execution-selector--color--text);
 	font-size: var(--font-size--2xs);
 	gap: var(--spacing--2xs);
+}
+
+.actions {
+	display: contents;
 }
 
 .button {

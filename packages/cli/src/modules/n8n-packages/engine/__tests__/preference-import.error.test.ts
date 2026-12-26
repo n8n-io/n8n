@@ -8,7 +8,7 @@ it.each([
 	[new UserError('Invalid destination'), 400, 'Invalid destination'],
 	[new Error('Database detail'), 500, 'Internal server error'],
 ] as const)('preserves the public response for %s', (cause, status, message) => {
-	const preferences = [{ id: 'preference-id', scope: 'instance', status: 'create' }] as const;
+	const preferences = [{ id: 'preference-id', scope: 'instance', status: 'created' }] as const;
 	const error = new PreferenceImportError(cause, [...preferences]);
 	expect(error).toMatchObject({
 		cause,

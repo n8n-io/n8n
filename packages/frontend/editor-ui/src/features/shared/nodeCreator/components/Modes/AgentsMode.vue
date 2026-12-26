@@ -24,7 +24,8 @@ import { useViewStacks } from '../../composables/useViewStacks';
 
 import ItemsRenderer from '../Renderers/ItemsRenderer.vue';
 import { useI18n } from '@n8n/i18n';
-import { N8nLink, N8nLoading, N8nText } from '@n8n/design-system';
+import { N8nLink, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 
 const emit = defineEmits<{
 	nodeTypeSelected: [value: NodeTypeSelectedPayload[]];

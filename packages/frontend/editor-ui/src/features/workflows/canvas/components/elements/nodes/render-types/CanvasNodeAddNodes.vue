@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { NODE_CREATOR_OPEN_SOURCES, VIEWS } from '@/app/constants';
+import { NODE_CREATOR_OPEN_SOURCES } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { nodeViewEventBus } from '@/app/event-bus';
 import {
 	isExtraTemplateLinksExperimentEnabled,

@@ -23,6 +23,7 @@ import {
 	type PlanHydratorDeps,
 	type PlanLlm,
 } from '../plan-hydrator';
+import { readKey } from '../replay-store';
 import { SeededEntities } from '../seeded-entities';
 
 const text = (t: string): CallToolResult => ({ content: [{ type: 'text', text: t }] });
@@ -119,6 +120,8 @@ function setup(
 	gymFirst?: ReadonlySet<string>,
 	seeded?: SeededEntities,
 	opaqueIds?: boolean,
+	partialRead?: PlanHydratorDeps['partialRead'],
+	record?: PlanHydratorDeps['record'],
 ) {
 	const prompts: string[] = [];
 	const seeds: unknown[] = [];
@@ -164,6 +167,8 @@ function setup(
 		gymFirst,
 		seeded,
 		opaqueIds,
+		partialRead,
+		record,
 	});
 	return { hydrator, prompts, seeds, events, seedErrors, upstreamCalls, gymCalls: () => gymCalls };
 }
@@ -386,6 +391,103 @@ describe('PlanHydrator', () => {
 		).resolves.toBeUndefined();
 		await hydrator.hydrate('get_issue', { id: 'TRUST-1209' }, real);
 		expect(prompts).toHaveLength(2);
+	});
+
+	it('records the overlay that the gym took under the key of the read', async () => {
+		const plan = JSON.stringify({ overlay: { pages: [{ id: ID }] } });
+		const recorded: Array<[string | undefined, unknown]> = [];
+		const { hydrator, seeds } = setup(
+			[plan],
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			(key, overlay) => recorded.push([key, overlay]),
+		);
+		await hydrator.hydrate('get_issue', { id: 'TRUST-1209' }, real);
+		expect(recorded).toEqual([[readKey('get_issue', { id: 'TRUST-1209' }), seeds[0]]]);
+	});
+
+	it('records the overlay of a repair too, and not the one that the gym refused', async () => {
+		const bad = JSON.stringify({ overlay: { a: 1 } });
+		const good = JSON.stringify({ overlay: { b: 2 } });
+		const recorded: unknown[] = [];
+		const { hydrator, seedErrors } = setup(
+			[bad, good],
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			(_key, overlay) => recorded.push(overlay),
+		);
+		seedErrors.push(new Error('$.a: bad'));
+		await hydrator.hydrate('get_issue', { id: 'TRUST-1209' }, real);
+		expect(recorded).toEqual([{ world_version: 1, b: 2 }]);
+	});
+
+	it('does not record the parts that the gym ignored', async () => {
+		const plan = JSON.stringify({
+			overlay: { native: { linear: { issues: [{ ref: 'issue:i', id: ID }], teams: [] } } },
+		});
+		const report = {
+			report: { warnings: [{ path: '$.native.linear.issues', message: 'unknown field' }] },
+		};
+		const recorded: unknown[] = [];
+		const { hydrator } = setup(
+			[plan, plan, plan],
+			undefined,
+			undefined,
+			() => report,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			(_key, overlay) => recorded.push(overlay),
+		);
+		await hydrator.hydrate('get_issue', { id: 'TRUST-1209' }, real);
+		expect(JSON.stringify(recorded)).not.toContain(ID);
+	});
+
+	it('tells the hook when a list was the source, and when one entity was', async () => {
+		const plan = JSON.stringify({ overlay: { pages: [{ id: ID }] } });
+		const shallow: Array<boolean | undefined> = [];
+		const { hydrator } = setup(
+			[plan, plan],
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			(_key, _overlay, isShallow) => shallow.push(isShallow),
+		);
+		await hydrator.hydrate('list_issues', { team: 'TRUST' }, real);
+		await hydrator.hydrate('get_issue', { id: 'TRUST-1209' }, real);
+		expect(shallow).toEqual([true, false]);
+	});
+
+	it('records the overlay of a write hydration without a read key', async () => {
+		const recorded: Array<[string | undefined, unknown]> = [];
+		const { hydrator, seeds } = setup(
+			[JSON.stringify({ overlay: { pages: [{ id: ID }] } })],
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			(key, overlay) => recorded.push([key, overlay]),
+		);
+		await hydrator.hydrateWrite('notion-create-pages', { parent: { page_id: ID } });
+		expect(recorded).toEqual([[undefined, seeds[0]]]);
 	});
 
 	it('hydrates a write without a gym replay', async () => {
@@ -841,6 +943,39 @@ describe('PlanHydrator checks of the seed and the replay', () => {
 		const repaired = JSON.stringify(seeds[1]);
 		expect(repaired).not.toContain('team:t');
 		expect(repaired).toContain('extra:x');
+	});
+
+	describe('a partial read of one entity', () => {
+		const plan = JSON.stringify({
+			overlay: { native: { linear: { teams: [{ ref: 'team:t', id: 'team-1' }] } } },
+		});
+
+		it('seeds the entity again when a later read shows more', async () => {
+			const { hydrator, seeds } = setup(
+				[plan, plan],
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				(args) => args.partial === true,
+			);
+
+			await hydrator.hydrate('get_team', { partial: true }, text('{}'));
+			await hydrator.hydrate('get_team', { id: 'team-1' }, text('{}'));
+
+			expect(seeds).toHaveLength(2);
+		});
+
+		it('does not seed the entity again without the hint', async () => {
+			const { hydrator, seeds } = setup([plan, plan]);
+
+			await hydrator.hydrate('get_team', { partial: true }, text('{}'));
+			await hydrator.hydrate('get_team', { id: 'team-1' }, text('{}'));
+
+			expect(seeds).toHaveLength(1);
+		});
 	});
 
 	it('does not ask for the id of a filter in an empty list', async () => {

@@ -3,6 +3,7 @@ import { Container, Service, type Constructable } from '@n8n/di';
 import type { NodeLoader } from 'n8n-workflow';
 
 import { ModuleMetadata } from './module-metadata';
+import type { PrometheusMetricsCollectorClass } from './prometheus-metrics';
 import type { SystemTaskClass } from '../system-task/system-task';
 
 /**
@@ -43,6 +44,13 @@ export type ModuleContext = Record<string, unknown>;
 export interface ModuleInterface {
 	init?(): Promise<void>;
 	shutdown?(): Promise<void>;
+
+	/**
+	 * Called once the process can take work: after every module ran `init()`
+	 * and nodes finished loading. Only workers call it today. Start pulling
+	 * jobs here, not in `init()`.
+	 */
+	ready?(): Promise<void>;
 
 	commands?(): Promise<void>;
 
@@ -94,6 +102,15 @@ export interface ModuleInterface {
 	 * @example [ InsightsCompactionTask, InsightsPruningTask ]
 	 */
 	systemTasks?(): Promise<SystemTaskClass[]>;
+
+	/** Use dynamic imports here so collectors load only when Prometheus starts. */
+	prometheusMetrics?(): Promise<PrometheusMetricsCollectorClass[]>;
+
+	/**
+	 * Register the fold steps this module contributes to the execution ledger.
+	 * Runs after the database connects, without initializing the full module.
+	 */
+	registerFoldSteps?(): Promise<void>;
 
 	/**
 	 * Return zero or more node loaders contributed by this module.

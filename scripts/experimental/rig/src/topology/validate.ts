@@ -14,6 +14,12 @@ export function validateTopology(topology: Topology): void {
 			'Set `queue: true` in env.yaml, or create with --queue.',
 		);
 	}
+	if (topology.webhooks > 0 && !topology.queue) {
+		throw new RigError(
+			'Webhook processes need queue mode.',
+			'Set `queue: true` in env.yaml, or create with --queue.',
+		);
+	}
 	if (topology.mains > 1 && !topology.queue) {
 		throw new RigError(
 			'Multi-main needs queue mode.',
@@ -44,6 +50,13 @@ export function validateTopology(topology: Topology): void {
 		);
 	}
 
+	if (topology.webhooks > 0 && topology.engine !== 'off') {
+		throw new RigError(
+			'Engine v2 does not support webhook processes.',
+			'Set `webhooks: 0`, or `engine: off`.',
+		);
+	}
+
 	// The in-process engine cannot share queue mode. n8n-containers checks this only
 	// for multi-main and workers, but rig also allows queue mode without them.
 	if (topology.engine === 'in-process' && topology.queue) {
@@ -63,7 +76,7 @@ export function validateTopology(topology: Topology): void {
 						: 'in-process',
 			mains: topology.mains,
 			workers: topology.workers,
-			webhooks: 0,
+			webhooks: topology.webhooks,
 			usePostgres: topology.db === 'postgres',
 		});
 	} catch (error) {

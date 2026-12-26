@@ -1,11 +1,6 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import { useLocalStorage } from '@vueuse/core';
 
-export interface AgentBuilderLayout {
-	chatWidth: 'wide' | 'current';
-	testChat: 'inline' | 'dock';
-}
-
 const DEFAULT_CONFIG_RATIO = 0.35;
 export const AGENT_CONFIG_MIN_WIDTH = 360;
 const MIN_CHAT_WIDTH = 320;

@@ -37,7 +37,7 @@ vi.mock('../contextMenuGroupView', async (importOriginal) => ({
 	injectContextMenuGroupView: () => undefined,
 }));
 
-// useContextMenuItems resolves per-editor host overrides via inject, which is
+// useCanvasMenuItems resolves per-editor host overrides via inject, which is
 // unavailable in this non-component harness — stub it with mutable flags.
 const editorContextFlags = vi.hoisted(() => ({
 	aiAssistant: true,
@@ -51,7 +51,6 @@ vi.mock('@/app/composables/useEditorContext', async () => {
 			aiAssistant: computed(() => editorContextFlags.aiAssistant),
 			aiBuilder: computed(() => editorContextFlags.aiBuilder),
 			instanceAi: computed(() => editorContextFlags.instanceAi),
-			askAi: computed(() => true),
 			readOnly: computed(() => false),
 			executionSuccessToasts: computed(() => true),
 			executionErrorToasts: computed(() => true),

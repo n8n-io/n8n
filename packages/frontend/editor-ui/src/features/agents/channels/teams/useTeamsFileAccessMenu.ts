@@ -3,6 +3,8 @@ import { useClipboard } from '@n8n/composables/useClipboard';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 
+import { isMicrosoftAdminUrl } from './constants';
+
 /**
  * "Approve now" or "Copy link for admin": the person setting this up is often
  * not the administrator who approves it.
@@ -40,7 +42,8 @@ export function useTeamsFileAccessMenu(options: {
 
 	async function onSelect(id: string) {
 		const url = toValue(options.url);
-		if (!url) return;
+		// The menu opens or copies only Microsoft approval pages.
+		if (!url || !isMicrosoftAdminUrl(url)) return;
 		if (id === 'approve') {
 			if (toValue(options.openInPlace)) window.location.assign(url);
 			else window.open(url, '_blank', 'noopener');

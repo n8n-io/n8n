@@ -6,7 +6,13 @@ import type {
 } from '@n8n/api-types';
 import type { Scope } from '@n8n/permissions';
 import type { Project } from '@n8n/rest-api-client';
-import type { ICredentialsDecrypted, INodeTypeDescription } from 'n8n-workflow';
+import type {
+	ICredentialsDecrypted,
+	INode,
+	INodeCredentials,
+	INodeParameters,
+	INodeTypeDescription,
+} from 'n8n-workflow';
 import type { ComputedRef, Ref } from 'vue';
 
 /**
@@ -21,8 +27,7 @@ export interface CapabilityToken<T> {
 }
 
 /**
- * Structurally identical to `ModalOpeners` in `@n8n/stores`; declared here so a
- * module needs no `@n8n/stores` import.
+ * The modal-open actions the shell provides to modules.
  *
  * Method syntax keeps the parameters bivariant, so the shell can provide openers
  * typed with the narrower `ModalKey` union without a cast.
@@ -75,6 +80,16 @@ export interface McpPreferencesEntryPoints {
 	trackPromptCopied(client: string): void;
 }
 
+/** The shell's local data worker: a SQLite database in the browser that holds server data. */
+export interface DataWorker {
+	/**
+	 * Whether the data worker is on. The shell is then the only source of the data that the worker
+	 * holds, which is the node types today. Read that data through the shell (`typeDescriptions`),
+	 * and do not request it from the server.
+	 */
+	isEnabled(): boolean;
+}
+
 export interface McpExposeAllOffer {
 	/** Whether the experiment is on for this user. Reads reactive state, so call it in a `computed`. */
 	isEnabled(): boolean;
@@ -110,6 +125,8 @@ export interface ProjectContext {
 	currentProject(): Project | null;
 	/** The project id of the route, else of the shown project. Reads reactive state. */
 	currentProjectId(): string | undefined;
+	/** The personal project of the current user, or null. Reads reactive state, so call it in a `computed`. */
+	personalProject?(): Project | null;
 	/** Shows a project that the server changed, for example after an Apply. */
 	setCurrentProject(project: Project): void;
 	/** Whether the license allows one more team project. Reads reactive state. */
@@ -212,6 +229,7 @@ export interface TypeDescriptions {
 	load(): Promise<void>;
 	/** Every loaded version of every node type, with the generated tool variants. Reads reactive state. */
 	nodeTypes(): INodeTypeDescription[];
+	toolNodeTypes(): Promise<INodeTypeDescription[]>;
 	/** `undefined` when the type is unknown or not loaded. Reads reactive state. */
 	credentialTypeDisplayName(name: string): string | undefined;
 }
@@ -260,3 +278,122 @@ export interface CreatedSampleSubworkflow {
 export type CreateSampleSubworkflow = (
 	input: CreateSampleSubworkflowInput,
 ) => Promise<CreatedSampleSubworkflow>;
+
+/** A skill that the skill picker can add to a target. */
+export interface SkillPickerSkill {
+	id: string;
+	name: string;
+	description: string;
+	/** `instance`: the instance shares the skill with every project. */
+	scope: 'project' | 'instance';
+}
+
+export interface SkillPickerOptions {
+	/** What gets the skills. It sets the text of the modal and the telemetry source. */
+	target: 'mcp_server';
+	/** The project of the target. A new skill goes to this project or to the instance. */
+	projectId: string;
+	/** The skills that the target accepts. The modal calls it each time it opens. */
+	listSkills(): Promise<SkillPickerSkill[]>;
+	/** The skills of the target. Reads reactive state, so the modal marks them as added. */
+	getAttachedSkills(): Array<{ id: string; name: string }>;
+	/** Adds a skill to the target. Shows its own error and does not reject. */
+	onAttach(skillId: string): Promise<void>;
+}
+
+/**
+ * Opens the "Add skill" modal of the agent builder. The user adds a listed skill, or creates
+ * one, and the new skill goes to the target in the same flow.
+ */
+export interface SkillPicker {
+	open(options: SkillPickerOptions): Promise<void>;
+}
+
+/** A stored knowledge file, as the file viewer shows it. */
+export interface KnowledgeFileViewerFile {
+	id: string;
+	fileName: string;
+	mimeType: string;
+	fileSizeBytes: number;
+}
+
+export interface KnowledgeFileViewerOptions {
+	/** Who owns the file. It sets the delete text and the telemetry source. */
+	source: 'mcp_server';
+	file: KnowledgeFileViewerFile;
+	/** The stored text of the file. A PDF is its extracted text. Each open and each retry calls it. */
+	loadContent(): Promise<{ content: string; truncated: boolean }>;
+	/**
+	 * Deletes the file after the user confirmed it in the viewer. Shows its own error and resolves
+	 * `false` when it fails. Without it, the viewer has no delete button.
+	 */
+	onDelete?(): Promise<boolean>;
+}
+
+/**
+ * Opens the knowledge file viewer of the agent builder, the viewer of agent files and collection
+ * files, for a file that a module owns.
+ */
+export interface KnowledgeFileViewer {
+	open(options: KnowledgeFileViewerOptions): Promise<void>;
+}
+
+export interface SkillViewerOptions {
+	/** The ID of the saved skill. */
+	skillId: string;
+	/**
+	 * Adds a remove action to the footer. The editor calls this and then closes. It does not
+	 * wait for the result.
+	 */
+	onRemove?: () => void | Promise<void>;
+	/** The label of the remove action. */
+	removeLabel?: string;
+	/** Abort this when the caller goes away, for example on unmount. The editor then does not open. */
+	signal?: AbortSignal;
+}
+
+/**
+ * Opens a saved skill in the skill editor of the shell. The editor is the same one that the
+ * Skills hub and the agent builder use.
+ */
+export interface SkillViewer {
+	/**
+	 * Resolves `false` when the skill cannot load, so the caller can show a fallback. A call that
+	 * a newer call replaces, or that the caller aborts, opens nothing and resolves `true`.
+	 */
+	open(options: SkillViewerOptions): Promise<boolean>;
+}
+
+/**
+ * A narrow view of the workflow document of the shell, and of the active node of its node
+ * details view (NDV). The `parameter-input-list` slot reads its node from both. A module that
+ * edits values outside a workflow, such as a settings form, uses a temporary node here.
+ *
+ * Add a method only when a module needs it. This view must not copy the whole
+ * `workflowDocument.store`.
+ */
+export interface WorkflowDocument {
+	/** Removes a node with the same name, makes `node` the active NDV node, and adds `node`. */
+	setActiveNode(node: INode): void;
+	/** Writes `parameters` and the position [0, 0] to the node. */
+	updateNodeParameters(nodeName: string, parameters: INodeParameters): void;
+	/** Removes the node. Does nothing when the node does not exist. */
+	removeNode(nodeName: string): void;
+	/** Removes all nodes of the document. */
+	removeAllNodes(): void;
+	/** The credentials of the node, as the credential picker sets them. Reads reactive state, so call it in a `computed`. */
+	nodeCredentials(nodeName: string): INodeCredentials | undefined;
+	/** Clears the active NDV node. */
+	clearActiveNode(): void;
+	/** Loads the credential types and all credentials for the credential picker. */
+	prepare(): Promise<void>;
+	/** Marks the editor state as saved. */
+	markStateClean(): void;
+}
+
+/**
+ * Call during component setup. With `provide: true`, the component also provides the workflow
+ * document to its children, so a `parameter-input-list` slot in it finds the document. Without
+ * it, the component uses the document that it injects.
+ */
+export type UseWorkflowDocument = (options?: { provide?: boolean }) => WorkflowDocument;

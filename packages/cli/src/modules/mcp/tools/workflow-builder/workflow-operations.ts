@@ -3,8 +3,12 @@ import { IANAZone } from 'luxon';
 import type {
 	IConnection,
 	IConnections,
+	IDataObject,
 	INode,
+	INodeExecutionData,
 	INodeParameters,
+	INodeTypes,
+	IPinData,
 	IWorkflowBase,
 	IWorkflowGroup,
 	IWorkflowSettings,
@@ -143,7 +147,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 		nodeName: z.string().describe('Name of the existing node to update.'),
 		path: z
 			.string()
-			.min(2)
+			.min(1)
 			.describe(
 				'JSON Pointer (RFC 6901) path, e.g. "/options/systemMessage" or "/assignments/assignments/0/value". Numeric segments index into an existing array element only — to add or remove elements, set the whole array (or its parent) instead. Prefer over `updateNodeParameters` for a single nested key — the payload stays small regardless of the rest of the parameters object.',
 			),
@@ -174,7 +178,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 		nodeName: z
 			.string()
 			.describe(
-				'Name of the node to remove. All inbound and outbound connections are removed, including any sub-node attachments (LLM models, memory, tools) — the sub-nodes themselves remain in the workflow but become disconnected and will not be re-attached automatically. To modify a node, use updateNodeParameters or setNodeParameter instead.',
+				'Name of the node to remove. All inbound and outbound connections are removed, including any sub-node attachments (LLM models, memory, tools) — the sub-nodes themselves remain in the workflow but become disconnected and will not be re-attached automatically. Pinned data stored on the node is removed too. To modify a node, use updateNodeParameters or setNodeParameter instead.',
 			),
 	}),
 	z.strictObject({
@@ -284,6 +288,24 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 			})
 			.describe(
 				'Node-level execution settings. Only the keys you include are written; omitted keys are left unchanged.',
+			),
+	}),
+	z.strictObject({
+		type: z.literal('setNodePinData'),
+		nodeName: z.string().describe('Name of the existing node to pin output data on.'),
+		items: z
+			.array(z.record(z.string(), z.unknown()))
+			.min(1)
+			.describe(
+				'Output items to pin. Saved with the workflow and replaces any existing pin on the node. Write each item as {"json": {...}}; a flat object is wrapped in "json". Only the "json" part of an item is kept.',
+			),
+	}),
+	z.strictObject({
+		type: z.literal('removeNodePinData'),
+		nodeName: z
+			.string()
+			.describe(
+				'Name of the node to unpin. Also removes a pin stored under a name that no node has.',
 			),
 	}),
 	z.strictObject({
@@ -410,6 +432,8 @@ interface WorkflowSlice {
 	settings?: IWorkflowSettings;
 	/** Node groups on the workflow. Undefined when never touched; set by setNodeGroups. */
 	nodeGroups?: IWorkflowGroup[];
+	/** Pinned output data by node name. Undefined when the workflow has no pins. */
+	pinData?: IPinData;
 	/** Existing tag names on the workflow. Undefined when not loaded; tag ops require this. */
 	tagNames?: string[];
 }
@@ -437,6 +461,11 @@ export interface ApplyOperationsSuccess {
 	 * `workflow.nodeGroups` must be persisted rather than preserved-on-omit.
 	 */
 	nodeGroupsChanged: boolean;
+	/**
+	 * True when a pin op ran or a rename/removal moved or dropped a pin, i.e.
+	 * whenever `workflow.pinData` must be persisted rather than preserved-on-omit.
+	 */
+	pinDataChanged: boolean;
 	/**
 	 * Operations of a type in `NON_FATAL_OPERATION_TYPES` that failed and were
 	 * skipped instead of aborting the batch. Empty when none were skipped.
@@ -469,6 +498,7 @@ const cloneWorkflow = (workflow: WorkflowSlice): WorkflowSlice => ({
 	connections: structuredClone(workflow.connections),
 	settings: workflow.settings ? structuredClone(workflow.settings) : undefined,
 	nodeGroups: workflow.nodeGroups ? structuredClone(workflow.nodeGroups) : undefined,
+	pinData: workflow.pinData ? structuredClone(workflow.pinData) : undefined,
 	tagNames: workflow.tagNames ? [...workflow.tagNames] : undefined,
 });
 
@@ -483,18 +513,28 @@ const sanitizeUnsafeKeys = (value: unknown): unknown => {
 	return out;
 };
 
+// Dots, brackets, '#' and whitespace show a different path syntax. Reject them
+// so that they do not become literal keys.
+const NON_POINTER_PATH_CHARS = /[.[\]#\s]/;
+
+const toJsonPointer = (path: string): string | null => {
+	if (path.startsWith('/')) return path;
+	const dottedParametersKey = /^parameters\.([^/]+)$/.exec(path);
+	const key = dottedParametersKey?.[1];
+	if (key !== undefined) {
+		return NON_POINTER_PATH_CHARS.test(key) ? null : `/parameters/${key}`;
+	}
+	return NON_POINTER_PATH_CHARS.test(path) ? null : `/${path}`;
+};
+
 /**
- * Decode a JSON Pointer path (RFC 6901) into safe segments, or null if malformed/unsafe.
+ * Decode a JSON Pointer path (RFC 6901) into safe segments, or 'malformed' / 'unsafe'.
  * A numeric segment indexes an array (must reference an existing element) or keys an object — see `setAtPointer`.
  */
-const parseJsonPointer = (path: string): string[] | null => {
-	if (!path.startsWith('/')) {
-		return null;
-	}
-
+const parseJsonPointer = (path: string): string[] | 'malformed' | 'unsafe' => {
 	const tail = path.slice(1);
 	if (tail.length === 0) {
-		return null;
+		return 'malformed';
 	}
 
 	const rawSegments = tail.split('/');
@@ -505,19 +545,60 @@ const parseJsonPointer = (path: string): string[] | null => {
 
 	for (const raw of rawSegments) {
 		if (invalidEscapeSequenceRegex.test(raw)) {
-			return null;
+			return 'malformed';
 		}
 
 		// Unescape RFC 6901 JSON Pointer tokens: '~1' -> '/' and '~0' -> '~'.
 		// reject empty segments or segments that are not considered safe object property names
 		const seg = raw.replace(/~1/g, '/').replace(/~0/g, '~');
-		if (seg.length === 0 || !isSafeObjectProperty(seg)) {
-			return null;
+		if (seg.length === 0) {
+			return 'malformed';
+		}
+		if (!isSafeObjectProperty(seg)) {
+			return 'unsafe';
 		}
 
 		segments.push(seg);
 	}
 	return segments;
+};
+
+/**
+ * Tell if a node has its own top-level `parameters` parameter, as the MCP Client
+ * node does. The declared properties of the node type decide, so an unset value
+ * or a stale key from an earlier bad write has no effect. If the node type is
+ * unknown, the stored keys decide.
+ */
+export const nodeOwnsParametersKey = (
+	node: { type: string; typeVersion: number; parameters?: Record<string, unknown> },
+	nodeTypes?: INodeTypes,
+): boolean => {
+	if (nodeTypes) {
+		try {
+			const { properties } = nodeTypes.getByNameAndVersion(node.type, node.typeVersion).description;
+			return properties.some((property) => property.name === 'parameters');
+		} catch {
+			// Unknown node type: use the stored keys.
+		}
+	}
+	return Object.hasOwn(node.parameters ?? {}, 'parameters');
+};
+
+/**
+ * Resolve a setNodeParameter path into segments. A leading `parameters` segment
+ * refers to the parameters object of the node and is removed, unless the node
+ * owns a `parameters` key.
+ */
+export const resolveParameterPath = (
+	path: string,
+	ownsParametersKey: boolean,
+): string[] | 'malformed' | 'unsafe' | 'wholeParameters' => {
+	const pointer = toJsonPointer(path);
+	const segments = pointer ? parseJsonPointer(pointer) : 'malformed';
+	if (!Array.isArray(segments) || segments[0] !== 'parameters' || ownsParametersKey) {
+		return segments;
+	}
+	return segments.length === 1 ? 'wholeParameters' : segments.slice(1);
 };
 
 const isArrayIndexSegment = (segment: string): boolean => /^(0|[1-9]\d*)$/.test(segment);
@@ -744,10 +825,13 @@ interface ApplyContext {
 	workflow: WorkflowSlice;
 	nodeByName: Map<string, INode>;
 	addedNodeNames: Set<string>;
+	/** Names of nodes this batch removed, so a later unpin of them is a no-op. */
+	removedNodeNames: Set<string>;
 	// Null until the first tag op runs; keeps "no tag ops" distinguishable from
 	// "tag ops applied to an empty set" at return time.
 	tagSet: Set<string> | null;
 	nodeGroupsChanged: boolean;
+	pinDataChanged: boolean;
 	/**
 	 * Group id -> the group op that last put it in its current state. Only groups
 	 * this batch asked for land here, so a post-loop structural violation (which
@@ -755,6 +839,8 @@ interface ApplyContext {
 	 * or recognise that no op asked for this group at all.
 	 */
 	groupOperations: Map<string, GroupOperationRef>;
+	/** Resolves the `parameters` path prefix of setNodeParameter (see `nodeOwnsParametersKey`). */
+	nodeTypes?: INodeTypes;
 }
 
 /**
@@ -808,12 +894,18 @@ const handleSetNodeParameter: OpHandler<'setNodeParameter'> = (op, ctx) => {
 		return `node '${op.nodeName}' not found`;
 	}
 
-	const segments = parseJsonPointer(op.path);
-	if (!segments) {
-		return `path '${op.path}' is invalid or contains unsafe segments`;
+	const params = (node.parameters ?? {}) as Record<string, unknown>;
+	const segments = resolveParameterPath(op.path, nodeOwnsParametersKey(node, ctx.nodeTypes));
+	if (segments === 'wholeParameters') {
+		return `path '${op.path}' points to the whole parameters object. Use updateNodeParameters to set more than one parameter`;
+	}
+	if (segments === 'malformed') {
+		return `path '${op.path}' is not a valid JSON Pointer. Use a JSON Pointer such as "/jsCode" or "/options/timeout"`;
+	}
+	if (segments === 'unsafe') {
+		return `path '${op.path}' contains an unsafe segment`;
 	}
 
-	const params = (node.parameters ?? {}) as Record<string, unknown>;
 	const setError = setAtPointer(params, segments, op.value);
 	if (setError) {
 		return setError;
@@ -870,6 +962,18 @@ const handleAddNode: OpHandler<'addNode'> = (op, ctx) => {
 	return null;
 };
 
+/** Delete the pin stored under `nodeName`. Returns false when there is none. */
+const deletePinData = (ctx: ApplyContext, nodeName: string): boolean => {
+	const pinData = ctx.workflow.pinData;
+	if (!pinData || !Object.prototype.hasOwnProperty.call(pinData, nodeName)) {
+		return false;
+	}
+
+	delete pinData[nodeName];
+	ctx.pinDataChanged = true;
+	return true;
+};
+
 const handleRemoveNode: OpHandler<'removeNode'> = (op, ctx) => {
 	const node = ctx.nodeByName.get(op.nodeName);
 	if (!node) {
@@ -880,6 +984,8 @@ const handleRemoveNode: OpHandler<'removeNode'> = (op, ctx) => {
 	ctx.nodeByName.delete(op.nodeName);
 	removeConnectionsFor(ctx.workflow.connections, op.nodeName);
 	ctx.addedNodeNames.delete(op.nodeName);
+	ctx.removedNodeNames.add(op.nodeName);
+	deletePinData(ctx, op.nodeName);
 	// Prune the removed node from any group, dropping a group that empties out —
 	// mirrors the editor's delete behavior and keeps the save-path group
 	// validation (all member ids must exist) from rejecting the batch.
@@ -933,7 +1039,70 @@ const handleRenameNode: OpHandler<'renameNode'> = (op, ctx) => {
 		ctx.addedNodeNames.add(op.newName);
 	}
 
+	// Pins are stored by node name, so the pin must follow the node. A stale pin
+	// already stored under the new name belonged to no node and is dropped.
+	const pinData = ctx.workflow.pinData;
+	if (pinData && Object.prototype.hasOwnProperty.call(pinData, op.oldName)) {
+		pinData[op.newName] = pinData[op.oldName];
+		delete pinData[op.oldName];
+		ctx.pinDataChanged = true;
+	} else {
+		deletePinData(ctx, op.newName);
+	}
+
 	return null;
+};
+
+const toPinnedItem = (item: Record<string, unknown>): INodeExecutionData => {
+	const json = isRecord(item.json) ? item.json : item;
+	return { json: sanitizeUnsafeKeys(json) as IDataObject };
+};
+
+/**
+ * Convert pinned items by node name to the stored shape, where every item is
+ * wrapped in `json`. SDK code can write flat items, which the engine cannot run.
+ */
+export function toStoredPinData(pinData: Record<string, Array<Record<string, unknown>>>): IPinData {
+	const stored: IPinData = {};
+	for (const [nodeName, items] of Object.entries(pinData)) {
+		if (!isSafeObjectProperty(nodeName)) continue;
+		stored[nodeName] = items.map(toPinnedItem);
+	}
+	return stored;
+}
+
+const handleSetNodePinData: OpHandler<'setNodePinData'> = (op, ctx) => {
+	const node = ctx.nodeByName.get(op.nodeName);
+	if (!node) {
+		return `node '${op.nodeName}' not found`;
+	}
+
+	if (node.type === STICKY_NODE_TYPE) {
+		return `node '${op.nodeName}' is a sticky note and cannot have pinned data`;
+	}
+
+	if (!isSafeObjectProperty(node.name)) {
+		return `node name '${node.name}' is not allowed`;
+	}
+
+	ctx.workflow.pinData = {
+		...(ctx.workflow.pinData ?? {}),
+		[node.name]: op.items.map(toPinnedItem),
+	};
+	ctx.pinDataChanged = true;
+	return null;
+};
+
+const handleRemoveNodePinData: OpHandler<'removeNodePinData'> = (op, ctx) => {
+	if (
+		deletePinData(ctx, op.nodeName) ||
+		ctx.nodeByName.has(op.nodeName) ||
+		ctx.removedNodeNames.has(op.nodeName)
+	) {
+		return null;
+	}
+
+	return `node '${op.nodeName}' not found and no pinned data is stored under that name`;
 };
 
 const handleAddConnection: OpHandler<'addConnection'> = (op, ctx) => {
@@ -1283,6 +1452,8 @@ const OPERATION_HANDLERS: { [K in PartialUpdateOperation['type']]: OpHandler<K> 
 	addNodeGroup: handleAddNodeGroup,
 	removeNodeGroup: handleRemoveNodeGroup,
 	updateNodeGroup: handleUpdateNodeGroup,
+	setNodePinData: handleSetNodePinData,
+	removeNodePinData: handleRemoveNodePinData,
 	// Thin wrappers narrow the shared handler to each slot's exact op type; a
 	// direct `handleTagOp` assignment trips a variance check on the `Extract`.
 	addTags: (op, ctx, opIndex) => handleTagOp(op, ctx, opIndex),
@@ -1302,16 +1473,20 @@ const OPERATION_HANDLERS: { [K in PartialUpdateOperation['type']]: OpHandler<K> 
 export function applyOperations(
 	input: WorkflowSlice,
 	operations: PartialUpdateOperation[],
+	nodeTypes?: INodeTypes,
 ): ApplyOperationsResult {
 	const skippedOperations: SkippedOperation[] = [];
 
 	const workflow = cloneWorkflow(input);
 	const ctx: ApplyContext = {
+		nodeTypes,
 		workflow,
 		nodeByName: new Map(workflow.nodes.map((n) => [n.name, n])),
 		addedNodeNames: new Set<string>(),
+		removedNodeNames: new Set<string>(),
 		tagSet: null,
 		nodeGroupsChanged: false,
+		pinDataChanged: false,
 		// Starts empty: the groups the workflow arrives with weren't requested by
 		// this batch, so no submitted op is answerable for them.
 		groupOperations: new Map(),
@@ -1344,6 +1519,7 @@ export function applyOperations(
 		addedNodeNames: [...ctx.addedNodeNames],
 		tagNames: ctx.tagSet !== null ? [...ctx.tagSet] : undefined,
 		nodeGroupsChanged: ctx.nodeGroupsChanged,
+		pinDataChanged: ctx.pinDataChanged,
 		skippedOperations,
 		groupOperations: Object.fromEntries(ctx.groupOperations),
 	};
@@ -1373,6 +1549,7 @@ export function toWorkflowSlice(
 		connections: workflow.connections,
 		settings: workflow.settings,
 		nodeGroups: workflow.nodeGroups,
+		pinData: workflow.pinData,
 		tagNames,
 	};
 }

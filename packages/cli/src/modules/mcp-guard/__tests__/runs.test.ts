@@ -25,7 +25,6 @@ describe('RunRegistry', () => {
 	let registry: RunRegistry;
 
 	beforeEach(() => {
-		vi.stubEnv('MCP_GUARD_HYDRATION', 'plan');
 		admin = {
 			createTenant: vi.fn(async () => undefined),
 			seed: vi.fn(async () => ({})),

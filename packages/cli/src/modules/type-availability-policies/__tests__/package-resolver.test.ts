@@ -6,6 +6,7 @@ import {
 	loadedCheckFor,
 	isCredentialTypeKnown,
 	isPackageInstalled,
+	knownTypeNamesFor,
 	packageResolverFor,
 	policedTypeFor,
 } from '../package-resolver';
@@ -286,5 +287,20 @@ describe('loadedCheckFor', () => {
 
 			expect(isLoaded({ kind: 'name', value: 'unknownApi' })).toBe(false);
 		});
+	});
+});
+
+describe('knownTypeNamesFor', () => {
+	const registry = {
+		knownNodes: { 'n8n-nodes-base.code': {} },
+		knownCredentials: { slackApi: {}, githubApi: {} },
+	} as unknown as LoadNodesAndCredentials;
+
+	it('lists the loaded node types for the node kind', () => {
+		expect(knownTypeNamesFor(NODE_TYPES_KIND, registry)).toEqual(['n8n-nodes-base.code']);
+	});
+
+	it('lists the loaded credential types for the credential kind', () => {
+		expect(knownTypeNamesFor(CREDENTIAL_TYPES_KIND, registry)).toEqual(['slackApi', 'githubApi']);
 	});
 });

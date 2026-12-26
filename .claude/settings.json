@@ -22,7 +22,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "node .claude/plugins/n8n/scripts/track-skill-usage.mjs",
+						"command": "node \"$CLAUDE_PROJECT_DIR/.claude/plugins/n8n/scripts/track-skill-usage.mjs\"",
 						"timeout": 10,
 						"async": true
 					}

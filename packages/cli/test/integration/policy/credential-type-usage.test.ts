@@ -16,12 +16,11 @@ import {
 import { Container } from '@n8n/di';
 import type { INode } from 'n8n-workflow';
 
-import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
 import { createCredentials } from '@test-integration/db/credentials';
 import { createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 
-import { indexVersion } from './shared/workflow-index';
+import { indexDraft, indexVersion } from './shared/workflow-index';
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['type-availability-policies'],
@@ -123,11 +122,7 @@ describe('GET /credential-type-policies/usage', () => {
 			},
 			projectA,
 		);
-		// `createWorkflow` already indexes the node types, so index as the next version.
-		await Container.get(WorkflowIndexService).updateIndexForDraft({
-			...workflow,
-			versionCounter: workflow.versionCounter + 1,
-		});
+		await indexDraft(workflow);
 
 		const response = await testServer.authAgentFor(owner).get(INSTANCE_USAGE).expect(200);
 
@@ -172,6 +167,7 @@ describe('GET /credential-type-policies/usage', () => {
 		await Container.get(WorkflowDependencyRepository).updateDependenciesForWorkflow(
 			workflow.id,
 			dependencies,
+			{},
 		);
 
 		const response = await testServer.authAgentFor(owner).get(INSTANCE_USAGE).expect(200);

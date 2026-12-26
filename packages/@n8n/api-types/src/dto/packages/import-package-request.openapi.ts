@@ -1,18 +1,33 @@
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
+const skillConflictPolicy =
+	'A synced destination Skill always blocks import, even under `skip`. ' +
+	'`fail` rejects a difference in current Skill content. `new-version` applies the source content. ' +
+	'Under either policy, an unmapped source version can create a local version once even if the ' +
+	'content is identical. This requires `skill:update` on a matched Skill. Retries reuse the mapping. ' +
+	'`skip` keeps the current destination content.';
+
 export const importPackageRequestFieldDocs = {
 	preferenceConflictPolicy: {
 		description:
-			'For shared Preferences with changed content: fail blocks import, skip keeps the destination, and replace explicitly replaces its content. Identical content is always skipped. Defaults to fail. Source and creator stay unchanged on replacement.',
+			'For Preferences with changed content: fail blocks import, skip keeps the destination, and replace explicitly replaces its content. Identical content is always skipped. Defaults to fail. Source and creator stay unchanged on replacement. Personal Preferences belong to the importing user.',
 	},
 	deletedPreferenceIds: {
 		description:
-			'JSON array of destination shared Preference UUIDs to remove. Other Preferences remain unchanged. Requires a Preferences collection. Project IDs must belong to the destination project or package projects.',
+			'JSON array of destination Preference UUIDs to remove. Personal Preferences must belong to the caller. Other Preferences remain unchanged. Requires a Preferences collection. Project IDs must belong to the destination project or package projects.',
 	},
-	package: { description: 'Gzip-compressed tar package (`.n8np`).' },
+	skillIds: {
+		description:
+			'Import only these Skills. Send a JSON array. An empty array selects none. Omit to use the package selection.',
+	},
+	deletedSkillIds: {
+		description:
+			'Explicit destination Skill removals as a JSON array. Consumers and source-managed Skills prevent removal.',
+	},
+	package: { description: 'Gzip-compressed tar package (`.n8np`), format 1 only.' },
 	projectId: {
 		description:
-			"Target project id. Omit or send empty to import into the caller's personal project.",
+			"Target project id. Omit or send empty to import workflows and Agents into the caller's personal project. Standalone project Preferences require an explicit projectId, which can name a team or personal project.",
 	},
 	folderId: {
 		description: 'Optional folder within the target project. Omit or send empty for project root.',
@@ -40,6 +55,9 @@ export const importPackageRequestFieldDocs = {
 			'`credentials.incomplete` and blocks workflow publishing with `incomplete-credential`. ' +
 			'`create-stub` and `create-with-values` require the `credential:create` scope when the ' +
 			'import creates a credential. ' +
+			'Under the matching mode `id-only`, a created credential gets the source id, so a ' +
+			'missing credential that several projects of a package use blocks the import before ' +
+			'it writes, with the reason `used-in-several-projects`. ' +
 			'`must-preexist` requires every referenced credential to already exist.',
 	},
 	credentialConflictPolicy: {
@@ -72,15 +90,15 @@ export const importPackageRequestFieldDocs = {
 	},
 	conflictPolicy: {
 		description:
-			'Applies to Agents, workflows and the skills of imported Agents. `new-version` replaces ' +
-			'matched definitions and saves a changed skill as a new version. ' +
-			'`fail` rejects the import when an Agent or workflow matches, or when a matched skill ' +
-			'has other content. A matched skill with the same content is kept. ' +
-			'`skip` leaves matched definitions and skills unchanged. ' +
+			'Applies to Agents, workflows, and Skills. `new-version` replaces ' +
+			'matched Agent and workflow definitions. `fail` rejects the import when an Agent or workflow matches. ' +
+			'`skip` leaves matched definitions unchanged. ' +
+			skillConflictPolicy +
+			' Missing versions pinned by Agents can still require `skill:update` under `skip`. ' +
 			'All policies create entities and skills that have no match. ' +
 			'A new version of a project or instance skill applies to all Agents on the instance that ' +
 			'follow the skill, also Agents that are not in the package. ' +
-			'A skill conflict under `fail` is an `agent-invalid` issue, so it returns 422. ' +
+			'Skill conflicts, including Agent dependencies, return 409 with a `skill-conflict` issue. ' +
 			'Matched workflows also follow the package ' +
 			'archive state under `new-version`; this change needs `workflow:delete`. ' +
 			'This required field replaces `workflowConflictPolicy`. The old field is rejected.',
@@ -269,7 +287,15 @@ export const importPackageRequestFieldDocs = {
 export const importPackageSelectionRequestFieldDocs = {
 	selectedPreferenceIds: {
 		description:
-			'JSON array of shared Preference UUIDs to import. Omit to import no Preferences. Project Preferences must belong to selectedProjectId. Instance Preferences can be selected explicitly.',
+			'JSON array of Preference UUIDs to import. Omit to import no Preferences. Project Preferences must belong to selectedProjectId. Instance and personal Preferences can be selected explicitly.',
+	},
+	selectedSkillIds: {
+		description:
+			'Source Skill IDs to import as a JSON array. Omit or send an empty array to leave Skills unselected.',
+	},
+	deletedSkillIds: {
+		description:
+			'Destination Skill IDs to remove as a JSON array. Consumer references and source-managed destinations block removal.',
 	},
 	selectedProjectId: {
 		description:
@@ -296,7 +322,8 @@ export const importPackageSelectionRequestFieldDocs = {
 			'What happens when a selected workflow matches an existing workflow by source id in the ' +
 			'target project. `new-version` (default) updates it and creates a new version; `fail` ' +
 			'rejects the import when any matching workflow exists; `skip` leaves matching workflows ' +
-			'unchanged. An archive state change also needs the `workflow:delete` scope.',
+			'unchanged. An archive state change also needs the `workflow:delete` scope. ' +
+			skillConflictPolicy,
 	},
 	idPolicy: {
 		description:

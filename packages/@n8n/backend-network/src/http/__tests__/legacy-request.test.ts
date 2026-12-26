@@ -57,6 +57,58 @@ describe('OutboundHttp.requests requestLegacy', () => {
 			expect(response).toMatchObject({ body: 'hello', statusCode: 200 });
 		});
 
+		it.each([200, 304])('fires onFetched for HTTP %s with 304 accepted', async (statusCode) => {
+			nock(baseUrl).get('/conditional').reply(statusCode);
+			const onFetched = vi.fn();
+			const client = makeFacade().requests({ useDefaultSsrfPolicy: 'unsafe' });
+
+			const response = await client.requestLegacy(
+				{
+					url: `${baseUrl}/conditional`,
+					acceptedStatusCodes: [304],
+					resolveWithFullResponse: true,
+				},
+				{ onFetched },
+			);
+
+			expect(response).toMatchObject({ statusCode });
+			expect(onFetched).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([401, 403, 404, 500])(
+			'rejects HTTP %s without firing onFetched when only 304 is accepted',
+			async (statusCode) => {
+				nock(baseUrl).get('/conditional').reply(statusCode, 'Request failed');
+				const onFetched = vi.fn();
+				const client = makeFacade().requests({ useDefaultSsrfPolicy: 'unsafe' });
+
+				await expect(
+					client.requestLegacy(
+						{ url: `${baseUrl}/conditional`, acceptedStatusCodes: [304] },
+						{ onFetched },
+					),
+				).rejects.toMatchObject({ statusCode });
+				expect(onFetched).not.toHaveBeenCalled();
+			},
+		);
+
+		it.each([undefined, []])(
+			'rejects 304 by default (accepted: %j)',
+			async (acceptedStatusCodes) => {
+				nock(baseUrl).get('/conditional').reply(304);
+				const onFetched = vi.fn();
+				const client = makeFacade().requests({ useDefaultSsrfPolicy: 'unsafe' });
+
+				await expect(
+					client.requestLegacy(
+						{ url: `${baseUrl}/conditional`, acceptedStatusCodes },
+						{ onFetched },
+					),
+				).rejects.toMatchObject({ statusCode: 304 });
+				expect(onFetched).not.toHaveBeenCalled();
+			},
+		);
+
 		it('rethrows an enriched error carrying the status, without firing onFetched', async () => {
 			nock(baseUrl).get('/bad').reply(403, 'Forbidden', { 'content-type': 'text/plain' });
 			const onFetched = vi.fn();
@@ -170,6 +222,8 @@ describe('OutboundHttp.requests requestLegacy', () => {
 			['http://example.test', 'https://example.test:8443', undefined],
 			['https://example.test', 'https://sub.example.test', undefined],
 			['https://example.test', 'https://sub.example.test', false],
+			['http://example.test', 'https://example.test', undefined],
+			['http://example.test', 'https://example.test', false],
 		])(
 			'does not forward credential headers on a redirect from %s to %s when sendCredentialsOnCrossOriginRedirect is %s',
 			async (fromOrigin, toOrigin, sendCredentialsOnCrossOriginRedirect) => {
@@ -195,32 +249,6 @@ describe('OutboundHttp.requests requestLegacy', () => {
 				expect(forwardedHeaders.authorization).toBeUndefined();
 				expect(forwardedHeaders.cookie).toBeUndefined();
 				expect(forwardedHeaders['x-other-header']).toBe('otherHeaderContent');
-			},
-		);
-
-		it.each([[undefined], [false]])(
-			'forwards credential headers on a redirect from http to https on the same host when sendCredentialsOnCrossOriginRedirect is %s',
-			async (sendCredentialsOnCrossOriginRedirect) => {
-				nock('http://example.test')
-					.get('/redirect')
-					.reply(301, '', { Location: 'https://example.test/test' });
-				nock('https://example.test').get('/test').reply(200, reflectHeaders);
-				const client = makeFacade().requests({ useDefaultSsrfPolicy: 'unsafe' });
-
-				const response = (await client.requestLegacy({
-					url: 'http://example.test/redirect',
-					headers: {
-						authorization: 'Bearer secret',
-						Cookie: 'session=secret',
-					},
-					resolveWithFullResponse: true,
-					sendCredentialsOnCrossOriginRedirect,
-				})) as { statusCode: number; body: string };
-
-				expect(response.statusCode).toBe(200);
-				const forwardedHeaders = jsonParse<Record<string, string>>(response.body);
-				expect(forwardedHeaders.authorization).toBe('Bearer secret');
-				expect(forwardedHeaders.cookie).toBe('session=secret');
 			},
 		);
 
@@ -330,6 +358,54 @@ describe('OutboundHttp.requests requestLegacy', () => {
 			await expect(
 				client.requestLegacy({ uri: `${baseUrl}/ok`, url: `${otherUrl}/target` }),
 			).rejects.toThrow('Blocked');
+			expect(scope.isDone()).toBe(false);
+		});
+
+		it('ignores a malformed baseURL when the url is absolute', async () => {
+			const scope = nock(baseUrl).get('/ok').reply(200, 'ok');
+			const { bridge, validateUrl } = makeBridge();
+			const client = makeFacade(bridge).requests();
+
+			await client.requestLegacy({ url: `${baseUrl}/ok`, baseURL: 'http:///' });
+
+			expect(validateUrl).toHaveBeenCalledWith(new URL(`${baseUrl}/ok`));
+			expect(bridge.createSecureLookup).toHaveBeenCalled();
+			expect(scope.isDone()).toBe(true);
+		});
+
+		it('rejects a relative url without a baseURL before sending the request', async () => {
+			const { bridge, validateUrl } = makeBridge();
+			const client = makeFacade(bridge).requests();
+
+			await expect(client.requestLegacy({ url: '/check' })).rejects.toThrow(
+				'The request target is not a valid URL',
+			);
+			expect(validateUrl).not.toHaveBeenCalled();
+		});
+
+		it('rejects a target that cannot be resolved before sending the request', async () => {
+			const { bridge } = makeBridge();
+			const client = makeFacade(bridge).requests();
+
+			await expect(client.requestLegacy({ url: '/check', baseURL: 'http://[' })).rejects.toThrow(
+				'The request target is not a valid URL',
+			);
+		});
+
+		it.each([
+			['http:///', 'http'],
+			['http://', 'http'],
+			['https://', 'https'],
+		])('validates the target that baseURL %s resolves to', async (baseURL, scheme) => {
+			const scope = nock('http://127.0.0.1:9777').get('/check').reply(200, 'secret');
+			const { bridge, validateUrl } = makeBridge();
+			validateUrl.mockResolvedValue({ ok: false, error: new Error('Blocked') });
+			const client = makeFacade(bridge).requests();
+
+			await expect(client.requestLegacy({ url: '/127.0.0.1:9777/check', baseURL })).rejects.toThrow(
+				'Blocked',
+			);
+			expect(validateUrl).toHaveBeenCalledWith(new URL(`${scheme}://127.0.0.1:9777/check`));
 			expect(scope.isDone()).toBe(false);
 		});
 

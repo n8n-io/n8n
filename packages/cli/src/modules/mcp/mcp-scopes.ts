@@ -2,13 +2,27 @@ import type { McpScope } from '@n8n/api-types';
 import { MCP_INSTANCE_SCOPES } from '@n8n/api-types';
 
 import {
+	MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME,
+	MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME,
+	MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME,
+	MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_GET_MIGRATION_FINDINGS_TOOL_NAME,
 	MCP_GET_MIGRATION_REPORT_TOOL_NAME,
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
+	MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME,
+	MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME,
 	MCP_MIGRATE_WORKFLOW_TOOL_NAME,
+	MCP_PUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_SAVE_USER_PREFERENCE_TOOL_NAME,
 	MCP_SET_MIGRATION_FINDING_STATUS_TOOL_NAME,
+	MCP_TEST_CREDENTIAL_TOOL_NAME,
 	MCP_UNDO_USER_PREFERENCE_TOOL_NAME,
+	MCP_UNPUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME,
+	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_UPDATE_USER_PREFERENCE_TOOL_NAME,
 } from './mcp.constants';
 
@@ -61,7 +75,13 @@ export const TOOLS_BY_SCOPE: Record<McpScope, readonly string[]> = {
 		'validate_workflow',
 		'validate_node_config',
 	],
-	'workflow:execute': ['execute_workflow', 'test_workflow', 'prepare_workflow_pin_data'],
+	'workflow:execute': [
+		'execute_workflow',
+		'test_workflow',
+		'prepare_workflow_pin_data',
+		'open_workflow_form',
+		'submit_workflow_form',
+	],
 	'execution:read': ['get_workflow_execution', 'search_workflow_executions'],
 	'agent:read': [
 		'search_agents',
@@ -107,9 +127,31 @@ export const TOOLS_BY_SCOPE: Record<McpScope, readonly string[]> = {
 		'discover_skill_source',
 		'import_skills_from_source',
 	],
-	// explore_node_resources queries external services with stored credentials,
-	// so it must sit behind the credential scope rather than a workflow one.
-	'credential:read': ['list_credentials', 'list_n8n_gateway_services', 'explore_node_resources'],
+	'mcpServer:read': [MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME, MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME],
+	// Building a server starts by listing/reading servers and candidates, so the read tools ride along.
+	'mcpServer:write': [
+		MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME,
+		MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME,
+		MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME,
+		MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+		MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+		MCP_PUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME,
+		MCP_UNPUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME,
+		MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME,
+		MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME,
+		MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME,
+		MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME,
+		MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME,
+		MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	],
+	// explore_node_resources and test_credential query external services with stored
+	// credentials, so they must sit behind the credential scope rather than a workflow one.
+	'credential:read': [
+		'list_credentials',
+		'list_n8n_gateway_services',
+		'explore_node_resources',
+		MCP_TEST_CREDENTIAL_TOOL_NAME,
+	],
 	'credential:update': ['update_credential_description'],
 	'dataTable:read': ['search_data_tables', 'get_data_table_rows'],
 	// Writing requires finding tables, so search rides along.
@@ -245,6 +287,20 @@ export const AGENT_TOOLS: ReadonlySet<string> = new Set([
 export const SKILL_TOOLS: ReadonlySet<string> = new Set([
 	...TOOLS_BY_SCOPE['skill:read'],
 	...TOOLS_BY_SCOPE['skill:write'],
+]);
+
+/**
+ * Tools for building custom MCP servers. Require the `mcp-servers` module to be active and the
+ * `155_custom_mcp_servers` instance flag to be enabled.
+ */
+export const CUSTOM_MCP_SERVER_TOOLS: ReadonlySet<string> = new Set([
+	...TOOLS_BY_SCOPE['mcpServer:read'],
+	...TOOLS_BY_SCOPE['mcpServer:write'],
+]);
+
+export const WORKFLOW_FORM_TOOLS: ReadonlySet<string> = new Set([
+	'open_workflow_form',
+	'submit_workflow_form',
 ]);
 
 /** Registered only while Skill Sync is on. */

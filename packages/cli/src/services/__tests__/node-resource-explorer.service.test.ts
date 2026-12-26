@@ -444,6 +444,57 @@ describe('NodeResourceExplorerService', () => {
 			expect(result).toEqual([{ name: 'model', displayName: 'Model', currentValue: 'gpt-5.4' }]);
 		});
 
+		describe('with a Google Gemini credential', () => {
+			const geminiParams = {
+				nodeType: '@n8n/n8n-nodes-langchain.lmChatGoogleGemini',
+				version: 1,
+				credentialType: 'googlePalmApi',
+				credentialId: 'cred-1',
+			};
+
+			beforeEach(() => {
+				mockCredentialOwned({ type: 'googlePalmApi', name: 'Gemini account' });
+				mockAiNode([modelLocator]);
+			});
+
+			test.each([
+				['a bare id against a prefixed list', 'gemini-2.5-flash', 'models/gemini-2.5-flash'],
+				['a prefixed id against a bare list', 'models/gemini-2.5-flash', 'gemini-2.5-flash'],
+			])('matches %s, as the Gemini model list returns', async (_case, current, listed) => {
+				mockAvailableModels([listed, 'models/gemini-3.5-flash']);
+
+				const result = await service.findUnavailableResourceLocatorValues(user, {
+					...geminiParams,
+					parameters: { model: current },
+				});
+
+				expect(result).toEqual([]);
+			});
+
+			test('reports a model id that the prefixed list does not contain', async () => {
+				mockAvailableModels(['models/gemini-3.5-flash']);
+
+				const result = await service.findUnavailableResourceLocatorValues(user, {
+					...geminiParams,
+					parameters: { model: 'gemini-2.5-flash' },
+				});
+
+				expect(result).toHaveLength(1);
+			});
+		});
+
+		test('compares values exactly for a credential that is not Google', async () => {
+			mockAiNode([modelLocator]);
+			mockAvailableModels(['models/custom-model']);
+
+			const result = await service.findUnavailableResourceLocatorValues(user, {
+				...openAiParams,
+				parameters: { model: 'custom-model' },
+			});
+
+			expect(result).toHaveLength(1);
+		});
+
 		test('reports nothing when the current model is reachable', async () => {
 			mockAiNode([modelLocator]);
 			mockAvailableModels(['gpt-5-mini', 'gpt-4.1-mini']);

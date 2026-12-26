@@ -1,10 +1,12 @@
 import { DynamicTool, type Tool } from '@langchain/core/tools';
+import { UserError } from '@n8n/errors';
 import { StructuredToolkit } from 'n8n-core';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import { NodeOperationError } from 'n8n-workflow';
 import type { ISupplyDataFunctions, IExecuteFunctions, INode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z as z4 } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	escapeSingleCurlyBrackets,
@@ -243,6 +245,16 @@ describe('getConnectedTools', () => {
 		mockExecuteFunctions.getInputConnectionData = vi.fn().mockResolvedValue(mockTools);
 
 		await expect(getConnectedTools(mockExecuteFunctions, true)).rejects.toThrow(NodeOperationError);
+	});
+
+	it('keeps the schema of a tool with a zod 4 schema', async () => {
+		const schema = z4.object({ foo: z4.string() });
+		const mockTools = [{ name: 'tool1', description: 'desc1', schema }];
+
+		mockExecuteFunctions.getInputConnectionData = vi.fn().mockResolvedValue(mockTools);
+
+		const tools = await getConnectedTools(mockExecuteFunctions, true, false);
+		expect((tools[0] as unknown as { schema: unknown }).schema).toBe(schema);
 	});
 
 	it('should escape curly brackets in tool descriptions when escapeCurlyBrackets is true', async () => {
@@ -1000,6 +1012,17 @@ describe('mergeCustomHeaders', () => {
 
 		expect(result).toEqual({ Authorization: 'Bearer new-token' });
 	});
+
+	it('rejects a custom header name or value that HTTP headers cannot carry', () => {
+		const valueError = () =>
+			mergeCustomHeaders({ header: true, headerName: 'X-Custom', headerValue: 'value\u202f' }, {});
+		const nameError = () =>
+			mergeCustomHeaders({ header: true, headerName: 'X-\u044f', headerValue: 'value' }, {});
+
+		expect(valueError).toThrow(UserError);
+		expect(nameError).toThrow(UserError);
+		expect(valueError).toThrow(/cannot be sent in an HTTP header/);
+	});
 });
 
 describe('getRequiredApiKey', () => {
@@ -1011,5 +1034,12 @@ describe('getRequiredApiKey', () => {
 
 	it.each([[''], ['   '], [undefined], [null], [123]])('should throw for %j', (apiKey) => {
 		expect(() => getRequiredApiKey(node, apiKey)).toThrow(NodeOperationError);
+	});
+
+	it('rejects an API key that HTTP headers cannot carry', () => {
+		expect(() => getRequiredApiKey(node, 'sk-test\u202f')).toThrow(NodeOperationError);
+		expect(() => getRequiredApiKey(node, 'sk-test\u2060')).toThrow(
+			/cannot be sent in an HTTP header/,
+		);
 	});
 });

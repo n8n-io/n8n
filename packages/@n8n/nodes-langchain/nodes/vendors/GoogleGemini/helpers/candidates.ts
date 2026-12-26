@@ -1,6 +1,6 @@
 import { OperationalError, UserError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { GenerateContentResponse } from './interfaces';
 

@@ -66,7 +66,6 @@ const STUBS = {
 		template: '<div />',
 		props: ['projectId', 'agentId'],
 	},
-	N8nHeading: { template: '<div><slot /></div>' },
 	N8nIconButton: {
 		template: '<button @click="$emit(\'click\')" />',
 		props: ['icon', 'type', 'size', 'title'],
@@ -149,6 +148,53 @@ describe('AgentVersionHistoryPanel — RBAC gating of row actions', () => {
 			.vm.$emit('action', { action: 'revert', versionId: 'v1' });
 		await flushPromises();
 		expect(versionHistoryMock.revertToVersion).not.toHaveBeenCalled();
+	});
+});
+
+describe('AgentVersionHistoryPanel — knowledge storage limit', () => {
+	beforeEach(() => {
+		agentPermissionsMock.canUpdate.value = true;
+		agentPermissionsMock.canPublish.value = true;
+		vi.clearAllMocks();
+	});
+
+	const publishAction = (wrapper: ReturnType<typeof mountPanel>) =>
+		(
+			wrapper.findComponent({ name: 'AgentVersionList' }).props('actions') as Array<{
+				value: string;
+				disabled: boolean;
+				tooltip?: string;
+			}>
+		).find((action) => action.value === 'publish');
+
+	it('disables publishing an older version, with the reason, while the agent is over its limit', async () => {
+		const wrapper = mountPanel({ isOverStorageLimit: true });
+		await flushPromises();
+
+		expect(publishAction(wrapper)).toMatchObject({
+			disabled: true,
+			tooltip: 'agents.publish.button.overStorageLimitTooltip',
+		});
+
+		wrapper
+			.findComponent({ name: 'AgentVersionList' })
+			.vm.$emit('action', { action: 'publish', versionId: 'v1' });
+		await flushPromises();
+		expect(versionHistoryMock.publishVersion).not.toHaveBeenCalled();
+	});
+
+	it('publishes an older version while the agent is within its limit', async () => {
+		versionHistoryMock.publishVersion.mockResolvedValue({ id: 'agent-1' });
+		const wrapper = mountPanel({ isOverStorageLimit: false });
+		await flushPromises();
+
+		expect(publishAction(wrapper)).toMatchObject({ disabled: false, tooltip: undefined });
+
+		wrapper
+			.findComponent({ name: 'AgentVersionList' })
+			.vm.$emit('action', { action: 'publish', versionId: 'v1' });
+		await flushPromises();
+		expect(versionHistoryMock.publishVersion).toHaveBeenCalledWith('project-1', 'agent-1', 'v1');
 	});
 });
 

@@ -12,6 +12,7 @@ import { v5 as uuidv5 } from 'uuid';
 
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 
+import { AssistantUsageService } from '../assistant-usage/assistant-usage.service';
 import { INSTANCE_AI_FEEDBACK_NAMESPACE } from '../tracing/instance-ai-tracing.service';
 import { AssistantTurnEnvironmentFactory } from '../turn-setup/assistant-turn-environment.factory';
 import { ASSISTANT_AGENT_ID } from './assistant-turn-options';
@@ -19,10 +20,11 @@ import { ASSISTANT_AGENT_ID } from './assistant-turn-options';
 const FEEDBACK_KEY = 'user_score';
 
 /**
- * Sends the rating of an Assistant agent answer to the LangSmith trace of its
- * turn, like the feedback of the current Assistant runtime. The turn records
- * the ids of its trace as a host event in its execution. Feedback is best
- * effort: a turn without a trace, or a failed send, is logged and skipped.
+ * Records the rating of an Assistant agent answer for the usage page, and sends
+ * it to the LangSmith trace of its turn, like the feedback of the current
+ * Assistant runtime. The turn records the ids of its trace as a host event in
+ * its execution. Feedback is best effort: a turn without a trace, or a failed
+ * send, is logged and skipped.
  */
 @Service()
 export class AssistantAgentFeedbackService {
@@ -32,6 +34,7 @@ export class AssistantAgentFeedbackService {
 		logger: Logger,
 		private readonly turnEvents: SystemAgentTurnEventsService,
 		private readonly turnEnvironment: AssistantTurnEnvironmentFactory,
+		private readonly usageService: AssistantUsageService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 	}
@@ -49,6 +52,15 @@ export class AssistantAgentFeedbackService {
 			executionId,
 			ASSISTANT_TRACE_EVENT,
 			'turn',
+		);
+		void this.usageService.recordThreadAction(
+			{ userId: user.id, threadId },
+			{
+				type: 'response-rated',
+				resourceType: 'agent-execution',
+				resourceId: executionId,
+				data: { rating },
+			},
 		);
 		const trace = assistantTracePayloadSchema.safeParse(payload);
 		if (!trace.success) {

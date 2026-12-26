@@ -15,7 +15,7 @@ const usage = (cost?: number): TokenUsage => ({
 });
 
 function ctx(callId: string): GuardrailModelCallContext {
-	return { callId, model: 'openai/gpt-4o-mini', source: 'turn' };
+	return { callId, model: 'openai/gpt-4o-mini', source: 'turn', input: '' };
 }
 
 function monthKey(agentId: string): string {

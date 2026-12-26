@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { McpServerListItem } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { N8nButton, N8nEmptyState, N8nIcon, N8nInput, N8nText } from '@n8n/design-system';
 import { capabilities, capabilityRegistry, componentRegistry } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -22,6 +24,7 @@ const i18n = useI18n();
 const route = useRoute();
 const router = useRouter();
 const rootStore = useRootStore();
+const telemetry = useTelemetry();
 const toast = useToast();
 const latestFetch = useLatestFetch();
 const createDialog = useCreateMcpServerDialog();
@@ -30,6 +33,7 @@ const projectPermissions = capabilityRegistry.use(capabilities.projectPermission
 
 const ResourcesListLayout = computed(() => componentRegistry.get('resources-list-layout'));
 const ProjectHeader = computed(() => componentRegistry.get('project-header'));
+const InsightsSummary = computed(() => componentRegistry.get('insights-summary'));
 
 const servers = ref<McpServerListItem[]>([]);
 const loading = ref(true);
@@ -76,6 +80,10 @@ async function initialize() {
 		const result = await listMcpServers(rootStore.restApiContext, projectId.value);
 		if (!isLatest()) return;
 		servers.value = result;
+		telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_VIEWED_CUSTOM_MCP_SERVERS_TAB, {
+			...(projectId.value !== undefined && { project_id: projectId.value }),
+			server_count: result.length,
+		});
 	} catch (error) {
 		if (!isLatest()) return;
 		toast.showError(error, i18n.baseText('mcpServers.list.error'));
@@ -108,7 +116,9 @@ function openServer(server: McpServerListItem) {
 		:ui-config="{ searchEnabled: false, showFiltersDropdown: false, sortEnabled: false }"
 	>
 		<template #header>
-			<component :is="ProjectHeader" v-if="ProjectHeader" main-button="mcpServer" />
+			<component :is="ProjectHeader" v-if="ProjectHeader" main-button="mcpServer">
+				<component :is="InsightsSummary" v-if="InsightsSummary && !projectId" />
+			</component>
 			<BuiltInMcpBanner :class="$style.banner" />
 			<!-- In a portal. The header slot shows in every state, so the dialog lives here. -->
 			<CreateMcpServerDialog />
@@ -152,8 +162,8 @@ function openServer(server: McpServerListItem) {
 						:server="server"
 						:to="serverRoute(server)"
 						@open="openServer(server)"
-						@copy-share-link="copyShareLink(server)"
-						@copy-url="copyServerUrl(server)"
+						@copy-share-link="copyShareLink(server, 'list_card')"
+						@copy-url="copyServerUrl(server, 'list_card')"
 					/>
 				</div>
 				<N8nText

@@ -1,5 +1,5 @@
-import { getParsedExpression } from '@n8n/tournament';
-import type { ParsedCode } from '@n8n/tournament';
+import { getParsedExpression } from '@n8n/tournament/transform';
+import type { ParsedCode } from '@n8n/tournament/transform';
 import { LruCache } from '@n8n/utils/lru-cache';
 
 import type { SimpleNode } from './grammar';

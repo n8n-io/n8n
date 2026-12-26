@@ -1,0 +1,16 @@
+type: object
+properties:
+  scope:
+    type: string
+    enum:
+      - instance
+  content:
+    type: string
+    minLength: 1
+    maxLength: 2000
+    description: One instruction, written as the user would say it. At most 2000 characters. A scope that already holds 50 preferences refuses a new one, so edit or delete one first.
+required:
+  - scope
+  - content
+additionalProperties: false
+description: A preference for all users of the instance.

@@ -102,7 +102,6 @@ describe('Public API endpoints with API key scopes', () => {
 			'WorkflowEntity',
 			'WorkflowHistory',
 		]);
-		// globalConfig.tags.disabled = false;
 	});
 
 	describe('API key scope enforcement', () => {
@@ -1754,9 +1753,9 @@ describe('Public API endpoints with API key scopes', () => {
 							},
 							{
 								id: 'uuid-5678',
-								parameters: {},
-								name: 'Cron',
-								type: 'n8n-nodes-base.cron',
+								parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+								name: 'Schedule Trigger',
+								type: 'n8n-nodes-base.scheduleTrigger',
 								typeVersion: 1,
 								position: [400, 300],
 							},
@@ -1835,9 +1834,9 @@ describe('Public API endpoints with API key scopes', () => {
 							},
 							{
 								id: 'uuid-5678',
-								parameters: {},
-								name: 'Cron',
-								type: 'n8n-nodes-base.cron',
+								parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+								name: 'Schedule Trigger',
+								type: 'n8n-nodes-base.scheduleTrigger',
 								typeVersion: 1,
 								position: [400, 300],
 							},
@@ -2034,11 +2033,11 @@ describe('Public API endpoints with API key scopes', () => {
 				// Should see audit endpoint (matching scope)
 				expect(response.body.data.resources.audit).toBeDefined();
 
-				// Should still see null-scoped endpoints (like getCredentialType)
+				// Should still see null-scoped endpoints (like getCredentialSchema)
 				const allEndpoints = Object.values(response.body.data.resources).flatMap(
 					(r: any) => r.endpoints,
 				);
-				expect(allEndpoints.some((e: any) => e.operationId === 'getCredentialType')).toBe(true);
+				expect(allEndpoints.some((e: any) => e.operationId === 'getCredentialSchema')).toBe(true);
 
 				// Should NOT see tag endpoints (no tag scopes)
 				expect(allEndpoints.some((e: any) => e.operationId === 'createTag')).toBe(false);

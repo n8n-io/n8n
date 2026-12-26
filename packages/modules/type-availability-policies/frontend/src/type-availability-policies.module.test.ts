@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
 	INSTANCE_POLICY_VIEW,
 	POLICIES_LANDING_VIEW,
+	PROJECT_POLICIES_VIEW,
 	PROJECT_POLICY_VIEW,
 } from './type-availability-policies.constants';
 import { TypeAvailabilityPoliciesModule } from './type-availability-policies.module';
@@ -17,6 +18,11 @@ describe('TypeAvailabilityPoliciesModule', () => {
 	describe.each([
 		['landing', POLICIES_LANDING_VIEW, 'security/node-and-credential-policies'],
 		['instance policy', INSTANCE_POLICY_VIEW, 'security/node-and-credential-policies/instance'],
+		[
+			'project policies overview',
+			PROJECT_POLICIES_VIEW,
+			'security/node-and-credential-policies/project-policies',
+		],
 		[
 			'project policy',
 			PROJECT_POLICY_VIEW,

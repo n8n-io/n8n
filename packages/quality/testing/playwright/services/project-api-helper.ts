@@ -121,6 +121,26 @@ export class ProjectApiHelper {
 		return await this.addUsersToProject(projectId, [{ userId, role }]);
 	}
 
+	/** Changes the role of a project member. */
+	async changeUserRoleInProject(projectId: string, userId: string, role: string): Promise<void> {
+		const response = await this.api.request.patch(`/rest/projects/${projectId}/users/${userId}`, {
+			data: { role },
+		});
+
+		if (!response.ok()) {
+			throw new TestError(`Failed to change the project role: ${await response.text()}`);
+		}
+	}
+
+	/** Removes a member from a project. */
+	async removeUserFromProject(projectId: string, userId: string): Promise<void> {
+		const response = await this.api.request.delete(`/rest/projects/${projectId}/users/${userId}`);
+
+		if (!response.ok()) {
+			throw new TestError(`Failed to remove the user from the project: ${await response.text()}`);
+		}
+	}
+
 	/** Turns "Require approval" for workflow reviews on or off for a team project. */
 	async setWorkflowReviewApprovalRequired(
 		projectId: string,

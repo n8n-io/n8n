@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mockedStore } from '@/__tests__/utils';
+import { usePostHog } from '@/app/stores/posthog.store';
 import { LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS } from '@/app/constants/localStorage';
 
 import { RECOMMENDED_SKILLS } from '../recommendedSkills';
@@ -39,6 +41,7 @@ describe('RecommendedSkillCards', () => {
 		showError.mockReset();
 		localStorage.clear();
 		pinia = createTestingPinia();
+		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
 	});
 
 	it('shows the three recommended skills with their card text', () => {
@@ -79,7 +82,10 @@ describe('RecommendedSkillCards', () => {
 	});
 
 	it('labels the added skills in the dialog and keeps their button working', async () => {
-		localStorage.setItem(LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS, JSON.stringify(['research']));
+		localStorage.setItem(
+			LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS,
+			JSON.stringify({ research: ['skill-1'] }),
+		);
 		const { getByTestId, getAllByTestId, emitted } = renderComponent({
 			pinia,
 			props: { entryPoint: 'create_menu' },
@@ -97,7 +103,10 @@ describe('RecommendedSkillCards', () => {
 	});
 
 	it('shows no added label on the empty state', () => {
-		localStorage.setItem(LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS, JSON.stringify(['research']));
+		localStorage.setItem(
+			LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS,
+			JSON.stringify({ research: ['skill-1'] }),
+		);
 		const { queryByTestId } = renderComponent({ pinia });
 
 		expect(queryByTestId('recommended-skill-added')).not.toBeInTheDocument();

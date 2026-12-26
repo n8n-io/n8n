@@ -978,6 +978,7 @@ describe('generateNodesGraph', () => {
 						credential_type: 'httpBasicAuth',
 						credential_set: true,
 						domain_base: 'google.com',
+						method: 'GET',
 					},
 				},
 				notes: {},
@@ -1032,6 +1033,7 @@ describe('generateNodesGraph', () => {
 						credential_type: 'activeCampaignApi',
 						credential_set: true,
 						domain_base: 'google.com',
+						method: 'GET',
 					},
 				},
 				notes: {},
@@ -1236,6 +1238,7 @@ describe('generateNodesGraph', () => {
 						position: [600, 240],
 						credential_set: false,
 						domain_base: '',
+						method: 'GET',
 					},
 				},
 				notes: {},
@@ -1246,6 +1249,63 @@ describe('generateNodesGraph', () => {
 			evaluationTriggerNodeNames: [],
 		});
 	});
+
+	test.each([
+		{
+			description: 'v4 node with `method` set',
+			typeVersion: 4.2,
+			parameters: { method: 'POST' },
+			expectedMethod: 'POST',
+		},
+		{
+			description: 'v4 node without `method` (default)',
+			typeVersion: 4.2,
+			parameters: {},
+			expectedMethod: 'GET',
+		},
+		{
+			description: 'v2 node with `requestMethod` set',
+			typeVersion: 2,
+			parameters: { requestMethod: 'PUT' },
+			expectedMethod: 'PUT',
+		},
+		{
+			description: 'v2 node without `requestMethod` (default)',
+			typeVersion: 2,
+			parameters: {},
+			expectedMethod: 'GET',
+		},
+	])(
+		'should return the HTTP method for $description',
+		({ typeVersion, parameters, expectedMethod }) => {
+			const workflow: Partial<IWorkflowBase> = {
+				nodes: [
+					{
+						parameters: { url: 'https://example.com/path', ...parameters },
+						id: 'a3e0f8b2-6c1d-4f5e-9b7a-2d4c6e8f0a1b',
+						name: 'HTTP Request',
+						type: 'n8n-nodes-base.httpRequest',
+						typeVersion,
+						position: [0, 0],
+					},
+				],
+				connections: {},
+				pinData: {},
+			};
+
+			const { nodeGraph } = generateNodesGraph(workflow, nodeTypes);
+
+			expect(nodeGraph.nodes['0']).toEqual({
+				id: 'a3e0f8b2-6c1d-4f5e-9b7a-2d4c6e8f0a1b',
+				type: 'n8n-nodes-base.httpRequest',
+				version: typeVersion,
+				position: [0, 0],
+				credential_set: false,
+				domain_base: 'example.com',
+				method: expectedMethod,
+			});
+		},
+	);
 
 	test('should support custom connections like in AI nodes', () => {
 		const workflow: Partial<IWorkflowBase> = {
@@ -2765,7 +2825,7 @@ describe('userInInstanceRanOutOfFreeAiCredits', () => {
 							id: '1',
 							typeVersion: 1,
 							name: 'OpenAI',
-							type: 'n8n-nodes-base.openAi',
+							type: '@n8n/n8n-nodes-langchain.openAi',
 							parameters: {},
 							position: [100, 200],
 						},
@@ -2814,7 +2874,7 @@ describe('userInInstanceRanOutOfFreeAiCredits', () => {
 							id: '1',
 							typeVersion: 1,
 							name: 'OpenAI',
-							type: 'n8n-nodes-base.openAi',
+							type: '@n8n/n8n-nodes-langchain.openAi',
 							parameters: {},
 							position: [100, 200],
 						},
@@ -2886,7 +2946,7 @@ describe('userInInstanceRanOutOfFreeAiCredits', () => {
 							id: '1',
 							typeVersion: 1,
 							name: 'OpenAI',
-							type: 'n8n-nodes-base.openAi',
+							type: '@n8n/n8n-nodes-langchain.openAi',
 							parameters: {},
 							position: [100, 200],
 						},
@@ -2935,7 +2995,7 @@ describe('userInInstanceRanOutOfFreeAiCredits', () => {
 							id: '1',
 							typeVersion: 1,
 							name: 'OpenAI',
-							type: 'n8n-nodes-base.openAi',
+							type: '@n8n/n8n-nodes-langchain.openAi',
 							parameters: {},
 							position: [100, 200],
 						},

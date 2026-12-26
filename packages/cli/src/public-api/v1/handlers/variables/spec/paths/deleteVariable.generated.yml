@@ -11,8 +11,8 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the variable.
-    name: id
+    description: The ID of the variable
+    name: variableId
     in: path
 responses:
   '204':
