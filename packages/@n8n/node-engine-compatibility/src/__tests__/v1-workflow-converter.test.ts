@@ -370,6 +370,77 @@ describe('V1WorkflowConverter', () => {
 			});
 		});
 
+		describe('Retry On Fail', () => {
+			const convert = (extra: Partial<INode>) =>
+				converter
+					.convert(
+						workflow({
+							nodes: [manualTrigger, node('noop-uuid', 'No Operation', extra)],
+							connections: { 'When clicking Execute': { main: [[main('No Operation')]] } },
+						}),
+					)
+					.nodes.find((n) => n.id === 'noop-uuid');
+
+			it('puts a retry policy for every error on the graph node, with the v1 defaults', () => {
+				expect(convert({ retryOnFail: true })?.retryPolicy).toEqual({
+					retryOn: 'any-error',
+					stopAfter: { attempts: 3 },
+					initialDelayMs: 1000,
+				});
+			});
+
+			it('clamps the tries to 2..5 and the wait to 0..5000 ms, as v1 does', () => {
+				expect(
+					convert({ retryOnFail: true, maxTries: 1, waitBetweenTries: -1 })?.retryPolicy,
+				).toMatchObject({ stopAfter: { attempts: 2 }, initialDelayMs: 0 });
+				expect(
+					convert({ retryOnFail: true, maxTries: 10, waitBetweenTries: 9000 })?.retryPolicy,
+				).toMatchObject({ stopAfter: { attempts: 5 }, initialDelayMs: 5000 });
+			});
+
+			it('rounds a fractional number of tries up, as v1 runs it', () => {
+				expect(convert({ retryOnFail: true, maxTries: 2.5 })?.retryPolicy).toMatchObject({
+					stopAfter: { attempts: 3 },
+				});
+			});
+
+			it.each([
+				['continueOnFail', { continueOnFail: true }],
+				['On Error "Continue"', { onError: 'continueRegularOutput' as const }],
+			])('refuses Retry On Fail together with %s, which is not supported yet', (_, settings) => {
+				expect(() => convert({ retryOnFail: true, ...settings })).toThrow(UnsupportedWorkflowError);
+				expect(() => convert({ retryOnFail: true, ...settings })).toThrow(
+					'Retry On Fail with On Error set to continue',
+				);
+			});
+
+			it('puts no retry policy on a node that does not retry', () => {
+				expect(convert({ retryOnFail: false, maxTries: 4 })).not.toHaveProperty('retryPolicy');
+			});
+		});
+
+		it('gives a node without Retry On Fail no retry policy, also when it continues on failure', () => {
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						manualTrigger,
+						{
+							id: 'set-uuid',
+							name: 'Edit Fields',
+							type: 'n8n-nodes-base.set',
+							typeVersion: 3.4,
+							position: [200, 0],
+							parameters: {},
+							continueOnFail: true,
+						},
+					],
+					connections: { 'When clicking Execute': { main: [[main('Edit Fields')]] } },
+				}),
+			);
+
+			expect(graph.nodes.find((node) => node.id === 'set-uuid')).not.toHaveProperty('retryPolicy');
+		});
+
 		it('defaults continueOnFail to false when the node omits it', () => {
 			const graph = converter.convert(
 				workflow({
@@ -511,13 +582,6 @@ describe('V1WorkflowConverter', () => {
 				}),
 			);
 
-		it.each<{ setting: string; extra: Partial<INode>; error: string }>([
-			{ setting: 'Retry On Fail', extra: { retryOnFail: true }, error: 'Retry On Fail' },
-		])('rejects a node with $setting on', ({ extra, error }) => {
-			expect(convertNoOp(extra)).toThrow(UnsupportedWorkflowError);
-			expect(convertNoOp(extra)).toThrow(error);
-		});
-
 		it('rejects a Split In Batches node with Always Output Data on, which the engine runs itself', () => {
 			const loop = node('loop-uuid', 'Loop', {
 				type: 'n8n-nodes-base.splitInBatches',
@@ -548,6 +612,22 @@ describe('V1WorkflowConverter', () => {
 					}),
 				),
 			).toThrow('Split In Batches node with Execute Once');
+		});
+
+		it('rejects a Split In Batches node with Retry On Fail on, which the engine runs itself', () => {
+			const loop = node('loop-uuid', 'Loop', {
+				type: 'n8n-nodes-base.splitInBatches',
+				typeVersion: 3,
+				retryOnFail: true,
+			});
+			expect(() =>
+				converter.convert(
+					workflow({
+						nodes: [manualTrigger, loop],
+						connections: { 'When clicking Execute': { main: [[main('Loop')]] } },
+					}),
+				),
+			).toThrow('Split In Batches node with Retry On Fail');
 		});
 
 		it('accepts a node with the execution settings explicitly off', () => {
