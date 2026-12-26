@@ -188,7 +188,7 @@ declare module 'n8n-workflow' {
 |---|---|
 | License flag | `LICENSE_FEATURES` in `packages/@n8n/constants/src/index.ts` |
 | Log scope | `LOG_SCOPES` in `packages/@n8n/config/src/configs/logging.config.ts` |
-| Enabled by default | `defaultModules` in `packages/@n8n/backend-common/src/modules/module-registry.ts` |
+| Module name, enabled by default, dependencies | `MODULE_MANIFEST` in `packages/@n8n/backend-common/src/modules/module-manifest.ts` |
 
 ## Enable or disable a module
 

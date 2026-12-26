@@ -17,8 +17,10 @@ import { Logger } from '../logging/logger';
 import { MissingModuleError } from './errors/missing-module.error';
 import { ModuleConfusionError } from './errors/module-confusion.error';
 import { ModuleLoadError } from './errors/module-load.error';
+import { ModuleRequirementError } from './errors/module-requirement.error';
+import { MODULE_MANIFEST, type ModuleName, type ModuleSpec } from './module-manifest';
 import { ModulesConfig } from './modules.config';
-import type { ModuleName } from './modules.config';
+import { requirementsOf, resolveModules } from './resolve-modules';
 
 /** Modules that load from workspace packages instead of the n8n modules directory. */
 export type PackagedModules = Partial<Record<ModuleName, () => Promise<unknown>>>;
@@ -47,78 +49,9 @@ export class ModuleRegistry {
 		private readonly systemTaskMetadata: SystemTaskMetadata,
 	) {}
 
-	private readonly defaultModules: ModuleName[] = [
-		// policy-infrastructure leads: it registers the enforcement implementation
-		// that every policy feature's checks are run by.
-		'policy-infrastructure',
-		// inbound-auth-core binds the inbound-auth contracts that later modules inject. Modules
-		// initialize in this order, and an unbound abstract constructor parameter resolves to
-		// `undefined` in the container, so it has to run before every consumer.
-		'inbound-auth-core',
-		'insights',
-		'external-secrets',
-		'community-packages',
-		'data-table',
-		// oauth-server precedes mcp and mcp-servers: mcp registers a protected
-		// resource with the oauth-server module's registry on init, and the
-		// custom MCP servers runtime will do the same.
-		'oauth-server',
-		'mcp',
-		'mcp-servers',
-		// service-accounts follows oauth-server: it registers the client of each account
-		// at the OAuth server and checks that that module is active.
-		'service-accounts',
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-		'mcp-discovery',
-		// EOF Experiment cleanup
-		'provisioning',
-		'breaking-changes',
-		'source-control',
-		'dynamic-credentials',
-		// chat-hub is deprecated and off by default. Opt in with N8N_ENABLED_MODULES=chat-hub.
-		'sso-oidc',
-		'sso-saml',
-		'log-streaming',
-		'ldap',
-		'quick-connect',
-		'workflow-builder',
-		'favorites',
-		'redaction',
-		'instance-registry',
-		'otel',
-		'token-exchange',
-		'instance-version-history',
-		'encryption-key-manager',
-		'oauth-jwe',
-		'n8n-packages',
-		'runtime-credentials',
-		'mcp-registry',
-		'mcp-guard',
-		'workflow-reviews',
-		'inbox',
-		'promotions',
-		// skills precedes instance-ai and agents: agents keeps its skills in the
-		// skills module, so skills must start first. See `eligibleModules`.
-		'skills',
-		'instance-ai',
-		// knowledge precedes agents: a module counts as active only after its own
-		// init, and the agents module reads `isActive('knowledge')` in `settings()`.
-		'knowledge',
-		'agents',
-		// hardening-rules follows agents: its startup scan reads agents when `isActive('agents')`,
-		// and a module counts as active only after its own init.
-		'hardening-rules',
-		'agent-evals',
-		'scim',
-		'type-availability-policies',
-		'execution-ledger',
-		'execution-limits',
-		'custom-fields',
-	];
-
 	private readonly activeModules: string[] = [];
 
-	private warnedSkillsKept = false;
+	private readonly loggedWarnings = new Set<string>();
 
 	private readonly packagedModules: PackagedModules = {};
 
@@ -133,21 +66,33 @@ export class ModuleRegistry {
 
 		if (doubleListed.length > 0) throw new ModuleConfusionError(doubleListed);
 
-		const defaultPlusEnabled = [...new Set([...this.defaultModules, ...enabledModules])];
+		const { modules, missing, kept, ignored } = resolveModules(MODULE_MANIFEST, {
+			enabled: enabledModules,
+			disabled: disabledModules,
+		});
 
-		// Agents keep their skills in the skills module, so the agents module needs the skills module.
-		const agentsOn = defaultPlusEnabled.includes('agents') && !disabledModules.includes('agents');
-		const keepSkills = agentsOn && disabledModules.includes('skills');
-		if (keepSkills && !this.warnedSkillsKept) {
-			this.warnedSkillsKept = true;
-			this.logger.warn(
-				'The "skills" module cannot be disabled while the "agents" module is enabled, because agents keep their skills in the skills module. n8n keeps the "skills" module enabled. To disable it, also disable the "agents" module.',
+		if (missing.length > 0) throw new ModuleRequirementError(missing);
+
+		for (const { module, requiredBy } of kept) {
+			this.warnOnce(
+				`The "${module}" module cannot be disabled while the "${requiredBy}" module is enabled, because "${requiredBy}" requires it. n8n keeps the "${module}" module enabled. To disable it, also disable the "${requiredBy}" module.`,
 			);
 		}
 
-		return defaultPlusEnabled.filter(
-			(m) => !disabledModules.includes(m) || (keepSkills && m === 'skills'),
-		);
+		for (const { module, requiredBy } of ignored) {
+			this.warnOnce(
+				`The "${requiredBy}" module requires the "${module}" module, which is disabled. The features of "${requiredBy}" that use "${module}" do not work. Enable the "${module}" module, or also disable the "${requiredBy}" module.`,
+			);
+		}
+
+		return modules;
+	}
+
+	/** The eligible modules are read many times, but the operator needs each warning once. */
+	private warnOnce(message: string) {
+		if (this.loggedWarnings.has(message)) return;
+		this.loggedWarnings.add(message);
+		this.logger.warn(message);
 	}
 
 	/**
@@ -245,6 +190,8 @@ export class ModuleRegistry {
 	 */
 	async initModules(instanceType: InstanceType, only?: ModuleName[]) {
 		const selected = only ? new Set<string>(only) : undefined;
+		const specs: Readonly<Record<string, ModuleSpec | undefined>> = MODULE_MANIFEST;
+		const skipped = new Set<string>();
 
 		for (const [moduleName, moduleEntry] of this.moduleMetadata.getEntries()) {
 			if (selected && !selected.has(moduleName)) continue;
@@ -252,13 +199,26 @@ export class ModuleRegistry {
 			const { licenseFlag, instanceTypes, class: ModuleClass } = moduleEntry;
 
 			if (licenseFlag !== undefined && !this.licenseState.isLicensed(licenseFlag)) {
+				skipped.add(moduleName);
 				this.logger.debug(`Skipped init for unlicensed module "${moduleName}"`);
 				continue;
 			}
 
 			if (instanceTypes !== undefined && !instanceTypes.includes(instanceType)) {
+				skipped.add(moduleName);
 				this.logger.debug(
 					`Skipped init for module "${moduleName}" (instance type "${instanceType}" not in: ${instanceTypes.join(', ')})`,
+				);
+				continue;
+			}
+
+			const missing = requirementsOf(specs[moduleName] ?? {}).find(
+				({ module, legacy }) => !legacy && skipped.has(module),
+			)?.module;
+			if (missing) {
+				skipped.add(moduleName);
+				this.logger.warn(
+					`Skipped init for module "${moduleName}", because the module "${missing}" that it requires did not start`,
 				);
 				continue;
 			}
