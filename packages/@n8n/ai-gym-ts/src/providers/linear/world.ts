@@ -261,6 +261,34 @@ export function addIssue(context: ServiceContext, issue: StoredRecord) {
 	indexIssue(context, issue);
 }
 
+/** The page of an issue in Linear. */
+export function issueUrl(context: ServiceContext, issue: StoredRecord): string {
+	const urlKey = str(context.store.get(KIND.meta, 'org')?.urlKey);
+	return `https://linear.app/${urlKey}/issue/${str(issue.identifier)}/${slug(str(issue.title), 60)}`;
+}
+
+/**
+ * Lower case ASCII letters and digits, with a dash for each run of other bytes, as the reference Gym
+ * builds URLs. The slug stops after `max` characters, and a dash before the
+ * last letter can take it one past `max`, as there.
+ */
+export function slug(text: string, max: number): string {
+	let out = '';
+	let dash = false;
+	for (const byte of Buffer.from(text)) {
+		if (out.length >= max) break;
+		const lower = byte >= 65 && byte <= 90 ? byte + 32 : byte;
+		if (!((lower >= 48 && lower <= 57) || (lower >= 97 && lower <= 122))) {
+			dash = true;
+			continue;
+		}
+		if (dash && out.length > 0) out += '-';
+		out += String.fromCharCode(lower);
+		dash = false;
+	}
+	return out;
+}
+
 export function str(value: unknown): string {
 	return typeof value === 'string' ? value : '';
 }
