@@ -158,7 +158,7 @@ export class McpServerRuntimeController {
 			return;
 		}
 		const { server } = lookup;
-		requestTrace.setServerId(server.id);
+		requestTrace.setServer(server);
 		const served: McpServerServed = { server, target };
 
 		const admitted = await this.runtime.admit(served, req);

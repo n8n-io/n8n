@@ -56,7 +56,7 @@ export class McpObservability {
 			},
 			ROOT_CONTEXT,
 		);
-		return new McpRequestTrace(span, this.metrics, {
+		return new McpRequestTrace(span, method, this.metrics, {
 			[MCP_ATTR.SERVER_TYPE]: serverType,
 			[MCP_ATTR.SERVER_PREVIEW]: preview,
 		});
@@ -73,17 +73,23 @@ export class McpRequestTrace {
 
 	private requestEnded = false;
 
+	private failed = false;
+
+	private readonly finishedToolCalls: FinishedToolCall[] = [];
+
 	constructor(
 		private readonly span: Span,
+		private readonly method: string,
 		private readonly metrics: InternalMetrics,
 		private readonly serverAttributes: MetricAttributes,
 	) {
 		span.setAttributes(serverAttributes);
 	}
 
-	setServerId(serverId: string): void {
-		this.serverAttributes[MCP_ATTR.SERVER_ID] = serverId;
-		this.span.setAttribute(MCP_ATTR.SERVER_ID, serverId);
+	/** The name is not on the metric, because a user can change it. */
+	setServer({ id, name }: { id: string; name: string }): void {
+		this.serverAttributes[MCP_ATTR.SERVER_ID] = id;
+		this.span.setAttributes({ [MCP_ATTR.SERVER_ID]: id, [MCP_ATTR.SERVER_NAME]: name });
 	}
 
 	/** The code is the one of the JSON-RPC error that the server sent. It goes out in a 200 response. */
@@ -136,6 +142,7 @@ export class McpRequestTrace {
 					span.setStatus({ code: SpanStatusCode.ERROR });
 				}
 				span.end(new Date(startedAt.getTime() + durationMs));
+				this.finishedToolCalls.push({ toolName, failed: status !== 'success', attributes });
 				this.metrics.distribution(MCP_TOOL_DURATION_METRIC, durationMs, {
 					unit: 'millisecond',
 					attributes,
@@ -165,13 +172,42 @@ export class McpRequestTrace {
 		if (outcome !== 'error' && httpStatus < 500 && rpcErrorCode === undefined) return;
 
 		const httpError = httpStatus >= 500 ? httpStatus : outcome;
-		this.span.setAttribute(MCP_ATTR.ERROR_TYPE, String(rpcErrorCode ?? httpError));
-		this.span.setStatus({ code: SpanStatusCode.ERROR });
+		this.fail(String(rpcErrorCode ?? httpError));
 	}
 
 	private endSpanWhenDone(): void {
-		if (this.requestEnded && this.openWork === 0) this.span.end();
+		if (!this.requestEnded || this.openWork > 0) return;
+		this.addToolResult();
+		this.span.end();
 	}
+
+	/** Puts the tool on the root span too, so that an engineer can search and read requests there. */
+	private addToolResult(): void {
+		const [call, ...others] = this.finishedToolCalls;
+		if (!call) return;
+
+		// A batch can have several calls. Then only the tool spans can name them.
+		if (others.length === 0) {
+			this.span.updateName(`${this.method} ${call.toolName}`);
+			this.span.setAttributes({ ...call.attributes, [MCP_ATTR.TOOL_NAME]: call.toolName });
+		}
+		// The error of the request is more exact than the one of the tool.
+		if (!this.failed && this.finishedToolCalls.some(({ failed }) => failed)) {
+			this.fail('tool_error');
+		}
+	}
+
+	private fail(errorType: string): void {
+		this.failed = true;
+		this.span.setAttribute(MCP_ATTR.ERROR_TYPE, errorType);
+		this.span.setStatus({ code: SpanStatusCode.ERROR });
+	}
+}
+
+interface FinishedToolCall {
+	toolName: string;
+	failed: boolean;
+	attributes: MetricAttributes;
 }
 
 /** One tool call inside a request. The end also records the metric of the call. */

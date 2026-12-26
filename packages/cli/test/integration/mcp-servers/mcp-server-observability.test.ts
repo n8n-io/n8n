@@ -296,19 +296,23 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 
 		const { root, children } = await toolCallTrace();
 		expect(root).toMatchObject({
-			name: 'tools/call',
+			name: `tools/call ${TOOL_NAME}`,
 			kind: SpanKind.SERVER,
 			instrumentationScope: { name: MCP_TRACER_NAME },
 			status: { code: SpanStatusCode.UNSET },
 		});
 		expect(root.attributes).toEqual({
 			'mcp.method.name': 'tools/call',
+			'gen_ai.tool.name': TOOL_NAME,
 			'http.response.status_code': 200,
 			'n8n.mcp.outcome': 'ok',
 			'n8n.mcp.client.name': 'Claude Code',
 			'n8n.mcp.server.type': 'custom',
 			'n8n.mcp.server.id': serverId,
+			'n8n.mcp.server.name': 'Sales tools',
 			'n8n.mcp.server.preview': false,
+			'n8n.mcp.tool.kind': 'workflow',
+			'n8n.mcp.tool.status': 'success',
 		});
 		expect(children).toHaveLength(1);
 		expect(children[0]).toMatchObject({
@@ -408,12 +412,13 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			await vi.waitFor(() =>
 				expect(exporter.getFinishedSpans().map(({ name }) => name)).toEqual([
 					`execute_tool ${TOOL_NAME}`,
-					'tools/call',
+					`tools/call ${TOOL_NAME}`,
 				]),
 			);
 			const [tool, root] = exporter.getFinishedSpans();
 			expect(tool.attributes['n8n.mcp.tool.status']).toBe('error');
 			expect(root.attributes['n8n.mcp.outcome']).toBe('client_disconnected');
+			expect(root.attributes['error.type']).toBe('tool_error');
 		},
 	);
 
@@ -426,10 +431,50 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 		expect(root.status.code).toBe(SpanStatusCode.ERROR);
 		expect(root.attributes).toMatchObject({
 			'n8n.mcp.outcome': 'rpc_error',
-			'rpc.response.status_code': '-32603',
+			'rpc.status_code': '-32603',
 			'error.type': '-32603',
 		});
 		expect(children[0].attributes['n8n.mcp.tool.error_reason']).toBe('unexpected');
+	});
+
+	it('shows a failed tool on the root span, although the request itself worked', async () => {
+		mockRun().mockResolvedValue(FAILED_RUN);
+
+		await callTool();
+
+		const { root, children } = await toolCallTrace();
+		expect(root.status.code).toBe(SpanStatusCode.ERROR);
+		expect(root.attributes).toMatchObject({
+			'http.response.status_code': 200,
+			'n8n.mcp.outcome': 'ok',
+			'n8n.mcp.tool.status': 'error',
+			'n8n.mcp.tool.error_reason': children[0].attributes['n8n.mcp.tool.error_reason'],
+			'error.type': 'tool_error',
+		});
+	});
+
+	it('names no tool on the root span of a batch with several calls, but shows that one failed', async () => {
+		mockRun().mockResolvedValueOnce(FAILED_RUN).mockResolvedValueOnce(SUCCESS);
+		const call = (id: number) => ({
+			jsonrpc: '2.0',
+			id,
+			method: 'tools/call',
+			params: { name: TOOL_NAME, arguments: {} },
+		});
+
+		await testServer.restlessAgent
+			.post(`/mcp-servers/${slug}`)
+			.set('Accept', 'application/json, text/event-stream')
+			.set('Authorization', `Bearer ${token}`)
+			.send([call(1), call(2)])
+			.expect(200);
+
+		const { root, children } = await toolCallTrace();
+		expect(children).toHaveLength(2);
+		expect(root.name).toBe('tools/call');
+		expect(root.attributes).not.toHaveProperty(['gen_ai.tool.name']);
+		expect(root.attributes).not.toHaveProperty(['n8n.mcp.tool.status']);
+		expect(root.status.code).toBe(SpanStatusCode.ERROR);
 	});
 
 	it('records why n8n refused a tool call', async () => {
@@ -550,7 +595,10 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			'error.type': '500',
 			'n8n.mcp.server.type': 'custom',
 			'n8n.mcp.server.preview': false,
-			...(knowsServer && { 'n8n.mcp.server.id': serverId }),
+			...(knowsServer && {
+				'n8n.mcp.server.id': serverId,
+				'n8n.mcp.server.name': 'Sales tools',
+			}),
 		});
 		expect(children).toEqual([]);
 	});

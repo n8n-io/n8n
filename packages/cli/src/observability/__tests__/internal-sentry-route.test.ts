@@ -46,7 +46,7 @@ function setup({
 		sources: [{ tracerName: 'internal-feature', keepTrace: rule }],
 		queue,
 		isActive,
-		spanAttributes: { 'sentry.release': 'n8n@1.0.0' },
+		spanAttributes: () => ({ 'sentry.release': 'n8n@1.0.0' }),
 		logger,
 	});
 	const provider = new BasicTracerProvider({

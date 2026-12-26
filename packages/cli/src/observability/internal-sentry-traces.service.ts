@@ -3,7 +3,7 @@ import { OutboundHttp } from '@n8n/backend-network';
 import { InternalMetrics } from '@n8n/backend-services/observability';
 import { SentryConfig, TracingSourcesConfig } from '@n8n/config';
 import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { raceAbort } from '@n8n/utils/race-abort';
@@ -17,7 +17,7 @@ import {
 	type SpanLimits,
 } from '@opentelemetry/sdk-trace-base';
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
-import { ErrorReporter } from 'n8n-core';
+import { ErrorReporter, InstanceSettings } from 'n8n-core';
 
 import { N8N_VERSION, SENTRY_RELEASE } from '@/constants';
 
@@ -122,19 +122,21 @@ export class InternalSentryTraces {
 					onTraceStart: ({ kind }) => {
 						if (kind === SpanKind.SERVER) this.errorReporter.skipActiveTransaction();
 					},
-					spanAttributes: this.sentrySpanAttributes(),
+					spanAttributes: () => this.sentrySpanAttributes(),
 					logger: this.logger,
 				}),
 			],
 		});
 	}
 
-	// The keys that the Sentry SDK uses.
+	// The keys that the Sentry SDK uses, and the instance ID under the name of the customer export.
 	private sentrySpanAttributes(): Attributes {
 		const { environment, deploymentName } = this.sentryConfig;
 
 		return {
 			'sentry.release': SENTRY_RELEASE,
+			// Not injected: tracing starts before n8n is ready to create the instance settings.
+			'n8n.instance.id': Container.get(InstanceSettings).instanceId,
 			...(environment ? { 'sentry.environment': environment } : {}),
 			...(deploymentName ? { 'server.address': deploymentName } : {}),
 		};

@@ -22,7 +22,8 @@ type InternalSentryRouteOptions = {
 	isActive: () => boolean;
 	/** Runs inside the call that starts the root span. */
 	onTraceStart?: (root: ReadableSpan) => void;
-	spanAttributes: Attributes;
+	/** Read for each span, because the instance ID can change after tracing starts. */
+	spanAttributes: () => Attributes;
 	logger: Logger;
 };
 
@@ -56,7 +57,7 @@ export class InternalSentryRoute implements SpanProcessor {
 		);
 		if (!source || !this.options.isActive()) return;
 
-		span.setAttributes(this.options.spanAttributes);
+		span.setAttributes(this.options.spanAttributes());
 		const parent = trace.getSpan(parentContext);
 		const held = (parent && this.traceOfSpan.get(parent)) ?? this.openTrace(source, span);
 		this.traceOfSpan.set(span, held);

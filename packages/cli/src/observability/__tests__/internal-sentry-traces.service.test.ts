@@ -11,7 +11,7 @@ import {
 	type Span,
 	type TracerProvider,
 } from '@opentelemetry/api';
-import type { ErrorReporter } from 'n8n-core';
+import { InstanceSettings, type ErrorReporter } from 'n8n-core';
 import nock from 'nock';
 import { syncBuiltinESMExports } from 'node:module';
 import { Agent as HttpAgent } from 'node:http';
@@ -126,6 +126,22 @@ describe('InternalSentryTraces', () => {
 		]) {
 			expect(exports[0].body).toContain(text);
 		}
+	});
+
+	it('sends the instance ID that n8n loads from the database after tracing starts', async () => {
+		const instanceSettings = mock<InstanceSettings>({ instanceId: 'derived-id' });
+		Container.set(InstanceSettings, instanceSettings);
+		const exports = interceptExport();
+		const { service } = setup();
+		const providers = service.createProviders();
+
+		Object.assign(instanceSettings, { instanceId: 'saved-id' });
+		sendFailedSpan(providers);
+		await service.shutdown();
+
+		expect(exports[0].body).toContain('n8n.instance.id');
+		expect(exports[0].body).toContain('saved-id');
+		expect(exports[0].body).not.toContain('derived-id');
 	});
 
 	it('sends a kept trace of more than 2,048 spans as a whole', async () => {

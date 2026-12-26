@@ -90,7 +90,8 @@ Rules for a source:
   `MCP_ATTR`.
 - Put error details in span attributes. Sentry drops span events.
 - Limit the size of attribute values. The route does not limit it.
-- Do not set `server.address`, `sentry.release` or `sentry.environment`. The route sets them.
+- Do not set `server.address`, `n8n.instance.id`, `sentry.release` or `sentry.environment`. The
+  route sets them.
 - Do not record message content without approval.
 - Ask Governance & Observability before you add a source.
 
