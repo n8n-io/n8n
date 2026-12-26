@@ -9,6 +9,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import type { CheckOutcome } from '../binaryChecks/types';
+import { evalResultsSchema, workflowEvalResultsSchema } from '../eval-results/schema';
 import { AGENT_ARTIFACT_CASE_CAP_BYTES } from '../harness/artifacts/agent-artifact';
 import type { RoutingCase } from '../routing/cases';
 import { writeRoutingEvalResults, type RoutingTrial } from '../routing/eval-results';
@@ -215,6 +216,16 @@ interface DispatcherView {
 	}>;
 }
 
+/** Reads a written file, and fails when it does not match the published format. */
+function readReport(
+	jsonPath: string,
+	schema: typeof evalResultsSchema | typeof workflowEvalResultsSchema = workflowEvalResultsSchema,
+): DispatcherView {
+	const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+	schema.parse(report);
+	return report;
+}
+
 function writeAndRead(): DispatcherView {
 	const evaluation = aggregateResults([[iteration1()], [iteration2()]], 2);
 	const dir = mkdtempSync(join(tmpdir(), 'eval-results-contract-'));
@@ -229,7 +240,7 @@ function writeAndRead(): DispatcherView {
 		undefined,
 		undefined,
 	);
-	return jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+	return readReport(jsonPath);
 }
 
 describe('eval-results.json — dispatcher contract', () => {
@@ -366,7 +377,7 @@ describe('eval-results.json — dispatcher contract', () => {
 			undefined,
 			undefined,
 		);
-		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+		const report = readReport(jsonPath);
 		const tc = report.testCases[0];
 
 		expect(tc).not.toHaveProperty('agentArtifact');
@@ -399,7 +410,7 @@ describe('eval-results.json — dispatcher contract', () => {
 			undefined,
 			undefined,
 		);
-		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+		const report = readReport(jsonPath);
 
 		expect(report.testCases[0].buildPath).toBe('agent-direct');
 	});
@@ -447,7 +458,7 @@ describe('eval-results.json — dispatcher contract', () => {
 			undefined,
 			undefined,
 		);
-		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+		const report = readReport(jsonPath);
 
 		expect(report.testCases[0].scenarios[0].runs[0].transcript).toEqual(transcript);
 	});
@@ -525,7 +536,7 @@ describe('eval-results.json — dispatcher contract', () => {
 			undefined,
 			undefined,
 		);
-		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+		const report = readReport(jsonPath);
 
 		expect(report.testCases[0].scenarios[0].runs[0]).toMatchObject({
 			memoryConfig,
@@ -606,7 +617,7 @@ describe('eval-results.json — dispatcher contract', () => {
 			undefined,
 			undefined,
 		);
-		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+		const report = readReport(jsonPath);
 
 		expect(report.testCases[0].scenarios[0].runs[0].agentEvalResult).toMatchObject({
 			model: 'anthropic/claude-sonnet-5-5',
@@ -649,7 +660,7 @@ describe('eval-results.json — dispatcher contract', () => {
 			undefined,
 			undefined,
 		);
-		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+		const report = readReport(jsonPath);
 
 		expect(report.testCases[0].scenarios[0].runs.map((r) => r.expectationGraded)).toEqual([
 			true,
@@ -719,7 +730,7 @@ describe('eval-results.json — dispatcher contract', () => {
 			undefined,
 			undefined,
 		);
-		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+		const report = readReport(jsonPath);
 		const tc = report.testCases[0];
 
 		expect(tc).not.toHaveProperty('agentArtifact');
@@ -764,7 +775,7 @@ describe('eval-results.json — dispatcher contract', () => {
 			undefined,
 			undefined,
 		);
-		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+		const report = readReport(jsonPath);
 
 		// LangTracer prices these per model. A null run is "not measured", never "free".
 		expect(report.testCases[0].harnessUsagePerRun).toEqual([[judgeUsage], null]);
@@ -787,7 +798,7 @@ describe('eval-results.json — dispatcher contract', () => {
 			undefined,
 			undefined,
 		);
-		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+		const report = readReport(jsonPath);
 
 		const tc = report.testCases[0];
 		expect(tc.buildCostUsdPerRun).toEqual([0.31, null]);
@@ -838,7 +849,7 @@ describe('eval-results.json — dispatcher contract (routing)', () => {
 			3,
 			1234,
 		);
-		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+		const report = readReport(jsonPath, evalResultsSchema);
 
 		expect(report.testCases).toHaveLength(1);
 		const tc = report.testCases[0];
@@ -904,7 +915,7 @@ describe('eval-results.json — dispatcher contract (routing)', () => {
 			1,
 			1234,
 		);
-		const tc = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8')).testCases[0];
+		const tc = readReport(jsonPath, evalResultsSchema).testCases[0];
 
 		expect(tc.status).toBe('notVerified');
 		expect(tc.buildExpectationResultsPerRun[0]?.[0]).toMatchObject({
@@ -922,8 +933,7 @@ describe('eval-results.json — dispatcher contract (routing)', () => {
 		const trials = [true, true, true, false, false].map(graded);
 		const dir = mkdtempSync(join(tmpdir(), 'eval-results-contract-'));
 		const jsonPath = writeRoutingEvalResults(dir, [{ routingCase, trials }], 5, 1234);
-		const [counts] = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8')).testCases[0]
-			.buildExpectations;
+		const [counts] = readReport(jsonPath, evalResultsSchema).testCases[0].buildExpectations;
 
 		// The dispatcher's `foldBuildExpectations` passes an expectation on a strict majority of evaluated runs.
 		expect(counts).toMatchObject({ passCount: 3, evaluatedCount: 5 });

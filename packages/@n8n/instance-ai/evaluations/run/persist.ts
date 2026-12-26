@@ -23,6 +23,7 @@ import {
 } from '../comparison/format';
 import { evaluateGate, isGatedTier, type GateResult } from '../comparison/gate';
 import type { WorkflowTestCaseWithFile } from '../data/workflows';
+import { writeEvalResultsFile } from '../eval-results/write';
 import {
 	AGENT_ARTIFACT_CASE_CAP_BYTES,
 	sanitizeAgentArtifact,
@@ -616,9 +617,7 @@ export function writeEvalResults(
 	};
 
 	const targetDir = outputDir ?? process.cwd();
-	mkdirSync(targetDir, { recursive: true });
-	const jsonPath = join(targetDir, 'eval-results.json');
-	writeFileSync(jsonPath, JSON.stringify(report, null, 2));
+	const jsonPath = writeEvalResultsFile(targetDir, report);
 
 	// Always write the rendered PR comment — the markdown formatter handles
 	// both with-comparison and no-baseline cases. CI consumes this file

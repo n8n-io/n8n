@@ -1,0 +1,217 @@
+{
+  "schemaVersion": 1,
+  "n8nCommit": "0123456789abcdef0123456789abcdef01234567",
+  "timestamp": "2026-01-01T00:00:00.000Z",
+  "duration": 1234,
+  "totalRuns": 2,
+  "summary": {
+    "testCases": 1,
+    "built": 1,
+    "scenariosTotal": 1,
+    "passAtK": 1,
+    "passHatK": 0.25,
+    "passRatePerIter": "100% / 0%",
+    "notVerified": 0,
+    "notTested": 0,
+    "workflowChecks": {
+      "scoredBuilds": 1,
+      "perCheck": {
+        "no-unreachable-nodes": {
+          "kind": "deterministic",
+          "dimension": "structure",
+          "passes": 1,
+          "fails": 0,
+          "nA": 0,
+          "errors": 0
+        },
+        "valid-expressions": {
+          "kind": "deterministic",
+          "dimension": "structure",
+          "passes": 0,
+          "fails": 0,
+          "nA": 0,
+          "errors": 1
+        }
+      }
+    }
+  },
+  "comparisonStatus": "not_attempted",
+  "testCases": [
+    {
+      "name": "Post each new signup to our channel",
+      "testCaseFile": "signups-to-channel",
+      "status": "verified",
+      "buildSuccessCount": 1,
+      "workflowJson": {
+        "id": "workflow-1",
+        "name": "Signups to channel",
+        "active": false,
+        "versionId": "version-1",
+        "nodes": [
+          {
+            "name": "Webhook",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 2,
+            "position": [
+              0,
+              0
+            ],
+            "parameters": {
+              "path": "signup"
+            }
+          }
+        ],
+        "connections": {}
+      },
+      "totalRuns": 2,
+      "workflowChecksPerRun": [
+        {
+          "no-unreachable-nodes": "pass",
+          "valid-expressions": "error"
+        },
+        null
+      ],
+      "buildExpectationResultsPerRun": [
+        [
+          {
+            "expectation": "The workflow starts with a webhook",
+            "pass": true,
+            "reason": "The first node is a webhook."
+          }
+        ],
+        [
+          {
+            "expectation": "The workflow starts with a webhook",
+            "pass": false,
+            "reason": "There is no workflow.",
+            "attribution": "builder_issue"
+          }
+        ]
+      ],
+      "buildExpectations": [
+        {
+          "expectation": "The workflow starts with a webhook",
+          "passCount": 1,
+          "evaluatedCount": 2,
+          "notTestedCount": 0,
+          "passAtK": 1,
+          "passHatK": 0.25
+        }
+      ],
+      "threadIds": [
+        "00000000-0000-4000-8000-000000000001",
+        null
+      ],
+      "transcriptPerRun": [
+        [
+          {
+            "userMessage": "Post each new signup to our channel",
+            "steps": [
+              {
+                "kind": "agent-text",
+                "text": "I will build the workflow."
+              },
+              {
+                "kind": "tool-call",
+                "toolName": "build-workflow",
+                "args": {},
+                "result": {
+                  "success": true
+                }
+              }
+            ]
+          }
+        ],
+        null
+      ],
+      "buildErrorPerRun": [
+        null,
+        "The agent stopped before it saved a workflow"
+      ],
+      "buildTimeoutPerRun": [
+        null,
+        null
+      ],
+      "harnessUsagePerRun": [
+        [
+          {
+            "agent": "eval-checklist-verifier",
+            "model": "anthropic/claude-sonnet-4-6",
+            "calls": 1,
+            "uncachedInputTokens": 1000,
+            "cacheReadTokens": 200,
+            "cacheWriteTokens": 100,
+            "outputTokens": 50
+          }
+        ],
+        null
+      ],
+      "scenarios": [
+        {
+          "name": "new-signup",
+          "passCount": 1,
+          "evaluatedCount": 2,
+          "totalRuns": 2,
+          "passAtK": 1,
+          "passHatK": 0.25,
+          "runs": [
+            {
+              "workflowId": "workflow-1",
+              "passed": true,
+              "score": 1,
+              "reasoning": "The signup is posted.",
+              "execErrors": [],
+              "evalResult": {
+                "executionId": "101",
+                "success": true,
+                "nodeResults": {
+                  "Webhook": {
+                    "outputs": {
+                      "main": [
+                        [
+                          {
+                            "json": {
+                              "email": "user@example.com"
+                            }
+                          }
+                        ]
+                      ]
+                    },
+                    "outputCount": 1,
+                    "iterationCount": 1,
+                    "interceptedRequests": [],
+                    "executionMode": "pinned"
+                  }
+                },
+                "errors": [],
+                "hints": {
+                  "globalContext": "",
+                  "triggerContent": {},
+                  "nodeHints": {},
+                  "warnings": [],
+                  "bypassPinData": {}
+                },
+                "mockedCredentials": [
+                  {
+                    "nodeName": "Post message",
+                    "credentialType": "httpHeaderAuth"
+                  }
+                ]
+              }
+            },
+            {
+              "workflowId": null,
+              "passed": false,
+              "score": 0,
+              "reasoning": "No workflow to run.",
+              "failureCategory": "build_failure",
+              "attribution": "builder_issue",
+              "rootCause": "The agent stopped before it saved a workflow",
+              "execErrors": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

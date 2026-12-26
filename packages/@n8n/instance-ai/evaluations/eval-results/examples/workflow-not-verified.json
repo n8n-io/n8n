@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "n8nCommit": "0123456789abcdef0123456789abcdef01234567",
+  "timestamp": "2026-01-01T00:00:00.000Z",
+  "duration": 1234,
+  "totalRuns": 2,
+  "summary": {
+    "testCases": 1,
+    "built": 1,
+    "scenariosTotal": 1,
+    "passAtK": 0,
+    "passHatK": 0,
+    "passRatePerIter": "n/a / n/a",
+    "notVerified": 1,
+    "notTested": 0
+  },
+  "comparisonStatus": "not_attempted",
+  "testCases": [
+    {
+      "name": "Post each new signup to our channel",
+      "testCaseFile": "signups-to-channel",
+      "status": "notVerified",
+      "buildSuccessCount": 2,
+      "totalRuns": 2,
+      "workflowChecksPerRun": [
+        null,
+        null
+      ],
+      "buildExpectationResultsPerRun": [
+        [
+          {
+            "expectation": "The workflow starts with a webhook",
+            "pass": false,
+            "reason": "The judge gave no verdict.",
+            "incomplete": true,
+            "attribution": "verification_gap"
+          }
+        ],
+        [
+          {
+            "expectation": "The workflow starts with a webhook",
+            "pass": false,
+            "reason": "The judge gave no verdict.",
+            "incomplete": true,
+            "attribution": "verification_gap"
+          }
+        ]
+      ],
+      "buildExpectations": [
+        {
+          "expectation": "The workflow starts with a webhook",
+          "passCount": 0,
+          "evaluatedCount": 0,
+          "notTestedCount": 0,
+          "passAtK": 0,
+          "passHatK": 0
+        }
+      ],
+      "threadIds": [
+        null,
+        null
+      ],
+      "transcriptPerRun": [
+        null,
+        null
+      ],
+      "buildErrorPerRun": [
+        null,
+        null
+      ],
+      "buildTimeoutPerRun": [
+        null,
+        null
+      ],
+      "harnessUsagePerRun": [
+        null,
+        null
+      ],
+      "scenarios": [
+        {
+          "name": "new-signup",
+          "passCount": 0,
+          "evaluatedCount": 0,
+          "totalRuns": 2,
+          "passAtK": 0,
+          "passHatK": 0,
+          "runs": [
+            {
+              "workflowId": "workflow-2",
+              "passed": false,
+              "incomplete": true,
+              "score": 0,
+              "reasoning": "The verifier gave no verdict.",
+              "failureCategory": "verification_failure",
+              "attribution": "verification_gap",
+              "execErrors": []
+            },
+            {
+              "workflowId": "workflow-2",
+              "passed": false,
+              "incomplete": true,
+              "score": 0,
+              "reasoning": "The verifier gave no verdict.",
+              "failureCategory": "verification_failure",
+              "attribution": "verification_gap",
+              "execErrors": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

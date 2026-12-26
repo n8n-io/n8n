@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { workflowEvalResultsSchema } from '../eval-results/schema';
 import { abortedWorkflowTestCaseResult } from '../harness/cleanup';
 import type { EvalLogger } from '../harness/logger';
 import { aggregateResults } from '../run/aggregator';
@@ -130,6 +131,7 @@ describe('runEvalAndPersist write-on-abort', () => {
 		const file = join(outputDir, 'eval-results.json');
 		expect(existsSync(file)).toBe(true);
 		const parsed = jsonParse<ParsedEvalResults>(readFileSync(file, 'utf8'));
+		workflowEvalResultsSchema.parse(parsed);
 
 		// (a) the passing scenario that completed before the abort survives. The
 		// emitted per-scenario key is `scenarios`, and pass state is carried as
@@ -155,7 +157,7 @@ describe('runEvalAndPersist write-on-abort', () => {
 		expect(abortedRun.rootCause).toContain('time budget');
 	});
 
-	it('matches the cross-repo golden fixture (minus the volatile timestamp/duration)', async () => {
+	it('matches the cross-repo golden fixture (minus the volatile timestamp/duration/commit)', async () => {
 		const runEval = async (partialResults: WorkflowTestCaseResult[][]) => {
 			partialResults.push(partialIteration());
 			await Promise.resolve();
@@ -181,10 +183,11 @@ describe('runEvalAndPersist write-on-abort', () => {
 		const parsed = jsonParse<ParsedEvalResults>(
 			readFileSync(join(outputDir, 'eval-results.json'), 'utf8'),
 		);
-		// timestamp + duration are wall-clock and can't be pinned; the rest is the
-		// contract the dispatcher parses.
+		// timestamp + duration are wall-clock and the commit is the current checkout's,
+		// so they can't be pinned; the rest is the contract the dispatcher parses.
 		delete parsed.timestamp;
 		delete parsed.duration;
+		delete parsed.n8nCommit;
 
 		const golden = jsonParse<ParsedEvalResults>(
 			readFileSync(join(__dirname, 'fixtures', 'eval-results.partial-abort.json'), 'utf8'),
