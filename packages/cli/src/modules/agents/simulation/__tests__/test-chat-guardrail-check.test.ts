@@ -385,4 +385,39 @@ describe('a workflow guardrail check in a test chat', () => {
 				'The guardrail check "Policy check" cannot run in a test chat, so the agent did not get the result of this call. Decide: This node can run code that reaches any service.',
 		});
 	});
+
+	it.each([
+		{ kind: 'a local tool', metadata: undefined, toolName: 'write_todos', isLocal: true },
+		{
+			kind: 'a simulated tool that sent no request',
+			metadata: { kind: 'node', nodeType: 'n8n-nodes-base.slack' },
+			toolName: 'Send_Slack',
+			isLocal: false,
+		},
+	])(
+		'does not show $kind as blocked when its check after the call cannot run',
+		async ({ metadata, toolName, isLocal }) => {
+			const { session } = sessionWith(allows);
+			const instrumentation = session.instrumentation();
+			const runTool = vi.fn(async () => await Promise.resolve({ ok: true }));
+			await instrumentation.toolCallInterceptor!(
+				{ tool: { name: toolName, description: '', metadata }, toolCallId: 'tc-1', input: {} },
+				runTool,
+			);
+			const hook = hookFor(
+				checkWorkflow(toolTrigger, node('Decide', 'code', { typeVersion: 2 })),
+				instrumentation,
+				'after',
+			);
+
+			await expect(hook.afterTool?.({ ...call(), toolName }, { ok: true })).resolves.toEqual({
+				action: 'stop',
+				code: 'guardrail.workflow.wg1',
+			});
+
+			expect(runTool).toHaveBeenCalledOnce();
+			expect(session.takeDecision('tc-1')).toBeUndefined();
+			expect(session.takeLocalCall('tc-1')).toBe(isLocal);
+		},
+	);
 });
