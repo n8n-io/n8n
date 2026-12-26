@@ -12,6 +12,17 @@ describe('truncate', () => {
 			'This is a very long text ...',
 		);
 	});
+
+	it('should not split surrogate pairs or grapheme clusters', () => {
+		expect(truncate('Hello 😀 world', 7)).toBe('Hello 😀...');
+		expect(truncate('👨‍👩‍👧‍👦 family', 3)).toBe('👨‍👩‍👧‍👦 f...');
+		expect(truncate('Cafe\u0301 au lait', 6)).toBe('Cafe\u0301 a...');
+	});
+
+	it('should count emoji as single characters towards the length limit', () => {
+		expect(truncate('😀😀😀', 3)).toBe('😀😀😀');
+		expect(truncate('😀😀😀😀', 3)).toBe('😀😀😀...');
+	});
 });
 
 describe(truncateBeforeLast, () => {
