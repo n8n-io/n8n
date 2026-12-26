@@ -3,7 +3,7 @@ vi.mock('@n8n/instance-ai', () => ({
 	extractText: vi.fn(),
 }));
 
-vi.mock('../node-config', () => ({
+vi.mock('@/llm-mock/node-config', () => ({
 	extractNodeConfig: vi.fn(),
 }));
 

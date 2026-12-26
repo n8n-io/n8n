@@ -28,6 +28,12 @@ import {
 import { BadRequestError, ServiceUnavailableError, UnexpectedError } from '@n8n/errors';
 
 import { MANIFEST_FILE } from '@/modules/n8n-packages';
+import {
+	buildHttpsGitConfig,
+	buildSshCommand,
+	generateSshKeyPair,
+	HTTPS_GIT_ALLOW_CONFIG,
+} from '@/utils/git-remote';
 
 import {
 	GIT_COMMAND_STALL_TIMEOUT_MS,
@@ -45,13 +51,7 @@ import {
 	PromotionPushRejectedError,
 	PromotionRemoteBranchMissingError,
 } from './promotions-git.error';
-import {
-	buildHttpsGitConfig,
-	buildPromotionCaPathConfig,
-	HTTPS_GIT_ALLOW_CONFIG,
-	buildSshCommand,
-	generateSshKeyPair,
-} from './promotions-git.utils';
+import { buildPromotionCaPathConfig } from './promotions-git.utils';
 import type { PromotionGitCredentials } from './promotions.types';
 import { assertWithinLimits, type TreeReadLimits } from './tree-read-limits';
 

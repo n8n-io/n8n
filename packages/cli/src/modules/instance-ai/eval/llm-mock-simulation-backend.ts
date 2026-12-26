@@ -33,8 +33,8 @@ async function loadMocks() {
 			import('./agent-execution.service.js'),
 			import('./agent-scenario-seed.js'),
 			import('./mcp-mock-fetch.js'),
-			import('./mock-handler.js'),
-			import('./request-sanitizer.js'),
+			import('@/llm-mock/mock-handler.js'),
+			import('@/llm-mock/request-sanitizer.js'),
 			import('./web-search-mock.js'),
 		]);
 	return {

@@ -21,7 +21,7 @@ import path from 'path';
 
 import { mergeCredentialData } from '@/credentials/credential-data-merge';
 import { License } from '@/license';
-import { generateSshKeyPair as generateGitSshKeyPair } from '@/modules/promotions.ee/promotions-git.utils';
+import { generateSshKeyPair as generateGitSshKeyPair } from '@/utils/git-remote';
 
 import {
 	SOURCE_CONTROL_DEFAULT_EMAIL,

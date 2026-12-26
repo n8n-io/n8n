@@ -7,7 +7,7 @@ import type { SimulatedAgent } from '@/modules/agents/simulation/tool-simulation
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
 import { LlmMockSimulationBackend } from '../llm-mock-simulation-backend';
 import { createMcpMockFetch, MCP_MOCK_GENERATION_FAILURE_PREFIX } from '../mcp-mock-fetch';
-import { createLlmMockHandler } from '../mock-handler';
+import { createLlmMockHandler } from '@/llm-mock/mock-handler';
 import { createWebSearchMock, WEB_SEARCH_MOCK_FAILURE_NOTE } from '../web-search-mock';
 
 vi.mock('../agent-scenario-seed', () => ({ generateAgentScenarioSeed: vi.fn() }));
@@ -19,7 +19,7 @@ vi.mock('../mcp-mock-fetch', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../mcp-mock-fetch')>()),
 	createMcpMockFetch: vi.fn(),
 }));
-vi.mock('../mock-handler', () => ({ createLlmMockHandler: vi.fn() }));
+vi.mock('@/llm-mock/mock-handler', () => ({ createLlmMockHandler: vi.fn() }));
 vi.mock('../web-search-mock', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../web-search-mock')>()),
 	createWebSearchMock: vi.fn(),
@@ -379,7 +379,8 @@ describe('LlmMockSimulationBackend', () => {
 		// Only the model call is fake. The handler, its cache and its write ledger are real.
 		async function openRealHandlerWorld() {
 			const { backend } = setup();
-			const actual = await vi.importActual<typeof import('../mock-handler')>('../mock-handler');
+			const actual =
+				await vi.importActual<typeof import('@/llm-mock/mock-handler')>('@/llm-mock/mock-handler');
 			const handler = vi.fn<ReturnType<typeof actual.createLlmMockHandler>>();
 			vi.mocked(createLlmMockHandler).mockImplementation((options) => {
 				handler.mockImplementation(actual.createLlmMockHandler(options));
