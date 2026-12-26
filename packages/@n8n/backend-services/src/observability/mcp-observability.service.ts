@@ -88,6 +88,11 @@ export class McpRequestTrace {
 		span.setAttributes(serverAttributes);
 	}
 
+	/** False while traces and metrics are off. Then a caller can skip work that is only for them. */
+	isRecording(): boolean {
+		return this.span.isRecording() || this.metrics.hasSink;
+	}
+
 	/** The name is not on the metric, because a user can change it. */
 	setServer({ id, name }: { id: string; name: string }): void {
 		this.serverAttributes[MCP_ATTR.SERVER_ID] = id;

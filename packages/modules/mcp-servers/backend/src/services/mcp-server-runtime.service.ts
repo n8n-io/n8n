@@ -711,14 +711,16 @@ export class McpServerRuntimeService {
 		requestTrace: McpRequestTrace | undefined,
 		run: () => Promise<BuiltInToolOutcome>,
 	): Promise<CallToolResult> {
+		if (!requestTrace?.isRecording()) return (await run()).result;
+
 		const startedAt = new Date();
-		const toolTrace = requestTrace?.startToolCall({ ...tool, startedAt });
+		const toolTrace = requestTrace.startToolCall({ ...tool, startedAt });
 		const endTrace = async (
 			outcome: Pick<McpToolCallEnd, 'status' | 'errorReason'>,
 		): Promise<void> => {
 			const durationMs = Math.max(0, Date.now() - startedAt.getTime());
 			const clientName = truncateCodePoints(await this.clientName(caller), CLIENT_NAME_MAX_LENGTH);
-			toolTrace?.end({ ...outcome, clientName, durationMs });
+			toolTrace.end({ ...outcome, clientName, durationMs });
 		};
 		try {
 			const { result, ...outcome } = await run();

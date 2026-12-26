@@ -29,6 +29,10 @@ export class InternalMetrics {
 		this.sink = sink;
 	}
 
+	get hasSink(): boolean {
+		return this.sink !== undefined;
+	}
+
 	distribution(name: string, value: number, options: DistributionOptions): void {
 		try {
 			this.sink?.distribution(name, value, options);

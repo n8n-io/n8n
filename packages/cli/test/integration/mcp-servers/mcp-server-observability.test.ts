@@ -5,6 +5,7 @@ import { Logger } from '@n8n/backend-common';
 import {
 	CustomMcpServersGate,
 	McpServerFilePort,
+	OAuthClientNamePort,
 	WorkflowToolPort,
 	type WorkflowToolRunResult,
 } from '@n8n/backend-module-mcp-servers';
@@ -625,6 +626,38 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			await callTool(name, args);
 
 			await expectBuiltInToolCall({ name, kind: 'resource', status, reason });
+		});
+
+		it('does not look up the client name while traces and metrics are off', async () => {
+			trace.disable();
+			Container.get(InternalMetrics).setSink(undefined);
+			// The first use of a client looks up its name for the list of connections.
+			await callTool('list_resources', {});
+			const getName = vi.spyOn(Container.get(OAuthClientNamePort), 'getName');
+
+			const result = await callTool('list_resources', {});
+
+			expect(result.structuredContent).toEqual({
+				files: [{ name: 'prices.txt', uri: `n8n://files/${FILE_ID}`, mimeType: 'text/plain' }],
+			});
+			expect(getName).not.toHaveBeenCalled();
+		});
+
+		it('records the metric with the client name while only the traces are off', async () => {
+			trace.disable();
+
+			await callTool('list_resources', {});
+
+			expect(sink.distribution).toHaveBeenCalledExactlyOnceWith(
+				'mcp.tool.duration',
+				expect.any(Number),
+				expect.objectContaining({
+					attributes: expect.objectContaining({
+						'n8n.mcp.client.name': 'Claude Code',
+						'n8n.mcp.tool.kind': 'resource',
+					}),
+				}),
+			);
 		});
 
 		it('records a file read that throws as an unexpected failure', async () => {
