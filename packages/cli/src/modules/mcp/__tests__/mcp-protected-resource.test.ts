@@ -34,7 +34,7 @@ import { CustomMcpServersGate } from '@n8n/backend-module-mcp-servers';
 import { Container } from '@n8n/di';
 
 import { CommunityPackagesConfig } from '@/modules/community-packages/community-packages.config';
-import { SkillsGate, SkillSyncGate } from '@/modules/skills';
+import { SkillsGate, SkillSyncGate } from '@n8n/backend-module-skills';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 
 import { ACTIVITY_LOG_TOOLS, INSTANCE_CONTEXT_TOOLS } from '../mcp-scopes';

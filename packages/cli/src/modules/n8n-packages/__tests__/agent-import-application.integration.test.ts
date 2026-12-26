@@ -35,7 +35,7 @@ import { mock } from 'vitest-mock-extended';
 import { ExecuteWorkflowTrigger } from 'n8n-nodes-base/nodes/ExecuteWorkflow/ExecuteWorkflowTrigger/ExecuteWorkflowTrigger.node';
 import { ScheduleTrigger } from 'n8n-nodes-base/nodes/Schedule/ScheduleTrigger.node';
 
-import { SkillService, getSkillHash } from '@/modules/skills';
+import { SkillService, getSkillHash } from '@n8n/backend-module-skills';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { CredentialTypes } from '@/credential-types';
@@ -65,10 +65,11 @@ import {
 	moveSkill,
 	linkSkill,
 	createSkillVersion,
-} from '@/modules/skills/testing';
+} from '@n8n/backend-module-skills/testing';
 import { AgentImporter } from '../entities/agent/agent-importer';
 import { SkillSnapshotPlanner } from '../entities/skill/skill-snapshot-plan';
 import { planSelectedSkills, applySelectedSkills } from '../engine/package-skill-plan';
+import { packagedModules } from '@/modules/modules.manifest';
 import { PolicyDecisionService } from '@/modules/policy-infrastructure/policy-decision.service';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
@@ -146,7 +147,7 @@ let tasks: AgentTaskRepository;
 let orchestrator: ImportOrchestrator;
 
 beforeAll(async () => {
-	await testModules.loadModules(['skills', 'agents', 'n8n-packages']);
+	await testModules.loadModules(['skills', 'agents', 'n8n-packages'], packagedModules);
 	await testDb.init();
 	registerSkillUsage();
 	Container.get(ModuleRegistry).settings.set('agents', { enabled: true });

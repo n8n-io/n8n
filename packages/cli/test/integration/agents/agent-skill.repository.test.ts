@@ -10,12 +10,13 @@ import { AgentPublishHistory } from '@/modules/agents/entities/agent-publish-his
 import { AgentHistory } from '@/modules/agents/entities/agent-history.entity';
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+import { packagedModules } from '@/modules/modules.manifest';
 import {
 	createSkill as createSkillFixture,
 	createSkillVersion,
 	deleteAllSkills,
 	findLatestSkillVersion,
-} from '@/modules/skills/testing';
+} from '@n8n/backend-module-skills/testing';
 
 /** More ids than SQLite binds in one query (32,766). */
 const manyUnknownIds = () => Array.from({ length: 33_000 }, (_, i) => `skill_unknown${i}`);
@@ -28,7 +29,7 @@ describe('AgentSkillRepository', () => {
 	let otherProject: Project;
 
 	beforeAll(async () => {
-		await testModules.loadModules(['skills', 'agents']);
+		await testModules.loadModules(['skills', 'agents'], packagedModules);
 		await testDb.init();
 		agentSkills = Container.get(AgentSkillRepository);
 		agents = Container.get(AgentRepository);

@@ -3,7 +3,7 @@ import { mockLogger } from '@n8n/backend-test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mock } from 'vitest-mock-extended';
 
-import type { SkillRuntimeService } from '@/modules/skills';
+import type { SkillRuntimeService } from '@n8n/backend-module-skills';
 
 import {
 	AgentSkillVersionTelemetryService,

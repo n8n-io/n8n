@@ -16,6 +16,7 @@ import { DataSource } from '@n8n/typeorm';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { UserFavorite } from '@/modules/favorites/database/entities/user-favorite.entity';
 import { UserFavoriteRepository } from '@/modules/favorites/database/repositories/user-favorite.repository';
+import { packagedModules } from '@/modules/modules.manifest';
 
 import { createAgent, ensureInstanceAgent } from './shared/db/agents';
 import { createDataTable } from './shared/db/data-tables';
@@ -25,7 +26,7 @@ import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
 
 beforeAll(async () => {
-	await testModules.loadModules(['favorites', 'agents', 'skills']);
+	await testModules.loadModules(['favorites', 'agents', 'skills'], packagedModules);
 });
 
 const testServer = utils.setupTestServer({

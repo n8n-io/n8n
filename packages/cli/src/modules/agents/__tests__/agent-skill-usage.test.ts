@@ -1,7 +1,7 @@
 import type { OperationContext } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
-import type { SkillRuntimeService } from '@/modules/skills';
+import type { SkillRuntimeService } from '@n8n/backend-module-skills';
 
 import { AgentSkillUsage } from '../agent-skill-usage';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';

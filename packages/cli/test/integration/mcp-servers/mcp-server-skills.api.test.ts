@@ -21,8 +21,8 @@ import {
 	deleteAllSkills,
 	deleteSkill,
 	moveSkill,
-} from '@/modules/skills/testing';
-import { SkillsGate } from '@/modules/skills';
+} from '@n8n/backend-module-skills/testing';
+import { SkillsGate } from '@n8n/backend-module-skills';
 
 import { createMember } from '../shared/db/users';
 import * as utils from '../shared/utils/';

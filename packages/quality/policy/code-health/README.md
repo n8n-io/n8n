@@ -16,7 +16,6 @@ Scans repository files for structural and dependency-policy violations:
 - **Migration backports** — on a PR into a release branch (`release-candidate/*`, `release/*` or `1.x`), each migration that the PR adds or changes must be identical to the same file on `master`. CI sets `CODE_HEALTH_BASE_BRANCH` and `CODE_HEALTH_MASTER_REF`. Without a release base branch, the rule does nothing. On a release branch, `migration-timestamp` does not check the order of added migrations, because backports can merge in a different order than on `master`.
 - **Unit tests** — Wait for a result or advance a fake clock instead of waiting for a fixed delay. The rule checks all waits in added files. In modified tests, it checks only waits on lines that changed since `CODE_HEALTH_BASE_REF`. Oxlint checks CLI unit tests for server and database fixtures. Use `*.integration.test.ts` for these fixtures.
 - **Experimental isolation** — `scripts/experimental` stays removable. Code outside it cannot import its files or its packages.
-- **Skills module boundary** — code outside `packages/cli/src/modules/skills` imports only its public API (`@/modules/skills`, and `@/modules/skills/testing` from tests). The skills module imports only an allowlist from the rest of cli. The rule resolves relative and aliased imports to files, so a relative import cannot bypass it.
 
 ## Usage
 

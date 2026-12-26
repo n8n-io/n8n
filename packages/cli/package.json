@@ -181,6 +181,7 @@
     "@n8n/backend-module-model-catalog": "workspace:*",
     "@n8n/backend-module-model-usage": "workspace:*",
     "@n8n/backend-module-quick-connect": "workspace:*",
+    "@n8n/backend-module-skills": "workspace:*",
     "@n8n/backend-module-workflow-builder": "workspace:*",
     "@n8n/backend-network": "workspace:*",
     "@n8n/backend-services": "workspace:*",

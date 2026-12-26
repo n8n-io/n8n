@@ -1,6 +1,7 @@
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { packagedModules } from '@/modules/modules.manifest';
 import { createAgent } from '@test-integration/db/agents';
 import { createMember } from '@test-integration/db/users';
 import { randomUUID } from 'node:crypto';
@@ -11,7 +12,7 @@ import {
 	deleteAllSkills,
 	describeSkillUsageContract,
 	type SkillUsageWorld,
-} from '@/modules/skills/testing';
+} from '@n8n/backend-module-skills/testing';
 
 import { AgentSkillUsage } from '../agent-skill-usage';
 import { AgentHistory } from '../entities/agent-history.entity';
@@ -101,7 +102,7 @@ function required(ids: Map<string, string>, key: string): string {
 
 describe('AgentSkillUsage', () => {
 	beforeAll(async () => {
-		await testModules.loadModules(['skills', 'agents']);
+		await testModules.loadModules(['skills', 'agents'], packagedModules);
 		await testDb.init();
 	});
 

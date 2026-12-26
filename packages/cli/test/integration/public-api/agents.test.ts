@@ -15,6 +15,7 @@ import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-hist
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
 import { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
+import { packagedModules } from '@/modules/modules.manifest';
 
 import { saveCredential } from '../shared/db/credentials';
 import { createFolder } from '../shared/db/folders';
@@ -22,7 +23,7 @@ import { cleanupRolesAndScopes, createCustomRoleWithScopeSlugs } from '../shared
 import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils/';
 
-beforeAll(async () => await testModules.loadModules(['skills', 'agents']));
+beforeAll(async () => await testModules.loadModules(['skills', 'agents'], packagedModules));
 
 const testServer = setupTestServer({ endpointGroups: ['publicApi'] });
 

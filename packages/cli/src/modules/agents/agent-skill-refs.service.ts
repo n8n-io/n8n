@@ -20,7 +20,7 @@ import {
 	SkillService,
 	type SkillTarget,
 	skillScopeOf,
-} from '@/modules/skills';
+} from '@n8n/backend-module-skills';
 
 import type { AgentHistory } from './entities/agent-history.entity';
 import type { Agent } from './entities/agent.entity';

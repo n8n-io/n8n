@@ -26,7 +26,7 @@ import {
 	skillSourceReasonOf,
 	toSkillToolRefusal,
 	WorkflowsInSkillsFlagGate,
-} from '@/modules/skills';
+} from '@n8n/backend-module-skills';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { RegisterToolFn, UserCalledMCPToolEventPayload } from '../../mcp.types';

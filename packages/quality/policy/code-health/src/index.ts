@@ -18,7 +18,6 @@ import { MigrationTimestampRule } from './rules/migration-timestamp.rule.js';
 import { RepositoryCompositionRule } from './rules/repository-composition.rule.js';
 import { SingleInstanceLibsRule } from './rules/single-instance-libs.rule.js';
 import { SingleInstanceLockfileRule } from './rules/single-instance-lockfile.rule.js';
-import { SkillsModuleBoundaryRule } from './rules/skills-module-boundary.rule.js';
 import { StaleOverridesRule } from './rules/stale-overrides.rule.js';
 import { SubpathPurityRule } from './rules/subpath-purity.rule.js';
 import { TypeormPersistenceBoundaryRule } from './rules/typeorm-persistence-boundary.rule.js';
@@ -42,7 +41,6 @@ export { MigrationTimestampRule } from './rules/migration-timestamp.rule.js';
 export { RepositoryCompositionRule } from './rules/repository-composition.rule.js';
 export { SingleInstanceLibsRule } from './rules/single-instance-libs.rule.js';
 export { SingleInstanceLockfileRule } from './rules/single-instance-lockfile.rule.js';
-export { SkillsModuleBoundaryRule } from './rules/skills-module-boundary.rule.js';
 export { StaleOverridesRule } from './rules/stale-overrides.rule.js';
 export { SubpathPurityRule } from './rules/subpath-purity.rule.js';
 export type { SubpathSpec } from './rules/subpath-purity.rule.js';
@@ -52,11 +50,6 @@ export { WorkflowPrTargetSafetyRule } from './rules/workflow-pr-target-safety.ru
 
 const defaultRuleSettings: RuleSettingsMap = {
 	'agents-instance-ai-boundary': {
-		enabled: true,
-		severity: 'error',
-		options: {},
-	},
-	'skills-module-boundary': {
 		enabled: true,
 		severity: 'error',
 		options: {},
@@ -238,7 +231,6 @@ function mergeSettings(defaults: RuleSettingsMap, overrides?: RuleSettingsMap): 
 export function createDefaultRunner(settings?: RuleSettingsMap): RuleRunner<CodeHealthContext> {
 	const runner = new RuleRunner<CodeHealthContext>();
 	runner.registerRule(new AgentsInstanceAiBoundaryRule());
-	runner.registerRule(new SkillsModuleBoundaryRule());
 	runner.registerRule(new KnowledgeModuleBoundaryRule());
 	runner.registerRule(new RepositoryCompositionRule());
 	runner.registerRule(new DockerConventionsRule());

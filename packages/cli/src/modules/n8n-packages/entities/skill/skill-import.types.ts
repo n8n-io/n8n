@@ -1,7 +1,7 @@
 import type { ImportedSkillSummary, SkillImportCounts, SkillImportIssue } from '@n8n/api-types';
 import type { ApiKeyScope } from '@n8n/permissions';
 
-import type { LatestSkill } from '@/modules/skills';
+import type { LatestSkill } from '@n8n/backend-module-skills';
 
 import type { SkillSnapshotPlan } from './skill-snapshot-plan';
 

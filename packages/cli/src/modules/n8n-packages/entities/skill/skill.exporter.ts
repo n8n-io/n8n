@@ -7,7 +7,7 @@ import {
 	type SkillAvailability,
 	type SkillRef,
 	type SkillTarget,
-} from '@/modules/skills';
+} from '@n8n/backend-module-skills';
 
 import { isAgentSkillPromotionsEnabled } from '../../agent-skill-promotions-flag';
 import {

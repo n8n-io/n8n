@@ -89,7 +89,7 @@ import {
 	findSkillWorkflowTools,
 	type SkillWorkflowTool,
 } from './utils/skill-workflow-tools';
-import { findNameClashGroups, WorkflowsInSkillsFlagGate } from '@/modules/skills';
+import { findNameClashGroups, WorkflowsInSkillsFlagGate } from '@n8n/backend-module-skills';
 
 type AgentValidationScope = 'runtime' | 'publish';
 

@@ -12,7 +12,7 @@ import {
 	SkillsGate,
 	type LatestSkill,
 	type SkillTarget,
-} from '@/modules/skills';
+} from '@n8n/backend-module-skills';
 
 import type { SkillSelectionPlan } from './skill-import.types';
 

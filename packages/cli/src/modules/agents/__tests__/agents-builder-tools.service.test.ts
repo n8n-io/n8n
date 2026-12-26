@@ -53,7 +53,7 @@ import type { VerifiedMcpEndpoint } from '../builder/verify-mcp-server.tool';
 import type { Agent, ProjectAgent } from '../entities/agent.entity';
 import type { AgentSecureRuntime } from '../runtime/agent-secure-runtime';
 import { getAgentConfigHash } from '../utils/agent-config-hash';
-import { SkillNameTakenError } from '@/modules/skills';
+import { SkillNameTakenError } from '@n8n/backend-module-skills';
 import * as checkAccess from '@/permissions.ee/check-access';
 import type {
 	AgentChatIntegration,

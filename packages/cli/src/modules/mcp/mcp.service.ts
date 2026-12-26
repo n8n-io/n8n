@@ -49,7 +49,7 @@ import { ExecutionListService } from '@/executions/execution-list.service';
 
 import { ExecutionService } from '@/executions/execution.service';
 import { DataTableProxyService } from '@n8n/backend-module-data-table';
-import { SkillsGate } from '@/modules/skills';
+import { SkillsGate } from '@n8n/backend-module-skills';
 import { NodeCatalogService } from '@/node-catalog';
 import { registerMcpServiceResponseHandler } from '@/scaling/mcp-service-response-handler';
 import { AiGatewayService } from '@/services/ai-gateway.service';

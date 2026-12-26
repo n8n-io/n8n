@@ -4,7 +4,7 @@ import { LRUCache } from 'lru-cache';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
-import type { McpSkillContent, McpSkillFile, McpSkillListItem } from '@/modules/skills';
+import type { McpSkillContent, McpSkillFile, McpSkillListItem } from '@n8n/backend-module-skills';
 
 /**
  * The MCP skills extension (`io.modelcontextprotocol/skills`): the `SKILL.md` text, the

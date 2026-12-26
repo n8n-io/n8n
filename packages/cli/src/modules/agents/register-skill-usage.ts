@@ -1,6 +1,6 @@
 import { Container } from '@n8n/di';
 
-import { SkillUsageProxy } from '@/modules/skills';
+import { SkillUsageProxy } from '@n8n/backend-module-skills';
 
 import { AgentSkillUsage } from './agent-skill-usage';
 

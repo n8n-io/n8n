@@ -22,7 +22,7 @@ import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
-import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
+import type { WorkflowsInSkillsFlagGate } from '@n8n/backend-module-skills';
 import type { ActiveExecutions } from '@/active-executions';
 import type { CredentialsFinderService } from '@n8n/backend-services';
 import { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';

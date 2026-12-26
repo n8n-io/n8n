@@ -11,7 +11,7 @@ import {
 	SkillsGate,
 	skillContentHashOf,
 	type LatestSkill,
-} from '@/modules/skills';
+} from '@n8n/backend-module-skills';
 
 import { SkillSnapshotPlanner, type SnapshotPlanRequest } from '../skill-snapshot-plan';
 
