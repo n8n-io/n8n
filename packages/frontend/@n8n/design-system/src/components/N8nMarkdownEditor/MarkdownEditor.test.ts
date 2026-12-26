@@ -776,8 +776,32 @@ describe('components/N8nMarkdownEditor', () => {
 		expect(editorElement.querySelector('a')).toHaveAttribute('href', 'https://n8n.io');
 		expect(editorElement.querySelectorAll('li')).toHaveLength(2);
 		expect(editorElement.querySelector('blockquote')).toHaveTextContent('Quoted text');
-		expect(editorElement.querySelector('pre code')).toHaveTextContent('const value = 1;');
+		const code = editorElement.querySelector('pre code.language-ts');
+		expect(code).toHaveTextContent('const value = 1;');
+		await waitFor(() =>
+			expect(code?.querySelector('span.hljs-keyword')).toHaveTextContent('const'),
+		);
 		expect(editor.getMarkdown()).toContain('**bold**');
+	});
+
+	it('highlights only fences with a supported language and preserves the Markdown', async () => {
+		const markdown = [
+			'```json\n{"count": 1}\n```',
+			'```unknown\nconst count = 1;\n```',
+			'```\nconst count = 1;\n```',
+		].join('\n\n');
+		const { wrapper, editor } = await renderEditor('');
+		await wrapper.rerender({ modelValue: markdown, showToolbar: 'never' });
+		const [json, unknown, unlabelled] = wrapper.container.querySelectorAll('pre code');
+
+		await waitFor(() => expect(json.querySelector('span.hljs-attr')).toHaveTextContent('"count"'));
+		expect(json).toHaveClass('language-json');
+		for (const block of [unknown, unlabelled]) {
+			expect(block).toHaveTextContent('const count = 1;');
+			expect(block.querySelector('span')).toBeNull();
+		}
+		expect(editor.getMarkdown().trimEnd()).toBe(markdown);
+		expect(wrapper.emitted('update:modelValue')).toBeUndefined();
 	});
 
 	it('shows placeholder before the editor is focused', async () => {

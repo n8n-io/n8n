@@ -136,6 +136,17 @@ export const Default: Story = {
 	},
 };
 
+export const CodeBlocks: Story = {
+	args: {
+		...Default.args,
+		modelValue: [
+			'```ts\nconst count: number = 1;\n```',
+			'```json\n{"count": 1}\n```',
+			'```\nconst count: number = 1;\n```',
+		].join('\n\n'),
+	},
+};
+
 export const Ghost: Story = {
 	args: {
 		...Default.args,
