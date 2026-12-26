@@ -1,5 +1,4 @@
 import {
-	formatAgentConfigZodError,
 	isAgentToolNodeType,
 	isMcpServerNodeToolUrlExpression,
 	isMcpServerNodeToolVariableRoute,
@@ -161,12 +160,20 @@ async function nodeExecution() {
 }
 
 async function fromAiHelpers() {
-	const [{ createZodSchemaFromArgs, extractFromAIParameters }, { zodToJsonSchema }] =
-		await Promise.all([
-			import('@n8n/ai-utilities/fromai-helpers'),
-			import('@n8n/ai-utilities/json-schema'),
-		]);
-	return { createZodSchemaFromArgs, extractFromAIParameters, zodToJsonSchema };
+	const [
+		{ createZodSchemaFromArgs, extractFromAIParameters },
+		{ isZodSchema, toolSchemaToJsonSchema, zodToJsonSchema },
+	] = await Promise.all([
+		import('@n8n/ai-utilities/fromai-helpers'),
+		import('@n8n/ai-utilities/json-schema'),
+	]);
+	return {
+		createZodSchemaFromArgs,
+		extractFromAIParameters,
+		isZodSchema,
+		toolSchemaToJsonSchema,
+		zodToJsonSchema,
+	};
 }
 
 @Service()
@@ -329,7 +336,13 @@ export class NodeToolAdapter extends NodeToolPort {
 		const args = extractFromAIParameters(prepared.parameters);
 		if (args.length > 0) {
 			const parsed = createZodSchemaFromArgs(args).safeParse(input);
-			if (!parsed.success) return { ok: false, message: formatAgentConfigZodError(parsed.error) };
+			if (!parsed.success) {
+				// Same format as `formatAgentConfigZodError`, which takes zod 4 errors only.
+				const message = parsed.error.issues
+					.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
+					.join('; ');
+				return { ok: false, message };
+			}
 			return { ok: true, input: isDataObject(parsed.data) ? parsed.data : {} };
 		}
 		if (typeof prepared.type.supplyData === 'function') {
@@ -344,7 +357,7 @@ export class NodeToolAdapter extends NodeToolPort {
 		node: McpServerNodeTool,
 		prepared: ReadyNode,
 	): Promise<WorkflowToolInputSchema> {
-		const { zodToJsonSchema } = await fromAiHelpers();
+		const { isZodSchema, toolSchemaToJsonSchema, zodToJsonSchema } = await fromAiHelpers();
 		const { executor } = await nodeExecution();
 		const introspected = await executor.introspectSupplyDataToolSchema({
 			projectId,
@@ -353,10 +366,10 @@ export class NodeToolAdapter extends NodeToolPort {
 			nodeParameters: prepared.parameters,
 			credentials: toExecutorCredentials(node) ?? null,
 		});
-		return (
-			toInputSchema(zodToJsonSchema(introspected)) ??
-			stringInput(prepared.type.description.description)
-		);
+		const jsonSchema = isZodSchema(introspected)
+			? toolSchemaToJsonSchema(introspected)
+			: zodToJsonSchema(introspected);
+		return toInputSchema(jsonSchema) ?? stringInput(prepared.type.description.description);
 	}
 
 	private async policyViolation(projectId: string, inode: INode): Promise<string | null> {
@@ -386,7 +399,10 @@ export class NodeToolAdapter extends NodeToolPort {
 	private async prepare(node: McpServerNodeTool): Promise<PreparedNode> {
 		const parameters = parametersOf(node);
 		if (!parameters) return { ok: false, message: 'The node has invalid parameters.' };
-		if (isMcpServerNodeToolUrlExpression(node.nodeType, parameters.url)) {
+		if (
+			isMcpServerNodeToolUrlExpression(node.nodeType, parameters.url) ||
+			isMcpServerNodeToolUrlExpression(node.nodeType, parameters.baseUrl)
+		) {
 			return { ok: false, message: 'The URL of an HTTP Request tool must be a fixed value.' };
 		}
 		if (isMcpServerNodeToolVariableRoute(node.nodeType, parameters.options)) {

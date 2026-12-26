@@ -137,12 +137,13 @@ describe('AppArtifactService', () => {
 	});
 
 	it('returns completed artifact bytes', async () => {
-		const { service, blobs, artifact } = createService();
+		const { service, repository, blobs, artifact } = createService();
 		artifact.uploadStatus = 'completed';
 		const body = Buffer.from('test');
 		blobs.read.mockResolvedValue(body);
 
 		expect(await service.read(artifact.id)).toEqual(body);
+		expect(repository.findArtifact).toHaveBeenCalledExactlyOnceWith(artifact.id, {});
 	});
 
 	it.each([
@@ -242,6 +243,7 @@ describe('AppArtifactService', () => {
 
 		await service.cleanup();
 
+		expect(repository.findUnused).toHaveBeenNthCalledWith(1, expect.any(Date), 0, {});
 		expect(blobs.delete).toHaveBeenCalledWith(artifact);
 		expect(repository.removeUnused).toHaveBeenCalledWith(artifact, ctx);
 	});

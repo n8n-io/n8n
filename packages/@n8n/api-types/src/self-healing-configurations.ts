@@ -7,14 +7,14 @@ import { Z } from './zod-class';
 
 export class UpdateSelfHealingConfigurationDto extends Z.class({
 	scope: z.enum(['all', 'selected']),
-	workflowIds: z.array(z.string().min(1).max(36)).default([]),
-	reviewerIds: z.array(z.string().uuid()).default([]),
-	includeAllProjectMembers: z.boolean().default(false),
-	includeSubWorkflows: z.boolean().default(false),
+	workflowIds: z.array(z.string().min(1).max(36)).prefault([]),
+	reviewerIds: z.array(z.guid()).prefault([]),
+	includeAllProjectMembers: z.boolean().prefault(false),
+	includeSubWorkflows: z.boolean().prefault(false),
 }) {}
 
 export class SaveSelfHealingConfigurationDto extends UpdateSelfHealingConfigurationDto.extend({
-	enabled: z.boolean().default(false),
+	enabled: z.boolean().prefault(false),
 }) {}
 
 export class SetSelfHealingConfigurationEnabledDto extends Z.class({

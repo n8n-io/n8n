@@ -6,7 +6,7 @@ import type { AgentN8nChatThreadSummary } from '@n8n/api-types';
 import type { ChatHistoryItem } from '@/features/ai/shared/components/ChatHistoryDropdown.vue';
 import ChatHistoryDropdown from '@/features/ai/shared/components/ChatHistoryDropdown.vue';
 import ChatHistoryDropdownTrigger from '@/features/ai/shared/components/ChatHistoryDropdownTrigger.vue';
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@/app/constants';
@@ -29,6 +29,8 @@ const route = useRoute();
 const threadsStore = useAgentN8nChatThreadsStore();
 
 const NEW_CHAT_ITEM_ID = '__new-chat__';
+const RETRY_ITEM_ID = '__retry__';
+const LOAD_MORE_ITEM_ID = '__load-more__';
 
 const open = ref(false);
 // The tooltip stays closed after the panel opens or closes (focus returns to the button, which
@@ -82,6 +84,10 @@ function handleSelect(itemId: string): void {
 		void router.push({ name: AGENT_N8N_CHAT_VIEW, params: { agentId: props.agentId } });
 		return;
 	}
+	if (itemId === RETRY_ITEM_ID || itemId === LOAD_MORE_ITEM_ID) {
+		loadMore();
+		return;
+	}
 	void router.push({
 		name: AGENT_N8N_CHAT_VIEW,
 		params: { agentId: props.agentId, agentThreadId: itemId },
@@ -132,6 +138,32 @@ const showLoadMore = computed(
 		!paged.isLoading.value &&
 		paged.items.value.length > 0,
 );
+
+const trailingItems = computed<ChatHistoryItem[]>(() => {
+	if (showRetry.value) {
+		return [
+			{
+				id: RETRY_ITEM_ID,
+				label: i18n.baseText('generic.retry'),
+				testId: 'agent-n8n-chat-history-retry',
+				keepOpen: true,
+				divided: true,
+			},
+		];
+	}
+	if (showLoadMore.value) {
+		return [
+			{
+				id: LOAD_MORE_ITEM_ID,
+				label: i18n.baseText('agentSessions.loadMore'),
+				testId: 'agent-n8n-chat-history-load-more',
+				keepOpen: true,
+				divided: true,
+			},
+		];
+	}
+	return [];
+});
 </script>
 
 <template>
@@ -139,6 +171,7 @@ const showLoadMore = computed(
 		:model-value="open"
 		:items="items"
 		:leading-item="newChatItem"
+		:trailing-items="trailingItems"
 		:loading="showLoadingState"
 		:empty-text="emptyText"
 		:search-placeholder="i18n.baseText('generic.search')"
@@ -159,30 +192,11 @@ const showLoadMore = computed(
 			/>
 		</template>
 
-		<template #footer>
-			<div v-if="showRetry || showLoadMore" :class="$style.footer">
-				<template v-if="showRetry">
-					<N8nText size="small" color="text-light">
-						{{ i18n.baseText('instanceAi.threads.loadError') }}
-					</N8nText>
-					<N8nButton
-						variant="ghost"
-						size="xsmall"
-						data-test-id="agent-n8n-chat-history-retry"
-						@click="loadMore"
-					>
-						{{ i18n.baseText('generic.retry') }}
-					</N8nButton>
-				</template>
-				<N8nButton
-					v-else
-					variant="ghost"
-					size="xsmall"
-					data-test-id="agent-n8n-chat-history-load-more"
-					@click="loadMore"
-				>
-					{{ i18n.baseText('agentSessions.loadMore') }}
-				</N8nButton>
+		<template v-if="showRetry" #footer>
+			<div :class="$style.footer" role="alert">
+				<N8nText size="small" color="text-light">
+					{{ i18n.baseText('instanceAi.threads.loadError') }}
+				</N8nText>
 			</div>
 		</template>
 	</ChatHistoryDropdown>
@@ -190,10 +204,6 @@ const showLoadMore = computed(
 
 <style lang="scss" module>
 .footer {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--2xs);
 	border-top: var(--border);
 	padding: var(--spacing--2xs) var(--spacing--xs);
 }

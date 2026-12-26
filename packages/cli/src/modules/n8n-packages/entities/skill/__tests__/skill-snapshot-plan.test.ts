@@ -174,18 +174,27 @@ it('requires a choice for divergent current content and accepts an explicit reso
 	expect((await planner.plan(user, request)).items[0].preview.name).toBe('Old guide');
 });
 
-it('can create a pin-only Skill after an explicit current choice', async () => {
+it.each([
+	{ pins: [oldId], chosen: oldId },
+	{ pins: [oldId, currentId], chosen: currentId },
+	{ pins: [currentId, oldId], chosen: currentId },
+])('resolves current content for a new Skill with pins $pins', async ({ pins, chosen }) => {
 	skills.findLatest.mockResolvedValue(new Map());
 	delete request.skills[0].skill.currentVersionId;
-	request.agents = [];
+	request.agents = pins.map((versionId, index) => ({
+		id: `agent_${index}`,
+		projectId: 'project',
+		refs: [{ id: 'source_guide', versionId }],
+	}));
 	request.skills[0].current = 'keep';
 	expect((await planner.plan(user, request)).issues[0].message).toBe(
 		'Choose a current snapshot for this new Skill.',
 	);
 	delete request.skills[0].current;
-	expect((await planner.plan(user, request)).issues[0].message).toBe(
-		'Choose a current snapshot for this new Skill.',
-	);
+	const automatic = await planner.plan(user, request);
+	expect(automatic.issues).toEqual([]);
+	expect(automatic.items[0].input.current).toEqual({ originVersionId: chosen });
+	expect(automatic.items[0].input.snapshots).toHaveLength(pins.length);
 	request.skills[0].current = { originVersionId: oldId };
 	const plan = await planner.plan(user, request);
 	expect(plan.issues).toEqual([]);
@@ -526,4 +535,108 @@ it.each([true, false])('checks permission for partial writes (history: %s)', asy
 it('propagates unexpected failures', async () => {
 	skills.previewSnapshotImport.mockRejectedValue(new Error('Database unavailable'));
 	await expect(planner.plan(user, request)).rejects.toThrow('Database unavailable');
+});
+
+describe('Skill availability', () => {
+	const unchanged = {
+		name: 'Guide',
+		followingAgentIds: [],
+		mappings: new Map([
+			[
+				currentId,
+				{ versionId: localId, version: 7, contentHash: skillContentHashOf(content, null) },
+			],
+		]),
+		addedSnapshots: [],
+		preservationCopy: null,
+	};
+
+	afterEach(() => {
+		delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
+	});
+
+	beforeEach(() => {
+		process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
+		request.agents = [];
+		request.skills[0].skill.availableToAssistant = true;
+		request.skills[0].skill.availableToMCP = false;
+		skills.previewSnapshotImport.mockResolvedValue(unchanged);
+		skills.findAvailability.mockResolvedValue(
+			new Map([[latest.id, { availableToAssistant: false, availableToMCP: false }]]),
+		);
+	});
+
+	it('plans a change of the switches alone as an update', async () => {
+		const plan = await planner.plan(user, request);
+		expect(plan.issues).toEqual([]);
+		expect(plan.items[0].status).toBe('updated');
+		expect(plan.items[0].availability).toEqual({ availableToAssistant: true });
+		expect(skills.assertWritable).toHaveBeenCalled();
+	});
+
+	it('plans no change when the switches match', async () => {
+		skills.findAvailability.mockResolvedValue(
+			new Map([[latest.id, { availableToAssistant: true, availableToMCP: false }]]),
+		);
+		const plan = await planner.plan(user, request);
+		expect(plan.items[0].status).toBe('unchanged');
+		expect(plan.items[0]).not.toHaveProperty('availability');
+	});
+
+	it('reads no switches when the package has none', async () => {
+		delete request.skills[0].skill.availableToAssistant;
+		delete request.skills[0].skill.availableToMCP;
+		const plan = await planner.plan(user, request);
+		expect(plan.items[0]).not.toHaveProperty('availability');
+		expect(skills.findAvailability).not.toHaveBeenCalled();
+	});
+
+	it('keeps the destination switches when the import keeps its content', async () => {
+		request.conflictPolicy = 'skip';
+		const plan = await planner.plan(user, request);
+		expect(plan.items[0].status).toBe('unchanged');
+		expect(plan.items[0]).not.toHaveProperty('availability');
+	});
+
+	it('asks for a choice before a switch change under the fail policy', async () => {
+		request.conflictPolicy = 'fail';
+		expect((await planner.plan(user, request)).issues[0].message).toBe(
+			'Choose which Skill availability to keep.',
+		);
+	});
+
+	it('sets only the switches that are on for a new Skill', async () => {
+		skills.findLatest.mockResolvedValue(new Map());
+		skills.previewSnapshotImport.mockResolvedValue({
+			...unchanged,
+			addedSnapshots: [{ originVersionId: currentId, version: 1 }],
+		});
+		const plan = await planner.plan(user, request);
+		expect(plan.items[0].status).toBe('created');
+		expect(plan.items[0].availability).toEqual({ availableToAssistant: true });
+	});
+
+	it('refuses a switch change without update access', async () => {
+		access.accessCheck.mockImplementation(async (_user, action) => () => action === 'read');
+		expect((await planner.plan(user, request)).issues[0].message).toBe(
+			'You do not have permission to import this skill.',
+		);
+	});
+
+	it('refuses Skill availability while the preview flag is off', async () => {
+		delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
+		const plan = await planner.plan(user, request);
+		expect(plan.issues[0].message).toBe('This instance cannot import Skill availability.');
+		expect(plan.items).toEqual([]);
+		expect(skills.findAvailability).not.toHaveBeenCalled();
+	});
+
+	it('refuses a switch change on a protected instance', async () => {
+		skills.assertWritable.mockImplementation(() => {
+			throw new ForbiddenError('Cannot modify Skills on a protected instance.');
+		});
+		expect((await planner.plan(user, request)).issues[0].message).toBe(
+			'Cannot modify Skills on a protected instance.',
+		);
+	});
 });

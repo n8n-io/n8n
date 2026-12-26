@@ -32,6 +32,8 @@ onMounted(() => {
 	display: flex;
 	flex-direction: column;
 	overflow: auto;
+	// Keep space for the scrollbar. Else the content moves when you change to a tab that scrolls.
+	scrollbar-gutter: stable;
 }
 
 .insightsContainer {

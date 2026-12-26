@@ -119,7 +119,7 @@ export const fromAiMessage = z
 		description: z.string().optional(),
 		valueType: z.string().optional(),
 		// `z.unknown()` already accepts `undefined`, so no `.optional()` needed.
-		defaultValue: z.unknown(),
+		defaultValue: z.unknown().optional(),
 	})
 	.strict();
 

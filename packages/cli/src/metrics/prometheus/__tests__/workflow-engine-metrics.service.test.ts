@@ -42,7 +42,6 @@ describe('PrometheusWorkflowEngineMetricsService', () => {
 				mock(),
 				mock(),
 				mock(),
-				mock(),
 			),
 		);
 	});

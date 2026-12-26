@@ -1,3 +1,6 @@
+import type { AgentBackgroundJobSignal } from '@n8n/api-types';
+import type { Publisher } from '@n8n/backend-services';
+import { mockLogger } from '@n8n/backend-test-utils';
 import type { TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
@@ -32,6 +35,7 @@ import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import { SYSTEM_CHAT_SOURCE } from '../utils/agent-thread-access';
 import { productionChatMemoryResourceId } from '../utils/agent-memory-scope';
 import { queuedMessageId } from '../utils/queued-message-id';
+import { testCluster } from './test-utils/cluster';
 
 function makeThread(overrides: Partial<AgentExecutionThread> = {}): AgentExecutionThread {
 	return mock<AgentExecutionThread>({
@@ -61,12 +65,16 @@ describe('AgentMessageQueueService', () => {
 	const steering = mock<AgentMessageSteeringService>();
 	const settingsService = mock<AgentsSettingsService>();
 	const goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
+	const publisher = mock<Publisher>();
+	const cluster = testCluster();
 
 	let systemAgents: SystemAgentRegistry;
 	let service: AgentMessageQueueService;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		vi.spyOn(cluster, 'shouldRelayAcrossProcesses').mockReturnValue(false);
+		publisher.publishCommand.mockResolvedValue();
 		systemAgents = new SystemAgentRegistry();
 		// The real policy: the setting covers every agent except a registered system agent.
 		settingsService.appliesTo.mockImplementation((agentId) => !systemAgents.has(agentId));
@@ -93,7 +101,29 @@ describe('AgentMessageQueueService', () => {
 			settingsService,
 			systemAgents,
 			goalBasedTelemetry,
+			cluster,
+			publisher,
+			mockLogger(),
 		);
+	});
+
+	describe('announceAvailable', () => {
+		it('kicks the local consumer and does not publish outside queue mode', () => {
+			const onAvailable = vi.fn();
+			service.onAvailable = onAvailable;
+			service.announceAvailable('thread-1');
+			expect(onAvailable).toHaveBeenCalledWith('thread-1');
+			expect(publisher.publishCommand).not.toHaveBeenCalled();
+		});
+
+		it('tells other processes in queue mode', () => {
+			vi.spyOn(cluster, 'shouldRelayAcrossProcesses').mockReturnValue(true);
+			service.announceAvailable('thread-1');
+			expect(publisher.publishCommand).toHaveBeenCalledWith({
+				command: 'agent-queue-available',
+				payload: { threadId: 'thread-1' },
+			});
+		});
 	});
 
 	describe('prepareSessionStop', () => {
@@ -643,6 +673,9 @@ describe('AgentMessageQueueService', () => {
 		it('stores a hidden message with a hidden origin, outside the dispatch', async () => {
 			messages.createInput.mockResolvedValue(mock({ id: 'message-1' }));
 			repository.enqueue.mockResolvedValue(mock<AgentMessageQueue>({ threadId: 'thread-1' }));
+			const backgroundJobSignal = {
+				tasks: [{ id: 'job-1', title: 'Read page title', kind: 'subagent', status: 'completed' }],
+			} satisfies AgentBackgroundJobSignal;
 
 			await service.enqueue({
 				agentId: 'system-agent',
@@ -657,6 +690,7 @@ describe('AgentMessageQueueService', () => {
 					resourceId: 'system-chat:user-1',
 					options: { followUp: true },
 					hidden: true,
+					backgroundJobSignal,
 				},
 			});
 
@@ -667,7 +701,8 @@ describe('AgentMessageQueueService', () => {
 			expect(repository.enqueue).toHaveBeenCalledWith(
 				'thread-1',
 				'message-1',
-				{ kind: 'system', options: { followUp: true } },
+				// The chat shows the step of the ended jobs from the signal.
+				{ kind: 'system', options: { followUp: true }, backgroundJobSignal },
 				expect.anything(),
 			);
 		});

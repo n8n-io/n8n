@@ -126,7 +126,7 @@ export class AppVersionService {
 
 	async listVersions(projectId: string, appId: string): Promise<AppVersion[]> {
 		await this.requireApp(projectId, appId);
-		return await this.versions.listForApp(appId);
+		return await this.versions.listForApp(appId, {});
 	}
 
 	async getVersion(
@@ -173,7 +173,7 @@ export class AppVersionService {
 	/** Whether the version holds the empty scaffold. False when the version does not exist. */
 	async isScaffold(versionId: string | null): Promise<boolean> {
 		if (versionId === null) return false;
-		return (await this.versions.findVersionById(versionId))?.isScaffold ?? false;
+		return (await this.versions.findVersionById(versionId, {}))?.isScaffold ?? false;
 	}
 
 	async setLabel(
@@ -184,7 +184,7 @@ export class AppVersionService {
 	): Promise<AppVersion> {
 		this.checkLabel(label);
 		await this.getVersion(projectId, appId, versionId);
-		const version = await this.versions.setLabel(versionId, label);
+		const version = await this.versions.setLabel(versionId, label, {});
 		if (!version) throw new NotFoundError('App version not found.');
 		this.logger.debug('Updated app version label.', { projectId, appId, versionId });
 		return version;
@@ -192,7 +192,7 @@ export class AppVersionService {
 
 	private async draftBindings(draftVersionId: string | null): Promise<AppBinding[]> {
 		if (draftVersionId === null) return [];
-		return (await this.versions.findVersionById(draftVersionId))?.bindings ?? [];
+		return (await this.versions.findVersionById(draftVersionId, {}))?.bindings ?? [];
 	}
 
 	private async requireApp(projectId: string, appId: string, ctx: OperationContext = {}) {

@@ -291,7 +291,7 @@ describe('AppRuntimeController', () => {
 
 			await controller.prepare(req, response(), vi.fn());
 
-			expect(versions.findVersionById).toHaveBeenCalledWith(PUBLISHED_ID);
+			expect(versions.findVersionById).toHaveBeenCalledWith(PUBLISHED_ID, {});
 			expect(req.appRuntime?.bindings).toEqual(bindings);
 			expect(preview.admit).not.toHaveBeenCalled();
 		});
@@ -326,7 +326,7 @@ describe('AppRuntimeController', () => {
 
 			expect(next).toHaveBeenCalled();
 			expect(auth.admit).not.toHaveBeenCalled();
-			expect(versions.findVersionById).toHaveBeenCalledWith(DRAFT_ID);
+			expect(versions.findVersionById).toHaveBeenCalledWith(DRAFT_ID, {});
 			expect(req.appRuntime?.bindings).toEqual(draftBindings);
 			expect(req.appRuntime).toMatchObject({ versionId: DRAFT_ID, isPreview: true });
 			expect(req.appRuntime?.user).toEqual(editor);
@@ -867,6 +867,30 @@ describe('AppRuntimeController', () => {
 
 				const accepted = response();
 				await controller.chat(chatRequest(), accepted);
+				expect(accepted.flushHeaders).toHaveBeenCalled();
+
+				const overLimit = response();
+				await controller.chat(chatRequest(), overLimit);
+				expect(overLimit.status).toHaveBeenCalledWith(429);
+			});
+
+			it('does not count a turn that n8n refused after the stream opened toward the hourly limit', async () => {
+				const { controller, agents } = setup({ agentTurnsPerVisitorPerHour: 1 });
+				async function* busy(): AsyncGenerator<AgentSseEvent> {
+					yield { type: 'error', message: 'n8n is busy right now.', retryAfterSeconds: 10 };
+				}
+				async function* turn(): AsyncGenerator<AgentSseEvent> {
+					yield { type: 'done', sessionId };
+				}
+				agents.chat
+					.mockResolvedValueOnce({ events: busy(), refused: () => true })
+					.mockImplementation(async () => ({ events: turn(), refused: () => false }));
+
+				await controller.chat(chatRequest(), response());
+
+				const accepted = response();
+				await controller.chat(chatRequest(), accepted);
+				expect(accepted.status).not.toHaveBeenCalledWith(429);
 				expect(accepted.flushHeaders).toHaveBeenCalled();
 
 				const overLimit = response();

@@ -9,6 +9,10 @@ import {
 	toChatErrorEvent,
 	type FlushableResponse,
 } from '../agent-sse-stream';
+import {
+	AgentExecutionInterruptedError,
+	INTERRUPTED_REPLY_TEXT,
+} from '../agent-execution-interrupted.error';
 import { AgentN8nChatUnavailableError } from '../agent-n8n-chat-unavailable.error';
 import { AgentTurnAlreadyRunningError } from '../agent-turn-already-running.error';
 import type { SteeredMessageEvent } from '../types/agent-steering';
@@ -211,6 +215,12 @@ describe('agent-sse-stream — stringifyError (via error chunk)', () => {
 		expect(events).toEqual([{ type: 'error', message: 'something broke' }]);
 	});
 
+	it('shows the "send it again" text for an interrupted turn, not the internal reason', async () => {
+		const error = new AgentExecutionInterruptedError('Agent turn interrupted by shutdown');
+		const events = await collectEvents([{ type: 'error', error }]);
+		expect(events).toEqual([{ type: 'error', message: INTERRUPTED_REPLY_TEXT }]);
+	});
+
 	it('JSON-stringifies a plain object error', async () => {
 		const error = { code: 'TIMEOUT', retryAfter: 30 };
 		const events = await collectEvents([{ type: 'error', error }]);
@@ -300,6 +310,22 @@ describe('agent-sse-stream — stringifyError (via error chunk)', () => {
 });
 
 describe('agent-sse-stream — stream completion', () => {
+	it('forwards model check lifecycle events', async () => {
+		const events = await collectEvents([
+			{ type: 'model-input-check-start' },
+			{ type: 'model-input-check-end' },
+			{ type: 'model-output-check-start' },
+			{ type: 'model-output-check-end' },
+		]);
+
+		expect(events).toEqual([
+			{ type: 'model-input-check-start' },
+			{ type: 'model-input-check-end' },
+			{ type: 'model-output-check-start' },
+			{ type: 'model-output-check-end' },
+		]);
+	});
+
 	it('forwards the reasoning lifecycle with block ids and deltas', async () => {
 		const events = await collectEvents([
 			{ type: 'reasoning-start', id: 'reasoning-1' },
@@ -582,6 +608,20 @@ describe('agent-sse-stream — toChatErrorEvent', () => {
 			message: error.message,
 			...(errorCode && { errorCode }),
 		});
+	});
+
+	it('shows the chat platforms reply for an interrupted turn, also when the runtime wrapped it', () => {
+		const interrupted = new AgentExecutionInterruptedError(
+			'Agent execution stopped because n8n shut down',
+		);
+		const wrapped = new Error('This operation was aborted', { cause: interrupted });
+
+		for (const error of [interrupted, wrapped]) {
+			expect(toChatErrorEvent(error, 'fallback')).toEqual({
+				type: 'error',
+				message: INTERRUPTED_REPLY_TEXT,
+			});
+		}
 	});
 });
 

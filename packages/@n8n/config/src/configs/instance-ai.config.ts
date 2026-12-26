@@ -9,6 +9,7 @@ const observationLogPlacementSchema = z.enum(['system', 'message']);
 const observationFailurePolicySchema = z.enum(['disableForRun', 'retry']);
 const observationReflectionModeSchema = z.enum(['background', 'afterObserve']);
 const modelApiFormatSchema = z.enum(['auto', 'responses', 'chat']);
+const searchProviderSchema = z.enum(['native', 'brave', 'searxng', 'disabled']);
 
 @Config
 export class InstanceAiConfig {
@@ -34,7 +35,7 @@ export class InstanceAiConfig {
 
 	/** LLM model in provider/model format, or a bare model name for a custom endpoint. */
 	@Env('N8N_INSTANCE_AI_MODEL')
-	model: string = 'anthropic/claude-opus-5-5';
+	model: string = 'anthropic/claude-sonnet-5-5';
 
 	/**
 	 * Base URL for an OpenAI-compatible endpoint, for example `http://localhost:1234/v1` for LM Studio. An `openai/` model on a custom endpoint gets no default reasoning effort from n8n, so the model's default applies; explicitly configured effort is still sent.
@@ -267,10 +268,11 @@ export class InstanceAiConfig {
 
 	/**
 	 * Whether the n8n Assistant can run browser tasks in a cloud browser. When set, it overrides
-	 * the choice in Settings > Assistant, and admins can't change it there.
+	 * the choice in Settings > Assistant, and admins can't change it there. Off by default on the
+	 * Enterprise plan.
 	 */
 	@Env('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED')
-	cloudBrowserEnabled: boolean = true;
+	cloudBrowserEnabled?: boolean;
 
 	/**
 	 * Whether the n8n Assistant can run shell commands and code in a sandbox. When set, it
@@ -278,6 +280,13 @@ export class InstanceAiConfig {
 	 */
 	@Env('N8N_INSTANCE_AI_SANDBOX_ENABLED')
 	sandboxEnabled: boolean = false;
+
+	/**
+	 * Whether n8n Assistant sandboxes can reach the internet. Set to false to block outbound network access from them. When set, it overrides the choice in Settings > Assistant, and admins can't change it there.
+	 * With the shared volume or the prebuilt Daytona snapshot for your n8n version, sandbox setup works without network access.
+	 */
+	@Env('N8N_INSTANCE_AI_SANDBOX_EGRESS_ENABLED')
+	sandboxEgressEnabled: boolean = true;
 
 	/** Sandbox provider: 'n8n-sandbox' for n8n sandbox service, 'daytona' for Daytona-backed containers. */
 	@Env('N8N_INSTANCE_AI_SANDBOX_PROVIDER')
@@ -299,9 +308,9 @@ export class InstanceAiConfig {
 	@Env('N8N_SANDBOX_SERVICE_API_KEY')
 	n8nSandboxServiceApiKey: string = '';
 
-	/** Docker image for the Daytona sandbox (default: daytonaio/sandbox:0.5.0). */
+	/** Docker image for the Daytona sandbox. */
 	@Env('N8N_INSTANCE_AI_SANDBOX_IMAGE')
-	sandboxImage: string = 'daytonaio/sandbox:0.5.0';
+	sandboxImage: string = 'daytonaio/sandbox:0.11.0';
 
 	/**
 	 * Overrides the full Daytona snapshot name used to create sandboxes (e.g.
@@ -315,10 +324,6 @@ export class InstanceAiConfig {
 	/** Default command timeout in the sandbox (milliseconds). */
 	@Env('N8N_INSTANCE_AI_SANDBOX_TIMEOUT')
 	sandboxTimeout: number = 5 * Time.minutes.toMilliseconds;
-
-	/** Prefix prepended to every Daytona sandbox name (e.g. `eval-baseline-daily`); also surfaced as a `name_prefix` label. */
-	@Env('N8N_INSTANCE_AI_SANDBOX_NAME_PREFIX')
-	sandboxNamePrefix: string = '';
 
 	/**
 	 * When true, sandboxes are created ephemeral: the provider deletes them once idle instead
@@ -391,7 +396,15 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_BUILDER_SANDBOX_TTL_MS')
 	builderSandboxTtlMs: number = 15 * Time.minutes.toMilliseconds;
 
-	/** Brave Search API key for web search. No key = search + research agent disabled. */
+	/**
+	 * Web search provider for self-hosted Assistant: `native`, `brave`, `searxng`, or `disabled`.
+	 * `native` uses a supported model provider and sets `webSearch` to `always_allow` unless you set it in `N8N_INSTANCE_AI_PERMISSIONS` or Settings > Assistant.
+	 * When unset, n8n uses the Brave key or SearXNG URL from the environment, then the saved search settings.
+	 */
+	@Env('N8N_INSTANCE_AI_SEARCH_PROVIDER', searchProviderSchema)
+	searchProvider?: z.infer<typeof searchProviderSchema>;
+
+	/** API key for Brave Search. Set this when you select `brave` in `N8N_INSTANCE_AI_SEARCH_PROVIDER`. */
 	@Env('INSTANCE_AI_BRAVE_SEARCH_API_KEY')
 	braveSearchApiKey: string = '';
 
@@ -457,15 +470,8 @@ export class InstanceAiConfig {
 	maxOutputTokens: number = 0;
 
 	/**
-	 * Pin every Instance AI run on this instance to one published prompt profile
-	 * (e.g. `concise@1`). Empty keeps the backend experiment assignment.
-	 *
-	 * Instance-wide on purpose, so the two system prompts never fragment the
-	 * prompt cache within one instance. A request-level `promptVersion` and a
-	 * value already selected for the thread both still win, so an eval keeps the
-	 * profile it pinned. Checkpoints do not store this pin, so a suspended run
-	 * that resumes after you change it uses the new value. An unknown version
-	 * fails the run, and n8n keeps serving everything else.
+	 * Sets the prompt profile for n8n Assistant runs that don't specify a version.
+	 * When unset, n8n uses `default@1`. If the version is unavailable, n8n logs a warning and uses `default@1`.
 	 */
 	@Env('N8N_INSTANCE_AI_PROMPT_VERSION')
 	promptVersion: string = '';

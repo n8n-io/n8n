@@ -4,7 +4,6 @@ import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nAlertDialog,
 	N8nIcon,
-	N8nPreviewBadge,
 	N8nSelect2,
 	N8nSettingsRow,
 	N8nSettingsRowGroup,
@@ -115,7 +114,6 @@ function onRequireApproval(selected: SelectValue | undefined) {
 				<template #info>
 					<N8nText :bold="true">
 						{{ i18n.baseText('settings.promotions.reviews.enable.title') }}
-						<N8nPreviewBadge class="ml-4xs" data-test-id="promotion-reviews-preview-badge" />
 					</N8nText>
 					<N8nText size="small" color="text-light">
 						{{ i18n.baseText('settings.promotions.reviews.enable.description') }}
@@ -182,6 +180,5 @@ function onRequireApproval(selected: SelectValue | undefined) {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--3xs);
-	margin-top: var(--spacing--2xs);
 }
 </style>

@@ -3,6 +3,7 @@ import {
 	applyForwardedChildChunk,
 	emptyChildTrace,
 	settleChildTrace,
+	unwrapToolCatalogCall,
 	WORKFLOW_WAIT_SUSPEND_TYPE,
 	type PersistedChildTrace,
 	type AgentBackgroundJobSignal,
@@ -21,6 +22,7 @@ import {
 } from 'n8n-workflow';
 
 import type { ToolRegistry, ToolRegistryEntry } from './tool-registry';
+import { readableAgentErrorMessage } from './utils/readable-agent-error';
 
 /** Cap on child trace characters persisted per delegation. Tighter than the
  *  live forwarding budget because this is written into every parent execution row. */
@@ -159,6 +161,9 @@ function normaliseToolErrorOutput(output: unknown): unknown {
 }
 
 function normaliseStreamError(error: unknown): string {
+	// The same text as the chat stream showed, so the chat does not change it after a reload.
+	const readableMessage = readableAgentErrorMessage(error);
+	if (readableMessage) return scrubSecretsInText(readableMessage);
 	if (error instanceof Error) {
 		return scrubSecretsInText(error.message || error.name || 'Agent execution failed');
 	}
@@ -768,15 +773,18 @@ export class ExecutionRecorder {
 		this.flushReasoningBuffer();
 		this.flushTextBuffer();
 
-		const recordedInput = sanitizeExecutionLogValue(input);
+		const { toolName: effectiveName, args: effectiveInput } = unwrapToolCatalogCall(name, input);
+		const recordedInput = sanitizeExecutionLogValue(effectiveInput);
 
-		const entry = this.registry.get(name);
+		const entry = this.registry.get(effectiveName);
 		// Resolve both `$fromAI(...)` placeholders and simple `={{ $json.x }}`
 		// references in nodeParameters using the LLM's args, so the timeline
 		// shows the values the node would have run with (e.g. the actual
 		// prompt text) rather than raw template strings.
 		const llmArgs =
-			input !== null && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+			effectiveInput !== null && typeof effectiveInput === 'object'
+				? (effectiveInput as Record<string, unknown>)
+				: {};
 		const resolvedNodeParameters =
 			entry?.nodeParameters !== undefined
 				? sanitizeExecutionLogRecord(resolveTemplatesInValue(entry.nodeParameters, llmArgs))
@@ -784,7 +792,7 @@ export class ExecutionRecorder {
 		this.timeline.push({
 			type: 'tool-call',
 			kind: entry?.kind ?? 'tool',
-			name,
+			name: effectiveName,
 			toolCallId,
 			input: recordedInput,
 			output: undefined as unknown,

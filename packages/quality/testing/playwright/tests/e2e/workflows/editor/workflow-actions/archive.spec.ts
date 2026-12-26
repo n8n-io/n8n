@@ -1,11 +1,13 @@
 import { nanoid } from 'nanoid';
 
-import { SCHEDULE_TRIGGER_NODE_NAME } from '../../../../../config/constants';
 import { test, expect } from '../../../../../fixtures/base';
 import type { ApiHelpers } from '../../../../../services/api-helper';
 
-async function createWorkflowWithSingleNode(api: ApiHelpers): Promise<string> {
-	const { id: workflowId } = await api.workflows.createWorkflow({
+async function createWorkflowWithSingleNode(
+	api: ApiHelpers,
+	{ published = false } = {},
+): Promise<string> {
+	const { id: workflowId, versionId } = await api.workflows.createWorkflow({
 		name: `Test Workflow ${nanoid()}`,
 		nodes: [
 			{
@@ -19,6 +21,10 @@ async function createWorkflowWithSingleNode(api: ApiHelpers): Promise<string> {
 		],
 		connections: {},
 	});
+
+	if (published) {
+		await api.workflows.activateAndWaitForPublication(workflowId, versionId);
+	}
 
 	return String(workflowId);
 }
@@ -214,24 +220,24 @@ test.describe(
 			await expect(n8n.workflowMenu.getUnpublishItem()).not.toBeAttached();
 		});
 
-		// TODO: flaky test - 18 similar failures across 10 branches in last 14 days
-		test.fixme('should unpublish a published workflow', async ({ n8n }) => {
-			await n8n.start.fromBlankCanvas();
-			await n8n.canvas.addNode(SCHEDULE_TRIGGER_NODE_NAME, { closeNDV: true });
-			await n8n.canvas.publishWorkflow();
-			// The success modal opens once the publication is confirmed via push
-			await n8n.workflowActivationModal.dismiss();
-
+		test('should unpublish a published workflow', async ({ n8n, api }) => {
+			const workflowId = await createWorkflowWithSingleNode(api, { published: true });
+			await n8n.start.fromExistingWorkflow(workflowId);
 			await expect(n8n.canvas.getPublishedIndicator()).toBeVisible();
 
-			await n8n.workflowMenu.open();
-			await n8n.workflowMenu.clickUnpublish();
-
+			await n8n.canvas.openUnpublishModal();
 			await expect(n8n.workflowMenu.getUnpublishModal()).toBeVisible();
 			await n8n.workflowMenu.confirmUnpublishModal();
 
-			await expect(n8n.notifications.getSuccessNotifications().first()).toBeVisible();
+			await expect(
+				n8n.notifications
+					.getSuccessNotifications()
+					.filter({ hasText: 'Workflow unpublished successfully' }),
+			).toBeVisible();
 			await expect(n8n.canvas.getPublishedIndicator()).toBeHidden();
+			await expect
+				.poll(async () => await api.workflows.getPublicationStatus(workflowId))
+				.toMatchObject({ status: 'not_published', liveVersionId: null });
 		});
 
 		test('should unpublish published workflow on archive', async ({ n8n, api }) => {

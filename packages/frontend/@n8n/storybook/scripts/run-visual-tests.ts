@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 /** Bump with the `playwright` catalog version, then run `test:visual -u`. */
 const PLAYWRIGHT_IMAGE =
-	'mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e';
+	'mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe';
 const CONTAINER_LABEL = 'n8n.visual-tests=1';
 /** Finds this run's container, also one that `docker run` made while a signal stopped it. */
 const RUN_LABEL = `n8n.visual-tests.run=${randomUUID()}`;
@@ -24,6 +24,21 @@ const SERVER_PORT = 3000;
 const WS_ENDPOINT_ENV = 'N8N_VISUAL_TESTS_WS_ENDPOINT';
 /** The first run downloads the `playwright` package in the container. */
 const SERVER_START_TIMEOUT_MS = 180_000;
+/**
+ * Makes Vitest collect garbage in Chromium after each test file. Without this,
+ * the page keeps shared memory from each file until it reaches Chromium's 32 GiB
+ * limit. Then the page loses its connection and Vitest stops with "Browser
+ * connection was closed". See https://github.com/vitest-dev/vitest/issues/12024.
+ *
+ * Remove this when the full suite passes without it on a newer Vitest version.
+ */
+const CHROMIUM_GC_ENV = {
+	// Vitest collects only when the free disk space is below this value, so set
+	// a value that is larger than any disk.
+	VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB: '1000000',
+	// Without this, Vitest collects only on Linux hosts.
+	VITEST_CHROMIUM_GC_FORCE: '1',
+};
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -155,7 +170,11 @@ async function runVitest(wsEndpoint: string, args: string[]): Promise<number> {
 				'vitest.visual.config.ts',
 				...args,
 			],
-			{ cwd: packageDir, stdio: 'inherit', env: { ...process.env, [WS_ENDPOINT_ENV]: wsEndpoint } },
+			{
+				cwd: packageDir,
+				stdio: 'inherit',
+				env: { ...process.env, ...CHROMIUM_GC_ENV, [WS_ENDPOINT_ENV]: wsEndpoint },
+			},
 		);
 		currentChild = child;
 		child.on('error', reject);

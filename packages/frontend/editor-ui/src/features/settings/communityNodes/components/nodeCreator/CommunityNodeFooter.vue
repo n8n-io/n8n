@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { VIEWS } from '@n8n/frontend-constants/views';
-import { captureException } from '@sentry/vue';
 import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
@@ -39,7 +38,7 @@ async function getBugsUrl(packageName: string) {
 		const response = await fetch(url);
 
 		if (!response.ok) {
-			throw new Error('Could not get metadata for package');
+			return;
 		}
 
 		const data = await response.json();
@@ -47,8 +46,8 @@ async function getBugsUrl(packageName: string) {
 		if (data.bugs?.url) {
 			bugsUrl.value = data.bugs.url;
 		}
-	} catch (error) {
-		captureException(error);
+	} catch {
+		// Ignore external npm registry fetch failures and keep the default registry URL.
 	}
 }
 

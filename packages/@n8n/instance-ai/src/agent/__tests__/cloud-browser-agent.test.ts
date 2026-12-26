@@ -1,6 +1,6 @@
 import type { BuiltTool } from '@n8n/agents';
 import { mock } from 'vitest-mock-extended';
-import type { ZodType } from 'zod';
+import type { ZodType } from 'zod/v3';
 
 import type { InstanceAiEventBus } from '../../event-bus';
 import type { Logger } from '../../logger';

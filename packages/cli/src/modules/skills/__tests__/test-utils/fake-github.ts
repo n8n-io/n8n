@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { create as createTar } from 'tar';
+import { createSync as createTarSync } from 'tar';
 
 import { pktLine } from '../../sources/github/git-refs';
 
@@ -325,7 +325,7 @@ function tarball(top: string, files: Files): Buffer {
 			writeFileSync(target, content);
 		}
 		const out = join(dir, 'archive.tar.gz');
-		createTar({ gzip: true, cwd: dir, sync: true, file: out, portable: true }, [top]);
+		createTarSync({ gzip: true, cwd: dir, file: out, portable: true }, [top]);
 		return readFileSync(out);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });

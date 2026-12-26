@@ -21,6 +21,8 @@ on:
         type: boolean
         default: true
 
+permissions: {}
+
 jobs:
   sync-from-public:
     if: github.repository == 'n8n-io/n8n-private'

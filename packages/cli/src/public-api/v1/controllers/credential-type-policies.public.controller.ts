@@ -46,10 +46,7 @@ import type {
 	EffectivePolicyWithWarnings,
 	ScopeAttachments,
 } from '@/modules/type-availability-policies/type-availability-policy.service';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 
 const tags = ['CredentialTypePolicy'];
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
+import { ExpressionExtensionError } from '../expression-extension-error';
 import { extendedFunctions } from '../function-extensions';
 
 const zip = extendedFunctions.zip;
@@ -35,9 +36,19 @@ describe('toPathSegment', () => {
 	it.each(['../x', 'a/../b', '..\\x', './x', 'x/..'])(
 		'should reject a value with a dot segment: %s',
 		(input) => {
-			expect(() => toPathSegment(input)).toThrow('Invalid identifier');
+			expect(() => toPathSegment(input)).toThrow('is not allowed');
 		},
 	);
+
+	it.each([
+		['string', '\ud800'],
+		['object', { toString: 1 }],
+	])('rejects a value that cannot be encoded: %s', (_name, input) => {
+		const encode = () => toPathSegment(input);
+
+		expect(encode).toThrow(ExpressionExtensionError);
+		expect(encode).toThrow('Invalid identifier: the value cannot be encoded');
+	});
 
 	it.each(['a..b', '...', 'v1.0'])('should accept a value without a dot segment: %s', (input) => {
 		expect(toPathSegment(input)).toBe(input);

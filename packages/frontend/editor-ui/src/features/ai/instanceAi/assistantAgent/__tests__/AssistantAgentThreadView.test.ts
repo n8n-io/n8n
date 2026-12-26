@@ -1,5 +1,6 @@
 import {
 	EXTENDED_PROMPT_MAX_LENGTH,
+	type AgentBackgroundJobDto,
 	WORKFLOW_BUILDER_TOOL_NAMES,
 	type AssistantAgentTargetsState,
 	type AssistantThreadTabsState,
@@ -12,10 +13,11 @@ import userEvent from '@testing-library/user-event';
 import { fireEvent, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
-import { defineComponent, h, inject, ref, type Ref } from 'vue';
+import { defineComponent, h, inject, ref, toValue, type MaybeRefOrGetter, type Ref } from 'vue';
 
 import { formatChatToken } from '@n8n/utils/chat-tokens';
 
+import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import type { AgentChatComposerAttachment } from '@/features/agents/utils/composer-attachments';
 import type { AgentChatSend } from '@/features/agents/types'; // Experiment cleanup (162_onboarding_builds_prompt)
 import { EMPTY_ASSISTANT_MENTION_COUNTS } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
@@ -113,6 +115,17 @@ const {
 }));
 
 const { routeQuery } = vi.hoisted(() => ({ routeQuery: {} as Record<string, string> }));
+
+const { getSystemAgentBackgroundJobLiveView } = vi.hoisted(() => ({
+	getSystemAgentBackgroundJobLiveView: vi.fn(),
+}));
+vi.mock('@/features/agents/composables/useAgentApi', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	getSystemAgentBackgroundJobLiveView,
+}));
+
+// The background jobs that the stub panel exposes, as the real panel does.
+const backgroundJobs = ref<AgentBackgroundJobDto[]>([]);
 
 const { fetchTabs, saveTabs } = vi.hoisted(() => ({
 	fetchTabs: vi.fn(),
@@ -228,6 +241,7 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 				isAwaitingUserApproval,
 				focusOpenInteraction,
 				isSubmitting: ref(false),
+				backgroundJobs,
 				isBusy,
 				isLoadingHistory,
 				getInputElement: () => undefined,
@@ -554,24 +568,31 @@ vi.mock('../../components/NodesAttachmentChips.vue', () => ({
 	}),
 }));
 
-vi.mock('../../components/InstanceAiArtifactsPanel.vue', () => ({
-	default: defineComponent({
-		setup() {
-			// The real panel opens a skill row through this injected opener.
-			const openSkillPreview = inject<((id: string) => boolean) | undefined>(
-				'openSkillPreview',
-				undefined,
-			);
-			return () =>
-				h('div', { 'data-test-id': 'artifacts-panel-stub' }, [
-					h('button', {
-						'data-test-id': 'artifacts-panel-open-skill',
-						onClick: () => openSkillPreview?.('skill-1'),
-					}),
-				]);
-		},
-	}),
-}));
+vi.mock('../../components/InstanceAiArtifactsPanel.vue', async () => {
+	// The real Browsers card lives in the panel. It reads what the view provides.
+	const { default: InstanceAiCloudBrowsersCard } = await import(
+		'../../components/InstanceAiCloudBrowsersCard.vue'
+	);
+	return {
+		default: defineComponent({
+			setup() {
+				// The real panel opens a skill row through this injected opener.
+				const openSkillPreview = inject<((id: string) => boolean) | undefined>(
+					'openSkillPreview',
+					undefined,
+				);
+				return () =>
+					h('div', { 'data-test-id': 'artifacts-panel-stub' }, [
+						h('button', {
+							'data-test-id': 'artifacts-panel-open-skill',
+							onClick: () => openSkillPreview?.('skill-1'),
+						}),
+						h(InstanceAiCloudBrowsersCard),
+					]);
+			},
+		}),
+	};
+});
 
 // The real header also renders the thread list, which has its own tests.
 vi.mock('../../components/InstanceAiViewHeader.vue', () => ({
@@ -610,6 +631,21 @@ vi.mock('@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue', () =
 		},
 	}),
 }));
+const mentionGatewayActions = vi.hoisted(() => ({
+	current: [] as unknown[],
+	options: undefined as
+		| { menuOpen: () => boolean; attachedSlugs: MaybeRefOrGetter<readonly string[]> }
+		| undefined,
+}));
+vi.mock('../../composables/useMentionGatewayActions', async () => {
+	const { computed } = await import('vue');
+	return {
+		useMentionGatewayActions: (options: typeof mentionGatewayActions.options) => {
+			mentionGatewayActions.options = options;
+			return computed(() => mentionGatewayActions.current);
+		},
+	};
+});
 vi.mock(
 	'@/features/ai/assistant-at-mentions/composables/useAssistantMentionAvailability',
 	async () => {
@@ -696,9 +732,13 @@ function noTargets(): AssistantAgentTargetsState {
 	return { bound: null, pending: null, targets: [], previewSession: null };
 }
 
+// With loaded preferences, a send reports its telemetry at once.
+const initialState = { instanceAiSettings: { preferencesLoaded: true } };
+
 describe('AssistantAgentThreadView', () => {
 	beforeEach(() => {
-		setActivePinia(createTestingPinia());
+		setActivePinia(createTestingPinia({ initialState }));
+		vi.mocked(usePushConnectionStore().addEventListener).mockReturnValue(() => {});
 		sendMessageFromOutside.mockReset();
 		sendHostMessage.mockReset().mockResolvedValue('sent');
 		telemetryTrack.mockReset();
@@ -717,10 +757,13 @@ describe('AssistantAgentThreadView', () => {
 		referencedMessage.value = undefined;
 		mentionSelection.current = undefined;
 		mentionPickerProps.current = undefined;
+		mentionGatewayActions.current = [];
 		showError.mockReset();
 		chatMessages.value = [];
 		isLoadingHistory.value = true;
 		isBusy.value = false;
+		backgroundJobs.value = [];
+		getSystemAgentBackgroundJobLiveView.mockReset();
 		isPanelStreaming.value = false;
 		isAwaitingUserAnswer.value = false;
 		isAnsweringQuestion.value = false;
@@ -739,6 +782,50 @@ describe('AssistantAgentThreadView', () => {
 		agentPreview.targets = undefined;
 		agentPreview.thread = undefined;
 		agentPreview.openChatPreview = undefined;
+	});
+
+	describe('cloud browser tasks', () => {
+		it('gives the Browsers card the running browser jobs and shows an opened task in a tab', async () => {
+			if (threadArea.width) threadArea.width.value = 1200;
+			mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(true);
+			getSystemAgentBackgroundJobLiveView.mockResolvedValue({
+				status: 'live',
+				liveViewUrl: 'https://live.example.com/1',
+				userInControl: false,
+			});
+			backgroundJobs.value = [
+				{
+					id: 'job-1',
+					title: 'Read page title',
+					kind: 'subagent',
+					subAgentId: 'assistant-browser',
+					status: 'running',
+					startedAt: '2026-12-10T10:00:00.000Z',
+				},
+			];
+
+			const { getByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			expect(getByTestId('instance-ai-cloud-browser-row').textContent).toContain('Read page title');
+			expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledWith(
+				expect.anything(),
+				'assistant',
+				'thread-1',
+				'job-1',
+			);
+			// A tab loads nothing until the user opens it.
+			expect(queryByTestId('instance-ai-browser-preview')).toBeNull();
+
+			await userEvent.click(getByTestId('instance-ai-cloud-browser-open'));
+			await flushPromises();
+
+			expect(
+				getByTestId('instance-ai-browser-preview-frame').getAttribute('data-cloud-browser-task-id'),
+			).toBe('job-1');
+		});
 	});
 
 	describe('draft workflow preview experiment', () => {
@@ -953,6 +1040,7 @@ describe('AssistantAgentThreadView', () => {
 			expect.objectContaining({ key: 'assistant_answered_questions' }),
 			expect.objectContaining({ key: 'assistant_auto_approval' }),
 			expect.objectContaining({ key: 'assistant_preference_card' }),
+			expect.objectContaining({ key: 'assistant_web_sources' }),
 			expect.objectContaining({ key: 'assistant_instance_context' }),
 			expect.objectContaining({ key: 'assistant_status' }),
 			expect.objectContaining({ key: 'assistant_tool_result_table' }),
@@ -2510,7 +2598,7 @@ describe('AssistantAgentThreadView', () => {
 	describe('canvas nodes', () => {
 		beforeEach(() => {
 			// The store moves the staged nodes for real.
-			setActivePinia(createTestingPinia({ stubActions: false }));
+			setActivePinia(createTestingPinia({ stubActions: false, initialState }));
 		});
 
 		async function renderThread() {
@@ -2620,7 +2708,7 @@ describe('AssistantAgentThreadView', () => {
 			}) satisfies InstanceAiElementAttachment;
 
 		beforeEach(() => {
-			setActivePinia(createTestingPinia({ stubActions: false }));
+			setActivePinia(createTestingPinia({ stubActions: false, initialState }));
 		});
 
 		async function renderThread() {
@@ -2708,7 +2796,7 @@ describe('AssistantAgentThreadView', () => {
 
 		beforeEach(() => {
 			// The store moves the staged nodes for real.
-			setActivePinia(createTestingPinia({ stubActions: false }));
+			setActivePinia(createTestingPinia({ stubActions: false, initialState }));
 			stashAssistantAgentLaunch('thread-new', {
 				projectId: 'project-1',
 				source: 'website-template',
@@ -3616,7 +3704,7 @@ describe('AssistantAgentThreadView', () => {
 			expect(telemetryTrack).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE,
 				expect.objectContaining({
-					mention_counts: { total: 2, workflow: 1, node: 0, group: 0, agent: 1 },
+					mention_counts: { total: 2, workflow: 1, node: 0, group: 0, agent: 1, gateway_action: 0 },
 				}),
 			);
 			expect(getByTestId('workflow-preview-stub')).toBeInTheDocument();
@@ -3715,6 +3803,106 @@ describe('AssistantAgentThreadView', () => {
 			const cards = getAllByTestId('attachment-preview-resource');
 			expect(cards).toHaveLength(1);
 			expect(cards[0]).toHaveTextContent('Uptime monitor');
+		});
+	});
+
+	describe('Gateway credits actions', () => {
+		const readWebPage = {
+			slug: 'n8n-connect-read-web-page',
+			nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+			title: 'Read web page',
+			tags: ['url'],
+		};
+		const readWebPageAttachment = {
+			type: 'gateway-action',
+			slug: readWebPage.slug,
+			nodeTypeName: readWebPage.nodeTypeName,
+			title: readWebPage.title,
+		};
+
+		it('gives the @ menu the actions to offer', async () => {
+			mentionGatewayActions.current = [readWebPage];
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			expect(mentionPickerProps.current?.['gateway-actions']).toEqual([readWebPage]);
+		});
+
+		it('loads the actions only while the @ menu is open', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+			expect(mentionGatewayActions.options?.menuOpen()).toBe(false);
+
+			const onTokenQuery = panelProps.current.onTokenQuery as (query?: string) => void;
+			onTokenQuery('read');
+			await flushPromises();
+
+			expect(mentionGatewayActions.options?.menuOpen()).toBe(true);
+		});
+
+		function pickAction() {
+			const onSelect = mentionPickerProps.current?.onSelectGatewayAction as (
+				action: typeof readWebPage,
+				metrics: { mode: string; resultPosition: number; queryLength: number },
+			) => void;
+			onSelect(readWebPage, { mode: 'browse', resultPosition: 2, queryLength: 0 });
+		}
+
+		it('puts a picked action in the text, sends it, and reports the pick', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			pickAction();
+			await flushPromises();
+
+			const text = draft();
+			expect(text).toBe(
+				'[@Read web page](n8n-resource://gateway-action/n8n-connect-read-web-page) ',
+			);
+			expect(composerAttachments.value).toEqual([]);
+			expect(hostClientContext(text).attachments).toEqual([readWebPageAttachment]);
+			expect(toValue(mentionGatewayActions.options?.attachedSlugs)).toEqual([readWebPage.slug]);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_AI_ASSISTANT_MENTION,
+				expect.objectContaining({
+					kind: 'gateway_action',
+					source: 'gateway_actions',
+					mode: 'browse',
+					result_position: 2,
+				}),
+			);
+		});
+
+		it('sends no action after the user deletes it from the text, and offers it again', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+			pickAction();
+			await flushPromises();
+
+			(panelProps.current['onUpdate:inputDraft'] as (value: string) => void)('Hello');
+			await flushPromises();
+
+			expect(hostClientContext('Hello').attachments).toBeUndefined();
+			expect(toValue(mentionGatewayActions.options?.attachedSlugs)).toEqual([]);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_REMOVED_AI_ASSISTANT_MENTION,
+				expect.objectContaining({ kind: 'gateway_action' }),
+			);
+		});
+
+		it('does not add an action to a draft that is at the attachment limit', async () => {
+			composerAttachments.value = Array.from({ length: 10 }, (_, index) => ({
+				chip: { id: `workflow:w${index}`, label: `W${index}` },
+				clientContextPatch: { attachments: [{ type: 'workflow', id: `w${index}` }] },
+			}));
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			pickAction();
+			await flushPromises();
+
+			expect(draft()).toBe('');
+			expect(showError).toHaveBeenCalled();
 		});
 	});
 });

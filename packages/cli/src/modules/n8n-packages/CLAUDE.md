@@ -116,12 +116,43 @@ The in-tree addition of `idPolicy` is the canonical example — it landed
 in the module types + importer, the DTO (+ form-fields list), the handler, and
 the CLI. Grep `idPolicy` to see every site a new import knob must touch.
 
-### Skill snapshot planning (format 3)
+### Skill snapshot planning (format 1)
 
 `SkillSnapshotPlanner.plan` takes scoped local IDs from package matching. Reuse copy IDs.
 Explicit current choices override policy. Keeping current content imports only snapshots required
 by Agent pins. It can also append a preservation copy to keep the destination content current.
 Copies are unsynced. Apply items in plan order. Call `recheck` in the apply transaction before
 writes; it locks all existing Skills, including reused Skills. Writers still recheck each Skill.
-The caller locks Agents, checks Agent/API-key access, and resolves workflow references (CONTEXT-627).
-CONTEXT-670 connects apply and results. Production imports still reject format 3.
+The caller locks Agents and checks Agent and API-key access.
+`PackageSkillSnapshots` connects this plan to archive and project imports. It locks existing Agents
+in ID order, rechecks the plan, and writes the Skill batch in one transaction. It resolves
+source pins to local UUIDs before commit. Pass the returned Agent refs to
+`ImportOrchestrator.apply`. The Skill apply step does not change the preview plan.
+A later Agent failure reports committed Skill results. Refresh consumers only after commit. Reused snapshots require read access but no write.
+Only format 1 is supported. Reject other formats before any writes.
+Results include local version mappings, all added UUIDs, the preservation UUID, the current UUID,
+and the independent-copy policy. Successful Agent results include their committed draft refs.
+All exports use format 1. Select Agent definitions before collecting Skill versions.
+Pins include their exact saved content. Direct selections and followers include current content.
+Export identities use `originVersionId ?? id`. Synced Skills
+use saved content without source access. Workflow mentions in Skill snapshots keep their source IDs.
+
+Each Skill uses two files in the same target directory. Git does not need a
+committed manifest to read the pair. The files have one package entry.
+
+- `skill.json` contains `snapshots`. Each snapshot keeps its `versionId` with its `skill`
+  (name, description, instructions and supporting files) and `frontmatter`. Agent pins
+  refer to these UUIDs, not to array positions.
+- `skill-metadata.json` contains `id` and the optional `currentVersionId`.
+  The directory determines the scope.
+  A current UUID must identify a snapshot in the content file. A pins-only export can
+  omit the current UUID. Preview and import validate both files before planning writes.
+
+With the Agent and Skill Promotions preview enabled, the metadata file also carries `availableToAssistant` and
+`availableToMCP`. Import sets them when it uses the package content: a kept destination keeps its
+switches, and `fail` blocks a switch change. A switch change alone is an update without a new
+version.
+
+`N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS` (`agent-skill-promotions-flag.ts`) gates pins and
+Skill availability. Without it, Agents follow the latest version. Exports omit the switches,
+and imports reject Skill metadata that contains them.

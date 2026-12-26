@@ -1,6 +1,7 @@
 import {
 	appendMissingDependencies,
 	buildInstancePromotionCommitMessage,
+	buildProjectLeaveCommitMessage,
 	buildSelectionPromotionCommitMessage,
 } from '../promotion-commit-message';
 
@@ -128,5 +129,16 @@ describe('appendMissingDependencies', () => {
 
 		expect(message).toContain('- credential: Key 49 (c49)\n- …and 2 more');
 		expect(message).not.toContain('Key 50');
+	});
+});
+
+describe('buildProjectLeaveCommitMessage', () => {
+	it.each([
+		{ chars: 'line breaks and tabs', name: 'Orders\n\n\tEU' },
+		{ chars: 'a text direction override', name: 'Orders\u202EEU' },
+	])('puts a project name with $chars on one title line', ({ name }) => {
+		expect(buildProjectLeaveCommitMessage({ id: 'p1', name })).toBe(
+			'Remove project "Orders EU" from this Promote environment\n\nProject ID: p1',
+		);
 	});
 });

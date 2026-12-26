@@ -57,7 +57,7 @@ function makeStore(byteStores: Partial<Record<StorageLocation, ByteStore>>) {
 		key: (ref) => `objects/${ref.id}.json`,
 		getId: (ref) => ref.id,
 		createWriteError: (ref, cause) => new Error(`write failed for ${ref.id}: ${String(cause)}`),
-		createCorruptedError: (ref, cause) => new Error(`corrupt ${ref.id}: ${String(cause)}`),
+		createCorruptedError: (ref, cause) => new Error(`corrupt ${ref.id}`, { cause }),
 		reportError,
 	});
 	return { store, reportError };
@@ -95,20 +95,31 @@ describe('JsonStore', () => {
 			expect(await store.read({ id: 'missing' }, 'fs')).toBeNull();
 		});
 
-		it('throws a corrupted error on unparseable bytes', async () => {
+		it('treats a buffer that cannot be decoded as a corrupt entry', async () => {
 			const fs = new InMemoryByteStore();
-			fs.objects.set('objects/a.json', Buffer.from('{not json', 'utf-8'));
+			const bytes = Buffer.from('x');
+			vi.spyOn(bytes, 'toString').mockImplementation(() => {
+				throw new RangeError('Cannot create a string longer than the maximum length');
+			});
+			fs.objects.set('objects/a.json', bytes);
 			const { store } = makeStore({ fs });
 
 			await expect(store.read({ id: 'a' }, 'fs')).rejects.toThrow('corrupt a');
 		});
 
-		it('throws a corrupted error on a version mismatch', async () => {
+		it.each([
+			['JSON_MARKER', 'Invalid JSON entry'],
+			['{"version":99}', 'Unsupported entry version'],
+			['{"version":"VERSION_MARKER"}', 'Unsupported entry version'],
+		])('throws a corruption error with a fixed cause for %s', async (body, message) => {
 			const fs = new InMemoryByteStore();
-			fs.objects.set('objects/a.json', Buffer.from(JSON.stringify({ value: 'x', version: 99 })));
+			fs.objects.set('objects/a.json', Buffer.from(body));
 			const { store } = makeStore({ fs });
 
-			await expect(store.read({ id: 'a' }, 'fs')).rejects.toThrow('corrupt a');
+			await expect(store.read({ id: 'a' }, 'fs')).rejects.toMatchObject({
+				message: 'corrupt a',
+				cause: { message },
+			});
 		});
 	});
 

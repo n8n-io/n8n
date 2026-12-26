@@ -3,7 +3,7 @@ import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
 import {
 	CredentialsFinderService,
 	EventService,
-	loginIdOf,
+	loginOf,
 	ProjectMutationHooksProxy,
 	ProjectNotFoundError,
 	RoleService,
@@ -336,7 +336,7 @@ export class ProjectService {
 		const memberUserIds = projectMembers.map((pr) => pr.userId);
 
 		// 9. Delete the project and its deletion markers in one transaction.
-		const deletion = { projectId: project.id, userId: user.id, loginId: loginIdOf(ctx) };
+		const deletion = { projectId: project.id, userId: user.id, loginId: loginOf(ctx).loginId };
 		const { afterProjectDeleted, knowledgeFilesStoredOutsideDatabase } = await this.txRunner.run(
 			{},
 			async (ctx) => {
@@ -506,6 +506,20 @@ export class ProjectService {
 			return await this.projectRepository.findAllProjects(this.serviceAccountListOptions());
 		}
 		return await this.projectRepository.getAccessibleProjects(user.id);
+	}
+
+	async getAccessibleProjectsByExactName(
+		user: User,
+		name: string,
+		type?: ProjectType,
+	): Promise<Project[]> {
+		if (hasGlobalScope(user, 'project:read')) {
+			return await this.projectRepository.findAllProjectsByExactName(name, {
+				type,
+				...this.serviceAccountListOptions(),
+			});
+		}
+		return await this.projectRepository.getAccessibleProjectsByExactName(user.id, name, type);
 	}
 
 	async getAccessibleProjectsAndCount(

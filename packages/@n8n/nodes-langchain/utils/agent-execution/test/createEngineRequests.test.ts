@@ -1,6 +1,6 @@
 import { DynamicStructuredTool } from '@langchain/classic/tools';
 import { NodeConnectionTypes } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createEngineRequests } from '../createEngineRequests';
 import type { ToolCallRequest, ToolMetadata } from '../types';

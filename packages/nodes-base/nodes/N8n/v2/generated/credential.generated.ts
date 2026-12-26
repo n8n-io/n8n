@@ -37,6 +37,59 @@ export const properties: INodeProperties[] = [
 				}
 			},
 			{
+				name: "Get Credential by ID",
+				value: "getCredential",
+				action: "Get credential by ID",
+				routing: {
+					request: {
+						method: "GET",
+						url: "=/credentials/{{ toPathSegment($parameter[\"credentialId\"]) }}"
+					}
+				}
+			},
+			{
+				name: "List Credential Dependencies",
+				value: "getCredentialDependencies",
+				action: "List credential dependencies",
+				routing: {
+					request: {
+						method: "GET",
+						url: "=/credentials/{{ toPathSegment($parameter[\"credentialId\"]) }}/dependencies"
+					},
+					output: {
+						postReceive: [
+							{
+								type: "rootProperty",
+								properties: {
+									property: "data"
+								}
+							}
+						]
+					}
+				}
+			},
+			{
+				name: "List Credentials",
+				value: "getCredentials",
+				action: "List credentials",
+				routing: {
+					request: {
+						method: "GET",
+						url: "/credentials"
+					},
+					output: {
+						postReceive: [
+							{
+								type: "rootProperty",
+								properties: {
+									property: "data"
+								}
+							}
+						]
+					}
+				}
+			},
+			{
 				name: "Show Credential Data Schema",
 				value: "getCredentialSchema",
 				action: "Show credential data schema",
@@ -46,9 +99,52 @@ export const properties: INodeProperties[] = [
 						url: "=/credentials/schema/{{ toPathSegment($parameter[\"credentialTypeName\"]) }}"
 					}
 				}
+			},
+			{
+				name: "Test Credential by ID",
+				value: "testCredential",
+				action: "Test credential by ID",
+				routing: {
+					request: {
+						method: "POST",
+						url: "=/credentials/{{ toPathSegment($parameter[\"credentialId\"]) }}/test"
+					}
+				}
+			},
+			{
+				name: "Transfer a Credential to Another Project",
+				value: "transferCredential",
+				action: "Transfer a credential to another project",
+				routing: {
+					request: {
+						method: "PUT",
+						url: "=/credentials/{{ toPathSegment($parameter[\"credentialId\"]) }}/transfer"
+					},
+					output: {
+						postReceive: [
+							{
+								type: "set",
+								properties: {
+									value: "={{ { \"success\": true } }}"
+								}
+							}
+						]
+					}
+				}
+			},
+			{
+				name: "Update Credential by ID",
+				value: "updateCredential",
+				action: "Update credential by ID",
+				routing: {
+					request: {
+						method: "PATCH",
+						url: "=/credentials/{{ toPathSegment($parameter[\"credentialId\"]) }}"
+					}
+				}
 			}
 		],
-		default: "createCredential"
+		default: "getCredentials"
 	},
 	{
 		displayName: "Name",
@@ -228,6 +324,174 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
+		displayName: "Credential ID",
+		name: "credentialId",
+		type: "string",
+		default: "",
+		description: "The ID of the credential",
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"getCredential"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Credential ID",
+		name: "credentialId",
+		type: "string",
+		default: "",
+		description: "The ID of the credential",
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"getCredentialDependencies"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Return All",
+		name: "returnAll",
+		type: "boolean",
+		default: false,
+		description: "Whether to return all results or only up to a given limit",
+		routing: {
+			send: {
+				paginate: "={{ $value }}"
+			},
+			operations: {
+				pagination: {
+					type: "generic",
+					properties: {
+						continue: "={{ !!$response.body?.nextCursor }}",
+						request: {
+							qs: {
+								limit: "={{ $request.qs?.[\"limit\"] }}",
+								cursor: "={{ $response.body?.nextCursor }}"
+							}
+						}
+					}
+				}
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"getCredentialDependencies"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Limit",
+		name: "limit",
+		type: "number",
+		default: 100,
+		typeOptions: {
+			minValue: 1,
+			maxValue: 250
+		},
+		description: "Max number of results to return",
+		routing: {
+			send: {
+				type: "query",
+				property: "limit"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"getCredentialDependencies"
+				],
+				returnAll: [
+					false
+				]
+			}
+		}
+	},
+	{
+		displayName: "Return All",
+		name: "returnAll",
+		type: "boolean",
+		default: false,
+		description: "Whether to return all results or only up to a given limit",
+		routing: {
+			send: {
+				paginate: "={{ $value }}"
+			},
+			operations: {
+				pagination: {
+					type: "generic",
+					properties: {
+						continue: "={{ !!$response.body?.nextCursor }}",
+						request: {
+							qs: {
+								limit: "={{ $request.qs?.[\"limit\"] }}",
+								cursor: "={{ $response.body?.nextCursor }}"
+							}
+						}
+					}
+				}
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"getCredentials"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Limit",
+		name: "limit",
+		type: "number",
+		default: 100,
+		typeOptions: {
+			minValue: 1,
+			maxValue: 250
+		},
+		description: "Max number of results to return",
+		routing: {
+			send: {
+				type: "query",
+				property: "limit"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"getCredentials"
+				],
+				returnAll: [
+					false
+				]
+			}
+		}
+	},
+	{
 		displayName: "Credential Type Name",
 		name: "credentialTypeName",
 		type: "string",
@@ -244,5 +508,195 @@ export const properties: INodeProperties[] = [
 				]
 			}
 		}
+	},
+	{
+		displayName: "Credential ID",
+		name: "credentialId",
+		type: "string",
+		default: "",
+		description: "The ID of the credential",
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"testCredential"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Credential ID",
+		name: "credentialId",
+		type: "string",
+		default: "",
+		description: "The ID of the credential",
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"transferCredential"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Destination Project ID",
+		name: "destinationProjectId",
+		type: "string",
+		default: "",
+		description: "The ID of the project to transfer the credential to",
+		routing: {
+			send: {
+				type: "body",
+				property: "destinationProjectId"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"transferCredential"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Credential ID",
+		name: "credentialId",
+		type: "string",
+		default: "",
+		description: "The ID of the credential",
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"updateCredential"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Options",
+		name: "options",
+		type: "collection",
+		placeholder: "Add Option",
+		default: {},
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"updateCredential"
+				]
+			}
+		},
+		options: [
+			{
+				displayName: "Data",
+				name: "data",
+				type: "json",
+				default: "{}",
+				description: "The credential data. Required when changing credential type. Fields also accept n8n expressions, which are strings that start with \"=\".",
+				hint: "Replaces all stored data. To change only some keys, add Is Partial Data and turn it on.",
+				routing: {
+					send: {
+						type: "body",
+						property: "data",
+						value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
+					}
+				}
+			},
+			{
+				displayName: "Description",
+				name: "description",
+				type: "string",
+				default: "",
+				description: "Plain text, up to 512 characters. Send null or a blank value to clear it. Omit it to keep the stored value.",
+				routing: {
+					send: {
+						type: "body",
+						property: "description"
+					}
+				}
+			},
+			{
+				displayName: "Is Global",
+				name: "isGlobal",
+				type: "boolean",
+				default: false,
+				description: "Whether this credential is available globally",
+				routing: {
+					send: {
+						type: "body",
+						property: "isGlobal"
+					}
+				}
+			},
+			{
+				displayName: "Is Partial Data",
+				name: "isPartialData",
+				type: "boolean",
+				default: true,
+				description: "Whether to unredact and merge existing credential data with the provided data. If false, replaces the entire data object.",
+				routing: {
+					send: {
+						type: "body",
+						property: "isPartialData"
+					}
+				}
+			},
+			{
+				displayName: "Is Resolvable",
+				name: "isResolvable",
+				type: "boolean",
+				default: false,
+				description: "Whether this credential has resolvable fields",
+				routing: {
+					send: {
+						type: "body",
+						property: "isResolvable"
+					}
+				}
+			},
+			{
+				displayName: "Name",
+				name: "name",
+				type: "string",
+				default: "",
+				description: "The name of the credential",
+				routing: {
+					send: {
+						type: "body",
+						property: "name"
+					}
+				}
+			},
+			{
+				displayName: "Type",
+				name: "type",
+				type: "string",
+				default: "",
+				description: "The credential type. If changing type, data must also be provided.",
+				routing: {
+					send: {
+						type: "body",
+						property: "type"
+					}
+				}
+			}
+		]
 	}
 ];

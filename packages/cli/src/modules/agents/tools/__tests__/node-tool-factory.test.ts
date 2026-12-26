@@ -2,7 +2,7 @@ import type { AgentJsonToolConfig, AgentToolSkippedFile } from '@n8n/api-types';
 import type { PolicyViolation } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { hasPolicyRefusalMarker, type INodeType, type INodeTypes } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { EphemeralNodeExecutor } from '@/node-execution';
 import { NodeTypesProviderMissingError, NodeTypesProxy } from '@n8n/backend-services';
@@ -137,6 +137,33 @@ describe('resolveNodeTool → tool name sanitization', () => {
 
 		expect(executeInline).toHaveBeenNthCalledWith(1, expect.objectContaining({ ctx: runCtx }));
 		expect(executeInline).toHaveBeenNthCalledWith(2, expect.objectContaining({ ctx: {} }));
+	});
+
+	it('passes the acting user to the executor', async () => {
+		const executeInline = vi.fn().mockResolvedValue({ status: 'success', data: [] });
+		const introspectSupplyDataToolSchema = vi.fn().mockResolvedValue(null);
+		const getByNameAndVersion = vi.fn().mockReturnValue({
+			description: { description: 'HTTP Request Tool' },
+			supplyData: vi.fn(),
+		});
+		Container.set(NodeTypesProxy, { getByNameAndVersion } as unknown as NodeTypesProxy);
+		Container.set(NodeTypes, { getByNameAndVersion } as unknown as NodeTypes);
+		const tool = await resolveNodeTool(baseToolSchema, {
+			executor: {
+				executeInline,
+				introspectSupplyDataToolSchema,
+			} as unknown as EphemeralNodeExecutor,
+			projectId: 'p1',
+			actingUserId: 'user-1',
+		});
+
+		expect(introspectSupplyDataToolSchema).toHaveBeenCalledWith(
+			expect.objectContaining({ actingUserId: 'user-1' }),
+		);
+		await tool.handler!({ url: 'https://example.com' }, {} as never);
+		expect(executeInline).toHaveBeenCalledWith(
+			expect.objectContaining({ actingUserId: 'user-1', ctx: {} }),
+		);
 	});
 
 	it('derives inputSchema from $fromAI node parameters', async () => {

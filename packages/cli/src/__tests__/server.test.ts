@@ -1,9 +1,12 @@
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import { ExecutionLedgerModule } from '@n8n/backend-module-execution-ledger/module';
 import type { EventService } from '@n8n/backend-services';
 import { PostHogClient } from '@n8n/backend-services';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
+import { ModuleMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import type { NextFunction, Request, Response } from 'express';
 import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
@@ -16,6 +19,7 @@ import { LogStreamingEventRelay } from '@/events/relays/log-streaming.event-rela
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { Push } from '@/push';
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
+import { PrometheusMetricsService } from '@/metrics/prometheus';
 import { Server } from '@/server';
 import { ApiKeyAuthStrategy } from '@/services/api-key-auth.strategy';
 import { SessionCookieAuthStrategy } from '@/services/session-cookie-auth.strategy';
@@ -63,6 +67,28 @@ describe('Server', () => {
 			mock<EventService>(),
 			mock<InstanceSettings>({ isMultiMain: false }),
 		).configure();
+
+	it('does not load the active ledger collector when Prometheus is disabled', async () => {
+		Container.get(GlobalConfig).endpoints.metrics.includeExecutionLedgerMetrics = true;
+		mockInstance(DataSource, { manager: mock() });
+		Container.get(ModuleMetadata).register('execution-ledger', { class: ExecutionLedgerModule });
+		const registry = Container.get(ModuleRegistry);
+		const loadCollector = vi.spyOn(ExecutionLedgerModule.prototype, 'prometheusMetrics');
+		await registry.initModules('main', ['execution-ledger']);
+
+		await configure();
+
+		expect(registry.isActive('execution-ledger')).toBe(true);
+		expect(loadCollector).not.toHaveBeenCalled();
+	});
+
+	it('fails startup if Prometheus discovery fails', async () => {
+		Container.get(GlobalConfig).endpoints.metrics.enable = true;
+		const prometheusMetricsService = mockInstance(PrometheusMetricsService);
+		prometheusMetricsService.init.mockRejectedValueOnce(new Error('Discovery failed'));
+
+		await expect(configure()).rejects.toThrow('Discovery failed');
+	});
 
 	it('warns when a webhook path hides a route that a root-level controller registered', async () => {
 		Container.get(GlobalConfig).endpoints.mcp = 'mcp-server';

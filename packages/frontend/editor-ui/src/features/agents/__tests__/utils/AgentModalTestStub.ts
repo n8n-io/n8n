@@ -1,4 +1,4 @@
-import { defineComponent } from 'vue';
+import { defineComponent, nextTick, watch } from 'vue';
 
 export const AgentModalTestStub = defineComponent({
 	name: 'AgentModal',
@@ -20,7 +20,18 @@ export const AgentModalTestStub = defineComponent({
 		trapFocus: { type: Boolean, default: true },
 		disableOutsidePointerEvents: { type: Boolean, default: true },
 	},
-	emits: ['update:open', 'update:title', 'back', 'interactOutside'],
+	emits: ['update:open', 'update:title', 'back', 'interactOutside', 'closeAutoFocus'],
+	setup(props, { emit }) {
+		// Like the real dialog, ask the caller where focus goes once the dialog has closed.
+		watch(
+			() => props.open,
+			async (open, wasOpen) => {
+				if (open || !wasOpen) return;
+				await nextTick();
+				emit('closeAutoFocus', new Event('focus.autoFocusOnUnmount', { cancelable: true }));
+			},
+		);
+	},
 	template: `
 		<section
 			v-if="open"

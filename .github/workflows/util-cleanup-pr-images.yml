@@ -5,6 +5,8 @@ on:
     # Daily cleanup at 3 AM UTC
     - cron: '0 3 * * *'
 
+permissions: {}
+
 jobs:
   cleanup:
     name: 'Delete stale CI images'

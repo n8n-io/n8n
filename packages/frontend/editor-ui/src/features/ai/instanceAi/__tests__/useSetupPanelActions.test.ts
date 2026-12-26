@@ -1,4 +1,5 @@
 import { nextTick, ref } from 'vue';
+import { flushPromises } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -168,9 +169,118 @@ describe('useSetupPanelActions', () => {
 		building.value = false;
 		await expect(actions.flushPendingApplies()).resolves.toBe(failed ? 'error' : 'applied');
 		expect(actions.isApplying.value).toBe(false);
+		expect(actions.pendingApplyCount.value).toBe(0);
+		expect(actions.failedApplyCount.value).toBe(failed ? 1 : 0);
 		expect(actions.getPendingCredential(credentialItem.id)).toEqual(
 			failed ? credential : undefined,
 		);
+	});
+
+	it('does not write a failed choice again when the user picks another credential', async () => {
+		const onFlushResult = vi.fn();
+		const { actions, updateWorkflow } = createHarness({ onFlushResult });
+		vi.mocked(getWorkflow).mockImplementation(async () =>
+			makeWorkflow({
+				nodes: [createTestNode({ name: 'Slack' }), createTestNode({ name: 'Second' })],
+			}),
+		);
+		updateWorkflow.mockRejectedValueOnce(new Error('boom'));
+		await expect(actions.bindCredential(credentialItem, credential)).resolves.toBe('error');
+		await flushPromises();
+
+		const second = {
+			...credentialItem,
+			id: `${credentialItem.id}:Second`,
+			nodeBindings: [{ nodeName: 'Second' }],
+		};
+		const secondCredential = { id: 'cred-2', name: 'Second account' };
+		await expect(actions.bindCredential(second, secondCredential)).resolves.toBe('applied');
+		await flushPromises();
+
+		expect(updateWorkflow).toHaveBeenCalledTimes(2);
+		expect(
+			updateWorkflow.mock.calls[1][1].nodes.map((node: INodeUi) => node.credentials?.slackApi),
+		).toEqual([undefined, secondCredential]);
+		expect(onFlushResult).not.toHaveBeenCalled();
+		expect(actions.failedApplyCount.value).toBe(1);
+	});
+
+	it('does not count a failed choice that the nodes already have', async () => {
+		const { actions, updateWorkflow, workflowNodes } = createHarness();
+		workflowNodes.value = [createTestNode({ name: 'Slack' })];
+		updateWorkflow.mockRejectedValueOnce(new Error('boom'));
+		await expect(actions.bindCredential(credentialItem, credential)).resolves.toBe('error');
+		expect(actions.failedApplyCount.value).toBe(1);
+
+		workflowNodes.value = [
+			createTestNode({ name: 'Slack', credentials: { slackApi: credential } }),
+		];
+		expect(actions.failedApplyCount.value).toBe(0);
+	});
+
+	it('writes a failed choice again when an agent build ends', async () => {
+		const { actions, building, updateWorkflow } = createHarness();
+		updateWorkflow.mockRejectedValueOnce(new Error('boom'));
+		await expect(actions.bindCredential(credentialItem, credential)).resolves.toBe('error');
+		await flushPromises();
+		expect(updateWorkflow).toHaveBeenCalledTimes(1);
+
+		building.value = true;
+		await nextTick();
+		building.value = false;
+
+		await vi.waitFor(() => expect(actions.failedApplyCount.value).toBe(0));
+		expect(updateWorkflow).toHaveBeenCalledTimes(2);
+		expect(actions.pendingApplyCount.value).toBe(0);
+	});
+
+	it('applies a saved choice that loads after the panel opens', async () => {
+		const cached = ref<Record<string, unknown>>();
+		const metadataStore: SetupPanelMetadataStore = {
+			getThreadMetadata: () => cached.value,
+			setThreadMetadata: (metadata) => (cached.value = metadata),
+			updateThreadMetadata: vi.fn(async () => {}),
+			fetchThreadMetadata: async () => cached.value,
+		};
+		mockedStore(useCredentialsStore).getCredentialById = vi.fn().mockReturnValue(credential);
+		const { actions, updateWorkflow } = createHarness({ metadataStore });
+		await nextTick();
+
+		cached.value = {
+			[instanceAiSetupCredentialSelectionKey(credentialItem.id)]: {
+				selectionId: 'selection-1',
+				credentialType: 'slackApi',
+				credentialId: 'cred-1',
+				nodeNames: ['Slack'],
+			},
+		};
+		expect(actions.pendingApplyCount.value).toBe(1);
+
+		await vi.waitFor(() => expect(actions.pendingApplyCount.value).toBe(0));
+		expect(updateWorkflow).toHaveBeenCalledTimes(1);
+		expect(updateWorkflow.mock.calls[0][1].nodes[0].credentials.slackApi).toEqual(credential);
+	});
+
+	it('applies values queued during a running write after that write ends', async () => {
+		const { actions, building, updateWorkflow } = createHarness({ agentBuilding: true });
+		await actions.bindCredential(credentialItem, credential);
+		const saved = Promise.withResolvers<IWorkflowDb>();
+		updateWorkflow.mockReturnValueOnce(saved.promise);
+		building.value = false;
+		await vi.waitFor(() => expect(updateWorkflow).toHaveBeenCalledTimes(1));
+
+		building.value = true;
+		await nextTick();
+		await expect(actions.applyParameterValues('Slack', { channel: '#general' })).resolves.toBe(
+			'queued',
+		);
+		building.value = false;
+		await nextTick();
+		saved.resolve(makeWorkflow({ versionId: 'v2', checksum: 'c2' }));
+
+		await vi.waitFor(() => expect(actions.pendingApplyCount.value).toBe(0));
+		expect(updateWorkflow).toHaveBeenCalledTimes(2);
+		expect(updateWorkflow.mock.calls[1][1].nodes[0].parameters).toEqual({ channel: '#general' });
 	});
 
 	beforeEach(() => {
@@ -349,6 +459,8 @@ describe('useSetupPanelActions', () => {
 		await expect(actions.bindCredential(credentialItem, credential)).resolves.toBe('conflict');
 		expect(updateWorkflow).toHaveBeenCalledTimes(2);
 		expect(onSaved).not.toHaveBeenCalled();
+		expect(actions.pendingApplyCount.value).toBe(0);
+		expect(actions.getPendingCredential(credentialItem.id)).toEqual(credential);
 	});
 
 	it('returns error when the workflow fetch fails', async () => {

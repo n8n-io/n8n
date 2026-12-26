@@ -21,8 +21,6 @@ export type { QueryResult, SQLiteParam };
  * @param sql - The SQL statement to execute
  */
 export async function exec(state: DataWorkerState, sql: string): Promise<void> {
-	console.log('[DataWorker] Executing:', sql.substring(0, 100) + (sql.length > 100 ? '...' : ''));
-
 	if (!state.sqlite3 || state.db === null) {
 		throw new Error('[DataWorker] Database not initialized');
 	}
@@ -37,7 +35,6 @@ export async function exec(state: DataWorkerState, sql: string): Promise<void> {
  * @returns Query result with columns and rows
  */
 export async function query(state: DataWorkerState, sql: string): Promise<QueryResult> {
-	console.log('[DataWorker] Querying:', sql.substring(0, 100) + (sql.length > 100 ? '...' : ''));
 	return await queryWithParams(state, sql);
 }
 
@@ -153,8 +150,6 @@ export async function withTrx<T>(state: DataWorkerState, fn: () => Promise<T>): 
  * @param state - The data worker state
  */
 export async function close(state: DataWorkerState): Promise<void> {
-	console.log('[DataWorker] Closing database...');
-
 	if (state.sqlite3 && state.db !== null) {
 		await state.sqlite3.close(state.db);
 		state.db = null;
@@ -164,8 +159,4 @@ export async function close(state: DataWorkerState): Promise<void> {
 		await state.vfs.close();
 		state.vfs = null;
 	}
-
-	state.initialized = false;
-
-	console.log('[DataWorker] Database closed');
 }

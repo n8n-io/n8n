@@ -1,5 +1,5 @@
 /** Short previews of row values and filters for approval cards. */
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import type { filterSchema } from './schemas';
 

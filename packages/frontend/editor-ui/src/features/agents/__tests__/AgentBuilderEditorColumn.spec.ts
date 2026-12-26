@@ -8,16 +8,21 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs';
 import type { AgentJsonConfig, AgentResource } from '../types';
-import type {
-	SetupTask,
-	SetupTaskId,
-} from '../components/AgentSetupTasks/agentSetupTasks.registry';
-import AgentSetupTasks from '../components/AgentSetupTasks/AgentSetupTasks.vue';
+import type { KnowledgeStorageSummary } from '@/features/shared/knowledge/knowledgeStorage';
 import AgentTestButton from '../components/AgentTestButton.vue';
 
 const track = vi.fn();
 const triggerRedesignEnabled = vi.hoisted(() => ({ value: false }));
 const capabilitiesSubSectionsEnabled = vi.hoisted(() => ({ value: false }));
+// The Quality tab reads the comparison and gold case stores. These tests cover the column only.
+vi.mock('../components/AgentQualitySection.vue', () => ({
+	default: {
+		name: 'AgentQualitySection',
+		template: '<div />',
+		props: ['projectId', 'agentId', 'agentName', 'config'],
+	},
+}));
+
 vi.mock('../composables/useAgentCapabilitiesSubSectionsFlag', async () => {
 	const { computed } = await import('vue');
 	return {
@@ -61,7 +66,9 @@ vi.mock('vue-router', async (importOriginal) => {
 	return { ...actual, useRoute: () => ({ params: {} }) };
 });
 
-vi.mock('@n8n/design-system', () => ({
+vi.mock('@n8n/design-system', async (importOriginal) => ({
+	N8nItem: (await importOriginal<typeof import('@n8n/design-system')>()).N8nItem,
+	N8nItemGroup: (await importOriginal<typeof import('@n8n/design-system')>()).N8nItemGroup,
 	N8nActionDropdown: {
 		template: '<div data-testid="stub-action-dropdown"><slot name="activator" /></div>',
 		props: ['items', 'placement'],
@@ -72,11 +79,6 @@ vi.mock('@n8n/design-system', () => ({
 			'<button :disabled="disabled" :data-variant="variant" :data-icon="icon" @click="$emit(\'click\', $event)">{{ label }}<slot /></button>',
 		props: ['disabled', 'variant', 'icon', 'label'],
 		emits: ['click'],
-	},
-	N8nCard: {
-		name: 'N8nCard',
-		template: '<div v-bind="$attrs"><slot /></div>',
-		props: ['hoverable'],
 	},
 	N8nDialog: {
 		template: '<div v-if="open"><slot /></div>',
@@ -167,13 +169,21 @@ vi.mock('../components/AgentFilesPanel.vue', () => ({
 	default: {
 		name: 'AgentFilesPanel',
 		template: '<div data-testid="agent-files-panel" />',
-		props: ['agentId', 'files', 'disabled', 'loading', 'uploading', 'deletingFileId'],
+		props: [
+			'agentId',
+			'files',
+			'disabled',
+			'loading',
+			'uploading',
+			'deletingFileId',
+			'uploadDisabledReason',
+		],
 		emits: ['upload-files', 'delete-file'],
 	},
 }));
 
 const collectionsEnabled = vi.hoisted(() => ({ value: false }));
-vi.mock('@/features/shared/knowledge/useIsCollectionsEnabled', async () => {
+vi.mock('@/features/shared/knowledge/useCollectionsAvailability', async () => {
 	const { computed } = await import('vue');
 	return { useIsCollectionsEnabled: () => computed(() => collectionsEnabled.value) };
 });
@@ -186,10 +196,19 @@ vi.mock('../components/AgentKnowledgeCollectionsPanel.vue', () => ({
 			'projectId',
 			'agentId',
 			'agentName',
-			'agentUnsaved',
-			'ensureAgentPersisted',
+			'collections',
+			'loading',
 			'disabled',
+			'addDisabledReason',
 		],
+	},
+}));
+
+vi.mock('../components/AgentKnowledgeStorageNotice.vue', () => ({
+	default: {
+		name: 'AgentKnowledgeStorageNotice',
+		props: ['state', 'ownBytes', 'collectionsBytes', 'usedBytes', 'limitBytes', 'filesOnly'],
+		template: '<div :data-test-id="`agent-storage-${state}`" />',
 	},
 }));
 
@@ -292,9 +311,8 @@ async function mountColumn(
 		agentUnsaved: boolean;
 		ensureAgentPersisted: () => Promise<void>;
 		humanReviewEnabled: boolean;
-		tasks: Array<SetupTask<SetupTaskId>>;
-		hidePreviewButton: boolean;
 		traceCollectionAllowed: boolean;
+		knowledgeStorage: KnowledgeStorageSummary;
 	}> = {},
 ) {
 	const { default: AgentBuilderEditorColumn } = await import(
@@ -336,14 +354,22 @@ async function mountColumn(
 			agentFiles: [],
 			agentFilesLoading: false,
 			agentFilesUploading: false,
+			agentCollections: [],
+			agentCollectionsLoading: false,
+			knowledgeStorage: overrides.knowledgeStorage ?? {
+				state: 'ok',
+				ownBytes: 0,
+				collectionsBytes: 0,
+				usedBytes: 0,
+				limitBytes: 100,
+				availableBytes: 100,
+			},
 			loadAgentFileContent: vi.fn(),
 			knowledgeBaseEnabled: overrides.knowledgeBaseEnabled ?? true,
 			appliedSkills: [],
 			connectedTriggers: [],
 			canEditAgent: overrides.canEditAgent ?? true,
 			isPreviewOpen: overrides.isPreviewOpen,
-			tasks: overrides.tasks,
-			hidePreviewButton: overrides.hidePreviewButton,
 			executionsDescription: '',
 		},
 		global: {
@@ -358,7 +384,6 @@ async function mountColumn(
 					props: ['showModel', 'showInstructions'],
 					emits: ['update:config'],
 				},
-				AgentSetupTasks: true,
 				AgentAdvancedPanel: true,
 				AgentTraceCollectionPanel: {
 					name: 'AgentTraceCollectionPanel',
@@ -548,35 +573,6 @@ describe('AgentBuilderEditorColumn', () => {
 		});
 	});
 
-	it('places setup tasks beside Test Agent and forwards task actions', async () => {
-		const task: SetupTask<SetupTaskId> = {
-			id: 'add-tool',
-			titleKey: 'agents.builder.setupTasks.addTool',
-			required: false,
-			state: 'todo',
-			visible: true,
-			action: { labelKey: 'agents.builder.setupTasks.addTool', target: { kind: 'tool' } },
-		};
-		const wrapper = await mountColumn({ tasks: [task] });
-		const actions = wrapper.get('[data-testid="agent-identity-actions"]');
-		const setupTasks = actions.getComponent(AgentSetupTasks);
-		expect(setupTasks.props('agentId')).toBe('agent-1');
-		expect(setupTasks.props('tasks')).toEqual([task]);
-		expect(actions.find('[data-testid="agent-header-preview-btn"]').exists()).toBe(true);
-
-		setupTasks.vm.$emit('action', task);
-		expect(wrapper.emitted('setup-task-action')).toEqual([[task]]);
-
-		await wrapper.setProps({ hidePreviewButton: true });
-		expect(actions.findComponent(AgentSetupTasks).exists()).toBe(true);
-		expect(actions.find('[data-testid="agent-header-preview-btn"]').exists()).toBe(false);
-
-		await wrapper.setProps({ tasks: undefined });
-		expect(actions.findComponent(AgentSetupTasks).exists()).toBe(false);
-		await wrapper.setProps({ tasks: [] });
-		expect(actions.findComponent(AgentSetupTasks).exists()).toBe(false);
-	});
-
 	it.each([
 		['agent', 'build'],
 		['sessions', 'sessions'],
@@ -636,7 +632,7 @@ describe('AgentBuilderEditorColumn', () => {
 		});
 		const previewButton = wrapper.find('[data-testid="agent-header-preview-btn"]');
 
-		expect(previewButton.attributes('disabled')).toBeDefined();
+		expect(previewButton.element).toBeDisabled();
 		expect(wrapper.find('[data-testid="stub-tooltip"]').attributes('data-disabled')).toBe('false');
 		expect(wrapper.find('[data-testid="stub-tooltip"]').attributes('data-content')).toBe(
 			'agents.builder.preview.disabledTooltip',
@@ -662,22 +658,28 @@ describe('AgentBuilderEditorColumn', () => {
 		expect(wrapper.emitted('open-preview')).toBeUndefined();
 	});
 
-	it('shows the outlined test action beside the Agent title', async () => {
+	it('shows the solid test action beside the Agent title in standalone mode and outlined in artifact mode', async () => {
 		const wrapper = await mountColumn();
 		const titleRow = wrapper.get('[data-testid="agent-builder-identity-header"]');
 		expect(titleRow.find('[data-testid="agent-identity-header"]').exists()).toBe(true);
 		expect(
 			titleRow.get('[data-testid="agent-header-preview-btn"]').attributes('data-variant'),
+		).toBe('solid');
+
+		await wrapper.setProps({ artifactMode: true });
+		expect(
+			titleRow.get('[data-testid="agent-header-preview-btn"]').attributes('data-variant'),
 		).toBe('outline');
 	});
 
-	it('keeps initialization, programmatic tab changes, and Evals telemetry silent', async () => {
+	it('keeps initialization, programmatic tab changes, and Evals and Quality telemetry silent', async () => {
 		const wrapper = await mountColumn({ activeMainTab: 'knowledge' });
 		await wrapper.setProps({ activeMainTab: 'settings' });
 		wrapper.getComponent({ name: 'N8nTabs' }).vm.$emit('update:modelValue', 'evals');
+		wrapper.getComponent({ name: 'N8nTabs' }).vm.$emit('update:modelValue', 'quality');
 
 		expect(track).not.toHaveBeenCalled();
-		expect(wrapper.emitted('update:activeMainTab')).toEqual([['evals']]);
+		expect(wrapper.emitted('update:activeMainTab')).toEqual([['evals'], ['quality']]);
 	});
 
 	it('renders Build, Knowledge, Sessions, and Settings tabs without Raw', async () => {
@@ -737,6 +739,7 @@ describe('AgentBuilderEditorColumn', () => {
 		['sessions', 'agent-sessions-tab-content'],
 		['settings', 'agent-settings-tab-content'],
 		['evals', 'agent-evals-tab-content'],
+		['quality', 'agent-quality-tab-content'],
 	] as const)('renders the %s tab through the shared tab panel', async (activeMainTab, testId) => {
 		const wrapper = await mountColumn({ activeMainTab });
 
@@ -802,6 +805,18 @@ describe('AgentBuilderEditorColumn', () => {
 		expect(section.props('agentId')).toBe('agent-1');
 	});
 
+	it('gives the quality section the agent and its config, and passes its config changes on', async () => {
+		const wrapper = await mountColumn({ activeMainTab: 'quality' });
+		const section = wrapper.getComponent({ name: 'AgentQualitySection' });
+
+		expect(section.props('projectId')).toBe('project-1');
+		expect(section.props('agentId')).toBe('agent-1');
+
+		section.vm.$emit('update:config', { model: 'openai/gpt-4o' });
+
+		expect(wrapper.emitted('update:config')).toEqual([[{ model: 'openai/gpt-4o' }]]);
+	});
+
 	it('uses embedded session list spacing inside the Sessions tab panel', async () => {
 		const wrapper = await mountColumn({ activeMainTab: 'sessions' });
 
@@ -830,26 +845,90 @@ describe('AgentBuilderEditorColumn', () => {
 		).toBe('agents.builder.files.titleTooltip');
 	});
 
+	it('leaves Files and Collections open while the agent has storage left', async () => {
+		collectionsEnabled.value = true;
+		const wrapper = await mountColumn({ activeMainTab: 'knowledge' });
+
+		expect(wrapper.find('[data-test-id="agent-storage-ok"]').exists()).toBe(true);
+		expect(wrapper.findComponent({ name: 'AgentFilesPanel' }).props('uploadDisabledReason')).toBe(
+			undefined,
+		);
+		expect(
+			wrapper.findComponent({ name: 'AgentKnowledgeCollectionsPanel' }).props('addDisabledReason'),
+		).toBe(undefined);
+	});
+
+	it('shows the warning but leaves adding open when the agent is near its limit', async () => {
+		collectionsEnabled.value = true;
+		const wrapper = await mountColumn({
+			activeMainTab: 'knowledge',
+			knowledgeStorage: {
+				state: 'near',
+				ownBytes: 0,
+				collectionsBytes: 0,
+				usedBytes: 95,
+				limitBytes: 100,
+				availableBytes: 5,
+			},
+		});
+
+		expect(wrapper.find('[data-test-id="agent-storage-near"]').exists()).toBe(true);
+		expect(wrapper.findComponent({ name: 'AgentFilesPanel' }).props('uploadDisabledReason')).toBe(
+			undefined,
+		);
+		expect(
+			wrapper.findComponent({ name: 'AgentKnowledgeCollectionsPanel' }).props('addDisabledReason'),
+		).toBe(undefined);
+	});
+
 	it.each([
-		{ agentUnsaved: false, ensureAgentPersisted: undefined },
-		{ agentUnsaved: true, ensureAgentPersisted: vi.fn(async () => {}) },
+		{ state: 'near' as const, usedBytes: 100 },
+		{ state: 'over' as const, usedBytes: 101 },
 	])(
+		'disables adding files and collections, and shows the notice, at $usedBytes of 100 bytes',
+		async ({ state, usedBytes }) => {
+			collectionsEnabled.value = true;
+			const wrapper = await mountColumn({
+				activeMainTab: 'knowledge',
+				knowledgeStorage: {
+					state,
+					ownBytes: 0,
+					collectionsBytes: 0,
+					usedBytes,
+					limitBytes: 100,
+					availableBytes: Math.max(0, 100 - usedBytes),
+				},
+			});
+
+			expect(wrapper.find(`[data-test-id="agent-storage-${state}"]`).exists()).toBe(true);
+			expect(wrapper.findComponent({ name: 'AgentFilesPanel' }).props('uploadDisabledReason')).toBe(
+				'agents.builder.storage.addDisabled',
+			);
+			expect(
+				wrapper
+					.findComponent({ name: 'AgentKnowledgeCollectionsPanel' })
+					.props('addDisabledReason'),
+			).toBe('agents.builder.storage.addDisabled');
+		},
+	);
+
+	it.each([{ agentUnsaved: false }, { agentUnsaved: true }])(
 		'shows the collections panel on the Knowledge tab when agentUnsaved is $agentUnsaved',
-		async ({ agentUnsaved, ensureAgentPersisted }) => {
+		async ({ agentUnsaved }) => {
 			collectionsEnabled.value = true;
 			const wrapper = await mountColumn({
 				activeMainTab: 'knowledge',
 				agentUnsaved,
-				ensureAgentPersisted,
 			});
 
 			expect(wrapper.findComponent({ name: 'AgentKnowledgeCollectionsPanel' }).props()).toEqual({
 				projectId: 'project-1',
 				agentId: 'agent-1',
 				agentName: 'Agent',
-				agentUnsaved,
-				ensureAgentPersisted,
+				collections: [],
+				loading: false,
 				disabled: false,
+				addDisabledReason: undefined,
 			});
 		},
 	);
@@ -977,6 +1056,14 @@ describe('AgentBuilderEditorColumn', () => {
 		},
 	);
 
+	it('keeps the test button beside the avatar and omits it from Triggers when trigger redesign is enabled', async () => {
+		triggerRedesignEnabled.value = true;
+		const wrapper = await mountColumn({ agent: { isRunnable: true } as AgentResource });
+
+		expect(wrapper.find('[data-testid="agent-header-preview-btn"]').exists()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-triggers-preview-chat-button"]').exists()).toBe(false);
+	});
+
 	it('renders the episodic memory row on the Agent tab', async function rendersMemoryOnAgentTab() {
 		const wrapper = await mountColumn();
 
@@ -1065,8 +1152,9 @@ describe('AgentBuilderEditorColumn', () => {
 		});
 		await flushPromises();
 
-		const panel = wrapper.findComponent({ name: 'AgentTraceCollectionPanel' });
-		expect(panel.exists()).toBe(true);
+		const group = wrapper.get('[data-testid="agent-settings-card"]');
+		const panel = group.getComponent({ name: 'AgentTraceCollectionPanel' });
+		expect(panel.attributes('data-testid')).toBe('agent-trace-collection-card');
 		expect(panel.props()).toMatchObject({
 			projectId: 'project-1',
 			agentId: 'agent-1',
@@ -1082,6 +1170,7 @@ describe('AgentBuilderEditorColumn', () => {
 		const wrapper = await mountColumn({ activeMainTab: 'settings' });
 		await flushPromises();
 
+		expect(wrapper.find('[data-testid="agent-settings-card"]').exists()).toBe(false);
 		expect(wrapper.findComponent({ name: 'AgentTraceCollectionPanel' }).exists()).toBe(false);
 	});
 

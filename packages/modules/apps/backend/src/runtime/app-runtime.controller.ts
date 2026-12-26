@@ -115,7 +115,7 @@ async function run(handler: RequestHandler, req: Request, res: Response) {
 }
 
 function parse<T>(
-	schema: { safeParse(value: unknown): z.SafeParseReturnType<unknown, T> },
+	schema: { safeParse(value: unknown): z.ZodSafeParseResult<T> },
 	value: unknown,
 	message: string,
 ): T {
@@ -409,7 +409,7 @@ export class AppRuntimeController {
 	}
 
 	private async servedVersion(app: App, versionId: string | null): Promise<AppVersion> {
-		const version = versionId ? await this.versions.findVersionById(versionId) : null;
+		const version = versionId ? await this.versions.findVersionById(versionId, {}) : null;
 		if (!version || version.appId !== app.id) {
 			throw new AppRuntimeError(404, 'app_not_found', 'App not found.');
 		}
@@ -494,6 +494,7 @@ export class AppRuntimeController {
 
 	/**
 	 * Refusals answer as JSON before the stream opens. Failures inside the run become SSE `error` events.
+	 * A turn that n8n refuses for lack of room after the stream opened ends with a busy `error` event.
 	 * The turn slot is held until the run stops, including after the visitor disconnects.
 	 */
 	private async stream(res: Response, prepare: (signal: AbortSignal) => AgentTurnRequest) {
@@ -514,6 +515,8 @@ export class AppRuntimeController {
 				return;
 			}
 			await this.sendEvents(res, turn);
+			// n8n had no room for the turn, so it did not run either.
+			if (turn.refused?.()) slot?.refund();
 		} finally {
 			slot?.release();
 		}

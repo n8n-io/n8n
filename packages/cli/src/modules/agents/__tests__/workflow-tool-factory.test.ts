@@ -94,7 +94,7 @@ function makeContext(foundWorkflow: WorkflowEntity | null): WorkflowToolContext 
 	};
 }
 
-const DRAFT_LOAD_OPTIONS = { usePublishedVersion: false };
+const DRAFT_LOAD_OPTIONS = { usePublishedVersion: false, includeCrossProjectCallable: true };
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -164,7 +164,7 @@ describe('resolveWorkflowTool() — metadata attachment', () => {
 		expect(context.workflowLoader.loadWorkflow).toHaveBeenCalledWith(
 			'project-1',
 			{ workflowName: 'Published Workflow' },
-			{ usePublishedVersion: true },
+			{ usePublishedVersion: true, includeCrossProjectCallable: true },
 		);
 	});
 
@@ -292,9 +292,11 @@ describe('resolveWorkflowTool() — metadata attachment', () => {
 		);
 		expect(loadWorkflow).toHaveBeenNthCalledWith(2, 'project-1', expectedReference, {
 			usePublishedVersion: false,
+			includeCrossProjectCallable: true,
 		});
 		expect(loadWorkflow).toHaveBeenNthCalledWith(3, 'project-1', expectedReference, {
 			usePublishedVersion: false,
+			includeCrossProjectCallable: true,
 		});
 		expect(context.workflowRunner.run).toHaveBeenNthCalledWith(
 			1,
@@ -489,10 +491,30 @@ describe('findWorkflowToolWorkflows', () => {
 			'project-1',
 			['wf-a'],
 			['Legacy Workflow'],
+			false,
 		);
 		expect(result.get('wf-a')).toBe(renamedWorkflow);
 		expect(result.has('Old Workflow Name')).toBe(false);
 		expect(result.get('Legacy Workflow')).toBe(legacyWorkflow);
+	});
+
+	it('forwards includeCrossProjectCallable to the repository lookup', async () => {
+		const workflowRepository = mock<WorkflowRepository>();
+		workflowRepository.findManyByAgentToolReferences.mockResolvedValue([]);
+
+		await findWorkflowToolWorkflows(
+			workflowRepository,
+			[{ type: 'workflow', workflowId: 'wf-a', workflow: 'Workflow A' }],
+			'project-1',
+			true,
+		);
+
+		expect(workflowRepository.findManyByAgentToolReferences).toHaveBeenCalledWith(
+			'project-1',
+			['wf-a'],
+			[],
+			true,
+		);
 	});
 });
 

@@ -2,8 +2,7 @@ import type { RuntimeSkillSource } from '@n8n/agents';
 import type { InstanceAiPromptConfiguration } from '@n8n/api-types';
 import { UnexpectedError, UserError } from '@n8n/errors';
 
-import { CONCISE_COMMUNICATION_STYLE_SECTION } from '../agent/communication-style.prompt';
-import { createSystemPromptRenderer, getSystemPrompt } from '../agent/system-prompt';
+import { getSystemPrompt } from '../agent/system-prompt';
 import type { SkillVariant } from '../skills/skill-variants';
 
 export interface PromptProfile {
@@ -13,21 +12,14 @@ export interface PromptProfile {
 }
 
 export const DEFAULT_PROMPT_VERSION = 'default@1';
-export const CONCISE_PROMPT_VERSION = 'concise@1';
 
 const SYSTEM_PROMPT_VERSION = 'instance-agent@1';
-const CONCISE_SYSTEM_PROMPT_VERSION = 'instance-agent-concise@1';
 
 /** Published versions are immutable. Add a new entry to change a profile. */
 export const INSTANCE_AI_PROMPT_PROFILES: readonly PromptProfile[] = [
 	{
 		version: DEFAULT_PROMPT_VERSION,
 		systemPromptVersion: SYSTEM_PROMPT_VERSION,
-		variants: [],
-	},
-	{
-		version: CONCISE_PROMPT_VERSION,
-		systemPromptVersion: CONCISE_SYSTEM_PROMPT_VERSION,
 		variants: [],
 	},
 ];
@@ -77,7 +69,6 @@ export function describePromptProfile(
 
 const systemPrompts = new Map<string, typeof getSystemPrompt>([
 	[SYSTEM_PROMPT_VERSION, getSystemPrompt],
-	[CONCISE_SYSTEM_PROMPT_VERSION, createSystemPromptRenderer(CONCISE_COMMUNICATION_STYLE_SECTION)],
 ]);
 
 export function getVersionedSystemPrompt(

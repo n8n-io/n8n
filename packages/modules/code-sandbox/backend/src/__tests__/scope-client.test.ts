@@ -6,8 +6,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { mock } from 'vitest-mock-extended';
 
 import type { CodeSandboxClient } from '../code-sandbox-client';
-import { CodeSandboxesFullError, ScopeClient, type SandboxOptions } from '../scope-client';
+import {
+	CodeSandboxesFullError,
+	ScopeClient,
+	type CodeTask,
+	type SandboxOptions,
+} from '../scope-client';
 import type { ScopeKey } from '../scope-key';
+import { TaskMetrics } from '../task-metrics';
 import type { CodeTaskDone } from '../task-outcome';
 
 vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn() }));
@@ -19,6 +25,7 @@ function deferred<T>() {
 }
 
 describe('ScopeClient', () => {
+	const limits = { maxConcurrency: 2, memoryMb: 512, idleTimeoutMs: 60_000 };
 	const scopeKey: ScopeKey = { value: 'e:42', singleUse: false };
 	const options: SandboxOptions = {
 		runtime: 'n8n-js',
@@ -26,7 +33,7 @@ describe('ScopeClient', () => {
 		maxConcurrency: 2,
 		memoryMb: 512,
 	};
-	const task = { taskId: 't1', taskInput: Buffer.from('{}') };
+	let task: CodeTask;
 	const done: CodeTaskDone = {
 		type: 'done',
 		result: {
@@ -43,12 +50,14 @@ describe('ScopeClient', () => {
 	let logger: ReturnType<typeof mockLogger>;
 
 	beforeEach(() => {
+		task = { taskId: 't1', taskInput: Buffer.from('{}'), metrics: new TaskMetrics() };
 		client = mock<CodeSandboxClient>();
 		client.getOrCreateSandbox.mockImplementation(async ({ name }) => ({
 			id: `sbx-${name}`,
 			name,
 			created: true,
 			state: 'ready',
+			limits,
 		}));
 		logger = mockLogger();
 		scopeClient = new ScopeClient(
@@ -162,6 +171,7 @@ describe('ScopeClient', () => {
 			name: 'n',
 			created: false,
 			state: 'ready',
+			limits,
 		});
 		otherProcess.runTask.mockResolvedValue(done);
 		client.runTask.mockResolvedValue(done);
@@ -234,9 +244,9 @@ describe('ScopeClient', () => {
 	it('lets a concurrent task create the sandbox again instead of reusing the dead id', async () => {
 		const recreate = deferred<Awaited<ReturnType<CodeSandboxClient['getOrCreateSandbox']>>>();
 		client.getOrCreateSandbox
-			.mockResolvedValueOnce({ id: 'sbx-dead', name: 'n', created: true, state: 'ready' })
+			.mockResolvedValueOnce({ id: 'sbx-dead', name: 'n', created: true, state: 'ready', limits })
 			.mockReturnValueOnce(recreate.promise)
-			.mockResolvedValue({ id: 'sbx-new', name: 'n', created: false, state: 'ready' });
+			.mockResolvedValue({ id: 'sbx-new', name: 'n', created: false, state: 'ready', limits });
 		client.runTask
 			.mockRejectedValueOnce(new SandboxServiceError('gone', 404))
 			.mockResolvedValue(done);
@@ -247,7 +257,7 @@ describe('ScopeClient', () => {
 		await vi.waitFor(() => expect(client.getOrCreateSandbox).toHaveBeenCalledTimes(3));
 
 		expect(client.runTask).toHaveBeenCalledTimes(1);
-		recreate.resolve({ id: 'sbx-new', name: 'n', created: true, state: 'ready' });
+		recreate.resolve({ id: 'sbx-new', name: 'n', created: true, state: 'ready', limits });
 		await Promise.all([first, second]);
 		expect(client.runTask.mock.calls.slice(1).map(([sandboxId]) => sandboxId)).toEqual([
 			'sbx-new',

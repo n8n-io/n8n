@@ -12,7 +12,7 @@ import { Container, Service } from '@n8n/di';
 
 import type { ProtectedResource, ResourcePrincipal, ResourceUser } from '@n8n/inbound-auth';
 import { UrlService } from '@n8n/backend-services';
-import { SkillsGate, SkillSyncFlagGate } from '@/modules/skills';
+import { SkillsGate, SkillSyncGate } from '@/modules/skills';
 
 import {
 	ACTIVITY_LOG_TOOLS,
@@ -123,9 +123,7 @@ export class McpProtectedResource implements ProtectedResource {
 		const instanceContextAvailable =
 			this.moduleRegistry.isActive('instance-ai') && this.globalConfig.activityLog.enabled;
 
-		// Consent has no user, so it reads only the instance part of the Skill Sync gate. A user
-		// without the Skill Sync flag still sees the source tools here and gets none of them.
-		const skillSourcesAvailable = Container.get(SkillSyncFlagGate).isAvailable;
+		const skillSourcesAvailable = Container.get(SkillSyncGate).isEnabled;
 		const workflowFormsAvailable =
 			this.mcpConfig.workflowFormsEnabled && this.globalConfig.endpoints.mcpAppsEnabled;
 

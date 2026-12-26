@@ -8,7 +8,7 @@
  */
 import { convertArrayToReadableStream, MockLanguageModelV3 } from 'ai/test';
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { chunksOfType, collectStreamChunks } from './helpers';
 import { Agent, Tool } from '../../index';

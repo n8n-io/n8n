@@ -9,7 +9,8 @@ import {
 /**
  * Holds the `KnowledgeCollectionUsage` of the agents module, which registers it on init.
  * Services that the container creates before then still get a working instance. Until
- * the registration (the agents module is off), no agent uses a collection.
+ * the registration (the agents module is off), no agent uses a collection and Agents
+ * count as off.
  */
 @Service()
 export class KnowledgeCollectionUsageProxy extends KnowledgeCollectionUsage {
@@ -27,5 +28,10 @@ export class KnowledgeCollectionUsageProxy extends KnowledgeCollectionUsage {
 	async findAgents(agentIds: string[], ctx: OperationContext): Promise<KnowledgeCollectionAgent[]> {
 		if (!this.impl || agentIds.length === 0) return [];
 		return await this.impl.findAgents(agentIds, ctx);
+	}
+
+	async isAgentsEnabled(): Promise<boolean> {
+		if (!this.impl) return false;
+		return await this.impl.isAgentsEnabled();
 	}
 }

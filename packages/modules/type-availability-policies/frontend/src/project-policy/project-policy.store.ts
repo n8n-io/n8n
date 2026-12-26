@@ -111,6 +111,10 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 		POLICY_KINDS.every((kind) => state.policies[kind]?.rules.length === 0),
 	);
 
+	const saving = computed(() =>
+		POLICY_KINDS.some((kind) => state.pendingAccess[kind].pending.size > 0),
+	);
+
 	/**
 	 * The ids of the project `allow` rules that cannot apply because the instance restricts what they
 	 * allow, one entry per rule: rules of two attached documents can share an id.
@@ -139,6 +143,7 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 		isCurrent: state.isCurrent,
 		open,
 		followsInstance,
+		saving,
 		blockedAllowRuleIds,
 	};
 });

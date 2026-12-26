@@ -1,9 +1,9 @@
 import { agentSkillSchema } from '@n8n/api-types';
 import { z } from 'zod';
 
-import { serializedSkillSchema } from './skill.schema';
+import { skillIdSchema, type SkillPlacement } from './skill.schema';
 
-export const snapshotVersionIdSchema = z.string().uuid().toLowerCase();
+export const snapshotVersionIdSchema = z.guid().toLowerCase();
 
 export const serializedSkillSnapshotSchema = z
 	.object({
@@ -14,17 +14,25 @@ export const serializedSkillSnapshotSchema = z
 				'Snapshot names must not have leading or trailing whitespace',
 			),
 		}),
-		frontmatter: serializedSkillSchema.shape.frontmatter,
+		frontmatter: z.record(z.string(), z.unknown()).nullable(),
 	})
 	.strict();
 
-export const serializedVersionedSkillSchema = serializedSkillSchema
-	.pick({ id: true, scope: true })
-	.extend({
+export const skillContentSchema = z.strictObject({
+	snapshots: z.array(serializedSkillSnapshotSchema).min(1),
+});
+export const skillMetadataSchema = z
+	.object({
+		id: skillIdSchema,
 		currentVersionId: snapshotVersionIdSchema.optional(),
-		snapshots: z.array(serializedSkillSnapshotSchema).min(1),
+		// If the switches are absent, import keeps the destination values.
+		availableToAssistant: z.boolean().optional(),
+		availableToMCP: z.boolean().optional(),
 	})
-	.strict()
+	.strict();
+
+export const serializedVersionedSkillSchema = skillMetadataSchema
+	.extend(skillContentSchema.shape)
 	.superRefine((skill, ctx) => {
 		const ids = new Set<string>();
 		for (const [index, snapshot] of skill.snapshots.entries()) {
@@ -49,4 +57,14 @@ export const serializedVersionedSkillSchema = serializedSkillSchema
 /** versionId is originVersionId ?? id, matched within the destination Skill. */
 export type SerializedSkillSnapshot = z.infer<typeof serializedSkillSnapshotSchema>;
 /** Followers and direct selections need currentVersionId. Pins alone do not. */
-export type SerializedVersionedSkill = z.infer<typeof serializedVersionedSkillSchema>;
+export type SerializedSkillFiles = z.infer<typeof serializedVersionedSkillSchema>;
+export type SerializedVersionedSkill = SerializedSkillFiles & SkillPlacement;
+
+/** A package with only pinned references has no current snapshot. */
+export function packageSkillName({
+	snapshots,
+	currentVersionId,
+}: Pick<SerializedVersionedSkill, 'snapshots' | 'currentVersionId'>): string {
+	const current = snapshots.find(({ versionId }) => versionId === currentVersionId);
+	return (current ?? snapshots[0]).skill.name;
+}

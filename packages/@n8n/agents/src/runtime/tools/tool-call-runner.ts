@@ -157,7 +157,7 @@ export class ToolCallRunner {
 			} catch {
 				return { outcome: 'retryable-error' };
 			}
-			return this.buildCancelledOutcome(params, resumeData.message);
+			return this.buildCancelledOutcome(params, builtTool, resumeData.message);
 		}
 
 		if (params.countToolCall ?? true) {
@@ -252,6 +252,7 @@ export class ToolCallRunner {
 				this.deps.onCancelled();
 				return this.buildCancelledOutcome(
 					params,
+					builtTool,
 					'Run aborted',
 					'[Tool call canceled because the run stopped]',
 				);
@@ -414,6 +415,7 @@ export class ToolCallRunner {
 	/** Record a cancelled tool call (user declined / cancelled) and build its outcome. */
 	private buildCancelledOutcome(
 		params: ProcessToolCallParams,
+		builtTool: BuiltTool,
 		userMessage: string,
 		modelOutput = `[Tool call cancelled. User said: "${userMessage}"]`,
 	): ToolCallOutcome {
@@ -428,7 +430,14 @@ export class ToolCallRunner {
 		list.setToolCallResult(toolCallId, modelOutput, { canceled: true });
 		return {
 			outcome: 'cancelled',
-			toolEntry: { tool: toolName, input, output: modelOutput, transformed: false, canceled: true },
+			toolEntry: {
+				tool: toolName,
+				...(builtTool.name !== toolName ? { dispatchedTool: builtTool.name } : {}),
+				input,
+				output: modelOutput,
+				transformed: false,
+				canceled: true,
+			},
 			modelOutput,
 			userMessage,
 			canceled: true,
@@ -522,7 +531,10 @@ export class ToolCallRunner {
 					const interceptor = this.deps.toolCallInterceptor;
 					// Guard the result the model receives, also when an interceptor replaces it.
 					const result = interceptor
-						? await interceptor({ tool: builtTool, toolCallId, input }, run)
+						? await interceptor(
+								{ tool: builtTool, toolCallId, input, ...(abortSignal ? { abortSignal } : {}) },
+								run,
+							)
 						: await run();
 					// Final result only: a call that suspended reports once,
 					// after resume. The after-stage check runs inside the span
@@ -646,6 +658,7 @@ export class ToolCallRunner {
 			outcome: 'success',
 			toolEntry: {
 				tool: toolName,
+				...(builtTool.name !== toolName ? { dispatchedTool: builtTool.name } : {}),
 				input,
 				output: toolResult,
 				transformed: !!builtTool.toModelOutput,

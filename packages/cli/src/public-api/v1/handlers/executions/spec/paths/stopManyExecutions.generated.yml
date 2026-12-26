@@ -37,12 +37,12 @@ requestBody:
           startedAfter:
             type: string
             format: date-time
-            description: Only stop executions that started after this time.
+            description: Only stop executions that started after this time
             example: 2024-01-01T00:00:00.000Z
           startedBefore:
             type: string
             format: date-time
-            description: Only stop executions that started before this time.
+            description: Only stop executions that started before this time
             example: 2024-12-31T23:59:59.999Z
         required:
           - status

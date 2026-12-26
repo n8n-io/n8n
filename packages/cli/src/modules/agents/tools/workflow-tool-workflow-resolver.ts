@@ -9,6 +9,7 @@ export async function findWorkflowToolWorkflows(
 	workflowRepository: WorkflowRepository,
 	refs: AgentJsonWorkflowToolConfig[],
 	projectId: string,
+	includeCrossProjectCallable: boolean = false,
 ): Promise<Map<string, WorkflowEntity>> {
 	if (refs.length === 0) return new Map();
 
@@ -23,6 +24,7 @@ export async function findWorkflowToolWorkflows(
 		projectId,
 		workflowIds,
 		legacyWorkflowNames,
+		includeCrossProjectCallable,
 	);
 	const workflowsByReference = new Map<string, WorkflowEntity>();
 	const requestedIds = new Set(workflowIds);
@@ -58,11 +60,17 @@ export async function findWorkflowToolWorkflow(
 	workflowRepository: WorkflowRepository,
 	ref: AgentJsonWorkflowToolConfig,
 	projectId: string,
+	includeCrossProjectCallable: boolean = false,
 ): Promise<WorkflowEntity | null> {
-	return await workflowRepository.findOneByAgentToolReference(projectId, {
-		workflowName: ref.workflow,
-		...(ref.workflowId !== undefined ? { workflowId: ref.workflowId } : {}),
-	});
+	return await workflowRepository.findOneByAgentToolReference(
+		projectId,
+		{
+			workflowName: ref.workflow,
+			...(ref.workflowId !== undefined ? { workflowId: ref.workflowId } : {}),
+		},
+		{},
+		includeCrossProjectCallable,
+	);
 }
 
 /**

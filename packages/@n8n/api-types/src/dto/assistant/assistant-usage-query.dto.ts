@@ -4,7 +4,7 @@ import { StrictTimeZoneSchema } from '../../schemas/timezone.schema';
 import { Z } from '../../zod-class';
 import { createTakeValidator, paginationSchema } from '../pagination/pagination.dto';
 
-export const ASSISTANT_USAGE_USERS_SORT_OPTIONS = [
+export const ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS = [
 	'conversations:asc',
 	'conversations:desc',
 	'messages:asc',
@@ -17,6 +17,12 @@ export const ASSISTANT_USAGE_USERS_SORT_OPTIONS = [
 	'dataTablesCreated:desc',
 	'tokens:asc',
 	'tokens:desc',
+] as const;
+
+export type AssistantUsageProjectsSortBy = (typeof ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS)[number];
+
+export const ASSISTANT_USAGE_USERS_SORT_OPTIONS = [
+	...ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS,
 	'lastUsedAt:asc',
 	'lastUsedAt:desc',
 ] as const;
@@ -51,6 +57,19 @@ export class AssistantUsageUsersQueryDto extends Z.class({
 	sortBy: z
 		.enum(ASSISTANT_USAGE_USERS_SORT_OPTIONS, {
 			message: `sortBy must be one of: ${ASSISTANT_USAGE_USERS_SORT_OPTIONS.join(', ')}`,
+		})
+		.optional(),
+}) {}
+
+/** The table of projects shows all projects, so the query has no project. */
+export class AssistantUsageProjectsQueryDto extends Z.class({
+	startDate: rangeShape.startDate,
+	endDate: rangeShape.endDate,
+	...paginationSchema,
+	take: createTakeValidator(100),
+	sortBy: z
+		.enum(ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS, {
+			message: `sortBy must be one of: ${ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS.join(', ')}`,
 		})
 		.optional(),
 }) {}

@@ -199,7 +199,7 @@ export class SubAgentSourceResolver {
 	private readSnapshot<TConfig extends AgentJsonConfig>(
 		runtimeSnapshot: string,
 		agentId: string,
-		schema: { safeParse(config: unknown): z.SafeParseReturnType<unknown, TConfig> },
+		schema: { safeParse(config: unknown): z.ZodSafeParseResult<TConfig> },
 	): ResolvedSubAgentRuntimeSource<TConfig> {
 		const saved = jsonParse<ResolvedSubAgentRuntimeSource | null>(runtimeSnapshot, {
 			fallbackValue: null,

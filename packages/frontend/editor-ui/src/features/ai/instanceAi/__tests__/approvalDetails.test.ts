@@ -130,6 +130,9 @@ describe('approval details', () => {
 		});
 
 		it.each([
+			['publish', 'Assistant wants to publish the MCP server Marketing Tools'],
+			['unpublish', 'Assistant wants to unpublish the MCP server Marketing Tools'],
+			['revert', 'Assistant wants to revert draft changes to the MCP server Marketing Tools'],
 			['add-agent-tool', 'Assistant wants to add an agent tool to Marketing Tools'],
 			['add-node-tool', 'Assistant wants to add a node tool to Marketing Tools'],
 		])('names the server when the Assistant asks to %s', (action, title) => {

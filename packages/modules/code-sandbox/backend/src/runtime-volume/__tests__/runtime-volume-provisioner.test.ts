@@ -314,7 +314,7 @@ describe('RuntimeVolumeProvisioner', () => {
 		architecture.mockRestore();
 
 		expect(requestedUrls).toEqual([
-			'https://github.com/n8n-io/n8n/releases/download/n8n%402.50.0/code-runtime-n8n-js-2.50.0-amd64.tar.gz',
+			'https://github.com/n8n-io/n8n/releases/download/n8n%402.50.0/n8n-code-runtime-js-2.50.0-amd64.tar.gz',
 		]);
 	});
 });

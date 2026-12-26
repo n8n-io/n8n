@@ -887,7 +887,7 @@ function handlePickerKeyup(event: KeyboardEvent) {
 		align-items: center;
 		justify-content: center;
 		padding: var(--spacing--xl);
-		color: var(--color--text--tint-2);
+		color: var(--color--text--tint-1);
 		font-size: var(--font-size--sm);
 	}
 }

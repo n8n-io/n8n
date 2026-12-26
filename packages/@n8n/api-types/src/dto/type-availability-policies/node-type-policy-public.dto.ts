@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	credentialTypePolicyRuleSchemas,
@@ -24,13 +25,19 @@ import { publicApiPaginationSchema } from '../pagination/pagination.dto';
  * return it. A policy document write never does, but this schema is shared with it.
  */
 const ruleWarningSchema = z.discriminatedUnion('kind', [
-	z.object({ kind: z.literal('shadowed'), ruleId: z.string(), shadowedByRuleId: z.string() }),
-	z.object({ kind: z.literal('notLoaded'), ruleId: z.string() }),
-	z.object({ kind: z.literal('blockedByInstance'), ruleId: z.string() }),
+	z
+		.object({ kind: z.literal('shadowed'), ruleId: z.string(), shadowedByRuleId: z.string() })
+		.meta({ id: 'PolicyRuleShadowedWarning' }),
+	z
+		.object({ kind: z.literal('notLoaded'), ruleId: z.string() })
+		.meta({ id: 'PolicyRuleNotLoadedWarning' }),
+	z
+		.object({ kind: z.literal('blockedByInstance'), ruleId: z.string() })
+		.meta({ id: 'PolicyRuleBlockedByInstanceWarning' }),
 ]);
 
 /** Plain rule arrays on purpose: a response never re-runs the duplicate-id refinement. */
-function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
+function publicSchemasFor<Rule extends z.ZodType>(rule: Rule) {
 	const rules = z.array(rule);
 
 	const effectivePolicy = z.object({
@@ -49,8 +56,8 @@ function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
 		version: z.number().int().positive(),
 		/** A user id, or the literal `environment` for env-bootstrap writes. */
 		updatedBy: z.string(),
-		createdAt: z.string().datetime(),
-		updatedAt: z.string().datetime(),
+		createdAt: isoDateTime(),
+		updatedAt: isoDateTime(),
 	});
 
 	const attachment = z.object({

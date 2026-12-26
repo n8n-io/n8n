@@ -1,4 +1,4 @@
-import { User } from '@n8n/db';
+import { bigintStringToNumber, User } from '@n8n/db';
 import { Column, Entity, Index, JoinColumn, ManyToOne } from '@n8n/typeorm';
 
 import { OAuthClient } from './oauth-client.entity';
@@ -46,4 +46,9 @@ export class AccessToken {
 
 	@Column({ type: 'uuid', nullable: true })
 	credentialId: string | null;
+
+	/** When the token expires, in milliseconds. `null` on a row that an older version wrote. */
+	@Index()
+	@Column({ type: 'bigint', nullable: true, transformer: bigintStringToNumber })
+	expiresAt: number | null;
 }

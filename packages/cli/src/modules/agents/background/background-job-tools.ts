@@ -4,7 +4,7 @@ import type { BuiltTool, CreateDelegateSubAgentToolOptions, ToolContext } from '
 import { INLINE_SUB_AGENT_ID } from '@n8n/agents';
 import { Tool } from '@n8n/agents/tool';
 import type { SubAgentSource } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { readReviewRequester } from '../approval/review-requester';
 import { resolveSandboxFileRefs } from '../agent-sandbox-files.service';
@@ -134,6 +134,11 @@ export function createBackgroundSubAgentHandler(
 					projectId: options.projectId,
 					parentAgentId: options.parentAgentId,
 					...options.runContext,
+					// Thread-scoped like the rest of the parent identity: the redaction
+					// setting of the calling workflow rides its host metadata.
+					...(ctx.persistence?.hostMetadata?.approvalArgumentsRedacted === true
+						? { approvalArgumentsRedacted: true }
+						: {}),
 				},
 			)
 			.catch((error: unknown) => {

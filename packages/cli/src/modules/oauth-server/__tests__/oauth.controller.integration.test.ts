@@ -5,22 +5,28 @@ import type { Person } from '@n8n/db';
 import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { decode, type JwtPayload } from 'jsonwebtoken';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
+import { onTestFinished } from 'vitest';
 
 import { AuthService } from '@/auth/auth.service';
 import { AUTH_COOKIE_NAME } from '@/constants';
 import { McpProtectedResource } from '@/modules/mcp/mcp-protected-resource';
 import { McpSettingsService } from '@/modules/mcp/mcp.settings.service';
-import { UrlService } from '@n8n/backend-services';
+import { EventService, UrlService } from '@n8n/backend-services';
 import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { createOwner } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
+import { AccessToken } from '../database/entities/oauth-access-token.entity';
+import { AuthorizationCode } from '../database/entities/oauth-authorization-code.entity';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
 import { UserConsent } from '../database/entities/oauth-user-consent.entity';
+import { OAuthAuthorizationCodeService } from '../oauth-authorization-code.service';
 import { OAuthServerConfig } from '../oauth-server.config';
+import { OAuthTokenService } from '../oauth-token.service';
 import type { OAuthController as OAuthControllerClass } from '../oauth.controller';
 import { pendingFlowFrom } from './oauth-flow-test-utils';
 
@@ -49,6 +55,16 @@ beforeAll(async () => {
 afterEach(async () => {
 	await testDb.truncate(['OAuthClient', 'AuthorizationCode', 'AccessToken', 'RefreshToken']);
 });
+
+function watchFlowSteps() {
+	const events = Container.get(EventService);
+	const listener = vi.fn();
+	events.on('oauth-flow-step', listener);
+	onTestFinished(() => {
+		events.off('oauth-flow-step', listener);
+	});
+	return listener;
+}
 
 describe('GET /.well-known/oauth-authorization-server', () => {
 	test('should return OAuth authorization server metadata', async () => {
@@ -646,6 +662,23 @@ describe.each(['/mcp-oauth', '/oauth'])('%s/authorize request validation', (base
 		expect(response.body.error).toBe('invalid_request');
 	});
 
+	test.each([{ code_challenge: undefined }, { client_id: 'unknown' }])(
+		'reports an early refusal for the specified resource once with %o',
+		async (overrides) => {
+			const resourceUrl = Container.get(McpProtectedResource).getResourceUrl();
+			const listener = watchFlowSteps();
+			await testServer.restlessAgent
+				.get(`${basePath}/authorize`)
+				.query(buildParams({ ...overrides, resource: resourceUrl }))
+				.expect(400);
+			expect(listener).toHaveBeenCalledExactlyOnceWith({
+				step: 'authorize',
+				outcome: 'invalid_request',
+				resourceUrl,
+			});
+		},
+	);
+
 	test('should answer an invalid POST request with 400', async () => {
 		const response = await testServer.restlessAgent
 			.post(`${basePath}/authorize`)
@@ -670,13 +703,21 @@ describe.each(['/mcp-oauth', '/oauth'])('%s/authorize request validation', (base
 	test('should reject a redirect URI outside the allowlist', async () => {
 		await mcpSettingsService.setAllowedRedirectUris(['https://trusted.example.com/callback']);
 
+		const listener = watchFlowSteps();
 		const response = await testServer.restlessAgent
 			.get(`${basePath}/authorize`)
-			.query(buildParams());
+			.query(buildParams({ resource: Container.get(McpProtectedResource).getResourceUrl() }));
 
 		expect(response.headers.location).toBeUndefined();
 		expect(response.statusCode).toBe(400);
 		expect(response.body.error_description).toBe('Redirect URI not in allowed list');
+		expect(listener).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				step: 'authorize',
+				outcome: 'invalid_request',
+				surface: 'instance-mcp',
+			}),
+		);
 	});
 });
 
@@ -711,6 +752,60 @@ describe('POST /mcp-oauth/token', () => {
 		expect(response.statusCode).toBeGreaterThanOrEqual(400);
 		expect(response.body.error).toBeDefined();
 	});
+
+	test.each([
+		{ resource: undefined, expired: false },
+		{ resource: 'https://example.com/mcp-servers/custom', expired: false },
+		{ resource: undefined, expired: true },
+		{ resource: 'https://example.com/mcp-servers/custom', expired: true },
+	])(
+		'attributes invalid_grant to the approved resource $resource (expired=$expired)',
+		async ({ resource, expired }) => {
+			const clientId = randomUUID();
+			const redirectUri = 'https://example.com/callback';
+			await Container.get(DataSource)
+				.getRepository(OAuthClient)
+				.insert({
+					id: clientId,
+					name: 'Test client',
+					redirectUris: [redirectUri],
+					grantTypes: ['authorization_code'],
+				});
+			const code = await Container.get(OAuthAuthorizationCodeService).createAuthorizationCode(
+				clientId,
+				owner.id,
+				redirectUri,
+				'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+				null,
+				resource,
+			);
+			if (expired) {
+				await Container.get(DataSource)
+					.getRepository(AuthorizationCode)
+					.update({ code }, { expiresAt: 0 });
+			}
+			const instanceUrl = Container.get(McpProtectedResource).getResourceUrl();
+			const listener = watchFlowSteps();
+			const response = await testServer.restlessAgent
+				.post('/mcp-oauth/token')
+				.type('form')
+				.send({
+					grant_type: 'authorization_code',
+					code,
+					client_id: clientId,
+					redirect_uri: expired ? redirectUri : 'https://example.com/other',
+					code_verifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+					...(resource && { resource: instanceUrl }),
+				});
+			expect(response.statusCode).toBe(400);
+			expect(response.body.error).toBe('invalid_grant');
+			expect(listener).toHaveBeenCalledExactlyOnceWith({
+				step: 'token',
+				outcome: 'invalid_grant',
+				resourceUrl: resource ?? instanceUrl,
+			});
+		},
+	);
 
 	test('should validate grant_type parameter', async () => {
 		const response = await testServer.restlessAgent.post('/mcp-oauth/token').send({
@@ -840,6 +935,17 @@ describe('OAuth Discovery - Cross-validation', () => {
 });
 
 describe('Full authorization-code flow (PKCE)', () => {
+	/**
+	 * Milliseconds between the stored expiry of an access token and its `exp` claim. The two read
+	 * the clock one after the other, so they can differ a little in either direction.
+	 */
+	const expiryDistance = async (accessToken: string) => {
+		const stored = await Container.get(DataSource)
+			.getRepository(AccessToken)
+			.findOneByOrFail({ token: accessToken });
+		return Math.abs(Number(stored.expiresAt) - (decode(accessToken) as JwtPayload).exp! * 1000);
+	};
+
 	beforeEach(async () => {
 		await mcpSettingsService.setEnabled(true);
 	});
@@ -925,6 +1031,7 @@ describe('Full authorization-code flow (PKCE)', () => {
 			scope: grantedScopes.join(' '),
 		});
 		expect(tokenResponse.statusCode).toBe(200);
+		expect(await expiryDistance(tokenResponse.body.access_token)).toBeLessThan(5_000);
 
 		// 5. Refresh-token rotation
 		const refreshResponse = await testServer.restlessAgent
@@ -938,6 +1045,7 @@ describe('Full authorization-code flow (PKCE)', () => {
 		expect(refreshResponse.statusCode).toBe(200);
 		expect(refreshResponse.body.access_token).toEqual(expect.any(String));
 		expect(refreshResponse.body.access_token).not.toBe(tokenResponse.body.access_token);
+		expect(await expiryDistance(refreshResponse.body.access_token)).toBeLessThan(5_000);
 	});
 
 	// A client that starts two authorization requests from one browser (a desktop
@@ -1015,12 +1123,19 @@ describe('Full authorization-code flow (PKCE)', () => {
 				redirect_uri: 'https://example.com/callback',
 			});
 
+		const listener = watchFlowSteps();
 		const wrongVerifier = await exchange(second.verifier);
 		expect(wrongVerifier.statusCode).toBe(400);
 		expect(wrongVerifier.body.error).toBe('invalid_grant');
+		expect(listener).toHaveBeenCalledExactlyOnceWith({
+			step: 'token',
+			outcome: 'invalid_grant',
+			resourceUrl: Container.get(McpProtectedResource).getResourceUrl(),
+		});
 
 		const rightVerifier = await exchange(first.verifier);
 		expect(rightVerifier.body).toMatchObject({ access_token: expect.any(String) });
+		expect(listener).toHaveBeenCalledTimes(2);
 
 		// The second request survived the first one's approval and is still decidable.
 		const secondConsent = await consentAgent
@@ -1090,15 +1205,8 @@ describe('Full authorization-code flow (PKCE)', () => {
 	});
 });
 
-describe('Refresh token families', () => {
-	beforeEach(async () => {
-		await mcpSettingsService.setEnabled(true);
-	});
-
-	afterEach(async () => {
-		await mcpSettingsService.setEnabled(false);
-	});
-
+/** The sign-in and refresh requests of a client at one mount point of the OAuth endpoints. */
+const oauthClientFlow = (basePath: string) => {
 	/** Signs a public client in through authorize → consent → token. */
 	const signIn = async () => {
 		const { createHash, randomBytes } = await import('node:crypto');
@@ -1117,7 +1225,7 @@ describe('Refresh token families', () => {
 				tokenEndpointAuthMethod: 'none',
 			});
 
-		const authorizeResponse = await testServer.restlessAgent.get('/mcp-oauth/authorize').query({
+		const authorizeResponse = await testServer.restlessAgent.get(`${basePath}/authorize`).query({
 			client_id: clientId,
 			redirect_uri: redirectUri,
 			response_type: 'code',
@@ -1136,7 +1244,7 @@ describe('Refresh token families', () => {
 		const code = new URL(consentResponse.body.data.redirectUrl).searchParams.get('code');
 
 		const tokenResponse = await testServer.restlessAgent
-			.post('/mcp-oauth/token')
+			.post(`${basePath}/token`)
 			.type('form')
 			.send({
 				grant_type: 'authorization_code',
@@ -1146,15 +1254,50 @@ describe('Refresh token families', () => {
 				redirect_uri: redirectUri,
 			});
 		expect(tokenResponse.statusCode).toBe(200);
-		return { clientId, refreshToken: tokenResponse.body.refresh_token as string };
+		const tokens: { access_token: string; refresh_token: string } = tokenResponse.body;
+		return { clientId, tokens };
 	};
 
-	const refresh = async (clientId: string, refreshToken: string) =>
-		await testServer.restlessAgent.post('/mcp-oauth/token').type('form').send({
-			grant_type: 'refresh_token',
-			refresh_token: refreshToken,
-			client_id: clientId,
-		});
+	const refresh = async (clientId: string, refreshToken: string, clientSecret?: string) =>
+		await testServer.restlessAgent
+			.post(`${basePath}/token`)
+			.type('form')
+			.send({
+				grant_type: 'refresh_token',
+				refresh_token: refreshToken,
+				client_id: clientId,
+				...(clientSecret !== undefined && { client_secret: clientSecret }),
+			});
+
+	return { signIn, refresh };
+};
+
+/** Moves the rotation of a consumed refresh token into the past, so that its grace period is over. */
+const moveRotationPastGracePeriod = async (refreshToken: string) => {
+	const graceMs = Container.get(OAuthServerConfig).refreshTokenReuseGraceSeconds * 1000;
+	await Container.get(DataSource)
+		.getRepository(RefreshToken)
+		.update({ token: refreshToken }, { consumedAt: Date.now() - graceMs - 30_000 });
+};
+
+const countRefreshTokens = async (clientId: string) =>
+	await Container.get(DataSource).getRepository(RefreshToken).countBy({ clientId });
+
+const countAccessTokens = async (clientId: string) =>
+	await Container.get(DataSource).getRepository(AccessToken).countBy({ clientId });
+
+const basePaths = ['/mcp-oauth', '/oauth'];
+
+describe('Refresh token families', () => {
+	const { signIn, refresh } = oauthClientFlow('/mcp-oauth');
+
+	beforeEach(async () => {
+		await mcpSettingsService.setEnabled(true);
+	});
+
+	afterEach(async () => {
+		await mcpSettingsService.setEnabled(false);
+	});
 
 	const familyOf = async (token: string) => {
 		const row = await Container.get(DataSource)
@@ -1168,8 +1311,8 @@ describe('Refresh token families', () => {
 		const second = await signIn();
 
 		const [firstFamily, secondFamily] = await Promise.all([
-			familyOf(first.refreshToken),
-			familyOf(second.refreshToken),
+			familyOf(first.tokens.refresh_token),
+			familyOf(second.tokens.refresh_token),
 		]);
 
 		expect(firstFamily).toEqual(expect.any(String));
@@ -1178,14 +1321,213 @@ describe('Refresh token families', () => {
 	});
 
 	test('should keep the family on the refresh token that rotation issues', async () => {
-		const { clientId, refreshToken } = await signIn();
-		const familyBefore = await familyOf(refreshToken);
+		const { clientId, tokens } = await signIn();
+		const familyBefore = await familyOf(tokens.refresh_token);
 
-		const rotated = await refresh(clientId, refreshToken);
+		const rotated = await refresh(clientId, tokens.refresh_token);
 
 		expect(rotated.statusCode).toBe(200);
-		expect(rotated.body.refresh_token).not.toBe(refreshToken);
+		expect(rotated.body.refresh_token).not.toBe(tokens.refresh_token);
 		await expect(familyOf(rotated.body.refresh_token)).resolves.toBe(familyBefore);
+	});
+});
+
+describe.each(basePaths)('Refresh token presented again by a public client (%s)', (basePath) => {
+	const { signIn, refresh } = oauthClientFlow(basePath);
+
+	beforeEach(async () => {
+		await mcpSettingsService.setEnabled(true);
+	});
+
+	afterEach(async () => {
+		await mcpSettingsService.setEnabled(false);
+	});
+
+	test('should answer with the current tokens within the grace period', async () => {
+		const { clientId, tokens } = await signIn();
+		const rotated = await refresh(clientId, tokens.refresh_token);
+		expect(rotated.statusCode).toBe(200);
+
+		const repeated = await refresh(clientId, tokens.refresh_token);
+
+		expect(repeated.statusCode).toBe(200);
+		expect(repeated.body).toMatchObject({
+			access_token: expect.any(String),
+			token_type: 'Bearer',
+			refresh_token: rotated.body.refresh_token,
+			scope: rotated.body.scope,
+		});
+		expect(repeated.body.access_token).not.toBe(rotated.body.access_token);
+		expect((await refresh(clientId, rotated.body.refresh_token)).statusCode).toBe(200);
+	});
+
+	test('should end the sign-in after the grace period', async () => {
+		const { clientId, tokens } = await signIn();
+		const rotated = await refresh(clientId, tokens.refresh_token);
+		expect(rotated.statusCode).toBe(200);
+		await moveRotationPastGracePeriod(tokens.refresh_token);
+
+		const repeated = await refresh(clientId, tokens.refresh_token);
+
+		expect(repeated.statusCode).toBe(400);
+		expect(repeated.body.error).toBe('invalid_grant');
+		const successor = await refresh(clientId, rotated.body.refresh_token);
+		expect(successor.statusCode).toBe(400);
+		expect(successor.body.error).toBe('invalid_grant');
+		await expect(countRefreshTokens(clientId)).resolves.toBe(0);
+		await expect(countAccessTokens(clientId)).resolves.toBe(0);
+	});
+
+	test('should refuse a consumed refresh token that another client presents', async () => {
+		const { clientId, tokens } = await signIn();
+		const { clientId: otherClientId } = await signIn();
+		const rotated = await refresh(clientId, tokens.refresh_token);
+		expect(rotated.statusCode).toBe(200);
+
+		const withinGracePeriod = await refresh(otherClientId, tokens.refresh_token);
+		await moveRotationPastGracePeriod(tokens.refresh_token);
+		const afterGracePeriod = await refresh(otherClientId, tokens.refresh_token);
+
+		for (const response of [withinGracePeriod, afterGracePeriod]) {
+			expect(response.statusCode).toBe(400);
+			expect(response.body.error).toBe('invalid_grant');
+		}
+		// The consumed token and its successor.
+		await expect(countRefreshTokens(clientId)).resolves.toBe(2);
+		await expect(countRefreshTokens(otherClientId)).resolves.toBe(1);
+		expect((await refresh(clientId, rotated.body.refresh_token)).statusCode).toBe(200);
+	});
+});
+
+describe('POST /oauth/revoke with a refresh token', () => {
+	const { signIn, refresh } = oauthClientFlow('/oauth');
+
+	beforeEach(async () => {
+		await mcpSettingsService.setEnabled(true);
+	});
+
+	afterEach(async () => {
+		await mcpSettingsService.setEnabled(false);
+	});
+
+	const revoke = async (clientId: string, token: string, tokenTypeHint?: string) =>
+		await testServer.restlessAgent
+			.post('/oauth/revoke')
+			.type('form')
+			.send({
+				token,
+				client_id: clientId,
+				...(tokenTypeHint !== undefined && { token_type_hint: tokenTypeHint }),
+			});
+
+	test.each<{ tokenState: 'unused' | 'consumed'; hint?: 'refresh_token' }>([
+		{ tokenState: 'unused', hint: undefined },
+		{ tokenState: 'unused', hint: 'refresh_token' },
+		{ tokenState: 'consumed', hint: undefined },
+		{ tokenState: 'consumed', hint: 'refresh_token' },
+	])(
+		'should revoke the whole sign-in when a refresh token is sent to the revocation endpoint ($tokenState token, token_type_hint: $hint)',
+		async ({ tokenState, hint }) => {
+			const { clientId, tokens } = await signIn();
+			const rotated = await refresh(clientId, tokens.refresh_token);
+			expect(rotated.statusCode).toBe(200);
+			const token = tokenState === 'unused' ? rotated.body.refresh_token : tokens.refresh_token;
+
+			const response = await revoke(clientId, token, hint);
+
+			expect(response.statusCode).toBe(200);
+			const successor = await refresh(clientId, rotated.body.refresh_token);
+			expect(successor.statusCode).toBe(400);
+			expect(successor.body.error).toBe('invalid_grant');
+			await expect(countRefreshTokens(clientId)).resolves.toBe(0);
+			await expect(countAccessTokens(clientId)).resolves.toBe(0);
+		},
+	);
+
+	test('should keep the tokens when another client sends the refresh token', async () => {
+		const { clientId, tokens } = await signIn();
+		const { clientId: otherClientId } = await signIn();
+
+		const response = await revoke(otherClientId, tokens.refresh_token);
+
+		expect(response.statusCode).toBe(200);
+		await expect(countRefreshTokens(clientId)).resolves.toBe(1);
+		await expect(countAccessTokens(clientId)).resolves.toBe(1);
+		await expect(countRefreshTokens(otherClientId)).resolves.toBe(1);
+		expect((await refresh(clientId, tokens.refresh_token)).statusCode).toBe(200);
+	});
+});
+
+describe('Refresh token presented again by a confidential client', () => {
+	const { refresh } = oauthClientFlow('/oauth');
+	const clientSecret = 'registered-client-secret';
+
+	beforeEach(async () => {
+		await mcpSettingsService.setEnabled(true);
+	});
+
+	afterEach(async () => {
+		await mcpSettingsService.setEnabled(false);
+	});
+
+	/** Stores a client that authenticates with a secret, and one sign-in of the owner. */
+	const signInConfidentialClient = async () => {
+		const clientId = `confidential-client-${randomUUID()}`;
+		await Container.get(DataSource)
+			.getRepository(OAuthClient)
+			.save({
+				id: clientId,
+				name: 'Confidential Client',
+				redirectUris: ['https://example.com/callback'],
+				grantTypes: ['authorization_code', 'refresh_token'],
+				tokenEndpointAuthMethod: 'client_secret_post',
+				clientSecret,
+			});
+
+		const tokenService = Container.get(OAuthTokenService);
+		const pair = tokenService.generateTokenPair(owner.id, clientId, undefined, []);
+		await tokenService.saveTokenPair(
+			pair.accessToken,
+			pair.refreshToken,
+			clientId,
+			owner.id,
+			[],
+			pair.audience,
+		);
+		return { clientId, refreshToken: pair.refreshToken };
+	};
+
+	test('should check the client secret before it handles a consumed refresh token', async () => {
+		const { clientId, refreshToken } = await signInConfidentialClient();
+		const rotated = await refresh(clientId, refreshToken, clientSecret);
+		expect(rotated.statusCode).toBe(200);
+		await moveRotationPastGracePeriod(refreshToken);
+
+		const wrongSecret = await refresh(clientId, refreshToken, 'another-client-secret');
+
+		expect(wrongSecret.statusCode).toBe(400);
+		expect(wrongSecret.body.error).toBe('invalid_client');
+		await expect(countRefreshTokens(clientId)).resolves.toBe(2);
+		await expect(countAccessTokens(clientId)).resolves.toBe(2);
+
+		const rightSecret = await refresh(clientId, refreshToken, clientSecret);
+
+		expect(rightSecret.statusCode).toBe(400);
+		expect(rightSecret.body.error).toBe('invalid_grant');
+		await expect(countRefreshTokens(clientId)).resolves.toBe(0);
+		await expect(countAccessTokens(clientId)).resolves.toBe(0);
+	});
+
+	test('should answer a confidential client with the current tokens within the grace period', async () => {
+		const { clientId, refreshToken } = await signInConfidentialClient();
+		const rotated = await refresh(clientId, refreshToken, clientSecret);
+		expect(rotated.statusCode).toBe(200);
+
+		const repeated = await refresh(clientId, refreshToken, clientSecret);
+
+		expect(repeated.statusCode).toBe(200);
+		expect(repeated.body.refresh_token).toBe(rotated.body.refresh_token);
+		expect(repeated.body.access_token).not.toBe(rotated.body.access_token);
 	});
 });
 

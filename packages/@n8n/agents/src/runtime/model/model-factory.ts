@@ -13,6 +13,7 @@ import {
 	getAzureFoundryOrigin,
 	isOpenAiCustomEndpoint,
 } from '@n8n/ai-utilities/model-discovery';
+import { isModelUsageCredential, type ModelUsageCredential } from '@n8n/ai-utilities/model-usage';
 import { isAwsBedrockAnthropicModel } from '@n8n/api-types';
 import type { ClientOAuth2Options } from '@n8n/client-oauth2';
 import { isRecord } from '@n8n/utils/is-record';
@@ -22,6 +23,7 @@ import type * as Undici from 'undici';
 
 import { createGoogleVertexModel, parseGoogleVertexAuthOptions } from './google-vertex';
 import { loadAi } from './lazy-ai';
+import { withModelUsageReporting } from './model-usage-middleware';
 import type { NativeToolDeferral } from './native-tool-deferral';
 import { anthropicToolDeferral } from './native-tool-deferral/anthropic';
 import { openAiToolDeferral } from './native-tool-deferral/openai';
@@ -867,7 +869,8 @@ export function createModel(
 	telemetry?: BuiltTelemetry,
 ): LanguageModel {
 	if (isLanguageModel(config)) {
-		return config;
+		// `LanguageModel` also types model ID strings. Only model objects are wrapped.
+		return typeof config === 'string' ? config : withModelUsageReporting(config);
 	}
 
 	const rawId = typeof config === 'string' ? config : config.id;
@@ -891,9 +894,16 @@ export function createModel(
 
 	// Collect credential fields: strip `id`, pass the rest to Zod validation.
 	let credFields: Record<string, unknown> = {};
+	let modelUsageCredential: ModelUsageCredential | undefined;
 	if (typeof config !== 'string') {
-		const { id: _id, ...rest } = config;
+		const { id: _id, modelUsageCredential: credential, ...rest } = config;
 		credFields = rest;
+		// Set by the host for model usage records. It is not a field of the provider.
+		if (isModelUsageCredential(credential)) {
+			// Copy only the known field, so nothing else in the value can reach a usage record.
+			modelUsageCredential =
+				'id' in credential ? { id: credential.id } : { managedBy: credential.managedBy };
+		}
 	}
 	// Host configs (e.g. Instance AI's `{ id, url }` for OpenAI-compatible
 	// endpoints) spell the base URL as `url`; the provider schemas only know
@@ -924,7 +934,14 @@ export function createModel(
 		? traceModelRequests(transport ?? globalFetch, telemetry, provider, modelName)
 		: transport;
 	// Type cast: the registry guarantees the schema and builder are aligned per provider.
-	return (entry.build as EntryBuilder<typeof provider>)(parsed.data, modelName, resolvedFetch);
+	const model = (entry.build as EntryBuilder<typeof provider>)(
+		parsed.data,
+		modelName,
+		resolvedFetch,
+	);
+	return typeof model === 'string'
+		? model
+		: withModelUsageReporting(model, provider, modelUsageCredential, rawId);
 }
 
 /**

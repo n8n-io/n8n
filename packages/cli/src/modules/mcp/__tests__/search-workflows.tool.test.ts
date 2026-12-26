@@ -461,7 +461,7 @@ describe('search-workflows MCP tool', () => {
 				folderFinderService,
 				telemetry,
 			);
-			return z.object(tool.config.inputSchema as z.ZodRawShape).shape.folderId;
+			return z.object(tool.config.inputSchema!).shape.folderId;
 		};
 
 		// Rejecting these at the schema saves a database lookup for a value that
@@ -502,7 +502,7 @@ describe('search-workflows MCP tool', () => {
 			);
 
 			expect(tool.config.outputSchema).toBeDefined();
-			const schema = z.object(tool.config.outputSchema as z.ZodRawShape);
+			const schema = z.object(tool.config.outputSchema!);
 			const item = {
 				id: 'a',
 				name: 'Alpha',
@@ -519,7 +519,7 @@ describe('search-workflows MCP tool', () => {
 
 			const parsed = schema.parse({ data: [item], count: 1 });
 
-			expect(parsed.data[0]).toHaveProperty('resource', 'workflow');
+			expect((parsed.data as unknown[])[0]).toHaveProperty('resource', 'workflow');
 		});
 	});
 
@@ -626,7 +626,7 @@ describe('search-workflows MCP tool', () => {
 			const workflowService = mock<WorkflowService>();
 			const telemetry = mock<TelemetryProxy>();
 			const tool = createSearchWorkflowsTool(user, workflowService, folderFinderService, telemetry);
-			const schema = z.object(tool.config.inputSchema as z.ZodRawShape).shape.availableInMCP;
+			const schema = z.object(tool.config.inputSchema!).shape.availableInMCP;
 
 			expect(schema.safeParse(undefined)).toEqual({ success: true, data: undefined });
 			expect(schema.safeParse(true)).toEqual({ success: true, data: true });

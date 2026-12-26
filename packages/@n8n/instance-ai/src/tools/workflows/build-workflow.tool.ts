@@ -12,7 +12,7 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 
 import { computeChatModelValidationWarnings } from './chat-model-validation';
-import { collectNodeVersionChanges } from './node-version-changes';
+import { collectNodeVersionChanges, NODE_VERSION_CHANGES_NOTE } from './node-version-changes';
 import { planVerificationSimulation } from './plan-verification-simulation';
 import { prepareWorkflowForSave } from './prepare-workflow-for-save';
 import {
@@ -572,13 +572,14 @@ const buildWorkflowOutputSchema = z.object({
 	isSupportingWorkflow: z.boolean().optional(),
 	mockedNodeNames: z.array(z.string()).optional(),
 	mockedCredentialTypes: z.array(z.string()).optional(),
-	mockedCredentialsByNode: z.record(z.array(z.string())).optional(),
-	resolvedCredentialsByNode: z.record(z.array(resolvedCredentialSchema)).optional(),
+	mockedCredentialsByNode: z.record(z.string(), z.array(z.string())).optional(),
+	resolvedCredentialsByNode: z.record(z.string(), z.array(resolvedCredentialSchema)).optional(),
 	credentialResolutionNote: z.string().optional(),
 	referencedWorkflowIds: z.array(z.string()).optional(),
 	hasUnresolvedPlaceholders: z.boolean().optional(),
 	...savedWorkflowStateSchema.shape,
 	...instanceAiNodeVersionChangesResultSchema.shape,
+	nodeVersionChangesNote: z.string().optional(),
 	grouping: groupingOutcomeSchema.optional(),
 	targetEngine: targetEngineSchema.optional(),
 	denied: z.boolean().optional(),
@@ -1721,6 +1722,10 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 						...sourceResponseBase(binding),
 						...describeSavedPublishState(saved),
 						...versionChanges,
+						...(versionChanges.nodeVersionChanges?.length &&
+						context.nodeVersionChangesShownInChat === true
+							? { nodeVersionChangesNote: NODE_VERSION_CHANGES_NOTE }
+							: {}),
 						workflowId: saved.id,
 						workflowName: json.name || undefined,
 						workItemId: resolvedWorkItemId,

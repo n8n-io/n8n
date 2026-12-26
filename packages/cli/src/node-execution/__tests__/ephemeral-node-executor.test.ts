@@ -18,6 +18,7 @@ import {
 } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import { CredentialsService } from '@/credentials/credentials.service';
 import { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
@@ -106,6 +107,7 @@ describe('EphemeralNodeExecutor', () => {
 	const nodeTypes = mockInstance(NodeTypes);
 	const credentialsRepository = mockInstance(CredentialsRepository);
 	const credentialAccessRepository = mockInstance(CredentialAccessRepository);
+	const credentialsService = mockInstance(CredentialsService);
 	const logger = mockInstance(Logger);
 	const policyEnforcementService = mockInstance(PolicyEnforcementService);
 	// Node execution constructs `SSHClientsManager` via DI, whose constructor does
@@ -121,6 +123,7 @@ describe('EphemeralNodeExecutor', () => {
 		policyEnforcementService,
 		credentialAccessRepository,
 		mockInstance(DeprecatedNodesValidationService),
+		credentialsService,
 	);
 
 	const toolDescription: INodeTypeDescription = {
@@ -474,6 +477,7 @@ describe('EphemeralNodeExecutor', () => {
 					projectId: 'p-1',
 				}),
 			).rejects.toThrow('Credential with ID "c1" is not accessible or does not exist.');
+			expect(credentialsService.findPersonalRouteCredentials).not.toHaveBeenCalled();
 		});
 
 		it('reports the current name and ID when a renamed credential is not accessible', async () => {
@@ -516,6 +520,97 @@ describe('EphemeralNodeExecutor', () => {
 					credentialDetails: { slackApi: { id: 'c1', name: 'Prod Slack' } },
 					inputData: [],
 					projectId: 'p-1',
+				}),
+			).rejects.toThrow(/has type .* but the node expects credential slot/);
+		});
+
+		it('accepts a project credential without the personal route when an acting user is set', async () => {
+			mockToolNodeWithSupplyData();
+			credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([
+				{ id: 'c1', name: 'Project Slack', type: 'slackApi' },
+			]);
+
+			const result = await executor.executeInline({
+				nodeType: 'n8n-nodes-base.slack',
+				nodeTypeVersion: 1,
+				nodeParameters: {},
+				credentialDetails: { slackApi: { id: 'c1', name: 'Old Slack' } },
+				inputData: [],
+				projectId: 'p-1',
+				actingUserId: 'user-1',
+			});
+
+			expect(result.status).toBe('success');
+			expect(credentialsService.findPersonalRouteCredentials).not.toHaveBeenCalled();
+		});
+
+		it('accepts a credential the project does not carry when the acting user can use it', async () => {
+			let observedCredentials: Record<string, INodeCredentialsDetails> | undefined;
+			const supplyData = vi.fn(function (this: ISupplyDataFunctions) {
+				observedCredentials = this.getNode().credentials;
+				return { response: { invoke: vi.fn().mockResolvedValue('ok') } };
+			});
+			nodeTypes.getByNameAndVersion.mockReturnValue(
+				mockNodeType({ description: toolDescription, supplyData }),
+			);
+			credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([]);
+			credentialsService.findPersonalRouteCredentials.mockResolvedValue([
+				{ id: 'c1', name: 'Personal Slack', type: 'slackApi' },
+			]);
+
+			const result = await executor.executeInline({
+				nodeType: 'n8n-nodes-base.slack',
+				nodeTypeVersion: 1,
+				nodeParameters: {},
+				credentialDetails: { slackApi: { id: 'c1', name: 'Old Slack' } },
+				inputData: [],
+				projectId: 'p-1',
+				actingUserId: 'user-1',
+			});
+
+			expect(result.status).toBe('success');
+			expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+				'user-1',
+				'p-1',
+				['c1'],
+			);
+			expect(observedCredentials).toEqual({ slackApi: { id: 'c1', name: 'Personal Slack' } });
+		});
+
+		it('rejects a credential the acting user cannot use', async () => {
+			mockToolNodeWithSupplyData();
+			credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([]);
+			credentialsService.findPersonalRouteCredentials.mockResolvedValue([]);
+
+			await expect(
+				executor.executeInline({
+					nodeType: 'n8n-nodes-base.slack',
+					nodeTypeVersion: 1,
+					nodeParameters: {},
+					credentialDetails: { slackApi: { id: 'c1', name: 'Old Slack' } },
+					inputData: [],
+					projectId: 'p-1',
+					actingUserId: 'user-1',
+				}),
+			).rejects.toThrow('Credential with ID "c1" is not accessible or does not exist.');
+		});
+
+		it('rejects a personal-route credential whose type does not match the slot', async () => {
+			mockToolNodeWithSupplyData();
+			credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([]);
+			credentialsService.findPersonalRouteCredentials.mockResolvedValue([
+				{ id: 'c1', name: 'Personal Gmail', type: 'gmailOAuth2' },
+			]);
+
+			await expect(
+				executor.executeInline({
+					nodeType: 'n8n-nodes-base.slack',
+					nodeTypeVersion: 1,
+					nodeParameters: {},
+					credentialDetails: { slackApi: { id: 'c1', name: 'Old Slack' } },
+					inputData: [],
+					projectId: 'p-1',
+					actingUserId: 'user-1',
 				}),
 			).rejects.toThrow(/has type .* but the node expects credential slot/);
 		});

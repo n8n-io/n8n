@@ -1,6 +1,6 @@
 import { tool } from '@langchain/core/tools';
 import { interrupt } from '@langchain/langgraph';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 const plannerQuestionSchema = z.object({
 	id: z.string(),

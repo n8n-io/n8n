@@ -541,7 +541,7 @@ watch(
 	<N8nSettingsLayout
 		full-width
 		show-back
-		:back-label="i18n.baseText('generic.back')"
+		:back-label="i18n.baseText('settings.migrationReport.back')"
 		@back="router.push({ name: VIEWS.MIGRATION_REPORT })"
 	>
 		<header v-if="isLoading" :class="$style.pageHeader">
@@ -668,6 +668,7 @@ watch(
 			v-model:items-per-page="itemsPerPage"
 			show-select
 			:item-selectable="(item: AffectedWorkflow) => isSelectable(item, rowContext)"
+			:row-label="(item: AffectedWorkflow) => item.name"
 			:items="pagedWorkflows"
 			:items-length="sortedWorkflows.length"
 			:headers="tableHeaders"

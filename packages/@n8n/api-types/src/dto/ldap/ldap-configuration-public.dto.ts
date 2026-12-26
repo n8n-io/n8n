@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import {
@@ -12,33 +10,33 @@ const connectionSecuritySchema = z.enum(['none', 'tls', 'startTls']);
 
 export const ldapConfigurationPublicSchema = z
 	.object({
-		loginEnabled: z.boolean().openapi(ldapConfigurationFieldDocs.loginEnabled),
-		loginLabel: z.string().openapi(ldapConfigurationFieldDocs.loginLabel),
-		connectionUrl: z.string().openapi(ldapConfigurationFieldDocs.connectionUrl),
-		allowUnauthorizedCerts: z.boolean().openapi(ldapConfigurationFieldDocs.allowUnauthorizedCerts),
-		connectionSecurity: connectionSecuritySchema.openapi(
+		loginEnabled: z.boolean().meta(ldapConfigurationFieldDocs.loginEnabled),
+		loginLabel: z.string().meta(ldapConfigurationFieldDocs.loginLabel),
+		connectionUrl: z.string().meta(ldapConfigurationFieldDocs.connectionUrl),
+		allowUnauthorizedCerts: z.boolean().meta(ldapConfigurationFieldDocs.allowUnauthorizedCerts),
+		connectionSecurity: connectionSecuritySchema.meta(
 			ldapConfigurationFieldDocs.connectionSecurity,
 		),
-		connectionPort: z.number().openapi(ldapConfigurationFieldDocs.connectionPort),
-		baseDn: z.string().openapi(ldapConfigurationFieldDocs.baseDn),
-		bindingAdminDn: z.string().openapi(ldapConfigurationFieldDocs.bindingAdminDn),
-		bindingAdminPassword: z.string().openapi(ldapConfigurationFieldDocs.bindingAdminPassword),
-		firstNameAttribute: z.string().openapi(ldapConfigurationFieldDocs.firstNameAttribute),
-		lastNameAttribute: z.string().openapi(ldapConfigurationFieldDocs.lastNameAttribute),
-		emailAttribute: z.string().openapi(ldapConfigurationFieldDocs.emailAttribute),
-		loginIdAttribute: z.string().openapi(ldapConfigurationFieldDocs.loginIdAttribute),
-		ldapIdAttribute: z.string().openapi(ldapConfigurationFieldDocs.ldapIdAttribute),
-		userFilter: z.string().openapi(ldapConfigurationFieldDocs.userFilter),
-		synchronizationEnabled: z.boolean().openapi(ldapConfigurationFieldDocs.synchronizationEnabled),
-		synchronizationInterval: z.number().openapi(ldapConfigurationFieldDocs.synchronizationInterval),
-		searchPageSize: z.number().openapi(ldapConfigurationFieldDocs.searchPageSize),
-		searchTimeout: z.number().openapi(ldapConfigurationFieldDocs.searchTimeout),
-		enforceEmailUniqueness: z.boolean().openapi(ldapConfigurationFieldDocs.enforceEmailUniqueness),
+		connectionPort: z.number().meta(ldapConfigurationFieldDocs.connectionPort),
+		baseDn: z.string().meta(ldapConfigurationFieldDocs.baseDn),
+		bindingAdminDn: z.string().meta(ldapConfigurationFieldDocs.bindingAdminDn),
+		bindingAdminPassword: z.string().meta(ldapConfigurationFieldDocs.bindingAdminPassword),
+		firstNameAttribute: z.string().meta(ldapConfigurationFieldDocs.firstNameAttribute),
+		lastNameAttribute: z.string().meta(ldapConfigurationFieldDocs.lastNameAttribute),
+		emailAttribute: z.string().meta(ldapConfigurationFieldDocs.emailAttribute),
+		loginIdAttribute: z.string().meta(ldapConfigurationFieldDocs.loginIdAttribute),
+		ldapIdAttribute: z.string().meta(ldapConfigurationFieldDocs.ldapIdAttribute),
+		userFilter: z.string().meta(ldapConfigurationFieldDocs.userFilter),
+		synchronizationEnabled: z.boolean().meta(ldapConfigurationFieldDocs.synchronizationEnabled),
+		synchronizationInterval: z.number().meta(ldapConfigurationFieldDocs.synchronizationInterval),
+		searchPageSize: z.number().meta(ldapConfigurationFieldDocs.searchPageSize),
+		searchTimeout: z.number().meta(ldapConfigurationFieldDocs.searchTimeout),
+		enforceEmailUniqueness: z.boolean().meta(ldapConfigurationFieldDocs.enforceEmailUniqueness),
 		linkExistingAccountsByEmail: z
 			.boolean()
-			.openapi(ldapConfigurationFieldDocs.linkExistingAccountsByEmail),
+			.meta(ldapConfigurationFieldDocs.linkExistingAccountsByEmail),
 	})
-	.openapi({
+	.meta({
 		description:
 			'Full LDAP configuration. Every field is returned by GET; send the full object back as PUT body.',
 		additionalProperties: false,
@@ -50,38 +48,38 @@ export class LdapConfigurationPublicDto extends Z.class(ldapConfigurationPublicS
 
 const updateLdapConfigurationSchema = z
 	.object({
-		loginEnabled: z.boolean().openapi(ldapConfigurationUpdateFieldDocs.loginEnabled),
-		loginLabel: z.string().openapi(ldapConfigurationFieldDocs.loginLabel),
-		connectionUrl: z.string().openapi(ldapConfigurationFieldDocs.connectionUrl),
-		allowUnauthorizedCerts: z.boolean().openapi(ldapConfigurationFieldDocs.allowUnauthorizedCerts),
-		connectionSecurity: connectionSecuritySchema.openapi(
+		loginEnabled: z.boolean().meta(ldapConfigurationUpdateFieldDocs.loginEnabled),
+		loginLabel: z.string().meta(ldapConfigurationFieldDocs.loginLabel),
+		connectionUrl: z.string().meta(ldapConfigurationFieldDocs.connectionUrl),
+		allowUnauthorizedCerts: z.boolean().meta(ldapConfigurationFieldDocs.allowUnauthorizedCerts),
+		connectionSecurity: connectionSecuritySchema.meta(
 			ldapConfigurationFieldDocs.connectionSecurity,
 		),
-		connectionPort: z.number().int().openapi(ldapConfigurationFieldDocs.connectionPort),
-		baseDn: z.string().openapi(ldapConfigurationFieldDocs.baseDn),
-		bindingAdminDn: z.string().openapi(ldapConfigurationFieldDocs.bindingAdminDn),
-		bindingAdminPassword: z.string().openapi(ldapConfigurationUpdateFieldDocs.bindingAdminPassword),
-		firstNameAttribute: z.string().openapi(ldapConfigurationFieldDocs.firstNameAttribute),
-		lastNameAttribute: z.string().openapi(ldapConfigurationFieldDocs.lastNameAttribute),
-		emailAttribute: z.string().openapi(ldapConfigurationFieldDocs.emailAttribute),
-		loginIdAttribute: z.string().openapi(ldapConfigurationFieldDocs.loginIdAttribute),
-		ldapIdAttribute: z.string().openapi(ldapConfigurationFieldDocs.ldapIdAttribute),
-		userFilter: z.string().openapi(ldapConfigurationFieldDocs.userFilter),
-		synchronizationEnabled: z.boolean().openapi(ldapConfigurationFieldDocs.synchronizationEnabled),
+		connectionPort: z.number().int().meta(ldapConfigurationFieldDocs.connectionPort),
+		baseDn: z.string().meta(ldapConfigurationFieldDocs.baseDn),
+		bindingAdminDn: z.string().meta(ldapConfigurationFieldDocs.bindingAdminDn),
+		bindingAdminPassword: z.string().meta(ldapConfigurationUpdateFieldDocs.bindingAdminPassword),
+		firstNameAttribute: z.string().meta(ldapConfigurationFieldDocs.firstNameAttribute),
+		lastNameAttribute: z.string().meta(ldapConfigurationFieldDocs.lastNameAttribute),
+		emailAttribute: z.string().meta(ldapConfigurationFieldDocs.emailAttribute),
+		loginIdAttribute: z.string().meta(ldapConfigurationFieldDocs.loginIdAttribute),
+		ldapIdAttribute: z.string().meta(ldapConfigurationFieldDocs.ldapIdAttribute),
+		userFilter: z.string().meta(ldapConfigurationFieldDocs.userFilter),
+		synchronizationEnabled: z.boolean().meta(ldapConfigurationFieldDocs.synchronizationEnabled),
 		synchronizationInterval: z
 			.number()
 			.int()
-			.openapi(ldapConfigurationFieldDocs.synchronizationInterval),
-		searchPageSize: z.number().int().openapi(ldapConfigurationFieldDocs.searchPageSize),
-		searchTimeout: z.number().int().openapi(ldapConfigurationFieldDocs.searchTimeout),
-		enforceEmailUniqueness: z.boolean().openapi(ldapConfigurationFieldDocs.enforceEmailUniqueness),
+			.meta(ldapConfigurationFieldDocs.synchronizationInterval),
+		searchPageSize: z.number().int().meta(ldapConfigurationFieldDocs.searchPageSize),
+		searchTimeout: z.number().int().meta(ldapConfigurationFieldDocs.searchTimeout),
+		enforceEmailUniqueness: z.boolean().meta(ldapConfigurationFieldDocs.enforceEmailUniqueness),
 		linkExistingAccountsByEmail: z
 			.boolean()
 			.optional()
-			.openapi(ldapConfigurationFieldDocs.linkExistingAccountsByEmail),
+			.meta(ldapConfigurationFieldDocs.linkExistingAccountsByEmail),
 	})
 	.strict()
-	.openapi({
+	.meta({
 		description: 'Full LDAP configuration. Use empty strings for unset fields.',
 	});
 

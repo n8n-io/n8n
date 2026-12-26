@@ -171,7 +171,7 @@ describe('unsupportedPushReason', () => {
 	});
 
 	it('refuses a case whose prompt version would be lost', () => {
-		expect(unsupportedPushReason(diskCase({ promptVersion: 'concise@1' }))).toContain(
+		expect(unsupportedPushReason(diskCase({ promptVersion: 'default@1' }))).toContain(
 			'promptVersion',
 		);
 	});

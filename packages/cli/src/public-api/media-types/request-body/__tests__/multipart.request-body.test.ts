@@ -136,9 +136,12 @@ describe('multipartRequestBody', () => {
 
 			assert(!result.success, 'expected an unrecognized-key error');
 
-			expect(multipartRequestBody.formatValidationError(result.error)).toBe(
-				'Unexpected form field "evil"',
-			);
+			expect(
+				multipartRequestBody.formatValidationError(result.error, {
+					conflictPolicy: 'new-version',
+					evil: 'x',
+				}),
+			).toBe('Unexpected form field "evil"');
 		});
 
 		it('falls back to the default formatter for any other issue', () => {
@@ -147,7 +150,7 @@ describe('multipartRequestBody', () => {
 
 			assert(!result.success, 'expected a required-property error');
 
-			expect(multipartRequestBody.formatValidationError(result.error)).toBe(
+			expect(multipartRequestBody.formatValidationError(result.error, {})).toBe(
 				"request/body must have required property 'conflictPolicy'",
 			);
 		});

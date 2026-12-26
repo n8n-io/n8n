@@ -9,7 +9,7 @@ import type {
 } from '@n8n/db';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { InvalidLeaseKindOptionsError } from '@n8n/leases';
-import type { LeaseKindOptions, LeaseMetrics, LeaseSource } from '@n8n/leases';
+import type { LeaseKindName, LeaseKindOptions, LeaseMetrics, LeaseSource } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
 import { DatabaseLeaseProvider } from '../database-lease-provider';
@@ -34,6 +34,8 @@ describe('DatabaseLeaseProvider', () => {
 		syncLockSeconds: 30,
 		fullPassSeconds: 300,
 		handoverSeconds: 30,
+		disarmGraceSeconds: 10,
+		shutdownGraceSeconds: 10,
 	});
 	const options: LeaseKindOptions = { startTimeoutSeconds: 60, maxFailedStarts: 5 };
 	const hold = async () => {};
@@ -55,7 +57,7 @@ describe('DatabaseLeaseProvider', () => {
 		kinds.releaseSyncLock.mockResolvedValue();
 		leases.fetchStoredDigests.mockResolvedValue([]);
 		leases.insertMissing.mockResolvedValue();
-		leases.fetchKeysAfter.mockResolvedValue([]);
+		leases.fetchRefsAfterId.mockResolvedValue([]);
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		return source;
 	};
@@ -74,7 +76,7 @@ describe('DatabaseLeaseProvider', () => {
 		sessions.deleteSession.mockResolvedValue();
 		leases = mock<LeaseRepository>();
 		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
-		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
+		leases.fetchHeldIdsAndTokens.mockResolvedValue([]);
 		txRunner = mock<TransactionRunner>();
 		logger = mock<Logger>();
 		metrics = mock<LeaseMetrics>({ recording: false });
@@ -111,6 +113,16 @@ describe('DatabaseLeaseProvider', () => {
 			expect(vi.getTimerCount()).toBe(0);
 		},
 	);
+
+	it('rejects a kind whose start timeout is above the timer limit, and starts no session', async () => {
+		await expect(
+			provider.registerHolder('test-kind', { ...options, startTimeoutSeconds: 2_147_484 }, hold),
+		).rejects.toThrow(InvalidLeaseKindOptionsError);
+		await vi.advanceTimersByTimeAsync(10_000);
+
+		expect(sessions.insertSession).not.toHaveBeenCalled();
+		expect(vi.getTimerCount()).toBe(0);
+	});
 
 	it('gives the timing rule a rejected lease length breaks as the cause', async () => {
 		await expect(
@@ -205,12 +217,14 @@ describe('DatabaseLeaseProvider', () => {
 		provider.registerSource('test-kind', mock<LeaseSource>());
 		await provider.registerHolder('test-kind', options, hold);
 
-		await expect(provider.sync('test-kind', ['a'])).rejects.toThrow(OperationalError);
+		await expect(provider.sync('test-kind', [{ workflowId: 'a' }])).rejects.toThrow(
+			OperationalError,
+		);
 	});
 
 	it('syncs the keys of a registered kind with the source registered for it', async () => {
 		const source = mock<LeaseSource>();
-		source.listDesired.mockResolvedValue([{ key: 'a', data: { name: 'a' } }]);
+		source.listDesired.mockResolvedValue([{ key: { workflowId: 'a' }, data: { name: 'a' } }]);
 		kinds.takeSyncLock.mockResolvedValue(true);
 		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
@@ -223,19 +237,21 @@ describe('DatabaseLeaseProvider', () => {
 		await provider.registerHolder('test-kind', options, hold);
 		await provider.registerHolder('other-kind', options, hold);
 
-		await provider.sync('test-kind', ['a']);
+		await provider.sync('test-kind', [{ workflowId: 'a' }]);
 
-		expect(source.listDesired).toHaveBeenCalledWith(['a']);
+		expect(source.listDesired).toHaveBeenCalledWith([{ workflowId: 'a' }]);
 		expect(otherSource.listDesired).not.toHaveBeenCalled();
 		expect(leases.insertMissing).toHaveBeenCalledWith(
 			'test-kind',
-			[expect.objectContaining({ key: 'a', data: { name: 'a' } })],
+			[expect.objectContaining({ key: { workflowId: 'a' }, data: { name: 'a' } })],
 			expect.anything(),
 		);
 	});
 
 	it('rejects a sync of an unknown kind with an unexpected error', async () => {
-		await expect(provider.sync('unknown-kind', ['a'])).rejects.toThrow(UnexpectedError);
+		await expect(
+			provider.sync('unknown-kind' as LeaseKindName, [{ workflowId: 'a' }]),
+		).rejects.toThrow(UnexpectedError);
 	});
 
 	it('pages the source on a sync of a registered kind without keys', async () => {
@@ -264,8 +280,60 @@ describe('DatabaseLeaseProvider', () => {
 		expect(stopSync).toHaveBeenCalledTimes(2);
 	});
 
-	it('rejects status with an unexpected error', async () => {
-		await expect(provider.status('test-kind', ['a'])).rejects.toThrow(UnexpectedError);
+	it('maps the status rows of a registered kind with its maxFailedStarts', async () => {
+		const EXHAUSTED = {
+			key: { workflowId: 'a' },
+			state: 'failing',
+			detail: 'exhausted',
+			attempts: 5,
+			lastError: null,
+			holder: null,
+			fencingToken: 1,
+		};
+		leases.fetchStatusRows.mockResolvedValue([
+			{
+				key: { workflowId: 'a' },
+				fencingToken: 1,
+				failedStartAttempts: 5,
+				lastError: null,
+				ready: false,
+				revoked: false,
+				holderHostId: null,
+				holderLive: false,
+			},
+		]);
+		await provider.registerHolder('test-kind', { ...options, maxFailedStarts: 5 }, hold);
+
+		const statuses = await provider.status('test-kind', [{ workflowId: 'a' }]);
+
+		expect(statuses).toEqual([EXHAUSTED]);
+		expect(leases.fetchStatusRows).toHaveBeenCalledWith(
+			'test-kind',
+			[{ workflowId: 'a' }],
+			expect.anything(),
+		);
+	});
+
+	it('reads each requested key once', async () => {
+		leases.fetchStatusRows.mockResolvedValue([]);
+		await provider.registerHolder('test-kind', options, hold);
+
+		await provider.status('test-kind', [{ workflowId: 'a' }, { workflowId: 'a' }]);
+
+		expect(leases.fetchStatusRows).toHaveBeenCalledWith(
+			'test-kind',
+			[{ workflowId: 'a' }],
+			expect.anything(),
+		);
+	});
+
+	it('rejects status with an operational error for a kind it skipped after stop', async () => {
+		await provider.stop();
+		await provider.registerHolder('test-kind', options, hold);
+
+		await expect(provider.status('test-kind', [{ workflowId: 'a' }])).rejects.toThrow(
+			OperationalError,
+		);
 	});
 
 	it('inserts each session with a new id, the kind, the host, the boot and the lease length', async () => {
@@ -348,7 +416,7 @@ describe('DatabaseLeaseProvider', () => {
 		leases.readPostgresServerVersion.mockReturnValue(new Promise<number>(() => {}));
 
 		const outcomes: unknown[] = [];
-		for (const kind of ['kind-a', 'kind-b']) {
+		for (const kind of ['kind-a', 'kind-b'] as const) {
 			let outcome: unknown = 'pending';
 			const registering = provider.registerHolder(kind, options, hold).then(
 				() => (outcome = 'resolved'),
@@ -479,29 +547,64 @@ describe('DatabaseLeaseProvider', () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
-	it('waits for every claimer to stop before it stops the session managers', async () => {
-		const claimerStops: Array<() => void> = [];
-		const stopClaimer = vi
-			.spyOn(LeaseClaimer.prototype, 'stop')
-			.mockImplementation(
-				async () => await new Promise<void>((resolve) => claimerStops.push(resolve)),
+	describe('stop order of claimer and session manager', () => {
+		const claimerStopsByKind = new Map<string, () => void>();
+
+		const kindOf = (instance: object): string =>
+			(Reflect.get(instance, 'deps') as { kind: string }).kind;
+
+		const holdClaimerStops = () =>
+			vi.spyOn(LeaseClaimer.prototype, 'stop').mockImplementation(async function (
+				this: LeaseClaimer,
+			) {
+				await new Promise<void>((resolve) => claimerStopsByKind.set(kindOf(this), resolve));
+			});
+
+		const stoppedManagerKinds = (stopManager: { mock: { contexts: unknown[] } }): string[] =>
+			stopManager.mock.contexts.map((manager) => kindOf(manager as object));
+
+		afterEach(async () => {
+			for (const finish of claimerStopsByKind.values()) finish();
+			claimerStopsByKind.clear();
+			await vi.advanceTimersByTimeAsync(0);
+		});
+
+		it('stops the session manager of a kind once its own claimer stops, without waiting for other kinds', async () => {
+			holdClaimerStops();
+			const stopManager = vi.spyOn(LeaseSessionManager.prototype, 'stop');
+			await provider.registerHolder('kind-a', options, hold);
+			await provider.registerHolder('kind-b', options, hold);
+			const stopping = provider.stop();
+			await vi.advanceTimersByTimeAsync(0);
+			expect([...claimerStopsByKind.keys()].sort()).toEqual(['kind-a', 'kind-b']);
+			expect(stoppedManagerKinds(stopManager)).toEqual([]);
+
+			claimerStopsByKind.get('kind-b')!();
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(stoppedManagerKinds(stopManager)).toEqual(['kind-b']);
+
+			claimerStopsByKind.get('kind-a')!();
+			await stopping;
+			expect(stoppedManagerKinds(stopManager)).toEqual(['kind-b', 'kind-a']);
+		});
+
+		it('stops the claimer before the session manager when the first session insert fails', async () => {
+			holdClaimerStops();
+			const stopManager = vi.spyOn(LeaseSessionManager.prototype, 'stop');
+			sessions.insertSession.mockRejectedValueOnce(new Error('database unavailable'));
+
+			await expect(provider.registerHolder('test-kind', options, hold)).rejects.toThrow(
+				'database unavailable',
 			);
-		const stopManager = vi.spyOn(LeaseSessionManager.prototype, 'stop');
-		await provider.registerHolder('kind-a', options, hold);
-		await provider.registerHolder('kind-b', options, hold);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(stoppedManagerKinds(stopManager)).toEqual([]);
 
-		const stopping = provider.stop();
-		await vi.advanceTimersByTimeAsync(0);
-		expect(stopClaimer).toHaveBeenCalledTimes(2);
-		expect(stopManager).not.toHaveBeenCalled();
+			claimerStopsByKind.get('test-kind')!();
+			await vi.advanceTimersByTimeAsync(0);
 
-		claimerStops[0]();
-		await vi.advanceTimersByTimeAsync(0);
-		expect(stopManager).not.toHaveBeenCalled();
-
-		claimerStops[1]();
-		await stopping;
-		expect(stopManager).toHaveBeenCalledTimes(2);
+			expect(stoppedManagerKinds(stopManager)).toEqual(['test-kind']);
+		});
 	});
 
 	describe('startup sync', () => {
@@ -565,7 +668,7 @@ describe('DatabaseLeaseProvider', () => {
 		const TICK_MAX_MS = 66_000;
 		const WRITTEN_AT = new Date('2026-01-01T00:00:00.000Z');
 
-		const registerSynced = async (kind = 'test-kind') => {
+		const registerSynced = async (kind: LeaseKindName = 'test-kind') => {
 			const source = sourceWithWorkingSync();
 			provider.registerSource(kind, source);
 			await provider.registerHolder(kind, options, hold);
@@ -588,7 +691,7 @@ describe('DatabaseLeaseProvider', () => {
 			kinds.setAndFetchLastFullSyncAtIfDue.mockResolvedValue(WRITTEN_AT);
 			const sourceA = await registerSynced('kind-a');
 			const sourceB = await registerSynced('kind-b');
-			await provider.registerHolder('kind-without-source', options, hold);
+			await provider.registerHolder('kind-without-source' as LeaseKindName, options, hold);
 
 			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
 

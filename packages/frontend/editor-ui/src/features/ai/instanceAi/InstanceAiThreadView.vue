@@ -45,8 +45,10 @@ import { useAssistantAwayTelemetry } from './composables/useAssistantAwayTelemet
 import { getCurrentTurn } from './assistantTurn';
 import { CloudBrowserTasksKey, useCloudBrowserTasks } from './composables/useCloudBrowserTasks';
 import {
+	CloudBrowserControlKey,
 	CloudBrowserLiveViewRefreshKey,
 	CloudBrowserLiveViewsKey,
+	threadCloudBrowserControl,
 	useCloudBrowserLiveViews,
 } from './composables/useCloudBrowserLiveViews';
 import { fetchThreadTabs, saveThreadTabs } from './instanceAi.memory.api';
@@ -487,6 +489,10 @@ const cloudBrowserLiveViews = useCloudBrowserLiveViews(
 );
 provide(CloudBrowserLiveViewsKey, cloudBrowserLiveViews.views);
 provide(CloudBrowserLiveViewRefreshKey, cloudBrowserLiveViews.refresh);
+provide(
+	CloudBrowserControlKey,
+	threadCloudBrowserControl(() => props.threadId),
+);
 provide('openAgentChatPreview', openAgentChatPreview);
 provide('openSkillPreview', preview.openSkillPreview);
 provide('openAppPreview', preview.openAppPreview);
@@ -965,7 +971,7 @@ function handleNewThreadClick() {
 										icon-size="large"
 										data-test-id="instance-ai-artifacts-panel-toggle"
 										:aria-label="artifactsPanelToggleLabel"
-										:aria-pressed="showArtifactsPanel"
+										:aria-expanded="showArtifactsPanel"
 										:disabled="!canShowArtifactsPanel"
 										focusable-when-disabled
 										@click="toggleArtifactsPanel"

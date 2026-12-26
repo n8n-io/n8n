@@ -8,13 +8,11 @@ export { default as N8nDialogHeader } from './DialogHeader.vue';
 export { default as N8nDialogOverlay } from './DialogOverlay.vue';
 export { default as N8nDialogTitle } from './DialogTitle.vue';
 
-export type { DialogProps, DialogEmits, DialogSize } from './Dialog.vue';
+export { DIALOG_SIZES } from './Dialog.types';
+export type { DialogSize } from './Dialog.types';
+export type { DialogProps, DialogEmits } from './Dialog.vue';
 export type { DialogCloseProps } from './DialogClose.vue';
 export type { DialogOverlayProps } from './DialogOverlay.vue';
-export type {
-	DialogContentProps,
-	DialogContentEmits,
-	DialogContentSize,
-} from './DialogContent.vue';
+export type { DialogContentProps, DialogContentEmits } from './DialogContent.vue';
 export type { DialogTitleProps } from './DialogTitle.vue';
 export type { DialogDescriptionProps } from './DialogDescription.vue';

@@ -129,6 +129,50 @@ describe('N8nV2 workflow operations', () => {
 		),
 	);
 
+	const tag = { id: 'tag1', name: 'prod' };
+
+	harness.setupTest(
+		testData(
+			'should send the tag list as the whole request body and return one item per tag',
+			{
+				operation: 'updateWorkflowTags',
+				workflowId: 'wf1',
+				body: '[{"id": "tag1"}, {"id": "tag2"}]',
+			},
+			[
+				{
+					method: 'put',
+					path: '/workflows/wf1/tags',
+					requestBody: [{ id: 'tag1' }, { id: 'tag2' }],
+					statusCode: 200,
+					responseBody: [tag, { id: 'tag2', name: 'beta' }],
+				},
+			],
+			[tag, { id: 'tag2', name: 'beta' }],
+		),
+	);
+
+	harness.setupTest(
+		testData(
+			'should send an empty tag list as the request body',
+			{
+				operation: 'updateWorkflowTags',
+				workflowId: 'wf1',
+				body: '[]',
+			},
+			[
+				{
+					method: 'put',
+					path: '/workflows/wf1/tags',
+					requestBody: [],
+					statusCode: 200,
+					responseBody: [],
+				},
+			],
+			[],
+		),
+	);
+
 	harness.setupTest(
 		failsWith(
 			'Could not find workflow with ID: wf1',

@@ -1,49 +1,34 @@
 import type { LogEntry } from 'n8n-containers';
 
-import { test, expect } from '../../../fixtures/base';
+import { test, expect } from '../../../fixtures/containers';
+import type { EnvironmentProcess } from '../../../fixtures/sut';
 
-// Enable observability to use VictoriaLogs for log queries
 test.use({ capability: 'observability' });
 
-// Helper to extract container name from log entry
-// Vector enriches logs with Docker metadata including container_name
-const getContainerName = (log: LogEntry): string | undefined => log.container_name ?? log.container;
+function electedMain(processes: EnvironmentProcess[], entry: LogEntry | null) {
+	const name = entry?.container_name ?? entry?.container;
+	const main = processes.find((p) => p.role === 'main' && p.name === name);
+	if (!main) throw new Error(`No election log for a known main. Reported leader: ${name}`);
+	return main;
+}
 
 test(
 	'Leader election @mode:multi-main @chaostest',
-	{
-		annotation: [{ type: 'owner', description: 'Core Execution' }],
-	},
-	async ({ n8nContainer, services }) => {
-		// Find the current leader by querying VictoriaLogs
-		// Vector enriches logs with container_name from Docker metadata
-		const leaderLog = await services.observability.logs.waitForLog('Leader is now this', {
-			timeoutMs: 30000,
+	{ annotation: [{ type: 'owner', description: 'Core Execution' }] },
+	async ({ environment }) => {
+		const { logs } = environment.services.observability;
+		const first = await logs.waitForLog('Leader is now this | sort by (_time desc) | limit 1', {
 			start: '-5m',
 		});
+		const leader = electedMain(environment.processes, first);
+		expect(leader.stop, 'The provider must support stopping a main').toBeDefined();
 
-		expect(leaderLog, 'Leader should be found').toBeDefined();
-
-		// Extract the leader container name from the log entry
-		const currentLeader = getContainerName(leaderLog!);
-		expect(currentLeader, 'Leader container_name should be in log entry').toBeDefined();
-
-		// Stop the leader container
-		await n8nContainer.stopContainer(currentLeader!);
-
-		// Wait for new leader election (another instance should take over)
-		// Use LogsQL to exclude logs from the stopped container
-		const newLeaderLog = await services.observability.logs.waitForLog(
-			`Leader is now this AND NOT container_name:${currentLeader}`,
-			{
-				timeoutMs: 30000,
-				start: '-5m', // Look at all recent logs, filtering by container excludes the old leader
-			},
-		);
-
-		expect(newLeaderLog).toBeDefined();
-		const newLeader = getContainerName(newLeaderLog!);
-		expect(newLeader).toBeDefined();
-		expect(newLeader).not.toBe(currentLeader);
+		// A previous election must not count as recovery from this stop.
+		const start = new Date().toISOString();
+		await leader.stop!();
+		const next = await logs.waitForLog(`Leader is now this AND NOT container_name:${leader.name}`, {
+			start,
+		});
+		expect(electedMain(environment.processes, next).name).not.toBe(leader.name);
 	},
 );

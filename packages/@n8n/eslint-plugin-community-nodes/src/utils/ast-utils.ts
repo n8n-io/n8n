@@ -55,6 +55,13 @@ export function isTriggerNode(
 	return hasTriggerGroup(descriptionValue) || isTriggerNodeClass(node);
 }
 
+/** `NodeConnectionTypes`, or `n8n_workflow_1.NodeConnectionTypes` as CommonJS compiles it */
+function isNodeConnectionTypes(node: TSESTree.Expression): boolean {
+	const name =
+		node.type === AST_NODE_TYPES.MemberExpression && !node.computed ? node.property : node;
+	return name.type === AST_NODE_TYPES.Identifier && name.name === 'NodeConnectionTypes';
+}
+
 /**
  * Returns whether a connection entry is `main`, or null when it is only known at
  * runtime. The entry can be a string, `NodeConnectionTypes.X`, or `{ type: … }`.
@@ -69,8 +76,7 @@ export function isMainConnection(element: TSESTree.Node | null | undefined): boo
 
 	if (
 		connection?.type === AST_NODE_TYPES.MemberExpression &&
-		connection.object.type === AST_NODE_TYPES.Identifier &&
-		connection.object.name === 'NodeConnectionTypes'
+		isNodeConnectionTypes(connection.object)
 	) {
 		const key =
 			!connection.computed && connection.property.type === AST_NODE_TYPES.Identifier
@@ -286,6 +292,42 @@ export function findArrayLiteralProperty(
 		return property.value;
 	}
 	return null;
+}
+
+function isNodePropertiesArrayType(type: TSESTree.TypeNode | undefined): boolean {
+	const isNodeProperties = (element: TSESTree.TypeNode | undefined) =>
+		element?.type === AST_NODE_TYPES.TSTypeReference &&
+		element.typeName.type === AST_NODE_TYPES.Identifier &&
+		element.typeName.name === 'INodeProperties';
+
+	if (type?.type === AST_NODE_TYPES.TSArrayType) {
+		return isNodeProperties(type.elementType);
+	}
+	return (
+		type?.type === AST_NODE_TYPES.TSTypeReference &&
+		type.typeName.type === AST_NODE_TYPES.Identifier &&
+		type.typeName.name === 'Array' &&
+		isNodeProperties(type.typeArguments?.params[0])
+	);
+}
+
+/**
+ * Returns the array literal of a variable typed as `INodeProperties[]`, so
+ * that rules also check node properties defined outside a node class
+ */
+export function findNodePropertiesArray(
+	declarator: TSESTree.VariableDeclarator,
+): TSESTree.ArrayExpression | null {
+	let isTyped = isNodePropertiesArrayType(declarator.id.typeAnnotation?.typeAnnotation);
+	let current: TSESTree.Node | null = declarator.init;
+	while (
+		current?.type === AST_NODE_TYPES.TSAsExpression ||
+		current?.type === AST_NODE_TYPES.TSSatisfiesExpression
+	) {
+		isTyped ||= isNodePropertiesArrayType(current.typeAnnotation);
+		current = current.expression;
+	}
+	return isTyped && current?.type === AST_NODE_TYPES.ArrayExpression ? current : null;
 }
 
 export function hasArrayLiteralValue(

@@ -1,4 +1,4 @@
-import { CreateAppDto } from '@n8n/api-types';
+import { CreateAppDto, type SourceControlledFile } from '@n8n/api-types';
 import {
 	AppHostService,
 	AppsConfig,
@@ -16,6 +16,7 @@ import {
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { mock } from 'vitest-mock-extended';
 
 import { createMember, createOwner } from '@test-integration/db/users';
 
@@ -25,6 +26,7 @@ import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-clie
 import { UserConsent } from '@/modules/oauth-server/database/entities/oauth-user-consent.entity';
 import { OAuthClientRepository } from '@/modules/oauth-server/database/repositories/oauth-client.repository';
 import { OAuth2FlowService } from '@/modules/oauth-server/oauth-flow.service';
+import { SourceControlImportService } from '@/modules/source-control.ee/source-control-import.service.ee';
 import { ProjectService } from '@/services/project.service.ee';
 import { UserService } from '@/services/user.service';
 
@@ -145,6 +147,31 @@ test('a project deletion removes the consents and tokens of its apps', async () 
 	await grantAccess(other, owner);
 
 	await Container.get(ProjectService).deleteProject(owner, project.id);
+
+	expect(await grantRowsFor(app)).toBe(0);
+	expect(await grantRowsFor(other)).toBe(6);
+});
+
+test('a source-control pull that deletes a project removes the consents and tokens of its apps', async () => {
+	const project = await createTeamProject('Apps', owner);
+	const kept = await createTeamProject('Other apps', owner);
+	const app = await apps.createApp(
+		project.id,
+		CreateAppDto.parse({ name: 'Sales', namespace: 'sales' }),
+		{ id: appId },
+	);
+	const other = await apps.createApp(
+		kept.id,
+		CreateAppDto.parse({ name: 'Support', namespace: 'support' }),
+	);
+	await grantAccess(app, owner);
+	await grantAccess(other, owner);
+
+	await Container.get(SourceControlImportService).deleteTeamProjectsNotInWorkfolder(
+		owner,
+		[mock<SourceControlledFile>({ id: project.id, name: project.name })],
+		[],
+	);
 
 	expect(await grantRowsFor(app)).toBe(0);
 	expect(await grantRowsFor(other)).toBe(6);

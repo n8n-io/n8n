@@ -41,6 +41,7 @@ export enum VIEWS {
 	CONFIRM_EMAIL_CHANGE = 'ConfirmEmailChangeView',
 	SETTINGS = 'Settings',
 	USERS_SETTINGS = 'UsersSettings',
+	SERVICE_ACCOUNT_SETTINGS = 'ServiceAccountSettings',
 	LDAP_SETTINGS = 'LdapSettings',
 	PERSONAL_SETTINGS = 'PersonalSettings',
 	SECURITY_SETTINGS = 'SecuritySettings',

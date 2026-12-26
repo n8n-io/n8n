@@ -28,7 +28,7 @@
 
 import { jsonParse } from 'n8n-workflow';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { configFor, resolveEvalWorkspaceId } from '../harness/langsmith-seed';
 

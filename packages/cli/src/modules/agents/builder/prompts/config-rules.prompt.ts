@@ -1,4 +1,3 @@
-import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import {
 	AgentJsonConfigBaseSchema,
 	AgentModelSchema,
@@ -8,7 +7,7 @@ import {
 import type { ZodObject, ZodRawShape } from 'zod';
 import { z } from 'zod';
 
-import { jsonSchemaToCompactText } from '../../json-config/schema-text-serializer';
+import { zodSchemaToCompactText } from '../../json-config/schema-text-serializer';
 
 const BuilderPromptMemoryWorkerModelSchema = z.object({
 	model: AgentModelSchema,
@@ -88,7 +87,7 @@ export function getConfigRulesSection(): string {
 
 export function getSchemaReferenceSection(): string {
 	const zodSchema: ZodObject<ZodRawShape> = BuilderPromptAgentJsonConfigSchema;
-	const jsonSchemaText = jsonSchemaToCompactText(zodSchemaToJsonSchema(zodSchema));
+	const jsonSchemaText = zodSchemaToCompactText(zodSchema);
 	return `\
 #### Config Schema Reference
 

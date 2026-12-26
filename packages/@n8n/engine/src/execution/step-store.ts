@@ -5,6 +5,7 @@ import type {
 	StepKey,
 	StepKeyId,
 	ResumeCause,
+	RetryWaitDeclaration,
 	StepSlots,
 	StepStatus,
 	WaitDeclaration,
@@ -16,7 +17,7 @@ import type {
  *
  * Creation statuses only: a row becomes `running`, `waiting`, `failed`, or
  * `cancelled` solely through `claimStep`, `suspendStep`, `recordRound`,
- * `failStep`, `cancelStep`, or `cancelPendingSteps`, so it cannot bypass the
+ * `failStep`, `scheduleRetry`, `cancelStep`, or `cancelPendingSteps`, so it cannot bypass the
  * checks and locking those transitions enforce.
  *
  * A step created `completed` (the trigger) must carry its slot list, even
@@ -29,8 +30,18 @@ export type NewStepRecord = { nodeId: string; iteration: number } & (
 );
 
 /**
- * The spawned steps of one round to persist, one for each action. Each step
- * runs the target node of its action, at the iteration of the declaring step.
+ * A spawned step to persist: `queued` to run its target node, or `completed`
+ * with the seeded outputs of that node, as `NewStepRecord`.
+ */
+export type NewSpawnedStep = { nodeId: string } & (
+	| { status: Extract<StepStatus, 'queued'>; outputs?: never }
+	| { status: Extract<StepStatus, 'completed'>; outputs: StepSlots }
+);
+
+/**
+ * The spawned steps of one round to persist, one for each action, at the
+ * iteration of the declaring step. Each step runs the target node of its
+ * action, or is `completed` with the seeded outputs of that node.
  */
 export interface NewSpawnedSteps {
 	executionId: string;
@@ -38,8 +49,8 @@ export interface NewSpawnedSteps {
 	/** The iteration of the declaring step. */
 	iteration: number;
 	round: number;
-	/** The target node of each action, in declared order. The index is the position. */
-	nodeIds: string[];
+	/** One step for each action, in declared order. The index is the position. */
+	steps: NewSpawnedStep[];
 }
 
 /**
@@ -49,6 +60,26 @@ export interface NewSpawnedSteps {
 export interface RoundRecord {
 	actions: JsonValue[];
 	payload: Exclude<JsonValue, null>;
+}
+
+export interface RoundProgress {
+	actionCount: number;
+	/** Spawned steps of the round that completed or failed. */
+	settledCount: number;
+}
+
+export interface NumberedRoundRecord extends RoundRecord {
+	/** The first round of a step is 0. */
+	round: number;
+}
+
+export interface SpawnedStepOutcome {
+	round: number;
+	position: number;
+	/** Only `completed` and `failed` give an outcome. */
+	status: StepStatus;
+	outputs: StepSlots | null;
+	error: StepError | null;
 }
 
 /** What running and settling a step needs of its row. */
@@ -146,6 +177,13 @@ export interface StaleSettledStep {
 	staleAfter: Date;
 }
 
+/** A step that waits on a round whose spawned steps the orchestrator has not created yet. */
+export interface StaleRoundStep {
+	id: string;
+	executionId: string;
+	staleAfter: Date;
+}
+
 /**
  * Persistence interface for step records.
  *
@@ -155,6 +193,9 @@ export interface StaleSettledStep {
  * Every transition into `completed`, `failed` or `skipped` records when the
  * engine treats the `step:settled` message of the step as lost. That time
  * stays on the row until `acknowledgeSettledStep` clears it.
+ *
+ * `recordRound` records when the engine treats the `round:recorded` message as
+ * lost. That time stays on the row until `acknowledgeStartedRound` clears it.
  *
  * Every other transition clears the time.
  *
@@ -178,8 +219,8 @@ export interface StepStore {
 	 * the same node is a new row, not a duplicate. We return the actually created rows
 	 * so the caller knows which step creations it needs to publish.
 	 *
-	 * Creates nothing once any graph step in the execution has failed (serialized
-	 * with `failStep`), so a planning insert cannot land after the failure's
+	 * Creates nothing once the execution has ended (serialized with the write
+	 * that ends it), so a planning insert cannot land after the end's
 	 * cancellation sweep and strand rows `queued` forever.
 	 */
 	createGraphSteps(
@@ -195,9 +236,9 @@ export interface StepStore {
 	 * so it returns the claimed step for at most one caller — `null` means the
 	 * claim was lost and duplicate/redelivered events are handled idempotently.
 	 *
-	 * The claim also refuses once any graph step in the execution has failed
-	 * (serialized with `failStep`), so fail-fast holds even for a `step:ready`
-	 * published before the failure landed. The claimed step can be of any kind.
+	 * The claim also refuses once the execution has ended (serialized with the
+	 * write that ends it), so fail-fast holds even for a `step:ready` published
+	 * before the end. The claimed step can be of any kind.
 	 *
 	 * Transitions are exposed one named method at a time rather than as a generic
 	 * `(from, to)` pair, so the interface can't express a transition the
@@ -237,10 +278,32 @@ export interface StepStore {
 	 * with `attempt` gets no round, so a repeated write adds no row. In an ended
 	 * execution, no round is written and the step is cancelled as in
 	 * `suspendStep`.
+	 *
+	 * Returns the number of the round it wrote, or `null` when it wrote no round.
 	 */
-	recordRound(id: string, attempt: number, round: ActionsDeclaration): Promise<boolean>;
+	recordRound(id: string, attempt: number, round: ActionsDeclaration): Promise<number | null>;
 
 	hasRounds(id: string): Promise<boolean>;
+
+	/**
+	 * The steps that are `waiting` and whose `stale_after` time is `at` or
+	 * earlier, oldest first, at most `limit`. Only `recordRound` gives a waiting
+	 * step that time. A plain read: it locks no row.
+	 */
+	findStaleRoundSteps(at: Date, limit: number): Promise<StaleRoundStep[]>;
+
+	/**
+	 * Gives a waiting step a new `stale_after` time. A compare-and-set on the
+	 * `staleAfter` value that the caller read, as `renewQueuedStep`.
+	 */
+	renewRoundStep(id: string, staleAfter: Date): Promise<boolean>;
+
+	/**
+	 * Clears the `stale_after` time of a step that waits on `round`. The
+	 * orchestration worker calls this after it created the spawned steps of the
+	 * round. A step that waits on another round is not changed.
+	 */
+	acknowledgeStartedRound(id: string, round: number): Promise<void>;
 
 	/** Load a round of a step, or `null` when the step has no such round. */
 	loadRound(stepId: string, round: number): Promise<RoundRecord | null>;
@@ -254,8 +317,8 @@ export interface StepStore {
 	loadAction(stepId: string, round: number, position: number): Promise<JsonValue | null>;
 
 	/**
-	 * Persist the spawned steps of a round as `queued`, one for each action.
-	 * Returns the rows actually created, in the order of their positions.
+	 * Persist the spawned steps of a round, one for each action. Returns the
+	 * rows actually created, in the order of their positions.
 	 *
 	 * A step that already exists for a `(declaringStepId, round, position)` is
 	 * skipped and not returned, so a repeated call creates nothing and the caller
@@ -267,6 +330,28 @@ export interface StepStore {
 	 * cancellation sweep cancels a step that lands first.
 	 */
 	createSpawnedSteps(steps: NewSpawnedSteps): Promise<Array<{ id: string; position: number }>>;
+
+	/**
+	 * Count the actions of a round of a step, and its spawned steps that are
+	 * `completed` or `failed`. Returns `null` when the step has no such round.
+	 */
+	loadRoundProgress(stepId: string, round: number): Promise<RoundProgress | null>;
+
+	/** Every round of a step, in round order. */
+	loadRounds(stepId: string): Promise<NumberedRoundRecord[]>;
+
+	/** Every spawned step of a declaring step, ordered by round and position. */
+	loadSpawnedStepOutcomes(declaringStepId: string): Promise<SpawnedStepOutcome[]>;
+
+	/**
+	 * Wake a step after every action of `round` settled: persist the resume cause
+	 * of the round and return the step to `queued`, as `resumeStep`. A
+	 * compare-and-set on `waiting` and on a wait on `round`, so a step that runs
+	 * or waits on a later round is not woken again. The `attempt` stays.
+	 * Does not wake a step of an ended execution, so a late result of a
+	 * spawned step changes no row of its declaring step.
+	 */
+	resumeAfterRound(id: string, round: number): Promise<boolean>;
 
 	/**
 	 * Resume a wait: persist `resume_cause` and return the step to `queued`, from
@@ -379,9 +464,24 @@ export interface StepStore {
 	/**
 	 * Fail a step that waits on a sub-execution the engine could not start. As
 	 * `failStep`, but a compare-and-set on `waiting`: the step suspended before
-	 * the start was attempted, so no worker owns it.
+	 * the start was attempted, so no worker owns it. In an ended execution it
+	 * cancels the step instead and returns `false`.
 	 */
 	failWaitingStep(id: string, error: StepError): Promise<boolean>;
+
+	/**
+	 * Give a failed step another run: `failed -> waiting` with a retry wait,
+	 * whose deadline runs the node again, and `attempt` plus 1. A
+	 * compare-and-set on `failed` and on the attempt of the failed run, so two
+	 * handlers of one failure give the step one more run, not two. It clears
+	 * the outputs and the error of the failed run.
+	 *
+	 * Writes nothing once the execution has ended (serialized with the write
+	 * that ends it), because nothing resumes a wait in an ended execution.
+	 *
+	 * NOTE: this shares the attempt budget with reconciliation.
+	 */
+	scheduleRetry(id: string, attempt: number, wait: RetryWaitDeclaration): Promise<boolean>;
 
 	/**
 	 * Settle a claimed step that will not run, because its execution ended
@@ -465,18 +565,14 @@ export interface StepStore {
 	loadWaitingSteps(executionId: string): Promise<StepRecord[]>;
 
 	/**
-	 * How many of the execution's graph steps have settled (completed, failed,
-	 * skipped, or cancelled). Graph rows are unique per `(node, iteration)`, only
-	 * exist for reachable nodes, and never unsettle, so comparing this against
-	 * the number of rows the execution owes answers "has everything settled?"
-	 * exactly. A loop makes that number more than the node count, so the
-	 * comparison runs against `expectedSettledRows` rather than against the
-	 * graph.
+	 * How many of the execution's graph steps are completed or skipped. Graph
+	 * rows are unique per `(node, iteration)`, only exist for reachable nodes,
+	 * and never leave these statuses, so comparing this against the number of
+	 * rows the execution owes answers "has everything finished?" exactly. A loop
+	 * makes that number more than the node count, so the comparison runs
+	 * against `countExpectedSettledSteps` rather than against the graph.
 	 */
-	countSettledGraphSteps(executionId: string): Promise<number>;
-
-	/** Whether any of the execution's graph steps failed. */
-	hasFailedGraphSteps(executionId: string): Promise<boolean>;
+	countFinishedGraphSteps(executionId: string): Promise<number>;
 
 	/**
 	 * The execution's failed graph steps by settle time, the first to settle

@@ -21,7 +21,7 @@ import type { IHttpRequestOptions, INode } from 'n8n-workflow';
 import { buildPdfWithText, synthesizeBinaryFixture } from 'n8n-core';
 import { parseAwsUrl } from 'n8n-nodes-base/aws-credentials';
 import { HTTP_REQUEST_AS_TOOL_NODE_TYPE, HTTP_REQUEST_NODE_TYPE } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { buildDateAnchors } from './date-anchors';
 import { findMockQuirks } from './mock-quirks';
@@ -397,11 +397,13 @@ function buildCancelledResponse(): EvalMockHttpResponse {
 /**
  * One generation that identical requests share. Each caller that waits for it counts. It stops only
  * when the last waiting caller has given up, so one caller that times out does not fail the others.
+ * A settled generation never stops, so a caller that gives up during a cache hit keeps the cached reply.
  */
 interface Generation {
 	promise: Promise<EvalMockHttpResponse>;
 	controller: AbortController;
 	waiters: number;
+	settled: boolean;
 }
 
 // A node that gets the same answer this many times in a row is caught in a loop (most often a list
@@ -418,7 +420,7 @@ async function awaitGeneration(
 		if (released) return;
 		released = true;
 		generation.waiters--;
-		if (generation.waiters === 0) generation.controller.abort();
+		if (generation.waiters === 0 && !generation.settled) generation.controller.abort();
 	};
 	if (signal?.aborted) release();
 	signal?.addEventListener('abort', release, { once: true });
@@ -555,7 +557,11 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				now: options?.now,
 				timeZone: options?.timeZone,
 			});
-			const generation: Generation = { promise: pending, controller, waiters: 0 };
+			const generation: Generation = { promise: pending, controller, waiters: 0, settled: false };
+			const markSettled = () => {
+				generation.settled = true;
+			};
+			void pending.then(markSettled, markSettled);
 
 			if (cacheKey) {
 				responseCache.set(cacheKey, generation);

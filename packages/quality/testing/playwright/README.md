@@ -21,6 +21,7 @@ Commands in this table run from the repository root. Container-backed tests need
 | Measure Docker image size and layer waste | `@n8n/efficiency` image projects | `pnpm --filter @n8n/efficiency test:images` | [Image efficiency](../../efficiency/images/README.md) |
 | Measure infrastructure throughput and resource use | `benchmarking:infrastructure` | `pnpm --filter n8n-playwright test:benchmark` | [Infrastructure benchmarks](tests/infrastructure/benchmarks/README.md) |
 | Investigate Instance AI memory with a local-only, Docker-backed run | `benchmark-memory-instanceai:infrastructure` | `pnpm --filter n8n-playwright exec playwright test --project=benchmark-memory-instanceai:infrastructure` | [Local benchmark setup](tests/infrastructure/benchmarks-local/README.md) |
+| Reproduce queue and drain bugs on before and after images, local only | `fault-harness` | `pnpm --filter @n8n/fault-harness scenarios` | [Fault harness](../fault-harness/README.md) |
 | Test workflow execution and schemas | `cli-workflows` | `pnpm --filter n8n-playwright test:workflows` | [Workflow tests](tests/cli-workflows/README.md) |
 | Check fixture, reporter, or helper code without a browser | Vitest | `pnpm --filter n8n-playwright test:unit` | [Test-writing patterns](docs/TESTING_PATTERNS.md) |
 | Run evaluation scenarios | `eval` | `pnpm --filter n8n-playwright test:evals` | [Evaluation tests](tests/evals/) |
@@ -43,12 +44,10 @@ Other private workspaces can declare `n8n-playwright` and the catalog-pinned `@p
 The configuration factory accepts standard Playwright options. It does not start a browser, application, or container stack.
 Reporter paths resolve from this package. Test paths and report outputs resolve from the consuming workspace.
 Supply `reporter` to replace the defaults, or append suite-specific reporters to `qualityReporters()`.
-The product fixtures reuse the shared container lifecycle from `fixtures/containers.ts`.
-
-The container export accepts `containerConfig` at project scope and `capability` through `test.use()`.
-It keeps the same configuration precedence as the product fixtures.
-Request `dbSetup` when a suite needs the reset and seeded database.
-The container fixtures do not launch a browser.
+Product and container tests share one environment per worker through `fixtures/environment.ts`.
+Set `containerConfig` on the project. Use `test.use({ capability: 'observability' })` to add services.
+The container fixtures do not launch a browser. Set `seedDatabase: true` in the project's `use` options to seed a managed database. Product tests do this by default.
+For destructive scenarios, import `test` from `fixtures/containers.ts`. Each test gets a separate stack. These tests skip attached instances.
 
 ### CLI fixture
 
@@ -200,7 +199,7 @@ pnpm test:all --grep "workflow"           # Pattern match, can run across all te
 pnpm test:local --ui            # To enable UI debugging and test running mode
 
 # Isolated local run: random port, throwaway DB, includes container-tagged tests
-pnpm test:local:isolated tests/e2e/credentials/crud.spec.ts
+pnpm test:local:isolated tests/e2e/credentials/credentials.spec.ts
 ```
 
 ### `test:local:isolated` — local run with full isolation

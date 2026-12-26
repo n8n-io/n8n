@@ -19,5 +19,5 @@ export class ListAgentAttentionFlagsQueryDto extends Z.class({
 export class DismissAgentAttentionFlagsDto extends Z.class({
 	type: z.enum(AGENT_ATTENTION_FLAG_TYPES),
 	/** IDs returned by retrieval. Later flags must remain visible. */
-	flagIds: z.array(z.string().uuid()).min(1).max(500),
+	flagIds: z.array(z.guid()).min(1).max(500),
 }) {}

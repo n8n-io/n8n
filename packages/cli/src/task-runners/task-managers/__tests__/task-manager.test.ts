@@ -1,13 +1,25 @@
 import type { EventService } from '@n8n/backend-services';
 import type { GlobalConfig, TaskRunnersConfig } from '@n8n/config';
 import { UserError } from '@n8n/errors';
+import type { BrokerMessage } from '@n8n/task-runner';
 import get from 'lodash/get';
 import set from 'lodash/set';
 import type { ErrorReporter } from 'n8n-core';
+import type {
+	EnvProviderState,
+	IExecuteFunctions,
+	INode,
+	IRunExecutionData,
+	IWorkflowExecuteAdditionalData,
+	Workflow,
+} from 'n8n-workflow';
+import assert from 'node:assert/strict';
 import { mock } from 'vitest-mock-extended';
 
 import type { NodeTypes } from '@/node-types';
 import { TaskCancelledError } from '@/task-runners/errors/task-cancelled.error';
+import { TaskRequestShutdownError } from '@/task-runners/errors/task-request-shutdown.error';
+import { TaskRequestTimeoutError } from '@/task-runners/errors/task-request-timeout.error';
 import type { Task } from '@/task-runners/task-managers/task-requester';
 import { TaskRequester } from '@/task-runners/task-managers/task-requester';
 
@@ -282,51 +294,142 @@ describe('TaskRequester', () => {
 		});
 	});
 
-	describe('requestExpired', () => {
-		it('reports instance shutdown when a request is cut short by shutdown', () => {
-			Object.assign(mockGlobalConfig, { deployment: { type: 'default' } });
-			const reject = vi.fn();
-			instance.requestAcceptRejects.set('request-1', {
-				accept: vi.fn(),
-				reject,
-				requestedAt: Date.now(),
-			});
+	describe('request expiry', () => {
+		const expireRequest = async (
+			reason: BrokerMessage.ToRequester.RequestExpired['reason'],
+			{ taskType = 'javascript', deploymentType = 'default' } = {},
+		) => {
+			const requester = new TestTaskRequester(
+				mockNodeTypes,
+				mockEventService,
+				mock<TaskRunnersConfig>({ taskRequestTimeout: 60 }),
+				mock<GlobalConfig>({ deployment: { type: deploymentType } }),
+				mockErrorReporter,
+			);
+			const task = requester.startTask(
+				mock<IWorkflowExecuteAdditionalData>(),
+				taskType,
+				{},
+				mock<IExecuteFunctions>(),
+				{},
+				mock<INode>(),
+				mock<Workflow>(),
+				mock<IRunExecutionData>(),
+				0,
+				0,
+				'Code',
+				[],
+				{},
+				'manual',
+				mock<EnvProviderState>(),
+			);
+			const [{ requestId }] = requester.sentMessages as Array<{ requestId: string }>;
 
-			instance.onMessage({
-				type: 'broker:requestexpired',
-				requestId: 'request-1',
-				reason: 'shutdown',
-			});
+			requester.onMessage({ type: 'broker:requestexpired', requestId, reason });
 
-			expect(reject).toHaveBeenCalledOnce();
-			const error = reject.mock.calls[0][0] as { message: string; description: string };
-			expect(error.message).toBe('Task aborted because the n8n instance was shutting down');
-			expect(error.description).toContain('shutting down');
-			expect(error.description).not.toContain('N8N_RUNNERS_TASK_REQUEST_TIMEOUT');
-			expect(error.description).not.toContain('at capacity');
+			return await task.then(
+				() => assert.fail('Expected the task to be rejected'),
+				(error: TaskRequestTimeoutError) => error,
+			);
+		};
+
+		const TIMEOUT_HINT = 'N8N_RUNNERS_TASK_REQUEST_TIMEOUT';
+
+		it('reports instance shutdown when a request expires because n8n is draining', async () => {
+			const requester = new TestTaskRequester(
+				mockNodeTypes,
+				mockEventService,
+				mock<TaskRunnersConfig>({ taskRequestTimeout: 60 }),
+				mock<GlobalConfig>({ deployment: { type: 'default' } }),
+				mockErrorReporter,
+			);
+			const task = requester.startTask(
+				mock<IWorkflowExecuteAdditionalData>(),
+				'javascript',
+				{},
+				mock<IExecuteFunctions>(),
+				{},
+				mock<INode>(),
+				mock<Workflow>(),
+				mock<IRunExecutionData>(),
+				0,
+				0,
+				'Code',
+				[],
+				{},
+				'manual',
+				mock<EnvProviderState>(),
+			);
+			const [{ requestId }] = requester.sentMessages as Array<{ requestId: string }>;
+
+			requester.onMessage({ type: 'broker:requestexpired', requestId, reason: 'draining' });
+
+			const error = await task.then(
+				() => assert.fail('Expected the task to be rejected'),
+				(rejection: unknown) => rejection,
+			);
+
+			expect(error).toBeInstanceOf(TaskRequestShutdownError);
+			expect((error as TaskRequestShutdownError).message).toBe(
+				'Task aborted because the n8n instance was shutting down',
+			);
+			expect((error as TaskRequestShutdownError).description).toContain('shutting down');
+			expect((error as TaskRequestShutdownError).description).not.toContain(
+				'N8N_RUNNERS_TASK_REQUEST_TIMEOUT',
+			);
 			expect(mockErrorReporter.error).not.toHaveBeenCalled();
 		});
 
-		it('still reports runner capacity when the request times out on its own', () => {
-			Object.assign(mockGlobalConfig, { deployment: { type: 'default' } });
-			const reject = vi.fn();
-			instance.requestAcceptRejects.set('request-1', {
-				accept: vi.fn(),
-				reject,
-				requestedAt: Date.now() - 60_000,
-			});
+		it.each([
+			{
+				reason: 'no-runner',
+				cause: 'No JavaScript task runner is connected',
+				hasTimeoutHint: false,
+			},
+			{
+				reason: 'runner-not-started',
+				cause: "JavaScript task runner was starting for this task, but it wasn't ready in time",
+				hasTimeoutHint: true,
+			},
+			{
+				reason: 'at-capacity',
+				cause: 'All connected JavaScript task runners were running other tasks',
+				hasTimeoutHint: true,
+			},
+			{
+				reason: 'not-picked-up',
+				cause: "JavaScript task runner was connected, but it didn't take the task",
+				hasTimeoutHint: true,
+			},
+		] as const)(
+			'rejects the task with the cause of a `$reason` expiry',
+			async ({ reason, cause, hasTimeoutHint }) => {
+				const error = await expireRequest(reason);
 
-			instance.onMessage({
-				type: 'broker:requestexpired',
-				requestId: 'request-1',
-				reason: 'timeout',
-			});
+				expect(error).toBeInstanceOf(TaskRequestTimeoutError);
+				expect(error.message).toBe('Task request timed out');
+				expect(error.description).toContain(cause);
+				expect(error.description.includes(TIMEOUT_HINT)).toBe(hasTimeoutHint);
+				expect(error.description.includes('space them out')).toBe(reason === 'at-capacity');
+				expect(mockErrorReporter.error).toHaveBeenLastCalledWith(
+					'Task request timed out',
+					expect.objectContaining({ tags: { issue: 'task-runners-timeouts', reason } }),
+				);
+			},
+		);
 
-			const error = reject.mock.calls[0][0] as { message: string; description: string };
-			expect(error.message).toBe('Task request timed out');
-			expect(error.description).toContain('waited 60 seconds');
-			expect(error.description).toContain('N8N_RUNNERS_TASK_REQUEST_TIMEOUT');
-			expect(mockErrorReporter.error).toHaveBeenCalled();
+		it('names the language of the missing runner', async () => {
+			const error = await expireRequest('no-runner', { taskType: 'python' });
+
+			expect(error.description).toContain('No Python task runner is connected');
+		});
+
+		it('does not tell cloud users to change the instance', async () => {
+			const error = await expireRequest('runner-not-started', { deploymentType: 'cloud' });
+
+			expect(error.description).not.toContain(TIMEOUT_HINT);
+			expect(error.description).not.toContain('logs');
+			expect(error.description).toContain('contact support');
 		});
 	});
 });

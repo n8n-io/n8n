@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { FROM_AI_AUTO_GENERATED_MARKER } from './constants';
 import { isExpression } from './expressions/expression-helpers';

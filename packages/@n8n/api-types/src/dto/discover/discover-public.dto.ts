@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import { discoverQueryFieldDocs, discoverResponseFieldDocs } from './discover-public.openapi';
@@ -12,7 +10,7 @@ const discoverEndpointPublicSchema = z.object({
 	requestSchema: z
 		.record(z.string(), z.unknown())
 		.optional()
-		.openapi(discoverResponseFieldDocs.requestSchema),
+		.meta(discoverResponseFieldDocs.requestSchema),
 });
 
 const discoverResourcePublicSchema = z.object({
@@ -26,12 +24,10 @@ const discoverFilterPublicSchema = z.object({
 });
 
 export const discoverDataPublicSchema = z.object({
-	scopes: z.array(z.string()).openapi(discoverResponseFieldDocs.scopes),
+	scopes: z.array(z.string()).meta(discoverResponseFieldDocs.scopes),
 	resources: z.record(z.string(), discoverResourcePublicSchema),
-	filters: z
-		.record(z.string(), discoverFilterPublicSchema)
-		.openapi(discoverResponseFieldDocs.filters),
-	specUrl: z.string().openapi(discoverResponseFieldDocs.specUrl),
+	filters: z.record(z.string(), discoverFilterPublicSchema).meta(discoverResponseFieldDocs.filters),
+	specUrl: z.string().meta(discoverResponseFieldDocs.specUrl),
 });
 
 export type DiscoverDataPublic = z.infer<typeof discoverDataPublicSchema>;
@@ -51,9 +47,9 @@ export class DiscoverQueryPublicDto extends Z.class(
 				message: `must be equal to one of the allowed values: ${DISCOVER_INCLUDE_VALUES.join(', ')}`,
 			})
 			.optional()
-			.openapi(discoverQueryFieldDocs.include),
-		resource: z.string().optional().openapi(discoverQueryFieldDocs.resource),
-		operation: z.string().optional().openapi(discoverQueryFieldDocs.operation),
+			.meta(discoverQueryFieldDocs.include),
+		resource: z.string().optional().meta(discoverQueryFieldDocs.resource),
+		operation: z.string().optional().meta(discoverQueryFieldDocs.operation),
 	},
 	{ strict: true },
 ) {}

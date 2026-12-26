@@ -1,7 +1,6 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import { getProviderPrefix } from '@n8n/ai-utilities/agent-config';
 import type { JSONSchema7 } from 'json-schema';
-import type { z } from 'zod';
 
 import { getModelCost } from './catalog';
 import type { Eval } from './eval';
@@ -94,6 +93,7 @@ import type {
 	ResumeOptions,
 	McpConnectionFailedEvent,
 } from '../types';
+import type { AnyZodSchema } from '../types/sdk/tool';
 import type { AgentEvent } from '../types/runtime/event';
 import type { StreamChunk } from '../types/sdk/agent';
 import type { AgentBuilder } from '../types/sdk/agent-builder';
@@ -132,6 +132,8 @@ interface DeferredToolOptions {
 	group?: string;
 	/** Tool catalog mode: one line on what the tool group holds, shown next to its tool names. */
 	groupDescription?: string;
+	/** Tool catalog mode: include each tool's description in the catalog list instead of names only. */
+	includeDescriptions?: boolean;
 }
 
 type ActiveRuntime = {
@@ -185,6 +187,20 @@ export class BackgroundTasksTimeoutError extends Error {
 	}
 }
 
+/** Options for registering an MCP client on an agent. */
+export interface McpRegistrationOptions {
+	/**
+	 * Register this client's tools as deferred instead of loading them eagerly.
+	 * Pair with `.toolDeferral({ mode: 'tool-catalog' })` to expose them through
+	 * the tool catalog; otherwise they follow the agent's configured deferral mode.
+	 */
+	deferred?: boolean;
+	/** Tool group name for deferred MCP tools in the tool catalog. Defaults to each tool's MCP server name. */
+	group?: string;
+	/** One-line description of this MCP server's tools in the tool catalog. */
+	groupDescription?: string;
+}
+
 /**
  * Lightweight read-only view of an agent's configured state.
  * Returned by `Agent.snapshot` for testing and debugging purposes.
@@ -198,6 +214,12 @@ export interface AgentSnapshot {
 	instructions: string | null;
 	/** Minimal description of each directly registered tool. */
 	tools: ReadonlyArray<{ name: string; description: string | undefined }>;
+	/** Minimal description of each deferred tool registered via `.deferredTool()`. */
+	deferredTools: ReadonlyArray<{
+		name: string;
+		description: string | undefined;
+		group?: string;
+	}>;
 	/** True when `.memory()` has been configured. */
 	hasMemory: boolean;
 	/** True when observation-log memory has been configured on the memory builder. */
@@ -257,6 +279,8 @@ export class Agent implements BuiltAgent, AgentBuilder {
 
 	private deferredToolGroupDescriptions: Record<string, string> = {};
 
+	private deferredDescribedTools = new Set<string>();
+
 	private providerTools: BuiltProviderTool[] = [];
 
 	private skillSource?: RuntimeSkillSource;
@@ -277,7 +301,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 
 	private agentEvals: BuiltEval[] = [];
 
-	private outputSchema?: z.ZodType | JSONSchema7;
+	private outputSchema?: AnyZodSchema | JSONSchema7;
 
 	private checkpointStore?: 'memory' | CheckpointStore;
 
@@ -301,7 +325,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 
 	private middlewares: AgentMiddleware[] = [];
 
-	private mcpClients: McpClient[] = [];
+	private mcpClients: Array<{ client: McpClient; options?: McpRegistrationOptions }> = [];
 
 	/**
 	 * MCP connection failures reported by a host that loads MCP tools outside
@@ -452,9 +476,10 @@ export class Agent implements BuiltAgent, AgentBuilder {
 		const tools = Array.isArray(t) ? t : [t];
 		for (const tool of tools) {
 			const built = 'build' in tool ? tool.build() : tool;
-			this.assertReservedSdkBuiltInToolName(built);
+			this.assertToolRegistrationAllowed(built);
 			this.deferredTools.push(built);
 			if (options?.group) this.deferredToolGroups[built.name] = options.group;
+			if (options?.includeDescriptions) this.deferredDescribedTools.add(built.name);
 		}
 		if (options?.group && options.groupDescription) {
 			this.deferredToolGroupDescriptions[options.group] = options.groupDescription;
@@ -479,7 +504,9 @@ export class Agent implements BuiltAgent, AgentBuilder {
 		this.skillSource = source;
 		if (source.registry.skills.length === 0) return this;
 
-		const reservedTool = this.tools.find((tool) => RUNTIME_SKILL_TOOL_NAMES.has(tool.name));
+		const reservedTool = [...this.tools, ...this.deferredTools].find((tool) =>
+			RUNTIME_SKILL_TOOL_NAMES.has(tool.name),
+		);
 		if (reservedTool) {
 			throw new Error(`Tool name "${reservedTool.name}" is reserved for runtime skills`);
 		}
@@ -495,9 +522,9 @@ export class Agent implements BuiltAgent, AgentBuilder {
 		return this;
 	}
 
-	/** Read the declared tools. Lists only tools added via tool() */
+	/** Read the declared tools. Lists tools added via tool() and deferredTool(). */
 	get declaredTools(): BuiltTool[] {
-		return this.tools;
+		return [...this.tools, ...this.deferredTools];
 	}
 
 	/** Set the memory configuration. Accepts a MemoryConfig, Memory builder, or bare BuiltMemory. */
@@ -626,7 +653,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 * console.log(result.structuredOutput); // { code: '...', explanation: '...' }
 	 * ```
 	 */
-	structuredOutput(schema: z.ZodType | JSONSchema7): this {
+	structuredOutput(schema: AnyZodSchema | JSONSchema7): this {
 		this.outputSchema = schema;
 		return this;
 	}
@@ -778,8 +805,8 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 *   .instructions('You are a helpful assistant.');
 	 * ```
 	 */
-	mcp(client: McpClient): this {
-		this.mcpClients.push(client);
+	mcp(client: McpClient, options?: McpRegistrationOptions): this {
+		this.mcpClients.push({ client, options });
 		return this;
 	}
 
@@ -813,13 +840,15 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 * built agent gives them. Servers that fail to connect are skipped.
 	 */
 	async listMcpTools(): Promise<BuiltTool[]> {
-		const mcpToolLists = await Promise.all(this.mcpClients.map(async (c) => await c.listTools()));
+		const mcpToolLists = await Promise.all(
+			this.mcpClients.map(async ({ client }) => await client.listTools()),
+		);
 		return ensureUniqueMcpToolNames(mcpToolLists.flat());
 	}
 
 	getMcpConnectionFailures(): McpConnectionFailedEvent[] {
 		return [
-			...this.mcpClients.flatMap((c) => [...c.getConnectionFailures()]),
+			...this.mcpClients.flatMap(({ client }) => [...client.getConnectionFailures()]),
 			...this.externalMcpConnectionFailures,
 		];
 	}
@@ -914,6 +943,13 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			model,
 			instructions: this.instructionsText ?? null,
 			tools: this.tools.map((t) => ({ name: t.name, description: t.description })),
+			deferredTools: this.deferredTools.map((t) => ({
+				name: t.name,
+				description: t.description,
+				...(this.deferredToolGroups[t.name] !== undefined
+					? { group: this.deferredToolGroups[t.name] }
+					: {}),
+			})),
 			hasMemory: this.memoryConfig !== undefined,
 			hasObservationalMemory: this.memoryConfig?.observationalMemory !== undefined,
 			hasEpisodicMemory: this.memoryConfig?.episodicMemory !== undefined,
@@ -955,7 +991,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			active.bus.abort();
 			tasks.push(this.cleanupRuntime(active));
 		}
-		tasks.push(...this.mcpClients.map(async (c) => await c.close()));
+		tasks.push(...this.mcpClients.map(async ({ client }) => await client.close()));
 		await Promise.allSettled(tasks);
 	}
 
@@ -1259,7 +1295,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 		const staticNeedsCheckpoint =
 			finalStaticTools.some((t) => t.suspendSchema) ||
 			finalDeferredTools.some((t) => t.suspendSchema);
-		const mcpNeedsCheckpoint = this.mcpClients.some((c) => c.declaresApproval());
+		const mcpNeedsCheckpoint = this.mcpClients.some(({ client }) => client.declaresApproval());
 		if ((staticNeedsCheckpoint || mcpNeedsCheckpoint) && !this.checkpointStore) {
 			throw new Error(
 				`Agent "${this.name}" has tools requiring approval or suspend/resume but no checkpoint storage. ` +
@@ -1268,7 +1304,52 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			);
 		}
 
-		const mcpTools = await this.listMcpTools();
+		const mcpClientToolLists = await Promise.all(
+			this.mcpClients.map(async ({ client, options }) => ({
+				tools: await client.listTools(),
+				options,
+			})),
+		);
+		const uniqueMcpTools = ensureUniqueMcpToolNames(
+			mcpClientToolLists.flatMap((entry) => entry.tools),
+		);
+		const mcpTools: BuiltTool[] = [];
+		const deferredMcpEntries: Array<{ tool: BuiltTool; options: McpRegistrationOptions }> = [];
+		let mcpOffset = 0;
+		for (const entry of mcpClientToolLists) {
+			const slice = uniqueMcpTools.slice(mcpOffset, mcpOffset + entry.tools.length);
+			mcpOffset += entry.tools.length;
+			if (entry.options?.deferred) {
+				for (const tool of slice) deferredMcpEntries.push({ tool, options: entry.options });
+			} else {
+				mcpTools.push(...slice);
+			}
+		}
+
+		const deferredToolGroups: Record<string, string> = Object.assign(
+			Object.create(null) as Record<string, string>,
+			this.deferredToolGroups,
+		);
+		const deferredToolGroupDescriptions: Record<string, string> = Object.assign(
+			Object.create(null) as Record<string, string>,
+			this.deferredToolGroupDescriptions,
+		);
+		const existingNonMcpGroups = new Set(Object.values(deferredToolGroups));
+		for (const { tool, options } of deferredMcpEntries) {
+			finalDeferredTools.push(tool);
+			const rawGroup = options.group ?? tool.mcpServerName ?? 'mcp';
+			const group =
+				options.group === undefined && existingNonMcpGroups.has(rawGroup)
+					? `mcp_${rawGroup}`
+					: rawGroup;
+			deferredToolGroups[tool.name] = group;
+			const description =
+				options.groupDescription ??
+				(tool.mcpServerName ? `MCP server: ${tool.mcpServerName}` : undefined);
+			if (description && !Object.hasOwn(deferredToolGroupDescriptions, group)) {
+				deferredToolGroupDescriptions[group] = description;
+			}
+		}
 		const mcpConnectionFailures = this.getMcpConnectionFailures();
 
 		// Detect collisions between direct, deferred, and MCP tools.
@@ -1374,8 +1455,13 @@ export class Agent implements BuiltAgent, AgentBuilder {
 				: undefined;
 		const runState = (this.runStateManager ??= new RunStateManager(this.checkpointStore));
 
+		const deferredDescribedTools = [...this.deferredDescribedTools];
+
 		allTools = this.completeInlineDelegateTools(allTools, {
 			deferredTools: finalDeferredTools,
+			deferredToolGroups,
+			deferredToolGroupDescriptions,
+			deferredDescribedTools,
 			modelConfig,
 			runState,
 			...(telemetry !== undefined ? { telemetry } : {}),
@@ -1413,6 +1499,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			observationLog: memoryConfig?.observationLog,
 			observationalMemory: memoryConfig?.observationalMemory,
 			episodicMemory: memoryConfig?.episodicMemory,
+			...(memoryConfig?.clock ? { memoryClock: memoryConfig.clock } : {}),
 			structuredOutput: this.outputSchema,
 			checkpointStorage: this.checkpointStore,
 			thinking: this.thinkingConfig,
@@ -1421,8 +1508,9 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			promptCaching: this.promptCachingConfig,
 			nativeToolDeferral: this.nativeToolDeferralConfig,
 			toolDeferral: this.toolDeferralConfig,
-			deferredToolGroups: this.deferredToolGroups,
-			deferredToolGroupDescriptions: this.deferredToolGroupDescriptions,
+			deferredToolGroups,
+			deferredToolGroupDescriptions,
+			...(deferredDescribedTools.length > 0 ? { deferredDescribedTools } : {}),
 			toolCallConcurrency: this.concurrencyValue,
 			...(this.toolCallInterceptorValue !== undefined
 				? { toolCallInterceptor: this.toolCallInterceptorValue }
@@ -1446,6 +1534,9 @@ export class Agent implements BuiltAgent, AgentBuilder {
 		tools: BuiltTool[],
 		options: {
 			deferredTools: BuiltTool[];
+			deferredToolGroups: Record<string, string>;
+			deferredToolGroupDescriptions: Record<string, string>;
+			deferredDescribedTools?: string[];
 			modelConfig: ModelConfig;
 			runState: RunStateManager;
 			telemetry?: BuiltTelemetry;
@@ -1530,6 +1621,9 @@ export class Agent implements BuiltAgent, AgentBuilder {
 
 	private createInlineSubAgentRunner(options: {
 		deferredTools: BuiltTool[];
+		deferredToolGroups: Record<string, string>;
+		deferredToolGroupDescriptions: Record<string, string>;
+		deferredDescribedTools?: string[];
 		modelConfig: ModelConfig;
 		runState: RunStateManager;
 		telemetry?: BuiltTelemetry;
@@ -1581,8 +1675,11 @@ export class Agent implements BuiltAgent, AgentBuilder {
 				promptCaching: this.promptCachingConfig,
 				nativeToolDeferral: this.nativeToolDeferralConfig,
 				toolDeferral: this.toolDeferralConfig,
-				deferredToolGroups: this.deferredToolGroups,
-				deferredToolGroupDescriptions: this.deferredToolGroupDescriptions,
+				deferredToolGroups: options.deferredToolGroups,
+				deferredToolGroupDescriptions: options.deferredToolGroupDescriptions,
+				...(options.deferredDescribedTools?.length
+					? { deferredDescribedTools: options.deferredDescribedTools }
+					: {}),
 				runState: options.runState,
 				...(childThinkingConfig !== undefined ? { thinking: childThinkingConfig } : {}),
 				...(this.reasoningLevel !== undefined ? { reasoning: this.reasoningLevel } : {}),

@@ -1,6 +1,6 @@
 import { generateText, stepCountIs, streamText, tool } from 'ai';
 import nock from 'nock';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { AiSdkLanguageModelAdapter } from 'src';
 

@@ -5,7 +5,7 @@ summary: 'Preview: Create an execution limit policy'
 description: |-
   **Preview** — breaking changes may still occur without major version bump.
 
-  Creates a named policy with no projects. The maximum cannot be above the instance limit when the policy period fits in the instance period. The name must not be used by another policy.
+  Creates a named policy with no projects and no scopes, so `projectCount` is 0 and `scopes` is empty. The maximum cannot be above the instance limit when the policy period fits in the instance period. The name must not be used by another policy.
 
   Requires the `executionLimit:update` API key scope.
 x-required-scope: executionLimit:update
@@ -24,6 +24,12 @@ requestBody:
             maxLength: 128
             description: The name of the policy. Each policy has a different name.
             example: Standard team
+          description:
+            type: string
+            nullable: true
+            maxLength: 255
+            description: An optional description of the policy, or null when the policy has none. Spaces at the start and the end are removed. A description with no other characters is stored as null.
+            example: Limits for the teams on the standard plan.
           periodUnit:
             type: string
             enum:

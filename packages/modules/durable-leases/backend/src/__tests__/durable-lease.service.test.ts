@@ -1,6 +1,6 @@
 import { mockInstance } from '@n8n/backend-test-utils';
 import { Logger } from '@n8n/backend-common';
-import { LeasesConfig } from '@n8n/config';
+import { LeasesConfig, PrometheusMetricsConfig } from '@n8n/config';
 import type { NewLeaseSession } from '@n8n/db';
 import {
 	LeaseKindRepository,
@@ -10,17 +10,15 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
-import type { LeaseKind, LeaseMetrics } from '@n8n/leases';
+import type { LeaseKind, LeaseKindName } from '@n8n/leases';
 import { UnknownLeaseKindError } from '@n8n/leases';
 import { InstanceSettings } from 'n8n-core';
+import promClient from 'prom-client';
 import { mock } from 'vitest-mock-extended';
 
-import { DatabaseLeaseProvider } from '../database-lease-provider';
 import type { LeaseTransaction } from '../durable-lease.service';
 import { DurableLeaseService } from '../durable-lease.service';
-import { LeaseMetricsSink } from '../lease-metrics-sink';
-
-vi.mock('../database-lease-provider', { spy: true });
+import { PrometheusLeaseMetricsService } from '../lease-metrics.service';
 
 describe('DurableLeaseService', () => {
 	const validTimings = {
@@ -36,10 +34,11 @@ describe('DurableLeaseService', () => {
 		backoffMaxSeconds: 300,
 		syncLockSeconds: 30,
 		handoverSeconds: 30,
+		disarmGraceSeconds: 10,
 	};
 	const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-	const kindNamed = (name: string): LeaseKind<LeaseTransaction> => ({
+	const kindNamed = (name: LeaseKindName): LeaseKind<LeaseTransaction> => ({
 		name,
 		handler: { hold: vi.fn() },
 		source: { listDesired: vi.fn(), pageDesired: vi.fn() },
@@ -68,7 +67,7 @@ describe('DurableLeaseService', () => {
 		kinds.insertIfMissing.mockResolvedValue();
 		leases = mockInstance(LeaseRepository);
 		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
-		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
+		leases.fetchHeldIdsAndTokens.mockResolvedValue([]);
 		txRunner = mock<TransactionRunner>();
 		Container.set(TransactionRunner, txRunner);
 		sessions = mockInstance(LeaseSessionRepository);
@@ -114,13 +113,17 @@ describe('DurableLeaseService', () => {
 		const service = build();
 
 		await expect(service.changed('test-kind')).rejects.toThrow(UnknownLeaseKindError);
-		await expect(service.changed('test-kind', ['a'])).rejects.toThrow(UnknownLeaseKindError);
+		await expect(service.changed('test-kind', [{ workflowId: 'a' }])).rejects.toThrow(
+			UnknownLeaseKindError,
+		);
 	});
 
 	it('applies a change to keys of a registered kind', async () => {
 		const service = build();
 		const kind = kindNamed('kind-a');
-		vi.mocked(kind.source.listDesired).mockResolvedValue([{ key: 'a', data: { name: 'a' } }]);
+		vi.mocked(kind.source.listDesired).mockResolvedValue([
+			{ key: { workflowId: 'a' }, data: { name: 'a' } },
+		]);
 		kinds.takeSyncLock.mockResolvedValue(true);
 		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
@@ -129,11 +132,11 @@ describe('DurableLeaseService', () => {
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		await service.registerKind(kind);
 
-		await expect(service.changed('kind-a', ['a'])).resolves.toBeUndefined();
+		await expect(service.changed('kind-a', [{ workflowId: 'a' }])).resolves.toBeUndefined();
 
 		expect(leases.insertMissing).toHaveBeenCalledWith(
 			'kind-a',
-			[expect.objectContaining({ key: 'a' })],
+			[expect.objectContaining({ key: { workflowId: 'a' } })],
 			expect.anything(),
 		);
 		await service.stop();
@@ -148,7 +151,7 @@ describe('DurableLeaseService', () => {
 		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
 		leases.fetchStoredDigests.mockResolvedValue([]);
-		leases.fetchKeysAfter.mockResolvedValue([]);
+		leases.fetchRefsAfterId.mockResolvedValue([]);
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		await service.registerKind(kind);
 
@@ -186,6 +189,16 @@ describe('DurableLeaseService', () => {
 				marginSeconds: 5,
 			}),
 		).toThrow('N8N_LEASES_HANDOVER_SECONDS must be at least 26 seconds');
+	});
+
+	it('names both settings and both values when the hand-over is below the disarm grace', () => {
+		const attempt = () => build({ handoverSeconds: 30, disarmGraceSeconds: 31 });
+
+		expect(attempt).toThrow(UserError);
+		expect(attempt).toThrow('N8N_LEASES_HANDOVER_SECONDS');
+		expect(attempt).toThrow('N8N_LEASES_DISARM_GRACE_SECONDS');
+		expect(attempt).toThrow('30');
+		expect(attempt).toThrow('31');
 	});
 
 	it.each([
@@ -263,25 +276,27 @@ describe('DurableLeaseService', () => {
 	});
 
 	describe('metrics', () => {
-		it('passes no-op metrics to the provider when nothing is bound', () => {
-			build();
-
-			expect(DatabaseLeaseProvider).toHaveBeenLastCalledWith(
-				expect.objectContaining({ metrics: expect.objectContaining({ recording: false }) }),
-			);
+		afterEach(() => {
+			promClient.register.clear();
 		});
 
-		it('resolves the bound sink once and passes its metrics to the provider', () => {
-			const bound = mock<LeaseMetrics>({ recording: true });
-			const resolve = vi.fn(() => bound);
-			Container.set(LeaseMetricsSink, { resolve });
+		it('starts recording renewals for an existing session when metrics start', async () => {
+			vi.spyOn(Math, 'random').mockReturnValue(0.5);
+			const service = build();
+			sessions.countUnexpired.mockResolvedValue(3);
+			await service.registerKind(kindNamed('kind-a'));
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(sessions.renewLive).toHaveBeenCalledOnce();
+			expect(sessions.countUnexpired).not.toHaveBeenCalled();
 
-			build();
+			mockInstance(PrometheusMetricsConfig, { prefix: 'test_', includeLeaseMetrics: true });
+			Container.get(PrometheusLeaseMetricsService).init({ app: mock(), promClient });
+			await vi.advanceTimersByTimeAsync(5000);
+			await service.stop();
 
-			expect(resolve).toHaveBeenCalledTimes(1);
-			expect(DatabaseLeaseProvider).toHaveBeenLastCalledWith(
-				expect.objectContaining({ metrics: bound }),
-			);
+			const output = await promClient.register.metrics();
+			expect(output).toContain('test_lease_renewal_seconds_count{kind="kind-a"} 1');
+			expect(output).toContain('test_lease_sessions_live{kind="kind-a"} 3');
 		});
 	});
 });

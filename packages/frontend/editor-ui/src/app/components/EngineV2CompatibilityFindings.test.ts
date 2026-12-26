@@ -5,7 +5,9 @@ import {
 	useWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
-import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import { CanvasEventBusKey, canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import type { CanvasEventBusEvents } from '@/features/workflows/canvas/canvas.types';
+import { createEventBus } from '@n8n/utils/event-bus';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	useEngineV2FindingsDialog,
@@ -40,14 +42,19 @@ const nodeReason: EngineCompatibilityReason = {
 
 const renderComponent = createComponentRenderer(EngineV2CompatibilityFindings);
 
-function setup({ readOnly = false } = {}) {
+function setup({ readOnly = false, hostCanvasEventBus = canvasEventBus } = {}) {
 	const document = useWorkflowDocumentStore(createWorkflowDocumentId(WORKFLOW_ID));
 	document.mergeSettings({ engineType: 'v2' });
 	// Like the app's own ref, it follows the open workflow.
 	const currentDocument = shallowRef(document);
 	const result = renderComponent({
 		props: { readOnly },
-		global: { provide: { [WorkflowDocumentStoreKey as symbol]: currentDocument } },
+		global: {
+			provide: {
+				[WorkflowDocumentStoreKey as symbol]: currentDocument,
+				[CanvasEventBusKey as symbol]: hostCanvasEventBus,
+			},
+		},
 	});
 	return { document, currentDocument, ...result };
 }
@@ -68,14 +75,18 @@ describe('EngineV2CompatibilityFindings', () => {
 
 	afterEach(() => useEngineV2FindingsDialog().close());
 
-	it('selects and pans to the node from "Go to node", and closes', async () => {
-		const emit = vi.spyOn(canvasEventBus, 'emit');
-		const { findByTestId, queryByTestId } = setup();
+	it('selects and pans to the node on the canvas of its host from "Go to node", and closes', async () => {
+		const hostCanvasEventBus = createEventBus<CanvasEventBusEvents>();
+		const hostEmit = vi.spyOn(hostCanvasEventBus, 'emit');
+		const mainEmit = vi.spyOn(canvasEventBus, 'emit');
+		const { findByTestId, queryByTestId } = setup({ hostCanvasEventBus });
 		await openDialog(findByTestId);
 
 		await fireEvent.click(await findByTestId('engine-v2-compatibility-go-to-node'));
 
-		expect(emit).toHaveBeenCalledWith('nodes:select', { ids: ['node-1'], panIntoView: true });
+		expect(hostEmit).toHaveBeenCalledWith('nodes:select', { ids: ['node-1'], panIntoView: true });
+		expect(mainEmit).not.toHaveBeenCalledWith('nodes:select', expect.anything());
+		mainEmit.mockRestore();
 		await waitFor(() =>
 			expect(queryByTestId('engine-v2-compatibility-dialog')).not.toBeInTheDocument(),
 		);
