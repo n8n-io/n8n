@@ -49,7 +49,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [agent_version_skill_dependency](agent_version_skill_dependency.md) | 4 |  | table |
 | [agent_wakeup_timer](agent_wakeup_timer.md) | 16 |  | table |
 | [agent_workflow_dependency](agent_workflow_dependency.md) | 3 |  | table |
-| [agents](agents.md) | 22 |  | table |
+| [agents](agents.md) | 21 |  | table |
 | [agents_memory_entries](agents_memory_entries.md) | 13 |  | table |
 | [agents_memory_entry_candidates](agents_memory_entry_candidates.md) | 14 |  | table |
 | [agents_memory_entry_locks](agents_memory_entry_locks.md) | 6 |  | table |
@@ -1097,7 +1097,6 @@ erDiagram
   varchar_255_ projectId FK
   INTEGER publicationRevision
   INTEGER revision
-  INTEGER runtimeRevision
   TEXT schema
   varchar_16_ scope
   datetime_3_ setupCompletedAt

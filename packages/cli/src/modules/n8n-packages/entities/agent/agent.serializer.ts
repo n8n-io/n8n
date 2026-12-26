@@ -39,7 +39,6 @@ type AgentPackageKeyHandling = {
 	activeVersion: 'exclude';
 	revision: 'exclude';
 	publicationRevision: 'exclude';
-	runtimeRevision: 'exclude';
 	setupCompletedAt: 'exclude';
 	identityId: 'exclude';
 	identity: 'exclude';
