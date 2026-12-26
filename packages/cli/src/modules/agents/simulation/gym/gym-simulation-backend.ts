@@ -8,6 +8,7 @@ import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { isRecord } from '@n8n/utils/is-record';
 
+import { safeTrack } from '../safe-testing-telemetry';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import {
 	type OpenWorldInput,
@@ -825,13 +826,16 @@ export class GymSimulationBackend implements SimulationBackend {
 		scope.lostWorld = undefined;
 		const common = {
 			agent_id: input.agent.agentId,
+			thread_id: input.testChatId,
 			user_id: input.ownerId,
 			...(outcome.vendor ? { vendor: outcome.vendor } : {}),
 			...(call.nodeType ? { node_type: call.nodeType } : {}),
 			protocol: request.protocol,
 			...(lostWorld ? { world_lost_reason: lostWorld } : {}),
 		};
-		this.telemetry.track(
+		safeTrack(
+			this.telemetry,
+			this.logger,
 			TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED,
 			outcome.servedBy === 'gym'
 				? { ...common, served_by: 'gym' }

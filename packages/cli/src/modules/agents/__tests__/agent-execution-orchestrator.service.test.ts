@@ -2545,12 +2545,13 @@ describe('AgentExecutionOrchestratorService', () => {
 				message: 'hello',
 				user,
 				memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+				source: 'instance-ai',
 				simulation,
 			}),
 		);
 
 		expect(simulation).toHaveBeenCalledWith('thread-1');
-		expect(session.markTestChat).toHaveBeenCalled();
+		expect(session.markTestChat).toHaveBeenCalledExactlyOnceWith('instance-ai');
 		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
 			expect.objectContaining({ simulation: session, allowBackgroundTasks: false }),
 		);
@@ -5355,6 +5356,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			),
 		});
 		runtimeLoader.loadRuntime.mockResolvedValue(makeRuntime());
+		const session = mock<SimulationSession>();
 
 		const run = collect(
 			service.resumeForChat({
@@ -5366,7 +5368,8 @@ describe('AgentExecutionOrchestratorService', () => {
 				user,
 				usePublishedVersion: false,
 				integrationType: N8N_CHAT_INTEGRATION_TYPE,
-				simulation: vi.fn().mockResolvedValue(mock<SimulationSession>()),
+				source: 'instance-ai',
+				simulation: vi.fn().mockResolvedValue(session),
 			}),
 		);
 
@@ -5375,6 +5378,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
 				expect.objectContaining({ sandboxPrincipalHash: testChatHash }),
 			);
+			expect(session.markTestChat).toHaveBeenCalledExactlyOnceWith('instance-ai');
 		} else {
 			await expect(run).rejects.toThrow('unavailable');
 			expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();

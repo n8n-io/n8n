@@ -1872,7 +1872,7 @@ export class AgentExecutionOrchestratorService {
 			context: { projectId: config.projectId, agentId: config.agentId, threadId },
 			chatSurface: config.chatSurface,
 			automaticPreviewContinuation: config.automaticPreviewContinuation,
-			onAdmitted: async () => await config.simulationSession?.markTestChat(),
+			onAdmitted: async () => await config.simulationSession?.markTestChat(config.source),
 			onExecutionStarted: config.onExecutionStarted,
 			onExecutionRecorded: config.onExecutionRecorded,
 			onSettled: async () => {
@@ -2346,7 +2346,7 @@ export class AgentExecutionOrchestratorService {
 					messageContext,
 				);
 				// Before the agent runs, so a later turn of this chat never runs live.
-				await config.simulationSession?.markTestChat();
+				await config.simulationSession?.markTestChat(source);
 			},
 			skipBackgroundWake: config.simulationSession !== undefined,
 			access: setup.access,

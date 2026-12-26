@@ -29,7 +29,13 @@ import { instrumentedRunGap } from '../tools/instrumented-run-guard';
 import { findWorkflowToolWorkflows } from '../tools/workflow-tool-workflow-resolver';
 import { nodeSimulationGap } from './non-http-node-types';
 import { SafeTestingFlagGate } from './safe-testing-flag-gate';
-import { countBy, noBlockedReasons, safeTrack, telemetryBackend } from './safe-testing-telemetry';
+import {
+	countBy,
+	noBlockedReasons,
+	safeTrack,
+	telemetryBackend,
+	telemetrySource,
+} from './safe-testing-telemetry';
 import { SimulationBackendRegistry } from './simulation-backend-registry';
 import {
 	type HeldActionDescriptor,
@@ -712,7 +718,7 @@ export class SimulationSessionService {
 			testChatId: owner.testChatId,
 			...init,
 			// Runs before each turn's agent starts. Without the marker a later turn could run live.
-			markTestChat: async () => {
+			markTestChat: async (source) => {
 				// Once for each session with a world, in the same statement as the marker. A later
 				// turn without a world, on any main, then knows that the chat lost one.
 				const markWorld = init.world !== undefined && !entry.worldMarked;
@@ -728,7 +734,9 @@ export class SimulationSessionService {
 					throw new UserError('This test chat changed its simulator. Send the message again.');
 				}
 				// Not `entry.marked`: another main can have started the chat after this session opened.
-				if (saved.started) this.trackTestRunStarted(owner, init.world, init.capabilities);
+				if (saved.started) {
+					this.trackTestRunStarted(owner, source, init.world, init.capabilities);
+				}
 			},
 			saveWorld: async () => await this.saveWorld(entry),
 		});
@@ -1119,6 +1127,7 @@ export class SimulationSessionService {
 
 	private trackTestRunStarted(
 		input: SessionOwner,
+		source: string | undefined,
 		world: SimulationWorld | undefined,
 		capabilities: ToolTestCapability[],
 	): void {
@@ -1129,6 +1138,8 @@ export class SimulationSessionService {
 			agent_id: input.agentId,
 			project_id: input.projectId,
 			user_id: input.user.id,
+			thread_id: input.testChatId,
+			source: telemetrySource(source),
 			backend: telemetryBackend(world?.backend),
 			world_opened: world !== undefined,
 			simulated_tool_count: capabilities.length - blockedReasons.length,

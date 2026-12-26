@@ -1,5 +1,5 @@
 import { getModelCallContext, runWithModelCallContext } from '@n8n/ai-utilities/model-usage';
-import type { EventService } from '@n8n/backend-services';
+import type { EventService, TelemetryProxy } from '@n8n/backend-services';
 import type { AgentKnowledgeUsageTracker } from '../../agent-knowledge-usage-tracker';
 import type { AgentMessageSteeringService } from '../../agent-message-steering.service';
 import {
@@ -26,6 +26,7 @@ import type { Logger } from '@n8n/backend-common';
 import type { AiConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { Mocked } from 'vitest';
 import { UserError } from '@n8n/errors';
@@ -61,6 +62,11 @@ import type {
 	SubAgentSourceResolver,
 } from '../sub-agent-source-resolver';
 import type { AgentSandboxFilesService } from '../../agent-sandbox-files.service';
+import { AgentSimulationGymProvider } from '../../simulation/gym/agent-simulation-gym';
+import { GymSimulationBackend } from '../../simulation/gym/gym-simulation-backend';
+import { SimulationBackendRegistry } from '../../simulation/simulation-backend-registry';
+import { SimulationSession } from '../../simulation/simulation-session';
+import type { SimulationBackend } from '../../simulation/tool-simulation.contracts';
 
 const aiConfigMock = mock<AiConfig>();
 const toolApprovalService = mock<AgentToolApprovalService>();
@@ -236,6 +242,65 @@ describe('SubAgentRunner', () => {
 		});
 
 		expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledTimes(1);
+	});
+
+	it('records a simulated request of a child under the test chat, not under the child session', async () => {
+		// The Gym is not bound, so the LLM mock answers each request of the world.
+		const llmMock = mock<SimulationBackend>({ id: 'llm-mock' });
+		llmMock.openWorld.mockResolvedValue({
+			worldId: 'world-1',
+			backend: 'llm-mock',
+			handleRequest: async () => ({
+				outcome: 'served',
+				source: 'made_up',
+				status: 200,
+				body: { ok: true },
+			}),
+		});
+		const registry = new SimulationBackendRegistry();
+		registry.register(llmMock);
+		const telemetry = mock<TelemetryProxy>();
+		logger.scoped.mockReturnValue(logger);
+		const world = await new GymSimulationBackend(
+			new AgentSimulationGymProvider(),
+			logger,
+			registry,
+			telemetry,
+		).openWorld({
+			ownerId: 'user-1',
+			testChatId: parentThreadId,
+			agent: { agentId: parentAgentId, projectId, name: 'Parent', instructions: '', tools: [] },
+			firstMessage: 'hi',
+		});
+		const session = new SimulationSession({
+			testChatId: parentThreadId,
+			world,
+			capabilities: [{ toolName: 'web_search', kind: 'web_search', testability: 'simulated' }],
+		});
+		childAgent.stream.mockImplementation(async () => {
+			// The child runtime gets its seams from the reconstruction, as a real child does.
+			const { instrumentation } =
+				reconstructionService.reconstructFromResolvedSource.mock.calls[0][0];
+			await instrumentation!.toolCallInterceptor!(
+				{ tool: { name: 'web_search', description: '' }, toolCallId: 'tc-1', input: {} },
+				async () => await instrumentation!.webSearch!({ query: 'n8n' }),
+			);
+			return makeStreamResult(defaultStreamChunks);
+		});
+
+		const { threadId: childThreadId } = await runner.run(spawnRequest, {
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'test',
+			instrumentation: session.instrumentation(),
+		});
+
+		expect(childThreadId).not.toBe(parentThreadId);
+		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED,
+			expect.objectContaining({ thread_id: parentThreadId, protocol: 'web_search' }),
+		);
 	});
 
 	it('stops a background child at its own time limit and fails it', async () => {

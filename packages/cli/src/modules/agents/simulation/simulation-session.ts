@@ -164,8 +164,8 @@ export interface SimulationSessionInit {
 	unavailableDetail?: string;
 	/** Keyed by tool name (MCP: server name). */
 	capabilities: ToolTestCapability[];
-	/** Stores the test chat marker. Runs before each turn starts. */
-	markTestChat?: () => Promise<void>;
+	/** Stores the test chat marker. Runs before each turn starts, with the source of the turn. */
+	markTestChat?: (source?: string) => Promise<void>;
 	/** When true, safe read-only HTTP calls may pass through while writes stay held. Default: false. */
 	allowReadThrough?: boolean;
 	/** The held actions of a world that another main saved. */
@@ -227,9 +227,12 @@ export class SimulationSession {
 		for (const action of init.heldActions ?? []) this.recordHeldAction({ ...action });
 	}
 
-	/** Store that this chat is a test chat before the turn runs, so a later turn never runs live. */
-	async markTestChat(): Promise<void> {
-		await this.markTestChatFn?.();
+	/**
+	 * Store that this chat is a test chat before the turn runs, so a later turn never runs live.
+	 * `source` is the run source of the turn, for telemetry only.
+	 */
+	async markTestChat(source?: string): Promise<void> {
+		await this.markTestChatFn?.(source);
 		this.admittedTurnCount++;
 	}
 
