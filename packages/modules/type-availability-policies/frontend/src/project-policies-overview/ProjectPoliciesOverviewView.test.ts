@@ -51,24 +51,6 @@ vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showMessage }) 
 vi.mock('../type-availability-policies.api', () => api);
 vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 
-// Element Plus selects do not open in jsdom, so a native select stands in for it.
-vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
-	...(await importOriginal<object>()),
-	N8nSelect: {
-		name: 'N8nSelect',
-		inheritAttrs: false,
-		props: ['modelValue'],
-		emits: ['update:modelValue'],
-		template:
-			'<select v-bind="$attrs" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>',
-	},
-	N8nOption: {
-		name: 'N8nOption',
-		props: ['value', 'label'],
-		template: '<option :value="value">{{ label }}</option>',
-	},
-}));
-
 const INSTANCE = {
 	node: { allowed: 40, restricted: 46 },
 	credential: { allowed: 20, restricted: 3 },
@@ -667,7 +649,7 @@ describe('ProjectPoliciesOverviewView', () => {
 		expect(await findByTestId('add-project-policy-dialog')).toBeInTheDocument();
 		expect(push).not.toHaveBeenCalled();
 		expect(track).not.toHaveBeenCalled();
-		expect(await findByTestId('add-project-policy-select')).toHaveValue('people-ops');
+		expect(await findByTestId('add-project-policy-select')).toHaveTextContent('People Ops');
 	});
 
 	it('disables Add project policy when every project has a policy', async () => {
