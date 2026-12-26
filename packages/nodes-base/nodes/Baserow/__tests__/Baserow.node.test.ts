@@ -40,6 +40,45 @@ describe('Baserow > execute row ID handling', () => {
 	});
 
 	it.each([
+		{ returnAll: false, expectedCount: 3 },
+		{ returnAll: true, expectedCount: 101 },
+	])('uses the current item pagination parameters with Return All = $returnAll', async ({
+		returnAll,
+		expectedCount,
+	}) => {
+		const parameters: Record<string, NodeParameterValueType> = {
+			operation: 'getAll',
+			tableId,
+			authentication: 'jwt',
+			additionalOptions: {},
+		};
+		executeFunctions.getInputData.mockReturnValue([{ json: {} }, { json: {} }]);
+		executeFunctions.getNodeParameter.mockImplementation((name, index, fallback) => {
+			if (name === 'returnAll') return index === 1 && returnAll;
+			if (name === 'limit') return index === 0 ? 1 : 3;
+			return parameters[name] ?? fallback;
+		});
+		const firstPage = {
+			results: Array.from({ length: 100 }, (_, index) => ({ id: index + 1 })),
+			next: 'page2',
+		};
+		executeFunctions.helpers.requestWithAuthentication
+			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce(firstPage)
+			.mockResolvedValueOnce(firstPage)
+			.mockResolvedValueOnce({ results: [{ id: 101 }], next: null });
+
+		await node.execute.call(executeFunctions);
+
+		const calls = executeFunctions.helpers.returnJsonArray.mock.calls;
+		expect(calls).toHaveLength(2);
+		expect(calls[0][0]).toEqual([{ id: 1 }]);
+		expect(calls[1][0]).toEqual(
+			Array.from({ length: expectedCount }, (_, index) => ({ id: index + 1 })),
+		);
+	});
+
+	it.each([
 		['get', 'GET'],
 		['update', 'PATCH'],
 		['delete', 'DELETE'],
