@@ -234,6 +234,18 @@ describe('statusOf', () => {
 		);
 		// No fix in the OS repository, and no upgrade.
 		assert.equal(statusOf('CVE-2 musl', n8n, ctx([merged])).status, 'no-upstream-fix');
+		// The upgrades PR comes before a new OS digest that waits for the upstream gate.
+		const waiting = [
+			{
+				source: 'ALPINE_IMAGE',
+				status: 'in-24h-gate',
+				platforms: [platform([finding('CVE-1', 'HIGH', 'busybox')], [])],
+			},
+		];
+		assert.deepEqual(statusOf('CVE-1 busybox', n8n, { ...ctx([state]), results: waiting }), {
+			status: 'pr-open',
+			link: 'https://github.com/n8n-io/n8n/pull/45006',
+		});
 		// The upgrades of one OS image do not apply to another image.
 		const debian = IMAGES.find((image) => image.name === 'n8n-debian');
 		assert.notEqual(statusOf('CVE-1 busybox', debian, ctx([state])).status, 'pr-open');

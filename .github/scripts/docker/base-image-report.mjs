@@ -144,12 +144,21 @@ export function statusOf(key, image, { results, nightlyKeys, prs, runUrl, chains
 			image.sources.includes(source) && (source !== 'DEBIAN_BUILDER_IMAGE' || pkg === 'libatomic1'),
 	);
 	const removes = (platforms) => platforms?.some((platform) => has(platform.removed, key)) ?? false;
+	const ready = sources.find((result) => result.status === 'ready' && removes(result.platforms));
+	if (ready) {
+		const branch = branchOf(ready);
+		return { status: 'pr-open', link: prs.find((pr) => pr.branch === branch)?.url ?? null };
+	}
+	// An open upgrades PR comes before a digest that waits: it moves the fix first.
+	const upgrade = image.base && upgrades?.find((state) => state.source === image.base);
+	if (upgrade?.pr.includes(key)) {
+		return {
+			status: 'pr-open',
+			link: prs.find((pr) => pr.branch === UPGRADES_BRANCH)?.url ?? null,
+		};
+	}
 	for (const result of sources) {
 		if (!removes(result.platforms)) continue;
-		if (result.status === 'ready') {
-			const branch = branchOf(result);
-			return { status: 'pr-open', link: prs.find((pr) => pr.branch === branch)?.url ?? null };
-		}
 		if (
 			isUpstreamGateStatus(result.status) ||
 			['unverified', 'no-publish-time'].includes(result.status)
@@ -161,13 +170,6 @@ export function statusOf(key, image, { results, nightlyKeys, prs, runUrl, chains
 	for (const result of sources) {
 		if (result.status === 'version-update' && removes(result.versionUpdate.platforms))
 			return { status: 'version-update', link: runUrl };
-	}
-	const upgrade = image.base && upgrades?.find((state) => state.source === image.base);
-	if (upgrade?.pr.includes(key)) {
-		return {
-			status: 'pr-open',
-			link: prs.find((pr) => pr.branch === UPGRADES_BRANCH)?.url ?? null,
-		};
 	}
 	if (upgrade?.gate.includes(key)) return { status: 'in-package-gate' };
 	const chain = image.base ? chains[image.runtime] : undefined;
