@@ -30,8 +30,20 @@ env:
   PR_LABELS: ''
   TRIVY_VERSION: v0.77.0
 
+# GitHub keeps one pending run for each group, and cancels the older pending run.
+# A chain run (workflow_run) gets its own group for each publish workflow. Then a
+# chain run does not wait behind the daily run, and the daily run or a run of the
+# other publish workflow does not replace it. A later run of the same publish
+# workflow can still replace a pending chain run. For a Node PR merge, both
+# publish workflows update the same Node chain PR, so their runs share one group.
 concurrency:
-  group: sec-base-image-refresh
+  group: >-
+    ${{ github.event_name == 'workflow_run' &&
+    startsWith(github.event.workflow_run.head_commit.message, 'build: Update Node to ') &&
+    'sec-base-image-refresh-chain-node' ||
+    github.event_name == 'workflow_run' &&
+    format('sec-base-image-refresh-chain-{0}', github.event.workflow_run.name) ||
+    'sec-base-image-refresh' }}
   cancel-in-progress: false
 
 jobs:
