@@ -205,6 +205,45 @@ describe('QuickBase', () => {
 			for (const [options] of request.mock.calls) expect(options).not.toHaveProperty('body');
 		});
 
+		it('should continue after the last received record when a page is short', async () => {
+			const { ctx, request } = setup({
+				resource: 'report',
+				operation: 'run',
+				tableId: 'bck7gp3q2',
+				reportId: '5',
+				returnAll: true,
+			});
+			request
+				.mockImplementationOnce(async () => page({ skip: 0, top: 60 }))
+				.mockImplementationOnce(async ({ qs }: IDataObject) => page(qs as IDataObject));
+
+			const [result] = await node.execute.call(ctx);
+
+			expect(result).toEqual(allIds);
+			expect(request.mock.calls.map(([options]) => (options as IDataObject).qs)).toEqual([
+				{ tableId: 'bck7gp3q2', skip: 0, top: 100 },
+				{ tableId: 'bck7gp3q2', skip: 60, top: 100 },
+			]);
+		});
+
+		it('should throw when a page is empty while records are missing', async () => {
+			const { ctx, request } = setup({
+				resource: 'report',
+				operation: 'run',
+				tableId: 'bck7gp3q2',
+				reportId: '5',
+				returnAll: true,
+			});
+			request
+				.mockImplementationOnce(async () => page({ skip: 0, top: 60 }))
+				.mockImplementationOnce(async () => page({ skip: 0, top: 0 }));
+
+			await expect(node.execute.call(ctx)).rejects.toThrow(
+				'Quick Base returned an empty page after 60 of 150 records',
+			);
+			expect(request).toHaveBeenCalledTimes(2);
+		});
+
 		it('should send skip and top in the body when getting many records', async () => {
 			const { ctx, request } = setup({
 				resource: 'record',

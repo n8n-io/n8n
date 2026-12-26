@@ -126,9 +126,18 @@ export async function quickbaseApiRequestAllItems(
 			responseData.push(recordData);
 		}
 
-		skip += top;
 		returnData.push.apply(returnData, responseData);
 		responseData = [];
+
+		if (data.length === 0 && returnData.length < metadata.totalRecords) {
+			throw new NodeOperationError(
+				this.getNode(),
+				`Quick Base returned an empty page after ${returnData.length} of ${metadata.totalRecords} records`,
+			);
+		}
+
+		// Quick Base can return fewer records than requested
+		skip += data.length;
 	} while (returnData.length < metadata.totalRecords);
 
 	return returnData;
