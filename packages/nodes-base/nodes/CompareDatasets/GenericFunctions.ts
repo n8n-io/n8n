@@ -3,8 +3,8 @@ import difference from 'lodash/difference';
 import get from 'lodash/get';
 import intersection from 'lodash/intersection';
 import isEmpty from 'lodash/isEmpty';
-import omit from 'lodash/omit';
 import set from 'lodash/set';
+import toPath from 'lodash/toPath';
 import union from 'lodash/union';
 import unset from 'lodash/unset';
 import type { IDataObject, INodeExecutionData } from 'n8n-workflow';
@@ -31,6 +31,123 @@ const processNullishValueFunction = (version: number) => {
 	return <T>(value: T) => value || null;
 };
 
+const getField = (item: IDataObject, key: string) =>
+	Object.hasOwn(item, key) ? item[key] : undefined;
+
+const PATH_SYNTAX = /\.|\[(?:[^[\]]*|(["'])(?:(?!\1)[^\\]|\\.)*?\1)\]/;
+
+const isIndexKey = (key: string) =>
+	/^(?:0|[1-9]\d*)$/.test(key) && Number(key) < Number.MAX_SAFE_INTEGER;
+
+function resolveSkipPaths(item: IDataObject, skipFields: string[], removeInOrder: boolean) {
+	const removedKeys = new Set<string>();
+
+	return skipFields.map((field) => {
+		const isKey =
+			!PATH_SYNTAX.test(field) || (!removedKeys.has(field) && Object.hasOwn(item, field));
+		const path = isKey ? [field] : toPath(field);
+
+		if (removeInOrder && path.length === 1) removedKeys.add(path[0]);
+		return path;
+	});
+}
+
+function getOwnValue(value: unknown, path: string[]) {
+	let current = value;
+
+	for (const segment of path) {
+		if (typeof current !== 'object' || current === null || !Object.hasOwn(current, segment)) {
+			return undefined;
+		}
+		current = get(current, [segment]);
+	}
+
+	return current;
+}
+
+function unsetOwnPath(value: unknown, path: string[]) {
+	const parent = getOwnValue(value, path.slice(0, -1));
+
+	if (
+		typeof parent === 'object' &&
+		parent !== null &&
+		Object.getOwnPropertyDescriptor(parent, path[path.length - 1])?.configurable
+	) {
+		unset(value, path);
+	}
+}
+
+function defineOwnValue(target: object, key: string, value: unknown) {
+	Object.defineProperty(target, key, {
+		value,
+		writable: true,
+		enumerable: true,
+		configurable: true,
+	});
+}
+
+function setOwnPath(target: object, path: string[], value: unknown) {
+	let parent = target;
+
+	for (const [index, key] of path.entries()) {
+		if (Array.isArray(parent) && key === 'length') return;
+
+		if (index === path.length - 1) {
+			defineOwnValue(parent, key, value);
+			return;
+		}
+
+		const current: unknown = Object.hasOwn(parent, key) ? Reflect.get(parent, key) : undefined;
+		let next = typeof current === 'object' && current !== null ? current : undefined;
+		if (!next) {
+			next = isIndexKey(path[index + 1]) ? [] : {};
+			defineOwnValue(parent, key, next);
+		}
+		parent = next;
+	}
+}
+
+type SkipResult = { paths: string[][]; compared: IDataObject };
+
+function applySkipFields(
+	item: IDataObject,
+	skipFields: string[],
+	removeInOrder: boolean,
+): SkipResult {
+	const paths = resolveSkipPaths(item, skipFields, removeInOrder);
+	const compared = paths.some((path) => path.length > 1) ? cloneDeep(item) : { ...item };
+
+	for (const path of paths) {
+		unsetOwnPath(compared, path);
+	}
+
+	return { paths, compared };
+}
+
+const getRemovedKeys = (item: IDataObject, compared: IDataObject) =>
+	Object.keys(item).filter((key) => !Object.hasOwn(compared, key));
+
+function getNestedPaths(paths: string[][], key: string) {
+	return paths.flatMap((path) => (path.length > 1 && path[0] === key ? [path.slice(1)] : []));
+}
+
+function getSkippedValues(value: unknown, kept: unknown, paths: string[][]) {
+	const skipped: IDataObject = {};
+
+	for (const path of paths) {
+		setOwnPath(skipped, path, undefined);
+	}
+
+	for (const path of paths) {
+		const skippedValue = getOwnValue(value, path);
+		if (skippedValue !== undefined && getOwnValue(kept, path) === undefined) {
+			setOwnPath(skipped, path, cloneDeep(skippedValue));
+		}
+	}
+
+	return skipped;
+}
+
 function compareItems(
 	item1: INodeExecutionData,
 	item2: INodeExecutionData,
@@ -38,10 +155,12 @@ function compareItems(
 	options: IDataObject,
 	skipFields: string[],
 	isEntriesEqual: CompareFunction,
+	skip1: SkipResult,
+	skip2: SkipResult,
 ) {
 	const keys = {} as IDataObject;
 	fieldsToMatch.forEach((field) => {
-		keys[field.field1] = item1.json[field.field1];
+		defineOwnValue(keys, field.field1, getField(item1.json, field.field1));
 	});
 
 	const keys1 = Object.keys(item1.json);
@@ -56,8 +175,8 @@ function compareItems(
 	}
 
 	const same = keysToCompare.reduce((acc, key) => {
-		if (isEntriesEqual(item1.json[key], item2.json[key])) {
-			acc[key] = item1.json[key];
+		if (isEntriesEqual(getField(item1.json, key), getField(item2.json, key))) {
+			defineOwnValue(acc, key, getField(item1.json, key));
 		}
 		return acc;
 	}, {} as IDataObject);
@@ -68,40 +187,46 @@ function compareItems(
 	const different: IDataObject = {};
 	const skipped: IDataObject = {};
 
+	const reportNestedSkips = (options.nodeVersion as number) >= 2.1 && !options.disableDotNotation;
+	const skippedKeys = new Set([
+		...getRemovedKeys(item1.json, skip1.compared),
+		...getRemovedKeys(item2.json, skip2.compared),
+	]);
+
 	differentKeys.forEach((key, i) => {
 		const processNullishValue = processNullishValueFunction(options.nodeVersion as number);
 
 		switch (options.resolve) {
 			case 'preferInput1':
-				different[key] = processNullishValue(item1.json[key]);
+				defineOwnValue(different, key, processNullishValue(getField(item1.json, key)));
 				break;
 			case 'preferInput2':
-				different[key] = processNullishValue(item2.json[key]);
+				defineOwnValue(different, key, processNullishValue(getField(item2.json, key)));
 				break;
 			default:
-				let input1 = processNullishValue(item1.json[key]);
-				let input2 = processNullishValue(item2.json[key]);
+				const input1 = processNullishValue(getField(item1.json, key));
+				const input2 = processNullishValue(getField(item2.json, key));
 
 				let [firstInputName, secondInputName] = ['input1', 'input2'];
 				if ((options.nodeVersion as number) >= 2) {
 					[firstInputName, secondInputName] = ['inputA', 'inputB'];
 				}
 
-				if (
-					(options.nodeVersion as number) >= 2.1 &&
-					!options.disableDotNotation &&
-					!skipFields.some((field) => field === key)
-				) {
-					const skippedFieldsWithDotNotation = skipFields.filter(
-						(field) => field.startsWith(key) && field.includes('.'),
-					);
-
-					input1 = cloneDeep(input1);
-					input2 = cloneDeep(input2);
+				if (reportNestedSkips && !skippedKeys.has(key)) {
+					const paths1 = getNestedPaths(skip1.paths, key);
+					const paths2 = getNestedPaths(skip2.paths, key);
+					const hasDotNotationPath = (paths: string[][]) =>
+						paths.some(
+							(path, index) =>
+								path.length > 1 &&
+								path[0] === key &&
+								skipFields[index].startsWith(key) &&
+								skipFields[index].includes('.'),
+						);
 
 					if (
-						skippedFieldsWithDotNotation.length &&
-						(typeof input1 !== 'object' || typeof input2 !== 'object')
+						(typeof input1 !== 'object' && hasDotNotationPath(skip1.paths)) ||
+						(typeof input2 !== 'object' && hasDotNotationPath(skip2.paths))
 					) {
 						throw new UserError(
 							`The field \'${key}\' in item ${i} is not an object. It is not possible to use dot notation.`,
@@ -109,34 +234,21 @@ function compareItems(
 						);
 					}
 
-					if (skipped[key] === undefined && skippedFieldsWithDotNotation.length) {
-						skipped[key] = { [firstInputName]: {}, [secondInputName]: {} };
+					const kept1 = cloneDeep(processNullishValue(getField(skip1.compared, key)));
+					const kept2 = cloneDeep(processNullishValue(getField(skip2.compared, key)));
+
+					if (paths1.length || paths2.length) {
+						defineOwnValue(skipped, key, {
+							[firstInputName]: getSkippedValues(input1, kept1, paths1),
+							[secondInputName]: getSkippedValues(input2, kept2, paths2),
+						});
 					}
 
-					for (const skippedField of skippedFieldsWithDotNotation) {
-						const nestedField = skippedField.replace(`${key}.`, '');
-						set(
-							(skipped[key] as IDataObject)[firstInputName] as IDataObject,
-							nestedField,
-							get(input1, nestedField),
-						);
-						set(
-							(skipped[key] as IDataObject)[secondInputName] as IDataObject,
-							nestedField,
-							get(input2, nestedField),
-						);
-
-						unset(input1, nestedField);
-						unset(input2, nestedField);
-					}
-
-					different[key] = { [firstInputName]: input1, [secondInputName]: input2 };
+					defineOwnValue(different, key, { [firstInputName]: kept1, [secondInputName]: kept2 });
+				} else if (reportNestedSkips || skipFields.includes(key)) {
+					defineOwnValue(skipped, key, { [firstInputName]: input1, [secondInputName]: input2 });
 				} else {
-					if (skipFields.includes(key)) {
-						skipped[key] = { [firstInputName]: input1, [secondInputName]: input2 };
-					} else {
-						different[key] = { [firstInputName]: input1, [secondInputName]: input2 };
-					}
+					defineOwnValue(different, key, { [firstInputName]: input1, [secondInputName]: input2 });
 				}
 		}
 	});
@@ -315,32 +427,21 @@ export function findMatches(
 	const same: INodeExecutionData[] = [];
 	const different: INodeExecutionData[] = [];
 
+	const removeInOrder = !disableDotNotation && skipFields.some((field) => field.includes('.'));
+
 	filteredData.matched.forEach((entryMatches) => {
 		let entryCopy: INodeExecutionData | undefined;
 
 		entryMatches.matches.forEach((match) => {
-			let entryFromInput1 = entryMatches.entry.json;
-			let entryFromInput2 = match.json;
-
-			if (skipFields.length) {
-				if (disableDotNotation || !skipFields.some((field) => field.includes('.'))) {
-					entryFromInput1 = omit(entryFromInput1, skipFields);
-					entryFromInput2 = omit(entryFromInput2, skipFields);
-				} else {
-					entryFromInput1 = cloneDeep(entryFromInput1);
-					entryFromInput2 = cloneDeep(entryFromInput2);
-
-					skipFields.forEach((field) => {
-						unset(entryFromInput1, field);
-						unset(entryFromInput2, field);
-					});
-				}
-			}
+			const skip1 = applySkipFields(entryMatches.entry.json, skipFields, removeInOrder);
+			const entryFromInput1 = skip1.compared;
+			const skip2 = applySkipFields(match.json, skipFields, removeInOrder);
+			const entryFromInput2 = skip2.compared;
 
 			let isItemsEqual = true;
 			if (options.fuzzyCompare) {
 				for (const key of Object.keys(entryFromInput1)) {
-					if (!isEntriesEqual(entryFromInput1[key], entryFromInput2[key])) {
+					if (!isEntriesEqual(entryFromInput1[key], getField(entryFromInput2, key))) {
 						isItemsEqual = false;
 						break;
 					}
@@ -385,6 +486,8 @@ export function findMatches(
 								options,
 								skipFields,
 								isEntriesEqual,
+								skip1,
+								skip2,
 							),
 						);
 				}
