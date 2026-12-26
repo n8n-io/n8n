@@ -594,15 +594,23 @@ describe('AgentEvaluationService', () => {
 						]
 					: [],
 			);
-			threads.deleteSession
-				.mockResolvedValueOnce({
-					status: 'deleted',
-					refs: { executionLogs: [], attachmentBinaryDataIds: ['bin-child'] },
-				})
-				.mockResolvedValueOnce({
-					status: 'deleted',
-					refs: { executionLogs: [], attachmentBinaryDataIds: ['bin-parent'] },
-				});
+			threads.deleteSession.mockResolvedValueOnce({
+				status: 'deleted',
+				refs: [
+					{
+						agentId: 'agent-1',
+						threadId: 'thread-1',
+						executionLogs: [],
+						attachmentBinaryDataIds: ['bin-parent'],
+					},
+					{
+						agentId: 'sub-agent-1',
+						threadId: 'child-1',
+						executionLogs: [],
+						attachmentBinaryDataIds: ['bin-child'],
+					},
+				],
+			});
 
 			await expect(
 				service.deleteEvalThreads({
@@ -620,16 +628,7 @@ describe('AgentEvaluationService', () => {
 				['thread-1', 'child-1'],
 				txCtx,
 			);
-			expect(threads.deleteSession).toHaveBeenNthCalledWith(
-				1,
-				'proj-1',
-				'sub-agent-1',
-				'child-1',
-				'user-1',
-				txCtx,
-			);
-			expect(threads.deleteSession).toHaveBeenNthCalledWith(
-				2,
+			expect(threads.deleteSession).toHaveBeenCalledExactlyOnceWith(
 				'proj-1',
 				'agent-1',
 				'thread-1',
@@ -646,19 +645,22 @@ describe('AgentEvaluationService', () => {
 
 		it('removes externally stored execution logs of deleted eval threads', async () => {
 			const { service, threads, executionLogs } = setup();
-			const storedAt = { type: 'fs' } as unknown as Exclude<
-				Parameters<typeof executionLogs.delete>[0][number]['storedAt'],
-				undefined
-			>;
 			threads.deleteSession.mockResolvedValueOnce({
 				status: 'deleted',
-				refs: {
-					executionLogs: [
-						{ id: 'exec-blob', storedAt },
-						{ id: 'exec-db', storedAt: 'db' },
-					],
-					attachmentBinaryDataIds: [],
-				},
+				refs: [
+					{
+						agentId: 'agent-1',
+						threadId: 'thread-1',
+						executionLogs: [{ id: 'exec-db', storedAt: 'db' }],
+						attachmentBinaryDataIds: [],
+					},
+					{
+						agentId: 'sub-agent-1',
+						threadId: 'child-1',
+						executionLogs: [{ id: 'exec-blob', storedAt: 'fs' }],
+						attachmentBinaryDataIds: [],
+					},
+				],
 			});
 
 			await service.deleteEvalThreads({
@@ -668,8 +670,8 @@ describe('AgentEvaluationService', () => {
 				threadIds: ['thread-1'],
 			});
 
-			expect(executionLogs.delete).toHaveBeenCalledWith([
-				{ agentId: 'agent-1', threadId: 'thread-1', executionId: 'exec-blob', storedAt },
+			expect(executionLogs.delete).toHaveBeenCalledExactlyOnceWith([
+				{ agentId: 'sub-agent-1', threadId: 'child-1', executionId: 'exec-blob', storedAt: 'fs' },
 			]);
 		});
 

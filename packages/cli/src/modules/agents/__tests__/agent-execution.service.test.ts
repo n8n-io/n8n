@@ -1,6 +1,6 @@
 import type { AgentTraceCollectionService } from '../agent-trace-collection.service';
 import type { Mocked } from 'vitest';
-import { mockLogger } from '@n8n/backend-test-utils';
+import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import type { AgentsConfig } from '@n8n/config';
 import type { TransactionRunner } from '@n8n/db';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -28,6 +28,7 @@ import {
 } from '../agent-execution-liveness';
 import type { AgentWakeupTimer } from '../entities/agent-wakeup-timer.entity';
 import type { AgentWakeupTimerRepository } from '../repositories/agent-wakeup-timer.repository';
+import { AgentWakeupTimerService } from '../scheduling/agent-wakeup-timer.service';
 import { SESSION_STOPPED_REASON } from '../agent-session-stop-reason';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
 import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
@@ -3511,10 +3512,19 @@ describe('AgentExecutionService', () => {
 	});
 
 	describe('deleteThread', () => {
+		const wakeupTimerService = mockInstance(AgentWakeupTimerService);
+
 		it('deletes thread memory, attachments, and the execution thread, and ends its run', async () => {
 			agentExecutionThreadRepository.deleteSession.mockResolvedValue({
 				status: 'deleted',
-				refs: { attachmentBinaryDataIds: ['binary-1'], executionLogs: [] },
+				refs: [
+					{
+						agentId: 'agent-1',
+						threadId: 'thread-1',
+						attachmentBinaryDataIds: ['binary-1'],
+						executionLogs: [],
+					},
+				],
 			});
 
 			const result = await service.deleteThread('project-1', 'agent-1', 'thread-1', 'user-1');
@@ -3539,10 +3549,14 @@ describe('AgentExecutionService', () => {
 		it('deletes blob-stored logs when deleting a thread', async () => {
 			agentExecutionThreadRepository.deleteSession.mockResolvedValue({
 				status: 'deleted',
-				refs: {
-					attachmentBinaryDataIds: [],
-					executionLogs: [{ id: 'execution-1', storedAt: 'fs' }],
-				},
+				refs: [
+					{
+						agentId: 'agent-1',
+						threadId: 'thread-1',
+						attachmentBinaryDataIds: [],
+						executionLogs: [{ id: 'execution-1', storedAt: 'fs' }],
+					},
+				],
 			});
 
 			const result = await service.deleteThread('project-1', 'agent-1', 'thread-1', 'user-1');
@@ -3553,20 +3567,92 @@ describe('AgentExecutionService', () => {
 			]);
 		});
 
-		it('reports the deletion when the blob-stored logs fail to delete', async () => {
+		it('uses the descendant agent and thread for memory and external cleanup', async () => {
+			const childMemory = mock<N8nMemoryImplementation>();
+			n8nMemory.getImplementation.mockImplementation((agentId) =>
+				agentId === 'agent-2' ? childMemory : memoryBackend,
+			);
 			agentExecutionThreadRepository.deleteSession.mockResolvedValue({
 				status: 'deleted',
-				refs: {
-					attachmentBinaryDataIds: [],
-					executionLogs: [{ id: 'execution-1', storedAt: 'fs' }],
-				},
+				refs: [
+					{
+						agentId: 'agent-1',
+						threadId: 'thread-1',
+						attachmentBinaryDataIds: ['binary-1'],
+						executionLogs: [{ id: 'execution-1', storedAt: 'fs' }],
+					},
+					{
+						agentId: 'agent-2',
+						threadId: 'thread-2',
+						attachmentBinaryDataIds: ['binary-2'],
+						executionLogs: [{ id: 'execution-2', storedAt: 's3' }],
+					},
+				],
 			});
-			agentExecutionLogStore.delete.mockRejectedValue(new Error('store down'));
 
-			await expect(
-				service.deleteThread('project-1', 'agent-1', 'thread-1', 'user-1'),
-			).resolves.toBe(true);
+			expect(await service.deleteThread('project-1', 'agent-1', 'thread-1', 'user-1')).toBe(true);
+
+			expect(memoryBackend.deleteThread).toHaveBeenCalledExactlyOnceWith('thread-1', {});
+			expect(childMemory.deleteThread).toHaveBeenCalledExactlyOnceWith('thread-2', {});
+			expect(wakeupTimerService.cleanupDeletedThread).toHaveBeenCalledWith('thread-1');
+			expect(wakeupTimerService.cleanupDeletedThread).toHaveBeenCalledWith('thread-2');
+			expect(agentChatAttachmentService.deleteStoredData).toHaveBeenCalledWith(['binary-2'], {
+				threadId: 'thread-2',
+			});
+			expect(agentExecutionLogStore.delete).toHaveBeenCalledWith([
+				{ agentId: 'agent-2', threadId: 'thread-2', executionId: 'execution-2', storedAt: 's3' },
+			]);
+			expect(eventService.emit.mock.calls).toEqual([
+				['agent-run-ended', { threadId: 'thread-1' }],
+				['agent-run-ended', { threadId: 'thread-2' }],
+			]);
 		});
+
+		it.each(['thread-1', 'thread-2'])(
+			'reports session deletion when the logs for %s fail to delete',
+			async (failedThreadId) => {
+				agentExecutionThreadRepository.deleteSession.mockResolvedValue({
+					status: 'deleted',
+					refs: [
+						{
+							agentId: 'agent-1',
+							threadId: 'thread-1',
+							attachmentBinaryDataIds: ['binary-1'],
+							executionLogs: [{ id: 'execution-1', storedAt: 'fs' }],
+						},
+						{
+							agentId: 'agent-2',
+							threadId: 'thread-2',
+							attachmentBinaryDataIds: ['binary-2'],
+							executionLogs: [{ id: 'execution-2', storedAt: 's3' }],
+						},
+					],
+				});
+				agentExecutionLogStore.delete.mockImplementation(async (refs) => {
+					if (refs.some(({ threadId }) => threadId === failedThreadId)) {
+						throw new Error('store down');
+					}
+				});
+
+				await expect(
+					service.deleteThread('project-1', 'agent-1', 'thread-1', 'user-1'),
+				).resolves.toBe(true);
+				expect(agentExecutionLogStore.delete).toHaveBeenCalledTimes(2);
+				expect(agentExecutionLogStore.delete).toHaveBeenCalledWith([
+					{ agentId: 'agent-1', threadId: 'thread-1', executionId: 'execution-1', storedAt: 'fs' },
+				]);
+				expect(agentExecutionLogStore.delete).toHaveBeenCalledWith([
+					{ agentId: 'agent-2', threadId: 'thread-2', executionId: 'execution-2', storedAt: 's3' },
+				]);
+				expect(agentChatAttachmentService.deleteStoredData).toHaveBeenCalledTimes(2);
+				expect(agentChatAttachmentService.deleteStoredData).toHaveBeenCalledWith(['binary-1'], {
+					threadId: 'thread-1',
+				});
+				expect(agentChatAttachmentService.deleteStoredData).toHaveBeenCalledWith(['binary-2'], {
+					threadId: 'thread-2',
+				});
+			},
+		);
 
 		it('does not clean SDK memory when the execution thread is not found', async () => {
 			agentExecutionThreadRepository.deleteSession.mockResolvedValue(null);
@@ -3583,7 +3669,14 @@ describe('AgentExecutionService', () => {
 		it('clears the session bindings of the deleted thread after the delete', async () => {
 			agentExecutionThreadRepository.deleteSession.mockResolvedValue({
 				status: 'deleted',
-				refs: { attachmentBinaryDataIds: [], executionLogs: [] },
+				refs: [
+					{
+						agentId: 'agent-1',
+						threadId: 'thread-1',
+						attachmentBinaryDataIds: [],
+						executionLogs: [],
+					},
+				],
 			});
 			integrationMessageContext.findBoundThreadIds.mockResolvedValue(['agent-1:whatsapp:1']);
 
@@ -3618,7 +3711,14 @@ describe('AgentExecutionService', () => {
 		it('reports the deletion when the session bindings fail to clear', async () => {
 			agentExecutionThreadRepository.deleteSession.mockResolvedValue({
 				status: 'deleted',
-				refs: { attachmentBinaryDataIds: [], executionLogs: [] },
+				refs: [
+					{
+						agentId: 'agent-1',
+						threadId: 'thread-1',
+						attachmentBinaryDataIds: [],
+						executionLogs: [],
+					},
+				],
 			});
 			integrationMessageContext.findBoundThreadIds.mockResolvedValue(['agent-1:whatsapp:1']);
 			integrationMessageContext.clearSessionBindings.mockRejectedValue(new Error('db down'));
