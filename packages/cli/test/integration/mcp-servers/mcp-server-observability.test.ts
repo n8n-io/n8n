@@ -583,6 +583,20 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 		});
 	});
 
+	it('records the arguments and the message of a call with invalid input', async () => {
+		const message = 'The input owner_email must be a string.';
+		mockRun().mockResolvedValue({ status: 'invalid_input', message });
+
+		await callTool().catch(() => undefined);
+
+		const { children } = await toolCallTrace();
+		expect(children[0].attributes).toMatchObject({
+			'error.type': 'invalid_input',
+			'gen_ai.tool.call.arguments': JSON.stringify({ owner_email: SECRET_INPUT }),
+			'gen_ai.tool.call.result': JSON.stringify(message),
+		});
+	});
+
 	it('marks the tool span as failed when the run goes on after the answer, so that n8n keeps the trace', async () => {
 		mockRun().mockResolvedValue({
 			status: 'running',
@@ -605,11 +619,14 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 	/** A tool that n8n adds to the server has the same records as a tool of the builder. */
 	async function expectBuiltInToolCall(call: {
 		name: string;
+		args: Record<string, unknown>;
 		kind: string;
 		status: string;
 		reason?: string;
+		/** A part of the result. A call that throws has no result. */
+		result?: string;
 	}) {
-		const { name, kind, status, reason } = call;
+		const { name, args, kind, status, reason, result } = call;
 		const { children } = await toolCallTrace();
 		const shared = {
 			'n8n.mcp.client.name': 'Claude Code',
@@ -624,9 +641,8 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 		expect(children[0].attributes).toEqual({
 			...shared,
 			'gen_ai.operation.name': 'execute_tool',
-			'gen_ai.tool.call.arguments': expect.any(String),
-			// A call that throws has no result.
-			...(reason !== 'unexpected' && { 'gen_ai.tool.call.result': expect.any(String) }),
+			'gen_ai.tool.call.arguments': JSON.stringify(args),
+			...(result && { 'gen_ai.tool.call.result': expect.stringContaining(result) }),
 			'gen_ai.tool.name': name,
 			...(reason && { 'error.type': reason }),
 		});
@@ -657,24 +673,38 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 		});
 
 		it.each([
-			{ name: 'list_resources', args: {}, status: 'success', reason: undefined },
+			{
+				name: 'list_resources',
+				args: {},
+				status: 'success',
+				reason: undefined,
+				result: 'prices.txt',
+			},
 			{
 				name: 'read_resource',
 				args: { uri: `n8n://files/${FILE_ID}` },
 				status: 'success',
 				reason: undefined,
+				result: SECRET_OUTPUT,
 			},
-			{ name: 'read_resource', args: {}, status: 'error', reason: 'invalid_input' },
+			{
+				name: 'read_resource',
+				args: {},
+				status: 'error',
+				reason: 'invalid_input',
+				result: '"isError":true',
+			},
 			{
 				name: 'read_resource',
 				args: { uri: 'n8n://files/other' },
 				status: 'error',
 				reason: 'not_found',
+				result: '"isError":true',
 			},
-		])('records $name as a tool call: $status $reason', async ({ name, args, status, reason }) => {
-			await callTool(name, args);
+		])('records $name as a tool call: $status $reason', async (call) => {
+			await callTool(call.name, call.args);
 
-			await expectBuiltInToolCall({ name, kind: 'resource', status, reason });
+			await expectBuiltInToolCall({ ...call, kind: 'resource' });
 		});
 
 		it('records a file read that throws as an unexpected failure', async () => {
@@ -682,10 +712,12 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 				new Error('Lost the DB'),
 			);
 
-			await callTool('read_resource', { uri: `n8n://files/${FILE_ID}` }).catch(() => undefined);
+			const args = { uri: `n8n://files/${FILE_ID}` };
+			await callTool('read_resource', args).catch(() => undefined);
 
 			await expectBuiltInToolCall({
 				name: 'read_resource',
+				args,
 				kind: 'resource',
 				status: 'error',
 				reason: 'unexpected',
@@ -714,19 +746,39 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 		});
 
 		it.each([
-			{ name: 'list_skills', args: () => ({}), status: 'success', reason: undefined },
-			{ name: 'read_skill', args: () => ({ uri: skillUri }), status: 'success', reason: undefined },
-			{ name: 'read_skill', args: () => ({}), status: 'error', reason: 'invalid_input' },
+			{
+				name: 'list_skills',
+				args: () => ({}),
+				status: 'success',
+				reason: undefined,
+				result: 'Write in our voice',
+			},
+			{
+				name: 'read_skill',
+				args: () => ({ uri: skillUri }),
+				status: 'success',
+				reason: undefined,
+				result: 'Write in our voice',
+			},
+			{
+				name: 'read_skill',
+				args: () => ({}),
+				status: 'error',
+				reason: 'invalid_input',
+				result: '"isError":true',
+			},
 			{
 				name: 'read_skill',
 				args: () => ({ uri: 'skill://other/other/SKILL.md' }),
 				status: 'error',
 				reason: 'not_found',
+				result: '"isError":true',
 			},
-		])('records $name as a tool call: $status $reason', async ({ name, args, status, reason }) => {
-			await callTool(name, args());
+		])('records $name as a tool call: $status $reason', async (call) => {
+			const args = call.args();
+			await callTool(call.name, args);
 
-			await expectBuiltInToolCall({ name, kind: 'skill', status, reason });
+			await expectBuiltInToolCall({ ...call, args, kind: 'skill' });
 		});
 	});
 
