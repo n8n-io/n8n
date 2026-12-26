@@ -489,7 +489,7 @@ describe('get-execution MCP tool', () => {
 				);
 
 				const data = (result.structuredContent as Record<string, unknown>).data as {
-					resultData: { runData: Record<string, Array<{ data: { main: unknown[][] } }>> };
+					resultData: { runData: Record<string, { data: { main: unknown[][] } }[]> };
 				};
 				expect(data.resultData.runData.Node1[0].data.main[0]).toHaveLength(2);
 			});
@@ -555,7 +555,7 @@ describe('get-execution MCP tool', () => {
 				);
 
 				const data = (result.structuredContent as Record<string, unknown>).data as {
-					resultData: { runData: Record<string, Array<{ data: { main: unknown[][] } }>> };
+					resultData: { runData: Record<string, { data: { main: unknown[][] } }[]> };
 				};
 				expect(Object.keys(data.resultData.runData)).toEqual(['Node1']);
 				expect(data.resultData.runData.Node1[0].data.main[0]).toHaveLength(2);
@@ -1312,7 +1312,7 @@ describe('get-execution MCP tool', () => {
 				);
 
 				const filtered = (result.structuredContent as Record<string, unknown>).data as {
-					resultData: { runData: Record<string, Array<{ data: { main: unknown[][] } }>> };
+					resultData: { runData: Record<string, { data: { main: unknown[][] } }[]> };
 				};
 				expect(Object.keys(filtered.resultData.runData)).toEqual(['Trigger']);
 				expect(filtered.resultData.runData.Trigger[0].data.main[0]).toHaveLength(2);
@@ -1335,6 +1335,482 @@ describe('get-execution MCP tool', () => {
 				expect(result.structuredContent).toMatchObject({
 					execution: null,
 					error: `Execution '${V2_EXECUTION_ID}' not found for workflow 'workflow-1'`,
+				});
+			});
+		});
+
+		describe('failed node', () => {
+			const triggerNode: INode = {
+				id: 'node-1',
+				name: 'Trigger',
+				type: 'n8n-nodes-base.manualTrigger',
+				typeVersion: 1,
+				position: [0, 0],
+				parameters: {},
+			};
+			const httpNode: INode = {
+				id: 'node-2',
+				name: 'HTTP Request',
+				type: 'n8n-nodes-base.httpRequest',
+				typeVersion: 4,
+				position: [200, 0],
+				parameters: {},
+			};
+
+			const successRun: ITaskData = {
+				executionIndex: 0,
+				startTime: 0,
+				executionTime: 1,
+				source: [],
+				executionStatus: 'success',
+				data: { main: [[{ json: { id: 'trigger-item' } }]] },
+			};
+
+			// A stored error is a plain object: it loses its class when the execution is saved.
+			const failedRun = (error: {
+				message: string;
+				description?: string;
+				messages?: string[];
+			}): ITaskData => ({
+				executionIndex: 1,
+				startTime: 0,
+				executionTime: 1,
+				source: [],
+				executionStatus: 'error',
+				error: error as ExecutionError,
+			});
+
+			const authError = {
+				message: 'Authorization failed - please check your credentials',
+				description: 'Invalid API key',
+			};
+
+			const failedExecutionData = () =>
+				createRunExecutionData({
+					resultData: {
+						runData: { Trigger: [successRun], 'HTTP Request': [failedRun(authError)] },
+						lastNodeExecuted: 'HTTP Request',
+						error: authError as ExecutionError,
+					},
+				});
+
+			const executionMeta = (status: string) => ({
+				id: 'execution-1',
+				workflowId: 'workflow-1',
+				mode: 'trigger',
+				status,
+				startedAt: new Date('2025-01-01T00:00:00.000Z'),
+				stoppedAt: new Date('2025-01-01T00:01:00.000Z'),
+			});
+
+			const reportedMeta = (status: string) => ({
+				id: 'execution-1',
+				workflowId: 'workflow-1',
+				mode: 'trigger',
+				status,
+				startedAt: '2025-01-01T00:00:00.000Z',
+				stoppedAt: '2025-01-01T00:01:00.000Z',
+				retryOf: null,
+				retrySuccessId: null,
+				waitTill: null,
+			});
+
+			/** Mirrors the loader: it returns the data only to a caller that asks for it. */
+			const storeExecution = (
+				status: string,
+				data: IRunExecutionData | null,
+				{
+					nodes = [triggerNode, httpNode],
+					dataTooLargeToDisplay,
+				}: { nodes?: INode[]; dataTooLargeToDisplay?: boolean } = {},
+			) => {
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(mockWorkflow);
+				(executionService.findOneAcrossEngines as Mock).mockImplementation(
+					async (
+						_executionId: string,
+						_workflowIds: string[],
+						options: { includeData: boolean },
+					) =>
+						options.includeData
+							? {
+									...executionMeta(status),
+									data,
+									workflowData: { nodes },
+									...(dataTooLargeToDisplay && { dataTooLargeToDisplay }),
+								}
+							: executionMeta(status),
+				);
+			};
+
+			/** Returns the text that the client receives, and the parsed response. */
+			const getExecution = async (includeData?: boolean) => {
+				const tool = createGetExecutionTool(
+					user,
+					executionService,
+					workflowFinderService,
+					telemetry,
+					executionRedactionServiceProxy,
+					maxDataSizeBytes,
+				);
+				const result = await tool.handler(
+					{
+						workflowId: 'workflow-1',
+						executionId: 'execution-1',
+						includeData,
+						nodeNames: undefined,
+						truncateData: undefined,
+					},
+					{} as never,
+				);
+
+				const { text } = result.content[0] as { type: 'text'; text: string };
+				return {
+					text,
+					response: JSON.parse(text) as { failedNode?: { name?: string; error: string } },
+				};
+			};
+
+			test.each(['error', 'crashed'])(
+				'returns the failed node of an execution with status %s when includeData is not set',
+				async (status) => {
+					storeExecution(status, failedExecutionData());
+
+					const { response } = await getExecution();
+
+					expect(response).toEqual({
+						execution: reportedMeta(status),
+						failedNode: {
+							name: 'HTTP Request',
+							type: 'n8n-nodes-base.httpRequest',
+							error: 'Authorization failed - please check your credentials — Invalid API key',
+						},
+					});
+					expect(executionService.findOneAcrossEngines).toHaveBeenLastCalledWith(
+						'execution-1',
+						['workflow-1'],
+						{ includeData: true, includeAnnotation: false, maxDataSizeBytes },
+					);
+				},
+			);
+
+			test.each(['success', 'running', 'waiting'])(
+				'does not load the data of an execution with status %s when includeData is not set',
+				async (status) => {
+					storeExecution(status, failedExecutionData());
+
+					const { response } = await getExecution();
+
+					expect(response).toEqual({ execution: reportedMeta(status) });
+					expect(executionService.findOneAcrossEngines).toHaveBeenCalledTimes(1);
+				},
+			);
+
+			test('keeps the execution data and adds the failed node when includeData is true', async () => {
+				storeExecution('error', failedExecutionData());
+
+				const { response } = await getExecution(true);
+
+				expect(response).toEqual({
+					execution: reportedMeta('error'),
+					data: {
+						resultData: {
+							runData: { Trigger: [successRun], 'HTTP Request': [failedRun(authError)] },
+							lastNodeExecuted: 'HTTP Request',
+							error: authError,
+						},
+					},
+					failedNode: {
+						name: 'HTTP Request',
+						type: 'n8n-nodes-base.httpRequest',
+						error: 'Authorization failed - please check your credentials — Invalid API key',
+					},
+				});
+				expect(executionService.findOneAcrossEngines).toHaveBeenCalledTimes(1);
+			});
+
+			test('returns only the redacted form of the error when redaction applies', async () => {
+				storeExecution('error', failedExecutionData());
+				// The real service redacts in place, so mirror that here.
+				(executionRedactionServiceProxy.processExecution as Mock).mockImplementation(
+					async (target: { data: IRunExecutionData }) => {
+						const { resultData } = target.data;
+						for (const run of Object.values(resultData.runData).flat()) {
+							if (run.error) {
+								run.redactedError = { type: 'NodeApiError', httpCode: '401' };
+								delete run.error;
+							}
+						}
+						resultData.redactedError = { type: 'NodeApiError', httpCode: '401' };
+						delete resultData.error;
+						return target;
+					},
+				);
+
+				const { text, response } = await getExecution();
+
+				expect(response.failedNode).toEqual({
+					name: 'HTTP Request',
+					type: 'n8n-nodes-base.httpRequest',
+					error: 'NodeApiError error (401) (details hidden by n8n)',
+				});
+				expect(text).not.toContain('Invalid API key');
+				expect(text).not.toContain('Authorization failed');
+			});
+
+			test('returns no failed node when the data is larger than the display limit', async () => {
+				storeExecution('error', createEmptyRunExecutionData(), { dataTooLargeToDisplay: true });
+
+				const { response } = await getExecution();
+
+				expect(response).toEqual({
+					execution: reportedMeta('error'),
+					dataTooLargeToDisplay: true,
+				});
+			});
+
+			test('removes secret-like text from the error and limits its length', async () => {
+				const data = createRunExecutionData({
+					resultData: {
+						runData: {
+							'HTTP Request': [
+								failedRun({
+									message: 'Request failed',
+									description: `Authorization: Bearer abc.def-ghi_jkl/mno= ${'x'.repeat(5000)}`,
+								}),
+							],
+						},
+						lastNodeExecuted: 'HTTP Request',
+					},
+				});
+				storeExecution('error', data);
+
+				const { response } = await getExecution();
+
+				const error = response.failedNode?.error ?? '';
+				expect(error).toMatch(/^Request failed — Authorization: \[REDACTED\] x+\.\.\.$/);
+				expect(error).toHaveLength(4003);
+			});
+
+			test('reports the node at which the execution stopped when an earlier node also has an error', async () => {
+				// A tool of an AI Agent keeps its error, and the agent continues.
+				const toolNode: INode = { ...httpNode, id: 'node-3', name: 'Lookup tool' };
+				const data = createRunExecutionData({
+					resultData: {
+						runData: {
+							'Lookup tool': [failedRun({ message: 'Record not found' })],
+							'HTTP Request': [failedRun(authError)],
+						},
+						lastNodeExecuted: 'HTTP Request',
+					},
+				});
+				storeExecution('error', data, { nodes: [toolNode, httpNode] });
+
+				const { response } = await getExecution();
+
+				expect(response.failedNode?.name).toBe('HTTP Request');
+			});
+
+			test('reports the failed node when its run data has an empty slot before the failed run', async () => {
+				// A sub-node can start at a later run index. The earlier slot is stored as `null`.
+				const data = createRunExecutionData({
+					resultData: {
+						runData: {
+							'HTTP Request': [null as unknown as ITaskData, failedRun(authError)],
+						},
+						lastNodeExecuted: 'HTTP Request',
+					},
+				});
+				storeExecution('error', data);
+
+				const { response } = await getExecution();
+
+				expect(response).toEqual({
+					execution: reportedMeta('error'),
+					failedNode: {
+						name: 'HTTP Request',
+						type: 'n8n-nodes-base.httpRequest',
+						error: 'Authorization failed - please check your credentials — Invalid API key',
+					},
+				});
+			});
+
+			test.each(['continueRegularOutput', 'continueErrorOutput'] as const)(
+				'does not report a node that has onError set to %s',
+				async (onError) => {
+					const lookupNode: INode = { ...httpNode, id: 'node-3', name: 'Optional lookup', onError };
+					const data = createRunExecutionData({
+						resultData: {
+							runData: {
+								'Optional lookup': [failedRun({ message: 'Record not found' })],
+								'HTTP Request': [failedRun(authError)],
+							},
+						},
+					});
+					storeExecution('error', data, { nodes: [lookupNode, httpNode] });
+
+					const { response } = await getExecution();
+
+					expect(response.failedNode?.name).toBe('HTTP Request');
+				},
+			);
+
+			test('reports the execution error with the last node when no node run has an error', async () => {
+				const data = createRunExecutionData({
+					resultData: {
+						runData: { Trigger: [successRun] },
+						lastNodeExecuted: 'HTTP Request',
+						error: { message: 'Workflow did not finish' } as ExecutionError,
+					},
+				});
+				storeExecution('crashed', data);
+
+				const { response } = await getExecution();
+
+				expect(response.failedNode).toEqual({
+					name: 'HTTP Request',
+					type: 'n8n-nodes-base.httpRequest',
+					error: 'Workflow did not finish',
+				});
+			});
+
+			test('reports the execution error without a node when the execution did not reach a node', async () => {
+				const data = createRunExecutionData({
+					resultData: {
+						runData: {},
+						error: { message: 'The workflow has no start node' } as ExecutionError,
+					},
+				});
+				storeExecution('error', data);
+
+				const { response } = await getExecution();
+
+				expect(response.failedNode).toEqual({ error: 'The workflow has no start node' });
+			});
+
+			test.each([{ data: createEmptyRunExecutionData() }, { data: null }])(
+				'returns no failed node when a failed execution holds no error (data: $data)',
+				async ({ data }) => {
+					storeExecution('crashed', data);
+
+					const { response } = await getExecution();
+
+					expect(response).toEqual({ execution: reportedMeta('crashed') });
+				},
+			);
+
+			test('returns metadata without failedNode when the second read returns undefined', async () => {
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(mockWorkflow);
+				(executionService.findOneAcrossEngines as Mock)
+					.mockResolvedValueOnce(executionMeta('error'))
+					.mockResolvedValueOnce(undefined);
+
+				const { response } = await getExecution();
+
+				expect(response).toEqual({ execution: reportedMeta('error') });
+				expect(executionRedactionServiceProxy.processExecution).not.toHaveBeenCalled();
+			});
+
+			test('returns metadata without failedNode when the second read throws', async () => {
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(mockWorkflow);
+				(executionService.findOneAcrossEngines as Mock)
+					.mockResolvedValueOnce(executionMeta('error'))
+					.mockRejectedValueOnce(new Error('Execution data is missing'));
+
+				const { response } = await getExecution();
+
+				expect(response).toEqual({ execution: reportedMeta('error') });
+				expect(executionRedactionServiceProxy.processExecution).not.toHaveBeenCalled();
+			});
+
+			test('reports a NodeCrashedError on a node that has continueOnFail enabled', async () => {
+				const crashedNode: INode = { ...httpNode, continueOnFail: true };
+				const crashError = {
+					name: 'NodeCrashedError',
+					message: 'Execution stopped at this node',
+				} as ExecutionError;
+				const data = createRunExecutionData({
+					resultData: {
+						runData: {
+							'HTTP Request': [
+								failedRun({ message: 'Transient error' }),
+								{
+									executionIndex: 2,
+									startTime: 0,
+									executionTime: 1,
+									source: [],
+									executionStatus: 'crashed',
+									error: crashError,
+								},
+							],
+						},
+						lastNodeExecuted: 'HTTP Request',
+					},
+				});
+				storeExecution('crashed', data, { nodes: [crashedNode] });
+
+				const { response } = await getExecution();
+
+				expect(response.failedNode).toEqual({
+					name: 'HTTP Request',
+					type: 'n8n-nodes-base.httpRequest',
+					error: 'Execution stopped at this node',
+				});
+			});
+
+			test('reports a redacted NodeCrashedError on a node that has onError set to continueRegularOutput', async () => {
+				const crashedNode: INode = { ...httpNode, onError: 'continueRegularOutput' };
+				const data = createRunExecutionData({
+					resultData: {
+						runData: {
+							'HTTP Request': [
+								{
+									executionIndex: 1,
+									startTime: 0,
+									executionTime: 1,
+									source: [],
+									executionStatus: 'crashed',
+									redactedError: { type: 'NodeCrashedError' },
+								},
+							],
+						},
+						lastNodeExecuted: 'HTTP Request',
+					},
+				});
+				storeExecution('crashed', data, { nodes: [crashedNode] });
+
+				const { response } = await getExecution();
+
+				expect(response.failedNode).toEqual({
+					name: 'HTTP Request',
+					type: 'n8n-nodes-base.httpRequest',
+					error: 'NodeCrashedError error (details hidden by n8n)',
+				});
+			});
+
+			test('appends error messages as details when the error includes them', async () => {
+				const data = createRunExecutionData({
+					resultData: {
+						runData: {
+							'HTTP Request': [
+								failedRun({
+									message: 'Bad request',
+									description: 'Validation failed',
+									messages: ['400 - field "email" is required', 'field "name" is too short'],
+								}),
+							],
+						},
+						lastNodeExecuted: 'HTTP Request',
+					},
+				});
+				storeExecution('error', data);
+
+				const { response } = await getExecution();
+
+				expect(response.failedNode).toEqual({
+					name: 'HTTP Request',
+					type: 'n8n-nodes-base.httpRequest',
+					error:
+						'Bad request — Validation failed — Details: 400 - field "email" is required | field "name" is too short',
 				});
 			});
 		});
