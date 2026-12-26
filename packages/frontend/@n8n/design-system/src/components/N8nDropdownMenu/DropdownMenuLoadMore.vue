@@ -45,7 +45,15 @@ function observe() {
 	observer.observe(trigger);
 }
 
-watch([() => props.itemCount, () => props.loading], observe, { flush: 'post' });
+watch(
+	[() => props.itemCount, () => props.loading],
+	([, loading], [, wasLoading]) => {
+		/** A page can load without a change in the item count. Check again when loading ends. **/
+		if (wasLoading && !loading) observedItemCount = undefined;
+		observe();
+	},
+	{ flush: 'post' },
+);
 onMounted(observe);
 onBeforeUnmount(disconnect);
 </script>
