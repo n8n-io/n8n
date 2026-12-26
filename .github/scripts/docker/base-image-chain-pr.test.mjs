@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readPin } from './base-image-candidates.mjs';
 import {
+	baseRuns,
 	CHAIN,
 	NODE_CHAIN,
 	baseLag,
@@ -415,6 +416,32 @@ describe('planBasePins', () => {
 			contains: async () => true,
 		});
 		assert.deepEqual(pinOf(changes), [['DEBIAN_RUNTIME_IMAGE', newer]]);
+	});
+});
+
+describe('baseRuns', () => {
+	const [first, second, third] = ['1', '2', '3'].map((digit) => digit.repeat(40));
+	// The commits of this test sort by their digit, the oldest first.
+	const contains = async (older, newer) => older <= newer;
+	const listed = (t, ...shas) =>
+		t.mock.method(globalThis, 'fetch', async () =>
+			Response.json({ workflow_runs: shas.map((sha) => ({ head_sha: sha })) }),
+		);
+	const shasOf = (runs) => runs.map((run) => run.head_sha);
+
+	it('puts a run that the list misses at the place of its commit', async (t) => {
+		listed(t, third, first);
+		// An older build can end after the build of a newer commit.
+		assert.deepEqual(shasOf(await baseRuns(second, { contains })), [third, second, first]);
+		listed(t, second, first);
+		assert.deepEqual(shasOf(await baseRuns(third, { contains })), [third, second, first]);
+		listed(t, third, second);
+		assert.deepEqual(shasOf(await baseRuns(first, { contains })), [third, second, first]);
+	});
+
+	it('keeps the list when it has the run', async (t) => {
+		listed(t, third, second, first);
+		assert.deepEqual(shasOf(await baseRuns(second, { contains })), [third, second, first]);
 	});
 });
 

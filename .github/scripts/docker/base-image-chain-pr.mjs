@@ -318,15 +318,21 @@ export async function bakeFileAt(sha) {
 	return await response.text();
 }
 
-/** The successful publish runs of the bases on master, the newest first. */
-export async function baseRuns(sha) {
+/**
+ * The successful publish runs of the bases on master, the newest first. The
+ * list can miss the run of `sha` that just ended. That run is not always the
+ * newest, because an older build can end last, so its commit gives its place.
+ */
+export async function baseRuns(sha, { contains: isBefore = contains } = {}) {
 	const response = await github(
 		`actions/workflows/${BASE_WORKFLOW}/runs?branch=master&event=push&status=success&per_page=20`,
 		'application/vnd.github+json',
 	);
 	const { workflow_runs: runs } = await response.json();
-	// The list can miss the run that just ended: it is the newest.
-	return runs.some((run) => run.head_sha === sha) ? runs : [{ head_sha: sha }, ...runs];
+	if (runs.some((run) => run.head_sha === sha)) return runs;
+	let index = 0;
+	while (index < runs.length && !(await isBefore(runs[index].head_sha, sha))) index++;
+	return runs.toSpliced(index, 0, { head_sha: sha });
 }
 
 async function main() {
