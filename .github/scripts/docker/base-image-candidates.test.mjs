@@ -25,7 +25,9 @@ import {
 	renderSummary,
 	seenDigests,
 	summarizeReport,
-	FALLBACK_STATUSES,
+	gateHoursFromEnv,
+	isFallbackStatus,
+	isUpstreamGateStatus,
 	notPinnedReason,
 	withNotPinned,
 	distroOf,
@@ -494,6 +496,36 @@ describe('reviewReasons', () => {
 	it('accepts a pin without platforms or publisher', () => {
 		assert.deepEqual(reviewReasons({ gateSkipped: false }), []);
 	});
+
+	it('names the hours of the gate that the pin skipped', () => {
+		assert.deepEqual(reviewReasons({ gateSkipped: true, gateHours: 24 }), [
+			'a manual run skipped the 24-hour gate',
+		]);
+	});
+});
+
+describe('gateHoursFromEnv', () => {
+	it('uses the fallback when the workflow does not set the variable', () => {
+		assert.equal(gateHoursFromEnv('UPSTREAM_GATE_HOURS', 72, {}), 72);
+		assert.equal(gateHoursFromEnv('UPSTREAM_GATE_HOURS', 72, { UPSTREAM_GATE_HOURS: '' }), 72);
+	});
+
+	it('reads a whole number of hours, also 0', () => {
+		assert.equal(gateHoursFromEnv('UPSTREAM_GATE_HOURS', 72, { UPSTREAM_GATE_HOURS: '96' }), 96);
+		assert.equal(gateHoursFromEnv('REBUILD_GATE_HOURS', 24, { REBUILD_GATE_HOURS: '0' }), 0);
+	});
+
+	it('stops the run for a value that is not a whole number of hours', () => {
+		for (const value of ['72.5', '-1', 'abc', ' 72', '1e3', '72h', '99999999999999999']) {
+			assert.throws(
+				() => gateHoursFromEnv('UPSTREAM_GATE_HOURS', 72, { UPSTREAM_GATE_HOURS: value }),
+				{
+					message: `UPSTREAM_GATE_HOURS must be a whole number of hours, 0 or more. It is "${value}".`,
+				},
+				value,
+			);
+		}
+	});
 });
 
 describe('applyGate', () => {
@@ -519,6 +551,45 @@ describe('applyGate', () => {
 		const published = publisher('2026-11-16T12:00:00.001Z');
 		const result = applyGate(candidate(), published, { now, skipGate: false });
 		assert.equal(result.status, 'in-72h-gate');
+		assert.equal(result.gateHours, 72);
+	});
+
+	it('applies the hours that the workflow sets', () => {
+		const held = applyGate(candidate(), publisher(hoursAgo(80)), {
+			now,
+			skipGate: false,
+			gateHours: 96,
+		});
+		assert.equal(held.status, 'in-96h-gate');
+		assert.equal(held.gateHours, 96);
+		const ready = applyGate(candidate(), publisher(hoursAgo(30)), {
+			now,
+			skipGate: false,
+			gateHours: 24,
+		});
+		assert.equal(ready.status, 'ready');
+		assert.equal(ready.autoMerge, true);
+		assert.equal(ready.gateHours, 24);
+		const skipped = applyGate(candidate(), publisher(hoursAgo(80)), {
+			now,
+			skipGate: true,
+			gateHours: 96,
+		});
+		assert.equal(skipped.gateSkipped, true);
+		assert.equal(skipped.group, 'review');
+	});
+
+	it('lets every verified digest pass a gate of 0 hours, also without a publish time', () => {
+		for (const publishedAt of [hoursAgo(0), null]) {
+			const result = applyGate(candidate(), publisher(publishedAt), {
+				now,
+				skipGate: false,
+				gateHours: 0,
+			});
+			assert.equal(result.status, 'ready');
+			assert.equal(result.autoMerge, true);
+			assert.equal(result.gateSkipped, false);
+		}
 	});
 
 	it('releases a digest at exactly 72 hours', () => {
@@ -658,6 +729,16 @@ describe('pickFallback', () => {
 		assert.equal(pickFallback([checked('a', '2026-12-01T20:00:00.000Z')], now), null);
 		assert.equal(pickFallback([], now), null);
 	});
+
+	it('applies the hours that the workflow sets', () => {
+		// 122 and 26 hours before `now`.
+		const digests = [
+			checked('a', '2026-11-27T00:00:00.000Z'),
+			checked('b', '2026-12-01T00:00:00.000Z'),
+		];
+		assert.equal(pickFallback(digests, now, 24).digest, digest('b'));
+		assert.equal(pickFallback(digests, now, 96).digest, digest('a'));
+	});
 });
 
 describe('withNotPinned', () => {
@@ -674,12 +755,14 @@ describe('withNotPinned', () => {
 			status: 'in-72h-gate',
 			newest: `${tag}@${digest('c')}`,
 			publisher: { verified: true, publishedAt: '2026-12-01T20:00:00.000Z' },
+			gateHours: 72,
 		});
 		assert.equal(result.status, 'ready');
 		assert.equal(result.newest, `${tag}@${digest('b')}`);
 		assert.deepEqual(result.notPinned, {
 			newest: `${tag}@${digest('c')}`,
 			status: 'in-72h-gate',
+			gateHours: 72,
 			publishedAt: '2026-12-01T20:00:00.000Z',
 			error: null,
 		});
@@ -713,10 +796,22 @@ describe('notPinnedReason', () => {
 			'failed the publisher check',
 		);
 		assert.equal(notPinnedReason({ status: 'no-publish-time' }), 'has no publish time');
+		assert.equal(
+			notPinnedReason({
+				status: 'in-96h-gate',
+				gateHours: 96,
+				publishedAt: '2026-12-01T20:00:00.000Z',
+			}),
+			'is less than 96 hours old (published 2026-12-01T20:00:00.000Z)',
+		);
 	});
 
-	it('covers each status that gets a fallback', () => {
-		assert.deepEqual(FALLBACK_STATUSES, ['in-72h-gate', 'unverified', 'no-publish-time']);
+	it('gives a fallback for each status that holds the newest digest back', () => {
+		for (const status of ['in-72h-gate', 'in-96h-gate', 'unverified', 'no-publish-time'])
+			assert.equal(isFallbackStatus(status), true, status);
+		for (const status of ['ready', 'no-upstream-fix', 'in-gate', undefined])
+			assert.equal(isFallbackStatus(status), false, String(status));
+		assert.equal(isUpstreamGateStatus('in-0h-gate'), true);
 	});
 });
 

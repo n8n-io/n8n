@@ -253,6 +253,35 @@ describe('renderBody', () => {
 		assert.doesNotMatch(body, /New packages/);
 	});
 
+	it('names the hours of the gate that the workflow sets', () => {
+		const skipped = {
+			...ready('ALPINE_IMAGE', false, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]),
+			gateSkipped: true,
+			gateHours: 96,
+		};
+		assert.match(
+			renderBody([skipped], { group: 'review', runUrl }),
+			/A manual run skipped the 96-hour gate: this digest is less than 96 hours old\./,
+		);
+		const fallback = {
+			...ready('DISTROLESS_BASE_IMAGE', true, [
+				platform('linux/amd64', [finding('CVE-1', 'zlib')]),
+			]),
+			gateHours: 96,
+			notPinned: {
+				newest: `gcr.io/distroless/cc-debian13:latest@${digest('c')}`,
+				status: 'in-96h-gate',
+				gateHours: 96,
+				publishedAt: '2026-12-01T20:00:00.000Z',
+				error: null,
+			},
+		};
+		const body = renderBody([fallback], { group: 'daily', runUrl });
+		assert.match(body, /is less than 96 hours old \(published 2026-12-01T20:00:00\.000Z\)/);
+		assert.match(body, /passed the publisher check and the 96-hour gate\./);
+		assert.doesNotMatch(body, /72/);
+	});
+
 	it('names the newest digest that is in the gate when an earlier digest takes its place', () => {
 		const result = {
 			...ready('DISTROLESS_BASE_IMAGE', true, [
