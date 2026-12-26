@@ -2,7 +2,11 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { CUSTOM_MCP_SERVERS_FLAG_VARIANT } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { WorkflowToolPort, type WorkflowToolRunResult } from '@n8n/backend-module-mcp-servers';
+import {
+	CustomMcpServersGate,
+	WorkflowToolPort,
+	type WorkflowToolRunResult,
+} from '@n8n/backend-module-mcp-servers';
 import {
 	clearMcpServerTables,
 	createMcpServer,
@@ -32,7 +36,7 @@ import {
 import type { SentryConfig, TracingSourcesConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { LocalAuthorizationServer } from '@n8n/inbound-auth';
+import { LocalAuthorizationServer, ResourceAdmission } from '@n8n/inbound-auth';
 import { DataSource } from '@n8n/typeorm';
 import {
 	context,
@@ -514,6 +518,41 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 				['mcp.tool.duration', expect.any(Number), { unit: 'millisecond', attributes: shared }],
 			]);
 		});
+	});
+
+	it.each([
+		{
+			step: 'the server lookup',
+			fail: () => vi.spyOn(Container.get(CustomMcpServersGate), 'isEnabled'),
+			knowsServer: false,
+		},
+		{
+			step: 'the token check',
+			fail: () => vi.spyOn(Container.get(ResourceAdmission), 'admit'),
+			knowsServer: true,
+		},
+	])('records a failed root span when $step throws', async ({ fail, knowsServer }) => {
+		fail().mockRejectedValue(new Error('Lost the DB'));
+
+		await testServer.restlessAgent
+			.post(`/mcp-servers/${slug}`)
+			.set('Accept', 'application/json, text/event-stream')
+			.set('Authorization', `Bearer ${token}`)
+			.send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: TOOL_NAME } })
+			.expect(500);
+
+		const { root, children } = await toolCallTrace();
+		expect(root.status.code).toBe(SpanStatusCode.ERROR);
+		expect(root.attributes).toEqual({
+			'mcp.method.name': 'tools/call',
+			'http.response.status_code': 500,
+			'n8n.mcp.outcome': 'error',
+			'error.type': '500',
+			'n8n.mcp.server.type': 'custom',
+			'n8n.mcp.server.preview': false,
+			...(knowsServer && { 'n8n.mcp.server.id': serverId }),
+		});
+		expect(children).toEqual([]);
 	});
 
 	it('records a request without a token as a root span only, and not as an error', async () => {
