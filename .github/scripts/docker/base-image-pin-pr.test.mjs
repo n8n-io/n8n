@@ -197,6 +197,36 @@ describe('renderBody', () => {
 		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
 	});
 
+	it('lists the findings that a pin adds next to the findings that it removes', () => {
+		const result = ready('DEBIAN_PYTHON_IMAGE', true, [
+			{
+				...platform('linux/amd64', [finding('CVE-1', 'apt')]),
+				added: [finding('CVE-9', 'perl', 'LOW')],
+			},
+			{
+				...platform('linux/arm64', [finding('CVE-1', 'apt')]),
+				added: [finding('CVE-9', 'perl', 'LOW')],
+			},
+		]);
+		const body = renderBody([result], { group: 'daily', runUrl });
+		const removedAt = body.indexOf('Removed findings:');
+		const addedAt = body.indexOf('Added findings:');
+		assert.ok(removedAt > -1 && addedAt > removedAt);
+		assert.match(body.slice(removedAt, addedAt), /\| CVE-1 \| HIGH \| apt \|/);
+		assert.match(
+			body.slice(addedAt),
+			/\| CVE-9 \| LOW \| perl \| 1\.0 \| 1\.1 \| linux\/amd64, linux\/arm64 \|/,
+		);
+		assert.doesNotMatch(body.slice(addedAt), /CVE-1/);
+	});
+
+	it('lists no added findings when a pin adds none', () => {
+		const result = ready('DEBIAN_PYTHON_IMAGE', true, [
+			platform('linux/amd64', [finding('CVE-1', 'apt')]),
+		]);
+		assert.doesNotMatch(renderBody([result], { group: 'daily', runUrl }), /Added findings/);
+	});
+
 	it('explains the review PR and lists the new packages', () => {
 		const result = ready('DISTROLESS_BASE_IMAGE', false, [
 			platform('linux/amd64', [finding('CVE-1', 'libc6')], ['tzdata-legacy']),

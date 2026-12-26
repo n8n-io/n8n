@@ -103,11 +103,14 @@ export function updatePins(hcl, results) {
 
 const digestOf = (ref) => ref.split('@')[1].slice(0, 'sha256:'.length + 12);
 
-/** The removed findings of a result, once for each CVE and package, with their platforms. */
-export function removedFindings(result) {
+/**
+ * The findings of one field (`removed` or `added`) of a result, once for each
+ * CVE and package, with their platforms, the most severe first.
+ */
+function findingsOf(result, field) {
 	const findings = new Map();
 	for (const platform of result.platforms) {
-		for (const finding of platform.removed) {
+		for (const finding of platform[field] ?? []) {
 			const key = `${finding.id} ${finding.pkg}`;
 			const entry = findings.get(key) ?? { ...finding, platforms: [] };
 			entry.platforms.push(platform.platform);
@@ -118,6 +121,31 @@ export function removedFindings(result) {
 		(a, b) =>
 			SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.id.localeCompare(b.id),
 	);
+}
+
+/** The findings that a result removes (see findingsOf). */
+export const removedFindings = (result) => findingsOf(result, 'removed');
+
+/**
+ * The findings that a result adds (see findingsOf). A digest is a candidate
+ * when it removes one finding, also when it adds others, so the PR body lists
+ * both and the reviewer sees the net change.
+ */
+export const addedFindings = (result) => findingsOf(result, 'added');
+
+/** The Markdown table of findings in a PR body, with a title line. */
+export function renderFindings(title, findings) {
+	return [
+		`${title}:`,
+		'',
+		'| CVE | Severity | Package | Installed | Fixed | Platforms |',
+		'| --- | --- | --- | --- | --- | --- |',
+		...findings.map(
+			(finding) =>
+				`| ${finding.id} | ${finding.severity} | ${finding.pkg} | ${finding.installed} | ${finding.fixed} | ${finding.platforms.join(', ')} |`,
+		),
+		'',
+	];
 }
 
 /** The Markdown body of the pin PR. */
@@ -177,18 +205,11 @@ export function renderBody(results, { group, runUrl }) {
 					: 'This pin removes no fixable OS finding.',
 				'',
 			);
-			continue;
+		} else {
+			lines.push(...renderFindings('Removed findings', removed));
 		}
-		lines.push(
-			'| CVE | Severity | Package | Installed | Fixed | Platforms |',
-			'| --- | --- | --- | --- | --- | --- |',
-		);
-		for (const finding of removed) {
-			lines.push(
-				`| ${finding.id} | ${finding.severity} | ${finding.pkg} | ${finding.installed} | ${finding.fixed} | ${finding.platforms.join(', ')} |`,
-			);
-		}
-		lines.push('');
+		const findingsAdded = addedFindings(result);
+		if (findingsAdded.length > 0) lines.push(...renderFindings('Added findings', findingsAdded));
 	}
 	lines.push(`_Opened by \`sec-base-image-refresh.yml\` ([run](${runUrl}))._`);
 	return `${lines.join('\n')}\n`;

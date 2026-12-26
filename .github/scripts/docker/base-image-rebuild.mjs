@@ -57,10 +57,12 @@ import {
 	resolveDigest,
 } from './base-image-chain-pr.mjs';
 import {
+	addedFindings,
 	autoMergeOf,
 	autoMergeOutput,
 	removedFindings,
 	renderAutoMerge,
+	renderFindings,
 	updatePins,
 } from './base-image-pin-pr.mjs';
 
@@ -353,16 +355,9 @@ export function renderBody(changes, { runUrl }) {
 				`A manual run skipped the ${REBUILD_GATE_HOURS}-hour gate: this image is less than ${REBUILD_GATE_HOURS} hours old.`,
 				'',
 			);
-		lines.push(
-			'| CVE | Severity | Package | Installed | Fixed | Platforms |',
-			'| --- | --- | --- | --- | --- | --- |',
-		);
-		for (const finding of removedFindings(change)) {
-			lines.push(
-				`| ${finding.id} | ${finding.severity} | ${finding.pkg} | ${finding.installed} | ${finding.fixed} | ${finding.platforms.join(', ')} |`,
-			);
-		}
-		lines.push('');
+		lines.push(...renderFindings('Removed findings', removedFindings(change)));
+		const added = addedFindings(change);
+		if (added.length > 0) lines.push(...renderFindings('Added findings', added));
 	}
 	lines.push(`_Opened by \`sec-base-image-refresh.yml\` ([run](${runUrl}))._`);
 	return `${lines.join('\n')}\n`;
