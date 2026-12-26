@@ -515,4 +515,51 @@ describe('occurrencesFrom', () => {
 		const fires = occurrencesFrom(schedule, new Date('2026-01-05T09:00:00Z'));
 		expect(() => fires.next()).toThrow(InvalidScheduleError);
 	});
+
+	it('keeps the 04:00 run of an every-2-hours schedule when clocks spring forward in America/New_York', () => {
+		const schedule: RecurringCronSchedule = {
+			kind: 'recurring_cron',
+			cronExpression: '0 0 */2 * * *' as CronExpression,
+			timezone: 'America/New_York',
+			recurrenceUnit: 'hours',
+			recurrenceSize: 2,
+		};
+		const runs = occurrencesFrom(schedule, new Date('2027-03-14T05:00:00Z'));
+		const firstFive = Array.from({ length: 5 }, () =>
+			localOf(runs.next().value as Date, 'America/New_York')?.slice(11, 16),
+		);
+
+		expect(firstFive).toEqual(['00:00', '03:00', '04:00', '06:00', '08:00']);
+	});
+
+	it('keeps the 04:00 run of an every-2-hours schedule when clocks spring forward in Europe/Paris', () => {
+		const schedule: RecurringCronSchedule = {
+			kind: 'recurring_cron',
+			cronExpression: '0 0 */2 * * *' as CronExpression,
+			timezone: 'Europe/Paris',
+			recurrenceUnit: 'hours',
+			recurrenceSize: 2,
+		};
+		const runs = occurrencesFrom(schedule, new Date('2027-03-27T23:00:00Z'));
+		const firstFive = Array.from({ length: 5 }, () =>
+			localOf(runs.next().value as Date, 'Europe/Paris')?.slice(11, 16),
+		);
+
+		expect(firstFive).toEqual(['00:00', '03:00', '04:00', '06:00', '08:00']);
+	});
+
+	it('does not alter odd-hour or every-3-hours schedules across spring-forward', () => {
+		const oddEveryTwo: RecurringCronSchedule = {
+			kind: 'recurring_cron',
+			cronExpression: '0 0 1-23/2 * * *' as CronExpression,
+			timezone: 'America/New_York',
+			recurrenceUnit: 'hours',
+			recurrenceSize: 2,
+		};
+		const oddRuns = occurrencesFrom(oddEveryTwo, new Date('2027-03-14T06:00:00Z'));
+		const oddFour = Array.from({ length: 4 }, () =>
+			localOf(oddRuns.next().value as Date, 'America/New_York')?.slice(11, 16),
+		);
+		expect(oddFour).toEqual(['01:00', '03:00', '05:00', '07:00']);
+	});
 });

@@ -45,4 +45,29 @@ describe('recurrenceCheck with real time zone data', () => {
 			'2026-11-06',
 		]);
 	});
+
+	it('should keep the 04:00 run of an every-2-hours interval across spring-forward in America/New_York', () => {
+		vi.useFakeTimers();
+		const recurrenceRules: Array<number | undefined> = [];
+		// 2027-03-14 in America/New_York: 02:00 springs forward to 03:00 EDT.
+		const ticks = [
+			'2027-03-14T05:00:00Z', // 00:00 EST
+			'2027-03-14T07:00:00Z', // 03:00 EDT (shifted 02:00)
+			'2027-03-14T08:00:00Z', // 04:00 EDT
+			'2027-03-14T10:00:00Z', // 06:00 EDT
+		];
+
+		const firedHours = ticks
+			.filter((iso) => {
+				vi.setSystemTime(new Date(iso));
+				return recurrenceCheck(
+					{ activated: true, index: 0, intervalSize: 2, typeInterval: 'hours' },
+					recurrenceRules,
+					'America/New_York',
+				);
+			})
+			.map((iso) => moment.tz(iso, 'America/New_York').format('HH:mm'));
+
+		expect(firedHours).toEqual(['00:00', '03:00', '04:00', '06:00']);
+	});
 });

@@ -110,7 +110,27 @@ export function recurrenceCheck(
 			return true;
 		}
 	} else if (typeInterval === 'hours') {
-		const hour = momentTz.hour();
+		let hour = momentTz.hour();
+		if (
+			24 % intervalSize === 0 &&
+			hour % intervalSize !== 0 &&
+			typeof momentTz.clone === 'function' &&
+			typeof momentTz.utcOffset === 'function'
+		) {
+			const startOfHour = momentTz.clone().startOf('hour');
+			const gapMinutes =
+				startOfHour.utcOffset() - startOfHour.clone().subtract(1, 'millisecond').utcOffset();
+			if (gapMinutes > 0) {
+				const gapHours = Math.ceil(gapMinutes / 60);
+				for (let shift = 1; shift <= gapHours; shift++) {
+					const nominalHour = (hour - shift + 24) % 24;
+					if (nominalHour % intervalSize === 0) {
+						hour = nominalHour;
+						break;
+					}
+				}
+			}
+		}
 		if (lastExecution === undefined || (hour - lastExecution + 24) % 24 >= intervalSize) {
 			recurrenceRules[index] = hour;
 			return true;

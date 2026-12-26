@@ -1,4 +1,6 @@
-import { RecurringCronUnitList } from '@n8n/constants';
+import { RecurringCronUnit, RecurringCronUnitList } from '@n8n/constants';
+import { CronExpressionParser } from 'cron-parser';
+import { DateTime } from 'luxon';
 import type { CronExpression } from 'n8n-workflow';
 
 import { InvalidScheduleError } from '../../errors';
@@ -6,6 +8,38 @@ import type { RecurringCronSchedule, StoredSchedule } from '../../types';
 import { required } from '../field';
 import { periodsBetween } from '../periods';
 import { type CronCursor, cronNextRun, parseCron, resolvedTimezone, validateCron } from './cron';
+
+/**
+ * When a cron hour falls inside a DST spring-forward gap (for example 02:00 on
+ * 2027-03-14 in America/New_York), `cron-parser` shifts that fire forward to
+ * the first valid hour after the gap (03:00). If `previousFire` is such a
+ * shifted fire — i.e., it sits immediately after a forward offset jump and its
+ * wall-clock hour is not itself matched by `cronExpression` while an earlier
+ * hour inside the gap is — return the shift in hours so hourly cadence checks
+ * measure from the nominal cron hour rather than the shifted wall-clock hour.
+ */
+function springForwardHourShift(
+	previousFire: Date,
+	cronExpression: CronExpression,
+	timezone: string,
+): number {
+	const instant = DateTime.fromJSDate(previousFire, { zone: timezone });
+	const startOfHour = instant.startOf('hour');
+	const gapMinutes = startOfHour.offset - startOfHour.minus({ milliseconds: 1 }).offset;
+	if (gapMinutes <= 0) return 0;
+
+	const parsed = CronExpressionParser.parse(cronExpression, { tz: timezone });
+	const allowedHours: readonly number[] = parsed.fields.hour.values;
+	if (allowedHours.includes(instant.hour)) return 0;
+
+	const gapHours = Math.ceil(gapMinutes / 60);
+	for (let shift = 1; shift <= gapHours; shift++) {
+		if (allowedHours.includes((instant.hour - shift + 24) % 24)) {
+			return shift;
+		}
+	}
+	return 0;
+}
 
 /**
  * How many cron fires an "every N periods" scan may reject before giving up.
@@ -64,7 +98,12 @@ export function isOnCadence(
 	timezone: string,
 ): boolean {
 	const elapsed = periodsBetween(previousFire, candidate, schedule.recurrenceUnit, timezone);
-	return elapsed === 0 || elapsed >= schedule.recurrenceSize;
+	if (elapsed === 0) return true;
+	const shift =
+		schedule.recurrenceUnit === RecurringCronUnit.Hours
+			? springForwardHourShift(previousFire, schedule.cronExpression, timezone)
+			: 0;
+	return elapsed + shift >= schedule.recurrenceSize;
 }
 
 /**
