@@ -3536,6 +3536,12 @@ export interface IWebhookDescription {
 	responseMode?: WebhookResponseMode | string;
 	responseData?: WebhookResponseData | string;
 	restartWebhook?: boolean;
+	/**
+	 * The user registers the webhook URL on the third-party service by hand.
+	 * The node has no `webhookMethods` for this webhook. n8n does not read this
+	 * flag at runtime; the community node lint rule `webhook-lifecycle-complete` uses it.
+	 */
+	manualSetup?: boolean;
 	nodeType?: 'webhook' | 'form' | 'mcp';
 	ndvHideUrl?: string | boolean; // If true the webhook will not be displayed in the editor
 	ndvHideMethod?: string | boolean; // If true the method will not be displayed in the editor

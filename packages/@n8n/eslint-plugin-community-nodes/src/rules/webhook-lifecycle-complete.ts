@@ -46,7 +46,9 @@ function asObjectExpression(
  * Polling triggers (group `['trigger']` without a `webhooks` array) do not
  * register remote webhooks and are intentionally out of scope. Restart webhooks
  * (`restartWebhook: true`, used by send-and-wait nodes) are skipped too, since
- * n8n never runs the lifecycle methods for them.
+ * n8n never runs the lifecycle methods for them. Webhooks with
+ * `manualSetup: true` are skipped, because the user registers their URL on the
+ * third-party service by hand.
  */
 function hasWebhooksDeclared(descriptionValue: TSESTree.ObjectExpression): boolean {
 	const webhooksProperty = findObjectProperty(descriptionValue, 'webhooks');
@@ -54,17 +56,19 @@ function hasWebhooksDeclared(descriptionValue: TSESTree.ObjectExpression): boole
 
 	const webhooks = unwrapTypeAnnotations(webhooksProperty.value);
 	if (webhooks.type !== AST_NODE_TYPES.ArrayExpression) return false;
-	return webhooks.elements.some((element) => !isRestartWebhook(element));
+	return webhooks.elements.some(
+		(element) => !hasTrueFlag(element, 'restartWebhook') && !hasTrueFlag(element, 'manualSetup'),
+	);
 }
 
 /** Entries that can't be read statically count as regular webhooks. */
-function isRestartWebhook(element: TSESTree.Node | null): boolean {
+function hasTrueFlag(element: TSESTree.Node | null, flag: string): boolean {
 	const webhook = asObjectExpression(element);
 	if (!webhook) return false;
 
-	const restartWebhook = findStaticProperty(webhook, 'restartWebhook');
-	if (!restartWebhook) return false;
-	return getBooleanLiteralValue(unwrapTypeAnnotations(restartWebhook.value)) === true;
+	const property = findStaticProperty(webhook, flag);
+	if (!property) return false;
+	return getBooleanLiteralValue(unwrapTypeAnnotations(property.value)) === true;
 }
 
 /** Only explicit nullish values prove that a method is missing. */
@@ -134,7 +138,7 @@ export const WebhookLifecycleCompleteRule = createRule({
 		},
 		messages: {
 			missingWebhookMethods:
-				'Webhook trigger node is missing the `webhookMethods` property. Implement `checkExists`, `create`, and `delete` to register, verify, and clean up the webhook on the third-party service.',
+				'Webhook trigger node is missing the `webhookMethods` property. Implement `checkExists`, `create`, and `delete` to register, verify, and clean up the webhook on the third-party service. If users register the webhook URL on the service by hand, set `manualSetup: true` on the webhook instead.',
 			emptyWebhookMethods:
 				'Webhook trigger node has an empty `webhookMethods` object. Define at least one lifecycle group with `checkExists`, `create`, and `delete` methods.',
 			missingLifecycleMethod:
