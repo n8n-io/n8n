@@ -682,6 +682,10 @@ describe('createEngineRequests', () => {
 				thinkingContent: '',
 				thinkingType: 'thinking',
 				thinkingSignature: 'encrypted_signature_abc',
+				turnBlocks: [
+					{ type: 'thinking', thinking: '', signature: 'encrypted_signature_abc' },
+					{ type: 'tool_use', id: 'call_omitted_1' },
+				],
 			});
 		});
 

@@ -7,6 +7,9 @@ import type { EngineResponse, EngineResult, IDataObject } from 'n8n-workflow';
 
 import {
 	UNKNOWN_TOOL_CALL_ID,
+	isRedactedThinkingBlock,
+	isThinkingBlock,
+	type AnthropicTurnBlock,
 	type RequestResponseMetadata,
 	type ToolCallData,
 	type ThinkingContentBlock,
@@ -33,6 +36,8 @@ interface ProviderMetadata {
 	thinkingType?: 'thinking' | 'redacted_thinking';
 	/** Anthropic thinking signature */
 	thinkingSignature?: string;
+	/** Thinking, text and tool_use blocks of the Anthropic turn, in order */
+	turnBlocks?: AnthropicTurnBlock[];
 	/** DeepSeek reasoning content for thinking mode */
 	reasoningContent?: string;
 }
@@ -70,6 +75,10 @@ function extractProviderMetadata(metadata?: RequestResponseMetadata): ProviderMe
 			? metadata.anthropic.thinkingSignature
 			: undefined;
 
+	const turnBlocks = Array.isArray(metadata.anthropic?.turnBlocks)
+		? metadata.anthropic.turnBlocks
+		: undefined;
+
 	// Extract DeepSeek metadata
 	const reasoningContent =
 		typeof metadata.deepseek?.reasoningContent === 'string'
@@ -81,6 +90,7 @@ function extractProviderMetadata(metadata?: RequestResponseMetadata): ProviderMe
 		thinkingContent,
 		thinkingType,
 		thinkingSignature,
+		turnBlocks,
 		reasoningContent,
 	};
 }
@@ -96,9 +106,10 @@ interface AnthropicToolCall {
 
 /**
  * Builds Anthropic-specific content blocks for thinking mode.
- * Creates an array with the thinking block, the model's text, then one tool_use block per tool call.
+ * Creates an array with the thinking, text and tool_use blocks of the turn.
  *
- * IMPORTANT: The thinking block must come before tool_use in the message.
+ * IMPORTANT: Keep every thinking block, and keep the order of the original turn. Anthropic
+ * binds the signature of a thinking block to the blocks before it.
  * When content is an array, LangChain ignores tool_calls field for Anthropic,
  * so tool_use blocks must be in the content array.
  *
@@ -107,6 +118,7 @@ interface AnthropicToolCall {
  * @param thinkingSignature - Optional signature for thinking block
  * @param toolCalls - The tool calls that the model made in this turn
  * @param modelText - The text the model wrote before the tool calls
+ * @param turnBlocks - The thinking, text and tool_use blocks of the turn, in order
  * @returns Array of content blocks with thinking, text and tool_use
  */
 function buildAnthropicContentBlocks(
@@ -115,6 +127,7 @@ function buildAnthropicContentBlocks(
 	thinkingSignature: string | undefined,
 	toolCalls: AnthropicToolCall[],
 	modelText: string | undefined,
+	turnBlocks: AnthropicTurnBlock[] | undefined,
 ): AnthropicContentBlock[] {
 	// Create thinking block with correct field names for Anthropic API
 	const thinkingBlock: ThinkingContentBlock | RedactedThinkingContentBlock =
@@ -140,7 +153,18 @@ function buildAnthropicContentBlocks(
 
 	const textBlocks: TextContentBlock[] = modelText ? [{ type: 'text', text: modelText }] : [];
 
-	return [thinkingBlock, ...textBlocks, ...toolUseBlocks];
+	// Executions that started before `turnBlocks` existed have only the single thinking block
+	const blocks = turnBlocks ?? [thinkingBlock, ...textBlocks];
+	const content = blocks.flatMap((block): AnthropicContentBlock[] =>
+		block.type === 'tool_use' ? toolUseBlocks.filter(({ id }) => id === block.id) : [block],
+	);
+	// Claude on Vertex AI returns the tool calls outside the message content
+	content.push(...toolUseBlocks.filter((block) => !content.includes(block)));
+
+	// If the last tool call did not run, the thinking blocks before it must not end the message
+	while (isThinkingBlock(content.at(-1)) || isRedactedThinkingBlock(content.at(-1))) content.pop();
+
+	return content;
 }
 
 /**
@@ -162,7 +186,7 @@ function buildMessageContent(
 	toolName: string,
 	modelText: string | undefined,
 ): string | AnthropicContentBlock[] {
-	const { thinkingContent, thinkingType, thinkingSignature } = providerMetadata;
+	const { thinkingContent, thinkingType, thinkingSignature, turnBlocks } = providerMetadata;
 
 	// Anthropic thinking mode: build content blocks
 	// Empty thinking text is valid because the signature carries the reasoning.
@@ -173,6 +197,7 @@ function buildMessageContent(
 			thinkingSignature,
 			[{ toolInput, toolId, toolName }],
 			modelText,
+			turnBlocks,
 		);
 	}
 
@@ -370,7 +395,7 @@ function getSharedAnthropicThinking(
 
 /**
  * Builds one AIMessage for parallel Anthropic tool calls that share a thinking block.
- * The content is the original turn: the thinking block, the text, then one tool_use block per call.
+ * The content is the original turn: its thinking and text blocks, and one tool_use block per call.
  * LangChain ignores tool_calls when content is an array, so this message sets content only.
  */
 function buildSharedAnthropicAIMessage(
@@ -388,6 +413,7 @@ function buildSharedAnthropicAIMessage(
 			toolName,
 		})),
 		modelText,
+		processedTools[0].providerMetadata.turnBlocks,
 	);
 
 	return new AIMessage({ content });
