@@ -57,13 +57,20 @@ export class InternalSentryTraces {
 		private readonly internalMetrics: InternalMetrics,
 	) {}
 
+	/** The metrics go through the Sentry SDK, so they work also when OpenTelemetry is off. */
+	startMetrics(): void {
+		if (!this.tracingSourcesConfig.internalSentryTracesEnabled) return;
+		if (!this.sentryConfig.backendDsn) return;
+
+		this.internalMetrics.setSink(createSentryMetricsSink(this.errorReporter));
+	}
+
 	createProviders(): Map<string, TracerProvider> {
 		const exporter = this.createExporter();
 		if (!exporter) return new Map();
 
 		const provider = this.createProvider(exporter);
 		this.provider = provider;
-		this.internalMetrics.setSink(createSentryMetricsSink(this.errorReporter));
 		return new Map(INTERNAL_SENTRY_SOURCES.map(({ tracerName }) => [tracerName, provider]));
 	}
 

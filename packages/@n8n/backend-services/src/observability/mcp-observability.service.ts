@@ -148,6 +148,7 @@ export class McpRequestTrace {
 				this.metrics.distribution(MCP_TOOL_DURATION_METRIC, durationMs, {
 					unit: 'millisecond',
 					attributes,
+					spanContext: span.spanContext(),
 				});
 			},
 		};

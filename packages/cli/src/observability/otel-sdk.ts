@@ -88,6 +88,8 @@ export class OtelSdk {
 	}
 
 	start(): void {
+		this.internalSentryTraces.startMetrics();
+
 		if (getBooleanFromEnv('OTEL_SDK_DISABLED')) {
 			this.logger.warn('OTEL_SDK_DISABLED is true, so n8n sends no OpenTelemetry spans');
 			this.warnAboutInternalTraces('OTEL_SDK_DISABLED is true');

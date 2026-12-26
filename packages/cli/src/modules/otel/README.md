@@ -53,16 +53,19 @@ Only these tracers export spans:
 This route sends selected traces of n8n's own features to the Sentry project in
 `N8N_SENTRY_DSN`. n8n engineers read these traces. They do not go to the OpenTelemetry endpoint,
 and the OTel settings and `OTEL_*` variables of that export do not change the route.
-`OTEL_SDK_DISABLED=true`, or another registered OTel setup, turns the route off.
+`OTEL_SDK_DISABLED=true`, or another registered OTel setup, turns the traces off. The metrics
+continue.
 
 - The switch is `N8N_INTERNAL_SENTRY_TRACES_ENABLED`. It is off by default. A change needs a
   restart.
 - The route stops when Sentry error reporting stops.
 - The same switch turns on the metrics of `InternalMetrics`. The Sentry SDK sends them, because
-  Sentry does not accept metrics over OTLP. n8n does not sample them.
+  Sentry does not accept metrics over OTLP. n8n does not sample them. A metric has the trace ID of
+  its MCP trace. n8n samples the traces, so Sentry does not have the trace of each metric.
 - A root span of the kind `SERVER` replaces the span that the Sentry SDK has for the same request,
   so n8n does not send the span of the SDK. A request without a root span keeps the span of the
-  SDK. Examples are a rate-limited request, and each request while the route is off.
+  SDK. Examples are a rate-limited request, a CORS preflight, and each request while the route is
+  off.
 - A trace is complete when its first span ends. Then the rule of the source keeps or drops the
   whole trace. A child that starts later follows the same decision.
 - The sources are in `internal-sentry-sources.ts`. Each source has a tracer name and a rule that
