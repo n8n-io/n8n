@@ -721,5 +721,83 @@ describe('Compression Node - Decompress Operation', () => {
 			expect(result[0][0].binary?.file_0).toBeDefined();
 			expect(result[0][0].binary?.file_1).toBeDefined();
 		});
+
+		it.each<{
+			label: string;
+			binaryPropertyName: string;
+			zipContents: Record<string, Buffer>;
+			expected: string[];
+		}>([
+			{
+				label: 'zip then gz',
+				binaryPropertyName: 'zip,gz',
+				zipContents: { 'a.txt': Buffer.from('a'), 'b.txt': Buffer.from('b') },
+				expected: ['a.txt', 'b.txt', 'c.txt'],
+			},
+			{
+				label: 'gz then zip',
+				binaryPropertyName: 'gz,zip',
+				zipContents: { 'a.txt': Buffer.from('a'), 'b.txt': Buffer.from('b') },
+				expected: ['c.txt', 'a.txt', 'b.txt'],
+			},
+			{
+				label: 'empty zip then gz',
+				binaryPropertyName: 'zip,gz',
+				zipContents: {},
+				expected: ['c.txt'],
+			},
+		])(
+			'should not overwrite output keys when decompressing mixed inputs ($label)',
+			async ({ binaryPropertyName, zipContents, expected }) => {
+				mockExecuteFunctions.getNode.mockReturnValue({ ...mockNode, typeVersion: 1.2 });
+				mockExecuteFunctions.getNodeParameter.mockImplementation((paramName: string) => {
+					const params: Record<string, string> = {
+						operation: 'decompress',
+						binaryPropertyName,
+						outputPrefix: 'file_',
+					};
+					return params[paramName];
+				});
+
+				const binaryMap: Record<string, IBinaryData> = {
+					zip: {
+						data: 'emlw',
+						mimeType: 'application/zip',
+						fileName: 'archive.zip',
+						fileExtension: 'zip',
+					},
+					gz: {
+						data: 'Z3o=',
+						mimeType: 'application/gzip',
+						fileName: 'c.txt.gz',
+						fileExtension: 'gz',
+					},
+				};
+
+				vi.mocked(mockExecuteFunctions.helpers.assertBinaryData).mockImplementation(
+					(_itemIndex, propertyName) => binaryMap[propertyName],
+				);
+				vi.mocked(mockExecuteFunctions.helpers.getBinaryDataBuffer).mockResolvedValue(
+					Buffer.from('mock data'),
+				);
+				mockBoundedUnzip(zipContents);
+				mockBoundedGunzip(Buffer.from('c'));
+				vi.mocked(mockExecuteFunctions.helpers.prepareBinaryData).mockImplementation(
+					async (buffer, fileName, mimeType) =>
+						({
+							data: buffer.toString('base64'),
+							mimeType: mimeType ?? 'text/plain',
+							fileName: fileName ?? 'file',
+							fileExtension: 'txt',
+						}) as IBinaryData,
+				);
+
+				const result = await compression.execute.call(mockExecuteFunctions);
+				const binary = result[0][0].binary ?? {};
+
+				expect(Object.keys(binary)).toEqual(expected.map((_, idx) => `file_${idx}`));
+				expect(Object.values(binary).map((entry) => entry.fileName)).toEqual(expected);
+			},
+		);
 	});
 });
