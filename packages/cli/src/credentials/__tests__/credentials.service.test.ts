@@ -21,6 +21,7 @@ import type {
 	TransactionRunner,
 	ProjectRelation,
 	OperationContext,
+	DeletedCredentialAccessRepository,
 } from '@n8n/db';
 import {
 	CredentialIdConflictError,
@@ -146,6 +147,7 @@ describe('CredentialsService', () => {
 	const policyEnforcementService = mock<PolicyEnforcementService>();
 	const cleared = mock<PolicyCleared<'credentialSave'>>();
 	const credentialRestrictions = mock<CredentialRestrictionsProviderProxy>();
+	const deletedCredentialAccessRepository = mock<DeletedCredentialAccessRepository>();
 
 	const service = new CredentialsService(
 		credentialsRepository,
@@ -175,11 +177,13 @@ describe('CredentialsService', () => {
 		policyEnforcementService,
 		mock(), // credentialsPermissionChecker
 		credentialRestrictions,
+		deletedCredentialAccessRepository,
 	);
 
 	beforeEach(() => {
 		vi.resetAllMocks();
 		credentialsOverwrites.applyOverwrite.mockImplementation((_type, data) => data);
+		transactionRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
 		policyEnforcementService.enforceCredentialSave.mockResolvedValue(cleared);
 		credentialDependencyService.resolveExternalSecretsStoreDependencyFilter.mockResolvedValue(
 			undefined,
@@ -2001,7 +2005,7 @@ describe('CredentialsService', () => {
 				['credential:delete'],
 				{},
 			);
-			expect(credentialsRepository.remove).not.toHaveBeenCalled();
+			expect(credentialsRepository.deleteById).not.toHaveBeenCalled();
 			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 
@@ -2090,7 +2094,6 @@ describe('CredentialsService', () => {
 				mock({ id: 'project-1' }),
 			);
 			vi.spyOn(service, 'ensureCanManageEndUserCredential').mockResolvedValue(undefined);
-			credentialsRepository.remove.mockResolvedValue(credential);
 
 			await service.delete(ownerUser, credential.id);
 
@@ -2108,6 +2111,29 @@ describe('CredentialsService', () => {
 			});
 		});
 
+		it('records who could use the credential in the transaction that deletes it', async () => {
+			const credential = mock<CredentialsEntity>({
+				id: 'project-credential',
+				type: 'gmailOAuth2',
+				usageScope: 'project',
+				isResolvable: false,
+			});
+			credentialsFinderService.findCredentialForUser.mockResolvedValue(credential);
+			const trxCtx = { trx: mock() };
+			transactionRunner.run.mockImplementation(async (_ctx, fn) => await fn(trxCtx as never));
+
+			await service.delete(ownerUser, credential.id);
+
+			expect(deletedCredentialAccessRepository.recordDeletion).toHaveBeenCalledWith(
+				[credential.id],
+				trxCtx,
+			);
+			expect(credentialsRepository.deleteById).toHaveBeenCalledWith(credential.id, trxCtx);
+			expect(
+				deletedCredentialAccessRepository.recordDeletion.mock.invocationCallOrder[0],
+			).toBeLessThan(credentialsRepository.deleteById.mock.invocationCallOrder[0]);
+		});
+
 		it('deletes a non-resolvable credential even when resolving its project throws', async () => {
 			const credential = mock<CredentialsEntity>({
 				id: 'project-credential',
@@ -2116,7 +2142,6 @@ describe('CredentialsService', () => {
 				isResolvable: false,
 			});
 			credentialsFinderService.findCredentialForUser.mockResolvedValue(credential);
-			credentialsRepository.remove.mockResolvedValue(credential);
 			// Nothing but the activity entry needs the project here, so the delete goes ahead.
 			sharedCredentialsRepository.findCredentialOwningProject.mockRejectedValue(
 				new Error('db is gone'),
@@ -2124,7 +2149,10 @@ describe('CredentialsService', () => {
 
 			await expect(service.delete(ownerUser, credential.id)).resolves.toBe(true);
 
-			expect(credentialsRepository.remove).toHaveBeenCalled();
+			expect(credentialsRepository.deleteById).toHaveBeenCalledWith(
+				credential.id,
+				expect.anything(),
+			);
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'credentials-deleted',
 				expect.objectContaining({ projectId: undefined }),
@@ -2139,7 +2167,6 @@ describe('CredentialsService', () => {
 				isResolvable: false,
 			});
 			credentialsFinderService.findCredentialForUser.mockResolvedValue(credential);
-			credentialsRepository.remove.mockResolvedValue(credential);
 
 			await service.delete(ownerUser, credential.id);
 
@@ -2163,7 +2190,6 @@ describe('CredentialsService', () => {
 					isResolvable: false,
 				});
 				credentialsFinderService.findCredentialForUser.mockResolvedValue(credential);
-				credentialsRepository.remove.mockResolvedValue(credential);
 				return credential;
 			};
 
@@ -2224,7 +2250,10 @@ describe('CredentialsService', () => {
 
 			await service.deleteUnowned(ownerUser, credential.id);
 
-			expect(credentialsRepository.delete).toHaveBeenCalledWith({ id: credential.id });
+			expect(credentialsRepository.deleteById).toHaveBeenCalledWith(
+				credential.id,
+				expect.anything(),
+			);
 			expect(externalHooks.run).toHaveBeenCalledWith('credentials.delete', [credential.id]);
 			expect(eventService.emit).toHaveBeenCalledWith('credentials-deleted', {
 				user: ownerUser,
@@ -2245,7 +2274,7 @@ describe('CredentialsService', () => {
 			await service.deleteUnowned(ownerUser, 'unowned-credential');
 
 			expect(externalHooks.run.mock.invocationCallOrder[0]).toBeLessThan(
-				credentialsRepository.delete.mock.invocationCallOrder[0],
+				credentialsRepository.deleteById.mock.invocationCallOrder[0],
 			);
 		});
 
@@ -2259,7 +2288,7 @@ describe('CredentialsService', () => {
 				'Hook failed',
 			);
 
-			expect(credentialsRepository.delete).not.toHaveBeenCalled();
+			expect(credentialsRepository.deleteById).not.toHaveBeenCalled();
 			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 
@@ -2286,7 +2315,7 @@ describe('CredentialsService', () => {
 			await service.deleteUnowned(ownerUser, 'credential-id');
 
 			expect(externalHooks.run).not.toHaveBeenCalled();
-			expect(credentialsRepository.delete).not.toHaveBeenCalled();
+			expect(credentialsRepository.deleteById).not.toHaveBeenCalled();
 			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 
@@ -2296,7 +2325,7 @@ describe('CredentialsService', () => {
 			);
 
 			expect(credentialsRepository.findProjectCredentialWithoutOwner).not.toHaveBeenCalled();
-			expect(credentialsRepository.delete).not.toHaveBeenCalled();
+			expect(credentialsRepository.deleteById).not.toHaveBeenCalled();
 		});
 	});
 

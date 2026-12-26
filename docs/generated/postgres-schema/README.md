@@ -84,6 +84,8 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.custom_field_option](public.custom_field_option.md) | 5 |  | BASE TABLE |
 | [public.data_table](public.data_table.md) | 5 |  | BASE TABLE |
 | [public.data_table_column](public.data_table_column.md) | 7 |  | BASE TABLE |
+| [public.deleted_credential](public.deleted_credential.md) | 3 |  | BASE TABLE |
+| [public.deleted_credential_sharing](public.deleted_credential_sharing.md) | 3 |  | BASE TABLE |
 | [public.deployment_key](public.deployment_key.md) | 7 |  | BASE TABLE |
 | [public.dynamic_credential_entry](public.dynamic_credential_entry.md) | 6 |  | BASE TABLE |
 | [public.dynamic_credential_resolver](public.dynamic_credential_resolver.md) | 6 |  | BASE TABLE |
@@ -395,6 +397,8 @@ erDiagram
 "public.custom_field_option" }o--|| "public.custom_field_definition" : "FOREIGN KEY (#quot;definitionId#quot;) REFERENCES custom_field_definition(id) ON DELETE CASCADE"
 "public.data_table" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.data_table_column" }o--|| "public.data_table" : "FOREIGN KEY (#quot;dataTableId#quot;) REFERENCES data_table(id) ON DELETE CASCADE"
+"public.deleted_credential_sharing" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
+"public.deleted_credential_sharing" }o--|| "public.deleted_credential" : "FOREIGN KEY (#quot;credentialId#quot;) REFERENCES deleted_credential(#quot;credentialId#quot;) ON DELETE CASCADE"
 "public.dynamic_credential_entry" }o--|| "public.credentials_entity" : "FOREIGN KEY (credential_id) REFERENCES credentials_entity(id) ON DELETE CASCADE"
 "public.dynamic_credential_entry" }o--|| "public.dynamic_credential_resolver" : "FOREIGN KEY (resolver_id) REFERENCES dynamic_credential_resolver(id) ON DELETE CASCADE"
 "public.dynamic_credential_user_entry" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
@@ -1471,6 +1475,16 @@ erDiagram
   varchar_128_ name
   varchar_32_ type
   timestamp_3__with_time_zone updatedAt
+}
+"public.deleted_credential" {
+  varchar_36_ credentialId
+  timestamp_3__with_time_zone deletedAt
+  boolean isGlobal
+}
+"public.deleted_credential_sharing" {
+  varchar_36_ credentialId FK
+  varchar_36_ projectId FK
+  varchar_128_ role
 }
 "public.deployment_key" {
   varchar_20_ algorithm

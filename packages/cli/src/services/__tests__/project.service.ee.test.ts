@@ -18,6 +18,7 @@ import {
 	type RoleRepository,
 	type Role,
 	type Transaction,
+	type DeletedCredentialAccessRepository,
 	type SharedCredentialsRepository,
 	type SharedWorkflowRepository,
 	type ProjectRelationRepository,
@@ -60,6 +61,7 @@ describe('ProjectService', () => {
 	const projectRelationRepository = mock<ProjectRelationRepository>({ manager });
 	const roleService = mock<RoleService>();
 	const sharedCredentialsRepository = mock<SharedCredentialsRepository>();
+	const deletedCredentialAccessRepository = mock<DeletedCredentialAccessRepository>();
 	const folderRepository = mock<FolderRepository>();
 	const moduleRegistry = mock<ModuleRegistry>({ entities: [] });
 	const agentRepository = mock<AgentRepository>();
@@ -89,6 +91,7 @@ describe('ProjectService', () => {
 		projectRelationRepository,
 		roleService,
 		sharedCredentialsRepository,
+		deletedCredentialAccessRepository,
 		folderRepository,
 		mock(), // licenseState
 		moduleRegistry,
@@ -1534,6 +1537,10 @@ describe('ProjectService', () => {
 					['credential-1'],
 					'team-2',
 				);
+				expect(deletedCredentialAccessRepository.moveOwnedToProject).toHaveBeenCalledWith(
+					project.id,
+					'team-2',
+				);
 				expect(projectRepository.removeProjectForDeletion).toHaveBeenCalledWith(
 					project,
 					expect.anything(),
@@ -1580,6 +1587,7 @@ describe('ProjectService', () => {
 
 				expect(sharedWorkflowRepository.makeOwner).not.toHaveBeenCalled();
 				expect(sharedCredentialsRepository.makeOwner).not.toHaveBeenCalled();
+				expect(deletedCredentialAccessRepository.moveOwnedToProject).not.toHaveBeenCalled();
 				expect(folderRepository.transferAllFoldersToProject).not.toHaveBeenCalled();
 				expect(projectRepository.removeProjectForDeletion).not.toHaveBeenCalled();
 			});
@@ -1671,6 +1679,7 @@ describe('ProjectService', () => {
 			const expectNothingMoved = () => {
 				expect(sharedWorkflowRepository.makeOwner).not.toHaveBeenCalled();
 				expect(sharedCredentialsRepository.makeOwner).not.toHaveBeenCalled();
+				expect(deletedCredentialAccessRepository.moveOwnedToProject).not.toHaveBeenCalled();
 				expect(folderRepository.transferAllFoldersToProject).not.toHaveBeenCalled();
 				expect(projectRepository.removeProjectForDeletion).not.toHaveBeenCalled();
 			};
