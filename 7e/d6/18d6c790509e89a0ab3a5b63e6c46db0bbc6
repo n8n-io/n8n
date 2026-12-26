@@ -1,0 +1,28 @@
+packages/cli/src/commands/start.ts
+  s_8cb82054845070::t_c38a04a86cbb21 24-25,183-187,189-196,199-209,211-219
+  s_8cb82054845070::t_239e093beef1b7 182,188
+packages/cli/src/commands/__tests__/start-static-assets.test.ts
+  s_8cb82054845070::t_39edc192a6b093 52,108-125
+  s_8cb82054845070::t_7de2110202320d 1-51,53-107,126-201
+packages/cli/test/integration/server-static-assets.test.ts
+  s_8cb82054845070::t_7de2110202320d 7,43-50,60-61,153-158,232,270-287
+  s_8cb82054845070::t_c040487d0812fc 288
+packages/cli/src/utils/static-asset-cache.ts
+  s_8cb82054845070::t_c38a04a86cbb21 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7ed618d6c790509e89a0ab3a5b63e6c46db0bbc6",
+  "prompts": {},
+  "sessions": {
+    "s_8cb82054845070": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f173dabe-c632-4d2c-b740-4794bfe72a13",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
