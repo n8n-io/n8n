@@ -142,6 +142,10 @@ export function planAlerts(
 		next.lastAlert[key] = iso;
 		return true;
 	};
+	// Keeps the time of an alert that this run cannot check, so that it does not repeat early.
+	const keepLastAlert = (key) => {
+		if (lastAlert[key]) next.lastAlert[key] = lastAlert[key];
+	};
 
 	for (const result of results) {
 		const { source } = result;
@@ -177,7 +181,10 @@ export function planAlerts(
 		if (result.status === 'node-check-failed') {
 			next.nodeCheckFailed = (state.nodeCheckFailed ?? 0) + 1;
 			// The run does not know whether a Node version still waits, so keep its start.
-			if (state.nodeWaiting) next.nodeWaiting = state.nodeWaiting;
+			if (state.nodeWaiting) {
+				next.nodeWaiting = state.nodeWaiting;
+				keepLastAlert(`node-waiting ${state.nodeWaiting.version}`);
+			}
 			if (next.nodeCheckFailed >= 2 && due('node-check-failed')) {
 				alerts.push(
 					`The refresh could not check for a Node patch for ${next.nodeCheckFailed} runs: ${result.error}. It opens no Node PR until it can.`,
@@ -202,7 +209,10 @@ export function planAlerts(
 		// Same as for Node: one failed request is common, so alert after 2 runs.
 		if (result.status === 'python-check-failed') {
 			next.pythonCheckFailed = (state.pythonCheckFailed ?? 0) + 1;
-			if (state.pythonWaiting) next.pythonWaiting = state.pythonWaiting;
+			if (state.pythonWaiting) {
+				next.pythonWaiting = state.pythonWaiting;
+				keepLastAlert(`python-waiting ${state.pythonWaiting.version}`);
+			}
 			if (next.pythonCheckFailed >= 2 && due('python-check-failed')) {
 				alerts.push(
 					`The refresh could not check for a Python update for ${next.pythonCheckFailed} runs: ${result.error}. It opens no Python PR until it can.`,

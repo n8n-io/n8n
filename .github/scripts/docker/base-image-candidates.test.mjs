@@ -4,39 +4,40 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-	SOURCES,
 	applyGate,
 	classifyNoFix,
-	findNodePatch,
-	holdNodePatch,
-	movingTagOf,
-	newerVersions,
-	compareVersions,
-	updateKindOf,
-	nodeCheckFailed,
-	nodeWaiting,
-	pickFallback,
-	readEarlierResults,
-	retag,
-	reviewReasons,
 	compareScans,
-	evaluateSource,
-	readPin,
-	renderSummary,
-	seenDigests,
-	summarizeReport,
-	PYTHON_MINOR_REASON,
+	compareVersions,
+	distroOf,
 	envOf,
+	evaluateSource,
+	findNodePatch,
 	findPythonPatch,
 	gateHoursFromEnv,
+	holdNodePatch,
 	holdUpdate,
 	isFallbackStatus,
-	pythonMovingTags,
 	isUpstreamGateStatus,
+	movingTagOf,
+	newerVersions,
+	nodeCheckFailed,
+	nodeWaiting,
 	notPinnedReason,
-	withNotPinned,
-	distroOf,
+	pickFallback,
+	PYTHON_MINOR_REASON,
+	pythonMovingTags,
+	readEarlierResults,
+	readPin,
+	renderSummary,
+	retag,
+	reviewReasons,
 	scanProblem,
+	seenDigests,
+	SOURCES,
+	summarizeReport,
+	updateKindOf,
+	updatePlatforms,
+	withNotPinned,
 } from './base-image-candidates.mjs';
 
 const digest = (char) => `sha256:${char.repeat(64)}`;
@@ -164,6 +165,26 @@ describe('summarizeReport', () => {
 
 	it('accepts a report without results', () => {
 		assert.deepEqual(summarizeReport({}), { findings: [], packages: [] });
+	});
+});
+
+describe('updatePlatforms', () => {
+	const pinned = summarizeReport(report([finding('CVE-1', 'openssl')], ['openssl']));
+	const scans = [{ platform: 'linux/amd64', pinned }];
+	const missingImage = () => {
+		throw new Error('no image for linux/arm64');
+	};
+
+	it('runs no scan for an update that failed the publisher check', () => {
+		assert.deepEqual(updatePlatforms(scans, false, missingImage), []);
+	});
+
+	it('compares the scan of a verified update with the scan of the pin', () => {
+		const platforms = updatePlatforms(scans, true, () => summarizeReport(report([], ['openssl'])));
+		assert.deepEqual(
+			platforms.map(({ platform, removed }) => [platform, removed.map((f) => f.id)]),
+			[['linux/amd64', ['CVE-1']]],
+		);
 	});
 });
 
@@ -464,6 +485,13 @@ describe('findPythonPatch', () => {
 	const found = ['3.15.3', '3.13.19', '3.15.3', '3.13.19'];
 	const resolveFrom = (tags) => (repository, tag) =>
 		tags.includes(`${repository}:${tag}`) ? digest(tag.includes('slim') ? 'f' : 'e') : null;
+
+	it('fails the check when no moving tag names a Python version', () => {
+		assert.throws(
+			() => findPythonPatch(bake(), [], resolveFrom([])),
+			/no moving Python tag names a PYTHON_VERSION/,
+		);
+	});
 
 	it('goes to the newest minor at its newest patch, not to the next minor', () => {
 		const update = findPythonPatch(

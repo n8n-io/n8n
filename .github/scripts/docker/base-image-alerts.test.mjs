@@ -357,6 +357,21 @@ describe('planAlerts for a Python update', () => {
 		]);
 	});
 
+	it('does not repeat the waiting alert early after a run that could not check for a Python update', () => {
+		const failed = {
+			source: 'PYTHON_VERSION',
+			status: 'python-check-failed',
+			platforms: [],
+			error: 'timeout',
+		};
+		const first = planAlerts([waiting], {}, { now });
+		const late = planAlerts([waiting], first.state, { now: now + NODE_WAIT_MS });
+		const gap = planAlerts([failed], late.state, { now: now + NODE_WAIT_MS + DAY });
+		const after = planAlerts([waiting], gap.state, { now: now + NODE_WAIT_MS + 2 * DAY });
+		assert.equal(late.alerts.length, 1);
+		assert.deepEqual(after.alerts, []);
+	});
+
 	it('names the Python PR for a manual run that skipped the gate', () => {
 		const skipped = result('PYTHON_IMAGE', 'ready', { gateSkipped: true, group: 'python' });
 		const { alerts } = planAlerts([skipped], {}, { now, manual: true });
@@ -412,6 +427,21 @@ describe('planAlerts for a Node update that waits', () => {
 		const late = planAlerts([waiting()], gap.state, { now: now + NODE_WAIT_MS });
 		assert.deepEqual(gap.state.nodeWaiting, first.state.nodeWaiting);
 		assert.match(late.alerts[0], /^Node `26\.14\.2` waits for 3 days/);
+	});
+
+	it('does not repeat the waiting alert early after a run that could not check for a Node update', () => {
+		const failed = {
+			source: 'NODE_VERSION',
+			status: 'node-check-failed',
+			platforms: [],
+			error: 'timeout',
+		};
+		const first = planAlerts([waiting()], {}, { now });
+		const late = planAlerts([waiting()], first.state, { now: now + NODE_WAIT_MS });
+		const gap = planAlerts([failed], late.state, { now: now + NODE_WAIT_MS + DAY });
+		const after = planAlerts([waiting()], gap.state, { now: now + NODE_WAIT_MS + 2 * DAY });
+		assert.equal(late.alerts.length, 1);
+		assert.deepEqual(after.alerts, []);
 	});
 
 	it('starts again for a new version, and forgets a version that no longer waits', () => {

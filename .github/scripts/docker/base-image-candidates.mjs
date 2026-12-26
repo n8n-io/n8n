@@ -288,6 +288,20 @@ export function envOf(image, name) {
 }
 
 /**
+ * The platforms of an update candidate: the scan of each platform compared
+ * with the scan of the pin. Without a verified publisher, no scan runs: a tag
+ * that has no image for a platform yet makes the scan fail and stops the run.
+ * `scanPlatform` scans the candidate for one platform.
+ */
+export const updatePlatforms = (scans, verified, scanPlatform) =>
+	scans && verified
+		? scans.map(({ platform, pinned }) => ({
+				platform,
+				...compareScans(pinned, scanPlatform(platform)),
+			}))
+		: [];
+
+/**
  * The newest Python version of the pinned major that both Python pins publish
  * (see findVersionUpdate). `found` holds the versions that the moving tags of
  * the pins name (see pythonMovingTags). A new minor goes to its newest patch
@@ -296,6 +310,8 @@ export function envOf(image, name) {
 export function findPythonPatch(hcl, found, resolve) {
 	const from = readPythonVersion(hcl);
 	if (!from) return { from, to: null, pins: [], waiting: null, misaligned: ['PYTHON_IMAGE'] };
+	// The moving tag of the pinned minor always exists, so no version means a broken check.
+	if (found.length === 0) throw new Error('no moving Python tag names a PYTHON_VERSION');
 	const versions = newerVersions(
 		[...new Set(found)].map((version) => ({ version })),
 		from,
@@ -930,26 +946,20 @@ async function main() {
 		const replaceWithUpdate = async (update, field) => {
 			for (const { pin, tag, digest } of update?.pins ?? []) {
 				const scans = scansOf.get(pin.name);
-				const candidateOf = (candidateDigest) => ({
+				const candidateOf = (candidateDigest, verified = true) => ({
 					source: pin.name,
 					pinned: pin.ref,
 					newest: `${pin.repository}:${tag}@${candidateDigest}`,
 					status: 'candidate',
 					// Of the Node pins, only the Debian builder supplies an OS library to the release images.
-					platforms: scans
-						? scans.map(({ platform, pinned }) => ({
-								platform,
-								...compareScans(
-									pinned,
-									scan(
-										`${pin.repository}@${candidateDigest}`,
-										platform,
-										workDir,
-										distroOf(`${pin.repository}:${tag}`),
-									),
-								),
-							}))
-						: [],
+					platforms: updatePlatforms(scans, verified, (platform) =>
+						scan(
+							`${pin.repository}@${candidateDigest}`,
+							platform,
+							workDir,
+							distroOf(`${pin.repository}:${tag}`),
+						),
+					),
 					[field]: {
 						from: update.from,
 						to: update.to,
@@ -958,7 +968,7 @@ async function main() {
 					},
 				});
 				const publisher = await verifyPublisher({ ...pin, tag }, digest, PLATFORMS);
-				let result = applyGate(candidateOf(digest), publisher, gate());
+				let result = applyGate(candidateOf(digest, publisher.verified), publisher, gate());
 				const fallback = await findFallback(result, seen, pin.digest, gateHours);
 				if (fallback)
 					result = withNotPinned(
