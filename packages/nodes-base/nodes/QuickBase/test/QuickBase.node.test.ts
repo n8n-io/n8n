@@ -28,6 +28,26 @@ describe('QuickBase', () => {
 	const sentBody = (request: ReturnType<typeof setup>['request']) =>
 		(request.mock.calls[0][0] as IDataObject).body as IDataObject;
 
+	describe('field:getAll', () => {
+		const base = { resource: 'field', operation: 'getAll', returnAll: true };
+
+		it('should send the table ID and options of each item as query parameters', async () => {
+			const { ctx, request } = setup(base, [
+				{ tableId: 'bck7gp3q2', options: { includeFieldPerms: true } },
+				{ tableId: 'bck7gp3q3', options: {} },
+			]);
+			request.mockResolvedValue([{ id: 6, label: 'Name' }]);
+
+			await node.execute.call(ctx);
+
+			expect(request).toHaveBeenCalledTimes(2);
+			expect(request.mock.calls.map(([options]) => (options as IDataObject).qs)).toEqual([
+				{ tableId: 'bck7gp3q2', includeFieldPerms: true },
+				{ tableId: 'bck7gp3q3' },
+			]);
+		});
+	});
+
 	describe('record:delete', () => {
 		const base = { resource: 'record', operation: 'delete', tableId: 'bck7gp3q2' };
 
