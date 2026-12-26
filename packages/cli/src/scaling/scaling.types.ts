@@ -2,7 +2,6 @@ import type { RunningJobSummary } from '@n8n/api-types';
 import type Bull from 'bull';
 import type {
 	FailedBeforeStartMarker,
-	ExecutionError,
 	ExecutionStatus,
 	IDataObject,
 	IExecuteResponsePromiseData,
@@ -91,9 +90,17 @@ export type RespondToWebhookMessage = {
 	workerId: string;
 };
 
+export type JobFinishedError = {
+	name?: string;
+	message: string;
+	stack?: string;
+	httpCode?: string;
+	node?: { name: string; type: string };
+};
+
 export type JobFinishedProps = {
 	success: boolean;
-	error?: ExecutionError;
+	error?: JobFinishedError;
 	status: ExecutionStatus;
 	lastNodeExecuted?: string;
 	usedDynamicCredentials?: boolean;
