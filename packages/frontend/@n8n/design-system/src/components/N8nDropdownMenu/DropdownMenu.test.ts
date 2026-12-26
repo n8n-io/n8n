@@ -140,6 +140,49 @@ describe('N8nDropdownMenu', () => {
 	});
 
 	describe('opening and closing', () => {
+		it('locks scrollable ancestors while the modal menu is open', async () => {
+			const { getByRole } = render({
+				components: { DropdownMenu },
+				template: `
+					<main style="overflow-y: scroll">
+						<section aria-label="Form" style="overflow-y: auto">
+							<DropdownMenu :items="[]" />
+						</section>
+					</main>
+				`,
+			});
+			const outer = getByRole('main');
+			const form = getByRole('region');
+			for (const element of [outer, form]) {
+				Object.defineProperty(element, 'scrollHeight', { value: 500 });
+			}
+			form.scrollTop = 100;
+
+			await userEvent.click(getByRole('button'));
+			expect(form).toHaveStyle({ overflowY: 'hidden' });
+			expect(outer).toHaveStyle({ overflowY: 'hidden' });
+
+			await userEvent.keyboard('{Escape}');
+			expect(form).toHaveStyle({ overflowY: 'auto' });
+			expect(outer).toHaveStyle({ overflowY: 'scroll' });
+			expect(form.scrollTop).toBe(100);
+		});
+
+		it.each([{ modal: false }, { searchable: true, searchMode: 'external' as const }])(
+			'keeps the parent scrollable with %o',
+			async (props) => {
+				const { container, getByRole, findByRole } = render(DropdownMenu, {
+					props: { items: createItems(3), ...props },
+				});
+				container.style.overflowY = 'auto';
+				Object.defineProperty(container, 'scrollHeight', { value: 500 });
+
+				await userEvent.click(getByRole('button'));
+				expect(await findByRole('menu')).toBeVisible();
+				expect(container).toHaveStyle({ overflowY: 'auto' });
+			},
+		);
+
 		it('should open dropdown on trigger click', async () => {
 			const { container } = render(DropdownMenu, {
 				props: {
