@@ -108,14 +108,18 @@ export function snapshotTime(snapshot) {
  * Sets DEBIAN_SNAPSHOT to the build time of a new DEBIAN_IMAGE when the
  * snapshot is older. An older snapshot can have dependencies that are older
  * than the packages in the image. The snapshot never moves back.
+ *
+ * A move also clears DEBIAN_UPGRADES. The image is newer than the old
+ * snapshot, so it has each listed version or a newer one, and a listed
+ * version can be a downgrade or missing in the new snapshot. The next
+ * upgrades run makes a new list.
  */
 export function moveSnapshot(hcl, created) {
 	const current = readVariable(hcl, 'DEBIAN_SNAPSHOT');
 	// Round up, so that the snapshot is never before the build of the image.
 	const next = toSnapshot(Math.ceil(Date.parse(created) / 3_600_000) * 3_600_000);
-	return snapshotTime(current) >= snapshotTime(next)
-		? hcl
-		: setVariable(hcl, 'DEBIAN_SNAPSHOT', next);
+	if (snapshotTime(current) >= snapshotTime(next)) return hcl;
+	return setVariable(setVariable(hcl, 'DEBIAN_SNAPSHOT', next), 'DEBIAN_UPGRADES', '');
 }
 
 /**

@@ -126,8 +126,9 @@ while read -r pkg fixed; do
 done`;
 
 /** As ALPINE_NEW_PACKAGES, for the snapshot in $1. */
-const DEBIAN_NEW_PACKAGES = `${DEBIAN_SNAPSHOT_SOURCES}
-apt-get install -s --no-install-recommends --only-upgrade "$@" | sed -n 's/^Inst \\([^ ]*\\) (.*/\\1/p'`;
+export const DEBIAN_NEW_PACKAGES = `${DEBIAN_SNAPSHOT_SOURCES}
+out=$(apt-get install -s --no-install-recommends --only-upgrade "$@") || exit 5
+printf '%s\\n' "$out" | sed -n 's/^Inst \\([^ ]*\\) (.*/\\1/p'`;
 
 const keyOf = (finding) => `${finding.id} ${finding.pkg}`;
 
@@ -273,25 +274,34 @@ export function planDebian({
 		finding.platforms.every((platform) =>
 			available.get(platform)?.get(finding.pkg)?.fixed.includes(fixedOf(finding)),
 		);
-	const fixes = baseFindings.filter(fixedAt);
+	// The list pins one version, so it must be the same on each platform.
+	const versionOf = (pkg) => {
+		const found = PLATFORMS.map((platform) => available.get(platform)?.get(pkg));
+		const versions = new Set(found.map((entry) => entry?.version));
+		return found.every(Boolean) && versions.size === 1 ? found[0].version : null;
+	};
+	const inScope = new Set(findings.map((finding) => finding.pkg));
+	// An inherited package without a version to pin keeps its finding after the move.
+	const fixes = baseFindings.filter(
+		(finding) => fixedAt(finding) && (!inScope.has(finding.pkg) || versionOf(finding.pkg)),
+	);
 	// A missing or broken snapshot counts as the oldest one, so the next plan sets it.
 	const currentTime = snapshotTime(currentSnapshot);
 	const since = Number.isNaN(currentTime) ? Number.NEGATIVE_INFINITY : currentTime;
 	const tooOld = since < created;
-	const move = (fixes.length > 0 || tooOld) && snapshotTime(candidate) > since;
+	// A move must not drop a listed package: its fix would go out of the base.
+	const keepsList = [...current.keys()].every((pkg) => !inScope.has(pkg) || versionOf(pkg));
+	const move = (fixes.length > 0 || tooOld) && keepsList && snapshotTime(candidate) > since;
 	const upgrades = new Map();
 	const waiting = [];
-	for (const pkg of new Set(findings.map((finding) => finding.pkg))) {
+	for (const pkg of inScope) {
 		if (!move) {
 			if (current.has(pkg)) upgrades.set(pkg, current.get(pkg));
 			continue;
 		}
-		const found = PLATFORMS.map((platform) => available.get(platform)?.get(pkg));
-		if (found.every(Boolean) && new Set(found.map((entry) => entry.version)).size === 1) {
-			upgrades.set(pkg, found[0].version);
-		} else {
-			waiting.push({ pkg, reason: `the snapshot ${candidate} has no version with the fix` });
-		}
+		const version = versionOf(pkg);
+		if (version) upgrades.set(pkg, version);
+		else waiting.push({ pkg, reason: `the snapshot ${candidate} has no version with the fix` });
 	}
 	return { snapshot: move ? candidate : currentSnapshot, upgrades, fixes, waiting };
 }
@@ -498,7 +508,10 @@ async function main() {
 					variable: target.variable,
 					current,
 					next: upgrades,
-					findings,
+					// On Debian, a snapshot version can fix only some findings of its package.
+					findings: target.snapshot
+						? findings.filter((finding) => plan.fixes.some((fix) => keyOf(fix) === keyOf(finding)))
+						: findings,
 					gateHours,
 					op: target.op,
 					snapshot: snapshotMoved

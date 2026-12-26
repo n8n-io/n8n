@@ -508,7 +508,8 @@ describe('reviewReasons', () => {
 });
 
 describe('Debian snapshots', () => {
-	const bake = (snapshot) => `variable "DEBIAN_SNAPSHOT" { default = "${snapshot}" }\n`;
+	const bake = (snapshot, upgrades = '') =>
+		`variable "DEBIAN_SNAPSHOT" { default = "${snapshot}" }\nvariable "DEBIAN_UPGRADES" { default = "${upgrades}" }\n`;
 
 	it('writes a snapshot.debian.org timestamp rounded down to the hour, and reads it back', () => {
 		assert.equal(toSnapshot(Date.parse('2026-12-24T13:47:11.500Z')), '20261224T130000Z');
@@ -524,6 +525,17 @@ describe('Debian snapshots', () => {
 		assert.equal(
 			moveSnapshot(bake('20261224T000000Z'), '2026-12-20T07:30:00Z'),
 			bake('20261224T000000Z'),
+		);
+	});
+
+	it('clears the package upgrades when the snapshot moves, because the new image has them', () => {
+		assert.equal(
+			moveSnapshot(bake('20261123T000000Z', 'libssl3t64=3.5.4-1~deb13u2'), '2026-12-20T07:30:00Z'),
+			bake('20261220T080000Z'),
+		);
+		assert.equal(
+			moveSnapshot(bake('20261224T000000Z', 'libssl3t64=3.5.4-1~deb13u2'), '2026-12-20T07:30:00Z'),
+			bake('20261224T000000Z', 'libssl3t64=3.5.4-1~deb13u2'),
 		);
 	});
 });
