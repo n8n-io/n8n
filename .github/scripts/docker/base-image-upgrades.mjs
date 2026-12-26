@@ -69,9 +69,14 @@ while read -r pkg fixed; do
   [ "$(apk version -t "$1" "$fixed")" = "<" ] || echo "$pkg $fixed $1 $2"
 done`;
 
-/** A shell script that prints the packages that an upgrade of its arguments would add. */
-const ALPINE_NEW_PACKAGES = `apk update -q >/dev/null || exit 3
-apk add --simulate --no-cache --upgrade "$@" | sed -n 's/^([0-9]*\\/[0-9]*) Installing \\([^ ]*\\).*/\\1/p'`;
+/**
+ * A shell script that prints the packages that an upgrade of its arguments
+ * would add. The variable keeps the exit code of apk: in a pipe, a failed
+ * simulation would give no package and exit 0.
+ */
+export const ALPINE_NEW_PACKAGES = `apk update -q >/dev/null || exit 3
+out=$(apk add --simulate --no-cache --upgrade "$@") || exit 4
+printf '%s\\n' "$out" | sed -n 's/^([0-9]*\\/[0-9]*) Installing \\([^ ]*\\).*/\\1/p'`;
 
 const keyOf = (finding) => `${finding.id} ${finding.pkg}`;
 
