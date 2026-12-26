@@ -23,16 +23,35 @@ function toBoundValue(value: unknown): unknown {
 // span and mask a later placeholder: `--` runs to the end of the line and `/*`
 // to the next `*/` (no nesting). An index that lies inside a comment returns
 // false, so a $N there is still a placeholder reference.
+// With `mysqlComments`, MySQL comments are skipped while no quote is open, so a
+// stray ' or " inside one can't open a span and mask a later placeholder: `#`
+// and `-- ` (the `--` must be followed by whitespace or end of input, so `5--1`
+// is arithmetic) run to the end of the line, and `/* */` to the next `*/`. A
+// `/*! ... */` executable comment is code, not a comment. An index that lies
+// inside a comment is judged on the quotes opened inside that comment only,
+// exactly as before: a quoted `'$1'` in a comment stays skipped (so it never
+// shifts the `?` binding order) and an unquoted `$1` is still a placeholder.
+// `mysqlComments` also applies MySQL's backslash escapes inside '...' and "...":
+// a backslash skips the next character, so an escaped quote does not close the
+// string and a `#`, `-- ` or `/*` inside a string is never taken for a comment.
 export function isInsideQuotes(
 	text: string,
 	index: number,
-	options: { bracketIdentifiers?: boolean } = {},
+	options: { bracketIdentifiers?: boolean; mysqlComments?: boolean } = {},
 ): boolean {
 	let quoteChar: string | null = null;
 
 	for (let i = 0; i < index; i++) {
 		const ch = text[i];
 		if (quoteChar === null) {
+			if (options.mysqlComments) {
+				const commentEnd = getMysqlCommentEnd(text, i);
+				if (commentEnd !== null) {
+					if (index < commentEnd) return isInsideQuotes(text.slice(i, index), index - i);
+					i = commentEnd - 1;
+					continue;
+				}
+			}
 			if (options.bracketIdentifiers && ch === '-' && text[i + 1] === '-') {
 				const lineEnd = text.indexOf('\n', i);
 				if (lineEnd === -1 || lineEnd >= index) return false;
@@ -45,7 +64,8 @@ export function isInsideQuotes(
 			else if (ch === '[' && options.bracketIdentifiers) quoteChar = '[';
 		} else {
 			const closeChar = quoteChar === '[' ? ']' : quoteChar;
-			if (ch === closeChar) {
+			if (options.mysqlComments && ch === '\\') i++;
+			else if (ch === closeChar) {
 				if (text[i + 1] === closeChar) i++;
 				else quoteChar = null;
 			}
@@ -53,6 +73,22 @@ export function isInsideQuotes(
 	}
 
 	return quoteChar !== null;
+}
+
+// If a MySQL comment starts at `start`, returns the index just past it.
+function getMysqlCommentEnd(text: string, start: number): number | null {
+	const ch = text[start];
+	const isDashComment =
+		ch === '-' && text[start + 1] === '-' && /^\s?$/.test(text[start + 2] ?? '');
+	if (ch === '#' || isDashComment) {
+		const lineEnd = text.indexOf('\n', start);
+		return lineEnd === -1 ? text.length : lineEnd;
+	}
+	if (ch === '/' && text[start + 1] === '*' && text[start + 2] !== '!') {
+		const close = text.indexOf('*/', start + 2);
+		return close === -1 ? text.length : close + 2;
+	}
+	return null;
 }
 
 function findResolvableSpans(text: string): Array<[number, number]> {
