@@ -40,7 +40,8 @@ export class AgentsModule implements ModuleInterface {
 		const { registerKnowledgeAdapters } = await import('./register-knowledge-adapters.js');
 		registerKnowledgeAdapters();
 
-		// Registers the Gym only when it is selected. The instance AI module registers the LLM mock otherwise.
+		// Registers the Gym, the default simulator of test chats. The instance AI module registers the
+		// LLM mock. It serves the tools that the Gym does not support, and the chats that turn off the Gym.
 		const { registerGymSimulationBackend } = await import(
 			'./simulation/gym/register-gym-simulation-backend.js'
 		);
