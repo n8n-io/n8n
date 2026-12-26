@@ -1136,6 +1136,8 @@ export type {
 } from './schemas/agent-evals.schema';
 export {
 	goldCaseStateSchema,
+	GOLD_CASE_GOAL_MAX_LENGTH,
+	GoldCaseGoalDto,
 	GoldCaseStateDto,
 	modelRefSchema,
 	MODEL_COMPARISON_MAX_MODELS,
@@ -1144,6 +1146,8 @@ export {
 	MODEL_COMPARISON_MIN_REPEATS,
 	StartModelComparisonDto,
 	ReplayModelComparisonDto,
+	DismissModelDto,
+	UndoModelDismissalDto,
 	modelComparisonStatusSchema,
 	modelComparisonTriggerSchema,
 	qualityCheckCadenceSchema,
@@ -1171,6 +1175,9 @@ export type {
 	QualityCheckCadence,
 	QualityCheckOutcome,
 	QualityCheckSchedule,
+	PublishDecision,
+	ModelDismissal,
+	QualityDecisions,
 } from './schemas/agent-model-comparison.schema';
 
 export {

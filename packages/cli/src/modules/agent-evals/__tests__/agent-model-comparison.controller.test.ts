@@ -1,4 +1,8 @@
-import type { StartModelComparisonDto } from '@n8n/api-types';
+import type {
+	DismissModelDto,
+	StartModelComparisonDto,
+	UndoModelDismissalDto,
+} from '@n8n/api-types';
 import type { AuthenticatedRequest, User } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -9,6 +13,7 @@ import { mock, type MockProxy } from 'vitest-mock-extended';
 import type { ModelComparisonFlagGate } from '../model-comparison-flag-gate';
 import { AgentModelComparisonController } from '../agent-model-comparison.controller';
 import type { GoldCaseService } from '../gold-case/gold-case.service';
+import type { QualityDecisionService } from '../quality-decisions/quality-decision.service';
 import type { ModelComparisonPlanner } from '../model-comparison/comparison-planner.service';
 import type { ModelComparisonService } from '../model-comparison/model-comparison.service';
 import type { ModelComparisonRunner } from '../model-comparison/model-comparison-runner.service';
@@ -16,6 +21,9 @@ import type { QualityCheckScheduleService } from '../quality-check/quality-check
 
 vi.mock('../model-comparison-flag-gate', () => ({
 	ModelComparisonFlagGate: class ModelComparisonFlagGate {},
+}));
+vi.mock('../quality-decisions/quality-decision.service', () => ({
+	QualityDecisionService: class QualityDecisionService {},
 }));
 vi.mock('../gold-case/gold-case.service', () => ({ GoldCaseService: class GoldCaseService {} }));
 vi.mock('../model-comparison/comparison-planner.service', () => ({
@@ -39,6 +47,7 @@ describe('AgentModelComparisonController', () => {
 	let runner: MockProxy<ModelComparisonRunner>;
 	let planner: MockProxy<ModelComparisonPlanner>;
 	let checks: MockProxy<QualityCheckScheduleService>;
+	let decisions: MockProxy<QualityDecisionService>;
 	let controller: AgentModelComparisonController;
 
 	function makeReq<P extends Record<string, unknown>>(params: P): AuthenticatedRequest<P> {
@@ -57,6 +66,7 @@ describe('AgentModelComparisonController', () => {
 		runner = mock<ModelComparisonRunner>();
 		planner = mock<ModelComparisonPlanner>();
 		checks = mock<QualityCheckScheduleService>();
+		decisions = mock<QualityDecisionService>();
 		controller = new AgentModelComparisonController(
 			goldCases,
 			flagGate,
@@ -64,6 +74,7 @@ describe('AgentModelComparisonController', () => {
 			runner,
 			planner,
 			checks,
+			decisions,
 		);
 	});
 
@@ -75,6 +86,8 @@ describe('AgentModelComparisonController', () => {
 		// agent:execute. Cancelling and removing act on a comparison that someone else started.
 		const expectedScopes = {
 			setGoldCaseState: 'agent:update',
+			setGoldCaseGoal: 'agent:update',
+			refreshGoldCaseMessages: 'agent:update',
 			listGoldCases: 'agent:read',
 			estimateModelComparison: 'agent:read',
 			startModelComparison: 'agent:execute',
@@ -87,6 +100,9 @@ describe('AgentModelComparisonController', () => {
 			// A schedule changes the agent. The service checks `agent:execute` on the user who saves it.
 			saveQualityCheckSchedule: 'agent:update',
 			deleteQualityCheckSchedule: 'agent:update',
+			listQualityDecisions: 'agent:read',
+			dismissModel: 'agent:update',
+			undoModelDismissal: 'agent:update',
 		} as const;
 
 		it.each(Object.entries(expectedScopes))('%s uses %s', (handlerName, scope) => {
@@ -113,6 +129,31 @@ describe('AgentModelComparisonController', () => {
 			expect(result).toEqual({ state: 'gold' });
 			expect(flagGate.assertEnabled).toHaveBeenCalledWith(user);
 			expect(goldCases.setState).toHaveBeenCalledWith(user, 'p-1', 'a-1', 't-1', 'gold');
+		});
+
+		it('saves the goal of a gold case', async () => {
+			goldCases.setGoal.mockResolvedValue({ goal: 'x' });
+
+			const result = await controller.setGoldCaseGoal(
+				makeReq({ projectId: 'p-1', agentId: 'a-1', threadId: 't-1' }),
+				undefined,
+				{ goal: 'x' },
+			);
+
+			expect(result).toEqual({ goal: 'x' });
+			expect(goldCases.setGoal).toHaveBeenCalledWith(user, 'p-1', 'a-1', 't-1', 'x');
+		});
+
+		it('refreshes the messages of a gold case', async () => {
+			goldCases.refreshMessages.mockResolvedValue({ refreshed: true });
+
+			const result = await controller.refreshGoldCaseMessages(
+				makeReq({ projectId: 'p-1', agentId: 'a-1', threadId: 't-1' }),
+			);
+
+			expect(result).toEqual({ refreshed: true });
+			expect(flagGate.assertEnabled).toHaveBeenCalledWith(user);
+			expect(goldCases.refreshMessages).toHaveBeenCalledWith(user, 'p-1', 'a-1', 't-1');
 		});
 
 		it('lists the gold cases of the agent', async () => {
@@ -218,6 +259,54 @@ describe('AgentModelComparisonController', () => {
 		});
 	});
 
+	describe('quality decisions', () => {
+		const dismissPayload = {
+			comparisonId: '11111111-1111-4111-8111-111111111111',
+			modelKey: 'openrouter/amazon/nova@c2',
+		} as DismissModelDto;
+		const undoQuery = {
+			baselineKey: 'openai/gpt-4o@c1',
+			modelKey: 'openrouter/amazon/nova@c2',
+		} as UndoModelDismissalDto;
+
+		it('lists the decisions of the agent', async () => {
+			decisions.list.mockResolvedValue({ published: [], dismissals: [] });
+
+			expect(await controller.listQualityDecisions(agentReq())).toEqual({
+				published: [],
+				dismissals: [],
+			});
+			expect(flagGate.assertEnabled).toHaveBeenCalledWith(user);
+			expect(decisions.list).toHaveBeenCalledWith('p-1', 'a-1');
+		});
+
+		it('dismisses a model', async () => {
+			decisions.dismiss.mockResolvedValue();
+
+			const result = await controller.dismissModel(agentReq(), undefined, dismissPayload);
+
+			expect(result).toEqual({ success: true });
+			expect(flagGate.assertEnabled).toHaveBeenCalledWith(user);
+			expect(decisions.dismiss).toHaveBeenCalledWith(user, 'p-1', 'a-1', dismissPayload);
+		});
+
+		it('undoes a dismissal with the keys of the query unchanged and answers 204', async () => {
+			decisions.undoDismissal.mockResolvedValue();
+			const res = mock<Response>();
+			res.status.mockReturnValue(res);
+
+			await controller.undoModelDismissal(agentReq(), res, undoQuery);
+
+			expect(flagGate.assertEnabled).toHaveBeenCalledWith(user);
+			expect(decisions.undoDismissal).toHaveBeenCalledWith('p-1', 'a-1', {
+				baselineKey: 'openai/gpt-4o@c1',
+				modelKey: 'openrouter/amazon/nova@c2',
+			});
+			expect(res.status).toHaveBeenCalledWith(204);
+			expect(res.end).toHaveBeenCalled();
+		});
+	});
+
 	describe('the flag gate', () => {
 		// A flag-off user must not reach any service.
 		const handlers: Array<[string, () => Promise<unknown>]> = [
@@ -228,6 +317,22 @@ describe('AgentModelComparisonController', () => {
 						makeReq({ projectId: 'p-1', agentId: 'a-1', threadId: 't-1' }),
 						undefined,
 						{ state: 'gold' },
+					),
+			],
+			[
+				'setGoldCaseGoal',
+				async () =>
+					await controller.setGoldCaseGoal(
+						makeReq({ projectId: 'p-1', agentId: 'a-1', threadId: 't-1' }),
+						undefined,
+						{ goal: 'x' },
+					),
+			],
+			[
+				'refreshGoldCaseMessages',
+				async () =>
+					await controller.refreshGoldCaseMessages(
+						makeReq({ projectId: 'p-1', agentId: 'a-1', threadId: 't-1' }),
 					),
 			],
 			['listGoldCases', async () => await controller.listGoldCases(agentReq())],
@@ -279,6 +384,23 @@ describe('AgentModelComparisonController', () => {
 				'deleteQualityCheckSchedule',
 				async () => await controller.deleteQualityCheckSchedule(agentReq()),
 			],
+			['listQualityDecisions', async () => await controller.listQualityDecisions(agentReq())],
+			[
+				'dismissModel',
+				async () =>
+					await controller.dismissModel(agentReq(), undefined, {
+						comparisonId: '11111111-1111-4111-8111-111111111111',
+						modelKey: 'm@c',
+					} as DismissModelDto),
+			],
+			[
+				'undoModelDismissal',
+				async () =>
+					await controller.undoModelDismissal(agentReq(), mock<Response>(), {
+						baselineKey: 'b@c',
+						modelKey: 'm@c',
+					} as UndoModelDismissalDto),
+			],
 		];
 
 		it.each(handlers)('%s does not reach a service when the flag is off', async (_name, call) => {
@@ -286,6 +408,7 @@ describe('AgentModelComparisonController', () => {
 
 			await expect(call()).rejects.toThrow(NotFoundError);
 			expect(goldCases.setState).not.toHaveBeenCalled();
+			expect(goldCases.setGoal).not.toHaveBeenCalled();
 			expect(goldCases.list).not.toHaveBeenCalled();
 			expect(planner.plan).not.toHaveBeenCalled();
 			expect(runner.start).not.toHaveBeenCalled();
@@ -297,6 +420,9 @@ describe('AgentModelComparisonController', () => {
 			expect(checks.get).not.toHaveBeenCalled();
 			expect(checks.save).not.toHaveBeenCalled();
 			expect(checks.remove).not.toHaveBeenCalled();
+			expect(decisions.list).not.toHaveBeenCalled();
+			expect(decisions.dismiss).not.toHaveBeenCalled();
+			expect(decisions.undoDismissal).not.toHaveBeenCalled();
 		});
 	});
 

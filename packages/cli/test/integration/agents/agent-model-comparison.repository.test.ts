@@ -30,6 +30,7 @@ async function setup() {
 
 const baseline = { model: 'openai/gpt-4o-mini', credential: 'cred-1' };
 const candidate = { model: 'openai/gpt-4o', credential: 'cred-1' };
+const candidateKey = 'openai/gpt-4o@cred-1';
 
 describe('GoldCaseRepository', () => {
 	const repo = () => Container.get(GoldCaseRepository);
@@ -45,7 +46,7 @@ describe('GoldCaseRepository', () => {
 	it('keeps one row for a session, changes its state and keeps its goal', async () => {
 		const { owner, agent } = await setup();
 		const first = await repo().upsert(input(agent.id, owner.id, 'thread-1'));
-		await repo().setGoal(first.id, 'Find the order');
+		await repo().setGoalIfEmpty(first.id, 'Find the order');
 
 		const second = await repo().upsert({
 			...input(agent.id, owner.id, 'thread-1'),
@@ -82,12 +83,12 @@ describe('GoldCaseRepository', () => {
 	it('finds the stored goals of the named sessions of one agent only', async () => {
 		const { owner, agent, other } = await setup();
 		const withGoal = await repo().upsert(input(agent.id, owner.id, 'thread-1'));
-		await repo().setGoal(withGoal.id, 'Find the order');
+		await repo().setGoalIfEmpty(withGoal.id, 'Find the order');
 		await repo().upsert(input(agent.id, owner.id, 'thread-2'));
 		const unnamed = await repo().upsert(input(agent.id, owner.id, 'thread-3'));
-		await repo().setGoal(unnamed.id, 'Not asked for');
+		await repo().setGoalIfEmpty(unnamed.id, 'Not asked for');
 		const theirs = await repo().upsert(input(other.id, owner.id, 'thread-1'));
-		await repo().setGoal(theirs.id, 'Goal of another agent');
+		await repo().setGoalIfEmpty(theirs.id, 'Goal of another agent');
 
 		const goals = await repo().findGoalsByThreads(agent.id, ['thread-1', 'thread-2']);
 
@@ -222,6 +223,8 @@ describe('ModelComparisonRepository', () => {
 				goldCaseId: null,
 				originalThreadId: 'thread-1',
 				caseTitle: 'Where is my order?',
+				goal: 'Find the order',
+				userMessages: ['Where is my order?'],
 				modelKey: 'openai/gpt-4o@cred-1',
 				model: 'openai/gpt-4o',
 				isBaseline: false,
@@ -237,6 +240,18 @@ describe('ModelComparisonRepository', () => {
 			.sort((a, b) => a.repeatIndex - b.repeatIndex)
 			.map(({ status }) => status);
 		expect(statuses).toEqual(['cancelled', 'cancelled', 'completed']);
+		// The run keeps the goal and the user messages that it was given when the comparison started.
+		const stored = await runs.listByComparison(stale.id);
+		expect(stored.map(({ goal }) => goal)).toEqual([
+			'Find the order',
+			'Find the order',
+			'Find the order',
+		]);
+		expect(stored.map(({ userMessages }) => userMessages)).toEqual([
+			['Where is my order?'],
+			['Where is my order?'],
+			['Where is my order?'],
+		]);
 	});
 
 	it('keeps a comparison whose job writes a heartbeat', async () => {
@@ -340,6 +355,70 @@ describe('ModelComparisonRepository', () => {
 		expect(saved?.replayedAt).toBeInstanceOf(Date);
 	});
 
+	it('records the first start of each candidate once', async () => {
+		const { owner, agent } = await setup();
+		const created = await create(agent.id, owner.id);
+		const untouched = await create(agent.id, owner.id);
+		const otherKey = 'anthropic/claude-sonnet-4@cred-2';
+		expect(created.candidateStartedAt).toBeNull();
+
+		await repo().recordCandidateStart(
+			created.id,
+			candidateKey,
+			new Date('2026-01-01T00:00:05.000Z'),
+		);
+		// A later start of the same candidate does not replace the first one.
+		await repo().recordCandidateStart(
+			created.id,
+			candidateKey,
+			new Date('2026-01-01T00:00:09.000Z'),
+		);
+		await repo().recordCandidateStart(created.id, otherKey, new Date('2026-01-01T00:00:07.000Z'));
+
+		expect((await repo().find(agent.id, created.id))?.candidateStartedAt).toEqual({
+			[candidateKey]: '2026-01-01T00:00:05.000Z',
+			[otherKey]: '2026-01-01T00:00:07.000Z',
+		});
+		expect((await repo().find(agent.id, untouched.id))?.candidateStartedAt).toBeNull();
+	});
+
+	it('keeps each first start when the candidates start at the same time', async () => {
+		const { owner, agent } = await setup();
+		const created = await create(agent.id, owner.id);
+		const keys = Array.from({ length: 5 }, (_, index) => `openai/model-${index}@cred-1`);
+
+		await Promise.all(
+			keys.map(
+				async (key) =>
+					await repo().recordCandidateStart(created.id, key, new Date('2026-01-01T00:00:05.000Z')),
+			),
+		);
+
+		const saved = await repo().find(agent.id, created.id);
+		expect(Object.keys(saved?.candidateStartedAt ?? {}).sort()).toEqual(keys);
+	});
+
+	it('keeps the first starts of the candidates when a replay claims the comparison', async () => {
+		const { owner, agent } = await setup();
+		const created = await create(agent.id, owner.id);
+		await repo().recordCandidateStart(
+			created.id,
+			candidateKey,
+			new Date('2026-01-01T00:00:05.000Z'),
+		);
+		await repo().update(created.id, { status: 'completed' });
+
+		expect(await repo().claimForReplay(agent.id, created.id)).toBe(true);
+		// The runs of the replay start later.
+		await repo().recordCandidateStart(created.id, candidateKey, new Date());
+
+		const saved = await repo().find(agent.id, created.id);
+		expect(saved?.candidateStartedAt).toEqual({ [candidateKey]: '2026-01-01T00:00:05.000Z' });
+		expect((await repo().listByAgent(agent.id))[0].candidateStartedAt).toEqual({
+			[candidateKey]: '2026-01-01T00:00:05.000Z',
+		});
+	});
+
 	it('removes only a finished comparison for the retention of checks', async () => {
 		const { owner, agent } = await setup();
 		const claimed = await create(agent.id, owner.id);
@@ -364,6 +443,8 @@ describe('ModelComparisonRepository', () => {
 				goldCaseId: null,
 				originalThreadId: 'thread-1',
 				caseTitle: 'Where is my order?',
+				goal: 'Find the order',
+				userMessages: ['Where is my order?'],
 				modelKey: 'openai/gpt-4o@cred-1',
 				model: 'openai/gpt-4o',
 				isBaseline: false,
@@ -411,6 +492,8 @@ describe('ModelComparisonRunRepository', () => {
 				goldCaseId: null,
 				originalThreadId: 'thread-1',
 				caseTitle: 'Where is my order?',
+				goal: 'Find the order',
+				userMessages: ['Where is my order?'],
 				modelKey: 'openai/gpt-4o@cred-1',
 				model: 'openai/gpt-4o',
 				isBaseline: false,
@@ -463,6 +546,8 @@ describe('ModelComparisonRunRepository', () => {
 					goldCaseId: null,
 					originalThreadId: 'thread-1',
 					caseTitle: 'Where is my order?',
+					goal: 'Find the order',
+					userMessages: ['Where is my order?'],
 					modelKey: 'openai/gpt-4o@cred-1',
 					model: 'openai/gpt-4o',
 					isBaseline: false,
@@ -482,6 +567,8 @@ describe('ModelComparisonRunRepository', () => {
 				goldCaseId: null,
 				originalThreadId: 'thread-1',
 				caseTitle: 'Where is my order?',
+				goal: 'Find the order',
+				userMessages: ['Where is my order?'],
 				modelKey: 'anthropic/claude-sonnet-4@cred-2',
 				model: 'anthropic/claude-sonnet-4',
 				isBaseline: false,

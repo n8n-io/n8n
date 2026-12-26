@@ -6,6 +6,7 @@
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | agentId | varchar(36) |  | false |  | [public.agents](public.agents.md) |  |
 | baseline | json |  | false |  |  | Model and credential of the agent at the start |
+| candidateStartedAt | json |  | true |  |  | For each candidate model key, the ISO time that its first run started. A replay does not change it |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | createdBy | uuid |  | true |  | [public.user](public.user.md) |  |
 | error | text |  | true |  |  |  |
@@ -59,6 +60,7 @@ erDiagram
 "public.agent_model_comparison" {
   varchar_36_ agentId FK
   json baseline
+  json candidateStartedAt
   timestamp_3__with_time_zone createdAt
   uuid createdBy FK
   text error
@@ -134,6 +136,7 @@ erDiagram
   integer deviations
   text error
   timestamp_3__with_time_zone finishedAt
+  text goal
   uuid goldCaseId FK
   uuid id
   boolean isBaseline
@@ -153,6 +156,7 @@ erDiagram
   integer totalTokens
   integer turns
   timestamp_3__with_time_zone updatedAt
+  json userMessages
   varchar_16_ verdict
   text verdictReason
 }

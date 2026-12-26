@@ -89,4 +89,42 @@ export class AgentPublishHistoryRepository {
 			.skip(skip)
 			.getMany();
 	}
+
+	/** Activated publishes, oldest first, with the model of each published version. */
+	async listActivations(
+		agentId: string,
+		ctx: OperationContext = {},
+	): Promise<
+		Array<{
+			userId: string | null;
+			author: string;
+			createdAt: Date;
+			model: string | null;
+			credential: string | null;
+		}>
+	> {
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(AgentPublishHistory, 'publication')
+			.leftJoin('publication.version', 'version')
+			.select([
+				'publication.id',
+				'publication.userId',
+				'publication.author',
+				'publication.createdAt',
+				'version.versionId',
+				'version.schema',
+			])
+			.where('publication.agentId = :agentId', { agentId })
+			.andWhere("publication.event = 'activated'")
+			.orderBy('publication.id', 'ASC')
+			.getMany();
+		return rows.map((row) => ({
+			userId: row.userId,
+			author: row.author,
+			createdAt: row.createdAt,
+			model: row.version?.schema?.model ?? null,
+			credential: row.version?.schema?.credential ?? null,
+		}));
+	}
 }

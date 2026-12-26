@@ -10,7 +10,7 @@ import { ConflictError, NotFoundError } from '@n8n/errors';
 
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 
-import { buildReport } from './comparison-report';
+import { buildReport, threadsWithoutSavedGoal } from './comparison-report';
 import { modelKeyOf } from './model-key';
 import { assertAgentInProject } from '../agent-access';
 import { ReadableSessions } from '../gold-case/readable-sessions';
@@ -64,10 +64,14 @@ export class ModelComparisonService {
 		await assertAgentInProject(this.agents, projectId, agentId);
 		const comparison = await this.findOrThrow(agentId, id);
 		const runs = await this.runs.listByComparison(id);
-		// The UI polls the report while a run is live, so it reads only the goals of these sessions.
-		const goals = await this.goldCases.findGoalsByThreads(agentId, [
-			...new Set(runs.map(({ originalThreadId }) => originalThreadId)),
-		]);
+		// A run has the goal of its case from when the comparison started. Only the cases of older
+		// comparisons, with no saved goal, read the current goal. The UI polls the report while a run is
+		// live, so it reads only the goals of these sessions.
+		const withoutGoal = threadsWithoutSavedGoal(runs);
+		const goals =
+			withoutGoal.length > 0
+				? await this.goldCases.findGoalsByThreads(agentId, withoutGoal)
+				: new Map<string, string>();
 		const report = buildReport(comparison, runs, goals);
 		const readable = await this.readableSessions.of(user.id, projectId, agentId, [
 			...report.cases.map(({ originalThreadId }) => originalThreadId),

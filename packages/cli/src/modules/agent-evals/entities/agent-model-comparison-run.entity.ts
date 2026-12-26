@@ -1,5 +1,5 @@
 import type { ModelComparisonRunStatus, ModelComparisonRunVerdict } from '@n8n/api-types';
-import { DateTimeColumn, WithTimestamps } from '@n8n/db';
+import { DateTimeColumn, JsonColumn, WithTimestamps } from '@n8n/db';
 import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
 /** One replay of one gold case on one model. */
@@ -21,6 +21,19 @@ export class AgentModelComparisonRun extends WithTimestamps {
 
 	@Column({ type: 'text', comment: 'The first user message, kept for the report' })
 	caseTitle: string;
+
+	@Column({
+		type: 'text',
+		nullable: true,
+		comment: 'The goal the run was judged against, saved when the comparison started',
+	})
+	goal: string | null;
+
+	@JsonColumn({
+		nullable: true,
+		comment: 'The user messages the run was given, saved when the comparison started',
+	})
+	userMessages: string[] | null;
 
 	@Column({ type: 'varchar', length: 512, comment: 'model@credentialId' })
 	modelKey: string;

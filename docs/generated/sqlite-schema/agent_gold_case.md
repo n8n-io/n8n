@@ -123,6 +123,7 @@ erDiagram
   INTEGER deviations
   TEXT error
   datetime_3_ finishedAt
+  TEXT goal
   varchar goldCaseId FK
   varchar id PK
   boolean isBaseline
@@ -142,6 +143,7 @@ erDiagram
   INTEGER totalTokens
   INTEGER turns
   datetime_3_ updatedAt
+  TEXT userMessages
   varchar_16_ verdict
   TEXT verdictReason
 }

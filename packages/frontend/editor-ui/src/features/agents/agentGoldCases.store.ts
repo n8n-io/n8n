@@ -20,6 +20,8 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 	// The newest requested agent. A response for an agent that the user left is dropped, as in the
 	// sessions store.
 	let latestKey: string | null = null;
+	// The agent whose load finished. It is `null` while a load for another agent runs or after a failure.
+	const loadedKey = ref<string | null>(null);
 
 	const stateByThread = computed(
 		() => new Map(records.value.map((record) => [record.threadId, record.state])),
@@ -35,13 +37,40 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		return records.value.find((record) => record.threadId === threadId)?.goal ?? null;
 	}
 
+	/** The name of the user who made the gold case. `null` when the record or the author is unknown. */
+	function authorFor(threadId: string): string | null {
+		return records.value.find((record) => record.threadId === threadId)?.createdByName ?? null;
+	}
+
+	/** True when a load for this agent finished and no other agent was loaded after it. */
+	function isLoadedFor(projectId: string, agentId: string): boolean {
+		return loadedKey.value === `${projectId}:${agentId}`;
+	}
+
+	// The request in flight for an agent. A second load of the same agent returns it, but only while
+	// no other agent was requested after it: that request already drops its own response.
+	const inFlight = new Map<string, Promise<void>>();
+
 	async function load(projectId: string, agentId: string): Promise<void> {
 		const key = `${projectId}:${agentId}`;
+		const running = inFlight.get(key);
+		if (running && latestKey === key) return await running;
+		const request = fetchRecords(projectId, agentId).finally(() => inFlight.delete(key));
+		inFlight.set(key, request);
+		return await request;
+	}
+
+	async function fetchRecords(projectId: string, agentId: string): Promise<void> {
+		const key = `${projectId}:${agentId}`;
 		latestKey = key;
+		if (loadedKey.value !== key) loadedKey.value = null;
 		loading.value = true;
 		try {
 			const loaded = await goldCasesApi.listGoldCases(rootStore.restApiContext, projectId, agentId);
-			if (latestKey === key) records.value = loaded;
+			if (latestKey === key) {
+				records.value = loaded;
+				loadedKey.value = key;
+			}
 		} finally {
 			if (latestKey === key) loading.value = false;
 		}
@@ -56,18 +85,39 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		if (state === 'empty') return others;
 		const known = current.find((record) => record.threadId === threadId);
 		// A new record has no id yet. The reload after the request fills it.
-		return [...others, { id: '', firstUserMessage: '', goal: null, ...known, threadId, state }];
+		return [
+			...others,
+			{
+				id: '',
+				firstUserMessage: '',
+				goal: null,
+				createdBy: null,
+				createdByName: null,
+				...known,
+				threadId,
+				state,
+			},
+		];
 	}
 
-	/** Shows the new state at once. The state goes back and the error is thrown when the server refuses. */
+	/** True when the store still holds the records of this agent. */
+	function holds(projectId: string, agentId: string): boolean {
+		return latestKey === `${projectId}:${agentId}`;
+	}
+
+	/**
+	 * Shows the new state at once. The state goes back and the error is thrown when the server refuses.
+	 * When the user opened another agent while the request ran, the records of that agent stay as they
+	 * are: no roll back and no reload.
+	 */
 	async function setState(
 		projectId: string,
 		agentId: string,
 		threadId: string,
 		state: GoldCaseUiState,
 	): Promise<void> {
-		const before = records.value;
-		records.value = withState(before, threadId, state);
+		const previous = records.value.find((record) => record.threadId === threadId);
+		records.value = withState(records.value, threadId, state);
 		try {
 			await goldCasesApi.setGoldCaseState(
 				rootStore.restApiContext,
@@ -77,15 +127,82 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 				state,
 			);
 		} catch (error) {
-			records.value = before;
+			// Only this session goes back, and only when no later change replaced the failed state.
+			if (holds(projectId, agentId) && stateFor(threadId) === state) {
+				const others = records.value.filter((record) => record.threadId !== threadId);
+				records.value = previous ? [...others, previous] : others;
+			}
 			throw error;
 		}
+		if (!holds(projectId, agentId)) return;
 		try {
-			await load(projectId, agentId);
+			// Not `load`: a request in flight may have read the list before this change.
+			await fetchRecords(projectId, agentId);
 		} catch {
 			// The state is saved. The ids come with the next load.
 		}
 	}
 
-	return { records, loading, goldCases, stateFor, goalFor, load, setState };
+	/**
+	 * Asks the server to save the user messages of a gold session again, also the ones that came
+	 * after the user marked it. The server changes only a case that is gold, and never the state, so
+	 * a request in flight cannot mark again a case that the user removed. The local check only
+	 * saves a request. The error is thrown when the request fails.
+	 */
+	async function refreshMessages(
+		projectId: string,
+		agentId: string,
+		threadId: string,
+	): Promise<void> {
+		if (stateFor(threadId) !== 'gold') return;
+		await goldCasesApi.refreshGoldCaseMessages(
+			rootStore.restApiContext,
+			projectId,
+			agentId,
+			threadId,
+		);
+	}
+
+	/**
+	 * Shows the new goal at once. The goal goes back and the error is thrown when the server refuses.
+	 * Only this goal goes back, and only when the store still holds this agent and the goal still has
+	 * the value of the failed edit. A later edit, or the records of another agent, stay.
+	 */
+	async function setGoal(
+		projectId: string,
+		agentId: string,
+		threadId: string,
+		goal: string,
+	): Promise<void> {
+		const previous = goalFor(threadId);
+		records.value = records.value.map((record) =>
+			record.threadId === threadId ? { ...record, goal } : record,
+		);
+		try {
+			await goldCasesApi.updateGoal(rootStore.restApiContext, projectId, agentId, threadId, goal);
+		} catch (error) {
+			if (holds(projectId, agentId)) {
+				records.value = records.value.map((record) =>
+					record.threadId === threadId && record.goal === goal
+						? { ...record, goal: previous }
+						: record,
+				);
+			}
+			throw error;
+		}
+	}
+
+	return {
+		records,
+		loading,
+		goldCases,
+		stateFor,
+		goalFor,
+		authorFor,
+		isLoadedFor,
+		load,
+		setState,
+		refreshMessages,
+		setGoal,
+	};
 });
