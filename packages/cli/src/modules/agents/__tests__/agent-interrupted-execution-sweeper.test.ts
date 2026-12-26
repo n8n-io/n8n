@@ -6,6 +6,7 @@ import {
 	AGENT_EXECUTION_OWNER_GONE_GRACE_MS,
 	AgentExecutionLiveness,
 } from '../agent-execution-liveness';
+import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import type { AgentExecutionService } from '../agent-execution.service';
 import { AgentInterruptedExecutionSweeper } from '../agent-interrupted-execution-sweeper';
 import type { AgentBackgroundJobService } from '../background/agent-background-job.service';
@@ -35,6 +36,7 @@ function setup(options: { cluster?: TestClusterOptions } = {}) {
 		fixed.ownerGoneAbandonedBefore.mockReturnValue(cutoff);
 		liveness = fixed;
 	}
+	const orchestrator = mock<AgentExecutionOrchestratorService>();
 	const sweeper = new AgentInterruptedExecutionSweeper(
 		logger,
 		repository,
@@ -43,11 +45,13 @@ function setup(options: { cluster?: TestClusterOptions } = {}) {
 		agentWakeService,
 		liveness,
 		cluster,
+		orchestrator,
 	);
 	return {
 		sweeper,
 		repository,
 		executionService,
+		orchestrator,
 		backgroundJobService,
 		agentWakeService,
 		logger: logger.scoped('agents'),
@@ -65,23 +69,34 @@ function staleExecution(id: string): AgentExecution {
 }
 
 describe('AgentInterruptedExecutionSweeper', () => {
-	it('terminalizes an abandoned running execution', async () => {
-		const { sweeper, repository, executionService } = setup();
-		const execution = {
-			id: 'execution-1',
-			threadId: 'thread-1',
-			status: 'running',
-			startedAt: new Date(0),
-			updatedAt: new Date(0),
-		} as AgentExecution;
+	it('claims a stale execution and resumes it on this process', async () => {
+		const { sweeper, repository, executionService, orchestrator } = setup();
+		const execution = staleExecution('execution-1');
 		repository.findRunning.mockResolvedValue([execution]);
-		executionService.finalizeInterruptedExecution.mockResolvedValue(true);
+		repository.claimStaleRunning.mockResolvedValue(true);
 
 		await sweeper.sweep();
 
-		expect(executionService.finalizeInterruptedExecution).toHaveBeenCalledWith(execution, {
-			staleBefore: new Date('2026-01-01T00:00:00.000Z'),
-		});
+		expect(repository.claimStaleRunning).toHaveBeenCalledWith(
+			execution.id,
+			new Date('2026-01-01T00:00:00.000Z'),
+			null,
+		);
+		expect(executionService.reattachExecution).toHaveBeenCalledWith(execution.id);
+		expect(orchestrator.resumeInterruptedExecution).toHaveBeenCalledWith(execution);
+		expect(executionService.finalizeInterruptedExecution).not.toHaveBeenCalled();
+	});
+
+	it('leaves a stale execution running when another process claimed it', async () => {
+		const { sweeper, repository, executionService, orchestrator } = setup();
+		repository.findRunning.mockResolvedValue([staleExecution('execution-1')]);
+		repository.claimStaleRunning.mockResolvedValue(false);
+
+		await sweeper.sweep();
+
+		expect(executionService.reattachExecution).not.toHaveBeenCalled();
+		expect(orchestrator.resumeInterruptedExecution).not.toHaveBeenCalled();
+		expect(executionService.finalizeInterruptedExecution).not.toHaveBeenCalled();
 	});
 
 	it('leaves an execution that is newer than the liveness cutoff running', async () => {
@@ -98,6 +113,7 @@ describe('AgentInterruptedExecutionSweeper', () => {
 
 		await sweeper.sweep();
 
+		expect(repository.claimStaleRunning).not.toHaveBeenCalled();
 		expect(executionService.finalizeInterruptedExecution).not.toHaveBeenCalled();
 	});
 
@@ -125,32 +141,42 @@ describe('AgentInterruptedExecutionSweeper', () => {
 
 		afterEach(() => vi.useRealTimers());
 
-		it('interrupts a turn whose owner left the registry after the short grace', async () => {
-			const { sweeper, repository, executionService } = setup({
+		it('resumes a turn whose owner left the registry after the short grace', async () => {
+			const { sweeper, repository, executionService, orchestrator } = setup({
 				cluster: queueCluster(['main-a']),
 			});
 			const row = ownedRow('worker-gone', 80);
 			repository.findRunning.mockResolvedValue([row]);
+			repository.claimStaleRunning.mockResolvedValue(true);
 
 			await sweeper.sweep();
 
-			expect(executionService.finalizeInterruptedExecution).toHaveBeenCalledWith(row, {
-				staleBefore: new Date(now.getTime() - AGENT_EXECUTION_OWNER_GONE_GRACE_MS),
-			});
+			expect(repository.claimStaleRunning).toHaveBeenCalledWith(
+				row.id,
+				new Date(now.getTime() - AGENT_EXECUTION_OWNER_GONE_GRACE_MS),
+				'main-a',
+			);
+			expect(executionService.reattachExecution).toHaveBeenCalledWith(row.id);
+			expect(orchestrator.resumeInterruptedExecution).toHaveBeenCalledWith(row);
 		});
 
-		it('interrupts a turn whose owner is alive only after the liveness grace', async () => {
-			const { sweeper, repository, executionService } = setup({
+		it('resumes a turn whose owner is alive only after the liveness grace', async () => {
+			const { sweeper, repository, executionService, orchestrator } = setup({
 				cluster: queueCluster(['main-a', 'worker-b']),
 			});
 			const row = ownedRow('worker-b', 100);
 			repository.findRunning.mockResolvedValue([row]);
+			repository.claimStaleRunning.mockResolvedValue(true);
 
 			await sweeper.sweep();
 
-			expect(executionService.finalizeInterruptedExecution).toHaveBeenCalledWith(row, {
-				staleBefore: new Date(now.getTime() - AGENT_EXECUTION_LIVENESS_GRACE_MS),
-			});
+			expect(repository.claimStaleRunning).toHaveBeenCalledWith(
+				row.id,
+				new Date(now.getTime() - AGENT_EXECUTION_LIVENESS_GRACE_MS),
+				'main-a',
+			);
+			expect(executionService.reattachExecution).toHaveBeenCalledWith(row.id);
+			expect(orchestrator.resumeInterruptedExecution).toHaveBeenCalledWith(row);
 		});
 
 		it('keeps a turn whose owner left the registry but still heartbeats the row', async () => {
@@ -161,6 +187,7 @@ describe('AgentInterruptedExecutionSweeper', () => {
 
 			await sweeper.sweep();
 
+			expect(repository.claimStaleRunning).not.toHaveBeenCalled();
 			expect(executionService.finalizeInterruptedExecution).not.toHaveBeenCalled();
 		});
 
@@ -172,6 +199,7 @@ describe('AgentInterruptedExecutionSweeper', () => {
 
 			await sweeper.sweep();
 
+			expect(repository.claimStaleRunning).not.toHaveBeenCalled();
 			expect(executionService.finalizeInterruptedExecution).not.toHaveBeenCalled();
 		});
 
@@ -183,6 +211,7 @@ describe('AgentInterruptedExecutionSweeper', () => {
 
 			await sweeper.sweep();
 
+			expect(repository.claimStaleRunning).not.toHaveBeenCalled();
 			expect(executionService.finalizeInterruptedExecution).not.toHaveBeenCalled();
 		});
 	});
@@ -204,30 +233,30 @@ describe('AgentInterruptedExecutionSweeper', () => {
 	});
 
 	it('stops before the next execution once the run is told to abort', async () => {
-		const { sweeper, repository, executionService } = setup();
+		const { sweeper, repository, orchestrator } = setup();
 		const run = new AbortController();
 		repository.findRunning.mockResolvedValue([
 			staleExecution('execution-1'),
 			staleExecution('execution-2'),
 		]);
-		executionService.finalizeInterruptedExecution.mockImplementation(async () => {
+		repository.claimStaleRunning.mockResolvedValue(true);
+		orchestrator.resumeInterruptedExecution.mockImplementation(async () => {
 			run.abort();
-			return true;
 		});
 
 		await sweeper.sweep(run.signal);
 
-		expect(executionService.finalizeInterruptedExecution).toHaveBeenCalledTimes(1);
+		expect(repository.claimStaleRunning).toHaveBeenCalledTimes(1);
+		expect(orchestrator.resumeInterruptedExecution).toHaveBeenCalledTimes(1);
 	});
 
 	it('skips reconciliation and wake drain once the run is told to abort', async () => {
-		const { sweeper, repository, executionService, backgroundJobService, agentWakeService } =
-			setup();
+		const { sweeper, repository, orchestrator, backgroundJobService, agentWakeService } = setup();
 		const run = new AbortController();
 		repository.findRunning.mockResolvedValue([staleExecution('execution-1')]);
-		executionService.finalizeInterruptedExecution.mockImplementation(async () => {
+		repository.claimStaleRunning.mockResolvedValue(true);
+		orchestrator.resumeInterruptedExecution.mockImplementation(async () => {
 			run.abort();
-			return true;
 		});
 
 		await sweeper.sweep(run.signal);

@@ -189,6 +189,58 @@ describe('N8NCheckpointStorage', () => {
 		},
 	);
 
+	it('loads a running step checkpoint and still rejects a claimed approval', async () => {
+		const { service, repository } = makeService();
+		const step: SerializableAgentState = {
+			...suspendedState,
+			status: 'running',
+			pendingToolCalls: {},
+			persistence: {
+				threadId: 'thread-1',
+				resourceId: 'resource-1',
+				hostMetadata: { n8nExecutionId: 'exec-1' },
+			},
+		};
+		const row = {
+			runId: 'run-1',
+			expired: false,
+			updatedAt: new Date(),
+			state: JSON.stringify(step),
+		} as AgentCheckpoint;
+		repository.findByRunIdAndAgentId.mockResolvedValue(row);
+
+		await expect(service.getStorage('agent-1').load('run-1')).resolves.toEqual(step);
+
+		const claimed = {
+			...step,
+			pendingToolCalls: suspendedState.pendingToolCalls,
+		};
+		repository.findByRunIdAndAgentId.mockResolvedValue({
+			...row,
+			state: JSON.stringify(claimed),
+		});
+		await expect(service.load('run-1', 'agent-1')).rejects.toThrow(
+			'This action has already been handled',
+		);
+
+		repository.findByRunIdAndAgentId.mockResolvedValue({
+			...row,
+			state: JSON.stringify(suspendedState),
+		});
+		await expect(service.load('run-1', 'agent-1')).resolves.toEqual(suspendedState);
+
+		repository.findActiveForThread.mockResolvedValue([
+			{ ...row, state: JSON.stringify(step) },
+			{ ...row, runId: 'run-2', state: JSON.stringify(suspendedState) },
+		]);
+		await expect(
+			service.findRunningStepForExecution('agent-1', 'thread-1', 'exec-1'),
+		).resolves.toEqual({ runId: 'run-1', state: step });
+		await expect(
+			service.findRunningStepForExecution('agent-1', 'thread-1', 'other'),
+		).resolves.toBeUndefined();
+	});
+
 	it('loads only a checkpoint owned by the storage agent', async () => {
 		const { service, repository } = makeService();
 		const storedState = JSON.stringify(suspendedState);

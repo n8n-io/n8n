@@ -725,6 +725,18 @@ export class AgentExecutionService {
 		return await this.finalizeAbandonedExecution(execution, 'interrupted', guard);
 	}
 
+	/** Own a running execution again after this process claims it. Does not count a new start. */
+	reattachExecution(executionId: string): void {
+		if (this.executionControllers.has(executionId)) return;
+		this.executionControllers.set(executionId, new AbortController());
+		this.startHeartbeat(executionId);
+	}
+
+	/** Drop local ownership without settling the row. */
+	detachExecution(executionId: string): void {
+		this.stopHeartbeat(executionId);
+	}
+
 	/**
 	 * Settle a running execution that no process runs as stopped by the user.
 	 * Without `staleBefore`, the caller knows that no process owns the execution.
@@ -1645,6 +1657,10 @@ export class AgentExecutionService {
 	 */
 	async findThreadById(threadId: string): Promise<AgentExecutionThread | null> {
 		return await this.agentExecutionThreadRepository.findOneBy({ id: threadId });
+	}
+
+	async findExecutionById(executionId: string): Promise<AgentExecution | null> {
+		return await this.agentExecutionRepository.findExecution(executionId);
 	}
 
 	async findAccessibleThreadById(

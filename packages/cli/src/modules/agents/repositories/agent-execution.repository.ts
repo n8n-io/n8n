@@ -1,7 +1,7 @@
 import type { AgentExecutionStatus } from '@n8n/api-types';
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, In, IsNull, Not } from '@n8n/typeorm';
+import { DataSource, In, IsNull, LessThanOrEqual, Not } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import { jsonParse } from 'n8n-workflow';
 
@@ -350,6 +350,23 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 			if (request === 'foreground') qb.andWhere({ stopRequest: IsNull() });
 			await qb.execute();
 		}
+	}
+
+	/**
+	 * One main claims a dead run. A newer heartbeat or a finished row loses.
+	 * The claim writes the owner key of the claiming process, so the heartbeat
+	 * of the previous owner no longer matches the row.
+	 */
+	async claimStaleRunning(
+		executionId: string,
+		staleBefore: Date,
+		ownerKey: string | null,
+	): Promise<boolean> {
+		const result = await this.update(
+			{ id: executionId, status: 'running', updatedAt: LessThanOrEqual(staleBefore) },
+			{ updatedAt: new Date(), ownerKey },
+		);
+		return result.affected === 1;
 	}
 
 	async updateTimelineIfRunning(

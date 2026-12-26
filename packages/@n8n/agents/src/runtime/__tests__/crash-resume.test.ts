@@ -248,6 +248,9 @@ describe('step checkpoints + crash resume (durable-log RFC)', () => {
 			| (StreamChunk & { type: 'finish'; finishReason: string })
 			| undefined;
 		expect(resumedFinish?.finishReason).toBe('stop');
+		const checkpointUsage = stepSaves[1].state.usage;
+		expect(checkpointUsage?.promptTokens).toBeGreaterThan(0);
+		expect(resumedFinish?.usage?.promptTokens).toBe((checkpointUsage?.promptTokens ?? 0) + 10);
 
 		// The resumed model call saw the checkpointed history AND the note.
 		expect(streamText).toHaveBeenCalledTimes(1);

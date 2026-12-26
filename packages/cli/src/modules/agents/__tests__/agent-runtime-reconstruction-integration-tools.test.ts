@@ -109,6 +109,7 @@ import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { AgentPolicyService } from '@/modules/agents/agent-policy.service';
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
+import { testCluster } from './test-utils/cluster';
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
 import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
@@ -369,6 +370,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			skillRefs,
 			mock<UserRepository>(),
 			mock<AgentExecutionStatisticsRepository>(),
+			testCluster(),
 		);
 		agentIntegrationPersistenceService = new AgentIntegrationPersistenceService(
 			agentRepository,
