@@ -69,7 +69,7 @@ describe('generateDataTableRows', () => {
 		]);
 	});
 
-	it('names the tables whose rows set createdAt or updatedAt, and keeps those times out of the rows', async () => {
+	it('names the tables whose rows set createdAt or updatedAt, and keeps those times on the rows', async () => {
 		extractTextMock.mockReturnValue(
 			'{ "Sent Posts": [{ "title": "Old post", "createdAt": "2026-10-01T09:00:00.000Z" }], "Log": [{ "line": "x", "updatedAt": "2026-10-02T09:00:00.000Z" }] }',
 		);
@@ -77,11 +77,21 @@ describe('generateDataTableRows', () => {
 		const result = await generateDataTableRows({ tables, globalContext: '', nodeHints: {} });
 
 		expect(result.rowsByTable).toEqual({
-			'Sent Posts': [{ title: 'Old post' }],
-			Log: [{ line: 'x' }],
+			'Sent Posts': [{ title: 'Old post', createdAt: '2026-10-01T09:00:00.000Z' }],
+			Log: [{ line: 'x', updatedAt: '2026-10-02T09:00:00.000Z' }],
 		});
 		expect(result.timestampedTables).toEqual(['Sent Posts', 'Log']);
 		expect(result.warnings).toEqual([]);
+	});
+
+	it('refuses a createdAt that is not a time', async () => {
+		extractTextMock.mockReturnValue(
+			'{ "Sent Posts": [{ "title": "Old post", "createdAt": { "at": "yesterday" } }] }',
+		);
+
+		await expect(
+			generateDataTableRows({ tables, globalContext: '', nodeHints: {} }),
+		).rejects.toThrow('in date column "createdAt"');
 	});
 
 	it('sets a non-scalar value of a known column to null', async () => {
