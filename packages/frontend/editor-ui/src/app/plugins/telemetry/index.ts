@@ -7,6 +7,7 @@ import type { RouteLocation } from 'vue-router';
 
 import type { IUpdateInformation } from '@/Interface';
 import type { RudderStack } from './telemetry.types';
+import { notifyTrackListeners } from './trackListeners';
 import {
 	APPEND_ATTRIBUTION_DEFAULT_PATH,
 	MICROSOFT_TEAMS_NODE_TYPE,
@@ -126,6 +127,8 @@ export class TelemetryService implements Telemetry {
 			const validationError = event.getValidationError(properties);
 			if (validationError) console.warn(validationError);
 		}
+
+		notifyTrackListeners(eventName, properties ?? {});
 
 		if (!this.rudderStack) return;
 
