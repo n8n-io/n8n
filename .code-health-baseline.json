@@ -1816,6 +1816,320 @@
 				"message": "@clack/prompts appears in 2 packages with 2 different versions — add to pnpm-workspace.yaml catalog",
 				"hash": "eea984f2dfb7"
 			}
+		],
+		"packages/@n8n/backend-common/src/modules/module-manifest.ts": [
+			{
+				"rule": "backend-module-dependencies",
+				"line": 50,
+				"message": "The module \"oauth-server\" has a legacy requirement on the module \"inbound-auth-core\".",
+				"hash": "c97e1f75eb29"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 54,
+				"message": "The module \"type-availability-policies\" has a legacy requirement on the module \"community-packages\".",
+				"hash": "6950427ebcd7"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 62,
+				"message": "The module \"agents\" has a legacy requirement on the module \"skills\".",
+				"hash": "c9750cf58a8c"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 62,
+				"message": "The module \"agents\" has a legacy requirement on the module \"mcp-registry\".",
+				"hash": "189150fe204e"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 62,
+				"message": "The module \"agents\" has a legacy requirement on the module \"mcp-guard\".",
+				"hash": "8081a399b030"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 62,
+				"message": "The module \"agents\" has a legacy requirement on the module \"type-availability-policies\".",
+				"hash": "04100c795f3b"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 62,
+				"message": "The module \"agents\" has a legacy requirement on the module \"otel\".",
+				"hash": "4bf49bc4fbb5"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 74,
+				"message": "The module \"mcp-servers\" has a legacy requirement on the module \"agents\".",
+				"hash": "819b4281d9f7"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 74,
+				"message": "The module \"mcp-servers\" has a legacy requirement on the module \"knowledge\".",
+				"hash": "bd5d52908e60"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 74,
+				"message": "The module \"mcp-servers\" has a legacy requirement on the module \"mcp-registry\".",
+				"hash": "5b17ff4402b0"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 74,
+				"message": "The module \"mcp-servers\" has a legacy requirement on the module \"skills\".",
+				"hash": "b6f06e30a960"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 85,
+				"message": "The module \"engine-v2\" has a legacy requirement on the module \"data-table\".",
+				"hash": "3a376f178aea"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 88,
+				"message": "The module \"apps\" has a legacy requirement on the module \"agents\".",
+				"hash": "9434dceabf45"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 88,
+				"message": "The module \"apps\" has a legacy requirement on the module \"data-table\".",
+				"hash": "1d530ba43fd3"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 88,
+				"message": "The module \"apps\" has a legacy requirement on the module \"dynamic-credentials\".",
+				"hash": "c4db27213891"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 97,
+				"message": "The module \"instance-ai\" has a legacy requirement on the module \"agents\".",
+				"hash": "5e6500217b57"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 97,
+				"message": "The module \"instance-ai\" has a legacy requirement on the module \"data-table\".",
+				"hash": "e6b1c8c7dcea"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 97,
+				"message": "The module \"instance-ai\" has a legacy requirement on the module \"mcp-servers\".",
+				"hash": "21653f1437c8"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 97,
+				"message": "The module \"instance-ai\" has a legacy requirement on the module \"mcp-registry\".",
+				"hash": "a6282484cc3f"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 97,
+				"message": "The module \"instance-ai\" has a legacy requirement on the module \"knowledge\".",
+				"hash": "8ee47ea5c480"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 97,
+				"message": "The module \"instance-ai\" has a legacy requirement on the module \"engine-v2\".",
+				"hash": "23ce94b75218"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 97,
+				"message": "The module \"instance-ai\" has a legacy requirement on the module \"apps\".",
+				"hash": "7d0c958d39e9"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 97,
+				"message": "The module \"instance-ai\" has a legacy requirement on the module \"inbox\".",
+				"hash": "b8aa746e6e82"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 97,
+				"message": "The module \"instance-ai\" has a legacy requirement on the module \"breaking-changes\".",
+				"hash": "dad185c0b766"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 113,
+				"message": "The module \"mcp\" has a legacy requirement on the module \"skills\".",
+				"hash": "f716d1a87320"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 113,
+				"message": "The module \"mcp\" has a legacy requirement on the module \"community-packages\".",
+				"hash": "5c4e7a8f1fe1"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 113,
+				"message": "The module \"mcp\" has a legacy requirement on the module \"mcp-servers\".",
+				"hash": "89b70291be7a"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 113,
+				"message": "The module \"mcp\" has a legacy requirement on the module \"data-table\".",
+				"hash": "5a2ef034b711"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 113,
+				"message": "The module \"mcp\" has a legacy requirement on the module \"instance-ai\".",
+				"hash": "11d003b88c9c"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 113,
+				"message": "The module \"mcp\" has a legacy requirement on the module \"agents\".",
+				"hash": "62986a028bb7"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 113,
+				"message": "The module \"mcp\" has a legacy requirement on the module \"mcp-registry\".",
+				"hash": "05218aebd72a"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 113,
+				"message": "The module \"mcp\" has a legacy requirement on the module \"breaking-changes\".",
+				"hash": "0ef026de5201"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 130,
+				"message": "The module \"mcp-discovery\" has a legacy requirement on the module \"oauth-server\".",
+				"hash": "82fe76ea7a28"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 133,
+				"message": "The module \"source-control\" has a legacy requirement on the module \"data-table\".",
+				"hash": "4cecfaad1337"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 133,
+				"message": "The module \"source-control\" has a legacy requirement on the module \"redaction\".",
+				"hash": "7ff56be48ade"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 140,
+				"message": "The module \"sso-oidc\" has a legacy requirement on the module \"inbound-auth-core\".",
+				"hash": "7cdc2bcdf546"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 140,
+				"message": "The module \"sso-oidc\" has a legacy requirement on the module \"provisioning\".",
+				"hash": "edce4e2205fa"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 147,
+				"message": "The module \"sso-saml\" has a legacy requirement on the module \"inbound-auth-core\".",
+				"hash": "2488232d3119"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 147,
+				"message": "The module \"sso-saml\" has a legacy requirement on the module \"provisioning\".",
+				"hash": "96158e9f9121"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 164,
+				"message": "The module \"n8n-packages\" has a legacy requirement on the module \"agents\".",
+				"hash": "5110f505b239"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 164,
+				"message": "The module \"n8n-packages\" has a legacy requirement on the module \"skills\".",
+				"hash": "3e908d117fab"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 164,
+				"message": "The module \"n8n-packages\" has a legacy requirement on the module \"data-table\".",
+				"hash": "84c7289a0326"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 173,
+				"message": "The module \"workflow-reviews\" has a legacy requirement on the module \"inbox\".",
+				"hash": "892304d568a2"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 174,
+				"message": "The module \"promotions\" has a legacy requirement on the module \"n8n-packages\".",
+				"hash": "945dd056d2ea"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 174,
+				"message": "The module \"promotions\" has a legacy requirement on the module \"data-table\".",
+				"hash": "dc37a1ecee89"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 174,
+				"message": "The module \"promotions\" has a legacy requirement on the module \"source-control\".",
+				"hash": "f975d9f02ec0"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 174,
+				"message": "The module \"promotions\" has a legacy requirement on the module \"inbox\".",
+				"hash": "e5b5bd9feaa2"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 185,
+				"message": "The module \"agent-evals\" has a legacy requirement on the module \"agents\".",
+				"hash": "8ed36eefbf10"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 185,
+				"message": "The module \"agent-evals\" has a legacy requirement on the module \"instance-ai\".",
+				"hash": "172e24fa5cf7"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 185,
+				"message": "The module \"agent-evals\" has a legacy requirement on the module \"data-table\".",
+				"hash": "b600f55e9e13"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 185,
+				"message": "The module \"agent-evals\" has a legacy requirement on the module \"mcp-guard\".",
+				"hash": "5853514b5386"
+			},
+			{
+				"rule": "backend-module-dependencies",
+				"line": 202,
+				"message": "The module \"instance-reporting\" has a legacy requirement on the module \"insights\".",
+				"hash": "d27fc8a511dd"
+			}
 		]
 	}
 }
