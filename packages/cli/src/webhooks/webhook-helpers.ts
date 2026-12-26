@@ -1524,6 +1524,17 @@ export async function executeWebhook(
 			Container.get(ActiveExecutions).setResponseMode(executionId, responseMode);
 		}
 
+		if (isResume && webhookResultData.afterResume) {
+			try {
+				await webhookResultData.afterResume();
+			} catch (error) {
+				Container.get(Logger).warn('The webhook callback failed after the execution resumed', {
+					executionId,
+					error: ensureError(error),
+				});
+			}
+		}
+
 		if (shouldDeferOnReceivedResponse) {
 			// oxlint-disable-next-line typescript/no-deprecated
 			additionalKeys.$executionId = executionId;

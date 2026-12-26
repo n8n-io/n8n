@@ -293,6 +293,10 @@ describe('telegramSendAndWaitWebhook', () => {
 
 		const result = await telegramSendAndWaitWebhook.call(webhookFns);
 
+		expect(genericFunctions.apiRequest).not.toHaveBeenCalled();
+		expect(webhookFns.logHitlResponse).not.toHaveBeenCalled();
+		await result.afterResume?.();
+
 		expect(genericFunctions.apiRequest).toHaveBeenCalledWith('POST', 'answerCallbackQuery', {
 			callback_query_id: 'cbq-1',
 		});
@@ -302,6 +306,7 @@ describe('telegramSendAndWaitWebhook', () => {
 			text: 'Approve this?\n\n✅ Approved by Ada Lovelace',
 		});
 		expect(result).toEqual({
+			afterResume: expect.any(Function),
 			webhookResponse: '',
 			workflowData: [
 				[
@@ -381,7 +386,8 @@ describe('telegramSendAndWaitWebhook', () => {
 			'x-telegram-bot-api-secret-token': VALID_SECRET_TOKEN,
 		});
 
-		await telegramSendAndWaitWebhook.call(webhookFns);
+		const result = await telegramSendAndWaitWebhook.call(webhookFns);
+		await result.afterResume?.();
 
 		expect(genericFunctions.apiRequest).toHaveBeenCalledWith('POST', 'editMessageReplyMarkup', {
 			chat_id: 999,
@@ -406,7 +412,8 @@ describe('telegramSendAndWaitWebhook', () => {
 			'x-telegram-bot-api-secret-token': VALID_SECRET_TOKEN,
 		});
 
-		await telegramSendAndWaitWebhook.call(webhookFns);
+		const result = await telegramSendAndWaitWebhook.call(webhookFns);
+		await result.afterResume?.();
 
 		expect(webhookFns.logHitlResponse).toHaveBeenCalledWith({ approved: true, authorized: true });
 	});
@@ -426,7 +433,8 @@ describe('telegramSendAndWaitWebhook', () => {
 			'x-telegram-bot-api-secret-token': VALID_SECRET_TOKEN,
 		});
 
-		await telegramSendAndWaitWebhook.call(webhookFns);
+		const result = await telegramSendAndWaitWebhook.call(webhookFns);
+		await result.afterResume?.();
 
 		expect(webhookFns.logHitlResponse).toHaveBeenCalledWith({ approved: false, authorized: true });
 	});
@@ -485,7 +493,8 @@ describe('telegramSendAndWaitWebhook', () => {
 			'x-telegram-bot-api-secret-token': VALID_SECRET_TOKEN,
 		});
 
-		await telegramSendAndWaitWebhook.call(webhookFns);
+		const result = await telegramSendAndWaitWebhook.call(webhookFns);
+		await result.afterResume?.();
 
 		expect(genericFunctions.apiRequest).toHaveBeenCalledTimes(1); // ack only
 		expect(genericFunctions.apiRequest).toHaveBeenCalledWith('POST', 'answerCallbackQuery', {

@@ -79,7 +79,7 @@ export abstract class HitlInteractionWebhooks extends WaitingWebhooks {
 		}
 
 		if (
-			execution.status === 'running' ||
+			execution.status !== 'waiting' ||
 			// oxlint-disable-next-line typescript/no-deprecated
 			execution.finished ||
 			execution.data?.resultData?.error ||

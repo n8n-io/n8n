@@ -188,20 +188,23 @@ describe('SlackInteractionWebhooks', () => {
 		expect(slackInteractionWebhooks.getWebhookExecutionDataArgs).toBeNull();
 	});
 
-	it('responds 409 when the execution is already running', async () => {
-		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
-		const req = createRequest(reference);
-		const { res, status } = createResponse();
-		const execution = waitingExecutionWithNode('node-1');
-		execution.status = 'running';
-		executionPersistence.findSingleExecution.mockResolvedValue(execution);
+	it.each(['running', 'canceled', 'crashed', 'error', 'success', 'new', 'unknown'] as const)(
+		'responds 409 without resuming a %s execution',
+		async (executionStatus) => {
+			const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
+			const req = createRequest(reference);
+			const { res, status } = createResponse();
+			const execution = waitingExecutionWithNode('node-1');
+			execution.status = executionStatus;
+			executionPersistence.findSingleExecution.mockResolvedValue(execution);
 
-		const result = await slackInteractionWebhooks.executeWebhook(req, res);
+			const result = await slackInteractionWebhooks.executeWebhook(req, res);
 
-		expect(status).toHaveBeenCalledWith(409);
-		expect(result).toEqual({ noWebhookResponse: true });
-		expect(slackInteractionWebhooks.getWebhookExecutionDataArgs).toBeNull();
-	});
+			expect(status).toHaveBeenCalledWith(409);
+			expect(result).toEqual({ noWebhookResponse: true });
+			expect(slackInteractionWebhooks.getWebhookExecutionDataArgs).toBeNull();
+		},
+	);
 
 	it('responds 409 when the execution was parked at a node boundary', async () => {
 		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
