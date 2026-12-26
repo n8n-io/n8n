@@ -1,5 +1,6 @@
 import type { McpServerRequestOutcome, McpServerUrlTarget } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { McpObservability, type McpRequestTrace } from '@n8n/backend-services/observability';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	createIpRateLimit,
@@ -92,6 +93,7 @@ export class McpServerRuntimeController {
 		private readonly runtime: McpServerRuntimeService,
 		private readonly connections: McpServerConnectionRecorder,
 		private readonly metrics: McpServerRequestMetricsService,
+		private readonly observability: McpObservability,
 		private readonly logger: Logger,
 	) {}
 
@@ -106,13 +108,55 @@ export class McpServerRuntimeController {
 	}
 
 	private async serve(req: RuntimeRequest, res: Response, target: McpServerUrlTarget) {
-		const startedAt = Date.now();
 		const method = normalizeMcpMethod(req.body);
+		await this.traceRequest(req, res, target, method, async (requestTrace) => {
+			await this.answer(req, res, target, method, requestTrace);
+		});
+	}
+
+	/**
+	 * Every request gets one trace, also a refused request and a request that throws. A CORS
+	 * preflight gets none, because it is not a request of an MCP client to the server.
+	 */
+	private async traceRequest(
+		req: RuntimeRequest,
+		res: Response,
+		target: McpServerUrlTarget,
+		method: string,
+		answer: (requestTrace: McpRequestTrace) => Promise<void>,
+	) {
+		const requestTrace = this.observability.startRequest({
+			method,
+			httpMethod: req.method,
+			serverType: 'custom',
+			preview: target === 'preview',
+		});
+		let httpStatus = 500;
+		try {
+			await answer(requestTrace);
+			httpStatus = res.statusCode;
+		} finally {
+			requestTrace.end({
+				httpStatus,
+				clientDisconnected: res.destroyed && !res.writableFinished,
+			});
+		}
+	}
+
+	private async answer(
+		req: RuntimeRequest,
+		res: Response,
+		target: McpServerUrlTarget,
+		method: ReturnType<typeof normalizeMcpMethod>,
+		requestTrace: McpRequestTrace,
+	) {
+		const startedAt = Date.now();
 		const recordMetric = (
 			outcome: McpServerRequestOutcome,
 			serverId?: string,
 			rpcCode?: number,
 		) => {
+			requestTrace.setOutcome(outcome, rpcCode);
 			this.metrics.recordRequest({
 				method,
 				outcome,
@@ -130,6 +174,7 @@ export class McpServerRuntimeController {
 			return;
 		}
 		const { server } = lookup;
+		requestTrace.setServer(server);
 		const served: McpServerServed = { server, target };
 
 		const admitted = await this.runtime.admit(served, req);
@@ -162,6 +207,7 @@ export class McpServerRuntimeController {
 						onRpcErrorCode: (code) => {
 							rpc.errorCode ??= code;
 						},
+						requestTrace,
 					}),
 				{ legacy: 'stateless', onerror: (error) => this.logError(error) },
 			);
@@ -252,13 +298,19 @@ export class McpServerRuntimeController {
 
 	/** An unknown server, or one behind a flag that is off, answers 404 for every method. */
 	private async methodNotAllowed(req: RuntimeRequest, res: Response, target: McpServerUrlTarget) {
-		this.setCorsHeaders(res);
-		if (!(await this.resources.findServer(req.params.slug, target))) {
-			res.status(404).end();
-			return;
-		}
-		res.set('Allow', 'POST');
-		res.status(405).end();
+		await this.traceRequest(req, res, target, normalizeMcpMethod(req.body), async (trace) => {
+			this.setCorsHeaders(res);
+			const lookup = await this.resources.lookupServer(req.params.slug, target);
+			if (lookup.status !== 'found') {
+				trace.setOutcome(lookup.status);
+				res.status(404).end();
+				return;
+			}
+			trace.setServer(lookup.server);
+			trace.setOutcome('bad_request');
+			res.set('Allow', 'POST');
+			res.status(405).end();
+		});
 	}
 
 	private setCorsHeaders(res: Response) {

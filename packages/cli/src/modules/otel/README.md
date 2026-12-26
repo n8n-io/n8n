@@ -53,18 +53,26 @@ Only these tracers export spans:
 This route sends selected traces of n8n's own features to the Sentry project in
 `N8N_SENTRY_DSN`. n8n engineers read these traces. They do not go to the OpenTelemetry endpoint,
 and the OTel settings and `OTEL_*` variables of that export do not change the route.
-`OTEL_SDK_DISABLED=true`, or another registered OTel setup, turns the route off.
+`OTEL_SDK_DISABLED=true`, or another registered OTel setup, turns the traces off. The metrics
+continue.
 
 - The switch is `N8N_INTERNAL_SENTRY_TRACES_ENABLED`. It is off by default. A change needs a
   restart.
 - The route stops when Sentry error reporting stops.
+- The same switch turns on the metrics of `InternalMetrics`. The Sentry SDK sends them, because
+  Sentry does not accept metrics over OTLP. n8n does not sample them. A metric has the trace ID of
+  its MCP trace. n8n samples the traces, so Sentry does not have the trace of each metric.
+- A root span of the kind `SERVER` replaces the span that the Sentry SDK has for the same request,
+  so n8n does not send the span of the SDK. A request without a root span keeps the span of the
+  SDK. Examples are a rate-limited request, a CORS preflight, and each request while the route is
+  off.
 - A trace is complete when its first span ends. Then the rule of the source keeps or drops the
   whole trace. A child that starts later follows the same decision.
 - The sources are in `internal-sentry-sources.ts`. Each source has a tracer name and a rule that
   gets the finished trace.
 - The `n8n-mcp` rule is a draft for the MCP pilot to change. It keeps a trace with a failed span,
   a tool call of 5 seconds or longer, another request of 1 second or longer, and 5% of the other
-  traces.
+  traces. The span of a tool that still runs after the answer counts as failed.
 - The `n8n-mcp` rule does not know notification streams, and does not keep all custom MCP calls
   on the internal instance.
 - The route holds at most 10,000 spans of open traces, and at most 10,000 spans that wait for
@@ -80,10 +88,13 @@ Rules for a source:
 - Do not keep a span of the source active when you start a workflow or an agent. Add a span link
   instead.
 - Set the status to error for a failure. Leave it unset for a success.
-- For `n8n-mcp`, set `mcp.method.name` on the root span. The rule reads it.
+- For `n8n-mcp`, set `mcp.method.name` on the root span. The rule reads it. Create the spans with
+  `McpObservability` from `@n8n/backend-services/observability`, and take attribute names from
+  `MCP_ATTR`.
 - Put error details in span attributes. Sentry drops span events.
 - Limit the size of attribute values. The route does not limit it.
-- Do not set `server.address`, `sentry.release` or `sentry.environment`. The route sets them.
+- Do not set `server.address`, `n8n.instance.id`, `sentry.release` or `sentry.environment`. The
+  route sets them.
 - Do not record message content without approval.
 - Ask Governance & Observability before you add a source.
 

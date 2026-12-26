@@ -88,9 +88,12 @@ export class OtelSdk {
 	}
 
 	start(): void {
+		this.internalSentryTraces.startMetrics();
+
 		if (getBooleanFromEnv('OTEL_SDK_DISABLED')) {
 			this.logger.warn('OTEL_SDK_DISABLED is true, so n8n sends no OpenTelemetry spans');
 			this.warnAboutInternalTraces('OTEL_SDK_DISABLED is true');
+			this.keepInternalTracesOutOfOtherSetups();
 			return;
 		}
 
@@ -99,9 +102,7 @@ export class OtelSdk {
 				'Another OpenTelemetry setup is already registered, so n8n sends its spans there, ignores its own OpenTelemetry settings and sends no Microsoft Agent 365 spans to Microsoft',
 			);
 			this.warnAboutInternalTraces('Another OpenTelemetry setup is already registered');
-			applyTracerConfigurator(({ name }) => ({
-				enabled: INTERNAL_SENTRY_SOURCES.every(({ tracerName }) => tracerName !== name),
-			}));
+			this.keepInternalTracesOutOfOtherSetups();
 			return;
 		}
 
@@ -157,6 +158,12 @@ export class OtelSdk {
 				error: getErrorMessage(error),
 			});
 		}
+	}
+
+	private keepInternalTracesOutOfOtherSetups(): void {
+		applyTracerConfigurator(({ name }) => ({
+			enabled: INTERNAL_SENTRY_SOURCES.every(({ tracerName }) => tracerName !== name),
+		}));
 	}
 
 	private warnAboutInternalTraces(reason: string): void {

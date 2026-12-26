@@ -20,7 +20,10 @@ type InternalSentryRouteOptions = {
 	sources: InternalSentrySource[];
 	queue: Pick<TraceExportQueue, 'add' | 'forceFlush' | 'shutdown'>;
 	isActive: () => boolean;
-	spanAttributes: Attributes;
+	/** Runs inside the call that starts the root span. */
+	onTraceStart?: (root: ReadableSpan) => void;
+	/** Read for each span, because the instance ID can change after tracing starts. */
+	spanAttributes: () => Attributes;
 	logger: Logger;
 };
 
@@ -54,7 +57,7 @@ export class InternalSentryRoute implements SpanProcessor {
 		);
 		if (!source || !this.options.isActive()) return;
 
-		span.setAttributes(this.options.spanAttributes);
+		span.setAttributes(this.options.spanAttributes());
 		const parent = trace.getSpan(parentContext);
 		const held = (parent && this.traceOfSpan.get(parent)) ?? this.openTrace(source, span);
 		this.traceOfSpan.set(span, held);
@@ -85,6 +88,7 @@ export class InternalSentryRoute implements SpanProcessor {
 	private openTrace(source: InternalSentrySource, root: ReadableSpan): HeldTrace {
 		const held: HeldTrace = { source, root, spans: [], spanCount: 0, state: 'held' };
 		this.heldTraces.add(held);
+		this.options.onTraceStart?.(root);
 		return held;
 	}
 
