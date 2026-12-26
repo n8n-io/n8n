@@ -275,15 +275,21 @@ describe('planDebian', () => {
 		assert.equal(later.snapshot, '20261224T000000Z');
 	});
 
+	/** A snapshot where libc6 has a fix only on amd64, and git a fix on both platforms. */
+	const skewed = () => {
+		const gitEntry = ['git', { version: '1:2.47.3-0+deb13u2', fixed: ['1:2.47.3-0+deb13u2'] }];
+		return new Map([
+			[
+				'linux/amd64',
+				new Map([['libc6', { version: '2.41-12+deb13u7', fixed: ['2.41-12+deb13u7'] }], gitEntry]),
+			],
+			['linux/arm64', new Map([gitEntry])],
+		]);
+	};
+
 	it('leaves out an inherited package that the new snapshot does not have on each platform', () => {
 		const plan = debian({
-			available: new Map([
-				[
-					'linux/amd64',
-					new Map([['libc6', { version: '2.41-12+deb13u7', fixed: ['2.41-12+deb13u7'] }]]),
-				],
-				['linux/arm64', new Map()],
-			]),
+			available: skewed(),
 			baseFindings: [git, { ...libc, platforms: ['linux/amd64'] }],
 		});
 		assert.equal(plan.snapshot, '20261223T120000Z');
@@ -292,6 +298,21 @@ describe('planDebian', () => {
 			plan.waiting[0].reason,
 			/the snapshot 20261223T120000Z has no version with the fix/,
 		);
+		// The finding of libc6 stays: the list does not upgrade the package.
+		assert.deepEqual(
+			plan.fixes.map((f) => f.pkg),
+			['git'],
+		);
+	});
+
+	it('does not move the snapshot when a listed package has no version to pin in the new one', () => {
+		const plan = debian({
+			current: new Map([['libc6', '2.41-12+deb13u6']]),
+			available: skewed(),
+			baseFindings: [git, { ...libc, platforms: ['linux/amd64'] }],
+		});
+		assert.equal(plan.snapshot, '20261210T000000Z');
+		assert.equal(renderUpgrades(plan.upgrades, '='), 'libc6=2.41-12+deb13u6');
 	});
 });
 
