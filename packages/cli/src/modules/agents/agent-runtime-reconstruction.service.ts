@@ -917,11 +917,14 @@ export class AgentRuntimeReconstructionService {
 		const toolGuardrailsEnabled = await isHumanReviewEnabled(Container.get(AgentsConfig));
 		const guardrailWorkflowContext =
 			toolGuardrailsEnabled && hasWorkflowGuardrail(options.config)
-				? await this.buildWorkflowToolContext(
-						this.toolRunIdentity(options, backgroundTasksEnabled),
-						options.instrumentation?.configureToolAdditionalData,
-						options.user,
-					)
+				? {
+						...(await this.buildWorkflowToolContext(
+							this.toolRunIdentity(options, backgroundTasksEnabled),
+							options.instrumentation?.configureToolAdditionalData,
+							options.user,
+						)),
+						simulateGuardrailCheck: options.instrumentation?.simulateGuardrailCheck,
+					}
 				: undefined;
 		const guardrailApproval = toolGuardrailsEnabled
 			? buildToolGuardrailApprovalContext(options)

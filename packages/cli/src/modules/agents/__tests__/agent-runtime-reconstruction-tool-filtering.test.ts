@@ -385,6 +385,52 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 		expect(runtime.guardrailModelId).toBe('anthropic/claude-sonnet-5-5');
 	});
 
+	it.each(['top-level', 'sub-agent'] as const)(
+		'simulates the workflow guardrail checks of a %s runtime only when the run asks for it',
+		async (runtimeProfile) => {
+			vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(true);
+			const { service } = makeService({});
+			const simulateGuardrailCheck = vi.fn();
+			const configureToolAdditionalData = vi.fn();
+			type Params = Parameters<typeof service.reconstructFromResolvedSource>[0];
+			const reconstruct = async (instrumentation?: Params['instrumentation']) => {
+				buildFromJsonResolvingTools([]);
+				const { guardrailWorkflowContext } = await service.reconstructFromResolvedSource({
+					config: {
+						name: 'Agent',
+						model: 'anthropic/claude-sonnet-5-5',
+						instructions: 'Be helpful',
+						config: {
+							guardrails: { tools: [{ kind: 'workflow', id: 'g1', workflowId: 'wf-check' }] },
+						},
+					},
+					memoryOwnerAgentId: 'agent-1',
+					projectId,
+					credentialProvider: mock<AgentCredentialProvider>(),
+					toolDescriptors: {},
+					toolCodeByName: {},
+					skills: {},
+					runtimeProfile,
+					runType: 'test',
+					instrumentation,
+				});
+				return guardrailWorkflowContext;
+			};
+
+			expect(
+				await reconstruct({ configureToolAdditionalData, simulateGuardrailCheck }),
+			).toMatchObject({
+				instrumentToolAdditionalData: configureToolAdditionalData,
+				simulateGuardrailCheck,
+			});
+			// A live chat, and the Run of a held action, which builds the live runtime.
+			const live = await reconstruct();
+			expect(live).toMatchObject({ projectId });
+			expect(live?.simulateGuardrailCheck).toBeUndefined();
+			expect(live?.instrumentToolAdditionalData).toBeUndefined();
+		},
+	);
+
 	it('builds the guardrail model from a model that comes from outside the config', async () => {
 		vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(true);
 		const { service } = makeService({});
