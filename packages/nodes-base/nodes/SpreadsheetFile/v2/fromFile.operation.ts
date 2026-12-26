@@ -125,10 +125,12 @@ export async function execute(
 					columns: options.headerRow !== false,
 					relax_quotes: options.relaxQuotes,
 					onRecord: (record) => {
-						const filtered = options.includeEmptyCells
+						// Without a header row, records are arrays, where empty cells keep the columns in place
+						const keepEmptyCells = options.includeEmptyCells || Array.isArray(record);
+						const row = keepEmptyCells
 							? record
 							: Object.fromEntries(Object.entries(record).filter(([_key, value]) => value !== ''));
-						rows.push(filtered);
+						rows.push(row);
 					},
 				};
 				const parser = createCSVParser(csvOptions);
