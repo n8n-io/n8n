@@ -1,4 +1,3 @@
-import { AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH } from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE } from 'n8n-workflow';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -21,6 +20,7 @@ import userEvent from '@testing-library/user-event';
 import { flushPromises } from '@vue/test-utils';
 import {
 	AGENT_SKILL_INSTRUCTIONS_MAX_LENGTH,
+	AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH,
 	AGENT_SKILL_REFERENCE_MAX_COUNT,
 	type SkillDetail,
 	type SkillListItem,
@@ -28,7 +28,10 @@ import {
 
 import { RECOMMENDED_SKILLS } from '@/experiments/recommendedSkills/recommendedSkills';
 
-import AgentSkillModal, { type AgentSkillModalData } from '../components/AgentSkillModal.vue';
+import AgentSkillModal, {
+	type AgentSkillModalData,
+	type AttachableSkill,
+} from '../components/AgentSkillModal.vue';
 import type { AgentSkill } from '../types';
 import { AgentModalTestStub } from './utils/AgentModalTestStub';
 
@@ -224,6 +227,7 @@ const DropdownMenuStub = defineComponent({
 function renderModal({
 	onConfirm = vi.fn(),
 	onMove = vi.fn().mockResolvedValue({ moved: true }),
+	onAttach = vi.fn().mockResolvedValue(undefined),
 	skill,
 	skillId,
 	existingSkillNames,
@@ -322,6 +326,7 @@ function renderModal({
 				existingSkillNames,
 				onConfirm,
 				onMove,
+				onAttach,
 				...skillRefOptions,
 			},
 		},
@@ -506,6 +511,62 @@ describe('AgentSkillModal', () => {
 				instructions: 'Research',
 			},
 		});
+	});
+
+	it('allows an attached skill to keep its own name when its content changes', async () => {
+		getSkillDetail.mockResolvedValue(
+			makeDetail({ id: 'tone', name: 'Tone', scope: 'project', canEdit: true }),
+		);
+		const onConfirm = vi.fn();
+		const { getByTestId } = renderModal({
+			skill: { name: 'Tone', description: 'Writing style', instructions: 'Be brief.' },
+			skillId: 'tone',
+			skillRefsEnabled: true,
+			getAttachedSkills: () => [
+				{ id: 'tone', name: 'Tone' },
+				{ id: 'sql', name: 'SQL helper' },
+			],
+			onConfirm,
+			onRemove: vi.fn(),
+		});
+
+		await flushPromises();
+		await fireEvent.update(getByTestId('agent-skill-instructions-editor'), 'Be brief and clear.');
+		await fireEvent.click(getByTestId('agent-skill-create-save'));
+
+		expect(onConfirm).toHaveBeenCalledWith(
+			expect.objectContaining({
+				id: 'tone',
+				skill: expect.objectContaining({ name: 'Tone', instructions: 'Be brief and clear.' }),
+			}),
+		);
+	});
+
+	it('still rejects the name of another attached skill', async () => {
+		getSkillDetail.mockResolvedValue(
+			makeDetail({ id: 'tone', name: 'Tone', scope: 'project', canEdit: true }),
+		);
+		const onConfirm = vi.fn();
+		const { container, getByTestId } = renderModal({
+			skill: { name: 'Tone', description: 'Writing style', instructions: 'Be brief.' },
+			skillId: 'tone',
+			skillRefsEnabled: true,
+			getAttachedSkills: () => [
+				{ id: 'tone', name: 'Tone' },
+				{ id: 'sql', name: 'SQL helper' },
+			],
+			onConfirm,
+			onRemove: vi.fn(),
+		});
+
+		await flushPromises();
+		await fireEvent.update(getTitleInput(container), 'sql_helper');
+		await fireEvent.click(getByTestId('agent-skill-create-save'));
+
+		expect(onConfirm).not.toHaveBeenCalled();
+		expect(getByTestId('agent-skill-name-error')).toHaveTextContent(
+			'agents.builder.skills.validation.nameDuplicate',
+		);
 	});
 
 	it('shows the current names of mentioned workflows without a change to save', async () => {
@@ -1701,15 +1762,77 @@ describe('AgentSkillModal', () => {
 			await waitFor(() => expect(getTitleInput(document.body)).toHaveValue('New skill 3'));
 		});
 
-		it('opens a read-only preview from a row click and adds the skill from there', async () => {
+		it('allows attachment without edit access and keeps the skill read-only', async () => {
+			listAttachableSkills.mockResolvedValue([instanceSkill]);
+			getSkillDetail.mockResolvedValue(
+				makeDetail({ id: 'sql', name: 'SQL helper', scope: 'instance', canEdit: false }),
+			);
+			const onAttach = vi.fn();
+			const { findByTestId, queryByRole, findByRole } = renderModal({
+				skillRefsEnabled: true,
+				onAttach,
+				onRemove: vi.fn(),
+			});
+
+			await userEvent.click(await findByTestId('agent-skill-picker-row-open'));
+			await userEvent.click(
+				await findByRole('button', { name: 'agents.builder.skills.menu.addToThisAgent' }),
+			);
+
+			expect(onAttach).toHaveBeenCalledWith(instanceSkill);
+			expect(
+				queryByRole('button', { name: 'agents.builder.skills.editShared' }),
+			).not.toBeInTheDocument();
+			expect(await findByTestId('agent-skill-instructions-text')).toHaveTextContent('Instructions');
+		});
+
+		it.each([
+			{ agentId: 'a2', pinned: false, hiddenAgents: 0, warn: true },
+			{ agentId: 'a1', pinned: false, hiddenAgents: 0, warn: false },
+			{ agentId: 'a2', pinned: true, hiddenAgents: 0, warn: false },
+			{ agentId: 'a1', pinned: false, hiddenAgents: 1, warn: true },
+		])(
+			'warns before edits that can affect other drafts ($agentId, pinned $pinned, hidden $hiddenAgents)',
+			async ({ agentId, pinned, hiddenAgents, warn }) => {
+				listAttachableSkills.mockResolvedValue([projectSkill]);
+				getSkillDetail.mockResolvedValue({
+					...makeDetail({ id: 'tone', name: 'Support tone', scope: 'project' }),
+					usedBy: {
+						drafts: [{ agentId, agentName: 'Support', projectId: 'p1', version: 1, pinned }],
+						pins: [{ agentId: 'a3', agentName: 'Billing', projectId: 'p1', version: 1 }],
+						hiddenAgents,
+					},
+				});
+				const { findByTestId, findByRole, queryByText } = renderModal({
+					skillRefsEnabled: true,
+					onAttach: vi.fn(),
+					onRemove: vi.fn(),
+				});
+
+				await userEvent.click(await findByTestId('agent-skill-picker-row-open'));
+				const edit = await findByRole('button', { name: 'agents.builder.skills.editShared' });
+				const warning = 'agents.builder.skills.notice.sharedSave';
+				expect(queryByText(warning)).not.toBeInTheDocument();
+
+				await userEvent.click(edit);
+
+				if (warn) expect(queryByText(warning)).toBeVisible();
+				else expect(queryByText(warning)).not.toBeInTheDocument();
+			},
+		);
+
+		it('previews a skill before attachment and lets the user edit it in place', async () => {
 			listAttachableSkills.mockResolvedValue([projectSkill, instanceSkill]);
 			getSkillDetail.mockResolvedValue(
 				makeDetail({ id: 'sql', name: 'SQL helper', scope: 'instance', canEdit: true }),
 			);
-			const onAttach = vi.fn();
+			const onAttach = vi.fn().mockResolvedValue(undefined);
+			const onConfirm = vi.fn();
 			const { findAllByTestId, findByTestId, getByTestId, queryByTestId } = renderModal({
 				skillRefsEnabled: true,
 				onAttach,
+				onConfirm,
+				onRemove: vi.fn(),
 			});
 
 			await fireEvent.click((await findAllByTestId('agent-skill-picker-row-open'))[1]);
@@ -1717,55 +1840,182 @@ describe('AgentSkillModal', () => {
 			expect(await findByTestId('agent-skill-preview')).toBeInTheDocument();
 			expect(getSkillDetail).toHaveBeenCalledWith(expect.anything(), 'sql');
 			expect(getByTestId('agent-skill-instructions-text')).toHaveTextContent('Instructions');
-			expect(queryByTestId('agent-skill-instructions-editor')).not.toBeInTheDocument();
-			expect(getByTestId('agent-skill-footer-hint')).toHaveTextContent(
-				'agents.builder.skills.hint.addToEdit',
-			);
-			expect(queryByTestId('agent-skill-name-input')).not.toBeInTheDocument();
-			expect(queryByTestId('agent-skill-add-reference')).not.toBeInTheDocument();
 			expect(queryByTestId('agent-skill-create-save')).not.toBeInTheDocument();
-			expect(queryByTestId('agent-skill-menu-attach')).not.toBeInTheDocument();
-			expect(onAttach).not.toHaveBeenCalled();
+			expect(queryByTestId('agent-skill-attachment-switch')).not.toBeInTheDocument();
+			expect(getByTestId('agent-skill-scope-badge')).toBeInTheDocument();
+			expect(queryByTestId('agent-skill-menu-change-scope')).not.toBeInTheDocument();
+			expect(queryByTestId('agent-skill-menu-move')).not.toBeInTheDocument();
 
-			await fireEvent.click(getByTestId('agent-skill-preview-add'));
+			await userEvent.click(
+				screen.getByRole('button', { name: 'agents.builder.skills.menu.addToThisAgent' }),
+			);
 
-			expect(onAttach).toHaveBeenCalledWith(instanceSkill);
+			await waitFor(() => expect(onAttach).toHaveBeenCalledWith(instanceSkill));
+			expect(onConfirm).not.toHaveBeenCalled();
 			expect(uiStore.closeModal).not.toHaveBeenCalled();
-			expect(queryByTestId('agent-skill-preview')).not.toBeInTheDocument();
-			expect(getByTestId('agent-skill-picker')).toBeVisible();
+			expect(getByTestId('agent-skill-attachment-switch')).toHaveAttribute('data-state', 'checked');
+			expect(getByTestId('agent-skill-preview')).toBeVisible();
+
+			await userEvent.click(
+				screen.getByRole('button', { name: 'agents.builder.skills.editShared' }),
+			);
+			expect(getTitleInput(document.body)).toHaveValue('SQL helper');
+			expect(getByTestId('agent-skill-create-save')).toBeDisabled();
+			await fireEvent.update(getByTestId('agent-skill-instructions-editor'), 'Write safer SQL.');
+			await fireEvent.click(getByTestId('agent-skill-create-save'));
+
+			expect(onConfirm).toHaveBeenCalledWith({
+				id: 'sql',
+				skill: {
+					name: 'SQL helper',
+					description: 'SQL helper description',
+					instructions: 'Write safer SQL.',
+				},
+				baseSkillHash: 'hash',
+			});
 		});
 
-		it('offers to remove an attached skill from its preview', async () => {
+		it('allows an attached picker preview to keep its own name', async () => {
+			listAttachableSkills.mockResolvedValue([projectSkill]);
+			getSkillDetail.mockResolvedValue(
+				makeDetail({ id: 'tone', name: 'Support tone', scope: 'project', canEdit: true }),
+			);
+			const onConfirm = vi.fn();
+			const { findByTestId, getByTestId } = renderModal({
+				skillRefsEnabled: true,
+				getAttachedSkills: () => [{ id: 'tone', name: 'Support tone' }],
+				onAttach: vi.fn(),
+				onRemove: vi.fn(),
+				onConfirm,
+			});
+
+			await fireEvent.click(await findByTestId('agent-skill-picker-row-open'));
+			await findByTestId('agent-skill-preview');
+			await userEvent.click(
+				screen.getByRole('button', { name: 'agents.builder.skills.editShared' }),
+			);
+			await fireEvent.update(getByTestId('agent-skill-instructions-editor'), 'Be brief and clear.');
+			await fireEvent.click(getByTestId('agent-skill-create-save'));
+
+			expect(onConfirm).toHaveBeenCalledWith(
+				expect.objectContaining({
+					id: 'tone',
+					skill: expect.objectContaining({
+						name: 'Support tone',
+						instructions: 'Be brief and clear.',
+					}),
+				}),
+			);
+		});
+
+		it('detaches and reattaches a skill without closing its editor', async () => {
 			listAttachableSkills.mockResolvedValue([projectSkill]);
 			getSkillDetail.mockResolvedValue(
 				makeDetail({ id: 'tone', name: 'Support tone', scope: 'project' }),
 			);
-			const onRemove = vi.fn();
+			const attached = ref([{ id: 'tone', name: 'Support tone' }]);
+			const onAttach = vi.fn().mockImplementation(async () => {
+				attached.value = [{ id: 'tone', name: 'Support tone' }];
+			});
+			const onRemove = vi.fn().mockImplementation(() => {
+				attached.value = [];
+			});
 			const { findByTestId, getByTestId, queryByTestId } = renderModal({
 				skillRefsEnabled: true,
-				getAttachedSkills: () => [{ id: 'tone', name: 'Support tone' }],
-				onAttach: vi.fn(),
+				getAttachedSkills: () => attached.value,
+				onAttach,
 				onRemove,
 			});
 
 			await fireEvent.click(await findByTestId('agent-skill-picker-row-open'));
 			await findByTestId('agent-skill-preview');
 
-			expect(queryByTestId('agent-skill-preview-add')).not.toBeInTheDocument();
+			const attachment = getByTestId('agent-skill-attachment-switch');
+			expect(attachment).toHaveAttribute('data-state', 'checked');
+			expect(queryByTestId('agent-skill-remove')).not.toBeInTheDocument();
 			expect(queryByTestId('agent-skill-footer-hint')).not.toBeInTheDocument();
-			await fireEvent.click(getByTestId('agent-skill-remove'));
+			await fireEvent.click(attachment);
 
-			expect(onRemove).toHaveBeenCalledWith('tone');
+			await waitFor(() => expect(onRemove).toHaveBeenCalledWith('tone'));
 			expect(uiStore.closeModal).not.toHaveBeenCalled();
-			expect(queryByTestId('agent-skill-preview')).not.toBeInTheDocument();
-			expect(getByTestId('agent-skill-picker')).toBeVisible();
+			expect(
+				screen.getByRole('button', { name: 'agents.builder.skills.menu.addToThisAgent' }),
+			).toBeEnabled();
+			expect(getByTestId('agent-skill-preview')).toBeVisible();
+
+			await fireEvent.click(
+				screen.getByRole('button', { name: 'agents.builder.skills.menu.addToThisAgent' }),
+			);
+			await waitFor(() => expect(onAttach).toHaveBeenCalledWith(projectSkill));
+			expect(getByTestId('agent-skill-attachment-switch')).toHaveAttribute('data-state', 'checked');
+
+			attached.value = [];
+			await waitFor(() =>
+				expect(queryByTestId('agent-skill-attachment-switch')).not.toBeInTheDocument(),
+			);
 		});
 
-		it('returns from the preview to the picker', async () => {
-			listAttachableSkills.mockResolvedValue([projectSkill]);
-			getSkillDetail.mockResolvedValue(
-				makeDetail({ id: 'tone', name: 'Support tone', scope: 'project' }),
+		it('does not apply a slow attach result to the next previewed skill', async () => {
+			listAttachableSkills.mockResolvedValue([projectSkill, instanceSkill]);
+			getSkillDetail.mockImplementation(async (_context, id: string) =>
+				makeDetail({
+					id,
+					name: id === 'tone' ? 'Support tone' : 'SQL helper',
+					scope: id === 'tone' ? 'project' : 'instance',
+					canEdit: true,
+				}),
 			);
+			let finishAttach: () => void = () => {};
+			const onAttach = vi.fn(async (skill: AttachableSkill) => {
+				if (skill.id === 'tone') {
+					await new Promise<void>((resolve) => (finishAttach = resolve));
+				}
+			});
+			const onRemove = vi.fn();
+			const { findAllByTestId, findByTestId, getByTestId } = renderModal({
+				skillRefsEnabled: true,
+				onAttach,
+				onRemove,
+			});
+
+			await userEvent.click((await findAllByTestId('agent-skill-picker-row-open'))[0]);
+			await findByTestId('agent-skill-preview');
+			await userEvent.click(
+				screen.getByRole('button', { name: 'agents.builder.skills.editShared' }),
+			);
+			await userEvent.click(getByTestId('agent-skill-attachment-switch'));
+			expect(onAttach).toHaveBeenCalledWith(projectSkill);
+			await userEvent.click(getByTestId('agent-modal-back'));
+			await userEvent.click((await findAllByTestId('agent-skill-picker-row-open'))[1]);
+			await findByTestId('agent-skill-preview');
+			expect(getByTestId('agent-skill-description-text')).toHaveTextContent(
+				'SQL helper description',
+			);
+
+			finishAttach();
+			await flushPromises();
+
+			expect(
+				screen.getByRole('button', { name: 'agents.builder.skills.menu.addToThisAgent' }),
+			).toBeEnabled();
+			await userEvent.click(
+				screen.getByRole('button', { name: 'agents.builder.skills.menu.addToThisAgent' }),
+			);
+			await waitFor(() => expect(onAttach).toHaveBeenCalledWith(instanceSkill));
+			expect(onRemove).not.toHaveBeenCalled();
+		});
+
+		it('returns from the preview to the picker with an empty create form', async () => {
+			listAttachableSkills.mockResolvedValue([projectSkill]);
+			getSkillDetail.mockResolvedValue({
+				...makeDetail({ id: 'tone', name: 'Support tone', scope: 'project' }),
+				skill: {
+					name: 'Support tone',
+					description: 'Support tone description',
+					instructions: 'Instructions',
+					references: [{ path: 'references/old.md', content: 'Old reference' }],
+				},
+			});
 			const { findByTestId, getByTestId, queryByTestId } = renderModal({
 				skillRefsEnabled: true,
 				onAttach: vi.fn(),
@@ -1777,6 +2027,16 @@ describe('AgentSkillModal', () => {
 
 			expect(queryByTestId('agent-skill-preview')).not.toBeInTheDocument();
 			expect(getByTestId('agent-skill-picker')).toBeVisible();
+
+			await userEvent.click(getByTestId('agent-skill-picker-create'));
+			await userEvent.click(getByTestId('agent-skill-add-manually'));
+
+			expect(getTitleInput(document.body)).toHaveValue('New skill');
+			expect(getByTestId('agent-skill-description-input').querySelector('input')).toHaveValue('');
+			expect(getByTestId('agent-skill-instructions-editor')).toHaveValue('');
+			expect(
+				queryByTestId('agent-skill-reference-nav-item-references-old-md'),
+			).not.toBeInTheDocument();
 		});
 
 		describe('workflows outside the agent project', () => {
@@ -1805,9 +2065,10 @@ describe('AgentSkillModal', () => {
 				listAttachableSkills.mockResolvedValue([projectSkill]);
 				getSkillDetail.mockResolvedValue(mentioningDetail());
 				getAgentSkillWorkflowAccess.mockResolvedValue({ outsideProjectWorkflowIds: ['wf2'] });
-				const { findByTestId, findAllByTestId, getByTestId } = renderModal({
+				const { findByTestId, findAllByTestId } = renderModal({
 					skillRefsEnabled: true,
 					onAttach: vi.fn(),
+					onRemove: vi.fn(),
 				});
 
 				await fireEvent.click(await findByTestId('agent-skill-picker-row-open'));
@@ -1824,7 +2085,9 @@ describe('AgentSkillModal', () => {
 					'a1',
 					'tone',
 				);
-				expect(getByTestId('agent-skill-preview-add')).toBeEnabled();
+				expect(
+					screen.getByRole('button', { name: 'agents.builder.skills.menu.addToThisAgent' }),
+				).toBeEnabled();
 			});
 
 			it('does not ask for the workflows outside the project while the flag is off', async () => {
@@ -2050,7 +2313,7 @@ describe('AgentSkillModal', () => {
 				onRemove: vi.fn(),
 			});
 
-			await findByTestId('agent-skill-menu-attach');
+			await findByTestId('agent-skill-attachment-switch');
 			await vi.waitFor(() =>
 				expect(showError).toHaveBeenCalledWith(error, 'agents.builder.skills.accessError'),
 			);
@@ -2139,17 +2402,18 @@ describe('AgentSkillModal', () => {
 				onRemove,
 			});
 
-			expect(await findByTestId('agent-skill-footer-hint')).toHaveTextContent(
-				'agents.builder.skills.hint.readOnly.instance',
+			expect(queryByTestId('agent-skill-footer-hint')).not.toBeInTheDocument();
+			expect(await findByTestId('agent-skill-description-text')).toHaveTextContent('Use for SQL');
+			expect(getByTestId('agent-skill-read-only-callout')).toHaveTextContent(
+				'agents.builder.skills.notice.readOnly.instance',
 			);
-			expect(getByTestId('agent-skill-description-text')).toHaveTextContent('Use for SQL');
 			expect(queryByTestId('agent-skill-description-input')).not.toBeInTheDocument();
 			expect(getSkillDetail).toHaveBeenCalledWith(expect.anything(), 'sql');
 			expect(queryByTestId('agent-skill-name-input')).not.toBeInTheDocument();
 			expect(queryByTestId('agent-skill-create-save')).not.toBeInTheDocument();
 			expect(queryByTestId('agent-skill-add-reference')).not.toBeInTheDocument();
 
-			await fireEvent.click(getByTestId('agent-skill-menu-attach'));
+			await fireEvent.click(getByTestId('agent-skill-attachment-switch'));
 			expect(onRemove).toHaveBeenCalledWith('sql');
 		});
 
@@ -2354,7 +2618,7 @@ describe('AgentSkillModal', () => {
 			expect(getByTestId('agent-skill-description-text')).toHaveTextContent('Use for replies');
 			expect(queryByTestId('agent-skill-name-input')).not.toBeInTheDocument();
 			expect(queryByTestId('agent-skill-create-save')).not.toBeInTheDocument();
-			expect(getByTestId('agent-skill-menu-attach')).toBeInTheDocument();
+			expect(getByTestId('agent-skill-attachment-switch')).toBeInTheDocument();
 
 			await fireEvent.click(getByTestId('agent-skill-use-latest'));
 
@@ -3060,6 +3324,7 @@ describe('AgentSkillModal from Settings', () => {
 				skillRefsEnabled: true,
 				onAttach,
 				getAttachedSkills: () => [{ id: sharedSkill.id, name: sharedSkill.name }],
+				onRemove: vi.fn(),
 				...options,
 			});
 			return { ...view, listSkills, onAttach };
@@ -3084,7 +3349,7 @@ describe('AgentSkillModal from Settings', () => {
 			expect(onAttach).toHaveBeenCalledWith(serverSkill);
 		});
 
-		it('does not tell the user to add a skill to edit it', async () => {
+		it('lets the user edit a skill before adding it to a server', async () => {
 			getSkillDetail.mockResolvedValue(
 				makeDetail({ id: 'tone', name: 'Support tone', scope: 'project', canEdit: true }),
 			);
@@ -3093,7 +3358,17 @@ describe('AgentSkillModal from Settings', () => {
 			await fireEvent.click((await findAllByTestId('agent-skill-picker-row-open'))[0]);
 
 			expect(await findByTestId('agent-skill-preview')).toBeInTheDocument();
-			expect(getByTestId('agent-skill-preview-add')).toBeInTheDocument();
+			expect(
+				screen.getByRole('button', { name: 'agents.builder.skills.attachment.mcpServer' }),
+			).toBeEnabled();
+			await userEvent.click(
+				screen.getByRole('button', { name: 'agents.builder.skills.editShared' }),
+			);
+			expect(getByTestId('agent-skill-instructions-editor')).toBeInTheDocument();
+			expect(getByTestId('agent-skill-create-save')).toBeInTheDocument();
+			expect(getByTestId('agent-skill-attachment-switch')).toHaveAccessibleName(
+				'agents.builder.skills.attachment.mcpServer',
+			);
 			expect(queryByTestId('agent-skill-footer-hint')).not.toBeInTheDocument();
 		});
 
@@ -3684,7 +3959,29 @@ describe('header and footer', () => {
 		await waitFor(() => expect(getByTestId('agent-skill-menu-mcp')).not.toBeDisabled());
 	});
 
-	it('detaches a hub skill with the agent toggle in the header menu', async () => {
+	it('uses the live attachment list when an agent draft changes with the skill editor open', async () => {
+		getSkillDetail.mockResolvedValue(
+			makeDetail({ id: 'tone', name: 'Tone', scope: 'project', canEdit: true }),
+		);
+		const attached = ref([{ id: 'tone', name: 'Tone' }]);
+		const { findByTestId } = renderModal({
+			skillRefsEnabled: true,
+			skill: savedSkill,
+			skillId: 'tone',
+			onRemove: vi.fn(),
+			getAttachedSkills: () => attached.value,
+		});
+
+		const attachment = await findByTestId('agent-skill-attachment-switch');
+		expect(attachment).toBeChecked();
+		attached.value = [];
+		await waitFor(() => expect(attachment).not.toBeChecked());
+	});
+
+	it('detaches a hub skill with the header switch and keeps the editor open', async () => {
+		getSkillDetail.mockResolvedValue(
+			makeDetail({ id: 'tone', name: 'Tone', scope: 'project', canEdit: true }),
+		);
 		const onRemove = vi.fn();
 		const { getByTestId, findByRole, queryByTestId } = renderModal({
 			realMenu: true,
@@ -3695,23 +3992,72 @@ describe('header and footer', () => {
 			onRemove,
 		});
 
-		await userEvent.click(getByTestId('agent-skill-header-menu'));
-		const toggle = await findByRole('menuitemcheckbox', {
-			name: 'agents.builder.skills.menu.addToAgent Darwin',
+		const attachment = await findByRole('switch', {
+			name: 'agents.builder.skills.menu.addToThisAgent',
 		});
-		expect(toggle).toHaveTextContent('agents.builder.skills.menu.addToAgent');
-		expect(toggle).toHaveAttribute('role', 'menuitemcheckbox');
-		expect(toggle).toBeChecked();
-		expect(within(toggle).getByRole('switch', { hidden: true })).toBeChecked();
+		expect(attachment).toBeChecked();
+		expect(attachment.closest('header')).not.toBeNull();
+		expect(attachment.closest('footer')).toBeNull();
 		expect(queryByTestId('agent-skill-remove')).not.toBeInTheDocument();
-		// The skill is attached to this agent, so the builder cannot delete it.
+		await flushPromises();
+		await userEvent.click(getByTestId('agent-skill-header-menu'));
 		expect(
-			await findByRole('menuitem', { name: 'agents.builder.skills.menu.delete' }),
-		).toHaveAttribute('aria-disabled', 'true');
+			screen.queryByRole('menuitem', { name: 'agents.builder.skills.menu.delete' }),
+		).not.toBeInTheDocument();
+		await userEvent.keyboard('{Escape}');
 
-		await userEvent.click(toggle);
+		await userEvent.click(attachment);
 
 		expect(onRemove).toHaveBeenCalledWith('tone');
+		expect(queryByTestId('agent-skill-preview')).not.toBeInTheDocument();
+		expect(getByTestId('agent-skill-create-save')).toBeInTheDocument();
+		expect(mockedStore(useUIStore).closeModal).not.toHaveBeenCalled();
+	});
+
+	it('lists the agents and workflows of the skill under Dependencies', async () => {
+		const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+		const { getByTestId, queryByTestId } = renderModal({
+			skill: {
+				...savedSkill,
+				instructions: 'Use [Send invoice](n8n://workflow/wf-1) to bill the user.',
+			},
+			skillId: 'tone',
+			settings: {
+				...settings,
+				usedBy: {
+					drafts: [
+						{ agentId: 'a1', agentName: 'Billing bot', projectId: 'p1', version: 1, pinned: false },
+					],
+					pins: [{ agentId: 'a1', agentName: 'Billing bot', projectId: 'p1', version: 1 }],
+					hiddenAgents: 2,
+				},
+			},
+		});
+
+		expect(getByTestId('agent-skill-menu-dependencies')).toBeInTheDocument();
+		// A draft and a published version of the same agent show once.
+		expect(getByTestId('agent-skill-dependency-agentUsage-a1')).toHaveTextContent('Billing bot');
+		expect(getByTestId('agent-skill-dependency-workflowCall-wf-1')).toHaveTextContent(
+			'Send invoice',
+		);
+		expect(queryByTestId('agent-skill-dependency-agentUsage-a2')).not.toBeInTheDocument();
+
+		await userEvent.click(getByTestId('agent-skill-dependency-workflowCall-wf-1'));
+		expect(resolveRoute).toHaveBeenCalledWith(
+			expect.objectContaining({ params: { workflowId: 'wf-1' } }),
+		);
+		expect(open).toHaveBeenCalledWith('/settings/context/skills', '_blank');
+		open.mockRestore();
+	});
+
+	it('hides Dependencies when no agent or workflow relates to the skill', () => {
+		const { queryByTestId } = renderModal({
+			skill: savedSkill,
+			skillId: 'tone',
+			settings: { ...settings, usedBy: { drafts: [], pins: [], hiddenAgents: 0 } },
+		});
+
+		expect(queryByTestId('agent-skill-menu-dependencies')).not.toBeInTheDocument();
 	});
 
 	it('deletes a skill from the header menu in Settings', async () => {
@@ -3722,7 +4068,7 @@ describe('header and footer', () => {
 			settings: { ...settings, onDelete },
 		});
 
-		expect(queryByTestId('agent-skill-menu-attach')).not.toBeInTheDocument();
+		expect(queryByTestId('agent-skill-attachment-switch')).not.toBeInTheDocument();
 		await userEvent.click(getByTestId('agent-skill-menu-delete'));
 
 		expect(onDelete).toHaveBeenCalledWith('tone');
@@ -3915,6 +4261,36 @@ describe('Versions panel', () => {
 
 		expect(queryByTestId('agent-skill-viewing-version')).not.toBeInTheDocument();
 		expect(await findByTestId('agent-skill-instructions-editor')).toBeInTheDocument();
+	});
+
+	it('uses the current skill hash to restore and then edit a detached skill', async () => {
+		getSkillDetail.mockResolvedValue(makeDetail({ id: 'tone', name: 'Tone', scope: 'project' }));
+		const onConfirm = vi.fn().mockResolvedValue({
+			saved: true,
+			skillId: 'tone',
+			skillHash: 'restored-hash',
+		});
+		const { findByTestId, getByTestId } = renderModal({
+			skill: latest,
+			skillId: 'tone',
+			skillRefsEnabled: true,
+			getAttachedSkills: () => [],
+			onConfirm,
+			onRemove: vi.fn(),
+			latestVersion: 2,
+		});
+
+		await userEvent.click(await findByTestId('agent-skill-versions-button'));
+		await userEvent.click(await findVersionRow(1));
+		await userEvent.click(await findByTestId('agent-skill-version-restore'));
+		expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ baseSkillHash: 'hash' }));
+
+		const input = getByTestId('agent-skill-description-input').querySelector('input')!;
+		await userEvent.type(input, ' revised');
+		await userEvent.click(getByTestId('agent-skill-create-save'));
+		expect(onConfirm).toHaveBeenLastCalledWith(
+			expect.objectContaining({ baseSkillHash: 'restored-hash' }),
+		);
 	});
 
 	it('saves an older version as a new version and keeps the editor open on it', async () => {

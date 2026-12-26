@@ -13,6 +13,7 @@ import {
 	AGENT_TOOL_CONFIG_MODAL_KEY,
 } from '../constants';
 import { useAgentCapabilitiesActions } from '../composables/useAgentCapabilitiesActions';
+import type { AutosaveResult } from '../composables/useAgentConfigAutosave';
 import {
 	createAgentSkill,
 	getSkillDetail,
@@ -28,6 +29,7 @@ import {
 	type SkillVersionDetail,
 } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
+import { saveSkill } from '@/features/settings/context/skills.api';
 import type {
 	AgentJsonConfig,
 	AgentJsonMcpServerConfig,
@@ -53,6 +55,8 @@ const { showErrorSpy, showMessageSpy } = vi.hoisted(() => ({
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError: showErrorSpy, showMessage: showMessageSpy }),
 }));
+
+vi.mock('@/features/settings/context/skills.api', () => ({ saveSkill: vi.fn() }));
 
 vi.mock('../composables/useAgentApi', () => ({
 	createAgentSkill: vi.fn(),
@@ -83,7 +87,7 @@ function setup(
 	overrides: {
 		supportsToolApproval?: boolean;
 		ensureAgentPersisted?: () => Promise<void>;
-		flushConfigSave?: () => Promise<unknown>;
+		flushConfigSave?: () => Promise<AutosaveResult>;
 		beforeAgentMutation?: () => Promise<void>;
 		refreshAgentAfterMutation?: (projectId: string, agentId: string) => Promise<boolean>;
 		agent?: Ref<AgentResource | null>;
@@ -786,6 +790,7 @@ type SkillModalData = {
 		availableTo?: 'project' | 'instance';
 		method?: 'manual' | 'upload';
 		telemetry?: SkillTelemetryContext;
+		baseSkillHash?: string;
 	}) => unknown;
 	onAttach?: (skill: SkillListItem) => Promise<void>;
 	onRemove?: (skillId: string) => void;
@@ -1249,13 +1254,27 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		};
 	}
 
-	async function setupHub({ flushConfigSave }: { flushConfigSave?: () => Promise<unknown> } = {}) {
+	async function setupHub({
+		flushConfigSave,
+		beforeAgentMutation,
+		refreshAgentAfterMutation,
+	}: {
+		flushConfigSave?: () => Promise<AutosaveResult>;
+		beforeAgentMutation?: () => Promise<void>;
+		refreshAgentAfterMutation?: (projectId: string, agentId: string) => Promise<boolean>;
+	} = {}) {
 		const agent = ref<AgentResource | null>({
 			id: 'agent-1',
 			skills: { tone: supportTone },
 			skillHashes: { tone: 'hash-tone' },
 		} as unknown as AgentResource);
-		const result = setup({ agent, agentId: ref('agent-1'), flushConfigSave });
+		const result = setup({
+			agent,
+			agentId: ref('agent-1'),
+			flushConfigSave,
+			beforeAgentMutation,
+			refreshAgentAfterMutation,
+		});
 		result.localConfig.value = makeConfig({ skills: [{ type: 'skill', id: 'tone' }] });
 		await result.actions.onOpenAddSkillModal();
 		const modalData = result.uiStore.modalsById[AGENT_SKILL_MODAL_KEY]
@@ -1400,6 +1419,139 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		expect(result).toEqual({ saved: true, skillId: 'skill_new' });
 	});
 
+	it.each(['latest', 'pinned', 'unattached'] as const)(
+		'saves a shared skill and updates only drafts that follow it (%s)',
+		async (attachment) => {
+			const events: string[] = [];
+			const updated = { ...sqlHelper, instructions: 'Write safer SQL.' };
+			const beforeAgentMutation = vi.fn(async () => {
+				events.push('flush');
+			});
+			vi.mocked(saveSkill).mockImplementation(async () => {
+				events.push('save');
+				return {
+					id: 'sql',
+					versionId: 'skill-version-2',
+					version: 2,
+					created: true,
+					skill: updated,
+					skillHash: 'hash-new',
+				};
+			});
+			const refreshAgentAfterMutation = vi.fn(async () => {
+				events.push('refresh');
+				return true;
+			});
+			const { modalData, agent, localConfig, actions } = await setupHub({
+				beforeAgentMutation,
+				refreshAgentAfterMutation,
+			});
+
+			if (attachment !== 'unattached') {
+				localConfig.value = makeConfig({
+					skills: [
+						{
+							type: 'skill',
+							id: 'sql',
+							...(attachment === 'pinned' ? { versionId: 'v1' } : {}),
+						},
+					],
+				});
+				if (!agent.value) throw new Error('Expected an agent');
+				agent.value.skills = { sql: sqlHelper };
+				agent.value.skillHashes = { sql: 'hash-old' };
+			}
+			const result = await modalData.onConfirm({
+				id: 'sql',
+				skill: updated,
+				baseSkillHash: 'hash-old',
+			});
+
+			expect(events).toEqual(['flush', 'save', 'refresh']);
+			expect(saveSkill).toHaveBeenCalledWith(expect.anything(), 'sql', {
+				...updated,
+				references: [],
+				baseSkillHash: 'hash-old',
+			});
+			expect(result).toEqual({ saved: true, skillId: 'sql', skillHash: 'hash-new' });
+			if (attachment === 'unattached') {
+				expect(agent.value?.skills.sql).toBeUndefined();
+				expect(actions.appliedSkills.value).toEqual([{ id: 'tone', skill: supportTone }]);
+			} else if (attachment === 'pinned') {
+				expect(actions.appliedSkills.value).toEqual([{ id: 'sql', skill: sqlHelper }]);
+				expect(agent.value?.skillHashes?.sql).toBe('hash-old');
+			} else {
+				expect(actions.appliedSkills.value).toEqual([{ id: 'sql', skill: updated }]);
+				expect(agent.value?.skillHashes?.sql).toBe('hash-new');
+			}
+			expect(createAgentSkill).not.toHaveBeenCalled();
+		},
+	);
+
+	it('does not save or refresh a preview when flushing agent edits fails', async () => {
+		const updated = { ...sqlHelper, instructions: 'Write safer SQL.' };
+		const beforeAgentMutation = vi.fn().mockRejectedValue(new Error('flush failed'));
+		const refreshAgentAfterMutation = vi.fn().mockResolvedValue(true);
+		vi.mocked(saveSkill).mockResolvedValue({
+			id: 'sql',
+			versionId: 'skill-version-2',
+			version: 2,
+			created: true,
+			skill: updated,
+			skillHash: 'hash-new',
+		});
+		const { modalData, agent } = await setupHub({
+			beforeAgentMutation,
+			refreshAgentAfterMutation,
+		});
+
+		const result = await modalData.onConfirm({
+			id: 'sql',
+			skill: updated,
+			baseSkillHash: 'hash-old',
+		});
+
+		expect(result).toEqual({ saved: false });
+		expect(saveSkill).not.toHaveBeenCalled();
+		expect(refreshAgentAfterMutation).not.toHaveBeenCalled();
+		expect(agent.value?.skills.sql).toBeUndefined();
+		expect(showErrorSpy).not.toHaveBeenCalled();
+		expect(showMessageSpy).not.toHaveBeenCalled();
+	});
+
+	it('drops a preview save when the agent changes during the flush', async () => {
+		let releaseFlush: () => void = () => {};
+		const flushing = new Promise<void>((resolve) => {
+			releaseFlush = resolve;
+		});
+		const beforeAgentMutation = vi.fn(async () => await flushing);
+		const refreshAgentAfterMutation = vi.fn().mockResolvedValue(true);
+		const updated = { ...sqlHelper, instructions: 'Write safer SQL.' };
+		vi.mocked(saveSkill).mockResolvedValue({
+			id: 'sql',
+			versionId: 'skill-version-2',
+			version: 2,
+			created: true,
+			skill: updated,
+			skillHash: 'hash-new',
+		});
+		const { modalData, agentId } = await setupHub({
+			beforeAgentMutation,
+			refreshAgentAfterMutation,
+		});
+
+		const confirming = Promise.resolve(
+			modalData.onConfirm({ id: 'sql', skill: updated, baseSkillHash: 'hash-old' }),
+		);
+		await flushPromises();
+		agentId.value = 'agent-2';
+		releaseFlush();
+
+		await expect(confirming).resolves.toBeUndefined();
+		expect(saveSkill).not.toHaveBeenCalled();
+		expect(refreshAgentAfterMutation).not.toHaveBeenCalled();
+	});
+
 	it('keeps the modal open and reports any other failed create', async () => {
 		const error = new Error('Network down');
 		vi.mocked(createAgentSkill).mockRejectedValue(error);
@@ -1536,6 +1688,164 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		expect(scheduleConfigUpdate).toHaveBeenCalledWith({ skills: [] });
 	});
 
+	it.each([true, false])(
+		'reattaches the correct version after a shared edit (pinned %s)',
+		async (pinned) => {
+			const updated = { ...supportTone, instructions: 'Keep replies brief.' };
+			vi.mocked(saveSkill).mockResolvedValue({
+				id: 'tone',
+				versionId: 'v2',
+				version: 2,
+				created: true,
+				skill: updated,
+				skillHash: 'hash-new',
+			});
+			const { actions, modalData, localConfig, agent, scheduleConfigUpdate } = await setupHub();
+			scheduleConfigUpdate.mockImplementation((updates: Partial<AgentJsonConfig>) => {
+				if (localConfig.value) localConfig.value = { ...localConfig.value, ...updates };
+			});
+			localConfig.value = makeConfig({
+				skills: [{ type: 'skill', id: 'tone', ...(pinned ? { versionId: 'v1' } : {}) }],
+			});
+			if (!agent.value) throw new Error('Expected an agent');
+			agent.value.skillVersions = { tone: { draft: 1, published: 1, latest: 1, pinned } };
+
+			actions.onRemoveSkill('tone');
+			await modalData.onConfirm({ id: 'tone', skill: updated, baseSkillHash: 'hash-tone' });
+			await modalData.onAttach?.({ id: 'tone', name: updated.name } as SkillListItem);
+
+			expect(actions.appliedSkills.value).toEqual([
+				{ id: 'tone', skill: pinned ? supportTone : updated },
+			]);
+			expect(agent.value.skillHashes?.tone).toBe(pinned ? 'hash-tone' : 'hash-new');
+			expect(agent.value.outdatedSkillIds).toEqual(pinned ? ['tone'] : []);
+			expect(agent.value.skillVersions?.tone).toEqual({
+				draft: pinned ? 1 : 2,
+				published: 1,
+				latest: 2,
+				pinned,
+			});
+		},
+	);
+
+	it.each(['rejected', 'skipped', 'stale', 'outdated'] as const)(
+		'restores a detached skill with its pin on retry when the first save was %s',
+		async (result) => {
+			const before = { ...sqlHelper, name: 'Before' };
+			const after = { ...sqlHelper, name: 'After' };
+			const pinned = { ...supportTone, instructions: 'Use the pinned tone.' };
+			const latest = { ...supportTone, instructions: 'Use the latest tone.' };
+			const beforeRef = { type: 'skill' as const, id: 'before' };
+			const pinnedRef = { type: 'skill' as const, id: 'tone', versionId: 'version-1' };
+			const afterRef = { type: 'skill' as const, id: 'after' };
+			const versions = { draft: 1, published: 2, latest: 3, pinned: true };
+			const flushConfigSave = vi.fn<() => Promise<AutosaveResult>>().mockResolvedValue(undefined);
+			if (result === 'rejected') flushConfigSave.mockRejectedValueOnce(new Error('refused'));
+			else flushConfigSave.mockResolvedValueOnce(result);
+			const { actions, modalData, localConfig, agent, scheduleConfigUpdate } = await setupHub({
+				flushConfigSave,
+			});
+			scheduleConfigUpdate.mockImplementation((updates: Partial<AgentJsonConfig>) => {
+				if (localConfig.value) localConfig.value = { ...localConfig.value, ...updates };
+			});
+			localConfig.value = makeConfig({ skills: [beforeRef, pinnedRef, afterRef] });
+			agent.value = {
+				...agent.value,
+				skills: { before, tone: pinned, after },
+				skillHashes: { before: 'hash-before', tone: 'hash-pinned', after: 'hash-after' },
+				outdatedSkillIds: ['tone'],
+				skillVersions: { tone: versions },
+			} as unknown as AgentResource;
+			vi.mocked(getSkillDetail).mockResolvedValue({
+				...makeDetail('tone', latest),
+				skillHash: 'hash-latest',
+			});
+
+			actions.onRemoveSkill('tone');
+			// The host can prune the detached body and its metadata after the ref update.
+			agent.value = {
+				...agent.value,
+				skills: { before, after },
+				skillHashes: { before: 'hash-before', after: 'hash-after' },
+				outdatedSkillIds: [],
+				skillVersions: {},
+			} as unknown as AgentResource;
+
+			await modalData.onAttach?.({ id: 'tone', name: pinned.name } as SkillListItem);
+			expect(localConfig.value?.skills).toEqual([beforeRef, afterRef]);
+			await modalData.onAttach?.({ id: 'tone', name: pinned.name } as SkillListItem);
+
+			expect(getSkillDetail).not.toHaveBeenCalled();
+			expect(flushConfigSave).toHaveBeenCalledTimes(2);
+			expect(localConfig.value?.skills).toEqual([beforeRef, pinnedRef, afterRef]);
+			expect(agent.value?.skills.tone).toEqual(pinned);
+			expect(agent.value?.skillHashes?.tone).toBe('hash-pinned');
+			expect(agent.value?.outdatedSkillIds).toEqual(['tone']);
+			expect(agent.value?.skillVersions?.tone).toEqual(versions);
+		},
+	);
+
+	it.each(['agentId', 'projectId'] as const)(
+		'clears a detached skill snapshot when %s changes',
+		async (changed) => {
+			const pinned = { ...supportTone, instructions: 'Use the pinned tone.' };
+			const latest = { ...supportTone, instructions: 'Use the latest tone.' };
+			const { actions, localConfig, agent, agentId, projectId, scheduleConfigUpdate, uiStore } =
+				await setupHub();
+			scheduleConfigUpdate.mockImplementation((updates: Partial<AgentJsonConfig>) => {
+				if (localConfig.value) localConfig.value = { ...localConfig.value, ...updates };
+			});
+			localConfig.value = makeConfig({
+				skills: [{ type: 'skill', id: 'tone', versionId: 'version-1' }],
+			});
+			agent.value = {
+				...agent.value,
+				skills: { tone: pinned },
+				skillHashes: { tone: 'hash-pinned' },
+			} as unknown as AgentResource;
+			actions.onRemoveSkill('tone');
+
+			if (changed === 'agentId') agentId.value = 'agent-2';
+			else projectId.value = 'project-2';
+			agent.value = {
+				...agent.value,
+				id: changed === 'agentId' ? 'agent-2' : 'agent-1',
+				skills: {},
+				skillHashes: {},
+			} as unknown as AgentResource;
+			localConfig.value = makeConfig();
+			vi.mocked(getSkillDetail).mockResolvedValue({
+				...makeDetail('tone', latest),
+				skillHash: 'hash-latest',
+			});
+			await actions.onOpenAddSkillModal();
+			const newModal = uiStore.modalsById[AGENT_SKILL_MODAL_KEY].data as unknown as SkillModalData;
+
+			await newModal.onAttach?.({ id: 'tone', name: latest.name } as SkillListItem);
+
+			expect(getSkillDetail).toHaveBeenCalledOnce();
+			expect(localConfig.value?.skills).toEqual([{ type: 'skill', id: 'tone' }]);
+			expect(agent.value?.skills.tone).toEqual(latest);
+			expect(agent.value?.skillHashes?.tone).toBe('hash-latest');
+		},
+	);
+
+	it('provides the attachment callbacks when an attached skill editor opens', async () => {
+		vi.mocked(getSkillDetail).mockResolvedValue(makeDetail('tone', supportTone));
+		const { actions, uiStore, localConfig, scheduleConfigUpdate } = await setupHub();
+		actions.onOpenSkillFromList('tone');
+		const modalData = uiStore.modalsById[AGENT_SKILL_MODAL_KEY].data as unknown as SkillModalData;
+
+		expect(modalData.getAttachedSkills?.()).toEqual([{ id: 'tone', name: supportTone.name }]);
+		localConfig.value = makeConfig({ skills: [] });
+		await modalData.onAttach?.({ id: 'tone', name: supportTone.name } as SkillListItem);
+
+		expect(getSkillDetail).toHaveBeenCalledWith(expect.anything(), 'tone');
+		expect(scheduleConfigUpdate).toHaveBeenCalledWith({
+			skills: [{ type: 'skill', id: 'tone' }],
+		});
+	});
+
 	it('marks a skill on an older version when the edit modal opens', async () => {
 		const { actions, uiStore, agent } = await setupHub();
 		agent.value = { ...agent.value, outdatedSkillIds: ['tone'] } as unknown as AgentResource;
@@ -1635,8 +1945,8 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 			...makeDetail('tone', latest),
 			skillHash: 'hash-latest',
 		});
-		let finishSave: (value?: unknown) => void = () => {};
-		const save = new Promise((resolve) => {
+		let finishSave: (result: AutosaveResult) => void = () => {};
+		const save = new Promise<AutosaveResult>((resolve) => {
 			finishSave = resolve;
 		});
 		const agent = ref<AgentResource | null>({
@@ -1666,7 +1976,9 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 	});
 
 	describe('when the agent refuses the config save', () => {
-		function setupPinned(outcome: unknown = Promise.reject(new Error('refused'))) {
+		function setupPinned(
+			outcome: AutosaveResult | Promise<AutosaveResult> = Promise.reject(new Error('refused')),
+		) {
 			const agent = ref<AgentResource | null>({
 				id: 'agent-1',
 				skills: { tone: supportTone },
@@ -1769,7 +2081,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		it('keeps edits to other skills made while the save ran', async () => {
 			let refuse: (reason: Error) => void = () => {};
 			const { agent, data, localConfig, scheduleConfigUpdate } = setupPinned(
-				new Promise((_resolve, reject) => (refuse = reject)),
+				new Promise<AutosaveResult>((_resolve, reject) => (refuse = reject)),
 			);
 			localConfig.value = makeConfig({
 				skills: [
@@ -1812,6 +2124,51 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 			.data as unknown as SkillModalData;
 		return { ...result, editData };
 	}
+
+	it('saves a detached skill from the agent editor and restores the new content on reattachment', async () => {
+		const { editData, localConfig, scheduleConfigUpdate, agent, scheduleSkillSave } =
+			await openEdit();
+		scheduleConfigUpdate.mockImplementation((updates: Partial<AgentJsonConfig>) => {
+			if (localConfig.value) localConfig.value = { ...localConfig.value, ...updates };
+		});
+		const updated = { ...supportTone, instructions: 'Be concise.' };
+		vi.mocked(saveSkill).mockResolvedValueOnce({
+			id: 'tone',
+			versionId: 'version-2',
+			version: 2,
+			created: true,
+			skill: updated,
+			skillHash: 'hash-new',
+		});
+
+		editData.onRemove?.('tone');
+		const result = await editData.onConfirm({
+			id: 'tone',
+			skill: updated,
+			baseSkillHash: 'hash-tone',
+		});
+
+		expect(result).toEqual({ saved: true, skillId: 'tone', skillHash: 'hash-new' });
+		expect(scheduleSkillSave).not.toHaveBeenCalled();
+		expect(localConfig.value?.skills).toEqual([]);
+		await editData.onAttach?.(makeDetail('tone', supportTone));
+		expect(agent.value?.skills.tone).toEqual(updated);
+		expect(agent.value?.skillHashes?.tone).toBe('hash-new');
+	});
+
+	it('keeps a detached edit open when the shared skill save fails', async () => {
+		const { editData, localConfig } = await openEdit();
+		localConfig.value = makeConfig({ skills: [] });
+		vi.mocked(saveSkill).mockRejectedValueOnce(new Error('Save failed'));
+
+		const result = await editData.onConfirm({
+			id: 'tone',
+			skill: supportTone,
+			baseSkillHash: 'hash-tone',
+		});
+
+		expect(result).toEqual({ saved: false });
+	});
 
 	it('saves the content and the target of an edited skill in one skill save', async () => {
 		const { editData, scheduleSkillSave } = await openEdit();
