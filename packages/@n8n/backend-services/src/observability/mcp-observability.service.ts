@@ -130,7 +130,8 @@ export class McpRequestTrace {
 				};
 				this.span.setAttribute(MCP_ATTR.CLIENT_NAME, clientName);
 				span.setAttributes(attributes);
-				if (status === 'error') {
+				// An unfinished call is a failure for the client, so its trace must not depend on the sample.
+				if (status !== 'success') {
 					span.setAttribute(MCP_ATTR.ERROR_TYPE, errorReason ?? 'error');
 					span.setStatus({ code: SpanStatusCode.ERROR });
 				}

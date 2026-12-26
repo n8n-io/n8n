@@ -434,6 +434,25 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 		});
 	});
 
+	it('marks the tool span as failed when the run goes on after the answer, so that n8n keeps the trace', async () => {
+		mockRun().mockResolvedValue({
+			status: 'running',
+			executionId: '1',
+			finished: Promise.resolve(),
+			trigger: 'executeWorkflow',
+		});
+
+		await callTool();
+
+		const { children } = await toolCallTrace();
+		expect(children[0].status).toEqual({ code: SpanStatusCode.ERROR });
+		expect(children[0].attributes).toMatchObject({
+			'n8n.mcp.tool.status': 'unfinished',
+			'n8n.mcp.tool.error_reason': 'still_running',
+			'error.type': 'still_running',
+		});
+	});
+
 	it('records a request without a token as a root span only, and not as an error', async () => {
 		await postWithoutToken();
 

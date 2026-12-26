@@ -69,7 +69,7 @@ and the OTel settings and `OTEL_*` variables of that export do not change the ro
   gets the finished trace.
 - The `n8n-mcp` rule is a draft for the MCP pilot to change. It keeps a trace with a failed span,
   a tool call of 5 seconds or longer, another request of 1 second or longer, and 5% of the other
-  traces.
+  traces. The span of a tool that still runs after the answer counts as failed.
 - The `n8n-mcp` rule does not know notification streams, and does not keep all custom MCP calls
   on the internal instance.
 - The route holds at most 10,000 spans of open traces, and at most 10,000 spans that wait for
