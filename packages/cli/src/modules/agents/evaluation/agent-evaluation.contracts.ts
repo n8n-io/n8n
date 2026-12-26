@@ -86,6 +86,15 @@ export interface AgentMcpToolCallSettledContext extends McpToolCallSettledEvent 
 }
 
 /**
+ * Set on the review paths of a test chat and its sub-agents. The run takes each human review
+ * as approved and does not start the review workflow, so no reviewer gets a request.
+ */
+export interface SimulatedReview {
+	/** Called for each tool call whose review was simulated. */
+	onSimulated: (toolCallId: string) => void;
+}
+
+/**
  * Optional per-run overrides for how an agent runtime reaches the outside
  * world. Set by the Instance AI eval execution path and by test runs (safe
  * testing) — never present for live chat, published, task, or workflow-node runs.
@@ -126,6 +135,11 @@ export interface AgentRuntimeInstrumentation {
 	 * run uses it to block the tools that the simulation cannot serve.
 	 */
 	toolCallInterceptor?: ToolCallInterceptor;
+	/**
+	 * When set, the run and its sub-agents simulate each human review as approved, and call this
+	 * with the ID of the tool call. Set by test chats only: an evaluation starts its reviews.
+	 */
+	onReviewSimulated?: (toolCallId: string) => void;
 	/**
 	 * Leaves out the model provider's own tools (native web search and any
 	 * configured `providerTools`). They run inside the provider's call, where no

@@ -2062,6 +2062,40 @@ describe('SubAgentRunner', () => {
 			);
 		});
 
+		it('gives the test chat instrumentation to a new, a background, and a resumed child', async () => {
+			setupApprovalRouting();
+			const instrumentation = { onReviewSimulated: vi.fn() };
+			const runContext = {
+				projectId,
+				parentAgentId,
+				credentialProvider,
+				runType: 'test' as const,
+				instrumentation,
+			};
+
+			await runner.run(spawnRequest, runContext);
+			await runner.run(spawnRequest, { ...runContext, backgroundJobId: 'job-1' });
+			await runner.resumeForeground(
+				{
+					...delegatedRequest,
+					childRunId: 'child-run-1',
+					childToolCallId: 'tool-call-1',
+					childThreadId: 'child-thread-1',
+					resumeData: { approved: true },
+					resumeContext: { agentId: 'agent-1' },
+					parentThreadId,
+				},
+				runContext,
+			);
+
+			const calls = reconstructionService.reconstructFromResolvedSource.mock.calls;
+			expect(calls.map(([params]) => params.instrumentation)).toEqual([
+				instrumentation,
+				instrumentation,
+				instrumentation,
+			]);
+		});
+
 		it('keeps the redaction setting of the calling workflow when the child resumes', async () => {
 			const approvalService = setupApprovalRouting();
 			checkpointStorage.load.mockResolvedValue({

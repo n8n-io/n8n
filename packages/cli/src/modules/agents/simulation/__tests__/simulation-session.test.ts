@@ -16,7 +16,12 @@ import type {
 } from 'n8n-workflow';
 
 import { InstrumentedRunUnsupportedError } from '../../tools/instrumented-run-guard';
-import { FALLBACK_DETAIL, SimulationBlockedError, SimulationSession } from '../simulation-session';
+import {
+	FALLBACK_DETAIL,
+	SIMULATED_REVIEW_DETAIL,
+	SimulationBlockedError,
+	SimulationSession,
+} from '../simulation-session';
 import type { SimulatedReply, SimulationWorld } from '../tool-simulation.contracts';
 
 function makeWorld(
@@ -145,6 +150,36 @@ describe('SimulationSession', () => {
 			route: 'simulated_made_up',
 			reason: 'invented_by_llm',
 		});
+	});
+
+	it('adds the simulated review to the detail of its own call only', async () => {
+		const session = new SimulationSession({
+			testChatId: 't',
+			world: makeWorld({
+				outcome: 'served',
+				source: 'made_up',
+				fallbackReason: 'gym_unknown_host',
+				status: 200,
+				body: {},
+			}),
+			capabilities: [slackCapability],
+		});
+		session.instrumentation().onReviewSimulated?.('tc-1');
+
+		await runTool(session, slackTool(session).tool, 'tc-1');
+		await runTool(session, slackTool(session).tool, 'tc-2');
+
+		const reviewed = {
+			route: 'simulated_made_up',
+			reason: 'invented_by_llm',
+			fallbackReason: 'gym_unknown_host',
+			detail: `${FALLBACK_DETAIL} ${SIMULATED_REVIEW_DETAIL}`,
+		};
+		// The saved session reads the decision before the stream takes it.
+		expect(session.peekDecision('tc-1')).toEqual(reviewed);
+		expect(session.takeDecision('tc-1')).toEqual(reviewed);
+		expect(toolCallSimulationSchema.safeParse(reviewed).success).toBe(true);
+		expect(session.takeDecision('tc-2')?.detail).toBe(FALLBACK_DETAIL);
 	});
 
 	it('records the fallback reason of a call that the LLM mock answered in place of the Gym', async () => {
