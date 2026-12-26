@@ -20,6 +20,7 @@ export type {
 export type { StoreSnapshot } from './core/store';
 export type {
 	LazyServiceDefinition,
+	SeedOptions,
 	ServiceContext,
 	ServiceDefinition,
 	ServiceReply,

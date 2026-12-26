@@ -1,9 +1,11 @@
-import { formatTime, parseDate, parseTimestamp, text } from '../model';
+import { formatTime, offsetIn, parseDate, parseTimestamp, text } from '../model';
 import { calendarSeedRecords, PRIMARY } from '../world';
 
 describe('Google Calendar world', () => {
 	it('seeds the primary calendar of the account, under its email', () => {
-		expect([...calendarSeedRecords()]).toEqual([['gcal.calendar', 'person@acme.test', PRIMARY]]);
+		expect([...calendarSeedRecords({ timeZone: 'UTC' })]).toEqual([
+			['gcal.calendar', 'person@acme.test', PRIMARY],
+		]);
 		expect(PRIMARY).toEqual({
 			id: 'person@acme.test',
 			summary: 'person@acme.test',
@@ -48,8 +50,29 @@ describe('Google Calendar times', () => {
 		}
 	});
 
+	it.each([
+		['America/New_York', '2026-03-08', '2026-03-08T05:00:00Z'],
+		['America/New_York', '2026-03-09', '2026-03-09T04:00:00Z'],
+		['America/New_York', '2026-11-01', '2026-11-01T04:00:00Z'],
+		['America/New_York', '2026-11-02', '2026-11-02T05:00:00Z'],
+		['Asia/Kolkata', '2026-12-24', '2026-12-23T18:30:00Z'],
+		// Beirut has no midnight on this day: the clock goes from 00:00 to 01:00.
+		['Asia/Beirut', '2026-03-29', '2026-03-28T22:00:00Z'],
+		// Beirut has 23:00 to 24:00 twice before this day.
+		['Asia/Beirut', '2026-10-25', '2026-10-24T22:00:00Z'],
+	])('starts a day in %s: %s is at %s', (zone, day, start) => {
+		expect(formatTime(parseTimestamp(day, offsetIn(zone)) ?? 0)).toBe(start);
+	});
+
 	it('writes times in UTC, to the second', () => {
 		expect(formatTime(Date.UTC(2026, 11, 15, 9, 0, 0) / 1000)).toBe('2026-12-15T09:00:00Z');
+	});
+
+	it('keeps a time in UTC when the zone moves it out of the years of four digits', () => {
+		const last = parseTimestamp('9999-12-31T23:00:00Z') ?? 0;
+
+		expect(formatTime(last, offsetIn('Asia/Tokyo'))).toBe('9999-12-31T23:00:00Z');
+		expect(formatTime(last, offsetIn('America/New_York'))).toBe('9999-12-31T18:00:00-05:00');
 	});
 
 	it('reads a text field as the reference Gym does, and cuts it to the limit', () => {

@@ -121,33 +121,78 @@ const TIMESTAMP =
 	/^(\d{4}-\d{2}-\d{2})(?:[Tt ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d*)?(Z|z|[+-]\d{2}:\d{2})?)?$/;
 
 /**
- * The seconds since the epoch of an RFC 3339 time or a date. A time without an offset is UTC.
- * Part 1 of the port reads no time zone names: `timeZone` is kept, not applied.
+ * The seconds since the epoch of an RFC 3339 time or a date. A date, or a time without an offset,
+ * is a local time in the zone of `offset`: UTC when omitted.
  */
-export function parseTimestamp(raw: string): number | undefined {
+export function parseTimestamp(raw: string, offset: OffsetAt = UTC): number | undefined {
 	const match = TIMESTAMP.exec(raw.trim());
 	if (!match) return undefined;
 	const days = parseDate(match[1]);
 	if (days === undefined) return undefined;
-	if (match[2] === undefined) return days * DAY;
+	if (match[2] === undefined) return fromLocal(days * DAY, offset);
 	const [hour, minute, second] = [match[2], match[3], match[4] ?? '0'].map(Number);
 	if (hour > 23 || minute > 59 || second > 59) return undefined;
-	let offset = 0;
+	const local = days * DAY + hour * 3600 + minute * 60 + second;
 	const zone = match[5];
-	if (zone && zone.length === 6) {
+	if (!zone) return fromLocal(local, offset);
+	let shift = 0;
+	if (zone.length === 6) {
 		const [zoneHour, zoneMinute] = [zone.slice(1, 3), zone.slice(4)].map(Number);
 		if (zoneHour > 23 || zoneMinute > 59) return undefined;
-		offset = (zoneHour * 3600 + zoneMinute * 60) * (zone.startsWith('-') ? -1 : 1);
+		shift = (zoneHour * 3600 + zoneMinute * 60) * (zone.startsWith('-') ? -1 : 1);
 	}
-	return days * DAY + hour * 3600 + minute * 60 + second - offset;
+	return local - shift;
 }
 
-/** `YYYY-MM-DDTHH:MM:SSZ`. */
-export function formatTime(seconds: number): string {
-	return `${new Date(seconds * 1000).toISOString().slice(0, 19)}Z`;
+/** The offset of a time zone from UTC at a moment, both in seconds. */
+export type OffsetAt = (seconds: number) => number;
+
+const UTC: OffsetAt = () => 0;
+
+/** The offsets of a time zone, or `undefined` when the name is not a time zone. */
+export function offsetIn(zone: string): OffsetAt | undefined {
+	let format: Intl.DateTimeFormat;
+	try {
+		format = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' });
+	} catch {
+		return undefined;
+	}
+	return (seconds) => {
+		const parts = format.formatToParts(seconds * 1000);
+		// `GMT-05:00`. For no offset, `GMT+00:00` or `GMT`.
+		const name = parts.find((part) => part.type === 'timeZoneName')?.value ?? '';
+		const [, sign, hours, minutes] = /^GMT([+-])(\d{2}):(\d{2})/.exec(name) ?? [];
+		if (!sign) return 0;
+		return (Number(hours) * 3600 + Number(minutes) * 60) * (sign === '-' ? -1 : 1);
+	};
 }
 
-export function timeSeconds(time: EventTime): number | undefined {
+/**
+ * The moment of a local time, given as if it were UTC. When the clock shows the time twice, it is
+ * the first one. When the clock skips the time, it is the time after the skip, so a day without a
+ * midnight starts at its first moment.
+ */
+function fromLocal(local: number, offset: OffsetAt): number {
+	const moments = [local - DAY, local + DAY].map((near) => local - offset(near));
+	const shown = moments.filter((moment) => moment + offset(moment) === local);
+	return shown.length > 0 ? Math.min(...shown) : Math.max(...moments);
+}
+
+/** `YYYY-MM-DDTHH:MM:SS` with the offset, for example `-05:00`, or `Z` for no offset. */
+export function formatTime(seconds: number, offset: OffsetAt = UTC): string {
+	const shift = offset(seconds);
+	const iso = new Date((seconds + shift) * 1000).toISOString();
+	// RFC 3339 has years of four digits, so a time that the offset moves out of them stays in UTC.
+	if (shift !== 0 && !/^\d{4}-/.test(iso)) return formatTime(seconds);
+	const local = iso.slice(0, 19);
+	if (shift === 0) return `${local}Z`;
+	const minutes = Math.abs(shift) / 60;
+	const two = (value: number) => String(value).padStart(2, '0');
+	return `${local}${shift < 0 ? '-' : '+'}${two(Math.floor(minutes / 60))}:${two(minutes % 60)}`;
+}
+
+/** The moment of an event time. A `date` starts at midnight in the zone of `offset`. */
+export function timeSeconds(time: EventTime, offset?: OffsetAt): number | undefined {
 	const raw = time.date ?? time.dateTime;
-	return raw === undefined ? undefined : parseTimestamp(raw);
+	return raw === undefined ? undefined : parseTimestamp(raw, offset);
 }
