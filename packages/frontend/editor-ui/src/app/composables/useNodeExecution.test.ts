@@ -417,6 +417,28 @@ describe('useNodeExecution', () => {
 
 			expect(isExecuting.value).toBe(false);
 		});
+
+		it('should return false when node is null and workflow is running without an executedNode', () => {
+			mockWorkflowExecutionStateStore.isWorkflowRunning = true;
+			mockWorkflowsStore.executedNode = undefined;
+			const node = ref<INodeUi | null>(null);
+
+			const { isExecuting } = useNodeExecution(node);
+
+			expect(isExecuting.value).toBe(false);
+			expect(mockWorkflowExecutionStateStore.executingNode.isNodeExecuting).not.toHaveBeenCalled();
+		});
+
+		it('should return false when node has no name and workflow is running without an executedNode', () => {
+			mockWorkflowExecutionStateStore.isWorkflowRunning = true;
+			mockWorkflowsStore.executedNode = undefined;
+			const node = ref(createTestNode({ name: '' }));
+
+			const { isExecuting } = useNodeExecution(node);
+
+			expect(isExecuting.value).toBe(false);
+			expect(mockWorkflowExecutionStateStore.executingNode.isNodeExecuting).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('disabledReason', () => {
