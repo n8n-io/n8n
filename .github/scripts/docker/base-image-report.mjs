@@ -37,13 +37,14 @@ import {
 	scan,
 } from './base-image-candidates.mjs';
 import {
+	BASE_PINS,
 	BASE_WORKFLOW,
 	NODE_CHAIN,
 	bakeFileAt,
 	baseDistro,
+	baseLag,
 	chainBranchOf,
 	commitOf,
-	laggingBases,
 	resolveDigest,
 } from './base-image-chain-pr.mjs';
 import { upgradesAtBuild } from './base-image-rebuild.mjs';
@@ -120,12 +121,13 @@ const has = (findings, key) => findings.some((finding) => keyOf(finding) === key
  * - `no-upstream-fix`: the newest digest of the pinned tag still has it.
  * - `needs-rebuild`: the base installs or upgrades the package. A rebuild can fix it.
  *
- * After a refresh PR of the OS pin merges, the OS pin no longer has the
- * finding, but the base pin of the image lags it (see baseLag) until the chain
- * PR pins the new base. While that chain PR is open, the finding is `pr-open`
- * with the link of the chain PR. `lagging` holds the base pins that lag.
+ * After a refresh PR of the OS pin merges, the base pin of the image lags the
+ * OS pin (see baseLag) until the chain PR pins the new base. While that chain
+ * PR is open, a finding that the new base removes is `pr-open` with the link
+ * of the chain PR. `chains` maps a base pin that lags to { link, removed } (see
+ * chainFixes).
  */
-export function statusOf(key, image, { results, nightlyKeys, prs, runUrl, lagging = [] }) {
+export function statusOf(key, image, { results, nightlyKeys, prs, runUrl, chains = {} }) {
 	if (nightlyKeys && !nightlyKeys.has(key)) return { status: 'fix-merged' };
 	const [, pkg] = key.split(' ');
 	const sources = results.filter(
@@ -148,16 +150,54 @@ export function statusOf(key, image, { results, nightlyKeys, prs, runUrl, laggin
 		if (result.status === 'version-update' && removes(result.versionUpdate.platforms))
 			return { status: 'version-update', link: runUrl };
 	}
+	const chain = image.base ? chains[image.runtime] : undefined;
+	if (chain?.removed.has(key)) return { status: 'pr-open', link: chain.link };
 	if (upgradesAtBuild(image.base, pkg)) return { status: 'needs-rebuild' };
 	const upstream = sources.some((result) =>
 		result.platforms.some((platform) => has(platform.remaining, key)),
 	);
 	if (upstream) return { status: 'no-upstream-fix' };
-	if (image.base && lagging.includes(image.runtime)) {
-		const chain = prs.find((pr) => CHAIN_BRANCHES.includes(pr.branch));
-		if (chain) return { status: 'pr-open', link: chain.url };
-	}
 	return { status: 'needs-rebuild' };
+}
+
+/**
+ * For each base pin that lags its OS pin (see baseLag), the first open chain PR
+ * that pins another image of that base, and the findings that this image
+ * removes: the base pinned on master has them, and the image of the chain PR
+ * does not, on the same platform. The scan of the two bases also covers the
+ * packages that the base installs or upgrades. A base pin without such a
+ * chain PR, or without a commit in a tag, gets no entry.
+ * `scanImage(ref, platform, distro)` returns the findings of an image.
+ */
+export async function chainFixes(hcl, prs, { bakeFileAt: bakeAt, scanImage }) {
+	const chains = {};
+	const open = prs.filter((pr) => CHAIN_BRANCHES.includes(pr.branch));
+	for (const spec of BASE_PINS) {
+		if (open.length === 0) break;
+		const { lags, built } = await baseLag(hcl, spec, bakeAt);
+		if (!lags || !built) continue;
+		const pinned = readPin(hcl, spec.pin).ref;
+		let chain = null;
+		for (const pr of open) {
+			const ref = readPin(await bakeAt(pr.branch), spec.pin).ref;
+			const commit = ref === pinned ? null : commitOf(ref);
+			if (!commit) continue;
+			chain = { link: pr.url, ref, hcl: await bakeAt(commit) };
+			break;
+		}
+		if (!chain) continue;
+		const removed = new Set();
+		for (const platform of PLATFORMS) {
+			const now = new Set(
+				scanImage(chain.ref, platform, baseDistro(chain.hcl, spec.source)).map(keyOf),
+			);
+			for (const finding of scanImage(pinned, platform, baseDistro(built, spec.source))) {
+				if (!now.has(keyOf(finding))) removed.add(keyOf(finding));
+			}
+		}
+		chains[spec.pin] = { link: chain.link, removed };
+	}
+	return chains;
 }
 
 /**
@@ -297,7 +337,6 @@ async function main() {
 
 	const results = JSON.parse(readFileSync(values.candidates, 'utf8'));
 	const prs = await collectPullRequests();
-	const lagging = await laggingBases(readFileSync(BAKE_FILE, 'utf8'), bakeFileAt);
 	const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
 	const runUrl = `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
 	const trivy = execFileSync('trivy', ['--version', '--format', 'json'], { encoding: 'utf8' });
@@ -311,6 +350,10 @@ async function main() {
 	const reports = [];
 	const skipped = [];
 	try {
+		const chains = await chainFixes(readFileSync(BAKE_FILE, 'utf8'), prs, {
+			bakeFileAt,
+			scanImage: (ref, platform, distro) => scan(ref, platform, workDir, distro).findings,
+		});
 		for (const line of LINES) {
 			// A line without a release version must not stop the report of the other lines.
 			let version;
@@ -350,7 +393,7 @@ async function main() {
 					results,
 					prs,
 					runUrl,
-					lagging,
+					chains,
 				});
 				reports.push(report);
 				writeFileSync(
