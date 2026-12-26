@@ -19,6 +19,12 @@ const QUOTED_NAME = /"([^"\\\n]{1,100})"\s{0,10}:\s{0,10}/g;
 /** Its value: a string, also without its end, or a word. An object or a list takes the rest. */
 const FIELD_VALUE = /"(?:[^"\\]|\\[\s\S])*(?:"|\\?$)|[{[][\s\S]*|[^\s,}\]]*/y;
 
+/** A quote inside a JSON string. */
+const ESCAPED_QUOTE = /\\(?:"|u0022)/i;
+
+/** The end of a field name in JSON that is inside a JSON string. */
+const ESCAPED_NAME_END = /\\(?:"|u0022)[\s\\nrt]*:/i;
+
 function isSecretName(name: string): boolean {
 	if (isSensitiveKey(name)) return true;
 	return MORE_SECRET_NAMES.test(name.replace(/([a-z0-9])([A-Z])/g, '$1_$2'));
@@ -55,11 +61,17 @@ function removeQuotedSecrets(text: string): string {
 	return safe + text.slice(position);
 }
 
+/** Removes the text from the first escaped quote, if the text has JSON that we cannot check. */
+function removeEscapedJson(text: string): string {
+	if (!ESCAPED_NAME_END.test(text)) return text;
+	return text.slice(0, text.search(ESCAPED_QUOTE)) + DEFAULT_PLACEHOLDER;
+}
+
 function removeSecretsFromText(text: string, depth: number): string {
 	const parsed = parseJsonContainer(text);
 	if (parsed !== undefined) return cut(JSON.stringify(removeSecrets(parsed, depth + 1)));
 
-	return removeQuotedSecrets(cut(text));
+	return removeEscapedJson(removeQuotedSecrets(cut(text)));
 }
 
 function removeSecrets(value: unknown, depth: number): unknown {
@@ -78,8 +90,8 @@ function removeSecrets(value: unknown, depth: number): unknown {
 
 /**
  * The arguments or the result of a tool call as JSON for a span. The values of fields with secret
- * names are removed first, also in JSON inside a text, and then long values are cut. A secret in
- * free text stays.
+ * names are removed first, also in JSON inside a text, and then long values are cut. JSON that cannot
+ * be checked is left out. A secret in free text stays.
  */
 export function toToolContent(content: unknown): string | undefined {
 	try {

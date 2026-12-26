@@ -25,6 +25,16 @@ describe('toToolContent', () => {
 			'JSON text that is too long to parse',
 			`{"password":"${SECRET}","x":"${'x'.repeat(1_000_000)}"}`,
 		],
+		[
+			'JSON in JSON text that is too long to parse',
+			JSON.stringify({ body: JSON.stringify({ password: SECRET }), x: 'x'.repeat(1_000_000) }),
+		],
+		['JSON in cut JSON', `{"body": "{\\"password\\": \\"${SECRET}\\"}", "name": "ma`],
+		['JSON in JSON inside other text', `Failed for {"body": "{\\"password\\":\\"${SECRET}\\"}"}`],
+		[
+			'JSON in cut JSON with quotes as character codes',
+			`{"body": "{\\u0022password\\u0022:\\u0022${SECRET}\\u0022}", "name": "ma`,
+		],
 		['content that is too deep to check', nest({ note: SECRET }, 30)],
 	])('removes the secret from %s', (_, content) => {
 		const text = toToolContent(content);
@@ -35,6 +45,20 @@ describe('toToolContent', () => {
 
 	it('keeps the fields next to a removed secret in cut JSON', () => {
 		expect(toToolContent('{"password": "x", "owner": "maya", "a')).toContain('maya');
+	});
+
+	it('keeps the text before JSON that it cannot check', () => {
+		const text = 'Order 7 failed: {"owner": "maya", "body": "{\\"id\\": 1}"}';
+
+		expect(JSON.parse(toToolContent(text)!)).toBe(
+			'Order 7 failed: {"owner": "maya", "body": "{[REDACTED]',
+		);
+	});
+
+	it('keeps escaped quotes that are not around a field name', () => {
+		const text = 'Failed for {"note": "the \\"blue\\" one"}';
+
+		expect(JSON.parse(toToolContent(text)!)).toBe(text);
 	});
 
 	it('cuts long content at the limit and tells the full length', () => {

@@ -75,8 +75,8 @@ continue.
 - A stream for notifications (`subscriptions/listen`) stays open, so the `n8n-mcp` rule never
   counts it as slow.
 - The span of an MCP tool call has the arguments and the result as JSON. n8n first removes the
-  values of fields with secret names, and then cuts long values at 8,000 characters. A secret in
-  free text can pass. n8n never records request headers.
+  values of fields with secret names, and then cuts long values at 8,000 characters. If a text
+  has JSON that n8n cannot check, n8n leaves that part out. A secret in free text can pass. n8n never records request headers.
 - The route holds at most 10,000 spans of open traces, and at most 10,000 spans that wait for
   Sentry. Above the first limit, it drops the oldest open traces. Above the second limit, it
   drops the new trace. It drops a trace as a whole, but it drops a span alone when that span ends
