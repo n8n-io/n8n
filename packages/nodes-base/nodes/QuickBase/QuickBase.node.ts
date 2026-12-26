@@ -614,6 +614,7 @@ export class QuickBase implements INodeType {
 							requestPath`/reports/${reportId}/run`,
 							{},
 							qs,
+							'query',
 						);
 					} else {
 						qs.top = this.getNodeParameter('limit', i);
