@@ -446,6 +446,45 @@ jobs:
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
 
+      - name: Reset the bake file for the upgrades PR
+        run: git checkout -- docker/docker-bake.hcl
+
+      # Upgrade the inherited OS packages of the base that have a fix, before a new
+      # digest of the OS image comes. The package gate uses UPSTREAM_GATE_HOURS.
+      - name: Plan the package upgrades
+        id: upgrades
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node .github/scripts/docker/base-image-upgrades.mjs --candidates base-image-candidates.json \
+            --body upgrades-pr.md
+
+      - name: Generate GitHub App token for the upgrades PR
+        id: upgrades-token
+        if: steps.upgrades.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.N8N_ASSISTANT_APP_ID }}
+          private-key: ${{ secrets.N8N_ASSISTANT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open the upgrades PR
+        if: steps.upgrades.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.upgrades-token.outputs.token }}
+          add-paths: docker/docker-bake.hcl
+          commit-message: 'build: Upgrade the OS packages of n8nio/base that have a fix'
+          title: 'build: Upgrade the OS packages of n8nio/base that have a fix'
+          body-path: upgrades-pr.md
+          branch: base-image-refresh/upgrades
+          base: master
+          labels: ${{ env.PR_LABELS }}
+          delete-branch: true
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+
       - name: Send the alerts
         if: steps.rebuild.outputs.alert == 'true' && needs.refresh.outputs.preview == 'false'
         env:

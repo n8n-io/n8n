@@ -45,6 +45,10 @@ variable "UV_VERSION" { default = "0.13.15" }
 variable "ALPINE_IMAGE" {
   default = "alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
 }
+# The inherited Alpine packages that n8nio/base upgrades, as pkg>=version, when
+# Alpine has a fix that is older than the package gate. sec-base-image-refresh.yml
+# writes this list (see docker/AGENTS.md). An empty list upgrades nothing.
+variable "ALPINE_UPGRADES" { default = "" }
 variable "DEBIAN_IMAGE" {
   default = "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
 }
@@ -191,14 +195,15 @@ target "base" {
   inherits   = ["_context"]
   dockerfile = "docker/images/n8n-base/Dockerfile"
   target     = "alpine"
-  args       = { ALPINE_IMAGE = ALPINE_IMAGE, NODE_VERSION = NODE_VERSION }
+  args       = { ALPINE_IMAGE = ALPINE_IMAGE, ALPINE_UPGRADES = ALPINE_UPGRADES, NODE_VERSION = NODE_VERSION }
   tags       = tags(BASE_TAGS, "n8nio/base:${NODE_VERSION}")
 }
 
 target "base-debian" {
   inherits = ["base"]
   target   = "debian"
-  args     = { DEBIAN_IMAGE = DEBIAN_IMAGE }
+  # The Debian base takes only the fonts from Alpine, so an Alpine upgrade does not rebuild it.
+  args     = { DEBIAN_IMAGE = DEBIAN_IMAGE, ALPINE_UPGRADES = "" }
   tags     = tags(BASE_DEBIAN_TAGS, "n8nio/base:${NODE_VERSION}-debian")
 }
 

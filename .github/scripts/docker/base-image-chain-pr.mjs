@@ -49,23 +49,37 @@ export function baseDistro(hcl, source) {
 	return pin ? distroOf(`${pin.repository}:${pin.tag.replace(/-dev$/, '')}`) : null;
 }
 
-/** The `n8nio/base` pins, and the OS pin that each one builds from. */
+/**
+ * The `n8nio/base` pins, the OS pin that each one builds from, and the build
+ * args of the base that upgrade OS packages (see base-image-upgrades.mjs).
+ */
 export const BASE_PINS = [
-	{ pin: 'RUNTIME_IMAGE', source: 'ALPINE_IMAGE' },
-	{ pin: 'DEBIAN_RUNTIME_IMAGE', source: 'DEBIAN_IMAGE' },
+	{ pin: 'RUNTIME_IMAGE', source: 'ALPINE_IMAGE', args: ['ALPINE_UPGRADES'] },
+	{ pin: 'DEBIAN_RUNTIME_IMAGE', source: 'DEBIAN_IMAGE', args: [] },
 ];
+
+/** The default of a plain string variable of the bake file, or '' when it has none. */
+export function readVariable(hcl, name) {
+	return (
+		new RegExp(`^variable "${name}" \\{\\s*default = "([^"]*)"\\s*\\}`, 'm').exec(hcl)?.[1] ?? ''
+	);
+}
 
 /**
  * Whether a base pin lags its OS pin: the OS pin in the bake file at the
- * commit in the tag of the base is not the current OS pin. A base pin without
- * a commit in its tag lags. `bakeAt(sha)` returns the bake file at a commit.
- * `built` is that bake file, or null. The chain, the alerts, the rebuild and
- * the report use this one check.
+ * commit in the tag of the base is not the current OS pin, or a build arg of
+ * the base that upgrades OS packages changed. A base pin without a commit in
+ * its tag lags. `bakeAt(sha)` returns the bake file at a commit. `built` is
+ * that bake file, or null. The chain, the alerts, the rebuild and the report
+ * use this one check.
  */
-export async function baseLag(hcl, { pin, source }, bakeAt) {
+export async function baseLag(hcl, { pin, source, args = [] }, bakeAt) {
 	const commit = commitOf(readPin(hcl, pin).ref);
 	const built = commit ? await bakeAt(commit) : null;
-	const lags = !built || baseSourcePin(built, source)?.ref !== readPin(hcl, source).ref;
+	const lags =
+		!built ||
+		baseSourcePin(built, source)?.ref !== readPin(hcl, source).ref ||
+		args.some((arg) => readVariable(built, arg) !== readVariable(hcl, arg));
 	return { lags, built };
 }
 
