@@ -22,6 +22,23 @@ class JsonStringArray extends Array<string> {
 	}
 }
 
+const deprecatedNodeVersionsSchema = z
+	.string()
+	.transform((value, ctx): unknown => {
+		if (value === '') return [];
+		try {
+			return JSON.parse(value);
+		} catch {
+			ctx.addIssue({ code: 'custom', message: 'must be a JSON array of strings' });
+			return z.NEVER;
+		}
+	})
+	// A non-string element stays in the list as text, so only that entry is ignored with a warning.
+	.pipe(z.array(z.unknown()))
+	.transform((entries) =>
+		entries.map((entry) => (typeof entry === 'string' ? entry : JSON.stringify(entry))),
+	);
+
 @Config
 export class NodesConfig {
 	/** Node types to load. If empty, all available nodes are loaded. Example: `["n8n-nodes-base.hackerNews"]`. */
@@ -45,6 +62,17 @@ export class NodesConfig {
 	 */
 	@Env('N8N_OVERRIDE_SOFT_EXCLUDE')
 	overrideSoftExclude: JsonStringArray = [];
+
+	/**
+	 * Node versions to treat as deprecated on this instance, as a JSON array of
+	 * `<nodeType>@<version>` entries, for example `["n8n-nodes-base.httpRequest@1"]`.
+	 * n8n applies the rules of `N8N_DEPRECATED_NODES_BLOCK` to a listed version, so saved
+	 * workflows keep running but you can't add or change a node on that version. The list
+	 * has no effect when `N8N_DEPRECATED_NODES_BLOCK` is `false`. n8n ignores a node's default
+	 * or newest version unless you list every version of that node.
+	 */
+	@Env('N8N_DEPRECATED_NODE_VERSIONS', deprecatedNodeVersionsSchema)
+	deprecatedNodeVersions: string[] = [];
 
 	/** Node type name used as the default error trigger when workflow execution fails. */
 	@Env('NODES_ERROR_TRIGGER_TYPE')

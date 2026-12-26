@@ -5,6 +5,8 @@ import { Container, Service } from '@n8n/di';
 import { latestWins } from '@n8n/utils/promise/latest-wins';
 import type { INodeTypeDescription } from 'n8n-workflow';
 
+import { parseNodeTypeIdentifier } from '@/utils';
+
 import type {
 	NodeSoftExcludeSource,
 	SoftExcludeEntry,
@@ -63,7 +65,8 @@ function baseNodeType(nodeType: string): string[] {
 
 /**
  * Applies node entries from registered sources to the node registry, at runtime and on every
- * instance type. It knows nothing about where the entries come from.
+ * instance type. It knows nothing about where the entries come from. It also holds the versions
+ * of `N8N_DEPRECATED_NODE_VERSIONS`, which are not source entries.
  */
 @Service()
 export class NodeSoftExcludeService {
@@ -74,10 +77,131 @@ export class NodeSoftExcludeService {
 
 	private state: SoftExcludeState = emptyState();
 
+	/** The listed versions by exact node type name. `N8N_OVERRIDE_SOFT_EXCLUDE` has no effect on them. */
+	private readonly listedVersions = new Map<string, Set<number>>();
+
+	/**
+	 * The listed versions that apply. Derived from `listedVersions` on every registry rebuild,
+	 * because a package update can change which version is a node's default or newest.
+	 */
+	private adminDeprecated = new Map<string, Set<number>>();
+
+	/** The entries already reported as a default or newest version, so a rebuild does not repeat the warning. */
+	private readonly reportedEntries = new Set<string>();
+
+	/** The list entries that no loaded node version matched yet. Empty after the first check. */
+	private readonly unverified = new Set<string>();
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly nodesConfig: NodesConfig,
-	) {}
+	) {
+		// The list has an effect only while n8n refuses deprecated nodes.
+		if (nodesConfig.blockDeprecated) {
+			for (const rawEntry of nodesConfig.deprecatedNodeVersions) {
+				const entry = rawEntry.trim();
+				const parsed = parseNodeTypeIdentifier(entry);
+				if (!parsed) {
+					logger.warn(
+						'Ignored an entry of N8N_DEPRECATED_NODE_VERSIONS. Use the format <nodeType>@<version>.',
+						{ entry },
+					);
+					continue;
+				}
+				const versions = this.listedVersions.get(parsed.name) ?? new Set<number>();
+				this.listedVersions.set(parsed.name, versions.add(parsed.version));
+				this.unverified.add(`${parsed.name}@${parsed.version}`);
+			}
+		}
+		this.adminDeprecated = this.copyListedVersions();
+	}
+
+	/**
+	 * True for a listed version. With `declared`, a version that the node does not declare is
+	 * deprecated when the node declares a listed version.
+	 */
+	isVersionDeprecatedByAdmin(nodeType: string, version: number, declared?: number[]): boolean {
+		const listed = this.adminDeprecated.get(nodeType);
+		if (!listed) return false;
+		const numericVersion = Number(version);
+		if (!declared || declared.includes(numericVersion)) return listed.has(numericVersion);
+		return declared.some((v) => listed.has(v));
+	}
+
+	/**
+	 * Marks the listed versions as deprecated, on copies. A description that covers several
+	 * versions is split when only some of them are listed.
+	 */
+	markDeprecatedVersions(descriptions: INodeTypeDescription[]): INodeTypeDescription[] {
+		this.dropDefaultAndNewestVersions(descriptions);
+
+		const result = descriptions.flatMap((description): INodeTypeDescription[] => {
+			const versions = [description.version].flat();
+			const listed = versions.filter((v) => this.isVersionDeprecatedByAdmin(description.name, v));
+			if (listed.length === 0) return [description];
+
+			for (const version of listed) this.unverified.delete(`${description.name}@${version}`);
+			if (listed.length === versions.length) return [{ ...description, deprecated: true }];
+
+			const open = versions.filter((v) => !listed.includes(v));
+			return [
+				{ ...description, version: open },
+				{ ...description, version: listed, deprecated: true },
+			];
+		});
+
+		for (const entry of this.unverified) {
+			this.logger.warn(
+				'Ignored an entry of N8N_DEPRECATED_NODE_VERSIONS. No loaded node has this type and version. For a tool variant, list the base node.',
+				{ entry },
+			);
+		}
+		this.unverified.clear();
+
+		return result;
+	}
+
+	/**
+	 * Drops a listed default or newest version while the node keeps a version that is not listed.
+	 * New nodes start on the default version, and the version picker and the AI builders only move
+	 * a node up, so such an entry would leave no way to a supported version. Listing every version
+	 * deprecates the whole node, which stays allowed.
+	 */
+	private dropDefaultAndNewestVersions(descriptions: INodeTypeDescription[]) {
+		this.adminDeprecated = this.copyListedVersions();
+		const byName = new Map<string, { versions: number[]; defaultVersion?: number }>();
+		for (const { name, version, defaultVersion } of descriptions) {
+			if (!this.adminDeprecated.has(name)) continue;
+			const node = byName.get(name) ?? { versions: [] };
+			node.versions.push(...[version].flat());
+			node.defaultVersion ??= defaultVersion;
+			byName.set(name, node);
+		}
+
+		for (const [name, { versions, defaultVersion }] of byName) {
+			const listed = this.adminDeprecated.get(name);
+			if (!listed || versions.every((v) => listed.has(v))) continue;
+
+			for (const version of new Set([
+				defaultVersion ?? Math.max(...versions),
+				Math.max(...versions),
+			])) {
+				if (!listed.delete(version)) continue;
+				const entry = `${name}@${version}`;
+				this.unverified.delete(entry);
+				if (this.reportedEntries.has(entry)) continue;
+				this.reportedEntries.add(entry);
+				this.logger.warn(
+					'Ignored an entry of N8N_DEPRECATED_NODE_VERSIONS. It is the default or newest version of a node that has other versions, so nodes on it could not move to a supported version. List every version to deprecate the whole node.',
+					{ entry },
+				);
+			}
+		}
+	}
+
+	private copyListedVersions() {
+		return new Map([...this.listedVersions].map(([name, versions]) => [name, new Set(versions)]));
+	}
 
 	registerSource(source: NodeSoftExcludeSource) {
 		this.sources.set(source.id, source);

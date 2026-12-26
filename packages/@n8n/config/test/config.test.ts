@@ -224,6 +224,7 @@ describe('GlobalConfig', () => {
 			include: [],
 			exclude: ['n8n-nodes-base.executeCommand', 'n8n-nodes-base.localFileTrigger'],
 			overrideSoftExclude: [],
+			deprecatedNodeVersions: [],
 			pythonEnabled: true,
 			mergeSqlSandboxMemoryLimitMb: 64,
 			blockDeprecated: true,
@@ -1528,6 +1529,44 @@ describe('GlobalConfig', () => {
 			expect(parse(value)).toEqual([]);
 			expect(consoleWarnMock).toHaveBeenCalledWith(
 				expect.stringContaining('N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES'),
+			);
+		});
+	});
+
+	describe('deprecated node versions', () => {
+		const parse = (value: string) => {
+			process.env = { N8N_DEPRECATED_NODE_VERSIONS: value };
+			return Container.get(GlobalConfig).nodes.deprecatedNodeVersions;
+		};
+
+		it('should parse a JSON array of strings', () => {
+			expect(parse('["n8n-nodes-base.httpRequest@1", "n8n-nodes-base.set@2"]')).toEqual([
+				'n8n-nodes-base.httpRequest@1',
+				'n8n-nodes-base.set@2',
+			]);
+		});
+
+		it('should return an empty list for an empty value, with no warning', () => {
+			expect(parse('')).toEqual([]);
+			expect(consoleWarnMock).not.toHaveBeenCalled();
+		});
+
+		it('should keep the list when an element is not a string', () => {
+			expect(parse('["n8n-nodes-base.httpRequest@1", 4.1, {"a": 1}]')).toEqual([
+				'n8n-nodes-base.httpRequest@1',
+				'4.1',
+				'{"a":1}',
+			]);
+			expect(consoleWarnMock).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['a value that is not JSON', '[n8n-nodes-base.httpRequest@1]'],
+			['a JSON object', '{"n8n-nodes-base.httpRequest": 1}'],
+		])('should warn and fall back to an empty list for %s', (_, value) => {
+			expect(parse(value)).toEqual([]);
+			expect(consoleWarnMock).toHaveBeenCalledWith(
+				expect.stringContaining('N8N_DEPRECATED_NODE_VERSIONS'),
 			);
 		});
 	});

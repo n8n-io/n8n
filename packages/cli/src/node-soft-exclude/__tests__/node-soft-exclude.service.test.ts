@@ -179,6 +179,139 @@ describe('NodeSoftExcludeService', () => {
 		});
 	});
 
+	describe('N8N_DEPRECATED_NODE_VERSIONS', () => {
+		const withList = (entries: string[], blockDeprecated = true) => {
+			const nodesConfig = new NodesConfig();
+			nodesConfig.deprecatedNodeVersions = entries;
+			nodesConfig.blockDeprecated = blockDeprecated;
+			const logger = mock<Logger>();
+			service = new NodeSoftExcludeService(logger, nodesConfig);
+			return logger;
+		};
+
+		it('splits a description when the list names one of its versions', () => {
+			const logger = withList(['x@1.1']);
+			const input = Object.freeze(description('x', [1, 1.1, 1.2]));
+
+			expect(service.markDeprecatedVersions([input])).toEqual([
+				description('x', [1, 1.2]),
+				{ ...description('x', [1.1]), deprecated: true },
+			]);
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
+		it('marks the whole description when the list names its only version', () => {
+			withList(['x@1']);
+			const input = Object.freeze(description('x', 1));
+
+			expect(service.markDeprecatedVersions([input])).toEqual([
+				{ ...description('x', 1), deprecated: true },
+			]);
+		});
+
+		it('matches a node by its exact name', () => {
+			withList(['x.agent@3']);
+
+			expect(
+				service.markDeprecatedVersions([
+					description('x.agent', 3),
+					description('x.agentTool', [2.2, 3]),
+				]),
+			).toEqual([
+				{ ...description('x.agent', 3), deprecated: true },
+				description('x.agentTool', [2.2, 3]),
+			]);
+		});
+
+		it('reads the version as a number', () => {
+			withList(['x@1.0']);
+
+			// Stored workflow JSON can hold the version as a string.
+			expect(service.isVersionDeprecatedByAdmin('x', '1' as unknown as number)).toBe(true);
+		});
+
+		it('does nothing when N8N_DEPRECATED_NODES_BLOCK is off', () => {
+			withList(['x@1'], false);
+
+			expect(service.markDeprecatedVersions([description('x', 1)])).toEqual([description('x', 1)]);
+			expect(service.isVersionDeprecatedByAdmin('x', 1)).toBe(false);
+		});
+
+		it('ignores an entry without a version and applies the rest', () => {
+			const logger = withList(['x', ' y@1 ']);
+
+			expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { entry: 'x' });
+			expect(service.markDeprecatedVersions([description('y', 1)])).toEqual([
+				{ ...description('y', 1), deprecated: true },
+			]);
+		});
+
+		it('ignores the newest version of a node that has other versions', () => {
+			const logger = withList(['x@1', 'x@2']);
+
+			expect(service.markDeprecatedVersions([description('x', [1, 2, 3])])).toEqual([
+				description('x', [3]),
+				{ ...description('x', [1, 2]), deprecated: true },
+			]);
+
+			const loggerOfNewest = withList(['x@3']);
+			expect(service.markDeprecatedVersions([description('x', [1, 2, 3])])).toEqual([
+				description('x', [1, 2, 3]),
+			]);
+			expect(service.isVersionDeprecatedByAdmin('x', 3)).toBe(false);
+			expect(logger.warn).not.toHaveBeenCalled();
+			expect(loggerOfNewest.warn).toHaveBeenCalledTimes(1);
+			expect(loggerOfNewest.warn).toHaveBeenCalledWith(expect.any(String), { entry: 'x@3' });
+		});
+
+		it('ignores the default version when it is not the newest', () => {
+			const logger = withList(['x@1']);
+			const input = { ...description('x', [1, 1.1]), defaultVersion: 1 };
+
+			expect(service.markDeprecatedVersions([input])).toEqual([input]);
+			expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { entry: 'x@1' });
+		});
+
+		it('applies an ignored entry after a package update adds a newer version, and warns one time', () => {
+			const logger = withList(['x@2']);
+
+			expect(service.markDeprecatedVersions([description('x', [1, 2])])).toEqual([
+				description('x', [1, 2]),
+			]);
+			expect(service.markDeprecatedVersions([description('x', [1, 2])])).toEqual([
+				description('x', [1, 2]),
+			]);
+			expect(logger.warn).toHaveBeenCalledTimes(1);
+
+			expect(service.markDeprecatedVersions([description('x', [1, 2, 3])])).toEqual([
+				description('x', [1, 3]),
+				{ ...description('x', [2]), deprecated: true },
+			]);
+			expect(service.isVersionDeprecatedByAdmin('x', 2)).toBe(true);
+		});
+
+		it('deprecates the whole node when the list names every version', () => {
+			const logger = withList(['x@1', 'x@2']);
+
+			expect(service.markDeprecatedVersions([description('x', [1, 2])])).toEqual([
+				{ ...description('x', [1, 2]), deprecated: true },
+			]);
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
+		it('warns one time for an entry that no loaded node version matches', () => {
+			const logger = withList(['x@9', 'x@1']);
+
+			service.markDeprecatedVersions([description('x', 1)]);
+			expect(service.markDeprecatedVersions([description('x', 1)])).toEqual([
+				{ ...description('x', 1), deprecated: true },
+			]);
+
+			expect(logger.warn).toHaveBeenCalledTimes(1);
+			expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { entry: 'x@9' });
+		});
+	});
+
 	describe('applyToDescriptions', () => {
 		it('removes the descriptions of an excluded node and its tool variant', async () => {
 			await loadEntries([{ nodeType: 'n8n-nodes-base.git', mode: 'excluded', reason }]);
