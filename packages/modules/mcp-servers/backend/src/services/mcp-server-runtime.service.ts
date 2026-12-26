@@ -13,7 +13,11 @@ import {
 	InstanceWriteAccessService,
 	ProjectScopeService,
 } from '@n8n/backend-services';
-import type { McpRequestTrace, McpToolCallTrace } from '@n8n/backend-services/observability';
+import type {
+	McpRequestTrace,
+	McpToolCallEnd,
+	McpToolCallTrace,
+} from '@n8n/backend-services/observability';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
@@ -467,7 +471,7 @@ export class McpServerRuntimeService {
 				const tool = await this.tools.findByName(server.versionId, request.params.name);
 				const isSkillTool = SKILL_TOOLS.some(({ name }) => name === request.params.name);
 				if ((!tool || tool.kind === 'skill') && isSkillTool && skillToolsFor(ctx.mcpReq.envelope)) {
-					return await this.callSkillTool(server, caller, skillIds, request);
+					return await this.callSkillTool(server, caller, skillIds, request, signals.requestTrace);
 				}
 				const isResourceTool = RESOURCE_TOOLS.some(({ name }) => name === request.params.name);
 				if ((!tool || tool.kind === 'skill') && isResourceTool && hasFiles) {
@@ -668,29 +672,76 @@ export class McpServerRuntimeService {
 		});
 	}
 
-	/** `list_skills` and `read_skill`: the same reads as the skills extension. */
+	/** Records the call in the trace only. The tool call log and its event are for the tools of a builder. */
 	private async callSkillTool(
 		server: McpServerRecord,
 		caller: McpServerCaller,
 		skillIds: string[],
 		request: CallToolRequest,
+		requestTrace?: McpRequestTrace,
 	): Promise<CallToolResult> {
+		const startedAt = new Date();
+		const toolTrace = requestTrace?.startToolCall({
+			toolName: request.params.name,
+			toolKind: 'skill',
+			startedAt,
+		});
+		const endTrace = async (
+			outcome: Pick<McpToolCallEnd, 'status' | 'errorReason'>,
+		): Promise<void> => {
+			const durationMs = Math.max(0, Date.now() - startedAt.getTime());
+			const clientName = truncateCodePoints(await this.clientName(caller), CLIENT_NAME_MAX_LENGTH);
+			toolTrace?.end({ ...outcome, clientName, durationMs });
+		};
+		try {
+			const { result, ...outcome } = await this.runSkillTool(server, caller, skillIds, request);
+			await endTrace(outcome);
+			return result;
+		} catch (error) {
+			await endTrace({ status: 'error', errorReason: 'unexpected' });
+			throw error;
+		}
+	}
+
+	/** `list_skills` and `read_skill`: the same reads as the skills extension. */
+	private async runSkillTool(
+		server: McpServerRecord,
+		caller: McpServerCaller,
+		skillIds: string[],
+		request: CallToolRequest,
+	): Promise<Pick<CallOutcome, 'result' | 'status' | 'errorReason'>> {
 		if (request.params.name === MCP_SERVER_SKILL_TOOL_NAMES.list) {
 			const page = await this.skills.list(server.projectId, skillIds, 0, skillIds.length);
 			const list = toSkillList(page.skills);
 			return {
-				content: [{ type: 'text', text: JSON.stringify(list) }],
-				structuredContent: list,
+				status: 'success',
+				result: {
+					content: [{ type: 'text', text: JSON.stringify(list) }],
+					structuredContent: list,
+				},
 			};
 		}
 		const args = readSkillArguments.safeParse(request.params.arguments ?? {});
-		if (!args.success) return errorResult('Send the "uri" of a skill file from list_skills.');
+		if (!args.success) {
+			return {
+				status: 'error',
+				errorReason: 'invalid_input',
+				result: errorResult('Send the "uri" of a skill file from list_skills.'),
+			};
+		}
 		const read = await this.skills.readFile(server.projectId, skillIds, args.data.uri);
 		if (!read) {
-			return errorResult(`This server has no skill file ${args.data.uri}. Call list_skills.`);
+			return {
+				status: 'error',
+				errorReason: 'not_found',
+				result: errorResult(`This server has no skill file ${args.data.uri}. Call list_skills.`),
+			};
 		}
 		if (read.isSkillMd) await this.trackSkillRead(server, caller, read.skillId);
-		return { content: [{ type: 'text', text: toSkillFileText(read.contents) }] };
+		return {
+			status: 'success',
+			result: { content: [{ type: 'text', text: toSkillFileText(read.contents) }] },
+		};
 	}
 
 	private async trackSkillRead(server: McpServerRecord, caller: McpServerCaller, skillId: string) {

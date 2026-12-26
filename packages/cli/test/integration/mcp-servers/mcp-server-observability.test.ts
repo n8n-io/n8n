@@ -67,6 +67,8 @@ import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trust
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
+import { SkillsGate } from '@/modules/skills';
+import { createSkill } from '@/modules/skills/testing';
 import { InternalSentryTraces } from '@/observability/internal-sentry-traces.service';
 import { OtelSdk } from '@/observability/otel-sdk';
 import { createMember } from '@test-integration/db/users';
@@ -80,7 +82,7 @@ vi.unmock('@sentry/node');
  * from memory, and then from a local HTTP server that stands in for Sentry.
  */
 const testServer = setupTestServer({
-	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp', 'mcp-servers'],
+	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp', 'skills', 'mcp-servers'],
 	endpointGroups: ['mcp', 'jwks', 'mcp-servers'],
 });
 
@@ -112,6 +114,7 @@ const SUCCESS: WorkflowToolRunResult = {
 let member: User;
 let slug: string;
 let serverId: string;
+let projectId: string;
 let token: string;
 
 async function connect(serverSlug = slug) {
@@ -128,10 +131,13 @@ async function connect(serverSlug = slug) {
 	return client;
 }
 
-async function callTool(name = TOOL_NAME) {
+async function callTool(
+	name = TOOL_NAME,
+	args: Record<string, unknown> = { owner_email: SECRET_INPUT },
+) {
 	const client = await connect();
 	try {
-		return await client.callTool({ name, arguments: { owner_email: SECRET_INPUT } });
+		return await client.callTool({ name, arguments: args });
 	} finally {
 		await client.close();
 	}
@@ -202,6 +208,7 @@ beforeEach(async () => {
 	);
 
 	const project = await createTeamProject('Sales');
+	projectId = project.id;
 	await linkUserToProject(member, project, 'project:editor');
 	slug = `sales-tools-${uuidv7().slice(-8)}`;
 	const server = await createMcpServer({
@@ -450,6 +457,62 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			'n8n.mcp.tool.status': 'unfinished',
 			'n8n.mcp.tool.error_reason': 'still_running',
 			'error.type': 'still_running',
+		});
+	});
+
+	describe('with a skill on the server', () => {
+		let skillUri: string;
+
+		beforeEach(async () => {
+			vi.spyOn(Container.get(SkillsGate), 'isEnabled', 'get').mockReturnValue(true);
+			const skill = await createSkill({ projectId, content: { name: 'Brand voice' } });
+			skillUri = `skill://${skill.id}/brand-voice/SKILL.md`;
+			await createMcpServerTool({
+				id: uuidv7(),
+				serverId,
+				kind: 'skill',
+				targetId: skill.id,
+				toolName: `skill:${skill.id}`,
+				description: '',
+				draftSource: 'defaults',
+				toolData: { skillName: 'Brand voice' },
+				position: 1,
+			});
+		});
+
+		it.each([
+			{ name: 'list_skills', args: () => ({}), status: 'success', reason: undefined },
+			{ name: 'read_skill', args: () => ({ uri: skillUri }), status: 'success', reason: undefined },
+			{ name: 'read_skill', args: () => ({}), status: 'error', reason: 'invalid_input' },
+			{
+				name: 'read_skill',
+				args: () => ({ uri: 'skill://other/other/SKILL.md' }),
+				status: 'error',
+				reason: 'not_found',
+			},
+		])('records $name as a tool call: $status $reason', async ({ name, args, status, reason }) => {
+			await callTool(name, args());
+
+			const { children } = await toolCallTrace();
+			const shared = {
+				'n8n.mcp.client.name': 'Claude Code',
+				'n8n.mcp.server.type': 'custom',
+				'n8n.mcp.server.id': serverId,
+				'n8n.mcp.server.preview': false,
+				'n8n.mcp.tool.kind': 'skill',
+				'n8n.mcp.tool.status': status,
+				...(reason && { 'n8n.mcp.tool.error_reason': reason }),
+			};
+			expect(children).toHaveLength(1);
+			expect(children[0].attributes).toEqual({
+				...shared,
+				'gen_ai.operation.name': 'execute_tool',
+				'gen_ai.tool.name': name,
+				...(reason && { 'error.type': reason }),
+			});
+			expect(sink.distribution.mock.calls).toEqual([
+				['mcp.tool.duration', expect.any(Number), { unit: 'millisecond', attributes: shared }],
+			]);
 		});
 	});
 
