@@ -13,6 +13,9 @@ description: >-
 
 # Create an Instance AI eval
 
+> Read [eval-foundations](../eval-foundations/SKILL.md) first. It defines the words
+> and the case rules that all n8n evals share.
+
 Each eval is **one JSON case**. Author workflow cases in
 `packages/@n8n/instance-ai/evaluations/data/workflows/`. Author standalone Agent
 cases in `packages/@n8n/instance-ai/evaluations/data/agents/` and follow the
