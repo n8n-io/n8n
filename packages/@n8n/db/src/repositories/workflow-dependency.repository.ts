@@ -354,12 +354,23 @@ export class WorkflowDependencyRepository {
 		dependencies: WorkflowDependencies,
 		tx: EntityManager,
 	): Promise<boolean> {
-		// NOTE: this relies on the fact that we only want to track the latest published version or draft dependencies.
-		// If we're updating published dependencies, checking for Not Null works because we don't actually
-		// care about the specific previous published version id.
-		const publishedVersionCondition = dependencies.publishedVersionId ? Not(IsNull()) : IsNull();
-
 		await this.lockWorkflowRow(workflowId, tx);
+		const workflow = await tx.findOne(WorkflowEntity, {
+			select: { id: true, versionCounter: true, activeVersionId: true },
+			where: { id: workflowId },
+		});
+
+		// Publishing can change the active version without increasing the draft counter.
+		if (dependencies.publishedVersionId) {
+			if (dependencies.publishedVersionId !== workflow?.activeVersionId) return false;
+
+			await tx.delete(WorkflowDependency, {
+				workflowId,
+				publishedVersionId: Not(workflow.activeVersionId),
+			});
+		}
+
+		const publishedVersionCondition = dependencies.publishedVersionId ? Not(IsNull()) : IsNull();
 
 		// Replace rows from an older workflow version, and rows an older indexer
 		// version wrote for the current workflow version.
@@ -370,10 +381,6 @@ export class WorkflowDependencyRepository {
 		});
 		// The workflow version bound stops a stale request from replacing rows a
 		// newer workflow version wrote before this indexer version deployed.
-		const workflow = await tx.findOne(WorkflowEntity, {
-			select: { id: true, versionCounter: true },
-			where: { id: workflowId },
-		});
 		const isCurrentVersion = workflow?.versionCounter === dependencies.workflowVersionId;
 		const outdatedIndexResult = await tx.delete(WorkflowDependency, {
 			workflowId,

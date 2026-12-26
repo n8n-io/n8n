@@ -2513,8 +2513,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	 * Find active workflows that need published version indexing.
 	 * These are workflows where:
 	 * - activeVersionId IS NOT NULL (workflow is active/published)
-	 * - No dependency rows exist with matching publishedVersionId = activeVersionId,
-	 *   or the matching rows were written by an older indexer version
+	 * - Published rows are missing, refer to a different version, or use an older index version.
 	 *
 	 * This includes the activeVersion relation for efficiency.
 	 */
@@ -2537,17 +2536,17 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 			'workflow.settings',
 		]);
 
-		// Left join to find matching published version dependencies
+		// Treat multiple published versions as a missing index so startup removes stale rows.
 		qb.leftJoin(
 			(subQuery) => {
 				return subQuery
 					.select('wd.workflowId', 'workflowId')
-					.addSelect('wd.publishedVersionId', publishedVersionIdAlias)
+					.addSelect('MIN(wd.publishedVersionId)', publishedVersionIdAlias)
 					.addSelect('MIN(wd.indexVersionId)', minIndexVersionAlias)
 					.from(WorkflowDependency, 'wd')
 					.where('wd.publishedVersionId IS NOT NULL')
 					.groupBy('wd.workflowId')
-					.addGroupBy('wd.publishedVersionId');
+					.having('MIN(wd.publishedVersionId) = MAX(wd.publishedVersionId)');
 			},
 			depAlias,
 			`workflow.id = ${qb.escape(depAlias)}.${qb.escape('workflowId')} AND workflow.activeVersionId = ${qb.escape(depAlias)}.${qb.escape(publishedVersionIdAlias)}`,

@@ -334,6 +334,79 @@ describe('WorkflowIndexService Integration', () => {
 			expect(getDependencyKeys(publishedDeps, 'webhookPath')).toContain('my-webhook');
 		});
 
+		it('should stop listing a workflow under its old credential after publishing the draft', async () => {
+			const nodeWithCredential = (id: string): INode => ({
+				...httpRequestNode,
+				parameters: { authentication: 'headerAuth' },
+				credentials: { httpHeaderAuth: { id, name: id } },
+			});
+			const credentialUsage = async (credentialId: string) =>
+				await workflowDependencyRepository.findDependenciesForResources(
+					[credentialId],
+					['credentialId'],
+					false,
+					{},
+				);
+
+			const workflow = await createWorkflow({ nodes: [nodeWithCredential('old-credential')] });
+			await createWorkflowHistory(workflow);
+			await setActiveVersion(workflow.id, workflow.versionId);
+
+			// Rebuild the index while the published version still uses the old credential.
+			await workflowRepository.update(workflow.id, {
+				versionId: uuid(),
+				nodes: [nodeWithCredential('new-credential')],
+			});
+			const draft = await workflowRepository.findOneByOrFail({ id: workflow.id });
+			await createWorkflowHistory(draft);
+			await workflowIndexService.buildIndex();
+			expect(await credentialUsage('old-credential')).toMatchObject([{ workflowId: workflow.id }]);
+
+			await setActiveVersion(workflow.id, draft.versionId);
+			const published = await workflowRepository.findOneByOrFail({ id: workflow.id });
+			await workflowIndexService.updateIndexForPublished(published, draft.versionId, draft.nodes);
+
+			expect(await credentialUsage('new-credential')).toContainEqual(
+				expect.objectContaining({ workflowId: workflow.id, publishedVersionId: draft.versionId }),
+			);
+			expect(await credentialUsage('old-credential')).toEqual([]);
+
+			// A delayed index update for the previous publication must not restore its credential.
+			await workflowIndexService.updateIndexForPublished(draft, workflow.versionId, workflow.nodes);
+			expect(await credentialUsage('old-credential')).toEqual([]);
+			expect(await credentialUsage('new-credential')).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ publishedVersionId: null }),
+					expect.objectContaining({ publishedVersionId: draft.versionId }),
+				]),
+			);
+		});
+
+		it('should repair an index that contains both old and current publications on startup', async () => {
+			const workflow = await createWorkflow({ nodes: [httpRequestNode] });
+			await createWorkflowHistory(workflow);
+			await setActiveVersion(workflow.id, workflow.versionId);
+			await workflowIndexService.buildIndex();
+			await workflowDependencyRawRepo.insert({
+				workflowId: workflow.id,
+				workflowVersionId: workflow.versionCounter,
+				publishedVersionId: uuid(),
+				dependencyType: 'credentialId',
+				dependencyKey: 'old-credential',
+				indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
+			});
+
+			await workflowIndexService.buildIndex();
+
+			const published = await workflowDependencyRawRepo.findBy({
+				workflowId: workflow.id,
+				publishedVersionId: Not(IsNull()),
+			});
+			expect(published).toMatchObject([
+				{ publishedVersionId: workflow.versionId, dependencyKey: httpRequestNode.type },
+			]);
+		});
+
 		it('should remove published dependencies of unpublished workflows', async () => {
 			const publishedWorkflow = await createWorkflow({ nodes: [httpRequestNode] });
 			await createWorkflowHistory(publishedWorkflow);
@@ -455,6 +528,7 @@ describe('WorkflowIndexService Integration', () => {
 				expect(deps.some((d) => d.dependencyKey === oldCredentialId)).toBe(true);
 			});
 
+			const published = { ...workflow };
 			await workflowRepository.update(workflow.id, { active: false, activeVersionId: null });
 			workflow.active = false;
 			workflow.activeVersionId = null;
@@ -478,6 +552,14 @@ describe('WorkflowIndexService Integration', () => {
 			await retryUntil(async () => {
 				expect(await credentialKeys(workflow.id)).toEqual([newCredentialId]);
 			});
+
+			// A delayed publish event must not restore the old credential after unpublish.
+			await workflowIndexService.updateIndexForPublished(
+				published,
+				publishedVersionId,
+				published.nodes,
+			);
+			expect(await credentialKeys(workflow.id)).toEqual([newCredentialId]);
 		});
 	});
 
