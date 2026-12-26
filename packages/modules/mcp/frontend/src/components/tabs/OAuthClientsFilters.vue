@@ -93,7 +93,12 @@ function resetFilters() {
 </script>
 
 <template>
-	<N8nPopover width="304px" :content-class="$style['popover-content']" align="end">
+	<N8nPopover
+		width="304px"
+		align="end"
+		has-outer-padding
+		:content-class="$style['popover-content']"
+	>
 		<template #trigger>
 			<span :class="$style['trigger-wrapper']">
 				<N8nButton

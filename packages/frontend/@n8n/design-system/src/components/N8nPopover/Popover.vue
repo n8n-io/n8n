@@ -71,6 +71,8 @@ interface Props
 	 * Additional class name set to PopperContent
 	 */
 	contentClass?: string;
+	/** Whether outer padding can contain the expanded focus-ring viewport. */
+	hasOuterPadding?: boolean;
 	/**
 	 * Whether to show an arrow pointing to the trigger
 	 */
@@ -92,6 +94,7 @@ const props = withDefaults(defineProps<Props>(), {
 	maxHeight: undefined,
 	width: undefined,
 	enableScrolling: true,
+	hasOuterPadding: false,
 	forceMount: false,
 	enableSlideIn: true,
 	scrollType: 'hover',
@@ -175,6 +178,7 @@ watch(
 			>
 				<N8nScrollArea
 					v-if="enableScrolling"
+					:class="[$style.scrollArea, { [$style.expandedViewport]: hasOuterPadding }]"
 					:max-height="maxHeight"
 					:type="scrollType"
 					:enable-vertical-scroll="true"
@@ -216,6 +220,23 @@ watch(
 
 	&[data-state='closed'] {
 		display: none;
+	}
+}
+
+// Expand the viewport for focus rings when the popover has enough outer padding.
+.popoverContent > .scrollArea {
+	> :global([data-reka-scroll-area-viewport]) {
+		scroll-padding-block: var(--focus--border-width);
+	}
+
+	&.expandedViewport {
+		overflow: visible;
+
+		> :global([data-reka-scroll-area-viewport]) {
+			box-sizing: content-box;
+			margin: calc(var(--focus--border-width) * -1);
+			padding: var(--focus--border-width);
+		}
 	}
 }
 
