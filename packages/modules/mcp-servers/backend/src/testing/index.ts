@@ -247,3 +247,8 @@ export async function initMcpServersSettings(): Promise<boolean> {
 export function mcpServerRequestMetrics() {
 	return Container.get(McpServerRequestMetricsService);
 }
+
+/** The lookup of the tools, so a test can pause a request before the tool runs. */
+export function mcpServerTools() {
+	return Container.get(McpServerToolRepository);
+}

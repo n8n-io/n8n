@@ -69,7 +69,7 @@ export class McpRequestTrace {
 
 	private rpcErrorCode?: number;
 
-	private openToolCalls = 0;
+	private openWork = 0;
 
 	private requestEnded = false;
 
@@ -92,6 +92,20 @@ export class McpRequestTrace {
 		this.rpcErrorCode = rpcErrorCode;
 	}
 
+	/**
+	 * Keeps the root span open until `work` settles, also after the client disconnects. The end of
+	 * the root span decides whether n8n keeps the trace, so it must come after the result of a tool.
+	 */
+	async holdOpen<T>(work: () => Promise<T>): Promise<T> {
+		this.openWork++;
+		try {
+			return await work();
+		} finally {
+			this.openWork--;
+			this.endSpanWhenDone();
+		}
+	}
+
 	startToolCall({ toolName, toolKind, startedAt }: McpToolCallStart): McpToolCallTrace {
 		const span = trace.getTracer(MCP_TRACER_NAME).startSpan(
 			`execute_tool ${toolName}`,
@@ -104,7 +118,6 @@ export class McpRequestTrace {
 			},
 			trace.setSpan(ROOT_CONTEXT, this.span),
 		);
-		this.openToolCalls++;
 		return {
 			end: ({ status, errorReason, refusalReason, clientName, durationMs }) => {
 				const attributes: MetricAttributes = {
@@ -122,8 +135,6 @@ export class McpRequestTrace {
 					span.setStatus({ code: SpanStatusCode.ERROR });
 				}
 				span.end(new Date(startedAt.getTime() + durationMs));
-				this.openToolCalls--;
-				this.endSpanWhenDone();
 				this.metrics.distribution(MCP_TOOL_DURATION_METRIC, durationMs, {
 					unit: 'millisecond',
 					attributes,
@@ -157,10 +168,8 @@ export class McpRequestTrace {
 		this.span.setStatus({ code: SpanStatusCode.ERROR });
 	}
 
-	// A tool runs on after the client disconnects. The end of the root span decides whether n8n
-	// keeps the trace, so it waits for the result of the tool.
 	private endSpanWhenDone(): void {
-		if (this.requestEnded && this.openToolCalls === 0) this.span.end();
+		if (this.requestEnded && this.openWork === 0) this.span.end();
 	}
 }
 

@@ -463,36 +463,40 @@ export class McpServerRuntimeService {
 			};
 		});
 		mcp.setRequestHandler('tools/call', async (request, ctx) => {
-			const tool = await this.tools.findByName(server.versionId, request.params.name);
-			const isSkillTool = SKILL_TOOLS.some(({ name }) => name === request.params.name);
-			if ((!tool || tool.kind === 'skill') && isSkillTool && skillToolsFor(ctx.mcpReq.envelope)) {
-				return await this.callSkillTool(server, caller, skillIds, request);
-			}
-			const isResourceTool = RESOURCE_TOOLS.some(({ name }) => name === request.params.name);
-			if ((!tool || tool.kind === 'skill') && isResourceTool && hasFiles) {
-				return await this.callResourceTool(server, caller, request);
-			}
-			// A skill row holds a key in the tool name column. It is not a tool.
-			if (!tool || tool.kind === 'skill') {
-				// Protocol-level InvalidParams errors have no tool or toolKind; skip logging so arbitrary client names do not pollute the log or filter list.
-				signals.onUnknownTool?.();
-				throw new ProtocolError(
-					ProtocolErrorCode.InvalidParams,
-					`Unknown tool: ${request.params.name}`,
+			const answer = async () => {
+				const tool = await this.tools.findByName(server.versionId, request.params.name);
+				const isSkillTool = SKILL_TOOLS.some(({ name }) => name === request.params.name);
+				if ((!tool || tool.kind === 'skill') && isSkillTool && skillToolsFor(ctx.mcpReq.envelope)) {
+					return await this.callSkillTool(server, caller, skillIds, request);
+				}
+				const isResourceTool = RESOURCE_TOOLS.some(({ name }) => name === request.params.name);
+				if ((!tool || tool.kind === 'skill') && isResourceTool && hasFiles) {
+					return await this.callResourceTool(server, caller, request);
+				}
+				// A skill row holds a key in the tool name column. It is not a tool.
+				if (!tool || tool.kind === 'skill') {
+					// Protocol-level InvalidParams errors have no tool or toolKind; skip logging so arbitrary client names do not pollute the log or filter list.
+					signals.onUnknownTool?.();
+					throw new ProtocolError(
+						ProtocolErrorCode.InvalidParams,
+						`Unknown tool: ${request.params.name}`,
+					);
+				}
+				const outcome = await this.callTool(
+					server,
+					tool,
+					request,
+					caller,
+					preview,
+					signals.requestTrace,
 				);
-			}
-			const outcome = await this.callTool(
-				server,
-				tool,
-				request,
-				caller,
-				preview,
-				signals.requestTrace,
-			);
-			if ('invalidInput' in outcome) {
-				throw new ProtocolError(ProtocolErrorCode.InvalidParams, outcome.invalidInput);
-			}
-			return outcome.result;
+				if ('invalidInput' in outcome) {
+					throw new ProtocolError(ProtocolErrorCode.InvalidParams, outcome.invalidInput);
+				}
+				return outcome.result;
+			};
+			// From the first lookup, because the client can disconnect before the tool starts.
+			return await (signals.requestTrace?.holdOpen(answer) ?? answer());
 		});
 		if (skillIds.length > 0) this.registerSkills(sdk, mcp, server, skillIds);
 		if (skillIds.length > 0 || hasFiles) {

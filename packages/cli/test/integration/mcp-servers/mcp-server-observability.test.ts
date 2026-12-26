@@ -7,6 +7,7 @@ import {
 	clearMcpServerTables,
 	createMcpServer,
 	createMcpServerTool,
+	mcpServerTools,
 } from '@n8n/backend-module-mcp-servers/testing';
 import { OutboundHttp } from '@n8n/backend-network';
 import {
@@ -344,42 +345,66 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 		);
 	});
 
-	it('waits for the result of the tool when the client disconnects', async () => {
-		let finishRun = (_result: WorkflowToolRunResult) => {};
-		const run = mockRun().mockReturnValue(
-			new Promise((resolve) => {
-				finishRun = resolve;
-			}),
-		);
-		const requestEnd = vi.spyOn(McpRequestTrace.prototype, 'end');
-		const abort = new AbortController();
-		const { port } = testServer.httpServer.address() as AddressInfo;
-		const request = fetch(`http://127.0.0.1:${port}/mcp-servers/${slug}`, {
-			method: 'POST',
-			signal: abort.signal,
-			headers: {
-				Authorization: `Bearer ${token}`,
-				Accept: 'application/json, text/event-stream',
-				'Content-Type': 'application/json',
-			},
-			body: JSON.stringify({
-				jsonrpc: '2.0',
-				id: 1,
-				method: 'tools/call',
-				params: { name: TOOL_NAME, arguments: { owner_email: SECRET_INPUT } },
-			}),
-		}).catch(() => undefined);
-		await vi.waitFor(() => expect(run).toHaveBeenCalled());
+	it.each(['the tool is looked up', 'the tool runs'])(
+		'keeps the result of the tool in the trace when the client disconnects while %s',
+		async (moment) => {
+			let resume = () => {};
+			const paused = new Promise<void>((resolve) => {
+				resume = resolve;
+			});
+			const reached = vi.fn();
+			const pauseAt = async (current: string) => {
+				if (current !== moment) return;
+				reached();
+				await paused;
+			};
+			const tools = mcpServerTools();
+			const findTool = tools.findByName.bind(tools);
+			vi.spyOn(tools, 'findByName').mockImplementation(async (...args) => {
+				await pauseAt('the tool is looked up');
+				return await findTool(...args);
+			});
+			const run = mockRun().mockImplementation(async () => {
+				await pauseAt('the tool runs');
+				return FAILED_RUN;
+			});
+			const requestEnd = vi.spyOn(McpRequestTrace.prototype, 'end');
 
-		abort.abort();
-		await request;
-		await vi.waitFor(() => expect(requestEnd).toHaveBeenCalled());
-		finishRun(FAILED_RUN);
+			const abort = new AbortController();
+			const { port } = testServer.httpServer.address() as AddressInfo;
+			const request = fetch(`http://127.0.0.1:${port}/mcp-servers/${slug}`, {
+				method: 'POST',
+				signal: abort.signal,
+				headers: {
+					Authorization: `Bearer ${token}`,
+					Accept: 'application/json, text/event-stream',
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify({
+					jsonrpc: '2.0',
+					id: 1,
+					method: 'tools/call',
+					params: { name: TOOL_NAME, arguments: { owner_email: SECRET_INPUT } },
+				}),
+			}).catch(() => undefined);
+			await vi.waitFor(() => expect(reached).toHaveBeenCalled());
+			abort.abort();
+			await request;
+			await vi.waitFor(() => expect(requestEnd).toHaveBeenCalled());
+			resume();
 
-		const { root, children } = await toolCallTrace();
-		expect(root.attributes['n8n.mcp.outcome']).toBe('client_disconnected');
-		expect(children[0].attributes['n8n.mcp.tool.status']).toBe('error');
-	});
+			await vi.waitFor(() => expect(run).toHaveBeenCalled());
+			await vi.waitFor(() =>
+				expect(exporter.getFinishedSpans().map(({ name }) => name)).toEqual([
+					`execute_tool ${TOOL_NAME}`,
+					'tools/call',
+				]),
+			);
+			const [tool, root] = exporter.getFinishedSpans();
+			expect(tool.attributes['n8n.mcp.tool.status']).toBe('error');
+			expect(root.attributes['n8n.mcp.outcome']).toBe('client_disconnected');
+		},
+	);
 
 	it('marks the tool span and the root span as failed when the run throws', async () => {
 		mockRun().mockRejectedValue(new Error('Lost the DB'));
