@@ -191,7 +191,7 @@ export class Intercom implements INodeType {
 						}
 
 						if (operation === 'update') {
-							const updateBy = this.getNodeParameter('updateBy', 0) as string;
+							const updateBy = this.getNodeParameter('updateBy', i) as string;
 							const value = this.getNodeParameter('value', i) as string;
 							if (updateBy === 'userId') {
 								body.user_id = value;
@@ -213,7 +213,7 @@ export class Intercom implements INodeType {
 						}
 					}
 					if (operation === 'get') {
-						const selectBy = this.getNodeParameter('selectBy', 0) as string;
+						const selectBy = this.getNodeParameter('selectBy', i) as string;
 						const value = this.getNodeParameter('value', i) as string;
 						if (selectBy === 'email') {
 							qs.email = value;
@@ -276,7 +276,7 @@ export class Intercom implements INodeType {
 						}
 					}
 					if (operation === 'delete') {
-						const deleteBy = this.getNodeParameter('deleteBy', 0) as string;
+						const deleteBy = this.getNodeParameter('deleteBy', i) as string;
 						const value = this.getNodeParameter('value', i) as string;
 						try {
 							if (deleteBy === 'id') {
@@ -395,7 +395,7 @@ export class Intercom implements INodeType {
 						}
 
 						if (operation === 'update') {
-							const updateBy = this.getNodeParameter('updateBy', 0) as string;
+							const updateBy = this.getNodeParameter('updateBy', i) as string;
 							const value = this.getNodeParameter('value', i) as string;
 							if (updateBy === 'userId') {
 								body.user_id = value;
@@ -421,7 +421,7 @@ export class Intercom implements INodeType {
 						}
 					}
 					if (operation === 'get') {
-						const selectBy = this.getNodeParameter('selectBy', 0) as string;
+						const selectBy = this.getNodeParameter('selectBy', i) as string;
 						const value = this.getNodeParameter('value', i) as string;
 						if (selectBy === 'userId') {
 							qs.user_id = value;
@@ -560,7 +560,7 @@ export class Intercom implements INodeType {
 						}
 					}
 					if (operation === 'get') {
-						const selectBy = this.getNodeParameter('selectBy', 0) as string;
+						const selectBy = this.getNodeParameter('selectBy', i) as string;
 						const value = this.getNodeParameter('value', i) as string;
 						if (selectBy === 'companyId') {
 							qs.company_id = value;
@@ -629,7 +629,7 @@ export class Intercom implements INodeType {
 						}
 					}
 					if (operation === 'users') {
-						const listBy = this.getNodeParameter('listBy', 0) as string;
+						const listBy = this.getNodeParameter('listBy', i) as string;
 						const value = this.getNodeParameter('value', i) as string;
 						const returnAll = this.getNodeParameter('returnAll', i);
 
