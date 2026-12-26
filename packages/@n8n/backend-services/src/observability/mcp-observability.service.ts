@@ -13,6 +13,8 @@ import { MCP_ATTR, MCP_TOOL_DURATION_METRIC, MCP_TRACER_NAME } from './mcp-attri
 export interface McpRequestStart {
 	/** A normalized method, so that a client cannot create new span names. */
 	method: string;
+	/** Tells apart a `GET` or `DELETE`, which carries no MCP method. */
+	httpMethod: string;
 	serverType: 'custom';
 	preview: boolean;
 }
@@ -46,13 +48,13 @@ export interface McpToolCallEnd {
 export class McpObservability {
 	constructor(private readonly metrics: InternalMetrics) {}
 
-	startRequest({ method, serverType, preview }: McpRequestStart): McpRequestTrace {
+	startRequest({ method, httpMethod, serverType, preview }: McpRequestStart): McpRequestTrace {
 		const span = trace.getTracer(MCP_TRACER_NAME).startSpan(
 			method,
 			{
 				kind: SpanKind.SERVER,
 				root: true,
-				attributes: { [MCP_ATTR.METHOD_NAME]: method },
+				attributes: { [MCP_ATTR.METHOD_NAME]: method, [MCP_ATTR.HTTP_METHOD]: httpMethod },
 			},
 			ROOT_CONTEXT,
 		);

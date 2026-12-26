@@ -107,17 +107,33 @@ export class McpServerRuntimeController {
 		await this.serve(req, res, 'preview');
 	}
 
-	/** Every request gets one trace, also a refused request and a request that throws. */
 	private async serve(req: RuntimeRequest, res: Response, target: McpServerUrlTarget) {
 		const method = normalizeMcpMethod(req.body);
+		await this.traceRequest(req, res, target, method, async (requestTrace) => {
+			await this.answer(req, res, target, method, requestTrace);
+		});
+	}
+
+	/**
+	 * Every request gets one trace, also a refused request and a request that throws. A CORS
+	 * preflight gets none, because it is not a request of an MCP client to the server.
+	 */
+	private async traceRequest(
+		req: RuntimeRequest,
+		res: Response,
+		target: McpServerUrlTarget,
+		method: string,
+		answer: (requestTrace: McpRequestTrace) => Promise<void>,
+	) {
 		const requestTrace = this.observability.startRequest({
 			method,
+			httpMethod: req.method,
 			serverType: 'custom',
 			preview: target === 'preview',
 		});
 		let httpStatus = 500;
 		try {
-			await this.answer(req, res, target, method, requestTrace);
+			await answer(requestTrace);
 			httpStatus = res.statusCode;
 		} finally {
 			requestTrace.end({
@@ -282,13 +298,19 @@ export class McpServerRuntimeController {
 
 	/** An unknown server, or one behind a flag that is off, answers 404 for every method. */
 	private async methodNotAllowed(req: RuntimeRequest, res: Response, target: McpServerUrlTarget) {
-		this.setCorsHeaders(res);
-		if (!(await this.resources.findServer(req.params.slug, target))) {
-			res.status(404).end();
-			return;
-		}
-		res.set('Allow', 'POST');
-		res.status(405).end();
+		await this.traceRequest(req, res, target, normalizeMcpMethod(req.body), async (trace) => {
+			this.setCorsHeaders(res);
+			const lookup = await this.resources.lookupServer(req.params.slug, target);
+			if (lookup.status !== 'found') {
+				trace.setOutcome(lookup.status);
+				res.status(404).end();
+				return;
+			}
+			trace.setServer(lookup.server);
+			trace.setOutcome('bad_request');
+			res.set('Allow', 'POST');
+			res.status(405).end();
+		});
 	}
 
 	private setCorsHeaders(res: Response) {
