@@ -1,4 +1,5 @@
 import type { CodeTaskRequest } from '@n8n/backend-services';
+import { runTask, createTaskConsole } from '@n8n/code-runtime-js';
 import { parseCodeTaskInput } from '@n8n/code-task-contract';
 import {
 	createRunExecutionData,
@@ -114,9 +115,80 @@ describe('buildTaskInput', () => {
 			},
 		});
 		expect(input.data.workflow.nodes.map((node) => node.name)).toEqual(['Trigger', 'Code']);
-		expect(input.data.runExecutionData.resultData.runData.Trigger).toHaveLength(1);
+		expect(input.data.runExecutionData.resultData.runData).toEqual({});
 		expect(input.data.runExecutionData.executionData?.nodeExecutionStack).toEqual([]);
 		expect(input.data.additionalData).not.toHaveProperty('hooks');
+	});
+
+	it.each(["return $('Trigger').all()", 'return $prevNode.name'])(
+		'keeps only the referenced runs and pins for %s',
+		(code) => {
+			const request = newRequest({ code, nodeMode: 'runOnceForAllItems' });
+			const result = request.runExecutionData.resultData;
+			result.runData.Other = result.runData.Trigger;
+			const pins = { Trigger: [{ json: { id: 1 } }], Other: [{ json: { id: 2 } }] };
+			result.pinData = pins;
+			request.workflow.pinData = pins;
+			request.envProviderState.env = { VALUE: 'unused' };
+			const { data } = parse(buildTaskInput('task', request));
+			expect(Object.keys(data.runExecutionData.resultData.runData)).toEqual(['Trigger']);
+			expect(data.workflow.pinData).toEqual({ Trigger: pins.Trigger });
+			expect(data.runExecutionData.resultData.pinData).toEqual({ Trigger: pins.Trigger });
+			expect(data.envProviderState).toEqual({
+				env: {},
+				isEnvAccessBlocked: true,
+				isProcessAvailable: true,
+			});
+			expect(data.inputData).toEqual({});
+			expect(Object.keys(result.runData)).toEqual(['Trigger', 'Other']);
+			expect(request.workflow.pinData.Other).toEqual([{ json: { id: 2 } }]);
+		},
+	);
+
+	it.each([
+		'return (',
+		'return $(name).all()',
+		'const lookup = $; return lookup(name)',
+		"return $('Trigger').item",
+	])('keeps all data for %s', (code) => {
+		const request = newRequest({ code, nodeMode: 'runOnceForAllItems' });
+		request.envProviderState.env = { VALUE: 'test' };
+		const { data } = parse(buildTaskInput('task', request));
+		expect(data.runExecutionData.resultData.runData.Trigger).toHaveLength(1);
+		expect(data.inputData).toEqual(request.inputData);
+		expect(data.envProviderState).toEqual(request.envProviderState);
+	});
+
+	it.each([
+		{ code: "return $('Trigger').all(0, 1)", nodeMode: 'runOnceForAllItems' },
+		{
+			code: 'return [{json:{value:$env.VALUE, source:$prevNode.name}}]',
+			nodeMode: 'runOnceForAllItems',
+		},
+		{ code: 'return {index:$itemIndex}', nodeMode: 'runOnceForEachItem' },
+		{ code: 'return $json', nodeMode: 'runOnceForEachItem', chunk: { startIndex: 1, count: 1 } },
+	])('matches the full task result for $code', async (settings) => {
+		const request = newRequest(settings, [{ json: { id: 1 } }, { json: { id: 2 } }]);
+		const { runData } = request.runExecutionData.resultData;
+		runData.Trigger.push({ ...runData.Trigger[0], data: { main: [[{ json: { id: 3 } }]] } });
+		request.envProviderState = {
+			env: { VALUE: 'test' },
+			isEnvAccessBlocked: false,
+			isProcessAvailable: true,
+		};
+		const selected = parse(buildTaskInput('task', request));
+		const full = {
+			...selected,
+			data: {
+				...selected.data,
+				runExecutionData: request.runExecutionData,
+				envProviderState: request.envProviderState,
+				inputData: settings.chunk ? { main: [[{ json: { id: 2 } }]] } : request.inputData,
+			},
+		};
+		const expected = await runTask(full, createTaskConsole().console);
+		expect(expected.ok).toBe(true);
+		expect(await runTask(selected, createTaskConsole().console)).toEqual(expected);
 	});
 
 	it('sends only the items of the chunk', () => {

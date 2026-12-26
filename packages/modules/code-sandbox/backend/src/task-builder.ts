@@ -1,3 +1,4 @@
+import { analyzeCode, type CodeAnalysis } from '@n8n/code-analyzer-js';
 import type { CodeTaskRequest } from '@n8n/backend-services';
 import {
 	CODE_TASK_CONTRACT_VERSION,
@@ -78,10 +79,41 @@ function toTaskData(request: CodeTaskRequest): unknown {
 	};
 }
 
-/**
- * Builds the content of `task.json` for a JS task. The file holds all the data,
- * because n8n does not yet parse the code to find the data that the code uses.
- */
+function selectTaskData(input: CodeTaskInput, analysis: CodeAnalysis): CodeTaskInput['data'] {
+	const { data, nodeMode } = input;
+	if (analysis.fallbackReason) return data;
+
+	const names = new Set(analysis.neededNodeNames);
+	if (analysis.needs$prevNode) {
+		const previous = data.connectionInputSource?.main?.[0]?.previousNode;
+		if (!previous) return data;
+		names.add(previous);
+	}
+	function selectNodes<T>(entries: Record<string, T>) {
+		return Object.fromEntries(Object.entries(entries).filter(([name]) => names.has(name)));
+	}
+
+	const { workflow, runExecutionData, envProviderState } = data;
+	const { resultData } = runExecutionData;
+	// The runtime uses the input length to count iterations for unchunked per-item tasks.
+	const keepInput = analysis.needs$input || nodeMode === 'runOnceForEachItem';
+	return {
+		...data,
+		inputData: keepInput ? data.inputData : {},
+		workflow: { ...workflow, pinData: workflow.pinData && selectNodes(workflow.pinData) },
+		runExecutionData: {
+			...runExecutionData,
+			resultData: {
+				...resultData,
+				runData: selectNodes(resultData.runData),
+				pinData: resultData.pinData && selectNodes(resultData.pinData),
+			},
+		},
+		envProviderState: analysis.needs$env ? envProviderState : { ...envProviderState, env: {} },
+	};
+}
+
+/** Build task.json with only the data the JavaScript task needs. */
 export function buildTaskInput(taskId: string, request: CodeTaskRequest): Buffer {
 	if (request.taskType !== 'javascript') {
 		throw new UserError(`The code sandbox cannot run ${request.taskType} code yet`);
@@ -103,10 +135,11 @@ export function buildTaskInput(taskId: string, request: CodeTaskRequest): Buffer
 	});
 	if (!parsed.ok) throw parsed.error;
 
-	const { chunk, data } = parsed.result;
+	const { chunk, code } = parsed.result;
+	const data = selectTaskData(parsed.result, analyzeCode(code));
 	const input: CodeTaskInput = chunk
 		? { ...parsed.result, data: { ...data, inputData: toChunkInputData(data.inputData, chunk) } }
-		: parsed.result;
+		: { ...parsed.result, data };
 
 	const tooLarge = () =>
 		new UserError(
