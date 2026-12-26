@@ -155,6 +155,32 @@ describe('SMTP connections and the egress filter', () => {
 			});
 		});
 
+		it('reports every address when all addresses of a host fail to connect', async () => {
+			const closed = await startServer();
+			await closed.close();
+			const twoAddresses = egressFilter((_hostname, _options, callback) =>
+				callback(null, [
+					{ address: '::1', family: 6 },
+					{ address: '127.0.0.1', family: 4 },
+				]),
+			);
+
+			const result = await testCredential(
+				twoAddresses,
+				smtpCredentials('smtp.example.com', closed.port),
+			);
+
+			expect(result).toMatchObject({
+				status: 'Error',
+				// The code for `::1` differs on hosts without IPv6
+				message: expect.stringMatching(
+					new RegExp(
+						`^connect \\w+ ::1:${closed.port}.*; connect ECONNREFUSED 127\\.0\\.0\\.1:${closed.port}$`,
+					),
+				),
+			});
+		});
+
 		it('reports a server that closes the connection as an error', async () => {
 			const closing = await startServer((socket) => socket.destroy());
 
