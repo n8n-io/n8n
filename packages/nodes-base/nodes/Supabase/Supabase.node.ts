@@ -205,7 +205,7 @@ export class Supabase implements INodeType {
 
 				for (let i = 0; i < length; i++) {
 					const record: IDataObject = {};
-					const dataToSend = this.getNodeParameter('dataToSend', 0) as
+					const dataToSend = this.getNodeParameter('dataToSend', i) as
 						| 'defineBelow'
 						| 'autoMapInputData';
 
@@ -258,13 +258,14 @@ export class Supabase implements INodeType {
 			}
 
 			if (operation === 'delete') {
-				const filterType = this.getNodeParameter('filterType', 0) as string;
 				const header = getSchemaHeader(this, 'DELETE', 'execute');
 
 				for (let i = 0; i < length; i++) {
+					const filterType = this.getNodeParameter('filterType', i) as string;
 					let filterString: string | undefined;
+					qs = {}; // reset qs
 					if (filterType === 'manual') {
-						const matchType = this.getNodeParameter('matchType', 0) as string;
+						const matchType = this.getNodeParameter('matchType', i) as string;
 						const keys = this.getNodeParameter('filters.conditions', i, []) as IDataObject[];
 
 						if (!keys.length) {
@@ -371,16 +372,16 @@ export class Supabase implements INodeType {
 			}
 
 			if (operation === 'getAll') {
-				const returnAll = this.getNodeParameter('returnAll', 0);
-				const filterType = this.getNodeParameter('filterType', 0) as string;
 				const header = getSchemaHeader(this, 'GET', 'execute');
 
 				for (let i = 0; i < length; i++) {
+					const returnAll = this.getNodeParameter('returnAll', i);
+					const filterType = this.getNodeParameter('filterType', i) as string;
 					let filterString: string | undefined;
 					qs = {}; // reset qs
 
 					if (filterType === 'manual') {
-						const matchType = this.getNodeParameter('matchType', 0) as string;
+						const matchType = this.getNodeParameter('matchType', i) as string;
 						const keys = this.getNodeParameter('filters.conditions', i, []) as IDataObject[];
 
 						if (keys.length !== 0) {
@@ -400,7 +401,7 @@ export class Supabase implements INodeType {
 					}
 
 					const requestedLimit = !returnAll
-						? (this.getNodeParameter('limit', 0) as number)
+						? (this.getNodeParameter('limit', i) as number)
 						: undefined;
 
 					const orderBy = this.getNodeParameter('orderBy', i, '') as string;
@@ -454,13 +455,14 @@ export class Supabase implements INodeType {
 			}
 
 			if (operation === 'update') {
-				const filterType = this.getNodeParameter('filterType', 0) as string;
 				const header = getSchemaHeader(this, 'PATCH', 'execute');
 
 				for (let i = 0; i < length; i++) {
+					const filterType = this.getNodeParameter('filterType', i) as string;
 					let filterString: string | undefined;
+					qs = {}; // reset qs
 					if (filterType === 'manual') {
-						const matchType = this.getNodeParameter('matchType', 0) as string;
+						const matchType = this.getNodeParameter('matchType', i) as string;
 						const keys = this.getNodeParameter('filters.conditions', i, []) as IDataObject[];
 
 						if (!keys.length) {
@@ -486,7 +488,7 @@ export class Supabase implements INodeType {
 					}
 
 					const record: IDataObject = {};
-					const dataToSend = this.getNodeParameter('dataToSend', 0) as
+					const dataToSend = this.getNodeParameter('dataToSend', i) as
 						| 'defineBelow'
 						| 'autoMapInputData';
 
