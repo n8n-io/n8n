@@ -15,6 +15,7 @@ describe('normalizeMcpMethod', () => {
 		expect(normalizeMcpMethod({ method: 'tools/call' })).toBe('tools/call');
 		expect(normalizeMcpMethod({ method: 'initialize' })).toBe('initialize');
 		expect(normalizeMcpMethod([{ method: 'tools/list' }])).toBe('tools/list');
+		expect(normalizeMcpMethod({ method: 'subscriptions/listen' })).toBe('subscriptions/listen');
 		expect(normalizeMcpMethod({ method: 'arbitrary/attack' })).toBe('other');
 		expect(normalizeMcpMethod({})).toBe('unknown');
 		expect(normalizeMcpMethod(null)).toBe('unknown');

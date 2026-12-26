@@ -14,6 +14,14 @@ export class TracingSourcesConfig {
 	internalSentryTracesEnabled: boolean = false;
 
 	/**
+	 * For n8n's internal use. When on, n8n sends the trace of every request to a custom MCP
+	 * server to Sentry, not only failed, slow and sampled requests.
+	 * `N8N_INTERNAL_SENTRY_TRACES_ENABLED` must also be on.
+	 */
+	@Env('N8N_INTERNAL_SENTRY_KEEP_ALL_CUSTOM_MCP_TRACES')
+	internalSentryKeepAllCustomMcpTraces: boolean = false;
+
+	/**
 	 * Whether n8n sends spans from the Daytona sandbox client to your OpenTelemetry
 	 * endpoint. These spans cover the sandbox calls that AI agents make. OpenTelemetry
 	 * tracing must also be on.

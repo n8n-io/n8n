@@ -70,11 +70,15 @@ continue.
   whole trace. A child that starts later follows the same decision.
 - The sources are in `internal-sentry-sources.ts`. Each source has a tracer name and a rule that
   gets the finished trace.
-- The `n8n-mcp` rule is a draft for the MCP pilot to change. It keeps a trace with a failed span,
-  a tool call of 5 seconds or longer, another request of 1 second or longer, and 5% of the other
-  traces. The span of a tool that still runs after the answer counts as failed.
-- The `n8n-mcp` rule does not know notification streams, and does not keep all custom MCP calls
-  on the internal instance.
+- The `n8n-mcp` rule keeps a trace with a failed span, a tool call of 5 seconds or longer, another
+  request of 1 second or longer, and 5% of the other traces. The span of a tool that still runs after the answer counts as failed.
+- A stream for notifications (`subscriptions/listen`) stays open, so the `n8n-mcp` rule never
+  counts it as slow.
+- `N8N_INTERNAL_SENTRY_KEEP_ALL_CUSTOM_MCP_TRACES=true` keeps the trace of each request to a
+  custom MCP server. It is off by default. It is for the internal instance.
+- The span of an MCP tool call has the arguments and the result as JSON. n8n first removes the
+  values of fields with secret names, and then cuts long values at 8,000 characters. A secret in
+  free text can pass. n8n never records request headers.
 - The route holds at most 10,000 spans of open traces, and at most 10,000 spans that wait for
   Sentry. Above the first limit, it drops the oldest open traces. Above the second limit, it
   drops the new trace. It drops a trace as a whole, but it drops a span alone when that span ends

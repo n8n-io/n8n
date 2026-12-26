@@ -475,7 +475,11 @@ export class McpServerRuntimeService {
 				const isSkillTool = SKILL_TOOLS.some(({ name }) => name === request.params.name);
 				if ((!tool || tool.kind === 'skill') && isSkillTool && skillToolsFor(ctx.mcpReq.envelope)) {
 					return await this.traceBuiltInTool(
-						{ toolName: request.params.name, toolKind: 'skill' },
+						{
+							toolName: request.params.name,
+							toolKind: 'skill',
+							toolArguments: request.params.arguments ?? {},
+						},
 						caller,
 						signals.requestTrace,
 						async () => await this.runSkillTool(server, caller, skillIds, request),
@@ -484,7 +488,11 @@ export class McpServerRuntimeService {
 				const isResourceTool = RESOURCE_TOOLS.some(({ name }) => name === request.params.name);
 				if ((!tool || tool.kind === 'skill') && isResourceTool && hasFiles) {
 					return await this.traceBuiltInTool(
-						{ toolName: request.params.name, toolKind: 'resource' },
+						{
+							toolName: request.params.name,
+							toolKind: 'resource',
+							toolArguments: request.params.arguments ?? {},
+						},
 						caller,
 						signals.requestTrace,
 						async () => await this.runResourceTool(server, caller, request),
@@ -706,7 +714,7 @@ export class McpServerRuntimeService {
 	 * call log and its event are for the tools of a builder.
 	 */
 	private async traceBuiltInTool(
-		tool: { toolName: string; toolKind: 'skill' | 'resource' },
+		tool: { toolName: string; toolKind: 'skill' | 'resource'; toolArguments: unknown },
 		caller: McpServerCaller,
 		requestTrace: McpRequestTrace | undefined,
 		run: () => Promise<BuiltInToolOutcome>,
@@ -714,16 +722,16 @@ export class McpServerRuntimeService {
 		const startedAt = new Date();
 		const toolTrace = requestTrace?.startToolCall({ ...tool, startedAt });
 		const endTrace = async (
-			outcome: Pick<McpToolCallEnd, 'status' | 'errorReason'>,
+			outcome: Pick<McpToolCallEnd, 'status' | 'errorReason' | 'result'>,
 		): Promise<void> => {
 			const durationMs = Math.max(0, Date.now() - startedAt.getTime());
 			const clientName = truncateCodePoints(await this.clientName(caller), CLIENT_NAME_MAX_LENGTH);
 			toolTrace?.end({ ...outcome, clientName, durationMs });
 		};
 		try {
-			const { result, ...outcome } = await run();
+			const outcome = await run();
 			await endTrace(outcome);
-			return result;
+			return outcome.result;
 		} catch (error) {
 			await endTrace({ status: 'error', errorReason: 'unexpected' });
 			throw error;
@@ -857,6 +865,7 @@ export class McpServerRuntimeService {
 		const toolTrace = requestTrace?.startToolCall({
 			toolName: tool.toolName,
 			toolKind: tool.kind,
+			toolArguments: request.params.arguments ?? {},
 			startedAt,
 		});
 		let outcome: CallOutcome | { invalidInput: string };
@@ -882,6 +891,7 @@ export class McpServerRuntimeService {
 						executionId: null,
 						errorMessage: outcome.invalidInput,
 						errorReason: 'invalid_input' as const,
+						result: outcome.invalidInput,
 					}
 				: {
 						status: outcome.status,
@@ -893,6 +903,7 @@ export class McpServerRuntimeService {
 						refusalReason: outcome.refusalReason,
 						workflowTrigger: outcome.workflowTrigger,
 						resultBytes: resultBytes(outcome.result),
+						result: outcome.result,
 					};
 		await this.recordAndTrackCall(server, tool, caller, preview, toolTrace, details);
 		return outcome;
@@ -1290,6 +1301,8 @@ export class McpServerRuntimeService {
 			refusalReason?: McpServerToolRefusalReason;
 			workflowTrigger?: CustomMcpWorkflowTriggerKind;
 			resultBytes?: number;
+			/** For the trace only. The tool call log does not keep it. */
+			result?: unknown;
 		},
 	): Promise<void> {
 		// The client name only labels the log and event. A failed lookup must not fail the call.
@@ -1303,6 +1316,7 @@ export class McpServerRuntimeService {
 			refusalReason: details.refusalReason,
 			clientName: truncateCodePoints(registered ?? 'unknown', CLIENT_NAME_MAX_LENGTH),
 			durationMs: details.durationMs,
+			result: details.result,
 		});
 
 		// Recording the log entry only informs builders. A failed write must not fail the tool call.

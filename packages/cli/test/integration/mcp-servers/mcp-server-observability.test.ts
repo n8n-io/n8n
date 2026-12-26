@@ -34,7 +34,7 @@ import {
 	linkUserToProject,
 	testDb,
 } from '@n8n/backend-test-utils';
-import type { SentryConfig, TracingSourcesConfig } from '@n8n/config';
+import { TracingSourcesConfig, type SentryConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { LocalAuthorizationServer, ResourceAdmission } from '@n8n/inbound-auth';
@@ -340,6 +340,10 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			...shared,
 			'gen_ai.operation.name': 'execute_tool',
 			'gen_ai.tool.name': TOOL_NAME,
+			'gen_ai.tool.call.arguments': JSON.stringify({ owner_email: SECRET_INPUT }),
+			'gen_ai.tool.call.result': JSON.stringify({
+				content: [{ type: 'text', text: JSON.stringify([{ stage: SECRET_OUTPUT }]) }],
+			}),
 		});
 		expect(sink.distribution.mock.calls).toEqual([
 			[
@@ -370,6 +374,49 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 				expect.objectContaining({ attributes: expect.objectContaining(preview) }),
 			],
 		]);
+	});
+
+	// The server offers no change notifications yet, so the SDK ends the stream after the first event.
+	it('records a notification stream with its own method', async () => {
+		const version = '2026-07-28';
+		const { port } = testServer.httpServer.address() as AddressInfo;
+		const response = await fetch(`http://127.0.0.1:${port}/mcp-servers/${slug}`, {
+			method: 'POST',
+			headers: {
+				Authorization: `Bearer ${token}`,
+				Accept: 'application/json, text/event-stream',
+				'Content-Type': 'application/json',
+				'MCP-Protocol-Version': version,
+				'Mcp-Method': 'subscriptions/listen',
+			},
+			body: JSON.stringify({
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'subscriptions/listen',
+				params: {
+					notifications: { toolsListChanged: true },
+					_meta: {
+						'io.modelcontextprotocol/protocolVersion': version,
+						'io.modelcontextprotocol/clientInfo': { name: 'stream-test', version: '1.0.0' },
+						'io.modelcontextprotocol/clientCapabilities': {},
+					},
+				},
+			}),
+		});
+		expect(response.headers.get('content-type')).toContain('text/event-stream');
+		await response.text();
+
+		const [root] = await vi.waitFor(() => {
+			const spans = exporter.getFinishedSpans();
+			expect(spans).toHaveLength(1);
+			return spans;
+		});
+		expect(root.name).toBe('subscriptions/listen');
+		expect(root.status.code).toBe(SpanStatusCode.UNSET);
+		expect(root.attributes).toMatchObject({
+			'mcp.method.name': 'subscriptions/listen',
+			'n8n.mcp.outcome': 'ok',
+		});
 	});
 
 	it('records a call to an unknown tool as a failed root span, with no tool span and no metric', async () => {
@@ -577,6 +624,9 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 		expect(children[0].attributes).toEqual({
 			...shared,
 			'gen_ai.operation.name': 'execute_tool',
+			'gen_ai.tool.call.arguments': expect.any(String),
+			// A call that throws has no result.
+			...(reason !== 'unexpected' && { 'gen_ai.tool.call.result': expect.any(String) }),
 			'gen_ai.tool.name': name,
 			...(reason && { 'error.type': reason }),
 		});
@@ -971,20 +1021,56 @@ describe('Custom MCP server spans and metrics, sent to a local server in place o
 		},
 	);
 
-	it('sends no arguments and no results', async () => {
-		const run = mockRun().mockResolvedValue(SUCCESS);
+	it('sends the arguments and the result of a failed call, without named secrets and headers', async () => {
+		const secret = 'kept-private-1';
+		mockRun().mockResolvedValue({
+			...FAILED_RUN,
+			error: {
+				message: JSON.stringify({ reason: 'No such owner', auth: { password: secret } }),
+				nodeType: 'n8n-nodes-base.stopAndError',
+			},
+		});
 		await start(true);
 
-		await callTool();
-		run.mockResolvedValue(FAILED_RUN);
-		await callTool();
+		await callTool(TOOL_NAME, {
+			owner_email: SECRET_INPUT,
+			apiKey: secret,
+			filter: [{ connection: { access_token: secret } }],
+		});
 		await flush();
 
-		expect(tracesSent().length).toBeGreaterThan(0);
+		const traceBodies = tracesSent()
+			.map(({ body }) => body)
+			.join();
+		expect(traceBodies).toContain(SECRET_INPUT);
+		expect(traceBodies).toContain('No such owner');
 		const sent = received.map(({ body }) => body).join();
-		expect(sent).toContain('mcp.tool.duration');
-		expect(sent).not.toContain(SECRET_INPUT);
-		expect(sent).not.toContain(SECRET_OUTPUT);
+		expect(sent).not.toContain(secret);
+		expect(sent).not.toContain(token);
+		expect(
+			metricsSent()
+				.map(({ body }) => body)
+				.join(),
+		).not.toContain('gen_ai.tool.call');
+	});
+
+	it('sends each successful call when the instance keeps all custom MCP traces', async () => {
+		const config = Container.get(TracingSourcesConfig);
+		config.internalSentryKeepAllCustomMcpTraces = true;
+		onTestFinished(() => {
+			config.internalSentryKeepAllCustomMcpTraces = false;
+		});
+		mockRun().mockResolvedValue(SUCCESS);
+		await start(true);
+
+		const calls = ['first', 'second', 'third'];
+		for (const owner of calls) await callTool(TOOL_NAME, { owner_email: `${owner}@example.com` });
+		await flush();
+
+		const traceBodies = tracesSent()
+			.map(({ body }) => body)
+			.join();
+		for (const owner of calls) expect(traceBodies).toContain(`${owner}@example.com`);
 	});
 
 	it('replaces the span of the Sentry SDK, and keeps the MCP spans out of the customer export', async () => {

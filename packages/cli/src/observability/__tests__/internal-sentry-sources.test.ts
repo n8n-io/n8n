@@ -1,3 +1,5 @@
+import { TracingSourcesConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
 import { SpanStatusCode } from '@opentelemetry/api';
 import type { ReadableSpan } from '@opentelemetry/sdk-trace-base';
 import { mock } from 'vitest-mock-extended';
@@ -13,9 +15,19 @@ function span({
 	durationMs = 1,
 	status = SpanStatusCode.UNSET,
 	method,
-}: { traceId?: string; durationMs?: number; status?: SpanStatusCode; method?: string } = {}) {
+	serverType,
+}: {
+	traceId?: string;
+	durationMs?: number;
+	status?: SpanStatusCode;
+	method?: string;
+	serverType?: string;
+} = {}) {
 	return mock<ReadableSpan>({
-		attributes: method ? { 'mcp.method.name': method } : {},
+		attributes: {
+			...(method && { 'mcp.method.name': method }),
+			...(serverType && { 'n8n.mcp.server.type': serverType }),
+		},
 		duration: [Math.floor(durationMs / 1000), (durationMs % 1000) * 1_000_000],
 		status: { code: status },
 		spanContext: () => ({ traceId, spanId: '00f067aa0ba902b7', traceFlags: 1 }),
@@ -47,10 +59,39 @@ describe('INTERNAL_SENTRY_SOURCES', () => {
 		['tools/call', 5000, true],
 		['tools/list', 999, false],
 		['tools/list', 1000, true],
+		['subscriptions/listen', 3_600_000, false],
 		[undefined, 999, false],
 		[undefined, 1000, true],
 	])('keeps a slow trace of the method %s after %i ms: %s', (method, durationMs, expected) => {
 		expect(keeps(span({ method, durationMs }))).toBe(expected);
+	});
+
+	it('keeps a notification stream that failed or is in the sample', () => {
+		const method = 'subscriptions/listen';
+
+		expect(keeps(span({ method, status: SpanStatusCode.ERROR }))).toBe(true);
+		expect(keeps(span({ method, traceId: SAMPLED_TRACE_ID }))).toBe(true);
+	});
+
+	describe('when the instance keeps all custom MCP traces', () => {
+		beforeEach(() => {
+			Container.get(TracingSourcesConfig).internalSentryKeepAllCustomMcpTraces = true;
+		});
+
+		afterEach(() => {
+			Container.get(TracingSourcesConfig).internalSentryKeepAllCustomMcpTraces = false;
+		});
+
+		it.each([
+			['custom', true],
+			['instance', false],
+		])('keeps a fast, successful trace of a server of the type %s: %s', (serverType, expected) => {
+			expect(keeps(span({ serverType }))).toBe(expected);
+		});
+	});
+
+	it('does not keep all custom MCP traces by default', () => {
+		expect(keeps(span({ serverType: 'custom' }))).toBe(false);
 	});
 
 	it('does not count the duration of a child', () => {
