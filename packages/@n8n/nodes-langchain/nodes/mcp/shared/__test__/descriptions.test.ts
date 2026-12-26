@@ -2,15 +2,14 @@ import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
 
 import { McpClient } from '../../McpClient/McpClient.node';
 import { McpClientTool } from '../../McpClientTool/McpClientTool.node';
-import { credentials } from '../descriptions';
 
 const shownFor = (displayOptions: INodeProperties['displayOptions']) =>
 	(displayOptions?.show?.authentication ?? []) as string[];
 
 describe.each([
-	['MCP Client', new McpClient().description.properties],
-	['MCP Client Tool', new McpClientTool().description.properties],
-])('%s authentication options', (_, properties) => {
+	['MCP Client', new McpClient().description],
+	['MCP Client Tool', new McpClientTool().description],
+])('%s authentication options', (_, { properties, credentials = [] }) => {
 	const authValues = properties
 		.filter((property) => property.name === 'authentication')
 		.flatMap((property) => property.options as INodePropertyOptions[])

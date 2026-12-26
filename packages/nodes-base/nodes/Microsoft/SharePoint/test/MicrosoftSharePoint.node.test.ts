@@ -24,6 +24,7 @@ describe('MicrosoftSharePoint (versioned root)', () => {
 		expect(v2.description.credentials?.map((credential) => credential.name)).toEqual([
 			'microsoftOAuth2Api',
 			'microsoftEntraServicePrincipalApi',
+			'microsoftEntraAgentIdApi',
 		]);
 		expect(v2.methods?.listSearch).toBeDefined();
 		expect(v2.methods?.resourceMapping).toBeDefined();

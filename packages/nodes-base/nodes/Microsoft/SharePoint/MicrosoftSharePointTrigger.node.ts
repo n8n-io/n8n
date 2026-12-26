@@ -10,7 +10,7 @@ import {
 import { DRIVE_ID_HINT, DRIVE_ID_REGEX, getDrives, resolveDriveId } from './drive';
 import { getLists, resolveListId } from './list';
 import { getSites, resolveSiteId, SITE_ID_REGEX } from './site';
-import { getSharePointCredentialType, SERVICE_PRINCIPAL_AUTH } from './transport';
+import { AGENT_ID_AUTH, getSharePointCredentialType, SERVICE_PRINCIPAL_AUTH } from './transport';
 import { isTargetMissing, microsoftApiRequestDelta } from './transport/delta';
 import {
 	selectChanges,
@@ -67,6 +67,15 @@ export class MicrosoftSharePointTrigger implements INodeType {
 					},
 				},
 			},
+			{
+				name: AGENT_ID_AUTH,
+				required: true,
+				displayOptions: {
+					show: {
+						authentication: [AGENT_ID_AUTH],
+					},
+				},
+			},
 		],
 		polling: true,
 		inputs: [],
@@ -89,6 +98,12 @@ export class MicrosoftSharePointTrigger implements INodeType {
 						value: SERVICE_PRINCIPAL_AUTH,
 						description:
 							'App-only access via a Microsoft Entra app registration. Polling continues when no user is signed in.',
+					},
+					{
+						name: 'Microsoft Entra Agent ID',
+						value: AGENT_ID_AUTH,
+						description:
+							'Access as a Microsoft Entra agent identity. Polling continues when no user is signed in.',
 					},
 				],
 				default: 'microsoftOAuth2Api',

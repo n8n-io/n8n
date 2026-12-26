@@ -170,6 +170,14 @@ export class SecurityConfig {
 	azureStorageCustomEndpoints: boolean = false;
 
 	/**
+	 * Whether credentials can sign in with the Azure managed identity of the host that runs n8n,
+	 * for example the Microsoft Entra Agent ID credential. Off by default. The identity belongs to
+	 * the instance: when this is on, each user who can save such a credential can use it.
+	 */
+	@Env('N8N_AZURE_MANAGED_IDENTITY_ACCESS_ENABLED')
+	azureManagedIdentityAccess: boolean = false;
+
+	/**
 	 * Whether to enable hooks (like pre-commit hooks) for the Git node.
 	 */
 	@Env('N8N_GIT_NODE_ENABLE_HOOKS')

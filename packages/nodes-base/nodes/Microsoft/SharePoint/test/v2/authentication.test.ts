@@ -15,8 +15,12 @@ describe('Microsoft SharePoint v2 authentication selector', () => {
 		expect(properties[0]?.name).toBe('authentication');
 	});
 
-	it('should offer exactly the generic Microsoft and Service Principal credentials', () => {
-		expect(optionValues).toEqual(['microsoftOAuth2Api', 'microsoftEntraServicePrincipalApi']);
+	it('should offer exactly the generic Microsoft, Service Principal and Agent ID credentials', () => {
+		expect(optionValues).toEqual([
+			'microsoftOAuth2Api',
+			'microsoftEntraServicePrincipalApi',
+			'microsoftEntraAgentIdApi',
+		]);
 	});
 
 	it('should default to the generic Microsoft credential', () => {
@@ -24,7 +28,7 @@ describe('Microsoft SharePoint v2 authentication selector', () => {
 	});
 
 	it('should gate each credential behind its matching authentication value', () => {
-		expect(credentials).toHaveLength(2);
+		expect(credentials).toHaveLength(3);
 		for (const credential of credentials) {
 			expect(credential.required).toBe(true);
 			expect(credential.displayOptions?.show?.authentication).toEqual([credential.name]);

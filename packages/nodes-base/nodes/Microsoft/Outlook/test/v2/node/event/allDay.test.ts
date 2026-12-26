@@ -42,6 +42,8 @@ function expectRequest(mockExecuteFunctions: IExecuteFunctions, method: string, 
 	expect(mockExecuteFunctions.helpers.requestWithAuthentication).toHaveBeenCalledWith(
 		'microsoftOutlookOAuth2Api',
 		expect.objectContaining({ method, body }),
+		undefined,
+		0,
 	);
 }
 

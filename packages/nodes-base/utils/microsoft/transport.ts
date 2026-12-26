@@ -25,6 +25,13 @@ import { capitalize } from '../utilities';
 export const SERVICE_PRINCIPAL_AUTH = 'microsoftEntraServicePrincipalApi';
 
 /**
+ * Credential-name literal of the `microsoftEntraAgentIdApi` credential. It gets its own
+ * token (as `SERVICE_PRINCIPAL_AUTH` does), but the token can be a user token (agent user,
+ * on-behalf-of), so the node does not apply the app-only limits to it.
+ */
+export const AGENT_ID_AUTH = 'microsoftEntraAgentIdApi';
+
+/**
  * Field-level `displayOptions.hide` gate spread onto every operation/event/field
  * that has no usable app-only form. The slash-prefixed `/authentication` key
  * addresses the root selector from a nested field (distinct from the un-prefixed
@@ -39,7 +46,8 @@ export const SP_HIDE: Readonly<{ '/authentication': string[] }> = Object.freeze(
 export type MicrosoftGraphCredentialType<TDefault extends string> =
 	| TDefault
 	| 'microsoftOAuth2Api'
-	| typeof SERVICE_PRINCIPAL_AUTH;
+	| typeof SERVICE_PRINCIPAL_AUTH
+	| typeof AGENT_ID_AUTH;
 
 /**
  * Both `endpoint` (Graph path tail) and `match` must hit, so a permission Graph echoes
@@ -262,7 +270,9 @@ export function createMicrosoftGraphTransport<TDefault extends string>(config: {
 		const selected = this.getNodeParameter('authentication', 0) as
 			| MicrosoftGraphCredentialType<TDefault>
 			| undefined;
-		return selected === 'microsoftOAuth2Api' || selected === SERVICE_PRINCIPAL_AUTH
+		return selected === 'microsoftOAuth2Api' ||
+			selected === SERVICE_PRINCIPAL_AUTH ||
+			selected === AGENT_ID_AUTH
 			? selected
 			: defaultCredentialType;
 	}
@@ -345,7 +355,7 @@ export function createMicrosoftGraphTransport<TDefault extends string>(config: {
 			// mints a bearer via preAuthentication + attaches it via authenticate, so it
 			// must go through `requestWithAuthentication` (core's single 401-retry re-runs
 			// the token mint). OAuth2 credentials keep using `requestOAuth2`.
-			if (isServicePrincipal) {
+			if (isServicePrincipal || credentialType === AGENT_ID_AUTH) {
 				return await this.helpers.requestWithAuthentication.call(this, credentialType, options);
 			}
 			return await this.helpers.requestOAuth2.call(this, credentialType, options);

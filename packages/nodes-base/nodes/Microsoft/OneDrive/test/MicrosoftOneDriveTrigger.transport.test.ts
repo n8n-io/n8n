@@ -66,6 +66,8 @@ describe('MicrosoftOneDriveTrigger transport (real GenericFunctions)', () => {
 			expect.objectContaining({
 				uri: 'https://graph.microsoft.com/v1.0/users/jane@contoso.com/drive/root/delta',
 			}),
+			undefined,
+			undefined,
 		);
 		expect(requestOAuth2).not.toHaveBeenCalled();
 	});
@@ -102,6 +104,8 @@ describe('MicrosoftOneDriveTrigger transport (real GenericFunctions)', () => {
 			expect.objectContaining({
 				uri: 'https://graph.microsoft.com/v1.0/users/user_contoso.com%23EXT%23@tenant.onmicrosoft.com/drive/root/delta',
 			}),
+			undefined,
+			undefined,
 		);
 		expect(requestOAuth2).not.toHaveBeenCalled();
 	});

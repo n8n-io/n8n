@@ -14,6 +14,7 @@ export type McpAuthenticationOption =
 	| 'headerAuth'
 	| 'bearerAuth'
 	| 'multipleHeadersAuth'
+	| 'microsoftEntraAgentIdApi'
 	| McpOAuth2CredentialType
 	| McpAiGatewayCredentialType;
 
