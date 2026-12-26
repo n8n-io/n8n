@@ -1,4 +1,3 @@
-import { Tournament } from '@n8n/tournament';
 import { Workflow, Expression } from 'n8n-workflow';
 import type { INodeTypes, INodeType, INodeTypeDescription, INodeExecutionData } from 'n8n-workflow';
 
@@ -160,18 +159,15 @@ export function makeLongTextItemsData(): INodeExecutionData[] {
 
 // ── Engine switching helpers ──
 
-export async function useLegacyEngine(): Promise<void> {
-	await Expression.disposeExpressionEngine();
-	Expression.registerLegacyEvaluator(Tournament);
-	Expression.setExpressionEngine('legacy');
-}
-
 export async function useVmEngine(): Promise<void> {
 	// Use a higher timeout for benchmarks — CodSpeed's instruction-counting
 	// instrumentation adds significant wall-clock overhead that can cause the
 	// default 5s timeout to fire on larger data set benchmarks (e.g. 10k items).
 	await Expression.initExpressionEngine({
 		engine: 'vm',
+		nativeEvaluation: true,
+		lazyAcquire: true,
+		compileCache: true,
 		poolSize: 1,
 		maxCodeCacheSize: 1024,
 		bridgeTimeout: 60_000,
@@ -185,6 +181,9 @@ export async function useQuickJsEngine(): Promise<void> {
 	await Expression.disposeExpressionEngine();
 	await Expression.initExpressionEngine({
 		engine: 'quickjs',
+		nativeEvaluation: true,
+		lazyAcquire: true,
+		sharedCaller: true,
 		poolSize: 1,
 		maxCodeCacheSize: 1024,
 		// QuickJS (WASM) is several times slower than isolated-vm; under CodSpeed

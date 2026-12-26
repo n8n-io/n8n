@@ -1,31 +1,6 @@
-# Expression transfer benchmarks
+# Expression benchmark matrix
 
-Build `@n8n/expression-runtime` before you run the transfer benchmarks.
-
-```sh
-pnpm --filter @n8n/expression-runtime build > /tmp/expression-runtime-build.log 2>&1
-pnpm --filter @n8n/performance bench benchmarks/expression-engine/transfer.bench.ts
-```
-
-The file has one case for each transfer path: large numeric arrays, nested
-arrays, returned items, items that share one data object, items with dates or
-maps, results with built-in types, errors, class instances, shared values in a
-map, and deep results. Each case runs on isolated-vm and QuickJS.
-
-Compare both revisions on the same machine. Keep the Node.js version and the
-process settings the same. Warm each case before you measure it. Use several
-rounds and compare the median times. Do not treat differences below 5% as a
-confirmed change.
-
-Check each engine and each case separately. An overall average can hide a
-regression in array transfer or in host calls with shared data. These benchmarks
-measure evaluation time. They do not measure peak memory or cold starts.
-
-## Full matrix
-
-`transfer.bench.ts` is small because it runs in CI. For a change to the
-expression runtime, also run the full matrix by hand. It has about 800 cases and
-does not run in CI.
+Run the matrix manually to compare expression runtime changes. It does not run in CI.
 
 The matrix compares builds of `@n8n/expression-runtime`. Each build is a package
 directory with a `dist` folder, for example one from a second checkout of the
