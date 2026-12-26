@@ -57,6 +57,7 @@ describe('LeaseClaimer', () => {
 		failedStartAttempts,
 		revokedAt,
 		lockedAt: new Date('2027-01-01T00:00:10.000Z'),
+		stranded: false,
 	});
 
 	const heldLeases = () => hold.mock.calls.map(([lease]) => lease);
@@ -66,11 +67,15 @@ describe('LeaseClaimer', () => {
 		claimPollJitterRatio = JITTER_RATIO,
 		maxFailedStarts = 5,
 		startTimeoutSeconds = START_TIMEOUT_SECONDS,
+		heldLeaseCheckTimeoutMs = CHECK_TIMEOUT_MS,
+		claimBatch = BATCH,
 	}: {
 		fenceBound?: FenceBound;
 		claimPollJitterRatio?: number;
 		maxFailedStarts?: number | null;
 		startTimeoutSeconds?: number;
+		heldLeaseCheckTimeoutMs?: number;
+		claimBatch?: number;
 	} = {}) =>
 		new LeaseClaimer({
 			kind: 'test-kind',
@@ -79,8 +84,8 @@ describe('LeaseClaimer', () => {
 			config: {
 				claimPollMs: POLL_MS,
 				claimPollJitterRatio,
-				claimBatch: BATCH,
-				heldLeaseCheckTimeoutMs: CHECK_TIMEOUT_MS,
+				claimBatch,
+				heldLeaseCheckTimeoutMs,
 				backoffBaseSeconds: 5,
 				backoffMaxSeconds: 300,
 				runtimeBackoffSeconds: 10,
@@ -152,6 +157,7 @@ describe('LeaseClaimer', () => {
 					claimingSessionId: 'session-1',
 					maxFailedStartAttempts: 5,
 				}),
+				CHECK_TIMEOUT_MS,
 				{},
 			);
 			expect(txRunner.run).not.toHaveBeenCalled();
@@ -164,6 +170,7 @@ describe('LeaseClaimer', () => {
 
 			expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledWith(
 				expect.objectContaining({ maxFailedStartAttempts: null }),
+				CHECK_TIMEOUT_MS,
 				{},
 			);
 		});
@@ -306,15 +313,20 @@ describe('LeaseClaimer', () => {
 			await startAndPoll();
 
 			expect(kinds.advanceTokenCounter).toHaveBeenCalledWith('test-kind', 2, txCtx);
-			expect(leases.assignToSession).toHaveBeenCalledWith(
-				'test-kind',
-				'session-1',
+			expect(leases.assignToSession.mock.calls).toEqual([
 				[
-					{ id: 1, fencingToken: 11, failedStartAttempts: 1, backoffSeconds: 5 },
-					{ id: 2, fencingToken: 12, failedStartAttempts: 3, backoffSeconds: 20 },
+					'test-kind',
+					'session-1',
+					[{ id: 1, fencingToken: 11, failedStartAttempts: 1, backoffSeconds: 5 }],
+					txCtx,
 				],
-				txCtx,
-			);
+				[
+					'test-kind',
+					'session-1',
+					[{ id: 2, fencingToken: 12, failedStartAttempts: 3, backoffSeconds: 20 }],
+					txCtx,
+				],
+			]);
 		});
 
 		it('passes the hand-over deadline from config in the claimable filter', async () => {
@@ -324,6 +336,7 @@ describe('LeaseClaimer', () => {
 
 			expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledWith(
 				expect.objectContaining({ handoverSeconds: HANDOVER_SECONDS }),
+				CHECK_TIMEOUT_MS,
 				{},
 			);
 			expect(leases.lockAndFetchClaimable).toHaveBeenCalledWith(
@@ -439,6 +452,101 @@ describe('LeaseClaimer', () => {
 			},
 		);
 
+		it('claims again after a claim whose commit never answers', async () => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValue([row('a')]);
+			txRunner.run.mockImplementationOnce(
+				async (_ctx: OperationContext, fn: (ctx: OperationContext) => Promise<unknown>) => {
+					await fn(txCtx);
+					return await new Promise(() => {});
+				},
+			);
+
+			await startAndPoll('session-1', POLL_MS + CHECK_TIMEOUT_MS);
+			expect(hold).not.toHaveBeenCalled();
+			expect(metrics.recordError.mock.calls).toEqual([['test-kind', 'claim-round']]);
+
+			await vi.advanceTimersByTimeAsync(POLL_MS);
+			expect(hold).toHaveBeenCalledTimes(1);
+		});
+
+		it('polls again after a search for claimable leases that never answers', async () => {
+			leases.hasClaimableWithoutLocking.mockReset();
+			leases.hasClaimableWithoutLocking.mockReturnValueOnce(new Promise(() => {}));
+
+			await startAndPoll('session-1', POLL_MS * 2 + CHECK_TIMEOUT_MS);
+
+			expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledTimes(2);
+		});
+
+		it('stops at the next row and rolls back when a claim passes its time limit', async () => {
+			let finishAssign: () => void = () => {};
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a'), row('b')]);
+			leases.assignToSession.mockReturnValueOnce(
+				new Promise((resolve) => (finishAssign = resolve)),
+			);
+
+			await startAndPoll('session-1', POLL_MS + CHECK_TIMEOUT_MS);
+			finishAssign();
+
+			await expect(txRunner.run.mock.results[0].value).rejects.toThrow('Lease claim timed out');
+			const assignedIds = leases.assignToSession.mock.calls.flatMap(([, , assignments]) =>
+				assignments.map(({ id }) => id),
+			);
+			expect(assignedIds).toEqual([ROW_IDS.a]);
+		});
+
+		it('halves the batch after a claim that times out and grows it by a quarter after each claim that commits, however slow', async () => {
+			const slowClaimMs = CHECK_TIMEOUT_MS * 0.9;
+			const expectedLimits = [8, 4, 5, 7, 8];
+			claimer = build({ claimBatch: 8 });
+			hold.mockResolvedValue();
+			const { calls } = leases.lockAndFetchClaimable.mock;
+			leases.hasClaimableWithoutLocking.mockImplementation(
+				async () => calls.length < expectedLimits.length,
+			);
+			leases.lockAndFetchClaimable
+				.mockImplementation(async (_filter, limit) => {
+					await new Promise((resolve) => setTimeout(resolve, slowClaimMs));
+					return Array.from({ length: limit }, () => row('a'));
+				})
+				.mockReturnValueOnce(new Promise(() => {}));
+
+			await startAndPoll('session-1', POLL_MS * 6);
+
+			expect(calls.map(([, limit]) => limit)).toEqual(expectedLimits);
+		});
+
+		it('takes no lock for a claim whose search passed the time limit', async () => {
+			let finishSearch: (found: boolean) => void = () => {};
+			leases.hasClaimableWithoutLocking.mockReset();
+			leases.hasClaimableWithoutLocking.mockReturnValueOnce(
+				new Promise((resolve) => (finishSearch = resolve)),
+			);
+
+			await startAndPoll('session-1', POLL_MS + CHECK_TIMEOUT_MS);
+			finishSearch(true);
+			await vi.advanceTimersByTimeAsync(0);
+
+			await expect(txRunner.run.mock.results[0].value).rejects.toThrow('Lease claim timed out');
+			expect(kinds.lockAndFetchTokenCounter).not.toHaveBeenCalled();
+		});
+
+		it('logs the keys of the stranded leases that it claimed', async () => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([
+				{ ...row('a'), stranded: true },
+				row('b'),
+			]);
+
+			await startAndPoll();
+
+			expect(logger.info).toHaveBeenCalledExactlyOnceWith('Claimed stranded leases again', {
+				kind: 'test-kind',
+				keys: [{ workflowId: 'a' }],
+			});
+		});
+
 		it('bounds a held lease by its own session time left and fails it once the session changes', async () => {
 			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
 			leases.limitFencedTransaction.mockResolvedValue();
@@ -448,6 +556,7 @@ describe('LeaseClaimer', () => {
 			session.remainingMs = 4000;
 
 			await startAndPoll();
+			leases.limitFencedTransaction.mockClear();
 			const [lease] = heldLeases();
 			const heldInSession = await lease.isHeld(txCtx);
 			session.currentSessionId = 'session-2';
@@ -479,6 +588,7 @@ describe('LeaseClaimer', () => {
 					fencingToken: 11,
 				}),
 				ending,
+				CHECK_TIMEOUT_MS,
 				{},
 			);
 			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(1);
@@ -735,7 +845,50 @@ describe('LeaseClaimer', () => {
 					type: 'start-failed',
 					error: `Holder did not become ready within ${START_TIMEOUT_SECONDS} seconds`,
 				},
+				CHECK_TIMEOUT_MS,
 				{},
+			);
+		});
+
+		describe('with a ready mark that never settles', () => {
+			let settleMark: (marked: boolean) => void = () => {};
+
+			beforeEach(() => {
+				leases.markReadyIfStillHeld.mockReturnValue(
+					new Promise<boolean>((resolve) => (settleMark = resolve)),
+				);
+			});
+
+			afterEach(async () => {
+				settleMark(true);
+				await vi.advanceTimersByTimeAsync(0);
+			});
+
+			it.each([
+				{ holder: 'awaits it', markReady: async (lease: HeldLease) => await lease.ready() },
+				{
+					holder: 'does not await it',
+					markReady: async (lease: HeldLease) => {
+						void lease.ready().catch(() => {});
+					},
+				},
+			])(
+				'releases the lease at the start timeout when its ready mark never settles and the holder $holder',
+				async ({ markReady }) => {
+					hold.mockImplementation(async (lease) => {
+						heldAtMs = Date.now();
+						await markReady(lease as HeldLease);
+					});
+					await startAndPoll();
+
+					await vi.advanceTimersByTimeAsync(
+						heldAtMs + START_TIMEOUT_SECONDS * 1000 - 1 - Date.now(),
+					);
+					expect(leases.releaseIfStillHeld).not.toHaveBeenCalled();
+
+					await vi.advanceTimersByTimeAsync(1);
+					expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(1);
+				},
 			);
 		});
 
@@ -905,6 +1058,7 @@ describe('LeaseClaimer', () => {
 		});
 
 		it('keeps the key until the release of a finished holder settles, then claims it again', async () => {
+			claimer = build({ heldLeaseCheckTimeoutMs: 10_000 });
 			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
 			hold.mockResolvedValue();
 			let finishRelease!: () => void;
@@ -925,6 +1079,27 @@ describe('LeaseClaimer', () => {
 			expect(filterOf(leases.hasClaimableWithoutLocking.mock.calls)).toEqual([]);
 			expect(filterOf(leases.lockAndFetchClaimable.mock.calls)).toEqual([]);
 			expect(heldLeases().map((lease) => lease.key.workflowId)).toEqual(['a', 'a']);
+		});
+
+		it('gives up a release that does not settle within the limit and excludes its key until then', async () => {
+			const limitMs = 5000;
+			claimer = build({ heldLeaseCheckTimeoutMs: limitMs });
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			hold.mockResolvedValue();
+			leases.releaseIfStillHeld.mockReturnValueOnce(new Promise<boolean>(() => {}));
+			await startAndPoll('session-1', POLL_MS);
+
+			await vi.advanceTimersByTimeAsync(limitMs - 1);
+			expect(filterOf(leases.lockAndFetchClaimable.mock.calls)).toEqual(['a']);
+			expect(logger.warn).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(POLL_MS);
+			expect(filterOf(leases.lockAndFetchClaimable.mock.calls)).toEqual([]);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to release lease',
+				expect.objectContaining({ kind: 'test-kind', key: { workflowId: 'a' } }),
+			);
+			expect(metrics.recordError.mock.calls).toEqual([['test-kind', 'release']]);
 		});
 	});
 
@@ -1085,6 +1260,7 @@ describe('LeaseClaimer', () => {
 		});
 
 		it('warns once and still releases the session when a claim round outlives the shutdown grace', async () => {
+			claimer = build({ heldLeaseCheckTimeoutMs: SHUTDOWN_GRACE_SECONDS * 2000 });
 			leases.hasClaimableWithoutLocking.mockImplementationOnce(
 				async () => await new Promise<boolean>(() => {}),
 			);
@@ -2065,6 +2241,7 @@ describe('LeaseClaimer', () => {
 			expect(leases.releaseIfStillHeld).toHaveBeenCalledWith(
 				expect.anything(),
 				expect.objectContaining({ type: 'start-failed' }),
+				CHECK_TIMEOUT_MS,
 				{},
 			);
 			expect(metrics.recordParked).not.toHaveBeenCalled();
@@ -2079,6 +2256,7 @@ describe('LeaseClaimer', () => {
 			expect(leases.releaseIfStillHeld).toHaveBeenCalledWith(
 				expect.anything(),
 				{ type: 'start-given-back' },
+				CHECK_TIMEOUT_MS,
 				{},
 			);
 			expect(metrics.recordParked).not.toHaveBeenCalled();

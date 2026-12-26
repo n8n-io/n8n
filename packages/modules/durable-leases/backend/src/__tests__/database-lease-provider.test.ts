@@ -509,6 +509,7 @@ describe('DatabaseLeaseProvider', () => {
 		const [inserted] = insertedSessions();
 		expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledWith(
 			expect.objectContaining({ leaseKind: 'test-kind', claimingSessionId: inserted.id }),
+			expect.any(Number),
 			{},
 		);
 	});
