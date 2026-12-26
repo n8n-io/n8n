@@ -254,11 +254,14 @@ export class DbConnection {
 	}
 
 	async close() {
-		await this.monitor?.stop();
+		const { monitor } = this;
+		await monitor?.stop();
 		this.monitor = undefined;
 
 		if (this.dataSource.isInitialized) {
-			await this.dataSource.destroy();
+			// The monitor bounds the pool teardown, so a silent connection cannot block shutdown.
+			if (monitor) await monitor.destroyDataSource();
+			else await this.dataSource.destroy();
 			this.connectionState.connected = false;
 		}
 	}
