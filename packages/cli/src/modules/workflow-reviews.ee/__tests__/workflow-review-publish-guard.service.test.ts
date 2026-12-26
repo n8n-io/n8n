@@ -34,7 +34,7 @@ describe('WorkflowReviewPublishGuard', () => {
 	});
 
 	test('does not query reviews when workflow reviews are unavailable', async () => {
-		featureGate.isAvailable.mockResolvedValue(false);
+		featureGate.getState.mockResolvedValue({ available: false, unreadable: false });
 
 		await expect(guard.assertCanPublish('workflow-1', target)).resolves.toBeUndefined();
 
@@ -42,8 +42,7 @@ describe('WorkflowReviewPublishGuard', () => {
 	});
 
 	test('allows publication when the workflow has no open review', async () => {
-		featureGate.isAvailable.mockResolvedValue(true);
-		featureGate.getAvailablePolicy.mockResolvedValue({ enabled: true });
+		featureGate.getState.mockResolvedValue({ available: true, policy: { enabled: true } });
 		requestRepository.findOpenRequestForWorkflow.mockResolvedValue(null);
 		sharedWorkflowRepository.getWorkflowOwningProject.mockResolvedValue(
 			mock<Project>({ id: 'project-1', type: 'team' }),
@@ -57,7 +56,7 @@ describe('WorkflowReviewPublishGuard', () => {
 	});
 
 	test('blocks publication while a review is waiting for a decision', async () => {
-		featureGate.isAvailable.mockResolvedValue(true);
+		featureGate.getState.mockResolvedValue({ available: true, policy: { enabled: true } });
 		requestRepository.findOpenRequestForWorkflow.mockResolvedValue(
 			mock<WorkflowReviewRequest>({ id: 'review-1', decision: 'pending' }),
 		);
@@ -72,7 +71,7 @@ describe('WorkflowReviewPublishGuard', () => {
 	});
 
 	test('explains when requested changes are blocking publication', async () => {
-		featureGate.isAvailable.mockResolvedValue(true);
+		featureGate.getState.mockResolvedValue({ available: true, policy: { enabled: true } });
 		requestRepository.findOpenRequestForWorkflow.mockResolvedValue(
 			mock<WorkflowReviewRequest>({ id: 'review-2', decision: 'changes_requested' }),
 		);
@@ -87,9 +86,11 @@ describe('WorkflowReviewPublishGuard', () => {
 	});
 
 	test('requires an approved review when the owning project of the workflow is unknown', async () => {
-		featureGate.isAvailable.mockResolvedValue(true);
+		featureGate.getState.mockResolvedValue({
+			available: true,
+			policy: { enabled: true, alwaysRequired: true },
+		});
 		requestRepository.findOpenRequestForWorkflow.mockResolvedValue(null);
-		featureGate.getAvailablePolicy.mockResolvedValue({ enabled: true, alwaysRequired: true });
 		sharedWorkflowRepository.getWorkflowOwningProject.mockResolvedValue(undefined);
 		requestRepository.hasApprovedReviewForVersion.mockResolvedValue(false);
 
@@ -100,16 +101,18 @@ describe('WorkflowReviewPublishGuard', () => {
 	});
 
 	test('requires no review for a workflow with an unknown owner when approval is required only when configured', async () => {
-		featureGate.isAvailable.mockResolvedValue(true);
+		featureGate.getState.mockResolvedValue({
+			available: true,
+			policy: { enabled: true, alwaysRequired: false },
+		});
 		requestRepository.findOpenRequestForWorkflow.mockResolvedValue(null);
-		featureGate.getAvailablePolicy.mockResolvedValue({ enabled: true, alwaysRequired: false });
 		sharedWorkflowRepository.getWorkflowOwningProject.mockResolvedValue(undefined);
 
 		await expect(guard.assertCanPublish('workflow-1', target)).resolves.toBeUndefined();
 	});
 
 	test('treats an unfamiliar open-review decision as still waiting for review', async () => {
-		featureGate.isAvailable.mockResolvedValue(true);
+		featureGate.getState.mockResolvedValue({ available: true, policy: { enabled: true } });
 		requestRepository.findOpenRequestForWorkflow.mockResolvedValue(
 			mock<WorkflowReviewRequest>({
 				id: 'review-3',
