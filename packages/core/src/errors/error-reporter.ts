@@ -261,6 +261,9 @@ export class ErrorReporter {
 
 	private sentry?: Pick<typeof Sentry, 'getActiveSpan' | 'getRootSpan'>;
 
+	/** Root spans of the transactions that another trace of n8n replaces. */
+	private readonly replacedRootSpans = new WeakSet<Sentry.Span>();
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly tracing: Tracing,
@@ -418,7 +421,7 @@ export class ErrorReporter {
 
 		const profilingIntegration = profilingEnabled ? await this.getProfilingIntegration() : [];
 
-		init({
+		const client = init({
 			dsn,
 			release,
 			environment,
@@ -481,6 +484,13 @@ export class ErrorReporter {
 			],
 		});
 
+		// Sentry sends a span that ends after its transaction as a transaction of its own.
+		client?.on('spanEnd', (span) => {
+			if (this.replacedRootSpans.has(sentry.getRootSpan(span))) {
+				span.setAttribute(REPLACED_TRANSACTION_ATTRIBUTE, true);
+			}
+		});
+
 		setTag('server_type', serverType);
 
 		if (serverName) {
@@ -518,7 +528,10 @@ export class ErrorReporter {
 	/** Sentry does not send the transaction of the current request, because another trace of n8n replaces it. */
 	skipActiveTransaction() {
 		const span = this.sentry?.getActiveSpan();
-		if (span) this.sentry?.getRootSpan(span).setAttribute(REPLACED_TRANSACTION_ATTRIBUTE, true);
+		const rootSpan = span && this.sentry?.getRootSpan(span);
+		if (!rootSpan) return;
+		rootSpan.setAttribute(REPLACED_TRANSACTION_ATTRIBUTE, true);
+		this.replacedRootSpans.add(rootSpan);
 	}
 
 	isSentryActive() {
