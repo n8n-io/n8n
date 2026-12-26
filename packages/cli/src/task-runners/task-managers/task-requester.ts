@@ -30,6 +30,7 @@ import { nanoid } from 'nanoid';
 
 import { NodeTypes } from '@/node-types';
 import { TaskCancelledError } from '@/task-runners/errors/task-cancelled.error';
+import { TaskRequestShutdownError } from '@/task-runners/errors/task-request-shutdown.error';
 import { TaskRequestTimeoutError } from '@/task-runners/errors/task-request-timeout.error';
 
 import { DataRequestResponseBuilder } from './data-request-response-builder';
@@ -312,6 +313,14 @@ export abstract class TaskRequester {
 	requestExpired(requestId: string, reason: RequestExpiredReason) {
 		const acceptReject = this.requestAcceptRejects.get(requestId);
 		if (!acceptReject) return;
+
+		// Shutdown is expected. Reporting it as a runner timeout sends a Sentry event
+		// and tells the user a task request timed out while n8n was already stopping.
+		if (reason === 'draining') {
+			acceptReject.reject(new TaskRequestShutdownError());
+			this.requestAcceptRejects.delete(requestId);
+			return;
+		}
 
 		const elapsedSeconds = Math.round((Date.now() - acceptReject.requestedAt) / 1000);
 
