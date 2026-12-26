@@ -10,7 +10,7 @@ declare global {
 
 /**
  * Minimal subset of the RudderStack JS SDK surface used by the MCP app UI.
- * Mirrors the shape of the v1 browser snippet, which buffers calls until the
+ * Mirrors the shape of the browser snippet, which buffers calls until the v3
  * SDK script loads and replaces the stub.
  */
 export interface RudderStack extends Array<unknown> {
