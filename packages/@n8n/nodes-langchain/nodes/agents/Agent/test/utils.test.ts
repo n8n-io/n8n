@@ -1,7 +1,8 @@
 import { ExecuteContext, SupplyDataContext } from 'n8n-core';
-import { NodeOperationError } from 'n8n-workflow';
-import type { IExecuteFunctions, INode, ISupplyDataFunctions } from 'n8n-workflow';
+import { NodeOperationError, Workflow } from 'n8n-workflow';
+import type { IExecuteFunctions, INode, INodeTypes, ISupplyDataFunctions } from 'n8n-workflow';
 
+import { Agent } from '../Agent.node';
 import { isExecuteFunctions } from '../agents/utils';
 import { assertToolsAgentMode, getInputs } from '../utils';
 
@@ -20,10 +21,14 @@ describe('assertToolsAgentMode', () => {
 
 	it('should not throw when the agent parameter is unset from version 1.6 onwards', () => {
 		expect(() => assertToolsAgentMode(createContext({}))).not.toThrow();
+		expect(() => assertToolsAgentMode(createContext({ agent: '' }))).not.toThrow();
 	});
 
 	it('should throw when the agent parameter is unset up to version 1.5', () => {
 		expect(() => assertToolsAgentMode(createContext({}, 1.5))).toThrow(
+			'The "Conversational Agent" mode is no longer available',
+		);
+		expect(() => assertToolsAgentMode(createContext({ agent: '' }, 1.5))).toThrow(
 			'The "Conversational Agent" mode is no longer available',
 		);
 	});
@@ -49,6 +54,67 @@ describe('assertToolsAgentMode', () => {
 		expect(() => assertToolsAgentMode(context)).toThrow(
 			`The "${displayName}" mode is no longer available`,
 		);
+	});
+});
+
+describe('AgentV2 legacy mode preservation', () => {
+	const agentType = new Agent();
+	const nodeTypes = {
+		getByNameAndVersion: (_name: string, version?: number) => agentType.getNodeType(version),
+	} as unknown as INodeTypes;
+
+	const buildWorkflowNode = (typeVersion: number, parameters: INode['parameters']) => {
+		const workflow = new Workflow({
+			id: 'test-workflow',
+			nodes: [
+				{
+					id: 'test-node',
+					name: 'AI Agent',
+					type: '@n8n/n8n-nodes-langchain.agent',
+					typeVersion,
+					position: [0, 0],
+					parameters,
+				},
+			],
+			connections: {},
+			active: false,
+			nodeTypes,
+		});
+
+		return workflow.nodes['AI Agent'];
+	};
+
+	it.each([
+		[1.3, 'reActAgent', 'ReAct Agent'],
+		[1.5, 'openAiFunctionsAgent', 'OpenAI Functions Agent'],
+		[1.6, 'reActAgent', 'ReAct Agent'],
+		[1.7, 'sqlAgent', 'SQL Agent'],
+		[1.7, 'planAndExecuteAgent', 'Plan and Execute Agent'],
+		[1.9, 'conversationalAgent', 'Conversational Agent'],
+	])(
+		'preserves %s mode "%s" through Workflow parameter normalization and throws %s',
+		(typeVersion, agent, displayName) => {
+			const normalizedNode = buildWorkflowNode(typeVersion, { agent });
+
+			expect(normalizedNode.parameters.agent).toBe(agent);
+			expect(() =>
+				assertToolsAgentMode({ getNode: () => normalizedNode } as unknown as IExecuteFunctions),
+			).toThrow(`The "${displayName}" mode is no longer available`);
+		},
+	);
+
+	it('allows v1.6+ Tools Agent workflows without a saved agent parameter', () => {
+		const normalizedNode = buildWorkflowNode(1.7, {});
+
+		expect(() =>
+			assertToolsAgentMode({ getNode: () => normalizedNode } as unknown as IExecuteFunctions),
+		).not.toThrow();
+	});
+
+	it('does not add the legacy agent parameter to v2.0+ nodes', () => {
+		const normalizedNode = buildWorkflowNode(2, {});
+
+		expect(normalizedNode.parameters).not.toHaveProperty('agent');
 	});
 });
 

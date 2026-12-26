@@ -50,6 +50,17 @@ export class AgentV2 implements INodeType {
 				},
 			},
 			properties: [
+				{
+					displayName: 'Agent',
+					name: 'agent',
+					type: 'hidden',
+					default: '',
+					displayOptions: {
+						show: {
+							'@version': [{ _cnd: { lte: 1.9 } }],
+						},
+					},
+				},
 				promptTypeOptionsDeprecated,
 				{
 					...textFromGuardrailsNode,
