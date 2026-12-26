@@ -310,3 +310,294 @@ test('does not copy an unresolved $ref of an open object into JSON Schema', () =
 
 	expect(JSON.stringify(z.toJSONSchema(schema, { io: 'input' }))).not.toContain('$ref');
 });
+
+describe('local $ref resolution', () => {
+	const mcpSearchOrdersSchema = {
+		type: 'object',
+		properties: { request: { $ref: '#/$defs/SearchRequest', description: 'The search' } },
+		required: ['request'],
+		$defs: {
+			DateRange: {
+				type: 'object',
+				properties: { start: { type: 'string' }, end: { type: 'string' } },
+				required: ['start', 'end'],
+			},
+			SearchRequest: {
+				type: 'object',
+				properties: {
+					customer_id: { type: 'string' },
+					status: { type: 'string', enum: ['open', 'shipped', 'cancelled'], default: 'open' },
+					period: { $ref: '#/$defs/DateRange' },
+				},
+				required: ['customer_id', 'period'],
+			},
+		},
+	} as unknown as JSONSchema7Definition;
+
+	const validRequest = {
+		request: { customer_id: 'c-42', period: { start: '2026-12-01', end: '2026-12-23' } },
+	};
+
+	test('resolves #/$defs refs (MCP / FastMCP tool schema) including nested refs', () => {
+		const schema = jsonSchemaToZod(mcpSearchOrdersSchema);
+
+		expect(schema.safeParse(validRequest).success).toBe(true);
+		expect(schema.safeParse({ request: {} }).success).toBe(false);
+		expect(
+			schema.safeParse({ request: { customer_id: 'c', period: { start: 'x' } } }).success,
+		).toBe(false);
+		expect(schema.safeParse({}).success).toBe(false);
+	});
+
+	test('applies keywords of the referenced definition (enum) through the ref', () => {
+		const schema = jsonSchemaToZod(mcpSearchOrdersSchema);
+
+		expect(
+			schema.safeParse({ request: { ...validRequest.request, status: 'shipped' } }).success,
+		).toBe(true);
+		expect(
+			schema.safeParse({ request: { ...validRequest.request, status: 'pending' } }).success,
+		).toBe(false);
+	});
+
+	test('keeps keywords next to the $ref (description)', () => {
+		const schema = jsonSchemaToZod(mcpSearchOrdersSchema) as z.ZodObject;
+
+		expect(schema.shape.request.description).toBe('The search');
+		expect(z.toJSONSchema(schema, { io: 'input' })).toMatchObject({
+			properties: { request: { description: 'The search' } },
+		});
+	});
+
+	test('resolves #/definitions refs (draft-07) in array items', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: { tags: { type: 'array', items: { $ref: '#/definitions/Tag' } } },
+			definitions: { Tag: { type: 'string', enum: ['a', 'b'] } },
+		} as unknown as JSONSchema7Definition);
+
+		expect(schema.safeParse({ tags: ['a', 'b'] }).success).toBe(true);
+		expect(schema.safeParse({ tags: ['c'] }).success).toBe(false);
+		expect(schema.safeParse({ tags: [1] }).success).toBe(false);
+	});
+
+	test('resolves a $ref inside anyOf (Optional[Model])', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: {
+				period: { anyOf: [{ $ref: '#/$defs/DateRange' }, { type: 'null' }], default: null },
+			},
+			$defs: {
+				DateRange: {
+					type: 'object',
+					properties: { start: { type: 'string' }, end: { type: 'string' } },
+					required: ['start', 'end'],
+				},
+			},
+		} as unknown as JSONSchema7Definition);
+
+		expect(schema.safeParse({ period: null }).success).toBe(true);
+		expect(schema.safeParse({ period: { start: 'a', end: 'b' } }).success).toBe(true);
+		expect(schema.safeParse({ period: { start: 'a' } }).success).toBe(false);
+		expect(schema.safeParse({ period: 'x' }).success).toBe(false);
+	});
+
+	test('terminates on a recursive model and accepts nested children', () => {
+		const recursive = {
+			type: 'object',
+			properties: { root: { $ref: '#/$defs/Node' } },
+			required: ['root'],
+			$defs: {
+				Node: {
+					type: 'object',
+					properties: {
+						name: { type: 'string' },
+						children: { type: 'array', items: { $ref: '#/$defs/Node' } },
+					},
+					required: ['name'],
+				},
+			},
+		} as unknown as JSONSchema7Definition;
+
+		const schema = jsonSchemaToZod(recursive);
+
+		expect(
+			schema.safeParse({
+				root: { name: 'a', children: [{ name: 'b', children: [{ name: 'c', children: [] }] }] },
+			}).success,
+		).toBe(true);
+		// The top-level Node is still enforced.
+		expect(schema.safeParse({ root: {} }).success).toBe(false);
+		expect(schema.safeParse({ root: { name: 'a', children: 'nope' } }).success).toBe(false);
+	});
+
+	test('a $ref to a missing definition does not throw and other fields still convert', () => {
+		const convert = () =>
+			jsonSchemaToZod({
+				type: 'object',
+				properties: { a: { $ref: '#/$defs/Missing' }, b: { type: 'string' } },
+				required: ['b'],
+				$defs: {},
+			} as unknown as JSONSchema7Definition);
+
+		expect(convert).not.toThrow();
+		const schema = convert();
+		expect(schema.safeParse({ b: 'x' }).success).toBe(true);
+		expect(schema.safeParse({ b: 1 }).success).toBe(false);
+	});
+
+	test('a non-local $ref does not throw', () => {
+		const convert = () =>
+			jsonSchemaToZod({
+				type: 'object',
+				properties: { a: { $ref: 'https://example.com/schema.json#/$defs/X' } },
+				$defs: { X: { type: 'string' } },
+			} as unknown as JSONSchema7Definition);
+
+		expect(convert).not.toThrow();
+	});
+
+	test('decodes JSON-pointer escapes in the ref name (~1 for /)', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: { v: { $ref: '#/$defs/a~1b' } },
+			required: ['v'],
+			$defs: { 'a/b': { type: 'integer' } },
+		} as unknown as JSONSchema7Definition);
+
+		expect(schema.safeParse({ v: 3 }).success).toBe(true);
+		expect(schema.safeParse({ v: 'x' }).success).toBe(false);
+	});
+
+	test('resolves a ref that points inside a definition', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: {
+				shipping: { $ref: '#/$defs/Order/properties/address' },
+				billing: { $ref: '#/definitions/Order/properties/address' },
+			},
+			required: ['shipping', 'billing'],
+			$defs: {
+				Order: {
+					type: 'object',
+					properties: {
+						address: {
+							type: 'object',
+							properties: { city: { type: 'string' } },
+							required: ['city'],
+						},
+					},
+				},
+			},
+			definitions: {
+				Order: { type: 'object', properties: { address: { type: 'integer' } } },
+			},
+		} as unknown as JSONSchema7Definition);
+
+		expect(schema.safeParse({ shipping: { city: 'Pune' }, billing: 4 }).success).toBe(true);
+		expect(schema.safeParse({ shipping: {}, billing: 4 }).success).toBe(false);
+		expect(schema.safeParse({ shipping: { city: 'Pune' }, billing: 'x' }).success).toBe(false);
+	});
+
+	test('resolves a ref to a local pointer outside $defs/definitions', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: {
+				a: { type: 'integer' },
+				b: { $ref: '#/properties/a' },
+			},
+			required: ['b'],
+		} as unknown as JSONSchema7Definition);
+
+		expect(schema.safeParse({ b: 3 }).success).toBe(true);
+		expect(schema.safeParse({ b: 'x' }).success).toBe(false);
+	});
+
+	test('decodes ~0 and escapes in a deeper pointer', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: {
+				tilde: { $ref: '#/$defs/c~0d' },
+				nested: { $ref: '#/$defs/a~1b/properties/x~1y' },
+			},
+			required: ['tilde', 'nested'],
+			$defs: {
+				'a/b': { type: 'object', properties: { 'x/y': { type: 'boolean' } } },
+				'c~d': { type: 'integer' },
+			},
+		} as unknown as JSONSchema7Definition);
+
+		expect(schema.safeParse({ tilde: 1, nested: true }).success).toBe(true);
+		expect(schema.safeParse({ tilde: 'x', nested: true }).success).toBe(false);
+		expect(schema.safeParse({ tilde: 1, nested: 'x' }).success).toBe(false);
+	});
+
+	test('merges keywords next to the $ref with the target (properties, required, description)', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: {
+				item: {
+					$ref: '#/$defs/Base',
+					description: 'sibling wins',
+					properties: { extra: { type: 'string' } },
+					required: ['extra'],
+				},
+			},
+			required: ['item'],
+			$defs: {
+				Base: {
+					type: 'object',
+					description: 'base description',
+					properties: { id: { type: 'integer' } },
+					required: ['id'],
+				},
+			},
+		} as unknown as JSONSchema7Definition) as z.ZodObject;
+
+		expect(schema.safeParse({ item: { id: 1, extra: 'x' } }).success).toBe(true);
+		expect(schema.safeParse({ item: { extra: 'x' } }).success).toBe(false);
+		expect(schema.safeParse({ item: { id: 1 } }).success).toBe(false);
+		expect(schema.safeParse({ item: { id: 'x', extra: 'x' } }).success).toBe(false);
+		expect(schema.safeParse({ item: { id: 1, extra: 2 } }).success).toBe(false);
+		expect(schema.shape.item.description).toBe('sibling wins');
+	});
+
+	test('keeps arguments named $defs or definitions but not the root sections', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: {
+				$defs: { type: 'string', description: 'a real argument' },
+				definitions: { type: 'array', items: { type: 'integer' } },
+				ref: { $ref: '#/$defs/Name' },
+			},
+			required: ['$defs'],
+			$defs: { Name: { type: 'string' } },
+			definitions: { Other: { type: 'integer' } },
+		} as unknown as JSONSchema7Definition) as z.ZodObject;
+
+		expect(Object.keys(schema.shape).sort()).toEqual(['$defs', 'definitions', 'ref']);
+		expect(schema.safeParse({ $defs: 'x', definitions: [1], ref: 'y' }).success).toBe(true);
+		expect(schema.safeParse({ definitions: [1] }).success).toBe(false);
+		expect(schema.safeParse({ $defs: 1 }).success).toBe(false);
+		expect(schema.safeParse({ $defs: 'x', definitions: ['a'] }).success).toBe(false);
+		expect(schema.safeParse({ $defs: 'x', ref: 1 }).success).toBe(false);
+	});
+
+	test('a schema without $defs/definitions converts exactly as before', () => {
+		expect(
+			jsonSchemaToZod({
+				type: 'object',
+				properties: {
+					customer_id: { type: 'string', description: 'id' },
+					tags: { type: 'array', items: { type: 'string', enum: ['a', 'b'] } },
+				},
+				required: ['customer_id'],
+			}),
+		).toMatchZod(
+			z.object({
+				customer_id: z.string().describe('id'),
+				tags: z.array(z.enum(['a', 'b'])).optional(),
+			}),
+		);
+	});
+});
