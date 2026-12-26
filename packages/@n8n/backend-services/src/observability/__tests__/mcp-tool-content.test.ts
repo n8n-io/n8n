@@ -89,11 +89,39 @@ describe('toToolContent', () => {
 		expect(JSON.parse(toToolContent(text)!)).toBe(text);
 	});
 
-	it('cuts long content at the limit and tells the full length', () => {
-		const text = toToolContent({ long: 'x'.repeat(20_000) })!;
+	it.each([
+		['an argument', { long: 'x'.repeat(20_000) }, 20_000],
+		['a tool result', { content: [{ type: 'text', text: 'x'.repeat(50_000) }] }, 50_000],
+		['JSON in a tool result', { text: JSON.stringify({ long: 'x'.repeat(30_000) }) }, 30_011],
+	])('cuts a long text in %s and tells its full length', (_, content, fullLength) => {
+		const text = toToolContent(content)!;
+
+		expect(text.length).toBeLessThanOrEqual(MAX_TOOL_CONTENT_LENGTH);
+		expect(text.length).toBeGreaterThan(MAX_TOOL_CONTENT_LENGTH - 200);
+		expect(text).toContain(`… [cut, ${fullLength} characters in total]`);
+	});
+
+	it('keeps the short fields after long texts', () => {
+		const long = 'x'.repeat(9_000);
+		const text = toToolContent({ document: long, recipient_id: 7, notes: long, page: 2 })!;
+
+		expect(text.length).toBeLessThanOrEqual(MAX_TOOL_CONTENT_LENGTH);
+		expect(JSON.parse(text)).toMatchObject({ recipient_id: 7, page: 2 });
+	});
+
+	it('cuts content with too many fields and tells its full length', () => {
+		const content = Array.from({ length: 5_000 }, () => 'abc');
+
+		const text = toToolContent(content)!;
 
 		expect(text).toHaveLength(MAX_TOOL_CONTENT_LENGTH);
-		expect(text).toMatch(/… \[cut, \d+ characters in total\]$/);
+		expect(text).toMatch(/… \[cut, 30001 characters in total\]$/);
+	});
+
+	it('does not cut content of exactly the limit', () => {
+		const text = 'x'.repeat(MAX_TOOL_CONTENT_LENGTH - 2);
+
+		expect(toToolContent(text)).toBe(`"${text}"`);
 	});
 
 	it('removes a secret before it cuts, so that no part of the secret stays', () => {

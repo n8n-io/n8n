@@ -5,6 +5,9 @@ import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
 /** The limit for one span attribute, and for each text inside it. */
 export const MAX_TOOL_CONTENT_LENGTH = 8_000;
 
+/** When the content is too long, each text keeps at least this length. */
+const MIN_TEXT_LENGTH = 200;
+
 /** Longer JSON text is not parsed, because that blocks the process. */
 const MAX_PARSED_TEXT_LENGTH = 1_000_000;
 
@@ -32,6 +35,15 @@ const ESCAPED_QUOTE = /\\(?:"|u0022)/i;
 /** The end of a field name in JSON that is inside a JSON string. */
 const ESCAPED_NAME_END = /\\(?:"|u0022)[\s\\nrt]*:/i;
 
+/** A text without named secrets. It is not complete if its source was too long to keep. */
+class SafeText {
+	constructor(
+		readonly text: string,
+		readonly sourceLength: number,
+		readonly isComplete = true,
+	) {}
+}
+
 function isSecretName(name: string): boolean {
 	const words = name
 		.replace(FORM_FIELD_HASH, '')
@@ -41,12 +53,18 @@ function isSecretName(name: string): boolean {
 	return isSensitiveKey(name) || isSensitiveKey(words) || MORE_SECRET_NAMES.test(words);
 }
 
-function cut(text: string): string {
-	if (text.length <= MAX_TOOL_CONTENT_LENGTH) return text;
-	const note = `… [cut, ${text.length} characters in total]`;
-	const kept = text.slice(0, MAX_TOOL_CONTENT_LENGTH - note.length);
+function cut({ text, sourceLength, isComplete }: SafeText, limit: number): string {
+	if (isComplete && text.length <= limit) return text;
+	const note = `… [cut, ${sourceLength} characters in total]`;
+	const kept = text.slice(0, limit - note.length);
 	// Do not keep half of a surrogate pair.
 	return kept.replace(/[\uD800-\uDBFF]$/, '') + note;
+}
+
+function toJson(safeContent: unknown, textLimit: number): string | undefined {
+	return JSON.stringify(safeContent, (_, value: unknown) =>
+		value instanceof SafeText ? cut(value, textLimit) : value,
+	);
 }
 
 function parseJsonContainer(text: string): unknown {
@@ -78,11 +96,16 @@ function removeEscapedJson(text: string): string {
 	return text.slice(0, text.search(ESCAPED_QUOTE)) + DEFAULT_PLACEHOLDER;
 }
 
-function removeSecretsFromText(text: string, depth: number): string {
+function removeSecretsFromText(text: string, depth: number): SafeText {
 	const parsed = parseJsonContainer(text);
-	if (parsed !== undefined) return cut(JSON.stringify(removeSecrets(parsed, depth + 1)));
+	if (parsed !== undefined) {
+		const json = toJson(removeSecrets(parsed, depth + 1), MAX_TOOL_CONTENT_LENGTH) ?? '';
+		return new SafeText(json, text.length);
+	}
 
-	return removeEscapedJson(removeQuotedSecrets(cut(text)));
+	const start = text.slice(0, MAX_TOOL_CONTENT_LENGTH);
+	const safe = removeEscapedJson(removeQuotedSecrets(start));
+	return new SafeText(safe, text.length, start.length === text.length);
 }
 
 function removeSecrets(value: unknown, depth: number): unknown {
@@ -104,6 +127,34 @@ function removeSecrets(value: unknown, depth: number): unknown {
 	);
 }
 
+/** Shortens only the long texts, and only as much as needed, so that the short fields stay. */
+function fitToLimit(safeContent: unknown, content: unknown): string | undefined {
+	const json = toJson(safeContent, MAX_TOOL_CONTENT_LENGTH);
+	if (json === undefined || json.length <= MAX_TOOL_CONTENT_LENGTH) return json;
+
+	let best = toJson(safeContent, MIN_TEXT_LENGTH) ?? '';
+	if (best.length > MAX_TOOL_CONTENT_LENGTH) {
+		const total = JSON.stringify(content).length;
+		const short = cut(new SafeText(best, total), MAX_TOOL_CONTENT_LENGTH);
+		// A slice keeps its full source in memory. The span needs a copy of the short text only.
+		return Buffer.from(short).toString();
+	}
+
+	let fits = MIN_TEXT_LENGTH;
+	let tooLong = MAX_TOOL_CONTENT_LENGTH;
+	while (tooLong - fits > 50) {
+		const limit = Math.floor((fits + tooLong) / 2);
+		const candidate = toJson(safeContent, limit) ?? '';
+		if (candidate.length > MAX_TOOL_CONTENT_LENGTH) {
+			tooLong = limit;
+		} else {
+			fits = limit;
+			best = candidate;
+		}
+	}
+	return best;
+}
+
 /**
  * The arguments or the result of a tool call as JSON for a span. The values of fields with secret
  * names are removed first, also in JSON inside a text, and then long values are cut. JSON that cannot
@@ -111,8 +162,7 @@ function removeSecrets(value: unknown, depth: number): unknown {
  */
 export function toToolContent(content: unknown): string | undefined {
 	try {
-		const json: string | undefined = JSON.stringify(removeSecrets(content, 0));
-		return json === undefined ? undefined : cut(json);
+		return fitToLimit(removeSecrets(content, 0), content);
 	} catch {
 		// The trace only informs engineers. It must not fail the tool call.
 		return undefined;
