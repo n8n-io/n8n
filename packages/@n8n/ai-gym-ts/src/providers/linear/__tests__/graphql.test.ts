@@ -42,6 +42,9 @@ const UPDATE_V2 = `mutation Mutate($id: String!, $input: IssueUpdateInput!) {
 	issueUpdate(id: $id, input: $input) { ${LABELLED} } }`;
 const GET_V2 =
 	'query Get($id: String!) { issue(id: $id) { title labels(first: 25) { nodes { id name color } } } }';
+const GET_MANY_V2 = `query GetMany($first: Int, $after: String, $filter: IssueFilter) {
+	issues(first: $first, after: $after, filter: $filter) {
+		nodes { title labels(first: 25) { nodes { id name color } } } pageInfo { hasNextPage endCursor } } }`;
 const DELETE = 'mutation IssueDelete ($issueId: String!) { issueDelete(id: $issueId) { success } }';
 
 describe('Linear GraphQL API', () => {
@@ -292,7 +295,82 @@ describe('Linear GraphQL API', () => {
 			'{ issues(filter: { labels: { name: { eq: "Bug" } } }) { nodes { id } } }',
 		);
 		expect(labels?.statusCode).toBe(501);
-		expect(JSON.stringify(labels?.body)).toContain('issues filter labels');
+		expect(JSON.stringify(labels?.body)).toContain('issues filter labels.name');
+	});
+
+	describe('the filters of Get Many in version 2 of the node', () => {
+		let team: string;
+		let bug: string;
+
+		const firstId = async (field: string) => {
+			const list = bodyOf(await gql(`{ ${field} { nodes { id } } }`)).data?.[field];
+			return ((list?.nodes ?? []) as Array<{ id: string }>)[0].id;
+		};
+		const titles = async (filter: Record<string, unknown>, first = 100) => {
+			const reply = await gql(GET_MANY_V2, { first, after: null, filter });
+			expect(reply?.statusCode).toBe(200);
+			const nodes = bodyOf(reply).data?.issues.nodes as Array<{ title: string }>;
+			return nodes.map((issue) => issue.title);
+		};
+		const anyOf = (...ids: string[]) => ({ labels: { some: { id: { in: ids } } } });
+
+		beforeEach(async () => {
+			[team, bug] = [await teamId(), await firstId('issueLabels')];
+			for (const input of [{ title: 'Bug 1', labelIds: [bug] }, { title: 'Plain' }]) {
+				await gql(CREATE_V2, { input: { ...input, teamId: team } });
+			}
+		});
+
+		it('gives the issues with any of the labels, and no issue for a label that none has', async () => {
+			expect(await titles(anyOf(bug))).toEqual(['Bug 1']);
+			// Any, not all: no issue has the second label.
+			expect(await titles(anyOf('other-label', bug))).toEqual(['Bug 1']);
+			expect(await titles(anyOf('other-label'))).toEqual([]);
+			expect(await titles(anyOf())).toEqual([]);
+			expect(await titles({})).toEqual(['Plain', 'Bug 1']);
+			const literal = await gql(
+				'query ($id: ID!) { issues(filter: { labels: { some: { id: { in: [$id] } } } }) { nodes { title } } }',
+				{ id: bug },
+			);
+			expect(bodyOf(literal).data?.issues.nodes).toEqual([{ title: 'Bug 1' }]);
+		});
+
+		it('needs the label and the other filters together, and pages over the matches only', async () => {
+			expect(await titles({ ...anyOf(bug), team: { id: { eq: team } } })).toEqual(['Bug 1']);
+			expect(await titles({ ...anyOf(bug), team: { id: { eq: 'other-team' } } })).toEqual([]);
+
+			await gql(CREATE_V2, { input: { title: 'Bug 2', teamId: team, labelIds: [bug] } });
+			await gql(CREATE_V2, { input: { title: 'Plain 2', teamId: team } });
+			const page = await gql(GET_MANY_V2, { first: 1, after: null, filter: anyOf(bug) });
+			const { nodes, pageInfo } = bodyOf(page).data?.issues ?? {};
+			expect(nodes).toMatchObject([{ title: 'Bug 2' }]);
+			const { hasNextPage, endCursor } = pageInfo as Record<string, unknown>;
+			expect(hasNextPage).toBe(true);
+			const next = await gql(GET_MANY_V2, { first: 1, after: endCursor, filter: anyOf(bug) });
+			expect(bodyOf(next).data?.issues).toMatchObject({
+				nodes: [{ title: 'Bug 1' }],
+				pageInfo: { hasNextPage: false },
+			});
+		});
+
+		it('gives no issue for an empty ID, also when an issue has no state or assignee', async () => {
+			await gql(CREATE_V2, { input: { title: 'No state', teamId: team, stateId: '' } });
+
+			for (const field of ['team', 'state', 'assignee']) {
+				expect(await titles({ [field]: { id: { eq: '' } } })).toEqual([]);
+			}
+			expect(await titles(anyOf(''))).toEqual([]);
+		});
+
+		it('filters by the state and by the assignee', async () => {
+			// The newest state of the list: Canceled.
+			const [stateId, assigneeId] = [await firstId('workflowStates'), await firstId('users')];
+			await gql(CREATE_V2, { input: { title: 'Mine', teamId: team, stateId, assigneeId } });
+
+			expect(await titles({ state: { id: { eq: stateId } } })).toEqual(['Mine']);
+			expect(await titles({ assignee: { id: { eq: assigneeId } } })).toEqual(['Mine']);
+			expect(await titles({ assignee: { id: { eq: assigneeId } }, ...anyOf(bug) })).toEqual([]);
+		});
 	});
 
 	it.each([
@@ -300,6 +378,17 @@ describe('Linear GraphQL API', () => {
 		['issues', { team: { key: { neq: 'ENG' } } }, 'team.key.neq'],
 		['issues', { team: 'ENG' }, 'team'],
 		['issues', { state: { type: 'started' } }, 'state.type'],
+		['issues', { labels: { every: { id: { in: ['x'] } } } }, 'labels.every'],
+		['issues', { labels: { some: { name: { eq: 'Bug' } } } }, 'labels.some.name'],
+		['issues', { labels: { some: { id: { nin: ['x'] } } } }, 'labels.some.id.nin'],
+		['issues', { labels: { some: { id: { in: ['x'], nin: ['y'] } } } }, 'labels.some.id.nin'],
+		['issues', { labels: { some: {} } }, 'labels.some'],
+		['issues', { labels: { some: 'x' } }, 'labels.some'],
+		['issues', { and: [{ labels: { some: { id: { in: ['x'] } } } }] }, 'and'],
+		['issues', { priority: { eq: 1 } }, 'priority'],
+		['issues', { team: { id: { eq: 5 } } }, 'team.id.eq'],
+		['issues', { team: { id: { eq: 'x'.repeat(129) } } }, 'team.id.eq'],
+		['issues', 'labels', 'value'],
 		['workflowStates', { team: { name: { eq: 'Engineering' } } }, 'team.name'],
 		['workflowStates', { type: { eq: 'started' } }, 'type'],
 		['users', { active: { eq: true } }, 'active'],
@@ -317,6 +406,7 @@ describe('Linear GraphQL API', () => {
 		{ team: { key: null }, state: null },
 		{ team: { key: { eq: null } } },
 		{ state: { type: null } },
+		{ labels: null },
 	])('reads the null branches of the issues filter %j as no filter', async (filter) => {
 		await gql(CREATE, { title: 'Any', teamId: await teamId() });
 
@@ -347,7 +437,7 @@ describe('Linear GraphQL API', () => {
 	);
 
 	it('answers 501 for a null branch that it does not read', async () => {
-		const reply = await gql('{ issues(filter: { labels: null }) { nodes { id } } }');
+		const reply = await gql('{ issues(filter: { priority: null }) { nodes { id } } }');
 
 		expect(reply?.statusCode).toBe(501);
 	});

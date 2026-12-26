@@ -209,6 +209,21 @@ export function filterNestedEq(
 }
 
 /**
+ * The strings of the list at `path` in the `filter` argument. An item that is not a string, or is
+ * longer than `max`, reads as `''`, which matches nothing. `undefined` when there is no value.
+ */
+export function filterStrings(doc: Doc, path: string[], max: number): string[] | undefined {
+	const node = filterNode(doc, path);
+	if (!node) return undefined;
+	return 'raw' in node ? stringsValue(node.raw, doc.vars, max) : toStrings(node.value, max);
+}
+
+/** `true` when the document has a `filter` argument, also one that is `null`. */
+export function hasFilter(doc: Doc): boolean {
+	return filterRaw(doc) !== undefined;
+}
+
+/**
  * The field names of the `filter` argument, or of the object at `path` in it, from a variable or
  * from a literal. `undefined` when there is no object there.
  */
