@@ -1355,6 +1355,31 @@ describe('N8nLlmTracing', () => {
 			expect(outputData.tokenUsageEstimate).toBeUndefined();
 		});
 
+		it('uses streamed Anthropic message counts without adding cached tokens twice', async () => {
+			const tracer = new N8nLlmTracing(mockExecutionFunctions, {
+				tokensUsageParser: anthropicTokensUsageParser,
+			});
+			tracer.runsMap.stream = { index: 0, messages: ['Test'], options: {} };
+			const generation: ChatGeneration = {
+				text: 'Response',
+				message: new AIMessageChunk({
+					content: 'Response',
+					usage_metadata: {
+						input_tokens: 34,
+						output_tokens: 5,
+						total_tokens: 39,
+						input_token_details: { cache_read: 20, cache_creation: 4 },
+					},
+				}),
+			};
+
+			await tracer.handleLLMEnd({ generations: [[generation]] }, 'stream');
+
+			const output = getEmittedJson(mockExecutionFunctions.addOutputData);
+			expect(output.tokenUsage).toEqual({ promptTokens: 34, completionTokens: 5, totalTokens: 39 });
+			expect(output.tokenUsageEstimate).toBeUndefined();
+		});
+
 		it('reports default-parser usage through handleLLMEnd', async () => {
 			const tracer = new N8nLlmTracing(mockExecutionFunctions);
 			tracer.runsMap['run-default'] = { index: 0, messages: ['Test'], options: {} };
