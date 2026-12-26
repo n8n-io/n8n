@@ -46,9 +46,28 @@ function isInteger(value: number) {
 	return Number.isInteger(value);
 }
 
+// Moves the decimal point of a number's shortest string form, so 1.005 shifted by 2 is
+// exactly 100.5 instead of the 100.49999999999999 that 1.005 * 100 gives.
+function shiftDecimalPoint(value: number, places: number): number {
+	const [mantissa, exponent = '0'] = String(value).split('e');
+	return Number(`${mantissa}e${Number(exponent) + places}`);
+}
+
 function round(value: number, extraArgs: number[]) {
 	const [decimalPlaces = 0] = extraArgs;
-	return +value.toFixed(decimalPlaces);
+	// toFixed keeps its argument checks and its results for NaN, Infinity and zero.
+	const fixed = +value.toFixed(decimalPlaces);
+	if (!Number.isFinite(value) || value === 0) return fixed;
+	// toFixed rounds the binary double, and 1.005 is stored as 1.00499999999999989, so
+	// (1.005).toFixed(2) is "1.00". Round the decimal value as written instead, with halves
+	// away from zero as before: (1.005).round(2) is 1.01 and (-2.5).round() is -3.
+	// Read the places the way toFixed does, so a NaN argument still means zero places.
+	const places = Math.trunc(Number(decimalPlaces)) || 0;
+	const shifted = shiftDecimalPoint(Math.abs(value), places);
+	// Past MAX_SAFE_INTEGER the shifted value has no fraction left to round, and it can
+	// overflow to Infinity, so keep the toFixed result there.
+	if (!(shifted <= Number.MAX_SAFE_INTEGER)) return fixed;
+	return Math.sign(value) * shiftDecimalPoint(Math.round(shifted), -places);
 }
 
 function toBoolean(value: number) {
