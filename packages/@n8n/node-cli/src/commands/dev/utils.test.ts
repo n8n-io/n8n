@@ -515,5 +515,22 @@ describe('dev utils', () => {
 			listener('change', null);
 			expect(onChange).toHaveBeenCalledTimes(2);
 		});
+
+		it('should react to a change in the translations folder', () => {
+			const onChange = vi.fn();
+			mockTopLevel(['nodes', 'translations']);
+			vi.mocked(watch).mockImplementation(() => createFakeWatcher() as unknown as FSWatcher);
+
+			watchStaticFiles(onChange);
+
+			listenerFor(path.join(process.cwd(), 'translations'))('change', 'es/nodes/example.json');
+			expect(onChange).toHaveBeenCalledTimes(1);
+
+			listenerFor(path.join(process.cwd(), 'translations'))('rename', 'pt-BR');
+			expect(onChange).toHaveBeenCalledTimes(2);
+
+			listenerFor(path.join(process.cwd(), 'nodes'))('change', 'Example/Example.node.json');
+			expect(onChange).toHaveBeenCalledTimes(2);
+		});
 	});
 });

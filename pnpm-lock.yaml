@@ -4122,6 +4122,9 @@ importers:
       handlebars:
         specifier: 4.7.10
         version: 4.7.10
+      n8n-workflow:
+        specifier: workspace:*
+        version: link:../../workflow
       picocolors:
         specifier: 'catalog:'
         version: 1.0.1

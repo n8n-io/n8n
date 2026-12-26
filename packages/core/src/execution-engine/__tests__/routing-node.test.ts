@@ -1,6 +1,7 @@
 import { AxiosError, AxiosHeaders } from 'axios';
 import get from 'lodash/get';
 import {
+	applyDeclarativeNodeOptionParameters,
 	NodeApiError,
 	NodeOperationError,
 	Workflow,
@@ -30,7 +31,6 @@ import type {
 import { mock } from 'vitest-mock-extended';
 
 import * as executionContexts from '@/execution-engine/node-execution-context';
-import { DirectoryLoader } from '@/nodes-loader';
 import { NodeTypes } from '@test/helpers';
 
 import { RoutingNode } from '../routing-node';
@@ -2528,7 +2528,7 @@ describe('RoutingNode', () => {
 		const connectionInputData: INodeExecutionData[] = [];
 		const runExecutionData: IRunExecutionData = createEmptyRunExecutionData();
 		const nodeType = nodeTypes.getByNameAndVersion(baseNode.type);
-		DirectoryLoader.applyDeclarativeNodeOptionParameters(nodeType);
+		applyDeclarativeNodeOptionParameters(nodeType);
 
 		const propertiesOriginal = nodeType.description.properties;
 

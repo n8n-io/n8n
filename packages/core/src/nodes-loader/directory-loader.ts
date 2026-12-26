@@ -7,7 +7,6 @@ import type {
 	ICredentialType,
 	ICredentialTypeData,
 	INodeCredentialDescription,
-	INodePropertyOptions,
 	INodeType,
 	INodeTypeBaseDescription,
 	INodeTypeData,
@@ -17,7 +16,7 @@ import type {
 	KnownNodesAndCredentials,
 	NodeLoader,
 } from 'n8n-workflow';
-import { isExpression, isSubNodeType } from 'n8n-workflow';
+import { applySpecialNodeParameters, isExpression } from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
 import { readdirSync, realpathSync } from 'node:fs';
 import * as path from 'path';
@@ -25,13 +24,7 @@ import * as path from 'path';
 import { UnrecognizedCredentialTypeError } from '@/errors/unrecognized-credential-type.error';
 import { UnrecognizedNodeTypeError } from '@/errors/unrecognized-node-type.error';
 
-import {
-	commonCORSParameters,
-	commonDeclarativeNodeOptionParameters,
-	commonPollingParameters,
-	CUSTOM_NODES_CATEGORY,
-	CUSTOM_NODES_PACKAGE_NAME,
-} from './constants';
+import { CUSTOM_NODES_CATEGORY, CUSTOM_NODES_PACKAGE_NAME } from './constants';
 import { loadClassInIsolation } from './load-class-in-isolation';
 import { validateNodeDescription } from './validate-node-description';
 
@@ -192,7 +185,7 @@ export abstract class DirectoryLoader implements NodeLoader {
 			for (const version of Object.values(tempNode.nodeVersions)) {
 				version.description.communityNodePackageVersion = packageVersion;
 				this.addLoadOptionsMethods(version);
-				this.applySpecialNodeParameters(version);
+				applySpecialNodeParameters(version);
 			}
 
 			const currentVersionNode = tempNode.nodeVersions[tempNode.currentVersion];
@@ -208,7 +201,7 @@ export abstract class DirectoryLoader implements NodeLoader {
 		} else {
 			tempNode.description.communityNodePackageVersion = packageVersion;
 			this.addLoadOptionsMethods(tempNode);
-			this.applySpecialNodeParameters(tempNode);
+			applySpecialNodeParameters(tempNode);
 
 			// Short renaming to avoid type issues
 			nodeVersion = Array.isArray(tempNode.description.version)
@@ -407,24 +400,6 @@ export abstract class DirectoryLoader implements NodeLoader {
 		}
 	}
 
-	private applySpecialNodeParameters(nodeType: INodeType): void {
-		const { properties, polling, supportsCORS } = nodeType.description;
-		if (polling) {
-			properties.unshift(...commonPollingParameters);
-		}
-		if (nodeType.webhook && supportsCORS) {
-			const optionsProperty = properties.find(({ name }) => name === 'options');
-			if (optionsProperty)
-				optionsProperty.options = [
-					...commonCORSParameters,
-					...(optionsProperty.options as INodePropertyOptions[]),
-				];
-			else properties.push(...commonCORSParameters);
-		}
-
-		DirectoryLoader.applyDeclarativeNodeOptionParameters(nodeType);
-	}
-
 	private getIconPath(icon: string, filePath: string) {
 		const iconPath = path.join(path.dirname(filePath), icon.replace('file:', ''));
 		const absoluteIconPath = path.isAbsolute(iconPath)
@@ -477,61 +452,6 @@ export abstract class DirectoryLoader implements NodeLoader {
 			obj.iconUrl = iconUrl;
 			obj.icon = undefined;
 		}
-	}
-
-	/** Augments additional `Request Options` property on declarative node-type */
-	static applyDeclarativeNodeOptionParameters(nodeType: INodeType): void {
-		if (
-			!!nodeType.execute ||
-			!!nodeType.trigger ||
-			!!nodeType.webhook ||
-			!!nodeType.description.polling ||
-			isSubNodeType(nodeType.description)
-		) {
-			return;
-		}
-
-		const parameters = nodeType.description.properties;
-		if (!parameters) {
-			return;
-		}
-
-		// Was originally under "options" instead of "requestOptions" so the chance
-		// that that existed was quite high. With this name the chance is actually
-		// very low that it already exists but lets leave it in anyway to be sure.
-		const existingRequestOptionsIndex = parameters.findIndex(
-			(parameter) => parameter.name === 'requestOptions',
-		);
-		if (existingRequestOptionsIndex !== -1) {
-			parameters[existingRequestOptionsIndex] = {
-				...commonDeclarativeNodeOptionParameters,
-				options: [
-					...(commonDeclarativeNodeOptionParameters.options ?? []),
-					...(parameters[existingRequestOptionsIndex]?.options ?? []),
-				],
-			};
-
-			const options = parameters[existingRequestOptionsIndex]?.options;
-
-			if (options) {
-				options.sort((a, b) => {
-					if ('displayName' in a && 'displayName' in b) {
-						if (a.displayName < b.displayName) {
-							return -1;
-						}
-						if (a.displayName > b.displayName) {
-							return 1;
-						}
-					}
-
-					return 0;
-				});
-			}
-		} else {
-			parameters.push(commonDeclarativeNodeOptionParameters);
-		}
-
-		return;
 	}
 
 	private unloadAll() {

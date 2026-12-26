@@ -142,7 +142,29 @@ Generates:
 - Compiled TypeScript code
 - Bundled node package
 - Optimized assets and icons
+- The translation files of each language apart from English, in `dist/translations/`
 - Ready-to-publish package in `dist/`
+
+The build stops for a translation folder that is not a language tag in canonical form, for
+example `pt_BR` or `pt-br`, and for a translation file that is not a JSON object.
+
+#### `n8n-node translations extract`
+
+Write the English translation file of each node and credential type of the package.
+
+```bash
+n8n-node translations extract
+```
+
+**Flags:** None
+
+The command builds the package and writes `translations/en/nodes/<node name>.json` and
+`translations/en/credentials/<credential type>.json`. Copy the folder to a language folder, for
+example `translations/es`, and translate the values. The command never changes the files of other
+languages. It prints the keys and the files that the other languages miss or do not need.
+
+n8n shows the translations only in canvas-only mode, for a language that has a folder in
+`N8N_LOCALES_DIR` of the instance.
 
 #### `n8n-node lint`
 

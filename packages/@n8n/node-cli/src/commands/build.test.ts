@@ -1,5 +1,6 @@
 import { cancel, outro } from '@clack/prompts';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 
 import { CommandTester } from '../test-utils/command-tester';
 import { mockSpawn } from '../test-utils/mock-child-process';
@@ -130,5 +131,88 @@ describe('build command', () => {
 		expect(tmpdir).toNotHaveFile('dist/old-dir');
 
 		expect(outro).toHaveBeenCalledWith('✓ Build successful');
+	});
+	describe('translations', () => {
+		const writeFile = async (tmpdir: string, filePath: string, content: string) => {
+			await fs.mkdir(path.dirname(path.join(tmpdir, filePath)), { recursive: true });
+			await fs.writeFile(path.join(tmpdir, filePath), content);
+		};
+
+		const SPANISH = '{\n\t"header": { "displayName": "Ejemplo" }\n}\n';
+
+		tmpdirTest('copies each language apart from English, with no change', async ({ tmpdir }) => {
+			await setupTestPackage(tmpdir);
+			await writeFile(tmpdir, 'translations/en/nodes/example.json', '{}');
+			await writeFile(tmpdir, 'translations/es/nodes/example.json', SPANISH);
+			await writeFile(
+				tmpdir,
+				'translations/es/credentials/exampleApi.json',
+				'{ "a.displayName": "A" }',
+			);
+			await writeFile(tmpdir, 'translations/pt-BR/nodes/example.json', '{}');
+			mockSpawn('pnpm', ['exec', '--', 'tsc'], { exitCode: 0 });
+
+			await CommandTester.run('build');
+
+			await expect(tmpdir).toHaveFileEqual('dist/translations/es/nodes/example.json', SPANISH);
+			await expect(tmpdir).toHaveFileEqual(
+				'dist/translations/es/credentials/exampleApi.json',
+				'{ "a.displayName": "A" }',
+			);
+			expect(tmpdir).toHaveFile('dist/translations/pt-BR/nodes/example.json');
+			expect(tmpdir).toNotHaveFile('dist/translations/en');
+			expect(outro).toHaveBeenCalledWith('✓ Build successful');
+		});
+
+		tmpdirTest(
+			'writes no translations folder for a package without translations',
+			async ({ tmpdir }) => {
+				await setupTestPackage(tmpdir);
+				mockSpawn('pnpm', ['exec', '--', 'tsc'], { exitCode: 0 });
+
+				await CommandTester.run('build');
+
+				expect(tmpdir).toNotHaveFile('dist/translations');
+			},
+		);
+
+		tmpdirTest('accepts a file that starts with a byte order mark', async ({ tmpdir }) => {
+			await setupTestPackage(tmpdir);
+			await writeFile(tmpdir, 'translations/es/nodes/example.json', `﻿${SPANISH}`);
+			mockSpawn('pnpm', ['exec', '--', 'tsc'], { exitCode: 0 });
+
+			await CommandTester.run('build');
+
+			expect(tmpdir).toHaveFile('dist/translations/es/nodes/example.json');
+		});
+
+		tmpdirTest.for([
+			['pt_BR', 'The folder "translations/pt_BR" is not a language tag. Rename it to "pt-BR".'],
+			['spanish', 'The folder "translations/spanish" is not a language tag'],
+			['es-mx', 'Rename the folder "translations/es-mx" to "translations/es-MX"'],
+		])('stops for the folder name "%s"', async ([folder, message], { tmpdir }) => {
+			await setupTestPackage(tmpdir);
+			await writeFile(tmpdir, `translations/${folder}/nodes/example.json`, '{}');
+			mockSpawn('pnpm', ['exec', '--', 'tsc'], { exitCode: 0 });
+
+			await expect(CommandTester.run('build')).rejects.toThrow('EEXIT: 1');
+
+			expect(cancel).toHaveBeenCalledWith(expect.stringContaining(message));
+		});
+
+		tmpdirTest.for([
+			['{ "header": ', 'is not valid JSON'],
+			['[]', 'is not a JSON object'],
+		])('stops for the file content %s', async ([content, message], { tmpdir }) => {
+			await setupTestPackage(tmpdir);
+			await writeFile(tmpdir, 'translations/es/nodes/example.json', content);
+			mockSpawn('pnpm', ['exec', '--', 'tsc'], { exitCode: 0 });
+
+			await expect(CommandTester.run('build')).rejects.toThrow('EEXIT: 1');
+
+			expect(cancel).toHaveBeenCalledWith(
+				expect.stringContaining(`translations/es/nodes/example.json ${message}`),
+			);
+		});
 	});
 });

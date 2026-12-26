@@ -59,6 +59,7 @@
     "eslint-plugin-n8n-nodes-base": "catalog:",
     "fast-glob": "catalog:",
     "handlebars": "4.7.10",
+    "n8n-workflow": "workspace:*",
     "picocolors": "catalog:",
     "prettier": "catalog:",
     "rimraf": "catalog:",
