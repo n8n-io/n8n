@@ -59,8 +59,8 @@ export const BASE_PINS = [
  * Whether a base pin lags its OS pin: the OS pin in the bake file at the
  * commit in the tag of the base is not the current OS pin. A base pin without
  * a commit in its tag lags. `bakeAt(sha)` returns the bake file at a commit.
- * `built` is that bake file, or null. The chain, the alerts and the rebuild
- * use this one check.
+ * `built` is that bake file, or null. The chain, the alerts, the rebuild and
+ * the report use this one check.
  */
 export async function baseLag(hcl, { pin, source }, bakeAt) {
 	const commit = commitOf(readPin(hcl, pin).ref);

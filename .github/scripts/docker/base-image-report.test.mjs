@@ -1,10 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readPin } from './base-image-candidates.mjs';
+import { commitOf } from './base-image-chain-pr.mjs';
 import {
 	IMAGES,
 	LINES,
 	buildReport,
+	chainFixes,
 	parseTags,
 	renderSummary,
 	resolveVersion,
@@ -128,6 +131,60 @@ describe('statusOf', () => {
 		);
 	});
 
+	it('links the chain PR of the base for a finding that its new base removes', () => {
+		// The refresh PR merged: the OS pin no longer has CVE-1, but the base pin lags it.
+		const merged = [{ source: 'ALPINE_IMAGE', status: 'current', platforms: [platform()] }];
+		const link = 'https://github.com/n8n-io/n8n/pull/45003';
+		const ctx = (chains) => ({
+			...context(merged, new Set(['CVE-1 zlib', 'CVE-2 musl'])),
+			chains,
+		});
+		const alpineChain = { RUNTIME_IMAGE: { link, removed: new Set(['CVE-1 zlib']) } };
+		assert.deepEqual(statusOf('CVE-1 zlib', n8n, ctx(alpineChain)), { status: 'pr-open', link });
+		// The new base still has it: the chain PR does not fix it.
+		assert.equal(statusOf('CVE-2 musl', n8n, ctx(alpineChain)).status, 'needs-rebuild');
+		// No chain PR pins this base.
+		assert.equal(statusOf('CVE-1 zlib', n8n, ctx({})).status, 'needs-rebuild');
+		assert.equal(
+			statusOf('CVE-1 zlib', n8n, ctx({ DEBIAN_RUNTIME_IMAGE: alpineChain.RUNTIME_IMAGE })).status,
+			'needs-rebuild',
+		);
+		// A package that the base upgrades: the new base removes it.
+		const debian = IMAGES.find((image) => image.name === 'n8n-debian');
+		const debianCtx = (removed) => ({
+			...context(
+				[{ source: 'DEBIAN_IMAGE', status: 'current', platforms: [platform()] }],
+				new Set(['CVE-5 libc6']),
+			),
+			chains: { DEBIAN_RUNTIME_IMAGE: { link, removed: new Set(removed) } },
+		});
+		assert.deepEqual(statusOf('CVE-5 libc6', debian, debianCtx(['CVE-5 libc6'])), {
+			status: 'pr-open',
+			link,
+		});
+		assert.equal(statusOf('CVE-5 libc6', debian, debianCtx([])).status, 'needs-rebuild');
+	});
+
+	it('keeps no-upstream-fix while the base of the chain PR still has the finding', () => {
+		const results = [
+			{
+				source: 'ALPINE_IMAGE',
+				status: 'no-upstream-fix',
+				platforms: [platform([], [finding('CVE-1')])],
+			},
+		];
+		const ctx = {
+			...context(results),
+			chains: {
+				RUNTIME_IMAGE: {
+					link: 'https://github.com/n8n-io/n8n/pull/45003',
+					removed: new Set(['CVE-2 musl']),
+				},
+			},
+		};
+		assert.equal(statusOf('CVE-1 zlib', n8n, ctx).status, 'no-upstream-fix');
+	});
+
 	it('only reports a rebuild for packages that the base upgrades', () => {
 		const result = {
 			source: 'ALPINE_IMAGE',
@@ -166,6 +223,70 @@ describe('statusOf', () => {
 			},
 		];
 		assert.equal(statusOf('CVE-1 zlib', n8n, context(results)).status, 'needs-rebuild');
+	});
+});
+
+describe('chainFixes', () => {
+	const hcl = readFileSync(new URL('../../../docker/docker-bake.hcl', import.meta.url), 'utf8');
+	const alpine = readPin(hcl, 'ALPINE_IMAGE');
+	const pinned = readPin(hcl, 'RUNTIME_IMAGE').ref;
+	const builtCommit = commitOf(pinned);
+	const newCommit = 'c'.repeat(40);
+	const movePin = (name) => {
+		const { ref } = readPin(hcl, name);
+		return hcl.replace(ref, ref.replace(builtCommit, newCommit));
+	};
+	const chainPr = {
+		branch: 'base-image-refresh/chain-build-base-image',
+		url: 'https://github.com/n8n-io/n8n/pull/45003',
+	};
+	// The Alpine base pin was built from an older Alpine pin. The chain PR branch decides.
+	const bakeAt = (branchHcl) => async (ref) =>
+		({
+			[builtCommit]: hcl.replace(alpine.digest, `sha256:${'0'.repeat(64)}`),
+			[newCommit]: hcl,
+			[chainPr.branch]: branchHcl,
+		})[ref];
+	const scanned = [];
+	// The new base removes CVE-1 zlib and CVE-4 git. It still has CVE-3 busybox.
+	const scanImage = (ref, platform) => {
+		scanned.push([ref, platform]);
+		const kept = [finding('CVE-3', 'LOW', 'busybox')];
+		return ref === pinned ? [finding('CVE-1'), finding('CVE-4', 'HIGH', 'git'), ...kept] : kept;
+	};
+
+	it('gives the chain PR of the base and the findings that its new base removes', async () => {
+		scanned.length = 0;
+		const chains = await chainFixes(hcl, [...prs, chainPr], {
+			bakeFileAt: bakeAt(movePin('RUNTIME_IMAGE')),
+			scanImage,
+		});
+		assert.deepEqual(chains, {
+			RUNTIME_IMAGE: { link: chainPr.url, removed: new Set(['CVE-1 zlib', 'CVE-4 git']) },
+		});
+		const moved = pinned.replace(builtCommit, newCommit);
+		assert.deepEqual(scanned, [
+			[moved, 'linux/amd64'],
+			[pinned, 'linux/amd64'],
+			[moved, 'linux/arm64'],
+			[pinned, 'linux/arm64'],
+		]);
+	});
+
+	it('gives no entry when the open chain PR pins only the other base', async () => {
+		scanned.length = 0;
+		const chains = await chainFixes(hcl, [chainPr], {
+			bakeFileAt: bakeAt(movePin('DEBIAN_RUNTIME_IMAGE')),
+			scanImage,
+		});
+		assert.deepEqual(chains, {});
+		assert.deepEqual(scanned, []);
+	});
+
+	it('scans nothing when no chain PR is open', async () => {
+		scanned.length = 0;
+		assert.deepEqual(await chainFixes(hcl, prs, { bakeFileAt: bakeAt(hcl), scanImage }), {});
+		assert.deepEqual(scanned, []);
 	});
 });
 
