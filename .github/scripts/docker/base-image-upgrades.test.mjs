@@ -336,6 +336,24 @@ describe('upgradeState', () => {
 		});
 	});
 
+	it('keeps a Debian finding in the gate when the snapshot version fixes only another finding of its package', () => {
+		const state = upgradeState({
+			source: 'DEBIAN_IMAGE',
+			current: new Map(),
+			next: parseUpgrades('libc6=2.41-12+deb13u7', '='),
+			changed: true,
+			findings: [
+				finding('CVE-7', 'libc6', '2.41-12+deb13u7'),
+				finding('CVE-9', 'libc6', '2.41-12+deb13u8'),
+			],
+			fixes: [finding('CVE-7', 'libc6', '2.41-12+deb13u7')],
+			gate: [finding('CVE-9', 'libc6', '2.41-12+deb13u8')],
+			exact: true,
+		});
+		assert.deepEqual(state.pr, ['CVE-7 libc6']);
+		assert.deepEqual(state.gate, ['CVE-9 libc6']);
+	});
+
 	it('lists no PR finding when the list does not change', () => {
 		const current = parseUpgrades('busybox>=1.38.0-r13');
 		const state = upgradeState({

@@ -249,14 +249,25 @@ export const fixedIn = (finding, available) =>
 /**
  * The state of the upgrades of one OS image for the report: the findings that
  * the upgrades PR fixes, the findings in the package gate, and the packages in
- * the list on master. A finding is a "<CVE> <package>" key.
+ * the list on master. A finding is a "<CVE> <package>" key. With `exact`
+ * (Debian), `fixes` are all the findings that the PR fixes: a snapshot version
+ * can fix only some findings of its package. Without it (Alpine), each
+ * finding of an upgraded package is fixed, because the plan needs all of them.
  */
-export function upgradeState({ source, current, next, changed, findings, fixes = [], gate = [] }) {
+export function upgradeState({
+	source,
+	current,
+	next,
+	changed,
+	findings,
+	fixes = [],
+	gate = [],
+	exact = false,
+}) {
 	const { added, changed: moved } = diffUpgrades(current, next);
 	const upgraded = new Set([...added, ...moved].map(([pkg]) => pkg));
-	const pr = changed
-		? [...fixes, ...findings.filter((finding) => upgraded.has(finding.pkg))].map(keyOf)
-		: [];
+	const listFixes = exact ? [] : findings.filter((finding) => upgraded.has(finding.pkg));
+	const pr = changed ? [...fixes, ...listFixes].map(keyOf) : [];
 	return {
 		source,
 		pr: [...new Set(pr)].sort(),
@@ -533,6 +544,7 @@ async function main() {
 					findings,
 					fixes: snapshotMoved ? plan.fixes : [],
 					gate,
+					exact: Boolean(target.snapshot),
 				}),
 			);
 			if (!snapshotMoved && !changedList) {
