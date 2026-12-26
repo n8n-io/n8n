@@ -711,8 +711,10 @@ export function useWorkflowSaving({
 					workflowData.activeVersionId = null;
 
 					toast.showMessage({
-						title: 'Conflicting Webhook Path',
-						message: `Workflow set to inactive: Live webhook in another workflow uses same path as node '${conflict.trigger.name}'.`,
+						title: i18n.baseText('workflowHelpers.showMessage.conflictingWebhook.title'),
+						message: i18n.baseText('workflowHelpers.showMessage.conflictingWebhook.message', {
+							interpolate: { nodeName: conflict.trigger.name },
+						}),
 						type: 'error',
 					});
 				}
