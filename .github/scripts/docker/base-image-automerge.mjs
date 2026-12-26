@@ -18,11 +18,13 @@
  * - The refresh GitHub App made the last push to the branch, and that push
  *   wrote the PR head.
  *
- * A push to the PR removes the approval (master dismisses stale reviews), so
- * the new head merges only after its own smoke run.
+ * The workflow approves the tested head and sets auto-merge only for that
+ * head. A push after the check makes the approval stale (master dismisses
+ * stale reviews), so the new head merges only after its own smoke run.
  *
  * Usage: node base-image-automerge.mjs --run-id <smoke run id>
- * Writes pull-request-number=<number, or empty> to $GITHUB_OUTPUT, and the
+ * Writes pull-request-number=<number, or empty> and head-sha=<the tested PR
+ * head, or empty> to $GITHUB_OUTPUT, and the
  * decision to $GITHUB_STEP_SUMMARY.
  */
 
@@ -55,13 +57,14 @@ const autoMergeLines = (body) =>
 const isApp = (actor) => actor?.__typename === 'Bot' && actor.login === APP_LOGIN;
 
 /**
- * The PR to approve and to set to auto-merge, or null, with the reason.
+ * The PR to approve and to set to auto-merge, or null, with its tested head
+ * and the reason.
  * `run` is the smoke run and `jobs` its jobs (REST). `prs` are the open PRs of
  * the head branch of the run (GraphQL), and can include PRs from forks.
  * `activity` is the newest activity on that branch (REST), or undefined.
  */
 export function decide({ repository, run, jobs, prs, activity }) {
-	const skip = (reason) => ({ number: null, reason });
+	const skip = (reason) => ({ number: null, sha: null, reason });
 
 	if (run.path !== SMOKE_WORKFLOW || run.event !== 'pull_request') {
 		return skip(`run ${run.id} is not a pull_request run of ${SMOKE_WORKFLOW}`);
@@ -106,7 +109,7 @@ export function decide({ repository, run, jobs, prs, activity }) {
 	if (activity.after !== pr.headRefOid) {
 		return skip(`the last push to ${pr.headRefName} did not write the head of ${label}`);
 	}
-	return { number: pr.number, reason: `${label} is ready for auto-merge` };
+	return { number: pr.number, sha: pr.headRefOid, reason: `${label} is ready for auto-merge` };
 }
 
 const json = async (path) => await (await github(path, 'application/vnd.github+json')).json();
@@ -154,7 +157,7 @@ async function main() {
 	const ref = encodeURIComponent(`refs/heads/${run.head_branch}`);
 	const [activity] = await json(`activity?ref=${ref}&per_page=1`);
 
-	const { number, reason } = decide({
+	const { number, sha, reason } = decide({
 		repository: process.env.GITHUB_REPOSITORY,
 		run,
 		jobs,
@@ -162,7 +165,10 @@ async function main() {
 		activity,
 	});
 	console.log(reason);
-	appendFileSync(process.env.GITHUB_OUTPUT, `pull-request-number=${number ?? ''}\n`);
+	appendFileSync(
+		process.env.GITHUB_OUTPUT,
+		`pull-request-number=${number ?? ''}\nhead-sha=${sha ?? ''}\n`,
+	);
 	appendFileSync(
 		process.env.GITHUB_STEP_SUMMARY,
 		`${number ? 'Auto-merge' : 'No auto-merge'}: ${reason}.\n`,

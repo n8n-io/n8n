@@ -50,6 +50,7 @@ describe('decide', () => {
 	it('selects a refresh PR that the App wrote and pushed, after the smoke run passed on its head', () => {
 		assert.deepEqual(decide(ready()), {
 			number: 48572,
+			sha: head,
 			reason: 'PR #48572 is ready for auto-merge',
 		});
 	});
@@ -161,7 +162,7 @@ describe('decide', () => {
 		it(`skips ${name}`, () => {
 			const input = ready();
 			change(input);
-			assert.deepEqual(decide(input), { number: null, reason });
+			assert.deepEqual(decide(input), { number: null, sha: null, reason });
 		});
 	}
 });

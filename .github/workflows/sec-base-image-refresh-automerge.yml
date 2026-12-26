@@ -33,6 +33,7 @@ jobs:
       pull-requests: read
     outputs:
       pull-request-number: ${{ steps.check.outputs.pull-request-number }}
+      head-sha: ${{ steps.check.outputs.head-sha }}
     steps:
       # The default branch. The job does not run code from the PR.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,13 +48,39 @@ jobs:
         run: node .github/scripts/docker/base-image-automerge.mjs --run-id "$RUN_ID"
 
   approve-and-automerge:
+    name: Approve the tested head and set auto-merge
     needs: [check]
     if: needs.check.outputs.pull-request-number != ''
-    permissions:
-      contents: write
-      pull-requests: write
-    uses: n8n-io/github-actions/.github/workflows/approve-and-set-automerge.yml@8fe337080c0386a17ce3c857b61db606c9430f4b
-    secrets: inherit
-    with:
-      pull-request-number: ${{ needs.check.outputs.pull-request-number }}
-      enable-automerge: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      # The same GitHub App as approve-and-set-automerge.yml of n8n-io/github-actions.
+      # That workflow takes only the PR number, so it can approve a newer head.
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.N8N_RELEASE_HELPER_APP_ID }}
+          private-key: ${{ secrets.N8N_RELEASE_HELPER_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # Both calls name the tested head. After a push, the approval is stale
+      # and the auto-merge call fails, so the new head waits for its own smoke run.
+      # Auto-merge can already be on from an earlier head. Then the approval decides.
+      - name: Approve the tested head and set auto-merge
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ needs.check.outputs.pull-request-number }}
+          HEAD_SHA: ${{ needs.check.outputs.head-sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/reviews" \
+            -f event=APPROVE -f commit_id="$HEAD_SHA" > /dev/null
+          auto=$(gh pr view "$PR_NUMBER" --repo "$REPOSITORY" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [[ "$auto" == 'true' ]]; then
+            echo 'Auto-merge is already on.'
+          else
+            gh pr merge "$PR_NUMBER" --repo "$REPOSITORY" --auto --squash --match-head-commit "$HEAD_SHA"
+          fi
