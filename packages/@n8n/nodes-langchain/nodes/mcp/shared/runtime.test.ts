@@ -829,6 +829,37 @@ describe('runtime', () => {
 			expect(manager.size).toBe(1);
 		});
 
+		it('keeps the cached client alive until an in-flight tool call completes', async () => {
+			vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
+			vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({ tools: [sampleTool] });
+			let completeToolCall: () => void = () => {};
+			const callTool = vi.spyOn(Client.prototype, 'callTool').mockImplementation(async () => {
+				await new Promise<void>((resolve) => {
+					completeToolCall = resolve;
+				});
+				return { content: [] };
+			});
+			const close = vi.spyOn(Client.prototype, 'close').mockResolvedValue();
+			const execution = executeMcpTool(createCachedCtx('exec-1'), () => baseConfig, {
+				enableSessionCache: true,
+			});
+
+			await vi.waitFor(() => expect(callTool).toHaveBeenCalledOnce());
+			const entry = manager.getEntry('exec-1:MCP')!;
+			entry.lastUsedAt = Date.now() - 301_000;
+			manager.evictStale();
+
+			expect(manager.size).toBe(1);
+			expect(close).not.toHaveBeenCalled();
+
+			completeToolCall();
+			await execution;
+			manager.evictStale();
+
+			expect(manager.size).toBe(1);
+			expect(close).not.toHaveBeenCalled();
+		});
+
 		it('opens one client per execution, so a cached client never sends another execution trace context', async () => {
 			vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
 			vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({ tools: [sampleTool] });
