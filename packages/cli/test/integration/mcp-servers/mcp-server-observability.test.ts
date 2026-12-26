@@ -1,17 +1,18 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { CUSTOM_MCP_SERVERS_FLAG_VARIANT } from '@n8n/api-types';
+import { CUSTOM_MCP_SERVERS_FLAG_VARIANT, type McpServerFileDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import {
 	CustomMcpServersGate,
+	McpServerFilePort,
 	WorkflowToolPort,
 	type WorkflowToolRunResult,
 } from '@n8n/backend-module-mcp-servers';
 import {
+	beforeMcpServerToolLookup,
 	clearMcpServerTables,
 	createMcpServer,
 	createMcpServerTool,
-	mcpServerTools,
 } from '@n8n/backend-module-mcp-servers/testing';
 import { OutboundHttp } from '@n8n/backend-network';
 import {
@@ -121,14 +122,30 @@ let serverId: string;
 let projectId: string;
 let token: string;
 
-async function connect(serverSlug = slug) {
+/** A token of the member for one URL: `<slug>` or `<slug>/preview`. */
+async function tokenFor(serverPath: string) {
+	const tokens = Container.get(OAuthTokenService);
+	const resource = `${Container.get(UrlService).getInstanceBaseUrl()}/mcp-servers/${serverPath}`;
+	const pair = tokens.generateTokenPair(member.id, CLIENT_ID, resource, []);
+	await tokens.saveTokenPair(
+		pair.accessToken,
+		pair.refreshToken,
+		CLIENT_ID,
+		member.id,
+		[],
+		pair.audience,
+	);
+	return pair.accessToken;
+}
+
+async function connect(serverPath = slug, bearer = token) {
 	const { port } = testServer.httpServer.address() as AddressInfo;
 	const client = new Client({ name: 'observability-test', version: '1.0.0' });
 	await client.connect(
 		new StreamableHTTPClientTransport(
-			new URL(`http://127.0.0.1:${port}/mcp-servers/${serverSlug}`),
+			new URL(`http://127.0.0.1:${port}/mcp-servers/${serverPath}`),
 			{
-				requestInit: { headers: { Authorization: `Bearer ${token}` } },
+				requestInit: { headers: { Authorization: `Bearer ${bearer}` } },
 			},
 		),
 	);
@@ -239,22 +256,12 @@ beforeEach(async () => {
 		position: 0,
 	});
 
-	const tokens = Container.get(OAuthTokenService);
-	const resource = `${Container.get(UrlService).getInstanceBaseUrl()}/mcp-servers/${slug}`;
-	const pair = tokens.generateTokenPair(member.id, CLIENT_ID, resource, []);
-	await tokens.saveTokenPair(
-		pair.accessToken,
-		pair.refreshToken,
-		CLIENT_ID,
-		member.id,
-		[],
-		pair.audience,
-	);
-	token = pair.accessToken;
+	token = await tokenFor(slug);
 });
 
 afterEach(() => {
 	vi.restoreAllMocks();
+	vi.unstubAllEnvs();
 	trace.disable();
 	context.disable();
 	propagation.disable();
@@ -302,6 +309,7 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			status: { code: SpanStatusCode.UNSET },
 		});
 		expect(root.attributes).toEqual({
+			'http.request.method': 'POST',
 			'mcp.method.name': 'tools/call',
 			'gen_ai.tool.name': TOOL_NAME,
 			'http.response.status_code': 200,
@@ -334,8 +342,51 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			'gen_ai.tool.name': TOOL_NAME,
 		});
 		expect(sink.distribution.mock.calls).toEqual([
-			['mcp.tool.duration', expect.any(Number), { unit: 'millisecond', attributes: shared }],
+			[
+				'mcp.tool.duration',
+				expect.any(Number),
+				{ unit: 'millisecond', attributes: shared, spanContext: children[0].spanContext() },
+			],
 		]);
+	});
+
+	it('marks the root span, the tool span and the metric of a call on the test URL as a preview', async () => {
+		mockRun().mockResolvedValue(SUCCESS);
+		const previewPath = `${slug}/preview`;
+		const client = await connect(previewPath, await tokenFor(previewPath));
+
+		await client.callTool({ name: TOOL_NAME, arguments: {} });
+		await client.close();
+
+		const { root, children } = await toolCallTrace();
+		const preview = { 'n8n.mcp.server.preview': true };
+		expect(root.attributes).toMatchObject(preview);
+		expect(children).toHaveLength(1);
+		expect(children[0].attributes).toMatchObject(preview);
+		expect(sink.distribution.mock.calls).toEqual([
+			[
+				'mcp.tool.duration',
+				expect.any(Number),
+				expect.objectContaining({ attributes: expect.objectContaining(preview) }),
+			],
+		]);
+	});
+
+	it('records a call to an unknown tool as a failed root span, with no tool span and no metric', async () => {
+		await callTool('no_such_tool').catch(() => undefined);
+
+		const { root, children } = await toolCallTrace();
+		expect(root.name).toBe('tools/call');
+		expect(root.status.code).toBe(SpanStatusCode.ERROR);
+		expect(root.attributes).toMatchObject({
+			'http.response.status_code': 200,
+			'n8n.mcp.outcome': 'unknown_tool',
+			'rpc.status_code': '-32602',
+			'error.type': '-32602',
+		});
+		expect(JSON.stringify(root.attributes)).not.toContain('no_such_tool');
+		expect(children).toEqual([]);
+		expect(sink.distribution).not.toHaveBeenCalled();
 	});
 
 	it('records the error reason of a failed run, without the text of the error', async () => {
@@ -373,12 +424,7 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 				reached();
 				await paused;
 			};
-			const tools = mcpServerTools();
-			const findTool = tools.findByName.bind(tools);
-			vi.spyOn(tools, 'findByName').mockImplementation(async (...args) => {
-				await pauseAt('the tool is looked up');
-				return await findTool(...args);
-			});
+			onTestFinished(beforeMcpServerToolLookup(async () => await pauseAt('the tool is looked up')));
 			const run = mockRun().mockImplementation(async () => {
 				await pauseAt('the tool runs');
 				return FAILED_RUN;
@@ -509,6 +555,94 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 		});
 	});
 
+	/** A tool that n8n adds to the server has the same records as a tool of the builder. */
+	async function expectBuiltInToolCall(call: {
+		name: string;
+		kind: string;
+		status: string;
+		reason?: string;
+	}) {
+		const { name, kind, status, reason } = call;
+		const { children } = await toolCallTrace();
+		const shared = {
+			'n8n.mcp.client.name': 'Claude Code',
+			'n8n.mcp.server.type': 'custom',
+			'n8n.mcp.server.id': serverId,
+			'n8n.mcp.server.preview': false,
+			'n8n.mcp.tool.kind': kind,
+			'n8n.mcp.tool.status': status,
+			...(reason && { 'n8n.mcp.tool.error_reason': reason }),
+		};
+		expect(children).toHaveLength(1);
+		expect(children[0].attributes).toEqual({
+			...shared,
+			'gen_ai.operation.name': 'execute_tool',
+			'gen_ai.tool.name': name,
+			...(reason && { 'error.type': reason }),
+		});
+		expect(sink.distribution.mock.calls).toEqual([
+			[
+				'mcp.tool.duration',
+				expect.any(Number),
+				{ unit: 'millisecond', attributes: shared, spanContext: children[0].spanContext() },
+			],
+		]);
+	}
+
+	describe('with a file on the server', () => {
+		const FILE_ID = 'file-1';
+
+		beforeEach(() => {
+			const files = Container.get(McpServerFilePort);
+			const file = mock<McpServerFileDto>({
+				id: FILE_ID,
+				fileName: 'prices.txt',
+				mimeType: 'text/plain',
+			});
+			vi.spyOn(files, 'isAvailable').mockReturnValue(true);
+			vi.spyOn(files, 'list').mockResolvedValue([file]);
+			vi.spyOn(files, 'read').mockImplementation(async ({ fileId }) =>
+				fileId === FILE_ID ? { file, content: SECRET_OUTPUT, truncated: false } : null,
+			);
+		});
+
+		it.each([
+			{ name: 'list_resources', args: {}, status: 'success', reason: undefined },
+			{
+				name: 'read_resource',
+				args: { uri: `n8n://files/${FILE_ID}` },
+				status: 'success',
+				reason: undefined,
+			},
+			{ name: 'read_resource', args: {}, status: 'error', reason: 'invalid_input' },
+			{
+				name: 'read_resource',
+				args: { uri: 'n8n://files/other' },
+				status: 'error',
+				reason: 'not_found',
+			},
+		])('records $name as a tool call: $status $reason', async ({ name, args, status, reason }) => {
+			await callTool(name, args);
+
+			await expectBuiltInToolCall({ name, kind: 'resource', status, reason });
+		});
+
+		it('records a file read that throws as an unexpected failure', async () => {
+			vi.spyOn(Container.get(McpServerFilePort), 'read').mockRejectedValue(
+				new Error('Lost the DB'),
+			);
+
+			await callTool('read_resource', { uri: `n8n://files/${FILE_ID}` }).catch(() => undefined);
+
+			await expectBuiltInToolCall({
+				name: 'read_resource',
+				kind: 'resource',
+				status: 'error',
+				reason: 'unexpected',
+			});
+		});
+	});
+
 	describe('with a skill on the server', () => {
 		let skillUri: string;
 
@@ -542,26 +676,7 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 		])('records $name as a tool call: $status $reason', async ({ name, args, status, reason }) => {
 			await callTool(name, args());
 
-			const { children } = await toolCallTrace();
-			const shared = {
-				'n8n.mcp.client.name': 'Claude Code',
-				'n8n.mcp.server.type': 'custom',
-				'n8n.mcp.server.id': serverId,
-				'n8n.mcp.server.preview': false,
-				'n8n.mcp.tool.kind': 'skill',
-				'n8n.mcp.tool.status': status,
-				...(reason && { 'n8n.mcp.tool.error_reason': reason }),
-			};
-			expect(children).toHaveLength(1);
-			expect(children[0].attributes).toEqual({
-				...shared,
-				'gen_ai.operation.name': 'execute_tool',
-				'gen_ai.tool.name': name,
-				...(reason && { 'error.type': reason }),
-			});
-			expect(sink.distribution.mock.calls).toEqual([
-				['mcp.tool.duration', expect.any(Number), { unit: 'millisecond', attributes: shared }],
-			]);
+			await expectBuiltInToolCall({ name, kind: 'skill', status, reason });
 		});
 	});
 
@@ -589,6 +704,7 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 		const { root, children } = await toolCallTrace();
 		expect(root.status.code).toBe(SpanStatusCode.ERROR);
 		expect(root.attributes).toEqual({
+			'http.request.method': 'POST',
 			'mcp.method.name': 'tools/call',
 			'http.response.status_code': 500,
 			'n8n.mcp.outcome': 'error',
@@ -627,6 +743,39 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 		});
 		expect(root.attributes).not.toHaveProperty('n8n.mcp.server.id');
 	});
+
+	it.each([
+		{ httpMethod: 'GET', known: true, httpStatus: 405, outcome: 'bad_request' },
+		{ httpMethod: 'DELETE', known: true, httpStatus: 405, outcome: 'bad_request' },
+		{ httpMethod: 'GET', known: false, httpStatus: 404, outcome: 'not_found' },
+	])(
+		'records a $httpMethod request that gets a $httpStatus as a root span, and not as an error',
+		async ({ httpMethod, known, httpStatus, outcome }) => {
+			const { port } = testServer.httpServer.address() as AddressInfo;
+			const response = await fetch(
+				`http://127.0.0.1:${port}/mcp-servers/${known ? slug : 'no-such-server'}`,
+				{ method: httpMethod },
+			);
+			expect(response.status).toBe(httpStatus);
+
+			const root = await vi.waitFor(() => {
+				const [span] = exporter.getFinishedSpans();
+				if (!span) throw new Error('The root span has not ended');
+				return span;
+			});
+			expect(root).toMatchObject({ kind: SpanKind.SERVER, status: { code: SpanStatusCode.UNSET } });
+			expect(root.attributes).toEqual({
+				'http.request.method': httpMethod,
+				'mcp.method.name': 'unknown',
+				'http.response.status_code': httpStatus,
+				'n8n.mcp.outcome': outcome,
+				'n8n.mcp.server.type': 'custom',
+				'n8n.mcp.server.preview': false,
+				...(known && { 'n8n.mcp.server.id': serverId, 'n8n.mcp.server.name': 'Sales tools' }),
+			});
+			expect(sink.distribution).not.toHaveBeenCalled();
+		},
+	);
 
 	it('does not make an MCP span active when the workflow starts', async () => {
 		let activeSpan: unknown = 'the workflow did not start';
@@ -789,6 +938,38 @@ describe('Custom MCP server spans and metrics, sent to a local server in place o
 			}
 		}
 	});
+
+	it('gives the metric the trace ID of the MCP trace', async () => {
+		mockRun().mockRejectedValue(new Error('Lost the DB'));
+		await start(true);
+
+		await callTool().catch(() => undefined);
+		await flush();
+
+		const [, traceId] = /"trace_id":"([0-9a-f]{32})"[^{}]*"name":"mcp\.tool\.duration"/.exec(
+			metricsSent()[0].body,
+		)!;
+		// OTLP sends the ID as bytes.
+		const idBytes = Buffer.from(traceId, 'hex').toString('latin1');
+		expect(tracesSent().some(({ body }) => body.includes(idBytes))).toBe(true);
+	});
+
+	it.each(['OTEL_SDK_DISABLED is true', 'another OpenTelemetry setup is registered'])(
+		'still sends the metric, but no MCP trace, when %s',
+		async (reason) => {
+			if (reason.startsWith('OTEL_SDK_DISABLED')) vi.stubEnv('OTEL_SDK_DISABLED', 'true');
+			else new NodeTracerProvider().register();
+			mockRun().mockRejectedValue(new Error('Lost the DB'));
+			await start(true);
+
+			await callTool().catch(() => undefined);
+			await flush();
+
+			expect(metricsSent()).toHaveLength(1);
+			expect(tracesSent()).toEqual([]);
+			expect(sdkSpansSent().length).toBeGreaterThan(0);
+		},
+	);
 
 	it('sends no arguments and no results', async () => {
 		const run = mockRun().mockResolvedValue(SUCCESS);
