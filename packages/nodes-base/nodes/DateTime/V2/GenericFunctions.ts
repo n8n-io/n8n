@@ -3,6 +3,18 @@ import moment from 'moment-timezone';
 import type { IExecuteFunctions } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 
+// Matches the UTC offset after a time, for example `10:00:00+05:30`, `T10-03` or `10:00 GMT+0530`
+const UTC_OFFSET_REGEX =
+	/(?::\d{2}|T\d{2,6})(?:[.,]\d+)?\s?(?:[ap]m\s?|gmt|utc)?([+-]\d{2}):?(\d{2})?(?!\d)/i;
+
+function getUtcOffsetZone(date: string): string | undefined {
+	const match = UTC_OFFSET_REGEX.exec(date);
+	if (!match) return undefined;
+
+	const [, hours, minutes = '00'] = match;
+	return `UTC${hours}:${minutes}`;
+}
+
 export function parseDate(
 	this: IExecuteFunctions,
 	date: string | number | DateTime,
@@ -36,10 +48,7 @@ export function parseDate(
 				parsedDate = DateTime.fromMillis(date as number);
 			}
 		} else {
-			if (!timezone && (date as string).includes('+')) {
-				const offset = (date as string).split('+')[1].slice(0, 2) as unknown as number;
-				timezone = `Etc/GMT-${offset * 1}`;
-			}
+			timezone ??= getUtcOffsetZone(date as string);
 
 			if (options.fromFormat) {
 				parsedDate = DateTime.fromFormat(date as string, options.fromFormat);
