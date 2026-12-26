@@ -29,6 +29,8 @@ type InsightsDateRangeQuery = {
 	endDate: Date;
 	projectId?: string;
 	timeZone?: string;
+	/** The bucket size. Without it, the length of the range selects the size. */
+	granularity?: PeriodUnit;
 };
 
 @Service()
@@ -257,6 +259,7 @@ export class InsightsService {
 		endDate,
 		projectId,
 		timeZone,
+		granularity,
 	}: InsightsDateRangeQuery): Promise<InsightsByTime[]> {
 		const rows = await this.queryInsightsByTime({
 			user,
@@ -264,6 +267,7 @@ export class InsightsService {
 			endDate,
 			projectId,
 			timeZone,
+			granularity,
 			insightTypes: BY_TIME_INSIGHT_TYPES,
 		});
 
@@ -366,14 +370,14 @@ export class InsightsService {
 		endDate,
 		projectId,
 		timeZone,
+		granularity = this.getDateFiltersGranularity({ startDate, endDate }),
 		insightTypes,
 	}: InsightsDateRangeQuery & { insightTypes: ByTimeInsightType[] }) {
 		const accessFilter = await this.resolveAccessFilter(user, projectId);
-		const periodUnit = this.getDateFiltersGranularity({ startDate, endDate });
 
 		return await this.insightsByPeriodRepository.getInsightsByTime(
 			{
-				periodUnit,
+				periodUnit: granularity,
 				insightTypes,
 				projectId,
 				startDate,
@@ -393,13 +397,14 @@ export class InsightsService {
 	 *
 	 * @throws {UserError} if the license does not allow the selected date range
 	 */
-	validateDateFiltersLicense({ startDate, endDate }: { startDate: Date; endDate: Date }) {
+	validateDateFiltersLicense(
+		{ startDate, endDate }: { startDate: Date; endDate: Date },
+		granularity = this.getDateFiltersGranularity({ startDate, endDate }),
+	) {
 		// we use `startOf('day')` because the license limits are based on full days
 		const today = DateTime.now().startOf('day');
 		const startDateStartOfDay = DateTime.fromJSDate(startDate).startOf('day');
 		const daysToStartDate = today.diff(startDateStartOfDay, 'days').days;
-
-		const granularity = this.getDateFiltersGranularity({ startDate, endDate });
 
 		const maxHistoryInDays =
 			this.licenseState.getInsightsMaxHistory() === -1
@@ -418,7 +423,7 @@ export class InsightsService {
 		}
 	}
 
-	private getDateFiltersGranularity({
+	getDateFiltersGranularity({
 		startDate,
 		endDate,
 	}: { startDate: Date; endDate: Date }): PeriodUnit {

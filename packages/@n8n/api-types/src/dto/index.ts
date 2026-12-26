@@ -97,15 +97,6 @@ export {
 	AssistantPreferenceCardEditRequestDto,
 } from './assistant/assistant-preference-card-request.dto';
 export {
-	ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS,
-	ASSISTANT_USAGE_USERS_SORT_OPTIONS,
-	AssistantUsageProjectsQueryDto,
-	type AssistantUsageProjectsSortBy,
-	AssistantUsageQueryDto,
-	AssistantUsageUsersQueryDto,
-	type AssistantUsageUsersSortBy,
-} from './assistant/assistant-usage-query.dto';
-export {
 	InstanceAiPreferenceCardUndoRequestDto,
 	InstanceAiPreferenceCardEditRequestDto,
 } from './instance-ai/instance-ai-preference-card-request.dto';
@@ -491,7 +482,14 @@ export {
 } from './folders/folder-public.dto';
 export type { FolderPublic } from './folders/folder-public.dto';
 
-export { ListInsightsWorkflowQueryDto } from './insights/list-workflow-query.dto';
+export {
+	INSIGHTS_WORKFLOW_SORT_OPTIONS,
+	ListInsightsWorkflowQueryDto,
+} from './insights/list-workflow-query.dto';
+export {
+	InsightsSourceBreakdownQueryDto,
+	InsightsSourceQueryDto,
+} from './insights/insights-source-query.dto';
 export { InsightsDateFilterDto } from './insights/date-filter.dto';
 export {
 	InsightsSummaryPublicDto,

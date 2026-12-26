@@ -1,6 +1,6 @@
 import type { DateValue } from '@internationalized/date';
 import { getLocalTimeZone, isToday, now, toCalendarDateTime, today } from '@internationalized/date';
-import type { InsightsDateRange, InsightsSummary, InsightsSummaryType } from '@n8n/api-types';
+import type { InsightsDateRange, InsightsSummaryType } from '@n8n/api-types';
 import type { DateRange } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import dateformat from 'dateformat';
@@ -10,7 +10,7 @@ import {
 	INSIGHTS_SUMMARY_ORDER,
 	INSIGHTS_UNIT_MAPPING,
 } from './insights.constants';
-import type { InsightsSummaryDisplay } from './insights.types';
+import type { InsightsSummaryDisplay, InsightsTotals } from './insights.types';
 
 const DATE_FORMAT_DAY_MONTH_YEAR = 'd mmm, yyyy';
 const DATE_FORMAT_DAY_MONTH = 'd mmm';
@@ -50,7 +50,7 @@ export const transformInsightsDeviation: Record<
 	failureRate: (_: number, deviation: number) => transformInsightsFailureRate(deviation),
 };
 
-export const transformInsightsSummary = (data: InsightsSummary | null): InsightsSummaryDisplay =>
+export const transformInsightsSummary = (data: InsightsTotals | null): InsightsSummaryDisplay =>
 	data
 		? INSIGHTS_SUMMARY_ORDER.map((key) => ({
 				id: key,

@@ -37,6 +37,10 @@ export class InsightsModule implements ModuleInterface {
 
 	async init() {
 		await import('./insights.controller.js');
+		await import('./sources/insights-sources.controller.js');
+		const { InsightsSourceRegistry } = await import('@n8n/backend-services');
+		const { WorkflowInsightsSource } = await import('./sources/workflow-insights.source.js');
+		Container.get(InsightsSourceRegistry).register(Container.get(WorkflowInsightsSource));
 		if (await this.usesExecutionLedger()) return;
 
 		const { InsightsService } = await import('./insights.service.js');

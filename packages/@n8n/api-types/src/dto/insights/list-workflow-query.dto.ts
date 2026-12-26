@@ -6,7 +6,7 @@ import { createTakeValidator, paginationSchema } from '../pagination/pagination.
 
 export const MAX_ITEMS_PER_PAGE = 100;
 
-const VALID_SORT_OPTIONS = [
+export const INSIGHTS_WORKFLOW_SORT_OPTIONS = [
 	'total:asc',
 	'total:desc',
 	'succeeded:asc',
@@ -30,7 +30,9 @@ const VALID_SORT_OPTIONS = [
 // ---------------------
 
 const sortByValidator = z
-	.enum(VALID_SORT_OPTIONS, { message: `sortBy must be one of: ${VALID_SORT_OPTIONS.join(', ')}` })
+	.enum(INSIGHTS_WORKFLOW_SORT_OPTIONS, {
+		message: `sortBy must be one of: ${INSIGHTS_WORKFLOW_SORT_OPTIONS.join(', ')}`,
+	})
 	.optional();
 
 export class ListInsightsWorkflowQueryDto extends Z.class({

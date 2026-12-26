@@ -1,5 +1,4 @@
 <script lang="ts" setup="">
-import type { InsightsByWorkflow } from '@n8n/api-types';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import type { TableHeader } from '@n8n/design-system/legacy';
 import { N8nText, N8nTooltip } from '@n8n/design-system';
@@ -11,6 +10,7 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { type RouteLocationRaw, type LocationQueryRaw, RouterLink } from 'vue-router';
 
 import { INSIGHTS_UNIT_MAPPING } from '../../insights.constants';
+import type { InsightsWorkflowPage } from '../../insights.types';
 import {
 	transformInsightsAverageRunTime,
 	transformInsightsFailureRate,
@@ -19,7 +19,7 @@ import {
 const InsightsPaywall = defineAsyncComponent(async () => await import('../InsightsPaywall.vue'));
 
 const props = defineProps<{
-	data: InsightsByWorkflow;
+	data: InsightsWorkflowPage;
 	loading?: boolean;
 	isDashboardEnabled?: boolean;
 }>();
@@ -27,9 +27,9 @@ const props = defineProps<{
 const i18n = useI18n();
 const telemetry = useTelemetry();
 
-type Item = InsightsByWorkflow['data'][number];
+type Item = InsightsWorkflowPage['data'][number];
 
-const sampleWorkflows: InsightsByWorkflow['data'] = Array.from({ length: 10 }, (_, i) => ({
+const sampleWorkflows: InsightsWorkflowPage['data'] = Array.from({ length: 10 }, (_, i) => ({
 	workflowId: `sample-workflow-${i + 1}`,
 	workflowName: `Sample Workflow ${i + 1}`,
 	hasReadAccess: true,
@@ -41,10 +41,9 @@ const sampleWorkflows: InsightsByWorkflow['data'] = Array.from({ length: 10 }, (
 	projectName: `Sample Project ${i + 1}`,
 	projectId: `sample-project-${i + 1}`,
 	succeeded: Math.floor(Math.random() * 2000) + 500,
-	runTime: Math.floor(Math.random() * 60000) + 15000,
 }));
 
-const sampleData: InsightsByWorkflow = {
+const sampleData: InsightsWorkflowPage = {
 	data: sampleWorkflows,
 	count: sampleWorkflows.length,
 };
