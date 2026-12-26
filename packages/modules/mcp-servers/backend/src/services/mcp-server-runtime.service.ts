@@ -13,6 +13,7 @@ import {
 	InstanceWriteAccessService,
 	ProjectScopeService,
 } from '@n8n/backend-services';
+import type { McpRequestTrace, McpToolCallTrace } from '@n8n/backend-services/observability';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
@@ -181,12 +182,14 @@ const RUN_STATUS_MESSAGES = {
 
 const CLIENT_NAME_MAX_LENGTH = 255;
 
-/** Callbacks of one runtime request, for the request metrics. */
+/** Callbacks and the trace of one runtime request, for the request metrics and the tool span. */
 export interface RuntimeSignals {
 	/** A `tools/call` named a tool that the server does not have. */
 	onUnknownTool?: () => void;
 	/** The server sent a JSON-RPC error response. The SDK sends it in a 200 response. */
 	onRpcErrorCode?: (code: number) => void;
+	/** The trace of the request. Each tool call becomes a child span in it. */
+	requestTrace?: McpRequestTrace;
 }
 
 /** The byte size of the text that goes back to the client. The text is already serialized. */
@@ -478,7 +481,14 @@ export class McpServerRuntimeService {
 					`Unknown tool: ${request.params.name}`,
 				);
 			}
-			const outcome = await this.callTool(server, tool, request, caller, preview);
+			const outcome = await this.callTool(
+				server,
+				tool,
+				request,
+				caller,
+				preview,
+				signals.requestTrace,
+			);
 			if ('invalidInput' in outcome) {
 				throw new ProtocolError(ProtocolErrorCode.InvalidParams, outcome.invalidInput);
 			}
@@ -759,13 +769,19 @@ export class McpServerRuntimeService {
 		request: CallToolRequest,
 		caller: McpServerCaller,
 		preview: boolean,
+		requestTrace?: McpRequestTrace,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		const startedAt = new Date();
+		const toolTrace = requestTrace?.startToolCall({
+			toolName: tool.toolName,
+			toolKind: tool.kind,
+			startedAt,
+		});
 		let outcome: CallOutcome | { invalidInput: string };
 		try {
 			outcome = await this.runTool(server, tool, request.params.arguments ?? {}, caller, preview);
 		} catch (error) {
-			await this.recordAndTrackCall(server, tool, caller, preview, {
+			await this.recordAndTrackCall(server, tool, caller, preview, toolTrace, {
 				status: 'error',
 				startedAt,
 				durationMs: Math.max(0, Date.now() - startedAt.getTime()),
@@ -796,7 +812,7 @@ export class McpServerRuntimeService {
 						workflowTrigger: outcome.workflowTrigger,
 						resultBytes: resultBytes(outcome.result),
 					};
-		await this.recordAndTrackCall(server, tool, caller, preview, details);
+		await this.recordAndTrackCall(server, tool, caller, preview, toolTrace, details);
 		return outcome;
 	}
 
@@ -1181,6 +1197,7 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		caller: McpServerCaller,
 		preview: boolean,
+		toolTrace: McpToolCallTrace | undefined,
 		details: {
 			status: McpServerToolCallStatus;
 			startedAt: Date;
@@ -1197,6 +1214,14 @@ export class McpServerRuntimeService {
 		const registered = caller.clientId
 			? await this.clients.getName(caller.clientId).catch(() => undefined)
 			: undefined;
+
+		toolTrace?.end({
+			status: details.status,
+			errorReason: details.errorReason,
+			refusalReason: details.refusalReason,
+			clientName: truncateCodePoints(registered ?? 'unknown', CLIENT_NAME_MAX_LENGTH),
+			durationMs: details.durationMs,
+		});
 
 		// Recording the log entry only informs builders. A failed write must not fail the tool call.
 		try {

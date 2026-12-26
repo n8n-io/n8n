@@ -1,5 +1,6 @@
 import type { McpServerRequestOutcome, McpServerUrlTarget } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { McpObservability, type McpRequestTrace } from '@n8n/backend-services/observability';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	createIpRateLimit,
@@ -92,6 +93,7 @@ export class McpServerRuntimeController {
 		private readonly runtime: McpServerRuntimeService,
 		private readonly connections: McpServerConnectionRecorder,
 		private readonly metrics: McpServerRequestMetricsService,
+		private readonly observability: McpObservability,
 		private readonly logger: Logger,
 	) {}
 
@@ -105,14 +107,40 @@ export class McpServerRuntimeController {
 		await this.serve(req, res, 'preview');
 	}
 
+	/** Every request gets one trace, also a refused request and a request that throws. */
 	private async serve(req: RuntimeRequest, res: Response, target: McpServerUrlTarget) {
-		const startedAt = Date.now();
 		const method = normalizeMcpMethod(req.body);
+		const requestTrace = this.observability.startRequest({
+			method,
+			serverType: 'custom',
+			preview: target === 'preview',
+		});
+		let httpStatus = 500;
+		try {
+			await this.answer(req, res, target, method, requestTrace);
+			httpStatus = res.statusCode;
+		} finally {
+			requestTrace.end({
+				httpStatus,
+				clientDisconnected: res.destroyed && !res.writableFinished,
+			});
+		}
+	}
+
+	private async answer(
+		req: RuntimeRequest,
+		res: Response,
+		target: McpServerUrlTarget,
+		method: ReturnType<typeof normalizeMcpMethod>,
+		requestTrace: McpRequestTrace,
+	) {
+		const startedAt = Date.now();
 		const recordMetric = (
 			outcome: McpServerRequestOutcome,
 			serverId?: string,
 			rpcCode?: number,
 		) => {
+			requestTrace.setOutcome(outcome, rpcCode);
 			this.metrics.recordRequest({
 				method,
 				outcome,
@@ -130,6 +158,7 @@ export class McpServerRuntimeController {
 			return;
 		}
 		const { server } = lookup;
+		requestTrace.setServerId(server.id);
 		const served: McpServerServed = { server, target };
 
 		const admitted = await this.runtime.admit(served, req);
@@ -162,6 +191,7 @@ export class McpServerRuntimeController {
 						onRpcErrorCode: (code) => {
 							rpc.errorCode ??= code;
 						},
+						requestTrace,
 					}),
 				{ legacy: 'stateless', onerror: (error) => this.logError(error) },
 			);

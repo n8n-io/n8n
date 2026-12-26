@@ -1,0 +1,704 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { CUSTOM_MCP_SERVERS_FLAG_VARIANT } from '@n8n/api-types';
+import { Logger } from '@n8n/backend-common';
+import { WorkflowToolPort, type WorkflowToolRunResult } from '@n8n/backend-module-mcp-servers';
+import {
+	clearMcpServerTables,
+	createMcpServer,
+	createMcpServerTool,
+} from '@n8n/backend-module-mcp-servers/testing';
+import { OutboundHttp } from '@n8n/backend-network';
+import {
+	CacheService,
+	EventService,
+	PostHogClient,
+	UrlService,
+	type OAuthDiscoveryClient,
+} from '@n8n/backend-services';
+import {
+	InternalMetrics,
+	MCP_TRACER_NAME,
+	McpObservability,
+	McpRequestTrace,
+} from '@n8n/backend-services/observability';
+import {
+	createActiveWorkflow,
+	createTeamProject,
+	linkUserToProject,
+	testDb,
+} from '@n8n/backend-test-utils';
+import type { SentryConfig, TracingSourcesConfig } from '@n8n/config';
+import type { User } from '@n8n/db';
+import { Container } from '@n8n/di';
+import { LocalAuthorizationServer } from '@n8n/inbound-auth';
+import { DataSource } from '@n8n/typeorm';
+import {
+	context,
+	metrics as otelMetrics,
+	propagation,
+	SpanKind,
+	SpanStatusCode,
+	trace,
+} from '@opentelemetry/api';
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
+import {
+	AlwaysOnSampler,
+	InMemorySpanExporter,
+	SimpleSpanProcessor,
+	type ReadableSpan,
+} from '@opentelemetry/sdk-trace-base';
+import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
+import * as Sentry from '@sentry/node';
+import { ErrorReporter } from 'n8n-core';
+import type { INode } from 'n8n-workflow';
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
+import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { v7 as uuidv7 } from 'uuid';
+import type { MockInstance } from 'vitest';
+import { mock } from 'vitest-mock-extended';
+
+import { SENTRY_RELEASE } from '@/constants';
+import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
+import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
+import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
+import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
+import { InternalSentryTraces } from '@/observability/internal-sentry-traces.service';
+import { OtelSdk } from '@/observability/otel-sdk';
+import { createMember } from '@test-integration/db/users';
+import { setupTestServer } from '@test-integration/utils';
+
+// The shared test setup mocks the Sentry SDK. These tests need the real one.
+vi.unmock('@sentry/node');
+
+/**
+ * Real MCP requests go to the runtime endpoint. The tests read what n8n records about them, first
+ * from memory, and then from a local HTTP server that stands in for Sentry.
+ */
+const testServer = setupTestServer({
+	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp', 'mcp-servers'],
+	endpointGroups: ['mcp', 'jwks', 'mcp-servers'],
+});
+
+const CLIENT_ID = 'claude-code-client';
+const TOOL_NAME = 'get_pipeline_summary';
+const SECRET_INPUT = 'maya@example.com';
+const SECRET_OUTPUT = 'Proposal stage';
+
+const TRIGGER: INode = {
+	id: 'trigger',
+	name: 'Start',
+	type: 'n8n-nodes-base.executeWorkflowTrigger',
+	typeVersion: 1.1,
+	position: [0, 0],
+	parameters: {
+		inputSource: 'workflowInputs',
+		workflowInputs: { values: [{ name: 'owner_email', type: 'string' }] },
+	},
+};
+
+const SUCCESS: WorkflowToolRunResult = {
+	status: 'success',
+	executionId: '1',
+	finished: Promise.resolve(),
+	trigger: 'executeWorkflow',
+	output: [{ stage: SECRET_OUTPUT }],
+};
+
+let member: User;
+let slug: string;
+let serverId: string;
+let token: string;
+
+async function connect(serverSlug = slug) {
+	const { port } = testServer.httpServer.address() as AddressInfo;
+	const client = new Client({ name: 'observability-test', version: '1.0.0' });
+	await client.connect(
+		new StreamableHTTPClientTransport(
+			new URL(`http://127.0.0.1:${port}/mcp-servers/${serverSlug}`),
+			{
+				requestInit: { headers: { Authorization: `Bearer ${token}` } },
+			},
+		),
+	);
+	return client;
+}
+
+async function callTool(name = TOOL_NAME) {
+	const client = await connect();
+	try {
+		return await client.callTool({ name, arguments: { owner_email: SECRET_INPUT } });
+	} finally {
+		await client.close();
+	}
+}
+
+const postWithoutToken = async (serverSlug = slug) =>
+	await testServer.restlessAgent
+		.post(`/mcp-servers/${serverSlug}`)
+		.set('Accept', 'application/json, text/event-stream')
+		.send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: TOOL_NAME } });
+
+/** `ErrorReporter` does not start Sentry in a test, so `inTest` is false while `start` runs. */
+async function outsideTestMode(start: () => Promise<void>) {
+	const nodeRequire = createRequire(__filename);
+	const environment = nodeRequire(
+		path.join(path.dirname(nodeRequire.resolve('@n8n/backend-common')), 'environment.js'),
+	) as { inTest: boolean };
+	environment.inTest = false;
+	try {
+		await start();
+	} finally {
+		environment.inTest = true;
+	}
+}
+
+const FAILED_RUN: WorkflowToolRunResult = {
+	status: 'error',
+	executionId: '1',
+	finished: Promise.resolve(),
+	error: { message: SECRET_OUTPUT, nodeType: 'n8n-nodes-base.postgres' },
+};
+
+const mockRun = () => vi.spyOn(Container.get(WorkflowToolPort), 'run');
+
+beforeAll(async () => {
+	await Container.get(CacheService).init();
+	member = await createMember();
+	await Container.get(DataSource)
+		.getRepository(OAuthClient)
+		.save({
+			id: CLIENT_ID,
+			name: 'Claude Code',
+			redirectUris: ['https://example.com/callback'],
+			grantTypes: ['authorization_code'],
+			tokenEndpointAuthMethod: 'none',
+		});
+
+	const offline = mock<OAuthDiscoveryClient>();
+	const refused = new Error('discovery must not go over HTTP');
+	offline.fetchOpenIdConfiguration.mockRejectedValue(refused);
+	offline.fetchOAuth2ServerMetadata.mockRejectedValue(refused);
+	offline.fetchJwks.mockRejectedValue(refused);
+	await new TrustedSourceDiscoveryService(
+		Container.get(Logger),
+		Container.get(TrustedSourceDbStore),
+		offline,
+		Container.get(LocalAuthorizationServer),
+		Container.get(EventService),
+	).refresh('n8n-internal');
+	await Container.get(CacheService).reset();
+});
+
+beforeEach(async () => {
+	await clearMcpServerTables();
+	await testDb.truncate(['WorkflowEntity', 'SharedWorkflow', 'RefreshToken', 'UserConsent']);
+	vi.mocked(Container.get(PostHogClient).getFeatureFlagForInstance).mockResolvedValue(
+		CUSTOM_MCP_SERVERS_FLAG_VARIANT,
+	);
+
+	const project = await createTeamProject('Sales');
+	await linkUserToProject(member, project, 'project:editor');
+	slug = `sales-tools-${uuidv7().slice(-8)}`;
+	const server = await createMcpServer({
+		id: uuidv7(),
+		projectId: project.id,
+		name: 'Sales tools',
+		slug,
+		description: 'Pipeline numbers.',
+	});
+	serverId = server.id;
+	const workflow = await createActiveWorkflow(
+		{ name: 'Pipeline summary', nodes: [TRIGGER], connections: {} },
+		project,
+	);
+	await createMcpServerTool({
+		id: uuidv7(),
+		serverId,
+		kind: 'workflow',
+		targetId: workflow.id,
+		toolName: TOOL_NAME,
+		description: 'Description',
+		draftSource: 'defaults',
+		toolData: null,
+		position: 0,
+	});
+
+	const tokens = Container.get(OAuthTokenService);
+	const resource = `${Container.get(UrlService).getInstanceBaseUrl()}/mcp-servers/${slug}`;
+	const pair = tokens.generateTokenPair(member.id, CLIENT_ID, resource, []);
+	await tokens.saveTokenPair(
+		pair.accessToken,
+		pair.refreshToken,
+		CLIENT_ID,
+		member.id,
+		[],
+		pair.audience,
+	);
+	token = pair.accessToken;
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
+	trace.disable();
+	context.disable();
+	propagation.disable();
+	otelMetrics.disable();
+	Container.get(InternalMetrics).setSink(undefined);
+});
+
+describe('Custom MCP server spans and metrics, read from memory', () => {
+	const exporter = new InMemorySpanExporter();
+	const sink = { distribution: vi.fn() };
+
+	beforeEach(() => {
+		exporter.reset();
+		sink.distribution.mockReset();
+		// Also registers a context manager, so that a test can see an active span.
+		new NodeTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }).register();
+		Container.get(InternalMetrics).setSink(sink);
+	});
+
+	/** The root span ends after the response, so the client can be faster than the span. */
+	async function toolCallTrace() {
+		const isToolCall = (span: ReadableSpan) =>
+			!span.parentSpanContext && span.attributes['mcp.method.name'] === 'tools/call';
+		const root = await vi.waitFor(() => {
+			const found = exporter.getFinishedSpans().find(isToolCall);
+			if (!found) throw new Error('The root span of the tool call has not ended');
+			return found;
+		});
+		const children = exporter
+			.getFinishedSpans()
+			.filter((span) => span.parentSpanContext?.spanId === root.spanContext().spanId);
+		return { root, children };
+	}
+
+	it('records a call that works as a root span, a tool span and one metric', async () => {
+		mockRun().mockResolvedValue(SUCCESS);
+
+		await callTool();
+
+		const { root, children } = await toolCallTrace();
+		expect(root).toMatchObject({
+			name: 'tools/call',
+			kind: SpanKind.SERVER,
+			instrumentationScope: { name: MCP_TRACER_NAME },
+			status: { code: SpanStatusCode.UNSET },
+		});
+		expect(root.attributes).toEqual({
+			'mcp.method.name': 'tools/call',
+			'http.response.status_code': 200,
+			'n8n.mcp.outcome': 'ok',
+			'n8n.mcp.client.name': 'Claude Code',
+			'n8n.mcp.server.type': 'custom',
+			'n8n.mcp.server.id': serverId,
+			'n8n.mcp.server.preview': false,
+		});
+		expect(children).toHaveLength(1);
+		expect(children[0]).toMatchObject({
+			name: `execute_tool ${TOOL_NAME}`,
+			status: { code: SpanStatusCode.UNSET },
+		});
+		expect(children[0].spanContext().traceId).toBe(root.spanContext().traceId);
+		const shared = {
+			'n8n.mcp.client.name': 'Claude Code',
+			'n8n.mcp.server.type': 'custom',
+			'n8n.mcp.server.id': serverId,
+			'n8n.mcp.server.preview': false,
+			'n8n.mcp.tool.kind': 'workflow',
+			'n8n.mcp.tool.status': 'success',
+		};
+		expect(children[0].attributes).toEqual({
+			...shared,
+			'gen_ai.operation.name': 'execute_tool',
+			'gen_ai.tool.name': TOOL_NAME,
+		});
+		expect(sink.distribution.mock.calls).toEqual([
+			['mcp.tool.duration', expect.any(Number), { unit: 'millisecond', attributes: shared }],
+		]);
+	});
+
+	it('records the error reason of a failed run, without the text of the error', async () => {
+		mockRun().mockResolvedValue(FAILED_RUN);
+
+		await callTool();
+
+		const { children } = await toolCallTrace();
+		expect(children[0].status).toEqual({ code: SpanStatusCode.ERROR });
+		expect(children[0].attributes).toMatchObject({
+			'n8n.mcp.tool.status': 'error',
+			'n8n.mcp.tool.error_reason': 'run_error',
+			'error.type': 'run_error',
+		});
+		expect(JSON.stringify(children[0].attributes)).not.toContain(SECRET_OUTPUT);
+		expect(sink.distribution).toHaveBeenCalledWith(
+			'mcp.tool.duration',
+			expect.any(Number),
+			expect.objectContaining({
+				attributes: expect.objectContaining({ 'n8n.mcp.tool.error_reason': 'run_error' }),
+			}),
+		);
+	});
+
+	it('waits for the result of the tool when the client disconnects', async () => {
+		let finishRun = (_result: WorkflowToolRunResult) => {};
+		const run = mockRun().mockReturnValue(
+			new Promise((resolve) => {
+				finishRun = resolve;
+			}),
+		);
+		const requestEnd = vi.spyOn(McpRequestTrace.prototype, 'end');
+		const abort = new AbortController();
+		const { port } = testServer.httpServer.address() as AddressInfo;
+		const request = fetch(`http://127.0.0.1:${port}/mcp-servers/${slug}`, {
+			method: 'POST',
+			signal: abort.signal,
+			headers: {
+				Authorization: `Bearer ${token}`,
+				Accept: 'application/json, text/event-stream',
+				'Content-Type': 'application/json',
+			},
+			body: JSON.stringify({
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'tools/call',
+				params: { name: TOOL_NAME, arguments: { owner_email: SECRET_INPUT } },
+			}),
+		}).catch(() => undefined);
+		await vi.waitFor(() => expect(run).toHaveBeenCalled());
+
+		abort.abort();
+		await request;
+		await vi.waitFor(() => expect(requestEnd).toHaveBeenCalled());
+		finishRun(FAILED_RUN);
+
+		const { root, children } = await toolCallTrace();
+		expect(root.attributes['n8n.mcp.outcome']).toBe('client_disconnected');
+		expect(children[0].attributes['n8n.mcp.tool.status']).toBe('error');
+	});
+
+	it('marks the tool span and the root span as failed when the run throws', async () => {
+		mockRun().mockRejectedValue(new Error('Lost the DB'));
+
+		await callTool().catch(() => undefined);
+
+		const { root, children } = await toolCallTrace();
+		expect(root.status.code).toBe(SpanStatusCode.ERROR);
+		expect(root.attributes).toMatchObject({
+			'n8n.mcp.outcome': 'rpc_error',
+			'rpc.response.status_code': '-32603',
+			'error.type': '-32603',
+		});
+		expect(children[0].attributes['n8n.mcp.tool.error_reason']).toBe('unexpected');
+	});
+
+	it('records why n8n refused a tool call', async () => {
+		mockRun().mockResolvedValue({ status: 'refused', reason: 'not_published' });
+
+		await callTool();
+
+		const { children } = await toolCallTrace();
+		expect(children[0].attributes).toMatchObject({
+			'n8n.mcp.tool.status': 'error',
+			'n8n.mcp.tool.error_reason': 'refused',
+			'n8n.mcp.tool.refusal_reason': 'not_published',
+		});
+	});
+
+	it('records a request without a token as a root span only, and not as an error', async () => {
+		await postWithoutToken();
+
+		const { root, children } = await toolCallTrace();
+		expect(root.status.code).toBe(SpanStatusCode.UNSET);
+		expect(root.attributes).toMatchObject({
+			'http.response.status_code': 401,
+			'n8n.mcp.outcome': 'no_credential',
+			'n8n.mcp.server.id': serverId,
+		});
+		expect(children).toEqual([]);
+		expect(sink.distribution).not.toHaveBeenCalled();
+	});
+
+	it('records a request to an unknown server', async () => {
+		await postWithoutToken('no-such-server');
+
+		const { root } = await toolCallTrace();
+		expect(root.attributes).toMatchObject({
+			'http.response.status_code': 404,
+			'n8n.mcp.outcome': 'not_found',
+		});
+		expect(root.attributes).not.toHaveProperty('n8n.mcp.server.id');
+	});
+
+	it('does not make an MCP span active when the workflow starts', async () => {
+		let activeSpan: unknown = 'the workflow did not start';
+		mockRun().mockImplementation(async () => {
+			activeSpan = trace.getActiveSpan();
+			return SUCCESS;
+		});
+
+		await callTool();
+
+		expect(activeSpan).toBeUndefined();
+	});
+});
+
+describe('Custom MCP server spans and metrics, sent to a local server in place of Sentry', () => {
+	interface Received {
+		path: string;
+		headers: IncomingHttpHeaders;
+		body: string;
+	}
+
+	let received: Received[];
+	let answer: 'ok' | 'error' | 'nothing';
+	let sentryServer: Server;
+	let dsn: string;
+	let errorReporter: ErrorReporter;
+	let customerExporter: InMemorySpanExporter;
+	let traces: InternalSentryTraces;
+	let requestStart: MockInstance<McpObservability['startRequest']>;
+	let requestEnd: MockInstance<McpRequestTrace['end']>;
+
+	beforeAll(async () => {
+		sentryServer = createServer((req, res) => {
+			const chunks: Buffer[] = [];
+			req.on('data', (chunk: Buffer) => chunks.push(chunk));
+			req.on('end', () => {
+				const raw = Buffer.concat(chunks);
+				const body = req.headers['content-encoding'] === 'gzip' ? gunzipSync(raw) : raw;
+				received.push({ path: req.url ?? '', headers: req.headers, body: body.toString('latin1') });
+				if (answer === 'nothing') return;
+				res.writeHead(answer === 'ok' ? 200 : 500).end('{}');
+			});
+		});
+		await new Promise<void>((resolve) => sentryServer.listen(0, '127.0.0.1', resolve));
+		dsn = `http://publickey@127.0.0.1:${(sentryServer.address() as AddressInfo).port}/42`;
+
+		errorReporter = Container.get(ErrorReporter);
+		await outsideTestMode(
+			async () =>
+				await errorReporter.init({
+					serverType: 'main',
+					dsn,
+					release: SENTRY_RELEASE,
+					environment: 'staging',
+					serverName: 'instance-1',
+					releaseDate: new Date(),
+					withEventLoopBlockDetection: false,
+					tracesSampleRate: 1,
+					profilingEnabled: false,
+					eligibleIntegrations: { Http: true },
+				}),
+		);
+		expect(errorReporter.isSentryActive()).toBe(true);
+		// The local server runs in this process, so the SDK also traces the requests to it. Without
+		// this filter, each event that the SDK sends causes the next one.
+		Sentry.addEventProcessor((event) =>
+			event.transaction?.startsWith('POST /api/42/') ? null : event,
+		);
+	});
+
+	afterAll(async () => {
+		sentryServer.closeAllConnections();
+		await new Promise((resolve) => sentryServer.close(resolve));
+		await Sentry.close(100);
+	});
+
+	beforeEach(async () => {
+		await Sentry.flush(1000);
+		received = [];
+		answer = 'ok';
+		requestStart = vi.spyOn(Container.get(McpObservability), 'startRequest');
+		requestEnd = vi.spyOn(McpRequestTrace.prototype, 'end');
+	});
+
+	/** Starts the real tracing setup, with a customer export next to the internal route. */
+	async function start(internalSentryTracesEnabled: boolean, reporter = errorReporter) {
+		const config = mock<TracingSourcesConfig>({
+			internalSentryTracesEnabled,
+			daytonaTracingEnabled: false,
+			microsoftAgent365TracingEnabled: false,
+			microsoftAgent365ExportEnabled: false,
+		});
+		traces = new InternalSentryTraces(
+			mock<Logger>(),
+			config,
+			mock<SentryConfig>({
+				backendDsn: dsn,
+				environment: 'staging',
+				deploymentName: 'instance-1',
+			}),
+			reporter,
+			Container.get(OutboundHttp),
+			Container.get(InternalMetrics),
+		);
+		const sdk = new OtelSdk(mock<Logger>(), config, traces);
+		sdk.start();
+		customerExporter = new InMemorySpanExporter();
+		await sdk.apply({
+			spanProcessors: [new SimpleSpanProcessor(customerExporter)],
+			sampler: new AlwaysOnSampler(),
+			propagator: new W3CTraceContextPropagator(),
+		});
+	}
+
+	async function flush() {
+		// The root span ends just after the response.
+		await vi.waitFor(() =>
+			expect(requestEnd).toHaveBeenCalledTimes(requestStart.mock.calls.length),
+		);
+		await traces.shutdown();
+		await Sentry.flush(2000);
+	}
+
+	const tracesSent = () => received.filter(({ path }) => path.includes('/otlp/'));
+	const envelopesSent = () => received.filter(({ path }) => path.includes('/envelope/'));
+	const metricsSent = () =>
+		envelopesSent().filter(({ body }) => body.includes('mcp.tool.duration'));
+	const sdkSpansSent = () =>
+		envelopesSent().filter(
+			({ body }) =>
+				body.includes('"type":"transaction"') && body.includes('"transaction":"POST /mcp-servers/'),
+		);
+
+	it('sends the trace and the metric with the same release, environment and instance name', async () => {
+		mockRun().mockRejectedValue(new Error('Lost the DB'));
+		await start(true);
+
+		await callTool().catch(() => undefined);
+		await flush();
+
+		const [sentTrace] = tracesSent();
+		expect(sentTrace.path).toBe('/api/42/integration/otlp/v1/traces/');
+		expect(sentTrace.headers['x-sentry-auth']).toBe(
+			'Sentry sentry_version=7, sentry_key=publickey',
+		);
+		const [sentMetric] = metricsSent();
+		expect(sentMetric.path).toMatch(/^\/api\/42\/envelope\//);
+		for (const { body } of [sentTrace, sentMetric]) {
+			for (const text of [
+				'sentry.release',
+				SENTRY_RELEASE,
+				'sentry.environment',
+				'staging',
+				'server.address',
+				'instance-1',
+				'n8n.mcp.tool.error_reason',
+				'unexpected',
+			]) {
+				expect(body).toContain(text);
+			}
+		}
+	});
+
+	it('sends no arguments and no results', async () => {
+		const run = mockRun().mockResolvedValue(SUCCESS);
+		await start(true);
+
+		await callTool();
+		run.mockResolvedValue(FAILED_RUN);
+		await callTool();
+		await flush();
+
+		expect(tracesSent().length).toBeGreaterThan(0);
+		const sent = received.map(({ body }) => body).join();
+		expect(sent).toContain('mcp.tool.duration');
+		expect(sent).not.toContain(SECRET_INPUT);
+		expect(sent).not.toContain(SECRET_OUTPUT);
+	});
+
+	it('replaces the span of the Sentry SDK, and keeps the MCP spans out of the customer export', async () => {
+		mockRun().mockImplementation(async () => {
+			trace.getTracer('n8n-workflow').startSpan('workflow.execute').end();
+			throw new Error('Lost the DB');
+		});
+		await start(true);
+
+		await callTool().catch(() => undefined);
+		await flush();
+
+		expect(tracesSent().length).toBeGreaterThan(0);
+		expect(sdkSpansSent()).toEqual([]);
+		const customerSpans = customerExporter.getFinishedSpans();
+		expect(customerSpans.map(({ name }) => name)).toEqual(['workflow.execute']);
+		expect(customerSpans[0].parentSpanContext).toBeUndefined();
+		expect(tracesSent().some(({ body }) => body.includes('workflow.execute'))).toBe(false);
+	});
+
+	it('sends no MCP trace and no metric when the pilot is off, and keeps the span of the Sentry SDK', async () => {
+		mockRun().mockRejectedValue(new Error('Lost the DB'));
+		await start(false);
+
+		await callTool().catch(() => undefined);
+		await flush();
+
+		expect(tracesSent()).toEqual([]);
+		expect(metricsSent()).toEqual([]);
+		expect(sdkSpansSent().length).toBeGreaterThan(0);
+		expect(customerExporter.getFinishedSpans()).toEqual([]);
+	});
+
+	it('keeps the span of the Sentry SDK for a request that fails before it reaches the MCP server', async () => {
+		await start(true);
+
+		await testServer.restlessAgent
+			.post(`/mcp-servers/${slug}`)
+			.set('Content-Type', 'application/json')
+			.send('{ not JSON');
+		await flush();
+
+		expect(requestStart).not.toHaveBeenCalled();
+		expect(sdkSpansSent()).toHaveLength(1);
+	});
+
+	it('sends no MCP trace and no metric for a release that is older than six weeks', async () => {
+		mockRun().mockRejectedValue(new Error('Lost the DB'));
+		const reporter = new ErrorReporter(mock<Logger>(), mock());
+		await outsideTestMode(
+			async () =>
+				await reporter.init({
+					serverType: 'main',
+					dsn,
+					release: SENTRY_RELEASE,
+					environment: 'staging',
+					serverName: 'instance-1',
+					releaseDate: new Date(Date.now() - 43 * 24 * 60 * 60 * 1000),
+					withEventLoopBlockDetection: false,
+					tracesSampleRate: 1,
+					profilingEnabled: false,
+				}),
+		);
+		await start(true, reporter);
+
+		await callTool().catch(() => undefined);
+		await flush();
+
+		expect(tracesSent()).toEqual([]);
+		expect(metricsSent()).toEqual([]);
+	});
+
+	it.each(['error', 'nothing'] as const)(
+		'answers the tool call when Sentry answers with: %s',
+		async (sentryAnswer) => {
+			answer = sentryAnswer;
+			// A failed run, because n8n always sends its trace.
+			const run = mockRun().mockResolvedValue(FAILED_RUN);
+			await start(true);
+
+			await callTool();
+			await Sentry.flush(200);
+			await vi.waitFor(() => expect(tracesSent().length).toBeGreaterThan(0), { timeout: 10_000 });
+			run.mockResolvedValue(SUCCESS);
+			const result = await callTool();
+
+			expect(result.isError).toBeUndefined();
+			expect(JSON.stringify(result.content)).toContain(SECRET_OUTPUT);
+			await vi.waitFor(() => expect(metricsSent().length).toBeGreaterThan(0), { timeout: 10_000 });
+		},
+	);
+});

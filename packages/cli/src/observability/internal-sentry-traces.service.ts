@@ -1,12 +1,13 @@
 import { Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
+import { InternalMetrics } from '@n8n/backend-services/observability';
 import { SentryConfig, TracingSourcesConfig } from '@n8n/config';
 import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { raceAbort } from '@n8n/utils/race-abort';
-import type { Attributes, TracerProvider } from '@opentelemetry/api';
+import { SpanKind, type Attributes, type TracerProvider } from '@opentelemetry/api';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
 	AlwaysOnSampler,
@@ -23,6 +24,7 @@ import { N8N_VERSION, SENTRY_RELEASE } from '@/constants';
 import { createInternalSentryExporter } from './internal-sentry-exporter';
 import { InternalSentryRoute, MAX_HELD_SPANS } from './internal-sentry-route';
 import { INTERNAL_SENTRY_SOURCES } from './internal-sentry-sources';
+import { createSentryMetricsSink } from './sentry-metrics-sink';
 import { TraceExportQueue } from './trace-export-queue';
 
 const SHUTDOWN_FLUSH_TIMEOUT_MS = 5_000;
@@ -41,7 +43,7 @@ const SPAN_LIMITS: Required<SpanLimits> = {
 	attributePerLinkCountLimit: 128,
 };
 
-/** Sends selected traces of n8n's own features to the Sentry project of the instance. */
+/** Sends selected traces and the metrics of n8n's own features to the Sentry project of the instance. */
 @Service()
 export class InternalSentryTraces {
 	private provider?: BasicTracerProvider;
@@ -52,6 +54,7 @@ export class InternalSentryTraces {
 		private readonly sentryConfig: SentryConfig,
 		private readonly errorReporter: ErrorReporter,
 		private readonly outboundHttp: OutboundHttp,
+		private readonly internalMetrics: InternalMetrics,
 	) {}
 
 	createProviders(): Map<string, TracerProvider> {
@@ -60,6 +63,7 @@ export class InternalSentryTraces {
 
 		const provider = this.createProvider(exporter);
 		this.provider = provider;
+		this.internalMetrics.setSink(createSentryMetricsSink(this.errorReporter));
 		return new Map(INTERNAL_SENTRY_SOURCES.map(({ tracerName }) => [tracerName, provider]));
 	}
 
@@ -114,6 +118,10 @@ export class InternalSentryTraces {
 					// Not below the limit of held spans, so that the largest trace fits.
 					queue: new TraceExportQueue(exporter, MAX_HELD_SPANS),
 					isActive: () => this.errorReporter.isSentryActive(),
+					// Only a request that has its own trace loses the span of the Sentry SDK.
+					onTraceStart: ({ kind }) => {
+						if (kind === SpanKind.SERVER) this.errorReporter.skipActiveTransaction();
+					},
 					spanAttributes: this.sentrySpanAttributes(),
 					logger: this.logger,
 				}),

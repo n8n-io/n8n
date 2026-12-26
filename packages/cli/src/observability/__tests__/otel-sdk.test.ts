@@ -1,6 +1,7 @@
 import type * as MicrosoftOpenTelemetry from '@microsoft/opentelemetry';
 import { Logger } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
+import type { InternalMetrics } from '@n8n/backend-services/observability';
 import type { SentryConfig, TracingSourcesConfig } from '@n8n/config';
 import { LOWEST_SHUTDOWN_PRIORITY, ShutdownMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -91,6 +92,7 @@ function createInternalSentryTraces(tracingSourcesConfig: TracingSourcesConfig) 
 		}),
 		errorReporter,
 		outboundHttp,
+		mock<InternalMetrics>(),
 	);
 }
 
@@ -675,9 +677,15 @@ describe('OtelSdk', () => {
 			},
 		);
 
-		it.each([true, false])(
-			'gives another OTel setup no internal-feature spans, and all other spans (switch: %s)',
-			(internalSentry) => {
+		it.each([
+			[true, undefined],
+			[false, undefined],
+			[true, 'true'],
+			[false, 'true'],
+		])(
+			'gives another OTel setup no internal-feature spans, and all other spans (switch: %s, OTEL_SDK_DISABLED: %s)',
+			(internalSentry, sdkDisabled) => {
+				if (sdkDisabled) process.env.OTEL_SDK_DISABLED = sdkDisabled;
 				const foreignExporter = new InMemorySpanExporter();
 				new NodeTracerProvider({
 					spanProcessors: [new SimpleSpanProcessor(foreignExporter)],

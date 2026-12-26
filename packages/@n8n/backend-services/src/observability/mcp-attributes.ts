@@ -1,0 +1,24 @@
+export const MCP_TRACER_NAME = 'n8n-mcp';
+
+export const MCP_TOOL_DURATION_METRIC = 'mcp.tool.duration';
+
+/** Attribute names of MCP spans and metrics. A name is the same on a span and on a metric. */
+export const MCP_ATTR = {
+	// From the conventions of OpenTelemetry. The MCP and GenAI ones are not stable yet.
+	METHOD_NAME: 'mcp.method.name',
+	OPERATION_NAME: 'gen_ai.operation.name',
+	TOOL_NAME: 'gen_ai.tool.name',
+	ERROR_TYPE: 'error.type',
+	HTTP_STATUS_CODE: 'http.response.status_code',
+	RPC_STATUS_CODE: 'rpc.response.status_code',
+
+	OUTCOME: 'n8n.mcp.outcome',
+	CLIENT_NAME: 'n8n.mcp.client.name',
+	SERVER_TYPE: 'n8n.mcp.server.type',
+	SERVER_ID: 'n8n.mcp.server.id',
+	SERVER_PREVIEW: 'n8n.mcp.server.preview',
+	TOOL_KIND: 'n8n.mcp.tool.kind',
+	TOOL_STATUS: 'n8n.mcp.tool.status',
+	TOOL_ERROR_REASON: 'n8n.mcp.tool.error_reason',
+	TOOL_REFUSAL_REASON: 'n8n.mcp.tool.refusal_reason',
+} as const;

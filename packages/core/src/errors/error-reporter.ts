@@ -24,6 +24,7 @@ import {
 	Tracing,
 	SentryTracing,
 	buildBeforeSendTransaction,
+	REPLACED_TRANSACTION_ATTRIBUTE,
 	buildTracesSampler,
 	shouldIgnoreIncomingRequest,
 	shouldIgnoreOutgoingRequest,
@@ -258,6 +259,8 @@ export class ErrorReporter {
 
 	private sentryActive = false;
 
+	private sentry?: Pick<typeof Sentry, 'getActiveSpan' | 'getRootSpan'>;
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly tracing: Tracing,
@@ -375,6 +378,7 @@ export class ErrorReporter {
 		Error.stackTraceLimit = 50;
 
 		const sentry = await import('@sentry/node');
+		this.sentry = sentry;
 		const {
 			init,
 			captureException,
@@ -509,6 +513,12 @@ export class ErrorReporter {
 		};
 		this.sentryActive = true;
 		this.beforeSendFilter = beforeSendFilter;
+	}
+
+	/** Sentry does not send the transaction of the current request, because another trace of n8n replaces it. */
+	skipActiveTransaction() {
+		const span = this.sentry?.getActiveSpan();
+		if (span) this.sentry?.getRootSpan(span).setAttribute(REPLACED_TRANSACTION_ATTRIBUTE, true);
 	}
 
 	isSentryActive() {

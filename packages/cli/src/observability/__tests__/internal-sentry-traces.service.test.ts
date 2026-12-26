@@ -1,5 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
+import type { InternalMetrics } from '@n8n/backend-services/observability';
 import type { SentryConfig, TracingSourcesConfig } from '@n8n/config';
 import { LOWEST_SHUTDOWN_PRIORITY, ShutdownMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -51,6 +52,7 @@ function setup({
 		mock<SentryConfig>({ backendDsn: dsn, ...sentry }),
 		errorReporter,
 		outboundHttp,
+		mock<InternalMetrics>(),
 	);
 	return { service, logger };
 }
