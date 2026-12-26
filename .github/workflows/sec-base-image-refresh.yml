@@ -32,7 +32,9 @@ env:
 
 # GitHub keeps one pending run for each group, and cancels the older pending run.
 # A chain run (workflow_run) gets its own group for each publish workflow. Then a
-# chain run does not wait behind the daily run, and no other run replaces it.
+# chain run does not wait behind the daily run, and the daily run or a run of the
+# other publish workflow does not replace it. A later run of the same publish
+# workflow can still replace a pending chain run.
 concurrency:
   group: >-
     ${{ github.event_name == 'workflow_run' &&
