@@ -1,6 +1,14 @@
-import { mockLogger } from '@n8n/backend-test-utils';
+import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
+import { RedisClientService } from '@n8n/backend-services';
+import { GlobalConfig } from '@n8n/config';
 import type { ExecutionChannelTopic } from '@n8n/engine';
 import { mock, type MockProxy } from 'vitest-mock-extended';
+
+import {
+	createFinishedExecutionReporter,
+	FINISHED_EXECUTION_LIST_MAX_LENGTH,
+	type RedisScriptClient,
+} from '../execution-channel/redis-execution-channel';
 
 import {
 	RedisExecutionChannelPublisher,
@@ -74,6 +82,50 @@ describe('Redis execution channel publisher', () => {
 
 		expect(publisher.disconnect).not.toHaveBeenCalled();
 		finishPublish?.();
+		await stop;
+		expect(publisher.disconnect).toHaveBeenCalledTimes(1);
+	});
+
+	it('drains other writes in the same window and disconnects after both', async () => {
+		vi.useFakeTimers();
+		try {
+			const publisher = mock<RedisChannelPublisher>();
+			publisher.publish.mockReturnValue(new Promise(() => {}));
+			const channel = new RedisExecutionChannelPublisher(publisher, getChannelName, mockLogger());
+			channel.publish('responses', 'exec-1', 'frame');
+			let otherDrained = false;
+			const drainAlongside = async () =>
+				await new Promise<void>((resolve) =>
+					setTimeout(() => {
+						otherDrained = true;
+						resolve();
+					}, SHUTDOWN_DRAIN_TIMEOUT_MS),
+				);
+
+			const stop = channel.stop(drainAlongside);
+			await vi.advanceTimersByTimeAsync(SHUTDOWN_DRAIN_TIMEOUT_MS);
+			await stop;
+
+			// One window for both: not one window after the other.
+			expect(otherDrained).toBe(true);
+			expect(publisher.disconnect).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('does not disconnect while the other writes still drain', async () => {
+		const publisher = mock<RedisChannelPublisher>();
+		const channel = new RedisExecutionChannelPublisher(publisher, getChannelName, mockLogger());
+		let finishOther!: () => void;
+
+		const stop = channel.stop(
+			async () => await new Promise<void>((resolve) => (finishOther = resolve)),
+		);
+		await Promise.resolve();
+		expect(publisher.disconnect).not.toHaveBeenCalled();
+
+		finishOther();
 		await stop;
 		expect(publisher.disconnect).toHaveBeenCalledTimes(1);
 	});
@@ -351,5 +403,85 @@ describe('Redis execution channel subscriber', () => {
 		messageHandler(subscriber)(executionChannel, 'frame');
 
 		expect(handler).not.toHaveBeenCalled();
+	});
+});
+
+describe('Finished execution reporter', () => {
+	const finished = { workflowId: 'wf-1', mode: 'manual', status: 'failed' } as const;
+
+	beforeEach(() => {
+		mockInstance(GlobalConfig, { redis: mock<GlobalConfig['redis']>({ prefix: 'n8n' }) });
+		mockInstance(RedisClientService, { toValidPrefix: (prefix: string) => prefix });
+	});
+
+	it('adds a finished execution to the capped list in one script', async () => {
+		const client = mock<RedisScriptClient>();
+		client.eval.mockResolvedValue(null);
+		const reporter = await createFinishedExecutionReporter(client, mockLogger());
+
+		reporter.report(finished);
+
+		expect(client.eval).toHaveBeenCalledExactlyOnceWith(
+			expect.stringMatching(/LPUSH[\s\S]*LTRIM/),
+			1,
+			'n8n:engine-v2-finished-executions',
+			JSON.stringify(finished),
+			FINISHED_EXECUTION_LIST_MAX_LENGTH,
+		);
+	});
+
+	it('logs a failed push without throwing', async () => {
+		const client = mock<RedisScriptClient>();
+		client.eval.mockRejectedValue(new Error('Redis is unavailable'));
+		const logger = mockLogger();
+		const reporter = await createFinishedExecutionReporter(client, logger);
+
+		expect(() => reporter.report(finished)).not.toThrow();
+		await vi.waitFor(() =>
+			expect(logger.warn).toHaveBeenCalledWith('Failed to report a finished execution', {
+				error: expect.any(Error),
+			}),
+		);
+	});
+
+	it('waits for a pending push when it drains', async () => {
+		const client = mock<RedisScriptClient>();
+		let completePush!: () => void;
+		client.eval.mockReturnValue(
+			new Promise<null>((resolve) => (completePush = () => resolve(null))),
+		);
+		const reporter = await createFinishedExecutionReporter(client, mockLogger());
+		reporter.report(finished);
+
+		let drained = false;
+		const drain = reporter.drain().then(() => (drained = true));
+		await Promise.resolve();
+		expect(drained).toBe(false);
+
+		completePush();
+		await drain;
+		expect(drained).toBe(true);
+	});
+
+	it('stops waiting for a push that does not complete in the shutdown window', async () => {
+		vi.useFakeTimers();
+		try {
+			const client = mock<RedisScriptClient>();
+			client.eval.mockReturnValue(new Promise<null>(() => {}));
+			const logger = mockLogger();
+			const reporter = await createFinishedExecutionReporter(client, logger);
+			reporter.report(finished);
+
+			const drain = reporter.drain();
+			await vi.advanceTimersByTimeAsync(SHUTDOWN_DRAIN_TIMEOUT_MS);
+			await drain;
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Finished executions were still being reported at shutdown',
+				{ count: 1 },
+			);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

@@ -379,5 +379,37 @@ describe('RedisClientService', () => {
 			dateNowSpy.mockRestore();
 			exitSpy.mockRestore();
 		});
+
+		it('should not exit the process for a client created with exitOnUnreachable false', () => {
+			const T0 = 1_700_000_000_000;
+			const dateNowSpy = vi.spyOn(Date, 'now').mockReturnValue(T0);
+			const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+
+			const service = new RedisClientService(logger, globalConfig);
+			enableExitOnRedisUnreachable(service);
+			service.createClient({ type: 'subscriber(n8n)', exitOnUnreachable: false });
+			service.createClient({ type: 'client(bull)' });
+
+			const retryBestEffort = mockedRedis.mock.calls[0][0].retryStrategy as () => number;
+			const retryDefault = mockedRedis.mock.calls[1][0].retryStrategy as () => number;
+
+			dateNowSpy.mockReturnValue(T0 + 1_000);
+			expect(retryBestEffort()).toBe(1000);
+			dateNowSpy.mockReturnValue(T0 + 12_001);
+			expect(retryBestEffort()).toBe(1000);
+
+			expect(exitSpy).not.toHaveBeenCalled();
+
+			// Other clients still exit past the timeout.
+			dateNowSpy.mockReturnValue(T0 + 13_000);
+			retryDefault();
+			dateNowSpy.mockReturnValue(T0 + 24_001);
+			retryDefault();
+
+			expect(exitSpy).toHaveBeenCalledWith(1);
+
+			dateNowSpy.mockRestore();
+			exitSpy.mockRestore();
+		});
 	});
 });

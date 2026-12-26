@@ -16,6 +16,7 @@ import {
 	ParentExecutionEndedError,
 	type CreateExecutionResult,
 	type DueErrorWorkflow,
+	type EndedExecution,
 	type ErrorWorkflowState,
 	type ExecutionRecord,
 	type ExecutionStore,
@@ -37,6 +38,7 @@ import {
 	LIVE_EXECUTION_STATUSES,
 	stepKeyId,
 	type EndedExecutionStatus,
+	type ExecutionMode,
 	type ExecutionStatus,
 	type StepKey,
 	type StepKeyId,
@@ -48,6 +50,9 @@ import {
  * imported: TypeORM's `QueryDeepPartialEntity` has no root export.
  */
 type InsertValues = Parameters<Repository<WorkflowExecution>['insert']>[0];
+
+/** Update payload accepted by the repository. Derived for the same reason. */
+type UpdateValues = Parameters<Repository<WorkflowExecution>['update']>[1];
 
 /** TypeORM-backed `ExecutionStore` adapter. */
 export class TypeOrmExecutionStore implements ExecutionStore {
@@ -255,31 +260,51 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 	async finishExecution(
 		id: string,
 		status: 'completed' | 'failed',
-	): Promise<{ finishedAt: Date } | null> {
+	): Promise<EndedExecution | null> {
 		// A waiting execution can end too: a failure elsewhere cancels its waits.
 		const finishedAt = new Date();
-		const result = await this.repo.update(
-			{ id, status: In([...LIVE_EXECUTION_STATUSES]) },
-			{
-				status,
-				finishedAt,
-				...(status === 'failed' ? { errorWorkflowDueAt: this.errorWorkflowDueSql() } : {}),
-			},
-		);
-		return result.affected === 1 ? { finishedAt } : null;
+		return await this.endExecution(id, [...LIVE_EXECUTION_STATUSES], {
+			status,
+			finishedAt,
+			...(status === 'failed' ? { errorWorkflowDueAt: this.errorWorkflowDueSql() } : {}),
+		});
 	}
 
-	async cancelExecution(id: string): Promise<{ finishedAt: Date } | null> {
+	async cancelExecution(id: string): Promise<EndedExecution | null> {
 		const finishedAt = new Date();
-		const result = await this.repo.update(
-			{ id, status: In(['queued', ...LIVE_EXECUTION_STATUSES] satisfies ExecutionStatus[]) },
-			{
-				status: 'cancelled',
-				finishedAt,
-				staleAfter: null,
-			},
-		);
-		return result.affected === 1 ? { finishedAt } : null;
+		return await this.endExecution(id, ['queued', ...LIVE_EXECUTION_STATUSES], {
+			status: 'cancelled',
+			finishedAt,
+			staleAfter: null,
+		});
+	}
+
+	/**
+	 * One UPDATE, as a compare-and-set on `from`. The row comes back only when
+	 * this write won, so the caller gets its workflow id and mode without a
+	 * second read.
+	 */
+	private async endExecution(
+		id: string,
+		from: ExecutionStatus[],
+		values: UpdateValues & { status: EndedExecutionStatus; finishedAt: Date },
+	): Promise<EndedExecution | null> {
+		const result = await this.repo
+			.createQueryBuilder()
+			.update()
+			.set(values)
+			.where('id = :id', { id })
+			.andWhere('status IN (:...from)', { from })
+			.returning(['workflowId', 'mode'])
+			.execute();
+		// Postgres returns the raw rows with the column names.
+		const [row] = (Array.isArray(result.raw) ? result.raw : []) as Array<{
+			workflow_id: string;
+			mode: ExecutionMode;
+		}>;
+		return row
+			? { finishedAt: values.finishedAt, workflowId: row.workflow_id, mode: row.mode }
+			: null;
 	}
 
 	async loadErrorWorkflowState(id: string): Promise<ErrorWorkflowState> {

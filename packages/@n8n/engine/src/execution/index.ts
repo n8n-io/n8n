@@ -50,6 +50,7 @@ export { ExecutionNotFoundError } from './execution-store';
 export type {
 	CreateExecutionResult,
 	DueErrorWorkflow,
+	EndedExecution,
 	ErrorWorkflowState,
 	ExecutionRecord,
 	ExecutionStore,
