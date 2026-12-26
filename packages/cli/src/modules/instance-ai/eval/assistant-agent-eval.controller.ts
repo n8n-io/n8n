@@ -1,5 +1,7 @@
 import {
 	InstanceAiAssistantEvalCreateThreadRequest,
+	type InstanceAiAssistantEvalDelegatedSessionsResponse,
+	type InstanceAiEvalThreadMemoryResponse,
 	InstanceAiAssistantEvalThreadOverridesRequest,
 	InstanceAiEvalCredentialAllowlistRequest,
 	InstanceAiEvalThreadSimRequest,
@@ -107,6 +109,36 @@ export class AssistantAgentEvalController {
 		await this.getThread(req.user, threadId);
 		this.turnOverrides.setThreadOverrides(threadId, payload);
 		return { ok: true };
+	}
+
+	/** The runs that the thread delegated to sub-agents, each with the history of its child thread. */
+	@Get('/eval/threads/:threadId/delegated-sessions')
+	@GlobalScope('instanceAi:manage')
+	async getDelegatedSessions(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('threadId') threadId: string,
+	): Promise<InstanceAiAssistantEvalDelegatedSessionsResponse> {
+		this.requireInstanceAiEnabled();
+		return {
+			sessions: await this.systemAgentEval.getDelegatedSessions(
+				ASSISTANT_AGENT_ID,
+				req.user,
+				threadId,
+			),
+		};
+	}
+
+	/** The observational memory of the thread: its observations and the compaction cursor. */
+	@Get('/eval/threads/:threadId/memory')
+	@GlobalScope('instanceAi:manage')
+	async getThreadMemory(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('threadId') threadId: string,
+	): Promise<InstanceAiEvalThreadMemoryResponse> {
+		this.requireInstanceAiEnabled();
+		return await this.systemAgentEval.getThreadMemory(ASSISTANT_AGENT_ID, req.user, threadId);
 	}
 
 	/** Fetch captured step prompts, tool calls, and workflow code for one run. */

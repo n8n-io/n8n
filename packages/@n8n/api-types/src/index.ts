@@ -579,6 +579,8 @@ export {
 	InstanceAiEvalCredentialTestTargetRequest,
 	InstanceAiAssistantEvalCreateThreadRequest,
 	InstanceAiAssistantEvalThreadOverridesRequest,
+	type InstanceAiAssistantEvalDelegatedSession,
+	type InstanceAiAssistantEvalDelegatedSessionsResponse,
 	INSTANCE_AI_MEMORY_TASK_WAIT_TIMEOUT_MS,
 	AI_GATEWAY_MANAGED_TAG,
 	InstanceAiEvalRestoreThreadRequest,

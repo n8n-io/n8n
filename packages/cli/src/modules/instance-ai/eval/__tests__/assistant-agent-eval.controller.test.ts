@@ -93,6 +93,8 @@ describe('AssistantAgentEvalController', () => {
 				await controller.setThreadOverrides(req, res, THREAD_ID, {
 					promptVersion: 'v2',
 				}),
+			getDelegatedSessions: async () => await controller.getDelegatedSessions(req, res, THREAD_ID),
+			getThreadMemory: async () => await controller.getThreadMemory(req, res, THREAD_ID),
 			getRunDebug: async () => await controller.getRunDebug(req, res, 'run-1'),
 			listThreadDebugRuns: async () => await controller.listThreadDebugRuns(req, res, THREAD_ID),
 			setThreadCredentialAllowlist: async () =>
@@ -146,6 +148,8 @@ describe('AssistantAgentEvalController', () => {
 			['createThread', 'post', '/eval/threads'],
 			['deleteThread', 'delete', '/eval/threads/:threadId'],
 			['setThreadOverrides', 'put', '/eval/threads/:threadId/overrides'],
+			['getDelegatedSessions', 'get', '/eval/threads/:threadId/delegated-sessions'],
+			['getThreadMemory', 'get', '/eval/threads/:threadId/memory'],
 			['getRunDebug', 'get', '/eval/debug/runs/:runId'],
 			['listThreadDebugRuns', 'get', '/eval/debug/threads/:threadId/runs'],
 			['setThreadCredentialAllowlist', 'post', '/eval/thread-credential-allowlist'],
@@ -162,6 +166,47 @@ describe('AssistantAgentEvalController', () => {
 			expect(route.path).toBe(path);
 			expect(route.accessScope).toEqual({ scope: 'instanceAi:manage', globalOnly: true });
 		});
+	});
+
+	describe('delegated sessions', () => {
+		it('returns the delegated sessions of the Assistant agent thread', async () => {
+			const ctx = setup();
+			const sessions = [
+				{
+					threadId: 'child-1',
+					agentId: 'assistant',
+					parentThreadId: THREAD_ID,
+					messages: [],
+					activeExecutionId: null,
+				},
+			];
+			ctx.systemAgents.getDelegatedSessions.mockResolvedValue(sessions);
+
+			await expect(routes(ctx).getDelegatedSessions()).resolves.toEqual({ sessions });
+			expect(ctx.systemAgents.getDelegatedSessions).toHaveBeenCalledWith(
+				'assistant',
+				ctx.user,
+				THREAD_ID,
+			);
+		});
+
+		it('rejects a thread that the caller cannot use', async () => {
+			const ctx = setup();
+			ctx.systemAgents.getDelegatedSessions.mockRejectedValue(
+				new NotFoundError('Session not found'),
+			);
+
+			await expect(routes(ctx).getDelegatedSessions()).rejects.toThrow(NotFoundError);
+		});
+	});
+
+	it('returns the observational memory of the Assistant agent thread', async () => {
+		const ctx = setup();
+		const memory = { observations: [], cursor: null };
+		ctx.systemAgents.getThreadMemory.mockResolvedValue(memory);
+
+		await expect(routes(ctx).getThreadMemory()).resolves.toEqual(memory);
+		expect(ctx.systemAgents.getThreadMemory).toHaveBeenCalledWith('assistant', ctx.user, THREAD_ID);
 	});
 
 	describe('access', () => {
@@ -185,6 +230,9 @@ describe('AssistantAgentEvalController', () => {
 				deleteThread: _delete,
 				getRunDebug: _getRunDebug,
 				listThreadDebugRuns: _listThreadDebugRuns,
+				// Checks access in the service, with the child sessions: see 'delegated sessions'.
+				getDelegatedSessions: _getDelegatedSessions,
+				getThreadMemory: _getThreadMemory,
 				...threadRoutes
 			} = routes(ctx);
 
@@ -313,6 +361,11 @@ describe('AssistantAgentEvalController', () => {
 
 		expect(result).toEqual({ ok: true });
 		expect(ctx.overrides.getPromptVersion(THREAD_ID)).toBeUndefined();
+
+		await ctx.controller.setThreadOverrides(ctx.req, ctx.res, THREAD_ID, {
+			observerThresholdTokens: 1000,
+		});
+		expect(ctx.overrides.getObserverThresholdTokens(THREAD_ID)).toBe(1000);
 	});
 
 	it('delegates run debug lookups to AssistantRunDebugService', async () => {

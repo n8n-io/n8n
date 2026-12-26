@@ -10,12 +10,13 @@ import { EvalThreadCredentialAllowlistService } from './thread-credential-allowl
 
 export interface EvalAssistantThreadOverrides {
 	promptVersion?: string;
+	observerThresholdTokens?: number;
 }
 
 /**
  * Turn overrides that the eval harness sets. The module registers this class
  * only on an eval instance. The credential settings apply to both runtimes. The
- * prompt version applies to Assistant agent threads. An eval
+ * prompt version and the observer threshold apply to Assistant agent threads. An eval
  * instance is a single main that the harness discards after the run, so the
  * state stays in memory.
  */
@@ -32,8 +33,8 @@ export class EvalAssistantTurnOverrides extends AssistantTurnOverrides {
 
 	/** Replace all overrides of the thread. An omitted field has no override. */
 	setThreadOverrides(threadId: string, overrides: EvalAssistantThreadOverrides): void {
-		const { promptVersion } = overrides;
-		this.byThread.set(threadId, { promptVersion });
+		const { promptVersion, observerThresholdTokens } = overrides;
+		this.byThread.set(threadId, { promptVersion, observerThresholdTokens });
 	}
 
 	/** Remove the overrides and the credential settings of the thread. */
@@ -68,5 +69,9 @@ export class EvalAssistantTurnOverrides extends AssistantTurnOverrides {
 
 	override getPromptVersion(threadId: string): string | undefined {
 		return this.byThread.get(threadId)?.promptVersion;
+	}
+
+	override getObserverThresholdTokens(threadId: string): number | undefined {
+		return this.byThread.get(threadId)?.observerThresholdTokens;
 	}
 }

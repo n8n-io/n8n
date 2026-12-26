@@ -2,6 +2,7 @@ import type { User } from '@n8n/db';
 import { NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
+import type { AgentExecutionOrchestratorService } from '../../agent-execution-orchestrator.service';
 import type { AgentExecutionThread } from '../../entities/agent-execution-thread.entity';
 import type { N8nMemory, N8nMemoryImpl } from '../../integrations/n8n-memory';
 import { SystemAgentEvalService } from '../system-agent-eval.service';
@@ -23,8 +24,9 @@ describe('SystemAgentEvalService', () => {
 		const impl = mock<N8nMemoryImpl>();
 		const n8nMemory = mock<N8nMemory>();
 		n8nMemory.getImplementation.mockReturnValue(impl);
-		const service = new SystemAgentEvalService(systemAgents, n8nMemory);
-		return { service, systemAgents, n8nMemory, impl };
+		const orchestrator = mock<AgentExecutionOrchestratorService>();
+		const service = new SystemAgentEvalService(systemAgents, n8nMemory, orchestrator);
+		return { service, systemAgents, n8nMemory, impl, orchestrator };
 	}
 
 	describe('threads', () => {
@@ -72,6 +74,88 @@ describe('SystemAgentEvalService', () => {
 			await expect(service.getUsableThread(AGENT_ID, user, THREAD_ID)).rejects.toThrow(
 				NotFoundError,
 			);
+		});
+	});
+
+	describe('delegated sessions', () => {
+		it('returns each delegated session with the history of its child thread', async () => {
+			const { service, systemAgents, orchestrator } = setup();
+			systemAgents.getDelegatedSessions.mockResolvedValue([
+				{ id: 'child-1', agentId: AGENT_ID, projectId: PROJECT_ID, parentThreadId: THREAD_ID },
+			]);
+			const messages = [{ id: 'm1', role: 'assistant' as const, content: [] }];
+			orchestrator.getConversationHistory.mockResolvedValue({
+				messages,
+				activeExecutionId: 'exec-2',
+			});
+
+			await expect(service.getDelegatedSessions(AGENT_ID, user, THREAD_ID)).resolves.toEqual([
+				{
+					threadId: 'child-1',
+					agentId: AGENT_ID,
+					parentThreadId: THREAD_ID,
+					messages,
+					activeExecutionId: 'exec-2',
+				},
+			]);
+			expect(systemAgents.getDelegatedSessions).toHaveBeenCalledWith(AGENT_ID, user, THREAD_ID);
+			expect(orchestrator.getConversationHistory).toHaveBeenCalledWith({
+				threadId: 'child-1',
+				projectId: PROJECT_ID,
+				agentId: AGENT_ID,
+				userId: 'user-1',
+			});
+		});
+
+		it('leaves out a child thread whose history the user cannot read', async () => {
+			const { service, systemAgents, orchestrator } = setup();
+			systemAgents.getDelegatedSessions.mockResolvedValue([
+				{ id: 'child-1', agentId: AGENT_ID, projectId: PROJECT_ID, parentThreadId: THREAD_ID },
+			]);
+			orchestrator.getConversationHistory.mockResolvedValue(null);
+
+			await expect(service.getDelegatedSessions(AGENT_ID, user, THREAD_ID)).resolves.toEqual([]);
+		});
+	});
+
+	describe('memory read', () => {
+		it('returns the active observations and the cursor of a usable thread', async () => {
+			const { service, systemAgents, n8nMemory, impl } = setup();
+			const at = new Date('2026-12-14T10:00:00.000Z');
+			impl.getActiveObservationLog.mockResolvedValue([
+				mock({ marker: 'critical', text: 'Threshold is 4700', tokenCount: 5 }),
+			]);
+			impl.getCursor.mockResolvedValue(mock({ lastObservedMessageId: 'm9', lastObservedAt: at }));
+
+			await expect(service.getThreadMemory(AGENT_ID, user, THREAD_ID)).resolves.toEqual({
+				observations: [{ marker: 'critical', text: 'Threshold is 4700', tokenCount: 5 }],
+				cursor: { lastObservedMessageId: 'm9', lastObservedAt: at.toISOString() },
+			});
+			expect(systemAgents.getUsableThread).toHaveBeenCalledWith(AGENT_ID, user, THREAD_ID);
+			expect(n8nMemory.getImplementation).toHaveBeenCalledWith(AGENT_ID);
+			expect(impl.getActiveObservationLog).toHaveBeenCalledWith({ observationScopeId: THREAD_ID });
+			expect(impl.getCursor).toHaveBeenCalledWith(THREAD_ID);
+		});
+
+		it('returns no cursor for a thread that has not compacted', async () => {
+			const { service, impl } = setup();
+			impl.getActiveObservationLog.mockResolvedValue([]);
+			impl.getCursor.mockResolvedValue(null);
+
+			await expect(service.getThreadMemory(AGENT_ID, user, THREAD_ID)).resolves.toEqual({
+				observations: [],
+				cursor: null,
+			});
+		});
+
+		it('reads no memory of a thread that the user cannot use', async () => {
+			const { service, systemAgents, impl } = setup();
+			systemAgents.getUsableThread.mockRejectedValue(new NotFoundError('Session not found'));
+
+			await expect(service.getThreadMemory(AGENT_ID, user, THREAD_ID)).rejects.toThrow(
+				NotFoundError,
+			);
+			expect(impl.getActiveObservationLog).not.toHaveBeenCalled();
 		});
 	});
 
