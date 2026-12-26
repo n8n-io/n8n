@@ -5,7 +5,7 @@ import {
 	type ListSkillsQueryDto,
 } from '@n8n/api-types';
 import { Person, type User } from '@n8n/db';
-import { ConflictError, NotFoundError, UserError } from '@n8n/errors';
+import { ConflictError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -47,11 +47,44 @@ describe('SkillService', () => {
 		links,
 		skillSyncGate,
 		workflowsInSkillsGate,
+		sharedWorkflows,
 		service,
 	} = createSkillServices();
 	const user = mock<User>({ id: 'user-1' });
 
 	beforeEach(async () => await resetSkillMocks({ skills, usage, txRunner, links, skillSyncGate }));
+
+	it('checks instance write settings before trusted Skill writes', async () => {
+		const {
+			service: protectedService,
+			instanceWriteAccess,
+			txRunner: protectedTxRunner,
+		} = createSkillServices();
+		instanceWriteAccess.setReadOnly(true);
+		const target = { projectId: PROJECT };
+
+		await expect(
+			protectedService.createTrusted({
+				target,
+				skill: { name: 'Guide', description: 'A guide', instructions: 'Follow the guide.' },
+				source: 'ui',
+				createdById: user.id,
+			}),
+		).rejects.toThrow(ForbiddenError);
+		await expect(
+			protectedService.saveTrusted('skill_a', { baseSkillHash: 'hash' }, user.id),
+		).rejects.toThrow(ForbiddenError);
+		await expect(protectedService.moveTrusted('skill_a', target, undefined)).rejects.toThrow(
+			ForbiddenError,
+		);
+		await expect(
+			protectedService.setAssistantAvailability('skill_a', true, target),
+		).rejects.toThrow(ForbiddenError);
+		await expect(protectedService.setMcpAvailability('skill_a', true, target)).rejects.toThrow(
+			ForbiddenError,
+		);
+		expect(protectedTxRunner.run).not.toHaveBeenCalled();
+	});
 
 	describe('createTrusted', () => {
 		it('creates the skill with an id in the agent skill format', async () => {
@@ -775,6 +808,20 @@ describe('SkillService', () => {
 			expect(skills.deleteSkill).toHaveBeenCalledWith('skill_a', TX_CTX);
 		});
 
+		it('uses the transaction for every read after a deletion was authorized', async () => {
+			skills.findLatestSaved.mockResolvedValue(
+				new Map([['skill_a', versionRow(skillRow('skill_a'), 1)]]),
+			);
+			const checked = (await service.findLatest(['skill_a'])).get('skill_a')!;
+			skills.findLatestSaved.mockClear();
+			await service.deleteChecked(checked, TX_CTX);
+			expect(access.requireAccess).not.toHaveBeenCalled();
+			expect(skills.findLatestSaved).toHaveBeenCalledWith(['skill_a'], TX_CTX);
+			expect(skills.findByIds).toHaveBeenCalledWith(['skill_a'], TX_CTX);
+			expect(links.isLinked).toHaveBeenCalledWith('skill_a', TX_CTX);
+			expect(skills.deleteSkill).toHaveBeenCalledWith('skill_a', TX_CTX);
+		});
+
 		it('refuses while agents use the skill, and names only the agents the user may read', async () => {
 			await givenUsers();
 			projectScope.getProjectIds.mockResolvedValue([PROJECT]);
@@ -1178,6 +1225,41 @@ describe('SkillService', () => {
 				expect(skills.updateTarget).not.toHaveBeenCalled();
 			},
 		);
+
+		it('moveTrusted moves a skill when the target project owns every mentioned workflow', async () => {
+			givenStored('p1', withMention);
+			sharedWorkflows.isOwnerOfAllWorkflows.mockResolvedValue(true);
+
+			await service.moveTrusted('skill_a', { projectId: 'p2' }, undefined);
+
+			expect(sharedWorkflows.isOwnerOfAllWorkflows).toHaveBeenCalledWith('p2', ['wf1'], TX_CTX);
+			expect(skills.updateTarget).toHaveBeenCalledWith('skill_a', { projectId: 'p2' }, TX_CTX);
+		});
+
+		it('moveTrusted refuses a move when the target project does not own every mentioned workflow', async () => {
+			givenStored('p1', 'Use short sentences.');
+			sharedWorkflows.isOwnerOfAllWorkflows.mockResolvedValue(false);
+
+			await expectError(
+				service.moveTrusted(
+					'skill_a',
+					{ projectId: 'p2' },
+					undefined,
+					{},
+					{
+						contentAfterMove: { instructions: `${withMention} Then [Other](n8n://workflow/wf2).` },
+					},
+				),
+				ConflictError,
+				'Remove the workflows from this skill to move it to another project.',
+			);
+			expect(sharedWorkflows.isOwnerOfAllWorkflows).toHaveBeenCalledWith(
+				'p2',
+				['wf1', 'wf2'],
+				TX_CTX,
+			);
+			expect(skills.updateTarget).not.toHaveBeenCalled();
+		});
 
 		it('moveTrusted checks the content that the same request saves', async () => {
 			givenStored('p1', withMention);
@@ -1704,9 +1786,9 @@ describe('SkillService', () => {
 		it('trackCreated passes its arguments to SkillsTelemetry.created in order', async () => {
 			const refs = [{ id: 'skill_a', projectId: PROJECT }, 'skill_b'];
 
-			await service.trackCreated('user-1', refs, 'agent', 'upload');
+			await service.trackCreated(mock<User>({ id: 'user-1' }), refs, 'agent', 'upload');
 
-			expect(telemetry.created).toHaveBeenCalledWith('user-1', refs, 'agent', 'upload');
+			expect(telemetry.created).toHaveBeenCalledWith('user-1', refs, 'agent', 'upload', undefined);
 		});
 
 		it('trackUpdated passes its arguments to SkillsTelemetry.updated in order', async () => {

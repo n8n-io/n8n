@@ -149,5 +149,21 @@ describe('sqlIdentifier', () => {
 
 			expect(findUnsupportedJsonPathFilterKey(filter)).toBe("bad'one");
 		});
+
+		it('rejects a filter whose prototype is not a plain object prototype', () => {
+			const filter: Record<string, unknown> = Object.create({ $and: [{ "x'": 1 }] });
+			filter.ok = 1;
+
+			expect(findUnsupportedJsonPathFilterKey(filter)).toBe('__proto__');
+			expect(findUnsupportedJsonPathFilterKey({ $and: [filter] })).toBe('__proto__');
+		});
+
+		it('accepts a filter with a null prototype or an own __proto__ key', () => {
+			const nullPrototype: Record<string, unknown> = Object.create(null);
+			nullPrototype.ok = 1;
+
+			expect(findUnsupportedJsonPathFilterKey(nullPrototype)).toBeUndefined();
+			expect(findUnsupportedJsonPathFilterKey(JSON.parse('{"__proto__":{"a":1}}'))).toBeUndefined();
+		});
 	});
 });

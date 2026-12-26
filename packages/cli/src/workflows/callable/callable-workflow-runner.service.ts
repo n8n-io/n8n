@@ -1,40 +1,59 @@
-import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
-import { getWorkflowToolIncompatibilityReason } from '@n8n/api-types';
-import { WorkflowsConfig } from '@n8n/config';
-import type { WorkflowEntity } from '@n8n/db';
+import type { SupportedCustomMcpWorkflowTrigger } from '@n8n/api-types';
+import { InstanceWriteAccessService } from '@n8n/backend-services';
+import { GlobalConfig, WorkflowsConfig } from '@n8n/config';
+import type { OperationContext, WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ForbiddenError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
+import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { DistributiveOmit } from '@n8n/utils/types';
+import { BinaryDataService } from 'n8n-core';
 import {
 	createRunExecutionData,
-	type IDataObject,
+	type IBinaryData,
+	type IExecuteResponsePromiseData,
 	type INode,
 	type IPinData,
 	type IRun,
 	type IRunExecutionData,
+	type IWorkflowBase,
 	type IWorkflowExecutionDataProcess,
 } from 'n8n-workflow';
 
 import { ActiveExecutions } from '@/active-executions';
+import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { SubworkflowPolicyDenialError } from '@/errors/subworkflow-policy-denial.error';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
+import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
+import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
 import { WorkflowRunner } from '@/workflow-runner';
 
-import {
-	detectTriggerNode,
-	inferInputSchema,
-	listWorkflowInputFields,
-} from './callable-workflow-input';
 import { CallableWorkflowLoader } from './callable-workflow-loader.service';
 import { collectResultData, normaliseExecutionStatus } from './callable-workflow-result';
+import {
+	buildCallableTriggerPinData,
+	checkCallableWorkflowCompatibility,
+	findCallableTriggerNode,
+	inferCallableTriggerInputSchema,
+	isCapturedHttpResponse,
+	listCallableTriggerInputLabels,
+	resolveCallableTriggerOutput,
+	shouldCaptureCallableTriggerResponse,
+	toCallableTriggerInputJsonSchema,
+	type CallableWorkflowInputSchema,
+	type CallableWorkflowTriggerKind,
+	type DetectedCallableTrigger,
+} from './callable-workflow-triggers';
 import { CallableWorkflowUnavailableError } from './callable-workflow-unavailable.error';
+
+export type { CallableWorkflowInputSchema };
 
 /**
  * Why a workflow cannot run as a tool of a project:
  * - `not_found`: the project does not own the workflow, or it is archived.
  * - `not_published`: the workflow has no published version.
- * - `no_supported_trigger`: it has no trigger "When Executed by Another Workflow".
+ * - `no_supported_trigger`: it has no supported trigger node.
  * - `incompatible_nodes`: the trigger reaches a node that cannot run as a tool.
  * - `not_callable`: its sub-workflow policy does not allow calls from the project.
  */
@@ -45,18 +64,16 @@ export type CallableWorkflowRefusal =
 	| 'incompatible_nodes'
 	| 'not_callable';
 
-type CallableTrigger = ReturnType<typeof detectTriggerNode>;
-
 export type CallableWorkflowCheck =
 	| { callable: true }
 	| { callable: false; reason: CallableWorkflowRefusal };
 
-/** A JSON schema of the tool input. It always describes an object. */
-export interface CallableWorkflowInputSchema {
-	type: 'object';
-	properties?: Record<string, unknown>;
-	required?: string[];
-	additionalProperties: boolean | Record<string, unknown>;
+export interface CallableWorkflowTriggerOptions {
+	/**
+	 * Trigger node types that can start the workflow. Defaults to
+	 * `SUPPORTED_WORKFLOW_TOOL_TRIGGERS` ("When Executed by Another Workflow").
+	 */
+	supportedTriggers?: readonly SupportedCustomMcpWorkflowTrigger[];
 }
 
 export type CallableWorkflowDescription =
@@ -67,19 +84,31 @@ export type CallableWorkflowDescription =
 			name: string;
 			description: string | null;
 			inputSchema: CallableWorkflowInputSchema;
+			/** The trigger that the tool starts with. */
+			trigger: CallableWorkflowTriggerKind;
+			/** The text of each input in the trigger, by input name, when the name differs from it. */
+			inputLabels?: Record<string, string>;
 			/** The node names of the workflow version that was read. */
 			nodeNames: string[];
 	  }
 	| { callable: false; reason: CallableWorkflowRefusal };
 
-export interface CallableWorkflowDescribeOptions {
+export interface CallableWorkflowDescribeOptions extends CallableWorkflowTriggerOptions {
+	ctx?: OperationContext;
 	/** Fall back to the saved draft when the workflow has no published version. */
 	allowDraft?: boolean;
+	/** Describe the saved draft (the current version), also for a published workflow. */
+	draft?: boolean;
 }
 
-export interface CallableWorkflowRunOptions {
+export interface CallableWorkflowRunOptions extends CallableWorkflowTriggerOptions {
 	/** How long the call waits for the run, in milliseconds. After that the run goes on, and the result has status `running`. */
 	waitMs: number;
+	/**
+	 * Run the saved draft (the current version) as a manual run of this person, as a test run.
+	 * A manual run does not count as a production execution.
+	 */
+	draft?: { userId: string };
 }
 
 export type CallableWorkflowRunStatus = 'running' | 'waiting' | 'canceled' | 'unknown';
@@ -93,6 +122,8 @@ export type CallableWorkflowStartedRun = {
 	 * node settles it too, and the part that resumes later is not counted.
 	 */
 	finished: Promise<void>;
+	/** The trigger that the run started with. */
+	trigger?: CallableWorkflowTriggerKind;
 } & (
 	| { status: 'success'; output: unknown[] }
 	| {
@@ -109,12 +140,6 @@ export type CallableWorkflowRunResult =
 	/** The instance limit of concurrent runs is full. */
 	| { status: 'busy' }
 	| CallableWorkflowStartedRun;
-
-/** A workflow without declared inputs takes any object. */
-const OPEN_INPUT_SCHEMA: CallableWorkflowInputSchema = {
-	type: 'object',
-	additionalProperties: true,
-};
 
 /**
  * Loads, checks, describes, and runs the published version of a project
@@ -141,10 +166,23 @@ export class CallableWorkflowRunner {
 		private readonly activeExecutions: ActiveExecutions,
 		private readonly executionPersistence: ExecutionPersistence,
 		private readonly workflowsConfig: WorkflowsConfig,
+		private readonly globalConfig: GlobalConfig,
+		private readonly webhookResponseRelay: WebhookResponseRelay,
+		private readonly binaryDataService: BinaryDataService,
+		private readonly binaryDataAccessService: BinaryDataAccessService,
+		private readonly instanceWriteAccess: InstanceWriteAccessService,
 	) {}
 
-	async check(projectId: string, workflowId: string): Promise<CallableWorkflowCheck> {
-		const checked = await this.load(projectId, workflowId, { preview: true });
+	async check(
+		projectId: string,
+		workflowId: string,
+		options?: CallableWorkflowTriggerOptions & { ctx?: OperationContext },
+	): Promise<CallableWorkflowCheck> {
+		const checked = await this.load(projectId, workflowId, {
+			preview: true,
+			ctx: options?.ctx,
+			supportedTriggers: options?.supportedTriggers,
+		});
 		// The entity stays in the runner, so a caller cannot hand it to its module.
 		return 'reason' in checked ? { callable: false, reason: checked.reason } : { callable: true };
 	}
@@ -157,23 +195,30 @@ export class CallableWorkflowRunner {
 	): Promise<CallableWorkflowDescription> {
 		const checked = await this.load(projectId, workflowId, {
 			preview: true,
+			ctx: options?.ctx,
 			allowDraft: options?.allowDraft,
+			draft: options?.draft,
+			supportedTriggers: options?.supportedTriggers,
 		});
 		if ('reason' in checked) return { callable: false, reason: checked.reason };
 		const { workflow, trigger, published } = checked;
+		const inputLabels = listCallableTriggerInputLabels(trigger);
 		return {
 			callable: true,
 			...(published ? {} : { published: false as const }),
 			name: workflow.name,
 			description: workflow.description ?? null,
-			inputSchema: toInputJsonSchema(trigger),
+			inputSchema: toCallableTriggerInputJsonSchema(trigger),
+			trigger: trigger.triggerType,
+			...(inputLabels ? { inputLabels } : {}),
 			nodeNames: workflow.nodes.map((node) => node.name),
 		};
 	}
 
 	/**
 	 * Runs the published version as the project, in the mode `integrated`. In
-	 * queue mode, a worker runs it. The workflow uses its own credentials.
+	 * queue mode, a worker runs it. The workflow uses its own credentials. With
+	 * `draft`, runs the saved draft as a manual run of that person.
 	 */
 	async run(
 		projectId: string,
@@ -181,11 +226,21 @@ export class CallableWorkflowRunner {
 		input: unknown,
 		options: CallableWorkflowRunOptions,
 	): Promise<CallableWorkflowRunResult> {
-		const checked = await this.load(projectId, workflowId, { preview: false });
+		// A draft run is a manual run of a person, and a protected instance refuses manual runs.
+		if (options.draft && this.instanceWriteAccess.isReadOnly()) {
+			throw new ForbiddenError(
+				'Cannot run workflows manually on a protected instance. This instance is in read-only mode.',
+			);
+		}
+		const checked = await this.load(projectId, workflowId, {
+			preview: false,
+			draft: options.draft !== undefined,
+			supportedTriggers: options.supportedTriggers,
+		});
 		if ('reason' in checked) return { status: 'refused', reason: checked.reason };
 		const { workflow, trigger } = checked;
 
-		const parsed = inferInputSchema(trigger.node, trigger.triggerType).safeParse(input);
+		const parsed = inferCallableTriggerInputSchema(trigger).safeParse(input);
 		if (!parsed.success) {
 			const message = parsed.error.issues
 				.map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`)
@@ -193,21 +248,64 @@ export class CallableWorkflowRunner {
 			return { status: 'invalid_input', message };
 		}
 
+		const pinData = await buildCallableTriggerPinData(
+			trigger,
+			parsed.data,
+			workflow,
+			this.globalConfig.generic.timezone,
+		);
+
 		const release = this.claimRunSlot();
 		if (!release) return { status: 'busy' };
+
+		let responsePromise: IDeferredPromise<IExecuteResponsePromiseData> | undefined;
+		let capturedRead: Promise<CapturedRead> | undefined;
+		let capturedResponseSettled: Promise<void> | undefined;
+		// The run id is set once the runner returns it. A response can arrive before that.
+		const readContext: { workflowId: string; executionId?: string } = { workflowId: workflow.id };
+		if (shouldCaptureCallableTriggerResponse(trigger)) {
+			responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+			capturedResponseSettled = responsePromise.promise.then(
+				(response) => {
+					if (response === EXECUTION_ENDED_WITHOUT_RESPONSE || !isCapturedHttpResponse(response)) {
+						return;
+					}
+					// Read the body while the run is alive, as a real webhook response does: a run
+					// that does not save its data deletes its execution and its files when it ends.
+					// The read also deletes an offloaded body, also when the call stops waiting first.
+					capturedRead = this.readCapturedResponse(response, readContext).then(
+						(read): CapturedRead => ({ ok: true, response: read }),
+						(error: unknown): CapturedRead => ({
+							ok: false,
+							message: error instanceof Error ? error.message : String(error),
+						}),
+					);
+				},
+				() => {},
+			);
+		}
+
+		const runData = toRunData(workflow, projectId, trigger.node, pinData, options.draft);
 		let executionId: string;
 		try {
-			executionId = await this.workflowRunner.run(
-				toRunData(workflow, projectId, trigger.node, parsed.data),
-			);
+			executionId = responsePromise
+				? await this.workflowRunner.run(runData, undefined, undefined, undefined, responsePromise)
+				: await this.workflowRunner.run(runData);
 		} catch (error) {
 			release();
 			throw error;
 		}
+		readContext.executionId = executionId;
 		const finished = this.whenFinished(executionId).finally(release);
+		const started = { executionId, finished, trigger: trigger.triggerType };
 
 		const run = await this.waitForRun(executionId, options.waitMs);
-		if (run === 'running' || run === 'canceled') return { status: run, executionId, finished };
+		if (run === 'running' || run === 'canceled') return { status: run, ...started };
+
+		if (capturedResponseSettled && capturedRead === undefined) {
+			// Flush an already-resolved response microtask without blocking when no response was sent.
+			await Promise.race([capturedResponseSettled, Promise.resolve()]);
+		}
 
 		const execution =
 			run ??
@@ -215,11 +313,46 @@ export class CallableWorkflowRunner {
 				includeData: true,
 				unflattenData: true,
 			}));
-		if (!execution) return { status: 'unknown', executionId, finished };
+		if (!execution) return { status: 'unknown', ...started };
+
+		const read = capturedRead ? await capturedRead : undefined;
+		if (read && !read.ok) return { status: 'error', error: { message: read.message }, ...started };
+		const response = read?.ok ? read.response : undefined;
 		return {
-			...toRunOutcome(execution.status, execution.data, workflow.nodes),
-			executionId,
-			finished,
+			...toRunOutcome(execution.status, execution.data, workflow.nodes, trigger, response),
+			...started,
+		};
+	}
+
+	/**
+	 * Reads the body that Respond to Webhook sent. In queue mode a large body arrives as a
+	 * reference to stored content, and a binary file in external storage arrives as its
+	 * metadata. Both are read here, so the tool returns the content, not a storage id.
+	 */
+	private async readCapturedResponse(
+		captured: IExecuteResponsePromiseData,
+		context: { workflowId: string; executionId?: string },
+	): Promise<IExecuteResponsePromiseData> {
+		// This call is the only reader of the response, so it deletes the stored body.
+		const response = await this.webhookResponseRelay.restoreOffloadedBody(captured, {
+			reclaim: true,
+			context,
+		});
+		const binaryData = storedBinaryData(response.body);
+		if (!binaryData) return response;
+		// The same check as a real webhook response: the file must belong to this workflow or run.
+		await this.binaryDataAccessService.assertIsAllowed(binaryData.id, context.workflowId);
+		const headers = isRecord(response.headers) ? response.headers : {};
+		return {
+			...response,
+			body: await this.binaryDataService.getAsBuffer(binaryData),
+			headers: {
+				...headers,
+				'content-type':
+					typeof headers['content-type'] === 'string'
+						? headers['content-type']
+						: binaryData.mimeType,
+			},
 		};
 	}
 
@@ -264,47 +397,52 @@ export class CallableWorkflowRunner {
 	}
 
 	/**
-	 * Loads the published version and runs every check that does not need the input. A preview
-	 * (`check`, `describe`) does not log a policy denial, because nothing runs. When a workflow
-	 * is not published, a preview also checks the draft so a draft without the trigger reports
-	 * `no_supported_trigger` rather than `not_published`.
+	 * Loads the published version (or the saved draft with `draft`) and runs every check that
+	 * does not need the input. A preview (`check`, `describe`) does not log a policy denial,
+	 * because nothing runs. When a workflow is not published, a preview also checks the draft so
+	 * a draft without a supported trigger reports `no_supported_trigger` rather than
+	 * `not_published`.
 	 */
 	private async load(
 		projectId: string,
 		workflowId: string,
-		{ preview, allowDraft = false }: { preview: boolean; allowDraft?: boolean },
+		{
+			preview,
+			ctx,
+			allowDraft = false,
+			draft = false,
+			supportedTriggers,
+		}: {
+			preview: boolean;
+			ctx?: OperationContext;
+			allowDraft?: boolean;
+			draft?: boolean;
+			supportedTriggers?: readonly SupportedCustomMcpWorkflowTrigger[];
+		},
 	): Promise<
-		| { workflow: WorkflowEntity; trigger: CallableTrigger; published: boolean }
+		| { workflow: WorkflowEntity; trigger: DetectedCallableTrigger; published: boolean }
 		| { reason: CallableWorkflowRefusal }
 	> {
 		let workflow: WorkflowEntity | null;
 		let published = true;
-		try {
+		if (draft) {
 			workflow = await this.workflowLoader.loadWorkflow(
 				projectId,
 				{ workflowId, workflowName: '' },
-				{ usePublishedVersion: true },
+				{ ctx },
 			);
-		} catch (error) {
-			if (!(error instanceof CallableWorkflowUnavailableError)) throw error;
-			if (error.reason !== 'not_published') return { reason: 'not_found' };
-			// Ownership comes first, so only a workflow of the project reports "not published".
-			const draft = await this.workflowLoader.loadWorkflow(projectId, {
-				workflowId,
-				workflowName: '',
-			});
-			if (!draft || !isOwnedBy(draft, projectId)) return { reason: 'not_found' };
-			if (!preview) return { reason: 'not_published' };
-			workflow = draft;
-			published = false;
+		} else {
+			const loaded = await this.loadPublished(projectId, workflowId, preview, ctx);
+			if ('reason' in loaded) return loaded;
+			({ workflow, published } = loaded);
 		}
 		if (!workflow || !isOwnedBy(workflow, projectId)) return { reason: 'not_found' };
 
-		const incompatibility = getWorkflowToolIncompatibilityReason(workflow);
-		if (incompatibility) return { reason: incompatibility.reason };
+		const incompatibility = checkCallableWorkflowCompatibility(workflow, supportedTriggers);
+		if (incompatibility) return { reason: incompatibility };
 
 		if (preview) {
-			if (!(await this.subworkflowPolicyChecker.isCallableByProject(workflow, projectId))) {
+			if (!this.subworkflowPolicyChecker.isCallableByProject(workflow, projectId)) {
 				return { reason: 'not_callable' };
 			}
 			if (!published && !allowDraft) return { reason: 'not_published' };
@@ -317,46 +455,83 @@ export class CallableWorkflowRunner {
 			}
 		}
 
-		return { workflow, trigger: detectTriggerNode(workflow), published };
+		const trigger = findCallableTriggerNode(workflow, supportedTriggers);
+		if (!trigger) return { reason: 'no_supported_trigger' };
+		return { workflow, trigger, published };
+	}
+
+	/**
+	 * The published version. For a workflow with no published version, a preview gets the draft
+	 * with `published: false`, and a run gets `not_published`.
+	 */
+	private async loadPublished(
+		projectId: string,
+		workflowId: string,
+		preview: boolean,
+		ctx?: OperationContext,
+	): Promise<
+		{ workflow: WorkflowEntity | null; published: boolean } | { reason: CallableWorkflowRefusal }
+	> {
+		let workflow: WorkflowEntity | null;
+		let published = true;
+		try {
+			workflow = await this.workflowLoader.loadWorkflow(
+				projectId,
+				{ workflowId, workflowName: '' },
+				{ usePublishedVersion: true, ctx },
+			);
+		} catch (error) {
+			if (!(error instanceof CallableWorkflowUnavailableError)) throw error;
+			if (error.reason !== 'not_published') return { reason: 'not_found' };
+			// Ownership comes first, so only a workflow of the project reports "not published".
+			const draft = await this.workflowLoader.loadWorkflow(
+				projectId,
+				{ workflowId, workflowName: '' },
+				{ ctx },
+			);
+			if (!draft || !isOwnedBy(draft, projectId)) return { reason: 'not_found' };
+			if (!preview) return { reason: 'not_published' };
+			workflow = draft;
+			published = false;
+		}
+		return { workflow, published };
 	}
 }
 
-function toInputJsonSchema(trigger: CallableTrigger): CallableWorkflowInputSchema {
-	if (listWorkflowInputFields(trigger.node).length === 0) return OPEN_INPUT_SCHEMA;
-	const generated: unknown = zodSchemaToJsonSchema(
-		inferInputSchema(trigger.node, trigger.triggerType),
-	);
-	if (!isRecord(generated) || !isRecord(generated.properties)) return OPEN_INPUT_SCHEMA;
-	const { properties, required, additionalProperties } = generated;
-	return {
-		type: 'object',
-		properties,
-		...(Array.isArray(required) && required.length > 0 ? { required: required.map(String) } : {}),
-		additionalProperties:
-			typeof additionalProperties === 'boolean' || isRecord(additionalProperties)
-				? additionalProperties
-				: true,
-	};
+/**
+ * A draft run starts at the pinned trigger in the mode `manual`. Engine v2 cannot start a run at a
+ * pinned node, so the run uses engine v1, as an `integrated` run does. Only the copy for this run
+ * changes: the saved workflow keeps its setting.
+ */
+function onEngineV1(workflow: WorkflowEntity): IWorkflowBase {
+	if (workflow.settings?.engineType === undefined) return workflow;
+	const { engineType: _engineType, ...settings } = workflow.settings;
+	return { ...workflow, settings };
 }
 
 function toRunData(
 	workflow: WorkflowEntity,
 	projectId: string,
 	triggerNode: INode,
-	input: IDataObject,
+	pinData: IPinData,
+	draft?: { userId: string },
 ): IWorkflowExecutionDataProcess {
-	const pinData: IPinData = { [triggerNode.name]: [{ json: input }] };
 	return {
-		executionMode: 'integrated',
+		// A draft runs as a test run of the person, so it does not count as a production execution.
+		executionMode: draft ? 'manual' : 'integrated',
+		// In queue mode, only an `integrated` run gets the full run data back from the worker by
+		// default, and the worker reads the person of a manual run from `manualData`.
+		...(draft && { userId: draft.userId, forceFullExecutionData: true }),
 		// Queue mode sends the job to the worker pool of the project, and lifecycle events name it.
 		projectId,
 		// The owner's save settings stay. A failed run that is not saved and that ends before the
 		// wait reads back as `unknown`.
-		workflowData: workflow,
+		workflowData: draft ? onEngineV1(workflow) : workflow,
 		startNodes: [{ name: triggerNode.name, sourceData: null }],
 		pinData,
 		executionData: createRunExecutionData({
 			startData: {},
+			...(draft && { manualData: { userId: draft.userId } }),
 			resultData: { pinData, runData: {} },
 			executionData: {
 				contextData: {},
@@ -384,10 +559,29 @@ function isRunStatus(status: string): status is CallableWorkflowRunStatus {
 
 type RunOutcome = DistributiveOmit<CallableWorkflowStartedRun, 'executionId' | 'finished'>;
 
+type CapturedRead =
+	| { ok: true; response: IExecuteResponsePromiseData }
+	| { ok: false; message: string };
+
+/** The binary file of a Respond to Webhook body in external storage, sent as `{ binaryData }`. */
+function storedBinaryData(body: unknown): (IBinaryData & { id: string }) | null {
+	if (!isRecord(body) || !isRecord(body.binaryData)) return null;
+	const { id, mimeType, data, fileName } = body.binaryData;
+	if (typeof id !== 'string' || id.length === 0 || typeof mimeType !== 'string') return null;
+	return {
+		id,
+		mimeType,
+		data: typeof data === 'string' ? data : '',
+		...(typeof fileName === 'string' ? { fileName } : {}),
+	};
+}
+
 function toRunOutcome(
 	status: string | undefined,
 	data: IRunExecutionData | undefined,
 	nodes: INode[],
+	trigger: DetectedCallableTrigger,
+	capturedResponse?: IExecuteResponsePromiseData,
 ): RunOutcome {
 	const normalised = normaliseExecutionStatus(status);
 	if (normalised === 'success') {
@@ -398,7 +592,11 @@ function toRunOutcome(
 		const source =
 			runData && lastNode && runData[lastNode] ? { [lastNode]: runData[lastNode] } : runData;
 		const lastNodeItems = source ? Object.values(collectResultData(source, false))[0] : undefined;
-		return { status: 'success', output: Array.isArray(lastNodeItems) ? lastNodeItems : [] };
+		const items = Array.isArray(lastNodeItems) ? lastNodeItems : [];
+		return {
+			status: 'success',
+			output: resolveCallableTriggerOutput(trigger, items, capturedResponse),
+		};
 	}
 	if (normalised === 'error') {
 		const failedNode = nodes.find((node) => node.name === data?.resultData?.lastNodeExecuted);

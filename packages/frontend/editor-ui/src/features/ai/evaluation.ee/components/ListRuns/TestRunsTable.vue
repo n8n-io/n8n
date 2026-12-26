@@ -11,7 +11,7 @@ import {
 	resolveCompilationFailureReason,
 } from '../../evaluation.constants';
 import { I18nT } from 'vue-i18n';
-import { N8nHeading, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import AnimatedSpinner from '@/app/components/AnimatedSpinner.vue';
 const emit = defineEmits<{
 	rowClick: [run: TestRunRecord & { index: number }];
@@ -71,10 +71,10 @@ function errorDescription(row: {
 
 <template>
 	<div :class="$style.container">
-		<N8nHeading size="large" :bold="true" :class="$style.runsTableHeading" color="text-base">
+		<N8nText step="lg" :bold="true" :class="$style.runsTableHeading" color="text-base">
 			{{ locale.baseText('evaluation.listRuns.pastRuns.total', { adjustToNumber: runs.length }) }}
 			({{ runs.length }})
-		</N8nHeading>
+		</N8nText>
 
 		<TestTableBase
 			:data="runSummaries"

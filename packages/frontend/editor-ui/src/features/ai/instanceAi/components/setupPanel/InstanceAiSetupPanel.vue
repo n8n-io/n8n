@@ -107,6 +107,8 @@ const {
 	workflowProjectId,
 	isItemDone,
 	isCredentialConfigured,
+	getUsableCredentialsByType,
+	getUsableCredential,
 } = useSetupPanelState({
 	thread,
 	workflowId: () => props.workflowId,
@@ -247,7 +249,15 @@ const credentialsReady = computed(
 );
 const selectingExisting = ref(new Set<string>());
 watch(
-	[rows, credentialsReady, () => credentialsStore.usableCredentials],
+	[
+		rows,
+		credentialsReady,
+		() =>
+			credentialsStore.getUsableCredentialsForScope({
+				workflowId: props.workflowId,
+				forAssistant: true,
+			}),
+	],
 	async ([currentRows, ready]) => {
 		if (!ready) return;
 		const workflowId = props.workflowId;
@@ -260,7 +270,7 @@ watch(
 				selectingExisting.value.has(item.id)
 			)
 				return [];
-			const credentials = credentialsStore.getUsableCredentialByType(item.credentialType);
+			const credentials = getUsableCredentialsByType(item.credentialType);
 			return shouldAutoResolveCredential(item.credentialType, credentials.length)
 				? [{ item, credential: credentials[0] }]
 				: [];
@@ -390,8 +400,7 @@ const panelItems = computed<SetupPanelItem[]>(() =>
 					oauth.isOAuthCredentialType(group.credential.item.credentialType) &&
 					oauth.canOAuthCredentialQuickConnect(group.credential.item.credentialType) &&
 					(connectingItemId.value === group.id ||
-						credentialsStore.getUsableCredentialByType(group.credential.item.credentialType)
-							.length === 0),
+						getUsableCredentialsByType(group.credential.item.credentialType).length === 0),
 			),
 			completed:
 				(!group.credential || group.credential.isDone) &&
@@ -640,7 +649,8 @@ function finishSubmission(
 }
 
 const terminalStatus = computed(() => {
-	if (!allRowsDone.value || hasChanges.value) return 'incomplete';
+	if (!allRowsDone.value || hasChanges.value || actions.failedApplyCount.value > 0)
+		return 'incomplete';
 	if (requestingExecution.value) return 'executing';
 	if (isAgentBuilding.value || isAwaitingFirstBuild.value) return 'incomplete';
 	if (
@@ -688,7 +698,8 @@ async function onExecute() {
 			!isAgentBuilding.value &&
 			!hasChanges.value &&
 			!actions.isApplying.value &&
-			actions.pendingApplyCount.value === 0
+			actions.pendingApplyCount.value === 0 &&
+			actions.failedApplyCount.value === 0
 		) {
 			setupDismissed.value = true;
 			panelTelemetry.trackDismissed('execution_finished');
@@ -726,6 +737,7 @@ async function connectFromRow(id: string) {
 		const credential = await oauth.createAndAuthorize(item.credentialType, node?.type, {
 			projectId,
 			workflowId,
+			credentialFetchScope: { workflowId, forAssistant: true },
 			onAuthorizationStarted: (reopen) => {
 				reopenAuthorization.value = reopen;
 			},
@@ -767,9 +779,7 @@ async function onBindCredential(item: SetupCredentialItem, credentialId: string)
 		return;
 	}
 	const credential =
-		(credentialsStore.hasUsableCredentialsForScope({ workflowId, forAssistant: true })
-			? credentialsStore.getUsableCredentialById(credentialId)
-			: undefined) ?? credentialsStore.getCredentialById(credentialId);
+		getUsableCredential(credentialId) ?? credentialsStore.getCredentialById(credentialId);
 	if (!credential) return;
 	void testCredentialInBackground(credential.id, credential.name, item.credentialType);
 	const result = await actions.bindCredential(item, { id: credential.id, name: credential.name });

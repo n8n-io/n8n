@@ -22,6 +22,7 @@ import {
 	wrapMigration,
 } from '@n8n/db';
 import { SELF_HEALING_FLAG } from '@n8n/api-types';
+import { ModuleRegistry } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -38,6 +39,7 @@ import { randomUUID } from 'node:crypto';
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { AuthHandlerRegistry } from '@/auth/auth-handler.registry';
 import { ControllerRegistry } from '@/controller.registry';
+import { SystemAgentRegistrationService } from '@/modules/agents/system-agents/system-agent-registration.service';
 import { License } from '@/license';
 import { UserService } from '@/services/user.service';
 import { EnterpriseWorkflowService } from '@/workflows/workflow.service.ee';
@@ -61,12 +63,14 @@ import { SelfHealingConfigurationRepository } from '../database/self-healing-con
 import { SelfHealingConfigurationReviewer } from '../database/self-healing-configuration-reviewer.entity';
 import { SelfHealingConfigurationWorkflow } from '../database/self-healing-configuration-workflow.entity';
 import { SelfHealingInvestigation } from '../database/self-healing-investigation.entity';
+import { SelfHealingRunner } from '../self-healing-runner.service';
 import { SelfHealingConfigurationService } from '../self-healing-configuration.service';
 import { disableInstanceAdmins } from './support/configuration';
 
 mockInstance(ActiveWorkflowManager);
 mockInstance(TelemetryProxy);
-const runtime = mockInstance(InstanceAiService);
+mockInstance(InstanceAiService);
+const runner = mockInstance(SelfHealingRunner);
 const server = setupTestServer({
 	modules: ['instance-ai'],
 	endpointGroups: [],
@@ -89,7 +93,7 @@ beforeEach(() => {
 	const instanceAiSettings = Container.get(InstanceAiSettingsService);
 	vi.spyOn(instanceAiSettings, 'isInstanceAiEnabled').mockReturnValue(true);
 	vi.spyOn(instanceAiSettings, 'isSetupCompleted').mockResolvedValue(true);
-	runtime.routeCancelRun.mockReset();
+	runner.cancel.mockReset();
 });
 
 afterEach(async () => {
@@ -141,6 +145,21 @@ async function createInvestigation(
 	});
 }
 
+it('releases the workflow immediately when a pause discards queued work', async () => {
+	const first = await fixture();
+	const configuration = await configurations.save(first.user, first.project.id, {
+		...first.input,
+		enabled: true,
+	});
+	const active = await createInvestigation(configuration.id, first);
+	runner.cancel.mockResolvedValueOnce('discarded');
+	await configurations.setEnabled(first.user, first.project.id, configuration.id, false);
+	const saved = await Container.get(DataSource)
+		.getRepository(SelfHealingInvestigation)
+		.findOneByOrFail({ id: active.id });
+	expect(saved.finishedAt).toBeInstanceOf(Date);
+});
+
 it('shares role reads on cache misses and reads them in the transaction', async () => {
 	const { user, project, input } = await fixture();
 	const configuration = await configurations.save(user, project.id, input);
@@ -182,8 +201,9 @@ it.each(['pause', 'remove'] as const)(
 		const otherConfiguration = await configurations.save(other.user, other.project.id, other.input);
 		await createInvestigation(otherConfiguration.id, other);
 		const persistedStates: (boolean | undefined)[] = [];
-		runtime.routeCancelRun.mockImplementationOnce(async () => {
+		runner.cancel.mockImplementationOnce(async () => {
 			persistedStates.push((await repository.findOneBy({ id: configuration.id }))?.enabled);
+			return 'running';
 		});
 
 		if (action === 'pause') {
@@ -192,7 +212,7 @@ it.each(['pause', 'remove'] as const)(
 			await configurations.remove(first.user, first.project.id, configuration.id);
 		}
 
-		expect(runtime.routeCancelRun).toHaveBeenCalledExactlyOnceWith(active.threadId);
+		expect(runner.cancel).toHaveBeenCalledExactlyOnceWith(active.threadId);
 		expect(persistedStates).toEqual([action === 'pause' ? false : undefined]);
 	},
 );
@@ -211,7 +231,7 @@ it.each(['pause', 'remove'] as const)(
 			...first,
 			workflow: secondWorkflow,
 		});
-		runtime.routeCancelRun.mockRejectedValueOnce(new Error('Cancellation unavailable.'));
+		runner.cancel.mockRejectedValueOnce(new Error('Cancellation unavailable.'));
 
 		if (action === 'pause') {
 			await expect(
@@ -224,9 +244,9 @@ it.each(['pause', 'remove'] as const)(
 			expect(await repository.findOneBy({ id: configuration.id })).toBeNull();
 		}
 
-		expect(runtime.routeCancelRun).toHaveBeenCalledTimes(2);
-		expect(runtime.routeCancelRun).toHaveBeenCalledWith(firstRun.threadId);
-		expect(runtime.routeCancelRun).toHaveBeenCalledWith(secondRun.threadId);
+		expect(runner.cancel).toHaveBeenCalledTimes(2);
+		expect(runner.cancel).toHaveBeenCalledWith(firstRun.threadId);
+		expect(runner.cancel).toHaveBeenCalledWith(secondRun.threadId);
 	},
 );
 
@@ -259,7 +279,7 @@ it.each(['pause', 'remove'] as const)(
 					? configurations.setEnabled(first.user, first.project.id, configuration.id, false)
 					: configurations.remove(first.user, first.project.id, configuration.id),
 			).rejects.toThrow(failure);
-			expect(runtime.routeCancelRun).not.toHaveBeenCalled();
+			expect(runner.cancel).not.toHaveBeenCalled();
 			expect(await repository.findOneBy({ id: configuration.id })).toMatchObject({ enabled: true });
 			expect(
 				await Container.get(DataSource)
@@ -280,7 +300,7 @@ it('does not cancel investigations when enabling or editing a configuration', as
 	await configurations.setEnabled(first.user, first.project.id, configuration.id, true);
 	await configurations.save(first.user, first.project.id, first.input, configuration.id);
 
-	expect(runtime.routeCancelRun).not.toHaveBeenCalled();
+	expect(runner.cancel).not.toHaveBeenCalled();
 });
 
 it('persists disabled configurations through the settings API and captures the enabler on resume', async () => {
@@ -364,7 +384,7 @@ it('pauses after the sole reviewer is deleted and requires a replacement before 
 		enabledById: user.id,
 		reviewerIds: [],
 	});
-	expect(runtime.routeCancelRun).not.toHaveBeenCalled();
+	expect(runner.cancel).not.toHaveBeenCalled();
 	await expect(configurations.setEnabled(user, project.id, configuration.id, true)).rejects.toThrow(
 		'No reviewer can edit these workflows',
 	);
@@ -498,6 +518,24 @@ it('reports whether a configuration sends results to the current user', async ()
 	expect(await status(user)).toMatchObject({ isReviewer: true });
 	expect(await status(member)).toMatchObject({ isReviewer: false });
 });
+
+it('does not admit an investigation without the Agents runtime even with Assistant setup complete', async () => {
+	vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockReturnValue(false);
+
+	await expect(configurations.canStartInvestigation()).resolves.toBe(false);
+});
+
+it.each([true, false])(
+	'requires a registered self-healing provider before a run (registered: %s)',
+	async (registered) => {
+		vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockReturnValue(true);
+		vi.spyOn(Container.get(SystemAgentRegistrationService), 'isRegistered').mockImplementation(
+			(id) => registered && id === 'self-healing',
+		);
+
+		await expect(configurations.canStartInvestigation()).resolves.toBe(registered);
+	},
+);
 
 const eligible = { setting: true, flag: true, enterprise: false } as const;
 const cases = [
@@ -1168,7 +1206,27 @@ it('retains archived selections and rejects saving until they are restored or re
 	expect(saved.body.data.workflowIds).toEqual([replacement.id]);
 });
 
-it('disables the configuration after access loss and records a new explicit enabler', async () => {
+it('resolves the actor when only the transaction connection is available', async () => {
+	const { user, project, workflow, input } = await fixture();
+	const config = await configurations.save(user, project.id, { ...input, enabled: true });
+	await runInTransaction(Container.get(TransactionRunner), {}, async (ctx) => {
+		const current = await repository.findForUpdate(config.id, project.id, ctx);
+		if (!current) throw new Error('Configuration not found.');
+		const createRunner = vi
+			.spyOn(Container.get(DataSource), 'createQueryRunner')
+			.mockImplementation(() => {
+				throw new Error('No spare connection available.');
+			});
+		try {
+			const actor = await configurations.resolveActorOrPause(current, workflow.id, ctx);
+			expect(actor?.id).toBe(user.id);
+		} finally {
+			createRunner.mockRestore();
+		}
+	});
+});
+
+it.each(['workflow', 'project'])('pauses after loss of %s access', async (access) => {
 	const user = await createUser();
 	const replacement = await createUser();
 	const project = await createTeamProject(undefined, user);
@@ -1182,7 +1240,16 @@ it('disables the configuration after access loss and records a new explicit enab
 		includeSubWorkflows: false,
 		enabled: true,
 	});
-	await linkUserToProject(user, project, 'project:viewer');
+	if (access === 'project') {
+		await shareWorkflowWithProjects(workflow, [{ project: await getPersonalProject(user) }]);
+		await Container.get(ProjectRelationRepository).delete({
+			projectId: project.id,
+			userId: user.id,
+		});
+		expect(await configurations.canActOn(user, workflow.id)).toBe(true);
+	} else {
+		await linkUserToProject(user, project, 'project:viewer');
+	}
 	await runInTransaction(Container.get(TransactionRunner), {}, async (ctx) => {
 		const current = await repository.findForUpdate(config.id, project.id, ctx);
 		if (!current) throw new Error('Configuration not found.');
@@ -1498,6 +1565,26 @@ describe('project member reviewers', () => {
 		expect(
 			await configurations.setEnabled(member, project.id, configuration.id, true),
 		).toMatchObject({ enabled: true, enabledById: member.id });
+	});
+
+	it('keeps the configuration enabled when a stale claim rechecks a removed workflow', async () => {
+		const { user, project, workflow, input } = await teamFixture();
+		const removed = await createWorkflow({}, project);
+		const { id } = await configurations.save(user, project.id, {
+			...input,
+			enabled: true,
+			workflowIds: [workflow.id, removed.id],
+		});
+		await configurations.save(user, project.id, { ...input, enabled: true }, id);
+		await linkUserToProject(user, project, 'project:viewer');
+		await shareWithPersonalProject(workflow, user);
+
+		await configurations.recheckAccess(id, project.id, removed.id);
+
+		expect(await configurations.get(project.id, id)).toMatchObject({
+			enabled: true,
+			workflowIds: [workflow.id],
+		});
 	});
 
 	it('keeps the project group when a member edits a covered workflow through a share', async () => {

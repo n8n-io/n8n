@@ -11,7 +11,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import merge from 'lodash/merge';
 
 import router from '@/app/router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { modules } from '@/app/modules.manifest';
 import {
 	registerModuleModals,

@@ -1,10 +1,9 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { promotionDisplayNameSchema } from './promotion-common.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 
 export const promotionProviderTypeSchema = z.enum(['git', 'gitlab']);
@@ -15,13 +14,20 @@ export const promotionProviderAuthTypeSchema = z.enum(['ssh-key', 'token']);
 export type PromotionProviderAuthType = z.infer<typeof promotionProviderAuthTypeSchema>;
 
 export const promotionProviderTypeCapabilities = {
-	git: { authTypes: ['ssh-key', 'token'], hasHostApi: false, tokenUsername: null },
-	gitlab: { authTypes: ['token'], hasHostApi: true, tokenUsername: 'n8n' },
+	git: {
+		authTypes: ['ssh-key', 'token'],
+		hasHostApi: false,
+		supportsReviews: false,
+		tokenUsername: null,
+	},
+	gitlab: { authTypes: ['token'], hasHostApi: true, supportsReviews: true, tokenUsername: 'n8n' },
 } as const satisfies Record<
 	PromotionProviderType,
 	{
 		authTypes: readonly PromotionProviderAuthType[];
 		hasHostApi: boolean;
+		/** Whether n8n can open and enforce a review, so "Always required" applies. */
+		supportsReviews: boolean;
 		/** Null means the user supplies the Git transport username. */
 		tokenUsername: string | null;
 	}
@@ -35,6 +41,9 @@ export type PromotionGitHostType = {
 
 export const isPromotionGitHostType = (type: PromotionProviderType): type is PromotionGitHostType =>
 	promotionProviderTypeCapabilities[type].hasHostApi;
+
+export const supportsPromotionReviews = (type: PromotionProviderType) =>
+	promotionProviderTypeCapabilities[type].supportsReviews;
 
 export const supportsPromotionAuthType = (
 	type: PromotionProviderType,
@@ -125,7 +134,7 @@ const promotionSecretSchema = z.string().min(1);
 export const promotionGitSshKeyAuthInputSchema = z
 	.object({
 		authType: z.literal('ssh-key'),
-		keyType: promotionSshKeyTypeSchema.default('ed25519'),
+		keyType: promotionSshKeyTypeSchema.prefault('ed25519'),
 	})
 	.strict();
 
@@ -145,7 +154,7 @@ export const promotionGitSshKeyAuthUpdateSchema = z
 export const promotionGitTokenAuthInputSchema = z
 	.object({
 		authType: z.literal('token'),
-		username: promotionUsernameSchema.optional().openapi({
+		username: promotionUsernameSchema.optional().meta({
 			description:
 				'Required for plain Git token authentication. For GitLab, the service ignores this field and uses n8n for Git transport.',
 		}),
@@ -153,15 +162,19 @@ export const promotionGitTokenAuthInputSchema = z
 	})
 	.strict();
 
+const promotionGitTokenAuthVariant = promotionGitTokenAuthInputSchema.meta({
+	id: 'PromotionGitTokenAuth',
+});
+
 export const promotionProviderAuthInputSchema = z.discriminatedUnion('authType', [
-	promotionGitSshKeyAuthInputSchema,
-	promotionGitTokenAuthInputSchema,
+	promotionGitSshKeyAuthInputSchema.meta({ id: 'PromotionGitSshKeyAuth' }),
+	promotionGitTokenAuthVariant,
 ]);
 export type PromotionProviderAuthInput = z.infer<typeof promotionProviderAuthInputSchema>;
 
 export const promotionProviderAuthUpdateSchema = z.discriminatedUnion('authType', [
-	promotionGitSshKeyAuthUpdateSchema,
-	promotionGitTokenAuthInputSchema,
+	promotionGitSshKeyAuthUpdateSchema.meta({ id: 'PromotionGitSshKeyAuthUpdate' }),
+	promotionGitTokenAuthVariant,
 ]);
 export type PromotionProviderAuthUpdate = z.infer<typeof promotionProviderAuthUpdateSchema>;
 
@@ -204,7 +217,7 @@ const updatePromotionProviderSchema = z
 			message: 'At least one field is required',
 		},
 	)
-	.openapi({ minProperties: 1 });
+	.meta({ minProperties: 1 });
 
 type UpdatePromotionProvider = z.infer<typeof updatePromotionProviderSchema>;
 
@@ -221,8 +234,8 @@ export class UpdatePromotionProviderDto implements UpdatePromotionProvider {
 		Object.assign(this, updatePromotionProviderSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updatePromotionProviderSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updatePromotionProviderSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -237,8 +250,8 @@ export const promotionProviderPublicSchema = z.object({
 	type: promotionProviderTypeSchema,
 	authType: promotionProviderAuthTypeSchema,
 	config: promotionProviderConfigSchema,
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 
 export class PromotionProviderPublicDto extends Z.class(promotionProviderPublicSchema.shape) {}

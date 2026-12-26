@@ -5,4 +5,4 @@ export {
 } from './credential-refusal';
 export { CredentialsPermissionChecker } from './credentials-permission-checker';
 export { SubworkflowPolicyChecker } from './subworkflow-policy-checker';
-export { WorkflowPreExecute } from './workflow-pre-execute';
+export { type PreExecuteResult, WorkflowPreExecute } from './workflow-pre-execute';

@@ -1,7 +1,12 @@
 import type { Agent as RuntimeAgent, BuiltTool } from '@n8n/agents';
-import { AgentTestRunResetDto } from '@n8n/api-types';
+import {
+	AgentTestRunResetDto,
+	AgentTestWorldOptionsRequestDto,
+	AgentTestWorldResourceLocatorRequestDto,
+	AgentTestWorldResourceMapperFieldsRequestDto,
+} from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import type { EventService, Publisher } from '@n8n/backend-services';
+import type { EventService, Publisher, TelemetryProxy } from '@n8n/backend-services';
 import type { GlobalConfig } from '@n8n/config';
 import type { AuthenticatedRequest, User } from '@n8n/db';
 import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
@@ -19,12 +24,13 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 import type { LastActiveAtService } from '@/services/last-active-at.service';
 import { RateLimitService } from '@/services/rate-limit.service';
 
-import type { AgentRuntime, AgentRuntimeCacheService } from '../agent-runtime-cache.service';
+import type { AgentRuntime, AgentRuntimeLoaderService } from '../agent-runtime-loader.service';
 import { AgentTestRunController } from '../agent-test-run.controller';
 import { HeldActionCommitService } from '../simulation/held-action-commit.service';
 import type { SafeTestingFlagGate } from '../simulation/safe-testing-flag-gate';
 import { SimulationSession } from '../simulation/simulation-session';
 import type { SimulationSessionService } from '../simulation/simulation-session.service';
+import type { TestWorldNodeParametersService } from '../simulation/test-world-node-parameters.service';
 import type { SimulationWorld } from '../simulation/tool-simulation.contracts';
 
 vi.mock('@/permissions.ee/check-access', () => ({
@@ -50,6 +56,7 @@ describe('AgentTestRunController', () => {
 			mock<HeldActionCommitService>(),
 			mock<Publisher>(),
 			mock<Logger>(),
+			mock<TestWorldNodeParametersService>(),
 		);
 
 		await expect(
@@ -57,7 +64,7 @@ describe('AgentTestRunController', () => {
 		).resolves.toEqual({
 			tools: [{ toolName: 'Send_Slack', kind: 'node', testability: 'simulated' }],
 		});
-		expect(sessions.describeTools).toHaveBeenCalledWith('agent-1', 'project-1');
+		expect(sessions.describeTools).toHaveBeenCalledWith('agent-1', 'project-1', user);
 	});
 
 	it('returns 404 while the flag is off for listTestRunTools', async () => {
@@ -70,12 +77,124 @@ describe('AgentTestRunController', () => {
 			mock<HeldActionCommitService>(),
 			mock<Publisher>(),
 			mock<Logger>(),
+			mock<TestWorldNodeParametersService>(),
 		);
 
 		await expect(
 			controller.listTestRunTools(req, mock<Response>(), 'project-1', 'agent-1'),
 		).rejects.toThrow(NotFoundError);
 		expect(sessions.describeTools).not.toHaveBeenCalled();
+	});
+
+	describe('node setting lists of a test chat', () => {
+		const payload = AgentTestWorldOptionsRequestDto.parse({
+			path: 'parameters.teamId',
+			nodeTypeAndVersion: { name: 'n8n-nodes-base.linearTool', version: 1.1 },
+			currentNodeParameters: {},
+			methodName: 'getTeams',
+			testChatId: ' chat-1 ',
+		});
+
+		function controllerWith(flagGate = mock<SafeTestingFlagGate>()) {
+			const lists = mock<TestWorldNodeParametersService>();
+			lists.getOptions.mockResolvedValue({ result: [{ name: 'Engineering', value: 'team-1' }] });
+			const controller = new AgentTestRunController(
+				flagGate,
+				mock<SimulationSessionService>(),
+				mock<HeldActionCommitService>(),
+				mock<Publisher>(),
+				mock<Logger>(),
+				lists,
+			);
+			return { controller, lists };
+		}
+
+		it('asks the test world of the chat for the items of a dropdown', async () => {
+			const { controller, lists } = controllerWith();
+
+			await expect(
+				controller.getTestWorldOptions(req, mock<Response>(), 'project-1', 'agent-1', payload),
+			).resolves.toEqual({ result: [{ name: 'Engineering', value: 'team-1' }] });
+			expect(lists.getOptions).toHaveBeenCalledWith(
+				{ user, projectId: 'project-1', agentId: 'agent-1' },
+				expect.objectContaining({ testChatId: 'chat-1', methodName: 'getTeams' }),
+			);
+		});
+
+		it('returns 404 while the flag is off', async () => {
+			const flagGate = mock<SafeTestingFlagGate>();
+			flagGate.assertEnabled.mockRejectedValue(new NotFoundError('Not found'));
+			const { controller, lists } = controllerWith(flagGate);
+
+			await expect(
+				controller.getTestWorldOptions(req, mock<Response>(), 'project-1', 'agent-1', payload),
+			).rejects.toThrow(NotFoundError);
+			expect(lists.getOptions).not.toHaveBeenCalled();
+		});
+
+		it('asks the test world for the results of a resource locator and the fields of a mapper', async () => {
+			const { controller, lists } = controllerWith();
+			lists.getResourceLocatorResults.mockResolvedValue({ result: { results: [] } });
+			lists.getResourceMappingFields.mockResolvedValue({ result: { fields: [] } });
+			const locator = AgentTestWorldResourceLocatorRequestDto.parse(payload);
+			const mapper = AgentTestWorldResourceMapperFieldsRequestDto.parse(payload);
+			const owner = { user, projectId: 'project-1', agentId: 'agent-1' };
+
+			await expect(
+				controller.getTestWorldResourceLocatorResults(
+					req,
+					mock<Response>(),
+					'project-1',
+					'agent-1',
+					locator,
+				),
+			).resolves.toEqual({ result: { results: [] } });
+			await expect(
+				controller.getTestWorldResourceMapperFields(
+					req,
+					mock<Response>(),
+					'project-1',
+					'agent-1',
+					mapper,
+				),
+			).resolves.toEqual({ result: { fields: [] } });
+			expect(lists.getResourceLocatorResults).toHaveBeenCalledWith(owner, locator);
+			expect(lists.getResourceMappingFields).toHaveBeenCalledWith(owner, mapper);
+		});
+
+		it('returns 404 for the resource locator and mapper routes while the flag is off', async () => {
+			const flagGate = mock<SafeTestingFlagGate>();
+			flagGate.assertEnabled.mockRejectedValue(new NotFoundError('Not found'));
+			const { controller, lists } = controllerWith(flagGate);
+			const locator = AgentTestWorldResourceLocatorRequestDto.parse(payload);
+			const mapper = AgentTestWorldResourceMapperFieldsRequestDto.parse(payload);
+
+			await expect(
+				controller.getTestWorldResourceLocatorResults(
+					req,
+					mock<Response>(),
+					'project-1',
+					'agent-1',
+					locator,
+				),
+			).rejects.toThrow(NotFoundError);
+			await expect(
+				controller.getTestWorldResourceMapperFields(
+					req,
+					mock<Response>(),
+					'project-1',
+					'agent-1',
+					mapper,
+				),
+			).rejects.toThrow(NotFoundError);
+			expect(lists.getResourceLocatorResults).not.toHaveBeenCalled();
+			expect(lists.getResourceMappingFields).not.toHaveBeenCalled();
+		});
+
+		it('rejects a blank test chat ID', () => {
+			const body = { ...payload, testChatId: '  ' };
+			expect(AgentTestWorldOptionsRequestDto.safeParse(body).success).toBe(false);
+		});
 	});
 
 	it('returns 404 while the flag is off for commitHeldActions', async () => {
@@ -88,6 +207,7 @@ describe('AgentTestRunController', () => {
 			commitService,
 			mock<Publisher>(),
 			mock<Logger>(),
+			mock<TestWorldNodeParametersService>(),
 		);
 
 		await expect(
@@ -118,6 +238,7 @@ describe('AgentTestRunController', () => {
 					commitService,
 					mock<Publisher>(),
 					mock<Logger>(),
+					mock<TestWorldNodeParametersService>(),
 				),
 			);
 
@@ -224,21 +345,33 @@ describe('AgentTestRunController', () => {
 
 		const sessions = mock<SimulationSessionService>();
 		sessions.getSession.mockResolvedValue(session);
+		sessions.claimHeldAction.mockResolvedValue({});
+		sessions.holdTestChat.mockResolvedValue({
+			signal: new AbortController().signal,
+			release: async () => {},
+		});
 
 		const agent = {
 			declaredTools: [{ name: 'send_slack', description: 'Send Slack', handler: realHandler }],
 			listMcpTools: vi.fn().mockResolvedValue([]),
 		} as unknown as RuntimeAgent;
-		const runtimeCache = mock<AgentRuntimeCacheService>();
-		runtimeCache.getRuntime.mockResolvedValue(mock<AgentRuntime>({ agent }));
+		const runtimeLoader = mock<AgentRuntimeLoaderService>();
+		runtimeLoader.loadRuntime.mockResolvedValue(mock<AgentRuntime>({ agent }));
+		runtimeLoader.closeRuntime.mockResolvedValue(undefined);
 
-		const commitService = new HeldActionCommitService(mock<Logger>(), sessions, runtimeCache);
+		const commitService = new HeldActionCommitService(
+			mock<Logger>(),
+			sessions,
+			runtimeLoader,
+			mock<TelemetryProxy>(),
+		);
 		const controller = new AgentTestRunController(
 			mock<SafeTestingFlagGate>(),
 			sessions,
 			commitService,
 			mock<Publisher>(),
 			mock<Logger>(),
+			mock<TestWorldNodeParametersService>(),
 		);
 
 		const first = await controller.commitHeldActions(
@@ -285,6 +418,7 @@ describe('AgentTestRunController', () => {
 			mock<HeldActionCommitService>(),
 			publisher,
 			mock<Logger>(),
+			mock<TestWorldNodeParametersService>(),
 		);
 		const payload = AgentTestRunResetDto.parse({ sessionId: ' session-42 ' });
 		const chat = {
@@ -297,6 +431,8 @@ describe('AgentTestRunController', () => {
 		await expect(
 			controller.resetTestRun(req, mock<Response>(), 'project-1', 'agent-1', payload),
 		).resolves.toEqual({ reset: true });
+		// The saved world goes once, so no main restores it after the reset.
+		expect(sessions.clearSavedWorld).toHaveBeenCalledWith(chat);
 		expect(sessions.resetForTestChat).toHaveBeenCalledWith(chat);
 		expect(publisher.publishCommand).toHaveBeenCalledWith({
 			command: 'reset-agent-test-run',
@@ -315,6 +451,7 @@ describe('AgentTestRunController', () => {
 			mock<HeldActionCommitService>(),
 			publisher,
 			logger,
+			mock<TestWorldNodeParametersService>(),
 		);
 
 		await expect(
@@ -351,6 +488,7 @@ describe('AgentTestRunController', () => {
 			mock<HeldActionCommitService>(),
 			publisher,
 			mock<Logger>(),
+			mock<TestWorldNodeParametersService>(),
 		);
 
 		await expect(

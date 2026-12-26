@@ -10,6 +10,7 @@
 
 import type {
 	InstanceAiEvalLlmUsage,
+	InstanceAiEvalAgentRunOptions,
 	InstanceAiEvalThreadMemoryResponse,
 	InstanceAiRunDebugResponse,
 } from '@n8n/api-types';
@@ -48,6 +49,8 @@ import type { EvalLogger } from '../harness/logger';
 import type { PrebuiltManifest } from '../harness/prebuilt-workflows';
 import { executeScenario } from '../harness/scenario-execution';
 import type { ScenarioSeedContext } from '../harness/seed-tables';
+import { simCaseInfoOf } from '../sim/case-data';
+import { openSimBuildSpace, simOptionsFromArgs } from '../sim/sim-runner';
 import type {
 	BuildExpectationResult,
 	ExecutionScenario,
@@ -158,6 +161,8 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 		}
 	}
 
+	const simOptions = simOptionsFromArgs(args);
+
 	const laneStates: LaneState[] = lanes.map((lane, idx) => {
 		const laneNum = idx + 1;
 		const laneTag = lanes.length > 1 ? ` [lane ${String(laneNum)}/${String(lanes.length)}]` : '';
@@ -177,6 +182,24 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 					scrubLocalSecretsFromBuild(
 						await buildWorkflow({
 							client: lane.client,
+							// A replay case takes its request from its trace during the build: no accounts before it.
+							...(simOptions && buildArgs.conversation
+								? {
+										openSimBuildSpace: async () =>
+											await openSimBuildSpace(
+												simOptions,
+												lane.client,
+												simCaseInfoOf(
+													{
+														...buildArgs,
+														simSetup: testCaseByFileSlug.get(buildArgs.fileSlug)?.simSetup,
+													},
+													buildArgs.executionScenarios,
+												),
+												logger,
+											),
+									}
+								: {}),
 							conversation: buildArgs.conversation,
 							messageBudget: buildArgs.messageBudget,
 							promptVersion: buildArgs.promptVersion,
@@ -213,6 +236,9 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 					buildTrace?: BuildResult['buildTrace'];
 					timeoutMs: number;
 					seedContext?: ScenarioSeedContext;
+					fileSlug?: string;
+					simRefs?: Record<string, Record<string, string>>;
+					liveTurn?: string;
 				}) =>
 					await executeScenario(
 						lane.client,
@@ -226,6 +252,17 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 						args.pinAiRoots,
 						execArgs.seedContext,
 						args.outputDir,
+						simOptions
+							? {
+									options: simOptions,
+									caseInfo: simCaseInfoOf(
+										testCaseByFileSlug.get(execArgs.fileSlug ?? ''),
+										testCaseByFileSlug.get(execArgs.fileSlug ?? '')?.executionScenarios,
+										execArgs.liveTurn,
+									),
+									buildRefs: execArgs.simRefs,
+								}
+							: undefined,
 					),
 			),
 			tracedExecuteAgent: wrap(
@@ -240,6 +277,7 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 					testCaseName?: string;
 					seedContext?: ScenarioSeedContext;
 					projectId?: string;
+					agentRun?: InstanceAiEvalAgentRunOptions;
 				}) =>
 					await executeAgentScenario(
 						lane.client,
@@ -253,6 +291,7 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 						args.outputDir,
 						execArgs.seedContext,
 						execArgs.projectId,
+						execArgs.agentRun,
 					),
 			),
 		};

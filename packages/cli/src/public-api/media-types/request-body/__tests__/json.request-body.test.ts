@@ -15,7 +15,7 @@ describe('jsonRequestBody', () => {
 			z.object({ name: z.string() }).parse({});
 		} catch (error) {
 			assert(error instanceof ZodError, 'expected a ZodError');
-			expect(jsonRequestBody.formatValidationError(error)).toBe(
+			expect(jsonRequestBody.formatValidationError(error, {})).toBe(
 				"request/body must have required property 'name'",
 			);
 		}

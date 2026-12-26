@@ -1,9 +1,8 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { JSONSchema7 } from 'json-schema';
-import type { z } from 'zod';
 
 import type { FetchFn } from '../../runtime/model/model-factory';
-import type { ScopedMemoryTaskEvent } from '../../runtime/memory/scoped-memory-task-runner';
+import type { MemoryTaskEvent } from '../../runtime/memory/scoped-memory-task-runner';
 import type { AgentEventBus } from '../../runtime/state/event-bus';
 import type { RunStateManager } from '../../runtime/state/run-state';
 import type { ModelCost } from '../../sdk/catalog';
@@ -19,6 +18,7 @@ import type {
 	CheckpointStore,
 	EpisodicMemoryConfig,
 	McpConnectionFailedEvent,
+	MemoryClock,
 	ObservationalMemoryConfig,
 	ObservationLogMemoryConfig,
 	ReasoningLevel,
@@ -33,6 +33,7 @@ import type {
 	PromptCachingConfig,
 	ToolDeferralConfig,
 } from '../sdk/agent';
+import type { AnyZodSchema } from '../sdk/tool';
 
 export interface VolatileInstructionsContext {
 	persistence?: AgentPersistenceOptions;
@@ -102,6 +103,8 @@ export interface AgentRuntimeConfig {
 	deferredToolGroups?: Record<string, string>;
 	/** Tool catalog mode: one line on what each tool group holds, by tool group. */
 	deferredToolGroupDescriptions?: Record<string, string>;
+	/** Tool catalog mode: deferred tool names whose descriptions appear in the catalog list. */
+	deferredDescribedTools?: string[];
 	/** Tool catalog mode: the most tools a `find_tools` query returns. */
 	toolSearch?: {
 		topK?: number;
@@ -113,10 +116,14 @@ export interface AgentRuntimeConfig {
 	observationLog?: ObservationLogMemoryConfig;
 	observationalMemory?: ObservationalMemoryConfig;
 	episodicMemory?: EpisodicMemoryConfig;
-	structuredOutput?: z.ZodType | JSONSchema7;
+	/** Dates memory. See {@link MemoryClock}. Default: the real clock. */
+	memoryClock?: MemoryClock;
+	structuredOutput?: AnyZodSchema | JSONSchema7;
 	checkpointStorage?: 'memory' | CheckpointStore;
 	thinking?: ThinkingConfig;
 	reasoning?: ReasoningLevel;
+	/** The output token limit of each model call. */
+	maxOutputTokens?: number;
 	promptCaching?: PromptCachingConfig;
 	eventBus?: AgentEventBus;
 	/** Number of tool calls to execute concurrently. Default `1` (sequential). */
@@ -138,7 +145,7 @@ export interface AgentRuntimeConfig {
 	 */
 	runState?: RunStateManager;
 	/** Host callback for observational-memory background task lifecycle events. */
-	onMemoryTaskEvent?: (event: ScopedMemoryTaskEvent) => void;
+	onMemoryTaskEvent?: (event: MemoryTaskEvent) => void;
 	/**
 	 * Per-server MCP connection failures recorded during `Agent.build()` when
 	 * resolving MCP tools. Tools from these servers were skipped; the runtime

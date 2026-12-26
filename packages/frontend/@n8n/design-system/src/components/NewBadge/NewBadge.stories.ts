@@ -6,6 +6,7 @@ import NewBadge from './NewBadge.vue';
 const meta = {
 	title: 'Core/NewBadge',
 	component: NewBadge,
+	tags: ['visual'],
 	argTypes: {
 		size: {
 			control: 'select',

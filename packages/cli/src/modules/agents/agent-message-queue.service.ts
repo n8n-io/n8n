@@ -1,5 +1,7 @@
 import type { Message } from '@n8n/agents';
 import type { AgentChatQueueResponse, AgentMessageAuthor } from '@n8n/api-types';
+import { Logger } from '@n8n/backend-common';
+import { Publisher } from '@n8n/backend-services';
 import { TransactionRunner, type OperationContext } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 
@@ -13,6 +15,7 @@ import {
 } from '@n8n/errors';
 
 import { AgentChatAttachmentService } from './agent-chat-attachment.service';
+import { AgentClusterService } from './agent-cluster.service';
 import { AgentMessageSteeringService } from './agent-message-steering.service';
 import { AgentsSettingsService } from './agents-settings.service';
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
@@ -92,7 +95,25 @@ export class AgentMessageQueueService {
 		private readonly settingsService: AgentsSettingsService,
 		private readonly systemAgents: SystemAgentRegistry,
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
+		private readonly cluster: AgentClusterService,
+		private readonly publisher: Publisher,
+		private readonly logger: Logger,
 	) {}
+
+	/**
+	 * Tell every consumer that a thread has committed work. The local consumer
+	 * kicks at once. Other processes get `agent-queue-available`. The periodic
+	 * scan stays the fallback when the message is lost.
+	 */
+	announceAvailable(threadId: string): void {
+		this.onAvailable?.(threadId);
+		if (!this.cluster.shouldRelayAcrossProcesses()) return;
+		void this.publisher
+			.publishCommand({ command: 'agent-queue-available', payload: { threadId } })
+			.catch((error: unknown) => {
+				this.logger.warn('Failed to announce queued agent message', { threadId, error });
+			});
+	}
 
 	/** Save a pending message. It is durably accepted when the transaction commits. */
 	async enqueue(
@@ -122,7 +143,8 @@ export class AgentMessageQueueService {
 		try {
 			item = await this.txRunner.run({}, async (ctx) => {
 				await this.settingsService.assertEnabledFor(input.agentId, ctx);
-				const { created } = await this.executionService.prepareThread(
+				const testTaskId = payload.kind === 'preview' ? payload.taskId : undefined;
+				const { thread, created } = await this.executionService.prepareThread(
 					{
 						...input,
 						agentName: agent.name,
@@ -132,6 +154,7 @@ export class AgentMessageQueueService {
 							payload.kind === 'integration'
 								? { accessScope: 'project', ownerId: null }
 								: { accessScope: 'user', ownerId: payload.userId },
+						...(testTaskId ? { threadMetadata: { testTaskId } } : {}),
 					},
 					ctx,
 				);
@@ -143,6 +166,19 @@ export class AgentMessageQueueService {
 					ctx,
 					messageId,
 				);
+				// A schedule test runs once, like the scheduled run. `executeForChat` refuses
+				// every other turn. This check also refuses a follow-up before it is stored,
+				// so it can never steer into the running test turn. It runs after the
+				// insert, so a re-sent first message still counts as a duplicate.
+				if (!created && thread.testTaskId && payload.kind !== 'integration' && !payload.hidden) {
+					throw new UserError(
+						'A schedule test runs once. Start a new session to chat with the agent.',
+					);
+				}
+				// The client picks the session ID. A test must not land in an existing chat.
+				if (!created && testTaskId) {
+					throw new UserError('A schedule test must start a new session');
+				}
 				// Register delivery before another main can see the committed item.
 				onInserted?.(inserted.id);
 				return inserted;
@@ -164,7 +200,7 @@ export class AgentMessageQueueService {
 			});
 		}
 		if (payload.kind !== 'integration') this.updates.notifyQueueUpdated(item.threadId);
-		this.onAvailable?.(item.threadId);
+		this.announceAvailable(item.threadId);
 		return { status: 'accepted', item };
 	}
 
@@ -243,6 +279,9 @@ export class AgentMessageQueueService {
 				...(dispatch.stopReportId ? { stopReportId: dispatch.stopReportId } : {}),
 				...(dispatch.options ? { options: dispatch.options } : {}),
 				...(dispatch.mode ? { mode: dispatch.mode } : {}),
+				...(dispatch.backgroundJobSignal
+					? { backgroundJobSignal: dispatch.backgroundJobSignal }
+					: {}),
 			};
 
 			if (dispatch.hidden) origin.hidden = true;
@@ -265,7 +304,7 @@ export class AgentMessageQueueService {
 	/** Call after authorizing session access. Clear future turns before aborting the current turn. */
 	async prepareSessionStop(
 		threadId: string,
-		options: { preserveInput?: boolean } = {},
+		options: { preserveInput?: boolean; agentId?: string } = {},
 	): Promise<{
 		executionIds: string[];
 		queueIds: string[];
@@ -273,9 +312,17 @@ export class AgentMessageQueueService {
 	}> {
 		const result = await this.txRunner.run({}, async (ctx) => {
 			const thread = await this.threadRepository.lockById(threadId, ctx);
-			if (!thread) throw new NotFoundError('Session not found');
+			if (!thread || (options.agentId !== undefined && thread.agentId !== options.agentId)) {
+				throw new NotFoundError('Session not found');
+			}
 			const running = await this.executionRepository.findRunningByThread(threadId, ctx);
 			const pending = await this.repository.listPending(threadId, ctx);
+			// The owner's heartbeat applies the stop if the pub/sub message is lost.
+			await this.executionRepository.requestStop(
+				running.map(({ id }) => id),
+				'session',
+				ctx,
+			);
 			await this.repository.discardPendingForSession(threadId, ctx);
 			const attachmentIds: string[] = [];
 			for (const item of pending) {

@@ -52,7 +52,7 @@ export class CredentialsPage extends BasePage {
 		fields: Record<string, string>,
 		options?: { closeDialog?: boolean; skipSave?: boolean; name?: string },
 	): Promise<void> {
-		await this.page.getByRole('combobox', { name: 'Search for app...' }).fill(credentialType);
+		await this.getCredentialTypeSearch().fill(credentialType);
 		await this.page
 			.getByTestId('new-credential-type-select-option')
 			.filter({ hasText: credentialType })
@@ -85,7 +85,27 @@ export class CredentialsPage extends BasePage {
 
 	/** Types the search into the new-credential type list, which keeps the list open. */
 	async searchCredentialTypes(query: string): Promise<void> {
-		await this.page.getByRole('combobox', { name: 'Search for app...' }).fill(query);
+		await this.getCredentialTypeSearch().fill(query);
+	}
+
+	private getCredentialTypeSearch() {
+		return this.page.getByRole('combobox', { name: 'Search for app...' });
+	}
+
+	async openCredentialTypeList(): Promise<void> {
+		await this.getCredentialTypeSearch().click();
+	}
+
+	/** The option of the new-credential type list with this exact display name, visible or not. */
+	getCredentialTypeOption(name: string) {
+		return this.page
+			.getByTestId('new-credential-type-select-option')
+			.filter({ has: this.page.getByText(name, { exact: true }) });
+	}
+
+	/** The line under the new-credential type list that counts the hidden restricted types. */
+	getHiddenCredentialTypesNotice() {
+		return this.page.getByTestId('new-credential-type-hidden-notice');
 	}
 
 	/** The visible options of the new-credential type list. A search hides the options it does not match. */
@@ -98,11 +118,31 @@ export class CredentialsPage extends BasePage {
 		return this.page.getByTestId('node-restricted-popover').filter({ visible: true });
 	}
 
+	/** The confirmation dialog shown when closing a credential modal with unsaved changes. */
+	getUnsavedChangesDialog() {
+		return this.page.getByRole('dialog', { name: 'Close without saving?' });
+	}
+
+	/** The button in the unsaved-changes confirmation dialog that returns to editing. */
+	getUnsavedChangesKeepEditingButton() {
+		return this.getUnsavedChangesDialog().getByRole('button', { name: 'Keep Editing' });
+	}
+
+	/** The button in the unsaved-changes confirmation dialog that discards unsaved changes. */
+	getUnsavedChangesCloseButton() {
+		return this.getUnsavedChangesDialog().getByRole('button', { name: 'Close' });
+	}
+
+	/** The confirmation dialog shown when deleting an existing credential. */
+	getDeleteCredentialDialog() {
+		return this.page.getByRole('dialog', { name: 'Delete Credential?' });
+	}
+
 	/**
 	 * Select credential type without auto-saving (for tests that need to handle save manually)
 	 */
 	async selectCredentialType(credentialType: string): Promise<void> {
-		await this.page.getByRole('combobox', { name: 'Search for app...' }).fill(credentialType);
+		await this.getCredentialTypeSearch().fill(credentialType);
 		await this.page
 			.getByTestId('new-credential-type-select-option')
 			.filter({ hasText: credentialType })

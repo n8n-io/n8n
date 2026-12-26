@@ -24,6 +24,15 @@ export class AiConfig {
 	allowSendingParameterValues: boolean = true;
 
 	/**
+	 * Whether n8n can use this instance's n8n Assistant traces to train models. When set, it
+	 * overrides the choice in Settings > Assistant, and admins can't change it there. When unset,
+	 * the saved choice applies, and without one, the Enterprise plan is opted out and all other
+	 * plans are opted in.
+	 */
+	@Env('N8N_AI_ALLOW_MODEL_TRAINING')
+	allowModelTraining?: boolean;
+
+	/**
 	 * Maximum size in bytes of a single binary file (e.g. an image or PDF) that the
 	 * AI Agent node will pass through to a model. Files above this are rejected
 	 * before the request is sent. Default: 50 MB.

@@ -29,6 +29,7 @@ const failedExecution: ExecutionRecord = {
 	responseExpectation: { kind: 'none' },
 	parent: { executionId: 'parent-exec', stepId: 'parent-step', awaited: true },
 	finishedAt: new Date('2026-11-23T10:00:00.000Z'),
+	deadline: null,
 };
 
 const failedStep = {
@@ -36,6 +37,7 @@ const failedStep = {
 	executionId: 'failed-exec',
 	nodeId: 'http',
 	iteration: 0,
+	kind: 'graph',
 	attempt: 1,
 	status: 'failed',
 	outputs: null,
@@ -60,6 +62,7 @@ const start: ErrorWorkflowStart = {
 	callerContext: { hostMode: 'error', projectId: 'project-of-failed' },
 	// Not the default, so a starter that ignores the host value fails the start test.
 	resolveErrorWorkflowOnFailure: true,
+	deadline: '2026-11-23T11:00:00.000Z',
 };
 
 function setup({
@@ -86,7 +89,7 @@ function setup({
 		clearErrorWorkflowDue: vi.fn(),
 	} as unknown as ExecutionStore;
 	const stepStore = {
-		loadFailedSteps: vi.fn().mockResolvedValue(failedSteps),
+		loadFailedGraphSteps: vi.fn().mockResolvedValue(failedSteps),
 	} as unknown as StepStore;
 	const startExecution = {
 		start: vi.fn().mockResolvedValue({ executionId: 'error-exec' }),
@@ -187,7 +190,7 @@ describe('ErrorWorkflowStarter', () => {
 		expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ hasParent: false }));
 	});
 
-	it('starts the error execution in production mode, with the link and the context the host returned', async () => {
+	it('starts the error execution in production mode, with the link, the context and the deadline the host returned', async () => {
 		const { starter, startExecution, executionStore } = setup();
 
 		expect(await starter.start('failed-exec')).toBe('started');
@@ -202,6 +205,7 @@ describe('ErrorWorkflowStarter', () => {
 			callerContext: { hostMode: 'error', projectId: 'project-of-failed' },
 			errorSource: { executionId: 'failed-exec', workflowId: 'wf-failed' },
 			resolveErrorWorkflowOnFailure: true,
+			deadline: '2026-11-23T11:00:00.000Z',
 		});
 		// The start clears the marker in its own transaction.
 		expect(executionStore.clearErrorWorkflowDue).not.toHaveBeenCalled();

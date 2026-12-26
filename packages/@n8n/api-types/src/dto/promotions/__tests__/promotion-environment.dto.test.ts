@@ -40,6 +40,7 @@ const publicEnvironment = {
 	scope: 'instance' as const,
 	remote,
 	provider: publicProvider,
+	projects: [],
 	createdAt: timestamp,
 	updatedAt: timestamp,
 };

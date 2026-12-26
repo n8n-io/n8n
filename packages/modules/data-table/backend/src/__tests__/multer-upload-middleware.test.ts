@@ -9,8 +9,8 @@ import multer from 'multer';
 vi.mock('../data-table-size-validator.service', () => ({
 	DataTableSizeValidator: class {},
 }));
-vi.mock('../data-table.repository', () => ({
-	DataTableRepository: class {},
+vi.mock('../data-table-storage.service', () => ({
+	DataTableStorageService: class {},
 }));
 vi.mock('fs/promises', () => ({
 	mkdir: vi.fn().mockResolvedValue(undefined),
@@ -36,7 +36,7 @@ vi.mock('multer', () => {
 import { BadRequestError } from '@n8n/errors';
 
 import type { DataTableSizeValidator } from '../data-table-size-validator.service';
-import type { DataTableRepository } from '../data-table.repository';
+import type { DataTableStorageService } from '../data-table-storage.service';
 import { MulterUploadMiddleware } from '../multer-upload-middleware';
 import type { AuthenticatedRequestWithFile } from '../types';
 
@@ -59,16 +59,16 @@ const buildMiddleware = (opts: { uploadMaxFileSize?: number } = {}) => {
 	} as GlobalConfig;
 
 	const sizeValidator = mock<DataTableSizeValidator>();
-	const dataTableRepository = mock<DataTableRepository>();
+	const dataTableStorageService = mock<DataTableStorageService>();
 	const logger = mock<Logger>();
 
 	const middleware = new MulterUploadMiddleware(
 		globalConfig,
 		sizeValidator,
-		dataTableRepository,
+		dataTableStorageService,
 		logger,
 	);
-	return { middleware, sizeValidator, dataTableRepository, logger };
+	return { middleware, sizeValidator, dataTableStorageService, logger };
 };
 
 const stubUploadDir = (files: Array<{ name: string; size: number }>) => {

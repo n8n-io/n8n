@@ -64,7 +64,7 @@ export class FavoritesService {
 	) {}
 
 	async getEnrichedFavorites(user: User) {
-		const favorites = await this.userFavoriteRepository.findByUser(user.id);
+		const favorites = await this.userFavoriteRepository.findByUser(user.id, {});
 		if (favorites.length === 0) return [];
 
 		const ids = {
@@ -214,19 +214,21 @@ export class FavoritesService {
 		await this.assertResourceAccessible(user, resourceId, resourceType);
 
 		const userId = user.id;
-		const existing = await this.userFavoriteRepository.findOne({
-			where: { userId, resourceId, resourceType },
-		});
+		const existing = await this.userFavoriteRepository.findByUserAndResource(
+			userId,
+			resourceId,
+			resourceType,
+			{},
+		);
 
 		if (existing) return existing;
 
-		const count = await this.userFavoriteRepository.count({ where: { userId } });
+		const count = await this.userFavoriteRepository.countByUser(userId, {});
 		if (count >= this.MAX_FAVORITES) {
 			throw new BadRequestError(`Favorites limit of ${this.MAX_FAVORITES} reached`);
 		}
 
-		const favorite = this.userFavoriteRepository.create({ userId, resourceId, resourceType });
-		return await this.userFavoriteRepository.save(favorite);
+		return await this.userFavoriteRepository.createFavorite(userId, resourceId, resourceType, {});
 	}
 
 	private async assertResourceAccessible(
@@ -304,25 +306,28 @@ export class FavoritesService {
 	}
 
 	async removeFavorite(userId: string, resourceId: string, resourceType: FavoriteResourceType) {
-		const favorite = await this.userFavoriteRepository.findOne({
-			where: { userId, resourceId, resourceType },
-		});
+		const favorite = await this.userFavoriteRepository.findByUserAndResource(
+			userId,
+			resourceId,
+			resourceType,
+			{},
+		);
 
 		if (!favorite) {
 			throw new NotFoundError('Favorite not found');
 		}
 
-		await this.userFavoriteRepository.remove(favorite);
+		await this.userFavoriteRepository.removeFavorite(favorite, {});
 	}
 
 	async deleteByResource(resourceId: string, resourceType: FavoriteResourceType): Promise<void> {
-		await this.userFavoriteRepository.deleteByResourceId(resourceId, resourceType);
+		await this.userFavoriteRepository.deleteByResourceId(resourceId, resourceType, {});
 	}
 
 	async deleteByResourceIds(
 		resourceIds: string[],
 		resourceType: FavoriteResourceType,
 	): Promise<void> {
-		await this.userFavoriteRepository.deleteByResourceIds(resourceIds, resourceType);
+		await this.userFavoriteRepository.deleteByResourceIds(resourceIds, resourceType, {});
 	}
 }

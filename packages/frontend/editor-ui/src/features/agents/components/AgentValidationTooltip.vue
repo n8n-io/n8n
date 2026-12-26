@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import type { AgentCapabilityKind, AgentConfigValidationIssue } from '@n8n/api-types';
 import { N8nTooltip } from '@n8n/design-system';
+import type { N8nTooltipProps } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, inject } from 'vue';
 import { AGENT_BUILDER_STANDALONE_KEY } from './agentBuilderInjectionKeys';
 
 import {
 	getAgentValidationIssueInterpolation,
+	isHttpRequestUrlValidationIssue,
 	resolveAgentValidationIssueMessageKey,
-} from '../utils/agentValidationIssueMessages';
+} from '@/features/agents/utils/agentValidationIssueMessages';
 import { isWarningIssue, skillWorkflowIdOfIssue } from '../utils/validationIssues';
 
 const props = withDefaults(
@@ -17,8 +19,9 @@ const props = withDefaults(
 		fallback: string;
 		action: 'publish' | 'preview';
 		issues?: AgentConfigValidationIssue[];
+		placement?: N8nTooltipProps['placement'];
 	}>(),
-	{ issues: () => [] },
+	{ issues: () => [], placement: 'top' },
 );
 
 const standaloneBuilder = inject(AGENT_BUILDER_STANDALONE_KEY, false);
@@ -31,6 +34,8 @@ const PREVIEW_REASON_SPECIFIC_KEYS: Record<string, BaseTextKey> = {
 	no_supported_trigger:
 		'agents.builder.preview.issue.tool.workflow.noSupportedTrigger' as BaseTextKey,
 	restricted_by_inline_tool: 'agents.builder.preview.issue.restrictedByInlineTool' as BaseTextKey,
+	chat_model_node_not_installed:
+		'agents.builder.preview.issue.agent.credential.chatModelNodeNotInstalled',
 };
 
 const PUBLISH_REASON_SPECIFIC_KEYS: Record<string, BaseTextKey> = {
@@ -41,6 +46,7 @@ const PUBLISH_REASON_SPECIFIC_KEYS: Record<string, BaseTextKey> = {
 	azure_classic_endpoint:
 		'agents.publish.issue.agent.credential.azureClassicEndpoint' as BaseTextKey,
 	restricted_by_inline_tool: 'agents.publish.issue.restrictedByInlineTool' as BaseTextKey,
+	chat_model_node_not_installed: 'agents.publish.issue.agent.credential.chatModelNodeNotInstalled',
 };
 
 const CORE_PATH_KEYS: Record<string, BaseTextKey> = {
@@ -161,7 +167,7 @@ function isPreviewIssue(issue: AgentConfigValidationIssue): boolean {
 	if (isWarningIssue(issue) || skillWorkflowIdOfIssue(issue)) return false;
 
 	// Fixed URLs are required for publishing, but the draft preview can still run.
-	return !(issue.code === 'invalid_value' && issue.path.endsWith('.node.nodeParameters.url'));
+	return !isHttpRequestUrlValidationIssue(issue);
 }
 
 function capabilityLabel(issue: AgentConfigValidationIssue): string {
@@ -177,7 +183,8 @@ function previewPathKey(issue: AgentConfigValidationIssue): string | undefined {
 	if (
 		issue.capability.kind === 'tool' &&
 		issue.capability.toolType === 'node' &&
-		issue.path.endsWith('.node.nodeParameters.url')
+		(issue.path.endsWith('.node.nodeParameters.url') ||
+			issue.path.endsWith('.node.nodeParameters.baseUrl'))
 	) {
 		return `tool.node.url.${issue.code}`;
 	}
@@ -280,6 +287,7 @@ const overflowLabel = computed(() =>
 	<N8nTooltip
 		as-child
 		:disabled="props.disabled"
+		:placement="props.placement"
 		:content="props.fallback"
 		:content-class="$style.tooltip"
 	>

@@ -486,3 +486,44 @@ describe('AgentSessionTimelineHeader menu', () => {
 		expect(wrapper.emitted('delete-session')).toBeUndefined();
 	});
 });
+
+describe('AgentSessionTimelineHeader gold case', () => {
+	const goldCaseItem = (wrapper: ReturnType<typeof mountHeader>) =>
+		(
+			wrapper.getComponent(
+				'[data-testid="agent-session-timeline-more-menu"]',
+			) as DropdownStubWrapper
+		).vm.items.find((item) => item.id === 'gold-case');
+
+	it('shows no gold case button or menu item without a gold case state', () => {
+		const wrapper = mountHeader({ hasSession: true });
+
+		expect(wrapper.find('[data-test-id="agent-gold-case-toggle"]').exists()).toBe(false);
+		expect(goldCaseItem(wrapper)).toBeUndefined();
+	});
+
+	it.each([
+		{ goldCaseState: 'gold', label: 'agentSessions.example.action.remove' },
+		{ goldCaseState: 'rejected', label: 'agentSessions.example.action.mark' },
+		{ goldCaseState: 'empty', label: 'agentSessions.example.action.mark' },
+	] as const)(
+		'shows the gold case only in the menu for $goldCaseState',
+		({ goldCaseState, label }) => {
+			const wrapper = mountHeader({ hasSession: true, goldCaseState });
+
+			expect(wrapper.find('[data-test-id="agent-gold-case-toggle"]').exists()).toBe(false);
+			expect(goldCaseItem(wrapper)).toEqual(expect.objectContaining({ label, disabled: false }));
+		},
+	);
+
+	it('emits gold-case-toggle when the menu item is selected', () => {
+		const wrapper = mountHeader({ hasSession: true, goldCaseState: 'empty' });
+		const menu = wrapper.getComponent(
+			'[data-testid="agent-session-timeline-more-menu"]',
+		) as DropdownStubWrapper;
+
+		menu.vm.$emit('select', 'gold-case');
+
+		expect(wrapper.emitted('gold-case-toggle')).toHaveLength(1);
+	});
+});

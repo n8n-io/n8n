@@ -5,14 +5,16 @@ import {
 	N8nDialogBody,
 	N8nDialogDescription,
 	N8nLink,
-	N8nLoading,
 	N8nText,
 } from '@n8n/design-system';
-import { useI18n } from '@n8n/i18n';
+import { N8nLoading } from '@n8n/design-system/legacy';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { staticRolesWithScope } from '@n8n/permissions';
 import type { IUserResponse, Project } from '@n8n/rest-api-client';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { useUsersStore } from '@n8n/stores/users.store';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref, watch } from 'vue';
 
 import {
@@ -24,24 +26,34 @@ import {
 } from '../type-availability-policies.constants';
 import { useCloseOnEscape } from '../composables/useCloseOnEscape';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
+import {
+	TELEMETRY_POLICY_KIND,
+	type RestrictedTypeSurface,
+} from '../type-availability-policies.telemetry';
 
 const {
 	typeName,
 	kind = 'node',
 	audience,
 	project,
+	telemetrySource,
 } = defineProps<{
-	/** Several names switch to copy that does not assume one node or one credential type. */
-	typeName: string | string[];
+	/**
+	 * Several names switch to copy that does not assume one node or one credential type.
+	 * No name switches to copy that names no type.
+	 */
+	typeName?: string | string[];
 	kind?: RestrictedTypeKind;
 	audience: ContactAudience;
 	/** Whose project admins to list. Defaults to the open project. */
 	project?: Project | null;
+	telemetrySource: RestrictedTypeSurface;
 }>();
 
 const open = defineModel<boolean>('open', { default: false });
 
 const i18n = useI18n();
+const telemetry = useTelemetry();
 const usersStore = useUsersStore();
 const rolesStore = useRolesStore();
 const policiesStore = useTypeAvailabilityPoliciesStore();
@@ -49,17 +61,24 @@ const policiesStore = useTypeAvailabilityPoliciesStore();
 const isLoading = ref(false);
 let lookupId = 0;
 
-const typeNames = computed(() => (Array.isArray(typeName) ? typeName : [typeName]));
-const isSeveral = computed(() => typeNames.value.length > 1);
+const typeNames = computed(() => (typeName === undefined ? [] : [typeName].flat()));
 const typeLabel = computed(() => typeNames.value.join(', '));
 
+/** The copy for the request: no type, several types, or one type of `kind`. */
+const variant = computed(() => {
+	if (typeNames.value.length === 0) return 'general';
+	return typeNames.value.length > 1 ? 'several' : kind;
+});
+
+const MAIL_SUBJECT: Record<RestrictedTypeKind | 'several' | 'general', BaseTextKey> = {
+	general: 'typeAvailabilityPolicies.contactAdmin.general.mailSubject',
+	several: 'typeAvailabilityPolicies.contactAdmin.several.mailSubject',
+	node: RESTRICTED_TYPE_COPY.node.mailSubject,
+	credential: RESTRICTED_TYPE_COPY.credential.mailSubject,
+};
+
 const mailSubject = computed(() =>
-	i18n.baseText(
-		isSeveral.value
-			? 'typeAvailabilityPolicies.contactAdmin.several.mailSubject'
-			: RESTRICTED_TYPE_COPY[kind].mailSubject,
-		{ interpolate: { nodeType: typeLabel.value } },
-	),
+	i18n.baseText(MAIL_SUBJECT[variant.value], { interpolate: { nodeType: typeLabel.value } }),
 );
 
 type Admin = Pick<IUserResponse, 'id' | 'firstName' | 'lastName'> & { email: string };
@@ -113,15 +132,33 @@ const admins = computed(() => {
 
 const copy = computed(() => CONTACT_DIALOG_COPY[listedAudience.value]);
 const description = computed(() =>
-	i18n.baseText(copy.value.description[isSeveral.value ? 'several' : kind], {
+	i18n.baseText(copy.value.description[variant.value], {
 		interpolate: { nodeType: typeLabel.value },
 	}),
 );
 
 watch(
 	open,
-	async (isOpen) => {
-		if (!isOpen || audience === 'project') return;
+	(isOpen) => {
+		if (!isOpen) return;
+		telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_CONTACT_ADMIN_DIALOG, {
+			kind: TELEMETRY_POLICY_KIND[kind],
+			audience: listedAudience.value,
+			source: telemetrySource,
+			restricted_type_count: typeNames.value.length,
+		});
+	},
+	{ immediate: true },
+);
+
+watch(
+	() => open.value && audience !== 'project',
+	async (needsInstanceAdmins) => {
+		if (!needsInstanceAdmins) {
+			lookupId++;
+			isLoading.value = false;
+			return;
+		}
 
 		// A reopen can start a second lookup before the first resolves; only the latest one ends loading.
 		const id = ++lookupId;
@@ -137,6 +174,15 @@ watch(
 );
 
 useCloseOnEscape(open, () => (open.value = false));
+
+function onAdminEmailClick() {
+	telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_CLICKED_ADMIN_EMAIL, {
+		kind: TELEMETRY_POLICY_KIND[kind],
+		audience: listedAudience.value,
+		source: telemetrySource,
+		admin_count: admins.value.length,
+	});
+}
 
 function mailtoHref(email: string): string {
 	return `mailto:${email}?subject=${encodeURIComponent(mailSubject.value)}`;
@@ -159,7 +205,12 @@ function mailtoHref(email: string): string {
 					<N8nAvatar :first-name="admin.firstName" :last-name="admin.lastName" size="small" />
 					<div :class="$style.identity">
 						<N8nText size="medium" color="text-dark">{{ displayName(admin) }}</N8nText>
-						<N8nLink :to="mailtoHref(admin.email)" size="small" theme="text">
+						<N8nLink
+							:to="mailtoHref(admin.email)"
+							size="small"
+							theme="text"
+							@click="onAdminEmailClick"
+						>
 							{{ admin.email }}
 						</N8nLink>
 					</div>

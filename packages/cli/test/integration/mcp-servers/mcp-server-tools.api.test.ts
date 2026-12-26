@@ -32,6 +32,7 @@ import type { INode } from 'n8n-workflow';
 import { v7 as uuidv7 } from 'uuid';
 
 import { createExecution } from '../shared/db/executions';
+import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createMember, createOwner } from '../shared/db/users';
 import * as utils from '../shared/utils/';
 
@@ -268,7 +269,10 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools', () => {
 		expect(emit).toHaveBeenCalledWith('mcp-server-tool-added', {
 			serverId,
 			userId: editor.id,
+			toolId: expect.any(String),
 			toolKind: 'workflow',
+			draftSource: 'defaults',
+			workflowTrigger: 'executeWorkflow',
 			source: 'ui',
 		});
 		emit.mockRestore();
@@ -1041,5 +1045,292 @@ describe('access', () => {
 			.delete(`${base(serverId)}/tools/${toolId}`)
 			.expect(404);
 		expect((await findMcpServerTools(serverId)).length).toBe(1);
+	});
+});
+
+describe('Workflows with other supported triggers', () => {
+	const WEBHOOK_TRIGGER: INode = {
+		id: 'webhook',
+		name: 'Webhook',
+		type: 'n8n-nodes-base.webhook',
+		typeVersion: 2,
+		position: [0, 0],
+		parameters: { path: 'leads', httpMethod: 'POST' },
+	};
+	const FORM_TRIGGER: INode = {
+		id: 'form-trigger',
+		name: 'On form submission',
+		type: 'n8n-nodes-base.formTrigger',
+		typeVersion: 2.5,
+		position: [0, 0],
+		parameters: {
+			formFields: {
+				values: [
+					{ fieldLabel: 'Lead name', fieldName: 'lead_name', fieldType: 'text' },
+					{ fieldLabel: 'Budget', fieldType: 'number' },
+				],
+			},
+		},
+	};
+	const CHAT_TRIGGER: INode = {
+		id: 'chat-trigger',
+		name: 'Chat Trigger',
+		type: '@n8n/n8n-nodes-langchain.chatTrigger',
+		typeVersion: 1.4,
+		position: [0, 0],
+		parameters: {},
+	};
+	const SCHEDULE_TRIGGER: INode = {
+		id: 'schedule-trigger',
+		name: 'Schedule Trigger',
+		type: 'n8n-nodes-base.scheduleTrigger',
+		typeVersion: 1.3,
+		position: [0, 0],
+		parameters: {},
+	};
+
+	it('lists Webhook, Form Trigger, Chat Trigger, and Schedule Trigger workflows as available candidates', async () => {
+		const serverId = await createServer();
+		const webhookWf = await createActiveWorkflow(
+			{ name: 'Webhook ingest', nodes: [WEBHOOK_TRIGGER], connections: {} },
+			project,
+		);
+		const formWf = await createActiveWorkflow(
+			{ name: 'Lead form', nodes: [FORM_TRIGGER], connections: {} },
+			project,
+		);
+		const chatWf = await createActiveWorkflow(
+			{ name: 'Support chat', nodes: [CHAT_TRIGGER], connections: {} },
+			project,
+		);
+		const scheduleWf = await createActiveWorkflow(
+			{ name: 'Daily digest', nodes: [SCHEDULE_TRIGGER], connections: {} },
+			project,
+		);
+		const multiPageFormWf = await createActiveWorkflow(
+			{
+				name: 'Multi-page form',
+				nodes: [FORM_TRIGGER, FORM],
+				connections: {
+					'On form submission': { main: [[{ node: 'Form', type: 'main', index: 0 }]] },
+				},
+			},
+			project,
+		);
+		const respondToChatWf = await createActiveWorkflow(
+			{
+				name: 'Interactive chat',
+				nodes: [
+					{ ...CHAT_TRIGGER, parameters: { options: { responseMode: 'responseNodes' } } },
+					{
+						id: 'respond-chat',
+						name: 'Respond to Chat',
+						type: '@n8n/n8n-nodes-langchain.chat',
+						typeVersion: 1.3,
+						position: [200, 0],
+						parameters: {},
+					},
+				],
+				connections: {
+					'Chat Trigger': { main: [[{ node: 'Respond to Chat', type: 'main', index: 0 }]] },
+				},
+			},
+			project,
+		);
+
+		const response = await testServer
+			.authAgentFor(editor)
+			.get(`${base(serverId)}/tool-candidates`)
+			.expect(200);
+
+		const candidates: McpServerToolCandidate[] = response.body.data;
+		expect(candidates).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ workflowId: webhookWf.id, reason: null }),
+				expect.objectContaining({ workflowId: formWf.id, reason: null }),
+				expect.objectContaining({ workflowId: chatWf.id, reason: null }),
+				expect.objectContaining({ workflowId: scheduleWf.id, reason: null }),
+				expect.objectContaining({ workflowId: multiPageFormWf.id, reason: 'incompatible_nodes' }),
+				expect.objectContaining({ workflowId: respondToChatWf.id, reason: 'incompatible_nodes' }),
+			]),
+		);
+	});
+
+	it('adds workflows with other triggers, inspects their inputs, and saves input settings', async () => {
+		const serverId = await createServer();
+		const webhookWf = await createActiveWorkflow(
+			{ name: 'Webhook ingest', nodes: [WEBHOOK_TRIGGER], connections: {} },
+			project,
+		);
+		const formWf = await createActiveWorkflow(
+			{ name: 'Lead form', nodes: [FORM_TRIGGER], connections: {} },
+			project,
+		);
+		const chatWf = await createActiveWorkflow(
+			{ name: 'Support chat', nodes: [CHAT_TRIGGER], connections: {} },
+			project,
+		);
+		const scheduleWf = await createActiveWorkflow(
+			{ name: 'Daily digest', nodes: [SCHEDULE_TRIGGER], connections: {} },
+			project,
+		);
+
+		const added = await testServer
+			.authAgentFor(editor)
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [webhookWf.id, formWf.id, chatWf.id, scheduleWf.id] })
+			.expect(200);
+
+		const tools: McpServerToolResponse[] = added.body.data;
+		expect(tools.map((t) => [t.toolName, t.brokenReason])).toEqual([
+			['webhook_ingest', null],
+			['lead_form', null],
+			['support_chat', null],
+			['daily_digest', null],
+		]);
+
+		const [webhookTool, formTool, chatTool, scheduleTool] = tools;
+
+		const webhookDetail: McpServerToolDetailResponse = (
+			await testServer
+				.authAgentFor(editor)
+				.get(`${base(serverId)}/tools/${webhookTool.id}`)
+				.expect(200)
+		).body.data;
+		expect(webhookDetail.inputs.map((f) => [f.name, f.type])).toEqual([
+			['body', 'any'],
+			['query', 'object'],
+			['headers', 'object'],
+		]);
+
+		// Pin headers to a fixed object and mark body as required on the webhook tool.
+		await testServer
+			.authAgentFor(editor)
+			.patch(`${base(serverId)}/tools/${webhookTool.id}`)
+			.send({
+				inputs: {
+					body: { mode: 'ai', description: 'Lead payload.', required: true },
+					headers: { mode: 'fixed', value: { 'x-source': 'mcp' } },
+				},
+			})
+			.expect(200);
+
+		const formDetail: McpServerToolDetailResponse = (
+			await testServer
+				.authAgentFor(editor)
+				.get(`${base(serverId)}/tools/${formTool.id}`)
+				.expect(200)
+		).body.data;
+		expect(formDetail.inputs.map((f) => [f.name, f.type])).toEqual([
+			['lead_name', 'string'],
+			['Budget', 'number'],
+		]);
+
+		const chatDetail: McpServerToolDetailResponse = (
+			await testServer
+				.authAgentFor(editor)
+				.get(`${base(serverId)}/tools/${chatTool.id}`)
+				.expect(200)
+		).body.data;
+		expect(chatDetail.inputs.map((f) => [f.name, f.type])).toEqual([
+			['chatInput', 'string'],
+			['sessionId', 'string'],
+		]);
+
+		const scheduleDetail: McpServerToolDetailResponse = (
+			await testServer
+				.authAgentFor(editor)
+				.get(`${base(serverId)}/tools/${scheduleTool.id}`)
+				.expect(200)
+		).body.data;
+		expect(scheduleDetail.inputs).toEqual([]);
+	});
+});
+
+describe('workflow tool route permissions', () => {
+	it.each([
+		['without workflow scopes', ['mcpServer:read', 'mcpServer:update'] as const],
+		[
+			'without workflow:execute',
+			['mcpServer:read', 'mcpServer:update', 'workflow:list', 'workflow:read'] as const,
+		],
+		[
+			'without workflow:read',
+			['mcpServer:read', 'mcpServer:update', 'workflow:list', 'workflow:execute'] as const,
+		],
+		[
+			'without workflow:list',
+			['mcpServer:read', 'mcpServer:update', 'workflow:read', 'workflow:execute'] as const,
+		],
+	])(
+		'returns 403 for workflow tool endpoints when a custom role has mcpServer:update %s',
+		async (_label, scopeSlugs) => {
+			const serverId = await createServer();
+			const workflow = await createToolWorkflow('Project workflow');
+			const existingTool = await createMcpServerTool({
+				serverId,
+				targetId: workflow.id,
+				toolName: 'existing_tool',
+				description: 'Initial description',
+			});
+			const otherWorkflow = await createToolWorkflow('Another workflow');
+
+			const role = await createCustomRoleWithScopeSlugs([...scopeSlugs], { roleType: 'project' });
+			const customUser = await createMember();
+			await linkUserToProject(customUser, project, role.slug);
+
+			const agent = testServer.authAgentFor(customUser);
+
+			await agent.get(`${base(serverId)}/tool-candidates`).expect(403);
+			await agent
+				.post(`${base(serverId)}/tools`)
+				.send({ workflowIds: [otherWorkflow.id] })
+				.expect(403);
+			await agent
+				.post(`${base(serverId)}/tool-draft`)
+				.send({ workflowId: otherWorkflow.id })
+				.expect(403);
+			await agent
+				.post(`${base(serverId)}/tools/${existingTool.id}/draft`)
+				.send({})
+				.expect(403);
+			await agent
+				.patch(`${base(serverId)}/tools/${existingTool.id}`)
+				.send({ inputs: { email: { mode: 'fixed', value: 'user@example.com' } } })
+				.expect(403);
+
+			// Text edits on existing tools remain governed by mcpServer:update.
+			await agent
+				.patch(`${base(serverId)}/tools/${existingTool.id}`)
+				.send({ description: 'Updated description' })
+				.expect(200);
+
+			const tools = await findMcpServerTools(serverId);
+			expect(tools.map((t) => t.targetId)).toEqual([workflow.id]);
+		},
+	);
+
+	it('allows workflow tool endpoints when a custom role has mcpServer:update and workflow list, read, and execute', async () => {
+		const serverId = await createServer();
+		const workflow = await createToolWorkflow('Project workflow');
+		const role = await createCustomRoleWithScopeSlugs(
+			['mcpServer:read', 'mcpServer:update', 'workflow:list', 'workflow:read', 'workflow:execute'],
+			{ roleType: 'project' },
+		);
+		const customUser = await createMember();
+		await linkUserToProject(customUser, project, role.slug);
+
+		const agent = testServer.authAgentFor(customUser);
+
+		const candidates = await agent.get(`${base(serverId)}/tool-candidates`).expect(200);
+		expect(candidates.body.data).toEqual(
+			expect.arrayContaining([expect.objectContaining({ workflowId: workflow.id, reason: null })]),
+		);
+
+		const added = await agent
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [workflow.id] })
+			.expect(200);
+		expect(added.body.data).toHaveLength(1);
 	});
 });

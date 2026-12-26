@@ -6,8 +6,10 @@ import {
 	type AgentImportPlan,
 	type AgentPlanItem,
 } from '@/modules/n8n-packages/entities/agent/agent-import.types';
-import type { SharedSkillWrite } from '@/modules/n8n-packages/entities/skill/skill-import.types';
-import { requiredSharedSkillScopes } from '@/modules/n8n-packages/engine/import-gates';
+import {
+	requiredSkillSelectionScopes,
+	type SkillSelectionPlan,
+} from '@/modules/n8n-packages/entities/skill/skill-import.types';
 
 import { resolvePublicApiRoutes, scopesInRequirement } from '../../public-api-route-resolver';
 
@@ -32,11 +34,15 @@ describe('Public API scope parity', () => {
 			}),
 		);
 		for (const scope of plannedScopes) consumed.add(scope);
-		const createAndUpdate = [
-			{ base: undefined },
-			{ base: { skillHash: 'hash', versionId: 'version' } },
-		] as SharedSkillWrite[];
-		for (const scope of requiredSharedSkillScopes([{ shared: createAndUpdate }])) {
+		const items = [null, 'version'].map((expectedVersionId) =>
+			mock<NonNullable<SkillSelectionPlan['snapshots']>['items'][number]>({
+				input: mock({ expectedVersionId }),
+				preview: mock({ addedSnapshots: [mock()] }),
+			}),
+		);
+		for (const scope of requiredSkillSelectionScopes(
+			mock<SkillSelectionPlan>({ removals: [mock()], snapshots: mock({ items }) }),
+		)) {
 			consumed.add(scope);
 		}
 		const declared = new Set<string>();

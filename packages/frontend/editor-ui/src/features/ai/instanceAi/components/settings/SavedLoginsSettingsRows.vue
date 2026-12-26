@@ -4,11 +4,13 @@ import { onBeforeRouteLeave } from 'vue-router';
 import { instanceAiSavedLoginsModeSchema, type InstanceAiSavedLoginsMode } from '@n8n/api-types';
 import {
 	N8nButton,
+	N8nExternalLink,
 	N8nInput,
-	N8nOption,
-	N8nSelect,
+	N8nPreviewBadge,
+	N8nSelect2,
 	N8nSettingsRow,
 	N8nText,
+	type SelectValue,
 } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -25,12 +27,28 @@ const i18n = useI18n();
 const message = useMessage();
 const store = useInstanceAiSettingsStore();
 
+const SAVED_LOGINS_DOCS_URL =
+	'https://docs.n8n.io/build/ways-of-building-workflows/n8n-assistant/virtual-browser#save-logins-for-later-tasks';
+
 const SAVED_LOGINS_MODE_LABEL: Record<InstanceAiSavedLoginsMode, BaseTextKey> = {
 	off: 'settings.n8nAgent.savedLogins.mode.off',
 	all: 'settings.n8nAgent.savedLogins.mode.all',
 	only: 'settings.n8nAgent.savedLogins.mode.only',
 	except: 'settings.n8nAgent.savedLogins.mode.except',
 };
+
+const savedLoginsItems = computed(() =>
+	instanceAiSavedLoginsModeSchema.options.map((mode) => ({
+		value: mode,
+		label: i18n.baseText(SAVED_LOGINS_MODE_LABEL[mode]),
+	})),
+);
+
+function onSavedLoginsSelect(value: SelectValue | undefined) {
+	if (typeof value !== 'string') return;
+	if (!(instanceAiSavedLoginsModeSchema.options as readonly string[]).includes(value)) return;
+	void handleSavedLoginsModeChange(value as InstanceAiSavedLoginsMode);
+}
 
 const savedLoginsMode = computed(
 	(): InstanceAiSavedLoginsMode => store.settings?.cloudBrowserSavedLoginsMode ?? 'off',
@@ -159,79 +177,90 @@ function invalidSitesMessage(error: unknown): string | undefined {
 </script>
 
 <template>
-	<!-- The row group hides only a direct last row's divider, so these rows set their own. -->
-	<div :class="$style.rows">
-		<N8nSettingsRow
-			:class="{ [$style.dim]: disabled }"
-			:show-divider="showSavedLoginSites"
-			:title="i18n.baseText('settings.n8nAgent.savedLogins.label')"
-			:description="i18n.baseText('settings.n8nAgent.savedLogins.description')"
-		>
-			<template #action>
-				<N8nSelect
-					:class="$style.modeSelect"
-					:model-value="savedLoginsMode"
-					size="small"
-					:disabled="store.isSaving || disabled"
-					:aria-label="i18n.baseText('settings.n8nAgent.savedLogins.label')"
-					data-test-id="n8n-agent-saved-logins-mode"
-					@update:model-value="handleSavedLoginsModeChange($event as InstanceAiSavedLoginsMode)"
+	<!-- No wrapper element: the row group draws dividers only between its direct child rows. -->
+	<N8nSettingsRow
+		:class="{ [$style.dim]: disabled }"
+		:title="i18n.baseText('settings.n8nAgent.savedLogins.label')"
+	>
+		<template #info>
+			<N8nText bold step="sm" color="text-dark">
+				{{ i18n.baseText('settings.n8nAgent.savedLogins.label') }}
+				<N8nPreviewBadge :class="$style.badge" />
+			</N8nText>
+			<N8nText step="sm" color="text-light">
+				{{ i18n.baseText('settings.n8nAgent.savedLogins.description') }}
+				<N8nExternalLink
+					:class="$style.docsLink"
+					inline
+					size="xsmall"
+					:href="SAVED_LOGINS_DOCS_URL"
 				>
-					<N8nOption
-						v-for="mode in instanceAiSavedLoginsModeSchema.options"
-						:key="mode"
-						:value="mode"
-						:label="i18n.baseText(SAVED_LOGINS_MODE_LABEL[mode])"
-					/>
-				</N8nSelect>
-			</template>
-		</N8nSettingsRow>
+					{{ i18n.baseText('generic.learnMore') }}
+				</N8nExternalLink>
+			</N8nText>
+		</template>
+		<template #action>
+			<N8nSelect2
+				:class="$style.modeSelect"
+				:model-value="savedLoginsMode"
+				:items="savedLoginsItems"
+				size="small"
+				:disabled="store.isSaving || disabled"
+				:aria-label="i18n.baseText('settings.n8nAgent.savedLogins.label')"
+				data-test-id="n8n-agent-saved-logins-mode"
+				@update:model-value="onSavedLoginsSelect"
+			/>
+		</template>
+	</N8nSettingsRow>
 
-		<N8nSettingsRow v-if="showSavedLoginSites" layout="custom" :show-divider="false">
-			<div :class="$style.sites">
-				<N8nText tag="label" for="n8n-agent-saved-login-sites" size="small" bold>
-					{{ savedLoginSitesLabel }}
+	<N8nSettingsRow v-if="showSavedLoginSites" layout="custom">
+		<div :class="$style.sites">
+			<N8nText tag="label" for="n8n-agent-saved-login-sites" size="small" bold>
+				{{ savedLoginSitesLabel }}
+			</N8nText>
+			<N8nInput
+				v-model="savedLoginSitesText"
+				type="textarea"
+				:rows="5"
+				:placeholder="i18n.baseText('settings.n8nAgent.savedLogins.sites.placeholder')"
+				id="n8n-agent-saved-login-sites"
+				:disabled="store.isSaving"
+				data-test-id="n8n-agent-saved-login-sites"
+			/>
+			<N8nText
+				v-if="savedLoginSitesError"
+				size="small"
+				color="danger"
+				data-test-id="n8n-agent-saved-login-sites-error"
+			>
+				{{ savedLoginSitesError }}
+			</N8nText>
+			<div :class="$style.sitesFooter">
+				<N8nText size="small" color="text-light">
+					{{ i18n.baseText('settings.n8nAgent.savedLogins.sites.hint') }}
 				</N8nText>
-				<N8nInput
-					v-model="savedLoginSitesText"
-					type="textarea"
-					:rows="5"
-					:placeholder="i18n.baseText('settings.n8nAgent.savedLogins.sites.placeholder')"
-					id="n8n-agent-saved-login-sites"
-					:disabled="store.isSaving"
-					data-test-id="n8n-agent-saved-login-sites"
-				/>
-				<N8nText
-					v-if="savedLoginSitesError"
+				<N8nButton
+					v-if="hasUnsavedLoginSites"
+					variant="solid"
 					size="small"
-					color="danger"
-					data-test-id="n8n-agent-saved-login-sites-error"
-				>
-					{{ savedLoginSitesError }}
-				</N8nText>
-				<div :class="$style.sitesFooter">
-					<N8nText size="small" color="text-light">
-						{{ i18n.baseText('settings.n8nAgent.savedLogins.sites.hint') }}
-					</N8nText>
-					<N8nButton
-						v-if="hasUnsavedLoginSites"
-						variant="solid"
-						size="small"
-						:label="i18n.baseText('generic.save')"
-						:disabled="store.isSaving"
-						data-test-id="n8n-agent-saved-login-sites-save"
-						@click="saveSavedLoginSites"
-					/>
-				</div>
+					:label="i18n.baseText('generic.save')"
+					:disabled="store.isSaving"
+					data-test-id="n8n-agent-saved-login-sites-save"
+					@click="saveSavedLoginSites"
+				/>
 			</div>
-		</N8nSettingsRow>
-	</div>
+		</div>
+	</N8nSettingsRow>
 </template>
 
 <style lang="scss" module>
-.rows {
-	display: flex;
-	flex-direction: column;
+.badge {
+	margin-inline-start: var(--spacing--4xs);
+}
+
+// Stays clickable when a dimmed row turns off pointer events.
+.docsLink {
+	pointer-events: auto;
 }
 
 .dim {

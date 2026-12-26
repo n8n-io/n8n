@@ -3,8 +3,10 @@ import { computed } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { DateTime } from 'luxon';
 import type { ApiKey } from '@n8n/api-types';
-import type { ActionDropdownItem, TableHeader, TableOptions } from '@n8n/design-system';
-import { N8nActionDropdown, N8nDataTableServer, N8nText } from '@n8n/design-system';
+import type { ActionDropdownItem } from '@n8n/design-system';
+import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
+import { N8nActionDropdown, N8nText } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
 
 import ApiKeyLabelCell from './ApiKeyLabelCell.vue';
 import ApiKeyOwnerCell from './ApiKeyOwnerCell.vue';
@@ -39,7 +41,7 @@ const emit = defineEmits<{
 }>();
 
 const tableOptions = defineModel<TableOptions>('tableOptions', {
-	default: () => ({}),
+	default: () => ({ page: 0, itemsPerPage: 10, sortBy: [] }),
 });
 
 const i18n = useI18n();

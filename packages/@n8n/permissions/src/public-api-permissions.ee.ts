@@ -27,12 +27,15 @@ export const OWNER_API_KEY_SCOPES: ApiKeyScope[] = [
 	'skill:read',
 	'skill:list',
 	'skill:create',
+	'skill:import',
+	'skill:export',
 	'skill:update',
 	'skill:delete',
 	'user:read',
 	'user:list',
 	'user:create',
 	'user:changeRole',
+	'user:changeLocale',
 	'user:delete',
 	'sourceControl:pull',
 	'sourceControl:push',
@@ -157,6 +160,8 @@ export const MEMBER_API_KEY_SCOPES: ApiKeyScope[] = [
 	'skill:read',
 	'skill:list',
 	'skill:create',
+	'skill:import',
+	'skill:export',
 	'skill:update',
 	'skill:delete',
 	'tag:create',
@@ -197,6 +202,7 @@ export const MEMBER_API_KEY_SCOPES: ApiKeyScope[] = [
 	'variable:list',
 	'variable:update',
 	'promotions:promote',
+	'promotions:apply',
 	'promotions:readReviews',
 	'dataTable:create',
 	'dataTable:read',
@@ -252,6 +258,8 @@ export const API_KEY_SCOPES_FOR_IMPLICIT_PERSONAL_PROJECT: ApiKeyScope[] = [
 	'skill:read',
 	'skill:list',
 	'skill:create',
+	'skill:import',
+	'skill:export',
 	'skill:update',
 	'skill:delete',
 	'workflowTags:update',
@@ -283,14 +291,15 @@ export const API_KEY_SCOPES_FOR_IMPLICIT_PERSONAL_PROJECT: ApiKeyScope[] = [
 	'credential:update',
 	'credential:move',
 	'credential:delete',
-	// Members hold these for team projects where they are editor or admin.
+	// Members hold these for their personal project and for team projects where they are editor or admin.
 	// The variables service checks the project role on every request.
 	'variable:create',
 	'variable:delete',
 	'variable:update',
-	// Each request checks the role in the target project. "Who can promote" decides which
-	// project roles hold the scope.
+	// Each request checks the role in the target project. Project admins and editors hold
+	// these scopes by default. A custom project role needs them added.
 	'promotions:promote',
+	'promotions:apply',
 	// Each request checks the role. The key reads the reviews that the Inbox of its owner shows.
 	'promotions:readReviews',
 	'dataTable:create',

@@ -80,10 +80,7 @@ export const createRenameDataTableColumnTool = (
 				structuredContent: output,
 			};
 		} catch (error) {
-			return trackAndReturnToolError(telemetry, telemetryPayload, error, (message) => ({
-				success: false,
-				message,
-			}));
+			return trackAndReturnToolError(telemetry, telemetryPayload, error);
 		}
 	},
 });

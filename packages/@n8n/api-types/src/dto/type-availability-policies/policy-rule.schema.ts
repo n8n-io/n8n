@@ -38,7 +38,7 @@ export function rejectDuplicates<Key extends string>(key: Key, label: string) {
 		for (const [index, item] of items.entries()) {
 			if (seen.has(item[key])) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: `Duplicate ${label}: ${item[key]}`,
 					path: [index, key],
 				});
@@ -56,7 +56,7 @@ const rejectDuplicateRuleIds = rejectDuplicates('id', 'rule id');
  * One rule, an ordered rule list, and the project-scope list that also rejects `delegate`, for
  * one kind's selectors. Both lists reject duplicate rule ids.
  */
-function ruleSchemasFor<Selector extends z.ZodTypeAny>(selector: Selector) {
+function ruleSchemasFor<Selector extends z.ZodType>(selector: Selector) {
 	const rule = z.object({ id: z.string().min(1), action: policyActionSchema, selector });
 	const nonDelegatingRule = rule.extend({ action: nonDelegatingPolicyActionSchema });
 

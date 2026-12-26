@@ -6,20 +6,16 @@ import type {
 	EngineCompatibilityReasonKind,
 } from './engineV2Check';
 
-/** The editor's own text for a reason: what isn't supported, and how to fix it. */
+/** The editor's text for a reason and an optional fix. */
 interface ReasonKeys {
 	reason: BaseTextKey;
-	fix: BaseTextKey;
+	fix?: BaseTextKey;
 	/** The name that both texts put in `{setting}`. */
 	setting?: BaseTextKey;
 }
 
-/**
- * The editor's own text for a code: one pair of keys, one pair for each `kind` when the code has
- * more than one meaning, or `null` to show the package's `message`. Use `null` when the
- * `message` carries details that a fixed text can't hold, such as a second node name or a count.
- */
-type ReasonText = ReasonKeys | Partial<Record<EngineCompatibilityReasonKind, ReasonKeys>> | null;
+/** Codes with more than one meaning have separate keys for each kind. */
+type ReasonText = ReasonKeys | Partial<Record<EngineCompatibilityReasonKind, ReasonKeys>>;
 
 const UNSUPPORTED_NODE: ReasonKeys = {
 	reason: 'engineV2Compatibility.reason.unsupportedNode',
@@ -36,16 +32,19 @@ function unsupportedNodeSetting(setting: BaseTextKey): ReasonKeys {
 }
 
 /**
- * Every code of the package has an entry, so the typecheck fails when the package adds a code.
- * A text says what the package's `message` says, without the node name, which the dialog shows.
- * When a package rule changes what its `message` says, change the text in the same PR, or use
- * `null`.
+ * A setting on a sub-node that engine v2 can't run yet. The node settings hide
+ * these settings on tools and chat models, so the user can't turn them off there.
  */
+function unsupportedSubNodeSetting(setting: BaseTextKey): ReasonKeys {
+	return {
+		reason: 'engineV2Compatibility.reason.nodeSetting',
+		fix: 'engineV2Compatibility.fix.subNodeSetting',
+		setting,
+	};
+}
+
+/** Translate every known code. The checker only supplies counts and other node names in English prose. */
 const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
-	ERROR_WORKFLOW: {
-		reason: 'engineV2Compatibility.reason.errorWorkflow',
-		fix: 'engineV2Compatibility.fix.errorWorkflow',
-	},
 	REDACTION_POLICY: {
 		reason: 'engineV2Compatibility.reason.redactionPolicy',
 		fix: 'engineV2Compatibility.fix.redactionPolicy',
@@ -62,6 +61,36 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 	AI_NODE: {
 		reason: 'engineV2Compatibility.reason.aiNode',
 		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_AGENT_VERSION: {
+		reason: 'engineV2Compatibility.reason.aiAgentVersion',
+		fix: 'engineV2Compatibility.fix.aiAgentVersion',
+	},
+	AI_MEMORY_NODE: {
+		reason: 'engineV2Compatibility.reason.aiMemoryNode',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_OUTPUT_PARSER: {
+		reason: 'engineV2Compatibility.reason.aiOutputParser',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_TOOL_NOT_SUPPORTED: {
+		reason: 'engineV2Compatibility.reason.aiToolNotSupported',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_WORKFLOW_TOOL: {
+		reason: 'engineV2Compatibility.reason.aiWorkflowTool',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_TOOL_ERROR_SETTING: {
+		reason: 'engineV2Compatibility.reason.aiToolErrorSetting',
+		fix: 'engineV2Compatibility.fix.subNodeSetting',
+	},
+	SUB_NODE_EXECUTE_ONCE: unsupportedSubNodeSetting('nodeSettings.executeOnce.displayName'),
+	SUB_NODE_RETRY_ON_FAIL: unsupportedSubNodeSetting('nodeSettings.retryOnFail.displayName'),
+	SUB_NODE_INVALID: {
+		reason: 'engineV2Compatibility.reason.subNodeInvalid',
+		fix: 'engineV2Compatibility.fix.subNodeInvalid',
 	},
 	COMMUNITY_NODE: {
 		reason: 'engineV2Compatibility.reason.communityNode',
@@ -82,8 +111,6 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 		fix: 'engineV2Compatibility.fix.continueErrorOutput',
 	},
 	RETRY_ON_FAIL: unsupportedNodeSetting('nodeSettings.retryOnFail.displayName'),
-	ALWAYS_OUTPUT_DATA: unsupportedNodeSetting('nodeSettings.alwaysOutputData.displayName'),
-	EXECUTE_ONCE: unsupportedNodeSetting('nodeSettings.executeOnce.displayName'),
 	MERGE_CHOOSE_BRANCH: {
 		reason: 'engineV2Compatibility.reason.mergeChooseBranch',
 		fix: 'engineV2Compatibility.fix.mergeChooseBranch',
@@ -92,7 +119,11 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 		reason: 'engineV2Compatibility.reason.mergeModeExpression',
 		fix: 'engineV2Compatibility.fix.mergeModeExpression',
 	},
-	SPLIT_IN_BATCHES_VERSION: null,
+	SPLIT_IN_BATCHES_VERSION: { reason: 'engineV2Compatibility.reason.splitInBatchesVersion' },
+	SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA: unsupportedNodeSetting(
+		'nodeSettings.alwaysOutputData.displayName',
+	),
+	SPLIT_IN_BATCHES_EXECUTE_ONCE: unsupportedNodeSetting('nodeSettings.executeOnce.displayName'),
 	SPLIT_IN_BATCHES_OPTIONS_EXPRESSION: {
 		reason: 'engineV2Compatibility.reason.splitInBatchesOptionsExpression',
 		fix: 'engineV2Compatibility.fix.splitInBatchesOptionsExpression',
@@ -111,7 +142,7 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 			fix: 'engineV2Compatibility.fix.splitInBatchesBatchSize.invalid',
 		},
 	},
-	NON_MAIN_CONNECTION: null,
+	NON_MAIN_CONNECTION: { reason: 'engineV2Compatibility.reason.nonMainConnection' },
 	SUB_WORKFLOW_FOR_EACH_ITEM: {
 		reason: 'engineV2Compatibility.reason.subWorkflowForEachItem',
 		fix: 'engineV2Compatibility.fix.subWorkflowForEachItem',
@@ -129,11 +160,14 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 		reason: 'engineV2Compatibility.reason.loopEnteredMidBody',
 		fix: 'engineV2Compatibility.fix.loopEnteredMidBody',
 	},
-	LOOP_MULTIPLE_ENTRIES: null,
-	LOOP_MULTIPLE_RETURNS: null,
-	NESTED_LOOP: null,
-	LOOP_EXITS_MID_BODY: null,
-	INPUT_SLOT_CONVERGENCE: null,
+	LOOP_MULTIPLE_ENTRIES: { reason: 'engineV2Compatibility.reason.loopMultipleEntries' },
+	LOOP_MULTIPLE_RETURNS: { reason: 'engineV2Compatibility.reason.loopMultipleReturns' },
+	NESTED_LOOP: { reason: 'engineV2Compatibility.reason.nestedLoop' },
+	LOOP_EXITS_MID_BODY: { reason: 'engineV2Compatibility.reason.loopExitsMidBody' },
+	INPUT_SLOT_CONVERGENCE: {
+		reason: 'engineV2Compatibility.reason.inputSlotConvergence',
+		fix: 'engineV2Compatibility.fix.inputSlotConvergence',
+	},
 	NODE_REACHED_ONLY_THROUGH_DISABLED_NODE: {
 		reason: 'engineV2Compatibility.reason.nodeReachedOnlyThroughDisabledNode',
 		fix: 'engineV2Compatibility.fix.nodeReachedOnlyThroughDisabledNode',
@@ -156,42 +190,41 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 	},
 };
 
-function isReasonKeys(text: NonNullable<ReasonText>): text is ReasonKeys {
-	return 'reason' in text;
-}
-
 function textKeys({ code, kind }: EngineCompatibilityReason): ReasonKeys | undefined {
-	// `?? null` covers a code from a newer package than this map knows.
-	const text = REASON_TEXT_KEYS[code] ?? null;
-	if (text === null) return undefined;
-	return isReasonKeys(text) ? text : text[kind];
+	const text = REASON_TEXT_KEYS[code];
+	if (!text) return undefined;
+	return 'reason' in text ? text : text[kind];
 }
 
-/**
- * The text of one reason, how to fix it, and the node name to show before it. A reason shown
- * with the package's `message` has no separate fix, because the `message` already gives the
- * advice. It gets no node name when the `message` already names the node.
- */
-export function describeCompatibilityReason(reason: EngineCompatibilityReason): {
-	nodeName?: string;
+type Finding = {
+	severity: EngineCompatibilityReason['severity'];
 	text: string;
 	fix?: string;
-} {
+};
+
+/** Use the package message only for a code or kind the editor does not know. */
+function describeCompatibilityReason(reason: EngineCompatibilityReason): Finding {
 	const keys = textKeys(reason);
-	if (!keys) {
-		const { nodeName, message } = reason;
-		return nodeName && !message.includes(`"${nodeName}"`)
-			? { nodeName, text: message }
-			: { text: message };
-	}
+	if (!keys) return { severity: reason.severity, text: reason.message };
 
 	const i18n = useI18n();
 	const options = keys.setting
 		? { interpolate: { setting: i18n.baseText(keys.setting) } }
 		: undefined;
 	return {
-		nodeName: reason.nodeName,
+		severity: reason.severity,
 		text: i18n.baseText(keys.reason, options),
-		fix: i18n.baseText(keys.fix, options),
+		fix: keys.fix ? i18n.baseText(keys.fix, options) : undefined,
 	};
+}
+
+/** Different inputs on one node can produce the same translated finding. */
+export function describeCompatibilityReasons(reasons: EngineCompatibilityReason[]): Finding[] {
+	const seen = new Set<string>();
+	return reasons.map(describeCompatibilityReason).filter(({ severity, text, fix }) => {
+		const key = JSON.stringify([severity, text, fix]);
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
 }

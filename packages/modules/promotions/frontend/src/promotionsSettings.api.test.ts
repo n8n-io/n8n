@@ -5,6 +5,9 @@ import {
 	fetchPromoteCheck,
 	fetchPromotionRepositories,
 	fetchPromotionBranches,
+	fetchPromotionApplyPackageProjects,
+	linkProjectToPromotionEnvironment,
+	unlinkProjectFromPromotionEnvironment,
 } from './promotionsSettings.api';
 import { blocked } from './__tests__/bindings.fixtures';
 
@@ -68,6 +71,47 @@ it('requests the check of an instance Promote with the encoded environment', asy
 		context,
 		'GET',
 		'/promotions/environments/environment%2Fone/promote/check',
+	);
+});
+
+it('links a project through the public API with encoded IDs', async () => {
+	const result = { projectId: 'project/one', environmentId: 'environment/one' };
+	const context = { baseUrl: '/custom/api/v2' };
+	vi.mocked(makePublicApiRequest).mockResolvedValue(result);
+
+	expect(await linkProjectToPromotionEnvironment(context, 'environment/one', 'project/one')).toBe(
+		result,
+	);
+	expect(makePublicApiRequest).toHaveBeenLastCalledWith(
+		context,
+		'POST',
+		'/promotions/environments/environment%2Fone/projects/project%2Fone',
+	);
+});
+
+it('unlinks a project through the public API with encoded IDs', async () => {
+	const context = { baseUrl: '/custom/api/v2' };
+	vi.mocked(makePublicApiRequest).mockResolvedValue(undefined);
+
+	await unlinkProjectFromPromotionEnvironment(context, 'environment/one', 'project/one');
+
+	expect(makePublicApiRequest).toHaveBeenLastCalledWith(
+		context,
+		'DELETE',
+		'/promotions/environments/environment%2Fone/projects/project%2Fone',
+	);
+});
+
+it('lists the package projects through the public API with an encoded ID', async () => {
+	const result = { environmentId: 'environment/one', git: null, data: [] };
+	const context = { baseUrl: '/custom/api/v2' };
+	vi.mocked(makePublicApiRequest).mockResolvedValue(result);
+
+	expect(await fetchPromotionApplyPackageProjects(context, 'environment/one')).toBe(result);
+	expect(makePublicApiRequest).toHaveBeenLastCalledWith(
+		context,
+		'GET',
+		'/promotions/environments/environment%2Fone/apply/package-projects',
 	);
 });
 

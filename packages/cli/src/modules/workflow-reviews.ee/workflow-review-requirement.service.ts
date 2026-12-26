@@ -1,4 +1,5 @@
 import type { WorkflowReviewRequirementLevel, WorkflowReviewsPolicy } from '@n8n/api-types';
+import type { Project } from '@n8n/db';
 import { ProjectWorkflowReviewSettingsRepository, SharedWorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 
@@ -31,10 +32,26 @@ export class WorkflowReviewRequirementService {
 		if (!effectivePolicy) return null;
 
 		const project = await this.sharedWorkflowRepository.getWorkflowOwningProject(workflowId);
+		return await this.getRequirementFor(effectivePolicy, project);
+	}
+
+	async getProjectReviewRequirement(
+		project: Pick<Project, 'id' | 'type'>,
+	): Promise<WorkflowReviewRequirementLevel | null> {
+		const policy = await this.featureGate.getAvailablePolicy();
+		if (!policy) return null;
+
+		return await this.getRequirementFor(policy, project);
+	}
+
+	private async getRequirementFor(
+		policy: WorkflowReviewsPolicy,
+		project: Pick<Project, 'id' | 'type'> | undefined,
+	): Promise<WorkflowReviewRequirementLevel | null> {
 		if (project?.type === 'personal') return null;
 
 		// An unknown owner counts as a team project, so the instance rule fails closed.
-		if (effectivePolicy.alwaysRequired === true) return 'instance';
+		if (policy.alwaysRequired === true) return 'instance';
 		if (!project) return null;
 
 		const { requiredByInstance, requiredByProject } =

@@ -1,0 +1,29 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - workflow-write-forbidden
+  sourceWorkflowId:
+    type: string
+  existingWorkflowId:
+    type: string
+    description: 'For `update`: the matched workflow on this instance.'
+  name:
+    type: string
+  projectId:
+    type: string
+    description: Project that the import writes the workflow into.
+  action:
+    type: string
+    enum:
+      - create
+      - update
+    description: 'The write that the project role does not allow: `create` needs `workflow:create`, and `update` needs `workflow:update`.'
+required:
+  - type
+  - sourceWorkflowId
+  - name
+  - projectId
+  - action
+description: A workflow that the import must create or update, but the caller's role in the target project does not allow it. Reported at plan time, so nothing is written.

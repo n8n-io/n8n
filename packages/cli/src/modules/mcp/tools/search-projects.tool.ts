@@ -1,7 +1,9 @@
 import type { LicenseState } from '@n8n/backend-common';
 import type { TelemetryProxy } from '@n8n/backend-services';
-import type { ProjectRepository, User } from '@n8n/db';
+import type { User } from '@n8n/db';
 import z from 'zod';
+
+import type { ProjectService } from '@/services/project.service.ee';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
@@ -57,11 +59,15 @@ const outputSchema = {
 		.describe(
 			'Guidance for picking a result. Present when the match is ambiguous — for example when no exact match was found but multiple partials were returned, or when team projects are not licensed on this instance. When present, follow it before calling create_workflow_from_code.',
 		),
+	error: z
+		.string()
+		.optional()
+		.describe('Error message if the search failed. Present only on failure.'),
 } satisfies z.ZodRawShape;
 
 export const createSearchProjectsTool = (
 	user: User,
-	projectRepository: ProjectRepository,
+	projectService: ProjectService,
 	licenseState: LicenseState,
 	telemetry: TelemetryProxy,
 ): ToolDefinition<typeof inputSchema> => ({
@@ -99,14 +105,14 @@ export const createSearchProjectsTool = (
 		try {
 			const effectiveLimit = Math.min(Math.max(1, limit), MAX_RESULTS);
 			const trimmedQuery = query?.trim();
-			const [[partialProjects, count], exactProjects] = await Promise.all([
-				projectRepository.getAccessibleProjectsAndCount(user.id, {
+			const [{ projects: partialProjects, count }, exactProjects] = await Promise.all([
+				projectService.getAccessibleProjectsAndCount(user, {
 					search: trimmedQuery,
 					type,
 					take: effectiveLimit,
 				}),
 				trimmedQuery
-					? projectRepository.getAccessibleProjectsByExactName(user.id, trimmedQuery, type)
+					? projectService.getAccessibleProjectsByExactName(user, trimmedQuery, type)
 					: Promise.resolve([]),
 			]);
 

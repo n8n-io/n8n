@@ -2,6 +2,7 @@ import { setN8nVersion } from '@n8n/backend-common';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { CustomFetch, HttpTransport, OutboundHttp } from '@n8n/backend-network';
 import type { User } from '@n8n/db';
+import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import { NotFoundError } from '@n8n/errors';
@@ -33,6 +34,7 @@ function makeThread(overrides: Partial<AgentExecutionThread> = {}): AgentExecuti
 		parentAgentId: null,
 		taskId: null,
 		taskVersionId: null,
+		testChat: false,
 		sessionNumber: 1,
 		totalPromptTokens: 12,
 		totalCompletionTokens: 8,
@@ -176,15 +178,16 @@ function setup(
 		outboundHttp,
 		agentExecutionService,
 		threadRepository,
+		mock<InstanceSettings>({ instanceId: 'instance-1' }),
 	);
 
 	return { service, agentExecutionService, threadRepository };
 }
 
-function setupSession(execution: AgentExecution) {
+function setupSession(execution: AgentExecution, thread = makeThread()) {
 	const result = setup();
 	result.agentExecutionService.getThreadDetail.mockResolvedValue({
-		thread: makeThread(),
+		thread,
 		executions: [execution],
 	});
 	result.threadRepository.findByParentThreadId.mockResolvedValue([]);
@@ -349,7 +352,13 @@ describe('AgentSessionLangSmithExportService', () => {
 		expect(JSON.stringify(firstRuns)).not.toContain('third-value');
 		expect(JSON.stringify(firstRuns)).not.toContain('deep-boundary-secret');
 		expect(JSON.stringify(firstRuns)).toContain('[REDACTED]');
-		expect(firstRuns[0].extra.metadata.n8nVersion).toBe('1.2.3');
+		expect(firstRuns[0].extra.metadata).toMatchObject({
+			n8nVersion: '1.2.3',
+			threadId: 'parent-thread',
+			thread_id: 'parent-thread',
+		});
+		expect(firstRuns.every((run) => run.extra.metadata.thread_id === 'parent-thread')).toBe(true);
+		expect(firstRuns[7].extra.metadata.threadId).toBe('child-thread');
 		expect(firstRuns[1].inputs.attachments).toEqual([
 			{ id: 'attachment-1', fileName: 'notes.txt', mimeType: 'text/plain', sizeBytes: 42 },
 		]);
@@ -363,6 +372,8 @@ describe('AgentSessionLangSmithExportService', () => {
 		});
 		expect(firstRuns[7].parent_run_id).toBe(firstRuns[6].id);
 		expect(firstRuns.every((run) => run.session_name === 'n8n-user-agents-debug')).toBe(true);
+		expect(firstRuns[0].tags).toBeUndefined();
+		expect(firstRuns[0].extra?.metadata).not.toHaveProperty('source');
 		expect(firstRuns.every((run) => !('project_name' in run))).toBe(true);
 
 		batchIngestRunsMock.mockClear();
@@ -381,6 +392,98 @@ describe('AgentSessionLangSmithExportService', () => {
 		);
 		const changedResult = await service.exportSession(input);
 		expect(changedResult.traceId).not.toBe(firstResult.traceId);
+	});
+
+	it.each([true, false])('writes isTestChat=%s to the root metadata', async (testChat) => {
+		const { service } = setupSession(makeExecution({ timeline: [] }), makeThread({ testChat }));
+
+		await service.exportSession(input);
+
+		expect(submittedRuns()[0].extra.metadata.isTestChat).toBe(testChat);
+	});
+
+	it('inherits isTestChat from the root thread on nested sub-agent sessions', async () => {
+		const { service, agentExecutionService, threadRepository } = setup();
+		const rootThread = makeThread({ testChat: true });
+		const childThread = makeThread({
+			id: 'child-thread',
+			agentId: 'child-agent',
+			agentName: 'Child Agent',
+			parentThreadId: 'parent-thread',
+			parentAgentId: 'parent-agent',
+			testChat: false,
+		});
+		const unmatchedChildThread = makeThread({
+			id: 'unmatched-child-thread',
+			agentId: 'unmatched-child-agent',
+			agentName: 'Unmatched Child Agent',
+			parentThreadId: 'parent-thread',
+			parentAgentId: 'parent-agent',
+			testChat: false,
+		});
+		const grandchildThread = makeThread({
+			id: 'grandchild-thread',
+			agentId: 'grandchild-agent',
+			agentName: 'Grandchild Agent',
+			parentThreadId: 'child-thread',
+			parentAgentId: 'child-agent',
+			testChat: false,
+		});
+		agentExecutionService.getThreadDetail.mockImplementation(async (threadId) => {
+			if (threadId === 'parent-thread') {
+				return { thread: rootThread, executions: [makeExecution()] };
+			}
+			if (threadId === 'child-thread') {
+				return {
+					thread: childThread,
+					executions: [
+						makeExecution({
+							id: 'child-execution',
+							threadId: 'child-thread',
+							timeline: [
+								{
+									type: 'tool-call',
+									kind: 'tool',
+									name: 'delegate_subagent',
+									toolCallId: 'nested-child',
+									input: { task: 'Nested research' },
+									output: { threadId: 'grandchild-thread', answer: 'Nested answer' },
+									startTime: 1,
+									endTime: 2,
+									success: true,
+								},
+							],
+						}),
+					],
+				};
+			}
+			if (threadId === 'unmatched-child-thread') {
+				return {
+					thread: unmatchedChildThread,
+					executions: [makeExecution({ id: 'unmatched-execution', threadId, timeline: [] })],
+				};
+			}
+			return {
+				thread: grandchildThread,
+				executions: [makeExecution({ id: 'grandchild-execution', threadId, timeline: [] })],
+			};
+		});
+		threadRepository.findByParentThreadId.mockImplementation(async (threadId) => {
+			if (threadId === 'parent-thread') return [childThread, unmatchedChildThread];
+			if (threadId === 'child-thread') return [grandchildThread];
+			return [];
+		});
+
+		await service.exportSession(input);
+
+		const sessionRuns = submittedRuns().filter((run) => run.name.startsWith('Agent session: '));
+		expect(sessionRuns).toHaveLength(4);
+		expect(sessionRuns).toMatchObject([
+			{ name: 'Agent session: Parent Agent', extra: { metadata: { isTestChat: true } } },
+			{ name: 'Agent session: Child Agent', extra: { metadata: { isTestChat: true } } },
+			{ name: 'Agent session: Grandchild Agent', extra: { metadata: { isTestChat: true } } },
+			{ name: 'Agent session: Unmatched Child Agent', extra: { metadata: { isTestChat: true } } },
+		]);
 	});
 
 	it('sends 300 runs in three ordered batches', async () => {
@@ -688,5 +791,273 @@ describe('AgentSessionLangSmithExportService', () => {
 		await expect(service.exportSession(input)).rejects.toThrow(
 			"Session couldn't be sent to LangSmith. Try again.",
 		);
+	});
+});
+
+describe('AgentSessionLangSmithExportService.exportTurn', () => {
+	const turnInput = {
+		projectId: 'project-1',
+		agentId: 'parent-agent',
+		threadId: 'parent-thread',
+		executionId: 'turn-2',
+		tokenSubject: 'user-1',
+		includeChildSession: async () => true,
+	};
+
+	beforeEach(() => {
+		batchIngestRunsMock.mockReset();
+		setN8nVersion('1.2.3');
+	});
+
+	function setupTurns(executions: AgentExecution[], thread = makeThread()) {
+		const result = setup();
+		result.threadRepository.findOneBy.mockResolvedValue(thread);
+		result.agentExecutionService.getThreadDetail.mockResolvedValue({ thread, executions });
+		result.threadRepository.findByParentThreadId.mockResolvedValue([]);
+		return result;
+	}
+
+	const firstTurn = () =>
+		makeExecution({ id: 'turn-1', userMessage: 'First question', timeline: [] });
+	const secondTurn = () =>
+		makeExecution({ id: 'turn-2', userMessage: 'Second question', timeline: [] });
+	const delegatingTurn = () =>
+		makeExecution({
+			id: 'turn-2',
+			timeline: [
+				{
+					type: 'tool-call',
+					kind: 'tool',
+					name: 'delegate_subagent',
+					toolCallId: 'configured-child',
+					input: { task: 'Research' },
+					output: { threadId: 'child-thread', answer: 'Done' },
+					startTime: 1,
+					endTime: 2,
+					success: true,
+				},
+			],
+		});
+
+	function setupDelegation(childExecution: AgentExecution, parentThread = makeThread()) {
+		const result = setup();
+		const childThread = makeThread({
+			id: 'child-thread',
+			agentId: 'child-agent',
+			agentName: 'Child Agent',
+			parentThreadId: 'parent-thread',
+			parentAgentId: 'parent-agent',
+		});
+		result.threadRepository.findOneBy.mockResolvedValue(parentThread);
+		result.agentExecutionService.getThreadDetail.mockImplementation(async (threadId) =>
+			threadId === 'parent-thread'
+				? { thread: parentThread, executions: [delegatingTurn()] }
+				: { thread: childThread, executions: [childExecution] },
+		);
+		result.threadRepository.findByParentThreadId.mockImplementation(async (threadId) =>
+			threadId === 'parent-thread' ? [childThread] : [],
+		);
+		return result;
+	}
+
+	it('exports only the requested turn as the root run', async () => {
+		const { service } = setupTurns([firstTurn(), secondTurn()]);
+
+		await service.exportTurn(turnInput);
+
+		const runs = submittedRuns();
+		expect(runs[0]).toMatchObject({
+			name: 'Agent turn',
+			inputs: { message: 'Second question' },
+			extra: {
+				metadata: {
+					executionId: 'turn-2',
+					threadId: 'parent-thread',
+					thread_id: 'parent-thread',
+					agentId: 'parent-agent',
+					agentName: 'Parent Agent',
+					projectId: 'project-1',
+					n8nVersion: '1.2.3',
+				},
+			},
+		});
+		expect(runs[0].parent_run_id).toBeUndefined();
+		expect(JSON.stringify(runs)).not.toContain('First question');
+	});
+
+	it('sends collected turns to their own project, apart from manual exports', async () => {
+		const { service } = setupTurns([secondTurn()]);
+
+		await service.exportTurn(turnInput);
+
+		const runs = submittedRuns();
+		expect(runs.length).toBeGreaterThan(0);
+		expect(runs.every((run) => run.session_name === 'n8n-user-agents')).toBe(true);
+	});
+
+	it('tags a collected turn with its agent and instance, and keeps where the turn came from', async () => {
+		const { service } = setupTurns([secondTurn()]);
+
+		await service.exportTurn(turnInput);
+
+		expect(submittedRuns()[0]).toMatchObject({
+			tags: ['agent-trace-collection', 'agent:parent-agent'],
+			extra: { metadata: { source: 'chat', traceCollection: true, instanceId: 'instance-1' } },
+		});
+	});
+
+	it.each([true, false])('writes isTestChat=%s to the root metadata', async (testChat) => {
+		const { service } = setupTurns([secondTurn()], makeThread({ testChat }));
+
+		await service.exportTurn(turnInput);
+
+		expect(submittedRuns()[0].extra.metadata.isTestChat).toBe(testChat);
+	});
+
+	it('inherits isTestChat from the root thread on delegated sub-agent sessions', async () => {
+		const { service } = setupDelegation(
+			makeExecution({ id: 'child-turn', threadId: 'child-thread', timeline: [] }),
+			makeThread({ testChat: true }),
+		);
+
+		await service.exportTurn(turnInput);
+
+		const runs = submittedRuns();
+		const childSessionRun = runs.find((run) => run.name === 'Agent session: Child Agent');
+		expect(runs[0].extra.metadata.isTestChat).toBe(true);
+		expect(childSessionRun?.extra.metadata.isTestChat).toBe(true);
+	});
+
+	it('reads a private session through its owner', async () => {
+		const { service, agentExecutionService } = setupTurns(
+			[secondTurn()],
+			makeThread({ accessScope: 'user', ownerId: 'owner-1' }),
+		);
+
+		await service.exportTurn(turnInput);
+
+		expect(agentExecutionService.getThreadDetail).toHaveBeenCalledWith(
+			'parent-thread',
+			'project-1',
+			'parent-agent',
+			'owner-1',
+		);
+	});
+
+	it('ignores a later turn that is still running', async () => {
+		const { service } = setupTurns([
+			secondTurn(),
+			makeExecution({ id: 'turn-3', status: 'running', timeline: null }),
+		]);
+
+		await service.exportTurn(turnInput);
+
+		expect(batchIngestRunsMock).toHaveBeenCalled();
+		expect(JSON.stringify(submittedRuns())).not.toContain('turn-3');
+	});
+
+	it('nests the sub-agent session that the turn delegated to', async () => {
+		const { service } = setupDelegation(
+			makeExecution({ id: 'child-turn', threadId: 'child-thread' }),
+		);
+
+		await service.exportTurn(turnInput);
+
+		const runs = submittedRuns();
+		const names = runs.map((run) => run.name);
+		expect(names.slice(0, 3)).toEqual([
+			'Agent turn',
+			'delegate_subagent',
+			'Agent session: Child Agent',
+		]);
+		expect(runs.every((run) => run.extra.metadata.thread_id === 'parent-thread')).toBe(true);
+		expect(runs[2].extra.metadata.threadId).toBe('child-thread');
+	});
+
+	it('leaves out a sub-agent session that is still running', async () => {
+		const { service, agentExecutionService } = setupDelegation(
+			makeExecution({ id: 'child-turn', status: 'running', timeline: null }),
+		);
+
+		await service.exportTurn(turnInput);
+
+		expect(agentExecutionService.getThreadDetail).toHaveBeenCalledTimes(2);
+		expect(submittedRuns().map((run) => run.name)).not.toContain('Agent session: Child Agent');
+	});
+
+	it('leaves out a sub-agent session whose agent did not opt in', async () => {
+		const { service, agentExecutionService } = setupDelegation(
+			makeExecution({ id: 'child-turn', threadId: 'child-thread' }),
+		);
+
+		await service.exportTurn({
+			...turnInput,
+			includeChildSession: async (agentId) => agentId !== 'child-agent',
+		});
+
+		expect(agentExecutionService.getThreadDetail).toHaveBeenCalledTimes(1);
+		expect(submittedRuns().map((run) => run.name)).not.toContain('Agent session: Child Agent');
+	});
+
+	it('leaves out a nested sub-agent session whose agent did not opt in', async () => {
+		const { service, agentExecutionService, threadRepository } = setupDelegation(
+			makeExecution({ id: 'child-turn', threadId: 'child-thread' }),
+		);
+		const childThread = makeThread({
+			id: 'child-thread',
+			agentId: 'child-agent',
+			agentName: 'Child Agent',
+			parentThreadId: 'parent-thread',
+			parentAgentId: 'parent-agent',
+		});
+		const grandchildThread = makeThread({
+			id: 'grandchild-thread',
+			agentId: 'grandchild-agent',
+			agentName: 'Grandchild Agent',
+			parentThreadId: 'child-thread',
+			parentAgentId: 'child-agent',
+		});
+		threadRepository.findByParentThreadId.mockImplementation(async (threadId) => {
+			if (threadId === 'parent-thread') return [childThread];
+			if (threadId === 'child-thread') return [grandchildThread];
+			return [];
+		});
+		agentExecutionService.getThreadDetail.mockImplementation(async (threadId) => {
+			if (threadId === 'parent-thread')
+				return { thread: makeThread(), executions: [delegatingTurn()] };
+			if (threadId === 'child-thread') {
+				return {
+					thread: childThread,
+					executions: [makeExecution({ id: 'child-turn', threadId: 'child-thread' })],
+				};
+			}
+			return {
+				thread: grandchildThread,
+				executions: [makeExecution({ id: 'grandchild-turn', threadId: 'grandchild-thread' })],
+			};
+		});
+
+		await service.exportTurn({
+			...turnInput,
+			includeChildSession: async (agentId) => agentId !== 'grandchild-agent',
+		});
+
+		const names = submittedRuns().map((run) => run.name);
+		expect(names).toContain('Agent session: Child Agent');
+		expect(names).not.toContain('Agent session: Grandchild Agent');
+	});
+
+	it('rejects when the turn is not in the session', async () => {
+		const { service } = setupTurns([firstTurn()]);
+
+		await expect(service.exportTurn(turnInput)).rejects.toThrow(NotFoundError);
+		expect(batchIngestRunsMock).not.toHaveBeenCalled();
+	});
+
+	it('rejects before loading data when the AI proxy is disabled', async () => {
+		const { service, threadRepository } = setup({ proxyEnabled: false });
+
+		await expect(service.exportTurn(turnInput)).rejects.toThrow(NotFoundError);
+		expect(threadRepository.findOneBy).not.toHaveBeenCalled();
 	});
 });

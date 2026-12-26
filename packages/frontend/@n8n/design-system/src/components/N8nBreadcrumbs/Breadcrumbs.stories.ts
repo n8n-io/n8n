@@ -1,15 +1,19 @@
 import type { StoryFn } from '@storybook/vue3-vite';
 import { action } from 'storybook/actions';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import AsyncLoadingCacheDemo from './AsyncLoadingCacheDemo.vue';
 import Breadcrumbs from './Breadcrumbs.vue';
+import BreadcrumbsCurrentItem from './BreadcrumbsCurrentItem.vue';
 import type { PathItem } from './Breadcrumbs.vue';
-import type { IUser, UserAction } from '../../types';
-import ActionToggle from '../N8nActionToggle/ActionToggle.vue';
+import type { ActionDropdownItem } from '../../types';
+import ActionDropdown from '../N8nActionDropdown/ActionDropdown.vue';
+import InlineTextEdit from '../N8nInlineTextEdit/InlineTextEdit.vue';
 import Tags from '../N8nTags/Tags.vue';
 
 export default {
 	title: 'Core/Breadcrumbs',
+	tags: ['visual'],
 	component: Breadcrumbs,
 	argTypes: {
 		items: { control: 'object' },
@@ -56,6 +60,14 @@ const defaultTemplate: StoryFn = (args, { argTypes }) => ({
 export const Default = defaultTemplate.bind({});
 Default.args = {
 	items,
+};
+Default.parameters = {
+	visual: {
+		states: [
+			{ name: 'hover', action: 'hover', selector: 'a' },
+			{ name: 'focus', action: 'focus', selector: 'a' },
+		],
+	},
 };
 
 const playgroundItemCounts = [2, 3, 4, 5, 6] as const;
@@ -248,10 +260,10 @@ SyncLoadingCacheTest.args = {
 	title: '[Demo] This will update the hidden items every time dropdown is opened',
 };
 
-const testActions: Array<UserAction<IUser>> = [
-	{ label: 'Create Folder', value: 'action1', disabled: false },
-	{ label: 'Create Workflow', value: 'action2', disabled: false },
-	{ label: 'Rename', value: 'action3', disabled: false },
+const testActions: Array<ActionDropdownItem<string>> = [
+	{ label: 'Create Folder', id: 'action1', disabled: false },
+	{ label: 'Create Workflow', id: 'action2', disabled: false },
+	{ label: 'Rename', id: 'action3', disabled: false },
 ];
 const testTags: Array<{ id: string; name: string }> = [
 	{ id: '1', name: 'tag1' },
@@ -259,7 +271,7 @@ const testTags: Array<{ id: string; name: string }> = [
 ];
 const withSlotsTemplate: StoryFn = (args, { argTypes }) => ({
 	setup: () => ({ args, testActions, testTags }),
-	components: { Breadcrumbs, ActionToggle, Tags },
+	components: { Breadcrumbs, ActionDropdown, Tags },
 	props: Object.keys(argTypes),
 	template: `<Breadcrumbs v-bind="args">
     <template #prepend>
@@ -271,7 +283,7 @@ const withSlotsTemplate: StoryFn = (args, { argTypes }) => ({
     <template #append>
       <div style="display: flex; align-items: center;">
 				<n8n-tags :tags="testTags" />
-        <n8n-action-toggle size="small" :actions="testActions" theme="dark"/>
+        <action-dropdown activator-size="small" :items="testActions"/>
       </div>
     </template>
   </Breadcrumbs>`,
@@ -283,6 +295,28 @@ WithSlots.args = {
 		{ id: '3', label: 'Parent 1', href: '/hidden1' },
 		{ id: '4', label: 'Parent 2', href: '/hidden2' },
 	],
+};
+
+const withCurrentItemTemplate: StoryFn = (args, { argTypes }) => ({
+	setup: () => ({ args }),
+	components: { Breadcrumbs, BreadcrumbsCurrentItem, InlineTextEdit },
+	props: Object.keys(argTypes),
+	template: `<Breadcrumbs v-bind="args">
+	<template #prepend>
+		<n8n-text>My Project</n8n-text>
+	</template>
+	<template #append>
+		<BreadcrumbsCurrentItem>
+			<InlineTextEdit model-value="Editable name" />
+		</BreadcrumbsCurrentItem>
+	</template>
+</Breadcrumbs>`,
+});
+/** A page-owned last crumb, such as an editable name, aligned with the other crumbs. */
+export const WithCurrentItem = withCurrentItemTemplate.bind({});
+WithCurrentItem.args = {
+	items: items.slice(0, 2),
+	highlightLastItem: false,
 };
 
 const smallWithSlotsTemplate: StoryFn = (args, { argTypes }) => ({
@@ -337,4 +371,17 @@ SmallWithHiddenItemsDisabled.args = {
 	showBorder: true,
 	items: items.slice(2),
 	pathTruncated: true,
+};
+
+/*
+ * Open state for the visual tests. The story clicks the button of the hidden
+ * items and waits until the menu shows. The menu teleports to `body`, so the
+ * screenshot is of the full viewport.
+ */
+export const WithHiddenItemsOpen = withHiddenItemsTemplate.bind({});
+WithHiddenItemsOpen.args = WithHiddenItems.args;
+WithHiddenItemsOpen.parameters = { visual: { target: 'viewport' } };
+WithHiddenItemsOpen.play = async ({ canvasElement }) => {
+	await userEvent.click(within(canvasElement).getByRole('button'));
+	await waitFor(async () => await expect(within(document.body).getByRole('menu')).toBeVisible());
 };

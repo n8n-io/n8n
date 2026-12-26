@@ -3,12 +3,14 @@ import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/d
 import { Service } from '@n8n/di';
 import { DataSource, In, IsNull, Not } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
+import { jsonParse } from 'n8n-workflow';
 
 import { AgentAttentionFlagRepository } from './agent-attention-flag.repository';
-import { AgentExecution } from '../entities/agent-execution.entity';
+import { AgentExecution, type AgentExecutionStopRequest } from '../entities/agent-execution.entity';
 import { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import { AgentExecutionMessageLink } from '../entities/agent-execution-message-link.entity';
 import { AgentMessageEntity } from '../entities/agent-message.entity';
+import { toolCallTimeMs } from '../utils/tool-call-time';
 import type {
 	AgentExecutionFailureSummary,
 	ThreadFailureSummary,
@@ -16,8 +18,31 @@ import type {
 
 export type RunningAgentExecution = Pick<
 	AgentExecution,
-	'id' | 'threadId' | 'startedAt' | 'updatedAt' | 'timeline'
+	'id' | 'threadId' | 'startedAt' | 'updatedAt' | 'timeline' | 'ownerKey' | 'source'
 >;
+
+const RUNNING_EXECUTION_COLUMNS = [
+	'id',
+	'threadId',
+	'startedAt',
+	'updatedAt',
+	'timeline',
+	'ownerKey',
+	'source',
+] as const satisfies ReadonlyArray<keyof RunningAgentExecution>;
+
+/** Extra conditions for the terminal write of a running turn. */
+export interface RunningRowGuard {
+	/** Write only when the last heartbeat is at or before this time. */
+	staleBefore?: Date;
+	/** Write only when this process owns the row, or the row has no owner. */
+	ownerKey?: string;
+}
+
+/** Result of one heartbeat of a running turn. */
+export type AgentExecutionHeartbeat =
+	/** The row is no longer running, or another process owns it. */
+	{ owned: false } | { owned: true; stopRequest: AgentExecutionStopRequest | null };
 
 const USAGE_COLUMNS = [
 	'id',
@@ -182,6 +207,22 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 	}
 
 	/**
+	 * The time that each given execution spent inside tool calls, in milliseconds. The result maps an
+	 * execution id to its time. It loads the timelines, so ask only for the executions that need it.
+	 */
+	async findToolCallTimeByIds(ids: string[]): Promise<Map<string, number>> {
+		const times = new Map<string, number>();
+		for (let i = 0; i < ids.length; i += PARENT_ID_BATCH_SIZE) {
+			const rows = await this.find({
+				select: ['id', 'timeline'],
+				where: { id: In(ids.slice(i, i + PARENT_ID_BATCH_SIZE)) },
+			});
+			for (const row of rows) times.set(row.id, toolCallTimeMs(row.timeline));
+		}
+		return times;
+	}
+
+	/**
 	 * Link for a run that the given execution delegates. Returns null when the
 	 * parent execution does not exist, so the caller stores no dangling link.
 	 */
@@ -209,9 +250,22 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 
 	async findRunning(): Promise<RunningAgentExecution[]> {
 		return await this.find({
-			select: ['id', 'threadId', 'startedAt', 'updatedAt', 'timeline'],
+			select: [...RUNNING_EXECUTION_COLUMNS],
 			where: { status: 'running' },
 		});
+	}
+
+	async findRunningByIds(executionIds: string[]): Promise<RunningAgentExecution[]> {
+		const rows: RunningAgentExecution[] = [];
+		for (let i = 0; i < executionIds.length; i += PARENT_ID_BATCH_SIZE) {
+			rows.push(
+				...(await this.find({
+					select: [...RUNNING_EXECUTION_COLUMNS],
+					where: { id: In(executionIds.slice(i, i + PARENT_ID_BATCH_SIZE)), status: 'running' },
+				})),
+			);
+		}
+		return rows;
 	}
 
 	async existsRunningByThread(threadId: string, ctx: OperationContext = {}): Promise<boolean> {
@@ -250,12 +304,52 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 		return await this.findOne({ where: { threadId }, order: { createdAt: 'DESC', id: 'DESC' } });
 	}
 
-	async touchRunning(executionId: string): Promise<boolean> {
-		const result = await this.update(
-			{ id: executionId, status: 'running' },
-			{ updatedAt: new Date() },
-		);
-		return result.affected === 1;
+	/**
+	 * Heartbeat of a running turn. Only the owner can refresh the row, so a
+	 * process that lost the turn sees `owned: false`. Rows without an owner
+	 * come from processes that ran before the owner column.
+	 */
+	async touchRunning(
+		executionId: string,
+		ownerKey: string | null,
+	): Promise<AgentExecutionHeartbeat> {
+		const column = this.manager.connection.driver.escape('ownerKey');
+		const qb = this.createQueryBuilder()
+			.update(AgentExecution)
+			.set({ updatedAt: new Date() })
+			.where({ id: executionId, status: 'running' });
+		if (ownerKey) {
+			qb.andWhere(`(${column} = :ownerKey OR ${column} IS NULL)`, { ownerKey });
+		} else {
+			qb.andWhere({ ownerKey: IsNull() });
+		}
+		const result = await qb.execute();
+		if (result.affected !== 1) return { owned: false };
+		const row = await this.findOne({ select: ['id', 'stopRequest'], where: { id: executionId } });
+		return { owned: true, stopRequest: row?.stopRequest ?? null };
+	}
+
+	/**
+	 * Record a stop request on running turns. A foreground stop does not
+	 * replace a wider request that is already recorded.
+	 */
+	async requestStop(
+		executionIds: string[],
+		request: AgentExecutionStopRequest,
+		ctx: OperationContext = {},
+	): Promise<void> {
+		const manager = this.managerFor(ctx);
+		const updatedAt = manager.connection.driver.escape('updatedAt');
+		for (let i = 0; i < executionIds.length; i += PARENT_ID_BATCH_SIZE) {
+			const qb = manager
+				.createQueryBuilder()
+				.update(AgentExecution)
+				// The stop is not a heartbeat. Keep the liveness timestamp.
+				.set({ stopRequest: request, updatedAt: () => updatedAt })
+				.where({ id: In(executionIds.slice(i, i + PARENT_ID_BATCH_SIZE)), status: 'running' });
+			if (request === 'foreground') qb.andWhere({ stopRequest: IsNull() });
+			await qb.execute();
+		}
 	}
 
 	async updateTimelineIfRunning(
@@ -289,16 +383,16 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 		await this.managerFor(ctx).update(
 			AgentExecution,
 			{ id: executionId, threadId, acceptsSteering: true },
-			{
-				acceptsSteering: false,
-			},
+			// The sweep reads `updatedAt` as the liveness time of the run. A Stop
+			// on a dead run must not make the run look alive.
+			{ acceptsSteering: false, updatedAt: () => '"updatedAt"' },
 		);
 	}
 
 	async updateIfRunning(
 		executionId: string,
 		values: AgentExecutionFinalizationValues,
-		staleBefore?: Date,
+		guard: RunningRowGuard = {},
 		ctx: OperationContext = {},
 		costIncrement?: number,
 	): Promise<boolean> {
@@ -333,9 +427,15 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 			.set(setValues)
 			.where('id = :executionId', { executionId })
 			.andWhere('status = :status', { status: 'running' });
-		if (staleBefore) {
-			qb.andWhere('updatedAt <= :staleBefore', { staleBefore });
-			params.staleBefore = staleBefore;
+		if (guard.staleBefore) {
+			qb.andWhere('updatedAt <= :staleBefore', { staleBefore: guard.staleBefore });
+			params.staleBefore = guard.staleBefore;
+		}
+		if (guard.ownerKey) {
+			// A process that lost the turn must not overwrite the outcome that its new owner wrote.
+			const column = this.manager.connection.driver.escape('ownerKey');
+			qb.andWhere(`(${column} = :ownerKey OR ${column} IS NULL)`);
+			params.ownerKey = guard.ownerKey;
 		}
 		const result = await qb.setParameters(params).execute();
 		return result.affected === 1;
@@ -446,23 +546,49 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 		return sources;
 	}
 
+	/**
+	 * Include the latest timeline only while its execution is running.
+	 * Set `includeTimeline` to false to load the status only.
+	 */
 	async findLatestStatusesByThreadIds(
 		threadIds: string[],
-	): Promise<Map<string, AgentExecutionStatus>> {
+		{ includeTimeline = true }: { includeTimeline?: boolean } = {},
+	): Promise<Map<string, Pick<AgentExecution, 'status' | 'timeline'>>> {
 		if (threadIds.length === 0) return new Map();
 
 		const tableName = this.metadata.tablePath;
-		const rows = await this.createQueryBuilder('e')
-			.select(['e."threadId" AS "threadId"', 'e."status" AS "status"'])
+		const query = this.createQueryBuilder('e').select([
+			'e."threadId" AS "threadId"',
+			'e."status" AS "status"',
+		]);
+		if (includeTimeline) {
+			query
+				.addSelect('CASE WHEN e."status" = :running THEN e."timeline" ELSE NULL END', 'timeline')
+				.setParameter('running', 'running');
+		}
+		const rows = await query
 			.where('e."threadId" IN (:...threadIds)', { threadIds })
 			.andWhere(
 				`e.id = (SELECT e2.id FROM ${tableName} e2 ` +
 					'WHERE e2."threadId" = e."threadId" ' +
 					'ORDER BY e2."createdAt" DESC, e2.id DESC LIMIT 1)',
 			)
-			.getRawMany<{ threadId: string; status: AgentExecutionStatus }>();
+			.getRawMany<{
+				threadId: string;
+				status: AgentExecutionStatus;
+				timeline?: AgentExecution['timeline'] | string;
+			}>();
 
-		return new Map(rows.map((row) => [row.threadId, row.status]));
+		return new Map(
+			rows.map((row) => {
+				/** SQLite returns stored JSON as text. Postgres returns parsed JSON. */
+				const timeline: AgentExecution['timeline'] =
+					typeof row.timeline === 'string'
+						? jsonParse<AgentExecution['timeline']>(row.timeline)
+						: (row.timeline ?? null);
+				return [row.threadId, { status: row.status, timeline }];
+			}),
+		);
 	}
 
 	async findFailureSummariesByThreadIds(

@@ -39,7 +39,7 @@ const settingsStoreState = vi.hoisted(() => ({
 
 vi.mock('../composables/useModelCatalog', () => ({
 	useModelCatalog: () => ({
-		catalog: modelCatalog,
+		getModelInfo: (provider: string, model: string) => modelCatalog.value[provider]?.models[model],
 		ensureLoaded: ensureLoadedMock,
 	}),
 }));
@@ -131,6 +131,19 @@ const globalStubs = {
 		template:
 			'<select v-bind="$attrs" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /><slot name="footer" /></select>',
 	},
+	N8nSelect2: {
+		props: ['modelValue', 'disabled', 'items'],
+		emits: ['update:modelValue'],
+		template:
+			'<select v-bind="$attrs" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)" />',
+	},
+	// Select.vue registers as Select. Stub that name so tests do not mount the real control.
+	Select: {
+		props: ['modelValue', 'disabled', 'items'],
+		emits: ['update:modelValue'],
+		template:
+			'<select v-bind="$attrs" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)" />',
+	},
 	N8nTooltip: {
 		props: ['disabled', 'content'],
 		template:
@@ -145,7 +158,7 @@ const globalStubs = {
 		props: ['value', 'label'],
 		template: '<option :value="value">{{ label }}</option>',
 	},
-	N8nSwitch2: {
+	N8nSwitch: {
 		props: ['modelValue', 'disabled'],
 		emits: ['update:modelValue'],
 		template:
@@ -236,6 +249,10 @@ function findStubComponent(wrapper: ReturnType<typeof mount>, testId: string) {
 }
 
 describe('AgentAdvancedPanel', () => {
+	const reasoningHint = '[data-testid="agent-reasoning-row"] [data-test-id="item-description"]';
+	const sandboxEgressHint =
+		'[data-testid="agent-sandbox-egress-row"] [data-test-id="item-description"]';
+
 	beforeEach(() => {
 		ensureLoadedMock.mockReset();
 		openNewCredentialMock.mockReset();
@@ -307,10 +324,8 @@ describe('AgentAdvancedPanel', () => {
 		});
 		const toggle = wrapper.find('[data-testid="agent-reasoning-toggle"]');
 		expect(toggle.exists()).toBe(true);
-		expect(toggle.attributes('disabled')).toBeUndefined();
-		expect(wrapper.find('[data-testid="agent-reasoning-hint"]').text()).toBe(
-			'Let the model reason before responding.',
-		);
+		expect(toggle.element).toBeEnabled();
+		expect(wrapper.get(reasoningHint).text()).toBe('Let the model reason before responding.');
 	});
 
 	it('enables generic medium reasoning when the toggle flips on', async () => {
@@ -374,10 +389,8 @@ describe('AgentAdvancedPanel', () => {
 
 		const toggle = wrapper.find('[data-testid="agent-reasoning-toggle"]');
 		expect(toggle.exists()).toBe(true);
-		expect(toggle.attributes('disabled')).toBeDefined();
-		expect(wrapper.find('[data-testid="agent-reasoning-hint"]').text()).toBe(
-			'This model does not support reasoning',
-		);
+		expect(toggle.element).toBeDisabled();
+		expect(wrapper.get(reasoningHint).text()).toBe('This model does not support reasoning');
 		expect(findStubComponent(wrapper, 'agent-reasoning-effort-select').props('disabled')).toBe(
 			true,
 		);
@@ -399,8 +412,8 @@ describe('AgentAdvancedPanel', () => {
 
 		const toggle = wrapper.find('[data-testid="agent-reasoning-toggle"]');
 		expect(toggle.exists()).toBe(true);
-		expect(toggle.attributes('disabled')).toBeDefined();
-		expect(wrapper.find('[data-testid="agent-reasoning-hint"]').text()).toBe('No model selected');
+		expect(toggle.element).toBeDisabled();
+		expect(wrapper.get(reasoningHint).text()).toBe('No model selected');
 		expect(findStubComponent(wrapper, 'agent-reasoning-effort-select').props('disabled')).toBe(
 			true,
 		);
@@ -419,15 +432,13 @@ describe('AgentAdvancedPanel', () => {
 
 		const toggle = wrapper.find('[data-testid="agent-reasoning-toggle"]');
 		expect(toggle.exists()).toBe(true);
-		expect(toggle.attributes('disabled')).toBeUndefined();
-		expect(wrapper.find('[data-testid="agent-reasoning-hint"]').text()).toBe(
-			'Let the model reason before responding.',
-		);
+		expect(toggle.element).toBeEnabled();
+		expect(wrapper.get(reasoningHint).text()).toBe('Let the model reason before responding.');
 
 		modelCatalog.value = makeCatalog();
 		await nextTick();
 
-		expect(toggle.attributes('disabled')).toBeUndefined();
+		expect(toggle.element).toBeEnabled();
 		expect(wrapper.emitted('update:config')).toBeUndefined();
 	});
 
@@ -442,18 +453,14 @@ describe('AgentAdvancedPanel', () => {
 		});
 
 		const toggle = wrapper.find('[data-testid="agent-reasoning-toggle"]');
-		expect(toggle.attributes('disabled')).toBeUndefined();
-		expect(wrapper.find('[data-testid="agent-reasoning-hint"]').text()).toBe(
-			'Let the model reason before responding.',
-		);
+		expect(toggle.element).toBeEnabled();
+		expect(wrapper.get(reasoningHint).text()).toBe('Let the model reason before responding.');
 
 		modelCatalog.value = makeCatalog();
 		await nextTick();
 
-		expect(toggle.attributes('disabled')).toBeDefined();
-		expect(wrapper.find('[data-testid="agent-reasoning-hint"]').text()).toBe(
-			'This model does not support reasoning',
-		);
+		expect(toggle.element).toBeDisabled();
+		expect(wrapper.get(reasoningHint).text()).toBe('This model does not support reasoning');
 		expect(wrapper.emitted('update:config')).toBeUndefined();
 	});
 
@@ -472,10 +479,8 @@ describe('AgentAdvancedPanel', () => {
 
 		const toggle = wrapper.find('[data-testid="agent-reasoning-toggle"]');
 		expect(toggle.exists()).toBe(true);
-		expect(toggle.attributes('disabled')).toBeUndefined();
-		expect(wrapper.find('[data-testid="agent-reasoning-hint"]').text()).toBe(
-			'Let the model reason before responding.',
-		);
+		expect(toggle.element).toBeEnabled();
+		expect(wrapper.get(reasoningHint).text()).toBe('Let the model reason before responding.');
 		expect(findStubComponent(wrapper, 'agent-reasoning-effort-select').props('disabled')).toBe(
 			false,
 		);
@@ -502,10 +507,8 @@ describe('AgentAdvancedPanel', () => {
 
 		const toggle = wrapper.find('[data-testid="agent-reasoning-toggle"]');
 		expect(toggle.exists()).toBe(true);
-		expect(toggle.attributes('disabled')).toBeDefined();
-		expect(wrapper.find('[data-testid="agent-reasoning-hint"]').text()).toBe(
-			'This model does not support reasoning',
-		);
+		expect(toggle.element).toBeDisabled();
+		expect(wrapper.get(reasoningHint).text()).toBe('This model does not support reasoning');
 		expect(findStubComponent(wrapper, 'agent-reasoning-effort-select').props('disabled')).toBe(
 			true,
 		);
@@ -623,15 +626,9 @@ describe('AgentAdvancedPanel', () => {
 			props: { config, disabled: true },
 			global: { stubs: globalStubs },
 		});
-		expect(
-			wrapper.find('[data-testid="agent-reasoning-toggle"]').attributes('disabled'),
-		).toBeDefined();
-		expect(
-			wrapper.find('[data-testid="agent-concurrency-input"]').attributes('disabled'),
-		).toBeDefined();
-		expect(
-			wrapper.find('[data-testid="agent-max-iterations-input"]').attributes('disabled'),
-		).toBeDefined();
+		expect(wrapper.get('[data-testid="agent-reasoning-toggle"]').element).toBeDisabled();
+		expect(wrapper.get('[data-testid="agent-concurrency-input"]').element).toBeDisabled();
+		expect(wrapper.get('[data-testid="agent-max-iterations-input"]').element).toBeDisabled();
 	});
 
 	it('renders the max-iterations input', () => {
@@ -780,9 +777,7 @@ describe('AgentAdvancedPanel', () => {
 			expect(toggle.exists()).toBe(true);
 			expect(toggle.props('modelValue')).toBe(false);
 			expect(toggle.props('disabled')).toBe(true);
-			expect(wrapper.find('[data-testid="agent-sandbox-egress-hint"]').text()).toBe(
-				'Disabled at the instance level',
-			);
+			expect(wrapper.get(sandboxEgressHint).text()).toBe('Disabled at the instance level');
 
 			await wrapper.find('[data-testid="agent-sandbox-egress-toggle"]').trigger('click');
 			expect(wrapper.emitted('update:config')).toBeUndefined();
@@ -801,7 +796,7 @@ describe('AgentAdvancedPanel', () => {
 			const toggle = findStubComponent(wrapper, 'agent-sandbox-egress-toggle');
 			expect(toggle.props('modelValue')).toBe(false);
 			expect(toggle.props('disabled')).toBe(false);
-			expect(wrapper.find('[data-testid="agent-sandbox-egress-hint"]').text()).toBe(
+			expect(wrapper.get(sandboxEgressHint).text()).toBe(
 				'Send and receive information over the public internet',
 			);
 
@@ -844,6 +839,126 @@ describe('AgentAdvancedPanel', () => {
 			expect(findStubComponent(wrapper, 'agent-sandbox-egress-toggle').props('disabled')).toBe(
 				true,
 			);
+		});
+	});
+
+	describe('responses API', () => {
+		it('hides the switch for an Anthropic model', () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: { config: makeConfig(), projectId: 'project-1' },
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-responses-api-row"]').exists()).toBe(false);
+		});
+
+		it('shows the switch for a Foundry OpenAI deployment', () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({ model: 'azure-openai/gpt-6-luna' }),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-responses-api-row"]').exists()).toBe(true);
+		});
+
+		it('hides the switch for a Claude deployment on Foundry', () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({ model: 'azure-openai/anthropic/my-claude' }),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-responses-api-row"]').exists()).toBe(false);
+		});
+
+		it('stores responsesApiEnabled when the switch turns on', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'azure-openai/gpt-6-luna',
+						config: { maxIterations: 25 },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.find('[data-testid="agent-responses-api-toggle"]').trigger('click');
+
+			expect(wrapper.emitted('update:config')).toEqual([
+				[{ config: { maxIterations: 25, responsesApiEnabled: true } }],
+			]);
+		});
+
+		it('removes responsesApiEnabled when the switch turns off', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'azure-openai/gpt-6-luna',
+						config: { maxIterations: 25, responsesApiEnabled: true },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.find('[data-testid="agent-responses-api-toggle"]').trigger('click');
+
+			expect(wrapper.emitted('update:config')).toEqual([[{ config: { maxIterations: 25 } }]]);
+		});
+
+		it.each(['openai/gpt-4.1', 'azure-openai/anthropic/my-claude'])(
+			'clears responsesApiEnabled when the model changes to %s',
+			async (model) => {
+				const wrapper = mount(AgentAdvancedPanel, {
+					props: {
+						config: makeConfig({
+							model: 'azure-openai/gpt-6-luna',
+							config: { maxIterations: 25, responsesApiEnabled: true },
+						}),
+						projectId: 'project-1',
+					},
+					global: { stubs: globalStubs },
+				});
+
+				await wrapper.setProps({
+					config: makeConfig({
+						model,
+						config: { maxIterations: 25, responsesApiEnabled: true },
+					}),
+				});
+				await nextTick();
+
+				expect(wrapper.emitted('update:config')).toEqual([[{ config: { maxIterations: 25 } }]]);
+			},
+		);
+
+		it('keeps responsesApiEnabled when the model stays a Foundry OpenAI deployment', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'azure-openai/gpt-6-luna',
+						config: { maxIterations: 25, responsesApiEnabled: true },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.setProps({
+				config: makeConfig({
+					model: 'azure-openai/gpt-4o',
+					config: { maxIterations: 25, responsesApiEnabled: true },
+				}),
+			});
+			await nextTick();
+
+			expect(wrapper.emitted('update:config')).toBeUndefined();
 		});
 	});
 });

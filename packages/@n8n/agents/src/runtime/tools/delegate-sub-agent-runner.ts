@@ -235,6 +235,7 @@ function createDelegateSubAgentRequest(
 			? { parentHostMetadata: ctx.persistence.hostMetadata }
 			: {}),
 		...(ctx.abortSignal !== undefined ? { parentAbortSignal: ctx.abortSignal } : {}),
+		...(ctx.hostContext !== undefined ? { parentHostContext: ctx.hostContext } : {}),
 		...(ctx.toolCallId !== undefined ? { parentToolCallId: ctx.toolCallId } : {}),
 		...(ctx.executionCounter !== undefined
 			? { parentExecutionCounter: withoutMessageCount(ctx.executionCounter) }

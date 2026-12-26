@@ -49,8 +49,21 @@ export class Person extends User implements IUser {
 
 	declare mfaRecoveryCodes: string[];
 
+	/** Part of the session hash. Increment it to end every earlier session of the user. */
+	declare sessionGeneration: number;
+
 	@Column({ type: 'date', nullable: true })
 	lastActiveAt?: Date | null;
+
+	/**
+	 * The analytics user id (lowercase UUIDv7) that PostHog and the cloud
+	 * dashboard share. `null` until the application writes it on first use.
+	 * No DTO can write it. Not selected by default, so it does not go out in
+	 * responses that spread the entity. Read it with `findAnalyticsUserId()`.
+	 */
+	@Column({ type: 'uuid', nullable: true, select: false })
+	@Index('IDX_user_analytics_user_id', { unique: true, where: '"analyticsUserId" IS NOT NULL' })
+	analyticsUserId?: string | null;
 
 	@OneToMany('AuthIdentity', 'user')
 	authIdentities: AuthIdentity[];

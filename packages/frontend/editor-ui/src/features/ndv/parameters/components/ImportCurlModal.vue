@@ -5,7 +5,7 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
-import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
+import { injectNDVStoreIfProvided } from '@/features/ndv/shared/ndv.store';
 
 import {
 	N8nButton,
@@ -23,7 +23,7 @@ const toast = useToast();
 const i18n = useI18n();
 
 const uiStore = useUIStore();
-const ndvStore = injectNDVStore();
+const ndvStore = injectNDVStoreIfProvided();
 
 const curlCommand = ref('');
 const modalOpen = computed(() => uiStore.modalsById[IMPORT_CURL_MODAL_KEY]?.open === true);
@@ -35,7 +35,7 @@ onMounted(() => {
 		string,
 		string
 	>;
-	const nodeId = ndvStore.value.activeNode?.id ?? '';
+	const nodeId = ndvStore.value?.activeNode?.id ?? '';
 	const command = curlCommands?.[nodeId];
 	curlCommand.value = command ?? '';
 });
@@ -66,7 +66,8 @@ function onImportFailure(data: { invalidProtocol: boolean; protocol?: string }) 
 }
 
 function onAfterImport() {
-	const nodeId = ndvStore.value.activeNode?.id as string;
+	const nodeId = ndvStore.value?.activeNode?.id ?? '';
+	if (!nodeId) return;
 	const curlCommands = uiStore.modalsById[IMPORT_CURL_MODAL_KEY].data?.curlCommands as
 		| Record<string, string>
 		| undefined;

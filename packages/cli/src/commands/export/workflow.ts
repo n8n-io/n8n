@@ -6,7 +6,7 @@ import { Container } from '@n8n/di';
 import fs from 'fs';
 import { UserError } from '@n8n/errors';
 import path from 'path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { IWorkflowWithVersionMetadata } from '@/interfaces';
 

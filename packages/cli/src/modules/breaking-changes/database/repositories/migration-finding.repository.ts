@@ -69,10 +69,19 @@ function chunksOrAll(workflowIds: string[] | undefined): Array<string[] | undefi
 	return workflowIds === undefined ? [undefined] : chunkIds(workflowIds);
 }
 
-@Service()
-export class MigrationFindingRepository extends BaseRepository<MigrationFinding> {
+// File-private. Never exported, never registered with DI.
+class MigrationFindingTable extends BaseRepository<MigrationFinding> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(MigrationFinding, dataSource.manager, transactionRunner);
+	}
+}
+
+@Service()
+export class MigrationFindingRepository {
+	private readonly table: MigrationFindingTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new MigrationFindingTable(dataSource, transactionRunner);
 	}
 
 	/**
@@ -86,7 +95,7 @@ export class MigrationFindingRepository extends BaseRepository<MigrationFinding>
 	): Promise<MigrationFinding[]> {
 		if (workflowIds.length === 0) return [];
 
-		return await this.managerFor(ctx).find(MigrationFinding, {
+		return await this.table.managerFor(ctx).find(MigrationFinding, {
 			where: { targetVersion, workflowId: In(workflowIds) },
 			order: { id: 'ASC' },
 		});
@@ -130,7 +139,8 @@ export class MigrationFindingRepository extends BaseRepository<MigrationFinding>
 	): Promise<number> {
 		let total = 0;
 		for (const chunk of chunksOrAll(workflowIds)) {
-			const query = this.managerFor(ctx)
+			const query = this.table
+				.managerFor(ctx)
 				.createQueryBuilder(MigrationFinding, 'finding')
 				.select('COUNT(DISTINCT finding.workflowId)', 'count')
 				.innerJoin('finding.workflow', 'workflow', 'workflow.isArchived = :isArchived', {
@@ -155,7 +165,7 @@ export class MigrationFindingRepository extends BaseRepository<MigrationFinding>
 		ctx: OperationContext,
 	): Promise<string[]> {
 		if (workflowIds.length === 0) return [];
-		const rows = await this.managerFor(ctx).find(MigrationFinding, {
+		const rows = await this.table.managerFor(ctx).find(MigrationFinding, {
 			select: { workflowId: true },
 			where: { targetVersion, status: In(UNRESOLVED_STATUSES), workflowId: In(workflowIds) },
 		});
@@ -175,7 +185,7 @@ export class MigrationFindingRepository extends BaseRepository<MigrationFinding>
 	): Promise<TriageableMigrationFinding[]> {
 		const findings: MigrationFinding[] = [];
 		for (const chunk of chunksOrAll(workflowIds)) {
-			const rows = await this.managerFor(ctx).find(MigrationFinding, {
+			const rows = await this.table.managerFor(ctx).find(MigrationFinding, {
 				select: {
 					id: true,
 					ruleId: true,
@@ -217,7 +227,7 @@ export class MigrationFindingRepository extends BaseRepository<MigrationFinding>
 		status: MigrationFindingTriageStatus,
 		ctx: OperationContext,
 	): Promise<boolean> {
-		const manager = this.managerFor(ctx);
+		const manager = this.table.managerFor(ctx);
 		const finding = await manager.findOne(MigrationFinding, {
 			select: { id: true, status: true },
 			where: { targetVersion, ruleId, workflowId, status: In(LISTED_STATUSES) },
@@ -250,7 +260,7 @@ export class MigrationFindingRepository extends BaseRepository<MigrationFinding>
 	): Promise<void> {
 		const otherListedStatuses = LISTED_STATUSES.filter((listed) => listed !== status);
 		// One transaction, so a failed chunk does not leave the earlier chunks changed.
-		await this.runInTransaction(ctx, async (manager) => {
+		await this.table.runInTransaction(ctx, async (manager) => {
 			for (const chunk of chunkIds(workflowIds)) {
 				await manager.update(
 					MigrationFinding,
@@ -271,7 +281,8 @@ export class MigrationFindingRepository extends BaseRepository<MigrationFinding>
 		if (findings.length === 0) return;
 
 		const statusChangedAt = new Date();
-		await this.managerFor(ctx)
+		await this.table
+			.managerFor(ctx)
 			.createQueryBuilder()
 			.insert()
 			.into(MigrationFinding)
@@ -293,7 +304,7 @@ export class MigrationFindingRepository extends BaseRepository<MigrationFinding>
 	): Promise<void> {
 		if (ids.length === 0) return;
 
-		const manager = this.managerFor(ctx);
+		const manager = this.table.managerFor(ctx);
 		await this.transitionStatus(manager, ids, status);
 		if (note !== undefined) {
 			await manager.update(MigrationFinding, { id: In(ids) }, { note });
@@ -308,7 +319,8 @@ export class MigrationFindingRepository extends BaseRepository<MigrationFinding>
 	): Promise<RuleFindingCount[]> {
 		const countByRule = new Map<string, number>();
 		for (const chunk of chunksOrAll(workflowIds)) {
-			const query = this.managerFor(ctx)
+			const query = this.table
+				.managerFor(ctx)
 				.createQueryBuilder(MigrationFinding, 'finding')
 				.select('finding.ruleId', 'ruleId')
 				.addSelect('COUNT(finding.id)', 'count')
@@ -358,7 +370,7 @@ export class MigrationFindingRepository extends BaseRepository<MigrationFinding>
 		if (ids.length === 0) return;
 
 		// One transaction, so a row never carries a new `notifiedAt` without the status.
-		await this.runInTransaction(ctx, async (manager) => {
+		await this.table.runInTransaction(ctx, async (manager) => {
 			await manager.update(
 				MigrationFinding,
 				{ id: In(ids), status: 'open' },

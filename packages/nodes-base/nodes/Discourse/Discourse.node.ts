@@ -303,12 +303,12 @@ export class Discourse implements INodeType {
 							{},
 							qs,
 						);
-						responseData = responseData.latest_posts;
+						responseData = responseData.latest_posts ?? [];
 
 						//Getting all posts relying on https://github.com/discourse/discourse_api/blob/main/spec/discourse_api/api/posts_spec.rb
 						let lastPost = responseData.pop();
 						let previousLastPostID;
-						while (lastPost.id !== previousLastPostID) {
+						while (lastPost && lastPost.id !== previousLastPostID) {
 							if (limit && responseData.length > limit) {
 								break;
 							}
@@ -319,11 +319,16 @@ export class Discourse implements INodeType {
 								{},
 								{ ...qs, before: lastPost.id },
 							);
+							if (!chunk.latest_posts?.length) {
+								break;
+							}
 							responseData = responseData.concat(chunk.latest_posts);
 							previousLastPostID = lastPost.id;
 							lastPost = responseData.pop();
 						}
-						responseData.push(lastPost);
+						if (lastPost) {
+							responseData.push(lastPost);
+						}
 
 						if (!returnAll) {
 							responseData = responseData.splice(0, limit);

@@ -12,7 +12,7 @@ parameters:
       type: integer
       minimum: 1
     required: true
-    description: The ID of the execution.
+    description: The ID of the execution
     name: executionId
     in: path
   - schema:
@@ -21,8 +21,9 @@ parameters:
         - 'true'
         - 'false'
       default: 'false'
-      description: Whether or not to include the execution's detailed data.
+      description: Whether or not to include the execution's detailed data
     required: false
+    description: Whether or not to include the execution's detailed data
     name: includeData
     in: query
   - schema:
@@ -33,6 +34,7 @@ parameters:
       default: 'false'
       description: Whether to return the full execution data even if it exceeds the configured size limit (EXECUTIONS_DATA_MAX_DISPLAY_SIZE). Oversized executions are otherwise returned without their data.
     required: false
+    description: Whether to return the full execution data even if it exceeds the configured size limit (EXECUTIONS_DATA_MAX_DISPLAY_SIZE). Oversized executions are otherwise returned without their data.
     name: ignoreDataSizeLimit
     in: query
   - schema:
@@ -40,8 +42,9 @@ parameters:
       enum:
         - 'true'
         - 'false'
-      description: Controls execution data redaction. When `true`, execution output data is always redacted. When `false`, requests unredacted (revealed) data — requires the `execution:reveal` scope. When omitted, follows the workflow redaction policy.
+      description: Whether to redact execution data. When `true`, execution output data is always redacted. When `false`, requests unredacted (revealed) data — requires the `execution:reveal` scope. When omitted, follows the workflow redaction policy.
     required: false
+    description: Whether to redact execution data. When `true`, execution output data is always redacted. When `false`, requests unredacted (revealed) data — requires the `execution:reveal` scope. When omitted, follows the workflow redaction policy.
     name: redactExecutionData
     in: query
 responses:
@@ -57,9 +60,9 @@ responses:
               example: '1000'
             finished:
               type: boolean
-              description: Whether the execution ran to completion. Use `status` instead.
               example: true
               deprecated: true
+              description: Whether the execution ran to completion. Use `status` instead.
             mode:
               type: string
               enum:
@@ -123,12 +126,12 @@ responses:
               description: The time at which a waiting execution resumes.
             storedAt:
               type: string
-              description: Where the execution data is stored.
               enum:
                 - db
                 - fs
                 - s3
                 - az
+              description: Where the execution data is stored.
             tracingContext:
               type: object
               nullable: true
@@ -162,8 +165,8 @@ responses:
               example: false
             data:
               type: object
-              description: Detailed execution data. Only included when `includeData` is `true`.
               additionalProperties: true
+              description: Detailed execution data. Only included when `includeData` is `true`.
               properties:
                 redactionInfo:
                   type: object
@@ -181,13 +184,13 @@ responses:
                       description: Whether the current user has permission to reveal the redacted data.
             customData:
               type: object
-              description: Execution metadata set by the workflow. Only included when `includeData` is `true`.
               additionalProperties:
                 type: string
+              description: Execution metadata set by the workflow. Only included when `includeData` is `true`.
             workflowData:
               type: object
-              description: The workflow as it was saved when the execution ran. Only included when `includeData` is `true`. Older executions carry more fields than newer ones.
               additionalProperties: true
+              description: The workflow as it was saved when the execution ran. Only included when `includeData` is `true`. Older executions carry more fields than newer ones.
             dataTooLargeToDisplay:
               type: boolean
               description: Present and true when the execution data was larger than `EXECUTIONS_DATA_MAX_DISPLAY_SIZE`. `data` is then empty and `jsonSizeBytes` holds the real size. Use `ignoreDataSizeLimit` to read it anyway.

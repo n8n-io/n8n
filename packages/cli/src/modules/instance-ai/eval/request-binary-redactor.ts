@@ -108,11 +108,9 @@ export function redactBinaryBody(body: unknown, contentType?: string): unknown {
 	}
 
 	if (typeof body === 'object') {
-		const result: Record<string, unknown> = {};
-		for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
-			result[key] = redactBinaryBody(value);
-		}
-		return result;
+		return Object.fromEntries(
+			Object.entries(body).map(([key, value]) => [key, redactBinaryBody(value)]),
+		);
 	}
 
 	return body;

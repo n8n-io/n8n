@@ -21,6 +21,7 @@ import {
 	type PointerContext,
 	type UnprovenLiteral,
 } from './plan-template';
+import { readKey } from './replay-store';
 import { GYM_LACKS_FEATURE } from './router';
 import type { Hydrator } from './router';
 import { SeededEntities } from './seeded-entities';
@@ -52,6 +53,12 @@ export interface PlanHydratorDeps {
 	opaqueIds?: boolean;
 	// What a seed already holds. Vendors of one tenant share it.
 	seeded?: SeededEntities;
+	// True when a read of one entity shows only some of its fields (a metadata read with `fields`).
+	// A later read that shows more then seeds the entity again.
+	partialRead?: (args: Record<string, unknown>) => boolean;
+	// Called with each overlay that the gym took. `key` is the read that it answers, or undefined for
+	// a write hydration. Used to replay the data of a run in another run, see replay-store.ts.
+	record?: (key: string | undefined, overlay: unknown, shallow: boolean) => void;
 }
 
 interface Verify {
@@ -322,7 +329,8 @@ export class PlanHydrator implements Hydrator {
 		}
 		const trace: { sent?: unknown } = {};
 		// A read that is not a lookup of one entity (a list, a search, a query) shows fewer fields.
-		const shallow = verify !== undefined && !DETAIL_TOOL.test(tool);
+		const shallow =
+			verify !== undefined && (!DETAIL_TOOL.test(tool) || this.deps.partialRead?.(args) === true);
 		let problem = await this.apply(plan, ctx, verify, false, trace, shallow);
 		for (let repair = 0; problem !== undefined && repair < MAX_REPAIRS; repair++) {
 			Container.get(Logger).info(
@@ -494,7 +502,10 @@ export class PlanHydrator implements Hydrator {
 			const ignored = ignoredBySeed(report);
 			// The gym holds what it took. Record that before a repair, which must not seed it again.
 			if (isRecord(overlay)) {
-				this.seeded.record(ignored ? withoutPaths(overlay, ignored.paths) : overlay, shallow);
+				const taken = ignored ? withoutPaths(overlay, ignored.paths) : overlay;
+				this.seeded.record(taken, shallow);
+				// A write hydration has no `verify`, so its overlay has no read key.
+				this.deps.record?.(verify && readKey(verify.tool, verify.args), taken, shallow);
 			}
 			if (ignored && !last) return `the gym ignored parts of it: ${ignored.message}`;
 			for (const event of events) await admin.event(tenant, event);

@@ -247,6 +247,12 @@ describe('RoleCacheService', () => {
 			expect(cacheService.delete).toHaveBeenCalledWith('roles:scope-map');
 		});
 
+		it('should invalidate the project-owner cache hash', async () => {
+			await roleCacheService.invalidateProjectOwnerCache();
+
+			expect(cacheService.delete).toHaveBeenCalledWith('project-owner');
+		});
+
 		it('should refresh cache with new data from database', async () => {
 			const mockRoles = [
 				{

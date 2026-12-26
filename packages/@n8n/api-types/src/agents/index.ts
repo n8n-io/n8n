@@ -1,5 +1,7 @@
+export type * from './agent-caller-workflow';
 export * from './agent-chat-attachments.constants';
 export * from './agent-config-lifecycle';
+export * from './agent-config-overrides';
 export * from './agent-hitl.schema';
 export * from './agent-config-validation.schema';
 export * from './agent-files.constants';
@@ -14,7 +16,8 @@ export * from './agent-skill.schema';
 export * from './skills.schema';
 export * from './skill-names';
 export * from './child-trace';
-export type * from './background-job';
+export * from './background-job';
+export * from './cloud-browser';
 export * from './inline-agent-config.schema';
 export * from './sanitize-agent-json-config';
 export * from './sanitize-agent-tool-name';
@@ -36,13 +39,20 @@ export type {
 	AgentBudgetNotice,
 	AgentBudgetNoticeCode,
 	AgentChatErrorCode,
+	AgentGuardrailReviewNotice,
 	AgentSseEvent,
 	AgentSseMessage,
 	AgentTokenUsage,
 	ForwardedChildChunkWire,
+	GuardrailRouteFailureReason,
 	ToolSuspendedPayload,
 } from '../agent-sse';
-export { AGENT_CHAT_ERROR_CODES, isAgentBudgetNoticeCode } from '../agent-sse';
+export {
+	AGENT_CHAT_ERROR_CODES,
+	GUARDRAIL_ROUTE_FAILURE_REASONS,
+	isAgentBudgetNoticeCode,
+	isGuardrailRouteFailureReason,
+} from '../agent-sse';
 export {
 	AGENT_BUILDER_HIDDEN_AVAILABLE_TOOL_NODE_TYPES,
 	isAgentToolNodeType,

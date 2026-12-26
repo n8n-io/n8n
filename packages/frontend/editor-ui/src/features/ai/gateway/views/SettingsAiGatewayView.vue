@@ -1,29 +1,25 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import {
-	N8nEmptyState,
-	N8nButton,
-	N8nDataTableServer,
-	N8nHeading,
-	N8nLoading,
-	N8nText,
-	N8nTooltip,
-	N8nBadge,
-} from '@n8n/design-system';
-import type { TableHeader } from '@n8n/design-system';
+import { N8nEmptyState, N8nButton, N8nText, N8nTooltip, N8nBadge } from '@n8n/design-system';
+import { N8nDataTableServer, N8nLoading } from '@n8n/design-system/legacy';
+import type { TableHeader } from '@n8n/design-system/legacy';
 import type { AiGatewayUsageEntry } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { useBalanceBadgeVariant } from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
+import { formatAiGatewayBalanceRemaining } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 
 const i18n = useI18n();
 const router = useRouter();
 const documentTitle = useDocumentTitle();
 const aiGatewayStore = useAiGatewayStore();
 const { openTopUp } = useAiGatewayTopUp();
+// The Settings sidebar next to this page tracks the exposure.
+const { variant: balanceBadgeVariant } = useBalanceBadgeVariant();
 
 const isLoading = ref(false);
 const isAppending = ref(false);
@@ -33,9 +29,7 @@ const PAGE_SIZE = 50;
 const walletBalance = computed(() => aiGatewayStore.balance);
 const walletBadgeText = computed(() =>
 	walletBalance.value !== undefined
-		? i18n.baseText('aiGateway.wallet.balanceRemaining', {
-				interpolate: { balance: `$${Number(walletBalance.value).toFixed(2)}` },
-			})
+		? formatAiGatewayBalanceRemaining(walletBalance.value, i18n)
 		: undefined,
 );
 const entries = computed(() => aiGatewayStore.usageEntries);
@@ -169,11 +163,11 @@ onMounted(async () => {
 		<header :class="$style.mainHeader" data-test-id="ai-gateway-settings-header">
 			<div :class="$style.headings">
 				<div :class="$style.headingRow">
-					<N8nHeading size="2xlarge">{{ i18n.baseText('settings.n8nConnect.title') }}</N8nHeading>
+					<N8nText step="2xl">{{ i18n.baseText('settings.n8nConnect.title') }}</N8nText>
 					<N8nBadge
 						v-if="walletBadgeText"
 						size="xsmall"
-						variant="success"
+						:variant="balanceBadgeVariant"
 						data-test-id="ai-gateway-header-credits-badge"
 					>
 						{{ walletBadgeText }}
@@ -199,9 +193,9 @@ onMounted(async () => {
 			</div>
 			<div v-else>
 				<div :class="$style.usageTableHeader">
-					<N8nHeading size="medium" :bold="true">
+					<N8nText step="md" :bold="true">
 						{{ i18n.baseText('settings.n8nConnect.usage.title') }}
-					</N8nHeading>
+					</N8nText>
 					<div :class="$style.usageTableActions">
 						<N8nTooltip :content="i18n.baseText('settings.n8nConnect.usage.refresh.tooltip')">
 							<N8nButton

@@ -1,4 +1,4 @@
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { NotFoundError, UnprocessableRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -72,7 +72,26 @@ describe('AgentPublicRunService', () => {
 				message: 'Hi',
 				sessionId: undefined,
 				user,
+				ctx: expect.objectContaining({ requester: expect.objectContaining({ id: 'user-1' }) }),
 			});
+		});
+
+		it('passes the request ctx with the API key user as requester', async () => {
+			agentTestRunService.executePublishedRun.mockResolvedValue({
+				status: 'completed',
+				response: 'Hello',
+				sessionId: 'session-1',
+				executionId: 'execution-1',
+			});
+			executionRepository.findExecution.mockResolvedValue({ status: 'success' } as AgentExecution);
+			const security = { subject: { id: 'user-1', type: 'person' }, authMethod: 'api-key' };
+			const requestCtx = { security } as unknown as OperationContext;
+
+			await service.run(user, 'agent-1', { message: 'Hi' }, undefined, requestCtx);
+
+			const [{ ctx }] = agentTestRunService.executePublishedRun.mock.calls[0];
+			expect(ctx?.security).toBe(security);
+			expect(ctx?.requester?.id).toBe(user.id);
 		});
 
 		it('passes sessionId through for a follow-up run', async () => {

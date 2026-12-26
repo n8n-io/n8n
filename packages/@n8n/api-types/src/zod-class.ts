@@ -1,17 +1,20 @@
 import { z } from 'zod';
 
+/** Options for `safeParse`. The request registries use them to stop at the first issue. */
+export type DtoParseParams = z.core.ParseContext<z.core.$ZodIssue>;
+
 export interface ZodClass<T = unknown, Shape extends z.ZodRawShape = z.ZodRawShape> {
 	new (data: T): T;
-	schema: z.ZodObject<Shape, 'strip' | 'strict'>;
-	safeParse(data: unknown): z.SafeParseReturnType<unknown, T>;
+	schema: z.ZodObject<Shape, z.core.$strip | z.core.$strict>;
+	safeParse(data: unknown, params?: DtoParseParams): z.ZodSafeParseResult<T>;
 	parse(data: unknown): T;
 	extend<U extends z.ZodRawShape>(shape: U): ZodClass<T & z.infer<z.ZodObject<U>>, Shape & U>;
 }
 
-export interface ZodArrayClass<T, Item extends z.ZodTypeAny = z.ZodTypeAny> {
+export interface ZodArrayClass<T, Item extends z.ZodType = z.ZodType> {
 	new (data: T): T;
 	schema: z.ZodArray<Item>;
-	safeParse(data: unknown): z.SafeParseReturnType<unknown, T>;
+	safeParse(data: unknown, params?: DtoParseParams): z.ZodSafeParseResult<T>;
 	parse(data: unknown): T;
 }
 
@@ -25,7 +28,7 @@ export interface ZodArrayClass<T, Item extends z.ZodTypeAny = z.ZodTypeAny> {
  *
  * ```ts
  * export class LoginDto extends Z.class({
- *   email: z.string().email(),
+ *   email: z.email(),
  *   password: z.string().min(8),
  * }) {}
  *
@@ -41,9 +44,9 @@ export const Z = {
 	class: <T extends z.ZodRawShape>(
 		shape: T,
 		options: { strict?: boolean } = {},
-	): ZodClass<z.objectOutputType<T, z.ZodTypeAny>, T> => {
+	): ZodClass<z.infer<z.ZodObject<T>>, T> => {
 		const schema = options.strict ? z.object(shape).strict() : z.object(shape);
-		type Output = z.objectOutputType<T, z.ZodTypeAny>;
+		type Output = z.infer<z.ZodObject<T>>;
 
 		const DtoClass = class {
 			static schema = schema;
@@ -53,8 +56,8 @@ export const Z = {
 				Object.assign(this, parsed);
 			}
 
-			static safeParse(data: unknown) {
-				return schema.safeParse(data);
+			static safeParse(data: unknown, params?: DtoParseParams) {
+				return schema.safeParse(data, params);
 			}
 
 			static parse(data: unknown): Output {
@@ -66,7 +69,7 @@ export const Z = {
 			}
 		};
 
-		return DtoClass as ZodClass<Output, T>;
+		return DtoClass as unknown as ZodClass<Output, T>;
 	},
 
 	/**
@@ -77,9 +80,7 @@ export const Z = {
 	 * export class TagIdsPublicDto extends Z.array(z.object({ id: z.string() })) {}
 	 * ```
 	 */
-	array: <Item extends z.ZodTypeAny>(
-		itemSchema: Item,
-	): ZodArrayClass<Array<z.infer<Item>>, Item> => {
+	array: <Item extends z.ZodType>(itemSchema: Item): ZodArrayClass<Array<z.infer<Item>>, Item> => {
 		const schema = z.array(itemSchema);
 		type Output = Array<z.infer<Item>>;
 
@@ -90,8 +91,8 @@ export const Z = {
 				return schema.parse(data);
 			}
 
-			static safeParse(data: unknown) {
-				return schema.safeParse(data);
+			static safeParse(data: unknown, params?: DtoParseParams) {
+				return schema.safeParse(data, params);
 			}
 
 			static parse(data: unknown): Output {

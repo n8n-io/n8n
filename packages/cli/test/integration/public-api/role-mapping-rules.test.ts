@@ -128,7 +128,7 @@ describe('Role mapping rules in Public API', () => {
 
 			expect(response.status).toBe(400);
 			expect(response.body.message).toBe(
-				'request/body/expression String must contain at least 1 character(s)',
+				'request/body/expression Too small: expected string to have >=1 characters',
 			);
 		});
 
@@ -646,7 +646,7 @@ describe('Role mapping rules in Public API', () => {
 
 			expect(response.status).toBe(400);
 			expect(response.body.message).toBe(
-				'request/body/expression String must contain at least 1 character(s)',
+				'request/body/expression Too small: expected string to have >=1 characters',
 			);
 		});
 

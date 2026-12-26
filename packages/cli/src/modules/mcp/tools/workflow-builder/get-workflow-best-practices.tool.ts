@@ -47,6 +47,10 @@ const outputSchema = {
 		.array(availableTechniqueSchema)
 		.optional()
 		.describe('All available techniques, returned when "list" was requested.'),
+	groupingGuidance: z
+		.string()
+		.optional()
+		.describe('Guidance on when and how to group nodes, returned when "list" was requested.'),
 } satisfies z.ZodRawShape;
 
 function buildListResponse() {
@@ -77,6 +81,7 @@ function buildListResponse() {
 			technique: LIST_SENTINEL,
 			message,
 			availableTechniques,
+			groupingGuidance: GROUPING_GUIDANCE,
 		},
 	};
 }

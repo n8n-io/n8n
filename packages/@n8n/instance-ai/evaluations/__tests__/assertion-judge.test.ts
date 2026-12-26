@@ -90,30 +90,42 @@ describe('judgeExpectations', () => {
 		]);
 	});
 
-	it('keeps a not-applicable verdict out of the count, whatever its pass value', async () => {
+	it('marks an expectation whose condition never occurred as not tested, whatever its pass value', async () => {
 		const generate: GenerateMock = vi.fn<GenerateFn>().mockResolvedValue({
 			structuredOutput: {
 				results: [
 					{ index: 0, pass: true, reason: 'asked first' },
-					{ index: 1, pass: true, applicable: false, reason: 'no refinement turn came' },
+					{ index: 1, pass: true, applicable: false, reason: 'the agent never suspended' },
 					{ index: 2, pass: false, applicable: true, reason: 'not edited' },
 				],
 			},
 		});
 		mockJudge(generate);
 
-		const results = await judgeExpectations(MESSAGES, ['asks', 'refines', 'edits']);
+		const results = await judgeExpectations(MESSAGES, ['asks', 'on suspend, explains', 'edits']);
 
 		expect(results).toEqual([
 			{ expectation: 'asks', pass: true, reason: 'asked first' },
 			{
-				expectation: 'refines',
+				expectation: 'on suspend, explains',
 				pass: false,
-				reason: 'not applicable: no refinement turn came',
+				reason: 'not tested: the agent never suspended',
 				incomplete: true,
+				notTested: true,
 			},
 			{ expectation: 'edits', pass: false, reason: 'not edited' },
 		]);
+	});
+
+	it('keeps a missing verdict apart from a not-tested one', async () => {
+		const generate: GenerateMock = vi.fn<GenerateFn>().mockResolvedValue({
+			structuredOutput: { results: [{ index: 0, pass: true, reason: 'ok' }] },
+		});
+		mockJudge(generate);
+
+		const [, missing] = await judgeExpectations(MESSAGES, ['first', 'second']);
+
+		expect(missing.notTested).toBeUndefined();
 	});
 
 	it('rejects a fractional index and retries instead of accepting it as a verdict', async () => {

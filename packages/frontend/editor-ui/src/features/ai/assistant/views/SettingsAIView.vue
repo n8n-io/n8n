@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue';
-import { N8nCallout, N8nHeading, N8nCheckbox, N8nText } from '@n8n/design-system';
+import { N8nCallout, N8nCheckbox, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
@@ -53,7 +53,7 @@ onMounted(async () => {
 <template>
 	<div :class="$style.container" data-test-id="ai">
 		<div :class="$style.header">
-			<N8nHeading size="2xlarge">{{ i18n.baseText('settings.ai') }}</N8nHeading>
+			<N8nText step="2xl">{{ i18n.baseText('settings.ai') }}</N8nText>
 			<N8nText v-n8n-html="aiSettingsDescription" size="small" color="text-light" />
 		</div>
 		<div :class="$style.content">

@@ -1,35 +1,48 @@
-import { jsonParse } from 'n8n-workflow';
-
 import { BadRequestError } from '@n8n/errors';
 
+import type { PackageFileSource } from '@/modules/n8n-packages';
 import type { PackageReader } from '@/modules/n8n-packages/io/package-reader';
-import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
 /**
- * Reads a package from the files of one commit, as `readTreeAtCommit` returns them. Git already
- * checked the paths and the size limits, so the reader only looks files up.
+ * The files of one commit, as `readTreeAtCommit` returns them. Git already checked the paths
+ * and the size limits, so the source only looks files up.
+ */
+export function commitFileSource(files: ReadonlyMap<string, Buffer>): PackageFileSource {
+	return {
+		listEntries: async () => [...files.keys()],
+		readFile: async (entryPath) => {
+			const content = files.get(entryPath);
+			if (!content) throw new BadRequestError(`Package does not contain entry: ${entryPath}`);
+			return content;
+		},
+	};
+}
+
+/**
+ * Reads a package from the files of one commit for the importer. The manifest is the one that
+ * the caller derived from the files, never the committed `manifest.json`, so the importer reads
+ * what the preview shows.
  */
 export class GitCommitPackageReader implements PackageReader {
-	constructor(private readonly files: ReadonlyMap<string, Buffer>) {}
+	private readonly source: PackageFileSource;
+
+	constructor(
+		files: ReadonlyMap<string, Buffer>,
+		private readonly manifest: PackageManifest,
+	) {
+		this.source = commitFileSource(files);
+	}
 
 	async listEntries(): Promise<string[]> {
-		return [...this.files.keys()];
+		return await this.source.listEntries();
 	}
 
 	async readFile(entryPath: string): Promise<Buffer> {
-		const content = this.files.get(entryPath);
-		if (!content) throw new BadRequestError(`Package does not contain entry: ${entryPath}`);
-		return content;
+		return await this.source.readFile(entryPath);
 	}
 
 	async readManifest(): Promise<PackageManifest> {
-		const raw = this.files.get(MANIFEST_FILE);
-		if (!raw) throw new BadRequestError('Package is missing manifest.json');
-		try {
-			return jsonParse<PackageManifest>(raw.toString('utf-8'));
-		} catch {
-			throw new BadRequestError('Package manifest is not valid JSON');
-		}
+		return this.manifest;
 	}
 }

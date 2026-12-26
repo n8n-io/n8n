@@ -7,7 +7,9 @@ import {
 	setActiveVersion,
 } from '@n8n/backend-test-utils';
 import {
+	DataSource,
 	WorkflowRepository,
+	WorkflowDependency,
 	WorkflowDependencyRepository,
 	WorkflowDependencies,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
@@ -317,7 +319,11 @@ describe('WorkflowRepository', () => {
 				dependencyKey: 'cred-123',
 				dependencyInfo: null,
 			});
-			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow2.id, dependencies2);
+			await workflowDependencyRepository.updateDependenciesForWorkflow(
+				workflow2.id,
+				dependencies2,
+				{},
+			);
 
 			// Workflow 3: Has up-to-date dependencies
 			const workflow3 = await createWorkflow({ versionCounter: 15, nodes: [] });
@@ -327,7 +333,11 @@ describe('WorkflowRepository', () => {
 				dependencyKey: 'n8n-nodes-base.httpRequest',
 				dependencyInfo: null,
 			});
-			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow3.id, dependencies3);
+			await workflowDependencyRepository.updateDependenciesForWorkflow(
+				workflow3.id,
+				dependencies3,
+				{},
+			);
 
 			//
 			// ACT
@@ -353,15 +363,17 @@ describe('WorkflowRepository', () => {
 
 			// Indexed at the current version counter, but by an older indexer version.
 			const outdatedWorkflow = await createWorkflow({ versionCounter: 3, nodes: [] });
-			await workflowDependencyRepository.insert({
-				workflowId: outdatedWorkflow.id,
-				workflowVersionId: 3,
-				publishedVersionId: null,
-				dependencyType: 'nodeType',
-				dependencyKey: 'n8n-nodes-base.httpRequest',
-				dependencyInfo: null,
-				indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION - 1,
-			});
+			await Container.get(DataSource)
+				.getRepository(WorkflowDependency)
+				.insert({
+					workflowId: outdatedWorkflow.id,
+					workflowVersionId: 3,
+					publishedVersionId: null,
+					dependencyType: 'nodeType',
+					dependencyKey: 'n8n-nodes-base.httpRequest',
+					dependencyInfo: null,
+					indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION - 1,
+				});
 
 			// Indexed by the current indexer version.
 			const currentWorkflow = await createWorkflow({ versionCounter: 3, nodes: [] });
@@ -374,6 +386,7 @@ describe('WorkflowRepository', () => {
 			await workflowDependencyRepository.updateDependenciesForWorkflow(
 				currentWorkflow.id,
 				dependencies,
+				{},
 			);
 
 			//
@@ -427,15 +440,17 @@ describe('WorkflowRepository', () => {
 
 			// Published rows exist, but an older indexer version wrote them.
 			const outdatedWorkflow = await createActiveWorkflow();
-			await workflowDependencyRepository.insert({
-				workflowId: outdatedWorkflow.id,
-				workflowVersionId: 1,
-				publishedVersionId: outdatedWorkflow.activeVersionId,
-				dependencyType: 'nodeType',
-				dependencyKey: 'n8n-nodes-base.httpRequest',
-				dependencyInfo: null,
-				indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION - 1,
-			});
+			await Container.get(DataSource)
+				.getRepository(WorkflowDependency)
+				.insert({
+					workflowId: outdatedWorkflow.id,
+					workflowVersionId: 1,
+					publishedVersionId: outdatedWorkflow.activeVersionId,
+					dependencyType: 'nodeType',
+					dependencyKey: 'n8n-nodes-base.httpRequest',
+					dependencyInfo: null,
+					indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION - 1,
+				});
 
 			// Published rows exist at the current indexer version.
 			const currentWorkflow = await createActiveWorkflow();
@@ -452,6 +467,7 @@ describe('WorkflowRepository', () => {
 			await workflowDependencyRepository.updateDependenciesForWorkflow(
 				currentWorkflow.id,
 				dependencies,
+				{},
 			);
 
 			//
@@ -1292,6 +1308,181 @@ describe('WorkflowRepository', () => {
 				userAResultIds.includes(id),
 			);
 			expect(reverseContamination).toHaveLength(0);
+		});
+	});
+
+	describe('agent tool references across projects', () => {
+		let workflowRepository: WorkflowRepository;
+
+		beforeEach(async () => {
+			await testDb.truncate([
+				'SharedWorkflow',
+				'ProjectRelation',
+				'WorkflowEntity',
+				'Project',
+				'User',
+			]);
+			workflowRepository = Container.get(WorkflowRepository);
+		});
+
+		async function setupProjects() {
+			const { createTeamProject } = await import('@n8n/backend-test-utils');
+			const agentProject = await createTeamProject('agent-project');
+			const otherProject = await createTeamProject('other-project');
+			return { agentProject, otherProject };
+		}
+
+		async function createOwnedWorkflow(
+			projectId: string,
+			attributes: Parameters<typeof createWorkflow>[0] = {},
+		) {
+			const workflow = await createWorkflow(attributes);
+			await shareWorkflowsToProject([workflow], projectId, 'workflow:owner');
+			return workflow;
+		}
+
+		describe('findIdsWithAnyCallerPolicy', () => {
+			it('returns the ids and owner project ids of any-policy workflows only', async () => {
+				const { agentProject, otherProject } = await setupProjects();
+				const anyPolicy = await createOwnedWorkflow(otherProject.id, {
+					settings: { callerPolicy: 'any' },
+				});
+				const sameOwnerPolicy = await createOwnedWorkflow(otherProject.id, {
+					settings: { callerPolicy: 'workflowsFromSameOwner' },
+				});
+				const noPolicy = await createOwnedWorkflow(agentProject.id, { settings: {} });
+
+				const rows = await workflowRepository.findIdsWithAnyCallerPolicy([
+					anyPolicy.id,
+					sameOwnerPolicy.id,
+					noPolicy.id,
+				]);
+
+				expect(rows).toEqual([{ id: anyPolicy.id, ownerProjectId: otherProject.id }]);
+			});
+
+			it('returns an empty list for empty input', async () => {
+				await expect(workflowRepository.findIdsWithAnyCallerPolicy([])).resolves.toEqual([]);
+			});
+
+			it('counts a workflow without a stored policy when the default policy is "any"', async () => {
+				const { GlobalConfig } = await import('@n8n/config');
+				const globalConfig = Container.get(GlobalConfig);
+				const previousDefault = globalConfig.workflows.callerPolicyDefaultOption;
+				globalConfig.workflows.callerPolicyDefaultOption = 'any';
+				try {
+					const { agentProject } = await setupProjects();
+					const noPolicy = await createOwnedWorkflow(agentProject.id, { settings: {} });
+
+					const rows = await workflowRepository.findIdsWithAnyCallerPolicy([noPolicy.id]);
+
+					expect(rows).toEqual([{ id: noPolicy.id, ownerProjectId: agentProject.id }]);
+				} finally {
+					globalConfig.workflows.callerPolicyDefaultOption = previousDefault;
+				}
+			});
+
+			it('ignores a workflow without a stored policy when the default policy is not "any"', async () => {
+				const { agentProject } = await setupProjects();
+				const noPolicy = await createOwnedWorkflow(agentProject.id, { settings: {} });
+
+				await expect(workflowRepository.findIdsWithAnyCallerPolicy([noPolicy.id])).resolves.toEqual(
+					[],
+				);
+			});
+		});
+
+		describe('findManyCallableByAnyProject', () => {
+			it('returns unarchived any-policy workflows of every project', async () => {
+				const { agentProject, otherProject } = await setupProjects();
+				const callable = await createOwnedWorkflow(otherProject.id, {
+					name: 'Callable',
+					settings: { callerPolicy: 'any' },
+				});
+				await createOwnedWorkflow(agentProject.id, {
+					name: 'Same owner only',
+					settings: { callerPolicy: 'workflowsFromSameOwner' },
+				});
+				const archived = await createOwnedWorkflow(otherProject.id, {
+					name: 'Archived',
+					settings: { callerPolicy: 'any' },
+				});
+				await workflowRepository.update(archived.id, { isArchived: true });
+
+				const workflows = await workflowRepository.findManyCallableByAnyProject();
+
+				expect(workflows.map((workflow) => workflow.id)).toEqual([callable.id]);
+			});
+		});
+
+		describe('findManyByAgentToolReferences', () => {
+			it('resolves a foreign any-policy id only with the cross-project flag', async () => {
+				const { agentProject, otherProject } = await setupProjects();
+				const foreign = await createOwnedWorkflow(otherProject.id, {
+					settings: { callerPolicy: 'any' },
+				});
+
+				await expect(
+					workflowRepository.findManyByAgentToolReferences(agentProject.id, [foreign.id], []),
+				).resolves.toEqual([]);
+				const withFlag = await workflowRepository.findManyByAgentToolReferences(
+					agentProject.id,
+					[foreign.id],
+					[],
+					true,
+				);
+				expect(withFlag.map((workflow) => workflow.id)).toEqual([foreign.id]);
+			});
+
+			it('never resolves a foreign workflow by name, even with the cross-project flag', async () => {
+				const { agentProject, otherProject } = await setupProjects();
+				await createOwnedWorkflow(otherProject.id, {
+					name: 'Foreign Name',
+					settings: { callerPolicy: 'any' },
+				});
+
+				await expect(
+					workflowRepository.findManyByAgentToolReferences(
+						agentProject.id,
+						[],
+						['Foreign Name'],
+						true,
+					),
+				).resolves.toEqual([]);
+			});
+
+			it('does not resolve a foreign id whose policy is not "any", even with the flag', async () => {
+				const { agentProject, otherProject } = await setupProjects();
+				const foreign = await createOwnedWorkflow(otherProject.id, {
+					settings: { callerPolicy: 'workflowsFromSameOwner' },
+				});
+
+				await expect(
+					workflowRepository.findManyByAgentToolReferences(agentProject.id, [foreign.id], [], true),
+				).resolves.toEqual([]);
+			});
+		});
+
+		describe('findOneByAgentToolReference', () => {
+			it('resolves a foreign any-policy id only with the cross-project flag', async () => {
+				const { agentProject, otherProject } = await setupProjects();
+				const foreign = await createOwnedWorkflow(otherProject.id, {
+					name: 'Foreign',
+					settings: { callerPolicy: 'any' },
+				});
+				const reference = { workflowId: foreign.id, workflowName: 'Foreign' };
+
+				await expect(
+					workflowRepository.findOneByAgentToolReference(agentProject.id, reference),
+				).resolves.toBeNull();
+				const withFlag = await workflowRepository.findOneByAgentToolReference(
+					agentProject.id,
+					reference,
+					{},
+					true,
+				);
+				expect(withFlag?.id).toBe(foreign.id);
+			});
 		});
 	});
 });

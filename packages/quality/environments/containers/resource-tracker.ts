@@ -99,7 +99,7 @@ export class ResourceTracker {
 		}
 
 		const failures: CleanupFailure[] = [];
-		for (const container of [...this.containers.values()].reverse()) {
+		const stop = async (container: StartedTestContainer) => {
 			try {
 				await container.stop(options);
 				this.containers.delete(container.getId());
@@ -109,6 +109,12 @@ export class ResourceTracker {
 					error: new Error(errorMessage(error)),
 				});
 			}
+		};
+		const containers = [...this.containers.values()].reverse();
+		if (options?.timeout) {
+			for (const container of containers) await stop(container);
+		} else {
+			await Promise.all(containers.map(stop));
 		}
 
 		if (this.network) {

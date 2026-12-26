@@ -17,7 +17,7 @@ export interface DatabaseSchema {
 /**
  * Database schema definition
  *
- * Currently only includes nodeTypes table. Additional tables (executions,
+ * Currently only includes the node types tables. Additional tables (executions,
  * credentials, workflows) will be added when they are needed.
  */
 export const databaseSchema: DatabaseSchema = {
@@ -29,6 +29,28 @@ export const databaseSchema: DatabaseSchema = {
 					id TEXT PRIMARY KEY,
 					data TEXT NOT NULL,
 					updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+				);
+			`,
+		},
+		// Maps each `name@version` to the `nodeTypes` row of the description that lists it.
+		nodeTypeVersions: {
+			name: 'nodeTypeVersions',
+			schema: `
+				CREATE TABLE IF NOT EXISTS nodeTypeVersions (
+					id TEXT PRIMARY KEY,
+					nodeTypeId TEXT NOT NULL
+				);
+			`,
+		},
+		// Translated descriptions for locales other than English, from the REST API.
+		nodeTypeTranslations: {
+			name: 'nodeTypeTranslations',
+			schema: `
+				CREATE TABLE IF NOT EXISTS nodeTypeTranslations (
+					id TEXT NOT NULL,
+					locale TEXT NOT NULL,
+					data TEXT NOT NULL,
+					PRIMARY KEY (id, locale)
 				);
 			`,
 		},

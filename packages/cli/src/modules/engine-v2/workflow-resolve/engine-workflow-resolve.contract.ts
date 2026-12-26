@@ -1,9 +1,15 @@
 import { jsonObjectSchema, triggerOutputsSchema, workflowGraphSchema } from '@n8n/engine';
-import type { JsonValue, TriggerOutputs, WorkflowDocument, WorkflowGraph } from '@n8n/engine';
+import type {
+	ErrorWorkflowSource,
+	JsonValue,
+	TriggerOutputs,
+	WorkflowDocument,
+	WorkflowGraph,
+} from '@n8n/engine';
 import { isRecord } from '@n8n/utils/is-record';
 import { WorkflowExecuteModeList } from 'n8n-workflow';
 import type { IBinaryData, INodeExecutionData } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /** On the data plane, binary data is a reference into the binary data store, never the bytes. */
 function isStoredBinary(value: unknown): value is IBinaryData {
@@ -94,8 +100,13 @@ export type ResolveErrorWorkflowRequest = Extract<
 >;
 export type ResolveWorkflowKind = ResolveWorkflowRequest['kind'];
 
-/** A request as the data plane sends it. */
-export type ResolveWorkflowCall = ResolveWorkflowRequest;
+/**
+ * A request as the data plane sends it. The error source is the engine's own
+ * type, whose host mode is any string. The control plane validates the mode.
+ */
+export type ResolveWorkflowCall =
+	| ResolveSubWorkflowRequest
+	| { kind: 'error-workflow'; executionId: string; source: ErrorWorkflowSource };
 
 /** What every start of a resolved workflow needs. */
 interface ResolvedWorkflow {
@@ -105,6 +116,8 @@ interface ResolvedWorkflow {
 	triggerOutputs: TriggerOutputs | null;
 	/** Whether a failure of the new execution resolves an error workflow. */
 	resolveErrorWorkflowOnFailure: boolean;
+	/** When the engine cancels the new execution, ISO-8601, from its workflow's timeout settings. `null` means none. */
+	deadline: string | null;
 }
 
 export interface ResolvedSubWorkflow extends ResolvedWorkflow {
@@ -151,6 +164,7 @@ const resolvedWorkflowFields = {
 	workflow: jsonObjectSchema,
 	triggerOutputs: triggerOutputsSchema.nullable(),
 	resolveErrorWorkflowOnFailure: z.boolean(),
+	deadline: z.string().datetime({ offset: true }).nullable(),
 };
 
 /** The response as the engine's start would accept it. */

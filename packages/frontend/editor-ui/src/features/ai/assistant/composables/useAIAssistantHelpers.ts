@@ -32,7 +32,8 @@ import {
 	injectWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
 import { useDataSchema } from '@/app/composables/useDataSchema';
-import { AI_ASSISTANT_MAX_CONTENT_LENGTH, VIEWS } from '@/app/constants';
+import { AI_ASSISTANT_MAX_CONTENT_LENGTH } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import type { IWorkflowDb } from '@/Interface';
 import { getObjectSizeInKB } from '@/app/utils/objectUtils';

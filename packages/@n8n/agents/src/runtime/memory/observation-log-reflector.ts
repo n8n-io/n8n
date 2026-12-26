@@ -126,11 +126,20 @@ export function renderObservationLogForReflection(entries: ObservationLogEntry[]
 	}
 
 	const lines: string[] = [];
-	for (const root of roots) {
-		lines.push(renderReflectionBullet(root));
-		for (const child of childrenByParent.get(root.id) ?? []) {
-			lines.push(renderReflectionBullet(child, '  '));
+	const visited = new Set<string>();
+	const renderTree = (entry: ObservationLogEntry, indent = '') => {
+		if (visited.has(entry.id)) return;
+		visited.add(entry.id);
+		lines.push(renderReflectionBullet(entry, indent));
+		for (const child of childrenByParent.get(entry.id) ?? []) {
+			renderTree(child, `${indent}  `);
 		}
+	};
+	for (const root of roots) {
+		renderTree(root);
+	}
+	for (const entry of activeEntries) {
+		if (!visited.has(entry.id)) renderTree(entry);
 	}
 
 	return lines.join('\n');
@@ -150,18 +159,12 @@ export function normalizeObservationLogReflection(
 		childrenByParent.set(entry.parentId, children);
 	}
 
-	const dropSeeds = new Set(reflection.drop.filter((id) => activeById.has(id)));
-	const allMergeSeeds = new Set(
-		reflection.merge.flatMap((merge) => merge.supersedes).filter((id) => activeById.has(id)),
-	);
 	const claimedMergeIds = new Set<string>();
 	const merge = reflection.merge
 		.map((entry) => {
-			const ownSeeds = new Set(entry.supersedes.filter((id) => activeById.has(id)));
 			const supersedes = uniqueStrings(
 				entry.supersedes
 					.filter((id) => activeById.has(id))
-					.filter((id) => !isChildOnlyRemoval(id, ownSeeds, allMergeSeeds, dropSeeds, activeById))
 					.flatMap((id) => [id, ...descendantIds(id, childrenByParent)]),
 			).filter((id) => !claimedMergeIds.has(id));
 
@@ -178,8 +181,6 @@ export function normalizeObservationLogReflection(
 	const droppedIds = new Set<string>();
 	for (const id of reflection.drop) {
 		if (!activeById.has(id) || claimedMergeIds.has(id)) continue;
-		if (hasAncestorIn(id, dropSeeds, activeById)) continue;
-		if (isChildOnlyRemoval(id, dropSeeds, dropSeeds, claimedMergeIds, activeById)) continue;
 
 		for (const candidateId of [id, ...descendantIds(id, childrenByParent)]) {
 			if (!claimedMergeIds.has(candidateId)) droppedIds.add(candidateId);
@@ -191,7 +192,12 @@ export function normalizeObservationLogReflection(
 		drop: [...droppedIds],
 		merge: merge.map((entry) => ({
 			...entry,
-			parentId: normalizeReplacementParentId(entry.parentId, activeById, removedIds),
+			parentId: normalizeReplacementParentId(
+				entry.parentId,
+				entry.supersedes,
+				activeById,
+				removedIds,
+			),
 		})),
 	};
 }
@@ -342,40 +348,45 @@ function descendantIds(id: string, childrenByParent: Map<string, ObservationLogE
 	return descendants;
 }
 
-function hasAncestorIn(
-	id: string,
-	ids: Set<string>,
-	activeById: Map<string, ObservationLogEntry>,
-): boolean {
-	let parentId = activeById.get(id)?.parentId ?? null;
-	while (parentId) {
-		if (ids.has(parentId)) return true;
-		parentId = activeById.get(parentId)?.parentId ?? null;
-	}
-	return false;
-}
-
-function isChildOnlyRemoval(
-	id: string,
-	ownActionIds: Set<string>,
-	allSameKindActionIds: Set<string>,
-	otherRemovalIds: Set<string>,
-	activeById: Map<string, ObservationLogEntry>,
-): boolean {
-	const parentId = activeById.get(id)?.parentId;
-	if (!parentId) return false;
-	if (hasAncestorIn(id, ownActionIds, activeById)) return false;
-	if (hasAncestorIn(id, allSameKindActionIds, activeById)) return true;
-	return !hasAncestorIn(id, otherRemovalIds, activeById);
-}
-
 function normalizeReplacementParentId(
 	parentId: string | null | undefined,
+	supersedes: string[],
 	activeById: Map<string, ObservationLogEntry>,
 	removedIds: Set<string>,
 ): string | null | undefined {
-	if (parentId === undefined || parentId === null) return parentId;
-	return activeById.has(parentId) && !removedIds.has(parentId) ? parentId : null;
+	if (parentId === null) return null;
+	if (parentId !== undefined) {
+		return activeById.has(parentId) && !removedIds.has(parentId) ? parentId : null;
+	}
+	return inferSharedSurvivingParentId(supersedes, activeById, removedIds);
+}
+
+/**
+ * When a child-only merge omits `parentId`, keep it attached if every top-level
+ * entry in `supersedes` shares the same surviving parent.
+ */
+function inferSharedSurvivingParentId(
+	supersedes: string[],
+	activeById: Map<string, ObservationLogEntry>,
+	removedIds: Set<string>,
+): string | undefined {
+	const supersededSet = new Set(supersedes);
+	let sharedParentId: string | undefined;
+	for (const id of supersedes) {
+		const entry = activeById.get(id);
+		if (!entry) continue;
+		// Skip descendants expanded from another superseded entry in the same merge.
+		if (entry.parentId && supersededSet.has(entry.parentId)) continue;
+		if (!entry.parentId || !activeById.has(entry.parentId) || removedIds.has(entry.parentId)) {
+			return undefined;
+		}
+		if (sharedParentId === undefined) {
+			sharedParentId = entry.parentId;
+		} else if (sharedParentId !== entry.parentId) {
+			return undefined;
+		}
+	}
+	return sharedParentId;
 }
 
 function readStringArray(value: unknown, fieldName: string): string[] {

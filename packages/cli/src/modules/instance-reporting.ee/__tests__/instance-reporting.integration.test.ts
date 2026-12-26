@@ -14,6 +14,8 @@ import {
 	SettingsRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import type { Repository } from '@n8n/typeorm';
+import { DataSource } from '@n8n/typeorm';
 import { DateTime } from 'luxon';
 import { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
@@ -24,9 +26,9 @@ import { InsightsService } from '@n8n/backend-module-insights';
 import { InsightsConfig } from '@n8n/backend-module-insights/config';
 import { packagedModules } from '@/modules/modules.manifest';
 
-import type {
+import {
 	InstanceMonitoringReport,
-	InstanceReportDataPoint,
+	type InstanceReportDataPoint,
 } from '../database/entities/instance-monitoring-report';
 import { InstanceMonitoringReportRepository } from '../database/repositories/instance-monitoring-report.repository';
 import { InstanceReportingTask } from '../instance-reporting.task';
@@ -74,12 +76,14 @@ interface Harness {
 
 describe('instance reporting retries', () => {
 	let repository: InstanceMonitoringReportRepository;
+	let tableRepository: Repository<InstanceMonitoringReport>;
 
 	beforeAll(async () => {
 		await testModules.loadModules(['insights', 'instance-reporting'], packagedModules);
 		await testDb.init();
 
 		repository = Container.get(InstanceMonitoringReportRepository);
+		tableRepository = Container.get(DataSource).getRepository(InstanceMonitoringReport);
 		Container.get(InstanceReportingConfig).instanceReportingBaseUrl = RECEIVER_URL;
 
 		const instanceSettings = Container.get(InstanceSettings);
@@ -155,10 +159,10 @@ describe('instance reporting retries', () => {
 	}
 
 	async function createPendingOn(createdAt: Date, dataPoints: InstanceReportDataPoint[]) {
-		const report = await repository.createPending(dataPoints, createdAt);
+		const report = await repository.createPending(dataPoints, createdAt, {});
 		if (!report) throw new Error(`A report was already created on ${createdAt.toISOString()}`);
 		// The database stamps `createdAt` with the real clock, not the fake one.
-		await repository.update({ id: report.id }, { createdAt });
+		await tableRepository.update({ id: report.id }, { createdAt });
 
 		return report;
 	}
@@ -172,9 +176,9 @@ describe('instance reporting retries', () => {
 				{ kind: 'daily', name: 'billableExecutions', value: 3, date: day },
 			],
 		);
-		const claimedAt = await repository.claimForSend(report.id);
+		const claimedAt = await repository.claimForSend(report.id, {});
 		if (!claimedAt) throw new Error('Could not claim the report');
-		await repository.markDelivered(report.id, new Date());
+		await repository.markDelivered(report.id, new Date(), {});
 		return report;
 	}
 
@@ -211,7 +215,7 @@ describe('instance reporting retries', () => {
 			{ kind: 'cumulative', name: 'billableExecutions', value: 0 },
 			{ kind: 'daily', name: 'billableExecutions', value: 5, date: day },
 		]);
-		await repository.update(
+		await tableRepository.update(
 			{ id: report.id },
 			{ attempts, lastError: 'ECONNREFUSED', lastAttemptAt },
 		);
@@ -219,7 +223,7 @@ describe('instance reporting retries', () => {
 	}
 
 	async function deliveredDailyDates(): Promise<string[]> {
-		const delivered = await repository.find({ where: { status: 'delivered' } });
+		const delivered = await tableRepository.find({ where: { status: 'delivered' } });
 		return delivered.flatMap((report) =>
 			report.dataPoints.flatMap((point) => (point.kind === 'daily' ? [point.date] : [])),
 		);
@@ -240,8 +244,8 @@ describe('instance reporting retries', () => {
 		await expect(harness.task.run()).rejects.toThrow();
 
 		expect(harness.httpRequest).toHaveBeenCalledTimes(1);
-		await expect(repository.count()).resolves.toBe(1);
-		const [report] = await repository.find();
+		await expect(tableRepository.count()).resolves.toBe(1);
+		const [report] = await tableRepository.find();
 		expect(report).toMatchObject({ status: 'pending', attempts: 1 });
 		expect(report.lastError).toEqual(expect.any(String));
 		expect(report.lastAttemptAt).toEqual(expect.any(Date));
@@ -250,7 +254,7 @@ describe('instance reporting retries', () => {
 		await expect(harness.task.run()).rejects.toThrow();
 
 		expect(harness.httpRequest).toHaveBeenCalledTimes(2);
-		await expect(repository.findOneByOrFail({ id: report.id })).resolves.toMatchObject({
+		await expect(tableRepository.findOneByOrFail({ id: report.id })).resolves.toMatchObject({
 			status: 'pending',
 			attempts: 2,
 		});
@@ -259,7 +263,7 @@ describe('instance reporting retries', () => {
 		await harness.task.run();
 
 		expect(harness.httpRequest).toHaveBeenCalledTimes(3);
-		await expect(repository.findOneByOrFail({ id: report.id })).resolves.toMatchObject({
+		await expect(tableRepository.findOneByOrFail({ id: report.id })).resolves.toMatchObject({
 			status: 'delivered',
 			attempts: 3,
 			deliveredAt: expect.any(Date),
@@ -277,7 +281,7 @@ describe('instance reporting retries', () => {
 		vi.setSystemTime(Date.now() + Time.hours.toMilliseconds);
 		await harness.task.run();
 		expect(harness.httpRequest).toHaveBeenCalledTimes(3);
-		await expect(repository.count()).resolves.toBe(1);
+		await expect(tableRepository.count()).resolves.toBe(1);
 	});
 
 	test('gives up after three failures and covers the day again in the next report', async () => {
@@ -294,7 +298,9 @@ describe('instance reporting retries', () => {
 		await expect(harness.task.run()).rejects.toThrow();
 
 		expect(harness.httpRequest).toHaveBeenCalledTimes(MAX_ATTEMPTS);
-		const [abandoned] = await repository.find({ where: { status: 'skipped_after_max_retries' } });
+		const [abandoned] = await tableRepository.find({
+			where: { status: 'skipped_after_max_retries' },
+		});
 		expect(abandoned).toMatchObject({ attempts: MAX_ATTEMPTS });
 		expect(dailyPoints(sentPayload(harness, 0))).toEqual([{ date: '2026-03-25', value: 5 }]);
 
@@ -315,11 +321,11 @@ describe('instance reporting retries', () => {
 		]);
 		expect(backfill.dataPoints.filter((point) => point.kind === 'cumulative')).toHaveLength(1);
 
-		await expect(repository.findOneByOrFail({ id: backfill.batchId })).resolves.toMatchObject({
+		await expect(tableRepository.findOneByOrFail({ id: backfill.batchId })).resolves.toMatchObject({
 			status: 'delivered',
 			attempts: 1,
 		});
-		await expect(repository.findLastCoveredDay()).resolves.toBe('2026-03-26');
+		await expect(repository.findLastCoveredDay({})).resolves.toBe('2026-03-26');
 	});
 
 	test('gives up on a rejected report after one attempt and covers the day again in the next report', async () => {
@@ -331,7 +337,9 @@ describe('instance reporting retries', () => {
 		await harness.task.run();
 
 		expect(harness.httpRequest).toHaveBeenCalledTimes(1);
-		const [rejected] = await repository.find({ where: { status: 'skipped_after_max_retries' } });
+		const [rejected] = await tableRepository.find({
+			where: { status: 'skipped_after_max_retries' },
+		});
 		expect(rejected).toMatchObject({ attempts: 1 });
 
 		vi.setSystemTime(Date.now() + RETRY_DELAY_MS);
@@ -348,7 +356,7 @@ describe('instance reporting retries', () => {
 			{ date: '2026-03-25', value: 5 },
 			{ date: '2026-03-26', value: 7 },
 		]);
-		await expect(repository.findLastCoveredDay()).resolves.toBe('2026-03-26');
+		await expect(repository.findLastCoveredDay({})).resolves.toBe('2026-03-26');
 	});
 
 	test('carries a daily point for every day of a downtime gap in one report', async () => {
@@ -368,11 +376,11 @@ describe('instance reporting retries', () => {
 		]);
 		expect(payload.dataPoints.filter((point) => point.kind === 'cumulative')).toHaveLength(1);
 
-		await expect(repository.findOneByOrFail({ id: payload.batchId })).resolves.toMatchObject({
+		await expect(tableRepository.findOneByOrFail({ id: payload.batchId })).resolves.toMatchObject({
 			status: 'delivered',
 			attempts: 1,
 		});
-		await expect(repository.findLastCoveredDay()).resolves.toBe('2026-03-25');
+		await expect(repository.findLastCoveredDay({})).resolves.toBe('2026-03-25');
 	});
 
 	test('backfills a gap longer than 30 days and still reads every day on its own', async () => {
@@ -461,7 +469,7 @@ describe('instance reporting retries', () => {
 				await expect(harness.task.run()).rejects.toThrow();
 			}
 
-			const [skipped] = await repository.find({
+			const [skipped] = await tableRepository.find({
 				where: { status: 'skipped_after_max_retries' },
 				order: { reportDate: 'DESC' },
 				take: 1,
@@ -492,10 +500,12 @@ describe('instance reporting retries', () => {
 			{ date: '2026-03-27', value: 8 },
 			{ date: '2026-03-28', value: 9 },
 		]);
-		await expect(repository.findOneByOrFail({ id: delivered.batchId })).resolves.toMatchObject({
-			status: 'delivered',
-		});
-		await expect(repository.findLastCoveredDay()).resolves.toBe('2026-03-28');
+		await expect(tableRepository.findOneByOrFail({ id: delivered.batchId })).resolves.toMatchObject(
+			{
+				status: 'delivered',
+			},
+		);
+		await expect(repository.findLastCoveredDay({})).resolves.toBe('2026-03-28');
 	});
 
 	describe('choice between the billable number and the total number', () => {
@@ -598,8 +608,8 @@ describe('instance reporting retries', () => {
 		await expect(before.task.run()).rejects.toThrow();
 
 		expect(before.httpRequest).toHaveBeenCalledTimes(1);
-		await expect(repository.count()).resolves.toBe(1);
-		const [report] = await repository.find();
+		await expect(tableRepository.count()).resolves.toBe(1);
+		const [report] = await tableRepository.find();
 		expect(report).toMatchObject({ status: 'pending', attempts: 1 });
 
 		// The process dies two minutes into the five-minute wait.
@@ -615,7 +625,7 @@ describe('instance reporting retries', () => {
 
 		expect(after.httpRequest).toHaveBeenCalledTimes(1);
 		expect(sentPayload(after, 0).batchId).toBe(report.id);
-		await expect(repository.findOneByOrFail({ id: report.id })).resolves.toMatchObject({
+		await expect(tableRepository.findOneByOrFail({ id: report.id })).resolves.toMatchObject({
 			status: 'delivered',
 			attempts: 2,
 		});
@@ -641,11 +651,11 @@ describe('instance reporting retries', () => {
 		expect(payload.batchId).toBe(seeded.id);
 		expect(dailyPoints(payload)).toEqual([{ date: '2026-03-25', value: 5 }]);
 
-		await expect(repository.findOneByOrFail({ id: seeded.id })).resolves.toMatchObject({
+		await expect(tableRepository.findOneByOrFail({ id: seeded.id })).resolves.toMatchObject({
 			status: 'delivered',
 			attempts: 2,
 		});
-		await expect(repository.count()).resolves.toBe(1);
+		await expect(tableRepository.count()).resolves.toBe(1);
 	});
 
 	test('keeps retrying across the boundary, then backfills the day after it is skipped', async () => {
@@ -667,7 +677,7 @@ describe('instance reporting retries', () => {
 
 		// Two more attempts run after midnight. Then the row stops.
 		expect(harness.httpRequest).toHaveBeenCalledTimes(2);
-		await expect(repository.findOneByOrFail({ id: seeded.id })).resolves.toMatchObject({
+		await expect(tableRepository.findOneByOrFail({ id: seeded.id })).resolves.toMatchObject({
 			status: 'skipped_after_max_retries',
 			attempts: MAX_ATTEMPTS,
 		});
@@ -686,7 +696,7 @@ describe('instance reporting retries', () => {
 			{ date: '2026-03-25', value: 5 },
 			{ date: '2026-03-26', value: 7 },
 		]);
-		await expect(repository.findLastCoveredDay()).resolves.toBe('2026-03-26');
+		await expect(repository.findLastCoveredDay({})).resolves.toBe('2026-03-26');
 
 		// The skipped row never lands. So no day reaches the receiver two times.
 		const dates = await deliveredDailyDates();
@@ -707,7 +717,7 @@ describe('instance reporting retries', () => {
 
 		// The latest row is delivered. So the code sends nothing and leaves the orphan.
 		expect(harness.httpRequest).not.toHaveBeenCalled();
-		await expect(repository.findOneByOrFail({ id: orphan.id })).resolves.toMatchObject({
+		await expect(tableRepository.findOneByOrFail({ id: orphan.id })).resolves.toMatchObject({
 			status: 'pending',
 		});
 		const dates = await deliveredDailyDates();
@@ -743,7 +753,7 @@ describe('instance reporting retries', () => {
 		// Four days is past its own next slot, so it is given up, not resent — even
 		// though the time of day is still before tonight's slot.
 		expect(harness.httpRequest).not.toHaveBeenCalled();
-		await expect(repository.findOneByOrFail({ id: stale.id })).resolves.toMatchObject({
+		await expect(tableRepository.findOneByOrFail({ id: stale.id })).resolves.toMatchObject({
 			status: 'skipped_after_max_retries',
 		});
 
@@ -760,7 +770,7 @@ describe('instance reporting retries', () => {
 			{ date: '2026-03-27', value: 10 },
 			{ date: '2026-03-28', value: 12 },
 		]);
-		await expect(repository.findLastCoveredDay()).resolves.toBe('2026-03-28');
+		await expect(repository.findLastCoveredDay({})).resolves.toBe('2026-03-28');
 
 		const dates = await deliveredDailyDates();
 		expect(new Set(dates).size).toBe(dates.length);
@@ -796,7 +806,7 @@ describe('instance reporting retries', () => {
 		await harness.task.run();
 
 		expect(harness.httpRequest).toHaveBeenCalledTimes(2);
-		await expect(repository.findOneByOrFail({ id: stale.id })).resolves.toMatchObject({
+		await expect(tableRepository.findOneByOrFail({ id: stale.id })).resolves.toMatchObject({
 			status: 'skipped_after_max_retries',
 		});
 		const backfill = sentPayload(harness, 1);
@@ -828,7 +838,7 @@ describe('instance reporting retries', () => {
 
 		// The first pass gives up the stale row and creates the new report at once.
 		expect(harness.httpRequest).toHaveBeenCalledTimes(1);
-		await expect(repository.findOneByOrFail({ id: stale.id })).resolves.toMatchObject({
+		await expect(tableRepository.findOneByOrFail({ id: stale.id })).resolves.toMatchObject({
 			status: 'skipped_after_max_retries',
 		});
 		const backfill = sentPayload(harness, 0);
@@ -867,7 +877,7 @@ describe('instance reporting retries', () => {
 
 		expect(harness.httpRequest).toHaveBeenCalledTimes(1);
 		expect(sentPayload(harness, 0)).toMatchObject({ batchId: other?.id, dataPoints: otherPoints });
-		await expect(repository.find()).resolves.toEqual([
+		await expect(tableRepository.find()).resolves.toEqual([
 			expect.objectContaining({ id: other?.id, status: 'delivered' }),
 		]);
 	});

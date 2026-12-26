@@ -47,4 +47,44 @@ describe('ExpressionEvaluator', () => {
 		await evaluator.release(caller);
 		await evaluator.dispose();
 	});
+
+	it('should transform expressions with DATA_NODE_NAME and apply before/after hooks', async () => {
+		const bridge = createMockBridge();
+		vi.mocked(bridge.execute).mockReturnValue('Alice');
+		const hookOrder: string[] = [];
+
+		const evaluator = new ExpressionEvaluator({
+			createBridge: () => bridge,
+			maxCodeCacheSize: 100,
+			hooks: {
+				before: [
+					() => {
+						hookOrder.push('before');
+					},
+				],
+				after: [
+					() => {
+						hookOrder.push('after');
+					},
+				],
+			},
+		});
+		await evaluator.initialize();
+
+		const caller = {};
+		await evaluator.acquire(caller);
+
+		const result = evaluator.evaluate('{{ $json.name }}', { $json: { name: 'Alice' } }, caller);
+
+		expect(result).toBe('Alice');
+		expect(hookOrder).toEqual(['before', 'after']);
+		expect(bridge.execute).toHaveBeenCalledWith(
+			'var global = {};\nvar ___n8n_data = this;\n\ntry {\n    return ("$json" in ___n8n_data ? ___n8n_data : global).$json.name;\n} catch (e) {\n    E(e, this);\n}',
+			{ $json: { name: 'Alice' } },
+			{ timezone: undefined, elapsedMs: undefined },
+		);
+
+		await evaluator.release(caller);
+		await evaluator.dispose();
+	});
 });

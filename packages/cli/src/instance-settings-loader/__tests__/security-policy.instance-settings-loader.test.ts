@@ -7,9 +7,11 @@ import {
 import { mock } from 'vitest-mock-extended';
 
 import type { MfaService } from '@/mfa/mfa.service';
+import type { InstanceRedactionEnforcementService } from '@/modules/redaction/instance-redaction-enforcement.service';
 import type { SecuritySettingsService } from '@/services/security-settings.service';
 import type { WorkflowReviewPolicyService } from '@/services/workflow-review-policy.service';
 
+import { InstanceBootstrappingError } from '../instance-bootstrapping.error';
 import { SecurityPolicyInstanceSettingsLoader } from '../loaders/security-policy.instance-settings-loader';
 
 describe('SecurityPolicyInstanceSettingsLoader', () => {
@@ -17,6 +19,7 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 	const mfaService = mock<MfaService>();
 	const securitySettingsService = mock<SecuritySettingsService>();
 	const workflowReviewPolicyService = mock<WorkflowReviewPolicyService>();
+	const instanceRedactionEnforcementService = mock<InstanceRedactionEnforcementService>();
 
 	const createLoader = (configOverrides: Partial<InstanceSettingsLoaderConfig> = {}) => {
 		const config = {
@@ -26,6 +29,7 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 			personalSpaceSharingEnabled: true,
 			workflowReviewsEnabled: false,
 			workflowReviewsAlwaysRequired: false,
+			dataRedactionEnforcementScope: 'none',
 			...configOverrides,
 		} as InstanceSettingsLoaderConfig;
 
@@ -34,6 +38,7 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 			securitySettingsService,
 			mfaService,
 			workflowReviewPolicyService,
+			instanceRedactionEnforcementService,
 			logger,
 		);
 	};
@@ -44,6 +49,51 @@ describe('SecurityPolicyInstanceSettingsLoader', () => {
 		workflowReviewPolicyService.update.mockResolvedValue({
 			before: { enabled: false },
 			after: { enabled: false },
+		});
+	});
+
+	describe('data redaction enforcement scope', () => {
+		it.each([
+			{ scope: 'none', floor: 'off' },
+			{ scope: 'production', floor: 'production' },
+			{ scope: 'manual-and-production', floor: 'all' },
+		])(
+			'should set the redaction floor to "$floor" when the scope is "$scope"',
+			async ({ scope, floor }) => {
+				await createLoader({
+					securityPolicyManagedByEnv: true,
+					dataRedactionEnforcementScope: scope,
+				}).run();
+
+				expect(instanceRedactionEnforcementService.set).toHaveBeenCalledWith(floor);
+			},
+		);
+
+		it('should turn enforcement off when the variable is not set', async () => {
+			await createLoader({ securityPolicyManagedByEnv: true }).run();
+
+			expect(instanceRedactionEnforcementService.set).toHaveBeenCalledWith('off');
+		});
+
+		it('should reject an invalid value before it applies any setting', async () => {
+			const loader = createLoader({
+				securityPolicyManagedByEnv: true,
+				dataRedactionEnforcementScope: 'off',
+			});
+
+			const run = loader.run();
+			await expect(run).rejects.toThrow(InstanceBootstrappingError);
+			await expect(run).rejects.toThrow(
+				'N8N_DATA_REDACTION_ENFORCEMENT_SCOPE must be one of: none, production, manual-and-production',
+			);
+			expect(instanceRedactionEnforcementService.set).not.toHaveBeenCalled();
+			expect(mfaService.enforceMFA).not.toHaveBeenCalled();
+		});
+
+		it('should not change the redaction floor when the security policy is not managed by env', async () => {
+			await createLoader({ dataRedactionEnforcementScope: 'manual-and-production' }).run();
+
+			expect(instanceRedactionEnforcementService.set).not.toHaveBeenCalled();
 		});
 	});
 

@@ -80,6 +80,7 @@ function makeEval(totalRuns: number, cases: CaseSpec[]) {
 				expectation: e.text,
 				runs,
 				evaluatedCount: evaluated.length,
+				notTestedCount: 0,
 				passCount,
 				passRate: evaluated.length > 0 ? passCount / evaluated.length : 0,
 				passAtK: [] as number[],

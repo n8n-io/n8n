@@ -119,14 +119,14 @@ describe('GoogleGemini -> utils', () => {
 				mockExecuteFunctions,
 				url,
 				'video/mp4',
-				{ key: 'test-api-key' },
+				{ 'x-goog-api-key': 'test-api-key' },
 				'generativelanguage.googleapis.com',
 			);
 
 			expect(mockExecuteFunctions.helpers.httpRequest).toHaveBeenCalledWith({
 				method: 'GET',
 				url,
-				qs: { key: 'test-api-key' },
+				headers: { 'x-goog-api-key': 'test-api-key' },
 				allowedDomains: 'generativelanguage.googleapis.com',
 				returnFullResponse: true,
 				encoding: 'arraybuffer',
@@ -142,7 +142,7 @@ describe('GoogleGemini -> utils', () => {
 					mockExecuteFunctions,
 					url,
 					'video/mp4',
-					{ key: 'test-api-key' },
+					{ 'x-goog-api-key': 'test-api-key' },
 					'generativelanguage.googleapis.com',
 				),
 			).rejects.toThrow('Domain not allowed');
@@ -150,7 +150,7 @@ describe('GoogleGemini -> utils', () => {
 			expect(mockExecuteFunctions.helpers.httpRequest).toHaveBeenCalledWith({
 				method: 'GET',
 				url,
-				qs: { key: 'test-api-key' },
+				headers: { 'x-goog-api-key': 'test-api-key' },
 				allowedDomains: 'generativelanguage.googleapis.com',
 				returnFullResponse: true,
 				encoding: 'arraybuffer',

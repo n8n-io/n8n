@@ -13,8 +13,10 @@ import {
 	ERROR_TRIGGER_NODE_TYPE,
 	NodeConnectionTypes,
 	NodeVersionNotFoundError,
+	STICKY_NODE_TYPE,
 	type IConnections,
 	type INode,
+	type INodeType,
 } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
@@ -22,6 +24,7 @@ import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
 import { McpPostSaveMetricsService } from '../mcp-post-save-metrics.service';
+import type { ReadCredential } from '../tools/workflow-builder/http-credential-warnings';
 import { createUpdateWorkflowTool } from '../tools/workflow-builder/update-workflow.tool';
 import { NON_FATAL_OPERATION_TYPES } from '../tools/workflow-builder/workflow-operations';
 
@@ -36,6 +39,7 @@ import { TagService } from '@/services/tag.service';
 import {
 	UrlService,
 	WorkflowPublishedDataService,
+	WorkflowVersionedSettingsService,
 	NodeTypesProxy,
 	TelemetryProxy,
 } from '@n8n/backend-services';
@@ -167,9 +171,14 @@ describe('update-workflow MCP tool', () => {
 			if (type === '@n8n/n8n-nodes-langchain.agentTool') {
 				return { description: { group: ['transform'], outputs: [NodeConnectionTypes.AiTool] } };
 			}
-			// The group validator resolves trigger-ness via description.group; an
-			// empty (non-trigger) group keeps that check from crashing on `undefined`.
-			return { description: { group: ['transform'] } };
+			return mock<INodeType>({
+				description: {
+					group: ['transform'],
+					properties: [],
+					inputs: [NodeConnectionTypes.Main],
+					outputs: [NodeConnectionTypes.Main],
+				},
+			});
 		}) as typeof nodeTypes.getByNameAndVersion);
 		collaborationService = mockInstance(CollaborationService, {
 			ensureWorkflowEditable: vi.fn().mockResolvedValue(undefined),
@@ -227,9 +236,12 @@ describe('update-workflow MCP tool', () => {
 			workflowFinderService,
 			workflowPublishedDataService,
 			subworkflowPolicyChecker,
+			mockInstance(WorkflowVersionedSettingsService, {
+				forPublishedRun: vi.fn((settings) => settings),
+			}),
 		);
 
-	const createTool = (ctx?: OperationContext) =>
+	const createTool = (ctx?: OperationContext, options: { readCredential?: ReadCredential } = {}) =>
 		createUpdateWorkflowTool(
 			user,
 			workflowFinderService,
@@ -245,7 +257,7 @@ describe('update-workflow MCP tool', () => {
 			globalConfig,
 			buildErrorWorkflowValidationService(),
 			aiGatewayService,
-			{},
+			options,
 			logger,
 			postSaveMetrics,
 			ctx,
@@ -341,8 +353,7 @@ describe('update-workflow MCP tool', () => {
 			z.object(tool.config.outputSchema as z.ZodRawShape).strict();
 
 		test('error-path structuredContent conforms to declared outputSchema', async () => {
-			// A JSON Pointer path without a leading "/" passes input validation but
-			// fails at apply time — the exact repro from the ticket.
+			// A dotted path passes input validation but fails at apply time.
 			const tool = createTool();
 			const result = (await callHandler(
 				{
@@ -351,7 +362,7 @@ describe('update-workflow MCP tool', () => {
 						{
 							type: 'setNodeParameter',
 							nodeName: 'B',
-							path: 'parameters.url',
+							path: 'options.url',
 							value: 'https://new',
 						},
 					],
@@ -363,7 +374,7 @@ describe('update-workflow MCP tool', () => {
 			expect(result.isError).toBe(true);
 			const structured = result.structuredContent as { error?: string };
 			expect(structured.error).toContain('Operation 0 failed');
-			expect(structured.error).toContain('is invalid or contains unsafe segments');
+			expect(structured.error).toContain('is not a valid JSON Pointer');
 
 			// ...and the error envelope validates against the published schema,
 			// so strict clients no longer reject it with -32602.
@@ -535,6 +546,171 @@ describe('update-workflow MCP tool', () => {
 			expect(saved.nodeGroups).toEqual([{ id: 'g1', name: 'Group', nodeIds: ['a', 'b'] }]);
 		});
 
+		// CONTEXT-761: collapsed groups are wider than the nodes they replace.
+		test('leaves room for adjacent groups on an automatically laid out canvas', async () => {
+			const existing = buildExistingWorkflow();
+			existing.nodes[1].position = [224, 0];
+			findWorkflowMock.mockResolvedValue(existing);
+
+			await callHandler({
+				workflowId: 'wf-1',
+				operations: [
+					{
+						type: 'setNodeGroups',
+						nodeGroups: [
+							{ name: 'First', nodeNames: ['A'] },
+							{ name: 'Second', nodeNames: ['B'] },
+						],
+					},
+				],
+			});
+
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			const [[x1, y1], [x2, y2]] = saved.nodes.map((node) => node.position);
+			expect(y1).toBe(y2);
+			expect(x2 - x1).toBeGreaterThan(400);
+		});
+
+		test('restores the automatic layout when the last group is removed', async () => {
+			const existing = buildExistingWorkflow();
+			existing.nodes[0].position = [48, 128];
+			existing.nodes[1].position = [272, 128];
+			existing.nodeGroups = [{ id: 'g1', name: 'Group', nodeIds: ['a', 'b'] }];
+			findWorkflowMock.mockResolvedValue(existing);
+
+			await callHandler({
+				workflowId: 'wf-1',
+				operations: [{ type: 'setNodeGroups', nodeGroups: [] }],
+			});
+
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			expect(saved.nodes.map((node) => node.position)).toEqual([
+				[0, 0],
+				[224, 0],
+			]);
+		});
+
+		describe('when the batch or the stored canvas is not only an automatic layout', () => {
+			const twoGroups = {
+				type: 'setNodeGroups',
+				nodeGroups: [
+					{ name: 'First', nodeNames: ['A'] },
+					{ name: 'Second', nodeNames: ['B'] },
+				],
+			};
+
+			const savedPositions = () => {
+				const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+				return new Map(saved.nodes.map((node) => [node.name, node.position]));
+			};
+
+			const expectRoomBetweenGroups = (positions: Map<string, [number, number]>) => {
+				const [x1, y1] = positions.get('A')!;
+				const [x2, y2] = positions.get('B')!;
+				expect(y1).toBe(y2);
+				expect(Math.abs(x2 - x1)).toBeGreaterThan(400);
+			};
+
+			const storeAutomaticLayout = (change?: (existing: WorkflowEntity) => void) => {
+				const existing = buildExistingWorkflow();
+				existing.nodes[1].position = [224, 0];
+				change?.(existing);
+				findWorkflowMock.mockResolvedValue(existing);
+			};
+
+			test('lays out a node added without a position', async () => {
+				storeAutomaticLayout();
+				const { position: _position, ...added } = makeNode({ id: 'c', name: 'C' });
+
+				await callHandler({
+					workflowId: 'wf-1',
+					operations: [
+						{ type: 'addNode', node: added },
+						{ type: 'addConnection', source: 'B', target: 'C' },
+						twoGroups,
+					],
+				});
+
+				const positions = savedPositions();
+				expectRoomBetweenGroups(positions);
+				expect(positions.get('C')![0]).toBeGreaterThan(positions.get('B')![0]);
+			});
+
+			test('ignores sticky notes and keeps them in place', async () => {
+				storeAutomaticLayout((existing) =>
+					existing.nodes.push(
+						makeNode({ id: 'n', name: 'Note', type: STICKY_NODE_TYPE, position: [1000, 1000] }),
+					),
+				);
+
+				await callHandler({ workflowId: 'wf-1', operations: [twoGroups] });
+
+				const positions = savedPositions();
+				expectRoomBetweenGroups(positions);
+				expect(positions.get('Note')).toEqual([1000, 1000]);
+			});
+
+			test('adds room for groups that were saved without it', async () => {
+				// Before this fix, adding a group kept the spacing of the layout with no groups.
+				storeAutomaticLayout((existing) => {
+					existing.nodeGroups = [{ id: 'g1', name: 'First', nodeIds: ['a'] }];
+				});
+
+				await callHandler({
+					workflowId: 'wf-1',
+					operations: [{ type: 'addNodeGroup', name: 'Second', nodeNames: ['B'] }],
+				});
+
+				expectRoomBetweenGroups(savedPositions());
+			});
+
+			test('compares with the stored connections, not the updated ones', async () => {
+				storeAutomaticLayout();
+
+				await callHandler({
+					workflowId: 'wf-1',
+					operations: [
+						{ type: 'removeConnection', source: 'A', target: 'B' },
+						{ type: 'addConnection', source: 'B', target: 'A' },
+						twoGroups,
+					],
+				});
+
+				const positions = savedPositions();
+				expectRoomBetweenGroups(positions);
+				expect(positions.get('B')![0]).toBeLessThan(positions.get('A')![0]);
+			});
+		});
+
+		test.each([
+			{ layout: 'custom', x: 200, moves: [] },
+			{
+				layout: 'addNode',
+				x: 224,
+				moves: [
+					{ type: 'removeNode', nodeName: 'B' },
+					{ type: 'addNode', node: makeNode({ name: 'B', position: [224, 0] }) },
+					{ type: 'addConnection', source: 'A', target: 'B' },
+				],
+			},
+			{
+				layout: 'explicitly requested',
+				x: 224,
+				moves: [{ type: 'setNodePosition', nodeName: 'B', position: [224, 0] }],
+			},
+		])('keeps the $layout position when adding a group', async ({ x, moves }) => {
+			await callHandler({
+				workflowId: 'wf-1',
+				operations: [...moves, ...addGroupInput.operations],
+			});
+
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			expect(saved.nodes.map((node) => node.position)).toEqual([
+				[0, 0],
+				[x, 0],
+			]);
+		});
+
 		test('applies addNodeGroup end-to-end', async () => {
 			const result = await callHandler(
 				{
@@ -614,6 +790,91 @@ describe('update-workflow MCP tool', () => {
 			expect(result.isError).toBeUndefined();
 			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
 			expect('nodeGroups' in saved).toBe(false);
+		});
+	});
+
+	describe('pinned data operations', () => {
+		const buildPinnedWorkflow = () =>
+			Object.assign(buildExistingWorkflow(), {
+				pinData: { A: [{ json: { id: 'a-1' } }] },
+			});
+
+		test('accepts setNodePinData and removeNodePinData through the served schema', () => {
+			const { issues } = validateInput({
+				workflowId: 'wf-1',
+				operations: [
+					{ type: 'setNodePinData', nodeName: 'B', items: [{ json: { id: 'fx-17' } }] },
+					{ type: 'removeNodePinData', nodeName: 'A' },
+				],
+			});
+
+			expect(issues).toBeUndefined();
+		});
+
+		test('saves a new pin next to the existing pins', async () => {
+			findWorkflowMock.mockResolvedValue(buildPinnedWorkflow());
+
+			const result = await callHandler({
+				workflowId: 'wf-1',
+				operations: [{ type: 'setNodePinData', nodeName: 'B', items: [{ id: 'fx-17' }] }],
+			});
+
+			expect(result.isError).toBeUndefined();
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			expect(saved.pinData).toEqual({
+				A: [{ json: { id: 'a-1' } }],
+				B: [{ json: { id: 'fx-17' } }],
+			});
+		});
+
+		test('saves the remaining pins after removeNodePinData', async () => {
+			findWorkflowMock.mockResolvedValue(buildPinnedWorkflow());
+
+			const result = await callHandler({
+				workflowId: 'wf-1',
+				operations: [{ type: 'removeNodePinData', nodeName: 'A' }],
+			});
+
+			expect(result.isError).toBeUndefined();
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			expect(saved.pinData).toEqual({});
+		});
+
+		test('moves the pin to the new name when renameNode runs', async () => {
+			findWorkflowMock.mockResolvedValue(buildPinnedWorkflow());
+
+			const result = await callHandler({
+				workflowId: 'wf-1',
+				operations: [{ type: 'renameNode', oldName: 'A', newName: 'A renamed' }],
+			});
+
+			expect(result.isError).toBeUndefined();
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			expect(saved.pinData).toEqual({ 'A renamed': [{ json: { id: 'a-1' } }] });
+		});
+
+		test('does not attach pinData when no operation touches pins', async () => {
+			findWorkflowMock.mockResolvedValue(buildPinnedWorkflow());
+
+			const result = await callHandler({
+				workflowId: 'wf-1',
+				operations: [{ type: 'setNodePosition', nodeName: 'A', position: [50, 50] }],
+			});
+
+			expect(result.isError).toBeUndefined();
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			expect('pinData' in saved).toBe(false);
+		});
+
+		test('fails without saving when the node does not exist', async () => {
+			const result = (await callHandler({
+				workflowId: 'wf-1',
+				operations: [{ type: 'setNodePinData', nodeName: 'Missing', items: [{ id: 1 }] }],
+			})) as { isError?: boolean; structuredContent: { error?: string } };
+
+			expect(result.isError).toBe(true);
+			expect(result.structuredContent.error).toContain("node 'Missing' not found");
+			expect(updateMock).not.toHaveBeenCalled();
 		});
 	});
 
@@ -2522,6 +2783,50 @@ describe('update-workflow MCP tool', () => {
 				expect(policyCheckMock).toHaveBeenCalledWith(expect.anything(), 'wf-1', undefined, user.id);
 			});
 
+			describe('on a workflow that runs on engine v2', () => {
+				const v2Workflow = () =>
+					Object.assign(buildExistingWorkflow(), {
+						settings: { availableInMCP: true, engineType: 'v2' },
+					});
+
+				test('rejects an error workflow that runs on engine v1', async () => {
+					findWorkflowMock.mockImplementation(async (id: string) =>
+						id === 'err-wf' ? errorHandlerWorkflow() : v2Workflow(),
+					);
+
+					const result = await callHandler({
+						workflowId: 'wf-1',
+						operations: [{ type: 'setWorkflowSettings', settings: { errorWorkflow: 'err-wf' } }],
+					});
+
+					const response = parseResult(result);
+					expect(result.isError).toBe(true);
+					expect(response.error).toContain(
+						'runs on engine v1, and this workflow runs on engine v2',
+					);
+					expect(response.error).toContain('search_workflows');
+					expect(workflowService.update).not.toHaveBeenCalled();
+				});
+
+				test('accepts an error workflow that runs on engine v2', async () => {
+					findWorkflowMock.mockImplementation(async (id: string) =>
+						id === 'err-wf'
+							? Object.assign(errorHandlerWorkflow(), {
+									settings: { availableInMCP: true, engineType: 'v2' },
+								})
+							: v2Workflow(),
+					);
+
+					const result = await callHandler({
+						workflowId: 'wf-1',
+						operations: [{ type: 'setWorkflowSettings', settings: { errorWorkflow: 'err-wf' } }],
+					});
+
+					expect(result.isError).toBeUndefined();
+					expect(workflowService.update).toHaveBeenCalled();
+				});
+			});
+
 			test('clears the error workflow with "DEFAULT" without a validation lookup', async () => {
 				const result = await callHandler({
 					workflowId: 'wf-1',
@@ -3160,6 +3465,65 @@ describe('update-workflow MCP tool', () => {
 		});
 
 		describe('validation', () => {
+			test.each([
+				['none', 'swap', undefined],
+				['domains', 'swap', undefined],
+				['domains', 'change URL', undefined],
+				['domains', 'same URL', true],
+				['none', 'change URL', true],
+			] as const)('marks a %s warning correctly after %s', async (mode, edit, preExisting) => {
+				nodeTypes.getByNameAndVersion.mockReturnValue(
+					mock<INodeType>({
+						description: {
+							group: ['transform'],
+							credentials: [],
+							properties: [{ name: 'nodeCredentialType', type: 'credentialsSelect' }],
+						},
+					}),
+				);
+				const workflow = buildExistingWorkflow();
+				Object.assign(workflow.nodes[1], {
+					type: 'n8n-nodes-base.httpRequest',
+					typeVersion: 4,
+					parameters: {
+						authentication: 'predefinedCredentialType',
+						nodeCredentialType: 'githubApi',
+						url: 'https://old',
+					},
+					credentials: { githubApi: { id: 'old', name: 'Old' } },
+				});
+				findWorkflowMock.mockResolvedValue(workflow);
+				(credentialsService.getCredentialsAUserCanUseInAWorkflow as Mock).mockResolvedValue([
+					{ id: 'new', name: 'New', type: 'githubApi' },
+				]);
+				const operation =
+					edit === 'swap'
+						? {
+								type: 'setNodeCredential',
+								nodeName: 'B',
+								credentialKey: 'githubApi',
+								credentialId: 'new',
+								credentialName: 'New',
+							}
+						: {
+								type: 'updateNodeParameters',
+								nodeName: 'B',
+								parameters: { url: edit === 'same URL' ? 'https://old' : 'https://new' },
+							};
+				const tool = createTool(undefined, {
+					readCredential: async () => ({ mode, allowedDomains: 'allowed.org' }),
+				});
+				const result = await callHandler({ workflowId: 'wf-1', operations: [operation] }, tool);
+				const response = parseResult(result);
+				expect(response.error).toBeUndefined();
+				const [warning] = response.validationWarnings as Array<{
+					message: string;
+					preExisting?: boolean;
+				}>;
+				expect(warning.preExisting).toBe(preExisting);
+				expect(warning.message.startsWith('[pre-existing]')).toBe(Boolean(preExisting));
+			});
+
 			test('passes the post-apply workflow JSON to validateJSON', async () => {
 				await callHandler({
 					workflowId: 'wf-1',
@@ -3294,7 +3658,11 @@ describe('update-workflow MCP tool', () => {
 									config.nodeTypesProvider.getByNameAndVersion(node.type, node.typeVersion);
 								} catch (error) {
 									if (!(error instanceof NodeVersionNotFoundError)) throw error;
-									warnings.push({ code: 'UNKNOWN_NODE_VERSION', nodeName: node.name });
+									warnings.push({
+										code: 'UNKNOWN_NODE_VERSION',
+										message: `Unknown version for node ${node.name}`,
+										nodeName: node.name,
+									});
 								}
 							}
 							return warnings;
@@ -3367,7 +3735,7 @@ describe('update-workflow MCP tool', () => {
 
 					expect(result.isError).toBeUndefined();
 					expect(parseResult(result).validationWarnings).toEqual([
-						{ code: 'UNKNOWN_NODE_VERSION', nodeName: 'C' },
+						{ code: 'UNKNOWN_NODE_VERSION', message: 'Unknown version for node C', nodeName: 'C' },
 						expect.objectContaining({ code: 'UNLOADED_NODE_TYPE', nodeName: 'Run Command' }),
 					]);
 				});
@@ -4062,47 +4430,55 @@ describe('update-workflow MCP tool', () => {
 				expect(workflowService.update).toHaveBeenCalled();
 			});
 
-			test('accepts a predefined credential configured via setNodeParameter earlier in the same batch', async () => {
-				(credentialsService.getCredentialsAUserCanUseInAWorkflow as Mock).mockResolvedValue([
-					{ id: 'cred-github', name: 'My GitHub', type: 'githubApi' },
-				]);
-				findWorkflowMock.mockResolvedValue(
-					Object.assign(buildExistingWorkflow(), {
-						nodes: [
-							makeNode({
-								id: 'h',
-								name: 'HTTP Request',
-								type: 'n8n-nodes-base.httpRequest',
-								typeVersion: 4,
-								parameters: {},
-							}),
+			test.each([
+				'/nodeCredentialType',
+				'nodeCredentialType',
+				'parameters.nodeCredentialType',
+				'/parameters/nodeCredentialType',
+			])(
+				'accepts a predefined credential configured via setNodeParameter path %s earlier in the same batch',
+				async (path) => {
+					(credentialsService.getCredentialsAUserCanUseInAWorkflow as Mock).mockResolvedValue([
+						{ id: 'cred-github', name: 'My GitHub', type: 'githubApi' },
+					]);
+					findWorkflowMock.mockResolvedValue(
+						Object.assign(buildExistingWorkflow(), {
+							nodes: [
+								makeNode({
+									id: 'h',
+									name: 'HTTP Request',
+									type: 'n8n-nodes-base.httpRequest',
+									typeVersion: 4,
+									parameters: {},
+								}),
+							],
+							connections: {},
+						}),
+					);
+
+					const result = await callHandler({
+						workflowId: 'wf-1',
+						operations: [
+							{
+								type: 'setNodeParameter',
+								nodeName: 'HTTP Request',
+								path,
+								value: 'githubApi',
+							},
+							{
+								type: 'setNodeCredential',
+								nodeName: 'HTTP Request',
+								credentialKey: 'githubApi',
+								credentialId: 'cred-github',
+								credentialName: 'My GitHub',
+							},
 						],
-						connections: {},
-					}),
-				);
+					});
 
-				const result = await callHandler({
-					workflowId: 'wf-1',
-					operations: [
-						{
-							type: 'setNodeParameter',
-							nodeName: 'HTTP Request',
-							path: '/nodeCredentialType',
-							value: 'githubApi',
-						},
-						{
-							type: 'setNodeCredential',
-							nodeName: 'HTTP Request',
-							credentialKey: 'githubApi',
-							credentialId: 'cred-github',
-							credentialName: 'My GitHub',
-						},
-					],
-				});
-
-				expect(result.isError).toBeUndefined();
-				expect(workflowService.update).toHaveBeenCalled();
-			});
+					expect(result.isError).toBeUndefined();
+					expect(workflowService.update).toHaveBeenCalled();
+				},
+			);
 
 			test('rejects a dynamic credential key on a node that does not declare a credential selector', async () => {
 				// A Set node carries nodeCredentialType but exposes no credentialsSelect

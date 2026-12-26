@@ -2,7 +2,6 @@ import type {
 	PromotionBindingConflict,
 	PromotionBindingConsumer,
 	PromotionMissingDependency,
-	PromotionMissingDependencyReason,
 	PromotionResource,
 	PromotionVariableScope,
 } from '@n8n/api-types';
@@ -17,7 +16,7 @@ import type { ResourceKey, SelectionGraph } from './promotionPreview.selection';
 export type OperationSelection = {
 	workflowIds: string[];
 	folderIds: string[];
-	/** Credentials that the project owns. Only Promote sends them. */
+	/** Credentials that the project owns. Promote and the Apply of a project send them. */
 	credentialIds: string[];
 };
 
@@ -48,8 +47,9 @@ export function toOperationRequest(
 
 /**
  * `missing`, `access`, `conflict`, `moved` (between projects) and `outside` (a dependency that
- * the user cannot access) stop the operation for their workflows. A moved folder stops Apply for
- * every workflow. A `destructive` data table change needs a confirmation. A `warning` only informs.
+ * only someone else can resolve) stop the operation for their workflows. A moved folder stops
+ * Apply for every workflow. A `destructive` data table change needs a confirmation. A `warning`
+ * only informs.
  */
 export type BlockerKind =
 	| 'missing'
@@ -62,8 +62,6 @@ export type BlockerKind =
 
 export type Blocker = {
 	kind: BlockerKind;
-	/** Why an `outside` dependency stops the operation. The text of the blocker depends on it. */
-	reason?: PromotionMissingDependencyReason;
 	/** The preview row of the resource. `null` when no row matches, as for a nameless reference. */
 	resourceKey: ResourceKey | null;
 	workflowKeys: ResourceKey[];
@@ -72,6 +70,7 @@ export type Blocker = {
 export const isBlocking = ({ kind }: Blocker) => kind !== 'destructive' && kind !== 'warning';
 
 const workflowKey = (id: string) => `workflow:${id}`;
+const credentialKey = (id: string) => `credential:${id}`;
 
 // The same keys as the preview rows.
 function variableKey(name: string, scope: PromotionVariableScope) {
@@ -125,13 +124,16 @@ export function indexByWorkflow<Entry extends UsedByWorkflows>(
 }
 
 /**
- * The missing dependencies of an Apply that the page lists, counts and enforces for one selection.
- * This is the only place that decides it.
+ * The missing dependencies of an Apply that the page lists and counts for one selection. This is
+ * the only place that decides it.
  * - The other lists of the check already detail a credential or a variable that the user can
  *   resolve, so those entries are left out.
  * - An entry with a `condition` holds only when the selection includes its target workflow
  *   (`target-selected`), or only when it does not (`target-not-selected`). Only the Apply preview
  *   of a project sends a `condition`.
+ *
+ * The user accepts the ones that do not stop the Apply in its confirmation. The others are
+ * blockers: see `listDependencyBlockers`.
  */
 export const listOnlyDependencies = (
 	missingDependencies: PromotionMissingDependency[],
@@ -146,6 +148,25 @@ export const listOnlyDependencies = (
 /** An entry of `listOnlyDependencies` that only warns. The Issues tab lists it under "Warnings". */
 export const isWarningDependency = ({ group }: PromotionMissingDependency) =>
 	group === 'needs-action';
+
+/**
+ * The blockers of the missing dependencies that stop the Apply. `dependencies` is the list of
+ * `listOnlyDependencies`, so the blockers follow the selection as the Issues tab does. The user
+ * cannot resolve these dependencies on the page.
+ */
+export const listDependencyBlockers = (dependencies: PromotionMissingDependency[]) =>
+	dependencies.flatMap(({ blocking, kind, id, consumers }): Blocker[] =>
+		blocking
+			? [
+					{
+						kind: 'outside',
+						// Only a credential has a preview row to mark.
+						resourceKey: kind === 'credential' && id !== undefined ? `credential:${id}` : null,
+						workflowKeys: consumerKeys(consumers),
+					},
+				]
+			: [],
+	);
 
 /**
  * Narrows the list of `listOnlyDependencies` to the selection of a project Apply. An entry that
@@ -168,11 +189,28 @@ export function scopeCheck(check: ApplyCheckResult, graph: SelectionGraph): Appl
 	const listed = (id: string) => graph.resources.has(workflowKey(id));
 	const scope = <Entry extends UsedByWorkflows>(entries: Entry[]) =>
 		scopeConsumers(entries, listed);
+	// A listed credential that no workflow uses blocks its own row, as a blocked workflow does.
+	const scopeOrOwnRow = <Entry extends UsedByWorkflows & { kind: string }>(
+		entries: Entry[],
+		credentialId: (entry: Entry) => string,
+	) =>
+		entries.flatMap((entry) => {
+			if (entry.kind !== 'credential' || entry.consumers.length > 0) return scope([entry]);
+			return graph.resources.has(credentialKey(credentialId(entry))) ? [entry] : [];
+		});
 	return {
 		...check,
-		missingBindings: scope(check.missingBindings),
+		missingBindings: scopeOrOwnRow(check.missingBindings, (binding) =>
+			binding.kind === 'credential' ? binding.sourceId : '',
+		),
 		accessRequirements: scope(check.accessRequirements),
 		conflicts: check.conflicts.flatMap((conflict): PromotionBindingConflict[] => {
+			// An empty folder has no consumers, but its own row still shows the blocker.
+			if (conflict.code === 'folder-forbidden') {
+				const [scoped] = scope([conflict]);
+				if (scoped) return [scoped];
+				return graph.resources.has(`folder:${conflict.id}`) ? [{ ...conflict, consumers: [] }] : [];
+			}
 			if ('consumers' in conflict) return scope([conflict]);
 			if (conflict.code === 'project-not-team') {
 				return conflict.workflows.some(({ id }) => listed(id)) ? [conflict] : [];
@@ -180,39 +218,39 @@ export function scopeCheck(check: ApplyCheckResult, graph: SelectionGraph): Appl
 			return [conflict];
 		}),
 		warnings: scope(check.warnings),
-		missingDependencies: scope(check.missingDependencies),
+		missingDependencies: scopeOrOwnRow(check.missingDependencies, ({ id }) => id ?? ''),
 		movedWorkflows: check.movedWorkflows.filter(({ id }) => listed(id)),
 		// A folder that moved into the project stops the import for every selection, so keep all.
 		movedFolders: check.movedFolders,
 	};
 }
 
-/**
- * The blockers of the check. A project-wide conflict blocks every key in `listedKeys`. A missing
- * dependency with a condition is a blocker only when `selected` matches the condition.
- */
+/** The blockers of the check. A project-wide conflict blocks every key in `listedKeys`. */
 export function listBlockers(
 	{
 		missingBindings,
 		accessRequirements,
 		conflicts,
 		warnings,
-		missingDependencies,
 		movedWorkflows,
 		movedFolders,
 	}: ApplyCheckResult,
 	listedKeys: ResourceKey[],
-	selected: ReadonlySet<ResourceKey>,
 ): Blocker[] {
 	const blockers: Blocker[] = [];
 	for (const binding of missingBindings) {
+		const resourceKey =
+			binding.kind === 'credential'
+				? credentialKey(binding.sourceId)
+				: variableKey(binding.name, binding.scope);
 		blockers.push({
 			kind: 'missing',
-			resourceKey:
-				binding.kind === 'credential'
-					? `credential:${binding.sourceId}`
-					: variableKey(binding.name, binding.scope),
-			workflowKeys: consumerKeys(binding.consumers),
+			resourceKey,
+			// A listed credential without a consumer blocks its own row.
+			workflowKeys:
+				binding.kind === 'credential' && binding.consumers.length === 0
+					? [resourceKey]
+					: consumerKeys(binding.consumers),
 		});
 	}
 	for (const access of accessRequirements) {
@@ -236,6 +274,12 @@ export function listBlockers(
 				kind: 'conflict',
 				resourceKey: `project:${conflict.project.id}`,
 				workflowKeys: conflict.workflows.map(({ id }) => workflowKey(id)),
+			});
+		} else if (conflict.code === 'folder-forbidden') {
+			blockers.push({
+				kind: 'conflict',
+				resourceKey: `folder:${conflict.id}`,
+				workflowKeys: consumerKeys(conflict.consumers),
 			});
 		} else if (conflict.kind === 'credential') {
 			blockers.push({
@@ -265,21 +309,9 @@ export function listBlockers(
 			});
 		}
 	}
-	// A dependency that does not stop the Apply is not a blocker. The page only lists it.
-	for (const dependency of listOnlyDependencies(missingDependencies, selected)) {
-		if (!dependency.blocking) continue;
-		blockers.push({
-			kind: 'outside',
-			reason: dependency.reason,
-			// Only a credential has a preview row to mark.
-			resourceKey:
-				dependency.kind === 'credential' && dependency.id !== undefined
-					? `credential:${dependency.id}`
-					: null,
-			workflowKeys: consumerKeys(dependency.consumers),
-		});
-	}
 	for (const warning of warnings) {
+		// A reference that was broken on the source has no preview row. The Issues tab lists it.
+		if (warning.code !== 'variable-shadowed') continue;
 		blockers.push({
 			kind: 'warning',
 			resourceKey: variableKey(warning.name, warning.scope),

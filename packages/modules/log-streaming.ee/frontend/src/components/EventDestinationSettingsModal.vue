@@ -60,12 +60,10 @@ import {
 	N8nInlineTextEdit,
 	N8nInputLabel,
 	N8nMenuItem,
-	N8nOption,
-	N8nSelect,
 	N8nSpinner,
 	N8nText,
-	useMessage,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect, useMessage } from '@n8n/design-system/legacy';
 
 defineOptions({ name: 'EventDestinationSettingsModal', inheritAttrs: false });
 

@@ -249,6 +249,21 @@ export async function execute(
 	);
 
 	const endpoint = requestPath`/services/search/jobs`;
+
+	if (body.exec_mode === 'oneshot') {
+		const responseData = await splunkApiJsonRequest.call(this, 'POST', endpoint, {
+			count: 0,
+			...body,
+		});
+		if (!responseData || typeof responseData !== 'object') {
+			return { results: [] };
+		}
+		if (!Array.isArray(responseData) && !('results' in responseData)) {
+			return { ...(responseData as IDataObject), results: [] };
+		}
+		return responseData as IDataObject | IDataObject[];
+	}
+
 	const responseData = await splunkApiRequest.call(this, 'POST', endpoint, body);
 
 	const getEndpoint = requestPath`/services/search/jobs/${responseData.response.sid}`;

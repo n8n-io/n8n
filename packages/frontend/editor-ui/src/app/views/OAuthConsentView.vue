@@ -12,7 +12,6 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nCheckbox,
-	N8nHeading,
 	N8nIcon,
 	N8nLogo,
 	N8nNotice,
@@ -298,9 +297,9 @@ watch(
 			</header>
 			<!-- Success screen, show while waiting to be redirected back to client -->
 			<div v-if="waitingForRedirect" :class="$style.success" data-test-id="consent-success-screen">
-				<N8nHeading tag="h2" size="large" :bold="true">
+				<N8nText tag="h2" step="lg" :bold="true">
 					{{ i18n.baseText('oauth.consentView.success.title') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nText color="text-base">
 					{{ i18n.baseText('oauth.consentView.success.description') }}
 				</N8nText>
@@ -308,9 +307,9 @@ watch(
 			<!-- Rejection state: the details fetch failed (e.g. the requested resource
 				is no longer available), so we must not present a consent grant. -->
 			<div v-else-if="serverRefusal" :class="$style.content" data-test-id="consent-refusal">
-				<N8nHeading tag="h2" size="large" :bold="true">
+				<N8nText tag="h2" step="lg" :bold="true">
 					{{ serverRefusal.heading }}
-				</N8nHeading>
+				</N8nText>
 				<N8nText color="text-base" size="medium">{{ serverRefusal.description }}</N8nText>
 				<N8nText
 					v-if="signedInAs"
@@ -322,9 +321,9 @@ watch(
 				</N8nText>
 			</div>
 			<div v-else-if="error" :class="$style.content" data-test-id="consent-error">
-				<N8nHeading tag="h2" size="large" :bold="true">
+				<N8nText tag="h2" step="lg" :bold="true">
 					{{ i18n.baseText('oauth.consentView.error.heading') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nNotice
 					theme="danger"
 					:data-test-id="'consent-error-notice'"
@@ -342,7 +341,7 @@ watch(
 			/>
 			<!-- Default content -->
 			<div v-else :class="$style.content" data-test-id="consent-content">
-				<N8nHeading v-if="isMcpServerConsent" tag="h2" size="large" :bold="true">
+				<N8nText v-if="isMcpServerConsent" tag="h2" step="lg" :bold="true">
 					{{
 						i18n.baseText('oauth.consentView.mcpServer.heading', {
 							interpolate: {
@@ -351,8 +350,8 @@ watch(
 							},
 						})
 					}}
-				</N8nHeading>
-				<N8nHeading v-else-if="clientDetails?.isFirstParty" tag="h2" size="large" :bold="true">
+				</N8nText>
+				<N8nText v-else-if="clientDetails?.isFirstParty" tag="h2" step="lg" :bold="true">
 					{{
 						i18n.baseText(
 							isAppConsent
@@ -361,29 +360,29 @@ watch(
 							{ interpolate: { resourceName: resourceName ?? '' } },
 						)
 					}}
-				</N8nHeading>
+				</N8nText>
 				<!-- A resource that advertises scopes is not a workflow; the scope list says what it grants. -->
-				<N8nHeading v-else-if="resourceName && hasScopes" tag="h2" size="large" :bold="true">
+				<N8nText v-else-if="resourceName && hasScopes" tag="h2" step="lg" :bold="true">
 					{{
 						i18n.baseText('oauth.consentView.headingWithResource', {
 							interpolate: { clientName: clientDetails?.clientName ?? '', resourceName },
 						})
 					}}
-				</N8nHeading>
-				<N8nHeading v-else-if="resourceName" tag="h2" size="large" :bold="true">
+				</N8nText>
+				<N8nText v-else-if="resourceName" tag="h2" step="lg" :bold="true">
 					{{
 						i18n.baseText('oauth.consentView.headingWithWorkflow', {
 							interpolate: { clientName: clientDetails?.clientName ?? '', resourceName },
 						})
 					}}
-				</N8nHeading>
-				<N8nHeading v-else tag="h2" size="large" :bold="true">
+				</N8nText>
+				<N8nText v-else tag="h2" step="lg" :bold="true">
 					{{
 						i18n.baseText('oauth.consentView.heading', {
 							interpolate: { clientName: clientDetails?.clientName ?? '' },
 						})
 					}}
-				</N8nHeading>
+				</N8nText>
 				<div :class="$style['text-content']">
 					<template v-if="isMcpServerConsent">
 						<N8nText color="text-base" size="medium">

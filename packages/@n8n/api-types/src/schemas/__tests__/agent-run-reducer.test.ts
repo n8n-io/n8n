@@ -475,6 +475,31 @@ describe('agent-run-reducer', () => {
 			expect(state.agentsById['root'].cancellationReason).toBeUndefined();
 		});
 
+		it('stamps the start of the first run and the finish of the last run on the root', () => {
+			const state = createInitialState();
+			reduceEvent(state, {
+				...makeRunStart('run-1', 'root'),
+				ts: Date.parse('2026-01-01T00:00:00Z'),
+			});
+			reduceEvent(state, makeTextDelta('run-1', 'root', 'Working on it'));
+			reduceEvent(state, {
+				...makeRunFinish('run-1', 'root', 'completed'),
+				ts: Date.parse('2026-01-01T00:00:40Z'),
+			});
+			reduceEvent(state, {
+				...makeRunStart('run-2', 'orchestrator-run-2'),
+				ts: Date.parse('2026-01-01T00:01:00Z'),
+			});
+			reduceEvent(state, {
+				...makeRunFinish('run-2', 'orchestrator-run-2', 'completed'),
+				ts: Date.parse('2026-01-01T00:01:30Z'),
+			});
+
+			const root = toAgentTree(state);
+			expect(root.startedAt).toBe('2026-01-01T00:00:00.000Z');
+			expect(root.completedAt).toBe('2026-01-01T00:01:30.000Z');
+		});
+
 		it('run-finish(error) sets status to error', () => {
 			const state = stateWithRun('run-1', 'root');
 			reduceEvent(state, makeRunFinish('run-1', 'root', 'error'));
@@ -635,6 +660,19 @@ describe('agent-run-reducer', () => {
 			expect(state.agentsById['root'].reasoning).toBe('deep thoughts');
 			expect(state.status).toBe('active');
 			expect(state.agentsById['root'].status).toBe('active');
+		});
+
+		it('follow-up run-start clears the end time of the previous run', () => {
+			const state = stateWithRun('run-1', 'root');
+			reduceEvent(state, makeTextDelta('run-1', 'root', 'Working on it'));
+			reduceEvent(state, makeRunFinish('run-1', 'root', 'completed'));
+			const startedAt = state.agentsById['root'].startedAt;
+			expect(state.agentsById['root'].completedAt).toBeDefined();
+
+			reduceEvent(state, makeRunStart('run-2', 'root'));
+
+			expect(state.agentsById['root'].startedAt).toBe(startedAt);
+			expect(state.agentsById['root'].completedAt).toBeUndefined();
 		});
 
 		it('follow-up run-start preserves root-only status/result/error', () => {
@@ -2507,6 +2545,7 @@ describe('agent-run-reducer', () => {
 	describe('durable-log replay (block replace semantics + interrupted facts)', () => {
 		const RUN = 'run-dl';
 		const AGENT = 'orchestrator-run-dl';
+		const RUN_START = { ...makeRunStart(RUN, AGENT), ts: Date.parse('2026-01-01T00:00:00Z') };
 
 		function makeTextBlock(
 			text: string,
@@ -2572,7 +2611,7 @@ describe('agent-run-reducer', () => {
 		it('mid-block reconnect deep-equals the never-disconnected state (text)', () => {
 			// Never disconnected: the full delta stream, then the closing block.
 			let live = createInitialState(AGENT);
-			live = reduceEvent(live, makeRunStart(RUN, AGENT));
+			live = reduceEvent(live, RUN_START);
 			for (const text of ['AAA', 'BBB', 'CCC']) {
 				live = reduceEvent(live, makeTextDelta(RUN, AGENT, text, 'msg-open'));
 			}
@@ -2581,7 +2620,7 @@ describe('agent-run-reducer', () => {
 			// Reconnected mid-block: partial deltas seen live, then the replayed
 			// block (deltas are never persisted, so the tail is never re-sent).
 			let reconnected = createInitialState(AGENT);
-			reconnected = reduceEvent(reconnected, makeRunStart(RUN, AGENT));
+			reconnected = reduceEvent(reconnected, RUN_START);
 			for (const text of ['AAA', 'BBB']) {
 				reconnected = reduceEvent(reconnected, makeTextDelta(RUN, AGENT, text, 'msg-open'));
 			}
@@ -2592,14 +2631,14 @@ describe('agent-run-reducer', () => {
 
 		it('mid-block reconnect deep-equals the never-disconnected state (reasoning)', () => {
 			let live = createInitialState(AGENT);
-			live = reduceEvent(live, makeRunStart(RUN, AGENT));
+			live = reduceEvent(live, RUN_START);
 			for (const text of ['deep ', 'thoughts', '...']) {
 				live = reduceEvent(live, makeReasoningDelta(RUN, AGENT, text, 'msg-open'));
 			}
 			live = reduceEvent(live, makeReasoningBlock('deep thoughts...', 'msg-open'));
 
 			let reconnected = createInitialState(AGENT);
-			reconnected = reduceEvent(reconnected, makeRunStart(RUN, AGENT));
+			reconnected = reduceEvent(reconnected, RUN_START);
 			for (const text of ['deep ', 'thoughts']) {
 				reconnected = reduceEvent(reconnected, makeReasoningDelta(RUN, AGENT, text, 'msg-open'));
 			}
@@ -2613,13 +2652,13 @@ describe('agent-run-reducer', () => {
 			// buffer): the client holds only the segment's tail when the block
 			// arrives, so the entry is a SUFFIX of the block, not a prefix.
 			let suffixOnly = createInitialState(AGENT);
-			suffixOnly = reduceEvent(suffixOnly, makeRunStart(RUN, AGENT));
+			suffixOnly = reduceEvent(suffixOnly, RUN_START);
 			suffixOnly = reduceEvent(suffixOnly, makeTextDelta(RUN, AGENT, ' 4', 'msg-open'));
 			suffixOnly = reduceEvent(suffixOnly, makeTextDelta(RUN, AGENT, ' 5', 'msg-open'));
 			suffixOnly = reduceEvent(suffixOnly, makeTextBlock('1 2 3 4 5', 'msg-open'));
 
 			let blockOnly = createInitialState(AGENT);
-			blockOnly = reduceEvent(blockOnly, makeRunStart(RUN, AGENT));
+			blockOnly = reduceEvent(blockOnly, RUN_START);
 			blockOnly = reduceEvent(blockOnly, makeTextBlock('1 2 3 4 5', 'msg-open'));
 
 			expect(suffixOnly).toEqual(blockOnly);
@@ -2627,13 +2666,13 @@ describe('agent-run-reducer', () => {
 
 		it('reasoning-block heals a suffix-only attacher to deep-equal the block-only state', () => {
 			let suffixOnly = createInitialState(AGENT);
-			suffixOnly = reduceEvent(suffixOnly, makeRunStart(RUN, AGENT));
+			suffixOnly = reduceEvent(suffixOnly, RUN_START);
 			suffixOnly = reduceEvent(suffixOnly, makeReasoningDelta(RUN, AGENT, 'oughts', 'msg-open'));
 			suffixOnly = reduceEvent(suffixOnly, makeReasoningDelta(RUN, AGENT, '...', 'msg-open'));
 			suffixOnly = reduceEvent(suffixOnly, makeReasoningBlock('deep thoughts...', 'msg-open'));
 
 			let blockOnly = createInitialState(AGENT);
-			blockOnly = reduceEvent(blockOnly, makeRunStart(RUN, AGENT));
+			blockOnly = reduceEvent(blockOnly, RUN_START);
 			blockOnly = reduceEvent(blockOnly, makeReasoningBlock('deep thoughts...', 'msg-open'));
 
 			expect(suffixOnly).toEqual(blockOnly);

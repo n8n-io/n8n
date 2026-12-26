@@ -140,7 +140,7 @@ describe('publish_workflow trigger activation', () => {
 			undefined,
 			statusService,
 		);
-		return await tool.handler({ workflowId, detailLevel });
+		return await tool.handler({ workflowId, detailLevel, includePinData: false });
 	}
 
 	async function queuePublication(nodes: INode[]) {

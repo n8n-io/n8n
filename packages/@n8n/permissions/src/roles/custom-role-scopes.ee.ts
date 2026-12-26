@@ -8,7 +8,7 @@ import type { Scope } from '../types.ee';
  */
 export const PROJECT_CUSTOM_ROLE_OPERATIONS = {
 	app: ['read', 'list', 'create', 'update', 'delete'],
-	mcpServer: ['read', 'list', 'connect', 'create', 'update', 'delete'],
+	mcpServer: ['read', 'list', 'connect', 'create', 'update', 'publish', 'delete'],
 	project: ['read', 'update', 'delete', 'export', 'manageMembers'],
 	folder: ['read', 'update', 'create', 'move', 'delete'],
 	workflow: [
@@ -65,6 +65,8 @@ export const PROJECT_CUSTOM_ROLE_OPERATIONS = {
 	projectVariable: ['read', 'update', 'create', 'delete'],
 	projectAiPreference: ['read', 'update', 'create', 'delete'],
 	projectSkill: ['read', 'update', 'create', 'delete'],
+	// Only the operations on a project. Providers and environments stay with instance roles.
+	promotions: ['promote', 'apply', 'readReviews', 'approveReviews'],
 } as const satisfies {
 	[R in keyof typeof RESOURCES]?: ReadonlyArray<(typeof RESOURCES)[R][number]>;
 };
@@ -100,6 +102,7 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'mcpServer:read',
 			'mcpServer:create',
 			'mcpServer:update',
+			'mcpServer:publish',
 			'mcpServer:delete',
 		],
 	},
@@ -117,7 +120,11 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'credentialResolver:create',
 			'credentialResolver:update',
 			'credentialResolver:delete',
-			'sourceControl:manage', // Environments (Source Control)
+			'sourceControl:manage', // Environments (classic and v2)
+			'promotions:readProviders', // Environments v2
+			'promotions:readEnvironments',
+			'promotions:manageProviders',
+			'promotions:manageEnvironments',
 			'externalSecretsProvider:list', // External Secrets
 			'externalSecretsProvider:update',
 			'saml:manage', // Single Sign-On
@@ -146,10 +153,15 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'instanceAi:manage',
 			'instanceAi:message',
 			'instanceAi:gateway', // Browser Use pairing
+			'mcpServer:manage', // Custom MCP servers
 			'mcp:manage', // Instance-level MCP
 			'mcp:oauth', // MCP OAuth clients
 			'mcpApiKey:create', // MCP personal API key
 			'mcpApiKey:rotate',
+			'executionLimit:read', // Execution limits
+			'executionLimit:update',
+			'projectExecutionLimit:read',
+			'projectExecutionLimit:update',
 		],
 		'Mcp use': ['mcp:oauth', 'mcpApiKey:create', 'mcpApiKey:rotate'],
 		'Mcp manage': ['mcp:manage', 'mcp:oauth', 'mcpApiKey:create', 'mcpApiKey:rotate'],
@@ -159,6 +171,13 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'instanceAi:manage',
 			'instanceAi:message',
 			'instanceAi:gateway',
+		],
+		// Project scopes let a role also read and set the limit of one project.
+		'Limits manage': [
+			'executionLimit:read',
+			'executionLimit:update',
+			'projectExecutionLimit:read',
+			'projectExecutionLimit:update',
 		],
 	},
 	user: {
@@ -200,6 +219,12 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 		// it stays a strict superset of View, matching `user`.
 		View: ['tag:read', 'tag:list'],
 		Manage: ['tag:read', 'tag:list', 'tag:create', 'tag:update', 'tag:delete'],
+	},
+	customField: {
+		// These scopes gate the custom field definitions only. Values on a workflow or agent use
+		// the scopes of that resource.
+		View: ['customField:read'],
+		Manage: ['customField:read', 'customField:create', 'customField:update', 'customField:delete'],
 	},
 	variable: {
 		// Global (instance-level) variables only; project variables are granted per

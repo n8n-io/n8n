@@ -1,9 +1,12 @@
 import {
+	AI_AGENT_NODE_TYPE,
+	AI_SUB_NODE_DENYLIST,
 	checkEngineV2Eligibility,
+	MIN_AI_AGENT_VERSION,
 	NODE_TYPE_DENYLIST,
 	type EngineV2EligibilityWorkflow,
 } from '@n8n/workflow-engine-check';
-import type { INode } from 'n8n-workflow';
+import { NodeConnectionTypes, type INode } from 'n8n-workflow';
 
 import {
 	ENGINE_V2_NODE_SETTING_RULES,
@@ -12,12 +15,10 @@ import {
 	type EngineV2NodeSettingRule,
 } from '../../validation/engine-v2-support';
 
-type NodeSettings = Partial<
-	Pick<INode, 'executeOnce' | 'alwaysOutputData' | 'retryOnFail' | 'onError'>
->;
+type NodeSettings = Partial<Pick<INode, 'retryOnFail' | 'onError'>>;
 
 type ProbeNode = Pick<INode, 'type'> &
-	Partial<Pick<INode, 'typeVersion' | 'parameters'>> &
+	Partial<Pick<INode, 'typeVersion' | 'parameters' | 'alwaysOutputData' | 'executeOnce'>> &
 	NodeSettings;
 
 /**
@@ -27,8 +28,6 @@ type ProbeNode = Pick<INode, 'type'> &
 const NODE_SETTING_PROBES: Record<EngineV2NodeSettingCode, NodeSettings> = {
 	RETRY_ON_FAIL: { retryOnFail: true },
 	CONTINUE_ERROR_OUTPUT: { onError: 'continueErrorOutput' },
-	EXECUTE_ONCE: { executeOnce: true },
-	ALWAYS_OUTPUT_DATA: { alwaysOutputData: true },
 };
 
 /**
@@ -36,7 +35,11 @@ const NODE_SETTING_PROBES: Record<EngineV2NodeSettingCode, NodeSettings> = {
  * that has the limit. A limit goes into the prompt only while the engine check blocks
  * its probe, so the text drops a limit when engine v2 supports it.
  */
-export type EngineV2LimitId = 'community-nodes' | 'error-workflows' | 'merge-choose-branch';
+export type EngineV2LimitId =
+	| 'community-nodes'
+	| 'merge-choose-branch'
+	| 'loop-always-output-data'
+	| 'loop-execute-once';
 
 const LIMIT_PROBES: Array<{
 	id: EngineV2LimitId;
@@ -49,11 +52,6 @@ const LIMIT_PROBES: Array<{
 		workflow: probeWorkflow({ type: 'n8n-nodes-community-probe.probe' }),
 	},
 	{
-		id: 'error-workflows',
-		text: 'error workflows (`errorWorkflow` in the workflow settings)',
-		workflow: { ...probeWorkflow(), settings: { errorWorkflow: 'probe-error-workflow' } },
-	},
-	{
 		id: 'merge-choose-branch',
 		text: 'the Merge mode "Choose Branch"',
 		workflow: probeWorkflow({
@@ -61,6 +59,17 @@ const LIMIT_PROBES: Array<{
 			typeVersion: 3,
 			parameters: { mode: 'chooseBranch' },
 		}),
+	},
+	// The engine runs a Loop Over Items node itself, so these settings stay blocked there.
+	{
+		id: 'loop-always-output-data',
+		text: 'Always Output Data (`alwaysOutputData`) on a Loop Over Items node',
+		workflow: loopProbeWorkflow({ alwaysOutputData: true }),
+	},
+	{
+		id: 'loop-execute-once',
+		text: 'Execute Once (`executeOnce`) on a Loop Over Items node',
+		workflow: loopProbeWorkflow({ executeOnce: true }),
 	},
 ];
 
@@ -92,28 +101,95 @@ function probeWorkflow(
 	};
 }
 
+/** A Loop Over Items node with a body that returns to it, so only `settings` can block it. */
+function loopProbeWorkflow(
+	settings: Partial<Pick<INode, 'alwaysOutputData' | 'executeOnce'>>,
+): EngineV2EligibilityWorkflow {
+	const workflow = probeWorkflow({
+		type: 'n8n-nodes-base.splitInBatches',
+		typeVersion: 3,
+		...settings,
+	});
+	return {
+		...workflow,
+		nodes: [
+			...workflow.nodes,
+			{
+				id: 'probe-body',
+				name: 'Body',
+				type: 'n8n-nodes-base.noOp',
+				typeVersion: 1,
+				position: [400, 0],
+				parameters: {},
+			},
+		],
+		connections: {
+			...workflow.connections,
+			Probe: { main: [[], [{ node: 'Body', type: 'main', index: 0 }]] },
+			Body: { main: [[{ node: 'Probe', type: 'main', index: 0 }]] },
+		},
+	};
+}
+
 function isBlocked(workflow: EngineV2EligibilityWorkflow): boolean {
 	return checkEngineV2Eligibility(workflow).reasons.some(
 		(reason) => reason.severity === 'blocking',
 	);
 }
 
-/**
- * The node types that engine v2 does not run yet, from the engine check. A package
- * prefix hides the types that it already covers.
- */
+/** The node types that engine v2 does not run yet, from the engine check. */
 function unsupportedNodeTypes(): string[] {
-	const prefixes = NODE_TYPE_DENYLIST.filter((entry) => entry.type.endsWith('.')).map(
-		(entry) => entry.type,
-	);
-	const types = NODE_TYPE_DENYLIST.filter(
-		(entry) =>
-			!entry.type.endsWith('.') && !prefixes.some((prefix) => entry.type.startsWith(prefix)),
-	).map((entry) => `\`${entry.type}\``);
-	return [
-		...new Set(types),
-		...prefixes.map((prefix) => `every node whose type starts with \`${prefix}\``),
-	];
+	return NODE_TYPE_DENYLIST.map((entry) => `\`${entry.type}\``);
+}
+
+/**
+ * The SDK helper that connects a sub-node of each connection type. The prompt names the
+ * helper, not the connection type.
+ */
+const SUB_NODE_HELPERS: Readonly<Record<string, string>> = {
+	[NodeConnectionTypes.AiDocument]: 'documentLoader()',
+	[NodeConnectionTypes.AiEmbedding]: 'embedding()',
+	[NodeConnectionTypes.AiLanguageModel]: 'languageModel()',
+	[NodeConnectionTypes.AiMemory]: 'memory()',
+	[NodeConnectionTypes.AiOutputParser]: 'outputParser()',
+	[NodeConnectionTypes.AiReranker]: 'reranker()',
+	[NodeConnectionTypes.AiRetriever]: 'retriever()',
+	[NodeConnectionTypes.AiTextSplitter]: 'textSplitter()',
+	[NodeConnectionTypes.AiTool]: 'tool()',
+	[NodeConnectionTypes.AiVectorStore]: 'vectorStore()',
+};
+
+function describeType(type: string): string {
+	if (type === '*') return 'every node';
+	const wildcards = type.split('*').length - 1;
+	if (wildcards === 0) return `\`${type}\``;
+	if (wildcards === 1 && type.endsWith('*')) {
+		return `every node whose type starts with \`${type.slice(0, -1)}\``;
+	}
+	return `every node whose type matches \`${type}\` (\`*\` is any text)`;
+}
+
+/**
+ * The AI Agent and the sub-nodes that engine v2 does not run, from the sub-node denylist
+ * of the engine check.
+ */
+function supportedAiNodesLine(): string {
+	const groups = new Map<string, string[]>();
+	for (const entry of AI_SUB_NODE_DENYLIST) {
+		let key = 'with every SDK helper';
+		if (entry.connectionType !== undefined) {
+			const helper = SUB_NODE_HELPERS[entry.connectionType];
+			if (helper === undefined) {
+				throw new Error(`No SDK helper for the sub-node connection type "${entry.connectionType}"`);
+			}
+			key = `\`${helper}\``;
+		}
+		const types = groups.get(key) ?? [];
+		types.push(describeType(entry.type));
+		groups.set(key, types);
+	}
+	const denied = [...groups].map(([key, types]) => `${key}: ${types.join(', ')}`);
+	return `- Engine v2 runs the AI Agent (\`${AI_AGENT_NODE_TYPE}\`) of version ${MIN_AI_AGENT_VERSION} or later. It runs every sub-node of the AI Agent except these, by SDK helper: ${denied.join('; ')}. It also does not run sub-nodes from community packages, or an \`n8n-nodes-base\` node as a tool when it does not run that node. This last rule is only for \`n8n-nodes-base\` nodes: an AI node that engine v2 does not run as a main node, such as a vector store or an AI vendor node, can be a sub-node. Do not set \`retryOnFail\` or \`executeOnce\` on a sub-node, or \`onError\` on a tool: engine v2 does not support these settings on sub-nodes yet.`;
 }
 
 let cachedSettingRules:
@@ -170,6 +246,7 @@ function buildEngineV2BuildRules(): string {
 	if (nodeTypes.length > 0) {
 		lines.push(`- Engine v2 does not run these nodes yet: ${nodeTypes.join(', ')}.`);
 	}
+	lines.push(supportedAiNodesLine());
 
 	const blockedLimits = getBlockedEngineV2Limits();
 	const limits = LIMIT_PROBES.filter((probe) => blockedLimits.has(probe.id)).map(

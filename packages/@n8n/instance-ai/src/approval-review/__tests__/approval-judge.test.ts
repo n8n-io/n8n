@@ -1,5 +1,6 @@
 import { Agent } from '@n8n/agents';
 import type { AgentMessage, BuiltTelemetry } from '@n8n/agents';
+import { APICallError, NoObjectGeneratedError, RetryError } from 'ai';
 import type { MockInstance } from 'vitest';
 
 import {
@@ -32,6 +33,14 @@ function block(prompt: string, name: 'conversation' | 'action'): unknown {
 	if (!match) throw new Error(`The prompt has no ${name} block`);
 	return JSON.parse(match[1]);
 }
+
+describe('APPROVAL_JUDGE_INSTRUCTIONS', () => {
+	it('says that archiving a published workflow also unpublishes it', () => {
+		expect(APPROVAL_JUDGE_INSTRUCTIONS).toContain(
+			'archiving a published workflow also unpublishes it',
+		);
+	});
+});
 
 describe('renderApprovalJudgePrompt', () => {
 	const olderMessagesNote = { role: 'note', text: 'Older messages are left out.' };
@@ -448,9 +457,126 @@ describe('judgeApproval', () => {
 
 		expect(result).toMatchObject({
 			ok: false,
+			failure: { reason: 'invalid_output' },
 			usage: { inputTokens: 900, outputTokens: 30 },
 			model: 'claude-haiku',
 		});
+	});
+
+	const apiError = (statusCode?: number) =>
+		new APICallError({
+			message: 'failed',
+			url: 'https://llm.test',
+			requestBodyValues: {},
+			statusCode,
+		});
+
+	it.each([
+		['an error status of the provider', apiError(404), { reason: 'http_error', httpStatus: 404 }],
+		['a provider that does not answer', apiError(), { reason: 'network_error' }],
+		[
+			'the last attempt after retries',
+			new RetryError({ message: 'failed', reason: 'maxRetriesExceeded', errors: [apiError(429)] }),
+			{ reason: 'http_error', httpStatus: 429 },
+		],
+		[
+			'an answer that is not a verdict',
+			new NoObjectGeneratedError({} as ConstructorParameters<typeof NoObjectGeneratedError>[0]),
+			{ reason: 'invalid_output' },
+		],
+		['any other error', new Error('overloaded'), { reason: 'unknown' }],
+	])('classifies %s', async (_name, error, failure) => {
+		generate.mockResolvedValue({ error });
+
+		const result = await judgeApproval(input, { model: 'anthropic/claude-haiku' });
+
+		expect(result).toMatchObject({ ok: false, failure });
+	});
+
+	it('states the verdict format in the prompt for a custom endpoint only', async () => {
+		generate.mockResolvedValue({ structuredOutput: { reason: 'Asked for.', decision: 'ask' } });
+		const format = 'Answer with one JSON object';
+
+		await judgeApproval(input, { model: 'custom/local-model' });
+		await judgeApproval(input, { model: 'anthropic/claude-haiku' });
+
+		expect(generate.mock.calls[0][0]).toContain(format);
+		expect(generate.mock.calls[1][0]).not.toContain(format);
+	});
+
+	it('asks again for plain text when the endpoint rejects the request', async () => {
+		const setSchema = vi.spyOn(Agent.prototype, 'structuredOutput');
+		const reply = 'My verdict:\n```json\n{"reason": "Asked for.", "decision": "approve"}\n```';
+		generate.mockResolvedValueOnce({ error: apiError(400) }).mockResolvedValueOnce({
+			messages: [{ role: 'assistant', content: [{ type: 'text', text: reply }] }],
+			finishReason: 'stop',
+			usage: { inputTokens: 900, outputTokens: 30 },
+		});
+
+		const result = await judgeApproval(input, { model: 'anthropic/claude-haiku' });
+
+		expect(result).toMatchObject({
+			ok: true,
+			verdict: { reason: 'Asked for.', decision: 'approve' },
+			usage: { inputTokens: 900, outputTokens: 30 },
+		});
+		expect(setSchema).toHaveBeenCalledTimes(1);
+		expect(generate.mock.calls[1][0]).toContain('Answer with one JSON object');
+	});
+
+	const unreadReply = (text: string, finishReason = 'stop') =>
+		new NoObjectGeneratedError({
+			text,
+			finishReason,
+			usage: { inputTokens: 900, outputTokens: 30 },
+			response: { modelId: 'local-model' },
+		} as ConstructorParameters<typeof NoObjectGeneratedError>[0]);
+	const approve = '{"reason": "Asked for.", "decision": "approve"}';
+
+	it('reads the verdict that ends a reply, with the usage of the call', async () => {
+		generate.mockResolvedValue({ error: unreadReply(`The user asked for this.\n${approve}`) });
+
+		const result = await judgeApproval(input, { model: 'custom/local-model' });
+
+		expect(result).toMatchObject({
+			ok: true,
+			verdict: { decision: 'approve' },
+			usage: { promptTokens: 900, completionTokens: 30, totalTokens: 930 },
+			model: 'local-model',
+		});
+	});
+
+	it.each([
+		[
+			'names both decisions',
+			unreadReply(`${approve}\n{"reason": "Not asked.", "decision": "ask"}`),
+		],
+		['has text after the verdict', unreadReply(`${approve}\nWait, this deletes data.`)],
+		['did not end by itself', unreadReply(`Checked.\n${approve}`, 'length')],
+	])('gives no verdict when a reply %s', async (_name, error) => {
+		generate.mockResolvedValue({ error });
+
+		const result = await judgeApproval(input, { model: 'custom/local-model' });
+
+		expect(result).toMatchObject({ ok: false, failure: { reason: 'invalid_output' } });
+	});
+
+	it('keeps the rejected request as the cause when the second call also fails', async () => {
+		generate
+			.mockResolvedValueOnce({ error: apiError(400) })
+			.mockResolvedValueOnce({ error: new Error('no output') });
+
+		const result = await judgeApproval(input, { model: 'anthropic/claude-haiku' });
+
+		expect(result).toMatchObject({ ok: false, failure: { reason: 'http_error', httpStatus: 400 } });
+	});
+
+	it('asks once when the failure is not a rejected request', async () => {
+		generate.mockResolvedValue({ error: apiError(404) });
+
+		await judgeApproval(input, { model: 'anthropic/claude-haiku' });
+
+		expect(generate).toHaveBeenCalledTimes(1);
 	});
 
 	it('reports a thrown error and a timeout without throwing', async () => {
@@ -463,6 +589,21 @@ describe('judgeApproval', () => {
 
 		const result = await judgeApproval(input, { model: 'anthropic/claude-haiku', timeoutMs: 10 });
 
-		expect(result).toMatchObject({ ok: false, error: 'aborted' });
+		expect(result).toMatchObject({ ok: false, error: 'aborted', failure: { reason: 'timeout' } });
+	});
+
+	it('tells a stop of the run from a timeout', async () => {
+		const run = new AbortController();
+		generate.mockImplementation(async () => {
+			run.abort();
+			return await Promise.resolve({ error: new Error('aborted') });
+		});
+
+		const result = await judgeApproval(input, {
+			model: 'anthropic/claude-haiku',
+			abortSignal: run.signal,
+		});
+
+		expect(result).toMatchObject({ ok: false, failure: { reason: 'stopped' } });
 	});
 });

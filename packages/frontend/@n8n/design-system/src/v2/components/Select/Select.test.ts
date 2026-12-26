@@ -2,6 +2,8 @@ import userEvent from '@testing-library/user-event';
 import { render, waitFor, within } from '@testing-library/vue';
 import { h, ref, type Component } from 'vue';
 
+import { expectFormFieldControl } from '../../../__tests__/formField';
+
 import type { SelectItem, SelectSizes, SelectVariants } from './Select.types';
 import Select from './Select.vue';
 
@@ -38,6 +40,15 @@ async function getPopoverContainer(trigger: Element | null) {
 }
 
 describe('v2/components/Select', () => {
+	it.each([false, true])('should support FormField when clearable is %s', async (clearable) => {
+		await expectFormFieldControl(Select as Component, {
+			items: [{ value: 'team', label: 'Team' }],
+			modelValue: 'team',
+			clearable,
+			required: true,
+		});
+	});
+
 	describe('rendering', () => {
 		it('should render with placeholder text', () => {
 			const wrapper = render(Select, {
@@ -61,10 +72,24 @@ describe('v2/components/Select', () => {
 						{ value: 'Option 2', label: 'Option 2' },
 						{ value: 'Option 3', label: 'Option 3' },
 					],
-					icon: 'search',
+					icon: { type: 'icon', value: 'search' },
 				},
 			});
-			expect(wrapper.container.querySelector('svg')).toBeInTheDocument();
+			expect(wrapper.container.querySelector('[data-icon="search"]')).toBeInTheDocument();
+		});
+
+		it('should render a fallback emoji on the trigger when nothing is selected', () => {
+			const wrapper = render(Select, {
+				props: {
+					items: [
+						{ value: 'Option 1', label: 'Option 1' },
+						{ value: 'Option 2', label: 'Option 2' },
+						{ value: 'Option 3', label: 'Option 3' },
+					],
+					icon: { type: 'emoji', value: '🚀' },
+				},
+			});
+			expect(wrapper.getByTestId('select-trigger')).toHaveTextContent('🚀');
 		});
 
 		it('should render disabled state', () => {
@@ -183,19 +208,15 @@ describe('v2/components/Select', () => {
 
 			await userEvent.click(wrapper.getByTestId('start-validation'));
 
-			await waitFor(() => {
-				expect(trigger).toHaveAttribute('aria-describedby', 'select-error');
-				expect(trigger).toHaveAttribute('aria-invalid', 'true');
-				expect(trigger).toHaveClass('is-invalid');
-			});
+			await waitFor(() => expect(trigger).toHaveAttribute('aria-invalid', 'true'));
+			expect(trigger).toHaveAttribute('aria-describedby', 'select-error');
+			expect(trigger).toHaveClass('is-invalid');
 
 			await userEvent.click(wrapper.getByTestId('clear-validation'));
 
-			await waitFor(() => {
-				expect(trigger).not.toHaveAttribute('aria-describedby');
-				expect(trigger).not.toHaveAttribute('aria-invalid');
-				expect(trigger).not.toHaveClass('is-invalid');
-			});
+			await waitFor(() => expect(trigger).not.toHaveAttribute('aria-invalid'));
+			expect(trigger).not.toHaveAttribute('aria-describedby');
+			expect(trigger).not.toHaveClass('is-invalid');
 		});
 	});
 
@@ -209,6 +230,85 @@ describe('v2/components/Select', () => {
 			});
 			const trigger = wrapper.getByTestId('select-trigger');
 			expect(trigger.className).toContain(expected);
+		});
+
+		test.each([
+			[undefined, '10px'],
+			['mini', '10px'],
+			['small', '10px'],
+			['medium', '10px'],
+			['large', '12px'],
+			['xlarge', '12px'],
+		] as const)('size %s uses a %s chevron', (size, width) => {
+			const wrapper = render(Select, {
+				props: {
+					items: [{ value: 'Option 1', label: 'Option 1' }],
+					size,
+				},
+			});
+			const chevron = wrapper
+				.getByTestId('select-trigger')
+				.querySelector('[data-icon="chevron-down"]');
+			expect(chevron).toHaveAttribute('width', width);
+			expect(chevron).toHaveAttribute('height', width);
+		});
+
+		test.each([
+			[undefined, '10px'],
+			['mini', '10px'],
+			['small', '10px'],
+			['medium', '10px'],
+			['large', '12px'],
+			['xlarge', '12px'],
+		] as const)('size %s uses a %s clear icon', (size, width) => {
+			const wrapper = render(Select, {
+				props: {
+					items: [{ value: 'Option 1', label: 'Option 1' }],
+					modelValue: 'Option 1',
+					clearable: true,
+					size,
+				},
+			});
+			const clearIcon = wrapper
+				.getByRole('button', { name: 'Clear selection' })
+				.querySelector('[data-icon="x"]');
+			expect(clearIcon).toHaveAttribute('width', width);
+			expect(clearIcon).toHaveAttribute('height', width);
+		});
+
+		test.each([
+			['mini', '12px'],
+			['small', '12px'],
+			['medium', '14px'],
+			['large', '16px'],
+			['xlarge', '20px'],
+		] as const)('size %s uses a %s leading icon and emoji', async (size, width) => {
+			const wrapper = render(Select, {
+				props: {
+					items: [
+						{ value: '1', label: 'Personal', icon: { type: 'icon' as const, value: 'user' } },
+						{ value: '2', label: 'Team', icon: { type: 'emoji' as const, value: '🚀' } },
+					],
+					modelValue: '2',
+					defaultOpen: true,
+					size,
+				},
+			});
+
+			const trigger = wrapper.getByTestId('select-trigger');
+			expect(within(trigger).getByText('🚀')).toHaveStyle({
+				width,
+				height: width,
+				fontSize: width,
+			});
+
+			const { popover } = await getPopoverContainer(trigger);
+			expect(popover.querySelector('[data-icon="user"]')).toHaveAttribute('width', width);
+			expect(within(popover).getByText('🚀')).toHaveStyle({
+				width,
+				height: width,
+				fontSize: width,
+			});
 		});
 	});
 
@@ -347,8 +447,8 @@ describe('v2/components/Select', () => {
 
 		it('should render items with icons', async () => {
 			const items = [
-				{ value: '1', label: 'Option 1', icon: 'check' as const },
-				{ value: '2', label: 'Option 2', icon: 'users' as const },
+				{ value: '1', label: 'Option 1', icon: { type: 'icon' as const, value: 'check' } },
+				{ value: '2', label: 'Option 2', icon: { type: 'icon' as const, value: 'users' } },
 			];
 
 			const wrapper = render(Select, {
@@ -360,6 +460,44 @@ describe('v2/components/Select', () => {
 			const { popover } = await getPopoverContainer(trigger);
 			expect(popover.querySelector('[data-icon="users"]')).toBeVisible();
 			expect(popover.querySelector('[data-icon="check"]')).toBeVisible();
+		});
+
+		it('should render an emoji in the menu and the trigger', async () => {
+			const items = [
+				{ value: '1', label: 'Personal', icon: { type: 'icon' as const, value: 'user' } },
+				{ value: '2', label: 'Team', icon: { type: 'emoji' as const, value: '🚀' } },
+			];
+
+			const wrapper = render(Select, {
+				props: { items, modelValue: '2', defaultOpen: true },
+			});
+
+			const trigger = wrapper.getByTestId('select-trigger');
+			const { popover } = await getPopoverContainer(trigger);
+			const option = within(popover).getByRole('option', { name: 'Team' });
+			expect(popover.querySelector('[data-icon="user"]')).toBeVisible();
+			expect(option).toHaveTextContent('🚀');
+			expect(within(option).getByText('🚀')).toHaveAttribute('aria-hidden', 'true');
+			expect(trigger).toHaveTextContent('🚀');
+			expect(within(trigger).getByText('🚀')).toHaveAttribute('aria-hidden', 'true');
+		});
+
+		it('should lower the opacity of a disabled emoji', async () => {
+			const items = [
+				{
+					value: '1',
+					label: 'Team',
+					icon: { type: 'emoji' as const, value: '🚀' },
+					disabled: true,
+				},
+			];
+
+			const wrapper = render(Select, {
+				props: { items, defaultOpen: true },
+			});
+
+			const { popover } = await getPopoverContainer(wrapper.getByTestId('select-trigger'));
+			expect(within(popover).getByText('🚀')).toHaveClass('disabled');
 		});
 
 		it('should render items with disabled state', async () => {
@@ -844,6 +982,9 @@ describe('v2/components/Select', () => {
 			if (visible) {
 				expect(clearButton).toBeVisible();
 				expect(clearButton).toHaveAttribute('type', 'button');
+				const trigger = wrapper.getByTestId('select-trigger');
+				expect(trigger).toHaveAttribute('type', 'button');
+				expect(trigger).not.toContainElement(clearButton);
 			} else {
 				expect(clearButton).not.toBeInTheDocument();
 			}
@@ -867,6 +1008,23 @@ describe('v2/components/Select', () => {
 				expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([undefined]);
 				expect(wrapper.emitted('clear')).toBeTruthy();
 			});
+		});
+
+		it.each(['{Enter}', ' '])('should clear with %s without opening the menu', async (key) => {
+			const user = userEvent.setup();
+			const wrapper = render(Select, {
+				props: {
+					items: [{ value: 'team', label: 'Team' }],
+					defaultValue: 'team',
+					clearable: true,
+				},
+			});
+			wrapper.getByRole('button', { name: 'Clear selection' }).focus();
+
+			await user.keyboard(key);
+
+			expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([undefined]);
+			expect(wrapper.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
 		});
 
 		it('should clear an uncontrolled defaultValue', async () => {

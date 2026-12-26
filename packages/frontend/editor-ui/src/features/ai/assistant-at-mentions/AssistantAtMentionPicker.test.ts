@@ -1,10 +1,11 @@
+import { useUserEventTimers } from '@n8n/frontend-test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import userEvent from '@testing-library/user-event';
 import { waitFor } from '@testing-library/vue';
 import type { IWorkflowDb } from '@/Interface';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defineComponent, h, ref } from 'vue';
+import { defineComponent, h, useTemplateRef } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
@@ -16,6 +17,7 @@ import type {
 	AssistantMentionPickerOpenMetrics,
 	AssistantMentionSelection,
 } from './assistantAtMentions.types';
+import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsOffer';
 
 const getWorkflow = vi.hoisted(() => vi.fn());
 
@@ -26,9 +28,9 @@ vi.mock('@/app/api/workflows', async (importOriginal) => ({
 
 const renderComponent = createComponentRenderer(AssistantAtMentionPicker);
 
-// The host reads the exposed metrics through a template ref; this harness does
-// the same so the test sees exactly what the dismissal event would receive.
+// Use the same template ref as the host for keyboard navigation and dismissal metrics.
 let readOpenMetrics: (() => AssistantMentionPickerOpenMetrics | undefined) | undefined;
+let pressKey: (key: string) => boolean | undefined;
 const PickerHarness = defineComponent({
 	name: 'PickerHarness',
 	props: {
@@ -37,12 +39,15 @@ const PickerHarness = defineComponent({
 		projectId: { type: String, default: undefined },
 		artifacts: { type: Array, default: () => [] },
 	},
-	setup(props) {
-		const picker = ref<InstanceType<typeof AssistantAtMentionPicker> | null>(null);
+	emits: ['select'],
+	setup(props, { emit }) {
+		const picker = useTemplateRef<InstanceType<typeof AssistantAtMentionPicker>>('picker');
 		readOpenMetrics = () => picker.value?.getOpenMetrics();
+		pressKey = (key) => picker.value?.handleExternalKeydown(new KeyboardEvent('keydown', { key }));
 		return () =>
 			h(AssistantAtMentionPicker, {
-				ref: picker,
+				ref: 'picker',
+				onSelect: (selection: AssistantMentionSelection) => emit('select', selection),
 				modelValue: props.modelValue,
 				query: props.query,
 				projectId: props.projectId,
@@ -172,6 +177,56 @@ describe('AssistantAtMentionPicker', () => {
 		expect(queryByText('No recent workflows')).toBeNull();
 	});
 
+	it('keeps browse results until a search returns no matches', async ({ onTestFinished }) => {
+		const { findByText, rerender, queryByText } = renderComponent({
+			props: {
+				modelValue: true,
+				query: '',
+				artifacts: [{ id: 'w1', name: 'Orders' }],
+			},
+		});
+		await findByText('Orders');
+
+		vi.useFakeTimers();
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		await rerender({ query: 'zzz' });
+		expect(queryByText('Orders')).toBeVisible();
+		expect(document.querySelector('.n8n-spinner')).not.toBeInTheDocument();
+
+		await vi.advanceTimersByTimeAsync(500);
+		expect(queryByText('No results')).toBeVisible();
+		expect(queryByText('Orders')).not.toBeInTheDocument();
+	});
+
+	it('requires a new highlight before Enter selects a retained row', async ({ onTestFinished }) => {
+		const { getByRole, rerender, emitted } = renderHarness({
+			props: { modelValue: true, query: '', artifacts: [{ id: 'w1', name: 'Orders' }] },
+		});
+		await waitFor(() => expect(getByRole('menuitem')).toHaveAttribute('data-virtual-highlighted'));
+
+		vi.useFakeTimers();
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		await rerender({ query: 'zzz' });
+		pressKey('Enter');
+		expect(emitted().select).toBeUndefined();
+		expect(getByRole('menuitem')).not.toHaveAttribute('data-virtual-highlighted');
+
+		pressKey('ArrowDown');
+		pressKey('Enter');
+		expect(emitted().select).toMatchObject([
+			[
+				{
+					item: { workflowId: 'w1' },
+					telemetry: { mode: 'browse', resultPosition: 1, queryLength: 0 },
+				},
+			],
+		]);
+	});
+
 	it('shows a spinner while workflows load', async () => {
 		setActivePinia(createTestingPinia());
 		const { useRecentWorkflowsStore } = await import('@/app/stores/recentWorkflows.store');
@@ -241,7 +296,7 @@ describe('AssistantAtMentionPicker', () => {
 		expect(nodeTypesStore.loadNodeTypesIfNotLoaded).toHaveBeenCalled();
 	});
 
-	it('shows a retry footer when one search provider fails with partial results', async () => {
+	it('shows a retry menu item when one search provider fails with partial results', async () => {
 		getWorkflow.mockResolvedValue({
 			id: 'w1',
 			name: 'Orders',
@@ -254,7 +309,7 @@ describe('AssistantAtMentionPicker', () => {
 			new Error('Workflow search unavailable'),
 		);
 
-		const { findByText } = renderComponent({
+		const { findByText, findByRole } = renderComponent({
 			props: {
 				modelValue: true,
 				query: 'ord',
@@ -265,7 +320,7 @@ describe('AssistantAtMentionPicker', () => {
 
 		expect(await findByText('Orders')).toBeVisible();
 		expect(await findByText("Workflows couldn't load. Try again.")).toBeVisible();
-		expect(await findByText('Retry')).toBeVisible();
+		expect(await findByRole('menuitem', { name: 'Retry' })).toBeVisible();
 	});
 
 	it('shows node counts next to expandable workflow and group chevrons', async () => {
@@ -370,7 +425,7 @@ describe('AssistantAtMentionPicker', () => {
 		expect(getWorkflow).toHaveBeenCalledTimes(2);
 	});
 
-	it('exposes search metrics that count rows the user could not tell apart', async () => {
+	it('counts duplicate rows only while the results are visible', async ({ onTestFinished }) => {
 		setActivePinia(createTestingPinia({ stubActions: true }));
 		const { useWorkflowsListStore } = await import('@/app/stores/workflowsList.store');
 		vi.mocked(useWorkflowsListStore().searchWorkflows).mockResolvedValue([
@@ -379,7 +434,7 @@ describe('AssistantAtMentionPicker', () => {
 			{ id: 'w3', name: 'Order archive' },
 		] as never);
 
-		const { getAllByRole } = renderHarness({
+		const { getAllByRole, rerender } = renderHarness({
 			props: { modelValue: true, query: 'ord', projectId: 'project-1' },
 		});
 		await waitFor(() => expect(getAllByRole('menuitem')).toHaveLength(3));
@@ -391,6 +446,24 @@ describe('AssistantAtMentionPicker', () => {
 			ambiguousResultCount: 2,
 			submenuOpenCount: 0,
 		});
+
+		vi.useFakeTimers();
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		const response = deferred<IWorkflowDb[]>();
+		vi.mocked(useWorkflowsListStore().searchWorkflows).mockReturnValueOnce(response.promise);
+		await rerender({ query: 'other' });
+		expect(readOpenMetrics?.()).toMatchObject({ resultCount: 3, ambiguousResultCount: 2 });
+
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(document.querySelector('.n8n-spinner')).toBeVisible();
+		expect(readOpenMetrics?.()).toMatchObject({ resultCount: 0, ambiguousResultCount: 0 });
+
+		response.resolve([{ id: 'w4', name: 'Other' } as IWorkflowDb]);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(getAllByRole('menuitem')[0]).toHaveAttribute('data-virtual-highlighted');
+		expect(readOpenMetrics?.()).toMatchObject({ resultCount: 1, ambiguousResultCount: 0 });
 	});
 
 	it('counts sub-menu opens per picker open', async () => {
@@ -503,6 +576,277 @@ describe('AssistantAtMentionPicker', () => {
 			await rerender({ modelValue: false });
 
 			expect(emitted()['empty-search']).toEqual([['zzz']]);
+		});
+	});
+
+	describe('menu placement', () => {
+		// Keeps the anchor that the picker gives the menu, and renders the @ button.
+		let menuReference: { getBoundingClientRect: () => DOMRect } | undefined;
+		const DropdownMenuStub = defineComponent({
+			name: 'N8nDropdownMenu',
+			props: { reference: { type: Object, default: undefined } },
+			setup(props, { slots }) {
+				return () => {
+					menuReference = props.reference as typeof menuReference;
+					return h('div', slots.trigger?.());
+				};
+			},
+		});
+		const renderPlaced = createComponentRenderer(AssistantAtMentionPicker, {
+			// The design-system component has no explicit name, so Vue knows it by its file name.
+			global: { stubs: { DropdownMenu: DropdownMenuStub } },
+		});
+
+		beforeEach(() => {
+			menuReference = undefined;
+		});
+
+		it('opens at the @ button without a reference', () => {
+			const { getByTestId } = renderPlaced({
+				props: { modelValue: false, query: '', projectId: undefined, artifacts: [] },
+			});
+			const buttonRect = new DOMRect(700, 600, 32, 32);
+			vi.spyOn(getByTestId('instance-ai-mention-button'), 'getBoundingClientRect').mockReturnValue(
+				buttonRect,
+			);
+
+			expect(menuReference?.getBoundingClientRect()).toBe(buttonRect);
+		});
+
+		it('follows a reference that arrives after the first render', async () => {
+			const { rerender } = renderPlaced({
+				props: { modelValue: false, query: '', projectId: undefined, artifacts: [] },
+			});
+			const firstAnchor = menuReference;
+			const typedAt = new DOMRect(220, 680, 0, 20);
+
+			await rerender({ modelValue: true, reference: { getBoundingClientRect: () => typedAt } });
+
+			// The menu keeps one anchor object, which reka-ui forwards from the first render.
+			expect(menuReference).toBe(firstAnchor);
+			expect(menuReference?.getBoundingClientRect()).toBe(typedAt);
+		});
+	});
+
+	describe('Gateway credits', () => {
+		const searchTheWeb: GatewayActionChip = {
+			slug: 'n8n-connect-search-the-web',
+			nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb',
+			title: 'Search the web',
+			tags: ['news'],
+		};
+		const readWebPage: GatewayActionChip = {
+			slug: 'n8n-connect-read-web-page',
+			nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+			title: 'Read web page',
+			description: 'Read one web page as clean markdown',
+			tags: ['web-page', 'url'],
+		};
+
+		function renderWithActions(query: string, gatewayActions = [searchTheWeb, readWebPage]) {
+			return renderComponent({
+				props: {
+					modelValue: true,
+					query,
+					artifacts: [{ id: 'w1', name: 'Orders' }],
+					gatewayActions,
+				},
+			});
+		}
+
+		it('lists the actions in a Gateway credits actions section after the mentions, with the wallet icon', async () => {
+			const { findByText, getAllByRole } = renderWithActions('');
+
+			const section = (await findByText('Gateway credits actions')).closest('[role="menuitem"]');
+			await findByText('Orders');
+
+			expect(getAllByRole('menuitem').at(-1)).toBe(section);
+			expect(section?.querySelector('[data-icon="wallet"]')).not.toBeNull();
+		});
+
+		it('asks to add the action that the user picks in the section', async () => {
+			const { findByText, emitted } = renderWithActions('');
+
+			await userEvent.click(await findByText('Gateway credits actions'));
+			await userEvent.click(await findByText('Read web page'));
+
+			expect(emitted()['select-gateway-action']).toEqual([
+				[readWebPage, { mode: 'browse', resultPosition: 2, queryLength: 0 }],
+			]);
+			expect(emitted().select).toBeUndefined();
+		});
+
+		it('finds an action by its title or a tag when the user searches', async () => {
+			const { findByText, queryByText, emitted } = renderWithActions('url');
+
+			await userEvent.click(await findByText('Read web page'));
+
+			expect(queryByText('Search the web')).toBeNull();
+			expect(emitted()['select-gateway-action']).toEqual([
+				[readWebPage, { mode: 'search', resultPosition: 1, queryLength: 3 }],
+			]);
+		});
+
+		it('keeps the search context of a Gateway action while browse results load', async () => {
+			setActivePinia(createTestingPinia());
+			const { useRecentWorkflowsStore } = await import('@/app/stores/recentWorkflows.store');
+			const response = deferred<IWorkflowDb[]>();
+			vi.mocked(useRecentWorkflowsStore().resolveRecentWorkflows).mockReturnValue(response.promise);
+			const { useWorkflowsListStore } = await import('@/app/stores/workflowsList.store');
+			vi.mocked(useWorkflowsListStore().searchWorkflows).mockResolvedValue([]);
+			const { findByText, getByText, rerender, emitted } = renderComponent({
+				props: {
+					modelValue: true,
+					query: 'url',
+					projectId: 'project-1',
+					gatewayActions: [readWebPage],
+				},
+			});
+			await findByText('Read web page');
+
+			const user = userEvent.setup(useUserEventTimers());
+			await rerender({ query: '' });
+			expect(getByText('Gateway credits actions')).toBeVisible();
+			await user.click(getByText('Read web page'));
+
+			expect(emitted()['select-gateway-action']).toEqual([
+				[readWebPage, { mode: 'search', resultPosition: 1, queryLength: 3 }],
+			]);
+		});
+
+		// The section name is shared by all actions, so a match on it would list every action.
+		it('does not match an action on the section name', async () => {
+			const { findByText, queryByText } = renderWithActions('credits');
+
+			await findByText('No results');
+
+			expect(queryByText('Search the web')).toBeNull();
+			expect(queryByText('Read web page')).toBeNull();
+		});
+
+		it('highlights a matching workflow before a Gateway action after search loads', async () => {
+			const input = document.createElement('textarea');
+			document.body.append(input);
+			const response = deferred<IWorkflowDb[]>();
+			setActivePinia(createTestingPinia({ stubActions: true }));
+			const { useWorkflowsListStore } = await import('@/app/stores/workflowsList.store');
+			vi.mocked(useWorkflowsListStore().searchWorkflows).mockReturnValue(response.promise);
+			const { findByText, emitted } = renderComponent({
+				props: {
+					modelValue: true,
+					query: 'ord',
+					projectId: 'project-1',
+					inputElement: input,
+					gatewayActions: [{ ...readWebPage, tags: ['orders'] }],
+				},
+			});
+			await waitFor(() => expect(document.querySelector('.n8n-spinner')).toBeVisible());
+			response.resolve([{ id: 'w1', name: 'Orders' } as IWorkflowDb]);
+			await findByText(/Read web page/);
+			const row = (await findByText('Orders')).closest('[role="menuitem"]');
+			await waitFor(() => expect(input.getAttribute('aria-activedescendant')).toBe(row?.id));
+			await userEvent.click(await findByText('Orders'));
+			input.remove();
+			const selection = (emitted().select as unknown[][] | undefined)?.[0]?.[0];
+			expect(selection).toMatchObject({ telemetry: { resultPosition: 1 } });
+		});
+
+		// The section is the first row while the workflows load, so Enter would open it.
+		it('shows the section only when the other rows are loaded, and highlights a workflow', async () => {
+			const input = document.createElement('textarea');
+			document.body.append(input);
+			setActivePinia(createTestingPinia());
+			const { useRecentWorkflowsStore } = await import('@/app/stores/recentWorkflows.store');
+			const response = deferred<IWorkflowDb[]>();
+			vi.mocked(useRecentWorkflowsStore().resolveRecentWorkflows).mockReturnValue(response.promise);
+			const { findByText, queryByText } = renderComponent({
+				props: {
+					modelValue: true,
+					query: '',
+					projectId: 'project-1',
+					inputElement: input,
+					gatewayActions: [readWebPage],
+				},
+			});
+
+			await waitFor(() => expect(document.querySelector('.n8n-spinner')).toBeVisible());
+			expect(queryByText('Gateway credits actions')).toBeNull();
+
+			response.resolve([{ id: 'w1', name: 'Orders' } as IWorkflowDb]);
+			expect(await findByText('Gateway credits actions')).toBeVisible();
+			const row = (await findByText('Orders')).closest('[role="menuitem"]');
+			await waitFor(() => expect(input.getAttribute('aria-activedescendant')).toBe(row?.id));
+			input.remove();
+		});
+
+		it('shows the empty text above the section when there are no other rows', async () => {
+			const { findByText } = renderComponent({
+				props: { modelValue: true, query: '', gatewayActions: [readWebPage] },
+			});
+
+			expect(await findByText('Gateway credits actions')).toBeVisible();
+			expect(await findByText('No recent workflows')).toBeVisible();
+		});
+
+		it('shows no section without actions', async () => {
+			const { findByText, queryByText } = renderWithActions('', []);
+
+			await findByText('Orders');
+
+			expect(queryByText('Gateway credits actions')).toBeNull();
+		});
+
+		// The load error shows only in an empty menu, and the section keeps it from being empty.
+		it('still shows the load error and Retry when the other rows fail to load', async () => {
+			setActivePinia(createTestingPinia());
+			const { useRecentWorkflowsStore } = await import('@/app/stores/recentWorkflows.store');
+			const recentWorkflowsStore = useRecentWorkflowsStore();
+			vi.mocked(recentWorkflowsStore.resolveRecentWorkflows).mockRejectedValue(
+				new Error('Request failed'),
+			);
+			const { findByText, getByRole } = renderComponent({
+				props: {
+					modelValue: true,
+					query: '',
+					projectId: 'project-1',
+					gatewayActions: [readWebPage],
+				},
+			});
+
+			expect(await findByText('Gateway credits actions')).toBeVisible();
+			expect(await findByText("Workflows couldn't load. Try again.")).toBeVisible();
+			await userEvent.click(getByRole('menuitem', { name: 'Retry' }));
+			expect(recentWorkflowsStore.resolveRecentWorkflows).toHaveBeenCalledTimes(2);
+		});
+
+		it('shows the search error and Retry next to the matching actions', async () => {
+			setActivePinia(createTestingPinia());
+			const { useWorkflowsListStore } = await import('@/app/stores/workflowsList.store');
+			const workflowsListStore = useWorkflowsListStore();
+			vi.mocked(workflowsListStore.searchWorkflows).mockRejectedValue(
+				new Error('Workflow search unavailable'),
+			);
+			const { findByText, findByRole } = renderComponent({
+				props: {
+					modelValue: true,
+					query: 'web',
+					projectId: 'project-1',
+					gatewayActions: [readWebPage],
+				},
+			});
+
+			expect(await findByText('Read web page')).toBeVisible();
+			expect(await findByText("Workflows couldn't load. Try again.")).toBeVisible();
+			await userEvent.click(await findByRole('menuitem', { name: 'Retry' }));
+			expect(workflowsListStore.searchWorkflows).toHaveBeenCalledTimes(2);
+		});
+
+		it('shows the action description on hover', async () => {
+			const { findByText } = renderWithActions('url');
+
+			await userEvent.hover(await findByText('Read web page'));
+
+			expect(await findByText('Read one web page as clean markdown')).toBeInTheDocument();
 		});
 	});
 });

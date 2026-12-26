@@ -89,7 +89,7 @@ describe('GenericFunctions', () => {
 
 			const result = findBlacklistedKeys(config, ['.git/config']);
 
-			expect(result).toEqual(['FILTER.POC.PROCESS']);
+			expect(result).toEqual(['include.path', 'FILTER.POC.PROCESS']);
 		});
 
 		it('should return no keys when repository config origin is absent', () => {

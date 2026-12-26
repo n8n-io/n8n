@@ -1,6 +1,6 @@
 import { exporterEndpointSchema, otlpProtocolSchema } from '@n8n/api-types';
 import { Config, Env } from '@n8n/config';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { OtlpProtocol } from './otel.constants';
 import {

@@ -150,6 +150,8 @@ export class AuthService {
 			'/types/nodes.json',
 			'/types/credentials.json',
 			'/types/node-versions.json',
+			'/types/nodes.:locale.json',
+			'/types/credentials.:locale.json',
 			'/mcp-oauth/authorize/',
 
 			// Skip browser ID check for chat hub attachments
@@ -181,7 +183,7 @@ export class AuthService {
 
 			if (token) {
 				try {
-					const isInvalid = await this.invalidAuthTokenRepository.existsBy({ token });
+					const isInvalid = await this.invalidAuthTokenRepository.existsByToken(token, {});
 					if (isInvalid) throw new AuthError('Unauthorized');
 
 					const [user, { usedMfa }] = await this.resolveJwt(token, req, res);
@@ -345,10 +347,7 @@ export class AuthService {
 		try {
 			const { exp } = this.jwtService.decodeUnverified(token);
 			if (exp) {
-				await this.invalidAuthTokenRepository.insert({
-					token,
-					expiresAt: new Date(exp * 1000),
-				});
+				await this.invalidAuthTokenRepository.insertToken(token, new Date(exp * 1000), {});
 			}
 		} catch (e) {
 			this.logger.warn('failed to invalidate auth token', { error: (e as Error).message });
@@ -418,7 +417,7 @@ export class AuthService {
 	 * @throws `AuthError('Unauthorized')` if the token is revoked or invalid
 	 */
 	async validateCookieToken(token: string): Promise<Person> {
-		const isInvalid = await this.invalidAuthTokenRepository.existsBy({ token });
+		const isInvalid = await this.invalidAuthTokenRepository.existsByToken(token, {});
 		if (isInvalid) throw new AuthError('Unauthorized');
 		const { person } = await this.validateToken(token);
 		return person;
@@ -430,7 +429,7 @@ export class AuthService {
 		endpoint: string,
 		browserId: string | undefined,
 	): Promise<Person> {
-		const isInvalid = await this.invalidAuthTokenRepository.existsBy({ token });
+		const isInvalid = await this.invalidAuthTokenRepository.existsByToken(token, {});
 		if (isInvalid) throw new AuthError('Unauthorized');
 
 		const { person, jwtPayload } = await this.validateToken(token);
@@ -451,7 +450,7 @@ export class AuthService {
 	 * @param cookie - The JWT string extracted from the `n8n-auth` browser cookie.
 	 */
 	async authenticateUserByCookie(cookie: string): Promise<Person> {
-		const isInvalid = await this.invalidAuthTokenRepository.existsBy({ token: cookie });
+		const isInvalid = await this.invalidAuthTokenRepository.existsByToken(cookie, {});
 		if (isInvalid) throw new AuthError('Unauthorized');
 
 		const { person, jwtPayload } = await this.validateToken(cookie);
@@ -633,10 +632,15 @@ export class AuthService {
 		return person;
 	}
 
-	createJWTHash({ email, password, mfaEnabled, mfaSecret }: Person) {
+	createJWTHash({ email, password, mfaEnabled, mfaSecret, sessionGeneration }: Person) {
 		const payload = [email, password];
 		if (mfaEnabled && mfaSecret) {
 			payload.push(mfaSecret);
+		}
+		// Undefined counts as 0, the column default. Keep the column `int`:
+		// Postgres returns `bigint` as a string, which this check would skip.
+		if (typeof sessionGeneration === 'number' && sessionGeneration > 0) {
+			payload.push(`gen:${sessionGeneration}`);
 		}
 		return this.hash(payload.join(':')).substring(0, 10);
 	}

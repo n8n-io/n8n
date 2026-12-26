@@ -3,7 +3,6 @@ import { onMounted, ref } from 'vue';
 import type { AgentsSettingsDto } from '@n8n/api-types';
 import {
 	N8nButton,
-	N8nLoading,
 	N8nPreviewBadge,
 	N8nSettingsEnableRow,
 	N8nSettingsLayout,
@@ -11,6 +10,7 @@ import {
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useRootStore } from '@n8n/stores/useRootStore';

@@ -34,6 +34,11 @@ workspace source file and the `workflow_builder_build_workflow` tool
   smallest edit with `workspace_str_replace_file`, then build with the same
   `filePath` (no `workflowId` needed; the build remembers it). Never re-emit the
   whole source, and do not fetch the same unchanged workflow again.
+  Before changing a node's `version`, call
+  `n8n-docs(action="lookup", intent="node-help", nodeType, maxPages=1)`. If the
+  page has version notes, summarize the relevant changes and link to that
+  section: the page `url` plus `#` and the heading's `id`, or the heading in
+  lowercase with spaces as hyphens. Do not invent version notes or links.
 - **Several files:** when one step writes or changes two or more files (for
   example the sources of several supporting workflows), put them all in one
   `workspace_edit_files` call, not one call for each file. Read two or more
@@ -98,7 +103,10 @@ If the service or workflow shape is clear, never stop before the first
 `workflow_builder_build_workflow` call to ask for setup values (recipients,
 IDs, channels, credential choices, timezone). Use
 `placeholder('descriptive hint')` for values only the user knows, and
-unresolved `newCredential()` calls. Never hardcode fake values, and never ask for
+unresolved `newCredential()` calls. A placeholder asks for a value in the form
+the user knows, such as a city name and not its coordinates. When a node needs
+a different form, add a step that gets it from that value.
+Never hardcode fake values, and never ask for
 setup values before the first successful build: `setup_workflow` opens an
 inline setup card in the n8n Assistant panel afterwards. Use `ask_user`
 before the build only when a missing choice changes the workflow's intent or
@@ -173,8 +181,12 @@ unsolicited `sticky()`. Fix every reported finding, then build again.
 - Native node first: shape, compute and format fields with **Edit Fields (Set)**
   and expressions; use **Filter**, **IF** / **Switch**, **Sort**, **Remove
   Duplicates**, **Aggregate**, **Split Out**, **Limit** and **Merge** for the
-  rest. A Code node is only for multi-pass algorithms, `$getWorkflowStaticData`
-  state, or a step that would need three or more nodes.
+  rest. A Code node is only for multi-pass algorithms or a step that would need
+  three or more nodes.
+- Keep state between runs in a Data Table, or use **Remove Duplicates** with
+  previous executions to skip items already handled. Use
+  `$getWorkflowStaticData` only when the user asks for it: manual runs do not
+  save it.
 - Write Code nodes in JavaScript unless the user explicitly asks for Python.
 - SDK source builds a static graph and does not run. Build strings with
   template literals, not `.map()` or `.join()`. Do runtime joining,

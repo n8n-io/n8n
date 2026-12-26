@@ -9,7 +9,8 @@ export type ExecutionRedactionOptions = {
 	/** When true, the original execution is never mutated. If redaction is needed,
 	 *  a structuredClone is created and returned. If no redaction is needed, the
 	 *  original is returned as-is (caller can check referential equality).
-	 *  The proxy still deletes the push session fields in place. */
+	 *  The proxy still deletes the push session fields in place, and returns a
+	 *  shallow copy without the run identity (`runtimeData.credentials`). */
 	keepOriginal?: boolean;
 	/** Operation context of the request, for the audit events. */
 	ctx?: OperationContext;

@@ -3,7 +3,7 @@ import type {
 	ApplySelectionDto,
 	ContinueApplySelectionDto,
 	PromoteSelectionRequestDto,
-	PromoteSelectionResultDto,
+	PromotePackageResultDto,
 	PromotionDirection,
 	PromotionInstanceApplyPreview,
 	PromotionPreview,
@@ -91,7 +91,7 @@ export async function promoteProjectSelection(
 	context: PublicApiContext,
 	projectId: string,
 	payload: PromoteSelectionRequestDto,
-): Promise<PromoteSelectionResultDto> {
+): Promise<PromotePackageResultDto> {
 	return await makePublicApiRequest(
 		context,
 		'POST',

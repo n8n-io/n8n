@@ -7,7 +7,7 @@ import {
 } from '@n8n/ai-utilities/node-catalog';
 import type { Logger } from '@n8n/backend-common';
 import type { INodeTypeDescription } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { MAX_NODE_EXAMPLE_CHARS } from '@/constants';
 import type { NodeConfigurationEntry } from '@/types';

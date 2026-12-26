@@ -14,7 +14,7 @@
 // nothing to judge.
 // ---------------------------------------------------------------------------
 
-import { isExpectationGraded } from '../harness/agent-run-schema';
+import { isExpectationGraded, isScoredScenarioRun } from '../harness/agent-run-schema';
 import { GATED_TIER_NAMES } from '../run/tiers';
 import type { MultiRunEvaluation, WorkflowTestCase } from '../types';
 
@@ -101,11 +101,12 @@ export function evaluateGate(
 		const prefix = fileSlug ?? 'unknown';
 
 		for (const sa of tc.executionScenarios) {
-			// Graded by its expectations, which are gated as units of their own.
-			if (isExpectationGraded(sa.scenario)) continue;
 			// Verifier-incomplete runs carry no verdict — out of the denominator and
-			// the failure tally, mirroring build expectations.
-			const evaluated = sa.runs.filter((r) => !r.incomplete);
+			// the failure tally, mirroring build expectations. A scenario graded by
+			// expectations is gated through them, and here only through runs that
+			// ended before the judge, each a failed trial.
+			const evaluated = sa.runs.filter(isScoredScenarioRun);
+			if (isExpectationGraded(sa.scenario) && evaluated.length === 0) continue;
 			const total = evaluated.length;
 			const failureCategories: Record<string, number> = {};
 			for (const r of evaluated) {

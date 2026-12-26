@@ -1,5 +1,5 @@
 import type { Constructable } from '@n8n/di';
-import type { ZodObject, ZodTypeAny } from 'zod';
+import type { ZodObject, ZodTypeAny } from 'zod/v3';
 
 type FlagsSchema = ZodObject<Record<string, ZodTypeAny>>;
 

@@ -16,7 +16,7 @@ import {
 	createProjectSharingData,
 	createTestProject,
 } from '@/features/collaboration/projects/__tests__/utils';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 const routerPushMock = vi.fn();
 const routerResolveMock = vi.fn(() => ({ href: '/resolved-href' }));

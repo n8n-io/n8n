@@ -36,6 +36,9 @@ const onLabelClick = (event: MouseEvent) => {
 	// first labelable descendant, unintentionally triggering slotted controls
 	if (!props.inputName) event.preventDefault();
 };
+
+// The info icon uses @click.prevent: a click on it must not activate the label.
+// That activation moves focus to the input and leaves the tooltip stuck closed.
 </script>
 
 <template>
@@ -75,10 +78,15 @@ const onLabelClick = (event: MouseEvent) => {
 							{{ label }}
 							<N8nText v-if="required" color="danger" :bold="bold" :size="size">*</N8nText>
 						</N8nText>
+						<span v-if="$slots.labelSuffix" :class="$style.labelSuffix">
+							<slot name="labelSuffix" />
+						</span>
 					</div>
 					<span
 						v-if="tooltipText && label"
 						:class="[$style.infoIcon, showTooltip ? $style.visible : $style.hidden]"
+						data-test-id="input-label-info-icon"
+						@click.prevent
 					>
 						<N8nTooltip placement="top" :content-class="$style.tooltipPopper" :show-after="300">
 							<N8nIcon :class="$style.icon" icon="circle-help" size="small" />
@@ -196,6 +204,20 @@ const onLabelClick = (event: MouseEvent) => {
 
 	> * {
 		white-space: nowrap;
+	}
+}
+
+.labelSuffix {
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 0;
+	margin-inline-start: var(--spacing--3xs);
+	// Keeps a badge from growing the label row
+	margin-block: calc(-1 * var(--spacing--5xs));
+
+	// A consumer can pass the slot and render nothing in it
+	&:empty {
+		display: none;
 	}
 }
 

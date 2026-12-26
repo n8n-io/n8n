@@ -1,11 +1,14 @@
 import { createTestingPinia } from '@pinia/testing';
-import { waitFor, within } from '@testing-library/vue';
+import { fireEvent, waitFor, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 import userEvent from '@testing-library/user-event';
 import { ResponseError } from '@n8n/rest-api-client';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { SkillPendingUpdate, SkillSourceListItem } from '@n8n/api-types';
 import { createComponentRenderer } from '@/__tests__/render';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import type { Project } from '@/features/collaboration/projects/projects.types';
 import { useSkillsStore } from '../skills.store';
 import SkillSourceUpdatesDialog from './SkillSourceUpdatesDialog.vue';
 
@@ -111,6 +114,83 @@ beforeEach(() => {
 });
 const render = () => renderDialog({ props: { source }, pinia });
 
+it('shows the full review frame with placeholders while the updates load', async () => {
+	const pending = createDeferredPromise<Awaited<ReturnType<typeof store.fetchSourceUpdates>>>();
+	vi.mocked(store.fetchSourceUpdates).mockReturnValue(pending.promise);
+	const view = render();
+
+	const review = view.getByTestId('skill-source-review');
+	expect(review).toHaveAttribute('aria-busy', 'true');
+	expect(view.getByTestId('skill-source-tabs')).toBeVisible();
+	expect(view.getByRole('complementary', { name: 'Skills' })).toBeVisible();
+	expect(view.getByTestId('skill-source-list-loading')).toBeVisible();
+	expect(view.getByTestId('skill-source-preview-loading')).toBeVisible();
+	expect(view.getByTestId('skill-update-commit-loading')).toBeVisible();
+	expect(view.queryByText('Loading', { exact: true })).not.toBeInTheDocument();
+
+	pending.resolve({ updates: [update('docx')], commit: null });
+
+	expect(await view.findByRole('checkbox', { name: 'docx' })).toBeChecked();
+	expect(view.getByTestId('skill-source-review')).toBe(review);
+	expect(review).not.toHaveAttribute('aria-busy');
+	expect(view.queryByTestId('skill-source-list-loading')).toBeNull();
+	expect(view.queryByTestId('skill-source-preview-loading')).toBeNull();
+	expect(view.queryByTestId('skill-update-commit-loading')).toBeNull();
+});
+
+it('keeps the current preview while another skill loads and delays its spinner', async () => {
+	const pending = createDeferredPromise<Awaited<ReturnType<typeof store.fetchSourceUpdate>>>();
+	vi.mocked(store.fetchSourceUpdates).mockResolvedValue({
+		updates: [update('first'), update('second')],
+		commit: null,
+	});
+	vi.mocked(store.fetchSourceUpdate)
+		.mockResolvedValueOnce({
+			files: [{ path: 'FIRST.md', before: 'Old', after: 'New' }],
+			agents: [],
+			hiddenAgentCount: 0,
+		})
+		.mockReturnValueOnce(pending.promise);
+	const view = render();
+	const toggle = await view.findByTestId('skill-source-file-toggle');
+	await userEvent.click(toggle);
+	expect(toggle).toHaveAttribute('aria-expanded', 'true');
+	const sidebar = view.getByRole('complementary', { name: 'Skills' });
+	const content = view.getByTestId('skill-source-file-content');
+
+	vi.useFakeTimers();
+	try {
+		await fireEvent.click(view.getByText('second', { exact: true }));
+
+		expect(view.getByRole('complementary', { name: 'Skills' })).toBe(sidebar);
+		expect(view.getByTestId('skill-source-file-content')).toBe(content);
+		expect(view.getByTestId('skill-source-file-path')).toHaveTextContent('FIRST.md');
+		expect(toggle).toHaveAttribute('aria-expanded', 'true');
+		expect(view.getByTestId('skill-source-preview')).toHaveAttribute('aria-busy', 'true');
+		expect(view.queryByTestId('skill-source-detail-loading')).toBeNull();
+
+		await vi.advanceTimersByTimeAsync(199);
+		expect(view.queryByTestId('skill-source-detail-loading')).toBeNull();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(view.getByTestId('skill-source-detail-loading')).toBeVisible();
+		expect(view.getByRole('status')).toHaveAccessibleName('Loading…');
+
+		pending.resolve({
+			files: [{ path: 'SECOND.md', before: 'Before', after: 'After' }],
+			agents: [],
+			hiddenAgentCount: 0,
+		});
+		await flushPromises();
+
+		expect(view.queryByTestId('skill-source-detail-loading')).toBeNull();
+		expect(view.getByTestId('skill-source-preview')).not.toHaveAttribute('aria-busy');
+		expect(view.getByTestId('skill-source-file-path')).toHaveTextContent('SECOND.md');
+		expect(view.getByTestId('skill-source-file-toggle')).toHaveAttribute('aria-expanded', 'false');
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
 it('shows the title, then the repository, with the commit on the line below', async () => {
 	const view = render();
 	await view.findByRole('checkbox', { name: 'docx' });
@@ -121,6 +201,22 @@ it('shows the title, then the repository, with the commit on the line below', as
 	await waitFor(() => expect(commit).toHaveTextContent('Update skills · Alex'));
 	expect(summary.compareDocumentPosition(commit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	expect(summary).not.toContainElement(commit);
+});
+
+it('keeps update previews available on a protected instance without applying changes', async () => {
+	useSourceControlStore(pinia).preferences.branchReadOnly = true;
+	const view = render();
+
+	expect(await view.findByRole('checkbox', { name: 'docx' })).toBeDisabled();
+	expect(view.getByTestId('skill-source-select-all')).toBeDisabled();
+	expect(view.getByTestId('skill-updates-accept')).toBeDisabled();
+	expect(view.getByTestId('skill-updates-protected')).toHaveTextContent(
+		'Skills are read-only on this protected instance. You can review changes here.',
+	);
+	await waitFor(() => expect(store.fetchSourceUpdate).toHaveBeenCalled());
+	expect(await view.findByTestId('skill-source-file')).toHaveTextContent('SKILL.md');
+	await userEvent.click(view.getByTestId('skill-updates-accept'));
+	expect(store.acceptSourceUpdates).not.toHaveBeenCalled();
 });
 
 it('leaves the new skills of the source to the import dialog', async () => {
@@ -308,6 +404,45 @@ it('does not select blocked updates or name clashes', async () => {
 		'An agent that follows this skill already uses another skill with a name like "agent-clash"',
 	);
 	expect(view.getByTestId('skill-source-skills')).not.toHaveTextContent('Links to a new domain');
+});
+
+describe('the reason of a taken name', () => {
+	const renderIn = (project: Partial<SkillSourceListItem>) => {
+		vi.mocked(store.fetchSourceUpdates).mockResolvedValue({
+			updates: [{ ...update('i-have-adhd'), nameClash: { name: 'i-have-adhd', where: 'scope' } }],
+			commit: null,
+		});
+		return renderDialog({ props: { source: { ...source, ...project } }, pinia });
+	};
+
+	beforeEach(() => {
+		useProjectsStore(pinia).personalProject = {
+			id: 'personal-1',
+			type: 'personal',
+			name: 'First Last <first@example.com>',
+		} as Project;
+	});
+
+	it('names the personal project of the user as "your personal project"', async () => {
+		const view = renderIn({
+			projectId: 'personal-1',
+			projectName: 'First Last <first@example.com>',
+			projectType: 'personal',
+		});
+
+		expect(await view.findByTestId('skill-source-skill-reason')).toHaveTextContent(
+			'A skill named i-have-adhd already exists in your personal project.',
+		);
+		expect(view.getByTestId('skill-source-skills')).not.toHaveTextContent('first@example.com');
+	});
+
+	it('names the team project', async () => {
+		const view = renderIn({ projectId: 'team-1', projectName: 'Marketing', projectType: 'team' });
+
+		expect(await view.findByTestId('skill-source-skill-reason')).toHaveTextContent(
+			'A skill named i-have-adhd already exists in Marketing.',
+		);
+	});
 });
 
 it('keeps the findings of a blocked update above the error when its files do not load', async () => {

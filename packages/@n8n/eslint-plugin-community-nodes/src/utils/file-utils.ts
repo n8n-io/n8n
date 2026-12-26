@@ -30,6 +30,17 @@ export function isContainedWithin(parentPath: string, childPath: string): boolea
 	return childPath.startsWith(parentPath + path.sep);
 }
 
+/** The source of a registered file: `dist/nodes/Slack/Slack.node.js` → `nodes/Slack/Slack.node.ts`, `.cjs` → `.cts` */
+export function sourcePathOf(registeredPath: string): string {
+	return registeredPath.replace(/^dist\//, '').replace(/js$/, 'ts');
+}
+
+/** n8n reads the codex of `nodes/Slack/Slack.node.js` from `nodes/Slack/Slack.node.json` */
+export function codexPathOf(nodePath: string): string {
+	const { dir, name } = path.parse(nodePath);
+	return path.format({ dir, name, ext: '.json' });
+}
+
 /**
  * Joins the given paths to the parentPath, ensuring that the resulting path
  * is still contained within the parentPath. If not, it throws an error to
@@ -64,11 +75,10 @@ export function findPackageJson(startPath: string): string | null {
 	return null;
 }
 
-interface PackageJsonN8n {
-	credentials?: string[];
-	nodes?: string[];
-	[key: string]: unknown;
-}
+type PackageJsonN8n = {
+	readonly credentials: readonly string[];
+	readonly nodes: readonly string[];
+};
 
 export function readJsonObject(filePath: string): Record<string, unknown> | null {
 	try {
@@ -79,13 +89,17 @@ export function readJsonObject(filePath: string): Record<string, unknown> | null
 	}
 }
 
+/** Keeps only the string entries, so a malformed list cannot crash a rule */
+function readStringList(value: unknown): string[] {
+	return Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : [];
+}
+
 export function readPackageJsonN8n(packageJsonPath: string): PackageJsonN8n {
-	const parsed = readJsonObject(packageJsonPath);
-	if (parsed) {
-		const n8n = parsed.n8n;
-		return typeof n8n === 'object' && n8n !== null ? (n8n as PackageJsonN8n) : {};
+	const n8n = readJsonObject(packageJsonPath)?.n8n;
+	if (!isRecord(n8n)) {
+		return { nodes: [], credentials: [] };
 	}
-	return {};
+	return { nodes: readStringList(n8n.nodes), credentials: readStringList(n8n.credentials) };
 }
 
 /**
@@ -103,7 +117,7 @@ export function readPackageJsonDevDependencies(packageJsonPath: string | null): 
 	return new Set(Object.keys(devDeps));
 }
 
-function resolveN8nFilePaths(packageJsonPath: string, filePaths: string[]): string[] {
+function resolveN8nFilePaths(packageJsonPath: string, filePaths: readonly string[]): string[] {
 	const packageDir = dirname(packageJsonPath);
 	const resolvedFiles: string[] = [];
 
@@ -129,18 +143,19 @@ export interface RegisteredFile {
 /**
  * Resolves every entry of "n8n.nodes" and "n8n.credentials" to a file on disk.
  * A published package ships the registered (compiled) file itself, while a
- * source checkout only has the TypeScript source, so the registered path is
- * tried first and its source second. Entries found in neither form are skipped.
+ * source checkout only has the source, so the registered path is tried first,
+ * then its TypeScript source, then a JavaScript source that the build copies.
+ * Entries found in none of these forms are skipped.
  */
 export function readPackageJsonRegisteredFiles(packageJsonPath: string): RegisteredFile[] {
 	const n8nConfig = readPackageJsonN8n(packageJsonPath);
 	const packageDir = dirname(packageJsonPath);
-	const registeredPaths = [...(n8nConfig.nodes ?? []), ...(n8nConfig.credentials ?? [])];
+	const registeredPaths = [...n8nConfig.nodes, ...n8nConfig.credentials];
 	const registeredFiles: RegisteredFile[] = [];
 
 	for (const registeredPath of registeredPaths) {
-		const sourcePath = registeredPath.replace(/^dist\//, '').replace(/\.js$/, '.ts');
-		const filePath = [registeredPath, sourcePath]
+		const copiedSourcePath = registeredPath.replace(/^dist\//, '');
+		const filePath = [registeredPath, sourcePathOf(registeredPath), copiedSourcePath]
 			.map((candidate) => safeJoinPath(packageDir, candidate))
 			.find((candidate) => existsSync(candidate));
 
@@ -153,9 +168,10 @@ export function readPackageJsonRegisteredFiles(packageJsonPath: string): Registe
 }
 
 export function readPackageJsonCredentials(packageJsonPath: string): Set<string> {
-	const n8nConfig = readPackageJsonN8n(packageJsonPath);
-	const credentialPaths = n8nConfig.credentials ?? [];
-	const credentialFiles = resolveN8nFilePaths(packageJsonPath, credentialPaths);
+	const credentialFiles = resolveN8nFilePaths(
+		packageJsonPath,
+		readPackageJsonN8n(packageJsonPath).credentials,
+	);
 	const credentialNames: string[] = [];
 
 	for (const credentialFile of credentialFiles) {
@@ -224,9 +240,7 @@ export function validateIconPath(
 }
 
 export function readPackageJsonNodes(packageJsonPath: string): string[] {
-	const n8nConfig = readPackageJsonN8n(packageJsonPath);
-	const nodePaths = n8nConfig.nodes ?? [];
-	return resolveN8nFilePaths(packageJsonPath, nodePaths);
+	return resolveN8nFilePaths(packageJsonPath, readPackageJsonN8n(packageJsonPath).nodes);
 }
 
 function findFilesRecursively(dir: string, matches: (fileName: string) => boolean): string[] {

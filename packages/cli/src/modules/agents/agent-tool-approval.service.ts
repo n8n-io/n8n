@@ -25,7 +25,7 @@ export class AgentToolApprovalService {
 		}: Pick<StartExecutionParams, 'threadId' | 'agentId' | 'telemetry' | 'source'>,
 		toolRegistry?: ToolRegistry,
 	): Promise<ToolApprovalContext> {
-		const approvedKeys = await this.grants.findKeys(threadId);
+		const approvedKeys = await this.grants.findKeys(threadId, {});
 		return {
 			approvedKeys,
 			getDisplayArgs: (toolName, input) => buildApprovalArgs(input, toolRegistry?.get(toolName)),
@@ -42,7 +42,7 @@ export class AgentToolApprovalService {
 				}
 				if (!decision.approved || decision.scope !== 'session') return;
 				try {
-					await this.grants.grant(threadId, grantKey);
+					await this.grants.grant(threadId, grantKey, {});
 				} catch (error) {
 					throw new OperationalError('Could not save the session allowance. Try again.', {
 						cause: error,

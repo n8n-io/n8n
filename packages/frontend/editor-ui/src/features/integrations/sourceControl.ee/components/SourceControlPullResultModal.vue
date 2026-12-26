@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import type { SourceControlledFile } from '@n8n/api-types';
 import { SOURCE_CONTROL_FILE_TYPE } from '@n8n/api-types';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	N8nButton,
 	N8nDialog,

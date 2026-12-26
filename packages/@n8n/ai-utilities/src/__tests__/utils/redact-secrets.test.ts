@@ -64,6 +64,24 @@ describe('redactSecrets', () => {
 	it('should sanitize Token authorization values', () => {
 		expect(redactSecrets('header is Token abcdef1234567890')).toBe('header is [REDACTED]');
 	});
+
+	it('should keep __proto__ keys and redact values inside them', () => {
+		const input = '{"__proto__":{"client_secret":"cs-live-abcdef","note":"hi"},"ok":"x"}';
+
+		expect(redactSecrets(input)).toBe(
+			'{"__proto__":{"client_secret":"[REDACTED]","note":"hi"},"ok":"x"}',
+		);
+	});
+
+	it('should keep __proto__ keys inside nested JSON strings', () => {
+		const input = JSON.stringify({
+			response: '{"__proto__":{"client_secret":"cs-live-abcdef"}}',
+		});
+
+		expect(redactSecrets(input)).toBe(
+			JSON.stringify({ response: '{"__proto__":{"client_secret":"[REDACTED]"}}' }),
+		);
+	});
 });
 
 describe('sanitizeCredentialShapedValues', () => {
