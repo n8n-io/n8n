@@ -594,6 +594,33 @@ describe('onBeforeFinalize', () => {
 			},
 		});
 	});
+
+	it('marks a turn stopped by the turn time limit as cancelled for timeout recording', async () => {
+		const controller = new AbortController();
+		const abortChunk = new Error('Agent run was aborted');
+		abortChunk.name = 'AbortError';
+		const { executions, chunks } = await runTurn(
+			[
+				{ type: 'error', error: abortChunk },
+				{ type: 'finish', finishReason: 'error' },
+			],
+			{
+				abortController: controller,
+				beforeStream: () => controller.abort(new AgentTurnTimeoutError(60)),
+			},
+		);
+
+		expect(chunks).toContainEqual({
+			type: 'error',
+			error: expect.objectContaining({
+				message: 'Agent execution stopped because it ran longer than the limit of 60 seconds.',
+			}),
+		});
+		expect(executions.finalizeExecution.mock.calls[0][1].record).toMatchObject({
+			finishReason: 'cancelled',
+			error: null,
+		});
+	});
 });
 
 describe('onThreadTitle', () => {
