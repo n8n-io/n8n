@@ -45,10 +45,12 @@ import {
 	scan,
 } from './base-image-candidates.mjs';
 import {
+	BASE_PINS,
+	BASE_WORKFLOW,
 	CHAIN,
 	bakeFileAt,
 	baseDistro,
-	baseSourcePin,
+	baseLag,
 	commitOf,
 	fetchWithRetry,
 	github,
@@ -63,7 +65,7 @@ import {
 } from './base-image-pin-pr.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
-const BUILD_WORKFLOW = 'build-base-image.yml';
+const BUILD_WORKFLOW = BASE_WORKFLOW;
 export const REBUILD_BRANCH = 'base-image-refresh/rebuild';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -72,15 +74,11 @@ const REBUILD_GATE_MS = REBUILD_GATE_HOURS * 60 * 60 * 1000;
 export const RETRY_MS = 7 * DAY_MS;
 
 /** The bases that n8n builds, with their pin, their OS source and its package manager. */
-export const TARGETS = [
-	{ target: 'base', pin: 'RUNTIME_IMAGE', source: 'ALPINE_IMAGE', distro: 'alpine' },
-	{
-		target: 'base-debian',
-		pin: 'DEBIAN_RUNTIME_IMAGE',
-		source: 'DEBIAN_IMAGE',
-		distro: 'debian',
-	},
-];
+export const TARGETS = BASE_PINS.map((spec) =>
+	spec.source === 'DEBIAN_IMAGE'
+		? { ...spec, target: 'base-debian', distro: 'debian' }
+		: { ...spec, target: 'base', distro: 'alpine' },
+);
 
 /**
  * Shell scripts that read "<package> <fixed version>" lines and print
@@ -289,8 +287,8 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 	if (pending(source)) {
 		return done(`a refresh PR of \`${spec.source}\` builds the base again`);
 	}
-	const built = builtFrom && (await deps.bakeFileAt(builtFrom));
-	if (!built || baseSourcePin(built, spec.source)?.ref !== source.pinned) {
+	const { lags, built } = await baseLag(hcl, spec, deps.bakeFileAt);
+	if (lags) {
 		return done(`the base is not built from the \`${spec.source}\` pin yet, so a chain PR is due`);
 	}
 
