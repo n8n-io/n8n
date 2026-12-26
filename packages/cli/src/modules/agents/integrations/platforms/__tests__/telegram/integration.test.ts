@@ -9,6 +9,7 @@ import type { InstanceSettings } from 'n8n-core';
 
 import { BadRequestError, ConflictError } from '@n8n/errors';
 import type { UrlService } from '@n8n/backend-services';
+import type { AgentsConfig } from '@n8n/config';
 
 import type { ProjectAgent } from '../../../../entities/agent.entity';
 import type { AgentRepository } from '../../../../repositories/agent.repository';
@@ -55,6 +56,7 @@ const makeIntegration = (
 		urlService?: Mocked<UrlService>;
 		agentRepository?: Mocked<AgentRepository>;
 		encryptionKey?: string;
+		telegramMode?: AgentsConfig['telegramMode'];
 	} = {},
 ) => {
 	const urlService =
@@ -78,6 +80,7 @@ const makeIntegration = (
 		agentRepository,
 		instanceSettings,
 		outboundHttp,
+		mock<AgentsConfig>({ telegramMode: opts.telegramMode ?? 'auto' }),
 	);
 	return {
 		integration,
@@ -179,6 +182,43 @@ describe('TelegramIntegration.requiresLeader', () => {
 
 		const { integration } = makeIntegration({ urlService });
 
+		expect(integration.requiresLeader()).toBe(false);
+	});
+});
+
+describe('TelegramIntegration N8N_AGENTS_TELEGRAM_MODE', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mockedLoadTelegramAdapter.mockResolvedValue({
+			createTelegramAdapter: vi.fn(),
+		} as unknown as Awaited<ReturnType<typeof loadTelegramAdapter>>);
+	});
+
+	it('polls when forced, even with a public HTTPS webhook URL', async () => {
+		const { integration, requestMock } = makeIntegration({ telegramMode: 'polling' });
+
+		await integration.createAdapter(makeContext());
+		await integration.onAfterConnect(makeContext());
+
+		const { createTelegramAdapter } = await loadTelegramAdapter();
+		expect(createTelegramAdapter).toHaveBeenCalledWith(
+			expect.objectContaining({ mode: 'polling' }),
+		);
+		expect(integration.requiresLeader()).toBe(true);
+		expect(requestMock).not.toHaveBeenCalled();
+	});
+
+	it('uses a webhook when forced, even with a localhost webhook URL', async () => {
+		const urlService = mock<UrlService>();
+		urlService.getWebhookBaseUrl.mockReturnValue('http://localhost:5678/');
+		const { integration } = makeIntegration({ urlService, telegramMode: 'webhook' });
+
+		await integration.createAdapter(makeContext());
+
+		const { createTelegramAdapter } = await loadTelegramAdapter();
+		expect(createTelegramAdapter).toHaveBeenCalledWith(
+			expect.objectContaining({ mode: 'webhook' }),
+		);
 		expect(integration.requiresLeader()).toBe(false);
 	});
 });
