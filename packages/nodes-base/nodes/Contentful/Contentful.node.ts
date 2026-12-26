@@ -112,9 +112,9 @@ export class Contentful implements INodeType {
 					if (operation === 'get') {
 						const credentials = await this.getCredentials('contentfulApi');
 
-						const env = this.getNodeParameter('environmentId', 0) as string;
+						const env = this.getNodeParameter('environmentId', i) as string;
 
-						const id = this.getNodeParameter('contentTypeId', 0) as string;
+						const id = this.getNodeParameter('contentTypeId', i) as string;
 
 						const additionalFields = this.getNodeParameter('additionalFields', i);
 
@@ -133,9 +133,9 @@ export class Contentful implements INodeType {
 					if (operation === 'get') {
 						const credentials = await this.getCredentials('contentfulApi');
 
-						const env = this.getNodeParameter('environmentId', 0) as string;
+						const env = this.getNodeParameter('environmentId', i) as string;
 
-						const id = this.getNodeParameter('entryId', 0) as string;
+						const id = this.getNodeParameter('entryId', i) as string;
 
 						const additionalFields = this.getNodeParameter('additionalFields', i);
 
@@ -232,9 +232,9 @@ export class Contentful implements INodeType {
 					if (operation === 'get') {
 						const credentials = await this.getCredentials('contentfulApi');
 
-						const env = this.getNodeParameter('environmentId', 0) as string;
+						const env = this.getNodeParameter('environmentId', i) as string;
 
-						const id = this.getNodeParameter('assetId', 0) as string;
+						const id = this.getNodeParameter('assetId', i) as string;
 
 						const additionalFields = this.getNodeParameter('additionalFields', i);
 
