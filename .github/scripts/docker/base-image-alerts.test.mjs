@@ -6,7 +6,7 @@ import {
 	REPEAT_MS,
 	STALE_MS,
 	WAIT_MS,
-	findPublishedRun,
+	chainsOf,
 	isReady,
 	nodeMismatch,
 	planAlerts,
@@ -464,39 +464,45 @@ describe('planAlerts for the refresh PRs and the chains', () => {
 	});
 });
 
-describe('findPublishedRun', () => {
-	const hcl = readFileSync(new URL('../../../docker/docker-bake.hcl', import.meta.url), 'utf8');
-	const run = (sha, subject) => ({ head_sha: sha.repeat(40), head_commit: { message: subject } });
-	const runs = [
-		run('a', 'fix(core): Something else (#45010)'),
-		run('b', 'build: Update base image digests with fewer OS findings (#45009)'),
-		run('c', 'build: Update base image digests with fewer OS findings (#45008)'),
-	];
-
-	it('skips a refresh run that published no image', async () => {
-		const found = await findPublishedRun(runs, 'build-base-image.yml', {
-			bakeFileAt: async () => hcl,
-			resolve: (tag) => (tag.includes('c'.repeat(40)) ? digest('e') : null),
+describe('chainsOf', () => {
+	it('makes one chain for each publish run, so each base names the run that published it', () => {
+		const run = (char) => ({
+			head_sha: char.repeat(40),
+			html_url: `https://github.com/n8n-io/n8n/actions/runs/${char}`,
+			updated_at: `2026-11-2${char === 'a' ? 1 : 2}T00:00:00Z`,
 		});
-		assert.equal(found.run.head_sha, 'c'.repeat(40));
-		assert.equal(found.publishedHcl, hcl);
+		const chains = chainsOf('build-base-image.yml', [
+			{ source: 'RUNTIME_IMAGE', run: run('a') },
+			{ source: 'DEBIAN_RUNTIME_IMAGE', run: run('b') },
+		]);
+		assert.deepEqual(chains, [
+			{
+				workflow: 'build-base-image.yml',
+				sha: 'a'.repeat(40),
+				runUrl: 'https://github.com/n8n-io/n8n/actions/runs/a',
+				publishedAt: '2026-11-21T00:00:00Z',
+				lagging: ['RUNTIME_IMAGE'],
+			},
+			{
+				workflow: 'build-base-image.yml',
+				sha: 'b'.repeat(40),
+				runUrl: 'https://github.com/n8n-io/n8n/actions/runs/b',
+				publishedAt: '2026-11-22T00:00:00Z',
+				lagging: ['DEBIAN_RUNTIME_IMAGE'],
+			},
+		]);
 	});
 
-	it('takes the newest run that published from any commit, for the pin state of the bases', async () => {
-		const found = await findPublishedRun(runs, 'build-base-image.yml', {
-			bakeFileAt: async () => hcl,
-			resolve: (tag) => (tag.includes('a'.repeat(40)) ? digest('e') : null),
-			anyCommit: true,
-		});
-		assert.equal(found.run.head_sha, 'a'.repeat(40));
-	});
-
-	it('finds no run when no refresh run published', async () => {
-		const found = await findPublishedRun(runs, 'build-base-image.yml', {
-			bakeFileAt: async () => hcl,
-			resolve: () => null,
-		});
-		assert.equal(found, null);
+	it('keeps the pins of one run in one chain', () => {
+		const run = { head_sha: 'a'.repeat(40), html_url: 'u', updated_at: 't' };
+		const chains = chainsOf('build-base-image.yml', [
+			{ source: 'RUNTIME_IMAGE', run },
+			{ source: 'DEBIAN_RUNTIME_IMAGE', run },
+		]);
+		assert.deepEqual(
+			chains.map((chain) => chain.lagging),
+			[['RUNTIME_IMAGE', 'DEBIAN_RUNTIME_IMAGE']],
+		);
 	});
 });
 

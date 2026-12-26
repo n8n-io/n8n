@@ -10,8 +10,10 @@ import {
 	chainBranchOf,
 	commitOf,
 	fetchWithRetry,
+	findPublishedRun,
 	isNodeCommit,
 	isRefreshCommit,
+	planBasePins,
 	planNodeChain,
 	planPins,
 	renderBody,
@@ -322,6 +324,97 @@ describe('planPins', () => {
 
 	it('covers every publishing workflow', () => {
 		assert.deepEqual(Object.keys(CHAIN), ['build-base-image.yml', 'build-node-pc-image.yml']);
+	});
+});
+
+describe('findPublishedRun', () => {
+	const run = (sha, subject) => ({ head_sha: sha.repeat(40), head_commit: { message: subject } });
+	const runs = [
+		run('a', 'fix(core): Something else (#45010)'),
+		run('b', 'build: Update base image digests with fewer OS findings (#45009)'),
+		run('c', 'build: Update base image digests with fewer OS findings (#45008)'),
+	];
+
+	it('skips a refresh run that published no image', async () => {
+		const found = await findPublishedRun(runs, 'build-base-image.yml', {
+			bakeFileAt: async () => hcl,
+			resolve: (tag) => (tag.includes('c'.repeat(40)) ? digest('e') : null),
+		});
+		assert.equal(found.run.head_sha, 'c'.repeat(40));
+		assert.equal(found.publishedHcl, hcl);
+	});
+
+	it('takes the newest run that published from any commit, for the pin state of the bases', async () => {
+		const found = await findPublishedRun(runs, 'build-base-image.yml', {
+			bakeFileAt: async () => hcl,
+			resolve: (tag) => (tag.includes('a'.repeat(40)) ? digest('e') : null),
+			anyCommit: true,
+		});
+		assert.equal(found.run.head_sha, 'a'.repeat(40));
+	});
+
+	it('skips a run that published only the images of other pins', async () => {
+		const found = await findPublishedRun(runs, 'build-base-image.yml', {
+			bakeFileAt: async () => hcl,
+			resolve: (tag) =>
+				tag.includes('a'.repeat(40)) && tag.includes('-debian-')
+					? digest('d')
+					: tag.includes('b'.repeat(40))
+						? digest('e')
+						: null,
+			anyCommit: true,
+			names: ['RUNTIME_IMAGE'],
+		});
+		assert.equal(found.run.head_sha, 'b'.repeat(40));
+	});
+
+	it('finds no run when no refresh run published', async () => {
+		const found = await findPublishedRun(runs, 'build-base-image.yml', {
+			bakeFileAt: async () => hcl,
+			resolve: () => null,
+		});
+		assert.equal(found, null);
+	});
+});
+
+describe('planBasePins', () => {
+	const newer = 'a'.repeat(40);
+	const older = 'b'.repeat(40);
+	const runs = [{ head_sha: newer }, { head_sha: older }];
+	const pinOf = (changes) => changes.map((change) => [change.source, change.run.head_sha]);
+
+	it('pins each base to the newest run that published it', async () => {
+		const changes = await planBasePins(hcl, runs, {
+			bakeFileAt: async () => hcl,
+			resolve: (tag) => (tag.includes(newer) && !tag.includes('-debian-') ? null : digest('e')),
+			contains: async () => true,
+		});
+		assert.deepEqual(pinOf(changes), [
+			['RUNTIME_IMAGE', older],
+			['DEBIAN_RUNTIME_IMAGE', newer],
+		]);
+		assert.match(changes[0].newest, new RegExp(`-${older}@${digest('e')}$`));
+	});
+
+	it('pins both bases to one run that published both', async () => {
+		const changes = await planBasePins(hcl, runs, {
+			bakeFileAt: async () => hcl,
+			resolve: () => digest('e'),
+			contains: async () => true,
+		});
+		assert.deepEqual(pinOf(changes), [
+			['RUNTIME_IMAGE', newer],
+			['DEBIAN_RUNTIME_IMAGE', newer],
+		]);
+	});
+
+	it('leaves out a base that no run published', async () => {
+		const changes = await planBasePins(hcl, runs, {
+			bakeFileAt: async () => hcl,
+			resolve: (tag) => (tag.includes('-debian-') ? digest('d') : null),
+			contains: async () => true,
+		});
+		assert.deepEqual(pinOf(changes), [['DEBIAN_RUNTIME_IMAGE', newer]]);
 	});
 });
 

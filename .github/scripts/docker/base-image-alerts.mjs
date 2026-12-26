@@ -36,9 +36,10 @@ import {
 	bakeFileAt,
 	chainBranchOf,
 	contains,
+	findPublishedRun,
 	github,
-	isRefreshCommit,
 	laggingBases,
+	planBasePins,
 	planPins,
 	resolveDigest,
 } from './base-image-chain-pr.mjs';
@@ -309,39 +310,33 @@ export async function collectPullRequests() {
 }
 
 /**
- * The newest run that published at least one image of the chain, with the bake
- * file at its commit. Only the merge of a refresh PR counts, unless `anyCommit`.
- * A run publishes nothing when the inputs of its images did not change, and
- * must not hide an older run whose chain stopped.
- */
-export async function findPublishedRun(runs, workflow, { bakeFileAt, resolve, anyCommit = false }) {
-	for (const run of runs) {
-		if (!anyCommit && !isRefreshCommit(run.head_commit?.message.split('\n')[0] ?? '')) continue;
-		const publishedHcl = await bakeFileAt(run.head_sha);
-		const tags = CHAIN[workflow].pins(publishedHcl, run.head_sha).map(({ tag }) => tag);
-		if (tags.some((tag) => resolve(tag))) return { run, publishedHcl };
-	}
-	return null;
-}
-
-/**
  * The newest publish of each chain workflow, and the pins that still point to
  * older images than it published. As in chainAction, the pin state decides for
- * the bases: only while a base pin lags its OS pin, from any commit. For the
- * Node builders, only the merge of a refresh PR counts.
+ * the bases: only while a base pin lags its OS pin, from any commit. Each base
+ * pin gets the newest run that published it (see planBasePins), so a newer run
+ * of the other base does not hide a chain that stopped. For the Node builders,
+ * only the merge of a refresh PR counts.
  */
 async function collectChains(hcl) {
 	const chains = [];
 	for (const workflow of Object.keys(CHAIN)) {
-		const anyCommit = workflow === BASE_WORKFLOW;
-		if (anyCommit && (await laggingBases(hcl, bakeFileAt)).length === 0) continue;
+		const bases = workflow === BASE_WORKFLOW;
+		if (bases && (await laggingBases(hcl, bakeFileAt)).length === 0) continue;
 		const { workflow_runs: runs } = await json(
 			`actions/workflows/${workflow}/runs?branch=master&event=push&status=success&per_page=20`,
 		);
+		if (bases) {
+			const changes = await planBasePins(hcl, runs, {
+				bakeFileAt,
+				resolve: resolveDigest,
+				contains,
+			});
+			chains.push(...chainsOf(workflow, changes));
+			continue;
+		}
 		const found = await findPublishedRun(runs, workflow, {
 			bakeFileAt,
 			resolve: resolveDigest,
-			anyCommit,
 		});
 		if (!found) continue;
 		const { run, publishedHcl } = found;
@@ -350,15 +345,31 @@ async function collectChains(hcl) {
 			resolve: resolveDigest,
 			contains,
 		});
-		chains.push({
+		chains.push(
+			...chainsOf(
+				workflow,
+				changes.map((change) => ({ ...change, run })),
+			),
+		);
+	}
+	return chains;
+}
+
+/** One chain for each publish run of `changes` (see planBasePins), with the pins that lag it. */
+export function chainsOf(workflow, changes) {
+	const byRun = new Map();
+	for (const { source, run } of changes) {
+		const chain = byRun.get(run.head_sha) ?? {
 			workflow,
 			sha: run.head_sha,
 			runUrl: run.html_url,
 			publishedAt: run.updated_at,
-			lagging: changes.map((change) => change.source),
-		});
+			lagging: [],
+		};
+		chain.lagging.push(source);
+		byRun.set(run.head_sha, chain);
 	}
-	return chains;
+	return [...byRun.values()];
 }
 
 /** The Slack text of the alerts. */

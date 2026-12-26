@@ -166,6 +166,59 @@ export async function planPins(hcl, workflow, sha, { publishedHcl = hcl, resolve
 }
 
 /**
+ * The newest run that published at least one image of the chain, with the bake
+ * file at its commit. Only the merge of a refresh PR counts, unless `anyCommit`.
+ * A run publishes nothing when the inputs of its images did not change, and
+ * must not hide an older run whose chain stopped. `names` limits the check to
+ * these pins. `runs` are the publish runs on master, the newest first.
+ */
+export async function findPublishedRun(
+	runs,
+	workflow,
+	{ bakeFileAt: bakeAt, resolve, anyCommit = false, names },
+) {
+	for (const run of runs) {
+		if (!anyCommit && !isRefreshCommit(run.head_commit?.message.split('\n')[0] ?? '')) continue;
+		const publishedHcl = await bakeAt(run.head_sha);
+		const tags = CHAIN[workflow]
+			.pins(publishedHcl, run.head_sha)
+			.filter(({ name }) => !names || names.includes(name))
+			.map(({ tag }) => tag);
+		if (tags.some((tag) => resolve(tag))) return { run, publishedHcl };
+	}
+	return null;
+}
+
+/**
+ * The base pins to change: for each base pin, the image of the newest run that
+ * published it. A run can publish only one base, so the run that starts the
+ * chain does not decide alone: the chain PR keeps the newest image of each
+ * base, and a late run does not replace a newer one. Each change names its `run`.
+ */
+export async function planBasePins(hcl, runs, { bakeFileAt: bakeAt, resolve, contains }) {
+	const changes = [];
+	for (const { pin } of BASE_PINS) {
+		const found = await findPublishedRun(runs, BASE_WORKFLOW, {
+			bakeFileAt: bakeAt,
+			resolve,
+			anyCommit: true,
+			names: [pin],
+		});
+		if (!found) continue;
+		const { run, publishedHcl } = found;
+		const planned = await planPins(hcl, BASE_WORKFLOW, run.head_sha, {
+			publishedHcl,
+			resolve,
+			contains,
+		});
+		changes.push(
+			...planned.filter(({ source }) => source === pin).map((change) => ({ ...change, run })),
+		);
+	}
+	return changes;
+}
+
+/**
  * The pins of the Node PR at `sha`: the images of every chain workflow. While
  * one workflow has not published yet, `missing` lists its tags and there is no
  * change, so the next workflow run opens the PR.
@@ -265,6 +318,17 @@ export async function bakeFileAt(sha) {
 	return await response.text();
 }
 
+/** The successful publish runs of the bases on master, the newest first. */
+export async function baseRuns(sha) {
+	const response = await github(
+		`actions/workflows/${BASE_WORKFLOW}/runs?branch=master&event=push&status=success&per_page=20`,
+		'application/vnd.github+json',
+	);
+	const { workflow_runs: runs } = await response.json();
+	// The list can miss the run that just ended: it is the newest.
+	return runs.some((run) => run.head_sha === sha) ? runs : [{ head_sha: sha }, ...runs];
+}
+
 async function main() {
 	const { values } = parseArgs({
 		options: {
@@ -306,6 +370,12 @@ async function main() {
 			changes = plan.changes;
 			if (plan.missing.length > 0)
 				console.log(`The Node update waits for: ${plan.missing.join(', ')}`);
+		} else if (values.workflow === BASE_WORKFLOW) {
+			changes = await planBasePins(hcl, await baseRuns(values.sha), {
+				bakeFileAt,
+				resolve,
+				contains,
+			});
 		} else {
 			changes = await planPins(hcl, values.workflow, values.sha, deps);
 		}
