@@ -74,8 +74,6 @@ continue.
   request of 1 second or longer, and 5% of the other traces. The span of a tool that still runs after the answer counts as failed.
 - A stream for notifications (`subscriptions/listen`) stays open, so the `n8n-mcp` rule never
   counts it as slow.
-- `N8N_INTERNAL_SENTRY_KEEP_ALL_CUSTOM_MCP_TRACES=true` keeps the trace of each request to a
-  custom MCP server. It is off by default. It is for the internal instance.
 - The span of an MCP tool call has the arguments and the result as JSON. n8n first removes the
   values of fields with secret names, and then cuts long values at 8,000 characters. A secret in
   free text can pass. n8n never records request headers.

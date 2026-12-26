@@ -1,6 +1,4 @@
 import { MCP_ATTR } from '@n8n/backend-services/observability';
-import { TracingSourcesConfig } from '@n8n/config';
-import { Container } from '@n8n/di';
 import { ROOT_CONTEXT, SpanStatusCode } from '@opentelemetry/api';
 import { hrTimeToMilliseconds } from '@opentelemetry/core';
 import {
@@ -33,18 +31,9 @@ function slowLimitMs({ attributes }: ReadableSpan): number {
 	}
 }
 
-/** On the internal instance, which gets few of these requests. */
-function keepsAll({ attributes }: ReadableSpan): boolean {
-	return (
-		attributes[MCP_ATTR.SERVER_TYPE] === 'custom' &&
-		Container.get(TracingSourcesConfig).internalSentryKeepAllCustomMcpTraces
-	);
-}
-
 function keepMcpTrace({ root, spans }: FinishedTrace): boolean {
 	if (spans.some(({ status }) => status.code === SpanStatusCode.ERROR)) return true;
 	if (hrTimeToMilliseconds(root.duration) >= slowLimitMs(root)) return true;
-	if (keepsAll(root)) return true;
 
 	const { decision } = mcpSampler.shouldSample(ROOT_CONTEXT, root.spanContext().traceId);
 	return decision === SamplingDecision.RECORD_AND_SAMPLED;

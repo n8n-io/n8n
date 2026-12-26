@@ -20,18 +20,6 @@ describe('TracingSourcesConfig', () => {
 		});
 	});
 
-	describe('internalSentryKeepAllCustomMcpTraces', () => {
-		test('is off when the switch is not set', () => {
-			expect(Container.get(TracingSourcesConfig).internalSentryKeepAllCustomMcpTraces).toBe(false);
-		});
-
-		test('is on when the switch is true', () => {
-			vi.stubEnv('N8N_INTERNAL_SENTRY_KEEP_ALL_CUSTOM_MCP_TRACES', 'true');
-
-			expect(Container.get(TracingSourcesConfig).internalSentryKeepAllCustomMcpTraces).toBe(true);
-		});
-	});
-
 	describe('microsoftAgent365ExportEnabled', () => {
 		test('is on when neither switch is set', () => {
 			expect(Container.get(TracingSourcesConfig).microsoftAgent365ExportEnabled).toBe(true);

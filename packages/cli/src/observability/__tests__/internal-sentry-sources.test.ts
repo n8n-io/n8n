@@ -1,5 +1,3 @@
-import { TracingSourcesConfig } from '@n8n/config';
-import { Container } from '@n8n/di';
 import { SpanStatusCode } from '@opentelemetry/api';
 import type { ReadableSpan } from '@opentelemetry/sdk-trace-base';
 import { mock } from 'vitest-mock-extended';
@@ -15,19 +13,9 @@ function span({
 	durationMs = 1,
 	status = SpanStatusCode.UNSET,
 	method,
-	serverType,
-}: {
-	traceId?: string;
-	durationMs?: number;
-	status?: SpanStatusCode;
-	method?: string;
-	serverType?: string;
-} = {}) {
+}: { traceId?: string; durationMs?: number; status?: SpanStatusCode; method?: string } = {}) {
 	return mock<ReadableSpan>({
-		attributes: {
-			...(method && { 'mcp.method.name': method }),
-			...(serverType && { 'n8n.mcp.server.type': serverType }),
-		},
+		attributes: method ? { 'mcp.method.name': method } : {},
 		duration: [Math.floor(durationMs / 1000), (durationMs % 1000) * 1_000_000],
 		status: { code: status },
 		spanContext: () => ({ traceId, spanId: '00f067aa0ba902b7', traceFlags: 1 }),
@@ -71,27 +59,6 @@ describe('INTERNAL_SENTRY_SOURCES', () => {
 
 		expect(keeps(span({ method, status: SpanStatusCode.ERROR }))).toBe(true);
 		expect(keeps(span({ method, traceId: SAMPLED_TRACE_ID }))).toBe(true);
-	});
-
-	describe('when the instance keeps all custom MCP traces', () => {
-		beforeEach(() => {
-			Container.get(TracingSourcesConfig).internalSentryKeepAllCustomMcpTraces = true;
-		});
-
-		afterEach(() => {
-			Container.get(TracingSourcesConfig).internalSentryKeepAllCustomMcpTraces = false;
-		});
-
-		it.each([
-			['custom', true],
-			['instance', false],
-		])('keeps a fast, successful trace of a server of the type %s: %s', (serverType, expected) => {
-			expect(keeps(span({ serverType }))).toBe(expected);
-		});
-	});
-
-	it('does not keep all custom MCP traces by default', () => {
-		expect(keeps(span({ serverType: 'custom' }))).toBe(false);
 	});
 
 	it('does not count the duration of a child', () => {

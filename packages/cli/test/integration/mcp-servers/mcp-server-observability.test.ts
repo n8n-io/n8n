@@ -34,7 +34,7 @@ import {
 	linkUserToProject,
 	testDb,
 } from '@n8n/backend-test-utils';
-import { TracingSourcesConfig, type SentryConfig } from '@n8n/config';
+import type { SentryConfig, TracingSourcesConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { LocalAuthorizationServer, ResourceAdmission } from '@n8n/inbound-auth';
@@ -1052,25 +1052,6 @@ describe('Custom MCP server spans and metrics, sent to a local server in place o
 				.map(({ body }) => body)
 				.join(),
 		).not.toContain('gen_ai.tool.call');
-	});
-
-	it('sends each successful call when the instance keeps all custom MCP traces', async () => {
-		const config = Container.get(TracingSourcesConfig);
-		config.internalSentryKeepAllCustomMcpTraces = true;
-		onTestFinished(() => {
-			config.internalSentryKeepAllCustomMcpTraces = false;
-		});
-		mockRun().mockResolvedValue(SUCCESS);
-		await start(true);
-
-		const calls = ['first', 'second', 'third'];
-		for (const owner of calls) await callTool(TOOL_NAME, { owner_email: `${owner}@example.com` });
-		await flush();
-
-		const traceBodies = tracesSent()
-			.map(({ body }) => body)
-			.join();
-		for (const owner of calls) expect(traceBodies).toContain(`${owner}@example.com`);
 	});
 
 	it('replaces the span of the Sentry SDK, and keeps the MCP spans out of the customer export', async () => {
