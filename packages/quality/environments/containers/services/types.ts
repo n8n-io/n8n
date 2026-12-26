@@ -21,6 +21,7 @@ export const SERVICE_NAMES = [
 	'vector',
 	'tracing',
 	'proxy',
+	'mockServer',
 	'taskRunner',
 	'engineTaskRunner',
 	'loadBalancer',
@@ -32,6 +33,7 @@ export const SERVICE_NAMES = [
 	'azurite',
 	'vault',
 	'kent',
+	'gym',
 	'postgresExporter',
 	'cadvisor',
 	'sandbox',
@@ -53,6 +55,8 @@ export interface ServiceMeta {
 	 * See keycloak.ts for usage example.
 	 */
 	n8nFilesToMount?: FileToMount[];
+	/** Pin these hostnames to this service on the stack network. */
+	n8nHostnames?: string[];
 }
 
 export interface ServiceResult<TMeta = unknown> {
@@ -196,6 +200,8 @@ export interface StackConfig {
 	user?: string;
 	/** Container settings for the main, worker, and webhook processes. */
 	n8nContainer?: {
+		/** Fixed host mappings for the stack network. */
+		extraHosts?: Array<{ host: string; ipAddress: string }>;
 		/** Make the root filesystem read-only. Incompatible with copied files. */
 		readOnlyRootfs?: boolean;
 		/** Map from container paths to Docker tmpfs options. Keep copied files outside these paths. */

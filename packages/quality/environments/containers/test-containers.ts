@@ -30,6 +30,7 @@ const DEFAULT_IMAGES = {
 	n8n: 'n8nio/n8n:local',
 	taskRunner: 'n8nio/runners:local',
 	mailpit: 'axllent/mailpit:latest',
+	gym: 'ghcr.io/n8n-io/ai-gym@sha256:8883bc33bf7aaf10fb795111faed36464e577bd5b3be912f625d795a124d3248', // 0.16.0
 	mockserver: 'mockserver/mockserver:5.15.0',
 	gitea: 'gitea/gitea:1.25.1',
 	keycloak: 'keycloak/keycloak:26.4',
@@ -117,6 +118,7 @@ export const TEST_CONTAINER_IMAGES = {
 	n8n: getImage('n8n'),
 	taskRunner: getImage('taskRunner'),
 	mailpit: getImage('mailpit'),
+	gym: getImage('gym'),
 	mockserver: getImage('mockserver'),
 	gitea: getImage('gitea'),
 	keycloak: getImage('keycloak'),

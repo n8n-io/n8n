@@ -4,6 +4,7 @@ import { cloudflared } from './cloudflared';
 import { createEnginePostgresHelper, enginePostgres } from './engine-postgres';
 import { engineTaskRunner } from './engine-task-runner';
 import { gitea, createGiteaHelper } from './gitea';
+import { gym, createGymHelper } from './gym';
 import { kafka, createKafkaHelper } from './kafka';
 import { kent, createKentHelper } from './kent';
 import { keycloak, createKeycloakHelper } from './keycloak';
@@ -17,7 +18,7 @@ import { createNpmRegistryHelper, npmRegistry } from './npm-registry';
 import { createObservabilityHelper } from './observability';
 import { postgres, createPostgresHelper } from './postgres';
 import { postgresExporter } from './postgres-exporter';
-import { proxy, createProxyHelper } from './proxy';
+import { proxy, createProxyHelper, mockServer, createMockServerHelper } from './proxy';
 import { redis, createRedisHelper } from './redis';
 import { createRedisClusterHelper, redisCluster } from './redis-cluster';
 import { sandbox } from './sandbox';
@@ -43,6 +44,7 @@ export const services: Record<ServiceName, Service<ServiceResult>> = {
 	vector,
 	tracing,
 	proxy,
+	mockServer,
 	taskRunner,
 	engineTaskRunner,
 	loadBalancer,
@@ -54,6 +56,7 @@ export const services: Record<ServiceName, Service<ServiceResult>> = {
 	azurite,
 	vault,
 	kent,
+	gym,
 	postgresExporter,
 	cadvisor,
 	sandbox,
@@ -70,12 +73,14 @@ export const helperFactories: Partial<HelperFactories> = {
 	observability: createObservabilityHelper,
 	tracing: createTracingHelper,
 	proxy: createProxyHelper,
+	mockServer: createMockServerHelper,
 	redis: createRedisHelper,
 	kafka: createKafkaHelper,
 	localstack: createLocalStackHelper,
 	azurite: createAzuriteHelper,
 	vault: createVaultHelper,
 	kent: createKentHelper,
+	gym: createGymHelper,
 	npmRegistry: createNpmRegistryHelper,
 	redisCluster: createRedisClusterHelper,
 };
