@@ -71,9 +71,11 @@ describe('parseUpgrades and renderUpgrades', () => {
 
 describe('setVariable', () => {
 	it('writes the list into the bake file', () => {
-		const next = setVariable(hcl, 'ALPINE_UPGRADES', 'busybox>=1.38.0-r13');
+		// The refresh PRs change the list on master, so the test starts from an empty list.
+		const empty = setVariable(hcl, 'ALPINE_UPGRADES', '');
+		const next = setVariable(empty, 'ALPINE_UPGRADES', 'busybox>=1.38.0-r13');
 		assert.equal(readVariable(next, 'ALPINE_UPGRADES'), 'busybox>=1.38.0-r13');
-		assert.equal(next.length, hcl.length + 'busybox>=1.38.0-r13'.length);
+		assert.equal(next.length, empty.length + 'busybox>=1.38.0-r13'.length);
 	});
 
 	it('stops when the bake file has no such variable', () => {
