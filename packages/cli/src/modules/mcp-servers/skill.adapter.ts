@@ -16,7 +16,7 @@ import {
 	parseSkillFileUri,
 	SKILL_MD_PATH,
 	toFileContents,
-} from '@/modules/mcp/tools/skills/skill-codec';
+} from '@/mcp-skills/skill-codec';
 import { SkillService, SkillsGate } from '@/modules/skills';
 
 /**

@@ -9,6 +9,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
 import { InstanceCredentialBroker } from '@/credentials/instance-credential-broker';
 import { SystemAgentRegistrationService } from '@/modules/agents/system-agents/system-agent-registration.service';
+import { TextDraftAdapter } from '@/modules/mcp-servers/text-draft.adapter';
 import { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
 import { InboxSourceRegistry } from '../../inbox/inbox-source.registry';
@@ -16,6 +17,7 @@ import { SelfHealingAgentProvider } from '../self-healing/self-healing-agent.pro
 import { SelfHealingConfigurationService } from '../self-healing/self-healing-configuration.service';
 import { SelfHealingResultService } from '../self-healing/self-healing-result.service';
 
+import { AssistantTextDraftProvider } from '../assistant-text-draft.provider';
 import { AssistantAgentProvider } from '../assistant-agent/assistant-agent.provider';
 import { AssistantCloudBrowserTelemetryService } from '../assistant-agent/assistant-cloud-browser-telemetry.service';
 import { AssistantThreadCreditsService } from '../assistant-agent/assistant-thread-credits.service';
@@ -203,6 +205,34 @@ describe('InstanceAiModule.init', () => {
 		await new InstanceAiModule().init();
 		await vi.waitFor(() => expect(investigations.reconcile).toHaveBeenCalledTimes(3));
 		expect(loadAssistantAgentController).toHaveBeenCalledOnce();
+	});
+
+	it('refreshes the sandbox state of the modules that started earlier', async () => {
+		const { settings } = setup();
+		const modules = mockInstance(ModuleRegistry);
+		Object.defineProperty(modules, 'eligibleModules', { get: () => ['instance-ai'] });
+		modules.isActive.mockImplementation((name) => name === 'agents');
+
+		await new InstanceAiModule().init();
+
+		expect(modules.refreshModuleSettings).toHaveBeenCalledExactlyOnceWith('agents');
+		expect(settings.loadFromDb).toHaveBeenCalledBefore(modules.refreshModuleSettings);
+	});
+
+	it('writes the text drafts of MCP servers only when the mcp-servers module will start', async () => {
+		setup();
+		const drafts = mockInstance(TextDraftAdapter);
+		const provider = mockInstance(AssistantTextDraftProvider);
+		const modules = mockInstance(ModuleRegistry);
+		let eligibleModules = ['instance-ai'];
+		Object.defineProperty(modules, 'eligibleModules', { get: () => eligibleModules });
+
+		await new InstanceAiModule().init();
+		expect(drafts.registerProvider).not.toHaveBeenCalled();
+
+		eligibleModules = ['instance-ai', 'mcp-servers'];
+		await new InstanceAiModule().init();
+		expect(drafts.registerProvider).toHaveBeenCalledExactlyOnceWith(provider);
 	});
 
 	it('loads suggestion listeners only when workflow suggestions are enabled', async () => {
