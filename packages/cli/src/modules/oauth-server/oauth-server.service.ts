@@ -619,6 +619,12 @@ export class OAuthServerService implements OAuthServerProvider {
 			}
 
 			const flowId = this.oauthSessionService.createSession(res, sessionPayload);
+			const configuredPath = (this.globalConfig.path ?? '/').replace(/\/+$/, '');
+			const basePath =
+				configuredPath === '' || configuredPath === '/'
+					? ''
+					: `/${configuredPath.replace(/^\/+/, '')}`;
+			res.redirect(`${basePath}/oauth/consent?flow=${flowId}`);
 			recordStep('ok');
 			res.redirect(`/oauth/consent?flow=${flowId}`);
 		} catch (error) {
