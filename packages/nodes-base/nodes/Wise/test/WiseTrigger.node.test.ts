@@ -45,7 +45,7 @@ describe('WiseTrigger', () => {
 		);
 	});
 
-	it('should load active v2 profiles and filter deactivated ones', async () => {
+	it('should load v2 profiles with id suffixes and sort deactivated ones last', async () => {
 		const loadContext = mockDeep<ILoadOptionsFunctions>();
 		loadContext.getCredentials.mockResolvedValue({ apiToken: 'token', environment: 'live' });
 		loadContext.helpers.httpRequest.mockResolvedValue({
@@ -53,7 +53,7 @@ describe('WiseTrigger', () => {
 			body: [
 				{ id: 10, type: 'PERSONAL', fullName: 'Jane Doe' },
 				{ id: 20, type: 'BUSINESS', fullName: 'Closed Co', currentState: 'DEACTIVATED' },
-				{ id: 30, type: 'BUSINESS', details: { name: 'Active Co' }, currentState: 'VISIBLE' },
+				{ id: 30, type: 'BUSINESS', businessName: 'Active Co', currentState: 'VISIBLE' },
 			],
 		});
 
@@ -63,8 +63,9 @@ describe('WiseTrigger', () => {
 			'https://api.wise.com/v2/profiles',
 		);
 		expect(options).toEqual([
-			{ name: 'Personal - Jane Doe', value: 10 },
-			{ name: 'Business - Active Co', value: 30 },
+			{ name: 'Personal - Jane Doe (10)', value: 10 },
+			{ name: 'Business - Active Co (30)', value: 30 },
+			{ name: 'Business - Closed Co (20) [Deactivated]', value: 20 },
 		]);
 	});
 });

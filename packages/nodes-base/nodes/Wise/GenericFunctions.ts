@@ -140,35 +140,46 @@ export type ExchangeRateAdditionalFields = {
 
 export type Profile = {
 	id: number;
-	type: 'business' | 'personal' | 'BUSINESS' | 'PERSONAL';
+	type: 'BUSINESS' | 'PERSONAL';
 	fullName?: string;
+	firstName?: string;
+	lastName?: string;
+	businessName?: string;
 	currentState?: string;
-	details?: {
-		name?: string;
-		firstName?: string;
-		lastName?: string;
-	};
 };
 
 export function formatProfileOptions(profiles: Profile[]): INodePropertyOptions[] {
-	return profiles
-		.filter(({ currentState }) => {
-			const normalizedState = currentState?.toUpperCase();
-			return normalizedState !== 'DEACTIVATED' && normalizedState !== 'HIDDEN';
+	const inactiveStates = new Set(['DEACTIVATED', 'HIDDEN']);
+
+	return [...profiles]
+		.sort((a, b) => {
+			const aInactive = inactiveStates.has(a.currentState?.toUpperCase() ?? '') ? 1 : 0;
+			const bInactive = inactiveStates.has(b.currentState?.toUpperCase() ?? '') ? 1 : 0;
+			return aInactive - bInactive;
 		})
 		.map((profile) => {
 			const normalizedType = profile.type.toLowerCase();
 			const typeLabel = normalizedType.charAt(0).toUpperCase() + normalizedType.slice(1);
 			const fullName =
 				profile.fullName?.trim() ||
-				profile.details?.name?.trim() ||
-				[profile.details?.firstName, profile.details?.lastName]
+				profile.businessName?.trim() ||
+				[profile.firstName, profile.lastName]
 					.filter((part): part is string => Boolean(part?.trim()))
 					.join(' ')
 					.trim();
 
+			const normalizedState = profile.currentState?.toUpperCase();
+			const stateSuffix =
+				normalizedState === 'DEACTIVATED'
+					? ' [Deactivated]'
+					: normalizedState === 'HIDDEN'
+						? ' [Hidden]'
+						: '';
+
+			const baseLabel = fullName ? `${typeLabel} - ${fullName}` : typeLabel;
+
 			return {
-				name: fullName ? `${typeLabel} - ${fullName}` : typeLabel,
+				name: `${baseLabel} (${profile.id})${stateSuffix}`,
 				value: profile.id,
 			};
 		});

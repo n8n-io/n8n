@@ -42,7 +42,8 @@ export class Wise implements INodeType {
 		name: 'wise',
 		icon: 'file:wise.svg',
 		group: ['transform'],
-		version: 1,
+		version: [1, 1.1],
+		defaultVersion: 1.1,
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description: 'Consume the Wise API',
 		defaults: {
@@ -327,11 +328,11 @@ export class Wise implements INodeType {
 						// https://docs.wise.com/api-reference/profile#get-by-id
 
 						const profileId = this.getNodeParameter('profileId', i);
-						responseData = await wiseApiRequest.call(
-							this,
-							'GET',
-							requestPath`v2/profiles/${profileId}`,
-						);
+						const endpoint =
+							this.getNode().typeVersion >= 1.1
+								? requestPath`v2/profiles/${profileId}`
+								: requestPath`v1/profiles/${profileId}`;
+						responseData = await wiseApiRequest.call(this, 'GET', endpoint);
 					} else if (operation === 'getAll') {
 						// ----------------------------------
 						//         profile: getAll
@@ -339,7 +340,11 @@ export class Wise implements INodeType {
 
 						// https://docs.wise.com/api-reference/profile#list
 
-						responseData = await wiseApiRequest.call(this, 'GET', requestPath`v2/profiles`);
+						const endpoint =
+							this.getNode().typeVersion >= 1.1
+								? requestPath`v2/profiles`
+								: requestPath`v1/profiles`;
+						responseData = await wiseApiRequest.call(this, 'GET', endpoint);
 					}
 				} else if (resource === 'recipient') {
 					// *********************************************************************

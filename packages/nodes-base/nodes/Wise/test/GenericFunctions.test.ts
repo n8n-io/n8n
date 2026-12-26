@@ -39,45 +39,49 @@ describe('wiseApiRequest', () => {
 });
 
 describe('formatProfileOptions', () => {
-	it('handles v2 uppercase and v1 lowercase profile types and includes names', () => {
+	it('formats v2 profiles using fullName, businessName, and firstName/lastName with id suffix', () => {
 		const options = formatProfileOptions([
 			{ id: 1, type: 'PERSONAL', fullName: 'Jane Doe' },
-			{ id: 2, type: 'BUSINESS', details: { name: 'Active NZ Ltd' } },
-			{ id: 3, type: 'business', details: { name: 'Second Venture Ltd' } },
-			{ id: 4, type: 'personal', details: { firstName: 'John', lastName: 'Smith' } },
+			{ id: 2, type: 'BUSINESS', businessName: 'Active NZ Ltd' },
+			{ id: 3, type: 'BUSINESS', fullName: 'Second Venture Ltd', businessName: 'Ignored Name' },
+			{ id: 4, type: 'PERSONAL', firstName: 'John', lastName: 'Smith' },
 		]);
 
 		expect(options).toEqual([
-			{ name: 'Personal - Jane Doe', value: 1 },
-			{ name: 'Business - Active NZ Ltd', value: 2 },
-			{ name: 'Business - Second Venture Ltd', value: 3 },
-			{ name: 'Personal - John Smith', value: 4 },
+			{ name: 'Personal - Jane Doe (1)', value: 1 },
+			{ name: 'Business - Active NZ Ltd (2)', value: 2 },
+			{ name: 'Business - Second Venture Ltd (3)', value: 3 },
+			{ name: 'Personal - John Smith (4)', value: 4 },
 		]);
 	});
 
-	it('excludes deactivated and hidden profiles', () => {
+	it('sorts deactivated and hidden profiles after active ones with marker suffixes', () => {
 		const options = formatProfileOptions([
-			{ id: 1, type: 'BUSINESS', fullName: 'Active Co', currentState: 'VISIBLE' },
 			{ id: 2, type: 'BUSINESS', fullName: 'Closed Co', currentState: 'DEACTIVATED' },
+			{ id: 1, type: 'BUSINESS', fullName: 'Active Co', currentState: 'VISIBLE' },
 			{ id: 3, type: 'PERSONAL', fullName: 'Hidden Person', currentState: 'hidden' },
 			{ id: 4, type: 'BUSINESS', fullName: 'No State Co' },
 		]);
 
 		expect(options).toEqual([
-			{ name: 'Business - Active Co', value: 1 },
-			{ name: 'Business - No State Co', value: 4 },
+			{ name: 'Business - Active Co (1)', value: 1 },
+			{ name: 'Business - No State Co (4)', value: 4 },
+			{ name: 'Business - Closed Co (2) [Deactivated]', value: 2 },
+			{ name: 'Personal - Hidden Person (3) [Hidden]', value: 3 },
 		]);
 	});
 
-	it('falls back to capitalized profile type when no name fields are present', () => {
+	it('falls back to capitalized profile type with id suffix to prevent collisions', () => {
 		const options = formatProfileOptions([
 			{ id: 10, type: 'PERSONAL' },
-			{ id: 20, type: 'business', fullName: '   ' },
+			{ id: 20, type: 'BUSINESS', fullName: '   ' },
+			{ id: 30, type: 'BUSINESS' },
 		]);
 
 		expect(options).toEqual([
-			{ name: 'Personal', value: 10 },
-			{ name: 'Business', value: 20 },
+			{ name: 'Personal (10)', value: 10 },
+			{ name: 'Business (20)', value: 20 },
+			{ name: 'Business (30)', value: 30 },
 		]);
 	});
 });
