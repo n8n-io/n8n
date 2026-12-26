@@ -34,7 +34,7 @@ describe('useExecutionHelpers()', () => {
 			['success', 'success', i18n.baseText('executionsList.succeeded')],
 			['error', 'error', i18n.baseText('executionsList.error')],
 			['crashed', 'error', i18n.baseText('executionsList.error')],
-			[undefined, 'unknown', 'Status unknown'],
+			[undefined, 'unknown', i18n.baseText('executionsList.statusUnknownLabel')],
 		])(
 			'should return %s status name %s and label %s based on execution status',
 			async (status, expectedName, expectedLabel) => {
