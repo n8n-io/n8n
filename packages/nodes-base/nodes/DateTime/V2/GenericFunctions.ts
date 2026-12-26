@@ -3,6 +3,22 @@ import moment from 'moment-timezone';
 import type { IExecuteFunctions } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 
+function extractUtcOffsetZone(date: string): string | undefined {
+	const match =
+		/(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*|\bGMT\s*|\bUTC\s*)([+-])(\d{2})(?::?(\d{2}))?\s*$/i.exec(
+			date.trim(),
+		);
+	if (!match) return undefined;
+
+	const [, sign, hours, minutes] = match;
+	const parsedHours = Number(hours);
+	const parsedMinutes = minutes ? Number(minutes) : 0;
+	if (parsedHours > 23 || parsedMinutes > 59) return undefined;
+	if (parsedHours === 0 && parsedMinutes === 0) return 'Etc/UTC';
+
+	return minutes ? `UTC${sign}${hours}:${minutes}` : `UTC${sign}${hours}`;
+}
+
 export function parseDate(
 	this: IExecuteFunctions,
 	date: string | number | DateTime,
@@ -36,13 +52,14 @@ export function parseDate(
 				parsedDate = DateTime.fromMillis(date as number);
 			}
 		} else {
-			if (!timezone && (date as string).includes('+')) {
-				const offset = (date as string).split('+')[1].slice(0, 2) as unknown as number;
-				timezone = `Etc/GMT-${offset * 1}`;
+			if (!timezone) {
+				timezone = extractUtcOffsetZone(date as string);
 			}
 
 			if (options.fromFormat) {
-				parsedDate = DateTime.fromFormat(date as string, options.fromFormat);
+				parsedDate = DateTime.fromFormat(date as string, options.fromFormat, {
+					setZone: !timezone,
+				});
 			} else {
 				parsedDate = DateTime.fromISO(moment(date).toISOString());
 			}
