@@ -117,6 +117,8 @@ export async function sentryApiRequestAllItems(
 	query: IDataObject = {},
 ): Promise<any> {
 	const returnData: IDataObject[] = [];
+	// `sentryIoApiRequest` removes the limit from the query, so read it before the first request
+	const limit = query.limit as number | undefined;
 
 	let responseData;
 
@@ -131,9 +133,8 @@ export async function sentryApiRequestAllItems(
 		link = responseData.headers.link;
 		uri = getNext(link as string);
 		returnData.push.apply(returnData, responseData.body as IDataObject[]);
-		const limit = query.limit as number | undefined;
-		if (limit && limit >= returnData.length) {
-			return;
+		if (limit && returnData.length >= limit) {
+			break;
 		}
 	} while (hasMore(link as string));
 
