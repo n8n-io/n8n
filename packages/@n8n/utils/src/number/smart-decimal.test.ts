@@ -49,4 +49,13 @@ describe('smartDecimal', () => {
 		// `-0 === 0` as `true` — the -0 pitfall.
 		expect(result === 0).toBe(true);
 	});
+
+	it('should round exponential-notation numbers with a decimal point in the mantissa', () => {
+		expect(smartDecimal(1.5e-7, 4)).toBe(0);
+		expect(smartDecimal(1.234e-7, 9)).toBe(1.23e-7);
+		expect(smartDecimal(1.5e-7, 10)).toBe(1.5e-7);
+
+		const negativeResult = smartDecimal(-1.5e-7, 4);
+		expect(negativeResult === 0).toBe(true);
+	});
 });
