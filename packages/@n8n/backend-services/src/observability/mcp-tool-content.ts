@@ -10,8 +10,15 @@ const MAX_PARSED_TEXT_LENGTH = 1_000_000;
 
 const MAX_DEPTH = 20;
 
-/** Secret names that `isSensitiveKey` does not know. They apply after the camelCase split. */
+/** Secret names that `isSensitiveKey` does not know. They apply to the words of a name. */
 const MORE_SECRET_NAMES = /(?:^|[^a-z0-9])(?:token|jwt|pwd|passphrase|passcode)$|access[_-]?key/i;
+
+/** The hash that n8n adds to the name of a form field, for example `Bot_Token_cf8c0ac6`. */
+const FORM_FIELD_HASH = /_[0-9a-f]{8}$/;
+
+/** A row such as `{ name: 'Authorization', value: '...' }` names its value in another field. */
+const ROW_NAME = /^(?:name|key)$/i;
+const ROW_VALUE = /values?$/i;
 
 /** A quoted name before a colon, in text that is not valid JSON, such as cut JSON. */
 const QUOTED_NAME = /"([^"\\\n]{1,100})"\s{0,10}:\s{0,10}/g;
@@ -26,8 +33,12 @@ const ESCAPED_QUOTE = /\\(?:"|u0022)/i;
 const ESCAPED_NAME_END = /\\(?:"|u0022)[\s\\nrt]*:/i;
 
 function isSecretName(name: string): boolean {
-	if (isSensitiveKey(name)) return true;
-	return MORE_SECRET_NAMES.test(name.replace(/([a-z0-9])([A-Z])/g, '$1_$2'));
+	const words = name
+		.replace(FORM_FIELD_HASH, '')
+		.replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+		.replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+		.replace(/\s+/g, '_');
+	return isSensitiveKey(name) || isSensitiveKey(words) || MORE_SECRET_NAMES.test(words);
 }
 
 function cut(text: string): string {
@@ -80,11 +91,16 @@ function removeSecrets(value: unknown, depth: number): unknown {
 	if (typeof value === 'string') return removeSecretsFromText(value, depth);
 	if (Array.isArray(value)) return value.map((item) => removeSecrets(item, depth + 1));
 	if (!isRecord(value)) return value;
+
+	const fields = Object.entries(value);
+	const isSecretRow = fields.some(
+		([name, item]) => ROW_NAME.test(name) && typeof item === 'string' && isSecretName(item),
+	);
 	return Object.fromEntries(
-		Object.entries(value).map(([name, item]) => [
-			name,
-			isSecretName(name) ? DEFAULT_PLACEHOLDER : removeSecrets(item, depth + 1),
-		]),
+		fields.map(([name, item]) => {
+			const isSecret = isSecretName(name) || (isSecretRow && ROW_VALUE.test(name));
+			return [name, isSecret ? DEFAULT_PLACEHOLDER : removeSecrets(item, depth + 1)];
+		}),
 	);
 }
 

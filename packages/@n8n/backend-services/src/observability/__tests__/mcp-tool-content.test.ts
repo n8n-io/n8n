@@ -12,6 +12,13 @@ describe('toToolContent', () => {
 	it.each([
 		['a field', { password: SECRET }],
 		['a camelCase field', { botToken: SECRET }],
+		['a name with a space', { 'API Key': SECRET }],
+		['another name with a space', { 'Private Key': SECRET }],
+		['a name that starts with an acronym', { APIToken: SECRET }],
+		['a name with an acronym inside', { userAPIToken: SECRET }],
+		['the generated name of a form field', { Bot_Token_cf8c0ac6: SECRET }],
+		['a row with a name and a value', { headers: [{ name: 'Authorization', value: SECRET }] }],
+		['a row with a key and a value', [{ key: 'X-API-Key', stringValue: SECRET }]],
 		['a nested field', { a: [{ b: { api_key: SECRET } }] }],
 		['a field that holds an object', { credentials: { user: SECRET } }],
 		['a field that holds a list', { secret: [SECRET] }],
@@ -35,12 +42,33 @@ describe('toToolContent', () => {
 			'JSON in cut JSON with quotes as character codes',
 			`{"body": "{\\u0022password\\u0022:\\u0022${SECRET}\\u0022}", "name": "ma`,
 		],
+		[
+			'a JSON string after other text',
+			`400 - ${JSON.stringify(JSON.stringify({ password: SECRET }))}`,
+		],
 		['content that is too deep to check', nest({ note: SECRET }, 30)],
 	])('removes the secret from %s', (_, content) => {
 		const text = toToolContent(content);
 
 		expect(text).toContain('[REDACTED]');
 		expect(text).not.toContain(SECRET);
+	});
+
+	it('keeps names that only look like secret names', () => {
+		const content = {
+			max_tokens: 5,
+			token_count: 6,
+			tokenType: 'bearer-like',
+			owner_cf8c0ac6: 'maya',
+		};
+
+		expect(JSON.parse(toToolContent(content)!)).toEqual(content);
+	});
+
+	it('keeps the other fields of a row with a secret value', () => {
+		const row = { id: 7, name: 'Authorization', value: SECRET };
+
+		expect(JSON.parse(toToolContent(row)!)).toEqual({ ...row, value: '[REDACTED]' });
 	});
 
 	it('keeps the fields next to a removed secret in cut JSON', () => {
