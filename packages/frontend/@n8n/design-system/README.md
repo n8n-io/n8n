@@ -198,8 +198,8 @@ package first.
 pnpm --filter @n8n/storybook test:visual
 ```
 
-The first run downloads the image, which is large, and needs network access. Each run also
-downloads the `playwright` package in the container.
+The first run needs network access to download the large image. The container reads the
+`playwright-core` package from the local pnpm install through a read-only mount.
 
 A failed test writes the actual image and a diff image to
 `packages/frontend/@n8n/storybook/.vitest/visual/<story directory>/<story file>/`.
