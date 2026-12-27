@@ -1,5 +1,6 @@
 import type { TelemetryProxy } from '@n8n/backend-services';
 import type { OperationContext, User } from '@n8n/db';
+import { UserError } from '@n8n/errors';
 import z from 'zod';
 
 import type { CollaborationService } from '@/collaboration/collaboration.service';
@@ -60,7 +61,7 @@ export const createArchiveWorkflowTool = (
 			const workflow = await workflowService.archive(user, workflowId, { skipArchived: true }, ctx);
 
 			if (!workflow) {
-				throw new Error("Workflow not found or you don't have permission to archive it.");
+				throw new UserError("Workflow not found or you don't have permission to archive it.");
 			}
 
 			void collaborationService.broadcastWorkflowUpdate(workflowId, user.id).catch(() => {});

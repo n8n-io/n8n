@@ -18,3 +18,10 @@ export {
 	type McpToolCallStart,
 	type McpToolCallTrace,
 } from './observability/mcp-observability.service';
+export {
+	normalizeMcpMethod,
+	refusalOutcome,
+	responseOutcome,
+	rpcCodeOf,
+	type RpcSignals,
+} from './observability/mcp-request';

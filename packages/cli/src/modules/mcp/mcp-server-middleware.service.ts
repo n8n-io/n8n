@@ -16,6 +16,7 @@ import type { SecurityContext } from '@n8n/permissions';
 import { NextFunction, Response, Request } from 'express';
 
 import { JwtService } from '@n8n/backend-services';
+import { refusalOutcome } from '@n8n/backend-services/observability';
 import type { AuthFailureReason, TelemetryAuthContext } from '@n8n/backend-services/auth';
 
 import { OAuthClientUsageService } from '@/modules/oauth-server/oauth-client-usage.service';
@@ -23,6 +24,7 @@ import { OAuthClientUsageService } from '@/modules/oauth-server/oauth-client-usa
 import { McpServerApiKeyService, type McpApiKeyResult } from './mcp-api-key.service';
 import { McpConnectionTelemetry } from './mcp-connection-telemetry.service';
 import { McpProtectedResource } from './mcp-protected-resource';
+import { requestTraceOf } from './mcp-request-trace';
 import { UNAUTHORIZED_ERROR_MESSAGE, MCP_ACCESS_DISABLED_ERROR_MESSAGE } from './mcp.constants';
 import type { McpAuthenticatedRequest } from './mcp.types';
 import {
@@ -108,6 +110,7 @@ export class McpServerMiddlewareService {
 				this.trackFailedConnection(req, MCP_ACCESS_DISABLED_ERROR_MESSAGE, 404);
 			}
 
+			requestTraceOf(req)?.setOutcome('disabled');
 			res.status(404).json({ message: MCP_ACCESS_DISABLED_ERROR_MESSAGE });
 		};
 	}
@@ -260,6 +263,7 @@ export class McpServerMiddlewareService {
 		telemetry: TelemetryAuthContext,
 	) {
 		this.trackFailedConnection(req, UNAUTHORIZED_ERROR_MESSAGE, 401, telemetry);
+		requestTraceOf(req)?.setOutcome(refusalOutcome(refusal.reason));
 		// RFC 6750 §3 / RFC 9728 §5.1: the challenge names the protected-resource metadata.
 		res.header('WWW-Authenticate', await this.admission.challenge(refusal));
 		res.status(401).send({

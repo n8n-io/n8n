@@ -2,6 +2,7 @@ import type { TelemetryProxy } from '@n8n/backend-services';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
+import { rememberToolError } from '../mcp-tool-error-reason';
 import type { UserCalledMCPToolEventPayload } from '../mcp.types';
 
 /**
@@ -23,14 +24,14 @@ export function trackAndReturnToolError(
 	telemetryPayload.results = { success: false, error: errorMessage };
 	telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
-	if (!formatOutput) {
-		return {
-			content: [{ type: 'text' as const, text: errorMessage }],
-			isError: true,
-		};
-	}
+	const result = errorResult(errorMessage, formatOutput?.(errorMessage));
+	return rememberToolError(result, error);
+}
 
-	const output = formatOutput(errorMessage);
+function errorResult(errorMessage: string, output?: Record<string, unknown>) {
+	if (!output) {
+		return { content: [{ type: 'text' as const, text: errorMessage }], isError: true };
+	}
 	return {
 		content: [{ type: 'text' as const, text: JSON.stringify(output) }],
 		structuredContent: output,

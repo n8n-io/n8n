@@ -16,7 +16,7 @@ export interface McpRequestStart {
 	method: string;
 	/** Tells apart a `GET` or `DELETE`, which carries no MCP method. */
 	httpMethod: string;
-	serverType: 'custom';
+	serverType: 'custom' | 'instance';
 	preview: boolean;
 }
 
@@ -78,7 +78,7 @@ export class McpRequestTrace {
 
 	private openWork = 0;
 
-	private requestEnded = false;
+	private response?: McpRequestEnd;
 
 	private failed = false;
 
@@ -172,13 +172,8 @@ export class McpRequestTrace {
 	}
 
 	/** A refused token is a normal step of a sign-in, so a 4xx status is not an error. */
-	end({ httpStatus, clientDisconnected }: McpRequestEnd): void {
-		if (clientDisconnected) {
-			this.span.setAttribute(MCP_ATTR.OUTCOME, 'client_disconnected');
-		} else {
-			this.setResponse(httpStatus);
-		}
-		this.requestEnded = true;
+	end(response: McpRequestEnd): void {
+		this.response = response;
 		this.endSpanWhenDone();
 	}
 
@@ -196,7 +191,13 @@ export class McpRequestTrace {
 	}
 
 	private endSpanWhenDone(): void {
-		if (!this.requestEnded || this.openWork > 0) return;
+		if (!this.response || this.openWork > 0) return;
+		// Read the outcome only now, because open work can still set it after the response.
+		if (this.response.clientDisconnected) {
+			this.span.setAttribute(MCP_ATTR.OUTCOME, 'client_disconnected');
+		} else {
+			this.setResponse(this.response.httpStatus);
+		}
 		this.addToolResult();
 		this.span.end();
 	}
