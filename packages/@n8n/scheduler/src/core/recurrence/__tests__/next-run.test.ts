@@ -255,6 +255,48 @@ describe('computeNextRunAt', () => {
 			expect(localOf(next, 'America/New_York')).toBe('2026-11-01T06:30:00-05:00');
 		});
 
+		it('redundant divisible hours: every 2 hours does not skip 04:00 after spring-forward 02:00 -> 03:00 shift', () => {
+			const schedule: RecurringCronSchedule = {
+				kind: 'recurring_cron',
+				cronExpression: '0 0 */2 * * *' as RecurringCronSchedule['cronExpression'],
+				timezone: 'America/New_York',
+				recurrenceUnit: 'hours',
+				recurrenceSize: 2,
+			};
+			const first = nextOf(schedule, new Date('2027-03-14T00:00:00-05:00'));
+			expect(localOf(first, 'America/New_York')).toBe('2027-03-14T03:00:00-04:00');
+			const second = nextOf(schedule, first);
+			expect(localOf(second, 'America/New_York')).toBe('2027-03-14T04:00:00-04:00');
+			const third = nextOf(schedule, second);
+			expect(localOf(third, 'America/New_York')).toBe('2027-03-14T06:00:00-04:00');
+		});
+
+		it('redundant divisible hours: every 2 hours at :30 does not skip 04:30 after spring-forward', () => {
+			const schedule: RecurringCronSchedule = {
+				kind: 'recurring_cron',
+				cronExpression: '0 30 */2 * * *' as RecurringCronSchedule['cronExpression'],
+				timezone: 'America/New_York',
+				recurrenceUnit: 'hours',
+				recurrenceSize: 2,
+			};
+			const shifted = nextOf(schedule, new Date('2027-03-14T00:30:00-05:00'));
+			expect(localOf(shifted, 'America/New_York')).toBe('2027-03-14T03:30:00-04:00');
+			const next = nextOf(schedule, shifted);
+			expect(localOf(next, 'America/New_York')).toBe('2027-03-14T04:30:00-04:00');
+		});
+
+		it('non-divisible hours: every 5 hours still waits full cadence when last fire was on 03:00 EDT', () => {
+			const schedule: RecurringCronSchedule = {
+				kind: 'recurring_cron',
+				cronExpression: '0 0 * * * *' as RecurringCronSchedule['cronExpression'],
+				timezone: 'America/New_York',
+				recurrenceUnit: 'hours',
+				recurrenceSize: 5,
+			};
+			const next = nextOf(schedule, new Date('2027-03-14T03:00:00-04:00'));
+			expect(localOf(next, 'America/New_York')).toBe('2027-03-14T08:00:00-04:00');
+		});
+
 		it('redundant divisible months: a quarterly anchor with a size-3 gate keeps every fire', () => {
 			const schedule: RecurringCronSchedule = {
 				kind: 'recurring_cron',

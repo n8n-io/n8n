@@ -45,4 +45,27 @@ describe('recurrenceCheck with real time zone data', () => {
 			'2026-11-06',
 		]);
 	});
+
+	it('does not skip 04:00 on every-2-hours triggers after a spring-forward 02:00 -> 03:00 shift', () => {
+		const recurrenceRules: number[] = [];
+		const candidates = [
+			new Date('2027-03-14T00:00:00-05:00'),
+			new Date('2027-03-14T03:00:00-04:00'),
+			new Date('2027-03-14T04:00:00-04:00'),
+			new Date('2027-03-14T06:00:00-04:00'),
+		];
+
+		const firedIso = candidates
+			.filter((ts) => {
+				vi.setSystemTime(ts);
+				return recurrenceCheck(
+					{ activated: true, index: 0, intervalSize: 2, typeInterval: 'hours' },
+					recurrenceRules,
+					'America/New_York',
+				);
+			})
+			.map((ts) => ts.toISOString());
+
+		expect(firedIso).toEqual(candidates.map((ts) => ts.toISOString()));
+	});
 });

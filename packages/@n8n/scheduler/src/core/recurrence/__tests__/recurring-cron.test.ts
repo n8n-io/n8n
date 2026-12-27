@@ -58,4 +58,40 @@ describe('isOnCadence', () => {
 			),
 		).toBe(true);
 	});
+
+	it('passes 04:00 EDT after spring-forward 02:00 -> 03:00 shift on an even-hour cron', () => {
+		const everyTwoHours: RecurringCronSchedule = {
+			kind: 'recurring_cron',
+			cronExpression: '0 0 */2 * * *' as RecurringCronSchedule['cronExpression'],
+			timezone: 'America/New_York',
+			recurrenceUnit: 'hours',
+			recurrenceSize: 2,
+		};
+		expect(
+			isOnCadence(
+				new Date('2027-03-14T03:00:00-04:00'),
+				new Date('2027-03-14T04:00:00-04:00'),
+				everyTwoHours,
+				'America/New_York',
+			),
+		).toBe(true);
+	});
+
+	it('holds non-divisible hourly cadence when 03:00 EDT is natively allowed in the cron', () => {
+		const everyFiveHours: RecurringCronSchedule = {
+			kind: 'recurring_cron',
+			cronExpression: '0 0 * * * *' as RecurringCronSchedule['cronExpression'],
+			timezone: 'America/New_York',
+			recurrenceUnit: 'hours',
+			recurrenceSize: 5,
+		};
+		expect(
+			isOnCadence(
+				new Date('2027-03-14T03:00:00-04:00'),
+				new Date('2027-03-14T04:00:00-04:00'),
+				everyFiveHours,
+				'America/New_York',
+			),
+		).toBe(false);
+	});
 });

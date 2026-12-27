@@ -112,7 +112,24 @@ export function recurrenceCheck(
 	} else if (typeInterval === 'hours') {
 		const hour = momentTz.hour();
 		if (lastExecution === undefined || (hour - lastExecution + 24) % 24 >= intervalSize) {
-			recurrenceRules[index] = hour;
+			// When spring-forward DST pushes a scheduled slot forward (e.g. 02:00 -> 03:00),
+			// record the unshifted slot so the next aligned hour (04:00) meets intervalSize.
+			const gapHours =
+				typeof momentTz.utcOffset === 'function' && typeof momentTz.clone === 'function'
+					? Math.max(
+							0,
+							Math.round(
+								(momentTz.utcOffset() - momentTz.clone().subtract(1, 'hour').utcOffset()) / 60,
+							),
+						)
+					: 0;
+			const unshifted = (hour - gapHours + 24) % 24;
+			const isShiftedDivisorSlot =
+				gapHours > 0 &&
+				24 % intervalSize === 0 &&
+				hour % intervalSize !== 0 &&
+				unshifted % intervalSize === 0;
+			recurrenceRules[index] = isShiftedDivisorSlot ? unshifted : hour;
 			return true;
 		}
 	} else if (typeInterval === 'days') {

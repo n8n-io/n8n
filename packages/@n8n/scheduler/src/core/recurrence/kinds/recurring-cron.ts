@@ -1,4 +1,5 @@
 import { RecurringCronUnitList } from '@n8n/constants';
+import { DateTime } from 'luxon';
 import type { CronExpression } from 'n8n-workflow';
 
 import { InvalidScheduleError } from '../../errors';
@@ -64,7 +65,38 @@ export function isOnCadence(
 	timezone: string,
 ): boolean {
 	const elapsed = periodsBetween(previousFire, candidate, schedule.recurrenceUnit, timezone);
-	return elapsed === 0 || elapsed >= schedule.recurrenceSize;
+	if (elapsed === 0 || elapsed >= schedule.recurrenceSize) return true;
+	if (schedule.recurrenceUnit !== 'hours') return false;
+	return (
+		elapsed + shiftedSpringForwardHours(previousFire, schedule, timezone) >= schedule.recurrenceSize
+	);
+}
+
+/**
+ * Counts hours a spring-forward DST gap pushed `previousFire` forward when
+ * its wall hour is not in the cron expression, so the next aligned hour still
+ * satisfies an hourly cadence.
+ */
+function shiftedSpringForwardHours(
+	previousFire: Date,
+	schedule: RecurringCronSchedule,
+	timezone: string,
+): number {
+	const prevLocal = DateTime.fromJSDate(previousFire, { zone: timezone });
+	const gapMinutes = prevLocal.offset - prevLocal.minus({ hours: 1 }).offset;
+	if (gapMinutes <= 0) return 0;
+
+	const allowedHours = new Set<number>(
+		parseCron(schedule.cronExpression, previousFire, timezone).fields.hour.values,
+	);
+	if (allowedHours.has(prevLocal.hour)) return 0;
+
+	const maxShift = Math.ceil(gapMinutes / 60);
+	for (let shift = 1; shift <= maxShift; shift++) {
+		const originalHour = (((prevLocal.hour - shift) % 24) + 24) % 24;
+		if (allowedHours.has(originalHour)) return shift;
+	}
+	return 0;
 }
 
 /**
