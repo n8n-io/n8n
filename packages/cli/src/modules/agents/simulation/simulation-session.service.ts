@@ -605,7 +605,18 @@ export class SimulationSessionService {
 			worldless,
 			lostWorld,
 			replaces,
-		);
+		).catch((error: unknown) => {
+			// The reset still has no new world, so the next turn needs its mark too.
+			const key = sessionKey(input);
+			if (
+				error instanceof OpenStoppedError &&
+				seenReset !== undefined &&
+				!this.resetChats.get(key)
+			) {
+				this.resetChats.set(key, seenReset);
+			}
+			throw error;
+		});
 	}
 
 	/**

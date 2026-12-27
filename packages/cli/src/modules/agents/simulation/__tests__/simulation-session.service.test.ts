@@ -291,6 +291,31 @@ describe('SimulationSessionService', () => {
 			expect(await service.getSession(openInput)).toBeUndefined();
 		});
 
+		it('reports no lost world on the turn after a reset and a stop', async () => {
+			const backend = { ...hangingBackend(), saveWorld: vi.fn(async () => undefined) };
+			const { service, threadRepository } = setup({ backend });
+			threadRepository.findTestChatState.mockResolvedValue({
+				testChat: true,
+				simulator: { simulator: 'llm-mock' },
+				hadWorld: true,
+			});
+			service.resetForTestChat({
+				userId: 'user-1',
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				testChatId: 'chat-1',
+			});
+			const turn = new AbortController();
+
+			const opening = service.openForDraftRun({ ...openInput, signal: turn.signal });
+			await vi.waitFor(() => expect(backend.openWorld).toHaveBeenCalled());
+			turn.abort();
+			await expect(opening).rejects.toBe(turn.signal.reason);
+			await service.openForDraftRun(openInput);
+
+			expect(vi.mocked(backend.openWorld).mock.lastCall?.[0]).not.toHaveProperty('lostWorld');
+		});
+
 		it('does not stop another turn of the chat that waits for the same world', async () => {
 			const backend = hangingBackend();
 			const { service } = setup({ backend });
