@@ -247,9 +247,9 @@ export class SimulationSessionService {
 		try {
 			// Without the mark of a world: no turn used this one, so a later turn cannot lose it.
 			const saved = await this.threadRepository.markTestChat(owner.testChatId, cached.choice);
-			if (saved && sameChoice(saved, cached.choice)) {
+			if (saved && sameChoice(saved.simulator, cached.choice)) {
 				cached.marked = true;
-				cached.trackStart();
+				if (saved.started) cached.trackStart();
 				return;
 			}
 		} catch (error) {
@@ -798,15 +798,14 @@ export class SimulationSessionService {
 					throw new UnexpectedError('Could not mark the test chat, so this test run cannot start.');
 				}
 				if (markWorld) entry.worldMarked = true;
-				const firstMark = !entry.marked;
 				entry.marked = true;
 				// Another main saved a different simulator first. The next turn opens a session on it.
-				if (!sameChoice(saved, choice)) {
+				if (!sameChoice(saved.simulator, choice)) {
 					this.dropSession(key, entry);
 					throw new UserError('This test chat changed its simulator. Send the message again.');
 				}
-				// After the check: the main that saved the simulator tracks the start, with its world.
-				if (firstMark) entry.trackStart();
+				// Not `entry.marked`: another main can have started the chat after this session opened.
+				if (saved.started) entry.trackStart();
 			},
 			saveWorld: async () => await this.saveWorld(entry),
 		});
