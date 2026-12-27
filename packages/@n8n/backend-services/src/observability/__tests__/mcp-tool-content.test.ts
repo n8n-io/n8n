@@ -19,6 +19,8 @@ describe('toToolContent', () => {
 		['the generated name of a form field', { Bot_Token_cf8c0ac6: SECRET }],
 		['a row with a name and a value', { headers: [{ name: 'Authorization', value: SECRET }] }],
 		['a row with a key and a value', [{ key: 'X-API-Key', stringValue: SECRET }]],
+		['a path that ends in a secret name', [{ path: '/options/password', value: SECRET }]],
+		['a path to an item of a secret list', [{ path: '/apiKeys/0', value: SECRET }]],
 		['a nested field', { a: [{ b: { api_key: SECRET } }] }],
 		['a field that holds an object', { credentials: { user: SECRET } }],
 		['a field that holds a list', { secret: [SECRET] }],
@@ -173,6 +175,43 @@ describe('toToolContent', () => {
 		const row = { name: 'A'.repeat(200_000), value: 'maya' };
 
 		expect(JSON.parse(toToolContent(row)!)).toMatchObject({ value: 'maya' });
+	});
+
+	it('stops reading very large content, so that a call does not block n8n', () => {
+		let reads = 0;
+		const row = {
+			get text() {
+				reads++;
+				return 'x'.repeat(1_000);
+			},
+		};
+
+		const text = toToolContent({ rows: Array<typeof row>(10_000).fill(row) });
+
+		expect(text).toHaveLength(MAX_TOOL_CONTENT_LENGTH);
+		expect(reads).toBeLessThan(1_100);
+	});
+
+	it('leaves out content after the limit and keeps the short fields next to it', () => {
+		const large = JSON.stringify('x'.repeat(999_000));
+
+		const text = toToolContent({ large: [large, large], id: 7, late: { password: SECRET } })!;
+
+		expect(JSON.parse(text)).toMatchObject({ id: 7, late: expect.stringContaining('[cut') });
+		expect(text).not.toContain(SECRET);
+	});
+
+	it('leaves out JSON text that is longer than what the filter can still read', () => {
+		const large = JSON.stringify('x'.repeat(990_000));
+		const late = `{"pass\\u0077ord":"${SECRET}","x":"${'x'.repeat(3_000)}"}`;
+
+		const text = toToolContent({ large, late, id: 7 })!;
+
+		expect(JSON.parse(text)).toMatchObject({
+			id: 7,
+			late: `[REDACTED]… [cut, ${late.length} characters in total]`,
+		});
+		expect(text).not.toContain(SECRET);
 	});
 
 	it('gives nothing for content that is not JSON', () => {

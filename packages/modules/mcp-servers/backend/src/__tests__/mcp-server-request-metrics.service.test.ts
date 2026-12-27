@@ -1,13 +1,11 @@
+import { normalizeMcpMethod } from '@n8n/backend-services/observability';
 import { EventService } from '@n8n/backend-services';
 import { mock } from 'vitest-mock-extended';
 
 import type { OAuthFlowStepSignal, OAuthFlowStepsPort } from '../ports/oauth-flow-steps.port';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
 
-import {
-	McpServerRequestMetricsService,
-	normalizeMcpMethod,
-} from '../services/mcp-server-request-metrics.service';
+import { McpServerRequestMetricsService } from '../services/mcp-server-request-metrics.service';
 import { McpServerRequestsSummaryTask } from '../services/mcp-server-requests-summary.task';
 
 describe('normalizeMcpMethod', () => {

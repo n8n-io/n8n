@@ -1,6 +1,14 @@
 import type { McpServerRequestOutcome, McpServerUrlTarget } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { McpObservability, type McpRequestTrace } from '@n8n/backend-services/observability';
+import {
+	McpObservability,
+	normalizeMcpMethod,
+	refusalOutcome,
+	responseOutcome,
+	rpcCodeOf,
+	type McpRequestTrace,
+	type RpcSignals,
+} from '@n8n/backend-services/observability';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	createIpRateLimit,
@@ -11,7 +19,6 @@ import {
 	RootLevelController,
 } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import type { RefusalReason } from '@n8n/inbound-auth';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import type { Request, Response } from 'express';
 
@@ -24,51 +31,11 @@ import {
 	McpServerProtectedResource,
 	type McpServerServed,
 } from '../services/mcp-server-protected-resource.service';
-import {
-	McpServerRequestMetricsService,
-	normalizeMcpMethod,
-} from '../services/mcp-server-request-metrics.service';
+import { McpServerRequestMetricsService } from '../services/mcp-server-request-metrics.service';
 import type { McpServerCaller } from '../services/mcp-server-runtime.service';
 import { McpServerRuntimeService } from '../services/mcp-server-runtime.service';
 
 type RuntimeRequest = Request<{ slug: string }>;
-
-/** The outcome of a request with a refused token. Healthy sign-in steps stay apart. */
-function refusalOutcome(reason: RefusalReason): McpServerRequestOutcome {
-	switch (reason) {
-		case 'insufficient_scope':
-			return 'forbidden';
-		case 'no-credential':
-			return 'no_credential';
-		case 'expired':
-			return 'expired';
-		case 'audience-mismatch':
-			return 'audience_mismatch';
-		default:
-			return 'unauthorized';
-	}
-}
-
-/** What the MCP handler reported about one request. */
-interface RpcSignals {
-	unknownTool: boolean;
-	errorCode?: number;
-}
-
-/** The outcome of a request that the MCP handler answered. */
-function responseOutcome(status: number, rpc: RpcSignals): McpServerRequestOutcome {
-	if (status >= 500) return 'error';
-	if (status === 404) return 'not_found';
-	if (status >= 400) return 'bad_request';
-	if (rpc.unknownTool) return 'unknown_tool';
-	return rpc.errorCode === undefined ? 'ok' : 'rpc_error';
-}
-
-/** JSON-RPC reserves -32768 to -32000. Other codes go out as one value, to keep the rows few. */
-function rpcCodeOf(code: number | undefined): number | undefined {
-	if (code === undefined) return undefined;
-	return Number.isInteger(code) && code >= -32768 && code <= -32000 ? code : 0;
-}
 
 // The routes skip the n8n session and take a bearer token, so they get an IP rate limit, as the
 // instance MCP does.

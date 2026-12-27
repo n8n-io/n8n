@@ -8,6 +8,7 @@ export {
 	MCP_ATTR,
 	MCP_TOOL_DURATION_METRIC,
 	MCP_TRACER_NAME,
+	MCP_UNKNOWN_CLIENT_NAME,
 } from './observability/mcp-attributes';
 export {
 	McpObservability,
@@ -18,3 +19,10 @@ export {
 	type McpToolCallStart,
 	type McpToolCallTrace,
 } from './observability/mcp-observability.service';
+export {
+	normalizeMcpMethod,
+	refusalOutcome,
+	responseOutcome,
+	rpcCodeOf,
+	type RpcSignals,
+} from './observability/mcp-request';

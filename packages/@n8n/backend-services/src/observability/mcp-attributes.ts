@@ -1,5 +1,8 @@
 export const MCP_TRACER_NAME = 'n8n-mcp';
 
+/** The client name on spans and metrics when the caller has no registered OAuth client. */
+export const MCP_UNKNOWN_CLIENT_NAME = 'unknown';
+
 export const MCP_TOOL_DURATION_METRIC = 'mcp.tool.duration';
 
 /** Attribute names of MCP spans and metrics. A name is the same on a span and on a metric. */
