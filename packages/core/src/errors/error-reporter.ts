@@ -31,6 +31,8 @@ import {
 	DEFAULT_SLOW_SPAN_THRESHOLD_MS,
 } from '@/observability';
 
+import { getErrorTrace } from './error-trace';
+
 type SentryIntegration = 'Redis' | 'Postgres' | 'Http' | 'Express';
 
 type ErrorReporterInitOptions = {
@@ -237,6 +239,15 @@ function extractStackFrames(stack: string): string {
 	}
 	const firstNewline = stack.indexOf('\n');
 	return firstNewline !== -1 ? stack.slice(firstNewline + 1) : stack;
+}
+
+/** Sentry prefers this trace context to the one of its own scope. */
+function withErrorTrace(options?: ErrorReportingOptions) {
+	const errorTrace = getErrorTrace();
+	if (!errorTrace) return options;
+	const { traceId, spanId, onError } = errorTrace;
+	onError?.();
+	return { ...options, contexts: { trace: { trace_id: traceId, span_id: spanId } } };
 }
 
 @Service()
@@ -497,9 +508,11 @@ export class ErrorReporter {
 			setUser({ id: serverName });
 		}
 
-		this.report = (error, options) => {
+		this.report = (error, reportingOptions) => {
 			if (!shouldReportError(error)) return;
 			if (error instanceof Error && !this.reserveError(error)) return;
+
+			const options = withErrorTrace(reportingOptions);
 
 			try {
 				if (options?.shouldIsolate) {

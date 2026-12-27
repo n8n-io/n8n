@@ -224,7 +224,8 @@ export function createPiiPatterns(
 	return {
 		email: {
 			category: 'email',
-			regex: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+			// 64 is the maximum length of a local part.
+			regex: /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
 		},
 		'credit-card': {
 			category: 'credit-card',
