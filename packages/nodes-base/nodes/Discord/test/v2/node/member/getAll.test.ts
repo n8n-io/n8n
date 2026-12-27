@@ -42,7 +42,12 @@ describe('Test DiscordV2, member => getAll', () => {
 			},
 		]);
 
+	// The bot has no access to this server
+	nock('https://discord.com/api/v10')
+		.get('/guilds/1168516062791340137/members?limit=2')
+		.reply(403, { message: 'Missing Access', code: 50001 });
+
 	new NodeTestHarness().setupTests({
-		workflowFiles: ['getAll.workflow.json'],
+		workflowFiles: ['getAll.workflow.json', 'getAllContinueOnFail.workflow.json'],
 	});
 });

@@ -113,7 +113,7 @@ export async function execute(
 		const err = parseDiscordError.call(this, error);
 
 		if (this.continueOnFail()) {
-			returnData.push(...prepareErrorData.call(this, err, 0));
+			return prepareErrorData.call(this, err, 0);
 		}
 
 		throw err;
