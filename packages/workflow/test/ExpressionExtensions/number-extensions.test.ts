@@ -84,6 +84,16 @@ describe('Data Transformation Functions', () => {
 				);
 			});
 
+			test.each([
+				[45345.1, '2024-02-23T02:24:00.000Z'],
+				[45345.041666666664, '2024-02-23T01:00:00.000Z'],
+				[45345.10000142361, '2024-02-23T02:24:00.123Z'],
+			])('rounds Excel serial %s to the nearest millisecond', (value, expected) => {
+				expect(
+					evaluate('={{ $json.value.toDateTime("excel").toUTC().toISO() }}', [{ value }]),
+				).toBe(expected);
+			});
+
 			test('from microseconds', () => {
 				expect(evaluate('={{ (1704085200000000).toDateTime("us").toISO() }}')).toEqual(
 					'2024-01-01T00:00:00.000-05:00',

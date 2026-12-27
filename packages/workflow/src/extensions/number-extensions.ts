@@ -83,10 +83,10 @@ export function toDateTime(value: number, extraArgs: [DateTimeFormat]) {
 		case 'excel': {
 			const DAYS_BETWEEN_1900_1970 = 25567;
 			const DAYS_LEAP_YEAR_BUG_ADJUST = 2;
-			const SECONDS_IN_DAY = 86_400;
-			return DateTime.fromSeconds(
-				(value - (DAYS_BETWEEN_1900_1970 + DAYS_LEAP_YEAR_BUG_ADJUST)) * SECONDS_IN_DAY,
-			);
+			const MILLISECONDS_IN_DAY = 86_400_000;
+			const days = value - (DAYS_BETWEEN_1900_1970 + DAYS_LEAP_YEAR_BUG_ADJUST);
+			// A fractional Excel day can fall just short of an exact millisecond.
+			return DateTime.fromMillis(Math.round(days * MILLISECONDS_IN_DAY));
 		}
 		case 's':
 			return DateTime.fromSeconds(value);
