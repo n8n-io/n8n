@@ -412,6 +412,17 @@ function isProviderError(error: unknown): boolean {
 	return isRecord(apiError) && typeof apiError.isRetryable === 'boolean';
 }
 
+/**
+ * What a log may say about a failed call to the model of a user: the HTTP status and the error type.
+ * Never the provider's text. It can repeat the key, a header value or a part of them in any form.
+ */
+export function evalErrorSummary(error: unknown): string {
+	const cause = error instanceof EvalModelCallError ? providerError(error.cause) : error;
+	const status = isRecord(cause) && typeof cause.statusCode === 'number' ? cause.statusCode : 0;
+	const type = cause instanceof Error ? cause.name : typeof cause;
+	return `model call failed (${status ? `HTTP ${status}, ` : ''}${type})`;
+}
+
 /** False only for a model error the provider marked as permanent (bad key, bad request). */
 export function isRetryableEvalError(error: unknown): boolean {
 	if (!(error instanceof EvalModelCallError)) return true;

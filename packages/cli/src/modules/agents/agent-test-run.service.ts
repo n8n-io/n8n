@@ -517,14 +517,14 @@ export class AgentTestRunService {
 	// The user is required: without one the flag and the test chat marker cannot be checked,
 	// so a missing user must never quietly mean a live run.
 	private simulationResolver(
-		execution: { user: User; agentId: string; projectId: string },
+		execution: { user: User; agentId: string; projectId: string; abortSignal?: AbortSignal },
 		message: string,
 		testRunRequested = false,
 	) {
 		let resolved: SimulationSession | undefined;
 		let admittedBefore = 0;
 		let hold: TestChatHold | undefined;
-		const { user } = execution;
+		const { user, abortSignal } = execution;
 		return {
 			resolve: async (threadId: string) => {
 				const chat = {
@@ -534,7 +534,12 @@ export class AgentTestRunService {
 					testChatId: threadId,
 				};
 				const open = async () =>
-					await this.simulationSessions.openForDraftRun({ ...chat, message, testRunRequested });
+					await this.simulationSessions.openForDraftRun({
+						...chat,
+						message,
+						testRunRequested,
+						...(abortSignal ? { signal: abortSignal } : {}),
+					});
 				// A Run of held actions on another main must not save the world during the turn.
 				if (await this.simulationSessions.needsTestChatLock({ ...chat, testRunRequested })) {
 					hold ??= await this.simulationSessions.holdTestChat(chat);

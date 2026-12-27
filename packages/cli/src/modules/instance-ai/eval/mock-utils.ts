@@ -1,8 +1,12 @@
-import type { FetchFn } from '@n8n/agents';
+import type { FetchFn, ModelConfig } from '@n8n/agents';
 import { extractJsonCandidate } from '@n8n/ai-utilities/llm-output';
 import type { Logger } from '@n8n/backend-common';
-import { createEvalAgent, extractText, isRetryableEvalError } from '@n8n/instance-ai';
-import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
+import {
+	createEvalAgent,
+	evalErrorSummary,
+	extractText,
+	isRetryableEvalError,
+} from '@n8n/instance-ai';
 import { jsonParse } from 'n8n-workflow';
 
 import type { MockModel } from './mock-handler';
@@ -14,21 +18,39 @@ import type { MockModel } from './mock-handler';
 
 const GENERATOR_TIMEOUT_MS = 120_000;
 const MAX_GENERATOR_ATTEMPTS = 2;
-const MAX_ERROR_DETAIL_CHARS = 512;
+
+/** A failure of the mock itself. `summary` holds no text of a provider, so a log can show it. */
+export class MockModelError extends Error {
+	constructor(
+		readonly summary: string,
+		message = summary,
+		options?: ErrorOptions,
+	) {
+		super(message, options);
+	}
+}
 
 /** The `createEvalAgent` options of a host model. They skip the model and the key of the environment. */
 export async function hostModelOptions(model: MockModel) {
+	let resolvedModel: ModelConfig;
+	try {
+		resolvedModel = await model.resolve();
+	} catch (error) {
+		throw new MockModelError('no access to the model or its credential', undefined, {
+			cause: error,
+		});
+	}
 	return {
-		resolvedModel: await model.resolve(),
+		resolvedModel,
 		...(model.fetch && { modelFetch: model.fetch }),
 		...(model.plain && { plain: true }),
 	};
 }
 
-/** The text of a model error for the log. A provider can repeat a part of the key of the user. */
+/** The text of a model error for the log. A host model holds the key of a user, so it gets a summary. */
 export function modelErrorText(error: unknown, model: MockModel | undefined): string {
-	const message = error instanceof Error ? error.message : String(error);
-	return model ? sanitizeErrorDetail(message, MAX_ERROR_DETAIL_CHARS) : message;
+	if (!model) return error instanceof Error ? error.message : String(error);
+	return error instanceof MockModelError ? error.summary : evalErrorSummary(error);
 }
 
 /**

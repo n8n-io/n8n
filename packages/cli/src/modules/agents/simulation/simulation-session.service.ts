@@ -7,7 +7,7 @@ import { LockAcquisitionTimeoutError, Logger } from '@n8n/backend-common';
 import { WorkflowRepository, type User } from '@n8n/db';
 import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import { NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
+import { NotFoundError, OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import { Time } from '@n8n/constants';
@@ -65,6 +65,8 @@ export interface OpenSimulationInput {
 	 * live even with the flag on, so nothing changes until the panel lets users choose.
 	 */
 	testRunRequested?: boolean;
+	/** Aborts when the turn stops. A test world that still opens then stops too. */
+	signal?: AbortSignal;
 }
 
 /**
@@ -366,7 +368,14 @@ export class SimulationSessionService {
 		// Overlapping turns of a new chat share one open, so the chat gets one world.
 		const opening = this.opening.get(key);
 		if (opening) {
-			const shared = await opening;
+			let shared: SimulationSession | undefined;
+			try {
+				shared = await opening;
+			} catch (error) {
+				// Only the turn that opened the world stopped, so this turn opens its own.
+				if (error instanceof OpenStoppedError) return await this.openForDraftRun(input);
+				throw error;
+			}
 			const opened = this.sessions.get(key);
 			const sharedBound =
 				opened !== undefined &&
@@ -381,7 +390,13 @@ export class SimulationSessionService {
 			cached && !retry ? this.reuseOrReplace(input, key, cached) : this.openNew(input, cached)
 		).finally(() => this.opening.delete(key));
 		this.opening.set(key, open);
-		return await open;
+		try {
+			return await open;
+		} catch (error) {
+			// The reason of the signal tells the caller that this is a stop and not a failure.
+			if (error instanceof OpenStoppedError) input.signal?.throwIfAborted();
+			throw error;
+		}
 	}
 
 	/** Only for a backend whose world depends on the connections of the draft. */
@@ -661,8 +676,13 @@ export class SimulationSessionService {
 				world = await backend.openWorld({
 					...worldInput(input, described, choice, input.message, model),
 					...(lostWorld ? { lostWorld } : {}),
+					...(input.signal ? { signal: input.signal } : {}),
 				});
 			} catch (error) {
+				if (input.signal?.aborted) {
+					await this.keepStoppedTestChat(input, choice, capabilities, { marked, generation });
+					throw new OpenStoppedError('The turn stopped before its test world opened.');
+				}
 				unavailableDetail =
 					error instanceof SimulatorUnavailableError
 						? error.message
@@ -705,6 +725,25 @@ export class SimulationSessionService {
 				...(!world && lostWorld ? { lostWorld } : {}),
 			},
 		);
+	}
+
+	/**
+	 * The stopped turn stays in the chat as a finished one, and a chat with a finished turn and no
+	 * marker runs live. So a new test chat is marked here, without a world. The next turn opens one.
+	 */
+	private async keepStoppedTestChat(
+		input: OpenSimulationInput,
+		choice: TestChatSimulatorChoice,
+		capabilities: ToolTestCapability[],
+		{ marked, generation }: { marked: boolean; generation: number | undefined },
+	): Promise<void> {
+		if (marked) return;
+		const session = this.cacheSession(
+			input,
+			{ world: undefined, capabilities },
+			{ marked, choice, createdAt: Date.now(), firstMessage: input.message, generation },
+		);
+		await session.markTestChat();
 	}
 
 	private cacheSession(
@@ -1370,6 +1409,9 @@ export class SimulationSessionService {
 		});
 	}
 }
+
+/** The turn stopped while its world opened. */
+class OpenStoppedError extends OperationalError {}
 
 interface ConnectionBinding {
 	digest: string;

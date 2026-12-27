@@ -5,7 +5,7 @@ import { jsonParse } from 'n8n-workflow';
 
 import { buildDateAnchors } from './date-anchors';
 import type { MockModel } from './mock-handler';
-import { hostModelOptions } from './mock-utils';
+import { hostModelOptions, modelErrorText } from './mock-utils';
 
 // ---------------------------------------------------------------------------
 // Phase 1 for agent scenarios. Workflows get LLM-generated trigger pin data
@@ -35,6 +35,8 @@ export interface GenerateAgentScenarioSeedOptions {
 	timeZone?: string;
 	/** A model chosen by the host, for example the model of an agent test chat. */
 	model?: MockModel;
+	/** Ends the generation, with no more attempts. It replaces the time limit of an attempt. */
+	signal?: AbortSignal;
 }
 
 const SYSTEM_PROMPT = `You are a test data planner for n8n AI agents. An agent (system prompt + tools) is exercised by sending it ONE opening user chat message; its tool calls are served by an API mock server. Your job is to produce that opening message, a consistent data context, and per-tool hints that guide the mock server to generate realistic, coherent responses.
@@ -141,17 +143,19 @@ export async function generateAgentScenarioSeed(
 			});
 			const result = await agent.generate(userPrompt, {
 				providerOptions: { anthropic: { maxTokens: 8192 } },
-				abortSignal: AbortSignal.timeout(SEED_LLM_TIMEOUT_MS),
+				abortSignal: options.signal ?? AbortSignal.timeout(SEED_LLM_TIMEOUT_MS),
 			});
 
 			const seed = parseSeed(extractText(result));
 			if (seed) return { ...seed, warnings };
 			warnings.push(`Seed generation attempt ${attempt} returned no usable openingMessage`);
 		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			warnings.push(`Seed generation attempt ${attempt} failed: ${message}`);
+			warnings.push(
+				`Seed generation attempt ${attempt} failed: ${modelErrorText(error, options.model)}`,
+			);
 			// The eval model keeps its second attempt. A host model stops at a permanent error.
 			if (options.model && !isRetryableEvalError(error)) break;
+			if (options.signal?.aborted) break;
 		}
 	}
 

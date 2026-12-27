@@ -315,7 +315,10 @@ describe('saving and restoring a Gym world', () => {
 			fallbackReason: 'gym_unknown_host',
 			body: { items: [] },
 		});
-		expect(llmMock.openWorld).toHaveBeenCalledWith(turnInput);
+		expect(llmMock.openWorld).toHaveBeenCalledWith({
+			...turnInput,
+			signal: expect.any(AbortSignal),
+		});
 	});
 
 	it('saves a world that only the LLM mock answers, and restores it on another main', async () => {

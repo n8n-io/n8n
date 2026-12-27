@@ -29,6 +29,13 @@ import type { AgentSeedToolSummary } from './agent-scenario-seed';
 
 const MAX_SCENARIO_HINT_CHARS = 2_000;
 
+/**
+ * The longest time the model of the agent writes the scenario of a test chat. It is one short JSON
+ * object, so about 1,500 tokens: 60 seconds is enough for a model that writes 25 tokens a second.
+ * It is half of `LLM_MOCK_CALL_TIMEOUT_MS`, so the reply to the first call still has time.
+ */
+export const SCENARIO_TIMEOUT_MS = 60_000;
+
 const DEFAULT_MCP_MOCK_ORIGIN = 'https://mcp.invalid';
 
 /** Loads the mocks when a test run opens a world, so a normal startup does not load them. */
@@ -121,6 +128,7 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 		firstMessage,
 		model,
 		testChatId,
+		signal,
 	}: OpenWorldInput): Promise<SimulationWorld> {
 		assertHostModel(model);
 		const mocks = await loadMocks();
@@ -128,30 +136,47 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 			mocks.redactSecretValuePatterns(firstMessage),
 			MAX_SCENARIO_HINT_CHARS,
 		);
+		const tools = seedTools(agent);
+		const worldId = `llm-mock-${randomUUID()}`;
+		// Nothing asks this world for a reply, so the user does not pay for a scenario.
+		if (tools.length === 0) {
+			return await this.buildWorld(mocks, worldId, agent, model, {
+				seed: NO_SCENARIO,
+				scenarioHints,
+			});
+		}
+		const deadline = AbortSignal.timeout(SCENARIO_TIMEOUT_MS);
+		const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
 		let seed: InstanceAiEvalAgentScenarioSeed;
 		try {
-			seed = await model.run(
-				async () =>
-					await mocks.generateAgentScenarioSeed({
-						agentName: agent.name,
-						instructions: mocks.redactSecretValuePatterns(agent.instructions),
-						tools: seedTools(agent),
-						scenarioHints,
-						model,
-					}),
+			seed = await untilStopped(
+				model.run(
+					async () =>
+						await mocks.generateAgentScenarioSeed({
+							agentName: agent.name,
+							instructions: mocks.redactSecretValuePatterns(agent.instructions),
+							tools,
+							scenarioHints,
+							model,
+							signal: stop,
+						}),
+				),
+				stop,
 			);
 		} catch (error) {
+			if (signal?.aborted) throw stoppedError();
 			this.logger.warn('[SafeTesting] The model of the agent did not write a test scenario', {
 				agentId: agent.agentId,
 				testChatId,
-				error: mocks.modelErrorText(error, model),
+				error: deadline.aborted
+					? `no answer in ${SCENARIO_TIMEOUT_MS / 1000} seconds`
+					: error instanceof Error
+						? error.message
+						: String(error),
 			});
 			throw new SimulatorUnavailableError(AGENT_MODEL_FAILED_DETAIL);
 		}
-		return await this.buildWorld(mocks, `llm-mock-${randomUUID()}`, agent, model, {
-			seed,
-			scenarioHints,
-		});
+		return await this.buildWorld(mocks, worldId, agent, model, { seed, scenarioHints });
 	}
 
 	async saveWorld(worldId: string): Promise<string | undefined> {
@@ -352,6 +377,14 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 	}
 }
 
+/** For an agent without a tool that this backend serves. */
+const NO_SCENARIO: InstanceAiEvalAgentScenarioSeed = {
+	openingMessage: '',
+	globalContext: '',
+	toolHints: {},
+	warnings: [],
+};
+
 const MODEL_FAILED: SimulatedReply = { outcome: 'unavailable', detail: AGENT_MODEL_FAILED_DETAIL };
 
 /** Without a host model, the mocks would take a model and a key from the environment of the server. */
@@ -432,6 +465,8 @@ async function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined
 		const onAbort = () => reject(stoppedError());
 		signal.addEventListener('abort', onAbort, { once: true });
 		work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+		// The abort event does not fire again for a signal that is already aborted.
+		if (signal.aborted) onAbort();
 	});
 }
 

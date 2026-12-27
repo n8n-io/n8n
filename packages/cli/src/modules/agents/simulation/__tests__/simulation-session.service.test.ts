@@ -179,6 +179,66 @@ const openInput = {
 };
 
 describe('SimulationSessionService', () => {
+	describe('when the turn stops while its world opens', () => {
+		function hangingBackend() {
+			const backend = llmBackend();
+			vi.mocked(backend.openWorld).mockImplementationOnce(
+				async ({ signal }) =>
+					await new Promise((_resolve, reject) => {
+						signal?.addEventListener('abort', () => reject(new Error('stopped')), { once: true });
+					}),
+			);
+			return backend;
+		}
+
+		it('ends the turn with the reason of the stop, and the chat stays a test chat', async () => {
+			const backend = hangingBackend();
+			const { service, threadRepository, telemetry } = setup({ backend });
+			const turn = new AbortController();
+
+			const opening = service.openForDraftRun({ ...openInput, signal: turn.signal });
+			await vi.waitFor(() => expect(backend.openWorld).toHaveBeenCalled());
+			turn.abort();
+
+			await expect(opening).rejects.toBe(turn.signal.reason);
+			// Without the marker, the next message would find a finished turn and refuse to run a test.
+			expect(threadRepository.markTestChat).toHaveBeenCalledWith(
+				'chat-1',
+				{ simulator: 'llm-mock' },
+				false,
+			);
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_STARTED,
+				expect.objectContaining({ world_opened: false }),
+			);
+
+			// The next turn opens a world, and no world was lost.
+			threadRepository.findTestChatState.mockResolvedValue({
+				testChat: true,
+				simulator: { simulator: 'llm-mock' },
+				hadWorld: false,
+			});
+			const next = await service.openForDraftRun(openInput);
+			expect(next?.worldId).toBe('world-1');
+			expect(vi.mocked(backend.openWorld).mock.lastCall?.[0]).not.toHaveProperty('lostWorld');
+		});
+
+		it('does not stop another turn of the chat that waits for the same world', async () => {
+			const backend = hangingBackend();
+			const { service } = setup({ backend });
+			const turn = new AbortController();
+
+			const stopped = service.openForDraftRun({ ...openInput, signal: turn.signal });
+			await vi.waitFor(() => expect(backend.openWorld).toHaveBeenCalled());
+			const waiting = service.openForDraftRun(openInput);
+			turn.abort();
+
+			await expect(stopped).rejects.toBe(turn.signal.reason);
+			expect((await waiting)?.worldId).toBe('world-1');
+		});
+	});
+
 	it('keeps a draft run live with the flag on when no test run was asked for', async () => {
 		const backend = llmBackend();
 		const { service, flagGate } = setup({ backend });

@@ -1,6 +1,6 @@
 import type { FetchFn } from '@n8n/agents';
-import type { Logger, ModuleRegistry } from '@n8n/backend-common';
-import { mockLogger } from '@n8n/backend-test-utils';
+import { Logger, type ModuleRegistry } from '@n8n/backend-common';
+import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -11,8 +11,11 @@ import {
 	type SimulatorModel,
 } from '@/modules/agents/simulation/tool-simulation.contracts';
 
-import { LlmMockSimulationBackend } from '../llm-mock-simulation-backend';
+import { LlmMockSimulationBackend, SCENARIO_TIMEOUT_MS } from '../llm-mock-simulation-backend';
 import { simulatorModel } from './simulator-model.fixture';
+
+/** The HTTP mock takes its logger from the container. */
+const containerLogger = mockInstance(Logger);
 
 /** The real mocks and the real model layer. Only the provider is fake. */
 
@@ -316,6 +319,70 @@ describe('LLM mock on the model of the agent', () => {
 		const [, details] = vi.mocked(logger.warn).mock.calls[0];
 		expect(details).toMatchObject({ agentId: 'agent-1', error: expect.stringContaining('401') });
 		expect(JSON.stringify(details)).not.toContain(AGENT_KEY);
+	});
+
+	// The sanitizer of n8n knows none of these forms.
+	it.each([
+		['a key of an unknown form', 'Received=zz9~QpX77vK2mN4bT8 , expected to start with "sk-"'],
+		['a part of the key', 'Incorrect key ending in 2mN4bT8'],
+		['a header value', 'Header x-team-secret: zz9~QpX77vK2mN4bT8 is not allowed'],
+		['a gateway token', 'token zz9~QpX77vK2mN4bT8 expired'],
+	])('keeps %s of an error out of the log', async (_, message) => {
+		const { backend, input, failing, logger } = setup();
+		const world = await backend.openWorld(input);
+		for (const part of ['http', 'list', 'call', 'search', 'seed'] as const) {
+			failing.set(part, refuse(401, message));
+		}
+
+		for (const request of [http, list, toolCall, search]) await world.handleRequest(request, call);
+		await expect(backend.openWorld(input)).rejects.toThrow(AGENT_MODEL_FAILED_DETAIL);
+
+		const logged = JSON.stringify([
+			...vi.mocked(logger.warn).mock.calls,
+			...vi.mocked(logger.error).mock.calls,
+			...vi.mocked(containerLogger.warn).mock.calls,
+			...vi.mocked(containerLogger.error).mock.calls,
+		]);
+		expect(logged).not.toContain('2mN4bT8');
+		expect(logged.match(/HTTP 401, AI_APICallError/g)?.length).toBeGreaterThanOrEqual(5);
+	});
+
+	it('writes no scenario for an agent without a tool to simulate', async () => {
+		const { backend, input, requests } = setup();
+		const tools = [{ toolName: 'my_code', kind: 'custom' as const }];
+
+		const world = await backend.openWorld({ ...input, agent: { ...agent, tools } });
+
+		expect(requests).toHaveLength(0);
+		// The chat still has a world, and another main can go on with it.
+		const saved = (await backend.saveWorld(world.worldId)) ?? '';
+		await expect(
+			backend.restoreWorld(world.worldId, JSON.parse(saved), input),
+		).resolves.toMatchObject({ worldId: world.worldId });
+	});
+
+	describe('when the model does not answer the scenario call', () => {
+		it.each<[string, (turn: AbortController, limit: AbortController) => void, string]>([
+			['the run stops', (turn) => turn.abort(), 'stopped'],
+			['the time limit ends', (_turn, limit) => limit.abort(), AGENT_MODEL_FAILED_DETAIL],
+		])('ends the call without a retry when %s', async (_, end, message) => {
+			const limit = new AbortController();
+			const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+			const turn = new AbortController();
+			const { backend, input, requests, failing } = setup();
+			failing.set('seed', async () => await new Promise(() => {}));
+
+			const opening = backend.openWorld({ ...input, signal: turn.signal });
+			await vi.waitFor(() => expect(requests).toHaveLength(1));
+			end(turn, limit);
+
+			await expect(opening).rejects.toThrow(message);
+			expect(timeout).toHaveBeenCalledWith(SCENARIO_TIMEOUT_MS);
+			timeout.mockRestore();
+			expect(requests[0].signal?.aborted).toBe(true);
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			expect(requests).toHaveLength(1);
+		});
 	});
 
 	it('asks no model when the user lost the credential during the chat', async () => {

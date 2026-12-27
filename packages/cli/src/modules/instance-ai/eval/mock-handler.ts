@@ -25,7 +25,7 @@ import { z } from 'zod/v3';
 
 import { buildDateAnchors } from './date-anchors';
 import { findMockQuirks } from './mock-quirks';
-import { hostModelOptions, modelErrorText } from './mock-utils';
+import { hostModelOptions, MockModelError, modelErrorText } from './mock-utils';
 import { extractNodeConfig, extractRedactedNodeConfig } from './node-config';
 import {
 	applyProviderShapeNormalizers,
@@ -1265,7 +1265,8 @@ async function callLlm(
 		const what = capture.lastRejection
 			? `Agent's submit_response was rejected and not resubmitted (${capture.lastRejection})`
 			: 'Agent did not call submit_response';
-		throw new Error(
+		throw new MockModelError(
+			`no usable submit_response call (finishReason=${result.finishReason ?? 'unknown'})`,
 			`${what}. finishReason=${result.finishReason ?? 'unknown'}${errPart} text="${preview.replace(/\s+/g, ' ').trim()}"`,
 		);
 	}
