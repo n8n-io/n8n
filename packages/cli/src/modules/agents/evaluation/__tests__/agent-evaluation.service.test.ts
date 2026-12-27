@@ -1,6 +1,6 @@
 import type { Agent as RuntimeAgent, ExecutionOptions, RunOptions } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
-import { GlobalConfig } from '@n8n/config';
+import { AgentsConfig, GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -269,6 +269,69 @@ describe('AgentEvaluationService', () => {
 		const plain = turnOptions();
 		const open = await preparation.buildRuntime({});
 		expect(open.runOptions(plain, scope)).toBe(plain);
+	});
+
+	it('checks the reply of the model with the model guardrails', async () => {
+		const { service, reconstruction } = setup();
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+		if (!preparation) throw new Error('Expected evaluation preparation');
+		reconstruction.reconstructFromAgentEntity.mockResolvedValueOnce({
+			agent: mock(),
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+			modelGuardrails: [{ kind: 'keywords', id: 'm1', stage: 'after', keywords: ['secret'] }],
+		});
+
+		const { runOptions } = await preparation.buildRuntime({});
+		const turnOptions: RunOptions & ExecutionOptions = { maxIterations: 4 };
+		const { guardrails } = runOptions(turnOptions, { sessionId: 't-1', agentId: 'agent-1' });
+
+		const reply = { callId: 'mc-1', model: 'm', source: 'turn', input: 'the secret plan' } as const;
+		expect(await guardrails?.hooks[0]?.after?.(reply, undefined)).toEqual({
+			action: 'stop',
+			code: 'guardrail.keywords.m1',
+		});
+	});
+
+	describe('guardrails that the instance does not run', () => {
+		const keywords = { kind: 'keywords', id: 'g1', name: 'Block', keywords: ['secret'] };
+		const withGuardrails = (guardrails: object) =>
+			({ ...baseConfig, config: { guardrails } }) as AgentJsonConfig;
+		const agentsConfig = Container.get(AgentsConfig);
+		const { modules } = agentsConfig;
+		afterEach(() => {
+			agentsConfig.modules = modules;
+		});
+
+		it.each([
+			{ title: 'tool', guardrails: { tools: [keywords] } },
+			{ title: 'model', guardrails: { main: [keywords] } },
+		])('lists $title guardrails as skipped', async ({ guardrails }) => {
+			const { service } = setup(withGuardrails(guardrails));
+
+			const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+
+			expect(preparation?.skippedFeatures).toContainEqual({
+				feature: 'guardrails',
+				reason: expect.stringContaining('N8N_AGENTS_MODULES=approval'),
+			});
+		});
+
+		it('lists nothing when approvals are on, or when the agent has no guardrail', async () => {
+			const plain = await setup().service.prepare(user, 'proj-1', 'agent-1');
+			agentsConfig.modules = ['approval'];
+			const guarded = await setup(withGuardrails({ tools: [keywords] })).service.prepare(
+				user,
+				'proj-1',
+				'agent-1',
+			);
+
+			for (const { preparation } of [plain, guarded]) {
+				expect(preparation?.skippedFeatures.map(({ feature }) => feature)).not.toContain(
+					'guardrails',
+				);
+			}
+		});
 	});
 
 	describe('memory and config overrides', () => {
