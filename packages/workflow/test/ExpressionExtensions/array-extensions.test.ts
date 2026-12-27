@@ -338,6 +338,15 @@ describe('Data Transformation Functions', () => {
 			expect(() => evaluate('={{ ["1", 2, 3, 4, 5, "bad"].sum() }}')).toThrow();
 		});
 
+		test('.average() should skip holes but count explicit zeros', () => {
+			expect(evaluate('={{ [8, , 10].average() }}')).toBe(9);
+			expect(evaluate('={{ [8, 0, 10].average() }}')).toBe(6);
+		});
+
+		test('.average() should return zero if no values are present', () => {
+			expect(evaluate('={{ Array(3).average() }}')).toBe(0);
+		});
+
 		test('.average() should work on an array of numbers', () => {
 			expect(evaluate('={{ [1, 2, 3, 4, 5, 6].average() }}')).toEqual(3.5);
 			expect(() => evaluate('={{ ["1", 2, 3, 4, 5, "bad"].average() }}')).toThrow();
