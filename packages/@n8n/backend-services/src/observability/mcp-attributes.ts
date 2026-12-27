@@ -8,6 +8,8 @@ export const MCP_ATTR = {
 	METHOD_NAME: 'mcp.method.name',
 	OPERATION_NAME: 'gen_ai.operation.name',
 	TOOL_NAME: 'gen_ai.tool.name',
+	TOOL_ARGUMENTS: 'gen_ai.tool.call.arguments',
+	TOOL_RESULT: 'gen_ai.tool.call.result',
 	ERROR_TYPE: 'error.type',
 	HTTP_METHOD: 'http.request.method',
 	HTTP_STATUS_CODE: 'http.response.status_code',

@@ -9,6 +9,7 @@ import { ROOT_CONTEXT, SpanKind, SpanStatusCode, trace, type Span } from '@opent
 
 import { InternalMetrics, type MetricAttributes } from './internal-metrics.service';
 import { MCP_ATTR, MCP_TOOL_DURATION_METRIC, MCP_TRACER_NAME } from './mcp-attributes';
+import { toToolContent } from './mcp-tool-content';
 
 export interface McpRequestStart {
 	/** A normalized method, so that a client cannot create new span names. */
@@ -28,6 +29,8 @@ export interface McpRequestEnd {
 export interface McpToolCallStart {
 	toolName: string;
 	toolKind: string;
+	/** The arguments that the client sent. */
+	toolArguments: unknown;
 	startedAt: Date;
 }
 
@@ -37,6 +40,8 @@ export interface McpToolCallEnd {
 	refusalReason?: McpServerToolRefusalReason;
 	clientName: string;
 	durationMs: number;
+	/** What the client got back. A call that throws has no result. */
+	result?: unknown;
 }
 
 /**
@@ -119,7 +124,12 @@ export class McpRequestTrace {
 		}
 	}
 
-	startToolCall({ toolName, toolKind, startedAt }: McpToolCallStart): McpToolCallTrace {
+	startToolCall({
+		toolName,
+		toolKind,
+		toolArguments,
+		startedAt,
+	}: McpToolCallStart): McpToolCallTrace {
 		const span = trace.getTracer(MCP_TRACER_NAME).startSpan(
 			`execute_tool ${toolName}`,
 			{
@@ -131,8 +141,9 @@ export class McpRequestTrace {
 			},
 			trace.setSpan(ROOT_CONTEXT, this.span),
 		);
+		setToolContent(span, MCP_ATTR.TOOL_ARGUMENTS, toolArguments);
 		return {
-			end: ({ status, errorReason, refusalReason, clientName, durationMs }) => {
+			end: ({ status, errorReason, refusalReason, clientName, durationMs, result }) => {
 				const attributes: MetricAttributes = {
 					...this.serverAttributes,
 					[MCP_ATTR.CLIENT_NAME]: clientName,
@@ -143,6 +154,7 @@ export class McpRequestTrace {
 				};
 				this.span.setAttribute(MCP_ATTR.CLIENT_NAME, clientName);
 				span.setAttributes(attributes);
+				setToolContent(span, MCP_ATTR.TOOL_RESULT, result);
 				// An unfinished call is a failure for the client, so its trace must not depend on the sample.
 				if (status !== 'success') {
 					span.setAttribute(MCP_ATTR.ERROR_TYPE, errorReason ?? 'error');
@@ -210,6 +222,14 @@ export class McpRequestTrace {
 		this.span.setAttribute(MCP_ATTR.ERROR_TYPE, errorType);
 		this.span.setStatus({ code: SpanStatusCode.ERROR });
 	}
+}
+
+/** Only on the tool span: a metric and the root span never get the content of a call. */
+function setToolContent(span: Span, attribute: string, content: unknown): void {
+	// While the traces are off, a call must not pay for the work.
+	if (content === undefined || !span.isRecording()) return;
+	const text = toToolContent(content);
+	if (text !== undefined) span.setAttribute(attribute, text);
 }
 
 interface FinishedToolCall {

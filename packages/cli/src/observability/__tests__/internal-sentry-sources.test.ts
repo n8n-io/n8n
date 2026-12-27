@@ -47,10 +47,18 @@ describe('INTERNAL_SENTRY_SOURCES', () => {
 		['tools/call', 5000, true],
 		['tools/list', 999, false],
 		['tools/list', 1000, true],
+		['subscriptions/listen', 3_600_000, false],
 		[undefined, 999, false],
 		[undefined, 1000, true],
 	])('keeps a slow trace of the method %s after %i ms: %s', (method, durationMs, expected) => {
 		expect(keeps(span({ method, durationMs }))).toBe(expected);
+	});
+
+	it('keeps a notification stream that failed or is in the sample', () => {
+		const method = 'subscriptions/listen';
+
+		expect(keeps(span({ method, status: SpanStatusCode.ERROR }))).toBe(true);
+		expect(keeps(span({ method, traceId: SAMPLED_TRACE_ID }))).toBe(true);
 	});
 
 	it('does not count the duration of a child', () => {
