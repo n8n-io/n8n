@@ -84,15 +84,8 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 vi.mock('@n8n/i18n', async (importOriginal) => ({
 	...(await importOriginal()),
 	useI18n: () => ({
-		baseText: (key: string, opts?: { interpolate?: Record<string, string> }) => {
-			if (opts?.interpolate) {
-				return Object.entries(opts.interpolate).reduce(
-					(str, [k, v]) => str.replace(`{${k}}`, v),
-					key,
-				);
-			}
-			return key;
-		},
+		baseText: (key: string, opts?: { interpolate?: Record<string, unknown> }) =>
+			opts?.interpolate ? `${key}: ${JSON.stringify(opts.interpolate)}` : key,
 	}),
 }));
 
@@ -250,15 +243,29 @@ describe('InstanceAiCredentialSetup', () => {
 			});
 
 			expect(getByText('Reason for type 1')).toBeTruthy();
-			expect(getByText('1 of 3')).toBeTruthy();
+			expect(getByText('instanceAi.credential.stepCounter: {"current":1,"total":3}')).toBeTruthy();
 
 			await userEvent.click(getByTestId('instance-ai-credential-next'));
 			expect(getByText('Reason for type 2')).toBeTruthy();
-			expect(getByText('2 of 3')).toBeTruthy();
+			expect(getByText('instanceAi.credential.stepCounter: {"current":2,"total":3}')).toBeTruthy();
 
 			await userEvent.click(getByTestId('instance-ai-credential-next'));
 			expect(getByText('Reason for type 3')).toBeTruthy();
-			expect(getByText('3 of 3')).toBeTruthy();
+			expect(getByText('instanceAi.credential.stepCounter: {"current":3,"total":3}')).toBeTruthy();
+		});
+
+		it('uses the localized labels for the step arrows and the step counter', () => {
+			const requests = makeCredentialRequests(3);
+			const { getByRole, getByText } = renderComponent({
+				props: {
+					credentialRequests: requests,
+					message: 'Set up credentials',
+				},
+			});
+
+			expect(getByRole('button', { name: 'instanceAi.credential.prevStep' })).toBeTruthy();
+			expect(getByRole('button', { name: 'instanceAi.credential.nextStep' })).toBeTruthy();
+			expect(getByText('instanceAi.credential.stepCounter: {"current":1,"total":3}')).toBeTruthy();
 		});
 
 		it('renders a credential picker when existing credentials exist', async () => {
@@ -1039,7 +1046,11 @@ describe('InstanceAiCredentialSetup', () => {
 				},
 			});
 
-			await vi.waitFor(() => expect(getByText('2 of 2')).toBeTruthy());
+			await vi.waitFor(() =>
+				expect(
+					getByText('instanceAi.credential.stepCounter: {"current":2,"total":2}'),
+				).toBeTruthy(),
+			);
 			await userEvent.click(getByText('instanceAi.credential.deny'));
 			expect(confirmSpy).not.toHaveBeenCalled();
 
@@ -1092,7 +1103,7 @@ describe('InstanceAiCredentialSetup', () => {
 			});
 
 			await userEvent.click(getByText('instanceAi.credential.deny'));
-			expect(getByText('2 of 2')).toBeTruthy();
+			expect(getByText('instanceAi.credential.stepCounter: {"current":2,"total":2}')).toBeTruthy();
 
 			await userEvent.click(getByTestId('credential-picker'));
 
@@ -1115,10 +1126,10 @@ describe('InstanceAiCredentialSetup', () => {
 			});
 
 			await userEvent.click(getByText('instanceAi.credential.deny'));
-			expect(getByText('2 of 3')).toBeTruthy();
+			expect(getByText('instanceAi.credential.stepCounter: {"current":2,"total":3}')).toBeTruthy();
 
 			await userEvent.click(getByTestId('credential-picker'));
-			expect(getByText('3 of 3')).toBeTruthy();
+			expect(getByText('instanceAi.credential.stepCounter: {"current":3,"total":3}')).toBeTruthy();
 		});
 
 		it('defers the whole card once every credential slot has been skipped', async () => {

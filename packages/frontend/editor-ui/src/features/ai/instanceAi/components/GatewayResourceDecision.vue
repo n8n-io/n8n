@@ -133,7 +133,7 @@ function confirm(decision: InstanceGatewayResourceDecision) {
 					:label="approvePrimary.label"
 					:items="approveDropdownItems"
 					data-test-id="gateway-decision-approve"
-					caret-aria-label="More approve options"
+					:caret-aria-label="i18n.baseText('instanceAi.gatewayConfirmation.moreApproveOptions')"
 					@click="confirm(approvePrimary.decision)"
 					@select="(id: string) => isInstanceGatewayResourceDecision(id) && confirm(id)"
 				/>

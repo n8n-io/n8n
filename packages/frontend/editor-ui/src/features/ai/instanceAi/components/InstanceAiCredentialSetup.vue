@@ -776,13 +776,17 @@ async function handleSetupAutomatically() {
 								icon-only
 								:disabled="isPrevDisabled"
 								data-test-id="instance-ai-credential-prev"
-								aria-label="Previous step"
+								:aria-label="i18n.baseText('instanceAi.credential.prevStep')"
 								@click="wrappedGoToPrev"
 							>
 								<N8nIcon icon="chevron-left" size="xsmall" />
 							</N8nButton>
 							<N8nText size="small" color="text-light">
-								{{ currentStepIndex + 1 }} of {{ totalSteps }}
+								{{
+									i18n.baseText('instanceAi.credential.stepCounter', {
+										interpolate: { current: currentStepIndex + 1, total: totalSteps },
+									})
+								}}
 							</N8nText>
 							<N8nButton
 								v-if="showArrows"
@@ -791,7 +795,7 @@ async function handleSetupAutomatically() {
 								icon-only
 								:disabled="isNextDisabled"
 								data-test-id="instance-ai-credential-next"
-								aria-label="Next step"
+								:aria-label="i18n.baseText('instanceAi.credential.nextStep')"
 								@click="wrappedGoToNext"
 							>
 								<N8nIcon icon="chevron-right" size="xsmall" />
