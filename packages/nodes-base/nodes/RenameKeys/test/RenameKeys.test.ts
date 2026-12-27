@@ -84,6 +84,34 @@ describe('Test Rename Keys Node', () => {
 		});
 	});
 
+	describe('renames of keys with a dot in the name', () => {
+		testHarness.setupTest({
+			description: 'should swap a key with a dot in its name without changing a similar key',
+			input: {
+				workflowData: workflow([
+					{ currentKey: 'qty', newKey: 'price.usd' },
+					{ currentKey: 'price.usd', newKey: 'qty' },
+				]),
+			},
+			trigger: trigger({ price: 10, 'price.usd': 20, qty: 30 }),
+			output: {
+				nodeData: { 'Rename Keys': [[{ json: { price: 10, 'price.usd': 30, qty: 20 } }]] },
+			},
+		});
+
+		testHarness.setupTest({
+			description: 'should keep a nested value when a key with the same path is copied twice',
+			input: {
+				workflowData: workflow([
+					{ currentKey: 'a.b', newKey: 'x' },
+					{ currentKey: 'a.b', newKey: 'y' },
+				]),
+			},
+			trigger: trigger({ a: { b: 1 }, 'a.b': 2 }),
+			output: { nodeData: { 'Rename Keys': [[{ json: { a: { b: 1 }, x: 2, y: 2 } }]] } },
+		});
+	});
+
 	describe('renames that copy an object', () => {
 		// An object shared between the input and the output would let the nested
 		// rename write into the input and make the result circular.

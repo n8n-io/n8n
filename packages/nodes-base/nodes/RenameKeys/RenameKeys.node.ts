@@ -171,6 +171,10 @@ export class RenameKeys implements INodeType {
 		let newItem: INodeExecutionData;
 		let renameKeys: IRenameKey[];
 
+		// Lodash treats `a.b` as a key only while that key exists, and as a path after it is
+		// removed. Decide from the input, so that every step means the same key.
+		const resolvePath = (path: string) => (Object.hasOwn(item.json, path) ? [path] : path);
+
 		const applyRenames = (keys: IRenameKey[]) => {
 			const moves: Array<{ key: IRenameKey; value: unknown }> = [];
 			for (const key of keys) {
@@ -184,8 +188,8 @@ export class RenameKeys implements INodeType {
 			}
 			// Remove all old keys before writing new keys. Otherwise a rename can delete
 			// a value that an earlier rename wrote, for example when two keys swap.
-			for (const { key } of moves) unset(newItem.json, key.currentKey);
-			for (const { key, value } of moves) set(newItem.json, key.newKey, value);
+			for (const { key } of moves) unset(newItem.json, resolvePath(key.currentKey));
+			for (const { key, value } of moves) set(newItem.json, resolvePath(key.newKey), value);
 		};
 
 		const regexReplaceKey = (replacement: IDataObject) => {
