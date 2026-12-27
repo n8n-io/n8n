@@ -571,7 +571,7 @@ function onOptionMouseEnter(idx: number) {
 							icon-only
 							:disabled="isFirstQuestion"
 							data-test-id="instance-ai-questions-back"
-							aria-label="Previous question"
+							:aria-label="i18n.baseText('aiAssistant.builder.planMode.questions.previousQuestion')"
 							@click="goToPrevious"
 						>
 							<N8nIcon icon="chevron-left" size="xsmall" />
@@ -587,7 +587,7 @@ function onOptionMouseEnter(idx: number) {
 							icon-only
 							:disabled="isLastQuestion || (!!currentQuestion.required && !hasValidAnswer)"
 							data-test-id="instance-ai-questions-forward"
-							aria-label="Next question"
+							:aria-label="i18n.baseText('aiAssistant.builder.planMode.questions.nextQuestion')"
 							@click="goToNextWithoutAnswer"
 						>
 							<N8nIcon icon="chevron-right" size="xsmall" />
