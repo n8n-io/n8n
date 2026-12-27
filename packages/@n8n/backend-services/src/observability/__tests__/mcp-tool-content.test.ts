@@ -92,7 +92,7 @@ describe('toToolContent', () => {
 	it.each([
 		['an argument', { long: 'x'.repeat(20_000) }, 20_000],
 		['a tool result', { content: [{ type: 'text', text: 'x'.repeat(50_000) }] }, 50_000],
-		['JSON in a tool result', { text: JSON.stringify({ long: 'x'.repeat(30_000) }) }, 30_011],
+		['JSON in a tool result', { text: JSON.stringify({ long: 'x'.repeat(30_000) }) }, 30_000],
 	])('cuts a long text in %s and tells its full length', (_, content, fullLength) => {
 		const text = toToolContent(content)!;
 
@@ -107,6 +107,31 @@ describe('toToolContent', () => {
 
 		expect(text.length).toBeLessThanOrEqual(MAX_TOOL_CONTENT_LENGTH);
 		expect(JSON.parse(text)).toMatchObject({ recipient_id: 7, page: 2 });
+	});
+
+	it('keeps the short fields after a long text in JSON inside a text', () => {
+		const row = { document: 'x'.repeat(9_000), password: SECRET, page: 2 };
+		const result = { content: [{ type: 'text', text: JSON.stringify([row]) }] };
+
+		const text = toToolContent(result)!;
+
+		expect(text.length).toBeLessThanOrEqual(MAX_TOOL_CONTENT_LENGTH);
+		const [safeRow] = JSON.parse(JSON.parse(text).content[0].text);
+		expect(safeRow).toMatchObject({ password: '[REDACTED]', page: 2 });
+		expect(safeRow.document).toMatch(/^x{7000,}… \[cut, 9000 characters in total\]$/);
+	});
+
+	it('keeps the fields next to JSON inside a text that has too many fields', () => {
+		const list = JSON.stringify(Array.from({ length: 5_000 }, () => 'abc'));
+
+		const text = toToolContent({ list, page: 2 })!;
+
+		expect(text.length).toBeLessThanOrEqual(MAX_TOOL_CONTENT_LENGTH);
+		expect(text.length).toBeGreaterThan(MAX_TOOL_CONTENT_LENGTH - 200);
+		expect(JSON.parse(text)).toEqual({
+			list: expect.stringMatching(/… \[cut, 30001 characters in total\]$/),
+			page: 2,
+		});
 	});
 
 	it('cuts content with too many fields and tells its full length', () => {

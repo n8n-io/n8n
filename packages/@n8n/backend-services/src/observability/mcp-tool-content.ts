@@ -41,6 +41,8 @@ class SafeText {
 		readonly text: string,
 		readonly sourceLength: number,
 		readonly isComplete = true,
+		/** The same content without named secrets, if the text is JSON. */
+		readonly parsed?: unknown,
 	) {}
 }
 
@@ -61,10 +63,17 @@ function cut({ text, sourceLength, isComplete }: SafeText, limit: number): strin
 	return kept.replace(/[\uD800-\uDBFF]$/, '') + note;
 }
 
-function toJson(safeContent: unknown, textLimit: number): string | undefined {
-	return JSON.stringify(safeContent, (_, value: unknown) =>
-		value instanceof SafeText ? cut(value, textLimit) : value,
-	);
+/** With `cutInsideJson`, a JSON text stays valid JSON and only the texts inside it are cut. */
+function toJson(
+	safeContent: unknown,
+	textLimit: number,
+	cutInsideJson = false,
+): string | undefined {
+	return JSON.stringify(safeContent, (_, value: unknown) => {
+		if (!(value instanceof SafeText)) return value;
+		if (cutInsideJson && value.parsed !== undefined) return toJson(value.parsed, textLimit, true);
+		return cut(value, textLimit);
+	});
 }
 
 function parseJsonContainer(text: string): unknown {
@@ -99,8 +108,9 @@ function removeEscapedJson(text: string): string {
 function removeSecretsFromText(text: string, depth: number): SafeText {
 	const parsed = parseJsonContainer(text);
 	if (parsed !== undefined) {
-		const json = toJson(removeSecrets(parsed, depth + 1), MAX_TOOL_CONTENT_LENGTH) ?? '';
-		return new SafeText(json, text.length);
+		const safeContent = removeSecrets(parsed, depth + 1);
+		const json = toJson(safeContent, MAX_TOOL_CONTENT_LENGTH) ?? '';
+		return new SafeText(json, text.length, true, safeContent);
 	}
 
 	const start = text.slice(0, MAX_TOOL_CONTENT_LENGTH);
@@ -127,24 +137,16 @@ function removeSecrets(value: unknown, depth: number): unknown {
 	);
 }
 
-/** Shortens only the long texts, and only as much as needed, so that the short fields stay. */
-function fitToLimit(safeContent: unknown, content: unknown): string | undefined {
-	const json = toJson(safeContent, MAX_TOOL_CONTENT_LENGTH);
-	if (json === undefined || json.length <= MAX_TOOL_CONTENT_LENGTH) return json;
-
-	let best = toJson(safeContent, MIN_TEXT_LENGTH) ?? '';
-	if (best.length > MAX_TOOL_CONTENT_LENGTH) {
-		const total = JSON.stringify(content).length;
-		const short = cut(new SafeText(best, total), MAX_TOOL_CONTENT_LENGTH);
-		// A slice keeps its full source in memory. The span needs a copy of the short text only.
-		return Buffer.from(short).toString();
-	}
+/** Shortens only the long texts, and only as much as needed. Gives nothing if that is not enough. */
+function shortenTexts(safeContent: unknown, cutInsideJson: boolean): string | undefined {
+	let best = toJson(safeContent, MIN_TEXT_LENGTH, cutInsideJson) ?? '';
+	if (best.length > MAX_TOOL_CONTENT_LENGTH) return undefined;
 
 	let fits = MIN_TEXT_LENGTH;
 	let tooLong = MAX_TOOL_CONTENT_LENGTH;
 	while (tooLong - fits > 50) {
 		const limit = Math.floor((fits + tooLong) / 2);
-		const candidate = toJson(safeContent, limit) ?? '';
+		const candidate = toJson(safeContent, limit, cutInsideJson) ?? '';
 		if (candidate.length > MAX_TOOL_CONTENT_LENGTH) {
 			tooLong = limit;
 		} else {
@@ -153,6 +155,21 @@ function fitToLimit(safeContent: unknown, content: unknown): string | undefined 
 		}
 	}
 	return best;
+}
+
+function fitToLimit(safeContent: unknown, content: unknown): string | undefined {
+	const json = toJson(safeContent, MAX_TOOL_CONTENT_LENGTH);
+	if (json === undefined || json.length <= MAX_TOOL_CONTENT_LENGTH) return json;
+
+	// First keep the short fields of JSON inside a text too. If that is too long, cut that JSON.
+	const shortened = shortenTexts(safeContent, true) ?? shortenTexts(safeContent, false);
+	if (shortened !== undefined) return shortened;
+
+	const total = JSON.stringify(content).length;
+	const shortest = toJson(safeContent, MIN_TEXT_LENGTH) ?? '';
+	const short = cut(new SafeText(shortest, total), MAX_TOOL_CONTENT_LENGTH);
+	// A slice keeps its full source in memory. The span needs a copy of the short text only.
+	return Buffer.from(short).toString();
 }
 
 /**
