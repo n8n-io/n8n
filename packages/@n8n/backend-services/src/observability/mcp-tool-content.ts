@@ -49,7 +49,7 @@ class SafeText {
 function isSecretName(name: string): boolean {
 	const words = name
 		.replace(FORM_FIELD_HASH, '')
-		.replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+		.replace(/([A-Z])([A-Z][a-z])/g, '$1_$2')
 		.replace(/([a-z0-9])([A-Z])/g, '$1_$2')
 		.replace(/\s+/g, '_');
 	return isSensitiveKey(name) || isSensitiveKey(words) || MORE_SECRET_NAMES.test(words);

@@ -155,6 +155,16 @@ describe('toToolContent', () => {
 		expect(text).not.toContain(SECRET.slice(0, 5));
 	});
 
+	it('checks a very long name without blocking the process', () => {
+		const row = { name: 'A'.repeat(100_000), value: 'maya' };
+
+		const start = performance.now();
+		const text = toToolContent(row)!;
+
+		expect(performance.now() - start).toBeLessThan(1_000);
+		expect(JSON.parse(text)).toMatchObject({ value: 'maya' });
+	});
+
 	it('gives nothing for content that is not JSON', () => {
 		expect(toToolContent(undefined)).toBeUndefined();
 		expect(toToolContent({ n: 1n })).toBeUndefined();
