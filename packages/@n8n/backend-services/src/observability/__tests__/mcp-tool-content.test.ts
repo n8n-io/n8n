@@ -27,6 +27,8 @@ describe('toToolContent', () => {
 		['cut JSON', `{"user": {"password": "${SECRET}", "name": "ma`],
 		['cut JSON that ends in the secret', `{"user": {"password": "${SECRET}`],
 		['cut JSON with a secret object', `{"credentials": {"user": "${SECRET}"}, "name": "ma`],
+		['a row in cut JSON', `[{"name": "Authorization", "value": "${SECRET}"}, {"na`],
+		['a row in cut JSON before its name', `[{"stringValue": "${SECRET}", "key": "X-API`],
 		['JSON inside other text', `Failed for {"accessToken": "a\\"${SECRET}"}`],
 		[
 			'JSON text that is too long to parse',

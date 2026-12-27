@@ -89,7 +89,8 @@ function removeQuotedSecrets(text: string): string {
 	let safe = '';
 	let position = 0;
 	for (const { 0: field, 1: name, index } of text.matchAll(QUOTED_NAME)) {
-		if (index < position || !isSecretName(name)) continue;
+		// The name of a row can come after its value or be cut off, so no row value stays.
+		if (index < position || !(isSecretName(name) || ROW_VALUE.test(name))) continue;
 		const valueStart = index + field.length;
 		FIELD_VALUE.lastIndex = valueStart;
 		const value = FIELD_VALUE.exec(text)?.[0] ?? '';
