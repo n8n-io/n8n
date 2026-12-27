@@ -491,6 +491,7 @@ export class SimulationSession {
 		{ guardrailName, toolName, toolCallId, stage }: GuardrailCheckCall,
 		run: () => Promise<T>,
 	): Promise<T> {
+		const turn = this.admittedTurnCount;
 		const active: ActiveToolCall = {
 			...(toolCallId ? { toolCallId } : {}),
 			toolName,
@@ -522,14 +523,17 @@ export class SimulationSession {
 		// The guardrail stop carries only a code, so the chat gets the cause apart from it.
 		const delegateCallId = this.delegateCalls.getStore();
 		const shownCallId = delegateCallId ?? toolCallId;
-		this.guardrailCheckFailures.push({
-			guardrailName,
-			stage,
-			...(toolCallId ? { toolName } : {}),
-			...(shownCallId ? { toolCallId: shownCallId } : {}),
-			...(delegateCallId ? { subAgent: true } : {}),
-			...(cause ? { cause: scrubSecretsInText(cause) } : {}),
-		});
+		// A check goes on after its turn stops. Its failure must not show in the reply of a later turn.
+		if (turn === this.admittedTurnCount) {
+			this.guardrailCheckFailures.push({
+				guardrailName,
+				stage,
+				...(toolCallId ? { toolName } : {}),
+				...(shownCallId ? { toolCallId: shownCallId } : {}),
+				...(delegateCallId ? { subAgent: true } : {}),
+				...(cause ? { cause: scrubSecretsInText(cause) } : {}),
+			});
+		}
 		if (toolCallId && stage === 'before') {
 			this.recordDecision(toolCallId, blocked(reason, detail));
 		} else if (toolCallId) {

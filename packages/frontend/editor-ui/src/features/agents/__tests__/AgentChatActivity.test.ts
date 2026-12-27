@@ -415,6 +415,36 @@ describe('AgentChatActivity', () => {
 		]);
 	});
 
+	it('shows the refusal of the parent when a check of its sub-agent could not run', async () => {
+		const wrapper = mount(AgentChatActivity, {
+			props: {
+				toolCalls: [
+					{
+						tool: 'delegate_subagent',
+						toolCallId: 'tc-1',
+						state: TOOL_CALL_STATE.ERROR,
+						output: 'GuardrailStopError: Tool result blocked by guardrail: guardrail.pii.g2',
+					},
+				],
+				guardrailCheckFailures: [
+					{
+						guardrailName: 'Policy',
+						stage: 'before',
+						toolName: 'search_web',
+						toolCallId: 'tc-1',
+						subAgent: true,
+					},
+				],
+			},
+			global: { stubs: { AgentToolCallRouteList: true } },
+		});
+		await wrapper.get('button').trigger('click');
+
+		expect(wrapper.get('[data-test-id="agent-chat-guardrail-stop-callout"]').text()).toBe(
+			'Tool result blocked by Guardrail PII detection',
+		);
+	});
+
 	it('names the guardrail kind for an after-stage stop', async () => {
 		const wrapper = mountSteps(
 			[

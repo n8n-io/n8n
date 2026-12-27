@@ -9,6 +9,7 @@ import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { IExecutionResponse, WorkflowEntity } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { ExecutionLifecycleHooks, WorkflowExecute } from 'n8n-core';
 import { AgentDecisionResponse } from 'n8n-nodes-base/dist/nodes/AgentDecision/AgentDecisionResponse.node';
 import { AgentDecisionTrigger } from 'n8n-nodes-base/dist/nodes/AgentDecision/AgentDecisionTrigger.node';
@@ -40,6 +41,7 @@ import type { CallableWorkflowLoader } from '@/workflows/callable/callable-workf
 import type { AgentRuntimeInstrumentation } from '../../evaluation/agent-evaluation.contracts';
 import type { ToolRegistry } from '../../tool-registry';
 import { withToolGuardrails } from '../../tool-guardrails';
+import { InstrumentedRunUnsupportedError } from '../../tools/instrumented-run-guard';
 import type { WorkflowToolContext } from '../../tools/workflow-tool-factory';
 import { SimulationSession } from '../simulation-session';
 import type { SimulatedReply, SimulationWorld } from '../tool-simulation.contracts';
@@ -502,4 +504,25 @@ describe('a workflow guardrail check in a test chat', () => {
 			]);
 		},
 	);
+
+	it('does not give a check failure of a stopped turn to the next turn', async () => {
+		const { session } = sessionWith(allows);
+		const { simulateGuardrailCheck } = session.instrumentation();
+		const finish = createDeferredPromise();
+		await session.markTestChat();
+		const late = simulateGuardrailCheck!(
+			{ guardrailName: 'Policy check', toolName: 'Send_Slack', toolCallId: 'tc-1', stage: 'after' },
+			async () => {
+				await finish.promise;
+				throw new InstrumentedRunUnsupportedError('This node pauses the workflow.');
+			},
+		);
+
+		// The user stopped the turn and sent a new message while the check ran.
+		await session.markTestChat();
+		finish.resolve();
+
+		await expect(late).rejects.toThrow('cannot run in a test chat');
+		expect(session.takeGuardrailCheckFailures()).toEqual([]);
+	});
 });

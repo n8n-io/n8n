@@ -280,11 +280,14 @@ export function useAgentActivityItems(options: {
 		};
 	}
 
-	/** Set when the call stopped because its guardrail check could not run, not by a refusal. */
+	/**
+	 * Set when the call stopped because its guardrail check could not run, not by a refusal. The failure
+	 * of a sub-agent has the ID of the parent call, but it did not stop that call.
+	 */
 	function guardrailCheckFailure(tc: ToolCall): GuardrailCheckFailure | undefined {
 		return options
 			.guardrailCheckFailures?.()
-			.find(({ toolCallId }) => toolCallId === tc.toolCallId);
+			.find(({ toolCallId, subAgent }) => toolCallId === tc.toolCallId && !subAgent);
 	}
 
 	function toolStepError(tc: ToolCall): string | undefined {
