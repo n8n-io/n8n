@@ -235,6 +235,34 @@ export class SimulationSessionService {
 		return (await this.bindingFor(config, params.user)).digest === cached.bindingDigest;
 	}
 
+	/**
+	 * Call it when a turn ends before its agent started, for example because the user stopped it or
+	 * the runtime did not load. The turn stays in the chat as a finished one, and a chat with a
+	 * finished turn and no marker runs live. So a new test chat gets its marker here. Never throws.
+	 */
+	async keepUnstartedTestChat(owner: SessionOwner): Promise<void> {
+		const key = sessionKey(owner);
+		const cached = this.sessions.get(key);
+		if (!cached || cached.marked) return;
+		try {
+			// Without the mark of a world: no turn used this one, so a later turn cannot lose it.
+			const saved = await this.threadRepository.markTestChat(owner.testChatId, cached.choice);
+			if (saved && sameChoice(saved, cached.choice)) {
+				cached.marked = true;
+				cached.trackStart();
+				return;
+			}
+		} catch (error) {
+			this.logger.warn('[SafeTesting] Failed to mark a test chat whose turn did not start', {
+				testChatId: owner.testChatId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return;
+		}
+		// The turn has no thread, or another main saved a different simulator.
+		this.dropSession(key, cached);
+	}
+
 	async openForDraftRun(input: OpenSimulationInput): Promise<SimulationSession | undefined> {
 		const session = await this.openSession(input);
 		session?.startTurn(input.signal);
@@ -754,7 +782,7 @@ export class SimulationSessionService {
 			SimulationSessionInit,
 			'world' | 'unavailableDetail' | 'capabilities' | 'heldActions' | 'lostWorldDetail'
 		>,
-		state: Omit<CachedSession, 'session' | 'key'>,
+		state: Omit<CachedSession, 'session' | 'key' | 'trackStart'>,
 	): SimulationSession {
 		const key = sessionKey(owner);
 		const { choice } = state;
@@ -779,11 +807,16 @@ export class SimulationSessionService {
 					throw new UserError('This test chat changed its simulator. Send the message again.');
 				}
 				// After the check: the main that saved the simulator tracks the start, with its world.
-				if (firstMark) this.trackTestRunStarted(owner, init.world, init.capabilities);
+				if (firstMark) entry.trackStart();
 			},
 			saveWorld: async () => await this.saveWorld(entry),
 		});
-		const entry: CachedSession = { session, key, ...state };
+		const entry: CachedSession = {
+			session,
+			key,
+			trackStart: () => this.trackTestRunStarted(owner, init.world, init.capabilities),
+			...state,
+		};
 		this.sessions.set(key, entry);
 		return session;
 	}
@@ -1467,6 +1500,8 @@ interface CachedSession {
 	bindingDigest?: string;
 	/** True after this session stored the test chat marker of its thread. */
 	marked: boolean;
+	/** Tracks the start of the test chat. Call it once, with the first marker. */
+	trackStart: () => void;
 	/** True after this session stored on its thread that the chat had a world. */
 	worldMarked?: boolean;
 	/** The simulator of the chat. It does not change for the life of the chat. */

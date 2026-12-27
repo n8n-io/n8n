@@ -179,6 +179,54 @@ const openInput = {
 };
 
 describe('SimulationSessionService', () => {
+	describe('when a turn ends before its agent started', () => {
+		it.each([
+			['with a world', undefined],
+			['without a world', new Error('no model')],
+		])('keeps a new test chat %s a test chat, with one start event', async (_, failure) => {
+			const backend = llmBackend();
+			if (failure) vi.mocked(backend.openWorld).mockRejectedValueOnce(failure);
+			const { service, threadRepository, telemetry } = setup({ backend });
+			const session = await service.openForDraftRun(openInput);
+
+			await service.keepUnstartedTestChat(openInput);
+
+			// No turn used the world, so a restart must not tell the user that it was lost.
+			expect(threadRepository.markTestChat).toHaveBeenCalledExactlyOnceWith('chat-1', {
+				simulator: 'llm-mock',
+			});
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_STARTED,
+				expect.objectContaining({ world_opened: failure === undefined }),
+			);
+
+			await service.keepUnstartedTestChat(openInput);
+			await session?.markTestChat();
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
+		});
+
+		it('leaves a chat that runs live alone', async () => {
+			const { service, threadRepository } = setup({ backend: llmBackend() });
+			await service.openForDraftRun({ ...openInput, testRunRequested: false });
+
+			await service.keepUnstartedTestChat(openInput);
+
+			expect(threadRepository.markTestChat).not.toHaveBeenCalled();
+		});
+
+		it('drops the session of a turn that has no thread', async () => {
+			const backend = { ...llmBackend(), closeWorld: vi.fn() };
+			const { service, threadRepository, telemetry } = setup({ backend });
+			await service.openForDraftRun(openInput);
+			threadRepository.markTestChat.mockResolvedValue(undefined);
+
+			await expect(service.keepUnstartedTestChat(openInput)).resolves.toBeUndefined();
+
+			expect(await service.getSession(openInput)).toBeUndefined();
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('when the turn stops while its world opens', () => {
 		function hangingBackend() {
 			const backend = llmBackend();

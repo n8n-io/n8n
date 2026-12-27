@@ -40,6 +40,7 @@ import {
 import type { SimulationSession } from './simulation/simulation-session';
 import {
 	SimulationSessionService,
+	type SessionOwner,
 	type TestChatHold,
 } from './simulation/simulation-session.service';
 import { findPendingStandardApproval, parseStandardApprovalSuspension } from './standard-approval';
@@ -524,31 +525,34 @@ export class AgentTestRunService {
 		let resolved: SimulationSession | undefined;
 		let admittedBefore = 0;
 		let hold: TestChatHold | undefined;
+		let chat: SessionOwner | undefined;
 		const { user, abortSignal } = execution;
+		const turnAdmitted = () => resolved !== undefined && resolved.admittedTurns() > admittedBefore;
 		return {
 			resolve: async (threadId: string) => {
-				const chat = {
+				const owner = {
 					user,
 					agentId: execution.agentId,
 					projectId: execution.projectId,
 					testChatId: threadId,
 				};
+				chat = owner;
 				const open = async () =>
 					await this.simulationSessions.openForDraftRun({
-						...chat,
+						...owner,
 						message,
 						testRunRequested,
 						...(abortSignal ? { signal: abortSignal } : {}),
 					});
 				// A Run of held actions on another main must not save the world during the turn.
-				if (await this.simulationSessions.needsTestChatLock({ ...chat, testRunRequested })) {
-					hold ??= await this.simulationSessions.holdTestChat(chat);
+				if (await this.simulationSessions.needsTestChatLock({ ...owner, testRunRequested })) {
+					hold ??= await this.simulationSessions.holdTestChat(owner);
 				}
 				let opened = await open();
 				// The chat became a test chat after the check. Open it again under the lock, because a
 				// Run could save the world between the first open and the lock.
 				if (opened && !hold) {
-					hold = await this.simulationSessions.holdTestChat(chat);
+					hold = await this.simulationSessions.holdTestChat(owner);
 					opened = await open();
 				}
 				// Only now: a turn that fails to get the lock must not save the session it opened first.
@@ -558,8 +562,12 @@ export class AgentTestRunService {
 				return resolved;
 			},
 			session: () => resolved,
-			turnAdmitted: () => resolved !== undefined && resolved.admittedTurns() > admittedBefore,
-			release: async () => await hold?.release(),
+			turnAdmitted,
+			release: async () => {
+				// Under the lock, so the next turn sees the marker.
+				if (chat && !turnAdmitted()) await this.simulationSessions.keepUnstartedTestChat(chat);
+				await hold?.release();
+			},
 		};
 	}
 
