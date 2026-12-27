@@ -3,6 +3,7 @@ import { screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { BLOCK_ACCESS_ASSIGNMENT } from '@n8n/api-types';
+import { i18nInstance, setLanguage } from '@n8n/i18n';
 import type { AllRolesMap } from '@n8n/permissions';
 import type { RoleMappingRuleResponse } from '@n8n/rest-api-client/api/roleMappingRule';
 import RuleRow from './RuleRow.vue';
@@ -170,5 +171,32 @@ describe('RuleRow — assign dropdown', () => {
 
 		// Project rules use the project-role select, not the instance grouped dropdown.
 		expect(screen.queryByTestId(`role-${BLOCK_ACCESS_ASSIGNMENT}`)).toBeNull();
+	});
+});
+
+describe('RuleRow — project rule labels', () => {
+	afterEach(() => {
+		setLanguage('en');
+	});
+
+	it('uses the localized "in" label and project placeholder on a project rule', () => {
+		i18nInstance.global.setLocaleMessage('de', {
+			...i18nInstance.global.getLocaleMessage('en'),
+			'settings.sso.settings.roleMappingRules.in': 'innerhalb',
+			'settings.sso.settings.roleMappingRules.selectProjectPlaceholder': 'Projekt auswählen…',
+		});
+		setLanguage('de');
+
+		renderRow({
+			rule: makeRule({ type: 'project' }),
+			type: 'project',
+			projects: [{ id: 'proj-1', name: 'Project One' }],
+		});
+
+		expect(screen.getByText('innerhalb')).toBeInTheDocument();
+		expect(screen.getByTestId('rule-project-select')).toHaveAttribute(
+			'placeholder',
+			'Projekt auswählen…',
+		);
 	});
 });
