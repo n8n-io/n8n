@@ -19,6 +19,7 @@ export {
 	type McpToolCallStart,
 	type McpToolCallTrace,
 } from './observability/mcp-observability.service';
+export { MAX_STEP_SPANS, traceMcpStep, type McpStep } from './observability/mcp-steps';
 export {
 	normalizeMcpMethod,
 	refusalOutcome,

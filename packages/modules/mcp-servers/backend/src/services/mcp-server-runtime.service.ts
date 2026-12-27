@@ -732,7 +732,7 @@ export class McpServerRuntimeService {
 			toolTrace.end({ ...outcome, clientName, durationMs });
 		};
 		try {
-			const outcome = await run();
+			const outcome = await toolTrace.run(run);
 			await endTrace(outcome);
 			return outcome.result;
 		} catch (error) {
@@ -873,7 +873,9 @@ export class McpServerRuntimeService {
 		});
 		let outcome: CallOutcome | { invalidInput: string };
 		try {
-			outcome = await this.runTool(server, tool, request.params.arguments ?? {}, caller, preview);
+			const run = async () =>
+				await this.runTool(server, tool, request.params.arguments ?? {}, caller, preview);
+			outcome = await (toolTrace?.run(run) ?? run());
 		} catch (error) {
 			await this.recordAndTrackCall(server, tool, caller, preview, toolTrace, {
 				status: 'error',

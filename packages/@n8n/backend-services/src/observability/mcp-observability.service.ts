@@ -9,6 +9,7 @@ import { ROOT_CONTEXT, SpanKind, SpanStatusCode, trace, type Span } from '@opent
 
 import { InternalMetrics, type MetricAttributes } from './internal-metrics.service';
 import { MCP_ATTR, MCP_TOOL_DURATION_METRIC, MCP_TRACER_NAME } from './mcp-attributes';
+import { runWithStepParent } from './mcp-steps';
 import { toToolContent } from './mcp-tool-content';
 
 export interface McpRequestStart {
@@ -110,6 +111,11 @@ export class McpRequestTrace {
 		this.rpcErrorCode = rpcErrorCode;
 	}
 
+	/** Data Table and file calls inside `work` become spans of this request. */
+	async run<T>(work: () => Promise<T>): Promise<T> {
+		return await runWithStepParent(this.span, work);
+	}
+
 	/**
 	 * Keeps the root span open until `work` settles, also after the client disconnects. The end of
 	 * the root span decides whether n8n keeps the trace, so it must come after the result of a tool.
@@ -117,7 +123,7 @@ export class McpRequestTrace {
 	async holdOpen<T>(work: () => Promise<T>): Promise<T> {
 		this.openWork++;
 		try {
-			return await work();
+			return await this.run(work);
 		} finally {
 			this.openWork--;
 			this.endSpanWhenDone();
@@ -143,6 +149,7 @@ export class McpRequestTrace {
 		);
 		setToolContent(span, MCP_ATTR.TOOL_ARGUMENTS, toolArguments);
 		return {
+			run: async (work) => await runWithStepParent(span, work),
 			end: ({ status, errorReason, refusalReason, clientName, durationMs, result }) => {
 				const attributes: MetricAttributes = {
 					...this.serverAttributes,
@@ -241,5 +248,7 @@ interface FinishedToolCall {
 
 /** One tool call inside a request. The end also records the metric of the call. */
 export interface McpToolCallTrace {
+	/** Runs the tool, so that its Data Table and file calls become spans of this call. */
+	run<T>(work: () => Promise<T>): Promise<T>;
 	end(result: McpToolCallEnd): void;
 }

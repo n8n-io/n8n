@@ -12,7 +12,7 @@ import {
 	MCP_TRACER_NAME,
 	McpRequestTrace,
 } from '@n8n/backend-services/observability';
-import type { User } from '@n8n/db';
+import { ProjectRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { context, propagation, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
@@ -31,6 +31,7 @@ import { McpSettingsService } from '@/modules/mcp/mcp.settings.service';
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
+import { createDataTable } from '@test-integration/db/data-tables';
 import { createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
@@ -39,7 +40,7 @@ import { setupTestServer } from '@test-integration/utils';
  * `mcp-server-observability.test.ts`, which covers the custom MCP servers and the way to Sentry.
  */
 const testServer = setupTestServer({
-	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp'],
+	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp', 'data-table'],
 	endpointGroups: ['mcp', 'jwks'],
 });
 
@@ -390,5 +391,32 @@ describe('Instance MCP server spans, metrics and telemetry', () => {
 			'n8n.mcp.outcome': 'no_credential',
 		});
 		expect(children).toEqual([]);
+	});
+
+	it('records the Data Table operations of a tool below its span, without row data', async () => {
+		const project = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
+			member.id,
+		);
+		const table = await createDataTable(project, {
+			name: 'Customers',
+			columns: [{ name: 'email', type: 'string' }],
+		});
+		const rows = [{ email: 'maya@example.com' }, { email: 'noah@example.com' }];
+
+		await callTool('add_data_table_rows', { dataTableId: table.id, projectId: project.id, rows });
+
+		const { children } = await toolCallTrace();
+		const steps = exporter
+			.getFinishedSpans()
+			.filter((span) => span.parentSpanContext?.spanId === children[0].spanContext().spanId);
+		expect(steps.map(({ name, attributes }) => ({ name, attributes }))).toContainEqual({
+			name: 'data_table insert_rows',
+			attributes: {
+				'n8n.data_table.operation': 'insert_rows',
+				'n8n.data_table.id': table.id,
+				'n8n.data_table.row_count': 2,
+			},
+		});
+		expect(JSON.stringify(steps.map(({ attributes }) => attributes))).not.toContain('example.com');
 	});
 });

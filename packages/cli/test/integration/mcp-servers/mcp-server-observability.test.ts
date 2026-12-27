@@ -2,6 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { CUSTOM_MCP_SERVERS_FLAG_VARIANT, type McpServerFileDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { DataTableProxyService, DataTableService } from '@n8n/backend-module-data-table';
 import {
 	CustomMcpServersGate,
 	McpServerFilePort,
@@ -911,6 +912,43 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			expect(sink.distribution).not.toHaveBeenCalled();
 		},
 	);
+
+	it('records a Data Table operation of the workflow below the tool span', async () => {
+		vi.spyOn(Container.get(DataTableService), 'getManyRowsAndCount').mockResolvedValue({
+			count: 40,
+			data: [{ id: 1, createdAt: new Date(), updatedAt: new Date(), stage: SECRET_OUTPUT }],
+		});
+		mockRun().mockImplementation(async () => {
+			await Container.get(DataTableProxyService)
+				.makeDataTableOperations(projectId, 'table-1')
+				.getManyRowsAndCount({});
+			return SUCCESS;
+		});
+
+		await callTool();
+
+		const { children } = await toolCallTrace();
+		const step = exporter.getFinishedSpans().find(({ name }) => name === 'data_table get_rows');
+		expect(step?.parentSpanContext?.spanId).toBe(children[0].spanContext().spanId);
+		expect(step?.attributes).toEqual({
+			'n8n.data_table.operation': 'get_rows',
+			'n8n.data_table.id': 'table-1',
+			'n8n.data_table.row_count': 1,
+		});
+	});
+
+	it('records no span for a Data Table operation outside an MCP call', async () => {
+		vi.spyOn(Container.get(DataTableService), 'getManyRowsAndCount').mockResolvedValue({
+			count: 0,
+			data: [],
+		});
+
+		await Container.get(DataTableProxyService)
+			.makeDataTableOperations(projectId, 'table-1')
+			.getManyRowsAndCount({});
+
+		expect(exporter.getFinishedSpans()).toEqual([]);
+	});
 
 	it('does not make an MCP span active when the workflow starts', async () => {
 		let activeSpan: unknown = 'the workflow did not start';

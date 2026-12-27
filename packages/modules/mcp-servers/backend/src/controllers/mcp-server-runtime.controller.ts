@@ -100,7 +100,7 @@ export class McpServerRuntimeController {
 		});
 		let httpStatus = 500;
 		try {
-			await answer(requestTrace);
+			await requestTrace.run(async () => await answer(requestTrace));
 			httpStatus = res.statusCode;
 		} finally {
 			requestTrace.end({
