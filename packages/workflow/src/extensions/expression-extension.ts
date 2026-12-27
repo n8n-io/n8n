@@ -467,6 +467,7 @@ function isDate(input: unknown): boolean {
 }
 
 interface FoundFunction {
+	input: unknown;
 	type: 'native' | 'extended';
 	// eslint-disable-next-line @typescript-eslint/no-restricted-types
 	function: Function;
@@ -513,7 +514,7 @@ function findExtendedFunction(input: unknown, functionName: string): FoundFuncti
 		// (e.g. toLocaleString). We'll return that instead
 		if (inputAny && name && typeof inputAny[name] === 'function') {
 			// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-			return { type: 'native', function: inputAny[name] };
+			return { type: 'native', function: inputAny[name], input };
 		}
 
 		// Use a generic version if available
@@ -524,7 +525,7 @@ function findExtendedFunction(input: unknown, functionName: string): FoundFuncti
 		return undefined;
 	}
 
-	return { type: 'extended', function: foundFunction };
+	return { type: 'extended', function: foundFunction, input };
 }
 
 /**
@@ -563,11 +564,11 @@ export function extend(input: unknown, functionName: string, args: unknown[]) {
 
 	if (foundFunction.type === 'native') {
 		// eslint-disable-next-line @typescript-eslint/no-unsafe-return
-		return foundFunction.function.apply(input, args);
+		return foundFunction.function.apply(foundFunction.input, args);
 	}
 
 	// eslint-disable-next-line @typescript-eslint/no-unsafe-return
-	return foundFunction.function(input, args);
+	return foundFunction.function(foundFunction.input, args);
 }
 
 export function extendOptional(
@@ -583,12 +584,12 @@ export function extendOptional(
 
 	if (foundFunction.type === 'native') {
 		// eslint-disable-next-line @typescript-eslint/no-unsafe-return
-		return foundFunction.function.bind(input);
+		return foundFunction.function.bind(foundFunction.input);
 	}
 
 	return (...args: unknown[]) => {
 		// eslint-disable-next-line @typescript-eslint/no-unsafe-return
-		return foundFunction.function(input, args);
+		return foundFunction.function(foundFunction.input, args);
 	};
 }
 
