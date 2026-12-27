@@ -108,7 +108,7 @@ docker run \
 Requirements:
 
 - [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/)
-- Node.js v24 or higher
+- Node.js v26 or higher
 
 Set `N8N_USER_EMAIL` and `N8N_USER_PASSWORD` in your environment before you run the CLI.
 
