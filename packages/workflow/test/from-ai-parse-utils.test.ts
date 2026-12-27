@@ -32,6 +32,14 @@ describe('extractFromAICalls', () => {
 		['{{ $fromAI("a", "b", "boolean", true) }}', ['a', 'b', 'boolean', true]],
 		['{{ $fromAI("a", "b", "string", "") }}', ['a', 'b', 'string', '']],
 		['{{ $fromAI("a", "b", "json", "   ") }}', ['a', 'b', 'json', '   ']],
+		[
+			'$fromAI("options", "Search settings", "json", {"city":"Rome","limit":2})',
+			['options', 'Search settings', 'json', { city: 'Rome', limit: 2 }],
+		],
+		[
+			'$fromAI("cities", "Search locations", "json", ["Rome","Paris"])',
+			['cities', 'Search locations', 'json', ['Rome', 'Paris']],
+		],
 		['{{ $fromAI("a", "b", "string", "null") }}', ['a', 'b', 'string', 'null']],
 		['{{ $fromAI("a", "b", "string", "5") }}', ['a', 'b', 'string', '5']],
 		['{{ $fromAI("a", "b", "string", "true") }}', ['a', 'b', 'string', 'true']],
