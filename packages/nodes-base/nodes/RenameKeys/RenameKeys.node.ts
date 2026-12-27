@@ -1,3 +1,4 @@
+import cloneDeep from 'lodash/cloneDeep';
 import set from 'lodash/set';
 import unset from 'lodash/unset';
 import { NodeConnectionTypes, deepCopy, safeRegex } from 'n8n-workflow';
@@ -177,7 +178,9 @@ export class RenameKeys implements INodeType {
 				if (key.currentKey === '' || key.newKey === '' || key.currentKey === key.newKey) continue;
 				const value = getOwnValue(item.json, key.currentKey);
 				if (value === undefined) continue;
-				moves.push({ key, value });
+				// Give each rename its own copy. A shared object would let a nested rename
+				// write into the input or make the output circular.
+				moves.push({ key, value: cloneDeep(value) });
 			}
 			// Remove all old keys before writing new keys. Otherwise a rename can delete
 			// a value that an earlier rename wrote, for example when two keys swap.

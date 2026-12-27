@@ -84,6 +84,36 @@ describe('Test Rename Keys Node', () => {
 		});
 	});
 
+	describe('renames that copy an object', () => {
+		// An object shared between the input and the output would let the nested
+		// rename write into the input and make the result circular.
+		const input = { a: { id: 1 }, b: { id: 2 } };
+
+		testHarness.setupTest(
+			{
+				description: 'should swap two objects and nest a copy without changing the input',
+				input: {
+					workflowData: workflow([
+						{ currentKey: 'a', newKey: 'b' },
+						{ currentKey: 'b', newKey: 'a' },
+						{ currentKey: 'a', newKey: 'b.copy' },
+					]),
+				},
+				trigger: trigger(input),
+				output: {
+					nodeData: {
+						'Rename Keys': [[{ json: { a: { id: 2 }, b: { id: 1, copy: { id: 1 } } } }]],
+					},
+				},
+			},
+			{
+				customAssertions() {
+					expect(input).toEqual({ a: { id: 1 }, b: { id: 2 } });
+				},
+			},
+		);
+	});
+
 	describe('renames scoped to item data', () => {
 		const marker = 'n8nRenameKeysMarker';
 		const added = 'n8nRenameKeysAdded';
