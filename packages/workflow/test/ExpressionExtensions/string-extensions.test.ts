@@ -126,6 +126,15 @@ describe('Data Transformation Functions', () => {
 			expect(evaluate('={{ "<html><head>test</head></html>".removeMarkdown() }}')).toEqual('test');
 		});
 
+		test.each([
+			['keep > in a comparison', 'if 5 > 3 then ok', 'if 5 > 3 then ok'],
+			['keep > in inline code', 'use `a -> b`', 'use a -> b'],
+			['remove only the marker of a blockquote', '> total > 10', ' total > 10'],
+			['remove the markers of a nested blockquote', 'intro\n> > nested', 'intro\n  nested'],
+		])('.removeMarkdown should %s', (_, text, expected) => {
+			expect(evaluate('={{ $json.text.removeMarkdown() }}', [{ text }])).toEqual(expected);
+		});
+
 		test('.toLowerCase should work correctly on a string', () => {
 			expect(evaluate('={{ "TEST".toLowerCase() }}')).toEqual('test');
 		});
