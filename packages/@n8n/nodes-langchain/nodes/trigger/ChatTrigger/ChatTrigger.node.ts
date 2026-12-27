@@ -43,6 +43,7 @@ import {
 	validateAuth,
 } from './GenericFunctions';
 import {
+	appendPageQuery,
 	buildChatRefreshUrl,
 	buildInnerFrameSrc,
 	CHAT_FRAME_SANDBOX,
@@ -1157,7 +1158,7 @@ export class ChatTrigger extends Node {
 					showWelcomeScreen: options.showWelcomeScreen,
 					loadPreviousSession,
 					initialMessages: initialMessagesRaw,
-					webhookUrl,
+					webhookUrl: appendPageQuery(webhookUrl, req),
 					mode,
 					instanceId,
 					authentication,
@@ -1245,6 +1246,10 @@ export class ChatTrigger extends Node {
 
 		const isMultipart = req.contentType === 'multipart/form-data';
 		const item = isMultipart ? await this.handleFormData(ctx) : { json: bodyData };
+
+		if (isPlainObject(item.json) && Object.keys(req.query).length > 0) {
+			item.json.chatQueryParameters = req.query;
+		}
 
 		// Ownership of the `user` key follows the auth mode alone. So a claimed `user` is
 		// dropped on every `n8nUserAuth` chat, regardless of what the caller sent.

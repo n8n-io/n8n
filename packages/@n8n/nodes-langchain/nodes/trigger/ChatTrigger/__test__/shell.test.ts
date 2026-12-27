@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 
 import {
+	appendPageQuery,
 	buildChatRefreshUrl,
 	buildInnerFrameSrc,
 	clearChatOAuthToken,
@@ -72,6 +73,22 @@ describe('buildInnerFrameSrc', () => {
 		const req = request({ originalUrl: '/webhook/abc/chat?n8nShellInner=1' });
 
 		expect(buildInnerFrameSrc(req)).toBe('/webhook/abc/chat?n8nShellInner=1');
+	});
+});
+
+describe('appendPageQuery', () => {
+	const webhookUrl = 'http://localhost:5678/webhook/abc/chat';
+
+	it('returns the webhook URL unchanged when the page has no query', () => {
+		expect(appendPageQuery(webhookUrl, request())).toBe(webhookUrl);
+	});
+
+	it('adds the page query without the inner-frame flag', () => {
+		const req = request({
+			originalUrl: '/webhook/abc/chat?ticketID=1234&tag=a&tag=b&n8nShellInner=1',
+		});
+
+		expect(appendPageQuery(webhookUrl, req)).toBe(`${webhookUrl}?ticketID=1234&tag=a&tag=b`);
 	});
 });
 

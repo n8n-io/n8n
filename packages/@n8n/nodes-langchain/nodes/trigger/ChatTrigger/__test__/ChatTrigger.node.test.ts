@@ -76,6 +76,7 @@ describe('ChatTrigger Node', () => {
 		} as unknown as Request['socket'];
 
 		mockRequest.contentType = undefined;
+		mockRequest.query = {};
 		mockContext.customData = mock<IWebhookFunctions['customData']>();
 		mockContext.getTestWebhookUser = getTestWebhookUser;
 
@@ -361,6 +362,31 @@ describe('ChatTrigger Node', () => {
 			expect(result).toEqual({
 				webhookResponse: { status: 200 },
 				workflowData: expect.any(Array),
+			});
+		});
+
+		it('outputs the query parameters of the request', async () => {
+			mockRequest.query = { ticketID: '1234' };
+			mockContext.getBodyData.mockReturnValue({ chatInput: 'Hello' });
+
+			const result = await chatTrigger.webhook(mockContext);
+
+			expect(result.workflowData?.[0][0].json).toEqual({
+				chatInput: 'Hello',
+				chatQueryParameters: { ticketID: '1234' },
+			});
+		});
+
+		it('outputs the query parameters of a message with files', async () => {
+			mockRequest.contentType = 'multipart/form-data';
+			mockRequest.body = { data: { chatInput: 'Hello' }, files: {} };
+			mockRequest.query = { ticketID: '1234' };
+
+			const result = await chatTrigger.webhook(mockContext);
+
+			expect(result.workflowData?.[0][0].json).toEqual({
+				chatInput: 'Hello',
+				chatQueryParameters: { ticketID: '1234' },
 			});
 		});
 
@@ -1153,6 +1179,16 @@ describe('ChatTrigger Node', () => {
 				expect.anything(),
 			);
 			expect(renderedPage()).toContain('createChat');
+		});
+
+		it('passes the page query to the chat webhook URL', async () => {
+			mockRequest.originalUrl = '/webhook/abc/chat?ticketID=1234';
+
+			await renderSetupPage('none');
+
+			expect(renderedPage()).toContain(
+				'webhookUrl: "http://localhost:5678/webhook/abc/chat?ticketID=1234"',
+			);
 		});
 
 		it('renders the author chat for the frame own request', async () => {

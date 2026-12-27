@@ -456,6 +456,39 @@ describe('establishChatSessionIdentity', () => {
 		});
 	});
 
+	it('keeps the page query across the AS redirect', async () => {
+		mockContext.getRequestObject.mockReturnValueOnce({
+			query: { ticketID: '1234' },
+			headers: {},
+			originalUrl: '/webhook/abc/chat?ticketID=1234',
+		} as never);
+		mockContext.beginN8nOAuth2Flow.mockResolvedValue('https://as.example.com/authorize');
+
+		await establishChatSessionIdentity(mockContext, resourceUrl);
+
+		const metadata = { query: 'ticketID=1234' };
+		expect(mockContext.beginN8nOAuth2Flow).toHaveBeenCalledWith(resourceUrl, metadata);
+
+		mockContext.getRequestObject.mockReturnValue({
+			query: { code: 'auth-code', state: 'flow-state' },
+			headers: {},
+			originalUrl: '/webhook/abc/chat?code=auth-code&state=flow-state',
+		} as never);
+		mockContext.completeN8nOAuth2Flow.mockResolvedValue({
+			valid: true,
+			token: 'as-token',
+			expiresIn: 3600,
+			user,
+			metadata,
+		});
+
+		await establishChatSessionIdentity(mockContext, resourceUrl);
+
+		expect(mockContext.getResponseObject().writeHead).toHaveBeenLastCalledWith(302, {
+			Location: '/webhook/abc/chat?ticketID=1234',
+		});
+	});
+
 	it('sets no refresh cookie when the issuer granted no refresh token', async () => {
 		mockContext.getRequestObject.mockReturnValue({
 			query: { code: 'auth-code', state: 'flow-state' },

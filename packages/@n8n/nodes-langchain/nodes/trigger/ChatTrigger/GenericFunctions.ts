@@ -215,7 +215,10 @@ export async function establishChatSessionIdentity(
 					setChatRefreshToken(res, req, resourceUrl, result.refreshToken);
 				}
 				const redirectPath = req.originalUrl.split('?')[0];
-				res.writeHead(302, { Location: redirectPath });
+				const pageQuery = result.metadata?.query;
+				res.writeHead(302, {
+					Location: pageQuery ? `${redirectPath}?${pageQuery}` : redirectPath,
+				});
 				res.end();
 				return null;
 			}
@@ -277,8 +280,15 @@ export async function establishChatSessionIdentity(
 		}
 	}
 
+	// The AS redirects back to the bare resource URL, so keep the page query with the flow.
+	// A failed callback carries `code`/`state` instead of the page query.
+	const isCallback = typeof code === 'string' && typeof state === 'string';
+	const pageQuery = isCallback ? '' : req.originalUrl.split('?').slice(1).join('?');
+
 	try {
-		const authorizationUrl = await context.beginN8nOAuth2Flow(resourceUrl);
+		const authorizationUrl = pageQuery
+			? await context.beginN8nOAuth2Flow(resourceUrl, { query: pageQuery })
+			: await context.beginN8nOAuth2Flow(resourceUrl);
 		res.writeHead(302, { Location: authorizationUrl });
 		res.end();
 	} catch (error) {
