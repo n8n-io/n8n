@@ -1,0 +1,32 @@
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  h_8a472ace01776f 3985-3988,3996,4188,4197
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentTestRunEmptyState.vue
+  h_8a472ace01776f 28-29,123-132
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatSafeTesting.test.ts
+  h_8a472ace01776f 283-322,324-327
+  h_8a472ace01776f 323,328-329
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTestRunEmptyState.test.ts
+  h_8a472ace01776f 68-82
+packages/frontend/editor-ui/src/features/agents/components/AgentTestChatPage.vue
+  h_8a472ace01776f 180,187
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_8a472ace01776f 12188
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  h_8a472ace01776f 333-337,2107-2109,2676-2680,2707-2711
+  h_8a472ace01776f 2134-2137
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentToolCallRouteList.test.ts
+  h_8a472ace01776f 232-243
+packages/frontend/editor-ui/src/features/agents/components/AgentToolCallRouteRow.vue
+  h_8a472ace01776f 42-45,133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6230bbf3984ebea087adc1fe2619ac8420400388",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
