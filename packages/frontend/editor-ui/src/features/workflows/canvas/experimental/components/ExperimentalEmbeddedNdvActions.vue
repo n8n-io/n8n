@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { useI18n } from '@n8n/i18n';
 import { N8nIconButton } from '@n8n/design-system';
 
 defineProps<{ isExpanded: boolean }>();
 
 const emit = defineEmits<{ openNdv: []; toggleExpand: [] }>();
+
+const i18n = useI18n();
 </script>
 
 <template>
@@ -13,7 +16,7 @@ const emit = defineEmits<{ openNdv: []; toggleExpand: [] }>();
 			icon="expand"
 			size="xsmall"
 			icon-size="small"
-			aria-label="Open..."
+			:aria-label="i18n.baseText('ndv.embeddedActions.openNdv')"
 			@click.stop="emit('openNdv')"
 		/>
 		<N8nIconButton
@@ -21,7 +24,7 @@ const emit = defineEmits<{ openNdv: []; toggleExpand: [] }>();
 			:icon="isExpanded ? 'chevron-down' : 'chevron-up'"
 			size="xsmall"
 			icon-size="medium"
-			aria-label="Toggle expand"
+			:aria-label="i18n.baseText('ndv.embeddedActions.toggleExpand')"
 			@click.stop="emit('toggleExpand')"
 		/>
 	</div>
