@@ -6,8 +6,14 @@ import {
 	WORKFLOW_ACTIVATION_CONFLICTING_WEBHOOK_MODAL_KEY,
 } from '@/app/constants';
 
+import { afterEach } from 'vitest';
+import { i18nInstance, setLanguage } from '@n8n/i18n';
 import { waitFor } from '@testing-library/vue';
 import { CHAT_TRIGGER_NODE_TYPE, FORM_TRIGGER_NODE_TYPE, WEBHOOK_NODE_TYPE } from 'n8n-workflow';
+
+afterEach(() => {
+	setLanguage('en');
+});
 
 vi.mock('@n8n/stores/useRootStore', () => {
 	return {
@@ -151,5 +157,47 @@ describe('WorkflowActivationConflictingWebhookModal', () => {
 		expect(wrapper.getByTestId('conflicting-webhook-path')).toHaveTextContent(
 			'http://webhook-base/123/webhook',
 		);
+	});
+
+	it('should render the modal in the selected language', async () => {
+		i18nInstance.global.setLocaleMessage('de', {
+			...i18nInstance.global.getLocaleMessage('en'),
+			'workflowActivator.conflictingWebhook.title': 'Konflikt: {triggerType} Pfad',
+			'workflowActivator.conflictingWebhook.callout':
+				"Ein {triggerType} '{node}' im Workflow '{workflowName}' nutzt einen widersprüchlichen URL-Pfad, daher kann dieser Workflow nicht aktiviert werden",
+			'workflowActivator.conflictingWebhook.deactivatePrefix': 'Du kannst deaktivieren',
+			'workflowActivator.conflictingWebhook.done': 'Fertig',
+			'workflowActivator.conflictingWebhook.triggerType.webhook.title': 'Webhook',
+			'workflowActivator.conflictingWebhook.triggerType.webhook.callout': 'Webhook-Trigger',
+			'workflowActivator.conflictingWebhook.suggestion.default':
+				'und diesen aktivieren oder den folgenden URL-Pfad in einem der Workflows anpassen:',
+		});
+		setLanguage('de');
+
+		const props = {
+			modalName: WORKFLOW_ACTIVATION_CONFLICTING_WEBHOOK_MODAL_KEY,
+			data: {
+				triggerName: 'Trigger in this workflow',
+				workflowName: 'Test Workflow',
+				triggerType: WEBHOOK_NODE_TYPE,
+				workflowId: '123',
+				webhookPath: 'webhook-path',
+				method: 'GET',
+				node: 'Node in workflow',
+			},
+		};
+
+		const wrapper = renderComponent({ props });
+		await waitFor(() => {
+			expect(wrapper.queryByTestId('conflicting-webhook-callout')).toBeInTheDocument();
+		});
+
+		expect(wrapper.getByTestId('conflicting-webhook-callout')).toHaveTextContent(
+			"Ein Webhook-Trigger 'Node in workflow' im Workflow 'Test Workflow' nutzt einen widersprüchlichen URL-Pfad, daher kann dieser Workflow nicht aktiviert werden",
+		);
+		expect(wrapper.getByTestId('conflicting-webhook-suggestion')).toHaveTextContent(
+			'und diesen aktivieren oder den folgenden URL-Pfad in einem der Workflows anpassen:',
+		);
+		expect(wrapper.getByTestId('close-button')).toHaveTextContent('Fertig');
 	});
 });
