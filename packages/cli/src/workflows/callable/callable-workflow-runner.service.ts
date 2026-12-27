@@ -309,7 +309,19 @@ export class CallableWorkflowRunner {
 		const started = { executionId, finished, trigger: trigger.triggerType };
 
 		const run = await this.waitForRun(executionId, options.waitMs);
-		if (run === 'running' || run === 'canceled') return { status: run, ...started };
+		if (run === 'running') return { status: run, ...started };
+		if (run === 'canceled') {
+			// The engine of this process writes each finished node run to this object. It stays empty
+			// in queue mode. The node that ran at the stop has no finished run, so it is not here.
+			const finishedRuns = runData.executionData?.resultData.runData ?? {};
+			return {
+				status: run,
+				...started,
+				...(options.collectTrace && {
+					nodeRuns: collectNodeRuns(finishedRuns, workflow.nodes),
+				}),
+			};
+		}
 
 		if (capturedResponseSettled && capturedRead === undefined) {
 			// Flush an already-resolved response microtask without blocking when no response was sent.

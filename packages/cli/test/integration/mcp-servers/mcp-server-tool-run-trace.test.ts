@@ -29,6 +29,7 @@ import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import { LocalAuthorizationServer } from '@n8n/inbound-auth';
 import { DataSource } from '@n8n/typeorm';
+import { ErrorReporter, getErrorTrace, type ErrorTrace } from 'n8n-core';
 import { ProxyTracerProvider, SpanStatusCode, trace } from '@opentelemetry/api';
 import type { ReadableSpan } from '@opentelemetry/sdk-trace-base';
 import { ExecuteWorkflowTrigger } from 'n8n-nodes-base/nodes/ExecuteWorkflow/ExecuteWorkflowTrigger/ExecuteWorkflowTrigger.node';
@@ -40,7 +41,9 @@ import {
 	type INodeExecutionData,
 	type INodeType,
 	type INodeTypeDescription,
+	type IWorkflowSettings,
 } from 'n8n-workflow';
+import { AsyncResource } from 'node:async_hooks';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { v7 as uuidv7 } from 'uuid';
@@ -54,7 +57,7 @@ import { OtelTestProvider } from '@/modules/otel/__tests__/support/otel-test-pro
 import { OtelConfig } from '@/modules/otel/otel.config';
 import { JobProcessor } from '@/scaling/job-processor';
 import { ScalingService } from '@/scaling/scaling.service';
-import type { Job, JobData } from '@/scaling/scaling.types';
+import type { Job, JobData, JobFinishedProps, JobMessage } from '@/scaling/scaling.types';
 import { createMember } from '@test-integration/db/users';
 import { initBinaryDataService, initNodeTypes, setupTestServer } from '@test-integration/utils';
 
@@ -71,6 +74,8 @@ const CLIENT_ID = 'claude-code-client';
 const TOOL_NAME = 'get_pipeline_summary';
 const SECRET = 'maya@example.com';
 const SLOW_MS = 150;
+/** Longer than the shortest workflow timeout, which is one second. */
+const HANG_MS = 2_000;
 /** More node runs than the 200 that keep a span. */
 const LOOP_RUNS = 230;
 const SLOW_LOOP_RUN = 40;
@@ -103,6 +108,9 @@ class BehaviorNode implements INodeType {
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const behavior = this.getNodeParameter('behavior', 0);
 		if (behavior === 'slow') await sleep(SLOW_MS);
+		if (behavior === 'hang') await sleep(HANG_MS);
+		if (behavior === 'crash') throw new Error('Unexpected state');
+		if (behavior === 'return-error') return [[{ json: { error: `No access for ${SECRET}` } }]];
 		if (behavior === 'fail') throw new UserError(`No access for ${SECRET}`);
 		if (behavior === 'loop') {
 			const run = this.getInputData()[0].json.run;
@@ -230,7 +238,11 @@ afterAll(async () => {
 	delete process.env.N8N_OTEL_TRACES_PRODUCTION_ONLY;
 });
 
-async function createWorkflowTool(workflowData: { nodes: INode[]; connections: IConnections }) {
+async function createWorkflowTool(workflowData: {
+	nodes: INode[];
+	connections: IConnections;
+	settings?: IWorkflowSettings;
+}) {
 	const workflow = await createActiveWorkflow({ name: 'Pipeline', ...workflowData }, project);
 	await createMcpServerTool({
 		id: uuidv7(),
@@ -319,6 +331,8 @@ async function expectSlowAndFailedNodes() {
 	expect(failed.status.code).toBe(SpanStatusCode.ERROR);
 	expect(failed.attributes['n8n.node.type']).toBe('n8n-nodes-base.behaviorTestNode');
 	expect(failed.attributes['error.type']).toEqual(expect.any(String));
+	expect(failed.attributes['error.message']).toContain('No access for');
+	expect(slow.attributes).not.toHaveProperty('error.message');
 
 	expect(tool.attributes['n8n.execution.id']).toBe(workflow.attributes['n8n.execution.id']);
 	expect(tool.links.map(({ context }) => context.traceId)).toEqual([
@@ -338,6 +352,34 @@ async function expectSlowAndFailedNodes() {
 	expect(JSON.stringify(withoutToolContent)).not.toContain(SECRET);
 }
 
+/** A worker is another process, so it does not get the async context of the call. */
+const workerProcess = new AsyncResource('worker');
+
+/** Stands in for Redis. The real job processor of a worker runs the job. */
+function useQueueWorker() {
+	Container.get(ExecutionsConfig).mode = 'queue';
+	const queue = mockInstance(ScalingService);
+	const results = new Map<string, JobFinishedProps>();
+	queue.addJob.mockImplementation(async (data: JobData) =>
+		Object.assign(mock<Job>(), {
+			id: `job-${data.executionId}`,
+			data,
+			progress: vi.fn(async (message: JobMessage) => {
+				if (message.kind === 'job-finished' && message.version === 2) {
+					results.set(message.executionId, message);
+				}
+			}),
+		}),
+	);
+	queue.waitForJob.mockImplementation(async (job) => {
+		await workerProcess.runInAsyncScope(
+			async () => await Container.get(JobProcessor).processJob(job),
+		);
+	});
+	queue.popJobResult.mockImplementation((job) => results.get(job.data.executionId));
+	return queue;
+}
+
 describe('What ran behind a tool call', () => {
 	it('names the slow node and the failed node of a workflow', async () => {
 		await createWorkflowTool(SLOW_AND_FAILED);
@@ -353,21 +395,92 @@ describe('What ran behind a tool call', () => {
 
 	it('names the slow node and the failed node of a run on a queue worker', async () => {
 		await createWorkflowTool(SLOW_AND_FAILED);
-		Container.get(ExecutionsConfig).mode = 'queue';
-		// Stands in for Redis. The real job processor of a worker runs the job.
-		const queue = mockInstance(ScalingService);
-		queue.addJob.mockImplementation(async (data: JobData) =>
-			Object.assign(mock<Job>(), { id: `job-${data.executionId}`, data, progress: vi.fn() }),
-		);
-		queue.waitForJob.mockImplementation(async (job) => {
-			await Container.get(JobProcessor).processJob(job);
-		});
-		queue.popJobResult.mockReturnValue(undefined);
+		const queue = useQueueWorker();
 
 		await callTool();
 
 		expect(queue.addJob).toHaveBeenCalledTimes(1);
 		await expectSlowAndFailedNodes();
+	});
+
+	it('shows the error of a node that returns it and continues', async () => {
+		await createWorkflowTool({
+			nodes: [
+				TRIGGER,
+				{ ...node('Optional update', 'return-error'), onError: 'continueRegularOutput' },
+				node('Last', ''),
+			],
+			connections: connect('Start', 'Optional update', 'Last'),
+		});
+
+		const result = await callTool();
+
+		expect(result.isError).not.toBe(true);
+		const { nodeRuns } = await toolTrace();
+		expect(nodeRuns.map(({ status }) => status.code)).toEqual([
+			SpanStatusCode.UNSET,
+			SpanStatusCode.ERROR,
+			SpanStatusCode.UNSET,
+		]);
+		expect(nodeRuns[1].attributes['error.message']).toBe('No access for [REDACTED]');
+	});
+
+	it('names the nodes that finished before the workflow timeout', async () => {
+		await createWorkflowTool({
+			nodes: [TRIGGER, node('Slow lookup', 'slow'), node('Hanging', 'hang')],
+			connections: connect('Start', 'Slow lookup', 'Hanging'),
+			settings: { executionTimeout: 1 },
+		});
+
+		await callTool();
+
+		const { nodeRuns } = await toolTrace();
+		expect(nodeRuns.map(({ attributes }) => attributes['n8n.node.name'])).toEqual([
+			'Start',
+			'Slow lookup',
+		]);
+	});
+
+	it.each(['regular', 'queue'] as const)(
+		'links to the workflow trace when n8n does not save the run in %s mode',
+		async (mode) => {
+			await createWorkflowTool({
+				nodes: [TRIGGER, node('Last', '')],
+				connections: connect('Start', 'Last'),
+				settings: { saveDataSuccessExecution: 'none' },
+			});
+			if (mode === 'queue') useQueueWorker();
+
+			await callTool();
+
+			const { tool } = await toolTrace();
+			const workflow = await workflowRoot();
+			expect(tool.links.map(({ context }) => context.traceId)).toEqual([
+				workflow.spanContext().traceId,
+			]);
+		},
+	);
+
+	it('links an error that a queue worker reports to the trace of the call', async () => {
+		await createWorkflowTool({
+			nodes: [TRIGGER, node('Crash', 'crash')],
+			connections: connect('Start', 'Crash'),
+		});
+		useQueueWorker();
+		const errorTraces: Array<ErrorTrace | undefined> = [];
+		vi.spyOn(Container.get(ErrorReporter), 'error').mockImplementation(() => {
+			const errorTrace = getErrorTrace();
+			errorTrace?.onError?.();
+			errorTraces.push(errorTrace);
+		});
+
+		await callTool();
+
+		const { tool } = await toolTrace();
+		expect(errorTraces).toHaveLength(1);
+		expect(errorTraces[0]?.traceId).toBe(tool.spanContext().traceId);
+		const marked = spans().filter(({ attributes }) => attributes[MCP_ATTR.ERROR_REPORTED]);
+		expect(marked.map((span) => span.spanContext().traceId)).toEqual([errorTraces[0]?.traceId]);
 	});
 
 	it('keeps the slowest and the failed node run of a loop that is over the span limit', async () => {

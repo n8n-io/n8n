@@ -3,7 +3,6 @@ import {
 	type McpServerToolField,
 	type McpServerToolFieldType,
 } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
 import {
 	WorkflowToolPort,
 	type WorkflowToolCheck,
@@ -16,20 +15,18 @@ import {
 	type WorkflowToolRunResult,
 } from '@n8n/backend-module-mcp-servers';
 import {
-	ExecutionRepository,
 	type OperationContext,
 	SharedWorkflowRepository,
 	type User,
 	WorkflowRepository,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
-import type { SpanContext } from '@opentelemetry/api';
 import { parseTraceParent } from '@opentelemetry/core';
 import type { INodeExecutionData } from 'n8n-workflow';
 
 import { ExecutionService } from '@/executions/execution.service';
+import { listenToWorkflowTrace } from '@/observability/workflow-trace-listener';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-loader.service';
 import { collectResultItems } from '@/workflows/callable/callable-workflow-result';
@@ -112,8 +109,6 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly workflowLoader: CallableWorkflowLoader,
 		private readonly executionService: ExecutionService,
-		private readonly executionRepository: ExecutionRepository,
-		private readonly logger: Logger,
 	) {
 		super();
 	}
@@ -282,40 +277,29 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		input: unknown,
 		options: WorkflowToolRunOptions,
 	): Promise<WorkflowToolRunResult> {
-		const result = await this.runner.run(projectId, workflowId, input, {
-			...options,
-			supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
-		});
+		const run = async () =>
+			await this.runner.run(projectId, workflowId, input, {
+				...options,
+				supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+			});
+		// A sub-workflow also starts inside the run, so keep the trace of each execution.
+		const traceparents = new Map<string, string>();
+		const result = options.collectTrace
+			? await listenToWorkflowTrace((id, traceparent) => traceparents.set(id, traceparent), run)
+			: await run();
 		if ('executionId' in result) {
 			if (!options.collectTrace) return result;
-			return { ...result, spanContext: await this.workflowSpanContext(result.executionId) };
+			const traceparent = traceparents.get(result.executionId);
+			return {
+				...result,
+				spanContext: (traceparent && parseTraceParent(traceparent)) || undefined,
+			};
 		}
 		if (result.status !== 'refused') return result;
 		return {
 			status: 'refused',
 			reason: await this.classifyRefusal(projectId, workflowId, result.reason),
 		};
-	}
-
-	/**
-	 * Reads the trace from the database, because in queue mode a worker starts it. An execution that
-	 * n8n does not save, or a customer that does not trace workflows, gives no trace.
-	 */
-	private async workflowSpanContext(executionId: string): Promise<SpanContext | undefined> {
-		try {
-			const execution = await this.executionRepository.findOne({
-				where: { id: executionId },
-				select: ['id', 'tracingContext'],
-			});
-			const traceparent = execution?.tracingContext?.traceparent;
-			return (traceparent && parseTraceParent(traceparent)) || undefined;
-		} catch (error) {
-			this.logger.warn('Could not read the trace of a workflow for the trace of a tool call', {
-				executionId,
-				error: ensureError(error).message,
-			});
-			return undefined;
-		}
 	}
 
 	private async classifyRefusal(
