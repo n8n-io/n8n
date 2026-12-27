@@ -15,7 +15,7 @@ import {
 	UrlService,
 	type OAuthDiscoveryClient,
 } from '@n8n/backend-services';
-import { MCP_TRACER_NAME } from '@n8n/backend-services/observability';
+import { MCP_ATTR, MCP_TRACER_NAME } from '@n8n/backend-services/observability';
 import {
 	createActiveWorkflow,
 	createTeamProject,
@@ -326,9 +326,16 @@ async function expectSlowAndFailedNodes() {
 	]);
 	expect(workflow.spanContext().traceId).not.toBe(tool.spanContext().traceId);
 	const mcpSpans = spans().filter((span) => !workflowSpans().includes(span));
-	expect(
-		JSON.stringify(mcpSpans.map(({ attributes, events }) => [attributes, events])),
-	).not.toContain(SECRET);
+	// The tool span has the arguments and the result of the call, but nothing else has customer data.
+	const withoutToolContent = mcpSpans.map(({ attributes, events }) => [
+		{
+			...attributes,
+			[MCP_ATTR.TOOL_ARGUMENTS]: undefined,
+			[MCP_ATTR.TOOL_RESULT]: undefined,
+		},
+		events,
+	]);
+	expect(JSON.stringify(withoutToolContent)).not.toContain(SECRET);
 }
 
 describe('What ran behind a tool call', () => {

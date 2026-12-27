@@ -32,6 +32,7 @@ const KNOWN_MCP_METHODS: ReadonlySet<string> = new Set([
 	'skills/list',
 	'skills/get',
 	'server/discover',
+	'subscriptions/listen',
 	'notifications/cancelled',
 	'logging/setLevel',
 	'completion/complete',

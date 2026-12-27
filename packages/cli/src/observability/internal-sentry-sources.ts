@@ -11,6 +11,8 @@ import type { FinishedTrace, InternalSentrySource } from './internal-sentry-rout
 import { MCP_TRACER_NAME } from './tracer-names';
 
 const TOOL_CALL_METHOD = 'tools/call';
+/** Opens a stream for notifications, which stays open until the client closes it. */
+const NOTIFICATION_STREAM_METHOD = 'subscriptions/listen';
 
 const SLOW_TOOL_CALL_MS = 5000;
 const SLOW_REQUEST_MS = 1000;
@@ -19,9 +21,14 @@ const MCP_SAMPLE_RATIO = 0.05;
 const mcpSampler = new TraceIdRatioBasedSampler(MCP_SAMPLE_RATIO);
 
 function slowLimitMs({ attributes }: ReadableSpan): number {
-	return attributes[MCP_ATTR.METHOD_NAME] === TOOL_CALL_METHOD
-		? SLOW_TOOL_CALL_MS
-		: SLOW_REQUEST_MS;
+	switch (attributes[MCP_ATTR.METHOD_NAME]) {
+		case TOOL_CALL_METHOD:
+			return SLOW_TOOL_CALL_MS;
+		case NOTIFICATION_STREAM_METHOD:
+			return Infinity;
+		default:
+			return SLOW_REQUEST_MS;
+	}
 }
 
 function keepMcpTrace({ root, spans }: FinishedTrace): boolean {
