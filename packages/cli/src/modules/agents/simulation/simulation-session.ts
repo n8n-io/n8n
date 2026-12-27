@@ -530,15 +530,18 @@ export class SimulationSession {
 			...(delegateCallId ? { subAgent: true } : {}),
 			...(cause ? { cause: scrubSecretsInText(cause) } : {}),
 		});
-		if (toolCallId) {
-			// After the call, the tool already ran in the simulation, so its route stays.
-			const ran = stage === 'after' ? this.decisions.get(toolCallId) : undefined;
-			this.recordDecision(
-				toolCallId,
-				ran
-					? { ...ran, detail: ran.detail ? `${ran.detail} ${detail}` : detail }
-					: blocked(reason, detail),
-			);
+		if (toolCallId && stage === 'before') {
+			this.recordDecision(toolCallId, blocked(reason, detail));
+		} else if (toolCallId) {
+			// The tool already ran, so the call is not blocked and keeps its route. A local tool, or a
+			// tool that sent no request, has no route.
+			const ran = this.decisions.get(toolCallId);
+			if (ran) {
+				this.recordDecision(toolCallId, {
+					...ran,
+					detail: ran.detail ? `${ran.detail} ${detail}` : detail,
+				});
+			}
 		}
 		Container.get(Logger).warn('[SafeTesting] A guardrail check could not run in a test chat', {
 			testChatId: this.testChatId,
