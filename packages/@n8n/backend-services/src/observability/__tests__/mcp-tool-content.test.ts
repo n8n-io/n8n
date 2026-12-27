@@ -37,6 +37,10 @@ describe('toToolContent', () => {
 			`{"password":"${SECRET}","x":"${'x'.repeat(1_000_000)}"}`,
 		],
 		[
+			'JSON text that is too long to parse, with a character code in the name',
+			`{"pass\\u0077ord":"${SECRET}","x":"${'x'.repeat(1_000_000)}"}`,
+		],
+		[
 			'JSON in JSON text that is too long to parse',
 			JSON.stringify({ body: JSON.stringify({ password: SECRET }), x: 'x'.repeat(1_000_000) }),
 		],
@@ -77,6 +81,14 @@ describe('toToolContent', () => {
 
 	it('keeps the fields next to a removed secret in cut JSON', () => {
 		expect(toToolContent('{"password": "x", "owner": "maya", "a')).toContain('maya');
+	});
+
+	it('gives only the length of JSON that is too long to parse', () => {
+		const text = JSON.stringify({ owner: 'maya', x: 'x'.repeat(1_000_000) });
+
+		expect(toToolContent({ text, page: 2 })).toBe(
+			'{"text":"[REDACTED]… [cut, 1000023 characters in total]","page":2}',
+		);
 	});
 
 	it('keeps the text before JSON that it cannot check', () => {
@@ -186,6 +198,19 @@ describe('toToolContent', () => {
 		const text = toToolContent({ large: [large, large], id: 7, late: { password: SECRET } })!;
 
 		expect(JSON.parse(text)).toMatchObject({ id: 7, late: expect.stringContaining('[cut') });
+		expect(text).not.toContain(SECRET);
+	});
+
+	it('leaves out JSON text that is longer than what the filter can still read', () => {
+		const large = JSON.stringify('x'.repeat(990_000));
+		const late = `{"pass\\u0077ord":"${SECRET}","x":"${'x'.repeat(3_000)}"}`;
+
+		const text = toToolContent({ large, late, id: 7 })!;
+
+		expect(JSON.parse(text)).toMatchObject({
+			id: 7,
+			late: `[REDACTED]… [cut, ${late.length} characters in total]`,
+		});
 		expect(text).not.toContain(SECRET);
 	});
 

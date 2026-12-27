@@ -8,12 +8,12 @@ export const MAX_TOOL_CONTENT_LENGTH = 8_000;
 /** When the content is too long, each text keeps at least this length. */
 const MIN_TEXT_LENGTH = 200;
 
-/** Longer JSON text is not parsed, because that blocks the process. */
-const MAX_PARSED_TEXT_LENGTH = 1_000_000;
-
 const MAX_DEPTH = 20;
 
-/** The filter reads this much content of one value and leaves out the rest, so it cannot block n8n. */
+/**
+ * The filter reads this much content of one value, so it cannot block n8n. It leaves out the rest,
+ * also JSON text that is longer than what remains.
+ */
 const MAX_FILTERED_LENGTH = 1_000_000;
 const NOT_FILTERED = '… [cut, too much content]';
 
@@ -97,8 +97,7 @@ function toJson(
 	});
 }
 
-function parseJsonContainer(text: string): unknown {
-	if (text.length > MAX_PARSED_TEXT_LENGTH || !/^\s*["{[]/.test(text)) return undefined;
+function parseJson(text: string): unknown {
 	try {
 		return JSON.parse(text);
 	} catch {
@@ -128,8 +127,13 @@ function removeEscapedJson(text: string): string {
 }
 
 function removeSecretsFromText(text: string, depth: number, budget: Budget): SafeText {
-	const parsed = text.length <= budget.left ? parseJsonContainer(text) : undefined;
-	budget.left -= Math.min(text.length, parsed === undefined ? MAX_TOOL_CONTENT_LENGTH : Infinity);
+	const looksLikeJson = /^\s*["{[]/.test(text);
+	if (looksLikeJson && text.length > budget.left) {
+		return new SafeText(DEFAULT_PLACEHOLDER, text.length, false);
+	}
+
+	const parsed = looksLikeJson ? parseJson(text) : undefined;
+	budget.left -= looksLikeJson ? text.length : Math.min(text.length, MAX_TOOL_CONTENT_LENGTH);
 	if (parsed !== undefined) {
 		const safeContent = removeSecrets(parsed, depth + 1, budget);
 		const json = toJson(safeContent, MAX_TOOL_CONTENT_LENGTH) ?? '';
