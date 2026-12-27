@@ -249,12 +249,11 @@ describe('SimulationSessionService', () => {
 			turn.abort();
 
 			await expect(opening).rejects.toBe(turn.signal.reason);
+			await service.keepUnstartedTestChat(openInput);
 			// Without the marker, the next message would find a finished turn and refuse to run a test.
-			expect(threadRepository.markTestChat).toHaveBeenCalledWith(
-				'chat-1',
-				{ simulator: 'llm-mock' },
-				false,
-			);
+			expect(threadRepository.markTestChat).toHaveBeenCalledWith('chat-1', {
+				simulator: 'llm-mock',
+			});
 			expect(telemetry.track).toHaveBeenCalledTimes(1);
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_STARTED,
@@ -275,6 +274,21 @@ describe('SimulationSessionService', () => {
 			const next = await service.openForDraftRun(openInput);
 			expect(next?.worldId).toBe('world-1');
 			expect(vi.mocked(backend.openWorld).mock.lastCall?.[0]).not.toHaveProperty('lostWorld');
+		});
+
+		it('ends a turn without a thread as a normal stop, and keeps no session', async () => {
+			const backend = hangingBackend();
+			const { service, threadRepository } = setup({ backend });
+			threadRepository.markTestChat.mockResolvedValue(undefined);
+			const turn = new AbortController();
+
+			const opening = service.openForDraftRun({ ...openInput, signal: turn.signal });
+			await vi.waitFor(() => expect(backend.openWorld).toHaveBeenCalled());
+			turn.abort();
+
+			await expect(opening).rejects.toBe(turn.signal.reason);
+			await service.keepUnstartedTestChat(openInput);
+			expect(await service.getSession(openInput)).toBeUndefined();
 		});
 
 		it('does not stop another turn of the chat that waits for the same world', async () => {

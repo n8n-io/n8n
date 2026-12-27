@@ -709,7 +709,14 @@ export class SimulationSessionService {
 				});
 			} catch (error) {
 				if (input.signal?.aborted) {
-					await this.keepStoppedTestChat(input, choice, capabilities, { marked, generation });
+					// `keepUnstartedTestChat` marks a new test chat from this session, without a world.
+					if (!marked && !worldless) {
+						this.cacheSession(
+							input,
+							{ world: undefined, capabilities },
+							{ marked, choice, createdAt: Date.now(), firstMessage: input.message, generation },
+						);
+					}
 					throw new OpenStoppedError('The turn stopped before its test world opened.');
 				}
 				unavailableDetail =
@@ -755,25 +762,6 @@ export class SimulationSessionService {
 				...(!world && lostWorld ? { lostWorld } : {}),
 			},
 		);
-	}
-
-	/**
-	 * The stopped turn stays in the chat as a finished one, and a chat with a finished turn and no
-	 * marker runs live. So a new test chat is marked here, without a world. The next turn opens one.
-	 */
-	private async keepStoppedTestChat(
-		input: OpenSimulationInput,
-		choice: TestChatSimulatorChoice,
-		capabilities: ToolTestCapability[],
-		{ marked, generation }: { marked: boolean; generation: number | undefined },
-	): Promise<void> {
-		if (marked) return;
-		const session = this.cacheSession(
-			input,
-			{ world: undefined, capabilities },
-			{ marked, choice, createdAt: Date.now(), firstMessage: input.message, generation },
-		);
-		await session.markTestChat();
 	}
 
 	private cacheSession(
