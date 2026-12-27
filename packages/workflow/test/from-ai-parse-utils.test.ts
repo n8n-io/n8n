@@ -151,6 +151,17 @@ describe('JSON Type Parsing via generateZodSchema', () => {
 		expect(schema._def.defaultValue()).toEqual({ key: 'defaultValue' });
 	});
 
+	it('uses a nested JSON default with escaped quotes when the tool omits the argument', () => {
+		const [arg] = extractFromAICalls(
+			'$fromAI("options", "Search settings", "json", {"tags":["a, b","say \\"hi\\""],"limit":2})',
+		);
+
+		expect(generateZodSchema(arg).parse(undefined)).toEqual({
+			tags: ['a, b', 'say "hi"'],
+			limit: 2,
+		});
+	});
+
 	it('should parse a JSON parameter with an empty default', () => {
 		const [arg] = extractFromAICalls(
 			'$fromAI("jsonEmptyDefault", "JSON parameter with empty default", "json", "{}")',
