@@ -30,5 +30,9 @@ export function createSentryMetricsSink(
 				spanContext && isSpanContextValid(spanContext) ? scopeOf(spanContext) : undefined;
 			sentry.metrics.distribution(name, value, { unit, attributes, scope });
 		},
+		count(name, { attributes }) {
+			if (!errorReporter.isSentryActive()) return;
+			sentry.metrics.count(name, 1, { attributes });
+		},
 	};
 }

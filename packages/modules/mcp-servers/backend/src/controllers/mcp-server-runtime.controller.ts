@@ -3,6 +3,7 @@ import { Logger } from '@n8n/backend-common';
 import {
 	McpObservability,
 	normalizeMcpMethod,
+	protocolVersionOf,
 	refusalOutcome,
 	responseOutcome,
 	rpcCodeOf,
@@ -97,6 +98,7 @@ export class McpServerRuntimeController {
 			httpMethod: req.method,
 			serverType: 'custom',
 			preview: target === 'preview',
+			protocolVersion: protocolVersionOf(req.body, req.headers['mcp-protocol-version']),
 		});
 		let httpStatus = 500;
 		try {

@@ -539,6 +539,8 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 					'update_server',
 					'change_url',
 					'delete_server',
+					'publish_server',
+					'unpublish_server',
 					'add_tool',
 					'update_tool',
 					'remove_tool',
@@ -547,7 +549,7 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			error_reason: z
 				.enum(['validation', 'conflict', 'not_found', 'permission', 'unexpected'])
 				.describe(
-					'Error category mapped from the error base class: validation (BadRequestError), conflict (ConflictError), not_found (NotFoundError), permission (ForbiddenError), or unexpected (any other error)',
+					'Error category mapped from the error base class: validation (BadRequestError, or UnprocessableRequestError when a broken tool blocks a publish), conflict (ConflictError), not_found (NotFoundError), permission (ForbiddenError), or unexpected (any other error)',
 				),
 			error_name: z
 				.string()

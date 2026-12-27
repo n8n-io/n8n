@@ -1,5 +1,11 @@
 import { Logger } from '@n8n/backend-common';
-import { responseOutcome, rpcCodeOf, type RpcSignals } from '@n8n/backend-services/observability';
+import {
+	clientDeclarationOf,
+	McpObservability,
+	responseOutcome,
+	rpcCodeOf,
+	type RpcSignals,
+} from '@n8n/backend-services/observability';
 import { AuthenticatedRequest } from '@n8n/db';
 import { createIpRateLimit, Get, Head, Post, RootLevelController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -49,6 +55,7 @@ export class McpController {
 		private readonly telemetry: McpConnectionTelemetry,
 		private readonly logger: Logger,
 		private readonly mcpProtectedResource: McpProtectedResource,
+		private readonly observability: McpObservability,
 	) {}
 
 	// Add CORS headers helper
@@ -169,12 +176,8 @@ export class McpController {
 		// to ensure complete isolation. A single instance would cause request ID collisions
 		// when multiple clients connect concurrently.
 		try {
-			const { servedHandshake, reportedError } = await this.handleTransportRequest(
-				req,
-				res,
-				featureFlags,
-				category,
-			);
+			const { servedHandshake, reportedError, registeredClientName } =
+				await this.handleTransportRequest(req, res, featureFlags, category);
 			if (isHandshake) {
 				// JSON-RPC errors can arrive with HTTP 200. Check the SDK result as well.
 				const unservableDiscover = category === 'discover' && !telemetryPayload.protocol_version;
@@ -187,6 +190,13 @@ export class McpController {
 						mcpReq.mcpCaller,
 					);
 				// EOF Experiment cleanup
+				if (!failed && registeredClientName !== undefined) {
+					this.observability.recordClientInitialized({
+						...clientDeclarationOf(body),
+						serverType: 'instance',
+						clientName: registeredClientName,
+					});
+				}
 				this.telemetry.trackConnection(
 					{
 						...telemetryPayload,
@@ -234,7 +244,12 @@ export class McpController {
 		res: FlushableResponse,
 		featureFlags: McpFeatureFlags,
 		category: ReturnType<typeof getRequestCategory>,
-	): Promise<{ servedHandshake: boolean; reportedError: boolean }> {
+	): Promise<{
+		servedHandshake: boolean;
+		reportedError: boolean;
+		/** Absent when nothing records the request. */
+		registeredClientName?: string;
+	}> {
 		const { createMcpHandler, isInitializeRequest, isJSONRPCErrorResponse } = await lazyImport<
 			typeof import('@modelcontextprotocol/server')
 		>(async () => await import('@modelcontextprotocol/server'));
@@ -306,6 +321,10 @@ export class McpController {
 			category === 'initialize'
 				? era === 'legacy' && isInitializeRequest(req.body)
 				: category === 'discover' && era === 'modern';
-		return { servedHandshake: !reportedError && servedHandshake, reportedError };
+		return {
+			servedHandshake: !reportedError && servedHandshake,
+			reportedError,
+			registeredClientName: tracing?.clientName,
+		};
 	}
 }

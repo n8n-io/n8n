@@ -2,6 +2,7 @@ import {
 	MCP_UNKNOWN_CLIENT_NAME,
 	McpObservability,
 	normalizeMcpMethod,
+	protocolVersionOf,
 	type McpRequestTrace,
 } from '@n8n/backend-services/observability';
 import { Container } from '@n8n/di';
@@ -35,6 +36,7 @@ export function traceMcpRequest(req: Request, res: Response, next: NextFunction)
 		httpMethod: req.method,
 		serverType: 'instance',
 		preview: false,
+		protocolVersion: protocolVersionOf(req.body, req.headers['mcp-protocol-version']),
 	});
 	if (!requestTrace.isRecording()) {
 		next();

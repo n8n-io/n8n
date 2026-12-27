@@ -36,6 +36,8 @@ export type McpServerBuilderAction =
 	| 'update_server'
 	| 'change_url'
 	| 'delete_server'
+	| 'publish_server'
+	| 'unpublish_server'
 	| 'add_tool'
 	| 'update_tool'
 	| 'remove_tool';

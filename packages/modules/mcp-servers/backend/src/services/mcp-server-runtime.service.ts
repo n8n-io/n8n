@@ -15,6 +15,8 @@ import {
 } from '@n8n/backend-services';
 import {
 	MCP_UNKNOWN_CLIENT_NAME,
+	McpObservability,
+	textBytesOf,
 	type McpRequestTrace,
 	type McpToolCallEnd,
 	type McpToolCallTrace,
@@ -197,14 +199,6 @@ export interface RuntimeSignals {
 	requestTrace?: McpRequestTrace;
 }
 
-/** The byte size of the text that goes back to the client. The text is already serialized. */
-function resultBytes(result: CallToolResult): number {
-	let bytes = 0;
-	for (const item of result.content ?? []) {
-		if (item.type === 'text') bytes += Buffer.byteLength(item.text, 'utf8');
-	}
-	return bytes;
-}
 const ERROR_MESSAGE_MAX_LENGTH = 2000;
 const UNKNOWN_CLIENT_NAME = 'Unknown client';
 
@@ -343,6 +337,7 @@ export class McpServerRuntimeService {
 		private readonly files: McpServerFilePort,
 		private readonly instanceWriteAccess: InstanceWriteAccessService,
 		private readonly projectScope: ProjectScopeService,
+		private readonly observability: McpObservability,
 	) {}
 
 	/** Checks the token and the scopes of the person for this URL of this server. */
@@ -395,6 +390,13 @@ export class McpServerRuntimeService {
 	): Promise<void> {
 		const parsed = parseInitializeParams(body);
 		if (!parsed) return;
+		if (this.observability.hasMetrics) {
+			this.observability.recordClientInitialized({
+				...parsed,
+				serverType: 'custom',
+				clientName: truncateCodePoints(await this.clientName(caller), CLIENT_NAME_MAX_LENGTH),
+			});
+		}
 		const clientName = parsed.clientName ?? (await this.clientName(caller));
 		this.events.emit('mcp-server-client-initialized', {
 			serverId: server.id,
@@ -905,7 +907,7 @@ export class McpServerRuntimeService {
 						errorReason: outcome.errorReason,
 						refusalReason: outcome.refusalReason,
 						workflowTrigger: outcome.workflowTrigger,
-						resultBytes: resultBytes(outcome.result),
+						resultBytes: textBytesOf(outcome.result),
 						result: outcome.result,
 					};
 		await this.recordAndTrackCall(server, tool, caller, preview, toolTrace, details);
@@ -1046,6 +1048,7 @@ export class McpServerRuntimeService {
 						maxRunMs: AGENT_MAX_RUN_MS,
 						...(preview && { draft: true }),
 						onHardStop: (durationMs) => {
+							this.observability.recordAgentStopped(server.id);
 							this.events.emit('mcp-server-agent-run-stopped', {
 								serverId: server.id,
 								userId: caller.userId,

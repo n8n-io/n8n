@@ -1,5 +1,6 @@
 export {
 	InternalMetrics,
+	type CountOptions,
 	type DistributionOptions,
 	type InternalMetricsSink,
 	type MetricAttributes,
@@ -13,12 +14,19 @@ export {
 export {
 	McpObservability,
 	McpRequestTrace,
+	textBytesOf,
 	type McpRequestEnd,
 	type McpRequestStart,
 	type McpToolCallEnd,
 	type McpToolCallStart,
 	type McpToolCallTrace,
 } from './observability/mcp-observability.service';
+export {
+	clientDeclarationOf,
+	isKnownMcpProtocolVersion,
+	protocolVersionOf,
+	toMcpClientVersion,
+} from './observability/mcp-client-info';
 export {
 	normalizeMcpMethod,
 	refusalOutcome,

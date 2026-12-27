@@ -5,8 +5,12 @@ import { Logger } from '@n8n/backend-common';
 import {
 	CustomMcpServersGate,
 	McpServerFilePort,
+	McpServersService,
+	McpServerToolsService,
 	OAuthClientNamePort,
+	TextDraftPort,
 	WorkflowToolPort,
+	type TextDraftResult,
 	type WorkflowToolRunResult,
 } from '@n8n/backend-module-mcp-servers';
 import {
@@ -14,6 +18,8 @@ import {
 	clearMcpServerTables,
 	createMcpServer,
 	createMcpServerTool,
+	findMcpServer,
+	findMcpServerTools,
 } from '@n8n/backend-module-mcp-servers/testing';
 import { OutboundHttp } from '@n8n/backend-network';
 import {
@@ -78,6 +84,7 @@ import { createSkill } from '@/modules/skills/testing';
 import { InternalSentryTraces } from '@/observability/internal-sentry-traces.service';
 import { OtelSdk } from '@/observability/otel-sdk';
 import { createMember } from '@test-integration/db/users';
+import { createMetricsRecorder } from '@test-integration/mcp-metrics';
 import { setupTestServer } from '@test-integration/utils';
 
 // The shared test setup mocks the Sentry SDK. These tests need the real one.
@@ -272,14 +279,235 @@ afterEach(() => {
 
 describe('Custom MCP server spans and metrics, read from memory', () => {
 	const exporter = new InMemorySpanExporter();
-	const sink = { distribution: vi.fn() };
+	const metrics = createMetricsRecorder();
 
 	beforeEach(() => {
 		exporter.reset();
-		sink.distribution.mockReset();
+		metrics.reset();
 		// Also registers a context manager, so that a test can see an active span.
 		new NodeTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }).register();
-		Container.get(InternalMetrics).setSink(sink);
+		Container.get(InternalMetrics).setSink(metrics.sink);
+	});
+
+	// Each test here sends real requests, so together they cover most ways to record a metric.
+	afterEach(() => {
+		expect(metrics.outsideSpec()).toEqual([]);
+		expect(metrics.text()).not.toContain(TOOL_NAME);
+		expect(metrics.text()).not.toContain(SECRET_INPUT);
+		expect(metrics.text()).not.toContain(SECRET_OUTPUT);
+		expect(metrics.text()).not.toContain(token);
+	});
+
+	/** The metric comes after the response, so the client can be faster. */
+	async function requestMetric(method: string) {
+		return await vi.waitFor(() => {
+			const found = metrics
+				.named('mcp.request.duration')
+				.filter(({ attributes }) => attributes['mcp.method.name'] === method);
+			expect(found).toHaveLength(1);
+			return found[0];
+		});
+	}
+
+	describe('requests and results', () => {
+		it('records the duration of each request and the size of the result', async () => {
+			mockRun().mockResolvedValue(SUCCESS);
+
+			await callTool();
+
+			expect(await requestMetric('tools/call')).toEqual({
+				name: 'mcp.request.duration',
+				value: expect.any(Number),
+				unit: 'millisecond',
+				attributes: {
+					'n8n.mcp.server.type': 'custom',
+					'mcp.method.name': 'tools/call',
+					'n8n.mcp.outcome': 'ok',
+					'mcp.protocol.version': expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+				},
+			});
+			expect((await requestMetric('initialize')).attributes).toMatchObject({
+				'n8n.mcp.outcome': 'ok',
+			});
+			expect(metrics.named('mcp.tool.result_size')).toEqual([
+				{
+					name: 'mcp.tool.result_size',
+					value: Buffer.byteLength(JSON.stringify([{ stage: SECRET_OUTPUT }])),
+					unit: 'byte',
+					attributes: { 'n8n.mcp.server.type': 'custom', 'n8n.mcp.tool.kind': 'workflow' },
+				},
+			]);
+		});
+
+		it('records the JSON-RPC error code of a request that fails', async () => {
+			await callTool('no_such_tool').catch(() => undefined);
+
+			expect((await requestMetric('tools/call')).attributes).toMatchObject({
+				'n8n.mcp.outcome': 'unknown_tool',
+				'rpc.status_code': '-32602',
+			});
+		});
+
+		it('records a refused request', async () => {
+			await postWithoutToken();
+
+			expect((await requestMetric('tools/call')).attributes).toEqual({
+				'n8n.mcp.server.type': 'custom',
+				'mcp.method.name': 'tools/call',
+				'n8n.mcp.outcome': 'no_credential',
+			});
+		});
+	});
+
+	describe('connections', () => {
+		it('records a client that connects, by its registered name', async () => {
+			const client = await connect();
+			await client.close();
+
+			await vi.waitFor(() =>
+				expect(metrics.named('mcp.client.initialized')).toEqual([
+					{
+						name: 'mcp.client.initialized',
+						attributes: {
+							'n8n.mcp.server.type': 'custom',
+							'n8n.mcp.client.name': 'Claude Code',
+							'n8n.mcp.client.version': '1.0',
+							'mcp.protocol.version': expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+							'n8n.mcp.client.capabilities': 'none',
+							'n8n.mcp.client.extensions': 'none',
+						},
+					},
+				]),
+			);
+		});
+
+		it('records the sign-in steps of a custom MCP server', () => {
+			const resourceUrl = `${Container.get(UrlService).getInstanceBaseUrl()}/mcp-servers/${slug}`;
+			const events = Container.get(EventService);
+
+			events.emit('oauth-flow-step', { step: 'token', outcome: 'ok', resourceUrl });
+			events.emit('oauth-flow-step', { step: 'token', outcome: 'error', resourceUrl });
+
+			expect(metrics.named('mcp.oauth.steps').map(({ attributes }) => attributes)).toEqual(
+				['ok', 'error'].map((outcome) => ({
+					'n8n.mcp.server.type': 'custom',
+					'n8n.mcp.oauth.step': 'token',
+					'n8n.mcp.outcome': outcome,
+				})),
+			);
+		});
+	});
+
+	describe('building', () => {
+		const actor = () => ({ userId: member.id, source: 'ui' as const });
+
+		async function draftTool() {
+			const [tool] = await findMcpServerTools(serverId);
+			return await Container.get(McpServerToolsService).draftTool(
+				member,
+				projectId,
+				serverId,
+				tool.key,
+				actor(),
+				'description',
+			);
+		}
+
+		it.each<{ outcome: string; draft: () => Promise<TextDraftResult> }>([
+			{
+				outcome: 'drafted',
+				draft: async () => ({
+					status: 'drafted',
+					text: JSON.stringify({ description: 'Shows the pipeline.' }),
+				}),
+			},
+			{ outcome: 'invalid_answer', draft: async () => ({ status: 'drafted', text: 'no JSON' }) },
+			{ outcome: 'no_credits', draft: async () => ({ status: 'no_credits' }) },
+			{ outcome: 'not_available', draft: async () => ({ status: 'not_available' }) },
+			{
+				outcome: 'model_failed',
+				draft: async () => {
+					throw new Error(SECRET_OUTPUT);
+				},
+			},
+		])('records an AI draft with the outcome $outcome', async ({ outcome, draft }) => {
+			const port = Container.get(TextDraftPort);
+			vi.spyOn(port, 'isAvailable').mockResolvedValue(true);
+			vi.spyOn(port, 'draft').mockImplementation(draft);
+
+			await draftTool().catch(() => undefined);
+
+			expect(metrics.named('mcp.draft.duration')).toEqual([
+				{
+					name: 'mcp.draft.duration',
+					value: expect.any(Number),
+					unit: 'millisecond',
+					attributes: {
+						'n8n.mcp.server.type': 'custom',
+						'n8n.mcp.outcome': outcome,
+						'n8n.mcp.draft.field': 'description',
+						'n8n.mcp.draft.stage': 'tool',
+					},
+				},
+			]);
+			// A draft without credits must not become a failed builder action either.
+			expect(metrics.named('mcp.builder.action')).toEqual([]);
+		});
+
+		const builderAction = (action: string, errorReason?: string) => ({
+			name: 'mcp.builder.action',
+			attributes: {
+				'n8n.mcp.server.type': 'custom',
+				'n8n.mcp.builder.action': action,
+				'n8n.mcp.builder.result': errorReason ? 'error' : 'success',
+				'n8n.mcp.builder.source': 'ui',
+				...(errorReason && { 'n8n.mcp.builder.error_reason': errorReason }),
+			},
+		});
+
+		it('records a publish that works, and then one that fails', async () => {
+			const servers = Container.get(McpServersService);
+			const emit = vi.spyOn(Container.get(EventService), 'emit');
+			await servers.update(projectId, serverId, { description: 'New numbers.' }, actor());
+			metrics.reset();
+			const server = await findMcpServer(serverId);
+			const publish = async (draftVersionId: string) =>
+				await servers.publish(
+					projectId,
+					serverId,
+					{ draftVersionId, versionName: 'Numbers' },
+					actor(),
+				);
+
+			await publish(server!.draftVersionId);
+			await expect(publish(uuidv7())).rejects.toThrow();
+
+			expect(metrics.named('mcp.builder.action')).toEqual([
+				builderAction('publish_server'),
+				builderAction('publish_server', 'conflict'),
+			]);
+			expect(emit).toHaveBeenCalledWith(
+				'mcp-server-builder-action-failed',
+				expect.objectContaining({ action: 'publish_server', errorReason: 'conflict', serverId }),
+			);
+		});
+
+		it('records an unpublish that works, and then one that fails', async () => {
+			const servers = Container.get(McpServersService);
+			const emit = vi.spyOn(Container.get(EventService), 'emit');
+
+			await servers.unpublish(projectId, serverId, actor());
+			await expect(servers.unpublish(projectId, uuidv7(), actor())).rejects.toThrow();
+
+			expect(metrics.named('mcp.builder.action')).toEqual([
+				builderAction('unpublish_server'),
+				builderAction('unpublish_server', 'not_found'),
+			]);
+			expect(emit).toHaveBeenCalledWith(
+				'mcp-server-builder-action-failed',
+				expect.objectContaining({ action: 'unpublish_server', errorReason: 'not_found' }),
+			);
+		});
 	});
 
 	/** The root span ends after the response, so the client can be faster than the span. */
@@ -346,7 +574,7 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 				content: [{ type: 'text', text: JSON.stringify([{ stage: SECRET_OUTPUT }]) }],
 			}),
 		});
-		expect(sink.distribution.mock.calls).toEqual([
+		expect(metrics.distributions('mcp.tool.duration')).toEqual([
 			[
 				'mcp.tool.duration',
 				expect.any(Number),
@@ -368,7 +596,7 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 		expect(root.attributes).toMatchObject(preview);
 		expect(children).toHaveLength(1);
 		expect(children[0].attributes).toMatchObject(preview);
-		expect(sink.distribution.mock.calls).toEqual([
+		expect(metrics.distributions('mcp.tool.duration')).toEqual([
 			[
 				'mcp.tool.duration',
 				expect.any(Number),
@@ -434,7 +662,7 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 		});
 		expect(JSON.stringify(root.attributes)).not.toContain('no_such_tool');
 		expect(children).toEqual([]);
-		expect(sink.distribution).not.toHaveBeenCalled();
+		expect(metrics.distributions('mcp.tool.duration')).toEqual([]);
 	});
 
 	it('records the error reason of a failed run, without the text of the error', async () => {
@@ -450,7 +678,7 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			'error.type': 'run_error',
 		});
 		expect(JSON.stringify(children[0].attributes)).not.toContain(SECRET_OUTPUT);
-		expect(sink.distribution).toHaveBeenCalledWith(
+		expect(metrics.sink.distribution).toHaveBeenCalledWith(
 			'mcp.tool.duration',
 			expect.any(Number),
 			expect.objectContaining({
@@ -647,7 +875,7 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			'gen_ai.tool.name': name,
 			...(reason && { 'error.type': reason }),
 		});
-		expect(sink.distribution.mock.calls).toEqual([
+		expect(metrics.distributions('mcp.tool.duration')).toEqual([
 			[
 				'mcp.tool.duration',
 				expect.any(Number),
@@ -728,16 +956,18 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 
 			await callTool('list_resources', {});
 
-			expect(sink.distribution).toHaveBeenCalledExactlyOnceWith(
-				'mcp.tool.duration',
-				expect.any(Number),
-				expect.objectContaining({
-					attributes: expect.objectContaining({
-						'n8n.mcp.client.name': 'Claude Code',
-						'n8n.mcp.tool.kind': 'resource',
+			expect(metrics.distributions('mcp.tool.duration')).toEqual([
+				[
+					'mcp.tool.duration',
+					expect.any(Number),
+					expect.objectContaining({
+						attributes: expect.objectContaining({
+							'n8n.mcp.client.name': 'Claude Code',
+							'n8n.mcp.tool.kind': 'resource',
+						}),
 					}),
-				}),
-			);
+				],
+			]);
 		});
 
 		it('records a file read that throws as an unexpected failure', async () => {
@@ -865,7 +1095,7 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			'n8n.mcp.server.id': serverId,
 		});
 		expect(children).toEqual([]);
-		expect(sink.distribution).not.toHaveBeenCalled();
+		expect(metrics.distributions('mcp.tool.duration')).toEqual([]);
 	});
 
 	it('records a request to an unknown server', async () => {
@@ -908,7 +1138,7 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 				'n8n.mcp.server.preview': false,
 				...(known && { 'n8n.mcp.server.id': serverId, 'n8n.mcp.server.name': 'Sales tools' }),
 			});
-			expect(sink.distribution).not.toHaveBeenCalled();
+			expect(metrics.distributions('mcp.tool.duration')).toEqual([]);
 		},
 	);
 
@@ -1157,6 +1387,22 @@ describe('Custom MCP server spans and metrics, sent to a local server in place o
 		expect(tracesSent().some(({ body }) => body.includes('workflow.execute'))).toBe(false);
 	});
 
+	it('sends the request durations and the counters to Sentry', async () => {
+		mockRun().mockResolvedValue(SUCCESS);
+		await start(true);
+
+		await callTool();
+		await flush();
+
+		const sent = envelopesSent()
+			.map(({ body }) => body)
+			.join('\n');
+		expect(sent).toContain('trace_metric');
+		for (const name of ['mcp.request.duration', 'mcp.tool.result_size', 'mcp.client.initialized']) {
+			expect(sent).toContain(name);
+		}
+	});
+
 	it('sends no MCP trace and no metric when the pilot is off, and keeps the span of the Sentry SDK', async () => {
 		mockRun().mockRejectedValue(new Error('Lost the DB'));
 		await start(false);
@@ -1165,7 +1411,7 @@ describe('Custom MCP server spans and metrics, sent to a local server in place o
 		await flush();
 
 		expect(tracesSent()).toEqual([]);
-		expect(metricsSent()).toEqual([]);
+		expect(envelopesSent().filter(({ body }) => body.includes('trace_metric'))).toEqual([]);
 		expect(sdkSpansSent().length).toBeGreaterThan(0);
 		expect(customerExporter.getFinishedSpans()).toEqual([]);
 	});

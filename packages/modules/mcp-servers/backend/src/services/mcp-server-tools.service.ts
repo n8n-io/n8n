@@ -22,6 +22,7 @@ import {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
+import { McpObservability } from '@n8n/backend-services/observability';
 import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError, PaymentRequiredError } from '@n8n/errors';
@@ -58,6 +59,7 @@ import { diffCapabilities } from '../utils/mcp-server-changeset';
 import type {
 	McpServerActor,
 	McpServerBuilderAction,
+	McpServerEventMap,
 	McpServerToolDraftStatus,
 	McpServerToolUpdatedField,
 } from '../utils/mcp-server-events';
@@ -254,6 +256,7 @@ export class McpServerToolsService {
 		private readonly nodes: NodeToolPort,
 		private readonly skills: SkillPort,
 		private readonly drafts: McpServerDraftsService,
+		private readonly observability: McpObservability,
 	) {}
 
 	/** Whether the n8n Assistant can write tool drafts for the user. */
@@ -464,7 +467,7 @@ export class McpServerToolsService {
 		actor: McpServerActor,
 		draftVersionId?: string,
 	): Promise<McpServerToolResponse[]> {
-		return await this.withFailureEvent(
+		return await this.trackBuilderAction(
 			'add_tool',
 			actor,
 			{ serverId, toolKind: 'skill' },
@@ -746,7 +749,7 @@ export class McpServerToolsService {
 			draftVersionId?: string;
 		},
 	): Promise<McpServerToolResponse[]> {
-		return await this.withFailureEvent(
+		return await this.trackBuilderAction(
 			'add_tool',
 			actor,
 			{ serverId, toolKind: 'workflow' },
@@ -872,7 +875,7 @@ export class McpServerToolsService {
 			draftVersionId?: string;
 		},
 	): Promise<McpServerToolResponse> {
-		return await this.withFailureEvent(
+		return await this.trackBuilderAction(
 			'add_tool',
 			actor,
 			{ serverId, toolKind: 'agent' },
@@ -927,7 +930,7 @@ export class McpServerToolsService {
 		actor: McpServerActor,
 		draftVersionId?: string,
 	): Promise<McpServerToolResponse> {
-		return await this.withFailureEvent(
+		return await this.trackBuilderAction(
 			'add_tool',
 			actor,
 			{ serverId, toolKind: 'node' },
@@ -968,7 +971,7 @@ export class McpServerToolsService {
 		draftVersionId?: string,
 	): Promise<McpServerToolResponse> {
 		const meta: { serverId: string; toolKind?: McpServerToolKind } = { serverId };
-		return await this.withFailureEvent('update_tool', actor, meta, async () => {
+		return await this.trackBuilderAction('update_tool', actor, meta, async () => {
 			const tool = await this.findTool(projectId, serverId, toolId);
 			meta.toolKind = tool.kind;
 			if (tool.kind !== 'node') throw new BadRequestError('Only a node tool has a node.');
@@ -1052,7 +1055,7 @@ export class McpServerToolsService {
 		draftSource: Extract<McpServerToolDraftSource, 'ai' | 'edited'> = 'edited',
 	): Promise<McpServerToolResponse> {
 		const meta: { serverId: string; toolKind?: McpServerToolKind } = { serverId };
-		const saved = await this.withFailureEvent('update_tool', actor, meta, async () => {
+		const saved = await this.trackBuilderAction('update_tool', actor, meta, async () => {
 			const tool = await this.findTool(projectId, serverId, toolId);
 			meta.toolKind = tool.kind;
 			if (tool.kind === 'skill') {
@@ -1171,16 +1174,11 @@ export class McpServerToolsService {
 		}
 		if (tool.kind === 'agent') await this.assertCanAddAgents(user, projectId);
 		if (tool.kind === 'workflow') await this.assertCanAddWorkflows(user, projectId);
-		const startedAt = Date.now();
-		const track = (status: McpServerToolDraftStatus) =>
-			this.events.emit('mcp-server-tool-drafted', {
-				...actor,
-				serverId: tool.serverId,
-				field: field ?? 'both',
-				stage: 'tool',
-				status,
-				durationMs: Math.max(0, Date.now() - startedAt),
-			});
+		const track = this.draftTracker(actor, {
+			serverId: tool.serverId,
+			field: field ?? 'both',
+			stage: 'tool',
+		});
 		if (!(await this.textDrafts.isAvailable(user))) {
 			track('not_available');
 			return {
@@ -1320,16 +1318,11 @@ export class McpServerToolsService {
 	): Promise<McpServerWorkflowToolDraftResponse> {
 		await this.assertCanAddAgents(user, projectId);
 		const server = await this.findServer(projectId, serverId);
-		const startedAt = Date.now();
-		const track = (status: McpServerToolDraftStatus) =>
-			this.events.emit('mcp-server-tool-drafted', {
-				...actor,
-				serverId: server.id,
-				field: input.field ?? 'both',
-				stage: 'add_step',
-				status,
-				durationMs: Math.max(0, Date.now() - startedAt),
-			});
+		const track = this.draftTracker(actor, {
+			serverId: server.id,
+			field: input.field ?? 'both',
+			stage: 'add_step',
+		});
 		if (!(await this.textDrafts.isAvailable(user))) {
 			track('not_available');
 			return { status: 'not_available' };
@@ -1377,16 +1370,11 @@ export class McpServerToolsService {
 	): Promise<McpServerWorkflowToolDraftResponse> {
 		await this.assertCanAddWorkflows(user, projectId);
 		const server = await this.findServer(projectId, serverId);
-		const startedAt = Date.now();
-		const track = (status: McpServerToolDraftStatus) =>
-			this.events.emit('mcp-server-tool-drafted', {
-				...actor,
-				serverId: server.id,
-				field: input.field ?? 'both',
-				stage: 'add_step',
-				status,
-				durationMs: Math.max(0, Date.now() - startedAt),
-			});
+		const track = this.draftTracker(actor, {
+			serverId: server.id,
+			field: input.field ?? 'both',
+			stage: 'add_step',
+		});
 		if (!(await this.textDrafts.isAvailable(user))) {
 			track('not_available');
 			return { status: 'not_available' };
@@ -1448,6 +1436,20 @@ export class McpServerToolsService {
 			response.inputDescriptions = draft.inputDescriptions;
 		}
 		return response;
+	}
+
+	/** Starts the clock of one draft call. The result records its outcome. */
+	private draftTracker(
+		actor: McpServerActor,
+		draft: Pick<McpServerEventMap['mcp-server-tool-drafted'], 'serverId' | 'field' | 'stage'>,
+	): (status: McpServerToolDraftStatus) => void {
+		const startedAt = Date.now();
+		return (status) => {
+			const durationMs = Math.max(0, Date.now() - startedAt);
+			this.events.emit('mcp-server-tool-drafted', { ...actor, ...draft, status, durationMs });
+			const { field, stage } = draft;
+			this.observability.recordDraft({ outcome: status, field, stage, durationMs });
+		};
 	}
 
 	private async runDraftModelCall(
@@ -1604,7 +1606,7 @@ export class McpServerToolsService {
 		draftVersionId?: string,
 	): Promise<void> {
 		const meta: { serverId: string; toolKind?: McpServerToolKind } = { serverId };
-		await this.withFailureEvent('remove_tool', actor, meta, async () => {
+		await this.trackBuilderAction('remove_tool', actor, meta, async () => {
 			const tool = await this.findTool(projectId, serverId, toolId);
 			meta.toolKind = tool.kind;
 			const deleted = await this.saveDraft(
@@ -1669,16 +1671,20 @@ export class McpServerToolsService {
 		return counts;
 	}
 
-	private async withFailureEvent<T>(
+	/** Counts the action, and also sends the telemetry event of a failed one. */
+	private async trackBuilderAction<T>(
 		action: McpServerBuilderAction,
 		actor: McpServerActor,
 		meta: { serverId: string; toolKind?: McpServerToolKind },
 		fn: () => Promise<T>,
 	): Promise<T> {
 		try {
-			return await fn();
+			const result = await fn();
+			this.observability.recordBuilderAction({ action, source: actor.source });
+			return result;
 		} catch (error) {
 			const { errorReason, errorName } = classifyMcpServerBuilderError(error);
+			this.observability.recordBuilderAction({ action, source: actor.source, errorReason });
 			this.events.emit('mcp-server-builder-action-failed', {
 				...actor,
 				action,

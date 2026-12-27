@@ -4,6 +4,7 @@ import type {
 	McpServerRequestOutcome,
 } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
+import { McpObservability } from '@n8n/backend-services/observability';
 import { Service } from '@n8n/di';
 
 import type { OAuthFlowStepSignal, OAuthFlowStepsPort } from '../ports/oauth-flow-steps.port';
@@ -59,6 +60,7 @@ export class McpServerRequestMetricsService {
 	constructor(
 		private readonly events: EventService,
 		private readonly resources: McpServerProtectedResource,
+		private readonly observability: McpObservability,
 	) {}
 
 	start(oauthSteps: OAuthFlowStepsPort): void {
@@ -119,6 +121,7 @@ export class McpServerRequestMetricsService {
 		if (row) row.count++;
 		else this.oauthCounts.set(countKey, { step, outcome, count: 1 });
 		this.totalEvents++;
+		this.observability.recordOAuthStep('custom', step, outcome);
 	}
 
 	/** Emits the hourly summary if any activity was recorded, then resets all in-memory counters. */
