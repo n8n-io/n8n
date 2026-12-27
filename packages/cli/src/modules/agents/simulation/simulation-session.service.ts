@@ -237,6 +237,7 @@ export class SimulationSessionService {
 
 	async openForDraftRun(input: OpenSimulationInput): Promise<SimulationSession | undefined> {
 		const session = await this.openSession(input);
+		session?.startTurn(input.signal);
 		if (session) await this.tellLostSave(input, session);
 		return session;
 	}
@@ -699,6 +700,7 @@ export class SimulationSessionService {
 		// Keep the same session, so the chat keeps its runtime while the world is missing.
 		if (!world && worldless) {
 			worldless.session.updateCapabilities(capabilities);
+			worldless.session.updateUnavailableDetail(unavailableDetail);
 			this.sessions.touch(sessionKey(input));
 			return worldless.session;
 		}

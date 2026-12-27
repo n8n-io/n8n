@@ -219,6 +219,11 @@ describe('SimulationSessionService', () => {
 				simulator: { simulator: 'llm-mock' },
 				hadWorld: false,
 			});
+			vi.mocked(backend.openWorld).mockRejectedValueOnce(
+				new SimulatorUnavailableError('Check the model.'),
+			);
+			expect(detailOf(await service.openForDraftRun(openInput))).toBe('Check the model.');
+
 			const next = await service.openForDraftRun(openInput);
 			expect(next?.worldId).toBe('world-1');
 			expect(vi.mocked(backend.openWorld).mock.lastCall?.[0]).not.toHaveProperty('lostWorld');

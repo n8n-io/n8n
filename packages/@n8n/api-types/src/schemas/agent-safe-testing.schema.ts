@@ -98,6 +98,14 @@ const REASONS_BY_ROUTE: Record<ToolCallRoute, readonly ToolCallReason[]> = {
 	blocked: blockedReasonSchema.options,
 };
 
+/** Shown on a call that the model of the agent could not simulate. */
+export const AGENT_MODEL_FAILED_DETAIL =
+	"Couldn't simulate this tool because the agent's model didn't respond. Nothing was sent. Check the agent's model and credential, then send your message again.";
+
+/** Shown before the run on a tool that needs the model of the agent, when the user cannot use it. */
+export const AGENT_MODEL_UNUSABLE_DETAIL =
+	"Simulating this tool needs the agent's model. Check the agent's model and credential.";
+
 export const toolCallSimulationSchema = z
 	.object({
 		route: toolCallRouteSchema,
