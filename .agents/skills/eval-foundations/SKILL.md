@@ -23,7 +23,8 @@ that you find today. Do not rename existing fields only to match this table.
 | Word | Meaning | Also seen as |
 |---|---|---|
 | case | One situation and what we expect. One JSON file | test case, example |
-| suite | A named set of cases in LangTracer | dataset, collection |
+| suite | A named set of cases in LangTracer | collection |
+| tier | A named group of cases in a suite. The `datasets` field of a case lists its tiers, and `--tier` selects one | dataset |
 | subject | What the case tests: the assistant, the Agent Builder, an Agent | target |
 | scenario | One setup in a case, with its own data | |
 | session | One chat thread in a scenario | conversation |
@@ -44,10 +45,12 @@ Keep "the subject failed" apart from "we could not measure".
 | Verdict | Meaning | In the harness | In the pass rate |
 |---|---|---|---|
 | pass | We measured it, and it is true | `pass: true` | yes |
-| fail | We measured it, and it is false | `pass: false` | yes |
+| fail | We measured it, and it is false | `pass: false` without `incomplete` | yes |
 | not applicable | The condition did not occur | `incomplete` and `notTested` | no |
 | error | We could not measure it | `incomplete` only | no |
 
+- `pass: false` alone is not a fail. The harness also sets it when the result is
+  `incomplete`.
 - Pass rate = pass / (pass + fail). Show the number of the other verdicts next
   to it.
 - If nothing was measured, there is no pass rate. Do not write 0%.
