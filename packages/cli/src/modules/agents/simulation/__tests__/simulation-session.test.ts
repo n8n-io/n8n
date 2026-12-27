@@ -101,6 +101,12 @@ describe('SimulationSession', () => {
 		expect(signalOf(1)?.aborted).toBe(false);
 		current.abort();
 		expect(signalOf(1)?.aborted).toBe(true);
+
+		const admitted = session.newTurnController();
+		await listTools();
+		expect(signalOf(2)?.aborted).toBe(false);
+		admitted.abort();
+		expect(signalOf(2)?.aborted).toBe(true);
 	});
 
 	it('runs local built-in tools normally and gives them no route', async () => {

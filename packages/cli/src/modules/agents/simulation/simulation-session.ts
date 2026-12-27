@@ -257,6 +257,13 @@ export class SimulationSession {
 		this.turnSignal = signal;
 	}
 
+	/** The controller of an admitted chat turn. Its signal replaces the one from `startTurn`. */
+	newTurnController(): AbortController {
+		const controller = new AbortController();
+		this.turnSignal = controller.signal;
+		return controller;
+	}
+
 	/** A session without a world tries again on each turn, and the reason can change. */
 	updateUnavailableDetail(detail: string | undefined): void {
 		if (detail) this.unavailableDetail = detail;
