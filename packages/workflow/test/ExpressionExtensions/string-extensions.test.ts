@@ -126,6 +126,21 @@ describe('Data Transformation Functions', () => {
 			expect(evaluate('={{ "<html><head>test</head></html>".removeMarkdown() }}')).toEqual('test');
 		});
 
+		test.each([
+			['without a final newline', '```json\n{"id":7}\n```'],
+			['with CRLF line endings', '```json\r\n{"id":7}\r\n```\r\n'],
+		])('.removeMarkdown should leave valid JSON %s', (_, text) => {
+			expect(evaluate('={{ $json.text.removeMarkdown().parseJson() }}', [{ text }])).toEqual({
+				id: 7,
+			});
+		});
+
+		test('.removeMarkdown should keep the content of an inline code span', () => {
+			expect(evaluate('={{ $json.text.removeMarkdown() }}', [{ text: '```inline```' }])).toBe(
+				'inline',
+			);
+		});
+
 		test('.toLowerCase should work correctly on a string', () => {
 			expect(evaluate('={{ "TEST".toLowerCase() }}')).toEqual('test');
 		});

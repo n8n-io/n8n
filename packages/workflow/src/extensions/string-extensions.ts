@@ -180,7 +180,7 @@ function removeMarkdown(value: string): string {
 			// Strikethrough
 			.replace(/~~/g, '')
 			// Fenced codeblocks
-			.replace(/`{3}.*\n/g, '');
+			.replace(/^ {0,3}`{3,}[^`\r\n]*(?:\r?\n|$)/gm, '');
 
 		output = output
 			// Remove HTML tags
