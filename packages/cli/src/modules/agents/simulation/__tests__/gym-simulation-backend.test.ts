@@ -19,12 +19,14 @@ import {
 } from '../gym/gym-simulation-backend';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import {
+	AGENT_MODEL_FAILED_DETAIL,
 	type OutboundRequest,
 	type SimulatedAgent,
 	type SimulationBackend,
 	type SimulationWorld,
 	SimulatorUnavailableError,
 } from '../tool-simulation.contracts';
+import { simulatorModel } from './simulator-model.fixture';
 
 const SIMULATED = TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED;
 
@@ -165,7 +167,13 @@ const agent: SimulatedAgent = {
 	],
 };
 
-const openInput = { ownerId: 'user-1', testChatId: 'chat-1', agent, firstMessage: 'hi' };
+const openInput = {
+	ownerId: 'user-1',
+	testChatId: 'chat-1',
+	agent,
+	firstMessage: 'hi',
+	model: simulatorModel(),
+};
 const call = { toolName: 'Send Slack' };
 const writeCall = { toolName: 'Send Slack', actionMode: 'write_hold' } as const;
 const readCall = { toolName: 'Read Slack', actionMode: 'read_through' } as const;
@@ -1224,10 +1232,23 @@ describe('GymSimulationBackend', () => {
 			await expect(world.handleRequest(request, call)).resolves.toEqual(madeUp('gym_unknown_host'));
 		});
 
+		it("tells the user to check the agent's model when the model fails", async () => {
+			const fallback = llmMock();
+			fallback.backend.openWorld.mockRejectedValueOnce(
+				new SimulatorUnavailableError(AGENT_MODEL_FAILED_DETAIL),
+			);
+			const { backend } = setup({ fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+
+			await expect(world.handleRequest(get('/v1/items', 'api.example.com'), call)).resolves.toEqual(
+				{ outcome: 'unavailable', detail: AGENT_MODEL_FAILED_DETAIL },
+			);
+		});
+
 		describe('when the LLM mock does not answer in time', () => {
 			const timedOut = {
 				outcome: 'unavailable',
-				detail: `The LLM mock did not answer within ${LLM_MOCK_CALL_TIMEOUT_MS / 1000} seconds.`,
+				detail: AGENT_MODEL_FAILED_DETAIL,
 			};
 
 			beforeEach(() => {

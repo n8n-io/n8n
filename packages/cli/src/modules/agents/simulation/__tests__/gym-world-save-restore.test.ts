@@ -19,11 +19,13 @@ import type {
 	SimulationBackend,
 	SimulationWorld,
 } from '../tool-simulation.contracts';
+import { simulatorModel } from './simulator-model.fixture';
 
 const GENERAL = 'C01GENERAL1';
 
 const openInput: OpenWorldInput = {
 	ownerId: 'user-1',
+	model: simulatorModel(),
 	testChatId: 'chat-1',
 	agent: { agentId: 'agent-1', projectId: 'project-1', name: 'Bot', instructions: '', tools: [] },
 	firstMessage: 'Hi',

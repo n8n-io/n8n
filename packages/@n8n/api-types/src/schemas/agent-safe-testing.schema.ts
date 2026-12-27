@@ -155,7 +155,12 @@ const toolTestCapabilityBase = {
 
 /** A simulated tool has no reason. A blocked tool always says why. */
 export const toolTestCapabilitySchema = z.discriminatedUnion('testability', [
-	z.object({ ...toolTestCapabilityBase, testability: z.literal('simulated') }),
+	z.object({
+		...toolTestCapabilityBase,
+		testability: z.literal('simulated'),
+		/** Set when the model of the agent can make up replies of this tool, which uses its tokens. */
+		mayUseAgentModel: z.literal(true).optional(),
+	}),
 	z.object({
 		...toolTestCapabilityBase,
 		testability: z.literal('blocked'),

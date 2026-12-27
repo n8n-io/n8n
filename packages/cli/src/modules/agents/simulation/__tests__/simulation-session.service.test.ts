@@ -23,6 +23,8 @@ import {
 	type SimulationWorld,
 	SimulatorUnavailableError,
 } from '../tool-simulation.contracts';
+import type { TestChatModelService } from '../test-chat-model.service';
+import { simulatorModel } from './simulator-model.fixture';
 
 /** The detail a session without a world gives each blocked call. */
 const detailOf = (session: unknown) =>
@@ -139,6 +141,7 @@ function setup({
 		mock<CredentialsFinderService>(),
 		telemetry,
 		simulatorFlag,
+		mock<TestChatModelService>({ forChat: () => simulatorModel() }),
 	);
 	return {
 		service,
@@ -445,6 +448,7 @@ describe('SimulationSessionService', () => {
 					expect.objectContaining({ toolName: 'web_search' }),
 				],
 			}),
+			expect.anything(),
 		);
 	});
 
@@ -465,6 +469,7 @@ describe('SimulationSessionService', () => {
 			expect.objectContaining({
 				tools: expect.not.arrayContaining([expect.objectContaining({ toolName: 'create-ticket' })]),
 			}),
+			expect.anything(),
 		);
 	});
 

@@ -2,13 +2,17 @@ import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { createEvalAgent } from '@n8n/instance-ai';
 import { mock } from 'vitest-mock-extended';
 
-import type { SimulatedAgent } from '@/modules/agents/simulation/tool-simulation.contracts';
+import {
+	AGENT_MODEL_UNUSABLE_DETAIL,
+	type SimulatedAgent,
+} from '@/modules/agents/simulation/tool-simulation.contracts';
 
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
 import { LlmMockSimulationBackend } from '../llm-mock-simulation-backend';
 import { createMcpMockFetch, MCP_MOCK_GENERATION_FAILURE_PREFIX } from '../mcp-mock-fetch';
 import { createLlmMockHandler } from '../mock-handler';
 import { createWebSearchMock, WEB_SEARCH_MOCK_FAILURE_NOTE } from '../web-search-mock';
+import { simulatorModel } from './simulator-model.fixture';
 
 vi.mock('../agent-scenario-seed', () => ({ generateAgentScenarioSeed: vi.fn() }));
 vi.mock('@n8n/instance-ai', async (importOriginal) => ({
@@ -45,6 +49,8 @@ const agent: SimulatedAgent = {
 	],
 };
 
+const model = simulatorModel();
+
 function setup() {
 	const httpMock = vi.fn();
 	const mcpFetch = vi.fn();
@@ -75,17 +81,36 @@ describe('LlmMockSimulationBackend', () => {
 			tools: [...agent.tools, { toolName: 'Lookup_workflow', kind: 'workflow' }],
 		};
 
-		await expect(backend.describeTools(withWorkflow)).resolves.toEqual([
-			{ toolName: 'Send_Slack', kind: 'node', testability: 'simulated' },
-			{ toolName: 'linear', kind: 'mcp', testability: 'simulated' },
-			{ toolName: 'web_search', kind: 'web_search', testability: 'simulated' },
+		const simulated = { testability: 'simulated', mayUseAgentModel: true };
+		await expect(backend.describeTools(withWorkflow, { model })).resolves.toEqual([
+			{ toolName: 'Send_Slack', kind: 'node', ...simulated },
+			{ toolName: 'linear', kind: 'mcp', ...simulated },
+			{ toolName: 'web_search', kind: 'web_search', ...simulated },
 			expect.objectContaining({
 				toolName: 'my_code',
 				testability: 'blocked',
 				reason: 'unsupported_by_simulator',
 			}),
-			{ toolName: 'Lookup_workflow', kind: 'workflow', testability: 'simulated' },
+			{ toolName: 'Lookup_workflow', kind: 'workflow', ...simulated },
 		]);
+	});
+
+	it('does not say that a tool is simulated when the user cannot use the model of the agent', async () => {
+		const { backend } = setup();
+		const unusable = simulatorModel({ isUsable: async () => false });
+
+		const tools = await backend.describeTools(agent, { model: unusable });
+
+		expect(tools.slice(0, 3)).toEqual(
+			['Send_Slack', 'linear', 'web_search'].map((toolName) =>
+				expect.objectContaining({
+					toolName,
+					testability: 'blocked',
+					reason: 'simulator_unavailable',
+					detail: AGENT_MODEL_UNUSABLE_DETAIL,
+				}),
+			),
+		);
 	});
 
 	it('seeds a new world from the first message and answers HTTP with made-up replies', async () => {
@@ -94,6 +119,7 @@ describe('LlmMockSimulationBackend', () => {
 
 		const world = await backend.openWorld({
 			ownerId: 'user-1',
+			model,
 			testChatId: 'chat-1',
 			agent,
 			firstMessage: 'Post the release note',
@@ -137,6 +163,7 @@ describe('LlmMockSimulationBackend', () => {
 		const { backend, httpMock, mcpFetch, webSearch } = setup();
 		const world = await backend.openWorld({
 			ownerId: 'user-1',
+			model,
 			testChatId: 'chat-1',
 			agent,
 			firstMessage: 'hi',
@@ -160,6 +187,7 @@ describe('LlmMockSimulationBackend', () => {
 		const onA = setup().backend;
 		const world = await onA.openWorld({
 			ownerId: 'user-1',
+			model,
 			testChatId: 'chat-1',
 			agent,
 			firstMessage: 'Post the release note',
@@ -170,6 +198,7 @@ describe('LlmMockSimulationBackend', () => {
 
 		const restored = await onB.restoreWorld(world.worldId, saved, {
 			ownerId: 'user-1',
+			model,
 			testChatId: 'chat-1',
 			agent,
 			firstMessage: 'List the channels',
@@ -181,6 +210,8 @@ describe('LlmMockSimulationBackend', () => {
 			scenarioHints: 'Post the release note',
 			globalContext: seed.globalContext,
 			nodeHints: seed.toolHints,
+			model,
+			redactSecrets: true,
 		});
 		await expect(onB.saveWorld(world.worldId)).resolves.toBe(JSON.stringify(saved));
 		await onB.closeWorld(world.worldId);
@@ -191,6 +222,7 @@ describe('LlmMockSimulationBackend', () => {
 				{ seed: {} },
 				{
 					ownerId: 'user-1',
+					model,
 					testChatId: 'chat-1',
 					agent,
 					firstMessage: '',
@@ -208,6 +240,7 @@ describe('LlmMockSimulationBackend', () => {
 		});
 		const world = await backend.openWorld({
 			ownerId: 'user-1',
+			model,
 			testChatId: 'chat-1',
 			agent,
 			firstMessage: 'hi',
@@ -226,6 +259,7 @@ describe('LlmMockSimulationBackend', () => {
 		httpMock.mockResolvedValue(undefined);
 		const world = await backend.openWorld({
 			ownerId: 'user-1',
+			model,
 			testChatId: 'chat-1',
 			agent,
 			firstMessage: 'hi',
@@ -249,6 +283,7 @@ describe('LlmMockSimulationBackend', () => {
 		webSearch.mockResolvedValue({ query: 'n8n', results: [], note: WEB_SEARCH_MOCK_FAILURE_NOTE });
 		const world = await backend.openWorld({
 			ownerId: 'user-1',
+			model,
 			testChatId: 'chat-1',
 			agent,
 			firstMessage: 'hi',
@@ -287,6 +322,7 @@ describe('LlmMockSimulationBackend', () => {
 		const world = await backend.openWorld({
 			testChatId: 'chat-1',
 			ownerId: 'user-1',
+			model,
 			agent,
 			firstMessage: 'hi',
 		});
@@ -314,6 +350,7 @@ describe('LlmMockSimulationBackend', () => {
 		const world = await backend.openWorld({
 			testChatId: 'chat-1',
 			ownerId: 'user-1',
+			model,
 			agent,
 			firstMessage: 'hi',
 		});
@@ -331,6 +368,7 @@ describe('LlmMockSimulationBackend', () => {
 		const world = await backend.openWorld({
 			testChatId: 'chat-1',
 			ownerId: 'user-1',
+			model,
 			agent,
 			firstMessage: 'hi',
 		});
@@ -357,6 +395,7 @@ describe('LlmMockSimulationBackend', () => {
 		const world = await backend.openWorld({
 			testChatId: 'chat-1',
 			ownerId: 'user-1',
+			model,
 			agent,
 			firstMessage: 'hi',
 		});
@@ -398,6 +437,7 @@ describe('LlmMockSimulationBackend', () => {
 			const world = await backend.openWorld({
 				testChatId: 'chat-1',
 				ownerId: 'user-1',
+				model,
 				agent,
 				firstMessage: 'hi',
 			});
@@ -507,6 +547,7 @@ describe('LlmMockSimulationBackend', () => {
 		webSearch.mockReturnValue(new Promise(() => {}));
 		const world = await backend.openWorld({
 			ownerId: 'user-1',
+			model,
 			testChatId: 'chat-1',
 			agent,
 			firstMessage: 'hi',
@@ -534,6 +575,7 @@ describe('LlmMockSimulationBackend', () => {
 		webSearch.mockResolvedValue({ results: [] });
 		const world = await backend.openWorld({
 			ownerId: 'user-1',
+			model,
 			testChatId: 'chat-1',
 			agent,
 			firstMessage: 'hi',
@@ -571,6 +613,7 @@ describe('LlmMockSimulationBackend', () => {
 		const { backend } = setup();
 		await backend.openWorld({
 			ownerId: 'user-1',
+			model,
 			testChatId: 'chat-1',
 			agent: { ...agent, tools: [{ toolName: 'acme', kind: 'mcp', origin }] },
 			firstMessage: 'hi',
@@ -591,6 +634,7 @@ describe('LlmMockSimulationBackend', () => {
 		webSearch.mockResolvedValue({ results: [] });
 		const world = await backend.openWorld({
 			ownerId: 'user-1',
+			model,
 			testChatId: 'chat-1',
 			agent,
 			firstMessage: 'hi',
@@ -623,6 +667,7 @@ describe('LlmMockSimulationBackend', () => {
 		const { backend, mcpFetch } = setup();
 		const world = await backend.openWorld({
 			ownerId: 'user-1',
+			model,
 			testChatId: 'chat-1',
 			agent,
 			firstMessage: 'hi',

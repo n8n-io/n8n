@@ -10,6 +10,7 @@ import { isRecord } from '@n8n/utils/is-record';
 
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import {
+	AGENT_MODEL_FAILED_DETAIL,
 	type OpenWorldInput,
 	type OutboundRequest,
 	type SimulatedAgent,
@@ -191,9 +192,13 @@ export class GymSimulationBackend implements SimulationBackend {
 			kind: tool.kind,
 			testability: 'simulated',
 		} as const;
-		if (PER_REQUEST_KINDS.has(tool.kind)) return simulated;
+		// Each request can go to any host, so the LLM mock can answer some of them.
+		const perRequest = this.fallback()
+			? { ...simulated, mayUseAgentModel: true as const }
+			: simulated;
+		if (PER_REQUEST_KINDS.has(tool.kind)) return perRequest;
 		if (tool.kind === 'node' && tool.nodeType) {
-			if (HTTP_REQUEST_NODE_TYPES.has(tool.nodeType)) return simulated;
+			if (HTTP_REQUEST_NODE_TYPES.has(tool.nodeType)) return perRequest;
 			if (await gym.vendorForNodeType(tool.nodeType, providers)) return simulated;
 			return unsupportedTool(tool, `The test world does not have ${tool.nodeType} yet.`);
 		}
@@ -722,7 +727,13 @@ export class GymSimulationBackend implements SimulationBackend {
 					agentId: scope.input.agent.agentId,
 					error: error instanceof Error ? error.message : String(error),
 				});
-				return { outcome: 'unavailable', detail: 'The LLM mock could not start.' };
+				return {
+					outcome: 'unavailable',
+					detail:
+						error instanceof SimulatorUnavailableError
+							? error.message
+							: 'The LLM mock could not start.',
+				};
 			}
 			if (!this.isOpen(world.tenant)) return WORLD_CLOSED;
 			// The LLM mock gets the deadline too, so it can stop a model call that nobody waits for.
@@ -905,7 +916,7 @@ const TIMED_OUT: SimulatedReply = {
 
 const LLM_MOCK_TIMED_OUT: SimulatedReply = {
 	outcome: 'unavailable',
-	detail: `The LLM mock did not answer within ${LLM_MOCK_CALL_TIMEOUT_MS / 1000} seconds.`,
+	detail: AGENT_MODEL_FAILED_DETAIL,
 };
 
 const KIND_GAPS: Partial<Record<SimulatedTool['kind'], string>> = {

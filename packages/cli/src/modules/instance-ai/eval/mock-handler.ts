@@ -25,6 +25,7 @@ import { z } from 'zod/v3';
 
 import { buildDateAnchors } from './date-anchors';
 import { findMockQuirks } from './mock-quirks';
+import { hostModelOptions, modelErrorText } from './mock-utils';
 import { extractNodeConfig, extractRedactedNodeConfig } from './node-config';
 import {
 	applyProviderShapeNormalizers,
@@ -855,7 +856,7 @@ async function generateMockResponse(
 			if (softOnly) softFallbackResponses.add(response);
 			return response;
 		} catch (error) {
-			lastError = error instanceof Error ? error.message : String(error);
+			lastError = modelErrorText(error, context.model);
 			if (attempt < context.maxRetries) {
 				Container.get(Logger).warn(
 					`[EvalMock] Mock generation failed for ${request.method ?? 'GET'} ${safeUrl}, retrying (${attempt + 1}/${context.maxRetries}): ${lastError}`,
@@ -1215,14 +1216,12 @@ async function callLlm(
 	signal?: AbortSignal,
 ): Promise<{ spec: MockResponseSpec; softOnly: boolean }> {
 	const capture: SubmitCapture = {};
-	const resolvedModel = await model?.resolve();
 
 	// Cached prefix = tools + instructions; keep MOCK_SYSTEM_PROMPT static, per-request data in the user prompt.
 	const agent = createEvalAgent('eval-mock-responder', {
 		instructions: MOCK_SYSTEM_PROMPT,
 		cache: true,
-		...(resolvedModel && { resolvedModel }),
-		...(model?.fetch && { modelFetch: model.fetch }),
+		...(model && (await hostModelOptions(model))),
 	})
 		.tool(
 			createQuirksLookupTool(

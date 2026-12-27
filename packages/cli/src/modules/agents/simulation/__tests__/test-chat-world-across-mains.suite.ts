@@ -74,6 +74,8 @@ import {
 import { InMemorySimulationWorldStore, type SimulationWorldStore } from '../simulation-world-store';
 import { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
 import type { SimulationBackend } from '../tool-simulation.contracts';
+import type { TestChatModelService } from '../test-chat-model.service';
+import { simulatorModel } from './simulator-model.fixture';
 
 const GENERAL_CHANNEL = 'C01GENERAL1';
 const SLACK_VERSION = 2.3;
@@ -329,6 +331,7 @@ export function describeTestChatAcrossMains(
 				mock<CredentialsFinderService>(),
 				mock<TelemetryProxy>(),
 				simulatorFlag,
+				mock<TestChatModelService>({ forChat: () => simulatorModel() }),
 			);
 			const connected = shared && worldStore.connect ? worldStore.connect(shared) : shared;
 			sessions.useWorldStore(
@@ -537,7 +540,8 @@ export function describeTestChatAcrossMains(
 					agent: { name: 'Release bot', tools: expect.arrayContaining([expect.anything()]) },
 					firstMessage: 'Post the release note',
 				});
-				expect(restored.mock.calls[0][2]).toEqual(openInput);
+				// Each main makes its own model. The rest is the same input.
+				expect(restored.mock.calls[0][2]).toEqual({ ...openInput, model: expect.anything() });
 			});
 
 			it('gives a world that a commit restores the first message of the chat', async () => {

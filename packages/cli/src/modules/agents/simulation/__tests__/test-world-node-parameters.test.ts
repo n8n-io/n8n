@@ -35,6 +35,7 @@ import {
 	TestWorldNodeParametersService,
 } from '../test-world-node-parameters.service';
 import type { SimulationBackend } from '../tool-simulation.contracts';
+import { simulatorModel } from './simulator-model.fixture';
 
 const mockGetBase = vi.fn();
 vi.mock('@/workflow-execute-additional-data', () => ({
@@ -132,6 +133,7 @@ describe('node setting lists of a test chat', () => {
 			testChatId: 'chat-1',
 			world: await backend.openWorld({
 				ownerId: 'user-1',
+				model: simulatorModel(),
 				testChatId: 'chat-1',
 				agent,
 				firstMessage: '',

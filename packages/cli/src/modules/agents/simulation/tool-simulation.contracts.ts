@@ -1,3 +1,4 @@
+import type { FetchFn, ModelConfig } from '@n8n/agents';
 import type {
 	ToolCallEvidence,
 	ToolCallFallbackReason,
@@ -74,6 +75,22 @@ export type SimulationBackendId = 'llm-mock' | 'shared-simulation-layer';
 export interface SimulatorScope {
 	/** The AI Gym providers of the chat, for example `['slack']`. Absent: all of them. */
 	providers?: string[];
+	/** Absent: no model can make up a reply. */
+	model?: SimulatorModel;
+}
+
+/**
+ * The model that makes up replies: the model and the credential of the agent under test. A backend
+ * asks for it at each use. It must not store or log the resolved model, because it holds a key.
+ */
+export interface SimulatorModel {
+	/** Whether the user can use the model and its credential now. Calls no model. */
+	isUsable(): Promise<boolean>;
+	/** Checks the access of the user again. Throws when the user cannot use the model. */
+	resolve(): Promise<ModelConfig>;
+	fetch: FetchFn;
+	/** Runs model calls so that their usage counts for the agent, apart from its own runs. */
+	run<T>(call: () => Promise<T>): Promise<T>;
 }
 
 export interface OpenWorldInput extends SimulatorScope {
@@ -81,6 +98,7 @@ export interface OpenWorldInput extends SimulatorScope {
 	ownerId: string;
 	testChatId: string;
 	agent: SimulatedAgent;
+	model: SimulatorModel;
 	/** Can seed the world. */
 	firstMessage: string;
 	/** Set when this world replaces a world of earlier turns that the chat lost. */
@@ -117,6 +135,14 @@ export interface SimulationWorld {
  * as the detail of each blocked call.
  */
 export class SimulatorUnavailableError extends OperationalError {}
+
+/** Shown on a call that the model of the agent could not simulate. */
+export const AGENT_MODEL_FAILED_DETAIL =
+	"Couldn't simulate this tool because the agent's model didn't respond. Nothing was sent. Check the agent's model and credential, then send your message again.";
+
+/** Shown before the run on a tool that needs the model of the agent, when the user cannot use it. */
+export const AGENT_MODEL_UNUSABLE_DETAIL =
+	"Simulating this tool needs the agent's model. Check the agent's model and credential.";
 
 /**
  * A served reply must be one a real service could send. Anything else is a broken backend, so the

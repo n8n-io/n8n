@@ -7,7 +7,7 @@ import type { User } from '@n8n/db';
  * stay apart from the calls of its runs.
  */
 export async function runAgentSideModelCalls<T>(
-	ctx: { agentId: string; projectId: string; user: User },
+	ctx: { agentId: string; projectId: string; user: Pick<User, 'id'> },
 	fn: () => Promise<T>,
 ): Promise<T> {
 	return await runWithModelCallContext(
