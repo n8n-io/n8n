@@ -272,6 +272,12 @@ function urlEncode(value: string, extraArgs: boolean[]): string {
 
 function toInt(value: string, extraArgs: Array<number | undefined>) {
 	const [radix] = extraArgs;
+	// Letters such as P and S are both currency symbols and valid digits in higher bases.
+	if (radix !== undefined && radix > 10) {
+		const parsed = parseInt(value, radix);
+		if (!isNaN(parsed)) return parsed;
+	}
+
 	const int = parseInt(value.replace(CURRENCY_REGEXP, ''), radix);
 
 	if (isNaN(int)) {
