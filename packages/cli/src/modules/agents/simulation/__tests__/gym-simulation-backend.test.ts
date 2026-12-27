@@ -1282,6 +1282,26 @@ describe('GymSimulationBackend', () => {
 				expect(fallback.backend.openWorld.mock.calls[0][0].signal?.aborted).toBe(true);
 			});
 
+			it('gives the reply its own time after a world that opens late', async () => {
+				const fallback = llmMock();
+				const { world: mockWorld } = fallback;
+				const reply = await mockWorld.handleRequest(get('/v1/items', 'api.example.com'), call);
+				const after = async <T>(ms: number, value: T) =>
+					await new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+				fallback.backend.openWorld.mockReturnValue(after(60_000, mockWorld));
+				vi.mocked(mockWorld.handleRequest).mockImplementation(
+					async () => await after(100_000, reply),
+				);
+				const { backend } = setup({ fallback: fallback.backend });
+				const world = await backend.openWorld(openInput);
+
+				const answer = world.handleRequest(get('/v1/items', 'api.example.com'), call);
+				await vi.advanceTimersByTimeAsync(160_000);
+
+				await expect(answer).resolves.toEqual(madeUp('gym_unknown_host'));
+				expect(vi.getTimerCount()).toBe(0);
+			});
+
 			it('reports the call as unavailable and stops the LLM mock when its reply never comes', async () => {
 				const fallback = llmMock();
 				vi.mocked(fallback.world.handleRequest).mockReturnValue(new Promise(() => {}));

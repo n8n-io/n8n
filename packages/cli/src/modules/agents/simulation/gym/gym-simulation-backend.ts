@@ -47,7 +47,7 @@ export const GYM_CALL_TIMEOUT_MS = 30_000;
 
 /**
  * A call that the LLM mock answers in place of the Gym, and that does not settle in this time, is
- * reported as unavailable. It is the time limit of the first model call of the LLM mock, so its
+ * reported as unavailable. The LLM mock opens its world on the first such call, with the same limit. It is the time limit of the first model call of the LLM mock, so its
  * retries cannot hold the tool call. An LLM mock world that still opens then stops too.
  */
 export const LLM_MOCK_CALL_TIMEOUT_MS = 120_000;
@@ -702,10 +702,10 @@ export class GymSimulationBackend implements SimulationBackend {
 		const { scope } = world;
 		// A lookup gets only what the world holds, so the LLM mock never fills a dropdown.
 		if (!fallback || call.lookup) return unserved;
-		// One deadline for the whole fallback, so an LLM mock that does not answer cannot hold the
-		// tool call. A stopped run ends the wait at once.
+		// A deadline, so an LLM mock that does not answer cannot hold the tool call. A stopped run
+		// ends the wait at once.
 		const deadline = new AbortController();
-		const timer = setTimeout(() => deadline.abort(), LLM_MOCK_CALL_TIMEOUT_MS);
+		let timer = setTimeout(() => deadline.abort(), LLM_MOCK_CALL_TIMEOUT_MS);
 		const timedOut = () => {
 			this.logger.warn('The LLM mock did not answer a test chat call in time', {
 				agentId: scope.input.agent.agentId,
@@ -743,6 +743,9 @@ export class GymSimulationBackend implements SimulationBackend {
 				};
 			}
 			if (!this.isOpen(world.tenant)) return WORLD_CLOSED;
+			// A slow model can use much of the limit to open the world. The reply gets its own limit.
+			clearTimeout(timer);
+			timer = setTimeout(() => deadline.abort(), LLM_MOCK_CALL_TIMEOUT_MS);
 			let reply: SimulatedReply;
 			try {
 				reply = await untilSettled(

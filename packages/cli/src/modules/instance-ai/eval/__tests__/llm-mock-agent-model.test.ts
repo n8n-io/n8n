@@ -362,27 +362,38 @@ describe('LLM mock on the model of the agent', () => {
 	});
 
 	describe('when the model does not answer the scenario call', () => {
-		it.each<[string, (turn: AbortController, limit: AbortController) => void, string]>([
-			['the run stops', (turn) => turn.abort(), 'stopped'],
-			['the time limit ends', (_turn, limit) => limit.abort(), AGENT_MODEL_FAILED_DETAIL],
-		])('ends the call without a retry when %s', async (_, end, message) => {
-			const limit = new AbortController();
-			const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
-			const turn = new AbortController();
-			const { backend, input, requests, failing } = setup();
-			failing.set('seed', async () => await new Promise(() => {}));
+		it.each(['the run stops', 'the time limit ends'])(
+			'ends the call without a retry when %s',
+			async (end) => {
+				const limit = new AbortController();
+				const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+				const turn = new AbortController();
+				const { backend, input, requests, failing } = setup();
+				failing.set('seed', async () => await new Promise(() => {}));
 
-			const opening = backend.openWorld({ ...input, signal: turn.signal });
-			await vi.waitFor(() => expect(requests).toHaveLength(1));
-			end(turn, limit);
-
-			await expect(opening).rejects.toThrow(message);
-			expect(timeout).toHaveBeenCalledWith(SCENARIO_TIMEOUT_MS);
-			timeout.mockRestore();
-			expect(requests[0].signal?.aborted).toBe(true);
-			await new Promise((resolve) => setTimeout(resolve, 20));
-			expect(requests).toHaveLength(1);
-		});
+				const opening = backend.openWorld({ ...input, signal: turn.signal });
+				await vi.waitFor(() => expect(requests).toHaveLength(1));
+				expect(timeout).toHaveBeenCalledWith(SCENARIO_TIMEOUT_MS);
+				if (end === 'the run stops') {
+					turn.abort();
+					await expect(opening).rejects.toThrow('stopped');
+				} else {
+					limit.abort();
+					// A slow model still simulates the tools, without a scenario.
+					timeout.mockRestore();
+					const world = await opening;
+					await expect(world.handleRequest(http, call)).resolves.toMatchObject({
+						outcome: 'served',
+					});
+					// Saved, so no later turn waits for a scenario again.
+					await expect(backend.saveWorld(world.worldId)).resolves.toContain('"globalContext":""');
+				}
+				timeout.mockRestore();
+				expect(requests[0].signal?.aborted).toBe(true);
+				await new Promise((resolve) => setTimeout(resolve, 20));
+				expect(requests.filter(({ part }) => part === 'seed')).toHaveLength(1);
+			},
+		);
 	});
 
 	it('asks no model when the user lost the credential during the chat', async () => {

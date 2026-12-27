@@ -32,7 +32,8 @@ const MAX_SCENARIO_HINT_CHARS = 2_000;
 /**
  * The longest time the model of the agent writes the scenario of a test chat. It is one short JSON
  * object, so about 1,500 tokens: 60 seconds is enough for a model that writes 25 tokens a second.
- * It is half of `LLM_MOCK_CALL_TIMEOUT_MS`, so the reply to the first call still has time.
+ * A slower model, for example a local one, gets a world without a scenario: its replies then share
+ * no names and IDs, but it does not wait and pay for the scenario again on each turn.
  */
 export const SCENARIO_TIMEOUT_MS = 60_000;
 
@@ -165,16 +166,18 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 			);
 		} catch (error) {
 			if (signal?.aborted) throw stoppedError();
+			const timedOut = deadline.aborted;
 			this.logger.warn('[SafeTesting] The model of the agent did not write a test scenario', {
 				agentId: agent.agentId,
 				testChatId,
-				error: deadline.aborted
+				error: timedOut
 					? `no answer in ${SCENARIO_TIMEOUT_MS / 1000} seconds`
 					: error instanceof Error
 						? error.message
 						: String(error),
 			});
-			throw new SimulatorUnavailableError(AGENT_MODEL_FAILED_DETAIL);
+			if (!timedOut) throw new SimulatorUnavailableError(AGENT_MODEL_FAILED_DETAIL);
+			seed = NO_SCENARIO;
 		}
 		return await this.buildWorld(mocks, worldId, agent, model, { seed, scenarioHints });
 	}
@@ -377,7 +380,7 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 	}
 }
 
-/** For an agent without a tool that this backend serves. */
+/** For an agent without a tool that this backend serves, or a model that is too slow to write one. */
 const NO_SCENARIO: InstanceAiEvalAgentScenarioSeed = {
 	openingMessage: '',
 	globalContext: '',
