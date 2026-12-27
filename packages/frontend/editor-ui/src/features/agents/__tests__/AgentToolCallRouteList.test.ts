@@ -229,6 +229,18 @@ describe('AgentToolCallRouteRow', () => {
 		},
 	);
 
+	it('shows only the detail of a failed simulation, not the generic advice to try again', async () => {
+		const detail = "Check the agent's model and credential, then send your message again.";
+		const { container } = renderRow({
+			props: callWith({ route: 'blocked', reason: 'simulator_unavailable', detail }),
+		});
+
+		const details = await expand(container);
+
+		expect(within(details).getByText(detail)).toBeInTheDocument();
+		expect(within(details).queryByText('Send your message again in a moment.')).toBeNull();
+	});
+
 	it.each(['simulated', 'simulated_made_up'] as const)(
 		'gives no next step for a %s call',
 		async (route) => {

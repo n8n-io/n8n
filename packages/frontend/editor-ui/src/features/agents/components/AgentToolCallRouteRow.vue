@@ -39,6 +39,10 @@ const display = computed(() =>
 	simulation.value ? getToolCallDisplay(simulation.value) : undefined,
 );
 const canExpand = computed(() => display.value !== undefined);
+/** The detail of a failed simulation knows the cause. The generic next step is only to try again. */
+const detailSaysNextStep = computed(
+	() => simulation.value?.reason === 'simulator_unavailable' && !!simulation.value.detail?.trim(),
+);
 // A made-up reply isn't based on any data, and a blocked call did nothing, so the
 // builder must see both without opening the row. A simulator gap waits for a click.
 const ALWAYS_MARKED: ReadonlySet<ToolCallDisplayVariant> = new Set([
@@ -126,7 +130,7 @@ const nextStep = computed(() =>
 						{{ detail }}
 					</N8nText>
 					<N8nText
-						v-if="nextStep"
+						v-if="nextStep && !detailSaysNextStep"
 						size="small"
 						color="text-dark"
 						:class="$style.nextStep"

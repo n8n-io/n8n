@@ -177,13 +177,14 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 			>
 				<template
 					v-if="$slots['empty-state'] || canShowTestScenarios"
-					#empty-state="{ simulationBackend }"
+					#empty-state="{ simulationBackend, mayUseAgentModel }"
 				>
 					<slot
 						v-if="$slots['empty-state']"
 						name="empty-state"
 						:send-prompt="sendHostPrompt"
 						:simulation-backend="simulationBackend"
+						:may-use-agent-model="mayUseAgentModel"
 					/>
 					<AgentTestScenariosEmptyState
 						v-else
