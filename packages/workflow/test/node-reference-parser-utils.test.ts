@@ -66,6 +66,18 @@ describe('NodeReferenceParserUtils', () => {
 				expected: '$node["new.Name"].data',
 			},
 			{
+				expression: '$node.Order["json"].id',
+				previousName: 'Order',
+				newName: 'New Order',
+				expected: '$node["New Order"]["json"].id',
+			},
+			{
+				expression: '$node.Order.json.id + "New Order processed"',
+				previousName: 'Order',
+				newName: 'New Order',
+				expected: '$node["New Order"].json.id + "New Order processed"',
+			},
+			{
 				expression: '$node["someOtherName"].data',
 				previousName: 'oldName',
 				newName: 'newName',

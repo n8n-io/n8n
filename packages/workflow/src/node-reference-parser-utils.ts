@@ -72,7 +72,6 @@ export function dollarEscape(nodeName: string) {
 type AccessPattern = {
 	checkPattern: string;
 	replacePattern: (name: string) => string;
-	customCallback?: (expression: string, newName: string, escapedNewName: string) => string;
 };
 
 const ACCESS_PATTERNS: AccessPattern[] = [
@@ -89,16 +88,6 @@ const ACCESS_PATTERNS: AccessPattern[] = [
 		// The name must end where an identifier would: `$node.Node1` is not the start of
 		// `$node.Node12` or `$node.Node1é`
 		replacePattern: (s) => String.raw`(\$node\.)${s}(?![\w$]|(?!\s)[\u00AA-\uFFFF])(\.?)`,
-		customCallback: (expression: string, newName: string, escapedNewName: string) => {
-			if (hasDotNotationBannedChar(newName)) {
-				return expression.replace(
-					// eslint-disable-next-line n8n-local-rules/no-dynamic-regexp -- newName is escaped before pattern construction
-					new RegExp(`.${backslashEscape(newName)}( |\\.)`, 'g'),
-					`["${escapedNewName}"]$1`,
-				);
-			}
-			return expression;
-		},
 	},
 	{
 		checkPattern: '$items(',
@@ -144,15 +133,15 @@ export function applyAccessPatterns(expression: string, previousName: string, ne
 
 	for (const pattern of ACCESS_PATTERNS) {
 		if (expression.includes(pattern.checkPattern)) {
+			const replacement =
+				pattern.checkPattern === '$node.' && hasDotNotationBannedChar(newName)
+					? `$node["${preparedNewName}"]$2`
+					: `$1${preparedNewName}$2`;
 			expression = expression.replace(
 				// eslint-disable-next-line n8n-local-rules/no-dynamic-regexp -- static pattern
 				new RegExp(pattern.replacePattern(preparedOldName), 'g'),
-				`$1${preparedNewName}$2`,
+				replacement,
 			);
-
-			if (pattern.customCallback) {
-				expression = pattern.customCallback(expression, newName, preparedNewName);
-			}
 		}
 	}
 	return expression;
