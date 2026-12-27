@@ -19,8 +19,8 @@ export function trackAndReturnToolError(
 	telemetryPayload: UserCalledMCPToolEventPayload,
 	error: unknown,
 	formatOutput?: (message: string) => Record<string, unknown>,
+	errorMessage = getErrorMessage(error),
 ) {
-	const errorMessage = getErrorMessage(error);
 	telemetryPayload.results = { success: false, error: errorMessage };
 	telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 

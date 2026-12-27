@@ -48,6 +48,7 @@ import { assertExecutionTimeoutWithinMax } from '@/workflows/execution-timeout-v
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
 
+import { rememberToolError } from '../../mcp-tool-error-reason';
 import { buildInvalidAiToolSourceErrorResponse } from './connection-structure-check';
 import { MCP_UPDATE_WORKFLOW_TOOL } from './constants';
 import { validateCredentialReferences } from './credential-validation';
@@ -1718,11 +1719,14 @@ export const createUpdateWorkflowTool = (
 					errorCode,
 				};
 
-				return {
-					content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
-					structuredContent: output,
-					isError: true,
-				};
+				return rememberToolError(
+					{
+						content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+						structuredContent: output,
+						isError: true,
+					},
+					error,
+				);
 			}
 		},
 	};

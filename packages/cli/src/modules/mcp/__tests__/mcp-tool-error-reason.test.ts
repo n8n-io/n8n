@@ -6,6 +6,11 @@ import {
 	UserError,
 } from '@n8n/errors';
 
+import { FolderNotFoundError } from '@/errors/folder-not-found.error';
+import { WorkflowHistoryVersionNotFoundError } from '@/errors/workflow-history-version-not-found.error';
+import { WorkflowCodeParseError } from '@n8n/ai-workflow-builder';
+import { NodeApiError, type INode } from 'n8n-workflow';
+
 import { reasonOfError, reasonOfErrorResult, rememberToolError } from '../mcp-tool-error-reason';
 import { McpExecutionTimeoutError, WorkflowAccessError } from '../mcp.errors';
 
@@ -16,6 +21,10 @@ describe('reasonOfError', () => {
 		[new McpExecutionTimeoutError('1', 1000), 'still_running', undefined],
 		[new NotFoundError('x'), 'refused', 'not_found'],
 		[new ForbiddenError('x'), 'refused', 'not_authorized'],
+		[new FolderNotFoundError('x'), 'refused', 'not_found'],
+		[new WorkflowHistoryVersionNotFoundError('x'), 'refused', 'not_found'],
+		[new WorkflowCodeParseError('x'), 'invalid_input', undefined],
+		[new NodeApiError({} as INode, { message: 'x' }), 'run_error', undefined],
 		[new ConflictError('x'), 'refused', undefined],
 		[new UserError('x'), 'refused', undefined],
 		[new InternalServerError('x'), 'unexpected', undefined],

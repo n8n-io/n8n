@@ -7,6 +7,7 @@ import type { CollaborationService } from '@/collaboration/collaboration.service
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
 
+import { rememberToolError } from '../../mcp-tool-error-reason';
 import { MCP_ARCHIVE_WORKFLOW_TOOL } from './constants';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
@@ -92,10 +93,13 @@ export const createArchiveWorkflowTool = (
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
 			// Text only: the output schema has no error shape, and clients check structuredContent on errors too.
-			return {
-				content: [{ type: 'text', text: errorMessage }],
-				isError: true,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: errorMessage }],
+					isError: true,
+				},
+				error,
+			);
 		}
 	},
 });

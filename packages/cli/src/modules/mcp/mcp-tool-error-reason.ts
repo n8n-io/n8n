@@ -1,7 +1,11 @@
 import type { McpServerToolErrorReason, McpServerToolRefusalReason } from '@n8n/api-types';
 import { NotFoundError, ForbiddenError, ResponseError, UserError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
+import { NodeError } from 'n8n-workflow';
 import { ZodError } from 'zod';
+
+import { FolderNotFoundError } from '@/errors/folder-not-found.error';
+import { WorkflowHistoryVersionNotFoundError } from '@/errors/workflow-history-version-not-found.error';
 
 import { McpExecutionTimeoutError, WorkflowAccessError } from './mcp.errors';
 import type { WorkflowNotFoundReason } from './mcp.types';
@@ -27,20 +31,42 @@ const ACCESS_REASONS: Record<WorkflowNotFoundReason, ToolErrorReason> = {
 const isAccessReason = (reason: unknown): reason is WorkflowNotFoundReason =>
 	typeof reason === 'string' && Object.hasOwn(ACCESS_REASONS, reason);
 
-const errorsOfResults = new WeakMap<object, unknown>();
+const reasonsOfResults = new WeakMap<object, ToolErrorReason>();
 
-/** Keeps the error behind an error result, because the result has only the message. */
-export function rememberToolError<T extends object>(result: T, error: unknown): T {
-	errorsOfResults.set(result, error);
+/** Keeps the reason behind an error result, for a tool that has no error to give. */
+export function rememberToolErrorReason<T extends object>(result: T, reason: ToolErrorReason): T {
+	reasonsOfResults.set(result, reason);
 	return result;
 }
+
+/**
+ * Keeps the reason of the error behind an error result, because the result has only the message.
+ * Use it in each `catch` block that returns a result. Without it, a bug in n8n counts as `refused`.
+ */
+export function rememberToolError<T extends object>(result: T, error: unknown): T {
+	return rememberToolErrorReason(result, reasonOfError(error));
+}
+
+/** Loading the class would also load the workflow builder package, which the tools load late. */
+const isWorkflowCodeError = (error: unknown) =>
+	error instanceof Error && error.name === 'WorkflowCodeParseError';
 
 /** An error that no rule knows is `unexpected`: probably a bug in n8n. */
 export function reasonOfError(error: unknown): ToolErrorReason {
 	if (error instanceof WorkflowAccessError) return ACCESS_REASONS[error.reason];
 	if (error instanceof McpExecutionTimeoutError) return { errorReason: 'still_running' };
-	if (error instanceof ZodError) return { errorReason: 'invalid_input' };
-	if (error instanceof NotFoundError) return { errorReason: 'refused', refusalReason: 'not_found' };
+	if (error instanceof ZodError || isWorkflowCodeError(error)) {
+		return { errorReason: 'invalid_input' };
+	}
+	if (
+		error instanceof NotFoundError ||
+		error instanceof FolderNotFoundError ||
+		error instanceof WorkflowHistoryVersionNotFoundError
+	) {
+		return { errorReason: 'refused', refusalReason: 'not_found' };
+	}
+	// A node failed, for example because the external service refused the request.
+	if (error instanceof NodeError) return { errorReason: 'run_error' };
 	if (error instanceof ForbiddenError) {
 		return { errorReason: 'refused', refusalReason: 'not_authorized' };
 	}
@@ -57,7 +83,8 @@ export function reasonOfError(error: unknown): ToolErrorReason {
  * itself, so the call is `refused` and not `unexpected`.
  */
 export function reasonOfErrorResult(result: object, reportedReason: unknown): ToolErrorReason {
-	if (errorsOfResults.has(result)) return reasonOfError(errorsOfResults.get(result));
+	const remembered = reasonsOfResults.get(result);
+	if (remembered) return remembered;
 	if (isAccessReason(reportedReason)) return ACCESS_REASONS[reportedReason];
 
 	const output = 'structuredContent' in result ? result.structuredContent : undefined;

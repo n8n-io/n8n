@@ -12,6 +12,7 @@ import z from 'zod';
 import { writeAssistantPreference } from '@/services/ai-preference-write';
 import type { AiPreferenceService, UrlService, TelemetryProxy } from '@n8n/backend-services';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import {
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
 	MCP_SAVE_USER_PREFERENCE_TOOL_NAME,
@@ -157,7 +158,12 @@ export const createSaveUserPreferenceTool = (
 			parameters: { text_length: content.length, can_elicit: canElicit },
 		};
 
-		const done = (output: Output, text: string, isError = false): ToolHandlerResult => {
+		const done = (
+			output: Output,
+			text: string,
+			isError = false,
+			cause?: unknown,
+		): ToolHandlerResult => {
 			telemetryPayload.results = isError
 				? { success: false, error: output.error, data: { reason: output.reason } }
 				: {
@@ -169,11 +175,12 @@ export const createSaveUserPreferenceTool = (
 						},
 					};
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
-			return {
+			const result: ToolHandlerResult = {
 				content: [{ type: 'text', text }],
 				structuredContent: output,
 				...(isError ? { isError: true } : {}),
 			};
+			return cause === undefined ? result : rememberToolError(result, cause);
 		};
 
 		const savedResult = (preference: AiPreferenceDto, lead: string) =>
@@ -236,12 +243,14 @@ export const createSaveUserPreferenceTool = (
 							{ saved: null, error: message, reason },
 							`The removal was refused: ${message} Read ${MCP_GET_USER_PREFERENCES_TOOL_NAME} before reporting whether the preference is still saved.`,
 							true,
+							error,
 						);
 					}
 					return done(
 						{ saved: true, error: message, reason },
 						`The user asked to remove the preference but the removal failed: ${message}. The preference is still saved. ${keep}`,
 						true,
+						error,
 					);
 				}
 			}
@@ -322,6 +331,7 @@ export const createSaveUserPreferenceTool = (
 							{ saved: null, error: message, reason },
 							`The change was refused: ${message} Read ${MCP_GET_USER_PREFERENCES_TOOL_NAME} before reporting the preference's current text or scope.`,
 							true,
+							error,
 						);
 					}
 					return done(
@@ -333,6 +343,7 @@ export const createSaveUserPreferenceTool = (
 						},
 						`The user changed the preference but the change was refused: ${message}. It is still saved as "${content}", for the user only. ${keep}`,
 						true,
+						error,
 					);
 				}
 			}
@@ -362,6 +373,7 @@ export const createSaveUserPreferenceTool = (
 		// First round: write at once, through the write the n8n Assistant tool also uses. It sets
 		// the source, maps a refusal to a reason and fires the shown/accepted/saved events: the
 		// review form below is the surface those events describe, and silence keeps the row.
+		let writeError: unknown;
 		const written = await writeAssistantPreference({
 			aiPreferenceService,
 			telemetry,
@@ -370,12 +382,16 @@ export const createSaveUserPreferenceTool = (
 			surface: 'mcp',
 			content,
 			scope: 'user',
+			onError: (error) => {
+				writeError = error;
+			},
 		});
 		if (!written.ok) {
 			return done(
 				{ saved: false, error: written.message, reason: written.reason },
 				`Nothing was saved: ${written.message}. Do not call this tool again with the same text.`,
 				true,
+				writeError,
 			);
 		}
 		const { preference } = written;

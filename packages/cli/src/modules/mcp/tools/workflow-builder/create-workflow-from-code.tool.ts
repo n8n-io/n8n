@@ -17,6 +17,7 @@ import type { UrlService, TelemetryProxy } from '@n8n/backend-services';
 import type { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
+import { rememberToolError } from '../../mcp-tool-error-reason';
 import { buildInvalidAiToolSourceErrorResponse } from './connection-structure-check';
 import {
 	MAX_WORKFLOW_CODE_LENGTH,
@@ -653,11 +654,14 @@ export const createCreateWorkflowFromCodeTool = (
 				...(hint ? { hint } : {}),
 			};
 
-			return {
-				content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
-				structuredContent: output,
-				isError: true,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+					structuredContent: output,
+					isError: true,
+				},
+				error,
+			);
 		}
 	},
 });
