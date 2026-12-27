@@ -1,4 +1,5 @@
-import type { INodeExecutionData, IRunData, ITaskData } from 'n8n-workflow';
+import type { McpNodeRun } from '@n8n/backend-services/observability';
+import type { INode, INodeExecutionData, IRunData, ITaskData } from 'n8n-workflow';
 
 /** Map an execution's raw status into the simplified status of a callable run. */
 export function normaliseExecutionStatus(status: string | undefined): string {
@@ -40,6 +41,21 @@ export function toResultData(
 			nodeName,
 			items.map((item) => item.json),
 		]),
+	);
+}
+
+/** Lists each run of each node, without the input and output data. */
+export function collectNodeRuns(runData: IRunData, nodes: INode[]): McpNodeRun[] {
+	const nodeTypes = new Map(nodes.map(({ name, type }) => [name, type]));
+	return Object.entries(runData).flatMap(([nodeName, taskRuns]) =>
+		taskRuns.map(({ startTime, executionTime, error }, runIndex) => ({
+			nodeName,
+			nodeType: nodeTypes.get(nodeName) ?? 'unknown',
+			runIndex,
+			startedAt: startTime,
+			durationMs: executionTime,
+			...(error && { error: { type: error.name ?? 'Error', message: error.message ?? '' } }),
+		})),
 	);
 }
 

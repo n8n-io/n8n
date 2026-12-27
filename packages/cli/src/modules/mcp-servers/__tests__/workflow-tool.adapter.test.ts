@@ -1,5 +1,7 @@
 import { SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS } from '@n8n/api-types';
+import type { Logger } from '@n8n/backend-common';
 import type {
+	ExecutionRepository,
 	IExecutionResponse,
 	SharedWorkflowRepository,
 	User,
@@ -30,18 +32,22 @@ function setup() {
 	const workflows = mock<WorkflowRepository>();
 	const workflowLoader = mock<CallableWorkflowLoader>();
 	const executionService = mock<ExecutionService>();
+	const executions = mock<ExecutionRepository>();
 	return {
 		runner,
 		sharedWorkflows,
 		workflows,
 		workflowLoader,
 		executionService,
+		executions,
 		adapter: new WorkflowToolAdapter(
 			runner,
 			sharedWorkflows,
 			workflows,
 			workflowLoader,
 			executionService,
+			executions,
+			mock<Logger>(),
 		),
 	};
 }

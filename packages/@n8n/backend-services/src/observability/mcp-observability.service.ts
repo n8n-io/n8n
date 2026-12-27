@@ -5,10 +5,20 @@ import type {
 	McpServerToolRefusalReason,
 } from '@n8n/api-types';
 import { Service } from '@n8n/di';
-import { ROOT_CONTEXT, SpanKind, SpanStatusCode, trace, type Span } from '@opentelemetry/api';
+import {
+	isSpanContextValid,
+	ROOT_CONTEXT,
+	SpanKind,
+	SpanStatusCode,
+	trace,
+	type Span,
+	type SpanContext,
+} from '@opentelemetry/api';
+import { runWithErrorTrace } from 'n8n-core';
 
 import { InternalMetrics, type MetricAttributes } from './internal-metrics.service';
 import { MCP_ATTR, MCP_TOOL_DURATION_METRIC, MCP_TRACER_NAME } from './mcp-attributes';
+import { selectNodeRuns, toErrorMessageAttribute, type McpNodeRun } from './mcp-node-runs';
 
 export interface McpRequestStart {
 	/** A normalized method, so that a client cannot create new span names. */
@@ -37,6 +47,25 @@ export interface McpToolCallEnd {
 	refusalReason?: McpServerToolRefusalReason;
 	clientName: string;
 	durationMs: number;
+}
+
+export interface McpWorkflowRun {
+	executionId: string;
+	nodeRuns?: McpNodeRun[];
+	/** The trace of the workflow, when the customer traces workflows. */
+	spanContext?: SpanContext;
+}
+
+export interface McpAgentRun {
+	sessionId: string;
+	/** The trace of the agent, when agent tracing is on. */
+	spanContext?: SpanContext;
+}
+
+export interface McpNodeCall {
+	nodeType: string;
+	resource?: string;
+	operation?: string;
 }
 
 /**
@@ -112,7 +141,7 @@ export class McpRequestTrace {
 	async holdOpen<T>(work: () => Promise<T>): Promise<T> {
 		this.openWork++;
 		try {
-			return await work();
+			return await withErrorsLinkedTo(this.span, work);
 		} finally {
 			this.openWork--;
 			this.endSpanWhenDone();
@@ -132,6 +161,26 @@ export class McpRequestTrace {
 			trace.setSpan(ROOT_CONTEXT, this.span),
 		);
 		return {
+			isRecording: () => span.isRecording(),
+			run: async (work) => await withErrorsLinkedTo(span, work),
+			addWorkflowRun: ({ executionId, nodeRuns, spanContext }) => {
+				span.setAttribute(MCP_ATTR.EXECUTION_ID, executionId);
+				addLink(span, spanContext);
+				if (!nodeRuns || !span.isRecording()) return;
+				span.setAttribute(MCP_ATTR.NODE_RUN_COUNT, nodeRuns.length);
+				for (const nodeRun of selectNodeRuns(nodeRuns)) recordNodeRun(span, nodeRun);
+			},
+			addAgentRun: ({ sessionId, spanContext }) => {
+				span.setAttribute(MCP_ATTR.CONVERSATION_ID, sessionId);
+				addLink(span, spanContext);
+			},
+			addNodeCall: ({ nodeType, resource, operation }) => {
+				span.setAttributes({
+					[MCP_ATTR.NODE_TYPE]: nodeType,
+					...(resource && { [MCP_ATTR.NODE_RESOURCE]: resource }),
+					...(operation && { [MCP_ATTR.NODE_OPERATION]: operation }),
+				});
+			},
 			end: ({ status, errorReason, refusalReason, clientName, durationMs }) => {
 				const attributes: MetricAttributes = {
 					...this.serverAttributes,
@@ -212,6 +261,43 @@ export class McpRequestTrace {
 	}
 }
 
+async function withErrorsLinkedTo<T>(span: Span, work: () => Promise<T>): Promise<T> {
+	if (!span.isRecording()) return await work();
+	const { traceId, spanId } = span.spanContext();
+	const onError = () => {
+		span.setAttribute(MCP_ATTR.ERROR_REPORTED, true);
+	};
+	return await runWithErrorTrace({ traceId, spanId, onError }, work);
+}
+
+function addLink(span: Span, spanContext: SpanContext | undefined): void {
+	if (spanContext && isSpanContextValid(spanContext)) span.addLink({ context: spanContext });
+}
+
+function recordNodeRun(toolSpan: Span, nodeRun: McpNodeRun): void {
+	const { nodeName, nodeType, runIndex, startedAt, durationMs, error } = nodeRun;
+	const span = trace.getTracer(MCP_TRACER_NAME).startSpan(
+		`node ${nodeName}`,
+		{
+			startTime: startedAt,
+			attributes: {
+				[MCP_ATTR.NODE_NAME]: nodeName,
+				[MCP_ATTR.NODE_TYPE]: nodeType,
+				[MCP_ATTR.NODE_RUN_INDEX]: runIndex,
+			},
+		},
+		trace.setSpan(ROOT_CONTEXT, toolSpan),
+	);
+	if (error) {
+		span.setAttributes({
+			[MCP_ATTR.ERROR_TYPE]: error.type,
+			[MCP_ATTR.ERROR_MESSAGE]: toErrorMessageAttribute(error.message),
+		});
+		span.setStatus({ code: SpanStatusCode.ERROR });
+	}
+	span.end(startedAt + durationMs);
+}
+
 interface FinishedToolCall {
 	toolName: string;
 	failed: boolean;
@@ -220,5 +306,12 @@ interface FinishedToolCall {
 
 /** One tool call inside a request. The end also records the metric of the call. */
 export interface McpToolCallTrace {
+	/** False while traces are off. Then a caller can skip the work to collect what ran. */
+	isRecording(): boolean;
+	/** Runs the tool, so that each n8n error inside it carries the ID of this trace. */
+	run<T>(work: () => Promise<T>): Promise<T>;
+	addWorkflowRun(run: McpWorkflowRun): void;
+	addAgentRun(run: McpAgentRun): void;
+	addNodeCall(call: McpNodeCall): void;
 	end(result: McpToolCallEnd): void;
 }
