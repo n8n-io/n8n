@@ -7,7 +7,7 @@ import type {
 import type { AgentToolGuardrailConfig } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
-import type { WorkflowEntity } from '@n8n/db';
+import type { IExecutionResponse, WorkflowEntity } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { ExecutionLifecycleHooks, WorkflowExecute } from 'n8n-core';
 import { AgentDecisionResponse } from 'n8n-nodes-base/dist/nodes/AgentDecision/AgentDecisionResponse.node';
@@ -210,8 +210,10 @@ describe('a workflow guardrail check in a test chat', () => {
 		executions.clear();
 		startedRuns.length = 0;
 		mockInstance(Logger);
-		mockInstance(ExecutionPersistence, {
-			findSingleExecution: vi.fn(async (id: string) => executions.get(id)) as never,
+		mockInstance(ExecutionPersistence).findSingleExecution.mockImplementation(async (id) => {
+			const finished = executions.get(id);
+			// Assigned after the mock is made, because `mock(finished)` changes the nested run data.
+			return await Promise.resolve(finished && Object.assign(mock<IExecutionResponse>(), finished));
 		});
 	});
 
