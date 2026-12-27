@@ -31,11 +31,15 @@ const MAX_SCENARIO_HINT_CHARS = 2_000;
 
 /**
  * The longest time the model of the agent writes the scenario of a test chat. It is one short JSON
- * object, so about 1,500 tokens: 60 seconds is enough for a model that writes 25 tokens a second.
+ * object, so about 1,500 tokens: 45 seconds is enough for a model that writes 35 tokens a second.
  * A slower model, for example a local one, gets a world without a scenario: its replies then share
  * no names and IDs, but it does not wait and pay for the scenario again on each turn.
+ *
+ * It is shorter than the 60 seconds that an MCP client waits for the tools of a server. Otherwise the
+ * client gives up first and stops the scenario call, so no world opens and the next request starts
+ * the call again.
  */
-export const SCENARIO_TIMEOUT_MS = 60_000;
+export const SCENARIO_TIMEOUT_MS = 45_000;
 
 const DEFAULT_MCP_MOCK_ORIGIN = 'https://mcp.invalid';
 

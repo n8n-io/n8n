@@ -2,6 +2,7 @@ import type { FetchFn } from '@n8n/agents';
 import { Logger, type ModuleRegistry } from '@n8n/backend-common';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import { UserError } from '@n8n/errors';
+import { DEFAULT_REQUEST_TIMEOUT_MSEC } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -362,6 +363,10 @@ describe('LLM mock on the model of the agent', () => {
 	});
 
 	describe('when the model does not answer the scenario call', () => {
+		it('opens the world before an MCP client gives up on the tools of a server', () => {
+			expect(SCENARIO_TIMEOUT_MS).toBeLessThan(DEFAULT_REQUEST_TIMEOUT_MSEC);
+		});
+
 		it.each(['the run stops', 'the time limit ends'])(
 			'ends the call without a retry when %s',
 			async (end) => {
