@@ -1,11 +1,13 @@
 import type { TelemetryProxy } from '@n8n/backend-services';
 import type { OperationContext, User } from '@n8n/db';
+import { UserError } from '@n8n/errors';
 import z from 'zod';
 
 import type { CollaborationService } from '@/collaboration/collaboration.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
 
+import { rememberToolError } from '../../mcp-tool-error-reason';
 import { MCP_ARCHIVE_WORKFLOW_TOOL } from './constants';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
@@ -60,7 +62,7 @@ export const createArchiveWorkflowTool = (
 			const workflow = await workflowService.archive(user, workflowId, { skipArchived: true }, ctx);
 
 			if (!workflow) {
-				throw new Error("Workflow not found or you don't have permission to archive it.");
+				throw new UserError("Workflow not found or you don't have permission to archive it.");
 			}
 
 			void collaborationService.broadcastWorkflowUpdate(workflowId, user.id).catch(() => {});
@@ -91,10 +93,13 @@ export const createArchiveWorkflowTool = (
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
 			// Text only: the output schema has no error shape, and clients check structuredContent on errors too.
-			return {
-				content: [{ type: 'text', text: errorMessage }],
-				isError: true,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: errorMessage }],
+					isError: true,
+				},
+				error,
+			);
 		}
 	},
 });

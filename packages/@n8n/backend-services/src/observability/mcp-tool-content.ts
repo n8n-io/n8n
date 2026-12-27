@@ -8,10 +8,19 @@ export const MAX_TOOL_CONTENT_LENGTH = 8_000;
 /** When the content is too long, each text keeps at least this length. */
 const MIN_TEXT_LENGTH = 200;
 
-/** Longer JSON text is not parsed, because that blocks the process. */
-const MAX_PARSED_TEXT_LENGTH = 1_000_000;
-
 const MAX_DEPTH = 20;
+
+/**
+ * The filter reads this much content of one value, so it cannot block n8n. It leaves out the rest,
+ * also JSON text that is longer than what remains.
+ */
+const MAX_FILTERED_LENGTH = 1_000_000;
+const NOT_FILTERED = '… [cut, too much content]';
+
+/** How much more content the filter can read. The parts of one value share it. */
+interface Budget {
+	left: number;
+}
 
 /** Secret names that `isSensitiveKey` does not know. They apply to the words of a name. */
 const MORE_SECRET_NAMES = /(?:^|[^a-z0-9])(?:token|jwt|pwd|passphrase|passcode)$|access[_-]?key/i;
@@ -22,6 +31,8 @@ const FORM_FIELD_HASH = /_[0-9a-f]{8}$/;
 /** A row such as `{ name: 'Authorization', value: '...' }` names its value in another field. */
 const ROW_NAME = /^(?:name|key)$/i;
 const ROW_VALUE = /values?$/i;
+/** `{ path: '/options/password', value: '...' }` names its value in the last part of the path. */
+const ROW_PATH = /^path$/i;
 
 /** A quoted name before a colon, in text that is not valid JSON, such as cut JSON. */
 const QUOTED_NAME = /"([^"\\\n]{1,100})"\s{0,10}:\s{0,10}/g;
@@ -55,6 +66,16 @@ function isSecretName(name: string): boolean {
 	return isSensitiveKey(name) || isSensitiveKey(words) || MORE_SECRET_NAMES.test(words);
 }
 
+/** Whether a field of a row, such as `name`, says that the value of the row is a secret. */
+function namesSecret(field: string, item: unknown): boolean {
+	if (typeof item !== 'string') return false;
+	if (ROW_NAME.test(field)) return isSecretName(item);
+	if (!ROW_PATH.test(field)) return false;
+	// The number of a list item is not a name.
+	const lastName = item.split(/[/.[\]]/).findLast((part) => part !== '' && !/^\d+$/.test(part));
+	return lastName !== undefined && isSecretName(lastName);
+}
+
 function cut({ text, sourceLength, isComplete }: SafeText, limit: number): string {
 	if (isComplete && text.length <= limit) return text;
 	const note = `… [cut, ${sourceLength} characters in total]`;
@@ -76,8 +97,7 @@ function toJson(
 	});
 }
 
-function parseJsonContainer(text: string): unknown {
-	if (text.length > MAX_PARSED_TEXT_LENGTH || !/^\s*["{[]/.test(text)) return undefined;
+function parseJson(text: string): unknown {
 	try {
 		return JSON.parse(text);
 	} catch {
@@ -89,7 +109,8 @@ function removeQuotedSecrets(text: string): string {
 	let safe = '';
 	let position = 0;
 	for (const { 0: field, 1: name, index } of text.matchAll(QUOTED_NAME)) {
-		if (index < position || !isSecretName(name)) continue;
+		// The name of a row can come after its value or be cut off, so no row value stays.
+		if (index < position || !(isSecretName(name) || ROW_VALUE.test(name))) continue;
 		const valueStart = index + field.length;
 		FIELD_VALUE.lastIndex = valueStart;
 		const value = FIELD_VALUE.exec(text)?.[0] ?? '';
@@ -105,10 +126,16 @@ function removeEscapedJson(text: string): string {
 	return text.slice(0, text.search(ESCAPED_QUOTE)) + DEFAULT_PLACEHOLDER;
 }
 
-function removeSecretsFromText(text: string, depth: number): SafeText {
-	const parsed = parseJsonContainer(text);
+function removeSecretsFromText(text: string, depth: number, budget: Budget): SafeText {
+	const looksLikeJson = /^\s*["{[]/.test(text);
+	if (looksLikeJson && text.length > budget.left) {
+		return new SafeText(DEFAULT_PLACEHOLDER, text.length, false);
+	}
+
+	const parsed = looksLikeJson ? parseJson(text) : undefined;
+	budget.left -= looksLikeJson ? text.length : Math.min(text.length, MAX_TOOL_CONTENT_LENGTH);
 	if (parsed !== undefined) {
-		const safeContent = removeSecrets(parsed, depth + 1);
+		const safeContent = removeSecrets(parsed, depth + 1, budget);
 		const json = toJson(safeContent, MAX_TOOL_CONTENT_LENGTH) ?? '';
 		return new SafeText(json, text.length, true, safeContent);
 	}
@@ -118,21 +145,32 @@ function removeSecretsFromText(text: string, depth: number): SafeText {
 	return new SafeText(safe, text.length, start.length === text.length);
 }
 
-function removeSecrets(value: unknown, depth: number): unknown {
+function removeSecretsFromList(items: unknown[], depth: number, budget: Budget): unknown[] {
+	const safe: unknown[] = [];
+	for (const item of items) {
+		if (budget.left <= 0) return [...safe, NOT_FILTERED];
+		safe.push(removeSecrets(item, depth + 1, budget));
+	}
+	return safe;
+}
+
+function removeSecrets(value: unknown, depth: number, budget: Budget): unknown {
 	// Content that is too deep to check does not leave the instance.
 	if (depth > MAX_DEPTH) return DEFAULT_PLACEHOLDER;
-	if (typeof value === 'string') return removeSecretsFromText(value, depth);
-	if (Array.isArray(value)) return value.map((item) => removeSecrets(item, depth + 1));
+	budget.left--;
+	if (typeof value === 'string') return removeSecretsFromText(value, depth, budget);
+	// The short fields next to a large value stay, but no other list or object is read.
+	if (budget.left <= 0 && typeof value === 'object' && value !== null) return NOT_FILTERED;
+	if (Array.isArray(value)) return removeSecretsFromList(value, depth, budget);
 	if (!isRecord(value)) return value;
 
 	const fields = Object.entries(value);
-	const isSecretRow = fields.some(
-		([name, item]) => ROW_NAME.test(name) && typeof item === 'string' && isSecretName(item),
-	);
+	const isSecretRow = fields.some(([name, item]) => namesSecret(name, item));
 	return Object.fromEntries(
 		fields.map(([name, item]) => {
+			budget.left -= name.length;
 			const isSecret = isSecretName(name) || (isSecretRow && ROW_VALUE.test(name));
-			return [name, isSecret ? DEFAULT_PLACEHOLDER : removeSecrets(item, depth + 1)];
+			return [name, isSecret ? DEFAULT_PLACEHOLDER : removeSecrets(item, depth + 1, budget)];
 		}),
 	);
 }
@@ -157,7 +195,7 @@ function shortenTexts(safeContent: unknown, cutInsideJson: boolean): string | un
 	return best;
 }
 
-function fitToLimit(safeContent: unknown, content: unknown): string | undefined {
+function fitToLimit(safeContent: unknown): string | undefined {
 	const json = toJson(safeContent, MAX_TOOL_CONTENT_LENGTH);
 	if (json === undefined || json.length <= MAX_TOOL_CONTENT_LENGTH) return json;
 
@@ -165,9 +203,8 @@ function fitToLimit(safeContent: unknown, content: unknown): string | undefined 
 	const shortened = shortenTexts(safeContent, true) ?? shortenTexts(safeContent, false);
 	if (shortened !== undefined) return shortened;
 
-	const total = JSON.stringify(content).length;
 	const shortest = toJson(safeContent, MIN_TEXT_LENGTH) ?? '';
-	const short = cut(new SafeText(shortest, total), MAX_TOOL_CONTENT_LENGTH);
+	const short = cut(new SafeText(shortest, json.length), MAX_TOOL_CONTENT_LENGTH);
 	// A slice keeps its full source in memory. The span needs a copy of the short text only.
 	return Buffer.from(short).toString();
 }
@@ -179,7 +216,7 @@ function fitToLimit(safeContent: unknown, content: unknown): string | undefined 
  */
 export function toToolContent(content: unknown): string | undefined {
 	try {
-		return fitToLimit(removeSecrets(content, 0), content);
+		return fitToLimit(removeSecrets(content, 0, { left: MAX_FILTERED_LENGTH }));
 	} catch {
 		// The trace only informs engineers. It must not fail the tool call.
 		return undefined;

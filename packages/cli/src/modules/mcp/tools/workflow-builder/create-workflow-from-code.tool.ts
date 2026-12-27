@@ -17,6 +17,7 @@ import type { UrlService, TelemetryProxy } from '@n8n/backend-services';
 import type { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
+import { rememberToolError } from '../../mcp-tool-error-reason';
 import { buildInvalidAiToolSourceErrorResponse } from './connection-structure-check';
 import {
 	MAX_WORKFLOW_CODE_LENGTH,
@@ -53,7 +54,7 @@ import { MCP_WORKFLOW_PREVIEW_FLAG, USER_CALLED_MCP_TOOL_EVENT } from '../../mcp
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
 import { getSdkReferenceHint } from '../workflow-validation.utils';
 
-import { NotFoundError } from '@n8n/errors';
+import { NotFoundError, UserError } from '@n8n/errors';
 import {
 	dropInvalidWorkflowGroups,
 	makeGetNodeTypeForGrouping,
@@ -480,7 +481,7 @@ export const createCreateWorkflowFromCodeTool = (
 				dataTableOps,
 			);
 			if (!dataTableCheck.ok) {
-				throw new Error(dataTableCheck.error);
+				throw new UserError(dataTableCheck.error);
 			}
 
 			const {
@@ -508,7 +509,7 @@ export const createCreateWorkflowFromCodeTool = (
 				effectiveProjectId,
 			);
 			if (!credentialCheck.ok) {
-				throw new Error(credentialCheck.error);
+				throw new UserError(credentialCheck.error);
 			}
 
 			const versionMetadata = resolveVersionMetadata(
@@ -653,11 +654,14 @@ export const createCreateWorkflowFromCodeTool = (
 				...(hint ? { hint } : {}),
 			};
 
-			return {
-				content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
-				structuredContent: output,
-				isError: true,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+					structuredContent: output,
+					isError: true,
+				},
+				error,
+			);
 		}
 	},
 });

@@ -8,6 +8,7 @@ export {
 	MCP_ATTR,
 	MCP_TOOL_DURATION_METRIC,
 	MCP_TRACER_NAME,
+	MCP_UNKNOWN_CLIENT_NAME,
 } from './observability/mcp-attributes';
 export {
 	McpObservability,
@@ -22,3 +23,10 @@ export {
 	type McpWorkflowRun,
 } from './observability/mcp-observability.service';
 export { MAX_NODE_RUN_SPANS, type McpNodeRun } from './observability/mcp-node-runs';
+export {
+	normalizeMcpMethod,
+	refusalOutcome,
+	responseOutcome,
+	rpcCodeOf,
+	type RpcSignals,
+} from './observability/mcp-request';
