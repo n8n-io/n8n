@@ -59,7 +59,12 @@ export function inlineLocalRefs(schema: JsonSchema): JsonSchema {
 			const target = resolve(ref);
 			if (isRecord(target)) {
 				if (ref === '#' || refChain.includes(ref)) return inline(siblings, refChain);
-				return inline(merge(target, siblings), [...refChain, ref]);
+				// Only the target is inside `ref`. Its siblings are inlined on the caller's chain, so one
+				// that points at the same definition is not mistaken for recursion.
+				return merge(
+					inline(target, [...refChain, ref]) as Record<string, unknown>,
+					inline(siblings, refChain) as Record<string, unknown>,
+				);
 			}
 		}
 

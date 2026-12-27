@@ -532,6 +532,30 @@ describe('local $ref resolution', () => {
 		expect(schema.safeParse({ tilde: 1, nested: 'x' }).success).toBe(false);
 	});
 
+	test('resolves a $ref next to a $ref to the same definition', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: {
+				shipping: {
+					$ref: '#/$defs/Address',
+					properties: { billing: { $ref: '#/$defs/Address' } },
+				},
+			},
+			$defs: {
+				Address: {
+					type: 'object',
+					properties: { city: { type: 'string' } },
+					required: ['city'],
+				},
+			},
+		} as unknown as JSONSchema7Definition);
+
+		expect(schema.safeParse({ shipping: { city: 'Pune', billing: { city: 'Goa' } } }).success).toBe(
+			true,
+		);
+		expect(schema.safeParse({ shipping: { city: 'Pune', billing: {} } }).success).toBe(false);
+	});
+
 	test('merges keywords next to the $ref with the target (properties, required, description)', () => {
 		const schema = jsonSchemaToZod({
 			type: 'object',
