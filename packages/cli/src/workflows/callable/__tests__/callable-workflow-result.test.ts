@@ -28,12 +28,21 @@ describe('collectNodeRuns', () => {
 		['a message', { error: 'Broken' }, { type: 'Error', message: 'Broken' }],
 		[
 			'an error object',
-			{ error: { name: 'NodeApiError', message: 'Not found' }, details: {} },
-			{ type: 'NodeApiError', message: 'Not found' },
+			{ error: { name: 'Jane Doe', message: 'Not found' }, details: {} },
+			{ type: 'Error', message: 'Not found' },
 		],
 	])('reads %s that a node returned as an item because it continues', (_, json, expected) => {
 		expect(errorOf(taskRun([{ json }]), { onError: 'continueRegularOutput' })).toEqual(expected);
 		expect(errorOf(taskRun([{ json }]), { continueOnFail: true })).toEqual(expected);
+	});
+
+	it('keeps the type of an error that the engine recorded', () => {
+		const error = { name: 'NodeApiError', message: 'Not found' } as ITaskData['error'];
+
+		expect(errorOf({ ...taskRun(), error })).toEqual({
+			type: 'NodeApiError',
+			message: 'Not found',
+		});
 	});
 
 	it('finds the failed item among successful items', () => {

@@ -72,14 +72,15 @@ function findReturnedError(node: INode | undefined, { data }: ITaskData): unknow
 	return undefined;
 }
 
-function toNodeRunError(error: unknown): McpNodeRun['error'] {
-	if (!error) return undefined;
-	if (typeof error === 'string') return { type: 'Error', message: error };
-	const { name, message } = isRecord(error) ? error : {};
-	return {
-		type: typeof name === 'string' ? name : 'Error',
-		message: typeof message === 'string' ? message : '',
-	};
+function toNodeRunError(node: INode | undefined, taskRun: ITaskData): McpNodeRun['error'] {
+	const { error } = taskRun;
+	if (error) return { type: error.name ?? 'Error', message: error.message ?? '' };
+
+	const returned = findReturnedError(node, taskRun);
+	if (!returned) return undefined;
+	const message = isRecord(returned) ? returned.message : returned;
+	// The name in a returned error is output data, so it must not become the type.
+	return { type: 'Error', message: typeof message === 'string' ? message : '' };
 }
 
 /** Lists each run of each node, without the input and output data. */
@@ -88,7 +89,7 @@ export function collectNodeRuns(runData: IRunData, nodes: INode[]): McpNodeRun[]
 	return Object.entries(runData).flatMap(([nodeName, taskRuns]) => {
 		const node = nodesByName.get(nodeName);
 		return taskRuns.map((taskRun, runIndex) => {
-			const error = toNodeRunError(taskRun.error ?? findReturnedError(node, taskRun));
+			const error = toNodeRunError(node, taskRun);
 			return {
 				nodeName,
 				nodeType: node?.type ?? 'unknown',

@@ -12,6 +12,7 @@ import {
 	SpanStatusCode,
 	trace,
 	type Span,
+	TraceFlags,
 	type SpanContext,
 } from '@opentelemetry/api';
 import { runWithErrorTrace } from 'n8n-core';
@@ -284,7 +285,9 @@ async function withErrorsLinkedTo<T>(span: Span, work: () => Promise<T>): Promis
 }
 
 function addLink(span: Span, spanContext: SpanContext | undefined): void {
-	if (spanContext && isSpanContextValid(spanContext)) span.addLink({ context: spanContext });
+	if (!spanContext || !isSpanContextValid(spanContext)) return;
+	// A trace that is not sampled is never sent, so a link to it leads nowhere.
+	if (spanContext.traceFlags & TraceFlags.SAMPLED) span.addLink({ context: spanContext });
 }
 
 function recordNodeRun(toolSpan: Span, nodeRun: McpNodeRun): void {

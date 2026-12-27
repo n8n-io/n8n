@@ -30,7 +30,7 @@ import { UserError } from '@n8n/errors';
 import { LocalAuthorizationServer } from '@n8n/inbound-auth';
 import { DataSource } from '@n8n/typeorm';
 import { ErrorReporter, getErrorTrace, type ErrorTrace } from 'n8n-core';
-import { ProxyTracerProvider, SpanStatusCode, trace } from '@opentelemetry/api';
+import { ProxyTracerProvider, SpanStatusCode, TraceFlags, trace } from '@opentelemetry/api';
 import type { ReadableSpan } from '@opentelemetry/sdk-trace-base';
 import { ExecuteWorkflowTrigger } from 'n8n-nodes-base/nodes/ExecuteWorkflow/ExecuteWorkflowTrigger/ExecuteWorkflowTrigger.node';
 import {
@@ -539,7 +539,10 @@ describe('What ran behind a tool call', () => {
 		expect(withPilot).toEqual(withoutPilot);
 	});
 
-	it('records the session of an agent and links to its trace', async () => {
+	it.each([
+		['links to its trace', TraceFlags.SAMPLED, 1],
+		['has no link when its trace is not sampled', TraceFlags.NONE, 0],
+	])('records the session of an agent and %s', async (_, traceFlags, linkCount) => {
 		await createMcpServerTool({
 			id: uuidv7(),
 			serverId,
@@ -551,7 +554,7 @@ describe('What ran behind a tool call', () => {
 			toolData: null,
 			position: 0,
 		});
-		const agentSpan = { traceId: 'a'.repeat(32), spanId: 'b'.repeat(16), traceFlags: 1 };
+		const agentSpan = { traceId: 'a'.repeat(32), spanId: 'b'.repeat(16), traceFlags };
 		const run = vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
 			status: 'success',
 			sessionId: 'session-1',
@@ -565,7 +568,7 @@ describe('What ran behind a tool call', () => {
 		const { tool } = await toolTrace();
 		expect(run.mock.calls[0].at(-1)).toMatchObject({ collectTrace: true });
 		expect(tool.attributes['gen_ai.conversation.id']).toBe('session-1');
-		expect(tool.links.map(({ context }) => context)).toEqual([agentSpan]);
+		expect(tool.links.map(({ context }) => context)).toEqual(Array(linkCount).fill(agentSpan));
 	});
 
 	it('records the node type and the operation of a single-node tool', async () => {
