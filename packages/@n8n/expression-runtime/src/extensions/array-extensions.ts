@@ -223,7 +223,7 @@ function renameKeys(value: unknown[], extraArgs: string[]): unknown[] {
 		const newObj: Record<string, unknown> = { ...(v as Record<string, unknown>) };
 		const chunkedArgs = chunk(extraArgs, [2]) as string[][];
 		chunkedArgs.forEach(([from, to]) => {
-			if (Object.hasOwn(newObj, from)) {
+			if (from !== to && Object.hasOwn(newObj, from)) {
 				defineField(newObj, to, newObj[from]);
 				delete newObj[from];
 			}
