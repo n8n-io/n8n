@@ -166,6 +166,8 @@ const LLM_CALL_RETRY_TIMEOUT_MS = 300_000;
 export interface MockModel {
 	resolve(): Promise<ModelConfig>;
 	fetch?: FetchFn;
+	/** Send no reasoning setting, as the agent under test does without one of its own. */
+	plain?: boolean;
 }
 
 export interface MockHandlerOptions {

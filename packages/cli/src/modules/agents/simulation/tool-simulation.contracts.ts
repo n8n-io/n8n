@@ -89,6 +89,8 @@ export interface SimulatorModel {
 	/** Checks the access of the user again. Throws when the user cannot use the model. */
 	resolve(): Promise<ModelConfig>;
 	fetch: FetchFn;
+	/** The model gets no reasoning setting that the agent does not send. */
+	plain: true;
 	/** Runs model calls so that their usage counts for the agent, apart from its own runs. */
 	run<T>(call: () => Promise<T>): Promise<T>;
 }

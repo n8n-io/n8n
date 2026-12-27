@@ -59,6 +59,7 @@ export class TestChatModelService {
 				return resolved;
 			},
 			fetch: async (input, init) => await modelFetch(input, init),
+			plain: true,
 			run: async (call) =>
 				await runAgentSideModelCalls(
 					{ agentId: owner.agentId, projectId: owner.projectId, user: { id: owner.userId } },

@@ -21,6 +21,7 @@ export async function hostModelOptions(model: MockModel) {
 	return {
 		resolvedModel: await model.resolve(),
 		...(model.fetch && { modelFetch: model.fetch }),
+		...(model.plain && { plain: true }),
 	};
 }
 

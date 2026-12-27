@@ -6,6 +6,7 @@ export function simulatorModel(overrides: Partial<SimulatorModel> = {}): Simulat
 		isUsable: async () => true,
 		resolve: async () => ({ id: 'anthropic/agent-model', apiKey: 'agent-key' }),
 		fetch: vi.fn(),
+		plain: true,
 		run: async (call) => await call(),
 		...overrides,
 	};

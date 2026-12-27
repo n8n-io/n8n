@@ -84,6 +84,28 @@ function fakeProvider() {
 				usage,
 			});
 		}
+		if (url.includes('/chat/completions')) {
+			const toolCall = {
+				id: 't1',
+				type: 'function',
+				function: { name: 'submit_response', arguments: JSON.stringify(args) },
+			};
+			const message = callsTool ? { content: null, tool_calls: [toolCall] } : { content: text };
+			return Response.json({
+				id: 'c',
+				object: 'chat.completion',
+				created: 0,
+				model: 'm',
+				choices: [
+					{
+						index: 0,
+						message: { role: 'assistant', ...message },
+						finish_reason: callsTool ? 'tool_calls' : 'stop',
+					},
+				],
+				usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+			});
+		}
 		return Response.json({
 			id: 'r',
 			object: 'response',
@@ -219,6 +241,35 @@ describe('LLM mock on the model of the agent', () => {
 			);
 			expect(new Set(requests.map(({ key }) => key))).toEqual(new Set([AGENT_KEY]));
 			for (const { body } of requests) expect(body).not.toContain(PASTED_KEY);
+		},
+	);
+
+	// The agent itself sends none of these. A custom endpoint can refuse them, so every tool is blocked.
+	it.each([
+		{ id: 'openai/my-llama', baseURL: 'https://llm.example/v1' },
+		{ id: 'openai/gpt-5-mini' },
+		{ id: 'anthropic/claude-haiku-4-5' },
+		{
+			id: 'azure-openai/gpt-5',
+			baseURL: 'https://azure.example/openai/v1',
+			endpointType: 'foundry',
+		},
+	] as const)(
+		'sends no reasoning setting to $id, also with one in the environment',
+		async (config) => {
+			vi.stubEnv('N8N_INSTANCE_AI_REASONING_EFFORT', 'high');
+			const { backend, input, requests } = setup('anthropic', {
+				resolve: async () => await Promise.resolve({ ...config, apiKey: AGENT_KEY }),
+			});
+			const world = await backend.openWorld(input);
+
+			await expect(world.handleRequest(http, call)).resolves.toMatchObject({ outcome: 'served' });
+			expect(requests.length).toBeGreaterThan(1);
+			for (const { body } of requests) {
+				expect(JSON.parse(body)).not.toHaveProperty('thinking');
+				expect(JSON.parse(body)).not.toHaveProperty('reasoning');
+				expect(body).not.toContain('reasoning_effort');
+			}
 		},
 	);
 
