@@ -25,6 +25,7 @@ import {
 	getTestChatMessages,
 	getAgentChatQueue,
 } from '@/features/agents/composables/useAgentApi';
+import { agentsEventBus } from '../agents.eventBus';
 
 vi.mock('@/features/agents/composables/useAgentApi', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@/features/agents/composables/useAgentApi')>();
@@ -325,6 +326,12 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 		vi.mocked(getAgentTestRunTools).mockClear();
 		await rerender({ ...props, agentConfig: { ...props.agentConfig, credential: 'cred-1' } });
 		expect(getAgentTestRunTools).toHaveBeenCalledTimes(1);
+
+		// That read can run before the autosave, and the server only knows the saved draft.
+		agentsEventBus.emit('agentUpdated', { agentId: 'another-agent', source: 'test' });
+		expect(getAgentTestRunTools).toHaveBeenCalledTimes(1);
+		agentsEventBus.emit('agentUpdated', { agentId: 'agent-1', source: 'test' });
+		expect(getAgentTestRunTools).toHaveBeenCalledTimes(2);
 	});
 
 	it('shows the tools notice under a custom empty state', async () => {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AGENT_MODEL_FAILED_DETAIL, AGENT_MODEL_UNUSABLE_DETAIL } from '@n8n/api-types';
 import {
 	N8nAiActivityStepButton,
 	N8nAiActivityStepChevron,
@@ -39,10 +40,14 @@ const display = computed(() =>
 	simulation.value ? getToolCallDisplay(simulation.value) : undefined,
 );
 const canExpand = computed(() => display.value !== undefined);
-/** The detail of a failed simulation knows the cause. The generic next step is only to try again. */
-const detailSaysNextStep = computed(
-	() => simulation.value?.reason === 'simulator_unavailable' && !!simulation.value.detail?.trim(),
+/** These details say what to check. The generic next step is only to try again. */
+const detailSaysNextStep = computed(() =>
+	[AGENT_MODEL_FAILED_DETAIL, AGENT_MODEL_UNUSABLE_DETAIL].some((text) =>
+		simulation.value?.detail?.includes(text),
+	),
 );
+/** The intro of the chat does not announce the model for a tool that the test world has. */
+const showsModelUse = computed(() => !isOpen.value && !!simulation.value?.fallbackReason);
 // A made-up reply isn't based on any data, and a blocked call did nothing, so the
 // builder must see both without opening the row. A simulator gap waits for a click.
 const ALWAYS_MARKED: ReadonlySet<ToolCallDisplayVariant> = new Set([
@@ -98,6 +103,14 @@ const nextStep = computed(() =>
 						<N8nAiActivityStepChevron :open="isOpen" />
 					</span>
 					<template v-if="showRouteIcon" #suffix>
+						<N8nText
+							v-if="showsModelUse"
+							size="xsmall"
+							color="text-light"
+							data-test-id="agent-tool-call-route-model-use"
+						>
+							{{ i18n.baseText('agents.testRun.toolCall.madeUpByModel') }}
+						</N8nText>
 						<AgentToolCallRouteIcon :simulation="simulation" />
 					</template>
 				</N8nAiActivityStepButton>
