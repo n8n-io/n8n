@@ -1,4 +1,5 @@
 import {
+	MCP_UNKNOWN_CLIENT_NAME,
 	McpObservability,
 	normalizeMcpMethod,
 	type McpRequestTrace,
@@ -12,7 +13,6 @@ import { OAuthClientRepository } from '@/modules/oauth-server/database/repositor
 import type { McpCallerAuth } from '@n8n/backend-services/auth';
 
 const CLIENT_NAME_MAX_LENGTH = 255;
-const UNKNOWN_CLIENT_NAME = 'Unknown client';
 
 /** What the shared tool wrapper needs to record a call. */
 export interface ToolCallTracing {
@@ -22,7 +22,7 @@ export interface ToolCallTracing {
 
 const requestTraces = new WeakMap<Request, McpRequestTrace>();
 
-/** The trace of a request. Absent when the request did not go through `traceMcpRequest`. */
+/** The trace of a request. Absent when `traceMcpRequest` did not run, or when nothing records it. */
 export const requestTraceOf = (req: Request) => requestTraces.get(req);
 
 /**
@@ -36,6 +36,10 @@ export function traceMcpRequest(req: Request, res: Response, next: NextFunction)
 		serverType: 'instance',
 		preview: false,
 	});
+	if (!requestTrace.isRecording()) {
+		next();
+		return;
+	}
 	requestTraces.set(req, requestTrace);
 	// `close` comes after a full response and also after a client that disconnects.
 	res.once('close', () =>
@@ -48,22 +52,33 @@ export function traceMcpRequest(req: Request, res: Response, next: NextFunction)
 }
 
 /**
- * The name of the AI client. The registered OAuth name comes first, as for custom MCP servers. A
- * 2025 client sends its own name only in `initialize`, so a tool call often does not have it.
+ * Keeps the trace open while an async middleware runs. Without it, a client that disconnects during
+ * the sign-in ends the trace before the handler can add the tool call. The handler must hold the
+ * trace itself as soon as `next` calls it.
  */
-export async function tracedClientName(
-	caller: McpCallerAuth | undefined,
-	declaredName: unknown,
-): Promise<string> {
+export function holdTraceOpen(
+	middleware: (req: Request, res: Response, next: NextFunction) => Promise<void>,
+) {
+	return async (req: Request, res: Response, next: NextFunction) => {
+		const run = async () => await middleware(req, res, next);
+		await (requestTraceOf(req)?.holdOpen(run) ?? run());
+	};
+}
+
+/**
+ * The registered OAuth name of the AI client, as for custom MCP servers. The name that a client
+ * declares in the request is not used, because each new value adds a new series to the metric.
+ */
+export async function tracedClientName(caller: McpCallerAuth | undefined): Promise<string> {
 	const registered = caller?.clientId
 		? await Container.get(OAuthClientRepository)
 				.findById(caller.clientId, {})
 				.then((client) => client?.name)
 				.catch(() => undefined)
 		: undefined;
-	const declared = typeof declaredName === 'string' ? declaredName : undefined;
-	const name = registered || declared || UNKNOWN_CLIENT_NAME;
-	return Array.from(name).slice(0, CLIENT_NAME_MAX_LENGTH).join('');
+	return Array.from(registered || MCP_UNKNOWN_CLIENT_NAME)
+		.slice(0, CLIENT_NAME_MAX_LENGTH)
+		.join('');
 }
 
 /** The SDK answers a call to a tool that is not registered with this message. */

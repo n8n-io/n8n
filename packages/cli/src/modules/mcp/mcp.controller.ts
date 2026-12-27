@@ -250,7 +250,7 @@ export class McpController {
 		const requestTrace = requestTraceOf(req);
 		const tracing = requestTrace && {
 			requestTrace,
-			clientName: await tracedClientName(auth.caller, getClientInfo(req)?.name),
+			clientName: await tracedClientName(auth.caller),
 		};
 		// A JSON-RPC error goes back in a 200 response, so the transport reports it here.
 		const rpc: RpcSignals = { unknownTool: false };

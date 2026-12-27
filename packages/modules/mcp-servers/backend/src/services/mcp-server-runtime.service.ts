@@ -13,10 +13,11 @@ import {
 	InstanceWriteAccessService,
 	ProjectScopeService,
 } from '@n8n/backend-services';
-import type {
-	McpRequestTrace,
-	McpToolCallEnd,
-	McpToolCallTrace,
+import {
+	MCP_UNKNOWN_CLIENT_NAME,
+	type McpRequestTrace,
+	type McpToolCallEnd,
+	type McpToolCallTrace,
 } from '@n8n/backend-services/observability';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
@@ -795,7 +796,7 @@ export class McpServerRuntimeService {
 		const name = caller.clientId
 			? await this.clients.getName(caller.clientId).catch(() => undefined)
 			: undefined;
-		return name ?? 'unknown';
+		return name ?? MCP_UNKNOWN_CLIENT_NAME;
 	}
 
 	/** A broken tool stays in the list with its name, so the client sees it and gets the reason on a call. */
@@ -1316,7 +1317,7 @@ export class McpServerRuntimeService {
 			status: details.status,
 			errorReason: details.errorReason,
 			refusalReason: details.refusalReason,
-			clientName: truncateCodePoints(registered ?? 'unknown', CLIENT_NAME_MAX_LENGTH),
+			clientName: truncateCodePoints(registered ?? MCP_UNKNOWN_CLIENT_NAME, CLIENT_NAME_MAX_LENGTH),
 			durationMs: details.durationMs,
 			result: details.result,
 		});
@@ -1353,7 +1354,7 @@ export class McpServerRuntimeService {
 			serverId: server.id,
 			userId: caller.userId,
 			toolId: tool.key,
-			clientName: registered ?? 'unknown',
+			clientName: registered ?? MCP_UNKNOWN_CLIENT_NAME,
 			isCreator: typeof server.createdById === 'string' && server.createdById === caller.userId,
 			toolKind: tool.kind,
 			// The preview serves the draft, which has no number.

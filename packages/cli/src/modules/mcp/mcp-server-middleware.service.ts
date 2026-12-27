@@ -24,7 +24,7 @@ import { OAuthClientUsageService } from '@/modules/oauth-server/oauth-client-usa
 import { McpServerApiKeyService, type McpApiKeyResult } from './mcp-api-key.service';
 import { McpConnectionTelemetry } from './mcp-connection-telemetry.service';
 import { McpProtectedResource } from './mcp-protected-resource';
-import { requestTraceOf } from './mcp-request-trace';
+import { holdTraceOpen, requestTraceOf } from './mcp-request-trace';
 import { UNAUTHORIZED_ERROR_MESSAGE, MCP_ACCESS_DISABLED_ERROR_MESSAGE } from './mcp.constants';
 import type { McpAuthenticatedRequest } from './mcp.types';
 import {
@@ -97,7 +97,7 @@ export class McpServerMiddlewareService {
 	 * don't send their users through a login for a server that isn't there.
 	 */
 	getEnabledMiddleware() {
-		return async (req: Request, res: Response, next: NextFunction) => {
+		return holdTraceOpen(async (req: Request, res: Response, next: NextFunction) => {
 			if (await this.mcpProtectedResource.isAvailable()) {
 				next();
 				return;
@@ -112,7 +112,7 @@ export class McpServerMiddlewareService {
 
 			requestTraceOf(req)?.setOutcome('disabled');
 			res.status(404).json({ message: MCP_ACCESS_DISABLED_ERROR_MESSAGE });
-		};
+		});
 	}
 
 	/**
@@ -120,7 +120,7 @@ export class McpServerMiddlewareService {
 	 * http(s) issuer goes to the pipeline, anything else to the API-key path first.
 	 */
 	getAuthMiddleware() {
-		return async (req: Request, res: Response, next: NextFunction) => {
+		return holdTraceOpen(async (req: Request, res: Response, next: NextFunction) => {
 			const inbound = inboundFrom(this.mcpProtectedResource, inboundRequestOf(req));
 			const extracted = extractBearer(inbound);
 			if (!extracted.ok) {
@@ -151,7 +151,7 @@ export class McpServerMiddlewareService {
 				id: claims?.jti,
 				value: token,
 			});
-		};
+		});
 	}
 
 	/** Routing only, never a decision: the token is not verified yet. */

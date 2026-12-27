@@ -21,7 +21,7 @@ import {
 	holdTelemetryEvents,
 	loginOf,
 } from '@n8n/backend-services';
-import type { McpToolCallEnd } from '@n8n/backend-services/observability';
+import { MCP_UNKNOWN_CLIENT_NAME, type McpToolCallEnd } from '@n8n/backend-services/observability';
 import { ExecutionsConfig, GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import { type OperationContext, ProjectRepository, SharedWorkflowRepository, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
@@ -570,7 +570,7 @@ export class McpService {
 			const durationMs = Math.max(0, Date.now() - startedAt.getTime());
 			toolTrace?.end({
 				...outcome,
-				clientName: tracing?.clientName ?? 'Unknown client',
+				clientName: tracing?.clientName ?? MCP_UNKNOWN_CLIENT_NAME,
 				durationMs,
 			});
 			for (const properties of heldEvents) {

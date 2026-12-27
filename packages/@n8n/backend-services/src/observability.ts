@@ -8,6 +8,7 @@ export {
 	MCP_ATTR,
 	MCP_TOOL_DURATION_METRIC,
 	MCP_TRACER_NAME,
+	MCP_UNKNOWN_CLIENT_NAME,
 } from './observability/mcp-attributes';
 export {
 	McpObservability,

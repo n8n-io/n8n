@@ -7,7 +7,11 @@ import {
 	UrlService,
 	type TelemetryTracker,
 } from '@n8n/backend-services';
-import { InternalMetrics, MCP_TRACER_NAME } from '@n8n/backend-services/observability';
+import {
+	InternalMetrics,
+	MCP_TRACER_NAME,
+	McpRequestTrace,
+} from '@n8n/backend-services/observability';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
@@ -26,6 +30,7 @@ import { USER_CALLED_MCP_TOOL_EVENT } from '@/modules/mcp/mcp.constants';
 import { McpSettingsService } from '@/modules/mcp/mcp.settings.service';
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
+import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
@@ -112,7 +117,7 @@ describe('Instance MCP server spans, metrics and telemetry', () => {
 
 		const { root, children } = await toolCallTrace();
 		const shared = {
-			'n8n.mcp.client.name': 'Unknown client',
+			'n8n.mcp.client.name': 'unknown',
 			'n8n.mcp.server.type': 'instance',
 			'n8n.mcp.server.preview': false,
 			'n8n.mcp.tool.kind': 'built_in',
@@ -195,6 +200,126 @@ describe('Instance MCP server spans, metrics and telemetry', () => {
 			],
 		]);
 	});
+
+	it.each(['get_workflow_version', 'archive_workflow'])(
+		'records the reason of an error result that %s returns',
+		async (toolName) => {
+			await callTool(toolName, { workflowId: 'no-such-workflow', versionId: 'no-such-version' });
+
+			const failure = {
+				'n8n.mcp.tool.error_reason': 'refused',
+				'n8n.mcp.tool.refusal_reason': 'not_authorized',
+			};
+			const { children } = await toolCallTrace();
+			expect(children[0].attributes).toMatchObject(failure);
+			expect(sink.distribution).toHaveBeenCalledWith(
+				'mcp.tool.duration',
+				expect.any(Number),
+				expect.objectContaining({ attributes: expect.objectContaining(failure) }),
+			);
+			expect(toolEvents()).toEqual([
+				[
+					USER_CALLED_MCP_TOOL_EVENT,
+					expect.objectContaining({ error_reason: 'refused', refusal_reason: 'not_authorized' }),
+				],
+			]);
+		},
+	);
+
+	it.each(['signs in', 'runs a tool'])(
+		'keeps the root span open when the client disconnects while it %s',
+		async (moment) => {
+			let resume = () => {};
+			const paused = new Promise<void>((resolve) => {
+				resume = resolve;
+			});
+			const reached = vi.fn();
+			const pauseAt = async (current: string) => {
+				if (current !== moment) return;
+				reached();
+				await paused;
+			};
+			const keys = Container.get(McpServerApiKeyService);
+			const verifyApiKey = keys.verifyApiKey.bind(keys);
+			vi.spyOn(keys, 'verifyApiKey').mockImplementation(async (key) => {
+				await pauseAt('signs in');
+				return await verifyApiKey(key);
+			});
+			vi.spyOn(Container.get(WorkflowFinderService), 'findWorkflowForUser').mockImplementation(
+				async () => {
+					await pauseAt('runs a tool');
+					throw new Error('Lost the DB');
+				},
+			);
+			const requestEnd = vi.spyOn(McpRequestTrace.prototype, 'end');
+
+			const abort = new AbortController();
+			const { port } = testServer.httpServer.address() as AddressInfo;
+			const request = fetch(`http://127.0.0.1:${port}/mcp-server/http`, {
+				method: 'POST',
+				signal: abort.signal,
+				headers: {
+					Authorization: `Bearer ${apiKey}`,
+					Accept: 'application/json, text/event-stream',
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify({
+					jsonrpc: '2.0',
+					id: 1,
+					method: 'tools/call',
+					params: { name: FAILING_TOOL, arguments: { workflowId: 'some-workflow' } },
+				}),
+			}).catch(() => undefined);
+			await vi.waitFor(() => expect(reached).toHaveBeenCalled());
+			abort.abort();
+			await request;
+			await vi.waitFor(() => expect(requestEnd).toHaveBeenCalled());
+			expect(exporter.getFinishedSpans()).toEqual([]);
+			resume();
+
+			await vi.waitFor(() =>
+				expect(exporter.getFinishedSpans().map(({ name }) => name)).toEqual([
+					`execute_tool ${FAILING_TOOL}`,
+					`tools/call ${FAILING_TOOL}`,
+				]),
+			);
+			const [, root] = exporter.getFinishedSpans();
+			expect(root.attributes).toMatchObject({
+				'n8n.mcp.outcome': 'client_disconnected',
+				'n8n.mcp.tool.error_reason': 'unexpected',
+				'error.type': 'tool_error',
+			});
+		},
+	);
+
+	it.each([
+		{ method: 'post', enabled: false, httpStatus: 404, outcome: 'disabled' },
+		{ method: 'get', enabled: true, httpStatus: 405, outcome: 'bad_request' },
+		{ method: 'head', enabled: true, httpStatus: 401, outcome: 'no_credential' },
+	] as const)(
+		'records $method with status $httpStatus as $outcome, and not as an error',
+		async ({ method, enabled, httpStatus, outcome }) => {
+			const settings = Container.get(McpSettingsService);
+			await settings.setEnabled(enabled);
+			onTestFinished(async () => await settings.setEnabled(true));
+
+			await testServer.restlessAgent[method]('/mcp-server/http').set(
+				'Authorization',
+				`Bearer ${apiKey}`,
+			);
+
+			const [root] = await vi.waitFor(() => {
+				const spans = exporter.getFinishedSpans();
+				expect(spans).toHaveLength(1);
+				return spans;
+			});
+			expect(root.status.code).toBe(SpanStatusCode.UNSET);
+			expect(root.attributes).toMatchObject({
+				'http.response.status_code': httpStatus,
+				'n8n.mcp.outcome': outcome,
+			});
+		},
+	);
 
 	it('records a call with invalid input, without the values of named secrets', async () => {
 		const secret = 'kept-private-1';
