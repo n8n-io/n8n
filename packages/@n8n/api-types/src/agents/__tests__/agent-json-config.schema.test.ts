@@ -1,5 +1,6 @@
 import {
 	AgentJsonConfigSchema,
+	NodeToolJsonConfigSchema,
 	RunnableAgentJsonConfigSchema,
 	findToolGuardrailRefIssues,
 	findAgentToolNameCollisions,
@@ -1783,5 +1784,26 @@ describe('findToolGuardrailRefIssues', () => {
 			{ guardrailIndex: 0, toolIndex: 1, ref: { type: 'workflow', workflowId: 'wf-missing' } },
 			{ guardrailIndex: 0, toolIndex: 2, ref: { type: 'node', name: 'missing_node' } },
 		]);
+	});
+});
+
+describe('testWorldValues of a node tool', () => {
+	it.each([
+		['of the wrong shape', [{ path: 'channelId', value: 'C1', name: null }]],
+		['no list', 'x'],
+	])('accepts the tool without its marks when they are %s', (_case, testWorldValues) => {
+		const node = {
+			nodeType: 'slackTool',
+			nodeTypeVersion: 2.3,
+			nodeParameters: { channelId: 'C1' },
+		};
+
+		const tool = NodeToolJsonConfigSchema.parse({
+			type: 'node',
+			name: 'Slack',
+			node: { ...node, testWorldValues },
+		});
+
+		expect(tool.node).toEqual({ ...node, testWorldValues: [] });
 	});
 });

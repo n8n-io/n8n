@@ -34,6 +34,12 @@ export class CustomFieldValuesProxyService {
 		return items.map((item) => ({ ...item, customFields: values.get(item.id) ?? {} }));
 	}
 
+	async listFilter<F extends { customFields?: unknown }>(filter: F | undefined) {
+		if (filter?.customFields === undefined || (await this.valuesService())) return filter;
+		const { customFields: _, ...rest } = filter;
+		return rest as F;
+	}
+
 	/** Pass the `ctx` of the resource write, so that both writes are in one transaction. */
 	async write(
 		resource: CustomFieldResourceType,

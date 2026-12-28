@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import type { Logger } from '@n8n/backend-common';
+import type { RedisClientService } from '@n8n/backend-services';
+import type { GlobalConfig } from '@n8n/config';
 import { Redis } from 'ioredis';
+import { mock } from 'vitest-mock-extended';
+
+import { RedisLockService } from '@/scaling/redis-lock.service';
 
 import { RedisSimulationWorldStore } from '../redis-simulation-world-store';
 import { describeTestChatAcrossMains } from './test-chat-world-across-mains.suite';
@@ -31,8 +37,18 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('test chat worlds in Redis', () => {
 
 	const storeWithPrefix = (storePrefix: string) => {
 		const client = new Redis({ host: REDIS_HOST, port: REDIS_PORT });
-		clients.push(client);
-		const store = new RedisSimulationWorldStore(client, storePrefix);
+		const lockClient = new Redis({ host: REDIS_HOST, port: REDIS_PORT });
+		clients.push(client, lockClient);
+		// Each main has its own lock service on its own connection, as in multi-main.
+		const redisClients = mock<RedisClientService>();
+		redisClients.toValidPrefix.mockImplementation((value) => value);
+		redisClients.createClient.mockReturnValue(lockClient);
+		const locks = new RedisLockService(
+			mock<Logger>(),
+			mock<GlobalConfig>({ redis: { prefix } }),
+			redisClients,
+		);
+		const store = new RedisSimulationWorldStore(client, storePrefix, locks);
 		prefixes.set(store, storePrefix);
 		return store;
 	};

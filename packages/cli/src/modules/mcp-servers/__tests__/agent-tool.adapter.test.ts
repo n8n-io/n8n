@@ -2,6 +2,9 @@ import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { User, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { ForbiddenError, UserError } from '@n8n/errors';
+import { trace } from '@opentelemetry/api';
+import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentChatExecutionService } from '@/modules/agents/agent-chat-execution.service';
@@ -16,6 +19,7 @@ import type { AgentExecution } from '@/modules/agents/entities/agent-execution.e
 import { N8nMemory } from '@/modules/agents/integrations/n8n-memory';
 import type { AgentExecutionStreamChunk } from '@/modules/agents/types/agent-steering';
 import type { CredentialsService } from '@/credentials/credentials.service';
+import { withAgentTraceListener } from '@/observability/agent-trace-listener';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { AgentToolAdapter } from '../agent-tool.adapter';
@@ -162,6 +166,52 @@ describe('AgentToolAdapter', () => {
 			const inactive = setup({ active: false });
 			await expect(inactive.adapter.canDelete(user, 'agent-1')).resolves.toBe(false);
 			expect(inactive.agents.findById).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('the trace of a run', () => {
+		const exporter = new InMemorySpanExporter();
+
+		beforeEach(() => {
+			exporter.reset();
+			new NodeTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }).register();
+		});
+
+		afterEach(() => trace.disable());
+
+		async function runWithTrace(collectTrace: boolean) {
+			const { adapter, agents, orchestrator } = setup();
+			agents.findById.mockResolvedValue(agent());
+			orchestrator.executeForChatPublished.mockImplementation(async function* () {
+				await Promise.resolve();
+				const tracer = withAgentTraceListener(trace.getTracer('agents'));
+				const root = tracer.startSpan('invoke_agent');
+				tracer.startSpan('chat').end();
+				root.end();
+				yield* chunks(
+					{ type: 'text-delta', id: 't', delta: 'Done' } as AgentExecutionStreamChunk,
+					{ type: 'finish', finishReason: 'stop' } as AgentExecutionStreamChunk,
+				);
+			});
+			return await adapter.run(PROJECT_ID, 'agent-1', { message: 'Hi' }, CALLER, {
+				...OPTIONS,
+				...(collectTrace && { collectTrace }),
+			});
+		}
+
+		it('returns the root span of the agent, not a later span', async () => {
+			const result = await runWithTrace(true);
+
+			const root = exporter.getFinishedSpans().find(({ name }) => name === 'invoke_agent');
+			expect(root).toBeDefined();
+			expect(result).toMatchObject({
+				status: 'success',
+				spanContext: { traceId: root?.spanContext().traceId, spanId: root?.spanContext().spanId },
+			});
+		});
+
+		it('returns no span when the caller does not trace', async () => {
+			expect(await runWithTrace(false)).not.toHaveProperty('spanContext');
 		});
 	});
 

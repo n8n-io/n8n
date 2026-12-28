@@ -17,6 +17,7 @@ import {
 	InstanceSettings,
 	StorageConfig,
 	WorkflowExecute,
+	getErrorTrace,
 } from 'n8n-core';
 import type {
 	ExecutionBlockedReason,
@@ -967,6 +968,7 @@ export class WorkflowRunner {
 
 		// TODO: For realtime jobs should probably also not do retry or not retry if they are older than x seconds.
 		//       Check if they get retried by default and how often.
+		const errorTrace = getErrorTrace();
 		let job: Job | undefined;
 		let lifecycleHooks: ExecutionLifecycleHooks;
 		let startHookCalled = false;
@@ -987,6 +989,9 @@ export class WorkflowRunner {
 				// Carry the manual-execution identity for private credential resolution on the worker.
 				encryptedRunnerIdentity: data.encryptedRunnerIdentity,
 				poolName,
+				...(errorTrace && {
+					errorTrace: { traceId: errorTrace.traceId, spanId: errorTrace.spanId },
+				}),
 				// MCP-specific fields for queue mode support
 				isMcpExecution: data.isMcpExecution,
 				mcpType: data.mcpType,
@@ -1089,6 +1094,7 @@ export class WorkflowRunner {
 				}
 
 				const jobResult = this.scalingService.popJobResult(job);
+				if (jobResult?.errorTraceUsed) errorTrace?.onError?.();
 
 				let runData: IRun;
 

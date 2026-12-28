@@ -21,7 +21,6 @@ import {
 	type SnapshotSkillSelection,
 } from '../entities/skill/skill-snapshot-plan';
 import type { ImportRequest } from '../n8n-packages.types';
-import type { PackageManifest } from '../spec/manifest.schema';
 import type { SerializedVersionedSkill } from '../spec/serialized/skill-snapshot.schema';
 
 type SkillSnapshotImportResult = Awaited<ReturnType<SkillService['importSnapshots']>>;
@@ -40,7 +39,6 @@ export class PackageSkillSnapshots {
 
 	async plan(
 		request: ImportRequest,
-		manifest: PackageManifest,
 		skills: SerializedVersionedSkill[],
 		selected: Array<{ skill: SerializedVersionedSkill; projectId: string | null }>,
 		deletedIds: string[],
@@ -78,21 +76,10 @@ export class PackageSkillSnapshots {
 				agents.push({ id: item.sourceAgentId, projectId, refs, existingId: item.existing?.id });
 				for (const ref of refs) {
 					const skill = skills.find(({ id }) => id === ref.id);
-					// Stryker disable next-line OptionalChaining: The reader validates all referenced manifest entries.
-					const entry = manifest.skills?.find(({ id }) => id === ref.id);
-					// Stryker disable next-line ConditionalExpression,LogicalOperator: The reader validates every Agent Skill reference.
-					if (!skill || !entry)
-						// Stryker disable next-line StringLiteral,CallExpression: This is a defensive check of the reader contract.
-						throw new BadRequestError('An Agent references a missing Skill.');
-					if (
-						skill.scope === 'project' &&
-						manifest.projects?.length &&
-						!manifest.projects.some(
-							(project) =>
-								project.id === projectId && entry.target.startsWith(`${project.target}/skills/`),
-						)
-					)
+					if (!skill) throw new BadRequestError('An Agent references a missing Skill.');
+					if (skill.sourceProjectId && skill.sourceProjectId !== projectId) {
 						throw new BadRequestError('An Agent references a Skill in another package project.');
+					}
 					add(skill, projectId, true);
 				}
 			}

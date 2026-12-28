@@ -1,3 +1,4 @@
+import type { McpObservability } from '@n8n/backend-services/observability';
 import type { EventService, ProjectScopeService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
@@ -100,6 +101,7 @@ function setup() {
 		publishing,
 		files,
 		toolsService,
+		mock<McpObservability>(),
 	);
 	return {
 		service,

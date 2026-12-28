@@ -575,6 +575,7 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 				)
 				.setParameter('inProgress', Status.InProgress)
 				.orderBy('o.id', 'ASC')
+				.limit(1)
 				.getOne();
 
 			if (!record) return null;

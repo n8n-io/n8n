@@ -1,4 +1,5 @@
 import type { CustomMcpWorkflowTriggerKind, McpServerToolField } from '@n8n/api-types';
+import type { McpWorkflowRun } from '@n8n/backend-services/observability';
 import type { OperationContext, User } from '@n8n/db';
 
 import type { WorkflowToolInputSchema } from '../utils/workflow-tool-input-schema';
@@ -81,6 +82,8 @@ export interface WorkflowToolRunOptions {
 	 * version in the mode `integrated`.
 	 */
 	draft?: { userId: string };
+	/** Also return the node runs and the trace of the workflow, for the internal trace of the call. */
+	collectTrace?: boolean;
 }
 
 /** A run that started. */
@@ -93,6 +96,10 @@ export type WorkflowToolStartedRun = {
 	finished: Promise<void>;
 	/** The trigger that the run started with. */
 	trigger?: CustomMcpWorkflowTriggerKind;
+	/** Only with `collectTrace`, and only for a run that ended during the wait. */
+	nodeRuns?: McpWorkflowRun['nodeRuns'];
+	/** Only with `collectTrace`, and only when the customer traces workflows. */
+	spanContext?: McpWorkflowRun['spanContext'];
 } & (
 	| { status: 'success'; output: unknown[] }
 	| {

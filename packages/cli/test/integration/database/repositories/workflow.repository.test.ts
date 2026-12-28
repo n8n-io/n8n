@@ -1310,4 +1310,179 @@ describe('WorkflowRepository', () => {
 			expect(reverseContamination).toHaveLength(0);
 		});
 	});
+
+	describe('agent tool references across projects', () => {
+		let workflowRepository: WorkflowRepository;
+
+		beforeEach(async () => {
+			await testDb.truncate([
+				'SharedWorkflow',
+				'ProjectRelation',
+				'WorkflowEntity',
+				'Project',
+				'User',
+			]);
+			workflowRepository = Container.get(WorkflowRepository);
+		});
+
+		async function setupProjects() {
+			const { createTeamProject } = await import('@n8n/backend-test-utils');
+			const agentProject = await createTeamProject('agent-project');
+			const otherProject = await createTeamProject('other-project');
+			return { agentProject, otherProject };
+		}
+
+		async function createOwnedWorkflow(
+			projectId: string,
+			attributes: Parameters<typeof createWorkflow>[0] = {},
+		) {
+			const workflow = await createWorkflow(attributes);
+			await shareWorkflowsToProject([workflow], projectId, 'workflow:owner');
+			return workflow;
+		}
+
+		describe('findIdsWithAnyCallerPolicy', () => {
+			it('returns the ids and owner project ids of any-policy workflows only', async () => {
+				const { agentProject, otherProject } = await setupProjects();
+				const anyPolicy = await createOwnedWorkflow(otherProject.id, {
+					settings: { callerPolicy: 'any' },
+				});
+				const sameOwnerPolicy = await createOwnedWorkflow(otherProject.id, {
+					settings: { callerPolicy: 'workflowsFromSameOwner' },
+				});
+				const noPolicy = await createOwnedWorkflow(agentProject.id, { settings: {} });
+
+				const rows = await workflowRepository.findIdsWithAnyCallerPolicy([
+					anyPolicy.id,
+					sameOwnerPolicy.id,
+					noPolicy.id,
+				]);
+
+				expect(rows).toEqual([{ id: anyPolicy.id, ownerProjectId: otherProject.id }]);
+			});
+
+			it('returns an empty list for empty input', async () => {
+				await expect(workflowRepository.findIdsWithAnyCallerPolicy([])).resolves.toEqual([]);
+			});
+
+			it('counts a workflow without a stored policy when the default policy is "any"', async () => {
+				const { GlobalConfig } = await import('@n8n/config');
+				const globalConfig = Container.get(GlobalConfig);
+				const previousDefault = globalConfig.workflows.callerPolicyDefaultOption;
+				globalConfig.workflows.callerPolicyDefaultOption = 'any';
+				try {
+					const { agentProject } = await setupProjects();
+					const noPolicy = await createOwnedWorkflow(agentProject.id, { settings: {} });
+
+					const rows = await workflowRepository.findIdsWithAnyCallerPolicy([noPolicy.id]);
+
+					expect(rows).toEqual([{ id: noPolicy.id, ownerProjectId: agentProject.id }]);
+				} finally {
+					globalConfig.workflows.callerPolicyDefaultOption = previousDefault;
+				}
+			});
+
+			it('ignores a workflow without a stored policy when the default policy is not "any"', async () => {
+				const { agentProject } = await setupProjects();
+				const noPolicy = await createOwnedWorkflow(agentProject.id, { settings: {} });
+
+				await expect(workflowRepository.findIdsWithAnyCallerPolicy([noPolicy.id])).resolves.toEqual(
+					[],
+				);
+			});
+		});
+
+		describe('findManyCallableByAnyProject', () => {
+			it('returns unarchived any-policy workflows of every project', async () => {
+				const { agentProject, otherProject } = await setupProjects();
+				const callable = await createOwnedWorkflow(otherProject.id, {
+					name: 'Callable',
+					settings: { callerPolicy: 'any' },
+				});
+				await createOwnedWorkflow(agentProject.id, {
+					name: 'Same owner only',
+					settings: { callerPolicy: 'workflowsFromSameOwner' },
+				});
+				const archived = await createOwnedWorkflow(otherProject.id, {
+					name: 'Archived',
+					settings: { callerPolicy: 'any' },
+				});
+				await workflowRepository.update(archived.id, { isArchived: true });
+
+				const workflows = await workflowRepository.findManyCallableByAnyProject();
+
+				expect(workflows.map((workflow) => workflow.id)).toEqual([callable.id]);
+			});
+		});
+
+		describe('findManyByAgentToolReferences', () => {
+			it('resolves a foreign any-policy id only with the cross-project flag', async () => {
+				const { agentProject, otherProject } = await setupProjects();
+				const foreign = await createOwnedWorkflow(otherProject.id, {
+					settings: { callerPolicy: 'any' },
+				});
+
+				await expect(
+					workflowRepository.findManyByAgentToolReferences(agentProject.id, [foreign.id], []),
+				).resolves.toEqual([]);
+				const withFlag = await workflowRepository.findManyByAgentToolReferences(
+					agentProject.id,
+					[foreign.id],
+					[],
+					true,
+				);
+				expect(withFlag.map((workflow) => workflow.id)).toEqual([foreign.id]);
+			});
+
+			it('never resolves a foreign workflow by name, even with the cross-project flag', async () => {
+				const { agentProject, otherProject } = await setupProjects();
+				await createOwnedWorkflow(otherProject.id, {
+					name: 'Foreign Name',
+					settings: { callerPolicy: 'any' },
+				});
+
+				await expect(
+					workflowRepository.findManyByAgentToolReferences(
+						agentProject.id,
+						[],
+						['Foreign Name'],
+						true,
+					),
+				).resolves.toEqual([]);
+			});
+
+			it('does not resolve a foreign id whose policy is not "any", even with the flag', async () => {
+				const { agentProject, otherProject } = await setupProjects();
+				const foreign = await createOwnedWorkflow(otherProject.id, {
+					settings: { callerPolicy: 'workflowsFromSameOwner' },
+				});
+
+				await expect(
+					workflowRepository.findManyByAgentToolReferences(agentProject.id, [foreign.id], [], true),
+				).resolves.toEqual([]);
+			});
+		});
+
+		describe('findOneByAgentToolReference', () => {
+			it('resolves a foreign any-policy id only with the cross-project flag', async () => {
+				const { agentProject, otherProject } = await setupProjects();
+				const foreign = await createOwnedWorkflow(otherProject.id, {
+					name: 'Foreign',
+					settings: { callerPolicy: 'any' },
+				});
+				const reference = { workflowId: foreign.id, workflowName: 'Foreign' };
+
+				await expect(
+					workflowRepository.findOneByAgentToolReference(agentProject.id, reference),
+				).resolves.toBeNull();
+				const withFlag = await workflowRepository.findOneByAgentToolReference(
+					agentProject.id,
+					reference,
+					{},
+					true,
+				);
+				expect(withFlag?.id).toBe(foreign.id);
+			});
+		});
+	});
 });
