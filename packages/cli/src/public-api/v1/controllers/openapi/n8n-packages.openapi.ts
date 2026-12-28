@@ -108,11 +108,11 @@ export const IMPORT_DESCRIPTION =
 	'If a later step fails, the error reports saved Skill changes.\n\n' +
 	'Selected-Agent exports use this endpoint. Agent content is rejected by `/import-selection`, ' +
 	'directory imports, and Promotions before writes.\n\n' +
-	'Enable Preferences before import. Preferences keep their IDs. Personal Preferences belong ' +
-	'to the importing user. An ID owned by another user blocks import. For project Preferences ' +
-	'exported without their project, set `projectId`. Protected environments block changes to ' +
-	'shared Preferences. The import requires `aiPreference:import` and, for changes, ' +
-	'`aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`.\n\n' +
+	'To import Preferences, enable them on the destination and grant `aiPreference:import`. ' +
+	'Changes also require `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`. ' +
+	'Preferences keep their IDs. Personal Preferences belong to the importing user. An ID owned ' +
+	'by another user blocks import. For project Preferences exported without their project, ' +
+	'set `projectId`. Protected environments block changes to shared Preferences.\n\n' +
 	'The import checks Preferences before writes and applies them after other content. ' +
 	'Conflicts appear as `preference-conflict` issues. If a later step fails, earlier changes ' +
 	'remain. The error includes completed results and counts.\n\n' +

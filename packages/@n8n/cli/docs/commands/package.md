@@ -2,7 +2,7 @@
 
 Export and import Agents, workflows, and Skills as portable n8n packages (`.n8np` archives).
 
-> **Beta feature:** n8n supports only package format 1. If an older preview package is incompatible, export it again with the current version of n8n.
+> **Beta feature:** Changes to the package API can break existing integrations. n8n supports only package format 1. If an older preview package is incompatible, export it again with the current version of n8n.
 
 ## `package export`
 
@@ -65,11 +65,14 @@ the export to fail only when `--dependency-policy` is `fail` or
 `include-in-package`. With `reference-only`, the export records them as external
 requirements.
 
-Skills have no published versions. Exports use the latest saved version by default.
-With the Agent and Skill Promotions preview enabled, exported Agents keep their
-pins. The package includes the exact versions they pin and the availability settings
-for n8n Assistant and MCP clients. The destination must have the preview enabled to
-import those settings. A settings change alone does not create a Skill version.
+Skills have no published versions. Without the Agent and Skill Promotions preview,
+exported Agents lose their Skill pins and follow the latest saved versions.
+With the preview enabled, the package keeps the pins and includes the exact
+Skill versions they reference.
+
+The preview also includes Skill availability settings for n8n Assistant and MCP
+clients. Enable the preview on the destination to import these settings.
+A settings change alone does not create a Skill version.
 
 Synced and stopped-sync Skills export saved content without contacting the source.
 The destination gets an editable copy. Source connections, credentials, pending
@@ -135,7 +138,7 @@ Requires the API key to hold:
 - `agent:import` and `agent:read` — when the package contains Agents
 - `agent:create`, `agent:update`, `agent:publish`, or `agent:unpublish` — when the import plans that action. Skipped Agents require no write grants.
 - `skill:create` — when the import creates a project or instance skill. The skills of one Agent need only the Agent grants.
-- `skill:update` — when the import saves a new version of a matched project or instance skill.
+- `skill:update` — when the import saves a new version of an existing project or instance Skill or changes its availability settings.
 - `skill:delete` — when the import explicitly removes an unused Skill.
 
 A Skill-only import needs no Agent or workflow grants. Instance Skills need no
@@ -233,8 +236,10 @@ Export requires `skill:export`. The caller must have access to each Skill.
 
 Protected instances reject Skill changes during package planning and apply.
 
-- `new-version` saves changed content as a new local version. It also applies
-  renames. `skip` keeps existing content. `fail` blocks different content.
+- `new-version` saves changed content, including renames, as a new local version.
+  It also applies availability settings. `skip` keeps the existing content and
+  settings. `fail` blocks the import if either differs, even if only availability
+  changes.
   With `new-version` or `fail`, importing a Skill version for the first time
   can add a local version even if the content is identical. This requires
   `skill:update` on an existing Skill. Retrying the import reuses that version.
@@ -261,7 +266,9 @@ change its current content. If a new Skill has only pinned versions, the last sn
 in the package becomes current. Package order does not indicate version age.
 
 Skill results include `skills[].snapshots`: version mappings, all added version
-UUIDs, the preservation UUID, the final current UUID, and the independent-copy policy.
+UUIDs, the final current UUID, and the independent-copy policy. The import can
+copy an earlier version to make its content current. `preservationVersionId`
+is the UUID of that copy, or `null` if the import made no copy.
 Successful Agent results include `skillRefs` with the committed local pins. Use
 `--json` to inspect these fields. A later failure includes only committed Skill results.
 Adding versions to an existing Skill reports `updated`. Keeping different current

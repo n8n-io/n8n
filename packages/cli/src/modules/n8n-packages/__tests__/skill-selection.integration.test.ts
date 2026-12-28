@@ -598,16 +598,16 @@ it('imports an instance Skill without selecting a destination project', async ()
 	expect(result.skills?.[0]).toMatchObject({ projectId: null, status: 'created' });
 });
 
-it('updates content and names through a new local version', async () => {
+it('preserves spaces in the updated Skill name with new-version', async () => {
 	const skill = packaged();
 	await importSkills(await archive([skill]));
-	skill.skill.name = 'Updated guide';
+	skill.skill.name = '  Updated guide  ';
 	skill.skill.instructions = 'Use active voice.';
-	const result = await importSkills(await archive([skill]));
+	const result = await importSkills(await archive([skill]), { conflictPolicy: 'new-version' });
 	expect(result.counts.skills?.updated).toBe(1);
 	expect(await findLatestSkillVersion(skill.id)).toMatchObject({
 		version: 2,
-		name: 'Updated guide',
+		name: '  Updated guide  ',
 		instructions: 'Use active voice.',
 	});
 });
