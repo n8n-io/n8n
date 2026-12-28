@@ -8,6 +8,7 @@ import { STORES } from '@n8n/stores';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
+import { screen, waitFor, within } from '@testing-library/vue';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useRoute, useRouter } from 'vue-router';
 import { useMessage } from '@/app/composables/useMessage';
@@ -796,8 +797,10 @@ describe('WorkflowDetails', () => {
 
 			await userEvent.click(getByTestId('workflow-menu'));
 			await userEvent.click(getByTestId('workflow-menu-item-archive'));
+			const dialog = await screen.findByTestId('workflow-archive-dialog');
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Archive' }));
 
-			expect(message.confirm).toHaveBeenCalledTimes(1);
+			await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
 			expect(toast.showError).toHaveBeenCalledTimes(0);
 			expect(toast.showToast).toHaveBeenCalledTimes(1);
 			expect(workflowsStore.archiveWorkflow).toHaveBeenCalledTimes(1);

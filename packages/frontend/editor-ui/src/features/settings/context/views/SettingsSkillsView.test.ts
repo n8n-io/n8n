@@ -21,7 +21,6 @@ import { useRBACStore } from '@n8n/stores/rbac.store';
 import userEvent from '@testing-library/user-event';
 import { strToU8, zipSync } from 'fflate';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
-import type { VNode } from 'vue';
 import { mock } from 'vitest-mock-extended';
 import { h, nextTick, reactive, ref } from 'vue';
 
@@ -83,6 +82,14 @@ vi.mock('vue-router', () => ({
 	useRoute: () => ({ params: {}, query: routeQuery }),
 	RouterLink: vi.fn(),
 }));
+
+/** Answers the skill delete dialog. `removeSource` ticks the source checkbox first. */
+async function confirmSkillDelete({ removeSource = false } = {}) {
+	const dialog = await screen.findByTestId('skill-delete-dialog');
+	if (removeSource) await userEvent.click(within(dialog).getByRole('checkbox'));
+	await userEvent.click(within(dialog).getByRole('button', { name: 'Delete skill' }));
+	return dialog;
+}
 
 function skill(overrides: Partial<SkillListItem> = {}): SkillListItem {
 	return {
@@ -1696,6 +1703,7 @@ describe('SettingsSkillsView', () => {
 				expect(document.querySelector('[data-test-id="action-delete"]')).toBeInTheDocument(),
 			);
 			await userEvent.click(document.querySelector('[data-test-id="action-delete"]')!);
+			await confirmSkillDelete();
 			await waitFor(() => expect(skillsStore.deleteSkill).toHaveBeenCalledWith('s-new'));
 			await waitFor(() => expect(view.getAllByTestId('skill-name')).toHaveLength(1));
 
@@ -2084,10 +2092,28 @@ describe('SettingsSkillsView', () => {
 			expect(document.querySelector('[data-test-id="action-delete"]')).toBeInTheDocument(),
 		);
 		await userEvent.click(document.querySelector('[data-test-id="action-delete"]')!);
+		const dialog = await screen.findByTestId('skill-delete-dialog');
+		expect(within(dialog).getByText('Delete "research-search"?')).toBeVisible();
+		expect(skillsStore.deleteSkill).not.toHaveBeenCalled();
+
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Delete skill' }));
+
+		await waitFor(() => expect(skillsStore.deleteSkill).toHaveBeenCalledWith('s1'));
+	});
+
+	it('keeps the skill when the user cancels the delete', async () => {
+		skillsStore.skills = [skill()];
+		skillsStore.count = 1;
+		const { getByTestId } = renderView();
 		await new Promise(process.nextTick);
 
-		expect(confirmMock).toHaveBeenCalled();
-		expect(skillsStore.deleteSkill).toHaveBeenCalledWith('s1');
+		await userEvent.click(getByTestId('skill-actions').querySelector('button')!);
+		await userEvent.click(await screen.findByTestId('action-delete'));
+		const dialog = await screen.findByTestId('skill-delete-dialog');
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+		await waitFor(() => expect(screen.queryByTestId('skill-delete-dialog')).toBeNull());
+		expect(skillsStore.deleteSkill).not.toHaveBeenCalled();
 	});
 
 	it('lists the custom MCP servers that serve the skill in the delete confirmation', async () => {
@@ -2102,17 +2128,15 @@ describe('SettingsSkillsView', () => {
 			expect(document.querySelector('[data-test-id="action-delete"]')).toBeInTheDocument(),
 		);
 		await userEvent.click(document.querySelector('[data-test-id="action-delete"]')!);
-		await waitFor(() => expect(confirmMock).toHaveBeenCalled());
+		const dialog = await screen.findByTestId('skill-delete-dialog');
 
 		expect(usageNoticeMock).toHaveBeenCalledWith('skill', 's1');
-		const message = confirmMock.mock.lastCall?.[0] as VNode;
-		const confirmation = render({ render: () => message });
 		expect(
-			confirmation.getByText(
-				"This will permanently delete the skill and all its versions. This can't be undone.",
+			within(dialog).getByText(
+				"This permanently deletes the skill and all its versions. This can't be undone.",
 			),
 		).toBeVisible();
-		expect(confirmation.getByTestId('usage-notice')).toHaveTextContent('Sales tools');
+		expect(within(dialog).getByTestId('usage-notice')).toHaveTextContent('Sales tools');
 	});
 
 	describe('move from the row menu', () => {
@@ -3019,18 +3043,16 @@ describe('SettingsSkillsView', () => {
 				'offers optional source removal for the last skill with checked=%s',
 				async (checked) => {
 					const view = await renderWithSource();
-					confirmMock.mockImplementationOnce(async (content: VNode) => {
-						const confirmation = render({ render: () => content });
-						const checkbox = confirmation.getByRole('checkbox', {
-							name: 'Also remove acme/skills. This is its last synced skill.',
-						});
-						expect(checkbox).not.toBeChecked();
-						if (checked) await userEvent.click(checkbox);
-						return 'confirm';
-					});
 
 					await userEvent.click(view.getByTestId('skill-actions').querySelector('button')!);
 					await userEvent.click(await screen.findByTestId('action-delete'));
+					const dialog = await screen.findByTestId('skill-delete-dialog');
+					const checkbox = within(dialog).getByRole('checkbox', {
+						name: 'Also remove acme/skills. This is its last synced skill.',
+					});
+					expect(checkbox).not.toBeChecked();
+					if (checked) await userEvent.click(checkbox);
+					await userEvent.click(within(dialog).getByRole('button', { name: 'Delete skill' }));
 					await waitFor(() => {
 						if (checked)
 							expect(skillsStore.deleteSource).toHaveBeenCalledWith('src-1', { onlySkillId: 's1' });
@@ -3043,11 +3065,6 @@ describe('SettingsSkillsView', () => {
 
 			it('counts the blocking agents when agent use blocks the last-skill source removal', async () => {
 				const view = await renderWithSource();
-				confirmMock.mockImplementationOnce(async (content: VNode) => {
-					const confirmation = render({ render: () => content });
-					await userEvent.click(confirmation.getByRole('checkbox'));
-					return 'confirm';
-				});
 				skillsStore.deleteSource.mockRejectedValue(
 					new ResponseError('Remove the skills from these agents first.', {
 						httpStatusCode: 409,
@@ -3063,6 +3080,7 @@ describe('SettingsSkillsView', () => {
 
 				await userEvent.click(view.getByTestId('skill-actions').querySelector('button')!);
 				await userEvent.click(await screen.findByTestId('action-delete'));
+				await confirmSkillDelete({ removeSource: true });
 
 				await waitFor(() =>
 					expect(showMessageMock).toHaveBeenCalledWith({
@@ -3080,10 +3098,9 @@ describe('SettingsSkillsView', () => {
 				skillsStore.skills = [skill()];
 				await userEvent.click(view.getByTestId('skill-actions').querySelector('button')!);
 				await userEvent.click(await screen.findByTestId('action-delete'));
+				const dialog = await confirmSkillDelete();
+				expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument();
 				await waitFor(() => expect(skillsStore.deleteSkill).toHaveBeenCalledWith('s1'));
-				expect(confirmMock.mock.calls[0][0]).toBe(
-					"This will permanently delete the skill and all its versions. This can't be undone.",
-				);
 				expect(skillsStore.deleteSource).not.toHaveBeenCalled();
 			});
 
@@ -3094,9 +3111,10 @@ describe('SettingsSkillsView', () => {
 					skillsStore.sources = [{ ...source, ...overrides }];
 					await userEvent.click(view.getByTestId('skill-actions').querySelector('button')!);
 					await userEvent.click(await screen.findByTestId('action-delete'));
-					await waitFor(() => expect(confirmMock).toHaveBeenCalled());
-					expect(confirmMock.mock.calls[0][0]).toBe(
-						"This will permanently delete the skill and all its versions. This can't be undone.",
+					const dialog = await screen.findByTestId('skill-delete-dialog');
+					expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument();
+					expect(dialog).toHaveTextContent(
+						"This permanently deletes the skill and all its versions. This can't be undone.",
 					);
 				},
 			);

@@ -1,5 +1,5 @@
 import type { Mock, MockInstance } from 'vitest';
-import { waitFor, within } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestWorkflow } from '@/__tests__/mocks';
@@ -496,9 +496,10 @@ describe('WorkflowCard', () => {
 		expect(actions).not.toHaveTextContent('Delete');
 
 		await userEvent.click(getByTestId('action-archive'));
+		const dialog = await screen.findByTestId('workflow-archive-dialog');
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Archive' }));
 
-		expect(message.confirm).toHaveBeenCalledTimes(1);
-		expect(workflowsStore.archiveWorkflow).toHaveBeenCalledTimes(1);
+		await waitFor(() => expect(workflowsStore.archiveWorkflow).toHaveBeenCalledTimes(1));
 		expect(workflowsStore.archiveWorkflow).toHaveBeenCalledWith(data.id);
 		expect(toast.showError).not.toHaveBeenCalled();
 		expect(toast.showToast).toHaveBeenCalledTimes(1);

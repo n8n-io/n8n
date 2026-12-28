@@ -10,7 +10,7 @@ import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import { useMessage } from '@/app/composables/useMessage';
-import { useWorkflowArchiveConfirm } from '@/app/composables/useWorkflowArchiveConfirm';
+import WorkflowArchiveDialog from '@/app/components/WorkflowArchiveDialog.vue';
 import { useToast, type NotificationHandle } from '@n8n/composables/useToast';
 import { nodeViewEventBus } from '@/app/event-bus';
 import type { IWorkflowDb } from '@/Interface';
@@ -65,7 +65,7 @@ const route = useRoute();
 
 const locale = useI18n();
 const message = useMessage();
-const confirmWorkflowArchive = useWorkflowArchiveConfirm();
+const archiveDialog = useTemplateRef<InstanceType<typeof WorkflowArchiveDialog>>('archiveDialog');
 const toast = useToast();
 const documentTitle = useDocumentTitle();
 const workflowId = useInjectWorkflowId();
@@ -146,7 +146,7 @@ function onNameSubmit(name: string) {
 }
 
 async function handleArchiveWorkflow() {
-	const confirmed = await confirmWorkflowArchive({
+	const confirmed = await archiveDialog.value?.confirm({
 		id: props.id,
 		name: props.name,
 		active: Boolean(workflowDocumentStore?.value?.active),
@@ -399,6 +399,7 @@ onBeforeUnmount(() => {
 				:workflow-permissions="workflowPermissions"
 			/>
 		</ConnectionTracker>
+		<WorkflowArchiveDialog ref="archiveDialog" />
 	</div>
 </template>
 

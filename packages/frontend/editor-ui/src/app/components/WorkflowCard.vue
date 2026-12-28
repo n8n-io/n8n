@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, useTemplateRef } from 'vue';
 import {
 	DUPLICATE_MODAL_KEY,
 	MODAL_CONFIRM,
@@ -8,7 +8,7 @@ import {
 } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useMessage } from '@/app/composables/useMessage';
-import { useWorkflowArchiveConfirm } from '@/app/composables/useWorkflowArchiveConfirm';
+import WorkflowArchiveDialog from '@/app/components/WorkflowArchiveDialog.vue';
 import { useToast } from '@n8n/composables/useToast';
 import { getResourcePermissions } from '@n8n/permissions';
 import dateformat from 'dateformat';
@@ -127,7 +127,7 @@ const emit = defineEmits<{
 
 const toast = useToast();
 const message = useMessage();
-const confirmWorkflowArchive = useWorkflowArchiveConfirm();
+const archiveDialog = useTemplateRef<InstanceType<typeof WorkflowArchiveDialog>>('archiveDialog');
 // Experiment cleanup (169_clarify_publishing)
 const locale = useClarifyPublishingI18n();
 // EOF Experiment cleanup
@@ -672,7 +672,7 @@ async function deleteWorkflowById(id: WorkflowResource['id'], name: WorkflowReso
 }
 
 async function archiveWorkflow() {
-	if (!(await confirmWorkflowArchive(props.data))) {
+	if (!(await archiveDialog.value?.confirm(props.data))) {
 		return;
 	}
 
@@ -918,6 +918,7 @@ const tags = computed(
 					/>
 				</span>
 			</div>
+			<WorkflowArchiveDialog ref="archiveDialog" />
 		</template>
 	</N8nCard>
 </template>

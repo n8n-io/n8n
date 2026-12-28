@@ -10,6 +10,7 @@ import {
 	useCssModule,
 	useTemplateRef,
 	watch,
+	type VNode,
 } from 'vue';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
@@ -43,6 +44,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import {
 	N8nActionDropdown,
+	N8nAlertDialog,
 	N8nButton,
 	N8nCallout,
 	N8nCheckbox,
@@ -1183,6 +1185,21 @@ async function onDownload(item: Pick<SkillListItem, 'id'>) {
 	}
 }
 
+/** The skill that the delete dialog asks about. `resolve` ends the wait of `onDelete`. */
+const pendingDelete = ref<{
+	skill: SkillListItem;
+	source: SkillSourceListItem | undefined;
+	usageNotice: VNode | null;
+	resolve: (confirmed: boolean) => void;
+} | null>(null);
+const removeSourceOnDelete = ref(false);
+const DeleteUsageNotice = () => pendingDelete.value?.usageNotice ?? null;
+
+function closeDeleteDialog(confirmed: boolean) {
+	pendingDelete.value?.resolve(confirmed);
+	pendingDelete.value = null;
+}
+
 /** `onDeleted` runs as soon as the delete succeeds, before the list reloads. */
 async function onDelete(skill: SkillListItem, onDeleted?: () => void) {
 	const source = skillsStore.sources.find(
@@ -1192,35 +1209,14 @@ async function onDelete(skill: SkillListItem, onDeleted?: () => void) {
 			item.skillCount === 1 &&
 			item.canDelete,
 	);
-	let removeSource = false;
-	const warning = i18n.baseText('settings.context.skills.delete.confirm.message');
 	// A delete takes the skill out of the custom MCP servers that serve it.
 	const usageNotice = await mcpServerUsageNotice('skill', skill.id);
-	const confirmed = await message.confirm(
-		source || usageNotice
-			? h('div', { class: $style.confirmation }, [
-					h('p', warning),
-					source
-						? h(N8nCheckbox, {
-								label: i18n.baseText('settings.context.skills.delete.removeSource', {
-									interpolate: { source: source.label },
-								}),
-								'onUpdate:modelValue': (checked: boolean) => {
-									removeSource = checked;
-								},
-							})
-						: null,
-					usageNotice,
-				])
-			: warning,
-		i18n.baseText('settings.context.skills.delete.confirm.title'),
-		{
-			type: 'warning',
-			confirmButtonText: i18n.baseText('settings.context.skills.delete.confirm.button'),
-			cancelButtonText: i18n.baseText('settings.context.skills.delete.cancel'),
-		},
-	);
-	if (confirmed !== MODAL_CONFIRM) return;
+	removeSourceOnDelete.value = false;
+	const confirmed = await new Promise<boolean>((resolve) => {
+		pendingDelete.value = { skill, source, usageNotice, resolve };
+	});
+	if (!confirmed) return;
+	const removeSource = removeSourceOnDelete.value;
 	try {
 		if (source && removeSource) {
 			await skillsStore.deleteSource(source.id, { onlySkillId: skill.id });
@@ -1889,6 +1885,39 @@ onMounted(async () => {
 			@open-source="onOpenSource"
 			@review-source="onReviewConnectedSource"
 		/>
+		<N8nAlertDialog
+			:open="pendingDelete !== null"
+			:title="
+				i18n.baseText('settings.context.skills.delete.confirm.title', {
+					interpolate: { name: pendingDelete?.skill.name ?? '' },
+				})
+			"
+			:description="i18n.baseText('settings.context.skills.delete.confirm.message')"
+			:action-label="i18n.baseText('settings.context.skills.delete.confirm.button')"
+			:cancel-label="i18n.baseText('settings.context.skills.delete.cancel')"
+			action-variant="destructive"
+			size="medium"
+			stacked
+			data-test-id="skill-delete-dialog"
+			@action="closeDeleteDialog(true)"
+			@cancel="closeDeleteDialog(false)"
+			@update:open="(open: boolean) => !open && closeDeleteDialog(false)"
+		>
+			<template v-if="pendingDelete?.source || pendingDelete?.usageNotice" #default>
+				<div :class="$style.confirmation">
+					<N8nCheckbox
+						v-if="pendingDelete?.source"
+						v-model="removeSourceOnDelete"
+						:label="
+							i18n.baseText('settings.context.skills.delete.removeSource', {
+								interpolate: { source: pendingDelete.source.label },
+							})
+						"
+					/>
+					<DeleteUsageNotice />
+				</div>
+			</template>
+		</N8nAlertDialog>
 		<SkillSourceDeleteDialog
 			v-if="skillSyncEnabled && sourceToDelete"
 			:source="sourceToDelete"

@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import type { McpServerUsage, McpServerUsageKind } from '@n8n/api-types';
-import { N8nText } from '@n8n/design-system';
+import { N8nCallout } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
+
+/** The list shows this many server names, then "and N more". */
+const MAX_NAMES = 5;
 
 const props = defineProps<{
 	kind: McpServerUsageKind;
@@ -11,45 +14,53 @@ const props = defineProps<{
 
 const i18n = useI18n();
 
-const count = computed(() => props.usage.servers.length + props.usage.hiddenCount);
+const total = computed(() => props.usage.servers.length + props.usage.hiddenCount);
+/** One server that the person can see: the sentence names it, with no list. */
+const onlyServer = computed(() =>
+	total.value === 1 && props.usage.servers.length === 1 ? props.usage.servers[0] : null,
+);
+const shown = computed(() => props.usage.servers.slice(0, MAX_NAMES));
+const more = computed(() => total.value - shown.value.length);
 </script>
 
 <template>
-	<div data-test-id="mcp-server-usage-notice">
-		<N8nText tag="p" size="medium">
+	<N8nCallout theme="warning" icon="triangle-alert" data-test-id="mcp-server-usage-notice">
+		<template v-if="onlyServer">
 			{{
-				i18n.baseText(`mcpServers.usage.${props.kind}`, {
-					adjustToNumber: count,
-					interpolate: { count: String(count) },
+				i18n.baseText(`mcpServers.usage.${props.kind}.one`, {
+					interpolate: { name: onlyServer.name },
 				})
 			}}
-		</N8nText>
-		<ul :class="$style.servers">
-			<li
-				v-for="server in props.usage.servers"
-				:key="server.id"
-				data-test-id="mcp-server-usage-server"
-			>
-				<N8nText bold>{{ server.name }}</N8nText>
-			</li>
-			<li v-if="props.usage.hiddenCount > 0" data-test-id="mcp-server-usage-hidden">
-				<N8nText color="text-light">
+		</template>
+		<template v-else>
+			{{
+				i18n.baseText(`mcpServers.usage.${props.kind}.many`, {
+					adjustToNumber: total,
+					interpolate: { count: String(total) },
+				})
+			}}
+			<ul :class="$style.servers">
+				<li v-for="server in shown" :key="server.id" data-test-id="mcp-server-usage-server">
+					{{ server.name }}
+				</li>
+				<li v-if="more > 0" data-test-id="mcp-server-usage-more">
 					{{
-						i18n.baseText('mcpServers.usage.hidden', {
-							adjustToNumber: props.usage.hiddenCount,
-							interpolate: { count: String(props.usage.hiddenCount) },
-						})
+						shown.length > 0
+							? i18n.baseText('mcpServers.usage.more', { interpolate: { count: String(more) } })
+							: i18n.baseText('mcpServers.usage.hiddenOnly', {
+									interpolate: { count: String(more) },
+								})
 					}}
-				</N8nText>
-			</li>
-		</ul>
-	</div>
+				</li>
+			</ul>
+		</template>
+	</N8nCallout>
 </template>
 
 <style module lang="scss">
 .servers {
 	margin: var(--spacing--3xs) 0 0;
-	padding-inline-start: var(--spacing--lg);
+	padding-inline-start: var(--spacing--md);
 	list-style: disc;
 }
 </style>

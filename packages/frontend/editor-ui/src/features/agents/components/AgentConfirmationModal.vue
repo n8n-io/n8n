@@ -68,7 +68,14 @@ async function onOpenChange(open: boolean) {
 		@update:open="onOpenChange"
 	>
 		<div :class="$style.content">
-			<N8nIcon :class="$style.icon" icon="triangle-alert" color="warning" size="xlarge" />
+			<!-- The details carry their own warning, so the icon would repeat it. -->
+			<N8nIcon
+				v-if="!props.data.details"
+				:class="$style.icon"
+				icon="triangle-alert"
+				color="warning"
+				size="xlarge"
+			/>
 			<div :class="$style.body">
 				<N8nText size="medium">
 					{{ props.data.description }}
@@ -105,8 +112,10 @@ async function onOpenChange(open: boolean) {
 
 .body {
 	display: flex;
+	flex: 1;
 	flex-direction: column;
 	gap: var(--spacing--sm);
+	min-width: 0;
 }
 
 .descriptionEmphasis {

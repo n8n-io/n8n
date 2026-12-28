@@ -5,55 +5,62 @@ import McpServerUsageNotice from './McpServerUsageNotice.vue';
 
 const renderComponent = createComponentRenderer(McpServerUsageNotice);
 
-const salesTools = { id: 'server-1', name: 'Sales tools', projectId: 'project-1' };
-const support = { id: 'server-2', name: 'Support', projectId: 'project-1' };
+const server = (index: number) => ({
+	id: `server-${index}`,
+	name: `Server ${index}`,
+	projectId: 'project-1',
+});
 
 function render(kind: 'workflow' | 'agent' | 'skill', usage: McpServerUsage) {
 	return renderComponent({ props: { kind, usage } });
 }
 
 describe('McpServerUsageNotice', () => {
-	it('names the servers that use the workflow', () => {
-		const { getByText, getAllByTestId, queryByTestId } = render('workflow', {
-			servers: [salesTools, support],
+	it('names the only server in the sentence, with no list', () => {
+		const { getByTestId, queryByTestId } = render('agent', {
+			servers: [{ id: 'server-1', name: 'Sales tools', projectId: 'project-1' }],
 			hiddenCount: 0,
 		});
 
-		expect(
-			getByText(
-				'This workflow is a tool in 2 MCP servers. After you archive it, AI clients cannot call the tool.',
-			),
-		).toBeVisible();
-		expect(getAllByTestId('mcp-server-usage-server').map((item) => item.textContent)).toEqual([
-			'Sales tools',
-			'Support',
-		]);
-		expect(queryByTestId('mcp-server-usage-hidden')).not.toBeInTheDocument();
+		expect(getByTestId('mcp-server-usage-notice')).toHaveTextContent(
+			'AI clients will no longer be able to call this agent from the MCP server "Sales tools".',
+		);
+		expect(queryByTestId('mcp-server-usage-server')).not.toBeInTheDocument();
 	});
 
-	it('counts the servers that the person cannot see', () => {
-		const { getByText, getByTestId } = render('agent', {
-			servers: [salesTools],
+	it('lists the servers when more than one server uses the workflow', () => {
+		const { getByTestId, getAllByTestId, queryByTestId } = render('workflow', {
+			servers: [server(1), server(2)],
+			hiddenCount: 0,
+		});
+
+		expect(getByTestId('mcp-server-usage-notice')).toHaveTextContent(
+			'AI clients will no longer be able to call this workflow from 2 MCP servers:',
+		);
+		expect(
+			getAllByTestId('mcp-server-usage-server').map((item) => item.textContent?.trim()),
+		).toEqual(['Server 1', 'Server 2']);
+		expect(queryByTestId('mcp-server-usage-more')).not.toBeInTheDocument();
+	});
+
+	it('shows 5 names, then "and N more" for the rest and the servers that the person cannot see', () => {
+		const { getAllByTestId, getByTestId } = render('workflow', {
+			servers: [1, 2, 3, 4, 5, 6, 7].map(server),
 			hiddenCount: 1,
 		});
 
-		expect(
-			getByText(
-				'This agent is a tool in 2 MCP servers. After you archive it, AI clients cannot call the tool.',
-			),
-		).toBeVisible();
-		expect(getByTestId('mcp-server-usage-hidden')).toHaveTextContent(
-			'1 more server that you cannot see',
-		);
+		expect(getByTestId('mcp-server-usage-notice')).toHaveTextContent('from 8 MCP servers:');
+		expect(getAllByTestId('mcp-server-usage-server')).toHaveLength(5);
+		expect(getByTestId('mcp-server-usage-more')).toHaveTextContent('and 3 more');
 	});
 
-	it('tells that a delete takes a skill out of one server', () => {
-		const { getByText } = render('skill', { servers: [], hiddenCount: 1 });
+	it('counts the servers that the person cannot see when it can name none', () => {
+		const { getByTestId, queryByTestId } = render('skill', { servers: [], hiddenCount: 2 });
 
-		expect(
-			getByText(
-				'1 MCP server serves this skill. After you delete it, AI clients do not get the skill.',
-			),
-		).toBeVisible();
+		expect(getByTestId('mcp-server-usage-notice')).toHaveTextContent(
+			'AI clients will no longer be able to use this skill from 2 MCP servers:',
+		);
+		expect(queryByTestId('mcp-server-usage-server')).not.toBeInTheDocument();
+		expect(getByTestId('mcp-server-usage-more')).toHaveTextContent('2 that you cannot see');
 	});
 });
