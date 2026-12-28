@@ -405,8 +405,9 @@ describe('FirstWorkflowView', () => {
 				'n8n-nodes-base.gmail',
 				expect.anything(),
 			);
-			// The connection shows as done in place, with the name of the account.
-			expect(view.getByTestId('first-workflow-connect-done')).toHaveTextContent('Account');
+			// The connection shows as done in place. The name of the account does not show.
+			expect(view.getByTestId('first-workflow-connect-done')).toHaveTextContent('Gmail connected');
+			expect(view.getByTestId('first-workflow-connect-done')).not.toHaveTextContent('Account');
 			expect(view.queryByTestId('first-workflow-connect-button')).not.toBeInTheDocument();
 		});
 
@@ -538,7 +539,7 @@ describe('FirstWorkflowView', () => {
 
 			await waitFor(() =>
 				expect(view.getByTestId('first-workflow-connect-button')).toHaveTextContent(
-					'Continue with Slack',
+					'Connect with Slack',
 				),
 			);
 			await waitFor(() => expect(lastSavedNodeTypes(view)).toContain('n8n-nodes-base.slack'));

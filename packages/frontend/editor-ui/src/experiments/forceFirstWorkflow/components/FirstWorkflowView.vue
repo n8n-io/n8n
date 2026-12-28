@@ -713,10 +713,10 @@ let stopWatchingCredentials: (() => void) | undefined;
 // The connect step counts once, however often the user comes back to it.
 let hasTrackedConnect = false;
 
-/** The account that a connection in the chat shows, once it is connected. */
-const connectedName = (target: ConnectTarget) =>
-	(target === 'slack' ? digestOptions.value.slackCredential : digestOptions.value.mailboxCredential)
-		?.name;
+const isConnected = (target: ConnectTarget) =>
+	(target === 'slack'
+		? digestOptions.value.slackCredential
+		: digestOptions.value.mailboxCredential) !== undefined;
 const connectCredentialType = () =>
 	connectTarget.value === 'slack'
 		? SLACK_CREDENTIAL_TYPE
@@ -1043,7 +1043,7 @@ async function onPublished() {
 								<FirstWorkflowConnectCard
 									v-else-if="item.kind === 'connect'"
 									:service="item.target === 'slack' ? 'slack' : digestOptions.provider"
-									:connected-as="connectedName(item.target)"
+									:connected="isConnected(item.target)"
 									:is-connecting="isConnecting && connectTarget === item.target"
 									:has-failed="hasConnectFailed && connectTarget === item.target"
 									@connect="connectSelected"

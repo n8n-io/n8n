@@ -15,8 +15,8 @@ const props = defineProps<{
 	service: DigestProvider | 'slack';
 	isConnecting: boolean;
 	hasFailed: boolean;
-	/** The name of the connected account. The block then shows the connection as done. */
-	connectedAs?: string;
+	/** The account is connected. The button then shows the connection as done. */
+	connected?: boolean;
 }>();
 
 const emit = defineEmits<{ connect: [] }>();
@@ -52,16 +52,26 @@ const buttonKey = computed(() => {
 
 <template>
 	<section :class="$style.card" data-test-id="first-workflow-connect">
-		<p :class="$style.prompt">{{ prompt }}</p>
+		<h2 :class="$style.prompt">{{ prompt }}</h2>
 
-		<div v-if="connectedAs" :class="$style.done" data-test-id="first-workflow-connect-done">
-			<NodeIcon :node-type="nodeTypesStore.getNodeType(nodeType)" :size="16" />
-			<span :class="$style.account">{{ connectedAs }}</span>
-			<span :class="$style.status">
-				<N8nIcon icon="circle-check" size="small" />
-				{{ i18n.baseText('experiments.forceFirstWorkflow.connect.done') }}
-			</span>
-		</div>
+		<!-- The button stays in place and turns into the status, so the step keeps its height. -->
+		<N8nButton
+			v-if="connected"
+			variant="outline"
+			size="large"
+			disabled
+			:class="$style.connect"
+			:label="
+				i18n.baseText('experiments.forceFirstWorkflow.connect.done', {
+					interpolate: { service: serviceName },
+				})
+			"
+			data-test-id="first-workflow-connect-done"
+		>
+			<template #icon>
+				<N8nIcon icon="check" size="small" />
+			</template>
+		</N8nButton>
 
 		<N8nButton
 			v-else
@@ -80,7 +90,7 @@ const buttonKey = computed(() => {
 		</N8nButton>
 
 		<N8nText
-			v-if="hasFailed && !connectedAs"
+			v-if="hasFailed && !connected"
 			size="small"
 			color="danger"
 			data-test-id="first-workflow-connect-error"
@@ -97,65 +107,17 @@ const buttonKey = computed(() => {
 </template>
 
 <style lang="scss" module>
-@use '@n8n/design-system/css/mixins/utils';
+@use '@/experiments/forceFirstWorkflow/styles/step';
 
-// Like the questions, space above the block separates it from the step before.
 .card {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--xs);
-	padding-top: var(--spacing--md);
-
-	@media (prefers-reduced-motion: no-preference) {
-		animation: rise var(--duration--base) var(--easing--ease-out) both;
-	}
+	@include step.step;
 }
 
-@keyframes rise {
-	from {
-		opacity: 0;
-		transform: translateY(var(--spacing--2xs));
-	}
-}
-
-// The line reads like the question titles above it.
 .prompt {
-	margin: 0;
-	font-size: var(--font-size--sm);
-	font-weight: var(--font-weight--medium);
-	line-height: var(--line-height--lg);
-	color: var(--text-color);
-}
-
-// After the connection, the button turns into one quiet row with the account and its status.
-.done {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	min-height: var(--height--lg);
-	padding: 0 var(--spacing--sm);
-	font-size: var(--font-size--sm);
-	border: var(--border);
-	border-radius: var(--radius--full);
-}
-
-.account {
-	flex: 1;
-	min-width: 0;
-	@include utils.utils-ellipsis;
-}
-
-.status {
-	display: inline-flex;
-	flex: none;
-	align-items: center;
-	gap: var(--spacing--4xs);
-	font-size: var(--font-size--xs);
-	font-weight: var(--font-weight--medium);
-	color: var(--text-color--success);
+	@include step.title;
 }
 
 .connect {
-	width: 100%;
+	@include step.action;
 }
 </style>
