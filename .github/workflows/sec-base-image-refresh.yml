@@ -518,8 +518,10 @@ jobs:
             --body upgrades-pr.md --plan base-image-upgrades.json
 
       # The report reads the plan: which findings the upgrades PR fixes, and which wait for the gate.
+      # The report can run without it, so a failed upload must not stop the upgrades PR.
       - name: Upload the upgrades plan
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: base-image-upgrades
