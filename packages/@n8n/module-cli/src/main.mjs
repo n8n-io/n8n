@@ -47,6 +47,15 @@ const scaffold = async (args) => {
 	}
 
 	const teams = ownerTeams();
+	const teamList = `Use one of:\n  ${teams.join('\n  ')}`;
+
+	// A script or an agent has no terminal, and the prompt then fails without the name of the flag.
+	if (args.owner === undefined && !process.stdin.isTTY) {
+		throw new ScaffoldError(
+			`No terminal to ask for the owner. Pass --owner=@n8n-io/<team>. ${teamList}`,
+		);
+	}
+
 	const owner =
 		args.owner ??
 		(await consola.prompt('Which team owns the module?', {
@@ -56,9 +65,7 @@ const scaffold = async (args) => {
 		}));
 
 	if (!teams.includes(owner)) {
-		throw new ScaffoldError(
-			`"${owner}" is not a team in OWNERS. Use one of:\n  ${teams.join('\n  ')}`,
-		);
+		throw new ScaffoldError(`"${owner}" is not a team in OWNERS. ${teamList}`);
 	}
 
 	const moduleDir = join(modulesRoot, name);

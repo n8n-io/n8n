@@ -293,8 +293,8 @@
 		// compares with the templates. Turbo hashes only the package by default, so a change to one of
 		// these files alone would replay a cached result. These entries are here and not in a package
 		// `turbo.json`, because `janitor affected-packages` reads extra inputs only from the root file.
-		// Keep this list in step with `registrationFiles`, `backendRegistrationFiles` and `PRESET_DIR`
-		// in `packages/@n8n/module-cli/src/`.
+		// Keep this list in step with `registrationFiles`, `backendRegistrationFiles`, `ownersFile` and
+		// `PRESET_DIR` in `packages/@n8n/module-cli/src/`.
 		"@n8n/module-cli#test": {
 			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
@@ -310,6 +310,7 @@
 				"../../cli/package.json",
 				"../../cli/src/modules/modules.manifest.ts",
 				"../../@n8n/backend-common/src/modules/modules.config.ts",
+				"../../../OWNERS",
 				"../../modules/**",
 				"!../../modules/**/node_modules/**",
 				"!../../modules/**/{dist,coverage,.turbo}/**",
@@ -334,6 +335,7 @@
 				"../../cli/package.json",
 				"../../cli/src/modules/modules.manifest.ts",
 				"../../@n8n/backend-common/src/modules/modules.config.ts",
+				"../../../OWNERS",
 				"../../modules/**",
 				"!../../modules/**/node_modules/**",
 				"!../../modules/**/{dist,coverage,.turbo}/**",

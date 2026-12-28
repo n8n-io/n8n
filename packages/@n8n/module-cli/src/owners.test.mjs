@@ -73,12 +73,14 @@ describe('OWNERS registration', () => {
 	it('adds one line to the real OWNERS and changes no other line', () => {
 		cpSync(ownersFile(repoRoot), ownersFile(root));
 		const before = read().split('\n');
+		// No fixed team: CI skips this test on a PR that only renames a team in OWNERS.
+		const [team] = ownerTeams(root);
 
-		register('@n8n-io/frontend');
+		register(team);
 
 		const after = read().split('\n');
 		const added = after.filter((line) => line.startsWith('packages/modules/my-feature/'));
-		expect(added).toHaveLength(1);
+		expect(added).toEqual([expect.stringMatching(/ @n8n-io\/[\w.-]+$/)]);
 		expect(after.filter((line) => line !== added[0])).toEqual(before);
 	});
 });
