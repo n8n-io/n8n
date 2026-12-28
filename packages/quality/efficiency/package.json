@@ -7,7 +7,7 @@
 		"test:memory": "playwright test --project=memory-baselines",
 		"report": "playwright show-report",
 		"lint": "oxlint --quiet playwright.config.ts images memory/idle",
-		"typecheck": "tsc --noEmit",
+		"typecheck": "tsrs --fast --noEmit",
 		"format:check": "biome ci playwright.config.ts images memory/idle"
 	},
 	"peerDependencies": {
@@ -20,7 +20,7 @@
 		"n8n-playwright": "workspace:*",
 		"oxlint": "catalog:",
 		"oxlint-tsgolint": "catalog:",
-		"typescript": "catalog:typescript",
+		"tsrs": "catalog:",
 		"zod": "catalog:"
 	},
 	"license": "LicenseRef-n8n-sustainable-use"

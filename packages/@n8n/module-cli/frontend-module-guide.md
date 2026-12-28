@@ -635,11 +635,11 @@ disagree.
 
 The `typecheck` script of each module runs two programs:
 
-1. `tsc --runExternalCode --noEmit -p tsconfig.json` checks `src` with `tsconfig.json`, which
-   extends `@n8n/typescript-config/tsconfig.frontend-module.json`. `tsc` is TypeScript 7, from
-   `@typescript/native`. The `contentMappers` entry of `tsconfig.json` gives the `.vue` files to
-   Vize, which maps them to TypeScript. `--runExternalCode` lets `tsc` load Vize.
-2. `tsc --noEmit -p tsconfig.vite.json` checks `vite.config.ts`. `tsconfig.vite.json` extends
+1. `tsrs --fast --runExternalCode --noEmit -p tsconfig.json` checks `src` with `tsconfig.json`,
+   which extends `@n8n/typescript-config/tsconfig.frontend-module.json`. `tsrs` is a port of the
+   TypeScript 7 compiler. The `contentMappers` entry of `tsconfig.json` gives the `.vue` files to
+   Vize, which maps them to TypeScript. `--runExternalCode` lets `tsrs` load Vize.
+2. `tsrs --fast --noEmit -p tsconfig.vite.json` checks `vite.config.ts`. `tsconfig.vite.json` extends
    `@n8n/typescript-config/tsconfig.frontend-module-vite.json`, which extends the first base.
 
 The type check reads some workspace packages, such as `n8n-workflow`, from their `dist`. If a
@@ -668,9 +668,9 @@ The `tsconfig.json` of a module also declares the content mapper:
 }
 ```
 
-`tsc` resolves the mapper package from the directory of the config file that declares it. The base
+`tsrs` resolves the mapper package from the directory of the config file that declares it. The base
 cannot declare it, because `@n8n/typescript-config` does not depend on `vize`. If `vize` does not
-resolve, `tsc` reports `TS18075`.
+resolve, `tsrs` reports `TS18075`.
 
 ### The base adds the ambient `.d.ts` shims
 
