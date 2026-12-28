@@ -2,42 +2,7 @@
 
 Export and import Agents, workflows, and Skills as portable n8n packages (`.n8np` archives).
 
-During preview, all exports and imports use **package format 1**, with or without
-Skills or Preferences. The importer rejects other formats before it writes any data.
-
-> **Beta feature:** n8n packages are still under development and there may be breaking changes on APIs.
-
-## Migrate to format 1
-
-Pause package transfers and Promotions during a rolling upgrade. Upgrade the
-import destinations first, then the export sources. Resume transfers only when
-all instances that handle them use the current schema. This also applies to packages that
-contain only workflows.
-
-Export older preview packages again from the upgraded source. The importer rejects
-formats 2 and 3. Some older archives also use format 1, but they must match the
-current schema. For example, the importer rejects flat Skill files.
-Retrying the old archive or changing its manifest version does not convert it.
-If only the archive remains, restore it on an isolated instance that accepts its
-format. Back up that instance, upgrade it, and export the package again. Verify
-the contents before you import the new archive into the destination.
-
-### Existing Promotions branches
-
-A legacy Skill file in any project blocks a selective push, even if you select
-only workflows in another project. Before you resume Promotions:
-
-1. Back up the branch. Compare its Skill files with the source instance. Resolve
-   any changes that exist only on the branch before you replace files.
-2. From the upgraded source, export the affected Skills and the Agents that pin
-   them together. To preserve pins, enable the Agent Skill promotions preview on
-   the source. Use the exported snapshots and references, not hand-written IDs.
-3. On a copy of the branch, replace the legacy Skill files and corresponding
-   Agent references. Review the diff for changes to IDs, pins, and unrelated
-   files. Test the promotion against a non-production destination before merging.
-
-Do not use a full instance Promote to convert legacy files. It replaces the
-managed package and can remove Skills and Agents that the export excludes.
+> **Beta feature:** n8n supports only package format 1. If an older preview package is incompatible, export it again with the current version of n8n.
 
 ## `package export`
 
@@ -72,8 +37,8 @@ n8n-cli package export -w abc --include-tags=false -o export.n8np
 | `--include-tags` | `true` (default) or `false`. Whether tags assigned to the exported workflows are bundled into the package. When `false`, no tag data is included in the package. |
 | `--include-archived` | `false` (default) or `true`. Whether folder exports include archived workflows and project exports include archived workflows and agents. When `true`, they travel with `isArchived: true` and are archived on import. Workflows given by `--workflow-id` and agents given by `--agent-id` always export, also when archived. |
 | `--dependency-policy` | Policy for workflow and agent dependencies outside the selected package contents. `fail` (default) aborts when a required definition is absent from the package. `include-in-package` adds accessible dependencies recursively. `reference-only` records external requirements without including their definitions. |
-| `--version-policy` | Which version of each workflow and agent to export. `latest` (default) exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Directly selected Skills export their latest saved version. |
-| `--credential-export-policy` | Which credential data is bundled into the package: `expression-values-only` (default on the instance) includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`), plus a literal value only when it decides whether another credential field shows. `expressions-and-settings` also includes settings: the values of toggle, dropdown, multi-select and number fields that are not password fields. The allowed domains list travels together with its mode. Secrets and other text stay out of the package, and the file names those fields in `omittedFields`. `no-values` keeps credential data out of the package, so each credential file carries only its id, name, type and description. |
+| `--version-policy` | Which version of each workflow and agent to export. `latest` (default) exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. |
+| `--credential-export-policy` | Which credential data is bundled into the package: `expression-values-only` (default on the instance) includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`), plus a literal value only when it decides whether another credential field shows. This option keeps the credential file structure that older versions of n8n can read. `expressions-and-settings` also includes settings: the values of toggle, dropdown, multi-select and number fields that are not password fields. The allowed domains list travels together with its mode. Secrets and other text stay out of the package, and the file names those fields in `omittedFields`. `no-values` keeps credential data out of the package, so each credential file carries only its id, name, type and description. |
 
 Provide at least one `--skill-id`, `--agent-id`, `--workflow-id`, `--folder-id`, or `--project-id`.
 Explicit Agent selections require `agent:export`. Workflow and folder selections
@@ -100,15 +65,11 @@ the export to fail only when `--dependency-policy` is `fail` or
 `include-in-package`. With `reference-only`, the export records them as external
 requirements.
 
-Skills have no published versions. Direct selections and Agents that follow the latest
-version include a snapshot of the current saved content. By default, exported Agents
-follow the latest version. When the source exports a pin, the package includes the exact
-snapshot that the Agent uses.
-
-With the Agent and Skill Promotions preview enabled, each exported Skill includes
-its n8n Assistant and MCP client availability in `skill-metadata.json`. If the preview
-is off on the destination, n8n rejects the entire package when it contains these
-settings. A change to these settings alone does not create a Skill version.
+Skills have no published versions. Exports use the latest saved version by default.
+With the Agent and Skill Promotions preview enabled, exported Agents keep their
+pins. The package includes the exact versions they pin and the availability settings
+for n8n Assistant and MCP clients. The destination must have the preview enabled to
+import those settings. A settings change alone does not create a Skill version.
 
 Synced and stopped-sync Skills export saved content without contacting the source.
 The destination gets an editable copy. Source connections, credentials, pending
@@ -143,7 +104,7 @@ n8n-cli package import --file=export.n8np --conflict-policy=fail --bindings='{"c
 | `--file` | Path to the `.n8np` package file. (required) |
 | `--skill-id` | Import only these Skill IDs. Repeat to select several. Omit to use the package selection. |
 | `--delete-skill-id` | Explicitly remove an unused destination Skill. Repeat to remove several. Unselected Skills remain. |
-| `--conflict-policy` | What to do when an Agent or workflow matches an existing destination. `new-version` (CLI default) replaces its definition. It also archives or restores a matched workflow to match the package. These transitions require `workflow:delete`. `fail` blocks the import. `skip` leaves it unchanged. All modes create entities without a match. The policy also applies to the skills of imported Agents: `new-version` saves a changed skill as a new version, `skip` keeps the existing skill, and `fail` blocks the import when a matched skill has other content. The import creates a skill that does not exist. See [Skills](#skills). |
+| `--conflict-policy` | For matching Agents and workflows, `new-version` (default) replaces the definition, `skip` keeps it, and `fail` stops the import. `new-version` also applies the workflow archive state. A change to that state requires `workflow:delete`. All policies create missing items. See [Skills](#skills) for Skill conflicts. |
 | `-p, --project-id` | Target project ID. Defaults to your personal project. (alias: `--project`) |
 | `--folder-id` | Target folder ID within the project. Defaults to the project root. (alias: `--folder`) |
 | `--publishing-policy` | Publication policy for Agents and workflows. `preserve-published-state` (instance default) keeps new entities unpublished. It republishes an updated entity only if it was published and the package contains the source-published version. `match-source` publishes that version, or unpublishes when the source has no published version. Both policies leave publication unchanged when the source publishes a version absent from the package. `publish-all` requests publication. `unpublish-all` leaves imported entities unpublished. Skipped entities remain unchanged. Archived workflows remain unpublished. |
@@ -274,10 +235,9 @@ Protected instances reject Skill changes during package planning and apply.
 
 - `new-version` saves changed content as a new local version. It also applies
   renames. `skip` keeps existing content. `fail` blocks different content.
-  Under `new-version` and `fail`, a source version UUID without a local mapping
-  can create a local version even if the content is identical. This requires
-  `skill:update` on an existing Skill. Retries reuse the mapping. The import
-  does not merge text.
+  With `new-version` or `fail`, importing a Skill version for the first time
+  can add a local version even if the content is identical. This requires
+  `skill:update` on an existing Skill. Retrying the import reuses that version.
 - Explicit selection rejects an ID in another scope or a duplicate name.
   A sync link on the destination Skill blocks the import before any writes,
   even if the content is identical or the policy is `skip`.
@@ -295,14 +255,10 @@ Protected instances reject Skill changes during package planning and apply.
   `--json`, it also writes them to standard output. The command exits with an
   error in both modes.
 
-The importer keeps exact Agent pins and maps source version UUIDs to local version UUIDs. `skip` keeps
-the destination content current. It still saves missing snapshots required by new
-Agents. When needed, it appends a copy of the kept content last. The highest local
-version remains current. A retry reuses saved mappings and adds no duplicate history.
-For a new Skill used only by pins, the last required snapshot in package order
-becomes current. Package order does not indicate source version age.
-Source snapshots become editable copies without a sync link. External-source updates
-do not update these destination copies.
+The import preserves Agent pins. Even with `skip`, the import can add missing versions
+that imported Agents pin. This requires `skill:update` on an existing Skill but does not
+change its current content. If a new Skill has only pinned versions, the last snapshot
+in the package becomes current. Package order does not indicate version age.
 
 Skill results include `skills[].snapshots`: version mappings, all added version
 UUIDs, the preservation UUID, the final current UUID, and the independent-copy policy.
@@ -415,7 +371,8 @@ issues.
 
 ## Preferences
 
-Packages can transfer project, instance, and your own personal AI Preferences.
+Preferences are saved instructions for n8n AI. Packages can include instance and
+project Preferences and your own personal Preferences.
 Personal Preferences apply to you in all projects. Project Preferences can belong
 to team or personal projects. Feature settings and project roles stay local.
 

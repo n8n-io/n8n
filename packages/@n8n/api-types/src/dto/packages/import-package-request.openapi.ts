@@ -1,33 +1,31 @@
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
 const skillConflictPolicy =
-	'A synced destination Skill always blocks import, even under `skip`. ' +
-	'`fail` rejects a difference in current Skill content. `new-version` applies the source content. ' +
-	'Under either policy, an unmapped source version can create a local version once even if the ' +
-	'content is identical. This requires `skill:update` on a matched Skill. Retries reuse the mapping. ' +
-	'`skip` keeps the current destination content.';
+	'For matching Skills, `new-version` applies the package content and availability settings, ' +
+	'`skip` keeps the current values, and `fail` blocks changes to either. ' +
+	'A synced destination Skill blocks import under every policy.';
 
 export const importPackageRequestFieldDocs = {
 	preferenceConflictPolicy: {
 		description:
-			'For Preferences with changed content: fail blocks import, skip keeps the destination, and replace explicitly replaces its content. Identical content is always skipped. Defaults to fail. Source and creator stay unchanged on replacement. Personal Preferences belong to the importing user.',
+			'If the content differs, `fail` (default) blocks import, `skip` keeps the existing content, and `replace` changes only the content, not the creator or source. The import skips identical Preferences. Personal Preferences belong to the importing user.',
 	},
 	deletedPreferenceIds: {
 		description:
-			'JSON array of destination Preference UUIDs to remove. Personal Preferences must belong to the caller. Other Preferences remain unchanged. Requires a Preferences collection. Project IDs must belong to the destination project or package projects.',
+			'JSON array of destination Preference UUIDs to remove. The package must include a Preferences collection. Personal Preferences must belong to you. Project Preferences must belong to the target project or a project in the package.',
 	},
 	skillIds: {
 		description:
-			'Import only these Skills. Send a JSON array. An empty array selects none. Omit to use the package selection.',
+			'JSON array of Skill IDs to import. Omit to use the package selection or send `[]` to select none. Skills that imported Agents need are still included.',
 	},
 	deletedSkillIds: {
 		description:
-			'Explicit destination Skill removals as a JSON array. Consumers and source-managed Skills prevent removal.',
+			'JSON array of destination Skill IDs to remove. You cannot remove a synced Skill or a Skill that is still in use.',
 	},
-	package: { description: 'Gzip-compressed tar package (`.n8np`), format 1 only.' },
+	package: { description: 'Gzip-compressed tar package (`.n8np`).' },
 	projectId: {
 		description:
-			"Target project id. Omit or send empty to import workflows and Agents into the caller's personal project. Standalone project Preferences require an explicit projectId, which can name a team or personal project.",
+			'Target project ID. Omit or send an empty value to import workflows and Agents into your personal project. For project Preferences exported without their project, specify a team or personal project ID.',
 	},
 	folderId: {
 		description: 'Optional folder within the target project. Omit or send empty for project root.',
@@ -90,18 +88,10 @@ export const importPackageRequestFieldDocs = {
 	},
 	conflictPolicy: {
 		description:
-			'Applies to Agents, workflows, and Skills. `new-version` replaces ' +
-			'matched Agent and workflow definitions. `fail` rejects the import when an Agent or workflow matches. ' +
-			'`skip` leaves matched definitions unchanged. ' +
-			skillConflictPolicy +
-			' Missing versions pinned by Agents can still require `skill:update` under `skip`. ' +
-			'All policies create entities and skills that have no match. ' +
-			'A new version of a project or instance skill applies to all Agents on the instance that ' +
-			'follow the skill, also Agents that are not in the package. ' +
-			'Skill conflicts, including Agent dependencies, return 409 with a `skill-conflict` issue. ' +
-			'Matched workflows also follow the package ' +
-			'archive state under `new-version`; this change needs `workflow:delete`. ' +
-			'This required field replaces `workflowConflictPolicy`. The old field is rejected.',
+			'All policies create missing items. For matching Agents and workflows, `new-version` replaces the ' +
+			'definition, `skip` keeps it, and `fail` stops the import. `new-version` also applies the workflow ' +
+			'archive state. Changing it requires `workflow:delete`. ' +
+			skillConflictPolicy,
 	},
 	publishingPolicy: {
 		description:
@@ -287,7 +277,7 @@ export const importPackageRequestFieldDocs = {
 export const importPackageSelectionRequestFieldDocs = {
 	selectedPreferenceIds: {
 		description:
-			'JSON array of Preference UUIDs to import. Omit to import no Preferences. Project Preferences must belong to selectedProjectId. Instance and personal Preferences can be selected explicitly.',
+			'JSON array of Preference UUIDs to import. You can select instance Preferences, personal Preferences, and project Preferences from `selectedProjectId`. Omit to import no Preferences.',
 	},
 	selectedSkillIds: {
 		description:
@@ -295,7 +285,7 @@ export const importPackageSelectionRequestFieldDocs = {
 	},
 	deletedSkillIds: {
 		description:
-			'Destination Skill IDs to remove as a JSON array. Consumer references and source-managed destinations block removal.',
+			'JSON array of destination Skill IDs to remove. You cannot remove a synced Skill or a Skill that is still in use.',
 	},
 	selectedProjectId: {
 		description:

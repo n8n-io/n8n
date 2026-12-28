@@ -5,8 +5,8 @@ summary: 'Beta: Export agents, workflows, Skills, folders, projects, or Preferen
 description: |-
   **Beta** — breaking changes may still occur without major version bump.
 
-  Export agents, workflows, and folders, or whole projects, as a gzipped tar
-  archive (.n8np). Provide `agentIds`/`workflowIds`/`folderIds`, or `projectIds`.
+  Export a gzipped tar archive (`.n8np`). The destination must support package format 1.
+  Use `agentIds`, `workflowIds`, or `folderIds`, or use `projectIds` for whole projects.
   Do not combine these two groups. Each exported folder includes its nested
   folders. Whole projects include their agents when the agents module is enabled.
   Explicit agent selections require the agents module. Empty projects export
@@ -28,8 +28,9 @@ description: |-
   Agent definitions include referenced skills, custom tools, and schedules.
   Knowledge base files and runtime data are excluded.
 
-  Select Preferences with `preferenceIds`, or include project Preferences with `includePreferences=true`. Personal Preferences require explicit IDs and must belong to the caller. Project Preferences can belong to team or personal projects. Preference export also needs `aiPreference:export`. All exports use package format 1. The destination must support format 1.
-  Use `skillIds` for selected project or instance Skills. Use `includeSkills` with `projectIds` to include all project Skills. These options require `skill:export`. Selected Skills use the latest saved version. By default, Agent references follow the latest Skill version. The package includes Skill pins and their exact snapshots only when the Agent Skill promotions preview is enabled. Each snapshot includes content, frontmatter, and supported reference files. Synced Skills use saved content without contacting the source. Source connections, credentials, and pending updates do not travel.
+  Preferences are saved AI instructions. Use `includePreferences` for the selected projects or `preferenceIds` for individual project, instance, or personal Preferences. You can export only your own personal Preferences. Both options require `aiPreference:export`.
+
+  Use `skillIds` for project or instance Skills, or set `includeSkills=true` to include all Skills in the selected projects. Both options require `skill:export` and read access. Skills use the latest saved version by default. The Agent and Skill Promotions preview preserves Agent pins and includes the exact pinned versions and availability settings for the Assistant and MCP. Synced Skills include saved content, frontmatter, and supporting files, but no source connections, credentials, or pending updates.
 
   Requires one of these API key scopes: `project:export`, `workflow:export`, `agent:export`, `aiPreference:export`, `skill:export`.
 x-required-scope: project:export,workflow:export,agent:export,aiPreference:export,skill:export
@@ -49,10 +50,10 @@ requestBody:
               format: uuid
             minItems: 1
             maxItems: 300
-            description: Preference IDs to export. Personal Preferences must belong to the caller. Project Preferences can belong to team or personal projects and require project access. Requires aiPreference:export.
+            description: IDs of saved AI instructions (Preferences) for the instance, your account, or projects you can access. Requires `aiPreference:export`.
           includePreferences:
             type: boolean
-            description: Include the Preferences of selected team or personal projects. Requires projectIds. Defaults to false. Instance and user-scoped Preferences require explicit preferenceIds. All packages require format 1 support on the destination.
+            description: Include all Preferences for the selected team or personal projects. Requires `projectIds`. Defaults to `false`. Use `preferenceIds` for instance and personal Preferences.
           skillIds:
             type: array
             items:
@@ -60,7 +61,7 @@ requestBody:
               minLength: 1
             minItems: 1
             maxItems: 300
-            description: Project or instance Skill IDs to export at their latest saved version. No Agent is required.
+            description: IDs of project or instance Skills to export. No Agent is required.
           includeSkills:
             type: boolean
             description: Include all Skills owned by the selected projects. Requires projectIds and Skill read access.
@@ -129,7 +130,7 @@ requestBody:
               - ignore-unpublished
               - latest
             default: latest
-            description: Which version of each workflow and agent travels in the package. `latest` exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Dependencies that cannot be included cause the export to fail only when `dependencyPolicy` is `fail` or `include-in-package`. With `reference-only`, the export records them as external requirements. The selected version supplies the definition and its references. Workflow names, settings, and tags always use their current values. Agent IDs, names, and MCP availability always use their current values. Selected Skills use the latest saved version, even under `published-strict`. By default, Agent references follow the latest Skill version. The package includes Skill pins and their exact snapshots only when the Agent Skill promotions preview is enabled.
+            description: Which version of each workflow and agent travels in the package. `latest` exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Dependencies that cannot be included cause the export to fail only when `dependencyPolicy` is `fail` or `include-in-package`. With `reference-only`, the export records them as external requirements. The selected version supplies the definition and its references. Workflow names, settings, and tags always use their current values. Agent IDs, names, and MCP availability always use their current values. Skills have no published versions. Exports use the latest saved version by default. With the Agent and Skill Promotions preview enabled, exported Agents keep their pinned Skill versions.
             example: latest
           credentialExportPolicy:
             type: string
@@ -138,7 +139,7 @@ requestBody:
               - expressions-and-settings
               - no-values
             default: expression-values-only
-            description: 'Which credential data travels in the package. `expression-values-only` (the default) includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`). A literal value travels only when it decides whether another credential field shows and an exported expression sits in that field. Packages that use it stay readable by older n8n versions. `expressions-and-settings` also includes settings: the values of toggle, dropdown, multi-select and number fields that the credential type declares, that are not password fields, and that hold a valid value for the field. The allowed domains list travels together with its mode. Secrets and other text stay out of the package, and the file lists the names of those fields in `omittedFields`, never their values. Older n8n versions cannot read files with `omittedFields`. `no-values` keeps credential data out of the package entirely, so each credential file carries only its id, name, type and description. The file of a credential that you cannot update carries no values, as with `no-values`.'
+            description: 'Which credential data travels in the package. `expression-values-only` (the default) includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`). A literal value travels only when it decides whether another credential field shows and an exported expression sits in that field. This option keeps the credential file structure that older versions of n8n can read. `expressions-and-settings` also includes settings: the values of toggle, dropdown, multi-select and number fields that the credential type declares, that are not password fields, and that hold a valid value for the field. The allowed domains list travels together with its mode. Secrets and other text stay out of the package, and the file lists the names of those fields in `omittedFields`, never their values. Older n8n versions cannot read files with `omittedFields`. `no-values` keeps credential data out of the package entirely, so each credential file carries only its id, name, type and description. The file of a credential that you cannot update carries no values, as with `no-values`.'
             example: expression-values-only
           includeArchived:
             type: boolean

@@ -233,7 +233,9 @@ export class PackageSkillSnapshots {
 			const agentSkillRefs = new Map<string, ResolvedAgentSkills>();
 			for (const agent of plan.agents) {
 				agentSkillRefs.set(agent.id, {
-					followedSkillChanged: agent.bindings.some(({ id, pin }) => !pin && changedSkills.has(id)),
+					hasImportedSkillContentChange: agent.bindings.some(
+						({ id, pin }) => !pin && changedSkills.has(id),
+					),
 					refs: agent.bindings.map(({ id, pin }) => {
 						if (!pin) return { type: 'skill', id };
 						const versionId = results.get(id)?.mappings.get(pin.originVersionId)?.versionId;
