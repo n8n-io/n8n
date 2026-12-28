@@ -512,16 +512,23 @@ server decision. `policy-access-changes.ts` places the rules:
   Otherwise it writes a `name` rule at the position of the rule that decides the type today, or
   at the end when the default action decides. No earlier rule matches the type, so the new rule
   decides it and is never shadowed. A tool variant that followed its base follows the new rule.
-  A tool node in `TOOL_NODE_BASE_TYPES` can also change when it had a different deciding rule,
-  because the new `name` rule matches it and a `package` rule for its base node does not. For
-  example, under an `allow` rule for package `n8n-nodes-base`, `deny` on Code also denies Code
-  Tool. Every other type keeps its access.
+  So does a tool node in `TOOL_NODE_BASE_TYPES` that no earlier rule decides: under an `allow`
+  rule for package `n8n-nodes-base`, `deny` on Code also denies Code Tool. A tool node that its
+  own `name` rule decides keeps that rule: the write moves the rule just before the new rule.
+  Every other type keeps its access.
   Thus an instance `name` rule does not stay when a `package` or `extends` rule gives the same
   access. A later change to that broader rule then moves the type too.
+  A tool variant follows its base when the same rule or the same default action decides both. At
+  project scope this is the rule or default action of the composed verdict, so a tool node that
+  the instance decides apart from its base does not follow it. A tool variant with its own change
+  to another access in the same call does not follow its base.
 - `inherit` removes the `name` rules for the type. It also removes a `name` rule for a tool
   variant that comes after the base rule: that rule never matched, and it would decide the
   variant once the base rule is gone. It keeps `package` and `extends` rules, because those
-  decide other types too.
+  decide other types too. A tool node in `TOOL_NODE_BASE_TYPES` that followed the type keeps
+  following it. When the remaining rules give the tool node other access, for example through a
+  `package` rule for `@n8n/n8n-nodes-langchain`, the write keeps one `name` rule for the type,
+  with the access that the remaining rules give the type.
 
 The project endpoint reads `allow` and `deny` as the composed verdict that the type must get.
 `applyProjectAccessChanges` checks the remaining project rules composed with the instance policy

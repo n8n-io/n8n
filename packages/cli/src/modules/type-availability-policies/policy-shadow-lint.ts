@@ -86,17 +86,11 @@ export function lintRulesForShadowing(
 		extends: new Map(),
 	};
 
-	/**
-	 * The earliest `package` rule for the package of the type, when earlier `package` rules also
-	 * match every tool node that follows the type. Else a `name` rule for the type still decides
-	 * a tool node, so it is not dead.
-	 */
+	const byPackage = (name: string) =>
+		resolvePackageOrUndefined(firstByKind.package, resolvePackage, name);
+	/** Else a `name` rule for the type still decides a tool node in another package. */
 	const firstPackageOccurrence = (name: string) =>
-		toolNodesFollowing(name).every(
-			(tool) => resolvePackageOrUndefined(firstByKind.package, resolvePackage, tool) !== undefined,
-		)
-			? resolvePackageOrUndefined(firstByKind.package, resolvePackage, name)
-			: undefined;
+		toolNodesFollowing(name).every(byPackage) ? byPackage(name) : undefined;
 
 	/** The earliest `extends` rule naming the type itself or one it is built on. */
 	const firstFamilyOccurrence = (type: PolicedType) =>

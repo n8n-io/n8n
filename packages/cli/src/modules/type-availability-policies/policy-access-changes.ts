@@ -1,4 +1,4 @@
-import type { TypeAccessChange } from '@n8n/api-types';
+import type { NodeTypeAvailabilityScope, TypeAccessChange } from '@n8n/api-types';
 import { UnexpectedError } from '@n8n/errors';
 
 import { toolNodesFollowing } from './package-resolver';
@@ -11,7 +11,7 @@ import {
 	type PolicedType,
 	type ScopePolicy,
 } from './policy-evaluator';
-import type { PolicyAction, PolicyRule } from './policy-rule.types';
+import type { PolicyAction, PolicyRule, PolicyVerdict } from './policy-rule.types';
 
 type PlacementResolvers = {
 	readonly resolvePackage: PackageResolver;
@@ -21,6 +21,9 @@ type PlacementResolvers = {
 
 const namesType = (rule: PolicyRule, typeName: string) =>
 	rule.selector.kind === 'name' && rule.selector.value === typeName;
+
+/** At project scope `scope` names the scope whose rule or default action decides. */
+type Verdict = PolicyVerdict & { readonly scope?: NodeTypeAvailabilityScope };
 
 type PolicyDocument = {
 	readonly rules: readonly PolicyRule[];
@@ -39,7 +42,7 @@ export function applyAccessChanges(
 			instance.defaultAction,
 			resolvers.policedType(typeName),
 			resolvers.resolvePackage,
-		).action;
+		);
 
 	return placeFewestRules(
 		'instance',
@@ -64,7 +67,7 @@ export function applyProjectAccessChanges(
 			asScope(rules, project.defaultAction),
 			resolvers.policedType(typeName),
 			resolvers.resolvePackage,
-		).action;
+		);
 	// No project rule changes the verdict of these types, so they get the requested rule as asked.
 	const deniedByInstance = new Set(
 		changes
@@ -93,15 +96,17 @@ export function applyProjectAccessChanges(
 /**
  * Removes the `name` rules for each type and places a `name` rule only when `verdictOf` does not
  * then give the requested access. Changes that are not verdict changes get their rule as asked.
+ * `inherit` requests the access that the type gets without its `name` rules.
  */
 function placeFewestRules(
 	scope: 'instance' | 'project',
 	rules: readonly PolicyRule[],
 	changes: readonly TypeAccessChange[],
 	resolvers: PlacementResolvers,
-	verdictOf: (rules: readonly PolicyRule[], typeName: string) => PolicyAction,
+	verdictOf: (rules: readonly PolicyRule[], typeName: string) => Verdict,
 	isVerdictChange: (change: TypeAccessChange) => boolean,
 ): PolicyRule[] {
+	const requestedAccess = new Map(changes.map(({ type, access }) => [type, access]));
 	let working = [...rules];
 
 	for (const change of basesFirst(changes, resolvers.policedType)) {
@@ -112,16 +117,22 @@ function placeFewestRules(
 		}
 
 		const withoutRules = withoutNameRules(working, typeName, resolvers.policedType);
-		const reached =
-			access === 'inherit' ||
-			withFollowingToolNodes(working, typeName, resolvers).every(
-				(name) => verdictOf(withoutRules, name) === access,
-			);
-		working = reached ? withoutRules : withNameRule(working, typeName, access, resolvers);
+		// `inherit` gives the type the access of the remaining rules, and keeps its tool nodes with it.
+		const target = access === 'inherit' ? verdictOf(withoutRules, typeName).action : access;
+		// A tool node with its own change to another access in this request does not follow its base.
+		const keepsFollowing = (tool: string) => {
+			const own = requestedAccess.get(tool);
+			return own === undefined || own === 'inherit' || own === target;
+		};
+		const reached = [
+			typeName,
+			...toolNodesDecidedWith(working, typeName, verdictOf).filter(keepsFollowing),
+		].every((name) => verdictOf(withoutRules, name).action === target);
+		working = reached ? withoutRules : withNameRule(working, typeName, target, resolvers);
 	}
 
 	for (const change of changes.filter(isVerdictChange)) {
-		if (verdictOf(working, change.type) !== change.access) {
+		if (verdictOf(working, change.type).action !== change.access) {
 			throw new UnexpectedError(
 				`The ${scope} rules do not give "${change.type}" "${change.access}"`,
 			);
@@ -131,24 +142,29 @@ function placeFewestRules(
 	return working;
 }
 
-/**
- * `typeName` and the tool nodes in `TOOL_NODE_BASE_TYPES` that the rule of `typeName` decides now.
- * Such a tool node can be in another package, so without the `name` rules for `typeName` a
- * package rule can decide it. Removing the rules is correct only when they all get the access.
- */
-function withFollowingToolNodes(
+const decidingIndexOf = (
 	rules: readonly PolicyRule[],
 	typeName: string,
 	resolvers: PlacementResolvers,
-): string[] {
-	const decidingIndex = (name: string) =>
-		firstMatchIndex(rules, resolvers.policedType(name), resolvers.resolvePackage);
-	const typeIndex = decidingIndex(typeName);
+) => firstMatchIndex(rules, resolvers.policedType(typeName), resolvers.resolvePackage);
 
-	return [
-		typeName,
-		...toolNodesFollowing(typeName).filter((tool) => decidingIndex(tool) === typeIndex),
-	];
+/**
+ * The tool nodes in `TOOL_NODE_BASE_TYPES` that the same rule or default action as `typeName`
+ * decides now. They can be in another package, so a package rule can decide them once the `name`
+ * rules for `typeName` are gone. At project scope the composed verdict decides, so a tool node
+ * that the instance decides apart from its base does not follow it.
+ */
+function toolNodesDecidedWith(
+	rules: readonly PolicyRule[],
+	typeName: string,
+	verdictOf: (rules: readonly PolicyRule[], typeName: string) => Verdict,
+): string[] {
+	const decider = verdictOf(rules, typeName);
+
+	return toolNodesFollowing(typeName).filter((tool) => {
+		const verdict = verdictOf(rules, tool);
+		return verdict.matchedRuleId === decider.matchedRuleId && verdict.scope === decider.scope;
+	});
 }
 
 /** A tool variant can follow the rule of its base, so its change is decided after the base. */
@@ -171,6 +187,11 @@ const asScope = (rules: readonly PolicyRule[], defaultAction: PolicyAction): Sco
  * and removes the other `name` rules for the type. The position is found before any rule is
  * removed, so a dead tool-variant rule stays dead. Keeps the deciding rule when it already names
  * the type with the requested action, so a repeated change leaves the rules as they are.
+ *
+ * The new rule also matches the tool nodes in `TOOL_NODE_BASE_TYPES` that follow the type. A
+ * tool node that its own `name` rule decides after that position keeps it: the rule moves just
+ * before the new rule. No rule between the two positions matches that tool node, and the moved
+ * rule matches nothing else, so no other verdict changes.
  */
 function withNameRule(
 	rules: readonly PolicyRule[],
@@ -178,11 +199,7 @@ function withNameRule(
 	access: PolicyAction,
 	resolvers: PlacementResolvers,
 ): PolicyRule[] {
-	const decidingIndex = firstMatchIndex(
-		rules,
-		resolvers.policedType(typeName),
-		resolvers.resolvePackage,
-	);
+	const decidingIndex = decidingIndexOf(rules, typeName, resolvers);
 	const deciding = rules[decidingIndex];
 	const placed =
 		deciding && namesType(deciding, typeName) && deciding.action === access
@@ -194,10 +211,15 @@ function withNameRule(
 				};
 
 	const insertAt = decidingIndex === -1 ? rules.length : decidingIndex;
-	const working = [...rules];
-	working.splice(insertAt, 0, placed);
+	const ownToolRules = toolNodesFollowing(typeName).flatMap((tool) => {
+		const toolIndex = decidingIndexOf(rules, tool, resolvers);
+		return toolIndex > insertAt && namesType(rules[toolIndex], tool) ? [rules[toolIndex]] : [];
+	});
+	const working = rules.filter((rule) => !ownToolRules.includes(rule));
+	working.splice(insertAt, 0, ...ownToolRules, placed);
+	const placedAt = insertAt + ownToolRules.length;
 
-	return working.filter((rule, index) => index === insertAt || !namesType(rule, typeName));
+	return working.filter((rule, index) => index === placedAt || !namesType(rule, typeName));
 }
 
 /** Also drops the dead tool-variant rules behind the first rule for the type (see README). */
