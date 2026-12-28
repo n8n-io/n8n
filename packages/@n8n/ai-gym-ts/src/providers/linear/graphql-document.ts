@@ -147,6 +147,24 @@ export function argBool(doc: Doc, name: string): boolean | undefined {
 	);
 }
 
+/**
+ * A list of strings, as GraphQL reads it: one value is a list of one. An item that is not a string,
+ * or is longer than `max`, reads as `''`, so the caller can refuse it. `null` is absent.
+ */
+export function argStrings(doc: Doc, name: string, max: number): string[] | undefined {
+	const raw = findRawArg(doc.args, name);
+	if (raw !== undefined) return stringsValue(raw, doc.vars, max);
+	const input = findRawArg(doc.args, 'input');
+	if (input === undefined) return undefined;
+	return objectField(
+		input,
+		name,
+		doc.vars,
+		(value) => toStrings(value, max),
+		(field) => stringsValue(field, doc.vars, max),
+	);
+}
+
 /** A field of an object argument: a variable that holds an object, or an object literal. */
 function objectField<T>(
 	raw: string,
@@ -264,6 +282,32 @@ function boolValue(raw: string, vars: Record<string, unknown>): boolean | undefi
 		return typeof value === 'boolean' ? value : undefined;
 	}
 	return raw === 'true' ? true : raw === 'false' ? false : undefined;
+}
+
+function stringsValue(
+	raw: string,
+	vars: Record<string, unknown>,
+	max: number,
+): string[] | undefined {
+	if (raw.startsWith('$')) return toStrings(vars[raw.slice(1)], max);
+	if (!raw.startsWith('[')) {
+		const value = strValue(raw, vars, max);
+		return value === undefined ? undefined : [value];
+	}
+	const source = raw.slice(1, -1);
+	const items: string[] = [];
+	for (let i = skipSpace(source, 0); i < source.length; ) {
+		const end = scanValueEnd(source, i);
+		if (end === undefined || end === i) break;
+		items.push(strValue(source.slice(i, end), vars, max) ?? '');
+		i = skipSpace(source, end);
+	}
+	return items;
+}
+
+function toStrings(value: unknown, max: number): string[] | undefined {
+	if (value === undefined || value === null) return undefined;
+	return (Array.isArray(value) ? value : [value]).map((item) => fitting(item, max) ?? '');
 }
 
 function toInt(value: unknown): number | undefined {

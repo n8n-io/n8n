@@ -4,17 +4,20 @@ import { Service } from '@n8n/di';
 import {
 	SkillAccessService,
 	SkillService,
-	skillScopeOf,
 	type SkillAvailability,
 	type SkillRef,
 	type SkillTarget,
 } from '@/modules/skills';
 
-import { projectScopedDirectory, writeManifestEntry } from '../../io/manifest-entry';
+import { isAgentSkillPromotionsEnabled } from '../../agent-skill-promotions-flag';
+import {
+	LOOSE_PROJECT_SKILLS,
+	projectScopedDirectory,
+	writeSkillManifestEntry,
+} from '../../io/manifest-entry';
 import type { PackageWriter } from '../../io/package-writer';
 import type { ManifestEntry } from '../../spec/manifest.schema';
 import {
-	packageSkillName,
 	serializedVersionedSkillSchema,
 	type SerializedSkillSnapshot,
 } from '../../spec/serialized/skill-snapshot.schema';
@@ -27,10 +30,8 @@ export interface SkillExportRequest {
 	agents: Array<{ projectId: string; skills: SkillRef[] }>;
 	/** Skills selected without an Agent. */
 	skillIds?: string[];
-	/** Project package targets. Without them, every skill goes to the top-level `skills/`. */
+	/** Project package targets. Without them, project Skills go to `project/skills/`. */
 	projectTargetsById?: Map<string, string>;
-	/** Writes the n8n Assistant and MCP client availability of each Skill. */
-	includeAvailability?: boolean;
 }
 
 type SelectedSkill = {
@@ -55,7 +56,7 @@ export class SkillExporter {
 		];
 		const entries: ManifestEntry[] = [];
 		const snapshotIds = new Map<string, string>();
-		const includeAvailability = request.includeAvailability === true;
+		const includeAvailability = isAgentSkillPromotionsEnabled();
 		if (refs.length === 0) return { entries, snapshotIds };
 		const { latest, pinned } = await this.skillService.findForExport(
 			[...new Set(refs.filter((ref) => !ref.versionId).map(({ id }) => id))],
@@ -112,7 +113,6 @@ export class SkillExporter {
 			const serialized = serializeSkill(id, skill, includeAvailability);
 			const ownerProjectId = skill.target.projectId ?? undefined;
 			if (
-				request.skillIds?.includes(id) &&
 				ownerProjectId &&
 				request.projectTargetsById?.size &&
 				!request.projectTargetsById.has(ownerProjectId)
@@ -121,23 +121,11 @@ export class SkillExporter {
 					'A selected Skill belongs to a project outside this export.',
 				);
 			}
-			const directory = projectScopedDirectory(
-				'skills',
-				ownerProjectId,
-				request.projectTargetsById,
-			);
-			entries.push(
-				await writeManifestEntry(
-					request.writer,
-					'skills',
-					directory,
-					{
-						id,
-						name: packageSkillName(serialized),
-					},
-					serialized,
-				),
-			);
+			const directory =
+				ownerProjectId && !request.projectTargetsById?.size
+					? LOOSE_PROJECT_SKILLS
+					: projectScopedDirectory('skills', ownerProjectId, request.projectTargetsById);
+			entries.push(await writeSkillManifestEntry(request.writer, directory, serialized));
 		}
 		return { entries, snapshotIds };
 	}
@@ -146,7 +134,6 @@ export class SkillExporter {
 function serializeSkill(id: string, skill: SelectedSkill, includeAvailability: boolean) {
 	return serializedVersionedSkillSchema.parse({
 		id,
-		scope: skillScopeOf(skill.target),
 		currentVersionId: skill.currentVersionId,
 		snapshots: [...skill.snapshots.values()],
 		...(includeAvailability ? skill.availability : {}),

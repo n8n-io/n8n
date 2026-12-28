@@ -188,6 +188,7 @@ jobs:
           CHANGED_FILES: ${{ steps.ci-filter.outputs.changed-files }}
           MERGE_BASE: ${{ steps.ci-filter.outputs.diff-base }}
           LOCKFILE_BASE: ${{ steps.affected-base.outputs.lockfile-base }}
+          PLAYWRIGHT_FORCE_E2E: ${{ contains(github.event.pull_request.labels.*.name, 'force-e2e') }}
         run: |
           for sha in "$MERGE_BASE" "$LOCKFILE_BASE"; do
             if [ -n "$sha" ] && ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
@@ -332,7 +333,11 @@ jobs:
     needs: install-and-build
     if: needs.install-and-build.outputs.e2e == 'true'
     runs-on: blacksmith-2vcpu-bmi-n8n
+    permissions:
+      contents: read
+      id-token: write
     outputs:
+      scheduler: ${{ steps.generate-matrix.outputs.scheduler }}
       matrix: ${{ steps.generate-matrix.outputs.matrix }}
       skip_tests: ${{ steps.generate-matrix.outputs.skip-tests }}
     steps:
@@ -367,7 +372,7 @@ jobs:
           PLAYWRIGHT_GREP_INVERT: ${{ github.event.pull_request.head.repo.fork == true && '@licensed' || '' }}
           PLAYWRIGHT_PROJECT: ${{ github.event.pull_request.head.repo.fork == true && 'sqlite:e2e' || 'multi-main:e2e' }}
         run: |
-          MATRIX=$(node packages/quality/testing/playwright/scripts/distribute-tests.mjs --matrix 20 --orchestrate --from-impact "--project=$PLAYWRIGHT_PROJECT")
+          MATRIX=$(node packages/quality/testing/playwright/scripts/distribute-tests.mjs --matrix 40 --orchestrate --from-impact --devhub "--project=$PLAYWRIGHT_PROJECT")
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "skip-tests=$(node -e "process.stdout.write(JSON.parse(process.argv[1])[0]?.skip === true ? 'true' : 'false')" "$MATRIX")" >> "$GITHUB_OUTPUT"
 
@@ -391,6 +396,7 @@ jobs:
       test-command: ${{ github.event.pull_request.head.repo.fork == true && 'pnpm --filter=n8n-playwright test:container:sqlite:e2e --grep-invert=@licensed' || 'pnpm --filter=n8n-playwright test:container:multi-main:e2e' }}
       workers: '1'
       pre-generated-matrix: ${{ needs.e2e-matrix.outputs.matrix }}
+      scheduler: ${{ needs.e2e-matrix.outputs.scheduler }}
       artifact-prefix: e2e
       skip-shard-upload-when-recording: true
     secrets: inherit

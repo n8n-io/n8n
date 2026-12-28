@@ -640,10 +640,11 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 		vi.mocked(userHasScopes).mockResolvedValue(true);
 		const workflowRepository = mock<WorkflowRepository>();
 		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
-			mock<WorkflowEntity>({ id: 'wf-1' }),
+			mock<WorkflowEntity>({ id: 'wf-1', shared: [] }),
 		);
 		const workflowFinderService = mock<WorkflowFinderService>();
 		workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		Container.set(SubworkflowPolicyChecker, mock<SubworkflowPolicyChecker>());
 		const { service } = makeService({ workflowRepository, workflowFinderService });
 		const entity = makeAgentEntity([workflowTool]);
 		const credentialProvider = mock<CredentialProvider>();
@@ -656,13 +657,101 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 			testUser,
 		);
 
-		expect(workflowRepository.findOneByAgentToolReference).toHaveBeenCalledWith(projectId, {
-			workflowId: 'wf-1',
-			workflowName: 'Lookup customer',
-		});
+		expect(workflowRepository.findOneByAgentToolReference).toHaveBeenCalledWith(
+			projectId,
+			{
+				workflowId: 'wf-1',
+				workflowName: 'Lookup customer',
+			},
+			{},
+			true,
+		);
 		expect(workflowFinderService.findWorkflowForUser).toHaveBeenCalledWith('wf-1', testUser, [
 			'workflow:execute',
 		]);
+		expect(toolNamesPassedToBuildFromJson()).toEqual([]);
+	});
+
+	it('keeps a workflow tool in another project whose caller policy lets this project call it', async () => {
+		vi.mocked(userHasScopes).mockResolvedValue(true);
+		const workflowRepository = mock<WorkflowRepository>();
+		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
+			mock<WorkflowEntity>({
+				id: 'wf-1',
+				shared: [{ role: 'workflow:owner', projectId: 'other-project' } as never],
+			}),
+		);
+		const workflowFinderService = mock<WorkflowFinderService>();
+		// The user has no execute access; the caller policy decides instead.
+		workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		const policyChecker = mock<SubworkflowPolicyChecker>();
+		policyChecker.isCallableByProject.mockReturnValue(true);
+		Container.set(SubworkflowPolicyChecker, policyChecker);
+		const { service } = makeService({ workflowRepository, workflowFinderService });
+
+		await service.reconstructFromAgentEntity(
+			makeAgentEntity([workflowTool]),
+			mock<CredentialProvider>(),
+			'production',
+			undefined,
+			testUser,
+		);
+
+		expect(toolNamesPassedToBuildFromJson()).toEqual(['Lookup customer']);
+	});
+
+	it('drops a workflow tool in another project whose caller policy does not let this project call it', async () => {
+		vi.mocked(userHasScopes).mockResolvedValue(true);
+		const workflowRepository = mock<WorkflowRepository>();
+		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
+			mock<WorkflowEntity>({
+				id: 'wf-1',
+				shared: [{ role: 'workflow:owner', projectId: 'other-project' } as never],
+			}),
+		);
+		const workflowFinderService = mock<WorkflowFinderService>();
+		workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		const policyChecker = mock<SubworkflowPolicyChecker>();
+		policyChecker.isCallableByProject.mockReturnValue(false);
+		Container.set(SubworkflowPolicyChecker, policyChecker);
+		const { service } = makeService({ workflowRepository, workflowFinderService });
+
+		await service.reconstructFromAgentEntity(
+			makeAgentEntity([workflowTool]),
+			mock<CredentialProvider>(),
+			'production',
+			undefined,
+			testUser,
+		);
+
+		expect(toolNamesPassedToBuildFromJson()).toEqual([]);
+	});
+
+	it('drops a workflow tool of the same project the user cannot execute, whatever the caller policy', async () => {
+		vi.mocked(userHasScopes).mockResolvedValue(true);
+		const workflowRepository = mock<WorkflowRepository>();
+		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
+			mock<WorkflowEntity>({
+				id: 'wf-1',
+				shared: [{ role: 'workflow:owner', projectId } as never],
+			}),
+		);
+		const workflowFinderService = mock<WorkflowFinderService>();
+		workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		const policyChecker = mock<SubworkflowPolicyChecker>();
+		// Even a callable policy does not help: the exemption needs a foreign owner.
+		policyChecker.isCallableByProject.mockReturnValue(true);
+		Container.set(SubworkflowPolicyChecker, policyChecker);
+		const { service } = makeService({ workflowRepository, workflowFinderService });
+
+		await service.reconstructFromAgentEntity(
+			makeAgentEntity([workflowTool]),
+			mock<CredentialProvider>(),
+			'production',
+			undefined,
+			testUser,
+		);
+
 		expect(toolNamesPassedToBuildFromJson()).toEqual([]);
 	});
 
@@ -1289,6 +1378,7 @@ describe('AgentRuntimeReconstructionService — workflows that skills mention', 
 			projectId,
 			[],
 			['Get code'],
+			false,
 		);
 		expect(resolveWorkflowToolMock).toHaveBeenCalledTimes(1);
 		expect(resolveWorkflowToolMock).toHaveBeenCalledWith(
@@ -1301,10 +1391,11 @@ describe('AgentRuntimeReconstructionService — workflows that skills mention', 
 		vi.mocked(userHasScopes).mockResolvedValue(true);
 		const workflowRepository = mock<WorkflowRepository>();
 		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
-			mock<WorkflowEntity>({ id: 'wf-mentioned', name: 'Get code' }),
+			mock<WorkflowEntity>({ id: 'wf-mentioned', name: 'Get code', shared: [] }),
 		);
 		const workflowFinderService = mock<WorkflowFinderService>();
 		workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		Container.set(SubworkflowPolicyChecker, mock<SubworkflowPolicyChecker>());
 		const { service, workflowsInSkillsFlagGate } = makeService({
 			workflowRepository,
 			workflowFinderService,
