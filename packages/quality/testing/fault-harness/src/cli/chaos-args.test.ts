@@ -17,6 +17,24 @@ describe('parseChaosArgs', () => {
 		expect(parseChaosArgs(['--seed', '0']).seed).toBe(0);
 	});
 
+	it('selects the engine profile with no workers and a shorter settle time', () => {
+		const inProcess = parseChaosArgs(['--engine', 'in-process']);
+		expect(inProcess).toMatchObject({ engine: 'in-process', workers: 0, settleMs: 60_000 });
+		expect(inProcess.kinds).toEqual(['freeze', 'delay', 'cut', 'hook']);
+		expect(parseChaosArgs(['--engine', 'remote']).kinds).toContain('kill');
+		expect(parseChaosArgs(['--engine', 'remote']).engine).toBe('container');
+		expect(parseChaosArgs([])).toMatchObject({ engine: undefined, workers: 2, settleMs: 120_000 });
+	});
+
+	it('rejects an unknown engine mode or workers with an engine', () => {
+		expect(() => parseChaosArgs(['--engine', 'container'])).toThrow('in-process or remote');
+		expect(() => parseChaosArgs(['--engine', 'toString'])).toThrow('in-process or remote');
+		expect(() => parseChaosArgs(['--engine', 'remote', '--workers', '1'])).toThrow('no workers');
+		expect(() => parseChaosArgs(['--engine', 'in-process', '--kinds', 'kill'])).toThrow(
+			'cannot kill or stop the main',
+		);
+	});
+
 	it('resolves a relative --schedule against the current directory', () => {
 		expect(parseChaosArgs(['--schedule', 'shrunk.json']).scheduleFile).toBe(resolve('shrunk.json'));
 	});
@@ -58,5 +76,12 @@ describe('replayCommand', () => {
 			'n8nio/n8n:2.42.2',
 		);
 		expect(replayCommand(args)).toContain("--schedule '/tmp/my runs/s.json'");
+	});
+
+	it('gives the engine mode in place of workers for an engine run', () => {
+		const args = parseChaosArgs(['--engine', 'remote', '--seed', '5'], Math.random, 'n8n:x');
+		const [env, , , ...flags] = replayCommand(args).split(' ');
+		const replayed = parseChaosArgs(flags, Math.random, env.replace('TEST_IMAGE_N8N=', ''));
+		expect({ ...replayed, outDir: args.outDir }).toEqual(args);
 	});
 });

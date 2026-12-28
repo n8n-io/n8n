@@ -17,8 +17,8 @@ helpers used by `packages/cli` to register them as MCP resources and tools.
 - **i18n plumbing** powered by `vue-i18n`, with locale negotiation driven by
   the host context the MCP client provides at runtime.
 
-Today the package ships a single app, `workflow-preview`, which is rendered
-after the `create_workflow_from_code` MCP tool returns. It loads the sanitized
+The host can show `workflow-preview` after the `create_workflow_from_code`
+MCP tool returns. The app loads the sanitized
 workflow graph through the existing `get_workflow_details` MCP tool, renders the
 existing n8n demo canvas in an iframe, and keeps a button to open the freshly
 created workflow in n8n. New apps can be added alongside it (see
@@ -91,9 +91,27 @@ graph is pushed into the iframe via `postMessage` rather than fetched from the
 instance, so a single origin renders both cloud and self-hosted workflows. The
 resource metadata therefore declares exactly one `frameDomains` entry — the
 preview-service origin. Keep this list narrow: MCP hosts (e.g. the ChatGPT
-connector review) reject broad or wildcard frame domains. The framed server's
-own frame policy still applies, so the app falls back to the open-workflow
-button when the preview cannot load.
+connector review) reject broad or wildcard frame domains. If the host excludes
+the origin or the iframe does not become ready in eight seconds, the app
+removes its content and requests a height of zero. The host controls the header.
+Other errors, such as a failed workflow lookup, keep the open-workflow button.
+
+### Measure workflow preview delivery
+
+The instance flag `179_mcp_workflow_preview` assigns `control` (no app) or
+`variant` (preview). The preview requires both workflow read and write access.
+Eligible calls without an assignment keep the preview. The setting
+`N8N_MCP_APPS_ENABLED=false` takes precedence. Other apps do not use this flag.
+
+Use the first `User called mcp tool` event for `create_workflow_from_code`
+with an assigned `variant` per instance. The event includes failures in the
+handler, but not requests that the SDK rejects before it calls the handler.
+Compare successful runs of the created workflows within seven days by original
+group. Include instances without client events.
+
+Use the instance and workflow IDs to check delivery separately. The event
+`workflow-preview app rendered successfully` means the editor was ready and
+the app sent the workflow. It does not confirm that the canvas drew the nodes.
 
 ## Internationalization
 

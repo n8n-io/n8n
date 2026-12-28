@@ -5,7 +5,7 @@ summary: 'Beta: Import selected workflows and Skills from an n8n package'
 description: |-
   **Beta** — breaking changes may still occur without major version bump.
 
-  Imports chosen workflows and Skills from one source project of a gzip-compressed tar package (`.n8np`), instead of the whole package. Send the archive as the multipart field `package`. The import is **additive** (cherry-pick): it never removes a workflow the selection omits. It creates or updates only the workflows named in `selectedWorkflowIds`, and deletes only the destination workflows named in `deletedWorkflowIds`. Use `selectedSkillIds` to import selected Skills and `deletedSkillIds` for explicit removals. These fields are JSON arrays. Omitted Skill lists leave Skills unchanged. Skill selections require `skill:import`. Skill actions require `skill:create`, `skill:update`, or `skill:delete`. Unchanged Skills need no write scope. No workflow grant is needed for a Skill-only selection. Instance Skills keep instance scope. Project Skills must belong to the selected project.
+  Imports chosen workflows and Skills from one source project of a gzip-compressed tar package (`.n8np`), instead of the whole package. Send the archive as the multipart field `package`. The import is **additive** (cherry-pick): it never removes a workflow the selection omits. It creates or updates only the workflows named in `selectedWorkflowIds`, and deletes only the destination workflows named in `deletedWorkflowIds`. Use `selectedSkillIds` to import selected Skills and `deletedSkillIds` for explicit removals. These fields are JSON arrays. Omitted Skill lists leave Skills unchanged. Skill selections require `skill:import`. Skill actions require `skill:create`, `skill:update`, or `skill:delete`. Only format 1 is supported. A synced destination Skill always blocks import. Under `fail` or `new-version`, an unmapped source version can create a version once even with identical content. This requires `skill:update` on a matched Skill. No workflow grant is needed for a Skill-only selection. Instance Skills keep instance scope. Project Skills must belong to the selected project.
 
   `selectedProjectId` names the single source project the selection is scoped to (its id as it appears in the package). The selected workflows are written into the instance project whose id matches that source project, which is created if it does not yet exist; there is no separate target-project field. `selectedWorkflowIds` are source ids within that project; ids that belong to another project are dropped. `deletedWorkflowIds` are destination ids in the same project; an absent id is a tolerated no-op, and a delete needs the `workflow:delete` scope. A delete id must not match the destination id of a selected workflow, including when `conflictPolicy=skip`. This overlap returns a 409 before any writes.
 
@@ -35,7 +35,7 @@ requestBody:
           package:
             type: string
             format: binary
-            description: Gzip-compressed tar package (`.n8np`).
+            description: Gzip-compressed tar package (`.n8np`), format 1 only.
           selectedPreferenceIds:
             type: string
             description: JSON array of Preference UUIDs to import. Omit to import no Preferences. Project Preferences must belong to selectedProjectId. Instance and personal Preferences can be selected explicitly.
@@ -62,7 +62,7 @@ requestBody:
               - fail
               - skip
             default: new-version
-            description: What happens when a selected workflow matches an existing workflow by source id in the target project. `new-version` (default) updates it and creates a new version; `fail` rejects the import when any matching workflow exists; `skip` leaves matching workflows unchanged. An archive state change also needs the `workflow:delete` scope.
+            description: What happens when a selected workflow matches an existing workflow by source id in the target project. `new-version` (default) updates it and creates a new version; `fail` rejects the import when any matching workflow exists; `skip` leaves matching workflows unchanged. An archive state change also needs the `workflow:delete` scope. A synced destination Skill always blocks import, even under `skip`. `fail` rejects a difference in current Skill content. `new-version` applies the source content. Under either policy, an unmapped source version can create a local version once even if the content is identical. This requires `skill:update` on a matched Skill. Retries reuse the mapping. `skip` keeps the current destination content.
           idPolicy:
             type: string
             enum:

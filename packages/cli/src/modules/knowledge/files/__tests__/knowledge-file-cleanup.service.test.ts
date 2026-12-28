@@ -51,7 +51,7 @@ describe('KnowledgeFileCleanupService', () => {
 		);
 	});
 
-	it('registers configured blob stores on demand and deletes each recorded storage key', async () => {
+	it('deletes the stored content of the agent files and of the private collection files, from each byte store', async () => {
 		executionDataJsonStore.hasLocation.mockReturnValue(true);
 		const legacyKey = 'agents/agent-1/knowledge-files/legacy/binary_data/file-1';
 		fileCleanupRepository.findStorageReferencesByAgentId.mockResolvedValue([
@@ -61,25 +61,37 @@ describe('KnowledgeFileCleanupService', () => {
 			{ storedAt: 'fs', storageKey: 'filesystem-key' },
 			{ storedAt: 'fs', storageKey: legacyKey },
 		]);
+		fileCleanupRepository.findPrivateCollectionStorageReferencesByAgentId.mockResolvedValue([
+			{ storedAt: 'db', storageKey: 'private-database-key' },
+			{ storedAt: 'fs', storageKey: 'private-filesystem-key' },
+		]);
 
 		await service.deleteStoredBytes(scope);
 
 		expect(fileCleanupRepository.findStorageReferencesByAgentId).toHaveBeenCalledWith(
 			scope.agentId,
 		);
+		expect(
+			fileCleanupRepository.findPrivateCollectionStorageReferencesByAgentId,
+		).toHaveBeenCalledWith(scope.agentId);
 		expect(objectStore.deleteByKeys).toHaveBeenCalledExactlyOnceWith(['s3-key']);
 		expect(azureBlob.delete).toHaveBeenCalledExactlyOnceWith('azure-key');
-		expect(binaryDataRepository.deleteByFileIds).toHaveBeenCalledExactlyOnceWith(['database-key']);
+		expect(binaryDataRepository.deleteByFileIds).toHaveBeenCalledExactlyOnceWith([
+			'database-key',
+			'private-database-key',
+		]);
 		expect(fsByteStore.delete).toHaveBeenCalledExactlyOnceWith([
 			'filesystem-key',
 			legacyKey,
 			`${legacyKey}.metadata`,
+			'private-filesystem-key',
 		]);
 		expect(errorReporter.error).not.toHaveBeenCalled();
 	});
 
-	it('skips byte-store setup when the agent has no files', async () => {
+	it('skips byte-store setup when the agent has no files in either place', async () => {
 		fileCleanupRepository.findStorageReferencesByAgentId.mockResolvedValue([]);
+		fileCleanupRepository.findPrivateCollectionStorageReferencesByAgentId.mockResolvedValue([]);
 
 		await service.deleteStoredBytes(scope);
 
@@ -93,6 +105,7 @@ describe('KnowledgeFileCleanupService', () => {
 		fileCleanupRepository.findStorageReferencesByAgentId.mockResolvedValue([
 			{ storedAt: 'fs', storageKey: 'filesystem-key' },
 		]);
+		fileCleanupRepository.findPrivateCollectionStorageReferencesByAgentId.mockResolvedValue([]);
 		fsByteStore.delete.mockRejectedValue(error);
 
 		await expect(service.deleteStoredBytes(scope)).rejects.toBe(error);

@@ -1,12 +1,18 @@
-import type { RunRecord } from './invariants';
+import type { EngineRunRecord, LeadershipEvent, RunRecord } from './invariants';
 import {
 	breaksAnyOf,
+	checkEngineWorkload,
 	checkWorkload,
+	everyAcceptedRequestHasOneExecution,
+	everyEngineExecutionFinished,
 	everyExecutionFinished,
 	everySuccessHasItsEffect,
+	leaderOverlaps,
 	noAcceptedRequestLost,
 	noCrashWithoutKill,
 	noRepeatedEffects,
+	noRunningExecutionWithoutLiveStep,
+	oneLeaderAtATime,
 	queueDrained,
 } from './invariants';
 
@@ -147,5 +153,126 @@ describe('breaksAnyOf', () => {
 
 	it('is false when the violations break only other invariants', () => {
 		expect(breaksAnyOf(violated, [{ invariant: 'no repeated effects', detail: {} }])).toBe(false);
+	});
+});
+
+describe('engine workload invariants', () => {
+	const execution = (id: string, requestId: string, status = 'completed', liveSteps = 0) => ({
+		id,
+		requestId,
+		status,
+		liveSteps,
+	});
+	const engineHealthy: EngineRunRecord = {
+		requests: [request('a', 200, 'e1'), request('b', 200), request('c', 0)],
+		executions: [execution('e1', 'a'), execution('e2', 'b')],
+		effects: [
+			{ requestId: 'a', executionId: 'e1' },
+			{ requestId: 'b', executionId: 'e2' },
+		],
+	};
+
+	it('find nothing wrong with a healthy run', () => {
+		expect(checkEngineWorkload(engineHealthy)).toEqual([]);
+	});
+
+	it('flag an accepted request with no execution, two executions, or another execution than it was told', () => {
+		const record = {
+			...engineHealthy,
+			requests: [request('a', 200, 'e9'), request('b', 200), request('d', 200)],
+			executions: [...engineHealthy.executions, execution('e3', 'b')],
+		};
+		expect(everyAcceptedRequestHasOneExecution(record)).toEqual([
+			{
+				invariant: 'every accepted request has one execution',
+				detail: [
+					{ requestId: 'a', answered: 'e9', found: ['e1'] },
+					{ requestId: 'b', answered: undefined, found: ['e2', 'e3'] },
+					{ requestId: 'd', answered: undefined, found: [] },
+				],
+			},
+		]);
+	});
+
+	it('accept a rejected request with or without an execution', () => {
+		const record = {
+			...engineHealthy,
+			executions: [...engineHealthy.executions, execution('e3', 'c')],
+		};
+		expect(everyAcceptedRequestHasOneExecution(record)).toEqual([]);
+	});
+
+	it('ignore a request that n8n answered while starting up', () => {
+		const record = {
+			...engineHealthy,
+			requests: [...engineHealthy.requests, { ...request('d'), accepted: false }],
+		};
+		expect(checkEngineWorkload(record)).toEqual([]);
+	});
+
+	it('flag executions that are not final', () => {
+		const record = {
+			...engineHealthy,
+			executions: [execution('e1', 'a', 'running', 1), execution('e2', 'b', 'queued')],
+		};
+		expect(everyEngineExecutionFinished(record)).toEqual([
+			{ invariant: 'every execution finished', detail: { e1: 'running', e2: 'queued' } },
+		]);
+	});
+
+	it('flag a running execution only when no step is left to move it on', () => {
+		const record = {
+			...engineHealthy,
+			executions: [
+				execution('e1', 'a', 'running', 1),
+				execution('e2', 'b', 'running', 0),
+				execution('e3', 'c', 'queued', 0),
+			],
+		};
+		expect(noRunningExecutionWithoutLiveStep(record)).toEqual([
+			{ invariant: 'no running execution without a live step', detail: ['e2'] },
+		]);
+	});
+
+	it('flag an effect written twice', () => {
+		const record = {
+			...engineHealthy,
+			effects: [...engineHealthy.effects, { requestId: 'a', executionId: 'e1' }],
+		};
+		expect(checkEngineWorkload(record).map((v) => v.invariant)).toEqual(['no repeated effects']);
+	});
+});
+
+describe('leadership invariants', () => {
+	const handover: LeadershipEvent[] = [
+		{ instance: 'a', at: 0, role: 'leader' },
+		{ instance: 'b', at: 100, role: 'leader' },
+		{ instance: 'a', at: 130, role: 'follower' },
+	];
+
+	it('find the period in which two instances led', () => {
+		expect(leaderOverlaps(handover)).toEqual([{ instances: ['a', 'b'], from: 100, to: 130 }]);
+	});
+
+	it('find no overlap in a clean handover, in any event order', () => {
+		const clean: LeadershipEvent[] = [
+			{ instance: 'b', at: 120, role: 'leader' },
+			{ instance: 'a', at: 0, role: 'leader' },
+			{ instance: 'a', at: 100, role: 'follower' },
+		];
+		expect(leaderOverlaps(clean)).toEqual([]);
+	});
+
+	it('treat a leader that never stepped down as leading until the end', () => {
+		const stuck: LeadershipEvent[] = [
+			{ instance: 'a', at: 0, role: 'leader' },
+			{ instance: 'b', at: 50, role: 'leader' },
+		];
+		expect(leaderOverlaps(stuck, 80)).toEqual([{ instances: ['a', 'b'], from: 50, to: 80 }]);
+	});
+
+	it('allow an overlap within the tolerance', () => {
+		expect(oneLeaderAtATime(handover, 30)).toEqual([]);
+		expect(oneLeaderAtATime(handover, 29)[0]?.invariant).toBe('one leader at a time');
 	});
 });

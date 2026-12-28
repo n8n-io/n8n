@@ -203,6 +203,83 @@ describe('buildBeforeSendTransaction', () => {
 			expect(keepAll(webhookTx('POST /webhook/*path', 'ok'))).not.toBeNull();
 		});
 	});
+
+	describe('credential resolve filtering', () => {
+		const beforeSend = buildBeforeSendTransaction(THRESHOLD_MS);
+
+		/** Builds a request transaction that lasts `durationMs`. */
+		function requestTx({
+			name = 'POST /internal/credentials/resolve',
+			status = 'ok',
+			durationMs = 37,
+			...rest
+		}: Partial<TransactionEvent> & {
+			name?: string;
+			status?: SpanJSON['status'];
+			durationMs?: number;
+		} = {}): TransactionEvent {
+			return {
+				type: 'transaction',
+				transaction: name,
+				start_timestamp: 1000,
+				timestamp: 1000 + durationMs / 1000,
+				contexts: { trace: { op: 'http.server', span_id: 'root', trace_id: 't', status } },
+				...rest,
+			};
+		}
+
+		afterEach(() => vi.restoreAllMocks());
+
+		it('drops a fast, successful resolve when the dice roll is at the keep rate', () => {
+			vi.spyOn(Math, 'random').mockReturnValue(0.001);
+			expect(beforeSend(requestTx({ durationMs: THRESHOLD_MS - 1 }))).toBeNull();
+		});
+
+		it('keeps a fast, successful resolve when the dice roll is below the keep rate', () => {
+			vi.spyOn(Math, 'random').mockReturnValue(0.0009);
+			const event = requestTx();
+			expect(beforeSend(event)).toBe(event);
+		});
+
+		it('keeps a slow resolve regardless of the dice roll', () => {
+			vi.spyOn(Math, 'random').mockReturnValue(0);
+			const event = requestTx({ durationMs: THRESHOLD_MS });
+			expect(beforeSend(event)).toBe(event);
+		});
+
+		it('keeps a successful resolve that lasts exactly the threshold', () => {
+			const event = requestTx({ durationMs: THRESHOLD_MS });
+			expect(beforeSend(event)).toBe(event);
+		});
+
+		it('keeps a slow resolve together with the slow db span that explains it', () => {
+			const slowDb = span({ op: 'db', durationMs: 1220 });
+			const event = requestTx({
+				durationMs: 1475,
+				spans: [span({ op: 'db', durationMs: 2 }), slowDb],
+			});
+			expect(beforeSend(event)?.spans).toEqual([slowDb]);
+		});
+
+		it('keeps a fast resolve that errored', () => {
+			const event = requestTx({ status: 'internal_error' });
+			expect(beforeSend(event)).toBe(event);
+		});
+
+		it.each(['timestamp', 'start_timestamp'])('keeps a resolve without a %s', (field) => {
+			const event = requestTx({ [field]: undefined });
+			expect(beforeSend(event)).toBe(event);
+		});
+
+		it.each([
+			'POST /internal/data-tables/call',
+			'POST /internal/workflows/resolve',
+			'GET /internal/credentials/resolve',
+		])('keeps the fast, successful request %s', (name) => {
+			const event = requestTx({ name });
+			expect(beforeSend(event)).toBe(event);
+		});
+	});
 });
 
 describe('buildTracesSampler', () => {

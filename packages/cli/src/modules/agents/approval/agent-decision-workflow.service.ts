@@ -283,13 +283,17 @@ export class AgentDecisionWorkflowService {
 			if (!(await isHumanReviewEnabled(this.config)))
 				throw new UserError('Human review is not enabled on this instance');
 			if (tool.metadata?.kind === 'workflow' && typeof tool.metadata.workflowId === 'string') {
+				// A workflow tool target can live in another project. Use the same
+				// load semantics as the tool factory so the recorded version matches
+				// the version the tool handler checks later. The decision workflow
+				// lookup below stays project-scoped.
 				const target = await this.loader.loadWorkflow(
 					identity.projectId,
 					{
 						workflowId: tool.metadata.workflowId,
 						workflowName: String(tool.metadata.workflowName ?? tool.name),
 					},
-					{ usePublishedVersion: identity.published },
+					{ usePublishedVersion: identity.published, includeCrossProjectCallable: true },
 				);
 				if (!target) throw new UserError('The tool workflow is unavailable');
 				if (workflowVersionId && workflowVersionId !== target.versionId)

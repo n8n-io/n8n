@@ -27,12 +27,13 @@ export const EXPORT_DESCRIPTION =
 	'Select Preferences with `preferenceIds`, or include project Preferences with ' +
 	'`includePreferences=true`. Personal Preferences require explicit IDs and must belong to the caller. ' +
 	'Project Preferences can belong to team or personal projects. Preference export also needs ' +
-	'`aiPreference:export`. Packages with Preferences or a Skill selection use format 2, also ' +
-	'when the selection finds no Skills. They require a destination that supports this format. ' +
-	'Older readers reject them. Other packages keep format 1.\n' +
+	'`aiPreference:export`. All exports use package format 1. The destination must support format 1.\n' +
 	'Use `skillIds` for selected project or instance Skills. Use `includeSkills` with ' +
 	'`projectIds` to include all project Skills. These options require `skill:export`. ' +
-	'Skills always export their latest saved content, frontmatter, and supported reference files. ' +
+	'Selected Skills use the latest saved version. By default, Agent references follow the latest ' +
+	'Skill version. The package includes Skill pins and their exact snapshots only when the ' +
+	'Agent Skill promotions preview is enabled. Each snapshot includes ' +
+	'content, frontmatter, and supported reference files. ' +
 	'Synced Skills use saved content without contacting the source. ' +
 	'Source connections, credentials, and pending updates do not travel.\n';
 
@@ -99,16 +100,18 @@ export const IMPORT_DESCRIPTION =
 	'removals. Unselected Skills remain unchanged. Instance Skills need no destination project. ' +
 	'Project Skills use the destination project of the import. Skill conflicts are checked before ' +
 	'writes. Source-managed destinations and Skills used by consumers cannot be removed. ' +
-	'In formats 1 and 2, identical Skill content creates no version. `new-version` updates followers of latest and keeps ' +
+	'`new-version` updates followers of latest and keeps ' +
 	'published pins unchanged. Results include `skills` and `counts.skills`. Error metadata ' +
 	'includes saved Skill outcomes if a later step fails. Protected instances reject ordinary ' +
-	'Skill writes. The importer accepts formats 1, 2, and 3. Unsupported files or unavailable Skills fail.\n\n' +
-	'Format 3 imports selected Skill snapshots and maps source version UUIDs to local UUIDs. ' +
+	'Skill writes. The importer accepts only format 1. Unsupported files or unavailable Skills fail.\n\n' +
+	'Format 1 imports selected Skill snapshots and maps source version UUIDs to local UUIDs. ' +
+	'Under `fail` or `new-version`, a source version UUID with no local mapping can create a version ' +
+	'once even if the content is identical. This requires `skill:update` on a matched Skill. ' +
 	'Agent pins keep their exact content. Under `skip`, missing pinned snapshots can still add versions; ' +
 	'the import appends a preservation copy when needed to keep destination content current. ' +
 	'The highest local version remains current. Retries reuse saved mappings. Source snapshots become ' +
 	'editable, unsynced copies. External-source updates do not update these copies. A destination Skill ' +
-	'with a sync link blocks the import. Results include `skills[].snapshots` and successful ' +
+	'with a sync link always blocks the import, even under `skip`. Results include `skills[].snapshots` and successful ' +
 	'Agents include their committed `skillRefs`. Workflow mentions within snapshots retain their source IDs.\n\n' +
 	'Selected-Agent exports use this endpoint. Agent content is rejected by `/import-selection`, ' +
 	'directory imports, and Promotions before writes.\n\n' +
@@ -133,16 +136,13 @@ export const IMPORT_409_DESCRIPTION =
 	'a Skill conflict, a folder conflict, a tag conflict (rename drift or name collision), a data table conflict ' +
 	'(id owned by another project, or a name that another table in the project has), a variable ' +
 	'whose bundled value differs from the resolved target, or a selected destination also named ' +
-	'for deletion.';
+	'for deletion. Skill conflicts, including Agent dependencies, return a `skill-conflict` issue.';
 export const IMPORT_422_DESCRIPTION =
 	'Import blocked by non-conflict issues only — for example unresolved credentials or ' +
 	'variables, invalid Agent definitions or dependencies, node types this instance does not have, ' +
 	"a delete the caller may not perform, a folder or workflow write that the caller's " +
 	'project role does not allow, or ' +
-	'variable stubs whose creation would exceed the instance variable quota. ' +
-	'In formats 1 and 2, an Agent Skill dependency conflict returns 422, also under `conflictPolicy=fail`. ' +
-	'The import reports it as an `agent-invalid` issue on the Agent, with the path `skills.<skillId>`. ' +
-	'Format 3 reports Skill conflicts as `skill-conflict` issues with HTTP 409.';
+	'variable stubs whose creation would exceed the instance variable quota.';
 
 export const IMPORT_SELECTION_SUMMARY =
 	'Beta: Import selected workflows and Skills from an n8n package';
@@ -156,7 +156,9 @@ export const IMPORT_SELECTION_DESCRIPTION =
 	'`deletedWorkflowIds`. Use `selectedSkillIds` to import selected Skills and ' +
 	'`deletedSkillIds` for explicit removals. These fields are JSON arrays. Omitted Skill ' +
 	'lists leave Skills unchanged. Skill selections require `skill:import`. Skill actions require `skill:create`, `skill:update`, or ' +
-	'`skill:delete`. Unchanged Skills need no write scope. No workflow grant is needed for ' +
+	'`skill:delete`. Only format 1 is supported. A synced destination Skill always blocks import. ' +
+	'Under `fail` or `new-version`, an unmapped source version can create a version once even ' +
+	'with identical content. This requires `skill:update` on a matched Skill. No workflow grant is needed for ' +
 	'a Skill-only selection. Instance Skills keep instance scope. Project Skills must belong ' +
 	'to the selected project.\n\n' +
 	'`selectedProjectId` names the single source project the selection is scoped to (its id ' +
