@@ -76,7 +76,8 @@ describe('OAuthServerModule', () => {
 		});
 
 		it.each(['main', 'webhook', 'worker'] as const)(
-			'starts the usage telemetry only on main instances (%s)',
+			// Main and webhook instances admit requests at the public surfaces. A worker admits none.
+			'starts the usage telemetry only on main and webhook instances (%s)',
 			async (instanceType) => {
 				const relay = mockInstance(ServiceAccountUsageTelemetryEventRelay);
 				mockInstance(ServiceAccountUsageTelemetryService);
@@ -85,10 +86,10 @@ describe('OAuthServerModule', () => {
 
 				await new OAuthServerModule().init();
 
-				const main = instanceType === 'main';
-				expect(relay.init).toHaveBeenCalledTimes(main ? 1 : 0);
+				const admitsRequests = instanceType !== 'worker';
+				expect(relay.init).toHaveBeenCalledTimes(admitsRequests ? 1 : 0);
 				expect(get.mock.calls.some(([type]) => type === ServiceAccountUsageTelemetryService)).toBe(
-					main,
+					admitsRequests,
 				);
 			},
 		);

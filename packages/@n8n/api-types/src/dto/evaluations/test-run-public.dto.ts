@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
@@ -20,19 +18,19 @@ export type TestRunStatusPublic = z.infer<typeof testRunStatusSchema>;
 export const testRunFinalResultSchema = z.enum(['success', 'error', 'warning']);
 
 export const testRunSummaryPublicSchema = z.object({
-	id: z.string().openapi(testRunFieldDocs.id),
+	id: z.string().meta(testRunFieldDocs.id),
 	status: testRunStatusSchema,
 	runAt: isoDateTime().nullable(),
 	completedAt: isoDateTime().nullable(),
-	metrics: nullableObjectGuardSchema<Record<string, number | boolean>>().openapi(
+	metrics: nullableObjectGuardSchema<Record<string, number | boolean>>().meta(
 		testRunFieldDocs.metrics,
 	),
 	errorCode: z.string().nullable(),
-	errorDetails: nullableObjectGuardSchema<Record<string, unknown>>().openapi(
+	errorDetails: nullableObjectGuardSchema<Record<string, unknown>>().meta(
 		testRunFieldDocs.errorDetails,
 	),
-	finalResult: testRunFinalResultSchema.nullable().openapi(testRunFieldDocs.finalResult),
-	testCaseCount: z.number().int().openapi(testRunFieldDocs.testCaseCount),
+	finalResult: testRunFinalResultSchema.nullable().meta(testRunFieldDocs.finalResult),
+	testCaseCount: z.number().int().meta(testRunFieldDocs.testCaseCount),
 	createdAt: isoDateTime(),
 	updatedAt: isoDateTime(),
 });
@@ -43,17 +41,17 @@ export class TestRunSummaryPublicDto extends Z.class(testRunSummaryPublicSchema.
 
 export class TestRunListPublicDto extends Z.class({
 	data: z.array(testRunSummaryPublicSchema),
-	nextCursor: z.string().nullable().openapi(testRunListFieldDocs.nextCursor),
+	nextCursor: z.string().nullable().meta(testRunListFieldDocs.nextCursor),
 }) {}
 
 export class ListTestRunsQueryPublicDto extends Z.class({
 	limit: publicApiPaginationSchema.limit,
 	cursor: z.string().optional(),
-	status: testRunStatusSchema.optional().openapi(listTestRunsQueryFieldDocs.status),
+	status: testRunStatusSchema.optional().meta(listTestRunsQueryFieldDocs.status),
 }) {}
 
 export class CreatedTestRunPublicDto extends Z.class({
-	id: z.string().openapi(testRunFieldDocs.id),
+	id: z.string().meta(testRunFieldDocs.id),
 	status: testRunStatusSchema,
 	createdAt: isoDateTime(),
 }) {}
@@ -70,24 +68,24 @@ export const testCaseExecutionStatusSchema = z.enum([
 export type TestCaseExecutionStatusPublic = z.infer<typeof testCaseExecutionStatusSchema>;
 
 export const testCaseExecutionPublicSchema = z.object({
-	id: z.string().openapi(testCaseExecutionFieldDocs.id),
+	id: z.string().meta(testCaseExecutionFieldDocs.id),
 	status: testCaseExecutionStatusSchema,
 	runAt: isoDateTime().nullable(),
 	completedAt: isoDateTime().nullable(),
-	metrics: nullableObjectGuardSchema<Record<string, number | boolean>>().openapi(
+	metrics: nullableObjectGuardSchema<Record<string, number | boolean>>().meta(
 		testCaseExecutionFieldDocs.metrics,
 	),
 	errorCode: z.string().nullable(),
-	errorDetails: nullableObjectGuardSchema<Record<string, unknown>>().openapi(
+	errorDetails: nullableObjectGuardSchema<Record<string, unknown>>().meta(
 		testCaseExecutionFieldDocs.errorDetails,
 	),
-	inputs: nullableObjectGuardSchema<Record<string, unknown>>().openapi(
+	inputs: nullableObjectGuardSchema<Record<string, unknown>>().meta(
 		testCaseExecutionFieldDocs.inputs,
 	),
-	outputs: nullableObjectGuardSchema<Record<string, unknown>>().openapi(
+	outputs: nullableObjectGuardSchema<Record<string, unknown>>().meta(
 		testCaseExecutionFieldDocs.outputs,
 	),
-	executionId: z.number().int().nullable().openapi(testCaseExecutionFieldDocs.executionId),
+	executionId: z.number().int().nullable().meta(testCaseExecutionFieldDocs.executionId),
 });
 
 export type TestCaseExecutionPublic = z.infer<typeof testCaseExecutionPublicSchema>;
@@ -96,7 +94,7 @@ export class TestCaseExecutionPublicDto extends Z.class(testCaseExecutionPublicS
 
 export class TestCaseExecutionListPublicDto extends Z.class({
 	data: z.array(testCaseExecutionPublicSchema),
-	nextCursor: z.string().nullable().openapi(testCaseExecutionListFieldDocs.nextCursor),
+	nextCursor: z.string().nullable().meta(testCaseExecutionListFieldDocs.nextCursor),
 }) {}
 
 export class ListTestCasesQueryPublicDto extends Z.class({
@@ -105,6 +103,6 @@ export class ListTestCasesQueryPublicDto extends Z.class({
 }) {}
 
 export class CancelledTestRunPublicDto extends Z.class({
-	id: z.string().openapi(testRunFieldDocs.id),
+	id: z.string().meta(testRunFieldDocs.id),
 	status: z.literal('cancelled'),
 }) {}

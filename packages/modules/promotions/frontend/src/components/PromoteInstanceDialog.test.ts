@@ -54,6 +54,7 @@ const renderComponent = createComponentRenderer(PromoteInstanceDialog, {
 		open: true,
 		environmentId: 'environment-1',
 		environmentName: 'Production',
+		baseBranchName: 'main',
 		createBranchOnPromotion: false,
 		providerType: 'git',
 	},
@@ -238,6 +239,30 @@ describe('PromoteInstanceDialog', () => {
 		expect(emitted('update:open')).toEqual([[false]]);
 		expect(queryByTestId('promote-result-summary')).not.toBeInTheDocument();
 		expect(queryByTestId('promote-close-button')).not.toBeInTheDocument();
+	});
+
+	it('names the review branch when promoting the instance without a merge request', async () => {
+		const reviewBranch = 'n8n-promotion/2026-01-01T00-00-00-000Z';
+		api.promotePackage.mockResolvedValue(promoteResult(reviewBranch));
+		const { findByTestId, getByTestId, emitted } = renderComponent({
+			props: {
+				environmentName: 'Staging',
+				providerType: 'git',
+				createBranchOnPromotion: true,
+			},
+		});
+
+		await userEvent.type(await findByTestId('promote-commit-message'), 'Deploy today');
+		await userEvent.click(getByTestId('promote-confirm-button'));
+
+		await waitFor(() =>
+			expect(mockShowMessage).toHaveBeenCalledWith({
+				title: 'Instance promoted',
+				message: `Pushed to ${reviewBranch}.`,
+				type: 'success',
+			}),
+		);
+		expect(emitted('update:open')).toEqual([[false]]);
 	});
 
 	// LIGO-1673: a merge request without warnings closes the dialog and uses the standard toast duration.

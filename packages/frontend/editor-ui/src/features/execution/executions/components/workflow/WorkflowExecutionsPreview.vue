@@ -3,6 +3,12 @@ import WorkflowExecutionAnnotationPanel from './WorkflowExecutionAnnotationPanel
 import WorkflowExecutionAnnotationTags from './WorkflowExecutionAnnotationTags.ee.vue';
 import ExecutionPreviewHeader from './ExecutionPreviewHeader.vue';
 import ExecutionPreviewHost from './ExecutionPreviewHost.vue';
+import ExecutionRunBy from '@/features/execution/executions/components/ExecutionRunBy.vue';
+import {
+	executionStarter,
+	type ExecutionStarter,
+} from '@/features/execution/executions/executionStarter';
+import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import type { IExecutionUIData } from '@/features/execution/executions/composables/useExecutionHelpers';
 import { useExecutionHelpers } from '@/features/execution/executions/composables/useExecutionHelpers';
 import type { ExecutionRetryMode } from '@/features/execution/executions/executions.types';
@@ -120,6 +126,16 @@ const isAnnotationEnabled = computed(
 	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.AdvancedExecutionFilters],
 );
 
+// The server names who started the execution, so the header does not need the list entry.
+// `null` means no account started it: the header names the source. Other code puts
+// executions in this store without `runBy` (for example the last successful run).
+// Such an entry shows nothing, because a source label could be false for it.
+const runBy = computed<ExecutionStarter | undefined>(() => {
+	const execution = useExecutionDataStore(createExecutionDataId(executionId.value)).execution;
+	if (execution?.runBy === undefined) return undefined;
+	return executionStarter(execution.runBy ?? undefined, execution.mode);
+});
+
 const activeExecution = computed(() => {
 	return executionsStore.activeExecution as ExecutionSummary & {
 		customData?: Record<string, string>;
@@ -194,6 +210,9 @@ async function onVote(vote: AnnotationVote | null) {
 			@stop="handleStopClick"
 			@vote="onVote"
 		>
+			<template v-if="runBy" #statusDetails>
+				<ExecutionRunBy :run-by="runBy" data-test-id="execution-preview-agent-run" />
+			</template>
 			<template v-if="isAnnotationEnabled" #tags>
 				<WorkflowExecutionAnnotationTags :execution="headerExecution" />
 			</template>

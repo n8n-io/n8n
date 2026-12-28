@@ -1,3 +1,4 @@
+export type * from './agent-caller-workflow';
 export * from './agent-chat-attachments.constants';
 export * from './agent-config-lifecycle';
 export * from './agent-config-overrides';

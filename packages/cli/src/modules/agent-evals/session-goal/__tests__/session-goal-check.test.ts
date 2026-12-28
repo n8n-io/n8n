@@ -1,4 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
+import { getModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
@@ -172,5 +173,23 @@ describe('checkSessionGoal', () => {
 
 		expect(result).toMatchObject({ status: 'error', verdict: null });
 		expect(logger.error).toHaveBeenCalled();
+	});
+
+	it('records the model call as an eval call of the agent', async () => {
+		let callContext: unknown;
+		llmMock.mockImplementation(async () => {
+			callContext = getModelCallContext();
+			return { text: reply('achieved') };
+		});
+
+		await checkSessionGoal(deps, session(), ctx);
+
+		expect(callContext).toEqual({
+			callerType: 'agent',
+			executionMode: 'evaluation',
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			userId: 'user-1',
+		});
 	});
 });

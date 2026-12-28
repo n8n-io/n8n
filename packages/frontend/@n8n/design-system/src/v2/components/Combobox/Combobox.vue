@@ -4,6 +4,7 @@ import {
 	computed,
 	getCurrentInstance,
 	nextTick,
+	provide,
 	ref,
 	useAttrs,
 	useCssModule,
@@ -35,6 +36,7 @@ import type {
 	ComboboxSlots,
 	ComboboxValue,
 } from './Combobox.types';
+import { ComboboxSearchTermKey } from './Combobox.context';
 import N8nComboboxItem from './ComboboxItem.vue';
 import {
 	ComboboxAnchor,
@@ -63,6 +65,8 @@ const props = withDefaults(defineProps<ComboboxProps>(), {
 	sideOffset: 4,
 	align: 'start',
 	clearable: false,
+	itemOverflow: 'truncate',
+	menuWidth: 'trigger',
 	loading: false,
 	teleported: true,
 	resetSearchTermOnBlur: true,
@@ -142,7 +146,12 @@ function onModelValueUpdate(value: ComboboxValue | ComboboxValue[] | undefined) 
 }
 
 function onSearchTermUpdate(value: string) {
+	searchTerm.value = value;
 	emit('update:searchTerm', value);
+}
+
+function onInputKeydown(event: KeyboardEvent) {
+	if (event.key === 'Escape') emit('escape');
 }
 
 function onOpenUpdate(open: boolean) {
@@ -304,6 +313,7 @@ function getDisplayValue(value: unknown): string {
 }
 
 const searchTerm = ref(getDisplayValue(rootModelValue.value));
+provide(ComboboxSearchTermKey, searchTerm);
 
 function hasValue(value: ComboboxValue | ComboboxValue[] | undefined): boolean {
 	if (props.multiple) {
@@ -374,8 +384,33 @@ function onClear() {
 	});
 }
 
+/** The embedded tags field must not create tags from typed text. Values come from the list. */
+const multipleTagsProps = {
+	delimiter: '',
+	addOnPaste: false,
+	addOnBlur: false,
+	addOnTab: false,
+};
+
+function allowedTagValues(): Set<string> {
+	const allowed = new Set(optionItems.value.map((item) => item.value));
+	const current = rootModelValue.value;
+	if (Array.isArray(current)) {
+		for (const value of current) {
+			allowed.add(value);
+		}
+	}
+	return allowed;
+}
+
 function onTagsUpdate(value: TagsInputValue[]) {
-	setSelectedValue(value.filter((tag): tag is string => typeof tag === 'string'));
+	const allowed = allowedTagValues();
+	const next = value.filter((tag): tag is string => typeof tag === 'string' && allowed.has(tag));
+	const current = Array.isArray(rootModelValue.value) ? rootModelValue.value : [];
+	if (next.length === current.length && next.every((entry, index) => entry === current[index])) {
+		return;
+	}
+	setSelectedValue(next);
 }
 
 // Single selection writes the chosen label into the input. Select that label on
@@ -486,6 +521,7 @@ function onInputBlur() {
 				:display-value="getDisplayValue"
 				:placeholder="placeholder"
 				:auto-focus="props.autoFocus"
+				v-bind="multipleTagsProps"
 				@update:model-value="onTagsUpdate"
 			>
 				<template #input="inputProps">
@@ -503,6 +539,8 @@ function onInputBlur() {
 							:placeholder="inputProps.placeholder"
 							:auto-focus="inputProps.autoFocus"
 							:disabled="inputProps.disabled"
+							:maxlength="props.maxlength"
+							@keydown="onInputKeydown"
 							@keydown.enter.prevent
 						/>
 					</ComboboxInput>
@@ -527,11 +565,13 @@ function onInputBlur() {
 				:placeholder="placeholder"
 				:auto-focus="props.autoFocus"
 				:display-value="getDisplayValue"
+				:maxlength="props.maxlength"
 				v-bind="inputAttrs"
 				@mousedown="onInputMouseDown"
 				@focus="onInputFocus"
 				@mouseup="onInputMouseUp"
 				@blur="onInputBlur"
+				@keydown="onInputKeydown"
 				@update:model-value="onSearchTermUpdate"
 			/>
 
@@ -573,7 +613,12 @@ function onInputBlur() {
 		>
 			<ComboboxContent
 				position="popper"
-				:class="[$style.comboboxContent, props.contentClass]"
+				:class="[
+					$style.comboboxContent,
+					props.menuWidth === 'content' && $style.menuWidthContent,
+					props.contentClass,
+				]"
+				:data-menu-width="props.menuWidth"
 				:align="props.align"
 				:side="props.side"
 				:side-offset="props.sideOffset"
@@ -606,6 +651,7 @@ function onInputBlur() {
 								<N8nComboboxItem
 									v-bind="item"
 									:icon-size="leadingIconSize"
+									:item-overflow="itemOverflow"
 									:stroke-width="iconStrokeWidth"
 								>
 									<template v-if="$slots['item-leading']" #item-leading="{ ui }">
@@ -861,17 +907,37 @@ function onInputBlur() {
 
 	display: flex;
 	flex-direction: column;
-	min-width: var(--reka-combobox-trigger-width);
+	width: var(--n8n-combobox--content-width, var(--reka-combobox-trigger-width, max-content));
+	// A smaller width or max-width token must win over the input width.
+	// min-width beats width and max-width, so the fallback uses those tokens first.
+	min-width: var(
+		--n8n-combobox--content-min-width,
+		min(
+			var(--n8n-combobox--content-width, var(--reka-combobox-trigger-width)),
+			var(--n8n-combobox--content-max-width, var(--reka-combobox-trigger-width))
+		)
+	);
+	max-width: var(
+		--n8n-combobox--content-max-width,
+		var(--n8n-combobox--content-width, var(--reka-combobox-trigger-width, none))
+	);
 	max-height: min(
 		var(--combobox-content--max-height),
 		var(--reka-combobox-content-available-height, 75dvh)
 	);
 }
 
+.menuWidthContent {
+	width: var(--n8n-combobox--content-width, max-content);
+	min-width: var(--n8n-combobox--content-min-width, var(--spacing--4xl));
+	max-width: var(--n8n-combobox--content-max-width, none);
+}
+
 .comboboxViewport {
 	--combobox-viewport--padding: var(--spacing--4xs);
 
 	flex: 1 1 auto;
+	min-width: 0;
 	min-height: 0;
 	overflow-y: auto;
 	padding: var(--combobox-viewport--padding);

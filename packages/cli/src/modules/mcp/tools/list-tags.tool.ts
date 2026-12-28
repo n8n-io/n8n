@@ -1,5 +1,6 @@
 import type { TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
+import { UserError } from '@n8n/errors';
 import { hasGlobalScope } from '@n8n/permissions';
 import z from 'zod';
 
@@ -85,7 +86,7 @@ export const createListTagsTool = (
 
 		try {
 			if (!hasGlobalScope(user, 'tag:list')) {
-				throw new Error('User does not have permission to list tags');
+				throw new UserError('User does not have permission to list tags');
 			}
 
 			const payload = await listTags(tagService, { limit });

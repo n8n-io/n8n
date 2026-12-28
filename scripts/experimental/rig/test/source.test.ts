@@ -65,7 +65,7 @@ describe('source resolution', () => {
 });
 
 describe('launcher source', () => {
-	const dockerfile = 'docker/images/runners/Dockerfile.debian';
+	const dockerfile = 'docker/images/runners/Dockerfile';
 
 	it('should prefer a launcher checkout', () => {
 		const config = {

@@ -163,6 +163,12 @@ describe('Data Table read parameters', () => {
 		expect(prompt).toContain('never the whole table');
 	});
 
+	it('reads the default limit when the node has no limit', () => {
+		const { limit: _, ...parameters } = lookup.parameters as Record<string, unknown>;
+
+		expect(readDataTableReadParameters({ ...lookup, parameters })?.limit).toBe(50);
+	});
+
 	it('reads an expression-filled match type, returnAll or limit as the widest setting', () => {
 		const dynamic = {
 			...lookup,

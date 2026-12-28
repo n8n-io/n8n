@@ -134,6 +134,7 @@ describe('ExecutionPreviewHost', () => {
 		mockPreview.isLoading.value = false;
 		mockPreview.loadError.value = null;
 		injected.documentStoreOnBeforeUnmount = undefined;
+		injected.enabledFeatures = undefined;
 		injected.canvasEventBus = undefined;
 		events.length = 0;
 		mockShowExecutionErrorToast.mockImplementation(() => events.push('toast:show'));
@@ -163,6 +164,93 @@ describe('ExecutionPreviewHost', () => {
 			executionSuccessToasts: false,
 			executionErrorToasts: false,
 			expandGroups: 'errored',
+			pastRun: { blockedNodeTypes: [], blockedCredentialTypes: [] },
+		});
+	});
+
+	it('lists the types that a policy blocked the run for', async () => {
+		mockLoad.mockImplementation(async () => {
+			mockPreview.documentStore.value = mockDocumentStore;
+			mockPreview.execution.value = {
+				id: 'execution-1',
+				data: {
+					resultData: {
+						runData: {},
+						error: {
+							message: 'Blocked',
+							isPolicyRefusal: true,
+							violations: [
+								{
+									kind: 'node-type-unavailable',
+									checkId: 'node-type',
+									message: 'Blocked',
+									subject: 'n8n-nodes-base.slack',
+									subjectType: 'nodeType',
+									scope: 'project',
+								},
+								{
+									kind: 'credential-type-unavailable',
+									checkId: 'credential-type',
+									message: 'Blocked',
+									subject: 'gmailOAuth2',
+									subjectType: 'credentialType',
+									scope: 'project',
+								},
+								{ kind: 'execution-limit', checkId: 'execution-limit', message: 'Limit' },
+							],
+						},
+					},
+				},
+			} as unknown as IExecutionResponse;
+		});
+
+		const { getByTestId } = renderComponent({
+			props: { workflowId: 'test-workflow', executionId: 'execution-1' },
+		});
+
+		await waitFor(() => expect(getByTestId('node-view-stub')).toBeInTheDocument());
+
+		expect(injected.enabledFeatures?.value.pastRun).toEqual({
+			blockedNodeTypes: ['n8n-nodes-base.slack'],
+			blockedCredentialTypes: ['gmailOAuth2'],
+		});
+	});
+
+	it('lists no blocked types for an error that copies the violations of a refused sub-workflow', async () => {
+		mockLoad.mockImplementation(async () => {
+			mockPreview.documentStore.value = mockDocumentStore;
+			mockPreview.execution.value = {
+				id: 'execution-1',
+				data: {
+					resultData: {
+						runData: {},
+						error: {
+							message: 'Sub-workflow failed',
+							violations: [
+								{
+									kind: 'node-type-unavailable',
+									checkId: 'node-type',
+									message: 'Blocked',
+									subject: 'n8n-nodes-base.slack',
+									subjectType: 'nodeType',
+									scope: 'project',
+								},
+							],
+						},
+					},
+				},
+			} as unknown as IExecutionResponse;
+		});
+
+		const { getByTestId } = renderComponent({
+			props: { workflowId: 'test-workflow', executionId: 'execution-1' },
+		});
+
+		await waitFor(() => expect(getByTestId('node-view-stub')).toBeInTheDocument());
+
+		expect(injected.enabledFeatures?.value.pastRun).toEqual({
+			blockedNodeTypes: [],
+			blockedCredentialTypes: [],
 		});
 	});
 

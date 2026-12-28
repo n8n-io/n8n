@@ -12,6 +12,7 @@ import type { GoldCaseService } from '../gold-case/gold-case.service';
 import type { ModelComparisonPlanner } from '../model-comparison/comparison-planner.service';
 import type { ModelComparisonService } from '../model-comparison/model-comparison.service';
 import type { ModelComparisonRunner } from '../model-comparison/model-comparison-runner.service';
+import type { QualityCheckScheduleService } from '../quality-check/quality-check-schedule.service';
 
 vi.mock('../model-comparison-flag-gate', () => ({
 	ModelComparisonFlagGate: class ModelComparisonFlagGate {},
@@ -26,6 +27,9 @@ vi.mock('../model-comparison/model-comparison.service', () => ({
 vi.mock('../model-comparison/model-comparison-runner.service', () => ({
 	ModelComparisonRunner: class ModelComparisonRunner {},
 }));
+vi.mock('../quality-check/quality-check-schedule.service', () => ({
+	QualityCheckScheduleService: class QualityCheckScheduleService {},
+}));
 
 describe('AgentModelComparisonController', () => {
 	const user = mock<User>({ id: 'user-1' });
@@ -34,6 +38,7 @@ describe('AgentModelComparisonController', () => {
 	let comparisons: MockProxy<ModelComparisonService>;
 	let runner: MockProxy<ModelComparisonRunner>;
 	let planner: MockProxy<ModelComparisonPlanner>;
+	let checks: MockProxy<QualityCheckScheduleService>;
 	let controller: AgentModelComparisonController;
 
 	function makeReq<P extends Record<string, unknown>>(params: P): AuthenticatedRequest<P> {
@@ -51,12 +56,14 @@ describe('AgentModelComparisonController', () => {
 		comparisons = mock<ModelComparisonService>();
 		runner = mock<ModelComparisonRunner>();
 		planner = mock<ModelComparisonPlanner>();
+		checks = mock<QualityCheckScheduleService>();
 		controller = new AgentModelComparisonController(
 			goldCases,
 			flagGate,
 			comparisons,
 			runner,
 			planner,
+			checks,
 		);
 	});
 
@@ -71,10 +78,15 @@ describe('AgentModelComparisonController', () => {
 			listGoldCases: 'agent:read',
 			estimateModelComparison: 'agent:read',
 			startModelComparison: 'agent:execute',
+			replayModelComparison: 'agent:execute',
 			listModelComparisons: 'agent:read',
 			getModelComparison: 'agent:read',
 			cancelModelComparison: 'agent:update',
 			deleteModelComparison: 'agent:update',
+			getQualityCheckSchedule: 'agent:read',
+			// A schedule changes the agent. The service checks `agent:execute` on the user who saves it.
+			saveQualityCheckSchedule: 'agent:update',
+			deleteQualityCheckSchedule: 'agent:update',
 		} as const;
 
 		it.each(Object.entries(expectedScopes))('%s uses %s', (handlerName, scope) => {
@@ -121,6 +133,7 @@ describe('AgentModelComparisonController', () => {
 				skipped: [{ goldCaseId: 'g3', threadId: 't3', caseTitle: 'Case 3', reason: 'No goal.' }],
 				totalRuns: 12,
 				estimatedCostUsd: 1.5,
+				safeTestingEnabled: true,
 			});
 
 			const result = await controller.estimateModelComparison(
@@ -153,6 +166,21 @@ describe('AgentModelComparisonController', () => {
 			expect(res.status).toHaveBeenCalledWith(202);
 			expect(result).toEqual({ id: 'cmp-1' });
 			expect(runner.start).toHaveBeenCalledWith(user, 'p-1', 'a-1', payload);
+		});
+
+		it('replays a comparison with a 202 and hands the examples to the runner', async () => {
+			runner.replay.mockResolvedValue({ id: 'cmp-1' });
+			const res = mock<Response>();
+
+			const result = await controller.replayModelComparison(comparisonReq(), res, {
+				goldCaseIds: ['g1'],
+			});
+
+			expect(res.status).toHaveBeenCalledWith(202);
+			expect(result).toEqual({ id: 'cmp-1' });
+			expect(runner.replay).toHaveBeenCalledWith(user, 'p-1', 'a-1', 'cmp-1', {
+				goldCaseIds: ['g1'],
+			});
 		});
 
 		it('lists the comparisons of the agent', async () => {
@@ -221,6 +249,13 @@ describe('AgentModelComparisonController', () => {
 						payload as StartModelComparisonDto,
 					),
 			],
+			[
+				'replayModelComparison',
+				async () =>
+					await controller.replayModelComparison(comparisonReq(), mock<Response>(), {
+						goldCaseIds: [],
+					}),
+			],
 			['listModelComparisons', async () => await controller.listModelComparisons(agentReq())],
 			['getModelComparison', async () => await controller.getModelComparison(comparisonReq())],
 			[
@@ -230,6 +265,19 @@ describe('AgentModelComparisonController', () => {
 			[
 				'deleteModelComparison',
 				async () => await controller.deleteModelComparison(comparisonReq()),
+			],
+			['getQualityCheckSchedule', async () => await controller.getQualityCheckSchedule(agentReq())],
+			[
+				'saveQualityCheckSchedule',
+				async () =>
+					await controller.saveQualityCheckSchedule(agentReq(), undefined, {
+						cadence: 'weekly',
+						spendCapUsd: 5,
+					}),
+			],
+			[
+				'deleteQualityCheckSchedule',
+				async () => await controller.deleteQualityCheckSchedule(agentReq()),
 			],
 		];
 
@@ -241,10 +289,36 @@ describe('AgentModelComparisonController', () => {
 			expect(goldCases.list).not.toHaveBeenCalled();
 			expect(planner.plan).not.toHaveBeenCalled();
 			expect(runner.start).not.toHaveBeenCalled();
+			expect(runner.replay).not.toHaveBeenCalled();
 			expect(comparisons.cancel).not.toHaveBeenCalled();
 			expect(comparisons.list).not.toHaveBeenCalled();
 			expect(comparisons.get).not.toHaveBeenCalled();
 			expect(comparisons.remove).not.toHaveBeenCalled();
+			expect(checks.get).not.toHaveBeenCalled();
+			expect(checks.save).not.toHaveBeenCalled();
+			expect(checks.remove).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('quality check schedule', () => {
+		it('reads the schedule of the agent', async () => {
+			checks.get.mockResolvedValue(null);
+
+			expect(await controller.getQualityCheckSchedule(agentReq())).toBeNull();
+			expect(checks.get).toHaveBeenCalledWith('p-1', 'a-1');
+		});
+
+		it('saves the schedule as the caller', async () => {
+			const body = { cadence: 'monthly' as const, spendCapUsd: 7 };
+
+			await controller.saveQualityCheckSchedule(agentReq(), undefined, body);
+
+			expect(checks.save).toHaveBeenCalledWith(user, 'p-1', 'a-1', body);
+		});
+
+		it('removes the schedule', async () => {
+			expect(await controller.deleteQualityCheckSchedule(agentReq())).toEqual({ success: true });
+			expect(checks.remove).toHaveBeenCalledWith('p-1', 'a-1');
 		});
 	});
 });

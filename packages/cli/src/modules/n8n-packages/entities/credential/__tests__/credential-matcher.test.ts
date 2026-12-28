@@ -127,7 +127,7 @@ describe('IdBasedCredentialMatcher', () => {
 	);
 
 	it.each(['githubApi', undefined])(
-		'keeps personal-route credentials available only to workflow consumers with Agent type %s',
+		'keeps personal-route credentials available to workflow and Agent consumers with Agent type %s',
 		async (type) => {
 			const workflowRequirement: PackageCredentialRequirement = {
 				id: 'workflow-personal',
@@ -146,12 +146,6 @@ describe('IdBasedCredentialMatcher', () => {
 				usedBy: [...workflowRequirement.usedBy, ...agentRequirement.usedBy],
 			};
 			const sharedRequirement = { ...agentRequirement, id: 'agent-shared' };
-			credentialsService.findUsageScopes.mockResolvedValue(
-				new Map([
-					['agent-personal', 'project'],
-					['mixed-personal', 'project'],
-				]),
-			);
 			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockImplementation(
 				async (_user, { excludePersonalRoute }) => {
 					const shared = [usable('agent-shared')];
@@ -175,18 +169,17 @@ describe('IdBasedCredentialMatcher', () => {
 			expect(result).toEqual({
 				successes: new Map([
 					['workflow-personal', 'workflow-personal'],
+					['agent-personal', 'agent-personal'],
+					['mixed-personal', 'mixed-personal'],
 					['agent-shared', 'agent-shared'],
 				]),
-				failures: [
-					{ ...createFailure(agentRequirement, 'not_found'), reason: 'access-required' },
-					{ ...createFailure(mixedRequirement, 'not_found'), reason: 'access-required' },
-				],
+				failures: [],
 			});
 		},
 	);
 
 	it.each(['id-only', 'name-and-type', 'type-only'] as const)(
-		'rejects an explicit personal-route binding for Agent consumers in %s mode',
+		'accepts an explicit personal-route binding for workflow and Agent consumers in %s mode',
 		async (mode) => {
 			const workflowRequirement: PackageCredentialRequirement = {
 				id: 'workflow-source',
@@ -203,9 +196,6 @@ describe('IdBasedCredentialMatcher', () => {
 				async (_user, { excludePersonalRoute }) =>
 					excludePersonalRoute ? [] : [usable('target-personal')],
 			);
-			credentialsService.findUsageScopes.mockResolvedValue(
-				new Map([['target-personal', 'project']]),
-			);
 
 			const result = await matcherFactory
 				.getMatcher(mode)
@@ -218,14 +208,11 @@ describe('IdBasedCredentialMatcher', () => {
 				});
 
 			expect(result).toEqual({
-				successes: new Map([['workflow-source', 'target-personal']]),
-				failures: [
-					{
-						...createFailure(agentRequirement, 'not_found'),
-						reason: 'access-required',
-						targetId: 'target-personal',
-					},
-				],
+				successes: new Map([
+					['workflow-source', 'target-personal'],
+					['agent-source', 'target-personal'],
+				]),
+				failures: [],
 			});
 		},
 	);

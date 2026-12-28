@@ -27,6 +27,7 @@ import type {
 import type { AgentTaskSnapshotRepository } from '../repositories/agent-task-snapshot.repository';
 import type { AgentTaskRepository } from '../repositories/agent-task.repository';
 import type { AgentRepository } from '../repositories/agent.repository';
+import { testTurns } from './test-utils/turns';
 import type { AgentTaskJobRegistrar } from '../scheduling/agent-task-job-registrar';
 import { getAgentConfigHash } from '../utils/agent-config-hash';
 import {
@@ -152,6 +153,7 @@ describe('AgentTaskService', () => {
 
 	/** Build a service with a specific leadership role — cron registration is leader-only. */
 	function buildService(isLeader: boolean): AgentTaskService {
+		const turns = testTurns();
 		return new AgentTaskService(
 			logger,
 			globalConfig,
@@ -162,7 +164,7 @@ describe('AgentTaskService', () => {
 			agentExecutionOrchestratorService,
 			mock<InstanceSettings>({ isLeader }),
 			agentTaskScheduler,
-			new AgentChangePublisher(publisher, globalConfig, logger),
+			new AgentChangePublisher(publisher, logger),
 			durableJobRegistrar,
 			new AgentSaveCompletionService(
 				mock<EventService>(),
@@ -174,6 +176,8 @@ describe('AgentTaskService', () => {
 			transactionRunner,
 			createAgentSkillRefsService(),
 			mock<AgentDefinitionService>(),
+			turns.dispatcher,
+			turns.handlers,
 		);
 	}
 
@@ -876,12 +880,15 @@ describe('AgentTaskService', () => {
 			});
 		});
 
-		it('does not broadcast in single-main mode', async () => {
+		it('broadcasts with one main too, so workers in queue mode get the change', async () => {
 			(agentRepository.findOne as Mock).mockResolvedValue(makeAgent({ activeVersionId: null }));
 
 			await service.requestReconcile(AGENT_ID);
 
-			expect(publisher.publishCommand).not.toHaveBeenCalled();
+			expect(publisher.publishCommand).toHaveBeenCalledWith({
+				command: 'agent-tasks-changed',
+				payload: { agentId: AGENT_ID },
+			});
 		});
 
 		it('routes to the durable registrar when durable scheduling is on, skipping crons and pubsub', async () => {
@@ -1110,12 +1117,29 @@ describe('AgentTaskService', () => {
 				expect(taskRunLockRepository.renew).toHaveBeenCalledWith(
 					expect.objectContaining({ agentId: AGENT_ID, taskId: 'task-1' }),
 					expect.any(Number),
+					{},
 				);
 
 				finishRun();
 			} finally {
 				vi.useRealTimers();
 			}
+		});
+
+		it('does not run when another run took the lock while this one waited for room', async () => {
+			arrangePublishedTask();
+			(agentExecutionOrchestratorService.executeForTaskPublished as Mock).mockReturnValue(
+				emptyStream(),
+			);
+			// The lock expired during the wait, and a later tick holds it now.
+			taskRunLockRepository.renew.mockResolvedValue(false);
+
+			await expect(service.startScheduledRun(AGENT_ID, 'task-1')).resolves.toBe('started');
+			await flushAsyncWork();
+
+			expect(agentExecutionOrchestratorService.executeForTaskPublished).not.toHaveBeenCalled();
+			// The lock belongs to the other run now.
+			expect(taskRunLockRepository.release).not.toHaveBeenCalled();
 		});
 
 		it('propagates a lock-acquisition error without starting a run', async () => {
@@ -1152,6 +1176,15 @@ describe('AgentTaskService', () => {
 			);
 
 			await expect(service.startScheduledRun(AGENT_ID, 'task-1')).resolves.toBe('started');
+			expect(taskRunLockRepository.acquire).toHaveBeenCalledWith(
+				AGENT_ID,
+				'task-1',
+				{
+					holderId: expect.any(String),
+					ttlMs: 300_000,
+				},
+				{},
+			);
 			await flushAsyncWork();
 			expect(taskRunLockRepository.release).not.toHaveBeenCalled();
 

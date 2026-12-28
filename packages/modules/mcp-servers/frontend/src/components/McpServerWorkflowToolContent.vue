@@ -28,6 +28,7 @@ const props = defineProps<{
 	fixedRawValues: Record<string, string>;
 	inputErrors: Record<string, string>;
 	canUpdate: boolean;
+	canUpdateInputs?: boolean;
 	showGenerate: boolean;
 	drafting: boolean;
 	generatingDescription: boolean;
@@ -147,7 +148,7 @@ defineExpose({ focusFirstInvalidInput });
 				:input-errors="inputErrors"
 				:loading="detailLoading"
 				:error="detailError"
-				:can-update="canUpdate"
+				:can-update="canUpdateInputs ?? canUpdate"
 				:show-generate="showGenerate"
 				:generating="generatingInputs"
 				:drafting="drafting"

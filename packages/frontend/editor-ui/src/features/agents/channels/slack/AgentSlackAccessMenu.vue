@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { ElOption, ElOptionGroup } from 'element-plus';
+import { ElOption, ElOptionGroup, type ElSelect } from 'element-plus';
 import { N8nText } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
@@ -40,7 +40,7 @@ const select = useTemplateRef('select');
 
 // Match the approval select, but choose the side with room for a full page
 // before Slack responds so the dropdown does not flip when results arrive.
-const popperOptions: NonNullable<InstanceType<typeof N8nSelect>['$props']['popperOptions']> = {
+const popperOptions: NonNullable<InstanceType<typeof ElSelect>['$props']['popperOptions']> = {
 	strategy: 'fixed',
 	modifiers: [
 		{ name: 'flip', enabled: false },

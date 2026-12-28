@@ -7,6 +7,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import type { AgentConfigService } from '@/modules/agents/agent-config.service';
 import { resolveCredentialAwareModelConfig } from '@/modules/agents/json-config/model-config';
 import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
+import { runAgentSideModelCalls } from '@/modules/agents/utils/agent-side-model-calls';
 
 import { MAX_CONTEXT_FIELD_CHARS, truncate } from './case-generation/case-generation-prompt';
 
@@ -149,9 +150,11 @@ export async function rewriteAgentInstructions(
 
 	const userPrompt = buildUserPrompt(subject);
 	const attempt = async (prompt: string): Promise<string | null> => {
-		const result = await agent.generate(prompt, {
-			abortSignal: AbortSignal.timeout(REWRITE_TIMEOUT_MS),
-		});
+		const result = await runAgentSideModelCalls(
+			ctx,
+			async () =>
+				await agent.generate(prompt, { abortSignal: AbortSignal.timeout(REWRITE_TIMEOUT_MS) }),
+		);
 		const parsed = rewriteSchema.safeParse(result.structuredOutput);
 		if (!parsed.success) return null;
 		return validateRewrite(parsed.data.instructions, subject);

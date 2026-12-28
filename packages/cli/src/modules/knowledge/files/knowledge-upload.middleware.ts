@@ -57,6 +57,8 @@ export class KnowledgeUploadMiddleware {
 	constructor(private readonly config: KnowledgeConfig) {
 		this.upload = multer({
 			storage: multer.diskStorage({}),
+			// Browsers send file names as UTF-8. Multer reads them as Latin-1 by default.
+			defParamCharset: 'utf8',
 			limits: { fileSize: config.maxFileSizeBytes },
 			fileFilter: (_req, file, done) => {
 				if (!hasAllowedKnowledgeFileExtension(file)) {

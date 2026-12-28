@@ -379,7 +379,7 @@ describe('GET /credentials/for-workflow', () => {
 			expect(response.body.data).toEqual([]);
 		});
 
-		test('omits a credential shared directly with the user when forAgent is true', async () => {
+		test('returns a credential shared directly with the user when forAgent is true', async () => {
 			const teamProject = await createTeamProject();
 			await linkUserToProject(member, teamProject, 'project:editor');
 
@@ -388,6 +388,41 @@ describe('GET /credentials/for-workflow', () => {
 
 			const response = await testServer
 				.authAgentFor(member)
+				.get('/credentials/for-workflow')
+				.query({ projectId: teamProject.id, forAgent: 'true' });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data).toHaveLength(1);
+			expect(response.body.data[0]).toMatchObject({ id: sharedCredential.id });
+		});
+
+		test('omits a resolvable credential when forAgent is true', async () => {
+			const teamProject = await createTeamProject();
+			await linkUserToProject(member, teamProject, 'project:editor');
+
+			const resolvable = await saveCredential(randomCredentialPayload({ isResolvable: true }), {
+				user: owner,
+			});
+			await shareCredentialWithUsers(resolvable, [member]);
+
+			const response = await testServer
+				.authAgentFor(member)
+				.get('/credentials/for-workflow')
+				.query({ projectId: teamProject.id, forAgent: 'true' });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data).toEqual([]);
+		});
+
+		test('omits a credential the user cannot use when forAgent is true', async () => {
+			const teamProject = await createTeamProject();
+			await linkUserToProject(anotherMember, teamProject, 'project:editor');
+
+			const sharedCredential = await saveCredential(randomCredentialPayload(), { user: owner });
+			await shareCredentialWithUsers(sharedCredential, [member]);
+
+			const response = await testServer
+				.authAgentFor(anotherMember)
 				.get('/credentials/for-workflow')
 				.query({ projectId: teamProject.id, forAgent: 'true' });
 

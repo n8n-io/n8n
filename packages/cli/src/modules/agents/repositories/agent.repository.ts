@@ -3,9 +3,11 @@ import {
 	DEFAULT_AGENTS_LIST_LIMIT,
 	N8N_CHAT_INTEGRATION_TYPE,
 	isCredentialAgentIntegration,
+	resolveAgentPersonalisation,
 } from '@n8n/api-types';
 import type {
 	AgentIntegrationConfig,
+	AgentPersonalisation,
 	AgentListFilter,
 	AgentsListSortBy,
 	AgentVectorStoreProvider,
@@ -26,7 +28,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError, UnexpectedError } from '@n8n/errors';
-import { DataSource, In, IsNull, Not, type SelectQueryBuilder } from '@n8n/typeorm';
+import { DataSource, In, IsNull, MoreThan, Not, type SelectQueryBuilder } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 
@@ -88,6 +90,14 @@ export type AgentIntegrationState = Pick<Agent, 'integrations' | 'versionId' | '
 
 export type AgentImportIdentity = Pick<Agent, 'id' | 'name' | 'projectId'>;
 
+/** What the execution pages show of the agent that started a run. */
+export type AgentNameAndProject = {
+	id: string;
+	name: string;
+	projectId: string | null;
+	personalisation: AgentPersonalisation;
+};
+
 export type AgentSummaryFilters = {
 	parentFolderId?: string | null;
 	query?: string;
@@ -105,6 +115,16 @@ export class AgentRepository extends BaseRepository<Agent> {
 		private readonly serviceAccountRepository: ServiceAccountRepository,
 	) {
 		super(Agent, dataSource.manager, transactions);
+	}
+
+	/** Locks the agent row until the transaction ends. Only PostgreSQL takes the lock. */
+	async lockById(id: string, ctx: OperationContext): Promise<void> {
+		const manager = this.managerFor(ctx);
+		await manager.findOne(Agent, {
+			where: { id },
+			lock:
+				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
+		});
 	}
 
 	async removeAfterApprovalCleanup(
@@ -142,6 +162,34 @@ export class AgentRepository extends BaseRepository<Agent> {
 			// The row lock also serializes new job references with the final delete.
 			await manager.remove(agent);
 		});
+	}
+
+	/**
+	 * Mark the cached runtimes of an agent stale on every process. The bump is
+	 * not an edit of the agent, so it keeps `updatedAt`.
+	 */
+	async bumpRuntimeRevision(agentId: string, ctx: OperationContext = {}): Promise<void> {
+		const manager = this.managerFor(ctx);
+		const updatedAt = manager.connection.driver.escape('updatedAt');
+		const runtimeRevision = manager.connection.driver.escape('runtimeRevision');
+		await manager
+			.createQueryBuilder()
+			.update(Agent)
+			.set({
+				runtimeRevision: () => `${runtimeRevision} + 1`,
+				updatedAt: () => updatedAt,
+			})
+			.where({ id: agentId })
+			.execute();
+	}
+
+	/** The runtime revision of an agent, or null when the agent is gone. */
+	async findRuntimeRevision(agentId: string, ctx: OperationContext = {}): Promise<number | null> {
+		const row = await this.managerFor(ctx).findOne(Agent, {
+			select: { id: true, runtimeRevision: true },
+			where: { id: agentId },
+		});
+		return row?.runtimeRevision ?? null;
 	}
 
 	/**
@@ -202,8 +250,8 @@ export class AgentRepository extends BaseRepository<Agent> {
 		return await this.managerFor(ctx).existsBy(Agent, { id, revision });
 	}
 
-	async findByProjectId(projectId: string): Promise<ProjectAgent[]> {
-		const agents = await this.find({
+	async findByProjectId(projectId: string, ctx: OperationContext = {}): Promise<ProjectAgent[]> {
+		const agents = await this.managerFor(ctx).find(Agent, {
 			where: { projectId, scope: projectScope },
 			relations: { activeVersion: true },
 			order: { updatedAt: 'DESC' },
@@ -658,13 +706,47 @@ export class AgentRepository extends BaseRepository<Agent> {
 	 * published snapshot (or `null`) in a single query, which is what the publish button uses
 	 * to compute its state (published vs. unpublished, has changes vs. up to date).
 	 */
-	async findByIdAndProjectId(id: string, projectId: string): Promise<ProjectAgent | null> {
+	async findByIdAndProjectId(
+		id: string,
+		projectId: string,
+		ctx: OperationContext = {},
+	): Promise<ProjectAgent | null> {
 		return projectAgentOrNull(
-			await this.findOne({
+			await this.managerFor(ctx).findOne(Agent, {
 				where: { id, projectId, scope: projectScope },
 				relations: { activeVersion: true, tags: true },
 			}),
 		);
+	}
+
+	/**
+	 * Reads the name, project and personalisation of an agent, by its ID or by its
+	 * service account. Reads project and instance agents: an instance agent has no
+	 * project. Loads no relations.
+	 */
+	async findNameAndProject(
+		by: { id: string } | { identityId: string },
+	): Promise<AgentNameAndProject | null> {
+		const agent = await this.findOne({
+			select: ['id', 'name', 'projectId', 'schema'],
+			where: by,
+		});
+		return agent ? toNameAndProject(agent) : null;
+	}
+
+	/**
+	 * Reads the agent of each service account in `identityIds`, project or instance
+	 * agent. An instance agent has no project. Loads no relations.
+	 */
+	async findNamesAndProjectsByIdentityIds(
+		identityIds: string[],
+	): Promise<Array<AgentNameAndProject & { identityId: string }>> {
+		if (identityIds.length === 0) return [];
+		const agents = await this.find({
+			select: ['identityId', 'id', 'name', 'projectId', 'schema'],
+			where: { identityId: In(identityIds) },
+		});
+		return agents.map((agent) => ({ ...toNameAndProject(agent), identityId: agent.identityId }));
 	}
 
 	async moveToFolder(
@@ -785,6 +867,16 @@ export class AgentRepository extends BaseRepository<Agent> {
 				relations: { activeVersion: true, tags: true },
 			}),
 		);
+	}
+
+	/** One page of agents for the hardening rule scan, with the published version, keyset-paged by id. */
+	async findHardeningScanPage(afterId: string | undefined, limit: number): Promise<Agent[]> {
+		return await this.find({
+			where: afterId === undefined ? {} : { id: MoreThan(afterId) },
+			relations: { activeVersion: true },
+			order: { id: 'ASC' },
+			take: limit,
+		});
 	}
 
 	/** An instance agent by id. Project agents are not returned. */
@@ -1404,6 +1496,24 @@ export class AgentRepository extends BaseRepository<Agent> {
 		return agents.filter(isProjectAgent);
 	}
 
+	/** The name of each agent among `ids`, in all scopes, archived agents included. */
+	async findNamesByIds(
+		ids: string[],
+		ctx: OperationContext = {},
+	): Promise<Array<Pick<Agent, 'id' | 'name'>>> {
+		const agents: Array<Pick<Agent, 'id' | 'name'>> = [];
+		// In batches: a page of model calls can name more agents than SQLite allows bound parameters.
+		for (const chunk of chunkIds([...new Set(ids)])) {
+			agents.push(
+				...(await this.managerFor(ctx).find(Agent, {
+					where: { id: In(chunk) },
+					select: ['id', 'name'],
+				})),
+			);
+		}
+		return agents;
+	}
+
 	/** The project of each agent, to send an update push to the right project. */
 	async findProjectIdsByIds(
 		ids: string[],
@@ -1505,6 +1615,21 @@ export class AgentRepository extends BaseRepository<Agent> {
 			};
 		});
 	}
+}
+
+/**
+ * Keeps only the icon and gradient of the stored config. A stored value that is
+ * not valid gets the default, so the response does not carry it.
+ */
+function toNameAndProject(
+	agent: Pick<Agent, 'id' | 'name' | 'projectId' | 'schema'>,
+): AgentNameAndProject {
+	return {
+		id: agent.id,
+		name: agent.name,
+		projectId: agent.projectId,
+		personalisation: resolveAgentPersonalisation(agent.schema?.personalisation),
+	};
 }
 
 function projectAgentOrNull(agent: Agent | null): ProjectAgent | null {

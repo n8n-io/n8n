@@ -15,7 +15,10 @@ import {
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import { useCollectionsAvailability } from '@/features/shared/knowledge/useCollectionsAvailability';
+import {
+	canManageCollections,
+	useCollectionsAvailability,
+} from '@/features/shared/knowledge/useCollectionsAvailability';
 import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 
 import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
@@ -39,6 +42,10 @@ const preferencesEnabled = isContextPreferencesEnabled();
 const canManagePreferences = canManageContextPreferences();
 const collectionsAvailability = useCollectionsAvailability();
 const collectionsEnabled = computed(() => collectionsAvailability.value === 'enabled');
+// While the switch is off, admins still open the page to turn it on. Other users see no row.
+const showCollectionsSwitchOff = computed(
+	() => collectionsAvailability.value === 'switchOff' && canManageCollections(),
+);
 const sandboxConfigured = useIsKnowledgeSandboxConfigured();
 const { showError } = useToast();
 
@@ -179,6 +186,20 @@ onMounted(async () => {
 			>
 				<template #action>
 					<N8nSettingsRowConfigure :value="collectionStatus" />
+				</template>
+			</N8nSettingsRow>
+			<N8nSettingsRow
+				v-else-if="showCollectionsSwitchOff"
+				clickable
+				:title="i18n.baseText('settings.context.collections.title')"
+				:description="i18n.baseText('settings.context.collections.subtitle')"
+				data-test-id="settings-context-collections-row"
+				@click="openCollections"
+			>
+				<template #action>
+					<N8nSettingsRowConfigure
+						:value="i18n.baseText('settings.context.collections.switchOff.status')"
+					/>
 				</template>
 			</N8nSettingsRow>
 			<N8nSettingsRow

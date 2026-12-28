@@ -50,7 +50,7 @@ requestBody:
                 enum:
                   - id
             default: count
-            description: 'count: return only the number of rows inserted. id: return an array of objects with the id of each inserted row. all: return the full row data for all inserted rows.'
+            description: Count returns the number of inserted rows. The ID option returns the ID of each inserted row. All returns the full data of each inserted row.
         required:
           - data
 responses:

@@ -8,7 +8,7 @@ import type {
 } from 'n8n-workflow';
 import type { IWorkflowDb } from '@/Interface';
 import type { Scope } from '@n8n/permissions';
-import type { ExecutionListPagination } from '@n8n/api-types';
+import type { ExecutionListPagination, ExecutionRunBy } from '@n8n/api-types';
 
 export type ExecutionFilterMetadata = {
 	key: string;
@@ -68,6 +68,11 @@ export interface IExecutionFlattedResponse extends IExecutionFlatted {
 	id: string;
 	/** See {@link IExecutionResponse.dataTooLargeToDisplay}. When true, `data` is empty. */
 	dataTooLargeToDisplay?: boolean;
+	/**
+	 * Who started this execution. `null` when no account started it. Absent when the
+	 * execution did not come from `GET /executions/:id`, so n8n does not know yet.
+	 */
+	runBy?: ExecutionRunBy | null;
 }
 
 export interface IExecutionPushResponse {
@@ -78,6 +83,11 @@ export interface IExecutionPushResponse {
 
 export interface IExecutionResponse extends IExecutionBase {
 	id: string;
+	/**
+	 * Who started this execution. `null` when no account started it. Absent when the
+	 * execution did not come from `GET /executions/:id`, so n8n does not know yet.
+	 */
+	runBy?: ExecutionRunBy | null;
 	data?: IRunExecutionData;
 	workflowData: IWorkflowDb;
 	executedNode?: string;
@@ -86,7 +96,11 @@ export interface IExecutionResponse extends IExecutionBase {
 	dataTooLargeToDisplay?: boolean;
 }
 
-export type ExecutionSummaryWithScopes = ExecutionSummary & { scopes: Scope[] };
+export type ExecutionSummaryWithScopes = ExecutionSummary & {
+	scopes: Scope[];
+	/** Who started the execution. Absent when n8n does not know. */
+	runBy?: ExecutionRunBy;
+};
 
 /** Retry with the currently saved workflow, or with the workflow version that ran. */
 export type ExecutionRetryMode = 'current-workflow' | 'original-workflow';

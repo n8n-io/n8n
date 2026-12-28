@@ -28,9 +28,28 @@ env:
   # Labels for the pin PRs, comma-separated. For example, add `Backport to Beta`
   # to send a fix to the release branches. The PRs merge only on master today.
   PR_LABELS: ''
+  # The minimum age in hours of an upstream digest before a pin PR takes it.
+  # A whole number, 0 or more. 0 turns the gate off. Any other value fails the run.
+  UPSTREAM_GATE_HOURS: '24'
+  # The minimum age in hours of a rebuilt n8nio/base before the rebuild PR pins it.
+  # The same rules apply.
+  REBUILD_GATE_HOURS: '24'
+  TRIVY_VERSION: v0.77.0
 
+# GitHub keeps one pending run for each group, and cancels the older pending run.
+# A chain run (workflow_run) gets its own group for each publish workflow. Then a
+# chain run does not wait behind the daily run, and the daily run or a run of the
+# other publish workflow does not replace it. A later run of the same publish
+# workflow can still replace a pending chain run. For a Node PR merge, both
+# publish workflows update the same Node chain PR, so their runs share one group.
 concurrency:
-  group: sec-base-image-refresh
+  group: >-
+    ${{ github.event_name == 'workflow_run' &&
+    startsWith(github.event.workflow_run.head_commit.message, 'build: Update Node to ') &&
+    'sec-base-image-refresh-chain-node' ||
+    github.event_name == 'workflow_run' &&
+    format('sec-base-image-refresh-chain-{0}', github.event.workflow_run.name) ||
+    'sec-base-image-refresh' }}
   cancel-in-progress: false
 
 jobs:
@@ -53,21 +72,19 @@ jobs:
         with:
           persist-credentials: false
 
-      # Trivy reads the registry logins from the Docker config. The Docker Hub
-      # login also raises the pull rate limit.
-      - name: Login to Docker registries
+      # Trivy reads the Docker config. The login raises the pull rate limit.
+      - name: Login to Docker Hub
         uses: ./.github/actions/docker-registry-login
         with:
           login-ghcr: 'false'
           login-dockerhub: 'true'
-          login-dhi: 'true'
           dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.76.2
+          version: ${{ env.TRIVY_VERSION }}
           cache: true
 
       - name: Install cosign
@@ -94,12 +111,10 @@ jobs:
             fi
           done
 
-      # A manual run skips the 24-hour gate. A digest that it lets through gets no auto-merge.
+      # A manual run skips the upstream gate (UPSTREAM_GATE_HOURS). These exceptions require review.
       - name: Find candidate digests
         env:
           EVENT: ${{ github.event_name }}
-          # Reads the DHI log on GitHub when a DHI signature has no Rekor entry.
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
           args=(--out base-image-candidates.json --earlier earlier-candidates)
           if [ "$EVENT" = workflow_dispatch ]; then args+=(--skip-gate); fi
@@ -204,6 +219,36 @@ jobs:
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
 
+      - name: Reset the bake file for the Python PR
+        run: git checkout -- docker/docker-bake.hcl
+
+      # A newer Python patch or minor changes both Python pins in one PR, so the
+      # Alpine and the Debian runners stay aligned. A newer minor also changes
+      # .python-version of the task runner, which CI reads, and needs a review.
+      - name: Prepare the Python PR
+        id: python
+        run: |
+          node .github/scripts/docker/base-image-pin-pr.mjs --candidates base-image-candidates.json \
+            --group python --body python-pr.md
+
+      - name: Open the Python PR
+        if: steps.python.outputs.changed == 'true' && steps.mode.outputs.preview == 'false'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          add-paths: |
+            docker/docker-bake.hcl
+            packages/@n8n/task-runner-python/.python-version
+          commit-message: ${{ steps.python.outputs.title }}
+          title: ${{ steps.python.outputs.title }}
+          body-path: python-pr.md
+          branch: base-image-refresh/python
+          base: master
+          labels: ${{ env.PR_LABELS }}
+          delete-branch: true
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+
       - name: Upload candidates
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -214,6 +259,7 @@ jobs:
             daily-pr.md
             review-pr.md
             node-pr.md
+            python-pr.md
           if-no-files-found: ignore
           retention-days: 14
 
@@ -273,8 +319,9 @@ jobs:
   # The repository is public, so anyone signed in to GitHub can download the report.
   report:
     name: Publish the Trivy report of the released images
-    needs: refresh
-    # A failed PR or alert step of the refresh must not stop the report.
+    # The report reads the upgrades plan of the rebuild job.
+    needs: [refresh, rebuild]
+    # A failed PR or alert step of the refresh, or a failed rebuild, must not stop the report.
     if: ${{ !cancelled() && needs.refresh.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -301,7 +348,7 @@ jobs:
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.76.2
+          version: ${{ env.TRIVY_VERSION }}
           cache: true
 
       - name: Download candidates
@@ -309,10 +356,19 @@ jobs:
         with:
           name: base-image-candidates
 
+      # The rebuild job can fail before it writes the plan. Then the report has no upgrade states.
+      - name: Download the upgrades plan
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: base-image-upgrades
+
       - name: Scan the released images
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node .github/scripts/docker/base-image-report.mjs --candidates base-image-candidates.json --out report
+        run: |
+          node .github/scripts/docker/base-image-report.mjs --candidates base-image-candidates.json \
+            --out report --upgrades base-image-upgrades.json
 
       # A skipped line fails the scan step, but the reports of the other lines are complete.
       - name: Upload the report
@@ -333,7 +389,7 @@ jobs:
           node .github/scripts/slack/notify.mjs --channel '#updates-security' \
             --text "<${RUN_URL}|The Trivy report of the released images failed>. Check which steps of the run completed."
 
-  # Builds n8nio/base again when a package that it installs has a fix in the DHI repository.
+  # Build n8nio/base again when an OS repository has a fix for a package that the base installs.
   rebuild:
     name: Rebuild the base images for patched packages
     needs: refresh
@@ -352,24 +408,23 @@ jobs:
         with:
           persist-credentials: false
 
-      # The package check runs the DHI images, and Trivy scans the bases.
-      - name: Login to Docker registries
+      # The package check runs the upstream images, and Trivy scans the bases.
+      - name: Login to Docker Hub
         uses: ./.github/actions/docker-registry-login
         with:
           login-ghcr: 'false'
           login-dockerhub: 'true'
-          login-dhi: 'true'
           dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
-      # The package check runs the arm64 DHI images too.
+      # The package check also runs the arm64 images.
       - name: Set up QEMU
         uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
 
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.76.2
+          version: ${{ env.TRIVY_VERSION }}
           cache: true
 
       - name: Download candidates
@@ -392,7 +447,7 @@ jobs:
             echo "Found no rebuild state."
           fi
 
-      # A preview dispatches no rebuild. A manual run skips the 24-hour gate of a rebuilt base.
+      # A preview dispatches no rebuild. A manual run skips the gate of a rebuilt base (REBUILD_GATE_HOURS).
       - name: Plan the rebuild
         id: rebuild
         env:
@@ -447,6 +502,58 @@ jobs:
           path: base-image-rebuild-state.json
           retention-days: 30
           overwrite: true
+
+      # The upgrades run after the rebuild alerts and state, so a failure here loses no alert.
+      - name: Reset the bake file for the upgrades PR
+        run: git checkout -- docker/docker-bake.hcl
+
+      # Upgrade the inherited OS packages of the base that have a fix, before a new
+      # digest of the OS image comes. The package gate uses UPSTREAM_GATE_HOURS.
+      - name: Plan the package upgrades
+        id: upgrades
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node .github/scripts/docker/base-image-upgrades.mjs --candidates base-image-candidates.json \
+            --body upgrades-pr.md --plan base-image-upgrades.json
+
+      # The report reads the plan: which findings the upgrades PR fixes, and which wait for the gate.
+      # The report can run without it, so a failed upload must not stop the upgrades PR.
+      - name: Upload the upgrades plan
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: base-image-upgrades
+          path: base-image-upgrades.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Generate GitHub App token for the upgrades PR
+        id: upgrades-token
+        if: steps.upgrades.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.N8N_ASSISTANT_APP_ID }}
+          private-key: ${{ secrets.N8N_ASSISTANT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open the upgrades PR
+        if: steps.upgrades.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.upgrades-token.outputs.token }}
+          add-paths: docker/docker-bake.hcl
+          commit-message: 'build: Upgrade the OS packages of n8nio/base that have a fix'
+          title: 'build: Upgrade the OS packages of n8nio/base that have a fix'
+          body-path: upgrades-pr.md
+          branch: base-image-refresh/upgrades
+          base: master
+          labels: ${{ env.PR_LABELS }}
+          delete-branch: true
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
 
       - name: Alert on failure
         if: failure() && github.ref == 'refs/heads/master'

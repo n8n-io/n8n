@@ -1,4 +1,5 @@
 import { Logger } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import {
 	AuthenticationPipeline,
@@ -23,6 +24,7 @@ export class InboundResourceAdmission extends ResourceAdmission {
 		private readonly pipeline: AuthenticationPipeline,
 		private readonly authenticationService: AuthenticationService,
 		private readonly logger: Logger,
+		private readonly eventService: EventService,
 	) {
 		super();
 	}
@@ -48,6 +50,12 @@ export class InboundResourceAdmission extends ResourceAdmission {
 		const context = authenticated.value;
 		if (!(await resource.authorize(context.subject))) {
 			return this.refuse(extracted, 'insufficient_scope', context);
+		}
+		if (context.subject.type === 'service') {
+			this.eventService.emit('service-account-request-accepted', {
+				serviceAccountId: context.subject.id,
+				surface: extracted.surface,
+			});
 		}
 		return { ok: true, context };
 	}

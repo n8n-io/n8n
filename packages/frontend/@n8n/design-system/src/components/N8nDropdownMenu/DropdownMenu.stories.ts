@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { computed, nextTick, onMounted, ref, shallowRef } from 'vue';
 
 import N8nCheckbox from '../../v2/components/Checkbox/Checkbox.vue';
@@ -11,6 +12,7 @@ import N8nTooltip from '../N8nTooltip/Tooltip.vue';
 import { useDropdownSearch } from './composables/useDropdownSearch';
 import type { DropdownMenuExposed, DropdownMenuItemProps } from './DropdownMenu.types';
 import DropdownMenu from './DropdownMenu.vue';
+import DropdownMenuItem from './DropdownMenuItem.vue';
 
 type GenericMeta<C> = Omit<Meta<C>, 'component'> & {
 	component: Partial<Record<keyof C, unknown>>;
@@ -18,6 +20,7 @@ type GenericMeta<C> = Omit<Meta<C>, 'component'> & {
 
 const meta = {
 	title: 'Core/DropdownMenu',
+	tags: ['visual'],
 	component: DropdownMenu,
 	parameters: {
 		docs: {
@@ -31,6 +34,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: 'button' },
+				{ name: 'focus', action: 'focus', selector: 'button' },
+			],
+		},
+	},
 	render: (args) => ({
 		components: { DropdownMenu },
 		setup() {
@@ -708,6 +719,108 @@ export const SearchableRoot: Story = {
 	},
 };
 
+export const SearchableWithAction: Story = {
+	args: { items: [], searchable: true },
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'Use an N8nDropdownMenuItem in the footer for an action that stays visible below search results. ArrowDown reaches it and Enter selects it.',
+			},
+		},
+	},
+	render: (args) => ({
+		components: { DropdownMenu, DropdownMenuItem, N8nButton },
+		setup() {
+			const agents: Array<DropdownMenuItemProps<string>> = [
+				{ id: 'support', label: 'Customer support' },
+				{ id: 'sales', label: 'Sales assistant' },
+				{ id: 'onboarding', label: 'Onboarding guide' },
+				{ id: 'research', label: 'Research helper' },
+			];
+
+			const { filteredItems, handleSearch } = useDropdownSearch(agents);
+
+			const handleSelect = (id: string) => console.log('Open agent:', id);
+			const handleCreate = () => console.log('Create agent');
+
+			return { args, filteredItems, handleSearch, handleSelect, handleCreate };
+		},
+		template: `
+		<div>
+			<DropdownMenu
+				:items="filteredItems"
+				placement="bottom-start"
+				:searchable="args.searchable"
+				:max-height="args.maxHeight"
+				:model-value="args.modelValue"
+				search-placeholder="Search agents"
+				@search="handleSearch"
+				@select="handleSelect"
+			>
+				<template #trigger>
+					<N8nButton label="Choose an agent" />
+				</template>
+				<template #footer>
+					<DropdownMenuItem
+						id="create"
+						label="New agent"
+						:icon="{ type: 'icon', value: 'plus' }"
+						@select="handleCreate"
+					/>
+				</template>
+			</DropdownMenu>
+		</div>
+		`,
+	}),
+};
+
+export const SearchableWithActionOpen: Story = {
+	tags: ['visual'],
+	parameters: { visual: { target: 'viewport' } },
+	render: SearchableWithAction.render,
+	args: { items: [], searchable: true, modelValue: true, maxHeight: 160 },
+};
+
+export const WithActionOpen: Story = {
+	tags: ['visual'],
+	parameters: { visual: { target: 'viewport' } },
+	render: SearchableWithAction.render,
+	args: { items: [], searchable: false, modelValue: true, maxHeight: 160 },
+};
+
+export const WithTallFooterOpen: Story = {
+	tags: ['visual'],
+	parameters: { visual: { target: 'viewport' } },
+	args: {
+		items: [
+			{ id: 'publish', label: 'Publish', disabled: true },
+			{ id: 'edit', label: 'Continue in editor' },
+		],
+		modelValue: true,
+		maxHeight: 120,
+		width: '14rem',
+		placement: 'bottom-start',
+	},
+	render: (args) => ({
+		components: { DropdownMenu, N8nButton },
+		setup: () => ({ args }),
+		template: `
+		<div>
+			<DropdownMenu v-bind="args">
+				<template #trigger>
+					<N8nButton label="Review changes" />
+				</template>
+				<template #footer>
+					You need permission to publish this workflow. You can still open the editor
+					and save your changes as a draft. Ask a project admin for access to publish.
+				</template>
+			</DropdownMenu>
+		</div>
+		`,
+	}),
+};
+
 export const ExternalSearch: Story = {
 	render: () => ({
 		components: { DropdownMenu },
@@ -1239,6 +1352,11 @@ export const PagedAsyncSearchRoot: Story = {
 	},
 };
 
+/** Open the menu to see the previous results for one second. Clear loading to end the search. */
+export const SlowSearch: Story = {
+	args: { items: allUsers.slice(0, 3), searchable: true, loading: true },
+};
+
 export const LazyLoadingSubmenu: Story = {
 	render: () => ({
 		components: { DropdownMenu },
@@ -1436,3 +1554,26 @@ export const CustomEmptyState: Story = {
 		items: [] as Array<DropdownMenuItemProps<string>>,
 	},
 };
+
+/*
+ * Open states for the visual tests. Each story clicks the trigger of an
+ * existing story and waits until the menu shows. The menu teleports to
+ * `body`, so the screenshot is of the full viewport.
+ */
+const openStory = (story: Story): Story => ({
+	...story,
+	parameters: { ...story.parameters, visual: { target: 'viewport' } },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getAllByRole('button')[0]);
+		await waitFor(async () => await expect(within(document.body).getByRole('menu')).toBeVisible());
+	},
+});
+
+export const DefaultOpen = openStory(Default);
+export const WithSectionHeaderOpen = openStory(WithSectionHeader);
+export const WithCheckedItemsOpen = openStory(WithCheckedItems);
+export const WithDisabledItemsOpen = openStory(WithDisabledItems);
+export const WithBadgesAndShortcutsOpen = openStory(WithBadgesAndShortcuts);
+export const WithCustomLeadingSlotOpen = openStory(WithCustomLeadingSlot);
+export const SearchableRootOpen = openStory(SearchableRoot);
+export const EmptyStateOpen = openStory(EmptyState);

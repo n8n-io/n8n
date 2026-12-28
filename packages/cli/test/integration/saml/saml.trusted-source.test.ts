@@ -15,10 +15,10 @@ import {
 	RSA_TEST_PRIVATE_KEY,
 } from '@/modules/sso-saml/__tests__/saml-signing-test-fixtures';
 import { SAML_PREFERENCES_DB_KEY } from '@/modules/sso-saml/constants';
-import { InvalidSamlMetadataError } from '@/modules/sso-saml/errors/invalid-saml-metadata.error';
+import { InvalidSamlMetadataError } from '@/modules/inbound-auth-core/saml/invalid-saml-metadata.error';
 import { SamlService } from '@/modules/sso-saml/saml.service.ee';
 import { toSamlSettings } from '@/modules/sso-saml/saml-trusted-source';
-import { SamlValidator } from '@/modules/sso-saml/saml-validator';
+import { SamlValidator } from '@/modules/inbound-auth-core/saml/saml-validator';
 import { setCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
 
 import { sampleConfig, sampleMetadata } from './sample-metadata';

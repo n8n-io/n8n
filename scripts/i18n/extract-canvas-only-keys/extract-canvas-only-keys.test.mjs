@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
+import { DESIGN_SYSTEM_CATALOG_PATH, loadDesignSystemCatalog } from './design-system-keys.mjs';
 import { extractCanvasOnlyKeys } from './extract-canvas-only-keys.lib.mjs';
 import { run } from './extract-canvas-only-keys.mjs';
 
@@ -575,16 +577,16 @@ describe('linked keys', () => {
 	});
 });
 
-describe('command line', () => {
-	function capture() {
-		const output = { stdout: '', stderr: '' };
-		return {
-			output,
-			stdout: { write: (text) => (output.stdout += text) },
-			stderr: { write: (text) => (output.stderr += text) },
-		};
-	}
+function capture() {
+	const output = { stdout: '', stderr: '' };
+	return {
+		output,
+		stdout: { write: (text) => (output.stdout += text) },
+		stderr: { write: (text) => (output.stderr += text) },
+	};
+}
 
+describe('command line', () => {
 	function fixtureWithWarning() {
 		return createFixture({
 			[APP]: vue({ script: "baseText('a.key');\nbaseText(dynamicKey);" }),
@@ -622,6 +624,31 @@ describe('command line', () => {
 		);
 	});
 
+	it('gives the texts of a group as dotted keys, for a link and for a template literal', () => {
+		const root = createFixture({
+			[APP]: vue({
+				script:
+					"baseText('button.cancel');\nbaseText(`_reusableDynamicText.oauth2.${parameterName}`);",
+			}),
+			'en.json': JSON.stringify({
+				'button.cancel': '@:_reusableBaseText.cancel',
+				_reusableBaseText: { cancel: 'Cancel', unused: 'Unused' },
+				_reusableDynamicText: { oauth2: { clientId: 'Client ID' } },
+			}),
+		});
+		const io = capture();
+
+		const code = run({ argv: [join(root, 'en.json')], root, config: config(), ...io });
+
+		assert.equal(code, 0);
+		assert.deepEqual(Object.entries(JSON.parse(io.output.stdout)), [
+			['button.cancel', '@:_reusableBaseText.cancel'],
+			['_reusableBaseText.cancel', 'Cancel'],
+			['_reusableDynamicText.oauth2.clientId', 'Client ID'],
+		]);
+		assert.equal(io.output.stderr, 'Kept 3 of 4 keys.\n');
+	});
+
 	it('fails with the usage for an unknown option', () => {
 		const io = capture();
 
@@ -642,6 +669,20 @@ describe('command line', () => {
 		assert.match(io.output.stderr, /must contain a JSON object/);
 	});
 
+	it('fails when a value of the input is not a text or an object', () => {
+		const root = createFixture({ 'en.json': JSON.stringify({ group: { 'a.key': 1 } }) });
+		const io = capture();
+
+		const code = run({ argv: [join(root, 'en.json')], root, config: config(), ...io });
+
+		assert.equal(code, 1);
+		assert.equal(io.output.stdout, '');
+		assert.match(
+			io.output.stderr,
+			/en\.json: the value of "group\.a\.key" must be a text or an object\.\n$/,
+		);
+	});
+
 	it('fails with the usage when the input path is missing', () => {
 		const io = capture();
 
@@ -652,5 +693,56 @@ describe('command line', () => {
 			io.output.stderr,
 			/Usage: node scripts\/i18n\/extract-canvas-only-keys\/extract-canvas-only-keys\.mjs \[--warnings\] <en\.json>/,
 		);
+	});
+});
+
+describe('design-system keys', () => {
+	it('adds each design-system key with the designSystem. prefix after the editor keys', () => {
+		const root = createFixture({
+			[APP]: vue({ script: "i18n.baseText('a.key');" }),
+			'en.json': JSON.stringify({ 'a.key': 'A', 'unused.key': 'Unused' }),
+		});
+		const io = capture();
+
+		const code = run({
+			argv: [join(root, 'en.json')],
+			root,
+			config: config(),
+			designSystemCatalog: { 'generic.cancel': 'Cancel', 'tags.showMore': '+{count} more' },
+			...io,
+		});
+
+		assert.equal(code, 0);
+		assert.deepEqual(Object.entries(JSON.parse(io.output.stdout)), [
+			['a.key', 'A'],
+			['designSystem.generic.cancel', 'Cancel'],
+			['designSystem.tags.showMore', '+{count} more'],
+		]);
+		assert.equal(io.output.stderr, 'Kept 1 of 2 keys.\nAdded 2 design-system keys.\n');
+	});
+
+	it('reads the design-system catalog from the TypeScript file', async () => {
+		const root = createFixture({
+			[DESIGN_SYSTEM_CATALOG_PATH]:
+				"import type { N8nLocale } from '../../types';\n\nexport default { 'generic.cancel': 'Cancel' } as N8nLocale;\n",
+		});
+
+		assert.deepEqual(await loadDesignSystemCatalog(root), { 'generic.cancel': 'Cancel' });
+	});
+
+	it('fails when a design-system message is not a text', async () => {
+		const root = createFixture({
+			[DESIGN_SYSTEM_CATALOG_PATH]:
+				"export default { 'tags.showMore': (count: number) => `+${count} more` };\n",
+		});
+
+		await assert.rejects(loadDesignSystemCatalog(root), /"tags.showMore" must be a text/);
+	});
+
+	it('reads the catalog of this checkout, where each message is a text', async () => {
+		const repositoryRoot = fileURLToPath(new URL('../../..', import.meta.url));
+		const catalog = await loadDesignSystemCatalog(repositoryRoot);
+
+		assert.ok(Object.keys(catalog).length > 0);
 	});
 });

@@ -140,10 +140,10 @@ describe('ConnectionDialog', () => {
 		await waitFor(() => expect(emitted().saved).toEqual([[]]));
 		expect(store.verifyModel).toHaveBeenCalledWith({
 			credentialId: 'anthropic-id',
-			modelName: 'claude-opus-5-5',
+			modelName: 'claude-sonnet-5-5',
 		});
 		expect(store.setField).toHaveBeenCalledWith('modelCredentialId', 'anthropic-id');
-		expect(store.setField).toHaveBeenCalledWith('modelName', 'claude-opus-5-5');
+		expect(store.setField).toHaveBeenCalledWith('modelName', 'claude-sonnet-5-5');
 		expect(emitted()['update:open']).toContainEqual([false]);
 	});
 

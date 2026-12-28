@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nButton, N8nIcon, N8nSelect2, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import type { McpToolCategory, McpToolPermission, McpToolPermissions } from '@n8n/api-types';
 
 import { MODAL_CANCEL } from '@/app/constants';
 import { useMessage } from '@/app/composables/useMessage';
 
+import { normalizeMcpToolKeys } from './normalizeMcpToolKeys';
 import PermissionDropdown from './PermissionDropdown.vue';
 import type { McpServerTool, ToolConnectionStatus } from './types';
 
@@ -17,6 +17,8 @@ const props = withDefaults(
 		availableTools: McpServerTool[];
 		modelValue: McpToolPermissions;
 		serverTitle: string;
+		/** Name of the server in the Agent config; enables showing rules saved under `<server>_<tool>`. */
+		serverName?: string;
 		status: ToolConnectionStatus;
 		excludePermissions?: McpToolPermission[];
 	}>(),
@@ -33,14 +35,25 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const message = useMessage();
 const categories = ref({ ...props.modelValue.categories });
-const toolPermissions = ref({ ...props.modelValue.tools });
 const expandedCategories = ref<Partial<Record<McpToolCategory, boolean>>>({});
 
+// Rules saved under the server-prefixed tool name are applied at runtime, so show them on the
+// raw tool row where they can be seen and changed.
+function toDisplayedToolPermissions(tools: McpToolPermissions['tools']) {
+	return normalizeMcpToolKeys(
+		tools ?? {},
+		props.availableTools.map((tool) => tool.id),
+		props.serverName,
+	);
+}
+
+const toolPermissions = ref(toDisplayedToolPermissions(props.modelValue.tools));
+
 watch(
-	() => props.modelValue,
-	(settings) => {
+	() => [props.modelValue, props.availableTools] as const,
+	([settings]) => {
 		categories.value = { ...settings.categories };
-		toolPermissions.value = { ...settings.tools };
+		toolPermissions.value = toDisplayedToolPermissions(settings.tools);
 	},
 	{ deep: true },
 );
@@ -145,8 +158,12 @@ function isPermission(value: unknown): value is McpToolPermission {
 	return value === 'always_allow' || value === 'require_approval' || value === 'blocked';
 }
 
-function onToolChange(toolId: string, category: McpToolCategory, value: unknown) {
-	if (isPermission(value)) updateTool(toolId, category, value);
+function onToolChange(
+	toolId: string,
+	category: McpToolCategory,
+	value: string | number | undefined,
+) {
+	if (typeof value === 'string' && isPermission(value)) updateTool(toolId, category, value);
 }
 
 function hasCategoryOverrides(category: McpToolCategory): boolean {
@@ -218,7 +235,6 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 						<N8nText size="small" color="text-light">{{ group.description }}</N8nText>
 					</div>
 					<PermissionDropdown
-						:class="$style.permissionSelect"
 						:model-value="categories[group.category]"
 						:custom="hasCategoryOverrides(group.category)"
 						:disabled="isCategoryDisabled(group.tools)"
@@ -256,20 +272,15 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 								{{ tool.description }}
 							</N8nText>
 						</div>
-						<N8nSelect
-							:class="$style.permissionSelect"
-							:model-value="toolPermissions[tool.id] ?? categories[group.category]"
-							size="small"
-							:disabled="arePermissionsDisabled"
-							@update:model-value="onToolChange(tool.id, group.category, $event)"
-						>
-							<N8nOption
-								v-for="option in permissionOptions"
-								:key="option.value"
-								:value="option.value"
-								:label="option.label"
+						<div :class="$style.permissionSelect">
+							<N8nSelect2
+								:model-value="toolPermissions[tool.id] ?? categories[group.category]"
+								:items="permissionOptions"
+								size="small"
+								:disabled="arePermissionsDisabled"
+								@update:model-value="onToolChange(tool.id, group.category, $event)"
 							/>
-						</N8nSelect>
+						</div>
 					</div>
 				</div>
 			</div>
@@ -402,7 +413,6 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 }
 
 .permissionSelect {
-	flex: 0 0 auto;
-	width: auto;
+	width: 140px;
 }
 </style>

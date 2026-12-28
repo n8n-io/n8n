@@ -9,7 +9,7 @@ import {
 	type PublishAgentDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService, TelemetryProxy, loginIdOf } from '@n8n/backend-services';
+import { EventService, TelemetryProxy, loginOf } from '@n8n/backend-services';
 import {
 	CredentialsRepository,
 	TransactionRunner,
@@ -25,6 +25,7 @@ import { v4 as uuid } from 'uuid';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { BadRequestError, ConflictError, NotFoundError, UserError } from '@n8n/errors';
+import { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import {
 	KnowledgeFileRepository,
@@ -50,7 +51,6 @@ import {
 	type AgentMutationTelemetryContext,
 } from './agent-modification-telemetry.service';
 import { AgentPolicyService } from './agent-policy.service';
-import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentSetupCompletionService } from './agent-setup-completion.service';
 import { AgentUpdateBroadcaster } from './agent-update-broadcaster';
 import { AgentValidationService } from './agent-validation.service';
@@ -151,7 +151,6 @@ export class AgentPublishService {
 		private readonly logger: Logger,
 		private readonly agentRepository: AgentRepository,
 		private readonly agentHistoryRepository: AgentHistoryRepository,
-		private readonly runtimeCacheService: AgentRuntimeCacheService,
 		private readonly agentValidationService: AgentValidationService,
 		private readonly credentialsService: CredentialsService,
 		private readonly telemetry: TelemetryProxy,
@@ -169,6 +168,7 @@ export class AgentPublishService {
 		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly credentialsRepository: CredentialsRepository,
+		private readonly knowledgeStorageUsage: KnowledgeStorageUsageService,
 	) {}
 
 	/** `pushRef`: push connection of the tab that made the change; excluded from the `agentUpdated` broadcast. */
@@ -232,8 +232,6 @@ export class AgentPublishService {
 		this.eventService.emit('agent-saved', { agentId });
 		this.agentUpdateBroadcaster.notify({ projectId, agentId, source: emitter.by }, pushRef);
 
-		this.runtimeCacheService.clearRuntimes(agentId);
-
 		this.trackPublished(
 			agent,
 			projectId,
@@ -276,6 +274,8 @@ export class AgentPublishService {
 			});
 		}
 
+		await this.assertWithinKnowledgeStorageLimit(agent.id);
+
 		const credentialProvider = new AgentsCredentialProvider(
 			this.credentialsService,
 			projectId,
@@ -295,6 +295,12 @@ export class AgentPublishService {
 		requireValidValidation(validation);
 		await this.assertChannelsStartable(agent, projectId);
 		return validation;
+	}
+
+	/** Knowledge is not versioned, so a republish of an older version counts the files that the agent has now. */
+	private async assertWithinKnowledgeStorageLimit(agentId: string): Promise<void> {
+		if (!this.knowledgeAvailabilityService.isModuleActive()) return;
+		await this.knowledgeStorageUsage.assertAgentNotOverLimit(agentId, {});
 	}
 
 	/**
@@ -341,8 +347,6 @@ export class AgentPublishService {
 		this.eventService.emit('agent-saved', { agentId });
 		this.agentUpdateBroadcaster.notify({ projectId, agentId, source: by }, pushRef);
 
-		this.runtimeCacheService.clearRuntimes(agentId);
-
 		this.trackUnpublished(agentId, projectId, user, by);
 
 		await this.reconcilePublishedServices(agentId);
@@ -372,6 +376,13 @@ export class AgentPublishService {
 		}
 		// A concurrent unpublication makes unpublishAgent skip the archive write.
 		if (!current.isArchived) await this.setArchived(agentId, projectId, true, pushRef, by);
+
+		const { AgentWakeupTimerService } = await import('./scheduling/agent-wakeup-timer.service.js');
+		await Container.get(AgentWakeupTimerService)
+			.cancelAllForAgent(agentId)
+			.catch((error) =>
+				this.logger.warn('Failed to cancel wakeup timers on archive', { agentId, error }),
+			);
 
 		this.reportArchived(agentId, projectId, user, ctx);
 		return await getAgentOrThrow(this.agentRepository, agentId, projectId);
@@ -410,7 +421,7 @@ export class AgentPublishService {
 			user,
 			agentId,
 			projectId,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_ARCHIVED_AGENT, {
 			agent_id: agentId,
@@ -437,7 +448,7 @@ export class AgentPublishService {
 			user,
 			agentId,
 			projectId,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_UNARCHIVED_AGENT, {
 			agent_id: agentId,
@@ -458,7 +469,6 @@ export class AgentPublishService {
 		if (!(await this.agentRepository.setArchived(agentId, isArchived))) {
 			throw new ConflictError('Agent was modified concurrently; please retry');
 		}
-		this.runtimeCacheService.clearRuntimes(agentId);
 		this.agentUpdateBroadcaster.notify({ projectId, agentId, source: by }, pushRef);
 	}
 
@@ -918,6 +928,20 @@ export class AgentPublishService {
 		await Container.get(AgentTaskService)
 			.requestReconcile(agentId)
 			.catch((error) => this.logger.warn('Failed to reconcile agent tasks', { agentId, error }));
+
+		if (!current?.activeVersionId) {
+			const { AgentWakeupTimerService } = await import(
+				'./scheduling/agent-wakeup-timer.service.js'
+			);
+			await Container.get(AgentWakeupTimerService)
+				.cancelAllForAgent(agentId, { publishedOnly: true })
+				.catch((error) =>
+					this.logger.warn('Failed to cancel published wakeup timers on unpublish', {
+						agentId,
+						error,
+					}),
+				);
+		}
 	}
 
 	private async commitUnpublication(

@@ -1,5 +1,20 @@
+const mockState = vi.hoisted(() => ({ inTest: true }));
+
+vi.mock('@n8n/backend-common', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/backend-common')>();
+	return {
+		...actual,
+		get inTest() {
+			return mockState.inTest;
+		},
+	};
+});
+
+vi.unmock('@sentry/node');
+
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
+import type { ErrorRequestHandler } from 'express';
 import type { ErrorReporter } from 'n8n-core';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -19,6 +34,7 @@ describe('TaskBrokerServer', () => {
 		authController?: TaskBrokerAuthController;
 		logger?: Logger;
 		port?: number;
+		sentryDsn?: string;
 		errorReporter?: MockProxy<ErrorReporter>;
 	}) => {
 		const authController = overrides?.authController ?? mock<TaskBrokerAuthController>();
@@ -35,7 +51,7 @@ describe('TaskBrokerServer', () => {
 					listenAddress: '127.0.0.1',
 				},
 				endpoints: { health: '/health' },
-				sentry: { backendDsn: '' },
+				sentry: { backendDsn: overrides?.sentryDsn ?? '' },
 			}),
 			authController,
 			taskBrokerWsServer,
@@ -394,5 +410,45 @@ describe('TaskBrokerServer', () => {
 				expect(socket.destroy).toHaveBeenCalled();
 			});
 		});
+	});
+
+	describe('Sentry Express error handler', () => {
+		let server: TaskBrokerServer | undefined;
+
+		const dsn = 'https://key@sentry.io/1';
+
+		afterEach(async () => {
+			mockState.inTest = true;
+			await server?.stop();
+			server = undefined;
+		});
+
+		it.each([
+			{ sentryDsn: dsn, inTest: false, captured: true },
+			{ sentryDsn: '', inTest: false, captured: false },
+			{ sentryDsn: dsn, inTest: true, captured: false },
+		])(
+			'handles a middleware failure with DSN "$sentryDsn" and inTest=$inTest',
+			async ({ sentryDsn, inTest, captured }) => {
+				mockState.inTest = inTest;
+				({ server } = createServer({ sentryDsn }));
+				await server.start();
+
+				let sentryCaptured: boolean | undefined;
+				const observe: ErrorRequestHandler = (error, _req, res, next) => {
+					sentryCaptured = 'sentry' in res;
+					next(error);
+				};
+				server.app.use(observe);
+
+				await request(`http://127.0.0.1:${server.port}`)
+					.post('/runners/auth')
+					.set('Content-Encoding', 'gzip')
+					.set('Content-Type', 'application/json')
+					.send('not-valid-gzip-bytes')
+					.expect(500);
+				expect(sentryCaptured).toBe(captured);
+			},
+		);
 	});
 });

@@ -6,6 +6,9 @@ export default defineConfig({
 	format: ['cjs', 'esm'],
 	clean: true,
 	dts: true,
+	deps: {
+		neverBundle: ['@n8n/telemetry'],
+	},
 	sourcemap: true,
 	hash: false,
 });

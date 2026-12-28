@@ -14,6 +14,9 @@ class GoldCaseTable extends BaseRepository<AgentGoldCase> {
 
 export type GoldCaseRow = AgentGoldCase;
 
+/** Keeps one `IN` list below the bound-parameter limit of SQLite. */
+const THREAD_BATCH_SIZE = 500;
+
 export interface GoldCaseInput {
 	agentId: string;
 	threadId: string;
@@ -53,6 +56,24 @@ export class GoldCaseRepository {
 			.find(AgentGoldCase, { where: { agentId }, order: { createdAt: 'ASC', id: 'ASC' } });
 	}
 
+	/** The stored goal of each of these sessions of the agent. A session with no goal has no entry. */
+	async findGoalsByThreads(
+		agentId: string,
+		threadIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Map<string, string>> {
+		const goals = new Map<string, string>();
+		const manager = this.table.managerFor(ctx);
+		for (let start = 0; start < threadIds.length; start += THREAD_BATCH_SIZE) {
+			const rows = await manager.find(AgentGoldCase, {
+				select: { threadId: true, goal: true },
+				where: { agentId, threadId: In(threadIds.slice(start, start + THREAD_BATCH_SIZE)) },
+			});
+			for (const { threadId, goal } of rows) if (goal) goals.set(threadId, goal);
+		}
+		return goals;
+	}
+
 	/** Only rows of this agent: an id of another agent is ignored. */
 	async findByIds(
 		agentId: string,
@@ -72,6 +93,20 @@ export class GoldCaseRepository {
 		ctx: OperationContext = {},
 	): Promise<GoldCaseRow | null> {
 		return await this.table.managerFor(ctx).findOneBy(AgentGoldCase, { agentId, threadId });
+	}
+
+	/** The sessions of the list that a gold case of the agent reads. */
+	async findThreadIds(
+		agentId: string,
+		threadIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Set<string>> {
+		if (threadIds.length === 0) return new Set();
+		const rows = await this.table.managerFor(ctx).find(AgentGoldCase, {
+			where: { agentId, threadId: In(threadIds) },
+			select: ['threadId'],
+		});
+		return new Set(rows.map(({ threadId }) => threadId));
 	}
 
 	async remove(agentId: string, threadId: string, ctx: OperationContext = {}): Promise<void> {

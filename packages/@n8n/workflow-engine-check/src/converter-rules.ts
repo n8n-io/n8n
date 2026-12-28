@@ -7,8 +7,8 @@ import {
 	type INode,
 } from 'n8n-workflow';
 
-import { makeReason } from './reason';
-import type { EngineV2Reason, EngineV2ReasonCode } from './types';
+import { finalReason, temporaryReason } from './reason';
+import type { EngineV2Reason } from './types';
 
 const SPLIT_IN_BATCHES_NODE_TYPE = 'n8n-nodes-base.splitInBatches';
 const SUPPORTED_SPLIT_IN_BATCHES_VERSION = 3;
@@ -16,7 +16,7 @@ const DEFAULT_BATCH_SIZE = 1;
 
 /**
  * Mirrors the node-level refusals of `V1WorkflowConverter` in
- * `@n8n/node-engine-compatibility`, plus the Execute Sub-workflow refusals that engine v2
+ * `@n8n/node-engine-compatibility` for the nodes the trigger reaches, plus the Execute Sub-workflow refusals that engine v2
  * makes at run time (`sub-workflow-calls.ts`). The node rules skip disabled nodes. Unlike
  * the converter, they report every refusal, not only the first.
  */
@@ -190,22 +190,4 @@ function findSubWorkflowReasons(node: INode): EngineV2Reason[] {
 		);
 	}
 	return reasons;
-}
-
-function temporaryReason(node: INode, code: EngineV2ReasonCode, cause: string): EngineV2Reason {
-	return makeReason({
-		code,
-		kind: 'temporary',
-		node,
-		problem: `Engine v2 cannot run the "${node.name}" node yet, because ${cause}.`,
-	});
-}
-
-function finalReason(
-	node: INode,
-	code: EngineV2ReasonCode,
-	kind: 'permanent' | 'invalid',
-	problem: string,
-): EngineV2Reason {
-	return makeReason({ code, kind, node, problem });
 }

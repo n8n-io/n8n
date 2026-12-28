@@ -3,6 +3,7 @@ import { aiClientFetch, getProxyAgent } from '@n8n/ai-utilities';
 import type { ISupplyDataFunctions } from 'n8n-workflow';
 
 import type { RefreshingTokenSource } from '../oauth2-token-provider';
+import { getOpenAiClientIdentity, withoutHostEnvHeaders } from '../host-env-guard';
 import { createDatabricksAuthFetch } from './auth-fetch';
 import { assertHttpsHost, gatewayBaseUrl } from './constants';
 import { wrapDatabricksErrorFetch } from './error-handling';
@@ -29,11 +30,13 @@ export function createDatabricksGatewayConfig(
 	const { fetch: authFetch, tokenSource } = createDatabricksAuthFetch(ctx, credential, {
 		endpointUrl: baseURL,
 		egressFilter,
-		baseFetch: aiClientFetch,
+		// The auth fetch sets the credential's own Authorization header before this one runs
+		baseFetch: withoutHostEnvHeaders(aiClientFetch),
 	});
 
 	const configuration: ClientOptions = {
 		baseURL,
+		...getOpenAiClientIdentity(),
 		fetch: wrapDatabricksErrorFetch(authFetch),
 		fetchOptions: {
 			dispatcher: getProxyAgent(

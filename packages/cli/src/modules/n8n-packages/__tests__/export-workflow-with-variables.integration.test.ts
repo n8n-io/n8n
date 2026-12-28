@@ -1,16 +1,18 @@
 import { EventService } from '@n8n/backend-services';
 import {
 	createTeamProject,
+	linkUserToProject,
 	shareWorkflowWithUsers,
 	testDb,
 	testModules,
 } from '@n8n/backend-test-utils';
-import { generateNanoId, ProjectRepository, VariablesRepository } from '@n8n/db';
+import { ProjectRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { jsonParse } from 'n8n-workflow';
 
 import { VariablesService } from '@/environments.ee/variables/variables.service.ee';
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
+import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember, createOwner } from '@test-integration/db/users';
 import { createProjectVariable, createVariable } from '@test-integration/db/variables';
 
@@ -155,25 +157,21 @@ describe('workflow package export — with variables', () => {
 		expect(variableFiles(entries)).toHaveLength(1);
 	});
 
-	it('does not fall back to global when an inaccessible project variable shadows it in a personal project', async () => {
+	it('does not fall back to global when a project variable the user cannot list shadows it', async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Project A', owner);
+		// The member may export the project's workflows, but not list its variables.
 		const member = await createMember();
-		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
-			member.id,
-		);
-		await createVariable('API_URL', 'https://global.example.com');
-		// An admin can plant a project-scoped variable in any project, including
-		// personal ones — runtime would shadow the global even though the member
-		// cannot list project variables for their personal project.
-		await Container.get(VariablesRepository).save({
-			id: generateNanoId(),
-			key: 'API_URL',
-			value: 'https://shadow.example.com',
-			project: personalProject,
+		const role = await createCustomRoleWithScopeSlugs(['workflow:read', 'workflow:export'], {
+			roleType: 'project',
 		});
-		await Container.get(VariablesService).updateCache();
+		await linkUserToProject(member, project, role.slug);
+		await createVariable('API_URL', 'https://global.example.com');
+		// At runtime the project variable shadows the global one.
+		await createProjectVariable('API_URL', 'https://shadow.example.com', project);
 		const workflow = await buildWorkflowReferencingVariables({
-			name: 'Personal workflow with shadowed var',
-			project: personalProject,
+			name: 'Workflow with shadowed var',
+			project,
 			variableNames: ['API_URL'],
 		});
 

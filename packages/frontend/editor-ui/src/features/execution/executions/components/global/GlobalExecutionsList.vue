@@ -317,7 +317,7 @@ async function retryOriginalExecution(execution: ExecutionSummary) {
 async function retryExecution(execution: ExecutionSummary, loadWorkflow?: boolean) {
 	try {
 		const retriedExecution = await executionsStore.retryExecution(execution.id, loadWorkflow);
-		const retryMessage = executionRetryMessage(retriedExecution.status);
+		const retryMessage = executionRetryMessage(retriedExecution);
 
 		if (retryMessage) {
 			toast.showMessage(retryMessage);
@@ -466,6 +466,7 @@ const goToUpgrade = () => {
 							<th>
 								{{ i18n.baseText('executionsList.startedAt') }}
 							</th>
+							<th>{{ i18n.baseText('executionsList.runBy') }}</th>
 							<th>
 								{{ i18n.baseText('executionsList.runTime') }}
 							</th>
@@ -502,13 +503,13 @@ const goToUpgrade = () => {
 						/>
 						<template v-if="isInitialLoad && executionsStore.loading && !executions.length">
 							<tr v-for="item in executionsStore.itemsPerPage" :key="item">
-								<td v-for="col in 9" :key="col">
+								<td v-for="col in 10" :key="col">
 									<ElSkeletonItem />
 								</td>
 							</tr>
 						</template>
 						<tr>
-							<td colspan="9" style="text-align: center">
+							<td colspan="10" style="text-align: center">
 								<template v-if="!executions.length">
 									<span data-test-id="execution-list-empty">
 										{{ i18n.baseText('executionsList.empty') }}

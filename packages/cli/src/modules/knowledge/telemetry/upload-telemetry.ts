@@ -1,5 +1,6 @@
 import { ForbiddenError, NotFoundError } from '@n8n/errors';
 
+import { KnowledgeStorageLimitError } from '../files/knowledge-storage-limit.error';
 import {
 	KnowledgeUploadError,
 	type KnowledgeUploadFailureReason,
@@ -30,5 +31,8 @@ export function uploadFailureReason(
 	error: unknown,
 ): KnowledgeUploadFailureReason | 'unknown' | undefined {
 	if (error instanceof NotFoundError || error instanceof ForbiddenError) return undefined;
-	return error instanceof KnowledgeUploadError ? error.reason : 'unknown';
+	if (error instanceof KnowledgeUploadError || error instanceof KnowledgeStorageLimitError) {
+		return error.reason;
+	}
+	return 'unknown';
 }

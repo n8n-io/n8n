@@ -9,6 +9,7 @@ import type { IUser } from '@n8n/rest-api-client/api/users';
 import { useFoldersStore } from '@/features/core/folders/folders.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { useInsightsStore } from '@n8n/frontend-module-insights';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
@@ -78,6 +79,16 @@ const router = createRouter({
 	routes: [
 		{
 			path: '/:projectId?',
+			component: { template: '<div></div>' },
+		},
+		{
+			path: '/home/workflows',
+			name: VIEWS.WORKFLOWS,
+			component: { template: '<div></div>' },
+		},
+		{
+			path: '/shared/workflows',
+			name: VIEWS.SHARED_WORKFLOWS,
 			component: { template: '<div></div>' },
 		},
 		{
@@ -168,6 +179,7 @@ describe('WorkflowsView', () => {
 
 		it('with the archived hint when all workflows are archived', async () => {
 			foldersStore.totalWorkflowCount = 3;
+			foldersStore.workflowsCountLoaded = true;
 			foldersStore.fetchTotalWorkflowsAndFoldersCount.mockResolvedValue(3);
 
 			const { getByTestId } = renderComponent({ pinia });
@@ -226,47 +238,46 @@ describe('WorkflowsView', () => {
 		});
 	});
 
-	describe('fetch workflow options', () => {
-		it('should not fetch folders for overview page', async () => {
-			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
+	it.each([
+		{ page: 'Overview', routeName: VIEWS.WORKFLOWS, shared: false },
+		{ page: 'Shared with you', routeName: VIEWS.SHARED_WORKFLOWS, shared: true },
+	])(
+		'loads workflows without folders and shows the correct header on $page',
+		async ({ routeName, shared }) => {
+			const { useProjectPages: useActualProjectPages } = await vi.importActual<
+				typeof import('@/features/collaboration/projects/composables/useProjectPages')
+			>('@/features/collaboration/projects/composables/useProjectPages');
+
+			await router.push({ name: routeName });
 			settingsStore.isFoldersFeatureEnabled = true;
-			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(true);
-			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+			mockedStore(useInsightsStore).isSummaryEnabled = true;
 
-			renderComponent({ pinia });
-			await waitAllPromises();
+			await vi.mocked(useProjectPages).withImplementation(useActualProjectPages, async () => {
+				const { queryByTestId } = renderComponent({ pinia });
+				await waitAllPromises();
 
-			expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
-				expect.any(String),
-				expect.any(Number),
-				expect.any(Number),
-				expect.any(String),
-				expect.any(Object),
-				false,
-				expect.any(Boolean),
-			);
-		});
-
-		it('should send proper API parameters for "Shared with you" page', async () => {
-			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
-			settingsStore.isFoldersFeatureEnabled = true;
-			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
-			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
-
-			renderComponent({ pinia });
-			await waitAllPromises();
-
-			expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
-				expect.any(String),
-				expect.any(Number),
-				expect.any(Number),
-				expect.any(String),
-				expect.any(Object),
-				false, // No folders
-				true, // onlySharedWithMe = true
-			);
-		});
-	});
+				if (shared) {
+					expect(queryByTestId('insights-summary-tabs')).not.toBeInTheDocument();
+				} else {
+					expect(queryByTestId('insights-summary-tabs')).toBeVisible();
+				}
+				expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
+					undefined,
+					expect.any(Number),
+					expect.any(Number),
+					expect.any(String),
+					expect.any(Object),
+					false,
+					shared,
+				);
+				expect(foldersStore.fetchTotalWorkflowsAndFoldersCount).toHaveBeenCalledWith(
+					undefined,
+					undefined,
+					shared,
+				);
+			});
+		},
+	);
 
 	describe('filters', () => {
 		it('should set tag filter based on query parameters and not filter by parent folder', async () => {
@@ -536,6 +547,78 @@ describe('WorkflowsView', () => {
 				expect(queryByTestId('wont-execute-callout')).not.toBeInTheDocument();
 			});
 
+			it('should name in the callout only the causes that the list contains', async () => {
+				await router.replace({
+					query: { executionBlockedBy: 'restrictedNode,restrictedCredential,missingCredential' },
+				});
+				workflowsListStore.executionBlockedCounts = {
+					restrictedNode: 0,
+					restrictedCredential: 0,
+					missingCredential: 8,
+				};
+
+				const { getByTestId } = renderComponent({ pinia });
+				await waitAllPromises();
+
+				expect(getByTestId('wont-execute-callout')).toHaveTextContent(
+					"8 workflows won't execute: missing credential",
+				);
+			});
+
+			it('should keep the causes of the latest fetch when an older fetch ends last', async () => {
+				const query = { executionBlockedBy: 'restrictedNode,missingCredential' };
+				await router.replace({ path: '/project-1/folders/folder-1', query });
+				let endOlderFetch = () => {};
+				workflowsListStore.fetchWorkflowsPage.mockImplementationOnce(
+					async () =>
+						await new Promise((resolve) => {
+							endOlderFetch = () => {
+								workflowsListStore.executionBlockedCounts = {
+									restrictedNode: 8,
+									missingCredential: 0,
+								};
+								resolve([]);
+							};
+						}),
+				);
+				workflowsListStore.fetchWorkflowsPage.mockImplementationOnce(async () => {
+					workflowsListStore.executionBlockedCounts = {
+						restrictedNode: 0,
+						missingCredential: 8,
+					};
+					return [];
+				});
+
+				const { getByTestId } = renderComponent({ pinia });
+				await waitAllPromises();
+				// A folder change fetches the list while the first fetch still runs.
+				await router.replace({ path: '/project-1/folders/folder-2', query });
+				await waitFor(() => expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledTimes(2));
+				await waitAllPromises();
+				endOlderFetch();
+				await waitAllPromises();
+
+				expect(getByTestId('wont-execute-callout')).toHaveTextContent(
+					"8 workflows won't execute: missing credential",
+				);
+			});
+
+			it('should keep the "may be hidden" tip hidden while the filtered list reloads', async () => {
+				await router.replace({ query: { executionBlockedBy: 'restrictedNode' } });
+				const { getByTestId, queryByTestId } = renderComponent({ pinia });
+				await waitAllPromises();
+				expect(getByTestId('resources-list-filters-applied-info')).not.toBeVisible();
+
+				workflowsListStore.fetchWorkflowsPage.mockImplementationOnce(
+					async () => await new Promise(() => {}),
+				);
+				promotionEventBus.emit('applied', { projectId: 'project-1' });
+				await waitAllPromises();
+
+				expect(queryByTestId('wont-execute-callout')).not.toBeInTheDocument();
+				expect(getByTestId('resources-list-filters-applied-info')).not.toBeVisible();
+			});
+
 			it('should show the count in the callout and clear the filter from it', async () => {
 				await router.replace({ query: { executionBlockedBy: 'restrictedNode' } });
 
@@ -598,6 +681,7 @@ describe('WorkflowsView', () => {
 
 		it('should show archived only hint', async () => {
 			foldersStore.totalWorkflowCount = 1;
+			foldersStore.workflowsCountLoaded = true;
 			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
 			const { getByTestId } = renderComponent({ pinia });
 			await waitAllPromises();

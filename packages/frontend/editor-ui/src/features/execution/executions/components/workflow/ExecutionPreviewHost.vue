@@ -1,5 +1,8 @@
 <script lang="ts" setup>
 import { computed, nextTick, onMounted, onUnmounted, provide, watch } from 'vue';
+import { hasPolicyRefusalMarker } from 'n8n-workflow';
+import { POLICY_VIOLATION_KIND, POLICY_VIOLATION_SUBJECT_TYPE } from '@n8n/api-types';
+import { getPolicyViolations } from '@n8n/frontend-module-type-availability-policies';
 import { useI18n } from '@n8n/i18n';
 import { N8nIcon, N8nSpinner, N8nText } from '@n8n/design-system';
 import NodeView from '@/app/views/NodeView.vue';
@@ -44,6 +47,29 @@ const preview = useExecutionPreviewDocument({
 });
 provide(WorkflowDocumentStoreKey, preview.documentStore);
 
+// A run that a policy refused names the types it was blocked for. Every other restricted type
+// is a restriction of the current policy that the run may never have met.
+const pastRun = computed(() => {
+	// A parent run keeps the violations of a refused sub-workflow, without the marker.
+	const error = preview.execution.value?.data?.resultData.error;
+	const violations = hasPolicyRefusalMarker(error) ? (getPolicyViolations(error) ?? []) : [];
+	const subjectsOf = (kind: string, subjectType: string) =>
+		violations
+			.filter((violation) => violation.kind === kind && violation.subjectType === subjectType)
+			.flatMap(({ subject }) => (subject ? [subject] : []));
+
+	return {
+		blockedNodeTypes: subjectsOf(
+			POLICY_VIOLATION_KIND.nodeTypeUnavailable,
+			POLICY_VIOLATION_SUBJECT_TYPE.nodeType,
+		),
+		blockedCredentialTypes: subjectsOf(
+			POLICY_VIOLATION_KIND.credentialTypeUnavailable,
+			POLICY_VIOLATION_SUBJECT_TYPE.credentialType,
+		),
+	};
+});
+
 // The preview canvas can render next to another canvas (the editor kept alive
 // behind the executions tab, or the Assistant artifact behind a dialog). Its own
 // bus keeps preview-only events, such as the fit on load, from reaching that
@@ -64,6 +90,7 @@ provide(
 		executionErrorToasts: false,
 		// Keep groups collapsed but surface the ones that contain a failed node.
 		expandGroups: 'errored',
+		pastRun: pastRun.value,
 	})),
 );
 

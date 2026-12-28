@@ -1,7 +1,5 @@
 import { PROMOTION_BRANCH_PREFIX } from '@n8n/api-types';
 
-import { MANIFEST_FILE } from '@/modules/n8n-packages';
-
 export { PROMOTION_BRANCH_PREFIX };
 
 /** Comment embedded in generated SSH keys (visible when added as a deploy key). */
@@ -16,9 +14,6 @@ export const GIT_DEFAULT_COMMIT_EMAIL = 'n8n@example.com';
  * at the root untouched, and scopes cleanup to a single directory.
  */
 export const PACKAGE_SUBFOLDER = 'n8n';
-
-/** The repository path of the package manifest. */
-export const PACKAGE_MANIFEST_PATH = `${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`;
 
 // Timeouts that bound how long a stalled Git operation can hang. Transport-level
 // limits (SSH, HTTP) fire first based on real network inactivity; the process

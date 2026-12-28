@@ -12,6 +12,7 @@ import {
 import type {
 	CanvasConnectionPort,
 	CanvasElementPortWithRenderData,
+	CanvasNode,
 	CanvasNodeData,
 	CanvasNodeEventBusEvents,
 	CanvasEventBusEvents,
@@ -24,8 +25,8 @@ import { useNodeConnections } from '@/app/composables/useNodeConnections';
 import { CanvasNodeKey } from '@/app/constants';
 import { injectCanvasRenderData } from '@/features/workflows/canvas/canvas.utils';
 import type { CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
-import type { NodeProps, XYPosition } from '@vue-flow/core';
-import { Position } from '@vue-flow/core';
+import type { NodeProps, XYPosition } from '@xyflow/vue';
+import { Handle, Position } from '@xyflow/vue';
 import { useCanvas } from '../../../composables/useCanvas';
 import {
 	createCanvasConnectionHandleString,
@@ -37,8 +38,10 @@ import isEqual from 'lodash/isEqual';
 import CanvasNodeTrigger from './render-types/parts/CanvasNodeTrigger.vue';
 import { CONFIGURATION_NODE_RADIUS, GRID_SIZE } from '@/app/utils/nodeViewUtils';
 import { getAgentNodeHandleOffsetCss } from '@/features/agents/utils/agentNode';
+import { isValidNodeConnectionType } from '@/app/utils/typeGuards';
+import { canvasConnectionModes } from '@/features/workflows/canvas/canvas.types';
 
-type Props = NodeProps<CanvasNodeData> & {
+type Props = NodeProps<CanvasNode> & {
 	readOnly?: boolean;
 	menuReadOnly?: boolean;
 	canExecute?: boolean;
@@ -249,6 +252,33 @@ const nonMainOutputsMappingFn = createEndpointMappingFn({
 });
 
 /**
+ * Vue Flow 2 draws an edge only between two handles. Vue Flow 1 also drew the edge of a port that
+ * the node does not have, for example on a node of an unknown type, to the top or from the bottom
+ * of the node. Each such port with a connection gets a handle without a width there.
+ */
+const HANDLE_WITHOUT_PORT = {
+	[CanvasConnectionMode.Input]: { type: 'target', position: Position.Top },
+	[CanvasConnectionMode.Output]: { type: 'source', position: Position.Bottom },
+} as const;
+
+const handlesWithoutPort = computed(() => {
+	const portHandleIds = new Set(
+		[...mappedInputs.value, ...mappedOutputs.value].map(({ handleId }) => handleId),
+	);
+
+	return canvasConnectionModes.flatMap((mode) =>
+		Object.entries(connections.value[mode]).flatMap(([type, connectionsByIndex]) =>
+			connectionsByIndex.flatMap((portConnections, index) => {
+				if (!portConnections?.length || !isValidNodeConnectionType(type)) return [];
+
+				const id = createCanvasConnectionHandleString({ mode, type, index });
+				return portHandleIds.has(id) ? [] : [{ id, ...HANDLE_WITHOUT_PORT[mode] }];
+			}),
+		),
+	);
+});
+
+/**
  * Events
  */
 
@@ -413,6 +443,14 @@ onBeforeUnmount(() => {
 			/>
 		</template>
 
+		<Handle
+			v-for="handle in handlesWithoutPort"
+			v-bind="handle"
+			:key="handle.id"
+			:is-connectable="false"
+			:class="$style.handleWithoutPort"
+		/>
+
 		<template v-if="slots.toolbar">
 			<slot name="toolbar" :inputs="mainInputs" :outputs="mainOutputs" :data="data" />
 		</template>
@@ -484,5 +522,18 @@ onBeforeUnmount(() => {
 	left: 50%;
 	transform: translateX(-50%);
 	z-index: 1;
+}
+
+.handleWithoutPort {
+	// Vue Flow snaps a new connection to the centre of the nearest handle, also when the handle
+	// cannot connect. The edge ends at the end of this handle that is on the node. This height
+	// keeps the centre further from the node than the distance at which Vue Flow looks for handles.
+	$height-beyond-snap-distance: 10000px;
+
+	width: 0;
+	height: $height-beyond-snap-distance;
+	min-width: 0;
+	border: 0;
+	transform: none;
 }
 </style>

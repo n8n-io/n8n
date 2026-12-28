@@ -16,30 +16,74 @@ on:
         description: 'Commit to compare with: the base branch tip, the first parent of ref.'
         required: true
         type: string
+    # `ci-pull-requests.yml` writes the PR comment from these. They are empty when
+    # the render job stopped before it compared the screenshots.
+    outputs:
+      changed:
+        description: 'Number of changed screenshots.'
+        value: ${{ jobs.render.outputs.changed }}
+      new:
+        description: 'Number of new screenshots.'
+        value: ${{ jobs.render.outputs.new }}
+      errors:
+        description: 'Number of errors.'
+        value: ${{ jobs.render.outputs.errors }}
+      artifact-id:
+        description: 'ID of the `visual-test-diffs` artifact. Empty when there is nothing to show.'
+        value: ${{ jobs.render.outputs.artifact-id }}
+      report-id:
+        description: 'ID of the `visual-test-report.html` artifact. Empty when there is no report.'
+        value: ${{ jobs.render.outputs.report-id }}
 
 permissions: {}
 
 jobs:
-  # Runs PR code (the Vite config and the stories), so its token can only read
-  # the repository contents.
+  # Runs PR code (the Vite config and the stories), so its token can only read:
+  # the repository contents, and with `actions: read` the stored baseline.
   render:
     name: Render screenshots
     runs-on: blacksmith-4vcpu-bmi-n8n
     timeout-minutes: 30
     permissions:
       contents: read
+      actions: read
     outputs:
       changed: ${{ steps.compare.outputs.changed }}
       new: ${{ steps.compare.outputs.new }}
       errors: ${{ steps.compare.outputs.errors }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      report-id: ${{ steps.upload-report.outputs.artifact-id }}
     steps:
       - name: Checkout
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.ref }}
           # The merge commit and its parents, so the base renders from the same clone.
           fetch-depth: 2
           persist-credentials: false
+
+      # The stored `master` baseline for the base's visual inputs
+      # (`test-visual-baseline.yml`). It only saves time: on any error in the
+      # lookup or the download, `compare-visual.mjs` renders the base.
+      - name: Find the stored baseline
+        id: baseline
+        uses: ./.github/actions/run-workflow-script
+        env:
+          BASE_REF: ${{ inputs.base-ref }}
+        with:
+          script: .github/scripts/visual/find-visual-baseline.mjs
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download the stored baseline
+        id: download
+        if: fromJSON(steps.baseline.outputs.result).runId != ''
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ${{ fromJSON(steps.baseline.outputs.result).key }}
+          path: ${{ runner.temp }}/visual-references
+          run-id: ${{ fromJSON(steps.baseline.outputs.result).runId }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-nodejs
@@ -55,17 +99,46 @@ jobs:
       - name: Compare screenshots
         id: compare
         env:
+          # Use each checkout’s pinned pnpm to read its frozen lockfile.
+          PNPM_CONFIG_PM_ON_FAIL: download
           BASE_REF: ${{ inputs.base-ref }}
+          BASELINE_RUN_ID: ${{ fromJSON(steps.baseline.outputs.result).runId }}
+          BASELINE_DOWNLOAD: ${{ steps.download.outcome }}
           REFERENCE_DIR: ${{ runner.temp }}/visual-references
           DIFF_ARTIFACT_DIR: ${{ runner.temp }}/visual-test-diffs
         run: node .github/scripts/visual/compare-visual.mjs
 
       - name: Upload diff images
+        id: upload
         if: steps.compare.outputs.changed != '0' || steps.compare.outputs.new != '0' || steps.compare.outputs.errors != '0'
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: visual-test-diffs
           path: ${{ runner.temp }}/visual-test-diffs
+          if-no-files-found: error
+          retention-days: 14
+
+      # One page with the images, which the PR comment links to. The report only
+      # helps the reader, so a problem here does not fail the job.
+      - name: Write the report
+        id: report
+        if: steps.compare.outputs.changed != '0' || steps.compare.outputs.new != '0'
+        continue-on-error: true
+        env:
+          DIFF_ARTIFACT_DIR: ${{ runner.temp }}/visual-test-diffs
+          REPORT_FILE: ${{ runner.temp }}/visual-test-report.html
+        run: node .github/scripts/visual/visual-report.mjs
+
+      # Not zipped, so GitHub shows the page in the browser. The file name is then
+      # the artifact name.
+      - name: Upload the report
+        id: upload-report
+        if: steps.report.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          path: ${{ runner.temp }}/visual-test-report.html
+          archive: false
           if-no-files-found: error
           retention-days: 14
 

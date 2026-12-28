@@ -6,11 +6,13 @@ import z from 'zod';
 
 import { makeGetNodeTypeForGrouping } from '@/workflow-helpers';
 
+import { rememberToolError } from '../../mcp-tool-error-reason';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
 import { getSdkReferenceHint } from '../workflow-validation.utils';
 import { buildInvalidAiToolSourceErrorResponse } from './connection-structure-check';
 import { CODE_BUILDER_VALIDATE_TOOL, MAX_WORKFLOW_CODE_LENGTH } from './constants';
+import { createHttpCredentialCheck, type ReadCredential } from './http-credential-warnings';
 import { validateScheduleTriggerIntervals } from './schedule-trigger-validation';
 
 const buildInputSchema = (maxWorkflowCodeLength: number) =>
@@ -60,6 +62,7 @@ export const createValidateWorkflowCodeTool = (
 	telemetry: TelemetryProxy,
 	nodeTypes: INodeTypes,
 	maxWorkflowCodeLength: number = MAX_WORKFLOW_CODE_LENGTH,
+	readCredential?: ReadCredential,
 ): ToolDefinition<ValidateWorkflowCodeInputSchema> => ({
 	name: CODE_BUILDER_VALIDATE_TOOL.toolName,
 	config: {
@@ -138,6 +141,8 @@ export const createValidateWorkflowCodeTool = (
 				}
 			}
 
+			const checkCredentials = createHttpCredentialCheck(readCredential);
+			result.warnings.push(...(await checkCredentials(result.workflow.nodes)));
 			telemetryPayload.results = {
 				success: true,
 				data: {
@@ -178,11 +183,14 @@ export const createValidateWorkflowCodeTool = (
 				...(hint ? { hint } : {}),
 			};
 
-			return {
-				content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
-				structuredContent: output,
-				isError: true,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+					structuredContent: output,
+					isError: true,
+				},
+				error,
+			);
 		}
 	},
 });

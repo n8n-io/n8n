@@ -11,6 +11,7 @@ import {
 	type INodeTypeDescription,
 } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
+import { z as z4 } from 'zod';
 import { z } from 'zod/v3';
 
 import { validateNodeToolConfigs } from '@/modules/agents/utils/node-tool-validation';
@@ -138,22 +139,45 @@ describe('NodeToolAdapter.check', () => {
 	});
 
 	it.each([
-		"={{ $fromAI('url', 'The URL', 'string') }}",
-		"={{ 'https://api.example.com/' + $json.path }}",
-	])('refuses an HTTP Request URL with an expression: %s', async (url) => {
+		{ url: "={{ $fromAI('url', 'The URL', 'string') }}" },
+		{ url: "={{ 'https://api.example.com/' + $json.path }}" },
+		{ baseUrl: "={{ $fromAI('baseUrl', 'The base URL', 'string') }}" },
+		{ baseUrl: "={{ 'https://api.example.com/' + $json.host }}" },
+	])('refuses an HTTP Request URL or baseUrl with an expression: %o', async (nodeParameters) => {
 		const { adapter } = setup(
 			nodeType({ name: 'httpRequestTool' }),
 			'n8n-nodes-base.httpRequestTool',
 		);
 		const node = slackNode({
 			nodeType: 'n8n-nodes-base.httpRequestTool',
-			nodeParameters: { url },
+			nodeParameters,
 			credentials: {},
 		});
 
 		await expect(adapter.check(USER, PROJECT_ID, node)).resolves.toEqual({
 			ok: false,
 			message: 'The URL of an HTTP Request tool must be a fixed value.',
+		});
+	});
+
+	it('accepts an HTTP Request tool with a fixed baseUrl and dynamic $fromAI path', async () => {
+		const { adapter } = setup(
+			nodeType({ name: 'httpRequestTool', description: 'Makes an HTTP request.' }),
+			'n8n-nodes-base.httpRequestTool',
+		);
+		const node = slackNode({
+			nodeType: 'n8n-nodes-base.httpRequestTool',
+			nodeTypeVersion: 4.6,
+			nodeParameters: {
+				baseUrl: 'https://api.example.com',
+				path: "=/v1/items/{{ $fromAI('id', 'Item ID', 'string') }}",
+			},
+			credentials: {},
+		});
+
+		await expect(adapter.check(USER, PROJECT_ID, node)).resolves.toEqual({
+			ok: true,
+			description: 'Makes an HTTP request.',
 		});
 	});
 
@@ -411,6 +435,22 @@ describe('NodeToolAdapter.inputSchema', () => {
 			additionalProperties: false,
 		});
 	});
+
+	it('closes the schema of a native tool node that has a zod 4 schema', async () => {
+		const native = nodeType({ name: 'toolWikipedia', description: 'Search Wikipedia' });
+		native.supplyData = vi.fn();
+		const { adapter, executor } = setup(native, '@n8n/n8n-nodes-langchain.toolWikipedia');
+		const node = slackNode({
+			nodeType: '@n8n/n8n-nodes-langchain.toolWikipedia',
+			nodeParameters: {},
+			credentials: {},
+		});
+		executor.introspectSupplyDataToolSchema.mockResolvedValue(z4.object({ query: z4.string() }));
+
+		await expect(adapter.inputSchema(PROJECT_ID, node)).resolves.toMatchObject({
+			additionalProperties: false,
+		});
+	});
 });
 
 describe('NodeToolAdapter.run', () => {
@@ -441,6 +481,30 @@ describe('NodeToolAdapter.run', () => {
 				projectId: PROJECT_ID,
 			}),
 		);
+	});
+
+	it.each([
+		['read', { resource: 'message', operation: 'read' }],
+		['={{ $json.secret }}', { resource: 'message' }],
+	])('returns only a fixed operation for the trace: %s', async (operation, nodeAction) => {
+		const { adapter, executor } = setup(
+			nodeType({
+				properties: ['resource', 'operation'].map((name) => ({
+					displayName: name,
+					name,
+					type: 'options',
+					options: [],
+					default: '',
+				})),
+			}),
+		);
+		executor.executeInline.mockResolvedValue(success({ ok: true }));
+		const node = slackNode({ nodeParameters: { resource: 'message', operation } });
+
+		const run = await adapter.run(PROJECT_ID, node, {}, { ...OPTIONS, collectTrace: true });
+
+		expect(run).toMatchObject({ status: 'success' });
+		expect('nodeAction' in run && run.nodeAction).toEqual(nodeAction);
 	});
 
 	it('refuses an input that does not match the declared inputs, and runs nothing', async () => {

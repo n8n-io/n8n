@@ -100,9 +100,8 @@ const typeIntoUnitInput = async (input: HTMLElement, value: string) => {
 };
 
 const selectProtocol = async (optionLabel: string) => {
-	const select = screen.getByTestId('otel-exporter-protocol');
-	await userEvent.click(select.querySelector('input')!);
-	await userEvent.click(await screen.findByText(optionLabel));
+	await userEvent.click(screen.getByTestId('otel-exporter-protocol'));
+	await userEvent.click(await screen.findByRole('option', { name: optionLabel }));
 };
 
 // ── tests ─────────────────────────────────────────────────────────────────────
@@ -605,9 +604,9 @@ describe('SettingsOpenTelemetryView', () => {
 		const { getByTestId } = render();
 		await waitFor(() => expect(getByTestId('otel-exporter-protocol')).toBeInTheDocument());
 
-		const input = getByTestId('otel-exporter-protocol').querySelector('input');
-		expect(input).toHaveValue('gRPC');
-		expect(input).toHaveAttribute('aria-label', 'Protocol');
+		const select = getByTestId('otel-exporter-protocol');
+		expect(select).toHaveTextContent('gRPC');
+		expect(select).toHaveAttribute('aria-label', 'Protocol');
 	});
 
 	it('hides the trace path row and shows gRPC endpoint copy when the protocol is gRPC', async () => {
@@ -674,7 +673,7 @@ describe('SettingsOpenTelemetryView', () => {
 		const { getByTestId } = render();
 		await waitFor(() => expect(getByTestId('otel-exporter-protocol')).toBeInTheDocument());
 
-		expect(getByTestId('otel-exporter-protocol').querySelector('input')).toBeDisabled();
+		expect(getByTestId('otel-exporter-protocol')).toHaveAttribute('data-disabled');
 	});
 
 	it('disables the sample rate when the sampler from OTEL_TRACES_SAMPLER does not use it', async () => {

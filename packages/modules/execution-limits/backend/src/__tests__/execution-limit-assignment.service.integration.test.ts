@@ -123,6 +123,7 @@ describe('ExecutionLimitAssignmentService', () => {
 			const shared = { projectId: null, scope: null, updatedBy: USER_ID };
 			const values = (name: string, periodUnit: string, maxExecutions: number | null) => ({
 				name,
+				description: null,
 				periodUnit,
 				maxExecutions,
 			});
@@ -451,13 +452,13 @@ describe('ExecutionLimitAssignmentService', () => {
 							action: 'assigned',
 							policyId: a,
 							before: null,
-							after: values('A', 10),
+							after: { ...values('A', 10), description: null },
 						},
 						{
 							...ofScope(scope),
 							action: 'unassigned',
 							policyId: a,
-							before: values('A', 10),
+							before: { ...values('A', 10), description: null },
 							after: null,
 						},
 						{
@@ -465,7 +466,7 @@ describe('ExecutionLimitAssignmentService', () => {
 							action: 'assigned',
 							policyId: b,
 							before: null,
-							after: values('B', 20),
+							after: { ...values('B', 20), description: null },
 						},
 					]);
 				},
@@ -483,7 +484,7 @@ describe('ExecutionLimitAssignmentService', () => {
 						action: 'assigned',
 						policyId: a,
 						before: null,
-						after: values('A', 10),
+						after: { ...values('A', 10), description: null },
 					},
 				]);
 			});
@@ -500,7 +501,7 @@ describe('ExecutionLimitAssignmentService', () => {
 						...ofScope('newProjects'),
 						action: 'unassigned',
 						policyId: a,
-						before: values('A', 10),
+						before: { ...values('A', 10), description: null },
 						after: null,
 					},
 				]);
@@ -583,16 +584,22 @@ describe('ExecutionLimitAssignmentService', () => {
 					action: 'created',
 					policyId: id,
 					before: null,
-					after: policy('Free tier', 10),
+					after: { ...policy('Free tier', 10), description: null },
 				},
 				{
 					...shared,
 					action: 'updated',
 					policyId: id,
-					before: policy('Free tier', 10),
-					after: policy('Free tier', 20),
+					before: { ...policy('Free tier', 10), description: null },
+					after: { ...policy('Free tier', 20), description: null },
 				},
-				{ ...shared, action: 'created', policyId: copyId, before: null, after: policy('Copy', 20) },
+				{
+					...shared,
+					action: 'created',
+					policyId: copyId,
+					before: null,
+					after: { ...policy('Copy', 20), description: null },
+				},
 				{
 					...ofProject,
 					action: 'assigned',
@@ -614,20 +621,20 @@ describe('ExecutionLimitAssignmentService', () => {
 					action: 'assigned',
 					policyId: id,
 					before: null,
-					after: policy('Free tier', 20),
+					after: { ...policy('Free tier', 20), description: null },
 				},
 				{
 					...ofScope,
 					action: 'unassigned',
 					policyId: id,
-					before: policy('Free tier', 20),
+					before: { ...policy('Free tier', 20), description: null },
 					after: null,
 				},
 				{
 					...shared,
 					action: 'deleted',
 					policyId: id,
-					before: policy('Free tier', 20),
+					before: { ...policy('Free tier', 20), description: null },
 					after: null,
 				},
 			]);
@@ -674,7 +681,13 @@ describe('ExecutionLimitAssignmentService', () => {
 
 			await expect(
 				assignmentService.assignPolicyToProjects(policyId, [project.id], ACTOR),
-			).resolves.toEqual({ id: policyId, name: 'Named', periodUnit: 'week', maxExecutions: 3 });
+			).resolves.toEqual({
+				id: policyId,
+				name: 'Named',
+				description: null,
+				periodUnit: 'week',
+				maxExecutions: 3,
+			});
 		});
 
 		it('gives the policy to each project', async () => {
@@ -867,6 +880,7 @@ describe('ExecutionLimitAssignmentService', () => {
 			expect(await findPolicyRow(policyId)).toEqual({
 				id: policyId,
 				name: null,
+				description: null,
 				...limits,
 			});
 		});
@@ -1422,12 +1436,19 @@ describe('ExecutionLimitAssignmentService', () => {
 			expect(await scopePolicy()).toEqual([]);
 		});
 
-		it('returns the id and name of the policy it assigns', async () => {
-			const policyId = await insertPolicy({ name: 'Standard' });
+		it('returns the id, name, period and maximum of the policy it assigns', async () => {
+			const policyId = await insertPolicy({
+				name: 'Standard',
+				periodUnit: 'week',
+				maxExecutions: 7,
+			});
 
 			expect(await assignmentService.assignPolicyToScope(policyId, 'newProjects', ACTOR)).toEqual({
 				id: policyId,
 				name: 'Standard',
+				description: null,
+				periodUnit: 'week',
+				maxExecutions: 7,
 			});
 		});
 
@@ -1447,14 +1468,21 @@ describe('ExecutionLimitAssignmentService', () => {
 			expect(await scopePolicy()).toEqual([]);
 		});
 
-		it('reads the id and name of the scope policy, and null when the scope has none', async () => {
-			const policyId = await insertPolicy({ name: 'Standard' });
+		it('reads the scope policy with its period and maximum, and null when the scope has none', async () => {
+			const policyId = await insertPolicy({
+				name: 'Standard',
+				periodUnit: 'day',
+				maxExecutions: null,
+			});
 
 			expect(await assignmentService.getScopePolicy('newProjects')).toBeNull();
 			await assignmentService.assignPolicyToScope(policyId, 'newProjects', ACTOR);
 			expect(await assignmentService.getScopePolicy('newProjects')).toEqual({
 				id: policyId,
 				name: 'Standard',
+				description: null,
+				periodUnit: 'day',
+				maxExecutions: null,
 			});
 		});
 

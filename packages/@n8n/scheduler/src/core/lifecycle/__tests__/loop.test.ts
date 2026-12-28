@@ -139,6 +139,84 @@ describe('Loop', () => {
 		await loop.stop();
 	});
 
+	it('runNow runs one pass at a time, merges calls made meanwhile, and never runs before start or after stop', async () => {
+		const { pass, finish } = hangingPass();
+		const { loop } = makeLoop(pass);
+
+		loop.runNow();
+		expect(pass).not.toHaveBeenCalled();
+
+		loop.start();
+		loop.runNow();
+		expect(pass).toHaveBeenCalledTimes(1);
+
+		// The calls made while the pass runs merge into one more pass when it ends.
+		loop.runNow();
+		loop.runNow();
+		expect(pass).toHaveBeenCalledTimes(1);
+		finish(0);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(pass).toHaveBeenCalledTimes(2);
+		finish(1);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(pass).toHaveBeenCalledTimes(2);
+
+		const stopping = loop.stop();
+		loop.runNow();
+		await stopping;
+		expect(pass).toHaveBeenCalledTimes(2);
+	});
+
+	it('runNow runs one pass at a time in concurrent mode too', async () => {
+		const { pass, finish } = hangingPass();
+		const { loop } = makeLoop(pass, [], { concurrency: 'concurrent', maxConcurrent: 10 });
+
+		loop.start();
+		for (let i = 0; i < 20; i++) loop.runNow();
+		expect(pass).toHaveBeenCalledTimes(1);
+
+		finish(0);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(pass).toHaveBeenCalledTimes(2);
+
+		finish(1);
+		await loop.stop();
+	});
+
+	it('runNow while busy runs no more pass once the loop is stopped', async () => {
+		const { pass, finish } = hangingPass();
+		const { loop } = makeLoop(pass);
+
+		loop.start();
+		loop.runNow();
+		loop.runNow();
+		const stopping = loop.stop();
+		finish();
+		await stopping;
+		await vi.advanceTimersByTimeAsync(0);
+		expect(pass).toHaveBeenCalledTimes(1);
+	});
+
+	it('a runNow pass takes no tick slot, so ticks run and are dropped as before', async () => {
+		const { pass, finish } = hangingPass();
+		const { loop, onSkippedTick } = makeLoop(pass);
+
+		loop.start();
+		loop.runNow();
+		// The 5000 tick runs beside the runNow pass.
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(pass).toHaveBeenCalledTimes(2);
+		expect(onSkippedTick).not.toHaveBeenCalled();
+
+		// The tick pass outlasts the interval: the 15000 tick is dropped.
+		await vi.advanceTimersByTimeAsync(INTERVAL_MS);
+		expect(onSkippedTick).toHaveBeenCalledWith({ inFlight: 1, limit: 1 });
+
+		finish(0);
+		finish(1);
+		await loop.stop();
+	});
+
 	it('caps overlapping passes at maxConcurrent and drops the excess tick', async () => {
 		const { pass, finish } = hangingPass();
 		const { loop, onSkippedTick } = makeLoop(pass, [], {

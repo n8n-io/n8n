@@ -1,4 +1,9 @@
-import type { INodeCredentials, ModelUsageNodeContext } from 'n8n-workflow';
+import type {
+	INodeCredentials,
+	ModelUsageNodeContext,
+	ModelUsageNodeRecord,
+	ModelUsageNodeSink,
+} from 'n8n-workflow';
 
 import {
 	createModelUsageRecord,
@@ -14,6 +19,7 @@ import {
 	type ModelCallContext,
 	type ModelUsage,
 	type ModelUsageRecord,
+	type ModelUsageSink,
 } from '..';
 
 const FINISHED_AT = new Date('2026-12-10T10:00:00.000Z');
@@ -117,6 +123,7 @@ describe('model-usage', () => {
 				usage({
 					inputTokens: Number.NaN,
 					outputTokens: 2.6,
+					reasoningTokens: 1.4,
 					cacheReadTokens: -1,
 					cacheWriteTokens: Number.POSITIVE_INFINITY,
 				}),
@@ -125,6 +132,7 @@ describe('model-usage', () => {
 			expect(records[0]).toMatchObject({
 				inputTokens: 0,
 				outputTokens: 3,
+				reasoningTokens: 1,
 				cacheReadTokens: 0,
 				cacheWriteTokens: 0,
 			});
@@ -290,6 +298,12 @@ describe('model-usage', () => {
 			expectTypeOf<ModelUsageNodeContext>().toExtend<ModelCallContext>();
 		});
 
+		it('keeps the record and the sink of n8n-workflow the same as its own', () => {
+			// n8n-workflow keeps its own copy, so nodes can report without this package.
+			expectTypeOf<ModelUsageNodeRecord>().toEqualTypeOf<ModelUsageRecord>();
+			expectTypeOf<ModelUsageSink>().toExtend<ModelUsageNodeSink>();
+		});
+
 		it('adds fields to the current scope, so later reports carry them', async () => {
 			useCollectingSink();
 
@@ -381,6 +395,9 @@ describe('model-usage', () => {
 			['azureOpenAiApi', 'azure-openai'],
 			['moonshotApi', 'moonshotai'],
 			['deepSeekApi', 'deepseek'],
+			// Both nodes use the OpenAI client, so LangChain would name `openai`.
+			['databricksOAuth2Api', 'databricks'],
+			['customModelEndpointApi', 'custom-endpoint'],
 			['httpHeaderAuth', undefined],
 			['toString', undefined],
 			[undefined, undefined],
@@ -403,6 +420,15 @@ describe('model-usage', () => {
 			expect(credentialFromNode(openAiAndHeader)).toEqual({ id: 'cred-openai' });
 		});
 
+		it('picks the only credential of a node without a model credential, such as Bedrock or Vertex', () => {
+			expect(credentialFromNode({ aws: { id: 'cred-aws', name: 'AWS' } })).toEqual({
+				id: 'cred-aws',
+			});
+			expect(credentialFromNode({ googleApi: { id: 'cred-google', name: 'Google' } })).toEqual({
+				id: 'cred-google',
+			});
+		});
+
 		it('leaves the credential out when the choice is not clear', () => {
 			const twoModelCredentials: INodeCredentials = {
 				openAiApi: { id: 'cred-openai', name: 'OpenAI' },
@@ -412,6 +438,13 @@ describe('model-usage', () => {
 			expect(credentialFromNode(twoModelCredentials)).toBeUndefined();
 			expect(credentialFromNode(openAiAndHeader, 'toString')).toBeUndefined();
 			expect(credentialFromNode(undefined)).toBeUndefined();
+			// Two credentials and none of them a model credential.
+			expect(
+				credentialFromNode({
+					aws: { id: 'cred-aws', name: 'AWS' },
+					httpHeaderAuth: { id: 'cred-header', name: 'Header' },
+				}),
+			).toBeUndefined();
 		});
 
 		it('marks a slot that Gateway credits pay for, without an ID', () => {

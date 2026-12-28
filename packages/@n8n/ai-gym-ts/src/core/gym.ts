@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import {
+	authProblem,
 	manifestOf,
 	type ProviderDefinition,
 	type ProviderService,
@@ -84,6 +85,13 @@ export class ServiceRegistry implements TenantServices {
 				if (this.bySlug.has(declared.slug)) {
 					throw new Error(`The Gym has two services with the slug ${declared.slug}.`);
 				}
+				// Check the sign-in type here, so a bad declaration stops the Gym before a request.
+				const problem = authProblem(declared.auth);
+				if (problem !== undefined) {
+					throw new Error(
+						`The service ${declared.slug} of the provider ${provider.id} ${problem}.`,
+					);
+				}
 				this.bySlug.set(declared.slug, { provider, declared });
 				for (const pattern of declared.hosts) {
 					const host = pattern.toLowerCase();
@@ -95,6 +103,7 @@ export class ServiceRegistry implements TenantServices {
 					else index.set(key, [declared.slug]);
 				}
 			}
+			checkMcpServers(provider);
 		}
 		const lengths = new Set([...this.bySuffix.keys()].map((suffix) => suffix.length));
 		this.suffixLengths.push(...[...lengths].sort((a, b) => b - a));
@@ -217,6 +226,27 @@ export class ServiceRegistry implements TenantServices {
 			this.seeds.set(service.slug, template);
 		}
 		return template;
+	}
+}
+
+/** Each MCP server of a provider must be on an exact host of one of its own services. */
+function checkMcpServers(provider: ProviderDefinition): void {
+	for (const [url, slug] of Object.entries(provider.n8n.mcpServers ?? {})) {
+		const service = provider.services.find((declared) => declared.slug === slug);
+		let host: string | undefined;
+		try {
+			const parsed = new URL(url);
+			// The router matches the host name without the port.
+			if (parsed.protocol === 'https:' || parsed.protocol === 'http:') host = parsed.hostname;
+		} catch {
+			host = undefined;
+		}
+		const hosts = service?.hosts.map((pattern) => pattern.toLowerCase()) ?? [];
+		if (!host || !hosts.includes(host)) {
+			throw new Error(
+				`The MCP server ${url} of the provider ${provider.id} is not on a host of its service ${slug}.`,
+			);
+		}
 	}
 }
 

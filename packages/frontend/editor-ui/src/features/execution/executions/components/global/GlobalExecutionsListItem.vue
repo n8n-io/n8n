@@ -8,6 +8,9 @@ import type { PermissionsRecord } from '@n8n/permissions';
 import { checkExhaustive } from '@/app/utils/typeGuards';
 import type { DropdownMenuItemProps, IconColor } from '@n8n/design-system';
 import type { ExecutionStatus, ExecutionSummary } from 'n8n-workflow';
+import type { ExecutionRunBy as RunBy } from '@n8n/api-types';
+import ExecutionRunBy from '@/features/execution/executions/components/ExecutionRunBy.vue';
+import { executionStarter } from '@/features/execution/executions/executionStarter';
 import { isIndefiniteWait } from 'n8n-workflow';
 import { computed, ref, useCssModule } from 'vue';
 import { N8nSpinner, type IconName } from '@n8n/design-system';
@@ -44,7 +47,7 @@ const emit = defineEmits<{
 
 const props = withDefaults(
 	defineProps<{
-		execution: ExecutionSummary;
+		execution: ExecutionSummary & { runBy?: RunBy };
 		selected?: boolean;
 		workflowName?: string;
 		workflowPermissions: PermissionsRecord['workflow'];
@@ -69,6 +72,8 @@ const executionHelpers = useExecutionHelpers();
 const settingsStore = useSettingsStore();
 
 const engine = computed(() => getExecutionEngine(props.execution.id));
+// The account that started the execution, else its source, for the "Started by" column.
+const starter = computed(() => executionStarter(props.execution.runBy, props.execution.mode));
 const engineTooltip = computed(() =>
 	locale.baseText('executionsList.engine.tooltip', { interpolate: { engine: engine.value } }),
 );
@@ -324,6 +329,9 @@ async function handleActionItemClick(commandData: Command) {
 		</td>
 		<td>
 			{{ formattedStartedAtDate }}
+		</td>
+		<td data-test-id="execution-run-by">
+			<ExecutionRunBy v-if="starter" :run-by="starter" variant="name" />
 		</td>
 		<td data-test-id="execution-time">
 			<template v-if="formattedStoppedAtDate">

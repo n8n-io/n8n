@@ -27,12 +27,22 @@ instance runs. A different version gives a different list.
 ## Output
 
 - **stdout**: a JSON object with each key to translate and its English text, in the order of
-  `en.json`. Use it as the base of `ui.json` in a language folder. Translate the values. Do not
-  change the keys.
-- **stderr**: the number of keys in the output and in the input.
+  `en.json`. After these keys, the object has all the texts of the design system, such as
+  buttons, dialogs and form messages, with the `designSystem.` prefix. Use the object as the base
+  of `ui.json` in a language folder. Translate the values. Do not change the keys.
+- **stderr**: the number of keys in the output and in the input, and the number of design-system
+  keys.
 
 The English values keep the message syntax of the editor, for example `{count}` placeholders,
 `|` plural forms and `@:key` links. Keep this syntax in your translations.
+
+`en.json` has some groups of shared texts, such as `_reusableBaseText`. The output gives each text
+of a group as one key with dots, for example `_reusableBaseText.cancel`. You can use this key as it
+is in your `ui.json`.
+
+The script reads the design-system texts from
+`packages/frontend/@n8n/design-system/src/locale/lang/en.ts`. It does not find which of these
+texts a user can see, so the output has all of them.
 
 ## Limits
 
@@ -88,5 +98,5 @@ Each warning gives the file and the line of the source code. The warning
 ## Tests
 
 ```bash
-node --test scripts/i18n/extract-canvas-only-keys/*.test.mjs
+node --test scripts/i18n/extract-canvas-only-keys/*.test.mjs scripts/i18n/shared/*.test.mjs
 ```

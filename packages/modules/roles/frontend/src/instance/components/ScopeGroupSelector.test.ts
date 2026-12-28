@@ -29,6 +29,7 @@ describe('ScopeGroupSelector', () => {
 	beforeEach(() => {
 		createTestingPinia({ stubActions: false });
 		useSettingsStore().settings.activeModules = ['apps', 'mcp-servers'];
+		useSettingsStore().moduleSettings['custom-fields'] = { enabled: true };
 		customMcpServersEnabled.mockReturnValue(true);
 	});
 
@@ -79,6 +80,13 @@ describe('ScopeGroupSelector', () => {
 
 		expect(getByTestId('scope-option-mcpServer-view')).toBeInTheDocument();
 		expect(getByTestId('scope-option-mcpServer-manage')).toBeInTheDocument();
+	});
+
+	it('hides custom field options when the flag is off', () => {
+		useSettingsStore().moduleSettings['custom-fields'] = { enabled: false };
+		const { container } = renderComponent(ScopeGroupSelector, { props: { modelValue: [] } });
+
+		expect(container.querySelector('[data-test-id^="scope-option-customField-"]')).toBeNull();
 	});
 
 	it('hides App options when the module is inactive', () => {
@@ -613,6 +621,26 @@ describe('ScopeGroupSelector', () => {
 			expect(manageProjectRoles.getAttribute('aria-checked')).toBe('true');
 			expect(manageProjectRoles.hasAttribute('disabled')).toBe(true);
 		});
+	});
+
+	it('renders settings options with "Limits manage" before "Manage"', () => {
+		const { container } = renderComponent(ScopeGroupSelector, { props: { modelValue: [] } });
+		const settingsOptionIds = Array.from(
+			container.querySelectorAll('[data-test-id^="scope-option-settings-"]'),
+		).map((el) => el.getAttribute('data-test-id'));
+
+		expect(settingsOptionIds).toEqual([
+			'scope-option-settings-mcp-use',
+			'scope-option-settings-mcp-manage',
+			'scope-option-settings-aiassistant-use',
+			'scope-option-settings-aiassistant-manage',
+			'scope-option-settings-limits-manage',
+			'scope-option-settings-manage',
+		]);
+		expect(settingsOptionIds.indexOf('scope-option-settings-limits-manage')).toBeLessThan(
+			settingsOptionIds.indexOf('scope-option-settings-manage'),
+		);
+		expect(settingsOptionIds.at(-1)).toBe('scope-option-settings-manage');
 	});
 
 	describe('system roles', () => {

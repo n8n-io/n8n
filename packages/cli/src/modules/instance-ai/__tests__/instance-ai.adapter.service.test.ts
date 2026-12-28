@@ -2560,6 +2560,22 @@ describe('createNodeAdapter', () => {
 			vi.restoreAllMocks();
 		});
 
+		it('leaves Gateway credits actions out of node discovery but resolves saved ones', async () => {
+			const action = {
+				...gatedNodes[1],
+				name: '@n8n/mcp-registry.n8nConnectReadWebPage',
+				displayName: 'Read web page',
+				gatewayAction: 'active' as const,
+			};
+			const { nodeService } = createNodeAdapterServiceForTests([action]);
+
+			expect(await nodeService.listSearchable()).toEqual([]);
+			expect(await nodeService.listAvailable()).toEqual([]);
+			expect(await nodeService.getDescription(action.name)).toMatchObject({
+				displayName: action.displayName,
+			});
+		});
+
 		it('keeps project restrictions out of the shared node catalog', async () => {
 			const { service, mockUser } = createNodeAdapterServiceForTests(gatedNodes);
 			const restricted = service.createContext(mockUser, { projectId: 'restricted' }).nodeService;
@@ -2609,6 +2625,30 @@ describe('createNodeAdapter', () => {
 					displayName: 'Edit Fields',
 					reason: 'Blocked by a project policy',
 				},
+			]);
+		});
+
+		// Discovery never offers an action, so a block on it must not show as a restricted node.
+		it('omits blocked Gateway credits actions from restricted nodes', async () => {
+			const action = {
+				...gatedNodes[1],
+				name: '@n8n/mcp-registry.n8nConnectSearchTheWeb',
+				displayName: 'Search the web',
+				gatewayAction: 'active' as const,
+			};
+			const { nodeService } = createNodeAdapterServiceForTests([...gatedNodes, action]);
+			vi.spyOn(
+				Container.get(RestrictedNodeTypesProviderProxy),
+				'getNodeTypeRestrictions',
+			).mockResolvedValue(
+				new Map([
+					['n8n-nodes-base.set', 'Blocked by a project policy'],
+					[action.name, 'Blocked by an instance policy'],
+				]),
+			);
+
+			expect((await nodeService.listRestrictedNodes?.())?.map((n) => n.name)).toEqual([
+				'n8n-nodes-base.set',
 			]);
 		});
 
@@ -6699,6 +6739,28 @@ describe('createExecutionAdapter run()', () => {
 		expect(runData.callerAwaitsOutcome).toBe('completion');
 	});
 
+	it('records the user who asked for a trigger-mode run as its starter', async () => {
+		const { adapter, mockWorkflowRunner } = createRunAdapterForTests({
+			id: 'wf-1',
+			nodes: [
+				{
+					id: 'n1',
+					name: 'Schedule',
+					type: 'n8n-nodes-base.scheduleTrigger',
+					typeVersion: 1,
+					position: [0, 0],
+				},
+			],
+			connections: {},
+		});
+
+		await adapter.run('wf-1');
+
+		const runData = mockWorkflowRunner.run.mock.calls[0][0];
+		expect(runData.executionMode).toBe('trigger');
+		expect(runData.triggerUserId).toBe('user-1');
+	});
+
 	it('still applies overrides when the workflow has no settings', async () => {
 		const { adapter, mockWorkflowRunner } = createRunAdapterForTests({
 			id: 'wf-1',
@@ -9668,6 +9730,12 @@ describe('resolveExperimentGates', () => {
 		});
 	});
 
+	it.each(['variant', 'control', undefined])('gates Gateway actions for %s', async (variant) => {
+		stubContainer(variant ? { '171_gateway_credits_adoption_nudges': variant } : {});
+		const gates = await createAdapter().resolveExperimentGates(user);
+		expect(gates.gatewayActionsEnabled).toBe(variant === 'variant' ? true : undefined);
+	});
+
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	it.each([
 		['variant', true],
@@ -10247,7 +10315,12 @@ describe('createContext — builder delegate wiring', () => {
 		const service = createAdapterWithGatewayMock(vi.fn(), { telemetry: { track: vi.fn() } });
 		const builderDelegateAdapter = mockBuilderModuleActive(mock<InstanceAiBuilderDelegate>());
 
-		service.createContext(mockUser, { threadId: 'thread-1', projectId: 'proj-1' });
+		// The turn environment always passes the callback. It returns undefined outside eval.
+		service.createContext(mockUser, {
+			threadId: 'thread-1',
+			projectId: 'proj-1',
+			getCredentialIdAllowlist: () => undefined,
+		});
 
 		const providerFor = builderDelegateAdapter.createDelegate.mock.calls[0][2] as (
 			agentId: string,
@@ -10721,6 +10794,80 @@ describe('createCredentialAdapter', () => {
 		});
 	});
 
+	describe('getCredentialFields', () => {
+		it('marks the fields that hold a secret', async () => {
+			const { credentialService } = createNodeAdapterServiceForTests([], {
+				loadNodesAndCredentials: {
+					getCredential: () => ({
+						type: {
+							name: 'httpHeaderAuth',
+							properties: [
+								{ name: 'name', displayName: 'Name', type: 'string' },
+								{
+									name: 'value',
+									displayName: 'Value',
+									type: 'string',
+									typeOptions: { password: true },
+								},
+							],
+						},
+					}),
+					knownCredentials: { httpHeaderAuth: {} },
+				},
+			});
+
+			expect(await credentialService.getCredentialFields!('httpHeaderAuth')).toEqual([
+				{
+					name: 'name',
+					displayName: 'Name',
+					type: 'string',
+					required: false,
+					description: undefined,
+				},
+				{
+					name: 'value',
+					displayName: 'Value',
+					type: 'string',
+					required: false,
+					description: undefined,
+					password: true,
+				},
+			]);
+		});
+
+		it('marks a json field whose values n8n hides', async () => {
+			const { credentialService } = createNodeAdapterServiceForTests([], {
+				loadNodesAndCredentials: {
+					getCredential: () => ({
+						type: {
+							name: 'httpCustomAuth',
+							properties: [
+								{
+									name: 'json',
+									displayName: 'JSON',
+									type: 'json',
+									typeOptions: { redactJsonLeaves: true },
+								},
+							],
+						},
+					}),
+					knownCredentials: { httpCustomAuth: {} },
+				},
+			});
+
+			expect(await credentialService.getCredentialFields!('httpCustomAuth')).toEqual([
+				{
+					name: 'json',
+					displayName: 'JSON',
+					type: 'json',
+					required: false,
+					description: undefined,
+					redactJsonLeaves: true,
+				},
+			]);
+		});
+	});
+
 	describe('getCredentialFillState', () => {
 		/** An adapter over a credential type declaring `properties` and holding `data`. */
 		const adapterFor = (
@@ -10867,7 +11014,7 @@ describe('createCredentialAdapter', () => {
 			// xAiApi takes its host from the default of the property its test URL names.
 			const types: Record<string, Record<string, unknown>> = {
 				xAiApi: {
-					displayName: 'xAi',
+					displayName: 'xAI',
 					authenticate: { type: 'generic', properties: {} },
 					properties: [{ name: 'url', default: 'https://api.x.ai/v1' }],
 					test: { request: { baseURL: '={{ $credentials.url }}', url: '/models' } },

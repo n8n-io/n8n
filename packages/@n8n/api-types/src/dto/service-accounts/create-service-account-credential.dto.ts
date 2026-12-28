@@ -3,6 +3,12 @@ import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { Z } from '../../zod-class';
 
+/**
+ * The most active credentials a service account can have at the same time: enough to rotate
+ * without downtime. Revoked and expired credentials do not count.
+ */
+export const MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS = 5;
+
 export class CreateServiceAccountCredentialDto extends Z.class({
 	/** Tells the admin which integration uses the credential. */
 	name: z.string().trim().min(1).max(128),

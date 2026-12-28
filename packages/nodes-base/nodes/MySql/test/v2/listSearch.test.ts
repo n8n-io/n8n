@@ -96,8 +96,11 @@ describe('MySQL v2 / listSearch / searchTables', () => {
 		expect(values).toContain('%user%');
 	});
 
-	it('should list the tables of the chosen database', async () => {
-		const { pool, mockFormat, mockQuery } = createMockPool([{ Tables_in_other_db: 'users' }]);
+	it('should list the tables of the chosen database that contain the filter', async () => {
+		const { pool, mockQuery } = createMockPool([
+			{ Tables_in_other_db: 'users' },
+			{ Tables_in_other_db: 'orders' },
+		]);
 		(createPool as Mock).mockResolvedValue(pool);
 
 		const result = await searchTables.call(
@@ -106,8 +109,7 @@ describe('MySQL v2 / listSearch / searchTables', () => {
 		);
 
 		expect(result).toEqual({ results: [{ name: 'users', value: 'users' }] });
-		expect(mockFormat).toHaveBeenCalledWith('SHOW TABLES FROM `other_db` LIKE ?', ['%user%']);
-		expect(mockQuery).toHaveBeenCalledWith('SHOW TABLES FROM `other_db` LIKE %user%');
+		expect(mockQuery).toHaveBeenCalledWith('SHOW TABLES FROM `other_db`');
 	});
 
 	it('should quote a database name with a dot as one identifier', async () => {
@@ -169,16 +171,49 @@ describe('MySQL v2 / listSearch / searchDatabases', () => {
 		mockEnd.mockResolvedValue(undefined);
 	});
 
-	it('should list the databases that match the filter', async () => {
-		const { pool, mockFormat, mockQuery } = createMockPool([{ 'Database (%shop%)': 'shop_eu' }]);
+	it('should list the databases that contain the filter', async () => {
+		const { pool, mockQuery } = createMockPool([
+			{ Database: 'shop_eu' },
+			{ Database: 'crm' },
+			{ Database: 'a\\shop' },
+		]);
 		(createPool as Mock).mockResolvedValue(pool);
 
 		const result = await searchDatabases.call(mockLoadOptionsFunctions(), 'shop');
 
-		expect(result).toEqual({ results: [{ name: 'shop_eu', value: 'shop_eu' }] });
-		expect(mockFormat).toHaveBeenCalledWith('SHOW DATABASES LIKE ?', ['%shop%']);
-		expect(mockQuery).toHaveBeenCalledWith('SHOW DATABASES LIKE %shop%');
+		expect(result).toEqual({
+			results: [
+				{ name: 'shop_eu', value: 'shop_eu' },
+				{ name: 'a\\shop', value: 'a\\shop' },
+			],
+		});
+		expect(mockQuery).toHaveBeenCalledWith('SHOW DATABASES');
 		expect(mockEnd).toHaveBeenCalled();
+	});
+
+	it('should match the filter as plain text', async () => {
+		const { pool } = createMockPool([
+			{ Database: 'a\\b' },
+			{ Database: 'a_b' },
+			{ Database: 'axb' },
+		]);
+		(createPool as Mock).mockResolvedValue(pool);
+
+		expect(await searchDatabases.call(mockLoadOptionsFunctions(), 'a\\b')).toEqual({
+			results: [{ name: 'a\\b', value: 'a\\b' }],
+		});
+		expect(await searchDatabases.call(mockLoadOptionsFunctions(), 'a_')).toEqual({
+			results: [{ name: 'a_b', value: 'a_b' }],
+		});
+	});
+
+	it('should match the filter without regard to case', async () => {
+		const { pool } = createMockPool([{ Database: 'Orders' }, { Database: 'crm' }]);
+		(createPool as Mock).mockResolvedValue(pool);
+
+		expect(await searchDatabases.call(mockLoadOptionsFunctions(), 'oRD')).toEqual({
+			results: [{ name: 'Orders', value: 'Orders' }],
+		});
 	});
 
 	it('should close the pool even when query throws', async () => {

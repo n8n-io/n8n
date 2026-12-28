@@ -959,6 +959,24 @@ describe('DirectoryLoader', () => {
 
 			expect(() => loader.loadNodeFromFile(filePath)).toThrow('Class could not be found');
 		});
+
+		it('should keep the original TypeError when the node module fails to load', () => {
+			const loader = new CustomDirectoryLoader(directory);
+			const filePath = 'dist/BrokenNode/BrokenNode.node.js';
+			const loadError = new TypeError("Cannot read properties of undefined (reading 'cache')");
+
+			vi.spyOn(classLoader, 'loadClassInIsolation').mockImplementationOnce(() => {
+				throw loadError;
+			});
+
+			expect(() => loader.loadNodeFromFile(filePath)).toThrow(
+				expect.objectContaining({
+					message: 'Class could not be found. Please check if the class is named correctly.',
+					description: loadError.message,
+					cause: loadError,
+				}),
+			);
+		});
 	});
 
 	describe('getNode', () => {

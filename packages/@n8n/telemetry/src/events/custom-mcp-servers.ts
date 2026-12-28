@@ -36,7 +36,7 @@ const clientName = z
 	.string()
 	.describe('Name of the AI client from its OAuth registration or initialize handshake');
 const clientBrand = z
-	.enum(['claude', 'cursor', 'vscode', 'openai', 'mistral'])
+	.enum(['claude', 'cursor', 'vscode', 'openai', 'mistral', 'nod', 'werk'])
 	.nullable()
 	.describe('Client brand matched from MCP_CLIENT_BRAND_MATCHERS in @n8n/api-types, or null');
 const clientType = z
@@ -222,9 +222,16 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 					'add_step: step 2 of the add modal, before the tool exists, also when the builder goes back and adds nothing. tool: a draft for a saved tool. Absent in events from before this property',
 				),
 			status: z
-				.enum(['drafted', 'invalid_answer', 'model_failed', 'no_credits', 'not_available'])
+				.enum([
+					'drafted',
+					'invalid_answer',
+					'model_failed',
+					'no_credits',
+					'not_available',
+					'save_failed',
+				])
 				.describe(
-					'drafted: the tool has the new text. invalid_answer: the answer broke the rules. model_failed: the model call failed. no_credits: the person has no Assistant credits left, so no model call ran. not_available: the Assistant cannot write drafts',
+					'drafted: the tool has the new text. invalid_answer: the answer broke the rules. model_failed: the model call failed. no_credits: the person has no Assistant credits left, so no model call ran. not_available: the Assistant cannot write drafts. save_failed: the answer was valid, but n8n could not save or show it',
 				),
 			duration_ms: z
 				.number()
@@ -245,6 +252,11 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			client_brand: clientBrand,
 			client_type: clientType,
 			is_creator: isCreator,
+			target: z
+				.enum(['published', 'preview'])
+				.describe(
+					'The URL that the client connected to. published: the server URL ("Production URL"). preview: the preview URL ("Test URL"), which serves the draft. One client that connects to both URLs fires once for each',
+				),
 		}),
 	},
 	USER_CALLED_CUSTOM_MCP_SERVER_TOOL: {
@@ -259,6 +271,19 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			client_type: clientType,
 			is_creator: isCreator,
 			tool_kind: toolKind,
+			version_number: z
+				.number()
+				.int()
+				.positive()
+				.nullable()
+				.describe(
+					'Number of the published version that answered the call. Null for a call to the preview URL, which serves the draft',
+				),
+			is_preview: z
+				.boolean()
+				.describe(
+					'True when the call came to the preview URL ("Test URL"). Workflow tools then run the saved draft as a manual run, and agent tools call the agent draft',
+				),
 			workflow_trigger: workflowTrigger,
 			status: z
 				.enum(['success', 'error', 'unfinished'])
@@ -297,6 +322,22 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			client_brand: clientBrand,
 			client_type: clientType,
 			skill_id: z.string().describe('ID of the skill that was read'),
+		}),
+	},
+	USER_READ_CUSTOM_MCP_SERVER_FILE: {
+		name: 'User read custom MCP server file',
+		description:
+			'An AI client read a file of a custom MCP server, as a resource or through the read_resource tool. Fires once per read.',
+		properties: z.object({
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+			client_brand: clientBrand,
+			client_type: clientType,
+			file_id: z.string().describe('ID of the file that was read'),
+			via: z
+				.enum(['resource', 'tool'])
+				.describe('How the client read the file: resources/read or the read_resource tool'),
 		}),
 	},
 	CUSTOM_MCP_SERVER_AGENT_RUN_STOPPED: {
@@ -435,6 +476,45 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			...builderSource,
 		}),
 	},
+	USER_PUBLISHED_CUSTOM_MCP_SERVER: {
+		name: 'User published custom MCP server',
+		description:
+			'A builder published the draft of a custom MCP server as its next version. The server URL serves this version from now on.',
+		properties: z.object({
+			server_id: serverId,
+			project_id: z.string().describe('Project ID that owns the custom MCP server'),
+			user_id: userId,
+			version_number: z.number().int().min(1).describe('Number of the published version: 1, 2, 3'),
+			capability_count: z
+				.number()
+				.int()
+				.min(0)
+				.describe('Number of capabilities (tools and skills) of the published version'),
+			changed_capability_count: z
+				.number()
+				.int()
+				.min(0)
+				.describe('Number of capabilities that the publish added, changed, or removed'),
+			first_publish: z.boolean().describe('Whether this is the first publish of the server'),
+			...builderSource,
+		}),
+	},
+	USER_UNPUBLISHED_CUSTOM_MCP_SERVER: {
+		name: 'User unpublished custom MCP server',
+		description:
+			'A builder unpublished a custom MCP server. The server URL no longer serves the published version.',
+		properties: z.object({
+			server_id: serverId,
+			project_id: z.string().describe('Project ID that owns the custom MCP server'),
+			user_id: userId,
+			version_number: z
+				.number()
+				.int()
+				.min(1)
+				.describe('Number of the version the builder unpublished'),
+			...builderSource,
+		}),
+	},
 	USER_DELETED_CUSTOM_MCP_SERVER: {
 		name: 'User deleted custom MCP server',
 		description: 'A builder deleted a custom MCP server.',
@@ -466,6 +546,8 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 					'update_server',
 					'change_url',
 					'delete_server',
+					'publish_server',
+					'unpublish_server',
 					'add_tool',
 					'update_tool',
 					'remove_tool',
@@ -474,7 +556,7 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			error_reason: z
 				.enum(['validation', 'conflict', 'not_found', 'permission', 'unexpected'])
 				.describe(
-					'Error category mapped from the error base class: validation (BadRequestError), conflict (ConflictError), not_found (NotFoundError), permission (ForbiddenError), or unexpected (any other error)',
+					'Error category mapped from the error base class: validation (BadRequestError, or UnprocessableRequestError when a broken tool blocks a publish), conflict (ConflictError), not_found (NotFoundError), permission (ForbiddenError), or unexpected (any other error)',
 				),
 			error_name: z
 				.string()

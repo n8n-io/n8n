@@ -24,9 +24,9 @@ parameters:
         - completed
         - error
         - cancelled
-      description: Status to filter the test runs by.
+      description: Status to filter the test runs by
     required: false
-    description: Status to filter the test runs by.
+    description: Status to filter the test runs by
     name: status
     in: query
 responses:

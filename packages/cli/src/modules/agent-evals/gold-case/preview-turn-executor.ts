@@ -52,9 +52,12 @@ export function createPreviewTurnExecutor(
 		abortSignal?: AbortSignal;
 		/** Runs every turn on this model. The saved agent stays unchanged. */
 		modelOverride?: ModelOverride;
+		/** Runs every turn with this value of the safe testing flag. No turn reads the flag again. */
+		safeTestingEnabled?: boolean;
 	},
 ): ExecuteTurn {
-	const { agentId, projectId, user, sessionId, abortSignal, modelOverride } = input;
+	const { agentId, projectId, user, sessionId, abortSignal, modelOverride, safeTestingEnabled } =
+		input;
 	let firstTurn = true;
 	return async (message) => {
 		const newSession = firstTurn;
@@ -72,6 +75,7 @@ export function createPreviewTurnExecutor(
 				credentialProvider: createAgentCredentialProvider(deps.credentialsService, projectId, user),
 				...(abortSignal ? { abortSignal } : {}),
 				...(modelOverride ? { modelOverride } : {}),
+				...(safeTestingEnabled !== undefined ? { safeTestingEnabled } : {}),
 			});
 			return toOutcome(result);
 		} catch (error) {

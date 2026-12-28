@@ -14,7 +14,7 @@ defineProps<{
 	runAgainLoading?: boolean;
 }>();
 
-const emit = defineEmits<{ 'run-again': []; chat: [] }>();
+const emit = defineEmits<{ 'run-again': []; chat: []; dismiss: [] }>();
 const locale = useI18n();
 </script>
 
@@ -25,15 +25,6 @@ const locale = useI18n();
 			{{ locale.baseText('agents.chat.scheduleTest.notice') }}
 		</N8nText>
 		<div :class="$style.actions">
-			<N8nButton
-				variant="ghost"
-				size="small"
-				data-testid="agent-schedule-test-chat"
-				data-attr="agent-schedule-test-chat"
-				@click="emit('chat')"
-			>
-				{{ locale.baseText('agents.chat.scheduleTest.chat') }}
-			</N8nButton>
 			<AgentValidationTooltip
 				:disabled="!runAgainDisabledReason"
 				:fallback="runAgainDisabledReason ?? ''"
@@ -54,6 +45,24 @@ const locale = useI18n();
 					{{ locale.baseText('agents.chat.scheduleTest.runAgain') }}
 				</N8nButton>
 			</AgentValidationTooltip>
+			<N8nButton
+				variant="ghost"
+				size="small"
+				data-testid="agent-schedule-test-chat"
+				data-attr="agent-schedule-test-chat"
+				@click="emit('chat')"
+			>
+				{{ locale.baseText('agents.chat.scheduleTest.chat') }}
+			</N8nButton>
+			<N8nButton
+				variant="ghost"
+				size="small"
+				data-testid="agent-schedule-test-dismiss"
+				data-attr="agent-schedule-test-dismiss"
+				@click="emit('dismiss')"
+			>
+				{{ locale.baseText('agents.chat.scheduleTest.dismiss') }}
+			</N8nButton>
 		</div>
 	</div>
 </template>
@@ -79,6 +88,7 @@ const locale = useI18n();
 
 .actions {
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--spacing--3xs);
 }
 </style>

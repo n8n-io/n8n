@@ -37,6 +37,8 @@ const api = vi.hoisted(() => ({
 	updatePromotionEnvironment: vi.fn<typeof PromotionsApi.updatePromotionEnvironment>(),
 	connectPromotionCheckout: vi.fn<typeof PromotionsApi.connectPromotionCheckout>(),
 	createPromotionProvider: vi.fn<typeof PromotionsApi.createPromotionProvider>(),
+	fetchPromotionProvider: vi.fn<typeof PromotionsApi.fetchPromotionProvider>(),
+	updatePromotionProvider: vi.fn<typeof PromotionsApi.updatePromotionProvider>(),
 	deleteProviderIfUnused: vi.fn<typeof PromotionsApi.deleteProviderIfUnused>(),
 	fetchPromotionRepositories: vi.fn<typeof PromotionsApi.fetchPromotionRepositories>(),
 	fetchPromotionBranches: vi.fn<typeof PromotionsApi.fetchPromotionBranches>(),
@@ -152,6 +154,35 @@ const fillInput = async (testId: string, value: string) => {
 	await userEvent.type(input, value);
 };
 
+const createGitProvider = async () => {
+	api.createPromotionProvider.mockResolvedValue({
+		provider: { ...gitProvider, id: 'provider-new', config: { schemaVersion: 1 } },
+		publicKey: 'ssh-ed25519 NEW-KEY',
+	});
+	await userEvent.click(await screen.findByRole('button', { name: 'Generic Git' }));
+	await fillInput('promotion-provider-name-input', 'Company Git');
+	await userEvent.click(screen.getByTestId('promotion-provider-save-button'));
+	await userEvent.click(await screen.findByTestId('promotion-provider-done-button'));
+};
+
+const createGitLabProvider = async () => {
+	api.createPromotionProvider.mockResolvedValue({
+		provider: {
+			...gitProvider,
+			id: 'provider-new',
+			type: 'gitlab',
+			authType: 'token',
+			config: { schemaVersion: 1, baseUrl: 'https://gitlab.example.com' },
+		},
+		publicKey: null,
+	});
+	await userEvent.click(await screen.findByRole('button', { name: 'GitLab' }));
+	await fillInput('promotion-provider-name-input', 'Company GitLab');
+	await fillInput('promotion-provider-base-url-input', 'https://gitlab.example.com');
+	await fillInput('promotion-provider-password-input', 'token');
+	await userEvent.click(screen.getByTestId('promotion-provider-save-button'));
+};
+
 describe('PromotionEnvironmentView', () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
@@ -160,9 +191,6 @@ describe('PromotionEnvironmentView', () => {
 		api.fetchPromotionEnvironments.mockResolvedValue([]);
 		api.deleteProviderIfUnused.mockResolvedValue(undefined);
 		getPromotionSettings.mockResolvedValue({
-			whoCanPromote: 'instanceAdmins',
-			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			reviewsEnabled: true,
 			requireApproval: 'whenConfigured',
 			projectEnvironments: false,
@@ -200,16 +228,9 @@ describe('PromotionEnvironmentView', () => {
 	});
 
 	it('deletes the provider it created when the user leaves without saving', async () => {
-		api.createPromotionProvider.mockResolvedValue({
-			provider: { ...gitProvider, id: 'provider-new', config: { schemaVersion: 1 } },
-			publicKey: 'ssh-ed25519 NEW-KEY',
-		});
 		const router = await renderAt('/add/apply');
 
-		await userEvent.click(await screen.findByTestId('promotion-provider-type-git'));
-		await fillInput('promotion-provider-name-input', 'Company Git');
-		await userEvent.click(screen.getByTestId('promotion-provider-save-button'));
-		await userEvent.click(await screen.findByTestId('promotion-provider-done-button'));
+		await createGitProvider();
 		await userEvent.click(await screen.findByTestId('promotion-environment-cancel'));
 
 		await waitFor(() => expect(router.currentRoute.value.name).toBe(PROMOTIONS_SETTINGS_VIEW));
@@ -385,11 +406,35 @@ describe('PromotionEnvironmentView', () => {
 		);
 		expect(mockConfirm).not.toHaveBeenCalled();
 	});
+
+	// LIGO-1617
+	it('shows the new provider name after the user renames the provider', async () => {
+		const storedProvider = {
+			...gitProvider,
+			config: { schemaVersion: 1, publicKey: 'ssh-ed25519 STORED-KEY', keyType: 'ed25519' },
+		} as PromotionsApi.PromotionProvider;
+		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment());
+		api.fetchPromotionProvider.mockResolvedValue(storedProvider);
+		api.updatePromotionProvider.mockResolvedValue({ ...storedProvider, name: 'Company Git EU' });
+		await renderAt('/edit/environment-apply');
+
+		const provider = await screen.findByTestId('promotion-environment-provider');
+		expect(provider).toHaveTextContent('Company Git');
+		await userEvent.click(screen.getByTestId('promotion-environment-edit-credentials'));
+		await screen.findByDisplayValue('Company Git');
+		const nameInput = screen.getByTestId('promotion-provider-name-input');
+		await userEvent.clear(nameInput);
+		await userEvent.type(nameInput, 'Company Git EU');
+		await userEvent.click(screen.getByTestId('promotion-provider-save-button'));
+
+		await waitFor(() => expect(provider).toHaveTextContent('Company Git EU'));
+		expect(api.updatePromotionProvider).toHaveBeenCalledWith(expect.anything(), 'provider-git', {
+			name: 'Company Git EU',
+		});
+	});
+
 	it("shows the GitLab review setting on and locked while approval is always required, and saves the environment's own setting", async () => {
 		getPromotionSettings.mockResolvedValue({
-			whoCanPromote: 'instanceAdmins',
-			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			reviewsEnabled: true,
 			requireApproval: 'alwaysRequired',
 			projectEnvironments: false,
@@ -411,7 +456,7 @@ describe('PromotionEnvironmentView', () => {
 		api.updatePromotionEnvironment.mockResolvedValue(applyEnvironment());
 		await renderAt('/edit/environment-apply');
 
-		const review = await screen.findByRole('checkbox', { name: /Open a merge request in GitLab/ });
+		const review = await screen.findByRole('checkbox', { name: /Require review before promoting/ });
 		await waitFor(() => expect(review).toBeChecked());
 		expect(review).toBeDisabled();
 		expect(
@@ -436,9 +481,6 @@ describe('PromotionEnvironmentView', () => {
 
 	it('leaves the Generic Git review setting unlocked while approval is always required', async () => {
 		getPromotionSettings.mockResolvedValue({
-			whoCanPromote: 'instanceAdmins',
-			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			reviewsEnabled: true,
 			requireApproval: 'alwaysRequired',
 			projectEnvironments: false,
@@ -451,7 +493,7 @@ describe('PromotionEnvironmentView', () => {
 		);
 		await renderAt('/edit/environment-apply');
 
-		const review = await screen.findByRole('checkbox', { name: /Push to a new branch/ });
+		const review = await screen.findByRole('checkbox', { name: /Send to a branch first/ });
 		await waitFor(() => expect(getPromotionSettings).toHaveBeenCalled());
 		expect(review).not.toBeChecked();
 		expect(review).toBeEnabled();
@@ -459,9 +501,6 @@ describe('PromotionEnvironmentView', () => {
 
 	it('hides the review setting while promotion reviews are off', async () => {
 		getPromotionSettings.mockResolvedValue({
-			whoCanPromote: 'instanceAdmins',
-			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			reviewsEnabled: false,
 			requireApproval: 'alwaysRequired',
 			projectEnvironments: false,
@@ -490,7 +529,7 @@ describe('PromotionEnvironmentView', () => {
 		);
 		await renderAt('/edit/environment-apply');
 
-		const review = await screen.findByRole('checkbox', { name: /Push to a new branch/ });
+		const review = await screen.findByRole('checkbox', { name: /Send to a branch first/ });
 		await waitFor(() => expect(getPromotionSettings).toHaveBeenCalled());
 		expect(review).toBeEnabled();
 		expect(screen.queryByText(/Require approval is set to Always required/)).toBeNull();
@@ -581,13 +620,17 @@ describe('PromotionEnvironmentView', () => {
 		const projectEnvironment = (overrides: Partial<PromotionEnvironment> = {}) =>
 			applyEnvironment({ id: 'environment-project', scope: 'projects', ...overrides });
 
-		it('adds a project environment and returns to the project environments page', async () => {
+		it('adds a project environment with its own provider and returns to the project environments page', async () => {
 			// The default Apply environment exists. A project environment of that direction can still be added.
 			api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment()]);
 			api.createPromotionEnvironment.mockResolvedValue(projectEnvironment());
+			const remoteUrl = 'git@git.example.com:team/billing.git';
 			const router = await renderAt('/project-environments/add/apply');
 
-			await userEvent.click(await screen.findByTestId('promotion-provider-type-git'));
+			await createGitProvider();
+			const remoteUrlInput = await screen.findByTestId('promotion-environment-remote-url-input');
+			expect(within(remoteUrlInput).getByRole('textbox')).toHaveValue('');
+			await fillInput('promotion-environment-remote-url-input', remoteUrl);
 			await fillInput('promotion-environment-name-input', 'Billing');
 			await userEvent.click(screen.getByTestId('promotion-environment-save'));
 
@@ -596,29 +639,48 @@ describe('PromotionEnvironmentView', () => {
 			);
 			expect(api.createPromotionEnvironment).toHaveBeenCalledWith(
 				expect.anything(),
-				expect.objectContaining({ name: 'Billing', scope: 'projects', direction: 'apply' }),
+				expect.objectContaining({
+					name: 'Billing',
+					scope: 'projects',
+					providerId: 'provider-new',
+					remote: { schemaVersion: 1, remoteUrl },
+					direction: 'apply',
+				}),
 			);
 		});
 
-		it('offers the new branch option on a project Promote environment', async () => {
-			api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment()]);
+		it('offers the repositories of the new GitLab token and the review option on a project Promote environment', async () => {
+			const gitlabProvider = { ...gitProvider, id: 'provider-gitlab', type: 'gitlab' as const };
+			api.fetchPromotionEnvironments.mockResolvedValue([
+				applyEnvironment({ provider: gitlabProvider }),
+			]);
+			api.fetchPromotionRepositories.mockImplementation(async (_context, providerId) => ({
+				data: providerId === 'provider-new' ? [repository] : [],
+				nextCursor: null,
+			}));
+			api.fetchPromotionBranches.mockResolvedValue({ data: [], nextCursor: null });
 			api.createPromotionEnvironment.mockResolvedValue(projectEnvironment());
 			await renderAt('/project-environments/add/promote');
 
-			await userEvent.click(await screen.findByTestId('promotion-provider-type-git'));
+			await createGitLabProvider();
 			await fillInput('promotion-environment-name-input', 'Billing');
-			await userEvent.click(screen.getByRole('checkbox', { name: /Push to a new branch/ }));
+			const repositorySelect = screen.getByTestId('promotion-environment-repository-select');
+			await userEvent.click(within(repositorySelect).getByRole('combobox'));
+			await userEvent.click(await screen.findByText('team/workflows'));
+			await userEvent.click(
+				screen.getByRole('checkbox', { name: /Require review before promoting/ }),
+			);
 			await userEvent.click(screen.getByTestId('promotion-environment-save'));
 
 			await waitFor(() =>
-				expect(api.createPromotionEnvironment).toHaveBeenCalledWith(
-					expect.anything(),
-					expect.objectContaining({
-						scope: 'projects',
-						direction: 'promote',
-						settings: expect.objectContaining({ createBranchOnPromotion: true }),
-					}),
-				),
+				expect(api.createPromotionEnvironment).toHaveBeenCalledWith(expect.anything(), {
+					name: 'Billing',
+					scope: 'projects',
+					providerId: 'provider-new',
+					remote: { schemaVersion: 1, remoteUrl: repository.remoteUrl },
+					direction: 'promote',
+					settings: { schemaVersion: 1, baseBranchName: 'develop', createBranchOnPromotion: true },
+				}),
 			);
 		});
 
@@ -675,8 +737,9 @@ describe('PromotionEnvironmentView', () => {
 			);
 			expect(mockShowMessage).toHaveBeenCalledWith(
 				expect.objectContaining({
+					title: "Couldn't connect to Development",
 					type: 'error',
-					message: 'Permission denied (publickey)',
+					message: 'The environment is saved. Permission denied (publickey)',
 					duration: 0,
 				}),
 			);
@@ -919,16 +982,19 @@ describe('PromotionEnvironmentView', () => {
 			{
 				label: 'Add environment',
 				path: '/add/promote',
+				pickProvider: async () =>
+					await userEvent.click(await screen.findByRole('button', { name: 'GitLab' })),
 				expectedRoute: PROMOTIONS_SETTINGS_VIEW,
 			},
 			{
 				label: 'Add project environment',
 				path: '/project-environments/add/promote',
+				pickProvider: createGitLabProvider,
 				expectedRoute: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
 			},
 		])(
 			'keeps GitLab form field heights stable when "$label" enters its loading state',
-			async ({ path, expectedRoute }) => {
+			async ({ path, pickProvider, expectedRoute }) => {
 				const gitlabProvider = { ...gitProvider, id: 'provider-gitlab', type: 'gitlab' as const };
 				let resolveSave!: (env: PromotionEnvironment) => void;
 				api.fetchPromotionEnvironments.mockResolvedValue([
@@ -946,7 +1012,7 @@ describe('PromotionEnvironmentView', () => {
 				);
 				const router = await renderAt(path);
 
-				await userEvent.click(await screen.findByTestId('promotion-provider-type-gitlab'));
+				await pickProvider();
 				await fillInput('promotion-environment-name-input', 'Production');
 
 				const branchSelect = screen.getByTestId('promotion-environment-branch-select');

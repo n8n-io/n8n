@@ -32,7 +32,7 @@ import { TarPackageReader } from '@/modules/n8n-packages/io/tar/tar-package-read
 import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import type { ExportPackageEventCounts } from '@/modules/n8n-packages/n8n-packages.types';
 import { serializedAgentSchema } from '@/modules/n8n-packages/spec/serialized/agent.schema';
-import { serializedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill.schema';
+import { serializedVersionedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill-snapshot.schema';
 import { createAgent } from '@test-integration/db/agents';
 import { createFolder } from '@test-integration/db/folders';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
@@ -41,6 +41,7 @@ import { createProjectVariable } from '@test-integration/db/variables';
 import { setupTestServer } from '@test-integration/utils';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
+import { SkillService } from '@/modules/skills';
 import { createSkill, deleteAllSkills, toSkillContent } from '@/modules/skills/testing';
 
 beforeAll(async () => await testModules.loadModules(['n8n-packages', 'skills', 'agents']));
@@ -146,10 +147,11 @@ it('downloads an Agent with its skills, tools, tasks, and dependencies', async (
 	});
 	const {
 		id: skillId,
-		skill,
-		frontmatter,
-	} = serializedSkillSchema.parse(fixture.files['skills/support_source_skill/skill.json']);
-	await createSkill({
+		snapshots: [{ skill, frontmatter }],
+	} = serializedVersionedSkillSchema.parse(
+		fixture.files['project/skills/support_source_skill/skill.json'],
+	);
+	const { versionId } = await createSkill({
 		id: skillId,
 		projectId: project.id,
 		content: toSkillContent(skill, frontmatter),
@@ -184,8 +186,14 @@ it('downloads an Agent with its skills, tools, tasks, and dependencies', async (
 		tasks: { [`${agent.id}_task`]: { cronExpression: '0 9 * * *', timezone: null } },
 	});
 	expect(manifest.skills?.map(({ id }) => id)).toEqual([skillId]);
+	expect(manifest.packageFormatVersion).toBe('1');
 	expect(await Container.get(N8nPackageParser).getSkills(reader)).toEqual([
-		{ id: skillId, scope: 'project', skill, frontmatter },
+		{
+			id: skillId,
+			scope: 'project',
+			currentVersionId: versionId,
+			snapshots: [{ versionId, skill, frontmatter }],
+		},
 	]);
 });
 
@@ -413,3 +421,23 @@ it.each(['selected', 'Agent dependency', 'workflow dependency'] as const)(
 		}
 	},
 );
+
+describe('Skill availability', () => {
+	afterEach(() => {
+		delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
+	});
+
+	it('writes Skill availability by default during preview', async () => {
+		process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
+		const { id } = await createSkill({ projectId: project.id });
+		await Container.get(SkillService).setAssistantAvailability(id, true, { projectId: project.id });
+		const caller = await createOwnerWithApiKey({ scopes: ['skill:export'] });
+
+		const { reader, manifest } = await download({ skillIds: [id] }, caller);
+
+		expect(manifest.packageFormatVersion).toBe('1');
+		expect(await Container.get(N8nPackageParser).getSkills(reader, manifest)).toEqual([
+			expect.objectContaining({ id, availableToAssistant: true, availableToMCP: false }),
+		]);
+	});
+});

@@ -2,12 +2,19 @@ import type { UpdateKnowledgeCollectionDto } from '@n8n/api-types';
 import type { EventService, ProjectScopeService, TelemetryProxy } from '@n8n/backend-services';
 import type {
 	OperationContext,
+	Project,
 	ProjectRepository,
 	Transaction,
 	TransactionRunner,
 	User,
 } from '@n8n/db';
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import {
+	BadRequestError,
+	ConflictError,
+	ForbiddenError,
+	NotFoundError,
+	UnexpectedError,
+} from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { QueryFailedError } from '@n8n/typeorm';
@@ -20,6 +27,8 @@ import { makeKnowledgeAvailabilityService } from '../../__tests__/test-utils/kno
 import type { KnowledgeCollection } from '../../entities';
 import type { KnowledgeFileCleanupService } from '../../files/knowledge-file-cleanup.service';
 import type { KnowledgeWriteRunner } from '../../files/knowledge-file.service';
+import { agentStorageLimitError } from '../../files/knowledge-storage-limit.error';
+import type { KnowledgeStorageUsageService } from '../../files/knowledge-storage-usage.service';
 import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
 import type {
 	KnowledgeCollectionRepository,
@@ -29,6 +38,7 @@ import type { KnowledgeProjectDeletionRepository } from '../../repositories/know
 import type { KnowledgeCollectionAgent } from '../../knowledge-collection-usage';
 import { KnowledgeCollectionUsageProxy } from '../../knowledge-collection-usage-proxy';
 import { KnowledgeCollectionCatalogService } from '../knowledge-collection-catalog.service';
+import type { KnowledgeCollectionsSettingsService } from '../knowledge-collections-settings.service';
 import { KnowledgeProjectBeingDeletedError } from '../knowledge-project-being-deleted.error';
 
 vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
@@ -72,7 +82,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 		mock<KnowledgeCollection>({ id: 'collection-1' }),
 	);
 	collectionRepository.findSharedSummaryById.mockResolvedValue(summary);
-	collectionRepository.findByIdAndProjectId.mockResolvedValue(collection);
+	collectionRepository.findSharedByIdAndProjectId.mockResolvedValue(collection);
 	collectionRepository.findSharedSummaries.mockResolvedValue([summary]);
 	collectionRepository.isNameTakenInProject.mockResolvedValue(false);
 	collectionRepository.findFileTotals.mockResolvedValue(new Map());
@@ -113,6 +123,7 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 	);
 
 	const telemetry = mock<TelemetryProxy>();
+	const storageUsage = mock<KnowledgeStorageUsageService>();
 
 	return {
 		service: new KnowledgeCollectionCatalogService(
@@ -127,8 +138,11 @@ function makeService({ collectionsFlag = true }: { collectionsFlag?: boolean } =
 			collectionUsage,
 			projectDeletionRepository,
 			telemetry,
+			mock<KnowledgeCollectionsSettingsService>(),
+			storageUsage,
 			mockLogger(),
 		),
+		storageUsage,
 		countAgentsByCollection,
 		findAgents,
 		projectDeletionRepository,
@@ -330,6 +344,76 @@ describe('KnowledgeCollectionCatalogService', () => {
 		});
 	});
 
+	describe('getOrCreatePrivateAgentCollection', () => {
+		const agent = {
+			agentId: 'agent-1',
+			agentName: 'Support agent',
+			identityId: 'service-account-1',
+			createdById: 'user-1',
+		};
+		const privateCollection = mock<KnowledgeCollection>({ id: 'private-1', kind: 'agent' });
+
+		function makePrivateService() {
+			const services = makeService();
+			services.projectRepository.getPersonalProjectForUserOrFail.mockResolvedValue(
+				mock<Project>({ id: 'personal-1' }),
+			);
+			return services;
+		}
+
+		it('returns the private collection of the agent and creates nothing when it exists', async () => {
+			const { service, collectionRepository } = makePrivateService();
+			collectionRepository.findPrivateByAgentId.mockResolvedValue(privateCollection);
+
+			await expect(service.getOrCreatePrivateAgentCollection(agent)).resolves.toBe(
+				privateCollection,
+			);
+
+			expect(collectionRepository.insertPrivateOrIgnore).not.toHaveBeenCalled();
+		});
+
+		it('creates the collection in the personal project of the service account', async () => {
+			const { service, collectionRepository } = makePrivateService();
+			collectionRepository.findPrivateByAgentId
+				.mockResolvedValueOnce(null)
+				.mockResolvedValueOnce(privateCollection);
+
+			await expect(service.getOrCreatePrivateAgentCollection(agent)).resolves.toBe(
+				privateCollection,
+			);
+
+			expect(collectionRepository.insertPrivateOrIgnore).toHaveBeenCalledExactlyOnceWith(
+				{
+					name: 'agent-agent-1',
+					slug: 'support_agent',
+					projectId: 'personal-1',
+					agentId: 'agent-1',
+					createdById: 'user-1',
+				},
+				{},
+			);
+		});
+
+		it('tries a new slug when another collection took the slug, then gives up', async () => {
+			const { service, collectionRepository } = makePrivateService();
+			// The insert does nothing and no private collection appears.
+			collectionRepository.findPrivateByAgentId.mockResolvedValue(null);
+			collectionRepository.existsBySlug
+				.mockResolvedValueOnce(false)
+				.mockResolvedValueOnce(true)
+				.mockResolvedValue(false);
+
+			await expect(service.getOrCreatePrivateAgentCollection(agent)).rejects.toThrow(
+				UnexpectedError,
+			);
+
+			const slugs = collectionRepository.insertPrivateOrIgnore.mock.calls.map(([row]) => row.slug);
+			expect(slugs).toHaveLength(2);
+			expect(slugs[0]).toBe('support_agent');
+			expect(slugs[1]).toMatch(/^support_agent_[a-z0-9]{6}$/);
+		});
+	});
+
 	describe('get', () => {
 		it('returns the collection of the project with its totals', async () => {
 			const { service, collectionRepository } = makeService();
@@ -346,7 +430,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 		it('answers not found and reads no totals when the collection is not in the project', async () => {
 			const { service, collectionRepository } = makeService();
-			collectionRepository.findByIdAndProjectId.mockResolvedValue(null);
+			collectionRepository.findSharedByIdAndProjectId.mockResolvedValue(null);
 
 			await expect(service.get(user, ref)).rejects.toThrow(NotFoundError);
 			expect(collectionRepository.findSharedSummaryById).not.toHaveBeenCalled();
@@ -358,7 +442,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 			const { service, collectionRepository } = makeService();
 
 			await expect(service.getInProject(user, ref, 'agent:read')).resolves.toBe(collection);
-			expect(collectionRepository.findByIdAndProjectId).toHaveBeenCalledWith(
+			expect(collectionRepository.findSharedByIdAndProjectId).toHaveBeenCalledWith(
 				ref.collectionId,
 				ref.projectId,
 				{},
@@ -369,7 +453,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 			const { service, collectionRepository } = makeService({ collectionsFlag: false });
 
 			await expect(service.getInProject(user, ref, 'agent:read')).rejects.toThrow(NotFoundError);
-			expect(collectionRepository.findByIdAndProjectId).not.toHaveBeenCalled();
+			expect(collectionRepository.findSharedByIdAndProjectId).not.toHaveBeenCalled();
 		});
 
 		it('refuses a user without the scope and reads nothing', async () => {
@@ -378,33 +462,39 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 			await expect(service.getInProject(user, ref, 'agent:update')).rejects.toThrow(ForbiddenError);
 			expect(userHasScopes).toHaveBeenCalledWith(user, ['agent:update'], false, { projectId });
-			expect(collectionRepository.findByIdAndProjectId).not.toHaveBeenCalled();
+			expect(collectionRepository.findSharedByIdAndProjectId).not.toHaveBeenCalled();
 		});
 
 		// The repository finds a collection only in its home project.
 		it('answers not found when the repository finds no collection in the project', async () => {
 			const { service, collectionRepository } = makeService();
-			collectionRepository.findByIdAndProjectId.mockResolvedValue(null);
+			collectionRepository.findSharedByIdAndProjectId.mockResolvedValue(null);
 
 			await expect(service.getInProject(user, ref, 'agent:read')).rejects.toThrow(NotFoundError);
 		});
 	});
 
-	describe('listAgentIds', () => {
-		it('returns the agents of a collection of the project', async () => {
-			const { service, collectionRepository } = makeService();
-			collectionRepository.findAgentIds.mockResolvedValue(['agent-1', 'agent-2']);
+	describe('listAgentsWithUsage', () => {
+		it('returns the agents of a collection of the project with their usage, by name', async () => {
+			const { service, storageUsage } = makeService();
+			storageUsage.getUsageOfCollectionAgents.mockResolvedValue([
+				{ id: 'agent-2', name: 'Beta', projectId, usedBytes: 20 },
+				{ id: 'agent-1', name: 'Alpha', projectId, usedBytes: 10 },
+			]);
 
-			await expect(service.listAgentIds(user, ref)).resolves.toEqual(['agent-1', 'agent-2']);
-			expect(collectionRepository.findAgentIds).toHaveBeenCalledWith('collection-1', {});
+			await expect(service.listAgentsWithUsage(user, ref)).resolves.toEqual([
+				{ id: 'agent-1', name: 'Alpha', projectId, usedBytes: 10 },
+				{ id: 'agent-2', name: 'Beta', projectId, usedBytes: 20 },
+			]);
+			expect(storageUsage.getUsageOfCollectionAgents).toHaveBeenCalledWith('collection-1', {});
 		});
 
 		it('reads no agents when the collection is not in the project', async () => {
-			const { service, collectionRepository } = makeService();
-			collectionRepository.findByIdAndProjectId.mockResolvedValue(null);
+			const { service, collectionRepository, storageUsage } = makeService();
+			collectionRepository.findSharedByIdAndProjectId.mockResolvedValue(null);
 
-			await expect(service.listAgentIds(user, ref)).rejects.toThrow(NotFoundError);
-			expect(collectionRepository.findAgentIds).not.toHaveBeenCalled();
+			await expect(service.listAgentsWithUsage(user, ref)).rejects.toThrow(NotFoundError);
+			expect(storageUsage.getUsageOfCollectionAgents).not.toHaveBeenCalled();
 		});
 	});
 
@@ -495,7 +585,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 			await service.update(user, projectId, 'collection-1', changes);
 
-			expect(collectionRepository.findByIdAndProjectId).toHaveBeenCalledWith(
+			expect(collectionRepository.findSharedByIdAndProjectId).toHaveBeenCalledWith(
 				'collection-1',
 				'project-1',
 				{},
@@ -635,7 +725,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 		it('returns not found for a collection that is not in the project', async () => {
 			const { service, collectionRepository } = makeService();
-			collectionRepository.findByIdAndProjectId.mockResolvedValue(null);
+			collectionRepository.findSharedByIdAndProjectId.mockResolvedValue(null);
 
 			await expect(service.update(user, projectId, 'collection-1', changes)).rejects.toThrow(
 				NotFoundError,
@@ -650,7 +740,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 			await expect(service.update(user, projectId, 'collection-1', changes)).rejects.toThrow(
 				ForbiddenError,
 			);
-			expect(collectionRepository.findByIdAndProjectId).not.toHaveBeenCalled();
+			expect(collectionRepository.findSharedByIdAndProjectId).not.toHaveBeenCalled();
 		});
 
 		it('returns not found when collections are off', async () => {
@@ -985,8 +1075,22 @@ describe('KnowledgeCollectionCatalogService', () => {
 			);
 
 			await expect(service.listForAgent(user, projectId, 'agent-1')).resolves.toEqual([
-				{ id: 'c-1', name: 'Pricing', description: '', fileCount: 0, usedByAgent: false },
-				{ id: 'c-2', name: 'Returns', description: 'Refunds', fileCount: 3, usedByAgent: true },
+				{
+					id: 'c-1',
+					name: 'Pricing',
+					description: '',
+					fileCount: 0,
+					totalSizeBytes: 0,
+					usedByAgent: false,
+				},
+				{
+					id: 'c-2',
+					name: 'Returns',
+					description: 'Refunds',
+					fileCount: 3,
+					totalSizeBytes: 300,
+					usedByAgent: true,
+				},
 			]);
 			expect(collectionRepository.findFileTotals).toHaveBeenCalledOnce();
 			expect(collectionRepository.findFileTotals).toHaveBeenCalledWith(['c-2', 'c-1'], {});
@@ -1001,7 +1105,14 @@ describe('KnowledgeCollectionCatalogService', () => {
 			]);
 
 			await expect(service.listForAgent(user, projectId)).resolves.toEqual([
-				{ id: 'c-1', name: 'Pricing', description: 'Prices', fileCount: 0, usedByAgent: false },
+				{
+					id: 'c-1',
+					name: 'Pricing',
+					description: 'Prices',
+					fileCount: 0,
+					totalSizeBytes: 0,
+					usedByAgent: false,
+				},
 			]);
 			expect(collectionRepository.findAgentCollectionIds).not.toHaveBeenCalled();
 		});
@@ -1043,7 +1154,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 		it('answers not found and writes nothing when the collection is not in the project', async () => {
 			const { service, collectionRepository } = makeService();
-			collectionRepository.findByIdAndProjectId.mockResolvedValue(null);
+			collectionRepository.findSharedByIdAndProjectId.mockResolvedValue(null);
 
 			await expect(service[method](user, ref, 'agent-1', writeFence)).rejects.toThrow(
 				NotFoundError,
@@ -1113,7 +1224,6 @@ describe('KnowledgeCollectionCatalogService', () => {
 			});
 			expect(countAgentsByCollection).not.toHaveBeenCalled();
 			expect(collectionRepository.findAgentCollectionIds).not.toHaveBeenCalled();
-			expect(collectionRepository.findFileTotals).not.toHaveBeenCalled();
 		});
 
 		it('reports a removed link with the counts after the remove', async () => {
@@ -1189,6 +1299,35 @@ describe('KnowledgeCollectionCatalogService', () => {
 			await expect(service.addAgent(user, ref, 'agent-1', writeFence)).rejects.toThrow(
 				NotFoundError,
 			);
+			expect(collectionRepository.addAgent).not.toHaveBeenCalled();
+		});
+
+		it('checks that the agent has room for the collection before it writes the link', async () => {
+			const { service, collectionRepository, storageUsage } = makeService();
+
+			await service.addAgent(user, ref, 'agent-1', writeFence);
+
+			expect(storageUsage.assertAgentHasRoomForCollection).toHaveBeenCalledWith(
+				'agent-1',
+				'collection-1',
+				ctx,
+			);
+			expect(storageUsage.assertAgentHasRoomForCollection.mock.invocationCallOrder[0]).toBeLessThan(
+				collectionRepository.addAgent.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('writes no link when the collection does not fit', async () => {
+			const { service, collectionRepository, storageUsage } = makeService();
+			const refusal = agentStorageLimitError({
+				limitBytes: 500,
+				usedBytes: 300,
+				requiredBytes: 400,
+				addition: 'collection',
+			});
+			storageUsage.assertAgentHasRoomForCollection.mockRejectedValue(refusal);
+
+			await expect(service.addAgent(user, ref, 'agent-1', writeFence)).rejects.toBe(refusal);
 			expect(collectionRepository.addAgent).not.toHaveBeenCalled();
 		});
 	});

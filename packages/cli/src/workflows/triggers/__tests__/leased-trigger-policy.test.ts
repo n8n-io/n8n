@@ -1,4 +1,3 @@
-import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { WorkflowsConfig } from '@n8n/config';
 import type { INode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
@@ -15,35 +14,22 @@ describe('LeasedTriggerPolicy', () => {
 	const triggerAndPollType = { description: { properties: [] }, trigger: vi.fn(), poll: vi.fn() };
 	const actionType = { description: { properties: [] } };
 
-	let logger: ReturnType<typeof mock<Logger>>;
-	let moduleRegistry: ReturnType<typeof mock<ModuleRegistry>>;
 	let nodeTypes: ReturnType<typeof mock<NodeTypes>>;
 
 	const create = (list: Array<{ nodeType: string; minVersion: number }>) =>
-		new LeasedTriggerPolicy(
-			logger,
-			mock<WorkflowsConfig>({ leasedTriggerNodeTypes: list }),
-			moduleRegistry,
-			nodeTypes,
-		);
+		new LeasedTriggerPolicy(mock<WorkflowsConfig>({ leasedTriggerNodeTypes: list }), nodeTypes);
 
 	const listed = (type: string, minVersion = 1) => [{ nodeType: type, minVersion }];
 
 	beforeEach(() => {
-		logger = mock<Logger>();
-		logger.scoped.mockReturnValue(logger);
-		moduleRegistry = mock<ModuleRegistry>();
-		moduleRegistry.isActive.mockReturnValue(true);
 		nodeTypes = mock<NodeTypes>();
 		nodeTypes.getByNameAndVersion.mockReturnValue(triggerType as never);
 	});
 
-	it('should not lease and never check the module when the list is empty', () => {
+	it('should not lease when the list is empty', () => {
 		const policy = create([]);
 
 		expect(policy.isLeased(node('n1', 'custom.trigger'))).toBe(false);
-		expect(moduleRegistry.isActive).not.toHaveBeenCalled();
-		expect(logger.warn).not.toHaveBeenCalled();
 	});
 
 	it('should lease a listed type at and above the minimum version', () => {
@@ -51,7 +37,6 @@ describe('LeasedTriggerPolicy', () => {
 
 		expect(policy.isLeased(node('n1', 'custom.trigger', { typeVersion: 2 }))).toBe(true);
 		expect(policy.isLeased(node('n2', 'custom.trigger', { typeVersion: 3 }))).toBe(true);
-		expect(moduleRegistry.isActive).toHaveBeenCalledWith('durable-leases');
 	});
 
 	it('should not lease a listed type below the minimum version', () => {
@@ -70,32 +55,6 @@ describe('LeasedTriggerPolicy', () => {
 		const policy = create(listed('custom.trigger'));
 
 		expect(policy.isLeased(node('n1', 'other.trigger'))).toBe(false);
-	});
-
-	it('should not lease and warn exactly once across calls when the module is inactive', () => {
-		moduleRegistry.isActive.mockReturnValue(false);
-		const policy = create(listed('custom.trigger'));
-
-		expect(policy.isLeased(node('n1', 'custom.trigger'))).toBe(false);
-		expect(policy.isLeased(node('n2', 'custom.trigger'))).toBe(false);
-		expect(policy.isLeased(node('n3', 'other.trigger'))).toBe(false);
-		expect(logger.warn).toHaveBeenCalledTimes(1);
-	});
-
-	it('should lease once the module becomes active after an earlier check', () => {
-		moduleRegistry.isActive.mockReturnValueOnce(false);
-		const policy = create(listed('custom.trigger'));
-
-		expect(policy.isLeased(node('n1', 'custom.trigger'))).toBe(false);
-		expect(policy.isLeased(node('n2', 'custom.trigger'))).toBe(true);
-	});
-
-	it('should not warn when the module is active', () => {
-		const policy = create(listed('custom.trigger'));
-
-		policy.isLeased(node('n1', 'custom.trigger'));
-
-		expect(logger.warn).not.toHaveBeenCalled();
 	});
 
 	it.each([

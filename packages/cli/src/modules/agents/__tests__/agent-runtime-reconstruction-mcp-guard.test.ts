@@ -61,18 +61,18 @@ describe('AgentRuntimeReconstructionService MCP guard wiring', () => {
 
 	afterEach(() => vi.unstubAllEnvs());
 
-	describe('when the guard is on in a test chat', () => {
-		beforeEach(() => vi.stubEnv('MCP_GUARD_HYDRATION', 'plan'));
+	describe('when safe testing is on in a test chat', () => {
+		const guarded = { runType: 'test', previewChat: true, safeTestingEnabled: true };
 
 		it('should keep Linear MCP calls away from the real service', async () => {
-			const proxyFetch = await proxyFetchOf({ runType: 'test', previewChat: true });
+			const proxyFetch = await proxyFetchOf(guarded);
 			const res = await proxyFetch('https://mcp.linear.app/mcp', { method: 'POST', body: '{}' });
 			expect(await res.text()).toBe('guard');
 			expect(aiMcpFetch).not.toHaveBeenCalled();
 		});
 
 		it('should name the agent as the owner of the run', async () => {
-			const proxyFetch = await proxyFetchOf({ runType: 'test', previewChat: true });
+			const proxyFetch = await proxyFetchOf(guarded);
 			await proxyFetch('https://mcp.notion.com/mcp', { method: 'POST', body: '{}' });
 			expect(handleMcp).toHaveBeenCalledWith(
 				'mcp.notion.com',
@@ -83,34 +83,52 @@ describe('AgentRuntimeReconstructionService MCP guard wiring', () => {
 		});
 
 		it('should leave other hosts to the real fetch', async () => {
-			const proxyFetch = await proxyFetchOf({ runType: 'test', previewChat: true });
+			const proxyFetch = await proxyFetchOf(guarded);
 			await proxyFetch('https://example.com/mcp', { method: 'POST', body: '{}' });
 			expect(aiMcpFetch).toHaveBeenCalled();
 			expect(handleMcp).not.toHaveBeenCalled();
 		});
 
 		it('should give every MCP call a long timeout', async () => {
-			await proxyFetchOf({ runType: 'test', previewChat: true });
+			await proxyFetchOf(guarded);
 			expect(built.options!.callTimeoutMs).toBe(5 * 60 * 1000);
 		});
 	});
 
 	describe('when the guard does not apply', () => {
-		it('should do nothing without MCP_GUARD_HYDRATION', async () => {
+		it('should do nothing when safe testing is off', async () => {
+			const proxyFetch = await proxyFetchOf({
+				runType: 'test',
+				previewChat: true,
+				safeTestingEnabled: false,
+			});
+			expect(proxyFetch).toBe(aiMcpFetch);
+			expect(built.options!.callTimeoutMs).toBeUndefined();
+		});
+
+		it('should do nothing when only MCP_GUARD_HYDRATION is set', async () => {
+			vi.stubEnv('MCP_GUARD_HYDRATION', 'plan');
 			const proxyFetch = await proxyFetchOf({ runType: 'test', previewChat: true });
 			expect(proxyFetch).toBe(aiMcpFetch);
 			expect(built.options!.callTimeoutMs).toBeUndefined();
 		});
 
 		it.each([
-			['outside a test chat', { runType: 'production', previewChat: true }],
-			['for a manual or chat workflow run', { runType: 'test' }],
+			[
+				'outside a test chat',
+				{ runType: 'production', previewChat: true, safeTestingEnabled: true },
+			],
+			['for a manual or chat workflow run', { runType: 'test', safeTestingEnabled: true }],
 			[
 				'for an evaluation run with its own MCP fetch',
-				{ runType: 'test', previewChat: true, instrumentation: { mcpFetch: vi.fn() } },
+				{
+					runType: 'test',
+					previewChat: true,
+					safeTestingEnabled: true,
+					instrumentation: { mcpFetch: vi.fn() },
+				},
 			],
 		])('should do nothing %s', async (_name, options) => {
-			vi.stubEnv('MCP_GUARD_HYDRATION', 'plan');
 			const proxyFetch = await proxyFetchOf(options);
 			expect(proxyFetch).not.toBe(undefined);
 			await proxyFetch('https://mcp.linear.app/mcp', { method: 'POST', body: '{}' });

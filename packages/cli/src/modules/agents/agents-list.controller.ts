@@ -4,6 +4,8 @@ import { Get, Param, Query, RestController } from '@n8n/decorators';
 import { NotFoundError } from '@n8n/errors';
 import type { Response } from 'express';
 
+import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
+
 import { AgentResponseMapper } from './agent-response.mapper';
 import { AgentsService } from './agents.service';
 import { parseThreadListLimit } from './utils/parse-thread-list-limit';
@@ -28,6 +30,7 @@ export class AgentsListController {
 	constructor(
 		private readonly agentsService: AgentsService,
 		private readonly agentResponseMapper: AgentResponseMapper,
+		private readonly customFieldValues: CustomFieldValuesProxyService,
 	) {}
 
 	@Get('/')
@@ -39,7 +42,10 @@ export class AgentsListController {
 		const page = await this.agentsService.findListableByUserPaginated(req.user, query);
 		res.json({
 			count: page.count,
-			data: page.data.map((agent) => this.agentResponseMapper.toAgentListItem(agent)),
+			data: await this.customFieldValues.addTo(
+				'agent',
+				page.data.map((agent) => this.agentResponseMapper.toAgentListItem(agent)),
+			),
 		});
 	}
 

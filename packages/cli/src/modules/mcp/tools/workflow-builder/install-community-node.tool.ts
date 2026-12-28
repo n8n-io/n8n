@@ -8,6 +8,7 @@ import type { CommunityNodeTypesService } from '@/modules/community-packages/com
 import type { CommunityPackagesLifecycleService } from '@/modules/community-packages/community-packages.lifecycle.service';
 import type { INodeTypes } from 'n8n-workflow';
 
+import { rememberToolError } from '../../mcp-tool-error-reason';
 import { INSTALL_COMMUNITY_NODE_TOOL, USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
 
@@ -50,7 +51,9 @@ const outputSchema = {
 	policyRestrictions: packagePolicyRestrictionsSchema
 		.optional()
 		.describe(
-			'Node types from the package that a node type policy restricts. The package is installed either way. blockedOn "instance": a workflow that uses the node type cannot be saved, unless optInAvailable is true and the project of the workflow allows it. Do not build with these node types: tell the user which nodes are restricted and that an admin manages node type policies. blockedOn "projects": the instance allows the node type, but some projects block it, and this result does not say which. You can build with it. If saving the workflow fails because of a policy, tell the user that the project of the workflow blocks the node type. Absent when no policy was evaluated.',
+			'Node types and credential types from the package that a policy restricts. The package is installed either way. nodeTypes, blockedOn "instance": a workflow that uses the node type cannot be saved, unless optInAvailable is true and the project of the workflow allows it. Do not build with these node types: tell the user which nodes are restricted and that an admin manages node type policies. blockedOn "projects": the instance allows the node type, but some projects block it, and this result does not say which. You can build with it. If saving the workflow fails because of a policy, tell the user that the project of the workflow blocks the node type. ' +
+				'policyRestrictions.credentialTypes lists the credential types that the package ships and that a credential type policy restricts. This is not the same list as the top-level credentialTypes. blockedOn "instance": a credential of this type cannot be created or used, unless optInAvailable is true and the project allows it. Tell the user which credential types are restricted and that an admin manages credential type policies. blockedOn "projects": some projects block the credential type, and this result does not say which. ' +
+				'Absent when no policy was evaluated.',
 		),
 } satisfies z.ZodRawShape;
 
@@ -219,9 +222,12 @@ export const createInstallCommunityNodeTool = (
 				// absolute path on the host, neither of which belongs in product
 				// analytics or in a third-party MCP client.
 				const errorType = error instanceof Error ? error.constructor.name : typeof error;
-				return fail(
-					`Installing '${packageName}' failed (${errorType}).`,
-					'Report this to the user rather than retrying. If the instance manages community packages through environment variables, or the package is blocked, no retry will succeed.',
+				return rememberToolError(
+					fail(
+						`Installing '${packageName}' failed (${errorType}).`,
+						'Report this to the user rather than retrying. If the instance manages community packages through environment variables, or the package is blocked, no retry will succeed.',
+					),
+					error,
 				);
 			}
 
@@ -263,9 +269,12 @@ export const createInstallCommunityNodeTool = (
 			// against the verified catalog. A transient failure here is worth
 			// retrying, so this must not repeat the install advice.
 			const errorType = error instanceof Error ? error.constructor.name : typeof error;
-			return fail(
-				`Could not reach the verified community node catalog (${errorType}).`,
-				'This may be transient. Retry once, and if it fails again tell the user and build with an HTTP Request node instead.',
+			return rememberToolError(
+				fail(
+					`Could not reach the verified community node catalog (${errorType}).`,
+					'This may be transient. Retry once, and if it fails again tell the user and build with an HTTP Request node instead.',
+				),
+				error,
 			);
 		}
 	},

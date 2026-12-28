@@ -7,15 +7,18 @@ import {
 	N8nButton,
 	N8nInput,
 	N8nSettingsSection,
+	N8nSelect2,
 	N8nTooltip,
+	type SelectValue,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import * as scimApi from '@n8n/rest-api-client/api/scim';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, onMounted, ref, watch } from 'vue';
 
 import { maskSecret, maskSecretParts } from '@/app/utils/maskSecret';
+
+import EnabledStateDot from './EnabledStateDot.vue';
 
 /** Every SCIM token starts with this prefix, so the UI can show it unmasked. */
 const SCIM_TOKEN_PREFIX = 'n8n_scim_';
@@ -51,12 +54,17 @@ const hasUnsavedChanges = computed(
 	() => config.value !== null && selectedEnabled.value !== config.value.enabled,
 );
 
-const selectValue = computed({
-	get: () => (selectedEnabled.value ? 'enabled' : 'disabled'),
-	set: (value: string) => {
-		selectedEnabled.value = value === 'enabled';
-	},
-});
+const selectValue = computed(() => (selectedEnabled.value ? 'enabled' : 'disabled'));
+
+const scimItems = computed(() => [
+	{ value: 'enabled', label: i18n.baseText('settings.sso.settings.ssoToggle.enabled') },
+	{ value: 'disabled', label: i18n.baseText('settings.sso.settings.ssoToggle.disabled') },
+]);
+
+function onScimSelect(value: SelectValue | undefined) {
+	if (value !== 'enabled' && value !== 'disabled') return;
+	selectedEnabled.value = value === 'enabled';
+}
 
 /** The token with its middle hidden. Null while there is no token. */
 const maskedToken = computed(() => {
@@ -159,24 +167,19 @@ watch(
 					>
 						<!-- A disabled select gets no pointer events, so the wrapper shows the tooltip. -->
 						<div :class="$style.selectWrapper" data-test-id="sso-scim-enabled-select-wrapper">
-							<N8nSelect
-								v-model="selectValue"
+							<N8nSelect2
+								:model-value="selectValue"
+								:items="scimItems"
 								size="medium"
 								:disabled="saving || !props.ssoEnabled"
 								:aria-label="i18n.baseText('settings.sso.scim.enable.title')"
 								data-test-id="sso-scim-enabled-select"
+								@update:model-value="onScimSelect"
 							>
-								<N8nOption
-									value="enabled"
-									:label="i18n.baseText('settings.sso.settings.ssoToggle.enabled')"
-									data-test-id="sso-scim-enabled-option"
-								/>
-								<N8nOption
-									value="disabled"
-									:label="i18n.baseText('settings.sso.settings.ssoToggle.disabled')"
-									data-test-id="sso-scim-enabled-option"
-								/>
-							</N8nSelect>
+								<template #item-leading="{ item }">
+									<EnabledStateDot :enabled="item.value === 'enabled'" />
+								</template>
+							</N8nSelect2>
 						</div>
 					</N8nTooltip>
 				</div>

@@ -71,6 +71,7 @@ interface DirectRunState {
 	dataTableIds: string[];
 	agentIds: string[];
 	folderIds: string[];
+	knowledgeCollectionIds: string[];
 	/** Seed table name → the table as restored, so a scenario table of that name
 	 *  fills the table the Agent's tools point at. */
 	seedTablesByName: Map<string, { id: string; name: string }>;
@@ -87,6 +88,7 @@ export async function prepareDirectAgentRun(config: DirectAgentRunConfig): Promi
 		dataTableIds: [],
 		agentIds: [],
 		folderIds: [],
+		knowledgeCollectionIds: [],
 		seedTablesByName: new Map(),
 	};
 	try {
@@ -224,13 +226,19 @@ async function restoreSeed(
 	seed: ConversationSeed,
 ): Promise<void> {
 	const remapped = remapSeedArtifactIds(seed);
+	const options = {
+		folders: remapped.folders,
+		knowledgeCollections: remapped.knowledgeCollections,
+		uniquifyNames: false,
+	};
+
 	const result = await lane.client.restoreThread(
 		threadId,
 		[],
 		remapped.workflows,
 		remapped.dataTables,
 		remapped.agents,
-		{ folders: remapped.folders, uniquifyNames: false },
+		options,
 	);
 	recordRestored(state, remapped, result);
 }
@@ -246,10 +254,14 @@ function recordRestored(
 	state.workflowIds.push(...result.workflowIds);
 	state.dataTableIds.push(...result.dataTableIds);
 	state.agentIds.push(...result.agentIds);
+	state.knowledgeCollectionIds.push(...result.knowledgeCollectionIds);
 	state.folderIds.push(...rootFolderIds(remapped, result.folderIds));
+
 	remapped.dataTables.forEach((table, index) => {
 		const id = result.dataTableIds[index];
-		if (id !== undefined) state.seedTablesByName.set(table.name, { id, name: table.name });
+		if (id !== undefined) {
+			state.seedTablesByName.set(table.name, { id, name: table.name });
+		}
 	});
 }
 
@@ -278,6 +290,7 @@ function artifactFields(state: DirectRunState) {
 		createdDataTableIds: state.dataTableIds,
 		createdAgentIds: state.agentIds,
 		createdFolderIds: state.folderIds,
+		createdKnowledgeCollectionIds: state.knowledgeCollectionIds,
 		...(state.threadId ? { seedThreadId: state.threadId } : {}),
 		...(state.buildProject ? { buildProjectId: state.buildProject.projectId } : {}),
 		...(state.buildProject?.userId ? { buildUserId: state.buildProject.userId } : {}),

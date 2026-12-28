@@ -1561,6 +1561,28 @@ describe('AgentCapabilitiesSection', () => {
 			);
 		});
 
+		it.each([
+			['warns on the chip of a tool that has a value from the test world', 'C1', true],
+			['does not warn when a real value replaced it', 'C0REAL', false],
+		])('%s', (_case, channelId, warns) => {
+			const wrapper = mountSection([
+				{
+					type: 'node',
+					name: 'Slack',
+					node: {
+						nodeType: 'n8n-nodes-base.slackTool',
+						nodeTypeVersion: 2.3,
+						nodeParameters: { channelId },
+						testWorldValues: [{ path: 'channelId', value: 'C1', name: 'general' }],
+					},
+				},
+			]);
+
+			expect(wrapper.find('[data-testid="agent-chip-warning-icon"]').exists()).toBe(warns);
+			expect(wrapper.find('[data-testid="agent-chip-invalid-icon"]').exists()).toBe(false);
+			expect(wrapper.text().includes('agents.toolConfig.testWorldValues')).toBe(warns);
+		});
+
 		it('leaves capability chips unmarked when there are no matching validation issues', () => {
 			const tools: AgentJsonToolRef[] = [
 				{
@@ -1621,10 +1643,15 @@ describe('AgentCapabilitiesSection', () => {
 			const wrapper = mountSection([]);
 
 			const suggestions = wrapper.get('[data-testid="agent-capabilities-suggested-tools"]');
-			expect(suggestions.text()).toContain('n8n-nodes-base.gmail');
-			expect(suggestions.text()).toContain('n8n-nodes-base.googleSheets');
-			expect(suggestions.text()).toContain('n8n-nodes-base.notion');
-			expect(suggestions.text()).toContain('n8n-nodes-base.googleCalendar');
+			const labels = suggestions
+				.findAll('[role="img"]')
+				.map((icon) => icon.attributes('aria-label'));
+			expect(labels).toEqual([
+				'n8n-nodes-base.gmail',
+				'n8n-nodes-base.googleSheets',
+				'n8n-nodes-base.notion',
+				'n8n-nodes-base.googleCalendar',
+			]);
 		});
 
 		it('hides the suggestions when a tool is connected', () => {

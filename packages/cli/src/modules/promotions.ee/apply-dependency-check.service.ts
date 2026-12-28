@@ -118,15 +118,10 @@ export class ApplyDependencyCheckService {
 		return {
 			credentialProjectIds,
 			unusableCredentials,
-			// A name on this instance wins over the name that the exporting instance committed.
-			credentialNames: new Map([
-				...committedRowNames(plan.manifest.requirements?.credentials),
-				...credentialNames.map(({ id, name }) => [id, name] as const),
-			]),
-			workflowNames: new Map([
-				...committedRowNames(plan.manifest.requirements?.workflows),
-				...[...localNames].filter(([id]) => readableWorkflowIds.has(id)),
-			]),
+			// A dependency with a file on the branch shows the name in its file. These maps hold the
+			// names of the other dependencies, only when the user can read them on this instance.
+			credentialNames: new Map(credentialNames.map(({ id, name }) => [id, name])),
+			workflowNames: new Map([...localNames].filter(([id]) => readableWorkflowIds.has(id))),
 			appliedWorkflowIds,
 			removedWorkflowIds,
 			selectableWorkflowIds: new Set(
@@ -218,18 +213,6 @@ function missingCredentialProjectIds(
 	const unresolvedIds = new Set(unresolvedCredentialIds(plan));
 	return projectIdsOf(
 		inventory.credentials.filter(({ credential }) => unresolvedIds.has(credential.id)),
-	);
-}
-
-/**
- * The names in the requirement rows of the package. A row without a file on the branch takes its
- * name from the committed manifest, or has only its id.
- */
-function committedRowNames(
-	rows: readonly { id: string; name?: string }[] | undefined,
-): Array<readonly [string, string]> {
-	return (rows ?? []).flatMap(({ id, name }) =>
-		name !== undefined && name !== id ? [[id, name] as const] : [],
 	);
 }
 

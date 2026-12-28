@@ -59,7 +59,7 @@ import { PromotionsService } from '../promotions.service';
 import { createFixtureGit, createGitRemoteSeed, type TestRemote } from './utils/git-remote-fixture';
 import {
 	createProjectEnvironment,
-	createPromotingProjectAdmin,
+	createProjectAdmin,
 	expectPushed,
 	insertTokenProvider,
 } from './utils/promotion-fixtures';
@@ -342,9 +342,9 @@ it('lists the workflows and dependencies that an open review changes in several 
 	]);
 
 	// A review of one project shows only that project, also in a repository that projects share.
-	// A project admin reads it: "Who can promote" gives them the reviews of their project.
+	// A project admin reads it: the role gives them the reviews of their project.
 	await Container.get(PromotionReviewRepository).update(second.reviewId, { projectId: sales.id });
-	const salesAdmin = await createPromotingProjectAdmin(owner, sales);
+	const salesAdmin = await createProjectAdmin(sales);
 	const salesChanges = await changesOf(second.reviewId, salesAdmin);
 	expect(changed(salesChanges.resources)).toEqual([[`workflow:${quote.id}`, 'modified']]);
 	expect(salesChanges.resources).not.toContainEqual(
@@ -379,7 +379,7 @@ it('lists workflow credentials that the review viewer can read', async () => {
 	});
 	const review = await promote('Changes');
 	await Container.get(PromotionReviewRepository).update(review.reviewId, { projectId: sales.id });
-	const salesAdmin = await createPromotingProjectAdmin(owner, sales);
+	const salesAdmin = await createProjectAdmin(sales);
 
 	const ownerChanges = await changesOf(review.reviewId);
 	expect(ownerChanges.resources).toContainEqual(
@@ -404,7 +404,7 @@ it('lists context for credential changes the review viewer can read', async () =
 	const sales = await createTeamProject('Sales', owner);
 	const support = await createTeamProject('Support', owner);
 	const credential = await saveCredential(
-		{ name: 'Helpdesk API', type: 'httpHeaderAuth', data: {} },
+		{ name: 'Helpdesk API', type: 'httpHeaderAuth', data: { name: '={{ "X-Test" }}' } },
 		{ project: support, role: 'credential:owner' },
 	);
 	const workflow = await buildWorkflowReferencingCredential({
@@ -420,7 +420,7 @@ it('lists context for credential changes the review viewer can read', async () =
 	});
 	const review = await promote('Changes');
 	await Container.get(PromotionReviewRepository).update(review.reviewId, { projectId: sales.id });
-	const salesAdmin = await createPromotingProjectAdmin(owner, sales);
+	const salesAdmin = await createProjectAdmin(sales);
 
 	const ownerChanges = await changesOf(review.reviewId);
 	expect(ownerChanges.resources.map(({ key, change }) => [key, change])).toEqual([
@@ -440,6 +440,25 @@ it('lists context for credential changes the review viewer can read', async () =
 		resources: [],
 		dependencies: [],
 	});
+
+	await linkUserToProject(salesAdmin, support, 'project:viewer');
+	const { body } = await server
+		.authAgentFor(salesAdmin)
+		.post(`/promotions/reviews/${review.reviewId}/changes/details`)
+		.send({
+			baselineCommitSha: ownerChanges.baselineCommitSha,
+			headCommitSha: ownerChanges.headCommitSha,
+			keys: [`credential:${credential.id}`],
+		})
+		.expect(200);
+	const metadata = { id: credential.id, name: credential.name, type: credential.type };
+	expect(body.data.details).toEqual([
+		expect.objectContaining({
+			key: `credential:${credential.id}`,
+			before: { ...metadata, description: null },
+			after: { ...metadata, description: 'Opens helpdesk tickets' },
+		}),
+	]);
 }, 60_000);
 
 it('lists the missing dependencies that the head uses, as each reviewer sees them now', async () => {
@@ -548,7 +567,7 @@ it('lists the missing dependencies that the head uses, as each reviewer sees the
 	);
 
 	// A reviewer without access to Support or to the personal project of the author.
-	const reviewer = await createPromotingProjectAdmin(owner, sales);
+	const reviewer = await createProjectAdmin(sales);
 	const forReviewer = await changesOf(review.reviewId, reviewer);
 	expect(forReviewer.missingDependencies).toMatchObject([
 		{ id: credential.id, group: 'outside-access', reason: 'not-on-branch', accessible: false },
@@ -1026,25 +1045,25 @@ it('warns when a file in the review cannot be read, and logs the file', async ()
 	);
 }, 60_000);
 
-it('warns when the review head holds package files but no manifest.json', async () => {
+it('reads a review head that holds package files but no manifest.json', async () => {
 	const project = await createTeamProject('Sales', owner);
-	await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
+	const quote = await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
+	// The promote commits no manifest.json. The review reads the package from the entity files.
 	const review = await promote('Changes');
-	await commitOnReview(review, async (folder) => {
-		await rm(path.join(folder, 'n8n', 'manifest.json'));
-	});
 	const { logger } = Container.get(PromotionReviewChangesService) as unknown as { logger: Logger };
 	const warn = vi.spyOn(logger, 'warn');
 	onTestFinished(() => warn.mockRestore());
 
-	expect(await changesOf(review.reviewId)).toMatchObject({
-		resources: [],
-		dependencies: [],
-		warnings: ['headManifestUnreadable'],
-	});
-	expect(warn).toHaveBeenCalledWith(
+	const changes = await changesOf(review.reviewId);
+
+	expect(changes).toMatchObject({ warnings: [], missingDependencies: [] });
+	expect(changed(changes.resources)).toEqual([
+		[`project:${project.id}`, 'added'],
+		[`workflow:${quote.id}`, 'added'],
+	]);
+	expect(warn).not.toHaveBeenCalledWith(
 		'Could not read the package of a promotion review',
-		expect.objectContaining({ side: 'head', error: 'Package is missing manifest.json.' }),
+		expect.anything(),
 	);
 }, 60_000);
 
@@ -1127,12 +1146,13 @@ it('fails to list the changes of a review over the import limits', async () => {
 	expect(response.body.message).toBe('Package contains too many entries');
 }, 60_000);
 
-it('lists nothing when the recorded base of a closed review has an unreadable manifest', async () => {
+it('does not read an unreadable manifest on the base of a closed review', async () => {
 	const project = await createTeamProject('Sales', owner);
-	await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
+	const quote = await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
 	const review = await promote('Changes');
 	// The manifest on `main` became unreadable after the promote, and the host recorded that
-	// commit as the base of the review when it closed.
+	// commit as the base of the review when it closed. The base holds no entity files, so the
+	// reader finds no package there and does not read the manifest.
 	await commitOnMain(writeUnreadableManifest);
 	const baseSha = (await createFixtureGit(remoteFolder).revparse(['main'])).trim();
 	const mergeRequest = hostMergeRequests.get(review.iid);
@@ -1145,9 +1165,9 @@ it('lists nothing when the recorded base of a closed review has an unreadable ma
 
 	const changes = await changesOf(review.reviewId);
 
-	expect(changes).toMatchObject({
-		resources: [],
-		dependencies: [],
-		warnings: ['baselineManifestUnreadable'],
-	});
+	expect(changes).toMatchObject({ warnings: [], missingDependencies: [] });
+	expect(changed(changes.resources)).toEqual([
+		[`project:${project.id}`, 'added'],
+		[`workflow:${quote.id}`, 'added'],
+	]);
 }, 60_000);

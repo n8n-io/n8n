@@ -4,12 +4,14 @@ import {
 	MCP_SERVER_HTTP_REQUEST_NODE_TYPES,
 	MCP_SERVER_SKILLS_MAX_COUNT,
 	MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH,
+	PublishMcpServerDto,
 	mcpServerNameSchema,
 	mcpServerNodeToolSchema,
 	mcpServerSlugFromName,
 	mcpServerSlugSchema,
 	mcpServerToolNameSchema,
 	type McpServerAgentToolCandidate,
+	type McpServerChangeset,
 	type McpServerNodeTool,
 	type McpServerResponse,
 	type McpServerToolResponse,
@@ -41,14 +43,14 @@ const projectIdField = z
 	);
 const serverIdField = z.string().describe('The server ID from the list action');
 const toolIdField = z.string().describe('The tool ID from the get action');
-// One field for both texts. The adapter applies the exact limit of each with its REST DTO.
+// The adapter applies the exact limit of each description with its REST DTO.
 const descriptionField = z
 	.string()
 	.trim()
 	.max(Math.max(MCP_SERVER_DESCRIPTION_MAX_LENGTH, MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH))
 	.optional()
 	.describe(
-		'For a server: what the server is for. AI clients get it as the server instructions. For a tool: when an AI client should call the tool, and what it returns',
+		'For publish: describe this version. For a server: what the server is for. AI clients get it as the server instructions. For a tool: when an AI client should call the tool, and what it returns',
 	);
 
 const queryField = z
@@ -69,12 +71,45 @@ const listAction = z.object({
 const getAction = z.object({
 	action: z
 		.literal('get')
-		.describe('Read one server with its tools. Each tool has its kind and its broken reason'),
+		.describe(
+			'Read the draft, tools, publishState, pending changes and blockers (changeset), Test URL (previewUrl), and Production URL (serverUrl)',
+		),
+	...serverRefShape,
+});
+
+const DRAFT_NOTE = 'The change goes to the draft. Publish the server to make it live.';
+
+const publishAction = z.object({
+	action: z
+		.literal('publish')
+		.describe(
+			'Publish the draft after approval. First suggest testing at previewUrl and check changeset.blockers with get.',
+		),
+	...serverRefShape,
+	versionName: PublishMcpServerDto.schema.shape.versionName.describe(
+		'A short name that summarizes the changes',
+	),
+	description: descriptionField,
+});
+
+const unpublishAction = z.object({
+	action: z
+		.literal('unpublish')
+		.describe(
+			'Take the production URL offline after approval. Keep the draft, connections, and blocks.',
+		),
+	...serverRefShape,
+});
+
+const revertAction = z.object({
+	action: z
+		.literal('revert')
+		.describe('Discard pending draft changes after approval. The published version stays live.'),
 	...serverRefShape,
 });
 
 const createAction = z.object({
-	action: z.literal('create').describe('Create a server with no tools'),
+	action: z.literal('create').describe(`Create a server with no tools. ${DRAFT_NOTE}`),
 	projectId: projectIdField,
 	name: mcpServerNameSchema,
 	slug: mcpServerSlugSchema
@@ -88,7 +123,9 @@ const createAction = z.object({
 const updateAction = z.object({
 	action: z
 		.literal('update')
-		.describe('Change the name or the description of a server. The URL does not change'),
+		.describe(
+			`Change the name or the description of a server. The URL does not change. ${DRAFT_NOTE}`,
+		),
 	...serverRefShape,
 	name: mcpServerNameSchema.optional(),
 	description: descriptionField,
@@ -125,7 +162,7 @@ const toolCandidatesAction = z.object({
 		.boolean()
 		.optional()
 		.describe(
-			'Also list the workflows that cannot be a tool. Their reason says why. Use it to tell the user why a workflow is not on the server',
+			'Also list unpublished workflows and workflows that cannot be tools. Their reason says why.',
 		),
 });
 
@@ -133,21 +170,23 @@ const addToolsAction = z.object({
 	action: z
 		.literal('add-tools')
 		.describe(
-			'Add workflows as tools. Each tool gets the workflow name and description. Then improve the text with generate or update-tool',
+			`Add workflows as tools. Each tool gets the workflow name and description. Then improve the text with generate or update-tool. ${DRAFT_NOTE}`,
 		),
 	...serverRefShape,
 	workflowIds: z
 		.array(z.string().min(1))
 		.min(1)
 		.max(100)
-		.describe('Workflow IDs from tool-candidates whose reason is null'),
+		.describe(
+			'Workflow IDs from tool-candidates whose reason is null or not_published (use includeUnusable to see drafts)',
+		),
 });
 
 const agentCandidatesAction = z.object({
 	action: z
 		.literal('agent-candidates')
 		.describe(
-			'List the agents of the project of the server. Reason "already_added": the server has the agent. Reason "not_published" or "needs_approval": you can add the agent, but tell the user the reason first. Calls fail until the user publishes the agent. A call fails when the agent uses a tool that requires approval, until the user turns off "Require approval" for that tool',
+			'List the agents of the project of the server. Reason "already_added": the server has the agent. Reason "not_published" or "needs_approval": you can add the agent, but tell the user the reason first. Unpublished agents work at the Test URL. Publish the agent before the server. A call fails when the agent uses a tool that requires approval, until the user turns off "Require approval" for that tool',
 		),
 	...serverRefShape,
 });
@@ -156,7 +195,7 @@ const addAgentToolAction = z.object({
 	action: z
 		.literal('add-agent-tool')
 		.describe(
-			'Add an agent as a tool. The tool gets the agent name and description. Then improve the text with generate or update-tool',
+			`Add an agent as a tool. The tool gets the agent name and description. Then improve the text with generate or update-tool. ${DRAFT_NOTE}`,
 		),
 	...serverRefShape,
 	agentId: z
@@ -192,7 +231,7 @@ const addNodeToolAction = z.object({
 	action: z
 		.literal('add-node-tool')
 		.describe(
-			'Add one n8n node as a tool, as a node tool of an n8n agent. The tool name and description come from the node',
+			`Add one n8n node as a tool. The tool name and description come from the node. ${DRAFT_NOTE}`,
 		),
 	...serverRefShape,
 	node: nodeField,
@@ -210,7 +249,7 @@ const updateNodeToolAction = z.object({
 	action: z
 		.literal('update-node-tool')
 		.describe(
-			'Change the node of a node tool. Read the node with get-node-tool first, change it, and pass the full node. A new node name gives a new tool name',
+			`Change the node of a node tool. Read the node with get-node-tool first, change it, and pass the full node. A new node name gives a new tool name. ${DRAFT_NOTE}`,
 		),
 	...serverRefShape,
 	toolId: toolIdField,
@@ -221,7 +260,7 @@ const updateToolAction = z.object({
 	action: z
 		.literal('update-tool')
 		.describe(
-			'Change the name or the description of a workflow or agent tool, with your own text. Not for a node tool',
+			`Change the name or the description of a workflow or agent tool, with your own text. Not for a node tool. ${DRAFT_NOTE}`,
 		),
 	...serverRefShape,
 	toolId: toolIdField,
@@ -235,7 +274,7 @@ const generateAction = z.object({
 	action: z
 		.literal('generate')
 		.describe(
-			'Write the tool name and description of a workflow or agent tool again with AI, as the "Generate" button does. Use it after add-tools or add-agent-tool, when the tool has no broken reason. Otherwise write the text with update-tool',
+			`Write the tool name and description of a workflow or agent tool again with AI, as the "Generate" button does. Use it after add-tools or add-agent-tool, when the tool has no broken reason. Otherwise write the text with update-tool. ${DRAFT_NOTE}`,
 		),
 	...serverRefShape,
 	toolId: toolIdField,
@@ -259,7 +298,7 @@ const addSkillsAction = z.object({
 	action: z
 		.literal('add-skills')
 		.describe(
-			'Add skills to a server. A skill keeps its own name and description. AI clients that support MCP skills, such as Claude and VS Code, get them. Remove a skill with remove-tool',
+			`Add skills to a server. A skill keeps its own name and description. AI clients that support MCP skills, such as Claude and VS Code, get them. Remove a skill with remove-tool. ${DRAFT_NOTE}`,
 		),
 	...serverRefShape,
 	skillIds: z
@@ -273,7 +312,7 @@ const removeToolAction = z.object({
 	action: z
 		.literal('remove-tool')
 		.describe(
-			'Remove a tool or a skill from a server. The workflow, agent, or skill stays as it is',
+			`Remove a tool or a skill from a server. The workflow, agent, or skill stays as it is. ${DRAFT_NOTE}`,
 		),
 	...serverRefShape,
 	toolId: toolIdField,
@@ -285,6 +324,9 @@ const inputSchema = z.discriminatedUnion('action', [
 	createAction,
 	updateAction,
 	deleteAction,
+	publishAction,
+	unpublishAction,
+	revertAction,
 	toolCandidatesAction,
 	addToolsAction,
 	agentCandidatesAction,
@@ -309,13 +351,22 @@ const DESCRIPTION =
 	'To build a server: create it, read tool-candidates, add the workflows that fit with add-tools, then improve the tool text with generate. ' +
 	'For agents, use agent-candidates and add-agent-tool. For a node, use add-node-tool. To change a node tool, use get-node-tool and update-node-tool. ' +
 	'A server can also hold skills: read skill-candidates, then add-skills. ' +
-	'A workflow that is not published, or has no supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger), cannot be a tool. Fix it with the workflow tools first. ' +
+	`For edits: ${DRAFT_NOTE} Use get to review the changeset and both URLs. Always get separate approval to publish, unpublish, or revert. ` +
+	'A workflow without a supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger) cannot be a tool. Fix it with the workflow tools first. ' +
 	'n8n checks each node tool. When n8n refuses a node, tell the user the error. Do not try again with values that you guess. ' +
 	'When a tool has a broken reason, tell it to the user.';
 
+type LifecycleAction = 'publish' | 'unpublish' | 'revert';
+
 type WriteAction = Exclude<
 	Input['action'],
-	'list' | 'get' | 'tool-candidates' | 'agent-candidates' | 'get-node-tool' | 'skill-candidates'
+	| LifecycleAction
+	| 'list'
+	| 'get'
+	| 'tool-candidates'
+	| 'agent-candidates'
+	| 'get-node-tool'
+	| 'skill-candidates'
 >;
 
 /**
@@ -384,7 +435,8 @@ async function withApproval<T extends object>(
 		await requireService(context).assertCanWrite(projectId, WRITE_SCOPE[action]);
 		const card = await request();
 		if ('refused' in card) return card;
-		return await ctx.suspend({ requestId: nanoid(), ...card });
+		const message = action === 'delete' ? card.message : `${card.message} ${DRAFT_NOTE}`;
+		return await ctx.suspend({ requestId: nanoid(), ...card, message });
 	}
 	if (resumeData && !resumeData.approved) {
 		return { success: false, denied: true, reason: 'User denied the action' };
@@ -467,6 +519,116 @@ async function reportServerArtifact(
 	});
 }
 
+interface ServerToolContext extends ConfirmationToolContext {
+	continuation?: unknown;
+	suspend: (
+		payload: ConfirmationSuspendPayload,
+		options?: { continuation: string },
+	) => Promise<never>;
+}
+
+function changesetLines({ name, slug, description, capabilities }: McpServerChangeset) {
+	const lines: string[] = [];
+	if (name.published !== null && name.published !== name.draft) {
+		lines.push(`Server name: ${name.published} → ${name.draft}`);
+	}
+	if (slug.published !== null && slug.published !== slug.draft) {
+		lines.push(`URL: /${slug.published} → /${slug.draft}`);
+	}
+	if (description.published !== null && description.published !== description.draft) {
+		lines.push('Server description changed.');
+	}
+	const labels = { added: 'Added', changed: 'Changed', removed: 'Removed' };
+	for (const change of ['added', 'changed', 'removed'] as const) {
+		const names = capabilities
+			.filter((item) => item.change === change)
+			.map((item) =>
+				item.previousName && item.previousName !== item.name
+					? `${item.previousName} → ${item.name}`
+					: item.name,
+			);
+		if (names.length) lines.push(`${labels[change]}: ${names.join(', ')}`);
+	}
+	return lines;
+}
+
+/** A lifecycle approval is for one draft only. Never use a chat grant or a newer draft on resume. */
+async function handleLifecycle(
+	context: InstanceAiContext,
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<LifecycleAction>,
+	ctx: ServerToolContext,
+) {
+	const ref = toRef(input);
+	if (ctx.resumeData && !ctx.resumeData.approved) {
+		return { success: false, denied: true, reason: 'User denied the action' };
+	}
+	if (!ctx.resumeData || typeof ctx.continuation !== 'string') {
+		await service.assertCanWrite(input.projectId, 'publish');
+		const { name, changeset, previewUrl, publishState } = await service.get(ref);
+		if (input.action !== 'publish' && publishState.status === 'unpublished') {
+			return { success: false, refused: true, reason: 'This server has no published version.' };
+		}
+		if (input.action !== 'unpublish' && !publishState.hasPendingChanges) {
+			return { success: false, refused: true, reason: 'The draft has no pending changes.' };
+		}
+		if (input.action === 'publish' && changeset.blockers.length) {
+			return {
+				success: false,
+				refused: true,
+				reason:
+					'Check the blockers. Name each workflow or agent to publish first or explain why it cannot run.',
+				blockers: changeset.blockers,
+				previewUrl,
+			};
+		}
+		const lines = changesetLines(changeset);
+		let message: string;
+		if (input.action === 'publish') {
+			message = `Test the draft first: ${previewUrl}\nPublish "${input.versionName}" to production.`;
+			if (changeset.slug.published && changeset.slug.published !== changeset.slug.draft) {
+				message += ' Clients must sign in again at the new URL.';
+			}
+			if (input.description) message += `\n${input.description}`;
+		} else if (input.action === 'unpublish') {
+			message = `Clients lose access to version ${publishState.publishedVersionNumber} at the Production URL immediately. Connections and blocks stay in place.`;
+			if (lines.length) message += '\nPending changes stay in the draft:';
+		} else {
+			message = `Discard these draft changes and restore published version ${publishState.publishedVersionNumber}:`;
+		}
+		return await ctx.suspend(
+			{
+				requestId: nanoid(),
+				resourceName: name,
+				severity: input.action === 'unpublish' ? 'destructive' : 'warning',
+				message: [message, ...lines].join('\n'),
+			},
+			{ continuation: changeset.draftVersionId },
+		);
+	}
+	let server: McpServerResponse;
+	switch (input.action) {
+		case 'publish':
+			server = await service.publish(ref, {
+				draftVersionId: ctx.continuation,
+				versionName: input.versionName,
+				description: input.description,
+			});
+			break;
+		case 'unpublish':
+			server = await service.unpublish(ref);
+			break;
+		case 'revert':
+			server = await service.revert(ref, ctx.continuation);
+	}
+	await reportServerArtifact(context, server);
+	return {
+		success: true,
+		serverMutated: true,
+		server: { ...summary(server), publishState: server.publishState },
+	};
+}
+
 async function handleUpdate(
 	context: InstanceAiContext,
 	service: InstanceAiCustomMcpServerService,
@@ -511,7 +673,7 @@ async function handleToolCandidates(
 	const notes = [
 		page.more ? 'More workflows fit. Pass a query, or a higher limit, to see them.' : undefined,
 		page.unusable > 0
-			? `${countWorkflows(page.unusable)} that cannot be a tool are left out. Pass includeUnusable to see why.`
+			? `${countWorkflows(page.unusable)} are left out. Pass includeUnusable to see drafts and other excluded workflows.`
 			: undefined,
 	].filter((note) => note !== undefined);
 	return {
@@ -559,7 +721,8 @@ const AGENT_REASON_WARNINGS: Record<
 	Exclude<NonNullable<McpServerAgentToolCandidate['reason']>, 'already_added'>,
 	string
 > = {
-	not_published: 'The agent is not published, so calls fail until you publish it.',
+	not_published:
+		'You can test this agent at the Test URL. Publish the agent before you publish the server.',
 	needs_approval:
 		'A tool of the agent requires approval, so a call fails when the agent uses that tool.',
 };
@@ -814,14 +977,14 @@ async function handleUpdateNodeTool(
 			// A new node name gives the tool a new name, and calls by the old name stop working.
 			const rename =
 				tool.nodeName !== undefined && tool.nodeName !== node.name
-					? ` The tool gets a new name from the node name, so AI clients cannot call "${tool.toolName}" anymore.`
+					? ` After publication, AI clients must use the new name instead of "${tool.toolName}".`
 					: '';
 			return {
 				message: `${await nodeToolCardMessage(
 					context,
 					`Change the tool to the node "${node.name}" (${node.nodeType}).`,
 					node,
-				)}${rename} AI clients see the change at once.`,
+				)}${rename}`,
 				resourceName: tool.toolName,
 				severity: 'info',
 			};
@@ -875,7 +1038,7 @@ async function handleUpdateTool(
 				{ name: changes.toolName, description: changes.description },
 				(name) => `Change the tool name to "${name}".`,
 				'Change the tool description.',
-			)} AI clients see the change at once.`,
+			)}`,
 			resourceName: tool.toolName,
 			severity: 'info',
 		}),
@@ -944,8 +1107,8 @@ async function handleRemoveTool(
 		async () => ({
 			message:
 				tool.kind === 'skill'
-					? `Remove the skill from ${server.name}. AI clients do not get it after this.`
-					: `Remove the tool from ${server.name}. AI clients cannot call it after this.`,
+					? `Remove the skill from ${server.name}.`
+					: `Remove the tool from ${server.name}.`,
 			resourceName: tool.toolName,
 			severity: 'warning',
 		}),
@@ -992,7 +1155,7 @@ export function createCustomMcpServersTool(context: InstanceAiContext) {
 			.untrustedOutput()
 			.suspend(confirmationSuspendSchema)
 			.resume(confirmationResumeSchema)
-			.handler(async (rawInput: Input, ctx: ConfirmationToolContext) => {
+			.handler(async (rawInput: Input, ctx: ServerToolContext) => {
 				// The provider schema drops some bounds, such as the size of workflowIds, so the
 				// handler checks the input again before it shows a card.
 				const parsed = inputSchema.safeParse(rawInput);
@@ -1008,9 +1171,11 @@ export function createCustomMcpServersTool(context: InstanceAiContext) {
 					case 'list':
 						return { servers: (await service.list(input.projectId)).map(summary) };
 					case 'get': {
-						const { tools, toolDraftsAvailable, ...server } = await service.get(toRef(input));
+						const server = await service.get(toRef(input));
+						const { tools, toolDraftsAvailable, publishState, serverUrl, previewUrl, changeset } =
+							server;
 						return {
-							server: summary(server),
+							server: { ...summary(server), publishState, serverUrl, previewUrl, changeset },
 							tools: tools.map(toolSummary),
 							generateAvailable: toolDraftsAvailable,
 						};
@@ -1033,7 +1198,7 @@ export function createCustomMcpServersTool(context: InstanceAiContext) {
 							'create',
 							input.projectId,
 							async () => ({
-								message: `Create a custom MCP server at the URL /mcp-servers/${slug}. AI clients can connect to it after you add tools.`,
+								message: `Create a custom MCP server at the URL /mcp-servers/${slug}.`,
 								resourceName: input.name,
 								severity: 'info',
 							}),
@@ -1046,6 +1211,10 @@ export function createCustomMcpServersTool(context: InstanceAiContext) {
 					}
 					case 'update':
 						return await handleUpdate(context, service, input, ctx);
+					case 'publish':
+					case 'unpublish':
+					case 'revert':
+						return await handleLifecycle(context, service, input, ctx);
 					case 'delete':
 						return await handleDelete(context, service, input, ctx);
 					case 'tool-candidates':

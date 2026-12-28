@@ -62,6 +62,7 @@ It's built on Reka UI's `DropdownMenu` for accessibility and interaction pattern
 - `item-trailing` Pass-through to N8nDropdownMenuItem `{ item: DropdownMenuItemProps<T>, ui: { class: string } }`
 - `loading` Custom loading state
 - `empty` Custom empty state when no items
+- `footer` Content below the item list, such as an info notice or an action. See [Actions after the list](#actions-after-the-list).
 
 **Keyboard**
 
@@ -413,6 +414,40 @@ const handleSelect = (itemId: string) => {
     search-mode="external"
     @select="handleSelect"
   />
+</template>
+```
+
+**Actions after the list**
+
+Use an `N8nDropdownMenuItem` in the `#footer` slot to keep an action below a searchable list. Press ArrowDown from the last result to highlight the first enabled footer action. Press ArrowUp to move back to the list. Press Enter to select the highlighted action. The same keys work when the search returns no results.
+
+Listen for `select` on the footer item. Set `keep-open` if the menu must stay open after selection.
+
+The footer always shows a full-width divider above it. Do not set `divided` on a footer item.
+
+```vue
+<script setup lang="ts">
+import {
+  N8nDropdownMenu,
+  N8nDropdownMenuItem,
+  useDropdownSearch,
+  type DropdownMenuItemProps
+} from '@n8n/design-system'
+
+const agents: Array<DropdownMenuItemProps<string>> = [
+  { id: 'support', label: 'Customer support' },
+  { id: 'sales', label: 'Sales assistant' }
+]
+
+const { filteredItems, handleSearch } = useDropdownSearch(agents)
+</script>
+
+<template>
+  <N8nDropdownMenu :items="filteredItems" searchable @search="handleSearch" @select="openAgent">
+    <template #footer>
+      <N8nDropdownMenuItem id="create" label="New agent" @select="createAgent" />
+    </template>
+  </N8nDropdownMenu>
 </template>
 ```
 

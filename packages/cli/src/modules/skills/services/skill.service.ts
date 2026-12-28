@@ -73,6 +73,7 @@ import {
 	type McpSkillFile,
 	type McpSkillListItem,
 	type ResolvedSkillRow,
+	type SkillAvailability,
 	type SkillMoveOptions,
 	type SkillSaveResult,
 	type SkillTarget,
@@ -240,10 +241,6 @@ export class SkillService {
 
 	async isSourceManaged(skillId: string, ctx: OperationContext = {}): Promise<boolean> {
 		return await this.sourceRepository.isLinked(skillId, ctx);
-	}
-
-	async countFollowingAgents(skillId: string): Promise<number> {
-		return (await this.skillUsage.findFollowingAgentIds(skillId, {})).length;
 	}
 
 	/** The caller checks delete access before opening its transaction. */
@@ -472,6 +469,15 @@ export class SkillService {
 			availableToMCP: true,
 		});
 		return { count: page.count, skills: await this.mcpListItems(page.skills, isKnown) };
+	}
+
+	/** The id of the latest version of each skill, keyed by skill id, for a custom MCP server. */
+	async latestVersionIdsForMcpServer(
+		skillIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string>> {
+		if (skillIds.length === 0) return new Map();
+		return await this.skillRepository.findLatestVersionIds(skillIds, ctx);
 	}
 
 	/**
@@ -914,6 +920,42 @@ export class SkillService {
 	): Promise<Map<string, LatestSkill>> {
 		const rows = await this.skillRepository.findLatestSaved(skillIds, ctx);
 		return new Map([...rows].map(([id, row]) => [id, toLatestSkill(row)]));
+	}
+
+	/** Read saved content and transfer identities. The caller checks read access. */
+	async findForExport(skillIds: string[], versionIds: string[], ctx: OperationContext = {}) {
+		const [latest, pinned] = await Promise.all([
+			this.skillRepository.findLatestSaved(skillIds, ctx),
+			this.skillRepository.findVersionsByIds(versionIds, ctx),
+		]);
+		const versions = (rows: Map<string, ResolvedSkillRow>) =>
+			new Map(
+				[...rows].map(([id, row]) => [
+					id,
+					{
+						...toLatestSkill(row),
+						snapshotId: row.version.originVersionId ?? row.version.id,
+						availableToAssistant: row.skill.availableToAssistant,
+						availableToMCP: row.skill.availableToMCP,
+					},
+				]),
+			);
+		return { latest: versions(latest), pinned: versions(pinned) };
+	}
+
+	/** The caller checks read access. A missing Skill has no entry. */
+	async findAvailability(
+		skillIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Map<string, SkillAvailability>> {
+		if (skillIds.length === 0) return new Map();
+		const skills = await this.skillRepository.findByIds(skillIds, ctx);
+		return new Map(
+			skills.map(({ id, availableToAssistant, availableToMCP }) => [
+				id,
+				{ availableToAssistant, availableToMCP },
+			]),
+		);
 	}
 
 	/** The caller checks read access. Missing identities stay absent; they never use latest. */
@@ -1610,7 +1652,6 @@ export class SkillService {
 	private async toListItems(user: User, skills: Skill[]): Promise<SkillListItem[]> {
 		const writable = !this.instanceWriteAccess.isReadOnly();
 		const ids = skills.map((skill) => skill.id);
-		const skillSyncOn = this.skillSyncGate.isEnabled;
 		const [latest, usage, projects, creators, canEdit, canDelete, synced] = await Promise.all([
 			this.skillRepository.findLatestSummaries(ids),
 			this.skillUsage.countUsingAgents(ids),
@@ -1644,8 +1685,8 @@ export class SkillService {
 				canEdit: writable && canEdit(skill) && !synced.has(skill.id),
 				canDelete: writable && canDelete(skill),
 				// Stop syncing needs the update permission of the scope that the skill shares with its source.
-				// The route answers 404 while Skill Sync is off.
-				canStopSyncing: writable && skillSyncOn && synced.has(skill.id) && canEdit(skill),
+				// It stays available while Skill Sync is off so editors can still unlock a synced skill.
+				canStopSyncing: writable && synced.has(skill.id) && canEdit(skill),
 				syncState: synced.get(skill.id)?.state ?? null,
 				sourceId: synced.get(skill.id)?.sourceId ?? null,
 				createdAt: skill.createdAt.toISOString(),

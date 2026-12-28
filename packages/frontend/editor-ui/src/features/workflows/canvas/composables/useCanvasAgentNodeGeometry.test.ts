@@ -1,4 +1,4 @@
-import type { NodeChange } from '@vue-flow/core';
+import { NodeChangeset } from '@xyflow/vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { effectScope } from 'vue';
 import { createTestNode } from '@/__tests__/mocks';
@@ -21,7 +21,7 @@ function createAgent() {
 function setupGeometry({ loaded = true } = {}) {
 	const agent = createAgent();
 	if (loaded) useAgentNodeCanvasGeometryStore().setNodeContentKey(canvasId, agent.id, 'summary');
-	let nodesChangeHandler: (changes: NodeChange[]) => void = () => {};
+	let nodesChangeHandler: (changes: NodeChangeset) => void = () => {};
 	const off = vi.fn();
 	const setNodePosition = vi.fn((id: string, position: { x: number; y: number }) => {
 		if (id === agent.id) agent.position = [position.x, position.y];
@@ -41,7 +41,11 @@ function setupGeometry({ loaded = true } = {}) {
 
 	return {
 		measure: (height: number) =>
-			nodesChangeHandler([{ id: 'agent', type: 'dimensions', dimensions: { width: 320, height } }]),
+			nodesChangeHandler(
+				new NodeChangeset([
+					{ id: 'agent', type: 'dimensions', dimensions: { width: 320, height } },
+				]),
+			),
 		off,
 		scope,
 		setNodePosition,

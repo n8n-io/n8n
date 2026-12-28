@@ -1,16 +1,32 @@
+const mockState = vi.hoisted(() => ({ inTest: true }));
+
+vi.mock('@n8n/backend-common', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/backend-common')>();
+	return {
+		...actual,
+		get inTest() {
+			return mockState.inTest;
+		},
+	};
+});
+
+vi.unmock('@sentry/node');
+
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { AppsHostingService } from '@n8n/backend-module-apps/hosting';
 import { GlobalConfig } from '@n8n/config';
 import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { InternalServerError, UnprocessableRequestError } from '@n8n/errors';
 import type express from 'express';
-import { IncomingMessage, type Server } from 'node:http';
+import { IncomingMessage, type Server, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { mock } from 'vitest-mock-extended';
 
 import { AbstractServer } from '@/abstract-server';
 import { ControllerRegistry } from '@/controller.registry';
 import { ExternalHooks } from '@/external-hooks';
+import { bodyParser } from '@/middlewares';
 import { LiveWebhooks } from '@/webhooks/live-webhooks';
 import { SlackInteractionWebhooks } from '@/webhooks/slack-interaction-webhooks';
 import { TelegramInteractionWebhooks } from '@/webhooks/telegram-interaction-webhooks';
@@ -78,6 +94,7 @@ describe('AbstractServer', () => {
 			proxy_hops: 0,
 			ssl_key: '',
 			ssl_cert: '',
+			localization: { defaultLocale: 'en' },
 			endpoints: {
 				rest: 'rest',
 				form: 'form',
@@ -334,6 +351,66 @@ describe('AbstractServer', () => {
 
 			expect(res.status).toHaveBeenCalledWith(503);
 			expect(res.send).toHaveBeenCalledWith({ status: 'error' });
+		});
+	});
+
+	describe('Sentry Express error handler', () => {
+		const isErrorRequestHandler = (fn: unknown): fn is express.ErrorRequestHandler =>
+			typeof fn === 'function' && fn.length === 4;
+
+		beforeEach(() => {
+			mockState.inTest = false;
+			Container.set(WaitingForms, mock<WaitingForms>());
+		});
+
+		afterEach(() => {
+			mockState.inTest = true;
+		});
+
+		it('registers the Express error handler after bodyParser and configure()', async () => {
+			const configureSpy = vi.spyOn(testServer, 'configure');
+
+			await testServer.init();
+			await testServer.start();
+
+			const useArgs = (mockApp.use.mock.calls as unknown[][]).map(([arg]) => arg);
+			const errorHandlerCallIndex = useArgs.findIndex(isErrorRequestHandler);
+			const bodyParserCallIndex = useArgs.findIndex((arg) => arg === bodyParser);
+
+			expect(errorHandlerCallIndex).toBeGreaterThan(-1);
+			expect(bodyParserCallIndex).toBeGreaterThan(-1);
+			expect(errorHandlerCallIndex).toBeGreaterThan(bodyParserCallIndex);
+			expect(mockApp.use.mock.invocationCallOrder[errorHandlerCallIndex]).toBeGreaterThan(
+				configureSpy.mock.invocationCallOrder[0],
+			);
+		});
+
+		it.each([
+			[new UnprocessableRequestError('Failed to parse body'), false],
+			[Object.assign(new Error('Client closed request'), { httpStatusCode: 499 }), false],
+			[Object.assign(new Error('Bad request'), { status: 400 }), false],
+			[Object.assign(new Error('Not found'), { statusCode: 404 }), false],
+			[Object.assign(new Error('Unprocessable'), { status_code: '422' }), false],
+			[Object.assign(new Error('Forbidden'), { output: { statusCode: 403 } }), false],
+			[new InternalServerError('Internal crash'), true],
+			[Object.assign(new Error('Bad gateway'), { status: 502, httpStatusCode: null }), true],
+			[new Error('Unexpected route failure'), true],
+		])('forwards %s with Sentry capture = %s', async (error, captured) => {
+			await testServer.init();
+			await testServer.start();
+
+			const errorHandler = (mockApp.use.mock.calls as unknown[][])
+				.map(([arg]) => arg)
+				.find(isErrorRequestHandler);
+			if (!errorHandler) expect.fail('Expected Express error handler to be registered');
+
+			const req = new IncomingMessage(new Socket()) as express.Request;
+			const res = new ServerResponse(req) as express.Response;
+			const next = vi.fn();
+			await errorHandler(error, req, res, next);
+
+			expect('sentry' in res).toBe(captured);
+			expect(next).toHaveBeenCalledExactlyOnceWith(error);
 		});
 	});
 });

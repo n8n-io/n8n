@@ -42,7 +42,16 @@ export type EngineV2ReasonCode =
 	| 'LOOP_DONE_OUTPUT_FEEDS_BODY'
 	| 'LOOP_INPUT_NOT_FIRST'
 	| 'LOOP_OUTPUT_NOT_DONE_OR_LOOP'
-	| 'LOOP_WITHOUT_RETURN';
+	| 'LOOP_WITHOUT_RETURN'
+	| 'AI_AGENT_VERSION'
+	| 'AI_MEMORY_NODE'
+	| 'AI_OUTPUT_PARSER'
+	| 'AI_TOOL_NOT_SUPPORTED'
+	| 'AI_WORKFLOW_TOOL'
+	| 'AI_TOOL_ERROR_SETTING'
+	| 'SUB_NODE_EXECUTE_ONCE'
+	| 'SUB_NODE_RETRY_ON_FAIL'
+	| 'SUB_NODE_INVALID';
 
 /**
  * - `temporary`: engine v2 will support this later. The message tells the user to run

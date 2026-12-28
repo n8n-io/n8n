@@ -9,6 +9,7 @@ import {
 	ITEM_SHAPE_HINT,
 	QUERY_WHEN_TRUNCATED_HINT,
 } from './agent-data-utils';
+import { FETCH_INPUT_DATA_TOOL_NAME } from './built-in-tool-names';
 
 const DESCRIPTION =
 	'Read the data passed into this agent step. ' +
@@ -32,7 +33,7 @@ export function createInputDataTool(context: ExecuteAgentWorkflowContext): Built
 	const scopeText = scope === 'all' ? 'all input items' : 'the current input item';
 
 	return (
-		new Tool('fetch_input_data')
+		new Tool(FETCH_INPUT_DATA_TOOL_NAME)
 			.description(DESCRIPTION)
 			.input(
 				z.object({
@@ -46,7 +47,7 @@ export function createInputDataTool(context: ExecuteAgentWorkflowContext): Built
 			)
 			.systemInstruction(
 				`${WORKFLOW_INVOCATION_INSTRUCTIONS} You were invoked from the n8n workflow '${workflowLabel}' by its node '${context.callingNodeName}'. ` +
-					`Call fetch_input_data to read the data passed into this step (${scopeText}); use it whenever ` +
+					`Call ${FETCH_INPUT_DATA_TOOL_NAME} to read the data passed into this step (${scopeText}); use it whenever ` +
 					`the message references the input. ${ITEM_SHAPE_HINT} ${QUERY_WHEN_TRUNCATED_HINT}`,
 			)
 			// eslint-disable-next-line @typescript-eslint/require-await -- Tool.handler() expects an async callback

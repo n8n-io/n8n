@@ -15,6 +15,7 @@ import {
 	runSimulatedConversation,
 	type ConversationLimits,
 	type ConversationTurn,
+	type ExecuteTurn,
 	type GoldCaseSeed,
 	type StopReason,
 } from './conversation';
@@ -40,9 +41,16 @@ export interface GoldCaseConversationOptions {
 	 * `${agentId}-${sessionId}`. An error of the hook propagates: nothing ran.
 	 */
 	beforeFirstTurn?: (sessionId: string) => Promise<void>;
+	/** Runs once the first turn has ended. The thread of the session exists from then on. */
+	afterFirstTurn?: (sessionId: string) => Promise<void>;
 	abortSignal?: AbortSignal;
 	/** Runs every turn of the agent on this model and credential. The simulated user keeps the saved model. */
 	modelOverride?: ModelOverride;
+	/**
+	 * The safe testing flag of the user, when the caller already read it. Every turn runs with this
+	 * value. When it is absent, each turn reads the flag.
+	 */
+	safeTestingEnabled?: boolean;
 }
 
 /**
@@ -83,7 +91,7 @@ export class GoldCaseConversationRunner {
 		}
 
 		await options.beforeFirstTurn?.(sessionId);
-		const executeTurn = createPreviewTurnExecutor(
+		const executePreviewTurn = createPreviewTurnExecutor(
 			{ testRunService: this.testRunService, credentialsService: this.credentialsService },
 			{
 				agentId: ctx.agentId,
@@ -92,8 +100,18 @@ export class GoldCaseConversationRunner {
 				sessionId,
 				abortSignal: options.abortSignal,
 				modelOverride: options.modelOverride,
+				safeTestingEnabled: options.safeTestingEnabled,
 			},
 		);
+		let firstTurnEnded = false;
+		const executeTurn: ExecuteTurn = async (message) => {
+			const outcome = await executePreviewTurn(message);
+			if (!firstTurnEnded) {
+				firstTurnEnded = true;
+				await options.afterFirstTurn?.(sessionId);
+			}
+			return outcome;
+		};
 		const result = await runSimulatedConversation({
 			user,
 			executeTurn,

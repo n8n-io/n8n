@@ -70,6 +70,41 @@ describe('toBackgroundJobsResponse', () => {
 		]);
 	});
 
+	it('shows the fields of a new credential on its card, but still removes a value that looks like a secret', () => {
+		const [task] = toBackgroundJobsResponse([
+			job({
+				status: 'suspended',
+				approval: {
+					runId: 'background-job-job-1',
+					toolCallId: 'token-1',
+					suspendPayload: {
+						toolName: 'browser_create_credential',
+						args: {
+							type: 'oAuth2Api',
+							data: {
+								accessTokenUrl: 'https://example.com/token',
+								clientSecret: 'from the page',
+								note: 'key sk-ant-abcdefghijklmnopqrst',
+							},
+						},
+					},
+				},
+			}),
+		]).tasks;
+
+		expect(task.approval?.suspendPayload).toEqual({
+			toolName: 'browser_create_credential',
+			args: {
+				type: 'oAuth2Api',
+				data: {
+					accessTokenUrl: 'https://example.com/token',
+					clientSecret: 'from the page',
+					note: 'key [REDACTED]',
+				},
+			},
+		});
+	});
+
 	it('gives a redacted user action in its own field', () => {
 		const [task] = toBackgroundJobsResponse([
 			job({

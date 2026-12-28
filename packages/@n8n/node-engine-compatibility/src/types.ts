@@ -1,4 +1,5 @@
 import type {
+	JsonValue,
 	StepExecutionContext,
 	StepSlots,
 	StepOutputSources,
@@ -62,6 +63,32 @@ export interface SubNode {
 	config: V1NodeStepConfig;
 }
 
+/**
+ * One call of a chat model or memory sub-node, as v1 records it in the run data
+ * of the sub-node, without its input. The shim writes it to the journal of the
+ * step that made the call, so a read can show the call as v1 does.
+ */
+export type SubNodeRunJournalEntry = {
+	type: 'sub-node-run';
+	node: string;
+	/** The node that made this call, as one sub-node can serve more than one parent. */
+	parentNode: string;
+	connectionType: 'ai_languageModel' | 'ai_memory';
+	startTime: number;
+	executionTime: number;
+} & (
+	| {
+			status: 'success';
+			/** A chat model call holds its token usage here. */
+			output: JsonValue;
+	  }
+	| {
+			status: 'error';
+			/** `details`: what a v1 execution error serializes besides its name and message. */
+			error: { name: string; message: string; details: JsonValue };
+	  }
+);
+
 export interface V1Execution extends Pick<IWorkflowBase, 'nodes' | 'connections'> {
 	runData: IRunData;
 }
@@ -113,6 +140,8 @@ export interface SubWorkflowResolveResult {
 	graph: WorkflowGraph;
 	workflow: WorkflowDocument;
 	triggerOutputs: TriggerOutputs | null;
+	/** The sub-execution's own deadline, ISO-8601, from its workflow's settings. `null` means none. */
+	deadline?: string | null;
 	/**
 	 * Whether a failure of the sub-execution resolves an error workflow. The
 	 * host decides, because the engine does not read the workflow settings.
@@ -190,3 +219,11 @@ export interface RunNodeParams {
 }
 
 export type V1Action = EngineResponse['actionResponses'][number]['action'];
+
+/** What the expressions of a node see, and the items it runs on. */
+export interface ExpressionContext {
+	execution: V1Execution;
+	source: Array<ISourceData | null>;
+	items: INodeExecutionData[][];
+	links: ItemLinks;
+}

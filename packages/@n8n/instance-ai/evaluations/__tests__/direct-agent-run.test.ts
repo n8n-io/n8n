@@ -81,6 +81,7 @@ function restored(ids: Partial<Record<'agentIds' | 'dataTableIds' | 'workflowIds
 		dataTableIds: ids.dataTableIds ?? [],
 		agentIds: ids.agentIds ?? [],
 		folderIds: [],
+		knowledgeCollectionIds: [],
 	};
 }
 

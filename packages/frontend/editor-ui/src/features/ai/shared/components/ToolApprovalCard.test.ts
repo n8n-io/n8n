@@ -2,7 +2,7 @@
 import { mount } from '@vue/test-utils';
 import { i18nInstance, setLanguage } from '@n8n/i18n';
 import { nextTick } from 'vue';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import ToolApprovalCard from './ToolApprovalCard.vue';
 import type { ApprovalInput } from '@/features/ai/shared/agentsChat/types';
@@ -22,6 +22,7 @@ function mountCard(input: ApprovalInput = approvalInput) {
 describe('ToolApprovalCard', () => {
 	afterEach(() => {
 		setLanguage('en');
+		vi.useRealTimers();
 	});
 
 	it('updates shared approval labels from the app locale', async () => {
@@ -255,5 +256,72 @@ describe('ToolApprovalCard', () => {
 		await wrapper.find('[data-test-id="approval-card-deny"]').trigger('click');
 
 		expect(wrapper.emitted('submit')).toEqual([[{ approved: false }]]);
+	});
+
+	describe('saved-login card', () => {
+		function mountSavedLoginCard(savedAt = '2026-12-13T09:00:00.000Z') {
+			vi.useFakeTimers({ now: new Date('2026-12-13T15:00:00Z'), toFake: ['Date'] });
+			const input = parseApprovalInput({
+				type: 'approval',
+				toolName: 'browser_start_session',
+				supportsSessionApproval: true,
+				args: { url: 'https://app.todoist.com/app/today' },
+				kind: 'cloud-browser-saved-login',
+				hostname: 'app.todoist.com',
+				savedLogin: { domain: 'todoist.com', savedAt },
+			});
+			return mount(ToolApprovalCard, {
+				props: { input: input!, agentName: 'Helper' },
+				global: { plugins: [i18nInstance] },
+			});
+		}
+
+		it('asks whether to open the site with the saved login', () => {
+			const wrapper = mountSavedLoginCard();
+			const text = wrapper.text().replace(/\s+/g, ' ');
+
+			expect(text).toContain('Allow Helper to open app.todoist.com in the browser?');
+			expect(text).toContain('You have a saved login for todoist.com from today.');
+			expect(
+				wrapper.get('[data-test-id="cloud-browser-decision-allow-with-saved-login"]').text(),
+			).toContain('Open with my saved login');
+			expect(
+				wrapper.get('[data-test-id="cloud-browser-decision-allow-without-saved-login"]').text(),
+			).toContain('Open without my saved login');
+			expect(wrapper.get('[data-test-id="cloud-browser-decision-deny"]').text()).toContain('Deny');
+			expect(wrapper.find('[data-test-id="approval-card-always-allow"]').exists()).toBe(false);
+			expect(wrapper.find('[data-test-id="approval-card-args"]').exists()).toBe(false);
+		});
+
+		it('names the day of a login saved before today', () => {
+			const wrapper = mountSavedLoginCard('2026-12-10T09:00:00.000Z');
+
+			expect(wrapper.text().replace(/\s+/g, ' ')).toContain(
+				'You have a saved login for todoist.com from Dec 10.',
+			);
+		});
+
+		it.each([
+			['cloud-browser-decision-allow-with-saved-login', 'useSavedLogin'],
+			['cloud-browser-decision-allow-without-saved-login', 'withoutSavedLogin'],
+			['cloud-browser-decision-deny', 'deny'],
+		])('sends the decision of %s', async (testId, decision) => {
+			const wrapper = mountSavedLoginCard();
+
+			await wrapper.get(`[data-test-id="${testId}"]`).trigger('click');
+
+			expect(wrapper.emitted('submit')).toEqual([[{ decision }]]);
+		});
+
+		it('sends nothing while it is disabled', async () => {
+			const wrapper = mountSavedLoginCard();
+			await wrapper.setProps({ disabled: true });
+
+			await wrapper
+				.get('[data-test-id="cloud-browser-decision-allow-with-saved-login"]')
+				.trigger('click');
+
+			expect(wrapper.emitted('submit')).toBeUndefined();
+		});
 	});
 });

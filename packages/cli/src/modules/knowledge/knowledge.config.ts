@@ -38,7 +38,8 @@ export class KnowledgeConfig {
 	/**
 	 * Whether to turn on knowledge collections for this instance before n8n
 	 * rolls them out to it. Set to true to turn them on. When false, the
-	 * staged rollout decides.
+	 * staged rollout decides. When `N8N_KNOWLEDGE_COLLECTIONS_MANAGED_BY_ENV` is
+	 * true, false turns collections off. The collections and their files are kept.
 	 */
 	@Env('N8N_KNOWLEDGE_COLLECTIONS_ENABLED')
 	collectionsEnabled: boolean = false;

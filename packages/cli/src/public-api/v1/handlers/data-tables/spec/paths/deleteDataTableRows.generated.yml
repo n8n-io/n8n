@@ -31,7 +31,7 @@ parameters:
         - 'false'
       default: 'false'
     required: false
-    description: If true, return the deleted rows. If false, return true on success.
+    description: Whether to return the deleted rows. When this is off, the operation returns true on success.
     name: returnData
     in: query
   - schema:
@@ -41,7 +41,7 @@ parameters:
         - 'false'
       default: 'false'
     required: false
-    description: If true, preview which rows would be deleted without actually deleting them.
+    description: Whether to preview which rows would be deleted without deleting them
     name: dryRun
     in: query
 responses:

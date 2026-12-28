@@ -16,7 +16,7 @@ import {
 	promotionProviderTypeCapabilities,
 	supportsPromotionAuthType,
 } from '@n8n/api-types';
-import { EventService, loginIdOf } from '@n8n/backend-services';
+import { EventService, loginOf } from '@n8n/backend-services';
 import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { Cipher } from 'n8n-core';
@@ -40,7 +40,7 @@ import {
 } from './promotions.types';
 
 /**
- * Owns provider credentials. One provider can serve several environments, so
+ * Owns provider credentials. Default environments can share one provider, so
  * editing it changes authentication for all of them.
  */
 @Service()
@@ -75,7 +75,7 @@ export class PromotionProvidersService {
 					outcome: observed.ok ? 'success' : 'failed',
 					...(!observed.ok && { failureKind: observed.failureKind }),
 					durationMs: observed.durationMs,
-					loginId: loginIdOf(ctx),
+					...loginOf(ctx),
 				}),
 		);
 	}
@@ -181,7 +181,7 @@ export class PromotionProvidersService {
 					outcome: observed.ok ? 'success' : 'failed',
 					...(!observed.ok && { failureKind: observed.failureKind }),
 					durationMs: observed.durationMs,
-					loginId: loginIdOf(ctx),
+					...loginOf(ctx),
 				}),
 		);
 	}
@@ -241,15 +241,28 @@ export class PromotionProvidersService {
 		const deleted = await mapPromotionConflicts(
 			async () => await this.providerRepository.deleteProvider(id, {}),
 		);
-		if (!deleted) return;
+		if (deleted) this.emitDeleted(provider, actor, ctx);
+	}
+
+	async lock(id: string, ctx: OperationContext): Promise<void> {
+		await this.providerRepository.lockProvider(id, ctx);
+	}
+
+	/** Runs in the caller's transaction. The caller reports the deletion after the commit. */
+	async deleteIfUnused(id: string, ctx: OperationContext): Promise<boolean> {
+		if ((await this.environmentRepository.countByProviderId(id, ctx)) > 0) return false;
+		return await this.providerRepository.deleteProvider(id, ctx);
+	}
+
+	emitDeleted(provider: PromotionProvider, actor: User, ctx: OperationContext) {
 		this.eventService.emit('promotion-provider-deleted', {
 			user: actor,
-			providerId: id,
+			providerId: provider.id,
 			providerName: provider.name,
 			providerType: provider.type,
 			authType: provider.authType,
 			hostBaseUrl: gitHostBaseUrl(provider),
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 

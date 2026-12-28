@@ -32,6 +32,7 @@ const props = withDefaults(
 		itemDoubleClickEnabled?: boolean;
 		/** Pinned above every date group, e.g. a "New chat" entry — never grouped, filtered, or hidden by the empty/loading state. */
 		leadingItem?: ChatHistoryItem;
+		trailingItems?: ChatHistoryItem[];
 	}>(),
 	{
 		modelValue: undefined,
@@ -44,6 +45,7 @@ const props = withDefaults(
 		actionsDisabled: false,
 		itemDoubleClickEnabled: false,
 		leadingItem: undefined,
+		trailingItems: () => [],
 	},
 );
 
@@ -127,7 +129,7 @@ const groupedItems = computed<ChatHistoryItem[]>(() => {
 		...undated,
 	];
 
-	if (!props.leadingItem) return dated;
+	if (!props.leadingItem) return [...dated, ...props.trailingItems];
 	// With a leading item, the list is never truly empty, so `N8nDropdownMenu`'s own
 	// `items.length === 0` → `emptyText` fallback never fires. Reproduce it here as a
 	// non-interactive row, so "no items" still reads as empty instead of just missing.
@@ -137,7 +139,7 @@ const groupedItems = computed<ChatHistoryItem[]>(() => {
 		dated.length === 0 && props.emptyText
 			? [{ id: '__chat-history-empty__', label: props.emptyText, header: true }]
 			: dated;
-	return [props.leadingItem, ...body];
+	return [props.leadingItem, ...body, ...props.trailingItems];
 });
 
 const cancelPendingItemClick = () => {
@@ -146,7 +148,7 @@ const cancelPendingItemClick = () => {
 };
 
 const handleItemClick = (event: MouseEvent, item: ChatHistoryItem) => {
-	if (!props.itemDoubleClickEnabled || item.disabled) return;
+	if (!props.itemDoubleClickEnabled || item.disabled || !item.data) return;
 
 	event.stopPropagation();
 	cancelPendingItemClick();
@@ -160,7 +162,7 @@ const handleItemClick = (event: MouseEvent, item: ChatHistoryItem) => {
 };
 
 const handleItemDoubleClick = (item: ChatHistoryItem) => {
-	if (item.disabled) return;
+	if (item.disabled || !item.data) return;
 	cancelPendingItemClick();
 	emit('item-dblclick', item.id);
 };

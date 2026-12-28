@@ -4,6 +4,7 @@ import {
 	makeN8nLlmFailedAttemptHandler,
 	N8nLlmTracing,
 	getConnectionHintNoticeField,
+	usageMetadataTokensUsageParser,
 } from '@n8n/ai-utilities';
 import {
 	NodeConnectionTypes,
@@ -183,7 +184,12 @@ export class LmChatGoogleVertex implements INodeType {
 				temperature: options.temperature,
 				maxOutputTokens: options.maxOutputTokens,
 				safetySettings,
-				callbacks: [new N8nLlmTracing(this, { errorDescriptionMapper })],
+				callbacks: [
+					new N8nLlmTracing(this, {
+						errorDescriptionMapper,
+						tokensUsageParser: usageMetadataTokensUsageParser,
+					}),
+				],
 				// Handle ChatVertexAI invocation errors to provide better error messages
 				onFailedAttempt: makeN8nLlmFailedAttemptHandler(this, (error: any) => {
 					// eslint-disable-next-line @typescript-eslint/no-unsafe-member-access

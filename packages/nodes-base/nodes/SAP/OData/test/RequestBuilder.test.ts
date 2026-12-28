@@ -523,3 +523,38 @@ describe('allowed HTTP request domains of the credential', () => {
 		).toBe(expected);
 	});
 });
+
+// Behind a Web Dispatcher or API Management that routes by host, a routing or
+// method override header could send the credential to another backend
+describe('custom headers never carry routing or method override headers', () => {
+	it.each([
+		'Host',
+		'Forwarded',
+		'X-Forwarded-Host',
+		'X-Forwarded-For',
+		'X-Forwarded-Proto',
+		'Proxy-Authorization',
+		'X-HTTP-Method',
+		'X-HTTP-Method-Override',
+	])('drops %s from the custom headers', (name) => {
+		const options = buildRequestOptions({
+			method: 'GET',
+			resource: 'ProductSet',
+			host: HOST,
+			servicePath: SERVICE_PATH,
+			credentials: {
+				...credentials,
+				customHeaders: JSON.stringify({
+					[name]: 'other-tenant.internal',
+					Prefer: 'odata.maxpagesize=5',
+				}),
+			},
+			node,
+		});
+		const headers = Object.fromEntries(
+			Object.entries(options.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]),
+		);
+		expect(headers[name.toLowerCase()]).toBeUndefined();
+		expect(headers.prefer).toBe('odata.maxpagesize=5');
+	});
+});

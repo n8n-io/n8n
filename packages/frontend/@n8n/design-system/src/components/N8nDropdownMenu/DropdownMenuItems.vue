@@ -77,6 +77,7 @@ const $style = useCssModule();
 			</slot>
 		</template>
 		<template v-else>
+			<!-- @vue-expect-error The item id type has no bound, but Vue types `key` as `PropertyKey`. -->
 			<template v-for="(item, index) in items" :key="item.id">
 				<slot name="item" :item="item">
 					<N8nDropdownMenuItem

@@ -169,13 +169,10 @@ onMounted(async () => {
 				createBranchOnPromotion:
 					environment.direction === 'promote' && environment.settings.createBranchOnPromotion,
 			});
-		} else {
-			// The instance environments seed the shared provider, also on the project add page (LIGO-1603).
+		} else if (!isProjectEnvironment) {
+			// Only default environments share a provider. A project environment gets its own.
 			const environments = await fetchPromotionEnvironments(context, { scope: 'instance' });
-			if (
-				!isProjectEnvironment &&
-				environments.some((environment) => environment.direction === props.direction)
-			) {
+			if (environments.some((environment) => environment.direction === props.direction)) {
 				await router.replace(overview);
 				return;
 			}
@@ -212,6 +209,9 @@ function pickType(type: PromotionProviderType) {
 }
 
 function onProviderSaved(change: PromotionProviderChange) {
+	if (sharedProvider.value?.id === change.id) {
+		sharedProvider.value = { ...sharedProvider.value, name: change.name };
+	}
 	if (!loaded.value) {
 		createdProviderId.value = change.id;
 		return;
@@ -318,7 +318,12 @@ async function save() {
 			title: i18n.baseText('settings.promotions.projectEnvironments.toast.error.connect', {
 				interpolate: { name: saved.name },
 			}),
-			message: connectErrors.get(saved.id),
+			message: [
+				i18n.baseText('settings.promotions.projectEnvironments.toast.error.connect.description'),
+				connectErrors.get(saved.id),
+			]
+				.filter(Boolean)
+				.join(' '),
 			type: 'error',
 			duration: 0,
 		});

@@ -11,7 +11,7 @@ import {
 	userIdentifierParamSchema,
 	userUuidParamSchema,
 } from '@n8n/api-types';
-import { EventService } from '@n8n/backend-services';
+import { EventService, encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import { isPerson, type User } from '@n8n/db';
 import {
@@ -40,10 +40,6 @@ import type { Response } from 'express';
 import pick from 'lodash/pick';
 
 import { NotFoundError } from '@n8n/errors';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
 import { ProjectService } from '@/services/project.service.ee';
 import { UserService } from '@/services/user.service';
 import type { PublicApiRequest } from '@/public-api/public-api-client';

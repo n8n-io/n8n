@@ -1,5 +1,5 @@
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 // Mirrors the Data Table node's `get` parameters; absent keys mean the node defaults.
 const ROWS_LIMIT_DEFAULT = 50;
@@ -19,7 +19,7 @@ const readParametersSchema = z.object({
 		.object({ conditions: z.array(conditionSchema).default([]) })
 		.default({ conditions: [] }),
 	returnAll: z.boolean().default(false).catch(true),
-	limit: z.unknown(),
+	limit: z.unknown().optional(),
 	orderBy: z.boolean().default(false).catch(false),
 	orderByColumn: z.string().default('createdAt'),
 	orderByDirection: z.enum(['ASC', 'DESC']).default('DESC').catch('DESC'),

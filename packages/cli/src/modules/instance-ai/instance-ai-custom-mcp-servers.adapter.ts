@@ -7,6 +7,7 @@ import {
 	MCP_SERVER_ACTION_SCOPES,
 	McpServerSkillCandidatesQueryDto,
 	mcpServerSlugFromName,
+	PublishMcpServerDto,
 	UpdateMcpServerDto,
 	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
@@ -76,7 +77,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 			get: async ({ serverId, projectId }) => {
 				const { servers, tools } = await services();
 				const resolved = await readProject(MCP_SERVER_ACTION_SCOPES.read, projectId);
-				const server = await servers.get(resolved, serverId);
+				const server = await servers.getWithChangeset(resolved, serverId);
 				const [serverTools, toolDraftsAvailable] = await Promise.all([
 					tools.listTools(resolved, server.id),
 					tools.draftsAvailable(user),
@@ -104,6 +105,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 			workflowNames: async ({ projectId }, workflowIds) => {
 				const { tools } = await services();
 				return await tools.workflowNames(
+					user,
 					await readProject(MCP_SERVER_ACTION_SCOPES.toolCandidates, projectId),
 					workflowIds,
 				);
@@ -135,6 +137,32 @@ export class InstanceAiCustomMcpServersAdapterService {
 					actor,
 				);
 			},
+			publish: async ({ serverId, projectId }, version) => {
+				const { servers } = await services();
+				return await servers.publish(
+					await writeProject(MCP_SERVER_ACTION_SCOPES.publish, projectId),
+					serverId,
+					PublishMcpServerDto.parse(version),
+					actor,
+				);
+			},
+			unpublish: async ({ serverId, projectId }) => {
+				const { servers } = await services();
+				return await servers.unpublish(
+					await writeProject(MCP_SERVER_ACTION_SCOPES.unpublish, projectId),
+					serverId,
+					actor,
+				);
+			},
+			revert: async ({ serverId, projectId }, draftVersionId) => {
+				const { servers } = await services();
+				return await servers.revert(
+					await writeProject(MCP_SERVER_ACTION_SCOPES.revert, projectId),
+					serverId,
+					user,
+					draftVersionId,
+				);
+			},
 			delete: async ({ serverId, projectId }) => {
 				const { servers } = await services();
 				await servers.delete(
@@ -146,6 +174,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 			listToolCandidates: async ({ serverId, projectId }, options) => {
 				const { tools } = await services();
 				return await tools.findCandidates(
+					user,
 					await readProject(MCP_SERVER_ACTION_SCOPES.toolCandidates, projectId),
 					serverId,
 					options,
@@ -155,10 +184,12 @@ export class InstanceAiCustomMcpServersAdapterService {
 				const dto = AddMcpServerToolsDto.parse({ workflowIds });
 				const { tools } = await services();
 				return await tools.addWorkflowTools(
+					user,
 					await writeProject(MCP_SERVER_ACTION_SCOPES.addTools, projectId),
 					serverId,
 					dto.workflowIds,
 					actor,
+					{ allowDraft: true },
 				);
 			},
 			listAgentCandidates: async ({ serverId, projectId }) => {
@@ -225,6 +256,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 				const dto = UpdateMcpServerToolDto.parse(changes);
 				const { tools } = await services();
 				return await tools.updateTool(
+					user,
 					await writeProject(MCP_SERVER_ACTION_SCOPES.updateTool, projectId),
 					serverId,
 					toolId,

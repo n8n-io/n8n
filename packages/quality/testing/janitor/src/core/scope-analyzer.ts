@@ -32,7 +32,7 @@ const COMMON_BAILOUT = [
 const VITEST_BAILOUT = [
 	...COMMON_BAILOUT,
 	/^vite\.config\.[cm]?[jt]s$/,
-	/^vitest\.config\.[cm]?[jt]s$/,
+	/^vitest\.(?:[\w-]+\.)+[cm]?[jt]s$/,
 	/(?:^|\/)vitest\.setup\.[cm]?[jt]s$/,
 	/(?:^|\/)__tests__\/setup\.[cm]?[jt]s$/,
 	/^test\/(?:global-?setup|setup)(?:-[\w-]+)?\.[cm]?[jt]s$/i,

@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { computed, onUnmounted, reactive, ref } from 'vue';
 
 import N8nButton from '@n8n/design-system/components/N8nButton/Button.vue';
@@ -302,10 +303,22 @@ const storyContainerStyle = 'max-width: 400px';
 const meta = {
 	title: 'Experimental/Combobox',
 	component: Combobox,
-	tags: ['autodocs'],
+	tags: ['autodocs', 'visual'],
 	parameters: {
 		docs: {
 			source: { type: 'dynamic' },
+		},
+	},
+	argTypes: {
+		menuWidth: {
+			control: 'select',
+			options: ['trigger', 'content'],
+			description:
+				'How the menu width is chosen. Default is trigger, which matches the input. Content width tokens override this.',
+		},
+		maxlength: {
+			control: 'number',
+			description: 'Maximum number of characters allowed in the search input.',
 		},
 	},
 } satisfies GenericMeta<typeof Combobox>;
@@ -332,6 +345,7 @@ export const Items = {
 		modelValue: undefined,
 	},
 	parameters: {
+		visual: { states: [{ name: 'focus', action: 'focus', selector: 'input' }] },
 		docs: {
 			description: {
 				story:
@@ -341,8 +355,22 @@ export const Items = {
 	},
 } satisfies Story;
 
+/** The open list, for the visual tests. The list teleports to `body`, so the screenshot is of the viewport. */
+export const ItemsOpen = {
+	...Items,
+	name: 'Items open',
+	parameters: { visual: { target: 'viewport' } },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole('button'));
+		await waitFor(
+			async () =>
+				await expect(within(document.body).getByRole('option', { name: 'Backlog' })).toBeVisible(),
+		);
+	},
+} satisfies Story;
+
 export const LongList = {
-	name: 'Long list',
+	name: 'Long List',
 	render: () => ({
 		components: { Combobox },
 		setup() {
@@ -558,8 +586,21 @@ export const Empty = {
 	},
 } satisfies Story;
 
+/** Longer than the timers of the async stories, so their `play` sees the loaded state. */
+const ASYNC_LOAD_TIMEOUT_MS = 5000;
+
 export const AsyncItems = {
 	name: 'Async Items',
+	// The items load after a timer. Wait for them, so the screenshot shows the loaded state.
+	play: async ({ canvasElement }) => {
+		await waitFor(
+			async () =>
+				await expect(
+					within(canvasElement).getByRole('button', { name: 'Reload items' }),
+				).toBeVisible(),
+			{ timeout: ASYNC_LOAD_TIMEOUT_MS },
+		);
+	},
 	render: () => ({
 		components: { Combobox, N8nButton },
 		setup() {
@@ -622,6 +663,14 @@ export const AsyncItems = {
 
 export const RemoteSearch = {
 	name: 'Remote Search',
+	// The first search runs after a timer. Wait for its results, so the screenshot shows them.
+	play: async ({ canvasElement }) => {
+		await waitFor(
+			async () =>
+				await expect(within(canvasElement).queryByText('Searching…')).not.toBeInTheDocument(),
+			{ timeout: ASYNC_LOAD_TIMEOUT_MS },
+		);
+	},
 	render: () => ({
 		components: { Combobox },
 		setup() {
@@ -789,6 +838,56 @@ export const Multiple = {
 		items: fruitItems,
 		modelValue: ['apple', 'banana'],
 	},
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'Multiple selection adds values from the list only. Typed text filters the list. A comma, paste, blur, or tab does not create a tag.',
+			},
+		},
+	},
+} satisfies Story;
+
+export const MaxLength = {
+	name: 'Max Length',
+	render: () => ({
+		components: { Combobox, N8nInputLabel },
+		setup() {
+			const singleValue = ref<string>();
+			const multipleValue = ref<string[]>([]);
+			return { singleValue, multipleValue, fruitItems };
+		},
+		template: `
+		<div style="${storyContainerStyle}; display: flex; flex-direction: column; gap: var(--spacing--lg);">
+			<N8nInputLabel label="Single (8 characters)">
+				<Combobox
+					:items="fruitItems"
+					v-model="singleValue"
+					:maxlength="8"
+					placeholder="Type up to 8 characters"
+				/>
+			</N8nInputLabel>
+			<N8nInputLabel label="Multiple (8 characters)">
+				<Combobox
+					:items="fruitItems"
+					v-model="multipleValue"
+					:maxlength="8"
+					multiple
+					clearable
+					placeholder="Type up to 8 characters"
+				/>
+			</N8nInputLabel>
+		</div>
+		`,
+	}),
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'`maxlength` limits the search input in single and multiple mode. Extra characters are not entered.',
+			},
+		},
+	},
 } satisfies Story;
 
 export const ControlledUncontrolled = {
@@ -938,7 +1037,7 @@ export const WithKeywords = {
 } satisfies Story;
 
 export const WithIconsAndEmojis = {
-	name: 'With Icons and Emojis',
+	name: 'With Icons And Emojis',
 	render: (args) => ({
 		components: { Combobox, N8nInputLabel },
 		setup() {
@@ -1037,6 +1136,7 @@ export const WithHeaderAndFooterActions = {
 				{
 					label: 'Create new fruit',
 					value: CREATE_FRUIT_VALUE,
+					alwaysVisible: true,
 					icon: { type: 'icon' as const, value: 'plus' },
 					onSelect: (event: Event) => {
 						event.preventDefault();
@@ -1143,4 +1243,172 @@ export const WithForm = {
 			},
 		},
 	},
+} satisfies Story;
+
+const overflowItems: ComboboxItemType[] = [
+	{ label: 'OK', value: 'ok' },
+	{
+		label: 'Quarterly automation rollout for customer onboarding',
+		value: 'long-1',
+	},
+	{
+		label: 'Failed to refresh OAuth token for the connected CRM workspace',
+		value: 'long-2',
+	},
+];
+
+export const ItemOverflow = {
+	name: 'Item Overflow',
+	render: () => ({
+		components: { Combobox, N8nInputLabel },
+		setup() {
+			const truncateValue = ref<string>();
+			const wrapValue = ref<string>();
+			return { overflowItems, truncateValue, wrapValue };
+		},
+		template: `
+		<div style="display: flex; flex-direction: column; gap: var(--spacing--lg);">
+			<N8nInputLabel label="Truncate">
+				<div style="width: 160px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="truncateValue"
+						placeholder="Truncate"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Wrap">
+				<div style="width: 160px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="wrapValue"
+						item-overflow="wrap"
+						placeholder="Wrap"
+					/>
+				</div>
+			</N8nInputLabel>
+		</div>
+		`,
+	}),
+} satisfies Story;
+
+const shortMenuItems: ComboboxItemType[] = [
+	{ label: 'OK', value: 'ok' },
+	{ label: 'Done', value: 'done' },
+	{ label: 'Sync', value: 'sync' },
+];
+
+export const MenuWidth = {
+	name: 'Menu Width',
+	render: () => ({
+		components: { Combobox, N8nInputLabel },
+		setup() {
+			const triggerNarrow = ref<string>();
+			const triggerWide = ref<string>();
+			const contentNarrow = ref<string>();
+			const shortTrigger = ref<string>();
+			const shortContent = ref<string>();
+			const customWidth = ref<string>();
+			const narrowerWidth = ref<string>();
+			const maxWidthOnly = ref<string>();
+			return {
+				overflowItems,
+				shortMenuItems,
+				triggerNarrow,
+				triggerWide,
+				contentNarrow,
+				shortTrigger,
+				shortContent,
+				customWidth,
+				narrowerWidth,
+				maxWidthOnly,
+			};
+		},
+		template: `
+		<div style="display: flex; flex-direction: column; gap: var(--spacing--lg);">
+			<N8nInputLabel label="Matches the Input (160px)">
+				<div style="width: 160px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="triggerNarrow"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Matches the Input (320px)">
+				<div style="width: 320px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="triggerWide"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Sizes to the Item Labels (160px Input)">
+				<div style="width: 160px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="contentNarrow"
+						menu-width="content"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Short Labels Still Match the Input (320px)">
+				<div style="width: 320px;">
+					<Combobox
+						:items="shortMenuItems"
+						v-model="shortTrigger"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Short Labels, Sizes to the Items (320px Input)">
+				<div style="width: 320px;">
+					<Combobox
+						:items="shortMenuItems"
+						v-model="shortContent"
+						menu-width="content"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Custom Width (280px Menu, 160px Input)">
+				<div style="width: 160px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="customWidth"
+						content-class="combobox-menu-custom"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Custom Width Narrower Than the Input (300px Menu, 400px Input)">
+				<div style="width: 400px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="narrowerWidth"
+						content-class="combobox-menu-narrow"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Custom Max Width (240px Menu, 400px Input)">
+				<div style="width: 400px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="maxWidthOnly"
+						content-class="combobox-menu-max"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<component is="style">
+				.combobox-menu-custom { --n8n-combobox--content-width: 280px; }
+				.combobox-menu-narrow { --n8n-combobox--content-width: 300px; }
+				.combobox-menu-max { --n8n-combobox--content-max-width: 240px; }
+			</component>
+		</div>
+		`,
+	}),
 } satisfies Story;

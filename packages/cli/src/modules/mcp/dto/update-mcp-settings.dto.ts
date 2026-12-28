@@ -5,13 +5,14 @@ const updateMcpSettingsShape = {
 	mcpAccessEnabled: z.boolean().optional(),
 	autoExposeNewWorkflows: z.boolean().optional(),
 	preferencesEnabled: z.boolean().optional(),
+	skillsEnabled: z.boolean().optional(),
 };
 
 const updateMcpSettingsSchema = z
 	.object(updateMcpSettingsShape)
 	.refine((value) => Object.values(value).some((setting) => setting !== undefined), {
 		message:
-			'Provide at least one of mcpAccessEnabled, autoExposeNewWorkflows or preferencesEnabled',
+			'Provide at least one of mcpAccessEnabled, autoExposeNewWorkflows, preferencesEnabled or skillsEnabled',
 	});
 
 export class UpdateMcpSettingsDto extends Z.class(updateMcpSettingsShape) {

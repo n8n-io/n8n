@@ -1,4 +1,4 @@
-import type { ProtectedResourceRef, ResourceGrant } from '@n8n/permissions';
+import type { PrincipalType, ProtectedResourceRef, ResourceGrant } from '@n8n/permissions';
 
 import type { TrustedSource } from './trusted-source';
 import type { SurfaceId } from './trusted-source-config';
@@ -50,6 +50,7 @@ export type RejectReason =
 	| 'audience-mismatch'
 	| 'not-an-access-token'
 	| 'unknown-subject'
+	| 'invalid-kind'
 	| 'user-disabled'
 	| 'binding-inactive'
 	| 'link-refused'
@@ -68,6 +69,8 @@ export type ExternalIdentity = {
 	scopes: string[];
 	assurance?: { acr?: string; amr?: string[]; authTime?: Date };
 	raw: Readonly<Record<string, unknown>>;
+	/** What the source says the caller is. Absent when the kind was not read. */
+	kind?: PrincipalType;
 };
 
 export type Reject = { ok: false; reason: RejectReason; detail?: string };

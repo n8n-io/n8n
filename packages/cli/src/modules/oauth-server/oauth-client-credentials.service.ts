@@ -8,12 +8,14 @@ import {
 import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 
 import type { ServiceAccountLoginFailureReason } from '@/events/maps/relay.event-map';
 import { EventService } from '@n8n/backend-services';
 import { advertisedScopesOf, ProtectedResourceRegistry } from '@n8n/backend-services/auth';
+import { SYSTEM_TRUSTED_SOURCE_ID } from '@n8n/inbound-auth';
 
+import { credentialRefusal, hashClientSecret } from './client-secret';
 import type { OAuthClientCredential } from './database/entities/oauth-client-credential.entity';
 import { AccessTokenRepository } from './database/repositories/oauth-access-token.repository';
 import { OAuthClientCredentialRepository } from './database/repositories/oauth-client-credential.repository';
@@ -87,9 +89,7 @@ export class OAuthClientCredentialsService {
 
 		if (!client.grantTypes.includes('client_credentials')) throw failed('grant-not-allowed');
 
-		const presented = createHash('sha256')
-			.update(clientSecret ?? '')
-			.digest();
+		const presented = Buffer.from(hashClientSecret(clientSecret ?? ''), 'hex');
 
 		// Compare with each credential, so that the time does not depend on the one that matches.
 		let match: OAuthClientCredential | undefined;
@@ -101,8 +101,8 @@ export class OAuthClientCredentialsService {
 		}
 
 		if (!match) throw failed('wrong-secret');
-		if (match.revokedAt) throw failed('credential-revoked');
-		if (match.expiresAt && match.expiresAt <= new Date()) throw failed('credential-expired');
+		const refusal = credentialRefusal(match, new Date());
+		if (refusal) throw failed(refusal);
 
 		// Before the resource and the scopes, so that a disabled account gets no other answer.
 		// The transaction below does the check again with a lock.
@@ -132,6 +132,7 @@ export class OAuthClientCredentialsService {
 			client.id,
 			audience,
 			scopes,
+			'client-credentials',
 		);
 
 		const credentialId = match.id;
@@ -160,8 +161,8 @@ export class OAuthClientCredentialsService {
 		}
 		// The credential was revoked, or it expired, after the first check.
 		if (!used) {
-			const expired = match.expiresAt !== null && match.expiresAt <= new Date();
-			throw failed(expired ? 'credential-expired' : 'credential-revoked');
+			// `match` holds the state before the update, so an expiry shows here, and a revoke does not.
+			throw failed(credentialRefusal(match, new Date()) ?? 'credential-revoked');
 		}
 
 		// After the transaction, so that the event names only a login that the database holds.
@@ -170,6 +171,7 @@ export class OAuthClientCredentialsService {
 			clientId: client.id,
 			credentialId,
 			loginId,
+			loginSourceId: SYSTEM_TRUSTED_SOURCE_ID,
 			resource: audience,
 			surface: target.surface,
 			scopes,

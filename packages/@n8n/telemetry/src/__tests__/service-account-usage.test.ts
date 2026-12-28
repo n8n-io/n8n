@@ -11,6 +11,7 @@ const report = {
 	logins: 3,
 	logins_by_surface: JSON.stringify({ 'public-api': 2, trigger: 1 }),
 	failed_logins: JSON.stringify({ 'wrong-secret': 4, 'invalid-scope': 1 }),
+	accepted_requests: JSON.stringify({ 'public-api': 40, 'instance-mcp': 2 }),
 };
 
 const failureOnlyReport = {
@@ -18,7 +19,20 @@ const failureOnlyReport = {
 	logins: 0,
 	logins_by_surface: JSON.stringify({}),
 	failed_logins: JSON.stringify({ 'credential-expired': 2 }),
+	accepted_requests: JSON.stringify({}),
 };
+
+const requestOnlyReport = {
+	service_account_id: 'service-account-3',
+	logins: 0,
+	logins_by_surface: JSON.stringify({}),
+	failed_logins: JSON.stringify({}),
+	accepted_requests: JSON.stringify({ trigger: 3 }),
+};
+
+/** Whether the JSON text of `accepted_requests` may hold this value. */
+const acceptsAcceptedRequests = (value: unknown) =>
+	SERVICE_ACCOUNT_USAGE_JSON_FIELDS.accepted_requests.safeParse(value).success;
 
 type JsonField = keyof typeof SERVICE_ACCOUNT_USAGE_JSON_FIELDS;
 
@@ -41,6 +55,16 @@ describe('Service account usage', () => {
 
 	it('accepts a report of an account that only had failed logins', () => {
 		expect(SERVICE_ACCOUNT_USAGE.getValidationError(failureOnlyReport)).toBeNull();
+	});
+
+	it('accepts a report of an account that only had accepted requests', () => {
+		expect(SERVICE_ACCOUNT_USAGE.getValidationError(requestOnlyReport)).toBeNull();
+	});
+
+	it('rejects a report without the accepted requests', () => {
+		const { accepted_requests: _omitted, ...withoutAcceptedRequests } = report;
+
+		expect(SERVICE_ACCOUNT_USAGE.getValidationError(withoutAcceptedRequests)).not.toBeNull();
 	});
 
 	it('rejects a negative login count', () => {
@@ -117,6 +141,21 @@ describe('Service account usage', () => {
 		});
 
 		expect(parsed.success).toBe(false);
+	});
+
+	it.each(['public-api', 'instance-mcp', 'trigger', 'apps', 'mcp-servers'])(
+		'accepts the surface %s in the accepted requests',
+		(surface) => {
+			expect(acceptsAcceptedRequests({ [surface]: 1 })).toBe(true);
+		},
+	);
+
+	it('rejects a surface outside the closed set in the accepted requests', () => {
+		expect(acceptsAcceptedRequests({ 'unknown-surface': 1 })).toBe(false);
+	});
+
+	it('rejects an accepted request count of zero for a surface', () => {
+		expect(acceptsAcceptedRequests({ 'public-api': 0 })).toBe(false);
 	});
 
 	it.each(['client_id', 'client_ip', 'login_id', 'secret', 'user_agent'])(

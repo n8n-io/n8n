@@ -26,6 +26,21 @@ const unpublishedWorkflowsReminderTreatmentProperties = {
 };
 // EOF Experiment cleanup
 
+// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+const triggerPickerScheduleFirstVariant = z
+	.enum(['control', 'variant'])
+	.describe('Variant of the 167_trigger_picker_schedule_first feature flag');
+// EOF Experiment cleanup
+
+// Experiment cleanup (169_clarify_publishing)
+const clarifyPublishingVariant = z
+	.enum(['control', 'variant-a', 'variant-b'])
+	.describe('Variant of the 169_clarify_publishing feature flag');
+const clarifyPublishingVariantA = z
+	.enum(['variant-a'])
+	.describe('The variant of the 169_clarify_publishing feature flag that shows the button');
+// EOF Experiment cleanup
+
 export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 	USER_GROUPED_NODES: {
 		name: 'User grouped nodes',
@@ -333,6 +348,43 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 			resumed: z
 				.boolean()
 				.describe('true when it reopened the Assistant thread that an earlier click started'),
+		}),
+	},
+	// EOF Experiment cleanup
+	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+	TRIGGER_PICKER_SCHEDULE_FIRST_EXPOSED: {
+		name: 'Trigger picker schedule first exposed',
+		description:
+			'Fires in every variant, including control, when the user opens the trigger list of the node creator. In the variant, the list shows On a schedule first, On app event second and Trigger manually third. Fires once per page load.',
+		properties: z.object({
+			variant: triggerPickerScheduleFirstVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/167_trigger_picker_schedule_first': triggerPickerScheduleFirstVariant,
+		}),
+	},
+	// EOF Experiment cleanup
+	// Experiment cleanup (169_clarify_publishing)
+	CLARIFY_PUBLISHING_EXPOSED: {
+		name: 'Clarify publishing exposed',
+		description:
+			'A user in the clarify publishing experiment met the exposure criteria: the workflow in the editor can be published now, was never published, and had a successful full manual run by the user in this page load. Fires at most once in a page load, for every arm at the same moment: `control`, `variant-a` and `variant-b`. Use it as the exposure of the experiment. Only `variant-a` shows a change at that moment (the highlighted Publish button, the message next to it and the Publish workflow button on the success toast). `variant-b` shows Turn on, Turn off and On on every surface, whatever the state of the workflow, so its exposure does not depend on what the user sees.',
+		properties: z.object({
+			criteria: z.enum(['first_publish']).describe("The exposure criteria. Always 'first_publish'"),
+			workflow_id: z.string().describe('The workflow that met the criteria'),
+			variant: clarifyPublishingVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/169_clarify_publishing': clarifyPublishingVariant,
+		}),
+	},
+	USER_CLICKED_SUCCESS_TOAST_PUBLISH_WORKFLOW: {
+		name: 'User clicked publish workflow CTA on success toast',
+		description:
+			'The user clicked the Publish workflow button on the success toast of a manual run. Only `variant-a` of the clarify publishing experiment shows the button. The click starts the publish flow of the editor header. It does not mean that the workflow was published.',
+		properties: z.object({
+			workflow_id: z.string(),
+			variant: clarifyPublishingVariantA,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/169_clarify_publishing': clarifyPublishingVariantA,
 		}),
 	},
 	// EOF Experiment cleanup

@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import {
 	narrowDisplayOptionsByDisabled,
 	type NodeProperty,
@@ -104,6 +106,41 @@ describe('mapPropertyToZodSchema for resourceMapper', () => {
 		const schema = mapPropertyToZodSchema(prop);
 
 		expect(schema).toBe('resourceMapperValueSchema');
+	});
+});
+
+describe('mapPropertyToZodSchema for hidden and unknown types', () => {
+	// zod 4 rejects a missing z.unknown() key, so these schemas must be optional.
+	const hidden: NodeProperty = {
+		name: 'internal',
+		displayName: 'Internal',
+		type: 'hidden',
+		default: '',
+	};
+	const unknownType = { ...hidden, type: 'futureType' } as unknown as NodeProperty;
+	const inCollection = (option: NodeProperty): NodeProperty => ({
+		name: 'options',
+		displayName: 'Options',
+		type: 'collection',
+		default: {},
+		options: [option],
+	});
+	const toSchema = (prop: NodeProperty) =>
+		// eslint-disable-next-line @typescript-eslint/no-implied-eval
+		new Function('z', `return ${mapPropertyToZodSchema(prop)}`)(z) as z.ZodType;
+
+	it.each([
+		['hidden', hidden],
+		['unknown type', unknownType],
+	])('allows a missing %s field', (_, prop) => {
+		expect(z.object({ field: toSchema(prop) }).safeParse({}).success).toBe(true);
+	});
+
+	it.each([
+		['hidden', hidden],
+		['unknown type', unknownType],
+	])('allows a missing %s field in a collection', (_, prop) => {
+		expect(toSchema(inCollection(prop)).safeParse({}).success).toBe(true);
 	});
 });
 

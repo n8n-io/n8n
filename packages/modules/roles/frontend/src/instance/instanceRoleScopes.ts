@@ -27,6 +27,7 @@ export const INSTANCE_RESOURCE_ORDER: InstanceResource[] = [
 	'role',
 	'apiKey',
 	'tag',
+	'customField',
 	'variable',
 	'credential',
 	'project',
@@ -42,6 +43,7 @@ export const INSTANCE_RESOURCE_LABEL_KEYS: Record<InstanceResource, BaseTextKey>
 	role: 'instanceRoles.resource.role',
 	apiKey: 'instanceRoles.resource.apiKey',
 	tag: 'instanceRoles.resource.tag',
+	customField: 'instanceRoles.resource.customField',
 	variable: 'instanceRoles.resource.variable',
 	credential: 'instanceRoles.resource.credential',
 	project: 'instanceRoles.resource.project',
@@ -113,6 +115,10 @@ export const INSTANCE_OPTION_DESCRIPTION_KEYS: Partial<
 		View: 'instanceRoles.description.tag.view',
 		Manage: 'instanceRoles.description.tag.manage',
 	},
+	customField: {
+		View: 'instanceRoles.description.customField.view',
+		Manage: 'instanceRoles.description.customField.manage',
+	},
 	variable: {
 		View: 'instanceRoles.description.variable.view',
 		Manage: 'instanceRoles.description.variable.manage',
@@ -144,10 +150,10 @@ export const INSTANCE_OPTION_ORDER: string[] = [
 	'Mcp manage',
 	'AiAssistant use',
 	'AiAssistant manage',
+	'Limits manage',
 	'Manage',
 	'Manage own',
 	'Manage all',
-	'Limits manage',
 ];
 
 export type InstanceScopeOption = {

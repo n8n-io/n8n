@@ -62,10 +62,9 @@ const renderEditDialog = async (provider: PromotionProvider, environmentId?: str
 	return rendered;
 };
 
-// Select options stay inside the dialog.
 const selectInDialog = async (select: HTMLElement, label: string) => {
-	await userEvent.click(within(select).getByRole('combobox'));
-	await userEvent.click(await within(select).findByText(label));
+	await userEvent.click(select);
+	await userEvent.click(await screen.findByRole('option', { name: label }));
 };
 
 const fill = async (fields: Record<string, string | undefined>) => {
@@ -261,7 +260,9 @@ describe('PromotionProviderDialog', () => {
 	});
 
 	it('renames a GitLab provider without changing its token or equivalent URL', async () => {
-		api.updatePromotionProvider.mockResolvedValue(gitlabProvider());
+		api.updatePromotionProvider.mockResolvedValue(
+			sshProvider({ ...gitlabProvider(), name: 'GitLab renamed' }),
+		);
 		const { emitted } = await renderEditDialog(gitlabProvider());
 
 		await fill({ name: 'GitLab renamed', 'base-url': 'https://GITLAB.example.com:443/' });
@@ -269,7 +270,14 @@ describe('PromotionProviderDialog', () => {
 
 		await waitFor(() =>
 			expect(emitted('saved')).toEqual([
-				[{ id: 'provider-gitlab', hostChanged: false, credentialsChanged: false }],
+				[
+					{
+						id: 'provider-gitlab',
+						name: 'GitLab renamed',
+						hostChanged: false,
+						credentialsChanged: false,
+					},
+				],
 			]),
 		);
 		expect(api.updatePromotionProvider).toHaveBeenCalledWith(expect.anything(), 'provider-gitlab', {

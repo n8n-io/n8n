@@ -85,7 +85,7 @@ function writeLock(dir: string, opts: LockOpts): void {
 }
 
 function quoteIfNeeded(value: string): string {
-	if (/^[a-zA-Z0-9._-]+$/.test(value)) return value;
+	if (value !== '-' && /^[a-zA-Z0-9._-]+$/.test(value)) return value;
 	return `'${value.replace(/'/g, "''")}'`;
 }
 
@@ -136,7 +136,6 @@ describe('StaleOverridesRule', () => {
 		const violations = rule.analyze(context());
 
 		const catalogDup = violations.find((v) => v.message.includes('duplicates a catalog entry'));
-		expect(catalogDup).toBeDefined();
 		expect(catalogDup?.message).toContain('"catalog:sentry"');
 	});
 
@@ -160,6 +159,19 @@ describe('StaleOverridesRule', () => {
 		expect(violations).toHaveLength(1);
 		expect(violations[0].message).toContain('not in the dependency graph');
 		expect(violations[0].message).toContain('gone-from-graph');
+	});
+
+	it('only flags a dependency removal if the parent is missing', () => {
+		writeWorkspace(tmpDir, "catalog:\n  '@sentry/bundler-plugins': 11.8.0\n");
+		writeOverrides(tmpDir, {
+			overrides: { '@sentry/node>@sentry/bundler-plugins': '-', 'missing-parent>plugin': '-' },
+		});
+		writeLock(tmpDir, { packages: ['@sentry/node@11.8.0'] });
+
+		const violations = rule.analyze(context());
+
+		expect(violations).toHaveLength(1);
+		expect(violations[0].message).toContain('targets descendants of missing-parent');
 	});
 
 	it('does not flag empty-npm-package substitutions as orphans', () => {
@@ -223,7 +235,7 @@ describe('StaleOverridesRule', () => {
 		const violations = rule.analyze(context());
 
 		const redundant = violations.find((v) => v.message.includes('appears redundant'));
-		expect(redundant).toBeDefined();
+		expect(redundant?.message).toContain('pins chokidar@4.0.3');
 	});
 
 	it('does not flag redundant pin when a transitive declares a wider range', () => {
@@ -311,7 +323,6 @@ describe('StaleOverridesRule', () => {
 		const violations = rule.analyze(context());
 
 		const dup = violations.find((v) => v.message.includes('duplicates a catalog entry'));
-		expect(dup).toBeDefined();
 		expect(dup?.message).toContain('undici');
 		expect(dup?.message).toContain('"catalog:undici-v6"');
 	});
@@ -326,7 +337,6 @@ describe('StaleOverridesRule', () => {
 		const violations = rule.analyze(context());
 
 		const dup = violations.find((v) => v.message.includes('duplicates a catalog entry'));
-		expect(dup).toBeDefined();
 		expect(dup?.message).toContain('@tiptap/core');
 		expect(dup?.message).toContain('"catalog:"');
 	});

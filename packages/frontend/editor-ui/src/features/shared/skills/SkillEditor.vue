@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useTemplateRef } from 'vue';
+import { computed, nextTick, useTemplateRef } from 'vue';
 import { useElementSize } from '@vueuse/core';
 import {
 	AGENT_SKILL_REFERENCE_MAX_COUNT,
@@ -82,6 +82,7 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+const viewer = useTemplateRef<InstanceType<typeof AgentSkillViewer>>('viewer');
 const nameField = useTemplateRef<HTMLElement>('nameField');
 
 /** Below this width, the file list goes above the content, as in the Assistant panel. */
@@ -149,7 +150,7 @@ function appendOnNewLine(text: string, mention: SkillWorkflowMention) {
 }
 
 /** A workflow goes into the open Markdown reference, else at the end of SKILL.md. */
-function onAddWorkflow(mention: SkillWorkflowMention) {
+async function onAddWorkflow(mention: SkillWorkflowMention) {
 	const references = props.skill.references ?? [];
 	const openReference = references.find(({ path }) => path === props.selectedPath);
 	if (openReference && !openReference.isBinary && /\.(md|markdown)$/i.test(openReference.path)) {
@@ -160,10 +161,12 @@ function onAddWorkflow(mention: SkillWorkflowMention) {
 					: reference,
 			),
 		});
-		return;
+	} else {
+		onSkillUpdate({ instructions: appendOnNewLine(props.skill.instructions, mention) });
+		selectPath(SKILL_FILE);
 	}
-	onSkillUpdate({ instructions: appendOnNewLine(props.skill.instructions, mention) });
-	selectPath(SKILL_FILE);
+	await nextTick();
+	viewer.value?.scrollToWorkflowMention(mention.workflowId);
 }
 
 /** The caller waits for the render that shows the editor, then calls this. */
@@ -202,6 +205,7 @@ defineExpose({ focusName });
 		/>
 		<AgentSkillViewer
 			v-else
+			ref="viewer"
 			:class="$style.content"
 			:skill="skill"
 			:selected-path="selectedPath"
@@ -243,7 +247,9 @@ defineExpose({ focusName });
 	</div>
 </template>
 
-<style module>
+<style module lang="scss">
+@use '@n8n/design-system/css/mixins/mixins' as scrollbar-mixins;
+
 /* The file list and the content each scroll on their own, as the sidebar asks of its parent. */
 .editor {
 	display: flex;
@@ -259,6 +265,12 @@ defineExpose({ focusName });
 	min-height: 0;
 	overflow: auto;
 	padding: var(--spacing--md) var(--spacing--lg);
+}
+
+.editor:not(.stacked) .content,
+.stacked {
+	scrollbar-gutter: stable;
+	@include scrollbar-mixins.scroll-bar;
 }
 
 /* A narrow editor puts the file list above the content, and the two scroll as one. */

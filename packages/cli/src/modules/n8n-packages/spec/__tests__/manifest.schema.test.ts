@@ -1,5 +1,3 @@
-import { z } from 'zod/v3';
-
 import { manifestEntrySchema, packageManifestSchema } from '../manifest.schema';
 
 const validManifest = {
@@ -12,15 +10,6 @@ const validManifest = {
 describe('packageManifestSchema', () => {
 	it('accepts a valid manifest', () => {
 		expect(() => packageManifestSchema.parse(validManifest)).not.toThrow();
-	});
-
-	it('accepts an older manifest with exportedAt and drops the field', () => {
-		const parsed = packageManifestSchema.parse({
-			...validManifest,
-			exportedAt: '2026-05-18T12:00:00.000Z',
-		});
-
-		expect(parsed).not.toHaveProperty('exportedAt');
 	});
 
 	it.each([
@@ -225,17 +214,6 @@ describe('packageManifestSchema', () => {
 
 		expect(() => packageManifestSchema.parse(manifest)).toThrow(/duplicate tag id/i);
 	});
-
-	it('accepts manifests with unknown sections for forward compatibility', () => {
-		const manifest = {
-			...validManifest,
-			unknownSection: [{ id: 'future-1' }],
-			credentials: [{ id: 'cred-1', name: 'Slack', target: 'credentials/slack' }],
-			requirements: { credentials: [], variables: [] },
-		};
-
-		expect(() => packageManifestSchema.parse(manifest)).not.toThrow();
-	});
 });
 
 describe('Preference package compatibility', () => {
@@ -244,26 +222,22 @@ describe('Preference package compatibility', () => {
 	];
 	const skills = [{ id: 'skill-1', name: 'Skill', target: 'skills/skill-1' }];
 
-	it('requires format 2 for Preferences, including an empty collection', () => {
+	it('accepts Preferences, including an empty collection', () => {
 		for (const entries of [preferences, []]) {
-			expect(
-				packageManifestSchema.safeParse({ ...validManifest, preferences: entries }).success,
-			).toBe(false);
 			expect(
 				packageManifestSchema.safeParse({
 					...validManifest,
-					packageFormatVersion: '2',
 					preferences: entries,
 				}).success,
 			).toBe(true);
 		}
 	});
 
-	it('accepts format 2 with Agent Skill dependencies, with or without Preferences', () => {
+	it('accepts Agent Skill dependencies, with or without Preferences', () => {
 		const agents = [{ id: 'agent-1', name: 'Agent', target: 'agents/agent-1' }];
 		for (const manifest of [
-			{ ...validManifest, packageFormatVersion: '2', agents, skills },
-			{ ...validManifest, packageFormatVersion: '2', preferences, agents, skills },
+			{ ...validManifest, agents, skills },
+			{ ...validManifest, preferences, agents, skills },
 		]) {
 			expect(packageManifestSchema.parse(manifest)).toEqual({
 				...manifest,
@@ -276,7 +250,7 @@ describe('Preference package compatibility', () => {
 		for (const collections of [{ skills }, { preferences, skills }]) {
 			expect(
 				packageManifestSchema.safeParse({
-					packageFormatVersion: '2',
+					packageFormatVersion: '1',
 					sourceId: validManifest.sourceId,
 					sourceN8nVersion: validManifest.sourceN8nVersion,
 					...collections,
@@ -292,7 +266,6 @@ describe('Preference package compatibility', () => {
 			expect(
 				packageManifestSchema.safeParse({
 					...validManifest,
-					packageFormatVersion: '2',
 					skills,
 					selectedSkillIds,
 				}).success,
@@ -304,7 +277,6 @@ describe('Preference package compatibility', () => {
 		expect(
 			packageManifestSchema.parse({
 				...validManifest,
-				packageFormatVersion: '2',
 				preferences,
 				skills,
 				selectedSkillIds: [],
@@ -312,41 +284,16 @@ describe('Preference package compatibility', () => {
 		).toEqual([]);
 	});
 
-	it('rejects unknown fields in format 2', () => {
+	it('rejects unknown manifest fields', () => {
 		expect(
 			packageManifestSchema.safeParse({
 				...validManifest,
-				packageFormatVersion: '2',
 				preferences,
 				unknownEntities: [],
 			}).success,
 		).toBe(false);
 	});
 
-	it('accepts format 3', () => {
-		expect(
-			packageManifestSchema.safeParse({
-				...validManifest,
-				packageFormatVersion: '3',
-				preferences,
-			}).success,
-		).toBe(true);
-	});
-
-	it('makes readers that support only format 1 reject format-2 packages', () => {
-		// Released readers accept only format 1 and ignore unknown fields.
-		const formatOneReader = z.object({ packageFormatVersion: z.literal('1') }).passthrough();
-		const formatTwo = {
-			...validManifest,
-			packageFormatVersion: '2',
-			preferences,
-			skills,
-			selectedSkillIds: ['skill-1'],
-		};
-
-		expect(packageManifestSchema.safeParse(formatTwo).success).toBe(true);
-		expect(formatOneReader.safeParse(formatTwo).success).toBe(false);
-	});
 	it('rejects duplicate or invalid Preference identities', () => {
 		for (const entries of [
 			[...preferences, ...preferences],
@@ -355,7 +302,6 @@ describe('Preference package compatibility', () => {
 			expect(
 				packageManifestSchema.safeParse({
 					...validManifest,
-					packageFormatVersion: '2',
 					preferences: entries,
 				}).success,
 			).toBe(false);

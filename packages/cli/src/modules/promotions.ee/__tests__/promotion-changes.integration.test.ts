@@ -50,7 +50,6 @@ import {
 } from '@/modules/n8n-packages/__tests__/utils/test-builders';
 import { gitBlobSha } from '@/modules/n8n-packages';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
-import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import { TagService } from '@/services/tag.service';
 import { createAgent } from '@test-integration/db/agents';
 import { saveCredential } from '@test-integration/db/credentials';
@@ -210,21 +209,8 @@ function changedResources({ resources }: { resources: PromotionResource[] }) {
 	return resources.filter(({ change }) => change !== 'unchanged');
 }
 
-/** A member with `role` in the project, while the given project access settings apply. */
-async function createProjectMemberWithAccess(
-	owner: User,
-	project: Project,
-	role: 'project:admin' | 'project:editor',
-	access: Parameters<PromotionSettingsService['update']>[1],
-) {
-	const settings = Container.get(PromotionSettingsService);
-	onTestFinished(async () => {
-		await settings.update(owner, {
-			whoCanPromote: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
-		});
-	});
-	await settings.update(owner, access);
+/** A member with `role` in the project. */
+async function createProjectMember(project: Project, role: 'project:admin' | 'project:editor') {
 	const member = await createMember();
 	await linkUserToProject(member, project, role);
 	return member;
@@ -279,12 +265,22 @@ it.each(['whole', 'selection'] as const)(
 			});
 		}
 
-		const manifest = packageManifestSchema.parse(
-			JSON.parse(await createFixtureGit(remoteFolder).raw(['show', 'main:n8n/manifest.json'])),
+		// The promote commits no manifest.json; the branch holds the entity files only.
+		const git = createFixtureGit(remoteFolder);
+		await expect(git.raw(['show', 'main:n8n/manifest.json'])).rejects.toThrow();
+		const committed = await git.raw(['ls-tree', '-r', '--name-only', 'main', '--', 'n8n/']);
+		// It promoted the workflow folder only, and no agents or agent folders.
+		const folderIds = await Promise.all(
+			committed
+				.split('\n')
+				.filter((filePath) => filePath.endsWith('/folder.json'))
+				.map(async (filePath) => {
+					const folder = JSON.parse(await git.raw(['show', `main:${filePath}`])) as { id: string };
+					return folder.id;
+				}),
 		);
-
-		expect(manifest.agents ?? []).toEqual([]);
-		expect(manifest.folders?.map(({ id }) => id)).toEqual([workflowFolder.id]);
+		expect(folderIds).toEqual([workflowFolder.id]);
+		expect(committed).not.toMatch(/\bagent\.json\b/);
 		const folders = Container.get(FolderRepository);
 		await folders.update(nested.id, { name: 'Local research' });
 		await agents.update('active-agent', { name: 'Local Agent' });
@@ -530,7 +526,6 @@ it('marks a workflow that moved into a project that has no files on the branch y
 	);
 	const branch = await Container.get(PromotionsService).readBranchPackage(later.id, 'promote');
 	expect(branch.files).toEqual([]);
-	expect(branch.hasManifest).toBe(true);
 
 	const preview = (
 		await server
@@ -974,9 +969,7 @@ describe('resources in the preview', () => {
 		await workflowRepository.update(workflow.id, { name: 'Invoice (local)' });
 		// Project editors do not hold project:update, which the project details need otherwise.
 		await projects.update(project.id, { name: 'Billing (local)', description: 'Local notes' });
-		const editor = await createProjectMemberWithAccess(owner, project, 'project:editor', {
-			whoCanApply: 'projectAdminsAndEditors',
-		});
+		const editor = await createProjectMember(project, 'project:editor');
 
 		const agent = server.publicApiAgentWithCookie(editor);
 		const endpoint = `/promotions/projects/${project.id}/changes/apply`;
@@ -1097,9 +1090,7 @@ describe('resources in the preview', () => {
 		const workflowRepository = Container.get(WorkflowRepository);
 		await workflowRepository.update(invoice.id, { name: 'Invoice (local)' });
 		await workflowRepository.update(reminder.id, { name: 'Reminder (local)' });
-		const projectAdmin = await createProjectMemberWithAccess(owner, project, 'project:admin', {
-			whoCanPromote: 'projectAdmins',
-		});
+		const projectAdmin = await createProjectMember(project, 'project:admin');
 
 		const agent = server.publicApiAgentWithCookie(projectAdmin);
 		const loadPreview = async () =>
@@ -1500,10 +1491,7 @@ describe('resources in the preview', () => {
 		// Both environments read the same branch.
 		const environments = await createInstanceEnvironments(['promote', 'apply']);
 		await exportPreviewBaseline(environments.promote, owner);
-		const projectAdmin = await createProjectMemberWithAccess(owner, project, 'project:admin', {
-			whoCanPromote: 'projectAdmins',
-			whoCanApply: 'projectAdmins',
-		});
+		const projectAdmin = await createProjectMember(project, 'project:admin');
 		const agent = server.publicApiAgentWithCookie(projectAdmin);
 		const credentialKey = `credential:${credential.id}`;
 		const workflowKey = `workflow:${charge.id}`;
@@ -1567,6 +1555,17 @@ describe('resources in the preview', () => {
 			);
 			expect(JSON.stringify(check)).not.toContain('$json.token');
 		}
+
+		const creator = await createCustomRoleWithScopeSlugs(
+			['project:read', 'credential:read', 'credential:create'],
+			{ roleType: 'project' },
+		);
+		await linkUserToProject(projectAdmin, payments, creator.slug);
+		for (const operation of ['preview', 'apply'] as const) {
+			const binding = missingCredential(await loadCheck(projectAdmin, operation));
+			expect(binding).toMatchObject({ sourceId: credential.id });
+			expect(binding).not.toHaveProperty('expressionData');
+		}
 	}, 60_000);
 
 	it('shows the credential that Apply writes in the Apply details, with the revision of the branch file', async () => {
@@ -1622,6 +1621,29 @@ describe('resources in the preview', () => {
 				}),
 			]);
 		}
+
+		const member = await createMember();
+		const role = await createCustomRoleWithScopeSlugs(
+			['promotions:apply', 'project:export', 'workflow:export', 'credential:read'],
+			{ roleType: 'project' },
+		);
+		await linkUserToProject(member, project, role.slug);
+		const memberAgent = server.publicApiAgentWithCookie(member);
+		const endpoint = `/promotions/projects/${project.id}/changes/apply`;
+		const { commitSha } = (await memberAgent.get(endpoint).expect(200)).body;
+		const { body } = await memberAgent
+			.post(`${endpoint}/details`)
+			.send({ commitSha, keys: [key] })
+			.expect(200);
+		const metadata = {
+			id: credential.id,
+			name: credential.name,
+			type: credential.type,
+			description: null,
+		};
+		expect(body.details).toEqual([
+			expect.objectContaining({ key, before: metadata, after: metadata }),
+		]);
 	}, 30_000);
 
 	it('returns both sides of a project whose id has a colon', async () => {

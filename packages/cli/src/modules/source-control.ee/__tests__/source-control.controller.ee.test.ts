@@ -178,6 +178,15 @@ describe('SourceControlController', () => {
 	});
 
 	describe('pullWorkfolder', () => {
+		it('keeps the 403 response when the service refuses a pull', async () => {
+			const error = new ForbiddenError('Pull is not allowed');
+			vi.mocked(sourceControlService.pullWorkfolder).mockRejectedValueOnce(error);
+
+			await expect(
+				controller.pullWorkfolder(mock(), mock(), { force: true, autoPublish: 'none' }),
+			).rejects.toBe(error);
+		});
+
 		it('should pull workfolder with expected parameters', async () => {
 			const req = mock<AuthenticatedRequest>({
 				user: Object.assign(new Person(), {

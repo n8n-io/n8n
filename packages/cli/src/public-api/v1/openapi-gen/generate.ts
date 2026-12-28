@@ -104,7 +104,7 @@ function assertUnionDiscriminators(document: GeneratedDocument): void {
 }
 
 /**
- * Generates the whole document from one registry (holding every operation and every shared schema)
+ * Generates the whole document from one registry (holding every operation, which use the shared schemas)
  * and slices it back into the committed fragment files: one per operation, plus one per shared
  * component schema under {@link SHARED_SCHEMA_DIR}.
  */
@@ -148,12 +148,12 @@ export function buildArtifactsFromRegistry(
 }
 
 /**
- * Registers every shared response DTO as a named component on `registry`, keyed by DTO class
+ * Names every shared response DTO schema as a component with `.meta({ id })`, keyed by DTO class
  * identity (see `getSharedResponseSchemas`) so a schema is only ever "the same" as another when
- * it's the exact same class.
+ * it's the exact same class. zod-to-openapi turns a named schema into a component wherever a
+ * path uses it.
  */
-export function registerSharedSchemas(
-	registry: OpenAPIRegistry,
+export function nameSharedSchemas(
 	sharedResponseSchemas: Map<NamedResponseDto, z.ZodType>,
 ): Map<NamedResponseDto, z.ZodType> {
 	const sharedZodSchemas = new Map<NamedResponseDto, z.ZodType>();
@@ -169,7 +169,7 @@ export function registerSharedSchemas(
 		}
 		dtoByComponentName.set(dto.name, dto);
 
-		sharedZodSchemas.set(dto, registry.register(dto.name, schema));
+		sharedZodSchemas.set(dto, schema.meta({ id: dto.name }));
 	});
 
 	return sharedZodSchemas;
@@ -199,7 +199,7 @@ function buildDecoratorRootDocument(
 
 export function getGeneratedArtifacts(): GeneratedArtifact[] {
 	const registry = new OpenAPIRegistry();
-	const sharedZodSchemas = registerSharedSchemas(registry, getSharedResponseSchemas());
+	const sharedZodSchemas = nameSharedSchemas(getSharedResponseSchemas());
 
 	// Look up an already-registered schema instead of re-registering it avoiding inlining the same schema
 	const resolveSchema: SchemaResolver = (dto, schema) => sharedZodSchemas.get(dto) ?? schema;

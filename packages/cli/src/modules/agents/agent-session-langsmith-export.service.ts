@@ -128,7 +128,10 @@ export class AgentSessionLangSmithExportService {
 			input.user.id,
 			new Set(),
 		);
-		const draft = withThreadId(buildSessionRun(tree, `sessions/${tree.thread.id}`), tree.thread.id);
+		const draft = withThreadId(
+			buildSessionRun(tree, `sessions/${tree.thread.id}`, Boolean(tree.thread.testChat)),
+			tree.thread.id,
+		);
 		return await this.send(draft, input.user.id, input, { project: MANUAL_EXPORT_PROJECT });
 	}
 
@@ -374,15 +377,15 @@ export class AgentSessionLangSmithExportService {
 	}
 }
 
-function buildSessionRun(session: LoadedSession, path: string): DraftRun {
+function buildSessionRun(session: LoadedSession, path: string, isTestChat: boolean): DraftRun {
 	const matchedChildren = new Set<string>();
 	const childSessions = new Map(session.children.map((child) => [child.thread.id, child]));
 	const executionRuns = session.executions.map((execution) =>
-		buildExecutionRun(execution, path, childSessions, matchedChildren),
+		buildExecutionRun(execution, path, childSessions, matchedChildren, isTestChat),
 	);
 	const unmatchedChildren = session.children
 		.filter((child) => !matchedChildren.has(child.thread.id))
-		.map((child) => buildSessionRun(child, `${path}/children/${child.thread.id}`));
+		.map((child) => buildSessionRun(child, `${path}/children/${child.thread.id}`, isTestChat));
 	const startTime =
 		session.executions[0]?.startedAt?.getTime() ??
 		session.executions[0]?.createdAt.getTime() ??
@@ -407,12 +410,15 @@ function buildSessionRun(session: LoadedSession, path: string): DraftRun {
 			executionCount: session.executions.length,
 			childSessionCount: session.children.length,
 		},
-		metadata: sessionMetadata(session.thread),
+		metadata: sessionMetadata(session.thread, isTestChat),
 		children: [...executionRuns, ...unmatchedChildren],
 	});
 }
 
-function sessionMetadata(thread: AgentExecutionThread): Record<string, unknown> {
+function sessionMetadata(
+	thread: AgentExecutionThread,
+	isTestChat: boolean,
+): Record<string, unknown> {
 	return {
 		n8nVersion: getN8nVersion(),
 		threadId: thread.id,
@@ -424,6 +430,7 @@ function sessionMetadata(thread: AgentExecutionThread): Record<string, unknown> 
 		sessionNumber: thread.sessionNumber,
 		taskId: thread.taskId,
 		taskVersionId: thread.taskVersionId,
+		isTestChat,
 		totalPromptTokens: thread.totalPromptTokens,
 		totalCompletionTokens: thread.totalCompletionTokens,
 		totalCost: thread.totalCost,
@@ -437,8 +444,15 @@ function buildTurnRun(
 	execution: AgentExecution,
 	children: Map<string, LoadedSession>,
 ): DraftRun {
-	const run = buildExecutionRun(execution, `sessions/${thread.id}`, children, new Set());
-	return { ...run, metadata: { ...sessionMetadata(thread), ...run.metadata } };
+	const isTestChat = Boolean(thread.testChat);
+	const run = buildExecutionRun(
+		execution,
+		`sessions/${thread.id}`,
+		children,
+		new Set(),
+		isTestChat,
+	);
+	return { ...run, metadata: { ...sessionMetadata(thread, isTestChat), ...run.metadata } };
 }
 
 /** Writes the root `thread_id` on every run of the trace so LangSmith groups turns into a thread. */
@@ -455,6 +469,7 @@ function buildExecutionRun(
 	sessionPath: string,
 	childSessions: Map<string, LoadedSession>,
 	matchedChildren: Set<string>,
+	isTestChat: boolean,
 ): DraftRun {
 	const path = `${sessionPath}/executions/${execution.id}`;
 	const events = execution.timeline ?? [];
@@ -465,7 +480,11 @@ function buildExecutionRun(
 		if (childSession && !matchedChildren.has(childSession.thread.id)) {
 			matchedChildren.add(childSession.thread.id);
 			eventRun.children.push(
-				buildSessionRun(childSession, `${eventRun.path}/children/${childSession.thread.id}`),
+				buildSessionRun(
+					childSession,
+					`${eventRun.path}/children/${childSession.thread.id}`,
+					isTestChat,
+				),
 			);
 		}
 		return eventRun;

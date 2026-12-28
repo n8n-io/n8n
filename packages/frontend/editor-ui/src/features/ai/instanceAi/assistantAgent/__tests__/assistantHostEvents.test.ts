@@ -1,4 +1,5 @@
 import { createTestingPinia } from '@pinia/testing';
+import userEvent from '@testing-library/user-event';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { findHostEventRenderer } from '@/features/ai/shared/agentsChat/interactionRegistry';
@@ -6,6 +7,7 @@ import type { AgentsChatHostEvent } from '@/features/ai/shared/agentsChat/types'
 
 import AssistantInstanceContextHostEvent from '../AssistantInstanceContextHostEvent.vue';
 import AssistantStatusHostEvent from '../AssistantStatusHostEvent.vue';
+import AssistantWebSources from '@/features/ai/instanceAi/assistantAgent/AssistantWebSources.vue';
 import {
 	assistantHostEventExtensions,
 	assistantInstanceContextExtension,
@@ -64,6 +66,50 @@ describe('assistant host event extensions', () => {
 			);
 		}
 	});
+});
+
+describe('AssistantWebSources', () => {
+	const renderComponent = createComponentRenderer(AssistantWebSources);
+
+	it.each([1, 2])('shows %i links without a disclosure button', (count) => {
+		const sources = [{ url: 'https://example.org' }, { url: 'https://example.net' }];
+		const event = hostEvent('web-sources', { sources: sources.slice(0, count) });
+		const { getAllByRole, queryByRole } = renderComponent({ props: { event } });
+		expect(queryByRole('button')).not.toBeInTheDocument();
+		expect(getAllByRole('link')).toHaveLength(count);
+	});
+
+	it('shows the reference count and reveals links when expanded', async () => {
+		const event = hostEvent('web-sources', {
+			sources: [
+				{ url: 'https://example.org/docs', title: '<b>Docs</b>' },
+				{ url: 'http://example.net/help' },
+				{ url: 'https://example.com' },
+			],
+		});
+		expect(findHostEventRenderer(event, assistantHostEventExtensions)?.placement).toBe('end');
+		const { getByRole, findByRole } = renderComponent({ props: { event } });
+		const toggle = getByRole('button', { name: '3 references' });
+		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		await userEvent.click(toggle);
+		expect(await findByRole('link', { name: 'example.net' })).toBeVisible();
+		const link = getByRole('link', { name: '<b>Docs</b>' });
+		expect(link).toHaveAttribute('href', 'https://example.org/docs');
+		expect(link).toHaveAttribute('target', '_blank');
+		expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+		expect(getByRole('link', { name: 'example.net' })).toHaveAttribute(
+			'href',
+			'http://example.net/help',
+		);
+	});
+
+	it.each(['file:///docs', '/docs', 'https://user@example.org', null])(
+		'ignores an invalid stored source: %s',
+		(url) => {
+			const event = hostEvent('web-sources', { sources: [{ url }] });
+			expect(findHostEventRenderer(event, assistantHostEventExtensions)).toBeUndefined();
+		},
+	);
 });
 
 describe('AssistantInstanceContextHostEvent', () => {

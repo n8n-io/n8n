@@ -1,14 +1,18 @@
-import type { AgentBackgroundJobsResponse } from '@n8n/api-types';
+import type { AgentBackgroundJobsResponse, AgentWakeupTimerDto } from '@n8n/api-types';
 import { redactDeep } from '@n8n/utils/redaction/redact-text';
+import { isRecord } from '@n8n/utils/is-record';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 
 import type { AgentBackgroundJobService } from './agent-background-job.service';
+import { CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME } from '../cloud-browser/cloud-browser.constants';
 
 /** The background jobs of a thread, as the chat routes return them. */
 export function toBackgroundJobsResponse(
 	jobs: Awaited<ReturnType<AgentBackgroundJobService['listCurrentGroupForThread']>>,
+	pendingWakeups?: AgentWakeupTimerDto[],
 ): AgentBackgroundJobsResponse {
 	return {
+		...(pendingWakeups?.length ? { pendingWakeups } : {}),
 		pendingTaskIds: jobs
 			.filter(
 				(job) =>
@@ -33,9 +37,7 @@ export function toBackgroundJobsResponse(
 				? {
 						approval: {
 							...job.approval,
-							suspendPayload: redactDeep(job.approval.suspendPayload, {
-								redactSensitiveKeys: true,
-							}).value,
+							suspendPayload: redactApprovalPayload(job.approval.suspendPayload),
 						},
 					}
 				: {}),
@@ -61,4 +63,15 @@ export function toBackgroundJobsResponse(
 				: {}),
 		})),
 	};
+}
+
+/**
+ * The card of a new credential uses the field names of the credential as keys, such as `apiKey`.
+ * Its values are not secret: the user must see them to approve the credential. So only its
+ * values are scanned for secrets.
+ */
+function redactApprovalPayload(payload: unknown): unknown {
+	const isCredentialCard =
+		isRecord(payload) && payload.toolName === CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME;
+	return redactDeep(payload, { redactSensitiveKeys: !isCredentialCard }).value;
 }

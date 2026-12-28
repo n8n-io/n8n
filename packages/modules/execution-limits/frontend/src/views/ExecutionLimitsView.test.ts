@@ -44,6 +44,7 @@ describe('ExecutionLimitsView', () => {
 		await waitAllPromises();
 
 		expect(getByRole('heading', { name: 'Workflow limits' })).toBeInTheDocument();
+		expect(getByTestId('execution-limits-preview-badge')).toHaveTextContent('Preview');
 		expect(
 			getByText(
 				'Set workflow limits for the instance, and for the projects you assign a policy to.',

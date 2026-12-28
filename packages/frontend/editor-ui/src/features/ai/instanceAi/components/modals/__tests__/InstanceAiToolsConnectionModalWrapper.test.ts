@@ -891,6 +891,18 @@ describe('InstanceAiToolsConnectionModalWrapper', () => {
 		expect(restoredItem?.credentials?.[0]?.credentialId).toBe('cred-old');
 	});
 
+	it('connects a server with its title from the Connect action', async () => {
+		renderComponent();
+
+		emitModalEvent('onConnect', linearItem);
+		await flushPromises();
+
+		expect(mockConnectServer).toHaveBeenCalledWith(
+			{ slug: 'linear', title: 'Linear', credentialType: 'mcpOAuth2Api' },
+			expect.any(Function),
+		);
+	});
+
 	it('tracks new credential connection start', () => {
 		renderComponent();
 

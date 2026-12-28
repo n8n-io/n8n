@@ -30,6 +30,8 @@ import {
 	isHitlToolType,
 } from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
+import { toJsonSchema } from '@langchain/core/utils/json_schema';
+import { z as z4 } from 'zod';
 import z, { ZodType } from 'zod/v3';
 
 import { StructuredToolkit, type SupplyDataToolResponse } from './ai-tool-types';
@@ -75,7 +77,15 @@ export function createHitlToolkit(
 	// Wrap each tool: sourceNodeName routes to HITL node, gatedToolNodeName is the tool to execute after approval
 	const gatedTools = connectedTools.map((tool) => {
 		let schema = tool.schema;
-		if (tool.schema instanceof ZodType) {
+		if (tool.schema instanceof z4.ZodType) {
+			// A zod 4 schema cannot sit in a zod 3 object, so the HITL schema is converted to zod 4.
+			schema = z4.object({
+				toolParameters: tool.schema.describe('Input parameters for the tool'),
+				hitlParameters: z4
+					.fromJSONSchema(toJsonSchema(hitlNodeSchema) as Parameters<typeof z4.fromJSONSchema>[0])
+					.describe('Parameters for the Human-in-the-Loop layer'),
+			});
+		} else if (tool.schema instanceof ZodType) {
 			schema = z.object({
 				toolParameters: tool.schema.describe('Input parameters for the tool'),
 				hitlParameters: hitlNodeSchema.describe('Parameters for the Human-in-the-Loop layer'),

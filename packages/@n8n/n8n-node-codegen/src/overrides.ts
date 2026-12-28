@@ -6,6 +6,7 @@ const fieldsSchema = z.record(z.string(), z.custom<Partial<INodeProperties>>());
 const entrySchema = z
 	.object({
 		exclude: z.string().optional(),
+		summary: z.string().trim().min(1).optional(),
 		flatten: z.string().optional(),
 		pagination: z.literal('offset').optional(),
 		eslintDisable: z.array(z.string()).optional(),

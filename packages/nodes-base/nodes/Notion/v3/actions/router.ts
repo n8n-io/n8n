@@ -24,8 +24,14 @@ export async function router(this: IExecuteFunctions): Promise<INodeExecutionDat
 	const resource = this.getNodeParameter('resource', 0) as ResourceName;
 	const operation = this.getNodeParameter('operation', 0);
 
-	const resourceRouter = resources[resource] as Record<string, unknown> | undefined;
-	const execute = resourceRouter?.[operation as string];
+	const resourceRouter: Record<string, unknown> | undefined =
+		typeof resource === 'string' && Object.hasOwn(resources, resource)
+			? resources[resource]
+			: undefined;
+	const execute =
+		resourceRouter && typeof operation === 'string' && Object.hasOwn(resourceRouter, operation)
+			? resourceRouter[operation]
+			: undefined;
 	if (typeof execute !== 'function') {
 		throw new NodeOperationError(
 			this.getNode(),

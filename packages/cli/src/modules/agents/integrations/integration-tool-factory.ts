@@ -30,6 +30,7 @@ import {
 	isSilentActionOutput,
 } from './integration-tool-execution';
 import { INTEGRATION_ERROR_CODES } from './integration-error-codes';
+import { getIntegrationToolNames } from './integration-tool-names';
 import {
 	buildActionInputSchema,
 	buildContextInputSchema,
@@ -101,8 +102,10 @@ export function getIntegrationToolConnectionDescriptors(
 		const seenCount = seenByType.get(integration.type) ?? 0;
 		const nextCount = seenCount + 1;
 		seenByType.set(integration.type, nextCount);
-		const suffix = nextCount === 1 ? '' : `_${nextCount}`;
-		const baseName = `${integration.type}${suffix}`;
+		const { contextToolName, actionToolName } = getIntegrationToolNames(
+			integration.type,
+			nextCount,
+		);
 		const capabilities = capabilitiesFor?.(integration);
 		const contextToolDefinitions = getContextToolDefinitions(capabilities);
 		const actionToolDefinitions = getActionToolDefinitions(capabilities);
@@ -111,8 +114,8 @@ export function getIntegrationToolConnectionDescriptors(
 			agentId,
 			integration,
 			integrationConnectionId: buildIntegrationConnectionId(integration),
-			contextToolName: `${baseName}_context`,
-			actionToolName: `${baseName}_action`,
+			contextToolName,
+			actionToolName,
 			contextQueries: contextToolDefinitions.map((definition) => definition.name),
 			actions: actionToolDefinitions.map((definition) => definition.name),
 			contextToolDefinitions,

@@ -1,5 +1,3 @@
-import '../openapi-extend';
-
 import { z } from 'zod';
 import { isoDateTime } from './iso-date-time.schema';
 
