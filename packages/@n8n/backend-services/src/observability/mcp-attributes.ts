@@ -47,4 +47,31 @@ export const MCP_ATTR = {
 	BUILDER_RESULT: 'n8n.mcp.builder.result',
 	BUILDER_ERROR_REASON: 'n8n.mcp.builder.error_reason',
 	BUILDER_SOURCE: 'n8n.mcp.builder.source',
+
+	/** An n8n error in Sentry links to this trace, so the trace must reach Sentry too. */
+	ERROR_REPORTED: 'n8n.mcp.error_reported',
+	CONVERSATION_ID: 'gen_ai.conversation.id',
+	ERROR_MESSAGE: 'error.message',
+	EXECUTION_ID: 'n8n.execution.id',
+	/** All node runs of the workflow, also the ones without a span. */
+	NODE_RUN_COUNT: 'n8n.execution.node_run_count',
+	NODE_NAME: 'n8n.node.name',
+	NODE_TYPE: 'n8n.node.type',
+	NODE_RESOURCE: 'n8n.node.resource',
+	NODE_OPERATION: 'n8n.node.operation',
+	NODE_RUN_INDEX: 'n8n.node.run_index',
+
+	/** The Data Table and file steps of a call that got no span, because the call had too many. */
+	OMITTED_STEP_COUNT: 'n8n.mcp.omitted_step_count',
+
+	DATA_TABLE_OPERATION: 'n8n.data_table.operation',
+	DATA_TABLE_ID: 'n8n.data_table.id',
+	DATA_TABLE_ROW_COUNT: 'n8n.data_table.row_count',
+
+	FILE_OPERATION: 'n8n.file.operation',
+	FILE_ID: 'n8n.file.id',
+	FILE_COUNT: 'n8n.file.count',
+	/** The size in bytes of the text that the read returned, after the cut. */
+	FILE_TEXT_SIZE: 'n8n.file.text_size',
+	FILE_TRUNCATED: 'n8n.file.truncated',
 } as const;

@@ -585,7 +585,11 @@ export class McpService {
 
 		const call = async () => {
 			try {
-				const result = await holdTelemetryEvents(USER_CALLED_MCP_TOOL_EVENT, heldEvents, run);
+				const result = await holdTelemetryEvents(
+					USER_CALLED_MCP_TOOL_EVENT,
+					heldEvents,
+					async () => await (toolTrace?.run(run) ?? run()),
+				);
 				const { status } = getToolCallOutcome(result);
 				finish({
 					status,

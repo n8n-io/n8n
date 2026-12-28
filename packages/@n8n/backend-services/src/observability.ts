@@ -14,13 +14,18 @@ export {
 export {
 	McpObservability,
 	McpRequestTrace,
+	type McpAgentRun,
+	type McpNodeCall,
 	textBytesOf,
 	type McpRequestEnd,
 	type McpRequestStart,
 	type McpToolCallEnd,
 	type McpToolCallStart,
 	type McpToolCallTrace,
+	type McpWorkflowRun,
 } from './observability/mcp-observability.service';
+export { MAX_NODE_RUN_SPANS, type McpNodeRun } from './observability/mcp-node-runs';
+export { MAX_STEP_SPANS, traceMcpStep, type McpStep } from './observability/mcp-steps';
 export {
 	clientDeclarationOf,
 	isKnownMcpProtocolVersion,

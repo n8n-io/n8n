@@ -734,7 +734,7 @@ export class McpServerRuntimeService {
 			toolTrace.end({ ...outcome, clientName, durationMs });
 		};
 		try {
-			const outcome = await run();
+			const outcome = await toolTrace.run(run);
 			await endTrace(outcome);
 			return outcome.result;
 		} catch (error) {
@@ -875,7 +875,16 @@ export class McpServerRuntimeService {
 		});
 		let outcome: CallOutcome | { invalidInput: string };
 		try {
-			outcome = await this.runTool(server, tool, request.params.arguments ?? {}, caller, preview);
+			const run = async () =>
+				await this.runTool(
+					server,
+					tool,
+					request.params.arguments ?? {},
+					caller,
+					preview,
+					toolTrace?.isRecording() ? toolTrace : undefined,
+				);
+			outcome = await (toolTrace?.run(run) ?? run());
 		} catch (error) {
 			await this.recordAndTrackCall(server, tool, caller, preview, toolTrace, {
 				status: 'error',
@@ -920,6 +929,7 @@ export class McpServerRuntimeService {
 		input: unknown,
 		caller: McpServerCaller,
 		preview: boolean,
+		toolTrace: McpToolCallTrace | undefined,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		// The Test URL runs drafts as manual runs. A protected instance refuses manual runs.
 		if (preview && this.instanceWriteAccess.isReadOnly()) {
@@ -930,7 +940,7 @@ export class McpServerRuntimeService {
 				errorReason: 'refused',
 			};
 		}
-		if (tool.kind === 'node') return await this.runNodeTool(server, tool, input);
+		if (tool.kind === 'node') return await this.runNodeTool(server, tool, input, toolTrace);
 		if (!tool.targetId) {
 			return {
 				status: 'error',
@@ -941,9 +951,25 @@ export class McpServerRuntimeService {
 		}
 		switch (tool.kind) {
 			case 'workflow':
-				return await this.runWorkflowTool(server, tool, tool.targetId, input, caller, preview);
+				return await this.runWorkflowTool(
+					server,
+					tool,
+					tool.targetId,
+					input,
+					caller,
+					preview,
+					toolTrace,
+				);
 			case 'agent':
-				return await this.runAgentTool(server, tool, tool.targetId, input, caller, preview);
+				return await this.runAgentTool(
+					server,
+					tool,
+					tool.targetId,
+					input,
+					caller,
+					preview,
+					toolTrace,
+				);
 			default:
 				return {
 					status: 'error',
@@ -958,6 +984,7 @@ export class McpServerRuntimeService {
 		server: McpServerRecord,
 		tool: McpServerTool,
 		input: unknown,
+		toolTrace: McpToolCallTrace | undefined,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		const node = readNodeTool(tool.toolData);
 		if (!node) {
@@ -969,13 +996,18 @@ export class McpServerRuntimeService {
 				refusalReason: 'node_unavailable',
 			};
 		}
+		toolTrace?.addNodeCall({ nodeType: node.nodeType });
 		const run = await this.inRunSlot(
 			server.id,
 			async () =>
 				await this.nodes.run(server.projectId, node, isRecord(input) ? input : {}, {
 					waitMs: RUN_WAIT_MS,
+					...(toolTrace && { collectTrace: true }),
 				}),
 		);
+		if (run && 'nodeAction' in run) {
+			toolTrace?.addNodeCall({ nodeType: node.nodeType, ...run.nodeAction });
+		}
 		if (!run) {
 			return {
 				status: 'error',
@@ -1027,6 +1059,7 @@ export class McpServerRuntimeService {
 		input: unknown,
 		caller: McpServerCaller,
 		preview: boolean,
+		toolTrace: McpToolCallTrace | undefined,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		const { message, sessionId } = isRecord(input) ? input : {};
 		if (typeof message !== 'string' || message.trim() === '') {
@@ -1047,6 +1080,7 @@ export class McpServerRuntimeService {
 						waitMs: RUN_WAIT_MS,
 						maxRunMs: AGENT_MAX_RUN_MS,
 						...(preview && { draft: true }),
+						...(toolTrace && { collectTrace: true }),
 						onHardStop: (durationMs) => {
 							this.observability.recordAgentStopped(server.id);
 							this.events.emit('mcp-server-agent-run-stopped', {
@@ -1059,6 +1093,7 @@ export class McpServerRuntimeService {
 					},
 				),
 		);
+		if (run && 'sessionId' in run) toolTrace?.addAgentRun(run);
 		if (!run) {
 			return {
 				status: 'error',
@@ -1119,6 +1154,7 @@ export class McpServerRuntimeService {
 		input: unknown,
 		caller: McpServerCaller,
 		preview: boolean,
+		toolTrace: McpToolCallTrace | undefined,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		const canExecute = await this.projectScope.hasScopes(caller.subject, server.projectId, [
 			'workflow:execute',
@@ -1150,8 +1186,10 @@ export class McpServerRuntimeService {
 				await this.workflows.run(server.projectId, workflowId, prepared.input, {
 					waitMs: RUN_WAIT_MS,
 					...(preview && { draft: { userId: caller.userId } }),
+					...(toolTrace && { collectTrace: true }),
 				}),
 		);
+		if (run && 'executionId' in run) toolTrace?.addWorkflowRun(run);
 		if (!run) {
 			return {
 				status: 'error',

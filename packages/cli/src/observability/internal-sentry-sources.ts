@@ -33,6 +33,7 @@ function slowLimitMs({ attributes }: ReadableSpan): number {
 
 function keepMcpTrace({ root, spans }: FinishedTrace): boolean {
 	if (spans.some(({ status }) => status.code === SpanStatusCode.ERROR)) return true;
+	if (spans.some(({ attributes }) => attributes[MCP_ATTR.ERROR_REPORTED] === true)) return true;
 	if (hrTimeToMilliseconds(root.duration) >= slowLimitMs(root)) return true;
 
 	const { decision } = mcpSampler.shouldSample(ROOT_CONTEXT, root.spanContext().traceId);
