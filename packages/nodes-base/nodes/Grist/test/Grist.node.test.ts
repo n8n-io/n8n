@@ -189,6 +189,72 @@ describe('Execute Grist Node', () => {
 		await expect(new Grist().execute.call(ctx)).rejects.toThrow('Grist API is down');
 	});
 
+	it('groups upsert records by each item document and table', async () => {
+		vi.mocked(gristApiRequest)
+			.mockResolvedValueOnce({ recordIds: [[101], [102]] })
+			.mockResolvedValueOnce({ recordIds: [[103]] });
+
+		const result = await run(((name: string, i: number) => {
+			switch (name) {
+				case 'operation':
+					return 'upsert';
+				case 'docId':
+					return i < 2 ? 'DocA' : 'DocB';
+				case 'tableId':
+					return i < 2 ? 'Clients' : 'Orders';
+				case 'dataToSend':
+					return 'autoMapInputs';
+				case 'inputsToIgnore':
+					return '';
+				case 'onMany':
+					return 'first';
+				case 'upsertCriteria':
+					return { properties: [{ fieldId: 'Repo', fieldValue: items[i].json.Repo }] };
+				default:
+					throw new Error(`Unexpected getNodeParameter call: ${name}`);
+			}
+		}) as IExecuteFunctions['getNodeParameter']);
+
+		expect(gristApiRequest).toHaveBeenCalledTimes(2);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			1,
+			'PUT',
+			expect.objectContaining({ value: '/docs/DocA/tables/Clients/records' }),
+			{
+				records: [
+					{
+						require: { Repo: 'dtinth/automatron' },
+						fields: { Repo: 'dtinth/automatron', Description: 'LINE Bot' },
+					},
+					{
+						require: { Repo: 'dtinth/WebMIDICon' },
+						fields: { Repo: 'dtinth/WebMIDICon', Description: 'MIDI Controller' },
+					},
+				],
+			},
+			{},
+		);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			2,
+			'PUT',
+			expect.objectContaining({ value: '/docs/DocB/tables/Orders/records' }),
+			{
+				records: [
+					{
+						require: { Repo: 'dtinth/mockapis' },
+						fields: { Repo: 'dtinth/mockapis', Description: 'Mock API Endpoints' },
+					},
+				],
+			},
+			{},
+		);
+		expect(result).toEqual([
+			{ json: { id: 101, ...items[0].json }, pairedItem: { item: 0 } },
+			{ json: { id: 102, ...items[1].json }, pairedItem: { item: 1 } },
+			{ json: { id: 103, ...items[2].json }, pairedItem: { item: 2 } },
+		]);
+	});
+
 	it('sends explicitly defined fields for all items in one batched request', async () => {
 		const result = await run(((name: string, i: number) => {
 			switch (name) {
@@ -249,6 +315,173 @@ describe('Execute Grist Node', () => {
 				pairedItem: { item: 2 },
 			},
 		]);
+	});
+});
+
+describe('Execute Grist Node per-item document and table', () => {
+	const mixedItems: INodeExecutionData[] = [
+		{ json: { doc: 'DocA', table: 'Clients', row: 1, ID: '1', Name: 'Ada' } },
+		{ json: { doc: 'DocB', table: 'Orders', row: 2, ID: '2', Name: 'Grace' } },
+	];
+
+	const run = async (
+		getNodeParameter: IExecuteFunctions['getNodeParameter'],
+	): Promise<INodeExecutionData[]> => {
+		const ctx = mockDeep<IExecuteFunctions>();
+		ctx.getInputData.mockReturnValue(mixedItems);
+		ctx.continueOnFail.mockReturnValue(false);
+		ctx.helpers.returnJsonArray.mockImplementation(returnJsonArray);
+		ctx.helpers.constructExecutionMetaData.mockImplementation(constructExecutionMetaData);
+		ctx.getNodeParameter.mockImplementation(getNodeParameter);
+
+		const [result] = await new Grist().execute.call(ctx);
+		return result;
+	};
+
+	beforeEach(() => {
+		vi.mocked(gristApiRequest).mockReset().mockResolvedValue(null);
+	});
+
+	it('uses each item document and table for create', async () => {
+		vi.mocked(gristApiRequest)
+			.mockResolvedValueOnce({ records: [{ id: 11 }] })
+			.mockResolvedValueOnce({ records: [{ id: 12 }] });
+
+		await run(((name: string, i: number) => {
+			switch (name) {
+				case 'operation':
+					return 'create';
+				case 'docId':
+					return mixedItems[i].json.doc;
+				case 'tableId':
+					return mixedItems[i].json.table;
+				case 'dataToSend':
+					return 'autoMapInputs';
+				case 'inputsToIgnore':
+					return 'doc,table,row';
+				default:
+					throw new Error(`Unexpected getNodeParameter call: ${name}`);
+			}
+		}) as IExecuteFunctions['getNodeParameter']);
+
+		expect(gristApiRequest).toHaveBeenCalledTimes(2);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			1,
+			'POST',
+			expect.objectContaining({ value: '/docs/DocA/tables/Clients/records' }),
+			{ records: [{ fields: { ID: '1', Name: 'Ada' } }] },
+		);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			2,
+			'POST',
+			expect.objectContaining({ value: '/docs/DocB/tables/Orders/records' }),
+			{ records: [{ fields: { ID: '2', Name: 'Grace' } }] },
+		);
+	});
+
+	it('uses each item document and table for update', async () => {
+		await run(((name: string, i: number) => {
+			switch (name) {
+				case 'operation':
+					return 'update';
+				case 'docId':
+					return mixedItems[i].json.doc;
+				case 'tableId':
+					return mixedItems[i].json.table;
+				case 'rowId':
+					return String(mixedItems[i].json.row);
+				case 'dataToSend':
+					return 'autoMapInputs';
+				case 'inputsToIgnore':
+					return 'doc,table,row';
+				default:
+					throw new Error(`Unexpected getNodeParameter call: ${name}`);
+			}
+		}) as IExecuteFunctions['getNodeParameter']);
+
+		expect(gristApiRequest).toHaveBeenCalledTimes(2);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			1,
+			'PATCH',
+			expect.objectContaining({ value: '/docs/DocA/tables/Clients/records' }),
+			{ records: [{ id: 1, fields: { ID: '1', Name: 'Ada' } }] },
+		);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			2,
+			'PATCH',
+			expect.objectContaining({ value: '/docs/DocB/tables/Orders/records' }),
+			{ records: [{ id: 2, fields: { ID: '2', Name: 'Grace' } }] },
+		);
+	});
+
+	it('uses each item document and table for delete', async () => {
+		await run(((name: string, i: number) => {
+			switch (name) {
+				case 'operation':
+					return 'delete';
+				case 'docId':
+					return mixedItems[i].json.doc;
+				case 'tableId':
+					return mixedItems[i].json.table;
+				case 'rowId':
+					return String(mixedItems[i].json.row);
+				default:
+					throw new Error(`Unexpected getNodeParameter call: ${name}`);
+			}
+		}) as IExecuteFunctions['getNodeParameter']);
+
+		expect(gristApiRequest).toHaveBeenCalledTimes(2);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			1,
+			'POST',
+			expect.objectContaining({ value: '/docs/DocA/tables/Clients/data/delete' }),
+			[1],
+		);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			2,
+			'POST',
+			expect.objectContaining({ value: '/docs/DocB/tables/Orders/data/delete' }),
+			[2],
+		);
+	});
+
+	it('uses each item document and table for getAll', async () => {
+		vi.mocked(gristApiRequest)
+			.mockResolvedValueOnce({ records: [{ id: 1, fields: { Name: 'Ada' } }] })
+			.mockResolvedValueOnce({ records: [{ id: 2, fields: { Name: 'Grace' } }] });
+
+		await run(((name: string, i: number) => {
+			switch (name) {
+				case 'operation':
+					return 'getAll';
+				case 'docId':
+					return mixedItems[i].json.doc;
+				case 'tableId':
+					return mixedItems[i].json.table;
+				case 'returnAll':
+					return true;
+				case 'additionalOptions':
+					return {};
+				default:
+					throw new Error(`Unexpected getNodeParameter call: ${name}`);
+			}
+		}) as IExecuteFunctions['getNodeParameter']);
+
+		expect(gristApiRequest).toHaveBeenCalledTimes(2);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			1,
+			'GET',
+			expect.objectContaining({ value: '/docs/DocA/tables/Clients/records' }),
+			{},
+			{},
+		);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			2,
+			'GET',
+			expect.objectContaining({ value: '/docs/DocB/tables/Orders/records' }),
+			{},
+			{},
+		);
 	});
 });
 
