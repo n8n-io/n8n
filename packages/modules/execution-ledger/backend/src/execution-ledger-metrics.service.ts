@@ -1,13 +1,14 @@
-import { EventService, ExecutionLedger } from '@n8n/backend-services';
+import { toGaugeValue } from '@n8n/backend-common';
+import { CachedMetricQueryFactory, EventService, ExecutionLedger } from '@n8n/backend-services';
 import { PrometheusMetricsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
+import type {
+	PrometheusClient,
+	PrometheusMetricsCollector,
+	PrometheusMetricsCollectorOptions,
+} from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
-import promClient from 'prom-client';
-
-import type { PrometheusMetricsCollector } from './base';
-import { toGaugeValue } from './cached-metric-query';
-import { DatabaseMetricQueryService } from './database-metric-query.service';
 
 /** Matches the publication outbox gauges. */
 const BACKLOG_CACHE_TTL_MS = 60 * Time.seconds.toMilliseconds;
@@ -20,7 +21,7 @@ export class PrometheusExecutionLedgerMetricsService implements PrometheusMetric
 		private readonly instanceSettings: InstanceSettings,
 		private readonly executionLedger: ExecutionLedger,
 		private readonly eventService: EventService,
-		private readonly databaseQueries: DatabaseMetricQueryService,
+		private readonly cachedQueries: CachedMetricQueryFactory,
 	) {}
 
 	get enabled(): boolean {
@@ -31,15 +32,27 @@ export class PrometheusExecutionLedgerMetricsService implements PrometheusMetric
 		);
 	}
 
-	init() {
-		this.initBacklogGauges();
-		this.initFoldMetrics();
+	init({ promClient }: PrometheusMetricsCollectorOptions) {
+		this.initBacklogGauges(promClient);
+		this.initFoldMetrics(promClient);
 	}
 
-	private initBacklogGauges() {
+	private initBacklogGauges(promClient: PrometheusClient) {
 		const prefix = this.config.prefix;
-		const query = this.databaseQueries.executionLedgerBacklog(BACKLOG_CACHE_TTL_MS);
-		const parkedQuery = this.databaseQueries.executionLedgerParkedRows(BACKLOG_CACHE_TTL_MS);
+		const query = this.cachedQueries.create({
+			cacheKey: 'metrics:execution-ledger:backlog:v2',
+			ttlMs: BACKLOG_CACHE_TTL_MS,
+			query: async () => {
+				const takenAtMs = Date.now();
+				const { rows, oldestOccurredAt } = await this.executionLedger.getBacklogStats();
+				return { rows, oldestMs: oldestOccurredAt?.getTime() ?? null, takenAtMs };
+			},
+		});
+		const parkedQuery = this.cachedQueries.create({
+			cacheKey: 'metrics:execution-ledger:parked-rows:v1',
+			ttlMs: BACKLOG_CACHE_TTL_MS,
+			query: async () => await this.executionLedger.getParkedRowCounts(),
+		});
 
 		new promClient.Gauge({
 			name: `${prefix}execution_ledger_backlog_rows`,
@@ -84,7 +97,7 @@ export class PrometheusExecutionLedgerMetricsService implements PrometheusMetric
 		});
 	}
 
-	private initFoldMetrics() {
+	private initFoldMetrics(promClient: PrometheusClient) {
 		const prefix = this.config.prefix;
 
 		const lastSuccess = new promClient.Gauge({

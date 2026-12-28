@@ -237,7 +237,7 @@ describe('WorkingCopyUpdater', () => {
 			await expect(
 				updater.assertSelectionFitsBranch(exportFolder, selection({ workflowIds: ['w1'] })),
 			).rejects.toThrow(
-				'Invalid Skill file at "projects/beta/skills/skill_triage/skill.json" on the branch.',
+				'Missing file at projects/beta/skills/skill_triage/skill-metadata.json. Export the package again.',
 			);
 		});
 	});
@@ -246,8 +246,10 @@ describe('WorkingCopyUpdater', () => {
 		it('uses the first snapshot name for a Skill with only pinned versions', async () => {
 			await writeTree(exportFolder, {
 				'projects/alpha/project.json': projectFile,
-				'projects/alpha/skills/skill_triage/skill.json': JSON.stringify({
+				'projects/alpha/skills/skill_triage/skill-metadata.json': JSON.stringify({
 					id: 'skill_triage',
+				}),
+				'projects/alpha/skills/skill_triage/skill.json': JSON.stringify({
 					snapshots: [
 						{
 							versionId: '11111111-1111-4111-8111-111111111111',
@@ -688,7 +690,8 @@ describe('WorkingCopyUpdater', () => {
 					},
 				],
 			});
-			const skillFile = JSON.stringify(skill);
+			const skillFile = JSON.stringify({ snapshots: skill.snapshots });
+			const skillMetadata = JSON.stringify({ id: skill.id, currentVersionId });
 			const renamed = { ...alpha, name: 'Renamed', target: 'projects/renamed' };
 			await apply(
 				{
@@ -703,6 +706,7 @@ describe('WorkingCopyUpdater', () => {
 						'projects/alpha/folders/sales/agents/a1/agent.json': agentFile,
 						'projects/alpha/folders/sales/agents/a1/agent-metadata.json': metadata,
 						'projects/alpha/skills/skill_triage/skill.json': skillFile,
+						'projects/alpha/skills/skill_triage/skill-metadata.json': skillMetadata,
 					},
 				},
 				{
@@ -725,6 +729,9 @@ describe('WorkingCopyUpdater', () => {
 				await readExported('projects/renamed/folders/sales/agents/a1/agent-metadata.json'),
 			).toBe(metadata);
 			expect(await readExported('projects/renamed/skills/skill_triage/skill.json')).toBe(skillFile);
+			expect(await readExported('projects/renamed/skills/skill_triage/skill-metadata.json')).toBe(
+				skillMetadata,
+			);
 			// The old project directory is gone; the rename moved it.
 			await expectAbsent('projects/alpha');
 		});
