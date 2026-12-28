@@ -64,12 +64,19 @@ for how the scheduler gets there.
 | The work... | Use |
 |---|---|
 | touches shared state, so one run for the whole cluster is enough | `scope: 'cluster'` with `scheduler` |
+| runs every few seconds, is safe to run twice, and needs no record of each run | `leaderTimerTarget(...)` |
 | touches the memory or disk of each process | `scope: 'instance'` with `instanceTypes` |
 
-A cluster task runs on the durable scheduler. While the scheduler is disabled
-(`N8N_SCHEDULER_ENABLED=false`), it runs on the leader's timer.
-`leaderTimer` only tunes that fallback. It is deprecated and goes away when the
-scheduler is the only runner.
+A cluster task with `scheduler` runs on the durable scheduler. While the scheduler
+is disabled (`N8N_SCHEDULER_ENABLED=false`), it runs on the leader's timer.
+`leaderTimer` on such a task only tunes that fallback. It is deprecated and goes
+away when the scheduler is the only runner.
+
+Each durable occurrence writes about five rows and updates in `scheduled_task` and
+`scheduled_job`, also when the task has no work. For a task that runs every few
+seconds, this is a constant load on the database disk. Such a task uses
+`leaderTimerTarget`: it runs on the leader's timer, also when the scheduler is
+enabled, and writes nothing to the scheduler tables.
 
 ## Scheduler options
 

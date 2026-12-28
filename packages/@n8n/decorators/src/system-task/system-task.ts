@@ -41,7 +41,7 @@ export function clusterTarget(options: Omit<ClusterTarget, 'scope'>): ClusterTar
 	return { scope: 'cluster', ...options };
 }
 
-/** @deprecated Move the task to `clusterTarget`. */
+/** A target that runs the task once for the cluster, on the leader timer, with no durable record of its runs. */
 export function leaderTimerTarget(leaderTimer: LeaderTimerOptions): LeaderTimerTarget {
 	return { scope: 'cluster', leaderTimer };
 }
@@ -126,7 +126,7 @@ function resolveSystemTaskRunOptions(task: SystemTask): SystemTaskRunOptions | u
  */
 function validateTimerOptions(task: SystemTask): void {
 	const { target } = task;
-	// oxlint-disable-next-line typescript/no-deprecated -- validated while the leader timer still runs tasks
+	// oxlint-disable-next-line typescript/no-deprecated -- `ClusterTarget.leaderTimer` still applies while the durable scheduler is off
 	const retryDelaySeconds = target.leaderTimer?.retryDelaySeconds;
 	if (
 		retryDelaySeconds !== undefined &&

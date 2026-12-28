@@ -35,7 +35,6 @@ describe('clusterTarget', () => {
 
 describe('leaderTimerTarget', () => {
 	it('should make a cluster target that runs on the leader timer only', () => {
-		// oxlint-disable-next-line typescript/no-deprecated -- the builder is under test
 		const target = leaderTimerTarget({ runOnTakeover: true });
 
 		expect(target).toEqual({ scope: 'cluster', leaderTimer: { runOnTakeover: true } });
