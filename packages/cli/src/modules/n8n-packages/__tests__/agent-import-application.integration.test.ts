@@ -1789,12 +1789,12 @@ describe('Skill snapshot packages', () => {
 			const plan = await planPackage();
 			expect(plan.issues).toEqual([]);
 			expect(plan.skillPlan?.outcomes).toEqual([
-				expect.objectContaining({ localId: 'shared', status: 'created', followingAgentCount: 0 }),
+				expect.objectContaining({ skillId: 'shared', status: 'created', followingAgentCount: 0 }),
 			]);
 			expect(await readSkillTables()).toEqual([[], [], []]);
 			const result = await service.applyPackagePlan(plan);
 			expect(result.skills).toEqual([
-				expect.objectContaining({ localId: 'shared', status: 'created', followingAgentCount: 0 }),
+				expect.objectContaining({ skillId: 'shared', status: 'created', followingAgentCount: 0 }),
 			]);
 			expect(await findLatestSkillVersion('shared')).toMatchObject({
 				version: 1,
@@ -1811,10 +1811,10 @@ describe('Skill snapshot packages', () => {
 			);
 			const unchanged = await planPackage('skip');
 			expect(unchanged.skillPlan?.outcomes).toEqual([
-				expect.objectContaining({ localId: 'shared', status: 'unchanged', followingAgentCount: 0 }),
+				expect.objectContaining({ skillId: 'shared', status: 'unchanged', followingAgentCount: 0 }),
 			]);
 			expect((await service.applyPackagePlan(unchanged)).skills).toEqual([
-				expect.objectContaining({ localId: 'shared', status: 'unchanged', followingAgentCount: 0 }),
+				expect.objectContaining({ skillId: 'shared', status: 'unchanged', followingAgentCount: 0 }),
 			]);
 			await createSkillVersion('shared', { name: 'Reference', instructions: 'Destination edit.' });
 			const skipped = await planPackage('skip');
@@ -1828,7 +1828,7 @@ describe('Skill snapshot packages', () => {
 			expect(kept.counts.skills).toMatchObject({ skipped: 1, unchanged: 0, updated: 0 });
 			const update = await planPackage();
 			expect(update.skillPlan?.outcomes).toEqual([
-				expect.objectContaining({ localId: 'shared', status: 'updated', followingAgentCount: 1 }),
+				expect.objectContaining({ skillId: 'shared', status: 'updated', followingAgentCount: 1 }),
 			]);
 			expect(await findLatestSkillVersion('shared')).toMatchObject({
 				version: 2,
@@ -1837,7 +1837,7 @@ describe('Skill snapshot packages', () => {
 			const updated = await service.applyPackagePlan(update);
 			expect(updated.counts.skills?.updated).toBe(1);
 			expect(updated.skills).toEqual([
-				expect.objectContaining({ localId: 'shared', status: 'updated', followingAgentCount: 1 }),
+				expect.objectContaining({ skillId: 'shared', status: 'updated', followingAgentCount: 1 }),
 			]);
 			expect(await findLatestSkillVersion('shared')).toMatchObject({
 				version: 3,
@@ -1958,8 +1958,8 @@ describe('Skill snapshot packages', () => {
 		);
 		expect(plan.issues).toEqual([]);
 		expect(plan.outcomes).toEqual([
-			expect.objectContaining({ localId: 'shared', status: 'created' }),
-			expect.objectContaining({ localId: 'extra', status: 'created' }),
+			expect.objectContaining({ skillId: 'shared', status: 'created' }),
+			expect.objectContaining({ skillId: 'extra', status: 'created' }),
 		]);
 		const identityLookups = lookups.mock.calls.filter(
 			([ids]) => ids.includes('shared') || ids.includes('extra'),
@@ -2044,8 +2044,7 @@ describe('Skill snapshot packages', () => {
 		});
 		expect(result.skills).toEqual([
 			expect.objectContaining({
-				sourceSkillId: 'shared',
-				localId: 'shared',
+				skillId: 'shared',
 				status: 'created',
 				snapshots: expect.objectContaining({
 					mappings: [
@@ -2640,7 +2639,7 @@ describe('Skill snapshot packages', () => {
 			});
 			if (fail)
 				await expect(result).rejects.toMatchObject({
-					meta: { skills: [expect.objectContaining({ localId: 'shared', status: 'created' })] },
+					meta: { skills: [expect.objectContaining({ skillId: 'shared', status: 'created' })] },
 				});
 			else
 				expect((await result).result.skills?.map(({ status }) => status)).toEqual([
@@ -2769,7 +2768,7 @@ describe('Skill snapshot packages', () => {
 			expect(await findSkillIds()).toEqual(['removed']);
 			await moveSkill('removed', project.id);
 			expect((await run()).result.skills).toContainEqual(
-				expect.objectContaining({ localId: 'removed', status: 'deleted' }),
+				expect.objectContaining({ skillId: 'removed', status: 'deleted' }),
 			);
 			expect(await findSkill('removed')).toBeNull();
 		},

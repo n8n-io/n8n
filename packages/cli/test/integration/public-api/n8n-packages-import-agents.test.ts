@@ -1071,7 +1071,7 @@ it.each([false, true])(
 		if (refreshFails) {
 			expect(ImportBlockedErrorDto.parse(imported.body)).toMatchObject({
 				message: 'Package import failed after Skill changes were saved.',
-				skills: [expect.objectContaining({ localId: 'selected', status: 'updated' })],
+				skills: [expect.objectContaining({ skillId: 'selected', status: 'updated' })],
 				counts: { skills: { updated: 1 } },
 			});
 		} else expect(ImportResultDto.parse(imported.body).counts.skills?.created).toBe(1);
@@ -1210,6 +1210,22 @@ it.each([
 				{ type: 'skill', id, versionId: localVersion.id },
 			]);
 			expect(localVersion.id).not.toBe(versionId);
+			expect(response.body.skills).toEqual([
+				{
+					skillId: id,
+					name: content.name,
+					projectId: destination.id,
+					status: 'created',
+					followingAgentCount: 0,
+					snapshots: {
+						mappings: [{ originVersionId: versionId, versionId: localVersion.id, version: 1 }],
+						addedVersionIds: [localVersion.id],
+						preservationVersionId: null,
+						currentVersionId: localVersion.id,
+						copyPolicy: 'independent-unsynced',
+					},
+				},
+			]);
 			expect(localVersion.skill).toEqual(parsed.skills[0].snapshots[0].skill);
 			expect(await findSkill(id)).toMatchObject({ source: 'import', projectId: destination.id });
 			await Container.get(SkillService).update(owner, id, {
@@ -1339,8 +1355,8 @@ it('selects and removes Skills through the selection API with independent grants
 	const response = await request(writer);
 	expect(response.statusCode).toBe(200);
 	expect(ImportResultDto.parse(response.body).skills).toEqual([
-		expect.objectContaining({ localId: id, status: 'created', projectId: sourceProject.id }),
-		expect.objectContaining({ localId: removed.id, status: 'deleted' }),
+		expect.objectContaining({ skillId: id, status: 'created', projectId: sourceProject.id }),
+		expect.objectContaining({ skillId: removed.id, status: 'deleted' }),
 	]);
 	expect(await findLatestSkillVersion(id)).toMatchObject({ name: 'Selected guide', version: 1 });
 	expect(await findSkill(removed.id)).toBeNull();

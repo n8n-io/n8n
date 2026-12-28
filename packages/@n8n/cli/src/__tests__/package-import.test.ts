@@ -71,8 +71,7 @@ describe('package import command', () => {
 		const details = {
 			skills: [
 				{
-					sourceSkillId: 'skill',
-					localId: 'skill',
+					skillId: 'skill',
 					name: 'Guide',
 					projectId: null,
 					status: 'created',

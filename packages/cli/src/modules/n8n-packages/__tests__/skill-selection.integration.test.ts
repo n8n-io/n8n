@@ -582,7 +582,7 @@ it.each([
 			);
 			await expect(importSkills(buffer, { projectId: undefined })).rejects.toMatchObject({
 				meta: {
-					skills: [expect.objectContaining({ localId: id, status: 'created' })],
+					skills: [expect.objectContaining({ skillId: id, status: 'created' })],
 					preferences: [expect.objectContaining({ id: preference.id, status: 'created' })],
 					counts: { skills: { created: 1 }, preferences: { created: 1 } },
 				},
@@ -592,7 +592,7 @@ it.each([
 		const result = await importSkills(buffer, { projectId: undefined });
 		expect(result.counts.skills?.created).toBe(1);
 		expect(result.counts.preferences?.created).toBe(1);
-		expect(result.skills).toEqual([expect.objectContaining({ localId: id, status: 'created' })]);
+		expect(result.skills).toEqual([expect.objectContaining({ skillId: id, status: 'created' })]);
 		expect(result.preferences).toEqual([
 			expect.objectContaining({ id: preference.id, status: 'created' }),
 		]);
@@ -665,7 +665,7 @@ it('imports only the explicit selection and preserves unrelated Skills', async (
 	const b = packaged('b');
 	b.skill.name = 'Second guide';
 	const result = await importSkills(await archive([a, b]), { skillIds: ['b'] });
-	expect(result.skills?.map(({ localId }) => localId)).toEqual(['b']);
+	expect(result.skills?.map(({ skillId }) => skillId)).toEqual(['b']);
 	expect(await findSkillIds()).toEqual(['b', 'unselected']);
 });
 
@@ -782,7 +782,7 @@ it.each(['project', 'workflow'] as const)(
 		await expect(importSkills(packageBuffer, options)).rejects.toThrow('Content write failed');
 		expect(await findSkill(id)).not.toBeNull();
 		const result = await importSkills(packageBuffer, options);
-		expect(result.skills).toEqual([expect.objectContaining({ localId: id, status: 'deleted' })]);
+		expect(result.skills).toEqual([expect.objectContaining({ skillId: id, status: 'deleted' })]);
 		expect(await findSkill(id)).toBeNull();
 	},
 );
@@ -812,7 +812,7 @@ it.each(['project', 'workflow'] as const)(
 			new Error('Publishing failed'),
 		);
 		await expect(importSkills(packageBuffer, options)).rejects.toMatchObject({
-			meta: { skills: [expect.objectContaining({ localId: id, status: 'deleted' })] },
+			meta: { skills: [expect.objectContaining({ skillId: id, status: 'deleted' })] },
 		});
 		expect(await findSkill(id)).toBeNull();
 		const result = await importSkills(packageBuffer, options);
@@ -998,7 +998,7 @@ it.each(['project', 'instance'] as const)(
 			projectId: undefined,
 			deletedSkillIds: [id],
 		});
-		expect(result.skills).toEqual([expect.objectContaining({ localId: id, status: 'deleted' })]);
+		expect(result.skills).toEqual([expect.objectContaining({ skillId: id, status: 'deleted' })]);
 		expect(await findSkill(id)).toBeNull();
 	},
 );
@@ -1010,7 +1010,7 @@ it('removes an instance Skill when the caller has no personal project', async ()
 		projectId: undefined,
 		deletedSkillIds: [id],
 	});
-	expect(result.skills).toEqual([expect.objectContaining({ localId: id, status: 'deleted' })]);
+	expect(result.skills).toEqual([expect.objectContaining({ skillId: id, status: 'deleted' })]);
 	expect(await findSkill(id)).toBeNull();
 });
 
@@ -1315,7 +1315,7 @@ it('reports saved Skills if a later project content write fails', async () => {
 	await expect(importSkills(packageBuffer, { projectId: undefined })).rejects.toMatchObject({
 		meta: {
 			counts: { skills: { created: 1 } },
-			skills: [expect.objectContaining({ localId: id, status: 'created' })],
+			skills: [expect.objectContaining({ skillId: id, status: 'created' })],
 		},
 	});
 	expect(await findSkill(id)).toMatchObject({ projectId: project.id });
@@ -1353,8 +1353,8 @@ it('reports both Skill phases when publishing fails', async () => {
 		meta: {
 			counts: { skills: { created: 1, deleted: 1 } },
 			skills: [
-				expect.objectContaining({ localId: created.id, status: 'created' }),
-				expect.objectContaining({ localId: removed.id, status: 'deleted' }),
+				expect.objectContaining({ skillId: created.id, status: 'created' }),
+				expect.objectContaining({ skillId: removed.id, status: 'deleted' }),
 			],
 		},
 	});
@@ -1482,8 +1482,8 @@ it.each([false, true])(
 		expect(plan.issues).toEqual([]);
 		expect(plan.skillPlan?.outcomes).toEqual(
 			expect.arrayContaining([
-				expect.objectContaining({ localId: local.id, projectId: project.id }),
-				expect.objectContaining({ localId: global.id, projectId: null }),
+				expect.objectContaining({ skillId: local.id, projectId: project.id }),
+				expect.objectContaining({ skillId: global.id, projectId: null }),
 			]),
 		);
 		expect(await findSkillIds()).toEqual([]);
@@ -1525,7 +1525,7 @@ it('previews a project Skill selection without changing unselected Skills', asyn
 	);
 	expect(plan.issues).toEqual([]);
 	expect(plan.skillPlan?.outcomes).toEqual([
-		expect.objectContaining({ localId: first.id, status: 'updated' }),
+		expect.objectContaining({ skillId: first.id, status: 'updated' }),
 	]);
 	expect(await findLatestSkillVersion(first.id)).toMatchObject({ version: 2 });
 	const result = await service.applyPackagePlan(plan);

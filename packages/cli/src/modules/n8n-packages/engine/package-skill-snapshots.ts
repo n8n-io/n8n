@@ -48,10 +48,7 @@ export class PackageSkillSnapshots {
 		const { pendingProjectIds } = options;
 		const plan = await this.importer.planRemovals(request.user, deletedIds, options);
 		plan.snapshotDependenciesOnly = selected.length === 0 && deletedIds.length === 0;
-		const selections = new Map<
-			string,
-			Omit<SnapshotSkillSelection, 'localId'> & { dependency: boolean }
-		>();
+		const selections = new Map<string, SnapshotSkillSelection & { dependency: boolean }>();
 		const add = (
 			skill: SerializedVersionedSkill,
 			projectId: string | null,
@@ -96,7 +93,7 @@ export class PackageSkillSnapshots {
 				});
 				continue;
 			}
-			resolved.push({ skill, target, localId: skill.id });
+			resolved.push({ skill, target });
 		}
 		if (plan.issues.length) return plan;
 		plan.snapshots = await this.planner.plan(request.user, {
@@ -105,10 +102,9 @@ export class PackageSkillSnapshots {
 			conflictPolicy: request.conflictPolicy,
 			pendingProjectIds,
 		});
-		for (const { sourceSkillId, input, preview, status } of plan.snapshots.items) {
+		for (const { input, preview, status } of plan.snapshots.items) {
 			plan.outcomes.push({
-				sourceSkillId,
-				localId: input.skillId,
+				skillId: input.skillId,
 				name: preview.name,
 				projectId: input.target.projectId,
 				status,
@@ -145,14 +141,7 @@ export class PackageSkillSnapshots {
 			await this.planner.recheck(request.user, plan, ctx);
 			const committed: ImportedSkillSummary[] = [];
 			const changedSkills = new Set<string>();
-			for (const {
-				sourceSkillId,
-				input,
-				preview,
-				status,
-				availability,
-				previousContentHash,
-			} of plan.items) {
+			for (const { input, preview, status, availability, previousContentHash } of plan.items) {
 				const writes = preview.addedSnapshots.length > 0 || preview.preservationCopy !== null;
 				let result: SkillSnapshotImportResult;
 				if (writes) result = await this.skills.importSnapshots(request.user, input, ctx);
@@ -195,8 +184,7 @@ export class PackageSkillSnapshots {
 				}
 				results.set(input.skillId, result);
 				committed.push({
-					sourceSkillId,
-					localId: input.skillId,
+					skillId: input.skillId,
 					name: preview.name,
 					projectId: input.target.projectId,
 					status,

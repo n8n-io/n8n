@@ -68,8 +68,7 @@ export class SkillImporter {
 			}
 			plan.removals.push(row);
 			plan.outcomes.push({
-				sourceSkillId: id,
-				localId: id,
+				skillId: id,
 				name: row.skill.name,
 				projectId: row.target.projectId,
 				status: 'deleted',
