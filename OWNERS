@@ -169,8 +169,8 @@ packages/cli/src/modules/token-exchange/                @n8n-io/iam
 packages/cli/test/integration/token-exchange/           @n8n-io/iam
 
 packages/cli/src/environments.ee/                       @n8n-io/ligo required
-packages/cli/src/modules/n8n-packages                   @n8n-io/ligo required
-packages/cli/src/modules/promotions.ee                  @n8n-io/ligo required
+packages/cli/src/modules/n8n-packages/                  @n8n-io/ligo required
+packages/cli/src/modules/promotions.ee/                 @n8n-io/ligo required
 packages/cli/test/integration/environments/             @n8n-io/ligo
 packages/cli/src/public-api/                            @n8n-io/ligo
 packages/cli/src/hooks-api/                             @n8n-io/api-and-oem
@@ -180,8 +180,7 @@ packages/cli/src/modules/source-control.ee/             @n8n-io/ligo
 packages/cli/src/modules/external-secrets.ee/           @n8n-io/ligo
 packages/cli/test/integration/external-secrets/         @n8n-io/ligo
 packages/cli/test/shared/external-secrets/              @n8n-io/ligo
-packages/modules/inbox                                  @n8n-io/ligo required
-
+packages/modules/inbox/                                 @n8n-io/ligo required
 
 packages/@n8n/backend-services/src/services/posthog-client.ts @n8n-io/growth
 packages/@n8n/backend-services/src/services/__tests__/posthog-client.test.ts @n8n-io/growth
