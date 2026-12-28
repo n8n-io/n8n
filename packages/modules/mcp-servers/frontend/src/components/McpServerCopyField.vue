@@ -23,9 +23,11 @@ async function onCopy() {
 
 <template>
 	<div :class="$style.field">
-		<div :class="$style.inputWrapper">
-			<N8nInput :model-value="value" type="text" readonly :aria-label="label" />
-		</div>
+		<N8nTooltip as-child :content="value">
+			<div :class="$style.inputWrapper">
+				<N8nInput :model-value="value" type="text" readonly :aria-label="label" />
+			</div>
+		</N8nTooltip>
 		<div :class="$style.copyButtonWrapper">
 			<N8nTooltip
 				:content="copied ? i18n.baseText('generic.copied') : i18n.baseText('generic.copy')"
