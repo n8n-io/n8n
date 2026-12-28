@@ -66,6 +66,22 @@ describe('useLimitPolicyStore', () => {
 		expect(store.nextCursor).toBe('c2');
 	});
 
+	it('skips a policy that is already loaded when the next page overlaps', async () => {
+		const overlapPage: ExecutionLimitPolicyListDto = {
+			data: [policy('2'), policy('3')],
+			nextCursor: null,
+		};
+		vi.mocked(makeRestApiRequest)
+			.mockResolvedValueOnce(firstPage)
+			.mockResolvedValueOnce(overlapPage);
+		const store = useLimitPolicyStore();
+		await store.fetchPolicies();
+
+		await store.fetchMorePolicies();
+
+		expect(store.policies).toEqual([policy('1'), policy('2'), policy('3')]);
+	});
+
 	it('sends no request to load more when nextCursor is null', async () => {
 		vi.mocked(makeRestApiRequest).mockResolvedValueOnce(lastPage);
 		const store = useLimitPolicyStore();

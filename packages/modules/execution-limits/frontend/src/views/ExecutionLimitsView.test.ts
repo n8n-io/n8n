@@ -159,8 +159,11 @@ describe('ExecutionLimitsView', () => {
 		expect(policiesRequests()).toHaveLength(1);
 	});
 
-	it('hides the Project policies section and sends no policy request when project policies are not readable', async () => {
-		const { queryByRole } = renderView({ pinia: createPinia() });
+	it('hides the Project policies section and sends no policy request when the project policies flag is off', async () => {
+		const pinia = createPinia();
+		openProjectPolicies(pinia);
+		useSettingsStore(pinia).settings.envFeatureFlags = {};
+		const { queryByRole } = renderView({ pinia });
 		await waitAllPromises();
 
 		expect(queryByRole('heading', { name: 'Project policies' })).not.toBeInTheDocument();

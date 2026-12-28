@@ -33,7 +33,11 @@ export const useLimitPolicyStore = defineStore('executionLimitsLimitPolicy', () 
 		const current = generation;
 		const page = await getLimitPolicies(rootStore.restApiContext, { cursor: nextCursor.value });
 		if (current !== generation) return;
-		policies.value = [...(policies.value ?? []), ...page.data];
+		const loadedIds = new Set(policies.value?.map(({ id }) => id));
+		policies.value = [
+			...(policies.value ?? []),
+			...page.data.filter(({ id }) => !loadedIds.has(id)),
+		];
 		nextCursor.value = page.nextCursor;
 	}
 
