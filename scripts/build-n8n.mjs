@@ -287,12 +287,19 @@ async function prepareNativePackages() {
 
 		// Run npm only once per wrapper. Check every tarball before extraction.
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'n8n-napi-bindings-'));
+		const safeChainLog = path.join(dir, 'safe-chain.log');
 		try {
 			const specs = bindings.map(({ spec }) => spec);
 			// In CI, SafeChain wraps npm and can write notices to stdout, which breaks the JSON.
-			// `silent` stops the notices. SafeChain still blocks malware.
+			// Send them to a log file, which the `finally` block prints.
 			const { stdout } = await $({
-				env: { ...process.env, SAFE_CHAIN_LOGGING: 'silent' },
+				env: {
+					...process.env,
+					SAFE_CHAIN_LOGGING: 'silent',
+					SAFE_CHAIN_LOG_FILE: safeChainLog,
+					SAFE_CHAIN_LOG_FILE_FORMAT: 'plain',
+					SAFE_CHAIN_LOG_FILE_VERBOSITY: 'normal',
+				},
 			})`npm pack ${specs} --ignore-scripts --pack-destination ${dir} --json`;
 			const tarballs = Object.values(JSON.parse(stdout));
 			for (const { binding, spec, expected } of bindings) {
@@ -305,6 +312,9 @@ async function prepareNativePackages() {
 				await $`tar -xzf ${path.join(dir, tarball.filename)} -C ${bindingDir} --strip-components=1`;
 			}
 		} finally {
+			if (await fs.pathExists(safeChainLog)) {
+				console.error(await fs.readFile(safeChainLog, 'utf8'));
+			}
 			await fs.remove(dir);
 		}
 	}
