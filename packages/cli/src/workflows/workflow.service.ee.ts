@@ -120,6 +120,8 @@ export type CredentialGuardOptions = {
 	 * refuses the id of a credential that exists and that the user cannot use.
 	 */
 	allowMissingCredentialIds?: ReadonlySet<string>;
+	/** Deleted credentials that only the original node can keep. */
+	missingIdsByNode?: ReadonlyMap<string, ReadonlySet<string>>;
 };
 
 const EDITABLE_NODE_FIELDS = ['name', 'position', 'disabled'] as const;
@@ -355,15 +357,37 @@ export class EnterpriseWorkflowService {
 			throw new NotFoundError('Workflow not found');
 		}
 
-		const allCredentials: Array<{ id: string }> = [
-			...(await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
-				workflowId,
-			})),
-			...(await this.findMissingCredentialIds(allowMissingCredentialIds)).map((id) => ({ id })),
-		];
+		const usableCredentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
+			user,
+			{ workflowId },
+		);
+		const usableIds = new Set(usableCredentials.map(({ id }) => id));
+		const candidates = new Set(allowMissingCredentialIds);
+		const submittedIdCounts = this.countNodeIds(workflow.nodes);
+		const storedIdsByNode = new Map<string, string[]>();
+		for (const node of previousVersion.nodes) {
+			if (!node.id || submittedIdCounts.get(node.id) !== 1) continue;
+			const ids = this.getNodeCredentialRefs(node).ids.filter((id) => !usableIds.has(id));
+			if (ids.length === 0) continue;
+			storedIdsByNode.set(node.id, ids);
+			for (const id of ids) candidates.add(id);
+		}
+
+		const missingIds = new Set(await this.findMissingCredentialIds(candidates));
+		const allCredentials: { id: string }[] = [...usableCredentials];
+		for (const id of missingIds) {
+			if (allowMissingCredentialIds?.has(id)) allCredentials.push({ id });
+		}
+
+		// Unlike an import, an ordinary save can keep a missing id only on its original node.
+		const missingIdsByNode = new Map<string, Set<string>>();
+		for (const [nodeId, ids] of storedIdsByNode) {
+			missingIdsByNode.set(nodeId, new Set(ids.filter((id) => missingIds.has(id))));
+		}
 
 		const options = {
 			allowUninspectableSource: this.canUseEveryCredential(user),
+			missingIdsByNode,
 			...guardOptions,
 		};
 
@@ -408,6 +432,14 @@ export class EnterpriseWorkflowService {
 		if (candidates.length === 0) return [];
 		const existing = new Set(await this.credentialsRepository.findExistingIds(candidates));
 		return candidates.filter((id) => !existing.has(id));
+	}
+
+	private countNodeIds(nodes: INode[] = []) {
+		const counts = new Map<string, number>();
+		for (const node of nodes) {
+			counts.set(node.id, (counts.get(node.id) ?? 0) + 1);
+		}
+		return counts;
 	}
 
 	private async findNodesAsHistoryStoredThem(
@@ -506,10 +538,7 @@ export class EnterpriseWorkflowService {
 			if (!previousNodesById.has(node.id)) previousNodesById.set(node.id, node);
 		}
 
-		const submittedIdCounts = new Map<string, number>();
-		for (const node of newWorkflowVersion.nodes) {
-			submittedIdCounts.set(node.id, (submittedIdCounts.get(node.id) ?? 0) + 1);
-		}
+		const submittedIdCounts = this.countNodeIds(newWorkflowVersion.nodes);
 
 		const historyNodesById = new Map<string, INode>();
 		for (const node of historyNodes) {
@@ -604,7 +633,9 @@ export class EnterpriseWorkflowService {
 			return (
 				hasUnresolved ||
 				(hasUninspectableSource && !options.allowUninspectableSource) ||
-				ids.some((credId) => !allowedCredentialIds.has(credId))
+				ids.some(
+					(id) => !allowedCredentialIds.has(id) && !options.missingIdsByNode?.get(node.id)?.has(id),
+				)
 			);
 		});
 	}

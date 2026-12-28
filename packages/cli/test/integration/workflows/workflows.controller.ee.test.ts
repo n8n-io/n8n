@@ -1544,6 +1544,23 @@ describe('PATCH /workflows/:workflowId', () => {
 		const saveHttpHeaderCredential = async (user: User) =>
 			await saveCredential({ ...randomCredentialPayload(), type: 'httpHeaderAuth' }, { user });
 
+		test('saves a new version with node edits after credential deletion', async () => {
+			const credential = await saveHttpHeaderCredential(member);
+			const workflow = await createWorkflow({ nodes: [nodeWith(credential)] }, member);
+			await Container.get(CredentialsRepository).delete(credential.id);
+			const edited = { ...nodeWith(credential, 'https://v2.test'), notes: 'Updated endpoint' };
+
+			const response = await authMemberAgent
+				.patch(`/workflows/${workflow.id}`)
+				.send({ versionId: workflow.versionId, nodes: [edited] })
+				.expect(200);
+
+			expect(response.body.data.versionId).not.toBe(workflow.versionId);
+			const reloaded = await authMemberAgent.get(`/workflows/${workflow.id}`).expect(200);
+			expect(reloaded.body.data.nodes).toEqual([edited]);
+			expect(reloaded.body.data.usedCredentials).toEqual([]);
+		});
+
 		/**
 		 * A member's workflow whose earlier version used the owner's credential. The
 		 * current version no longer has that node, and the member cannot use it.

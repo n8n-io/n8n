@@ -1274,6 +1274,7 @@ describe('EnterpriseWorkflowService', () => {
 		const version = (versionId: string, nodes: INode[]) => ({ versionId, nodes });
 
 		beforeEach(() => {
+			credentialsRepository.findExistingIds.mockResolvedValue(['foreign-cred']);
 			workflowRepository.get.mockResolvedValue({
 				nodes: [httpNode('own-cred')],
 			} as unknown as WorkflowEntity);
@@ -1295,6 +1296,20 @@ describe('EnterpriseWorkflowService', () => {
 				notes: 'Updated endpoint',
 			});
 		});
+
+		it.each(['node-2', 'node-1'])(
+			'rejects a second node (%s) with a deleted credential',
+			async (id) => {
+				credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+				credentialsRepository.findExistingIds.mockResolvedValue([]);
+				workflowHistoryRepository.findNewestVersionNodes.mockResolvedValue([]);
+				const added = { ...httpNode('own-cred'), id, name: 'Added' };
+
+				await expect(
+					service.preventTampering({ nodes: [httpNode('own-cred'), added] }, 'w1', user),
+				).rejects.toThrow(BadRequestError);
+			},
+		);
 
 		describe('with credentials that a package import leaves unresolved', () => {
 			beforeEach(() => {
