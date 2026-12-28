@@ -1,6 +1,6 @@
 {
   "name": "n8n-monorepo",
-  "version": "1.123.111",
+  "version": "1.123.112",
   "private": true,
   "engines": {
     "node": ">=22.16",
@@ -118,7 +118,7 @@
       "google-gax": "^4.3.7",
       "date-fns": "2.30.0",
       "date-fns-tz": "2.0.0",
-      "flatted": "3.4.2",
+      "flatted": "3.6.1",
       "ioredis": "6.0.0",
       "nodemailer": "10.1.4",
       "validator": "13.15.26",
@@ -183,7 +183,7 @@
       "mysql2": "catalog:",
       "mongodb": "catalog:",
       "pg@<8.21.0": "8.21.0",
-      "hono@<=4.13.5": "4.13.16",
+      "hono@<=4.13.5": "4.13.28",
       "linkify-it@<=5.0.2": "5.0.4",
       "@zone-eu/mailsplit@<5.4.15": "5.4.15",
       "fast-uri": "3.1.9",

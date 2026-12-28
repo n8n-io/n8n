@@ -2,7 +2,7 @@
 import mysql2 from 'mysql2/promise';
 import type { ILoadOptionsFunctions, INodeListSearchResult } from 'n8n-workflow';
 
-import { searchTables } from '../../v1/GenericFunctions';
+import { createConnection, searchTables } from '../../v1/GenericFunctions';
 
 jest.mock('mysql2/promise');
 
@@ -89,6 +89,28 @@ ORDER  BY table_name`,
 			await expect(searchTables.call(mockLoadOptionsFunctions)).rejects.toThrow(
 				'Database connection failed',
 			);
+		});
+	});
+
+	describe('createConnection', () => {
+		const QUOTE = "'";
+		const BACKSLASH = '\\';
+
+		it('writes values in a form every SQL mode reads the same way', async () => {
+			await createConnection({ host: 'localhost', ssl: false, noBackslashEscapes: false });
+
+			const sentOptions = (mysql2.createConnection as jest.Mock).mock.calls[0][0];
+			expect(sentOptions).toMatchObject({ noBackslashEscapes: true });
+
+			const actual = jest.requireActual<typeof mysql2>('mysql2/promise');
+			const pool = actual.createPool(sentOptions);
+			try {
+				expect(pool.format('?', [`a${BACKSLASH}${QUOTE}b`])).toBe(
+					"REPLACE('a\\%''b', '\\%', LEFT('\\%', 1))",
+				);
+			} finally {
+				await pool.end();
+			}
 		});
 	});
 });

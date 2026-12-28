@@ -223,6 +223,17 @@ async function pullWorkfolder() {
 	}
 }
 
+function getTransferText(file: SourceControlledFile) {
+	const localProject = file.owner?.projectName ?? '';
+	return file.transferTo === null
+		? i18n.baseText('settings.sourceControl.modals.pull.moveToPersonal', {
+				interpolate: { localProject },
+			})
+		: i18n.baseText('settings.sourceControl.modals.pull.moveOwner', {
+				interpolate: { localProject, incomingProject: file.transferTo ?? '' },
+			});
+}
+
 function renderUpdatedAt(file: SourceControlledFile) {
 	const currentYear = new Date().getFullYear().toString();
 
@@ -332,7 +343,7 @@ onMounted(() => {
 									<DynamicScrollerItem
 										:item="file"
 										:active="active"
-										:size-dependencies="[file.name, file.id]"
+										:size-dependencies="[file.name, file.id, file.transferTo]"
 										:data-index="index"
 									>
 										<div :class="[$style.listItem]" data-test-id="pull-modal-item">
@@ -353,6 +364,14 @@ onMounted(() => {
 														{{ file.name }}
 													</RouterLink>
 													<span v-else>{{ file.name }}</span>
+												</N8nText>
+												<N8nText
+													v-if="file.transferTo !== undefined"
+													tag="p"
+													color="text-light"
+													size="small"
+												>
+													{{ getTransferText(file) }}
 												</N8nText>
 												<N8nText
 													v-if="file.updatedAt"

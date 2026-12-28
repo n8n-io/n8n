@@ -14,6 +14,7 @@ import {
 	NodeConnectionTypes,
 	NodeOperationError,
 	decodePathValue,
+	getCredentialAllowedDomains,
 	requestPath,
 	requestUrl,
 } from 'n8n-workflow';
@@ -352,6 +353,22 @@ export class FacebookGraphApi implements INodeType {
 			const qs: IDataObject = {
 				access_token: graphApiCredentials.accessToken,
 			};
+
+			// The Host URL check before the request rejects every other host, in all credential
+			// modes. The credential setting then only limits where redirects can go.
+			const isBuiltInHost = HOST_URL_OPTIONS.some((option) => option.value === hostUrl);
+			let allowedDomains: string | undefined;
+			if (isBuiltInHost) {
+				allowedDomains = getCredentialAllowedDomains(graphApiCredentials, `https://${hostUrl}/`);
+				// "None" returns no list for a built-in host. Keep its redirects on the built-in hosts.
+				if (
+					allowedDomains === undefined &&
+					graphApiCredentials.allowedHttpRequestDomains === 'none'
+				) {
+					allowedDomains = HOST_URL_OPTIONS.map((option) => option.value).join(', ');
+				}
+			}
+
 			const requestOptions: Omit<IRequestOptions, 'uri' | 'url' | 'baseURL'> = {
 				headers: {
 					accept: 'application/json,text/*;q=0.99',
@@ -360,6 +377,8 @@ export class FacebookGraphApi implements INodeType {
 				json: true,
 				gzip: true,
 				rejectUnauthorized: !this.getNodeParameter('allowUnauthorizedCerts', itemIndex, false),
+				// Also checks each redirect hop
+				allowedDomains,
 			};
 
 			if (options !== undefined) {
@@ -429,7 +448,7 @@ export class FacebookGraphApi implements INodeType {
 			}
 
 			try {
-				if (!HOST_URL_OPTIONS.some((option) => option.value === hostUrl)) {
+				if (!isBuiltInHost) {
 					throw new NodeOperationError(
 						this.getNode(),
 						`The Host URL "${hostUrl}" is not supported`,

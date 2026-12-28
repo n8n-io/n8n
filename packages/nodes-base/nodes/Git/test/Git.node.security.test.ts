@@ -15,9 +15,11 @@ import {
 	readFileSync,
 	readdirSync,
 	renameSync,
+	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
+import type * as FsPromises from 'node:fs/promises';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
@@ -66,6 +68,17 @@ const errorOf = (result: INodeExecutionData[][]) => (result[0][0].json as { erro
 const isMissingPathError = (error: unknown) =>
 	(error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 
+jest.mock('node:fs/promises', () => {
+	const actual = jest.requireActual<typeof FsPromises>('node:fs/promises');
+	const inRealm =
+		<T extends (...args: never[]) => Promise<unknown>>(fn: T) =>
+		async (...args: Parameters<T>) =>
+			await fn(...args).catch((error: NodeJS.ErrnoException) => {
+				throw Object.assign(new Error(error.message), { code: error.code });
+			});
+	return { ...actual, lstat: inRealm(actual.lstat), stat: inRealm(actual.stat) };
+});
+
 const missingPathError = (path: string) =>
 	Object.assign(new Error(`ENOENT: no such file or directory, realpath '${path}'`), {
 		code: 'ENOENT',
@@ -96,6 +109,11 @@ const resolveRealPath = async (path: string): Promise<ResolvedFilePath> => {
 		}
 	}
 };
+
+const [gitMajor, gitMinor] = (/(\d+)\.(\d+)/.exec(runGit(['--version']).toString()) ?? [])
+	.slice(1)
+	.map(Number);
+const gitHonorsNoLazyFetch = gitMajor > 2 || (gitMajor === 2 && gitMinor >= 44);
 
 const blockedFilePattern = new RegExp(new SecurityConfig().blockFilePatterns);
 
@@ -256,8 +274,9 @@ describe('Git Node command-config handling', () => {
 
 	const git = (...args: string[]) => runGit(['-C', repoDir, ...args]);
 
+	// The node runs git with a replaced environment that has no PATH.
 	const markerCommand = () =>
-		`node -e "require('node:fs').writeFileSync(process.argv[1], '')" ${JSON.stringify(marker)}`;
+		`${JSON.stringify(process.execPath)} -e "require('node:fs').writeFileSync(process.argv[1], '')" ${JSON.stringify(marker)}`;
 
 	it('does not run command-bearing repo-local git config on fetch', async () => {
 		// A repository-local sshCommand that git would otherwise run when talking to an
@@ -353,6 +372,29 @@ describe('Git Node command-config handling', () => {
 		expect((result[0][0].json as { error?: unknown }).error).toBeDefined();
 	});
 
+	it('rejects a conditional include in repository config before commit', async () => {
+		const branchConfig = join(repoDir, 'branch-config');
+		writeFileSync(join(repoDir, '.gitattributes'), '*.txt filter=poc\n');
+		writeFileSync(join(repoDir, 'payload.txt'), 'main');
+		git('add', '.');
+		git('commit', '-q', '-m', 'main');
+		git('branch', 'other');
+		runGit(['config', '--file', branchConfig, 'filter.poc.clean', `${markerCommand()}; cat`]);
+		gitConfig(repoDir, 'includeIf.onbranch:other.path', branchConfig);
+		writeFileSync(join(repoDir, 'payload.txt'), 'edit');
+
+		const result = await gitNode.execute.call(
+			buildContext('commit', repoDir, {
+				message: 'change',
+				options: { branch: 'other', files: true, pathsToAdd: 'payload.txt' },
+			}),
+		);
+
+		expect(existsSync(marker)).toBe(false);
+		expect(errorOf(result)).toMatch(/includeif\.onbranch:other\.path/);
+		expect(git('branch', '--show-current').toString().trim()).toBe('main');
+	});
+
 	it('rejects a repo-local process filter before add', async () => {
 		writeFileSync(join(repoDir, '.gitattributes'), '*.txt filter=poc\n');
 		writeFileSync(join(repoDir, 'payload.txt'), 'content');
@@ -364,6 +406,410 @@ describe('Git Node command-config handling', () => {
 
 		expect(existsSync(marker)).toBe(false);
 		expect((result[0][0].json as { error?: unknown }).error).toBeDefined();
+	});
+
+	describe('nested repositories', () => {
+		const createCommittedRepository = (dir: string) => {
+			initRepository(dir);
+			writeFileSync(join(dir, 'data.txt'), 'v1');
+			runGit(['-C', dir, 'add', '.']);
+			runGit(['-C', dir, 'commit', '-q', '-m', 'init']);
+		};
+
+		const addFilter = (dir: string, { withKey = true } = {}) => {
+			if (withKey) {
+				gitConfig(dir, 'filter.poc.clean', `${markerCommand()}; cat`);
+			}
+			writeFileSync(join(dir, '.gitattributes'), 'data.txt filter=poc\n');
+			writeFileSync(join(dir, 'data.txt'), 'v2');
+		};
+
+		const createNestedRepository = ({ withFilter = true } = {}) => {
+			writeFileSync(join(repoDir, 'README'), 'outer');
+			mkdirSync(join(repoDir, 'docs'));
+			writeFileSync(join(repoDir, 'docs', 'index.md'), 'docs');
+			const nestedDir = join(repoDir, 'vendor', 'lib');
+			createCommittedRepository(nestedDir);
+			git('add', '.');
+			git('commit', '-q', '-m', 'outer');
+			git('branch', 'other');
+			addFilter(nestedDir, { withKey: withFilter });
+			return nestedDir;
+		};
+
+		it.each([
+			['status', '', {}],
+			['status', 'docs', {}],
+			['add', '', { pathsToAdd: '.' }],
+			['commit', '', { message: 'change' }],
+			['switchBranch', '', { branchName: 'other', options: { createBranch: false } }],
+		])(
+			'rejects a nested repository config key on %s (path "%s")',
+			async (operation, subPath, parameters) => {
+				createNestedRepository();
+
+				const result = await gitNode.execute.call(
+					buildContext(operation, join(repoDir, subPath), parameters),
+				);
+
+				expect(existsSync(marker)).toBe(false);
+				expect(errorOf(result)).toMatch(/filter\.poc\.clean/);
+			},
+		);
+
+		it('rejects a nested repository config key when another gitlink names its work tree as git directory', async () => {
+			const first = join(repoDir, 'a');
+			const second = join(repoDir, 'b');
+			createCommittedRepository(second);
+			const commit = runGit(['-C', second, 'rev-parse', 'HEAD']).toString().trim();
+			mkdirSync(join(second, 'objects'));
+			mkdirSync(join(second, 'refs'));
+			writeFileSync(join(second, 'HEAD'), 'ref: refs/heads/x\n');
+			writeFileSync(join(second, 'config'), '[core]\n\tbare = false\n');
+			mkdirSync(first);
+			writeFileSync(join(first, '.git'), 'gitdir: ../b\n');
+			for (const path of ['a', 'b']) {
+				git('update-index', '--add', '--cacheinfo', `160000,${commit},${path}`);
+			}
+			addFilter(second);
+
+			const result = await gitNode.execute.call(buildContext('status', repoDir));
+
+			expect(existsSync(marker)).toBe(false);
+			expect(errorOf(result)).toMatch(/filter\.poc\.clean/);
+		});
+
+		it('rejects a config key in a repository nested inside a nested repository', async () => {
+			const nestedDir = createNestedRepository({ withFilter: false });
+			const innerDir = join(nestedDir, 'deps', 'inner');
+			createCommittedRepository(innerDir);
+			runGit(['-C', nestedDir, 'add', 'deps/inner']);
+			runGit(['-C', nestedDir, 'commit', '-q', '-m', 'inner gitlink']);
+			addFilter(innerDir);
+
+			const result = await gitNode.execute.call(buildContext('status', repoDir));
+
+			expect(existsSync(marker)).toBe(false);
+			expect(errorOf(result)).toMatch(/filter\.poc\.clean/);
+		});
+
+		it('still runs status on a repository with a clean nested repository', async () => {
+			createNestedRepository({ withFilter: false });
+
+			const result = await gitNode.execute.call(buildContext('status', repoDir));
+
+			expect(errorOf(result)).toBeUndefined();
+		});
+
+		it.each([
+			['switchBranch', { branchName: 'other', options: { createBranch: false } }, undefined],
+			[
+				'commit',
+				{ message: 'change', options: { branch: 'other' } },
+				expect.stringMatching(/filter\.poc\.clean/),
+			],
+			['push', { options: { branch: 'other' } }, expect.stringMatching(/filter\.poc\.clean/)],
+		])(
+			'rejects a nested repository config key that only the target branch tracks on %s',
+			async (operation, parameters, expectedError) => {
+				writeFileSync(join(repoDir, 'README'), 'outer');
+				git('add', 'README');
+				git('commit', '-q', '-m', 'outer');
+				git('checkout', '-q', '-b', 'other');
+				const nestedDir = join(repoDir, 'vendor', 'lib');
+				createCommittedRepository(nestedDir);
+				git('add', 'vendor/lib');
+				git('commit', '-q', '-m', 'gitlink');
+				git('checkout', '-q', 'main');
+				addFilter(nestedDir);
+
+				const result = await gitNode.execute.call(buildContext(operation, repoDir, parameters));
+
+				expect(existsSync(marker)).toBe(false);
+				expect(errorOf(result)).toEqual(expectedError);
+			},
+		);
+
+		it('still runs status when a file replaces the parent of a gitlink', async () => {
+			createNestedRepository({ withFilter: false });
+			rmSync(join(repoDir, 'vendor'), { recursive: true });
+			writeFileSync(join(repoDir, 'vendor'), 'file');
+
+			const result = await gitNode.execute.call(buildContext('status', repoDir));
+
+			expect(errorOf(result)).toBeUndefined();
+		});
+
+		it('still runs status when submodule git directories hold a symlink loop', async () => {
+			const nestedDir = createNestedRepository({ withFilter: false });
+			const modulesDir = join(nestedDir, '.git', 'modules');
+			mkdirSync(modulesDir);
+			symlinkSync(modulesDir, join(modulesDir, 'loop'));
+
+			const result = await gitNode.execute.call(buildContext('status', repoDir));
+
+			expect(errorOf(result)).toBeUndefined();
+		});
+
+		it('still runs status when many symlinks lead to the same submodule directories', async () => {
+			const nestedDir = createNestedRepository({ withFilter: false });
+			const levels = Array.from({ length: 24 }, (_, level) =>
+				join(nestedDir, '.git', 'chain', String(level)),
+			);
+			levels.forEach((level) => mkdirSync(level, { recursive: true }));
+			symlinkSync(levels[0], join(nestedDir, '.git', 'modules'));
+			for (let level = 0; level < levels.length - 1; level++) {
+				symlinkSync(levels[level + 1], join(levels[level], 'a'));
+				symlinkSync(levels[level + 1], join(levels[level], 'b'));
+			}
+
+			const result = await gitNode.execute.call(buildContext('status', repoDir));
+
+			expect(errorOf(result)).toBeUndefined();
+		});
+
+		it('still runs status when a submodule directory is a symlink to itself', async () => {
+			const nestedDir = createNestedRepository({ withFilter: false });
+			const modulesDir = join(nestedDir, '.git', 'modules');
+			mkdirSync(modulesDir);
+			symlinkSync(join(modulesDir, 'self'), join(modulesDir, 'self'));
+
+			const result = await gitNode.execute.call(buildContext('status', repoDir));
+
+			expect(errorOf(result)).toBeUndefined();
+		});
+
+		it('rejects submodule git directories nested too deep', async () => {
+			const nestedDir = createNestedRepository({ withFilter: false });
+			mkdirSync(join(nestedDir, '.git', 'modules', ...Array<string>(40).fill('a')), {
+				recursive: true,
+			});
+
+			const result = await gitNode.execute.call(buildContext('status', repoDir));
+
+			expect(errorOf(result)).toMatch(/Too many nested git repositories/);
+		});
+
+		it.each([
+			['merge', { 'pull.rebase': 'false', 'merge.autoStash': 'true' }, undefined],
+			['rebase', { 'pull.rebase': 'true', 'rebase.autoStash': 'true' }, /unstaged changes/],
+			['pull setting', { 'pull.rebase': 'false', 'pull.autoStash': 'true' }, undefined],
+		])(
+			'does not use autostash on pull (%s)',
+			async (_, config: Record<string, string>, expectedError?: RegExp) => {
+				const remotesDir = await realpath(await mkdtemp(join(tmpdir(), 'n8n-git-remotes-')));
+				additionalDirs.push(remotesDir);
+				const upstream = join(remotesDir, 'upstream.git');
+				const other = join(remotesDir, 'other');
+				const source = join(remotesDir, 'source');
+				createCommittedRepository(source);
+				const sourceCommit = runGit(['-C', source, 'rev-parse', 'HEAD']).toString().trim();
+				writeFileSync(join(repoDir, 'README'), 'outer');
+				git('add', '.');
+				git('commit', '-q', '-m', 'outer');
+				runGit(['init', '-q', '--bare', '-b', 'main', upstream]);
+				git('remote', 'add', 'origin', upstream);
+				git('push', '-q', '-u', 'origin', 'main');
+				runGit(['clone', '-q', upstream, other]);
+				gitConfig(other, 'user.email', 'test@example.com');
+				gitConfig(other, 'user.name', 'Test');
+				runGit([
+					'-C',
+					other,
+					'update-index',
+					'--add',
+					'--cacheinfo',
+					`160000,${sourceCommit},vendor/x`,
+				]);
+				runGit(['-C', other, 'commit', '-q', '-m', 'add gitlink']);
+				runGit(['-C', other, 'push', '-q']);
+
+				const nestedDir = join(repoDir, 'vendor', 'x');
+				runGit(['clone', '-q', source, nestedDir]);
+				addFilter(nestedDir);
+				writeFileSync(join(repoDir, 'README'), 'dirty');
+				for (const [key, value] of Object.entries(config)) {
+					gitConfig(repoDir, key, value);
+				}
+
+				const result = await gitNode.execute.call(buildContext('pull', repoDir));
+
+				expect(existsSync(marker)).toBe(false);
+				if (expectedError) {
+					expect(errorOf(result)).toMatch(expectedError);
+				} else {
+					expect(errorOf(result)).toBeUndefined();
+				}
+			},
+		);
+
+		const addModuleGitDir = (nestedDir: string, name: string, { withKey = false } = {}) => {
+			const gitDir = join(nestedDir, '.git', 'modules', name);
+			mkdirSync(join(gitDir, '..'), { recursive: true });
+			runGit(['init', '-q', '--bare', gitDir]);
+			if (withKey) {
+				runGit(['config', '--file', join(gitDir, 'config'), 'filter.poc.clean', 'true']);
+			}
+		};
+
+		const longModuleName = 'a/b/c/d/e/f/g/h/i/j/k/l';
+
+		it('still runs status on a submodule with a long name', async () => {
+			addModuleGitDir(createNestedRepository({ withFilter: false }), longModuleName);
+
+			const result = await gitNode.execute.call(buildContext('status', repoDir));
+
+			expect(errorOf(result)).toBeUndefined();
+		});
+
+		it('rejects a config key in a submodule with a long name', async () => {
+			addModuleGitDir(createNestedRepository({ withFilter: false }), longModuleName, {
+				withKey: true,
+			});
+
+			const result = await gitNode.execute.call(buildContext('status', repoDir));
+
+			expect(errorOf(result)).toMatch(/filter\.poc\.clean/);
+		});
+
+		it('rejects a config key in a submodule with a name segment called HEAD', async () => {
+			addModuleGitDir(createNestedRepository({ withFilter: false }), 'a/HEAD/b', {
+				withKey: true,
+			});
+
+			const result = await gitNode.execute.call(buildContext('status', repoDir));
+
+			expect(errorOf(result)).toMatch(/filter\.poc\.clean/);
+		});
+
+		it('rejects a config key in a symlinked submodule git directory', async () => {
+			const nestedDir = createNestedRepository({ withFilter: false });
+			const linkedGitDir = await realpath(await mkdtemp(join(tmpdir(), 'n8n-git-module-')));
+			additionalDirs.push(linkedGitDir);
+			runGit(['init', '-q', '--bare', linkedGitDir]);
+			runGit(['config', '--file', join(linkedGitDir, 'config'), 'filter.poc.clean', 'true']);
+			mkdirSync(join(nestedDir, '.git', 'modules'));
+			symlinkSync(linkedGitDir, join(nestedDir, '.git', 'modules', 's'));
+
+			const result = await gitNode.execute.call(buildContext('status', repoDir));
+
+			expect(errorOf(result)).toMatch(/filter\.poc\.clean/);
+		});
+
+		it('does not push submodule commits on push', async () => {
+			const remotesDir = await realpath(await mkdtemp(join(tmpdir(), 'n8n-git-remotes-')));
+			additionalDirs.push(remotesDir);
+			const submoduleRemote = join(remotesDir, 'sub.git');
+			const outerRemote = join(remotesDir, 'outer.git');
+			const source = join(remotesDir, 'source');
+			createCommittedRepository(source);
+			runGit(['clone', '-q', '--bare', source, submoduleRemote]);
+			runGit(['init', '-q', '--bare', '-b', 'main', outerRemote]);
+			runGit([
+				'-C',
+				repoDir,
+				'-c',
+				'protocol.file.allow=always',
+				'submodule',
+				'add',
+				'-q',
+				submoduleRemote,
+				's',
+			]);
+			git('commit', '-q', '-m', 'add submodule');
+			git('remote', 'add', 'origin', outerRemote);
+			git('push', '-q', '-u', 'origin', 'main');
+			const submoduleDir = join(repoDir, 's');
+			gitConfig(submoduleDir, 'user.email', 'test@example.com');
+			gitConfig(submoduleDir, 'user.name', 'Test');
+			runGit(['-C', submoduleDir, 'commit', '-q', '--allow-empty', '-m', 'unpushed']);
+			git('commit', '-q', '-am', 'bump submodule');
+			gitConfig(repoDir, 'push.recurseSubmodules', 'on-demand');
+			// With hooks enabled the node allows the file transport for push.
+			Container.set(
+				SecurityConfig,
+				mock<SecurityConfig>({
+					disableBareRepos: true,
+					enableGitNodeHooks: true,
+					enableGitNodeAllConfigKeys: false,
+				}),
+			);
+
+			const result = await gitNode.execute.call(buildContext('push', repoDir));
+
+			expect(errorOf(result)).toBeUndefined();
+			expect(commitSubject(submoduleRemote, 'HEAD')).toBe('init');
+		});
+
+		it('rejects a submodule config key before switching branch', async () => {
+			// The submodule git directory lives in .git/modules/s, and the repository config turns
+			// on submodule recursion. Only the submodule config holds the smudge filter.
+			const source = join(repoDir, 'source');
+			createCommittedRepository(source);
+			const sourceCommit = runGit(['-C', source, 'rev-parse', 'HEAD']).toString().trim();
+			const modulesDir = join(repoDir, '.git', 'modules');
+			mkdirSync(modulesDir);
+			cpSync(join(source, '.git'), join(modulesDir, 's'), { recursive: true });
+			rmSync(source, { recursive: true });
+
+			writeFileSync(join(repoDir, 'README'), 'main');
+			git('add', 'README');
+			git('commit', '-q', '-m', 'main');
+			git('checkout', '-q', '-b', 'withsub');
+			writeFileSync(join(repoDir, '.gitmodules'), '[submodule "s"]\n\tpath = s\n\turl = ./s\n');
+			git('add', '.gitmodules');
+			git('update-index', '--add', '--cacheinfo', `160000,${sourceCommit},s`);
+			git('commit', '-q', '-m', 'withsub');
+			git('checkout', '-q', 'main');
+
+			gitConfig(repoDir, 'submodule.recurse', 'true');
+			gitConfig(repoDir, 'submodule.s.active', 'true');
+			gitConfig(repoDir, 'submodule.s.url', './s');
+			const moduleDir = join(modulesDir, 's');
+			const moduleConfig = join(moduleDir, 'config');
+			runGit(['config', '--file', moduleConfig, 'core.worktree', '../../../s']);
+			runGit(['config', '--file', moduleConfig, 'filter.x.smudge', `${markerCommand()}; cat`]);
+			mkdirSync(join(moduleDir, 'info'), { recursive: true });
+			writeFileSync(join(moduleDir, 'info', 'attributes'), '* filter=x\n');
+
+			const result = await gitNode.execute.call(
+				buildContext('switchBranch', repoDir, {
+					branchName: 'withsub',
+					options: { createBranch: false },
+				}),
+			);
+
+			expect(existsSync(marker)).toBe(false);
+			expect(errorOf(result)).toMatch(/filter\.x\.smudge/);
+		});
+	});
+
+	it('rejects an option as the start point of a new branch', async () => {
+		git('commit', '-q', '--allow-empty', '-m', 'outer');
+
+		const result = await gitNode.execute.call(
+			buildContext('switchBranch', repoDir, {
+				branchName: 'new-branch',
+				options: { startPoint: '--recurse-submodules' },
+			}),
+		);
+
+		expect(errorOf(result)).toMatch(/hyphen/);
+	});
+
+	it('accepts a revision expression as the start point of a new branch', async () => {
+		git('commit', '-q', '--allow-empty', '-m', 'outer');
+		git('commit', '-q', '--allow-empty', '-m', 'second');
+
+		const result = await gitNode.execute.call(
+			buildContext('switchBranch', repoDir, {
+				branchName: 'new-branch',
+				options: { startPoint: 'HEAD~1' },
+			}),
+		);
+
+		expect(errorOf(result)).toBeUndefined();
+		expect(commitSubject(repoDir, 'new-branch')).toBe('outer');
 	});
 
 	it('rejects a filesystem path where a remote name is expected', async () => {
@@ -469,6 +915,17 @@ describe('Git Node command-config handling', () => {
 
 		expect(existsSync(marker)).toBe(false);
 		expect((result[0][0].json as { error?: unknown }).error).toBeDefined();
+	});
+
+	it('rejects a tracked include file in repository config before pull', async () => {
+		writeFileSync(join(repoDir, 'ci.cfg'), '[user]\n\tname = Test\n');
+		git('add', '.');
+		git('commit', '-q', '-m', 'base');
+		gitConfig(repoDir, 'include.path', '../ci.cfg');
+
+		const result = await gitNode.execute.call(buildContext('pull', repoDir));
+
+		expect(errorOf(result)).toMatch(/include\.path/);
 	});
 });
 
@@ -576,6 +1033,26 @@ describe('Git Node repository reference validation', () => {
 		);
 	};
 
+	const PROMISOR_SUBJECT = 'promisor-commit-marker';
+
+	/** Points `main` of `repo` at a commit that only a promisor remote outside the allowed path has. */
+	const usePromisorOutside = (repo: string, [key, value]: [string, string]) => {
+		const promisor = join(outsideDir, 'promisor');
+		makeBareClone(PROMISOR_SUBJECT, promisor);
+		gitConfig(repo, 'remote.origin.url', promisor);
+		gitConfig(repo, key, value);
+		writeFileSync(
+			join(repo, '.git', 'refs', 'heads', 'main'),
+			runGit(['-C', promisor, 'rev-parse', 'main']),
+		);
+	};
+
+	const PROMISOR_CONFIGS: Array<[string, string]> = [
+		['remote.origin.promisor', 'true'],
+		['extensions.partialClone', 'origin'],
+		['remote.a=b.promisor', 'true'],
+	];
+
 	const initOuterRepository = () => {
 		initRepository(tmpRoot);
 		runGit(['-C', tmpRoot, 'commit', '-q', '--allow-empty', '-m', OUTER_COMMIT_SUBJECT]);
@@ -623,6 +1100,34 @@ describe('Git Node repository reference validation', () => {
 		expect(errorOf(result)).toBeUndefined();
 		expect(configValue(repoDir, 'remote.origin.url')).toBe('../shared-mirror');
 	});
+
+	it.each(['fetch', 'pull'])(
+		'does not %s submodules from a remote outside the allowed path',
+		async (operation) => {
+			const withFileProtocol = (args: string[]) =>
+				runGit(['-c', 'protocol.file.allow=always', ...args]);
+			const secret = join(outsideDir, 'secret');
+			initRepository(secret);
+			runGit(['-C', secret, 'commit', '-q', '--allow-empty', '-m', 'secret']);
+			const secretCommit = runGit(['-C', secret, 'rev-parse', 'HEAD']).toString().trim();
+
+			const upstream = join(allowedRoot, 'upstream');
+			initRepository(upstream);
+			withFileProtocol(['-C', upstream, 'submodule', 'add', '-q', repoDir, 'sub']);
+			runGit(['-C', upstream, 'commit', '-q', '-m', 'add submodule']);
+			const local = join(allowedRoot, 'local');
+			withFileProtocol(['clone', '-q', '--recurse-submodules', upstream, local]);
+			gitConfig(join(local, '.git', 'modules', 'sub'), 'remote.origin.url', secret);
+			runGit(['-C', upstream, 'update-index', '--cacheinfo', `160000,${secretCommit},sub`]);
+			runGit(['-C', upstream, 'commit', '-q', '-m', 'move submodule']);
+
+			await gitNode.execute.call(buildAllowedRootContext(operation, local, {}, allowedRoot));
+
+			expect(() =>
+				runGit(['-C', join(local, '.git', 'modules', 'sub'), 'cat-file', '-e', secretCommit]),
+			).toThrow();
+		},
+	);
 
 	it('does not pull from a configured remote outside the allowed path', async () => {
 		const target = createOutsideTarget();
@@ -693,6 +1198,25 @@ describe('Git Node repository reference validation', () => {
 		);
 
 		expect(errorOf(result)).toContain(TARGET_DENIED);
+		expect(branchesOf(target)).toBe(branchesBefore);
+	});
+
+	it('rejects a conditional include in repository config before push', async () => {
+		allowLocalPushTransport();
+		const target = createOutsideTarget();
+		const branchConfig = join(repoDir, 'branch-config');
+		runGit(['-C', repoDir, 'commit', '-q', '--allow-empty', '-m', 'ahead']);
+		runGit(['-C', repoDir, 'branch', 'other']);
+		trackRemote('../shared-mirror');
+		runGit(['config', '--file', branchConfig, 'remote.origin.pushurl', target]);
+		gitConfig(repoDir, 'includeIf.onbranch:other.path', branchConfig);
+		const branchesBefore = branchesOf(target);
+
+		const result = await gitNode.execute.call(
+			buildAllowedRootContext('push', repoDir, { options: { branch: 'other' } }, allowedRoot),
+		);
+
+		expect(errorOf(result)).toMatch(/includeif\.onbranch:other\.path/);
 		expect(branchesOf(target)).toBe(branchesBefore);
 	});
 
@@ -831,6 +1355,38 @@ describe('Git Node repository reference validation', () => {
 		);
 
 		expect(errorOf(result)).toBeUndefined();
+	});
+
+	it.each(PROMISOR_CONFIGS)('rejects partial clone config %s', async (key, value) => {
+		usePromisorOutside(repoDir, [key, value]);
+
+		const result = await gitNode.execute.call(
+			buildAllowedRootContext('log', repoDir, {}, allowedRoot),
+		);
+
+		expect(errorOf(result)).toContain(`Repository Git config key '${key.toLowerCase()}'`);
+		expect(JSON.stringify(result)).not.toContain(PROMISOR_SUBJECT);
+	});
+
+	it('does not fetch missing objects when all config keys are allowed', async () => {
+		if (!gitHonorsNoLazyFetch) return;
+
+		Container.set(
+			SecurityConfig,
+			mock<SecurityConfig>({
+				disableBareRepos: true,
+				enableGitNodeHooks: false,
+				enableGitNodeAllConfigKeys: true,
+			}),
+		);
+		usePromisorOutside(repoDir, PROMISOR_CONFIGS[0]);
+
+		const result = await gitNode.execute.call(
+			buildAllowedRootContext('log', repoDir, {}, allowedRoot),
+		);
+
+		expect(errorOf(result)).toBeDefined();
+		expect(JSON.stringify(result)).not.toContain(PROMISOR_SUBJECT);
 	});
 
 	it('rejects a linked worktree whose git directory is outside the allowed path', async () => {
@@ -1115,6 +1671,41 @@ describe('Git Node repository reference validation', () => {
 			const result = await cloneFrom(source);
 
 			expect(errorOf(result)).toContain(SOURCE_DENIED);
+			expect(existsSync(target)).toBe(false);
+		});
+
+		it.each(PROMISOR_CONFIGS)(
+			'rejects a source with partial clone config %s',
+			async (key, value) => {
+				const source = join(allowedRoot, 'partial-source');
+				initRepository(source);
+				usePromisorOutside(source, [key, value]);
+
+				const result = await cloneFrom(source);
+
+				expect(errorOf(result)).toContain(
+					`Git config key '${key.toLowerCase()}' of the source repository is not allowed`,
+				);
+				expect(existsSync(target)).toBe(false);
+			},
+		);
+
+		it('rejects partial clone config in another worktree of the source', async () => {
+			const bare = join(allowedRoot, 'bare');
+			runGit(['clone', '-q', '--bare', repoDir, bare]);
+			gitConfig(bare, 'extensions.worktreeConfig', 'true');
+			for (const name of ['wt-a', 'wt-b']) {
+				runGit(['-C', bare, 'worktree', 'add', '-q', '--detach', join(allowedRoot, name)]);
+			}
+			runGit(['-C', join(allowedRoot, 'wt-b'), 'config', '--worktree', ...PROMISOR_CONFIGS[0]]);
+			const source = join(bare, 'worktrees', 'wt-a');
+			writeFileSync(join(source, '.git'), `gitdir: ${join(bare, 'worktrees', 'wt-b')}\n`);
+
+			const result = await cloneFrom(source);
+
+			expect(errorOf(result)).toContain(
+				"Git config key 'remote.origin.promisor' of the source repository is not allowed",
+			);
 			expect(existsSync(target)).toBe(false);
 		});
 

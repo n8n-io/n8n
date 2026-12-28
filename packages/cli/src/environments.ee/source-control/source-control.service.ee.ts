@@ -427,11 +427,13 @@ export class SourceControlService {
 	async pullWorkfolder(
 		user: User,
 		options: PullWorkFolderRequestDto,
+		apiKeyScopes?: string[],
 	): Promise<{ statusCode: number; statusResult: SourceControlledFile[] }> {
 		await this.sanityCheck();
 
 		const statusResult = (await this.sourceControlStatusService.getStatus(user, {
 			direction: 'pull',
+			apiKeyScopes,
 			verbose: false,
 			preferLocalVersion: false,
 		})) as SourceControlledFile[];

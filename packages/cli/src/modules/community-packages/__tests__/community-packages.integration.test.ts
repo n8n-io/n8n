@@ -1,8 +1,16 @@
+import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
+import { Container } from '@n8n/di';
+// `node:fs` is mocked globally in `test/setup-mocks.ts`
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { InstanceSettings } from 'n8n-core';
+import { tmpdir } from 'node:os';
 import path from 'path';
 
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { CommunityNodeTypesService } from '@/modules/community-packages/community-node-types.service';
+import { CommunityPackagesConfig } from '@/modules/community-packages/community-packages.config';
+import { CommunityPackagesModule } from '@/modules/community-packages/community-packages.module';
 import { CommunityPackagesService } from '@/modules/community-packages/community-packages.service';
 import type { InstalledNodes } from '@/modules/community-packages/installed-nodes.entity';
 import type { InstalledPackages } from '@/modules/community-packages/installed-packages.entity';
@@ -255,5 +263,82 @@ describe('PATCH /community-packages', () => {
 		await authAgent.patch('/community-packages').send({ name: mockPackageName() });
 
 		expect(communityPackagesService.updatePackage).toHaveBeenCalledTimes(1);
+	});
+});
+
+// The module's `loadDir()` provider is what startup goes through
+// (`ModuleRegistry` → `LoadNodesAndCredentials`). When it returns `null`,
+// no installed community package is loaded.
+describe('community packages loading at startup', () => {
+	let downloadDir: string;
+	let nodeModulesDir: string;
+	let config: CommunityPackagesConfig;
+	let logger: jest.Mocked<Logger>;
+	let originalSettings: InstanceSettings;
+	let originalLogger: Logger;
+
+	const writePackage = (name: string) => {
+		const dir = path.join(nodeModulesDir, name);
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version: '1.0.0' }));
+	};
+
+	beforeEach(() => {
+		downloadDir = mkdtempSync(path.join(tmpdir(), 'n8n-community-packages-'));
+		nodeModulesDir = path.join(downloadDir, 'node_modules');
+		mkdirSync(nodeModulesDir);
+
+		config = Container.get(CommunityPackagesConfig);
+		originalSettings = Container.get(InstanceSettings);
+		originalLogger = Container.get(Logger);
+		mockInstance(InstanceSettings, { nodesDownloadDir: downloadDir });
+		logger = mockInstance(Logger);
+	});
+
+	afterEach(() => {
+		config.enabled = true;
+		config.preventLoading = false;
+		Container.set(InstanceSettings, originalSettings);
+		Container.set(Logger, originalLogger);
+		rmSync(downloadDir, { recursive: true, force: true });
+	});
+
+	test('returns the packages directory when community packages are loaded', async () => {
+		writePackage('n8n-nodes-good');
+
+		const loadDir = await Container.get(CommunityPackagesModule).loadDir();
+
+		expect(loadDir).toBe(nodeModulesDir);
+		expect(logger.warn).not.toHaveBeenCalled();
+	});
+
+	test.each([
+		['N8N_COMMUNITY_PACKAGES_ENABLED', { enabled: false }],
+		['N8N_COMMUNITY_PACKAGES_PREVENT_LOADING', { preventLoading: true }],
+	])(
+		'returns no directory and logs the installed packages when %s is set',
+		async (setting, overrides) => {
+			writePackage('n8n-nodes-good');
+			writePackage('@acme/n8n-nodes-scoped');
+			Object.assign(config, overrides);
+
+			const loadDir = await Container.get(CommunityPackagesModule).loadDir();
+
+			expect(loadDir).toBeNull();
+			expect(logger.warn).toHaveBeenCalledTimes(1);
+			const [message] = logger.warn.mock.calls[0];
+			expect(message).toContain(setting);
+			expect(message).toContain('n8n-nodes-good');
+			expect(message).toContain('@acme/n8n-nodes-scoped');
+		},
+	);
+
+	test('logs nothing when no packages are installed', async () => {
+		config.enabled = false;
+
+		const loadDir = await Container.get(CommunityPackagesModule).loadDir();
+
+		expect(loadDir).toBeNull();
+		expect(logger.warn).not.toHaveBeenCalled();
 	});
 });

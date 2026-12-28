@@ -175,6 +175,21 @@ describe('SourceControlPullModal', () => {
 		expect(getAllByTestId('pull-modal-item').length).toBe(1); // Only workflow tab items are shown initially
 	});
 
+	it('shows the destination of a workflow move', () => {
+		const file: SourceControlledFile = {
+			...sampleFiles[0],
+			status: 'modified',
+			owner: { type: 'team', projectId: 'team1', projectName: 'Sales' },
+			transferTo: 'Marketing',
+		};
+		const view = renderModal({
+			pinia,
+			props: { data: { eventBus, status: [file] } },
+		});
+
+		expect(view.getByText('Moves from Sales to Marketing.')).toBeInTheDocument();
+	});
+
 	it('should force pull', async () => {
 		// Use the existing store instance from beforeEach
 		const { getByTestId } = renderModal({

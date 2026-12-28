@@ -13,9 +13,11 @@ import {
 	ApplicationError,
 	assertParamIsBoolean,
 	assertParamIsString,
+	getCredentialAllowedDomains,
+	isDomainAllowed,
 } from 'n8n-workflow';
 import { randomBytes } from 'node:crypto';
-import { lstat, mkdir, opendir, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, opendir, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'path';
 import type { ConfigListSummary, LogOptions, SimpleGit, SimpleGitOptions } from 'simple-git';
@@ -39,6 +41,8 @@ import {
 	getConfiguredRemoteRepositories,
 	getGitRepositoryLayout,
 	findBlacklistedKeys,
+	isBlacklistedConfigKey,
+	PROMISOR_CONFIG_KEY_PATTERNS,
 	getRepositoryTypeForRemoteConfigKey,
 	isWithinPath,
 	mapGitConfigList,
@@ -95,7 +99,7 @@ export const fileUrlToGitPath = (reference: string): string => {
 	return path;
 };
 
-const createGitResolver = (baseDir: string) => {
+const createGitResolver = (baseDir: string, gitDir?: string) => {
 	const config = ['core.hooksPath=/dev/null'];
 	// `allowUnsafeConfigPaths` permits the fixed `--git-dir` in `resolveGitCommonDirWithGit`.
 	const unsafe: NonNullable<SimpleGitOptions['unsafe']> = {
@@ -108,12 +112,16 @@ const createGitResolver = (baseDir: string) => {
 	}
 	const env = Object.create(null) as Record<string, string>;
 	env.GIT_TERMINAL_PROMPT = '0';
+	env.GIT_NO_LAZY_FETCH = '1';
+	if (gitDir !== undefined) {
+		env.GIT_DIR = gitDir;
+	}
 	return simpleGit({
 		baseDir,
 		config,
 		unsafe,
 		// simple-git rejects GIT_* variables set with `.env()` unless they are listed here.
-		allowEnvironment: ['GIT_TERMINAL_PROMPT'],
+		allowEnvironment: ['GIT_TERMINAL_PROMPT', 'GIT_NO_LAZY_FETCH', 'GIT_DIR'],
 	}).env(env);
 };
 
@@ -150,6 +158,14 @@ const resolveGitCommonDirWithGit = async (gitDir: string): Promise<string> => {
 	return resolve(gitDir, stripGitOutputTerminator(output));
 };
 
+// git before 2.44 ignores `GIT_NO_LAZY_FETCH`, also in the `upload-pack` that serves a local source.
+// Read the config like `validateGitConfig` does, to find the repository-level keys.
+const findPromisorConfigKeysWithGit = async (gitDir: string): Promise<string[]> => {
+	const git = createGitResolver(gitDir, gitDir);
+	const [config, localConfig] = await Promise.all([git.listConfig(), git.listConfig('local')]);
+	return findBlacklistedKeys(config, localConfig.files, PROMISOR_CONFIG_KEY_PATTERNS);
+};
+
 // Deliberately distinct from the `repositoryPath` message so the two guards can be told apart.
 const REPOSITORY_OUT_OF_BOUNDS_MESSAGE =
 	'The git repository containing this path is outside the allowed file paths';
@@ -175,6 +191,18 @@ const COMMAND_CONFIG_KEYS: ReadonlyArray<
 	['gpg.program', 'gpg', 'allowUnsafeGpgProgram'],
 	['init.templateDir', '', 'allowUnsafeTemplateDir'],
 ];
+
+const MAX_NESTED_REPOSITORY_DEPTH = 10;
+const MAX_MODULE_NAME_DEPTH = 32;
+
+// One set for each kind of path: a gitfile can name another gitlink's work tree, and symlinks
+// can lead to one `modules` directory through many paths.
+type CheckedPaths = { gitDirs: Set<string>; workTrees: Set<string>; moduleDirs: Set<string> };
+const newCheckedPaths = (): CheckedPaths => ({
+	gitDirs: new Set(),
+	workTrees: new Set(),
+	moduleDirs: new Set(),
+});
 
 export class Git implements INodeType {
 	description: INodeTypeDescription = {
@@ -386,6 +414,34 @@ export class Git implements INodeType {
 				const gitCredentials = await this.getCredentials('gitPassword');
 
 				const url = new URL(repositoryPath);
+				// Only HTTP(S) transports read the username and password from the URL.
+				if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+					throw new NodeOperationError(
+						this.getNode(),
+						'Git password authentication supports only HTTP(S) repository URLs',
+					);
+				}
+				if (gitCredentials.allowedHttpRequestDomains === 'none') {
+					throw new NodeOperationError(
+						this.getNode(),
+						'This credential is configured to prevent use within a Git node',
+					);
+				}
+				if (gitCredentials.allowedHttpRequestDomains === 'domains') {
+					const allowedDomains = getCredentialAllowedDomains(gitCredentials);
+					if (!allowedDomains) {
+						throw new NodeOperationError(
+							this.getNode(),
+							'No allowed domains specified. Configure allowed domains or change restriction setting.',
+						);
+					}
+					if (!isDomainAllowed(url.href, { allowedDomains })) {
+						throw new NodeOperationError(
+							this.getNode(),
+							`Domain not allowed: This credential is restricted from accessing ${url.hostname}. Only the following domains are allowed: ${allowedDomains}`,
+						);
+					}
+				}
 				url.username = gitCredentials.username as string;
 				url.password = gitCredentials.password as string;
 
@@ -418,24 +474,25 @@ export class Git implements INodeType {
 			} = options;
 
 			validateGitReference(branchName, this.getNode());
+			// git reads a start point that starts with a hyphen as an option.
+			if (startPoint?.startsWith('-')) {
+				throw new NodeOperationError(
+					this.getNode(),
+					'Invalid start point. Start point cannot start with a hyphen',
+				);
+			}
 			if (setUpstream) {
 				validateGitRemoteName(remoteName, this.getNode());
 			}
 
+			// Use -q: the local-changes report runs status in every gitlink of the new index, and the
+			// node does not use it.
 			try {
-				if (force) {
-					await git.checkout(['-f', branchName]);
-				} else {
-					await git.checkout(branchName);
-				}
+				await git.checkout(['-q', ...(force ? ['-f'] : []), branchName]);
 			} catch (error) {
 				if (createBranch) {
 					// Try to create the branch when checkout fails
-					if (startPoint) {
-						await git.checkoutBranch(branchName, startPoint);
-					} else {
-						await git.checkoutLocalBranch(branchName);
-					}
+					await git.checkout(['-q', '-b', branchName, ...(startPoint ? [startPoint] : [])]);
 					// If we reach here, branch creation succeeded
 				} else {
 					// Don't create branch, throw original error
@@ -531,11 +588,20 @@ export class Git implements INodeType {
 				if (this.helpers.isFilePathBlocked(ownerOfGitDir(resolvedCommonDir))) {
 					throw denied();
 				}
-				if (checkedCommonDirs.has(resolvedCommonDir)) {
-					continue;
+				if (!checkedCommonDirs.has(resolvedCommonDir)) {
+					checkedCommonDirs.add(resolvedCommonDir);
+					await assertGitRepositoryDataAllowed(resolvedCommonDir, denied);
 				}
-				checkedCommonDirs.add(resolvedCommonDir);
-				await assertGitRepositoryDataAllowed(resolvedCommonDir, denied);
+				// Per git dir, not per common dir: a linked worktree can add its own config.
+				if (!Container.get(SecurityConfig).enableGitNodeAllConfigKeys) {
+					const [promisorKey] = await findPromisorConfigKeysWithGit(resolvedGitDir);
+					if (promisorKey !== undefined) {
+						throw new NodeOperationError(
+							this.getNode(),
+							`Git config key '${promisorKey}' of the ${repositoryType} repository is not allowed`,
+						);
+					}
+				}
 			}
 		};
 
@@ -614,16 +680,27 @@ export class Git implements INodeType {
 		const isFileNotFoundError = (error: unknown) =>
 			typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
 
-		const lstatIfExists = async (path: string) => {
-			try {
-				return await lstat(path);
-			} catch (error) {
-				if (isFileNotFoundError(error)) {
-					return undefined;
-				}
-				throw error;
+		// ENOTDIR means a parent of the path is a file, so the path does not exist either.
+		const isMissingPathError = (error: unknown) =>
+			isFileNotFoundError(error) ||
+			(error instanceof Error && 'code' in error && error.code === 'ENOTDIR');
+
+		const undefinedIfMissing = (error: unknown) => {
+			if (isMissingPathError(error)) {
+				return undefined;
 			}
+			throw error;
 		};
+
+		const lstatIfExists = async (path: string) => await lstat(path).catch(undefinedIfMissing);
+
+		// git cannot follow a symlink loop either.
+		const statIfExists = async (path: string) =>
+			await stat(path).catch((error: unknown) =>
+				error instanceof Error && 'code' in error && error.code === 'ELOOP'
+					? undefined
+					: undefinedIfMissing(error),
+			);
 
 		const assertGitRepositoryDataAllowed = async (
 			commonDir: ResolvedFilePath,
@@ -810,6 +887,16 @@ export class Git implements INodeType {
 						gitConfig.push(`${key}=${value}`);
 						unsafe[unsafeFlag] = true;
 					}
+					gitConfig.push(
+						'submodule.recurse=false',
+						'fetch.recurseSubmodules=false',
+						'push.recurseSubmodules=no',
+						// The nested check runs before pull and cannot see the index that pull writes.
+						// `pull.autoStash` overrides the other two when set; older git reads only those.
+						'pull.autoStash=false',
+						'merge.autoStash=false',
+						'rebase.autoStash=false',
+					);
 				}
 				if (!enableHooks) {
 					unsafe.allowUnsafeHooksPath = true;
@@ -820,7 +907,7 @@ export class Git implements INodeType {
 					config: gitConfig,
 					allowConfig: ['safe.bareRepository'],
 					// simple-git rejects GIT_* variables set with `.env()` unless they are listed here.
-					allowEnvironment: ['GIT_TERMINAL_PROMPT', 'GIT_ALLOW_PROTOCOL'],
+					allowEnvironment: ['GIT_TERMINAL_PROMPT', 'GIT_ALLOW_PROTOCOL', 'GIT_NO_LAZY_FETCH'],
 					...(Object.keys(unsafe).length > 0 && { unsafe }),
 				};
 
@@ -830,6 +917,9 @@ export class Git implements INodeType {
 				// example the username. As nobody will be able to answer it would
 				// n8n keep on waiting forever.
 				cleanEnv['GIT_TERMINAL_PROMPT'] = '0';
+				// Keep git from fetching objects missing from the repository from a promisor remote,
+				// which no remote check covers.
+				cleanEnv['GIT_NO_LAZY_FETCH'] = '1';
 				cleanEnv['GIT_ALLOW_PROTOCOL'] =
 					isWriteOperation && !enableHooks ? 'git:http:https:ssh' : 'file:git:http:https:ssh';
 				const git: SimpleGit = simpleGit(gitOptions).env(cleanEnv);
@@ -861,7 +951,156 @@ export class Git implements INodeType {
 						);
 					}
 
+					await validateNestedRepositories();
 					return repositoryConfig;
+				};
+
+				// A branch switch replaces the index, and with it the nested repositories.
+				const validateNestedConfigAfterSwitch = async () => {
+					if (!securityConfig.enableGitNodeAllConfigKeys) {
+						await validateNestedRepositories();
+					}
+				};
+
+				const nestedReadError = (error: unknown, path: string) =>
+					error instanceof NodeOperationError
+						? error
+						: new NodeOperationError(this.getNode(), error as Error, {
+								message: 'Could not read the nested git repository',
+								description: path,
+							});
+
+				const validateNestedRepositories = async () => {
+					try {
+						await validateNestedRepositoriesConfig(
+							git,
+							resolvedRepositoryPath,
+							0,
+							newCheckedPaths(),
+						);
+					} catch (error) {
+						throw nestedReadError(error, resolvedRepositoryPath);
+					}
+				};
+
+				const tooDeep = (path: string) =>
+					new NodeOperationError(this.getNode(), 'Too many nested git repositories', {
+						description: path,
+					});
+
+				const validateGitDirConfig = async (gitDir: string, checked: Set<string>) => {
+					if (checked.has(gitDir)) {
+						return;
+					}
+					checked.add(gitDir);
+					for (const name of ['config', 'config.worktree']) {
+						const file = join(gitDir, name);
+						if ((await statIfExists(file)) === undefined) {
+							continue;
+						}
+						const keys = await git.raw([
+							'config',
+							'--file',
+							file,
+							'--null',
+							'--name-only',
+							'--list',
+						]);
+						// Use the full list: git before 2.44 can still fetch inside a nested repository.
+						const blacklistedKey = keys.split('\0').find((key) => isBlacklistedConfigKey(key));
+						if (blacklistedKey !== undefined) {
+							throw new NodeOperationError(
+								this.getNode(),
+								`Repository Git config key '${blacklistedKey}' is not allowed`,
+								{ description: `Found in ${file}` },
+							);
+						}
+					}
+				};
+
+				// Submodule git directories live under `modules/<name>`, where the name can contain
+				// slashes, and each one can hold its own `modules`. Follow symlinks as git does.
+				const validateModulesConfig = async (
+					modulesDir: string,
+					depth: number,
+					checked: CheckedPaths,
+					nameDepth = 0,
+				): Promise<void> => {
+					if (!(await statIfExists(modulesDir))?.isDirectory()) {
+						return;
+					}
+					if (depth >= MAX_NESTED_REPOSITORY_DEPTH || nameDepth >= MAX_MODULE_NAME_DEPTH) {
+						throw tooDeep(modulesDir);
+					}
+					const realModulesDir = await realpath(modulesDir);
+					if (checked.moduleDirs.has(realModulesDir)) {
+						return;
+					}
+					checked.moduleDirs.add(realModulesDir);
+					for (const name of await readdir(modulesDir)) {
+						const path = join(modulesDir, name);
+						if (!(await statIfExists(path))?.isDirectory()) {
+							continue;
+						}
+						if ((await statIfExists(join(path, 'HEAD')))?.isFile()) {
+							await validateGitDirConfig(path, checked.gitDirs);
+							await validateModulesConfig(join(path, 'modules'), depth + 1, checked);
+						} else {
+							await validateModulesConfig(path, depth, checked, nameDepth + 1);
+						}
+					}
+				};
+
+				const validateNestedRepositoriesConfig = async (
+					repository: SimpleGit,
+					cwd: string,
+					depth: number,
+					checked: CheckedPaths,
+				): Promise<void> => {
+					const layout = await getGitRepositoryLayout(repository);
+					const gitDirs = new Set([resolve(cwd, layout.gitDir), resolve(cwd, layout.commonDir)]);
+					for (const gitDir of gitDirs) {
+						// `validateGitConfig` already checked the config of the outer repository.
+						if (depth > 0) {
+							await validateGitDirConfig(gitDir, checked.gitDirs);
+						}
+						await validateModulesConfig(join(gitDir, 'modules'), depth, checked);
+					}
+
+					if (layout.topLevel === undefined) {
+						return;
+					}
+					const index = await repository.raw([
+						'ls-files',
+						'--stage',
+						'-z',
+						'--full-name',
+						'--',
+						':/',
+					]);
+					for (const entry of index.split('\0')) {
+						if (!entry.startsWith('160000 ')) {
+							continue;
+						}
+						const nestedPath = join(layout.topLevel, entry.slice(entry.indexOf('\t') + 1));
+						// git enters only a populated gitlink.
+						if (
+							checked.workTrees.has(nestedPath) ||
+							!(await lstatIfExists(join(nestedPath, '.git')))
+						) {
+							continue;
+						}
+						checked.workTrees.add(nestedPath);
+						if (depth >= MAX_NESTED_REPOSITORY_DEPTH) {
+							throw tooDeep(nestedPath);
+						}
+						const nested = simpleGit({ ...gitOptions, baseDir: nestedPath }).env(cleanEnv);
+						try {
+							await validateNestedRepositoriesConfig(nested, nestedPath, depth + 1, checked);
+						} catch (error) {
+							throw nestedReadError(error, nestedPath);
+						}
+					}
 				};
 
 				if (operation === 'add') {
@@ -981,6 +1220,7 @@ export class Git implements INodeType {
 							branchName: branch,
 							setUpstream: true,
 						});
+						await validateNestedConfigAfterSwitch();
 					}
 
 					let pathsToAdd: string[] | undefined = undefined;
@@ -1012,7 +1252,8 @@ export class Git implements INodeType {
 					// ----------------------------------
 					const repositoryConfig = await validateGitConfig();
 					await validateConfiguredRemoteRepositories('source', repositoryConfig);
-					await git.fetch();
+					// A submodule fetches from the remote in its own config, which the check above does not see.
+					await git.fetch(['--no-recurse-submodules']);
 					returnItems.push({
 						json: {
 							success: true,
@@ -1055,7 +1296,7 @@ export class Git implements INodeType {
 
 					const repositoryConfig = await validateGitConfig();
 					await validateConfiguredRemoteRepositories('source', repositoryConfig);
-					await git.pull();
+					await git.pull(['--no-recurse-submodules']);
 					returnItems.push({
 						json: {
 							success: true,
@@ -1078,6 +1319,7 @@ export class Git implements INodeType {
 							createBranch: false,
 							setUpstream: true,
 						});
+						await validateNestedConfigAfterSwitch();
 					}
 
 					if (options.repository) {

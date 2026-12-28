@@ -70,6 +70,13 @@ import type {
 import type { SourceControlContext } from './types/source-control-context';
 import type { SourceControlWorkflowVersionId } from './types/source-control-workflow-version-id';
 
+const toUnmappedTeamOwner = (
+	owner: RemoteResourceOwner | null | undefined,
+): StatusResourceOwner | undefined =>
+	owner && typeof owner !== 'string' && owner.type === 'team'
+		? { type: 'team', projectId: owner.teamId, projectName: owner.teamName }
+		: undefined;
+
 const findOwnerProject = (
 	owner: RemoteResourceOwner,
 	accessibleProjects: Project[],
@@ -199,7 +206,7 @@ export class SourceControlImportService {
 					parentFolderId: remote.parentFolderId,
 					remoteId: remote.id,
 					filename: getWorkflowExportPath(remote.id, this.workflowExportFolder),
-					owner: project ? getOwnerFromProject(project) : undefined,
+					owner: project ? getOwnerFromProject(project) : toUnmappedTeamOwner(remote.owner),
 				};
 			});
 
@@ -363,14 +370,12 @@ export class SourceControlImportService {
 								projectId: project.id,
 								projectName: project.name,
 							}
-						: undefined,
+						: toUnmappedTeamOwner(remote.ownedBy),
 					filename: getCredentialExportPath(remote.id, this.credentialExportFolder),
 				};
 			});
 
-		return remoteCredentialFilesParsed.filter(
-			(e) => e !== undefined,
-		) as StatusExportableCredential[];
+		return remoteCredentialFilesParsed;
 	}
 
 	async getLocalCredentialsFromDb(
@@ -647,11 +652,15 @@ export class SourceControlImportService {
 			fields: ['id', 'name', 'versionId', 'active', 'activeVersionId'],
 		});
 
-		const folders = await this.folderRepository.find({ select: ['id'] });
-		const existingFolderIds = folders.map((f) => f.id);
+		const folders = await this.folderRepository.find({
+			select: { id: true, homeProject: { id: true } },
+			relations: { homeProject: true },
+		});
+		const folderProjectIds = new Map(folders.map((f) => [f.id, f.homeProject?.id]));
 
-		const allSharedWorkflows = await this.sharedWorkflowRepository.findWithFields(candidateIds, {
-			select: ['workflowId', 'role', 'projectId'],
+		const allSharedWorkflows = await this.sharedWorkflowRepository.find({
+			where: { workflowId: In(candidateIds), role: 'workflow:owner' },
+			relations: { project: true },
 		});
 		const importWorkflowsResult = [];
 
@@ -686,6 +695,15 @@ export class SourceControlImportService {
 				importedWorkflow.versionId = importedWorkflow.versionId ?? uuid();
 			}
 
+			const localOwner = allSharedWorkflows.find(
+				(w) => w.workflowId === importedWorkflow.id && w.role === 'workflow:owner',
+			);
+			const targetOwnerProject = await this.resolveTargetOwnerProject(
+				importedWorkflow.owner,
+				localOwner?.project,
+				personalProject,
+			);
+
 			const parentFolderId = importedWorkflow.parentFolderId ?? '';
 
 			this.logger.debug(`Updating workflow id ${importedWorkflow.id ?? 'new'}`);
@@ -693,7 +711,10 @@ export class SourceControlImportService {
 			const upsertResult = await this.workflowRepository.upsert(
 				{
 					...importedWorkflow,
-					parentFolder: existingFolderIds.includes(parentFolderId) ? { id: parentFolderId } : null,
+					parentFolder:
+						folderProjectIds.get(parentFolderId) === targetOwnerProject.id
+							? { id: parentFolderId }
+							: null,
 				},
 				['id'],
 			);
@@ -705,15 +726,10 @@ export class SourceControlImportService {
 			}
 
 			await this.saveOrUpdateWorkflowHistory(importedWorkflow, userId);
-			const localOwner = allSharedWorkflows.find(
-				(w) => w.workflowId === importedWorkflow.id && w.role === 'workflow:owner',
-			);
-
 			await this.syncResourceOwnership({
 				resourceId: importedWorkflow.id,
-				remoteOwner: importedWorkflow.owner,
+				targetOwnerProject,
 				localOwner,
-				fallbackProject: personalProject,
 				repository: this.sharedWorkflowRepository,
 			});
 
@@ -813,7 +829,7 @@ export class SourceControlImportService {
 			select: ['id', 'name', 'type', 'data'],
 		});
 		const existingSharedCredentials = await this.sharedCredentialsRepository.find({
-			select: ['credentialsId', 'projectId', 'role'],
+			relations: { project: true },
 			where: {
 				credentialsId: In(candidateIds),
 				role: 'credential:owner',
@@ -844,18 +860,22 @@ export class SourceControlImportService {
 					newCredentialObject.setData(rest);
 				}
 
-				this.logger.debug(`Updating credential id ${newCredentialObject.id as string}`);
-				await this.credentialsRepository.upsert({ ...newCredentialObject, isGlobal }, ['id']);
-
 				const localOwner = existingSharedCredentials.find(
 					(c) => c.credentialsId === credential.id && c.role === 'credential:owner',
 				);
+				const targetOwnerProject = await this.resolveTargetOwnerProject(
+					credential.ownedBy,
+					localOwner?.project,
+					personalProject,
+				);
+
+				this.logger.debug(`Updating credential id ${newCredentialObject.id as string}`);
+				await this.credentialsRepository.upsert({ ...newCredentialObject, isGlobal }, ['id']);
 
 				await this.syncResourceOwnership({
 					resourceId: credential.id,
-					remoteOwner: credential.ownedBy,
+					targetOwnerProject,
 					localOwner,
-					fallbackProject: personalProject,
 					repository: this.sharedCredentialsRepository,
 				});
 
@@ -1098,7 +1118,7 @@ export class SourceControlImportService {
 					continue;
 				}
 
-				// Upsert team project with metadata only
+				await this.findTeamProject(project.id);
 				await this.projectRepository.upsert(
 					{
 						id: project.id,
@@ -1195,38 +1215,40 @@ export class SourceControlImportService {
 		});
 	}
 
-	/**
-	 * Syncs ownership of a resource (workflow or credential) during import.
-	 * Handles ownership transfer by removing old ownership and assigning new ownership.
-	 */
+	private async resolveTargetOwnerProject(
+		remoteOwner: RemoteResourceOwner | null | undefined,
+		local: Project | undefined,
+		fallbackProject: Project,
+	) {
+		// Only new resources use the personal email from Git.
+		if (
+			local &&
+			(!remoteOwner || typeof remoteOwner === 'string' || remoteOwner.type === 'personal')
+		) {
+			return local.type === 'personal' ? local : fallbackProject;
+		}
+		const project = await this.findOwnerProjectInLocalDb(remoteOwner ?? undefined);
+		if (project) return project;
+		return remoteOwner && typeof remoteOwner !== 'string' && remoteOwner.type === 'team'
+			? await this.createTeamProject(remoteOwner)
+			: fallbackProject;
+	}
+
 	private async syncResourceOwnership({
 		resourceId,
-		remoteOwner,
+		targetOwnerProject,
 		localOwner,
-		fallbackProject,
 		repository,
 	}: {
 		resourceId: string;
-		remoteOwner: RemoteResourceOwner | null | undefined;
+		targetOwnerProject: Project;
 		localOwner: { projectId: string } | undefined;
-		fallbackProject: Project;
 		repository: SharedWorkflowRepository | SharedCredentialsRepository;
 	}): Promise<void> {
-		let targetOwnerProject = await this.findOwnerProjectInLocalDb(remoteOwner ?? undefined);
-		if (!targetOwnerProject) {
-			const isSharedResource =
-				remoteOwner && typeof remoteOwner !== 'string' && remoteOwner.type === 'team';
-
-			targetOwnerProject = isSharedResource
-				? await this.createTeamProject(remoteOwner)
-				: fallbackProject;
-		}
-
+		if (localOwner?.projectId === targetOwnerProject.id) return;
 		const trx = this.workflowRepository.manager;
 
-		// remove old ownership if it changed
-		const shouldRemoveOldOwner = localOwner && localOwner.projectId !== targetOwnerProject.id;
-		if (shouldRemoveOldOwner) {
+		if (localOwner) {
 			await repository.deleteByIds([resourceId], localOwner.projectId, trx);
 		}
 
@@ -1249,9 +1271,7 @@ export class SourceControlImportService {
 
 			return await this.projectRepository.getPersonalProjectForUserOrFail(user.id);
 		} else if (owner.type === 'team') {
-			return await this.projectRepository.findOne({
-				where: { id: owner.teamId },
-			});
+			return await this.findTeamProject(owner.teamId);
 		}
 
 		assertNever(owner);
@@ -1262,6 +1282,14 @@ export class SourceControlImportService {
 				typeof errorOwner !== 'string' ? errorOwner.type : 'UNKNOWN'
 			}" found when finding owner project`,
 		);
+	}
+
+	private async findTeamProject(id: string) {
+		const project = await this.projectRepository.findOne({ where: { id } });
+		if (project && project.type !== 'team') {
+			throw new UserError('The destination must be a team project.');
+		}
+		return project;
 	}
 
 	private async createTeamProject(owner: TeamResourceOwner) {
@@ -1278,9 +1306,7 @@ export class SourceControlImportService {
 		} catch (error) {
 			// Workaround to handle the race condition where another worker created the project
 			// between our check and insert
-			teamProject = await this.projectRepository.findOne({
-				where: { id: owner.teamId },
-			});
+			teamProject = await this.findTeamProject(owner.teamId);
 
 			if (!teamProject) {
 				throw error;

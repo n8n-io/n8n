@@ -210,7 +210,7 @@ describe('SourceControlImportService', () => {
 
 			workflowRepository.findByIds.mockResolvedValue([]);
 			folderRepository.find.mockResolvedValue([]);
-			sharedWorkflowRepository.findWithFields.mockResolvedValue([]);
+			sharedWorkflowRepository.find.mockResolvedValue([]);
 			workflowRepository.upsert.mockResolvedValue({
 				identifiers: [{ id: '1' }],
 				generatedMaps: [],
@@ -272,7 +272,7 @@ describe('SourceControlImportService', () => {
 			);
 			workflowRepository.findByIds.mockResolvedValue([]);
 			folderRepository.find.mockResolvedValue([]);
-			sharedWorkflowRepository.findWithFields.mockResolvedValue([]);
+			sharedWorkflowRepository.find.mockResolvedValue([]);
 
 			// Mock invalid JSON that will cause parsing to fail
 			fsReadFile.mockResolvedValue('{ invalid json');
@@ -305,7 +305,7 @@ describe('SourceControlImportService', () => {
 			);
 			workflowRepository.findByIds.mockResolvedValue([]);
 			folderRepository.find.mockResolvedValue([]);
-			sharedWorkflowRepository.findWithFields.mockResolvedValue([]);
+			sharedWorkflowRepository.find.mockResolvedValue([]);
 			workflowRepository.upsert.mockResolvedValue({
 				identifiers: [{ id: 'workflow1' }],
 				generatedMaps: [],
@@ -351,7 +351,7 @@ describe('SourceControlImportService', () => {
 				}),
 			]);
 			folderRepository.find.mockResolvedValue([]);
-			sharedWorkflowRepository.findWithFields.mockResolvedValue([]);
+			sharedWorkflowRepository.find.mockResolvedValue([]);
 			workflowRepository.upsert.mockResolvedValue({
 				identifiers: [{ id: 'workflow1' }],
 				generatedMaps: [],
@@ -399,7 +399,7 @@ describe('SourceControlImportService', () => {
 				}),
 			]);
 			folderRepository.find.mockResolvedValue([]);
-			sharedWorkflowRepository.findWithFields.mockResolvedValue([]);
+			sharedWorkflowRepository.find.mockResolvedValue([]);
 			workflowRepository.upsert.mockResolvedValue({
 				identifiers: [{ id: 'workflow1' }],
 				generatedMaps: [],
@@ -449,7 +449,7 @@ describe('SourceControlImportService', () => {
 				}),
 			]);
 			folderRepository.find.mockResolvedValue([]);
-			sharedWorkflowRepository.findWithFields.mockResolvedValue([]);
+			sharedWorkflowRepository.find.mockResolvedValue([]);
 			workflowRepository.upsert.mockResolvedValue({
 				identifiers: [{ id: 'workflow1' }],
 				generatedMaps: [],
@@ -497,7 +497,7 @@ describe('SourceControlImportService', () => {
 				}),
 			]);
 			folderRepository.find.mockResolvedValue([]);
-			sharedWorkflowRepository.findWithFields.mockResolvedValue([]);
+			sharedWorkflowRepository.find.mockResolvedValue([]);
 			workflowRepository.upsert.mockResolvedValue({
 				identifiers: [{ id: 'workflow1' }],
 				generatedMaps: [],

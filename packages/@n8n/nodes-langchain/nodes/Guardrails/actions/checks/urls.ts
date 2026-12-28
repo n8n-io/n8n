@@ -21,6 +21,58 @@ function ipToInt(ip: string): number {
 }
 
 /**
+ * Find scheme-less domains (with an optional path) in text.
+ *
+ * The text is split once into maximal runs of host characters, and each run is validated on its
+ * own, so the work stays linear in the input length.
+ */
+function findDomainCandidates(text: string): string[] {
+	const runPattern = /(?<![\w.-])[\w.-]+/g;
+	const pathPattern = /\/[^\s]*/y;
+	const domainShape = /^[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,}/;
+	const found: string[] = [];
+
+	let run: RegExpExecArray | null;
+	while ((run = runPattern.exec(text)) !== null) {
+		const runText = run[0];
+		const runEnd = run.index + runText.length;
+
+		// Walk the spans between underscores without building an array of them
+		let spanStart = 0;
+		while (spanStart <= runText.length) {
+			const underscore = runText.indexOf('_', spanStart);
+			const isLast = underscore === -1;
+			const spanEnd = isLast ? runText.length : underscore;
+
+			// A label that continues right after an underscore is not the start of a domain
+			let candidate = runText.slice(spanStart, spanEnd);
+			if (spanStart > 0) candidate = candidate.replace(/^[a-zA-Z0-9]+/, '');
+			// A domain can start after leading dots or hyphens
+			candidate = candidate.replace(/^[.-]+/, '');
+			spanStart = spanEnd + 1;
+
+			const match = domainShape.exec(candidate);
+			if (!match) continue;
+
+			let domain = match[0];
+			// A path only belongs to the domain when it directly follows it, at the end of the run
+			if (isLast && domain.length === candidate.length) {
+				pathPattern.lastIndex = runEnd;
+				const path = pathPattern.exec(text);
+				if (path) {
+					domain += path[0];
+					// Do not look for further domains inside the path
+					runPattern.lastIndex = runEnd + path[0].length;
+				}
+			}
+			found.push(domain);
+		}
+	}
+
+	return found;
+}
+
+/**
  * Detect URLs in text using robust regex patterns.
  */
 function detectUrls(text: string): string[] {
@@ -57,8 +109,7 @@ function detectUrls(text: string): string[] {
 	}
 
 	// Pattern 2: Domain-like patterns without schemes (exclude already found)
-	const domainPattern = /\b(?:www\.)?[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,}(?:\/[^\s]*)?/gi;
-	const domainMatches = text.match(domainPattern) || [];
+	const domainMatches = findDomainCandidates(text);
 
 	for (let match of domainMatches) {
 		// Clean trailing punctuation

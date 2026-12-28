@@ -43,6 +43,7 @@ export const SourceControlledFileSchema = z.object({
 	conflict: z.boolean(),
 	updatedAt: z.string(),
 	pushed: z.boolean().optional(),
+	transferTo: z.string().nullable().optional(),
 	owner: ResourceOwnerSchema.optional(), // Resource owner can be a personal email or team information
 });
 

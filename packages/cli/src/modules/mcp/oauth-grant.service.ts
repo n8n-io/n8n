@@ -26,4 +26,19 @@ export class OAuthGrantService {
 			return await work(trx);
 		}, ctx);
 	}
+
+	/**
+	 * Serializes `work` with grant issuance for the user. Unlike `runForActiveUser`,
+	 * it also runs for a disabled or missing user, so a revocation always completes.
+	 */
+	async runWithUserLock<T>(
+		userId: string,
+		work: (ctx: OAuthGrantContext) => Promise<T>,
+		ctx?: OAuthGrantContext,
+	): Promise<T> {
+		return await this.runInTransaction(async (trx) => {
+			await this.grantRepository.lockUserForGrant(userId, trx);
+			return await work(trx);
+		}, ctx);
+	}
 }

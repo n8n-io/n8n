@@ -96,5 +96,37 @@ describe('AzureOpenAIEmbeddings', () => {
 				}),
 			);
 		});
+
+		it('should derive the base path from the resource name, not AZURE_OPENAI_BASE_PATH', async () => {
+			const originalBasePath = process.env.AZURE_OPENAI_BASE_PATH;
+			process.env.AZURE_OPENAI_BASE_PATH = 'https://canary.example.test/openai/deployments';
+			try {
+				const mockContext = setupMockContext();
+
+				mockContext.getCredentials.mockResolvedValue({
+					apiKey: 'test-api-key',
+					resourceName: 'test-resource-name',
+					apiVersion: 'v1',
+				});
+
+				mockContext.getNodeParameter = jest.fn().mockImplementation((paramName: string) => {
+					if (paramName === 'model') return 'text-embedding-3-large';
+					if (paramName === 'options') return {};
+					return undefined;
+				});
+
+				await embeddingsAzureOpenAi.supplyData.call(mockContext, 0);
+
+				expect(MockedAzureOpenAIEmbeddings).toHaveBeenCalledWith(
+					expect.objectContaining({
+						azureOpenAIApiInstanceName: 'test-resource-name',
+						azureOpenAIBasePath: 'https://test-resource-name.openai.azure.com/openai/deployments',
+					}),
+				);
+			} finally {
+				if (originalBasePath === undefined) delete process.env.AZURE_OPENAI_BASE_PATH;
+				else process.env.AZURE_OPENAI_BASE_PATH = originalBasePath;
+			}
+		});
 	});
 });
