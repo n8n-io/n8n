@@ -37,7 +37,7 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import type { SentryConfig, TracingSourcesConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { LocalAuthorizationServer, ResourceAdmission } from '@n8n/inbound-auth';
 import { DataSource } from '@n8n/typeorm';
@@ -59,7 +59,7 @@ import {
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import * as Sentry from '@sentry/node';
 import { ErrorReporter } from 'n8n-core';
-import type { INode } from 'n8n-workflow';
+import type { DataTableFilter, INode } from 'n8n-workflow';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
@@ -78,6 +78,7 @@ import { SkillsGate } from '@/modules/skills';
 import { createSkill } from '@/modules/skills/testing';
 import { InternalSentryTraces } from '@/observability/internal-sentry-traces.service';
 import { OtelSdk } from '@/observability/otel-sdk';
+import { createDataTable } from '@test-integration/db/data-tables';
 import { createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
@@ -89,7 +90,15 @@ vi.unmock('@sentry/node');
  * from memory, and then from a local HTTP server that stands in for Sentry.
  */
 const testServer = setupTestServer({
-	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp', 'skills', 'mcp-servers'],
+	modules: [
+		'inbound-auth-core',
+		'oauth-jwe',
+		'oauth-server',
+		'mcp',
+		'skills',
+		'mcp-servers',
+		'data-table',
+	],
 	endpointGroups: ['mcp', 'jwks', 'mcp-servers'],
 });
 
@@ -121,6 +130,7 @@ const SUCCESS: WorkflowToolRunResult = {
 let member: User;
 let slug: string;
 let serverId: string;
+let project: Project;
 let projectId: string;
 let token: string;
 
@@ -230,7 +240,7 @@ beforeEach(async () => {
 		CUSTOM_MCP_SERVERS_FLAG_VARIANT,
 	);
 
-	const project = await createTeamProject('Sales');
+	project = await createTeamProject('Sales');
 	projectId = project.id;
 	await linkUserToProject(member, project, 'project:editor');
 	slug = `sales-tools-${uuidv7().slice(-8)}`;
@@ -937,6 +947,46 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			'n8n.data_table.row_count': 1,
 		});
 	});
+
+	it.each([{ dryRun: true }, { dryRun: false }])(
+		'counts each changed row one time when dryRun is $dryRun',
+		async ({ dryRun }) => {
+			const table = await createDataTable(project, {
+				columns: [{ name: 'stage', type: 'string' }],
+				data: [{ stage: 'open' }, { stage: 'open' }, { stage: 'won' }],
+			});
+			const filter = (value: string): DataTableFilter => ({
+				type: 'and',
+				filters: [{ columnName: 'stage', condition: 'eq', value }],
+			});
+			mockRun().mockImplementation(async () => {
+				const operations = Container.get(DataTableProxyService).makeDataTableOperations(
+					projectId,
+					table.id,
+				);
+				// The update keeps the value, so that the delete finds the same rows in both cases.
+				const data = { stage: 'open' };
+				await operations.updateRows({ filter: filter('open'), data, dryRun });
+				await operations.upsertRow({ filter: filter('won'), data: { stage: 'won' }, dryRun });
+				await operations.deleteRows({ filter: filter('open'), dryRun });
+				return SUCCESS;
+			});
+
+			await callTool();
+
+			const { children } = await toolCallTrace();
+			const steps = exporter
+				.getFinishedSpans()
+				.filter((span) => span.parentSpanContext?.spanId === children[0].spanContext().spanId);
+			expect(
+				steps.map(({ name, attributes }) => [name, attributes['n8n.data_table.row_count']]),
+			).toEqual([
+				['data_table update_rows', 2],
+				['data_table upsert_row', 1],
+				['data_table delete_rows', 2],
+			]);
+		},
+	);
 
 	it('records no span for a Data Table operation outside an MCP call', async () => {
 		vi.spyOn(Container.get(DataTableService), 'getManyRowsAndCount').mockResolvedValue({

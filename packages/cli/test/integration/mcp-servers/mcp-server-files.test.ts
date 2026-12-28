@@ -1,6 +1,10 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { CUSTOM_MCP_SERVERS_FLAG, CUSTOM_MCP_SERVERS_FLAG_VARIANT } from '@n8n/api-types';
+import {
+	CUSTOM_MCP_SERVERS_FLAG,
+	CUSTOM_MCP_SERVERS_FLAG_VARIANT,
+	KNOWLEDGE_FILE_CONTENT_MAX_BYTES,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { McpServerFilePort } from '@n8n/backend-module-mcp-servers';
 import { clearMcpServerTables, createMcpServer } from '@n8n/backend-module-mcp-servers/testing';
@@ -465,6 +469,24 @@ describe('Spans of the file calls', () => {
 
 		expect(await fileSpansBelow('execute_tool list_resources')).toContainEqual(LIST);
 		expect(await fileSpansBelow('execute_tool read_resource')).toContainEqual(readOf(file.id));
+	});
+
+	it('records the size after the cut for a file that is too long', async () => {
+		const file = await uploadFile('long.txt', 'a'.repeat(KNOWLEDGE_FILE_CONTENT_MAX_BYTES + 1));
+		const client = await connect(viewer);
+
+		await client.readResource({ uri: `n8n://files/${file.id}` });
+		await client.close();
+
+		const { name, attributes } = readOf(file.id);
+		expect(await fileSpansBelow('resources/read')).toContainEqual({
+			name,
+			attributes: {
+				...attributes,
+				'n8n.file.text_size': KNOWLEDGE_FILE_CONTENT_MAX_BYTES,
+				'n8n.file.truncated': true,
+			},
+		});
 	});
 
 	it('records no span for a list or a read outside an MCP call', async () => {

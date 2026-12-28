@@ -6,7 +6,7 @@ import {
 	type InternalMetrics,
 	type McpToolCallTrace,
 } from '@n8n/backend-services/observability';
-import { context, trace } from '@opentelemetry/api';
+import { context, SpanStatusCode, trace } from '@opentelemetry/api';
 import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import { mock } from 'vitest-mock-extended';
@@ -86,7 +86,29 @@ describe('traceMcpStep', () => {
 			[MCP_ATTR.ERROR_TYPE]: 'TypeError',
 		});
 		expect(span.events).toEqual([]);
-		expect(span.status.message).toBeUndefined();
+		expect(span.status).toEqual({ code: SpanStatusCode.ERROR });
+	});
+
+	it('cuts a long text attribute, because an ID can come from the client', async () => {
+		const id = 'x'.repeat(300);
+
+		await toolTrace.run(
+			async () =>
+				await traceMcpStep(
+					{
+						name: 'file read',
+						attributes: { [MCP_ATTR.FILE_ID]: id },
+						resultAttributes: () => ({ [MCP_ATTR.DATA_TABLE_ID]: id }),
+					},
+					work,
+				),
+		);
+
+		const [span] = spansOf('file read');
+		expect(span.attributes).toEqual({
+			[MCP_ATTR.FILE_ID]: 'x'.repeat(255),
+			[MCP_ATTR.DATA_TABLE_ID]: 'x'.repeat(255),
+		});
 	});
 
 	it('limits the spans of one call and counts the others', async () => {
