@@ -1,6 +1,7 @@
 import type { CodeTaskInput } from '@n8n/code-task-contract';
 import { Tournament } from '@n8n/tournament';
 import {
+	CODE_NODE_TYPE,
 	Expression,
 	Workflow,
 	WorkflowDataProxy,
@@ -104,7 +105,10 @@ export function createTaskData({ data, chunk }: Pick<CodeTaskInput, 'data' | 'ch
 					data.selfData,
 					data.contextNodeName,
 					data.envProviderState,
-				).getDataProxy({ throwOnMissingExecutionData: false }),
+				).getDataProxy({
+					throwOnMissingExecutionData: false,
+					requireNodeName: data.node.type === CODE_NODE_TYPE,
+				}),
 				data.node.type,
 			),
 			$getWorkflowStaticData: (type: 'global' | 'node') => workflow.getStaticData(type, data.node),

@@ -356,6 +356,12 @@ describe('JsTaskRunner', () => {
 	describe('built-in methods and variables available in the context', () => {
 		const inputItems = [{ a: 1 }];
 
+		it('requires a node name in $() even when the previous node has data', async () => {
+			await expect(executeForAllItems({ code: 'return $().all()', inputItems })).rejects.toThrow(
+				"Specify a node name in $(), for example $('Edit Fields').all()",
+			);
+		});
+
 		const testExpressionForAllItems = async (
 			expression: string,
 			expected: IDataObject | string | number | boolean,

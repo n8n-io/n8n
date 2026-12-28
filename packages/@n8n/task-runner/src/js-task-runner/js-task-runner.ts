@@ -4,7 +4,13 @@ import isObject from 'lodash/isObject';
 import set from 'lodash/set';
 import { DateTime, Duration, Interval } from 'luxon';
 import { getAdditionalKeys } from 'n8n-core';
-import { WorkflowDataProxy, Workflow, Expression, jsonStringify } from 'n8n-workflow';
+import {
+	CODE_NODE_TYPE,
+	WorkflowDataProxy,
+	Workflow,
+	Expression,
+	jsonStringify,
+} from 'n8n-workflow';
 import type {
 	CodeExecutionMode,
 	IWorkflowExecuteAdditionalData,
@@ -513,6 +519,7 @@ export class JsTaskRunner extends TaskRunner {
 		).getDataProxy({
 			throwOnMissingExecutionData: false,
 			throwOnEvaluateExpression: true,
+			requireNodeName: data.node.type === CODE_NODE_TYPE,
 		});
 	}
 
