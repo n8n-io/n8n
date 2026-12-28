@@ -16,6 +16,21 @@ on:
         description: 'Commit to compare with: the base branch tip, the first parent of ref.'
         required: true
         type: string
+    # `ci-pull-requests.yml` writes the PR comment from these. They are empty when
+    # the render job stopped before it compared the screenshots.
+    outputs:
+      changed:
+        description: 'Number of changed screenshots.'
+        value: ${{ jobs.render.outputs.changed }}
+      new:
+        description: 'Number of new screenshots.'
+        value: ${{ jobs.render.outputs.new }}
+      errors:
+        description: 'Number of errors.'
+        value: ${{ jobs.render.outputs.errors }}
+      artifact-id:
+        description: 'ID of the `visual-test-diffs` artifact. Empty when there is nothing to show.'
+        value: ${{ jobs.render.outputs.artifact-id }}
 
 permissions: {}
 
@@ -33,6 +48,7 @@ jobs:
       changed: ${{ steps.compare.outputs.changed }}
       new: ${{ steps.compare.outputs.new }}
       errors: ${{ steps.compare.outputs.errors }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - name: Checkout
         uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
@@ -89,6 +105,7 @@ jobs:
         run: node .github/scripts/visual/compare-visual.mjs
 
       - name: Upload diff images
+        id: upload
         if: steps.compare.outputs.changed != '0' || steps.compare.outputs.new != '0' || steps.compare.outputs.errors != '0'
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:

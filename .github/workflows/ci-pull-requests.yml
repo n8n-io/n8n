@@ -458,6 +458,48 @@ jobs:
       ref: ${{ needs.install-and-build.outputs.commit_sha }}
       base-ref: ${{ needs.install-and-build.outputs.lockfile_base }}
 
+  # Writes what `Visual tests` found in one PR comment. It is a separate job, so
+  # that the workflow that renders PR code never gets a write token, and a failed
+  # comment never changes the result of `visual-tests`. Keep it out of
+  # `required-checks`. It runs only `.github` scripts, no package or story code.
+  # On a fork PR the token is read-only, so the script writes no comment.
+  visual-tests-comment:
+    name: Comment on visual changes
+    needs: [install-and-build, visual-tests]
+    if: ${{ !cancelled() && needs.visual-tests.outputs.changed != '' }}
+    continue-on-error: true
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.install-and-build.outputs.commit_sha }}
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - name: Download the result
+        if: needs.visual-tests.outputs.artifact-id != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: visual-test-diffs
+          path: ${{ runner.temp }}/visual-test-diffs
+
+      - name: Write the comment
+        uses: ./.github/actions/run-workflow-script
+        env:
+          RESULT_DIR: ${{ runner.temp }}/visual-test-diffs
+          ARTIFACT_ID: ${{ needs.visual-tests.outputs.artifact-id }}
+          VISUAL_CHANGED: ${{ needs.visual-tests.outputs.changed }}
+          VISUAL_NEW: ${{ needs.visual-tests.outputs.new }}
+          VISUAL_ERRORS: ${{ needs.visual-tests.outputs.errors }}
+        with:
+          script: .github/scripts/visual/comment-visual.mjs
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
   # Boots the editor-ui against the Vite dev server and fails on any console
   # or page error during load. Catches regressions in dev-mode module
   # resolution (missing Vite alias, broken workspace package interop) that

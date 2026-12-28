@@ -581,6 +581,8 @@ runs. It is not in `Required Checks` yet.
    screenshot, it passes. Otherwise it passes only when the `visual:approved`
    label approves the head commit (`check-visual-approval.mjs`). This job runs
    no package or story code.
+4. The `Comment on visual changes` job in `ci-pull-requests.yml` writes the
+   result in one PR comment (see **PR comment** below).
 
 The label approves the head commit when both of these are true:
 
@@ -591,8 +593,9 @@ The label approves the head commit when both of these are true:
 (`handle-visual-approval-label.mjs`):
 
 - When a valid person adds the label, it re-runs only the `Visual tests` job
-  of the newest CI run of the head commit. That job keeps the render job's
-  outputs, so the re-run takes seconds. GitHub re-runs a job only after its
+  of the newest CI run of the head commit, and GitHub re-runs the jobs that
+  need it (the comment job). That job keeps the render job's outputs, so the
+  re-run takes seconds. GitHub re-runs a job only after its
   whole CI run has ended, so the handler waits for that run to end (up to 40
   minutes). It never re-runs an older run of the same commit, because the
   re-run would cancel the newer run. If the PR gets a newer commit meanwhile,
@@ -607,6 +610,24 @@ The label approves the head commit when both of these are true:
 These writes happen on same-repo PRs only. A push that changes no visual input
 after a green run skips `Visual tests` (incremental CI), so the check stays
 green: its screenshots are the ones already checked or approved.
+
+**PR comment:** `visual/comment-visual.mjs` lists the errors and the changed and
+new screenshots in one comment, with the story, the state, the theme and the
+size of each difference. Each run edits the same comment.
+
+- `compare-visual.mjs` writes the data as `visual-result.json` in the
+  `visual-test-diffs` artifact. That job runs PR code, so the comment shows each
+  text from the file as a code span.
+- The job is in `ci-pull-requests.yml`, not in `test-visual-reusable.yml`. So the
+  workflow that renders PR code gets no write token, and a failed comment does
+  not change the result of `Visual tests`. Do not add it to `Required Checks`.
+- A PR that never had a difference or an error gets no comment. When the
+  differences are gone, the comment says so.
+- A long list starts collapsed. Above 20,000 characters it is cut, and it says
+  how many screenshots it leaves out. The job summary lists them all.
+- When the render stops before the comparison, or a push skips the check, the
+  comment stays as it is. It names the commit that it describes.
+- A fork PR gets no comment, because its token is read-only.
 
 **Fork PRs:** the `visual` filter has `forks: true`, so the check runs. On
 `pull_request` events, a fork PR's token is read-only, so the handler cannot
@@ -1108,6 +1129,7 @@ Scripts in `.github/scripts/`:
 | `glob.mjs`              | Builtin-only glob matcher for changed-file paths (`**`, `*`, dot segments) | `quality/check-pr-size.mjs` |
 | `probe-registry.mjs`    | Registry path throughput probe (temporary) | `util-probe-registry.yml` |
 | `visual/compare-visual.mjs` | Use the stored baseline or render the base, render the head, sort the screenshots, build the diff artifact and summary | `test-visual-reusable.yml` |
+| `visual/comment-visual.mjs` | Write the result of `Visual tests` in one PR comment | `ci-pull-requests.yml` |
 | `visual/visual-inputs-hash.mjs` | Key of the stored visual baseline: a hash of the visual inputs of a commit | `visual/find-visual-baseline.mjs` |
 | `visual/find-visual-baseline.mjs` | Find the newest valid stored `master` visual baseline for a commit | `test-visual-reusable.yml`, `test-visual-baseline.yml` |
 | `visual/render-visual-baseline.mjs` | Render the `master` visual baseline, and say whether every story rendered | `test-visual-baseline.yml` |
