@@ -368,7 +368,7 @@ export async function streamRequest<T extends object>(
 					}
 					return;
 				}
-				const chunk = decoder.decode(value);
+				const chunk = decoder.decode(value, { stream: true });
 				buffer += chunk;
 
 				const splitChunks = buffer.split(separator);
