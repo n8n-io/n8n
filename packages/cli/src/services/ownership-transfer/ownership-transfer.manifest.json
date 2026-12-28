@@ -10,6 +10,10 @@
 			"path": "packages/@n8n/db/src/entities/shared-credentials.ts"
 		},
 		{
+			"name": "DeletedCredentialSharing",
+			"path": "packages/@n8n/db/src/entities/deleted-credential-sharing.ts"
+		},
+		{
 			"name": "Folder",
 			"path": "packages/@n8n/db/src/entities/folder.ts"
 		},

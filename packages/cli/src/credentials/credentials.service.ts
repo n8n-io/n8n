@@ -20,6 +20,7 @@ import {
 	InstanceCredentialAssignmentRepository,
 	ProjectRepository,
 	SharedCredentialsRepository,
+	DeletedCredentialAccessRepository,
 	UserRepository,
 } from '@n8n/db';
 import type {
@@ -302,6 +303,7 @@ export class CredentialsService {
 		private readonly policyEnforcementService: PolicyEnforcementService,
 		private readonly credentialsPermissionChecker: CredentialsPermissionChecker,
 		private readonly credentialRestrictions: CredentialRestrictionsProviderProxy,
+		private readonly deletedCredentialAccessRepository: DeletedCredentialAccessRepository,
 	) {}
 
 	async countConnectedUsers(credentialId: string): Promise<number> {
@@ -1781,9 +1783,20 @@ export class CredentialsService {
 			return result.status === 'deleted';
 		}
 
-		await this.credentialsRepository.remove(credential);
+		await this.deleteProjectCredential(credential.id, ctx);
 		this.emitCredentialDeleted(user, credential, owningProject?.id, ctx);
 		return true;
+	}
+
+	/**
+	 * Deletes a project credential and records who could use it, so that execution
+	 * redaction keeps the same access to the executions that used it.
+	 */
+	private async deleteProjectCredential(credentialId: string, ctx: OperationContext) {
+		await this.transactionRunner.run(ctx, async (trxCtx) => {
+			await this.deletedCredentialAccessRepository.recordDeletion([credentialId], trxCtx);
+			await this.credentialsRepository.deleteById(credentialId, trxCtx);
+		});
 	}
 
 	/**
@@ -1800,8 +1813,7 @@ export class CredentialsService {
 		if (!credential) return;
 
 		await this.externalHooks.run('credentials.delete', [credentialId]);
-		// `delete()` rather than `remove()`: `remove()` clears the entity id, which the event needs.
-		await this.credentialsRepository.delete({ id: credential.id });
+		await this.deleteProjectCredential(credential.id, {});
 		this.emitCredentialDeleted(user, credential, undefined);
 	}
 
@@ -2342,6 +2354,9 @@ export class CredentialsService {
 				role: sc.role,
 			})),
 		);
+
+		// Deleted credentials keep the access they had, so it moves the same way.
+		await this.deletedCredentialAccessRepository.transferAll(fromProjectId, toProjectId, trx);
 	}
 
 	async replaceCredentialContentsForSharee(
