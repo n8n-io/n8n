@@ -20,6 +20,8 @@ import {
 	WorkflowSharingService,
 	isRedactableExecution,
 	ExecutionRedactionServiceProxy,
+	decodeCursor,
+	encodeNextCursor,
 } from '@n8n/backend-services';
 import { ExecutionsConfig } from '@n8n/config';
 import type { AuthenticatedRequest, IExecutionBase, IExecutionResponse } from '@n8n/db';
@@ -51,7 +53,6 @@ import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 
 import { ExecutionService } from '@/executions/execution.service';
 import type { RetriedExecution, StopResult } from '@/executions/execution.types';
-import { decodeCursor, encodeNextCursor } from '@/public-api/v1/shared/services/pagination.service';
 import type { PublicApiRequest } from '@/public-api/public-api-client';
 
 type PublicExecution = IExecutionBase & Partial<IExecutionResponse>;

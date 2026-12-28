@@ -6,8 +6,14 @@ import type {
 } from '@n8n/api-types';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import type { Project } from '@n8n/db';
+import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
+import { randomBytes } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Settings } from 'luxon';
 import type { DataTableRow } from 'n8n-workflow';
+import { getGlobalState, setGlobalState } from 'n8n-workflow';
 
 import { DataTableRowsRepository } from '../data-table-rows.repository';
 import { DataTableRepository } from '../data-table.repository';
@@ -58,6 +64,94 @@ describe('dataTable', () => {
 
 	afterEach(async () => {
 		await dataTableService.deleteDataTableAll();
+	});
+
+	describe('CSV import timezone', () => {
+		const previousGlobalState = getGlobalState();
+		const previousZone = Settings.defaultZone;
+
+		beforeEach(() => {
+			setGlobalState({ ...previousGlobalState, defaultTimezone: 'America/New_York' });
+		});
+
+		afterEach(() => {
+			setGlobalState(previousGlobalState);
+			Settings.defaultZone = previousZone;
+		});
+
+		const writeCsvFile = async (csvText: string) => {
+			const { uploadDir } = Container.get(GlobalConfig).dataTable;
+			const fileId = randomBytes(8).toString('hex');
+			await mkdir(uploadDir, { recursive: true });
+			await writeFile(join(uploadDir, fileId), csvText);
+			return fileId;
+		};
+
+		const readInstants = async (dataTableId: string) => {
+			const { data } = await dataTableService.getManyRowsAndCount(dataTableId, project1.id, {});
+			return data.map((row) => new Date(row.startsAt as string).toISOString()).sort();
+		};
+
+		const importWithAmbientZones = async (importCsv: () => Promise<void>) => {
+			for (const zone of ['Asia/Kolkata', 'UTC']) {
+				Settings.defaultZone = zone;
+				await importCsv();
+			}
+		};
+
+		it.each([
+			['winter time', '2026-02-01 09:00', '2026-02-01T14:00:00.000Z'],
+			['summer time', '2026-07-01 09:00', '2026-07-01T13:00:00.000Z'],
+		])(
+			'imports into an existing table in the instance timezone in %s',
+			async (_, value, expected) => {
+				const { id } = await dataTableService.createDataTable(project1.id, {
+					name: 'csv timezone',
+					columns: [{ name: 'startsAt', type: 'date' }],
+				});
+
+				await importWithAmbientZones(async () => {
+					const fileId = await writeCsvFile(`startsAt\n${value}\n`);
+					await dataTableService.importCsvToExistingTable(id, project1.id, fileId);
+				});
+
+				expect(await readInstants(id)).toEqual([expected, expected]);
+			},
+		);
+
+		it('keeps the instant of values that carry an offset', async () => {
+			const { id } = await dataTableService.createDataTable(project1.id, {
+				name: 'csv timezone offsets',
+				columns: [{ name: 'startsAt', type: 'date' }],
+			});
+			Settings.defaultZone = 'Asia/Kolkata';
+			const fileId = await writeCsvFile(
+				'startsAt\n2026-02-01T09:00:00Z\n2026-02-01T09:00:00+02:00\n',
+			);
+
+			await dataTableService.importCsvToExistingTable(id, project1.id, fileId);
+
+			expect(await readInstants(id)).toEqual([
+				'2026-02-01T07:00:00.000Z',
+				'2026-02-01T09:00:00.000Z',
+			]);
+		});
+
+		it('creates a table from a CSV in the instance timezone', async () => {
+			const instants: string[][] = [];
+			for (const zone of ['Asia/Kolkata', 'UTC']) {
+				Settings.defaultZone = zone;
+				const fileId = await writeCsvFile('startsAt\n2026-02-01 09:00\n');
+				const { id } = await dataTableService.createDataTable(project1.id, {
+					name: `csv create ${zone}`,
+					columns: [{ name: 'startsAt', type: 'date' }],
+					fileId,
+				});
+				instants.push(await readInstants(id));
+			}
+
+			expect(instants).toEqual([['2026-02-01T14:00:00.000Z'], ['2026-02-01T14:00:00.000Z']]);
+		});
 	});
 
 	describe('CSV export', () => {

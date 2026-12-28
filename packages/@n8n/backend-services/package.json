@@ -1,6 +1,6 @@
 {
   "name": "@n8n/backend-services",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
@@ -29,6 +29,11 @@
       "types": "./dist/auth.d.ts",
       "module": "./src/auth.ts",
       "default": "./dist/auth.js"
+    },
+    "./observability": {
+      "types": "./dist/observability.d.ts",
+      "module": "./src/observability.ts",
+      "default": "./dist/observability.js"
     }
   },
   "files": [
@@ -49,6 +54,7 @@
     "@n8n/permissions": "workspace:*",
     "@n8n/telemetry": "workspace:*",
     "@n8n/utils": "workspace:*",
+    "@opentelemetry/api": "catalog:",
     "@types/express": "catalog:",
     "bcryptjs": "catalog:",
     "cache-manager": "catalog:",

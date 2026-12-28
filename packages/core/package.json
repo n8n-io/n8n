@@ -1,6 +1,6 @@
 {
   "name": "n8n-core",
-  "version": "3.7.0",
+  "version": "3.8.0",
   "description": "Core functionality of n8n",
   "main": "dist/index",
   "types": "dist/index.d.ts",
@@ -48,6 +48,7 @@
     "@vitest/coverage-istanbul": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "axios": "catalog:",
+    "form-data": "catalog:",
     "nock": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
@@ -85,7 +86,6 @@
     "cron": "catalog:",
     "fast-glob": "catalog:",
     "file-type": "catalog:",
-    "form-data": "catalog:",
     "jsonwebtoken": "catalog:",
     "lodash": "catalog:",
     "luxon": "catalog:",

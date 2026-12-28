@@ -1,4 +1,4 @@
-import { PromptCacheParamsError, type AgentMessage, type StreamChunk } from '@n8n/agents';
+import type { AgentMessage, StreamChunk } from '@n8n/agents';
 import {
 	AGENT_CHAT_ERROR_CODES,
 	type AgentPersistedMessageContentPart,
@@ -11,10 +11,15 @@ import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import type { Response } from 'express';
 import { LoggerProxy } from 'n8n-workflow';
 
+import {
+	INTERRUPTED_REPLY_TEXT,
+	isAgentExecutionInterrupted,
+} from './agent-execution-interrupted.error';
 import { AgentFormattedTurnError } from './agent-formatted-turn.error';
 import { AgentN8nChatUnavailableError } from './agent-n8n-chat-unavailable.error';
 import { AgentTurnAlreadyRunningError } from './agent-turn-already-running.error';
 import type { AgentExecutionStreamChunk } from './types/agent-steering';
+import { readableAgentErrorMessage } from './utils/readable-agent-error';
 
 export type FlushableResponse = Response & { flush?: () => void };
 
@@ -87,6 +92,8 @@ export function chatErrorCode(error: unknown): string | undefined {
 
 /** Build the `error` SSE event for a caught error, mapping known error classes to a stable `errorCode`. */
 export function toChatErrorEvent(error: unknown, fallbackMessage: string): AgentSseEvent {
+	// Same text chat platforms post, not the internal reason for the stop.
+	if (isAgentExecutionInterrupted(error)) return { type: 'error', message: INTERRUPTED_REPLY_TEXT };
 	const errorCode = chatErrorCode(error);
 	return {
 		type: 'error',
@@ -331,36 +338,12 @@ function toSseUsage(usage: AgentTokenUsage): AgentTokenUsage {
 	};
 }
 
-/** Find an ai-sdk `responseBody` on the error or its `cause` chain (the API error can arrive wrapped). */
-function readResponseBody(error: unknown): string | undefined {
-	if (typeof error !== 'object' || error === null) return undefined;
-	if ('responseBody' in error && typeof error.responseBody === 'string') return error.responseBody;
-	if ('cause' in error && error.cause !== error) return readResponseBody(error.cause);
-	return undefined;
-}
-
-/**
- * The actionable message an ai-sdk error carries in its JSON `responseBody` —
- * e.g. the n8n Connect gateway's "switch to your own credential" guidance. Prefer
- * this over the bare status text ("Bad Request") so the chat shows what to do.
- */
-function apiCallErrorMessage(error: unknown): string | undefined {
-	const body = readResponseBody(error);
-	if (!body) return undefined;
-	try {
-		const parsed = JSON.parse(body) as { message?: string; error?: { message?: string } };
-		return parsed?.error?.message ?? parsed?.message ?? undefined;
-	} catch {
-		return undefined;
-	}
-}
-
 function stringifyError(error: unknown): string {
 	try {
-		// Its provider body sits on `cause`. Show the readable message instead.
-		if (error instanceof PromptCacheParamsError) return error.message;
-		const gatewayMessage = apiCallErrorMessage(error);
-		if (gatewayMessage) return gatewayMessage;
+		// Same text chat platforms post, not the internal reason for the stop.
+		if (isAgentExecutionInterrupted(error)) return INTERRUPTED_REPLY_TEXT;
+		const readableMessage = readableAgentErrorMessage(error);
+		if (readableMessage) return readableMessage;
 		if (error instanceof Error) {
 			return error.message;
 		}

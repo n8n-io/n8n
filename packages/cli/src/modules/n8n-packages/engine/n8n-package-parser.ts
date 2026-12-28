@@ -43,23 +43,14 @@ import { assertUnseen } from '../io/directory/package-directory-inventory-reader
 import { agentMetadataFilePath, entityFilePath } from '../io/manifest-entry';
 import type { PackageReader } from '../io/package-reader';
 import { readWorkflowMetadataFile } from '../io/workflow-metadata-file';
-import {
-	EXTENDED_FORMAT_VERSION,
-	FORMAT_VERSION,
-	SKILL_SNAPSHOT_FORMAT_VERSION,
-} from '../spec/constants';
+import { FORMAT_VERSION } from '../spec/constants';
 import type { ManifestEntry, PackageManifest } from '../spec/manifest.schema';
 import { packageManifestSchema } from '../spec/manifest.schema';
 import {
-	serializedAgentSchema,
 	serializedAgentMetadataSchema,
 	type SerializedAgent,
 } from '../spec/serialized/agent.schema';
-import {
-	serializedSkillSchema,
-	type PackageSkill,
-	type SerializedSkill,
-} from '../spec/serialized/skill.schema';
+import type { SerializedVersionedSkill } from '../spec/serialized/skill-snapshot.schema';
 import { serializedVersionedAgentSchema } from '../spec/serialized/versioned-agent.schema';
 
 /**
@@ -84,12 +75,10 @@ export class N8nPackageParser {
 			if (
 				typeof version === 'string' &&
 				/^[1-9][0-9]{0,5}$/.test(version) &&
-				version !== FORMAT_VERSION &&
-				version !== EXTENDED_FORMAT_VERSION &&
-				version !== SKILL_SNAPSHOT_FORMAT_VERSION
+				version !== FORMAT_VERSION
 			) {
 				throw new BadRequestError(
-					`Package format ${version} is not supported. Update the destination n8n instance to a version that supports this package format.`,
+					`Package format ${version} is not supported. Expected format ${FORMAT_VERSION}.`,
 				);
 			}
 			return packageManifestSchema.parse(raw);
@@ -142,7 +131,7 @@ export class N8nPackageParser {
 			}
 
 			agents.push({
-				...(await this.readAgent(reader, entry, manifest.packageFormatVersion)),
+				...(await this.readAgent(reader, entry)),
 				parentFolderId,
 			});
 		}
@@ -156,16 +145,14 @@ export class N8nPackageParser {
 		for (const prefix of ['', ...(manifest.projects ?? []).map(({ target }) => `${target}/`)]) {
 			agents.push(...(await this.getAgents(reader, prefix, manifest)));
 		}
-		if (manifest.packageFormatVersion === SKILL_SNAPSHOT_FORMAT_VERSION) {
-			if (agents.length !== (manifest.agents?.length ?? 0)) {
-				throw new BadRequestError('An Agent is outside the package project scopes.');
-			}
-			validateSkillSnapshotReferences(
-				manifest,
-				skills.filter((skill) => 'snapshots' in skill),
-				agents.map(({ sourceAgentId, config }) => ({ id: sourceAgentId, config })),
-			);
+		if (agents.length !== (manifest.agents?.length ?? 0)) {
+			throw new BadRequestError('An Agent is outside the package project scopes.');
 		}
+		validateSkillSnapshotReferences(
+			manifest,
+			skills,
+			agents.map(({ sourceAgentId, config }) => ({ id: sourceAgentId, config })),
+		);
 		return { agents, skills };
 	}
 
@@ -204,23 +191,12 @@ export class N8nPackageParser {
 	}
 
 	/** Reads every skill of the package. Agents in any scope can reference an instance skill. */
-	async getSkills(reader: PackageReader, manifest?: PackageManifest): Promise<PackageSkill[]> {
+	async getSkills(
+		reader: PackageReader,
+		manifest?: PackageManifest,
+	): Promise<SerializedVersionedSkill[]> {
 		manifest ??= await this.getManifest(reader);
-		if (manifest.packageFormatVersion === SKILL_SNAPSHOT_FORMAT_VERSION) {
-			return await readSkillSnapshots(reader, manifest);
-		}
-		const skills: SerializedSkill[] = [];
-		for (const entry of manifest.skills ?? []) {
-			const path = entityFilePath('skills', entry.target);
-			const skill = await this.readEntityFile(reader, path, 'skill', serializedSkillSchema);
-			if (skill.id !== entry.id) {
-				throw new UserError(
-					`Package skill at ${path} declares id "${skill.id}" but the manifest lists "${entry.id}".`,
-				);
-			}
-			skills.push(skill);
-		}
-		return skills;
+		return await readSkillSnapshots(reader, manifest);
 	}
 
 	async getFolders(reader: PackageReader, basePrefix = ''): Promise<PreparedFolder[]> {
@@ -299,20 +275,9 @@ export class N8nPackageParser {
 		return credentials;
 	}
 
-	private async readAgent(
-		reader: PackageReader,
-		entry: ManifestEntry,
-		format: string,
-	): Promise<PreparedAgent> {
+	private async readAgent(reader: PackageReader, entry: ManifestEntry): Promise<PreparedAgent> {
 		const path = entityFilePath('agents', entry.target);
-		const agent = await this.readEntityFile(
-			reader,
-			path,
-			'Agent',
-			format === SKILL_SNAPSHOT_FORMAT_VERSION
-				? serializedVersionedAgentSchema
-				: serializedAgentSchema,
-		);
+		const agent = await this.readEntityFile(reader, path, 'Agent', serializedVersionedAgentSchema);
 		if (agent.id !== entry.id) {
 			throw new UserError(
 				`Package Agent at ${path} declares id "${agent.id}" but the manifest lists "${entry.id}".`,

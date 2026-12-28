@@ -178,6 +178,7 @@ it.each(['loose', 'project'] as const)(
 			},
 			new CapturingWriter(),
 		);
+		expect(manifest.packageFormatVersion).toBe('1');
 		expect(manifest.agents?.map(({ id }) => id)).toEqual([parent.id, child.id]);
 		expect(counts).toMatchObject({ agents: 2, workflows: 3 });
 		expect(manifest.workflows?.map(({ id }) => id).sort()).toEqual(

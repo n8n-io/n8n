@@ -329,7 +329,11 @@ export const overrides = {
 	getSecurityPolicy: { default: true },
 	updateSecurityPolicy: {
 		flatten: 'redactionEnforcement',
-		fields: { floor: { displayName: 'Redaction Enforcement Floor', default: 'off' } },
+		fields: {
+			personalSpacePublishing: { default: true },
+			personalSpaceSharing: { default: true },
+			floor: { displayName: 'Redaction Enforcement Floor' },
+		},
 	},
 
 	getLdapConfiguration: { exclude: 'Not reviewed yet' },
@@ -342,9 +346,29 @@ export const overrides = {
 		eslintDisable: ['n8n-nodes-base/node-param-description-miscased-id'],
 	},
 	testOtelTrace: { fields: otelSettingsFields },
-	updateOtelSettings: { fields: otelSettingsFields },
+	updateOtelSettings: {
+		fields: {
+			...otelSettingsFields,
+			tracesSampleRate: { default: 1 },
+			includeNodeSpans: { default: true },
+			injectOutbound: { default: true },
+			productionExecutionsOnly: { default: true },
+		},
+	},
 
 	getRateLimitSettings: { default: true },
+	updateRateLimitSettings: {
+		fields: {
+			globalReadLimit: { default: 1200 },
+			globalReadWindowSeconds: { default: 60 },
+			globalWriteLimit: { default: 600 },
+			globalWriteWindowSeconds: { default: 60 },
+			endpointReadLimit: { default: 1000 },
+			endpointReadWindowSeconds: { default: 60 },
+			endpointWriteLimit: { default: 500 },
+			endpointWriteWindowSeconds: { default: 60 },
+		},
+	},
 
 	getOidcConfiguration: { exclude: 'Not reviewed yet' },
 	setOidcConfiguration: { exclude: 'Not reviewed yet' },

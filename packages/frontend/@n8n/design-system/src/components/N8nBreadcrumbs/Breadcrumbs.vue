@@ -460,7 +460,7 @@ const handleTooltipClose = () => {
 	padding: var(--spacing--xs) var(--spacing--2xs);
 	text-align: center;
 	& > div {
-		color: var(--color--text--tint-2);
+		color: var(--color--neutral-300);
 		span {
 			font-size: var(--font-size--2xs);
 		}

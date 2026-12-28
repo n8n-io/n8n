@@ -7,7 +7,7 @@ import type {
 	JSONRPCMessage,
 } from '@modelcontextprotocol/sdk/types.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { zodToDraft202012 } from '@n8n/ai-utilities/json-schema';
+import { toolSchemaToJsonSchema } from '@utils/schemaParsing';
 import { McpServerConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { randomUUID } from 'crypto';
@@ -48,7 +48,7 @@ function toolDescriptors(tools: Tool[]) {
 	return tools.map((tool) => ({
 		name: tool.name,
 		description: tool.description,
-		inputSchema: zodToDraft202012(tool.schema, { removeAdditionalStrategy: 'strict' }),
+		inputSchema: toolSchemaToJsonSchema(tool.schema, { target: 'draft2020-12' }),
 	}));
 }
 

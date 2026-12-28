@@ -43,7 +43,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Personal Space Publishing",
 		name: "personalSpacePublishing",
 		type: "boolean",
-		default: false,
+		default: true,
 		description: "Whether members may publish workflows and agents from their personal space",
 		routing: {
 			send: {
@@ -67,7 +67,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Personal Space Sharing",
 		name: "personalSpaceSharing",
 		type: "boolean",
-		default: false,
+		default: true,
 		description: "Whether members may share workflows and credentials from their personal space",
 		routing: {
 			send: {
@@ -91,7 +91,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Redaction Enforcement Floor",
 		name: "floor",
 		type: "options",
-		default: "off",
+		default: "",
 		options: [
 			{
 				name: "All",

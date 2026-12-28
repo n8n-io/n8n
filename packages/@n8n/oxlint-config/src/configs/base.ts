@@ -243,6 +243,11 @@ export const baseConfig = defineConfig({
 	},
 	overrides: [
 		{
+			files: ['**/*.test.ts', '**/*.spec.ts'],
+			plugins: ['vitest'],
+			rules: { 'vitest/require-awaited-expect-poll': 'error' },
+		},
+		{
 			// Ignore deprecations in tests, as well as barrel files which are usually just exports
 			files: ['test/**/*.ts', '**/__tests__/**/*.ts', '**/*.test.ts', '**/index.ts'],
 			rules: {

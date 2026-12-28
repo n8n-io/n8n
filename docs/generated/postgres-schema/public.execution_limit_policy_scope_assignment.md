@@ -40,6 +40,7 @@ erDiagram
 }
 "public.execution_limit_policy" {
   timestamp_3__with_time_zone createdAt
+  varchar_255_ description
   uuid id
   integer maxExecutions
   varchar_128_ name

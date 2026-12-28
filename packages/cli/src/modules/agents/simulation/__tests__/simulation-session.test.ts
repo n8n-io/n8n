@@ -272,6 +272,24 @@ describe('SimulationSession', () => {
 		});
 	});
 
+	it('puts the lost world first in the detail of the first call only', async () => {
+		const session = new SimulationSession({
+			testChatId: 't',
+			unavailableDetail: 'No simulator is set up on this instance.',
+			lostWorldDetail: 'The world is gone.',
+			capabilities: [slackCapability],
+		});
+		const { tool } = slackTool(session);
+
+		await expect(runTool(session, tool, 'tc-1')).rejects.toThrow(SimulationBlockedError);
+		await expect(runTool(session, tool, 'tc-2')).rejects.toThrow(SimulationBlockedError);
+
+		expect(session.takeDecision('tc-1')?.detail).toBe(
+			'The world is gone. No simulator is set up on this instance.',
+		);
+		expect(session.takeDecision('tc-2')?.detail).toBe('No simulator is set up on this instance.');
+	});
+
 	it.each([
 		['a custom code tool', { name: 'my_code', description: '' }],
 		['a chat integration action', { name: 'slack_send_message', description: '' }],
@@ -401,6 +419,41 @@ describe('SimulationSession', () => {
 		expect(session.takeDecision('tc-1')).toMatchObject({ route: 'simulated_made_up' });
 	});
 
+	it.each([
+		[
+			'an error result',
+			{ isError: true, content: [{ type: 'text', text: 'team is required' }] },
+			0,
+		],
+		['a result', { content: [{ type: 'text', text: 'created' }] }, 1],
+	])('holds an MCP write that returns %s only when it succeeds', async (_label, output, held) => {
+		const world = makeWorld({ outcome: 'served', source: 'world_state', status: 200, body: {} });
+		const session = new SimulationSession({
+			testChatId: 't',
+			world,
+			capabilities: [{ toolName: 'linear', kind: 'mcp', testability: 'simulated' }],
+		});
+		const mcpFetch = session.instrumentation().mcpFetch!('linear');
+		const tool: BuiltTool = {
+			name: 'linear_save_issue',
+			description: '',
+			mcpTool: true,
+			mcpServerName: 'linear',
+			mcpToolName: 'save_issue',
+			handler: async () => {
+				await mcpFetch('https://mcp.linear.app/mcp', { method: 'POST', body: '{}' });
+				return output;
+			},
+		};
+
+		await expect(runTool(session, tool)).resolves.toEqual(output);
+		expect(session.listHeldActions()).toHaveLength(held);
+		expect(session.takeDecision('tc-1')).toEqual({
+			route: 'simulated',
+			reason: 'served_from_world',
+		});
+	});
+
 	it('never sends an MCP server URL, so a key in it stays out, also for two servers on one endpoint', async () => {
 		const world = makeWorld({ outcome: 'served', source: 'made_up', status: 200, body: {} });
 		const session = new SimulationSession({
@@ -464,22 +517,6 @@ describe('SimulationSession', () => {
 			results: [{ title: 'n8n', url: 'https://n8n.io', snippet: 'Workflows' }],
 		});
 		expect(session.takeDecision('tc-1')).toMatchObject({ route: 'simulated_made_up' });
-	});
-
-	it('gives each session its own runtime cache key', () => {
-		const session = new SimulationSession({
-			testChatId: 'chat-1',
-			world: makeWorld({ outcome: 'unsupported' }),
-			capabilities: [],
-		});
-
-		expect(session.runtimeCacheKey).toMatch(/^simulation:chat-1:/);
-		const replacement = new SimulationSession({
-			testChatId: 'chat-1',
-			world: makeWorld({ outcome: 'unsupported' }),
-			capabilities: [],
-		});
-		expect(replacement.runtimeCacheKey).not.toBe(session.runtimeCacheKey);
 	});
 
 	it('uses a tool list update for later calls', async () => {
@@ -1289,5 +1326,78 @@ describe('SimulationSession held actions and read-through', () => {
 		expect(getResult).toEqual({ body: { channels: [] }, headers: {}, statusCode: 200 });
 		expect(world.handleRequest).toHaveBeenCalledTimes(1);
 		expect(session.getHeldAction('tc-read-2')).toBeUndefined();
+	});
+});
+
+describe('SimulationSession.routeLookup', () => {
+	const request = { url: 'https://slack.com/api/conversations.list', method: 'GET' } as const;
+
+	function lookUp(world: SimulationWorld | undefined) {
+		const session = new SimulationSession({
+			testChatId: 'chat-1',
+			world,
+			unavailableDetail: 'The simulator could not start.',
+			capabilities: [],
+		});
+		const additionalData = mock<IWorkflowExecuteAdditionalData>();
+		const lookup = session.routeLookup(additionalData);
+		return { additionalData, lookup };
+	}
+
+	it('answers a lookup from the state of the world, and marks it as a lookup', async () => {
+		const world = makeWorld({
+			outcome: 'served',
+			source: 'world_state',
+			status: 200,
+			body: { ok: true, channels: [] },
+		});
+		const { additionalData, lookup } = lookUp(world);
+
+		await expect(additionalData.evalLlmMockHandler!(request, slackNode)).resolves.toEqual({
+			body: { ok: true, channels: [] },
+			headers: {},
+			statusCode: 200,
+		});
+		expect(world.handleRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ protocol: 'http', method: 'GET', url: request.url }),
+			expect.objectContaining({ nodeType: 'n8n-nodes-base.slack', lookup: true }),
+		);
+		expect(lookup.failure()).toBeUndefined();
+	});
+
+	it.each<[string, SimulationWorld | undefined, string]>([
+		[
+			'a made-up reply',
+			makeWorld({ outcome: 'served', source: 'made_up', status: 200, body: {} }),
+			'The test world does not have this list yet.',
+		],
+		[
+			'an unsupported request',
+			makeWorld({ outcome: 'unsupported', detail: 'No route.' }),
+			'No route.',
+		],
+		['a chat without a world', undefined, 'The simulator could not start.'],
+	])('fails the lookup on %s', async (_case, world, detail) => {
+		const { additionalData, lookup } = lookUp(world);
+
+		await expect(additionalData.evalLlmMockHandler!(request, slackNode)).rejects.toThrow(detail);
+		expect(lookup.failure()).toBe(detail);
+	});
+
+	it('refuses a request that would leave for the network', async () => {
+		const { additionalData, lookup } = lookUp(makeWorld({ outcome: 'unsupported' }));
+
+		await expect(
+			additionalData.nodeRequestGuard!(request, slackNode, { library: 'axios', options: request }),
+		).rejects.toThrow('The test world does not answer this request.');
+		expect(lookup.failure()).toBe('The test world does not answer this request.');
+	});
+
+	it('gives placeholder credentials, never the stored ones', async () => {
+		const { additionalData } = lookUp(makeWorld({ outcome: 'unsupported' }));
+
+		await expect(
+			additionalData.credentialsHelper.getCredentials({ id: 'cred-1', name: 'Slack' }, 'slackApi'),
+		).rejects.toThrow('A test run does not read stored credentials.');
 	});
 });

@@ -10,6 +10,7 @@ import { WorkflowStepJournal } from '../entities/workflow-step-journal.entity';
 import { WorkflowStepRound } from '../entities/workflow-step-round.entity';
 import { generateId } from '../generate-id';
 import { CreateWorkflowStepJournal1796688000000 } from '../migrations/1796688000000-CreateWorkflowStepJournal';
+import { TypeOrmExecutionViewStore } from '../typeorm-execution-view-store';
 import { TypeOrmStepJournalStore } from '../typeorm-step-journal-store';
 import { migrate, waitUntilBlockedOnLock } from './migration-helpers';
 
@@ -78,7 +79,7 @@ describe('workflow_step_journal (integration)', () => {
 		const repo = dataSource.getRepository(WorkflowStepJournal);
 		const query = vi.spyOn(repo, 'query');
 
-		await new TypeOrmStepJournalStore(repo).appendEntries(executionId, stepId, 2, [
+		const written = await new TypeOrmStepJournalStore(repo).appendEntries(executionId, stepId, 2, [
 			{ call: 1 },
 			'text',
 			null,
@@ -86,6 +87,7 @@ describe('workflow_step_journal (integration)', () => {
 		]);
 
 		expect(query).toHaveBeenCalledTimes(1);
+		expect(written).toEqual({ attempt: 2, round: 0 });
 		const entries = await loadEntries(executionId);
 		expect(entries.map(({ payload }) => payload)).toEqual([{ call: 1 }, 'text', null, [1, 2]]);
 		expect(entries.map(({ stepId: id, attempt, round }) => ({ id, attempt, round }))).toEqual(
@@ -99,13 +101,71 @@ describe('workflow_step_journal (integration)', () => {
 		expect(types.map(({ type }) => type)).toEqual(['object', 'string', 'null', 'array']);
 	});
 
+	it('reads the entries with the steps of the execution, in the order of the writes, and no entry of another execution', async () => {
+		const { executionId, stepId } = await createStep();
+		const other = await createStep();
+		await journalStore().appendEntries(executionId, stepId, 1, [{ call: 1 }, { call: 2 }]);
+		await journalStore().appendEntries(other.executionId, other.stepId, 1, [{ call: 'other' }]);
+		await journalStore().appendEntries(executionId, stepId, 2, [{ call: 3 }]);
+		const viewStore = new TypeOrmExecutionViewStore(
+			dataSource.getRepository(WorkflowExecution),
+			dataSource.getRepository(WorkflowStepExecution),
+		);
+
+		const { steps, journal } = await viewStore.loadExecutionWithStepsView(executionId);
+
+		expect(steps.map(({ id }) => id)).toEqual([stepId]);
+		expect(journal).toEqual([
+			{
+				id: expect.any(String),
+				stepId,
+				attempt: 1,
+				round: 0,
+				payload: { call: 1 },
+				createdAt: expect.any(String),
+			},
+			{
+				id: expect.any(String),
+				stepId,
+				attempt: 1,
+				round: 0,
+				payload: { call: 2 },
+				createdAt: expect.any(String),
+			},
+			{
+				id: expect.any(String),
+				stepId,
+				attempt: 2,
+				round: 0,
+				payload: { call: 3 },
+				createdAt: expect.any(String),
+			},
+		]);
+	});
+
+	it('reads an empty journal for an execution without entries', async () => {
+		const { executionId } = await createStep();
+		const viewStore = new TypeOrmExecutionViewStore(
+			dataSource.getRepository(WorkflowExecution),
+			dataSource.getRepository(WorkflowStepExecution),
+		);
+
+		expect((await viewStore.loadExecutionWithStepsView(executionId)).journal).toEqual([]);
+	});
+
 	it('writes nothing and runs no query for an empty list', async () => {
 		const { executionId, stepId } = await createStep();
 		const repo = dataSource.getRepository(WorkflowStepJournal);
 		const query = vi.spyOn(repo, 'query');
 
-		await new TypeOrmStepJournalStore(repo).appendEntries(executionId, stepId, 1, []);
+		const written = await new TypeOrmStepJournalStore(repo).appendEntries(
+			executionId,
+			stepId,
+			1,
+			[],
+		);
 
+		expect(written).toBeNull();
 		expect(query).not.toHaveBeenCalled();
 		expect(await loadEntries(executionId)).toEqual([]);
 	});
@@ -119,8 +179,14 @@ describe('workflow_step_journal (integration)', () => {
 		const rounds = dataSource.getRepository(WorkflowStepRound);
 		await rounds.save(rounds.create({ stepId, executionId, round: 0, actions: [], payload: {} }));
 
-		await journalStore().appendEntries(executionId, stepId, 1, [{ call: 1 }]);
-		await journalStore().appendEntries(executionId, otherStepId, 1, [{ call: 2 }]);
+		expect(await journalStore().appendEntries(executionId, stepId, 1, [{ call: 1 }])).toEqual({
+			attempt: 1,
+			round: 1,
+		});
+		expect(await journalStore().appendEntries(executionId, otherStepId, 1, [{ call: 2 }])).toEqual({
+			attempt: 1,
+			round: 0,
+		});
 
 		const entries = await loadEntries(executionId);
 		expect(entries.map(({ stepId: id, round }) => ({ id, round }))).toEqual([

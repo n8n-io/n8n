@@ -66,6 +66,7 @@ export class SourceControlGetStatus {
 	verbose: boolean;
 
 	publicApi?: PublicApiCaller;
+	apiKeyScopes?: string[];
 
 	constructor(values: {
 		direction: 'push' | 'pull';

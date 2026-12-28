@@ -199,7 +199,7 @@ test('should report credential in not recently executed workflow', async () => {
 	});
 });
 
-test('should not report credentials in recently executed workflow', async () => {
+test('should use the requested execution window only for the current credentials audit', async () => {
 	const credentialDetails = {
 		id: generateNanoId(),
 		name: 'My Slack Credential',
@@ -253,9 +253,18 @@ test('should not report credentials in recently executed workflow', async () => 
 		workflowData: workflow,
 	});
 
-	const testAudit = await securityAuditService.run(['credentials']);
+	const audit = await securityAuditService.run(['credentials'], 30);
+	const section = getRiskSection(
+		audit,
+		CREDENTIALS_REPORT.RISK,
+		CREDENTIALS_REPORT.SECTIONS.CREDS_NOT_RECENTLY_EXECUTED,
+	);
 
-	expect(testAudit).toBeEmptyArray();
+	expect(section.location).toMatchObject([{ id: credential.id }]);
+	expect(section.description).toContain('in the past 30 days');
+
+	const defaultAudit = await securityAuditService.run(['credentials']);
+	expect(defaultAudit).toBeEmptyArray();
 });
 
 test('should detect recent execution from the execution row alone, without its data', async () => {

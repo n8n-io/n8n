@@ -209,7 +209,7 @@ describe('InstanceRoleView', () => {
 		});
 
 		it('leaves the scopes of hidden resources out of the Admin preset', async () => {
-			// The Apps module and the MCP servers module are off in this test.
+			// The Apps, MCP servers and custom fields modules are off in this test.
 			rolesStore.processedInstanceRoles = [
 				{ ...mockSystemRole, scopes: [...GLOBAL_ADMIN_SCOPES] },
 			] as typeof rolesStore.processedInstanceRoles;
@@ -233,7 +233,9 @@ describe('InstanceRoleView', () => {
 			await waitFor(() => expect(rolesStore.createRole).toHaveBeenCalled());
 			const { scopes } = rolesStore.createRole.mock.calls[0][0];
 			expect(scopes).toContain('tag:create');
-			expect(scopes.filter((scope: string) => /^(app|mcpServer):/.test(scope))).toEqual([]);
+			expect(scopes.filter((scope: string) => /^(app|mcpServer|customField):/.test(scope))).toEqual(
+				[],
+			);
 		});
 
 		it('populates scopes from a system-role preset', async () => {

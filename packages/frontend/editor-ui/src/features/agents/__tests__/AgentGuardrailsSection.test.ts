@@ -22,9 +22,7 @@ vi.mock('@n8n/i18n', () => ({
 		) => {
 			const copy: Record<string, string> = {
 				'agents.builder.guardrails.add': 'Add guardrail',
-				'agents.builder.guardrails.chip.allTools': 'All tools',
 				'agents.builder.guardrails.chip.toolCount': '{count} tool | {count} tools',
-				'agents.builder.guardrails.chip.model': 'Model',
 				'agents.builder.guardrails.kind.keywords': 'Blocked keywords',
 				'agents.builder.guardrails.kind.jailbreak': 'Jailbreak detection',
 				'agents.builder.guardrails.kind.nsfw': 'NSFW detection',
@@ -55,6 +53,8 @@ vi.mock('../components/AgentBudgetPanel.vue', () => ({
 			agentId: { type: String, default: '' },
 			disabled: { type: Boolean, default: false },
 			embedded: { type: Boolean, default: false },
+			approvalConfigurations: { type: Array, default: () => [] },
+			approvalContext: { type: Object, default: undefined },
 		},
 		emits: ['update:config'],
 		template: '<div data-testid="agent-budget-panel-stub" />',
@@ -314,9 +314,10 @@ describe('AgentGuardrailsSection', () => {
 
 		const chips = wrapper.findAll('[data-testid="agent-guardrails-chip"]');
 		expect(chips).toHaveLength(2);
-		// A guardrail without a tools list covers every tool: text, no icons.
+		// A guardrail without a tools list covers every tool: the default scope,
+		// so the chip carries no suffix.
 		expect(chips[0].text()).toContain('Block secrets');
-		expect(chips[0].text()).toContain('All tools');
+		expect(chips[0].text()).not.toContain('·');
 		expect(chips[0].find('[data-testid="guardrail-chip-tool-icon"]').exists()).toBe(false);
 		expect(chips[0].find('[data-testid="guardrail-chip-tool-fallback-icon"]').exists()).toBe(false);
 		// The chip shows the covered tools, not the guardrail kind.
@@ -584,6 +585,35 @@ describe('AgentGuardrailsSection', () => {
 		expect(wrapper.emitted('update:config')).toBeUndefined();
 	});
 
+	it('hides retained review configurations from the budget panel when approval is off', () => {
+		const review = {
+			id: 'approval',
+			name: 'Finance check',
+			method: 'workflow' as const,
+			workflowId: 'wf',
+		};
+		const withReview = config([KEYWORDS_GUARDRAIL], { hitlConfigurations: [review] });
+		const approvalContext: AgentHitlContext = { getConfig: () => null, saveConfiguration: vi.fn() };
+
+		const hidden = mountSection({
+			toolGuardrailsEnabled: false,
+			config: withReview,
+			approvalContext,
+		});
+		const shown = mountSection({
+			toolGuardrailsEnabled: true,
+			config: withReview,
+			approvalContext,
+		});
+
+		expect(
+			hidden.getComponent({ name: 'AgentBudgetPanel' }).props('approvalConfigurations'),
+		).toEqual([]);
+		expect(
+			shown.getComponent({ name: 'AgentBudgetPanel' }).props('approvalConfigurations'),
+		).toEqual([review]);
+	});
+
 	it('forwards the review context and configurations into the guardrail modal', () => {
 		const approvalContext: AgentHitlContext = { getConfig: () => null, saveConfiguration: vi.fn() };
 		const wrapper = mountSection({ approvalContext });
@@ -633,7 +663,7 @@ describe('AgentGuardrailsSection', () => {
 			expect(wrapper.findAll('[data-testid="agent-model-guardrails-chip"]')).toHaveLength(0);
 		});
 
-		it('renders one chip per model guardrail with a Model tag', () => {
+		it('renders one chip per model guardrail with no scope suffix', () => {
 			const wrapper = mountSection({
 				config: configWithModel([], [MODEL_GUARDRAIL]),
 			});
@@ -641,7 +671,42 @@ describe('AgentGuardrailsSection', () => {
 			const chips = wrapper.findAll('[data-testid="agent-model-guardrails-chip"]');
 			expect(chips).toHaveLength(1);
 			expect(chips[0].text()).toContain('Block secrets in prompt');
-			expect(chips[0].text()).toContain('Model');
+			expect(chips[0].text()).not.toContain('·');
+			expect(chips[0].find('[data-testid="guardrail-chip-tool-group"]').exists()).toBe(false);
+		});
+
+		it('adds no suffix when a model guardrail also covers every tool', () => {
+			const pairedTool = { ...KEYWORDS_GUARDRAIL, id: 'shared', name: 'Shared' };
+			const pairedModel = { ...MODEL_GUARDRAIL, id: 'shared', name: 'Shared' };
+			const wrapper = mountSection({
+				config: configWithModel([pairedTool], [pairedModel]),
+			});
+
+			const chip = wrapper.get('[data-testid="agent-guardrails-chip"]');
+			expect(chip.text()).toContain('Shared');
+			expect(chip.text()).not.toContain('·');
+			expect(chip.find('[data-testid="guardrail-chip-tool-group"]').exists()).toBe(false);
+		});
+
+		it('adds the tool icons when a model guardrail covers selected tools', () => {
+			const pairedTool = { ...PII_GUARDRAIL, kind: 'keywords', id: 'shared', name: 'Shared' };
+			const pairedModel = { ...MODEL_GUARDRAIL, id: 'shared', name: 'Shared' };
+			const wrapper = mountSection({
+				config: configWithModel([pairedTool], [pairedModel]),
+				tools: agentTools(),
+			});
+
+			const chip = wrapper.get('[data-testid="agent-guardrails-chip"]');
+			expect(wrapper.findAll('[data-testid="agent-guardrails-chip"]')).toHaveLength(1);
+			expect(chip.text()).toContain('·');
+			expect(chip.findAll('[data-testid="guardrail-chip-tool-group"]')).toHaveLength(2);
+		});
+
+		it('shows the tool icons on a tool-only chip', () => {
+			const wrapper = mountSection({ config: config([PII_GUARDRAIL]), tools: agentTools() });
+
+			const chip = wrapper.get('[data-testid="agent-guardrails-chip"]');
+			expect(chip.findAll('[data-testid="guardrail-chip-tool-group"]')).toHaveLength(2);
 		});
 
 		it('opens the modal with the model guardrail on model chip click', async () => {
@@ -741,8 +806,8 @@ describe('AgentGuardrailsSection', () => {
 		});
 
 		it('renders one chip for a paired tool and model guardrail', () => {
-			// Same id + kind in both arrays collapses into a single chip that
-			// carries the tool and the model tag.
+			// Same id + kind in both arrays collapses into a single chip. The pair
+			// covers every tool, so the chip carries no suffix.
 			const pairedTool = { ...KEYWORDS_GUARDRAIL, id: 'shared', name: 'Shared' };
 			const pairedModel = { ...MODEL_GUARDRAIL, id: 'shared', name: 'Shared' };
 			const wrapper = mountSection({
@@ -753,8 +818,7 @@ describe('AgentGuardrailsSection', () => {
 			expect(wrapper.findAll('[data-testid="agent-model-guardrails-chip"]')).toHaveLength(0);
 			const chip = wrapper.get('[data-testid="agent-guardrails-chip"]');
 			expect(chip.text()).toContain('Shared');
-			expect(chip.text()).toContain('Model');
-			expect(chip.text()).toContain('All tools');
+			expect(chip.text()).not.toContain('·');
 		});
 
 		it('passes the combined existing ids to the modal', () => {

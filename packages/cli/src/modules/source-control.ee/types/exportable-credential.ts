@@ -10,8 +10,7 @@ export interface ExportableCredential {
 	data: ICredentialDataDecryptedObject;
 
 	/**
-	 * Email of the user who owns this credential at the source instance.
-	 * Ownership is mirrored at target instance if user is also present there.
+	 * Pull uses the source owner for new credentials and transfers to team projects.
 	 */
 	ownedBy: RemoteResourceOwner | null;
 
@@ -36,7 +35,7 @@ export interface ExportableCredential {
 	usageScope?: CredentialUsageScope;
 }
 
-export type StatusExportableCredential = ExportableCredential & {
+export type StatusExportableCredential = Omit<ExportableCredential, 'ownedBy'> & {
 	filename: string;
 	ownedBy?: StatusResourceOwner;
 };

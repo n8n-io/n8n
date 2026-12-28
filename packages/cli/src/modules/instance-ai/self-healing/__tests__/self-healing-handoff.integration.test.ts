@@ -8,6 +8,7 @@ import {
 import { InstanceAiConfig } from '@n8n/config';
 import { ProjectRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
@@ -18,6 +19,7 @@ import { createExecution } from '@test-integration/db/executions';
 import { createUser } from '@test-integration/db/users';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
+import { InstanceAiThreadGrant } from '../../entities/instance-ai-thread-grant.entity';
 import { InstanceAiMemoryService } from '../../instance-ai-memory.service';
 import { InstanceAiSettingsService } from '../../instance-ai-settings.service';
 import { InstanceAiService } from '../../instance-ai.service';
@@ -112,7 +114,7 @@ it('continues a saved report in a new private chat owned by the current editor',
 		origin: 'internal',
 	});
 	await memory.seedOpeningMessages(backgroundThreadId, backgroundUser.id, 'Private investigation.');
-	await grants.grant(backgroundThreadId, backgroundUser.id, 'executions:run');
+	await grants.grant(backgroundThreadId, backgroundUser.id, 'executions:run', {});
 	const backgroundMessages = await storedMemory.getMessages(backgroundThreadId);
 	const originalWorkflow = await Container.get(WorkflowRepository).findOneByOrFail({
 		id: workflow.id,
@@ -168,8 +170,10 @@ it('continues a saved report in a new private chat owned by the current editor',
 		await agent.post(`/instance-ai/chat/${threadId}`).send({ message: 'Continue.' }).expect(403);
 	}
 	expect(assistant.startRun).toHaveBeenCalledTimes(1);
-	expect(await grants.countBy({ threadId })).toBe(0);
-	expect(await grants.findKeys(backgroundThreadId, backgroundUser.id)).toEqual(
+	expect(
+		await Container.get(DataSource).getRepository(InstanceAiThreadGrant).countBy({ threadId }),
+	).toBe(0);
+	expect(await grants.findKeys(backgroundThreadId, backgroundUser.id, {})).toEqual(
 		new Set(['executions:run']),
 	);
 	expect(await storedMemory.getMessages(backgroundThreadId)).toEqual(backgroundMessages);

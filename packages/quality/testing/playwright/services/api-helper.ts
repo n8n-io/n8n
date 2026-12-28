@@ -519,17 +519,6 @@ export class ApiHelpers {
 		}
 	}
 
-	async runInstanceAiLivenessSweep(now?: number): Promise<void> {
-		const response = await this.request.post('/rest/instance-ai/test/liveness-sweep', {
-			data: { ...(now !== undefined ? { now } : {}) },
-		});
-		if (!response.ok()) {
-			throw new TestError(
-				`POST /rest/instance-ai/test/liveness-sweep failed (${response.status()}): ${await response.text()}`,
-			);
-		}
-	}
-
 	async setInstanceAiPermissions(permissions: Partial<InstanceAiPermissions>): Promise<void> {
 		const response = await this.request.put('/rest/assistant/settings', {
 			data: { permissions },

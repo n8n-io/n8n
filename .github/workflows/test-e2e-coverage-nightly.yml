@@ -160,9 +160,10 @@ jobs:
       - name: Install just
         uses: extractions/setup-just@e33e0265a09d6d736e2ee1e0eb685ef1de4669ff # v3.0.0
 
-      - name: Install Python 3.13 (task-runner)
+      # uv reads the version from .python-version of the task runner.
+      - name: Install Python (task-runner)
         working-directory: packages/@n8n/task-runner-python
-        run: uv python install 3.13
+        run: uv python install
 
       - name: Install task-runner dependencies
         working-directory: packages/@n8n/task-runner-python
@@ -255,19 +256,12 @@ jobs:
           name: nightly-full-coverage
           fail_ci_if_error: false
 
-      # Codecov needs ~60-90s to finish indexing the fresh upload before its
-      # report API will return the new flag data. Without this wait the
-      # gap-analysis step that follows runs into 503s and bails.
-      - name: Wait for Codecov to index upload
-        if: always()
-        shell: bash
-        run: sleep 60
-
       # Advisory only: a Codecov API hiccup (e.g. a 503) must not red the whole
       # nightly nor block the impact-map refresh, which runs off the built map.
       - name: Analyse Coverage Gaps
         if: always()
         continue-on-error: true
+        timeout-minutes: 2
         env:
           CODECOV_API_TOKEN: ${{ secrets.CODECOV_API_TOKEN }}
         run: |
@@ -276,6 +270,7 @@ jobs:
 
       - name: Upload Coverage Gap Report
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: coverage-gap-report

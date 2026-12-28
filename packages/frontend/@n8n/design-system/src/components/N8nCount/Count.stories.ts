@@ -4,6 +4,7 @@ import N8nCount from './Count.vue';
 
 const meta = {
 	title: 'Core/Count',
+	tags: ['visual'],
 	component: N8nCount,
 	args: { count: 3 },
 	argTypes: {

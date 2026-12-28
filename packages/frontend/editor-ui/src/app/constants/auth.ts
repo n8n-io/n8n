@@ -1,5 +1,4 @@
 export const MAIN_AUTH_FIELD_NAME = 'authentication';
-export const NODE_RESOURCE_FIELD_NAME = 'resource';
 
 export const MFA_FORM = {
 	MFA_TOKEN: 'MFA_TOKEN',

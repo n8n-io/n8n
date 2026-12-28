@@ -7,12 +7,24 @@ import type { AgentsService } from '../agents.service';
 import { mapAgentListItem } from '../agent-response.mapper';
 import { AgentsListController } from '../agents-list.controller';
 import type { AgentResponseMapper } from '../agent-response.mapper';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
+
+/** Returns the items as they are, as when the custom fields module is off. */
+function passthroughCustomFieldValues() {
+	const customFieldValues = mock<CustomFieldValuesProxyService>();
+	customFieldValues.addTo.mockImplementation(async (_resource, items) => items);
+	return customFieldValues;
+}
 
 describe('AgentsListController', () => {
 	function makeController(agentsService = mock<AgentsService>()) {
 		const agentResponseMapper = mock<AgentResponseMapper>();
 		agentResponseMapper.toAgentListItem.mockImplementation((agent) => mapAgentListItem(agent));
-		const controller = new AgentsListController(agentsService, agentResponseMapper);
+		const controller = new AgentsListController(
+			agentsService,
+			agentResponseMapper,
+			passthroughCustomFieldValues(),
+		);
 		return { controller, agentsService };
 	}
 

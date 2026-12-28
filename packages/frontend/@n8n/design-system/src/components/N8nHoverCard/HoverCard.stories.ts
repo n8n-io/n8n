@@ -1,4 +1,5 @@
 import type { StoryFn } from '@storybook/vue3-vite';
+import { expect, waitFor, within } from 'storybook/test';
 import { computed, ref } from 'vue';
 
 import N8nHoverCard from './HoverCard.vue';
@@ -10,6 +11,7 @@ import N8nText from '../N8nText/Text.vue';
 
 export default {
 	title: 'Core/HoverCard',
+	tags: ['visual'],
 	component: N8nHoverCard,
 	argTypes: {
 		openDelay: { control: 'number' },
@@ -366,3 +368,23 @@ ScrollableContent.args = {
 	maxHeight: '320px',
 	enableScrolling: true,
 };
+
+/*
+ * Open states for the visual tests. They use the controlled `open` prop. The
+ * card teleports to `body`, so the screenshot is of the full viewport.
+ */
+const waitForCard = (visibleText: string) => async () => {
+	await waitFor(
+		async () => await expect(within(document.body).getByText(visibleText)).toBeVisible(),
+	);
+};
+
+export const DefaultOpen = WorkflowPreviewTemplate.bind({});
+DefaultOpen.args = { ...Default.args, open: true };
+DefaultOpen.parameters = { visual: { target: 'viewport' } };
+DefaultOpen.play = waitForCard('Success rate');
+
+export const ScrollableContentOpen = ScrollableTemplate.bind({});
+ScrollableContentOpen.args = { ...ScrollableContent.args, open: true };
+ScrollableContentOpen.parameters = { visual: { target: 'viewport' } };
+ScrollableContentOpen.play = waitForCard('Last hour of production runs for this workflow.');

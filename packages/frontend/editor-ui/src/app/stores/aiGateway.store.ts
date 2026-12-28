@@ -113,6 +113,8 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 	const usageEntries = ref<AiGatewayUsageEntry[]>([]);
 	const usageTotal = ref<number>(0);
 	const fetchError = ref<Error | null>(null);
+	/** The error of the last config fetch only. Other fetches also write `fetchError`. */
+	const configError = ref<Error | null>(null);
 
 	// Every model selector fetches on mount, so several can be in flight before the
 	// first response lands. Share the promise rather than firing one request each.
@@ -128,8 +130,10 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 			try {
 				config.value = await getGatewayConfig(rootStore.restApiContext);
 				fetchError.value = null;
+				configError.value = null;
 			} catch (error) {
 				fetchError.value = toError(error);
+				configError.value = fetchError.value;
 			} finally {
 				configFetch = null;
 			}
@@ -328,6 +332,7 @@ export const useAiGatewayStore = defineStore(STORES.AI_GATEWAY, () => {
 		usageEntries,
 		usageTotal,
 		fetchError,
+		configError,
 		fetchConfig,
 		fetchWallet,
 		fetchUsage,

@@ -372,17 +372,29 @@ Key points:
 - `add-project` with a Promote environment commits the removal of the project
   to the base branch of the default Promote environment, when that repository
   holds the project. The provider credentials need push access to that base
-  branch. When the Git host rejects the push, for example on a protected branch,
-  the link fails and nothing is saved. Other Git errors are those of a `promote`.
+  branch. When the Git host refuses the push, for example on a protected branch,
+  n8n still links the project and prints a warning on stderr. With `--json`,
+  the `warnings` field holds it instead. The default repository still holds
+  the project, and the next Promote of the default environment includes its
+  removal. Other Git errors are those of a `promote`,
+  and nothing is saved.
   Open reviews of the default Promote environment that hold the project stop
   the link. Another operation on the project environment also stops it.
-- `remove-project` changes nothing in Git. The repository of the project
-  environment keeps its last content. n8n refuses the unlink while project
-  environments are off, and when you cannot update the project. A project that
-  is linked to another environment of that direction stops the unlink. Open
-  reviews of a Promote environment that hold the project stop the unlink and the
-  delete of the environment. Another operation on a Promote environment also
-  stops its unlink (try again later).
+- `remove-project` and `delete` with a Promote environment first remove the
+  linked project from the base branch of its repository with a commit, when the
+  repository holds the project. The provider credentials need push access to
+  that base branch. When the Git host rejects the push, n8n still unlinks the
+  project or deletes the environment and warns that the files of the project
+  are still in the repository, so remove them by hand if needed.
+  Other Git errors stop the command, and nothing changes. The table output
+  prints the warning on stderr, `--json` keeps it under `warnings`, and
+  `--quiet` prints nothing.
+  With an Apply environment they change nothing in Git. n8n refuses the unlink
+  while project environments are off, and when you cannot update the project. A
+  project that is linked to another environment of that direction stops the
+  unlink. Open reviews of a Promote environment that hold the project stop the
+  unlink and the delete of the environment. Another operation on a Promote
+  environment also stops its unlink (try again later).
 - `apply` and `apply-continue` import nothing on exit code `3` (`source-changed`
   or `preview-changed`) or `4` (`blocked`). Check `$?`, or the `status` field in JSON output, before you
   read `counts`. With `--json`, a `blocked` result lists what is missing under

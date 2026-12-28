@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { computed, onMounted, ref } from 'vue';
 
 import type { ContextMenuLeaf, ContextMenuNode, ContextMenuProps } from './ContextMenu.types';
@@ -443,7 +444,7 @@ function leadingIconColor(item: ContextMenuLeaf<string>) {
 const meta = {
 	title: 'Core/ContextMenu',
 	component: ContextMenu,
-	tags: ['autodocs'],
+	tags: ['autodocs', 'visual'],
 	parameters: {
 		docs: {
 			source: { type: 'dynamic' },
@@ -746,6 +747,10 @@ export const WithSlots: Story = {
 
 export const AsyncLoading: Story = {
 	name: 'Async Loading',
+	play: async ({ canvas }) => {
+		const reload = await canvas.findByRole('button', { name: 'Reload items' }, { timeout: 5000 });
+		await expect(reload).toBeEnabled();
+	},
 	render: () => ({
 		components: { ContextMenu, N8nButton },
 		setup() {
@@ -1020,3 +1025,28 @@ export const LazySubmenu: Story = {
 		items: exampleItems,
 	},
 };
+
+/*
+ * Open states for the visual tests. Each story right-clicks the trigger of an
+ * existing story and waits until the menu shows. The menu teleports to
+ * `body`, so the screenshot is of the full viewport.
+ */
+const openStory = (story: Story): Story => ({
+	...story,
+	parameters: { ...story.parameters, visual: { target: 'viewport' } },
+	play: async ({ canvasElement }) => {
+		await userEvent.pointer({
+			keys: '[MouseRight]',
+			target: within(canvasElement).getAllByText(/^Right-click here/)[0],
+		});
+		await waitFor(async () => await expect(within(document.body).getByRole('menu')).toBeVisible());
+	},
+});
+
+export const DefaultOpen = openStory(Default);
+export const WithRadiosOpen = openStory(WithRadios);
+export const WithCheckboxesOpen = openStory(WithCheckboxes);
+export const WithSlotsOpen = openStory(WithSlots);
+export const LoadingOpen = openStory(Loading);
+export const DisabledItemsOpen = openStory(DisabledItems);
+export const CustomWidthOpen = openStory(CustomWidth);

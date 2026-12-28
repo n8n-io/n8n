@@ -30,11 +30,13 @@ import {
 	defaultAgentSessionFilters,
 	type AgentExecution,
 	type AgentExecutionThread,
+	type AgentWakeupTimerDto,
 	type ThreadDetail,
 } from '@/features/agents/composables/useAgentThreadsApi';
 import AgentSessionTimelineHeader from '@/features/agents/components/AgentSessionTimelineHeader.vue';
 import { useBackOrFallback } from '@/features/agents/composables/useBackOrFallback';
 import AgentSessionTimelinePanel from '@/features/agents/components/AgentSessionTimelinePanel.vue';
+import AgentExampleGoalLine from '@/features/agents/components/quality/AgentExampleGoalLine.vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { getAgent } from '../composables/useAgentApi';
@@ -133,6 +135,7 @@ async function deleteSession() {
 // title/metrics/trigger without a second fetch of the same thread.
 const thread = ref<AgentExecutionThread | null>(null);
 const executions = ref<AgentExecution[]>([]);
+const pendingWakeups = ref<AgentWakeupTimerDto[]>([]);
 
 const triggerSource = computed((): string | null => {
 	if (executions.value.length === 0) return null;
@@ -302,7 +305,8 @@ const canStopSession = computed(
 	() =>
 		hasLoadedThread.value &&
 		canStop.value &&
-		executions.value.some(({ status }) => status === 'running'),
+		(executions.value.some(({ status }) => status === 'running') ||
+			pendingWakeups.value.length > 0),
 );
 
 function onStopSession() {
@@ -386,6 +390,7 @@ const sessionMetadata = computed<SessionTimelineMetadata>(() => ({
 function onPanelLoaded(detail: ThreadDetail | null) {
 	thread.value = detail?.thread ?? null;
 	executions.value = detail?.executions ?? [];
+	pendingWakeups.value = detail?.pendingWakeups ?? [];
 }
 
 watch(
@@ -476,6 +481,13 @@ async function onIncreaseBudget(payload: {
 			@stop="onStopSession"
 			@gold-case-toggle="onToggleGoldCase"
 			@close="closeTimeline"
+		/>
+
+		<AgentExampleGoalLine
+			v-if="goldCaseState === 'gold' && thread"
+			:project-id="projectId"
+			:agent-id="agentId"
+			:thread-id="threadId"
 		/>
 
 		<div :class="$style.content">

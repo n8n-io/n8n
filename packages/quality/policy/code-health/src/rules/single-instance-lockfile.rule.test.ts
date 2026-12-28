@@ -117,6 +117,28 @@ snapshots:
 		expect(violation.message).toContain('packages/@n8n/nodes-langchain');
 	});
 
+	it.each([
+		['3.0.0', 1],
+		['3.0.1', 0],
+	] as const)('checks the canvas selection prototype with XYFlow on %s', async (version, count) => {
+		writeLock(`snapshots:
+
+  '@xyflow/system@1.0.1':
+    dependencies:
+      d3-selection: ${version}
+      d3-zoom: 3.0.1
+  d3-zoom@3.0.1:
+    dependencies:
+      d3-transition: 3.0.2
+  d3-transition@3.0.2:
+    dependencies:
+      d3-selection: 3.0.1
+  d3-selection@3.0.0: {}
+  d3-selection@3.0.1: {}
+`);
+		expect(await rule.analyze(context())).toHaveLength(count);
+	});
+
 	it('ignores a split in a library that is not single-instance-sensitive', async () => {
 		writeLock(`snapshots:
 

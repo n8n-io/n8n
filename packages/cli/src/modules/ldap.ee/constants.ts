@@ -1,9 +1,5 @@
 import type { LdapConfig } from '@n8n/constants';
 
-export const LDAP_LOGIN_LABEL = 'sso.ldap.loginLabel';
-
-export const LDAP_LOGIN_ENABLED = 'sso.ldap.loginEnabled';
-
 export const BINARY_AD_ATTRIBUTES = ['objectGUID', 'objectSid'];
 
 export const LDAP_CONFIG_SCHEMA = {

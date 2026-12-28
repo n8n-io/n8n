@@ -15,6 +15,7 @@ import { AgentProjectDeletionRepository } from './repositories/agent-project-del
 import { AgentExecutionRepository } from './repositories/agent-execution.repository';
 import { AgentSessionStopService } from './agent-session-stop.service';
 import { AgentRepository } from './repositories/agent.repository';
+import { AgentWakeupTimerService } from './scheduling/agent-wakeup-timer.service';
 
 /** Remove external and memory data before the project cascade removes their references. */
 @Service()
@@ -31,6 +32,7 @@ export class AgentProjectCleanupService {
 		private readonly executions: AgentExecutionRepository,
 		private readonly agentServiceAccount: AgentServiceAccountService,
 		private readonly approvalCleanup: AgentApprovalCleanupService,
+		private readonly wakeupTimerService?: AgentWakeupTimerService,
 	) {}
 
 	/**
@@ -76,6 +78,15 @@ export class AgentProjectCleanupService {
 					}
 
 					await agentKnowledgeService.destroyKnowledgeSandbox(projectId, agent.id);
+					try {
+						await this.wakeupTimerService?.cancelAllForAgent(agent.id);
+					} catch (error) {
+						this.logger.warn('Failed to cancel wakeup timers on project delete', {
+							agentId: agent.id,
+							projectId,
+							error: error instanceof Error ? error.message : error,
+						});
+					}
 					await agentTestChatService.clearAllTestChatMessages(agent.id);
 					await agentExecutionService.deleteExecutionLogsForAgent(agent.id);
 					await agentExecutionService.deleteMemoryThreadsForAgent(agent.id);

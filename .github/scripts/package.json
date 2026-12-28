@@ -7,6 +7,8 @@
   "packageManager": "pnpm@12.29.0",
   "scripts": {
     "test": "node --test --experimental-test-module-mocks ./*.test.mjs ./docker/*.test.mjs ./owners/*.test.mjs ./quality/*.test.mjs ./visual/*.test.mjs ./slack/*.test.mjs ./stale/*.test.mjs ./link-check/*.test.mjs ./node-cli/*.test.mjs ../../scripts/*.test.mjs ../../scripts/codespace-preview/*.test.mjs ../../scripts/telemetry/*.test.mjs ../../scripts/i18n/*/*.test.mjs ../../scripts/licenses/*.test.mjs ../../scripts/mutation-health/*.test.mjs ../../.devcontainer/codespaces/*.test.mjs",
+    "test:docker-registry": "node --test docker/merge-manifests.integration.mjs",
+    "test:docker-release": "node --test --experimental-test-module-mocks docker/docker-release.test.mjs docker/merge-manifests.test.mjs docker/assert-manifest-format.test.mjs docker/get-manifest-digests.test.mjs attest-image-sbom.test.mjs",
     "generate-sbom": "FETCH_LICENSE=true cdxgen -t pnpm --no-install-deps --profile license-compliance --spec-version 1.6 -o ../../sbom-source.cdx.json ../../compiled/",
     "enrich-sbom": "node ../../scripts/licenses/enrich-sbom.mjs ../../sbom-source.cdx.json --nested-sbom-root=../../compiled/node_modules",
     "render-licenses-md": "node ../../scripts/licenses/render-licenses-md.mjs ../../sbom-source.cdx.json ../../packages/cli/THIRD_PARTY_LICENSES.md ../../compiled/node_modules",

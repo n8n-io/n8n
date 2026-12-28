@@ -151,6 +151,7 @@ beforeAll(async () => {
 		Container.get(ProjectScopeService), // projectScopeService
 		mock(),
 		Container.get(WorkflowVersionedSettingsService), // WorkflowVersionedSettingsService
+		mock(), // workflowCustomFields
 	);
 });
 

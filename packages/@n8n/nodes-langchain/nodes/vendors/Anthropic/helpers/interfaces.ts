@@ -1,5 +1,5 @@
 import type { IDataObject } from 'n8n-workflow';
-import type { JsonSchema7Type } from 'zod-to-json-schema';
+import type { JSONSchema7 } from 'json-schema';
 
 export type FileSource =
 	| {
@@ -64,7 +64,7 @@ export type Tool =
 	| {
 			type: 'custom';
 			name: string;
-			input_schema: JsonSchema7Type;
+			input_schema: JSONSchema7;
 			description: string;
 	  }
 	| {

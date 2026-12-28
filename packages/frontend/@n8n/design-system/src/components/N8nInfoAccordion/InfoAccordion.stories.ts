@@ -5,6 +5,7 @@ import N8nInfoAccordion from './InfoAccordion.vue';
 
 export default {
 	title: 'Core/InfoAccordion',
+	tags: ['visual'],
 	component: N8nInfoAccordion,
 	argTypes: {},
 	parameters: {
@@ -34,4 +35,10 @@ export const Default: StoryFn = (args, { argTypes }) => ({
 Default.args = {
 	title: 'my title',
 	description: 'my description',
+};
+
+export const Expanded = Default.bind({});
+Expanded.args = {
+	...Default.args,
+	initiallyExpanded: true,
 };

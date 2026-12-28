@@ -33,6 +33,15 @@ const ISSUES = `query Issue ($first: Int, $after: String){
 	issues (first: $first, after: $after){ nodes { identifier } pageInfo { hasNextPage endCursor } }}`;
 const COMMENT = `mutation CommentCreate ($issueId: String!, $body: String!, $parentId: String) {
 	commentCreate(input: {issueId: $issueId, body: $body, parentId: $parentId}) { success comment { id } } }`;
+// The documents of version 2 of the node (`nodes/Linear/v2/methods.ts` and `engine.ts`), in short.
+const LABELS = `query Load($first: Int, $after: String) {
+	issueLabels(first: $first, after: $after) { nodes { id name } pageInfo { hasNextPage endCursor } } }`;
+const LABELLED = 'success issue { title labels(first: 25) { nodes { id name color } } }';
+const CREATE_V2 = `mutation Mutate($input: IssueCreateInput!) { issueCreate(input: $input) { ${LABELLED} } }`;
+const UPDATE_V2 = `mutation Mutate($id: String!, $input: IssueUpdateInput!) {
+	issueUpdate(id: $id, input: $input) { ${LABELLED} } }`;
+const GET_V2 =
+	'query Get($id: String!) { issue(id: $id) { title labels(first: 25) { nodes { id name color } } } }';
 const DELETE = 'mutation IssueDelete ($issueId: String!) { issueDelete(id: $issueId) { success } }';
 
 describe('Linear GraphQL API', () => {
@@ -98,6 +107,69 @@ describe('Linear GraphQL API', () => {
 			'Backlog',
 		]);
 		expect(nodes[0]).toMatchObject({ type: 'canceled', position: 4, team: { key: 'ENG' } });
+	});
+
+	it('lists the labels of the workspace for the Labels setting, with the fields that the node asks for', async () => {
+		const list = await gql(LABELS, { first: 250, after: null });
+
+		expect(list?.statusCode).toBe(200);
+		expect(bodyOf(list).data).toEqual({
+			issueLabels: {
+				nodes: [{ id: expect.any(String), name: 'Bug' }],
+				pageInfo: { hasNextPage: false, endCursor: Buffer.from('c:1').toString('base64') },
+			},
+		});
+		const whole = await gql('{ issueLabels { nodes { name color updatedAt team { id name } } } }');
+		expect(bodyOf(whole).data?.issueLabels.nodes).toEqual([
+			{ name: 'Bug', color: '#eb5757', updatedAt: '2026-09-30T07:00:00.000Z', team: null },
+		]);
+		const ofTeam = await gql(
+			'query ($f: IssueLabelFilter) { issueLabels(filter: $f) { nodes { id } } }',
+			{ f: { team: { id: { eq: await teamId() } } } },
+		);
+		expect(bodyOf(ofTeam).data?.issueLabels.nodes).toEqual([]);
+	});
+
+	it('sets the labels of an issue, keeps them on another update, and removes them', async () => {
+		const labels = bodyOf(await gql(LABELS, { first: 250 })).data?.issueLabels.nodes as Array<{
+			id: string;
+		}>;
+		const bug = { id: labels[0].id, name: 'Bug', color: '#eb5757' };
+		const labelsOf = async () => bodyOf(await gql(GET_V2, { id: 'ENG-1' })).data?.issue.labels;
+
+		const created = await gql(CREATE_V2, {
+			input: { title: 'Labelled', teamId: await teamId(), labelIds: [bug.id, bug.id] },
+		});
+		expect(bodyOf(created).data?.issueCreate.issue).toMatchObject({
+			labels: { nodes: [bug] },
+		});
+
+		const renamed = await gql(UPDATE_V2, { id: 'ENG-1', input: { title: 'Renamed' } });
+		expect(bodyOf(renamed).data?.issueUpdate.issue).toMatchObject({
+			title: 'Renamed',
+			labels: { nodes: [bug] },
+		});
+		expect(await labelsOf()).toMatchObject({ nodes: [bug] });
+
+		await gql(UPDATE_V2, { id: 'ENG-1', input: { labelIds: [] } });
+		expect(await labelsOf()).toEqual({ nodes: [] });
+		await gql(UPDATE_V2, { id: 'ENG-1', input: { labelIds: [bug.id] } });
+		expect(await labelsOf()).toMatchObject({ nodes: [bug] });
+	});
+
+	it('refuses an unknown label, and changes nothing', async () => {
+		const team = await teamId();
+		const input = { title: 'Labelled', teamId: team, labelIds: ['nope'] };
+		const refused = await gql(CREATE_V2, { input });
+		expect(bodyOf(refused).errors?.[0]?.message).toBe('Entity not found: IssueLabel');
+		expect(bodyOf(await gql(ISSUES, { first: 1 })).data?.issues.nodes).toEqual([]);
+
+		await gql(CREATE_V2, { input: { title: 'Stays', teamId: team } });
+		const update = await gql(UPDATE_V2, { id: 'ENG-1', input: { title: 'x', labelIds: ['nope'] } });
+		expect(bodyOf(update).errors?.[0]?.message).toBe('Entity not found: IssueLabel');
+		expect(bodyOf(await gql(GET_V2, { id: 'ENG-1' })).data?.issue).toMatchObject({
+			title: 'Stays',
+		});
 	});
 
 	it('creates, reads, updates, lists, comments on and deletes an issue as the node does', async () => {

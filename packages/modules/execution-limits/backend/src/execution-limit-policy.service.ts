@@ -14,6 +14,7 @@ import type {
 	Page,
 	PageRequest,
 	SharedPolicyInput,
+	SharedPolicyRequest,
 	SharedPolicyWithProjectCount,
 } from './execution-limits.types';
 
@@ -35,7 +36,7 @@ export class ExecutionLimitPolicyService {
 
 	/** The maximum cannot be above the instance limit. The name must be free. */
 	async createPolicy(
-		values: SharedPolicyInput,
+		values: SharedPolicyRequest,
 		actor: LimitWriteActor,
 	): Promise<SharedPolicyWithProjectCount> {
 		const validValues = toValidPolicyInput(values);
@@ -57,13 +58,14 @@ export class ExecutionLimitPolicyService {
 	 */
 	async updatePolicy(
 		policyId: string,
-		changes: Partial<SharedPolicyInput>,
+		changes: Partial<SharedPolicyRequest>,
 		actor: LimitWriteActor,
 	): Promise<SharedPolicyWithProjectCount> {
 		return await this.writer.commit(actor, async (ctx, instance) => {
 			const current = await this.getPolicyOrFail(policyId, ctx);
 			const next = toValidPolicyInput({
 				name: changes.name ?? current.name,
+				description: changes.description === undefined ? current.description : changes.description,
 				periodUnit: changes.periodUnit ?? current.periodUnit,
 				maxExecutions:
 					changes.maxExecutions === undefined ? current.maxExecutions : changes.maxExecutions,
@@ -91,15 +93,18 @@ export class ExecutionLimitPolicyService {
 		});
 	}
 
-	/** Makes a policy with the same period and maximum and a new name. It has no projects. */
+	/**
+	 * Makes a policy with the same description, period and maximum and a new name. It has no
+	 * projects.
+	 */
 	async duplicatePolicy(
 		policyId: string,
 		name: string,
 		actor: LimitWriteActor,
 	): Promise<SharedPolicyWithProjectCount> {
 		return await this.writer.commit(actor, async (ctx, instance) => {
-			const { periodUnit, maxExecutions } = await this.getPolicyOrFail(policyId, ctx);
-			const values = toValidPolicyInput({ name, periodUnit, maxExecutions });
+			const { description, periodUnit, maxExecutions } = await this.getPolicyOrFail(policyId, ctx);
+			const values = toValidPolicyInput({ name, description, periodUnit, maxExecutions });
 			const policy = await this.insertPolicy(values, instance, ctx);
 
 			return {

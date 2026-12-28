@@ -1,6 +1,6 @@
 {
   "name": "@n8n/backend-module-code-sandbox",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -54,6 +54,7 @@
     "@n8n/vitest-config": "workspace:*",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
+    "prom-client": "catalog:",
     "typescript": "catalog:typescript",
     "vitest": "catalog:",
     "vitest-mock-extended": "catalog:",

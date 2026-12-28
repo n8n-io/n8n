@@ -46,13 +46,36 @@ describe('ExecutionLimitPolicyRepository', () => {
 		const id = randomUUID();
 
 		await repository.insertSharedPolicy(
-			{ id, name: 'Free tier', periodUnit: 'day', maxExecutions: 25 },
+			{
+				id,
+				name: 'Free tier',
+				description: 'For small teams',
+				periodUnit: 'day',
+				maxExecutions: 25,
+			},
 			{},
 		);
 
-		const expected = { id, name: 'Free tier', periodUnit: 'day', maxExecutions: 25 };
+		const expected = {
+			id,
+			name: 'Free tier',
+			description: 'For small teams',
+			periodUnit: 'day',
+			maxExecutions: 25,
+		};
 		expect(await repository.findSharedPolicy(id, {})).toEqual(expected);
 		expect(await repository.isPolicyNameUsed('Free tier', {})).toBe(true);
+	});
+
+	it('stores and reads a null description', async () => {
+		const id = randomUUID();
+
+		await repository.insertSharedPolicy(
+			{ id, name: 'No text', description: null, periodUnit: 'day', maxExecutions: 25 },
+			{},
+		);
+
+		expect((await repository.findSharedPolicy(id, {}))?.description).toBeNull();
 	});
 
 	it('returns null for a policy that does not exist', async () => {
@@ -60,9 +83,14 @@ describe('ExecutionLimitPolicyRepository', () => {
 		expect(await repository.isPolicyNameUsed('Unknown', {})).toBe(false);
 	});
 
-	it('updates the name, the period and the maximum of a shared policy', async () => {
-		const id = await insertPolicy({ name: 'Old', maxExecutions: 10 });
-		const next = { name: 'New', periodUnit: 'week' as const, maxExecutions: null };
+	it('updates the name, the description, the period and the maximum of a shared policy', async () => {
+		const id = await insertPolicy({ name: 'Old', description: 'Old text', maxExecutions: 10 });
+		const next = {
+			name: 'New',
+			description: null,
+			periodUnit: 'week' as const,
+			maxExecutions: null,
+		};
 
 		await repository.updateSharedPolicy(id, next, {});
 
@@ -105,7 +133,7 @@ describe('ExecutionLimitPolicyRepository', () => {
 
 		await repository.updateSharedPolicy(
 			id,
-			{ name: 'Named', periodUnit: 'day', maxExecutions: 1 },
+			{ name: 'Named', description: null, periodUnit: 'day', maxExecutions: 1 },
 			{},
 		);
 		await repository.deleteSharedPolicies([id], {});
@@ -163,7 +191,7 @@ describe('ExecutionLimitPolicyRepository', () => {
 
 		it('counts the projects of each policy as a number', async () => {
 			const [alpha, bravo] = [
-				await insertPolicy({ name: 'Alpha' }),
+				await insertPolicy({ name: 'Alpha', description: 'First policy' }),
 				await insertPolicy({ name: 'Bravo' }),
 			];
 			const [one, two, three] = [
@@ -184,6 +212,7 @@ describe('ExecutionLimitPolicyRepository', () => {
 				{
 					id: alpha,
 					name: 'Alpha',
+					description: 'First policy',
 					periodUnit: 'month',
 					maxExecutions: 100,
 					projectCount: 2,
@@ -192,6 +221,7 @@ describe('ExecutionLimitPolicyRepository', () => {
 				{
 					id: bravo,
 					name: 'Bravo',
+					description: null,
 					periodUnit: 'month',
 					maxExecutions: 100,
 					projectCount: 1,
@@ -261,13 +291,19 @@ describe('ExecutionLimitPolicyRepository', () => {
 
 	describe('findSharedPolicyWithProjectCount', () => {
 		it('finds a policy with its project count', async () => {
-			const id = await insertPolicy({ name: 'Alpha', periodUnit: 'day', maxExecutions: null });
+			const id = await insertPolicy({
+				name: 'Alpha',
+				description: 'First policy',
+				periodUnit: 'day',
+				maxExecutions: null,
+			});
 			const project = await createTeamProject();
 			await assignPolicyToProject(id, project.id);
 
 			expect(await repository.findSharedPolicyWithProjectCount(id, {})).toEqual({
 				id,
 				name: 'Alpha',
+				description: 'First policy',
 				periodUnit: 'day',
 				maxExecutions: null,
 				projectCount: 1,

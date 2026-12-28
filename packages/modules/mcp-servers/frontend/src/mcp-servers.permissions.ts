@@ -33,6 +33,12 @@ export function getMcpServerPermissions(projectId: string) {
 		canPublish: writable && Boolean(mcpServer?.publish),
 		canCreateWorkflow: writable && Boolean(resources.workflow?.create),
 		canCreateAgent: writable && Boolean(resources.agent?.create),
+		canAddWorkflows:
+			writable &&
+			Boolean(mcpServer?.update) &&
+			Boolean(resources.workflow?.list) &&
+			Boolean(resources.workflow?.read) &&
+			Boolean(resources.workflow?.execute),
 		canAddAgents:
 			writable &&
 			Boolean(mcpServer?.update) &&

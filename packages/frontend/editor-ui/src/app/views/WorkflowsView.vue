@@ -2082,6 +2082,7 @@ const onFolderTransferred = async (payload: WorkflowListEventMap['folder-transfe
 		} else {
 			await refreshWorkflows();
 
+			if (payload.skipToast) return;
 			if (payload.destination.canAccess) {
 				toast.showToast({
 					title: i18n.baseText('folders.move.success.title'),
@@ -2151,6 +2152,7 @@ const onWorkflowTransferred = async (payload: WorkflowListEventMap['workflow-tra
 	try {
 		await refreshWorkflows();
 
+		if (payload.skipToast) return;
 		if (payload.destination.canAccess) {
 			toast.showToast({
 				title: i18n.baseText('folders.move.workflow.success.title'),

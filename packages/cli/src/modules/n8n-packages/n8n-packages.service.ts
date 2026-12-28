@@ -79,11 +79,7 @@ import {
 	type ResolvedImportRequest,
 } from './n8n-packages.types';
 import { compactRequirements } from './spec/compact-requirements';
-import {
-	EXTENDED_FORMAT_VERSION,
-	FORMAT_VERSION,
-	SKILL_SNAPSHOT_FORMAT_VERSION,
-} from './spec/constants';
+import { FORMAT_VERSION } from './spec/constants';
 import {
 	packageManifestSchema,
 	type ManifestEntry,
@@ -229,13 +225,18 @@ export class N8nPackagesService {
 		request: ExportPackageRequest,
 		writer: PackageWriter,
 	): Promise<ExportPackageSummary & { manifest: PackageManifest }> {
-		const { manifest, counts } = await this.writeExport(writer, request);
+		const { manifest, counts } = await this.writeExport(
+			writer,
+			request,
+			request.allowCredentialValueTransfer,
+		);
 		return { manifest, counts };
 	}
 
 	private async writeExport(
 		writer: PackageWriter,
 		request: ExportPackageRequest,
+		allowCredentialValueTransfer = false,
 	): Promise<WrittenExport> {
 		const dependencyPolicy = request.dependencyPolicy ?? ExportDependencyPolicy.Fail;
 		const isReferenceOnly = dependencyPolicy === ExportDependencyPolicy.ReferenceOnly;
@@ -249,9 +250,6 @@ export class N8nPackagesService {
 		const selectedSkillIds = [...new Set(request.skillIds ?? [])];
 		if (request.includeSkills && !request.projectIds?.length) {
 			throw new BadRequestError('includeSkills requires at least one project ID.');
-		}
-		if (request.includeSkillAvailability && !isAgentSkillPromotionsEnabled()) {
-			throw new BadRequestError('includeSkillAvailability is not available on this instance.');
 		}
 		const exportProjectSkills = request.includeSkills && request.projectIds?.length;
 		const hasSkillSelection = selectedSkillIds.length > 0 || Boolean(exportProjectSkills);
@@ -408,6 +406,7 @@ export class N8nPackagesService {
 			requirements: requirements.credentials,
 			writer,
 			credentialExportPolicy,
+			allowCredentialValueTransfer,
 			// Routes project-owned credentials into their project namespace; others stay top-level.
 			projectTargetsById,
 			additionalCredentialIds: request.projectCredentialIds,
@@ -459,14 +458,9 @@ export class N8nPackagesService {
 		);
 		let skillEntries: ManifestEntry[] = [];
 		let snapshotIds = new Map<string, string>();
-		let withSkillSnapshots = false;
 		if (hasSkillSelection || agentExportResult?.agents.length) {
 			const { SkillExporter } = await import('./entities/skill/skill.exporter.js');
-			({
-				entries: skillEntries,
-				snapshotIds,
-				withSnapshots: withSkillSnapshots,
-			} = await Container.get(SkillExporter).export({
+			({ entries: skillEntries, snapshotIds } = await Container.get(SkillExporter).export({
 				user: request.user,
 				writer,
 				skillIds: selectedSkillIds,
@@ -475,18 +469,13 @@ export class N8nPackagesService {
 					skills: content.config?.skills ?? [],
 				})),
 				projectTargetsById,
-				includeAvailability: request.includeSkillAvailability,
 			}));
 		}
 		const agentEntries = agentExportResult
 			? await this.agentSelectionExporter.write(agentExportResult, writer, snapshotIds)
 			: [];
 		const written = {
-			packageFormatVersion: withSkillSnapshots
-				? SKILL_SNAPSHOT_FORMAT_VERSION
-				: preferencesIncluded || hasSkillSelection
-					? EXTENDED_FORMAT_VERSION
-					: FORMAT_VERSION,
+			packageFormatVersion: FORMAT_VERSION,
 			...(preferencesIncluded ? { preferences: preferenceEntries } : {}),
 			sourceN8nVersion: getN8nVersion(),
 			sourceId: this.instanceSettings.instanceId,
@@ -852,6 +841,7 @@ export class N8nPackagesService {
 			credentialConflictPolicy:
 				request.credentialConflictPolicy ?? CredentialConflictPolicy.KeepExisting,
 			layoutConflictPolicy: request.layoutConflictPolicy ?? LayoutConflictPolicy.Fail,
+			allowCredentialValueTransfer: request.allowCredentialValueTransfer,
 			...(request.credentialPersonalRoute !== undefined
 				? { credentialPersonalRoute: request.credentialPersonalRoute }
 				: {}),
