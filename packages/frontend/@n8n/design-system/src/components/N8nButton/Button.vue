@@ -239,7 +239,7 @@ const disabledActivationListeners = computed(() =>
 
 	&.medium {
 		--button--height: var(--height--md);
-		--button--padding: 0 calc(var(--spacing--xs) + 2px);
+		--button--padding: 0 calc(var(--spacing--xs) + 1px);
 		--button--radius: var(--radius--xs);
 		--button--font-size: var(--font-size--sm);
 	}
