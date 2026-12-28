@@ -90,6 +90,15 @@ export function policedNodeBaseName(nodeTypes: NodeTypes, name: string): string 
 	return TOOL_NODE_BASE_TYPES.get(name) ?? nodeTypes.resolveBaseName(name).baseName;
 }
 
+/**
+ * The tool nodes in `TOOL_NODE_BASE_TYPES` that follow `name`. A `name` rule for `name` also
+ * matches them, and they can be in another package. A generated tool variant is always in the
+ * package of its base node, so it does not need this.
+ */
+export function toolNodesFollowing(name: string): string[] {
+	return [...TOOL_NODE_BASE_TYPES].filter(([, base]) => base === name).map(([tool]) => tool);
+}
+
 export function policedTypeFor(
 	kind: string,
 	nodeTypes: NodeTypes,

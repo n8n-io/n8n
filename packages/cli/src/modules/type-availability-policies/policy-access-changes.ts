@@ -1,6 +1,7 @@
 import type { TypeAccessChange } from '@n8n/api-types';
 import { UnexpectedError } from '@n8n/errors';
 
+import { toolNodesFollowing } from './package-resolver';
 import {
 	evaluateComposedType,
 	evaluateRules,
@@ -111,7 +112,11 @@ function placeFewestRules(
 		}
 
 		const withoutRules = withoutNameRules(working, typeName, resolvers.policedType);
-		const reached = access === 'inherit' || verdictOf(withoutRules, typeName) === access;
+		const reached =
+			access === 'inherit' ||
+			withFollowingToolNodes(working, typeName, resolvers).every(
+				(name) => verdictOf(withoutRules, name) === access,
+			);
 		working = reached ? withoutRules : withNameRule(working, typeName, access, resolvers);
 	}
 
@@ -124,6 +129,26 @@ function placeFewestRules(
 	}
 
 	return working;
+}
+
+/**
+ * `typeName` and the tool nodes in `TOOL_NODE_BASE_TYPES` that the rule of `typeName` decides now.
+ * Such a tool node can be in another package, so without the `name` rules for `typeName` a
+ * package rule can decide it. Removing the rules is correct only when they all get the access.
+ */
+function withFollowingToolNodes(
+	rules: readonly PolicyRule[],
+	typeName: string,
+	resolvers: PlacementResolvers,
+): string[] {
+	const decidingIndex = (name: string) =>
+		firstMatchIndex(rules, resolvers.policedType(name), resolvers.resolvePackage);
+	const typeIndex = decidingIndex(typeName);
+
+	return [
+		typeName,
+		...toolNodesFollowing(typeName).filter((tool) => decidingIndex(tool) === typeIndex),
+	];
 }
 
 /** A tool variant can follow the rule of its base, so its change is decided after the base. */

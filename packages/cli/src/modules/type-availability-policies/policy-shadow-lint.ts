@@ -1,5 +1,4 @@
-import { TOOL_NODE_BASE_TYPES } from 'n8n-workflow';
-
+import { toolNodesFollowing } from './package-resolver';
 import {
 	nodeTypePackageResolver,
 	type PackageResolver,
@@ -45,15 +44,6 @@ function resolvePackageOrUndefined(
 ): FirstOccurrence | undefined {
 	const packageName = resolvePackage(typeName);
 	return packageName === null ? undefined : firstByPackage.get(packageName);
-}
-
-/**
- * The tool nodes in `TOOL_NODE_BASE_TYPES` that follow `name`. A `name` rule for `name` also
- * matches them, and they can be in another package. A generated tool variant is always in the
- * package of its base node, so it does not need this.
- */
-function toolNodesFollowing(name: string): string[] {
-	return [...TOOL_NODE_BASE_TYPES].filter(([, base]) => base === name).map(([tool]) => tool);
 }
 
 /**

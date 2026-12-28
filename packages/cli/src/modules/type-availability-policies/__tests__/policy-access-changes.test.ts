@@ -368,6 +368,55 @@ describe('applyAccessChanges', () => {
 			},
 		);
 
+		it.each<PolicyAction>(['allow', 'deny'])(
+			'%s on Code keeps Code Tool with Code when a LangChain package rule is after the Code rule',
+			(access) => {
+				const other = access === 'allow' ? 'deny' : 'allow';
+				// The Code rule decides Code Tool. Without it, the package rule decides Code Tool.
+				const before = [
+					rule('code', other, { kind: 'name', value: CODE }),
+					rule('langchain', other, { kind: 'package', value: '@n8n/n8n-nodes-langchain' }),
+				];
+
+				const after = applyAccessChanges(
+					instanceOf(before, access),
+					[{ type: CODE, access }],
+					nodeResolvers(),
+				);
+
+				expect(accessOf(after, CODE, access)).toBe(access);
+				expect(accessOf(after, CODE_TOOL_LANGCHAIN_NODE_TYPE, access)).toBe(access);
+			},
+		);
+
+		it('deny on Code also denies Code Tool, which a package rule for Code does not decide', () => {
+			const before = [rule('allow-base', 'allow', { kind: 'package', value: 'n8n-nodes-base' })];
+
+			const after = applyAccessChanges(
+				instanceOf(before),
+				[{ type: CODE, access: 'deny' }],
+				nodeResolvers(),
+			);
+
+			expect(accessOf(after, CODE)).toBe('deny');
+			expect(accessOf(after, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('deny');
+		});
+
+		it('removes the Code rule when Code Tool has a deciding rule of its own', () => {
+			const before = [
+				rule('deny-code-tool', 'deny', { kind: 'name', value: CODE_TOOL_LANGCHAIN_NODE_TYPE }),
+				rule('deny-code', 'deny', { kind: 'name', value: CODE }),
+			];
+
+			const after = applyAccessChanges(
+				instanceOf(before),
+				[{ type: CODE, access: 'allow' }],
+				nodeResolvers(),
+			);
+
+			expect(after.map((r) => r.id)).toEqual(['deny-code-tool']);
+		});
+
 		it.each([
 			[
 				[
@@ -671,6 +720,26 @@ describe('applyProjectAccessChanges', () => {
 				expect(composedOf(delegateGmail, after, GMAIL_HITL_TOOL)).toBe('deny');
 			},
 		);
+
+		it('deny of Code also denies Code Tool when a LangChain package rule is after the Code rule', () => {
+			const delegateCode = scopeOf([
+				rule('delegate-code', 'delegate', { kind: 'name', value: CODE }),
+			]);
+			const before = [
+				rule('allow-code', 'allow', { kind: 'name', value: CODE }),
+				rule('allow-langchain', 'allow', { kind: 'package', value: '@n8n/n8n-nodes-langchain' }),
+			];
+
+			const after = applyProjectAccessChanges(
+				projectOf(before, 'deny'),
+				delegateCode,
+				[{ type: CODE, access: 'deny' }],
+				nodeResolvers(),
+			);
+
+			expect(composedOf(delegateCode, after, CODE)).toBe('deny');
+			expect(composedOf(delegateCode, after, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('deny');
+		});
 	});
 
 	describe('credential extends rules', () => {

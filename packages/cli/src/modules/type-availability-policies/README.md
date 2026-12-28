@@ -508,10 +508,14 @@ server decision. `policy-access-changes.ts` places the rules:
 
 - `allow`, `deny` and `delegate` give the type that access with the fewest rules. The write
   first removes the `name` rules for the type, as `inherit` does. When the remaining rules give
-  the requested access, it places no rule. Otherwise it writes a `name` rule at the position of
-  the rule that decides the type today, or at the end when the default action decides. No
-  earlier rule matches the type, so the new rule decides it and is never shadowed. Every other
-  type keeps its access. A tool variant that followed its base follows the new rule.
+  the requested access to the type and to each tool variant that followed it, it places no rule.
+  Otherwise it writes a `name` rule at the position of the rule that decides the type today, or
+  at the end when the default action decides. No earlier rule matches the type, so the new rule
+  decides it and is never shadowed. A tool variant that followed its base follows the new rule.
+  A tool node in `TOOL_NODE_BASE_TYPES` can also change when it had a different deciding rule,
+  because the new `name` rule matches it and a `package` rule for its base node does not. For
+  example, under an `allow` rule for package `n8n-nodes-base`, `deny` on Code also denies Code
+  Tool. Every other type keeps its access.
   Thus an instance `name` rule does not stay when a `package` or `extends` rule gives the same
   access. A later change to that broader rule then moves the type too.
 - `inherit` removes the `name` rules for the type. It also removes a `name` rule for a tool
