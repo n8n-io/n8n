@@ -8,6 +8,7 @@ import AgentImproveSection from '@/features/agents/components/AgentImproveSectio
 import type { AgentJsonConfig } from '@/features/agents/types';
 import AgentImproveLanding from '@/features/agents/components/improve/AgentImproveLanding.vue';
 import { FIXTURE_NOW, FIXTURE_SUGGESTION } from '@/features/agents/utils/improveFixtures';
+import { useAgentRunSidePane } from '@/features/agents/composables/useAgentRunSidePane';
 import { DEMO_CANDIDATES } from '@/features/agents/utils/improveRunSamples';
 
 const state = vi.hoisted(() => ({
@@ -201,11 +202,30 @@ describe('AgentImproveSection', () => {
 		);
 		expect(wrapper.find(testId('agent-improve-note')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-add-row')).exists()).toBe(true);
-		// The selected suggestion shows one card per example.
-		expect(
-			suggestion.get(testId('agent-improve-model-examples')).findAll('[data-test-id^="agent-run-tile"]').length,
-		).toBeGreaterThan(0);
+		// The cards of the examples are on the page of the model, not in the table.
+		expect(wrapper.find(testId('agent-improve-model-examples')).exists()).toBe(false);
 		expect(wrapper.text()).not.toContain('gpt-4o-mini');
+	});
+
+	it('opens the page of the suggestion in the demo, and a test in the test pane', async () => {
+		const wrapper = await mountSection({ query: { improveDemo: 'suggestion' } });
+
+		wrapper.findComponent(AgentImproveLanding).vm.$emit('open', 'suggestion');
+		await flushPromises();
+
+		const page = wrapper.get(testId('agent-improve-model-page'));
+		expect(page.text()).toContain(FIXTURE_SUGGESTION?.name);
+		const cards = page.findAll('[data-test-id^="agent-improve-example-"]');
+		expect(cards.length).toBeGreaterThan(0);
+
+		await cards[0].trigger('click');
+		expect(useAgentRunSidePane().openRun.value?.demoTile?.id).toBe(
+			cards[0].attributes('data-test-id')?.replace('agent-improve-example-', ''),
+		);
+
+		await wrapper.get(testId('agent-improve-model-page-back')).trigger('click');
+		expect(wrapper.find(testId('agent-improve-model-page')).exists()).toBe(false);
+		expect(useAgentRunSidePane().openRun.value).toBeNull();
 	});
 
 	it('shows the note that all is good in the good demo', async () => {
@@ -479,7 +499,6 @@ describe('AgentImproveSection', () => {
 		expect(state.openModalWithData).not.toHaveBeenCalled();
 		const row = () => wrapper.get(testId(`agent-improve-model-demo:${candidate.modelKey}`));
 		expect(row().find(testId('agent-improve-model-running')).exists()).toBe(true);
-		expect(row().find(testId('agent-improve-model-examples')).exists()).toBe(true);
 
 		// The clock of a card ticks while it runs, so run a fixed time, not every timer.
 		await vi.advanceTimersByTimeAsync(120_000);

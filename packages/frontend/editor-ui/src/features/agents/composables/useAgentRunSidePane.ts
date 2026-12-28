@@ -1,9 +1,16 @@
 import { ref } from 'vue';
 
-/** A stored session to read in the side test pane, with the title its header shows. */
+import type { ImproveExampleTile } from '@/features/agents/components/improve/AgentImproveModelPage.vue';
+
+/**
+ * A test to read in the side test pane, with the title its header shows: a stored session, or a
+ * design demo card that has no session.
+ */
 export interface AgentRunSidePaneRun {
-	threadId: string;
+	threadId?: string;
 	title: string;
+	/** Design demo only: the card to show in place of a stored session. */
+	demoTile?: ImproveExampleTile;
 }
 
 // One pane per builder: module state, so the page that opens a run and the view that hosts the

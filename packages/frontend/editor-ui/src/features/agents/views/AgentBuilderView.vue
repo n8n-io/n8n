@@ -4105,6 +4105,7 @@ useKeybindings({
 							:agent-id="agentId"
 							:thread-id="sidePane.openRun.value.threadId"
 							:title="sidePane.openRun.value.title"
+							:demo-tile="sidePane.openRun.value.demoTile"
 							:agent-name="localConfig?.name || agentName"
 							@close="closeRunSidePane"
 						/>

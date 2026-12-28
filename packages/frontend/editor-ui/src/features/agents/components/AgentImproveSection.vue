@@ -26,13 +26,15 @@ import type { ModelAggregate, ModelComparisonSummary } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { N8nButton, N8nEmptyState, N8nLoading2 } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { useUIStore } from '@/app/stores/ui.store';
 import { useAgentComparisonsStore } from '@/features/agents/agentComparisons.store';
 import AgentModelComparisonReport from '@/features/agents/components/AgentModelComparisonReport.vue';
+import { OPEN_AGENT_PREVIEW_KEY } from '@/features/agents/components/agentBuilderInjectionKeys';
 import AgentImproveLanding from '@/features/agents/components/improve/AgentImproveLanding.vue';
+import AgentImproveModelPage from '@/features/agents/components/improve/AgentImproveModelPage.vue';
 import type {
 	AddModelOption,
 	ModelTableRow,
@@ -42,6 +44,7 @@ import {
 	isPermanentError,
 	useComparisonPolling,
 } from '@/features/agents/composables/useComparisonPolling';
+import { useAgentRunSidePane } from '@/features/agents/composables/useAgentRunSidePane';
 import { useModelCatalog } from '@/features/agents/composables/useModelCatalog';
 import {
 	AGENT_MODEL_COMPARISON_MODAL_KEY,
@@ -808,15 +811,58 @@ function addDemoModel(modelKey?: string) {
 watch(demo, () => {
 	demoAdded.value = [];
 	demoRuns.clear();
+	closePage();
 });
 
-/** The cards of a row: while it runs, and when it is the selected row. */
-function examplesFor(rowId: string) {
-	if (!demo.value) return undefined;
-	const added = demoAdded.value.find((item) => item.id === rowId);
-	if (!added?.running && rowId !== shownSelectedId.value) return undefined;
-	return demoRuns.tilesFor(rowId);
+// ---------------------------------------------------------------------------
+// The page of one model: its tests as cards. A card opens in the test pane.
+// ---------------------------------------------------------------------------
+
+const sidePane = useAgentRunSidePane();
+const agentPreview = inject(OPEN_AGENT_PREVIEW_KEY, undefined);
+
+/** The row whose page is open. Demo only: real rows open their comparison report. */
+const pageRowId = ref<string | null>(null);
+const pageRow = computed(() =>
+	pageRowId.value ? tableRows.value.find((row) => row.id === pageRowId.value) : undefined,
+);
+const pageExamples = computed(() =>
+	pageRowId.value ? (demoRuns.tilesFor(pageRowId.value) ?? []) : [],
+);
+const openExampleId = computed(() => {
+	const open = sidePane.openRun.value?.demoTile;
+	return open && pageExamples.value.some((tile) => tile.id === open.id) ? open.id : undefined;
+});
+
+function openPage(rowId: string) {
+	pageRowId.value = rowId;
+	selectedId.value = rowId;
 }
+
+function closePage() {
+	pageRowId.value = null;
+	sidePane.close();
+}
+
+function openExample(id: string) {
+	const tile = pageExamples.value.find((item) => item.id === id);
+	if (!tile) return;
+	sidePane.open({ title: tile.title, demoTile: tile });
+}
+
+async function testByHand() {
+	sidePane.close();
+	await agentPreview?.open();
+	// Design only: the test chat cannot run another model yet.
+	toast.showMessage({
+		type: 'info',
+		title: i18n.baseText('agentImprove.modelPage.testByHandDemo', {
+			interpolate: { model: pageRow.value?.model ?? pageRow.value?.label ?? '' },
+		}),
+	});
+}
+
+onBeforeUnmount(() => sidePane.close());
 
 
 /** Now. Its numbers are the base of every change in the table. */
@@ -855,7 +901,8 @@ const suggestionRows = computed<ModelTableRow[]>(() => {
 			cells,
 			wins: winners.value[SUGGESTION_ID],
 			summary: summaryOf(cells),
-			openable: false,
+			// Only the demo has the tests of the suggestion, for its page.
+			openable: Boolean(demo.value),
 			applied: activeApplied.value?.rowId === SUGGESTION_ID,
 		},
 	];
@@ -872,6 +919,7 @@ const demoAddedRows = computed<ModelTableRow[]>(() =>
 			cells,
 			wins: added.running ? undefined : winners.value[added.id],
 			summary: added.running ? undefined : summaryOf(cells),
+			openable: !added.running,
 			running: added.running
 				? i18n.baseText('agentImprove.models.runningExamples', {
 						interpolate: {
@@ -894,10 +942,7 @@ const tableRows = computed<ModelTableRow[]>(() =>
 		...nowRows.value,
 		...suggestionRows.value,
 		...(demo.value ? demoAddedRows.value : triedRows.value),
-	].map((row) => {
-		const examples = row.kind === 'model' ? examplesFor(row.id) : undefined;
-		return examples ? { ...row, examples } : row;
-	}),
+	],
 );
 
 /** The rows of the models you test, without the applied change. */
@@ -970,6 +1015,10 @@ watch(
 );
 
 function onOpen(rowId: string) {
+	if (demo.value) {
+		openPage(rowId);
+		return;
+	}
 	const tried = triedModels.value.find((model) => model.id === rowId);
 	if (tried && !tried.pending) {
 		openReport(tried.comparisonId);
@@ -1044,6 +1093,24 @@ function onUndo() {
 		@back="closeReport"
 	/>
 
+	<AgentImproveModelPage
+		v-else-if="demo && pageRow"
+		:row="pageRow"
+		:now-name="now?.name ?? ''"
+		:examples="pageExamples"
+		:open-example-id="openExampleId"
+		:can-apply="canEdit"
+		:can-test="canRun && Boolean(agentPreview)"
+		:test-disabled-reason="
+			agentPreview?.canOpen.value ? undefined : i18n.baseText('agentImprove.modelPage.testBlocked')
+		"
+		@back="closePage"
+		@open-example="openExample"
+		@apply="onApply(pageRow.id)"
+		@undo="onUndo"
+		@test-by-hand="testByHand"
+	/>
+
 	<!-- A design demo: fixture data only. Apply to draft changes only this page, not the draft. -->
 	<AgentImproveLanding
 		v-else-if="demo"
@@ -1056,6 +1123,7 @@ function onUndo() {
 		:add-options="demoAddOptions"
 		data-demo="true"
 		@select="selectedId = $event"
+		@open="onOpen"
 		@apply="onApply"
 		@undo="onUndo"
 		@try-model="addDemoModel"

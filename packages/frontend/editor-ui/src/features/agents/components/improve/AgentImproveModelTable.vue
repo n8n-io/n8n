@@ -14,8 +14,7 @@
  * (`tone: 'suggestion'`). Another selected row takes a light grey tint. A row applied to the draft
  * keeps its second line, with Undo.
  *
- * A row with `examples` shows one card per example under its second line: the simulated user,
- * and now next to the model of the row. A row that runs shows its cards as they play.
+ * View details opens the page of the model, with one card per example.
  */
 import {
 	N8nButton,
@@ -27,11 +26,6 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
-import AgentRunTile from '@/features/agents/components/runs/AgentRunTile.vue';
-import type {
-	AgentRunLineData,
-	AgentRunPhase,
-} from '@/features/agents/components/runs/agentRunTile.types';
 import { formatPointsChange } from '@/features/agents/utils/comparison-format';
 import {
 	formatChatCost,
@@ -41,16 +35,6 @@ import {
 	type LandingValue,
 	type ModelCell,
 } from '@/features/agents/utils/improve-landing';
-
-/** One example of a row, as a run card. */
-export interface ImproveExampleTile {
-	id: string;
-	title: string;
-	phase: AgentRunPhase;
-	lines: AgentRunLineData[];
-	focusLineId?: string;
-	startedAt?: number;
-}
 
 export interface AddModelOption {
 	value: string;
@@ -83,8 +67,6 @@ export interface ModelTableRow {
 	ended?: string;
 	/** The model is applied to the draft: the second line says so, with Undo. */
 	applied?: boolean;
-	/** The examples of the row as run cards, under its second line. */
-	examples?: ImproveExampleTile[];
 }
 
 const props = defineProps<{
@@ -124,11 +106,8 @@ const METRICS = [
 
 const selectable = (row: ModelTableRow) => row.kind === 'model' && !row.running;
 const isSelected = (row: ModelTableRow) => selectable(row) && row.id === props.selectedId;
-/** A row that runs with cards keeps them open, so you watch the run. */
-const runningWithCards = (row: ModelTableRow) => Boolean(row.running && row.examples?.length);
-const detailOpen = (row: ModelTableRow) =>
-	Boolean(row.applied) || isSelected(row) || runningWithCards(row);
-const hasDetail = (row: ModelTableRow) => selectable(row) || runningWithCards(row);
+const detailOpen = (row: ModelTableRow) => Boolean(row.applied) || isSelected(row);
+const hasDetail = (row: ModelTableRow) => selectable(row);
 
 const addItems = computed<Array<DropdownMenuItemProps<string>>>(() =>
 	(props.addOptions ?? []).map((option) => ({ id: option.value, label: option.label })),
@@ -379,23 +358,6 @@ const modelName = (row: ModelTableRow) => row.model ?? row.label;
 										</template>
 									</span>
 								</div>
-								<div
-									v-if="row.examples?.length"
-									:class="$style.examples"
-									data-test-id="agent-improve-model-examples"
-								>
-									<AgentRunTile
-										v-for="example in row.examples"
-										:key="example.id"
-										:title="example.title"
-										:phase="example.phase"
-										:lines="example.lines"
-										:focus-line-id="example.focusLineId"
-										:started-at="example.startedAt"
-										layout="columns"
-										density="compact"
-									/>
-								</div>
 							</div>
 						</div>
 					</div>
@@ -586,14 +548,6 @@ $tint: var(--assistant--color--highlight-1);
 	font-weight: var(--font-weight--medium);
 	line-height: var(--line-height--xl);
 	white-space: nowrap;
-}
-
-// The cards of the examples, under the second line of the row.
-.examples {
-	display: grid;
-	gap: var(--spacing--3xs);
-	padding: var(--spacing--2xs) var(--spacing--sm) var(--spacing--sm);
-	border-top: $row-line;
 }
 
 .addRow {

@@ -3,7 +3,10 @@
  * A stored session in the side test pane, in place of the test chat. Closing it brings the test
  * chat back as it was. The session shows read-only.
  *
- * The Quality tab is the only place that opens it, so the pane floats: inset from the page edges,
+ * The Improve tab opens it from the page of a model. A design demo card has no stored session, so
+ * the pane shows the card itself.
+ *
+ * The Quality tab opened it first, so the pane floats: inset from the page edges,
  * with the radius and the shadow of the floating panels. Its content keeps the inner padding of
  * the test pane.
  */
@@ -11,13 +14,17 @@ import { N8nIconButton, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
 import AgentSessionTimelinePanel from '@/features/agents/components/AgentSessionTimelinePanel.vue';
+import type { ImproveExampleTile } from '@/features/agents/components/improve/AgentImproveModelPage.vue';
+import AgentRunTile from '@/features/agents/components/runs/AgentRunTile.vue';
 
 defineProps<{
 	projectId: string;
 	agentId: string;
-	threadId: string;
+	threadId?: string;
 	title: string;
 	agentName?: string;
+	/** Design demo only: a card without a stored session. */
+	demoTile?: ImproveExampleTile;
 }>();
 
 const emit = defineEmits<{ close: [] }>();
@@ -46,12 +53,23 @@ const i18n = useI18n();
 			</header>
 			<div :class="$style.body">
 				<AgentSessionTimelinePanel
+					v-if="threadId"
 					:key="threadId"
 					:project-id="projectId"
 					:agent-id="agentId"
 					:thread-id="threadId"
 					:agent-name="agentName"
 				/>
+				<div v-else-if="demoTile" :class="$style.demo" data-test-id="agent-run-side-pane-demo">
+					<AgentRunTile
+						:title="demoTile.title"
+						:phase="demoTile.phase"
+						:lines="demoTile.lines"
+						:started-at="demoTile.startedAt"
+						layout="stack"
+						plain
+					/>
+				</div>
 			</div>
 		</aside>
 	</div>
@@ -109,5 +127,11 @@ const i18n = useI18n();
 	min-height: 0;
 	padding-inline: var(--spacing--sm);
 	overflow: hidden;
+}
+
+.demo {
+	height: 100%;
+	padding-block: var(--spacing--sm);
+	overflow-y: auto;
 }
 </style>

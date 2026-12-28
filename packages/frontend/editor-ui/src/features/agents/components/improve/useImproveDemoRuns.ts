@@ -5,7 +5,7 @@
  */
 import { onBeforeUnmount, shallowRef } from 'vue';
 
-import type { ImproveExampleTile } from '@/features/agents/components/improve/AgentImproveModelTable.vue';
+import type { ImproveExampleTile } from '@/features/agents/components/improve/AgentImproveModelPage.vue';
 import { useAgentRunTile } from '@/features/agents/components/runs/useAgentRunTile';
 import {
 	exampleScript,
