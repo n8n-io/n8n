@@ -87,6 +87,7 @@ test('checks the live published version, not a newer version that waits to be pu
 	await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
 		workflow.id,
 		liveVersionId,
+		null,
 	);
 
 	await command.run(['--json']);

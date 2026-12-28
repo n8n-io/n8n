@@ -1,16 +1,13 @@
 import {
 	createWorkflowWithHistory,
+	setPublishedVersionAsOwner,
 	mockInstance,
 	setActiveVersion,
 	testDb,
 } from '@n8n/backend-test-utils';
 import { SchedulerConfig, WorkflowsConfig } from '@n8n/config';
 import type { User, WorkflowEntity } from '@n8n/db';
-import {
-	ExecutionRepository,
-	PollerStateRepository,
-	WorkflowPublishedVersionRepository,
-} from '@n8n/db';
+import { ExecutionRepository, PollerStateRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { E2eTestPollingTrigger } from 'n8n-nodes-base/nodes/E2eTest/E2eTestPollingTrigger.node';
@@ -69,10 +66,7 @@ describe('refused poll cursor', () => {
 		await testDb.truncate(['PollerState', 'ExecutionEntity']);
 		workflow = await createWorkflowWithHistory({ active: true, nodes: [pollNode] }, owner);
 		await setActiveVersion(workflow.id, workflow.versionId);
-		await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
-			workflow.id,
-			workflow.versionId,
-		);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 		await Container.get(PollCursorService).resolveCursor(workflow.id, pollNode.id, STORED_CURSOR);
 	});
 
