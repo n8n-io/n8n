@@ -30,7 +30,6 @@ import {
 	WorkflowHistory,
 	WorkflowTagMapping,
 	WorkflowDependency,
-	type Folder,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 	User,
 	Project,
