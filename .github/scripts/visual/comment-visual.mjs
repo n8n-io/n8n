@@ -17,6 +17,7 @@ import {
 	ensureEnvVar,
 	findCommentByMarker,
 	getEventFromGithubEventPath,
+	getPullRequestById,
 	postOrUpdateComment,
 	updateCommentById,
 } from '../github-helpers.mjs';
@@ -162,6 +163,13 @@ export async function main() {
 	}
 	const runUrl = `${ensureEnvVar('GITHUB_SERVER_URL')}/${repository}/actions/runs/${ensureEnvVar('GITHUB_RUN_ID')}`;
 	const headSha = pr.head.sha;
+	const { head } = await getPullRequestById(pr.number);
+	if (head.sha !== headSha) {
+		appendStepSummary(
+			`The PR has a newer commit than ${headSha}, so this job does not change the comment.`,
+		);
+		return;
+	}
 
 	const counts = ['VISUAL_CHANGED', 'VISUAL_NEW', 'VISUAL_ERRORS'].map(ensureEnvVar);
 	if (counts.every((count) => count === '0')) {

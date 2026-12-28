@@ -10,6 +10,7 @@ import { RESULT_FILE } from './compare-visual.mjs';
 
 const REPO = 'n8n-io/n8n';
 const PR_NUMBER = 7;
+const HEAD_SHA = 'abc1234';
 const GITHUB_COMMENT_LIMIT = 65_536;
 const BUTTON = 'components/N8nButton/Button.stories.ts';
 const TOOLING_FILE = 'packages/frontend/@n8n/storybook/vitest.visual.config.ts';
@@ -33,7 +34,7 @@ const resultOf = (overrides = {}) => ({
 });
 
 /** An Octokit client that keeps the comments of one PR in memory. */
-function fakeOctokit(comments, { failWrites = false } = {}) {
+function fakeOctokit(comments, { failWrites = false, headSha = HEAD_SHA } = {}) {
 	const write = (apply) => async (params) => {
 		if (failWrites) throw new Error('Resource not accessible by integration');
 		return { data: apply(params) };
@@ -41,6 +42,7 @@ function fakeOctokit(comments, { failWrites = false } = {}) {
 	return {
 		paginate: async () => comments,
 		rest: {
+			pulls: { get: async () => ({ data: { head: { sha: headSha } } }) },
 			issues: {
 				listComments: () => {},
 				createComment: write(({ issue_number, body }) => {
@@ -68,7 +70,7 @@ describe('comment-visual', () => {
 			JSON.stringify({
 				pull_request: {
 					number: PR_NUMBER,
-					head: { sha: 'abc1234', repo: headRepo && { full_name: headRepo } },
+					head: { sha: HEAD_SHA, repo: headRepo && { full_name: headRepo } },
 				},
 			}),
 		);
@@ -168,6 +170,15 @@ describe('comment-visual', () => {
 	it('posts nothing on a PR that never had a difference', async () => {
 		await commentOn(resultOf());
 		assert.deepEqual(comments, []);
+	});
+
+	it('keeps the newer result when someone re-runs an older commit', async () => {
+		await commentOn(resultOf({ changed: [shot()] }));
+		const newest = comments[0].body;
+		for (const result of [resultOf(), resultOf({ new: [shot()] })]) {
+			await commentOn(result, { octokit: fakeOctokit(comments, { headSha: 'def5678' }) });
+		}
+		assert.deepEqual(comments, [{ id: 1, body: newest }]);
 	});
 
 	it('writes no comment for a fork PR, and says where the result is', async () => {

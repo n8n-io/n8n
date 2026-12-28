@@ -627,6 +627,7 @@ size of each difference. Each run edits the same comment.
   how many screenshots it leaves out. The job summary lists them all.
 - When the render stops before the comparison, or a push skips the check, the
   comment stays as it is. It names the commit that it describes.
+- A re-run for an older commit does not change the comment.
 - A fork PR gets no comment, because its token is read-only.
 
 **Fork PRs:** the `visual` filter has `forks: true`, so the check runs. On
