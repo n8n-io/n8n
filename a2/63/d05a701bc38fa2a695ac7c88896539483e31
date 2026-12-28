@@ -1,0 +1,59 @@
+packages/@n8n/module-cli/src/templates/frontend/oxlint.config.mts.template
+  s_c83d0cfd39a9ee::t_89a127459c32e3 1,4
+packages/@n8n/oxlint-config/package.json
+  s_c83d0cfd39a9ee::t_aeffecdcaf00d4 19-22
+packages/modules/api-keys/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_d3bf682135cdbc 1,4
+packages/modules/apps/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_0c2a5134582024 1,4
+packages/modules/engine-v2/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_bc9ba277abef38 1,4
+packages/modules/execution-limits/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_192550e1a57cb4 1,4
+packages/modules/html-display-mode/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_f1fa10746ba743 1,4
+packages/modules/inbox/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_1bf0ceb3a958e7 1,4
+packages/modules/insights/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_1c45618c05aab6 1,4
+packages/modules/instance-registry/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_68f6c431c8986a 1,4
+packages/modules/log-streaming.ee/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_ad4d354a239044 1,4
+packages/modules/mcp-servers/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_bcd180481cf8f4 1,4
+packages/modules/mcp/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_bd3caaed91344b 1,4
+packages/modules/model-usage/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_21f25d52f15402 1,4
+packages/modules/otel/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_50a0e76cc33055 1,4
+packages/modules/promotions/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_df7d6c5dfde9ff 1,4
+packages/modules/roles/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_dfa9dbc6730ac4 1,4
+packages/modules/self-healing/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_3cce680b13422d 1,4
+packages/modules/type-availability-policies/frontend/oxlint.config.mts
+  s_c83d0cfd39a9ee::t_fb2e4a2a860bd7 1,4
+packages/quality/policy/code-health/src/index.ts
+  s_c83d0cfd39a9ee::t_ab22a45533d32c 12,60,245
+packages/quality/policy/code-health/src/rules/lint-config-layering.rule.ts
+  s_c83d0cfd39a9ee::t_a6a61ac0015eba 21,163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a263d05a701bc38fa2a695ac7c88896539483e31",
+  "prompts": {},
+  "sessions": {
+    "s_c83d0cfd39a9ee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5c4dc5ca-a6cf-41a9-aef8-732242b7a4b1",
+        "model": "unknown"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

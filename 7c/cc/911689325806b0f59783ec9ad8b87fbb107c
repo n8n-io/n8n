@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/features/agents/newthing/a.ts
+  s_c83d0cfd39a9ee::t_7413aca45fc96b 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7ccc911689325806b0f59783ec9ad8b87fbb107c",
+  "prompts": {},
+  "sessions": {
+    "s_c83d0cfd39a9ee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5c4dc5ca-a6cf-41a9-aef8-732242b7a4b1",
+        "model": "unknown"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
