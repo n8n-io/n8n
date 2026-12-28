@@ -1484,6 +1484,15 @@ describe('AuthService', () => {
 		});
 	});
 
+	describe('getSessionExpiry', () => {
+		it('returns the date on which an issued session expires', () => {
+			const token = authService.issueJWT(person, false, browserId);
+			const req = mock<AuthenticatedRequest>({ cookies: { [AUTH_COOKIE_NAME]: token } });
+
+			expect(authService.getSessionExpiry(req)).toEqual(new Date('2024-02-08T01:23:45.000Z'));
+		});
+	});
+
 	describe('clearCookie', () => {
 		it('should clear the session cookie', () => {
 			const res = mock<Response>();
