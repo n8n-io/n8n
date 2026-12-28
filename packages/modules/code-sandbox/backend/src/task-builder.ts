@@ -83,12 +83,12 @@ function toTaskData(request: CodeTaskRequest): unknown {
 
 function selectTaskData(input: CodeTaskInput, analysis: CodeAnalysis) {
 	const { data, nodeMode } = input;
-	if (analysis.fallbackReason) return { data, selection: analysis.fallbackReason };
+	if (analysis.fallbackReason) return { data, fallbackReason: analysis.fallbackReason };
 
 	const names = new Set(analysis.neededNodeNames);
 	if (analysis.needs$prevNode) {
 		const previous = data.connectionInputSource?.main?.[0]?.previousNode;
-		if (!previous) return { data, selection: 'missing_source' as const };
+		if (!previous) return { data, fallbackReason: 'missing_source' as const };
 		names.add(previous);
 	}
 	function selectNodes<T>(entries: Record<string, T>) {
@@ -113,7 +113,7 @@ function selectTaskData(input: CodeTaskInput, analysis: CodeAnalysis) {
 		},
 		envProviderState: analysis.needs$env ? envProviderState : { ...envProviderState, env: {} },
 	};
-	return { data: selected, selection: 'selected' as const };
+	return { data: selected, fallbackReason: 'none' as const };
 }
 
 /** Build task.json with only the data the JavaScript task needs. */
@@ -143,13 +143,13 @@ export function buildTaskInput(
 	if (!parsed.ok) throw parsed.error;
 
 	const { chunk, code } = parsed.result;
-	const { data, selection } = selectTaskData(parsed.result, analyzeCode(code));
+	const { data, fallbackReason } = selectTaskData(parsed.result, analyzeCode(code));
 	const input: CodeTaskInput = chunk
 		? { ...parsed.result, data: { ...data, inputData: toChunkInputData(data.inputData, chunk) } }
 		: { ...parsed.result, data };
 
 	const tooLarge = (bytes?: number) => {
-		metrics?.recordInput({ selection, bytes, rejected: true });
+		metrics?.recordInput({ fallbackReason, bytes, rejected: true });
 		const size = bytes === undefined ? '' : ' (' + bytes.toLocaleString('en-US') + ' bytes)';
 		return new UserError(
 			`The input for node "${request.node.name}" exceeds the ${MAX_TASK_INPUT_BYTES / 1024 / 1024} MiB sandbox limit${size}. Reduce the input data or process fewer items at a time.`,
@@ -167,6 +167,6 @@ export function buildTaskInput(
 	// Do not allocate a second copy of an oversized payload.
 	const bytes = Buffer.byteLength(json);
 	if (bytes > MAX_TASK_INPUT_BYTES) throw tooLarge(bytes);
-	metrics?.recordInput({ selection, bytes, rejected: false });
+	metrics?.recordInput({ fallbackReason, bytes, rejected: false });
 	return Buffer.from(json);
 }

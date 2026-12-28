@@ -42,12 +42,13 @@ export class PrometheusCodeSandboxMetricsService implements PrometheusMetricsCol
 		});
 		const inputs = new promClient.Counter({
 			name: `${prefix}task_inputs_total`,
-			help: 'Task inputs by data selection and size limit rejection.',
-			labelNames: ['selection', 'rejected'],
+			help: 'Task inputs by fallback reason and size limit rejection.',
+			labelNames: ['fallback_reason', 'rejected'],
 		});
 		const inputBytes = new promClient.Histogram({
 			name: `${prefix}task_input_bytes`,
 			help: 'Serialized task input size in bytes before submission, including measured rejections.',
+			// Bucket limits: 1 KiB, 16 KiB, 256 KiB, 1 MiB, 4 MiB, 16 MiB, 32 MiB, 64 MiB.
 			buckets: [1024, 16384, 262144, 1048576, 4194304, 16777216, 33554432, 67108864],
 		});
 		const retries = new promClient.Histogram({
@@ -59,7 +60,10 @@ export class PrometheusCodeSandboxMetricsService implements PrometheusMetricsCol
 		this.eventService.on('code-sandbox-task-finished', (task) => {
 			tasks.inc({ outcome: task.outcome });
 			if (task.input) {
-				inputs.inc({ selection: task.input.selection, rejected: String(task.input.rejected) });
+				inputs.inc({
+					fallback_reason: task.input.fallbackReason,
+					rejected: String(task.input.rejected),
+				});
 				if (task.input.bytes !== undefined) inputBytes.observe(task.input.bytes);
 			}
 			if (task.outcome === 'user_error' || task.outcome === 'system_error') {

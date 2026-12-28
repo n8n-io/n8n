@@ -26,7 +26,7 @@ describe('PrometheusCodeSandboxMetricsService', () => {
 			durationMs: 1250,
 			phasesMs: { send: 250, wait: 0, run: 1000 },
 			retries: 2,
-			input: { selection: 'selected', bytes: 1024, rejected: false },
+			input: { fallbackReason: 'none', bytes: 1024, rejected: false },
 		});
 
 		const metrics = await promClient.register.metrics();
@@ -45,23 +45,22 @@ describe('PrometheusCodeSandboxMetricsService', () => {
 		expect(metrics).toContain('test_code_sandbox_task_input_bytes_count 1');
 		expect(metrics).toContain('test_code_sandbox_task_input_bytes_sum 1024');
 		expect(metrics).toContain(
-			'test_code_sandbox_task_inputs_total{selection="selected",rejected="false"} 1',
+			'test_code_sandbox_task_inputs_total{fallback_reason="none",rejected="false"} 1',
 		);
 	});
 
 	it('counts rejected inputs without a known size but does not report zero bytes', async () => {
-		service.init();
 		eventService.emit('code-sandbox-task-finished', {
 			outcome: 'user_error',
 			errorCode: 'user_error',
 			durationMs: 1,
 			phasesMs: {},
 			retries: 0,
-			input: { selection: 'parse_error', rejected: true },
+			input: { fallbackReason: 'parse_error', rejected: true },
 		});
 		const metrics = await promClient.register.metrics();
 		expect(metrics).toContain(
-			'test_code_sandbox_task_inputs_total{selection="parse_error",rejected="true"} 1',
+			'test_code_sandbox_task_inputs_total{fallback_reason="parse_error",rejected="true"} 1',
 		);
 		expect(metrics).toContain('test_code_sandbox_task_input_bytes_count 0');
 	});

@@ -219,7 +219,7 @@ describe('buildTaskInput', () => {
 			'The input for node "Code" exceeds the 64 MiB sandbox limit (67,108,865 bytes).',
 		);
 		expect(metrics.finish({ outcome: 'user_error', errorCode: 'user_error' }).input).toEqual({
-			selection: 'selected',
+			fallbackReason: 'none',
 			bytes: 67108865,
 			rejected: true,
 		});
@@ -233,7 +233,7 @@ describe('buildTaskInput', () => {
 		const content = buildTaskInput('task', request, metrics);
 		expect(content.length).toBeLessThan(4096);
 		expect(metrics.finish({ outcome: 'success' }).input).toEqual({
-			selection: 'selected',
+			fallbackReason: 'none',
 			bytes: content.length,
 			rejected: false,
 		});
@@ -252,7 +252,7 @@ describe('buildTaskInput', () => {
 		]);
 		expect(() => buildTaskInput('task', request, metrics)).toThrow('64 MiB sandbox limit');
 		expect(metrics.finish({ outcome: 'user_error', errorCode: 'user_error' }).input).toEqual({
-			selection: 'parse_error',
+			fallbackReason: 'parse_error',
 			rejected: true,
 		});
 	});

@@ -17,7 +17,7 @@ type Outcome =
 	| { outcome: 'user_error' | 'system_error'; errorCode: ErrorCode };
 
 interface TaskInputMetrics {
-	selection: NonNullable<CodeAnalysis['fallbackReason']> | 'missing_source' | 'selected';
+	fallbackReason: NonNullable<CodeAnalysis['fallbackReason']> | 'missing_source' | 'none';
 	bytes?: number;
 	rejected: boolean;
 }
