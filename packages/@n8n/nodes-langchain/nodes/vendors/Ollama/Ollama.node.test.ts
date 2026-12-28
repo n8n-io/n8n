@@ -1,3 +1,4 @@
+import { Container } from '@n8n/di';
 import type { IExecuteFunctions } from 'n8n-workflow';
 import { requestPath } from 'n8n-workflow';
 import type { MockInstance } from 'vitest';
@@ -18,6 +19,7 @@ describe('Ollama Node', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		vi.mocked(Container.get).mockReturnValue({ timeout: 3600000 });
 		apiRequestMock = vi.spyOn(transport, 'apiRequest');
 		getConnectedToolsMock = vi.spyOn(helpers, 'getConnectedTools');
 	});
@@ -77,6 +79,7 @@ describe('Ollama Node', () => {
 						num_predict: 1024,
 					},
 				},
+				timeout: 3600000,
 			});
 		});
 
@@ -285,6 +288,7 @@ describe('Ollama Node', () => {
 						stop: ['###', 'END', 'STOP'],
 					},
 				},
+				timeout: 3600000,
 			});
 		});
 
@@ -368,6 +372,7 @@ describe('Ollama Node', () => {
 						format: 'json',
 					},
 				},
+				timeout: 3600000,
 			});
 		});
 	});
@@ -435,6 +440,7 @@ describe('Ollama Node', () => {
 						num_predict: 512,
 					},
 				},
+				timeout: 3600000,
 			});
 		});
 
@@ -497,6 +503,7 @@ describe('Ollama Node', () => {
 					stream: false,
 					options: {},
 				},
+				timeout: 3600000,
 			});
 		});
 
@@ -561,6 +568,7 @@ describe('Ollama Node', () => {
 					stream: false,
 					options: {},
 				},
+				timeout: 3600000,
 			});
 		});
 
@@ -676,7 +684,69 @@ describe('Ollama Node', () => {
 						temperature: 0.1,
 					},
 				},
+				timeout: 3600000,
 			});
+		});
+	});
+
+	describe('Timeout', () => {
+		const chatResponse = (message: Partial<OllamaMessage>) =>
+			({
+				model: 'llama3.2:latest',
+				created_at: '2023-10-01T10:00:00Z',
+				message: { role: 'assistant', content: '', ...message },
+				done: true,
+			}) as OllamaChatResponse;
+
+		const sentTimeouts = () =>
+			apiRequestMock.mock.calls.map(([, , parameters]) => parameters?.timeout);
+
+		beforeEach(() => {
+			vi.mocked(Container.get).mockReturnValue({ timeout: 600000 });
+		});
+
+		it('should send every message request with the configured AI timeout', async () => {
+			const parameters: Record<string, unknown> = {
+				modelId: 'llama3.2:latest',
+				'messages.values': [{ role: 'user', content: 'Hello' }],
+				simplify: true,
+				options: {},
+			};
+			executeFunctionsMock.getNodeParameter.mockImplementation(
+				(parameter: string) => parameters[parameter] as object,
+			);
+			executeFunctionsMock.getNodeInputs.mockReturnValue([{ type: 'main' }, { type: 'ai_tool' }]);
+			getConnectedToolsMock.mockResolvedValue([
+				{ name: 'ping', description: 'Ping', schema: z.object({}), invoke: vi.fn() },
+			]);
+			apiRequestMock.mockResolvedValueOnce(
+				chatResponse({ tool_calls: [{ function: { name: 'ping', arguments: {} } }] }),
+			);
+			apiRequestMock.mockResolvedValueOnce(chatResponse({ content: 'Done' }));
+
+			await text.message.execute.call(executeFunctionsMock, 0);
+
+			expect(sentTimeouts()).toEqual([600000, 600000]);
+		});
+
+		it('should send the image analysis request with the configured AI timeout', async () => {
+			const parameters: Record<string, unknown> = {
+				modelId: 'llava:latest',
+				inputType: 'binary',
+				binaryPropertyName: 'data',
+				text: 'Describe this image',
+				simplify: true,
+				options: {},
+			};
+			executeFunctionsMock.getNodeParameter.mockImplementation(
+				(parameter: string) => parameters[parameter] as object,
+			);
+			executeFunctionsMock.helpers.getBinaryDataBuffer.mockResolvedValue(Buffer.from('image'));
+			apiRequestMock.mockResolvedValue(chatResponse({ content: 'An image' }));
+
+			await image.analyze.execute.call(executeFunctionsMock, 0);
+
+			expect(sentTimeouts()).toEqual([600000]);
 		});
 	});
 });

@@ -70,6 +70,23 @@ describe('Ollama Transport', () => {
 			);
 		});
 
+		it('should pass the timeout to the HTTP request', async () => {
+			executeFunctionsMock.getCredentials.mockResolvedValue({
+				baseUrl: 'http://localhost:11434',
+			});
+			executeFunctionsMock.helpers.httpRequestWithAuthentication.mockResolvedValue({});
+
+			await apiRequest.call(executeFunctionsMock, 'POST', requestPath`/api/chat`, {
+				body: { model: 'test-model' },
+				timeout: 600000,
+			});
+
+			expect(executeFunctionsMock.helpers.httpRequestWithAuthentication).toHaveBeenCalledWith(
+				'ollamaApi',
+				expect.objectContaining({ timeout: 600000 }),
+			);
+		});
+
 		it('should handle query parameters', async () => {
 			executeFunctionsMock.getCredentials.mockResolvedValue({
 				baseUrl: 'http://localhost:11434',
