@@ -117,6 +117,28 @@ export class InlineExpressionEditor {
 		await editor.pressSequentially(text);
 	}
 
+	/**
+	 * Compose text at the caret with an input method editor (IME), then commit the last step.
+	 *
+	 * The editor redraws the expression colors just before it updates the preview. Each step
+	 * waits for the preview, so the next step always runs after a redraw.
+	 *
+	 * Chromium only: Playwright has no IME API, so this uses the DevTools protocol.
+	 */
+	async compose(steps: [string, ...string[]]): Promise<void> {
+		const client = await this.page.context().newCDPSession(this.page);
+		for (const text of steps) {
+			await client.send('Input.imeSetComposition', {
+				text,
+				selectionStart: text.length,
+				selectionEnd: text.length,
+			});
+			await expect(this.getPreview()).toContainText(text);
+		}
+		await client.send('Input.insertText', { text: steps[steps.length - 1] });
+		await client.detach();
+	}
+
 	/** Open the teleported expression modal for a parameter. */
 	async openModal(parameterName: string): Promise<void> {
 		await this.activate(parameterName);
